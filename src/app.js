@@ -1,0 +1,700 @@
+// Application state, tools and UI wiring.
+import rough from '../node_modules/roughjs/bundled/rough.esm.js';
+import {
+  DEFAULT_STYLE, DEFAULT_FONT_SIZE, LINE_HEIGHT, createElement, sizeFromDrag, addPoint, isTooSmall,
+  bounds, unionBounds, measureText, placeText, randomId, randomSeed,
+} from './core/elements.js';
+import { hitTest, topElementAt, elementsInBox, handleAt, resizeBox, fitToBox, move } from './core/hit.js';
+import { createHistory } from './core/history.js';
+import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
+import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.js';
+import { drawScene, drawElement, fontFor } from './render.js';
+
+const APP_NAME = 'konai-draw';
+const AUTOSAVE_DELAY = 1000;
+const EXPORT_PADDING = 10;
+const STROKE_COLORS = ['#1e1e1e', '#e03131', '#2f9e44', '#1971c2', '#f08c00'];
+const BACKGROUND_COLORS = ['transparent', '#ffc9c9', '#b2f2bb', '#a5d8ff', '#ffec99'];
+const COLOR_NAMES = {
+  '#1e1e1e': '黒', '#e03131': '赤', '#2f9e44': '緑', '#1971c2': '青', '#f08c00': 'オレンジ',
+  transparent: 'なし', '#ffc9c9': 'うすい赤', '#b2f2bb': 'うすい緑', '#a5d8ff': 'うすい青', '#ffec99': 'うすい黄',
+};
+const TOOL_KEYS = {
+  v: 'selection', 1: 'selection', r: 'rectangle', 2: 'rectangle', d: 'diamond', 3: 'diamond',
+  o: 'ellipse', 4: 'ellipse', a: 'arrow', 5: 'arrow', l: 'line', 6: 'line',
+  p: 'freedraw', 7: 'freedraw', t: 'text', 8: 'text', e: 'eraser', 0: 'eraser',
+};
+/** Which style sections make sense for which element types. */
+const SECTIONS_BY_TYPE = {
+  rectangle: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'],
+  diamond: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
+  ellipse: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
+  arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
+  line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
+  freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
+  text: ['strokeColor', 'opacity'],
+};
+
+const $ = (id) => document.getElementById(id);
+const canvas = $('canvas');
+const ctx = canvas.getContext('2d');
+const rc = rough.canvas(canvas);
+const editor = $('text-editor');
+const panel = $('style-panel');
+const api = window.konai ?? null;
+
+const state = {
+  elements: [],
+  selectedIds: new Set(),
+  tool: 'selection',
+  view: { zoom: 1, scrollX: 0, scrollY: 0 },
+  background: DEFAULT_APP_STATE.viewBackgroundColor,
+  currentStyle: { ...DEFAULT_STYLE },
+  filePath: null,
+  dirty: false,
+};
+const history = createHistory([]);
+/** The gesture in progress: { mode, ... } or null. */
+let action = null;
+/** Text being edited: { id | null, x, y, fontSize, style } or null. */
+let editing = null;
+let spaceDown = false;
+let autosaveTimer = null;
+let framePending = false;
+
+// ---------- helpers ----------
+
+const selected = () => state.elements.filter((el) => state.selectedIds.has(el.id));
+const measure = (text, fontSize) => {
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.font = fontFor(fontSize);
+  const w = ctx.measureText(text).width;
+  ctx.restore();
+  return w;
+};
+const scenePoint = (e) => {
+  const r = canvas.getBoundingClientRect();
+  return toScene(state.view, e.clientX - r.left, e.clientY - r.top);
+};
+
+function requestDraw() {
+  if (framePending) return;
+  framePending = true;
+  requestAnimationFrame(() => {
+    framePending = false;
+    draw();
+  });
+}
+
+function draw() {
+  const sel = selected();
+  const drawing = action?.mode === 'draw' ? [...state.elements, action.el] : state.elements;
+  drawScene(ctx, rc, drawing, state.view, {
+    background: state.background,
+    dpr: window.devicePixelRatio || 1,
+    selected: sel,
+    selectionBounds: editing ? null : unionBounds(sel),
+    selectionBox: action?.mode === 'box' ? action.box : null,
+    skipId: editing?.id ?? null,
+  });
+  $('hint').hidden = drawing.length > 0 || editing !== null;
+}
+
+function resizeCanvas() {
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(window.innerWidth * dpr);
+  canvas.height = Math.round(window.innerHeight * dpr);
+  draw();
+}
+
+function toast(message) {
+  const el = $('toast');
+  el.textContent = message;
+  el.hidden = false;
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => { el.hidden = true; }, 4000);
+}
+
+function updateTitle() {
+  const name = state.filePath ? state.filePath.split(/[\\/]/).pop() : '無題';
+  const title = `${state.dirty ? '● ' : ''}${name} — ${APP_NAME}`;
+  document.title = title;
+  api?.setTitle(title);
+}
+
+function scheduleAutosave() {
+  if (!api) return;
+  clearTimeout(autosaveTimer);
+  autosaveTimer = setTimeout(() => api.autosave(sceneText()), AUTOSAVE_DELAY);
+}
+
+const sceneText = () => serialize(state.elements, { viewBackgroundColor: state.background, ...state.view });
+
+/** Record the current elements as an undo step and mark the file as changed. */
+function commit() {
+  history.commit(state.elements);
+  state.dirty = true;
+  afterChange();
+}
+
+function afterChange() {
+  updateTitle();
+  updateUi();
+  scheduleAutosave();
+  requestDraw();
+}
+
+function setElements(elements) {
+  state.elements = elements;
+  const ids = new Set(elements.map((el) => el.id));
+  for (const id of state.selectedIds) if (!ids.has(id)) state.selectedIds.delete(id);
+}
+
+function setTool(tool) {
+  if (editing) finishEditing();
+  state.tool = tool;
+  if (tool !== 'selection') state.selectedIds.clear();
+  canvas.style.cursor = tool === 'selection' ? 'default' : tool === 'text' ? 'text' : 'crosshair';
+  updateUi();
+  requestDraw();
+}
+
+// ---------- UI state ----------
+
+function styleContext() {
+  const sel = selected();
+  if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
+  if (SECTIONS_BY_TYPE[state.tool]) return { types: [state.tool], style: state.currentStyle };
+  return null;
+}
+
+function updateUi() {
+  for (const btn of document.querySelectorAll('#toolbar button')) {
+    btn.setAttribute('aria-pressed', String(btn.dataset.tool === state.tool));
+  }
+  $('undo').disabled = !history.canUndo();
+  $('redo').disabled = !history.canRedo();
+  $('zoom-reset').textContent = `${Math.round(state.view.zoom * 100)}%`;
+
+  const context = styleContext();
+  panel.hidden = !context;
+  if (!context) return;
+  const visible = new Set(context.types.flatMap((t) => SECTIONS_BY_TYPE[t] ?? []));
+  // The fill pattern only matters when there is a background colour.
+  if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
+  for (const section of panel.querySelectorAll('section')) {
+    section.hidden = !visible.has(section.dataset.section);
+  }
+  for (const row of panel.querySelectorAll('[data-prop]')) {
+    const value = String(context.style[row.dataset.prop]);
+    for (const btn of row.querySelectorAll('button')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.value === value));
+    }
+  }
+  $('opacity').value = String(context.style.opacity);
+}
+
+function applyStyle(prop, value, { record = true } = {}) {
+  state.currentStyle = { ...state.currentStyle, [prop]: value };
+  api?.savePrefs({ currentStyle: state.currentStyle });
+  if (state.selectedIds.size) {
+    setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? { ...el, [prop]: value } : el)));
+    if (record) commit();
+    else requestDraw();
+  }
+  updateUi();
+}
+
+function buildSwatches() {
+  const fill = (prop, colors) => {
+    const row = panel.querySelector(`.swatches[data-prop="${prop}"]`);
+    for (const color of colors) {
+      const btn = document.createElement('button');
+      btn.dataset.value = color;
+      btn.title = COLOR_NAMES[color];
+      btn.setAttribute('aria-label', COLOR_NAMES[color]);
+      if (color === 'transparent') btn.className = 'none';
+      else btn.style.background = color;
+      row.append(btn);
+    }
+  };
+  fill('strokeColor', STROKE_COLORS);
+  fill('backgroundColor', BACKGROUND_COLORS);
+}
+
+// ---------- text editing ----------
+
+function startEditing(target) {
+  if (editing) finishEditing();
+  editing = target;
+  const existing = target.id ? state.elements.find((el) => el.id === target.id) : null;
+  editor.value = existing ? existing.text : '';
+  editor.hidden = false;
+  layoutEditor();
+  editor.focus();
+  editor.select();
+  if (!existing) editor.setSelectionRange(0, 0);
+  updateUi();
+  requestDraw();
+}
+
+function layoutEditor() {
+  if (!editing) return;
+  const r = canvas.getBoundingClientRect();
+  const [sx, sy] = toScreen(state.view, editing.x, editing.y);
+  const size = editing.fontSize;
+  const lines = editor.value.split('\n');
+  const width = Math.max(...lines.map((line) => measure(line, size)), size) + size;
+  editor.style.left = `${r.left + sx}px`;
+  editor.style.top = `${r.top + sy}px`;
+  editor.style.font = fontFor(size);
+  editor.style.lineHeight = String(LINE_HEIGHT);
+  editor.style.color = editing.style.strokeColor;
+  editor.style.width = `${width}px`;
+  editor.style.height = `${lines.length * size * LINE_HEIGHT}px`;
+  editor.style.transform = `scale(${state.view.zoom})`;
+}
+
+function finishEditing() {
+  if (!editing) return;
+  const target = editing;
+  editing = null;
+  editor.hidden = true;
+  const text = editor.value.replace(/\s+$/, '');
+  editor.value = '';
+  const existing = target.id ? state.elements.find((el) => el.id === target.id) : null;
+  if (text.trim() === '') {
+    if (existing) {
+      setElements(state.elements.filter((el) => el.id !== existing.id));
+      commit();
+    }
+  } else {
+    const base = existing ?? { ...createElement('text', target.x, target.y, target.style), fontSize: target.fontSize };
+    const el = { ...base, text };
+    const sized = { ...el, ...measureText(el, measure) };
+    setElements(existing ? state.elements.map((e) => (e.id === existing.id ? sized : e)) : [...state.elements, sized]);
+    if (!existing && state.tool === 'text') {
+      state.tool = 'selection';
+      canvas.style.cursor = 'default';
+    }
+    state.selectedIds = new Set([sized.id]);
+    commit();
+  }
+  updateUi();
+  requestDraw();
+  canvas.focus();
+}
+
+// ---------- pointer ----------
+
+function eraseAt(x, y) {
+  const tolerance = 8 / state.view.zoom;
+  const next = state.elements.filter((el) => !hitTest(el, x, y, tolerance));
+  if (next.length !== state.elements.length) {
+    setElements(next);
+    action.erased = true;
+    requestDraw();
+  }
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (editing) {
+    finishEditing();
+    return;
+  }
+  canvas.focus();
+  const [x, y] = scenePoint(e);
+  if (e.button === 1 || (e.button === 0 && spaceDown)) {
+    action = { mode: 'pan', lastX: e.clientX, lastY: e.clientY };
+    canvas.style.cursor = 'grabbing';
+  } else if (e.button !== 0) {
+    return;
+  } else if (state.tool === 'selection') {
+    const tolerance = 6 / state.view.zoom;
+    const box = unionBounds(selected());
+    const handle = box ? handleAt(box, x, y, 8 / state.view.zoom) : null;
+    if (handle) {
+      action = { mode: 'resize', handle, startX: x, startY: y, box, originals: state.elements };
+    } else {
+      const hit = topElementAt(state.elements, x, y, tolerance);
+      if (hit) {
+        if (e.shiftKey) {
+          if (state.selectedIds.has(hit.id)) state.selectedIds.delete(hit.id);
+          else state.selectedIds.add(hit.id);
+        } else if (!state.selectedIds.has(hit.id)) {
+          state.selectedIds = new Set([hit.id]);
+        }
+        action = { mode: 'move', startX: x, startY: y, originals: state.elements, moved: false };
+      } else {
+        if (!e.shiftKey) state.selectedIds.clear();
+        action = { mode: 'box', startX: x, startY: y, box: { x, y, width: 0, height: 0 }, keep: new Set(state.selectedIds) };
+      }
+    }
+    updateUi();
+  } else if (state.tool === 'text') {
+    const pos = placeText(x, y, DEFAULT_FONT_SIZE);
+    // Start editing after this click has finished, so the click does not steal focus back.
+    setTimeout(() => startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, style: state.currentStyle }));
+    return;
+  } else if (state.tool === 'eraser') {
+    action = { mode: 'erase', erased: false };
+    eraseAt(x, y);
+  } else {
+    action = { mode: 'draw', startX: x, startY: y, el: createElement(state.tool, x, y, state.currentStyle) };
+  }
+  canvas.setPointerCapture(e.pointerId);
+  requestDraw();
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (!action) return;
+  const [x, y] = scenePoint(e);
+  switch (action.mode) {
+    case 'pan':
+      state.view = pan(state.view, e.clientX - action.lastX, e.clientY - action.lastY);
+      action.lastX = e.clientX;
+      action.lastY = e.clientY;
+      break;
+    case 'draw':
+      action.el = action.el.type === 'freedraw'
+        ? addPoint(action.el, x, y)
+        : sizeFromDrag(action.el, action.startX, action.startY, x, y);
+      break;
+    case 'move': {
+      const dx = x - action.startX, dy = y - action.startY;
+      if (!action.moved && Math.hypot(dx, dy) * state.view.zoom < 3) break;
+      action.moved = true;
+      state.elements = action.originals.map((el) => (state.selectedIds.has(el.id) ? move(el, dx, dy) : el));
+      break;
+    }
+    case 'resize': {
+      const to = resizeBox(action.box, action.handle, x - action.startX, y - action.startY);
+      const from = action.box;
+      const sx = from.width > 0 ? to.width / from.width : 1;
+      const sy = from.height > 0 ? to.height / from.height : 1;
+      state.elements = action.originals.map((el) => {
+        if (!state.selectedIds.has(el.id)) return el;
+        const b = bounds(el);
+        return fitToBox(el, b, {
+          x: to.x + (b.x - from.x) * sx,
+          y: to.y + (b.y - from.y) * sy,
+          width: Math.max(1, b.width * sx),
+          height: Math.max(1, b.height * sy),
+        });
+      });
+      break;
+    }
+    case 'box': {
+      action.box = {
+        x: Math.min(action.startX, x), y: Math.min(action.startY, y),
+        width: Math.abs(x - action.startX), height: Math.abs(y - action.startY),
+      };
+      state.selectedIds = new Set([...action.keep, ...elementsInBox(state.elements, action.box).map((el) => el.id)]);
+      updateUi();
+      break;
+    }
+    case 'erase':
+      eraseAt(x, y);
+      break;
+  }
+  requestDraw();
+});
+
+function endAction(e) {
+  if (!action) return;
+  const done = action;
+  action = null;
+  if (e && canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+  switch (done.mode) {
+    case 'pan':
+      canvas.style.cursor = state.tool === 'selection' ? 'default' : state.tool === 'text' ? 'text' : 'crosshair';
+      scheduleAutosave();
+      break;
+    case 'draw':
+      if (!isTooSmall(done.el)) {
+        setElements([...state.elements, done.el]);
+        // The pen keeps drawing; shapes hand back to the selection tool.
+        if (done.el.type !== 'freedraw') {
+          state.tool = 'selection';
+          canvas.style.cursor = 'default';
+          state.selectedIds = new Set([done.el.id]);
+        }
+        commit();
+      }
+      break;
+    case 'move':
+      if (done.moved) commit();
+      break;
+    case 'resize':
+      commit();
+      break;
+    case 'erase':
+      if (done.erased) commit();
+      break;
+  }
+  updateUi();
+  requestDraw();
+}
+canvas.addEventListener('pointerup', endAction);
+canvas.addEventListener('pointercancel', endAction);
+
+canvas.addEventListener('dblclick', (e) => {
+  if (state.tool !== 'selection') return;
+  const [x, y] = scenePoint(e);
+  const hit = topElementAt(state.elements, x, y, 6 / state.view.zoom);
+  if (hit?.type === 'text') {
+    startEditing({ id: hit.id, x: hit.x, y: hit.y, fontSize: hit.fontSize, style: hit });
+  }
+});
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (editing) finishEditing();
+  if (e.ctrlKey || e.metaKey) {
+    const r = canvas.getBoundingClientRect();
+    const factor = Math.exp(-e.deltaY * 0.0015);
+    state.view = zoomAt(state.view, state.view.zoom * factor, e.clientX - r.left, e.clientY - r.top);
+  } else if (e.shiftKey && e.deltaX === 0) {
+    state.view = pan(state.view, -e.deltaY, 0);
+  } else {
+    state.view = pan(state.view, -e.deltaX, -e.deltaY);
+  }
+  updateUi();
+  scheduleAutosave();
+  requestDraw();
+}, { passive: false });
+
+// ---------- commands ----------
+
+function undo() {
+  if (editing) finishEditing();
+  if (!history.canUndo()) return;
+  setElements(history.undo());
+  state.dirty = true;
+  afterChange();
+}
+
+function redo() {
+  if (editing) finishEditing();
+  if (!history.canRedo()) return;
+  setElements(history.redo());
+  state.dirty = true;
+  afterChange();
+}
+
+function deleteSelected() {
+  if (!state.selectedIds.size) return;
+  setElements(state.elements.filter((el) => !state.selectedIds.has(el.id)));
+  commit();
+}
+
+function duplicateSelected() {
+  const copies = selected().map((el) => ({ ...move(el, 10, 10), id: randomId(), seed: randomSeed() }));
+  if (!copies.length) return;
+  setElements([...state.elements, ...copies]);
+  state.selectedIds = new Set(copies.map((el) => el.id));
+  commit();
+}
+
+function nudge(dx, dy) {
+  if (!state.selectedIds.size) return;
+  setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? move(el, dx, dy) : el)));
+  commit();
+}
+
+function zoomBy(delta) {
+  const next = Math.round((state.view.zoom + delta) * 10) / 10;
+  state.view = zoomAt(state.view, next, window.innerWidth / 2, window.innerHeight / 2);
+  updateUi();
+  scheduleAutosave();
+  requestDraw();
+}
+
+function loadScene(result, filePath) {
+  setElements(result.elements);
+  state.selectedIds.clear();
+  state.background = result.appState.viewBackgroundColor;
+  state.view = { zoom: result.appState.zoom, scrollX: result.appState.scrollX, scrollY: result.appState.scrollY };
+  state.filePath = filePath;
+  state.dirty = false;
+  history.reset(state.elements);
+  afterChange();
+}
+
+function newFile() {
+  if (editing) finishEditing();
+  loadScene({ elements: [], appState: { ...DEFAULT_APP_STATE } }, null);
+}
+
+async function openFile() {
+  if (!api) return;
+  if (editing) finishEditing();
+  const file = await api.openFile();
+  if (!file) return;
+  const result = parse(file.text);
+  if (!result.ok) {
+    toast(`このファイルは開けませんでした（${result.error}）`);
+    return;
+  }
+  loadScene(result, file.path);
+}
+
+async function saveFile(saveAs) {
+  if (!api) return;
+  if (editing) finishEditing();
+  const path = await api.saveFile(sceneText(), saveAs ? null : state.filePath);
+  if (!path) return;
+  state.filePath = path;
+  state.dirty = false;
+  updateTitle();
+}
+
+async function exportPng() {
+  if (!api) return;
+  if (editing) finishEditing();
+  const box = unionBounds(state.elements);
+  if (!box) {
+    toast('書き出す絵がありません');
+    return;
+  }
+  const width = box.width + EXPORT_PADDING * 2, height = box.height + EXPORT_PADDING * 2;
+  // Keep the bitmap within what a canvas can hold.
+  const scale = Math.min(2, 8000 / Math.max(width, height));
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.ceil(width * scale));
+  out.height = Math.max(1, Math.ceil(height * scale));
+  const octx = out.getContext('2d');
+  const orc = rough.canvas(out);
+  octx.fillStyle = state.background;
+  octx.fillRect(0, 0, out.width, out.height);
+  octx.setTransform(scale, 0, 0, scale, (EXPORT_PADDING - box.x) * scale, (EXPORT_PADDING - box.y) * scale);
+  for (const el of state.elements) drawElement(octx, orc, el);
+  await api.exportPng(out.toDataURL('image/png'));
+}
+
+const MENU_ACTIONS = {
+  new: newFile, open: openFile, save: () => saveFile(false), saveAs: () => saveFile(true),
+  exportPng, undo, redo,
+};
+
+// ---------- keyboard ----------
+
+window.addEventListener('keydown', (e) => {
+  if (e.target === editor) {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      finishEditing();
+    }
+    return;
+  }
+  if (e.target instanceof HTMLInputElement) return;
+  const mod = e.ctrlKey || e.metaKey;
+  const key = e.key.toLowerCase();
+  if (mod && key === 'z') {
+    e.preventDefault();
+    if (e.shiftKey) redo();
+    else undo();
+  } else if (mod && key === 'y') {
+    e.preventDefault();
+    redo();
+  } else if (mod && key === 'd') {
+    e.preventDefault();
+    duplicateSelected();
+  } else if (mod && key === 'a') {
+    e.preventDefault();
+    state.tool = 'selection';
+    canvas.style.cursor = 'default';
+    state.selectedIds = new Set(state.elements.map((el) => el.id));
+    updateUi();
+    requestDraw();
+  } else if (mod || e.altKey) {
+    // Leave other shortcuts to the menu.
+  } else if (e.key === 'Delete' || e.key === 'Backspace') {
+    e.preventDefault();
+    deleteSelected();
+  } else if (e.key === 'Escape') {
+    state.selectedIds.clear();
+    if (state.tool !== 'selection') setTool('selection');
+    updateUi();
+    requestDraw();
+  } else if (e.key === ' ') {
+    e.preventDefault();
+    spaceDown = true;
+    if (!action) canvas.style.cursor = 'grab';
+  } else if (e.key.startsWith('Arrow')) {
+    e.preventDefault();
+    const step = e.shiftKey ? 10 : 1;
+    nudge(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+  } else if (TOOL_KEYS[key] && !e.repeat) {
+    setTool(TOOL_KEYS[key]);
+  }
+});
+
+window.addEventListener('keyup', (e) => {
+  if (e.key === ' ') {
+    spaceDown = false;
+    if (!action) canvas.style.cursor = state.tool === 'selection' ? 'default' : state.tool === 'text' ? 'text' : 'crosshair';
+  }
+});
+
+// ---------- wiring ----------
+
+$('toolbar').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-tool]');
+  if (btn) setTool(btn.dataset.tool);
+});
+
+panel.addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-value]');
+  if (!btn) return;
+  const row = btn.closest('[data-prop]');
+  const raw = btn.dataset.value;
+  const value = row.dataset.type === 'number' ? Number(raw) : row.dataset.type === 'boolean' ? raw === 'true' : raw;
+  applyStyle(row.dataset.prop, value);
+});
+// Dragging the slider previews; releasing it records one undo step.
+$('opacity').addEventListener('input', (e) => applyStyle('opacity', Number(e.target.value), { record: false }));
+$('opacity').addEventListener('change', (e) => applyStyle('opacity', Number(e.target.value)));
+
+$('zoom-in').addEventListener('click', () => zoomBy(ZOOM_STEP));
+$('zoom-out').addEventListener('click', () => zoomBy(-ZOOM_STEP));
+$('zoom-reset').addEventListener('click', () => zoomBy(1 - state.view.zoom));
+$('undo').addEventListener('click', undo);
+$('redo').addEventListener('click', redo);
+
+editor.addEventListener('input', layoutEditor);
+editor.addEventListener('blur', () => finishEditing());
+window.addEventListener('resize', resizeCanvas);
+window.addEventListener('blur', () => { spaceDown = false; });
+
+async function start() {
+  buildSwatches();
+  if (api) {
+    api.onMenu((name) => MENU_ACTIONS[name]?.());
+    const prefs = await api.loadPrefs();
+    if (prefs.currentStyle && typeof prefs.currentStyle === 'object') {
+      // Run the saved style through the file parser so a damaged prefs file cannot break drawing.
+      const probe = parse(serialize([{ ...createElement('rectangle', 0, 0), ...prefs.currentStyle, type: 'rectangle', x: 0, y: 0 }], {}));
+      if (probe.ok && probe.elements[0]) {
+        for (const key of Object.keys(DEFAULT_STYLE)) state.currentStyle[key] = probe.elements[0][key];
+      }
+    }
+    const saved = await api.loadAutosave();
+    const result = saved ? parse(saved) : null;
+    if (result?.ok) {
+      loadScene(result, null);
+      // Restored work has not been saved to a file of the user's choosing.
+      state.dirty = result.elements.length > 0;
+    }
+  }
+  resizeCanvas();
+  updateTitle();
+  updateUi();
+  canvas.focus();
+}
+
+start();
+
+// Test hook: lets the smoke test read state without reaching into module internals.
+window.__konaiDebug = { state, history };
