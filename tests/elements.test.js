@@ -1,0 +1,50 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createElement, sizeFromDrag, isTooSmall, bounds, placeText, addPoint, measureText, DEFAULT_STYLE } from '../src/core/elements.js';
+
+test('createElement applies default style', () => {
+  const el = createElement('rectangle', 10, 20);
+  assert.equal(el.strokeColor, '#1e1e1e'); assert.equal(el.backgroundColor, 'transparent');
+  assert.equal(el.fillStyle, 'solid'); assert.equal(el.strokeWidth, 2);
+  assert.equal(el.roughness, 1); assert.equal(el.opacity, 100); assert.ok(el.seed > 0);
+  assert.equal(el.rounded, true); assert.equal(el.strokeStyle, 'solid');
+  assert.ok(Object.isFrozen(DEFAULT_STYLE));
+});
+test('sizeFromDrag normalizes reverse drag', () => {
+  const el = sizeFromDrag(createElement('ellipse', 0, 0), 100, 100, 40, 70);
+  assert.deepEqual([el.x, el.y, el.width, el.height], [40, 70, 60, 30]);
+});
+test('sizeFromDrag keeps direction for arrows', () => {
+  const el = sizeFromDrag(createElement('arrow', 0, 0), 100, 100, 40, 70);
+  assert.deepEqual(el.points, [[0, 0], [-60, -30]]); assert.deepEqual([el.x, el.y], [100, 100]);
+  assert.equal(el.endArrowhead, 'arrow');
+});
+test('isTooSmall rejects 2px shapes and empty text', () => {
+  assert.ok(isTooSmall(sizeFromDrag(createElement('rectangle', 0, 0), 0, 0, 2, 2)));
+  assert.ok(!isTooSmall(sizeFromDrag(createElement('rectangle', 0, 0), 0, 0, 50, 2)));
+  assert.ok(isTooSmall(createElement('text', 0, 0)));
+  assert.ok(isTooSmall(sizeFromDrag(createElement('line', 0, 0), 0, 0, 1, 1)));
+  assert.ok(isTooSmall(createElement('freedraw', 0, 0)));
+});
+test('bounds of a reverse arrow', () => {
+  const el = sizeFromDrag(createElement('arrow', 0, 0), 100, 100, 40, 70);
+  assert.deepEqual(bounds(el), { x: 40, y: 70, width: 60, height: 30 });
+});
+test('placeText centres the line on the click', () => {
+  assert.deepEqual(placeText(700, 650, 20), { x: 700, y: 637.5 });
+});
+test('style argument overrides defaults and seeds differ', () => {
+  const a = createElement('rectangle', 0, 0, { fillStyle: 'hachure' }); const b = createElement('rectangle', 0, 0);
+  assert.equal(a.fillStyle, 'hachure'); assert.notEqual(a.id, b.id);
+});
+test('addPoint extends a freedraw stroke', () => {
+  let el = createElement('freedraw', 10, 10);
+  el = addPoint(el, 30, 5); el = addPoint(el, 20, 40);
+  assert.deepEqual(el.points, [[0, 0], [20, -5], [10, 30]]);
+  assert.deepEqual(bounds(el), { x: 10, y: 5, width: 20, height: 35 });
+  assert.ok(!isTooSmall(el));
+});
+test('measureText uses the widest line and 1.25 line height', () => {
+  const el = { ...createElement('text', 0, 0), text: 'ab\nabcd' };
+  assert.deepEqual(measureText(el, (t, fs) => t.length * fs / 2), { width: 40, height: 50 });
+});

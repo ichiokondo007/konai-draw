@@ -1,0 +1,138 @@
+// Element model. Pure functions, no DOM.
+
+export const DEFAULT_STYLE = Object.freeze({
+  strokeColor: '#1e1e1e',
+  backgroundColor: 'transparent',
+  fillStyle: 'solid',
+  strokeWidth: 2,
+  strokeStyle: 'solid',
+  roughness: 1,
+  rounded: true,
+  opacity: 100,
+});
+
+export const SHAPE_TYPES = ['rectangle', 'diamond', 'ellipse'];
+export const LINEAR_TYPES = ['line', 'arrow'];
+export const ELEMENT_TYPES = [...SHAPE_TYPES, ...LINEAR_TYPES, 'freedraw', 'text'];
+export const LINE_HEIGHT = 1.25;
+export const DEFAULT_FONT_SIZE = 20;
+const MIN_SIZE = 3;
+
+const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+
+export function randomId(rng = Math.random) {
+  let id = '';
+  for (let i = 0; i < 16; i++) id += ID_CHARS[Math.floor(rng() * ID_CHARS.length)];
+  return id;
+}
+
+export function randomSeed(rng = Math.random) {
+  return 1 + Math.floor(rng() * (2 ** 31 - 1));
+}
+
+export function hasPoints(el) {
+  return el.type === 'line' || el.type === 'arrow' || el.type === 'freedraw';
+}
+
+export function createElement(type, x, y, style = {}, rng = Math.random) {
+  const el = {
+    id: randomId(rng),
+    type,
+    x,
+    y,
+    width: 0,
+    height: 0,
+    angle: 0,
+    seed: randomSeed(rng),
+    ...DEFAULT_STYLE,
+    ...style,
+  };
+  if (type === 'line' || type === 'arrow' || type === 'freedraw') el.points = [[0, 0]];
+  if (type === 'arrow') el.endArrowhead = 'arrow';
+  if (type === 'text') {
+    el.text = '';
+    el.fontSize = DEFAULT_FONT_SIZE;
+    el.textAlign = 'left';
+  }
+  return el;
+}
+
+function pointsExtent(points) {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [px, py] of points) {
+    if (px < minX) minX = px;
+    if (py < minY) minY = py;
+    if (px > maxX) maxX = px;
+    if (py > maxY) maxY = py;
+  }
+  return { minX, minY, maxX, maxY };
+}
+
+export function sizeFromDrag(el, x0, y0, x1, y1) {
+  if (el.type === 'line' || el.type === 'arrow') {
+    return {
+      ...el,
+      x: x0,
+      y: y0,
+      points: [[0, 0], [x1 - x0, y1 - y0]],
+      width: Math.abs(x1 - x0),
+      height: Math.abs(y1 - y0),
+    };
+  }
+  return {
+    ...el,
+    x: Math.min(x0, x1),
+    y: Math.min(y0, y1),
+    width: Math.abs(x1 - x0),
+    height: Math.abs(y1 - y0),
+  };
+}
+
+export function addPoint(el, x, y) {
+  const points = [...el.points, [x - el.x, y - el.y]];
+  const e = pointsExtent(points);
+  return { ...el, points, width: e.maxX - e.minX, height: e.maxY - e.minY };
+}
+
+export function isTooSmall(el) {
+  if (el.type === 'text') return el.text.trim() === '';
+  if (el.type === 'freedraw') return el.points.length < 2;
+  if (el.type === 'line' || el.type === 'arrow') {
+    const [ax, ay] = el.points[0];
+    const [bx, by] = el.points[el.points.length - 1];
+    return Math.hypot(bx - ax, by - ay) < MIN_SIZE;
+  }
+  return el.width < MIN_SIZE && el.height < MIN_SIZE;
+}
+
+export function bounds(el) {
+  if (hasPoints(el) && el.points && el.points.length) {
+    const e = pointsExtent(el.points);
+    return { x: el.x + e.minX, y: el.y + e.minY, width: e.maxX - e.minX, height: e.maxY - e.minY };
+  }
+  return { x: el.x, y: el.y, width: el.width, height: el.height };
+}
+
+export function unionBounds(elements) {
+  if (!elements.length) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const el of elements) {
+    const b = bounds(el);
+    minX = Math.min(minX, b.x);
+    minY = Math.min(minY, b.y);
+    maxX = Math.max(maxX, b.x + b.width);
+    maxY = Math.max(maxY, b.y + b.height);
+  }
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
+export function measureText(el, measure) {
+  const lines = el.text.split('\n');
+  let width = 0;
+  for (const line of lines) width = Math.max(width, measure(line, el.fontSize));
+  return { width, height: lines.length * el.fontSize * LINE_HEIGHT };
+}
+
+export function placeText(clickX, clickY, fontSize) {
+  return { x: clickX, y: clickY - (fontSize * LINE_HEIGHT) / 2 };
+}
