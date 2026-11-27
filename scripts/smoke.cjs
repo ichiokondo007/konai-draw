@@ -117,6 +117,9 @@ app.whenReady().then(async () => {
   const restored = list.find((e) => e.type === 'image');
   await sleep(300);
   check('image and its data come back after restart', !!restored && await js(`window.__konaiDebug.images.get(${JSON.stringify(restored?.fileId)}) instanceof HTMLImageElement`));
+  const autosaveText = fs.readFileSync(path.join(profile, 'autosave.konai'), 'utf8');
+  const imageDir = path.join(profile, 'autosave-images');
+  check('autosave keeps picture data out of the drawing file', !autosaveText.includes('base64,') && fs.existsSync(imageDir) && fs.readdirSync(imageDir).length === 1);
 
   // Undo with no history does nothing.
   await key('z', ['control']);

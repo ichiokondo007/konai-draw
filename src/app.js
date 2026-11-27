@@ -133,7 +133,21 @@ function updateTitle() {
 function scheduleAutosave() {
   if (!api) return;
   clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(() => api.autosave(sceneText()), AUTOSAVE_DELAY);
+  autosaveTimer = setTimeout(writeAutosave, AUTOSAVE_DELAY);
+}
+
+/** Pictures already handed to the autosave in this session. */
+const autosavedImages = new Set();
+
+/** Autosave the drawing without its picture data; each picture is sent once, before the drawing that uses it. */
+async function writeAutosave() {
+  const files = images.files();
+  for (const el of state.elements) {
+    if (el.type !== 'image' || autosavedImages.has(el.fileId) || !files[el.fileId]) continue;
+    autosavedImages.add(el.fileId);
+    await api.autosaveImage(el.fileId, files[el.fileId]);
+  }
+  await api.autosave(serialize(state.elements, { viewBackgroundColor: state.background, ...state.view }));
 }
 
 const sceneText = () => serialize(state.elements, { viewBackgroundColor: state.background, ...state.view }, images.files());
@@ -800,7 +814,7 @@ async function start() {
       endNudge();
       if (editing) finishEditing();
       clearTimeout(autosaveTimer);
-      await api.autosave(sceneText());
+      await writeAutosave();
     });
     const prefs = await api.loadPrefs();
     if (prefs.currentStyle && typeof prefs.currentStyle === 'object') {

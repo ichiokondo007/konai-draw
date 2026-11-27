@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld('konai', {
   saveFile: (text, path) => ipcRenderer.invoke('save-file', text, path ?? null),
   exportPng: (dataUrl) => ipcRenderer.invoke('export-png', dataUrl),
   autosave: (text) => ipcRenderer.invoke('autosave', text),
+  /** Store one picture for the autosave; written once per fileId. */
+  autosaveImage: (fileId, entry) => ipcRenderer.invoke('autosave-image', fileId, entry),
   loadAutosave: () => ipcRenderer.invoke('load-autosave'),
   loadPrefs: () => ipcRenderer.invoke('load-prefs'),
   savePrefs: (obj) => ipcRenderer.invoke('save-prefs', obj),

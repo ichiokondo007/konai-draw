@@ -181,7 +181,60 @@ ipcMain.handle('autosave', async (_e, text) => {
     // Autosave is best effort; an explicit save reports errors.
   }
 });
-ipcMain.handle('load-autosave', () => readText(userFile('autosave.konai')));
+// Autosaved pictures live one per file, written once, so the frequent autosave of the drawing stays small.
+const autosaveImageFile = (fileId) => path.join(userFile('autosave-images'), `${Buffer.from(fileId, 'utf8').toString('hex').slice(0, 200)}.json`);
+
+ipcMain.handle('autosave-image', async (_e, fileId, entry) => {
+  if (typeof fileId !== 'string' || !fileId || !entry || typeof entry.mimeType !== 'string' || typeof entry.dataURL !== 'string') return;
+  const file = autosaveImageFile(fileId);
+  try {
+    await fs.access(file);
+    return;
+  } catch {
+    // Not written yet.
+  }
+  try {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(`${file}.tmp`, JSON.stringify({ mimeType: entry.mimeType, dataURL: entry.dataURL }));
+    await fs.rename(`${file}.tmp`, file);
+  } catch {
+    // Best effort, like the drawing's autosave.
+  }
+});
+
+/** The autosaved drawing with its pictures put back. Pictures it no longer uses are removed. */
+ipcMain.handle('load-autosave', async () => {
+  const text = await readText(userFile('autosave.konai'));
+  if (text === null) return null;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!data || !Array.isArray(data.elements)) return text;
+  const ids = [...new Set(data.elements.filter((el) => el && el.type === 'image' && typeof el.fileId === 'string').map((el) => el.fileId))];
+  const files = data.files && typeof data.files === 'object' && !Array.isArray(data.files) ? { ...data.files } : {};
+  for (const id of ids) {
+    const stored = await readText(autosaveImageFile(id));
+    if (stored === null) continue;
+    try {
+      files[id] = JSON.parse(stored);
+    } catch {
+      // A damaged picture shows as missing.
+    }
+  }
+  const keep = new Set(ids.map(autosaveImageFile));
+  try {
+    for (const name of await fs.readdir(userFile('autosave-images'))) {
+      const file = path.join(userFile('autosave-images'), name);
+      if (!keep.has(file)) await fs.rm(file, { force: true });
+    }
+  } catch {
+    // No pictures autosaved yet.
+  }
+  return JSON.stringify({ ...data, files });
+});
 
 ipcMain.handle('load-prefs', async () => {
   try {
