@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 
 const APP_NAME = 'konai-draw';
+const APP_ICON = path.join(__dirname, 'src', 'assets', 'kd-draw.png');
 const FILTERS = [{ name: 'konai-draw の絵', extensions: ['konai', 'json'] }];
 const ALL_FILES = { name: 'すべてのファイル', extensions: ['*'] };
 const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', gif: 'image/gif', webp: 'image/webp' };
@@ -79,6 +80,7 @@ function createWindow() {
     minWidth: 640,
     minHeight: 480,
     title: APP_NAME,
+    icon: APP_ICON,
     backgroundColor: '#ffffff',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
@@ -273,6 +275,7 @@ ipcMain.on('set-title', (_e, text) => {
 });
 
 app.whenReady().then(() => {
+  if (process.platform === 'darwin') app.dock.setIcon(APP_ICON);
   Menu.setApplicationMenu(buildMenu());
   createWindow();
   app.on('activate', () => {
