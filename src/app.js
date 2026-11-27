@@ -5,7 +5,7 @@ import {
   bounds, unionBounds, measureText, placeText, randomId, randomSeed, createImageElement,
 } from './core/elements.js';
 import { isImageMime, placementSize, placeImages } from './core/images.js';
-import { hitTest, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
+import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
 import { createHistory } from './core/history.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
 import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.js';
@@ -297,7 +297,7 @@ function finishEditing() {
 
 function eraseAt(x, y) {
   const tolerance = 8 / state.view.zoom;
-  const next = state.elements.filter((el) => !hitTest(el, x, y, tolerance));
+  const next = state.elements.filter((el) => !eraserHits(el, x, y, tolerance));
   if (next.length !== state.elements.length) {
     setElements(next);
     action.erased = true;

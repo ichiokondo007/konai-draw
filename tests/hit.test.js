@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement, createImageElement, sizeFromDrag, bounds } from '../src/core/elements.js';
-import { hitTest, topElementAt, elementsInBox, handleAt, pickHandle, resize, resizeBox, resizeBoxKeepAspect, move, HANDLES } from '../src/core/hit.js';
+import { hitTest, eraserHits, topElementAt, elementsInBox, handleAt, pickHandle, resize, resizeBox, resizeBoxKeepAspect, move, HANDLES } from '../src/core/hit.js';
 
 const rect = (o = {}) => ({ ...sizeFromDrag(createElement('rectangle', 0, 0), 100, 100, 200, 160), ...o });
 test('transparent rectangle hits on the edge only', () => {
@@ -92,4 +92,11 @@ test('resizeBoxKeepAspect keeps the ratio on corners and anchors the opposite co
   assert.deepEqual(resizeBoxKeepAspect(box, 'nw', -50, 0), { x: -50, y: -25, width: 150, height: 75 });
   assert.deepEqual(resizeBoxKeepAspect(box, 'sw', 0, 50), { x: -100, y: 0, width: 200, height: 100 });
   assert.deepEqual(resizeBoxKeepAspect(box, 'e', 30, 99), resizeBox(box, 'e', 30, 99));
+});
+test('eraser takes an image only by its edge, other elements as usual', () => {
+  const img = createImageElement('f', 100, 100, 200, 100);
+  assert.ok(!eraserHits(img, 200, 150, 8)); assert.ok(eraserHits(img, 103, 150, 8)); assert.ok(eraserHits(img, 200, 205, 8));
+  assert.ok(!eraserHits(img, 400, 150, 8));
+  const line = sizeFromDrag(createElement('line', 0, 0), 0, 0, 100, 100);
+  assert.equal(eraserHits(line, 52, 50, 8), hitTest(line, 52, 50, 8));
 });

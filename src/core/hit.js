@@ -72,6 +72,17 @@ export function hitTest(el, x, y, tolerance = 6) {
   }
 }
 
+/**
+ * What the eraser takes. A picture only goes when the stroke crosses its edge: screenshots sit
+ * under annotations, and erasing an arrow drawn on one must not take the screenshot with it.
+ */
+export function eraserHits(el, x, y, tolerance = 6) {
+  if (el.type !== 'image') return hitTest(el, x, y, tolerance);
+  const b = bounds(el);
+  const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];
+  return distToPolyline(x, y, pts, true) <= tolerance;
+}
+
 export function topElementAt(elements, x, y, tolerance = 6) {
   for (let i = elements.length - 1; i >= 0; i--) {
     if (hitTest(elements[i], x, y, tolerance)) return elements[i];
