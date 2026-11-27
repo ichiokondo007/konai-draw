@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:">
+<title>konai-draw</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="canvas" tabindex="0" aria-label="キャンバス"></canvas>
+<textarea id="text-editor" hidden spellcheck="false" aria-label="文字の入力"></textarea>
+
+<div id="toolbar" class="island" role="toolbar" aria-label="ツール">
+  <button data-tool="selection" title="選択 — V または 1" aria-label="選択"><svg viewBox="0 0 20 20"><path d="M5 3l10 7-4.5 1 2.5 5-2 1-2.5-5L5 15z"/></svg><kbd>1</kbd></button>
+  <span class="sep"></span>
+  <button data-tool="rectangle" title="四角 — R または 2" aria-label="四角"><svg viewBox="0 0 20 20"><rect x="3" y="5" width="14" height="10" rx="1.5"/></svg><kbd>2</kbd></button>
+  <button data-tool="diamond" title="ひし形 — D または 3" aria-label="ひし形"><svg viewBox="0 0 20 20"><path d="M10 3l7 7-7 7-7-7z"/></svg><kbd>3</kbd></button>
+  <button data-tool="ellipse" title="楕円 — O または 4" aria-label="楕円"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="10" rx="7.5" ry="5.5"/></svg><kbd>4</kbd></button>
+  <button data-tool="arrow" title="矢印 — A または 5" aria-label="矢印"><svg viewBox="0 0 20 20"><path d="M3 10h13M11.5 5.5L16 10l-4.5 4.5"/></svg><kbd>5</kbd></button>
+  <button data-tool="line" title="直線 — L または 6" aria-label="直線"><svg viewBox="0 0 20 20"><path d="M4 16L16 4"/></svg><kbd>6</kbd></button>
+  <button data-tool="freedraw" title="ペン — P または 7" aria-label="ペン"><svg viewBox="0 0 20 20"><path d="M3 14c2-6 4 3 6-3s3 4 8-4"/></svg><kbd>7</kbd></button>
+  <button data-tool="text" title="文字 — T または 8" aria-label="文字"><svg viewBox="0 0 20 20"><path d="M5 5h10M10 5v11"/></svg><kbd>8</kbd></button>
+  <button data-tool="eraser" title="消しゴム — E または 0" aria-label="消しゴム"><svg viewBox="0 0 20 20"><path d="M8 16l-4-4 8-8 5 5-7 7zM8 16h9M7.5 8.5l5 5"/></svg><kbd>0</kbd></button>
+</div>
+
+<aside id="style-panel" class="island" aria-label="スタイル" hidden>
+  <section data-section="strokeColor"><h3>線の色</h3><div class="row swatches" data-prop="strokeColor"></div></section>
+  <section data-section="backgroundColor"><h3>背景</h3><div class="row swatches" data-prop="backgroundColor"></div></section>
+  <section data-section="fillStyle"><h3>塗り方</h3><div class="row" data-prop="fillStyle">
+    <button data-value="hachure">斜線</button><button data-value="cross-hatch">網掛け</button><button data-value="solid">ベタ</button></div></section>
+  <section data-section="strokeWidth"><h3>線の太さ</h3><div class="row" data-prop="strokeWidth" data-type="number">
+    <button data-value="1">細い</button><button data-value="2">ふつう</button><button data-value="4">太い</button></div></section>
+  <section data-section="strokeStyle"><h3>線の種類</h3><div class="row" data-prop="strokeStyle">
+    <button data-value="solid">実線</button><button data-value="dashed">破線</button><button data-value="dotted">点線</button></div></section>
+  <section data-section="roughness"><h3>手書きの粗さ</h3><div class="row" data-prop="roughness" data-type="number">
+    <button data-value="0">きっちり</button><button data-value="1">ふつう</button><button data-value="2">ラフ</button></div></section>
+  <section data-section="rounded"><h3>角</h3><div class="row" data-prop="rounded" data-type="boolean">
+    <button data-value="false">とがり</button><button data-value="true">まる</button></div></section>
+  <section data-section="opacity"><h3><label for="opacity">透明度</label></h3>
+    <input id="opacity" type="range" min="0" max="100" step="10"></section>
+</aside>
+
+<div id="footer" class="island">
+  <button id="zoom-out" title="縮小" aria-label="縮小">−</button>
+  <button id="zoom-reset" title="100% に戻す" aria-label="ズームを 100% に戻す">100%</button>
+  <button id="zoom-in" title="拡大" aria-label="拡大">＋</button>
+  <span class="sep"></span>
+  <button id="undo" title="元に戻す — Ctrl+Z" aria-label="元に戻す"><svg viewBox="0 0 20 20"><path d="M7 4L3 8l4 4M3 8h9a4 4 0 010 8H8"/></svg></button>
+  <button id="redo" title="やり直し — Ctrl+Shift+Z" aria-label="やり直し"><svg viewBox="0 0 20 20"><path d="M13 4l4 4-4 4M17 8H8a4 4 0 000 8h4"/></svg></button>
+</div>
+
+<div id="hint" aria-hidden="true">ツールを選んで、ドラッグして描きます</div>
+<div id="toast" role="status" aria-live="polite" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
