@@ -1,15 +1,15 @@
 // Canvas rendering with rough.js. Needs a 2D context; no application state.
 import { bounds, LINE_HEIGHT } from './core/elements.js';
 import { handlePositions } from './core/hit.js';
+import { cssFont, DEFAULT_FONT } from './core/fonts.js';
 
-export const TEXT_FONT = '"Comic Sans MS", "Chalkboard SE", "Segoe Print", "Comic Neue", cursive';
 export const ACCENT = '#0f766e';
 
 /** Drawables are cached per element object. Elements are replaced, never mutated. */
 const cache = new WeakMap();
 
-export function fontFor(fontSize) {
-  return `${fontSize}px ${TEXT_FONT}`;
+export function fontFor(fontSize, fontId = DEFAULT_FONT) {
+  return cssFont(fontSize, fontId);
 }
 
 function roughOptions(el) {
@@ -106,7 +106,7 @@ function drawFreedraw(ctx, el) {
 
 function drawText(ctx, el) {
   ctx.save();
-  ctx.font = fontFor(el.fontSize);
+  ctx.font = fontFor(el.fontSize, el.fontFamily);
   ctx.fillStyle = el.strokeColor;
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';

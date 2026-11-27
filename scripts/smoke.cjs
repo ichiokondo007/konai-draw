@@ -79,6 +79,10 @@ app.whenReady().then(async () => {
     const wave = []; for (let i = 0; i <= 40; i++) wave.push([760 + i * 5, 430 + Math.sin(i / 4) * 30]);
     await drag(wave);
     await typeText(330, 580, 'てがき test');
+    await sleep(500);
+    const typed = (await els()).find((e) => e.type === 'text');
+    check('new text is in Yusei Magic', typed.fontFamily === 'yusei-magic' && await js(`[...document.fonts].some((f) => f.family.replace(/"/g, '') === 'Yusei Magic' && f.status === 'loaded')`));
+    check('new text frame fits after fonts load', Math.abs(typed.width - await js(`(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '20px "Yusei Magic", "Yusei Magic", sans-serif'; return c.measureText('てがき test').width; })()`)) < 0.5, String(typed.width));
     let list = await els();
     check('seven elements drawn', list.length === 7, list.map((e) => e.type).join(','));
     check('style carries to the next shape', list[1].backgroundColor === '#ffc9c9' && list[1].fillStyle === 'hachure');
@@ -256,6 +260,15 @@ app.whenReady().then(async () => {
     return [b[i + 2], b[i + 1], b[i]];
   })();
   check('PNG export right after opening shows the picture', !!pixel && pixel[0] === 0x2f && pixel[1] === 0x9e && pixel[2] === 0x44, JSON.stringify(pixel));
+
+  // A file from before fonts existed: its text is re-measured in the new font, silently.
+  const oldPath = path.join(profile, 'old.konai');
+  fs.writeFileSync(oldPath, JSON.stringify({ type: 'konai-draw', version: 1, elements: [{ id: 'old1', type: 'text', x: 10, y: 10, width: 5, height: 25, text: '旧ファイルの文字', fontSize: 20 }], appState: {} }));
+  nextOpen = { canceled: false, filePaths: [oldPath] };
+  wc.send('menu', 'open'); await sleep(1500);
+  const old = (await els()).find((e) => e.id === 'old1');
+  check('old text is re-measured in the new font', !!old && old.fontFamily === 'yusei-magic' && old.width > 50, old && String(old.width));
+  check('opening an old file does not count as an unsaved change', !(await js(`window.__konaiDebug.state.dirty`)) && !(await js(`window.__konaiDebug.history.canUndo()`)));
 
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());

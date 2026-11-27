@@ -5,6 +5,7 @@ import {
   bounds, unionBounds, measureText, placeText, randomId, randomSeed, createImageElement,
 } from './core/elements.js';
 import { isImageMime, placementSize, placeImages } from './core/images.js';
+import { DEFAULT_FONT, cssFont } from './core/fonts.js';
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
 import { createHistory } from './core/history.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
@@ -71,10 +72,10 @@ let framePending = false;
 // ---------- helpers ----------
 
 const selected = () => state.elements.filter((el) => state.selectedIds.has(el.id));
-const measure = (text, fontSize) => {
+const measure = (text, fontSize, fontId) => {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.font = fontFor(fontSize);
+  ctx.font = fontFor(fontSize, fontId);
   const w = ctx.measureText(text).width;
   ctx.restore();
   return w;
@@ -246,6 +247,41 @@ function buildSwatches() {
 
 // ---------- text editing ----------
 
+// ---------- fonts ----------
+
+/** Wait until the font pieces these texts need have loaded (fonts arrive per range of characters). */
+async function loadTextFonts(elements) {
+  const texts = elements.filter((el) => el.type === 'text');
+  await Promise.all(texts.map((el) => document.fonts.load(cssFont(el.fontSize, el.fontFamily), el.text).catch(() => {})));
+}
+
+/**
+ * Re-measure every text in its font and fix boxes that are off, e.g. measured before the font
+ * arrived. Not an undo step and not an unsaved change: it only corrects what is already there.
+ */
+function fixTextSizes() {
+  // A drag rebuilds from the elements it started with; fix the boxes when it ends instead.
+  if (action) return;
+  let changed = false;
+  const next = state.elements.map((el) => {
+    if (el.type !== 'text') return el;
+    const size = measureText(el, measure);
+    if (Math.abs(size.width - el.width) < 0.5 && Math.abs(size.height - el.height) < 0.5) return el;
+    changed = true;
+    return { ...el, ...size };
+  });
+  if (!changed) return;
+  setElements(next);
+  history.amend(state.elements);
+  scheduleAutosave();
+  requestDraw();
+}
+
+/** Load the fonts of these texts, then fix the boxes. */
+const refitText = (elements) => loadTextFonts(elements).then(fixTextSizes);
+
+document.fonts.addEventListener('loadingdone', fixTextSizes);
+
 function startEditing(target) {
   if (editing) finishEditing();
   editing = target;
@@ -266,10 +302,10 @@ function layoutEditor() {
   const [sx, sy] = toScreen(state.view, editing.x, editing.y);
   const size = editing.fontSize;
   const lines = editor.value.split('\n');
-  const width = Math.max(...lines.map((line) => measure(line, size)), size) + size;
+  const width = Math.max(...lines.map((line) => measure(line, size, editing.fontFamily)), size) + size;
   editor.style.left = `${r.left + sx}px`;
   editor.style.top = `${r.top + sy}px`;
-  editor.style.font = fontFor(size);
+  editor.style.font = fontFor(size, editing.fontFamily);
   editor.style.lineHeight = String(LINE_HEIGHT);
   editor.style.color = editing.style.strokeColor;
   editor.style.width = `${width}px`;
@@ -291,9 +327,10 @@ function finishEditing() {
       commit();
     }
   } else {
-    const base = existing ?? { ...createElement('text', target.x, target.y, target.style), fontSize: target.fontSize };
+    const base = existing ?? { ...createElement('text', target.x, target.y, target.style), fontSize: target.fontSize, fontFamily: target.fontFamily };
     const el = { ...base, text };
     const sized = { ...el, ...measureText(el, measure) };
+    refitText([sized]);
     setElements(existing ? state.elements.map((e) => (e.id === existing.id ? sized : e)) : [...state.elements, sized]);
     if (!existing && state.tool === 'text') {
       state.tool = 'selection';
@@ -356,7 +393,7 @@ canvas.addEventListener('pointerdown', (e) => {
   } else if (state.tool === 'text') {
     const pos = placeText(x, y, DEFAULT_FONT_SIZE);
     // Start editing after this click has finished, so the click does not steal focus back.
-    setTimeout(() => startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, style: state.currentStyle }));
+    setTimeout(() => startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, fontFamily: DEFAULT_FONT, style: state.currentStyle }));
     return;
   } else if (state.tool === 'eraser') {
     action = { mode: 'erase', erased: false };
@@ -434,6 +471,7 @@ function endAction(e) {
   if (!action) return;
   const done = action;
   action = null;
+  fixTextSizes();
   if (e && canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
   switch (done.mode) {
     case 'pan':
@@ -474,7 +512,7 @@ canvas.addEventListener('dblclick', (e) => {
   const [x, y] = scenePoint(e);
   const hit = topElementAt(state.elements, x, y, 6 / state.view.zoom);
   if (hit?.type === 'text') {
-    startEditing({ id: hit.id, x: hit.x, y: hit.y, fontSize: hit.fontSize, style: hit });
+    startEditing({ id: hit.id, x: hit.x, y: hit.y, fontSize: hit.fontSize, fontFamily: hit.fontFamily, style: hit });
   }
 });
 
@@ -504,6 +542,7 @@ function undo() {
   setElements(history.undo());
   state.dirty = true;
   afterChange();
+  refitText(state.elements);
 }
 
 function redo() {
@@ -513,6 +552,7 @@ function redo() {
   setElements(history.redo());
   state.dirty = true;
   afterChange();
+  refitText(state.elements);
 }
 
 function deleteSelected() {
@@ -563,6 +603,8 @@ function loadScene(result, filePath) {
   state.filePath = filePath;
   state.dirty = false;
   history.reset(state.elements);
+  // Boxes in older files were measured in another font.
+  refitText(state.elements);
   afterChange();
 }
 
@@ -629,6 +671,7 @@ async function exportPng() {
   octx.fillRect(0, 0, out.width, out.height);
   octx.setTransform(scale, 0, 0, scale, (EXPORT_PADDING - box.x) * scale, (EXPORT_PADDING - box.y) * scale);
   // Pictures of a file that was just opened may still be loading.
+  await loadTextFonts(state.elements);
   await images.whenLoaded(state.elements.filter((el) => el.type === 'image').map((el) => el.fileId));
   for (const el of state.elements) drawElement(octx, orc, el, images);
   await api.exportPng(out.toDataURL('image/png'));

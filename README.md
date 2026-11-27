@@ -37,6 +37,7 @@ Node.js 20 以上が必要です。テストは `npm test` で実行します。
 | 新規 / 開く / 保存 | Ctrl+N / Ctrl+O / Ctrl+S |
 | 名前を付けて保存 | Ctrl+Shift+S |
 | PNG で書き出し | Ctrl+Shift+E |
+| 画像を挿入 | Ctrl+I（貼り付け Ctrl+V、ドラッグ＆ドロップでも可） |
 
 - 図形を描くと選択ツールに戻ります。ペンと消しゴムはそのまま使い続けられます。
 - 図形や図形ツールを選ぶと、左にスタイルパネルが出ます。選んだスタイルは次に描く図形にも使われます。
@@ -50,11 +51,18 @@ Node.js 20 以上が必要です。テストは `npm test` で実行します。
 ```json
 {
   "type": "konai-draw",
-  "version": 1,
-  "elements": [{ "id": "…", "type": "rectangle", "x": 0, "y": 0, "width": 100, "height": 60, "seed": 12345, "roughness": 1 }],
-  "appState": { "viewBackgroundColor": "#ffffff", "zoom": 1, "scrollX": 0, "scrollY": 0 }
+  "version": 2,
+  "elements": [
+    { "id": "…", "type": "rectangle", "x": 0, "y": 0, "width": 100, "height": 60, "seed": 12345, "roughness": 1 },
+    { "id": "…", "type": "text", "x": 0, "y": 80, "text": "メモ", "fontSize": 20, "fontFamily": "yusei-magic" },
+    { "id": "…", "type": "image", "x": 120, "y": 0, "width": 200, "height": 100, "fileId": "3f2a…" }
+  ],
+  "appState": { "viewBackgroundColor": "#ffffff", "zoom": 1, "scrollX": 0, "scrollY": 0 },
+  "files": { "3f2a…": { "mimeType": "image/png", "dataURL": "data:image/png;base64,…" } }
 }
 ```
+
+画像のデータは `files` に1回分だけ入り、画像要素は `fileId` で参照します。文字の `fontFamily` は `yusei-magic`・`yomogi`・`zen-kurenaido` のどれかです。version 1 のファイルもそのまま開けます。
 
 `seed` は手書きの揺れを決める乱数の種で、同じ値なら何度描いても同じ線になります。
 
@@ -68,4 +76,4 @@ Node.js 20 以上が必要です。テストは `npm test` で実行します。
 
 ## ライセンス
 
-MIT。手書き風の描画に [rough.js](https://roughjs.com/)（MIT）を使っています。
+MIT。手書き風の描画に [rough.js](https://roughjs.com/)（MIT）を、文字に手書き風の日本語フォント Yusei Magic・Yomogi・Zen Kurenaido（OFL-1.1）を使っています。同梱しているライブラリとフォントのライセンスは [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) を参照してください。
