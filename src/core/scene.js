@@ -1,9 +1,11 @@
-// File format: { type: "konai-draw", version: 1, elements, appState }. Pure, no DOM.
+// File format: { type: "konai-draw", version: 2, elements, appState, files }. Pure, no DOM.
+// Version 1 had no `files`; it reads the same way.
 import { DEFAULT_STYLE, ELEMENT_TYPES, DEFAULT_FONT_SIZE, randomId, randomSeed } from './elements.js';
 import { clampZoom } from './view.js';
+import { isImageMime, pruneFiles } from './images.js';
 
 export const FILE_TYPE = 'konai-draw';
-export const FILE_VERSION = 1;
+export const FILE_VERSION = 2;
 export const DEFAULT_APP_STATE = Object.freeze({ viewBackgroundColor: '#ffffff', zoom: 1, scrollX: 0, scrollY: 0 });
 
 const FILL_STYLES = ['hachure', 'cross-hatch', 'solid'];
@@ -11,8 +13,29 @@ const STROKE_STYLES = ['solid', 'dashed', 'dotted'];
 const num = (v, fallback) => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
 const str = (v, fallback) => (typeof v === 'string' && v ? v : fallback);
 
-export function serialize(elements, appState) {
-  return JSON.stringify({ type: FILE_TYPE, version: FILE_VERSION, elements, appState: { ...DEFAULT_APP_STATE, ...appState } }, null, 2);
+/** `files` maps fileId to { mimeType, dataURL }; only the entries some image uses are written. */
+export function serialize(elements, appState, files = {}) {
+  return JSON.stringify({
+    type: FILE_TYPE,
+    version: FILE_VERSION,
+    elements,
+    appState: { ...DEFAULT_APP_STATE, ...appState },
+    files: pruneFiles(files, elements),
+  }, null, 2);
+}
+
+function cleanFiles(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const files = {};
+  for (const [id, entry] of Object.entries(raw)) {
+    if (!entry || typeof entry !== 'object') continue;
+    const { mimeType, dataURL } = entry;
+    if (!isImageMime(mimeType) || typeof dataURL !== 'string') continue;
+    // The data must be inline and of the type it claims.
+    if (!dataURL.startsWith(`data:${mimeType};base64,`) && !dataURL.startsWith(`data:${mimeType},`)) continue;
+    files[id] = { mimeType, dataURL };
+  }
+  return files;
 }
 
 function cleanElement(raw) {
@@ -50,6 +73,10 @@ function cleanElement(raw) {
     el.fontSize = num(raw.fontSize, 0) > 0 ? raw.fontSize : DEFAULT_FONT_SIZE;
     el.textAlign = ['left', 'center', 'right'].includes(raw.textAlign) ? raw.textAlign : 'left';
   }
+  if (el.type === 'image') {
+    if (typeof raw.fileId !== 'string' || raw.fileId === '' || !(el.width > 0) || !(el.height > 0)) return null;
+    el.fileId = raw.fileId;
+  }
   return el;
 }
 
@@ -73,5 +100,6 @@ export function parse(text) {
       scrollX: num(raw.scrollX, 0),
       scrollY: num(raw.scrollY, 0),
     },
+    files: cleanFiles(data.files),
   };
 }
