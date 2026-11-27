@@ -117,10 +117,33 @@ function drawText(ctx, el) {
   ctx.restore();
 }
 
-export function drawElement(ctx, rc, el) {
+function drawImage(ctx, el, images) {
+  const img = images ? images.get(el.fileId) : 'missing';
+  if (img === 'loading') return;
+  if (img !== 'missing') {
+    ctx.drawImage(img, el.x, el.y, el.width, el.height);
+    return;
+  }
+  // The picture's data is gone: show where it was so it can still be selected and deleted.
+  ctx.strokeStyle = '#868e96';
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.strokeRect(el.x, el.y, el.width, el.height);
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#868e96';
+  ctx.font = '12px system-ui, "Noto Sans CJK JP", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('画像が見つかりません', el.x + el.width / 2, el.y + el.height / 2, el.width);
+}
+
+/** `images` resolves an image element's fileId: { get(fileId) → HTMLImageElement | 'loading' | 'missing' }. */
+export function drawElement(ctx, rc, el, images) {
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, el.opacity / 100));
-  if (el.type === 'freedraw') {
+  if (el.type === 'image') {
+    drawImage(ctx, el, images);
+  } else if (el.type === 'freedraw') {
     drawFreedraw(ctx, el);
   } else if (el.type === 'text') {
     drawText(ctx, el);
@@ -168,7 +191,7 @@ function drawSelection(ctx, view, selected, selectionBounds, dpr) {
 
 /**
  * Draw everything. `opts`: background, selected (elements), selectionBounds, selectionBox
- * (rubber band, scene coordinates), dpr, skipId (element hidden while its text is edited).
+ * (rubber band, scene coordinates), dpr, skipId (element hidden while its text is edited), images.
  */
 export function drawScene(ctx, rc, elements, view, opts = {}) {
   const dpr = opts.dpr ?? 1;
@@ -181,7 +204,7 @@ export function drawScene(ctx, rc, elements, view, opts = {}) {
   const scale = view.zoom * dpr;
   ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
   for (const el of elements) {
-    if (el.id !== opts.skipId) drawElement(ctx, rc, el);
+    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images);
   }
 
   if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionBounds, dpr);

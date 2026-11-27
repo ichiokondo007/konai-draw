@@ -56,6 +56,11 @@ app.whenReady().then(async () => {
     await key('Escape');
   };
 
+  // A pasted or dropped image, made in the page: a w×h PNG, or raw bytes with a given type.
+  const pngFile = (w, h, name = 'shot.png') => `await new Promise((ok) => { const c = document.createElement('canvas'); c.width = ${w}; c.height = ${h}; const g = c.getContext('2d'); g.fillStyle = '#1971c2'; g.fillRect(0, 0, ${w}, ${h}); c.toBlob((b) => ok(new File([b], ${JSON.stringify(name)}, { type: 'image/png' }))); })`;
+  const paste = (fileExpr) => js(`(async () => { const dt = new DataTransfer(); dt.items.add(${fileExpr}); (document.activeElement || document).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
+  const sceneFile = () => js(`JSON.parse(window.__konaiDebug.sceneText())`);
+
   if (step === 'draw') {
     await key('r'); await drag([[320, 180], [400, 220], [520, 300]]);
     await click('[data-prop="backgroundColor"] [data-value="#ffc9c9"]');
@@ -84,6 +89,11 @@ app.whenReady().then(async () => {
     wc.send('menu', 'new'); await sleep(300);
     check('New asks before discarding', asked === 1 && (await els()).length === 8, `asked=${asked}`);
     if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
+    await paste(pngFile(120, 60)); await sleep(400);
+    list = await els(); const img = list[list.length - 1];
+    check('pasted screenshot becomes an image at natural size', img.type === 'image' && img.width === 120 && img.height === 60, `${img.type} ${img.width}x${img.height}`);
+    check('image data is in the store', await js(`Object.keys(window.__konaiDebug.images.files()).length === 1`));
+    await key('Escape');
     // Last edit, then close at once: the app must flush it before the window goes away.
     await key('o'); await drag([[900, 600], [930, 630], [960, 660]]);
     // Closing the last window quits the app, so report from the quit itself;
@@ -98,11 +108,32 @@ app.whenReady().then(async () => {
 
   // ---- restore ----
   let list = await els();
-  check('drawing restored, including the edit made just before closing', list.length === 9, `${list.length} elements`);
+  check('drawing restored, including the edit made just before closing', list.length === 10, `${list.length} elements`);
+  const restored = list.find((e) => e.type === 'image');
+  await sleep(300);
+  check('image and its data come back after restart', !!restored && await js(`window.__konaiDebug.images.get(${JSON.stringify(restored?.fileId)}) instanceof HTMLImageElement`));
 
   // Undo with no history does nothing.
   await key('z', ['control']);
   check('undo with no history is a no-op', (await els()).length === list.length);
+
+  // Images: paste while typing, a broken file, delete and undo.
+  const before = (await els()).length;
+  await key('t'); await clickAt(600, 700); await sleep(150);
+  await paste(pngFile(10, 10)); await sleep(300);
+  check('paste while typing does not add an image', (await els()).filter((e) => e.type === 'image').length === 1);
+  await key('Escape');
+  await paste(`new File([new TextEncoder().encode('not an image')], 'fake.png', { type: 'image/png' })`); await sleep(300);
+  check('a broken image is refused with a message', (await els()).length === before && !(await js(`document.getElementById('toast').hidden`)));
+  await key('v');
+  const imgEl = (await els()).find((e) => e.type === 'image');
+  const w0 = await view();
+  await clickAt((imgEl.x + imgEl.width / 2 + w0.scrollX) * w0.zoom, (imgEl.y + imgEl.height / 2 + w0.scrollY) * w0.zoom);
+  await key('Delete');
+  check('saved text has no image data once the image is gone', Object.keys((await sceneFile()).files).length === 0 && !(await els()).some((e) => e.type === 'image'));
+  await key('z', ['control']);
+  check('undo brings the image back with its data', Object.keys((await sceneFile()).files).length === 1);
+
 
   // A one-character text must still be movable with the mouse.
   await typeText(600, 620, 'a');
