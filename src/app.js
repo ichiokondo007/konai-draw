@@ -2,7 +2,7 @@
 import rough from '../node_modules/roughjs/bundled/rough.esm.js';
 import {
   DEFAULT_STYLE, DEFAULT_FONT_SIZE, LINE_HEIGHT, createElement, sizeFromDrag, addPoint, isTooSmall,
-  bounds, unionBounds, measureText, placeText, randomId, randomSeed, createImageElement,
+  bounds, unionBounds, measureText, refitTexts, placeText, randomId, randomSeed, createImageElement,
 } from './core/elements.js';
 import { isImageMime, placementSize, placeImages } from './core/images.js';
 import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
@@ -300,17 +300,13 @@ async function loadTextFonts(elements) {
 function fixTextSizes() {
   // A drag rebuilds from the elements it started with; fix the boxes when it ends instead.
   if (action) return;
-  let changed = false;
-  const next = state.elements.map((el) => {
-    if (el.type !== 'text') return el;
-    const size = measureText(el, measure);
-    if (Math.abs(size.width - el.width) < 0.5 && Math.abs(size.height - el.height) < 0.5) return el;
-    changed = true;
-    return { ...el, ...size };
-  });
-  if (!changed) return;
-  setElements(next);
-  history.amend(state.elements);
+  // The screen and the recorded state are fixed separately, so a change not yet recorded
+  // (a slider preview, a nudge) never slips into the undo history.
+  const recorded = refitTexts(history.current(), measure);
+  if (recorded) history.amend(recorded);
+  const shown = refitTexts(state.elements, measure);
+  if (!shown) return;
+  setElements(shown);
   scheduleAutosave();
   requestDraw();
 }
@@ -509,7 +505,6 @@ function endAction(e) {
   if (!action) return;
   const done = action;
   action = null;
-  fixTextSizes();
   if (e && canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
   switch (done.mode) {
     case 'pan':
@@ -538,6 +533,8 @@ function endAction(e) {
       if (done.erased) commit();
       break;
   }
+  // Boxes left off during the drag; after the step above is recorded.
+  fixTextSizes();
   updateUi();
   requestDraw();
 }

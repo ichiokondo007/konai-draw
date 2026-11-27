@@ -285,6 +285,12 @@ app.whenReady().then(async () => {
   check('old text is re-measured in the new font', !!old && old.fontFamily === 'yusei-magic' && old.width > 50, old && String(old.width));
   check('opening an old file does not count as an unsaved change', !(await js(`window.__konaiDebug.state.dirty`)) && !(await js(`window.__konaiDebug.history.canUndo()`)));
 
+  // A font finishing its load must not write unrecorded changes (a preview, a nudge) into the undo history.
+  const recordedX = await js(`window.__konaiDebug.history.current().find((e) => e.id === 'old1').x`);
+  await js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => (e.id === 'old1' ? { ...e, x: e.x + 50, width: 5 } : e)); document.fonts.dispatchEvent(new Event('loadingdone')); })()`);
+  await sleep(100);
+  check('re-measuring keeps unrecorded changes out of the undo history', await js(`window.__konaiDebug.history.current().find((e) => e.id === 'old1').x`) === recordedX && (await els()).find((e) => e.id === 'old1').width > 50);
+
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
   app.exit(failures.length ? 1 : 0);

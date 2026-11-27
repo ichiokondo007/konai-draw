@@ -140,6 +140,22 @@ export function measureText(el, measure) {
   return { width, height: lines.length * el.fontSize * LINE_HEIGHT };
 }
 
+/**
+ * Re-measure every text; boxes off by half a pixel or more get the measured size.
+ * Returns the new list, or null when nothing changed.
+ */
+export function refitTexts(elements, measure) {
+  let changed = false;
+  const next = elements.map((el) => {
+    if (el.type !== 'text') return el;
+    const size = measureText(el, measure);
+    if (Math.abs(size.width - el.width) < 0.5 && Math.abs(size.height - el.height) < 0.5) return el;
+    changed = true;
+    return { ...el, ...size };
+  });
+  return changed ? next : null;
+}
+
 export function placeText(clickX, clickY, fontSize) {
   return { x: clickX, y: clickY - (fontSize * LINE_HEIGHT) / 2 };
 }
