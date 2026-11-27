@@ -83,6 +83,20 @@ app.whenReady().then(async () => {
     const typed = (await els()).find((e) => e.type === 'text');
     check('new text is in Yusei Magic', typed.fontFamily === 'yusei-magic' && await js(`[...document.fonts].some((f) => f.family.replace(/"/g, '') === 'Yusei Magic' && f.status === 'loaded')`));
     check('new text frame fits after fonts load', Math.abs(typed.width - await js(`(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '20px "Yusei Magic", "Yusei Magic", sans-serif'; return c.measureText('てがき test').width; })()`)) < 0.5, String(typed.width));
+    // Font buttons: only texts change, one undo step, the width follows the font.
+    const rectId = (await els())[0].id;
+    await js(`window.__konaiDebug.state.selectedIds = new Set([${JSON.stringify(typed.id)}, ${JSON.stringify(rectId)}])`);
+    await click('[data-prop="fontFamily"] [data-value="yomogi"]'); await sleep(500);
+    const after = await els();
+    const t1 = after.find((e) => e.id === typed.id);
+    check('font button changes the selected text', t1.fontFamily === 'yomogi' && Math.abs(t1.width - typed.width) > 0.5, `${typed.width}→${t1.width}`);
+    check('font button leaves shapes alone', after.find((e) => e.id === rectId).fontFamily === undefined);
+    await key('z', ['control']); await sleep(200);
+    const t2 = (await els()).find((e) => e.id === typed.id);
+    check('undo restores font and width', t2.fontFamily === 'yusei-magic' && Math.abs(t2.width - typed.width) < 0.5, `${t2.fontFamily} ${t2.width}`);
+    await key('z', ['control', 'shift']); await sleep(200);
+    check('redo brings the new font back with its width', (await els()).find((e) => e.id === typed.id).width === t1.width);
+    await key('Escape');
     let list = await els();
     check('seven elements drawn', list.length === 7, list.map((e) => e.type).join(','));
     check('style carries to the next shape', list[1].backgroundColor === '#ffc9c9' && list[1].fillStyle === 'hachure');
@@ -184,6 +198,7 @@ app.whenReady().then(async () => {
   await typeText(600, 620, 'a');
   list = await els(); let t = list[list.length - 1];
   check('small text created', t.type === 'text' && t.width < 30, `${Math.round(t.width)}x${t.height}`);
+  check('the last chosen font is remembered after restart', t.fontFamily === 'yomogi', t.fontFamily);
   await drag([[t.x + t.width / 2, t.y + t.height / 2], [t.x + 40, t.y + 30], [t.x + t.width / 2 + 100, t.y + t.height / 2 + 40]]);
   list = await els(); let t2 = list.find((e) => e.id === t.id);
   check('small text moves instead of resizing', t2.fontSize === 20 && Math.abs(t2.x - t.x - 100) < 1 && Math.abs(t2.y - t.y - 40) < 1, `x ${t.x}→${t2.x}, font ${t2.fontSize}`);

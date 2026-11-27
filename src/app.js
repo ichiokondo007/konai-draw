@@ -5,7 +5,7 @@ import {
   bounds, unionBounds, measureText, placeText, randomId, randomSeed, createImageElement,
 } from './core/elements.js';
 import { isImageMime, placementSize, placeImages } from './core/images.js';
-import { DEFAULT_FONT, cssFont } from './core/fonts.js';
+import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
 import { createHistory } from './core/history.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
@@ -36,7 +36,7 @@ const SECTIONS_BY_TYPE = {
   arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
-  text: ['strokeColor', 'opacity'],
+  text: ['strokeColor', 'fontFamily', 'opacity'],
   image: ['opacity'],
 };
 
@@ -55,6 +55,8 @@ const state = {
   view: { zoom: 1, scrollX: 0, scrollY: 0 },
   background: DEFAULT_APP_STATE.viewBackgroundColor,
   currentStyle: { ...DEFAULT_STYLE },
+  /** Font for the next text. Kept apart from currentStyle: only texts carry a font. */
+  currentFont: DEFAULT_FONT,
   filePath: null,
   dirty: false,
 };
@@ -187,7 +189,7 @@ function setTool(tool) {
 function styleContext() {
   const sel = selected();
   if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
-  if (SECTIONS_BY_TYPE[state.tool]) return { types: [state.tool], style: state.currentStyle };
+  if (SECTIONS_BY_TYPE[state.tool]) return { types: [state.tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
   return null;
 }
 
@@ -217,9 +219,35 @@ function updateUi() {
   $('opacity').value = String(context.style.opacity);
 }
 
+const savePrefs = () => api?.savePrefs({ currentStyle: state.currentStyle, currentFont: state.currentFont });
+
+/** Change the font of the selected texts (other elements have none) and of the next text. */
+function applyFont(fontId) {
+  state.currentFont = fontId;
+  savePrefs();
+  const changed = [];
+  const next = state.elements.map((el) => {
+    if (!state.selectedIds.has(el.id) || el.type !== 'text') return el;
+    const withFont = { ...el, fontFamily: fontId };
+    const sized = { ...withFont, ...measureText(withFont, measure) };
+    changed.push(sized);
+    return sized;
+  });
+  if (changed.length) {
+    setElements(next);
+    commit();
+    refitText(changed);
+  }
+  updateUi();
+}
+
 function applyStyle(prop, value, { record = true } = {}) {
+  if (prop === 'fontFamily') {
+    applyFont(value);
+    return;
+  }
   state.currentStyle = { ...state.currentStyle, [prop]: value };
-  api?.savePrefs({ currentStyle: state.currentStyle });
+  savePrefs();
   if (state.selectedIds.size) {
     setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? { ...el, [prop]: value } : el)));
     if (record) commit();
@@ -243,6 +271,16 @@ function buildSwatches() {
   };
   fill('strokeColor', STROKE_COLORS);
   fill('backgroundColor', BACKGROUND_COLORS);
+  const fonts = panel.querySelector('[data-prop="fontFamily"]');
+  for (const font of FONTS) {
+    const btn = document.createElement('button');
+    btn.dataset.value = font.id;
+    btn.textContent = 'あ';
+    btn.style.fontFamily = `"${font.family}"`;
+    btn.title = `${font.family}（${font.label}）`;
+    btn.setAttribute('aria-label', btn.title);
+    fonts.append(btn);
+  }
 }
 
 // ---------- text editing ----------
@@ -393,7 +431,7 @@ canvas.addEventListener('pointerdown', (e) => {
   } else if (state.tool === 'text') {
     const pos = placeText(x, y, DEFAULT_FONT_SIZE);
     // Start editing after this click has finished, so the click does not steal focus back.
-    setTimeout(() => startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, fontFamily: DEFAULT_FONT, style: state.currentStyle }));
+    setTimeout(() => startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, fontFamily: state.currentFont, style: state.currentStyle }));
     return;
   } else if (state.tool === 'eraser') {
     action = { mode: 'erase', erased: false };
@@ -867,6 +905,7 @@ async function start() {
         for (const key of Object.keys(DEFAULT_STYLE)) state.currentStyle[key] = probe.elements[0][key];
       }
     }
+    if (isFontId(prefs.currentFont)) state.currentFont = prefs.currentFont;
     const saved = await api.loadAutosave();
     const result = saved ? parse(saved) : null;
     if (result?.ok) {
