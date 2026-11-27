@@ -56,3 +56,8 @@ test('parse drops bad file entries and bad image elements', () => {
   assert.deepEqual(Object.keys(r.files), ['ok', 'svg']);
   assert.deepEqual(r.elements.map((e) => e.fileId), ['ok', 'gone']);
 });
+test('parse keeps known fonts and repairs missing or unknown ones', () => {
+  const t = (o) => ({ type: 'text', x: 0, y: 0, text: 'あ', ...o });
+  const r = parse(JSON.stringify({ type: 'konai-draw', elements: [t({ fontFamily: 'zen-kurenaido' }), t({}), t({ fontFamily: 'Comic Sans' }), t({ fontFamily: 3 }), { type: 'rectangle', x: 0, y: 0, width: 5, height: 5, fontFamily: 'yomogi' }] }));
+  assert.deepEqual(r.elements.map((e) => e.fontFamily), ['zen-kurenaido', 'yusei-magic', 'yusei-magic', 'yusei-magic', undefined]);
+});

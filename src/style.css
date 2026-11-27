@@ -95,6 +95,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #style-panel .row button { flex: 1; min-width: 0; height: 30px; padding: 0 4px; background: var(--hover); white-space: nowrap; }
 #style-panel .row button:hover { background: var(--line); }
 #style-panel .row button[aria-pressed="true"] { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent); }
+#style-panel .fonts button { font-size: 18px; line-height: 1; }
 #style-panel .swatches button { flex: 0 0 30px; width: 30px; padding: 0; border: 1px solid var(--line); }
 #style-panel .swatches button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
 #style-panel .swatches button.none {

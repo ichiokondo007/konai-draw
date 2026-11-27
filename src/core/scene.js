@@ -3,6 +3,7 @@
 import { DEFAULT_STYLE, ELEMENT_TYPES, DEFAULT_FONT_SIZE, randomId, randomSeed } from './elements.js';
 import { clampZoom } from './view.js';
 import { isImageMime, pruneFiles } from './images.js';
+import { DEFAULT_FONT, isFontId } from './fonts.js';
 
 export const FILE_TYPE = 'konai-draw';
 export const FILE_VERSION = 2;
@@ -72,6 +73,7 @@ function cleanElement(raw) {
     el.text = raw.text;
     el.fontSize = num(raw.fontSize, 0) > 0 ? raw.fontSize : DEFAULT_FONT_SIZE;
     el.textAlign = ['left', 'center', 'right'].includes(raw.textAlign) ? raw.textAlign : 'left';
+    el.fontFamily = isFontId(raw.fontFamily) ? raw.fontFamily : DEFAULT_FONT;
   }
   if (el.type === 'image') {
     if (typeof raw.fileId !== 'string' || raw.fileId === '' || !(el.width > 0) || !(el.height > 0)) return null;

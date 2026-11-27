@@ -79,6 +79,24 @@ app.whenReady().then(async () => {
     const wave = []; for (let i = 0; i <= 40; i++) wave.push([760 + i * 5, 430 + Math.sin(i / 4) * 30]);
     await drag(wave);
     await typeText(330, 580, 'てがき test');
+    await sleep(500);
+    const typed = (await els()).find((e) => e.type === 'text');
+    check('new text is in Yusei Magic', typed.fontFamily === 'yusei-magic' && await js(`[...document.fonts].some((f) => f.family.replace(/"/g, '') === 'Yusei Magic' && f.status === 'loaded')`));
+    check('new text frame fits after fonts load', Math.abs(typed.width - await js(`(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '20px "Yusei Magic", "Yusei Magic", sans-serif'; return c.measureText('てがき test').width; })()`)) < 0.5, String(typed.width));
+    // Font buttons: only texts change, one undo step, the width follows the font.
+    const rectId = (await els())[0].id;
+    await js(`window.__konaiDebug.state.selectedIds = new Set([${JSON.stringify(typed.id)}, ${JSON.stringify(rectId)}])`);
+    await click('[data-prop="fontFamily"] [data-value="yomogi"]'); await sleep(500);
+    const after = await els();
+    const t1 = after.find((e) => e.id === typed.id);
+    check('font button changes the selected text', t1.fontFamily === 'yomogi' && Math.abs(t1.width - typed.width) > 0.5, `${typed.width}→${t1.width}`);
+    check('font button leaves shapes alone', after.find((e) => e.id === rectId).fontFamily === undefined);
+    await key('z', ['control']); await sleep(200);
+    const t2 = (await els()).find((e) => e.id === typed.id);
+    check('undo restores font and width', t2.fontFamily === 'yusei-magic' && Math.abs(t2.width - typed.width) < 0.5, `${t2.fontFamily} ${t2.width}`);
+    await key('z', ['control', 'shift']); await sleep(200);
+    check('redo brings the new font back with its width', (await els()).find((e) => e.id === typed.id).width === t1.width);
+    await key('Escape');
     let list = await els();
     check('seven elements drawn', list.length === 7, list.map((e) => e.type).join(','));
     check('style carries to the next shape', list[1].backgroundColor === '#ffc9c9' && list[1].fillStyle === 'hachure');
@@ -180,6 +198,7 @@ app.whenReady().then(async () => {
   await typeText(600, 620, 'a');
   list = await els(); let t = list[list.length - 1];
   check('small text created', t.type === 'text' && t.width < 30, `${Math.round(t.width)}x${t.height}`);
+  check('the last chosen font is remembered after restart', t.fontFamily === 'yomogi', t.fontFamily);
   await drag([[t.x + t.width / 2, t.y + t.height / 2], [t.x + 40, t.y + 30], [t.x + t.width / 2 + 100, t.y + t.height / 2 + 40]]);
   list = await els(); let t2 = list.find((e) => e.id === t.id);
   check('small text moves instead of resizing', t2.fontSize === 20 && Math.abs(t2.x - t.x - 100) < 1 && Math.abs(t2.y - t.y - 40) < 1, `x ${t.x}→${t2.x}, font ${t2.fontSize}`);
@@ -256,6 +275,21 @@ app.whenReady().then(async () => {
     return [b[i + 2], b[i + 1], b[i]];
   })();
   check('PNG export right after opening shows the picture', !!pixel && pixel[0] === 0x2f && pixel[1] === 0x9e && pixel[2] === 0x44, JSON.stringify(pixel));
+
+  // A file from before fonts existed: its text is re-measured in the new font, silently.
+  const oldPath = path.join(profile, 'old.konai');
+  fs.writeFileSync(oldPath, JSON.stringify({ type: 'konai-draw', version: 1, elements: [{ id: 'old1', type: 'text', x: 10, y: 10, width: 5, height: 25, text: '旧ファイルの文字', fontSize: 20 }], appState: {} }));
+  nextOpen = { canceled: false, filePaths: [oldPath] };
+  wc.send('menu', 'open'); await sleep(1500);
+  const old = (await els()).find((e) => e.id === 'old1');
+  check('old text is re-measured in the new font', !!old && old.fontFamily === 'yusei-magic' && old.width > 50, old && String(old.width));
+  check('opening an old file does not count as an unsaved change', !(await js(`window.__konaiDebug.state.dirty`)) && !(await js(`window.__konaiDebug.history.canUndo()`)));
+
+  // A font finishing its load must not write unrecorded changes (a preview, a nudge) into the undo history.
+  const recordedX = await js(`window.__konaiDebug.history.current().find((e) => e.id === 'old1').x`);
+  await js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => (e.id === 'old1' ? { ...e, x: e.x + 50, width: 5 } : e)); document.fonts.dispatchEvent(new Event('loadingdone')); })()`);
+  await sleep(100);
+  check('re-measuring keeps unrecorded changes out of the undo history', await js(`window.__konaiDebug.history.current().find((e) => e.id === 'old1').x`) === recordedX && (await els()).find((e) => e.id === 'old1').width > 50);
 
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());

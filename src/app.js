@@ -2,9 +2,10 @@
 import rough from '../node_modules/roughjs/bundled/rough.esm.js';
 import {
   DEFAULT_STYLE, DEFAULT_FONT_SIZE, LINE_HEIGHT, createElement, sizeFromDrag, addPoint, isTooSmall,
-  bounds, unionBounds, measureText, placeText, randomId, randomSeed, createImageElement,
+  bounds, unionBounds, measureText, refitTexts, placeText, randomId, randomSeed, createImageElement,
 } from './core/elements.js';
 import { isImageMime, placementSize, placeImages } from './core/images.js';
+import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
 import { createHistory } from './core/history.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
@@ -35,7 +36,7 @@ const SECTIONS_BY_TYPE = {
   arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
-  text: ['strokeColor', 'opacity'],
+  text: ['strokeColor', 'fontFamily', 'opacity'],
   image: ['opacity'],
 };
 
@@ -54,6 +55,8 @@ const state = {
   view: { zoom: 1, scrollX: 0, scrollY: 0 },
   background: DEFAULT_APP_STATE.viewBackgroundColor,
   currentStyle: { ...DEFAULT_STYLE },
+  /** Font for the next text. Kept apart from currentStyle: only texts carry a font. */
+  currentFont: DEFAULT_FONT,
   filePath: null,
   dirty: false,
 };
@@ -71,10 +74,10 @@ let framePending = false;
 // ---------- helpers ----------
 
 const selected = () => state.elements.filter((el) => state.selectedIds.has(el.id));
-const measure = (text, fontSize) => {
+const measure = (text, fontSize, fontId) => {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.font = fontFor(fontSize);
+  ctx.font = fontFor(fontSize, fontId);
   const w = ctx.measureText(text).width;
   ctx.restore();
   return w;
@@ -186,7 +189,7 @@ function setTool(tool) {
 function styleContext() {
   const sel = selected();
   if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
-  if (SECTIONS_BY_TYPE[state.tool]) return { types: [state.tool], style: state.currentStyle };
+  if (SECTIONS_BY_TYPE[state.tool]) return { types: [state.tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
   return null;
 }
 
@@ -216,9 +219,35 @@ function updateUi() {
   $('opacity').value = String(context.style.opacity);
 }
 
+const savePrefs = () => api?.savePrefs({ currentStyle: state.currentStyle, currentFont: state.currentFont });
+
+/** Change the font of the selected texts (other elements have none) and of the next text. */
+function applyFont(fontId) {
+  state.currentFont = fontId;
+  savePrefs();
+  const changed = [];
+  const next = state.elements.map((el) => {
+    if (!state.selectedIds.has(el.id) || el.type !== 'text') return el;
+    const withFont = { ...el, fontFamily: fontId };
+    const sized = { ...withFont, ...measureText(withFont, measure) };
+    changed.push(sized);
+    return sized;
+  });
+  if (changed.length) {
+    setElements(next);
+    commit();
+    refitText(changed);
+  }
+  updateUi();
+}
+
 function applyStyle(prop, value, { record = true } = {}) {
+  if (prop === 'fontFamily') {
+    applyFont(value);
+    return;
+  }
   state.currentStyle = { ...state.currentStyle, [prop]: value };
-  api?.savePrefs({ currentStyle: state.currentStyle });
+  savePrefs();
   if (state.selectedIds.size) {
     setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? { ...el, [prop]: value } : el)));
     if (record) commit();
@@ -242,9 +271,50 @@ function buildSwatches() {
   };
   fill('strokeColor', STROKE_COLORS);
   fill('backgroundColor', BACKGROUND_COLORS);
+  const fonts = panel.querySelector('[data-prop="fontFamily"]');
+  for (const font of FONTS) {
+    const btn = document.createElement('button');
+    btn.dataset.value = font.id;
+    btn.textContent = 'あ';
+    btn.style.fontFamily = `"${font.family}"`;
+    btn.title = `${font.family}（${font.label}）`;
+    btn.setAttribute('aria-label', btn.title);
+    fonts.append(btn);
+  }
 }
 
 // ---------- text editing ----------
+
+// ---------- fonts ----------
+
+/** Wait until the font pieces these texts need have loaded (fonts arrive per range of characters). */
+async function loadTextFonts(elements) {
+  const texts = elements.filter((el) => el.type === 'text');
+  await Promise.all(texts.map((el) => document.fonts.load(cssFont(el.fontSize, el.fontFamily), el.text).catch(() => {})));
+}
+
+/**
+ * Re-measure every text in its font and fix boxes that are off, e.g. measured before the font
+ * arrived. Not an undo step and not an unsaved change: it only corrects what is already there.
+ */
+function fixTextSizes() {
+  // A drag rebuilds from the elements it started with; fix the boxes when it ends instead.
+  if (action) return;
+  // The screen and the recorded state are fixed separately, so a change not yet recorded
+  // (a slider preview, a nudge) never slips into the undo history.
+  const recorded = refitTexts(history.current(), measure);
+  if (recorded) history.amend(recorded);
+  const shown = refitTexts(state.elements, measure);
+  if (!shown) return;
+  setElements(shown);
+  scheduleAutosave();
+  requestDraw();
+}
+
+/** Load the fonts of these texts, then fix the boxes. */
+const refitText = (elements) => loadTextFonts(elements).then(fixTextSizes);
+
+document.fonts.addEventListener('loadingdone', fixTextSizes);
 
 function startEditing(target) {
   if (editing) finishEditing();
@@ -266,10 +336,10 @@ function layoutEditor() {
   const [sx, sy] = toScreen(state.view, editing.x, editing.y);
   const size = editing.fontSize;
   const lines = editor.value.split('\n');
-  const width = Math.max(...lines.map((line) => measure(line, size)), size) + size;
+  const width = Math.max(...lines.map((line) => measure(line, size, editing.fontFamily)), size) + size;
   editor.style.left = `${r.left + sx}px`;
   editor.style.top = `${r.top + sy}px`;
-  editor.style.font = fontFor(size);
+  editor.style.font = fontFor(size, editing.fontFamily);
   editor.style.lineHeight = String(LINE_HEIGHT);
   editor.style.color = editing.style.strokeColor;
   editor.style.width = `${width}px`;
@@ -291,9 +361,10 @@ function finishEditing() {
       commit();
     }
   } else {
-    const base = existing ?? { ...createElement('text', target.x, target.y, target.style), fontSize: target.fontSize };
+    const base = existing ?? { ...createElement('text', target.x, target.y, target.style), fontSize: target.fontSize, fontFamily: target.fontFamily };
     const el = { ...base, text };
     const sized = { ...el, ...measureText(el, measure) };
+    refitText([sized]);
     setElements(existing ? state.elements.map((e) => (e.id === existing.id ? sized : e)) : [...state.elements, sized]);
     if (!existing && state.tool === 'text') {
       state.tool = 'selection';
@@ -356,7 +427,7 @@ canvas.addEventListener('pointerdown', (e) => {
   } else if (state.tool === 'text') {
     const pos = placeText(x, y, DEFAULT_FONT_SIZE);
     // Start editing after this click has finished, so the click does not steal focus back.
-    setTimeout(() => startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, style: state.currentStyle }));
+    setTimeout(() => startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, fontFamily: state.currentFont, style: state.currentStyle }));
     return;
   } else if (state.tool === 'eraser') {
     action = { mode: 'erase', erased: false };
@@ -462,6 +533,8 @@ function endAction(e) {
       if (done.erased) commit();
       break;
   }
+  // Boxes left off during the drag; after the step above is recorded.
+  fixTextSizes();
   updateUi();
   requestDraw();
 }
@@ -474,7 +547,7 @@ canvas.addEventListener('dblclick', (e) => {
   const [x, y] = scenePoint(e);
   const hit = topElementAt(state.elements, x, y, 6 / state.view.zoom);
   if (hit?.type === 'text') {
-    startEditing({ id: hit.id, x: hit.x, y: hit.y, fontSize: hit.fontSize, style: hit });
+    startEditing({ id: hit.id, x: hit.x, y: hit.y, fontSize: hit.fontSize, fontFamily: hit.fontFamily, style: hit });
   }
 });
 
@@ -504,6 +577,7 @@ function undo() {
   setElements(history.undo());
   state.dirty = true;
   afterChange();
+  refitText(state.elements);
 }
 
 function redo() {
@@ -513,6 +587,7 @@ function redo() {
   setElements(history.redo());
   state.dirty = true;
   afterChange();
+  refitText(state.elements);
 }
 
 function deleteSelected() {
@@ -563,6 +638,8 @@ function loadScene(result, filePath) {
   state.filePath = filePath;
   state.dirty = false;
   history.reset(state.elements);
+  // Boxes in older files were measured in another font.
+  refitText(state.elements);
   afterChange();
 }
 
@@ -629,6 +706,7 @@ async function exportPng() {
   octx.fillRect(0, 0, out.width, out.height);
   octx.setTransform(scale, 0, 0, scale, (EXPORT_PADDING - box.x) * scale, (EXPORT_PADDING - box.y) * scale);
   // Pictures of a file that was just opened may still be loading.
+  await loadTextFonts(state.elements);
   await images.whenLoaded(state.elements.filter((el) => el.type === 'image').map((el) => el.fileId));
   for (const el of state.elements) drawElement(octx, orc, el, images);
   await api.exportPng(out.toDataURL('image/png'));
@@ -824,6 +902,7 @@ async function start() {
         for (const key of Object.keys(DEFAULT_STYLE)) state.currentStyle[key] = probe.elements[0][key];
       }
     }
+    if (isFontId(prefs.currentFont)) state.currentFont = prefs.currentFont;
     const saved = await api.loadAutosave();
     const result = saved ? parse(saved) : null;
     if (result?.ok) {

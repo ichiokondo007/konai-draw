@@ -1,4 +1,5 @@
 // Element model. Pure functions, no DOM.
+import { DEFAULT_FONT } from './fonts.js';
 
 export const DEFAULT_STYLE = Object.freeze({
   strokeColor: '#1e1e1e',
@@ -53,6 +54,7 @@ export function createElement(type, x, y, style = {}, rng = Math.random) {
     el.text = '';
     el.fontSize = DEFAULT_FONT_SIZE;
     el.textAlign = 'left';
+    el.fontFamily = DEFAULT_FONT;
   }
   return el;
 }
@@ -134,8 +136,24 @@ export function unionBounds(elements) {
 export function measureText(el, measure) {
   const lines = el.text.split('\n');
   let width = 0;
-  for (const line of lines) width = Math.max(width, measure(line, el.fontSize));
+  for (const line of lines) width = Math.max(width, measure(line, el.fontSize, el.fontFamily));
   return { width, height: lines.length * el.fontSize * LINE_HEIGHT };
+}
+
+/**
+ * Re-measure every text; boxes off by half a pixel or more get the measured size.
+ * Returns the new list, or null when nothing changed.
+ */
+export function refitTexts(elements, measure) {
+  let changed = false;
+  const next = elements.map((el) => {
+    if (el.type !== 'text') return el;
+    const size = measureText(el, measure);
+    if (Math.abs(size.width - el.width) < 0.5 && Math.abs(size.height - el.height) < 0.5) return el;
+    changed = true;
+    return { ...el, ...size };
+  });
+  return changed ? next : null;
 }
 
 export function placeText(clickX, clickY, fontSize) {
