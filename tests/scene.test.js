@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement, sizeFromDrag } from '../src/core/elements.js';
+import { createElement, createImageElement, sizeFromDrag } from '../src/core/elements.js';
 import { serialize, parse, DEFAULT_APP_STATE } from '../src/core/scene.js';
 
 test('serialize then parse round-trips', () => {
   const els = [sizeFromDrag(createElement('rectangle', 0, 0), 0, 0, 50, 40), sizeFromDrag(createElement('arrow', 0, 0), 5, 5, 60, 70), { ...createElement('text', 1, 2), text: 'あ\nb', width: 20, height: 50 }];
   const r = parse(serialize(els, DEFAULT_APP_STATE)); assert.ok(r.ok); assert.deepEqual(r.elements, els);
   const raw = JSON.parse(serialize(els, DEFAULT_APP_STATE));
-  assert.equal(raw.type, 'konai-draw'); assert.equal(raw.version, 1);
+  assert.equal(raw.type, 'konai-draw'); assert.equal(raw.version, 2);
 });
 test('parse rejects garbage and foreign files without throwing', () => {
   assert.equal(parse('not json').ok, false); assert.equal(parse('{"type":"other","elements":[]}').ok, false);
@@ -32,4 +32,27 @@ test('parse repairs linear and text elements with missing parts', () => {
 test('parse sanitizes appState', () => {
   const r = parse(JSON.stringify({ type: 'konai-draw', elements: [], appState: { zoom: 9999, scrollX: 'a', viewBackgroundColor: 42 } }));
   assert.deepEqual(r.appState, { viewBackgroundColor: '#ffffff', zoom: 30, scrollX: 0, scrollY: 0 });
+});
+test('serialize writes version 2 and only referenced files', () => {
+  const img = createImageElement('f1', 0, 0, 10, 10);
+  const files = { f1: { mimeType: 'image/png', dataURL: 'data:image/png;base64,AA==' }, f2: { mimeType: 'image/png', dataURL: 'data:image/png;base64,AQ==' } };
+  const raw = JSON.parse(serialize([img, { ...img, id: 'x' }], DEFAULT_APP_STATE, files));
+  assert.equal(raw.version, 2); assert.deepEqual(Object.keys(raw.files), ['f1']);
+  const r = parse(JSON.stringify(raw)); assert.deepEqual(r.files, { f1: files.f1 }); assert.equal(r.elements.length, 2);
+  assert.deepEqual(r.elements[0], img);
+});
+test('version 1 files without files still open', () => {
+  const r = parse(JSON.stringify({ type: 'konai-draw', version: 1, elements: [] }));
+  assert.ok(r.ok); assert.deepEqual(r.files, {});
+  assert.deepEqual(parse(JSON.stringify({ type: 'konai-draw', elements: [], files: [1] })).files, {});
+});
+test('parse drops bad file entries and bad image elements', () => {
+  const r = parse(JSON.stringify({ type: 'konai-draw', version: 2,
+    elements: [{ type: 'image', x: 0, y: 0, width: 10, height: 10, fileId: 'ok' }, { type: 'image', x: 0, y: 0, width: 10, height: 10 },
+      { type: 'image', x: 0, y: 0, width: 0, height: 10, fileId: 'ok' }, { type: 'image', x: 0, y: 0, width: 10, height: 10, fileId: 'gone' }],
+    files: { ok: { mimeType: 'image/png', dataURL: 'data:image/png;base64,AA==' }, bmp: { mimeType: 'image/bmp', dataURL: 'data:image/bmp;base64,AA==' },
+      liar: { mimeType: 'image/png', dataURL: 'data:text/html;base64,AA==' }, notdata: { mimeType: 'image/png', dataURL: 'http://x/a.png' }, junk: 5,
+      svg: { mimeType: 'image/svg+xml', dataURL: 'data:image/svg+xml,%3Csvg%3E' } } }));
+  assert.deepEqual(Object.keys(r.files), ['ok', 'svg']);
+  assert.deepEqual(r.elements.map((e) => e.fileId), ['ok', 'gone']);
 });

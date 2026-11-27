@@ -2,7 +2,7 @@
 // and checks the result. Run both steps with `npm run smoke`.
 //   KONAI_STEP=draw     draw one of everything, then close right after the last edit
 //   KONAI_STEP=restore  check the drawing came back, then exercise editing
-const { app, BrowserWindow, dialog } = require('electron');
+const { app, BrowserWindow, dialog, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -11,8 +11,12 @@ const profile = process.env.KONAI_PROFILE;
 if (!profile) throw new Error('KONAI_PROFILE is required');
 app.setPath('userData', profile);
 // Answer the "unsaved changes" question with Cancel so the test never blocks on a dialog.
-let asked = 0;
-dialog.showMessageBox = async () => { asked++; return { response: 2 }; };
+let asked = 0, msgResponse = 2;
+dialog.showMessageBox = async () => { asked++; return { response: msgResponse }; };
+// Open and save dialogs answer with whatever the test set up last, or Cancel.
+let nextOpen = null, nextSave = null;
+dialog.showOpenDialog = async () => nextOpen ?? { canceled: true, filePaths: [] };
+dialog.showSaveDialog = async () => nextSave ?? { canceled: true };
 require('../main.cjs');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -36,12 +40,13 @@ app.whenReady().then(async () => {
     await sleep(60);
   };
   const mouse = (type, x, y) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 });
-  const drag = async (points) => {
-    mouse('mouseMove', ...points[0]);
-    mouse('mouseDown', ...points[0]);
+  const drag = async (points, modifiers = []) => {
+    const at = (type, x, y) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers });
+    at('mouseMove', ...points[0]);
+    at('mouseDown', ...points[0]);
     // Real drags report the held button on every move; the app relies on that.
-    for (const [x, y] of points.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(15); }
-    mouse('mouseUp', ...points[points.length - 1]);
+    for (const [x, y] of points.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown', ...modifiers] }); await sleep(15); }
+    at('mouseUp', ...points[points.length - 1]);
     await sleep(120);
   };
   const clickAt = async (x, y) => { mouse('mouseDown', x, y); mouse('mouseUp', x, y); await sleep(300); };
@@ -55,6 +60,11 @@ app.whenReady().then(async () => {
     await js(`(() => { const t = document.getElementById('text-editor'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); })()`);
     await key('Escape');
   };
+
+  // A pasted or dropped image, made in the page: a w×h PNG, or raw bytes with a given type.
+  const pngFile = (w, h, name = 'shot.png') => `await new Promise((ok) => { const c = document.createElement('canvas'); c.width = ${w}; c.height = ${h}; const g = c.getContext('2d'); g.fillStyle = '#1971c2'; g.fillRect(0, 0, ${w}, ${h}); c.toBlob((b) => ok(new File([b], ${JSON.stringify(name)}, { type: 'image/png' }))); })`;
+  const paste = (fileExpr) => js(`(async () => { const dt = new DataTransfer(); dt.items.add(${fileExpr}); (document.activeElement || document).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
+  const sceneFile = () => js(`JSON.parse(window.__konaiDebug.sceneText())`);
 
   if (step === 'draw') {
     await key('r'); await drag([[320, 180], [400, 220], [520, 300]]);
@@ -84,6 +94,11 @@ app.whenReady().then(async () => {
     wc.send('menu', 'new'); await sleep(300);
     check('New asks before discarding', asked === 1 && (await els()).length === 8, `asked=${asked}`);
     if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
+    await paste(pngFile(120, 60)); await sleep(400);
+    list = await els(); const img = list[list.length - 1];
+    check('pasted screenshot becomes an image at natural size', img.type === 'image' && img.width === 120 && img.height === 60, `${img.type} ${img.width}x${img.height}`);
+    check('image data is in the store', await js(`Object.keys(window.__konaiDebug.images.files()).length === 1`));
+    await key('Escape');
     // Last edit, then close at once: the app must flush it before the window goes away.
     await key('o'); await drag([[900, 600], [930, 630], [960, 660]]);
     // Closing the last window quits the app, so report from the quit itself;
@@ -98,11 +113,68 @@ app.whenReady().then(async () => {
 
   // ---- restore ----
   let list = await els();
-  check('drawing restored, including the edit made just before closing', list.length === 9, `${list.length} elements`);
+  check('drawing restored, including the edit made just before closing', list.length === 10, `${list.length} elements`);
+  const restored = list.find((e) => e.type === 'image');
+  await sleep(300);
+  check('image and its data come back after restart', !!restored && await js(`window.__konaiDebug.images.get(${JSON.stringify(restored?.fileId)}) instanceof HTMLImageElement`));
+  const autosaveText = fs.readFileSync(path.join(profile, 'autosave.konai'), 'utf8');
+  const imageDir = path.join(profile, 'autosave-images');
+  check('autosave keeps picture data out of the drawing file', !autosaveText.includes('base64,') && fs.existsSync(imageDir) && fs.readdirSync(imageDir).length === 1);
 
   // Undo with no history does nothing.
   await key('z', ['control']);
   check('undo with no history is a no-op', (await els()).length === list.length);
+
+  // Images: paste while typing, a broken file, delete and undo.
+  const before = (await els()).length;
+  await key('t'); await clickAt(600, 700); await sleep(150);
+  await paste(pngFile(10, 10)); await sleep(300);
+  check('paste while typing does not add an image', (await els()).filter((e) => e.type === 'image').length === 1);
+  await key('Escape');
+  await paste(`new File([new TextEncoder().encode('not an image')], 'fake.png', { type: 'image/png' })`); await sleep(300);
+  check('a broken image is refused with a message', (await els()).length === before && !(await js(`document.getElementById('toast').hidden`)));
+  await key('v');
+  const imgEl = (await els()).find((e) => e.type === 'image');
+  const w0 = await view();
+  await clickAt((imgEl.x + imgEl.width / 2 + w0.scrollX) * w0.zoom, (imgEl.y + imgEl.height / 2 + w0.scrollY) * w0.zoom);
+  await key('Delete');
+  check('saved text has no image data once the image is gone', Object.keys((await sceneFile()).files).length === 0 && !(await els()).some((e) => e.type === 'image'));
+  await key('z', ['control']);
+  check('undo brings the image back with its data', Object.keys((await sceneFile()).files).length === 1);
+
+  // Dropping files, copies sharing one picture, aspect-keeping resize.
+  const drop = (fileExpr, x, y) => js(`(async () => { const dt = new DataTransfer(); dt.items.add(${fileExpr}); const c = document.getElementById('canvas'); c.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y} })); c.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y} })); })()`);
+  const v0 = await view();
+  await drop(pngFile(40, 20, 'icon.png'), 300, 300); await sleep(400);
+  const dropped = (await els()).at(-1);
+  check('dropped image is centred on the drop point', dropped.type === 'image' && dropped.x === 280 - v0.scrollX && dropped.y === 290 - v0.scrollY, `${dropped.x},${dropped.y}`);
+  const svg = `new File(['<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><rect width="64" height="32" fill="red"/></svg>'], 'a.svg', { type: 'image/svg+xml' })`;
+  await drop(svg, 500, 300); await sleep(400);
+  check('SVG can be dropped', (await els()).at(-1).type === 'image' && (await els()).at(-1).width === 64);
+  const count = (await els()).length;
+  await js(`document.getElementById('toast').hidden = true`);
+  await drop(`new File(['{}'], 'x.konai', { type: '' })`, 500, 300); await sleep(300);
+  check('dropping a non-image is ignored with a message', (await els()).length === count && !(await js(`document.getElementById('toast').hidden`)));
+  await key('Escape');
+  await clickAt(dropped.x + 5 + v0.scrollX, dropped.y + 5 + v0.scrollY);
+  for (let i = 0; i < 9; i++) await key('d', ['control']);
+  check('ten copies share one stored image', await (async () => {
+    const d = await sceneFile();
+    return d.elements.filter((e) => e.fileId === dropped.fileId).length === 10 && Object.keys(d.files).length === 3;
+  })(), `${Object.keys((await sceneFile()).files).length} files`);
+  await key('Escape');
+  // Copies sit 10px down-right and hits allow 6px of slack, so click the original's far corner.
+  await clickAt(dropped.x + 2 + v0.scrollX, dropped.y + 2 + v0.scrollY);
+  const [cx, cy] = [dropped.x + dropped.width + v0.scrollX + 4, dropped.y + dropped.height + v0.scrollY + 4];
+  await drag([[cx, cy], [cx + 20, cy], [cx + 40, cy]]);
+  const r1 = (await els()).find((e) => e.id === dropped.id);
+  check('corner resize keeps the aspect ratio', Math.abs(r1.width / r1.height - 2) < 0.01 && r1.width > dropped.width + 30, `${r1.width}x${r1.height}`);
+  const [cx2, cy2] = [r1.x + r1.width + v0.scrollX + 4, r1.y + r1.height + v0.scrollY + 4];
+  await drag([[cx2, cy2], [cx2, cy2 + 15], [cx2, cy2 + 30]], ['shift']);
+  const r2 = (await els()).find((e) => e.id === dropped.id);
+  check('Shift frees the aspect ratio', Math.abs(r2.width / r2.height - 2) > 0.1, `${r2.width}x${r2.height}`);
+  await key('Escape');
+
 
   // A one-character text must still be movable with the mouse.
   await typeText(600, 620, 'a');
@@ -152,6 +224,38 @@ app.whenReady().then(async () => {
   await drag([[line.x + 60, line.y + 10], [line.x + 80, line.y + 35], [line.x + 100, line.y + 60]]);
   check('eraser removes the line', !(await els()).some((e) => e.type === 'line'));
   await key('v');
+
+  // Native dialogs, stubbed: insert pictures from the menu, then open a saved file and export at once.
+  const iconPath = path.join(profile, 'menu-icon.png'), bigPath = path.join(profile, 'big.png');
+  const iconUrl = await js(`(() => { const c = document.createElement('canvas'); c.width = 30; c.height = 30; const g = c.getContext('2d'); g.fillStyle = '#2f9e44'; g.fillRect(0, 0, 30, 30); return c.toDataURL('image/png'); })()`);
+  fs.writeFileSync(iconPath, Buffer.from(iconUrl.split(',')[1], 'base64'));
+  fs.writeFileSync(bigPath, Buffer.alloc(21 * 1024 * 1024));
+  nextOpen = { canceled: false, filePaths: [iconPath, bigPath] };
+  await js(`document.getElementById('toast').hidden = true`);
+  const n0 = (await els()).length;
+  wc.send('menu', 'insertImage'); await sleep(1000);
+  const added = (await els()).slice(n0);
+  check('menu insert places the picked picture', added.length === 1 && added[0].type === 'image' && added[0].width === 30, `${added.length} added`);
+  check('menu insert names pictures over 20MB', (await js(`document.getElementById('toast').textContent`)).includes('big.png'));
+  const konaiPath = path.join(profile, 'pic.konai'), pngPath = path.join(profile, 'out.png');
+  fs.writeFileSync(konaiPath, await js(`(() => { const d = JSON.parse(window.__konaiDebug.sceneText()); return JSON.stringify({ ...d, elements: d.elements.filter((e) => e.id === ${JSON.stringify(added[0]?.id)}) }); })()`));
+  nextOpen = { canceled: false, filePaths: [konaiPath] };
+  nextSave = { canceled: false, filePath: pngPath };
+  msgResponse = 1; // "don't save" when asked about the current drawing
+  wc.send('menu', 'open');
+  for (let i = 0; i < 100 && (await els()).length !== 1; i++) await sleep(5);
+  wc.send('menu', 'exportPng');
+  for (let i = 0; i < 100 && !fs.existsSync(pngPath); i++) await sleep(50);
+  await sleep(200);
+  const out = fs.existsSync(pngPath) ? nativeImage.createFromPath(pngPath) : null;
+  const pixel = (() => {
+    if (!out || out.isEmpty()) return null;
+    const { width, height } = out.getSize();
+    const i = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 4;
+    const b = out.toBitmap(); // BGRA
+    return [b[i + 2], b[i + 1], b[i]];
+  })();
+  check('PNG export right after opening shows the picture', !!pixel && pixel[0] === 0x2f && pixel[1] === 0x9e && pixel[2] === 0x44, JSON.stringify(pixel));
 
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());

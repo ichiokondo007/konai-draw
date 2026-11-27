@@ -34,6 +34,7 @@ export function hitTest(el, x, y, tolerance = 6) {
   }
   switch (el.type) {
     case 'text':
+    case 'image':
       return true;
     case 'line':
     case 'arrow':
@@ -69,6 +70,17 @@ export function hitTest(el, x, y, tolerance = 6) {
     default:
       return false;
   }
+}
+
+/**
+ * What the eraser takes. A picture only goes when the stroke crosses its edge: screenshots sit
+ * under annotations, and erasing an arrow drawn on one must not take the screenshot with it.
+ */
+export function eraserHits(el, x, y, tolerance = 6) {
+  if (el.type !== 'image') return hitTest(el, x, y, tolerance);
+  const b = bounds(el);
+  const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];
+  return distToPolyline(x, y, pts, true) <= tolerance;
 }
 
 export function topElementAt(elements, x, y, tolerance = 6) {
@@ -126,6 +138,27 @@ export function resizeBox(box, handle, dx, dy) {
   if (handle.includes('s')) bottom += dy;
   const x = Math.min(left, right), y = Math.min(top, bottom);
   return { x, y, width: Math.max(1, Math.abs(right - left)), height: Math.max(1, Math.abs(bottom - top)) };
+}
+
+/**
+ * Like resizeBox, but corner handles keep the aspect ratio: the side that changed more sets the
+ * scale and the opposite corner stays put. Edge handles resize freely.
+ */
+export function resizeBoxKeepAspect(box, handle, dx, dy) {
+  const free = resizeBox(box, handle, dx, dy);
+  if (handle.length !== 2 || box.width <= 0 || box.height <= 0) return free;
+  const kw = free.width / box.width, kh = free.height / box.height;
+  const k = Math.abs(kw - 1) >= Math.abs(kh - 1) ? kw : kh;
+  const width = Math.max(1, box.width * k), height = Math.max(1, box.height * k);
+  // The anchor is the corner opposite the handle, where it was before the drag.
+  const ax = handle.includes('w') ? box.x + box.width : box.x;
+  const ay = handle.includes('n') ? box.y + box.height : box.y;
+  return {
+    x: handle.includes('w') ? ax - width : ax,
+    y: handle.includes('n') ? ay - height : ay,
+    width,
+    height,
+  };
 }
 
 /** Fit an element into a new bounding box, scaling points and text. */

@@ -13,7 +13,7 @@ export const DEFAULT_STYLE = Object.freeze({
 
 export const SHAPE_TYPES = ['rectangle', 'diamond', 'ellipse'];
 export const LINEAR_TYPES = ['line', 'arrow'];
-export const ELEMENT_TYPES = [...SHAPE_TYPES, ...LINEAR_TYPES, 'freedraw', 'text'];
+export const ELEMENT_TYPES = [...SHAPE_TYPES, ...LINEAR_TYPES, 'freedraw', 'text', 'image'];
 export const LINE_HEIGHT = 1.25;
 export const DEFAULT_FONT_SIZE = 20;
 const MIN_SIZE = 3;
@@ -55,6 +55,11 @@ export function createElement(type, x, y, style = {}, rng = Math.random) {
     el.textAlign = 'left';
   }
   return el;
+}
+
+/** An image placed at x, y with the given size; the picture itself lives in the file store under `fileId`. */
+export function createImageElement(fileId, x, y, width, height, rng = Math.random) {
+  return { ...createElement('image', x, y, {}, rng), fileId, width, height };
 }
 
 function pointsExtent(points) {

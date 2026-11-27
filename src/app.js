@@ -2,13 +2,16 @@
 import rough from '../node_modules/roughjs/bundled/rough.esm.js';
 import {
   DEFAULT_STYLE, DEFAULT_FONT_SIZE, LINE_HEIGHT, createElement, sizeFromDrag, addPoint, isTooSmall,
-  bounds, unionBounds, measureText, placeText, randomId, randomSeed,
+  bounds, unionBounds, measureText, placeText, randomId, randomSeed, createImageElement,
 } from './core/elements.js';
-import { hitTest, topElementAt, elementsInBox, pickHandle, resizeBox, fitToBox, move } from './core/hit.js';
+import { isImageMime, placementSize, placeImages } from './core/images.js';
+import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
 import { createHistory } from './core/history.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
 import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.js';
 import { drawScene, drawElement, fontFor } from './render.js';
+import { createImageStore } from './imageStore.js';
+import { decodeImage } from './importImage.js';
 
 const APP_NAME = 'konai-draw';
 const AUTOSAVE_DELAY = 1000;
@@ -33,6 +36,7 @@ const SECTIONS_BY_TYPE = {
   line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
   text: ['strokeColor', 'opacity'],
+  image: ['opacity'],
 };
 
 const $ = (id) => document.getElementById(id);
@@ -54,6 +58,8 @@ const state = {
   dirty: false,
 };
 const history = createHistory([]);
+/** Picture data for image elements. Kept outside the undo history: entries are only ever added. */
+const images = createImageStore(() => requestDraw());
 /** The gesture in progress: { mode, ... } or null. */
 let action = null;
 /** Text being edited: { id | null, x, y, fontSize, style } or null. */
@@ -97,6 +103,7 @@ function draw() {
     selectionBounds: editing ? null : unionBounds(sel),
     selectionBox: action?.mode === 'box' ? action.box : null,
     skipId: editing?.id ?? null,
+    images,
   });
   $('hint').hidden = drawing.length > 0 || editing !== null;
 }
@@ -126,10 +133,24 @@ function updateTitle() {
 function scheduleAutosave() {
   if (!api) return;
   clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(() => api.autosave(sceneText()), AUTOSAVE_DELAY);
+  autosaveTimer = setTimeout(writeAutosave, AUTOSAVE_DELAY);
 }
 
-const sceneText = () => serialize(state.elements, { viewBackgroundColor: state.background, ...state.view });
+/** Pictures already handed to the autosave in this session. */
+const autosavedImages = new Set();
+
+/** Autosave the drawing without its picture data; each picture is sent once, before the drawing that uses it. */
+async function writeAutosave() {
+  const files = images.files();
+  for (const el of state.elements) {
+    if (el.type !== 'image' || autosavedImages.has(el.fileId) || !files[el.fileId]) continue;
+    autosavedImages.add(el.fileId);
+    await api.autosaveImage(el.fileId, files[el.fileId]);
+  }
+  await api.autosave(serialize(state.elements, { viewBackgroundColor: state.background, ...state.view }));
+}
+
+const sceneText = () => serialize(state.elements, { viewBackgroundColor: state.background, ...state.view }, images.files());
 
 /** Record the current elements as an undo step and mark the file as changed. */
 function commit() {
@@ -290,7 +311,7 @@ function finishEditing() {
 
 function eraseAt(x, y) {
   const tolerance = 8 / state.view.zoom;
-  const next = state.elements.filter((el) => !hitTest(el, x, y, tolerance));
+  const next = state.elements.filter((el) => !eraserHits(el, x, y, tolerance));
   if (next.length !== state.elements.length) {
     setElements(next);
     action.erased = true;
@@ -374,7 +395,10 @@ canvas.addEventListener('pointermove', (e) => {
       break;
     }
     case 'resize': {
-      const to = resizeBox(action.box, action.handle, x - action.startX, y - action.startY);
+      // A lone picture keeps its proportions from the corners unless Shift is held.
+      const sel = selected();
+      const keep = sel.length === 1 && sel[0].type === 'image' && action.handle.length === 2 && !e.shiftKey;
+      const to = (keep ? resizeBoxKeepAspect : resizeBox)(action.box, action.handle, x - action.startX, y - action.startY);
       const from = action.box;
       const sx = from.width > 0 ? to.width / from.width : 1;
       const sy = from.height > 0 ? to.height / from.height : 1;
@@ -531,6 +555,7 @@ function zoomBy(delta) {
 function loadScene(result, filePath) {
   action = null;
   nudging = false;
+  images.replaceAll(result.files ?? {});
   setElements(result.elements);
   state.selectedIds.clear();
   state.background = result.appState.viewBackgroundColor;
@@ -603,13 +628,82 @@ async function exportPng() {
   octx.fillStyle = state.background;
   octx.fillRect(0, 0, out.width, out.height);
   octx.setTransform(scale, 0, 0, scale, (EXPORT_PADDING - box.x) * scale, (EXPORT_PADDING - box.y) * scale);
-  for (const el of state.elements) drawElement(octx, orc, el);
+  // Pictures of a file that was just opened may still be loading.
+  await images.whenLoaded(state.elements.filter((el) => el.type === 'image').map((el) => el.fileId));
+  for (const el of state.elements) drawElement(octx, orc, el, images);
   await api.exportPng(out.toDataURL('image/png'));
+}
+
+// ---------- images ----------
+
+/**
+ * Take in pictures ({ bytes: Uint8Array, mimeType }) and place them centred on `center`
+ * (scene coordinates), or on the middle of the window when it is null. One undo step for all.
+ */
+async function importImages(items, center) {
+  if (!items.length) return;
+  if (editing) finishEditing();
+  const decoded = [];
+  for (const item of items) {
+    try {
+      decoded.push(await decodeImage(item.bytes, item.mimeType));
+    } catch (err) {
+      toast(err.message);
+    }
+  }
+  if (!decoded.length) return;
+  const visible = { width: window.innerWidth / state.view.zoom, height: window.innerHeight / state.view.zoom };
+  const sizes = decoded.map((d) => placementSize(d, visible));
+  const at = center ?? toScene(state.view, window.innerWidth / 2, window.innerHeight / 2);
+  const spots = placeImages(sizes, at);
+  const placed = decoded.map((d, i) => {
+    images.add(d.fileId, d.entry);
+    return createImageElement(d.fileId, spots[i].x, spots[i].y, sizes[i].width, sizes[i].height);
+  });
+  setElements([...state.elements, ...placed]);
+  state.tool = 'selection';
+  canvas.style.cursor = 'default';
+  state.selectedIds = new Set(placed.map((el) => el.id));
+  commit();
+}
+
+const fileItems = async (files) => Promise.all(files.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), mimeType: f.type })));
+
+document.addEventListener('paste', async (e) => {
+  // Text being typed takes ordinary pastes.
+  if (e.target === editor || e.target instanceof HTMLInputElement || editing) return;
+  const files = [...(e.clipboardData?.files ?? [])].filter((f) => isImageMime(f.type));
+  if (!files.length) return;
+  e.preventDefault();
+  await importImages(await fileItems(files), null);
+});
+
+// Files dropped anywhere must never replace the page.
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
+canvas.addEventListener('drop', async (e) => {
+  if (action) return;
+  const all = [...(e.dataTransfer?.files ?? [])];
+  const files = all.filter((f) => isImageMime(f.type));
+  if (!files.length) {
+    if (all.length) toast('画像ファイルだけを取り込めます');
+    return;
+  }
+  await importImages(await fileItems(files), scenePoint(e));
+});
+
+async function insertImage() {
+  if (!api || action) return;
+  if (editing) finishEditing();
+  const picked = await api.openImages();
+  if (!picked) return;
+  await importImages(picked.items, null);
+  if (picked.tooLarge.length) toast(`20MB を超える画像は取り込めません（${picked.tooLarge.join('、')}）`);
 }
 
 const MENU_ACTIONS = {
   new: newFile, open: openFile, save: () => saveFile(false), saveAs: () => saveFile(true),
-  exportPng, undo, redo,
+  exportPng, undo, redo, insertImage,
 };
 
 // ---------- keyboard ----------
@@ -720,7 +814,7 @@ async function start() {
       endNudge();
       if (editing) finishEditing();
       clearTimeout(autosaveTimer);
-      await api.autosave(sceneText());
+      await writeAutosave();
     });
     const prefs = await api.loadPrefs();
     if (prefs.currentStyle && typeof prefs.currentStyle === 'object') {
@@ -747,4 +841,4 @@ async function start() {
 start();
 
 // Test hook: lets the smoke test read state without reaching into module internals.
-window.__konaiDebug = { state, history };
+window.__konaiDebug = { state, history, images, sceneText };

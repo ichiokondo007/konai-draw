@@ -6,6 +6,9 @@ const fs = require('node:fs/promises');
 const APP_NAME = 'konai-draw';
 const FILTERS = [{ name: 'konai-draw の絵', extensions: ['konai', 'json'] }];
 const ALL_FILES = { name: 'すべてのファイル', extensions: ['*'] };
+const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', gif: 'image/gif', webp: 'image/webp' };
+/** Same limit as MAX_IMAGE_BYTES in src/core/images.js. */
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 /** How long to wait for the page to save before closing anyway. */
 const FLUSH_TIMEOUT = 2000;
 
@@ -48,6 +51,7 @@ function buildMenu() {
       submenu: [
         item('新規', 'CmdOrCtrl+N', 'new'),
         item('開く…', 'CmdOrCtrl+O', 'open'),
+        item('画像を挿入…', 'CmdOrCtrl+I', 'insertImage'),
         { type: 'separator' },
         item('保存', 'CmdOrCtrl+S', 'save'),
         item('名前を付けて保存…', 'CmdOrCtrl+Shift+S', 'saveAs'),
@@ -120,6 +124,29 @@ ipcMain.handle('open-file', async () => {
   return { path: file, text };
 });
 
+ipcMain.handle('open-images', async () => {
+  const res = await dialog.showOpenDialog(win, {
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: '画像', extensions: Object.keys(IMAGE_TYPES) }],
+  });
+  if (res.canceled || !res.filePaths.length) return null;
+  const items = [], tooLarge = [];
+  for (const file of res.filePaths) {
+    const mimeType = IMAGE_TYPES[path.extname(file).slice(1).toLowerCase()];
+    if (!mimeType) continue;
+    try {
+      if ((await fs.stat(file)).size > MAX_IMAGE_BYTES) {
+        tooLarge.push(path.basename(file));
+        continue;
+      }
+      items.push({ name: path.basename(file), mimeType, bytes: new Uint8Array(await fs.readFile(file)) });
+    } catch {
+      // Unreadable: the page reports what it could not take in.
+    }
+  }
+  return { items, tooLarge };
+});
+
 ipcMain.handle('save-file', async (_e, text, file) => {
   if (typeof text !== 'string') return null;
   let target = typeof file === 'string' && approvedPaths.has(file) ? file : null;
@@ -154,7 +181,60 @@ ipcMain.handle('autosave', async (_e, text) => {
     // Autosave is best effort; an explicit save reports errors.
   }
 });
-ipcMain.handle('load-autosave', () => readText(userFile('autosave.konai')));
+// Autosaved pictures live one per file, written once, so the frequent autosave of the drawing stays small.
+const autosaveImageFile = (fileId) => path.join(userFile('autosave-images'), `${Buffer.from(fileId, 'utf8').toString('hex').slice(0, 200)}.json`);
+
+ipcMain.handle('autosave-image', async (_e, fileId, entry) => {
+  if (typeof fileId !== 'string' || !fileId || !entry || typeof entry.mimeType !== 'string' || typeof entry.dataURL !== 'string') return;
+  const file = autosaveImageFile(fileId);
+  try {
+    await fs.access(file);
+    return;
+  } catch {
+    // Not written yet.
+  }
+  try {
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(`${file}.tmp`, JSON.stringify({ mimeType: entry.mimeType, dataURL: entry.dataURL }));
+    await fs.rename(`${file}.tmp`, file);
+  } catch {
+    // Best effort, like the drawing's autosave.
+  }
+});
+
+/** The autosaved drawing with its pictures put back. Pictures it no longer uses are removed. */
+ipcMain.handle('load-autosave', async () => {
+  const text = await readText(userFile('autosave.konai'));
+  if (text === null) return null;
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return text;
+  }
+  if (!data || !Array.isArray(data.elements)) return text;
+  const ids = [...new Set(data.elements.filter((el) => el && el.type === 'image' && typeof el.fileId === 'string').map((el) => el.fileId))];
+  const files = data.files && typeof data.files === 'object' && !Array.isArray(data.files) ? { ...data.files } : {};
+  for (const id of ids) {
+    const stored = await readText(autosaveImageFile(id));
+    if (stored === null) continue;
+    try {
+      files[id] = JSON.parse(stored);
+    } catch {
+      // A damaged picture shows as missing.
+    }
+  }
+  const keep = new Set(ids.map(autosaveImageFile));
+  try {
+    for (const name of await fs.readdir(userFile('autosave-images'))) {
+      const file = path.join(userFile('autosave-images'), name);
+      if (!keep.has(file)) await fs.rm(file, { force: true });
+    }
+  } catch {
+    // No pictures autosaved yet.
+  }
+  return JSON.stringify({ ...data, files });
+});
 
 ipcMain.handle('load-prefs', async () => {
   try {
