@@ -38,3 +38,4 @@ Final: minor (deferred): M13 debug hook and DevTools menu ship unconditionally
 Final: minor (deferred): M14 no Edit-menu roles on macOS
 Final: minor (deferred): M15 restored autosave loses the file association
 Final: minor (deferred): M16 no devicePixelRatio change listener
+Resume: smoke was flaky on a live desktop (real mouse/window manager disturbed synthetic drags) and the draw step always exited 0 — now runs headless at a fixed 1280x800 and reports from will-quit; 5 runs 20/20, a deliberately broken check exits 1, suite 40/40

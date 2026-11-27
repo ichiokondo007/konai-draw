@@ -86,10 +86,13 @@ app.whenReady().then(async () => {
     if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
     // Last edit, then close at once: the app must flush it before the window goes away.
     await key('o'); await drag([[900, 600], [930, 630], [960, 660]]);
+    // Closing the last window quits the app, so report from the quit itself;
+    // otherwise the process would end with status 0 whatever the checks said.
+    app.once('will-quit', () => {
+      console.log('PROBLEMS ' + JSON.stringify(problems));
+      app.exit(failures.length || problems.length ? 1 : 0);
+    });
     win.close();
-    await sleep(2500);
-    console.log('PROBLEMS ' + JSON.stringify(problems));
-    app.exit(failures.length || problems.length ? 1 : 0);
     return;
   }
 
