@@ -26,3 +26,12 @@ test('later mutation of a committed array does not change history', () => {
   const h = createHistory([]); const arr = [{ id: 'a', x: 1 }]; h.commit(arr); arr[0].x = 99;
   assert.equal(h.current()[0].x, 1);
 });
+test('amend replaces the present without adding an undo step', () => {
+  const h = createHistory([{ id: 'a', w: 1 }]);
+  h.commit([{ id: 'a', w: 2 }]);
+  h.amend([{ id: 'a', w: 3 }]);
+  assert.deepEqual(h.current(), [{ id: 'a', w: 3 }]);
+  assert.deepEqual(h.undo(), [{ id: 'a', w: 1 }]);
+  assert.equal(h.canUndo(), false);
+  assert.deepEqual(h.redo(), [{ id: 'a', w: 3 }]);
+});

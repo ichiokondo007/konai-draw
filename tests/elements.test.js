@@ -48,3 +48,12 @@ test('measureText uses the widest line and 1.25 line height', () => {
   const el = { ...createElement('text', 0, 0), text: 'ab\nabcd' };
   assert.deepEqual(measureText(el, (t, fs) => t.length * fs / 2), { width: 40, height: 50 });
 });
+test('text elements start in the default font, shapes have none', () => {
+  assert.equal(createElement('text', 0, 0).fontFamily, 'yusei-magic');
+  assert.equal(createElement('rectangle', 0, 0).fontFamily, undefined);
+});
+test('measureText passes the font to the measure function', () => {
+  const seen = [];
+  measureText({ ...createElement('text', 0, 0), text: 'あ\nb', fontFamily: 'yomogi' }, (line, size, font) => { seen.push([line, size, font]); return 10; });
+  assert.deepEqual(seen, [['あ', 20, 'yomogi'], ['b', 20, 'yomogi']]);
+});

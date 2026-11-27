@@ -17,6 +17,10 @@ export function createHistory(initialElements, limit = 200) {
       present = next;
       future = [];
     },
+    /** Replace the present state without adding an undo step (e.g. text re-measured once its font loaded). */
+    amend(elements) {
+      present = snap(elements);
+    },
     undo() {
       if (past.length) {
         future.push(present);
