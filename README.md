@@ -64,7 +64,7 @@ Node.js 20 以上が必要です。テストは `npm test` で実行します。
 - `src/render.js` rough.js を使った描画。
 - `src/app.js` ツールと画面の配線。
 - `main.cjs`, `preload.cjs` Electron のウィンドウ、メニュー、ファイル操作。
-- `scripts/smoke.cjs` 実際のアプリを起動して描画を確かめる確認用スクリプト（`npx electron scripts/smoke.cjs 出力.png`）。
+- `scripts/smoke.cjs` 実際のアプリを起動して操作を確かめる確認テスト（`npm run smoke`）。
 
 ## ライセンス
 

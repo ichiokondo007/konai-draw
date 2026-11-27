@@ -4,7 +4,7 @@ import {
   DEFAULT_STYLE, DEFAULT_FONT_SIZE, LINE_HEIGHT, createElement, sizeFromDrag, addPoint, isTooSmall,
   bounds, unionBounds, measureText, placeText, randomId, randomSeed,
 } from './core/elements.js';
-import { hitTest, topElementAt, elementsInBox, handleAt, resizeBox, fitToBox, move } from './core/hit.js';
+import { hitTest, topElementAt, elementsInBox, pickHandle, resizeBox, fitToBox, move } from './core/hit.js';
 import { createHistory } from './core/history.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
 import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.js';
@@ -313,7 +313,7 @@ canvas.addEventListener('pointerdown', (e) => {
   } else if (state.tool === 'selection') {
     const tolerance = 6 / state.view.zoom;
     const box = unionBounds(selected());
-    const handle = box ? handleAt(box, x, y, 8 / state.view.zoom) : null;
+    const handle = box ? pickHandle(box, x, y, 8 / state.view.zoom) : null;
     if (handle) {
       action = { mode: 'resize', handle, startX: x, startY: y, box, originals: state.elements };
     } else {
@@ -349,6 +349,11 @@ canvas.addEventListener('pointerdown', (e) => {
 
 canvas.addEventListener('pointermove', (e) => {
   if (!action) return;
+  // The button was released somewhere we did not see: finish instead of following the cursor.
+  if (e.buttons === 0) {
+    endAction(e);
+    return;
+  }
   const [x, y] = scenePoint(e);
   switch (action.mode) {
     case 'pan':
@@ -438,6 +443,7 @@ function endAction(e) {
 }
 canvas.addEventListener('pointerup', endAction);
 canvas.addEventListener('pointercancel', endAction);
+canvas.addEventListener('lostpointercapture', endAction);
 
 canvas.addEventListener('dblclick', (e) => {
   if (state.tool !== 'selection') return;
@@ -468,6 +474,7 @@ canvas.addEventListener('wheel', (e) => {
 // ---------- commands ----------
 
 function undo() {
+  if (action) return;
   if (editing) finishEditing();
   if (!history.canUndo()) return;
   setElements(history.undo());
@@ -476,6 +483,7 @@ function undo() {
 }
 
 function redo() {
+  if (action) return;
   if (editing) finishEditing();
   if (!history.canRedo()) return;
   setElements(history.redo());
@@ -484,12 +492,13 @@ function redo() {
 }
 
 function deleteSelected() {
-  if (!state.selectedIds.size) return;
+  if (action || !state.selectedIds.size) return;
   setElements(state.elements.filter((el) => !state.selectedIds.has(el.id)));
   commit();
 }
 
 function duplicateSelected() {
+  if (action) return;
   const copies = selected().map((el) => ({ ...move(el, 10, 10), id: randomId(), seed: randomSeed() }));
   if (!copies.length) return;
   setElements([...state.elements, ...copies]);
@@ -497,9 +506,17 @@ function duplicateSelected() {
   commit();
 }
 
+/** Arrow keys move the selection; the undo step is recorded when the key is released. */
+let nudging = false;
 function nudge(dx, dy) {
-  if (!state.selectedIds.size) return;
+  if (action || !state.selectedIds.size) return;
   setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? move(el, dx, dy) : el)));
+  nudging = true;
+  requestDraw();
+}
+function endNudge() {
+  if (!nudging) return;
+  nudging = false;
   commit();
 }
 
@@ -512,6 +529,8 @@ function zoomBy(delta) {
 }
 
 function loadScene(result, filePath) {
+  action = null;
+  nudging = false;
   setElements(result.elements);
   state.selectedIds.clear();
   state.background = result.appState.viewBackgroundColor;
@@ -522,14 +541,29 @@ function loadScene(result, filePath) {
   afterChange();
 }
 
-function newFile() {
+/** True when it is fine to replace the drawing: nothing unsaved, or the user saved or chose to discard. */
+async function okToReplace() {
+  if (!state.dirty || !api) return true;
+  const choice = await api.confirmDiscard();
+  if (choice === 'discard') return true;
+  if (choice === 'save') {
+    await saveFile(false);
+    return !state.dirty;
+  }
+  return false;
+}
+
+async function newFile() {
+  if (action) return;
   if (editing) finishEditing();
+  if (!(await okToReplace())) return;
   loadScene({ elements: [], appState: { ...DEFAULT_APP_STATE } }, null);
 }
 
 async function openFile() {
-  if (!api) return;
+  if (!api || action) return;
   if (editing) finishEditing();
+  if (!(await okToReplace())) return;
   const file = await api.openFile();
   if (!file) return;
   const result = parse(file.text);
@@ -591,6 +625,8 @@ window.addEventListener('keydown', (e) => {
   if (e.target instanceof HTMLInputElement) return;
   const mod = e.ctrlKey || e.metaKey;
   const key = e.key.toLowerCase();
+  // Any other key ends a run of arrow-key nudges, so it gets its own undo step.
+  if (!e.key.startsWith('Arrow')) endNudge();
   if (mod && key === 'z') {
     e.preventDefault();
     if (e.shiftKey) redo();
@@ -632,6 +668,7 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('keyup', (e) => {
+  if (e.key.startsWith('Arrow')) endNudge();
   if (e.key === ' ') {
     spaceDown = false;
     if (!action) canvas.style.cursor = state.tool === 'selection' ? 'default' : state.tool === 'text' ? 'text' : 'crosshair';
@@ -643,6 +680,7 @@ window.addEventListener('keyup', (e) => {
 $('toolbar').addEventListener('click', (e) => {
   const btn = e.target.closest('button[data-tool]');
   if (btn) setTool(btn.dataset.tool);
+  canvas.focus();
 });
 
 panel.addEventListener('click', (e) => {
@@ -652,10 +690,14 @@ panel.addEventListener('click', (e) => {
   const raw = btn.dataset.value;
   const value = row.dataset.type === 'number' ? Number(raw) : row.dataset.type === 'boolean' ? raw === 'true' : raw;
   applyStyle(row.dataset.prop, value);
+  canvas.focus();
 });
 // Dragging the slider previews; releasing it records one undo step.
 $('opacity').addEventListener('input', (e) => applyStyle('opacity', Number(e.target.value), { record: false }));
-$('opacity').addEventListener('change', (e) => applyStyle('opacity', Number(e.target.value)));
+$('opacity').addEventListener('change', (e) => {
+  applyStyle('opacity', Number(e.target.value));
+  canvas.focus();
+});
 
 $('zoom-in').addEventListener('click', () => zoomBy(ZOOM_STEP));
 $('zoom-out').addEventListener('click', () => zoomBy(-ZOOM_STEP));
@@ -666,12 +708,20 @@ $('redo').addEventListener('click', redo);
 editor.addEventListener('input', layoutEditor);
 editor.addEventListener('blur', () => finishEditing());
 window.addEventListener('resize', resizeCanvas);
-window.addEventListener('blur', () => { spaceDown = false; });
+window.addEventListener('blur', () => { spaceDown = false; endNudge(); });
 
 async function start() {
   buildSwatches();
   if (api) {
     api.onMenu((name) => MENU_ACTIONS[name]?.());
+    // The window is closing: finish any text being typed and write the autosave now.
+    api.onFlush(async () => {
+      endAction();
+      endNudge();
+      if (editing) finishEditing();
+      clearTimeout(autosaveTimer);
+      await api.autosave(sceneText());
+    });
     const prefs = await api.loadPrefs();
     if (prefs.currentStyle && typeof prefs.currentStyle === 'object') {
       // Run the saved style through the file parser so a damaged prefs file cannot break drawing.

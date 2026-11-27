@@ -102,6 +102,17 @@ export function handleAt(box, x, y, size = 8) {
   return null;
 }
 
+/**
+ * Handle under the pointer, or null. On a box too small to hold its handles, a press inside
+ * the box means "move", so small things stay movable; the handles still work from outside.
+ */
+export function pickHandle(box, x, y, size = 8) {
+  const small = Math.min(box.width, box.height) < size * 4;
+  const inside = x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
+  if (small && inside) return null;
+  return handleAt(box, x, y, size);
+}
+
 export function move(el, dx, dy) {
   return { ...el, x: el.x + dx, y: el.y + dy };
 }

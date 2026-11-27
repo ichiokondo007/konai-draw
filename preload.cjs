@@ -11,4 +11,14 @@ contextBridge.exposeInMainWorld('konai', {
   savePrefs: (obj) => ipcRenderer.invoke('save-prefs', obj),
   onMenu: (callback) => ipcRenderer.on('menu', (_e, action) => callback(action)),
   setTitle: (text) => ipcRenderer.send('set-title', text),
+  /** Ask what to do with unsaved work. Resolves to 'save', 'discard' or 'cancel'. */
+  confirmDiscard: () => ipcRenderer.invoke('confirm-discard'),
+  /** Register the function that saves everything before the window closes. */
+  onFlush: (callback) => ipcRenderer.on('flush', async () => {
+    try {
+      await callback();
+    } finally {
+      ipcRenderer.send('flushed');
+    }
+  }),
 });

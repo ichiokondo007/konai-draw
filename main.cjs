@@ -5,6 +5,12 @@ const fs = require('node:fs/promises');
 
 const APP_NAME = 'konai-draw';
 const FILTERS = [{ name: 'konai-draw の絵', extensions: ['konai', 'json'] }];
+const ALL_FILES = { name: 'すべてのファイル', extensions: ['*'] };
+/** How long to wait for the page to save before closing anyway. */
+const FLUSH_TIMEOUT = 2000;
+
+/** Linux save dialogs do not add the extension; without one the file would not show up in Open. */
+const withExtension = (file, ext) => (path.extname(file) ? file : `${file}.${ext}`);
 /** Paths the user picked in a dialog. The renderer may only overwrite these. */
 const approvedPaths = new Set();
 let win = null;
@@ -82,11 +88,27 @@ function createWindow() {
   win.webContents.on('will-navigate', (e) => e.preventDefault());
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.on('page-title-updated', (e) => e.preventDefault());
+  // Give the page one chance to write the autosave before the window goes away.
+  let flushed = false;
+  win.on('close', (e) => {
+    if (flushed || win.webContents.isDestroyed() || win.webContents.isCrashed()) return;
+    e.preventDefault();
+    flushed = true;
+    const closing = win;
+    const finish = () => {
+      clearTimeout(timer);
+      ipcMain.removeListener('flushed', finish);
+      if (!closing.isDestroyed()) closing.close();
+    };
+    const timer = setTimeout(finish, FLUSH_TIMEOUT);
+    ipcMain.once('flushed', finish);
+    closing.webContents.send('flush');
+  });
   win.on('closed', () => { win = null; });
 }
 
 ipcMain.handle('open-file', async () => {
-  const res = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: FILTERS });
+  const res = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [...FILTERS, ALL_FILES] });
   if (res.canceled || !res.filePaths[0]) return null;
   const file = res.filePaths[0];
   const text = await readText(file);
@@ -104,7 +126,7 @@ ipcMain.handle('save-file', async (_e, text, file) => {
   if (!target) {
     const res = await dialog.showSaveDialog(win, { defaultPath: '無題.konai', filters: FILTERS });
     if (res.canceled || !res.filePath) return null;
-    target = res.filePath;
+    target = withExtension(res.filePath, 'konai');
   }
   if (!(await writeFileSafe(target, text))) return null;
   approvedPaths.add(target);
@@ -116,8 +138,9 @@ ipcMain.handle('export-png', async (_e, dataUrl) => {
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith(prefix)) return null;
   const res = await dialog.showSaveDialog(win, { defaultPath: '無題.png', filters: [{ name: 'PNG 画像', extensions: ['png'] }] });
   if (res.canceled || !res.filePath) return null;
-  const ok = await writeFileSafe(res.filePath, Buffer.from(dataUrl.slice(prefix.length), 'base64'));
-  return ok ? res.filePath : null;
+  const target = withExtension(res.filePath, 'png');
+  const ok = await writeFileSafe(target, Buffer.from(dataUrl.slice(prefix.length), 'base64'));
+  return ok ? target : null;
 });
 
 ipcMain.handle('autosave', async (_e, text) => {
@@ -148,6 +171,18 @@ ipcMain.handle('save-prefs', async (_e, obj) => {
   } catch {
     // Preferences are best effort.
   }
+});
+ipcMain.handle('confirm-discard', async () => {
+  const res = await dialog.showMessageBox(win, {
+    type: 'question',
+    message: '保存していない変更があります',
+    detail: '保存しないと、いまの絵は失われます。',
+    buttons: ['保存する', '保存しない', 'キャンセル'],
+    defaultId: 0,
+    cancelId: 2,
+    noLink: true,
+  });
+  return ['save', 'discard', 'cancel'][res.response] ?? 'cancel';
 });
 ipcMain.on('set-title', (_e, text) => {
   if (win && !win.isDestroyed() && typeof text === 'string') win.setTitle(text.slice(0, 200));

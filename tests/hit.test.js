@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement, sizeFromDrag, bounds } from '../src/core/elements.js';
-import { hitTest, topElementAt, elementsInBox, handleAt, resize, move, HANDLES } from '../src/core/hit.js';
+import { hitTest, topElementAt, elementsInBox, handleAt, pickHandle, resize, move, HANDLES } from '../src/core/hit.js';
 
 const rect = (o = {}) => ({ ...sizeFromDrag(createElement('rectangle', 0, 0), 100, 100, 200, 160), ...o });
 test('transparent rectangle hits on the edge only', () => {
@@ -72,4 +72,12 @@ test('elementsInBox requires full containment', () => {
 });
 test('move shifts the origin only', () => {
   const m = move(rect(), 5, -5); assert.deepEqual([m.x, m.y, m.width], [105, 95, 100]);
+});
+test('pickHandle leaves the inside of a small box for moving', () => {
+  const small = { x: 100, y: 100, width: 11, height: 25 };
+  assert.equal(pickHandle(small, 105, 112), null);
+  assert.equal(pickHandle(small, 114, 128), 'se');
+  const big = { x: 100, y: 100, width: 100, height: 60 };
+  assert.equal(pickHandle(big, 198, 158), 'se');
+  assert.equal(pickHandle(big, 150, 130), null);
 });
