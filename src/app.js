@@ -5,7 +5,7 @@ import {
   bounds, unionBounds, measureText, placeText, randomId, randomSeed, createImageElement,
 } from './core/elements.js';
 import { isImageMime, placementSize, placeImages } from './core/images.js';
-import { hitTest, topElementAt, elementsInBox, pickHandle, resizeBox, fitToBox, move } from './core/hit.js';
+import { hitTest, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
 import { createHistory } from './core/history.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
 import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.js';
@@ -381,7 +381,10 @@ canvas.addEventListener('pointermove', (e) => {
       break;
     }
     case 'resize': {
-      const to = resizeBox(action.box, action.handle, x - action.startX, y - action.startY);
+      // A lone picture keeps its proportions from the corners unless Shift is held.
+      const sel = selected();
+      const keep = sel.length === 1 && sel[0].type === 'image' && action.handle.length === 2 && !e.shiftKey;
+      const to = (keep ? resizeBoxKeepAspect : resizeBox)(action.box, action.handle, x - action.startX, y - action.startY);
       const from = action.box;
       const sx = from.width > 0 ? to.width / from.width : 1;
       const sy = from.height > 0 ? to.height / from.height : 1;
@@ -661,9 +664,32 @@ document.addEventListener('paste', async (e) => {
   await importImages(await fileItems(files), null);
 });
 
+// Files dropped anywhere must never replace the page.
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
+canvas.addEventListener('drop', async (e) => {
+  if (action) return;
+  const all = [...(e.dataTransfer?.files ?? [])];
+  const files = all.filter((f) => isImageMime(f.type));
+  if (!files.length) {
+    if (all.length) toast('画像ファイルだけを取り込めます');
+    return;
+  }
+  await importImages(await fileItems(files), scenePoint(e));
+});
+
+async function insertImage() {
+  if (!api || action) return;
+  if (editing) finishEditing();
+  const picked = await api.openImages();
+  if (!picked) return;
+  await importImages(picked.items, null);
+  if (picked.tooLarge.length) toast(`20MB を超える画像は取り込めません（${picked.tooLarge.join('、')}）`);
+}
+
 const MENU_ACTIONS = {
   new: newFile, open: openFile, save: () => saveFile(false), saveAs: () => saveFile(true),
-  exportPng, undo, redo,
+  exportPng, undo, redo, insertImage,
 };
 
 // ---------- keyboard ----------

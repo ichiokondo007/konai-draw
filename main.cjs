@@ -6,6 +6,9 @@ const fs = require('node:fs/promises');
 const APP_NAME = 'konai-draw';
 const FILTERS = [{ name: 'konai-draw の絵', extensions: ['konai', 'json'] }];
 const ALL_FILES = { name: 'すべてのファイル', extensions: ['*'] };
+const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', gif: 'image/gif', webp: 'image/webp' };
+/** Same limit as MAX_IMAGE_BYTES in src/core/images.js. */
+const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 /** How long to wait for the page to save before closing anyway. */
 const FLUSH_TIMEOUT = 2000;
 
@@ -48,6 +51,7 @@ function buildMenu() {
       submenu: [
         item('新規', 'CmdOrCtrl+N', 'new'),
         item('開く…', 'CmdOrCtrl+O', 'open'),
+        item('画像を挿入…', 'CmdOrCtrl+I', 'insertImage'),
         { type: 'separator' },
         item('保存', 'CmdOrCtrl+S', 'save'),
         item('名前を付けて保存…', 'CmdOrCtrl+Shift+S', 'saveAs'),
@@ -118,6 +122,29 @@ ipcMain.handle('open-file', async () => {
   }
   approvedPaths.add(file);
   return { path: file, text };
+});
+
+ipcMain.handle('open-images', async () => {
+  const res = await dialog.showOpenDialog(win, {
+    properties: ['openFile', 'multiSelections'],
+    filters: [{ name: '画像', extensions: Object.keys(IMAGE_TYPES) }],
+  });
+  if (res.canceled || !res.filePaths.length) return null;
+  const items = [], tooLarge = [];
+  for (const file of res.filePaths) {
+    const mimeType = IMAGE_TYPES[path.extname(file).slice(1).toLowerCase()];
+    if (!mimeType) continue;
+    try {
+      if ((await fs.stat(file)).size > MAX_IMAGE_BYTES) {
+        tooLarge.push(path.basename(file));
+        continue;
+      }
+      items.push({ name: path.basename(file), mimeType, bytes: new Uint8Array(await fs.readFile(file)) });
+    } catch {
+      // Unreadable: the page reports what it could not take in.
+    }
+  }
+  return { items, tooLarge };
 });
 
 ipcMain.handle('save-file', async (_e, text, file) => {

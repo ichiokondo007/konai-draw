@@ -3,6 +3,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('konai', {
   openFile: () => ipcRenderer.invoke('open-file'),
+  /** Pick pictures. Resolves to null, or { items: [{ name, mimeType, bytes }], tooLarge: [name] }. */
+  openImages: () => ipcRenderer.invoke('open-images'),
   saveFile: (text, path) => ipcRenderer.invoke('save-file', text, path ?? null),
   exportPng: (dataUrl) => ipcRenderer.invoke('export-png', dataUrl),
   autosave: (text) => ipcRenderer.invoke('autosave', text),
