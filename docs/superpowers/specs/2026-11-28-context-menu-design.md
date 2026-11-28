@@ -102,7 +102,7 @@
 - 順が変わったときだけ undo の1手にする。保存されるファイルの要素の順も変わる（ファイル形式はそのまま）。
 
 ### スタイルのコピー・貼り付け
-- コピー：右クリックした要素（キーのときは選択の中で一番上の要素）から、スタイルパネルの項目（`strokeColor`, `backgroundColor`, `fillStyle`, `strokeWidth`, `strokeStyle`, `roughness`, `rounded`, `opacity`, 文字なら `fontFamily`）のうち、その要素が持つものを覚える。覚える場所はアプリの中だけ（再起動で消える）。
+- コピー：右クリックした要素（キーのときは選択の中で一番上の要素）から、スタイルパネルの項目（`strokeColor`, `backgroundColor`, `fillStyle`, `strokeWidth`, `strokeStyle`, `roughness`, `rounded`, `opacity`, 文字なら `fontFamily`）のうち、その要素の種類のスタイルパネルに出るものを覚える（画像なら透明度だけ。見えていない色まで写さない）。覚える場所はアプリの中だけ（再起動で消える）。
 - 貼り付け：選んでいる要素それぞれに、その種類のスタイルパネルに出る項目（`SECTIONS_BY_TYPE`）だけを付ける。例：四角のスタイルを文字に貼ると、線色・透明度だけが付き、フォントは変わらない。文字のフォントが変わったら幅と高さを測り直す（今の `applyFont` と同じ）。
 - 貼り付けは次に描く図形の既定（`currentStyle`, `currentFont`）にもなる（パネルのボタンを押したときと同じ）。
 - 1回の undo で全部戻る。何も変わらなければ undo の手にしない。

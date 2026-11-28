@@ -48,3 +48,12 @@ test('style picks only style fields and applies only what the type shows', () =>
   assert.equal(line.rounded, true);
   assert.equal(line.backgroundColor, 'transparent');
 });
+test('style is taken only from what the source type shows', () => {
+  const img = { ...createImageElement('f1', 0, 0, 10, 10), opacity: 50 };
+  assert.deepEqual(pickStyle(img), { opacity: 50 });
+  const rect = createElement('rectangle', 0, 0, { strokeColor: '#e03131', backgroundColor: '#a5d8ff' });
+  const r2 = applyStyleTo(rect, pickStyle(img));
+  assert.equal(r2.strokeColor, '#e03131');
+  assert.equal(r2.backgroundColor, '#a5d8ff');
+  assert.equal(r2.opacity, 50);
+});

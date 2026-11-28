@@ -6,7 +6,6 @@ import { pruneFiles } from './images.js';
 
 export const CLIPBOARD_TYPE = 'konai-draw/clipboard';
 const CLIPBOARD_VERSION = 1;
-const STYLE_PROPS = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity', 'fontFamily'];
 
 /** Clipboard text for the elements, carrying the pictures they use. */
 export function makeClipboard(elements, files) {
@@ -34,9 +33,10 @@ export function placePasted(elements, [cx, cy], rng = Math.random) {
   return elements.map((el) => ({ ...move(el, dx, dy), id: randomId(rng), seed: randomSeed(rng) }));
 }
 
-/** The style-panel fields the element has. */
+/** The style-panel fields the element's type shows (a picture's hidden colours are not its style). */
 export function pickStyle(el) {
-  return Object.fromEntries(STYLE_PROPS.filter((p) => p in el).map((p) => [p, el[p]]));
+  const shown = STYLE_SECTIONS[el.type] ?? [];
+  return Object.fromEntries(shown.filter((p) => p in el).map((p) => [p, el[p]]));
 }
 
 /** The element with those style fields its type shows in the style panel; the same object when nothing changes. */
