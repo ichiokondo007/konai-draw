@@ -53,7 +53,7 @@ export function installKeyboard(editor: Editor): void {
       e.preventDefault();
       editor.deleteSelected();
     } else if (e.key === 'Escape') {
-      state.selectedIds.clear();
+      editor.select([]);
       if (state.tool !== 'selection') editor.setTool('selection');
       editor.updateUi();
       editor.requestDraw();

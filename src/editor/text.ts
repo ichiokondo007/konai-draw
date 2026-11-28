@@ -103,7 +103,7 @@ export function installText(editor: Editor): void {
         state.tool = 'selection';
         canvas.style.cursor = 'default';
       }
-      state.selectedIds = new Set([sized.id]);
+      editor.select([sized.id]);
       editor.commit();
     }
     editor.updateUi();

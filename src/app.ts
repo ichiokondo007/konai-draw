@@ -5,6 +5,7 @@ import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
 import { serialize, parse } from './core/scene.ts';
 import { toScreen } from './core/view.ts';
+import { endPoints } from './core/bindings.ts';
 import type { ImageStore } from './imageStore.ts';
 import type { History } from './core/history.ts';
 import type { Box, DrawElement, ElementStyle, Point } from './core/types.ts';
@@ -102,7 +103,14 @@ interface KonaiDebug {
   history: History<DrawElement>;
   images: ImageStore;
   sceneText: () => string;
+  /** The selection frame; null for a lone line or arrow, which shows its end dots instead. */
   frameOnScreen: () => FrameOnScreen | null;
+  /** The lone selected line's two end dots in window coordinates, or null. */
+  endsOnScreen: () => [Point, Point] | null;
+  /** The shape the line end being drawn or dragged would connect to, or null. */
+  bindCandidate: () => string | null;
+  /** Change the selection the way the editor does. */
+  select: (ids: Iterable<string>) => void;
 }
 
 declare global {
@@ -111,14 +119,30 @@ declare global {
   }
 }
 
-function frameOnScreen(): FrameOnScreen | null {
-  const frame = selectionFrame(editor.selected());
-  if (!frame) return null;
+/** A scene point in window coordinates. */
+function onScreen([x, y]: Point): Point {
   const r = canvas.getBoundingClientRect();
-  const scr = ([x, y]: Point): Point => { const [sx, sy] = toScreen(state.view, x, y); return [r.left + sx, r.top + sy]; };
+  const [sx, sy] = toScreen(state.view, x, y);
+  return [r.left + sx, r.top + sy];
+}
+
+function frameOnScreen(): FrameOnScreen | null {
+  const frame = editor.selectedLine() ? null : selectionFrame(editor.selected());
+  if (!frame) return null;
+  const scr = onScreen;
   const handles = handlePositions(frame.box, frame.angle, ROTATION_GAP / state.view.zoom);
   const sel = editor.selected();
   const centerScene: Point = sel.length === 1 ? centerOf(sel[0]) : [frame.box.x + frame.box.width / 2, frame.box.y + frame.box.height / 2];
   return { angle: frame.angle, box: frame.box, centerScene, center: scr(centerScene), rotation: handles.rotation ? scr(handles.rotation) : null, handles: Object.fromEntries(Object.entries(handles).map(([k, p]) => [k, scr(p)])) };
 }
-window.__konaiDebug = { state, history, images, sceneText: editor.sceneText, frameOnScreen };
+function endsOnScreen(): [Point, Point] | null {
+  const line = editor.selectedLine();
+  if (!line) return null;
+  const [start, end] = endPoints(line);
+  return [onScreen(start), onScreen(end)];
+}
+window.__konaiDebug = {
+  state, history, images, sceneText: editor.sceneText, frameOnScreen, endsOnScreen,
+  bindCandidate: editor.bindCandidate,
+  select: (ids) => { editor.select(ids); editor.updateUi(); editor.requestDraw(); },
+};

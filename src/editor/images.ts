@@ -3,6 +3,7 @@ import { createImageElement } from '../core/elements.ts';
 import { isImageMime, placementSize, placeImages } from '../core/images.ts';
 import { makeClipboard, readClipboard, placePasted } from '../core/clipboard.ts';
 import { toScene } from '../core/view.ts';
+import { remapBindings } from '../core/bindings.ts';
 import { decodeImage } from '../importImage.ts';
 import type { DecodedImage } from '../importImage.ts';
 import type { Point } from '../core/types.ts';
@@ -57,7 +58,7 @@ export function installImages(editor: Editor): void {
     editor.setElements([...state.elements, ...placed]);
     state.tool = 'selection';
     canvas.style.cursor = 'default';
-    state.selectedIds = new Set(placed.map((el) => el.id));
+    editor.select(placed.map((el) => el.id));
     editor.commit();
   }
 
@@ -87,10 +88,12 @@ export function installImages(editor: Editor): void {
     if (shapes) {
       e.preventDefault();
       for (const [id, entry] of Object.entries(shapes.files)) images.add(id, entry);
-      const placed = placePasted(shapes.elements, at);
+      // Pasted copies connect to each other, as duplicates do.
+      const fresh = placePasted(shapes.elements, at);
+      const placed = remapBindings(fresh, new Map(shapes.elements.map((el, i) => [el.id, fresh[i].id])));
       editor.setElements([...state.elements, ...placed]);
       editor.setTool('selection');
-      state.selectedIds = new Set(placed.map((el) => el.id));
+      editor.select(placed.map((el) => el.id));
       editor.commit();
       editor.refitText(placed);
       return;

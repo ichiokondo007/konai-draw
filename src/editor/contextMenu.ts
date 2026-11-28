@@ -64,8 +64,8 @@ export function installContextMenu(editor: Editor): void {
     const at = editor.scenePoint(e);
     const hit = topElementAt(state.elements, at[0], at[1], 6 / state.view.zoom);
     // A shape outside the selection becomes the selection; inside it, the whole selection stays.
-    if (!hit) state.selectedIds.clear();
-    else if (!state.selectedIds.has(hit.id)) state.selectedIds = new Set([hit.id]);
+    if (!hit) editor.select([]);
+    else if (!state.selectedIds.has(hit.id)) editor.select([hit.id]);
     editor.updateUi();
     editor.requestDraw();
     const pastable = await canPaste();

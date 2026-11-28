@@ -7,18 +7,20 @@ import { DEFAULT_STYLE } from '../core/elements.ts';
 import { DEFAULT_FONT } from '../core/fonts.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
 import { createHistory } from '../core/history.ts';
+import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd } from '../core/bindings.ts';
+import type { End } from '../core/bindings.ts';
 import type { History } from '../core/history.ts';
 import { toolCursor } from '../core/cursors.ts';
 import { serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { toScene } from '../core/view.ts';
 import { drawScene, fontFor } from '../render.ts';
-import type { SelectionFrame } from '../render.ts';
+import type { EndHandle, SelectionFrame } from '../render.ts';
 import { createImageStore } from '../imageStore.ts';
 import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type {
-  AppState, Box, DrawElement, ElementStyle, Files, LinearType, Point, ShapeType, StylePatch, View,
+  AppState, Box, DrawElement, ElementStyle, Files, LinearElement, LinearType, Point, ShapeType, StylePatch, View,
 } from '../core/types.ts';
 
 /** What the toolbar can pick: a kind of element to draw, or the selection or eraser. */
@@ -60,7 +62,10 @@ export interface EditTarget {
 /** The gesture in progress. */
 export type Action =
   | { mode: 'pan'; lastX: number; lastY: number }
-  | { mode: 'draw'; startX: number; startY: number; el: DrawElement }
+  /** `start`: the shape a line's first point binds to; `candidate`: the one its other end would bind to now. */
+  | { mode: 'draw'; startX: number; startY: number; el: DrawElement; start: string | null; candidate: string | null }
+  /** Dragging one end of the lone selected line or arrow; `candidate` is the shape it binds to if let go now. */
+  | { mode: 'endpoint'; id: string; end: End; startX: number; startY: number; originals: DrawElement[]; candidate: string | null; moved: boolean }
   | { mode: 'move'; startX: number; startY: number; originals: DrawElement[]; moved: boolean }
   | { mode: 'resize'; handle: Handle; startX: number; startY: number; box: Box; originals: DrawElement[] }
   | { mode: 'box'; startX: number; startY: number; box: Box; keep: Set<string> }
@@ -117,6 +122,10 @@ export interface Editor {
   pointerScreen: Point | null;
 
   selected(): DrawElement[];
+  /** The selection when it is one line or arrow (shown with its two end dots, not a frame), else null. */
+  selectedLine(): LinearElement | null;
+  /** The shape the line end being drawn or dragged would bind to if let go now, or null. */
+  bindCandidate(): string | null;
   measure(text: string, fontSize: number, fontId: string): number;
   scenePoint(e: MouseEvent): Point;
   requestDraw(): void;
@@ -130,7 +139,10 @@ export interface Editor {
   /** Record the current elements as an undo step and mark the file as changed. */
   commit(): void;
   afterChange(): void;
+  /** The one way to change the elements; unbinds gone shapes, puts bound ends back on their shapes, drops gone ids from the selection. No undo step. */
   setElements(elements: DrawElement[]): void;
+  /** The one way to change the selection. */
+  select(ids: Iterable<string>): void;
   setTool(tool: Tool): void;
   savePrefs(): Promise<void> | undefined;
 
@@ -166,6 +178,10 @@ export interface Editor {
   pasteAt(point: Point): void;
   insertImage(): Promise<void>;
 }
+
+/** The element being drawn, a line bound to the shapes its ends are over. */
+export const drawnElement = ({ el, start, candidate }: Extract<Action, { mode: 'draw' }>): DrawElement => (
+  isLinear(el) ? bindEnd(bindEnd(el, 'start', start), 'end', candidate) : el);
 
 /** Stands in for an operation until the module that owns it is installed. */
 const notInstalled = (name: string) => (): never => {
@@ -203,6 +219,11 @@ export function createEditor(): Editor {
   const autosavedImages = new Set();
 
   const selected = () => state.elements.filter((el) => state.selectedIds.has(el.id));
+  const selectedLine = (): LinearElement | null => {
+    const sel = state.selectedIds.size === 1 ? selected() : [];
+    return sel.length === 1 && isLinear(sel[0]) ? sel[0] : null;
+  };
+  const bindCandidate = (): string | null => (editor.action?.mode === 'draw' || editor.action?.mode === 'endpoint' ? editor.action.candidate : null);
   const measure = (text: string, fontSize: number, fontId: string): number => {
     ctx.save();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -228,18 +249,26 @@ export function createEditor(): Editor {
   function draw() {
     const sel = selected();
     const { action, editing } = editor;
-    const drawing = action?.mode === 'draw' ? [...state.elements, action.el] : state.elements;
+    // A line being drawn is shown with its ends already on the shapes they will bind to.
+    const drawing = action?.mode === 'draw' ? updateBoundArrows([...state.elements, drawnElement(action)]) : state.elements;
+    const line = editing ? null : selectedLine();
+    const candidate = bindCandidate();
     drawScene(ctx, rc, drawing, state.view, {
       background: state.background,
       dpr: window.devicePixelRatio || 1,
       selected: sel,
-      selectionFrame: editing ? null : currentFrame(sel),
+      selectionFrame: editing || line ? null : currentFrame(sel),
+      endHandles: line ? endHandles(line) : null,
+      bindTarget: candidate === null ? null : state.elements.find((el) => el.id === candidate) ?? null,
       selectionBox: action?.mode === 'box' ? action.box : null,
       skipId: editing?.id ?? null,
       images,
     });
     $('hint').hidden = drawing.length > 0 || editing !== null;
   }
+
+  /** The end dots of the lone selected line; a bound end is filled. */
+  const endHandles = (line: LinearElement): EndHandle[] => endPoints(line).map((point, i) => ({ point, bound: !!bindingOf(line, i ? 'end' : 'start') }));
 
   /** The frame round the selection; while several turn together, the frame they started in, turned. */
   function currentFrame(sel: readonly DrawElement[]): SelectionFrame | null {
@@ -310,15 +339,20 @@ export function createEditor(): Editor {
   }
 
   function setElements(elements: DrawElement[]) {
-    state.elements = elements;
+    state.elements = updateBoundArrows(unbindMissing(elements));
     const ids = new Set(elements.map((el) => el.id));
-    for (const id of state.selectedIds) if (!ids.has(id)) state.selectedIds.delete(id);
+    const kept = [...state.selectedIds].filter((id) => ids.has(id));
+    if (kept.length !== state.selectedIds.size) select(kept);
+  }
+
+  function select(ids: Iterable<string>) {
+    state.selectedIds = new Set(ids);
   }
 
   function setTool(tool: Tool) {
     if (editor.editing) editor.finishEditing();
     state.tool = tool;
-    if (tool !== 'selection') state.selectedIds.clear();
+    if (tool !== 'selection') select([]);
     canvas.style.cursor = toolCursor(tool);
     editor.updateUi();
     requestDraw();
@@ -333,8 +367,8 @@ export function createEditor(): Editor {
     spaceDown: false,
     nudging: false,
     pointerScreen: null,
-    selected, measure, scenePoint, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
-    sceneText, commit, afterChange, setElements, setTool, savePrefs,
+    selected, selectedLine, bindCandidate, measure, scenePoint, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
+    sceneText, commit, afterChange, setElements, select, setTool, savePrefs,
     updateUi: notInstalled('updateUi'),
     startEditing: notInstalled('startEditing'),
     finishEditing: notInstalled('finishEditing'),

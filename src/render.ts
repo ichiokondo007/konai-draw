@@ -14,11 +14,21 @@ export interface SelectionFrame {
   angle: number;
 }
 
+/** One end dot of the lone selected line or arrow, in scene coordinates; `bound` when it is connected. */
+export interface EndHandle {
+  point: Point;
+  bound: boolean;
+}
+
 /** What drawScene draws besides the elements. */
 export interface SceneOptions {
   background?: string;
   selected?: readonly DrawElement[];
   selectionFrame?: SelectionFrame | null;
+  /** A lone selected line or arrow: its two end dots, shown instead of the frame. */
+  endHandles?: readonly EndHandle[] | null;
+  /** The shape a line end being drawn or dragged would connect to: outlined. */
+  bindTarget?: DrawElement | null;
   /** The rubber band, in scene coordinates. */
   selectionBox?: Box | null;
   dpr?: number;
@@ -205,7 +215,45 @@ function framePath(ctx: CanvasRenderingContext2D, box: Box, angle: number, pad: 
   ctx.closePath();
 }
 
-function drawSelection(ctx: CanvasRenderingContext2D, view: View, selected: readonly DrawElement[], frame: SelectionFrame | null | undefined, dpr: number) {
+/** Screen pixels between a connection candidate's outline and the highlight round it. */
+const BIND_TARGET_PAD = 4;
+
+/** The highlight round the shape a line end would connect to, following its outline and its angle. */
+function drawBindTarget(ctx: CanvasRenderingContext2D, view: View, el: DrawElement, dpr: number) {
+  const scale = view.zoom * dpr;
+  const b = bounds(el);
+  const p = BIND_TARGET_PAD / view.zoom;
+  const x = b.x - p, y = b.y - p, w = b.width + 2 * p, h = b.height + 2 * p;
+  const [cx, cy] = centerOf(el);
+  ctx.save();
+  ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
+  const angle = normalizeAngle(el.angle);
+  if (angle) {
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.translate(-cx, -cy);
+  }
+  ctx.beginPath();
+  if (el.type === 'ellipse') {
+    ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, 2 * Math.PI);
+  } else if (el.type === 'diamond') {
+    ctx.moveTo(cx, y);
+    ctx.lineTo(x + w, cy);
+    ctx.lineTo(cx, y + h);
+    ctx.lineTo(x, cy);
+    ctx.closePath();
+  } else {
+    ctx.rect(x, y, w, h);
+  }
+  ctx.fillStyle = 'rgba(15, 118, 110, 0.10)';
+  ctx.fill();
+  ctx.strokeStyle = ACCENT;
+  ctx.lineWidth = 2 / view.zoom;
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawSelection(ctx: CanvasRenderingContext2D, view: View, selected: readonly DrawElement[], frame: SelectionFrame | null | undefined, endHandles: readonly EndHandle[] | null | undefined, dpr: number) {
   const scale = view.zoom * dpr;
   const toPx = (x: number, y: number): Point => [(x + view.scrollX) * scale, (y + view.scrollY) * scale];
   ctx.save();
@@ -252,11 +300,21 @@ function drawSelection(ctx: CanvasRenderingContext2D, view: View, selected: read
       ctx.restore();
     }
   }
+  // A lone line or arrow: a dot on each end, filled when that end is connected.
+  for (const { point, bound } of endHandles ?? []) {
+    const [px, py] = toPx(...point);
+    ctx.fillStyle = bound ? ACCENT : '#ffffff';
+    ctx.beginPath();
+    ctx.arc(px, py, 5 * dpr, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
 /**
- * Draw everything. `opts`: background, selected (elements), selectionFrame ({ box, angle }), selectionBox
+ * Draw everything. `opts`: background, selected (elements), selectionFrame ({ box, angle }), endHandles (a lone
+ * line's end dots), bindTarget (the shape a line end would connect to), selectionBox
  * (rubber band, scene coordinates), dpr, skipId (element hidden while its text is edited), images.
  */
 export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elements: readonly DrawElement[], view: View, opts: SceneOptions = {}) {
@@ -273,7 +331,8 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
     if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images);
   }
 
-  if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, dpr);
+  if (opts.bindTarget) drawBindTarget(ctx, view, opts.bindTarget, dpr);
+  if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, opts.endHandles, dpr);
 
   if (opts.selectionBox) {
     const b = opts.selectionBox;

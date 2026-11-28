@@ -15,8 +15,9 @@ export function installFiles(editor: Editor): void {
     editor.action = null;
     editor.nudging = false;
     images.replaceAll(result.files ?? {});
+    // setElements puts connected ends back on their shapes; that result is the first undo step, not a change.
     editor.setElements(result.elements);
-    state.selectedIds.clear();
+    editor.select([]);
     state.background = result.appState.viewBackgroundColor;
     state.view = { zoom: result.appState.zoom, scrollX: result.appState.scrollX, scrollY: result.appState.scrollY };
     state.filePath = filePath;

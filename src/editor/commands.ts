@@ -3,6 +3,7 @@
 import { measureText, randomId, randomSeed } from '../core/elements.ts';
 import { move } from '../core/hit.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
+import { remapBindings, unbindUnmoved } from '../core/bindings.ts';
 import { pickStyle, applyStyleTo } from '../core/clipboard.ts';
 import { zoomAt, ZOOM_STEP } from '../core/view.ts';
 import type { DrawElement } from '../core/types.ts';
@@ -40,17 +41,20 @@ export function installCommands(editor: Editor): void {
 
   function duplicateSelected() {
     if (editor.action) return;
-    const copies = editor.selected().map((el) => ({ ...move(el, 10, 10), id: randomId(), seed: randomSeed() }));
-    if (!copies.length) return;
+    const originals = editor.selected();
+    if (!originals.length) return;
+    const idMap = new Map(originals.map((el) => [el.id, randomId()]));
+    // Copies connect to each other; an end connected to a shape that was not copied comes loose.
+    const copies = remapBindings(originals.map((el) => ({ ...move(el, 10, 10), id: idMap.get(el.id) ?? randomId(), seed: randomSeed() })), idMap);
     editor.setElements([...state.elements, ...copies]);
-    state.selectedIds = new Set(copies.map((el) => el.id));
+    editor.select(copies.map((el) => el.id));
     editor.commit();
   }
 
   function selectAll() {
     state.tool = 'selection';
     canvas.style.cursor = 'default';
-    state.selectedIds = new Set(state.elements.map((el) => el.id));
+    editor.select(state.elements.map((el) => el.id));
     editor.updateUi();
     editor.requestDraw();
   }
@@ -99,7 +103,8 @@ export function installCommands(editor: Editor): void {
   /** Arrow keys move the selection; the undo step is recorded when the key is released. */
   function nudge(dx: number, dy: number) {
     if (editor.action || !state.selectedIds.size) return;
-    editor.setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? move(el, dx, dy) : el)));
+    const moved = state.elements.map((el) => (state.selectedIds.has(el.id) ? move(el, dx, dy) : el));
+    editor.setElements(unbindUnmoved(moved, state.selectedIds));
     editor.nudging = true;
     editor.requestDraw();
   }

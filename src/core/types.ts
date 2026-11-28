@@ -48,12 +48,21 @@ export interface ShapeElement extends ElementBase {
   type: ShapeType;
 }
 
+/** A line or arrow end connected to a shape (see bindings.ts). */
+export interface Binding {
+  elementId: string;
+}
+
 export interface LinearElement extends ElementBase {
   type: LinearType;
   /** Relative to x, y; the first is [0, 0] once drawn. */
   points: Point[];
   /** Arrows only: 'arrow', or null for none. */
   endArrowhead?: 'arrow' | null;
+  /** The shape the first point is connected to, or null. */
+  startBinding?: Binding | null;
+  /** The shape the last point is connected to, or null (never the start's shape). */
+  endBinding?: Binding | null;
 }
 
 export interface FreedrawElement extends ElementBase {

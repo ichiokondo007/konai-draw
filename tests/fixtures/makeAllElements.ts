@@ -33,6 +33,8 @@ export interface FullElements {
   line: Omit<Required<LinearElement>, 'endArrowhead'>;
   arrow: Required<LinearElement>;
   arrowNoHead: Required<LinearElement>;
+  /** Bound at both ends (to `image` and `rotated`), so it only round-trips together with them. */
+  connector: Required<LinearElement>;
   freedraw: Required<FreedrawElement>;
   textYuseiMagic: Required<TextElement>;
   textYomogi: Required<TextElement>;
@@ -60,15 +62,17 @@ export function fullElements(): FullElements {
     },
     line: {
       ...createElement('line', 10, 160, { strokeColor: '#5f3dc4', strokeWidth: 2, strokeStyle: 'dashed', roughness: 1 }, noRandom),
-      id: 'line-1', seed: 104, width: 150, height: 40, points: [[0, 0], [150, 40]],
+      id: 'line-1', seed: 104, width: 150, height: 40, points: [[0, 0], [150, 40]], startBinding: null, endBinding: null,
     },
     arrow: {
       ...createElement('arrow', 200, 160, { strokeColor: '#1e1e1e', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),
       id: 'arrow-1', seed: 105, width: 120, height: 60, points: [[0, 0], [60, -20], [120, 40]], endArrowhead: 'arrow',
+      startBinding: null, endBinding: null,
     },
     arrowNoHead: {
       ...createElement('arrow', 360, 160, { strokeColor: '#f08c00', strokeWidth: 1, strokeStyle: 'dotted', roughness: 2 }, noRandom),
       id: 'arrow-2', seed: 106, width: 100, height: 0, points: [[0, 0], [100, 0]], endArrowhead: null,
+      startBinding: null, endBinding: null,
     },
     freedraw: {
       ...createElement('freedraw', 10, 260, { strokeColor: '#0c8599', strokeWidth: 3, opacity: 90 }, noRandom),
@@ -93,6 +97,12 @@ export function fullElements(): FullElements {
     rotated: {
       ...createElement('rectangle', 200, 400, { strokeColor: '#e8590c', backgroundColor: '#ffe8cc', fillStyle: 'solid', strokeWidth: 2, roughness: 1, rounded: true, opacity: 100 }, noRandom),
       id: 'rotated-1', seed: 112, width: 90, height: 50, angle: 0.5,
+    },
+    // Placed about where updateBoundArrows puts it (the editor recomputes bound ends on opening anyway).
+    connector: {
+      ...createElement('arrow', 78, 424, { strokeColor: '#495057', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),
+      id: 'connector-1', seed: 113, width: 112, height: 0.5, points: [[0, 0], [112, 0.5]], endArrowhead: 'arrow',
+      startBinding: { elementId: 'image-1' }, endBinding: { elementId: 'rotated-1' },
     },
   };
 }

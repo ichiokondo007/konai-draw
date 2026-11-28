@@ -18,7 +18,11 @@ export const DEFAULT_STYLE: Readonly<ElementStyle> = Object.freeze({
 
 export const SHAPE_TYPES: readonly ShapeType[] = ['rectangle', 'diamond', 'ellipse'];
 export const LINEAR_TYPES: readonly LinearType[] = ['line', 'arrow'];
-export const ELEMENT_TYPES: readonly ElementType[] = [...SHAPE_TYPES, ...LINEAR_TYPES, 'freedraw', 'text', 'image'];
+/** Every element type, once. */
+export const ELEMENT_TYPES = ['rectangle', 'diamond', 'ellipse', 'line', 'arrow', 'freedraw', 'text', 'image'] as const satisfies readonly ElementType[];
+// Does not compile when ElementType gains a type that ELEMENT_TYPES lacks.
+const everyTypeListed: [Exclude<ElementType, (typeof ELEMENT_TYPES)[number]>] extends [never] ? true : never = true;
+void everyTypeListed;
 /** Which style-panel fields make sense for which element types. */
 export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>> = Object.freeze({
   rectangle: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'],
@@ -80,8 +84,9 @@ export function createElement(
   type: Exclude<ElementType, 'image'>, x: number, y: number, style: Partial<ElementStyle> = {}, rng: Rng = Math.random,
 ): DrawElement {
   const el = newElement(type, x, y, style, rng);
-  if (type === 'line' || type === 'freedraw') return { ...el, type, points: [[0, 0]] };
-  if (type === 'arrow') return { ...el, type, points: [[0, 0]], endArrowhead: 'arrow' };
+  if (type === 'freedraw') return { ...el, type, points: [[0, 0]] };
+  if (type === 'line') return { ...el, type, points: [[0, 0]], startBinding: null, endBinding: null };
+  if (type === 'arrow') return { ...el, type, points: [[0, 0]], endArrowhead: 'arrow', startBinding: null, endBinding: null };
   if (type === 'text') {
     return { ...el, type, text: '', fontSize: DEFAULT_FONT_SIZE, textAlign: 'left', fontFamily: DEFAULT_FONT };
   }
