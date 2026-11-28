@@ -1,0 +1,138 @@
+// Checks the packaged Linux app in dist/: what went into it, and that it starts with its fonts.
+// The app runs headless with a throwaway config folder, so it never appears on the desktop
+// and never touches the owner's ~/.config/konai-draw.
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const ROOT = new URL('..', import.meta.url).pathname;
+const UNPACKED = join(ROOT, 'dist', 'linux-unpacked');
+const ASAR = join(UNPACKED, 'resources', 'app.asar');
+const BINARY = join(UNPACKED, 'konai-draw');
+const TIMEOUT = 30000;
+const FONTS = [['yusei-magic', 'Yusei Magic'], ['yomogi', 'Yomogi'], ['zen-kurenaido', 'Zen Kurenaido']];
+
+const failures = [];
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+  if (!ok) failures.push(name);
+};
+
+if (!existsSync(ASAR) || !existsSync(BINARY)) {
+  console.log('FAIL dist/linux-unpacked がありません。先に npm run dist を実行してください');
+  process.exit(1);
+}
+
+// ---- what is in the package ----
+const { listPackage } = await import('@electron/asar');
+const entries = listPackage(ASAR).map((p) => p.replaceAll('\\', '/'));
+const has = (p) => entries.includes(p);
+const required = ['/main.cjs', '/preload.cjs', '/src/index.html', '/src/app.js', '/src/assets/kd-draw.png', '/LICENSE', '/THIRD_PARTY_LICENSES.md', '/node_modules/roughjs/bundled/rough.esm.js'];
+const missing = required.filter((p) => !has(p));
+check('package contains the app', missing.length === 0, missing.join(', '));
+const fontGaps = FONTS.flatMap(([name]) => {
+  const base = `/node_modules/@fontsource/${name}`;
+  const gaps = [`${base}/400.css`, `${base}/LICENSE`].filter((p) => !has(p));
+  if (!entries.some((p) => p.startsWith(`${base}/files/`) && p.endsWith('.woff2'))) gaps.push(`${base}/files/*.woff2`);
+  return gaps;
+});
+check('package contains the fonts and their licenses', fontGaps.length === 0, fontGaps.join(', '));
+const extra = entries.filter((p) => ['/tests/', '/scripts/', '/docs/', '/.superpowers/'].some((d) => p === d.slice(0, -1) || p.startsWith(d)));
+check('package leaves out tests, scripts and docs', extra.length === 0, extra.slice(0, 5).join(', '));
+
+// ---- the packaged app, started headless ----
+/** Names and times of the owner's own konai-draw files; must be the same after the run. */
+function ownerSnapshot() {
+  const dir = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'konai-draw');
+  const out = [];
+  for (const name of ['autosave.konai', 'prefs.json']) {
+    const file = join(dir, name);
+    if (existsSync(file)) out.push(`${name}:${statSync(file).mtimeMs}`);
+  }
+  const images = join(dir, 'autosave-images');
+  if (existsSync(images)) for (const name of readdirSync(images)) out.push(`autosave-images/${name}:${statSync(join(images, name)).mtimeMs}`);
+  return out.join('\n');
+}
+
+const before = ownerSnapshot();
+const config = mkdtempSync(join(tmpdir(), 'konai-package-'));
+const child = spawn(BINARY, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', '--remote-debugging-port=0'], {
+  env: { ...process.env, XDG_CONFIG_HOME: config },
+  stdio: ['ignore', 'ignore', 'pipe'],
+});
+const timer = setTimeout(() => { console.log('FAIL 30 秒以内に確認が終わりませんでした'); child.kill('SIGKILL'); process.exit(1); }, TIMEOUT);
+
+try {
+  const port = await new Promise((resolve, reject) => {
+    let err = '';
+    child.stderr.on('data', (d) => {
+      err += d;
+      const m = err.match(/DevTools listening on ws:\/\/[^:]+:(\d+)\//);
+      if (m) resolve(Number(m[1]));
+    });
+    child.on('exit', (code) => reject(new Error(`アプリが起動直後に終了しました（${code}）\n${err.slice(-500)}`)));
+  });
+  let page = null;
+  while (!page) {
+    const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+    page = list.find((t) => t.type === 'page');
+    if (!page) await new Promise((r) => setTimeout(r, 200));
+  }
+  const ws = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+  let nextId = 1;
+  const pending = new Map();
+  const problems = [];
+  let loaded = null;
+  ws.onmessage = (event) => {
+    const msg = JSON.parse(event.data);
+    if (msg.id && pending.has(msg.id)) {
+      pending.get(msg.id)(msg);
+      pending.delete(msg.id);
+    } else if (msg.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(msg.params.type)) {
+      problems.push(`${msg.params.type}: ${msg.params.args.map((a) => a.value ?? a.description).join(' ')}`);
+    } else if (msg.method === 'Runtime.exceptionThrown') {
+      problems.push(`exception: ${msg.params.exceptionDetails.exception?.description ?? msg.params.exceptionDetails.text}`);
+    } else if (msg.method === 'Log.entryAdded' && ['error', 'warning'].includes(msg.params.entry.level)) {
+      problems.push(`${msg.params.entry.level}: ${msg.params.entry.text}`);
+    } else if (msg.method === 'Page.loadEventFired') {
+      loaded?.();
+    }
+  };
+  const send = (method, params = {}) => new Promise((resolve) => {
+    const id = nextId++;
+    pending.set(id, resolve);
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+  const evaluate = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
+
+  await send('Runtime.enable');
+  await send('Log.enable');
+  await send('Page.enable');
+  // Reload with the listeners on, so problems while the page loads are seen too.
+  await new Promise((resolve) => { loaded = resolve; send('Page.reload'); });
+  await new Promise((r) => setTimeout(r, 1000));
+
+  check('app starts', await evaluate('typeof window.__konaiDebug === "object"'));
+  const fontState = await evaluate(`(async () => {
+    const families = ${JSON.stringify(FONTS.map(([, f]) => f))};
+    await Promise.all(families.map((f) => document.fonts.load('20px "' + f + '"', '手書きのテスト')));
+    return families.map((f) => [...document.fonts].some((face) => face.family.replace(/"/g, '') === f && face.status === 'loaded'));
+  })()`);
+  check('fonts load from the package', Array.isArray(fontState) && fontState.every(Boolean), JSON.stringify(fontState));
+  await new Promise((r) => setTimeout(r, 300));
+  check('no console errors', problems.length === 0, problems.join(' | '));
+  ws.close();
+} catch (err) {
+  check('app starts', false, err.message);
+} finally {
+  clearTimeout(timer);
+  child.kill();
+  await new Promise((r) => child.exitCode !== null ? r() : child.once('exit', r));
+}
+
+check('user data goes to the given folder', existsSync(join(config, 'konai-draw')));
+check("owner's user data untouched", ownerSnapshot() === before);
+rmSync(config, { recursive: true, force: true });
+process.exit(failures.length ? 1 : 0);

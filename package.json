@@ -6,10 +6,19 @@
   "main": "main.cjs",
   "private": true,
   "license": "MIT",
+  "author": "KD",
+  "homepage": "https://github.com/ichiokondo007/konai-draw",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ichiokondo007/konai-draw.git"
+  },
+  "desktopName": "konai-draw.desktop",
   "scripts": {
     "start": "electron .",
     "test": "node --test tests/*.test.js",
-    "smoke": "node scripts/run-smoke.mjs"
+    "smoke": "node scripts/run-smoke.mjs",
+    "dist": "electron-builder",
+    "check-package": "node scripts/check-package.mjs"
   },
   "dependencies": {
     "@fontsource/yomogi": "^5.3.0",
@@ -18,6 +27,41 @@
     "roughjs": "^4.6.6"
   },
   "devDependencies": {
-    "electron": "^45.0.0"
+    "@electron/asar": "^4.3.4",
+    "electron": "^45.0.0",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "dev.konai.draw",
+    "productName": "konai-draw",
+    "icon": "src/assets/kd-draw.png",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.cjs",
+      "preload.cjs",
+      "src/**/*",
+      "LICENSE",
+      "THIRD_PARTY_LICENSES.md",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Graphics",
+      "syncDesktopName": true
+    }
   }
 }
