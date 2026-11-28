@@ -9,6 +9,7 @@ import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
 import { createHistory } from './core/history.js';
 import { placeTooltip } from './core/tooltip.js';
+import { toolCursor } from './core/cursors.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
 import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.js';
 import { drawScene, drawElement, fontFor } from './render.js';
@@ -180,7 +181,7 @@ function setTool(tool) {
   if (editing) finishEditing();
   state.tool = tool;
   if (tool !== 'selection') state.selectedIds.clear();
-  canvas.style.cursor = tool === 'selection' ? 'default' : tool === 'text' ? 'text' : 'crosshair';
+  canvas.style.cursor = toolCursor(tool);
   updateUi();
   requestDraw();
 }
@@ -509,7 +510,7 @@ function endAction(e) {
   if (e && canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
   switch (done.mode) {
     case 'pan':
-      canvas.style.cursor = state.tool === 'selection' ? 'default' : state.tool === 'text' ? 'text' : 'crosshair';
+      canvas.style.cursor = toolCursor(state.tool);
       scheduleAutosave();
       break;
     case 'draw':
@@ -844,7 +845,7 @@ window.addEventListener('keyup', (e) => {
   if (e.key.startsWith('Arrow')) endNudge();
   if (e.key === ' ') {
     spaceDown = false;
-    if (!action) canvas.style.cursor = state.tool === 'selection' ? 'default' : state.tool === 'text' ? 'text' : 'crosshair';
+    if (!action) canvas.style.cursor = toolCursor(state.tool);
   }
 });
 

@@ -82,7 +82,10 @@ app.whenReady().then(async () => {
     mouse('mouseMove', 700, 600);
     await sleep(100);
     check('the tooltip goes away on the canvas', await js(`document.getElementById('tooltip').hidden`));
-    await key('o'); await drag([[640, 180], [700, 240], [820, 310]]);
+    await key('o');
+    // Drawing tools show the page-drawn cross, not the system crosshair (invisible on some Wayland desktops).
+    const cursor = await js(`getComputedStyle(document.getElementById('canvas')).cursor`);
+    check('drawing tools use the page-drawn cross cursor', /^url\("data:image\/svg\+xml,.+"\) 12 12, crosshair$/.test(cursor), cursor.slice(0, 40)); await drag([[640, 180], [700, 240], [820, 310]]);
     await key('a'); await drag([[530, 240], [580, 242], [630, 245]]);
     await key('d'); await drag([[330, 380], [400, 430], [480, 500]]);
     await key('l'); await drag([[540, 400], [600, 430], [700, 470]]);
