@@ -1,8 +1,8 @@
 # konai-draw アーキテクチャ設計書
 
 - 対象バージョン：0.1.0
-- 作成日：2026-11-27（2026-11-29 に TypeScript への移行に合わせて更新）
-- 対象ブランチ：`feat/typescript`（2026-11-29 時点の構成）
+- 作成日：2026-11-27（2026-11-29 に TypeScript への移行と `app.ts` の分割に合わせて更新）
+- 対象ブランチ：`refactor/split-app`（2026-11-29 時点の構成）
 
 ## 1. 概要
 
@@ -78,18 +78,20 @@ flowchart LR
   subgraph Renderer["Renderer プロセス（Chromium, sandbox）"]
     P[src/main/preload.ts → out/preload.cjs<br/>window.konai]
     subgraph Bundle["out/app.js（esbuild で1つにまとめる）"]
-      A[app.ts<br/>状態・ツール・UI]
+      A[app.ts<br/>入口・起動処理]
+      E[editor/*.ts<br/>状態・ツール・UI]
       R[render.ts<br/>描画]
       U[contextMenu.ts・imageStore.ts・importImage.ts]
       C[core/*.ts<br/>純粋ロジック]
       RJ[rough.js]
     end
-    A --> R
-    A --> U
-    A --> C
+    A --> E
+    E --> R
+    E --> U
+    E --> C
     R --> C
-    A --> RJ
-    A --> P
+    E --> RJ
+    E --> P
   end
   P <-- IPC --> M
 ```
@@ -101,7 +103,17 @@ flowchart LR
 | Main | `src/main/main.ts` | `out/main.cjs`（CommonJS） | ウィンドウ生成、メニュー、ファイル・画像のダイアログ、ファイルの読み書き、自動保存、閉じる前の保存 |
 | Preload | `src/main/preload.ts` | `out/preload.cjs`（CommonJS） | `contextBridge` で `window.konai` API を公開する |
 | 型（IPC） | `src/konai-api.ts` | —（型だけ） | `window.konai` の型。画面側と preload の両方で使う |
-| UI | `src/app.ts` | `out/app.js`（ES Module） | アプリの状態、ツール、ポインタ・キーボード操作、スタイルパネル、クリップボード、自動保存のタイミング |
+| UI | `src/app.ts` | `out/app.js`（ES Module） | 入口。エディタを作り、各モジュールを決まった順に `install` し、起動処理（設定と自動保存の読み込み）をする。スモークテスト用の `window.__konaiDebug` を公開する |
+| UI | `src/editor/editor.ts` | `out/app.js` に含む | エディタオブジェクトの型と生成。状態、履歴、画像の置き場、進行中の操作・入力中の文字と、共通の操作（`commit`、`afterChange`、`setElements`、`setTool`、描画の依頼、タイトル、トースト、自動保存の予約、`sceneText`）。ほかのモジュールの操作（`updateUi`、`finishEditing`、`undo` など）の呼び出し口 |
+| UI | `src/editor/panel.ts` | `out/app.js` に含む | スタイルパネル（表示の更新、色・線・フォントの適用、色見本の生成） |
+| UI | `src/editor/text.ts` | `out/app.js` に含む | 文字の入力欄、フォントの読み込みと文字枠の測り直し |
+| UI | `src/editor/pointer.ts` | `out/app.js` に含む | ポインタ操作（描く・選ぶ・動かす・大きさ・回転・消しゴム・パン・ホイール・ダブルクリック） |
+| UI | `src/editor/commands.ts` | `out/app.js` に含む | 元に戻す・やり直し、削除、複製、全選択、重なり順、スタイルのコピー・貼り付け、矢印キー、ズーム。ツールバー・ズーム・元に戻すのボタン |
+| UI | `src/editor/files.ts` | `out/app.js` に含む | 新規・開く・保存・PNG 書き出し・シーンの読み込み |
+| UI | `src/editor/images.ts` | `out/app.js` に含む | 画像の取り込み（貼り付け・ドロップ・メニュー）と、図形のコピー・切り取り・貼り付け |
+| UI | `src/editor/contextMenu.ts` | `out/app.js` に含む | 右クリックメニューの項目と配線（メニューの部品は `src/contextMenu.ts`） |
+| UI | `src/editor/keyboard.ts` | `out/app.js` に含む | キー操作（ショートカット、ツールのキー、スペースでのパン、矢印キー） |
+| UI | `src/editor/tooltips.ts` | `out/app.js` に含む | ページ内のツールチップ |
 | UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
 | UI | `src/importImage.ts` | `out/app.js` に含む | 画像のバイト列を検査し、大きすぎれば縮め、内容から ID を付けて取り込む |
@@ -126,13 +138,19 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  app[app.ts] --> render[render.ts]
-  app --> menu[contextMenu.ts]
-  app --> store[imageStore.ts]
-  app --> imp[importImage.ts]
-  app --> api[konai-api.ts]
-  app --> core[core/*.ts]
-  app --> rough[rough.js]
+  app[app.ts] --> mods[editor/panel・text・pointer・commands・files・images・contextMenu・keyboard・tooltips]
+  app --> ed[editor/editor.ts]
+  mods --> ed
+  mods --> render[render.ts]
+  mods --> menu[contextMenu.ts]
+  mods --> imp[importImage.ts]
+  ed --> render
+  ed --> store[imageStore.ts]
+  ed --> api[konai-api.ts]
+  mods --> core[core/*.ts]
+  ed --> core
+  ed --> rough[rough.js]
+  mods --> rough
   render --> elements[core/elements.ts]
   render --> hit[core/hit.ts]
   render --> rotate[core/rotate.ts]
@@ -148,7 +166,10 @@ flowchart TD
 
 - `core/` は DOM、Electron、rough.js のどれにも依存しない。
 - `render.ts` は Canvas のコンテキストを受け取って描くだけで、アプリの状態を持たない。
-- アプリの状態を書き換えるのは `app.ts` だけ。
+- アプリの状態を書き換えるのは `app.ts` と `src/editor/` のモジュールだけ。
+- `src/editor/` のモジュールどうしは import し合わない（`editor.ts` の型と生成関数は除く）。ほかのモジュールの操作は、持ち主のモジュールが `install` のときにエディタに登録した関数を、エディタを通して呼ぶ。これで循環 import が起きない（`tests/editorImports.test.ts` が確かめる）。
+- 状態はエディタの `state` 1つだけで、各モジュールは `editor.state.selectedIds = new Set(…)` のように、いつもこのオブジェクトを通して読み書きする。進行中の操作（`action`）や入力中の文字（`editing`）もエディタの項目で、取り出して持たない。
+- 同じイベントに複数のハンドラがあるところ（`window` の `keydown`・`blur` など）は、`app.ts` での `install` の順番で登録順が決まる。順番を変えるときは、その順序に頼った動きがないか確かめる。
 - import は `.ts` の拡張子付きで書く（esbuild と Node.js の両方がそのまま読める）。
 
 ## 4. データモデル
@@ -168,7 +189,7 @@ flowchart TD
 - `seed` は rough.js の揺れを決める乱数の種です。同じ値なら何度描いても同じ線になります。
 - 要素は**書き換えず、新しいオブジェクトに置き換えます**。描画キャッシュ（`WeakMap`）はこの前提で動きます。
 
-### 4.2 アプリの状態（`app.ts`）
+### 4.2 アプリの状態（`src/editor/editor.ts` の `EditorState`）
 
 | フィールド | 内容 |
 |---|---|
@@ -198,6 +219,8 @@ flowchart TD
 ```
 
 version 1（`files` なし）もそのまま読めます。
+
+保存形式をわざと変えるときは、見本 `tests/fixtures/all-elements.konai` を手で直さず `node tests/fixtures/makeAllElements.ts` で作り直し、そのコミットだけに分けます（`tests/fileFormat.test.ts` が見本との1バイトの違いも失敗にします）。
 
 `parse` は次のように壊れた入力に強く作ってあります。
 
@@ -237,7 +260,7 @@ scene  = screen / zoom - scroll
 ```mermaid
 sequenceDiagram
   participant U as 利用者
-  participant A as app.ts
+  participant A as editor/*.ts
   participant H as history
   participant M as main.ts
   U->>A: ポインタ操作 / キー操作
@@ -309,7 +332,7 @@ sequenceDiagram
 | 種類 | 対象 | 方法 |
 |---|---|---|
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
-| ユニットテスト | `core/` のモジュール（108 件、`tests/*.test.ts` の12ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
+| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（114 件、`tests/*.test.ts` の14ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke.cjs` を「draw」「restore」の2段階でヘッドレス実行する。描いた内容が自動保存から戻るかなどを確かめる |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 
@@ -318,7 +341,7 @@ sequenceDiagram
 ## 8. 課題と制約
 
 - 履歴は配列全体のスナップショットなので、要素が増えるほどメモリと JSON 化の時間が増える。
-- `app.ts`（約 1,340 行）に UI の責務が集まっている。機能が増えたら、ツールごとやパネルごとに分けることを考える。
+- UI は `src/editor/` のモジュールに分けてある（どれも 400 行以下）。新しい機能は、近いモジュールに足すか、`installXxx(editor)` を持つ新しいモジュールにする。エディタに登録する呼び出し口が増えすぎたら、まとまりごとに分けることを考える。
 - Lint、フォーマッタ、CI がない。
 - パッケージ（electron-builder）は使う OS の上でだけ作る。Linux は AppImage、Windows はインストーラーとポータブル版。
 
@@ -326,12 +349,13 @@ sequenceDiagram
 
 | ファイル | 行数 |
 |---|---|
-| `src/app.ts` | 1,335 |
+| `src/app.ts` | 124 |
+| `src/editor/*.ts`（10ファイル、最大は `editor.ts` の 364） | 1,486 |
 | `src/render.ts` | 290 |
 | `src/contextMenu.ts` ＋ `src/imageStore.ts` ＋ `src/importImage.ts` ＋ `src/konai-api.ts` | 337 |
 | `src/core/*.ts` | 1,160 |
 | `src/main/main.ts` ＋ `src/main/preload.ts` | 337 |
 | `src/index.html` ＋ `src/style.css` | 279 |
 | `scripts/*` | 937 |
-| `tests/*.test.ts` | 695 |
-| 合計 | 約 5,370 |
+| `tests/*.test.ts` | 780 |
+| 合計 | 約 5,730 |

@@ -1,0 +1,88 @@
+// The keyboard: shortcuts, tool keys, the space bar for panning and arrow-key nudges.
+import { bringToFront, sendToBack, bringForward, sendBackward } from '../core/order.ts';
+import { toolCursor } from '../core/cursors.ts';
+import type { Editor, Tool } from './editor.ts';
+
+const TOOL_KEYS: Partial<Record<string, Tool>> = {
+  v: 'selection', 1: 'selection', r: 'rectangle', 2: 'rectangle', d: 'diamond', 3: 'diamond',
+  o: 'ellipse', 4: 'ellipse', a: 'arrow', 5: 'arrow', l: 'line', 6: 'line',
+  p: 'freedraw', 7: 'freedraw', t: 'text', 8: 'text', e: 'eraser', 0: 'eraser',
+};
+
+export function installKeyboard(editor: Editor): void {
+  const { state, canvas, textArea } = editor;
+
+  window.addEventListener('keydown', (e) => {
+    if (e.target === textArea) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        editor.finishEditing();
+      }
+      return;
+    }
+    if (e.target instanceof HTMLInputElement) return;
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    // Any other key ends a run of arrow-key nudges, so it gets its own undo step.
+    if (!e.key.startsWith('Arrow')) editor.endNudge();
+    if (mod && key === 'z') {
+      e.preventDefault();
+      if (e.shiftKey) editor.redo();
+      else editor.undo();
+    } else if (mod && key === 'y') {
+      e.preventDefault();
+      editor.redo();
+    } else if (mod && key === 'd') {
+      e.preventDefault();
+      editor.duplicateSelected();
+    } else if (mod && key === 'a') {
+      e.preventDefault();
+      editor.selectAll();
+    } else if (mod && e.altKey && (key === 'c' || key === 'v')) {
+      e.preventDefault();
+      if (key === 'c') editor.copyStyle(null);
+      else editor.pasteStyle();
+    } else if (mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      editor.endNudge();
+      if (e.key === 'ArrowUp') editor.reorder(e.shiftKey ? bringToFront : bringForward);
+      else editor.reorder(e.shiftKey ? sendToBack : sendBackward);
+    } else if (mod || e.altKey) {
+      // Leave other shortcuts to the menu.
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      editor.deleteSelected();
+    } else if (e.key === 'Escape') {
+      state.selectedIds.clear();
+      if (state.tool !== 'selection') editor.setTool('selection');
+      editor.updateUi();
+      editor.requestDraw();
+    } else if (e.key === ' ') {
+      e.preventDefault();
+      editor.spaceDown = true;
+      if (!editor.action) canvas.style.cursor = 'grab';
+    } else if (e.key.startsWith('Arrow')) {
+      e.preventDefault();
+      const step = e.shiftKey ? 10 : 1;
+      editor.nudge(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+    } else if (TOOL_KEYS[key] && !e.repeat) {
+      editor.setTool(TOOL_KEYS[key]);
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (e.key.startsWith('Arrow')) editor.endNudge();
+    if (e.key === ' ') {
+      editor.spaceDown = false;
+      if (!editor.action) canvas.style.cursor = toolCursor(state.tool);
+    }
+  });
+}
+
+/**
+ * Leaving the window lets go of the space bar and ends a nudge. Installed apart from the keys so it
+ * runs after the tooltips' own blur handler, as it always has.
+ */
+export function installKeyboardBlur(editor: Editor): void {
+  window.addEventListener('blur', () => { editor.spaceDown = false; editor.endNudge(); });
+}

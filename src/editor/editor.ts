@@ -1,0 +1,364 @@
+// The editor object every editor module shares: the page's parts, the state, and the common operations.
+// Modules never import each other; what one needs from another it calls through this object, where the
+// owning module registered it when it was installed.
+import rough from 'roughjs';
+import type { RoughCanvas } from 'roughjs/bin/canvas';
+import { DEFAULT_STYLE } from '../core/elements.ts';
+import { DEFAULT_FONT } from '../core/fonts.ts';
+import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
+import { createHistory } from '../core/history.ts';
+import type { History } from '../core/history.ts';
+import { toolCursor } from '../core/cursors.ts';
+import { serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
+import { toScene } from '../core/view.ts';
+import { drawScene, fontFor } from '../render.ts';
+import type { SelectionFrame } from '../render.ts';
+import { createImageStore } from '../imageStore.ts';
+import type { ImageStore } from '../imageStore.ts';
+import type { KonaiApi } from '../konai-api.ts';
+import type { Handle } from '../core/hit.ts';
+import type {
+  AppState, Box, DrawElement, ElementStyle, Files, LinearType, Point, ShapeType, StylePatch, View,
+} from '../core/types.ts';
+
+/** What the toolbar can pick: a kind of element to draw, or the selection or eraser. */
+export type Tool = 'selection' | ShapeType | LinearType | 'freedraw' | 'text' | 'eraser';
+const TOOLS: readonly Tool[] = ['selection', 'rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'freedraw', 'text', 'eraser'];
+export const isTool = (v: unknown): v is Tool => TOOLS.some((t) => t === v);
+
+const APP_NAME = 'konai-draw';
+const AUTOSAVE_DELAY = 1000;
+
+/** The element with this id in index.html. Boundary: the page is ours, so the id says what element it is. */
+export function $<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`#${id} is missing from the page`);
+  return el as T;
+}
+
+/** A canvas's 2D context. */
+export function context2d(target: HTMLCanvasElement): CanvasRenderingContext2D {
+  const c = target.getContext('2d');
+  // NOTE(types): getContext can return null; the old code went on and failed at the first drawing call instead.
+  if (!c) throw new TypeError('2D canvas is not available');
+  return c;
+}
+
+/** Text being edited: an existing text (id) or a new one at x, y. */
+export interface EditTarget {
+  id: string | null;
+  x: number;
+  y: number;
+  fontSize: number;
+  fontFamily: string;
+  style: ElementStyle;
+  /** A turned text: its angle and the middle of the text, relative to x, y. */
+  angle?: number;
+  center?: Point;
+}
+
+/** The gesture in progress. */
+export type Action =
+  | { mode: 'pan'; lastX: number; lastY: number }
+  | { mode: 'draw'; startX: number; startY: number; el: DrawElement }
+  | { mode: 'move'; startX: number; startY: number; originals: DrawElement[]; moved: boolean }
+  | { mode: 'resize'; handle: Handle; startX: number; startY: number; box: Box; originals: DrawElement[] }
+  | { mode: 'box'; startX: number; startY: number; box: Box; keep: Set<string> }
+  | { mode: 'erase'; erased: boolean }
+  | {
+    mode: 'rotate'; center: Point; frame: SelectionFrame; originals: DrawElement[]; delta: number;
+    startPointerAngle: number; baseAngle: number;
+  };
+export type EraseAction = Extract<Action, { mode: 'erase' }>;
+
+export interface EditorState {
+  elements: DrawElement[];
+  selectedIds: Set<string>;
+  tool: Tool;
+  view: View;
+  background: string;
+  currentStyle: ElementStyle;
+  currentFont: string;
+  filePath: string | null;
+  dirty: boolean;
+  copiedStyle: StylePatch | null;
+}
+
+/** A scene to show: a parsed file, or a new empty one. */
+export type SceneData = { elements: DrawElement[]; appState: AppState; files?: Files };
+
+/** One of the order functions (bring to front, ...). */
+export type Reorder = (elements: readonly DrawElement[], ids: ReadonlySet<string>) => DrawElement[];
+
+/**
+ * The shared editor. Fields that change (`action`, `editing`, ...) are read and written on this object,
+ * never copied out; `state` is one object for the whole run, so its fields are always read through it.
+ */
+export interface Editor {
+  readonly canvas: HTMLCanvasElement;
+  readonly ctx: CanvasRenderingContext2D;
+  readonly rc: RoughCanvas;
+  /** The box over the canvas where a text is typed. */
+  readonly textArea: HTMLTextAreaElement;
+  readonly panel: HTMLElement;
+  readonly api: KonaiApi | null;
+  readonly state: EditorState;
+  readonly history: History<DrawElement>;
+  /** Picture data for image elements. Kept outside the undo history: entries are only ever added. */
+  readonly images: ImageStore;
+  /** The gesture in progress, or null. */
+  action: Action | null;
+  /** Text being edited, or null. */
+  editing: EditTarget | null;
+  spaceDown: boolean;
+  /** Arrow keys have moved the selection and its undo step is not recorded yet. */
+  nudging: boolean;
+  /** Where the mouse last was over the canvas, in canvas pixels, or null when it left. */
+  pointerScreen: Point | null;
+
+  selected(): DrawElement[];
+  measure(text: string, fontSize: number, fontId: string): number;
+  scenePoint(e: MouseEvent): Point;
+  requestDraw(): void;
+  resizeCanvas(): void;
+  toast(message: string): void;
+  updateTitle(): void;
+  scheduleAutosave(): void;
+  /** Write the autosave now instead of when the timer runs out. */
+  flushAutosave(): Promise<void>;
+  sceneText(): string;
+  /** Record the current elements as an undo step and mark the file as changed. */
+  commit(): void;
+  afterChange(): void;
+  setElements(elements: DrawElement[]): void;
+  setTool(tool: Tool): void;
+  savePrefs(): Promise<void> | undefined;
+
+  // Registered by the modules that own them.
+  /** panel.ts */
+  updateUi(): void;
+  /** text.ts */
+  startEditing(target: EditTarget): void;
+  finishEditing(): void;
+  loadTextFonts(elements: readonly DrawElement[]): Promise<void>;
+  fixTextSizes(): void;
+  refitText(elements: readonly DrawElement[]): Promise<void>;
+  /** pointer.ts */
+  endAction(e?: PointerEvent): void;
+  /** commands.ts */
+  undo(): void;
+  redo(): void;
+  deleteSelected(): void;
+  duplicateSelected(): void;
+  selectAll(): void;
+  reorder(fn: Reorder): void;
+  copyStyle(el: DrawElement | null): void;
+  pasteStyle(): void;
+  nudge(dx: number, dy: number): void;
+  endNudge(): void;
+  /** files.ts */
+  loadScene(result: SceneData, filePath: string | null): void;
+  newFile(): Promise<void>;
+  openFile(): Promise<void>;
+  saveFile(saveAs: boolean): Promise<void>;
+  exportPng(): Promise<void>;
+  /** images.ts */
+  pasteAt(point: Point): void;
+  insertImage(): Promise<void>;
+}
+
+/** Stands in for an operation until the module that owns it is installed. */
+const notInstalled = (name: string) => (): never => {
+  throw new Error(`editor: ${name} is not installed`);
+};
+
+export function createEditor(): Editor {
+  const canvas = $<HTMLCanvasElement>('canvas');
+  const ctx = context2d(canvas);
+  const rc = rough.canvas(canvas);
+  const textArea = $<HTMLTextAreaElement>('text-editor');
+  const panel = $('style-panel');
+  const api: KonaiApi | null = window.konai ?? null;
+
+  const state: EditorState = {
+    elements: [],
+    selectedIds: new Set(),
+    tool: 'selection',
+    view: { zoom: 1, scrollX: 0, scrollY: 0 },
+    background: DEFAULT_APP_STATE.viewBackgroundColor,
+    currentStyle: { ...DEFAULT_STYLE },
+    /** Font for the next text. Kept apart from currentStyle: only texts carry a font. */
+    currentFont: DEFAULT_FONT,
+    filePath: null,
+    dirty: false,
+    /** Style taken by "copy style"; kept for this run only. */
+    copiedStyle: null,
+  };
+  const history = createHistory<DrawElement>([]);
+  const images = createImageStore(() => requestDraw());
+  let autosaveTimer: number | undefined;
+  let framePending = false;
+  let toastTimer: number | undefined;
+  /** Pictures already handed to the autosave in this session. */
+  const autosavedImages = new Set();
+
+  const selected = () => state.elements.filter((el) => state.selectedIds.has(el.id));
+  const measure = (text: string, fontSize: number, fontId: string): number => {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = fontFor(fontSize, fontId);
+    const w = ctx.measureText(text).width;
+    ctx.restore();
+    return w;
+  };
+  const scenePoint = (e: MouseEvent): Point => {
+    const r = canvas.getBoundingClientRect();
+    return toScene(state.view, e.clientX - r.left, e.clientY - r.top);
+  };
+
+  function requestDraw() {
+    if (framePending) return;
+    framePending = true;
+    requestAnimationFrame(() => {
+      framePending = false;
+      draw();
+    });
+  }
+
+  function draw() {
+    const sel = selected();
+    const { action, editing } = editor;
+    const drawing = action?.mode === 'draw' ? [...state.elements, action.el] : state.elements;
+    drawScene(ctx, rc, drawing, state.view, {
+      background: state.background,
+      dpr: window.devicePixelRatio || 1,
+      selected: sel,
+      selectionFrame: editing ? null : currentFrame(sel),
+      selectionBox: action?.mode === 'box' ? action.box : null,
+      skipId: editing?.id ?? null,
+      images,
+    });
+    $('hint').hidden = drawing.length > 0 || editing !== null;
+  }
+
+  /** The frame round the selection; while several turn together, the frame they started in, turned. */
+  function currentFrame(sel: readonly DrawElement[]): SelectionFrame | null {
+    const { action } = editor;
+    if (action?.mode === 'rotate' && sel.length > 1) return { box: action.frame.box, angle: normalizeAngle(action.delta) };
+    return selectionFrame(sel);
+  }
+
+  function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(window.innerWidth * dpr);
+    canvas.height = Math.round(window.innerHeight * dpr);
+    draw();
+  }
+
+  function toast(message: string) {
+    const el = $('toast');
+    el.textContent = message;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
+  }
+
+  function updateTitle() {
+    const name = state.filePath ? state.filePath.split(/[\\/]/).pop() : '無題';
+    const title = `${state.dirty ? '● ' : ''}${name} — ${APP_NAME}`;
+    document.title = title;
+    api?.setTitle(title);
+  }
+
+  function scheduleAutosave() {
+    if (!api) return;
+    clearTimeout(autosaveTimer);
+    autosaveTimer = setTimeout(writeAutosave, AUTOSAVE_DELAY);
+  }
+
+  /** Autosave the drawing without its picture data; each picture is sent once, before the drawing that uses it. */
+  async function writeAutosave() {
+    // Only called with the preload there (see scheduleAutosave and start).
+    if (!api) return;
+    const files = images.files();
+    for (const el of state.elements) {
+      if (el.type !== 'image' || autosavedImages.has(el.fileId) || !files[el.fileId]) continue;
+      autosavedImages.add(el.fileId);
+      await api.autosaveImage(el.fileId, files[el.fileId]);
+    }
+    await api.autosave(serialize(state.elements, { viewBackgroundColor: state.background, ...state.view }));
+  }
+
+  function flushAutosave() {
+    clearTimeout(autosaveTimer);
+    return writeAutosave();
+  }
+
+  const sceneText = () => serialize(state.elements, { viewBackgroundColor: state.background, ...state.view }, images.files());
+
+  function commit() {
+    history.commit(state.elements);
+    state.dirty = true;
+    afterChange();
+  }
+
+  function afterChange() {
+    updateTitle();
+    editor.updateUi();
+    scheduleAutosave();
+    requestDraw();
+  }
+
+  function setElements(elements: DrawElement[]) {
+    state.elements = elements;
+    const ids = new Set(elements.map((el) => el.id));
+    for (const id of state.selectedIds) if (!ids.has(id)) state.selectedIds.delete(id);
+  }
+
+  function setTool(tool: Tool) {
+    if (editor.editing) editor.finishEditing();
+    state.tool = tool;
+    if (tool !== 'selection') state.selectedIds.clear();
+    canvas.style.cursor = toolCursor(tool);
+    editor.updateUi();
+    requestDraw();
+  }
+
+  const savePrefs = () => api?.savePrefs({ currentStyle: state.currentStyle, currentFont: state.currentFont });
+
+  const editor: Editor = {
+    canvas, ctx, rc, textArea, panel, api, state, history, images,
+    action: null,
+    editing: null,
+    spaceDown: false,
+    nudging: false,
+    pointerScreen: null,
+    selected, measure, scenePoint, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
+    sceneText, commit, afterChange, setElements, setTool, savePrefs,
+    updateUi: notInstalled('updateUi'),
+    startEditing: notInstalled('startEditing'),
+    finishEditing: notInstalled('finishEditing'),
+    loadTextFonts: notInstalled('loadTextFonts'),
+    fixTextSizes: notInstalled('fixTextSizes'),
+    refitText: notInstalled('refitText'),
+    endAction: notInstalled('endAction'),
+    undo: notInstalled('undo'),
+    redo: notInstalled('redo'),
+    deleteSelected: notInstalled('deleteSelected'),
+    duplicateSelected: notInstalled('duplicateSelected'),
+    selectAll: notInstalled('selectAll'),
+    reorder: notInstalled('reorder'),
+    copyStyle: notInstalled('copyStyle'),
+    pasteStyle: notInstalled('pasteStyle'),
+    nudge: notInstalled('nudge'),
+    endNudge: notInstalled('endNudge'),
+    loadScene: notInstalled('loadScene'),
+    newFile: notInstalled('newFile'),
+    openFile: notInstalled('openFile'),
+    saveFile: notInstalled('saveFile'),
+    exportPng: notInstalled('exportPng'),
+    pasteAt: notInstalled('pasteAt'),
+    insertImage: notInstalled('insertImage'),
+  };
+  return editor;
+}

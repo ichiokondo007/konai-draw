@@ -1,0 +1,108 @@
+// Builds the file-format sample. `node tests/fixtures/makeAllElements.ts` writes tests/fixtures/all-elements.konai.
+// Never edit the .konai by hand: after an intended file-format change, rerun this script and commit the new
+// sample on its own.
+//
+// The sample is written exactly as `serialize` returns it, with no trailing newline, so that the file is
+// byte-equal to `serialize(parse(file))`. (tests/fixtures/.gitattributes keeps git from touching line ends.)
+import { writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createElement, createImageElement } from '../../src/core/elements.ts';
+import { serialize } from '../../src/core/scene.ts';
+import type { AppState, Files, FreedrawElement, ImageElement, LinearElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+
+export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
+
+/** A 1x1 PNG. */
+const PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+const FILE_ID = 'fixture-png-1x1';
+
+export const SAMPLE_APP_STATE: AppState = { viewBackgroundColor: '#fdf6e3', zoom: 1.5, scrollX: -40, scrollY: 25 };
+export const SAMPLE_FILES: Files = { [FILE_ID]: { mimeType: 'image/png', dataURL: PNG_DATA_URL } };
+
+/**
+ * One element of each kind with every field filled, optional ones included. Each entry is typed as
+ * `Required<...>` of its element type, so adding a field to a type in types.ts breaks this function until
+ * the field is filled here (and the round-trip test then checks that `parse` keeps it).
+ */
+export interface FullElements {
+  rectangle: Required<ShapeElement>;
+  diamond: Required<ShapeElement>;
+  ellipse: Required<ShapeElement>;
+  // LinearElement is shared by lines and arrows, and `endArrowhead` is for arrows only: parse (cleanElement)
+  // keeps it on arrows and drops it from lines. So a full line is every field except `endArrowhead`.
+  line: Omit<Required<LinearElement>, 'endArrowhead'>;
+  arrow: Required<LinearElement>;
+  arrowNoHead: Required<LinearElement>;
+  freedraw: Required<FreedrawElement>;
+  textYuseiMagic: Required<TextElement>;
+  textYomogi: Required<TextElement>;
+  textZenKurenaido: Required<TextElement>;
+  image: Required<ImageElement>;
+  rotated: Required<ShapeElement>;
+}
+
+/** createElement draws ids and seeds from this; every element then gets a fixed id and seed anyway. */
+const noRandom = (): number => 0;
+
+export function fullElements(): FullElements {
+  return {
+    rectangle: {
+      ...createElement('rectangle', 10, 20, { strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'hachure', strokeWidth: 1, strokeStyle: 'solid', roughness: 0, rounded: false, opacity: 100 }, noRandom),
+      id: 'rect-1', seed: 101, width: 120, height: 80,
+    },
+    diamond: {
+      ...createElement('diamond', 160, 20, { strokeColor: '#2f9e44', backgroundColor: '#b2f2bb', fillStyle: 'cross-hatch', strokeWidth: 4, strokeStyle: 'dashed', roughness: 2, rounded: true, opacity: 80 }, noRandom),
+      id: 'diamond-1', seed: 102, width: 100, height: 100,
+    },
+    ellipse: {
+      ...createElement('ellipse', 300, 20, { strokeColor: '#1971c2', backgroundColor: '#a5d8ff', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'dotted', roughness: 1, rounded: true, opacity: 60 }, noRandom),
+      id: 'ellipse-1', seed: 103, width: 140, height: 90,
+    },
+    line: {
+      ...createElement('line', 10, 160, { strokeColor: '#5f3dc4', strokeWidth: 2, strokeStyle: 'dashed', roughness: 1 }, noRandom),
+      id: 'line-1', seed: 104, width: 150, height: 40, points: [[0, 0], [150, 40]],
+    },
+    arrow: {
+      ...createElement('arrow', 200, 160, { strokeColor: '#1e1e1e', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),
+      id: 'arrow-1', seed: 105, width: 120, height: 60, points: [[0, 0], [60, -20], [120, 40]], endArrowhead: 'arrow',
+    },
+    arrowNoHead: {
+      ...createElement('arrow', 360, 160, { strokeColor: '#f08c00', strokeWidth: 1, strokeStyle: 'dotted', roughness: 2 }, noRandom),
+      id: 'arrow-2', seed: 106, width: 100, height: 0, points: [[0, 0], [100, 0]], endArrowhead: null,
+    },
+    freedraw: {
+      ...createElement('freedraw', 10, 260, { strokeColor: '#0c8599', strokeWidth: 3, opacity: 90 }, noRandom),
+      id: 'freedraw-1', seed: 107, width: 60, height: 20, points: [[0, 0], [10, 5], [25, 18], [40, 20], [60, 12]],
+    },
+    textYuseiMagic: {
+      ...createElement('text', 10, 320, { strokeColor: '#1e1e1e' }, noRandom),
+      id: 'text-1', seed: 108, width: 96, height: 50, text: 'マーカー\nline 2', fontSize: 20, textAlign: 'left', fontFamily: 'yusei-magic',
+    },
+    textYomogi: {
+      ...createElement('text', 160, 320, { strokeColor: '#c2255c', opacity: 70 }, noRandom),
+      id: 'text-2', seed: 109, width: 84, height: 35, text: 'ペン pen', fontSize: 28, textAlign: 'center', fontFamily: 'yomogi',
+    },
+    textZenKurenaido: {
+      ...createElement('text', 320, 320, { strokeColor: '#364fc7' }, noRandom),
+      id: 'text-3', seed: 110, width: 64, height: 20, text: '筆ペン', fontSize: 16, textAlign: 'right', fontFamily: 'zen-kurenaido',
+    },
+    image: {
+      ...createImageElement(FILE_ID, 10, 400, 64, 48, noRandom),
+      id: 'image-1', seed: 111, opacity: 85,
+    },
+    rotated: {
+      ...createElement('rectangle', 200, 400, { strokeColor: '#e8590c', backgroundColor: '#ffe8cc', fillStyle: 'solid', strokeWidth: 2, roughness: 1, rounded: true, opacity: 100 }, noRandom),
+      id: 'rotated-1', seed: 112, width: 90, height: 50, angle: 0.5,
+    },
+  };
+}
+
+/** The sample file's text: every element of `fullElements()` with a fixed appState and one PNG. */
+export function makeSample(): string {
+  return serialize(Object.values(fullElements()), SAMPLE_APP_STATE, SAMPLE_FILES);
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  writeFileSync(SAMPLE_PATH, makeSample());
+  console.log(`wrote ${SAMPLE_PATH}`);
+}

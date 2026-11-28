@@ -1,9 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { placeTooltip } from '../src/core/tooltip.ts';
 
 const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+/** The page's script: the entry and the editor modules. */
+const pageCode = () => ['app.ts', ...readdirSync(new URL('../src/editor/', import.meta.url)).filter((f) => f.endsWith('.ts')).map((f) => `editor/${f}`)].map(read).join('\n');
 
 // Native tooltips (the title attribute) open a separate popup window. On GNOME Wayland the
 // mouse cursor can vanish when the pointer goes from such a tooltip back to the canvas, so the
@@ -13,7 +15,7 @@ test('no element in the page uses a native title tooltip', () => {
   assert.deepEqual(html.match(/\stitle=/g) ?? [], []);
 });
 test('the script never gives an element a native title tooltip', () => {
-  const code = read('app.ts');
+  const code = pageCode();
   // document.title is the window title, not a tooltip; it is the only .title assignment allowed.
   assert.deepEqual([...code.matchAll(/([\w.]+)\.title\s*=(?!=)/g)].map((m) => m[1]).filter((who) => who !== 'document'), []);
   assert.deepEqual(code.match(/setAttribute\(\s*['"]title['"]/g) ?? [], []);
