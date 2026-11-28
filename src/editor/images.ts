@@ -57,7 +57,7 @@ export function installImages(editor: Editor): void {
     editor.setElements([...state.elements, ...placed]);
     state.tool = 'selection';
     canvas.style.cursor = 'default';
-    state.selectedIds = new Set(placed.map((el) => el.id));
+    editor.select(placed.map((el) => el.id));
     editor.commit();
   }
 
@@ -90,7 +90,7 @@ export function installImages(editor: Editor): void {
       const placed = placePasted(shapes.elements, at);
       editor.setElements([...state.elements, ...placed]);
       editor.setTool('selection');
-      state.selectedIds = new Set(placed.map((el) => el.id));
+      editor.select(placed.map((el) => el.id));
       editor.commit();
       editor.refitText(placed);
       return;

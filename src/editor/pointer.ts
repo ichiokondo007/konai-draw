@@ -69,14 +69,14 @@ export function installPointer(editor: Editor): void {
         const hit = topElementAt(state.elements, x, y, tolerance);
         if (hit) {
           if (e.shiftKey) {
-            if (state.selectedIds.has(hit.id)) state.selectedIds.delete(hit.id);
-            else state.selectedIds.add(hit.id);
+            const ids = [...state.selectedIds];
+            editor.select(state.selectedIds.has(hit.id) ? ids.filter((id) => id !== hit.id) : [...ids, hit.id]);
           } else if (!state.selectedIds.has(hit.id)) {
-            state.selectedIds = new Set([hit.id]);
+            editor.select([hit.id]);
           }
           editor.action = { mode: 'move', startX: x, startY: y, originals: state.elements, moved: false };
         } else {
-          if (!e.shiftKey) state.selectedIds.clear();
+          if (!e.shiftKey) editor.select([]);
           editor.action = { mode: 'box', startX: x, startY: y, box: { x, y, width: 0, height: 0 }, keep: new Set(state.selectedIds) };
         }
       }
@@ -129,7 +129,7 @@ export function installPointer(editor: Editor): void {
         const dx = x - action.startX, dy = y - action.startY;
         if (!action.moved && Math.hypot(dx, dy) * state.view.zoom < 3) break;
         action.moved = true;
-        state.elements = action.originals.map((el) => (state.selectedIds.has(el.id) ? move(el, dx, dy) : el));
+        editor.setElements(action.originals.map((el) => (state.selectedIds.has(el.id) ? move(el, dx, dy) : el)));
         break;
       }
       case 'resize': {
@@ -140,11 +140,11 @@ export function installPointer(editor: Editor): void {
         const dx = x - action.startX, dy = y - action.startY;
         if (sel.length === 1) {
           // One element stretches along its own axes, turned or not.
-          state.elements = action.originals.map((el) => (state.selectedIds.has(el.id) ? resizeRotated(el, handle, dx, dy, keep) : el));
+          editor.setElements(action.originals.map((el) => (state.selectedIds.has(el.id) ? resizeRotated(el, handle, dx, dy, keep) : el)));
           break;
         }
         const to = resizeBox(box, handle, dx, dy);
-        state.elements = action.originals.map((el) => (state.selectedIds.has(el.id) ? scaleInGroup(el, box, to) : el));
+        editor.setElements(action.originals.map((el) => (state.selectedIds.has(el.id) ? scaleInGroup(el, box, to) : el)));
         break;
       }
       case 'box': {
@@ -152,7 +152,7 @@ export function installPointer(editor: Editor): void {
           x: Math.min(action.startX, x), y: Math.min(action.startY, y),
           width: Math.abs(x - action.startX), height: Math.abs(y - action.startY),
         };
-        state.selectedIds = new Set([...action.keep, ...elementsInBox(state.elements, action.box).map((el) => el.id)]);
+        editor.select([...action.keep, ...elementsInBox(state.elements, action.box).map((el) => el.id)]);
         editor.updateUi();
         break;
       }
@@ -164,7 +164,7 @@ export function installPointer(editor: Editor): void {
         const single = state.selectedIds.size === 1;
         if (e.shiftKey) delta = single ? snapAngle(action.baseAngle + delta) - action.baseAngle : snapAngle(delta);
         action.delta = delta;
-        state.elements = rotateElements(action.originals, state.selectedIds, action.center, delta);
+        editor.setElements(rotateElements(action.originals, state.selectedIds, action.center, delta));
         showAngle(single ? action.baseAngle + delta : delta, e);
         break;
       }
@@ -189,7 +189,7 @@ export function installPointer(editor: Editor): void {
           if (done.el.type !== 'freedraw') {
             state.tool = 'selection';
             canvas.style.cursor = 'default';
-            state.selectedIds = new Set([done.el.id]);
+            editor.select([done.el.id]);
           }
           editor.commit();
         }
@@ -206,7 +206,7 @@ export function installPointer(editor: Editor): void {
       case 'rotate':
         angleLabel.hidden = true;
         if (state.elements.some((el, i) => el !== done.originals[i] && el.angle !== done.originals[i].angle)) editor.commit();
-        else state.elements = done.originals;
+        else editor.setElements(done.originals);
         break;
     }
     // Boxes left off during the drag; after the step above is recorded.

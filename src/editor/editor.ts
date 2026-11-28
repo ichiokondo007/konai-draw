@@ -130,7 +130,10 @@ export interface Editor {
   /** Record the current elements as an undo step and mark the file as changed. */
   commit(): void;
   afterChange(): void;
+  /** The one way to change the elements; selected ids no longer there leave the selection. Records no undo step. */
   setElements(elements: DrawElement[]): void;
+  /** The one way to change the selection. */
+  select(ids: Iterable<string>): void;
   setTool(tool: Tool): void;
   savePrefs(): Promise<void> | undefined;
 
@@ -312,13 +315,18 @@ export function createEditor(): Editor {
   function setElements(elements: DrawElement[]) {
     state.elements = elements;
     const ids = new Set(elements.map((el) => el.id));
-    for (const id of state.selectedIds) if (!ids.has(id)) state.selectedIds.delete(id);
+    const kept = [...state.selectedIds].filter((id) => ids.has(id));
+    if (kept.length !== state.selectedIds.size) select(kept);
+  }
+
+  function select(ids: Iterable<string>) {
+    state.selectedIds = new Set(ids);
   }
 
   function setTool(tool: Tool) {
     if (editor.editing) editor.finishEditing();
     state.tool = tool;
-    if (tool !== 'selection') state.selectedIds.clear();
+    if (tool !== 'selection') select([]);
     canvas.style.cursor = toolCursor(tool);
     editor.updateUi();
     requestDraw();
@@ -334,7 +342,7 @@ export function createEditor(): Editor {
     nudging: false,
     pointerScreen: null,
     selected, measure, scenePoint, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
-    sceneText, commit, afterChange, setElements, setTool, savePrefs,
+    sceneText, commit, afterChange, setElements, select, setTool, savePrefs,
     updateUi: notInstalled('updateUi'),
     startEditing: notInstalled('startEditing'),
     finishEditing: notInstalled('finishEditing'),

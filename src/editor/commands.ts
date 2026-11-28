@@ -43,14 +43,14 @@ export function installCommands(editor: Editor): void {
     const copies = editor.selected().map((el) => ({ ...move(el, 10, 10), id: randomId(), seed: randomSeed() }));
     if (!copies.length) return;
     editor.setElements([...state.elements, ...copies]);
-    state.selectedIds = new Set(copies.map((el) => el.id));
+    editor.select(copies.map((el) => el.id));
     editor.commit();
   }
 
   function selectAll() {
     state.tool = 'selection';
     canvas.style.cursor = 'default';
-    state.selectedIds = new Set(state.elements.map((el) => el.id));
+    editor.select(state.elements.map((el) => el.id));
     editor.updateUi();
     editor.requestDraw();
   }
