@@ -8,6 +8,7 @@ import { isImageMime, placementSize, placeImages } from './core/images.js';
 import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
 import { createHistory } from './core/history.js';
+import { placeTooltip } from './core/tooltip.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
 import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.js';
 import { drawScene, drawElement, fontFor } from './render.js';
@@ -262,7 +263,7 @@ function buildSwatches() {
     for (const color of colors) {
       const btn = document.createElement('button');
       btn.dataset.value = color;
-      btn.title = COLOR_NAMES[color];
+      btn.dataset.tip = COLOR_NAMES[color];
       btn.setAttribute('aria-label', COLOR_NAMES[color]);
       if (color === 'transparent') btn.className = 'none';
       else btn.style.background = color;
@@ -277,8 +278,8 @@ function buildSwatches() {
     btn.dataset.value = font.id;
     btn.textContent = 'あ';
     btn.style.fontFamily = `"${font.family}"`;
-    btn.title = `${font.family}（${font.label}）`;
-    btn.setAttribute('aria-label', btn.title);
+    btn.dataset.tip = `${font.family}（${font.label}）`;
+    btn.setAttribute('aria-label', btn.dataset.tip);
     fonts.append(btn);
   }
 }
@@ -846,6 +847,50 @@ window.addEventListener('keyup', (e) => {
     if (!action) canvas.style.cursor = state.tool === 'selection' ? 'default' : state.tool === 'text' ? 'text' : 'crosshair';
   }
 });
+
+// ---------- tooltips ----------
+// The page draws its own tooltips. Native ones (the title attribute) open a popup window, and on
+// GNOME Wayland the mouse cursor could vanish when the pointer went from one back to the canvas.
+
+const tooltip = $('tooltip');
+const TOOLTIP_DELAY = 500;
+/** The button whose tooltip is shown or about to be. */
+let tipTarget = null;
+let tipTimer = null;
+
+function hideTooltip() {
+  clearTimeout(tipTimer);
+  tipTarget = null;
+  tooltip.hidden = true;
+}
+
+function showTooltip(el) {
+  if (!el.isConnected || !el.getClientRects().length) return;
+  tooltip.textContent = el.dataset.tip;
+  tooltip.hidden = false;
+  const { left, top } = placeTooltip(
+    el.getBoundingClientRect(),
+    { width: tooltip.offsetWidth, height: tooltip.offsetHeight },
+    { width: window.innerWidth, height: window.innerHeight },
+  );
+  tooltip.style.left = `${left}px`;
+  tooltip.style.top = `${top}px`;
+}
+
+document.addEventListener('pointerover', (e) => {
+  const el = e.target.closest?.('[data-tip]') ?? null;
+  if (el === tipTarget) return;
+  hideTooltip();
+  if (!el || e.pointerType === 'touch') return;
+  tipTarget = el;
+  tipTimer = setTimeout(() => showTooltip(el), TOOLTIP_DELAY);
+});
+document.documentElement.addEventListener('pointerleave', hideTooltip);
+// Clicking, typing or scrolling the panel puts the tooltip away until the pointer moves on.
+document.addEventListener('pointerdown', hideTooltip, true);
+document.addEventListener('scroll', hideTooltip, true);
+window.addEventListener('keydown', hideTooltip, true);
+window.addEventListener('blur', hideTooltip);
 
 // ---------- wiring ----------
 
