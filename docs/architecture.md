@@ -196,7 +196,7 @@ flowchart TD
 - つながりは**線・矢印の側だけ**が持ちます（`startBinding` / `endBinding`）。図形の側には何も持たないので、複製・削除・undo で2か所をそろえる必要がありません。「この図形につながる矢印」はその都度全体から探します。
 - つなげる相手は四角・ひし形・楕円・画像です（`isBindable`）。両端が同じ図形につながることはありません。
 - `src/core/bindings.ts`（DOM なし）の関数：
-  - `bindableAt(elements, point, tolerance)`：その点を内側に含むか、縁の外側 `tolerance` 以内にある図形のうち、いちばん小さいもの（大きな枠の中の機器につながるように）。エディタは `BIND_TOLERANCE / zoom` を渡す。
+  - `bindableAt(elements, point, tolerance)`：その点が縁から `tolerance` 以内（内側・外側とも）にある図形のうち、いちばん小さいもの（大きな枠の中の機器につながるように）。短い辺が `SMALL_TARGET`（160）以下の小さな図形は、内側のどこでも対象にする。スクリーンショットや大きな枠は縁の近くだけなので、中を指す注釈の矢印がつながらない。エディタは `BIND_TOLERANCE / zoom` を渡し、Alt を押しているときは何も返さない。
   - `edgePoint(target, toward, gap)`：`toward` から図形の中心へ向かう線と輪郭（回転を考える）の交点を、`BIND_GAP` だけ外へ。`toward` が図形の内側なら `null`（その端は動かさない）。
   - `updateBoundArrows(elements)`：つながった端を縁に付け直す。両端がつながった2点の線は中心どうしを向き、片端なら隣の点を向く。`angle` は点に織り込んで 0 にする。変わらない要素は同じオブジェクトのまま返す。
   - `unbindMissing(elements)`：もう無い図形へのつながりを外す。

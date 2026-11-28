@@ -3,12 +3,17 @@
 import { bounds } from './elements.ts';
 import { distToPolyline } from './hit.ts';
 import { centerOf, normalizeAngle, rotatePoint } from './rotate.ts';
-import type { Binding, DrawElement, ImageElement, LinearElement, Point, ShapeElement } from './types.ts';
+import type { Binding, Box, DrawElement, ImageElement, LinearElement, Point, ShapeElement } from './types.ts';
 
 /** Scene units between a bound end and its shape's outline. */
 export const BIND_GAP = 4;
 /** Scene units outside a shape's outline where an end still binds to it (at zoom 1). */
 export const BIND_TOLERANCE = 8;
+/**
+ * Targets whose shorter side is at most this bind wherever an end is dropped inside them (icons, flowchart
+ * boxes). Bigger ones (screenshots, zone frames) bind only near their outline, so arrows can point into them.
+ */
+export const SMALL_TARGET = 160;
 
 /** What an end can be bound to. */
 export type BindableElement = ShapeElement | ImageElement;
@@ -44,14 +49,20 @@ function gauge(el: BindableElement, dx: number, dy: number): number {
   return Math.max(u, v); // rectangle, image
 }
 
-/** The point is inside the shape (even a transparent one) or within `tolerance` outside its outline. */
+/**
+ * The point is within `tolerance` of the outline, inside or out. A small target (shorter side up to
+ * SMALL_TARGET) also counts anywhere inside, even a transparent one.
+ */
 function isNear(el: BindableElement, point: Point, tolerance: number): boolean {
   const [x, y] = unturn(el, point);
   const b = bounds(el);
   const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
   const dx = x - cx, dy = y - cy;
   const g = gauge(el, dx, dy);
-  if (g <= 1) return true;
+  if (g <= 1) {
+    if (Math.min(b.width, b.height) <= SMALL_TARGET) return true;
+    return insideDistance(el, b, x, y, dx, dy, g) <= tolerance;
+  }
   if (el.type === 'diamond') {
     const pts: Point[] = [[cx, b.y], [b.x + b.width, cy], [cx, b.y + b.height], [b.x, cy]];
     return distToPolyline(x, y, pts, true) <= tolerance;
@@ -59,6 +70,18 @@ function isNear(el: BindableElement, point: Point, tolerance: number): boolean {
   // Along the ray from the centre, like hitTest does.
   if (el.type === 'ellipse') return Math.hypot(dx, dy) * (1 - 1 / g) <= tolerance;
   return Math.hypot(Math.max(Math.abs(dx) - b.width / 2, 0), Math.max(Math.abs(dy) - b.height / 2, 0)) <= tolerance;
+}
+
+/** How far a point inside the shape is from its outline. */
+function insideDistance(el: BindableElement, b: Box, x: number, y: number, dx: number, dy: number, g: number): number {
+  if (el.type === 'diamond') {
+    const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+    const pts: Point[] = [[cx, b.y], [b.x + b.width, cy], [cx, b.y + b.height], [b.x, cy]];
+    return distToPolyline(x, y, pts, true);
+  }
+  // Along the ray from the centre, as outside.
+  if (el.type === 'ellipse') return g === 0 ? Math.min(b.width, b.height) / 2 : Math.hypot(dx, dy) * (1 / g - 1);
+  return Math.min(b.width / 2 - Math.abs(dx), b.height / 2 - Math.abs(dy));
 }
 
 function area(el: BindableElement): number {

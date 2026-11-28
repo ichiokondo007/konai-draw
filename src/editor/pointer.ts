@@ -34,8 +34,12 @@ export function installPointer(editor: Editor): void {
     return null;
   }
 
-  /** The shape a line end let go of here would connect to; never `except` (the other end's shape). */
-  function bindTargetAt(x: number, y: number, except: string | null): string | null {
+  /**
+   * The shape a line end let go of here would connect to; never `except` (the other end's shape).
+   * Holding Alt never connects: the way out when a shape would catch an end meant to stay free.
+   */
+  function bindTargetAt(x: number, y: number, except: string | null, alt: boolean): string | null {
+    if (alt) return null;
     const target = bindableAt(state.elements, [x, y], BIND_TOLERANCE / state.view.zoom);
     return target && target.id !== except ? target.id : null;
   }
@@ -123,7 +127,7 @@ export function installPointer(editor: Editor): void {
       eraseAt(erasing, x, y);
     } else {
       const el = createElement(state.tool, x, y, state.currentStyle);
-      editor.action = { mode: 'draw', startX: x, startY: y, el, start: isLinear(el) ? bindTargetAt(x, y, null) : null, candidate: null };
+      editor.action = { mode: 'draw', startX: x, startY: y, el, start: isLinear(el) ? bindTargetAt(x, y, null, e.altKey) : null, candidate: null };
     }
     canvas.setPointerCapture(e.pointerId);
     editor.requestDraw();
@@ -157,7 +161,7 @@ export function installPointer(editor: Editor): void {
           ? addPoint(action.el, x, y)
           : sizeFromDrag(action.el, action.startX, action.startY, x, y);
         // Both ends never connect to the same shape.
-        if (isLinear(action.el)) action.candidate = bindTargetAt(x, y, action.start);
+        if (isLinear(action.el)) action.candidate = bindTargetAt(x, y, action.start, e.altKey);
         break;
       case 'move': {
         const dx = x - action.startX, dy = y - action.startY;
@@ -173,7 +177,7 @@ export function installPointer(editor: Editor): void {
         const line = action.originals.find((el) => el.id === id);
         if (!line || !isLinear(line)) break;
         const other = bindingOf(line, end === 'start' ? 'end' : 'start');
-        action.candidate = bindTargetAt(x, y, other?.elementId ?? null);
+        action.candidate = bindTargetAt(x, y, other?.elementId ?? null, e.altKey);
         const dragged = bindEnd(moveEnd(line, end, [x, y]), end, action.candidate);
         editor.setElements(action.originals.map((el) => (el.id === id ? dragged : el)));
         break;
@@ -230,7 +234,8 @@ export function installPointer(editor: Editor): void {
         break;
       case 'draw':
         if (!isTooSmall(done.el)) {
-          editor.setElements([...state.elements, drawnElement(done)]);
+          // Alt held when letting go: the new line connects to nothing.
+          editor.setElements([...state.elements, drawnElement(e?.altKey ? { ...done, start: null, candidate: null } : done)]);
           // The pen keeps drawing; shapes hand back to the selection tool.
           if (done.el.type !== 'freedraw') {
             state.tool = 'selection';

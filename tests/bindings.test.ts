@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement, createImageElement, sizeFromDrag } from '../src/core/elements.ts';
 import {
-  BIND_GAP, isBindable, bindableAt, edgePoint, updateBoundArrows, unbindMissing, remapBindings,
+  BIND_GAP, SMALL_TARGET, isBindable, bindableAt, edgePoint, updateBoundArrows, unbindMissing, remapBindings,
   endPoints, bindingOf, moveEnd, bindEnd, unbindUnmoved,
 } from '../src/core/bindings.ts';
 import { parse, serialize, DEFAULT_APP_STATE } from '../src/core/scene.ts';
@@ -83,7 +83,30 @@ test('bindableAt: the smallest shape under the point wins, nested or not', () =>
   assert.equal(bindableAt([frame, device], [80, 70], 8), device);
   // Even when the big one is drawn on top.
   assert.equal(bindableAt([device, frame], [80, 70], 8), device);
-  assert.equal(bindableAt([frame, device], [300, 200], 8), frame);
+  // A big frame binds only near its outline (owner's rule, 2026-11-29): its middle is free for labels.
+  assert.equal(bindableAt([frame, device], [300, 200], 8), null);
+  assert.equal(bindableAt([frame, device], [300, 295], 8), frame);
+});
+
+test('bindableAt: a big target binds only near its outline, a small one anywhere inside', () => {
+  // A screenshot: arrows pointing at something inside it must not snap to its edge.
+  const shot = createImageElement('f', 0, 0, 1000, 600);
+  assert.equal(bindableAt([shot], [500, 300], 8), null);
+  assert.equal(bindableAt([shot], [994, 300], 8), shot);
+  assert.equal(bindableAt([shot], [1006, 300], 8), shot);
+  assert.equal(bindableAt([shot], [500, 5], 8), shot);
+  // Big diamonds and ellipses: inside, but near the outline.
+  const d = shape('diamond', 'd', 0, 0, 400, 400);
+  assert.equal(bindableAt([d], [200, 200], 8), null);
+  assert.equal(bindableAt([d], [200, 8], 8), d);
+  const e = shape('ellipse', 'e', 0, 0, 400, 400);
+  assert.equal(bindableAt([e], [200, 200], 8), null);
+  assert.equal(bindableAt([e], [200, 6], 8), e);
+  // Icon-sized targets (shorter side up to SMALL_TARGET) bind anywhere inside.
+  const icon = createImageElement('g', 0, 0, SMALL_TARGET, 600);
+  assert.equal(bindableAt([icon], [SMALL_TARGET / 2, 300], 8), icon);
+  const wide = createImageElement('h', 0, 0, SMALL_TARGET + 1, 600);
+  assert.equal(bindableAt([wide], [(SMALL_TARGET + 1) / 2, 300], 8), null);
 });
 
 test('edgePoint: rectangle edge toward the other point, gap outward', () => {

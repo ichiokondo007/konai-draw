@@ -712,7 +712,7 @@ app.whenReady().then(async () => {
   wc.send('menu', 'new'); await sleep(400); await key('Escape');
   const vk = await view();
   const ks = ([x, y]) => [(x + vk.scrollX) * vk.zoom, (y + vk.scrollY) * vk.zoom];
-  const kdrag = (pts) => drag(pts.map(ks));
+  const kdrag = (pts, modifiers = []) => drag(pts.map(ks), modifiers);
   // A connected arrow has no angle, so its ends are x, y plus its first and last points.
   const tips = (e) => [[e.x + e.points[0][0], e.y + e.points[0][1]], [e.x + e.points.at(-1)[0], e.y + e.points.at(-1)[1]]];
   const middle = (e) => { const [a, b] = tips(e); return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
@@ -834,6 +834,16 @@ app.whenReady().then(async () => {
   await key('a'); await kdrag([[650, 440], [850, 300], [1030, 225]]);
   const K3 = (await els()).at(-1);
   check('letting go over a small shape inside a big one connects to the small one', bound(K3, 'end') === KS.id && bound(K3, 'start') === KB.id && onEdge(KS, tips(K3)[1]), `${bound(K3, 'end')} frame ${KF.id} small ${KS.id}`);
+  await key('Escape');
+  // A big frame (or a screenshot) binds only near its outline: an arrow into its middle stays where it points.
+  await key('a'); await kdrag([[650, 560], [900, 400], [1120, 300]]);
+  const K4 = (await els()).at(-1);
+  check('an arrow into the middle of a big frame stays free where it points', bound(K4, 'end') === null && Math.hypot(tips(K4)[1][0] - 1120, tips(K4)[1][1] - 300) < 1, `${bound(K4, 'end')} ${JSON.stringify(tips(K4)[1])}`);
+  await key('Escape');
+  // Holding Alt when letting go never connects.
+  await key('a'); await kdrag([[650, 600], [850, 400], [1030, 225]], ['alt']);
+  const K5 = (await els()).at(-1);
+  check('holding Alt when letting go does not connect', bound(K5, 'end') === null && bound(K5, 'start') === null, `${bound(K5, 'start')} ${bound(K5, 'end')}`);
   await key('Escape');
   // Saving and opening keeps the connections; ends saved off their shapes are put back without a change to save.
   const conPath = path.join(profile, 'connectors.konai');
