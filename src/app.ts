@@ -1,20 +1,21 @@
 // The page's entry: creates the editor, installs its modules, starts up, and exposes the smoke test's hook.
-import { createElement, LINE_HEIGHT, measureText, refitTexts, DEFAULT_STYLE, STYLE_SECTIONS, DEFAULT_FONT_SIZE, sizeFromDrag, addPoint, isTooSmall, placeText, randomId, randomSeed, createImageElement } from './core/elements.ts';
-import { isFontId, cssFont, FONTS } from './core/fonts.ts';
+import { createElement, DEFAULT_STYLE, measureText, STYLE_SECTIONS, DEFAULT_FONT_SIZE, sizeFromDrag, addPoint, isTooSmall, placeText, randomId, randomSeed, createImageElement } from './core/elements.ts';
+import { isFontId, FONTS } from './core/fonts.ts';
 import { handlePositions, ROTATION_GAP, eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, resizeRotated, scaleInGroup } from './core/hit.ts';
 import { selectionFrame, centerOf, keepTurnedCorner, rotateElements, snapAngle, normalizeAngle, unionOuterBounds } from './core/rotate.ts';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.ts';
 import { toScreen, zoomAt, pan, ZOOM_STEP, toScene } from './core/view.ts';
 import type { ImageStore } from './imageStore.ts';
 import type { History } from './core/history.ts';
-import type { Box, DrawElement, ElementStyle, Point, TextElement, ElementType, StyleProp, StylePatch } from './core/types.ts';
+import type { Box, DrawElement, ElementStyle, Point, ElementType, StyleProp, StylePatch, TextElement } from './core/types.ts';
 import { createEditor, $, isTool, context2d } from './editor/editor.ts';
-import type { EditorState, Editor, EditTarget, EraseAction, Reorder, SceneData, Tool } from './editor/editor.ts';
-import { fontFor, drawElement } from './render.ts';
+import type { EditorState, Editor, EraseAction, Reorder, SceneData, Tool } from './editor/editor.ts';
+import { installText } from './editor/text.ts';
 import { toolCursor, ROTATE } from './core/cursors.ts';
 import type { Handle } from './core/hit.ts';
 import { pickStyle, applyStyleTo, makeClipboard, readClipboard, placePasted } from './core/clipboard.ts';
 import rough from 'roughjs';
+import { drawElement } from './render.ts';
 import { isImageMime, placementSize, placeImages } from './core/images.ts';
 import { decodeImage } from './importImage.ts';
 import type { DecodedImage } from './importImage.ts';
@@ -22,124 +23,6 @@ import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLowe
 import { createContextMenu } from './contextMenu.ts';
 import type { MenuEntry, MenuItem } from './contextMenu.ts';
 import { placeTooltip } from './core/tooltip.ts';
-// ===== not cut yet: editor/text.ts =====
-// Typing texts: the text box over the canvas, and loading fonts / re-measuring text boxes.
-
-function installText(editor: Editor): void {
-  const { state, canvas, textArea, history } = editor;
-
-  // ---------- fonts ----------
-
-  /** Wait until the font pieces these texts need have loaded (fonts arrive per range of characters). */
-  async function loadTextFonts(elements: readonly DrawElement[]) {
-    const texts = elements.filter((el) => el.type === 'text');
-    await Promise.all(texts.map((el) => document.fonts.load(cssFont(el.fontSize, el.fontFamily), el.text).catch(() => {})));
-  }
-
-  /**
-   * Re-measure every text in its font and fix boxes that are off, e.g. measured before the font
-   * arrived. Not an undo step and not an unsaved change: it only corrects what is already there.
-   */
-  function fixTextSizes() {
-    // A drag rebuilds from the elements it started with; fix the boxes when it ends instead.
-    if (editor.action) return;
-    // The screen and the recorded state are fixed separately, so a change not yet recorded
-    // (a slider preview, a nudge) never slips into the undo history.
-    const recorded = refitTexts(history.current(), editor.measure, keepTurnedCorner);
-    if (recorded) history.amend(recorded);
-    const shown = refitTexts(state.elements, editor.measure, keepTurnedCorner);
-    if (!shown) return;
-    editor.setElements(shown);
-    editor.scheduleAutosave();
-    editor.requestDraw();
-  }
-
-  /** Load the fonts of these texts, then fix the boxes. */
-  const refitText = (elements: readonly DrawElement[]) => loadTextFonts(elements).then(fixTextSizes);
-
-  // ---------- text editing ----------
-
-  /** The text with this id, if there is one. */
-  const findText = (id: string | null) => (id ? state.elements.find((el): el is TextElement => el.id === id && el.type === 'text') : undefined);
-
-  function startEditing(target: EditTarget) {
-    if (editor.editing) finishEditing();
-    editor.editing = target;
-    const existing = findText(target.id);
-    textArea.value = existing ? existing.text : '';
-    textArea.hidden = false;
-    layoutEditor();
-    textArea.focus();
-    textArea.select();
-    if (!existing) textArea.setSelectionRange(0, 0);
-    editor.updateUi();
-    editor.requestDraw();
-  }
-
-  function layoutEditor() {
-    const { editing } = editor;
-    if (!editing) return;
-    const { fontFamily, angle, center } = editing;
-    const r = canvas.getBoundingClientRect();
-    const [sx, sy] = toScreen(state.view, editing.x, editing.y);
-    const size = editing.fontSize;
-    const lines = textArea.value.split('\n');
-    const width = Math.max(...lines.map((line) => editor.measure(line, size, fontFamily)), size) + size;
-    textArea.style.left = `${r.left + sx}px`;
-    textArea.style.top = `${r.top + sy}px`;
-    textArea.style.font = fontFor(size, fontFamily);
-    textArea.style.lineHeight = String(LINE_HEIGHT);
-    textArea.style.color = editing.style.strokeColor;
-    textArea.style.width = `${width}px`;
-    textArea.style.height = `${lines.length * size * LINE_HEIGHT}px`;
-    // A turned text is edited turned: round the middle of the text, in scene units, then zoomed.
-    // A turned target always has its centre (see the double-click handler).
-    const turn = angle && center ? ` translate(${center[0]}px, ${center[1]}px) rotate(${angle}rad) translate(${-center[0]}px, ${-center[1]}px)` : '';
-    textArea.style.transform = `scale(${state.view.zoom})${turn}`;
-  }
-
-  function finishEditing() {
-    if (!editor.editing) return;
-    const target = editor.editing;
-    editor.editing = null;
-    textArea.hidden = true;
-    const text = textArea.value.replace(/\s+$/, '');
-    textArea.value = '';
-    const existing = findText(target.id);
-    if (text.trim() === '') {
-      if (existing) {
-        editor.setElements(state.elements.filter((el) => el.id !== existing.id));
-        editor.commit();
-      }
-    } else {
-      const base: TextElement = existing ?? { ...createElement('text', target.x, target.y, target.style), fontSize: target.fontSize, fontFamily: target.fontFamily };
-      const el: TextElement = { ...base, text };
-      const sized = keepTurnedCorner(base, { ...el, ...measureText(el, editor.measure) });
-      refitText([sized]);
-      editor.setElements(existing ? state.elements.map((e) => (e.id === existing.id ? sized : e)) : [...state.elements, sized]);
-      if (!existing && state.tool === 'text') {
-        state.tool = 'selection';
-        canvas.style.cursor = 'default';
-      }
-      state.selectedIds = new Set([sized.id]);
-      editor.commit();
-    }
-    editor.updateUi();
-    editor.requestDraw();
-    canvas.focus();
-  }
-
-  editor.loadTextFonts = loadTextFonts;
-  editor.fixTextSizes = fixTextSizes;
-  editor.refitText = refitText;
-  editor.startEditing = startEditing;
-  editor.finishEditing = finishEditing;
-
-  document.fonts.addEventListener('loadingdone', fixTextSizes);
-  textArea.addEventListener('input', layoutEditor);
-  textArea.addEventListener('blur', () => finishEditing());
-}
-
 // ===== not cut yet: editor/panel.ts =====
 // The style panel: showing what is picked, applying colours, lines and fonts, and building the swatches.
 
