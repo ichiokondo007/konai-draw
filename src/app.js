@@ -3,19 +3,19 @@ import rough from '../node_modules/roughjs/bundled/rough.esm.js';
 import {
   DEFAULT_STYLE, DEFAULT_FONT_SIZE, LINE_HEIGHT, createElement, sizeFromDrag, addPoint, isTooSmall,
   bounds, measureText, refitTexts, placeText, randomId, randomSeed, createImageElement, STYLE_SECTIONS,
-} from './core/elements.js';
-import { isImageMime, placementSize, placeImages } from './core/images.js';
-import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
-import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, handlePositions, ROTATION_GAP, resizeRotated, scaleInGroup } from './core/hit.js';
-import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, unionOuterBounds, keepTurnedCorner } from './core/rotate.js';
-import { createHistory } from './core/history.js';
-import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from './core/order.js';
+} from './core/elements.ts';
+import { isImageMime, placementSize, placeImages } from './core/images.ts';
+import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.ts';
+import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, handlePositions, ROTATION_GAP, resizeRotated, scaleInGroup } from './core/hit.ts';
+import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, unionOuterBounds, keepTurnedCorner } from './core/rotate.ts';
+import { createHistory } from './core/history.ts';
+import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from './core/order.ts';
 import { createContextMenu } from './contextMenu.js';
-import { makeClipboard, readClipboard, placePasted, pickStyle, applyStyleTo } from './core/clipboard.js';
-import { placeTooltip } from './core/tooltip.js';
-import { toolCursor, ROTATE } from './core/cursors.js';
-import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
-import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.js';
+import { makeClipboard, readClipboard, placePasted, pickStyle, applyStyleTo } from './core/clipboard.ts';
+import { placeTooltip } from './core/tooltip.ts';
+import { toolCursor, ROTATE } from './core/cursors.ts';
+import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.ts';
+import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.ts';
 import { drawScene, drawElement, fontFor } from './render.js';
 import { createImageStore } from './imageStore.js';
 import { decodeImage } from './importImage.js';

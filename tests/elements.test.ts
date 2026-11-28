@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement, sizeFromDrag, isTooSmall, bounds, placeText, addPoint, measureText, refitTexts, DEFAULT_STYLE } from '../src/core/elements.js';
+import { createElement, sizeFromDrag, isTooSmall, bounds, placeText, addPoint, measureText, refitTexts, DEFAULT_STYLE } from '../src/core/elements.ts';
+import type { StylePatch } from '../src/core/types.ts';
 
 test('createElement applies default style', () => {
   const el = createElement('rectangle', 10, 20);
@@ -50,18 +51,18 @@ test('measureText uses the widest line and 1.25 line height', () => {
 });
 test('text elements start in the default font, shapes have none', () => {
   assert.equal(createElement('text', 0, 0).fontFamily, 'yusei-magic');
-  assert.equal(createElement('rectangle', 0, 0).fontFamily, undefined);
+  assert.equal((createElement('rectangle', 0, 0) as StylePatch).fontFamily, undefined);
 });
 test('measureText passes the font to the measure function', () => {
-  const seen = [];
+  const seen: unknown[] = [];
   measureText({ ...createElement('text', 0, 0), text: 'あ\nb', fontFamily: 'yomogi' }, (line, size, font) => { seen.push([line, size, font]); return 10; });
   assert.deepEqual(seen, [['あ', 20, 'yomogi'], ['b', 20, 'yomogi']]);
 });
 test('refitTexts re-measures texts and reports no change as null', () => {
   const t = { ...createElement('text', 0, 0), text: 'ab', width: 5, height: 25 };
   const r = { ...createElement('rectangle', 0, 0), width: 9, height: 9 };
-  const measure = (line) => line.length * 10;
-  const out = refitTexts([r, t], measure);
+  const measure = (line: string) => line.length * 10;
+  const out = refitTexts([r, t], measure)!;
   assert.equal(out[0], r);
   assert.deepEqual([out[1].width, out[1].height], [20, 25]);
   assert.equal(refitTexts(out, measure), null);

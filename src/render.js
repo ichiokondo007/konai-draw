@@ -1,8 +1,8 @@
 // Canvas rendering with rough.js. Needs a 2D context; no application state.
-import { bounds, LINE_HEIGHT } from './core/elements.js';
-import { handlePositions, ROTATION_GAP } from './core/hit.js';
-import { centerOf, normalizeAngle, rotatePoint } from './core/rotate.js';
-import { cssFont, DEFAULT_FONT } from './core/fonts.js';
+import { bounds, LINE_HEIGHT } from './core/elements.ts';
+import { handlePositions, ROTATION_GAP } from './core/hit.ts';
+import { centerOf, normalizeAngle, rotatePoint } from './core/rotate.ts';
+import { cssFont, DEFAULT_FONT } from './core/fonts.ts';
 
 export const ACCENT = '#0f766e';
 

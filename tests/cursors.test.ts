@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { toolCursor, CROSSHAIR } from '../src/core/cursors.js';
+import { toolCursor, CROSSHAIR } from '../src/core/cursors.ts';
 
 // The drawing tools used the system 'crosshair' cursor, which on the owner's GNOME Wayland desktop
 // left the pointer invisible over the canvas. The page now draws its own cross.
@@ -17,7 +17,7 @@ test('selection and text keep their usual cursors', () => {
   assert.equal(toolCursor('text'), 'text');
 });
 test('the cross is a 24px image, dark with a light outline so it shows on any fill', () => {
-  const svg = decodeURIComponent(CROSSHAIR.match(/data:image\/svg\+xml,([^"]+)/)[1]);
+  const svg = decodeURIComponent(CROSSHAIR.match(/data:image\/svg\+xml,([^"]+)/)![1]);
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="24" height="24"/);
   assert.match(svg, /stroke="#fff"/);
   assert.match(svg, /stroke="#23272b"/);
@@ -27,6 +27,6 @@ test('the canvas never asks for the system crosshair directly', () => {
   assert.deepEqual(code.match(/['"]crosshair['"]/g) ?? [], []);
 });
 test('the rotation cursor is a page-drawn arrow with a grab fallback', async () => {
-  const { ROTATE } = await import('../src/core/cursors.js');
+  const { ROTATE } = await import('../src/core/cursors.ts');
   assert.match(ROTATE, /^url\("data:image\/svg\+xml,[^"]+"\) 12 12, grab$/);
 });

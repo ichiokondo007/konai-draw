@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { toScene, toScreen, zoomAt, pan, MIN_ZOOM, MAX_ZOOM, ZOOM_STEP } from '../src/core/view.js';
+import { toScene, toScreen, zoomAt, pan, MIN_ZOOM, MAX_ZOOM, ZOOM_STEP } from '../src/core/view.ts';
 
 test('screen and scene conversions round-trip', () => {
   const v = { zoom: 2.5, scrollX: -40, scrollY: 13 }; const [sx, sy] = toScreen(v, 123, 456);

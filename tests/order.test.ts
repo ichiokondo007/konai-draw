@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from '../src/core/order.js';
+import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from '../src/core/order.ts';
 
-const ids = (s) => new Set(s.split(''));
-const order = (els) => els.map((e) => e.id).join('');
+const ids = (s: string) => new Set(s.split(''));
+const order = (els: readonly { id: string }[]) => els.map((e) => e.id).join('');
 const els = 'abcde'.split('').map((id) => ({ id }));
 
 test('bring to front keeps the picked ones in order', () => assert.equal(order(bringToFront(els, ids('bd'))), 'acebd'));

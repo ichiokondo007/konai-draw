@@ -1,0 +1,147 @@
+// File format: { type: "konai-draw", version: 2, elements, appState, files }. Pure, no DOM.
+// Version 1 had no `files`; it reads the same way.
+import { DEFAULT_STYLE, ELEMENT_TYPES, DEFAULT_FONT_SIZE, randomId, randomSeed } from './elements.ts';
+import { clampZoom } from './view.ts';
+import { isImageMime, pruneFiles } from './images.ts';
+import { DEFAULT_FONT, isFontId } from './fonts.ts';
+import type { AppState, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign } from './types.ts';
+
+export const FILE_TYPE = 'konai-draw';
+export const FILE_VERSION = 2;
+export const DEFAULT_APP_STATE: Readonly<AppState> = Object.freeze({ viewBackgroundColor: '#ffffff', zoom: 1, scrollX: 0, scrollY: 0 });
+
+/** What `parse` gives back: the cleaned scene, or why the text is not one. */
+export type ParseResult =
+  | { ok: true; elements: DrawElement[]; appState: AppState; files: Files }
+  | { ok: false; error: string };
+
+const FILL_STYLES: readonly FillStyle[] = ['hachure', 'cross-hatch', 'solid'];
+const STROKE_STYLES: readonly StrokeStyle[] = ['solid', 'dashed', 'dotted'];
+const ROUGHNESS: readonly Roughness[] = [0, 1, 2];
+const TEXT_ALIGNS: readonly TextAlign[] = ['left', 'center', 'right'];
+const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);
+const str = (v: unknown, fallback: string): string => (typeof v === 'string' && v ? v : fallback);
+
+/** A non-null object (arrays too), whose fields can be read and checked one by one. */
+export function isRecord(v: unknown): v is Record<string, unknown> {
+  return !!v && typeof v === 'object';
+}
+
+/** `v` is one of `list`. */
+function isOneOf<T>(list: readonly T[], v: unknown): v is T {
+  const known: readonly unknown[] = list;
+  return known.includes(v);
+}
+
+const isElementType = (v: unknown): v is ElementType => isOneOf(ELEMENT_TYPES, v);
+
+/** A point with finite numbers for x and y (extra entries are ignored). */
+function isPointLike(p: unknown): p is readonly [number, number, ...unknown[]] {
+  if (!Array.isArray(p)) return false;
+  const a: readonly unknown[] = p;
+  return a.length >= 2 && Number.isFinite(a[0]) && Number.isFinite(a[1]) && typeof a[0] === 'number' && typeof a[1] === 'number';
+}
+
+/** `files` maps fileId to { mimeType, dataURL }; only the entries some image uses are written. */
+export function serialize(elements: readonly DrawElement[], appState: Partial<AppState>, files: Files = {}): string {
+  return JSON.stringify({
+    type: FILE_TYPE,
+    version: FILE_VERSION,
+    elements,
+    appState: { ...DEFAULT_APP_STATE, ...appState },
+    files: pruneFiles(files, elements),
+  }, null, 2);
+}
+
+function cleanFiles(raw: unknown): Files {
+  if (!isRecord(raw) || Array.isArray(raw)) return {};
+  const files: Files = {};
+  for (const [id, entry] of Object.entries(raw)) {
+    if (!isRecord(entry)) continue;
+    const { mimeType, dataURL } = entry;
+    if (!isImageMime(mimeType) || typeof dataURL !== 'string') continue;
+    // The data must be inline and of the type it claims.
+    if (!dataURL.startsWith(`data:${mimeType};base64,`) && !dataURL.startsWith(`data:${mimeType},`)) continue;
+    files[id] = { mimeType, dataURL };
+  }
+  return files;
+}
+
+function cleanElement(raw: unknown): DrawElement | null {
+  if (!isRecord(raw) || !isElementType(raw.type)) return null;
+  if (typeof raw.x !== 'number' || typeof raw.y !== 'number' || !Number.isFinite(raw.x) || !Number.isFinite(raw.y)) return null;
+  const type = raw.type;
+  const seed = num(raw.seed, 0);
+  const strokeWidth = num(raw.strokeWidth, 0);
+  const opacity = num(raw.opacity, -1);
+  const el = {
+    id: str(raw.id, randomId()),
+    type,
+    x: raw.x,
+    y: raw.y,
+    width: Math.abs(num(raw.width, 0)),
+    height: Math.abs(num(raw.height, 0)),
+    angle: num(raw.angle, 0),
+    seed: seed > 0 ? Math.floor(seed) : randomSeed(),
+    strokeColor: str(raw.strokeColor, DEFAULT_STYLE.strokeColor),
+    backgroundColor: str(raw.backgroundColor, DEFAULT_STYLE.backgroundColor),
+    fillStyle: isOneOf(FILL_STYLES, raw.fillStyle) ? raw.fillStyle : DEFAULT_STYLE.fillStyle,
+    strokeWidth: strokeWidth > 0 ? Math.min(strokeWidth, 64) : DEFAULT_STYLE.strokeWidth,
+    strokeStyle: isOneOf(STROKE_STYLES, raw.strokeStyle) ? raw.strokeStyle : DEFAULT_STYLE.strokeStyle,
+    roughness: isOneOf(ROUGHNESS, raw.roughness) ? raw.roughness : DEFAULT_STYLE.roughness,
+    rounded: typeof raw.rounded === 'boolean' ? raw.rounded : DEFAULT_STYLE.rounded,
+    opacity: opacity >= 0 && opacity <= 100 ? opacity : DEFAULT_STYLE.opacity,
+  };
+  if (type === 'line' || type === 'arrow' || type === 'freedraw') {
+    const rawPoints = raw.points;
+    if (!Array.isArray(rawPoints)) return null;
+    const list: readonly unknown[] = rawPoints;
+    const points = list.filter(isPointLike).map((p): Point => [p[0], p[1]]);
+    if (points.length < 2) return null;
+    if (type === 'arrow') return { ...el, type, points, endArrowhead: raw.endArrowhead === null ? null : 'arrow' };
+    return { ...el, type, points };
+  }
+  if (type === 'text') {
+    if (typeof raw.text !== 'string' || raw.text.trim() === '') return null;
+    const fontSize = num(raw.fontSize, 0);
+    return {
+      ...el,
+      type,
+      text: raw.text,
+      fontSize: fontSize > 0 ? fontSize : DEFAULT_FONT_SIZE,
+      textAlign: isOneOf(TEXT_ALIGNS, raw.textAlign) ? raw.textAlign : 'left',
+      fontFamily: isFontId(raw.fontFamily) ? raw.fontFamily : DEFAULT_FONT,
+    };
+  }
+  if (type === 'image') {
+    if (typeof raw.fileId !== 'string' || raw.fileId === '' || !(el.width > 0) || !(el.height > 0)) return null;
+    return { ...el, type, fileId: raw.fileId };
+  }
+  return { ...el, type };
+}
+
+export function parse(text: string): ParseResult {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { ok: false, error: 'JSON として読めません' };
+  }
+  if (!isRecord(data) || Array.isArray(data)) return { ok: false, error: 'ファイルの形式が違います' };
+  if (data.type !== FILE_TYPE) return { ok: false, error: 'konai-draw のファイルではありません' };
+  const elements = data.elements;
+  if (!Array.isArray(elements)) return { ok: false, error: '要素の一覧がありません' };
+  const list: readonly unknown[] = elements;
+  const raw: Record<string, unknown> = isRecord(data.appState) ? data.appState : {};
+  return {
+    ok: true,
+    elements: list.map(cleanElement).filter((el) => el !== null),
+    appState: {
+      viewBackgroundColor: str(raw.viewBackgroundColor, DEFAULT_APP_STATE.viewBackgroundColor),
+      zoom: clampZoom(num(raw.zoom, 1)),
+      scrollX: num(raw.scrollX, 0),
+      scrollY: num(raw.scrollY, 0),
+    },
+    files: cleanFiles(data.files),
+  };
+}

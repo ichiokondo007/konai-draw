@@ -14,7 +14,7 @@ const CROSS_SVG =
 export const CROSSHAIR = `url("data:image/svg+xml,${encodeURIComponent(CROSS_SVG)}") 12 12, crosshair`;
 
 /** CSS cursor for the canvas while `tool` is active. */
-export function toolCursor(tool) {
+export function toolCursor(tool: string): string {
   if (tool === 'selection') return 'default';
   if (tool === 'text') return 'text';
   return CROSSHAIR;

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement, createImageElement } from '../src/core/elements.js';
-import { isImageMime, fitWithin, placementSize, placeImages, computeFileId, pruneFiles } from '../src/core/images.js';
+import { createElement, createImageElement } from '../src/core/elements.ts';
+import { isImageMime, fitWithin, placementSize, placeImages, computeFileId, pruneFiles } from '../src/core/images.ts';
 
 test('isImageMime accepts only the five types', () => {
   for (const t of ['image/png', 'image/jpeg', 'image/svg+xml', 'image/gif', 'image/webp']) assert.ok(isImageMime(t));

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { FONTS, DEFAULT_FONT, isFontId, cssFont } from '../src/core/fonts.js';
+import { FONTS, DEFAULT_FONT, isFontId, cssFont } from '../src/core/fonts.ts';
 
 test('three bundled fonts in a fixed order', () => {
   assert.deepEqual(FONTS.map((f) => f.id), ['yusei-magic', 'yomogi', 'zen-kurenaido']);

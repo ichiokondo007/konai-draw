@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { placeTooltip } from '../src/core/tooltip.js';
+import { placeTooltip } from '../src/core/tooltip.ts';
 
-const read = (file) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
+const read = (file: string) => readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
 
 // Native tooltips (the title attribute) open a separate popup window. On GNOME Wayland the
 // mouse cursor can vanish when the pointer goes from such a tooltip back to the canvas, so the

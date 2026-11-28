@@ -1,0 +1,63 @@
+// Copied shapes as clipboard text, and style copy. Pure, no DOM.
+import { STYLE_SECTIONS, randomId, randomSeed } from './elements.ts';
+import type { Rng } from './elements.ts';
+import { unionOuterBounds } from './rotate.ts';
+import { move } from './hit.ts';
+import { parse, isRecord, FILE_TYPE } from './scene.ts';
+import { pruneFiles } from './images.ts';
+import type { DrawElement, Files, Point, StyleProp, StylePatch } from './types.ts';
+
+export const CLIPBOARD_TYPE = 'konai-draw/clipboard';
+const CLIPBOARD_VERSION = 1;
+
+/** Clipboard text for the elements, carrying the pictures they use. */
+export function makeClipboard(elements: readonly DrawElement[], files: Files): string {
+  return JSON.stringify({ type: CLIPBOARD_TYPE, version: CLIPBOARD_VERSION, elements, files: pruneFiles(files, elements) });
+}
+
+/** The elements and pictures in clipboard text, checked like a file; null when it is not ours or holds nothing. */
+export function readClipboard(text: string): { elements: DrawElement[]; files: Files } | null {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isRecord(data) || data.type !== CLIPBOARD_TYPE || !Array.isArray(data.elements)) return null;
+  const read = parse(JSON.stringify({ type: FILE_TYPE, elements: data.elements, files: data.files }));
+  if (!read.ok || !read.elements.length) return null;
+  return { elements: read.elements, files: read.files };
+}
+
+/** Copies centred on `center` as a group, each with a new id and seed. */
+export function placePasted<T extends DrawElement>(elements: readonly T[], [cx, cy]: Point, rng: Rng = Math.random): T[] {
+  const box = unionOuterBounds(elements);
+  // NOTE(types): an empty list has no box; this threw a TypeError reading `box.x` before, and still throws one.
+  // Callers only paste what readClipboard returned, which is never empty.
+  if (!box) throw new TypeError('placePasted: nothing to place');
+  const dx = cx - (box.x + box.width / 2), dy = cy - (box.y + box.height / 2);
+  return elements.map((el) => ({ ...move(el, dx, dy), id: randomId(rng), seed: randomSeed(rng) }));
+}
+
+/** Copy one style field; the key ties the two value types together. */
+function copyProp<K extends StyleProp>(to: StylePatch, from: StylePatch, key: K): void {
+  to[key] = from[key];
+}
+
+/** The style-panel fields the element's type shows (a picture's hidden colours are not its style). */
+export function pickStyle(el: DrawElement): StylePatch {
+  const fields: StylePatch = el;
+  const style: StylePatch = {};
+  for (const p of STYLE_SECTIONS[el.type] ?? []) if (p in el) copyProp(style, fields, p);
+  return style;
+}
+
+/** The element with those style fields its type shows in the style panel; the same object when nothing changes. */
+export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch): T {
+  const fields: StylePatch = el;
+  const props = (STYLE_SECTIONS[el.type] ?? []).filter((p) => p in style && fields[p] !== style[p]);
+  if (!props.length) return el;
+  const patch: StylePatch = {};
+  for (const p of props) copyProp(patch, style, p);
+  return { ...el, ...patch };
+}

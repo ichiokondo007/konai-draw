@@ -1,5 +1,5 @@
 // Turn the bytes of a picture into a stored image entry: check, shrink if huge, and name it by content.
-import { isImageMime, fitWithin, computeFileId, MAX_IMAGE_BYTES } from './core/images.js';
+import { isImageMime, fitWithin, computeFileId, MAX_IMAGE_BYTES } from './core/images.ts';
 
 const JPEG_QUALITY = 0.92;
 

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement, createImageElement, sizeFromDrag } from '../src/core/elements.js';
-import { makeClipboard, readClipboard, placePasted, pickStyle, applyStyleTo, CLIPBOARD_TYPE } from '../src/core/clipboard.js';
+import { createElement, createImageElement, sizeFromDrag } from '../src/core/elements.ts';
+import type { StylePatch } from '../src/core/types.ts';
+import { makeClipboard, readClipboard, placePasted, pickStyle, applyStyleTo, CLIPBOARD_TYPE } from '../src/core/clipboard.ts';
 
 test('clipboard round-trips elements and only the pictures they use', () => {
   const rect = sizeFromDrag(createElement('rectangle', 0, 0), 0, 0, 50, 40);
@@ -12,7 +13,7 @@ test('clipboard round-trips elements and only the pictures they use', () => {
   assert.equal(JSON.parse(text).type, 'konai-draw/clipboard');
   assert.equal(JSON.parse(text).version, 1);
   assert.deepEqual(Object.keys(JSON.parse(text).files), ['f1']);
-  const back = readClipboard(text);
+  const back = readClipboard(text)!;
   assert.deepEqual(back.elements, [rect, img]);
   assert.deepEqual(Object.keys(back.files), ['f1']);
 });
@@ -30,7 +31,7 @@ test('pasted elements are centred on the point with fresh ids and seeds', () => 
 });
 test('style picks only style fields and applies only what the type shows', () => {
   const rect = createElement('rectangle', 0, 0, { strokeColor: '#e03131', backgroundColor: '#a5d8ff', strokeWidth: 4, rounded: false });
-  const style = pickStyle(rect);
+  const style: StylePatch & Record<string, unknown> = pickStyle(rect);
   assert.equal(style.x, undefined);
   assert.equal(style.id, undefined);
   assert.equal(style.strokeColor, '#e03131');
@@ -58,7 +59,7 @@ test('style is taken only from what the source type shows', () => {
   assert.equal(r2.opacity, 50);
 });
 test('paste centres the rotated outline', async () => {
-  const { outerBounds, unionOuterBounds, centerOf } = await import('../src/core/rotate.js');
+  const { outerBounds, unionOuterBounds, centerOf } = await import('../src/core/rotate.ts');
   const r = { ...sizeFromDrag(createElement('rectangle', 0, 0), 0, 0, 100, 40), angle: Math.PI / 2 };
   const [p] = placePasted([r], [500, 500]);
   const b = outerBounds(p);
@@ -66,6 +67,6 @@ test('paste centres the rotated outline', async () => {
   assert.deepEqual(centerOf(p).map((v) => Math.round(v * 1e6) / 1e6), [500, 500]);
   const tilted = { ...sizeFromDrag(createElement('rectangle', 0, 0), 0, 0, 100, 40), angle: Math.PI / 4 };
   const plain = sizeFromDrag(createElement('rectangle', 0, 0), 300, 0, 340, 20);
-  const u = unionOuterBounds(placePasted([tilted, plain], [500, 500]));
+  const u = unionOuterBounds(placePasted([tilted, plain], [500, 500]))!;
   assert.ok(Math.abs(u.x + u.width / 2 - 500) < 1e-9 && Math.abs(u.y + u.height / 2 - 500) < 1e-9, JSON.stringify(u));
 });

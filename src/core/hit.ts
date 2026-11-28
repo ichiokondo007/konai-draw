@@ -1,19 +1,25 @@
 // Hit testing, move and resize. Pure functions, no DOM.
-import { bounds, hasPoints } from './elements.js';
-import { rotatePoint, centerOf, outerBounds, normalizeAngle } from './rotate.js';
+import { bounds, hasPoints } from './elements.ts';
+import { rotatePoint, centerOf, outerBounds, normalizeAngle } from './rotate.ts';
+import type { Box, DrawElement, Point } from './types.ts';
+
+/** The eight resize handles, by compass direction. */
+export type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+/** Where each handle is; `rotation` only when asked for. */
+export type HandlePositions = Record<Handle, Point> & { rotation?: Point };
 
 /** Screen pixels between the frame's top edge and the rotation handle. */
 export const ROTATION_GAP = 20;
 
 /** The point turned back into the element's own (unrotated) frame. */
-function unturn(el, x, y) {
+function unturn(el: DrawElement, x: number, y: number): Point {
   const angle = normalizeAngle(el.angle);
   return angle ? rotatePoint([x, y], centerOf(el), -angle) : [x, y];
 }
 
-export const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+export const HANDLES: readonly Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
-function distToSegment(px, py, ax, ay, bx, by) {
+function distToSegment(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
   const dx = bx - ax, dy = by - ay;
   const len2 = dx * dx + dy * dy;
   let t = len2 === 0 ? 0 : ((px - ax) * dx + (py - ay) * dy) / len2;
@@ -21,7 +27,7 @@ function distToSegment(px, py, ax, ay, bx, by) {
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-function distToPolyline(px, py, pts, closed) {
+function distToPolyline(px: number, py: number, pts: readonly Point[], closed: boolean): number {
   let d = Infinity;
   const n = pts.length;
   if (n === 1) return Math.hypot(px - pts[0][0], py - pts[0][1]);
@@ -33,11 +39,11 @@ function distToPolyline(px, py, pts, closed) {
   return d;
 }
 
-function isFilled(el) {
+function isFilled(el: DrawElement) {
   return el.backgroundColor && el.backgroundColor !== 'transparent';
 }
 
-export function hitTest(el, px, py, tolerance = 6) {
+export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6): boolean {
   const [x, y] = unturn(el, px, py);
   const b = bounds(el);
   if (x < b.x - tolerance || x > b.x + b.width + tolerance || y < b.y - tolerance || y > b.y + b.height + tolerance) {
@@ -50,13 +56,13 @@ export function hitTest(el, px, py, tolerance = 6) {
     case 'line':
     case 'arrow':
     case 'freedraw': {
-      const pts = el.points.map(([px, py]) => [el.x + px, el.y + py]);
+      const pts = el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
       return distToPolyline(x, y, pts, false) <= tolerance + el.strokeWidth / 2;
     }
     case 'rectangle': {
       const inside = x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height;
       if (isFilled(el) && inside) return true;
-      const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];
+      const pts: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];
       return distToPolyline(x, y, pts, true) <= tolerance;
     }
     case 'diamond': {
@@ -64,7 +70,7 @@ export function hitTest(el, px, py, tolerance = 6) {
       const hw = b.width / 2 || 1e-6, hh = b.height / 2 || 1e-6;
       const inside = Math.abs(x - cx) / hw + Math.abs(y - cy) / hh <= 1;
       if (isFilled(el) && inside) return true;
-      const pts = [[cx, b.y], [b.x + b.width, cy], [cx, b.y + b.height], [b.x, cy]];
+      const pts: Point[] = [[cx, b.y], [b.x + b.width, cy], [cx, b.y + b.height], [b.x, cy]];
       return distToPolyline(x, y, pts, true) <= tolerance;
     }
     case 'ellipse': {
@@ -87,22 +93,22 @@ export function hitTest(el, px, py, tolerance = 6) {
  * What the eraser takes. A picture only goes when the stroke crosses its edge: screenshots sit
  * under annotations, and erasing an arrow drawn on one must not take the screenshot with it.
  */
-export function eraserHits(el, px, py, tolerance = 6) {
+export function eraserHits(el: DrawElement, px: number, py: number, tolerance = 6): boolean {
   if (el.type !== 'image') return hitTest(el, px, py, tolerance);
   const [x, y] = unturn(el, px, py);
   const b = bounds(el);
-  const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];
+  const pts: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];
   return distToPolyline(x, y, pts, true) <= tolerance;
 }
 
-export function topElementAt(elements, x, y, tolerance = 6) {
+export function topElementAt<T extends DrawElement>(elements: readonly T[], x: number, y: number, tolerance = 6): T | null {
   for (let i = elements.length - 1; i >= 0; i--) {
     if (hitTest(elements[i], x, y, tolerance)) return elements[i];
   }
   return null;
 }
 
-export function elementsInBox(elements, box) {
+export function elementsInBox<T extends DrawElement>(elements: readonly T[], box: Box): T[] {
   return elements.filter((el) => {
     const b = outerBounds(el);
     return b.x >= box.x && b.y >= box.y && b.x + b.width <= box.x + box.width && b.y + b.height <= box.y + box.height;
@@ -113,19 +119,25 @@ export function elementsInBox(elements, box) {
  * The eight handles of `box` turned by `angle` round its centre, plus `rotation` (`gap` beyond
  * the middle of the top edge) when `gap` is given.
  */
-export function handlePositions(box, angle = 0, gap = 0) {
+export function handlePositions(box: Box, angle = 0, gap = 0): HandlePositions {
   const { x, y, width: w, height: h } = box;
-  const pos = {
+  const pos: HandlePositions = {
     nw: [x, y], n: [x + w / 2, y], ne: [x + w, y], e: [x + w, y + h / 2],
     se: [x + w, y + h], s: [x + w / 2, y + h], sw: [x, y + h], w: [x, y + h / 2],
   };
   if (gap > 0) pos.rotation = [x + w / 2, y - gap];
   if (!angle) return pos;
-  const c = [x + w / 2, y + h / 2];
-  return Object.fromEntries(Object.entries(pos).map(([k, p]) => [k, rotatePoint(p, c, angle)]));
+  const c: Point = [x + w / 2, y + h / 2];
+  const turn = (p: Point) => rotatePoint(p, c, angle);
+  const turned: HandlePositions = {
+    nw: turn(pos.nw), n: turn(pos.n), ne: turn(pos.ne), e: turn(pos.e),
+    se: turn(pos.se), s: turn(pos.s), sw: turn(pos.sw), w: turn(pos.w),
+  };
+  if (pos.rotation) turned.rotation = turn(pos.rotation);
+  return turned;
 }
 
-export function handleAt(box, x, y, size = 8) {
+export function handleAt(box: Box, x: number, y: number, size = 8): Handle | null {
   const pos = handlePositions(box);
   for (const name of HANDLES) {
     const [hx, hy] = pos[name];
@@ -138,9 +150,10 @@ export function handleAt(box, x, y, size = 8) {
  * Handle under the pointer, or null. On a box too small to hold its handles, a press inside
  * the box means "move", so small things stay movable; the handles still work from outside.
  */
-export function pickHandle(box, px, py, size = 8, angle = 0, gap = 0) {
-  if (gap > 0) {
-    const [rx, ry] = handlePositions(box, angle, gap).rotation;
+export function pickHandle(box: Box, px: number, py: number, size = 8, angle = 0, gap = 0): Handle | 'rotation' | null {
+  const rotation = gap > 0 ? handlePositions(box, angle, gap).rotation : undefined;
+  if (rotation) {
+    const [rx, ry] = rotation;
     if (Math.hypot(px - rx, py - ry) <= size) return 'rotation';
   }
   const [x, y] = angle ? rotatePoint([px, py], [box.x + box.width / 2, box.y + box.height / 2], -angle) : [px, py];
@@ -150,12 +163,12 @@ export function pickHandle(box, px, py, size = 8, angle = 0, gap = 0) {
   return handleAt(box, x, y, size);
 }
 
-export function move(el, dx, dy) {
+export function move<T extends { x: number; y: number }>(el: T, dx: number, dy: number): T {
   return { ...el, x: el.x + dx, y: el.y + dy };
 }
 
 /** New bounding box after dragging `handle` by dx, dy. Normalized, minimum size 1. */
-export function resizeBox(box, handle, dx, dy) {
+export function resizeBox(box: Box, handle: Handle, dx: number, dy: number): Box {
   let left = box.x, top = box.y, right = box.x + box.width, bottom = box.y + box.height;
   if (handle.includes('w')) left += dx;
   if (handle.includes('e')) right += dx;
@@ -169,7 +182,7 @@ export function resizeBox(box, handle, dx, dy) {
  * Like resizeBox, but corner handles keep the aspect ratio: the side that changed more sets the
  * scale and the opposite corner stays put. Edge handles resize freely.
  */
-export function resizeBoxKeepAspect(box, handle, dx, dy) {
+export function resizeBoxKeepAspect(box: Box, handle: Handle, dx: number, dy: number): Box {
   const free = resizeBox(box, handle, dx, dy);
   if (handle.length !== 2 || box.width <= 0 || box.height <= 0) return free;
   const kw = free.width / box.width, kh = free.height / box.height;
@@ -187,12 +200,12 @@ export function resizeBoxKeepAspect(box, handle, dx, dy) {
 }
 
 /** Fit an element into a new bounding box, scaling points and text. */
-export function fitToBox(el, from, to) {
+export function fitToBox<T extends DrawElement>(el: T, from: Box, to: Box): T {
   const sx = from.width > 0 ? to.width / from.width : 1;
   const sy = from.height > 0 ? to.height / from.height : 1;
   if (hasPoints(el)) {
     // Scale absolute points around the old box origin, then re-base on the first point.
-    const abs = el.points.map(([px, py]) => [
+    const abs = el.points.map(([px, py]): Point => [
       to.x + (el.x + px - from.x) * sx,
       to.y + (el.y + py - from.y) * sy,
     ]);
@@ -201,7 +214,7 @@ export function fitToBox(el, from, to) {
       ...el,
       x: ox,
       y: oy,
-      points: abs.map(([px, py]) => [px - ox, py - oy]),
+      points: abs.map(([px, py]): Point => [px - ox, py - oy]),
       width: from.width > 0 ? to.width : el.width,
       height: from.height > 0 ? to.height : el.height,
     };
@@ -214,18 +227,18 @@ export function fitToBox(el, from, to) {
   return { ...el, x: to.x, y: to.y, width: to.width, height: to.height };
 }
 
-export function resize(el, handle, dx, dy) {
+export function resize<T extends DrawElement>(el: T, handle: Handle, dx: number, dy: number): T {
   const from = bounds(el);
   return fitToBox(el, from, resizeBox(from, handle, dx, dy));
 }
 
-const OPPOSITE = { nw: 'se', n: 's', ne: 'sw', e: 'w', se: 'nw', s: 'n', sw: 'ne', w: 'e' };
+const OPPOSITE: Readonly<Record<Handle, Handle>> = { nw: 'se', n: 's', ne: 'sw', e: 'w', se: 'nw', s: 'n', sw: 'ne', w: 'e' };
 
 /**
  * Resize one element along its own axes: the pointer's move is turned into the element's frame,
  * and the handle opposite the dragged one stays where it is on screen.
  */
-export function resizeRotated(el, handle, dx, dy, keepAspect = false) {
+export function resizeRotated<T extends DrawElement>(el: T, handle: Handle, dx: number, dy: number, keepAspect = false): T {
   const angle = normalizeAngle(el.angle);
   const b0 = bounds(el);
   const [ldx, ldy] = angle ? rotatePoint([dx, dy], [0, 0], -angle) : [dx, dy];
@@ -236,8 +249,8 @@ export function resizeRotated(el, handle, dx, dy, keepAspect = false) {
   const fixed = rotatePoint(anchor, c0, angle);
   // Where the anchor sits on the new box, measured from the new centre, in the element's frame.
   const nb = bounds(fitted);
-  const k = (v, lo, len, olo, olen) => (olen > 0 ? lo + ((v - olo) / olen) * len : lo + len / 2);
-  const newAnchor = [k(anchor[0], nb.x, nb.width, b0.x, b0.width), k(anchor[1], nb.y, nb.height, b0.y, b0.height)];
+  const k = (v: number, lo: number, len: number, olo: number, olen: number) => (olen > 0 ? lo + ((v - olo) / olen) * len : lo + len / 2);
+  const newAnchor: Point = [k(anchor[0], nb.x, nb.width, b0.x, b0.width), k(anchor[1], nb.y, nb.height, b0.y, b0.height)];
   const c1 = centerOf(fitted);
   const [ox, oy] = rotatePoint([c1[0] - newAnchor[0], c1[1] - newAnchor[1]], [0, 0], angle);
   return move(fitted, fixed[0] + ox - c1[0], fixed[1] + oy - c1[1]);
@@ -248,7 +261,7 @@ export function resizeRotated(el, handle, dx, dy, keepAspect = false) {
  * stretch as before; a turned one keeps its angle, its centre moves with the stretch and its sides
  * grow by how much the stretch lengthens its own axes.
  */
-export function scaleInGroup(el, from, to) {
+export function scaleInGroup<T extends DrawElement>(el: T, from: Box, to: Box): T {
   const sx = from.width > 0 ? to.width / from.width : 1;
   const sy = from.height > 0 ? to.height / from.height : 1;
   const b = bounds(el);

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement, createImageElement, sizeFromDrag, bounds } from '../src/core/elements.js';
-import { hitTest, eraserHits, topElementAt, elementsInBox, handleAt, pickHandle, resize, resizeBox, resizeBoxKeepAspect, move, HANDLES } from '../src/core/hit.js';
+import { createElement, createImageElement, sizeFromDrag, bounds } from '../src/core/elements.ts';
+import { hitTest, eraserHits, topElementAt, elementsInBox, handleAt, pickHandle, resize, resizeBox, resizeBoxKeepAspect, move, HANDLES } from '../src/core/hit.ts';
 
 const rect = (o = {}) => ({ ...sizeFromDrag(createElement('rectangle', 0, 0), 100, 100, 200, 160), ...o });
 test('transparent rectangle hits on the edge only', () => {
@@ -102,10 +102,10 @@ test('eraser takes an image only by its edge, other elements as usual', () => {
 });
 
 // ---------- rotated elements ----------
-import { ROTATION_GAP, handlePositions, resizeRotated, scaleInGroup, fitToBox } from '../src/core/hit.js';
-import { rotatePoint, centerOf, outerBounds } from '../src/core/rotate.js';
+import { ROTATION_GAP, handlePositions, resizeRotated, scaleInGroup, fitToBox } from '../src/core/hit.ts';
+import { rotatePoint, centerOf, outerBounds } from '../src/core/rotate.ts';
 
-const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
+const near = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) < eps;
 const R = (o = {}) => ({ ...sizeFromDrag(createElement('rectangle', 0, 0), 0, 0, 100, 40), angle: Math.PI / 2, ...o });
 const B = { x: 0, y: 0, width: 100, height: 40 };
 
@@ -127,7 +127,7 @@ test('box select uses the rotated outline', () => {
 });
 test('rotation handle follows the angle', () => {
   assert.equal(ROTATION_GAP, 20);
-  const [hx, hy] = handlePositions(B, Math.PI / 2, 20).rotation;
+  const [hx, hy] = handlePositions(B, Math.PI / 2, 20).rotation!;
   assert.ok(near(hx, 90) && near(hy, 20), `${hx},${hy}`);
   assert.equal(pickHandle(B, 90, 20, 8, Math.PI / 2, 20), 'rotation');
   assert.equal(pickHandle(B, 50, -20, 8, 0, 20), 'rotation');
