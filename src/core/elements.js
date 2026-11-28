@@ -15,6 +15,17 @@ export const DEFAULT_STYLE = Object.freeze({
 export const SHAPE_TYPES = ['rectangle', 'diamond', 'ellipse'];
 export const LINEAR_TYPES = ['line', 'arrow'];
 export const ELEMENT_TYPES = [...SHAPE_TYPES, ...LINEAR_TYPES, 'freedraw', 'text', 'image'];
+/** Which style-panel fields make sense for which element types. */
+export const STYLE_SECTIONS = Object.freeze({
+  rectangle: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'],
+  diamond: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
+  ellipse: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
+  arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
+  line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
+  freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
+  text: ['strokeColor', 'fontFamily', 'opacity'],
+  image: ['opacity'],
+});
 export const LINE_HEIGHT = 1.25;
 export const DEFAULT_FONT_SIZE = 20;
 const MIN_SIZE = 3;

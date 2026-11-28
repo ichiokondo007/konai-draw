@@ -2,7 +2,7 @@
 import rough from '../node_modules/roughjs/bundled/rough.esm.js';
 import {
   DEFAULT_STYLE, DEFAULT_FONT_SIZE, LINE_HEIGHT, createElement, sizeFromDrag, addPoint, isTooSmall,
-  bounds, unionBounds, measureText, refitTexts, placeText, randomId, randomSeed, createImageElement,
+  bounds, unionBounds, measureText, refitTexts, placeText, randomId, randomSeed, createImageElement, STYLE_SECTIONS,
 } from './core/elements.js';
 import { isImageMime, placementSize, placeImages } from './core/images.js';
 import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
@@ -27,17 +27,6 @@ const TOOL_KEYS = {
   v: 'selection', 1: 'selection', r: 'rectangle', 2: 'rectangle', d: 'diamond', 3: 'diamond',
   o: 'ellipse', 4: 'ellipse', a: 'arrow', 5: 'arrow', l: 'line', 6: 'line',
   p: 'freedraw', 7: 'freedraw', t: 'text', 8: 'text', e: 'eraser', 0: 'eraser',
-};
-/** Which style sections make sense for which element types. */
-const SECTIONS_BY_TYPE = {
-  rectangle: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'],
-  diamond: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
-  ellipse: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
-  arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
-  line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
-  freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
-  text: ['strokeColor', 'fontFamily', 'opacity'],
-  image: ['opacity'],
 };
 
 const $ = (id) => document.getElementById(id);
@@ -189,7 +178,7 @@ function setTool(tool) {
 function styleContext() {
   const sel = selected();
   if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
-  if (SECTIONS_BY_TYPE[state.tool]) return { types: [state.tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
+  if (STYLE_SECTIONS[state.tool]) return { types: [state.tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
   return null;
 }
 
@@ -204,7 +193,7 @@ function updateUi() {
   const context = styleContext();
   panel.hidden = !context;
   if (!context) return;
-  const visible = new Set(context.types.flatMap((t) => SECTIONS_BY_TYPE[t] ?? []));
+  const visible = new Set(context.types.flatMap((t) => STYLE_SECTIONS[t] ?? []));
   // The fill pattern only matters when there is a background colour.
   if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
   for (const section of panel.querySelectorAll('section')) {
