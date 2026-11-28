@@ -120,7 +120,8 @@ npm run dist
 
 - `src/core/*.ts` 画面に依存しないロジック（要素、当たり判定、回転、重なり順、履歴、ファイル形式、表示変換、画像、クリップボード、フォント）と型（`src/core/types.ts`）。`tests/` で検証します。
 - `src/render.ts` rough.js を使った描画。
-- `src/app.ts` ツールと画面の配線。
+- `src/app.ts` 入口。エディタを作り、各モジュールを組み込み、起動処理をします。
+- `src/editor/*.ts` エディタ本体。`src/editor/editor.ts` が状態と共通の操作を持ち、ほかのモジュール（`panel.ts`、`text.ts`、`pointer.ts`、`commands.ts`、`files.ts`、`images.ts`、`contextMenu.ts`、`keyboard.ts`、`tooltips.ts`）がスタイルパネル、文字入力、ポインタ、コマンド、ファイル、画像とクリップボード、右クリックメニュー、キー操作、ツールチップを受け持ちます。
 - `src/contextMenu.ts`, `src/imageStore.ts`, `src/importImage.ts` 右クリックメニュー、画像データの保持、画像の取り込み。
 - `src/konai-api.ts` 画面に渡す `window.konai` の型。
 - `src/main/main.ts`, `src/main/preload.ts` Electron のウィンドウ、メニュー、ファイル操作。
