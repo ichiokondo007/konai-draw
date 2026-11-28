@@ -152,17 +152,18 @@ export function measureText(el, measure) {
 }
 
 /**
- * Re-measure every text; boxes off by half a pixel or more get the measured size.
+ * Re-measure every text; boxes off by half a pixel or more get the measured size. `adjust(before, after)`
+ * may move the resized text (a turned text keeps its turned corner).
  * Returns the new list, or null when nothing changed.
  */
-export function refitTexts(elements, measure) {
+export function refitTexts(elements, measure, adjust = (before, after) => after) {
   let changed = false;
   const next = elements.map((el) => {
     if (el.type !== 'text') return el;
     const size = measureText(el, measure);
     if (Math.abs(size.width - el.width) < 0.5 && Math.abs(size.height - el.height) < 0.5) return el;
     changed = true;
-    return { ...el, ...size };
+    return adjust(el, { ...el, ...size });
   });
   return changed ? next : null;
 }

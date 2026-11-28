@@ -77,3 +77,15 @@ export function selectionFrame(selected) {
   if (selected.length === 1) return { box: bounds(selected[0]), angle: normalizeAngle(selected[0].angle) };
   return { box: unionOuterBounds(selected), angle: 0 };
 }
+
+/**
+ * `after` (the same element with a new size) moved so its turned top-left corner stays where
+ * `before` had it; the same object when the element is not turned.
+ */
+export function keepTurnedCorner(before, after) {
+  const angle = normalizeAngle(after.angle);
+  if (!angle) return after;
+  const [bx, by] = rotatePoint([before.x, before.y], centerOf(before), angle);
+  const [ax, ay] = rotatePoint([after.x, after.y], centerOf(after), angle);
+  return { ...after, x: after.x + bx - ax, y: after.y + by - ay };
+}

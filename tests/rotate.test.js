@@ -81,3 +81,23 @@ test('selection frame', () => {
   assert.equal(selectionFrame([]), null);
   assert.equal(unionOuterBounds([]), null);
 });
+test('a turned text that grows keeps its turned top-left corner', async () => {
+  const { keepTurnedCorner } = await import('../src/core/rotate.js');
+  const before = { ...createElement('text', 10, 20), text: 'ab', width: 100, height: 25, angle: Math.PI / 6 };
+  const after = keepTurnedCorner(before, { ...before, width: 150 });
+  const corner = (e) => rotatePoint([e.x, e.y], centerOf(e), e.angle);
+  const [a, b] = [corner(before), corner(after)];
+  assert.ok(near(a[0], b[0]) && near(a[1], b[1]), `${a} ${b}`);
+  assert.equal(after.width, 150);
+  const flat = { ...before, angle: 0 };
+  const grown = { ...flat, width: 150 };
+  assert.equal(keepTurnedCorner(flat, grown), grown);
+});
+test('refitTexts can keep turned corners', async () => {
+  const { refitTexts } = await import('../src/core/elements.js');
+  const { keepTurnedCorner } = await import('../src/core/rotate.js');
+  const t = { ...createElement('text', 10, 20), text: 'ab', width: 100, height: 25, angle: Math.PI / 6 };
+  const [r] = refitTexts([t], () => 150, keepTurnedCorner);
+  const corner = (e) => rotatePoint([e.x, e.y], centerOf(e), e.angle);
+  assert.ok(near(corner(r)[0], corner(t)[0]) && near(corner(r)[1], corner(t)[1]));
+});

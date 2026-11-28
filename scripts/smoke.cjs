@@ -674,6 +674,9 @@ app.whenReady().then(async () => {
   await js(`(() => { const t = document.getElementById('text-editor'); t.value = 'かたむき！'; t.dispatchEvent(new Event('input')); })()`);
   await key('Escape'); await sleep(300);
   const TT2 = await get(TT.id);
+  const corner = (e) => { const c = [e.x + e.width / 2, e.y + e.height / 2], d = [e.x - c[0], e.y - c[1]], a = e.angle; return [c[0] + d[0] * Math.cos(a) - d[1] * Math.sin(a), c[1] + d[0] * Math.sin(a) + d[1] * Math.cos(a)]; };
+  const TTb = { ...TT, angle: Math.PI / 6 };
+  check('a turned text stays put when it grows', TT2.width > TT.width + 5 && Math.hypot(corner(TT2)[0] - corner(TTb)[0], corner(TT2)[1] - corner(TTb)[1]) <= 1, `${corner(TTb)} → ${corner(TT2)}`);
   check('editing a rotated text keeps its angle', !!tf && tf.includes('rotate(') && TT2.text === 'かたむき！' && near(TT2.angle, Math.PI / 6, 1e-9), `${tf} ${TT2.text} ${TT2.angle}`);
   // PNG export covers the turned corners.
   wc.send('menu', 'new'); await sleep(400); await key('Escape');

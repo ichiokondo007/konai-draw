@@ -7,7 +7,7 @@ import {
 import { isImageMime, placementSize, placeImages } from './core/images.js';
 import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, handlePositions, ROTATION_GAP, resizeRotated, scaleInGroup } from './core/hit.js';
-import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, unionOuterBounds } from './core/rotate.js';
+import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, unionOuterBounds, keepTurnedCorner } from './core/rotate.js';
 import { createHistory } from './core/history.js';
 import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from './core/order.js';
 import { createContextMenu } from './contextMenu.js';
@@ -254,7 +254,7 @@ function applyFont(fontId) {
   const next = state.elements.map((el) => {
     if (!state.selectedIds.has(el.id) || el.type !== 'text') return el;
     const withFont = { ...el, fontFamily: fontId };
-    const sized = { ...withFont, ...measureText(withFont, measure) };
+    const sized = keepTurnedCorner(el, { ...withFont, ...measureText(withFont, measure) });
     changed.push(sized);
     return sized;
   });
@@ -327,9 +327,9 @@ function fixTextSizes() {
   if (action) return;
   // The screen and the recorded state are fixed separately, so a change not yet recorded
   // (a slider preview, a nudge) never slips into the undo history.
-  const recorded = refitTexts(history.current(), measure);
+  const recorded = refitTexts(history.current(), measure, keepTurnedCorner);
   if (recorded) history.amend(recorded);
-  const shown = refitTexts(state.elements, measure);
+  const shown = refitTexts(state.elements, measure, keepTurnedCorner);
   if (!shown) return;
   setElements(shown);
   scheduleAutosave();
@@ -390,7 +390,7 @@ function finishEditing() {
   } else {
     const base = existing ?? { ...createElement('text', target.x, target.y, target.style), fontSize: target.fontSize, fontFamily: target.fontFamily };
     const el = { ...base, text };
-    const sized = { ...el, ...measureText(el, measure) };
+    const sized = keepTurnedCorner(base, { ...el, ...measureText(el, measure) });
     refitText([sized]);
     setElements(existing ? state.elements.map((e) => (e.id === existing.id ? sized : e)) : [...state.elements, sized]);
     if (!existing && state.tool === 'text') {
@@ -691,7 +691,7 @@ function pasteStyle() {
     if (!state.selectedIds.has(el.id)) return el;
     let styled = applyStyleTo(el, state.copiedStyle);
     if (styled === el) return el;
-    if (styled.type === 'text' && styled.fontFamily !== el.fontFamily) styled = { ...styled, ...measureText(styled, measure) };
+    if (styled.type === 'text' && styled.fontFamily !== el.fontFamily) styled = keepTurnedCorner(el, { ...styled, ...measureText(styled, measure) });
     changed.push(styled);
     return styled;
   });
