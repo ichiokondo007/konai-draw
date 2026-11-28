@@ -82,7 +82,9 @@
           150,
           40
         ]
-      ]
+      ],
+      "startBinding": null,
+      "endBinding": null
     },
     {
       "id": "arrow-1",
@@ -115,7 +117,9 @@
           40
         ]
       ],
-      "endArrowhead": "arrow"
+      "endArrowhead": "arrow",
+      "startBinding": null,
+      "endBinding": null
     },
     {
       "id": "arrow-2",
@@ -144,7 +148,9 @@
           0
         ]
       ],
-      "endArrowhead": null
+      "endArrowhead": null,
+      "startBinding": null,
+      "endBinding": null
     },
     {
       "id": "freedraw-1",
@@ -288,6 +294,41 @@
       "roughness": 1,
       "rounded": true,
       "opacity": 100
+    },
+    {
+      "id": "connector-1",
+      "type": "arrow",
+      "x": 78,
+      "y": 424,
+      "width": 112,
+      "height": 0.5,
+      "angle": 0,
+      "seed": 113,
+      "strokeColor": "#495057",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          112,
+          0.5
+        ]
+      ],
+      "endArrowhead": "arrow",
+      "startBinding": {
+        "elementId": "image-1"
+      },
+      "endBinding": {
+        "elementId": "rotated-1"
+      }
     }
   ],
   "appState": {
