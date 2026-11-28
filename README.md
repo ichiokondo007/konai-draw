@@ -9,7 +9,9 @@ npm install
 npm start
 ```
 
-Node.js 20 以上が必要です。テストは `npm test` で実行します。
+Node.js 22.18 以上が必要です。`npm start` は先にビルド（`npm run build`、`out/` に出力）してから起動します。
+
+テストは `npm test` で実行します。型の検査（`npm run typecheck`）が通ってからユニットテストを動かします。型の検査だけをするときは `npm run typecheck` です。
 
 ## パッケージを作る
 
@@ -27,7 +29,7 @@ npm run dist
 ### Windows
 
 - **Windows 側の** PowerShell で、Windows のフォルダ（例 `C:\dev`）に clone してください。WSL の中で `npm run dist` すると、Linux 用ができます。
-- Windows 用の Node.js 20 以上と、Git for Windows が必要です。
+- Windows 用の Node.js 22.18 以上と、Git for Windows が必要です。
 - PowerShell で `npm` が「このシステムではスクリプトの実行が無効になっている」と止まるときは、`npm.cmd ci` / `npm.cmd run dist` のように `npm.cmd` で実行するか、一度だけ `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` を実行してください。
 - ビルドの途中で「Cannot create symbolic link」と出て止まるときは、Windows の設定で「開発者モード」をオンにするか、PowerShell を管理者として開いてやり直してください。
 - できるもの：
@@ -114,11 +116,19 @@ npm run dist
 
 ## 構成
 
-- `src/core/` 画面に依存しないロジック（要素、当たり判定、履歴、ファイル形式、表示変換）。`tests/` で検証します。
-- `src/render.js` rough.js を使った描画。
-- `src/app.js` ツールと画面の配線。
-- `main.cjs`, `preload.cjs` Electron のウィンドウ、メニュー、ファイル操作。
+ソースは TypeScript です。`npm run build` で esbuild がまとめ、`out/` に出力します（Git には入れません）。型の検査は `tsc` で行います（`npm run typecheck`）。
+
+- `src/core/*.ts` 画面に依存しないロジック（要素、当たり判定、回転、重なり順、履歴、ファイル形式、表示変換、画像、クリップボード、フォント）と型（`src/core/types.ts`）。`tests/` で検証します。
+- `src/render.ts` rough.js を使った描画。
+- `src/app.ts` ツールと画面の配線。
+- `src/contextMenu.ts`, `src/imageStore.ts`, `src/importImage.ts` 右クリックメニュー、画像データの保持、画像の取り込み。
+- `src/konai-api.ts` 画面に渡す `window.konai` の型。
+- `src/main/main.ts`, `src/main/preload.ts` Electron のウィンドウ、メニュー、ファイル操作。
+- `src/index.html`, `src/style.css` 画面。
+- `scripts/build.mjs` ビルド。`out/app.js`、`out/main.cjs`、`out/preload.cjs` を作ります。
+- `tests/*.test.ts` ユニットテスト。Node.js が `.ts` をそのまま実行します。
 - `scripts/smoke.cjs` 実際のアプリを起動して操作を確かめる確認テスト（`npm run smoke`）。
+- `scripts/check-package.mjs` できたパッケージの確認（`npm run check-package`）。
 
 ## ライセンス
 

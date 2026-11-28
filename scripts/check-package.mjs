@@ -1,7 +1,7 @@
 // Checks the packaged Linux app in dist/: what went into it, and that it starts with its fonts.
 // The app runs headless with a throwaway config folder, so it never appears on the desktop
 // and never touches the owner's ~/.config/konai-draw.
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,11 +25,18 @@ if (!existsSync(ASAR) || !existsSync(BINARY)) {
 }
 
 // ---- what is in the package ----
+// The package is compared with the working tree below, and out/ is part of it: build out/ from the
+// current sources first, so a package made before a source change cannot match a stale out/.
+const built = spawnSync(process.execPath, [join(ROOT, 'scripts', 'build.mjs')], { cwd: ROOT, stdio: 'inherit' });
+if (built.status !== 0) {
+  console.log('FAIL npm run build が失敗しました');
+  process.exit(1);
+}
 const { listPackage, extractFile, statFile } = await import('@electron/asar');
 const entries = listPackage(ASAR).map((p) => p.replaceAll('\\', '/'));
 
 // A package built from older sources would pass every other check, so compare the app's own
-// files with the working tree first. (package.json is rewritten by the builder.)
+// files (out/ and the page's files in src/) with the working tree first. (package.json is rewritten by the builder.)
 const own = entries.filter((p) => !p.startsWith('/node_modules') && p !== '/package.json' && !statFile(ASAR, p.slice(1)).files);
 const stale = own.filter((p) => {
   const local = join(ROOT, p.slice(1));
@@ -41,7 +48,11 @@ if (stale.length) {
 }
 check('package is built from the current sources', own.length > 0, `${own.length} files compared`);
 const has = (p) => entries.includes(p);
-const required = ['/main.cjs', '/preload.cjs', '/src/index.html', '/src/app.js', '/src/assets/kd-draw.png', '/LICENSE', '/THIRD_PARTY_LICENSES.md', '/node_modules/roughjs/bundled/rough.esm.js'];
+const required = [
+  '/out/main.cjs', '/out/preload.cjs', '/out/app.js',
+  '/src/index.html', '/src/style.css', '/src/assets/kd-draw.png',
+  '/LICENSE', '/THIRD_PARTY_LICENSES.md', '/node_modules/roughjs/bundled/rough.esm.js',
+];
 const missing = required.filter((p) => !has(p));
 check('package contains the app', missing.length === 0, missing.join(', '));
 const fontGaps = FONTS.flatMap(([name]) => {
@@ -51,8 +62,11 @@ const fontGaps = FONTS.flatMap(([name]) => {
   return gaps;
 });
 check('package contains the fonts and their licenses', fontGaps.length === 0, fontGaps.join(', '));
-const extra = entries.filter((p) => ['/tests/', '/scripts/', '/docs/', '/.superpowers/'].some((d) => p === d.slice(0, -1) || p.startsWith(d)));
-check('package leaves out tests, scripts and docs', extra.length === 0, extra.slice(0, 5).join(', '));
+// The TypeScript sources are bundled into out/, so none of the app's own .ts files belongs in the package
+// (dependencies may ship their own .d.ts files; those are theirs).
+const extra = entries.filter((p) => ['/tests/', '/scripts/', '/docs/', '/.superpowers/'].some((d) => p === d.slice(0, -1) || p.startsWith(d))
+  || (p.endsWith('.ts') && !p.startsWith('/node_modules/')));
+check('package leaves out TypeScript sources, tests, scripts and docs', extra.length === 0, extra.slice(0, 5).join(', '));
 
 // ---- the packaged app, started headless ----
 /** Names and times of the owner's own konai-draw files; must be the same after the run. */

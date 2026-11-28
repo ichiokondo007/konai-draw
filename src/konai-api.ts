@@ -1,0 +1,68 @@
+// What the preload script gives the page as `window.konai`. Types only, no code; shared by the page and the preload.
+import type { ElementStyle, FileEntry } from './core/types.ts';
+
+/** A drawing file the user picked. */
+export interface OpenedFile {
+  path: string;
+  text: string;
+}
+
+/** One picture file the user picked. */
+export interface PickedImage {
+  name: string;
+  mimeType: string;
+  bytes: Uint8Array<ArrayBuffer>;
+}
+
+/** The pictures the user picked, and the names of those too large to take in. */
+export interface PickedImages {
+  items: PickedImage[];
+  tooLarge: string[];
+}
+
+/** What to do with unsaved work. */
+export type DiscardChoice = 'save' | 'discard' | 'cancel';
+
+/** The page's own clipboard events the main process can raise. */
+export type EditCommand = 'copy' | 'cut' | 'paste';
+
+/** The preferences the page saves. */
+export interface SavedPrefs {
+  currentStyle: ElementStyle;
+  currentFont: string;
+}
+
+export interface KonaiApi {
+  /** Resolves to null when nothing was opened. */
+  openFile(): Promise<OpenedFile | null>;
+  /** Pick pictures. Resolves to null when nothing was picked. */
+  openImages(): Promise<PickedImages | null>;
+  /** Save to `path` when it is one the user chose before, else ask. Resolves to the path written, or null. */
+  saveFile(text: string, path?: string | null): Promise<string | null>;
+  /** Resolves to the path written, or null. */
+  exportPng(dataUrl: string): Promise<string | null>;
+  autosave(text: string): Promise<void>;
+  /** Store one picture for the autosave; written once per fileId. */
+  autosaveImage(fileId: string, entry: FileEntry): Promise<void>;
+  /** The autosaved drawing, or null when there is none. */
+  loadAutosave(): Promise<string | null>;
+  /** Whatever the preferences file holds (an empty object when it is missing or damaged); check before use. */
+  loadPrefs(): Promise<Record<string, unknown>>;
+  savePrefs(prefs: SavedPrefs): Promise<void>;
+  /** Raise the page's own copy, cut or paste event, as the keyboard would. */
+  editCommand(name: EditCommand): void;
+  /** `action` is the name of a menu item (new, open, save, ...). */
+  onMenu(callback: (action: string) => void): void;
+  setTitle(text: string): void;
+  /** Ask what to do with unsaved work. */
+  confirmDiscard(): Promise<DiscardChoice>;
+  /** Register the function that saves everything before the window closes. */
+  onFlush(callback: () => Promise<void> | void): void;
+}
+
+declare global {
+  interface Window {
+    /** Missing when the page runs without the preload (e.g. opened in a browser). */
+    konai?: KonaiApi;
+  }
+}

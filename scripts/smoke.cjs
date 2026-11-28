@@ -17,7 +17,7 @@ dialog.showMessageBox = async () => { asked++; return { response: msgResponse };
 let nextOpen = null, nextSave = null;
 dialog.showOpenDialog = async () => nextOpen ?? { canceled: true, filePaths: [] };
 dialog.showSaveDialog = async () => nextSave ?? { canceled: true };
-require('../main.cjs');
+require('../out/main.cjs');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const failures = [];

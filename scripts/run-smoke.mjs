@@ -5,6 +5,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
+// The page loads out/app.js, so build it first: a stale bundle must not pass the smoke test.
+const built = spawnSync(process.execPath, ['scripts/build.mjs'], { stdio: 'inherit' });
+if (built.status !== 0) process.exit(1);
+
 const electron = createRequire(import.meta.url)('electron');
 const profile = mkdtempSync(join(tmpdir(), 'konai-smoke-'));
 let failed = false;

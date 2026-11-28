@@ -1,19 +1,20 @@
 # konai-draw アーキテクチャ設計書
 
 - 対象バージョン：0.1.0
-- 作成日：2026-11-27
-- 対象ブランチ：`feature/draw-commonWork`
+- 作成日：2026-11-27（2026-11-29 に TypeScript への移行に合わせて更新）
+- 対象ブランチ：`feat/typescript`（2026-11-29 時点の構成）
 
 ## 1. 概要
 
 konai-draw は、手書き風の見た目で図やメモを描けるデスクトップアプリです。サーバーもアカウントも使わず、すべてをローカルで処理します。
 
-設計方針は次の4つです。
+設計方針は次の5つです。
 
 1. **ローカルで完結する**：通信は行わず、データは利用者のファイルとアプリのユーザーデータ領域だけに置く。
-2. **依存を減らす**：実行時の依存は rough.js だけ。フレームワークもビルド工程も使わない。
+2. **依存を減らす**：実行時の依存は rough.js と手書き風フォント3つだけ。フレームワークは使わず、ビルドは esbuild で1つにまとめるだけにする。
 3. **ロジックと画面を分ける**：DOM に依存しない純粋なロジックを `src/core/` に集め、Node.js だけでテストできるようにする。
-4. **安全な既定値を使う**：Electron の sandbox と contextIsolation を有効にし、画面側に渡す API を最小限にする。
+4. **型をコンパイラに確かめさせる**：TypeScript（`strict`）で書き、要素は `type` で見分ける共用体で表す。外から来るデータ（ファイル、IPC、クリップボード）は `unknown` で受けて検査関数で絞る。
+5. **安全な既定値を使う**：Electron の sandbox と contextIsolation を有効にし、画面側に渡す API を最小限にする。
 
 ## 2. 技術スタック
 
@@ -23,8 +24,9 @@ konai-draw は、手書き風の見た目で図やメモを描けるデスクト
 |---|---|
 | アプリ種別 | デスクトップアプリ |
 | 実行環境 | Electron（Chromium ＋ Node.js） |
-| 言語 | JavaScript（ES2022 以降）。TypeScript は使っていない |
-| ビルド・バンドラ | なし（ソースをそのまま読み込む） |
+| 言語 | TypeScript（`strict`、`erasableSyntaxOnly`）。確認用スクリプト（`scripts/`）だけは JavaScript |
+| ビルド・バンドラ | esbuild（`scripts/build.mjs`）。`out/app.js`、`out/main.cjs`、`out/preload.cjs` を作る。`out/` は Git に入れない |
+| 型の検査 | `tsc --noEmit`（`npm run typecheck`）。設定は `tsconfig.json`（core とテスト）、`tsconfig.renderer.json`（画面側、DOM あり）、`tsconfig.main.json`（メインプロセス側、DOM なし）の3つ |
 | パッケージ管理 | npm（`package-lock.json`） |
 | ライセンス | MIT |
 
@@ -32,29 +34,33 @@ konai-draw は、手書き風の見た目で図やメモを描けるデスクト
 
 | 区分 | 技術 | バージョン | 用途 |
 |---|---|---|---|
-| ランタイム | Node.js | 20 以上（開発環境は 22.21.1） | 開発ツールとテストの実行 |
+| ランタイム | Node.js | 22.18 以上（`engines`。開発環境は 22.21.1） | ビルド、型の検査、テストの実行。`.ts` をそのまま実行できる版が必要 |
 | デスクトップ基盤 | Electron | ^45.0.0（インストール済みは 45.5.0） | ウィンドウ、メニュー、ダイアログ、ファイル入出力 |
-| 描画ライブラリ | rough.js | ^4.6.6 | 手書き風の線と塗り |
+| 描画ライブラリ | rough.js | ^4.6.6 | 手書き風の線と塗り。`out/app.js` に含めてまとめる |
+| フォント | @fontsource/yusei-magic、@fontsource/yomogi、@fontsource/zen-kurenaido | ^5.3.0、^5.3.0、^5.3.1 | 文字の手書き風フォント。`src/index.html` が `node_modules/@fontsource/…` の CSS を読む |
+| 開発用 | typescript、esbuild、@types/node、electron-builder、@electron/asar | ^7.0.2、^0.28.2、^22.20.7、^26.18.0、^4.3.4 | 型の検査、ビルド、パッケージ作成と確認 |
 
-rough.js が内部で使うパッケージは hachure-fill、path-data-parser、points-on-curve、points-on-path です。
+rough.js が内部で使うパッケージは hachure-fill、path-data-parser、points-on-curve、points-on-path です。rough.js は `out/app.js` に含まれるので実行時に `node_modules/roughjs` は読みませんが、パッケージ確認で使うため `dependencies` に残しています。
 
 ### 2.3 フロントエンド
 
 | 項目 | 内容 |
 |---|---|
-| UI フレームワーク | なし（Vanilla JS で DOM を直接操作） |
+| UI フレームワーク | なし（TypeScript で DOM を直接操作） |
 | 描画 | HTML5 Canvas 2D API ＋ rough.js |
 | スタイル | 素の CSS（`src/style.css`） |
 | アイコン | HTML に直接書いた SVG |
 | 文字入力 | キャンバスの上に重ねた `<textarea>` |
-| フォント | システムの手書き風フォント（Comic Sans MS、Chalkboard SE、Segoe Print、Comic Neue、cursive） |
+| フォント | 同梱の手書き風日本語フォント Yusei Magic（既定）・Yomogi・Zen Kurenaido（`src/core/fonts.ts`） |
 
 ### 2.4 テスト
 
 | 種類 | 技術 | コマンド |
 |---|---|---|
-| ユニットテスト | Node.js 組み込みのテストランナー（`node:test`、`node:assert/strict`） | `npm test` |
+| 型の検査 | `tsc --noEmit`（3つの設定） | `npm run typecheck`（`npm test` の最初にも実行） |
+| ユニットテスト | Node.js 組み込みのテストランナー（`node:test`、`node:assert/strict`）。`.ts` をそのまま実行 | `npm test` |
 | スモークテスト（E2E） | Electron をヘッドレスで実行（`--ozone-platform=headless`） | `npm run smoke` |
+| パッケージ確認 | `dist/linux-unpacked` の中身と、ヘッドレスでの起動・フォントの読み込み | `npm run check-package` |
 
 Lint、フォーマッタ、CI はまだ用意していません。
 
@@ -65,20 +71,24 @@ Lint、フォーマッタ、CI はまだ用意していません。
 ```mermaid
 flowchart LR
   subgraph Main["Main プロセス（Node.js）"]
-    M[main.cjs<br/>ウィンドウ・メニュー・IPC]
+    M[src/main/main.ts → out/main.cjs<br/>ウィンドウ・メニュー・IPC]
     FS[(ファイルシステム)]
     M --> FS
   end
   subgraph Renderer["Renderer プロセス（Chromium, sandbox）"]
-    P[preload.cjs<br/>window.konai]
-    A[app.js<br/>状態・ツール・UI]
-    R[render.js<br/>描画]
-    C[core/*<br/>純粋ロジック]
-    RJ[rough.js]
+    P[src/main/preload.ts → out/preload.cjs<br/>window.konai]
+    subgraph Bundle["out/app.js（esbuild で1つにまとめる）"]
+      A[app.ts<br/>状態・ツール・UI]
+      R[render.ts<br/>描画]
+      U[contextMenu.ts・imageStore.ts・importImage.ts]
+      C[core/*.ts<br/>純粋ロジック]
+      RJ[rough.js]
+    end
     A --> R
+    A --> U
     A --> C
     R --> C
-    R --> RJ
+    A --> RJ
     A --> P
   end
   P <-- IPC --> M
@@ -86,60 +96,79 @@ flowchart LR
 
 ### 3.2 ファイル構成と責務
 
-| 層 | ファイル | 形式 | 責務 |
+| 層 | ファイル | 出力 | 責務 |
 |---|---|---|---|
-| Main | `main.cjs` | CommonJS | ウィンドウ生成、メニュー、ファイルダイアログ、ファイルの読み書き、閉じる前の保存 |
-| Preload | `preload.cjs` | CommonJS | `contextBridge` で `window.konai` API を公開する |
-| UI | `src/app.js` | ES Modules | アプリの状態、ツール、ポインタ・キーボード操作、スタイルパネル、自動保存のタイミング |
-| 描画 | `src/render.js` | ES Modules | シーン、選択枠、ハンドルの描画。アプリの状態は持たない |
-| コア | `src/core/elements.js` | ES Modules | 要素モデル（生成、ドラッグでのサイズ決定、外接矩形、文字の配置） |
-| コア | `src/core/hit.js` | ES Modules | 当たり判定、範囲選択、ハンドル、移動、リサイズ |
-| コア | `src/core/history.js` | ES Modules | 元に戻す・やり直し（スナップショット方式） |
-| コア | `src/core/scene.js` | ES Modules | ファイル形式の書き出し（serialize）と読み込み・検証（parse） |
-| コア | `src/core/view.js` | ES Modules | 表示変換（ズーム、スクロール、座標変換） |
-| 画面 | `src/index.html`、`src/style.css` | — | ツールバー、スタイルパネル、キャンバス |
+| Main | `src/main/main.ts` | `out/main.cjs`（CommonJS） | ウィンドウ生成、メニュー、ファイル・画像のダイアログ、ファイルの読み書き、自動保存、閉じる前の保存 |
+| Preload | `src/main/preload.ts` | `out/preload.cjs`（CommonJS） | `contextBridge` で `window.konai` API を公開する |
+| 型（IPC） | `src/konai-api.ts` | —（型だけ） | `window.konai` の型。画面側と preload の両方で使う |
+| UI | `src/app.ts` | `out/app.js`（ES Module） | アプリの状態、ツール、ポインタ・キーボード操作、スタイルパネル、クリップボード、自動保存のタイミング |
+| UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー |
+| UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
+| UI | `src/importImage.ts` | `out/app.js` に含む | 画像のバイト列を検査し、大きすぎれば縮め、内容から ID を付けて取り込む |
+| 描画 | `src/render.ts` | `out/app.js` に含む | シーン、選択枠、ハンドルの描画。アプリの状態は持たない |
+| コア | `src/core/types.ts` | —（型だけ） | 要素（`type` で見分ける共用体）、スタイル、ファイル、`appState`、表示変換の型 |
+| コア | `src/core/elements.ts` | `out/app.js` に含む | 要素モデル（生成、ドラッグでのサイズ決定、外接矩形、文字の配置） |
+| コア | `src/core/hit.ts` | `out/app.js` に含む | 当たり判定、範囲選択、ハンドル、移動、リサイズ |
+| コア | `src/core/rotate.ts` | `out/app.js` に含む | 回転の幾何（回した外接矩形、角度のスナップ、まとめて回す） |
+| コア | `src/core/order.ts` | `out/app.js` に含む | 重なり順（最前面・最背面・ひとつ前・ひとつ後ろ） |
+| コア | `src/core/history.ts` | `out/app.js` に含む | 元に戻す・やり直し（スナップショット方式） |
+| コア | `src/core/scene.ts` | `out/app.js` に含む | ファイル形式の書き出し（serialize）と読み込み・検証（parse） |
+| コア | `src/core/view.ts` | `out/app.js` に含む | 表示変換（ズーム、スクロール、座標変換） |
+| コア | `src/core/images.ts` | `out/app.js` に含む | 画像の種類、大きさ、配置、内容からの ID |
+| コア | `src/core/clipboard.ts` | `out/app.js` に含む | コピーした図形のクリップボード用テキスト、スタイルのコピー |
+| コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧と CSS のフォント指定 |
+| コア | `src/core/cursors.ts` | `out/app.js` に含む | ツールごとのキャンバスのカーソル |
+| コア | `src/core/tooltip.ts` | `out/app.js` に含む | ページ内ツールチップの置き場所 |
+| 画面 | `src/index.html`、`src/style.css` | —（そのまま） | ツールバー、スタイルパネル、キャンバス。`index.html` は `../out/app.js` を読む |
+| ビルド | `scripts/build.mjs` | — | esbuild で `out/` の3つを作る |
 
 ### 3.3 モジュールの依存関係
 
 ```mermaid
 flowchart TD
-  app[app.js] --> render[render.js]
-  app --> elements[core/elements.js]
-  app --> hit[core/hit.js]
-  app --> history[core/history.js]
-  app --> scene[core/scene.js]
-  app --> view[core/view.js]
+  app[app.ts] --> render[render.ts]
+  app --> menu[contextMenu.ts]
+  app --> store[imageStore.ts]
+  app --> imp[importImage.ts]
+  app --> api[konai-api.ts]
+  app --> core[core/*.ts]
   app --> rough[rough.js]
-  render --> elements
-  render --> hit
-  hit --> elements
-  scene --> elements
-  scene --> view
+  render --> elements[core/elements.ts]
+  render --> hit[core/hit.ts]
+  render --> rotate[core/rotate.ts]
+  render --> fonts[core/fonts.ts]
+  imp --> images[core/images.ts]
+  preload[main/preload.ts] --> api
+  main[main/main.ts] --> api
 ```
+
+`core/` の中では、`hit`・`rotate` が `elements` を、`scene` が `elements`・`view`・`images`・`fonts` を、`clipboard` が `elements`・`rotate`・`hit`・`scene`・`images` を使います。型はどれも `core/types.ts` から読みます。
 
 依存の向きのルールは次のとおりです。
 
 - `core/` は DOM、Electron、rough.js のどれにも依存しない。
-- `render.js` は Canvas のコンテキストを受け取って描くだけで、アプリの状態を持たない。
-- アプリの状態を書き換えるのは `app.js` だけ。
+- `render.ts` は Canvas のコンテキストを受け取って描くだけで、アプリの状態を持たない。
+- アプリの状態を書き換えるのは `app.ts` だけ。
+- import は `.ts` の拡張子付きで書く（esbuild と Node.js の両方がそのまま読める）。
 
 ## 4. データモデル
 
 ### 4.1 要素
 
-要素の型は `rectangle`、`diamond`、`ellipse`、`line`、`arrow`、`freedraw`、`text` の7種類です。
+要素の型は `rectangle`、`diamond`、`ellipse`、`line`、`arrow`、`freedraw`、`text`、`image` の8種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
 
 | 区分 | 主なフィールド |
 |---|---|
 | 共通 | `id`、`type`、`x`、`y`、`width`、`height`、`angle`、`seed` |
 | スタイル | `strokeColor`、`backgroundColor`、`fillStyle`（hachure / cross-hatch / solid）、`strokeWidth`、`strokeStyle`（solid / dashed / dotted）、`roughness`、`rounded`、`opacity` |
 | 線・矢印・ペン | `points`（要素の原点からの相対座標）。矢印は `endArrowhead` も持つ |
-| 文字 | `text`、`fontSize`、`textAlign` |
+| 文字 | `text`、`fontSize`、`textAlign`、`fontFamily`（`yusei-magic` / `yomogi` / `zen-kurenaido`） |
+| 画像 | `fileId`（ファイルの `files` のキー） |
 
 - `seed` は rough.js の揺れを決める乱数の種です。同じ値なら何度描いても同じ線になります。
 - 要素は**書き換えず、新しいオブジェクトに置き換えます**。描画キャッシュ（`WeakMap`）はこの前提で動きます。
 
-### 4.2 アプリの状態（`app.js`）
+### 4.2 アプリの状態（`app.ts`）
 
 | フィールド | 内容 |
 |---|---|
@@ -149,19 +178,26 @@ flowchart TD
 | `view` | `zoom`、`scrollX`、`scrollY` |
 | `background` | キャンバスの背景色 |
 | `currentStyle` | 次に描く図形のスタイル |
+| `currentFont` | 次に書く文字のフォント |
 | `filePath` | 開いているファイルのパス |
 | `dirty` | 保存していない変更があるか |
+| `copiedStyle` | 「スタイルのコピー」で取ったスタイル（その起動の間だけ） |
+
+画像のデータは状態とは別の `imageStore` に置き、履歴には入れません。
 
 ### 4.3 ファイル形式（`.konai`）
 
 ```json
 {
   "type": "konai-draw",
-  "version": 1,
+  "version": 2,
   "elements": [ … ],
-  "appState": { "viewBackgroundColor": "#ffffff", "zoom": 1, "scrollX": 0, "scrollY": 0 }
+  "appState": { "viewBackgroundColor": "#ffffff", "zoom": 1, "scrollX": 0, "scrollY": 0 },
+  "files": { "<fileId>": { "mimeType": "image/png", "dataURL": "data:image/png;base64,…" } }
 }
 ```
+
+version 1（`files` なし）もそのまま読めます。
 
 `parse` は次のように壊れた入力に強く作ってあります。
 
@@ -175,6 +211,7 @@ flowchart TD
 |---|---|---|
 | 作品ファイル | ユーザーが選んだパス | ダイアログで選んだパスにだけ書く |
 | 自動保存 | `userData/autosave.konai` | 一時ファイルに書いてから rename する（途中で落ちても壊れない） |
+| 自動保存の画像 | `userData/autosave-images/` | 画像1つにつき1ファイル、一度だけ書く。使わなくなったものは読み込み時に消す |
 | 設定 | `userData/prefs.json` | うまくいかなくても無視する |
 
 ## 5. 主な処理の流れ
@@ -200,9 +237,9 @@ scene  = screen / zoom - scroll
 ```mermaid
 sequenceDiagram
   participant U as 利用者
-  participant A as app.js
+  participant A as app.ts
   participant H as history
-  participant M as main.cjs
+  participant M as main.ts
   U->>A: ポインタ操作 / キー操作
   A->>A: state.elements を新しい配列に置き換え
   A->>A: requestDraw()
@@ -224,9 +261,12 @@ sequenceDiagram
 | `open-file` | Renderer → Main | invoke | 開くダイアログを出し、`{ path, text }` を返す |
 | `save-file` | Renderer → Main | invoke | 許可済みのパスなら上書きし、それ以外なら保存ダイアログを出す |
 | `export-png` | Renderer → Main | invoke | PNG の data URL を受け取り、デコードして保存する |
-| `autosave` / `load-autosave` | Renderer → Main | invoke | 自動保存の書き込み・読み込み |
+| `open-images` | Renderer → Main | invoke | 画像を選ぶダイアログを出し、バイト列を返す（大きすぎるものは名前だけ返す） |
+| `autosave` / `load-autosave` | Renderer → Main | invoke | 自動保存の書き込み・読み込み（読み込み時に画像を戻す） |
+| `autosave-image` | Renderer → Main | invoke | 自動保存用に画像を1つ書く |
 | `load-prefs` / `save-prefs` | Renderer → Main | invoke | 設定の読み書き |
 | `confirm-discard` | Renderer → Main | invoke | 未保存の確認。`save` / `discard` / `cancel` を返す |
+| `edit-command` | Renderer → Main | send | 右クリックメニューからコピー・切り取り・貼り付けを起こす |
 | `set-title` | Renderer → Main | send | ウィンドウタイトルを変える（200 文字まで） |
 | `menu` | Main → Renderer | send | メニューで選んだ操作を伝える |
 | `flush` / `flushed` | Main ⇄ Renderer | send | 閉じる前の保存の依頼と完了通知 |
@@ -235,8 +275,8 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
-  participant M as main.cjs
-  participant A as app.js
+  participant M as main.ts
+  participant A as app.ts
   M->>M: メニュー設定、ウィンドウ生成
   M->>A: index.html を読み込む
   A->>M: loadPrefs()
@@ -261,39 +301,37 @@ sequenceDiagram
 | CSP | `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:` |
 | 画面遷移 | `will-navigate` を止め、`setWindowOpenHandler` は常に deny |
 | 書き込み先の制限 | 上書きできるのは、ユーザーがダイアログで選んだパス（`approvedPaths`）だけ |
-| 入力の確認 | IPC の引数は型を確認する。PNG は `data:image/png;base64,` で始まるものだけ受け付ける |
-| 読み込むデータ | ファイル、自動保存、設定はどれも `parse` を通し、不正な値を捨てる |
+| 入力の確認 | IPC の引数は `unknown` で受けて型を確認する。PNG は `data:image/png;base64,` で始まるものだけ受け付ける |
+| 読み込むデータ | ファイル、自動保存、設定、クリップボードはどれも検査を通し、不正な値を捨てる |
 
 ## 7. テスト
 
 | 種類 | 対象 | 方法 |
 |---|---|---|
-| ユニットテスト | `core/` の5つのモジュール | `tests/*.test.js` を `node --test` で実行する。DOM は使わない |
-| スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` が使い捨てのプロファイルを作り、`scripts/smoke.cjs` を「draw」「restore」の2段階でヘッドレス実行する。描いた内容が自動保存から戻るかを確かめる |
+| 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
+| ユニットテスト | `core/` のモジュール（108 件、`tests/*.test.ts` の12ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
+| スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke.cjs` を「draw」「restore」の2段階でヘッドレス実行する。描いた内容が自動保存から戻るかなどを確かめる |
+| パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 
-スモークテストは `window.__konaiDebug`（`state` と `history`）から状態を読みます。
+スモークテストは `window.__konaiDebug`（`state`、`history`、`images` など）から状態を読みます。
 
-## 8. 拡張の予定
-
-| 機能 | 状態 | 資料 |
-|---|---|---|
-| 画像の読み込み（`image` 要素型、`fileId`、PNG / JPEG / SVG / GIF / WebP） | 設計と計画ができていて、まだ実装していない | `docs/superpowers/specs/2026-11-27-image-import-design.md`、`docs/superpowers/plans/2026-11-27-image-import.md` |
-
-## 9. 課題と制約
+## 8. 課題と制約
 
 - 履歴は配列全体のスナップショットなので、要素が増えるほどメモリと JSON 化の時間が増える。
-- `app.js`（約 750 行）に UI の責務が集まっている。機能が増えたら、ツールごとやパネルごとに分けることを考える。
+- `app.ts`（約 1,340 行）に UI の責務が集まっている。機能が増えたら、ツールごとやパネルごとに分けることを考える。
 - Lint、フォーマッタ、CI がない。
-- フォントは OS に入っているものに頼るので、環境によって見た目が変わる。
-- 配布用のパッケージ化（electron-builder など）はまだ用意していない。
+- パッケージ（electron-builder）は使う OS の上でだけ作る。Linux は AppImage、Windows はインストーラーとポータブル版。
 
-## 10. 規模（2026-11-27 時点）
+## 9. 規模（2026-11-29 時点）
 
 | ファイル | 行数 |
 |---|---|
-| `src/app.js` | 750 |
-| `src/render.js` | 201 |
-| `src/core/*.js` | 447 |
-| `main.cjs` ＋ `preload.cjs` | 222 |
-| `scripts/*` | 183 |
-| 合計 | 約 1,800 |
+| `src/app.ts` | 1,335 |
+| `src/render.ts` | 290 |
+| `src/contextMenu.ts` ＋ `src/imageStore.ts` ＋ `src/importImage.ts` ＋ `src/konai-api.ts` | 337 |
+| `src/core/*.ts` | 1,160 |
+| `src/main/main.ts` ＋ `src/main/preload.ts` | 337 |
+| `src/index.html` ＋ `src/style.css` | 279 |
+| `scripts/*` | 937 |
+| `tests/*.test.ts` | 695 |
+| 合計 | 約 5,370 |

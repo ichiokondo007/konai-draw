@@ -1,0 +1,12 @@
+{
+  // The main process and the preload: bundled by esbuild for Node.js (Electron), so imports resolve the
+  // way a bundler does. Node.js and Electron types, no DOM.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "module": "Preserve",
+    "moduleResolution": "Bundler",
+    "types": ["node"]
+  },
+  "include": ["src/main/*.ts"]
+}
