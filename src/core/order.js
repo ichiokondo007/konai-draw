@@ -29,7 +29,7 @@ export function sendBackward(elements, ids) {
 /** True when some picked element has an unpicked one above it. */
 export function canRaise(elements, ids) {
   const last = elements.findLastIndex((el) => !ids.has(el.id));
-  return elements.slice(0, last).some((el) => ids.has(el.id));
+  return last > 0 && elements.slice(0, last).some((el) => ids.has(el.id));
 }
 
 /** True when some picked element has an unpicked one below it. */

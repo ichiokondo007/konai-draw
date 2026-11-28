@@ -369,6 +369,83 @@ app.whenReady().then(async () => {
   check('typing keeps its own copy and paste', (await els()).length === n1 && await js(`!!document.querySelector('#text-editor:not([hidden])')`));
   await key('Escape');
 
+  // ---- right-click menu ----
+  const rightClick = async (x, y) => {
+    mouse('mouseMove', x, y);
+    wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'right', clickCount: 1 });
+    wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'right', clickCount: 1 });
+    await sleep(300);
+  };
+  const menuOpen = () => js(`!document.getElementById('context-menu').hidden`);
+  const menuItems = () => js(`[...document.querySelectorAll('#context-menu [data-item]')].map((b) => b.dataset.item)`);
+  const disabled = (id) => js(`document.querySelector('#context-menu [data-item=${id}]')?.getAttribute('aria-disabled') === 'true'`);
+  const pick = async (id) => { await click(`#context-menu [data-item=${id}]`); await sleep(300); };
+  const OBJECT_ITEMS = 'cut,copy,paste,duplicate,delete,front,forward,backward,back,copyStyle,pasteStyle';
+  wc.send('menu', 'new'); await sleep(400);
+  await js(`window.__konaiDebug.state.copiedStyle = null`);
+  // P (red) then Q (black) side by side; Q is on top.
+  await key('Escape'); await click('[data-prop="strokeColor"] [data-value="#e03131"]');
+  await key('r'); await drag([[400, 200], [450, 240], [500, 260]]);
+  await key('Escape'); await click('[data-prop="strokeColor"] [data-value="#1e1e1e"]');
+  await key('r'); await drag([[600, 200], [650, 240], [700, 260]]);
+  await key('Escape');
+  const [P, Q] = await els();
+  await rightClick(400, 230);
+  check('right-click on an unselected shape selects it and opens the object menu', await menuOpen() && (await menuItems()).join(',') === OBJECT_ITEMS && JSON.stringify(await selIds()) === JSON.stringify([P.id]), (await menuItems()).join(','));
+  check('the bottom shape cannot be lowered and no style is copied yet', await disabled('back') && await disabled('backward') && await disabled('pasteStyle') && !(await disabled('front')));
+  check('menu shows the keys', (await js(`document.querySelector('#context-menu [data-item=front] kbd').textContent`)) === 'Ctrl+Shift+↑');
+  await key('Escape');
+  check('Escape closes the menu', !(await menuOpen()));
+  await sel(P.id, Q.id); await rightClick(400, 230);
+  check('right-click inside a selection keeps it', (await selIds()).length === 2 && await disabled('front') && await disabled('back'), JSON.stringify([(await selIds()).length, await disabled('front'), await disabled('back'), await menuItems()]));
+  await key('Escape');
+  await rightClick(900, 600);
+  check('right-click on empty canvas clears the selection and offers paste and select all', (await selIds()).length === 0 && (await menuItems()).join(',') === 'paste,selectAll');
+  await pick('selectAll');
+  check('select all from the menu', (await selIds()).length === 2 && !(await menuOpen()));
+  await key('Escape');
+  // Every item does what its key does.
+  await rightClick(400, 230); await pick('copy');
+  await rightClick(900, 600); await pick('paste');
+  list = await els(); pasted = list.at(-1);
+  check('menu copy and paste puts the copy where the menu was opened', list.length === 3 && Math.abs(centre(pasted)[0] - 900) <= 1 && Math.abs(centre(pasted)[1] - 600) <= 1, `${list.length} ${centre(pasted)}`);
+  await key('z', ['control']); await key('Escape');
+  await rightClick(400, 230); await pick('front');
+  check('menu brings a shape to the front', await order() === ord(Q, P));
+  await rightClick(400, 230); await pick('copyStyle');
+  await rightClick(600, 230); await pick('pasteStyle');
+  check('menu copies and pastes a style', (await els()).find((e) => e.id === Q.id).strokeColor === '#e03131');
+  await key('z', ['control']);
+  await rightClick(600, 230); await pick('delete');
+  check('menu deletes', !(await els()).some((e) => e.id === Q.id));
+  await key('z', ['control']);
+  await rightClick(600, 230); await pick('duplicate');
+  check('menu duplicates', (await els()).length === 3);
+  await key('z', ['control']);
+  await rightClick(600, 230); await pick('cut');
+  const cutCount = (await els()).length;
+  await rightClick(900, 600); await pick('paste');
+  check('menu cut and paste', cutCount === 1 && (await els()).length === 2);
+  await key('z', ['control']); await key('z', ['control']); await key('Escape');
+  check('undo brings the cut shape back in its place', await order() === ord(Q, P));
+  await rightClick(400, 230);
+  check('topmost shape cannot be raised', await disabled('front') && await disabled('forward') && !(await disabled('backward')));
+  // A left click outside only closes the menu.
+  await clickAt(900, 600);
+  check('closing click does nothing else', !(await menuOpen()) && JSON.stringify(await selIds()) === JSON.stringify([P.id]) && (await els()).length === 2);
+  await rightClick(1275, 795);
+  check('menu stays on screen at the corner', await js(`(() => { const r = document.getElementById('context-menu').getBoundingClientRect(); return r.right <= innerWidth && r.bottom <= innerHeight && r.left >= 0 && r.top >= 0; })()`));
+  await key('Escape');
+  // Keys inside the menu: Down walks the enabled items only, Enter runs one.
+  await rightClick(400, 230);
+  if (process.env.KONAI_MENU_SHOT) fs.writeFileSync(process.env.KONAI_MENU_SHOT, (await wc.capturePage()).toPNG());
+  for (let i = 0; i < 6; i++) await key('Down');
+  const focused = await js(`document.activeElement?.dataset?.item ?? null`);
+  await key('Enter'); await sleep(200);
+  check('arrow keys move between enabled items and Enter runs one', focused === 'backward' && !(await menuOpen()) && await order() === ord(P, Q), `${focused} ${await order()}`);
+  await rightClick(400, 230); await key('t'); await key('Escape');
+  check('tool keys do nothing while the menu is open', await js(`window.__konaiDebug.state.tool`) === 'selection');
+
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
   app.exit(failures.length ? 1 : 0);

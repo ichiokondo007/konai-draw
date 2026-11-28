@@ -21,3 +21,7 @@ test('can raise / lower', () => {
   assert.equal(canLower(els, ids('ab')), false); assert.equal(canLower(els, ids('ac')), true);
   assert.equal(canRaise(els, new Set()), false); assert.equal(canLower(els, new Set()), false);
 });
+test('nothing can move when everything is picked', () => {
+  assert.equal(canRaise(els, ids('abcde')), false);
+  assert.equal(canLower(els, ids('abcde')), false);
+});

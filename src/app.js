@@ -8,7 +8,8 @@ import { isImageMime, placementSize, placeImages } from './core/images.js';
 import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
 import { createHistory } from './core/history.js';
-import { bringToFront, sendToBack, bringForward, sendBackward } from './core/order.js';
+import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from './core/order.js';
+import { createContextMenu } from './contextMenu.js';
 import { makeClipboard, readClipboard, placePasted, pickStyle, applyStyleTo } from './core/clipboard.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
 import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.js';
@@ -878,6 +879,48 @@ async function insertImage() {
   await importImages(picked.items, null);
   if (picked.tooLarge.length) toast(`20MB を超える画像は取り込めません（${picked.tooLarge.join('、')}）`);
 }
+
+// ---------- right-click menu ----------
+
+const contextMenu = createContextMenu($('context-menu'), { onClose: () => canvas.focus() });
+
+/** Items for the menu opened on `hit` (or on empty canvas) at scene point `at`. */
+function menuItems(hit, at, pastable) {
+  const item = (id, label, keys, enabled, run) => ({ id, label, keys, enabled, run });
+  const paste = item('paste', '貼り付け', 'Ctrl+V', pastable, () => pasteAt(at));
+  if (!hit) return [paste, item('selectAll', 'すべて選択', 'Ctrl+A', state.elements.length > 0, selectAll)];
+  const up = canRaise(state.elements, state.selectedIds), down = canLower(state.elements, state.selectedIds);
+  return [
+    item('cut', '切り取り', 'Ctrl+X', true, cutSelected),
+    item('copy', 'コピー', 'Ctrl+C', true, copySelected),
+    paste,
+    item('duplicate', '複製', 'Ctrl+D', true, duplicateSelected),
+    item('delete', '削除', 'Delete', true, deleteSelected),
+    'separator',
+    item('front', '最前面へ', 'Ctrl+Shift+↑', up, () => reorder(bringToFront)),
+    item('forward', 'ひとつ前へ', 'Ctrl+↑', up, () => reorder(bringForward)),
+    item('backward', 'ひとつ後ろへ', 'Ctrl+↓', down, () => reorder(sendBackward)),
+    item('back', '最背面へ', 'Ctrl+Shift+↓', down, () => reorder(sendToBack)),
+    'separator',
+    item('copyStyle', 'スタイルをコピー', 'Ctrl+Alt+C', true, () => copyStyle(hit)),
+    item('pasteStyle', 'スタイルを貼り付け', 'Ctrl+Alt+V', !!state.copiedStyle, pasteStyle),
+  ];
+}
+
+canvas.addEventListener('contextmenu', async (e) => {
+  e.preventDefault();
+  if (editing || action) return;
+  endNudge();
+  const at = scenePoint(e);
+  const hit = topElementAt(state.elements, at[0], at[1], 6 / state.view.zoom);
+  // A shape outside the selection becomes the selection; inside it, the whole selection stays.
+  if (!hit) state.selectedIds.clear();
+  else if (!state.selectedIds.has(hit.id)) state.selectedIds = new Set([hit.id]);
+  updateUi();
+  requestDraw();
+  const pastable = await canPaste();
+  contextMenu.open(menuItems(hit, at, pastable), e.clientX, e.clientY);
+});
 
 const MENU_ACTIONS = {
   new: newFile, open: openFile, save: () => saveFile(false), saveAs: () => saveFile(true),
