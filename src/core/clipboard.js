@@ -1,5 +1,6 @@
 // Copied shapes as clipboard text, and style copy. Pure, no DOM.
-import { STYLE_SECTIONS, unionBounds, randomId, randomSeed } from './elements.js';
+import { STYLE_SECTIONS, randomId, randomSeed } from './elements.js';
+import { unionOuterBounds } from './rotate.js';
 import { move } from './hit.js';
 import { parse, FILE_TYPE } from './scene.js';
 import { pruneFiles } from './images.js';
@@ -28,7 +29,7 @@ export function readClipboard(text) {
 
 /** Copies centred on `center` as a group, each with a new id and seed. */
 export function placePasted(elements, [cx, cy], rng = Math.random) {
-  const box = unionBounds(elements);
+  const box = unionOuterBounds(elements);
   const dx = cx - (box.x + box.width / 2), dy = cy - (box.y + box.height / 2);
   return elements.map((el) => ({ ...move(el, dx, dy), id: randomId(rng), seed: randomSeed(rng) }));
 }
