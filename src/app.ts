@@ -1,16 +1,17 @@
 // The page's entry: creates the editor, installs its modules, starts up, and exposes the smoke test's hook.
-import { createElement, DEFAULT_STYLE, measureText, STYLE_SECTIONS, DEFAULT_FONT_SIZE, sizeFromDrag, addPoint, isTooSmall, placeText, randomId, randomSeed, createImageElement } from './core/elements.ts';
-import { isFontId, FONTS } from './core/fonts.ts';
+import { createElement, DEFAULT_FONT_SIZE, sizeFromDrag, addPoint, isTooSmall, placeText, measureText, randomId, randomSeed, createImageElement } from './core/elements.ts';
+import { isFontId } from './core/fonts.ts';
 import { handlePositions, ROTATION_GAP, eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, resizeRotated, scaleInGroup } from './core/hit.ts';
-import { selectionFrame, centerOf, keepTurnedCorner, rotateElements, snapAngle, normalizeAngle, unionOuterBounds } from './core/rotate.ts';
+import { selectionFrame, centerOf, rotateElements, snapAngle, normalizeAngle, keepTurnedCorner, unionOuterBounds } from './core/rotate.ts';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.ts';
 import { toScreen, zoomAt, pan, ZOOM_STEP, toScene } from './core/view.ts';
 import type { ImageStore } from './imageStore.ts';
 import type { History } from './core/history.ts';
-import type { Box, DrawElement, ElementStyle, Point, ElementType, StyleProp, StylePatch, TextElement } from './core/types.ts';
+import type { Box, DrawElement, ElementStyle, Point } from './core/types.ts';
 import { createEditor, $, isTool, context2d } from './editor/editor.ts';
 import type { EditorState, Editor, EraseAction, Reorder, SceneData, Tool } from './editor/editor.ts';
 import { installText } from './editor/text.ts';
+import { installPanel, buildSwatches, STYLE_KEYS } from './editor/panel.ts';
 import { toolCursor, ROTATE } from './core/cursors.ts';
 import type { Handle } from './core/hit.ts';
 import { pickStyle, applyStyleTo, makeClipboard, readClipboard, placePasted } from './core/clipboard.ts';
@@ -23,162 +24,6 @@ import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLowe
 import { createContextMenu } from './contextMenu.ts';
 import type { MenuEntry, MenuItem } from './contextMenu.ts';
 import { placeTooltip } from './core/tooltip.ts';
-// ===== not cut yet: editor/panel.ts =====
-// The style panel: showing what is picked, applying colours, lines and fonts, and building the swatches.
-
-const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
-const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || STYLE_KEYS.some((k) => k === v);
-
-/** The keys of a style object. Boundary: Object.keys only knows they are strings. */
-function keysOf(style: Readonly<ElementStyle>): (keyof ElementStyle)[] {
-  return Object.keys(style) as (keyof ElementStyle)[];
-}
-
-const STROKE_COLORS = ['#1e1e1e', '#e03131', '#2f9e44', '#1971c2', '#f08c00'];
-const BACKGROUND_COLORS = ['transparent', '#ffc9c9', '#b2f2bb', '#a5d8ff', '#ffec99'];
-const COLOR_NAMES: Partial<Record<string, string>> = {
-  '#1e1e1e': '黒', '#e03131': '赤', '#2f9e44': '緑', '#1971c2': '青', '#f08c00': 'オレンジ',
-  transparent: 'なし', '#ffc9c9': 'うすい赤', '#b2f2bb': 'うすい緑', '#a5d8ff': 'うすい青', '#ffec99': 'うすい黄',
-};
-
-/** The first element under `root` matching `selector`; it must be there. */
-function child(root: ParentNode, selector: string): HTMLElement {
-  const el = root.querySelector(selector);
-  if (!(el instanceof HTMLElement)) throw new Error(`${selector} is missing from the page`);
-  return el;
-}
-
-/** The HTML elements under `root` matching `selector`. */
-const allIn = (root: ParentNode, selector: string): HTMLElement[] => [...root.querySelectorAll(selector)].filter((el) => el instanceof HTMLElement);
-
-function buildSwatches(editor: Editor): void {
-  const { panel } = editor;
-  const fill = (prop: StyleProp, colors: readonly string[]) => {
-    const row = child(panel, `.swatches[data-prop="${prop}"]`);
-    for (const color of colors) {
-      const btn = document.createElement('button');
-      const name = COLOR_NAMES[color] ?? '';
-      btn.dataset.value = color;
-      btn.dataset.tip = name;
-      btn.setAttribute('aria-label', name);
-      if (color === 'transparent') btn.className = 'none';
-      else btn.style.background = color;
-      row.append(btn);
-    }
-  };
-  fill('strokeColor', STROKE_COLORS);
-  fill('backgroundColor', BACKGROUND_COLORS);
-  const fonts = child(panel, '[data-prop="fontFamily"]');
-  for (const font of FONTS) {
-    const btn = document.createElement('button');
-    const tip = `${font.family}（${font.label}）`;
-    btn.dataset.value = font.id;
-    btn.textContent = 'あ';
-    btn.style.fontFamily = `"${font.family}"`;
-    btn.dataset.tip = tip;
-    btn.setAttribute('aria-label', tip);
-    fonts.append(btn);
-  }
-}
-
-function installPanel(editor: Editor): void {
-  const { state, panel, history, canvas } = editor;
-
-  /** The element types the style panel is for, and the style it shows. */
-  function styleContext(): { types: ElementType[]; style: StylePatch } | null {
-    const sel = editor.selected();
-    if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
-    const tool = state.tool;
-    if (tool !== 'selection' && tool !== 'eraser' && STYLE_SECTIONS[tool]) return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
-    return null;
-  }
-
-  function updateUi() {
-    for (const btn of allIn(document, '#toolbar button')) {
-      btn.setAttribute('aria-pressed', String(btn.dataset.tool === state.tool));
-    }
-    $<HTMLButtonElement>('undo').disabled = !history.canUndo();
-    $<HTMLButtonElement>('redo').disabled = !history.canRedo();
-    $('zoom-reset').textContent = `${Math.round(state.view.zoom * 100)}%`;
-
-    const context = styleContext();
-    panel.hidden = !context;
-    if (!context) return;
-    const visible = new Set<string | undefined>(context.types.flatMap((t) => STYLE_SECTIONS[t] ?? []));
-    // The fill pattern only matters when there is a background colour.
-    if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
-    for (const section of panel.querySelectorAll('section')) {
-      section.hidden = !visible.has(section.dataset.section);
-    }
-    for (const row of allIn(panel, '[data-prop]')) {
-      const prop = row.dataset.prop;
-      const value = String(isStyleProp(prop) ? context.style[prop] : undefined);
-      for (const btn of row.querySelectorAll('button')) {
-        btn.setAttribute('aria-pressed', String(btn.dataset.value === value));
-      }
-    }
-    $<HTMLInputElement>('opacity').value = String(context.style.opacity);
-  }
-
-  /** Change the font of the selected texts (other elements have none) and of the next text. */
-  function applyFont(fontId: string) {
-    state.currentFont = fontId;
-    editor.savePrefs();
-    const changed: TextElement[] = [];
-    const next = state.elements.map((el) => {
-      if (!state.selectedIds.has(el.id) || el.type !== 'text') return el;
-      const withFont = { ...el, fontFamily: fontId };
-      const sized = keepTurnedCorner(el, { ...withFont, ...measureText(withFont, editor.measure) });
-      changed.push(sized);
-      return sized;
-    });
-    if (changed.length) {
-      editor.setElements(next);
-      editor.commit();
-      editor.refitText(changed);
-    }
-    updateUi();
-  }
-
-  function applyStyle(prop: StyleProp, value: string | number | boolean, { record = true } = {}) {
-    if (prop === 'fontFamily') {
-      // The font row's values are font ids, never numbers or true / false.
-      if (typeof value === 'string') applyFont(value);
-      return;
-    }
-    state.currentStyle = { ...state.currentStyle, [prop]: value };
-    editor.savePrefs();
-    if (state.selectedIds.size) {
-      editor.setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? { ...el, [prop]: value } : el)));
-      if (record) editor.commit();
-      else editor.requestDraw();
-    }
-    updateUi();
-  }
-
-  editor.updateUi = updateUi;
-
-  panel.addEventListener('click', (e) => {
-    const btn = e.target instanceof Element ? e.target.closest('button[data-value]') : null;
-    if (!(btn instanceof HTMLElement)) return;
-    const row = btn.closest('[data-prop]');
-    // Every value button sits in a row of the page's panel, and every row names a style field.
-    if (!(row instanceof HTMLElement)) return;
-    const raw = btn.dataset.value ?? '';
-    const value = row.dataset.type === 'number' ? Number(raw) : row.dataset.type === 'boolean' ? raw === 'true' : raw;
-    const prop = row.dataset.prop;
-    if (isStyleProp(prop)) applyStyle(prop, value);
-    canvas.focus();
-  });
-  // Dragging the slider previews; releasing it records one undo step.
-  const opacity = $<HTMLInputElement>('opacity');
-  opacity.addEventListener('input', () => applyStyle('opacity', Number(opacity.value), { record: false }));
-  opacity.addEventListener('change', () => {
-    applyStyle('opacity', Number(opacity.value));
-    canvas.focus();
-  });
-}
-
 // ===== not cut yet: editor/pointer.ts =====
 // The pointer on the canvas: draw, select, move, resize, turn, erase and pan; the wheel; double-click.
 
