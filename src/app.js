@@ -6,13 +6,14 @@ import {
 } from './core/elements.js';
 import { isImageMime, placementSize, placeImages } from './core/images.js';
 import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
-import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
+import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move, handlePositions, ROTATION_GAP } from './core/hit.js';
+import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf } from './core/rotate.js';
 import { createHistory } from './core/history.js';
 import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from './core/order.js';
 import { createContextMenu } from './contextMenu.js';
 import { makeClipboard, readClipboard, placePasted, pickStyle, applyStyleTo } from './core/clipboard.js';
 import { placeTooltip } from './core/tooltip.js';
-import { toolCursor } from './core/cursors.js';
+import { toolCursor, ROTATE } from './core/cursors.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
 import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.js';
 import { drawScene, drawElement, fontFor } from './render.js';
@@ -105,12 +106,34 @@ function draw() {
     background: state.background,
     dpr: window.devicePixelRatio || 1,
     selected: sel,
-    selectionBounds: editing ? null : unionBounds(sel),
+    selectionFrame: editing ? null : currentFrame(sel),
     selectionBox: action?.mode === 'box' ? action.box : null,
     skipId: editing?.id ?? null,
     images,
   });
   $('hint').hidden = drawing.length > 0 || editing !== null;
+}
+
+/** The frame round the selection; while several turn together, the frame they started in, turned. */
+function currentFrame(sel) {
+  if (action?.mode === 'rotate' && sel.length > 1) return { box: action.frame.box, angle: normalizeAngle(action.delta) };
+  return selectionFrame(sel);
+}
+
+/** Which handle of the selection frame is under the scene point, or null. */
+function handleUnder(x, y) {
+  const frame = selectionFrame(selected());
+  if (!frame) return null;
+  return pickHandle(frame.box, x, y, 8 / state.view.zoom, frame.angle, ROTATION_GAP / state.view.zoom);
+}
+
+const angleLabel = $('angle-label');
+function showAngle(angle, e) {
+  const deg = Math.round(normalizeAngle(angle) * 180 / Math.PI) % 360;
+  angleLabel.textContent = `${deg}°`;
+  angleLabel.style.left = `${e.clientX + 16}px`;
+  angleLabel.style.top = `${e.clientY + 16}px`;
+  angleLabel.hidden = false;
 }
 
 function resizeCanvas() {
@@ -406,10 +429,18 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   } else if (state.tool === 'selection') {
     const tolerance = 6 / state.view.zoom;
-    const box = unionBounds(selected());
-    const handle = box ? pickHandle(box, x, y, 8 / state.view.zoom) : null;
-    if (handle) {
-      action = { mode: 'resize', handle, startX: x, startY: y, box, originals: state.elements };
+    const frame = selectionFrame(selected());
+    const handle = handleUnder(x, y);
+    if (handle === 'rotation') {
+      const sel = selected();
+      const center = sel.length === 1 ? centerOf(sel[0]) : [frame.box.x + frame.box.width / 2, frame.box.y + frame.box.height / 2];
+      action = {
+        mode: 'rotate', center, frame, originals: state.elements, delta: 0,
+        startPointerAngle: Math.atan2(y - center[1], x - center[0]),
+        baseAngle: sel.length === 1 ? normalizeAngle(sel[0].angle) : 0,
+      };
+    } else if (handle) {
+      action = { mode: 'resize', handle, startX: x, startY: y, box: frame.box, originals: state.elements };
     } else {
       const hit = topElementAt(state.elements, x, y, tolerance);
       if (hit) {
@@ -444,7 +475,12 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   const r = canvas.getBoundingClientRect();
   pointerScreen = [e.clientX - r.left, e.clientY - r.top];
-  if (!action) return;
+  if (!action) {
+    if (state.tool === 'selection' && !spaceDown) {
+      canvas.style.cursor = handleUnder(...scenePoint(e)) === 'rotation' ? ROTATE : 'default';
+    }
+    return;
+  }
   // The button was released somewhere we did not see: finish instead of following the cursor.
   if (e.buttons === 0) {
     endAction(e);
@@ -501,6 +537,15 @@ canvas.addEventListener('pointermove', (e) => {
     case 'erase':
       eraseAt(x, y);
       break;
+    case 'rotate': {
+      let delta = Math.atan2(y - action.center[1], x - action.center[0]) - action.startPointerAngle;
+      const single = state.selectedIds.size === 1;
+      if (e.shiftKey) delta = single ? snapAngle(action.baseAngle + delta) - action.baseAngle : snapAngle(delta);
+      action.delta = delta;
+      state.elements = rotateElements(action.originals, state.selectedIds, action.center, delta);
+      showAngle(single ? action.baseAngle + delta : delta, e);
+      break;
+    }
   }
   requestDraw();
 });
@@ -535,6 +580,11 @@ function endAction(e) {
       break;
     case 'erase':
       if (done.erased) commit();
+      break;
+    case 'rotate':
+      angleLabel.hidden = true;
+      if (state.elements.some((el, i) => el !== done.originals[i] && el.angle !== done.originals[i].angle)) commit();
+      else state.elements = done.originals;
       break;
   }
   // Boxes left off during the drag; after the step above is recorded.
@@ -1124,4 +1174,15 @@ async function start() {
 start();
 
 // Test hook: lets the smoke test read state without reaching into module internals.
-window.__konaiDebug = { state, history, images, sceneText };
+/** For the smoke test: the selection frame and its handles in window coordinates. */
+function frameOnScreen() {
+  const frame = selectionFrame(selected());
+  if (!frame) return null;
+  const r = canvas.getBoundingClientRect();
+  const scr = ([x, y]) => { const [sx, sy] = toScreen(state.view, x, y); return [r.left + sx, r.top + sy]; };
+  const handles = handlePositions(frame.box, frame.angle, ROTATION_GAP / state.view.zoom);
+  const sel = selected();
+  const centerScene = sel.length === 1 ? centerOf(sel[0]) : [frame.box.x + frame.box.width / 2, frame.box.y + frame.box.height / 2];
+  return { angle: frame.angle, box: frame.box, centerScene, center: scr(centerScene), rotation: scr(handles.rotation), handles: Object.fromEntries(Object.entries(handles).map(([k, p]) => [k, scr(p)])) };
+}
+window.__konaiDebug = { state, history, images, sceneText, frameOnScreen };

@@ -498,7 +498,117 @@ app.whenReady().then(async () => {
   check('Ctrl+V after the view moved lands under the mouse', Math.abs(centre(pasted)[0] - want[0]) <= 1 && Math.abs(centre(pasted)[1] - want[1]) <= 1, `${centre(pasted)} want ${want}`);
   await key('z', ['control']);
 
+  // ---- rotation ----
+  wc.send('menu', 'new'); await sleep(400);
+  await key('Escape');
+  // Frame of the selection on screen: its centre, the rotation handle and the eight handles.
+  const frame = () => js(`window.__konaiDebug.frameOnScreen()`);
+  const get = async (id) => (await els()).find((e) => e.id === id);
+  const mid = (e) => [e.x + e.width / 2, e.y + e.height / 2];
+  const pmid = (e) => { const xs = e.points.map((p) => e.x + p[0]), ys = e.points.map((p) => e.y + p[1]); return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]; };
+  const arc = (c, from, deg, steps = 24) => {
+    const r = Math.hypot(from[0] - c[0], from[1] - c[1]), a0 = Math.atan2(from[1] - c[1], from[0] - c[0]);
+    const pts = [];
+    for (let i = 0; i <= steps; i++) { const a = a0 + (deg * Math.PI / 180) * i / steps; pts.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]); }
+    return pts;
+  };
+  const turn = async (deg, modifiers = [], steps = 24) => { const f = await frame(); await drag(arc(f.center, f.rotation, deg, steps), modifiers); };
+  const near = (a, b, eps) => Math.abs(a - b) <= eps;
+  await key('r'); await drag([[400, 200], [450, 220], [500, 240]]);
+  const S = (await els()).at(-1);
+  const f0 = await frame();
+  mouse('mouseMove', ...f0.rotation); await sleep(60);
+  check('rotation cursor over the handle', (await js(`document.getElementById('canvas').style.cursor`)).includes('grab'));
+  mouse('mouseMove', 900, 600); await sleep(60);
+  check('cursor goes back away from the handle', (await js(`document.getElementById('canvas').style.cursor`)) === 'default');
+  await turn(90);
+  let s1 = await get(S.id);
+  check('rotation handle turns the shape', near(s1.angle, Math.PI / 2, 0.05) && near(mid(s1)[0], mid(S)[0], 0.5) && near(mid(s1)[1], mid(S)[1], 0.5) && JSON.stringify(await selIds()) === JSON.stringify([S.id]), `${s1.angle} ${mid(s1)}`);
+  // The label shows while the button is held.
+  {
+    const f = await frame(); const pts = arc(f.center, f.rotation, 30, 6);
+    mouse('mouseMove', ...pts[0]); mouse('mouseDown', ...pts[0]);
+    for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(15); }
+    const label = await js(`(() => { const l = document.getElementById('angle-label'); return { hidden: l.hidden, text: l.textContent }; })()`);
+    mouse('mouseUp', ...pts.at(-1)); await sleep(120);
+    check('angle label shows while turning', !label.hidden && /^\d+°$/.test(label.text), JSON.stringify(label));
+    check('angle label goes away on release', await js(`document.getElementById('angle-label').hidden`));
+  }
+  await turn(20, ['shift']);
+  s1 = await get(S.id);
+  const steps15 = s1.angle / (Math.PI / 12);
+  check('Shift snaps to 15 degrees', near(steps15, Math.round(steps15), 1e-9), String(s1.angle));
+  const beforeSecond = await get(S.id);
+  await turn(45);
+  s1 = await get(S.id);
+  check('second turn starts from the rotated handle', !near(s1.angle, beforeSecond.angle, 0.1) && ['x', 'y', 'width', 'height'].every((k) => near(s1[k], beforeSecond[k], 1e-6)), `${beforeSecond.angle}→${s1.angle}`);
+  await key('z', ['control']); await sleep(150);
+  check('one undo per turn', near((await get(S.id)).angle, beforeSecond.angle, 1e-9));
+  await key('z', ['control', 'shift']); await sleep(150);
+  check('redo turns it again', near((await get(S.id)).angle, s1.angle, 1e-9));
+  await key('z', ['control']); await sleep(150);
+  const snapped = await get(S.id);
+  await turn(360, ['shift'], 48);
+  s1 = await get(S.id);
+  check('a full turn comes back to the same place', near(s1.angle, snapped.angle, 1e-9) && near(mid(s1)[0], mid(S)[0], 0.5) && near(mid(s1)[1], mid(S)[1], 0.5), `${snapped.angle}→${s1.angle}`);
+  // Set S to exactly a quarter turn for the hit checks.
+  await js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(S.id)} ? { ...e, angle: Math.PI / 2 } : e); })()`);
+  const vr = await view();
+  const toScr = ([x, y]) => [(x + vr.scrollX) * vr.zoom, (y + vr.scrollY) * vr.zoom];
+  await clickAt(...toScr([405, 205]));
+  check('rotated shape is not hit where it used to be', (await selIds()).length === 0);
+  await clickAt(...toScr([450, 170]));
+  check('rotated shape is hit where it is drawn', JSON.stringify(await selIds()) === JSON.stringify([S.id]));
+  await drag([toScr([430, 190]), toScr([450, 200]), toScr([480, 210])]);
+  await key('Right');
+  s1 = await get(S.id);
+  check('moving keeps the angle', near(s1.angle, Math.PI / 2, 1e-9) && near(s1.x, S.x + 51, 1), `${s1.angle} ${s1.x}`);
+  // Two shapes turn together round the middle of both.
+  await key('d'); await drag([[400, 450], [430, 480], [460, 500]]);
+  await key('o'); await drag([[560, 450], [600, 480], [640, 500]]);
+  const [D, O] = (await els()).slice(-2);
+  await sel(D.id, O.id); await sleep(60);
+  const gf = await frame();
+  const gc = [gf.centerScene[0], gf.centerScene[1]];
+  await turn(90);
+  const D1 = await get(D.id), O1 = await get(O.id);
+  const turned = (p) => [gc[0] - (p[1] - gc[1]), gc[1] + (p[0] - gc[0])];
+  const ok = (e, e0) => near(mid(e)[0], turned(mid(e0))[0], 2) && near(mid(e)[1], turned(mid(e0))[1], 2) && near(e.angle, Math.PI / 2, 0.05);
+  check('group turns around its centre', ok(D1, D) && ok(O1, O), `${mid(D1)} want ${turned(mid(D))}; ${D1.angle}`);
+  await key('z', ['control']); await sleep(150);
+  check('group turn is one undo', (await get(D.id)).angle === 0 && (await get(O.id)).angle === 0 && near((await get(D.id)).x, D.x, 1e-9));
+  // Arrows keep their points and turn by angle, frame and all.
+  await key('Escape');
+  await key('a'); await drag([[800, 200], [850, 200], [900, 200]]);
+  const Ar = (await els()).at(-1);
+  await turn(90);
+  const Ar1 = await get(Ar.id);
+  const fa = await js(`window.__konaiDebug.frameOnScreen()`);
+  check('arrow turns by its angle', JSON.stringify(Ar1.points) === JSON.stringify(Ar.points) && near(Ar1.angle, Math.PI / 2, 0.05) && near(fa.angle, Ar1.angle, 1e-9) && near(pmid(Ar1)[0], pmid(Ar)[0], 0.5), `${Ar1.angle} ${fa.angle}`);
+  await key('Escape');
+  await clickAt(...toScr([pmid(Ar1)[0], pmid(Ar1)[1] - 40]));
+  check('a turned arrow is hit on its drawn line', JSON.stringify(await selIds()) === JSON.stringify([Ar.id]));
+  await key('Escape');
+  // Text, pen and picture turn too.
+  await typeText(800, 400, 'まわる');
+  await sleep(300);
+  const Tr = (await els()).at(-1);
+  await sel(Tr.id); await sleep(60); await turn(45);
+  await key('p'); const wave2 = []; for (let i = 0; i <= 20; i++) wave2.push([800 + i * 5, 550 + Math.sin(i / 3) * 20]); await drag(wave2);
+  const Pn = (await els()).at(-1);
+  await key('v'); await sel(Pn.id); await sleep(60); await turn(45);
+  mouse('mouseMove', 1000, 650); await paste(pngFile(80, 40)); await sleep(600);
+  const Im = (await els()).at(-1);
+  await sel(Im.id); await sleep(60); await turn(45);
+  const kinds = await Promise.all([Tr, Pn, Im].map((e) => get(e.id)));
+  check('every kind is drawn turned', Im.type === 'image' && kinds.every((e) => near(e.angle, Math.PI / 4, 0.05)), kinds.map((e) => `${e.type}:${e.angle}`).join(' '));
+  if (process.env.KONAI_ROTATE_SHOT) fs.writeFileSync(process.env.KONAI_ROTATE_SHOT, (await wc.capturePage()).toPNG());
+
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
   app.exit(failures.length ? 1 : 0);
+}).catch((err) => {
+  // A check that throws must fail the run, not leave it to time out (a killed Electron exits 0).
+  console.log(`FAIL smoke script crashed — ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  app.exit(1);
 });

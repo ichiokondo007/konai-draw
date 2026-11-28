@@ -195,3 +195,17 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   pointer-events: none;
 }
 #tooltip[hidden] { display: none; }
+
+#angle-label {
+  position: fixed;
+  z-index: 10;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: #fff;
+  color: #1e1e1e;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+#angle-label[hidden] { display: none; }
