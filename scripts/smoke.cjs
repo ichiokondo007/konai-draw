@@ -381,6 +381,14 @@ app.whenReady().then(async () => {
   await js(`(() => { const t = document.getElementById('text-editor'); t.value = 'abc'; t.dispatchEvent(new Event('input')); })()`);
   await key('a', ['control']); await key('c', ['control']); await key('v', ['control']); await sleep(300);
   check('typing keeps its own copy and paste', (await els()).length === n1 && await js(`!!document.querySelector('#text-editor:not([hidden])')`));
+  await js(`(() => { const t = document.getElementById('text-editor'); t.value = ''; t.dispatchEvent(new Event('input')); })()`);
+  await key('Escape');
+  // With a shape on the clipboard, Ctrl+V while typing pastes its text into the editor, not the shape.
+  await sel(A.id); await key('c', ['control']);
+  await key('t'); await clickAt(800, 400); await sleep(150);
+  await key('v', ['control']); await sleep(300);
+  check('Ctrl+V while typing pastes text, not shapes', (await els()).length === n1 && (await js(`document.getElementById('text-editor').value`)).includes('konai-draw/clipboard'));
+  await js(`(() => { const t = document.getElementById('text-editor'); t.value = ''; t.dispatchEvent(new Event('input')); })()`);
   await key('Escape');
 
   // ---- right-click menu ----
@@ -459,6 +467,36 @@ app.whenReady().then(async () => {
   check('arrow keys move between enabled items and Enter runs one', focused === 'backward' && !(await menuOpen()) && await order() === ord(P, Q), `${focused} ${await order()}`);
   await rightClick(400, 230); await key('t'); await key('Escape');
   check('tool keys do nothing while the menu is open', await js(`window.__konaiDebug.state.tool`) === 'selection');
+  // Clipboard keys are menu-open keys too: nothing is pasted behind the menu.
+  const nMenu = (await els()).length;
+  await rightClick(400, 230); await key('v', ['control']); await sleep(300);
+  check('Ctrl+V does nothing while the menu is open', (await els()).length === nMenu && await menuOpen());
+  await key('Escape');
+  // A press outside on a toolbar button only closes the menu.
+  const [tbx, tby] = await js(`(() => { const r = document.querySelector('[data-tool=rectangle]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  await rightClick(400, 230); await clickAt(tbx, tby);
+  check('closing press on a toolbar button does not press it', !(await menuOpen()) && await js(`window.__konaiDebug.state.tool`) === 'selection');
+  await clickAt(tbx, tby);
+  check('the next press on the button works again', await js(`window.__konaiDebug.state.tool`) === 'rectangle');
+  await key('v');
+  // A menu whose clipboard check is still running when Escape is pressed never appears.
+  await js(`navigator.clipboard.read = () => new Promise((ok) => setTimeout(() => ok([]), 500)); 0`);
+  mouse('mouseMove', 400, 230);
+  wc.sendInputEvent({ type: 'mouseDown', x: 400, y: 230, button: 'right', clickCount: 1 });
+  wc.sendInputEvent({ type: 'mouseUp', x: 400, y: 230, button: 'right', clickCount: 1 });
+  await sleep(50); await key('Escape'); await sleep(700);
+  check('a cancelled right-click opens no late menu', !(await menuOpen()));
+  await js(`delete navigator.clipboard.read`);
+  // Ctrl+V goes under the mouse even after the view moved without the mouse moving.
+  await sel(P.id); await key('c', ['control']);
+  mouse('mouseMove', 700, 500); await sleep(50);
+  await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, scrollX: s.view.scrollX - 100, scrollY: s.view.scrollY - 50 }; })()`);
+  const vp = await view();
+  await key('v', ['control']); await sleep(300);
+  pasted = (await els()).at(-1);
+  const want = [700 / vp.zoom - vp.scrollX, 500 / vp.zoom - vp.scrollY];
+  check('Ctrl+V after the view moved lands under the mouse', Math.abs(centre(pasted)[0] - want[0]) <= 1 && Math.abs(centre(pasted)[1] - want[1]) <= 1, `${centre(pasted)} want ${want}`);
+  await key('z', ['control']);
 
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());

@@ -29,7 +29,19 @@ export function createContextMenu(root, { onClose } = {}) {
     if (e.button !== 2) {
       e.stopPropagation();
       e.preventDefault();
+      swallowNextClick();
     }
+  }
+
+  /** The click that ends the closing press must not press whatever is under it (a toolbar button). */
+  function swallowNextClick() {
+    const stop = (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+    };
+    window.addEventListener('click', stop, true);
+    // The click, if any, comes straight after the release; drop the guard once that has passed.
+    window.addEventListener('pointerup', () => setTimeout(() => window.removeEventListener('click', stop, true)), { capture: true, once: true });
   }
 
   function onKey(e) {
@@ -48,7 +60,8 @@ export function createContextMenu(root, { onClose } = {}) {
     } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       if (at >= 0) list[at].click();
-    } else if (e.key === 'Tab') {
+    } else if (e.key === 'Tab' || e.ctrlKey || e.metaKey) {
+      // Shortcuts, clipboard ones included, wait until the menu is closed.
       e.preventDefault();
     }
   }
