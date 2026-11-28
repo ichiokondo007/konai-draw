@@ -13,11 +13,14 @@
     "url": "https://github.com/ichiokondo007/konai-draw.git"
   },
   "desktopName": "konai-draw.desktop",
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tsconfig.main.json",
     "start": "npm run build && electron .",
-    "test": "node --test tests/*.test.ts",
+    "test": "npm run typecheck && node --test tests/*.test.ts",
     "smoke": "node scripts/run-smoke.mjs",
     "dist": "npm run build && electron-builder",
     "check-package": "node scripts/check-package.mjs"
