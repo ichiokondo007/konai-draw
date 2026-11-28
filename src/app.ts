@@ -1,7 +1,7 @@
 // The page's entry: creates the editor, installs its modules, starts up, and exposes the smoke test's hook.
 import { createElement } from './core/elements.ts';
 import { isFontId } from './core/fonts.ts';
-import { handlePositions, ROTATION_GAP, topElementAt } from './core/hit.ts';
+import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
 import { serialize, parse } from './core/scene.ts';
 import { toScreen } from './core/view.ts';
@@ -16,84 +16,10 @@ import { installPointer } from './editor/pointer.ts';
 import { installCommands } from './editor/commands.ts';
 import { installFiles } from './editor/files.ts';
 import { installImages } from './editor/images.ts';
-import { isImageMime } from './core/images.ts';
-import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from './core/order.ts';
-import { readClipboard } from './core/clipboard.ts';
-import { createContextMenu } from './contextMenu.ts';
-import type { MenuEntry, MenuItem } from './contextMenu.ts';
+import { installContextMenu } from './editor/contextMenu.ts';
+import { bringToFront, sendToBack, bringForward, sendBackward } from './core/order.ts';
 import { toolCursor } from './core/cursors.ts';
 import { placeTooltip } from './core/tooltip.ts';
-// ===== not cut yet: editor/contextMenu.ts =====
-// The right-click menu's items and wiring (the menu itself is src/contextMenu.ts).
-
-/** True when the clipboard holds shapes of ours or a picture; true as well when it cannot be read. */
-async function canPaste() {
-  try {
-    for (const item of await navigator.clipboard.read()) {
-      if (item.types.some((t) => isImageMime(t))) return true;
-      if (item.types.includes('text/plain') && readClipboard(await (await item.getType('text/plain')).text())) return true;
-    }
-    return false;
-  } catch {
-    return true;
-  }
-}
-
-function installContextMenu(editor: Editor): void {
-  const { state, canvas, api } = editor;
-  /** Bumped by every key, press and wheel: a right-click menu still checking the clipboard is then dropped. */
-  let menuRequest = 0;
-
-  const contextMenu = createContextMenu($('context-menu'), { onClose: () => canvas.focus() });
-
-  // Copy, cut and paste always go through the page's clipboard events (see images.ts).
-  const copySelected = () => api?.editCommand('copy');
-  const cutSelected = () => api?.editCommand('cut');
-
-  /** Items for the menu opened on `hit` (or on empty canvas) at scene point `at`. */
-  function menuItems(hit: DrawElement | null, at: Point, pastable: boolean): MenuEntry[] {
-    const item = (id: string, label: string, keys: string, enabled: boolean, run: () => void): MenuItem => ({ id, label, keys, enabled, run });
-    const paste = item('paste', '貼り付け', 'Ctrl+V', pastable, () => editor.pasteAt(at));
-    if (!hit) return [paste, item('selectAll', 'すべて選択', 'Ctrl+A', state.elements.length > 0, editor.selectAll)];
-    const up = canRaise(state.elements, state.selectedIds), down = canLower(state.elements, state.selectedIds);
-    return [
-      item('cut', '切り取り', 'Ctrl+X', true, cutSelected),
-      item('copy', 'コピー', 'Ctrl+C', true, copySelected),
-      paste,
-      item('duplicate', '複製', 'Ctrl+D', true, editor.duplicateSelected),
-      item('delete', '削除', 'Delete', true, editor.deleteSelected),
-      'separator',
-      item('front', '最前面へ', 'Ctrl+Shift+↑', up, () => editor.reorder(bringToFront)),
-      item('forward', 'ひとつ前へ', 'Ctrl+↑', up, () => editor.reorder(bringForward)),
-      item('backward', 'ひとつ後ろへ', 'Ctrl+↓', down, () => editor.reorder(sendBackward)),
-      item('back', '最背面へ', 'Ctrl+Shift+↓', down, () => editor.reorder(sendToBack)),
-      'separator',
-      item('copyStyle', 'スタイルをコピー', 'Ctrl+Alt+C', true, () => editor.copyStyle(hit)),
-      item('pasteStyle', 'スタイルを貼り付け', 'Ctrl+Alt+V', !!state.copiedStyle, editor.pasteStyle),
-    ];
-  }
-
-  canvas.addEventListener('contextmenu', async (e) => {
-    e.preventDefault();
-    if (editor.editing || editor.action) return;
-    editor.endNudge();
-    const request = ++menuRequest;
-    const at = editor.scenePoint(e);
-    const hit = topElementAt(state.elements, at[0], at[1], 6 / state.view.zoom);
-    // A shape outside the selection becomes the selection; inside it, the whole selection stays.
-    if (!hit) state.selectedIds.clear();
-    else if (!state.selectedIds.has(hit.id)) state.selectedIds = new Set([hit.id]);
-    editor.updateUi();
-    editor.requestDraw();
-    const pastable = await canPaste();
-    // Something happened while the clipboard was being checked: the user has moved on.
-    if (request !== menuRequest || editor.editing || editor.action) return;
-    contextMenu.open(menuItems(hit, at, pastable), e.clientX, e.clientY);
-  });
-
-  for (const type of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(type, () => { menuRequest++; }, true);
-}
-
 // ===== not cut yet: editor/keyboard.ts =====
 // The keyboard: shortcuts, tool keys, the space bar for panning and arrow-key nudges.
 
