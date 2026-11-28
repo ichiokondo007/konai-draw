@@ -104,10 +104,10 @@ flowchart LR
 | Preload | `src/main/preload.ts` | `out/preload.cjs`（CommonJS） | `contextBridge` で `window.konai` API を公開する |
 | 型（IPC） | `src/konai-api.ts` | —（型だけ） | `window.konai` の型。画面側と preload の両方で使う |
 | UI | `src/app.ts` | `out/app.js`（ES Module） | 入口。エディタを作り、各モジュールを決まった順に `install` し、起動処理（設定と自動保存の読み込み）をする。スモークテスト用の `window.__konaiDebug` を公開する |
-| UI | `src/editor/editor.ts` | `out/app.js` に含む | エディタオブジェクトの型と生成。状態、履歴、画像の置き場、進行中の操作・入力中の文字と、共通の操作（`commit`、`afterChange`、`setElements`、`setTool`、描画の依頼、タイトル、トースト、自動保存の予約、`sceneText`）。ほかのモジュールの操作（`updateUi`、`finishEditing`、`undo` など）の呼び出し口 |
+| UI | `src/editor/editor.ts` | `out/app.js` に含む | エディタオブジェクトの型と生成。状態、履歴、画像の置き場、進行中の操作・入力中の文字と、共通の操作（`commit`、`afterChange`、要素を変える唯一の口 `setElements`、選択を変える唯一の口 `select`、`setTool`、描画の依頼、タイトル、トースト、自動保存の予約、`sceneText`）。ほかのモジュールの操作（`updateUi`、`finishEditing`、`undo` など）の呼び出し口 |
 | UI | `src/editor/panel.ts` | `out/app.js` に含む | スタイルパネル（表示の更新、色・線・フォントの適用、色見本の生成） |
 | UI | `src/editor/text.ts` | `out/app.js` に含む | 文字の入力欄、フォントの読み込みと文字枠の測り直し |
-| UI | `src/editor/pointer.ts` | `out/app.js` に含む | ポインタ操作（描く・選ぶ・動かす・大きさ・回転・消しゴム・パン・ホイール・ダブルクリック） |
+| UI | `src/editor/pointer.ts` | `out/app.js` に含む | ポインタ操作（描く・選ぶ・動かす・大きさ・回転・矢印の端の丸・消しゴム・パン・ホイール・ダブルクリック） |
 | UI | `src/editor/commands.ts` | `out/app.js` に含む | 元に戻す・やり直し、削除、複製、全選択、重なり順、スタイルのコピー・貼り付け、矢印キー、ズーム。ツールバー・ズーム・元に戻すのボタン |
 | UI | `src/editor/files.ts` | `out/app.js` に含む | 新規・開く・保存・PNG 書き出し・シーンの読み込み |
 | UI | `src/editor/images.ts` | `out/app.js` に含む | 画像の取り込み（貼り付け・ドロップ・メニュー）と、図形のコピー・切り取り・貼り付け |
@@ -117,10 +117,11 @@ flowchart LR
 | UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
 | UI | `src/importImage.ts` | `out/app.js` に含む | 画像のバイト列を検査し、大きすぎれば縮め、内容から ID を付けて取り込む |
-| 描画 | `src/render.ts` | `out/app.js` に含む | シーン、選択枠、ハンドルの描画。アプリの状態は持たない |
+| 描画 | `src/render.ts` | `out/app.js` に含む | シーン、選択枠、ハンドル、矢印の端の丸、つながる候補の枠の描画。アプリの状態は持たない |
 | コア | `src/core/types.ts` | —（型だけ） | 要素（`type` で見分ける共用体）、スタイル、ファイル、`appState`、表示変換の型 |
 | コア | `src/core/elements.ts` | `out/app.js` に含む | 要素モデル（生成、ドラッグでのサイズ決定、外接矩形、文字の配置） |
 | コア | `src/core/hit.ts` | `out/app.js` に含む | 当たり判定、範囲選択、ハンドル、移動、リサイズ |
+| コア | `src/core/bindings.ts` | `out/app.js` に含む | 接続線（矢印・直線の端を図形につなぐ）の計算。つながる図形の判定、図形の縁の点、追従、つながりの外し方・付け替え |
 | コア | `src/core/rotate.ts` | `out/app.js` に含む | 回転の幾何（回した外接矩形、角度のスナップ、まとめて回す） |
 | コア | `src/core/order.ts` | `out/app.js` に含む | 重なり順（最前面・最背面・ひとつ前・ひとつ後ろ） |
 | コア | `src/core/history.ts` | `out/app.js` に含む | 元に戻す・やり直し（スナップショット方式） |
@@ -183,18 +184,33 @@ flowchart TD
 | 共通 | `id`、`type`、`x`、`y`、`width`、`height`、`angle`、`seed` |
 | スタイル | `strokeColor`、`backgroundColor`、`fillStyle`（hachure / cross-hatch / solid）、`strokeWidth`、`strokeStyle`（solid / dashed / dotted）、`roughness`、`rounded`、`opacity` |
 | 線・矢印・ペン | `points`（要素の原点からの相対座標）。矢印は `endArrowhead` も持つ |
+| 線・矢印のつながり | `startBinding`、`endBinding`（`{ elementId }` か `null`）。最初の点・最後の点がつながっている図形 |
 | 文字 | `text`、`fontSize`、`textAlign`、`fontFamily`（`yusei-magic` / `yomogi` / `zen-kurenaido`） |
 | 画像 | `fileId`（ファイルの `files` のキー） |
 
 - `seed` は rough.js の揺れを決める乱数の種です。同じ値なら何度描いても同じ線になります。
 - 要素は**書き換えず、新しいオブジェクトに置き換えます**。描画キャッシュ（`WeakMap`）はこの前提で動きます。
 
+#### つながり（接続線）
+
+- つながりは**線・矢印の側だけ**が持ちます（`startBinding` / `endBinding`）。図形の側には何も持たないので、複製・削除・undo で2か所をそろえる必要がありません。「この図形につながる矢印」はその都度全体から探します。
+- つなげる相手は四角・ひし形・楕円・画像です（`isBindable`）。両端が同じ図形につながることはありません。
+- `src/core/bindings.ts`（DOM なし）の関数：
+  - `bindableAt(elements, point, tolerance)`：その点を内側に含むか、縁の外側 `tolerance` 以内にある図形のうち、いちばん小さいもの（大きな枠の中の機器につながるように）。エディタは `BIND_TOLERANCE / zoom` を渡す。
+  - `edgePoint(target, toward, gap)`：`toward` から図形の中心へ向かう線と輪郭（回転を考える）の交点を、`BIND_GAP` だけ外へ。`toward` が図形の内側なら `null`（その端は動かさない）。
+  - `updateBoundArrows(elements)`：つながった端を縁に付け直す。両端がつながった2点の線は中心どうしを向き、片端なら隣の点を向く。`angle` は点に織り込んで 0 にする。変わらない要素は同じオブジェクトのまま返す。
+  - `unbindMissing(elements)`：もう無い図形へのつながりを外す。
+  - `unbindUnmoved(elements, ids)`：一緒に変形した `ids` の中の線が、一緒に変形されなかった図形へのつながりを外す（矢印だけを動かした・回した・大きさを変えたとき）。
+  - `remapBindings(copies, idMap)`：複製・貼り付けで、一緒にコピーされた図形へは新しい ID に付け替え、それ以外は外す。
+  - `endPoints`、`moveEnd`、`bindEnd`：端の丸の位置、端を動かす、端をつなぐ・外す。
+- 読み込み（`parse`）では、相手がファイルに無い・つなげない種類のつながりを `null` にします。
+
 ### 4.2 アプリの状態（`src/editor/editor.ts` の `EditorState`）
 
 | フィールド | 内容 |
 |---|---|
-| `elements` | 要素の配列（後ろにあるものほど手前に描く） |
-| `selectedIds` | 選択中の要素の ID（Set） |
+| `elements` | 要素の配列（後ろにあるものほど手前に描く）。変えるのは `editor.setElements(elements)` だけ |
+| `selectedIds` | 選択中の要素の ID（Set）。変えるのは `editor.select(ids)` だけ |
 | `tool` | 選択中のツール |
 | `view` | `zoom`、`scrollX`、`scrollY` |
 | `background` | キャンバスの背景色 |
@@ -243,7 +259,7 @@ version 1（`files` なし）もそのまま読めます。
 
 1. 状態が変わると `requestDraw()` を呼ぶ。
 2. `requestAnimationFrame` で 1 フレームに 1 回にまとめ、`drawScene()` を呼ぶ。
-3. `drawScene()` は `devicePixelRatio` と `view` から変換行列を作り、要素、選択枠、ハンドル、範囲選択の枠の順に描く。
+3. `drawScene()` は `devicePixelRatio` と `view` から変換行列を作り、要素、つながる候補の枠、選択枠とハンドル（線・矢印を1本だけ選んだときは両端の丸）、範囲選択の枠の順に描く。描いている途中の線は、つながる先の縁に付けた形で見せる。
 4. rough.js の描画データは要素オブジェクトごとに `WeakMap` にキャッシュし、要素が置き換わったときだけ作り直す。
 
 ### 5.2 座標変換
@@ -264,7 +280,8 @@ sequenceDiagram
   participant H as history
   participant M as main.ts
   U->>A: ポインタ操作 / キー操作
-  A->>A: state.elements を新しい配列に置き換え
+  A->>A: editor.setElements(新しい配列)
+  A->>A: unbindMissing → updateBoundArrows
   A->>A: requestDraw()
   U->>A: 操作を終える（pointerup など）
   A->>H: commit(elements)
@@ -274,6 +291,12 @@ sequenceDiagram
   M->>M: tmp に書いて rename
 ```
 
+- 要素を変える経路（ドラッグ中のプレビュー、矢印キー、削除、消しゴム、貼り付け、undo/redo、読み込み、スタイルの変更）はすべて `setElements` を通ります。`setElements` は毎回 `unbindMissing` → `updateBoundArrows` を通すので、つながった矢印はドラッグ中もついてきます。選択から消えた ID は `select` で外します。`setElements` は履歴を記録しません。記録は操作の終わりの `commit` だけで、ドラッグ1回・端の丸のドラッグ1回が1手です。
+- 選択を変える経路はすべて `editor.select(ids)` を通ります（`tests/editorWrites.test.ts` が、`editor.ts` 以外での `selectedIds` と `state.elements` への代入が無いことを確かめます）。
+- 選んだ要素を変形する操作（移動・大きさ・回転・矢印キー・まとめての拡大縮小）は、変形した結果に `unbindUnmoved(…, selectedIds)` をかけてから `setElements` に渡します。矢印だけを動かすとつながりが外れ、つながった図形と一緒なら残ります。
+- 線・矢印を描くとき、始点の下の図形（`bindableAt`）と、いま終点がある所の図形（候補）を操作に持ち、離したときにつなぎます。線・矢印を1本だけ選ぶと、枠と回転の操作点の代わりに両端の丸が出ます。丸のドラッグは `endpoint` 操作で、候補の図形に枠を出し、離した所に図形があればつなぎ、無ければ外します。
+- ファイルを開いたとき・自動保存から戻したとき（`loadScene`）は、`setElements` で付け直した結果を `history.reset` に渡し、未保存の印は付けません。
+- 削除した図形を undo で戻すと、履歴のスナップショットにはつながりが残っているので、つながりも戻ります。
 - 履歴は要素配列を JSON にしたスナップショットで持ち、最大 200 件です。内容が同じなら記録しません。
 - 矢印キーでの移動は、キーを離したときにまとめて 1 件として記録します。
 
@@ -332,11 +355,11 @@ sequenceDiagram
 | 種類 | 対象 | 方法 |
 |---|---|---|
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
-| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（114 件、`tests/*.test.ts` の14ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
+| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（145 件、`tests/*.test.ts` の16ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke.cjs` を「draw」「restore」の2段階でヘッドレス実行する。描いた内容が自動保存から戻るかなどを確かめる |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 
-スモークテストは `window.__konaiDebug`（`state`、`history`、`images` など）から状態を読みます。
+スモークテストは `window.__konaiDebug`（`state`、`history`、`images`、選択枠・端の丸の画面上の位置、つながる候補など）から状態を読み、選択は `__konaiDebug.select()` で変えます。
 
 ## 8. 課題と制約
 
@@ -349,13 +372,13 @@ sequenceDiagram
 
 | ファイル | 行数 |
 |---|---|
-| `src/app.ts` | 124 |
-| `src/editor/*.ts`（10ファイル、最大は `editor.ts` の 364） | 1,486 |
-| `src/render.ts` | 290 |
+| `src/app.ts` | 148 |
+| `src/editor/*.ts`（10ファイル、最大は `editor.ts` の 398） | 1,576 |
+| `src/render.ts` | 349 |
 | `src/contextMenu.ts` ＋ `src/imageStore.ts` ＋ `src/importImage.ts` ＋ `src/konai-api.ts` | 337 |
-| `src/core/*.ts` | 1,160 |
+| `src/core/*.ts` | 1,414 |
 | `src/main/main.ts` ＋ `src/main/preload.ts` | 337 |
 | `src/index.html` ＋ `src/style.css` | 279 |
-| `scripts/*` | 937 |
-| `tests/*.test.ts` | 780 |
-| 合計 | 約 5,730 |
+| `scripts/*` | 1,099 |
+| `tests/*.test.ts` | 1,160 |
+| 合計 | 約 6,700 |

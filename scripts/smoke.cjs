@@ -99,7 +99,7 @@ app.whenReady().then(async () => {
     check('new text frame fits after fonts load', Math.abs(typed.width - await js(`(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '20px "Yusei Magic", "Yusei Magic", sans-serif'; return c.measureText('てがき test').width; })()`)) < 0.5, String(typed.width));
     // Font buttons: only texts change, one undo step, the width follows the font.
     const rectId = (await els())[0].id;
-    await js(`window.__konaiDebug.state.selectedIds = new Set([${JSON.stringify(typed.id)}, ${JSON.stringify(rectId)}])`);
+    await js(`window.__konaiDebug.select([${JSON.stringify(typed.id)}, ${JSON.stringify(rectId)}])`);
     await click('[data-prop="fontFamily"] [data-value="yomogi"]'); await sleep(500);
     const after = await els();
     const t1 = after.find((e) => e.id === typed.id);
@@ -131,6 +131,11 @@ app.whenReady().then(async () => {
     check('pasted screenshot becomes an image at natural size', img.type === 'image' && img.width === 120 && img.height === 60, `${img.type} ${img.width}x${img.height}`);
     check('image data is in the store', await js(`Object.keys(window.__konaiDebug.images.files()).length === 1`));
     await key('Escape');
+    // A rectangle and an ellipse joined by an arrow, for the restore step: connections come back from the autosave.
+    await key('r'); await drag([[1000, 220], [1040, 250], [1080, 280]]);
+    await key('o'); await drag([[1140, 220], [1180, 250], [1220, 280]]);
+    await key('a'); await drag([[1040, 250], [1110, 250], [1180, 250]]);
+    await key('Escape');
     // Last edit, then close at once: the app must flush it before the window goes away.
     await key('o'); await drag([[900, 600], [930, 630], [960, 660]]);
     // Closing the last window quits the app, so report from the quit itself;
@@ -144,8 +149,14 @@ app.whenReady().then(async () => {
   }
 
   // ---- restore ----
+  const near1 = (a, b) => Math.abs(a - b) <= 1;
   let list = await els();
-  check('drawing restored, including the edit made just before closing', list.length === 10, `${list.length} elements`);
+  check('drawing restored, including the edit made just before closing', list.length === 13, `${list.length} elements`);
+  {
+    const joined = list.find((e) => e.type === 'arrow' && e.startBinding);
+    const [kr, ke] = [list.find((e) => e.type === 'rectangle' && e.x === 1000), list.find((e) => e.type === 'ellipse' && e.x === 1140)];
+    check('connections come back from the autosave', !!joined && !!kr && !!ke && joined.startBinding.elementId === kr.id && joined.endBinding?.elementId === ke.id && near1(joined.x, 1084), JSON.stringify(joined && [joined.startBinding, joined.endBinding, joined.x]));
+  }
   const restored = list.find((e) => e.type === 'image');
   await sleep(300);
   check('image and its data come back after restart', !!restored && await js(`window.__konaiDebug.images.get(${JSON.stringify(restored?.fileId)}) instanceof HTMLImageElement`));
@@ -306,7 +317,7 @@ app.whenReady().then(async () => {
   check('re-measuring keeps unrecorded changes out of the undo history', await js(`window.__konaiDebug.history.current().find((e) => e.id === 'old1').x`) === recordedX && (await els()).find((e) => e.id === 'old1').width > 50);
 
   // ---- copy, cut, paste, stacking order and style copy from the keyboard ----
-  const sel = (...ids) => js(`window.__konaiDebug.state.selectedIds = new Set(${JSON.stringify(ids)})`);
+  const sel = (...ids) => js(`window.__konaiDebug.select(${JSON.stringify(ids)})`);
   const selIds = () => js(`[...window.__konaiDebug.state.selectedIds]`);
   const order = async () => (await els()).map((e) => e.id).join(',');
   const centre = (e) => [e.x + e.width / 2, e.y + e.height / 2];
@@ -577,14 +588,19 @@ app.whenReady().then(async () => {
   check('group turns around its centre', ok(D1, D) && ok(O1, O), `${mid(D1)} want ${turned(mid(D))}; ${D1.angle}`);
   await key('z', ['control']); await sleep(150);
   check('group turn is one undo', (await get(D.id)).angle === 0 && (await get(O.id)).angle === 0 && near((await get(D.id)).x, D.x, 1e-9));
-  // Arrows keep their points and turn by angle, frame and all.
+  // A lone arrow shows its two end dots instead of the frame; turned with a square round its middle,
+  // it keeps its points and turns by angle round its own centre.
   await key('Escape');
   await key('a'); await drag([[800, 200], [850, 200], [900, 200]]);
   const Ar = (await els()).at(-1);
+  const arEnds = await js(`window.__konaiDebug.endsOnScreen()`);
+  check('a lone arrow shows end dots, not the frame', !(await frame()) && !!arEnds && near(arEnds[0][0], toScr([800, 200])[0], 1) && near(arEnds[1][0], toScr([900, 200])[0], 1), JSON.stringify(arEnds));
+  await key('r'); await drag([[840, 190], [850, 200], [860, 210]]);
+  const Sq = (await els()).at(-1);
+  await sel(Ar.id, Sq.id); await sleep(60);
   await turn(90);
   const Ar1 = await get(Ar.id);
-  const fa = await js(`window.__konaiDebug.frameOnScreen()`);
-  check('arrow turns by its angle', JSON.stringify(Ar1.points) === JSON.stringify(Ar.points) && near(Ar1.angle, Math.PI / 2, 0.05) && near(fa.angle, Ar1.angle, 1e-9) && near(pmid(Ar1)[0], pmid(Ar)[0], 0.5), `${Ar1.angle} ${fa.angle}`);
+  check('arrow turns by its angle', JSON.stringify(Ar1.points) === JSON.stringify(Ar.points) && near(Ar1.angle, Math.PI / 2, 0.05) && near(pmid(Ar1)[0], pmid(Ar)[0], 0.5) && !Ar1.startBinding && !Ar1.endBinding, `${Ar1.angle}`);
   await key('Escape');
   await clickAt(...toScr([pmid(Ar1)[0], pmid(Ar1)[1] - 40]));
   check('a turned arrow is hit on its drawn line', JSON.stringify(await selIds()) === JSON.stringify([Ar.id]));
@@ -691,6 +707,152 @@ app.whenReady().then(async () => {
   const size = fs.existsSync(outPath) ? nativeImage.createFromPath(outPath).getSize() : null;
   const side = ((X.width + X.height) / Math.SQRT2 + 20) * 2;
   check('export covers the rotated corners', !!size && near(size.width, side, 4) && near(size.height, side, 4), `${JSON.stringify(size)} want ${side}`);
+
+  // ---- connectors ----
+  wc.send('menu', 'new'); await sleep(400); await key('Escape');
+  const vk = await view();
+  const ks = ([x, y]) => [(x + vk.scrollX) * vk.zoom, (y + vk.scrollY) * vk.zoom];
+  const kdrag = (pts) => drag(pts.map(ks));
+  // A connected arrow has no angle, so its ends are x, y plus its first and last points.
+  const tips = (e) => [[e.x + e.points[0][0], e.y + e.points[0][1]], [e.x + e.points.at(-1)[0], e.y + e.points.at(-1)[1]]];
+  const middle = (e) => { const [a, b] = tips(e); return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+  // How far out a point is in a shape's own (unturned) frame: 1 on its outline, a little over just outside.
+  const gauge = (sh, [px, py]) => {
+    const c = [sh.x + sh.width / 2, sh.y + sh.height / 2], a = -(sh.angle || 0);
+    const dx0 = px - c[0], dy0 = py - c[1];
+    const dx = dx0 * Math.cos(a) - dy0 * Math.sin(a), dy = dx0 * Math.sin(a) + dy0 * Math.cos(a);
+    const u = Math.abs(dx) / (sh.width / 2), w = Math.abs(dy) / (sh.height / 2);
+    return sh.type === 'ellipse' ? Math.hypot(u, w) : sh.type === 'diamond' ? u + w : Math.max(u, w);
+  };
+  const onEdge = (sh, p) => { const g = gauge(sh, p); return g > 1 && g < 1.25; };
+  const bound = (e, end) => e?.[end === 'start' ? 'startBinding' : 'endBinding']?.elementId ?? null;
+  // Press, move, look at the page while the button is still held, then let go.
+  const hold = async (scenePts, during) => {
+    const pts = scenePts.map(ks);
+    mouse('mouseMove', ...pts[0]); mouse('mouseDown', ...pts[0]);
+    for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(15); }
+    await sleep(60);
+    const seen = await during();
+    mouse('mouseUp', ...pts.at(-1)); await sleep(150);
+    return seen;
+  };
+  const candidate = () => js(`window.__konaiDebug.bindCandidate()`);
+  // Drag one end dot of the lone selected arrow to a scene point, through a point on the way.
+  const dragEnd = async (i, to, during = candidate) => {
+    const e = await js(`window.__konaiDebug.endsOnScreen()`);
+    const from = [e[i][0] / vk.zoom - vk.scrollX, e[i][1] / vk.zoom - vk.scrollY];
+    return hold([from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], to], during);
+  };
+  await key('r'); await kdrag([[300, 300], [350, 340], [400, 380]]);
+  await key('o'); await kdrag([[600, 300], [650, 340], [700, 380]]);
+  await key('Escape');
+  const [KA, KB] = await els();
+  await key('a');
+  const seenDraw = await hold([[350, 340], [500, 340], [650, 340]], candidate);
+  let K1 = (await els()).at(-1);
+  check('an arrow drawn from one shape to another connects both ends', K1.type === 'arrow' && bound(K1, 'start') === KA.id && bound(K1, 'end') === KB.id && near(tips(K1)[0][0], 404, 0.5) && near(tips(K1)[1][0], 596, 0.5), JSON.stringify([bound(K1, 'start'), bound(K1, 'end'), tips(K1)]));
+  check('the shape under the end is outlined while drawing', seenDraw === KB.id && await candidate() === null, String(seenDraw));
+  // Moving the ellipse: the arrow follows while dragging and after.
+  await key('Escape');
+  const liveTip = await hold([[700, 340], [700, 390], [700, 440]], async () => tips(await get(K1.id))[1][1]);
+  const KB1 = await get(KB.id);
+  K1 = await get(K1.id);
+  check('a connected arrow follows its shape, live while dragging', near(KB1.y, 400, 0.5) && liveTip > 360 && onEdge(KB1, tips(K1)[1]) && bound(K1, 'end') === KB.id, `${liveTip} ${tips(K1)[1]} g=${gauge(KB1, tips(K1)[1])}`);
+  // Turning the rectangle: the arrow sits on its turned edge.
+  await clickAt(...ks([300, 340]));
+  await turn(45);
+  const KA1 = await get(KA.id);
+  K1 = await get(K1.id);
+  check('a connected arrow sits on the edge of a turned shape', near(KA1.angle, Math.PI / 4, 0.05) && onEdge(KA1, tips(K1)[0]) && bound(K1, 'start') === KA.id, `g=${gauge(KA1, tips(K1)[0])}`);
+  // The end dot: connect to another shape, one undo step, then let go on empty canvas.
+  await key('d'); await kdrag([[300, 550], [350, 590], [400, 630]]);
+  await key('Escape');
+  const KC = (await els()).at(-1);
+  await clickAt(...ks(middle(K1)));
+  check('clicking the arrow selects it alone', JSON.stringify(await selIds()) === JSON.stringify([K1.id]));
+  const beforeRebind = await get(K1.id);
+  const seenEnd = await dragEnd(1, [350, 590], async () => {
+    if (process.env.KONAI_CONNECT_SHOT) fs.writeFileSync(process.env.KONAI_CONNECT_SHOT, (await wc.capturePage()).toPNG());
+    return candidate();
+  });
+  K1 = await get(K1.id);
+  check('dragging an end dot onto a shape connects it there', bound(K1, 'end') === KC.id && bound(K1, 'start') === KA.id && onEdge(KC, tips(K1)[1]), JSON.stringify([bound(K1, 'end'), tips(K1)[1]]));
+  check('the shape under the dragged end dot is outlined', seenEnd === KC.id, String(seenEnd));
+  await key('z', ['control']); await sleep(150);
+  const undone = await get(K1.id);
+  check('one undo per end-dot drag', bound(undone, 'end') === KB.id && JSON.stringify(undone.points) === JSON.stringify(beforeRebind.points));
+  await key('z', ['control', 'shift']); await sleep(150);
+  await dragEnd(1, [900, 650]);
+  K1 = await get(K1.id);
+  check('letting an end dot go on empty canvas disconnects it', bound(K1, 'end') === null && bound(K1, 'start') === KA.id && near(tips(K1)[1][0], 900, 1) && near(tips(K1)[1][1], 650, 1), JSON.stringify(tips(K1)));
+  // Moved with its shape the arrow stays connected; moved alone it lets go.
+  await sel(K1.id, KA.id);
+  await key('Right');
+  let mid1 = middle(await get(K1.id));
+  await kdrag([mid1, [mid1[0] + 15, mid1[1]], [mid1[0] + 30, mid1[1]]]);
+  const together = await get(K1.id), KA2 = await get(KA.id);
+  check('moving the arrow with its shape keeps the connection', bound(together, 'start') === KA.id && near(KA2.x, KA1.x + 31, 1) && onEdge(KA2, tips(together)[0]), `${KA1.x}→${KA2.x}`);
+  await sel(K1.id);
+  mid1 = middle(together);
+  await kdrag([mid1, [mid1[0], mid1[1] + 15], [mid1[0], mid1[1] + 30]]);
+  check('moving the arrow alone disconnects it', bound(await get(K1.id), 'start') === null);
+  await key('Delete');
+  // Deleting a shape keeps the arrow; undo brings both back connected.
+  await key('a'); await kdrag([[350, 340], [500, 390], [650, 440]]);
+  const K2 = (await els()).at(-1);
+  check('a second arrow connects both shapes', bound(K2, 'start') === KA.id && bound(K2, 'end') === KB.id);
+  await key('Escape');
+  await clickAt(...ks([700, 440]));
+  await key('Delete');
+  const afterDelete = await get(K2.id);
+  check('deleting a shape keeps the arrow and lets go of it', !(await get(KB.id)) && !!afterDelete && bound(afterDelete, 'end') === null && bound(afterDelete, 'start') === KA.id);
+  await key('z', ['control']); await sleep(150);
+  check('undo brings the shape and the connection back', !!(await get(KB.id)) && bound(await get(K2.id), 'end') === KB.id);
+  // Copies of shapes and arrow together connect to each other; a lone copied arrow is loose.
+  await sel(KA.id, KB.id, K2.id); await key('d', ['control']); await sleep(150);
+  let copies = (await els()).slice(-3);
+  let cArrow = copies.find((e) => e.type === 'arrow'), cA = copies.find((e) => e.type === 'rectangle'), cB = copies.find((e) => e.type === 'ellipse');
+  check('duplicated shapes and arrow connect to each other', !!cArrow && cArrow.id !== K2.id && bound(cArrow, 'start') === cA?.id && bound(cArrow, 'end') === cB?.id, JSON.stringify(copies.map((e) => e.type)));
+  await key('z', ['control']); await sleep(150);
+  await sel(K2.id); await key('d', ['control']); await sleep(150);
+  const lone = (await els()).at(-1);
+  check('a duplicated arrow on its own is loose', lone.type === 'arrow' && lone.id !== K2.id && bound(lone, 'start') === null && bound(lone, 'end') === null);
+  await key('z', ['control']); await sleep(150);
+  await sel(KA.id, KB.id, K2.id); await key('c', ['control']);
+  mouse('mouseMove', ...ks([900, 600])); await sleep(50);
+  await key('v', ['control']); await sleep(400);
+  copies = (await els()).slice(-3);
+  cArrow = copies.find((e) => e.type === 'arrow'); cA = copies.find((e) => e.type === 'rectangle'); cB = copies.find((e) => e.type === 'ellipse');
+  check('pasted shapes and arrow connect to each other', !!cArrow && cArrow.id !== K2.id && !!cA && cA.id !== KA.id && bound(cArrow, 'start') === cA.id && bound(cArrow, 'end') === cB?.id, JSON.stringify(copies.map((e) => [e.type, e.id])));
+  await key('z', ['control']); await sleep(150);
+  // Nested: let go over a small shape inside a big frame and the arrow connects to the small one.
+  await key('Escape');
+  await key('r'); await kdrag([[850, 100], [1000, 200], [1200, 350]]);
+  await key('r'); await kdrag([[1000, 200], [1030, 220], [1060, 250]]);
+  await key('Escape');
+  const [KF, KS] = (await els()).slice(-2);
+  await key('a'); await kdrag([[650, 440], [850, 300], [1030, 225]]);
+  const K3 = (await els()).at(-1);
+  check('letting go over a small shape inside a big one connects to the small one', bound(K3, 'end') === KS.id && bound(K3, 'start') === KB.id && onEdge(KS, tips(K3)[1]), `${bound(K3, 'end')} frame ${KF.id} small ${KS.id}`);
+  await key('Escape');
+  // Saving and opening keeps the connections; ends saved off their shapes are put back without a change to save.
+  const conPath = path.join(profile, 'connectors.konai');
+  nextSave = { canceled: false, filePath: conPath };
+  wc.send('menu', 'saveAs');
+  for (let i = 0; i < 100 && !fs.existsSync(conPath); i++) await sleep(50);
+  await sleep(200);
+  const staleText = await js(`(() => { const d = JSON.parse(window.__konaiDebug.sceneText()); d.elements = d.elements.map((e) => (e.id === ${JSON.stringify(K2.id)} ? { ...e, x: 0, y: 0, points: [[0, 0], [10, 10]] } : e)); return JSON.stringify(d); })()`);
+  wc.send('menu', 'new'); await sleep(400);
+  nextOpen = { canceled: false, filePaths: [conPath] };
+  wc.send('menu', 'open'); await sleep(800);
+  const reopened = await get(K2.id), reK3 = await get(K3.id);
+  check('connections survive saving and opening', bound(reopened, 'start') === KA.id && bound(reopened, 'end') === KB.id && bound(reK3, 'end') === KS.id, JSON.stringify([bound(reopened, 'start'), bound(reopened, 'end')]));
+  const stalePath = path.join(profile, 'stale.konai');
+  fs.writeFileSync(stalePath, staleText);
+  nextOpen = { canceled: false, filePaths: [stalePath] };
+  wc.send('menu', 'open'); await sleep(800);
+  const fixed = await get(K2.id);
+  check('opening puts connected ends back on their shapes, silently', !!fixed && onEdge(await get(KA.id), tips(fixed)[0]) && onEdge(await get(KB.id), tips(fixed)[1]) && !(await js(`window.__konaiDebug.state.dirty`)) && !(await js(`window.__konaiDebug.history.canUndo()`)), JSON.stringify(fixed && tips(fixed)));
 
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());

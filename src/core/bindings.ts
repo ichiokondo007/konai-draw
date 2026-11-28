@@ -22,7 +22,7 @@ export function isBindable(el: DrawElement): el is BindableElement {
   return el.type === 'rectangle' || el.type === 'diamond' || el.type === 'ellipse' || el.type === 'image';
 }
 
-function isLinear(el: DrawElement): el is LinearElement {
+export function isLinear(el: DrawElement): el is LinearElement {
   return el.type === 'line' || el.type === 'arrow';
 }
 
@@ -105,6 +105,21 @@ export function edgePoint(target: BindableElement, toward: Point, gap: number): 
 
 const moved = (a: Point, b: Point): boolean => Math.abs(a[0] - b[0]) > SAME || Math.abs(a[1] - b[1]) > SAME;
 
+/** The line's points where they are drawn: its angle folded in. */
+function screenPoints(el: LinearElement): Point[] {
+  const angle = normalizeAngle(el.angle);
+  const c = centerOf(el);
+  return el.points.map(([px, py]): Point => (angle ? rotatePoint([el.x + px, el.y + py], c, angle) : [el.x + px, el.y + py]));
+}
+
+/** The line drawn through these points (where they are drawn), unturned. */
+function throughPoints(el: LinearElement, pts: readonly Point[]): LinearElement {
+  const [ox, oy] = pts[0];
+  const next: LinearElement = { ...el, x: ox, y: oy, angle: 0, points: pts.map(([x, y]): Point => [x - ox, y - oy]) };
+  const b = bounds(next);
+  return { ...next, width: b.width, height: b.height };
+}
+
 /** One line or arrow with its bound ends put back on their shapes' outlines. */
 function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>, gap: number): LinearElement {
   const start = el.startBinding ? targets.get(el.startBinding.elementId) : undefined;
@@ -113,8 +128,7 @@ function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>
   if ((!start && !end) || n < 2) return el;
   // Bound ends are placed on screen, so a turned line has its angle folded into its points.
   const angle = normalizeAngle(el.angle);
-  const c = centerOf(el);
-  const before = el.points.map(([px, py]): Point => (angle ? rotatePoint([el.x + px, el.y + py], c, angle) : [el.x + px, el.y + py]));
+  const before = screenPoints(el);
   const pts = [...before];
   // A straight two-point line bound at both ends runs centre to centre; otherwise each end aims at its neighbour.
   if (start) {
@@ -126,10 +140,7 @@ function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>
     if (p && moved(p, before[n - 1])) pts[n - 1] = p;
   }
   if (!angle && pts[0] === before[0] && pts[n - 1] === before[n - 1]) return el;
-  const [ox, oy] = pts[0];
-  const next: LinearElement = { ...el, x: ox, y: oy, angle: 0, points: pts.map(([x, y]): Point => [x - ox, y - oy]) };
-  const b = bounds(next);
-  return { ...next, width: b.width, height: b.height };
+  return throughPoints(el, pts);
 }
 
 /**
@@ -171,5 +182,49 @@ export function remapBindings(copies: readonly DrawElement[], idMap: ReadonlyMap
   return copies.map((el) => {
     if (!isLinear(el) || (!el.startBinding && !el.endBinding)) return el;
     return { ...el, startBinding: remap(el.startBinding), endBinding: remap(el.endBinding) };
+  });
+}
+
+/** One end of a line or arrow. */
+export type End = 'start' | 'end';
+
+/** Where the line's two ends are drawn (its angle taken into account). */
+export function endPoints(el: LinearElement): [Point, Point] {
+  const pts = screenPoints(el);
+  return [pts[0], pts[pts.length - 1]];
+}
+
+/** The binding of one end. */
+export function bindingOf(el: LinearElement, end: End): Binding | null {
+  return (end === 'start' ? el.startBinding : el.endBinding) ?? null;
+}
+
+/**
+ * The line with one end moved to `p` (where it is drawn) and that end let go of its shape; the line's
+ * angle is folded into its points so the other points stay where they are drawn.
+ */
+export function moveEnd(el: LinearElement, end: End, p: Point): LinearElement {
+  const pts = screenPoints(el);
+  pts[end === 'start' ? 0 : pts.length - 1] = p;
+  return bindEnd(throughPoints(el, pts), end, null);
+}
+
+/** The line with one end bound to the shape `targetId`, or loose when it is null. */
+export function bindEnd(el: LinearElement, end: End, targetId: string | null): LinearElement {
+  const binding = targetId === null ? null : { elementId: targetId };
+  return end === 'start' ? { ...el, startBinding: binding } : { ...el, endBinding: binding };
+}
+
+/**
+ * After the elements in `ids` were changed together (moved, resized, turned): the lines and arrows
+ * among them let go of every shape that was not changed with them. Unchanged elements are the same objects.
+ */
+export function unbindUnmoved(elements: readonly DrawElement[], ids: ReadonlySet<string>): DrawElement[] {
+  const keep = (b: Binding | null | undefined): Binding | null => (b && ids.has(b.elementId) ? b : null);
+  return elements.map((el) => {
+    if (!isLinear(el) || !ids.has(el.id)) return el;
+    const start = keep(el.startBinding), end = keep(el.endBinding);
+    if (start === (el.startBinding ?? null) && end === (el.endBinding ?? null)) return el;
+    return { ...el, startBinding: start, endBinding: end };
   });
 }

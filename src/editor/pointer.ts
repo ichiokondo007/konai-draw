@@ -4,19 +4,45 @@ import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, R
 import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf } from '../core/rotate.ts';
 import { toolCursor, ROTATE } from '../core/cursors.ts';
 import { zoomAt, pan } from '../core/view.ts';
+import { BIND_TOLERANCE, bindableAt, unbindUnmoved, moveEnd, bindEnd, bindingOf, endPoints, isLinear } from '../core/bindings.ts';
+import type { End } from '../core/bindings.ts';
 import type { Handle } from '../core/hit.ts';
-import type { Point } from '../core/types.ts';
-import { $ } from './editor.ts';
+import type { DrawElement, Point } from '../core/types.ts';
+import { $, drawnElement } from './editor.ts';
 import type { Editor, EraseAction } from './editor.ts';
 
 export function installPointer(editor: Editor): void {
   const { state, canvas } = editor;
 
-  /** Which handle of the selection frame is under the scene point, or null. */
+  /** Which handle of the selection frame is under the scene point, or null. A lone line has no frame. */
   function handleUnder(x: number, y: number): Handle | 'rotation' | null {
+    if (editor.selectedLine()) return null;
     const frame = selectionFrame(editor.selected());
     if (!frame) return null;
     return pickHandle(frame.box, x, y, 8 / state.view.zoom, frame.angle, ROTATION_GAP / state.view.zoom);
+  }
+
+  /** Which end dot of the lone selected line is under the scene point, or null. */
+  function endUnder(x: number, y: number): End | null {
+    const line = editor.selectedLine();
+    if (!line) return null;
+    const size = 8 / state.view.zoom;
+    const [start, end] = endPoints(line);
+    // The end drawn on top wins where the two dots overlap.
+    if (Math.hypot(x - end[0], y - end[1]) <= size) return 'end';
+    if (Math.hypot(x - start[0], y - start[1]) <= size) return 'start';
+    return null;
+  }
+
+  /** The shape a line end let go of here would connect to; never `except` (the other end's shape). */
+  function bindTargetAt(x: number, y: number, except: string | null): string | null {
+    const target = bindableAt(state.elements, [x, y], BIND_TOLERANCE / state.view.zoom);
+    return target && target.id !== except ? target.id : null;
+  }
+
+  /** The elements changed together with `changed` applied to the selection; lines let go of shapes left behind. */
+  function changeSelected(from: readonly DrawElement[], changed: (el: DrawElement) => DrawElement) {
+    editor.setElements(unbindUnmoved(from.map((el) => (state.selectedIds.has(el.id) ? changed(el) : el)), state.selectedIds));
   }
 
   const angleLabel = $('angle-label');
@@ -54,8 +80,13 @@ export function installPointer(editor: Editor): void {
       const tolerance = 6 / state.view.zoom;
       const frame = selectionFrame(editor.selected());
       const handle = handleUnder(x, y);
+      const line = editor.selectedLine();
+      const end = endUnder(x, y);
+      // An end dot is only ever found on the lone selected line, so `line` is there whenever `end` is.
+      if (line && end) {
+        editor.action = { mode: 'endpoint', id: line.id, end, startX: x, startY: y, originals: state.elements, candidate: null, moved: false };
       // A handle is only ever found on a frame, so `frame` is there whenever `handle` is.
-      if (frame && handle === 'rotation') {
+      } else if (frame && handle === 'rotation') {
         const sel = editor.selected();
         const center: Point = sel.length === 1 ? centerOf(sel[0]) : [frame.box.x + frame.box.width / 2, frame.box.y + frame.box.height / 2];
         editor.action = {
@@ -91,7 +122,8 @@ export function installPointer(editor: Editor): void {
       editor.action = erasing;
       eraseAt(erasing, x, y);
     } else {
-      editor.action = { mode: 'draw', startX: x, startY: y, el: createElement(state.tool, x, y, state.currentStyle) };
+      const el = createElement(state.tool, x, y, state.currentStyle);
+      editor.action = { mode: 'draw', startX: x, startY: y, el, start: isLinear(el) ? bindTargetAt(x, y, null) : null, candidate: null };
     }
     canvas.setPointerCapture(e.pointerId);
     editor.requestDraw();
@@ -124,12 +156,26 @@ export function installPointer(editor: Editor): void {
         action.el = action.el.type === 'freedraw'
           ? addPoint(action.el, x, y)
           : sizeFromDrag(action.el, action.startX, action.startY, x, y);
+        // Both ends never connect to the same shape.
+        if (isLinear(action.el)) action.candidate = bindTargetAt(x, y, action.start);
         break;
       case 'move': {
         const dx = x - action.startX, dy = y - action.startY;
         if (!action.moved && Math.hypot(dx, dy) * state.view.zoom < 3) break;
         action.moved = true;
-        editor.setElements(action.originals.map((el) => (state.selectedIds.has(el.id) ? move(el, dx, dy) : el)));
+        changeSelected(action.originals, (el) => move(el, dx, dy));
+        break;
+      }
+      case 'endpoint': {
+        if (!action.moved && Math.hypot(x - action.startX, y - action.startY) * state.view.zoom < 3) break;
+        action.moved = true;
+        const { id, end } = action;
+        const line = action.originals.find((el) => el.id === id);
+        if (!line || !isLinear(line)) break;
+        const other = bindingOf(line, end === 'start' ? 'end' : 'start');
+        action.candidate = bindTargetAt(x, y, other?.elementId ?? null);
+        const dragged = bindEnd(moveEnd(line, end, [x, y]), end, action.candidate);
+        editor.setElements(action.originals.map((el) => (el.id === id ? dragged : el)));
         break;
       }
       case 'resize': {
@@ -140,11 +186,11 @@ export function installPointer(editor: Editor): void {
         const dx = x - action.startX, dy = y - action.startY;
         if (sel.length === 1) {
           // One element stretches along its own axes, turned or not.
-          editor.setElements(action.originals.map((el) => (state.selectedIds.has(el.id) ? resizeRotated(el, handle, dx, dy, keep) : el)));
+          changeSelected(action.originals, (el) => resizeRotated(el, handle, dx, dy, keep));
           break;
         }
         const to = resizeBox(box, handle, dx, dy);
-        editor.setElements(action.originals.map((el) => (state.selectedIds.has(el.id) ? scaleInGroup(el, box, to) : el)));
+        changeSelected(action.originals, (el) => scaleInGroup(el, box, to));
         break;
       }
       case 'box': {
@@ -164,7 +210,7 @@ export function installPointer(editor: Editor): void {
         const single = state.selectedIds.size === 1;
         if (e.shiftKey) delta = single ? snapAngle(action.baseAngle + delta) - action.baseAngle : snapAngle(delta);
         action.delta = delta;
-        editor.setElements(rotateElements(action.originals, state.selectedIds, action.center, delta));
+        editor.setElements(unbindUnmoved(rotateElements(action.originals, state.selectedIds, action.center, delta), state.selectedIds));
         showAngle(single ? action.baseAngle + delta : delta, e);
         break;
       }
@@ -184,7 +230,7 @@ export function installPointer(editor: Editor): void {
         break;
       case 'draw':
         if (!isTooSmall(done.el)) {
-          editor.setElements([...state.elements, done.el]);
+          editor.setElements([...state.elements, drawnElement(done)]);
           // The pen keeps drawing; shapes hand back to the selection tool.
           if (done.el.type !== 'freedraw') {
             state.tool = 'selection';
@@ -195,6 +241,7 @@ export function installPointer(editor: Editor): void {
         }
         break;
       case 'move':
+      case 'endpoint':
         if (done.moved) editor.commit();
         break;
       case 'resize':

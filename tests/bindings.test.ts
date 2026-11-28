@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement, createImageElement, sizeFromDrag } from '../src/core/elements.ts';
 import {
   BIND_GAP, isBindable, bindableAt, edgePoint, updateBoundArrows, unbindMissing, remapBindings,
+  endPoints, bindingOf, moveEnd, bindEnd, unbindUnmoved,
 } from '../src/core/bindings.ts';
 import { parse, serialize, DEFAULT_APP_STATE } from '../src/core/scene.ts';
 import type { DrawElement, LinearElement, Point, ShapeElement, ShapeType } from '../src/core/types.ts';
@@ -269,4 +270,57 @@ test('parse keeps only bindings to bindable targets in the same file', () => {
     { ...base, type: 'line' },
     { ...base, type: 'line', endBinding: { elementId: 'b' } },
   ]), [[null, null], [null, null], [bind('a'), null], [null, null], [null, bind('b')]]);
+});
+
+test('endPoints: where the ends are drawn, turned or not', () => {
+  const a = arrow('a', [[0, 0], [100, 0]]);
+  const [s0, e0] = endPoints(a);
+  nearPoint(s0, [0, 0]);
+  nearPoint(e0, [100, 0]);
+  const [s1, e1] = endPoints({ ...a, angle: Math.PI / 2 });
+  nearPoint(s1, [50, -50]);
+  nearPoint(e1, [50, 50]);
+});
+
+test('moveEnd: moves one end, lets it go and folds the angle in', () => {
+  const a = arrow('a', [[0, 0], [100, 0]], { angle: Math.PI / 2, startBinding: bind('r'), endBinding: bind('s') });
+  const moved = moveEnd(a, 'end', [80, 90]);
+  assert.equal(moved.angle, 0);
+  assert.equal(moved.endBinding, null);
+  assert.deepEqual(moved.startBinding, bind('r'));
+  const [s, e] = endPoints(moved);
+  nearPoint(s, [50, -50]);
+  nearPoint(e, [80, 90]);
+  assert.ok(near(moved.width, 30) && near(moved.height, 140));
+  const start = moveEnd(arrow('b', [[0, 0], [100, 0]], { startBinding: bind('r') }), 'start', [10, 20]);
+  assert.equal(start.startBinding, null);
+  nearPoint(endPoints(start)[0], [10, 20]);
+  nearPoint(endPoints(start)[1], [100, 0]);
+});
+
+test('bindEnd and bindingOf: one end at a time', () => {
+  const a = arrow('a', [[0, 0], [100, 0]]);
+  const b = bindEnd(a, 'start', 'r');
+  assert.deepEqual(bindingOf(b, 'start'), bind('r'));
+  assert.equal(bindingOf(b, 'end'), null);
+  assert.equal(bindingOf(bindEnd(b, 'start', null), 'start'), null);
+  assert.deepEqual(bindingOf(bindEnd(b, 'end', 's'), 'end'), bind('s'));
+});
+
+test('unbindUnmoved: changed lines let go of shapes not changed with them', () => {
+  const r = shape('rectangle', 'r', 0, 0, 50, 50), s = shape('ellipse', 's', 200, 0, 50, 50);
+  const a = arrow('a', [[54, 25], [196, 25]], { startBinding: bind('r'), endBinding: bind('s') });
+  const other = arrow('o', [[54, 40], [196, 40]], { startBinding: bind('r'), endBinding: bind('s') });
+  const out = unbindUnmoved([r, s, a, other], new Set(['a', 'r']));
+  const a1 = out[2];
+  assert.ok(a1.type === 'arrow');
+  assert.deepEqual(a1.startBinding, bind('r'));
+  assert.equal(a1.endBinding, null);
+  // Not changed: the same objects.
+  assert.equal(out[0], r);
+  assert.equal(out[3], other);
+  const both = unbindUnmoved([r, s, a], new Set(['a', 'r', 's']));
+  assert.equal(both[2], a);
+  const alone = unbindUnmoved([r, s, a], new Set(['a']))[2];
+  assert.ok(alone.type === 'arrow' && alone.startBinding === null && alone.endBinding === null);
 });
