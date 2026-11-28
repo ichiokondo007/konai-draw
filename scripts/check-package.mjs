@@ -2,7 +2,7 @@
 // The app runs headless with a throwaway config folder, so it never appears on the desktop
 // and never touches the owner's ~/.config/konai-draw.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -25,8 +25,21 @@ if (!existsSync(ASAR) || !existsSync(BINARY)) {
 }
 
 // ---- what is in the package ----
-const { listPackage } = await import('@electron/asar');
+const { listPackage, extractFile, statFile } = await import('@electron/asar');
 const entries = listPackage(ASAR).map((p) => p.replaceAll('\\', '/'));
+
+// A package built from older sources would pass every other check, so compare the app's own
+// files with the working tree first. (package.json is rewritten by the builder.)
+const own = entries.filter((p) => !p.startsWith('/node_modules') && p !== '/package.json' && !statFile(ASAR, p.slice(1)).files);
+const stale = own.filter((p) => {
+  const local = join(ROOT, p.slice(1));
+  return !existsSync(local) || !readFileSync(local).equals(extractFile(ASAR, p.slice(1)));
+});
+if (stale.length) {
+  console.log(`FAIL dist が古いです。npm run dist を実行してください（違うファイル：${stale.slice(0, 5).join(', ')}）`);
+  process.exit(1);
+}
+check('package is built from the current sources', own.length > 0, `${own.length} files compared`);
 const has = (p) => entries.includes(p);
 const required = ['/main.cjs', '/preload.cjs', '/src/index.html', '/src/app.js', '/src/assets/kd-draw.png', '/LICENSE', '/THIRD_PARTY_LICENSES.md', '/node_modules/roughjs/bundled/rough.esm.js'];
 const missing = required.filter((p) => !has(p));
@@ -121,6 +134,18 @@ try {
     return families.map((f) => [...document.fonts].some((face) => face.family.replace(/"/g, '') === f && face.status === 'loaded'));
   })()`);
   check('fonts load from the package', Array.isArray(fontState) && fontState.every(Boolean), JSON.stringify(fontState));
+  const drawing = await evaluate(`(async () => {
+    const { default: rough } = await import('../node_modules/roughjs/bundled/rough.esm.js');
+    const inked = (c) => c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some((v, i) => i % 4 === 3 && v > 0);
+    const blank = document.createElement('canvas');
+    blank.width = blank.height = 100;
+    const drawn = document.createElement('canvas');
+    drawn.width = drawn.height = 100;
+    rough.canvas(drawn).rectangle(10, 10, 80, 80, { seed: 1 });
+    return { blank: inked(blank), drawn: inked(drawn) };
+  })()`);
+  // The blank canvas proves the pixel test can say no.
+  check('rough.js draws from the package', drawing?.drawn === true && drawing?.blank === false, JSON.stringify(drawing));
   await new Promise((r) => setTimeout(r, 300));
   check('no console errors', problems.length === 0, problems.join(' | '));
   ws.close();
