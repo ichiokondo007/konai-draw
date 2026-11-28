@@ -1,7 +1,9 @@
 // Bridge between the page and the main process. The page gets only these functions.
-const { contextBridge, ipcRenderer } = require('electron');
+// Bundled by esbuild into out/preload.cjs. Typed against KonaiApi, the page's view of `window.konai`.
+import { contextBridge, ipcRenderer } from 'electron';
+import type { KonaiApi } from '../konai-api.ts';
 
-contextBridge.exposeInMainWorld('konai', {
+const api: KonaiApi = {
   openFile: () => ipcRenderer.invoke('open-file'),
   /** Pick pictures. Resolves to null, or { items: [{ name, mimeType, bytes }], tooLarge: [name] }. */
   openImages: () => ipcRenderer.invoke('open-images'),
@@ -15,7 +17,7 @@ contextBridge.exposeInMainWorld('konai', {
   savePrefs: (obj) => ipcRenderer.invoke('save-prefs', obj),
   /** Raise the page's own copy, cut or paste event, as the keyboard would. */
   editCommand: (name) => ipcRenderer.send('edit-command', name),
-  onMenu: (callback) => ipcRenderer.on('menu', (_e, action) => callback(action)),
+  onMenu: (callback) => ipcRenderer.on('menu', (_e, action: string) => callback(action)),
   setTitle: (text) => ipcRenderer.send('set-title', text),
   /** Ask what to do with unsaved work. Resolves to 'save', 'discard' or 'cancel'. */
   confirmDiscard: () => ipcRenderer.invoke('confirm-discard'),
@@ -27,4 +29,6 @@ contextBridge.exposeInMainWorld('konai', {
       ipcRenderer.send('flushed');
     }
   }),
-});
+};
+
+contextBridge.exposeInMainWorld('konai', api);

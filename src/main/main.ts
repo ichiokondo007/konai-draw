@@ -1,27 +1,40 @@
 // Electron main process: window, menu and file IPC.
-const { app, BrowserWindow, Menu, dialog, ipcMain } = require('electron');
-const path = require('node:path');
-const fs = require('node:fs/promises');
+// Bundled by esbuild into out/main.cjs, so __dirname is out/ at run time.
+import { app, BrowserWindow, Menu, dialog, ipcMain } from 'electron';
+import type { MenuItemConstructorOptions, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from 'electron';
+import path from 'node:path';
+import fs from 'node:fs/promises';
+import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../konai-api.ts';
 
 const APP_NAME = 'konai-draw';
-const APP_ICON = path.join(__dirname, 'src', 'assets', 'kd-draw.png');
+const APP_ICON = path.join(__dirname, '..', 'src', 'assets', 'kd-draw.png');
 const FILTERS = [{ name: 'konai-draw の絵', extensions: ['konai', 'json'] }];
 const ALL_FILES = { name: 'すべてのファイル', extensions: ['*'] };
-const IMAGE_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', gif: 'image/gif', webp: 'image/webp' };
-/** Same limit as MAX_IMAGE_BYTES in src/core/images.js. */
+// NOTE(types): looked up with a plain index, so an inherited key ("x.constructor", "x.toString") yields a
+// function instead of undefined; only reachable if the dialog returns such a name despite its filter.
+const IMAGE_TYPES: Readonly<Record<string, string>> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', gif: 'image/gif', webp: 'image/webp' };
+/** Same limit as MAX_IMAGE_BYTES in src/core/images.ts. */
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 /** How long to wait for the page to save before closing anyway. */
 const FLUSH_TIMEOUT = 2000;
 
 /** Linux save dialogs do not add the extension; without one the file would not show up in Open. */
-const withExtension = (file, ext) => (path.extname(file) ? file : `${file}.${ext}`);
+const withExtension = (file: string, ext: string): string => (path.extname(file) ? file : `${file}.${ext}`);
 /** Paths the user picked in a dialog. The renderer may only overwrite these. */
-const approvedPaths = new Set();
-let win = null;
+const approvedPaths = new Set<string>();
+let win: BrowserWindow | null = null;
 
-const userFile = (name) => path.join(app.getPath('userData'), name);
+const userFile = (name: string): string => path.join(app.getPath('userData'), name);
 
-async function readText(file) {
+/** A non-null object (arrays too), whose fields can be read and checked one by one. */
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
+
+// The dialogs belong to the window when there is one.
+const showOpenDialog = (options: OpenDialogOptions) => (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options));
+const showSaveDialog = (options: SaveDialogOptions) => (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options));
+const showMessageBox = (options: MessageBoxOptions) => (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+
+async function readText(file: string): Promise<string | null> {
   try {
     return await fs.readFile(file, 'utf8');
   } catch {
@@ -29,23 +42,23 @@ async function readText(file) {
   }
 }
 
-async function writeFileSafe(file, data) {
+async function writeFileSafe(file: string, data: string | Buffer): Promise<boolean> {
   try {
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, data);
     return true;
   } catch (err) {
-    dialog.showErrorBox('保存できませんでした', `${file}\n${err.message}`);
+    dialog.showErrorBox('保存できませんでした', `${file}\n${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
 }
 
-function sendMenu(action) {
+function sendMenu(action: string): void {
   if (win && !win.isDestroyed()) win.webContents.send('menu', action);
 }
 
-function buildMenu() {
-  const item = (label, accelerator, action) => ({ label, accelerator, click: () => sendMenu(action) });
+function buildMenu(): Menu {
+  const item = (label: string, accelerator: string, action: string): MenuItemConstructorOptions => ({ label, accelerator, click: () => sendMenu(action) });
   return Menu.buildFromTemplate([
     {
       label: 'ファイル',
@@ -73,8 +86,9 @@ function buildMenu() {
   ]);
 }
 
-function createWindow() {
-  win = new BrowserWindow({
+function createWindow(): void {
+  // `win` is this window until it is closed (a new one is only made when none is left).
+  const created = new BrowserWindow({
     width: 1280,
     height: 800,
     minWidth: 640,
@@ -89,19 +103,20 @@ function createWindow() {
       sandbox: true,
     },
   });
-  win.loadFile(path.join(__dirname, 'src', 'index.html'));
+  win = created;
+  created.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
   // This app never navigates away from its own page or opens other windows.
-  win.webContents.on('will-navigate', (e) => e.preventDefault());
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
-  win.on('page-title-updated', (e) => e.preventDefault());
+  created.webContents.on('will-navigate', (e) => e.preventDefault());
+  created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  created.on('page-title-updated', (e) => e.preventDefault());
   // Give the page one chance to write the autosave before the window goes away.
   let flushed = false;
-  win.on('close', (e) => {
-    if (flushed || win.webContents.isDestroyed() || win.webContents.isCrashed()) return;
+  created.on('close', (e) => {
+    if (flushed || created.webContents.isDestroyed() || created.webContents.isCrashed()) return;
     e.preventDefault();
     flushed = true;
-    const closing = win;
-    const finish = () => {
+    const closing = created;
+    const finish = (): void => {
       clearTimeout(timer);
       ipcMain.removeListener('flushed', finish);
       if (!closing.isDestroyed()) closing.close();
@@ -110,11 +125,11 @@ function createWindow() {
     ipcMain.once('flushed', finish);
     closing.webContents.send('flush');
   });
-  win.on('closed', () => { win = null; });
+  created.on('closed', () => { win = null; });
 }
 
-ipcMain.handle('open-file', async () => {
-  const res = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [...FILTERS, ALL_FILES] });
+ipcMain.handle('open-file', async (): Promise<OpenedFile | null> => {
+  const res = await showOpenDialog({ properties: ['openFile'], filters: [...FILTERS, ALL_FILES] });
   if (res.canceled || !res.filePaths[0]) return null;
   const file = res.filePaths[0];
   const text = await readText(file);
@@ -126,13 +141,13 @@ ipcMain.handle('open-file', async () => {
   return { path: file, text };
 });
 
-ipcMain.handle('open-images', async () => {
-  const res = await dialog.showOpenDialog(win, {
+ipcMain.handle('open-images', async (): Promise<PickedImages | null> => {
+  const res = await showOpenDialog({
     properties: ['openFile', 'multiSelections'],
     filters: [{ name: '画像', extensions: Object.keys(IMAGE_TYPES) }],
   });
   if (res.canceled || !res.filePaths.length) return null;
-  const items = [], tooLarge = [];
+  const items: PickedImage[] = [], tooLarge: string[] = [];
   for (const file of res.filePaths) {
     const mimeType = IMAGE_TYPES[path.extname(file).slice(1).toLowerCase()];
     if (!mimeType) continue;
@@ -149,11 +164,11 @@ ipcMain.handle('open-images', async () => {
   return { items, tooLarge };
 });
 
-ipcMain.handle('save-file', async (_e, text, file) => {
+ipcMain.handle('save-file', async (_e, text: unknown, file: unknown): Promise<string | null> => {
   if (typeof text !== 'string') return null;
   let target = typeof file === 'string' && approvedPaths.has(file) ? file : null;
   if (!target) {
-    const res = await dialog.showSaveDialog(win, { defaultPath: '無題.konai', filters: FILTERS });
+    const res = await showSaveDialog({ defaultPath: '無題.konai', filters: FILTERS });
     if (res.canceled || !res.filePath) return null;
     target = withExtension(res.filePath, 'konai');
   }
@@ -162,17 +177,17 @@ ipcMain.handle('save-file', async (_e, text, file) => {
   return target;
 });
 
-ipcMain.handle('export-png', async (_e, dataUrl) => {
+ipcMain.handle('export-png', async (_e, dataUrl: unknown): Promise<string | null> => {
   const prefix = 'data:image/png;base64,';
   if (typeof dataUrl !== 'string' || !dataUrl.startsWith(prefix)) return null;
-  const res = await dialog.showSaveDialog(win, { defaultPath: '無題.png', filters: [{ name: 'PNG 画像', extensions: ['png'] }] });
+  const res = await showSaveDialog({ defaultPath: '無題.png', filters: [{ name: 'PNG 画像', extensions: ['png'] }] });
   if (res.canceled || !res.filePath) return null;
   const target = withExtension(res.filePath, 'png');
   const ok = await writeFileSafe(target, Buffer.from(dataUrl.slice(prefix.length), 'base64'));
   return ok ? target : null;
 });
 
-ipcMain.handle('autosave', async (_e, text) => {
+ipcMain.handle('autosave', async (_e, text: unknown): Promise<void> => {
   if (typeof text !== 'string') return;
   try {
     await fs.mkdir(app.getPath('userData'), { recursive: true });
@@ -184,10 +199,10 @@ ipcMain.handle('autosave', async (_e, text) => {
   }
 });
 // Autosaved pictures live one per file, written once, so the frequent autosave of the drawing stays small.
-const autosaveImageFile = (fileId) => path.join(userFile('autosave-images'), `${Buffer.from(fileId, 'utf8').toString('hex').slice(0, 200)}.json`);
+const autosaveImageFile = (fileId: string): string => path.join(userFile('autosave-images'), `${Buffer.from(fileId, 'utf8').toString('hex').slice(0, 200)}.json`);
 
-ipcMain.handle('autosave-image', async (_e, fileId, entry) => {
-  if (typeof fileId !== 'string' || !fileId || !entry || typeof entry.mimeType !== 'string' || typeof entry.dataURL !== 'string') return;
+ipcMain.handle('autosave-image', async (_e, fileId: unknown, entry: unknown): Promise<void> => {
+  if (typeof fileId !== 'string' || !fileId || !isRecord(entry) || typeof entry.mimeType !== 'string' || typeof entry.dataURL !== 'string') return;
   const file = autosaveImageFile(fileId);
   try {
     await fs.access(file);
@@ -205,23 +220,25 @@ ipcMain.handle('autosave-image', async (_e, fileId, entry) => {
 });
 
 /** The autosaved drawing with its pictures put back. Pictures it no longer uses are removed. */
-ipcMain.handle('load-autosave', async () => {
+ipcMain.handle('load-autosave', async (): Promise<string | null> => {
   const text = await readText(userFile('autosave.konai'));
   if (text === null) return null;
-  let data;
+  let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
     return text;
   }
-  if (!data || !Array.isArray(data.elements)) return text;
-  const ids = [...new Set(data.elements.filter((el) => el && el.type === 'image' && typeof el.fileId === 'string').map((el) => el.fileId))];
-  const files = data.files && typeof data.files === 'object' && !Array.isArray(data.files) ? { ...data.files } : {};
+  if (!isRecord(data) || !Array.isArray(data.elements)) return text;
+  const elements: readonly unknown[] = data.elements;
+  const ids = [...new Set(elements.flatMap((el) => (isRecord(el) && el.type === 'image' && typeof el.fileId === 'string' ? [el.fileId] : [])))];
+  const files: Record<string, unknown> = isRecord(data.files) && !Array.isArray(data.files) ? { ...data.files } : {};
   for (const id of ids) {
     const stored = await readText(autosaveImageFile(id));
     if (stored === null) continue;
     try {
-      files[id] = JSON.parse(stored);
+      const entry: unknown = JSON.parse(stored);
+      files[id] = entry;
     } catch {
       // A damaged picture shows as missing.
     }
@@ -238,15 +255,15 @@ ipcMain.handle('load-autosave', async () => {
   return JSON.stringify({ ...data, files });
 });
 
-ipcMain.handle('load-prefs', async () => {
+ipcMain.handle('load-prefs', async (): Promise<Record<string, unknown>> => {
   try {
-    const data = JSON.parse((await readText(userFile('prefs.json'))) ?? '{}');
-    return data && typeof data === 'object' && !Array.isArray(data) ? data : {};
+    const data: unknown = JSON.parse((await readText(userFile('prefs.json'))) ?? '{}');
+    return isRecord(data) && !Array.isArray(data) ? data : {};
   } catch {
     return {};
   }
 });
-ipcMain.handle('save-prefs', async (_e, obj) => {
+ipcMain.handle('save-prefs', async (_e, obj: unknown): Promise<void> => {
   try {
     await fs.mkdir(app.getPath('userData'), { recursive: true });
     await fs.writeFile(userFile('prefs.json'), JSON.stringify(obj ?? {}));
@@ -254,8 +271,8 @@ ipcMain.handle('save-prefs', async (_e, obj) => {
     // Preferences are best effort.
   }
 });
-ipcMain.handle('confirm-discard', async () => {
-  const res = await dialog.showMessageBox(win, {
+ipcMain.handle('confirm-discard', async (): Promise<DiscardChoice> => {
+  const res = await showMessageBox({
     type: 'question',
     message: '保存していない変更があります',
     detail: '保存しないと、いまの絵は失われます。',
@@ -264,18 +281,19 @@ ipcMain.handle('confirm-discard', async () => {
     cancelId: 2,
     noLink: true,
   });
-  return ['save', 'discard', 'cancel'][res.response] ?? 'cancel';
+  const choices: readonly DiscardChoice[] = ['save', 'discard', 'cancel'];
+  return choices[res.response] ?? 'cancel';
 });
 // The right-click menu copies and pastes through the page's clipboard events, like the keys do.
-ipcMain.on('edit-command', (e, name) => {
+ipcMain.on('edit-command', (e, name: unknown) => {
   if (name === 'copy' || name === 'cut' || name === 'paste') e.sender[name]();
 });
-ipcMain.on('set-title', (_e, text) => {
+ipcMain.on('set-title', (_e, text: unknown) => {
   if (win && !win.isDestroyed() && typeof text === 'string') win.setTitle(text.slice(0, 200));
 });
 
 app.whenReady().then(() => {
-  if (process.platform === 'darwin') app.dock.setIcon(APP_ICON);
+  if (process.platform === 'darwin') app.dock?.setIcon(APP_ICON);
   Menu.setApplicationMenu(buildMenu());
   createWindow();
   app.on('activate', () => {
