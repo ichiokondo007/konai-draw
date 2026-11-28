@@ -71,7 +71,21 @@ app.whenReady().then(async () => {
     await click('[data-prop="backgroundColor"] [data-value="#ffc9c9"]');
     check('fill section appears with a background colour', !(await js(`document.querySelector('[data-section=fillStyle]').hidden`)));
     await click('[data-prop="fillStyle"] [data-value="hachure"]');
-    await key('o'); await drag([[640, 180], [700, 240], [820, 310]]);
+    // Tooltips are drawn by the page: a native one opens a popup window, which on GNOME Wayland
+    // could leave the mouse cursor invisible over the canvas.
+    check('no native title tooltips', (await js(`document.querySelectorAll('body [title]').length`)) === 0);
+    const swatch = await js(`(() => { const r = document.querySelector('[data-prop="backgroundColor"] [data-value="#b2f2bb"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
+    mouse('mouseMove', ...swatch);
+    await sleep(900);
+    const tip = await js(`(() => { const t = document.getElementById('tooltip'); const r = t.getBoundingClientRect(); return { hidden: t.hidden, text: t.textContent, top: r.top }; })()`);
+    check('hovering a colour shows its name below it', !tip.hidden && tip.text === 'うすい緑' && tip.top > swatch[1], JSON.stringify(tip));
+    mouse('mouseMove', 700, 600);
+    await sleep(100);
+    check('the tooltip goes away on the canvas', await js(`document.getElementById('tooltip').hidden`));
+    await key('o');
+    // Drawing tools show the page-drawn cross, not the system crosshair (invisible on some Wayland desktops).
+    const cursor = await js(`getComputedStyle(document.getElementById('canvas')).cursor`);
+    check('drawing tools use the page-drawn cross cursor', /^url\("data:image\/svg\+xml,.+"\) 12 12, crosshair$/.test(cursor), cursor.slice(0, 40)); await drag([[640, 180], [700, 240], [820, 310]]);
     await key('a'); await drag([[530, 240], [580, 242], [630, 245]]);
     await key('d'); await drag([[330, 380], [400, 430], [480, 500]]);
     await key('l'); await drag([[540, 400], [600, 430], [700, 470]]);
