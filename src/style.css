@@ -181,3 +181,17 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   box-shadow: var(--shadow);
 }
 #toast[hidden] { display: none; }
+
+/* The page's own tooltips (native title tooltips are not used; see src/core/tooltip.js). */
+#tooltip {
+  position: fixed;
+  z-index: 10;
+  padding: 4px 8px;
+  border-radius: 5px;
+  background: #2b2f33;
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+#tooltip[hidden] { display: none; }
