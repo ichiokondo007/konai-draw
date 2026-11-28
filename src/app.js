@@ -2,12 +2,12 @@
 import rough from '../node_modules/roughjs/bundled/rough.esm.js';
 import {
   DEFAULT_STYLE, DEFAULT_FONT_SIZE, LINE_HEIGHT, createElement, sizeFromDrag, addPoint, isTooSmall,
-  bounds, unionBounds, measureText, refitTexts, placeText, randomId, randomSeed, createImageElement, STYLE_SECTIONS,
+  bounds, measureText, refitTexts, placeText, randomId, randomSeed, createImageElement, STYLE_SECTIONS,
 } from './core/elements.js';
 import { isImageMime, placementSize, placeImages } from './core/images.js';
 import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
-import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move, handlePositions, ROTATION_GAP } from './core/hit.js';
-import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf } from './core/rotate.js';
+import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, handlePositions, ROTATION_GAP, resizeRotated, scaleInGroup } from './core/hit.js';
+import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, unionOuterBounds } from './core/rotate.js';
 import { createHistory } from './core/history.js';
 import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from './core/order.js';
 import { createContextMenu } from './contextMenu.js';
@@ -369,7 +369,9 @@ function layoutEditor() {
   editor.style.color = editing.style.strokeColor;
   editor.style.width = `${width}px`;
   editor.style.height = `${lines.length * size * LINE_HEIGHT}px`;
-  editor.style.transform = `scale(${state.view.zoom})`;
+  // A turned text is edited turned: round the middle of the text, in scene units, then zoomed.
+  const turn = editing.angle ? ` translate(${editing.center[0]}px, ${editing.center[1]}px) rotate(${editing.angle}rad) translate(${-editing.center[0]}px, ${-editing.center[1]}px)` : '';
+  editor.style.transform = `scale(${state.view.zoom})${turn}`;
 }
 
 function finishEditing() {
@@ -509,20 +511,14 @@ canvas.addEventListener('pointermove', (e) => {
       // A lone picture keeps its proportions from the corners unless Shift is held.
       const sel = selected();
       const keep = sel.length === 1 && sel[0].type === 'image' && action.handle.length === 2 && !e.shiftKey;
-      const to = (keep ? resizeBoxKeepAspect : resizeBox)(action.box, action.handle, x - action.startX, y - action.startY);
-      const from = action.box;
-      const sx = from.width > 0 ? to.width / from.width : 1;
-      const sy = from.height > 0 ? to.height / from.height : 1;
-      state.elements = action.originals.map((el) => {
-        if (!state.selectedIds.has(el.id)) return el;
-        const b = bounds(el);
-        return fitToBox(el, b, {
-          x: to.x + (b.x - from.x) * sx,
-          y: to.y + (b.y - from.y) * sy,
-          width: Math.max(1, b.width * sx),
-          height: Math.max(1, b.height * sy),
-        });
-      });
+      const dx = x - action.startX, dy = y - action.startY;
+      if (sel.length === 1) {
+        // One element stretches along its own axes, turned or not.
+        state.elements = action.originals.map((el) => (state.selectedIds.has(el.id) ? resizeRotated(el, action.handle, dx, dy, keep) : el));
+        break;
+      }
+      const to = resizeBox(action.box, action.handle, dx, dy);
+      state.elements = action.originals.map((el) => (state.selectedIds.has(el.id) ? scaleInGroup(el, action.box, to) : el));
       break;
     }
     case 'box': {
@@ -602,7 +598,7 @@ canvas.addEventListener('dblclick', (e) => {
   const [x, y] = scenePoint(e);
   const hit = topElementAt(state.elements, x, y, 6 / state.view.zoom);
   if (hit?.type === 'text') {
-    startEditing({ id: hit.id, x: hit.x, y: hit.y, fontSize: hit.fontSize, fontFamily: hit.fontFamily, style: hit });
+    startEditing({ id: hit.id, x: hit.x, y: hit.y, fontSize: hit.fontSize, fontFamily: hit.fontFamily, style: hit, angle: normalizeAngle(hit.angle), center: [hit.width / 2, hit.height / 2] });
   }
 });
 
@@ -822,7 +818,7 @@ async function saveFile(saveAs) {
 async function exportPng() {
   if (!api) return;
   if (editing) finishEditing();
-  const box = unionBounds(state.elements);
+  const box = unionOuterBounds(state.elements);
   if (!box) {
     toast('書き出す絵がありません');
     return;

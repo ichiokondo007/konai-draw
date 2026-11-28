@@ -604,6 +604,91 @@ app.whenReady().then(async () => {
   check('every kind is drawn turned', Im.type === 'image' && kinds.every((e) => near(e.angle, Math.PI / 4, 0.05)), kinds.map((e) => `${e.type}:${e.angle}`).join(' '));
   if (process.env.KONAI_ROTATE_SHOT) fs.writeFileSync(process.env.KONAI_ROTATE_SHOT, (await wc.capturePage()).toPNG());
 
+  // ---- rotated shapes: resize, export, text editing, copies, saving ----
+  const setAngle = (id, a) => js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(id)} ? { ...e, angle: ${a} } : e); })()`);
+  wc.send('menu', 'new'); await sleep(400); await key('Escape');
+  await key('r'); await drag([[400, 200], [450, 220], [500, 240]]);
+  const R0 = (await els()).at(-1);
+  await setAngle(R0.id, Math.PI / 6); await sel(R0.id); await sleep(60);
+  const rf = await frame();
+  const dir = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+  const eh0 = rf.handles.e, wh0 = rf.handles.w;
+  await drag([eh0, [eh0[0] + dir[0] * 25, eh0[1] + dir[1] * 25], [eh0[0] + dir[0] * 50, eh0[1] + dir[1] * 50]]);
+  const R1 = await get(R0.id);
+  const wh1 = (await frame()).handles.w;
+  check('rotated resize follows the shape', near(R1.width, R0.width + 50, 1.5) && near(R1.height, R0.height, 1e-6) && near(R1.angle, Math.PI / 6, 1e-9) && near(wh1[0], wh0[0], 1) && near(wh1[1], wh0[1], 1), `${R0.width}→${R1.width} h ${R1.height} w ${wh0}→${wh1}`);
+  await key('d'); await drag([[400, 450], [430, 480], [460, 500]]);
+  await key('o'); await drag([[560, 450], [600, 480], [640, 500]]);
+  const [D2, O2] = (await els()).slice(-2);
+  await setAngle(D2.id, Math.PI / 4); await sel(D2.id, O2.id); await sleep(60);
+  const se = (await frame()).handles.se;
+  await drag([se, [se[0] + 20, se[1] + 10], [se[0] + 40, se[1] + 20]]);
+  const D3 = await get(D2.id), O3 = await get(O2.id);
+  check('group resize keeps angles', near(D3.angle, Math.PI / 4, 1e-9) && O3.angle === 0 && O3.width > O2.width + 10, `${D3.angle} ${O2.width}→${O3.width}`);
+  await key('z', ['control']); await sleep(150);
+  check('group resize is one undo', near((await get(O2.id)).width, O2.width, 1e-9) && near((await get(D2.id)).width, D2.width, 1e-9));
+  // Copies keep the angle.
+  await sel(R0.id); await sleep(60);
+  await key('d', ['control']); await sleep(150);
+  const dup = (await els()).at(-1);
+  await key('c', ['control']); await sleep(150); mouse('mouseMove', 900, 600); await key('v', ['control']); await sleep(400);
+  const pst = (await els()).at(-1);
+  check('duplicate and paste keep the angle', dup.id !== R0.id && pst.id !== dup.id && near(dup.angle, Math.PI / 6, 1e-9) && near(pst.angle, Math.PI / 6, 1e-9), `${dup.angle} ${pst.angle}`);
+  // Saving and opening keeps the angle.
+  const rotPath = path.join(profile, 'rotated.konai');
+  nextSave = { canceled: false, filePath: rotPath };
+  wc.send('menu', 'saveAs');
+  for (let i = 0; i < 100 && !fs.existsSync(rotPath); i++) await sleep(50);
+  await sleep(200);
+  wc.send('menu', 'new'); await sleep(400);
+  nextOpen = { canceled: false, filePaths: [rotPath] };
+  wc.send('menu', 'open'); await sleep(800);
+  check('rotated shape saves and opens', near((await get(R0.id))?.angle ?? -1, Math.PI / 6, 1e-9));
+  // Editing a turned text: the editor turns with it and the angle stays.
+  await typeText(800, 300, 'かたむき');
+  await sleep(300);
+  const TT = (await els()).at(-1);
+  await setAngle(TT.id, Math.PI / 6);
+  const vt = await view();
+  const tc = [(TT.x + TT.width / 2 + vt.scrollX) * vt.zoom, (TT.y + TT.height / 2 + vt.scrollY) * vt.zoom];
+  await js(`document.getElementById('canvas').dispatchEvent(new MouseEvent('dblclick', { clientX: ${tc[0]}, clientY: ${tc[1]}, bubbles: true }))`);
+  await sleep(200);
+  const tf = await js(`(() => { const t = document.getElementById('text-editor'); return t.hidden ? null : t.style.transform; })()`);
+  // The editor's top-left corner sits on the turned text's top-left corner, at zoom 1 and 1.5.
+  const cornerGap = () => js(`(() => {
+    const t = document.getElementById('text-editor'), s = window.__konaiDebug.state;
+    const el = s.elements.find((e) => e.id === ${JSON.stringify(TT.id)});
+    const m = new DOMMatrix(getComputedStyle(t).transform);
+    const got = [parseFloat(t.style.left) + m.e, parseFloat(t.style.top) + m.f];
+    const c = [el.x + el.width / 2, el.y + el.height / 2], a = el.angle, d = [el.x - c[0], el.y - c[1]];
+    const p = [c[0] + d[0] * Math.cos(a) - d[1] * Math.sin(a), c[1] + d[0] * Math.sin(a) + d[1] * Math.cos(a)];
+    const r = document.getElementById('canvas').getBoundingClientRect(), v = s.view;
+    const want = [r.left + (p[0] + v.scrollX) * v.zoom, r.top + (p[1] + v.scrollY) * v.zoom];
+    return Math.hypot(got[0] - want[0], got[1] - want[1]);
+  })()`);
+  const gap1 = await cornerGap();
+  await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, zoom: 1.5 }; document.getElementById('text-editor').dispatchEvent(new Event('input')); })()`); await sleep(100);
+  const gap15 = await cornerGap();
+  await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, zoom: 1 }; document.getElementById('text-editor').dispatchEvent(new Event('input')); })()`); await sleep(100);
+  check('the turned editor sits on the text', gap1 <= 2 && gap15 <= 2, `${gap1} ${gap15}`);
+  await js(`(() => { const t = document.getElementById('text-editor'); t.value = 'かたむき！'; t.dispatchEvent(new Event('input')); })()`);
+  await key('Escape'); await sleep(300);
+  const TT2 = await get(TT.id);
+  check('editing a rotated text keeps its angle', !!tf && tf.includes('rotate(') && TT2.text === 'かたむき！' && near(TT2.angle, Math.PI / 6, 1e-9), `${tf} ${TT2.text} ${TT2.angle}`);
+  // PNG export covers the turned corners.
+  wc.send('menu', 'new'); await sleep(400); await key('Escape');
+  await key('r'); await drag([[400, 300], [500, 310], [600, 320]]);
+  const X = (await els()).at(-1);
+  await setAngle(X.id, Math.PI / 4); await sleep(60);
+  const outPath = path.join(profile, 'rotated.png');
+  nextSave = { canceled: false, filePath: outPath };
+  wc.send('menu', 'exportPng');
+  for (let i = 0; i < 100 && !fs.existsSync(outPath); i++) await sleep(50);
+  await sleep(200);
+  const size = fs.existsSync(outPath) ? nativeImage.createFromPath(outPath).getSize() : null;
+  const side = ((X.width + X.height) / Math.SQRT2 + 20) * 2;
+  check('export covers the rotated corners', !!size && near(size.width, side, 4) && near(size.height, side, 4), `${JSON.stringify(size)} want ${side}`);
+
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
   app.exit(failures.length ? 1 : 0);
