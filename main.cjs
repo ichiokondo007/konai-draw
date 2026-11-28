@@ -264,6 +264,10 @@ ipcMain.handle('confirm-discard', async () => {
   });
   return ['save', 'discard', 'cancel'][res.response] ?? 'cancel';
 });
+// The right-click menu copies and pastes through the page's clipboard events, like the keys do.
+ipcMain.on('edit-command', (e, name) => {
+  if (name === 'copy' || name === 'cut' || name === 'paste') e.sender[name]();
+});
 ipcMain.on('set-title', (_e, text) => {
   if (win && !win.isDestroyed() && typeof text === 'string') win.setTitle(text.slice(0, 200));
 });
