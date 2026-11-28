@@ -199,6 +199,8 @@ flowchart TD
 
 version 1（`files` なし）もそのまま読めます。
 
+保存形式をわざと変えるときは、見本 `tests/fixtures/all-elements.konai` を手で直さず `node tests/fixtures/makeAllElements.ts` で作り直し、そのコミットだけに分けます（`tests/fileFormat.test.ts` が見本との1バイトの違いも失敗にします）。
+
 `parse` は次のように壊れた入力に強く作ってあります。
 
 - JSON でないもの、`type` が違うもの、`elements` が配列でないものは、例外を投げずに `{ ok: false, error }` を返す。
