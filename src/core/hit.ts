@@ -27,7 +27,8 @@ function distToSegment(px: number, py: number, ax: number, ay: number, bx: numbe
   return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
 }
 
-function distToPolyline(px: number, py: number, pts: readonly Point[], closed: boolean): number {
+/** Distance from (px, py) to the polyline through `pts` (closed: back to the first point too). */
+export function distToPolyline(px: number, py: number, pts: readonly Point[], closed: boolean): number {
   let d = Infinity;
   const n = pts.length;
   if (n === 1) return Math.hypot(px - pts[0][0], py - pts[0][1]);

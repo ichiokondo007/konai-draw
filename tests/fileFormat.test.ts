@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parse, serialize } from '../src/core/scene.ts';
+import { ELEMENT_TYPES } from '../src/core/elements.ts';
 import { SAMPLE_APP_STATE, SAMPLE_FILES, SAMPLE_PATH, fullElements, makeSample } from './fixtures/makeAllElements.ts';
 
 // The sample is exactly what `serialize` returns: no trailing newline (see makeAllElements.ts).
@@ -21,9 +22,15 @@ test('sample file matches its generator', () => {
 });
 
 test('every field of every element kind survives a round trip', () => {
-  for (const [name, el] of Object.entries(fullElements())) {
-    const r = parse(serialize([el], SAMPLE_APP_STATE, SAMPLE_FILES));
-    assert.ok(r.ok, name);
-    assert.deepEqual(r.elements, [el], name);
-  }
+  // All together: a connector's bindings only survive alongside the shapes it is bound to.
+  const all = Object.entries(fullElements());
+  const r = parse(serialize(all.map(([, el]) => el), SAMPLE_APP_STATE, SAMPLE_FILES));
+  assert.ok(r.ok);
+  assert.equal(r.elements.length, all.length);
+  all.forEach(([name, el], i) => assert.deepEqual(r.elements[i], el, name));
+});
+
+test('the full elements cover every element type', () => {
+  const types = new Set(Object.values(fullElements()).map((el) => el.type));
+  assert.deepEqual([...ELEMENT_TYPES].filter((t) => !types.has(t)), []);
 });

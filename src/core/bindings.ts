@@ -1,0 +1,175 @@
+// Connectors: line and arrow ends bound to shapes. Pure, no DOM.
+// Only the line or arrow knows what it is bound to (`startBinding` / `endBinding`); shapes carry nothing.
+import { bounds } from './elements.ts';
+import { distToPolyline } from './hit.ts';
+import { centerOf, normalizeAngle, rotatePoint } from './rotate.ts';
+import type { Binding, DrawElement, ImageElement, LinearElement, Point, ShapeElement } from './types.ts';
+
+/** Scene units between a bound end and its shape's outline. */
+export const BIND_GAP = 4;
+/** Scene units outside a shape's outline where an end still binds to it (at zoom 1). */
+export const BIND_TOLERANCE = 8;
+
+/** What an end can be bound to. */
+export type BindableElement = ShapeElement | ImageElement;
+
+/** A bound end that moved less than this is left where it is, so the element stays the same object. */
+const SAME = 1e-6;
+/** Stands in for a zero half-size, as hit.ts does. */
+const TINY = 1e-6;
+
+export function isBindable(el: DrawElement): el is BindableElement {
+  return el.type === 'rectangle' || el.type === 'diamond' || el.type === 'ellipse' || el.type === 'image';
+}
+
+function isLinear(el: DrawElement): el is LinearElement {
+  return el.type === 'line' || el.type === 'arrow';
+}
+
+/** The point turned back into the element's own (unrotated) frame. */
+function unturn(el: DrawElement, p: Point): Point {
+  const angle = normalizeAngle(el.angle);
+  return angle ? rotatePoint(p, centerOf(el), -angle) : p;
+}
+
+/**
+ * How far out (dx, dy) from the centre is, in the shape's own frame: below 1 inside, 1 on the outline.
+ * Each outline is a scaled unit shape, so the outline along the ray through (dx, dy) is at (dx, dy) / gauge.
+ */
+function gauge(el: BindableElement, dx: number, dy: number): number {
+  const b = bounds(el);
+  const u = Math.abs(dx) / (b.width / 2 || TINY), v = Math.abs(dy) / (b.height / 2 || TINY);
+  if (el.type === 'diamond') return u + v;
+  if (el.type === 'ellipse') return Math.hypot(u, v);
+  return Math.max(u, v); // rectangle, image
+}
+
+/** The point is inside the shape (even a transparent one) or within `tolerance` outside its outline. */
+function isNear(el: BindableElement, point: Point, tolerance: number): boolean {
+  const [x, y] = unturn(el, point);
+  const b = bounds(el);
+  const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+  const dx = x - cx, dy = y - cy;
+  const g = gauge(el, dx, dy);
+  if (g <= 1) return true;
+  if (el.type === 'diamond') {
+    const pts: Point[] = [[cx, b.y], [b.x + b.width, cy], [cx, b.y + b.height], [b.x, cy]];
+    return distToPolyline(x, y, pts, true) <= tolerance;
+  }
+  // Along the ray from the centre, like hitTest does.
+  if (el.type === 'ellipse') return Math.hypot(dx, dy) * (1 - 1 / g) <= tolerance;
+  return Math.hypot(Math.max(Math.abs(dx) - b.width / 2, 0), Math.max(Math.abs(dy) - b.height / 2, 0)) <= tolerance;
+}
+
+function area(el: BindableElement): number {
+  const { width, height } = bounds(el);
+  if (el.type === 'diamond') return (width * height) / 2;
+  if (el.type === 'ellipse') return (Math.PI * width * height) / 4;
+  return width * height;
+}
+
+/**
+ * The shape an end dropped at `point` binds to: one it is inside of or within `tolerance` of the outline.
+ * Of several, the smallest (a device inside a big frame gets the arrow, not the frame); on a tie, the top one.
+ */
+export function bindableAt(elements: readonly DrawElement[], point: Point, tolerance: number): BindableElement | null {
+  let best: BindableElement | null = null;
+  let bestArea = Infinity;
+  for (let i = elements.length - 1; i >= 0; i--) {
+    const el = elements[i];
+    if (!isBindable(el) || !isNear(el, point, tolerance)) continue;
+    const a = area(el);
+    if (a < bestArea) {
+      best = el;
+      bestArea = a;
+    }
+  }
+  return best;
+}
+
+/**
+ * Where the line from `toward` to the target's centre crosses the target's outline, moved `gap` further out
+ * along that line; the target's angle is taken into account. Null when `toward` is inside the target.
+ */
+export function edgePoint(target: BindableElement, toward: Point, gap: number): Point | null {
+  const c = centerOf(target);
+  const [lx, ly] = unturn(target, toward);
+  const dx = lx - c[0], dy = ly - c[1];
+  const g = gauge(target, dx, dy);
+  if (!(g >= 1)) return null;
+  const s = 1 / g + gap / Math.hypot(dx, dy);
+  const p: Point = [c[0] + dx * s, c[1] + dy * s];
+  const angle = normalizeAngle(target.angle);
+  return angle ? rotatePoint(p, c, angle) : p;
+}
+
+const moved = (a: Point, b: Point): boolean => Math.abs(a[0] - b[0]) > SAME || Math.abs(a[1] - b[1]) > SAME;
+
+/** One line or arrow with its bound ends put back on their shapes' outlines. */
+function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>, gap: number): LinearElement {
+  const start = el.startBinding ? targets.get(el.startBinding.elementId) : undefined;
+  const end = el.endBinding ? targets.get(el.endBinding.elementId) : undefined;
+  const n = el.points.length;
+  if ((!start && !end) || n < 2) return el;
+  // Bound ends are placed on screen, so a turned line has its angle folded into its points.
+  const angle = normalizeAngle(el.angle);
+  const c = centerOf(el);
+  const before = el.points.map(([px, py]): Point => (angle ? rotatePoint([el.x + px, el.y + py], c, angle) : [el.x + px, el.y + py]));
+  const pts = [...before];
+  // A straight two-point line bound at both ends runs centre to centre; otherwise each end aims at its neighbour.
+  if (start) {
+    const p = edgePoint(start, n === 2 && end ? centerOf(end) : before[1], gap);
+    if (p && moved(p, before[0])) pts[0] = p;
+  }
+  if (end) {
+    const p = edgePoint(end, n === 2 && start ? centerOf(start) : before[n - 2], gap);
+    if (p && moved(p, before[n - 1])) pts[n - 1] = p;
+  }
+  if (!angle && pts[0] === before[0] && pts[n - 1] === before[n - 1]) return el;
+  const [ox, oy] = pts[0];
+  const next: LinearElement = { ...el, x: ox, y: oy, angle: 0, points: pts.map(([x, y]): Point => [x - ox, y - oy]) };
+  const b = bounds(next);
+  return { ...next, width: b.width, height: b.height };
+}
+
+/**
+ * Every bound end put back on its shape's outline (`gap` outside it). Ends bound to a missing shape, and
+ * ends whose aim is inside their own shape, stay where they are; middle points never move.
+ * Elements that do not change are returned as the same objects.
+ */
+export function updateBoundArrows(elements: readonly DrawElement[], gap: number = BIND_GAP): DrawElement[] {
+  const targets = new Map<string, BindableElement>();
+  for (const el of elements) if (isBindable(el)) targets.set(el.id, el);
+  return elements.map((el) => (isLinear(el) ? follow(el, targets, gap) : el));
+}
+
+/**
+ * Ends bound to a shape that is not in `elements`, or to something that cannot be bound, come loose;
+ * so does an end bound to the same shape as the start. Unchanged elements are the same objects.
+ */
+export function unbindMissing(elements: readonly DrawElement[]): DrawElement[] {
+  const ids = new Set<string>();
+  for (const el of elements) if (isBindable(el)) ids.add(el.id);
+  return elements.map((el) => {
+    if (!isLinear(el)) return el;
+    const start = el.startBinding && ids.has(el.startBinding.elementId) ? el.startBinding : null;
+    const end = el.endBinding && ids.has(el.endBinding.elementId) && el.endBinding.elementId !== start?.elementId ? el.endBinding : null;
+    if (start === (el.startBinding ?? null) && end === (el.endBinding ?? null)) return el;
+    return { ...el, startBinding: start, endBinding: end };
+  });
+}
+
+/**
+ * Copies (duplicated or pasted) with their ends re-bound: an end bound to a shape copied with it binds to
+ * that copy (`idMap` maps old id to new), any other end comes loose. Unchanged elements are the same objects.
+ */
+export function remapBindings(copies: readonly DrawElement[], idMap: ReadonlyMap<string, string>): DrawElement[] {
+  const remap = (b: Binding | null | undefined): Binding | null => {
+    const id = b ? idMap.get(b.elementId) : undefined;
+    return id === undefined ? null : { elementId: id };
+  };
+  return copies.map((el) => {
+    if (!isLinear(el) || (!el.startBinding && !el.endBinding)) return el;
+    return { ...el, startBinding: remap(el.startBinding), endBinding: remap(el.endBinding) };
+  });
+}

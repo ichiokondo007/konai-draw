@@ -4,7 +4,8 @@ import { DEFAULT_STYLE, ELEMENT_TYPES, DEFAULT_FONT_SIZE, randomId, randomSeed }
 import { clampZoom } from './view.ts';
 import { isImageMime, pruneFiles } from './images.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
-import type { AppState, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign } from './types.ts';
+import { unbindMissing } from './bindings.ts';
+import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign } from './types.ts';
 
 export const FILE_TYPE = 'konai-draw';
 export const FILE_VERSION = 2;
@@ -40,6 +41,11 @@ function isPointLike(p: unknown): p is readonly [number, number, ...unknown[]] {
   if (!Array.isArray(p)) return false;
   const a: readonly unknown[] = p;
   return a.length >= 2 && Number.isFinite(a[0]) && Number.isFinite(a[1]) && typeof a[0] === 'number' && typeof a[1] === 'number';
+}
+
+/** A binding is kept as just its `elementId`; whether that shape exists is checked once all elements are read. */
+function cleanBinding(v: unknown): Binding | null {
+  return isRecord(v) && typeof v.elementId === 'string' ? { elementId: v.elementId } : null;
 }
 
 /** `files` maps fileId to { mimeType, dataURL }; only the entries some image uses are written. */
@@ -98,8 +104,10 @@ function cleanElement(raw: unknown): DrawElement | null {
     const list: readonly unknown[] = rawPoints;
     const points = list.filter(isPointLike).map((p): Point => [p[0], p[1]]);
     if (points.length < 2) return null;
-    if (type === 'arrow') return { ...el, type, points, endArrowhead: raw.endArrowhead === null ? null : 'arrow' };
-    return { ...el, type, points };
+    if (type === 'freedraw') return { ...el, type, points };
+    const ends = { startBinding: cleanBinding(raw.startBinding), endBinding: cleanBinding(raw.endBinding) };
+    if (type === 'arrow') return { ...el, type, points, endArrowhead: raw.endArrowhead === null ? null : 'arrow', ...ends };
+    return { ...el, type, points, ...ends };
   }
   if (type === 'text') {
     if (typeof raw.text !== 'string' || raw.text.trim() === '') return null;
@@ -135,7 +143,8 @@ export function parse(text: string): ParseResult {
   const raw: Record<string, unknown> = isRecord(data.appState) ? data.appState : {};
   return {
     ok: true,
-    elements: list.map(cleanElement).filter((el) => el !== null),
+    // Bindings to shapes missing from the file, or to things that cannot be bound, come loose.
+    elements: unbindMissing(list.map(cleanElement).filter((el) => el !== null)),
     appState: {
       viewBackgroundColor: str(raw.viewBackgroundColor, DEFAULT_APP_STATE.viewBackgroundColor),
       zoom: clampZoom(num(raw.zoom, 1)),
