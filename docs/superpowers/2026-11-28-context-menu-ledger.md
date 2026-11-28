@@ -25,3 +25,9 @@ Final: minor (deferred): Ctrl+V uses the mouse point recorded at the last move; 
 Final: minor (deferred): a press outside the open menu on a toolbar or panel button still clicks that button (only canvas presses are swallowed)
 Final: minor (deferred): smoke checks 'typing keeps its own copy and paste' guards behaviour that already worked, so it was not seen failing
 Merge: main d3856d4 (in-page tooltips and cross cursor) merged in; only conflict was the import block in src/app.js, both kept — npm test 84/84, smoke 83 ok, PROBLEMS []
+Follow-up (fix/context-menu-minors): the five deferred minors, each RED→GREEN in the smoke test:
+Follow-up: fixed Ctrl+C / Ctrl+V while the menu is open — the menu now holds back every Ctrl/Meta shortcut — smoke 'Ctrl+V does nothing while the menu is open'
+Follow-up: fixed a late menu after a quick Escape / press / wheel — every key, press and wheel cancels a menu still checking the clipboard — smoke 'a cancelled right-click opens no late menu'
+Follow-up: fixed Ctrl+V landing off the mouse after a pan or zoom — the mouse is kept in screen pixels and converted at paste time — smoke 'Ctrl+V after the view moved lands under the mouse'
+Follow-up: fixed a press outside the menu still clicking a toolbar or panel button — the click that ends the closing press is swallowed — smoke 'closing press on a toolbar button does not press it' and 'the next press on the button works again'
+Follow-up: the old guard 'typing keeps its own copy and paste' still passed with the typing guard removed (the clipboard only ever held typed text); added 'Ctrl+V while typing pastes text, not shapes', which copies a shape first and was seen failing with the guard removed — npm test 84/84, smoke 89 ok, PROBLEMS []

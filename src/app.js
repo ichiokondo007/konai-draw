@@ -66,8 +66,10 @@ let editing = null;
 let spaceDown = false;
 let autosaveTimer = null;
 let framePending = false;
-/** Where the mouse last was over the canvas, in scene coordinates, or null when it left. */
-let pointerScene = null;
+/** Where the mouse last was over the canvas, in canvas pixels, or null when it left. */
+let pointerScreen = null;
+/** Bumped by every key, press and wheel: a right-click menu still checking the clipboard is then dropped. */
+let menuRequest = 0;
 /** Scene point the next paste goes to, set by the right-click menu. */
 let pasteTarget = null;
 
@@ -440,7 +442,8 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  pointerScene = scenePoint(e);
+  const r = canvas.getBoundingClientRect();
+  pointerScreen = [e.clientX - r.left, e.clientY - r.top];
   if (!action) return;
   // The button was released somewhere we did not see: finish instead of following the cursor.
   if (e.buttons === 0) {
@@ -540,7 +543,7 @@ function endAction(e) {
   requestDraw();
 }
 canvas.addEventListener('pointerup', endAction);
-canvas.addEventListener('pointerleave', () => { pointerScene = null; });
+canvas.addEventListener('pointerleave', () => { pointerScreen = null; });
 canvas.addEventListener('pointercancel', endAction);
 canvas.addEventListener('lostpointercapture', endAction);
 
@@ -665,7 +668,9 @@ function pasteAt(point) {
 }
 /** Where pasted things go: the menu's point, else the mouse over the canvas, else the middle of the screen. */
 function takePastePoint() {
-  const point = pasteTarget ?? pointerScene ?? toScene(state.view, window.innerWidth / 2, window.innerHeight / 2);
+  // The mouse is kept in screen pixels, so a pan or zoom since it last moved still lands under it.
+  const [sx, sy] = pointerScreen ?? [window.innerWidth / 2, window.innerHeight / 2];
+  const point = pasteTarget ?? toScene(state.view, sx, sy);
   pasteTarget = null;
   return point;
 }
@@ -913,6 +918,7 @@ canvas.addEventListener('contextmenu', async (e) => {
   e.preventDefault();
   if (editing || action) return;
   endNudge();
+  const request = ++menuRequest;
   const at = scenePoint(e);
   const hit = topElementAt(state.elements, at[0], at[1], 6 / state.view.zoom);
   // A shape outside the selection becomes the selection; inside it, the whole selection stays.
@@ -921,8 +927,12 @@ canvas.addEventListener('contextmenu', async (e) => {
   updateUi();
   requestDraw();
   const pastable = await canPaste();
+  // Something happened while the clipboard was being checked: the user has moved on.
+  if (request !== menuRequest || editing || action) return;
   contextMenu.open(menuItems(hit, at, pastable), e.clientX, e.clientY);
 });
+
+for (const type of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(type, () => { menuRequest++; }, true);
 
 const MENU_ACTIONS = {
   new: newFile, open: openFile, save: () => saveFile(false), saveAs: () => saveFile(true),
