@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { toolCursor, CROSSHAIR } from '../src/core/cursors.ts';
 
 // The drawing tools used the system 'crosshair' cursor, which on the owner's GNOME Wayland desktop
@@ -22,8 +22,12 @@ test('the cross is a 24px image, dark with a light outline so it shows on any fi
   assert.match(svg, /stroke="#fff"/);
   assert.match(svg, /stroke="#23272b"/);
 });
+/** The page's script: the entry and the editor modules. */
+const pageCode = () => ['app.ts', ...readdirSync(new URL('../src/editor/', import.meta.url)).filter((f) => f.endsWith('.ts')).map((f) => `editor/${f}`)]
+  .map((f) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8')).join('\n');
+
 test('the canvas never asks for the system crosshair directly', () => {
-  const code = readFileSync(new URL('../src/app.ts', import.meta.url), 'utf8');
+  const code = pageCode();
   assert.deepEqual(code.match(/['"]crosshair['"]/g) ?? [], []);
 });
 test('the rotation cursor is a page-drawn arrow with a grab fallback', async () => {

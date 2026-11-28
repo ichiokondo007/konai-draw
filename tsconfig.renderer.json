@@ -7,5 +7,5 @@
     "moduleResolution": "Bundler",
     "types": []
   },
-  "include": ["src/*.ts"]
+  "include": ["src/*.ts", "src/editor/**/*.ts"]
 }
