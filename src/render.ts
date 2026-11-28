@@ -3,18 +3,43 @@ import { bounds, LINE_HEIGHT } from './core/elements.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { centerOf, normalizeAngle, rotatePoint } from './core/rotate.ts';
 import { cssFont, DEFAULT_FONT } from './core/fonts.ts';
+import type { RoughCanvas } from 'roughjs/bin/canvas';
+import type { Drawable, Options } from 'roughjs/bin/core';
+import type { Box, DrawElement, FreedrawElement, ImageElement, LinearElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
+import type { ImageSource } from './imageStore.ts';
+
+/** The frame drawn round the selection: a box turned by `angle` round its centre. */
+export interface SelectionFrame {
+  box: Box;
+  angle: number;
+}
+
+/** What drawScene draws besides the elements. */
+export interface SceneOptions {
+  background?: string;
+  selected?: readonly DrawElement[];
+  selectionFrame?: SelectionFrame | null;
+  /** The rubber band, in scene coordinates. */
+  selectionBox?: Box | null;
+  dpr?: number;
+  /** An element hidden while its text is edited. */
+  skipId?: string | null;
+  images?: ImageSource;
+}
+
+type Segment = [number, number, number, number];
 
 export const ACCENT = '#0f766e';
 
 /** Drawables are cached per element object. Elements are replaced, never mutated. */
-const cache = new WeakMap();
+const cache = new WeakMap<DrawElement, Drawable[]>();
 
-export function fontFor(fontSize, fontId = DEFAULT_FONT) {
+export function fontFor(fontSize: number, fontId: string = DEFAULT_FONT): string {
   return cssFont(fontSize, fontId);
 }
 
-function roughOptions(el) {
-  const opts = {
+function roughOptions(el: DrawElement): Options {
+  const opts: Options = {
     seed: el.seed,
     roughness: el.roughness,
     stroke: el.strokeColor,
@@ -31,14 +56,14 @@ function roughOptions(el) {
   return opts;
 }
 
-function roundedRectPath(x, y, w, h) {
+function roundedRectPath(x: number, y: number, w: number, h: number): string {
   const r = Math.min(32, Math.min(w, h) * 0.25);
   return `M ${x + r} ${y} L ${x + w - r} ${y} Q ${x + w} ${y} ${x + w} ${y + r} L ${x + w} ${y + h - r} `
     + `Q ${x + w} ${y + h} ${x + w - r} ${y + h} L ${x + r} ${y + h} Q ${x} ${y + h} ${x} ${y + h - r} `
     + `L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} Z`;
 }
 
-function arrowheadLines(el) {
+function arrowheadLines(el: LinearElement): Segment[] {
   const pts = el.points;
   const [tx, ty] = pts[pts.length - 1];
   const [fx, fy] = pts[pts.length - 2];
@@ -47,12 +72,12 @@ function arrowheadLines(el) {
   const size = Math.min(30, len / 2);
   const angle = Math.atan2(ty - fy, tx - fx);
   const spread = (20 * Math.PI) / 180;
-  return [angle + Math.PI - spread, angle + Math.PI + spread].map((a) => [
+  return [angle + Math.PI - spread, angle + Math.PI + spread].map((a): Segment => [
     el.x + tx, el.y + ty, el.x + tx + Math.cos(a) * size, el.y + ty + Math.sin(a) * size,
   ]);
 }
 
-function buildDrawables(rc, el) {
+function buildDrawables(rc: RoughCanvas, el: ShapeElement | LinearElement): Drawable[] {
   const g = rc.generator;
   const o = roughOptions(el);
   const { x, y, width: w, height: h } = el;
@@ -66,7 +91,7 @@ function buildDrawables(rc, el) {
     case 'line':
     case 'arrow': {
       const lineOpts = { ...o, fill: undefined };
-      const list = [g.linearPath(el.points.map(([px, py]) => [x + px, y + py]), lineOpts)];
+      const list = [g.linearPath(el.points.map(([px, py]): Point => [x + px, y + py]), lineOpts)];
       if (el.type === 'arrow' && el.endArrowhead === 'arrow') {
         const headOpts = { ...lineOpts, strokeLineDash: undefined };
         for (const [x1, y1, x2, y2] of arrowheadLines(el)) list.push(g.line(x1, y1, x2, y2, headOpts));
@@ -78,8 +103,8 @@ function buildDrawables(rc, el) {
   }
 }
 
-function drawFreedraw(ctx, el) {
-  const pts = el.points.map(([px, py]) => [el.x + px, el.y + py]);
+function drawFreedraw(ctx: CanvasRenderingContext2D, el: FreedrawElement) {
+  const pts = el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
   ctx.save();
   ctx.strokeStyle = el.strokeColor;
   ctx.lineWidth = el.strokeWidth * 1.5;
@@ -105,7 +130,7 @@ function drawFreedraw(ctx, el) {
   ctx.restore();
 }
 
-function drawText(ctx, el) {
+function drawText(ctx: CanvasRenderingContext2D, el: TextElement) {
   ctx.save();
   ctx.font = fontFor(el.fontSize, el.fontFamily);
   ctx.fillStyle = el.strokeColor;
@@ -118,7 +143,7 @@ function drawText(ctx, el) {
   ctx.restore();
 }
 
-function drawImage(ctx, el, images) {
+function drawImage(ctx: CanvasRenderingContext2D, el: ImageElement, images: ImageSource | undefined) {
   const img = images ? images.get(el.fileId) : 'missing';
   if (img === 'loading') return;
   if (img !== 'missing') {
@@ -139,7 +164,7 @@ function drawImage(ctx, el, images) {
 }
 
 /** `images` resolves an image element's fileId: { get(fileId) → HTMLImageElement | 'loading' | 'missing' }. */
-export function drawElement(ctx, rc, el, images) {
+export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: DrawElement, images?: ImageSource) {
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, el.opacity / 100));
   const angle = normalizeAngle(el.angle);
@@ -167,10 +192,10 @@ export function drawElement(ctx, rc, el, images) {
 }
 
 /** Outline of `box` grown by `pad` screen pixels, turned by `angle` round its centre, in screen pixels. */
-function framePath(ctx, box, angle, pad, scale, toPx) {
+function framePath(ctx: CanvasRenderingContext2D, box: Box, angle: number, pad: number, scale: number, toPx: (x: number, y: number) => Point) {
   const p = pad / scale;
-  const c = [box.x + box.width / 2, box.y + box.height / 2];
-  const corners = [[box.x - p, box.y - p], [box.x + box.width + p, box.y - p], [box.x + box.width + p, box.y + box.height + p], [box.x - p, box.y + box.height + p]];
+  const c: Point = [box.x + box.width / 2, box.y + box.height / 2];
+  const corners: Point[] = [[box.x - p, box.y - p], [box.x + box.width + p, box.y - p], [box.x + box.width + p, box.y + box.height + p], [box.x - p, box.y + box.height + p]];
   ctx.beginPath();
   corners.forEach((pt, i) => {
     const [x, y] = toPx(...rotatePoint(pt, c, angle));
@@ -180,9 +205,9 @@ function framePath(ctx, box, angle, pad, scale, toPx) {
   ctx.closePath();
 }
 
-function drawSelection(ctx, view, selected, frame, dpr) {
+function drawSelection(ctx: CanvasRenderingContext2D, view: View, selected: readonly DrawElement[], frame: SelectionFrame | null | undefined, dpr: number) {
   const scale = view.zoom * dpr;
-  const toPx = (x, y) => [(x + view.scrollX) * scale, (y + view.scrollY) * scale];
+  const toPx = (x: number, y: number): Point => [(x + view.scrollX) * scale, (y + view.scrollY) * scale];
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.strokeStyle = ACCENT;
@@ -202,17 +227,20 @@ function drawSelection(ctx, view, selected, frame, dpr) {
     const half = 4 * dpr;
     const handles = handlePositions(box, angle, ROTATION_GAP / view.zoom);
     // The rotation handle: a white dot joined to the middle of the top edge.
-    const [tx, ty] = toPx(...handles.n);
-    const [rx, ry] = toPx(...handles.rotation);
-    ctx.beginPath();
-    ctx.moveTo(tx, ty);
-    ctx.lineTo(rx, ry);
-    ctx.stroke();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(rx, ry, 5 * dpr, 0, 2 * Math.PI);
-    ctx.fill();
-    ctx.stroke();
+    // Always there: the gap given above is never 0.
+    if (handles.rotation) {
+      const [tx, ty] = toPx(...handles.n);
+      const [rx, ry] = toPx(...handles.rotation);
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(rx, ry);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(rx, ry, 5 * dpr, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.stroke();
+    }
     for (const [name, [hx, hy]] of Object.entries(handles)) {
       if (name === 'rotation') continue;
       const [px, py] = toPx(hx, hy);
@@ -231,7 +259,7 @@ function drawSelection(ctx, view, selected, frame, dpr) {
  * Draw everything. `opts`: background, selected (elements), selectionFrame ({ box, angle }), selectionBox
  * (rubber band, scene coordinates), dpr, skipId (element hidden while its text is edited), images.
  */
-export function drawScene(ctx, rc, elements, view, opts = {}) {
+export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elements: readonly DrawElement[], view: View, opts: SceneOptions = {}) {
   const dpr = opts.dpr ?? 1;
   const canvas = ctx.canvas;
   ctx.setTransform(1, 0, 0, 1, 0, 0);

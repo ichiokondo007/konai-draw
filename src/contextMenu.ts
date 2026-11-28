@@ -4,10 +4,26 @@
  * `items` passed to open() are { id, label, keys, enabled, run } or 'separator'.
  * While the menu is open it takes every key, and a press outside closes it without doing anything else.
  */
-export function createContextMenu(root, { onClose } = {}) {
+export interface MenuItem {
+  id: string;
+  label: string;
+  keys: string;
+  enabled: boolean;
+  run: () => void;
+}
+export type MenuEntry = MenuItem | 'separator';
+
+export interface ContextMenu {
+  open(items: readonly MenuEntry[], clientX: number, clientY: number): void;
+  close(): void;
+  isOpen(): boolean;
+}
+
+export function createContextMenu(root: HTMLElement, { onClose }: { onClose?: () => void } = {}): ContextMenu {
   let isOpen = false;
 
-  const buttons = () => [...root.querySelectorAll('[data-item]:not([aria-disabled="true"])')];
+  // Every item is a <button>; the check only gives the list its type.
+  const buttons = () => [...root.querySelectorAll('[data-item]:not([aria-disabled="true"])')].filter((el) => el instanceof HTMLButtonElement);
 
   function close() {
     if (!isOpen) return;
@@ -22,8 +38,8 @@ export function createContextMenu(root, { onClose } = {}) {
     onClose?.();
   }
 
-  function onPointerDown(e) {
-    if (root.contains(e.target)) return;
+  function onPointerDown(e: PointerEvent) {
+    if (e.target instanceof Node && root.contains(e.target)) return;
     close();
     // A right press goes on to open a new menu where it happened; any other press stops here.
     if (e.button !== 2) {
@@ -35,7 +51,7 @@ export function createContextMenu(root, { onClose } = {}) {
 
   /** The click that ends the closing press must not press whatever is under it (a toolbar button). */
   function swallowNextClick() {
-    const stop = (ev) => {
+    const stop = (ev: Event) => {
       ev.stopPropagation();
       ev.preventDefault();
     };
@@ -44,10 +60,11 @@ export function createContextMenu(root, { onClose } = {}) {
     window.addEventListener('pointerup', () => setTimeout(() => window.removeEventListener('click', stop, true)), { capture: true, once: true });
   }
 
-  function onKey(e) {
+  function onKey(e: KeyboardEvent) {
     e.stopPropagation();
     const list = buttons();
-    const at = list.indexOf(document.activeElement);
+    const active = document.activeElement;
+    const at = active instanceof HTMLButtonElement ? list.indexOf(active) : -1;
     if (e.key === 'Escape') {
       e.preventDefault();
       close();
@@ -66,7 +83,7 @@ export function createContextMenu(root, { onClose } = {}) {
     }
   }
 
-  function open(items, clientX, clientY) {
+  function open(items: readonly MenuEntry[], clientX: number, clientY: number) {
     close();
     root.replaceChildren(...items.map((item) => {
       if (item === 'separator') {

@@ -15,7 +15,7 @@
   "desktopName": "konai-draw.desktop",
   "scripts": {
     "build": "node scripts/build.mjs",
-    "typecheck": "tsc --noEmit -p .",
+    "typecheck": "tsc --noEmit -p . && tsc --noEmit -p tsconfig.renderer.json",
     "start": "npm run build && electron .",
     "test": "node --test tests/*.test.ts",
     "smoke": "node scripts/run-smoke.mjs",

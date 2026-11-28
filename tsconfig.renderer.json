@@ -1,0 +1,11 @@
+{
+  // The page's code: bundled by esbuild for the browser, so it resolves imports the way a bundler does
+  // (rough.js is a CommonJS package whose types only read right that way) and has no Node.js types.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "module": "Preserve",
+    "moduleResolution": "Bundler",
+    "types": []
+  },
+  "include": ["src/*.ts"]
+}

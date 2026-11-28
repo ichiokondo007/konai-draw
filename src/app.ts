@@ -1,5 +1,5 @@
 // Application state, tools and UI wiring.
-import rough from '../node_modules/roughjs/bundled/rough.esm.js';
+import rough from 'roughjs';
 import {
   DEFAULT_STYLE, DEFAULT_FONT_SIZE, LINE_HEIGHT, createElement, sizeFromDrag, addPoint, isTooSmall,
   bounds, measureText, refitTexts, placeText, randomId, randomSeed, createImageElement, STYLE_SECTIONS,
@@ -10,40 +10,132 @@ import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, h
 import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, unionOuterBounds, keepTurnedCorner } from './core/rotate.ts';
 import { createHistory } from './core/history.ts';
 import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from './core/order.ts';
-import { createContextMenu } from './contextMenu.js';
+import { createContextMenu } from './contextMenu.ts';
+import type { MenuEntry, MenuItem } from './contextMenu.ts';
 import { makeClipboard, readClipboard, placePasted, pickStyle, applyStyleTo } from './core/clipboard.ts';
 import { placeTooltip } from './core/tooltip.ts';
 import { toolCursor, ROTATE } from './core/cursors.ts';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.ts';
 import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.ts';
-import { drawScene, drawElement, fontFor } from './render.js';
-import { createImageStore } from './imageStore.js';
-import { decodeImage } from './importImage.js';
+import { drawScene, drawElement, fontFor } from './render.ts';
+import type { SelectionFrame } from './render.ts';
+import { createImageStore } from './imageStore.ts';
+import type { ImageStore } from './imageStore.ts';
+import { decodeImage } from './importImage.ts';
+import type { DecodedImage } from './importImage.ts';
+import type { KonaiApi } from './konai-api.ts';
+import type { History } from './core/history.ts';
+import type { Handle } from './core/hit.ts';
+import type {
+  AppState, Box, DrawElement, ElementStyle, ElementType, Files, LinearType, Point, ShapeType, StyleProp, StylePatch, TextElement, View,
+} from './core/types.ts';
+
+/** What the toolbar can pick: a kind of element to draw, or the selection or eraser. */
+type Tool = 'selection' | ShapeType | LinearType | 'freedraw' | 'text' | 'eraser';
+const TOOLS: readonly Tool[] = ['selection', 'rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'freedraw', 'text', 'eraser'];
+const isTool = (v: unknown): v is Tool => TOOLS.some((t) => t === v);
+
+const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
+const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || STYLE_KEYS.some((k) => k === v);
+
+/** The keys of a style object. Boundary: Object.keys only knows they are strings. */
+function keysOf(style: Readonly<ElementStyle>): (keyof ElementStyle)[] {
+  return Object.keys(style) as (keyof ElementStyle)[];
+}
+
+/** Copy one field; the key ties the two value types together. */
+function copyKey<K extends keyof ElementStyle>(to: ElementStyle, from: ElementStyle, key: K): void {
+  to[key] = from[key];
+}
 
 const APP_NAME = 'konai-draw';
 const AUTOSAVE_DELAY = 1000;
 const EXPORT_PADDING = 10;
 const STROKE_COLORS = ['#1e1e1e', '#e03131', '#2f9e44', '#1971c2', '#f08c00'];
 const BACKGROUND_COLORS = ['transparent', '#ffc9c9', '#b2f2bb', '#a5d8ff', '#ffec99'];
-const COLOR_NAMES = {
+const COLOR_NAMES: Partial<Record<string, string>> = {
   '#1e1e1e': '黒', '#e03131': '赤', '#2f9e44': '緑', '#1971c2': '青', '#f08c00': 'オレンジ',
   transparent: 'なし', '#ffc9c9': 'うすい赤', '#b2f2bb': 'うすい緑', '#a5d8ff': 'うすい青', '#ffec99': 'うすい黄',
 };
-const TOOL_KEYS = {
+const TOOL_KEYS: Partial<Record<string, Tool>> = {
   v: 'selection', 1: 'selection', r: 'rectangle', 2: 'rectangle', d: 'diamond', 3: 'diamond',
   o: 'ellipse', 4: 'ellipse', a: 'arrow', 5: 'arrow', l: 'line', 6: 'line',
   p: 'freedraw', 7: 'freedraw', t: 'text', 8: 'text', e: 'eraser', 0: 'eraser',
 };
 
-const $ = (id) => document.getElementById(id);
-const canvas = $('canvas');
-const ctx = canvas.getContext('2d');
-const rc = rough.canvas(canvas);
-const editor = $('text-editor');
-const panel = $('style-panel');
-const api = window.konai ?? null;
+/** The element with this id in index.html. Boundary: the page is ours, so the id says what element it is. */
+function $<T extends HTMLElement>(id: string): T {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`#${id} is missing from the page`);
+  return el as T;
+}
 
-const state = {
+/** The first element under `root` matching `selector`; it must be there. */
+function child(root: ParentNode, selector: string): HTMLElement {
+  const el = root.querySelector(selector);
+  if (!(el instanceof HTMLElement)) throw new Error(`${selector} is missing from the page`);
+  return el;
+}
+
+/** The HTML elements under `root` matching `selector`. */
+const allIn = (root: ParentNode, selector: string): HTMLElement[] => [...root.querySelectorAll(selector)].filter((el) => el instanceof HTMLElement);
+
+/** A canvas's 2D context. */
+function context2d(target: HTMLCanvasElement): CanvasRenderingContext2D {
+  const c = target.getContext('2d');
+  // NOTE(types): getContext can return null; the old code went on and failed at the first drawing call instead.
+  if (!c) throw new TypeError('2D canvas is not available');
+  return c;
+}
+
+const canvas = $<HTMLCanvasElement>('canvas');
+const ctx = context2d(canvas);
+const rc = rough.canvas(canvas);
+const editor = $<HTMLTextAreaElement>('text-editor');
+const panel = $('style-panel');
+const api: KonaiApi | null = window.konai ?? null;
+
+/** Text being edited: an existing text (id) or a new one at x, y. */
+interface EditTarget {
+  id: string | null;
+  x: number;
+  y: number;
+  fontSize: number;
+  fontFamily: string;
+  style: ElementStyle;
+  /** A turned text: its angle and the middle of the text, relative to x, y. */
+  angle?: number;
+  center?: Point;
+}
+
+/** The gesture in progress. */
+type Action =
+  | { mode: 'pan'; lastX: number; lastY: number }
+  | { mode: 'draw'; startX: number; startY: number; el: DrawElement }
+  | { mode: 'move'; startX: number; startY: number; originals: DrawElement[]; moved: boolean }
+  | { mode: 'resize'; handle: Handle; startX: number; startY: number; box: Box; originals: DrawElement[] }
+  | { mode: 'box'; startX: number; startY: number; box: Box; keep: Set<string> }
+  | { mode: 'erase'; erased: boolean }
+  | {
+    mode: 'rotate'; center: Point; frame: SelectionFrame; originals: DrawElement[]; delta: number;
+    startPointerAngle: number; baseAngle: number;
+  };
+type EraseAction = Extract<Action, { mode: 'erase' }>;
+
+interface EditorState {
+  elements: DrawElement[];
+  selectedIds: Set<string>;
+  tool: Tool;
+  view: View;
+  background: string;
+  currentStyle: ElementStyle;
+  currentFont: string;
+  filePath: string | null;
+  dirty: boolean;
+  copiedStyle: StylePatch | null;
+}
+
+const state: EditorState = {
   elements: [],
   selectedIds: new Set(),
   tool: 'selection',
@@ -57,27 +149,27 @@ const state = {
   /** Style taken by "copy style"; kept for this run only. */
   copiedStyle: null,
 };
-const history = createHistory([]);
+const history = createHistory<DrawElement>([]);
 /** Picture data for image elements. Kept outside the undo history: entries are only ever added. */
 const images = createImageStore(() => requestDraw());
-/** The gesture in progress: { mode, ... } or null. */
-let action = null;
-/** Text being edited: { id | null, x, y, fontSize, style } or null. */
-let editing = null;
+/** The gesture in progress, or null. */
+let action: Action | null = null;
+/** Text being edited, or null. */
+let editing: EditTarget | null = null;
 let spaceDown = false;
-let autosaveTimer = null;
+let autosaveTimer: number | undefined;
 let framePending = false;
 /** Where the mouse last was over the canvas, in canvas pixels, or null when it left. */
-let pointerScreen = null;
+let pointerScreen: Point | null = null;
 /** Bumped by every key, press and wheel: a right-click menu still checking the clipboard is then dropped. */
 let menuRequest = 0;
 /** Scene point the next paste goes to, set by the right-click menu. */
-let pasteTarget = null;
+let pasteTarget: Point | null = null;
 
 // ---------- helpers ----------
 
 const selected = () => state.elements.filter((el) => state.selectedIds.has(el.id));
-const measure = (text, fontSize, fontId) => {
+const measure = (text: string, fontSize: number, fontId: string): number => {
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.font = fontFor(fontSize, fontId);
@@ -85,7 +177,7 @@ const measure = (text, fontSize, fontId) => {
   ctx.restore();
   return w;
 };
-const scenePoint = (e) => {
+const scenePoint = (e: MouseEvent): Point => {
   const r = canvas.getBoundingClientRect();
   return toScene(state.view, e.clientX - r.left, e.clientY - r.top);
 };
@@ -115,20 +207,20 @@ function draw() {
 }
 
 /** The frame round the selection; while several turn together, the frame they started in, turned. */
-function currentFrame(sel) {
+function currentFrame(sel: readonly DrawElement[]): SelectionFrame | null {
   if (action?.mode === 'rotate' && sel.length > 1) return { box: action.frame.box, angle: normalizeAngle(action.delta) };
   return selectionFrame(sel);
 }
 
 /** Which handle of the selection frame is under the scene point, or null. */
-function handleUnder(x, y) {
+function handleUnder(x: number, y: number): Handle | 'rotation' | null {
   const frame = selectionFrame(selected());
   if (!frame) return null;
   return pickHandle(frame.box, x, y, 8 / state.view.zoom, frame.angle, ROTATION_GAP / state.view.zoom);
 }
 
 const angleLabel = $('angle-label');
-function showAngle(angle, e) {
+function showAngle(angle: number, e: MouseEvent) {
   const deg = Math.round(normalizeAngle(angle) * 180 / Math.PI) % 360;
   angleLabel.textContent = `${deg}°`;
   angleLabel.style.left = `${e.clientX + 16}px`;
@@ -143,12 +235,13 @@ function resizeCanvas() {
   draw();
 }
 
-function toast(message) {
+let toastTimer: number | undefined;
+function toast(message: string) {
   const el = $('toast');
   el.textContent = message;
   el.hidden = false;
-  clearTimeout(toast.timer);
-  toast.timer = setTimeout(() => { el.hidden = true; }, 4000);
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
 }
 
 function updateTitle() {
@@ -169,6 +262,8 @@ const autosavedImages = new Set();
 
 /** Autosave the drawing without its picture data; each picture is sent once, before the drawing that uses it. */
 async function writeAutosave() {
+  // Only called with the preload there (see scheduleAutosave and start).
+  if (!api) return;
   const files = images.files();
   for (const el of state.elements) {
     if (el.type !== 'image' || autosavedImages.has(el.fileId) || !files[el.fileId]) continue;
@@ -194,13 +289,13 @@ function afterChange() {
   requestDraw();
 }
 
-function setElements(elements) {
+function setElements(elements: DrawElement[]) {
   state.elements = elements;
   const ids = new Set(elements.map((el) => el.id));
   for (const id of state.selectedIds) if (!ids.has(id)) state.selectedIds.delete(id);
 }
 
-function setTool(tool) {
+function setTool(tool: Tool) {
   if (editing) finishEditing();
   state.tool = tool;
   if (tool !== 'selection') state.selectedIds.clear();
@@ -211,46 +306,49 @@ function setTool(tool) {
 
 // ---------- UI state ----------
 
-function styleContext() {
+/** The element types the style panel is for, and the style it shows. */
+function styleContext(): { types: ElementType[]; style: StylePatch } | null {
   const sel = selected();
   if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
-  if (STYLE_SECTIONS[state.tool]) return { types: [state.tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
+  const tool = state.tool;
+  if (tool !== 'selection' && tool !== 'eraser' && STYLE_SECTIONS[tool]) return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
   return null;
 }
 
 function updateUi() {
-  for (const btn of document.querySelectorAll('#toolbar button')) {
+  for (const btn of allIn(document, '#toolbar button')) {
     btn.setAttribute('aria-pressed', String(btn.dataset.tool === state.tool));
   }
-  $('undo').disabled = !history.canUndo();
-  $('redo').disabled = !history.canRedo();
+  $<HTMLButtonElement>('undo').disabled = !history.canUndo();
+  $<HTMLButtonElement>('redo').disabled = !history.canRedo();
   $('zoom-reset').textContent = `${Math.round(state.view.zoom * 100)}%`;
 
   const context = styleContext();
   panel.hidden = !context;
   if (!context) return;
-  const visible = new Set(context.types.flatMap((t) => STYLE_SECTIONS[t] ?? []));
+  const visible = new Set<string | undefined>(context.types.flatMap((t) => STYLE_SECTIONS[t] ?? []));
   // The fill pattern only matters when there is a background colour.
   if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
   for (const section of panel.querySelectorAll('section')) {
     section.hidden = !visible.has(section.dataset.section);
   }
-  for (const row of panel.querySelectorAll('[data-prop]')) {
-    const value = String(context.style[row.dataset.prop]);
+  for (const row of allIn(panel, '[data-prop]')) {
+    const prop = row.dataset.prop;
+    const value = String(isStyleProp(prop) ? context.style[prop] : undefined);
     for (const btn of row.querySelectorAll('button')) {
       btn.setAttribute('aria-pressed', String(btn.dataset.value === value));
     }
   }
-  $('opacity').value = String(context.style.opacity);
+  $<HTMLInputElement>('opacity').value = String(context.style.opacity);
 }
 
 const savePrefs = () => api?.savePrefs({ currentStyle: state.currentStyle, currentFont: state.currentFont });
 
 /** Change the font of the selected texts (other elements have none) and of the next text. */
-function applyFont(fontId) {
+function applyFont(fontId: string) {
   state.currentFont = fontId;
   savePrefs();
-  const changed = [];
+  const changed: TextElement[] = [];
   const next = state.elements.map((el) => {
     if (!state.selectedIds.has(el.id) || el.type !== 'text') return el;
     const withFont = { ...el, fontFamily: fontId };
@@ -266,9 +364,10 @@ function applyFont(fontId) {
   updateUi();
 }
 
-function applyStyle(prop, value, { record = true } = {}) {
+function applyStyle(prop: StyleProp, value: string | number | boolean, { record = true } = {}) {
   if (prop === 'fontFamily') {
-    applyFont(value);
+    // The font row's values are font ids, never numbers or true / false.
+    if (typeof value === 'string') applyFont(value);
     return;
   }
   state.currentStyle = { ...state.currentStyle, [prop]: value };
@@ -282,13 +381,14 @@ function applyStyle(prop, value, { record = true } = {}) {
 }
 
 function buildSwatches() {
-  const fill = (prop, colors) => {
-    const row = panel.querySelector(`.swatches[data-prop="${prop}"]`);
+  const fill = (prop: StyleProp, colors: readonly string[]) => {
+    const row = child(panel, `.swatches[data-prop="${prop}"]`);
     for (const color of colors) {
       const btn = document.createElement('button');
+      const name = COLOR_NAMES[color] ?? '';
       btn.dataset.value = color;
-      btn.dataset.tip = COLOR_NAMES[color];
-      btn.setAttribute('aria-label', COLOR_NAMES[color]);
+      btn.dataset.tip = name;
+      btn.setAttribute('aria-label', name);
       if (color === 'transparent') btn.className = 'none';
       else btn.style.background = color;
       row.append(btn);
@@ -296,14 +396,15 @@ function buildSwatches() {
   };
   fill('strokeColor', STROKE_COLORS);
   fill('backgroundColor', BACKGROUND_COLORS);
-  const fonts = panel.querySelector('[data-prop="fontFamily"]');
+  const fonts = child(panel, '[data-prop="fontFamily"]');
   for (const font of FONTS) {
     const btn = document.createElement('button');
+    const tip = `${font.family}（${font.label}）`;
     btn.dataset.value = font.id;
     btn.textContent = 'あ';
     btn.style.fontFamily = `"${font.family}"`;
-    btn.dataset.tip = `${font.family}（${font.label}）`;
-    btn.setAttribute('aria-label', btn.dataset.tip);
+    btn.dataset.tip = tip;
+    btn.setAttribute('aria-label', tip);
     fonts.append(btn);
   }
 }
@@ -313,7 +414,7 @@ function buildSwatches() {
 // ---------- fonts ----------
 
 /** Wait until the font pieces these texts need have loaded (fonts arrive per range of characters). */
-async function loadTextFonts(elements) {
+async function loadTextFonts(elements: readonly DrawElement[]) {
   const texts = elements.filter((el) => el.type === 'text');
   await Promise.all(texts.map((el) => document.fonts.load(cssFont(el.fontSize, el.fontFamily), el.text).catch(() => {})));
 }
@@ -337,14 +438,17 @@ function fixTextSizes() {
 }
 
 /** Load the fonts of these texts, then fix the boxes. */
-const refitText = (elements) => loadTextFonts(elements).then(fixTextSizes);
+const refitText = (elements: readonly DrawElement[]) => loadTextFonts(elements).then(fixTextSizes);
 
 document.fonts.addEventListener('loadingdone', fixTextSizes);
 
-function startEditing(target) {
+/** The text with this id, if there is one. */
+const findText = (id: string | null) => (id ? state.elements.find((el): el is TextElement => el.id === id && el.type === 'text') : undefined);
+
+function startEditing(target: EditTarget) {
   if (editing) finishEditing();
   editing = target;
-  const existing = target.id ? state.elements.find((el) => el.id === target.id) : null;
+  const existing = findText(target.id);
   editor.value = existing ? existing.text : '';
   editor.hidden = false;
   layoutEditor();
@@ -357,20 +461,22 @@ function startEditing(target) {
 
 function layoutEditor() {
   if (!editing) return;
+  const { fontFamily, angle, center } = editing;
   const r = canvas.getBoundingClientRect();
   const [sx, sy] = toScreen(state.view, editing.x, editing.y);
   const size = editing.fontSize;
   const lines = editor.value.split('\n');
-  const width = Math.max(...lines.map((line) => measure(line, size, editing.fontFamily)), size) + size;
+  const width = Math.max(...lines.map((line) => measure(line, size, fontFamily)), size) + size;
   editor.style.left = `${r.left + sx}px`;
   editor.style.top = `${r.top + sy}px`;
-  editor.style.font = fontFor(size, editing.fontFamily);
+  editor.style.font = fontFor(size, fontFamily);
   editor.style.lineHeight = String(LINE_HEIGHT);
   editor.style.color = editing.style.strokeColor;
   editor.style.width = `${width}px`;
   editor.style.height = `${lines.length * size * LINE_HEIGHT}px`;
   // A turned text is edited turned: round the middle of the text, in scene units, then zoomed.
-  const turn = editing.angle ? ` translate(${editing.center[0]}px, ${editing.center[1]}px) rotate(${editing.angle}rad) translate(${-editing.center[0]}px, ${-editing.center[1]}px)` : '';
+  // A turned target always has its centre (see the double-click handler).
+  const turn = angle && center ? ` translate(${center[0]}px, ${center[1]}px) rotate(${angle}rad) translate(${-center[0]}px, ${-center[1]}px)` : '';
   editor.style.transform = `scale(${state.view.zoom})${turn}`;
 }
 
@@ -381,15 +487,15 @@ function finishEditing() {
   editor.hidden = true;
   const text = editor.value.replace(/\s+$/, '');
   editor.value = '';
-  const existing = target.id ? state.elements.find((el) => el.id === target.id) : null;
+  const existing = findText(target.id);
   if (text.trim() === '') {
     if (existing) {
       setElements(state.elements.filter((el) => el.id !== existing.id));
       commit();
     }
   } else {
-    const base = existing ?? { ...createElement('text', target.x, target.y, target.style), fontSize: target.fontSize, fontFamily: target.fontFamily };
-    const el = { ...base, text };
+    const base: TextElement = existing ?? { ...createElement('text', target.x, target.y, target.style), fontSize: target.fontSize, fontFamily: target.fontFamily };
+    const el: TextElement = { ...base, text };
     const sized = keepTurnedCorner(base, { ...el, ...measureText(el, measure) });
     refitText([sized]);
     setElements(existing ? state.elements.map((e) => (e.id === existing.id ? sized : e)) : [...state.elements, sized]);
@@ -407,12 +513,12 @@ function finishEditing() {
 
 // ---------- pointer ----------
 
-function eraseAt(x, y) {
+function eraseAt(erasing: EraseAction, x: number, y: number) {
   const tolerance = 8 / state.view.zoom;
   const next = state.elements.filter((el) => !eraserHits(el, x, y, tolerance));
   if (next.length !== state.elements.length) {
     setElements(next);
-    action.erased = true;
+    erasing.erased = true;
     requestDraw();
   }
 }
@@ -433,15 +539,16 @@ canvas.addEventListener('pointerdown', (e) => {
     const tolerance = 6 / state.view.zoom;
     const frame = selectionFrame(selected());
     const handle = handleUnder(x, y);
-    if (handle === 'rotation') {
+    // A handle is only ever found on a frame, so `frame` is there whenever `handle` is.
+    if (frame && handle === 'rotation') {
       const sel = selected();
-      const center = sel.length === 1 ? centerOf(sel[0]) : [frame.box.x + frame.box.width / 2, frame.box.y + frame.box.height / 2];
+      const center: Point = sel.length === 1 ? centerOf(sel[0]) : [frame.box.x + frame.box.width / 2, frame.box.y + frame.box.height / 2];
       action = {
         mode: 'rotate', center, frame, originals: state.elements, delta: 0,
         startPointerAngle: Math.atan2(y - center[1], x - center[0]),
         baseAngle: sel.length === 1 ? normalizeAngle(sel[0].angle) : 0,
       };
-    } else if (handle) {
+    } else if (frame && handle && handle !== 'rotation') {
       action = { mode: 'resize', handle, startX: x, startY: y, box: frame.box, originals: state.elements };
     } else {
       const hit = topElementAt(state.elements, x, y, tolerance);
@@ -465,8 +572,9 @@ canvas.addEventListener('pointerdown', (e) => {
     setTimeout(() => startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, fontFamily: state.currentFont, style: state.currentStyle }));
     return;
   } else if (state.tool === 'eraser') {
-    action = { mode: 'erase', erased: false };
-    eraseAt(x, y);
+    const erasing: EraseAction = { mode: 'erase', erased: false };
+    action = erasing;
+    eraseAt(erasing, x, y);
   } else {
     action = { mode: 'draw', startX: x, startY: y, el: createElement(state.tool, x, y, state.currentStyle) };
   }
@@ -510,15 +618,16 @@ canvas.addEventListener('pointermove', (e) => {
     case 'resize': {
       // A lone picture keeps its proportions from the corners unless Shift is held.
       const sel = selected();
-      const keep = sel.length === 1 && sel[0].type === 'image' && action.handle.length === 2 && !e.shiftKey;
+      const { handle, box } = action;
+      const keep = sel.length === 1 && sel[0].type === 'image' && handle.length === 2 && !e.shiftKey;
       const dx = x - action.startX, dy = y - action.startY;
       if (sel.length === 1) {
         // One element stretches along its own axes, turned or not.
-        state.elements = action.originals.map((el) => (state.selectedIds.has(el.id) ? resizeRotated(el, action.handle, dx, dy, keep) : el));
+        state.elements = action.originals.map((el) => (state.selectedIds.has(el.id) ? resizeRotated(el, handle, dx, dy, keep) : el));
         break;
       }
-      const to = resizeBox(action.box, action.handle, dx, dy);
-      state.elements = action.originals.map((el) => (state.selectedIds.has(el.id) ? scaleInGroup(el, action.box, to) : el));
+      const to = resizeBox(box, handle, dx, dy);
+      state.elements = action.originals.map((el) => (state.selectedIds.has(el.id) ? scaleInGroup(el, box, to) : el));
       break;
     }
     case 'box': {
@@ -531,7 +640,7 @@ canvas.addEventListener('pointermove', (e) => {
       break;
     }
     case 'erase':
-      eraseAt(x, y);
+      eraseAt(action, x, y);
       break;
     case 'rotate': {
       let delta = Math.atan2(y - action.center[1], x - action.center[0]) - action.startPointerAngle;
@@ -546,7 +655,7 @@ canvas.addEventListener('pointermove', (e) => {
   requestDraw();
 });
 
-function endAction(e) {
+function endAction(e?: PointerEvent) {
   if (!action) return;
   const done = action;
   action = null;
@@ -665,7 +774,7 @@ function selectAll() {
 }
 
 /** Restack the selection with one of the order functions; one undo step when the order changed. */
-function reorder(fn) {
+function reorder(fn: (elements: readonly DrawElement[], ids: ReadonlySet<string>) => DrawElement[]) {
   if (action || !state.selectedIds.size) return;
   const next = fn(state.elements, state.selectedIds);
   if (next.every((el, i) => el === state.elements[i])) return;
@@ -674,24 +783,26 @@ function reorder(fn) {
 }
 
 /** Remember the style of `el`, or of the topmost selected element. */
-function copyStyle(el) {
+function copyStyle(el: DrawElement | null) {
   const from = el ?? selected().at(-1);
   if (from) state.copiedStyle = pickStyle(from);
 }
 
 /** Give the selection the copied style, as far as each type shows it; it also becomes the next style. */
 function pasteStyle() {
-  if (action || !state.copiedStyle) return;
-  const { fontFamily, ...style } = state.copiedStyle;
+  const copied = state.copiedStyle;
+  if (action || !copied) return;
+  const { fontFamily, ...style } = copied;
   state.currentStyle = { ...state.currentStyle, ...style };
   if (fontFamily) state.currentFont = fontFamily;
   savePrefs();
-  const changed = [];
+  const changed: DrawElement[] = [];
   const next = state.elements.map((el) => {
     if (!state.selectedIds.has(el.id)) return el;
-    let styled = applyStyleTo(el, state.copiedStyle);
+    let styled = applyStyleTo(el, copied);
     if (styled === el) return el;
-    if (styled.type === 'text' && styled.fontFamily !== el.fontFamily) styled = keepTurnedCorner(el, { ...styled, ...measureText(styled, measure) });
+    // The copy has the type of the original, so both are texts here.
+    if (styled.type === 'text' && el.type === 'text' && styled.fontFamily !== el.fontFamily) styled = keepTurnedCorner(el, { ...styled, ...measureText(styled, measure) });
     changed.push(styled);
     return styled;
   });
@@ -708,12 +819,12 @@ function pasteStyle() {
 const copySelected = () => api?.editCommand('copy');
 const cutSelected = () => api?.editCommand('cut');
 /** Paste with the next paste event centred on `point` (scene coordinates), or where the mouse is. */
-function pasteAt(point) {
+function pasteAt(point: Point) {
   pasteTarget = point;
   api?.editCommand('paste');
 }
 /** Where pasted things go: the menu's point, else the mouse over the canvas, else the middle of the screen. */
-function takePastePoint() {
+function takePastePoint(): Point {
   // The mouse is kept in screen pixels, so a pan or zoom since it last moved still lands under it.
   const [sx, sy] = pointerScreen ?? [window.innerWidth / 2, window.innerHeight / 2];
   const point = pasteTarget ?? toScene(state.view, sx, sy);
@@ -736,7 +847,7 @@ async function canPaste() {
 
 /** Arrow keys move the selection; the undo step is recorded when the key is released. */
 let nudging = false;
-function nudge(dx, dy) {
+function nudge(dx: number, dy: number) {
   if (action || !state.selectedIds.size) return;
   setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? move(el, dx, dy) : el)));
   nudging = true;
@@ -748,7 +859,7 @@ function endNudge() {
   commit();
 }
 
-function zoomBy(delta) {
+function zoomBy(delta: number) {
   const next = Math.round((state.view.zoom + delta) * 10) / 10;
   state.view = zoomAt(state.view, next, window.innerWidth / 2, window.innerHeight / 2);
   updateUi();
@@ -756,7 +867,10 @@ function zoomBy(delta) {
   requestDraw();
 }
 
-function loadScene(result, filePath) {
+/** A scene to show: a parsed file, or a new empty one. */
+type SceneData = { elements: DrawElement[]; appState: AppState; files?: Files };
+
+function loadScene(result: SceneData, filePath: string | null) {
   action = null;
   nudging = false;
   images.replaceAll(result.files ?? {});
@@ -805,7 +919,7 @@ async function openFile() {
   loadScene(result, file.path);
 }
 
-async function saveFile(saveAs) {
+async function saveFile(saveAs: boolean) {
   if (!api) return;
   if (editing) finishEditing();
   const path = await api.saveFile(sceneText(), saveAs ? null : state.filePath);
@@ -829,7 +943,7 @@ async function exportPng() {
   const out = document.createElement('canvas');
   out.width = Math.max(1, Math.ceil(width * scale));
   out.height = Math.max(1, Math.ceil(height * scale));
-  const octx = out.getContext('2d');
+  const octx = context2d(out);
   const orc = rough.canvas(out);
   octx.fillStyle = state.background;
   octx.fillRect(0, 0, out.width, out.height);
@@ -847,15 +961,16 @@ async function exportPng() {
  * Take in pictures ({ bytes: Uint8Array, mimeType }) and place them centred on `center`
  * (scene coordinates), or on the middle of the window when it is null. One undo step for all.
  */
-async function importImages(items, center) {
+async function importImages(items: readonly { bytes: Uint8Array<ArrayBuffer>; mimeType: string }[], center: Point | null) {
   if (!items.length) return;
   if (editing) finishEditing();
-  const decoded = [];
+  const decoded: DecodedImage[] = [];
   for (const item of items) {
     try {
       decoded.push(await decodeImage(item.bytes, item.mimeType));
     } catch (err) {
-      toast(err.message);
+      // decodeImage throws Errors (and the browser DOMExceptions, which are Errors too).
+      toast(err instanceof Error ? err.message : String(err));
     }
   }
   if (!decoded.length) return;
@@ -874,15 +989,19 @@ async function importImages(items, center) {
   commit();
 }
 
-const fileItems = async (files) => Promise.all(files.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), mimeType: f.type })));
+const fileItems = async (files: readonly File[]) => Promise.all(files.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), mimeType: f.type })));
 
 /** Text being typed, or a field with focus, keeps the ordinary clipboard. */
-const typingTarget = (e) => e.target === editor || e.target instanceof HTMLInputElement || !!editing;
+const typingTarget = (e: Event) => e.target === editor || e.target instanceof HTMLInputElement || !!editing;
 
-function onCopy(e) {
+function onCopy(e: ClipboardEvent) {
   if (typingTarget(e) || action || !state.selectedIds.size) return;
   e.preventDefault();
-  e.clipboardData.setData('text/plain', makeClipboard(selected(), images.files()));
+  const data = e.clipboardData;
+  // NOTE(types): clipboardData is null for a copy / cut event made in script; the old code threw here too,
+  // so such a cut deletes nothing.
+  if (!data) throw new TypeError('the copy event has no clipboardData');
+  data.setData('text/plain', makeClipboard(selected(), images.files()));
   if (e.type === 'cut') deleteSelected();
 }
 document.addEventListener('copy', onCopy);
@@ -938,8 +1057,8 @@ async function insertImage() {
 const contextMenu = createContextMenu($('context-menu'), { onClose: () => canvas.focus() });
 
 /** Items for the menu opened on `hit` (or on empty canvas) at scene point `at`. */
-function menuItems(hit, at, pastable) {
-  const item = (id, label, keys, enabled, run) => ({ id, label, keys, enabled, run });
+function menuItems(hit: DrawElement | null, at: Point, pastable: boolean): MenuEntry[] {
+  const item = (id: string, label: string, keys: string, enabled: boolean, run: () => void): MenuItem => ({ id, label, keys, enabled, run });
   const paste = item('paste', '貼り付け', 'Ctrl+V', pastable, () => pasteAt(at));
   if (!hit) return [paste, item('selectAll', 'すべて選択', 'Ctrl+A', state.elements.length > 0, selectAll)];
   const up = canRaise(state.elements, state.selectedIds), down = canLower(state.elements, state.selectedIds);
@@ -980,7 +1099,7 @@ canvas.addEventListener('contextmenu', async (e) => {
 
 for (const type of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(type, () => { menuRequest++; }, true);
 
-const MENU_ACTIONS = {
+const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
   new: newFile, open: openFile, save: () => saveFile(false), saveAs: () => saveFile(true),
   exportPng, undo, redo, insertImage,
 };
@@ -1060,8 +1179,8 @@ window.addEventListener('keyup', (e) => {
 const tooltip = $('tooltip');
 const TOOLTIP_DELAY = 500;
 /** The button whose tooltip is shown or about to be. */
-let tipTarget = null;
-let tipTimer = null;
+let tipTarget: HTMLElement | null = null;
+let tipTimer: number | undefined;
 
 function hideTooltip() {
   clearTimeout(tipTimer);
@@ -1069,9 +1188,9 @@ function hideTooltip() {
   tooltip.hidden = true;
 }
 
-function showTooltip(el) {
+function showTooltip(el: HTMLElement) {
   if (!el.isConnected || !el.getClientRects().length) return;
-  tooltip.textContent = el.dataset.tip;
+  tooltip.textContent = el.dataset.tip ?? null;
   tooltip.hidden = false;
   const { left, top } = placeTooltip(
     el.getBoundingClientRect(),
@@ -1083,7 +1202,9 @@ function showTooltip(el) {
 }
 
 document.addEventListener('pointerover', (e) => {
-  const el = e.target.closest?.('[data-tip]') ?? null;
+  // Only HTML elements carry a tip (the toolbar's icons sit inside their buttons).
+  const found = e.target instanceof Element ? e.target.closest('[data-tip]') : null;
+  const el = found instanceof HTMLElement ? found : null;
   if (el === tipTarget) return;
   hideTooltip();
   if (!el || e.pointerType === 'touch') return;
@@ -1100,24 +1221,29 @@ window.addEventListener('blur', hideTooltip);
 // ---------- wiring ----------
 
 $('toolbar').addEventListener('click', (e) => {
-  const btn = e.target.closest('button[data-tool]');
-  if (btn) setTool(btn.dataset.tool);
+  const btn = e.target instanceof Element ? e.target.closest('button[data-tool]') : null;
+  const tool = btn instanceof HTMLElement ? btn.dataset.tool : undefined;
+  if (isTool(tool)) setTool(tool);
   canvas.focus();
 });
 
 panel.addEventListener('click', (e) => {
-  const btn = e.target.closest('button[data-value]');
-  if (!btn) return;
+  const btn = e.target instanceof Element ? e.target.closest('button[data-value]') : null;
+  if (!(btn instanceof HTMLElement)) return;
   const row = btn.closest('[data-prop]');
-  const raw = btn.dataset.value;
+  // Every value button sits in a row of the page's panel, and every row names a style field.
+  if (!(row instanceof HTMLElement)) return;
+  const raw = btn.dataset.value ?? '';
   const value = row.dataset.type === 'number' ? Number(raw) : row.dataset.type === 'boolean' ? raw === 'true' : raw;
-  applyStyle(row.dataset.prop, value);
+  const prop = row.dataset.prop;
+  if (isStyleProp(prop)) applyStyle(prop, value);
   canvas.focus();
 });
 // Dragging the slider previews; releasing it records one undo step.
-$('opacity').addEventListener('input', (e) => applyStyle('opacity', Number(e.target.value), { record: false }));
-$('opacity').addEventListener('change', (e) => {
-  applyStyle('opacity', Number(e.target.value));
+const opacity = $<HTMLInputElement>('opacity');
+opacity.addEventListener('input', () => applyStyle('opacity', Number(opacity.value), { record: false }));
+opacity.addEventListener('change', () => {
+  applyStyle('opacity', Number(opacity.value));
   canvas.focus();
 });
 
@@ -1149,7 +1275,8 @@ async function start() {
       // Run the saved style through the file parser so a damaged prefs file cannot break drawing.
       const probe = parse(serialize([{ ...createElement('rectangle', 0, 0), ...prefs.currentStyle, type: 'rectangle', x: 0, y: 0 }], {}));
       if (probe.ok && probe.elements[0]) {
-        for (const key of Object.keys(DEFAULT_STYLE)) state.currentStyle[key] = probe.elements[0][key];
+        const from = probe.elements[0];
+        for (const key of STYLE_KEYS) copyKey(state.currentStyle, from, key);
       }
     }
     if (isFontId(prefs.currentFont)) state.currentFont = prefs.currentFont;
@@ -1171,14 +1298,38 @@ start();
 
 // Test hook: lets the smoke test read state without reaching into module internals.
 /** For the smoke test: the selection frame and its handles in window coordinates. */
-function frameOnScreen() {
+interface FrameOnScreen {
+  angle: number;
+  box: Box;
+  centerScene: Point;
+  center: Point;
+  rotation: Point | null;
+  handles: Record<string, Point>;
+}
+
+/** What the smoke test reads from the page. */
+interface KonaiDebug {
+  state: EditorState;
+  history: History<DrawElement>;
+  images: ImageStore;
+  sceneText: () => string;
+  frameOnScreen: () => FrameOnScreen | null;
+}
+
+declare global {
+  interface Window {
+    __konaiDebug: KonaiDebug;
+  }
+}
+
+function frameOnScreen(): FrameOnScreen | null {
   const frame = selectionFrame(selected());
   if (!frame) return null;
   const r = canvas.getBoundingClientRect();
-  const scr = ([x, y]) => { const [sx, sy] = toScreen(state.view, x, y); return [r.left + sx, r.top + sy]; };
+  const scr = ([x, y]: Point): Point => { const [sx, sy] = toScreen(state.view, x, y); return [r.left + sx, r.top + sy]; };
   const handles = handlePositions(frame.box, frame.angle, ROTATION_GAP / state.view.zoom);
   const sel = selected();
-  const centerScene = sel.length === 1 ? centerOf(sel[0]) : [frame.box.x + frame.box.width / 2, frame.box.y + frame.box.height / 2];
-  return { angle: frame.angle, box: frame.box, centerScene, center: scr(centerScene), rotation: scr(handles.rotation), handles: Object.fromEntries(Object.entries(handles).map(([k, p]) => [k, scr(p)])) };
+  const centerScene: Point = sel.length === 1 ? centerOf(sel[0]) : [frame.box.x + frame.box.width / 2, frame.box.y + frame.box.height / 2];
+  return { angle: frame.angle, box: frame.box, centerScene, center: scr(centerScene), rotation: handles.rotation ? scr(handles.rotation) : null, handles: Object.fromEntries(Object.entries(handles).map(([k, p]) => [k, scr(p)])) };
 }
 window.__konaiDebug = { state, history, images, sceneText, frameOnScreen };

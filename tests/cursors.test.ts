@@ -23,7 +23,7 @@ test('the cross is a 24px image, dark with a light outline so it shows on any fi
   assert.match(svg, /stroke="#23272b"/);
 });
 test('the canvas never asks for the system crosshair directly', () => {
-  const code = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
+  const code = readFileSync(new URL('../src/app.ts', import.meta.url), 'utf8');
   assert.deepEqual(code.match(/['"]crosshair['"]/g) ?? [], []);
 });
 test('the rotation cursor is a page-drawn arrow with a grab fallback', async () => {

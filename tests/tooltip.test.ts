@@ -13,7 +13,7 @@ test('no element in the page uses a native title tooltip', () => {
   assert.deepEqual(html.match(/\stitle=/g) ?? [], []);
 });
 test('the script never gives an element a native title tooltip', () => {
-  const code = read('app.js');
+  const code = read('app.ts');
   // document.title is the window title, not a tooltip; it is the only .title assignment allowed.
   assert.deepEqual([...code.matchAll(/([\w.]+)\.title\s*=(?!=)/g)].map((m) => m[1]).filter((who) => who !== 'document'), []);
   assert.deepEqual(code.match(/setAttribute\(\s*['"]title['"]/g) ?? [], []);
