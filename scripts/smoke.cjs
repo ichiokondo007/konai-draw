@@ -498,7 +498,205 @@ app.whenReady().then(async () => {
   check('Ctrl+V after the view moved lands under the mouse', Math.abs(centre(pasted)[0] - want[0]) <= 1 && Math.abs(centre(pasted)[1] - want[1]) <= 1, `${centre(pasted)} want ${want}`);
   await key('z', ['control']);
 
+  // ---- rotation ----
+  wc.send('menu', 'new'); await sleep(400);
+  await key('Escape');
+  // Frame of the selection on screen: its centre, the rotation handle and the eight handles.
+  const frame = () => js(`window.__konaiDebug.frameOnScreen()`);
+  const get = async (id) => (await els()).find((e) => e.id === id);
+  const mid = (e) => [e.x + e.width / 2, e.y + e.height / 2];
+  const pmid = (e) => { const xs = e.points.map((p) => e.x + p[0]), ys = e.points.map((p) => e.y + p[1]); return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]; };
+  const arc = (c, from, deg, steps = 24) => {
+    const r = Math.hypot(from[0] - c[0], from[1] - c[1]), a0 = Math.atan2(from[1] - c[1], from[0] - c[0]);
+    const pts = [];
+    for (let i = 0; i <= steps; i++) { const a = a0 + (deg * Math.PI / 180) * i / steps; pts.push([c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)]); }
+    return pts;
+  };
+  const turn = async (deg, modifiers = [], steps = 24) => { const f = await frame(); await drag(arc(f.center, f.rotation, deg, steps), modifiers); };
+  const near = (a, b, eps) => Math.abs(a - b) <= eps;
+  await key('r'); await drag([[400, 200], [450, 220], [500, 240]]);
+  const S = (await els()).at(-1);
+  const f0 = await frame();
+  mouse('mouseMove', ...f0.rotation); await sleep(60);
+  check('rotation cursor over the handle', (await js(`document.getElementById('canvas').style.cursor`)).includes('grab'));
+  mouse('mouseMove', 900, 600); await sleep(60);
+  check('cursor goes back away from the handle', (await js(`document.getElementById('canvas').style.cursor`)) === 'default');
+  await turn(90);
+  let s1 = await get(S.id);
+  check('rotation handle turns the shape', near(s1.angle, Math.PI / 2, 0.05) && near(mid(s1)[0], mid(S)[0], 0.5) && near(mid(s1)[1], mid(S)[1], 0.5) && JSON.stringify(await selIds()) === JSON.stringify([S.id]), `${s1.angle} ${mid(s1)}`);
+  // The label shows while the button is held.
+  {
+    const f = await frame(); const pts = arc(f.center, f.rotation, 30, 6);
+    mouse('mouseMove', ...pts[0]); mouse('mouseDown', ...pts[0]);
+    for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(15); }
+    const label = await js(`(() => { const l = document.getElementById('angle-label'); return { hidden: l.hidden, text: l.textContent }; })()`);
+    mouse('mouseUp', ...pts.at(-1)); await sleep(120);
+    check('angle label shows while turning', !label.hidden && /^\d+°$/.test(label.text), JSON.stringify(label));
+    check('angle label goes away on release', await js(`document.getElementById('angle-label').hidden`));
+  }
+  await turn(20, ['shift']);
+  s1 = await get(S.id);
+  const steps15 = s1.angle / (Math.PI / 12);
+  check('Shift snaps to 15 degrees', near(steps15, Math.round(steps15), 1e-9), String(s1.angle));
+  const beforeSecond = await get(S.id);
+  await turn(45);
+  s1 = await get(S.id);
+  check('second turn starts from the rotated handle', !near(s1.angle, beforeSecond.angle, 0.1) && ['x', 'y', 'width', 'height'].every((k) => near(s1[k], beforeSecond[k], 1e-6)), `${beforeSecond.angle}→${s1.angle}`);
+  await key('z', ['control']); await sleep(150);
+  check('one undo per turn', near((await get(S.id)).angle, beforeSecond.angle, 1e-9));
+  await key('z', ['control', 'shift']); await sleep(150);
+  check('redo turns it again', near((await get(S.id)).angle, s1.angle, 1e-9));
+  await key('z', ['control']); await sleep(150);
+  const snapped = await get(S.id);
+  await turn(360, ['shift'], 48);
+  s1 = await get(S.id);
+  check('a full turn comes back to the same place', near(s1.angle, snapped.angle, 1e-9) && near(mid(s1)[0], mid(S)[0], 0.5) && near(mid(s1)[1], mid(S)[1], 0.5), `${snapped.angle}→${s1.angle}`);
+  // Set S to exactly a quarter turn for the hit checks.
+  await js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(S.id)} ? { ...e, angle: Math.PI / 2 } : e); })()`);
+  const vr = await view();
+  const toScr = ([x, y]) => [(x + vr.scrollX) * vr.zoom, (y + vr.scrollY) * vr.zoom];
+  await clickAt(...toScr([405, 205]));
+  check('rotated shape is not hit where it used to be', (await selIds()).length === 0);
+  await clickAt(...toScr([450, 170]));
+  check('rotated shape is hit where it is drawn', JSON.stringify(await selIds()) === JSON.stringify([S.id]));
+  await drag([toScr([430, 190]), toScr([450, 200]), toScr([480, 210])]);
+  await key('Right');
+  s1 = await get(S.id);
+  check('moving keeps the angle', near(s1.angle, Math.PI / 2, 1e-9) && near(s1.x, S.x + 51, 1), `${s1.angle} ${s1.x}`);
+  // Two shapes turn together round the middle of both.
+  await key('d'); await drag([[400, 450], [430, 480], [460, 500]]);
+  await key('o'); await drag([[560, 450], [600, 480], [640, 500]]);
+  const [D, O] = (await els()).slice(-2);
+  await sel(D.id, O.id); await sleep(60);
+  const gf = await frame();
+  const gc = [gf.centerScene[0], gf.centerScene[1]];
+  await turn(90);
+  const D1 = await get(D.id), O1 = await get(O.id);
+  const turned = (p) => [gc[0] - (p[1] - gc[1]), gc[1] + (p[0] - gc[0])];
+  const ok = (e, e0) => near(mid(e)[0], turned(mid(e0))[0], 2) && near(mid(e)[1], turned(mid(e0))[1], 2) && near(e.angle, Math.PI / 2, 0.05);
+  check('group turns around its centre', ok(D1, D) && ok(O1, O), `${mid(D1)} want ${turned(mid(D))}; ${D1.angle}`);
+  await key('z', ['control']); await sleep(150);
+  check('group turn is one undo', (await get(D.id)).angle === 0 && (await get(O.id)).angle === 0 && near((await get(D.id)).x, D.x, 1e-9));
+  // Arrows keep their points and turn by angle, frame and all.
+  await key('Escape');
+  await key('a'); await drag([[800, 200], [850, 200], [900, 200]]);
+  const Ar = (await els()).at(-1);
+  await turn(90);
+  const Ar1 = await get(Ar.id);
+  const fa = await js(`window.__konaiDebug.frameOnScreen()`);
+  check('arrow turns by its angle', JSON.stringify(Ar1.points) === JSON.stringify(Ar.points) && near(Ar1.angle, Math.PI / 2, 0.05) && near(fa.angle, Ar1.angle, 1e-9) && near(pmid(Ar1)[0], pmid(Ar)[0], 0.5), `${Ar1.angle} ${fa.angle}`);
+  await key('Escape');
+  await clickAt(...toScr([pmid(Ar1)[0], pmid(Ar1)[1] - 40]));
+  check('a turned arrow is hit on its drawn line', JSON.stringify(await selIds()) === JSON.stringify([Ar.id]));
+  await key('Escape');
+  // Text, pen and picture turn too.
+  await typeText(800, 400, 'まわる');
+  await sleep(300);
+  const Tr = (await els()).at(-1);
+  await sel(Tr.id); await sleep(60); await turn(45);
+  await key('p'); const wave2 = []; for (let i = 0; i <= 20; i++) wave2.push([800 + i * 5, 550 + Math.sin(i / 3) * 20]); await drag(wave2);
+  const Pn = (await els()).at(-1);
+  await key('v'); await sel(Pn.id); await sleep(60); await turn(45);
+  mouse('mouseMove', 1000, 650); await paste(pngFile(80, 40)); await sleep(600);
+  const Im = (await els()).at(-1);
+  await sel(Im.id); await sleep(60); await turn(45);
+  const kinds = await Promise.all([Tr, Pn, Im].map((e) => get(e.id)));
+  check('every kind is drawn turned', Im.type === 'image' && kinds.every((e) => near(e.angle, Math.PI / 4, 0.05)), kinds.map((e) => `${e.type}:${e.angle}`).join(' '));
+  if (process.env.KONAI_ROTATE_SHOT) fs.writeFileSync(process.env.KONAI_ROTATE_SHOT, (await wc.capturePage()).toPNG());
+
+  // ---- rotated shapes: resize, export, text editing, copies, saving ----
+  const setAngle = (id, a) => js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(id)} ? { ...e, angle: ${a} } : e); })()`);
+  wc.send('menu', 'new'); await sleep(400); await key('Escape');
+  await key('r'); await drag([[400, 200], [450, 220], [500, 240]]);
+  const R0 = (await els()).at(-1);
+  await setAngle(R0.id, Math.PI / 6); await sel(R0.id); await sleep(60);
+  const rf = await frame();
+  const dir = [Math.cos(Math.PI / 6), Math.sin(Math.PI / 6)];
+  const eh0 = rf.handles.e, wh0 = rf.handles.w;
+  await drag([eh0, [eh0[0] + dir[0] * 25, eh0[1] + dir[1] * 25], [eh0[0] + dir[0] * 50, eh0[1] + dir[1] * 50]]);
+  const R1 = await get(R0.id);
+  const wh1 = (await frame()).handles.w;
+  check('rotated resize follows the shape', near(R1.width, R0.width + 50, 1.5) && near(R1.height, R0.height, 1e-6) && near(R1.angle, Math.PI / 6, 1e-9) && near(wh1[0], wh0[0], 1) && near(wh1[1], wh0[1], 1), `${R0.width}→${R1.width} h ${R1.height} w ${wh0}→${wh1}`);
+  await key('d'); await drag([[400, 450], [430, 480], [460, 500]]);
+  await key('o'); await drag([[560, 450], [600, 480], [640, 500]]);
+  const [D2, O2] = (await els()).slice(-2);
+  await setAngle(D2.id, Math.PI / 4); await sel(D2.id, O2.id); await sleep(60);
+  const se = (await frame()).handles.se;
+  await drag([se, [se[0] + 20, se[1] + 10], [se[0] + 40, se[1] + 20]]);
+  const D3 = await get(D2.id), O3 = await get(O2.id);
+  check('group resize keeps angles', near(D3.angle, Math.PI / 4, 1e-9) && O3.angle === 0 && O3.width > O2.width + 10, `${D3.angle} ${O2.width}→${O3.width}`);
+  await key('z', ['control']); await sleep(150);
+  check('group resize is one undo', near((await get(O2.id)).width, O2.width, 1e-9) && near((await get(D2.id)).width, D2.width, 1e-9));
+  // Copies keep the angle.
+  await sel(R0.id); await sleep(60);
+  await key('d', ['control']); await sleep(150);
+  const dup = (await els()).at(-1);
+  await key('c', ['control']); await sleep(150); mouse('mouseMove', 900, 600); await key('v', ['control']); await sleep(400);
+  const pst = (await els()).at(-1);
+  check('duplicate and paste keep the angle', dup.id !== R0.id && pst.id !== dup.id && near(dup.angle, Math.PI / 6, 1e-9) && near(pst.angle, Math.PI / 6, 1e-9), `${dup.angle} ${pst.angle}`);
+  // Saving and opening keeps the angle.
+  const rotPath = path.join(profile, 'rotated.konai');
+  nextSave = { canceled: false, filePath: rotPath };
+  wc.send('menu', 'saveAs');
+  for (let i = 0; i < 100 && !fs.existsSync(rotPath); i++) await sleep(50);
+  await sleep(200);
+  wc.send('menu', 'new'); await sleep(400);
+  nextOpen = { canceled: false, filePaths: [rotPath] };
+  wc.send('menu', 'open'); await sleep(800);
+  check('rotated shape saves and opens', near((await get(R0.id))?.angle ?? -1, Math.PI / 6, 1e-9));
+  // Editing a turned text: the editor turns with it and the angle stays.
+  await typeText(800, 300, 'かたむき');
+  await sleep(300);
+  const TT = (await els()).at(-1);
+  await setAngle(TT.id, Math.PI / 6);
+  const vt = await view();
+  const tc = [(TT.x + TT.width / 2 + vt.scrollX) * vt.zoom, (TT.y + TT.height / 2 + vt.scrollY) * vt.zoom];
+  await js(`document.getElementById('canvas').dispatchEvent(new MouseEvent('dblclick', { clientX: ${tc[0]}, clientY: ${tc[1]}, bubbles: true }))`);
+  await sleep(200);
+  const tf = await js(`(() => { const t = document.getElementById('text-editor'); return t.hidden ? null : t.style.transform; })()`);
+  // The editor's top-left corner sits on the turned text's top-left corner, at zoom 1 and 1.5.
+  const cornerGap = () => js(`(() => {
+    const t = document.getElementById('text-editor'), s = window.__konaiDebug.state;
+    const el = s.elements.find((e) => e.id === ${JSON.stringify(TT.id)});
+    const m = new DOMMatrix(getComputedStyle(t).transform);
+    const got = [parseFloat(t.style.left) + m.e, parseFloat(t.style.top) + m.f];
+    const c = [el.x + el.width / 2, el.y + el.height / 2], a = el.angle, d = [el.x - c[0], el.y - c[1]];
+    const p = [c[0] + d[0] * Math.cos(a) - d[1] * Math.sin(a), c[1] + d[0] * Math.sin(a) + d[1] * Math.cos(a)];
+    const r = document.getElementById('canvas').getBoundingClientRect(), v = s.view;
+    const want = [r.left + (p[0] + v.scrollX) * v.zoom, r.top + (p[1] + v.scrollY) * v.zoom];
+    return Math.hypot(got[0] - want[0], got[1] - want[1]);
+  })()`);
+  const gap1 = await cornerGap();
+  await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, zoom: 1.5 }; document.getElementById('text-editor').dispatchEvent(new Event('input')); })()`); await sleep(100);
+  const gap15 = await cornerGap();
+  await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, zoom: 1 }; document.getElementById('text-editor').dispatchEvent(new Event('input')); })()`); await sleep(100);
+  check('the turned editor sits on the text', gap1 <= 2 && gap15 <= 2, `${gap1} ${gap15}`);
+  await js(`(() => { const t = document.getElementById('text-editor'); t.value = 'かたむき！'; t.dispatchEvent(new Event('input')); })()`);
+  await key('Escape'); await sleep(300);
+  const TT2 = await get(TT.id);
+  const corner = (e) => { const c = [e.x + e.width / 2, e.y + e.height / 2], d = [e.x - c[0], e.y - c[1]], a = e.angle; return [c[0] + d[0] * Math.cos(a) - d[1] * Math.sin(a), c[1] + d[0] * Math.sin(a) + d[1] * Math.cos(a)]; };
+  const TTb = { ...TT, angle: Math.PI / 6 };
+  check('a turned text stays put when it grows', TT2.width > TT.width + 5 && Math.hypot(corner(TT2)[0] - corner(TTb)[0], corner(TT2)[1] - corner(TTb)[1]) <= 1, `${corner(TTb)} → ${corner(TT2)}`);
+  check('editing a rotated text keeps its angle', !!tf && tf.includes('rotate(') && TT2.text === 'かたむき！' && near(TT2.angle, Math.PI / 6, 1e-9), `${tf} ${TT2.text} ${TT2.angle}`);
+  // PNG export covers the turned corners.
+  wc.send('menu', 'new'); await sleep(400); await key('Escape');
+  await key('r'); await drag([[400, 300], [500, 310], [600, 320]]);
+  const X = (await els()).at(-1);
+  await setAngle(X.id, Math.PI / 4); await sleep(60);
+  const outPath = path.join(profile, 'rotated.png');
+  nextSave = { canceled: false, filePath: outPath };
+  wc.send('menu', 'exportPng');
+  for (let i = 0; i < 100 && !fs.existsSync(outPath); i++) await sleep(50);
+  await sleep(200);
+  const size = fs.existsSync(outPath) ? nativeImage.createFromPath(outPath).getSize() : null;
+  const side = ((X.width + X.height) / Math.SQRT2 + 20) * 2;
+  check('export covers the rotated corners', !!size && near(size.width, side, 4) && near(size.height, side, 4), `${JSON.stringify(size)} want ${side}`);
+
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
   app.exit(failures.length ? 1 : 0);
+}).catch((err) => {
+  // A check that throws must fail the run, not leave it to time out (a killed Electron exits 0).
+  console.log(`FAIL smoke script crashed — ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  app.exit(1);
 });

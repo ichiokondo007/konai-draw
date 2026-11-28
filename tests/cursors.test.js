@@ -26,3 +26,7 @@ test('the canvas never asks for the system crosshair directly', () => {
   const code = readFileSync(new URL('../src/app.js', import.meta.url), 'utf8');
   assert.deepEqual(code.match(/['"]crosshair['"]/g) ?? [], []);
 });
+test('the rotation cursor is a page-drawn arrow with a grab fallback', async () => {
+  const { ROTATE } = await import('../src/core/cursors.js');
+  assert.match(ROTATE, /^url\("data:image\/svg\+xml,[^"]+"\) 12 12, grab$/);
+});

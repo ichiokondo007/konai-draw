@@ -19,3 +19,14 @@ export function toolCursor(tool) {
   if (tool === 'text') return 'text';
   return CROSSHAIR;
 }
+
+// A three-quarter circle with an arrowhead, drawn by the page like the cross.
+const ROTATE_SVG =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">' +
+  '<g fill="none" stroke-linecap="round" stroke-linejoin="round">' +
+  '<path d="M18.5 12a6.5 6.5 0 1 1-2-4.7M17 3.5v4h-4" stroke="#fff" stroke-width="4.5"/>' +
+  '<path d="M18.5 12a6.5 6.5 0 1 1-2-4.7M17 3.5v4h-4" stroke="#23272b" stroke-width="1.6"/>' +
+  '</g></svg>';
+
+/** Cursor over the rotation handle, hotspot in its middle; 'grab' where image cursors fail. */
+export const ROTATE = `url("data:image/svg+xml,${encodeURIComponent(ROTATE_SVG)}") 12 12, grab`;

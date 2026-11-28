@@ -2,17 +2,18 @@
 import rough from '../node_modules/roughjs/bundled/rough.esm.js';
 import {
   DEFAULT_STYLE, DEFAULT_FONT_SIZE, LINE_HEIGHT, createElement, sizeFromDrag, addPoint, isTooSmall,
-  bounds, unionBounds, measureText, refitTexts, placeText, randomId, randomSeed, createImageElement, STYLE_SECTIONS,
+  bounds, measureText, refitTexts, placeText, randomId, randomSeed, createImageElement, STYLE_SECTIONS,
 } from './core/elements.js';
 import { isImageMime, placementSize, placeImages } from './core/images.js';
 import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
-import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
+import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, handlePositions, ROTATION_GAP, resizeRotated, scaleInGroup } from './core/hit.js';
+import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, unionOuterBounds, keepTurnedCorner } from './core/rotate.js';
 import { createHistory } from './core/history.js';
 import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from './core/order.js';
 import { createContextMenu } from './contextMenu.js';
 import { makeClipboard, readClipboard, placePasted, pickStyle, applyStyleTo } from './core/clipboard.js';
 import { placeTooltip } from './core/tooltip.js';
-import { toolCursor } from './core/cursors.js';
+import { toolCursor, ROTATE } from './core/cursors.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
 import { toScene, toScreen, zoomAt, pan, ZOOM_STEP } from './core/view.js';
 import { drawScene, drawElement, fontFor } from './render.js';
@@ -105,12 +106,34 @@ function draw() {
     background: state.background,
     dpr: window.devicePixelRatio || 1,
     selected: sel,
-    selectionBounds: editing ? null : unionBounds(sel),
+    selectionFrame: editing ? null : currentFrame(sel),
     selectionBox: action?.mode === 'box' ? action.box : null,
     skipId: editing?.id ?? null,
     images,
   });
   $('hint').hidden = drawing.length > 0 || editing !== null;
+}
+
+/** The frame round the selection; while several turn together, the frame they started in, turned. */
+function currentFrame(sel) {
+  if (action?.mode === 'rotate' && sel.length > 1) return { box: action.frame.box, angle: normalizeAngle(action.delta) };
+  return selectionFrame(sel);
+}
+
+/** Which handle of the selection frame is under the scene point, or null. */
+function handleUnder(x, y) {
+  const frame = selectionFrame(selected());
+  if (!frame) return null;
+  return pickHandle(frame.box, x, y, 8 / state.view.zoom, frame.angle, ROTATION_GAP / state.view.zoom);
+}
+
+const angleLabel = $('angle-label');
+function showAngle(angle, e) {
+  const deg = Math.round(normalizeAngle(angle) * 180 / Math.PI) % 360;
+  angleLabel.textContent = `${deg}°`;
+  angleLabel.style.left = `${e.clientX + 16}px`;
+  angleLabel.style.top = `${e.clientY + 16}px`;
+  angleLabel.hidden = false;
 }
 
 function resizeCanvas() {
@@ -231,7 +254,7 @@ function applyFont(fontId) {
   const next = state.elements.map((el) => {
     if (!state.selectedIds.has(el.id) || el.type !== 'text') return el;
     const withFont = { ...el, fontFamily: fontId };
-    const sized = { ...withFont, ...measureText(withFont, measure) };
+    const sized = keepTurnedCorner(el, { ...withFont, ...measureText(withFont, measure) });
     changed.push(sized);
     return sized;
   });
@@ -304,9 +327,9 @@ function fixTextSizes() {
   if (action) return;
   // The screen and the recorded state are fixed separately, so a change not yet recorded
   // (a slider preview, a nudge) never slips into the undo history.
-  const recorded = refitTexts(history.current(), measure);
+  const recorded = refitTexts(history.current(), measure, keepTurnedCorner);
   if (recorded) history.amend(recorded);
-  const shown = refitTexts(state.elements, measure);
+  const shown = refitTexts(state.elements, measure, keepTurnedCorner);
   if (!shown) return;
   setElements(shown);
   scheduleAutosave();
@@ -346,7 +369,9 @@ function layoutEditor() {
   editor.style.color = editing.style.strokeColor;
   editor.style.width = `${width}px`;
   editor.style.height = `${lines.length * size * LINE_HEIGHT}px`;
-  editor.style.transform = `scale(${state.view.zoom})`;
+  // A turned text is edited turned: round the middle of the text, in scene units, then zoomed.
+  const turn = editing.angle ? ` translate(${editing.center[0]}px, ${editing.center[1]}px) rotate(${editing.angle}rad) translate(${-editing.center[0]}px, ${-editing.center[1]}px)` : '';
+  editor.style.transform = `scale(${state.view.zoom})${turn}`;
 }
 
 function finishEditing() {
@@ -365,7 +390,7 @@ function finishEditing() {
   } else {
     const base = existing ?? { ...createElement('text', target.x, target.y, target.style), fontSize: target.fontSize, fontFamily: target.fontFamily };
     const el = { ...base, text };
-    const sized = { ...el, ...measureText(el, measure) };
+    const sized = keepTurnedCorner(base, { ...el, ...measureText(el, measure) });
     refitText([sized]);
     setElements(existing ? state.elements.map((e) => (e.id === existing.id ? sized : e)) : [...state.elements, sized]);
     if (!existing && state.tool === 'text') {
@@ -406,10 +431,18 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   } else if (state.tool === 'selection') {
     const tolerance = 6 / state.view.zoom;
-    const box = unionBounds(selected());
-    const handle = box ? pickHandle(box, x, y, 8 / state.view.zoom) : null;
-    if (handle) {
-      action = { mode: 'resize', handle, startX: x, startY: y, box, originals: state.elements };
+    const frame = selectionFrame(selected());
+    const handle = handleUnder(x, y);
+    if (handle === 'rotation') {
+      const sel = selected();
+      const center = sel.length === 1 ? centerOf(sel[0]) : [frame.box.x + frame.box.width / 2, frame.box.y + frame.box.height / 2];
+      action = {
+        mode: 'rotate', center, frame, originals: state.elements, delta: 0,
+        startPointerAngle: Math.atan2(y - center[1], x - center[0]),
+        baseAngle: sel.length === 1 ? normalizeAngle(sel[0].angle) : 0,
+      };
+    } else if (handle) {
+      action = { mode: 'resize', handle, startX: x, startY: y, box: frame.box, originals: state.elements };
     } else {
       const hit = topElementAt(state.elements, x, y, tolerance);
       if (hit) {
@@ -444,7 +477,12 @@ canvas.addEventListener('pointerdown', (e) => {
 canvas.addEventListener('pointermove', (e) => {
   const r = canvas.getBoundingClientRect();
   pointerScreen = [e.clientX - r.left, e.clientY - r.top];
-  if (!action) return;
+  if (!action) {
+    if (state.tool === 'selection' && !spaceDown) {
+      canvas.style.cursor = handleUnder(...scenePoint(e)) === 'rotation' ? ROTATE : 'default';
+    }
+    return;
+  }
   // The button was released somewhere we did not see: finish instead of following the cursor.
   if (e.buttons === 0) {
     endAction(e);
@@ -473,20 +511,14 @@ canvas.addEventListener('pointermove', (e) => {
       // A lone picture keeps its proportions from the corners unless Shift is held.
       const sel = selected();
       const keep = sel.length === 1 && sel[0].type === 'image' && action.handle.length === 2 && !e.shiftKey;
-      const to = (keep ? resizeBoxKeepAspect : resizeBox)(action.box, action.handle, x - action.startX, y - action.startY);
-      const from = action.box;
-      const sx = from.width > 0 ? to.width / from.width : 1;
-      const sy = from.height > 0 ? to.height / from.height : 1;
-      state.elements = action.originals.map((el) => {
-        if (!state.selectedIds.has(el.id)) return el;
-        const b = bounds(el);
-        return fitToBox(el, b, {
-          x: to.x + (b.x - from.x) * sx,
-          y: to.y + (b.y - from.y) * sy,
-          width: Math.max(1, b.width * sx),
-          height: Math.max(1, b.height * sy),
-        });
-      });
+      const dx = x - action.startX, dy = y - action.startY;
+      if (sel.length === 1) {
+        // One element stretches along its own axes, turned or not.
+        state.elements = action.originals.map((el) => (state.selectedIds.has(el.id) ? resizeRotated(el, action.handle, dx, dy, keep) : el));
+        break;
+      }
+      const to = resizeBox(action.box, action.handle, dx, dy);
+      state.elements = action.originals.map((el) => (state.selectedIds.has(el.id) ? scaleInGroup(el, action.box, to) : el));
       break;
     }
     case 'box': {
@@ -501,6 +533,15 @@ canvas.addEventListener('pointermove', (e) => {
     case 'erase':
       eraseAt(x, y);
       break;
+    case 'rotate': {
+      let delta = Math.atan2(y - action.center[1], x - action.center[0]) - action.startPointerAngle;
+      const single = state.selectedIds.size === 1;
+      if (e.shiftKey) delta = single ? snapAngle(action.baseAngle + delta) - action.baseAngle : snapAngle(delta);
+      action.delta = delta;
+      state.elements = rotateElements(action.originals, state.selectedIds, action.center, delta);
+      showAngle(single ? action.baseAngle + delta : delta, e);
+      break;
+    }
   }
   requestDraw();
 });
@@ -536,6 +577,11 @@ function endAction(e) {
     case 'erase':
       if (done.erased) commit();
       break;
+    case 'rotate':
+      angleLabel.hidden = true;
+      if (state.elements.some((el, i) => el !== done.originals[i] && el.angle !== done.originals[i].angle)) commit();
+      else state.elements = done.originals;
+      break;
   }
   // Boxes left off during the drag; after the step above is recorded.
   fixTextSizes();
@@ -552,7 +598,7 @@ canvas.addEventListener('dblclick', (e) => {
   const [x, y] = scenePoint(e);
   const hit = topElementAt(state.elements, x, y, 6 / state.view.zoom);
   if (hit?.type === 'text') {
-    startEditing({ id: hit.id, x: hit.x, y: hit.y, fontSize: hit.fontSize, fontFamily: hit.fontFamily, style: hit });
+    startEditing({ id: hit.id, x: hit.x, y: hit.y, fontSize: hit.fontSize, fontFamily: hit.fontFamily, style: hit, angle: normalizeAngle(hit.angle), center: [hit.width / 2, hit.height / 2] });
   }
 });
 
@@ -645,7 +691,7 @@ function pasteStyle() {
     if (!state.selectedIds.has(el.id)) return el;
     let styled = applyStyleTo(el, state.copiedStyle);
     if (styled === el) return el;
-    if (styled.type === 'text' && styled.fontFamily !== el.fontFamily) styled = { ...styled, ...measureText(styled, measure) };
+    if (styled.type === 'text' && styled.fontFamily !== el.fontFamily) styled = keepTurnedCorner(el, { ...styled, ...measureText(styled, measure) });
     changed.push(styled);
     return styled;
   });
@@ -772,7 +818,7 @@ async function saveFile(saveAs) {
 async function exportPng() {
   if (!api) return;
   if (editing) finishEditing();
-  const box = unionBounds(state.elements);
+  const box = unionOuterBounds(state.elements);
   if (!box) {
     toast('書き出す絵がありません');
     return;
@@ -1124,4 +1170,15 @@ async function start() {
 start();
 
 // Test hook: lets the smoke test read state without reaching into module internals.
-window.__konaiDebug = { state, history, images, sceneText };
+/** For the smoke test: the selection frame and its handles in window coordinates. */
+function frameOnScreen() {
+  const frame = selectionFrame(selected());
+  if (!frame) return null;
+  const r = canvas.getBoundingClientRect();
+  const scr = ([x, y]) => { const [sx, sy] = toScreen(state.view, x, y); return [r.left + sx, r.top + sy]; };
+  const handles = handlePositions(frame.box, frame.angle, ROTATION_GAP / state.view.zoom);
+  const sel = selected();
+  const centerScene = sel.length === 1 ? centerOf(sel[0]) : [frame.box.x + frame.box.width / 2, frame.box.y + frame.box.height / 2];
+  return { angle: frame.angle, box: frame.box, centerScene, center: scr(centerScene), rotation: scr(handles.rotation), handles: Object.fromEntries(Object.entries(handles).map(([k, p]) => [k, scr(p)])) };
+}
+window.__konaiDebug = { state, history, images, sceneText, frameOnScreen };

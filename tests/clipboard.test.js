@@ -57,3 +57,15 @@ test('style is taken only from what the source type shows', () => {
   assert.equal(r2.backgroundColor, '#a5d8ff');
   assert.equal(r2.opacity, 50);
 });
+test('paste centres the rotated outline', async () => {
+  const { outerBounds, unionOuterBounds, centerOf } = await import('../src/core/rotate.js');
+  const r = { ...sizeFromDrag(createElement('rectangle', 0, 0), 0, 0, 100, 40), angle: Math.PI / 2 };
+  const [p] = placePasted([r], [500, 500]);
+  const b = outerBounds(p);
+  assert.ok(Math.abs(b.x + b.width / 2 - 500) < 1e-9 && Math.abs(b.y + b.height / 2 - 500) < 1e-9);
+  assert.deepEqual(centerOf(p).map((v) => Math.round(v * 1e6) / 1e6), [500, 500]);
+  const tilted = { ...sizeFromDrag(createElement('rectangle', 0, 0), 0, 0, 100, 40), angle: Math.PI / 4 };
+  const plain = sizeFromDrag(createElement('rectangle', 0, 0), 300, 0, 340, 20);
+  const u = unionOuterBounds(placePasted([tilted, plain], [500, 500]));
+  assert.ok(Math.abs(u.x + u.width / 2 - 500) < 1e-9 && Math.abs(u.y + u.height / 2 - 500) < 1e-9, JSON.stringify(u));
+});

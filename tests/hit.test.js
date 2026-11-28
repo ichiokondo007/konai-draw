@@ -100,3 +100,72 @@ test('eraser takes an image only by its edge, other elements as usual', () => {
   const line = sizeFromDrag(createElement('line', 0, 0), 0, 0, 100, 100);
   assert.equal(eraserHits(line, 52, 50, 8), hitTest(line, 52, 50, 8));
 });
+
+// ---------- rotated elements ----------
+import { ROTATION_GAP, handlePositions, resizeRotated, scaleInGroup, fitToBox } from '../src/core/hit.js';
+import { rotatePoint, centerOf, outerBounds } from '../src/core/rotate.js';
+
+const near = (a, b, eps = 1e-6) => Math.abs(a - b) < eps;
+const R = (o = {}) => ({ ...sizeFromDrag(createElement('rectangle', 0, 0), 0, 0, 100, 40), angle: Math.PI / 2, ...o });
+const B = { x: 0, y: 0, width: 100, height: 40 };
+
+test('rotated rectangle hits where it is drawn', () => {
+  assert.ok(hitTest(R(), 50, -30));
+  assert.ok(!hitTest(R(), 5, 20));
+  const filled = R({ backgroundColor: '#ffc9c9' });
+  assert.ok(hitTest(filled, 50, 40));
+  assert.ok(!hitTest(filled, 90, 20));
+});
+test('eraser follows the rotated picture edge', () => {
+  const img = { ...createImageElement('f', 0, 0, 100, 40), angle: Math.PI / 2 };
+  assert.ok(eraserHits(img, 50, -30));
+  assert.ok(!eraserHits(img, 50, 20));
+});
+test('box select uses the rotated outline', () => {
+  assert.equal(elementsInBox([R()], { x: 25, y: -35, width: 50, height: 110 }).length, 1);
+  assert.equal(elementsInBox([R()], { x: -5, y: -5, width: 110, height: 50 }).length, 0);
+});
+test('rotation handle follows the angle', () => {
+  assert.equal(ROTATION_GAP, 20);
+  const [hx, hy] = handlePositions(B, Math.PI / 2, 20).rotation;
+  assert.ok(near(hx, 90) && near(hy, 20), `${hx},${hy}`);
+  assert.equal(pickHandle(B, 90, 20, 8, Math.PI / 2, 20), 'rotation');
+  assert.equal(pickHandle(B, 50, -20, 8, 0, 20), 'rotation');
+  assert.equal(handlePositions(B).rotation, undefined);
+  assert.notEqual(pickHandle(B, 50, -20, 8), 'rotation');
+});
+test('handles of a rotated box are found where they are drawn', () => {
+  assert.equal(pickHandle(B, 50, 70, 8, Math.PI / 2), 'e');
+  assert.equal(pickHandle(B, 100, 20, 8, Math.PI / 2), null);
+});
+test('resizing a rotated rectangle stretches along its own axis', () => {
+  const a = Math.PI / 6;
+  const r6 = R({ angle: a });
+  const out = resizeRotated(r6, 'e', 50 * Math.cos(a), 50 * Math.sin(a));
+  assert.ok(near(out.width, 150) && near(out.height, 40) && out.angle === a, JSON.stringify(out));
+  const before = rotatePoint([0, 20], centerOf(r6), a);
+  const after = rotatePoint([out.x, out.y + 20], centerOf(out), a);
+  assert.ok(near(before[0], after[0]) && near(before[1], after[1]), `${before} vs ${after}`);
+});
+test('unrotated resize is unchanged', () => {
+  const el = R({ angle: 0 });
+  assert.deepEqual(resizeRotated(el, 'se', 30, 10), resize(el, 'se', 30, 10));
+  const img = createImageElement('f', 0, 0, 100, 40);
+  const b = bounds(img);
+  assert.deepEqual(resizeRotated(img, 'se', 30, 10, true), fitToBox(img, b, resizeBoxKeepAspect(b, 'se', 30, 10)));
+});
+test('group scaling keeps a rotated element square-cornered', () => {
+  const el = R();
+  const from = outerBounds(el);
+  const to = { ...from, width: from.width * 2 };
+  const out = scaleInGroup(el, from, to);
+  assert.ok(near(out.width, 100) && near(out.height, 80) && out.angle === el.angle, JSON.stringify(out));
+  const [cx, cy] = centerOf(out);
+  assert.ok(near(cx, 70) && near(cy, 20), `${cx},${cy}`);
+  const plain = R({ angle: 0, x: 10 });
+  const f2 = { x: 0, y: 0, width: 200, height: 100 }, t2 = { x: 0, y: 0, width: 400, height: 50 };
+  const b = bounds(plain), sx = 2, sy = 0.5;
+  assert.deepEqual(scaleInGroup(plain, f2, t2), fitToBox(plain, b, {
+    x: t2.x + (b.x - f2.x) * sx, y: t2.y + (b.y - f2.y) * sy, width: Math.max(1, b.width * sx), height: Math.max(1, b.height * sy),
+  }));
+});

@@ -1,5 +1,15 @@
 // Hit testing, move and resize. Pure functions, no DOM.
 import { bounds, hasPoints } from './elements.js';
+import { rotatePoint, centerOf, outerBounds, normalizeAngle } from './rotate.js';
+
+/** Screen pixels between the frame's top edge and the rotation handle. */
+export const ROTATION_GAP = 20;
+
+/** The point turned back into the element's own (unrotated) frame. */
+function unturn(el, x, y) {
+  const angle = normalizeAngle(el.angle);
+  return angle ? rotatePoint([x, y], centerOf(el), -angle) : [x, y];
+}
 
 export const HANDLES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
@@ -27,7 +37,8 @@ function isFilled(el) {
   return el.backgroundColor && el.backgroundColor !== 'transparent';
 }
 
-export function hitTest(el, x, y, tolerance = 6) {
+export function hitTest(el, px, py, tolerance = 6) {
+  const [x, y] = unturn(el, px, py);
   const b = bounds(el);
   if (x < b.x - tolerance || x > b.x + b.width + tolerance || y < b.y - tolerance || y > b.y + b.height + tolerance) {
     return false;
@@ -76,8 +87,9 @@ export function hitTest(el, x, y, tolerance = 6) {
  * What the eraser takes. A picture only goes when the stroke crosses its edge: screenshots sit
  * under annotations, and erasing an arrow drawn on one must not take the screenshot with it.
  */
-export function eraserHits(el, x, y, tolerance = 6) {
-  if (el.type !== 'image') return hitTest(el, x, y, tolerance);
+export function eraserHits(el, px, py, tolerance = 6) {
+  if (el.type !== 'image') return hitTest(el, px, py, tolerance);
+  const [x, y] = unturn(el, px, py);
   const b = bounds(el);
   const pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];
   return distToPolyline(x, y, pts, true) <= tolerance;
@@ -92,17 +104,25 @@ export function topElementAt(elements, x, y, tolerance = 6) {
 
 export function elementsInBox(elements, box) {
   return elements.filter((el) => {
-    const b = bounds(el);
+    const b = outerBounds(el);
     return b.x >= box.x && b.y >= box.y && b.x + b.width <= box.x + box.width && b.y + b.height <= box.y + box.height;
   });
 }
 
-export function handlePositions(box) {
+/**
+ * The eight handles of `box` turned by `angle` round its centre, plus `rotation` (`gap` beyond
+ * the middle of the top edge) when `gap` is given.
+ */
+export function handlePositions(box, angle = 0, gap = 0) {
   const { x, y, width: w, height: h } = box;
-  return {
+  const pos = {
     nw: [x, y], n: [x + w / 2, y], ne: [x + w, y], e: [x + w, y + h / 2],
     se: [x + w, y + h], s: [x + w / 2, y + h], sw: [x, y + h], w: [x, y + h / 2],
   };
+  if (gap > 0) pos.rotation = [x + w / 2, y - gap];
+  if (!angle) return pos;
+  const c = [x + w / 2, y + h / 2];
+  return Object.fromEntries(Object.entries(pos).map(([k, p]) => [k, rotatePoint(p, c, angle)]));
 }
 
 export function handleAt(box, x, y, size = 8) {
@@ -118,7 +138,12 @@ export function handleAt(box, x, y, size = 8) {
  * Handle under the pointer, or null. On a box too small to hold its handles, a press inside
  * the box means "move", so small things stay movable; the handles still work from outside.
  */
-export function pickHandle(box, x, y, size = 8) {
+export function pickHandle(box, px, py, size = 8, angle = 0, gap = 0) {
+  if (gap > 0) {
+    const [rx, ry] = handlePositions(box, angle, gap).rotation;
+    if (Math.hypot(px - rx, py - ry) <= size) return 'rotation';
+  }
+  const [x, y] = angle ? rotatePoint([px, py], [box.x + box.width / 2, box.y + box.height / 2], -angle) : [px, py];
   const small = Math.min(box.width, box.height) < size * 4;
   const inside = x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
   if (small && inside) return null;
@@ -192,4 +217,56 @@ export function fitToBox(el, from, to) {
 export function resize(el, handle, dx, dy) {
   const from = bounds(el);
   return fitToBox(el, from, resizeBox(from, handle, dx, dy));
+}
+
+const OPPOSITE = { nw: 'se', n: 's', ne: 'sw', e: 'w', se: 'nw', s: 'n', sw: 'ne', w: 'e' };
+
+/**
+ * Resize one element along its own axes: the pointer's move is turned into the element's frame,
+ * and the handle opposite the dragged one stays where it is on screen.
+ */
+export function resizeRotated(el, handle, dx, dy, keepAspect = false) {
+  const angle = normalizeAngle(el.angle);
+  const b0 = bounds(el);
+  const [ldx, ldy] = angle ? rotatePoint([dx, dy], [0, 0], -angle) : [dx, dy];
+  const fitted = fitToBox(el, b0, (keepAspect ? resizeBoxKeepAspect : resizeBox)(b0, handle, ldx, ldy));
+  if (!angle) return fitted;
+  const c0 = centerOf(el);
+  const anchor = handlePositions(b0)[OPPOSITE[handle]];
+  const fixed = rotatePoint(anchor, c0, angle);
+  // Where the anchor sits on the new box, measured from the new centre, in the element's frame.
+  const nb = bounds(fitted);
+  const k = (v, lo, len, olo, olen) => (olen > 0 ? lo + ((v - olo) / olen) * len : lo + len / 2);
+  const newAnchor = [k(anchor[0], nb.x, nb.width, b0.x, b0.width), k(anchor[1], nb.y, nb.height, b0.y, b0.height)];
+  const c1 = centerOf(fitted);
+  const [ox, oy] = rotatePoint([c1[0] - newAnchor[0], c1[1] - newAnchor[1]], [0, 0], angle);
+  return move(fitted, fixed[0] + ox - c1[0], fixed[1] + oy - c1[1]);
+}
+
+/**
+ * One element of a selection whose outer box `from` is stretched to `to`. Unturned elements
+ * stretch as before; a turned one keeps its angle, its centre moves with the stretch and its sides
+ * grow by how much the stretch lengthens its own axes.
+ */
+export function scaleInGroup(el, from, to) {
+  const sx = from.width > 0 ? to.width / from.width : 1;
+  const sy = from.height > 0 ? to.height / from.height : 1;
+  const b = bounds(el);
+  const angle = normalizeAngle(el.angle);
+  if (!angle) {
+    return fitToBox(el, b, {
+      x: to.x + (b.x - from.x) * sx,
+      y: to.y + (b.y - from.y) * sy,
+      width: Math.max(1, b.width * sx),
+      height: Math.max(1, b.height * sy),
+    });
+  }
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const w = Math.max(1, b.width * Math.hypot(sx * cos, sy * sin));
+  const h = Math.max(1, b.height * Math.hypot(sx * sin, sy * cos));
+  const [cx, cy] = centerOf(el);
+  const tx = to.x + (cx - from.x) * sx, ty = to.y + (cy - from.y) * sy;
+  const fitted = fitToBox(el, b, { x: tx - w / 2, y: ty - h / 2, width: b.width > 0 ? w : b.width, height: b.height > 0 ? h : b.height });
+  const [fx, fy] = centerOf(fitted);
+  return move(fitted, tx - fx, ty - fy);
 }

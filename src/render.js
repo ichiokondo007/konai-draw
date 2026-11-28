@@ -1,6 +1,7 @@
 // Canvas rendering with rough.js. Needs a 2D context; no application state.
 import { bounds, LINE_HEIGHT } from './core/elements.js';
-import { handlePositions } from './core/hit.js';
+import { handlePositions, ROTATION_GAP } from './core/hit.js';
+import { centerOf, normalizeAngle, rotatePoint } from './core/rotate.js';
 import { cssFont, DEFAULT_FONT } from './core/fonts.js';
 
 export const ACCENT = '#0f766e';
@@ -141,6 +142,13 @@ function drawImage(ctx, el, images) {
 export function drawElement(ctx, rc, el, images) {
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, el.opacity / 100));
+  const angle = normalizeAngle(el.angle);
+  if (angle) {
+    const [cx, cy] = centerOf(el);
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.translate(-cx, -cy);
+  }
   if (el.type === 'image') {
     drawImage(ctx, el, images);
   } else if (el.type === 'freedraw') {
@@ -158,7 +166,21 @@ export function drawElement(ctx, rc, el, images) {
   ctx.restore();
 }
 
-function drawSelection(ctx, view, selected, selectionBounds, dpr) {
+/** Outline of `box` grown by `pad` screen pixels, turned by `angle` round its centre, in screen pixels. */
+function framePath(ctx, box, angle, pad, scale, toPx) {
+  const p = pad / scale;
+  const c = [box.x + box.width / 2, box.y + box.height / 2];
+  const corners = [[box.x - p, box.y - p], [box.x + box.width + p, box.y - p], [box.x + box.width + p, box.y + box.height + p], [box.x - p, box.y + box.height + p]];
+  ctx.beginPath();
+  corners.forEach((pt, i) => {
+    const [x, y] = toPx(...rotatePoint(pt, c, angle));
+    if (i) ctx.lineTo(x, y);
+    else ctx.moveTo(x, y);
+  });
+  ctx.closePath();
+}
+
+function drawSelection(ctx, view, selected, frame, dpr) {
   const scale = view.zoom * dpr;
   const toPx = (x, y) => [(x + view.scrollX) * scale, (y + view.scrollY) * scale];
   ctx.save();
@@ -168,29 +190,45 @@ function drawSelection(ctx, view, selected, selectionBounds, dpr) {
   if (selected.length > 1) {
     ctx.setLineDash([4 * dpr, 4 * dpr]);
     for (const el of selected) {
-      const b = bounds(el);
-      const [x, y] = toPx(b.x, b.y);
-      ctx.strokeRect(x - 2 * dpr, y - 2 * dpr, b.width * scale + 4 * dpr, b.height * scale + 4 * dpr);
+      framePath(ctx, bounds(el), normalizeAngle(el.angle), 2 * dpr, scale, toPx);
+      ctx.stroke();
     }
     ctx.setLineDash([]);
   }
-  if (selectionBounds) {
-    const pad = 4 * dpr;
-    const [x, y] = toPx(selectionBounds.x, selectionBounds.y);
-    ctx.strokeRect(x - pad, y - pad, selectionBounds.width * scale + pad * 2, selectionBounds.height * scale + pad * 2);
+  if (frame) {
+    const { box, angle } = frame;
+    framePath(ctx, box, angle, 4 * dpr, scale, toPx);
+    ctx.stroke();
     const half = 4 * dpr;
+    const handles = handlePositions(box, angle, ROTATION_GAP / view.zoom);
+    // The rotation handle: a white dot joined to the middle of the top edge.
+    const [tx, ty] = toPx(...handles.n);
+    const [rx, ry] = toPx(...handles.rotation);
+    ctx.beginPath();
+    ctx.moveTo(tx, ty);
+    ctx.lineTo(rx, ry);
+    ctx.stroke();
     ctx.fillStyle = '#ffffff';
-    for (const [hx, hy] of Object.values(handlePositions(selectionBounds))) {
+    ctx.beginPath();
+    ctx.arc(rx, ry, 5 * dpr, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
+    for (const [name, [hx, hy]] of Object.entries(handles)) {
+      if (name === 'rotation') continue;
       const [px, py] = toPx(hx, hy);
-      ctx.fillRect(px - half, py - half, half * 2, half * 2);
-      ctx.strokeRect(px - half, py - half, half * 2, half * 2);
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(angle);
+      ctx.fillRect(-half, -half, half * 2, half * 2);
+      ctx.strokeRect(-half, -half, half * 2, half * 2);
+      ctx.restore();
     }
   }
   ctx.restore();
 }
 
 /**
- * Draw everything. `opts`: background, selected (elements), selectionBounds, selectionBox
+ * Draw everything. `opts`: background, selected (elements), selectionFrame ({ box, angle }), selectionBox
  * (rubber band, scene coordinates), dpr, skipId (element hidden while its text is edited), images.
  */
 export function drawScene(ctx, rc, elements, view, opts = {}) {
@@ -207,7 +245,7 @@ export function drawScene(ctx, rc, elements, view, opts = {}) {
     if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images);
   }
 
-  if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionBounds, dpr);
+  if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, dpr);
 
   if (opts.selectionBox) {
     const b = opts.selectionBox;
