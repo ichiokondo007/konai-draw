@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('konai', {
   loadAutosave: () => ipcRenderer.invoke('load-autosave'),
   loadPrefs: () => ipcRenderer.invoke('load-prefs'),
   savePrefs: (obj) => ipcRenderer.invoke('save-prefs', obj),
+  /** Raise the page's own copy, cut or paste event, as the keyboard would. */
+  editCommand: (name) => ipcRenderer.send('edit-command', name),
   onMenu: (callback) => ipcRenderer.on('menu', (_e, action) => callback(action)),
   setTitle: (text) => ipcRenderer.send('set-title', text),
   /** Ask what to do with unsaved work. Resolves to 'save', 'discard' or 'cancel'. */

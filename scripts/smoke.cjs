@@ -305,6 +305,161 @@ app.whenReady().then(async () => {
   await sleep(100);
   check('re-measuring keeps unrecorded changes out of the undo history', await js(`window.__konaiDebug.history.current().find((e) => e.id === 'old1').x`) === recordedX && (await els()).find((e) => e.id === 'old1').width > 50);
 
+  // ---- copy, cut, paste, stacking order and style copy from the keyboard ----
+  const sel = (...ids) => js(`window.__konaiDebug.state.selectedIds = new Set(${JSON.stringify(ids)})`);
+  const selIds = () => js(`[...window.__konaiDebug.state.selectedIds]`);
+  const order = async () => (await els()).map((e) => e.id).join(',');
+  const centre = (e) => [e.x + e.width / 2, e.y + e.height / 2];
+  msgResponse = 1;
+  wc.send('menu', 'new'); await sleep(400);
+  // A picture copied, then a new drawing: pasting brings the picture data along.
+  await paste(pngFile(30, 20)); await sleep(400);
+  const pic = (await els())[0];
+  await sel(pic.id); await key('c', ['control']);
+  wc.send('menu', 'new'); await sleep(400);
+  mouse('mouseMove', 640, 400); await sleep(50);
+  await key('v', ['control']); await sleep(400);
+  list = await els();
+  check('pasted image survives a new drawing', list.length === 1 && list[0].type === 'image' && list[0].id !== pic.id && await js(`window.__konaiDebug.images.get(${JSON.stringify(pic.fileId)}) instanceof HTMLImageElement`), `${list.length} ${list[0]?.type}`);
+  wc.send('menu', 'new'); await sleep(400);
+  // A (red, thick), B, C overlapping rectangles, an ellipse E and a text T, in that order.
+  await key('r'); await drag([[400, 200], [450, 240], [500, 260]]);
+  await click('[data-prop="strokeColor"] [data-value="#e03131"]'); await click('[data-prop="strokeWidth"] [data-value="4"]');
+  await key('Escape');
+  await click('[data-prop="strokeColor"] [data-value="#1e1e1e"]'); await click('[data-prop="strokeWidth"] [data-value="2"]');
+  await key('r'); await drag([[420, 210], [460, 240], [520, 280]]);
+  await key('r'); await drag([[440, 220], [480, 250], [540, 300]]);
+  await key('o'); await drag([[700, 200], [750, 240], [800, 260]]);
+  await typeText(900, 200, 'もじ');
+  await sleep(300);
+  const [A, B, C, E, T] = await els();
+  const base = [A, B, C, E, T].map((e) => e.id).join(',');
+  check('five shapes for the clipboard checks', !!T && T.type === 'text' && A.strokeColor === '#e03131' && B.strokeColor === '#1e1e1e', await order());
+  await sel(A.id); await key('c', ['control']);
+  mouse('mouseMove', 700, 650); await sleep(50);
+  await key('v', ['control']); await sleep(300);
+  list = await els(); let pasted = list.at(-1);
+  check('copy then paste adds a copy under the mouse', list.length === 6 && pasted.id !== A.id && pasted.strokeColor === '#e03131' && Math.abs(centre(pasted)[0] - 700) <= 1 && Math.abs(centre(pasted)[1] - 650) <= 1 && JSON.stringify(await selIds()) === JSON.stringify([pasted.id]), `${list.length} ${centre(pasted)}`);
+  await key('z', ['control']);
+  check('undo removes the pasted copy', await order() === base);
+  await key('Escape'); await key('c', ['control']); await key('v', ['control']); await sleep(300);
+  list = await els();
+  check('copy with nothing selected leaves the clipboard alone', list.length === 6 && list.at(-1).strokeColor === '#e03131' && list.at(-1).width === A.width);
+  await key('z', ['control']);
+  await sel(B.id); await key('x', ['control']); await sleep(200);
+  const afterCut = await els();
+  await key('v', ['control']); await sleep(300);
+  const afterPaste = await els();
+  await key('z', ['control']); await key('z', ['control']);
+  check('cut removes and paste brings it back', afterCut.length === 4 && !afterCut.some((e) => e.id === B.id) && afterPaste.length === 5 && await order() === base, `${afterCut.length} ${afterPaste.length}`);
+  // Stacking order.
+  const ord = (...es) => es.map((e) => e.id).join(',');
+  await sel(A.id);
+  await key('Up', ['control', 'shift']); const o1 = await order();
+  await key('Down', ['control']); const o2 = await order();
+  await key('Down', ['control', 'shift']); const o3 = await order();
+  await key('Up', ['control']); const o4 = await order();
+  check('stacking keys move the selection', o1 === ord(B, C, E, T, A) && o2 === ord(B, C, E, A, T) && o3 === base && o4 === ord(B, A, C, E, T), [o1, o2, o3, o4].join(' / '));
+  await key('z', ['control']);
+  check('one undo per stacking step', await order() === base);
+  await sel(T.id); await key('Up', ['control', 'shift']); await key('z', ['control']);
+  check('raising the topmost adds no undo step', await order() === ord(B, C, E, A, T), await order());
+  await key('z', ['control', 'shift']);
+  // Style copy and paste.
+  await sel(A.id); await key('c', ['control', 'alt']);
+  await sel(E.id, T.id); await key('v', ['control', 'alt']); await sleep(200);
+  list = await els();
+  const e1 = list.find((e) => e.id === E.id), t1 = list.find((e) => e.id === T.id);
+  check('style paste copies what each type shows', e1.strokeColor === '#e03131' && e1.strokeWidth === 4 && t1.strokeColor === '#e03131' && t1.strokeWidth === T.strokeWidth && t1.fontFamily === T.fontFamily, JSON.stringify([e1.strokeColor, e1.strokeWidth, t1.strokeColor, t1.fontFamily]));
+  check('pasted style becomes the next style', await js(`window.__konaiDebug.state.currentStyle.strokeColor`) === '#e03131');
+  await key('z', ['control']);
+  list = await els();
+  check('one undo restores the pasted style', list.find((e) => e.id === E.id).strokeColor === E.strokeColor && list.find((e) => e.id === T.id).strokeColor === T.strokeColor);
+  // Typing keeps the ordinary text shortcuts.
+  const n1 = (await els()).length;
+  await key('t'); await clickAt(800, 400); await sleep(150);
+  await js(`(() => { const t = document.getElementById('text-editor'); t.value = 'abc'; t.dispatchEvent(new Event('input')); })()`);
+  await key('a', ['control']); await key('c', ['control']); await key('v', ['control']); await sleep(300);
+  check('typing keeps its own copy and paste', (await els()).length === n1 && await js(`!!document.querySelector('#text-editor:not([hidden])')`));
+  await key('Escape');
+
+  // ---- right-click menu ----
+  const rightClick = async (x, y) => {
+    mouse('mouseMove', x, y);
+    wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'right', clickCount: 1 });
+    wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'right', clickCount: 1 });
+    await sleep(300);
+  };
+  const menuOpen = () => js(`!document.getElementById('context-menu').hidden`);
+  const menuItems = () => js(`[...document.querySelectorAll('#context-menu [data-item]')].map((b) => b.dataset.item)`);
+  const disabled = (id) => js(`document.querySelector('#context-menu [data-item=${id}]')?.getAttribute('aria-disabled') === 'true'`);
+  const pick = async (id) => { await click(`#context-menu [data-item=${id}]`); await sleep(300); };
+  const OBJECT_ITEMS = 'cut,copy,paste,duplicate,delete,front,forward,backward,back,copyStyle,pasteStyle';
+  wc.send('menu', 'new'); await sleep(400);
+  await js(`window.__konaiDebug.state.copiedStyle = null`);
+  // P (red) then Q (black) side by side; Q is on top.
+  await key('Escape'); await click('[data-prop="strokeColor"] [data-value="#e03131"]');
+  await key('r'); await drag([[400, 200], [450, 240], [500, 260]]);
+  await key('Escape'); await click('[data-prop="strokeColor"] [data-value="#1e1e1e"]');
+  await key('r'); await drag([[600, 200], [650, 240], [700, 260]]);
+  await key('Escape');
+  const [P, Q] = await els();
+  await rightClick(400, 230);
+  check('right-click on an unselected shape selects it and opens the object menu', await menuOpen() && (await menuItems()).join(',') === OBJECT_ITEMS && JSON.stringify(await selIds()) === JSON.stringify([P.id]), (await menuItems()).join(','));
+  check('the bottom shape cannot be lowered and no style is copied yet', await disabled('back') && await disabled('backward') && await disabled('pasteStyle') && !(await disabled('front')));
+  check('menu shows the keys', (await js(`document.querySelector('#context-menu [data-item=front] kbd').textContent`)) === 'Ctrl+Shift+↑');
+  await key('Escape');
+  check('Escape closes the menu', !(await menuOpen()));
+  await sel(P.id, Q.id); await rightClick(400, 230);
+  check('right-click inside a selection keeps it', (await selIds()).length === 2 && await disabled('front') && await disabled('back'), JSON.stringify([(await selIds()).length, await disabled('front'), await disabled('back'), await menuItems()]));
+  await key('Escape');
+  await rightClick(900, 600);
+  check('right-click on empty canvas clears the selection and offers paste and select all', (await selIds()).length === 0 && (await menuItems()).join(',') === 'paste,selectAll');
+  await pick('selectAll');
+  check('select all from the menu', (await selIds()).length === 2 && !(await menuOpen()));
+  await key('Escape');
+  // Every item does what its key does.
+  await rightClick(400, 230); await pick('copy');
+  await rightClick(900, 600); await pick('paste');
+  list = await els(); pasted = list.at(-1);
+  check('menu copy and paste puts the copy where the menu was opened', list.length === 3 && Math.abs(centre(pasted)[0] - 900) <= 1 && Math.abs(centre(pasted)[1] - 600) <= 1, `${list.length} ${centre(pasted)}`);
+  await key('z', ['control']); await key('Escape');
+  await rightClick(400, 230); await pick('front');
+  check('menu brings a shape to the front', await order() === ord(Q, P));
+  await rightClick(400, 230); await pick('copyStyle');
+  await rightClick(600, 230); await pick('pasteStyle');
+  check('menu copies and pastes a style', (await els()).find((e) => e.id === Q.id).strokeColor === '#e03131');
+  await key('z', ['control']);
+  await rightClick(600, 230); await pick('delete');
+  check('menu deletes', !(await els()).some((e) => e.id === Q.id));
+  await key('z', ['control']);
+  await rightClick(600, 230); await pick('duplicate');
+  check('menu duplicates', (await els()).length === 3);
+  await key('z', ['control']);
+  await rightClick(600, 230); await pick('cut');
+  const cutCount = (await els()).length;
+  await rightClick(900, 600); await pick('paste');
+  check('menu cut and paste', cutCount === 1 && (await els()).length === 2);
+  await key('z', ['control']); await key('z', ['control']); await key('Escape');
+  check('undo brings the cut shape back in its place', await order() === ord(Q, P));
+  await rightClick(400, 230);
+  check('topmost shape cannot be raised', await disabled('front') && await disabled('forward') && !(await disabled('backward')));
+  // A left click outside only closes the menu.
+  await clickAt(900, 600);
+  check('closing click does nothing else', !(await menuOpen()) && JSON.stringify(await selIds()) === JSON.stringify([P.id]) && (await els()).length === 2);
+  await rightClick(1275, 795);
+  check('menu stays on screen at the corner', await js(`(() => { const r = document.getElementById('context-menu').getBoundingClientRect(); return r.right <= innerWidth && r.bottom <= innerHeight && r.left >= 0 && r.top >= 0; })()`));
+  await key('Escape');
+  // Keys inside the menu: Down walks the enabled items only, Enter runs one.
+  await rightClick(400, 230);
+  if (process.env.KONAI_MENU_SHOT) fs.writeFileSync(process.env.KONAI_MENU_SHOT, (await wc.capturePage()).toPNG());
+  for (let i = 0; i < 6; i++) await key('Down');
+  const focused = await js(`document.activeElement?.dataset?.item ?? null`);
+  await key('Enter'); await sleep(200);
+  check('arrow keys move between enabled items and Enter runs one', focused === 'backward' && !(await menuOpen()) && await order() === ord(P, Q), `${focused} ${await order()}`);
+  await rightClick(400, 230); await key('t'); await key('Escape');
+  check('tool keys do nothing while the menu is open', await js(`window.__konaiDebug.state.tool`) === 'selection');
+
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
   app.exit(failures.length ? 1 : 0);

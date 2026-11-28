@@ -2,12 +2,15 @@
 import rough from '../node_modules/roughjs/bundled/rough.esm.js';
 import {
   DEFAULT_STYLE, DEFAULT_FONT_SIZE, LINE_HEIGHT, createElement, sizeFromDrag, addPoint, isTooSmall,
-  bounds, unionBounds, measureText, refitTexts, placeText, randomId, randomSeed, createImageElement,
+  bounds, unionBounds, measureText, refitTexts, placeText, randomId, randomSeed, createImageElement, STYLE_SECTIONS,
 } from './core/elements.js';
 import { isImageMime, placementSize, placeImages } from './core/images.js';
 import { FONTS, DEFAULT_FONT, cssFont, isFontId } from './core/fonts.js';
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, resizeBoxKeepAspect, fitToBox, move } from './core/hit.js';
 import { createHistory } from './core/history.js';
+import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from './core/order.js';
+import { createContextMenu } from './contextMenu.js';
+import { makeClipboard, readClipboard, placePasted, pickStyle, applyStyleTo } from './core/clipboard.js';
 import { placeTooltip } from './core/tooltip.js';
 import { toolCursor } from './core/cursors.js';
 import { serialize, parse, DEFAULT_APP_STATE } from './core/scene.js';
@@ -30,17 +33,6 @@ const TOOL_KEYS = {
   o: 'ellipse', 4: 'ellipse', a: 'arrow', 5: 'arrow', l: 'line', 6: 'line',
   p: 'freedraw', 7: 'freedraw', t: 'text', 8: 'text', e: 'eraser', 0: 'eraser',
 };
-/** Which style sections make sense for which element types. */
-const SECTIONS_BY_TYPE = {
-  rectangle: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'],
-  diamond: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
-  ellipse: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
-  arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
-  line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
-  freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
-  text: ['strokeColor', 'fontFamily', 'opacity'],
-  image: ['opacity'],
-};
 
 const $ = (id) => document.getElementById(id);
 const canvas = $('canvas');
@@ -61,6 +53,8 @@ const state = {
   currentFont: DEFAULT_FONT,
   filePath: null,
   dirty: false,
+  /** Style taken by "copy style"; kept for this run only. */
+  copiedStyle: null,
 };
 const history = createHistory([]);
 /** Picture data for image elements. Kept outside the undo history: entries are only ever added. */
@@ -72,6 +66,10 @@ let editing = null;
 let spaceDown = false;
 let autosaveTimer = null;
 let framePending = false;
+/** Where the mouse last was over the canvas, in scene coordinates, or null when it left. */
+let pointerScene = null;
+/** Scene point the next paste goes to, set by the right-click menu. */
+let pasteTarget = null;
 
 // ---------- helpers ----------
 
@@ -191,7 +189,7 @@ function setTool(tool) {
 function styleContext() {
   const sel = selected();
   if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
-  if (SECTIONS_BY_TYPE[state.tool]) return { types: [state.tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
+  if (STYLE_SECTIONS[state.tool]) return { types: [state.tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
   return null;
 }
 
@@ -206,7 +204,7 @@ function updateUi() {
   const context = styleContext();
   panel.hidden = !context;
   if (!context) return;
-  const visible = new Set(context.types.flatMap((t) => SECTIONS_BY_TYPE[t] ?? []));
+  const visible = new Set(context.types.flatMap((t) => STYLE_SECTIONS[t] ?? []));
   // The fill pattern only matters when there is a background colour.
   if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
   for (const section of panel.querySelectorAll('section')) {
@@ -442,6 +440,7 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  pointerScene = scenePoint(e);
   if (!action) return;
   // The button was released somewhere we did not see: finish instead of following the cursor.
   if (e.buttons === 0) {
@@ -541,6 +540,7 @@ function endAction(e) {
   requestDraw();
 }
 canvas.addEventListener('pointerup', endAction);
+canvas.addEventListener('pointerleave', () => { pointerScene = null; });
 canvas.addEventListener('pointercancel', endAction);
 canvas.addEventListener('lostpointercapture', endAction);
 
@@ -605,6 +605,82 @@ function duplicateSelected() {
   setElements([...state.elements, ...copies]);
   state.selectedIds = new Set(copies.map((el) => el.id));
   commit();
+}
+
+function selectAll() {
+  state.tool = 'selection';
+  canvas.style.cursor = 'default';
+  state.selectedIds = new Set(state.elements.map((el) => el.id));
+  updateUi();
+  requestDraw();
+}
+
+/** Restack the selection with one of the order functions; one undo step when the order changed. */
+function reorder(fn) {
+  if (action || !state.selectedIds.size) return;
+  const next = fn(state.elements, state.selectedIds);
+  if (next.every((el, i) => el === state.elements[i])) return;
+  setElements(next);
+  commit();
+}
+
+/** Remember the style of `el`, or of the topmost selected element. */
+function copyStyle(el) {
+  const from = el ?? selected().at(-1);
+  if (from) state.copiedStyle = pickStyle(from);
+}
+
+/** Give the selection the copied style, as far as each type shows it; it also becomes the next style. */
+function pasteStyle() {
+  if (action || !state.copiedStyle) return;
+  const { fontFamily, ...style } = state.copiedStyle;
+  state.currentStyle = { ...state.currentStyle, ...style };
+  if (fontFamily) state.currentFont = fontFamily;
+  savePrefs();
+  const changed = [];
+  const next = state.elements.map((el) => {
+    if (!state.selectedIds.has(el.id)) return el;
+    let styled = applyStyleTo(el, state.copiedStyle);
+    if (styled === el) return el;
+    if (styled.type === 'text' && styled.fontFamily !== el.fontFamily) styled = { ...styled, ...measureText(styled, measure) };
+    changed.push(styled);
+    return styled;
+  });
+  if (changed.length) {
+    setElements(next);
+    commit();
+    refitText(changed.filter((el) => el.type === 'text'));
+  }
+  updateUi();
+}
+
+// Copy, cut and paste always go through the page's clipboard events: keys raise them natively,
+// the menu asks the main process to raise them.
+const copySelected = () => api?.editCommand('copy');
+const cutSelected = () => api?.editCommand('cut');
+/** Paste with the next paste event centred on `point` (scene coordinates), or where the mouse is. */
+function pasteAt(point) {
+  pasteTarget = point;
+  api?.editCommand('paste');
+}
+/** Where pasted things go: the menu's point, else the mouse over the canvas, else the middle of the screen. */
+function takePastePoint() {
+  const point = pasteTarget ?? pointerScene ?? toScene(state.view, window.innerWidth / 2, window.innerHeight / 2);
+  pasteTarget = null;
+  return point;
+}
+
+/** True when the clipboard holds shapes of ours or a picture; true as well when it cannot be read. */
+async function canPaste() {
+  try {
+    for (const item of await navigator.clipboard.read()) {
+      if (item.types.some((t) => isImageMime(t))) return true;
+      if (item.types.includes('text/plain') && readClipboard(await (await item.getType('text/plain')).text())) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
 }
 
 /** Arrow keys move the selection; the undo step is recorded when the key is released. */
@@ -749,13 +825,38 @@ async function importImages(items, center) {
 
 const fileItems = async (files) => Promise.all(files.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), mimeType: f.type })));
 
+/** Text being typed, or a field with focus, keeps the ordinary clipboard. */
+const typingTarget = (e) => e.target === editor || e.target instanceof HTMLInputElement || !!editing;
+
+function onCopy(e) {
+  if (typingTarget(e) || action || !state.selectedIds.size) return;
+  e.preventDefault();
+  e.clipboardData.setData('text/plain', makeClipboard(selected(), images.files()));
+  if (e.type === 'cut') deleteSelected();
+}
+document.addEventListener('copy', onCopy);
+document.addEventListener('cut', onCopy);
+
 document.addEventListener('paste', async (e) => {
-  // Text being typed takes ordinary pastes.
-  if (e.target === editor || e.target instanceof HTMLInputElement || editing) return;
+  if (typingTarget(e)) return;
+  const at = takePastePoint();
+  if (action) return;
+  const shapes = readClipboard(e.clipboardData?.getData('text/plain') ?? '');
+  if (shapes) {
+    e.preventDefault();
+    for (const [id, entry] of Object.entries(shapes.files)) images.add(id, entry);
+    const placed = placePasted(shapes.elements, at);
+    setElements([...state.elements, ...placed]);
+    setTool('selection');
+    state.selectedIds = new Set(placed.map((el) => el.id));
+    commit();
+    refitText(placed);
+    return;
+  }
   const files = [...(e.clipboardData?.files ?? [])].filter((f) => isImageMime(f.type));
   if (!files.length) return;
   e.preventDefault();
-  await importImages(await fileItems(files), null);
+  await importImages(await fileItems(files), at);
 });
 
 // Files dropped anywhere must never replace the page.
@@ -780,6 +881,48 @@ async function insertImage() {
   await importImages(picked.items, null);
   if (picked.tooLarge.length) toast(`20MB を超える画像は取り込めません（${picked.tooLarge.join('、')}）`);
 }
+
+// ---------- right-click menu ----------
+
+const contextMenu = createContextMenu($('context-menu'), { onClose: () => canvas.focus() });
+
+/** Items for the menu opened on `hit` (or on empty canvas) at scene point `at`. */
+function menuItems(hit, at, pastable) {
+  const item = (id, label, keys, enabled, run) => ({ id, label, keys, enabled, run });
+  const paste = item('paste', '貼り付け', 'Ctrl+V', pastable, () => pasteAt(at));
+  if (!hit) return [paste, item('selectAll', 'すべて選択', 'Ctrl+A', state.elements.length > 0, selectAll)];
+  const up = canRaise(state.elements, state.selectedIds), down = canLower(state.elements, state.selectedIds);
+  return [
+    item('cut', '切り取り', 'Ctrl+X', true, cutSelected),
+    item('copy', 'コピー', 'Ctrl+C', true, copySelected),
+    paste,
+    item('duplicate', '複製', 'Ctrl+D', true, duplicateSelected),
+    item('delete', '削除', 'Delete', true, deleteSelected),
+    'separator',
+    item('front', '最前面へ', 'Ctrl+Shift+↑', up, () => reorder(bringToFront)),
+    item('forward', 'ひとつ前へ', 'Ctrl+↑', up, () => reorder(bringForward)),
+    item('backward', 'ひとつ後ろへ', 'Ctrl+↓', down, () => reorder(sendBackward)),
+    item('back', '最背面へ', 'Ctrl+Shift+↓', down, () => reorder(sendToBack)),
+    'separator',
+    item('copyStyle', 'スタイルをコピー', 'Ctrl+Alt+C', true, () => copyStyle(hit)),
+    item('pasteStyle', 'スタイルを貼り付け', 'Ctrl+Alt+V', !!state.copiedStyle, pasteStyle),
+  ];
+}
+
+canvas.addEventListener('contextmenu', async (e) => {
+  e.preventDefault();
+  if (editing || action) return;
+  endNudge();
+  const at = scenePoint(e);
+  const hit = topElementAt(state.elements, at[0], at[1], 6 / state.view.zoom);
+  // A shape outside the selection becomes the selection; inside it, the whole selection stays.
+  if (!hit) state.selectedIds.clear();
+  else if (!state.selectedIds.has(hit.id)) state.selectedIds = new Set([hit.id]);
+  updateUi();
+  requestDraw();
+  const pastable = await canPaste();
+  contextMenu.open(menuItems(hit, at, pastable), e.clientX, e.clientY);
+});
 
 const MENU_ACTIONS = {
   new: newFile, open: openFile, save: () => saveFile(false), saveAs: () => saveFile(true),
@@ -813,11 +956,16 @@ window.addEventListener('keydown', (e) => {
     duplicateSelected();
   } else if (mod && key === 'a') {
     e.preventDefault();
-    state.tool = 'selection';
-    canvas.style.cursor = 'default';
-    state.selectedIds = new Set(state.elements.map((el) => el.id));
-    updateUi();
-    requestDraw();
+    selectAll();
+  } else if (mod && e.altKey && (key === 'c' || key === 'v')) {
+    e.preventDefault();
+    if (key === 'c') copyStyle(null);
+    else pasteStyle();
+  } else if (mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+    e.preventDefault();
+    endNudge();
+    if (e.key === 'ArrowUp') reorder(e.shiftKey ? bringToFront : bringForward);
+    else reorder(e.shiftKey ? sendToBack : sendBackward);
   } else if (mod || e.altKey) {
     // Leave other shortcuts to the menu.
   } else if (e.key === 'Delete' || e.key === 'Backspace') {
