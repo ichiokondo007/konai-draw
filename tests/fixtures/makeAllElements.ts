@@ -10,7 +10,8 @@ import { createElement, createImageElement } from '../../src/core/elements.ts';
 import { serialize } from '../../src/core/scene.ts';
 import { createNote } from '../../src/core/wrap.ts';
 import { createBlur } from '../../src/core/blur.ts';
-import type { AppState, BlurElement, Files, FreedrawElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import { createBlockArrow } from '../../src/core/blockArrow.ts';
+import type { AppState, BlockArrowElement, BlurElement, Files, FreedrawElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -47,6 +48,8 @@ export interface FullElements {
   note: Required<NoteElement>;
   /** A turned mosaic, not the default way or strength, over the image and the connector. */
   blur: Required<BlurElement>;
+  /** Two heads, turned to point down, not the default head or shaft. */
+  blockArrow: Required<BlockArrowElement>;
 }
 
 /** createElement draws ids and seeds from this; every element then gets a fixed id and seed anyway. */
@@ -117,6 +120,10 @@ export function fullElements(): FullElements {
     blur: {
       ...createBlur(20, 410, { mode: 'mosaic', strength: 'strong' }, noRandom),
       id: 'blur-1', seed: 115, width: 120, height: 30, angle: 0.2,
+    },
+    blockArrow: {
+      ...createBlockArrow(560, 20, { strokeColor: '#c2255c', backgroundColor: '#fcc2d7', fillStyle: 'solid', strokeWidth: 4, strokeStyle: 'solid', roughness: 2, rounded: false, opacity: 90 }, { double: true }, noRandom),
+      id: 'block-arrow-1', seed: 116, width: 160, height: 70, angle: Math.PI / 2, headRatio: 0.4, shaftRatio: 0.6,
     },
   };
 }

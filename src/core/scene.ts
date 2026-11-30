@@ -7,6 +7,7 @@ import { DEFAULT_FONT, isFontId } from './fonts.ts';
 import { unbindMissing } from './bindings.ts';
 import { NOTE_SIZE } from './wrap.ts';
 import { readBlurStyle } from './blur.ts';
+import { readBlockArrowShape } from './blockArrow.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign } from './types.ts';
 
 export const FILE_TYPE = 'konai-draw';
@@ -146,6 +147,10 @@ function cleanElement(raw: unknown): DrawElement | null {
   if (type === 'blur') {
     // Unknown ways and strengths become the defaults; a blur is never see-through.
     return { ...el, type, opacity: 100, ...readBlurStyle(raw) };
+  }
+  if (type === 'blockArrow') {
+    // Ratios out of range and a missing direction become the defaults.
+    return { ...el, type, ...readBlockArrowShape(raw) };
   }
   if (type === 'image') {
     if (typeof raw.fileId !== 'string' || raw.fileId === '' || !(el.width > 0) || !(el.height > 0)) return null;

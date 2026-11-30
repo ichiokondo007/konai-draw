@@ -5,8 +5,9 @@ import { centerOf, normalizeAngle, rotatePoint } from './core/rotate.ts';
 import { cssFont, DEFAULT_FONT } from './core/fonts.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
-import type { BlurElement, Box, DrawElement, FreedrawElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
+import type { BlockArrowElement, BlurElement, Box, DrawElement, FreedrawElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
 import { blurAmount } from './core/blur.ts';
+import { blockArrowPoints } from './core/blockArrow.ts';
 import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from './core/wrap.ts';
 import type { ImageSource } from './imageStore.ts';
 
@@ -92,7 +93,7 @@ function arrowheadLines(el: LinearElement): Segment[] {
   ]);
 }
 
-function buildDrawables(rc: RoughCanvas, el: ShapeElement | LinearElement): Drawable[] {
+function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | LinearElement): Drawable[] {
   const g = rc.generator;
   const o = roughOptions(el);
   const { x, y, width: w, height: h } = el;
@@ -103,6 +104,9 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | LinearElement): Draw
       return [g.polygon([[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]], o)];
     case 'ellipse':
       return [g.ellipse(x + w / 2, y + h / 2, w, h, o)];
+    case 'blockArrow':
+      // Always sharp corners. A damaged one with no size has fewer than three points and draws nothing.
+      return blockArrowPoints(el).length >= 3 ? [g.polygon(blockArrowPoints(el), o)] : [];
     case 'line':
     case 'arrow': {
       const lineOpts = { ...o, fill: undefined };

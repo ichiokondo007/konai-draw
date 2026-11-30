@@ -1,6 +1,7 @@
 // Hit testing, move and resize. Pure functions, no DOM.
 import { bounds, hasPoints } from './elements.ts';
 import { rotatePoint, centerOf, outerBounds, normalizeAngle } from './rotate.ts';
+import { blockArrowPoints } from './blockArrow.ts';
 import type { Box, DrawElement, Point } from './types.ts';
 
 /** The eight resize handles, by compass direction. */
@@ -40,6 +41,16 @@ export function distToPolyline(px: number, py: number, pts: readonly Point[], cl
   return d;
 }
 
+/** Whether (px, py) is inside the closed polygon through `pts` (even-odd rule). */
+export function insidePolygon(px: number, py: number, pts: readonly Point[]): boolean {
+  let inside = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > py) !== (yj > py) && px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
 function isFilled(el: DrawElement) {
   return el.backgroundColor && el.backgroundColor !== 'transparent';
 }
@@ -74,6 +85,11 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6):
       const inside = Math.abs(x - cx) / hw + Math.abs(y - cy) / hh <= 1;
       if (isFilled(el) && inside) return true;
       const pts: Point[] = [[cx, b.y], [b.x + b.width, cy], [cx, b.y + b.height], [b.x, cy]];
+      return distToPolyline(x, y, pts, true) <= tolerance;
+    }
+    case 'blockArrow': {
+      const pts = blockArrowPoints(el);
+      if (isFilled(el) && insidePolygon(x, y, pts)) return true;
       return distToPolyline(x, y, pts, true) <= tolerance;
     }
     case 'ellipse': {

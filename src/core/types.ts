@@ -8,7 +8,7 @@ export type Size = { width: number; height: number };
 
 export type ShapeType = 'rectangle' | 'diamond' | 'ellipse';
 export type LinearType = 'line' | 'arrow';
-export type ElementType = ShapeType | LinearType | 'freedraw' | 'text' | 'image' | 'note' | 'blur';
+export type ElementType = ShapeType | 'blockArrow' | LinearType | 'freedraw' | 'text' | 'image' | 'note' | 'blur';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid';
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
@@ -32,10 +32,10 @@ export type BlurMode = 'blur' | 'mosaic';
 /** How strongly a blur hides (see blur.ts for the sizes). */
 export type BlurStrength = 'weak' | 'medium' | 'strong';
 
-/** The style-panel fields: the shared style plus a text's font and a blur's mode and strength. */
-export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength';
+/** The style-panel fields: the shared style plus a text's font, a blur's mode and strength and a block arrow's direction. */
+export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double';
 /** Some style-panel fields with their values (copied style, a style to apply). */
-export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength };
+export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean };
 
 export interface ElementBase extends ElementStyle {
   id: string;
@@ -51,6 +51,20 @@ export interface ElementBase extends ElementStyle {
 
 export interface ShapeElement extends ElementBase {
   type: ShapeType;
+}
+
+/**
+ * A block arrow: a filled shape drawn pointing along +x inside its box (other directions are its `angle`).
+ * Lines and arrows connect to its box, like a rectangle's. See blockArrow.ts.
+ */
+export interface BlockArrowElement extends ElementBase {
+  type: 'blockArrow';
+  /** The head's length over the whole length, 0.1 to 0.9 (two heads are shrunk so they never overlap). */
+  headRatio: number;
+  /** The shaft's thickness over the whole thickness, 0.1 to 1. */
+  shaftRatio: number;
+  /** A head at both ends. */
+  double: boolean;
 }
 
 /** A line or arrow end connected to a shape (see bindings.ts). */
@@ -118,7 +132,7 @@ export interface BlurElement extends ElementBase {
   strength: BlurStrength;
 }
 
-export type DrawElement = ShapeElement | LinearElement | FreedrawElement | TextElement | ImageElement | NoteElement | BlurElement;
+export type DrawElement = ShapeElement | BlockArrowElement | LinearElement | FreedrawElement | TextElement | ImageElement | NoteElement | BlurElement;
 /** Elements drawn from a list of points. */
 export type PointsElement = LinearElement | FreedrawElement;
 
