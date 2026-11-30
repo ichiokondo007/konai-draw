@@ -26,7 +26,7 @@ for (const step of ['draw', 'restore']) {
     console.log(`FAIL ${step} step did not finish — ${res.error?.message ?? res.signal}`);
     failed = true;
   }
-  process.stdout.write(res.stdout.split('\n').filter((l) => /^(ok|FAIL|PROBLEMS)/.test(l)).join('\n') + '\n');
+  process.stdout.write((res.stdout ?? '').split('\n').filter((l) => /^(ok|FAIL|PROBLEMS)/.test(l)).join('\n') + '\n');
   if (res.status !== 0) failed = true;
 }
 rmSync(profile, { recursive: true, force: true });

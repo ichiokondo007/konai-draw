@@ -1,7 +1,8 @@
 // The blur: its strengths, the next blur's style, and placing one. Pure, no DOM (drawing is in render.ts).
 import { createElement } from './elements.ts';
+import { outerBounds } from './rotate.ts';
 import type { Rng } from './elements.ts';
-import type { BlurElement, BlurMode, BlurStrength } from './types.ts';
+import type { BlurElement, BlurMode, BlurStrength, Box, DrawElement } from './types.ts';
 
 export const BLUR_MODES: readonly BlurMode[] = ['blur', 'mosaic'];
 export const BLUR_STRENGTHS: readonly BlurStrength[] = ['weak', 'medium', 'strong'];
@@ -42,3 +43,27 @@ const CLICK_SIZE = 3;
 /** True when the blur drawn at `zoom` was only a click (under CLICK_SIZE screen pixels both ways): nothing is made. */
 export const blurIsClick = (el: Pick<BlurElement, 'width' | 'height'>, zoom: number): boolean =>
   el.width * zoom < CLICK_SIZE && el.height * zoom < CLICK_SIZE;
+
+/** True when the two boxes share some area (touching edges do not). */
+const overlaps = (a: Box, b: Box): boolean =>
+  a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+
+/**
+ * What a PNG of the selection draws, in the drawing's order: the selected elements, and every blur not
+ * selected that comes after at least one of them and whose (turned) box meets `box`. Such a blur hides
+ * part of the selection on screen, so leaving it out would show what it hides. A blur under the
+ * selection hides none of it and is left out, like everything else not selected.
+ */
+export function withBlursOver(elements: readonly DrawElement[], selectedIds: ReadonlySet<string>, box: Box): DrawElement[] {
+  const out: DrawElement[] = [];
+  let afterSelected = false;
+  for (const el of elements) {
+    if (selectedIds.has(el.id)) {
+      out.push(el);
+      afterSelected = true;
+    } else if (afterSelected && el.type === 'blur' && overlaps(outerBounds(el), box)) {
+      out.push(el);
+    }
+  }
+  return out;
+}

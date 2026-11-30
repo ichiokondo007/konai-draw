@@ -2,10 +2,11 @@
 import rough from 'roughjs';
 import { parse, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { unionOuterBounds } from '../core/rotate.ts';
+import { withBlursOver } from '../core/blur.ts';
 import { drawElement } from '../render.ts';
 import { context2d } from './editor.ts';
 import type { Editor, SceneData } from './editor.ts';
-import type { DrawElement } from '../core/types.ts';
+import type { Box, DrawElement } from '../core/types.ts';
 
 const EXPORT_PADDING = 10;
 const SELECTION_FILE_NAME = '選択範囲.png';
@@ -74,12 +75,12 @@ export function installFiles(editor: Editor): void {
   }
 
   /**
-   * A PNG data URL of `elements` (drawn in the order given): the box round them with 10px padding,
-   * at twice the size (less when that would pass 8000px), on the canvas background. Null when there is nothing.
+   * A PNG data URL of `elements` (drawn in the order given): `box` (by default the box round them) with
+   * 10px padding, at twice the size (less when that would pass 8000px), on the canvas background.
+   * Null when there is nothing.
    */
-  async function renderPng(elements: readonly DrawElement[]): Promise<string | null> {
-    const box = unionOuterBounds(elements);
-    if (!box) return null;
+  async function renderPng(elements: readonly DrawElement[], box: Box | null = unionOuterBounds(elements)): Promise<string | null> {
+    if (!box || !elements.length) return null;
     const width = box.width + EXPORT_PADDING * 2, height = box.height + EXPORT_PADDING * 2;
     // Keep the bitmap within what a canvas can hold.
     const scale = Math.min(2, 8000 / Math.max(width, height));
@@ -109,10 +110,17 @@ export function installFiles(editor: Editor): void {
     await api.exportPng(png);
   }
 
-  /** The selected elements only, in the drawing's order; null when nothing is selected. */
+  /**
+   * The selected elements, in the drawing's order, with the blurs over them (so nothing hidden on screen
+   * shows in the PNG); the picture is the selection's box only. Null when nothing is selected.
+   */
   async function selectionPng(): Promise<string | null> {
     if (editor.editing) editor.finishEditing();
-    return renderPng(editor.selected());
+    const box = unionOuterBounds(editor.selected());
+    if (!box) return null;
+    // Everything in the picture, padding included, so a blur there is never left out.
+    const drawn: Box = { x: box.x - EXPORT_PADDING, y: box.y - EXPORT_PADDING, width: box.width + EXPORT_PADDING * 2, height: box.height + EXPORT_PADDING * 2 };
+    return renderPng(withBlursOver(state.elements, state.selectedIds, drawn), box);
   }
 
   async function copySelectionPng() {

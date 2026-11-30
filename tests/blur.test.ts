@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ELEMENT_TYPES, STYLE_SECTIONS, createElement, isTooSmall } from '../src/core/elements.ts';
 import {
-  BLUR_MODES, BLUR_STRENGTHS, BLUR_RADIUS, MOSAIC_CELL, DEFAULT_BLUR_STYLE, blurAmount, blurIsClick, createBlur, readBlurStyle,
+  BLUR_MODES, BLUR_STRENGTHS, BLUR_RADIUS, MOSAIC_CELL, DEFAULT_BLUR_STYLE, blurAmount, blurIsClick, createBlur, readBlurStyle, withBlursOver,
 } from '../src/core/blur.ts';
 import { parse, serialize } from '../src/core/scene.ts';
 import { hitTest, eraserHits, topElementAt } from '../src/core/hit.ts';
@@ -126,4 +126,26 @@ test('the blur tool sits between the note and the eraser and hands back to the s
   assert.ok(TOOLS.indexOf('blur') === TOOLS.indexOf('note') + 1 && TOOLS.indexOf('eraser') === TOOLS.indexOf('blur') + 1);
   assert.equal(returnsToSelection('blur', false), true);
   assert.equal(returnsToSelection('blur', true), false);
+});
+
+test('a selection PNG draws the selection plus the blurs over it, in the drawing order', () => {
+  const pic = { ...createElement('rectangle', 0, 0, {}, noRandom), id: 'pic', width: 200, height: 100 };
+  const other = { ...createElement('rectangle', 0, 0, {}, noRandom), id: 'other', width: 50, height: 50 };
+  const under = blur({ id: 'under', x: 10, y: 10 });
+  const over = blur({ id: 'over', x: 150, y: 50 });
+  const away = blur({ id: 'away', x: 400, y: 400 });
+  const chosen = blur({ id: 'chosen', x: 20, y: 20 });
+  const box = { x: 0, y: 0, width: 200, height: 100 };
+  const ids = (els: readonly { id: string }[]) => els.map((e) => e.id);
+  // Under the selection, nowhere near it, or not a blur: left out. Over it, even sticking out: kept, in order.
+  assert.deepEqual(ids(withBlursOver([under, pic, other, over, away], new Set(['pic']), box)), ['pic', 'over']);
+  // A selected blur stays whatever it lies on; an unselected blur after it alone does not count as over the selection.
+  assert.deepEqual(ids(withBlursOver([pic, chosen, over], new Set(['chosen']), box)), ['chosen', 'over']);
+  // Over only one of several selected elements is enough.
+  assert.deepEqual(ids(withBlursOver([other, under, pic], new Set(['other', 'pic']), box)), ['other', 'under', 'pic']);
+  // A turned blur counts by its turned box; touching the edge is not overlapping.
+  const edge = blur({ id: 'edge', x: 200, y: 0, width: 40, height: 40 });
+  assert.deepEqual(ids(withBlursOver([pic, edge], new Set(['pic']), box)), ['pic']);
+  assert.deepEqual(ids(withBlursOver([pic, { ...edge, angle: Math.PI / 4 }], new Set(['pic']), box)), ['pic', 'edge']);
+  assert.deepEqual(withBlursOver([pic], new Set(), box), []);
 });

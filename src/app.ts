@@ -12,6 +12,7 @@ import { endPoints } from './core/bindings.ts';
 import type { ImageStore } from './imageStore.ts';
 import type { History } from './core/history.ts';
 import type { Box, DrawElement, ElementStyle, Point } from './core/types.ts';
+import { forgetBlurScratch } from './render.ts';
 import { createEditor } from './editor/editor.ts';
 import type { EditorState } from './editor/editor.ts';
 import { installText } from './editor/text.ts';
@@ -119,6 +120,8 @@ interface KonaiDebug {
   bindCandidate: () => string | null;
   /** Change the selection the way the editor does. */
   select: (ids: Iterable<string>) => void;
+  /** Drop the blur's scratch canvases, so the next blur makes new ones. */
+  forgetBlurScratch: () => void;
 }
 
 declare global {
@@ -153,4 +156,5 @@ window.__konaiDebug = {
   state, history, images, sceneText: editor.sceneText, frameOnScreen, endsOnScreen,
   bindCandidate: editor.bindCandidate,
   select: (ids) => { editor.select(ids); editor.updateUi(); editor.requestDraw(); },
+  forgetBlurScratch,
 };

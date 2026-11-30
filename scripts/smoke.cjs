@@ -1389,14 +1389,54 @@ app.whenReady().then(async () => {
     check('and nothing outside it', !!turned && changedWhere(ref, turned, (x, y) => !inTurned(2)(x, y) && awayFromArrow(x, y)) === 0, String(turned && changedWhere(ref, turned, (x, y) => !inTurned(2)(x, y) && awayFromArrow(x, y))));
     await setEl(bl.id, { angle: 0 });
 
-    // The selection as PNG: the picture and the blur selected together come out blurred.
-    clipboard.clear();
-    await sel(pic.id); await rightClick(720, 410); await pick('copyPng'); await sleep(400);
-    const selRef = await readClip();
-    clipboard.clear();
-    await sel(pic.id, bl.id); await rightClick(720, 410); await pick('copyPng'); await sleep(400);
-    const selBlur = await readClip();
-    check('copy as PNG of the picture and the blur is blurred', !!selRef && !!selBlur && selRef.w === 520 && selBlur.w === 520 && changedWhere(selRef, selBlur, inBlur) > 0.5 && changedWhere(selRef, selBlur, outBlur) === 0, JSON.stringify([selRef?.w, selBlur?.w]));
+    // The selection as PNG keeps every blur that lies over the selection: what is hidden on screen stays hidden.
+    // `ref` (the picture before any blur) is the unblurred picture at the selection PNG's size.
+    const copySel = async (...ids) => { clipboard.clear(); await sel(...ids); await rightClick(720, 410); await pick('copyPng'); await sleep(400); return readClip(); };
+    const saveSel = async (name) => {
+      const p = path.join(profile, name);
+      nextSave = { canceled: false, filePath: p };
+      await rightClick(720, 410); await pick('savePng');
+      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
+      await sleep(200);
+      return fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
+    };
+    const hidden = (m) => !!m && m.w === 520 && m.h === 280 && changedWhere(ref, m, inBlur) > 0.5 && changedWhere(ref, m, outBlur) === 0;
+    const selPic = await copySel(pic.id);
+    check('copy as PNG of the picture alone keeps the blur over it', hidden(selPic), JSON.stringify(selPic && [selPic.w, selPic.h, changedWhere(ref, selPic, inBlur), changedWhere(ref, selPic, outBlur)]));
+    const savedPic = await saveSel('sel-pic.png');
+    check('save as PNG of the picture alone keeps the blur over it too', hidden(savedPic), JSON.stringify(savedPic && [savedPic.w, savedPic.h, changedWhere(ref, savedPic, inBlur), changedWhere(ref, savedPic, outBlur)]));
+    const selBlur = await copySel(pic.id, bl.id);
+    check('copy as PNG of the picture and the blur is blurred', hidden(selBlur), JSON.stringify(selBlur && [selBlur.w, selBlur.h]));
+    // A blur sticking out of the picture does not make the PNG bigger, and still hides its part of the picture.
+    await setEl(bl.id, { x: 680 });
+    const selOut = await copySel(pic.id);
+    const inOut = (x, y) => x >= E(683, 500) && x < E(737, 500) && y >= E(333, 300) && y < E(387, 300);
+    check('a blur sticking out of the selected picture leaves the PNG its size and hides its part', !!selOut && selOut.w === 520 && selOut.h === 280 && changedWhere(ref, selOut, inOut) > 0.5 && changedWhere(ref, selOut, (x, y) => x < E(678, 500)) === 0, JSON.stringify(selOut && [selOut.w, selOut.h, changedWhere(ref, selOut, inOut)]));
+    await setEl(bl.id, { x: 560 });
+    // A blur under the picture hides nothing on screen, so it is not added: the picture stays sharp.
+    await sel(bl.id); await key('Down', ['control', 'shift']); await key('Escape');
+    const selUnder = await copySel(pic.id);
+    check('a blur under the selected picture is not added', (await els())[0].id === bl.id && !!selUnder && selUnder.w === 520 && changedWhere(ref, selUnder, () => true) === 0, String(selUnder && changedWhere(ref, selUnder, () => true)));
+    await sel(bl.id); await key('Up', ['control', 'shift']); await key('Escape');
+
+    // A blur that cannot be made fails closed: its box is filled with flat grey, never left showing the original.
+    const grey = (m) => { if (!m) return false; for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) if (inBlur(x, y) && dist(at(m, x, y), [128, 128, 128]) > 2) return false; return true; };
+    const closed = (m) => !!m && m.w === 520 && m.h === 280 && grey(m) && changedWhere(ref, m, outBlur) === 0;
+    // The canvas filter is not applied (as on a page that does not know it).
+    await js(`(() => { const p = OffscreenCanvasRenderingContext2D.prototype; window.__filter = Object.getOwnPropertyDescriptor(p, 'filter'); Object.defineProperty(p, 'filter', { configurable: true, get() { return 'none'; }, set() {} }); })()`);
+    const noFilter = await copySel(pic.id);
+    await js(`void Object.defineProperty(OffscreenCanvasRenderingContext2D.prototype, 'filter', window.__filter)`);
+    check('a smooth blur whose filter does not apply hides its box with grey', closed(noFilter), JSON.stringify(noFilter && [noFilter.w, grey(noFilter), changedWhere(ref, noFilter, outBlur)]));
+    // No scratch canvas can be made, for a smooth blur and for a mosaic.
+    await js(`(() => { window.__getContext = OffscreenCanvas.prototype.getContext; OffscreenCanvas.prototype.getContext = () => null; window.__konaiDebug.forgetBlurScratch(); })()`);
+    const noCtx = await copySel(pic.id);
+    await setEl(bl.id, { mode: 'mosaic' });
+    const noCtxMosaic = await copySel(pic.id);
+    await js(`(() => { OffscreenCanvas.prototype.getContext = window.__getContext; window.__konaiDebug.forgetBlurScratch(); })()`);
+    await setEl(bl.id, { mode: 'blur' });
+    check('without a scratch canvas a blur and a mosaic hide their box with grey', closed(noCtx) && closed(noCtxMosaic), JSON.stringify([noCtx && grey(noCtx), noCtxMosaic && grey(noCtxMosaic)]));
+    const again = await copySel(pic.id);
+    check('once the canvas works again the blur is a blur again', hidden(again) && !grey(again));
     await key('Escape');
 
     // On screen: the same blur as in the export, and the same look at any zoom.

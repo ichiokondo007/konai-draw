@@ -253,6 +253,13 @@ type PixelBox = { x0: number; y0: number; x1: number; y1: number };
 /** Scratch canvases for blurs, made once and reused (resizing one clears it). */
 const scratch: Partial<Record<'source' | 'result' | 'cells', OffscreenCanvasRenderingContext2D>> = {};
 
+/** Drop the scratch canvases, so the next blur makes new ones (the smoke test uses it to make that fail). */
+export function forgetBlurScratch(): void {
+  delete scratch.source;
+  delete scratch.result;
+  delete scratch.cells;
+}
+
 /** A cleared scratch canvas of the given size, or null when the page cannot make one. */
 function scratchContext(name: 'source' | 'result' | 'cells', width: number, height: number): OffscreenCanvasRenderingContext2D | null {
   let c = scratch[name];
@@ -296,12 +303,53 @@ function copyPixels(canvas: HTMLCanvasElement, area: PixelBox): OffscreenCanvasR
   return c;
 }
 
+/** What a blur that cannot be made shows instead: flat, opaque mid grey, never the original. */
+const BLUR_FAILED_FILL = '#808080';
+
+/**
+ * The blurred (or mosaic) pixels for a blur whose box covers `seen` (device pixels; its corner at minX, minY),
+ * and where to put them on the canvas. Null when they cannot be made (no scratch canvas, no filter).
+ */
+function blurredPixels(canvas: HTMLCanvasElement, el: BlurElement, minX: number, minY: number, seen: PixelBox, amount: number): { result: CanvasImageSource; at: Box } | null {
+  if (el.mode === 'mosaic') {
+    // Whole cells, counted from the box's own corner so they stay put while the view scrolls.
+    const cell = Math.max(1, amount);
+    const i0 = Math.floor((seen.x0 - minX) / cell), i1 = Math.ceil((seen.x1 - minX) / cell);
+    const j0 = Math.floor((seen.y0 - minY) / cell), j1 = Math.ceil((seen.y1 - minY) / cell);
+    const at = { x: minX + i0 * cell, y: minY + j0 * cell, width: (i1 - i0) * cell, height: (j1 - j0) * cell };
+    const area: PixelBox = { x0: Math.floor(at.x), y0: Math.floor(at.y), x1: Math.ceil(at.x + at.width), y1: Math.ceil(at.y + at.height) };
+    const source = copyPixels(canvas, area);
+    const cells = source && scratchContext('cells', i1 - i0, j1 - j0);
+    if (!source || !cells) return null;
+    // One pixel per cell: the cell's colours mixed.
+    cells.drawImage(source.canvas, at.x - area.x0, at.y - area.y0, at.width, at.height, 0, 0, i1 - i0, j1 - j0);
+    return { result: cells.canvas, at };
+  }
+  // A blur reaches about twice its radius; capped so a huge zoom cannot ask for a huge canvas.
+  const reach = Math.min(Math.ceil(amount * 2), Math.max(canvas.width, canvas.height));
+  const area: PixelBox = { x0: seen.x0 - reach, y0: seen.y0 - reach, x1: seen.x1 + reach, y1: seen.y1 + reach };
+  const source = copyPixels(canvas, area);
+  const out = source && scratchContext('result', area.x1 - area.x0, area.y1 - area.y0);
+  if (!source || !out) return null;
+  out.filter = `blur(${amount}px)`;
+  // A page that cannot apply the filter leaves it at none: the copy would come back sharp.
+  if (out.filter === 'none') return null;
+  // The sharp copy first, so the blurred one, fainter at its very edge, never lets anything through.
+  out.filter = 'none';
+  out.drawImage(source.canvas, 0, 0);
+  out.filter = `blur(${amount}px)`;
+  out.drawImage(source.canvas, 0, 0);
+  out.filter = 'none';
+  return { result: out.canvas, at: { x: area.x0, y: area.y0, width: area.x1 - area.x0, height: area.y1 - area.y0 } };
+}
+
 /**
  * A blur: what has been drawn so far (everything under it) inside its box, blurred or turned to a mosaic.
  * The current transform (view, export scale, device pixels and the blur's own turn) says where the box
  * is in the canvas's pixels and how many pixels a scene unit is, so the screen and an export look alike
  * at any zoom. Pixels are read from a little beyond the box, so its edges blur from what is really there,
  * and the result is put back only inside the (turned) box. Nothing is done off the canvas.
+ * It fails closed: when the blurred pixels cannot be made or put back, the box is filled with flat grey.
  */
 function drawBlur(ctx: CanvasRenderingContext2D, el: BlurElement) {
   const { x, y, width: w, height: h } = el;
@@ -320,36 +368,11 @@ function drawBlur(ctx: CanvasRenderingContext2D, el: BlurElement) {
     x1: Math.min(canvas.width, Math.ceil(maxX)), y1: Math.min(canvas.height, Math.ceil(maxY)),
   };
   if (seen.x1 <= seen.x0 || seen.y1 <= seen.y0) return;
-  const amount = blurAmount(el) * scale;
-  let result: CanvasImageSource | null = null;
-  let at: Box | null = null;
-  if (el.mode === 'mosaic') {
-    // Whole cells, counted from the box's own corner so they stay put while the view scrolls.
-    const cell = Math.max(1, amount);
-    const i0 = Math.floor((seen.x0 - minX) / cell), i1 = Math.ceil((seen.x1 - minX) / cell);
-    const j0 = Math.floor((seen.y0 - minY) / cell), j1 = Math.ceil((seen.y1 - minY) / cell);
-    at = { x: minX + i0 * cell, y: minY + j0 * cell, width: (i1 - i0) * cell, height: (j1 - j0) * cell };
-    const area: PixelBox = { x0: Math.floor(at.x), y0: Math.floor(at.y), x1: Math.ceil(at.x + at.width), y1: Math.ceil(at.y + at.height) };
-    const source = copyPixels(canvas, area);
-    const cells = source && scratchContext('cells', i1 - i0, j1 - j0);
-    if (!source || !cells) return;
-    // One pixel per cell: the cell's colours mixed.
-    cells.drawImage(source.canvas, at.x - area.x0, at.y - area.y0, at.width, at.height, 0, 0, i1 - i0, j1 - j0);
-    result = cells.canvas;
-  } else {
-    // A blur reaches about twice its radius; capped so a huge zoom cannot ask for a huge canvas.
-    const reach = Math.min(Math.ceil(amount * 2), Math.max(canvas.width, canvas.height));
-    const area: PixelBox = { x0: seen.x0 - reach, y0: seen.y0 - reach, x1: seen.x1 + reach, y1: seen.y1 + reach };
-    const source = copyPixels(canvas, area);
-    const out = source && scratchContext('result', area.x1 - area.x0, area.y1 - area.y0);
-    if (!source || !out) return;
-    // The sharp copy first, so the blurred one, fainter at its very edge, never lets anything through.
-    out.drawImage(source.canvas, 0, 0);
-    out.filter = `blur(${amount}px)`;
-    out.drawImage(source.canvas, 0, 0);
-    out.filter = 'none';
-    result = out.canvas;
-    at = { x: area.x0, y: area.y0, width: area.x1 - area.x0, height: area.y1 - area.y0 };
+  let made: { result: CanvasImageSource; at: Box } | null = null;
+  try {
+    made = blurredPixels(canvas, el, minX, minY, seen, blurAmount(el) * scale);
+  } catch {
+    // Filled below, like any other failure.
   }
   ctx.save();
   // The box is laid out in the current (turned) transform; the clip stays once the transform is reset.
@@ -360,9 +383,21 @@ function drawBlur(ctx: CanvasRenderingContext2D, el: BlurElement) {
   ctx.globalAlpha = 1;
   ctx.globalCompositeOperation = 'source-over';
   ctx.filter = 'none';
-  // A mosaic is blown up without smoothing, so each cell is one flat colour.
-  ctx.imageSmoothingEnabled = el.mode !== 'mosaic';
-  ctx.drawImage(result, at.x, at.y, at.width, at.height);
+  let shown = false;
+  if (made) {
+    // A mosaic is blown up without smoothing, so each cell is one flat colour.
+    ctx.imageSmoothingEnabled = el.mode !== 'mosaic';
+    try {
+      ctx.drawImage(made.result, made.at.x, made.at.y, made.at.width, made.at.height);
+      shown = true;
+    } catch {
+      // Filled below.
+    }
+  }
+  if (!shown) {
+    ctx.fillStyle = BLUR_FAILED_FILL;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
   ctx.restore();
 }
 
