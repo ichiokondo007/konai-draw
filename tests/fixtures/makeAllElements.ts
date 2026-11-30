@@ -9,7 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { createElement, createImageElement } from '../../src/core/elements.ts';
 import { serialize } from '../../src/core/scene.ts';
 import { createNote } from '../../src/core/wrap.ts';
-import type { AppState, Files, FreedrawElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import { createBlur } from '../../src/core/blur.ts';
+import type { AppState, BlurElement, Files, FreedrawElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -44,6 +45,8 @@ export interface FullElements {
   rotated: Required<ShapeElement>;
   /** Taller than placed (minHeight), turned, not the default paper or font. */
   note: Required<NoteElement>;
+  /** A turned mosaic, not the default way or strength, over the image and the connector. */
+  blur: Required<BlurElement>;
 }
 
 /** createElement draws ids and seeds from this; every element then gets a fixed id and seed anyway. */
@@ -110,6 +113,10 @@ export function fullElements(): FullElements {
     note: {
       ...createNote(360, 400, { strokeColor: '#c2255c', backgroundColor: '#b2f2bb', fontFamily: 'zen-kurenaido', roughness: 2, rounded: false, opacity: 90 }, Date.UTC(2026, 10, 30, 3, 0), noRandom),
       id: 'note-1', seed: 114, width: 180, height: 240, minHeight: 160, angle: -0.1, text: '付箋 note\nlong text', fontSize: 24,
+    },
+    blur: {
+      ...createBlur(20, 410, { mode: 'mosaic', strength: 'strong' }, noRandom),
+      id: 'blur-1', seed: 115, width: 120, height: 30, angle: 0.2,
     },
   };
 }

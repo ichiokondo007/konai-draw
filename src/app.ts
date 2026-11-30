@@ -3,6 +3,7 @@ import { createElement } from './core/elements.ts';
 import { isFontId } from './core/fonts.ts';
 import { readToolLocked } from './core/tools.ts';
 import { readNoteStyle } from './core/wrap.ts';
+import { readBlurStyle } from './core/blur.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
 import { serialize, parse } from './core/scene.ts';
@@ -11,6 +12,7 @@ import { endPoints } from './core/bindings.ts';
 import type { ImageStore } from './imageStore.ts';
 import type { History } from './core/history.ts';
 import type { Box, DrawElement, ElementStyle, Point } from './core/types.ts';
+import { forgetBlurScratch } from './render.ts';
 import { createEditor } from './editor/editor.ts';
 import type { EditorState } from './editor/editor.ts';
 import { installText } from './editor/text.ts';
@@ -75,6 +77,7 @@ async function start() {
     }
     if (isFontId(prefs.currentFont)) state.currentFont = prefs.currentFont;
     state.currentNoteStyle = readNoteStyle(prefs.currentNoteStyle);
+    state.currentBlurStyle = readBlurStyle(prefs.currentBlurStyle);
     state.toolLocked = readToolLocked(prefs);
     const saved = await api.loadAutosave();
     const result = saved ? parse(saved) : null;
@@ -117,6 +120,8 @@ interface KonaiDebug {
   bindCandidate: () => string | null;
   /** Change the selection the way the editor does. */
   select: (ids: Iterable<string>) => void;
+  /** Drop the blur's scratch canvases, so the next blur makes new ones. */
+  forgetBlurScratch: () => void;
 }
 
 declare global {
@@ -151,4 +156,5 @@ window.__konaiDebug = {
   state, history, images, sceneText: editor.sceneText, frameOnScreen, endsOnScreen,
   bindCandidate: editor.bindCandidate,
   select: (ids) => { editor.select(ids); editor.updateUi(); editor.requestDraw(); },
+  forgetBlurScratch,
 };

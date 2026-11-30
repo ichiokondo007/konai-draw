@@ -4,12 +4,15 @@ import { FONTS } from '../core/fonts.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
 import { applyStyleTo } from '../core/clipboard.ts';
 import { NOTE_COLORS, fitNote, readNoteStyle } from '../core/wrap.ts';
+import { readBlurStyle } from '../core/blur.ts';
 import type { DrawElement, ElementStyle, ElementType, StyleProp, StylePatch } from '../core/types.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
 
 export const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
-const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || STYLE_KEYS.some((k) => k === v);
+const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || STYLE_KEYS.some((k) => k === v);
+/** The fields only a blur has: its way and its strength. */
+const isBlurProp = (prop: StyleProp): prop is 'mode' | 'strength' => prop === 'mode' || prop === 'strength';
 
 /** The keys of a style object. Boundary: Object.keys only knows they are strings. */
 function keysOf(style: Readonly<ElementStyle>): (keyof ElementStyle)[] {
@@ -77,6 +80,7 @@ export function installPanel(editor: Editor): void {
     if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
     const tool = state.tool;
     if (tool === 'note') return { types: ['note'], style: state.currentNoteStyle };
+    if (tool === 'blur') return { types: ['blur'], style: state.currentBlurStyle };
     if (tool !== 'selection' && tool !== 'hand' && tool !== 'eraser' && STYLE_SECTIONS[tool]) return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
     return null;
   }
@@ -161,13 +165,19 @@ export function installPanel(editor: Editor): void {
       return;
     }
     const patch: StylePatch = { [prop]: value };
-    // Only notes: the next note's style. Shapes, or notes with shapes: the shapes' next style.
-    if (forNotes()) state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...patch }, state.currentNoteStyle);
+    // A blur's way or strength: the next blur's. Only notes: the next note's style. Shapes, or notes with shapes: the shapes' next style.
+    const blurProp = isBlurProp(prop);
+    if (blurProp) state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...patch }, state.currentBlurStyle);
+    else if (forNotes()) state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...patch }, state.currentNoteStyle);
     else state.currentStyle = { ...state.currentStyle, [prop]: value };
     editor.savePrefs();
     if (state.selectedIds.size) {
-      // A note takes only the fields it has (its fill is always solid; see applyStyleTo).
-      const styled = (el: DrawElement): DrawElement => (el.type === 'note' ? applyStyleTo(el, patch) : { ...el, [prop]: value });
+      // Notes and blurs take only the fields they have (a note's fill is always solid, a blur is never
+      // see-through; see applyStyleTo); a blur's way and strength go to blurs only.
+      const styled = (el: DrawElement): DrawElement => {
+        if (el.type === 'note' || el.type === 'blur') return applyStyleTo(el, patch);
+        return blurProp ? el : { ...el, [prop]: value };
+      };
       editor.setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? styled(el) : el)));
       if (record) editor.commit();
       else editor.requestDraw();

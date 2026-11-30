@@ -9,6 +9,7 @@ import { BIND_TOLERANCE, bindableAt, unbindUnmoved, moveEnd, bindEnd, bindingOf,
 import type { End } from '../core/bindings.ts';
 import type { Handle } from '../core/hit.ts';
 import { createNote, placeNote, resizeNote } from '../core/wrap.ts';
+import { blurIsClick, createBlur } from '../core/blur.ts';
 import type { DrawElement, NoteElement, Point } from '../core/types.ts';
 import { $, drawnElement } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
@@ -142,6 +143,9 @@ export function installPointer(editor: Editor): void {
       // Sized by the drag; a click gets the usual size when it ends (see placeNote).
       const el = { ...createNote(x, y, state.currentNoteStyle, Date.now()), width: 0, height: 0 };
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
+    } else if (state.tool === 'blur') {
+      const el = createBlur(x, y, state.currentBlurStyle);
+      editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
     } else if (state.tool === 'eraser') {
       const erasing: EraseAction = { mode: 'erase', erased: false };
       editor.action = erasing;
@@ -268,7 +272,7 @@ export function installPointer(editor: Editor): void {
           // Recorded when its text is put in (see text.ts), so placing and typing is one undo step.
           // Started after this click has finished, so the click does not take the focus back.
           setTimeout(() => editor.startEditing(noteTarget(note, true)));
-        } else if (!isTooSmall(done.el)) {
+        } else if (done.el.type === 'blur' ? !blurIsClick(done.el, state.view.zoom) : !isTooSmall(done.el)) {
           // Alt held when letting go: the new line connects to nothing.
           editor.setElements([...state.elements, drawnElement(e?.altKey ? { ...done, start: null, candidate: null } : done)]);
           // The pen keeps drawing; shapes hand back to the selection tool unless the tool is locked.

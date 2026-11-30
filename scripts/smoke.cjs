@@ -168,6 +168,15 @@ app.whenReady().then(async () => {
     await click('[data-palette="note"] [data-value="#b2f2bb"]');
     check('a paper colour picked with the note tool is the next note colour, not the next shape colour', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor === '#b2f2bb' && window.__konaiDebug.state.currentStyle.backgroundColor !== '#b2f2bb'`));
     await key('Escape');
+    // The blur tool: its panel has only the way and the strength; the pick is the next blur and is saved.
+    await key('b');
+    check('B with nothing selected shows the blur panel with only its two rows', await js(`(() => { const p = document.getElementById('style-panel'); return !p.hidden && [...p.querySelectorAll('section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join() === 'mode,strength'; })()`));
+    await click('[data-prop="mode"] [data-value="mosaic"]'); await click('[data-prop="strength"] [data-value="strong"]');
+    check('the way and strength picked with the blur tool are the next blur', await js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`) === '{"mode":"mosaic","strength":"strong"}');
+    // The lock is on here: the blur tool stays picked.
+    await drag([[340, 200], [380, 220], [420, 240]]);
+    check('a blur is drawn in the next blur style', await (async () => { const b = (await els()).at(-1); return b.type === 'blur' && b.mode === 'mosaic' && b.strength === 'strong' && b.opacity === 100 && b.width === 80 && b.height === 40; })());
+    await key('Escape');
     // The lock stays on through the close; the restore step checks it came back.
     await key('r'); await drag([[1000, 220], [1040, 250], [1080, 280]]);
     await key('o'); await drag([[1140, 220], [1180, 250], [1220, 280]]);
@@ -188,7 +197,8 @@ app.whenReady().then(async () => {
   // ---- restore ----
   const near1 = (a, b) => Math.abs(a - b) <= 1;
   let list = await els();
-  check('drawing restored, including the edit made just before closing', list.length === 13, `${list.length} elements`);
+  check('drawing restored, including the edit made just before closing', list.length === 14, `${list.length} elements`);
+  check('a blur comes back after a restart', list.some((e) => e.type === 'blur' && e.mode === 'mosaic' && e.strength === 'strong'));
   {
     const joined = list.find((e) => e.type === 'arrow' && e.startBinding);
     const [kr, ke] = [list.find((e) => e.type === 'rectangle' && e.x === 1000), list.find((e) => e.type === 'ellipse' && e.x === 1140)];
@@ -202,6 +212,7 @@ app.whenReady().then(async () => {
   check('the tool lock is still on after a restart', await js(`window.__konaiDebug.state.toolLocked === true && document.getElementById('tool-lock').getAttribute('aria-pressed') === 'true'`) && prefsFile().toolLocked === true);
   await key('q'); await sleep(300);
   check('Q turns the lock off and saves it', await js(`window.__konaiDebug.state.toolLocked === false`) && prefsFile().toolLocked === false);
+  check('the next blur style is remembered after a restart', await js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`) === '{"mode":"mosaic","strength":"strong"}' && prefsFile().currentBlurStyle?.mode === 'mosaic' && prefsFile().currentBlurStyle?.strength === 'strong');
   check('the next note colour is remembered after a restart', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`) === '#b2f2bb' && prefsFile().currentNoteStyle?.backgroundColor === '#b2f2bb');
   // The hand tool: a left drag moves the view like Space+drag and never touches the elements.
   {
@@ -1039,7 +1050,7 @@ app.whenReady().then(async () => {
     const style0 = await S();
 
     await key('n');
-    check('N picks the note tool; its button sits between text and eraser', (await S()).tool === 'note' && await js(`(() => { const t = [...document.querySelectorAll('#toolbar [data-tool]')].map((b) => b.dataset.tool); return t.indexOf('note') === t.indexOf('text') + 1 && t.indexOf('eraser') === t.indexOf('note') + 1 && document.querySelector('[data-tool=note]').getAttribute('aria-pressed') === 'true'; })()`));
+    check('N picks the note tool; its button sits between text and blur', (await S()).tool === 'note' && await js(`(() => { const t = [...document.querySelectorAll('#toolbar [data-tool]')].map((b) => b.dataset.tool); return t.indexOf('note') === t.indexOf('text') + 1 && t.indexOf('blur') === t.indexOf('note') + 1 && document.querySelector('[data-tool=note]').getAttribute('aria-pressed') === 'true'; })()`));
     await clickAt(...ns([300, 150])); await sleep(200);
     const N1 = (await els()).at(-1);
     check('a click places a 200x200 note in the next note colour and opens its text box', N1?.type === 'note' && N1.width === 200 && N1.height === 200 && N1.minHeight === 200 && near(N1.x, 300, 1) && near(N1.y, 150, 1) && N1.backgroundColor === style0.note.backgroundColor && await editorOpen(), JSON.stringify(N1 && [N1.type, N1.x, N1.y, N1.width, N1.height]));
@@ -1249,6 +1260,249 @@ app.whenReady().then(async () => {
     const want = (await els()).at(-1).backgroundColor;
     const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
     check('PNG export shows the note paper', !!npx && hex(want).every((v, i) => Math.abs(v - npx[i]) <= 2), `${JSON.stringify(npx)} want ${want}`);
+  }
+
+
+  // ---- blur ----
+  {
+    msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    const BS = () => js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`);
+    const getB = async (id) => (await els()).find((e) => e.id === id);
+    const setEl = (id, patch) => js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(id)} ? { ...e, ...${JSON.stringify(patch)} } : e); })()`);
+    const bmp = (img) => (img && !img.isEmpty() ? { w: img.getSize().width, h: img.getSize().height, b: img.toBitmap() } : null);
+    const at = (m, x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
+    const dist = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
+    /** The share of the pixels where `inside(x, y)` holds that differ between a and b by more than 8. */
+    const changedWhere = (a, b, inside) => {
+      let n = 0, k = 0;
+      for (let y = 0; y < a.h; y++) for (let x = 0; x < a.w; x++) {
+        if (!inside(x, y)) continue;
+        n++;
+        const i = (y * a.w + x) * 4;
+        if (Math.abs(a.b[i] - b.b[i]) > 8 || Math.abs(a.b[i + 1] - b.b[i + 1]) > 8 || Math.abs(a.b[i + 2] - b.b[i + 2]) > 8) k++;
+      }
+      return n ? k / n : -1;
+    };
+    const exportTo = async (name) => {
+      const p = path.join(profile, name);
+      nextSave = { canceled: false, filePath: p };
+      wc.send('menu', 'exportPng');
+      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
+      await sleep(200);
+      return fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
+    };
+    const readClip = async () => {
+      const item = (await clipboard.read()).find((it) => it.types.includes('image/png'));
+      return item ? bmp(nativeImage.createFromBuffer(Buffer.from(await (await item.getType('image/png')).arrayBuffer()))) : null;
+    };
+    // A screenshot with something to hide: 4px squares of many colours and red text, 240x120 at (500, 300).
+    const secret = `await new Promise((ok) => { const c = document.createElement('canvas'); c.width = 240; c.height = 120; const g = c.getContext('2d'); for (let y = 0; y < 120; y += 4) for (let x = 0; x < 240; x += 4) { g.fillStyle = 'hsl(' + ((x * 37 + y * 91) % 360) + ', 70%, 50%)'; g.fillRect(x, y, 4, 4); } g.fillStyle = '#e03131'; g.font = 'bold 28px sans-serif'; g.fillText('PASS 1234', 20, 48); c.toBlob((b) => ok(new File([b], 'secret.png', { type: 'image/png' }))); })`;
+    mouse('mouseMove', 620, 360); await sleep(50);
+    await paste(secret); await sleep(500);
+    const pic = (await els()).at(-1);
+    await setEl(pic.id, { x: 500, y: 300 });
+    await key('Escape');
+    // The whole export is the picture's box: scene (x, y) is export pixel ((x - 490) * 2, (y - 290) * 2).
+    const E = (v, o) => Math.round((v - o + 10) * 2);
+    const ref = await exportTo('blur-ref.png');
+    check('the reference export is the picture', !!ref && ref.w === 520 && ref.h === 280, JSON.stringify(ref && [ref.w, ref.h]));
+
+    await key('b');
+    check('B picks the blur tool; its button sits between the note and the eraser', await js(`(() => { const b = document.querySelector('#toolbar [data-tool=blur]'); return window.__konaiDebug.state.tool === 'blur' && b.getAttribute('aria-pressed') === 'true' && b.previousElementSibling.dataset.tool === 'note' && b.nextElementSibling.dataset.tool === 'eraser' && !!b.querySelector('svg'); })()`));
+    check('the blur panel shows the way and the strength, no opacity', await js(`(() => { const p = document.getElementById('style-panel'); return !p.hidden && [...p.querySelectorAll('section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join() === 'mode,strength'; })()`));
+    await click('[data-prop="mode"] [data-value="blur"]'); await click('[data-prop="strength"] [data-value="medium"]'); await sleep(200);
+    check('なめらか and 中 with the blur tool become the next blur, and are saved', await BS() === '{"mode":"blur","strength":"medium"}' && prefsFile().currentBlurStyle?.mode === 'blur' && prefsFile().currentBlurStyle?.strength === 'medium', await BS());
+    check('the buttons show the next blur', await js(`document.querySelector('[data-prop="mode"] [data-value="blur"]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-prop="strength"] [data-value="medium"]').getAttribute('aria-pressed') === 'true'`));
+    await drag([[560, 330], [561, 331]]);
+    check('a click with the blur tool makes nothing', (await els()).length === 1);
+    await drag([[560, 330], [620, 360], [680, 390]]);
+    const bl = (await els()).at(-1);
+    check('a drag places a smooth medium blur and hands back to the selection', bl.type === 'blur' && bl.x === 560 && bl.y === 330 && bl.width === 120 && bl.height === 60 && bl.mode === 'blur' && bl.strength === 'medium' && bl.opacity === 100 && await js(`window.__konaiDebug.state.tool`) === 'selection' && JSON.stringify(await selIds()) === JSON.stringify([bl.id]), JSON.stringify(bl));
+    await key('Escape');
+    // Export pixel boxes: inside the blur (3 scene units in from its edge), and outside it (2 out).
+    const inBlur = (x, y) => x >= E(563, 500) && x < E(677, 500) && y >= E(333, 300) && y < E(387, 300);
+    const outBlur = (x, y) => x < E(558, 500) || x >= E(682, 500) || y < E(328, 300) || y >= E(392, 300);
+    const smooth = await exportTo('blur-smooth.png');
+    check('PNG export blurs the picture inside the blur', !!smooth && changedWhere(ref, smooth, inBlur) > 0.5, String(smooth && changedWhere(ref, smooth, inBlur)));
+    check('and leaves it as it was outside', !!smooth && changedWhere(ref, smooth, outBlur) === 0, String(smooth && changedWhere(ref, smooth, outBlur)));
+    check('the export shows no blur outline', !!smooth && (() => { for (let y = 0; y < smooth.h; y++) for (let x = 0; x < smooth.w; x++) if (dist(at(smooth, x, y), [0x0f, 0x76, 0x6e]) <= 30) return false; return true; })());
+
+    // Mosaic, picked on the selected blur: one undo step, and the next blur too.
+    await sel(bl.id); await sleep(60);
+    await click('[data-prop="mode"] [data-value="mosaic"]'); await sleep(100);
+    check('モザイク on a selected blur changes it and the next blur', (await getB(bl.id)).mode === 'mosaic' && await BS() === '{"mode":"mosaic","strength":"medium"}');
+    await key('z', ['control']); await sleep(100);
+    check('one undo puts the way back', (await getB(bl.id)).mode === 'blur');
+    await key('z', ['control', 'shift']); await sleep(100);
+    await key('Escape');
+    const mosaic = await exportTo('blur-mosaic.png');
+    /** The median length of the runs of one colour along rows (or columns) inside the box, first and last run of each line left out. */
+    const medianRun = (m, [x0, y0, x1, y1], vertical) => {
+      const runs = [];
+      const lines = vertical ? [x0, x1] : [y0, y1], along = vertical ? [y0, y1] : [x0, x1];
+      for (let l = lines[0]; l < lines[1]; l += 5) {
+        const line = [];
+        let len = 1;
+        for (let p = along[0] + 1; p < along[1]; p++) {
+          const [a, b] = vertical ? [at(m, l, p - 1), at(m, l, p)] : [at(m, p - 1, l), at(m, p, l)];
+          if (dist(a, b) <= 2) len++; else { line.push(len); len = 1; }
+        }
+        runs.push(...line.slice(1));
+      }
+      runs.sort((a, b) => a - b);
+      return runs.length ? runs[Math.floor(runs.length / 2)] : 0;
+    };
+    const mBox = [E(563, 500), E(333, 300), E(677, 500), E(387, 300)];
+    const mRuns = mosaic ? [medianRun(mosaic, mBox, false), medianRun(mosaic, mBox, true)] : [];
+    check('a mosaic is one colour per 12-unit cell (24 export pixels)', !!mosaic && mRuns.every((r) => Math.abs(r - 24) <= 1) && changedWhere(ref, mosaic, outBlur) === 0, JSON.stringify(mRuns));
+
+    // An arrow drawn after the blur lies on top of it and stays sharp.
+    await key('a'); await click('[data-prop="strokeColor"] [data-value="#1e1e1e"]');
+    await js(`(() => { const o = document.getElementById('opacity'); o.value = '100'; o.dispatchEvent(new Event('change')); })()`);
+    await drag([[530, 360], [620, 360], [710, 360]], ['alt']); await key('Escape');
+    const arrow = (await els()).at(-1);
+    const ink = [1, 3, 5].map((i) => parseInt(arrow.strokeColor.slice(i, i + 2), 16));
+    const darkAt = (m, x) => { for (let y = E(354, 300); y <= E(366, 300); y++) if (dist(at(m, E(x, 500), y), ink) <= 40) return true; return false; };
+    const over = await exportTo('blur-arrow.png');
+    check('an arrow over the blur is not blurred', arrow.type === 'arrow' && !!over && over.w === 520 && darkAt(over, 600) && darkAt(over, 640) && !darkAt(ref, 600), JSON.stringify([arrow.strokeColor, arrow.opacity, over && over.w]));
+    // Stacking order decides what is blurred.
+    const noArrow = (x, y) => inBlur(x, y) && (y < E(350, 300) || y >= E(370, 300));
+    await sel(bl.id); await key('Down', ['control', 'shift']); await key('Escape');
+    const back = await exportTo('blur-back.png');
+    check('sent to the back, the blur hides nothing', (await els())[0].id === bl.id && !!back && changedWhere(ref, back, noArrow) === 0, String(back && changedWhere(ref, back, noArrow)));
+    await sel(bl.id); await key('Up', ['control', 'shift']); await key('Escape');
+    const front = await exportTo('blur-front.png');
+    check('brought to the front, it blurs the arrow too', (await els()).at(-1).id === bl.id && !!front && !darkAt(front, 600) && !darkAt(front, 640) && changedWhere(ref, front, noArrow) > 0.5);
+
+    // A turned blur hides the turned box, and nothing round it.
+    await setEl(bl.id, { mode: 'blur', angle: Math.PI / 6 });
+    const turned = await exportTo('blur-turned.png');
+    const inTurned = (pad) => (x, y) => {
+      const sx = x / 2 + 490, sy = y / 2 + 290, dx = sx - 620, dy = sy - 360, c = Math.cos(Math.PI / 6), s = Math.sin(Math.PI / 6);
+      const u = dx * c + dy * s, v = -dx * s + dy * c;
+      return Math.abs(u) <= 60 + pad && Math.abs(v) <= 30 + pad;
+    };
+    // The arrow (with its head) is not in the reference.
+    const awayFromArrow = (x, y) => y < E(345, 300) || y >= E(375, 300);
+    check('a turned blur blurs inside its turned box', !!turned && changedWhere(ref, turned, (x, y) => inTurned(-4)(x, y) && awayFromArrow(x, y)) > 0.5);
+    check('and nothing outside it', !!turned && changedWhere(ref, turned, (x, y) => !inTurned(2)(x, y) && awayFromArrow(x, y)) === 0, String(turned && changedWhere(ref, turned, (x, y) => !inTurned(2)(x, y) && awayFromArrow(x, y))));
+    await setEl(bl.id, { angle: 0 });
+
+    // The selection as PNG keeps every blur that lies over the selection: what is hidden on screen stays hidden.
+    // `ref` (the picture before any blur) is the unblurred picture at the selection PNG's size.
+    const copySel = async (...ids) => { clipboard.clear(); await sel(...ids); await rightClick(720, 410); await pick('copyPng'); await sleep(400); return readClip(); };
+    const saveSel = async (name) => {
+      const p = path.join(profile, name);
+      nextSave = { canceled: false, filePath: p };
+      await rightClick(720, 410); await pick('savePng');
+      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
+      await sleep(200);
+      return fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
+    };
+    const hidden = (m) => !!m && m.w === 520 && m.h === 280 && changedWhere(ref, m, inBlur) > 0.5 && changedWhere(ref, m, outBlur) === 0;
+    const selPic = await copySel(pic.id);
+    check('copy as PNG of the picture alone keeps the blur over it', hidden(selPic), JSON.stringify(selPic && [selPic.w, selPic.h, changedWhere(ref, selPic, inBlur), changedWhere(ref, selPic, outBlur)]));
+    const savedPic = await saveSel('sel-pic.png');
+    check('save as PNG of the picture alone keeps the blur over it too', hidden(savedPic), JSON.stringify(savedPic && [savedPic.w, savedPic.h, changedWhere(ref, savedPic, inBlur), changedWhere(ref, savedPic, outBlur)]));
+    const selBlur = await copySel(pic.id, bl.id);
+    check('copy as PNG of the picture and the blur is blurred', hidden(selBlur), JSON.stringify(selBlur && [selBlur.w, selBlur.h]));
+    // A blur sticking out of the picture does not make the PNG bigger, and still hides its part of the picture.
+    await setEl(bl.id, { x: 680 });
+    const selOut = await copySel(pic.id);
+    const inOut = (x, y) => x >= E(683, 500) && x < E(737, 500) && y >= E(333, 300) && y < E(387, 300);
+    check('a blur sticking out of the selected picture leaves the PNG its size and hides its part', !!selOut && selOut.w === 520 && selOut.h === 280 && changedWhere(ref, selOut, inOut) > 0.5 && changedWhere(ref, selOut, (x, y) => x < E(678, 500)) === 0, JSON.stringify(selOut && [selOut.w, selOut.h, changedWhere(ref, selOut, inOut)]));
+    await setEl(bl.id, { x: 560 });
+    // A blur under the picture hides nothing on screen, so it is not added: the picture stays sharp.
+    await sel(bl.id); await key('Down', ['control', 'shift']); await key('Escape');
+    const selUnder = await copySel(pic.id);
+    check('a blur under the selected picture is not added', (await els())[0].id === bl.id && !!selUnder && selUnder.w === 520 && changedWhere(ref, selUnder, () => true) === 0, String(selUnder && changedWhere(ref, selUnder, () => true)));
+    await sel(bl.id); await key('Up', ['control', 'shift']); await key('Escape');
+
+    // A blur that cannot be made fails closed: its box is filled with flat grey, never left showing the original.
+    const grey = (m) => { if (!m) return false; for (let y = 0; y < m.h; y++) for (let x = 0; x < m.w; x++) if (inBlur(x, y) && dist(at(m, x, y), [128, 128, 128]) > 2) return false; return true; };
+    const closed = (m) => !!m && m.w === 520 && m.h === 280 && grey(m) && changedWhere(ref, m, outBlur) === 0;
+    // The canvas filter is not applied (as on a page that does not know it).
+    await js(`(() => { const p = OffscreenCanvasRenderingContext2D.prototype; window.__filter = Object.getOwnPropertyDescriptor(p, 'filter'); Object.defineProperty(p, 'filter', { configurable: true, get() { return 'none'; }, set() {} }); })()`);
+    const noFilter = await copySel(pic.id);
+    await js(`void Object.defineProperty(OffscreenCanvasRenderingContext2D.prototype, 'filter', window.__filter)`);
+    check('a smooth blur whose filter does not apply hides its box with grey', closed(noFilter), JSON.stringify(noFilter && [noFilter.w, grey(noFilter), changedWhere(ref, noFilter, outBlur)]));
+    // No scratch canvas can be made, for a smooth blur and for a mosaic.
+    await js(`(() => { window.__getContext = OffscreenCanvas.prototype.getContext; OffscreenCanvas.prototype.getContext = () => null; window.__konaiDebug.forgetBlurScratch(); })()`);
+    const noCtx = await copySel(pic.id);
+    await setEl(bl.id, { mode: 'mosaic' });
+    const noCtxMosaic = await copySel(pic.id);
+    await js(`(() => { OffscreenCanvas.prototype.getContext = window.__getContext; window.__konaiDebug.forgetBlurScratch(); })()`);
+    await setEl(bl.id, { mode: 'blur' });
+    check('without a scratch canvas a blur and a mosaic hide their box with grey', closed(noCtx) && closed(noCtxMosaic), JSON.stringify([noCtx && grey(noCtx), noCtxMosaic && grey(noCtxMosaic)]));
+    const again = await copySel(pic.id);
+    check('once the canvas works again the blur is a blur again', hidden(again) && !grey(again));
+    await key('Escape');
+
+    // On screen: the same blur as in the export, and the same look at any zoom.
+    await setEl(bl.id, { mode: 'mosaic' });
+    await key('Escape');
+    /** Canvas pixels of a box in CSS pixels, as [w, h, rgba...] read in the page. */
+    const screenBox = async ([x0, y0, x1, y1]) => {
+      await sleep(150);
+      const r = await js(`(() => { const c = document.getElementById('canvas'), d = window.devicePixelRatio || 1; const X = Math.round(${x0} * d), Y = Math.round(${y0} * d), W = Math.round((${x1} - ${x0}) * d), H = Math.round((${y1} - ${y0}) * d); const copy = document.createElement('canvas'); copy.width = W; copy.height = H; const g = copy.getContext('2d', { willReadFrequently: true }); g.drawImage(c, X, Y, W, H, 0, 0, W, H); return { d, w: W, h: H, data: [...g.getImageData(0, 0, W, H).data] }; })()`);
+      const b = Buffer.alloc(r.data.length);
+      // To BGRA, like nativeImage.
+      for (let i = 0; i < r.data.length; i += 4) { b[i] = r.data[i + 2]; b[i + 1] = r.data[i + 1]; b[i + 2] = r.data[i]; b[i + 3] = r.data[i + 3]; }
+      return { d: r.d, w: r.w, h: r.h, b };
+    };
+    const runsAt = async (zoom, scrollX, scrollY) => {
+      await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: ${zoom}, scrollX: ${scrollX}, scrollY: ${scrollY} }; })()`);
+      await sel();
+      // Inside the blur, one cell in from each side.
+      const box = [(572 + scrollX) * zoom, (342 + scrollY) * zoom, (668 + scrollX) * zoom, (378 + scrollY) * zoom];
+      const m = await screenBox(box);
+      return { d: m.d, runs: [medianRun(m, [0, 0, m.w, m.h], false), medianRun(m, [0, 0, m.w, m.h], true)] };
+    };
+    const z1 = await runsAt(1, 0, 0), z2 = await runsAt(2, -450, -250);
+    check('on screen a mosaic cell grows with the zoom (the same look)', [...z1.runs.map((r) => Math.abs(r - 12 * z1.d) <= 1), ...z2.runs.map((r) => Math.abs(r - 24 * z2.d) <= 1)].every(Boolean), JSON.stringify([z1, z2]));
+    // A smooth blur at 200% on screen looks like the 2x export.
+    await setEl(bl.id, { mode: 'blur' });
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 2, scrollX: -490, scrollY: -290 }; })()`);
+    await sel();
+    // Now the screen shows the export's pixels where the export has them (it starts 10 units before the picture).
+    const onScreen = await screenBox([0, 0, 500, 280]);
+    const smooth2 = await exportTo('blur-smooth2.png');
+    const meanDiff = (() => {
+      if (!smooth2 || onScreen.d !== 1) return -1;
+      let sum = 0, n = 0;
+      for (let y = 0; y < smooth2.h; y++) for (let x = 0; x < smooth2.w; x++) {
+        if (!inBlur(x, y)) continue;
+        const a = at(smooth2, x, y), b = at(onScreen, x, y);
+        sum += Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]); n += 3;
+      }
+      return sum / n;
+    })();
+    check('a smooth blur on screen at 200% matches the export', meanDiff >= 0 && meanDiff < 4 && changedWhere(ref, smooth2, inBlur) > 0.5, String(meanDiff));
+    // The dashed outline: shown with the blur tool or when selected, otherwise not.
+    // Along the top edge, between the selection frame's corner and middle handles: pixels that are
+    // not what the export has there, and pixels that differ from the picture without an outline.
+    const top = (330 - 290) * 2;
+    const edge = [E(572, 500), top - 3, E(610, 500), top + 4];
+    const edgeBox = async () => screenBox(edge);
+    const plain = await edgeBox();
+    const plainVsExport = changedWhere(plain, { w: plain.w, b: (() => { const b = Buffer.alloc(plain.b.length); for (let y = 0; y < plain.h; y++) for (let x = 0; x < plain.w; x++) { const i = (y * plain.w + x) * 4, j = ((y + edge[1]) * smooth2.w + x + edge[0]) * 4; b[i] = smooth2.b[j]; b[i + 1] = smooth2.b[j + 1]; b[i + 2] = smooth2.b[j + 2]; } return b; })() }, () => true);
+    await key('b'); const withTool = changedWhere(plain, await edgeBox(), () => true);
+    await key('Escape'); await sel(bl.id); const selected = changedWhere(plain, await edgeBox(), () => true);
+    await key('Escape');
+    check('the blur outline shows only with the blur tool or when selected', plainVsExport === 0 && withTool > 0.1 && selected > 0.1, JSON.stringify([plainVsExport, withTool, selected]));
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    // Off screen, a blur is skipped without trouble.
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: -5000, scrollY: -5000 }; })()`);
+    await sel(); await sleep(150);
+    // Half off the left edge and far bigger than the window: still drawn, within the window.
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 30, scrollX: -600, scrollY: -350 }; })()`);
+    await sel(); await sleep(150);
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    await sel(); await sleep(150);
+    // Erasing the blur takes only the blur (the picture under it stays).
+    await key('e'); await drag([[600, 350], [610, 355], [620, 360]]); await key('Escape');
+    check('the eraser takes the blur and leaves the picture', !(await els()).some((e) => e.type === 'blur') && (await els()).some((e) => e.id === pic.id));
   }
 
   check('no console errors', problems.length === 0, problems.join(' | '));

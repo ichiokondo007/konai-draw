@@ -31,6 +31,7 @@
   <button data-tool="freedraw" data-tip="ペン — P または 7" aria-label="ペン"><svg viewBox="0 0 20 20"><path d="M3 14c2-6 4 3 6-3s3 4 8-4"/></svg><kbd>7</kbd></button>
   <button data-tool="text" data-tip="文字 — T または 8" aria-label="文字"><svg viewBox="0 0 20 20"><path d="M5 5h10M10 5v11"/></svg><kbd>8</kbd></button>
   <button data-tool="note" data-tip="付箋 — N" aria-label="付箋"><svg viewBox="0 0 20 20"><path d="M4.5 3.5h11v8.2l-4.8 4.8H4.5z"/><path d="M15.5 11.7h-3.6a1.2 1.2 0 00-1.2 1.2v3.6M7.3 7.3h5.4M7.3 10.2h3"/></svg></button>
+  <button data-tool="blur" data-tip="ぼかし — B" aria-label="ぼかし"><svg viewBox="0 0 20 20"><rect x="3.5" y="3.5" width="13" height="13" rx="2" stroke-dasharray="2.6 1.8"/><g fill="currentColor" stroke="none"><rect x="6.5" y="6.5" width="3" height="3" opacity=".9"/><rect x="10.5" y="6.5" width="3" height="3" opacity=".35"/><rect x="6.5" y="10.5" width="3" height="3" opacity=".55"/><rect x="10.5" y="10.5" width="3" height="3" opacity=".8"/></g></svg></button>
   <button data-tool="eraser" data-tip="消しゴム — E または 0" aria-label="消しゴム"><svg viewBox="0 0 20 20"><path d="M8 16l-4-4 8-8 5 5-7 7zM8 16h9M7.5 8.5l5 5"/></svg><kbd>0</kbd></button>
   <span class="sep"></span>
   <button id="more-button" data-tip="その他" aria-label="その他" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 20 20"><circle cx="4.5" cy="10" r="1.3" fill="currentColor"/><circle cx="10" cy="10" r="1.3" fill="currentColor"/><circle cx="15.5" cy="10" r="1.3" fill="currentColor"/></svg></button>
@@ -51,6 +52,10 @@
     <button data-value="0">きっちり</button><button data-value="1">ふつう</button><button data-value="2">ラフ</button></div></section>
   <section data-section="rounded"><h3>角</h3><div class="row" data-prop="rounded" data-type="boolean">
     <button data-value="false">とがり</button><button data-value="true">まる</button></div></section>
+  <section data-section="mode"><h3>ぼかし方</h3><div class="row" data-prop="mode">
+    <button data-value="blur">なめらか</button><button data-value="mosaic">モザイク</button></div></section>
+  <section data-section="strength"><h3>強さ</h3><div class="row" data-prop="strength">
+    <button data-value="weak">弱</button><button data-value="medium">中</button><button data-value="strong">強</button></div></section>
   <section data-section="opacity"><h3><label for="opacity">透明度</label></h3>
     <input id="opacity" type="range" min="0" max="100" step="10"></section>
 </aside>

@@ -117,7 +117,7 @@ flowchart LR
 | UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
 | UI | `src/importImage.ts` | `out/app.js` に含む | 画像のバイト列を検査し、大きすぎれば縮め、内容から ID を付けて取り込む |
-| 描画 | `src/render.ts` | `out/app.js` に含む | シーン（付箋の紙・影・折り返した文字・日付を含む）、選択枠、ハンドル、矢印の端の丸、つながる候補の枠の描画。アプリの状態は持たない |
+| 描画 | `src/render.ts` | `out/app.js` に含む | シーン（付箋の紙・影・折り返した文字・日付、ぼかしを含む）、ぼかしの点線の枠、選択枠、ハンドル、矢印の端の丸、つながる候補の枠の描画。アプリの状態は持たない |
 | コア | `src/core/types.ts` | —（型だけ） | 要素（`type` で見分ける共用体）、スタイル、ファイル、`appState`、表示変換の型 |
 | コア | `src/core/elements.ts` | `out/app.js` に含む | 要素モデル（生成、ドラッグでのサイズ決定、外接矩形、文字の配置） |
 | コア | `src/core/hit.ts` | `out/app.js` に含む | 当たり判定、範囲選択、ハンドル、移動、リサイズ |
@@ -130,6 +130,7 @@ flowchart LR
 | コア | `src/core/images.ts` | `out/app.js` に含む | 画像の種類、大きさ、配置、内容からの ID |
 | コア | `src/core/clipboard.ts` | `out/app.js` に含む | コピーした図形のクリップボード用テキスト、スタイルのコピー |
 | コア | `src/core/wrap.ts` | `out/app.js` に含む | 文字を幅で折り返す `wrapText`（測る関数は外から渡す）と、付箋（作成、高さ、日付、置く・大きさを変える・測り直す、複製の日付、次のスタイルの検査） |
+| コア | `src/core/blur.ts` | `out/app.js` に含む | ぼかし（強さの値、作成、クリック判定、次のスタイルの検査 `readBlurStyle`） |
 | コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧と CSS のフォント指定 |
 | コア | `src/core/cursors.ts` | `out/app.js` に含む | ツールごとのキャンバスのカーソル |
 | コア | `src/core/tooltip.ts` | `out/app.js` に含む | ページ内ツールチップの置き場所 |
@@ -178,7 +179,7 @@ flowchart TD
 
 ### 4.1 要素
 
-要素の型は `rectangle`、`diamond`、`ellipse`、`line`、`arrow`、`freedraw`、`text`、`image`、`note`（付箋）の9種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
+要素の型は `rectangle`、`diamond`、`ellipse`、`line`、`arrow`、`freedraw`、`text`、`image`、`note`（付箋）、`blur`（ぼかし）の10種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
 
 | 区分 | 主なフィールド |
 |---|---|
@@ -189,6 +190,7 @@ flowchart TD
 | 文字 | `text`、`fontSize`、`textAlign`、`fontFamily`（`yusei-magic` / `yomogi` / `zen-kurenaido`） |
 | 画像 | `fileId`（ファイルの `files` のキー） |
 | 付箋 | `text`、`fontSize`、`fontFamily`、`createdAt`（作った時刻のミリ秒。0 は不明で日付を出さない）、`minHeight`（置いた・手で大きさを変えたときの高さ）。文字の色は `strokeColor`、紙の色は `backgroundColor`、塗りは常にベタ |
+| ぼかし | `mode`（`blur` なめらか / `mosaic` モザイク）、`strength`（`weak` / `medium` / `strong`）。色・線の項目は持つが使わない。`opacity` は常に 100 |
 
 - `seed` は rough.js の揺れを決める乱数の種です。同じ値なら何度描いても同じ線になります。
 - 要素は**書き換えず、新しいオブジェクトに置き換えます**。描画キャッシュ（`WeakMap`）はこの前提で動きます。
@@ -219,6 +221,7 @@ flowchart TD
 | `currentStyle` | 次に描く図形のスタイル |
 | `currentFont` | 次に書く文字のフォント |
 | `currentNoteStyle` | 次に置く付箋のスタイル（文字の色・紙の色・フォント・粗さ・角・透明度）。図形の `currentStyle` とは別に持ち、設定に保存する |
+| `currentBlurStyle` | 次に置くぼかしの `mode` と `strength`。ほかの次のスタイルとは別に持ち、設定に保存する（読むときは `readBlurStyle` で検査） |
 | `filePath` | 開いているファイルのパス |
 | `dirty` | 保存していない変更があるか |
 | `copiedStyle` | 「スタイルのコピー」で取ったスタイル（その起動の間だけ） |
@@ -312,7 +315,20 @@ sequenceDiagram
 - 次のスタイル：パネルが「付箋だけ」（付箋だけを選んでいる、または付箋ツールで何も選んでいない）のときは付箋の色見本を出し、変えた値は `currentNoteStyle` に入る。図形と一緒に選んだときは図形の色見本で両方に効き、`currentStyle` に入る。設定から読むときは `readNoteStyle` で1項目ずつ検査する（紙の色は付箋の5色だけ）。
 - 複製・貼り付けの付箋は `datedNow` で `createdAt` を今にする（新しいメモとして扱う）。
 
-### 5.5 ファイル操作（IPC）
+### 5.5 ぼかし
+
+- データ：`blur` 要素は四角い範囲と `mode`・`strength` だけを持ち、画像は書き換えない（`.konai` には元の画像が残る）。強さは図の単位で、なめらかの半径 4 / 8 / 16、モザイクのマス 6 / 12 / 24（`BLUR_RADIUS`、`MOSAIC_CELL`、`blurAmount`）。読み込み（`parse`）で知らない値は `blur`・`medium` に、`opacity` は 100 にそろえる。当たり判定・消しゴムは範囲の内側全体。`isBindable` ではないので矢印はつながらない。
+- 置く：ぼかしツール（B）の押す〜離すは `draw` 操作。`createBlur(x, y, currentBlurStyle)` から始め、離したときに `blurIsClick`（3 画面 px 未満が縦横とも）なら何も足さない。
+- 描く（`render.ts` の `drawBlur`）：要素は重なり順に1つずつ描くので、ぼかしの番が来た時点でキャンバスにあるのが「下にあるもの」。
+  1. 今の変換（`getTransform()`：表示のズーム・スクロール・dpr、または書き出しの倍率と原点、それにぼかし自身の回転）で範囲の4隅を**キャンバスの画素**に移し、その外接矩形をキャンバスと重ねる。重ならなければ何もしない（画面外のぼかしはとばす）。1 図単位あたりの画素数は変換の拡大率 `hypot(a, b)` で、半径・マスはこれを掛けた画素数にする。
+  2. なめらか：見えている部分を半径の2倍だけ広げた範囲の画素を作り置きのキャンバス（`OffscreenCanvas`）に写し、`filter = blur(半径px)` で描き直す。広げた範囲がキャンバスの外に出る所は端の画素を引き伸ばして埋め、さらにぼかす前の画素を下に敷くので、結果に透けた画素は出ない。
+  3. モザイク：範囲の角から数えたマス目で、見えているマスを覆う範囲を写し、マス1つを1画素に縮め（混ぜた色）、補間なし（`imageSmoothingEnabled = false`）で元の大きさに戻す。マス目は範囲の角に付くので、画面を動かしても模様は動かない。
+  4. 今の（回した）変換で範囲の四角を `clip` してから、変換を外して結果を画素の位置に描き戻す。透明度・合成は常に不透明・`source-over`。
+- 画面と書き出しは同じ `drawElement` を通るので、同じぼけ方になる（ズームしても図の単位で同じ強さ）。選択の PNG では選んだ要素だけを描くので、ぼかしの下にある選んだ要素がぼける。
+- 枠：`drawScene` の `blurOutlines`（ぼかしツールのとき）で全部の、選択中ならそのぼかしの、範囲を点線で描く。書き出し（`renderPng`）は要素だけを描くので枠は出ない。
+- パネル：ぼかしの選択・ぼかしツールでは「ぼかし方」「強さ」だけを出す。`mode`・`strength` の変更は `currentBlurStyle` に入り、選んだ要素ではぼかしだけが受け取る（`applyStyleTo`。図形と一緒に変えた透明度はぼかしに効かない）。スタイルの貼り付けも、ぼかしだけを選んでいれば `currentBlurStyle` に入る。
+
+### 5.6 ファイル操作（IPC）
 
 | チャネル | 方向 | 種類 | 内容 |
 |---|---|---|---|
@@ -329,7 +345,7 @@ sequenceDiagram
 | `menu` | Main → Renderer | send | メニューで選んだ操作を伝える |
 | `flush` / `flushed` | Main ⇄ Renderer | send | 閉じる前の保存の依頼と完了通知 |
 
-### 5.6 起動と終了
+### 5.7 起動と終了
 
 ```mermaid
 sequenceDiagram
@@ -338,7 +354,7 @@ sequenceDiagram
   M->>M: メニュー設定、ウィンドウ生成
   M->>A: index.html を読み込む
   A->>M: loadPrefs()
-  A->>A: 設定のスタイルを parse で、付箋のスタイルを readNoteStyle で検証してから使う
+  A->>A: 設定のスタイルを parse で、付箋・ぼかしのスタイルを readNoteStyle・readBlurStyle で検証してから使う
   A->>M: loadAutosave()
   A->>A: 前回の内容を戻す（中身があれば dirty = true）
   Note over M,A: --- 終了時 ---
@@ -368,7 +384,7 @@ sequenceDiagram
 |---|---|---|
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
 | ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（181 件、`tests/*.test.ts` の19ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
-| スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke.cjs` を「draw」「restore」の2段階でヘッドレス実行する。描いた内容が自動保存から戻るかなどを確かめる |
+| スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke.cjs` を「draw」「restore」の2段階でヘッドレス実行する。描いた内容が自動保存から戻るかなどを確かめる。1段階が 180 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 
 スモークテストは `window.__konaiDebug`（`state`、`history`、`images`、選択枠・端の丸の画面上の位置、つながる候補など）から状態を読み、選択は `__konaiDebug.select()` で変えます。

@@ -6,6 +6,7 @@ import { isImageMime, pruneFiles } from './images.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
 import { unbindMissing } from './bindings.ts';
 import { NOTE_SIZE } from './wrap.ts';
+import { readBlurStyle } from './blur.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign } from './types.ts';
 
 export const FILE_TYPE = 'konai-draw';
@@ -141,6 +142,10 @@ function cleanElement(raw: unknown): DrawElement | null {
       createdAt: createdAt > 0 ? createdAt : 0,
       minHeight: minHeight > 0 ? minHeight : height,
     };
+  }
+  if (type === 'blur') {
+    // Unknown ways and strengths become the defaults; a blur is never see-through.
+    return { ...el, type, opacity: 100, ...readBlurStyle(raw) };
   }
   if (type === 'image') {
     if (typeof raw.fileId !== 'string' || raw.fileId === '' || !(el.width > 0) || !(el.height > 0)) return null;

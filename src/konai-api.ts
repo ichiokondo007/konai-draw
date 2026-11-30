@@ -1,6 +1,7 @@
 // What the preload script gives the page as `window.konai`. Types only, no code; shared by the page and the preload.
 import type { ElementStyle, FileEntry } from './core/types.ts';
 import type { NoteStyle } from './core/wrap.ts';
+import type { BlurStyle } from './core/blur.ts';
 
 /** A drawing file the user picked. */
 export interface OpenedFile {
@@ -33,6 +34,8 @@ export interface SavedPrefs {
   currentFont: string;
   /** The next note's style (see EditorState.currentNoteStyle). */
   currentNoteStyle: NoteStyle;
+  /** The next blur's way and strength (see EditorState.currentBlurStyle). */
+  currentBlurStyle: BlurStyle;
   /** The tool lock (see EditorState.toolLocked). */
   toolLocked: boolean;
 }

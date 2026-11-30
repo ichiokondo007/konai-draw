@@ -54,6 +54,7 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6):
     case 'text':
     case 'image':
     case 'note':
+    case 'blur':
       return true;
     case 'line':
     case 'arrow':

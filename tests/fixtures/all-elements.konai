@@ -352,6 +352,26 @@
       "fontFamily": "zen-kurenaido",
       "createdAt": 1796007600000,
       "minHeight": 160
+    },
+    {
+      "id": "blur-1",
+      "type": "blur",
+      "x": 20,
+      "y": 410,
+      "width": 120,
+      "height": 30,
+      "angle": 0.2,
+      "seed": 115,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "mode": "mosaic",
+      "strength": "strong"
     }
   ],
   "appState": {

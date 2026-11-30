@@ -8,7 +8,7 @@ export type Size = { width: number; height: number };
 
 export type ShapeType = 'rectangle' | 'diamond' | 'ellipse';
 export type LinearType = 'line' | 'arrow';
-export type ElementType = ShapeType | LinearType | 'freedraw' | 'text' | 'image' | 'note';
+export type ElementType = ShapeType | LinearType | 'freedraw' | 'text' | 'image' | 'note' | 'blur';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid';
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
@@ -27,10 +27,15 @@ export interface ElementStyle {
   opacity: number;
 }
 
-/** The style-panel fields: the shared style plus a text's font. */
-export type StyleProp = keyof ElementStyle | 'fontFamily';
+/** How a blur hides what is under it: a smooth blur or a mosaic. */
+export type BlurMode = 'blur' | 'mosaic';
+/** How strongly a blur hides (see blur.ts for the sizes). */
+export type BlurStrength = 'weak' | 'medium' | 'strong';
+
+/** The style-panel fields: the shared style plus a text's font and a blur's mode and strength. */
+export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength';
 /** Some style-panel fields with their values (copied style, a style to apply). */
-export type StylePatch = Partial<ElementStyle> & { fontFamily?: string };
+export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength };
 
 export interface ElementBase extends ElementStyle {
   id: string;
@@ -102,7 +107,18 @@ export interface NoteElement extends ElementBase {
   minHeight: number;
 }
 
-export type DrawElement = ShapeElement | LinearElement | FreedrawElement | TextElement | ImageElement | NoteElement;
+/**
+ * A blur: a rectangle that blurs (or turns to a mosaic) whatever was drawn under it, as drawn and as
+ * exported. The picture under it is left as it is, so the saved file still holds it. The colour and line
+ * fields are carried but not used, and it is always opaque (opacity 100).
+ */
+export interface BlurElement extends ElementBase {
+  type: 'blur';
+  mode: BlurMode;
+  strength: BlurStrength;
+}
+
+export type DrawElement = ShapeElement | LinearElement | FreedrawElement | TextElement | ImageElement | NoteElement | BlurElement;
 /** Elements drawn from a list of points. */
 export type PointsElement = LinearElement | FreedrawElement;
 
