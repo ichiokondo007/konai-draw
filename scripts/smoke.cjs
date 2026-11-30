@@ -188,8 +188,12 @@ app.whenReady().then(async () => {
     await key('o'); await drag([[1140, 220], [1180, 250], [1220, 280]]);
     await key('a'); await drag([[1040, 250], [1110, 250], [1180, 250]]);
     await key('Escape');
+    // The block arrow is picked from the shapes button's list; the restore step checks it is still the button's shape.
+    await click('#shape-menu-button'); await sleep(200);
+    await click('#shape-menu [data-item=blockArrow]'); await sleep(200);
+    check('a block arrow picked from the shapes list is the tool and the button\'s shape', await js(`(() => { const s = window.__konaiDebug.state; return s.tool === 'blockArrow' && s.lastShape === 'blockArrow'; })()`));
     // Last edit, then close at once: the app must flush it before the window goes away.
-    await key('o'); await drag([[900, 600], [930, 630], [960, 660]]);
+    await drag([[900, 600], [930, 630], [960, 660]]);
     // Closing the last window quits the app, so report from the quit itself;
     // otherwise the process would end with status 0 whatever the checks said.
     app.once('will-quit', () => {
@@ -219,6 +223,7 @@ app.whenReady().then(async () => {
   await key('q'); await sleep(300);
   check('Q turns the lock off and saves it', await js(`window.__konaiDebug.state.toolLocked === false`) && prefsFile().toolLocked === false);
   check('the next blur style is remembered after a restart', await js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`) === '{"mode":"mosaic","strength":"strong"}' && prefsFile().currentBlurStyle?.mode === 'mosaic' && prefsFile().currentBlurStyle?.strength === 'strong');
+  check('the shapes button shows the last shape after a restart', await js(`(() => { const s = window.__konaiDebug.state; const shown = [...document.querySelectorAll('#shape-button svg[data-shape]')].filter((v) => getComputedStyle(v).display !== 'none').map((v) => v.dataset.shape); return s.lastShape === 'blockArrow' && shown.join() === 'blockArrow'; })()`) && prefsFile().lastShape === 'blockArrow');
   check('the next note colour is remembered after a restart', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`) === '#b2f2bb' && prefsFile().currentNoteStyle?.backgroundColor === '#b2f2bb');
   // The hand tool: a left drag moves the view like Space+drag and never touches the elements.
   {
@@ -587,11 +592,11 @@ app.whenReady().then(async () => {
   check('Ctrl+V does nothing while the menu is open', (await els()).length === nMenu && await menuOpen());
   await key('Escape');
   // A press outside on a toolbar button only closes the menu.
-  const [tbx, tby] = await js(`(() => { const r = document.querySelector('[data-tool=rectangle]').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+  const [tbx, tby] = await js(`(() => { const r = document.getElementById('shape-button').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
   await rightClick(400, 230); await clickAt(tbx, tby);
   check('closing press on a toolbar button does not press it', !(await menuOpen()) && await js(`window.__konaiDebug.state.tool`) === 'selection');
   await clickAt(tbx, tby);
-  check('the next press on the button works again', await js(`window.__konaiDebug.state.tool`) === 'rectangle');
+  check('the next press on the button works again', await js(`(() => { const s = window.__konaiDebug.state; return s.tool === s.lastShape && ['rectangle', 'diamond', 'ellipse', 'blockArrow'].includes(s.tool); })()`));
   await key('v');
   // A menu whose clipboard check is still running when Escape is pressed never appears.
   await js(`navigator.clipboard.read = () => new Promise((ok) => setTimeout(() => ok([]), 500)); 0`);
@@ -1509,6 +1514,169 @@ app.whenReady().then(async () => {
     // Erasing the blur takes only the blur (the picture under it stays).
     await key('e'); await drag([[600, 350], [610, 355], [620, 360]]); await key('Escape');
     check('the eraser takes the blur and leaves the picture', !(await els()).some((e) => e.type === 'blur') && (await els()).some((e) => e.id === pic.id));
+  }
+
+  // ---- block arrows and the shapes button ----
+  {
+    msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    await sel();
+    const S = () => js(`(() => { const s = window.__konaiDebug.state; return { tool: s.tool, lastShape: s.lastShape }; })()`);
+    const icon = () => js(`[...document.querySelectorAll('#shape-button svg[data-shape]')].filter((v) => getComputedStyle(v).display !== 'none').map((v) => v.dataset.shape).join()`);
+    const pressed = () => js(`document.getElementById('shape-button').getAttribute('aria-pressed')`);
+    const listOpen = () => js(`!document.getElementById('shape-menu').hidden`);
+    const centre = (selector) => js(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const visibleSections = () => js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
+    const yellow = () => js(`window.__konaiDebug.arrowHandlesOnScreen()`);
+    const setEl = (id, patch) => js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(id)} ? { ...e, ...${JSON.stringify(patch)} } : e); })()`);
+    /** Where the tip (front) and the middle of the tail are drawn. */
+    const tipTail = (e) => {
+      const c = [e.x + e.width / 2, e.y + e.height / 2], d = [Math.cos(e.angle) * e.width / 2, Math.sin(e.angle) * e.width / 2];
+      return [[c[0] + d[0], c[1] + d[1]], [c[0] - d[0], c[1] - d[1]]];
+    };
+    const close = (a, b, eps = 1) => Math.hypot(a[0] - b[0], a[1] - b[1]) <= eps;
+
+    check('one shapes button stands where the rectangle, diamond and ellipse buttons were', await js(`(() => {
+      const t = document.getElementById('toolbar'), b = document.getElementById('shape-button'), m = document.getElementById('shape-menu-button');
+      const after = (a, z) => !!(a.compareDocumentPosition(z) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return !t.querySelector('[data-tool=rectangle], [data-tool=diamond], [data-tool=ellipse], [data-tool=blockArrow]') && !!b && !!m && t.contains(b)
+        && after(t.querySelector('[data-tool=selection]'), b) && after(b, m) && after(m, t.querySelector('[data-tool=arrow]')) && !!b.querySelector('svg');
+    })()`));
+    // The keys pick each shape and the button shows it, pressed.
+    const seen = [];
+    for (const [k, want] of [['r', 'rectangle'], ['d', 'diamond'], ['o', 'ellipse'], ['2', 'rectangle'], ['3', 'diamond'], ['4', 'ellipse']]) {
+      await key(k);
+      const s = await S();
+      seen.push([k, want, s.tool, s.lastShape, await icon(), await pressed()]);
+    }
+    check('R, D, O (and 2, 3, 4) pick the shapes and the shapes button shows each', seen.every(([, want, tool, last, ic, pr]) => tool === want && last === want && ic === want && pr === 'true'), JSON.stringify(seen));
+    await key('a');
+    check('another tool leaves the shapes button unpressed, still showing the last shape', await pressed() === 'false' && await icon() === 'ellipse');
+    await clickAt(...await centre('#shape-button'));
+    check('clicking the shapes button picks the shape it shows', (await S()).tool === 'ellipse' && await pressed() === 'true');
+    await key('v');
+    await clickAt(...await centre('#shape-menu-button'));
+    const items = await js(`[...document.querySelectorAll('#shape-menu [data-item]')].map((b) => [b.dataset.item, !!b.querySelector('svg'), b.textContent])`);
+    check('the ▾ opens the list of the four shapes, each with its picture', await listOpen() && items.map((i) => i[0]).join() === 'rectangle,diamond,ellipse,blockArrow' && items.every((i) => i[1]) && items[3][2].includes('ブロック矢印'), JSON.stringify(items));
+    check('the list opens below the shapes button', await js(`(() => { const m = document.getElementById('shape-menu').getBoundingClientRect(), b = document.getElementById('shape-button').getBoundingClientRect(); return m.top >= b.bottom && m.left <= b.right; })()`));
+    await click('#shape-menu [data-item=blockArrow]'); await sleep(300);
+    check('picking the block arrow makes it the tool and the button\'s shape, and saves it', !(await listOpen()) && JSON.stringify(await S()) === '{"tool":"blockArrow","lastShape":"blockArrow"}' && await icon() === 'blockArrow' && prefsFile().lastShape === 'blockArrow');
+    await key('v');
+    await rightClick(...await centre('#shape-button'));
+    check('right-clicking the shapes button opens the list too', await listOpen() && (await S()).tool === 'selection');
+    await key('Escape');
+    check('Escape closes the list and picks nothing', !(await listOpen()) && (await S()).tool === 'selection');
+    // The panel with the block arrow tool: a rectangle's rows without the corners, and the direction.
+    await clickAt(...await centre('#shape-button'));
+    const rows = (await visibleSections()).split(',').filter((r) => r !== 'fillStyle').join();
+    check('the block arrow panel has a rectangle\'s rows without 角, with 向き', rows === 'strokeColor,backgroundColor,strokeWidth,strokeStyle,roughness,double,opacity' && await js(`[...document.querySelectorAll('[data-prop=double] button')].map((b) => b.textContent).join('|')`) === '片方向 ⇨|両方向 ⇔', rows);
+    await click('[data-prop="double"] [data-value="false"]');
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#a5d8ff"]');
+    await click('[data-prop="fillStyle"] [data-value="solid"]');
+    // Four drags: the tail is where the drag starts and the tip where it ends.
+    const drags = {
+      right: [[400, 200], [500, 230], [600, 260]],
+      left: [[600, 320], [500, 350], [400, 380]],
+      down: [[750, 150], [780, 250], [810, 350]],
+      up: [[950, 350], [980, 250], [1010, 150]],
+    };
+    const made = {};
+    for (const [name, pts] of Object.entries(drags)) {
+      await clickAt(...await centre('#shape-button'));
+      await drag(pts);
+      made[name] = (await els()).at(-1);
+    }
+    const ends = Object.entries(drags).map(([name, pts]) => {
+      const e = made[name], [tip, tail] = tipTail(e), [a, , b] = pts;
+      const horizontal = Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
+      const wantTip = horizontal ? [b[0], (a[1] + b[1]) / 2] : [(a[0] + b[0]) / 2, b[1]];
+      const wantTail = horizontal ? [a[0], (a[1] + b[1]) / 2] : [(a[0] + b[0]) / 2, a[1]];
+      return [name, e.type === 'blockArrow' && close(tip, wantTip) && close(tail, wantTail) && e.width === 200 && e.height === 60];
+    });
+    check('dragging right, left, down and up gives arrows with the tail at the start and the tip at the end', ends.every(([, ok]) => ok), JSON.stringify(ends));
+    check('a drawn block arrow hands back to the selection, selected', (await S()).tool === 'selection' && JSON.stringify(await selIds()) === JSON.stringify([made.up.id]));
+    const R = made.right, D = made.down;
+    check('a new block arrow has the default head and shaft, one head, and the panel\'s fill', R.headRatio === 0.35 && R.shaftRatio === 0.5 && R.double === false && R.backgroundColor === '#a5d8ff' && R.fillStyle === 'solid');
+    // The yellow handles: the head's length and the shaft's width, one undo step each.
+    await sel(R.id); await sleep(100);
+    const h0 = await yellow();
+    const f0 = await frame();
+    const others = [...Object.values(f0.handles), f0.rotation];
+    const clearOf = h0 && [h0.head, h0.shaft].every((p) => others.every((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) >= 14));
+    check('a lone block arrow shows two yellow handles, clear of the frame\'s handles', !!h0 && clearOf, JSON.stringify(h0));
+    await drag([h0.head, [h0.head[0] - 15, h0.head[1]], [h0.head[0] - 30, h0.head[1]]]);
+    let r1 = await get(R.id);
+    check('dragging the head handle lengthens the head', near(r1.headRatio, 0.5, 0.01) && r1.shaftRatio === 0.5 && r1.x === R.x && r1.width === R.width && JSON.stringify(await selIds()) === JSON.stringify([R.id]), String(r1.headRatio));
+    await key('z', ['control']); await sleep(150);
+    check('one undo puts the head back', (await get(R.id)).headRatio === 0.35);
+    const h1 = await yellow();
+    await drag([h1.shaft, [h1.shaft[0], h1.shaft[1] - 5], [h1.shaft[0], h1.shaft[1] - 9]]);
+    r1 = await get(R.id);
+    check('dragging the shaft handle widens the shaft', near(r1.shaftRatio, 0.8, 0.02) && r1.headRatio === 0.35 && r1.height === R.height, String(r1.shaftRatio));
+    await key('z', ['control']); await sleep(150);
+    check('one undo puts the shaft back', (await get(R.id)).shaftRatio === 0.5);
+    // The frame's own handles still resize and the head keeps its share.
+    await drag([f0.handles.e, [f0.handles.e[0] + 20, f0.handles.e[1]], [f0.handles.e[0] + 40, f0.handles.e[1]]]);
+    r1 = await get(R.id);
+    check('the frame\'s side handle still resizes a block arrow, keeping its shares', near(r1.width, 240, 0.5) && r1.headRatio === 0.35 && r1.shaftRatio === 0.5, `${r1.width} ${r1.headRatio}`);
+    const h2 = await yellow();
+    check('after a resize the yellow handles sit on the new shape', !!h2 && near(h2.head[0], 400 + 240 * 0.65, 1) && near(h2.head[1], 215, 1), JSON.stringify(h2));
+    await key('z', ['control']); await sleep(150);
+    // Turned and zoomed: the handles sit on the drawn shape and move along its own axes.
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1.5, scrollX: -300, scrollY: -50 }; })()`);
+    await sel(D.id); await sleep(150);
+    const hd = await yellow();
+    // Pointing down: the head's inner corner is 130 along the arrow and 15 to its left (screen right).
+    const scr = ([x, y]) => [(x - 300) * 1.5, (y - 50) * 1.5];
+    const c = [D.x + D.width / 2, D.y + D.height / 2];
+    const wantHead = scr([c[0] + 15, c[1] + 30]);
+    check('on a turned arrow at 150% the head handle sits on its drawn corner', !!hd && close(hd.head, wantHead, 1.5), JSON.stringify([hd, wantHead]));
+    await drag([hd.head, [hd.head[0], hd.head[1] - 15], [hd.head[0], hd.head[1] - 30]]);
+    const d1 = await get(D.id);
+    check('dragging it towards the tail lengthens the head by the scene distance', near(d1.headRatio, 0.45, 0.01) && d1.angle === D.angle, String(d1.headRatio));
+    await key('z', ['control']); await sleep(150);
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    // Two heads: from the panel, one undo step.
+    await sel(R.id); await sleep(100);
+    check('with a block arrow selected the panel shows 向き and no 角', (await visibleSections()).includes('double') && !(await visibleSections()).includes('rounded'));
+    await click('[data-prop="double"] [data-value="true"]'); await sleep(100);
+    check('両方向 gives the selected arrow a head at each end', (await get(R.id)).double === true && await js(`document.querySelector('[data-prop=double] [data-value=true]').getAttribute('aria-pressed')`) === 'true');
+    await key('z', ['control']); await sleep(150);
+    check('one undo makes it one-way again', (await get(R.id)).double === false);
+    await key('z', ['control', 'shift']); await sleep(150);
+    await key('Escape');
+    // A connector: an arrow drawn onto the block arrow connects to its box and follows it.
+    await key('a'); await drag([[500, 600], [500, 450], [500, 232]]);
+    let K = (await els()).at(-1);
+    const boxEdge = (e, p) => Math.abs(p[1] - (e.y + e.height)) <= 6 && p[0] >= e.x && p[0] <= e.x + e.width;
+    const tipOf = (k) => [k.x + k.points.at(-1)[0], k.y + k.points.at(-1)[1]];
+    check('an arrow drawn onto a block arrow connects to it at its box', K.type === 'arrow' && K.endBinding?.elementId === R.id && boxEdge(await get(R.id), tipOf(K)), JSON.stringify([K.endBinding, tipOf(K)]));
+    await key('Escape');
+    await drag([[500, 230], [500, 160], [500, 110]]);
+    const R2 = await get(R.id);
+    K = await get(K.id);
+    check('moving the block arrow brings the connected arrow along', near(R2.y, 80, 0.5) && K.endBinding?.elementId === R.id && boxEdge(R2, tipOf(K)), JSON.stringify([R2.y, tipOf(K)]));
+    // PNG export: the arrow is drawn filled, and the corners of its box beside the head stay background.
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await clickAt(...await centre('#shape-button'));
+    await drag([[300, 300], [400, 330], [500, 360]]);
+    const P = (await els()).at(-1);
+    await key('Escape');
+    const pngPath = path.join(profile, 'block-arrow.png');
+    nextSave = { canceled: false, filePath: pngPath };
+    wc.send('menu', 'exportPng');
+    for (let i = 0; i < 100 && !fs.existsSync(pngPath); i++) await sleep(50);
+    await sleep(200);
+    const img = fs.existsSync(pngPath) ? nativeImage.createFromPath(pngPath) : null;
+    const px = (x, y) => { const s = img.getSize(), b = img.toBitmap(), i = ((Math.round((y - P.y + 10) * 2)) * s.width + Math.round((x - P.x + 10) * 2)) * 4; return [b[i + 2], b[i + 1], b[i]]; };
+    const like = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i]))) <= 24;
+    const blue = [0xa5, 0xd8, 0xff];
+    check('PNG export draws the block arrow', P.type === 'blockArrow' && !!img && like(px(P.x + 60, P.y + 30), blue) && like(px(P.x + 175, P.y + 30), blue) && like(px(P.x + 100, P.y + 6), [255, 255, 255]), img ? JSON.stringify([px(P.x + 60, P.y + 30), px(P.x + 100, P.y + 6)]) : 'no file');
+    // The eraser takes it.
+    await key('e'); await drag([[350, 320], [360, 330], [370, 340]]); await key('Escape');
+    check('the eraser takes a block arrow', !(await els()).some((e) => e.id === P.id));
+    void setEl;
   }
 
   check('no console errors', problems.length === 0, problems.join(' | '));

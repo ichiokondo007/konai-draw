@@ -1,0 +1,78 @@
+// The shapes button's list: the four shapes (the same menu panel as the right-click one), opened by the
+// button's ▾, a right-click on the button or a long press on it. Picking one makes it the tool and the
+// button's shape (see editor.setTool).
+import { createContextMenu } from '../contextMenu.ts';
+import type { MenuItem } from '../contextMenu.ts';
+import { SHAPE_TOOLS } from '../core/tools.ts';
+import type { ShapeTool } from '../core/tools.ts';
+import { $ } from './editor.ts';
+import type { Editor } from './editor.ts';
+
+/** How long a press on the shapes button is held before the list opens, in milliseconds. */
+const LONG_PRESS = 450;
+
+const LABELS: Readonly<Record<ShapeTool, { label: string; keys: string }>> = {
+  rectangle: { label: '四角', keys: 'R' },
+  diamond: { label: 'ひし形', keys: 'D' },
+  ellipse: { label: '楕円', keys: 'O' },
+  blockArrow: { label: 'ブロック矢印', keys: '' },
+};
+
+export function installShapeMenu(editor: Editor): void {
+  const { canvas } = editor;
+  const button = $('shape-button');
+  const chevron = $('shape-menu-button');
+  const root = $('shape-menu');
+  const menu = createContextMenu(root, {
+    onClose: () => {
+      chevron.setAttribute('aria-expanded', 'false');
+      canvas.focus();
+    },
+  });
+
+  const items = (): MenuItem[] => SHAPE_TOOLS.map((shape) => ({
+    id: shape,
+    ...LABELS[shape],
+    enabled: true,
+    run: () => editor.setTool(shape),
+    icon: button.querySelector(`svg[data-shape="${shape}"]`) ?? undefined,
+  }));
+
+  function open() {
+    if (editor.action) return;
+    if (editor.editing) editor.finishEditing();
+    editor.endNudge();
+    const r = button.getBoundingClientRect();
+    menu.open(items(), r.left, r.bottom + 8);
+    // Below the button, its left edge lined up with the button's.
+    root.style.left = `${Math.max(0, Math.min(r.left, window.innerWidth - root.offsetWidth))}px`;
+    root.style.top = `${r.bottom + 8}px`;
+    chevron.setAttribute('aria-expanded', 'true');
+  }
+
+  chevron.addEventListener('click', open);
+  button.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    open();
+  });
+
+  // A long press opens the list; the click that ends it then picks nothing.
+  let timer: number | undefined;
+  let opened = false;
+  const cancel = () => clearTimeout(timer);
+  button.addEventListener('pointerdown', (e) => {
+    opened = false;
+    if (e.button !== 0) return;
+    timer = setTimeout(() => {
+      opened = true;
+      open();
+    }, LONG_PRESS);
+  });
+  button.addEventListener('pointerup', cancel);
+  button.addEventListener('pointerleave', cancel);
+  button.addEventListener('click', (e) => {
+    if (!opened) return;
+    opened = false;
+    e.stopPropagation();
+  }, { capture: true });
+}

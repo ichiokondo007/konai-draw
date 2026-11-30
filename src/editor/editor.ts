@@ -9,13 +9,16 @@ import { DEFAULT_NOTE_STYLE } from '../core/wrap.ts';
 import type { NoteStyle } from '../core/wrap.ts';
 import { DEFAULT_BLUR_STYLE } from '../core/blur.ts';
 import type { BlurStyle } from '../core/blur.ts';
+import { DEFAULT_BLOCK_ARROW_STYLE, blockArrowHandlesAt } from '../core/blockArrow.ts';
+import type { BlockArrowHandle, BlockArrowStyle } from '../core/blockArrow.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
 import { createHistory } from '../core/history.ts';
 import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd } from '../core/bindings.ts';
 import type { End } from '../core/bindings.ts';
 import type { History } from '../core/history.ts';
 import { toolCursor } from '../core/cursors.ts';
-import type { Tool } from '../core/tools.ts';
+import { DEFAULT_SHAPE, isShapeTool } from '../core/tools.ts';
+import type { ShapeTool, Tool } from '../core/tools.ts';
 import { serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { toScene } from '../core/view.ts';
 import { drawScene, fontFor } from '../render.ts';
@@ -25,7 +28,7 @@ import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type {
-  AppState, Box, DrawElement, ElementStyle, Files, LinearElement, Point, StylePatch, View,
+  AppState, BlockArrowElement, Box, DrawElement, ElementStyle, Files, LinearElement, Point, StylePatch, View,
 } from '../core/types.ts';
 
 export type { Tool } from '../core/tools.ts';
@@ -77,6 +80,8 @@ export type Action =
   | { mode: 'move'; startX: number; startY: number; originals: DrawElement[]; moved: boolean }
   | { mode: 'resize'; handle: Handle; startX: number; startY: number; box: Box; originals: DrawElement[] }
   | { mode: 'box'; startX: number; startY: number; box: Box; keep: Set<string> }
+  /** Dragging a yellow handle of the lone selected block arrow (`original` is it as the drag began). */
+  | { mode: 'adjust'; id: string; handle: BlockArrowHandle; startX: number; startY: number; original: BlockArrowElement; originals: DrawElement[]; moved: boolean }
   | { mode: 'erase'; erased: boolean }
   | {
     mode: 'rotate'; center: Point; frame: SelectionFrame; originals: DrawElement[]; delta: number;
@@ -98,6 +103,10 @@ export interface EditorState {
   currentNoteStyle: NoteStyle;
   /** The next blur's way and strength; kept apart from the other next styles and saved in the preferences. */
   currentBlurStyle: BlurStyle;
+  /** The next block arrow's direction; kept apart from the other next styles and saved in the preferences. */
+  currentBlockArrowStyle: BlockArrowStyle;
+  /** The shape the toolbar's shapes button shows and picks: the last shape picked. Saved in the preferences. */
+  lastShape: ShapeTool;
   filePath: string | null;
   dirty: boolean;
   copiedStyle: StylePatch | null;
@@ -138,6 +147,8 @@ export interface Editor {
   selected(): DrawElement[];
   /** The selection when it is one line or arrow (shown with its two end dots, not a frame), else null. */
   selectedLine(): LinearElement | null;
+  /** The selection when it is one block arrow (shown with its two yellow handles too), else null. */
+  selectedBlockArrow(): BlockArrowElement | null;
   /** The shape the line end being drawn or dragged would bind to if let go now, or null. */
   bindCandidate(): string | null;
   measure(text: string, fontSize: number, fontId: string): number;
@@ -228,6 +239,8 @@ export function createEditor(): Editor {
     currentFont: DEFAULT_FONT,
     currentNoteStyle: { ...DEFAULT_NOTE_STYLE },
     currentBlurStyle: { ...DEFAULT_BLUR_STYLE },
+    currentBlockArrowStyle: { ...DEFAULT_BLOCK_ARROW_STYLE },
+    lastShape: DEFAULT_SHAPE,
     filePath: null,
     dirty: false,
     /** Style taken by "copy style"; kept for this run only. */
@@ -245,6 +258,10 @@ export function createEditor(): Editor {
   const selectedLine = (): LinearElement | null => {
     const sel = state.selectedIds.size === 1 ? selected() : [];
     return sel.length === 1 && isLinear(sel[0]) ? sel[0] : null;
+  };
+  const selectedBlockArrow = (): BlockArrowElement | null => {
+    const sel = state.selectedIds.size === 1 ? selected() : [];
+    return sel.length === 1 && sel[0].type === 'blockArrow' ? sel[0] : null;
   };
   const bindCandidate = (): string | null => (editor.action?.mode === 'draw' || editor.action?.mode === 'endpoint' ? editor.action.candidate : null);
   const measure = (text: string, fontSize: number, fontId: string): number => {
@@ -275,6 +292,7 @@ export function createEditor(): Editor {
     // A line being drawn is shown with its ends already on the shapes they will bind to.
     const drawing = action?.mode === 'draw' ? updateBoundArrows([...state.elements, drawnElement(action)]) : state.elements;
     const line = editing ? null : selectedLine();
+    const blockArrow = editing ? null : selectedBlockArrow();
     const candidate = bindCandidate();
     drawScene(ctx, rc, drawing, state.view, {
       background: state.background,
@@ -282,6 +300,7 @@ export function createEditor(): Editor {
       selected: sel,
       selectionFrame: editing || line ? null : currentFrame(sel),
       endHandles: line ? endHandles(line) : null,
+      shapeHandles: blockArrow ? Object.values(blockArrowHandlesAt(blockArrow, state.view.zoom)) : null,
       bindTarget: candidate === null ? null : state.elements.find((el) => el.id === candidate) ?? null,
       selectionBox: action?.mode === 'box' ? action.box : null,
       skipId: editing && !editing.note ? editing.id : null,
@@ -377,6 +396,11 @@ export function createEditor(): Editor {
   function setTool(tool: Tool) {
     if (editor.editing) editor.finishEditing();
     state.tool = tool;
+    if (isShapeTool(tool) && tool !== state.lastShape) {
+      // The shapes button now shows this shape.
+      state.lastShape = tool;
+      savePrefs();
+    }
     if (tool !== 'selection') select([]);
     canvas.style.cursor = toolCursor(tool);
     editor.updateUi();
@@ -391,7 +415,8 @@ export function createEditor(): Editor {
 
   const savePrefs = () => api?.savePrefs({
     currentStyle: state.currentStyle, currentFont: state.currentFont, currentNoteStyle: state.currentNoteStyle,
-    currentBlurStyle: state.currentBlurStyle, toolLocked: state.toolLocked,
+    currentBlurStyle: state.currentBlurStyle, currentBlockArrowStyle: state.currentBlockArrowStyle, toolLocked: state.toolLocked,
+    lastShape: state.lastShape,
   });
 
   const editor: Editor = {
@@ -401,7 +426,7 @@ export function createEditor(): Editor {
     spaceDown: false,
     nudging: false,
     pointerScreen: null,
-    selected, selectedLine, bindCandidate, measure, scenePoint, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
+    selected, selectedLine, selectedBlockArrow, bindCandidate, measure, scenePoint, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
     sceneText, commit, afterChange, setElements, select, setTool, toggleToolLock, savePrefs,
     updateUi: notInstalled('updateUi'),
     startEditing: notInstalled('startEditing'),

@@ -28,9 +28,9 @@
   <span class="sep"></span>
   <button data-tool="selection" data-tip="選択 — V または 1" aria-label="選択"><svg viewBox="0 0 20 20"><path d="M5 3l10 7-4.5 1 2.5 5-2 1-2.5-5L5 15z"/></svg><kbd>1</kbd></button>
   <span class="sep"></span>
-  <button data-tool="rectangle" data-tip="四角 — R または 2" aria-label="四角"><svg viewBox="0 0 20 20"><rect x="3" y="5" width="14" height="10" rx="1.5"/></svg><kbd>2</kbd></button>
-  <button data-tool="diamond" data-tip="ひし形 — D または 3" aria-label="ひし形"><svg viewBox="0 0 20 20"><path d="M10 3l7 7-7 7-7-7z"/></svg><kbd>3</kbd></button>
-  <button data-tool="ellipse" data-tip="楕円 — O または 4" aria-label="楕円"><svg viewBox="0 0 20 20"><ellipse cx="10" cy="10" rx="7.5" ry="5.5"/></svg><kbd>4</kbd></button>
+  <!-- The shapes button: shows and picks the last shape picked; its ▾ (or a right-click or long press) lists all four. -->
+  <button id="shape-button" data-tip="四角 — R または 2" aria-label="四角" aria-pressed="false"><svg data-shape="rectangle" class="shown" viewBox="0 0 20 20"><rect x="3" y="5" width="14" height="10" rx="1.5"/></svg><svg data-shape="diamond" viewBox="0 0 20 20"><path d="M10 3l7 7-7 7-7-7z"/></svg><svg data-shape="ellipse" viewBox="0 0 20 20"><ellipse cx="10" cy="10" rx="7.5" ry="5.5"/></svg><svg data-shape="blockArrow" viewBox="0 0 20 20"><path d="M2.8 7.6h7.6V4.2l6.8 5.8-6.8 5.8v-3.4H2.8z"/></svg><kbd>2</kbd></button>
+  <button id="shape-menu-button" data-tip="図形を選ぶ" aria-label="図形を選ぶ" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 10 20"><path d="M2.2 8.6L5 11.6l2.8-3"/></svg></button>
   <button data-tool="arrow" data-tip="矢印 — A または 5" aria-label="矢印"><svg viewBox="0 0 20 20"><path d="M3 10h13M11.5 5.5L16 10l-4.5 4.5"/></svg><kbd>5</kbd></button>
   <button data-tool="line" data-tip="直線 — L または 6" aria-label="直線"><svg viewBox="0 0 20 20"><path d="M4 16L16 4"/></svg><kbd>6</kbd></button>
   <button data-tool="freedraw" data-tip="ペン — P または 7" aria-label="ペン"><svg viewBox="0 0 20 20"><path d="M3 14c2-6 4 3 6-3s3 4 8-4"/></svg><kbd>7</kbd></button>
@@ -58,6 +58,8 @@
     <button data-value="0">きっちり</button><button data-value="1">ふつう</button><button data-value="2">ラフ</button></div></section>
   <section data-section="rounded"><h3>角</h3><div class="row" data-prop="rounded" data-type="boolean">
     <button data-value="false">とがり</button><button data-value="true">まる</button></div></section>
+  <section data-section="double"><h3>向き</h3><div class="row" data-prop="double" data-type="boolean">
+    <button data-value="false">片方向 ⇨</button><button data-value="true">両方向 ⇔</button></div></section>
   <section data-section="mode"><h3>ぼかし方</h3><div class="row" data-prop="mode">
     <button data-value="blur">なめらか</button><button data-value="mosaic">モザイク</button></div></section>
   <section data-section="strength"><h3>強さ</h3><div class="row" data-prop="strength">
@@ -74,6 +76,7 @@
 
 <div id="context-menu" class="island menu" role="menu" aria-label="編集メニュー" tabindex="-1" hidden></div>
 <div id="more-menu" class="island menu" role="menu" aria-label="その他のメニュー" tabindex="-1" hidden></div>
+<div id="shape-menu" class="island menu" role="menu" aria-label="図形" tabindex="-1" hidden></div>
 
 <div id="hint" aria-hidden="true">ツールを選んで、ドラッグして描きます</div>
 <div id="toast" role="status" aria-live="polite" hidden></div>

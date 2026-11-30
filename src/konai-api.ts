@@ -2,6 +2,8 @@
 import type { ElementStyle, FileEntry } from './core/types.ts';
 import type { NoteStyle } from './core/wrap.ts';
 import type { BlurStyle } from './core/blur.ts';
+import type { BlockArrowStyle } from './core/blockArrow.ts';
+import type { ShapeTool } from './core/tools.ts';
 
 /** A drawing file the user picked. */
 export interface OpenedFile {
@@ -36,8 +38,12 @@ export interface SavedPrefs {
   currentNoteStyle: NoteStyle;
   /** The next blur's way and strength (see EditorState.currentBlurStyle). */
   currentBlurStyle: BlurStyle;
+  /** The next block arrow's direction (see EditorState.currentBlockArrowStyle). */
+  currentBlockArrowStyle: BlockArrowStyle;
   /** The tool lock (see EditorState.toolLocked). */
   toolLocked: boolean;
+  /** The shape the shapes button shows (see EditorState.lastShape). */
+  lastShape: ShapeTool;
 }
 
 export interface KonaiApi {

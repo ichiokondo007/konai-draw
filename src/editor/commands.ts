@@ -8,6 +8,7 @@ import { pickStyle, applyStyleTo } from '../core/clipboard.ts';
 import { zoomAt, ZOOM_STEP } from '../core/view.ts';
 import { datedNow, fitNote, readNoteStyle } from '../core/wrap.ts';
 import { readBlurStyle } from '../core/blur.ts';
+import { readBlockArrowStyle } from '../core/blockArrow.ts';
 import type { DrawElement } from '../core/types.ts';
 import { $, isTool } from './editor.ts';
 import type { Editor, Reorder } from './editor.ts';
@@ -92,10 +93,11 @@ export function installCommands(editor: Editor): void {
     } else if (sel.length && sel.every((el) => el.type === 'blur')) {
       state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...copied }, state.currentBlurStyle);
     } else {
-      // A blur's way and strength are no shape's style.
-      const { fontFamily, mode: _mode, strength: _strength, ...style } = copied;
+      // A blur's way and strength are no shape's style; a block arrow's direction is the next block arrow's.
+      const { fontFamily, mode: _mode, strength: _strength, double, ...style } = copied;
       state.currentStyle = { ...state.currentStyle, ...style };
       if (fontFamily) state.currentFont = fontFamily;
+      if (double !== undefined) state.currentBlockArrowStyle = readBlockArrowStyle({ double }, state.currentBlockArrowStyle);
     }
     editor.savePrefs();
     const changed: DrawElement[] = [];
@@ -152,8 +154,10 @@ export function installCommands(editor: Editor): void {
 
   $('toolbar').addEventListener('click', (e) => {
     const btn = e.target instanceof Element ? e.target.closest('button') : null;
-    // The … button opens its menu, which takes the focus (see moreMenu.ts).
-    if (btn?.id === 'more-button') return;
+    // The … button and the shapes button's ▾ open their menus, which take the focus (see moreMenu.ts, shapeMenu.ts).
+    if (btn?.id === 'more-button' || btn?.id === 'shape-menu-button') return;
+    // The shapes button picks the shape it shows.
+    if (btn?.id === 'shape-button') editor.setTool(state.lastShape);
     if (btn?.id === 'tool-lock') editor.toggleToolLock();
     const tool = btn instanceof HTMLElement ? btn.dataset.tool : undefined;
     if (isTool(tool)) editor.setTool(tool);

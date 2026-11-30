@@ -105,19 +105,20 @@ flowchart LR
 | 型（IPC） | `src/konai-api.ts` | —（型だけ） | `window.konai` の型。画面側と preload の両方で使う |
 | UI | `src/app.ts` | `out/app.js`（ES Module） | 入口。エディタを作り、各モジュールを決まった順に `install` し、起動処理（設定と自動保存の読み込み）をする。スモークテスト用の `window.__konaiDebug` を公開する |
 | UI | `src/editor/editor.ts` | `out/app.js` に含む | エディタオブジェクトの型と生成。状態、履歴、画像の置き場、進行中の操作・入力中の文字と、共通の操作（`commit`、`afterChange`、要素を変える唯一の口 `setElements`、選択を変える唯一の口 `select`、`setTool`、描画の依頼、タイトル、トースト、自動保存の予約、`sceneText`）。ほかのモジュールの操作（`updateUi`、`finishEditing`、`undo` など）の呼び出し口 |
-| UI | `src/editor/panel.ts` | `out/app.js` に含む | スタイルパネル（表示の更新、色・線・フォントの適用、色見本の生成） |
+| UI | `src/editor/panel.ts` | `out/app.js` に含む | スタイルパネル（表示の更新、色・線・フォント・ブロック矢印の向きの適用、色見本の生成）と、図形ボタンの表示（押されているか、直前の図形の絵・名前） |
 | UI | `src/editor/text.ts` | `out/app.js` に含む | 文字と付箋の入力欄、フォントの読み込みと文字枠・付箋の高さの測り直し |
-| UI | `src/editor/pointer.ts` | `out/app.js` に含む | ポインタ操作（描く・選ぶ・動かす・大きさ・回転・矢印の端の丸・消しゴム・パン・ホイール・ダブルクリック） |
+| UI | `src/editor/pointer.ts` | `out/app.js` に含む | ポインタ操作（描く・選ぶ・動かす・大きさ・回転・矢印の端の丸・ブロック矢印の黄色い操作点・消しゴム・パン・ホイール・ダブルクリック） |
 | UI | `src/editor/commands.ts` | `out/app.js` に含む | 元に戻す・やり直し、削除、複製、全選択、重なり順、スタイルのコピー・貼り付け、矢印キー、ズーム。ツールバー・ズーム・元に戻すのボタン |
 | UI | `src/editor/files.ts` | `out/app.js` に含む | 新規・開く・保存・PNG 書き出し・シーンの読み込み |
 | UI | `src/editor/images.ts` | `out/app.js` に含む | 画像の取り込み（貼り付け・ドロップ・メニュー）と、図形のコピー・切り取り・貼り付け |
 | UI | `src/editor/contextMenu.ts` | `out/app.js` に含む | 右クリックメニューの項目と配線（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/editor/keyboard.ts` | `out/app.js` に含む | キー操作（ショートカット、ツールのキー、スペースでのパン、矢印キー） |
 | UI | `src/editor/tooltips.ts` | `out/app.js` に含む | ページ内のツールチップ |
-| UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー |
+| UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・楕円・ブロック矢印）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
+| UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー（「…」メニュー・図形の一覧も同じ部品。項目には絵を付けられる） |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
 | UI | `src/importImage.ts` | `out/app.js` に含む | 画像のバイト列を検査し、大きすぎれば縮め、内容から ID を付けて取り込む |
-| 描画 | `src/render.ts` | `out/app.js` に含む | シーン（付箋の紙・影・折り返した文字・日付、ぼかしを含む）、ぼかしの点線の枠、選択枠、ハンドル、矢印の端の丸、つながる候補の枠の描画。アプリの状態は持たない |
+| 描画 | `src/render.ts` | `out/app.js` に含む | シーン（付箋の紙・影・折り返した文字・日付、ぼかしを含む）、ぼかしの点線の枠、選択枠、ハンドル、矢印の端の丸、ブロック矢印の黄色い操作点、つながる候補の枠の描画。アプリの状態は持たない |
 | コア | `src/core/types.ts` | —（型だけ） | 要素（`type` で見分ける共用体）、スタイル、ファイル、`appState`、表示変換の型 |
 | コア | `src/core/elements.ts` | `out/app.js` に含む | 要素モデル（生成、ドラッグでのサイズ決定、外接矩形、文字の配置） |
 | コア | `src/core/hit.ts` | `out/app.js` に含む | 当たり判定、範囲選択、ハンドル、移動、リサイズ |
@@ -131,6 +132,8 @@ flowchart LR
 | コア | `src/core/clipboard.ts` | `out/app.js` に含む | コピーした図形のクリップボード用テキスト、スタイルのコピー |
 | コア | `src/core/wrap.ts` | `out/app.js` に含む | 文字を幅で折り返す `wrapText`（測る関数は外から渡す）と、付箋（作成、高さ、日付、置く・大きさを変える・測り直す、複製の日付、次のスタイルの検査） |
 | コア | `src/core/blur.ts` | `out/app.js` に含む | ぼかし（強さの値、作成、クリック判定、次のスタイルの検査 `readBlurStyle`） |
+| コア | `src/core/blockArrow.ts` | `out/app.js` に含む | ブロック矢印（作成、輪郭の頂点、ドラッグからの箱と角度、クリック判定、黄色い操作点の位置とドラッグからの比率、読み込みと次の向きの検査） |
+| コア | `src/core/tools.ts` | `out/app.js` に含む | ツールの一覧、図形ボタンの図形（`SHAPE_TOOLS`）、鍵、直前の図形の検査 `readLastShape` |
 | コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧と CSS のフォント指定 |
 | コア | `src/core/cursors.ts` | `out/app.js` に含む | ツールごとのキャンバスのカーソル |
 | コア | `src/core/tooltip.ts` | `out/app.js` に含む | ページ内ツールチップの置き場所 |
@@ -141,7 +144,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  app[app.ts] --> mods[editor/panel・text・pointer・commands・files・images・contextMenu・keyboard・tooltips]
+  app[app.ts] --> mods[editor/panel・text・pointer・commands・files・images・contextMenu・moreMenu・shapeMenu・keyboard・tooltips]
   app --> ed[editor/editor.ts]
   mods --> ed
   mods --> render[render.ts]
@@ -179,7 +182,7 @@ flowchart TD
 
 ### 4.1 要素
 
-要素の型は `rectangle`、`diamond`、`ellipse`、`line`、`arrow`、`freedraw`、`text`、`image`、`note`（付箋）、`blur`（ぼかし）の10種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
+要素の型は `rectangle`、`diamond`、`ellipse`、`blockArrow`（ブロック矢印）、`line`、`arrow`、`freedraw`、`text`、`image`、`note`（付箋）、`blur`（ぼかし）の11種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
 
 | 区分 | 主なフィールド |
 |---|---|
@@ -190,6 +193,7 @@ flowchart TD
 | 文字 | `text`、`fontSize`、`textAlign`、`fontFamily`（`yusei-magic` / `yomogi` / `zen-kurenaido`） |
 | 画像 | `fileId`（ファイルの `files` のキー） |
 | 付箋 | `text`、`fontSize`、`fontFamily`、`createdAt`（作った時刻のミリ秒。0 は不明で日付を出さない）、`minHeight`（置いた・手で大きさを変えたときの高さ）。文字の色は `strokeColor`、紙の色は `backgroundColor`、塗りは常にベタ |
+| ブロック矢印 | `headRatio`（矢じりの長さ ÷ 全長、0.1〜0.9、既定 0.35）、`shaftRatio`（軸の太さ ÷ 全体の太さ、0.1〜1、既定 0.5）、`double`（両方向、既定 `false`）。箱の中で右向き（＋x）に描き、ほかの向きは `angle`。`rounded` は持つが使わない |
 | ぼかし | `mode`（`blur` なめらか / `mosaic` モザイク）、`strength`（`weak` / `medium` / `strong`）。色・線の項目は持つが使わない。`opacity` は常に 100 |
 
 - `seed` は rough.js の揺れを決める乱数の種です。同じ値なら何度描いても同じ線になります。
@@ -198,7 +202,7 @@ flowchart TD
 #### つながり（接続線）
 
 - つながりは**線・矢印の側だけ**が持ちます（`startBinding` / `endBinding`）。図形の側には何も持たないので、複製・削除・undo で2か所をそろえる必要がありません。「この図形につながる矢印」はその都度全体から探します。
-- つなげる相手は四角・ひし形・楕円・画像・付箋です（`isBindable`）。両端が同じ図形につながることはありません。
+- つなげる相手は四角・ひし形・楕円・ブロック矢印（箱の縁）・画像・付箋です（`isBindable`）。両端が同じ図形につながることはありません。
 - `src/core/bindings.ts`（DOM なし）の関数：
   - `bindableAt(elements, point, tolerance)`：その点が縁から `tolerance` 以内（内側・外側とも）にある図形のうち、いちばん小さいもの（大きな枠の中の機器につながるように）。短い辺が `SMALL_TARGET`（160）以下の小さな図形は、内側のどこでも対象にする。スクリーンショットや大きな枠は縁の近くだけなので、中を指す注釈の矢印がつながらない。エディタは `BIND_TOLERANCE / zoom` を渡し、Alt を押しているときは何も返さない。
   - `edgePoint(target, toward, gap)`：`toward` から図形の中心へ向かう線と輪郭（回転を考える）の交点を、`BIND_GAP` だけ外へ。`toward` が図形の内側なら `null`（その端は動かさない）。
@@ -222,6 +226,8 @@ flowchart TD
 | `currentFont` | 次に書く文字のフォント |
 | `currentNoteStyle` | 次に置く付箋のスタイル（文字の色・紙の色・フォント・粗さ・角・透明度）。図形の `currentStyle` とは別に持ち、設定に保存する |
 | `currentBlurStyle` | 次に置くぼかしの `mode` と `strength`。ほかの次のスタイルとは別に持ち、設定に保存する（読むときは `readBlurStyle` で検査） |
+| `currentBlockArrowStyle` | 次に描くブロック矢印の向き（`double`）。色や線は `currentStyle` を使う。設定に保存する（読むときは `readBlockArrowStyle` で検査） |
+| `lastShape` | 図形ボタンに出す・押すと選ぶ図形（直前に選んだ図形）。`setTool` で図形を選ぶたびに変わり、設定に保存する（読むときは `readLastShape` で検査、だめなら四角） |
 | `filePath` | 開いているファイルのパス |
 | `dirty` | 保存していない変更があるか |
 | `copiedStyle` | 「スタイルのコピー」で取ったスタイル（その起動の間だけ） |
@@ -328,7 +334,16 @@ sequenceDiagram
 - 枠：`drawScene` の `blurOutlines`（ぼかしツールのとき）で全部の、選択中ならそのぼかしの、範囲を点線で描く。書き出し（`renderPng`）は要素だけを描くので枠は出ない。
 - パネル：ぼかしの選択・ぼかしツールでは「ぼかし方」「強さ」だけを出す。`mode`・`strength` の変更は `currentBlurStyle` に入り、選んだ要素ではぼかしだけが受け取る（`applyStyleTo`。図形と一緒に変えた透明度はぼかしに効かない）。スタイルの貼り付けも、ぼかしだけを選んでいれば `currentBlurStyle` に入る。
 
-### 5.6 ファイル操作（IPC）
+### 5.6 ブロック矢印と図形ボタン
+
+- データ：`blockArrow` 要素は箱（`x`・`y`・`width`・`height`）の中で右向きに描き、向きは `angle`（右 0・下 π/2・左 π・上 3π/2）。形は `blockArrowPoints`（`src/core/blockArrow.ts`、DOM なし）が頂点を返し、`render.ts` は rough.js の `polygon` で描く（角の丸めは無い）。両方向では矢じりをそれぞれ全長の半分までに縮め（`headLength`）、重ならない。矢じりどうしが真ん中で会うと、軸の無いひし形になる。読み込み（`parse`）で範囲外・壊れた比率は既定に、`double` が真偽値でなければ `false` にする。
+- 当たり判定：輪郭の多角形で、塗りがあれば内側（`insidePolygon`）、無ければ輪郭の近く。消しゴムも同じ。`isBindable` で、矢印・直線は**箱**の縁につながる（`gauge` は四角と同じ）。大きさの変更・まとめての拡大縮小・回転・移動は箱の四角と同じで、比率はそのまま。
+- 描く：図形ボタンでブロック矢印を選び、押す〜離すは `draw` 操作。`createBlockArrow(x, y, currentStyle, currentBlockArrowStyle)` から始め、動かすたびに `blockArrowFromDrag` で、ドラッグの縦横の大きいほうを長さ・向きにし、もう一方を太さにして、箱の中心をドラッグの中心に、角度を向きにする（尾が押した所、先が離した所）。離したときに `blockArrowIsClick`（3 画面 px 未満が縦横とも）なら何も足さない。
+- 黄色い操作点：ブロック矢印を1つだけ選ぶと（`editor.selectedBlockArrow()`）、`drawScene` の `shapeHandles` に `blockArrowHandlesAt(el, zoom)` を渡して描く。矢じりの操作点は軸の上の縁と（先の）矢じりの付け根の角、軸の操作点は軸の上の縁の真ん中。どちらも枠から 16 画面 px 内側に収める（`HANDLE_INSET`）ので、枠の8つの操作点・回転の操作点と重ならない。押した所が操作点から 7 画面 px 以内（`pickBlockArrowHandle`、矢じりの方が先）なら、枠の操作点より先に `adjust` 操作になる。ドラッグの量を要素の向きに戻し（`dragBlockArrowHandle`）、矢じりは長さ方向、軸は太さ方向の動きで比率を変えて範囲に収める（両方向の矢じりは 0.5 まで）。離したときに変わっていれば `commit` で1手。
+- パネル：四角と同じ項目から「角」を除き、「向き」（`double`）を足す（`STYLE_SECTIONS.blockArrow`）。向きの変更は `currentBlockArrowStyle` に入り、選んだ要素ではブロック矢印だけが受け取る（`applyStyleTo`）。スタイルのコピーでも向きはブロック矢印だけに付く。
+- 図形ボタン：ツールバーの `#shape-button` は `state.lastShape` の絵（4つの `svg[data-shape]` のうち1つ）と名前・キーを出し、図形のツールのとき押された表示になる（`panel.ts` の `updateUi`）。押すと `setTool(lastShape)`。`#shape-menu-button`（▾）・ボタンの右クリック・長押しで `shapeMenu.ts` が一覧を開く（右クリックメニューと同じ `createContextMenu`。項目にボタンの絵の複製を付ける）。R・D・O（2・3・4）は今どおり `setTool` を呼び、`setTool` が図形のときに `lastShape` を変えて設定に保存する。
+
+### 5.7 ファイル操作（IPC）
 
 | チャネル | 方向 | 種類 | 内容 |
 |---|---|---|---|
@@ -345,7 +360,7 @@ sequenceDiagram
 | `menu` | Main → Renderer | send | メニューで選んだ操作を伝える |
 | `flush` / `flushed` | Main ⇄ Renderer | send | 閉じる前の保存の依頼と完了通知 |
 
-### 5.7 起動と終了
+### 5.8 起動と終了
 
 ```mermaid
 sequenceDiagram
@@ -383,11 +398,11 @@ sequenceDiagram
 | 種類 | 対象 | 方法 |
 |---|---|---|
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
-| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（181 件、`tests/*.test.ts` の19ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
+| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（233 件、`tests/*.test.ts` の21ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke.cjs` を「draw」「restore」の2段階でヘッドレス実行する。描いた内容が自動保存から戻るかなどを確かめる。1段階が 180 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 
-スモークテストは `window.__konaiDebug`（`state`、`history`、`images`、選択枠・端の丸の画面上の位置、つながる候補など）から状態を読み、選択は `__konaiDebug.select()` で変えます。
+スモークテストは `window.__konaiDebug`（`state`、`history`、`images`、選択枠・端の丸・ブロック矢印の黄色い操作点の画面上の位置、つながる候補など）から状態を読み、選択は `__konaiDebug.select()` で変えます。
 
 ## 8. 課題と制約
 

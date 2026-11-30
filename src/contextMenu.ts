@@ -1,7 +1,7 @@
 // The right-click menu: an in-page panel that opens at the pointer and runs one item.
 
 /**
- * `items` passed to open() are { id, label, keys, enabled, run, tip? } or 'separator'.
+ * `items` passed to open() are { id, label, keys, enabled, run, tip?, icon? } or 'separator'.
  * While the menu is open it takes every key, and a press outside closes it without doing anything else.
  */
 export interface MenuItem {
@@ -12,6 +12,8 @@ export interface MenuItem {
   run: () => void;
   /** Shown as the page's tooltip over the item. */
   tip?: string;
+  /** A picture shown before the label (a copy of it is put in the menu). */
+  icon?: Element;
 }
 export type MenuEntry = MenuItem | 'separator';
 
@@ -103,6 +105,7 @@ export function createContextMenu(root: HTMLElement, { onClose }: { onClose?: ()
       label.textContent = item.label;
       const kbd = document.createElement('kbd');
       kbd.textContent = item.keys;
+      if (item.icon) btn.append(item.icon.cloneNode(true));
       btn.append(label, kbd);
       if (!item.enabled) btn.setAttribute('aria-disabled', 'true');
       if (item.tip) btn.dataset.tip = item.tip;

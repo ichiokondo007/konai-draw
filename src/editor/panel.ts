@@ -5,12 +5,15 @@ import { keepTurnedCorner } from '../core/rotate.ts';
 import { applyStyleTo } from '../core/clipboard.ts';
 import { NOTE_COLORS, fitNote, readNoteStyle } from '../core/wrap.ts';
 import { readBlurStyle } from '../core/blur.ts';
+import { readBlockArrowStyle } from '../core/blockArrow.ts';
+import { isShapeTool } from '../core/tools.ts';
+import type { ShapeTool } from '../core/tools.ts';
 import type { DrawElement, ElementStyle, ElementType, StyleProp, StylePatch } from '../core/types.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
 
 export const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
-const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || STYLE_KEYS.some((k) => k === v);
+const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || STYLE_KEYS.some((k) => k === v);
 /** The fields only a blur has: its way and its strength. */
 const isBlurProp = (prop: StyleProp): prop is 'mode' | 'strength' => prop === 'mode' || prop === 'strength';
 
@@ -25,6 +28,14 @@ const COLOR_NAMES: Partial<Record<string, string>> = {
   '#1e1e1e': '黒', '#e03131': '赤', '#2f9e44': '緑', '#1971c2': '青', '#f08c00': 'オレンジ',
   transparent: 'なし', '#ffc9c9': 'うすい赤', '#b2f2bb': 'うすい緑', '#a5d8ff': 'うすい青', '#ffec99': 'うすい黄',
 };
+/** What the shapes button says for each shape: its name, and its keys. */
+const SHAPE_NAMES: Readonly<Record<ShapeTool, { name: string; keys: string; number: string }>> = {
+  rectangle: { name: '四角', keys: 'R または 2', number: '2' },
+  diamond: { name: 'ひし形', keys: 'D または 3', number: '3' },
+  ellipse: { name: '楕円', keys: 'O または 4', number: '4' },
+  blockArrow: { name: 'ブロック矢印', keys: '', number: '' },
+};
+
 /** The paper colours by name (two are shape colours too, named differently there). */
 const NOTE_COLOR_NAMES: Partial<Record<string, string>> = {
   '#ffd43b': '黄', '#fcc2d7': 'ピンク', '#b2f2bb': '緑', '#a5d8ff': '水色', '#ffd8a8': 'オレンジ',
@@ -81,7 +92,9 @@ export function installPanel(editor: Editor): void {
     const tool = state.tool;
     if (tool === 'note') return { types: ['note'], style: state.currentNoteStyle };
     if (tool === 'blur') return { types: ['blur'], style: state.currentBlurStyle };
-    if (tool !== 'selection' && tool !== 'hand' && tool !== 'eraser' && STYLE_SECTIONS[tool]) return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
+    if (tool !== 'selection' && tool !== 'hand' && tool !== 'eraser' && STYLE_SECTIONS[tool]) {
+      return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont, ...state.currentBlockArrowStyle } };
+    }
     return null;
   }
 
@@ -100,6 +113,7 @@ export function installPanel(editor: Editor): void {
       btn.setAttribute('aria-pressed', String(btn.dataset.tool === state.tool));
     }
     $('tool-lock').setAttribute('aria-pressed', String(state.toolLocked));
+    updateShapeButton();
     $<HTMLButtonElement>('undo').disabled = !history.canUndo();
     $<HTMLButtonElement>('redo').disabled = !history.canRedo();
     $('zoom-reset').textContent = `${Math.round(state.view.zoom * 100)}%`;
@@ -128,6 +142,18 @@ export function installPanel(editor: Editor): void {
       }
     }
     $<HTMLInputElement>('opacity').value = String(context.style.opacity);
+  }
+
+  /** The shapes button: pressed while a shape is the tool, showing the last shape picked, named in its tip. */
+  function updateShapeButton() {
+    const button = $('shape-button');
+    const shape = state.lastShape;
+    button.setAttribute('aria-pressed', String(isShapeTool(state.tool)));
+    for (const icon of button.querySelectorAll('svg[data-shape]')) icon.classList.toggle('shown', icon.getAttribute('data-shape') === shape);
+    const { name, keys, number } = SHAPE_NAMES[shape];
+    button.dataset.tip = keys ? `${name} — ${keys}` : name;
+    button.setAttribute('aria-label', name);
+    child(button, 'kbd').textContent = number;
   }
 
   /** Change the font of the selected texts and notes (other elements have none) and of the next text, or the next note. */
@@ -165,17 +191,20 @@ export function installPanel(editor: Editor): void {
       return;
     }
     const patch: StylePatch = { [prop]: value };
-    // A blur's way or strength: the next blur's. Only notes: the next note's style. Shapes, or notes with shapes: the shapes' next style.
+    // A blur's way or strength: the next blur's. A block arrow's direction: the next block arrow's. Only notes:
+    // the next note's style. Shapes, or notes with shapes: the shapes' next style.
     const blurProp = isBlurProp(prop);
+    const direction = prop === 'double';
     if (blurProp) state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...patch }, state.currentBlurStyle);
+    else if (direction) state.currentBlockArrowStyle = readBlockArrowStyle({ ...state.currentBlockArrowStyle, ...patch }, state.currentBlockArrowStyle);
     else if (forNotes()) state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...patch }, state.currentNoteStyle);
     else state.currentStyle = { ...state.currentStyle, [prop]: value };
     editor.savePrefs();
     if (state.selectedIds.size) {
       // Notes and blurs take only the fields they have (a note's fill is always solid, a blur is never
-      // see-through; see applyStyleTo); a blur's way and strength go to blurs only.
+      // see-through; see applyStyleTo); a blur's way and strength go to blurs only, a direction to block arrows only.
       const styled = (el: DrawElement): DrawElement => {
-        if (el.type === 'note' || el.type === 'blur') return applyStyleTo(el, patch);
+        if (el.type === 'note' || el.type === 'blur' || direction) return applyStyleTo(el, patch);
         return blurProp ? el : { ...el, [prop]: value };
       };
       editor.setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? styled(el) : el)));
