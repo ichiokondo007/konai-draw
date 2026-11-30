@@ -131,7 +131,31 @@ app.whenReady().then(async () => {
     check('pasted screenshot becomes an image at natural size', img.type === 'image' && img.width === 120 && img.height === 60, `${img.type} ${img.width}x${img.height}`);
     check('image data is in the store', await js(`Object.keys(window.__konaiDebug.images.files()).length === 1`));
     await key('Escape');
-    // A rectangle and an ellipse joined by an arrow, for the restore step: connections come back from the autosave.
+    // The toolbar: 46px buttons with 24px icons, 38px / 20px in a window under 760px wide.
+    const toolbarSize = () => js(`(() => { const b = document.querySelector('#toolbar [data-tool=selection]').getBoundingClientRect(), s = document.querySelector('#toolbar [data-tool=selection] svg').getBoundingClientRect(); return [b.width, b.height, s.width]; })()`);
+    const big = await toolbarSize();
+    check('toolbar buttons are 46px with 24px icons', big[0] === 46 && big[1] === 46 && big[2] === 24, JSON.stringify(big));
+    const [winW, winH] = win.getContentSize();
+    win.setContentSize(700, winH); await sleep(300);
+    const small = await toolbarSize();
+    check('a narrow window keeps 38px buttons with 20px icons', small[0] === 38 && small[2] === 20, JSON.stringify(small));
+    win.setContentSize(winW, winH); await sleep(300);
+    check('the toolbar has lock, hand and … buttons at its ends', await js(`(() => { const b = [...document.querySelectorAll('#toolbar button')]; return b[0].id === 'tool-lock' && b[1].dataset.tool === 'hand' && b.at(-1).id === 'more-button'; })()`));
+    // Tool lock: off, a shape hands back to the selection tool; on (Q), the same tool keeps drawing.
+    const toolNow = () => js(`window.__konaiDebug.state.tool`);
+    const nLock = (await els()).length;
+    await key('r'); await drag([[260, 90], [290, 110], [320, 130]]);
+    check('without the lock a shape hands back to the selection tool', await toolNow() === 'selection');
+    await key('q');
+    check('Q turns the tool lock on and its button shows it', await js(`window.__konaiDebug.state.toolLocked === true && document.getElementById('tool-lock').getAttribute('aria-pressed') === 'true'`));
+    await key('r'); await drag([[360, 90], [390, 110], [420, 130]]); await drag([[460, 90], [490, 110], [520, 130]]);
+    check('with the lock on two rectangles are drawn in a row', (await els()).length === nLock + 3 && (await els()).slice(-2).every((e) => e.type === 'rectangle') && await toolNow() === 'rectangle' && await js(`window.__konaiDebug.state.selectedIds.size`) === 0, `${(await els()).length - nLock} ${await toolNow()}`);
+    await typeText(600, 100, 'lock');
+    check('with the lock on the text tool stays after a text', (await els()).at(-1).type === 'text' && await toolNow() === 'text');
+    await key('Escape');
+    for (let i = 0; i < 4; i++) await key('z', ['control']);
+    check('the lock checks leave the drawing as it was', (await els()).length === nLock);
+    // The lock stays on through the close; the restore step checks it came back.
     await key('r'); await drag([[1000, 220], [1040, 250], [1080, 280]]);
     await key('o'); await drag([[1140, 220], [1180, 250], [1220, 280]]);
     await key('a'); await drag([[1040, 250], [1110, 250], [1180, 250]]);
@@ -160,6 +184,33 @@ app.whenReady().then(async () => {
   const restored = list.find((e) => e.type === 'image');
   await sleep(300);
   check('image and its data come back after restart', !!restored && await js(`window.__konaiDebug.images.get(${JSON.stringify(restored?.fileId)}) instanceof HTMLImageElement`));
+  // The tool lock came back from the preferences; Q turns it off again and that is saved too.
+  const prefsFile = () => JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8'));
+  check('the tool lock is still on after a restart', await js(`window.__konaiDebug.state.toolLocked === true && document.getElementById('tool-lock').getAttribute('aria-pressed') === 'true'`) && prefsFile().toolLocked === true);
+  await key('q'); await sleep(300);
+  check('Q turns the lock off and saves it', await js(`window.__konaiDebug.state.toolLocked === false`) && prefsFile().toolLocked === false);
+  // The hand tool: a left drag moves the view like Space+drag and never touches the elements.
+  {
+    const before = JSON.stringify(await els());
+    const hv = await view();
+    const kr = list.find((e) => e.type === 'rectangle' && e.x === 1000);
+    const at = [(kr.x + kr.width / 2 + hv.scrollX) * hv.zoom, (kr.y + kr.height / 2 + hv.scrollY) * hv.zoom];
+    await key('h');
+    check('H picks the hand tool with a grab cursor', await js(`window.__konaiDebug.state.tool`) === 'hand' && await js(`getComputedStyle(document.getElementById('canvas')).cursor`) === 'grab' && await js(`document.querySelector('[data-tool=hand]').getAttribute('aria-pressed') === 'true'`));
+    await drag([at, [at[0] - 80, at[1] - 40], [at[0] - 150, at[1] - 80]]);
+    const hv2 = await view();
+    check('a hand drag moves the view by the drag', near1((hv2.scrollX - hv.scrollX) * hv.zoom, -150) && near1((hv2.scrollY - hv.scrollY) * hv.zoom, -80), `${hv2.scrollX - hv.scrollX},${hv2.scrollY - hv.scrollY}`);
+    check('a hand drag selects, moves and erases nothing', JSON.stringify(await els()) === before && await js(`window.__konaiDebug.state.selectedIds.size`) === 0 && await js(`window.__konaiDebug.state.tool`) === 'hand');
+    await drag([[at[0] - 150, at[1] - 80], [at[0] - 70, at[1] - 40], at]);
+    check('dragging back puts the view back', near1((await view()).scrollX, hv.scrollX) && near1((await view()).scrollY, hv.scrollY));
+    await key('v');
+  }
+  // Q and H typed into a text are letters, not the lock or the hand.
+  await key('t'); await clickAt(600, 700); await sleep(150);
+  await key('q'); await key('h');
+  check('Q and H while typing go into the text', await js(`document.getElementById('text-editor').value`) === 'qh' && await js(`window.__konaiDebug.state.tool`) === 'text' && await js(`window.__konaiDebug.state.toolLocked`) === false);
+  await js(`(() => { const t = document.getElementById('text-editor'); t.value = ''; t.dispatchEvent(new Event('input')); })()`);
+  await key('Escape'); await key('v');
   const autosaveText = fs.readFileSync(path.join(profile, 'autosave.konai'), 'utf8');
   const imageDir = path.join(profile, 'autosave-images');
   check('autosave keeps picture data out of the drawing file', !autosaveText.includes('base64,') && fs.existsSync(imageDir) && fs.readdirSync(imageDir).length === 1);
@@ -281,6 +332,27 @@ app.whenReady().then(async () => {
   const added = (await els()).slice(n0);
   check('menu insert places the picked picture', added.length === 1 && added[0].type === 'image' && added[0].width === 30, `${added.length} added`);
   check('menu insert names pictures over 20MB', (await js(`document.getElementById('toast').textContent`)).includes('big.png'));
+  // The "…" menu at the right end of the toolbar: insert a picture; the two later items do nothing yet.
+  {
+    const centreOf = (sel) => js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const moreOpen = () => js(`!document.getElementById('more-menu').hidden`);
+    const moreAt = await centreOf('#more-button');
+    await clickAt(...moreAt);
+    check('the … button opens its menu with three items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill');
+    check('the two later items are grey with a tooltip', await js(`['toShapes', 'fill'].every((id) => { const b = document.querySelector('#more-menu [data-item=' + id + ']'); return b.getAttribute('aria-disabled') === 'true' && b.dataset.tip === '次のフェーズで追加します'; })`));
+    const snapshot = JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]);
+    await clickAt(...(await centreOf('#more-menu [data-item=toShapes]')));
+    await clickAt(...(await centreOf('#more-menu [data-item=fill]')));
+    check('pressing a grey item changes nothing', JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]) === snapshot && await moreOpen());
+    await key('Escape');
+    check('Escape closes the … menu', !(await moreOpen()));
+    nextOpen = { canceled: false, filePaths: [iconPath] };
+    const nMore = (await els()).length;
+    await clickAt(...moreAt);
+    await clickAt(...(await centreOf('#more-menu [data-item=insertImage]'))); await sleep(800);
+    const fromMore = (await els()).slice(nMore);
+    check('the … menu inserts a picture', fromMore.length === 1 && fromMore[0].type === 'image' && fromMore[0].width === 30 && !(await moreOpen()), `${fromMore.length} added`);
+  }
   const konaiPath = path.join(profile, 'pic.konai'), pngPath = path.join(profile, 'out.png');
   fs.writeFileSync(konaiPath, await js(`(() => { const d = JSON.parse(window.__konaiDebug.sceneText()); return JSON.stringify({ ...d, elements: d.elements.filter((e) => e.id === ${JSON.stringify(added[0]?.id)}) }); })()`));
   nextOpen = { canceled: false, filePaths: [konaiPath] };
