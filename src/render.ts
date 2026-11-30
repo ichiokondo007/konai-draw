@@ -5,7 +5,8 @@ import { centerOf, normalizeAngle, rotatePoint } from './core/rotate.ts';
 import { cssFont, DEFAULT_FONT } from './core/fonts.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
-import type { Box, DrawElement, FreedrawElement, ImageElement, LinearElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
+import type { Box, DrawElement, FreedrawElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
+import { NOTE_PADDING, noteLines } from './core/wrap.ts';
 import type { ImageSource } from './imageStore.ts';
 
 /** The frame drawn round the selection: a box turned by `angle` round its centre. */
@@ -153,6 +154,26 @@ function drawText(ctx: CanvasRenderingContext2D, el: TextElement) {
   ctx.restore();
 }
 
+// NOTE(sticky notes): a plain stand-in until the note's own drawing (rough paper, shadow, date) lands.
+function drawNote(ctx: CanvasRenderingContext2D, el: NoteElement) {
+  ctx.save();
+  ctx.fillStyle = el.backgroundColor;
+  ctx.fillRect(el.x, el.y, el.width, el.height);
+  ctx.font = fontFor(el.fontSize, el.fontFamily);
+  ctx.fillStyle = el.strokeColor;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  const lineHeight = el.fontSize * LINE_HEIGHT;
+  const measure = (line: string, fontSize: number, fontId: string) => {
+    ctx.font = fontFor(fontSize, fontId);
+    return ctx.measureText(line).width;
+  };
+  noteLines(el, measure).forEach((line, i) => {
+    ctx.fillText(line, el.x + NOTE_PADDING, el.y + NOTE_PADDING + i * lineHeight + lineHeight / 2);
+  });
+  ctx.restore();
+}
+
 function drawImage(ctx: CanvasRenderingContext2D, el: ImageElement, images: ImageSource | undefined) {
   const img = images ? images.get(el.fileId) : 'missing';
   if (img === 'loading') return;
@@ -190,6 +211,8 @@ export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: 
     drawFreedraw(ctx, el);
   } else if (el.type === 'text') {
     drawText(ctx, el);
+  } else if (el.type === 'note') {
+    drawNote(ctx, el);
   } else {
     let drawables = cache.get(el);
     if (!drawables) {

@@ -6,6 +6,7 @@ import {
   endPoints, bindingOf, moveEnd, bindEnd, unbindUnmoved,
 } from '../src/core/bindings.ts';
 import { parse, serialize, DEFAULT_APP_STATE } from '../src/core/scene.ts';
+import { createNote } from '../src/core/wrap.ts';
 import type { DrawElement, LinearElement, Point, ShapeElement, ShapeType } from '../src/core/types.ts';
 
 const near = (a: number, b: number, eps = 1e-6) => Math.abs(a - b) < eps;
@@ -35,12 +36,30 @@ test('createElement gives lines and arrows two empty ends', () => {
   }
 });
 
-test('isBindable: rectangles, diamonds, ellipses and pictures only', () => {
+test('isBindable: rectangles, diamonds, ellipses, pictures and notes only', () => {
   const kinds: DrawElement[] = [
     createElement('rectangle', 0, 0), createElement('diamond', 0, 0), createElement('ellipse', 0, 0), createImageElement('f', 0, 0, 1, 1),
+    createNote(0, 0, {}, 0),
     createElement('line', 0, 0), createElement('arrow', 0, 0), createElement('freedraw', 0, 0), createElement('text', 0, 0),
   ];
-  assert.deepEqual(kinds.map(isBindable), [true, true, true, true, false, false, false, false]);
+  assert.deepEqual(kinds.map(isBindable), [true, true, true, true, true, false, false, false, false]);
+});
+
+test('notes bind like rectangles: anywhere inside a small one, near the outline of a bigger one, and arrows follow them', () => {
+  const small = { ...createNote(0, 0, {}, 0), id: 'small', width: 150, height: 150, minHeight: 150 };
+  assert.equal(bindableAt([small], [75, 75], 8), small);
+  assert.equal(bindableAt([small], [155, 75], 8), small);
+  // A default note (200 square) is above SMALL_TARGET: only near its outline.
+  const n = { ...createNote(0, 0, {}, 0), id: 'n' };
+  assert.ok(Math.min(n.width, n.height) > SMALL_TARGET);
+  assert.equal(bindableAt([n], [100, 100], 8), null);
+  assert.equal(bindableAt([n], [196, 100], 8), n);
+  assert.equal(bindableAt([n], [205, 100], 8), n);
+  nearPoint(edgePoint(n, [400, 100], BIND_GAP), [200 + BIND_GAP, 100]);
+  // The note grows downward: an arrow bound to it follows.
+  const a = arrow('a', [[100, 300], [100, 400]], { startBinding: bind('n') });
+  const [, moved] = updateBoundArrows([{ ...n, height: 260 }, a]);
+  nearPoint(absPoints(moved)[0], [100, 260 + BIND_GAP]);
 });
 
 test('bindableAt: inside a transparent shape, and a little outside its edge', () => {
