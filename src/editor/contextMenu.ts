@@ -3,6 +3,7 @@ import { isImageMime } from '../core/images.ts';
 import { topElementAt } from '../core/hit.ts';
 import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from '../core/order.ts';
 import { readClipboard } from '../core/clipboard.ts';
+import { selectionFrame, insideFrame } from '../core/rotate.ts';
 import { createContextMenu } from '../contextMenu.ts';
 import type { MenuEntry, MenuItem } from '../contextMenu.ts';
 import type { DrawElement, Point } from '../core/types.ts';
@@ -33,11 +34,21 @@ export function installContextMenu(editor: Editor): void {
   const copySelected = () => api?.editCommand('copy');
   const cutSelected = () => api?.editCommand('cut');
 
-  /** Items for the menu opened on `hit` (or on empty canvas) at scene point `at`. */
-  function menuItems(hit: DrawElement | null, at: Point, pastable: boolean): MenuEntry[] {
+  /** True when scene point `at` is inside the frame drawn round the selection (a lone line shows no frame). */
+  function inSelectionFrame(at: Point) {
+    if (editor.selectedLine()) return false;
+    const frame = selectionFrame(editor.selected());
+    return !!frame && insideFrame(frame, at);
+  }
+
+  /**
+   * Items for the menu opened at scene point `at`: on `hit` or inside the selection frame (`onSelection`)
+   * the selection's menu, else the empty canvas's.
+   */
+  function menuItems(hit: DrawElement | null, onSelection: boolean, at: Point, pastable: boolean): MenuEntry[] {
     const item = (id: string, label: string, keys: string, enabled: boolean, run: () => void): MenuItem => ({ id, label, keys, enabled, run });
     const paste = item('paste', '貼り付け', 'Ctrl+V', pastable, () => editor.pasteAt(at));
-    if (!hit) return [paste, item('selectAll', 'すべて選択', 'Ctrl+A', state.elements.length > 0, editor.selectAll)];
+    if (!hit && !onSelection) return [paste, item('selectAll', 'すべて選択', 'Ctrl+A', state.elements.length > 0, editor.selectAll)];
     const up = canRaise(state.elements, state.selectedIds), down = canLower(state.elements, state.selectedIds);
     return [
       item('cut', '切り取り', 'Ctrl+X', true, cutSelected),
@@ -53,6 +64,9 @@ export function installContextMenu(editor: Editor): void {
       'separator',
       item('copyStyle', 'スタイルをコピー', 'Ctrl+Alt+C', true, () => editor.copyStyle(hit)),
       item('pasteStyle', 'スタイルを貼り付け', 'Ctrl+Alt+V', !!state.copiedStyle, editor.pasteStyle),
+      'separator',
+      item('copyPng', 'PNG としてコピー', '', true, () => { editor.copySelectionPng(); }),
+      item('savePng', 'PNG として保存…', '', true, () => { editor.saveSelectionPng(); }),
     ];
   }
 
@@ -64,15 +78,18 @@ export function installContextMenu(editor: Editor): void {
     const at = editor.scenePoint(e);
     // The hand tool never picks an element: its menu is the empty canvas's.
     const hit = state.tool === 'hand' ? null : topElementAt(state.elements, at[0], at[1], 6 / state.view.zoom);
-    // A shape outside the selection becomes the selection; inside it, the whole selection stays.
-    if (!hit) editor.select([]);
-    else if (!state.selectedIds.has(hit.id)) editor.select([hit.id]);
+    // A shape outside the selection becomes the selection; on a selected one, or on empty space inside the
+    // selection's frame, the whole selection stays.
+    const onSelection = !hit && state.tool !== 'hand' && inSelectionFrame(at);
+    if (hit) {
+      if (!state.selectedIds.has(hit.id)) editor.select([hit.id]);
+    } else if (!onSelection) editor.select([]);
     editor.updateUi();
     editor.requestDraw();
     const pastable = await canPaste();
     // Something happened while the clipboard was being checked: the user has moved on.
     if (request !== menuRequest || editor.editing || editor.action) return;
-    contextMenu.open(menuItems(hit, at, pastable), e.clientX, e.clientY);
+    contextMenu.open(menuItems(hit, onSelection, at, pastable), e.clientX, e.clientY);
   });
 
   for (const type of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(type, () => { menuRequest++; }, true);

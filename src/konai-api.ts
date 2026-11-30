@@ -44,8 +44,10 @@ export interface KonaiApi {
   openImages(): Promise<PickedImages | null>;
   /** Save to `path` when it is one the user chose before, else ask. Resolves to the path written, or null. */
   saveFile(text: string, path?: string | null): Promise<string | null>;
-  /** Resolves to the path written, or null. */
-  exportPng(dataUrl: string): Promise<string | null>;
+  /** Ask where to save the PNG, offering `name` (else 無題.png). Resolves to the path written, or null. */
+  exportPng(dataUrl: string, name?: string): Promise<string | null>;
+  /** Put the PNG on the system clipboard. Resolves to false when it could not. */
+  copyPng(dataUrl: string): Promise<boolean>;
   autosave(text: string): Promise<void>;
   /** Store one picture for the autosave; written once per fileId. */
   autosaveImage(fileId: string, entry: FileEntry): Promise<void>;

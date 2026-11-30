@@ -186,6 +186,10 @@ export interface Editor {
   openFile(): Promise<void>;
   saveFile(saveAs: boolean): Promise<void>;
   exportPng(): Promise<void>;
+  /** Put the selected elements on the clipboard as a PNG and say so. */
+  copySelectionPng(): Promise<void>;
+  /** Save the selected elements as a PNG, asking where. */
+  saveSelectionPng(): Promise<void>;
   /** images.ts */
   pasteAt(point: Point): void;
   insertImage(): Promise<void>;
@@ -414,6 +418,8 @@ export function createEditor(): Editor {
     openFile: notInstalled('openFile'),
     saveFile: notInstalled('saveFile'),
     exportPng: notInstalled('exportPng'),
+    copySelectionPng: notInstalled('copySelectionPng'),
+    saveSelectionPng: notInstalled('saveSelectionPng'),
     pasteAt: notInstalled('pasteAt'),
     insertImage: notInstalled('insertImage'),
   };

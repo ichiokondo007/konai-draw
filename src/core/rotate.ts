@@ -81,6 +81,13 @@ export function selectionFrame(selected: readonly DrawElement[]): { box: Box; an
   return { box, angle: 0 };
 }
 
+/** True when scene point `point` is on or inside `frame` (a selection frame, turned by its angle). */
+export function insideFrame(frame: { box: Box; angle: number }, point: readonly [number, number]): boolean {
+  const { box } = frame;
+  const [x, y] = rotatePoint(point, [box.x + box.width / 2, box.y + box.height / 2], -frame.angle);
+  return x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
+}
+
 /**
  * `after` (the same element with a new size) moved so its turned top-left corner stays where
  * `before` had it; the same object when the element is not turned.

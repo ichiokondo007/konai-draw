@@ -2,7 +2,7 @@
 // and checks the result. Run both steps with `npm run smoke`.
 //   KONAI_STEP=draw     draw one of everything, then close right after the last edit
 //   KONAI_STEP=restore  check the drawing came back, then exercise editing
-const { app, BrowserWindow, dialog, nativeImage } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -14,9 +14,10 @@ app.setPath('userData', profile);
 let asked = 0, msgResponse = 2;
 dialog.showMessageBox = async () => { asked++; return { response: msgResponse }; };
 // Open and save dialogs answer with whatever the test set up last, or Cancel.
-let nextOpen = null, nextSave = null;
+// The last save dialog's options are kept so a check can see the name it offered.
+let nextOpen = null, nextSave = null, lastSaveOptions = null;
 dialog.showOpenDialog = async () => nextOpen ?? { canceled: true, filePaths: [] };
-dialog.showSaveDialog = async () => nextSave ?? { canceled: true };
+dialog.showSaveDialog = async (...args) => { lastSaveOptions = args.at(-1); return nextSave ?? { canceled: true }; };
 require('../out/main.cjs');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -498,7 +499,7 @@ app.whenReady().then(async () => {
   const menuItems = () => js(`[...document.querySelectorAll('#context-menu [data-item]')].map((b) => b.dataset.item)`);
   const disabled = (id) => js(`document.querySelector('#context-menu [data-item=${id}]')?.getAttribute('aria-disabled') === 'true'`);
   const pick = async (id) => { await click(`#context-menu [data-item=${id}]`); await sleep(300); };
-  const OBJECT_ITEMS = 'cut,copy,paste,duplicate,delete,front,forward,backward,back,copyStyle,pasteStyle';
+  const OBJECT_ITEMS = 'cut,copy,paste,duplicate,delete,front,forward,backward,back,copyStyle,pasteStyle,copyPng,savePng';
   wc.send('menu', 'new'); await sleep(400);
   await js(`window.__konaiDebug.state.copiedStyle = null`);
   // P (red) then Q (black) side by side; Q is on top.
@@ -593,6 +594,70 @@ app.whenReady().then(async () => {
   const want = [700 / vp.zoom - vp.scrollX, 500 / vp.zoom - vp.scrollY];
   check('Ctrl+V after the view moved lands under the mouse', Math.abs(centre(pasted)[0] - want[0]) <= 1 && Math.abs(centre(pasted)[1] - want[1]) <= 1, `${centre(pasted)} want ${want}`);
   await key('z', ['control']);
+
+  // ---- the selection as PNG ----
+  {
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    // A and B side by side; C, not selected, lies over both and fills the gap between them.
+    await key('r'); await drag([[400, 200], [450, 230], [500, 260]]);
+    await key('r'); await drag([[600, 200], [650, 230], [700, 260]]);
+    await key('r'); await drag([[480, 215], [550, 230], [620, 245]]);
+    await key('Escape');
+    const [A, B, C] = await els();
+    await js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => (e.id === ${JSON.stringify(C.id)} ? { ...e, backgroundColor: '#1971c2', fillStyle: 'solid', opacity: 100 } : e)); })()`);
+    const bg = await js(`window.__konaiDebug.state.background`);
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    const rgbAt = (img, x, y) => { const { width } = img.getSize(); const b = img.toBitmap(); const i = (Math.round(y) * width + Math.round(x)) * 4; return [b[i + 2], b[i + 1], b[i]]; };
+    const same = (a, b) => a.every((v, i) => Math.abs(v - b[i]) <= 2);
+    const inked = (img) => { const b = img.toBitmap(), w = hex(bg); for (let i = 0; i < b.length; i += 4) if (!same([b[i + 2], b[i + 1], b[i]], w)) return true; return false; };
+    // The box of A and B, 10px padding, twice the size; C's middle (550, 230) is at (320, 80) in it.
+    const wantW = (B.x + B.width - A.x + 20) * 2, wantH = (A.height + 20) * 2;
+    const cAt = [(550 - A.x + 10) * 2, (230 - A.y + 10) * 2];
+    await sel(A.id, B.id);
+    await rightClick(550, 204);
+    check('right-click on empty space inside the selection frame keeps the selection and opens its menu', await menuOpen() && (await selIds()).length === 2 && (await menuItems()).join(',') === OBJECT_ITEMS, JSON.stringify([await selIds(), await menuItems()]));
+    check('the menu has a separator before the PNG items', await js(`(() => { const p = document.querySelector('#context-menu [data-item=copyPng]').previousElementSibling; return !!p && !p.dataset.item; })()`));
+    // Electron 45's clipboard is the async one: the PNG item is read back and decoded here, in the main process.
+    const readClipboardImage = async () => {
+      const item = (await clipboard.read()).find((it) => it.types.includes('image/png'));
+      return item ? nativeImage.createFromBuffer(Buffer.from(await (await item.getType('image/png')).arrayBuffer())) : nativeImage.createEmpty();
+    };
+    clipboard.clear();
+    await pick('copyPng'); await sleep(400);
+    const copied = await readClipboardImage();
+    check('copy as PNG puts the selection on the clipboard at its size', !copied.isEmpty() && copied.getSize().width === wantW && copied.getSize().height === wantH, `${JSON.stringify(copied.getSize())} want ${wantW}x${wantH}`);
+    check('the copied PNG leaves out the shape that was not selected', !copied.isEmpty() && same(rgbAt(copied, ...cAt), hex(bg)) && inked(copied), JSON.stringify(!copied.isEmpty() && rgbAt(copied, ...cAt)));
+    check('copying says so', await js(`(() => { const t = document.getElementById('toast'); return !t.hidden && t.textContent === 'PNG をコピーしました'; })()`));
+    check('copying keeps the selection', (await selIds()).length === 2);
+    const selPng = path.join(profile, 'selection.png');
+    nextSave = { canceled: false, filePath: selPng };
+    await rightClick(550, 204); await pick('savePng');
+    for (let i = 0; i < 100 && !fs.existsSync(selPng); i++) await sleep(50);
+    await sleep(200);
+    const saved = fs.existsSync(selPng) ? nativeImage.createFromPath(selPng) : null;
+    check('save as PNG offers 選択範囲.png', lastSaveOptions?.defaultPath === '選択範囲.png', String(lastSaveOptions?.defaultPath));
+    check('save as PNG writes the selection only', !!saved && !saved.isEmpty() && saved.getSize().width === wantW && saved.getSize().height === wantH && same(rgbAt(saved, ...cAt), hex(bg)), JSON.stringify(saved && saved.getSize()));
+    // The whole export still has everything, C included, and offers its old name.
+    const allPng = path.join(profile, 'all.png');
+    nextSave = { canceled: false, filePath: allPng };
+    wc.send('menu', 'exportPng');
+    for (let i = 0; i < 100 && !fs.existsSync(allPng); i++) await sleep(50);
+    await sleep(200);
+    const all = fs.existsSync(allPng) ? nativeImage.createFromPath(allPng) : null;
+    check('the whole export is unchanged and shows the unselected shape', !!all && !all.isEmpty() && lastSaveOptions?.defaultPath === '無題.png' && all.getSize().width === wantW && all.getSize().height === wantH && same(rgbAt(all, ...cAt), hex('#1971c2')), JSON.stringify(all && [all.getSize(), rgbAt(all, ...cAt)]));
+    // Outside the frame, empty canvas clears the selection as before.
+    await sel(A.id, B.id);
+    await rightClick(550, 300);
+    check('right-click outside the selection frame clears it', (await selIds()).length === 0 && (await menuItems()).join(',') === 'paste,selectAll', JSON.stringify([await selIds(), await menuItems()]));
+    await key('Escape');
+    // A copy that fails is reported, not thrown.
+    const write = clipboard.write;
+    clipboard.write = async () => { throw new Error('clipboard is busy'); };
+    await sel(A.id, B.id);
+    await rightClick(550, 204); await pick('copyPng'); await sleep(400);
+    clipboard.write = write;
+    check('a failed copy says so', await js(`document.getElementById('toast').textContent === 'PNG をコピーできませんでした'`), await js(`document.getElementById('toast').textContent`));
+  }
 
   // ---- rotation ----
   wc.send('menu', 'new'); await sleep(400);

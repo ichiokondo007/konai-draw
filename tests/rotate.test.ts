@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement, sizeFromDrag, addPoint, bounds } from '../src/core/elements.ts';
 import {
-  SNAP_STEP, rotatePoint, normalizeAngle, snapAngle, centerOf, outerBounds, unionOuterBounds, rotateElements, selectionFrame,
+  SNAP_STEP, rotatePoint, normalizeAngle, snapAngle, centerOf, outerBounds, unionOuterBounds, rotateElements, selectionFrame, insideFrame,
 } from '../src/core/rotate.ts';
 import type { DrawElement } from '../src/core/types.ts';
 
@@ -101,4 +101,25 @@ test('refitTexts can keep turned corners', async () => {
   const [r] = refitTexts([t], () => 150, keepTurnedCorner)!;
   const corner = (e: DrawElement) => rotatePoint([e.x, e.y], centerOf(e), e.angle);
   assert.ok(near(corner(r)[0], corner(t)[0]) && near(corner(r)[1], corner(t)[1]));
+});
+
+test('insideFrame: an upright frame holds its inside and edges, not what is beyond', () => {
+  const frame = { box: { x: 10, y: 20, width: 100, height: 40 }, angle: 0 };
+  assert.ok(insideFrame(frame, [60, 40]));
+  assert.ok(insideFrame(frame, [10, 20]) && insideFrame(frame, [110, 60]));
+  assert.ok(!insideFrame(frame, [9, 40]) && !insideFrame(frame, [60, 61]));
+});
+test('insideFrame follows a turned frame', () => {
+  // 100x20 around (50, 10), turned a quarter: it now runs from y = -40 to 60 and x = 40 to 60.
+  const frame = { box: { x: 0, y: 0, width: 100, height: 20 }, angle: Math.PI / 2 };
+  assert.ok(insideFrame(frame, [50, -35]) && insideFrame(frame, [55, 55]));
+  assert.ok(!insideFrame(frame, [5, 10]) && !insideFrame(frame, [95, 10]));
+});
+test('insideFrame on the frame of a turned selection', () => {
+  const r = rect({ angle: Math.PI / 4 });
+  const frame = selectionFrame([r]);
+  assert.ok(frame);
+  assert.ok(insideFrame(frame, centerOf(r)));
+  // The unturned corner (0, 0) is outside the turned rectangle.
+  assert.ok(!insideFrame(frame, [1, 1]));
 });
