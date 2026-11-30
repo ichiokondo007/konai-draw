@@ -82,7 +82,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 /* The lock shows its shackle shut while it is on. */
 #tool-lock .locked, #tool-lock[aria-pressed="true"] .unlocked { display: none; }
 #tool-lock[aria-pressed="true"] .locked { display: block; }
-/* Thirteen buttons at 46px leave too little room in a narrow window: back to 38px there. */
+/* Fourteen buttons at 46px leave too little room in a narrow window: back to 38px there. */
 @media (max-width: 759.98px) {
   #toolbar button { width: 38px; height: 38px; }
   #toolbar svg { width: 20px; height: 20px; }
@@ -121,7 +121,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   overflow-y: auto;
   padding: 12px;
 }
-#style-panel[hidden], #style-panel section[hidden] { display: none; }
+#style-panel[hidden], #style-panel section[hidden], #style-panel .row[hidden] { display: none; }
 #style-panel section + section { margin-top: 12px; }
 #style-panel h3 { margin: 0 0 5px; font-size: 11px; font-weight: 500; color: var(--muted); }
 #style-panel .row { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -166,6 +166,15 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   white-space: pre;
   transform-origin: 0 0;
   user-select: text;
+}
+/* A note's text wraps in the box as wrapText draws it: at spaces, after hyphens and between Japanese
+   characters, never before closing punctuation or small kana (strict) nor after opening brackets;
+   a word wider than the line split anywhere. */
+#text-editor.note {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  line-break: strict;
 }
 
 #hint {

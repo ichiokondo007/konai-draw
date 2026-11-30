@@ -53,6 +53,7 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6):
   switch (el.type) {
     case 'text':
     case 'image':
+    case 'note':
       return true;
     case 'line':
     case 'arrow':

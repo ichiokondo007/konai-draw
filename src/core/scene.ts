@@ -5,6 +5,7 @@ import { clampZoom } from './view.ts';
 import { isImageMime, pruneFiles } from './images.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
 import { unbindMissing } from './bindings.ts';
+import { NOTE_SIZE } from './wrap.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign } from './types.ts';
 
 export const FILE_TYPE = 'konai-draw';
@@ -119,6 +120,26 @@ function cleanElement(raw: unknown): DrawElement | null {
       fontSize: fontSize > 0 ? fontSize : DEFAULT_FONT_SIZE,
       textAlign: isOneOf(TEXT_ALIGNS, raw.textAlign) ? raw.textAlign : 'left',
       fontFamily: isFontId(raw.fontFamily) ? raw.fontFamily : DEFAULT_FONT,
+    };
+  }
+  if (type === 'note') {
+    // An unknown day stays unknown (0, no date shown) rather than becoming the time of reading.
+    const createdAt = num(raw.createdAt, 0);
+    const fontSize = num(raw.fontSize, 0);
+    const minHeight = num(raw.minHeight, 0);
+    const width = el.width > 0 ? el.width : NOTE_SIZE;
+    const height = el.height > 0 ? el.height : NOTE_SIZE;
+    return {
+      ...el,
+      type,
+      width,
+      height,
+      fillStyle: 'solid',
+      text: typeof raw.text === 'string' ? raw.text : '',
+      fontSize: fontSize > 0 ? fontSize : DEFAULT_FONT_SIZE,
+      fontFamily: isFontId(raw.fontFamily) ? raw.fontFamily : DEFAULT_FONT,
+      createdAt: createdAt > 0 ? createdAt : 0,
+      minHeight: minHeight > 0 ? minHeight : height,
     };
   }
   if (type === 'image') {

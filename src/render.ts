@@ -5,7 +5,8 @@ import { centerOf, normalizeAngle, rotatePoint } from './core/rotate.ts';
 import { cssFont, DEFAULT_FONT } from './core/fonts.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
-import type { Box, DrawElement, FreedrawElement, ImageElement, LinearElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
+import type { Box, DrawElement, FreedrawElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
+import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from './core/wrap.ts';
 import type { ImageSource } from './imageStore.ts';
 
 /** The frame drawn round the selection: a box turned by `angle` round its centre. */
@@ -34,6 +35,8 @@ export interface SceneOptions {
   dpr?: number;
   /** An element hidden while its text is edited. */
   skipId?: string | null;
+  /** A note whose text is being typed: drawn without its text, which the text box shows. */
+  bareId?: string | null;
   images?: ImageSource;
 }
 
@@ -66,8 +69,7 @@ function roughOptions(el: DrawElement): Options {
   return opts;
 }
 
-function roundedRectPath(x: number, y: number, w: number, h: number): string {
-  const r = Math.min(32, Math.min(w, h) * 0.25);
+function roundedRectPath(x: number, y: number, w: number, h: number, r: number = Math.min(32, Math.min(w, h) * 0.25)): string {
   return `M ${x + r} ${y} L ${x + w - r} ${y} Q ${x + w} ${y} ${x + w} ${y + r} L ${x + w} ${y + h - r} `
     + `Q ${x + w} ${y + h} ${x + w - r} ${y + h} L ${x + r} ${y + h} Q ${x} ${y + h} ${x} ${y + h - r} `
     + `L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} Z`;
@@ -153,6 +155,75 @@ function drawText(ctx: CanvasRenderingContext2D, el: TextElement) {
   ctx.restore();
 }
 
+/** A note's corner radius when its corners are round: smaller than a rectangle's, like paper. */
+const noteRadius = (w: number, h: number) => Math.min(10, Math.min(w, h) * 0.2);
+/** The paper's edge, a little darker than any paper, so a note shows on a background of its own colour. */
+const NOTE_EDGE = 'rgba(0, 0, 0, 0.2)';
+/** The shadow under a note, in scene units: how far down it falls and how soft it is. */
+const NOTE_SHADOW = { offsetY: 3, blur: 8, color: 'rgba(0, 0, 0, 0.22)' };
+
+/** The rough paper: filled solid in the paper colour, with the note's roughness and corners. */
+function noteDrawables(rc: RoughCanvas, el: NoteElement): Drawable[] {
+  const g = rc.generator;
+  const o: Options = {
+    seed: el.seed, roughness: el.roughness, stroke: NOTE_EDGE, strokeWidth: 1, fill: el.backgroundColor, fillStyle: 'solid', preserveVertices: true,
+  };
+  const { x, y, width: w, height: h } = el;
+  return [el.rounded ? g.path(roundedRectPath(x, y, w, h, noteRadius(w, h)), o) : g.rectangle(x, y, w, h, o)];
+}
+
+/** A note: a soft shadow, the rough paper, the wrapped text (unless `hideText`) and the day it was made, bottom right. */
+function drawNote(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: NoteElement, hideText: boolean) {
+  const { x, y, width: w, height: h } = el;
+  if (w < 1 || h < 1) return;
+  ctx.save();
+  // The shadow is cast by a plain shape just inside the paper. Canvas shadows are in device pixels,
+  // whatever the transform, so they are scaled by it to look the same at any zoom and in the export.
+  const m = ctx.getTransform();
+  const k = Math.hypot(m.a, m.b);
+  ctx.shadowColor = NOTE_SHADOW.color;
+  ctx.shadowBlur = NOTE_SHADOW.blur * k;
+  ctx.shadowOffsetY = NOTE_SHADOW.offsetY * k;
+  ctx.fillStyle = el.backgroundColor;
+  ctx.beginPath();
+  if (el.rounded) ctx.roundRect(x + 2, y + 2, w - 4, h - 4, noteRadius(w, h));
+  else ctx.rect(x + 2, y + 2, w - 4, h - 4);
+  ctx.fill();
+  ctx.restore();
+
+  let drawables = cache.get(el);
+  if (!drawables) {
+    drawables = noteDrawables(rc, el);
+    cache.set(el, drawables);
+  }
+  for (const d of drawables) rc.draw(d);
+
+  ctx.save();
+  ctx.fillStyle = el.strokeColor;
+  ctx.textBaseline = 'middle';
+  if (!hideText) {
+    ctx.textAlign = 'left';
+    const lineHeight = el.fontSize * LINE_HEIGHT;
+    const measure = (line: string, fontSize: number, fontId: string) => {
+      ctx.font = fontFor(fontSize, fontId);
+      return ctx.measureText(line).width;
+    };
+    const lines = noteLines(el, measure);
+    ctx.font = fontFor(el.fontSize, el.fontFamily);
+    lines.forEach((line, i) => {
+      ctx.fillText(line, x + NOTE_PADDING, y + NOTE_PADDING + i * lineHeight + lineHeight / 2);
+    });
+  }
+  const date = noteDate(el.createdAt);
+  if (date) {
+    ctx.globalAlpha *= 0.55;
+    ctx.font = fontFor(NOTE_DATE_SIZE, el.fontFamily);
+    ctx.textAlign = 'right';
+    ctx.fillText(date, x + w - NOTE_PADDING, y + h - NOTE_PADDING - NOTE_DATE_LINE / 2);
+  }
+  ctx.restore();
+}
+
 function drawImage(ctx: CanvasRenderingContext2D, el: ImageElement, images: ImageSource | undefined) {
   const img = images ? images.get(el.fileId) : 'missing';
   if (img === 'loading') return;
@@ -173,8 +244,11 @@ function drawImage(ctx: CanvasRenderingContext2D, el: ImageElement, images: Imag
   ctx.fillText('画像が見つかりません', el.x + el.width / 2, el.y + el.height / 2, el.width);
 }
 
-/** `images` resolves an image element's fileId: { get(fileId) → HTMLImageElement | 'loading' | 'missing' }. */
-export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: DrawElement, images?: ImageSource) {
+/**
+ * `images` resolves an image element's fileId: { get(fileId) → HTMLImageElement | 'loading' | 'missing' }.
+ * `hideText`: a note is drawn without its text (it is being typed).
+ */
+export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: DrawElement, images?: ImageSource, hideText = false) {
   ctx.save();
   ctx.globalAlpha = Math.max(0, Math.min(1, el.opacity / 100));
   const angle = normalizeAngle(el.angle);
@@ -190,6 +264,8 @@ export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: 
     drawFreedraw(ctx, el);
   } else if (el.type === 'text') {
     drawText(ctx, el);
+  } else if (el.type === 'note') {
+    drawNote(ctx, rc, el, hideText);
   } else {
     let drawables = cache.get(el);
     if (!drawables) {
@@ -315,7 +391,8 @@ function drawSelection(ctx: CanvasRenderingContext2D, view: View, selected: read
 /**
  * Draw everything. `opts`: background, selected (elements), selectionFrame ({ box, angle }), endHandles (a lone
  * line's end dots), bindTarget (the shape a line end would connect to), selectionBox
- * (rubber band, scene coordinates), dpr, skipId (element hidden while its text is edited), images.
+ * (rubber band, scene coordinates), dpr, skipId (element hidden while its text is edited), bareId (a note drawn
+ * without its text while it is typed), images.
  */
 export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elements: readonly DrawElement[], view: View, opts: SceneOptions = {}) {
   const dpr = opts.dpr ?? 1;
@@ -328,7 +405,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   const scale = view.zoom * dpr;
   ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
   for (const el of elements) {
-    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images);
+    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images, el.id === opts.bareId);
   }
 
   if (opts.bindTarget) drawBindTarget(ctx, view, opts.bindTarget, dpr);

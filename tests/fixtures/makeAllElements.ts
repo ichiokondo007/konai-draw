@@ -8,7 +8,8 @@ import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createElement, createImageElement } from '../../src/core/elements.ts';
 import { serialize } from '../../src/core/scene.ts';
-import type { AppState, Files, FreedrawElement, ImageElement, LinearElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import { createNote } from '../../src/core/wrap.ts';
+import type { AppState, Files, FreedrawElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -41,6 +42,8 @@ export interface FullElements {
   textZenKurenaido: Required<TextElement>;
   image: Required<ImageElement>;
   rotated: Required<ShapeElement>;
+  /** Taller than placed (minHeight), turned, not the default paper or font. */
+  note: Required<NoteElement>;
 }
 
 /** createElement draws ids and seeds from this; every element then gets a fixed id and seed anyway. */
@@ -103,6 +106,10 @@ export function fullElements(): FullElements {
       ...createElement('arrow', 78, 424, { strokeColor: '#495057', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),
       id: 'connector-1', seed: 113, width: 112, height: 0.5, points: [[0, 0], [112, 0.5]], endArrowhead: 'arrow',
       startBinding: { elementId: 'image-1' }, endBinding: { elementId: 'rotated-1' },
+    },
+    note: {
+      ...createNote(360, 400, { strokeColor: '#c2255c', backgroundColor: '#b2f2bb', fontFamily: 'zen-kurenaido', roughness: 2, rounded: false, opacity: 90 }, Date.UTC(2026, 10, 30, 3, 0), noRandom),
+      id: 'note-1', seed: 114, width: 180, height: 240, minHeight: 160, angle: -0.1, text: '付箋 note\nlong text', fontSize: 24,
     },
   };
 }

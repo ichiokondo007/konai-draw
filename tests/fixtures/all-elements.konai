@@ -329,6 +329,29 @@
       "endBinding": {
         "elementId": "rotated-1"
       }
+    },
+    {
+      "id": "note-1",
+      "type": "note",
+      "x": 360,
+      "y": 400,
+      "width": 180,
+      "height": 240,
+      "angle": -0.1,
+      "seed": 114,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#b2f2bb",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 2,
+      "rounded": false,
+      "opacity": 90,
+      "text": "付箋 note\nlong text",
+      "fontSize": 24,
+      "fontFamily": "zen-kurenaido",
+      "createdAt": 1796007600000,
+      "minHeight": 160
     }
   ],
   "appState": {

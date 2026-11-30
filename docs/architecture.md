@@ -106,7 +106,7 @@ flowchart LR
 | UI | `src/app.ts` | `out/app.js`（ES Module） | 入口。エディタを作り、各モジュールを決まった順に `install` し、起動処理（設定と自動保存の読み込み）をする。スモークテスト用の `window.__konaiDebug` を公開する |
 | UI | `src/editor/editor.ts` | `out/app.js` に含む | エディタオブジェクトの型と生成。状態、履歴、画像の置き場、進行中の操作・入力中の文字と、共通の操作（`commit`、`afterChange`、要素を変える唯一の口 `setElements`、選択を変える唯一の口 `select`、`setTool`、描画の依頼、タイトル、トースト、自動保存の予約、`sceneText`）。ほかのモジュールの操作（`updateUi`、`finishEditing`、`undo` など）の呼び出し口 |
 | UI | `src/editor/panel.ts` | `out/app.js` に含む | スタイルパネル（表示の更新、色・線・フォントの適用、色見本の生成） |
-| UI | `src/editor/text.ts` | `out/app.js` に含む | 文字の入力欄、フォントの読み込みと文字枠の測り直し |
+| UI | `src/editor/text.ts` | `out/app.js` に含む | 文字と付箋の入力欄、フォントの読み込みと文字枠・付箋の高さの測り直し |
 | UI | `src/editor/pointer.ts` | `out/app.js` に含む | ポインタ操作（描く・選ぶ・動かす・大きさ・回転・矢印の端の丸・消しゴム・パン・ホイール・ダブルクリック） |
 | UI | `src/editor/commands.ts` | `out/app.js` に含む | 元に戻す・やり直し、削除、複製、全選択、重なり順、スタイルのコピー・貼り付け、矢印キー、ズーム。ツールバー・ズーム・元に戻すのボタン |
 | UI | `src/editor/files.ts` | `out/app.js` に含む | 新規・開く・保存・PNG 書き出し・シーンの読み込み |
@@ -117,7 +117,7 @@ flowchart LR
 | UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
 | UI | `src/importImage.ts` | `out/app.js` に含む | 画像のバイト列を検査し、大きすぎれば縮め、内容から ID を付けて取り込む |
-| 描画 | `src/render.ts` | `out/app.js` に含む | シーン、選択枠、ハンドル、矢印の端の丸、つながる候補の枠の描画。アプリの状態は持たない |
+| 描画 | `src/render.ts` | `out/app.js` に含む | シーン（付箋の紙・影・折り返した文字・日付を含む）、選択枠、ハンドル、矢印の端の丸、つながる候補の枠の描画。アプリの状態は持たない |
 | コア | `src/core/types.ts` | —（型だけ） | 要素（`type` で見分ける共用体）、スタイル、ファイル、`appState`、表示変換の型 |
 | コア | `src/core/elements.ts` | `out/app.js` に含む | 要素モデル（生成、ドラッグでのサイズ決定、外接矩形、文字の配置） |
 | コア | `src/core/hit.ts` | `out/app.js` に含む | 当たり判定、範囲選択、ハンドル、移動、リサイズ |
@@ -129,6 +129,7 @@ flowchart LR
 | コア | `src/core/view.ts` | `out/app.js` に含む | 表示変換（ズーム、スクロール、座標変換） |
 | コア | `src/core/images.ts` | `out/app.js` に含む | 画像の種類、大きさ、配置、内容からの ID |
 | コア | `src/core/clipboard.ts` | `out/app.js` に含む | コピーした図形のクリップボード用テキスト、スタイルのコピー |
+| コア | `src/core/wrap.ts` | `out/app.js` に含む | 文字を幅で折り返す `wrapText`（測る関数は外から渡す）と、付箋（作成、高さ、日付、置く・大きさを変える・測り直す、複製の日付、次のスタイルの検査） |
 | コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧と CSS のフォント指定 |
 | コア | `src/core/cursors.ts` | `out/app.js` に含む | ツールごとのキャンバスのカーソル |
 | コア | `src/core/tooltip.ts` | `out/app.js` に含む | ページ内ツールチップの置き場所 |
@@ -161,7 +162,7 @@ flowchart TD
   main[main/main.ts] --> api
 ```
 
-`core/` の中では、`hit`・`rotate` が `elements` を、`scene` が `elements`・`view`・`images`・`fonts` を、`clipboard` が `elements`・`rotate`・`hit`・`scene`・`images` を使います。型はどれも `core/types.ts` から読みます。
+`core/` の中では、`hit`・`rotate` が `elements` を、`scene` が `elements`・`view`・`images`・`fonts` を、`clipboard` が `elements`・`rotate`・`hit`・`scene`・`images`・`wrap` を、`wrap` が `elements`・`fonts`・`rotate` を使います（`scene` も `wrap` を使います）。型はどれも `core/types.ts` から読みます。
 
 依存の向きのルールは次のとおりです。
 
@@ -177,7 +178,7 @@ flowchart TD
 
 ### 4.1 要素
 
-要素の型は `rectangle`、`diamond`、`ellipse`、`line`、`arrow`、`freedraw`、`text`、`image` の8種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
+要素の型は `rectangle`、`diamond`、`ellipse`、`line`、`arrow`、`freedraw`、`text`、`image`、`note`（付箋）の9種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
 
 | 区分 | 主なフィールド |
 |---|---|
@@ -187,6 +188,7 @@ flowchart TD
 | 線・矢印のつながり | `startBinding`、`endBinding`（`{ elementId }` か `null`）。最初の点・最後の点がつながっている図形 |
 | 文字 | `text`、`fontSize`、`textAlign`、`fontFamily`（`yusei-magic` / `yomogi` / `zen-kurenaido`） |
 | 画像 | `fileId`（ファイルの `files` のキー） |
+| 付箋 | `text`、`fontSize`、`fontFamily`、`createdAt`（作った時刻のミリ秒。0 は不明で日付を出さない）、`minHeight`（置いた・手で大きさを変えたときの高さ）。文字の色は `strokeColor`、紙の色は `backgroundColor`、塗りは常にベタ |
 
 - `seed` は rough.js の揺れを決める乱数の種です。同じ値なら何度描いても同じ線になります。
 - 要素は**書き換えず、新しいオブジェクトに置き換えます**。描画キャッシュ（`WeakMap`）はこの前提で動きます。
@@ -194,7 +196,7 @@ flowchart TD
 #### つながり（接続線）
 
 - つながりは**線・矢印の側だけ**が持ちます（`startBinding` / `endBinding`）。図形の側には何も持たないので、複製・削除・undo で2か所をそろえる必要がありません。「この図形につながる矢印」はその都度全体から探します。
-- つなげる相手は四角・ひし形・楕円・画像です（`isBindable`）。両端が同じ図形につながることはありません。
+- つなげる相手は四角・ひし形・楕円・画像・付箋です（`isBindable`）。両端が同じ図形につながることはありません。
 - `src/core/bindings.ts`（DOM なし）の関数：
   - `bindableAt(elements, point, tolerance)`：その点が縁から `tolerance` 以内（内側・外側とも）にある図形のうち、いちばん小さいもの（大きな枠の中の機器につながるように）。短い辺が `SMALL_TARGET`（160）以下の小さな図形は、内側のどこでも対象にする。スクリーンショットや大きな枠は縁の近くだけなので、中を指す注釈の矢印がつながらない。エディタは `BIND_TOLERANCE / zoom` を渡し、Alt を押しているときは何も返さない。
   - `edgePoint(target, toward, gap)`：`toward` から図形の中心へ向かう線と輪郭（回転を考える）の交点を、`BIND_GAP` だけ外へ。`toward` が図形の内側なら `null`（その端は動かさない）。
@@ -216,6 +218,7 @@ flowchart TD
 | `background` | キャンバスの背景色 |
 | `currentStyle` | 次に描く図形のスタイル |
 | `currentFont` | 次に書く文字のフォント |
+| `currentNoteStyle` | 次に置く付箋のスタイル（文字の色・紙の色・フォント・粗さ・角・透明度）。図形の `currentStyle` とは別に持ち、設定に保存する |
 | `filePath` | 開いているファイルのパス |
 | `dirty` | 保存していない変更があるか |
 | `copiedStyle` | 「スタイルのコピー」で取ったスタイル（その起動の間だけ） |
@@ -300,7 +303,16 @@ sequenceDiagram
 - 履歴は要素配列を JSON にしたスナップショットで持ち、最大 200 件です。内容が同じなら記録しません。
 - 矢印キーでの移動は、キーを離したときにまとめて 1 件として記録します。
 
-### 5.4 ファイル操作（IPC）
+### 5.4 付箋
+
+- 折り返しは `wrapText(text, maxWidth, measure)`（`src/core/wrap.ts`、DOM なし）。改行で段落に分け、英数字の連続は単語として、それ以外は1文字ずつ並べ、入らない単語は文字単位で切る。折り返した所の空白は落とす。付箋の高さは `noteHeight` = `max(minHeight, 余白×2 ＋ 行数×fontSize×1.25 ＋ 日付の行)`。
+- 置く：付箋ツールの押す〜離すは `draw` 操作。離したときに `placeNote` でクリックなら 200×200、ドラッグならその大きさ（`minHeight` はその高さ）にして要素に足し、すぐ文字入力に入る。置いた付箋は文字を確定したときに初めて記録するので、置いて打つまでが undo 1 回分。
+- 文字入力：今の `<textarea>` を付箋の内側（余白 12 の内側）に、同じ幅・同じフォントで出し、`class="note"` で `white-space: pre-wrap; overflow-wrap: anywhere` にして `wrapText` に近い折り返しにする。ズームは `scale`、回転は付箋の中心を軸にした `rotate` で文字と同じように合わせる。打つたびに付箋の文字と高さを（記録せずに）`setElements` で変えるので、付箋も、つながった矢印も伸び縮みについてくる。入力中の付箋は文字だけ描かず（`bareId`）、紙と日付は描く。
+- 高さを保つ流れ：入力の確定・フォントの変更・スタイルの貼り付けは `fitNote` で、大きさの変更は `resizeNote`（上下に引いた高さを新しい `minHeight` にし、引いた辺の反対側を動かさない）で、undo/redo・ファイルの読み込み・フォントの読み込み後は文字枠と同じ `fixTextSizes`（`refitTexts` ＋ `refitNotes`）で計算し直す。
+- 次のスタイル：パネルが「付箋だけ」（付箋だけを選んでいる、または付箋ツールで何も選んでいない）のときは付箋の色見本を出し、変えた値は `currentNoteStyle` に入る。図形と一緒に選んだときは図形の色見本で両方に効き、`currentStyle` に入る。設定から読むときは `readNoteStyle` で1項目ずつ検査する（紙の色は付箋の5色だけ）。
+- 複製・貼り付けの付箋は `datedNow` で `createdAt` を今にする（新しいメモとして扱う）。
+
+### 5.5 ファイル操作（IPC）
 
 | チャネル | 方向 | 種類 | 内容 |
 |---|---|---|---|
@@ -317,7 +329,7 @@ sequenceDiagram
 | `menu` | Main → Renderer | send | メニューで選んだ操作を伝える |
 | `flush` / `flushed` | Main ⇄ Renderer | send | 閉じる前の保存の依頼と完了通知 |
 
-### 5.5 起動と終了
+### 5.6 起動と終了
 
 ```mermaid
 sequenceDiagram
@@ -326,7 +338,7 @@ sequenceDiagram
   M->>M: メニュー設定、ウィンドウ生成
   M->>A: index.html を読み込む
   A->>M: loadPrefs()
-  A->>A: 設定のスタイルを parse で検証してから使う
+  A->>A: 設定のスタイルを parse で、付箋のスタイルを readNoteStyle で検証してから使う
   A->>M: loadAutosave()
   A->>A: 前回の内容を戻す（中身があれば dirty = true）
   Note over M,A: --- 終了時 ---
@@ -355,7 +367,7 @@ sequenceDiagram
 | 種類 | 対象 | 方法 |
 |---|---|---|
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
-| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（145 件、`tests/*.test.ts` の16ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
+| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（181 件、`tests/*.test.ts` の19ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke.cjs` を「draw」「restore」の2段階でヘッドレス実行する。描いた内容が自動保存から戻るかなどを確かめる |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 

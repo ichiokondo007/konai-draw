@@ -8,7 +8,7 @@ export type Size = { width: number; height: number };
 
 export type ShapeType = 'rectangle' | 'diamond' | 'ellipse';
 export type LinearType = 'line' | 'arrow';
-export type ElementType = ShapeType | LinearType | 'freedraw' | 'text' | 'image';
+export type ElementType = ShapeType | LinearType | 'freedraw' | 'text' | 'image' | 'note';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid';
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
@@ -85,7 +85,24 @@ export interface ImageElement extends ElementBase {
   fileId: string;
 }
 
-export type DrawElement = ShapeElement | LinearElement | FreedrawElement | TextElement | ImageElement;
+/**
+ * A sticky note: a filled paper with wrapped text and the day it was made. `strokeColor` is the text's
+ * colour, `backgroundColor` the paper's; the fill is always solid. The height is
+ * max(minHeight, what the wrapped text needs) (see wrap.ts).
+ */
+export interface NoteElement extends ElementBase {
+  type: 'note';
+  text: string;
+  fontSize: number;
+  /** A bundled font id (see fonts.ts). */
+  fontFamily: string;
+  /** When the note was made, in ms since the epoch; 0 when unknown (no date is shown). */
+  createdAt: number;
+  /** The height the note was placed (or last resized) at; the text can only make it taller. */
+  minHeight: number;
+}
+
+export type DrawElement = ShapeElement | LinearElement | FreedrawElement | TextElement | ImageElement | NoteElement;
 /** Elements drawn from a list of points. */
 export type PointsElement = LinearElement | FreedrawElement;
 

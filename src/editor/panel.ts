@@ -2,7 +2,9 @@
 import { DEFAULT_STYLE, measureText, STYLE_SECTIONS } from '../core/elements.ts';
 import { FONTS } from '../core/fonts.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
-import type { ElementStyle, ElementType, StyleProp, StylePatch, TextElement } from '../core/types.ts';
+import { applyStyleTo } from '../core/clipboard.ts';
+import { NOTE_COLORS, fitNote, readNoteStyle } from '../core/wrap.ts';
+import type { DrawElement, ElementStyle, ElementType, StyleProp, StylePatch } from '../core/types.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
 
@@ -20,6 +22,10 @@ const COLOR_NAMES: Partial<Record<string, string>> = {
   '#1e1e1e': '黒', '#e03131': '赤', '#2f9e44': '緑', '#1971c2': '青', '#f08c00': 'オレンジ',
   transparent: 'なし', '#ffc9c9': 'うすい赤', '#b2f2bb': 'うすい緑', '#a5d8ff': 'うすい青', '#ffec99': 'うすい黄',
 };
+/** The paper colours by name (two are shape colours too, named differently there). */
+const NOTE_COLOR_NAMES: Partial<Record<string, string>> = {
+  '#ffd43b': '黄', '#fcc2d7': 'ピンク', '#b2f2bb': '緑', '#a5d8ff': '水色', '#ffd8a8': 'オレンジ',
+};
 
 /** The first element under `root` matching `selector`; it must be there. */
 function child(root: ParentNode, selector: string): HTMLElement {
@@ -33,11 +39,11 @@ const allIn = (root: ParentNode, selector: string): HTMLElement[] => [...root.qu
 
 export function buildSwatches(editor: Editor): void {
   const { panel } = editor;
-  const fill = (prop: StyleProp, colors: readonly string[]) => {
-    const row = child(panel, `.swatches[data-prop="${prop}"]`);
+  const fill = (selector: string, colors: readonly string[], names: Partial<Record<string, string>>) => {
+    const row = child(panel, selector);
     for (const color of colors) {
       const btn = document.createElement('button');
-      const name = COLOR_NAMES[color] ?? '';
+      const name = names[color] ?? '';
       btn.dataset.value = color;
       btn.dataset.tip = name;
       btn.setAttribute('aria-label', name);
@@ -46,8 +52,9 @@ export function buildSwatches(editor: Editor): void {
       row.append(btn);
     }
   };
-  fill('strokeColor', STROKE_COLORS);
-  fill('backgroundColor', BACKGROUND_COLORS);
+  fill('.swatches[data-prop="strokeColor"]', STROKE_COLORS, COLOR_NAMES);
+  fill('.swatches[data-prop="backgroundColor"][data-palette="shape"]', BACKGROUND_COLORS, COLOR_NAMES);
+  fill('.swatches[data-prop="backgroundColor"][data-palette="note"]', NOTE_COLORS, NOTE_COLOR_NAMES);
   const fonts = child(panel, '[data-prop="fontFamily"]');
   for (const font of FONTS) {
     const btn = document.createElement('button');
@@ -69,8 +76,19 @@ export function installPanel(editor: Editor): void {
     const sel = editor.selected();
     if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
     const tool = state.tool;
+    if (tool === 'note') return { types: ['note'], style: state.currentNoteStyle };
     if (tool !== 'selection' && tool !== 'hand' && tool !== 'eraser' && STYLE_SECTIONS[tool]) return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
     return null;
+  }
+
+  /**
+   * The panel is for notes alone: notes selected and nothing else, or the note tool with nothing
+   * selected. It then shows the paper colours, and what is picked becomes the next note's style;
+   * otherwise (shapes, or notes with shapes) the shapes' colours and next style.
+   */
+  function forNotes(): boolean {
+    const sel = editor.selected();
+    return sel.length ? sel.every((el) => el.type === 'note') : state.tool === 'note';
   }
 
   function updateUi() {
@@ -91,6 +109,13 @@ export function installPanel(editor: Editor): void {
     for (const section of panel.querySelectorAll('section')) {
       section.hidden = !visible.has(section.dataset.section);
     }
+    const notes = forNotes();
+    for (const row of allIn(panel, '[data-palette]')) row.hidden = (row.dataset.palette === 'note') !== notes;
+    // A heading named differently for notes (the line colour is a note's text colour).
+    for (const h of allIn(panel, 'h3[data-note-label]')) {
+      h.dataset.label ??= h.textContent ?? '';
+      h.textContent = (notes && h.dataset.noteLabel) || h.dataset.label;
+    }
     for (const row of allIn(panel, '[data-prop]')) {
       const prop = row.dataset.prop;
       const value = String(isStyleProp(prop) ? context.style[prop] : undefined);
@@ -101,15 +126,23 @@ export function installPanel(editor: Editor): void {
     $<HTMLInputElement>('opacity').value = String(context.style.opacity);
   }
 
-  /** Change the font of the selected texts (other elements have none) and of the next text. */
+  /** Change the font of the selected texts and notes (other elements have none) and of the next text, or the next note. */
   function applyFont(fontId: string) {
-    state.currentFont = fontId;
+    if (forNotes()) state.currentNoteStyle = { ...state.currentNoteStyle, fontFamily: fontId };
+    else state.currentFont = fontId;
     editor.savePrefs();
-    const changed: TextElement[] = [];
+    const changed: DrawElement[] = [];
     const next = state.elements.map((el) => {
-      if (!state.selectedIds.has(el.id) || el.type !== 'text') return el;
-      const withFont = { ...el, fontFamily: fontId };
-      const sized = keepTurnedCorner(el, { ...withFont, ...measureText(withFont, editor.measure) });
+      if (!state.selectedIds.has(el.id)) return el;
+      let sized: DrawElement;
+      if (el.type === 'text') {
+        const withFont = { ...el, fontFamily: fontId };
+        sized = keepTurnedCorner(el, { ...withFont, ...measureText(withFont, editor.measure) });
+      } else if (el.type === 'note') {
+        sized = fitNote({ ...el, fontFamily: fontId }, editor.measure);
+      } else {
+        return el;
+      }
       changed.push(sized);
       return sized;
     });
@@ -127,10 +160,15 @@ export function installPanel(editor: Editor): void {
       if (typeof value === 'string') applyFont(value);
       return;
     }
-    state.currentStyle = { ...state.currentStyle, [prop]: value };
+    const patch: StylePatch = { [prop]: value };
+    // Only notes: the next note's style. Shapes, or notes with shapes: the shapes' next style.
+    if (forNotes()) state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...patch }, state.currentNoteStyle);
+    else state.currentStyle = { ...state.currentStyle, [prop]: value };
     editor.savePrefs();
     if (state.selectedIds.size) {
-      editor.setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? { ...el, [prop]: value } : el)));
+      // A note takes only the fields it has (its fill is always solid; see applyStyleTo).
+      const styled = (el: DrawElement): DrawElement => (el.type === 'note' ? applyStyleTo(el, patch) : { ...el, [prop]: value });
+      editor.setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? styled(el) : el)));
       if (record) editor.commit();
       else editor.requestDraw();
     }

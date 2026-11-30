@@ -1,5 +1,6 @@
 // What the preload script gives the page as `window.konai`. Types only, no code; shared by the page and the preload.
 import type { ElementStyle, FileEntry } from './core/types.ts';
+import type { NoteStyle } from './core/wrap.ts';
 
 /** A drawing file the user picked. */
 export interface OpenedFile {
@@ -30,6 +31,8 @@ export type EditCommand = 'copy' | 'cut' | 'paste';
 export interface SavedPrefs {
   currentStyle: ElementStyle;
   currentFont: string;
+  /** The next note's style (see EditorState.currentNoteStyle). */
+  currentNoteStyle: NoteStyle;
   /** The tool lock (see EditorState.toolLocked). */
   toolLocked: boolean;
 }

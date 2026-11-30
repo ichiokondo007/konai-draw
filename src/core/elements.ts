@@ -19,7 +19,7 @@ export const DEFAULT_STYLE: Readonly<ElementStyle> = Object.freeze({
 export const SHAPE_TYPES: readonly ShapeType[] = ['rectangle', 'diamond', 'ellipse'];
 export const LINEAR_TYPES: readonly LinearType[] = ['line', 'arrow'];
 /** Every element type, once. */
-export const ELEMENT_TYPES = ['rectangle', 'diamond', 'ellipse', 'line', 'arrow', 'freedraw', 'text', 'image'] as const satisfies readonly ElementType[];
+export const ELEMENT_TYPES = ['rectangle', 'diamond', 'ellipse', 'line', 'arrow', 'freedraw', 'text', 'image', 'note'] as const satisfies readonly ElementType[];
 // Does not compile when ElementType gains a type that ELEMENT_TYPES lacks.
 const everyTypeListed: [Exclude<ElementType, (typeof ELEMENT_TYPES)[number]>] extends [never] ? true : never = true;
 void everyTypeListed;
@@ -33,6 +33,7 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
   text: ['strokeColor', 'fontFamily', 'opacity'],
   image: ['opacity'],
+  note: ['strokeColor', 'backgroundColor', 'fontFamily', 'roughness', 'rounded', 'opacity'],
 });
 export const LINE_HEIGHT = 1.25;
 export const DEFAULT_FONT_SIZE = 20;
@@ -60,7 +61,7 @@ export function hasPoints(el: DrawElement): el is PointsElement {
 }
 
 /** The fields every element starts with. */
-function newElement<T extends ElementType>(type: T, x: number, y: number, style: Partial<ElementStyle>, rng: Rng) {
+export function newElement<T extends ElementType>(type: T, x: number, y: number, style: Partial<ElementStyle>, rng: Rng) {
   return {
     id: randomId(rng),
     type,
@@ -79,9 +80,9 @@ export function createElement(type: ShapeType, x: number, y: number, style?: Par
 export function createElement(type: LinearType, x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): LinearElement;
 export function createElement(type: 'freedraw', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): FreedrawElement;
 export function createElement(type: 'text', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): TextElement;
-export function createElement(type: Exclude<ElementType, 'image'>, x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): DrawElement;
+export function createElement(type: Exclude<ElementType, 'image' | 'note'>, x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): DrawElement;
 export function createElement(
-  type: Exclude<ElementType, 'image'>, x: number, y: number, style: Partial<ElementStyle> = {}, rng: Rng = Math.random,
+  type: Exclude<ElementType, 'image' | 'note'>, x: number, y: number, style: Partial<ElementStyle> = {}, rng: Rng = Math.random,
 ): DrawElement {
   const el = newElement(type, x, y, style, rng);
   if (type === 'freedraw') return { ...el, type, points: [[0, 0]] };
