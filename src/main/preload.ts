@@ -30,6 +30,14 @@ const api: KonaiApi = {
       ipcRenderer.send('flushed');
     }
   }),
+  // The asset library: paths relative to the root the user chose; the main process checks every one.
+  libraryChooseRoot: () => ipcRenderer.invoke('library-choose-root'),
+  libraryRoot: () => ipcRenderer.invoke('library-root'),
+  libraryList: (path) => ipcRenderer.invoke('library-list', path),
+  librarySearch: (query, tag) => ipcRenderer.invoke('library-search', query, tag ?? null),
+  libraryThumbnail: (path) => ipcRenderer.invoke('library-thumbnail', path),
+  libraryRead: (path) => ipcRenderer.invoke('library-read', path),
+  librarySaveMeta: (folder, name, meta) => ipcRenderer.invoke('library-save-meta', folder, name, meta),
 };
 
 contextBridge.exposeInMainWorld('konai', api);

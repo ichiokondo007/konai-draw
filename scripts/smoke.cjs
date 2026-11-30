@@ -1679,6 +1679,129 @@ app.whenReady().then(async () => {
     void setEl;
   }
 
+  // ---- asset library (main process IPC, called from the page) ----
+  {
+    const libDir = path.join(profile, 'library-root');
+    const outDir = path.join(profile, 'library-outside');
+    for (const d of [libDir, outDir]) fs.rmSync(d, { recursive: true, force: true });
+    const pngBytes = (w, h) => nativeImage.createFromBitmap(Buffer.alloc(w * h * 4, 0x80), { width: w, height: h }).toPNG();
+    const svgText = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="red"/></svg>';
+    const put = (rel, data) => { const f = path.join(libDir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); return f; };
+    put('red.png', pngBytes(600, 300));
+    put('small.png', pngBytes(100, 50));
+    put('icon.svg', svgText);
+    put('notes.txt', 'not an image');
+    put('konai-library.json', JSON.stringify({ version: 1, generator: 'smoke', items: { 'red.png': { description: '赤い四角', tags: ['color', 'shape'], rating: 3 }, 'ghost.png': { description: 'no file' } } }));
+    put('sub/blue.png', pngBytes(64, 64));
+    put('sub/konai-library.json', JSON.stringify({ items: { 'blue.png': { tags: ['aws'] } } }));
+    put('sub/deep/deep.svg', svgText);
+    put('broken/b.png', pngBytes(10, 10));
+    const brokenJson = '{ "items": { broken';
+    put('broken/konai-library.json', brokenJson);
+    put('linkmeta/x.png', pngBytes(10, 10));
+    fs.mkdirSync(path.join(libDir, 'big'));
+    fs.writeFileSync(path.join(libDir, 'big', 'huge.png'), '');
+    fs.truncateSync(path.join(libDir, 'big', 'huge.png'), 21 * 1024 * 1024);
+    fs.mkdirSync(outDir);
+    fs.writeFileSync(path.join(outDir, 'secret.png'), pngBytes(20, 20));
+    const outsideMeta = JSON.stringify({ items: { 'x.png': { description: 'leak' } } });
+    fs.writeFileSync(path.join(outDir, 'meta.json'), outsideMeta);
+    fs.symlinkSync(outDir, path.join(libDir, 'link-out'));
+    fs.symlinkSync(path.join(outDir, 'secret.png'), path.join(libDir, 'link-file.png'));
+    fs.symlinkSync(path.join(outDir, 'meta.json'), path.join(libDir, 'linkmeta', 'konai-library.json'));
+
+    // Run a window.konai call in the page; byte arrays come back as their length and a checksum.
+    const lib = (call) => js(`(async () => { const k = window.konai; const r = await ${call}; return JSON.parse(JSON.stringify(r ?? null, (key, v) => v instanceof Uint8Array ? { len: v.length, sum: v.reduce((a, b) => (a + b) % 1000000007, 0) } : v)); })()`);
+    const sum = (buf) => buf.reduce((a, b) => (a + b) % 1000000007, 0);
+    const names = (list) => list.map((x) => x.name).join(',');
+
+    check('library: no root yet, and listing says so', await lib('k.libraryRoot()') === null && (await lib(`k.libraryList('')`)).error === 'no-root');
+    check('library: a cancelled folder dialog sets no root', await lib('k.libraryChooseRoot()') === null && !fs.existsSync(path.join(profile, 'library.json')));
+    nextOpen = { canceled: false, filePaths: [libDir] };
+    const chosen = await lib('k.libraryChooseRoot()');
+    nextOpen = null;
+    const libFile = () => JSON.parse(fs.readFileSync(path.join(profile, 'library.json'), 'utf8'));
+    check('library: the folder dialog sets the root, saved by the main process', chosen === libDir && await lib('k.libraryRoot()') === libDir && libFile().root === libDir, JSON.stringify(chosen));
+
+    const top = await lib(`k.libraryList('')`);
+    check('library: the root lists its folders and images by name, without symlinks or other files',
+      top.ok && top.path === '' && names(top.folders) === 'big,broken,linkmeta,sub' && names(top.images) === 'icon.svg,red.png,small.png' && top.metaError === null, JSON.stringify(top).slice(0, 300));
+    const red = top.images?.find((i) => i.name === 'red.png');
+    check('library: an image carries its metadata, path and type', red?.description === '赤い四角' && red.tags.join() === 'color,shape' && red.path === 'red.png' && red.folder === '' && red.mimeType === 'image/png' && red.size === fs.statSync(path.join(libDir, 'red.png')).size, JSON.stringify(red));
+    check('library: an image without metadata has an empty description and tags', (() => { const s = top.images?.find((i) => i.name === 'small.png'); return s?.description === '' && s.tags.length === 0; })());
+    const sub = await lib(`k.libraryList('sub')`);
+    check('library: a subfolder lists its own images and folders', sub.ok && sub.path === 'sub' && names(sub.folders) === 'deep' && sub.folders[0].path === 'sub/deep' && names(sub.images) === 'blue.png' && sub.images[0].tags.join() === 'aws' && sub.images[0].path === 'sub/blue.png', JSON.stringify(sub).slice(0, 300));
+    check('library: backslashes work as separators', (await lib(`k.libraryList('sub\\\\deep')`)).images?.[0]?.path === 'sub/deep/deep.svg');
+    const broken = await lib(`k.libraryList('broken')`);
+    check('library: a broken konai-library.json still lists the images and reports the error', broken.ok && names(broken.images) === 'b.png' && typeof broken.metaError === 'string' && broken.metaError.length > 0, JSON.stringify(broken));
+    const linkmeta = await lib(`k.libraryList('linkmeta')`);
+    check('library: a konai-library.json that is a symlink is not read', linkmeta.ok && names(linkmeta.images) === 'x.png' && linkmeta.images[0].description === '', JSON.stringify(linkmeta));
+
+    const aws = await lib(`k.librarySearch('', 'aws')`);
+    check('library: a tag finds images in subfolders', aws.ok && aws.images.map((i) => i.path).join() === 'sub/blue.png', JSON.stringify(aws).slice(0, 300));
+    const deep = await lib(`k.librarySearch('deep')`);
+    check('library: search goes through the subfolders and gives each image its folder', deep.ok && deep.images.length === 1 && deep.images[0].folder === 'sub/deep', JSON.stringify(deep).slice(0, 300));
+    check('library: search matches descriptions', (await lib(`k.librarySearch('赤い')`)).images?.map((i) => i.path).join() === 'red.png');
+    const all = await lib(`k.librarySearch('')`);
+    check('library: an empty search lists the whole root, with the tags of the whole root', all.ok && all.images.length === 8 && all.tags.join() === 'aws,color,shape' && all.truncated === false, JSON.stringify(all).slice(0, 400));
+    check('library: search does not follow symlinks', (await lib(`k.librarySearch('secret')`)).images?.length === 0 && !all.images.some((i) => i.path.startsWith('link-')));
+
+    const t1 = await lib(`k.libraryThumbnail('red.png')`);
+    const t1Size = t1.ok ? nativeImage.createFromDataURL(t1.dataUrl).getSize() : null;
+    check('library: a PNG thumbnail is shrunk to 256 on its long side', t1.ok && t1.mimeType === 'image/png' && t1.cached === false && t1Size.width === 256 && t1Size.height === 128, JSON.stringify([t1.error, t1Size, t1.cached]));
+    const t2 = await lib(`k.libraryThumbnail('red.png')`);
+    check('library: the second time the thumbnail comes from the cache', t2.ok && t2.cached === true && t2.dataUrl === t1.dataUrl && fs.readdirSync(path.join(profile, 'library-thumbnails')).length >= 1);
+    const ts = await lib(`k.libraryThumbnail('small.png')`);
+    check('library: a small PNG keeps its size', ts.ok && JSON.stringify(nativeImage.createFromDataURL(ts.dataUrl).getSize()) === '{"width":100,"height":50}');
+    // Changing the file makes a new thumbnail.
+    fs.writeFileSync(path.join(libDir, 'small.png'), pngBytes(400, 100));
+    const ts2 = await lib(`k.libraryThumbnail('small.png')`);
+    check('library: a changed file gets a new thumbnail', ts2.ok && ts2.cached === false && JSON.stringify(nativeImage.createFromDataURL(ts2.dataUrl).getSize()) === '{"width":256,"height":64}');
+    const tsvg = await lib(`k.libraryThumbnail('icon.svg')`);
+    check('library: an SVG thumbnail is the file itself', tsvg.ok && tsvg.mimeType === 'image/svg+xml' && Buffer.from(tsvg.dataUrl.split(',')[1], 'base64').toString() === svgText);
+
+    const rd = await lib(`k.libraryRead('sub/blue.png')`);
+    const blueBytes = fs.readFileSync(path.join(libDir, 'sub', 'blue.png'));
+    check('library: reading gives the bytes and the type', rd.ok && rd.name === 'blue.png' && rd.mimeType === 'image/png' && rd.bytes.len === blueBytes.length && rd.bytes.sum === sum(blueBytes), JSON.stringify(rd));
+    check('library: a file over 20 MB is not read', (await lib(`k.libraryRead('big/huge.png')`)).error === 'too-large' && (await lib(`k.libraryThumbnail('big/huge.png')`)).error === 'too-large');
+    check('library: a file that is not an image is not read', (await lib(`k.libraryRead('notes.txt')`)).ok === false && (await lib(`k.libraryRead('konai-library.json')`)).ok === false);
+
+    const saved = await lib(`k.librarySaveMeta('', 'small.png', { description: '小さい', tags: ['b', 'a', ' b '] })`);
+    const metaText = fs.readFileSync(path.join(libDir, 'konai-library.json'), 'utf8');
+    const metaData = JSON.parse(metaText);
+    const sortKeys = (v) => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v;
+    check('library: saving writes the item and keeps unknown fields and other items', saved.ok === true && metaData.generator === 'smoke' && metaData.items['red.png'].rating === 3 && metaData.items['ghost.png'].description === 'no file' && JSON.stringify(metaData.items['small.png']) === '{"description":"小さい","tags":["b","a"]}', metaText);
+    check('library: the saved file has sorted keys, a 2-space indent and no temp file left', metaText === JSON.stringify(sortKeys(metaData), null, 2) + '\n' && fs.readdirSync(libDir).every((n) => !n.includes('.tmp')));
+    check('library: the listing shows the saved metadata', (await lib(`k.libraryList('')`)).images?.find((i) => i.name === 'small.png')?.description === '小さい');
+    const fresh = await lib(`k.librarySaveMeta('sub/deep', 'deep.svg', { description: '', tags: ['x'] })`);
+    check('library: saving in a folder without the file creates it', fresh.ok && JSON.parse(fs.readFileSync(path.join(libDir, 'sub', 'deep', 'konai-library.json'), 'utf8')).items['deep.svg'].tags[0] === 'x');
+    const brokenSave = await lib(`k.librarySaveMeta('broken', 'b.png', { description: 'x', tags: [] })`);
+    check('library: a broken konai-library.json is not overwritten', brokenSave.ok === false && brokenSave.error === 'broken-meta' && fs.readFileSync(path.join(libDir, 'broken', 'konai-library.json'), 'utf8') === brokenJson, JSON.stringify(brokenSave));
+    check('library: saving for a file that is not there is refused', (await lib(`k.librarySaveMeta('', 'ghost.png', { description: 'x', tags: [] })`)).ok === false);
+    check('library: saving with a wrongly shaped edit is refused', (await lib(`k.librarySaveMeta('', 'small.png', { description: 5 })`)).error === 'invalid' && (await lib(`k.librarySaveMeta('', 'small.png', null)`)).error === 'invalid');
+
+    // Nothing outside the root, by '..', an absolute path, a symlink or a bad argument.
+    const refusals = [
+      `k.libraryList('..')`, `k.libraryList('../library-outside')`, `k.libraryList('sub/../..')`, `k.libraryList(${JSON.stringify(outDir)})`, `k.libraryList('/etc')`,
+      `k.libraryList('link-out')`, `k.libraryList(null)`, `k.libraryList(5)`,
+      `k.libraryRead('link-file.png')`, `k.libraryRead('link-out/secret.png')`, `k.libraryRead('../library-outside/secret.png')`, `k.libraryRead(${JSON.stringify(path.join(outDir, 'secret.png'))})`, `k.libraryRead({})`,
+      `k.libraryThumbnail('link-file.png')`, `k.libraryThumbnail('link-out/secret.png')`, `k.libraryThumbnail('..\\\\library-outside\\\\secret.png')`, `k.libraryThumbnail('/etc/passwd')`,
+      `k.librarySaveMeta('link-out', 'secret.png', { description: 'x', tags: [] })`, `k.librarySaveMeta('..', 'library-outside', { description: 'x', tags: [] })`,
+      `k.librarySaveMeta('', '../library-outside/secret.png', { description: 'x', tags: [] })`, `k.librarySaveMeta('', 'link-file.png', { description: 'x', tags: [] })`,
+      `k.librarySearch(5)`, `k.librarySearch('', 7)`,
+    ];
+    const refused = [];
+    for (const call of refusals) {
+      const r = await lib(call);
+      if (!r || r.ok !== false || !['invalid', 'outside-root'].includes(r.error)) refused.push(`${call} → ${JSON.stringify(r).slice(0, 80)}`);
+    }
+    check('library: every request outside the root is refused', refused.length === 0, refused.join(' | '));
+    check('library: the symlinks to outside are refused as outside the root', (await lib(`k.libraryRead('link-file.png')`)).error === 'outside-root' && (await lib(`k.libraryList('link-out')`)).error === 'outside-root');
+    check('library: a konai-library.json that is a symlink is not written through', (await lib(`k.librarySaveMeta('linkmeta', 'x.png', { description: 'x', tags: [] })`)).error === 'broken-meta' && fs.lstatSync(path.join(libDir, 'linkmeta', 'konai-library.json')).isSymbolicLink());
+    check('library: nothing outside the root was written', fs.readdirSync(outDir).sort().join() === 'meta.json,secret.png' && fs.readFileSync(path.join(outDir, 'meta.json'), 'utf8') === outsideMeta);
+    check('library: the page gets only the library calls, none that sets the root without the dialog', libFile().root === libDir && await js(`Object.keys(window.konai).filter((n) => n.startsWith('library')).sort().join()`) === 'libraryChooseRoot,libraryList,libraryRead,libraryRoot,librarySaveMeta,librarySearch,libraryThumbnail');
+  }
+
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
   app.exit(failures.length ? 1 : 0);
