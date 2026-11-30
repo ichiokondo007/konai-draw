@@ -8,38 +8,114 @@ import type { DrawElement, ElementStyle, NoteElement, Point, StylePatch } from '
 /** Width of one line of text (font and size already chosen). */
 export type LineMeasure = (line: string) => number;
 
-/** A run of ASCII letters and digits is a word; any other character stands alone. */
-const TOKEN = /[A-Za-z0-9]+|[^]/gu;
-const isSpace = (s: string): boolean => /^\s$/u.test(s);
+// Where a line may break, as Chromium breaks the note's text box (white-space: pre-wrap,
+// line-break: strict, overflow-wrap: anywhere; see style.css). Text is cut into graphemes first, so an
+// emoji sequence or a letter with its marks is never split.
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+
+/** Dashes a line may break after, never before. */
+const DASHES = '\u2010\u2013';
+/** Never at a line start: closing brackets and punctuation, small kana, the long vowel mark, iteration marks, the ideographic space. */
+const CLOSE = new Set(Array.from(
+  '、。，．・：；？！‼⁇⁈⁉゛゜ヽヾゝゞ々〻ー〜゠‥…\u3000' +
+  'ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ' +
+  '）〕］｝〉》」』】〙〗〟’”｡｣､ｧｨｩｪｫｬｭｮｯｰﾞﾟ％' + DASHES,
+));
+/** Never at a line end: opening brackets, and currency signs before a number. */
+const OPEN = new Set(Array.from('（〔［｛〈《「『【〘〖〝‘“｢¥￥£€'));
+/** Opening brackets a line may break before even after a word (a「b). */
+const OPEN_BRACKET = new Set(Array.from('（〔［｛〈《「『【〘〖〝‘“｢'));
+/** Japanese, Chinese and Korean characters (and full-width forms): a line may break between any two. */
+const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\u3000-\u30ff\u31f0-\u31ff\uff00-\uffef]/u;
+const isAscii = (g: string): boolean => /^[!-~]$/u.test(g);
+/** Non-ASCII graphemes that break like CJK characters: CJK itself, emoji. Others (é, →) are like ASCII letters. */
+const breaksLikeCjk = (g: string): boolean => CJK.test(g) || /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g);
+/** The spaces that wrap (and hang past the line end); a no-break space is not one of them. */
+const isSpace = (s: string): boolean => s === ' ' || s === '\t';
+const isDigit = (g: string): boolean => /^[0-9]$/u.test(g);
+
+// Between two ASCII characters Chromium uses its own table: letters, digits and most symbols hold
+// together (don't, e.g., a/b, x(y)); a line may break after '-' and '?', and before an opening bracket
+// that follows closing punctuation.
+const ASCII_OPENERS = '(<[{';
+const BEFORE_OPENERS = '!"#%&)*+,.:;=>\\]|}~-?';
+const NOT_AFTER_HYPHEN = '!$),./:;?]}';
+const NOT_AFTER_QUESTION = '!"\'),./:;?]}';
+function asciiBreaks(before: string | null, a: string, b: string): boolean {
+  if (ASCII_OPENERS.includes(b) && BEFORE_OPENERS.includes(a)) return true;
+  // A hyphen not after a letter or digit holds on to the number after it (-5).
+  if (a === '-') return !NOT_AFTER_HYPHEN.includes(b) && !(isDigit(b) && !(before !== null && /^[\p{L}\p{N}]/u.test(before)));
+  if (a === '?') return !NOT_AFTER_QUESTION.includes(b);
+  return false;
+}
+/** ASCII that holds on to a CJK character after it. */
+const ASCII_BEFORE_CJK_HOLDS = '$\'"([{<';
+/** ASCII that holds on to a CJK character before it. */
+const ASCII_AFTER_CJK_HOLDS = '!?-.,)]}>\'"/:;%';
+
+/** May a line break between graphemes `a` and `b`? (`before` is the one before `a`, null at the start.) */
+function breaksBetween(before: string | null, a: string, b: string): boolean {
+  // Spaces stay at the end of the line before them.
+  if (isSpace(b)) return false;
+  if (isSpace(a)) return true;
+  if (CLOSE.has(b)) return false;
+  if (a === '\u00a0' || b === '\u00a0' || OPEN.has(a)) return false;
+  if (OPEN_BRACKET.has(b)) return true;
+  if (DASHES.includes(a)) return true;
+  const cjkA = breaksLikeCjk(a) || CLOSE.has(a), cjkB = breaksLikeCjk(b);
+  if (cjkA || cjkB) {
+    if (cjkA && cjkB) return true;
+    if (cjkA) return !ASCII_AFTER_CJK_HOLDS.includes(b);
+    return !ASCII_BEFORE_CJK_HOLDS.includes(a);
+  }
+  // ASCII and letters of other alphabets (café): a letter counts as an ASCII one, except that a
+  // line may break before it after ! ? - /.
+  if (isAscii(a) && !isAscii(b)) return '!?-/'.includes(a);
+  return asciiBreaks(before, isAscii(a) ? a : 'a', isAscii(b) ? b : 'a');
+}
+
+/** The paragraph cut where lines may break; each piece a list of graphemes. */
+function tokens(paragraph: string): string[][] {
+  const out: string[][] = [];
+  let before: string | null = null, prev: string | null = null;
+  for (const { segment } of GRAPHEMES.segment(paragraph)) {
+    const last = out.at(-1);
+    if (prev === null || !last || breaksBetween(before, prev, segment)) out.push([segment]);
+    else last.push(segment);
+    before = prev;
+    prev = segment;
+  }
+  return out;
+}
+
+const trimSpaces = (s: string): string => s.replace(/[ \t]+$/u, '');
 
 /** One paragraph (no newlines) broken into lines no wider than `maxWidth`. */
 function wrapParagraph(paragraph: string, maxWidth: number, measure: LineMeasure): string[] {
   const lines: string[] = [];
   let line = '';
-  // A line ended by wrapping drops its trailing spaces, and the next line the spaces it would start with.
+  // Spaces hang past the line end, so they never wrap; a line ended by wrapping drops them.
+  const fits = (s: string) => measure(trimSpaces(s)) <= maxWidth;
   const breakLine = () => {
-    lines.push(line.replace(/\s+$/u, ''));
+    lines.push(trimSpaces(line));
     line = '';
   };
-  const add = (piece: string) => {
-    if (line === '' && lines.length > 0 && isSpace(piece)) return;
-    line += piece;
-  };
-  for (const token of paragraph.match(TOKEN) ?? []) {
-    if (measure(line + token) <= maxWidth) {
-      add(token);
+  for (const parts of tokens(paragraph)) {
+    const token = parts.join('');
+    if (fits(line + token)) {
+      line += token;
       continue;
     }
-    // Does not fit: a whole word moves to the next line when it fits there.
+    // Does not fit: the whole piece moves to the next line when it fits there.
     if (line !== '') breakLine();
-    if (measure(token) <= maxWidth) {
-      add(token);
+    if (fits(token)) {
+      line = token;
       continue;
     }
-    // A word too wide for any line, or one wide character: split it by characters.
-    for (const ch of Array.from(token)) {
-      if (line !== '' && measure(line + ch) > maxWidth) breakLine();
-      add(ch);
+    // A piece too wide for any line: split it between graphemes.
+    for (const g of parts) {
+      if (line !== '' && !fits(line + g)) breakLine();
+      line += g;
     }
   }
   lines.push(line);
@@ -47,10 +123,12 @@ function wrapParagraph(paragraph: string, maxWidth: number, measure: LineMeasure
 }
 
 /**
- * The text broken into lines no wider than `maxWidth`: each newline starts a paragraph; a run of ASCII
- * letters and digits wraps as a word (split by characters when wider than a line), every other
- * character (Japanese, punctuation, spaces) on its own; at a wrap, the spaces around the break are dropped. A
- * character wider than a line still gets one. Empty text is one empty line.
+ * The text broken into lines no wider than `maxWidth`, as the note's text box breaks them: each
+ * newline starts a paragraph; lines break after spaces (which hang past the line end), after a hyphen
+ * and between Japanese characters, but closing punctuation and small kana never start a line and
+ * opening brackets never end one; a run of letters, digits and ASCII symbols (don't, e.g., a/b, café)
+ * is a word, split between graphemes only when wider than a line. At a wrap, the spaces before the
+ * break are dropped. A grapheme wider than a line still gets one. Empty text is one empty line.
  */
 export function wrapText(text: string, maxWidth: number, measure: LineMeasure): string[] {
   return text.split('\n').flatMap((p) => wrapParagraph(p, maxWidth, measure));
@@ -104,7 +182,7 @@ export function createNote(x: number, y: number, style: StylePatch, now: number,
 
 /** The narrowest and shortest a note can be dragged or resized to: room for a line of text. */
 export const NOTE_MIN_SIZE = 48;
-/** A drag smaller than this both ways is a click. */
+/** A drag smaller than this many screen pixels both ways is a click. */
 const CLICK_SIZE = 3;
 
 /**
@@ -138,11 +216,12 @@ export function refitNotes(elements: readonly DrawElement[], measure: MeasureFn)
 }
 
 /**
- * A note drawn with the note tool: a click (`draft` smaller than CLICK_SIZE both ways) is a NOTE_SIZE
- * square at its corner, a drag keeps its size (at least NOTE_MIN_SIZE); the height drawn is its minHeight.
+ * A note drawn with the note tool at `zoom`: a click (`draft` smaller than CLICK_SIZE screen pixels both
+ * ways) is a NOTE_SIZE square at its corner, a drag keeps its size (at least NOTE_MIN_SIZE); the height
+ * drawn is its minHeight.
  */
-export function placeNote(draft: NoteElement, measure: MeasureFn): NoteElement {
-  const click = draft.width < CLICK_SIZE && draft.height < CLICK_SIZE;
+export function placeNote(draft: NoteElement, measure: MeasureFn, zoom = 1): NoteElement {
+  const click = draft.width * zoom < CLICK_SIZE && draft.height * zoom < CLICK_SIZE;
   const width = click ? NOTE_SIZE : Math.max(NOTE_MIN_SIZE, draft.width);
   const minHeight = click ? NOTE_SIZE : Math.max(NOTE_MIN_SIZE, draft.height);
   const placed: NoteElement = { ...draft, width, minHeight, height: minHeight };

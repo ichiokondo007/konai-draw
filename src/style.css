@@ -167,12 +167,14 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   transform-origin: 0 0;
   user-select: text;
 }
-/* A note's text wraps in the box as wrapText draws it: at spaces and between Japanese characters,
+/* A note's text wraps in the box as wrapText draws it: at spaces, after hyphens and between Japanese
+   characters, never before closing punctuation or small kana (strict) nor after opening brackets;
    a word wider than the line split anywhere. */
 #text-editor.note {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   word-break: normal;
+  line-break: strict;
 }
 
 #hint {

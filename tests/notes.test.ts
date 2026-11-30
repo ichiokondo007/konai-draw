@@ -147,6 +147,16 @@ test('placeNote: a click is a NOTE_SIZE square, a drag sets the size and the pla
   assert.ok(thin.height >= noteHeight(thin, measure));
 });
 
+test('placeNote: click or drag is decided in screen pixels, at any zoom', () => {
+  const draft = { ...createNote(30, 40, {}, NOW, noRandom), width: 4, height: 4 };
+  // At 50%, 4 scene units are 2 screen pixels: a slightly moving tap.
+  const tap = placeNote(draft, measure, 0.5);
+  assert.deepEqual([tap.width, tap.height, tap.minHeight], [NOTE_SIZE, NOTE_SIZE, NOTE_SIZE]);
+  // At 200%, 2 scene units are 4 screen pixels: a (tiny) drag.
+  const drag = placeNote({ ...draft, width: 2, height: 2 }, measure, 2);
+  assert.deepEqual([drag.width, drag.minHeight], [NOTE_MIN_SIZE, NOTE_MIN_SIZE]);
+});
+
 test('fitNote: the height follows the text, never below minHeight; the turned top-left corner stays', () => {
   const n: NoteElement = { ...createNote(0, 0, {}, NOW, noRandom), width: 124, minHeight: 100, height: 100 };
   const tall = fitNote({ ...n, text: 'あいうえおかきくけこ'.repeat(10) }, measure);

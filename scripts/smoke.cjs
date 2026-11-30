@@ -983,6 +983,30 @@ app.whenReady().then(async () => {
     check('typing a long text grows the note while typing', live.height > 200 && live.text === LONG && near(live.minHeight, 200, 1e-9), String(live.height));
     const lines = await editorLines();
     check('the text box wraps into as many lines as the note draws', Math.round(lines) === noteLinesOf(live) && noteLinesOf(live) > 3, `${lines} vs ${noteLinesOf(live)}`);
+    // A sentence whose 。 falls just past the line end in the real font: the text box pulls the
+    // character before down with it (no 。 at a line start), and the note must wrap the same way.
+    const PUNCT = await js(`(async () => {
+      const t = document.getElementById('text-editor'), font = getComputedStyle(t).font, w = parseFloat(t.style.width);
+      const S = 'あさからそらがあおくてかぜもここちよいひですね'.repeat(4);
+      await document.fonts.load(font, S + '。');
+      const c = document.createElement('canvas').getContext('2d'); c.font = font;
+      const m = (s) => c.measureText(s).width;
+      for (let n = S.length - 1; n > 0; n--) {
+        const a = S.slice(0, n);
+        if (m(a) > w || m(a + '。') <= w) continue;
+        let b = '';
+        for (const ch of S.slice(n)) { if (m('。' + b + ch) > w) break; b += ch; }
+        if (m(a.at(-1) + '。' + b) > w) return a + '。' + b;
+      }
+      return null;
+    })()`);
+    await typeInto(PUNCT ?? ''); await sleep(150);
+    const pfit = await js(`(() => { const t = document.getElementById('text-editor'); const line = parseFloat(getComputedStyle(t).fontSize) * 1.25; return { sh: t.scrollHeight, ch: t.clientHeight, line, drawn: parseFloat(t.style.height) / line }; })()`);
+    const plines = await editorLines();
+    // (The glyphs may stick out of the last line box by a pixel or two; a hidden line is a whole line.)
+    check('a 。 at the line end: the text box hides no line', !!PUNCT && pfit.sh < pfit.ch + pfit.line / 2, JSON.stringify(pfit));
+    check('a 。 at the line end: the note wraps into as many lines as the text box', !!PUNCT && Math.round(plines) === Math.round(pfit.drawn), `${plines} vs ${pfit.drawn} (${PUNCT})`);
+    await typeInto(LONG); await sleep(150);
     await key('Escape'); await sleep(200);
     let n1 = await get(N1.id);
     check('finishing keeps the text, the grown height and selects the note', n1.text === LONG && near(n1.height, live.height, 0.5) && JSON.stringify(await selIds()) === JSON.stringify([N1.id]) && (await S()).tool === 'selection' && !(await editorOpen()));
@@ -1130,6 +1154,14 @@ app.whenReady().then(async () => {
 
     // PNG export shows the paper.
     wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    // At 50%, a tap that moves 2 screen pixels is still a click: a full-size note.
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, zoom: 0.5 }; })()`); await sleep(100);
+    await key('n'); await drag([[400, 300], [401, 301], [402, 300]]); await sleep(200);
+    const tap = (await els()).at(-1);
+    check('a slightly moving tap at 50% places a 200x200 note', tap?.type === 'note' && tap.width === 200 && tap.minHeight === 200, JSON.stringify(tap && [tap.width, tap.height]));
+    await key('Escape'); await sleep(150); await key('z', ['control']); await sleep(150);
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, zoom: 1 }; })()`); await sleep(100);
+    check('undo takes the tapped note away', !(await els()).some((e) => e.type === 'note'));
     await key('n'); await clickAt(...ns([400, 300])); await sleep(200); await key('Escape');
     const nPng = path.join(profile, 'note.png');
     nextSave = { canceled: false, filePath: nPng };

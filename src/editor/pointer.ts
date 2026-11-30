@@ -258,7 +258,7 @@ export function installPointer(editor: Editor): void {
       case 'draw':
         if (done.el.type === 'note') {
           // A note is placed even by a click, and its text is typed at once.
-          const note = placeNote(done.el, editor.measure);
+          const note = placeNote(done.el, editor.measure, state.view.zoom);
           editor.setElements([...state.elements, note]);
           if (returnsToSelection('note', state.toolLocked)) {
             state.tool = 'selection';
