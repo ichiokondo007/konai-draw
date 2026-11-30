@@ -7,6 +7,7 @@ import { remapBindings, unbindUnmoved } from '../core/bindings.ts';
 import { pickStyle, applyStyleTo } from '../core/clipboard.ts';
 import { zoomAt, ZOOM_STEP } from '../core/view.ts';
 import { datedNow, fitNote, readNoteStyle } from '../core/wrap.ts';
+import { readBlurStyle } from '../core/blur.ts';
 import type { DrawElement } from '../core/types.ts';
 import { $, isTool } from './editor.ts';
 import type { Editor, Reorder } from './editor.ts';
@@ -79,7 +80,8 @@ export function installCommands(editor: Editor): void {
 
   /**
    * Give the selection the copied style, as far as each type shows it; it also becomes the next style:
-   * the next note's when only notes are selected, else the shapes' (see the style panel).
+   * the next note's when only notes are selected, the next blur's when only blurs are, else the shapes'
+   * (see the style panel).
    */
   function pasteStyle() {
     const copied = state.copiedStyle;
@@ -87,8 +89,11 @@ export function installCommands(editor: Editor): void {
     const sel = editor.selected();
     if (sel.length && sel.every((el) => el.type === 'note')) {
       state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...copied }, state.currentNoteStyle);
+    } else if (sel.length && sel.every((el) => el.type === 'blur')) {
+      state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...copied }, state.currentBlurStyle);
     } else {
-      const { fontFamily, ...style } = copied;
+      // A blur's way and strength are no shape's style.
+      const { fontFamily, mode: _mode, strength: _strength, ...style } = copied;
       state.currentStyle = { ...state.currentStyle, ...style };
       if (fontFamily) state.currentFont = fontFamily;
     }

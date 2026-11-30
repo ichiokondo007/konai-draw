@@ -3,6 +3,7 @@ import { createElement } from './core/elements.ts';
 import { isFontId } from './core/fonts.ts';
 import { readToolLocked } from './core/tools.ts';
 import { readNoteStyle } from './core/wrap.ts';
+import { readBlurStyle } from './core/blur.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
 import { serialize, parse } from './core/scene.ts';
@@ -75,6 +76,7 @@ async function start() {
     }
     if (isFontId(prefs.currentFont)) state.currentFont = prefs.currentFont;
     state.currentNoteStyle = readNoteStyle(prefs.currentNoteStyle);
+    state.currentBlurStyle = readBlurStyle(prefs.currentBlurStyle);
     state.toolLocked = readToolLocked(prefs);
     const saved = await api.loadAutosave();
     const result = saved ? parse(saved) : null;

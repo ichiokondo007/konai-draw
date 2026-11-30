@@ -7,6 +7,8 @@ import { DEFAULT_STYLE } from '../core/elements.ts';
 import { DEFAULT_FONT } from '../core/fonts.ts';
 import { DEFAULT_NOTE_STYLE } from '../core/wrap.ts';
 import type { NoteStyle } from '../core/wrap.ts';
+import { DEFAULT_BLUR_STYLE } from '../core/blur.ts';
+import type { BlurStyle } from '../core/blur.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
 import { createHistory } from '../core/history.ts';
 import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd } from '../core/bindings.ts';
@@ -94,6 +96,8 @@ export interface EditorState {
   currentFont: string;
   /** The next note's style; kept apart from currentStyle and saved in the preferences. */
   currentNoteStyle: NoteStyle;
+  /** The next blur's way and strength; kept apart from the other next styles and saved in the preferences. */
+  currentBlurStyle: BlurStyle;
   filePath: string | null;
   dirty: boolean;
   copiedStyle: StylePatch | null;
@@ -223,6 +227,7 @@ export function createEditor(): Editor {
     /** Font for the next text. Kept apart from currentStyle: only texts carry a font. */
     currentFont: DEFAULT_FONT,
     currentNoteStyle: { ...DEFAULT_NOTE_STYLE },
+    currentBlurStyle: { ...DEFAULT_BLUR_STYLE },
     filePath: null,
     dirty: false,
     /** Style taken by "copy style"; kept for this run only. */
@@ -281,6 +286,7 @@ export function createEditor(): Editor {
       selectionBox: action?.mode === 'box' ? action.box : null,
       skipId: editing && !editing.note ? editing.id : null,
       bareId: editing?.note ? editing.id : null,
+      blurOutlines: state.tool === 'blur',
       images,
     });
     $('hint').hidden = drawing.length > 0 || editing !== null;
@@ -384,7 +390,8 @@ export function createEditor(): Editor {
   }
 
   const savePrefs = () => api?.savePrefs({
-    currentStyle: state.currentStyle, currentFont: state.currentFont, currentNoteStyle: state.currentNoteStyle, toolLocked: state.toolLocked,
+    currentStyle: state.currentStyle, currentFont: state.currentFont, currentNoteStyle: state.currentNoteStyle,
+    currentBlurStyle: state.currentBlurStyle, toolLocked: state.toolLocked,
   });
 
   const editor: Editor = {
