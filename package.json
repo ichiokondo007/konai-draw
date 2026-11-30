@@ -1,6 +1,6 @@
 {
   "name": "konai-draw",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "手書き風の簡単なドローソフト",
   "type": "module",
   "main": "out/main.cjs",
