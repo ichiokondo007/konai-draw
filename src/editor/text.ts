@@ -1,11 +1,12 @@
-// Typing texts: the text box over the canvas, and loading fonts / re-measuring text boxes.
+// Typing texts and notes: the text box over the canvas, and loading fonts / re-measuring text boxes and notes.
 import { LINE_HEIGHT, createElement, measureText, refitTexts } from '../core/elements.ts';
 import { cssFont } from '../core/fonts.ts';
-import { keepTurnedCorner } from '../core/rotate.ts';
+import { keepTurnedCorner, normalizeAngle } from '../core/rotate.ts';
 import { returnsToSelection } from '../core/tools.ts';
 import { toScreen } from '../core/view.ts';
+import { NOTE_DATE_SIZE, NOTE_PADDING, fitNote, noteDate, noteLines, refitNotes } from '../core/wrap.ts';
 import { fontFor } from '../render.ts';
-import type { DrawElement, TextElement } from '../core/types.ts';
+import type { DrawElement, NoteElement, TextElement } from '../core/types.ts';
 import type { Editor, EditTarget } from './editor.ts';
 
 export function installText(editor: Editor): void {
@@ -13,10 +14,20 @@ export function installText(editor: Editor): void {
 
   // ---------- fonts ----------
 
-  /** Wait until the font pieces these texts need have loaded (fonts arrive per range of characters). */
+  /** Wait until the font pieces these texts and notes need have loaded (fonts arrive per range of characters). */
   async function loadTextFonts(elements: readonly DrawElement[]) {
-    const texts = elements.filter((el) => el.type === 'text');
-    await Promise.all(texts.map((el) => document.fonts.load(cssFont(el.fontSize, el.fontFamily), el.text).catch(() => {})));
+    const loads: Promise<unknown>[] = [];
+    for (const el of elements) {
+      if (el.type === 'text' || el.type === 'note') loads.push(document.fonts.load(cssFont(el.fontSize, el.fontFamily), el.text || ' '));
+      if (el.type === 'note' && el.createdAt) loads.push(document.fonts.load(cssFont(NOTE_DATE_SIZE, el.fontFamily), noteDate(el.createdAt)));
+    }
+    await Promise.all(loads.map((p) => p.catch(() => {})));
+  }
+
+  /** Texts and notes measured again: text boxes fitted (a turned one keeps its corner), notes as tall as their text needs; null when all fit. */
+  function refitAll(elements: readonly DrawElement[]): DrawElement[] | null {
+    const texts = refitTexts(elements, editor.measure, keepTurnedCorner);
+    return refitNotes(texts ?? elements, editor.measure) ?? texts;
   }
 
   /**
@@ -28,28 +39,31 @@ export function installText(editor: Editor): void {
     if (editor.action) return;
     // The screen and the recorded state are fixed separately, so a change not yet recorded
     // (a slider preview, a nudge) never slips into the undo history.
-    const recorded = refitTexts(history.current(), editor.measure, keepTurnedCorner);
+    const recorded = refitAll(history.current());
     if (recorded) history.amend(recorded);
-    const shown = refitTexts(state.elements, editor.measure, keepTurnedCorner);
+    const shown = refitAll(state.elements);
     if (!shown) return;
     editor.setElements(shown);
     editor.scheduleAutosave();
     editor.requestDraw();
   }
 
-  /** Load the fonts of these texts, then fix the boxes. */
+  /** Load the fonts of these texts and notes, then fix the boxes and the notes' heights. */
   const refitText = (elements: readonly DrawElement[]) => loadTextFonts(elements).then(fixTextSizes);
 
   // ---------- text editing ----------
 
   /** The text with this id, if there is one. */
   const findText = (id: string | null) => (id ? state.elements.find((el): el is TextElement => el.id === id && el.type === 'text') : undefined);
+  /** The note with this id, if there is one. */
+  const findNote = (id: string | null) => (id ? state.elements.find((el): el is NoteElement => el.id === id && el.type === 'note') : undefined);
 
   function startEditing(target: EditTarget) {
     if (editor.editing) finishEditing();
     editor.editing = target;
-    const existing = findText(target.id);
+    const existing = target.note ? findNote(target.id) : findText(target.id);
     textArea.value = existing ? existing.text : '';
+    textArea.classList.toggle('note', !!target.note);
     textArea.hidden = false;
     layoutEditor();
     textArea.focus();
@@ -62,6 +76,10 @@ export function installText(editor: Editor): void {
   function layoutEditor() {
     const { editing } = editor;
     if (!editing) return;
+    if (editing.note) {
+      layoutNoteEditor(editing);
+      return;
+    }
     const { fontFamily, angle, center } = editing;
     const r = canvas.getBoundingClientRect();
     const [sx, sy] = toScreen(state.view, editing.x, editing.y);
@@ -81,6 +99,53 @@ export function installText(editor: Editor): void {
     textArea.style.transform = `scale(${state.view.zoom})${turn}`;
   }
 
+  /**
+   * A note's text box: on the note's inner box (inside the padding), as wide as the text there, in the
+   * note's font, turned with the note round its middle. Its CSS wraps like wrapText (see style.css),
+   * and it is as tall as the lines the note draws.
+   */
+  function layoutNoteEditor(editing: EditTarget) {
+    const note = findNote(editing.id);
+    if (!note) return;
+    const r = canvas.getBoundingClientRect();
+    const [sx, sy] = toScreen(state.view, note.x + NOTE_PADDING, note.y + NOTE_PADDING);
+    const lines = noteLines({ ...note, text: textArea.value }, editor.measure).length;
+    textArea.style.left = `${r.left + sx}px`;
+    textArea.style.top = `${r.top + sy}px`;
+    textArea.style.font = fontFor(note.fontSize, note.fontFamily);
+    textArea.style.lineHeight = String(LINE_HEIGHT);
+    textArea.style.color = note.strokeColor;
+    textArea.style.width = `${note.width - NOTE_PADDING * 2}px`;
+    textArea.style.height = `${lines * note.fontSize * LINE_HEIGHT}px`;
+    // The middle of the note, relative to the text box's corner, in scene units.
+    const cx = note.width / 2 - NOTE_PADDING, cy = note.height / 2 - NOTE_PADDING;
+    const angle = normalizeAngle(note.angle);
+    const turn = angle ? ` translate(${cx}px, ${cy}px) rotate(${angle}rad) translate(${-cx}px, ${-cy}px)` : '';
+    textArea.style.transform = `scale(${state.view.zoom})${turn}`;
+  }
+
+  /** The note being typed grows (or shrinks) with its text as it is typed; not an undo step yet. */
+  function growNote() {
+    const { editing } = editor;
+    const note = editing?.note ? findNote(editing.id) : undefined;
+    if (!note || note.text === textArea.value) return;
+    const grown = fitNote({ ...note, text: textArea.value }, editor.measure);
+    editor.setElements(state.elements.map((el) => (el.id === note.id ? grown : el)));
+    editor.requestDraw();
+  }
+
+  /** Put the typed text into the note; recorded when it is new or its text changed. Empty notes stay. */
+  function finishNote(target: EditTarget, text: string) {
+    const note = findNote(target.id);
+    if (!note) return;
+    const done = fitNote({ ...note, text }, editor.measure);
+    editor.setElements(state.elements.map((el) => (el.id === note.id ? done : el)));
+    const recorded = history.current().find((el) => el.id === note.id);
+    if (target.note?.fresh || recorded?.type !== 'note' || recorded.text !== text) editor.commit();
+    else editor.requestDraw();
+    refitText([done]);
+  }
+
   function finishEditing() {
     if (!editor.editing) return;
     const target = editor.editing;
@@ -88,8 +153,11 @@ export function installText(editor: Editor): void {
     textArea.hidden = true;
     const text = textArea.value.replace(/\s+$/, '');
     textArea.value = '';
+    textArea.classList.remove('note');
     const existing = findText(target.id);
-    if (text.trim() === '') {
+    if (target.note) {
+      finishNote(target, text);
+    } else if (text.trim() === '') {
       if (existing) {
         editor.setElements(state.elements.filter((el) => el.id !== existing.id));
         editor.commit();
@@ -121,6 +189,9 @@ export function installText(editor: Editor): void {
   editor.finishEditing = finishEditing;
 
   document.fonts.addEventListener('loadingdone', fixTextSizes);
-  textArea.addEventListener('input', layoutEditor);
+  textArea.addEventListener('input', () => {
+    growNote();
+    layoutEditor();
+  });
   textArea.addEventListener('blur', () => finishEditing());
 }

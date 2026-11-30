@@ -1,8 +1,9 @@
 // Wrapping text to a width, and the sticky note built on it. Pure, no DOM: measuring is passed in.
-import { DEFAULT_FONT_SIZE, LINE_HEIGHT, newElement } from './elements.ts';
+import { DEFAULT_FONT_SIZE, DEFAULT_STYLE, LINE_HEIGHT, newElement } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
-import type { NoteElement, StylePatch } from './types.ts';
+import { centerOf, normalizeAngle, rotatePoint } from './rotate.ts';
+import type { DrawElement, ElementStyle, NoteElement, Point, StylePatch } from './types.ts';
 
 /** Width of one line of text (font and size already chosen). */
 export type LineMeasure = (line: string) => number;
@@ -96,5 +97,106 @@ export function createNote(x: number, y: number, style: StylePatch, now: number,
     fontFamily: isFontId(fontFamily) ? fontFamily : DEFAULT_FONT,
     createdAt: now,
     minHeight: NOTE_SIZE,
+  };
+}
+
+// ---------- the editor's notes: placing, resizing, re-measuring, copies, the next style ----------
+
+/** The narrowest and shortest a note can be dragged or resized to: room for a line of text. */
+export const NOTE_MIN_SIZE = 48;
+/** A drag smaller than this both ways is a click. */
+const CLICK_SIZE = 3;
+
+/**
+ * `after` (the same note with a new size) moved so the corner of `before` named by `right` / `bottom`
+ * stays where it is on screen, turned or not.
+ */
+function keepCorner(before: NoteElement, after: NoteElement, right: boolean, bottom: boolean): NoteElement {
+  const angle = normalizeAngle(before.angle);
+  const corner = (n: NoteElement): Point => rotatePoint([n.x + (right ? n.width : 0), n.y + (bottom ? n.height : 0)], centerOf(n), angle);
+  const [bx, by] = corner(before), [ax, ay] = corner(after);
+  return { ...after, x: after.x + bx - ax, y: after.y + by - ay };
+}
+
+/** The note with the height its text needs (never below minHeight), its turned top-left corner kept; the same object when it already fits. */
+export function fitNote(note: NoteElement, measure: MeasureFn): NoteElement {
+  const height = noteHeight(note, measure);
+  if (Math.abs(height - note.height) < 0.5) return note;
+  return keepCorner(note, { ...note, height }, false, false);
+}
+
+/** Re-measure every note (see fitNote). Returns the new list, or null when nothing changed. */
+export function refitNotes(elements: readonly DrawElement[], measure: MeasureFn): DrawElement[] | null {
+  let changed = false;
+  const next = elements.map((el) => {
+    if (el.type !== 'note') return el;
+    const fitted = fitNote(el, measure);
+    if (fitted !== el) changed = true;
+    return fitted;
+  });
+  return changed ? next : null;
+}
+
+/**
+ * A note drawn with the note tool: a click (`draft` smaller than CLICK_SIZE both ways) is a NOTE_SIZE
+ * square at its corner, a drag keeps its size (at least NOTE_MIN_SIZE); the height drawn is its minHeight.
+ */
+export function placeNote(draft: NoteElement, measure: MeasureFn): NoteElement {
+  const click = draft.width < CLICK_SIZE && draft.height < CLICK_SIZE;
+  const width = click ? NOTE_SIZE : Math.max(NOTE_MIN_SIZE, draft.width);
+  const minHeight = click ? NOTE_SIZE : Math.max(NOTE_MIN_SIZE, draft.height);
+  const placed: NoteElement = { ...draft, width, minHeight, height: minHeight };
+  return { ...placed, height: noteHeight(placed, measure) };
+}
+
+/**
+ * A note just resized by dragging `handle` (the box already has the dragged size): a height dragged
+ * with a top or bottom handle becomes its minHeight; the text wraps to the new width and the height is
+ * max(minHeight, what the text needs). The side away from the handle stays where it is.
+ */
+export function resizeNote(resized: NoteElement, measure: MeasureFn, handle: string): NoteElement {
+  const vertical = handle.includes('n') || handle.includes('s');
+  const sized: NoteElement = {
+    ...resized,
+    width: Math.max(NOTE_MIN_SIZE, resized.width),
+    minHeight: vertical ? Math.max(NOTE_MIN_SIZE, resized.height) : resized.minHeight,
+  };
+  return keepCorner(resized, { ...sized, height: noteHeight(sized, measure) }, handle.includes('w'), handle.includes('n'));
+}
+
+/** A copy of the element made now: a note is dated `now` (copies are new notes); anything else is left alone. */
+export function datedNow<T extends DrawElement>(el: T, now: number): T {
+  if (el.type !== 'note') return el;
+  return { ...el, createdAt: now };
+}
+
+/** The next note's style, kept apart from the shapes' next style. */
+export type NoteStyle = Pick<ElementStyle, 'strokeColor' | 'backgroundColor' | 'roughness' | 'rounded' | 'opacity'> & { fontFamily: string };
+
+export const DEFAULT_NOTE_STYLE: Readonly<NoteStyle> = Object.freeze({
+  strokeColor: DEFAULT_STYLE.strokeColor,
+  backgroundColor: NOTE_COLORS[0],
+  fontFamily: DEFAULT_FONT,
+  roughness: DEFAULT_STYLE.roughness,
+  rounded: DEFAULT_STYLE.rounded,
+  opacity: DEFAULT_STYLE.opacity,
+});
+
+const isFields = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
+
+/**
+ * A next-note style from saved or pasted fields, checked one by one: a field missing or damaged is
+ * the fallback's. The paper is one of NOTE_COLORS, so a shape colour (or none) never becomes it.
+ */
+export function readNoteStyle(raw: unknown, fallback: Readonly<NoteStyle> = DEFAULT_NOTE_STYLE): NoteStyle {
+  const r = isFields(raw) ? raw : {};
+  const { strokeColor, backgroundColor, fontFamily, roughness, rounded, opacity } = r;
+  return {
+    strokeColor: typeof strokeColor === 'string' && strokeColor !== '' ? strokeColor : fallback.strokeColor,
+    backgroundColor: typeof backgroundColor === 'string' && NOTE_COLORS.includes(backgroundColor) ? backgroundColor : fallback.backgroundColor,
+    fontFamily: isFontId(fontFamily) ? fontFamily : fallback.fontFamily,
+    roughness: roughness === 0 || roughness === 1 || roughness === 2 ? roughness : fallback.roughness,
+    rounded: typeof rounded === 'boolean' ? rounded : fallback.rounded,
+    opacity: typeof opacity === 'number' && opacity >= 0 && opacity <= 100 ? opacity : fallback.opacity,
   };
 }

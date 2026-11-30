@@ -6,6 +6,7 @@ import { keepTurnedCorner } from '../core/rotate.ts';
 import { remapBindings, unbindUnmoved } from '../core/bindings.ts';
 import { pickStyle, applyStyleTo } from '../core/clipboard.ts';
 import { zoomAt, ZOOM_STEP } from '../core/view.ts';
+import { datedNow, fitNote, readNoteStyle } from '../core/wrap.ts';
 import type { DrawElement } from '../core/types.ts';
 import { $, isTool } from './editor.ts';
 import type { Editor, Reorder } from './editor.ts';
@@ -45,7 +46,9 @@ export function installCommands(editor: Editor): void {
     if (!originals.length) return;
     const idMap = new Map(originals.map((el) => [el.id, randomId()]));
     // Copies connect to each other; an end connected to a shape that was not copied comes loose.
-    const copies = remapBindings(originals.map((el) => ({ ...move(el, 10, 10), id: idMap.get(el.id) ?? randomId(), seed: randomSeed() })), idMap);
+    // A copied note is a new note, dated now.
+    const now = Date.now();
+    const copies = remapBindings(originals.map((el) => datedNow({ ...move(el, 10, 10), id: idMap.get(el.id) ?? randomId(), seed: randomSeed() }, now)), idMap);
     editor.setElements([...state.elements, ...copies]);
     editor.select(copies.map((el) => el.id));
     editor.commit();
@@ -74,13 +77,21 @@ export function installCommands(editor: Editor): void {
     if (from) state.copiedStyle = pickStyle(from);
   }
 
-  /** Give the selection the copied style, as far as each type shows it; it also becomes the next style. */
+  /**
+   * Give the selection the copied style, as far as each type shows it; it also becomes the next style:
+   * the next note's when only notes are selected, else the shapes' (see the style panel).
+   */
   function pasteStyle() {
     const copied = state.copiedStyle;
     if (editor.action || !copied) return;
-    const { fontFamily, ...style } = copied;
-    state.currentStyle = { ...state.currentStyle, ...style };
-    if (fontFamily) state.currentFont = fontFamily;
+    const sel = editor.selected();
+    if (sel.length && sel.every((el) => el.type === 'note')) {
+      state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...copied }, state.currentNoteStyle);
+    } else {
+      const { fontFamily, ...style } = copied;
+      state.currentStyle = { ...state.currentStyle, ...style };
+      if (fontFamily) state.currentFont = fontFamily;
+    }
     editor.savePrefs();
     const changed: DrawElement[] = [];
     const next = state.elements.map((el) => {
@@ -89,13 +100,14 @@ export function installCommands(editor: Editor): void {
       if (styled === el) return el;
       // The copy has the type of the original, so both are texts here.
       if (styled.type === 'text' && el.type === 'text' && styled.fontFamily !== el.fontFamily) styled = keepTurnedCorner(el, { ...styled, ...measureText(styled, editor.measure) });
+      if (styled.type === 'note') styled = fitNote(styled, editor.measure);
       changed.push(styled);
       return styled;
     });
     if (changed.length) {
       editor.setElements(next);
       editor.commit();
-      editor.refitText(changed.filter((el) => el.type === 'text'));
+      editor.refitText(changed.filter((el) => el.type === 'text' || el.type === 'note'));
     }
     editor.updateUi();
   }

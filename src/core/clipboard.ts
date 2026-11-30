@@ -5,6 +5,7 @@ import { unionOuterBounds } from './rotate.ts';
 import { move } from './hit.ts';
 import { parse, isRecord, FILE_TYPE } from './scene.ts';
 import { pruneFiles } from './images.ts';
+import { datedNow } from './wrap.ts';
 import type { DrawElement, Files, Point, StyleProp, StylePatch } from './types.ts';
 
 export const CLIPBOARD_TYPE = 'konai-draw/clipboard';
@@ -29,14 +30,14 @@ export function readClipboard(text: string): { elements: DrawElement[]; files: F
   return { elements: read.elements, files: read.files };
 }
 
-/** Copies centred on `center` as a group, each with a new id and seed. */
-export function placePasted<T extends DrawElement>(elements: readonly T[], [cx, cy]: Point, rng: Rng = Math.random): T[] {
+/** Copies centred on `center` as a group, each with a new id and seed; notes are dated `now` (see datedNow). */
+export function placePasted<T extends DrawElement>(elements: readonly T[], [cx, cy]: Point, rng: Rng = Math.random, now: number = Date.now()): T[] {
   const box = unionOuterBounds(elements);
   // NOTE(types): an empty list has no box; this threw a TypeError reading `box.x` before, and still throws one.
   // Callers only paste what readClipboard returned, which is never empty.
   if (!box) throw new TypeError('placePasted: nothing to place');
   const dx = cx - (box.x + box.width / 2), dy = cy - (box.y + box.height / 2);
-  return elements.map((el) => ({ ...move(el, dx, dy), id: randomId(rng), seed: randomSeed(rng) }));
+  return elements.map((el) => datedNow({ ...move(el, dx, dy), id: randomId(rng), seed: randomSeed(rng) }, now));
 }
 
 /** Copy one style field; the key ties the two value types together. */

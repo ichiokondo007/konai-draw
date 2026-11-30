@@ -5,6 +5,8 @@ import rough from 'roughjs';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import { DEFAULT_STYLE } from '../core/elements.ts';
 import { DEFAULT_FONT } from '../core/fonts.ts';
+import { DEFAULT_NOTE_STYLE } from '../core/wrap.ts';
+import type { NoteStyle } from '../core/wrap.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
 import { createHistory } from '../core/history.ts';
 import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd } from '../core/bindings.ts';
@@ -45,9 +47,14 @@ export function context2d(target: HTMLCanvasElement): CanvasRenderingContext2D {
   return c;
 }
 
-/** Text being edited: an existing text (id) or a new one at x, y. */
+/**
+ * Text being edited: an existing text (id) or a new one at x, y; or, with `note`, the text of the note
+ * `id`, typed in the note's inner box (x, y and the rest are then read from the note itself).
+ */
 export interface EditTarget {
   id: string | null;
+  /** A note's text: the note is already in the elements; `fresh` when it was placed just now and not yet recorded. */
+  note?: { fresh: boolean };
   x: number;
   y: number;
   fontSize: number;
@@ -79,12 +86,14 @@ export interface EditorState {
   elements: DrawElement[];
   selectedIds: Set<string>;
   tool: Tool;
-  /** The tool lock: drawing tools stay picked after each shape, line, arrow or text. Saved in the preferences. */
+  /** The tool lock: drawing tools stay picked after each shape, line, arrow, text or note. Saved in the preferences. */
   toolLocked: boolean;
   view: View;
   background: string;
   currentStyle: ElementStyle;
   currentFont: string;
+  /** The next note's style; kept apart from currentStyle and saved in the preferences. */
+  currentNoteStyle: NoteStyle;
   filePath: string | null;
   dirty: boolean;
   copiedStyle: StylePatch | null;
@@ -209,6 +218,7 @@ export function createEditor(): Editor {
     currentStyle: { ...DEFAULT_STYLE },
     /** Font for the next text. Kept apart from currentStyle: only texts carry a font. */
     currentFont: DEFAULT_FONT,
+    currentNoteStyle: { ...DEFAULT_NOTE_STYLE },
     filePath: null,
     dirty: false,
     /** Style taken by "copy style"; kept for this run only. */
@@ -265,7 +275,8 @@ export function createEditor(): Editor {
       endHandles: line ? endHandles(line) : null,
       bindTarget: candidate === null ? null : state.elements.find((el) => el.id === candidate) ?? null,
       selectionBox: action?.mode === 'box' ? action.box : null,
-      skipId: editing?.id ?? null,
+      skipId: editing && !editing.note ? editing.id : null,
+      bareId: editing?.note ? editing.id : null,
       images,
     });
     $('hint').hidden = drawing.length > 0 || editing !== null;
@@ -368,7 +379,9 @@ export function createEditor(): Editor {
     editor.updateUi();
   }
 
-  const savePrefs = () => api?.savePrefs({ currentStyle: state.currentStyle, currentFont: state.currentFont, toolLocked: state.toolLocked });
+  const savePrefs = () => api?.savePrefs({
+    currentStyle: state.currentStyle, currentFont: state.currentFont, currentNoteStyle: state.currentNoteStyle, toolLocked: state.toolLocked,
+  });
 
   const editor: Editor = {
     canvas, ctx, rc, textArea, panel, api, state, history, images,

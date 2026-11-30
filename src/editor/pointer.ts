@@ -8,9 +8,10 @@ import { zoomAt, pan } from '../core/view.ts';
 import { BIND_TOLERANCE, bindableAt, unbindUnmoved, moveEnd, bindEnd, bindingOf, endPoints, isLinear } from '../core/bindings.ts';
 import type { End } from '../core/bindings.ts';
 import type { Handle } from '../core/hit.ts';
-import type { DrawElement, Point } from '../core/types.ts';
+import { createNote, placeNote, resizeNote } from '../core/wrap.ts';
+import type { DrawElement, NoteElement, Point } from '../core/types.ts';
 import { $, drawnElement } from './editor.ts';
-import type { Editor, EraseAction } from './editor.ts';
+import type { EditTarget, Editor, EraseAction } from './editor.ts';
 
 export function installPointer(editor: Editor): void {
   const { state, canvas } = editor;
@@ -45,6 +46,14 @@ export function installPointer(editor: Editor): void {
     return target && target.id !== except ? target.id : null;
   }
 
+  /** What to edit to type a note's text; `fresh` for a note placed just now. */
+  const noteTarget = (note: NoteElement, fresh: boolean): EditTarget => ({
+    id: note.id, note: { fresh }, x: note.x, y: note.y, fontSize: note.fontSize, fontFamily: note.fontFamily, style: note,
+  });
+
+  /** A resized note's text wraps again and its height follows (see resizeNote); other elements as they are. */
+  const rewrapIfNote = (el: DrawElement, handle: Handle): DrawElement => (el.type === 'note' ? resizeNote(el, editor.measure, handle) : el);
+
   /** The elements changed together with `changed` applied to the selection; lines let go of shapes left behind. */
   function changeSelected(from: readonly DrawElement[], changed: (el: DrawElement) => DrawElement) {
     editor.setElements(unbindUnmoved(from.map((el) => (state.selectedIds.has(el.id) ? changed(el) : el)), state.selectedIds));
@@ -72,8 +81,8 @@ export function installPointer(editor: Editor): void {
   canvas.addEventListener('pointerdown', (e) => {
     if (editor.editing) {
       editor.finishEditing();
-      // With the text tool locked, the same click also starts the next text; otherwise it only finishes.
-      if (!(state.tool === 'text' && state.toolLocked && e.button === 0)) return;
+      // With the text or note tool locked, the same click also starts the next one; otherwise it only finishes.
+      if (!((state.tool === 'text' || state.tool === 'note') && state.toolLocked && e.button === 0)) return;
     }
     canvas.focus();
     const [x, y] = editor.scenePoint(e);
@@ -129,6 +138,10 @@ export function installPointer(editor: Editor): void {
       // Start editing after this click has finished, so the click does not steal focus back.
       setTimeout(() => editor.startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, fontFamily: state.currentFont, style: state.currentStyle }));
       return;
+    } else if (state.tool === 'note') {
+      // Sized by the drag; a click gets the usual size when it ends (see placeNote).
+      const el = { ...createNote(x, y, state.currentNoteStyle, Date.now()), width: 0, height: 0 };
+      editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
     } else if (state.tool === 'eraser') {
       const erasing: EraseAction = { mode: 'erase', erased: false };
       editor.action = erasing;
@@ -198,11 +211,13 @@ export function installPointer(editor: Editor): void {
         const dx = x - action.startX, dy = y - action.startY;
         if (sel.length === 1) {
           // One element stretches along its own axes, turned or not.
-          changeSelected(action.originals, (el) => resizeRotated(el, handle, dx, dy, keep));
+          changeSelected(action.originals, (el) => rewrapIfNote(resizeRotated(el, handle, dx, dy, keep), handle));
           break;
         }
         const to = resizeBox(box, handle, dx, dy);
-        changeSelected(action.originals, (el) => scaleInGroup(el, box, to));
+        // In a group a note grows down from its top, as the text does.
+        const vertical = handle.includes('n') || handle.includes('s');
+        changeSelected(action.originals, (el) => rewrapIfNote(scaleInGroup(el, box, to), vertical ? 's' : 'e'));
         break;
       }
       case 'box': {
@@ -241,7 +256,19 @@ export function installPointer(editor: Editor): void {
         editor.scheduleAutosave();
         break;
       case 'draw':
-        if (!isTooSmall(done.el)) {
+        if (done.el.type === 'note') {
+          // A note is placed even by a click, and its text is typed at once.
+          const note = placeNote(done.el, editor.measure);
+          editor.setElements([...state.elements, note]);
+          if (returnsToSelection('note', state.toolLocked)) {
+            state.tool = 'selection';
+            canvas.style.cursor = 'default';
+            editor.select([note.id]);
+          }
+          // Recorded when its text is put in (see text.ts), so placing and typing is one undo step.
+          // Started after this click has finished, so the click does not take the focus back.
+          setTimeout(() => editor.startEditing(noteTarget(note, true)));
+        } else if (!isTooSmall(done.el)) {
           // Alt held when letting go: the new line connects to nothing.
           editor.setElements([...state.elements, drawnElement(e?.altKey ? { ...done, start: null, candidate: null } : done)]);
           // The pen keeps drawing; shapes hand back to the selection tool unless the tool is locked.
@@ -287,6 +314,9 @@ export function installPointer(editor: Editor): void {
     const hit = topElementAt(state.elements, x, y, 6 / state.view.zoom);
     if (hit?.type === 'text') {
       editor.startEditing({ id: hit.id, x: hit.x, y: hit.y, fontSize: hit.fontSize, fontFamily: hit.fontFamily, style: hit, angle: normalizeAngle(hit.angle), center: [hit.width / 2, hit.height / 2] });
+    } else if (hit?.type === 'note') {
+      editor.select([hit.id]);
+      editor.startEditing(noteTarget(hit, false));
     }
   });
 

@@ -30,15 +30,17 @@
   <button data-tool="line" data-tip="直線 — L または 6" aria-label="直線"><svg viewBox="0 0 20 20"><path d="M4 16L16 4"/></svg><kbd>6</kbd></button>
   <button data-tool="freedraw" data-tip="ペン — P または 7" aria-label="ペン"><svg viewBox="0 0 20 20"><path d="M3 14c2-6 4 3 6-3s3 4 8-4"/></svg><kbd>7</kbd></button>
   <button data-tool="text" data-tip="文字 — T または 8" aria-label="文字"><svg viewBox="0 0 20 20"><path d="M5 5h10M10 5v11"/></svg><kbd>8</kbd></button>
+  <button data-tool="note" data-tip="付箋 — N" aria-label="付箋"><svg viewBox="0 0 20 20"><path d="M4.5 3.5h11v8.2l-4.8 4.8H4.5z"/><path d="M15.5 11.7h-3.6a1.2 1.2 0 00-1.2 1.2v3.6M7.3 7.3h5.4M7.3 10.2h3"/></svg></button>
   <button data-tool="eraser" data-tip="消しゴム — E または 0" aria-label="消しゴム"><svg viewBox="0 0 20 20"><path d="M8 16l-4-4 8-8 5 5-7 7zM8 16h9M7.5 8.5l5 5"/></svg><kbd>0</kbd></button>
   <span class="sep"></span>
   <button id="more-button" data-tip="その他" aria-label="その他" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 20 20"><circle cx="4.5" cy="10" r="1.3" fill="currentColor"/><circle cx="10" cy="10" r="1.3" fill="currentColor"/><circle cx="15.5" cy="10" r="1.3" fill="currentColor"/></svg></button>
 </div>
 
 <aside id="style-panel" class="island" aria-label="スタイル" hidden>
-  <section data-section="strokeColor"><h3>線の色</h3><div class="row swatches" data-prop="strokeColor"></div></section>
+  <section data-section="strokeColor"><h3 data-note-label="文字の色">線の色</h3><div class="row swatches" data-prop="strokeColor"></div></section>
   <section data-section="fontFamily"><h3>フォント</h3><div class="row fonts" data-prop="fontFamily"></div></section>
-  <section data-section="backgroundColor"><h3>背景</h3><div class="row swatches" data-prop="backgroundColor"></div></section>
+  <section data-section="backgroundColor"><h3>背景</h3><div class="row swatches" data-prop="backgroundColor" data-palette="shape"></div>
+    <div class="row swatches" data-prop="backgroundColor" data-palette="note" hidden></div></section>
   <section data-section="fillStyle"><h3>塗り方</h3><div class="row" data-prop="fillStyle">
     <button data-value="hachure">斜線</button><button data-value="cross-hatch">網掛け</button><button data-value="solid">ベタ</button></div></section>
   <section data-section="strokeWidth"><h3>線の太さ</h3><div class="row" data-prop="strokeWidth" data-type="number">

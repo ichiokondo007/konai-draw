@@ -161,6 +161,12 @@ app.whenReady().then(async () => {
     await key('Escape');
     for (let i = 0; i < 5; i++) await key('z', ['control']);
     check('the lock checks leave the drawing as it was', (await els()).length === nLock);
+    // The next note's paper colour is chosen with the note tool and nothing selected; the restore step checks it came back.
+    await key('n');
+    check('N with nothing selected shows the note panel with the five paper colours', await js(`(() => { const p = document.getElementById('style-panel'), note = p.querySelector('[data-palette=note]'), shape = p.querySelector('[data-palette=shape]'); return !p.hidden && !note.hidden && shape.hidden && note.querySelectorAll('button').length === 5 && p.querySelector('[data-section=fillStyle]').hidden; })()`));
+    await click('[data-palette="note"] [data-value="#b2f2bb"]');
+    check('a paper colour picked with the note tool is the next note colour, not the next shape colour', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor === '#b2f2bb' && window.__konaiDebug.state.currentStyle.backgroundColor !== '#b2f2bb'`));
+    await key('Escape');
     // The lock stays on through the close; the restore step checks it came back.
     await key('r'); await drag([[1000, 220], [1040, 250], [1080, 280]]);
     await key('o'); await drag([[1140, 220], [1180, 250], [1220, 280]]);
@@ -195,6 +201,7 @@ app.whenReady().then(async () => {
   check('the tool lock is still on after a restart', await js(`window.__konaiDebug.state.toolLocked === true && document.getElementById('tool-lock').getAttribute('aria-pressed') === 'true'`) && prefsFile().toolLocked === true);
   await key('q'); await sleep(300);
   check('Q turns the lock off and saves it', await js(`window.__konaiDebug.state.toolLocked === false`) && prefsFile().toolLocked === false);
+  check('the next note colour is remembered after a restart', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`) === '#b2f2bb' && prefsFile().currentNoteStyle?.backgroundColor === '#b2f2bb');
   // The hand tool: a left drag moves the view like Space+drag and never touches the elements.
   {
     const before = JSON.stringify(await els());
@@ -941,6 +948,206 @@ app.whenReady().then(async () => {
   wc.send('menu', 'open'); await sleep(800);
   const fixed = await get(K2.id);
   check('opening puts connected ends back on their shapes, silently', !!fixed && onEdge(await get(KA.id), tips(fixed)[0]) && onEdge(await get(KB.id), tips(fixed)[1]) && !(await js(`window.__konaiDebug.state.dirty`)) && !(await js(`window.__konaiDebug.history.canUndo()`)), JSON.stringify(fixed && tips(fixed)));
+
+  // ---- sticky notes ----
+  wc.send('menu', 'new'); await sleep(400); await key('Escape');
+  {
+    const vn = await view();
+    const ns = ([x, y]) => [(x + vn.scrollX) * vn.zoom, (y + vn.scrollY) * vn.zoom];
+    const S = () => js(`JSON.parse(JSON.stringify({ note: window.__konaiDebug.state.currentNoteStyle, shape: window.__konaiDebug.state.currentStyle, tool: window.__konaiDebug.state.tool }))`);
+    const typeInto = (text) => js(`(() => { const t = document.getElementById('text-editor'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); })()`);
+    const editorOpen = () => js(`!document.getElementById('text-editor').hidden`);
+    // The text box's own wrapping: its content height in lines, measured with the height let go.
+    const editorLines = () => js(`(() => { const t = document.getElementById('text-editor'); const h = t.style.height; t.style.height = '0px'; const sh = t.scrollHeight; t.style.height = h; return sh / (parseFloat(getComputedStyle(t).fontSize) * 1.25); })()`);
+    const noteLinesOf = (n) => Math.round((Math.max(n.height, 0) - 24 - 15) / (n.fontSize * 1.25));
+    const dbl = (p) => js(`document.getElementById('canvas').dispatchEvent(new MouseEvent('dblclick', { clientX: ${p[0]}, clientY: ${p[1]}, bubbles: true }))`);
+    const setField = (id, field, v) => js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(id)} ? { ...e, ${field}: ${JSON.stringify(v)} } : e); })()`);
+    const ncentre = (e) => [e.x + e.width / 2, e.y + e.height / 2];
+    const nbound = (e, end) => e?.[end === 'start' ? 'startBinding' : 'endBinding']?.elementId ?? null;
+    const ntips = (e) => [[e.x + e.points[0][0], e.y + e.points[0][1]], [e.x + e.points.at(-1)[0], e.y + e.points.at(-1)[1]]];
+    const nOnEdge = (sh, [px, py]) => { const c = ncentre(sh); const g = Math.max(Math.abs(px - c[0]) / (sh.width / 2), Math.abs(py - c[1]) / (sh.height / 2)); return g > 1 && g < 1.25; };
+    const style0 = await S();
+
+    await key('n');
+    check('N picks the note tool; its button sits between text and eraser', (await S()).tool === 'note' && await js(`(() => { const t = [...document.querySelectorAll('#toolbar [data-tool]')].map((b) => b.dataset.tool); return t.indexOf('note') === t.indexOf('text') + 1 && t.indexOf('eraser') === t.indexOf('note') + 1 && document.querySelector('[data-tool=note]').getAttribute('aria-pressed') === 'true'; })()`));
+    await clickAt(...ns([300, 150])); await sleep(200);
+    const N1 = (await els()).at(-1);
+    check('a click places a 200x200 note in the next note colour and opens its text box', N1?.type === 'note' && N1.width === 200 && N1.height === 200 && N1.minHeight === 200 && near(N1.x, 300, 1) && near(N1.y, 150, 1) && N1.backgroundColor === style0.note.backgroundColor && await editorOpen(), JSON.stringify(N1 && [N1.type, N1.x, N1.y, N1.width, N1.height]));
+    check('the note is dated now', Math.abs(N1.createdAt - Date.now()) < 120000, String(N1.createdAt));
+    const eb = await js(`(() => { const t = document.getElementById('text-editor'); return { left: parseFloat(t.style.left), top: parseFloat(t.style.top), width: parseFloat(t.style.width), ws: getComputedStyle(t).whiteSpace }; })()`);
+    const inner = ns([N1.x + 12, N1.y + 12]);
+    check('the note text box sits inside the padding and is as wide as the text inside', near(eb.left, inner[0], 0.5) && near(eb.top, inner[1], 0.5) && near(eb.width, N1.width - 24, 0.01) && eb.ws === 'pre-wrap', JSON.stringify(eb));
+    const LONG = 'ふせんに長い文を書くと幅で折り返して下に伸びます English words wrap whole and averyveryverylongwordwithoutspaces is split';
+    await typeInto(LONG); await sleep(150);
+    const live = await get(N1.id);
+    check('typing a long text grows the note while typing', live.height > 200 && live.text === LONG && near(live.minHeight, 200, 1e-9), String(live.height));
+    const lines = await editorLines();
+    check('the text box wraps into as many lines as the note draws', Math.round(lines) === noteLinesOf(live) && noteLinesOf(live) > 3, `${lines} vs ${noteLinesOf(live)}`);
+    await key('Escape'); await sleep(200);
+    let n1 = await get(N1.id);
+    check('finishing keeps the text, the grown height and selects the note', n1.text === LONG && near(n1.height, live.height, 0.5) && JSON.stringify(await selIds()) === JSON.stringify([N1.id]) && (await S()).tool === 'selection' && !(await editorOpen()));
+    await key('z', ['control']); await sleep(150);
+    check('placing and typing a note is one undo step', !(await get(N1.id)));
+    await key('z', ['control', 'shift']); await sleep(150);
+    check('redo brings the note back with its text', (await get(N1.id))?.text === LONG);
+    // Double-click to rewrite: a short text shrinks back to the placed height, undo grows it again.
+    await dbl(ns(ncentre(n1))); await sleep(200);
+    check('double-clicking a note edits its text', await editorOpen() && await js(`document.getElementById('text-editor').value`) === LONG);
+    await typeInto('みじかい'); await key('Escape'); await sleep(200);
+    n1 = await get(N1.id);
+    check('a shorter text shrinks the note back to its placed height', n1.text === 'みじかい' && n1.height === 200, String(n1.height));
+    await key('z', ['control']); await sleep(150);
+    n1 = await get(N1.id);
+    check('undo brings the long text and its height back', n1.text === LONG && near(n1.height, live.height, 0.5), String(n1.height));
+    // Emptied, the note stays.
+    await dbl(ns(ncentre(n1))); await sleep(200);
+    await typeInto(''); await key('Escape'); await sleep(200);
+    check('a note with no text stays', (await get(N1.id))?.text === '' && (await get(N1.id)).height === 200);
+    await key('z', ['control']); await sleep(150);
+
+    // The panel: note sections, the paper colours, and next styles kept apart from the shapes'.
+    await sel(N1.id); await sleep(60);
+    check('a selected note shows text colour, paper, font, roughness, corners and opacity', await js(`(() => { const p = document.getElementById('style-panel'); const shown = [...p.querySelectorAll('section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join(); return shown === 'strokeColor,fontFamily,backgroundColor,roughness,rounded,opacity' && !p.querySelector('[data-palette=note]').hidden && p.querySelector('[data-palette=shape]').hidden && p.querySelector('[data-section=strokeColor] h3').textContent === '文字の色'; })()`));
+    await click('[data-palette="note"] [data-value="#fcc2d7"]'); await sleep(60);
+    let st = await S();
+    check('a paper colour colours the note and the next note, not the next shape', (await get(N1.id)).backgroundColor === '#fcc2d7' && st.note.backgroundColor === '#fcc2d7' && st.shape.backgroundColor === style0.shape.backgroundColor, JSON.stringify(st));
+    await click('[data-prop="strokeColor"] [data-value="#e03131"]'); await click('[data-prop="roughness"] [data-value="2"]'); await click('[data-prop="rounded"] [data-value="false"]');
+    n1 = await get(N1.id); st = await S();
+    check('text colour, roughness and corners apply to the note and its next style only', n1.strokeColor === '#e03131' && n1.roughness === 2 && n1.rounded === false && st.note.strokeColor === '#e03131' && st.shape.strokeColor === style0.shape.strokeColor && st.shape.roughness === style0.shape.roughness);
+    await key('Escape');
+    await key('n'); await clickAt(...ns([600, 150])); await sleep(200); await key('Escape'); await sleep(100);
+    const N2 = (await els()).at(-1);
+    check('the next note takes the last note style', N2.type === 'note' && N2.backgroundColor === '#fcc2d7' && N2.strokeColor === '#e03131' && N2.roughness === 2);
+    await key('r'); await drag([ns([900, 150]), ns([950, 200]), ns([1000, 250])]);
+    const R = (await els()).at(-1);
+    check('the next shape does not take the note style', R.type === 'rectangle' && R.backgroundColor === style0.shape.backgroundColor && R.strokeColor === style0.shape.strokeColor, JSON.stringify([R.backgroundColor, R.strokeColor]));
+    await sel(N2.id, R.id); await sleep(60);
+    check('a note with a shape shows the shape colours', await js(`!document.querySelector('[data-palette=shape]').hidden && document.querySelector('[data-palette=note]').hidden`));
+    await click('[data-palette="shape"] [data-value="#a5d8ff"]'); await sleep(60);
+    st = await S();
+    check('a mixed selection colours both and leaves the next note colour', (await get(N2.id)).backgroundColor === '#a5d8ff' && (await get(R.id)).backgroundColor === '#a5d8ff' && st.note.backgroundColor === '#fcc2d7', JSON.stringify(st.note));
+    await sel(R.id); await sleep(60);
+    await click('[data-palette="shape"] [data-value="transparent"]'); await sleep(60);
+    st = await S();
+    check('no background for a shape leaves the next note coloured', st.shape.backgroundColor === 'transparent' && st.note.backgroundColor === '#fcc2d7');
+    await key('Escape');
+
+    // Resizing: the height dragged to is the new minHeight, the text wraps again.
+    await sel(N1.id); await sleep(60);
+    n1 = await get(N1.id);
+    const tall0 = n1.height;
+    let fr = await frame();
+    await drag([fr.handles.e, [fr.handles.e[0] - 30, fr.handles.e[1]], [fr.handles.e[0] - 60, fr.handles.e[1]]]);
+    let n2 = await get(N1.id);
+    check('a narrower note wraps into more lines and grows', near(n2.width, n1.width - 60, 1) && n2.height > tall0 && near(n2.minHeight, n1.minHeight, 1e-9), `${n1.width}x${tall0} → ${n2.width}x${n2.height}`);
+    fr = await frame();
+    await drag([fr.handles.s, [fr.handles.s[0], fr.handles.s[1] + 60], [fr.handles.s[0], fr.handles.s[1] + 120]]);
+    const n3 = await get(N1.id);
+    check('dragging the bottom down sets a taller placed height', near(n3.height, n2.height + 120, 1) && near(n3.minHeight, n3.height, 1e-9) && near(n3.y, n2.y, 1e-9), `${n2.height} → ${n3.height} min ${n3.minHeight}`);
+    fr = await frame();
+    const up = n3.height - 30;
+    await drag([fr.handles.s, [fr.handles.s[0], fr.handles.s[1] - up / 2], [fr.handles.s[0], fr.handles.s[1] - up]]);
+    const n4 = await get(N1.id);
+    check('a note cannot be made shorter than its text', near(n4.height, n2.height, 1) && n4.minHeight < n2.height && near(n4.y, n2.y, 1e-9), `${n4.height} want ${n2.height}`);
+    await key('z', ['control']); await sleep(150);
+    check('undo restores the size and placed height', near((await get(N1.id)).height, n3.height, 1e-9) && near((await get(N1.id)).minHeight, n3.minHeight, 1e-9));
+    // A new font: the text is measured again.
+    await click('[data-prop="fontFamily"] [data-value="zen-kurenaido"]'); await sleep(600);
+    const nf = await get(N1.id);
+    await js(`document.fonts.dispatchEvent(new Event('loadingdone'))`); await sleep(100);
+    check('a font change re-measures the note and the record matches', nf.fontFamily === 'zen-kurenaido' && near((await get(N1.id)).height, nf.height, 1e-9) && near(await js(`window.__konaiDebug.history.current().find((e) => e.id === ${JSON.stringify(N1.id)}).height`), nf.height, 1e-9) && (await S()).note.fontFamily === 'zen-kurenaido');
+    await key('z', ['control']); await sleep(300);
+    check('undo puts the font back', (await get(N1.id)).fontFamily !== 'zen-kurenaido' && near((await get(N1.id)).height, n3.height, 1e-9));
+    await key('Escape');
+
+    // Arrows between notes follow a note as it grows.
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await key('n'); await clickAt(...ns([300, 200])); await sleep(200); await key('Escape');
+    await key('n'); await clickAt(...ns([800, 200])); await sleep(200); await key('Escape');
+    const [NA, NB] = await els();
+    await key('a'); await drag([ns([496, 300]), ns([650, 300]), ns([803, 300])]);
+    const NK = (await els()).at(-1);
+    check('an arrow connects two notes', NK.type === 'arrow' && nbound(NK, 'start') === NA.id && nbound(NK, 'end') === NB.id, JSON.stringify([nbound(NK, 'start'), nbound(NK, 'end')]));
+    await key('Escape');
+    await dbl(ns(ncentre(NB))); await sleep(200);
+    await typeInto('のびる\n'.repeat(12)); await sleep(150);
+    const nbLive = await get(NB.id), nkLive = await get(NK.id);
+    check('the arrow follows the note while it grows', nbLive.height > 300 && nOnEdge(nbLive, ntips(nkLive)[1]), `${nbLive.height} ${JSON.stringify(ntips(nkLive)[1])}`);
+    await key('Escape'); await sleep(200);
+    check('and stays on it once the text is in', nOnEdge(await get(NB.id), ntips(await get(NK.id))[1]) && nbound(await get(NK.id), 'end') === NB.id);
+    if (process.env.KONAI_NOTE_SHOT) fs.writeFileSync(process.env.KONAI_NOTE_SHOT, (await wc.capturePage()).toPNG());
+
+    // Copies are new notes: today's date.
+    const OLD = new Date(2020, 0, 2).getTime();
+    await setField(NA.id, 'createdAt', OLD);
+    await sel(NA.id); await key('d', ['control']); await sleep(150);
+    const dup = (await els()).at(-1);
+    check('a duplicated note is dated now', dup.type === 'note' && dup.id !== NA.id && Math.abs(dup.createdAt - Date.now()) < 120000 && (await get(NA.id)).createdAt === OLD, String(dup.createdAt));
+    await key('z', ['control']); await sleep(150);
+    await setField(NA.id, 'createdAt', OLD);
+    await sel(NA.id); await key('c', ['control']); mouse('mouseMove', 640, 650); await sleep(50);
+    await key('v', ['control']); await sleep(400);
+    const pst = (await els()).at(-1);
+    check('a pasted note is dated now', pst.type === 'note' && pst.id !== NA.id && Math.abs(pst.createdAt - Date.now()) < 120000, String(pst.createdAt));
+    await key('z', ['control']); await sleep(150);
+    await setField(NA.id, 'createdAt', OLD);
+
+    // A note turned and zoomed is edited turned and zoomed, on its inner box.
+    await setField(NA.id, 'angle', Math.PI / 6);
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, zoom: 1.5 }; })()`); await sleep(100);
+    const vz = await view();
+    const nA = await get(NA.id);
+    const zc = [(nA.x + nA.width / 2 + vz.scrollX) * vz.zoom, (nA.y + nA.height / 2 + vz.scrollY) * vz.zoom];
+    await dbl(zc); await sleep(200);
+    const tgap = await js(`(() => {
+      const t = document.getElementById('text-editor'), s = window.__konaiDebug.state;
+      const el = s.elements.find((e) => e.id === ${JSON.stringify(NA.id)});
+      const m = new DOMMatrix(getComputedStyle(t).transform);
+      const got = [parseFloat(t.style.left) + m.e, parseFloat(t.style.top) + m.f];
+      const c = [el.x + el.width / 2, el.y + el.height / 2], a = el.angle, d = [el.x + 12 - c[0], el.y + 12 - c[1]];
+      const p = [c[0] + d[0] * Math.cos(a) - d[1] * Math.sin(a), c[1] + d[0] * Math.sin(a) + d[1] * Math.cos(a)];
+      const v = s.view, want = [(p[0] + v.scrollX) * v.zoom, (p[1] + v.scrollY) * v.zoom];
+      return { gap: Math.hypot(got[0] - want[0], got[1] - want[1]), scale: Math.hypot(m.a, m.b), turn: Math.atan2(m.b, m.a), width: parseFloat(t.style.width), want: el.width - 24 };
+    })()`);
+    check('a turned note at 150% is edited on its turned inner box', tgap.gap <= 2 && near(tgap.scale, 1.5, 1e-4) && near(tgap.turn, Math.PI / 6, 1e-4) && near(tgap.width, tgap.want, 0.01), JSON.stringify(tgap));
+    await typeInto('かたむいた ふせん'); await key('Escape'); await sleep(200);
+    check('editing a turned note keeps its angle', near((await get(NA.id)).angle, Math.PI / 6, 1e-9) && (await get(NA.id)).text === 'かたむいた ふせん');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, zoom: 1 }; })()`);
+
+    // Saving and opening keeps the notes as they are, date included.
+    const before = (await els()).filter((e) => e.type === 'note');
+    const notePath = path.join(profile, 'notes.konai');
+    nextSave = { canceled: false, filePath: notePath };
+    wc.send('menu', 'saveAs');
+    for (let i = 0; i < 100 && !fs.existsSync(notePath); i++) await sleep(50);
+    await sleep(200);
+    wc.send('menu', 'new'); await sleep(400);
+    nextOpen = { canceled: false, filePaths: [notePath] };
+    wc.send('menu', 'open'); await sleep(800);
+    const after = (await els()).filter((e) => e.type === 'note');
+    const keyOf = (e) => JSON.stringify([e.id, e.text, e.createdAt, e.minHeight, Math.round(e.height), e.width, e.backgroundColor, e.fontFamily]);
+    check('notes save and open with their text, size and date', after.length === 2 && after.map(keyOf).join() === before.map(keyOf).join() && after[0].createdAt === OLD, after.map(keyOf).join(' '));
+
+    // PNG export shows the paper.
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await key('n'); await clickAt(...ns([400, 300])); await sleep(200); await key('Escape');
+    const nPng = path.join(profile, 'note.png');
+    nextSave = { canceled: false, filePath: nPng };
+    wc.send('menu', 'exportPng');
+    for (let i = 0; i < 100 && !fs.existsSync(nPng); i++) await sleep(50);
+    await sleep(200);
+    const nimg = fs.existsSync(nPng) ? nativeImage.createFromPath(nPng) : null;
+    const npx = (() => {
+      if (!nimg || nimg.isEmpty()) return null;
+      const { width, height } = nimg.getSize();
+      const i = (Math.floor(height / 2) * width + Math.floor(width / 2)) * 4;
+      const b = nimg.toBitmap();
+      return [b[i + 2], b[i + 1], b[i]];
+    })();
+    const want = (await els()).at(-1).backgroundColor;
+    const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    check('PNG export shows the note paper', !!npx && hex(want).every((v, i) => Math.abs(v - npx[i]) <= 2), `${JSON.stringify(npx)} want ${want}`);
+  }
 
   check('no console errors', problems.length === 0, problems.join(' | '));
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
