@@ -10,6 +10,8 @@ import type { End } from '../core/bindings.ts';
 import type { Handle } from '../core/hit.ts';
 import { createNote, placeNote, resizeNote } from '../core/wrap.ts';
 import { blurIsClick, createBlur } from '../core/blur.ts';
+import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrowHandle, pickBlockArrowHandle } from '../core/blockArrow.ts';
+import type { BlockArrowHandle } from '../core/blockArrow.ts';
 import type { DrawElement, NoteElement, Point } from '../core/types.ts';
 import { $, drawnElement } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
@@ -23,6 +25,12 @@ export function installPointer(editor: Editor): void {
     const frame = selectionFrame(editor.selected());
     if (!frame) return null;
     return pickHandle(frame.box, x, y, 8 / state.view.zoom, frame.angle, ROTATION_GAP / state.view.zoom);
+  }
+
+  /** Which yellow handle of the lone selected block arrow is under the scene point, or null. */
+  function shapeHandleUnder(x: number, y: number): BlockArrowHandle | null {
+    const arrow = editor.selectedBlockArrow();
+    return arrow ? pickBlockArrowHandle(arrow, x, y, state.view.zoom) : null;
   }
 
   /** Which end dot of the lone selected line is under the scene point, or null. */
@@ -104,8 +112,13 @@ export function installPointer(editor: Editor): void {
       const handle = handleUnder(x, y);
       const line = editor.selectedLine();
       const end = endUnder(x, y);
+      const blockArrow = editor.selectedBlockArrow();
+      // The yellow handles sit inside the frame, clear of its handles; where they meet the body, they win.
+      const shapeHandle = shapeHandleUnder(x, y);
+      if (blockArrow && shapeHandle) {
+        editor.action = { mode: 'adjust', id: blockArrow.id, handle: shapeHandle, startX: x, startY: y, original: blockArrow, originals: state.elements, moved: false };
       // An end dot is only ever found on the lone selected line, so `line` is there whenever `end` is.
-      if (line && end) {
+      } else if (line && end) {
         editor.action = { mode: 'endpoint', id: line.id, end, startX: x, startY: y, originals: state.elements, candidate: null, moved: false };
       // A handle is only ever found on a frame, so `frame` is there whenever `handle` is.
       } else if (frame && handle === 'rotation') {
@@ -146,6 +159,9 @@ export function installPointer(editor: Editor): void {
     } else if (state.tool === 'blur') {
       const el = createBlur(x, y, state.currentBlurStyle);
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
+    } else if (state.tool === 'blockArrow') {
+      const el = createBlockArrow(x, y, state.currentStyle, state.currentBlockArrowStyle);
+      editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
     } else if (state.tool === 'eraser') {
       const erasing: EraseAction = { mode: 'erase', erased: false };
       editor.action = erasing;
@@ -182,9 +198,10 @@ export function installPointer(editor: Editor): void {
         action.lastY = e.clientY;
         break;
       case 'draw':
-        action.el = action.el.type === 'freedraw'
-          ? addPoint(action.el, x, y)
-          : sizeFromDrag(action.el, action.startX, action.startY, x, y);
+        // A block arrow points the way it is dragged (see blockArrowFromDrag).
+        if (action.el.type === 'freedraw') action.el = addPoint(action.el, x, y);
+        else if (action.el.type === 'blockArrow') action.el = blockArrowFromDrag(action.el, action.startX, action.startY, x, y);
+        else action.el = sizeFromDrag(action.el, action.startX, action.startY, x, y);
         // Both ends never connect to the same shape.
         if (isLinear(action.el)) action.candidate = bindTargetAt(x, y, action.start, e.altKey);
         break;
@@ -205,6 +222,13 @@ export function installPointer(editor: Editor): void {
         action.candidate = bindTargetAt(x, y, other?.elementId ?? null, e.altKey);
         const dragged = bindEnd(moveEnd(line, end, [x, y]), end, action.candidate);
         editor.setElements(action.originals.map((el) => (el.id === id ? dragged : el)));
+        break;
+      }
+      case 'adjust': {
+        if (!action.moved && Math.hypot(x - action.startX, y - action.startY) * state.view.zoom < 1) break;
+        action.moved = true;
+        const adjusted = dragBlockArrowHandle(action.original, action.handle, x - action.startX, y - action.startY);
+        editor.setElements(action.originals.map((el) => (el.id === action.id ? adjusted : el)));
         break;
       }
       case 'resize': {
@@ -249,6 +273,13 @@ export function installPointer(editor: Editor): void {
     editor.requestDraw();
   });
 
+  /** A blur or block arrow under 3 screen pixels both ways, or any other element too small to keep: nothing is made. */
+  function drawnIsClick(el: DrawElement): boolean {
+    if (el.type === 'blur') return blurIsClick(el, state.view.zoom);
+    if (el.type === 'blockArrow') return blockArrowIsClick(el, state.view.zoom);
+    return isTooSmall(el);
+  }
+
   function endAction(e?: PointerEvent) {
     const done = editor.action;
     if (!done) return;
@@ -272,7 +303,7 @@ export function installPointer(editor: Editor): void {
           // Recorded when its text is put in (see text.ts), so placing and typing is one undo step.
           // Started after this click has finished, so the click does not take the focus back.
           setTimeout(() => editor.startEditing(noteTarget(note, true)));
-        } else if (done.el.type === 'blur' ? !blurIsClick(done.el, state.view.zoom) : !isTooSmall(done.el)) {
+        } else if (!drawnIsClick(done.el)) {
           // Alt held when letting go: the new line connects to nothing.
           editor.setElements([...state.elements, drawnElement(e?.altKey ? { ...done, start: null, candidate: null } : done)]);
           // The pen keeps drawing; shapes hand back to the selection tool unless the tool is locked.
@@ -283,6 +314,11 @@ export function installPointer(editor: Editor): void {
           }
           editor.commit();
         }
+        break;
+      case 'adjust':
+        // One undo step per drag, and none when the shares came back to where they were.
+        if (done.moved && state.elements.some((el, i) => el !== done.originals[i])) editor.commit();
+        else editor.setElements(done.originals);
         break;
       case 'move':
       case 'endpoint':

@@ -1,9 +1,10 @@
 // The page's entry: creates the editor, installs its modules, starts up, and exposes the smoke test's hook.
 import { createElement } from './core/elements.ts';
 import { isFontId } from './core/fonts.ts';
-import { readToolLocked } from './core/tools.ts';
+import { readLastShape, readToolLocked } from './core/tools.ts';
 import { readNoteStyle } from './core/wrap.ts';
 import { readBlurStyle } from './core/blur.ts';
+import { blockArrowHandlesAt, readBlockArrowStyle } from './core/blockArrow.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
 import { serialize, parse } from './core/scene.ts';
@@ -24,6 +25,7 @@ import { installImages } from './editor/images.ts';
 import { installContextMenu } from './editor/contextMenu.ts';
 import { installKeyboard, installKeyboardBlur } from './editor/keyboard.ts';
 import { installMoreMenu } from './editor/moreMenu.ts';
+import { installShapeMenu } from './editor/shapeMenu.ts';
 import { installTooltips } from './editor/tooltips.ts';
 
 /** Copy one field; the key ties the two value types together. */
@@ -45,6 +47,7 @@ installFiles(editor);
 installImages(editor);
 installContextMenu(editor);
 installMoreMenu(editor);
+installShapeMenu(editor);
 installKeyboard(editor);
 installTooltips();
 window.addEventListener('resize', editor.resizeCanvas);
@@ -78,7 +81,9 @@ async function start() {
     if (isFontId(prefs.currentFont)) state.currentFont = prefs.currentFont;
     state.currentNoteStyle = readNoteStyle(prefs.currentNoteStyle);
     state.currentBlurStyle = readBlurStyle(prefs.currentBlurStyle);
+    state.currentBlockArrowStyle = readBlockArrowStyle(prefs.currentBlockArrowStyle);
     state.toolLocked = readToolLocked(prefs);
+    state.lastShape = readLastShape(prefs);
     const saved = await api.loadAutosave();
     const result = saved ? parse(saved) : null;
     if (result?.ok) {
@@ -116,6 +121,8 @@ interface KonaiDebug {
   frameOnScreen: () => FrameOnScreen | null;
   /** The lone selected line's two end dots in window coordinates, or null. */
   endsOnScreen: () => [Point, Point] | null;
+  /** The lone selected block arrow's yellow handles in window coordinates, or null. */
+  arrowHandlesOnScreen: () => { head: Point; shaft: Point } | null;
   /** The shape the line end being drawn or dragged would connect to, or null. */
   bindCandidate: () => string | null;
   /** Change the selection the way the editor does. */
@@ -152,8 +159,14 @@ function endsOnScreen(): [Point, Point] | null {
   const [start, end] = endPoints(line);
   return [onScreen(start), onScreen(end)];
 }
+function arrowHandlesOnScreen(): { head: Point; shaft: Point } | null {
+  const arrow = editor.selectedBlockArrow();
+  if (!arrow) return null;
+  const { head, shaft } = blockArrowHandlesAt(arrow, state.view.zoom);
+  return { head: onScreen(head), shaft: onScreen(shaft) };
+}
 window.__konaiDebug = {
-  state, history, images, sceneText: editor.sceneText, frameOnScreen, endsOnScreen,
+  state, history, images, sceneText: editor.sceneText, frameOnScreen, endsOnScreen, arrowHandlesOnScreen,
   bindCandidate: editor.bindCandidate,
   select: (ids) => { editor.select(ids); editor.updateUi(); editor.requestDraw(); },
   forgetBlurScratch,

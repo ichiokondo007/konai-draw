@@ -4,7 +4,7 @@ import { ELEMENT_TYPES, STYLE_SECTIONS, createElement } from '../src/core/elemen
 import {
   DEFAULT_BLOCK_ARROW_STYLE, DEFAULT_HEAD_RATIO, DEFAULT_SHAFT_RATIO, HEAD_RATIO_RANGE, SHAFT_RATIO_RANGE,
   blockArrowFromDrag, blockArrowHandles, blockArrowIsClick, blockArrowPoints, createBlockArrow, dragBlockArrowHandle, headLength,
-  readBlockArrowStyle,
+  readBlockArrowStyle, pickBlockArrowHandle, blockArrowHandlesAt, HANDLE_INSET,
 } from '../src/core/blockArrow.ts';
 import { parse, serialize } from '../src/core/scene.ts';
 import { hitTest, eraserHits, resizeRotated } from '../src/core/hit.ts';
@@ -255,4 +255,15 @@ test('ratios out of range or broken, and a missing direction, read as the defaul
   const broken = parse(JSON.stringify({ type: 'konai-draw', elements: [{ type: 'blockArrow', x: 0, y: 0 }] }));
   assert.ok(broken.ok && broken.elements[0].type === 'blockArrow');
   assert.ok(blockArrowPoints(broken.elements[0]).every(([x, y]) => Number.isFinite(x) && Number.isFinite(y)));
+});
+
+test('a press near a yellow handle takes it, by screen pixels at any zoom', () => {
+  const el = arrow();
+  for (const zoom of [0.5, 1, 2]) {
+    const h = blockArrowHandlesAt(el, zoom);
+    assert.deepEqual(h, blockArrowHandles(el, HANDLE_INSET / zoom));
+    assert.equal(pickBlockArrowHandle(el, h.head[0] + 5 / zoom, h.head[1], zoom), 'head');
+    assert.equal(pickBlockArrowHandle(el, h.shaft[0], h.shaft[1] - 5 / zoom, zoom), 'shaft');
+    assert.equal(pickBlockArrowHandle(el, h.shaft[0], h.shaft[1] - 9 / zoom, zoom), null);
+  }
 });

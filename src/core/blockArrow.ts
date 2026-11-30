@@ -145,3 +145,24 @@ export function dragBlockArrowHandle(el: BlockArrowElement, handle: BlockArrowHa
   if (!(el.height > 0)) return el;
   return { ...el, shaftRatio: clamp(el.shaftRatio - (2 * ldy) / el.height, SHAFT_RATIO_RANGE.min, SHAFT_RATIO_RANGE.max) };
 }
+
+/** Screen pixels the yellow handles keep inside the frame, clear of the frame's own handles on its edges. */
+export const HANDLE_INSET = 16;
+/** Screen pixels from a yellow handle's centre within which a press takes it. */
+export const HANDLE_REACH = 7;
+
+/** The yellow handles as drawn at `zoom`. */
+export const blockArrowHandlesAt = (el: BlockArrowElement, zoom: number): Record<BlockArrowHandle, Point> => blockArrowHandles(el, HANDLE_INSET / zoom);
+
+/** The order the yellow handles are looked for in. */
+const HANDLE_ORDER: readonly BlockArrowHandle[] = ['head', 'shaft'];
+
+/** The yellow handle under the scene point at `zoom`, or null; the head's wins where the two meet. */
+export function pickBlockArrowHandle(el: BlockArrowElement, px: number, py: number, zoom: number): BlockArrowHandle | null {
+  const pos = blockArrowHandlesAt(el, zoom);
+  const reach = HANDLE_REACH / zoom;
+  for (const name of HANDLE_ORDER) {
+    if (Math.hypot(px - pos[name][0], py - pos[name][1]) <= reach) return name;
+  }
+  return null;
+}

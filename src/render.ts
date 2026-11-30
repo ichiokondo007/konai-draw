@@ -30,6 +30,8 @@ export interface SceneOptions {
   selectionFrame?: SelectionFrame | null;
   /** A lone selected line or arrow: its two end dots, shown instead of the frame. */
   endHandles?: readonly EndHandle[] | null;
+  /** A lone selected block arrow: its yellow handles (head length, shaft width), in scene coordinates. */
+  shapeHandles?: readonly Point[] | null;
   /** The shape a line end being drawn or dragged would connect to: outlined. */
   bindTarget?: DrawElement | null;
   /** The rubber band, in scene coordinates. */
@@ -104,9 +106,11 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | 
       return [g.polygon([[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]], o)];
     case 'ellipse':
       return [g.ellipse(x + w / 2, y + h / 2, w, h, o)];
-    case 'blockArrow':
+    case 'blockArrow': {
       // Always sharp corners. A damaged one with no size has fewer than three points and draws nothing.
-      return blockArrowPoints(el).length >= 3 ? [g.polygon(blockArrowPoints(el), o)] : [];
+      const pts = blockArrowPoints(el);
+      return pts.length >= 3 ? [g.polygon(pts, o)] : [];
+    }
     case 'line':
     case 'arrow': {
       const lineOpts = { ...o, fill: undefined };
@@ -513,7 +517,13 @@ function drawBindTarget(ctx: CanvasRenderingContext2D, view: View, el: DrawEleme
   ctx.restore();
 }
 
-function drawSelection(ctx: CanvasRenderingContext2D, view: View, selected: readonly DrawElement[], frame: SelectionFrame | null | undefined, endHandles: readonly EndHandle[] | null | undefined, dpr: number) {
+/** The yellow of a block arrow's shape handles. */
+const SHAPE_HANDLE_FILL = '#fcc419';
+
+function drawSelection(
+  ctx: CanvasRenderingContext2D, view: View, selected: readonly DrawElement[], frame: SelectionFrame | null | undefined,
+  endHandles: readonly EndHandle[] | null | undefined, shapeHandles: readonly Point[] | null | undefined, dpr: number,
+) {
   const scale = view.zoom * dpr;
   const toPx = (x: number, y: number): Point => [(x + view.scrollX) * scale, (y + view.scrollY) * scale];
   ctx.save();
@@ -569,12 +579,21 @@ function drawSelection(ctx: CanvasRenderingContext2D, view: View, selected: read
     ctx.fill();
     ctx.stroke();
   }
+  // A lone block arrow: its yellow handles, over the frame.
+  for (const point of shapeHandles ?? []) {
+    const [px, py] = toPx(...point);
+    ctx.fillStyle = SHAPE_HANDLE_FILL;
+    ctx.beginPath();
+    ctx.arc(px, py, 5 * dpr, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
 /**
  * Draw everything. `opts`: background, selected (elements), selectionFrame ({ box, angle }), endHandles (a lone
- * line's end dots), bindTarget (the shape a line end would connect to), selectionBox
+ * line's end dots), shapeHandles (a lone block arrow's yellow handles), bindTarget (the shape a line end would connect to), selectionBox
  * (rubber band, scene coordinates), dpr, skipId (element hidden while its text is edited), bareId (a note drawn
  * without its text while it is typed), blurOutlines (every blur's outline, else only the selected ones'), images.
  */
@@ -595,7 +614,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   const selectedIds = new Set((opts.selected ?? []).map((el) => el.id));
   drawBlurOutlines(ctx, view, elements, opts.blurOutlines ?? false, selectedIds, dpr);
   if (opts.bindTarget) drawBindTarget(ctx, view, opts.bindTarget, dpr);
-  if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, opts.endHandles, dpr);
+  if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, opts.endHandles, opts.shapeHandles, dpr);
 
   if (opts.selectionBox) {
     const b = opts.selectionBox;
