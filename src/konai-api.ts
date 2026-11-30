@@ -45,6 +45,10 @@ export interface SavedPrefs {
   toolLocked: boolean;
   /** The shape the shapes button shows (see EditorState.lastShape). */
   lastShape: ShapeTool;
+  /** The asset library drawer is open (see EditorState.libraryOpen). */
+  libraryOpen: boolean;
+  /** The drawer's card size (see EditorState.libraryCardSize). */
+  libraryCardSize: number;
 }
 
 /**

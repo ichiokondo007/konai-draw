@@ -21,10 +21,10 @@ export function installImages(editor: Editor): void {
     pasteTarget = point;
     api?.editCommand('paste');
   }
-  /** Where pasted things go: the menu's point, else the mouse over the canvas, else the middle of the screen. */
+  /** Where pasted things go: the menu's point, else the mouse over the canvas, else the middle of the visible canvas. */
   function takePastePoint(): Point {
     // The mouse is kept in screen pixels, so a pan or zoom since it last moved still lands under it.
-    const [sx, sy] = editor.pointerScreen ?? [window.innerWidth / 2, window.innerHeight / 2];
+    const [sx, sy] = editor.pointerScreen ?? editor.screenCenter();
     const point = pasteTarget ?? toScene(state.view, sx, sy);
     pasteTarget = null;
     return point;
@@ -32,7 +32,7 @@ export function installImages(editor: Editor): void {
 
   /**
    * Take in pictures ({ bytes: Uint8Array, mimeType }) and place them centred on `center`
-   * (scene coordinates), or on the middle of the window when it is null. One undo step for all.
+   * (scene coordinates), or on the middle of the visible canvas (left of the library drawer) when it is null. One undo step for all.
    */
   async function importImages(items: readonly { bytes: Uint8Array<ArrayBuffer>; mimeType: string }[], center: Point | null) {
     if (!items.length) return;
@@ -47,9 +47,10 @@ export function installImages(editor: Editor): void {
       }
     }
     if (!decoded.length) return;
-    const visible = { width: window.innerWidth / state.view.zoom, height: window.innerHeight / state.view.zoom };
+    const area = editor.visibleSize();
+    const visible = { width: area.width / state.view.zoom, height: area.height / state.view.zoom };
     const sizes = decoded.map((d) => placementSize(d, visible));
-    const at = center ?? toScene(state.view, window.innerWidth / 2, window.innerHeight / 2);
+    const at = center ?? toScene(state.view, ...editor.screenCenter());
     const spots = placeImages(sizes, at);
     const placed = decoded.map((d, i) => {
       images.add(d.fileId, d.entry);
@@ -64,8 +65,8 @@ export function installImages(editor: Editor): void {
 
   const fileItems = async (files: readonly File[]) => Promise.all(files.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), mimeType: f.type })));
 
-  /** Text being typed, or a field with focus, keeps the ordinary clipboard. */
-  const typingTarget = (e: Event) => e.target === textArea || e.target instanceof HTMLInputElement || !!editor.editing;
+  /** Text being typed, or a field with focus (the library's edit dialog has a text box too), keeps the ordinary clipboard. */
+  const typingTarget = (e: Event) => e.target === textArea || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || !!editor.editing;
 
   function onCopy(e: ClipboardEvent) {
     if (typingTarget(e) || editor.action || !state.selectedIds.size) return;
@@ -129,4 +130,5 @@ export function installImages(editor: Editor): void {
 
   editor.pasteAt = pasteAt;
   editor.insertImage = insertImage;
+  editor.importImages = importImages;
 }

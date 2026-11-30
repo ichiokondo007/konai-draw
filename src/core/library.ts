@@ -180,3 +180,86 @@ export function filterLibraryImages<T extends LibraryImage>(images: readonly T[]
 export function collectTags(images: readonly LibraryImage[]): string[] {
   return [...new Set(images.flatMap((img) => img.tags))].sort();
 }
+
+// ---- the drawer (src/editor/library.ts) ----
+
+/** The drawer's width in CSS pixels; it lies over the right edge of the canvas. */
+export const LIBRARY_DRAWER_WIDTH = 340;
+/** The cards' size range (the size slider) and the size before the user picks one. */
+export const MIN_CARD_SIZE = 70;
+export const MAX_CARD_SIZE = 200;
+export const DEFAULT_CARD_SIZE = 96;
+
+/** A card size from the preferences or the slider: rounded and kept in range; anything that is not a finite number gives the default. */
+export function clampCardSize(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_CARD_SIZE;
+  return Math.min(MAX_CARD_SIZE, Math.max(MIN_CARD_SIZE, Math.round(value)));
+}
+
+/** What the preferences keep for the drawer. */
+export interface LibraryPrefs {
+  libraryOpen: boolean;
+  libraryCardSize: number;
+}
+
+/** The drawer's saved state from whatever the preferences file held. */
+export function readLibraryPrefs(prefs: Readonly<Record<string, unknown>>): LibraryPrefs {
+  return { libraryOpen: own(prefs, 'libraryOpen') === true, libraryCardSize: clampCardSize(own(prefs, 'libraryCardSize')) };
+}
+
+/** One step of the path shown over the cards: '' (name and path) is the root. */
+export interface LibraryCrumb {
+  name: string;
+  path: string;
+}
+
+/** The root, then each folder down to `path`. A path that is not a plain relative one gives the root alone: nothing above it. */
+export function libraryCrumbs(path: string): LibraryCrumb[] {
+  const norm = normalizeRelPath(path);
+  const crumbs: LibraryCrumb[] = [{ name: '', path: '' }];
+  if (!norm) return crumbs;
+  const parts = norm.split('/');
+  parts.forEach((name, i) => crumbs.push({ name, path: parts.slice(0, i + 1).join('/') }));
+  return crumbs;
+}
+
+/** The folder one up from `path`; the root stays the root. */
+export function parentFolder(path: string): string {
+  const crumbs = libraryCrumbs(path);
+  return crumbs[Math.max(0, crumbs.length - 2)].path;
+}
+
+/** The part of the window the canvas shows: all of it, or the part left of the open drawer. */
+export function canvasArea(window: { width: number; height: number }, drawerOpen: boolean): { width: number; height: number } {
+  return { width: Math.max(0, window.width - (drawerOpen ? LIBRARY_DRAWER_WIDTH : 0)), height: window.height };
+}
+
+/** The last name of a folder path, with '/' or '\' between names. */
+export function folderName(path: string): string {
+  const parts = path.split(/[\\/]/).filter(Boolean);
+  return parts.at(-1) ?? path;
+}
+
+/** A card's tooltip: the file name, then its description and its tags when it has them. */
+export function libraryTip(image: Pick<LibraryImage, 'name' | 'description' | 'tags'>): string {
+  const lines = [image.name];
+  if (image.description) lines.push(image.description);
+  if (image.tags.length) lines.push(`タグ: ${image.tags.join(', ')}`);
+  return lines.join('\n');
+}
+
+const ERROR_TEXT: Readonly<Record<string, string>> = {
+  'no-root': '素材のフォルダが選ばれていません。「フォルダを変更…」で選んでください',
+  invalid: '素材の場所が正しくありません',
+  'outside-root': '素材のフォルダの外にあるファイルは開けません',
+  'not-found': 'ファイルが見つかりません。「更新」で読み直してください',
+  'too-large': '20MB を超える画像は取り込めません',
+  'broken-meta': 'konai-library.json が壊れているため保存できません。ファイルを直してから保存してください',
+  failed: '素材の読み書きに失敗しました',
+};
+
+/** What to tell the user when the library refused a request (the error codes of LibraryError), naming the file when given. */
+export function libraryErrorText(error: string, name?: string): string {
+  const text = Object.hasOwn(ERROR_TEXT, error) ? ERROR_TEXT[error] : ERROR_TEXT.failed;
+  return name ? `${text}（${name}）` : text;
+}

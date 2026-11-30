@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   LIBRARY_META_FILE, parseLibraryMeta, emptyLibraryMeta, itemMeta, updateLibraryItem, serializeLibraryMeta,
   normalizeRelPath, isPlainFileName, joinRelPath, libraryMime, cleanItemInput, filterLibraryImages, collectTags, parseTagText,
+  LIBRARY_DRAWER_WIDTH, MIN_CARD_SIZE, MAX_CARD_SIZE, DEFAULT_CARD_SIZE, clampCardSize, readLibraryPrefs, libraryCrumbs, parentFolder,
+  canvasArea, folderName, libraryTip, libraryErrorText,
 } from '../src/core/library.ts';
 import type { LibraryImage, LibraryMime } from '../src/core/library.ts';
 import { IMAGE_MIME_TYPES } from '../src/core/images.ts';
@@ -178,4 +180,67 @@ test('filterLibraryImages matches name, description and tags, ignoring case', ()
 test('collectTags lists each tag once, sorted', () => {
   assert.deepEqual(collectTags(IMAGES), ['aws', 'Network', 'コンテナ'].sort());
   assert.deepEqual(collectTags([]), []);
+});
+
+// ---- the drawer's pure helpers ----
+
+test('the drawer is 340px wide and cards are 70–200px', () => {
+  assert.equal(LIBRARY_DRAWER_WIDTH, 340);
+  assert.deepEqual([MIN_CARD_SIZE, MAX_CARD_SIZE], [70, 200]);
+  assert.ok(DEFAULT_CARD_SIZE >= MIN_CARD_SIZE && DEFAULT_CARD_SIZE <= MAX_CARD_SIZE);
+});
+
+test('clampCardSize keeps the size in range and falls back for junk', () => {
+  assert.equal(clampCardSize(120), 120);
+  assert.equal(clampCardSize(10), 70);
+  assert.equal(clampCardSize(999), 200);
+  assert.equal(clampCardSize(101.6), 102);
+  for (const junk of [undefined, null, '120', NaN, Infinity, {}]) assert.equal(clampCardSize(junk), DEFAULT_CARD_SIZE);
+});
+
+test('readLibraryPrefs reads the open state and card size, ignoring wrong types', () => {
+  assert.deepEqual(readLibraryPrefs({ libraryOpen: true, libraryCardSize: 150 }), { libraryOpen: true, libraryCardSize: 150 });
+  assert.deepEqual(readLibraryPrefs({}), { libraryOpen: false, libraryCardSize: DEFAULT_CARD_SIZE });
+  assert.deepEqual(readLibraryPrefs({ libraryOpen: 'yes', libraryCardSize: 5 }), { libraryOpen: false, libraryCardSize: 70 });
+});
+
+test('libraryCrumbs: the root first, then each folder down to `path`; never above the root', () => {
+  assert.deepEqual(libraryCrumbs(''), [{ name: '', path: '' }]);
+  assert.deepEqual(libraryCrumbs('a/b'), [{ name: '', path: '' }, { name: 'a', path: 'a' }, { name: 'b', path: 'a/b' }]);
+  assert.deepEqual(libraryCrumbs('a\\b'), [{ name: '', path: '' }, { name: 'a', path: 'a' }, { name: 'b', path: 'a/b' }]);
+  for (const bad of ['..', '../x', 'a/../..', '/etc', 'C:/x']) assert.deepEqual(libraryCrumbs(bad), [{ name: '', path: '' }], bad);
+});
+
+test('parentFolder goes one folder up and stops at the root', () => {
+  assert.equal(parentFolder('a/b'), 'a');
+  assert.equal(parentFolder('a'), '');
+  assert.equal(parentFolder(''), '');
+  assert.equal(parentFolder('..'), '');
+});
+
+test('canvasArea is the window left of the open drawer', () => {
+  assert.deepEqual(canvasArea({ width: 1280, height: 800 }, false), { width: 1280, height: 800 });
+  assert.deepEqual(canvasArea({ width: 1280, height: 800 }, true), { width: 940, height: 800 });
+  assert.deepEqual(canvasArea({ width: 300, height: 800 }, true), { width: 0, height: 800 });
+});
+
+test('folderName is the last name of a path, either separator', () => {
+  assert.equal(folderName('/home/me/イラスト'), 'イラスト');
+  assert.equal(folderName('C:\\Users\\me\\assets\\'), 'assets');
+  assert.equal(folderName('/'), '/');
+});
+
+test('libraryTip: the name, then the description and the tags when there are any', () => {
+  assert.equal(libraryTip(img('a.png', '', '', [])), 'a.png');
+  assert.equal(libraryTip(img('ECS.png', '', 'AWS ecs用のアイコン', ['aws', 'コンテナ'])), 'ECS.png\nAWS ecs用のアイコン\nタグ: aws, コンテナ');
+  assert.equal(libraryTip(img('b.svg', '', '', ['x'])), 'b.svg\nタグ: x');
+});
+
+test('libraryErrorText says each refusal in Japanese, naming the file when given', () => {
+  for (const code of ['no-root', 'invalid', 'outside-root', 'not-found', 'too-large', 'broken-meta', 'failed']) {
+    const text = libraryErrorText(code);
+    assert.ok(text.length > 0 && /[ぁ-んァ-ン一-龯]/.test(text), code);
+  }
+  assert.match(libraryErrorText('too-large', 'big.png'), /20MB.*big\.png/);
+  assert.equal(libraryErrorText('something-new'), libraryErrorText('failed'));
 });

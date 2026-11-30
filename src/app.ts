@@ -4,6 +4,7 @@ import { isFontId } from './core/fonts.ts';
 import { readLastShape, readToolLocked } from './core/tools.ts';
 import { readNoteStyle } from './core/wrap.ts';
 import { readBlurStyle } from './core/blur.ts';
+import { readLibraryPrefs } from './core/library.ts';
 import { blockArrowHandlesAt, readBlockArrowStyle } from './core/blockArrow.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
@@ -27,6 +28,7 @@ import { installKeyboard, installKeyboardBlur } from './editor/keyboard.ts';
 import { installMoreMenu } from './editor/moreMenu.ts';
 import { installShapeMenu } from './editor/shapeMenu.ts';
 import { installTooltips } from './editor/tooltips.ts';
+import { installLibrary } from './editor/library.ts';
 
 /** Copy one field; the key ties the two value types together. */
 function copyKey<K extends keyof ElementStyle>(to: ElementStyle, from: ElementStyle, key: K): void {
@@ -48,6 +50,7 @@ installImages(editor);
 installContextMenu(editor);
 installMoreMenu(editor);
 installShapeMenu(editor);
+installLibrary(editor);
 installKeyboard(editor);
 installTooltips();
 window.addEventListener('resize', editor.resizeCanvas);
@@ -84,6 +87,7 @@ async function start() {
     state.currentBlockArrowStyle = readBlockArrowStyle(prefs.currentBlockArrowStyle);
     state.toolLocked = readToolLocked(prefs);
     state.lastShape = readLastShape(prefs);
+    ({ libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize } = readLibraryPrefs(prefs));
     const saved = await api.loadAutosave();
     const result = saved ? parse(saved) : null;
     if (result?.ok) {
@@ -92,6 +96,7 @@ async function start() {
       state.dirty = result.elements.length > 0;
     }
   }
+  editor.showLibrary();
   editor.resizeCanvas();
   editor.updateTitle();
   editor.updateUi();

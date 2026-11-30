@@ -135,7 +135,8 @@ export function installCommands(editor: Editor): void {
 
   function zoomBy(delta: number) {
     const next = Math.round((state.view.zoom + delta) * 10) / 10;
-    state.view = zoomAt(state.view, next, window.innerWidth / 2, window.innerHeight / 2);
+    // Round the middle of the visible canvas (left of the library drawer when it is open).
+    state.view = zoomAt(state.view, next, ...editor.screenCenter());
     editor.updateUi();
     editor.scheduleAutosave();
     editor.requestDraw();

@@ -21,6 +21,7 @@ import { DEFAULT_SHAPE, isShapeTool } from '../core/tools.ts';
 import type { ShapeTool, Tool } from '../core/tools.ts';
 import { serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { toScene } from '../core/view.ts';
+import { canvasArea, DEFAULT_CARD_SIZE } from '../core/library.ts';
 import { drawScene, fontFor } from '../render.ts';
 import type { EndHandle, SelectionFrame } from '../render.ts';
 import { createImageStore } from '../imageStore.ts';
@@ -28,7 +29,7 @@ import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type {
-  AppState, BlockArrowElement, Box, DrawElement, ElementStyle, Files, LinearElement, Point, StylePatch, View,
+  AppState, BlockArrowElement, Box, DrawElement, ElementStyle, Files, LinearElement, Point, Size, StylePatch, View,
 } from '../core/types.ts';
 
 export type { Tool } from '../core/tools.ts';
@@ -107,6 +108,10 @@ export interface EditorState {
   currentBlockArrowStyle: BlockArrowStyle;
   /** The shape the toolbar's shapes button shows and picks: the last shape picked. Saved in the preferences. */
   lastShape: ShapeTool;
+  /** The asset library drawer is open (it covers the right edge of the canvas). Saved in the preferences. */
+  libraryOpen: boolean;
+  /** The size of the drawer's cards, 70–200px. Saved in the preferences. */
+  libraryCardSize: number;
   filePath: string | null;
   dirty: boolean;
   copiedStyle: StylePatch | null;
@@ -153,6 +158,10 @@ export interface Editor {
   bindCandidate(): string | null;
   measure(text: string, fontSize: number, fontId: string): number;
   scenePoint(e: MouseEvent): Point;
+  /** The size of the part of the window the canvas shows: left of the asset library drawer when it is open. */
+  visibleSize(): Size;
+  /** The middle of that part, in canvas pixels: where clicked-in, pasted and inserted pictures go. */
+  screenCenter(): Point;
   requestDraw(): void;
   resizeCanvas(): void;
   toast(message: string): void;
@@ -208,6 +217,13 @@ export interface Editor {
   /** images.ts */
   pasteAt(point: Point): void;
   insertImage(): Promise<void>;
+  /**
+   * Take in pictures and place them centred on `center` (scene coordinates), or on screenCenter() when it is null.
+   * One undo step for all.
+   */
+  importImages(items: readonly { bytes: Uint8Array<ArrayBuffer>; mimeType: string }[], center: Point | null): Promise<void>;
+  /** library.ts: show the drawer open or closed as state.libraryOpen says (at start-up; not saved). */
+  showLibrary(): void;
 }
 
 /** The element being drawn, a line bound to the shapes its ends are over. */
@@ -241,6 +257,8 @@ export function createEditor(): Editor {
     currentBlurStyle: { ...DEFAULT_BLUR_STYLE },
     currentBlockArrowStyle: { ...DEFAULT_BLOCK_ARROW_STYLE },
     lastShape: DEFAULT_SHAPE,
+    libraryOpen: false,
+    libraryCardSize: DEFAULT_CARD_SIZE,
     filePath: null,
     dirty: false,
     /** Style taken by "copy style"; kept for this run only. */
@@ -275,6 +293,11 @@ export function createEditor(): Editor {
   const scenePoint = (e: MouseEvent): Point => {
     const r = canvas.getBoundingClientRect();
     return toScene(state.view, e.clientX - r.left, e.clientY - r.top);
+  };
+  const visibleSize = (): Size => canvasArea({ width: window.innerWidth, height: window.innerHeight }, state.libraryOpen);
+  const screenCenter = (): Point => {
+    const { width, height } = visibleSize();
+    return [width / 2, height / 2];
   };
 
   function requestDraw() {
@@ -416,7 +439,7 @@ export function createEditor(): Editor {
   const savePrefs = () => api?.savePrefs({
     currentStyle: state.currentStyle, currentFont: state.currentFont, currentNoteStyle: state.currentNoteStyle,
     currentBlurStyle: state.currentBlurStyle, currentBlockArrowStyle: state.currentBlockArrowStyle, toolLocked: state.toolLocked,
-    lastShape: state.lastShape,
+    lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
   });
 
   const editor: Editor = {
@@ -426,7 +449,7 @@ export function createEditor(): Editor {
     spaceDown: false,
     nudging: false,
     pointerScreen: null,
-    selected, selectedLine, selectedBlockArrow, bindCandidate, measure, scenePoint, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
+    selected, selectedLine, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
     sceneText, commit, afterChange, setElements, select, setTool, toggleToolLock, savePrefs,
     updateUi: notInstalled('updateUi'),
     startEditing: notInstalled('startEditing'),
@@ -454,6 +477,8 @@ export function createEditor(): Editor {
     saveSelectionPng: notInstalled('saveSelectionPng'),
     pasteAt: notInstalled('pasteAt'),
     insertImage: notInstalled('insertImage'),
+    importImages: notInstalled('importImages'),
+    showLibrary: notInstalled('showLibrary'),
   };
   return editor;
 }

@@ -20,7 +20,8 @@ export function installKeyboard(editor: Editor): void {
       }
       return;
     }
-    if (e.target instanceof HTMLInputElement) return;
+    // Fields (the library's search box and edit dialog) keep their keys.
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     // Any other key ends a run of arrow-key nudges, so it gets its own undo step.
