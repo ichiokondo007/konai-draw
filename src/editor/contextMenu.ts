@@ -62,7 +62,8 @@ export function installContextMenu(editor: Editor): void {
     editor.endNudge();
     const request = ++menuRequest;
     const at = editor.scenePoint(e);
-    const hit = topElementAt(state.elements, at[0], at[1], 6 / state.view.zoom);
+    // The hand tool never picks an element: its menu is the empty canvas's.
+    const hit = state.tool === 'hand' ? null : topElementAt(state.elements, at[0], at[1], 6 / state.view.zoom);
     // A shape outside the selection becomes the selection; inside it, the whole selection stays.
     if (!hit) editor.select([]);
     else if (!state.selectedIds.has(hit.id)) editor.select([hit.id]);

@@ -1,6 +1,7 @@
 // The page's entry: creates the editor, installs its modules, starts up, and exposes the smoke test's hook.
 import { createElement } from './core/elements.ts';
 import { isFontId } from './core/fonts.ts';
+import { readToolLocked } from './core/tools.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
 import { serialize, parse } from './core/scene.ts';
@@ -19,6 +20,7 @@ import { installFiles } from './editor/files.ts';
 import { installImages } from './editor/images.ts';
 import { installContextMenu } from './editor/contextMenu.ts';
 import { installKeyboard, installKeyboardBlur } from './editor/keyboard.ts';
+import { installMoreMenu } from './editor/moreMenu.ts';
 import { installTooltips } from './editor/tooltips.ts';
 
 /** Copy one field; the key ties the two value types together. */
@@ -39,6 +41,7 @@ installCommands(editor);
 installFiles(editor);
 installImages(editor);
 installContextMenu(editor);
+installMoreMenu(editor);
 installKeyboard(editor);
 installTooltips();
 window.addEventListener('resize', editor.resizeCanvas);
@@ -70,6 +73,7 @@ async function start() {
       }
     }
     if (isFontId(prefs.currentFont)) state.currentFont = prefs.currentFont;
+    state.toolLocked = readToolLocked(prefs);
     const saved = await api.loadAutosave();
     const result = saved ? parse(saved) : null;
     if (result?.ok) {

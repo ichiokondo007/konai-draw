@@ -69,14 +69,15 @@ export function installPanel(editor: Editor): void {
     const sel = editor.selected();
     if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
     const tool = state.tool;
-    if (tool !== 'selection' && tool !== 'eraser' && STYLE_SECTIONS[tool]) return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
+    if (tool !== 'selection' && tool !== 'hand' && tool !== 'eraser' && STYLE_SECTIONS[tool]) return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont } };
     return null;
   }
 
   function updateUi() {
-    for (const btn of allIn(document, '#toolbar button')) {
+    for (const btn of allIn(document, '#toolbar button[data-tool]')) {
       btn.setAttribute('aria-pressed', String(btn.dataset.tool === state.tool));
     }
+    $('tool-lock').setAttribute('aria-pressed', String(state.toolLocked));
     $<HTMLButtonElement>('undo').disabled = !history.canUndo();
     $<HTMLButtonElement>('redo').disabled = !history.canRedo();
     $('zoom-reset').textContent = `${Math.round(state.view.zoom * 100)}%`;

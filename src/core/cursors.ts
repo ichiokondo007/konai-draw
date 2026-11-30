@@ -17,6 +17,7 @@ export const CROSSHAIR = `url("data:image/svg+xml,${encodeURIComponent(CROSS_SVG
 export function toolCursor(tool: string): string {
   if (tool === 'selection') return 'default';
   if (tool === 'text') return 'text';
+  if (tool === 'hand') return 'grab';
   return CROSSHAIR;
 }
 

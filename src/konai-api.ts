@@ -30,6 +30,8 @@ export type EditCommand = 'copy' | 'cut' | 'paste';
 export interface SavedPrefs {
   currentStyle: ElementStyle;
   currentFont: string;
+  /** The tool lock (see EditorState.toolLocked). */
+  toolLocked: boolean;
 }
 
 export interface KonaiApi {

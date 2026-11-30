@@ -134,7 +134,10 @@ export function installCommands(editor: Editor): void {
   editor.endNudge = endNudge;
 
   $('toolbar').addEventListener('click', (e) => {
-    const btn = e.target instanceof Element ? e.target.closest('button[data-tool]') : null;
+    const btn = e.target instanceof Element ? e.target.closest('button') : null;
+    // The … button opens its menu, which takes the focus (see moreMenu.ts).
+    if (btn?.id === 'more-button') return;
+    if (btn?.id === 'tool-lock') editor.toggleToolLock();
     const tool = btn instanceof HTMLElement ? btn.dataset.tool : undefined;
     if (isTool(tool)) editor.setTool(tool);
     canvas.focus();

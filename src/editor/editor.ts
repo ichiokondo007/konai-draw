@@ -11,6 +11,7 @@ import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindE
 import type { End } from '../core/bindings.ts';
 import type { History } from '../core/history.ts';
 import { toolCursor } from '../core/cursors.ts';
+import type { Tool } from '../core/tools.ts';
 import { serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { toScene } from '../core/view.ts';
 import { drawScene, fontFor } from '../render.ts';
@@ -20,13 +21,11 @@ import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type {
-  AppState, Box, DrawElement, ElementStyle, Files, LinearElement, LinearType, Point, ShapeType, StylePatch, View,
+  AppState, Box, DrawElement, ElementStyle, Files, LinearElement, Point, StylePatch, View,
 } from '../core/types.ts';
 
-/** What the toolbar can pick: a kind of element to draw, or the selection or eraser. */
-export type Tool = 'selection' | ShapeType | LinearType | 'freedraw' | 'text' | 'eraser';
-const TOOLS: readonly Tool[] = ['selection', 'rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'freedraw', 'text', 'eraser'];
-export const isTool = (v: unknown): v is Tool => TOOLS.some((t) => t === v);
+export type { Tool } from '../core/tools.ts';
+export { isTool } from '../core/tools.ts';
 
 const APP_NAME = 'konai-draw';
 const AUTOSAVE_DELAY = 1000;
@@ -80,6 +79,8 @@ export interface EditorState {
   elements: DrawElement[];
   selectedIds: Set<string>;
   tool: Tool;
+  /** The tool lock: drawing tools stay picked after each shape, line, arrow or text. Saved in the preferences. */
+  toolLocked: boolean;
   view: View;
   background: string;
   currentStyle: ElementStyle;
@@ -144,6 +145,8 @@ export interface Editor {
   /** The one way to change the selection. */
   select(ids: Iterable<string>): void;
   setTool(tool: Tool): void;
+  /** Turn the tool lock on or off and save it. */
+  toggleToolLock(): void;
   savePrefs(): Promise<void> | undefined;
 
   // Registered by the modules that own them.
@@ -200,6 +203,7 @@ export function createEditor(): Editor {
     elements: [],
     selectedIds: new Set(),
     tool: 'selection',
+    toolLocked: false,
     view: { zoom: 1, scrollX: 0, scrollY: 0 },
     background: DEFAULT_APP_STATE.viewBackgroundColor,
     currentStyle: { ...DEFAULT_STYLE },
@@ -358,7 +362,13 @@ export function createEditor(): Editor {
     requestDraw();
   }
 
-  const savePrefs = () => api?.savePrefs({ currentStyle: state.currentStyle, currentFont: state.currentFont });
+  function toggleToolLock() {
+    state.toolLocked = !state.toolLocked;
+    savePrefs();
+    editor.updateUi();
+  }
+
+  const savePrefs = () => api?.savePrefs({ currentStyle: state.currentStyle, currentFont: state.currentFont, toolLocked: state.toolLocked });
 
   const editor: Editor = {
     canvas, ctx, rc, textArea, panel, api, state, history, images,
@@ -368,7 +378,7 @@ export function createEditor(): Editor {
     nudging: false,
     pointerScreen: null,
     selected, selectedLine, bindCandidate, measure, scenePoint, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
-    sceneText, commit, afterChange, setElements, select, setTool, savePrefs,
+    sceneText, commit, afterChange, setElements, select, setTool, toggleToolLock, savePrefs,
     updateUi: notInstalled('updateUi'),
     startEditing: notInstalled('startEditing'),
     finishEditing: notInstalled('finishEditing'),

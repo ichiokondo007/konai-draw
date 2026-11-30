@@ -3,6 +3,7 @@ import { DEFAULT_FONT_SIZE, createElement, sizeFromDrag, addPoint, isTooSmall, p
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, ROTATION_GAP, resizeRotated, scaleInGroup } from '../core/hit.ts';
 import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf } from '../core/rotate.ts';
 import { toolCursor, ROTATE } from '../core/cursors.ts';
+import { returnsToSelection } from '../core/tools.ts';
 import { zoomAt, pan } from '../core/view.ts';
 import { BIND_TOLERANCE, bindableAt, unbindUnmoved, moveEnd, bindEnd, bindingOf, endPoints, isLinear } from '../core/bindings.ts';
 import type { End } from '../core/bindings.ts';
@@ -71,15 +72,22 @@ export function installPointer(editor: Editor): void {
   canvas.addEventListener('pointerdown', (e) => {
     if (editor.editing) {
       editor.finishEditing();
-      return;
+      // With the text tool locked, the same click also starts the next text; otherwise it only finishes.
+      if (!(state.tool === 'text' && state.toolLocked && e.button === 0)) return;
     }
     canvas.focus();
     const [x, y] = editor.scenePoint(e);
-    if (e.button === 1 || (e.button === 0 && editor.spaceDown)) {
+    const startPan = () => {
       editor.action = { mode: 'pan', lastX: e.clientX, lastY: e.clientY };
       canvas.style.cursor = 'grabbing';
+    };
+    if (e.button === 1 || (e.button === 0 && editor.spaceDown)) {
+      startPan();
     } else if (e.button !== 0) {
       return;
+    } else if (state.tool === 'hand') {
+      // The hand only ever moves the view, like Space+drag.
+      startPan();
     } else if (state.tool === 'selection') {
       const tolerance = 6 / state.view.zoom;
       const frame = selectionFrame(editor.selected());
@@ -236,8 +244,8 @@ export function installPointer(editor: Editor): void {
         if (!isTooSmall(done.el)) {
           // Alt held when letting go: the new line connects to nothing.
           editor.setElements([...state.elements, drawnElement(e?.altKey ? { ...done, start: null, candidate: null } : done)]);
-          // The pen keeps drawing; shapes hand back to the selection tool.
-          if (done.el.type !== 'freedraw') {
+          // The pen keeps drawing; shapes hand back to the selection tool unless the tool is locked.
+          if (returnsToSelection(done.el.type, state.toolLocked)) {
             state.tool = 'selection';
             canvas.style.cursor = 'default';
             editor.select([done.el.id]);

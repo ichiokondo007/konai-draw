@@ -6,7 +6,7 @@ import type { Editor, Tool } from './editor.ts';
 const TOOL_KEYS: Partial<Record<string, Tool>> = {
   v: 'selection', 1: 'selection', r: 'rectangle', 2: 'rectangle', d: 'diamond', 3: 'diamond',
   o: 'ellipse', 4: 'ellipse', a: 'arrow', 5: 'arrow', l: 'line', 6: 'line',
-  p: 'freedraw', 7: 'freedraw', t: 'text', 8: 'text', e: 'eraser', 0: 'eraser',
+  p: 'freedraw', 7: 'freedraw', t: 'text', 8: 'text', e: 'eraser', 0: 'eraser', h: 'hand',
 };
 
 export function installKeyboard(editor: Editor): void {
@@ -65,6 +65,8 @@ export function installKeyboard(editor: Editor): void {
       e.preventDefault();
       const step = e.shiftKey ? 10 : 1;
       editor.nudge(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+    } else if (key === 'q' && !e.repeat) {
+      editor.toggleToolLock();
     } else if (TOOL_KEYS[key] && !e.repeat) {
       editor.setTool(TOOL_KEYS[key]);
     }

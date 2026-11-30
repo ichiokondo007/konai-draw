@@ -2,6 +2,7 @@
 import { LINE_HEIGHT, createElement, measureText, refitTexts } from '../core/elements.ts';
 import { cssFont } from '../core/fonts.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
+import { returnsToSelection } from '../core/tools.ts';
 import { toScreen } from '../core/view.ts';
 import { fontFor } from '../render.ts';
 import type { DrawElement, TextElement } from '../core/types.ts';
@@ -99,11 +100,13 @@ export function installText(editor: Editor): void {
       const sized = keepTurnedCorner(base, { ...el, ...measureText(el, editor.measure) });
       refitText([sized]);
       editor.setElements(existing ? state.elements.map((e) => (e.id === existing.id ? sized : e)) : [...state.elements, sized]);
-      if (!existing && state.tool === 'text') {
+      // A new text hands back to the selection tool and is selected; with the lock on the text tool stays.
+      const stay = !existing && state.tool === 'text' && !returnsToSelection('text', state.toolLocked);
+      if (!existing && state.tool === 'text' && !stay) {
         state.tool = 'selection';
         canvas.style.cursor = 'default';
       }
-      editor.select([sized.id]);
+      if (!stay) editor.select([sized.id]);
       editor.commit();
     }
     editor.updateUi();

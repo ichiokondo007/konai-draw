@@ -16,6 +16,9 @@ test('selection and text keep their usual cursors', () => {
   assert.equal(toolCursor('selection'), 'default');
   assert.equal(toolCursor('text'), 'text');
 });
+test('the hand tool shows an open hand', () => {
+  assert.equal(toolCursor('hand'), 'grab');
+});
 test('the cross is a 24px image, dark with a light outline so it shows on any fill', () => {
   const svg = decodeURIComponent(CROSSHAIR.match(/data:image\/svg\+xml,([^"]+)/)![1]);
   assert.match(svg, /^<svg xmlns="http:\/\/www\.w3\.org\/2000\/svg" width="24" height="24"/);
