@@ -78,18 +78,24 @@ export function installContextMenu(editor: Editor): void {
     const at = editor.scenePoint(e);
     // The hand tool never picks an element: its menu is the empty canvas's.
     const hit = state.tool === 'hand' ? null : topElementAt(state.elements, at[0], at[1], 6 / state.view.zoom);
-    // A shape outside the selection becomes the selection; on a selected one, or on empty space inside the
-    // selection's frame, the whole selection stays.
-    const onSelection = !hit && state.tool !== 'hand' && inSelectionFrame(at);
-    if (hit) {
+    // Anywhere inside the selection's frame the whole selection stays, even over an element that is not
+    // selected (a screenshot under the annotations picked): the menu then acts on what was selected.
+    // Outside it, a shape becomes the selection and empty space clears it.
+    const inFrame = state.tool !== 'hand' && inSelectionFrame(at);
+    // The element the menu speaks for: never one outside the kept selection.
+    const target = inFrame && hit && !state.selectedIds.has(hit.id) ? null : hit;
+    const onSelection = inFrame && !target;
+    if (inFrame) {
+      // keep the selection as it is
+    } else if (hit) {
       if (!state.selectedIds.has(hit.id)) editor.select([hit.id]);
-    } else if (!onSelection) editor.select([]);
+    } else editor.select([]);
     editor.updateUi();
     editor.requestDraw();
     const pastable = await canPaste();
     // Something happened while the clipboard was being checked: the user has moved on.
     if (request !== menuRequest || editor.editing || editor.action) return;
-    contextMenu.open(menuItems(hit, onSelection, at, pastable), e.clientX, e.clientY);
+    contextMenu.open(menuItems(target, onSelection, at, pastable), e.clientX, e.clientY);
   });
 
   for (const type of ['keydown', 'pointerdown', 'wheel']) window.addEventListener(type, () => { menuRequest++; }, true);

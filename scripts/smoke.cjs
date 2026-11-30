@@ -617,6 +617,11 @@ app.whenReady().then(async () => {
     await rightClick(550, 204);
     check('right-click on empty space inside the selection frame keeps the selection and opens its menu', await menuOpen() && (await selIds()).length === 2 && (await menuItems()).join(',') === OBJECT_ITEMS, JSON.stringify([await selIds(), await menuItems()]));
     check('the menu has a separator before the PNG items', await js(`(() => { const p = document.querySelector('#context-menu [data-item=copyPng]').previousElementSibling; return !!p && !p.dataset.item; })()`));
+    // Over a filled shape that is not selected but lies inside the frame (a screenshot under annotations),
+    // the selection still stays: the PNG must be of what was selected.
+    await key('Escape');
+    await rightClick(550, 230);
+    check('right-click on an unselected element inside the selection frame keeps the selection', await menuOpen() && (await selIds()).length === 2 && !(await selIds()).includes(C.id), JSON.stringify(await selIds()));
     // Electron 45's clipboard is the async one: the PNG item is read back and decoded here, in the main process.
     const readClipboardImage = async () => {
       const item = (await clipboard.read()).find((it) => it.types.includes('image/png'));
