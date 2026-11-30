@@ -1,12 +1,14 @@
-// Files: new, open, save, export as PNG, and loading a scene.
+// Files: new, open, save, export as PNG (all, or the selection to a file or the clipboard), and loading a scene.
 import rough from 'roughjs';
 import { parse, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { unionOuterBounds } from '../core/rotate.ts';
 import { drawElement } from '../render.ts';
 import { context2d } from './editor.ts';
 import type { Editor, SceneData } from './editor.ts';
+import type { DrawElement } from '../core/types.ts';
 
 const EXPORT_PADDING = 10;
+const SELECTION_FILE_NAME = '選択範囲.png';
 
 export function installFiles(editor: Editor): void {
   const { state, history, images, api } = editor;
@@ -71,14 +73,13 @@ export function installFiles(editor: Editor): void {
     editor.updateTitle();
   }
 
-  async function exportPng() {
-    if (!api) return;
-    if (editor.editing) editor.finishEditing();
-    const box = unionOuterBounds(state.elements);
-    if (!box) {
-      editor.toast('書き出す絵がありません');
-      return;
-    }
+  /**
+   * A PNG data URL of `elements` (drawn in the order given): the box round them with 10px padding,
+   * at twice the size (less when that would pass 8000px), on the canvas background. Null when there is nothing.
+   */
+  async function renderPng(elements: readonly DrawElement[]): Promise<string | null> {
+    const box = unionOuterBounds(elements);
+    if (!box) return null;
     const width = box.width + EXPORT_PADDING * 2, height = box.height + EXPORT_PADDING * 2;
     // Keep the bitmap within what a canvas can hold.
     const scale = Math.min(2, 8000 / Math.max(width, height));
@@ -91,10 +92,46 @@ export function installFiles(editor: Editor): void {
     octx.fillRect(0, 0, out.width, out.height);
     octx.setTransform(scale, 0, 0, scale, (EXPORT_PADDING - box.x) * scale, (EXPORT_PADDING - box.y) * scale);
     // Pictures of a file that was just opened may still be loading.
-    await editor.loadTextFonts(state.elements);
-    await images.whenLoaded(state.elements.filter((el) => el.type === 'image').map((el) => el.fileId));
-    for (const el of state.elements) drawElement(octx, orc, el, images);
-    await api.exportPng(out.toDataURL('image/png'));
+    await editor.loadTextFonts(elements);
+    await images.whenLoaded(elements.filter((el) => el.type === 'image').map((el) => el.fileId));
+    for (const el of elements) drawElement(octx, orc, el, images);
+    return out.toDataURL('image/png');
+  }
+
+  async function exportPng() {
+    if (!api) return;
+    if (editor.editing) editor.finishEditing();
+    const png = await renderPng(state.elements);
+    if (!png) {
+      editor.toast('書き出す絵がありません');
+      return;
+    }
+    await api.exportPng(png);
+  }
+
+  /** The selected elements only, in the drawing's order; null when nothing is selected. */
+  async function selectionPng(): Promise<string | null> {
+    if (editor.editing) editor.finishEditing();
+    return renderPng(editor.selected());
+  }
+
+  async function copySelectionPng() {
+    if (!api) return;
+    let copied = false;
+    try {
+      const png = await selectionPng();
+      if (!png) return;
+      copied = await api.copyPng(png);
+    } catch {
+      // Reported below, like a refusal.
+    }
+    editor.toast(copied ? 'PNG をコピーしました' : 'PNG をコピーできませんでした');
+  }
+
+  async function saveSelectionPng() {
+    if (!api) return;
+    const png = await selectionPng();
+    if (png) await api.exportPng(png, SELECTION_FILE_NAME);
   }
 
   editor.loadScene = loadScene;
@@ -102,4 +139,6 @@ export function installFiles(editor: Editor): void {
   editor.openFile = openFile;
   editor.saveFile = saveFile;
   editor.exportPng = exportPng;
+  editor.copySelectionPng = copySelectionPng;
+  editor.saveSelectionPng = saveSelectionPng;
 }

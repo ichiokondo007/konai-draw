@@ -1,6 +1,6 @@
 // Electron main process: window, menu and file IPC.
 // Bundled by esbuild into out/main.cjs, so __dirname is out/ at run time.
-import { app, BrowserWindow, Menu, dialog, ipcMain } from 'electron';
+import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, nativeImage } from 'electron';
 import type { MenuItemConstructorOptions, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -177,14 +177,33 @@ ipcMain.handle('save-file', async (_e, text: unknown, file: unknown): Promise<st
   return target;
 });
 
-ipcMain.handle('export-png', async (_e, dataUrl: unknown): Promise<string | null> => {
-  const prefix = 'data:image/png;base64,';
-  if (typeof dataUrl !== 'string' || !dataUrl.startsWith(prefix)) return null;
-  const res = await showSaveDialog({ defaultPath: '無題.png', filters: [{ name: 'PNG 画像', extensions: ['png'] }] });
+const PNG_PREFIX = 'data:image/png;base64,';
+const isPngDataUrl = (v: unknown): v is string => typeof v === 'string' && v.startsWith(PNG_PREFIX);
+/** A plain file name ending in .png that the page offers in the save dialog; anything else gives 無題.png. */
+const pngName = (v: unknown): string => (
+  typeof v === 'string' && v.length <= 100 && /^[^\\/:*?"<>|\0-\x1f]+\.png$/i.test(v) ? v : '無題.png');
+
+ipcMain.handle('export-png', async (_e, dataUrl: unknown, name: unknown): Promise<string | null> => {
+  if (!isPngDataUrl(dataUrl)) return null;
+  const res = await showSaveDialog({ defaultPath: pngName(name), filters: [{ name: 'PNG 画像', extensions: ['png'] }] });
   if (res.canceled || !res.filePath) return null;
   const target = withExtension(res.filePath, 'png');
-  const ok = await writeFileSafe(target, Buffer.from(dataUrl.slice(prefix.length), 'base64'));
+  const ok = await writeFileSafe(target, Buffer.from(dataUrl.slice(PNG_PREFIX.length), 'base64'));
   return ok ? target : null;
+});
+
+// Electron 45 has no clipboard.writeImage: the picture goes in as a PNG item, once it is known to be one.
+ipcMain.handle('copy-png', async (_e, dataUrl: unknown): Promise<boolean> => {
+  if (!isPngDataUrl(dataUrl)) return false;
+  try {
+    const image = nativeImage.createFromDataURL(dataUrl);
+    if (image.isEmpty()) return false;
+    await clipboard.write([new ClipboardItem({ 'image/png': new Blob([image.toPNG()], { type: 'image/png' }) })]);
+    return true;
+  } catch {
+    // The page tells the user it did not work.
+    return false;
+  }
 });
 
 ipcMain.handle('autosave', async (_e, text: unknown): Promise<void> => {
