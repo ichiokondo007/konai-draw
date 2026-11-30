@@ -72,7 +72,8 @@ export function installPointer(editor: Editor): void {
   canvas.addEventListener('pointerdown', (e) => {
     if (editor.editing) {
       editor.finishEditing();
-      return;
+      // With the text tool locked, the same click also starts the next text; otherwise it only finishes.
+      if (!(state.tool === 'text' && state.toolLocked && e.button === 0)) return;
     }
     canvas.focus();
     const [x, y] = editor.scenePoint(e);

@@ -152,8 +152,14 @@ app.whenReady().then(async () => {
     check('with the lock on two rectangles are drawn in a row', (await els()).length === nLock + 3 && (await els()).slice(-2).every((e) => e.type === 'rectangle') && await toolNow() === 'rectangle' && await js(`window.__konaiDebug.state.selectedIds.size`) === 0, `${(await els()).length - nLock} ${await toolNow()}`);
     await typeText(600, 100, 'lock');
     check('with the lock on the text tool stays after a text', (await els()).at(-1).type === 'text' && await toolNow() === 'text');
+    // Locked text tool: one click finishes the text being typed and starts the next one there.
+    await clickAt(600, 160); await sleep(150);
+    await js(`(() => { const t = document.getElementById('text-editor'); t.value = 'one'; t.dispatchEvent(new Event('input')); })()`);
+    const nText = (await els()).length;
+    await clickAt(760, 160); await sleep(200);
+    check('with the lock on one click finishes a text and starts the next', (await els()).length === nText + 1 && (await els()).at(-1).text === 'one' && !(await js(`document.getElementById('text-editor').hidden`)));
     await key('Escape');
-    for (let i = 0; i < 4; i++) await key('z', ['control']);
+    for (let i = 0; i < 5; i++) await key('z', ['control']);
     check('the lock checks leave the drawing as it was', (await els()).length === nLock);
     // The lock stays on through the close; the restore step checks it came back.
     await key('r'); await drag([[1000, 220], [1040, 250], [1080, 280]]);
