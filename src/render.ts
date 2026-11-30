@@ -266,6 +266,8 @@ export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: 
     drawText(ctx, el);
   } else if (el.type === 'note') {
     drawNote(ctx, rc, el, hideText);
+  } else if (el.type === 'blur') {
+    // Drawn in the next step.
   } else {
     let drawables = cache.get(el);
     if (!drawables) {

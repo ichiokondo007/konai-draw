@@ -1,7 +1,7 @@
 // Element model. Pure functions, no DOM.
 import { DEFAULT_FONT } from './fonts.ts';
 import type {
-  Box, DrawElement, ElementStyle, ElementType, FreedrawElement, ImageElement, LinearElement, LinearType, Point,
+  BlurElement, Box, DrawElement, ElementStyle, ElementType, FreedrawElement, ImageElement, LinearElement, LinearType, Point,
   PointsElement, ShapeElement, ShapeType, Size, StyleProp, TextElement,
 } from './types.ts';
 
@@ -19,7 +19,7 @@ export const DEFAULT_STYLE: Readonly<ElementStyle> = Object.freeze({
 export const SHAPE_TYPES: readonly ShapeType[] = ['rectangle', 'diamond', 'ellipse'];
 export const LINEAR_TYPES: readonly LinearType[] = ['line', 'arrow'];
 /** Every element type, once. */
-export const ELEMENT_TYPES = ['rectangle', 'diamond', 'ellipse', 'line', 'arrow', 'freedraw', 'text', 'image', 'note'] as const satisfies readonly ElementType[];
+export const ELEMENT_TYPES = ['rectangle', 'diamond', 'ellipse', 'line', 'arrow', 'freedraw', 'text', 'image', 'note', 'blur'] as const satisfies readonly ElementType[];
 // Does not compile when ElementType gains a type that ELEMENT_TYPES lacks.
 const everyTypeListed: [Exclude<ElementType, (typeof ELEMENT_TYPES)[number]>] extends [never] ? true : never = true;
 void everyTypeListed;
@@ -34,6 +34,8 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   text: ['strokeColor', 'fontFamily', 'opacity'],
   image: ['opacity'],
   note: ['strokeColor', 'backgroundColor', 'fontFamily', 'roughness', 'rounded', 'opacity'],
+  // Never see-through: a blur that let the original show would hide nothing.
+  blur: ['mode', 'strength'],
 });
 export const LINE_HEIGHT = 1.25;
 export const DEFAULT_FONT_SIZE = 20;
@@ -80,6 +82,8 @@ export function createElement(type: ShapeType, x: number, y: number, style?: Par
 export function createElement(type: LinearType, x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): LinearElement;
 export function createElement(type: 'freedraw', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): FreedrawElement;
 export function createElement(type: 'text', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): TextElement;
+/** A smooth, medium blur; always opaque, whatever `style` says. */
+export function createElement(type: 'blur', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): BlurElement;
 export function createElement(type: Exclude<ElementType, 'image' | 'note'>, x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): DrawElement;
 export function createElement(
   type: Exclude<ElementType, 'image' | 'note'>, x: number, y: number, style: Partial<ElementStyle> = {}, rng: Rng = Math.random,
@@ -91,6 +95,7 @@ export function createElement(
   if (type === 'text') {
     return { ...el, type, text: '', fontSize: DEFAULT_FONT_SIZE, textAlign: 'left', fontFamily: DEFAULT_FONT };
   }
+  if (type === 'blur') return { ...el, type, opacity: 100, mode: 'blur', strength: 'medium' };
   return { ...el, type };
 }
 
