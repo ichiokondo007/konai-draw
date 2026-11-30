@@ -70,7 +70,7 @@ npm run dist
 
 | 操作 | キー |
 |---|---|
-| 元に戻す / やり直し | Ctrl+Z / Ctrl+Shift+Z |
+| 元に戻す / やり直し | Ctrl+Z / Ctrl+Shift+Z（ツールバー左隣の ↶ ↷ ボタンでも） |
 | 切り取り / コピー / 貼り付け | Ctrl+X / Ctrl+C / Ctrl+V |
 | 削除 | Delete |
 | 複製 | Ctrl+D |
