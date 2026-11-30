@@ -83,11 +83,19 @@ export function blockArrowPoints(el: BlockArrowElement): Point[] {
  * The arrow drawn by a drag from (x0, y0) to (x1, y1): it points along the drag's longer side, with the
  * tail at the start and the tip at the end; its length is that side, its thickness the other.
  */
-export function blockArrowFromDrag(el: BlockArrowElement, x0: number, y0: number, x1: number, y1: number): BlockArrowElement {
+/** A drag thinner than this many screen pixels across is a straight stroke: it gets DEFAULT_THICKNESS. */
+const THIN_DRAG = 12;
+/** Thickness given to a straight stroke, at most THIN_SHARE of its length. */
+const DEFAULT_THICKNESS = 40;
+const THIN_SHARE = 0.6;
+
+export function blockArrowFromDrag(el: BlockArrowElement, x0: number, y0: number, x1: number, y1: number, zoom = 1): BlockArrowElement {
   const dx = x1 - x0, dy = y1 - y0;
   const along = Math.abs(dx) >= Math.abs(dy);
   const length = along ? Math.abs(dx) : Math.abs(dy);
-  const thickness = along ? Math.abs(dy) : Math.abs(dx);
+  const across = along ? Math.abs(dy) : Math.abs(dx);
+  // Drawing an arrow as one straight stroke is natural; it must not come out flat and invisible.
+  const thickness = across * zoom < THIN_DRAG ? Math.min(DEFAULT_THICKNESS, length * THIN_SHARE) : across;
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
   const angle = along ? (dx >= 0 ? 0 : Math.PI) : dy > 0 ? Math.PI / 2 : (3 * Math.PI) / 2;
   return { ...el, x: cx - length / 2, y: cy - thickness / 2, width: length, height: thickness, angle };

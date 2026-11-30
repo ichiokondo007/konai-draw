@@ -200,7 +200,7 @@ export function installPointer(editor: Editor): void {
       case 'draw':
         // A block arrow points the way it is dragged (see blockArrowFromDrag).
         if (action.el.type === 'freedraw') action.el = addPoint(action.el, x, y);
-        else if (action.el.type === 'blockArrow') action.el = blockArrowFromDrag(action.el, action.startX, action.startY, x, y);
+        else if (action.el.type === 'blockArrow') action.el = blockArrowFromDrag(action.el, action.startX, action.startY, x, y, state.view.zoom);
         else action.el = sizeFromDrag(action.el, action.startX, action.startY, x, y);
         // Both ends never connect to the same shape.
         if (isLinear(action.el)) action.candidate = bindTargetAt(x, y, action.start, e.altKey);

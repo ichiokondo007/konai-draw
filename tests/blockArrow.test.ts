@@ -267,3 +267,18 @@ test('a press near a yellow handle takes it, by screen pixels at any zoom', () =
     assert.equal(pickBlockArrowHandle(el, h.shaft[0], h.shaft[1] - 9 / zoom, zoom), null);
   }
 });
+
+test('a straight drag gets a default thickness so the arrow is visible', () => {
+  const base = createBlockArrow(0, 0);
+  // 200 long, 2 across at 100%: thicker than nothing, centred on the drag line.
+  const flat = blockArrowFromDrag(base, 0, 100, 200, 102, 1);
+  assert.equal(flat.width, 200); assert.equal(flat.height, 40); assert.equal(flat.y + flat.height / 2, 101);
+  // A short drag: at most 60% of its length.
+  assert.equal(blockArrowFromDrag(base, 0, 0, 50, 0, 1).height, 30);
+  // The threshold is in screen pixels: 10 across at 200% is 20 px, kept as drawn.
+  assert.equal(blockArrowFromDrag(base, 0, 0, 200, 10, 2).height, 10);
+  // A drag with a real thickness keeps it.
+  assert.equal(blockArrowFromDrag(base, 0, 0, 200, 60, 1).height, 60);
+  // Vertical too.
+  assert.equal(blockArrowFromDrag(base, 100, 0, 101, 200, 1).height, 40);
+});
