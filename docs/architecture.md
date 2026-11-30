@@ -101,6 +101,7 @@ flowchart LR
 | 層 | ファイル | 出力 | 責務 |
 |---|---|---|---|
 | Main | `src/main/main.ts` | `out/main.cjs`（CommonJS） | ウィンドウ生成、メニュー、ファイル・画像のダイアログ、ファイルの読み書き、自動保存、閉じる前の保存 |
+| Main | `src/main/library.ts` | `out/main.cjs` に含む | 素材ライブラリの IPC（`library-*`）。ルートの選択と保存、フォルダの一覧、ルート全体の検索、サムネイルとそのキャッシュ、画像の読み込み、`konai-library.json` の保存。パスはどれも `normalizeRelPath` と `fs.realpath` でルートの中か確かめる |
 | Preload | `src/main/preload.ts` | `out/preload.cjs`（CommonJS） | `contextBridge` で `window.konai` API を公開する |
 | 型（IPC） | `src/konai-api.ts` | —（型だけ） | `window.konai` の型。画面側と preload の両方で使う |
 | UI | `src/app.ts` | `out/app.js`（ES Module） | 入口。エディタを作り、各モジュールを決まった順に `install` し、起動処理（設定と自動保存の読み込み）をする。スモークテスト用の `window.__konaiDebug` を公開する |
@@ -114,6 +115,7 @@ flowchart LR
 | UI | `src/editor/contextMenu.ts` | `out/app.js` に含む | 右クリックメニューの項目と配線（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/editor/keyboard.ts` | `out/app.js` に含む | キー操作（ショートカット、ツールのキー、スペースでのパン、矢印キー） |
 | UI | `src/editor/tooltips.ts` | `out/app.js` に含む | ページ内のツールチップ |
+| UI | `src/editor/library.ts` | `out/app.js` に含む | 素材ライブラリのドロワー（フォルダ変更・更新・パンくず・検索・タグ・大きさ・件数・カード・遅延読み込みのサムネイル）、クリック・ドラッグでの配置、「説明とタグを編集…」、`Ctrl+L` と「素材」ボタン、開いている間のツールバーの寄せ |
 | UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・楕円・ブロック矢印）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー（「…」メニュー・図形の一覧も同じ部品。項目には絵を付けられる） |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
@@ -136,6 +138,7 @@ flowchart LR
 | コア | `src/core/tools.ts` | `out/app.js` に含む | ツールの一覧、図形ボタンの図形（`SHAPE_TOOLS`）、鍵、直前の図形の検査 `readLastShape` |
 | コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧と CSS のフォント指定 |
 | コア | `src/core/cursors.ts` | `out/app.js` に含む | ツールごとのキャンバスのカーソル |
+| コア | `src/core/library.ts` | `out/app.js`・`out/main.cjs` に含む | 素材ライブラリの純粋ロジック（`konai-library.json` の検査・項目の更新・書き出し、相対パスの検査、絞り込み、タグの一覧）と、ドロワーの補助（幅、カードの大きさ、設定の検査 `readLibraryPrefs`、パンくず、見えている範囲 `canvasArea`、ツールチップ、エラーの文言）。何も import しない（メインプロセスも DOM なしで使う） |
 | コア | `src/core/tooltip.ts` | `out/app.js` に含む | ページ内ツールチップの置き場所 |
 | 画面 | `src/index.html`、`src/style.css` | —（そのまま） | ツールバー、スタイルパネル、キャンバス。`index.html` は `../out/app.js` を読む |
 | ビルド | `scripts/build.mjs` | — | esbuild で `out/` の3つを作る |
@@ -144,7 +147,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  app[app.ts] --> mods[editor/panel・text・pointer・commands・files・images・contextMenu・moreMenu・shapeMenu・keyboard・tooltips]
+  app[app.ts] --> mods[editor/panel・text・pointer・commands・files・images・contextMenu・moreMenu・shapeMenu・library・keyboard・tooltips]
   app --> ed[editor/editor.ts]
   mods --> ed
   mods --> render[render.ts]
@@ -164,6 +167,8 @@ flowchart TD
   imp --> images[core/images.ts]
   preload[main/preload.ts] --> api
   main[main/main.ts] --> api
+  main --> mainlib[main/library.ts]
+  mainlib --> corelib[core/library.ts]
 ```
 
 `core/` の中では、`hit`・`rotate` が `elements` を、`scene` が `elements`・`view`・`images`・`fonts` を、`clipboard` が `elements`・`rotate`・`hit`・`scene`・`images`・`wrap` を、`wrap` が `elements`・`fonts`・`rotate` を使います（`scene` も `wrap` を使います）。型はどれも `core/types.ts` から読みます。
@@ -227,6 +232,8 @@ flowchart TD
 | `currentNoteStyle` | 次に置く付箋のスタイル（文字の色・紙の色・フォント・粗さ・角・透明度）。図形の `currentStyle` とは別に持ち、設定に保存する |
 | `currentBlurStyle` | 次に置くぼかしの `mode` と `strength`。ほかの次のスタイルとは別に持ち、設定に保存する（読むときは `readBlurStyle` で検査） |
 | `currentBlockArrowStyle` | 次に描くブロック矢印の向き（`double`）。色や線は `currentStyle` を使う。設定に保存する（読むときは `readBlockArrowStyle` で検査） |
+| `libraryOpen` | 素材ライブラリのドロワーが開いているか。設定に保存する（読むときは `readLibraryPrefs` で検査） |
+| `libraryCardSize` | ドロワーのカードの大きさ（70〜200px）。設定に保存する（`clampCardSize` で範囲に収める） |
 | `lastShape` | 図形ボタンに出す・押すと選ぶ図形（直前に選んだ図形）。`setTool` で図形を選ぶたびに変わり、設定に保存する（読むときは `readLastShape` で検査、だめなら四角） |
 | `filePath` | 開いているファイルのパス |
 | `dirty` | 保存していない変更があるか |
@@ -264,6 +271,9 @@ version 1（`files` なし）もそのまま読めます。
 | 自動保存 | `userData/autosave.konai` | 一時ファイルに書いてから rename する（途中で落ちても壊れない） |
 | 自動保存の画像 | `userData/autosave-images/` | 画像1つにつき1ファイル、一度だけ書く。使わなくなったものは読み込み時に消す |
 | 設定 | `userData/prefs.json` | うまくいかなくても無視する |
+| 素材ライブラリのルート | `userData/library.json` | メインプロセスだけが書く（フォルダ選択のダイアログで選ばれたときだけ）。画面側からは変えられない |
+| サムネイルのキャッシュ | `userData/library-thumbnails/` | PNG・JPEG を長辺 256px に縮めたもの。元のパス・更新日時・大きさで見分け、変われば作り直す |
+| 素材のメタデータ | 素材の各フォルダの `konai-library.json` | 保存の直前に読み直し、その画像の項目だけを書き換えて、一時ファイル → rename。知らない項目は残す。壊れた JSON・シンボリックリンクには書かない |
 
 ## 5. 主な処理の流れ
 
@@ -357,10 +367,25 @@ sequenceDiagram
 | `confirm-discard` | Renderer → Main | invoke | 未保存の確認。`save` / `discard` / `cancel` を返す |
 | `edit-command` | Renderer → Main | send | 右クリックメニューからコピー・切り取り・貼り付けを起こす |
 | `set-title` | Renderer → Main | send | ウィンドウタイトルを変える（200 文字まで） |
+| `library-choose-root` / `library-root` | Renderer → Main | invoke | 素材のルートをフォルダ選択のダイアログで選ぶ（`userData/library.json` に保存）／今のルートを返す |
+| `library-list` | Renderer → Main | invoke | ルートからの相対パスのフォルダの、サブフォルダと画像（メタデータ付き、名前順） |
+| `library-search` | Renderer → Main | invoke | ルート全体（深さ 6・画像 5000 件まで、シンボリックリンクはたどらない）で、名前・説明・タグとタグで絞った画像と、ルート全体のタグ |
+| `library-thumbnail` / `library-read` | Renderer → Main | invoke | サムネイルの data URL／画像のバイト列（20MB まで） |
+| `library-save-meta` | Renderer → Main | invoke | 画像1つの説明とタグを `konai-library.json` に保存する |
 | `menu` | Main → Renderer | send | メニューで選んだ操作を伝える |
 | `flush` / `flushed` | Main ⇄ Renderer | send | 閉じる前の保存の依頼と完了通知 |
 
-### 5.8 起動と終了
+### 5.8 素材ライブラリ
+
+- **ドロワー**：`#library`（幅 340px、`LIBRARY_DRAWER_WIDTH`）はキャンバスの右端に重ねる。キャンバスはウィンドウ全体のままで暗くしない。開閉は `state.libraryOpen`（「素材」ボタン・`Ctrl+L`。文字の入力中・入力欄では効かない）で、変えるたびに設定に保存し、起動時に `app.ts` が `readLibraryPrefs` で戻して `editor.showLibrary()` を呼ぶ。開くたびにルートと今のフォルダを読み直す。
+- **見えている範囲**：開いている間は CSS の `--drawer-width` を 340px にし、`#topbar`・トースト・ヒントをドロワーの左の範囲の真ん中に寄せる。`editor.visibleSize()`／`editor.screenCenter()`（`canvasArea`）がその範囲で、クリックで置く画像・マウスがキャンバスに無いときの貼り付け・「画像を挿入」・ズームボタンの中心に使う。ウィンドウが狭くてツールバーがドロワーの左に入らないときは、ツールバーをウィンドウの真ん中のままにし、ドロワーをツールバーの下から始める（重ならない）。
+- **一覧**：検索欄が空でタグも無ければ `libraryList(今のフォルダ)`、文字かタグがあれば `librarySearch(文字, タグ)`（ルート全体、カードにフォルダを出す）。後から来た古い答えは捨てる（`request` の番号）。タグの一覧はルート全体の `librarySearch('')` の `tags`。パンくずは `libraryCrumbs`（ルートより上は作らない）。
+- **サムネイル**：画像のカードを `IntersectionObserver`（ドロワーの中、余白 200px）で見張り、見えたものから4つずつ `libraryThumbnail` を頼む。ページ側でも 400 件まで覚える（「更新」・フォルダ変更で捨てる）。
+- **置く**：クリックは `libraryRead` → `editor.importImages(…, null)`（`images.ts` が登録。見えている範囲の真ん中）。ドラッグはカードのポインタを捕まえて自前で行い（OS のドラッグ＆ドロップは使わない）、離した所の `document.elementFromPoint` がキャンバスのときだけ `editor.scenePoint(e)` に置く（ズーム・スクロール中も離した所）。ドラッグの後のクリックは置かない。
+- **編集**：カードの右クリック →「説明とタグを編集…」（`#library-menu`、`createContextMenu`）→ `#library-editor` の小さな入力画面。`librarySaveMeta(フォルダ, 名前, { description, tags: parseTagText(…) })` が成功したら閉じて読み直し、失敗したら（壊れた JSON など）開いたままトーストで知らせる。入力画面のキーはキャンバスのショートカットに届かない。
+- **エラー**：`no-root`・`broken-meta`・`too-large`・`outside-root`・`not-found` などは `libraryErrorText` の日本語でトーストに出す。フォルダが消えていればルートに戻る。
+
+### 5.9 起動と終了
 
 ```mermaid
 sequenceDiagram
@@ -390,6 +415,7 @@ sequenceDiagram
 | CSP | `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:` |
 | 画面遷移 | `will-navigate` を止め、`setWindowOpenHandler` は常に deny |
 | 書き込み先の制限 | 上書きできるのは、ユーザーがダイアログで選んだパス（`approvedPaths`）だけ |
+| 素材ライブラリ | ルートはフォルダ選択のダイアログで選ばれたものだけで、メインプロセスだけが保存する。画面側はルートからの相対パスでしか頼めず、`..`・絶対パス・ドライブ名・シンボリックリンクでルートの外に出る要求は拒む（`invalid`／`outside-root`）。SVG は `<img>` で出すのでスクリプトは動かない |
 | 入力の確認 | IPC の引数は `unknown` で受けて型を確認する。PNG は `data:image/png;base64,` で始まるものだけ受け付ける |
 | 読み込むデータ | ファイル、自動保存、設定、クリップボードはどれも検査を通し、不正な値を捨てる |
 
@@ -398,7 +424,7 @@ sequenceDiagram
 | 種類 | 対象 | 方法 |
 |---|---|---|
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
-| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（233 件、`tests/*.test.ts` の21ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
+| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（261 件、`tests/*.test.ts` の22ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke.cjs` を「draw」「restore」の2段階でヘッドレス実行する。描いた内容が自動保存から戻るかなどを確かめる。1段階が 180 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 
@@ -407,7 +433,7 @@ sequenceDiagram
 ## 8. 課題と制約
 
 - 履歴は配列全体のスナップショットなので、要素が増えるほどメモリと JSON 化の時間が増える。
-- UI は `src/editor/` のモジュールに分けてある（どれも 400 行以下）。新しい機能は、近いモジュールに足すか、`installXxx(editor)` を持つ新しいモジュールにする。エディタに登録する呼び出し口が増えすぎたら、まとまりごとに分けることを考える。
+- UI は `src/editor/` のモジュールに分けてある（`editor.ts` と `library.ts` が 500 行前後、ほかは 400 行以下）。新しい機能は、近いモジュールに足すか、`installXxx(editor)` を持つ新しいモジュールにする。エディタに登録する呼び出し口が増えすぎたら、まとまりごとに分けることを考える。
 - Lint、フォーマッタ、CI がない。
 - パッケージ（electron-builder）は使う OS の上でだけ作る。Linux は AppImage、Windows はインストーラーとポータブル版。
 

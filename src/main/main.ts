@@ -5,6 +5,7 @@ import type { MenuItemConstructorOptions, MessageBoxOptions, OpenDialogOptions, 
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../konai-api.ts';
+import { registerLibraryIpc } from './library.ts';
 
 const APP_NAME = 'konai-draw';
 const APP_ICON = path.join(__dirname, '..', 'src', 'assets', 'kd-draw.png');
@@ -307,6 +308,7 @@ ipcMain.handle('confirm-discard', async (): Promise<DiscardChoice> => {
 ipcMain.on('edit-command', (e, name: unknown) => {
   if (name === 'copy' || name === 'cut' || name === 'paste') e.sender[name]();
 });
+registerLibraryIpc({ userFile, showOpenDialog });
 ipcMain.on('set-title', (_e, text: unknown) => {
   if (win && !win.isDestroyed() && typeof text === 'string') win.setTitle(text.slice(0, 200));
 });

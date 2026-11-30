@@ -188,6 +188,16 @@ app.whenReady().then(async () => {
     await key('o'); await drag([[1140, 220], [1180, 250], [1220, 280]]);
     await key('a'); await drag([[1040, 250], [1110, 250], [1180, 250]]);
     await key('Escape');
+    // The asset library drawer: the 素材 button sits just left of …; Ctrl+L opens it, and with no folder chosen
+    // it offers only the folder prompt. It stays open through the close; the restore step checks it came back.
+    check('the 素材 button sits just left of the … button', await js(`(() => { const b = [...document.querySelectorAll('#toolbar button')]; return b.at(-2).id === 'library-button' && !!b.at(-2).querySelector('svg') && b.at(-2).dataset.tip.includes('Ctrl+L'); })()`));
+    await key('l', ['control']); await sleep(400);
+    const drawerBox = await js(`(() => { const d = document.getElementById('library'), r = d.getBoundingClientRect(); return { hidden: d.hidden, left: r.left, right: r.right, width: r.width, pressed: document.getElementById('library-button').getAttribute('aria-pressed') }; })()`);
+    check('Ctrl+L opens the library drawer, 340px wide at the right', !drawerBox.hidden && drawerBox.width === 340 && drawerBox.right === 1280 && drawerBox.pressed === 'true' && await js(`window.__konaiDebug.state.libraryOpen`) === true, JSON.stringify(drawerBox));
+    check('the open drawer is saved in the preferences', JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).libraryOpen === true);
+    const shown = await js(`[...document.querySelectorAll('#library button, #library input')].filter((b) => b.getClientRects().length).map((b) => b.id)`);
+    check('with no folder chosen the drawer offers only 「フォルダを変更…」', shown.join() === 'library-choose' && (await js(`document.getElementById('library-choose').textContent`)) === 'フォルダを変更…', JSON.stringify(shown));
+    check('the drawer does not dim the canvas', await js(`(() => { const d = document.getElementById('library').getBoundingClientRect(); const e = document.elementFromPoint(d.left - 20, 400); return e && e.id === 'canvas'; })()`));
     // The block arrow is picked from the shapes button's list; the restore step checks it is still the button's shape.
     await click('#shape-menu-button'); await sleep(200);
     await click('#shape-menu [data-item=blockArrow]'); await sleep(200);
@@ -225,6 +235,10 @@ app.whenReady().then(async () => {
   check('the next blur style is remembered after a restart', await js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`) === '{"mode":"mosaic","strength":"strong"}' && prefsFile().currentBlurStyle?.mode === 'mosaic' && prefsFile().currentBlurStyle?.strength === 'strong');
   check('the shapes button shows the last shape after a restart', await js(`(() => { const s = window.__konaiDebug.state; const shown = [...document.querySelectorAll('#shape-button svg[data-shape]')].filter((v) => getComputedStyle(v).display !== 'none').map((v) => v.dataset.shape); return s.lastShape === 'blockArrow' && shown.join() === 'blockArrow'; })()`) && prefsFile().lastShape === 'blockArrow');
   check('the next note colour is remembered after a restart', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`) === '#b2f2bb' && prefsFile().currentNoteStyle?.backgroundColor === '#b2f2bb');
+  // The library drawer was left open: it is open again, then Ctrl+L closes it (saved) for the checks that follow.
+  check('the library drawer is open again after a restart', await js(`!document.getElementById('library').hidden && window.__konaiDebug.state.libraryOpen === true && document.getElementById('library-button').getAttribute('aria-pressed') === 'true'`));
+  await key('l', ['control']); await sleep(300);
+  check('Ctrl+L closes the drawer and saves it', await js(`document.getElementById('library').hidden && window.__konaiDebug.state.libraryOpen === false`) && prefsFile().libraryOpen === false);
   // The hand tool: a left drag moves the view like Space+drag and never touches the elements.
   {
     const before = JSON.stringify(await els());
@@ -1677,6 +1691,365 @@ app.whenReady().then(async () => {
     await key('e'); await drag([[350, 320], [360, 330], [370, 340]]); await key('Escape');
     check('the eraser takes a block arrow', !(await els()).some((e) => e.id === P.id));
     void setEl;
+  }
+
+  // ---- asset library (main process IPC, called from the page) ----
+  {
+    const libDir = path.join(profile, 'library-root');
+    const outDir = path.join(profile, 'library-outside');
+    for (const d of [libDir, outDir]) fs.rmSync(d, { recursive: true, force: true });
+    const pngBytes = (w, h) => nativeImage.createFromBitmap(Buffer.alloc(w * h * 4, 0x80), { width: w, height: h }).toPNG();
+    const svgText = '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="red"/></svg>';
+    const put = (rel, data) => { const f = path.join(libDir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); return f; };
+    put('red.png', pngBytes(600, 300));
+    put('small.png', pngBytes(100, 50));
+    put('icon.svg', svgText);
+    put('notes.txt', 'not an image');
+    put('konai-library.json', JSON.stringify({ version: 1, generator: 'smoke', items: { 'red.png': { description: '赤い四角', tags: ['color', 'shape'], rating: 3 }, 'ghost.png': { description: 'no file' } } }));
+    put('sub/blue.png', pngBytes(64, 64));
+    put('sub/konai-library.json', JSON.stringify({ items: { 'blue.png': { tags: ['aws'] } } }));
+    put('sub/deep/deep.svg', svgText);
+    put('broken/b.png', pngBytes(10, 10));
+    const brokenJson = '{ "items": { broken';
+    put('broken/konai-library.json', brokenJson);
+    put('linkmeta/x.png', pngBytes(10, 10));
+    fs.mkdirSync(path.join(libDir, 'big'));
+    fs.writeFileSync(path.join(libDir, 'big', 'huge.png'), '');
+    fs.truncateSync(path.join(libDir, 'big', 'huge.png'), 21 * 1024 * 1024);
+    // A small PNG whose IHDR claims 40000×40000: it must be refused from its header, never decoded.
+    const zlib = require('node:zlib');
+    const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type, 'ascii'), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(td)); return Buffer.concat([len, td, crc]); };
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(40000, 0); ihdr.writeUInt32BE(40000, 4); ihdr[8] = 8; ihdr[9] = 6;
+    put('big/bomb.png', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.alloc(1 << 20))), chunk('IEND', Buffer.alloc(0))]));
+    // An SVG over 2 MB: no thumbnail, but it can still be placed.
+    const largeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><!-- ${'x'.repeat(3 * 1024 * 1024)} --><rect width="30" height="20" fill="blue"/></svg>`;
+    put('big/large.svg', largeSvg);
+    fs.mkdirSync(outDir);
+    fs.writeFileSync(path.join(outDir, 'secret.png'), pngBytes(20, 20));
+    const outsideMeta = JSON.stringify({ items: { 'x.png': { description: 'leak' } } });
+    fs.writeFileSync(path.join(outDir, 'meta.json'), outsideMeta);
+    fs.symlinkSync(outDir, path.join(libDir, 'link-out'));
+    fs.symlinkSync(path.join(outDir, 'secret.png'), path.join(libDir, 'link-file.png'));
+    fs.symlinkSync(path.join(outDir, 'meta.json'), path.join(libDir, 'linkmeta', 'konai-library.json'));
+
+    // Run a window.konai call in the page; byte arrays come back as their length and a checksum.
+    const lib = (call) => js(`(async () => { const k = window.konai; const r = await ${call}; return JSON.parse(JSON.stringify(r ?? null, (key, v) => v instanceof Uint8Array ? { len: v.length, sum: v.reduce((a, b) => (a + b) % 1000000007, 0) } : v)); })()`);
+    const sum = (buf) => buf.reduce((a, b) => (a + b) % 1000000007, 0);
+    const names = (list) => list.map((x) => x.name).join(',');
+
+    check('library: no root yet, and listing says so', await lib('k.libraryRoot()') === null && (await lib(`k.libraryList('')`)).error === 'no-root');
+    check('library: a cancelled folder dialog sets no root', await lib('k.libraryChooseRoot()') === null && !fs.existsSync(path.join(profile, 'library.json')));
+    nextOpen = { canceled: false, filePaths: [libDir] };
+    const chosen = await lib('k.libraryChooseRoot()');
+    nextOpen = null;
+    const libFile = () => JSON.parse(fs.readFileSync(path.join(profile, 'library.json'), 'utf8'));
+    check('library: the folder dialog sets the root, saved by the main process', chosen === libDir && await lib('k.libraryRoot()') === libDir && libFile().root === libDir, JSON.stringify(chosen));
+
+    const top = await lib(`k.libraryList('')`);
+    check('library: the root lists its folders and images by name, without symlinks or other files',
+      top.ok && top.path === '' && names(top.folders) === 'big,broken,linkmeta,sub' && names(top.images) === 'icon.svg,red.png,small.png' && top.metaError === null, JSON.stringify(top).slice(0, 300));
+    const red = top.images?.find((i) => i.name === 'red.png');
+    check('library: an image carries its metadata, path and type', red?.description === '赤い四角' && red.tags.join() === 'color,shape' && red.path === 'red.png' && red.folder === '' && red.mimeType === 'image/png' && red.size === fs.statSync(path.join(libDir, 'red.png')).size, JSON.stringify(red));
+    check('library: an image without metadata has an empty description and tags', (() => { const s = top.images?.find((i) => i.name === 'small.png'); return s?.description === '' && s.tags.length === 0; })());
+    const sub = await lib(`k.libraryList('sub')`);
+    check('library: a subfolder lists its own images and folders', sub.ok && sub.path === 'sub' && names(sub.folders) === 'deep' && sub.folders[0].path === 'sub/deep' && names(sub.images) === 'blue.png' && sub.images[0].tags.join() === 'aws' && sub.images[0].path === 'sub/blue.png', JSON.stringify(sub).slice(0, 300));
+    check('library: backslashes work as separators', (await lib(`k.libraryList('sub\\\\deep')`)).images?.[0]?.path === 'sub/deep/deep.svg');
+    const broken = await lib(`k.libraryList('broken')`);
+    check('library: a broken konai-library.json still lists the images and reports the error', broken.ok && names(broken.images) === 'b.png' && typeof broken.metaError === 'string' && broken.metaError.length > 0, JSON.stringify(broken));
+    const linkmeta = await lib(`k.libraryList('linkmeta')`);
+    check('library: a konai-library.json that is a symlink is not read', linkmeta.ok && names(linkmeta.images) === 'x.png' && linkmeta.images[0].description === '', JSON.stringify(linkmeta));
+
+    const aws = await lib(`k.librarySearch('', 'aws')`);
+    check('library: a tag finds images in subfolders', aws.ok && aws.images.map((i) => i.path).join() === 'sub/blue.png', JSON.stringify(aws).slice(0, 300));
+    const deep = await lib(`k.librarySearch('deep')`);
+    check('library: search goes through the subfolders and gives each image its folder', deep.ok && deep.images.length === 1 && deep.images[0].folder === 'sub/deep', JSON.stringify(deep).slice(0, 300));
+    check('library: search matches descriptions', (await lib(`k.librarySearch('赤い')`)).images?.map((i) => i.path).join() === 'red.png');
+    const all = await lib(`k.librarySearch('')`);
+    check('library: an empty search lists the whole root', all.ok && all.images.length === 10 && all.truncated === false, JSON.stringify(all).slice(0, 400));
+    const tags0 = await lib(`k.libraryTags()`);
+    check('library: the tags of the whole root', tags0.ok && tags0.tags.join() === 'aws,color,shape' && tags0.truncated === false, JSON.stringify(tags0));
+    // The tag list is kept until 更新 (fresh), a save or a new root: a change made on disk meanwhile is not seen.
+    const subMeta = fs.readFileSync(path.join(libDir, 'sub', 'konai-library.json'), 'utf8');
+    fs.writeFileSync(path.join(libDir, 'sub', 'konai-library.json'), JSON.stringify({ items: { 'blue.png': { tags: ['aws', 'zzz'] } } }));
+    check('library: the tag list is kept, not read again each time', (await lib(`k.libraryTags()`)).tags?.join() === 'aws,color,shape');
+    check('library: a fresh tag list reads the root again', (await lib(`k.libraryTags(true)`)).tags?.join() === 'aws,color,shape,zzz');
+    fs.writeFileSync(path.join(libDir, 'sub', 'konai-library.json'), subMeta);
+    check('library: and is kept again after that', (await lib(`k.libraryTags()`)).tags?.join() === 'aws,color,shape,zzz' && (await lib(`k.libraryTags(true)`)).tags?.join() === 'aws,color,shape');
+    check('library: search does not follow symlinks', (await lib(`k.librarySearch('secret')`)).images?.length === 0 && !all.images.some((i) => i.path.startsWith('link-')));
+
+    const t1 = await lib(`k.libraryThumbnail('red.png')`);
+    const t1Size = t1.ok ? nativeImage.createFromDataURL(t1.dataUrl).getSize() : null;
+    check('library: a PNG thumbnail is shrunk to 256 on its long side', t1.ok && t1.mimeType === 'image/png' && t1.cached === false && t1Size.width === 256 && t1Size.height === 128, JSON.stringify([t1.error, t1Size, t1.cached]));
+    const t2 = await lib(`k.libraryThumbnail('red.png')`);
+    check('library: the second time the thumbnail comes from the cache', t2.ok && t2.cached === true && t2.dataUrl === t1.dataUrl && fs.readdirSync(path.join(profile, 'library-thumbnails')).length >= 1);
+    const ts = await lib(`k.libraryThumbnail('small.png')`);
+    check('library: a small PNG keeps its size', ts.ok && JSON.stringify(nativeImage.createFromDataURL(ts.dataUrl).getSize()) === '{"width":100,"height":50}');
+    // Changing the file makes a new thumbnail.
+    fs.writeFileSync(path.join(libDir, 'small.png'), pngBytes(400, 100));
+    const ts2 = await lib(`k.libraryThumbnail('small.png')`);
+    check('library: a changed file gets a new thumbnail', ts2.ok && ts2.cached === false && JSON.stringify(nativeImage.createFromDataURL(ts2.dataUrl).getSize()) === '{"width":256,"height":64}');
+    const tsvg = await lib(`k.libraryThumbnail('icon.svg')`);
+    const tbomb = await lib(`k.libraryThumbnail('big/bomb.png')`);
+    check('library: a PNG whose header claims 40000×40000 gets no thumbnail (too-large), from its header alone', tbomb.ok === false && tbomb.error === 'too-large', JSON.stringify(tbomb).slice(0, 200));
+    const tlarge = await lib(`k.libraryThumbnail('big/large.svg')`);
+    check('library: an SVG over 2 MB gets no thumbnail (too-large)', tlarge.ok === false && tlarge.error === 'too-large', JSON.stringify(tlarge).slice(0, 100));
+    const rlarge = await lib(`k.libraryRead('big/large.svg')`);
+    check('library: an SVG over 2 MB can still be read for placing', rlarge.ok === true && rlarge.bytes.len === Buffer.byteLength(largeSvg), JSON.stringify(rlarge).slice(0, 200));
+    check('library: an SVG thumbnail is the file itself', tsvg.ok && tsvg.mimeType === 'image/svg+xml' && Buffer.from(tsvg.dataUrl.split(',')[1], 'base64').toString() === svgText);
+
+    const rd = await lib(`k.libraryRead('sub/blue.png')`);
+    const blueBytes = fs.readFileSync(path.join(libDir, 'sub', 'blue.png'));
+    check('library: reading gives the bytes and the type', rd.ok && rd.name === 'blue.png' && rd.mimeType === 'image/png' && rd.bytes.len === blueBytes.length && rd.bytes.sum === sum(blueBytes), JSON.stringify(rd));
+    check('library: a file over 20 MB is not read', (await lib(`k.libraryRead('big/huge.png')`)).error === 'too-large' && (await lib(`k.libraryThumbnail('big/huge.png')`)).error === 'too-large');
+    check('library: a file that is not an image is not read', (await lib(`k.libraryRead('notes.txt')`)).ok === false && (await lib(`k.libraryRead('konai-library.json')`)).ok === false);
+
+    const saved = await lib(`k.librarySaveMeta('', 'small.png', { description: '小さい', tags: ['b', 'a', ' b '] })`);
+    const metaText = fs.readFileSync(path.join(libDir, 'konai-library.json'), 'utf8');
+    const metaData = JSON.parse(metaText);
+    const sortKeys = (v) => Array.isArray(v) ? v.map(sortKeys) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sortKeys(v[k])])) : v;
+    check('library: saving writes the item and keeps unknown fields and other items', saved.ok === true && metaData.generator === 'smoke' && metaData.items['red.png'].rating === 3 && metaData.items['ghost.png'].description === 'no file' && JSON.stringify(metaData.items['small.png']) === '{"description":"小さい","tags":["b","a"]}', metaText);
+    check('library: the saved file has sorted keys, a 2-space indent and no temp file left', metaText === JSON.stringify(sortKeys(metaData), null, 2) + '\n' && fs.readdirSync(libDir).every((n) => !n.includes('.tmp')));
+    check('library: the listing shows the saved metadata', (await lib(`k.libraryList('')`)).images?.find((i) => i.name === 'small.png')?.description === '小さい');
+    const fresh = await lib(`k.librarySaveMeta('sub/deep', 'deep.svg', { description: '', tags: ['x'] })`);
+    check('library: saving in a folder without the file creates it', fresh.ok && JSON.parse(fs.readFileSync(path.join(libDir, 'sub', 'deep', 'konai-library.json'), 'utf8')).items['deep.svg'].tags[0] === 'x');
+    const brokenSave = await lib(`k.librarySaveMeta('broken', 'b.png', { description: 'x', tags: [] })`);
+    check('library: a broken konai-library.json is not overwritten', brokenSave.ok === false && brokenSave.error === 'broken-meta' && fs.readFileSync(path.join(libDir, 'broken', 'konai-library.json'), 'utf8') === brokenJson, JSON.stringify(brokenSave));
+    check('library: saving for a file that is not there is refused', (await lib(`k.librarySaveMeta('', 'ghost.png', { description: 'x', tags: [] })`)).ok === false);
+    check('library: saving with a wrongly shaped edit is refused', (await lib(`k.librarySaveMeta('', 'small.png', { description: 5 })`)).error === 'invalid' && (await lib(`k.librarySaveMeta('', 'small.png', null)`)).error === 'invalid');
+
+    // Nothing outside the root, by '..', an absolute path, a symlink or a bad argument.
+    const refusals = [
+      `k.libraryList('..')`, `k.libraryList('../library-outside')`, `k.libraryList('sub/../..')`, `k.libraryList(${JSON.stringify(outDir)})`, `k.libraryList('/etc')`,
+      `k.libraryList('link-out')`, `k.libraryList(null)`, `k.libraryList(5)`,
+      `k.libraryRead('link-file.png')`, `k.libraryRead('link-out/secret.png')`, `k.libraryRead('../library-outside/secret.png')`, `k.libraryRead(${JSON.stringify(path.join(outDir, 'secret.png'))})`, `k.libraryRead({})`,
+      `k.libraryThumbnail('link-file.png')`, `k.libraryThumbnail('link-out/secret.png')`, `k.libraryThumbnail('..\\\\library-outside\\\\secret.png')`, `k.libraryThumbnail('/etc/passwd')`,
+      `k.librarySaveMeta('link-out', 'secret.png', { description: 'x', tags: [] })`, `k.librarySaveMeta('..', 'library-outside', { description: 'x', tags: [] })`,
+      `k.librarySaveMeta('', '../library-outside/secret.png', { description: 'x', tags: [] })`, `k.librarySaveMeta('', 'link-file.png', { description: 'x', tags: [] })`,
+      `k.librarySearch(5)`, `k.librarySearch('', 7)`,
+    ];
+    const refused = [];
+    for (const call of refusals) {
+      const r = await lib(call);
+      if (!r || r.ok !== false || !['invalid', 'outside-root'].includes(r.error)) refused.push(`${call} → ${JSON.stringify(r).slice(0, 80)}`);
+    }
+    check('library: every request outside the root is refused', refused.length === 0, refused.join(' | '));
+    check('library: the symlinks to outside are refused as outside the root', (await lib(`k.libraryRead('link-file.png')`)).error === 'outside-root' && (await lib(`k.libraryList('link-out')`)).error === 'outside-root');
+    check('library: a konai-library.json that is a symlink is not written through', (await lib(`k.librarySaveMeta('linkmeta', 'x.png', { description: 'x', tags: [] })`)).error === 'broken-meta' && fs.lstatSync(path.join(libDir, 'linkmeta', 'konai-library.json')).isSymbolicLink());
+    check('library: nothing outside the root was written', fs.readdirSync(outDir).sort().join() === 'meta.json,secret.png' && fs.readFileSync(path.join(outDir, 'meta.json'), 'utf8') === outsideMeta);
+    check('library: the page gets only the library calls, none that sets the root without the dialog', libFile().root === libDir && await js(`Object.keys(window.konai).filter((n) => n.startsWith('library')).sort().join()`) === 'libraryChooseRoot,libraryList,libraryRead,libraryRoot,librarySaveMeta,librarySearch,libraryTags,libraryThumbnail');
+    check('library: a save makes the tag list read again', (await lib(`k.libraryTags()`)).tags?.join() === 'a,aws,b,color,shape,x');
+
+    // Limits on the walk: a folder with more images or folders than shown, a root with more folders than searched.
+    const bigRoot = path.join(profile, 'library-big');
+    fs.rmSync(bigRoot, { recursive: true, force: true });
+    const tinySvg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>';
+    fs.mkdirSync(path.join(bigRoot, 'files'), { recursive: true });
+    for (let i = 0; i <= 5000; i++) fs.writeFileSync(path.join(bigRoot, 'files', `f${String(i).padStart(4, '0')}.svg`), tinySvg);
+    for (let i = 0; i <= 2000; i++) fs.mkdirSync(path.join(bigRoot, 'dirs', `d${String(i).padStart(4, '0')}`), { recursive: true });
+    const setRoot = async (dir) => { nextOpen = { canceled: false, filePaths: [dir] }; const r = await lib('k.libraryChooseRoot()'); nextOpen = null; return r === dir; };
+    check('library: a big folder can be chosen as the root', await setRoot(path.join(bigRoot, 'files')));
+    const many = await lib(`k.libraryList('')`);
+    check('library: a folder with more than 5000 images lists 5000 and says it was cut short', many.ok && many.images.length === 5000 && many.truncated === true, JSON.stringify([many.ok, many.images?.length, many.truncated]));
+    await setRoot(path.join(bigRoot, 'dirs'));
+    const manyDirs = await lib(`k.libraryList('')`);
+    check('library: a folder with more than 2000 folders lists 2000 and says it was cut short', manyDirs.ok && manyDirs.folders.length === 2000 && manyDirs.truncated === true, JSON.stringify([manyDirs.ok, manyDirs.folders?.length, manyDirs.truncated]));
+    const dirSearch = await lib(`k.librarySearch('')`);
+    check('library: a search stops after 2000 folders and says so', dirSearch.ok && dirSearch.truncated === true, JSON.stringify(dirSearch).slice(0, 200));
+    check('library: a tag list stops after 2000 folders and says so', (await lib(`k.libraryTags(true)`)).truncated === true);
+    const pair = await lib(`Promise.all([k.librarySearch(''), k.librarySearch('d')])`);
+    check('library: a newer search stops the one still walking', pair[0].ok === false && pair[0].error === 'superseded' && pair[1].ok === true, JSON.stringify(pair).slice(0, 200));
+    check('library: the root goes back', await setRoot(libDir) && (await lib(`k.libraryList('')`)).truncated === false);
+    check('library: a new root reads its tag list again', (await lib(`k.libraryTags()`)).tags?.join() === 'a,aws,b,color,shape,x');
+  }
+
+  // ---- asset library drawer (the same folder as above, its root still chosen) ----
+  {
+    const libDir = path.join(profile, 'library-root');
+    fs.mkdirSync(path.join(libDir, 'empty'));
+    const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+    const prefsNow = () => JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8'));
+    const mid = (selector) => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const cards = () => js(`[...document.querySelectorAll('#library-grid .lib-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.lib-name').textContent + (c.querySelector('.lib-folder') ? '@' + c.querySelector('.lib-folder').textContent : ''))`);
+    const crumbs = () => js(`[...document.querySelectorAll('#library-crumbs [data-path]')].map((b) => b.textContent)`);
+    const card = (name) => `#library-grid .lib-card[data-name=${JSON.stringify(name)}]`;
+    const toastText = () => js(`(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; })()`);
+    const hideToast = () => js(`document.getElementById('toast').hidden = true`);
+    const search = async (text) => { await js(`(() => { const i = document.getElementById('library-search'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(500); };
+    const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const boxes = () => js(`(() => { const f = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; }; return { topbar: f('topbar'), drawer: f('library'), width: window.innerWidth }; })()`);
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+
+    await click('#library-button'); await sleep(800);
+    check('the 素材 button opens the drawer and saves it', await S('s.libraryOpen') === true && prefsNow().libraryOpen === true);
+    check('the drawer shows the root folder name', (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root');
+    check('the root lists its folders, then its images, by name', (await cards()).join() === 'folder:big,folder:broken,folder:empty,folder:linkmeta,folder:sub,image:icon.svg,image:red.png,image:small.png', (await cards()).join());
+    check('the count says how many', (await js(`document.getElementById('library-count').textContent`)).includes('3'), await js(`document.getElementById('library-count').textContent`));
+    check('at the root the path shows only the root, nothing above it', (await crumbs()).join('/') === 'library-root');
+    await sleep(600);
+    check('thumbnails are loaded as the cards show', await js(`[...document.querySelectorAll('#library-grid .lib-card[data-kind=image] img')].every((i) => i.src.startsWith('data:image/'))`));
+    // At 1280px the top bars sit centred over the canvas left of the drawer, clear of it.
+    let b = await boxes();
+    check('with the drawer open the top bars are centred left of it and clear of it', !overlap(b.topbar, b.drawer) && Math.abs((b.topbar.left + b.topbar.right) / 2 - (1280 - 340) / 2) <= 1, JSON.stringify(b));
+    // Folders: in, deeper, back by the path; the path never goes above the root.
+    await clickAt(...await mid(card('sub'))); await sleep(500);
+    check('a folder card opens the folder', (await cards()).join() === 'folder:deep,image:blue.png' && (await crumbs()).join('/') === 'library-root/sub', (await cards()).join());
+    await clickAt(...await mid(card('deep'))); await sleep(500);
+    check('the path shows each folder down from the root', (await crumbs()).join('/') === 'library-root/sub/deep' && (await cards()).join() === 'image:deep.svg');
+    await clickAt(...await mid('#library-crumbs [data-path="sub"]')); await sleep(500);
+    check('a folder in the path goes back up to it', (await crumbs()).join('/') === 'library-root/sub');
+    await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
+    await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
+    check('the root in the path goes back to the root and no further', (await crumbs()).join('/') === 'library-root' && (await cards()).length === 8);
+    await clickAt(...await mid(card('empty'))); await sleep(500);
+    check('an empty folder says so', (await cards()).length === 0 && (await js(`document.getElementById('library-message').textContent`)).includes('ありません') && await js(`document.getElementById('library-message').getClientRects().length > 0`));
+    await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
+    // Search: the whole root, cards showing their folder; empty → the current folder again.
+    await search('赤い');
+    check('search by description finds the image', (await cards()).join() === 'image:red.png@ルート', (await cards()).join());
+    await search('deep');
+    check('search goes through the subfolders and shows the folder', (await cards()).join() === 'image:deep.svg@sub/deep', (await cards()).join());
+    await search('');
+    check('an empty search shows the current folder again', (await cards()).length === 8);
+    // Two searches in quick succession: only the latest one's result is shown.
+    await hideToast();
+    await js(`(() => { const i = document.getElementById('library-search'); i.value = 'deep'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await sleep(210);
+    await search('赤い');
+    await sleep(300);
+    check('two quick searches show only the latest result', (await cards()).join() === 'image:red.png@ルート' && (await toastText()) === '', (await cards()).join() + ' ' + await toastText());
+    await search('');
+    const tags = await js(`[...document.querySelectorAll('#library-tags [data-tag]')].map((t) => t.dataset.tag)`);
+    check('the tag list holds the tags of the whole root', tags.join() === 'a,aws,b,color,shape,x', tags.join());
+    await clickAt(...await mid('#library-tags [data-tag="aws"]')); await sleep(500);
+    check('a tag picks the images carrying it anywhere under the root', (await cards()).join() === 'image:blue.png@sub' && await js(`document.querySelector('#library-tags [data-tag="aws"]').getAttribute('aria-pressed')`) === 'true', (await cards()).join());
+    await clickAt(...await mid('#library-tags [data-tag="aws"]')); await sleep(500);
+    check('pressing the tag again lets it go', (await cards()).length === 8 && await js(`document.querySelector('#library-tags [data-tag="aws"]').getAttribute('aria-pressed')`) === 'false');
+    // The tooltip: the description and the tags.
+    mouse('mouseMove', ...await mid(card('red.png'))); await sleep(900);
+    const tipText = await js(`(() => { const t = document.getElementById('tooltip'); return t.hidden ? '' : t.textContent; })()`);
+    check('a card\'s tooltip shows its description and tags', tipText.includes('赤い四角') && tipText.includes('color, shape'), tipText);
+    const tipBox = await js(`(() => { const r = document.getElementById('tooltip').getBoundingClientRect(); return r.right <= window.innerWidth && r.left >= 0; })()`);
+    check('the tooltip stays on screen beside the drawer', tipBox);
+    // Click: centred on the canvas left of the drawer.
+    const midY = await js(`window.innerHeight / 2`);
+    let n = (await els()).length;
+    await clickAt(...await mid(card('red.png'))); await sleep(800);
+    let list = await els(); let im = list.at(-1);
+    check('clicking a card places the image centred on the canvas left of the drawer', list.length === n + 1 && im.type === 'image' && im.width === 600 && im.height === 300 && near1(im.x + im.width / 2, 470) && near1(im.y + im.height / 2, midY) && JSON.stringify(await S('[...s.selectedIds]')) === JSON.stringify([im.id]), JSON.stringify(im && [im.type, im.x, im.y, im.width, im.height]));
+    check('the drawer stays open after placing', await S('s.libraryOpen') === true && await js(`!document.getElementById('library').hidden`));
+    // Drag: lands where it is let go, at 200% and scrolled.
+    await js(`(() => { window.__konaiDebug.state.view = { zoom: 2, scrollX: -100, scrollY: -50 }; })()`);
+    n = (await els()).length;
+    const from = await mid(card('small.png'));
+    await drag([from, [from[0] - 200, from[1] + 20], [from[0] - 500, 230], [300, 250]]); await sleep(800);
+    list = await els(); im = list.at(-1);
+    check('dragging a card onto the canvas places it where it is let go, under zoom and scroll', list.length === n + 1 && im.type === 'image' && near1(im.x + im.width / 2, 300 / 2 + 100) && near1(im.y + im.height / 2, 250 / 2 + 50), JSON.stringify(im && [im.x, im.y, im.width, im.height]));
+    check('the drag leaves no picture behind', await js(`!document.querySelector('.lib-ghost')`));
+    n = (await els()).length;
+    const svgAt = await mid(card('icon.svg'));
+    await drag([svgAt, [svgAt[0] + 5, svgAt[1] + 30], [svgAt[0] + 10, svgAt[1] + 60]]); await sleep(500);
+    check('a drag let go on the drawer places nothing', (await els()).length === n);
+    // Paste with the mouse away from the canvas: centred left of the drawer too.
+    await js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    mouse('mouseMove', 1100, 700); await sleep(100);
+    n = (await els()).length;
+    await paste(pngFile(120, 60)); await sleep(500);
+    im = (await els()).at(-1);
+    check('a paste with the mouse off the canvas is centred left of the drawer', (await els()).length === n + 1 && near1(im.x + 60, 470) && near1(im.y + 30, midY), JSON.stringify(im && [im.x, im.y]));
+    // Errors: a file gone since the list was made.
+    await hideToast();
+    fs.renameSync(path.join(libDir, 'small.png'), path.join(libDir, 'small.moved'));
+    n = (await els()).length;
+    await clickAt(...await mid(card('small.png'))); await sleep(500);
+    check('a card whose file is gone places nothing and says so in Japanese', (await els()).length === n && (await toastText()).includes('見つかりません'), await toastText());
+    const tb = await js(`(() => { const r = document.getElementById('toast').getBoundingClientRect(); return (r.left + r.right) / 2; })()`);
+    check('the toast is centred left of the drawer', Math.abs(tb - 470) <= 1, String(tb));
+    fs.renameSync(path.join(libDir, 'small.moved'), path.join(libDir, 'small.png'));
+    // Editing the description and tags.
+    await rightClick(...(await mid(card('icon.svg'))).map(Math.round));
+    check('right-clicking a card offers 説明とタグを編集…', await js(`!document.getElementById('library-menu').hidden && document.querySelector('#library-menu [data-item=editMeta]').textContent.includes('説明とタグを編集…')`));
+    await click('#library-menu [data-item=editMeta]'); await sleep(300);
+    check('the edit dialog opens with the file\'s description and tags', await js(`(() => { const f = document.getElementById('library-editor'); return !f.hidden && document.getElementById('library-desc').value === '' && document.getElementById('library-tag-input').value === '' && f.textContent.includes('icon.svg'); })()`));
+    await js(`(() => { document.getElementById('library-desc').value = 'アイコン\\n赤い'; document.getElementById('library-tag-input').value = 'svg, 赤 ,svg'; })()`);
+    await click('#library-save'); await sleep(800);
+    const meta = JSON.parse(fs.readFileSync(path.join(libDir, 'konai-library.json'), 'utf8'));
+    check('saving writes the description and tags to konai-library.json', JSON.stringify(meta.items['icon.svg']) === '{"description":"アイコン\\n赤い","tags":["svg","赤"]}' && await js(`document.getElementById('library-editor').hidden`), JSON.stringify(meta.items['icon.svg']));
+    check('saving keeps the fields it does not know', meta.generator === 'smoke' && meta.items['red.png'].rating === 3 && meta.items['small.png'].description === '小さい');
+    check('the drawer shows the saved description and the new tags', (await js(`document.querySelector(${JSON.stringify(card('icon.svg'))}).dataset.tip`)).includes('アイコン') && await js(`!!document.querySelector('#library-tags [data-tag="svg"]')`));
+    await rightClick(...(await mid(card('icon.svg'))).map(Math.round));
+    await click('#library-menu [data-item=editMeta]'); await sleep(300);
+    check('the dialog shows what was saved', await js(`document.getElementById('library-desc').value === 'アイコン\\n赤い' && document.getElementById('library-tag-input').value === 'svg, 赤'`));
+    await key('Delete');
+    check('keys typed in the dialog do not reach the canvas', (await els()).length === n);
+    await key('Escape'); await sleep(200);
+    check('Escape closes the dialog without saving', await js(`document.getElementById('library-editor').hidden`) && fs.readFileSync(path.join(libDir, 'konai-library.json'), 'utf8').includes('アイコン'));
+    // A broken konai-library.json: the folder is still listed with a message, and is never written.
+    await hideToast();
+    await clickAt(...await mid(card('broken'))); await sleep(600);
+    check('a folder with a broken konai-library.json lists its images and says so', (await cards()).join() === 'image:b.png' && (await toastText()).includes('konai-library.json'), await toastText());
+    const brokenBefore = fs.readFileSync(path.join(libDir, 'broken', 'konai-library.json'), 'utf8');
+    await rightClick(...(await mid(card('b.png'))).map(Math.round));
+    await click('#library-menu [data-item=editMeta]'); await sleep(300);
+    await js(`document.getElementById('library-desc').value = 'x'`);
+    await hideToast();
+    await click('#library-save'); await sleep(600);
+    check('saving into a broken konai-library.json is refused with a message', fs.readFileSync(path.join(libDir, 'broken', 'konai-library.json'), 'utf8') === brokenBefore && (await toastText()).includes('壊れて'), await toastText());
+    await key('Escape');
+    await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
+    // Pictures too large for a thumbnail show a placeholder card, and can still be placed by clicking.
+    await hideToast();
+    await clickAt(...await mid(card('big'))); await sleep(1200);
+    const unreadable = await js(`[...document.querySelectorAll('#library-grid .lib-card.lib-unreadable')].map((c) => c.dataset.name + ':' + c.querySelector('.lib-thumb').textContent).sort()`);
+    check('pictures too large for a thumbnail show a placeholder card', unreadable.join() === 'bomb.png:大きすぎて表示できません,huge.png:大きすぎて表示できません,large.svg:大きすぎて表示できません', unreadable.join());
+    n = (await els()).length;
+    await clickAt(...await mid(card('large.svg'))); await sleep(1000);
+    im = (await els()).at(-1);
+    check('clicking a placeholder card still places the picture', (await els()).length === n + 1 && im.type === 'image' && near1(im.width, 30) && near1(im.height, 20), JSON.stringify(im && [im.type, im.width, im.height]) + ' ' + await toastText());
+    await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
+    // The card size: 70–200, saved.
+    await js(`(() => { const r = document.getElementById('library-size'); r.value = '150'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(300);
+    check('the size slider sets the card size and saves it', await js(`document.querySelector('#library-grid .lib-card').getBoundingClientRect().width`) === 150 && prefsNow().libraryCardSize === 150 && await js(`[document.getElementById('library-size').min, document.getElementById('library-size').max].join()`) === '70,200');
+    // 「フォルダを変更…」 asks for a folder; cancelling keeps the root.
+    await click('#library-choose'); await sleep(400);
+    check('cancelling 「フォルダを変更…」 keeps the folder', (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root' && (await cards()).length === 8);
+    nextOpen = { canceled: false, filePaths: [path.join(libDir, 'sub')] };
+    await click('#library-choose'); await sleep(800);
+    nextOpen = null;
+    check('「フォルダを変更…」 makes the chosen folder the root', (await js(`document.getElementById('library-root-name').textContent`)) === 'sub' && (await cards()).join() === 'folder:deep,image:blue.png' && (await crumbs()).join('/') === 'sub');
+    nextOpen = { canceled: false, filePaths: [libDir] };
+    await click('#library-choose'); await sleep(800);
+    nextOpen = null;
+    // 更新 reads the folder again.
+    fs.writeFileSync(path.join(libDir, 'new.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
+    await click('#library-refresh'); await sleep(800);
+    check('更新 reads the folder again', (await cards()).includes('image:new.svg'));
+    check('a folder shown in full says nothing about items left out', await js(`document.getElementById('library-message').hidden`));
+    // A folder with more images than are shown says so.
+    nextOpen = { canceled: false, filePaths: [path.join(profile, 'library-big', 'files')] };
+    await click('#library-choose'); await sleep(2500);
+    nextOpen = null;
+    check('a folder with more items than are shown says 「表示しきれない項目があります」', (await js(`document.getElementById('library-message').textContent`)) === '表示しきれない項目があります' && await js(`document.getElementById('library-message').getClientRects().length > 0`) && (await js(`document.querySelectorAll('#library-grid .lib-card').length`)) === 5000);
+    nextOpen = { canceled: false, filePaths: [libDir] };
+    await click('#library-choose'); await sleep(800);
+    nextOpen = null;
+    check('back at the first root the message is gone', await js(`document.getElementById('library-message').hidden`) && (await cards()).includes('image:new.svg'));
+    // A narrow window: the drawer and the top bars still do not overlap.
+    const [ww, wh] = win.getContentSize();
+    win.setContentSize(700, wh); await sleep(500);
+    b = await boxes();
+    check('in a narrow window the drawer and the top bars do not overlap and both stay on screen', !overlap(b.topbar, b.drawer) && b.topbar.left >= 0 && b.topbar.right <= b.width && b.drawer.right === b.width && b.drawer.left >= 0, JSON.stringify(b));
+    win.setContentSize(ww, wh); await sleep(500);
+    b = await boxes();
+    check('back at 1280px the top bars are centred left of the drawer again', !overlap(b.topbar, b.drawer) && Math.abs((b.topbar.left + b.topbar.right) / 2 - 470) <= 1, JSON.stringify(b));
+    // Ctrl+L: not while typing in the search box; otherwise it closes the drawer and the bars go back to the middle.
+    await js(`document.getElementById('library-search').focus()`);
+    await key('l', ['control']); await sleep(200);
+    check('Ctrl+L does nothing while typing in the search box', await S('s.libraryOpen') === true);
+    await js(`document.getElementById('canvas').focus()`);
+    await key('l', ['control']); await sleep(300);
+    b = await boxes();
+    check('Ctrl+L closes the drawer, saves it, and the bars go back to the middle', await S('s.libraryOpen') === false && prefsNow().libraryOpen === false && await js(`document.getElementById('library').hidden`) && Math.abs((b.topbar.left + b.topbar.right) / 2 - 640) <= 1, JSON.stringify(b.topbar));
   }
 
   check('no console errors', problems.length === 0, problems.join(' | '));

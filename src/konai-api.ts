@@ -4,6 +4,7 @@ import type { NoteStyle } from './core/wrap.ts';
 import type { BlurStyle } from './core/blur.ts';
 import type { BlockArrowStyle } from './core/blockArrow.ts';
 import type { ShapeTool } from './core/tools.ts';
+import type { LibraryImage, LibraryItemMeta, LibraryMime } from './core/library.ts';
 
 /** A drawing file the user picked. */
 export interface OpenedFile {
@@ -44,6 +45,76 @@ export interface SavedPrefs {
   toolLocked: boolean;
   /** The shape the shapes button shows (see EditorState.lastShape). */
   lastShape: ShapeTool;
+  /** The asset library drawer is open (see EditorState.libraryOpen). */
+  libraryOpen: boolean;
+  /** The drawer's card size (see EditorState.libraryCardSize). */
+  libraryCardSize: number;
+}
+
+/**
+ * Why the asset library refused a request: no root chosen yet; a malformed argument (including '..', an absolute
+ * path or a name with separators); a path that resolves outside the root (a symlink); a missing or unreadable file;
+ * a file over 20 MB, or a picture too large for a thumbnail (a GIF, WebP or SVG file over 2 MB; a PNG or JPEG whose
+ * header claims more than 16384 pixels on a side or 100 million in all); a konai-library.json that cannot be parsed
+ * (it is not overwritten); a write that failed; a search stopped because a newer one came (the page drops it).
+ */
+export type LibraryError = 'no-root' | 'invalid' | 'outside-root' | 'not-found' | 'too-large' | 'broken-meta' | 'failed' | 'superseded';
+export interface LibraryFailure {
+  ok: false;
+  error: LibraryError;
+}
+
+/** A subfolder of the library. `path` is relative to the root, with '/'. */
+export interface LibraryFolder {
+  name: string;
+  path: string;
+}
+
+/**
+ * One folder of the library: its subfolders and images, by name. `metaError` says why its konai-library.json was not
+ * read. `truncated` is true when the folder holds more than are listed (at most 5000 images and 2000 folders).
+ */
+export interface LibraryListing {
+  ok: true;
+  path: string;
+  folders: LibraryFolder[];
+  images: LibraryImage[];
+  metaError: string | null;
+  truncated: boolean;
+}
+
+/**
+ * Images anywhere under the root that match, whether the walk stopped at its limit (6 folders deep, 2000 folders,
+ * 5000 images), and the folders whose konai-library.json could not be read.
+ */
+export interface LibrarySearchResult {
+  ok: true;
+  images: LibraryImage[];
+  truncated: boolean;
+  metaErrors: string[];
+}
+
+/** The tags used anywhere under the root (within the same limits as a search), and whether the walk stopped at its limit. */
+export interface LibraryTags {
+  ok: true;
+  tags: string[];
+  truncated: boolean;
+}
+
+/** A small picture to show: PNG and JPEG shrunk to 256px on the long side; other types are the file itself. `cached` is true when it came from the cache. */
+export interface LibraryThumbnail {
+  ok: true;
+  dataUrl: string;
+  mimeType: LibraryMime;
+  cached: boolean;
+}
+
+/** An image's file, to place on the canvas. */
+export interface LibraryFile {
+  ok: true;
+  name: string;
+  mimeType: LibraryMime;
+  bytes: Uint8Array<ArrayBuffer>;
 }
 
 export interface KonaiApi {
@@ -74,6 +145,28 @@ export interface KonaiApi {
   confirmDiscard(): Promise<DiscardChoice>;
   /** Register the function that saves everything before the window closes. */
   onFlush(callback: () => Promise<void> | void): void;
+  /**
+   * Asset library. Paths are relative to the root, with '/' (or '\\') between names; '' is the root.
+   * Ask for the root folder in a folder dialog. Resolves to the folder chosen, or null when cancelled.
+   */
+  libraryChooseRoot(): Promise<string | null>;
+  /** The root folder chosen before, or null. */
+  libraryRoot(): Promise<string | null>;
+  /** The subfolders and images of one folder. */
+  libraryList(path: string): Promise<LibraryListing | LibraryFailure>;
+  /**
+   * Images anywhere under the root whose name, description or tags contain every word of `query` (and that carry `tag`).
+   * A search still walking when the next one comes is stopped and answers 'superseded'.
+   */
+  librarySearch(query: string, tag?: string | null): Promise<LibrarySearchResult | LibraryFailure>;
+  /** The tags used under the root. Kept by the main process until `fresh` is true, a save, or a new root. */
+  libraryTags(fresh?: boolean): Promise<LibraryTags | LibraryFailure>;
+  /** 'too-large' when the picture is too large for a thumbnail; it can still be read and placed. */
+  libraryThumbnail(path: string): Promise<LibraryThumbnail | LibraryFailure>;
+  /** The image's bytes (at most 20 MB). */
+  libraryRead(path: string): Promise<LibraryFile | LibraryFailure>;
+  /** Store the description and tags of image `name` in `folder`'s konai-library.json, keeping everything else in it. */
+  librarySaveMeta(folder: string, name: string, meta: LibraryItemMeta): Promise<{ ok: true } | LibraryFailure>;
 }
 
 declare global {
