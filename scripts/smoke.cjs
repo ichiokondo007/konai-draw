@@ -1716,6 +1716,14 @@ app.whenReady().then(async () => {
     fs.mkdirSync(path.join(libDir, 'big'));
     fs.writeFileSync(path.join(libDir, 'big', 'huge.png'), '');
     fs.truncateSync(path.join(libDir, 'big', 'huge.png'), 21 * 1024 * 1024);
+    // A small PNG whose IHDR claims 40000×40000: it must be refused from its header, never decoded.
+    const zlib = require('node:zlib');
+    const chunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type, 'ascii'), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(td)); return Buffer.concat([len, td, crc]); };
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(40000, 0); ihdr.writeUInt32BE(40000, 4); ihdr[8] = 8; ihdr[9] = 6;
+    put('big/bomb.png', Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.alloc(1 << 20))), chunk('IEND', Buffer.alloc(0))]));
+    // An SVG over 2 MB: no thumbnail, but it can still be placed.
+    const largeSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="30" height="20"><!-- ${'x'.repeat(3 * 1024 * 1024)} --><rect width="30" height="20" fill="blue"/></svg>`;
+    put('big/large.svg', largeSvg);
     fs.mkdirSync(outDir);
     fs.writeFileSync(path.join(outDir, 'secret.png'), pngBytes(20, 20));
     const outsideMeta = JSON.stringify({ items: { 'x.png': { description: 'leak' } } });
@@ -1757,7 +1765,16 @@ app.whenReady().then(async () => {
     check('library: search goes through the subfolders and gives each image its folder', deep.ok && deep.images.length === 1 && deep.images[0].folder === 'sub/deep', JSON.stringify(deep).slice(0, 300));
     check('library: search matches descriptions', (await lib(`k.librarySearch('赤い')`)).images?.map((i) => i.path).join() === 'red.png');
     const all = await lib(`k.librarySearch('')`);
-    check('library: an empty search lists the whole root, with the tags of the whole root', all.ok && all.images.length === 8 && all.tags.join() === 'aws,color,shape' && all.truncated === false, JSON.stringify(all).slice(0, 400));
+    check('library: an empty search lists the whole root', all.ok && all.images.length === 10 && all.truncated === false, JSON.stringify(all).slice(0, 400));
+    const tags0 = await lib(`k.libraryTags()`);
+    check('library: the tags of the whole root', tags0.ok && tags0.tags.join() === 'aws,color,shape' && tags0.truncated === false, JSON.stringify(tags0));
+    // The tag list is kept until 更新 (fresh), a save or a new root: a change made on disk meanwhile is not seen.
+    const subMeta = fs.readFileSync(path.join(libDir, 'sub', 'konai-library.json'), 'utf8');
+    fs.writeFileSync(path.join(libDir, 'sub', 'konai-library.json'), JSON.stringify({ items: { 'blue.png': { tags: ['aws', 'zzz'] } } }));
+    check('library: the tag list is kept, not read again each time', (await lib(`k.libraryTags()`)).tags?.join() === 'aws,color,shape');
+    check('library: a fresh tag list reads the root again', (await lib(`k.libraryTags(true)`)).tags?.join() === 'aws,color,shape,zzz');
+    fs.writeFileSync(path.join(libDir, 'sub', 'konai-library.json'), subMeta);
+    check('library: and is kept again after that', (await lib(`k.libraryTags()`)).tags?.join() === 'aws,color,shape,zzz' && (await lib(`k.libraryTags(true)`)).tags?.join() === 'aws,color,shape');
     check('library: search does not follow symlinks', (await lib(`k.librarySearch('secret')`)).images?.length === 0 && !all.images.some((i) => i.path.startsWith('link-')));
 
     const t1 = await lib(`k.libraryThumbnail('red.png')`);
@@ -1772,6 +1789,12 @@ app.whenReady().then(async () => {
     const ts2 = await lib(`k.libraryThumbnail('small.png')`);
     check('library: a changed file gets a new thumbnail', ts2.ok && ts2.cached === false && JSON.stringify(nativeImage.createFromDataURL(ts2.dataUrl).getSize()) === '{"width":256,"height":64}');
     const tsvg = await lib(`k.libraryThumbnail('icon.svg')`);
+    const tbomb = await lib(`k.libraryThumbnail('big/bomb.png')`);
+    check('library: a PNG whose header claims 40000×40000 gets no thumbnail (too-large), from its header alone', tbomb.ok === false && tbomb.error === 'too-large', JSON.stringify(tbomb).slice(0, 200));
+    const tlarge = await lib(`k.libraryThumbnail('big/large.svg')`);
+    check('library: an SVG over 2 MB gets no thumbnail (too-large)', tlarge.ok === false && tlarge.error === 'too-large', JSON.stringify(tlarge).slice(0, 100));
+    const rlarge = await lib(`k.libraryRead('big/large.svg')`);
+    check('library: an SVG over 2 MB can still be read for placing', rlarge.ok === true && rlarge.bytes.len === Buffer.byteLength(largeSvg), JSON.stringify(rlarge).slice(0, 200));
     check('library: an SVG thumbnail is the file itself', tsvg.ok && tsvg.mimeType === 'image/svg+xml' && Buffer.from(tsvg.dataUrl.split(',')[1], 'base64').toString() === svgText);
 
     const rd = await lib(`k.libraryRead('sub/blue.png')`);
@@ -1813,7 +1836,30 @@ app.whenReady().then(async () => {
     check('library: the symlinks to outside are refused as outside the root', (await lib(`k.libraryRead('link-file.png')`)).error === 'outside-root' && (await lib(`k.libraryList('link-out')`)).error === 'outside-root');
     check('library: a konai-library.json that is a symlink is not written through', (await lib(`k.librarySaveMeta('linkmeta', 'x.png', { description: 'x', tags: [] })`)).error === 'broken-meta' && fs.lstatSync(path.join(libDir, 'linkmeta', 'konai-library.json')).isSymbolicLink());
     check('library: nothing outside the root was written', fs.readdirSync(outDir).sort().join() === 'meta.json,secret.png' && fs.readFileSync(path.join(outDir, 'meta.json'), 'utf8') === outsideMeta);
-    check('library: the page gets only the library calls, none that sets the root without the dialog', libFile().root === libDir && await js(`Object.keys(window.konai).filter((n) => n.startsWith('library')).sort().join()`) === 'libraryChooseRoot,libraryList,libraryRead,libraryRoot,librarySaveMeta,librarySearch,libraryThumbnail');
+    check('library: the page gets only the library calls, none that sets the root without the dialog', libFile().root === libDir && await js(`Object.keys(window.konai).filter((n) => n.startsWith('library')).sort().join()`) === 'libraryChooseRoot,libraryList,libraryRead,libraryRoot,librarySaveMeta,librarySearch,libraryTags,libraryThumbnail');
+    check('library: a save makes the tag list read again', (await lib(`k.libraryTags()`)).tags?.join() === 'a,aws,b,color,shape,x');
+
+    // Limits on the walk: a folder with more images or folders than shown, a root with more folders than searched.
+    const bigRoot = path.join(profile, 'library-big');
+    fs.rmSync(bigRoot, { recursive: true, force: true });
+    const tinySvg = '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>';
+    fs.mkdirSync(path.join(bigRoot, 'files'), { recursive: true });
+    for (let i = 0; i <= 5000; i++) fs.writeFileSync(path.join(bigRoot, 'files', `f${String(i).padStart(4, '0')}.svg`), tinySvg);
+    for (let i = 0; i <= 2000; i++) fs.mkdirSync(path.join(bigRoot, 'dirs', `d${String(i).padStart(4, '0')}`), { recursive: true });
+    const setRoot = async (dir) => { nextOpen = { canceled: false, filePaths: [dir] }; const r = await lib('k.libraryChooseRoot()'); nextOpen = null; return r === dir; };
+    check('library: a big folder can be chosen as the root', await setRoot(path.join(bigRoot, 'files')));
+    const many = await lib(`k.libraryList('')`);
+    check('library: a folder with more than 5000 images lists 5000 and says it was cut short', many.ok && many.images.length === 5000 && many.truncated === true, JSON.stringify([many.ok, many.images?.length, many.truncated]));
+    await setRoot(path.join(bigRoot, 'dirs'));
+    const manyDirs = await lib(`k.libraryList('')`);
+    check('library: a folder with more than 2000 folders lists 2000 and says it was cut short', manyDirs.ok && manyDirs.folders.length === 2000 && manyDirs.truncated === true, JSON.stringify([manyDirs.ok, manyDirs.folders?.length, manyDirs.truncated]));
+    const dirSearch = await lib(`k.librarySearch('')`);
+    check('library: a search stops after 2000 folders and says so', dirSearch.ok && dirSearch.truncated === true, JSON.stringify(dirSearch).slice(0, 200));
+    check('library: a tag list stops after 2000 folders and says so', (await lib(`k.libraryTags(true)`)).truncated === true);
+    const pair = await lib(`Promise.all([k.librarySearch(''), k.librarySearch('d')])`);
+    check('library: a newer search stops the one still walking', pair[0].ok === false && pair[0].error === 'superseded' && pair[1].ok === true, JSON.stringify(pair).slice(0, 200));
+    check('library: the root goes back', await setRoot(libDir) && (await lib(`k.libraryList('')`)).truncated === false);
+    check('library: a new root reads its tag list again', (await lib(`k.libraryTags()`)).tags?.join() === 'a,aws,b,color,shape,x');
   }
 
   // ---- asset library drawer (the same folder as above, its root still chosen) ----
@@ -1865,6 +1911,14 @@ app.whenReady().then(async () => {
     check('search goes through the subfolders and shows the folder', (await cards()).join() === 'image:deep.svg@sub/deep', (await cards()).join());
     await search('');
     check('an empty search shows the current folder again', (await cards()).length === 8);
+    // Two searches in quick succession: only the latest one's result is shown.
+    await hideToast();
+    await js(`(() => { const i = document.getElementById('library-search'); i.value = 'deep'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await sleep(210);
+    await search('赤い');
+    await sleep(300);
+    check('two quick searches show only the latest result', (await cards()).join() === 'image:red.png@ルート' && (await toastText()) === '', (await cards()).join() + ' ' + await toastText());
+    await search('');
     const tags = await js(`[...document.querySelectorAll('#library-tags [data-tag]')].map((t) => t.dataset.tag)`);
     check('the tag list holds the tags of the whole root', tags.join() === 'a,aws,b,color,shape,x', tags.join());
     await clickAt(...await mid('#library-tags [data-tag="aws"]')); await sleep(500);
@@ -1943,6 +1997,16 @@ app.whenReady().then(async () => {
     check('saving into a broken konai-library.json is refused with a message', fs.readFileSync(path.join(libDir, 'broken', 'konai-library.json'), 'utf8') === brokenBefore && (await toastText()).includes('壊れて'), await toastText());
     await key('Escape');
     await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
+    // Pictures too large for a thumbnail show a placeholder card, and can still be placed by clicking.
+    await hideToast();
+    await clickAt(...await mid(card('big'))); await sleep(1200);
+    const unreadable = await js(`[...document.querySelectorAll('#library-grid .lib-card.lib-unreadable')].map((c) => c.dataset.name + ':' + c.querySelector('.lib-thumb').textContent).sort()`);
+    check('pictures too large for a thumbnail show a placeholder card', unreadable.join() === 'bomb.png:大きすぎて表示できません,huge.png:大きすぎて表示できません,large.svg:大きすぎて表示できません', unreadable.join());
+    n = (await els()).length;
+    await clickAt(...await mid(card('large.svg'))); await sleep(1000);
+    im = (await els()).at(-1);
+    check('clicking a placeholder card still places the picture', (await els()).length === n + 1 && im.type === 'image' && near1(im.width, 30) && near1(im.height, 20), JSON.stringify(im && [im.type, im.width, im.height]) + ' ' + await toastText());
+    await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
     // The card size: 70–200, saved.
     await js(`(() => { const r = document.getElementById('library-size'); r.value = '150'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(300);
     check('the size slider sets the card size and saves it', await js(`document.querySelector('#library-grid .lib-card').getBoundingClientRect().width`) === 150 && prefsNow().libraryCardSize === 150 && await js(`[document.getElementById('library-size').min, document.getElementById('library-size').max].join()`) === '70,200');
@@ -1960,6 +2024,16 @@ app.whenReady().then(async () => {
     fs.writeFileSync(path.join(libDir, 'new.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
     await click('#library-refresh'); await sleep(800);
     check('更新 reads the folder again', (await cards()).includes('image:new.svg'));
+    check('a folder shown in full says nothing about items left out', await js(`document.getElementById('library-message').hidden`));
+    // A folder with more images than are shown says so.
+    nextOpen = { canceled: false, filePaths: [path.join(profile, 'library-big', 'files')] };
+    await click('#library-choose'); await sleep(2500);
+    nextOpen = null;
+    check('a folder with more items than are shown says 「表示しきれない項目があります」', (await js(`document.getElementById('library-message').textContent`)) === '表示しきれない項目があります' && await js(`document.getElementById('library-message').getClientRects().length > 0`) && (await js(`document.querySelectorAll('#library-grid .lib-card').length`)) === 5000);
+    nextOpen = { canceled: false, filePaths: [libDir] };
+    await click('#library-choose'); await sleep(800);
+    nextOpen = null;
+    check('back at the first root the message is gone', await js(`document.getElementById('library-message').hidden`) && (await cards()).includes('image:new.svg'));
     // A narrow window: the drawer and the top bars still do not overlap.
     const [ww, wh] = win.getContentSize();
     win.setContentSize(700, wh); await sleep(500);

@@ -4,7 +4,7 @@ import {
   LIBRARY_META_FILE, parseLibraryMeta, emptyLibraryMeta, itemMeta, updateLibraryItem, serializeLibraryMeta,
   normalizeRelPath, isPlainFileName, joinRelPath, libraryMime, cleanItemInput, filterLibraryImages, collectTags, parseTagText,
   LIBRARY_DRAWER_WIDTH, MIN_CARD_SIZE, MAX_CARD_SIZE, DEFAULT_CARD_SIZE, clampCardSize, readLibraryPrefs, libraryCrumbs, parentFolder,
-  canvasArea, folderName, libraryTip, libraryErrorText,
+  canvasArea, folderName, libraryTip, libraryErrorText, ThumbnailCache, THUMBNAIL_CACHE_BUDGET, mapWithLimit,
 } from '../src/core/library.ts';
 import type { LibraryImage, LibraryMime } from '../src/core/library.ts';
 import { IMAGE_MIME_TYPES } from '../src/core/images.ts';
@@ -244,3 +244,63 @@ test('libraryErrorText says each refusal in Japanese, naming the file when given
   assert.match(libraryErrorText('too-large', 'big.png'), /20MB.*big\.png/);
   assert.equal(libraryErrorText('something-new'), libraryErrorText('failed'));
 });
+
+test('ThumbnailCache keeps data URLs within a budget of characters, dropping the least recently used', () => {
+  assert.equal(THUMBNAIL_CACHE_BUDGET, 64 * 1024 * 1024);
+  const c = new ThumbnailCache(10);
+  c.set('a', 'xxx');
+  c.set('b', 'yyy');
+  c.set('c', 'zzz');
+  assert.equal(c.chars, 9);
+  assert.equal(c.get('a'), 'xxx'); // a is now the most recent
+  c.set('d', 'ww'); // 11 > 10: b, the least recent, goes
+  assert.equal(c.get('b'), undefined);
+  assert.deepEqual([c.get('a'), c.get('c'), c.get('d')], ['xxx', 'zzz', 'ww']);
+  assert.equal(c.chars, 8);
+  // Replacing a value counts only the new one.
+  c.set('a', 'q');
+  assert.equal(c.chars, 6);
+  // A value larger than the whole budget is not kept, and drops nothing.
+  c.set('big', 'x'.repeat(11));
+  assert.equal(c.get('big'), undefined);
+  assert.equal(c.chars, 6);
+  assert.equal(c.get('d'), 'ww');
+  // Exactly the budget fits, pushing everything else out.
+  c.set('full', 'x'.repeat(10));
+  assert.equal(c.get('full')?.length, 10);
+  assert.equal(c.get('a'), undefined);
+  assert.equal(c.chars, 10);
+  c.clear();
+  assert.equal(c.chars, 0);
+  assert.equal(c.get('full'), undefined);
+});
+
+test('ThumbnailCache does not count a get of a missing key as a use', () => {
+  const c = new ThumbnailCache(4);
+  c.set('a', 'aa');
+  assert.equal(c.get('zz'), undefined);
+  c.set('b', 'bb');
+  c.set('c', 'c');
+  assert.equal(c.get('a'), undefined);
+  assert.equal(c.chars, 3);
+});
+
+test('mapWithLimit keeps the order and runs at most `limit` at once', async () => {
+  let running = 0, most = 0;
+  const out = await mapWithLimit([5, 1, 4, 2, 3, 0, 6, 7], 3, async (n, i) => {
+    running++;
+    most = Math.max(most, running);
+    await new Promise((r) => setTimeout(r, n));
+    running--;
+    return `${i}:${n}`;
+  });
+  assert.deepEqual(out, ['0:5', '1:1', '2:4', '3:2', '4:3', '5:0', '6:6', '7:7']);
+  assert.equal(most, 3);
+  assert.deepEqual(await mapWithLimit([], 4, async () => 1), []);
+  assert.deepEqual(await mapWithLimit([1, 2], 16, async (n) => n * 2), [2, 4]);
+});
+
+test('mapWithLimit passes on the first failure', async () => {
+  await assert.rejects(mapWithLimit([1, 2, 3], 2, async (n) => { if (n === 2) throw new Error('boom'); return n; }), /boom/);
+});
+

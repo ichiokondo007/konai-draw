@@ -181,7 +181,71 @@ export function collectTags(images: readonly LibraryImage[]): string[] {
   return [...new Set(images.flatMap((img) => img.tags))].sort();
 }
 
+/** Run `fn` on every item, at most `limit` at once; the results in the items' order. The first failure is passed on. */
+export async function mapWithLimit<T, R>(items: readonly T[], limit: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), items.length) }, worker));
+  return out;
+}
+
 // ---- the drawer (src/editor/library.ts) ----
+
+/** How many characters of thumbnail data URLs the drawer keeps (the main process keeps its own on disk). */
+export const THUMBNAIL_CACHE_BUDGET = 64 * 1024 * 1024;
+
+/** Thumbnails by path, as data URLs, kept within a budget of characters; the least recently used go first. */
+export class ThumbnailCache {
+  readonly #budget: number;
+  /** In order of use: the least recent first. */
+  readonly #map = new Map<string, string>();
+  #chars = 0;
+
+  constructor(budget: number) {
+    this.#budget = budget;
+  }
+
+  /** The characters held. */
+  get chars(): number {
+    return this.#chars;
+  }
+
+  get(key: string): string | undefined {
+    const value = this.#map.get(key);
+    if (value === undefined) return undefined;
+    this.#map.delete(key);
+    this.#map.set(key, value);
+    return value;
+  }
+
+  /** Keep `value`, dropping the least recently used until it fits. A value larger than the whole budget is not kept. */
+  set(key: string, value: string): void {
+    if (value.length > this.#budget) return;
+    const old = this.#map.get(key);
+    if (old !== undefined) {
+      this.#map.delete(key);
+      this.#chars -= old.length;
+    }
+    for (const [k, v] of this.#map) {
+      if (this.#chars + value.length <= this.#budget) break;
+      this.#map.delete(k);
+      this.#chars -= v.length;
+    }
+    this.#map.set(key, value);
+    this.#chars += value.length;
+  }
+
+  clear(): void {
+    this.#map.clear();
+    this.#chars = 0;
+  }
+}
 
 /** The drawer's width in CSS pixels; it lies over the right edge of the canvas. */
 export const LIBRARY_DRAWER_WIDTH = 340;

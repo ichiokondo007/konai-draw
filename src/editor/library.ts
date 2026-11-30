@@ -4,7 +4,8 @@
 // onto the canvas is placed where it is let go. The main process does the file work (src/main/library.ts) and checks
 // every path; the page only ever names paths relative to the root.
 import {
-  LIBRARY_DRAWER_WIDTH, clampCardSize, libraryCrumbs, folderName, libraryTip, libraryErrorText, parseTagText,
+  LIBRARY_DRAWER_WIDTH, THUMBNAIL_CACHE_BUDGET, ThumbnailCache, clampCardSize, libraryCrumbs, folderName, libraryTip,
+  libraryErrorText, parseTagText,
 } from '../core/library.ts';
 import type { LibraryImage } from '../core/library.ts';
 import type { LibraryFailure, LibraryFolder } from '../konai-api.ts';
@@ -19,8 +20,6 @@ const SEARCH_DELAY = 200;
 const DRAG_THRESHOLD = 5;
 /** Thumbnails asked for at once. */
 const THUMB_CONCURRENCY = 4;
-/** Thumbnails the page keeps (the main process keeps its own on disk). */
-const THUMB_CACHE = 400;
 /** Space kept between the top bars and the drawer, in pixels. */
 const BAR_GAP = 12;
 
@@ -80,8 +79,8 @@ export function installLibrary(editor: Editor): void {
   /** What each card shows. */
   const cardImages = new WeakMap<Element, LibraryImage>();
   const cardFolders = new WeakMap<Element, LibraryFolder>();
-  /** Thumbnails by path, as data URLs; the oldest go first. */
-  const thumbs = new Map<string, string>();
+  /** Thumbnails by path, as data URLs, within a budget; the least recently used go first. */
+  const thumbs = new ThumbnailCache(THUMBNAIL_CACHE_BUDGET);
   const thumbQueue: HTMLElement[] = [];
   let thumbsLoading = 0;
   /** The picture whose description and tags are being edited. */
@@ -128,13 +127,14 @@ export function installLibrary(editor: Editor): void {
 
   // ---- reading the folder ----
 
-  async function load() {
+  /** Read the root, its tags and the current view; `fresh` reads the tags again rather than taking those the main process kept. */
+  async function load(fresh = false) {
     rootPath = api ? await api.libraryRoot() : null;
-    await reload();
+    await reload(fresh);
   }
 
   /** Read the tags and the current view again. */
-  async function reload() {
+  async function reload(fresh = false) {
     const hasRoot = !!api && rootPath !== null;
     body.hidden = !hasRoot;
     refreshButton.hidden = !hasRoot;
@@ -146,12 +146,12 @@ export function installLibrary(editor: Editor): void {
       showMessage('素材のフォルダを選んでください。中の画像（PNG・JPEG・SVG・GIF・WebP）がここに並びます。');
       return;
     }
-    await Promise.all([loadTags(), show()]);
+    await Promise.all([loadTags(fresh), show()]);
   }
 
-  async function loadTags() {
+  async function loadTags(fresh = false) {
     if (!api) return;
-    const res = await api.librarySearch('');
+    const res = await api.libraryTags(fresh);
     allTags = res.ok ? res.tags : [];
     renderTags();
   }
@@ -173,7 +173,8 @@ export function installLibrary(editor: Editor): void {
     renderCrumbs();
     if (query || tag) {
       const res = await api.librarySearch(query, tag);
-      if (id !== request) return;
+      // A newer listing or search has come since: its answer is the one shown.
+      if (id !== request || (!res.ok && res.error === 'superseded')) return;
       if (!res.ok) return failed(res);
       renderCards([], res.images, true);
       if (res.truncated) editor.toast('画像が多いため、一部だけを探しました');
@@ -191,6 +192,7 @@ export function installLibrary(editor: Editor): void {
       return failed(res);
     }
     renderCards(res.folders, res.images, false);
+    if (res.truncated) showMessage('表示しきれない項目があります');
     if (res.metaError) editor.toast('このフォルダの konai-library.json を読めませんでした（説明とタグなしで表示します）');
   }
 
@@ -322,11 +324,11 @@ export function installLibrary(editor: Editor): void {
       api.libraryThumbnail(path).then((res) => {
         if (res.ok) {
           thumbs.set(path, res.dataUrl);
-          if (thumbs.size > THUMB_CACHE) thumbs.delete(thumbs.keys().next().value ?? '');
           setThumb(c, res.dataUrl);
         } else {
+          // A placeholder; the card can still be clicked or dragged to place the picture.
           c.classList.add('lib-unreadable');
-          c.querySelector('.lib-thumb')?.replaceChildren(span('lib-folder', '表示できません'));
+          c.querySelector('.lib-thumb')?.replaceChildren(span('lib-folder', res.error === 'too-large' ? '大きすぎて表示できません' : '表示できません'));
         }
       }, () => {}).finally(() => {
         thumbsLoading--;
@@ -477,7 +479,7 @@ export function installLibrary(editor: Editor): void {
   });
   refreshButton.addEventListener('click', () => {
     thumbs.clear();
-    load();
+    load(true);
   });
   searchBox.addEventListener('input', () => {
     clearTimeout(searchTimer);

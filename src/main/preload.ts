@@ -35,6 +35,7 @@ const api: KonaiApi = {
   libraryRoot: () => ipcRenderer.invoke('library-root'),
   libraryList: (path) => ipcRenderer.invoke('library-list', path),
   librarySearch: (query, tag) => ipcRenderer.invoke('library-search', query, tag ?? null),
+  libraryTags: (fresh) => ipcRenderer.invoke('library-tags', fresh === true),
   libraryThumbnail: (path) => ipcRenderer.invoke('library-thumbnail', path),
   libraryRead: (path) => ipcRenderer.invoke('library-read', path),
   librarySaveMeta: (folder, name, meta) => ipcRenderer.invoke('library-save-meta', folder, name, meta),
