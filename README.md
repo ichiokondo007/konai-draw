@@ -33,18 +33,18 @@ npm run dist
 - PowerShell で `npm` が「このシステムではスクリプトの実行が無効になっている」と止まるときは、`npm.cmd ci` / `npm.cmd run dist` のように `npm.cmd` で実行するか、一度だけ `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` を実行してください。
 - ビルドの途中で「Cannot create symbolic link」と出て止まるときは、Windows の設定で「開発者モード」をオンにするか、PowerShell を管理者として開いてやり直してください。
 - できるもの：
-  - `dist\konai-draw Setup 0.3.0.exe` … インストーラー（インストール先を選べます）
-  - `dist\konai-draw 0.3.0.exe` … ポータブル版（インストール不要、そのまま起動）
+  - `dist\konai-draw Setup 0.4.0.exe` … インストーラー（インストール先を選べます）
+  - `dist\konai-draw 0.4.0.exe` … ポータブル版（インストール不要、そのまま起動）
 - 署名していないので、初回の起動で「Windows によって PC が保護されました」と出ます。「詳細情報」→「実行」で起動できます。
 
 ### Linux
 
-- できるもの：`dist/konai-draw-0.3.0.AppImage`
+- できるもの：`dist/konai-draw-0.4.0.AppImage`
 - 実行権限を付けて起動します。
 
   ```
-  chmod +x dist/konai-draw-0.3.0.AppImage
-  ./dist/konai-draw-0.3.0.AppImage
+  chmod +x dist/konai-draw-0.4.0.AppImage
+  ./dist/konai-draw-0.4.0.AppImage
   ```
 
 - 起動しないときは fuse 2 を入れてください（Fedora：`sudo dnf install fuse fuse-libs`、Ubuntu：`sudo apt install libfuse2`）。
@@ -86,6 +86,7 @@ npm run dist
 | 名前を付けて保存 | Ctrl+Shift+S |
 | PNG で書き出し | Ctrl+Shift+E |
 | 画像を挿入 | Ctrl+I（ツールバー右端の「…」メニュー、貼り付け Ctrl+V、ドラッグ＆ドロップでも可） |
+| バージョン情報 | メニューの「ヘルプ」→「konai-draw について」（「GitHub を開く」でリポジトリのページへ） |
 | 素材ライブラリを開く / 閉じる | Ctrl+L（ツールバーの「素材」ボタンでも。文字の入力中は効きません） |
 
 - 図形を描くと選択ツールに戻ります。ペンと消しゴムはそのまま使い続けられます。

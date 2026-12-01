@@ -1,11 +1,13 @@
 // Electron main process: window, menu and file IPC.
 // Bundled by esbuild into out/main.cjs, so __dirname is out/ at run time.
-import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, nativeImage } from 'electron';
+import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, nativeImage, shell } from 'electron';
 import type { MenuItemConstructorOptions, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../konai-api.ts';
 import { registerLibraryIpc } from './library.ts';
+import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
 
 const APP_NAME = 'konai-draw';
 const APP_ICON = path.join(__dirname, '..', 'src', 'assets', 'kd-draw.png');
@@ -58,6 +60,42 @@ function sendMenu(action: string): void {
   if (win && !win.isDestroyed()) win.webContents.send('menu', action);
 }
 
+/** ヘルプ > konai-draw について: name, version, licence; one button opens the repository. */
+/**
+ * The app's own version from its package.json (next to out/, also inside the packaged app).
+ * app.getVersion() can report Electron's version when the app is started through another script.
+ */
+function appVersion(): string {
+  try {
+    const data: unknown = JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
+    if (data && typeof data === 'object' && 'version' in data && typeof data.version === 'string') return data.version;
+  } catch {
+    // Fall back below.
+  }
+  return app.getVersion();
+}
+
+async function showAbout(): Promise<void> {
+  const box = aboutBox({
+    version: appVersion(),
+    electron: process.versions.electron ?? '',
+    chrome: process.versions.chrome ?? '',
+    node: process.versions.node,
+  });
+  const { response } = await showMessageBox({
+    type: 'info',
+    title: box.title,
+    message: box.message,
+    detail: box.detail,
+    buttons: box.buttons,
+    defaultId: box.defaultId,
+    cancelId: box.cancelId,
+    noLink: true,
+    icon: nativeImage.createFromPath(APP_ICON).resize({ width: 64, height: 64 }),
+  });
+  if (response === box.openRepository) await shell.openExternal(REPOSITORY_URL);
+}
+
 function buildMenu(): Menu {
   const item = (label: string, accelerator: string, action: string): MenuItemConstructorOptions => ({ label, accelerator, click: () => sendMenu(action) });
   return Menu.buildFromTemplate([
@@ -84,6 +122,7 @@ function buildMenu(): Menu {
       ],
     },
     { label: '表示', submenu: [{ label: '開発者ツール', role: 'toggleDevTools' }] },
+    { label: 'ヘルプ', submenu: [{ label: 'konai-draw について', click: () => { void showAbout(); } }] },
   ]);
 }
 
