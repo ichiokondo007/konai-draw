@@ -2,7 +2,7 @@
 // and checks the result. Run both steps with `npm run smoke`.
 //   KONAI_STEP=draw     draw one of everything, then close right after the last edit
 //   KONAI_STEP=restore  check the drawing came back, then exercise editing
-const { app, BrowserWindow, clipboard, dialog, nativeImage } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -11,8 +11,12 @@ const profile = process.env.KONAI_PROFILE;
 if (!profile) throw new Error('KONAI_PROFILE is required');
 app.setPath('userData', profile);
 // Answer the "unsaved changes" question with Cancel so the test never blocks on a dialog.
-let asked = 0, msgResponse = 2;
-dialog.showMessageBox = async () => { asked++; return { response: msgResponse }; };
+let asked = 0, msgResponse = 2, lastBox = null;
+dialog.showMessageBox = async (...args) => { asked++; lastBox = args.at(-1); return { response: msgResponse }; };
+// Links the app opens go nowhere in a test; the last one is kept for checks.
+const { shell } = require('electron');
+let openedUrl = null;
+shell.openExternal = async (url) => { openedUrl = url; };
 // Open and save dialogs answer with whatever the test set up last, or Cancel.
 // The last save dialog's options are kept so a check can see the name it offered.
 let nextOpen = null, nextSave = null, lastSaveOptions = null;
@@ -2226,6 +2230,22 @@ app.whenReady().then(async () => {
     check('in a short window the colour picker stays on screen beside the panel', !pb.hidden && pb.box.top >= 0 && pb.box.bottom <= pb.h && pb.box.right <= pb.w && pb.box.left >= pb.panel.right, JSON.stringify(pb));
     await key('Escape');
     win.setContentSize(ww, wh); await sleep(400);
+  }
+
+  // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
+  {
+    const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');
+    const about = help?.submenu?.items.find((m) => m.label === 'konai-draw について');
+    check('the menu bar ends with ヘルプ holding konai-draw について', !!about && Menu.getApplicationMenu().items.at(-1) === help, JSON.stringify(Menu.getApplicationMenu()?.items.map((m) => m.label)));
+    const version = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version;
+    const saved = msgResponse;
+    msgResponse = 0; lastBox = null; openedUrl = null;
+    about?.click(); await sleep(300);
+    check('about shows the name, version and licence', !!lastBox && lastBox.message === `konai-draw\nバージョン ${version}` && /MIT License © 2026 KD/.test(lastBox.detail) && /Electron /.test(lastBox.detail) && !!lastBox.icon && openedUrl === null, JSON.stringify(lastBox && { message: lastBox.message, detail: lastBox.detail }));
+    msgResponse = 1; openedUrl = null;
+    about?.click(); await sleep(300);
+    check('its GitHub button opens the repository', openedUrl === 'https://github.com/ichiokondo007/konai-draw', String(openedUrl));
+    msgResponse = saved;
   }
 
   check('no console errors', problems.length === 0, problems.join(' | '));
