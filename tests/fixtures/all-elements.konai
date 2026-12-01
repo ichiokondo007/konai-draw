@@ -393,6 +393,70 @@
       "headRatio": 0.4,
       "shaftRatio": 0.6,
       "double": true
+    },
+    {
+      "id": "highlight-1",
+      "type": "highlight",
+      "x": 8,
+      "y": 332,
+      "width": 90,
+      "height": 2,
+      "angle": 0,
+      "seed": 117,
+      "strokeColor": "#ffd43b",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 28,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "rounded": true,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          30,
+          1
+        ],
+        [
+          60,
+          2
+        ],
+        [
+          90,
+          0
+        ]
+      ]
+    },
+    {
+      "id": "highlight-2",
+      "type": "highlight",
+      "x": 160,
+      "y": 358,
+      "width": 84,
+      "height": 0,
+      "angle": 0.05,
+      "seed": 118,
+      "strokeColor": "#5c940d",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 8,
+      "strokeStyle": "solid",
+      "roughness": 0,
+      "rounded": true,
+      "opacity": 60,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          84,
+          0
+        ]
+      ]
     }
   ],
   "appState": {

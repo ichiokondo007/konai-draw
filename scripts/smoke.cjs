@@ -216,6 +216,29 @@ app.whenReady().then(async () => {
     await drag([[340, 200], [380, 220], [420, 240]]);
     check('a blur is drawn in the next blur style', await (async () => { const b = (await els()).at(-1); return b.type === 'blur' && b.mode === 'mosaic' && b.strength === 'strong' && b.opacity === 100 && b.width === 80 && b.height === 40; })());
     await key('Escape');
+    // The highlighter: M picks it; its panel has its own colours and widths; the pick is the next highlight and is
+    // saved (the restore step checks it came back). Nothing is drawn here.
+    await key('m');
+    check('M picks the highlighter; its button sits right of the pen', await js(`(() => { const b = document.querySelector('#toolbar [data-tool=highlight]'); return window.__konaiDebug.state.tool === 'highlight' && !!b && b.getAttribute('aria-pressed') === 'true' && b.previousElementSibling.dataset.tool === 'freedraw' && !!b.querySelector('svg') && b.dataset.tip.includes('M'); })()`));
+    check('the highlighter panel shows its five colours, its three widths and the opacity', await js(`(() => {
+      const p = document.getElementById('style-panel');
+      const shown = (s) => [...p.querySelectorAll(s)].filter((e) => e.getClientRects().length > 0);
+      const sections = shown('section').map((s) => s.dataset.section).join();
+      const colours = shown('.swatches[data-prop="strokeColor"] button').map((b) => b.dataset.value).join();
+      const widths = shown('[data-prop="strokeWidth"] button').map((b) => b.dataset.value + b.textContent).join();
+      return !p.hidden && sections === 'strokeColor,strokeWidth,opacity' && colours === '#ffd43b,#8ce99a,#74c0fc,#faa2c1,#ffc078' && widths === '8細,16中,28太' && shown('[data-picker="strokeColor"]').length === 1;
+    })()`), await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`));
+    check('the first highlighter style is yellow, medium, opaque, and the panel shows it', await js(`JSON.stringify(window.__konaiDebug.state.currentHighlightStyle)`) === '{"strokeColor":"#ffd43b","strokeWidth":16,"opacity":100}'
+      && await js(`document.querySelector('[data-palette~="highlight"] [data-value="#ffd43b"]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-palette~="highlight"][data-prop="strokeWidth"] [data-value="16"]').getAttribute('aria-pressed') === 'true'`));
+    {
+      const shapeStyle = await js(`JSON.stringify(window.__konaiDebug.state.currentStyle)`);
+      await click('[data-palette~="highlight"] [data-value="#8ce99a"]'); await click('[data-palette~="highlight"][data-prop="strokeWidth"] [data-value="28"]');
+      await js(`(() => { const o = document.getElementById('opacity'); o.value = '70'; o.dispatchEvent(new Event('input')); o.dispatchEvent(new Event('change')); })()`);
+      await sleep(200);
+      check('green, 太 and 70 with the highlighter are the next highlight, not the shapes\' next style', await js(`JSON.stringify(window.__konaiDebug.state.currentHighlightStyle)`) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}' && await js(`JSON.stringify(window.__konaiDebug.state.currentStyle)`) === shapeStyle);
+      check('the next highlight style is saved in the preferences', JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).currentHighlightStyle) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}');
+    }
+    await key('Escape');
     // The lock stays on through the close; the restore step checks it came back.
     await key('r'); await drag([[1000, 220], [1040, 250], [1080, 280]]);
     await key('o'); await drag([[1140, 220], [1180, 250], [1220, 280]]);
@@ -265,6 +288,7 @@ app.whenReady().then(async () => {
   check('the tool lock is still on after a restart', await js(`window.__konaiDebug.state.toolLocked === true && document.getElementById('tool-lock').getAttribute('aria-pressed') === 'true'`) && prefsFile().toolLocked === true);
   await key('q'); await sleep(300);
   check('Q turns the lock off and saves it', await js(`window.__konaiDebug.state.toolLocked === false`) && prefsFile().toolLocked === false);
+  check('the next highlight style is remembered after a restart', await js(`JSON.stringify(window.__konaiDebug.state.currentHighlightStyle)`) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}' && JSON.stringify(prefsFile().currentHighlightStyle) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}');
   check('the next blur style is remembered after a restart', await js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`) === '{"mode":"mosaic","strength":"strong"}' && prefsFile().currentBlurStyle?.mode === 'mosaic' && prefsFile().currentBlurStyle?.strength === 'strong');
   check('the shapes button shows the last shape after a restart', await js(`(() => { const s = window.__konaiDebug.state; const shown = [...document.querySelectorAll('#shape-button svg[data-shape]')].filter((v) => getComputedStyle(v).display !== 'none').map((v) => v.dataset.shape); return s.lastShape === 'blockArrow' && shown.join() === 'blockArrow'; })()`) && prefsFile().lastShape === 'blockArrow');
   check('the next note colour (a custom one) is remembered after a restart', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`) === '#5c940d' && prefsFile().currentNoteStyle?.backgroundColor === '#5c940d', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`));
@@ -2230,6 +2254,239 @@ app.whenReady().then(async () => {
     check('in a short window the colour picker stays on screen beside the panel', !pb.hidden && pb.box.top >= 0 && pb.box.bottom <= pb.h && pb.box.right <= pb.w && pb.box.left >= pb.panel.right, JSON.stringify(pb));
     await key('Escape');
     win.setContentSize(ww, wh); await sleep(400);
+  }
+
+  // ---- highlighter ----
+  {
+    msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
+    const setEl = (id, patch) => js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(id)} ? { ...e, ...${JSON.stringify(patch)} } : e); })()`);
+    const bmp = (img) => (img && !img.isEmpty() ? { w: img.getSize().width, h: img.getSize().height, b: img.toBitmap() } : null);
+    const at = (m, x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
+    const dist = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
+    const exportTo = async (name) => {
+      const p = path.join(profile, name);
+      nextSave = { canceled: false, filePath: p };
+      wc.send('menu', 'exportPng');
+      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
+      await sleep(200);
+      return fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
+    };
+    /** The box a PNG of `list` shows (before its 10px padding): texts by their box, highlights by their band. */
+    const pngBox = (list) => {
+      let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (const e of list) {
+        let b = { x: e.x, y: e.y, w: e.width, h: e.height };
+        if (e.points) {
+          const xs = e.points.map((p) => e.x + p[0]), ys = e.points.map((p) => e.y + p[1]), r = e.type === 'highlight' ? e.strokeWidth / 2 : 0;
+          b = { x: Math.min(...xs) - r, y: Math.min(...ys) - r, w: Math.max(...xs) - Math.min(...xs) + 2 * r, h: Math.max(...ys) - Math.min(...ys) + 2 * r };
+        }
+        x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.w); y1 = Math.max(y1, b.y + b.h);
+      }
+      return { x: x0, y: y0 };
+    };
+    /** The colour of scene point (x, y) in a 2x PNG whose box starts at `box`. */
+    const sceneAt = (m, box, x, y) => at(m, Math.round((x - box.x + 10) * 2), Math.round((y - box.y + 10) * 2));
+    const YELLOW = [0xff, 0xd4, 0x3b];
+    const hlStyle = () => js(`JSON.stringify(window.__konaiDebug.state.currentHighlightStyle)`);
+    /** A drag where each point says whether Shift is held there (the press takes the first point's). */
+    const shiftDrag = async (points) => {
+      const mods = (sh) => (sh ? ['shift'] : []);
+      const [[x0, y0, s0]] = points;
+      wc.sendInputEvent({ type: 'mouseMove', x: x0, y: y0, modifiers: mods(s0) });
+      wc.sendInputEvent({ type: 'mouseDown', x: x0, y: y0, button: 'left', clickCount: 1, modifiers: mods(s0) });
+      for (const [x, y, sh] of points.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x, y, button: 'left', modifiers: ['leftButtonDown', ...mods(sh)] }); await sleep(15); }
+      const [xe, ye, se] = points.at(-1);
+      wc.sendInputEvent({ type: 'mouseUp', x: xe, y: ye, button: 'left', clickCount: 1, modifiers: mods(se) });
+      await sleep(150);
+    };
+
+    // Black text, exported alone for reference.
+    await typeText(400, 300, 'MARKER マーカー');
+    await sleep(300);
+    const txt = (await els()).at(-1);
+    await setEl(txt.id, { strokeColor: '#1e1e1e', opacity: 100 });
+    const ref = await exportTo('hl-ref.png');
+    const refBox = pngBox([txt]);
+    check('highlighter checks: black text is there to highlight', txt.type === 'text' && !!ref, JSON.stringify(txt && [txt.type, txt.x, txt.y, txt.width]));
+
+    // The next style came back from the restart; the swatches, widths and slider change it.
+    await key('m');
+    await click('[data-palette~="highlight"] [data-value="#ffd43b"]'); await click('[data-palette~="highlight"][data-prop="strokeWidth"] [data-value="28"]');
+    await js(`(() => { const o = document.getElementById('opacity'); o.value = '100'; o.dispatchEvent(new Event('input')); o.dispatchEvent(new Event('change')); })()`);
+    await sleep(150);
+    check('yellow, 太 and 100 picked with the highlighter are the next highlight', await hlStyle() === '{"strokeColor":"#ffd43b","strokeWidth":28,"opacity":100}');
+    // A click (under 3 screen pixels) makes nothing.
+    const n0 = (await els()).length;
+    await drag([[900, 600], [901, 601], [902, 600]]);
+    check('a highlighter drag under 3 pixels makes nothing', (await els()).length === n0);
+    // Across the text, from left of it to right of it, a little wavy.
+    const across = []; for (let x = 380; x <= txt.x + txt.width + 20; x += 10) across.push([x, 300 + Math.sin(x / 15)]);
+    await drag(across);
+    const hl = (await els()).at(-1);
+    check('M and a drag draw a highlight along the drag in the next style', hl.type === 'highlight' && hl.points.length > 5 && hl.x === 380 && hl.strokeColor === '#ffd43b' && hl.strokeWidth === 28 && hl.opacity === 100, JSON.stringify(hl && [hl.type, hl.points?.length, hl.x, hl.strokeColor, hl.strokeWidth, hl.opacity]));
+    check('the highlighter stays picked, like the pen', await js(`window.__konaiDebug.state.tool`) === 'highlight' && await js(`window.__konaiDebug.state.selectedIds.size`) === 0);
+    const hlBox = pngBox([txt, hl]);
+    const marked = await exportTo('hl-text.png');
+    {
+      // Text pixels inside the band (dark in the reference) stay dark; blank paper in the band is the highlighter's yellow.
+      let textPx = 0, textDark = 0;
+      for (let y = 292; y <= 308; y += 0.5) for (let x = txt.x; x <= txt.x + txt.width; x += 0.5) {
+        if (Math.max(...sceneAt(ref, refBox, x, y)) > 70) continue;
+        textPx++;
+        if (Math.max(...sceneAt(marked, hlBox, x, y)) <= 70) textDark++;
+      }
+      let blank = 0, yellow = 0;
+      for (let y = 292; y <= 308; y += 1) for (let x = 384; x <= txt.x - 4; x += 1) { blank++; if (dist(sceneAt(marked, hlBox, x, y), YELLOW) <= 3) yellow++; }
+      check('PNG export: text under the highlight keeps its black pixels', !!marked && textPx > 30 && textDark === textPx, `${textDark}/${textPx}`);
+      check('PNG export: blank paper under the highlight is the highlight colour', !!marked && blank > 100 && yellow === blank, `${yellow}/${blank} ${JSON.stringify(marked && sceneAt(marked, hlBox, 390, 300))}`);
+      check('PNG export: outside the band the paper stays white', !!marked && dist(sceneAt(marked, hlBox, 390, 320), [255, 255, 255]) <= 2 && dist(sceneAt(marked, hlBox, 370, 300), [255, 255, 255]) <= 2);
+    }
+    // The selection as PNG looks the same.
+    {
+      const ids = [txt.id, hl.id];
+      await js(`window.__konaiDebug.select(${JSON.stringify(ids)})`); await sleep(100);
+      const p = path.join(profile, 'hl-sel.png');
+      nextSave = { canceled: false, filePath: p };
+      await rightClick(...(await js(`window.__konaiDebug.frameOnScreen().center`))); await pick('savePng');
+      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
+      await sleep(200);
+      const selPng = fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
+      const same = !!selPng && !!marked && selPng.w === marked.w && selPng.h === marked.h && selPng.b.equals(marked.b);
+      check('PNG of the selection shows the highlight the same way (multiply)', same, JSON.stringify(selPng && [selPng.w, selPng.h, marked && [marked.w, marked.h]]));
+      await key('Escape');
+    }
+    // On screen the eyedropper reads the same colour as the export: yellow on paper.
+    await key('v');
+    await js(`window.__konaiDebug.select([${JSON.stringify(hl.id)}])`); await sleep(100);
+    await click('[data-picker="strokeColor"]'); await sleep(150); await click('#color-eyedropper'); await sleep(150);
+    mouse('mouseMove', 390, 300); await sleep(200);
+    const dropped = await js(`document.querySelector('#eyedropper-label .cp-hex').textContent`);
+    await key('Escape'); await sleep(100); await key('Escape');
+    check('the eyedropper sees the highlight on paper as its yellow', dropped === '#ffd43b', dropped);
+    // A shape drawn after the highlight is not multiplied: the drawing state is put back.
+    await key('r');
+    await drag([[385, 280], [395, 300], [405, 320]]);
+    const box = (await els()).at(-1);
+    await setEl(box.id, { backgroundColor: '#a5d8ff', fillStyle: 'solid', roughness: 0, opacity: 100 });
+    const afterBox = await exportTo('hl-after.png');
+    const abox = pngBox([txt, hl, box]);
+    check('a shape drawn after a highlight is drawn plainly (no multiply leaks)', box.type === 'rectangle' && !!afterBox && dist(sceneAt(afterBox, abox, 395, 300), [0xa5, 0xd8, 0xff]) <= 2, JSON.stringify(afterBox && sceneAt(afterBox, abox, 395, 300)));
+    await key('Escape');
+
+    // One stroke over itself is no darker where it crosses: drawn once, as one band.
+    msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    await key('m');
+    const loop = []; for (let a = 0; a <= Math.PI * 4.4; a += 0.15) loop.push([600 + Math.cos(a) * (40 + a * 2), 400 + Math.sin(a) * (40 + a * 2)]);
+    await drag(loop);
+    const self = (await els()).at(-1);
+    const looped = await exportTo('hl-loop.png');
+    {
+      let band = 0, darker = 0;
+      if (looped) for (let y = 0; y < looped.h; y++) for (let x = 0; x < looped.w; x++) {
+        const c = at(looped, x, y);
+        if (c[2] > 200) continue;
+        band++;
+        // Yellow over yellow would be about (255, 176, 14); the stroke's own yellow is (255, 212, 59).
+        if (c[1] < YELLOW[1] - 6 || c[2] < YELLOW[2] - 6) darker++;
+      }
+      check('a stroke crossing itself has the same colour where it crosses', self.type === 'highlight' && band > 5000 && darker === 0, `${darker}/${band}`);
+    }
+    // Erasing takes it; undo brings it back.
+    await key('e'); await drag([[640, 400], [645, 402], [650, 404]]);
+    check('the eraser takes a highlight', !(await els()).some((e) => e.id === self.id));
+    await key('z', ['control']); await sleep(150);
+    check('undo brings the erased highlight back', (await els()).some((e) => e.id === self.id));
+
+    // Shift: a straight segment from the start to the point let go at, decided when letting go.
+    await key('m');
+    const wavy = (shift) => { const p = []; for (let i = 0; i <= 20; i++) p.push([300 + i * 10, 600 + (i % 2 ? 15 : -15), shift(i)]); return p; };
+    await shiftDrag(wavy(() => true));
+    const straight = (await els()).at(-1);
+    check('Shift draws a straight highlight from the start to the end', straight.type === 'highlight' && straight.points.length === 2 && straight.x === 300 && straight.y === 585 && JSON.stringify(straight.points) === '[[0,0],[200,0]]', JSON.stringify(straight && straight.points));
+    // A lone straight highlight's frame is its band: pressing in the band off its centre line moves it, and a
+    // handle on the band's edge moves that edge with the pointer.
+    {
+      await key('v');
+      await js(`window.__konaiDebug.select([${JSON.stringify(straight.id)}])`); await sleep(100);
+      const f = await js(`window.__konaiDebug.frameOnScreen()`);
+      check('a lone highlight\'s frame is its band', straight.strokeWidth === 28 && !!f && Math.abs(f.box.height - 28) < 1e-9 && Math.abs(f.box.width - 228) < 1e-9, JSON.stringify(f && f.box));
+      await drag([[400, 591], [410, 600], [420, 611], [440, 631]]);
+      const moved = (await els()).find((e) => e.id === straight.id);
+      check('pressing in the middle of the band and dragging moves the highlight', moved.x === straight.x + 40 && moved.y === straight.y + 40 && JSON.stringify(moved.points) === JSON.stringify(straight.points) && moved.width === straight.width && moved.height === straight.height && moved.strokeWidth === 28, JSON.stringify(moved && [moved.x, moved.y, moved.points, moved.width, moved.height]));
+      await key('z', ['control']); await sleep(150);
+      // A slanted straight highlight: its bottom handle dragged 20 pixels down makes the band 20 taller.
+      await key('m');
+      await shiftDrag([[700, 300, true], [760, 330, true], [900, 360, true]]);
+      const slant = (await els()).at(-1);
+      await key('v');
+      await js(`window.__konaiDebug.select([${JSON.stringify(slant.id)}])`); await sleep(100);
+      const g = await js(`window.__konaiDebug.frameOnScreen()`);
+      const [sx, sy] = g.handles.s;
+      await drag([[sx, sy], [sx, sy + 10], [sx, sy + 20]]);
+      const band = (e) => { const ys = e.points.map((p) => e.y + p[1]); return { top: Math.min(...ys) - e.strokeWidth / 2, bottom: Math.max(...ys) + e.strokeWidth / 2 }; };
+      const grown = (await els()).find((e) => e.id === slant.id);
+      const b0 = band(slant), b1 = band(grown);
+      check('dragging a highlight\'s bottom handle 20 pixels grows its band by 20', slant.type === 'highlight' && slant.points.length === 2 && Math.abs(b1.top - b0.top) < 1e-6 && Math.abs(b1.bottom - b0.bottom - 20) < 1e-6 && grown.strokeWidth === slant.strokeWidth, JSON.stringify([b0, b1, g.box]));
+      await key('z', ['control']); await sleep(150); await key('z', ['control']); await sleep(150);
+      check('undo takes the slanted highlight away again', !(await els()).some((e) => e.id === slant.id));
+      await key('Escape');
+      await key('m');
+    }
+    await shiftDrag(wavy((i) => i < 12));
+    const freed = (await els()).at(-1);
+    check('Shift let go before the end: the drawn shape', freed.id !== straight.id && freed.type === 'highlight' && freed.points.length > 10, String(freed && freed.points.length));
+    await shiftDrag(wavy((i) => i >= 12));
+    const late = (await els()).at(-1);
+    check('Shift pressed late in the drag: straight', late.id !== freed.id && late.points.length === 2 && JSON.stringify(late.points) === '[[0,0],[200,0]]', JSON.stringify(late && late.points));
+
+    // A selected highlight takes a colour, width and opacity from the panel (one undo step each) and so does the next one.
+    await key('v');
+    await js(`window.__konaiDebug.select([${JSON.stringify(late.id)}])`); await sleep(100);
+    const H = async () => (await els()).find((e) => e.id === late.id);
+    await click('[data-palette~="highlight"] [data-value="#74c0fc"]'); await click('[data-palette~="highlight"][data-prop="strokeWidth"] [data-value="8"]');
+    check('blue and 細 change the selected highlight and the next one', (await H()).strokeColor === '#74c0fc' && (await H()).strokeWidth === 8 && await hlStyle() === '{"strokeColor":"#74c0fc","strokeWidth":8,"opacity":100}');
+    await click('[data-picker="strokeColor"]'); await sleep(150);
+    await click('#color-picker .cp-grid [data-color="#e03131"]'); await sleep(150); await key('Escape');
+    check('the colour picker colours a highlight too', (await H()).strokeColor === '#e03131' && JSON.parse(await hlStyle()).strokeColor === '#e03131');
+    await js(`document.getElementById('canvas').focus()`); await key('z', ['control']); await sleep(150);
+    check('undo puts the colour back', (await H()).strokeColor === '#74c0fc');
+    // Duplicate keeps its shape and width; it never takes a line end.
+    await js(`window.__konaiDebug.select([${JSON.stringify(late.id)}])`); await sleep(100);
+    await key('d', ['control']); await sleep(150);
+    const dup = (await els()).at(-1);
+    check('a duplicated highlight keeps its shape and width', dup.id !== late.id && dup.type === 'highlight' && JSON.stringify(dup.points) === JSON.stringify(late.points) && dup.strokeWidth === 8);
+    await key('Escape');
+    await key('a'); await drag([[100, 700], [200, 620], [dup.x + 100, dup.y]]);
+    const arrowEnd = (await els()).at(-1);
+    check('an arrow end let go on a highlight connects to nothing', arrowEnd.type === 'arrow' && !arrowEnd.endBinding, JSON.stringify(arrowEnd && arrowEnd.endBinding));
+    // A highlight's style pasted on a rectangle gives it a shape's width (16 → 2), and the shapes' next width is one of 1, 2, 4.
+    {
+      await js(`window.__konaiDebug.select([${JSON.stringify(dup.id)}])`); await sleep(100);
+      await click('[data-palette~="highlight"][data-prop="strokeWidth"] [data-value="16"]'); await sleep(100);
+      const marker = (await els()).find((e) => e.id === dup.id);
+      await key('Escape');
+      await key('r'); await drag([[900, 120], [950, 160], [1000, 200]]);
+      const rect = (await els()).at(-1);
+      await key('Escape');
+      // Right of where the arrow above ends on it.
+      const mid = [Math.round(marker.x + 180), Math.round(marker.y + 3)];
+      await rightClick(...mid); await pick('copyStyle');
+      await rightClick(950, 120); await pick('pasteStyle');
+      const pastedRect = (await els()).find((e) => e.id === rect.id);
+      const next = JSON.parse(await js(`JSON.stringify(window.__konaiDebug.state.currentStyle)`));
+      const saved = JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).currentStyle;
+      check('a highlight\'s style pasted on a rectangle gives it a shape width (16 → 2)', marker.strokeWidth === 16 && rect.type === 'rectangle' && pastedRect.strokeWidth === 2 && pastedRect.strokeColor === marker.strokeColor, JSON.stringify(pastedRect && [pastedRect.strokeWidth, pastedRect.strokeColor, marker.strokeWidth]));
+      check('the shapes\' next width from a highlight\'s style is one of 1, 2, 4, and so is the saved one', [1, 2, 4].includes(next.strokeWidth) && [1, 2, 4].includes(saved && saved.strokeWidth), JSON.stringify([next.strokeWidth, saved && saved.strokeWidth]));
+      await key('Escape');
+    }
+    // Saved: the file holds the highlights.
+    check('the saved drawing holds the highlights', (await sceneFile()).elements.filter((e) => e.type === 'highlight').length === 5);
+    await key('Escape');
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.

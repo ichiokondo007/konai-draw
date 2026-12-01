@@ -3,6 +3,7 @@ import type { ElementStyle, FileEntry } from './core/types.ts';
 import type { NoteStyle } from './core/wrap.ts';
 import type { BlurStyle } from './core/blur.ts';
 import type { BlockArrowStyle } from './core/blockArrow.ts';
+import type { HighlightStyle } from './core/highlight.ts';
 import type { ShapeTool } from './core/tools.ts';
 import type { LibraryImage, LibraryItemMeta, LibraryMime } from './core/library.ts';
 
@@ -41,6 +42,8 @@ export interface SavedPrefs {
   currentBlurStyle: BlurStyle;
   /** The next block arrow's direction (see EditorState.currentBlockArrowStyle). */
   currentBlockArrowStyle: BlockArrowStyle;
+  /** The next highlight's colour, width and opacity (see EditorState.currentHighlightStyle). */
+  currentHighlightStyle: HighlightStyle;
   /** The tool lock (see EditorState.toolLocked). */
   toolLocked: boolean;
   /** The shape the shapes button shows (see EditorState.lastShape). */

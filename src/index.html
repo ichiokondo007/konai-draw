@@ -34,6 +34,7 @@
   <button data-tool="arrow" data-tip="矢印 — A または 5" aria-label="矢印"><svg viewBox="0 0 20 20"><path d="M3 10h13M11.5 5.5L16 10l-4.5 4.5"/></svg><kbd>5</kbd></button>
   <button data-tool="line" data-tip="直線 — L または 6" aria-label="直線"><svg viewBox="0 0 20 20"><path d="M4 16L16 4"/></svg><kbd>6</kbd></button>
   <button data-tool="freedraw" data-tip="ペン — P または 7" aria-label="ペン"><svg viewBox="0 0 20 20"><path d="M3 14c2-6 4 3 6-3s3 4 8-4"/></svg><kbd>7</kbd></button>
+  <button data-tool="highlight" data-tip="蛍光ペン — M" aria-label="蛍光ペン"><svg viewBox="0 0 20 20"><path d="M2.5 16.5h10" stroke-width="3.4" opacity=".4"/><path d="M8 13.2l-2.4-2.4 7.6-7.6a1.7 1.7 0 012.4 2.4zM5.6 10.8L4 14.4l3.6-1.6"/></svg></button>
   <button data-tool="text" data-tip="文字 — T または 8" aria-label="文字"><svg viewBox="0 0 20 20"><path d="M5 5h10M10 5v11"/></svg><kbd>8</kbd></button>
   <button data-tool="note" data-tip="付箋 — N" aria-label="付箋"><svg viewBox="0 0 20 20"><path d="M4.5 3.5h11v8.2l-4.8 4.8H4.5z"/><path d="M15.5 11.7h-3.6a1.2 1.2 0 00-1.2 1.2v3.6M7.3 7.3h5.4M7.3 10.2h3"/></svg></button>
   <button data-tool="blur" data-tip="ぼかし — B" aria-label="ぼかし"><svg viewBox="0 0 20 20"><rect x="3.5" y="3.5" width="13" height="13" rx="2" stroke-dasharray="2.6 1.8"/><g fill="currentColor" stroke="none"><rect x="6.5" y="6.5" width="3" height="3" opacity=".9"/><rect x="10.5" y="6.5" width="3" height="3" opacity=".35"/><rect x="6.5" y="10.5" width="3" height="3" opacity=".55"/><rect x="10.5" y="10.5" width="3" height="3" opacity=".8"/></g></svg></button>
@@ -45,7 +46,8 @@
 </div>
 
 <aside id="style-panel" class="island" aria-label="スタイル" hidden>
-  <section data-section="strokeColor"><h3 data-note-label="文字の色">線の色</h3><div class="color-row"><div class="row swatches" data-prop="strokeColor"></div>
+  <section data-section="strokeColor"><h3 data-note-label="文字の色" data-highlight-label="色">線の色</h3><div class="color-row"><div class="row swatches" data-prop="strokeColor" data-palette="shape note"></div>
+    <div class="row swatches" data-prop="strokeColor" data-palette="highlight" hidden></div>
     <span class="sep"></span><button type="button" class="current-color" data-picker="strokeColor" data-tip="色を選ぶ" aria-label="色を選ぶ" aria-haspopup="dialog" aria-expanded="false"><span class="cp-chip"></span></button></div></section>
   <section data-section="fontFamily"><h3>フォント</h3><div class="row fonts" data-prop="fontFamily"></div></section>
   <section data-section="backgroundColor"><h3>背景</h3><div class="color-row"><div class="row swatches" data-prop="backgroundColor" data-palette="shape"></div>
@@ -53,8 +55,10 @@
     <span class="sep"></span><button type="button" class="current-color" data-picker="backgroundColor" data-tip="色を選ぶ" aria-label="色を選ぶ" aria-haspopup="dialog" aria-expanded="false"><span class="cp-chip"></span></button></div></section>
   <section data-section="fillStyle"><h3>塗り方</h3><div class="row" data-prop="fillStyle">
     <button data-value="hachure">斜線</button><button data-value="cross-hatch">網掛け</button><button data-value="solid">ベタ</button></div></section>
-  <section data-section="strokeWidth"><h3>線の太さ</h3><div class="row" data-prop="strokeWidth" data-type="number">
-    <button data-value="1">細い</button><button data-value="2">ふつう</button><button data-value="4">太い</button></div></section>
+  <section data-section="strokeWidth"><h3 data-highlight-label="太さ">線の太さ</h3><div class="row" data-prop="strokeWidth" data-type="number" data-palette="shape note">
+    <button data-value="1">細い</button><button data-value="2">ふつう</button><button data-value="4">太い</button></div>
+    <div class="row" data-prop="strokeWidth" data-type="number" data-palette="highlight" hidden>
+    <button data-value="8">細</button><button data-value="16">中</button><button data-value="28">太</button></div></section>
   <section data-section="strokeStyle"><h3>線の種類</h3><div class="row" data-prop="strokeStyle">
     <button data-value="solid">実線</button><button data-value="dashed">破線</button><button data-value="dotted">点線</button></div></section>
   <section data-section="roughness"><h3>手書きの粗さ</h3><div class="row" data-prop="roughness" data-type="number">

@@ -8,7 +8,7 @@ export type Size = { width: number; height: number };
 
 export type ShapeType = 'rectangle' | 'diamond' | 'ellipse';
 export type LinearType = 'line' | 'arrow';
-export type ElementType = ShapeType | 'blockArrow' | LinearType | 'freedraw' | 'text' | 'image' | 'note' | 'blur';
+export type ElementType = ShapeType | 'blockArrow' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid';
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
@@ -89,6 +89,16 @@ export interface FreedrawElement extends ElementBase {
   points: Point[];
 }
 
+/**
+ * A highlighter stroke: a smooth band drawn once with multiply, so what is under it shows through
+ * (see highlight.ts). `strokeWidth` is one of HIGHLIGHT_WIDTHS; the other line and fill fields are carried
+ * but not used. It never takes a line end.
+ */
+export interface HighlightElement extends ElementBase {
+  type: 'highlight';
+  points: Point[];
+}
+
 export interface TextElement extends ElementBase {
   type: 'text';
   text: string;
@@ -132,9 +142,9 @@ export interface BlurElement extends ElementBase {
   strength: BlurStrength;
 }
 
-export type DrawElement = ShapeElement | BlockArrowElement | LinearElement | FreedrawElement | TextElement | ImageElement | NoteElement | BlurElement;
+export type DrawElement = ShapeElement | BlockArrowElement | LinearElement | FreedrawElement | HighlightElement | TextElement | ImageElement | NoteElement | BlurElement;
 /** Elements drawn from a list of points. */
-export type PointsElement = LinearElement | FreedrawElement;
+export type PointsElement = LinearElement | FreedrawElement | HighlightElement;
 
 /** One picture, inline as a data URL. */
 export interface FileEntry {

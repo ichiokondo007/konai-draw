@@ -4,10 +4,11 @@ import { measureText, randomId, randomSeed } from '../core/elements.ts';
 import { move } from '../core/hit.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
 import { remapBindings, unbindUnmoved } from '../core/bindings.ts';
-import { pickStyle, applyStyleTo } from '../core/clipboard.ts';
+import { pickStyle, applyStyleTo, styleForShapes } from '../core/clipboard.ts';
 import { zoomAt, ZOOM_STEP } from '../core/view.ts';
 import { datedNow, fitNote, readNoteStyle } from '../core/wrap.ts';
 import { readBlurStyle } from '../core/blur.ts';
+import { readHighlightStyle } from '../core/highlight.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
 import type { DrawElement } from '../core/types.ts';
 import { $, isTool } from './editor.ts';
@@ -76,12 +77,14 @@ export function installCommands(editor: Editor): void {
   /** Remember the style of `el`, or of the topmost selected element. */
   function copyStyle(el: DrawElement | null) {
     const from = el ?? editor.selected().at(-1);
-    if (from) state.copiedStyle = pickStyle(from);
+    if (!from) return;
+    state.copiedStyle = pickStyle(from);
+    state.copiedStyleFrom = from.type;
   }
 
   /**
    * Give the selection the copied style, as far as each type shows it; it also becomes the next style:
-   * the next note's when only notes are selected, the next blur's when only blurs are, else the shapes'
+   * the next note's when only notes are selected, the next blur's or highlight's when only blurs or highlights are, else the shapes'
    * (see the style panel).
    */
   function pasteStyle() {
@@ -92,9 +95,12 @@ export function installCommands(editor: Editor): void {
       state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...copied }, state.currentNoteStyle);
     } else if (sel.length && sel.every((el) => el.type === 'blur')) {
       state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...copied }, state.currentBlurStyle);
+    } else if (sel.length && sel.every((el) => el.type === 'highlight')) {
+      state.currentHighlightStyle = readHighlightStyle({ ...state.currentHighlightStyle, ...copied }, state.currentHighlightStyle);
     } else {
       // A blur's way and strength are no shape's style; a block arrow's direction is the next block arrow's.
-      const { fontFamily, mode: _mode, strength: _strength, double, ...style } = copied;
+      // A highlight's width becomes a shape's (see styleForShapes).
+      const { fontFamily, mode: _mode, strength: _strength, double, ...style } = styleForShapes(copied, state.copiedStyleFrom);
       state.currentStyle = { ...state.currentStyle, ...style };
       if (fontFamily) state.currentFont = fontFamily;
       if (double !== undefined) state.currentBlockArrowStyle = readBlockArrowStyle({ double }, state.currentBlockArrowStyle);
@@ -103,7 +109,7 @@ export function installCommands(editor: Editor): void {
     const changed: DrawElement[] = [];
     const next = state.elements.map((el) => {
       if (!state.selectedIds.has(el.id)) return el;
-      let styled = applyStyleTo(el, copied);
+      let styled = applyStyleTo(el, copied, state.copiedStyleFrom);
       if (styled === el) return el;
       // The copy has the type of the original, so both are texts here.
       if (styled.type === 'text' && el.type === 'text' && styled.fontFamily !== el.fontFamily) styled = keepTurnedCorner(el, { ...styled, ...measureText(styled, editor.measure) });

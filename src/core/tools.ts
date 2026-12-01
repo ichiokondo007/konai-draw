@@ -7,14 +7,14 @@ export const SHAPE_TOOLS: readonly ShapeTool[] = ['rectangle', 'diamond', 'ellip
 export const isShapeTool = (v: unknown): v is ShapeTool => SHAPE_TOOLS.some((t) => t === v);
 
 /** What the toolbar can pick: a kind of element to draw (a blur too), or the selection, the hand or the eraser. */
-export type Tool = 'selection' | 'hand' | ShapeTool | LinearType | 'freedraw' | 'text' | 'note' | 'blur' | 'eraser';
-export const TOOLS: readonly Tool[] = ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'arrow', 'line', 'freedraw', 'text', 'note', 'blur', 'eraser'];
+export type Tool = 'selection' | 'hand' | ShapeTool | LinearType | 'freedraw' | 'highlight' | 'text' | 'note' | 'blur' | 'eraser';
+export const TOOLS: readonly Tool[] = ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser'];
 export const isTool = (v: unknown): v is Tool => TOOLS.some((t) => t === v);
 
 /** The kinds of element that, once drawn, hand back to the selection tool unless the tool is locked. */
 const HANDS_BACK: readonly string[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'arrow', 'line', 'text', 'note', 'blur'];
 
-/** Whether finishing an element of this kind goes back to the selection tool. The pen never does. */
+/** Whether finishing an element of this kind goes back to the selection tool. The pen and the highlighter never do. */
 export const returnsToSelection = (kind: string, locked: boolean): boolean => !locked && HANDS_BACK.includes(kind);
 
 /** The saved tool lock; anything but `true` (missing, damaged) is off. */

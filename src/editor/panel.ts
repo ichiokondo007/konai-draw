@@ -6,6 +6,7 @@ import { applyStyleTo } from '../core/clipboard.ts';
 import { NOTE_COLORS, fitNote, readNoteStyle } from '../core/wrap.ts';
 import { readBlurStyle } from '../core/blur.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
+import { HIGHLIGHT_COLORS, readHighlightStyle } from '../core/highlight.ts';
 import { isShapeTool } from '../core/tools.ts';
 import type { ShapeTool } from '../core/tools.ts';
 import type { DrawElement, ElementStyle, ElementType, StyleProp, StylePatch } from '../core/types.ts';
@@ -41,6 +42,17 @@ const NOTE_COLOR_NAMES: Partial<Record<string, string>> = {
   '#ffd43b': '黄', '#fcc2d7': 'ピンク', '#b2f2bb': '緑', '#a5d8ff': '水色', '#ffd8a8': 'オレンジ',
 };
 
+/** The highlighter colours by name. */
+const HIGHLIGHT_COLOR_NAMES: Partial<Record<string, string>> = {
+  '#ffd43b': '黄', '#8ce99a': '緑', '#74c0fc': '青', '#faa2c1': 'ピンク', '#ffc078': 'オレンジ',
+};
+
+/**
+ * Which colours and widths the panel offers: a note's papers, the highlighter's colours and widths, or the
+ * shapes' (and a mix of kinds). Rows marked data-palette show for the palettes they list.
+ */
+type Palette = 'shape' | 'note' | 'highlight';
+
 /** The first element under `root` matching `selector`; it must be there. */
 function child(root: ParentNode, selector: string): HTMLElement {
   const el = root.querySelector(selector);
@@ -66,7 +78,8 @@ export function buildSwatches(editor: Editor): void {
       row.append(btn);
     }
   };
-  fill('.swatches[data-prop="strokeColor"]', STROKE_COLORS, COLOR_NAMES);
+  fill('.swatches[data-prop="strokeColor"][data-palette~="shape"]', STROKE_COLORS, COLOR_NAMES);
+  fill('.swatches[data-prop="strokeColor"][data-palette~="highlight"]', HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_NAMES);
   fill('.swatches[data-prop="backgroundColor"][data-palette="shape"]', BACKGROUND_COLORS, COLOR_NAMES);
   fill('.swatches[data-prop="backgroundColor"][data-palette="note"]', NOTE_COLORS, NOTE_COLOR_NAMES);
   const fonts = child(panel, '[data-prop="fontFamily"]');
@@ -92,6 +105,7 @@ export function installPanel(editor: Editor): void {
     const tool = state.tool;
     if (tool === 'note') return { types: ['note'], style: state.currentNoteStyle };
     if (tool === 'blur') return { types: ['blur'], style: state.currentBlurStyle };
+    if (tool === 'highlight') return { types: ['highlight'], style: state.currentHighlightStyle };
     if (tool !== 'selection' && tool !== 'hand' && tool !== 'eraser' && STYLE_SECTIONS[tool]) {
       return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont, ...state.currentBlockArrowStyle } };
     }
@@ -99,14 +113,17 @@ export function installPanel(editor: Editor): void {
   }
 
   /**
-   * The panel is for notes alone: notes selected and nothing else, or the note tool with nothing
-   * selected. It then shows the paper colours, and what is picked becomes the next note's style;
-   * otherwise (shapes, or notes with shapes) the shapes' colours and next style.
+   * The panel is for notes alone (notes selected and nothing else, or the note tool with nothing selected) or for
+   * highlights alone (likewise). It then shows the paper colours, or the highlighter's colours and widths, and what
+   * is picked becomes the next note's, or the next highlight's, style; otherwise (shapes, or a mix of kinds) the
+   * shapes' colours and next style.
    */
-  function forNotes(): boolean {
+  function palette(): Palette {
     const sel = editor.selected();
-    return sel.length ? sel.every((el) => el.type === 'note') : state.tool === 'note';
+    const only = (type: 'note' | 'highlight') => (sel.length ? sel.every((el) => el.type === type) : state.tool === type);
+    return only('note') ? 'note' : only('highlight') ? 'highlight' : 'shape';
   }
+  const forNotes = (): boolean => palette() === 'note';
 
   function updateUi() {
     for (const btn of allIn(document, '#toolbar button[data-tool]')) {
@@ -127,12 +144,13 @@ export function installPanel(editor: Editor): void {
     for (const section of panel.querySelectorAll('section')) {
       section.hidden = !visible.has(section.dataset.section);
     }
-    const notes = forNotes();
-    for (const row of allIn(panel, '[data-palette]')) row.hidden = (row.dataset.palette === 'note') !== notes;
-    // A heading named differently for notes (the line colour is a note's text colour).
-    for (const h of allIn(panel, 'h3[data-note-label]')) {
+    const shown = palette();
+    for (const row of allIn(panel, '[data-palette]')) row.hidden = !(row.dataset.palette ?? '').split(' ').includes(shown);
+    // A heading named differently for notes (the line colour is a note's text colour) and for highlights.
+    for (const h of allIn(panel, 'h3[data-note-label], h3[data-highlight-label]')) {
       h.dataset.label ??= h.textContent ?? '';
-      h.textContent = (notes && h.dataset.noteLabel) || h.dataset.label;
+      const alt = shown === 'note' ? h.dataset.noteLabel : shown === 'highlight' ? h.dataset.highlightLabel : undefined;
+      h.textContent = alt || h.dataset.label;
     }
     for (const row of allIn(panel, '[data-prop]')) {
       const prop = row.dataset.prop;
@@ -207,19 +225,22 @@ export function installPanel(editor: Editor): void {
     }
     const patch: StylePatch = { [prop]: value };
     // A blur's way or strength: the next blur's. A block arrow's direction: the next block arrow's. Only notes:
-    // the next note's style. Shapes, or notes with shapes: the shapes' next style.
+    // the next note's style; only highlights: the next highlight's. Shapes, or a mix of kinds: the shapes' next style.
     const blurProp = isBlurProp(prop);
     const direction = prop === 'double';
+    const shown = palette();
     if (blurProp) state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...patch }, state.currentBlurStyle);
     else if (direction) state.currentBlockArrowStyle = readBlockArrowStyle({ ...state.currentBlockArrowStyle, ...patch }, state.currentBlockArrowStyle);
-    else if (forNotes()) state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...patch }, state.currentNoteStyle);
+    else if (shown === 'note') state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...patch }, state.currentNoteStyle);
+    else if (shown === 'highlight') state.currentHighlightStyle = readHighlightStyle({ ...state.currentHighlightStyle, ...patch }, state.currentHighlightStyle);
     else state.currentStyle = { ...state.currentStyle, [prop]: value };
     editor.savePrefs();
     if (state.selectedIds.size) {
-      // Notes and blurs take only the fields they have (a note's fill is always solid, a blur is never
-      // see-through; see applyStyleTo); a blur's way and strength go to blurs only, a direction to block arrows only.
+      // Notes, blurs and highlights take only the fields they have (a note's fill is always solid, a blur is never
+      // see-through, a highlight's width is one of its three; see applyStyleTo); a blur's way and strength go to
+      // blurs only, a direction to block arrows only.
       const styled = (el: DrawElement): DrawElement => {
-        if (el.type === 'note' || el.type === 'blur' || direction) return applyStyleTo(el, patch);
+        if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction) return applyStyleTo(el, patch);
         return blurProp ? el : { ...el, [prop]: value };
       };
       editor.setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? styled(el) : el)));
