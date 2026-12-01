@@ -24,6 +24,21 @@ export function highlightWidth(v: unknown, fallback: number = DEFAULT_HIGHLIGHT_
   return best;
 }
 
+/** The shapes' widths a highlight's width becomes on a shape: 8, 16, 28 → 1, 2, 4. */
+const SHAPE_WIDTHS: readonly number[] = Object.freeze([1, 2, 4]);
+
+/**
+ * The shape width for a highlight's width (its style pasted on a shape, or as the shapes' next style):
+ * thin, medium, thick → 1, 2, 4; any other width the nearest of 1, 2, 4 (the thinner on a tie).
+ */
+export function shapeWidthOf(highlight: number): number {
+  const i = HIGHLIGHT_WIDTHS.indexOf(highlight);
+  if (i >= 0) return SHAPE_WIDTHS[i];
+  let best = SHAPE_WIDTHS[0];
+  for (const w of SHAPE_WIDTHS) if (Math.abs(w - highlight) < Math.abs(best - highlight)) best = w;
+  return best;
+}
+
 /**
  * A highlight style from saved, pasted or file fields, checked one by one: a field missing or damaged is the
  * fallback's. The colour is any colour (one of HIGHLIGHT_COLORS or one from the colour picker), as #rrggbb.

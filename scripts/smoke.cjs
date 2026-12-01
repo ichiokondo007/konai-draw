@@ -2408,6 +2408,35 @@ app.whenReady().then(async () => {
     await shiftDrag(wavy(() => true));
     const straight = (await els()).at(-1);
     check('Shift draws a straight highlight from the start to the end', straight.type === 'highlight' && straight.points.length === 2 && straight.x === 300 && straight.y === 585 && JSON.stringify(straight.points) === '[[0,0],[200,0]]', JSON.stringify(straight && straight.points));
+    // A lone straight highlight's frame is its band: pressing in the band off its centre line moves it, and a
+    // handle on the band's edge moves that edge with the pointer.
+    {
+      await key('v');
+      await js(`window.__konaiDebug.select([${JSON.stringify(straight.id)}])`); await sleep(100);
+      const f = await js(`window.__konaiDebug.frameOnScreen()`);
+      check('a lone highlight\'s frame is its band', straight.strokeWidth === 28 && !!f && Math.abs(f.box.height - 28) < 1e-9 && Math.abs(f.box.width - 228) < 1e-9, JSON.stringify(f && f.box));
+      await drag([[400, 591], [410, 600], [420, 611], [440, 631]]);
+      const moved = (await els()).find((e) => e.id === straight.id);
+      check('pressing in the middle of the band and dragging moves the highlight', moved.x === straight.x + 40 && moved.y === straight.y + 40 && JSON.stringify(moved.points) === JSON.stringify(straight.points) && moved.width === straight.width && moved.height === straight.height && moved.strokeWidth === 28, JSON.stringify(moved && [moved.x, moved.y, moved.points, moved.width, moved.height]));
+      await key('z', ['control']); await sleep(150);
+      // A slanted straight highlight: its bottom handle dragged 20 pixels down makes the band 20 taller.
+      await key('m');
+      await shiftDrag([[700, 300, true], [760, 330, true], [900, 360, true]]);
+      const slant = (await els()).at(-1);
+      await key('v');
+      await js(`window.__konaiDebug.select([${JSON.stringify(slant.id)}])`); await sleep(100);
+      const g = await js(`window.__konaiDebug.frameOnScreen()`);
+      const [sx, sy] = g.handles.s;
+      await drag([[sx, sy], [sx, sy + 10], [sx, sy + 20]]);
+      const band = (e) => { const ys = e.points.map((p) => e.y + p[1]); return { top: Math.min(...ys) - e.strokeWidth / 2, bottom: Math.max(...ys) + e.strokeWidth / 2 }; };
+      const grown = (await els()).find((e) => e.id === slant.id);
+      const b0 = band(slant), b1 = band(grown);
+      check('dragging a highlight\'s bottom handle 20 pixels grows its band by 20', slant.type === 'highlight' && slant.points.length === 2 && Math.abs(b1.top - b0.top) < 1e-6 && Math.abs(b1.bottom - b0.bottom - 20) < 1e-6 && grown.strokeWidth === slant.strokeWidth, JSON.stringify([b0, b1, g.box]));
+      await key('z', ['control']); await sleep(150); await key('z', ['control']); await sleep(150);
+      check('undo takes the slanted highlight away again', !(await els()).some((e) => e.id === slant.id));
+      await key('Escape');
+      await key('m');
+    }
     await shiftDrag(wavy((i) => i < 12));
     const freed = (await els()).at(-1);
     check('Shift let go before the end: the drawn shape', freed.id !== straight.id && freed.type === 'highlight' && freed.points.length > 10, String(freed && freed.points.length));
@@ -2435,6 +2464,26 @@ app.whenReady().then(async () => {
     await key('a'); await drag([[100, 700], [200, 620], [dup.x + 100, dup.y]]);
     const arrowEnd = (await els()).at(-1);
     check('an arrow end let go on a highlight connects to nothing', arrowEnd.type === 'arrow' && !arrowEnd.endBinding, JSON.stringify(arrowEnd && arrowEnd.endBinding));
+    // A highlight's style pasted on a rectangle gives it a shape's width (16 → 2), and the shapes' next width is one of 1, 2, 4.
+    {
+      await js(`window.__konaiDebug.select([${JSON.stringify(dup.id)}])`); await sleep(100);
+      await click('[data-palette~="highlight"][data-prop="strokeWidth"] [data-value="16"]'); await sleep(100);
+      const marker = (await els()).find((e) => e.id === dup.id);
+      await key('Escape');
+      await key('r'); await drag([[900, 120], [950, 160], [1000, 200]]);
+      const rect = (await els()).at(-1);
+      await key('Escape');
+      // Right of where the arrow above ends on it.
+      const mid = [Math.round(marker.x + 180), Math.round(marker.y + 3)];
+      await rightClick(...mid); await pick('copyStyle');
+      await rightClick(950, 120); await pick('pasteStyle');
+      const pastedRect = (await els()).find((e) => e.id === rect.id);
+      const next = JSON.parse(await js(`JSON.stringify(window.__konaiDebug.state.currentStyle)`));
+      const saved = JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).currentStyle;
+      check('a highlight\'s style pasted on a rectangle gives it a shape width (16 → 2)', marker.strokeWidth === 16 && rect.type === 'rectangle' && pastedRect.strokeWidth === 2 && pastedRect.strokeColor === marker.strokeColor, JSON.stringify(pastedRect && [pastedRect.strokeWidth, pastedRect.strokeColor, marker.strokeWidth]));
+      check('the shapes\' next width from a highlight\'s style is one of 1, 2, 4, and so is the saved one', [1, 2, 4].includes(next.strokeWidth) && [1, 2, 4].includes(saved && saved.strokeWidth), JSON.stringify([next.strokeWidth, saved && saved.strokeWidth]));
+      await key('Escape');
+    }
     // Saved: the file holds the highlights.
     check('the saved drawing holds the highlights', (await sceneFile()).elements.filter((e) => e.type === 'highlight').length === 5);
     await key('Escape');

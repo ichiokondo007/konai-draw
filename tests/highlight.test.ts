@@ -6,10 +6,10 @@ import {
   straightHighlight,
 } from '../src/core/highlight.ts';
 import { parse, serialize } from '../src/core/scene.ts';
-import { eraserHits, hitTest, elementsInBox, move, resizeRotated, scaleInGroup } from '../src/core/hit.ts';
+import { eraserHits, hitTest, elementsInBox, handlePositions, move, pickHandle, resizeRotated, scaleInGroup } from '../src/core/hit.ts';
 import { bindableAt, isBindable, unbindMissing } from '../src/core/bindings.ts';
-import { applyStyleTo, makeClipboard, pickStyle, placePasted, readClipboard } from '../src/core/clipboard.ts';
-import { outerBounds, rotateElements } from '../src/core/rotate.ts';
+import { applyStyleTo, makeClipboard, pickStyle, placePasted, readClipboard, styleForShapes } from '../src/core/clipboard.ts';
+import { outerBounds, rotateElements, selectionFrame } from '../src/core/rotate.ts';
 import { bringToFront } from '../src/core/order.ts';
 import { withBlursOver, createBlur } from '../src/core/blur.ts';
 import { createElement } from '../src/core/elements.ts';
@@ -203,4 +203,75 @@ test('a highlight is stacked and exported like any element', () => {
   assert.deepEqual(bringToFront([el, rect], new Set([el.id])).map((e) => e.id), ['r', el.id]);
   const blur = { ...createBlur(90, 90, undefined, noRandom), id: 'b', width: 60, height: 30 };
   assert.deepEqual(withBlursOver([el, blur], new Set([el.id]), bounds(el)).map((e) => e.id), [el.id, 'b']);
+});
+
+test('a lone highlight\'s frame is its band: the points\' box reaching half the width out, in its own turned frame', () => {
+  const flat = stroke([[0, 0], [100, 0]], { strokeWidth: 28 });
+  assert.deepEqual(selectionFrame([flat]), { box: { x: 86, y: 86, width: 128, height: 28 }, angle: 0 });
+  const turned = { ...flat, angle: 0.5 };
+  assert.deepEqual(selectionFrame([turned]), { box: { x: 86, y: 86, width: 128, height: 28 }, angle: 0.5 });
+  // Pressing in the band off its centre line moves it; the handles are on the band's edges, reached from outside.
+  const f = selectionFrame([flat]);
+  assert.ok(f);
+  assert.equal(pickHandle(f.box, 150, 104, 8, f.angle, 20), null);
+  assert.equal(pickHandle(f.box, 150, 80, 8, f.angle, 20), 'n');
+  assert.equal(pickHandle(f.box, 150, 120, 8, f.angle, 20), 's');
+  // A slanted one: pressing just under the points' top edge is inside the band, not on a handle.
+  const slant = stroke([[0, 0], [100, 60]], { strokeWidth: 28 });
+  const g = selectionFrame([slant]);
+  assert.ok(g);
+  assert.deepEqual(g.box, { x: 86, y: 86, width: 128, height: 88 });
+  assert.equal(pickHandle(g.box, 150, 105, 8, g.angle, 20), null);
+  // Other elements keep their own box.
+  const rect = { ...createElement('rectangle', 10, 20, {}, noRandom), width: 30, height: 40 };
+  assert.deepEqual(selectionFrame([rect])?.box, { x: 10, y: 20, width: 30, height: 40 });
+});
+
+test('resizing a lone highlight through its band frame moves the band edge by the drag; the width is kept', () => {
+  const flat = stroke([[0, 0], [100, 0]], { strokeWidth: 28 });
+  const wider = resizeRotated(flat, 'e', 20, 0);
+  assert.deepEqual(outerBounds(wider), { x: 86, y: 86, width: 148, height: 28 });
+  assert.equal(wider.strokeWidth, 28);
+  const fromLeft = resizeRotated(flat, 'w', 20, 0);
+  assert.deepEqual(outerBounds(fromLeft), { x: 106, y: 86, width: 108, height: 28 });
+  // Shrunk past its padding, the points' box stops at 1 and the band's far edge stays put.
+  const squeezed = resizeRotated(flat, 'e', -120, 0);
+  assert.equal(outerBounds(squeezed).x, 86);
+  assert.equal(bounds(squeezed).width, 1);
+  // Slanted: the bottom handle dragged 20 down makes the band 20 taller, its top where it was.
+  const slant = stroke([[0, 0], [100, 60]], { strokeWidth: 28 });
+  const taller = resizeRotated(slant, 's', 0, 20);
+  assert.deepEqual(outerBounds(taller), { x: 86, y: 86, width: 128, height: 108 });
+  assert.deepEqual(taller.points, [[0, 0], [100, 80]]);
+  // Turned a quarter: the frame's own bottom handle follows the pointer, the top handle stays on screen.
+  const turned = { ...slant, angle: Math.PI / 2 };
+  const before = selectionFrame([turned]);
+  assert.ok(before);
+  const h0 = handlePositions(before.box, before.angle);
+  const grown = resizeRotated(turned, 's', -20, 0);
+  const after = selectionFrame([grown]);
+  assert.ok(after);
+  const h1 = handlePositions(after.box, after.angle);
+  const near = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-9;
+  assert.ok(near(h1.n, h0.n), JSON.stringify([h0.n, h1.n]));
+  assert.ok(near(h1.s, [h0.s[0] - 20, h0.s[1]]), JSON.stringify([h0.s, h1.s]));
+  assert.equal(grown.strokeWidth, 28);
+});
+
+test('a highlight\'s style on a shape, or as the shapes\' next style, takes a shape width: 8, 16, 28 → 1, 2, 4', () => {
+  const rect = { ...createElement('rectangle', 0, 0, { strokeWidth: 1 }, noRandom), width: 50, height: 50 };
+  const from = (strokeWidth: number) => applyStyleTo(rect, { strokeColor: '#ffd43b', strokeWidth, opacity: 100 }, 'highlight').strokeWidth;
+  assert.deepEqual([from(8), from(16), from(28)], [1, 2, 4]);
+  // Any other width: the nearest of 1, 2 and 4.
+  assert.deepEqual([from(1), from(2), from(3), from(5), from(12)], [1, 2, 2, 4, 4]);
+  // A highlight keeps the highlighter's widths; a shape's style is pasted as it is.
+  const hl = stroke([[0, 0], [40, 10]], { strokeWidth: 8 });
+  assert.equal(applyStyleTo(hl, { strokeWidth: 28 }, 'highlight').strokeWidth, 28);
+  assert.equal(applyStyleTo(rect, { strokeWidth: 4 }, 'rectangle').strokeWidth, 4);
+  assert.equal(applyStyleTo(rect, { strokeWidth: 2 }).strokeWidth, 2);
+  // The shapes' next style.
+  assert.deepEqual(styleForShapes({ strokeColor: '#8ce99a', strokeWidth: 16, opacity: 80 }, 'highlight'), { strokeColor: '#8ce99a', strokeWidth: 2, opacity: 80 });
+  assert.deepEqual(styleForShapes({ strokeColor: '#8ce99a', opacity: 80 }, 'highlight'), { strokeColor: '#8ce99a', opacity: 80 });
+  assert.deepEqual(styleForShapes({ strokeWidth: 4 }, 'ellipse'), { strokeWidth: 4 });
+  assert.deepEqual(styleForShapes({ strokeWidth: 4 }, null), { strokeWidth: 4 });
 });

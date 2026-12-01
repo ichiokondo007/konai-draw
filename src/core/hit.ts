@@ -1,6 +1,6 @@
 // Hit testing, move and resize. Pure functions, no DOM.
 import { bounds, hasPoints } from './elements.ts';
-import { rotatePoint, centerOf, outerBounds, normalizeAngle } from './rotate.ts';
+import { rotatePoint, centerOf, outerBounds, normalizeAngle, framePadding, frameBox } from './rotate.ts';
 import { blockArrowPoints } from './blockArrow.ts';
 import type { Box, DrawElement, Point } from './types.ts';
 
@@ -254,6 +254,20 @@ export function resize<T extends DrawElement>(el: T, handle: Handle, dx: number,
   return fitToBox(el, from, resizeBox(from, handle, dx, dy));
 }
 
+/**
+ * The box inside `frame` that is `r` in from each side; a side shorter than 1 stays 1, kept against the edge
+ * opposite the dragged handle.
+ */
+function unpad(frame: Box, r: number, handle: Handle): Box {
+  const side = (lo: number, len: number, movesLow: boolean): [number, number] => {
+    if (len - 2 * r >= 1) return [lo + r, len - 2 * r];
+    return movesLow ? [lo + len - r - 1, 1] : [lo + r, 1];
+  };
+  const [x, width] = side(frame.x, frame.width, handle.includes('w'));
+  const [y, height] = side(frame.y, frame.height, handle.includes('n'));
+  return { x, y, width, height };
+}
+
 const OPPOSITE: Readonly<Record<Handle, Handle>> = { nw: 'se', n: 's', ne: 'sw', e: 'w', se: 'nw', s: 'n', sw: 'ne', w: 'e' };
 
 /**
@@ -264,7 +278,12 @@ export function resizeRotated<T extends DrawElement>(el: T, handle: Handle, dx: 
   const angle = normalizeAngle(el.angle);
   const b0 = bounds(el);
   const [ldx, ldy] = angle ? rotatePoint([dx, dy], [0, 0], -angle) : [dx, dy];
-  const fitted = fitToBox(el, b0, (keepAspect ? resizeBoxKeepAspect : resizeBox)(b0, handle, ldx, ldy));
+  // A highlight's frame is its band (see frameBox): the frame is resized, then its padding taken off again, so
+  // the band's edge follows the pointer and its width stays.
+  const r = framePadding(el);
+  const frame = frameBox(el);
+  const resized = (keepAspect ? resizeBoxKeepAspect : resizeBox)(frame, handle, ldx, ldy);
+  const fitted = fitToBox(el, b0, r ? unpad(resized, r, handle) : resized);
   if (!angle) return fitted;
   const c0 = centerOf(el);
   const anchor = handlePositions(b0)[OPPOSITE[handle]];

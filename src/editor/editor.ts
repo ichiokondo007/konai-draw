@@ -31,7 +31,7 @@ import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type {
-  AppState, BlockArrowElement, Box, DrawElement, ElementStyle, Files, LinearElement, Point, Size, StylePatch, StyleProp, View,
+  AppState, BlockArrowElement, Box, DrawElement, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View,
 } from '../core/types.ts';
 
 export type { Tool } from '../core/tools.ts';
@@ -125,6 +125,8 @@ export interface EditorState {
   filePath: string | null;
   dirty: boolean;
   copiedStyle: StylePatch | null;
+  /** The type of the element the copied style came from (a highlight's widths become a shape's when pasted). */
+  copiedStyleFrom: ElementType | null;
 }
 
 /** A scene to show: a parsed file, or a new empty one. */
@@ -288,6 +290,7 @@ export function createEditor(): Editor {
     dirty: false,
     /** Style taken by "copy style"; kept for this run only. */
     copiedStyle: null,
+    copiedStyleFrom: null,
   };
   const history = createHistory<DrawElement>([]);
   const images = createImageStore(() => requestDraw());

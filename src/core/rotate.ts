@@ -83,10 +83,25 @@ export function rotateElements<T extends DrawElement>(elements: readonly T[], id
   });
 }
 
-/** The frame drawn round a selection: one element's own turned box, or the box round several. */
+/** How far an element's frame reaches beyond its box: half a highlight's band, nothing for the rest. */
+export function framePadding(el: DrawElement): number {
+  return el.type === 'highlight' ? el.strokeWidth / 2 : 0;
+}
+
+/**
+ * The element's own box as its frame shows it, before turning: a highlight's points' box reaching half its
+ * width out on every side (its whole band), any other element's box.
+ */
+export function frameBox(el: DrawElement): Box {
+  const b = bounds(el);
+  const r = framePadding(el);
+  return r ? { x: b.x - r, y: b.y - r, width: b.width + 2 * r, height: b.height + 2 * r } : b;
+}
+
+/** The frame drawn round a selection: one element's own turned box (a highlight's band), or the box round several. */
 export function selectionFrame(selected: readonly DrawElement[]): { box: Box; angle: number } | null {
   if (!selected.length) return null;
-  if (selected.length === 1) return { box: bounds(selected[0]), angle: normalizeAngle(selected[0].angle) };
+  if (selected.length === 1) return { box: frameBox(selected[0]), angle: normalizeAngle(selected[0].angle) };
   const box = unionOuterBounds(selected);
   if (!box) return null; // not reached: two or more elements always have a box
   return { box, angle: 0 };

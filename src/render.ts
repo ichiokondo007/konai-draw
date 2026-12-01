@@ -1,7 +1,7 @@
 // Canvas rendering with rough.js. Needs a 2D context; no application state.
 import { bounds, LINE_HEIGHT } from './core/elements.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
-import { centerOf, normalizeAngle, rotatePoint } from './core/rotate.ts';
+import { centerOf, frameBox, normalizeAngle, rotatePoint } from './core/rotate.ts';
 import { cssFont, DEFAULT_FONT } from './core/fonts.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
@@ -560,7 +560,7 @@ function drawSelection(
   if (selected.length > 1) {
     ctx.setLineDash([4 * dpr, 4 * dpr]);
     for (const el of selected) {
-      framePath(ctx, bounds(el), normalizeAngle(el.angle), 2 * dpr, scale, toPx);
+      framePath(ctx, frameBox(el), normalizeAngle(el.angle), 2 * dpr, scale, toPx);
       ctx.stroke();
     }
     ctx.setLineDash([]);

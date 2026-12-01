@@ -6,8 +6,8 @@ import { move } from './hit.ts';
 import { parse, isRecord, FILE_TYPE } from './scene.ts';
 import { pruneFiles } from './images.ts';
 import { datedNow } from './wrap.ts';
-import { highlightWidth } from './highlight.ts';
-import type { DrawElement, Files, Point, StyleProp, StylePatch } from './types.ts';
+import { highlightWidth, shapeWidthOf } from './highlight.ts';
+import type { DrawElement, ElementType, Files, Point, StyleProp, StylePatch } from './types.ts';
 
 export const CLIPBOARD_TYPE = 'konai-draw/clipboard';
 const CLIPBOARD_VERSION = 1;
@@ -55,12 +55,24 @@ export function pickStyle(el: DrawElement): StylePatch {
 }
 
 /**
- * The element with those style fields its type shows in the style panel; the same object when nothing changes.
- * A highlight's width is kept to the highlighter's three (the nearest one).
+ * A style copied from an element of type `from` as a shape's style: a highlight's width (8, 16, 28) becomes a
+ * shape's (1, 2, 4; see shapeWidthOf). Any other style is the same object.
  */
-export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch): T {
+export function styleForShapes(style: StylePatch, from: ElementType | null): StylePatch {
+  if (from !== 'highlight' || style.strokeWidth === undefined) return style;
+  return { ...style, strokeWidth: shapeWidthOf(style.strokeWidth) };
+}
+
+/**
+ * The element with those style fields its type shows in the style panel; the same object when nothing changes.
+ * A highlight's width is kept to the highlighter's three (the nearest one); a style copied from a highlight
+ * (`from`) gives any other element a shape's width (see styleForShapes).
+ */
+export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch, from: ElementType | null = null): T {
   const fields: StylePatch = el;
-  const wanted: StylePatch = el.type === 'highlight' && style.strokeWidth !== undefined ? { ...style, strokeWidth: highlightWidth(style.strokeWidth, el.strokeWidth) } : style;
+  const wanted: StylePatch = el.type === 'highlight'
+    ? (style.strokeWidth !== undefined ? { ...style, strokeWidth: highlightWidth(style.strokeWidth, el.strokeWidth) } : style)
+    : styleForShapes(style, from);
   const props = (STYLE_SECTIONS[el.type] ?? []).filter((p) => p in wanted && fields[p] !== wanted[p]);
   if (!props.length) return el;
   const patch: StylePatch = {};
