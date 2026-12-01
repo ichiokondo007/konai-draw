@@ -29,7 +29,7 @@ import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type {
-  AppState, BlockArrowElement, Box, DrawElement, ElementStyle, Files, LinearElement, Point, Size, StylePatch, View,
+  AppState, BlockArrowElement, Box, DrawElement, ElementStyle, Files, LinearElement, Point, Size, StylePatch, StyleProp, View,
 } from '../core/types.ts';
 
 export type { Tool } from '../core/tools.ts';
@@ -112,6 +112,8 @@ export interface EditorState {
   libraryOpen: boolean;
   /** The size of the drawer's cards, 70–200px. Saved in the preferences. */
   libraryCardSize: number;
+  /** The colour picker's recent colours, newest first (see core/color.ts). Saved in the preferences. */
+  recentColors: string[];
   filePath: string | null;
   dirty: boolean;
   copiedStyle: StylePatch | null;
@@ -122,6 +124,9 @@ export type SceneData = { elements: DrawElement[]; appState: AppState; files?: F
 
 /** One of the order functions (bring to front, ...). */
 export type Reorder = (elements: readonly DrawElement[], ids: ReadonlySet<string>) => DrawElement[];
+
+/** The two colour fields the colour picker sets. */
+export type ColorProp = 'strokeColor' | 'backgroundColor';
 
 /**
  * The shared editor. Fields that change (`action`, `editing`, ...) are read and written on this object,
@@ -185,6 +190,13 @@ export interface Editor {
   // Registered by the modules that own them.
   /** panel.ts */
   updateUi(): void;
+  /**
+   * Set a style field as a press on the style panel does: on the selection (one undo step) and as the next
+   * style (shapes, notes and blurs each keep their own).
+   */
+  applyStyle(prop: StyleProp, value: string | number | boolean): void;
+  /** The colour the style panel shows for `prop`, and whether the panel is for notes alone; null while it is hidden. */
+  panelColor(prop: ColorProp): { color: string; notes: boolean } | null;
   /** text.ts */
   startEditing(target: EditTarget): void;
   finishEditing(): void;
@@ -259,6 +271,7 @@ export function createEditor(): Editor {
     lastShape: DEFAULT_SHAPE,
     libraryOpen: false,
     libraryCardSize: DEFAULT_CARD_SIZE,
+    recentColors: [],
     filePath: null,
     dirty: false,
     /** Style taken by "copy style"; kept for this run only. */
@@ -440,6 +453,7 @@ export function createEditor(): Editor {
     currentStyle: state.currentStyle, currentFont: state.currentFont, currentNoteStyle: state.currentNoteStyle,
     currentBlurStyle: state.currentBlurStyle, currentBlockArrowStyle: state.currentBlockArrowStyle, toolLocked: state.toolLocked,
     lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
+    recentColors: state.recentColors,
   });
 
   const editor: Editor = {
@@ -452,6 +466,8 @@ export function createEditor(): Editor {
     selected, selectedLine, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
     sceneText, commit, afterChange, setElements, select, setTool, toggleToolLock, savePrefs,
     updateUi: notInstalled('updateUi'),
+    applyStyle: notInstalled('applyStyle'),
+    panelColor: notInstalled('panelColor'),
     startEditing: notInstalled('startEditing'),
     finishEditing: notInstalled('finishEditing'),
     loadTextFonts: notInstalled('loadTextFonts'),

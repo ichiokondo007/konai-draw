@@ -120,11 +120,15 @@ test('readNoteStyle: a saved style is taken field by field; anything damaged is 
   assert.deepEqual(DEFAULT_NOTE_STYLE, { strokeColor: '#1e1e1e', backgroundColor: '#ffd43b', fontFamily: DEFAULT_FONT, roughness: 1, rounded: true, opacity: 100 });
   const good = { strokeColor: '#e03131', backgroundColor: '#a5d8ff', fontFamily: 'yomogi', roughness: 2, rounded: false, opacity: 40 };
   assert.deepEqual(readNoteStyle(good), good);
-  for (const raw of [null, 'x', 42, [], { strokeColor: 3, backgroundColor: '#ffc9c9', fontFamily: 'nope', roughness: 5, rounded: 'yes', opacity: 101 }]) {
+  for (const raw of [null, 'x', 42, [], { strokeColor: 3, backgroundColor: '#ffc9c', fontFamily: 'nope', roughness: 5, rounded: 'yes', opacity: 101 }]) {
     assert.deepEqual(readNoteStyle(raw), DEFAULT_NOTE_STYLE, JSON.stringify(raw));
   }
-  // The paper is one of the five; a shape colour or no background never becomes the next paper.
+  // The paper is any colour (a custom one from the colour picker too), normalised; no background never becomes the next paper.
   assert.equal(readNoteStyle({ backgroundColor: 'transparent' }).backgroundColor, '#ffd43b');
+  assert.equal(readNoteStyle({ backgroundColor: '#ffc9c9' }).backgroundColor, '#ffc9c9');
+  assert.equal(readNoteStyle({ backgroundColor: '#5C940D' }).backgroundColor, '#5c940d');
+  assert.equal(readNoteStyle({ backgroundColor: 'abc' }).backgroundColor, '#aabbcc');
+  for (const bad of ['', 'red', '#12345g', 'none']) assert.equal(readNoteStyle({ backgroundColor: bad }).backgroundColor, '#ffd43b', bad);
   assert.equal(readNoteStyle({ opacity: -1 }).opacity, 100);
   // Extra fields are dropped.
   assert.deepEqual(Object.keys(readNoteStyle({ ...good, fillStyle: 'hachure', strokeWidth: 4 })).sort(), Object.keys(good).sort());

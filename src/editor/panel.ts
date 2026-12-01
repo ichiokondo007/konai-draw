@@ -10,7 +10,7 @@ import { isShapeTool } from '../core/tools.ts';
 import type { ShapeTool } from '../core/tools.ts';
 import type { DrawElement, ElementStyle, ElementType, StyleProp, StylePatch } from '../core/types.ts';
 import { $ } from './editor.ts';
-import type { Editor } from './editor.ts';
+import type { ColorProp, Editor } from './editor.ts';
 
 export const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
 const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || STYLE_KEYS.some((k) => k === v);
@@ -142,6 +142,21 @@ export function installPanel(editor: Editor): void {
       }
     }
     $<HTMLInputElement>('opacity').value = String(context.style.opacity);
+    // The current-colour buttons show the colour the panel shows.
+    for (const btn of allIn(panel, 'button[data-picker]')) {
+      const prop = btn.dataset.picker;
+      const color = prop === 'strokeColor' || prop === 'backgroundColor' ? String(context.style[prop]) : '';
+      const chip = child(btn, '.cp-chip');
+      chip.classList.toggle('none', color === 'transparent');
+      chip.style.background = color === 'transparent' ? '' : color;
+    }
+  }
+
+  /** The colour the panel shows for `prop`, and whether it is for notes alone; null while the panel is hidden. */
+  function panelColor(prop: ColorProp): { color: string; notes: boolean } | null {
+    const context = styleContext();
+    if (!context) return null;
+    return { color: String(context.style[prop]), notes: forNotes() };
   }
 
   /** The shapes button: pressed while a shape is the tool, showing the last shape picked, named in its tip. */
@@ -215,6 +230,8 @@ export function installPanel(editor: Editor): void {
   }
 
   editor.updateUi = updateUi;
+  editor.applyStyle = (prop, value) => applyStyle(prop, value);
+  editor.panelColor = panelColor;
 
   panel.addEventListener('click', (e) => {
     const btn = e.target instanceof Element ? e.target.closest('button[data-value]') : null;

@@ -45,10 +45,12 @@
 </div>
 
 <aside id="style-panel" class="island" aria-label="スタイル" hidden>
-  <section data-section="strokeColor"><h3 data-note-label="文字の色">線の色</h3><div class="row swatches" data-prop="strokeColor"></div></section>
+  <section data-section="strokeColor"><h3 data-note-label="文字の色">線の色</h3><div class="color-row"><div class="row swatches" data-prop="strokeColor"></div>
+    <span class="sep"></span><button type="button" class="current-color" data-picker="strokeColor" data-tip="色を選ぶ" aria-label="色を選ぶ" aria-haspopup="dialog" aria-expanded="false"><span class="cp-chip"></span></button></div></section>
   <section data-section="fontFamily"><h3>フォント</h3><div class="row fonts" data-prop="fontFamily"></div></section>
-  <section data-section="backgroundColor"><h3>背景</h3><div class="row swatches" data-prop="backgroundColor" data-palette="shape"></div>
-    <div class="row swatches" data-prop="backgroundColor" data-palette="note" hidden></div></section>
+  <section data-section="backgroundColor"><h3>背景</h3><div class="color-row"><div class="row swatches" data-prop="backgroundColor" data-palette="shape"></div>
+    <div class="row swatches" data-prop="backgroundColor" data-palette="note" hidden></div>
+    <span class="sep"></span><button type="button" class="current-color" data-picker="backgroundColor" data-tip="色を選ぶ" aria-label="色を選ぶ" aria-haspopup="dialog" aria-expanded="false"><span class="cp-chip"></span></button></div></section>
   <section data-section="fillStyle"><h3>塗り方</h3><div class="row" data-prop="fillStyle">
     <button data-value="hachure">斜線</button><button data-value="cross-hatch">網掛け</button><button data-value="solid">ベタ</button></div></section>
   <section data-section="strokeWidth"><h3>線の太さ</h3><div class="row" data-prop="strokeWidth" data-type="number">
@@ -108,6 +110,18 @@
 <div id="context-menu" class="island menu" role="menu" aria-label="編集メニュー" tabindex="-1" hidden></div>
 <div id="more-menu" class="island menu" role="menu" aria-label="その他のメニュー" tabindex="-1" hidden></div>
 <div id="shape-menu" class="island menu" role="menu" aria-label="図形" tabindex="-1" hidden></div>
+
+<div id="color-picker" class="island" role="dialog" aria-label="色" tabindex="-1" hidden>
+  <div class="cp-grid" role="group" aria-label="色の一覧"></div>
+  <h4>濃淡</h4>
+  <div class="cp-shades" role="group" aria-label="濃淡"></div>
+  <h4><label for="color-hex">16進コード</label></h4>
+  <input id="color-hex" type="text" spellcheck="false" autocomplete="off" maxlength="9" placeholder="#rrggbb">
+  <h4>最近使った色</h4>
+  <div class="cp-recent" role="group" aria-label="最近使った色"></div>
+  <button type="button" id="color-eyedropper" data-tip="キャンバスの色を拾う — Esc でやめる"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 5.5l4 4M17 3.5a2.1 2.1 0 0 1 3 3l-2.5 2.5-3-3zM14.5 6.5L5 16v3h3l9.5-9.5"/></svg><span>スポイト</span></button>
+</div>
+<div id="eyedropper-label" aria-hidden="true" hidden><span class="cp-chip"></span><span class="cp-hex"></span></div>
 
 <div id="hint" aria-hidden="true">ツールを選んで、ドラッグして描きます</div>
 <div id="toast" role="status" aria-live="polite" hidden></div>

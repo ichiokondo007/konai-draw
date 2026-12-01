@@ -1,6 +1,7 @@
 // Wrapping text to a width, and the sticky note built on it. Pure, no DOM: measuring is passed in.
 import { DEFAULT_FONT_SIZE, DEFAULT_STYLE, LINE_HEIGHT, newElement } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
+import { normalizeHex } from './color.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
 import { centerOf, normalizeAngle, rotatePoint } from './rotate.ts';
 import type { DrawElement, ElementStyle, NoteElement, Point, StylePatch } from './types.ts';
@@ -265,14 +266,15 @@ const isFields = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 
 /**
  * A next-note style from saved or pasted fields, checked one by one: a field missing or damaged is
- * the fallback's. The paper is one of NOTE_COLORS, so a shape colour (or none) never becomes it.
+ * the fallback's. The paper is any colour (one of NOTE_COLORS or one from the colour picker), as #rrggbb;
+ * no background ('transparent') never becomes it.
  */
 export function readNoteStyle(raw: unknown, fallback: Readonly<NoteStyle> = DEFAULT_NOTE_STYLE): NoteStyle {
   const r = isFields(raw) ? raw : {};
   const { strokeColor, backgroundColor, fontFamily, roughness, rounded, opacity } = r;
   return {
     strokeColor: typeof strokeColor === 'string' && strokeColor !== '' ? strokeColor : fallback.strokeColor,
-    backgroundColor: typeof backgroundColor === 'string' && NOTE_COLORS.includes(backgroundColor) ? backgroundColor : fallback.backgroundColor,
+    backgroundColor: (typeof backgroundColor === 'string' ? normalizeHex(backgroundColor) : null) ?? fallback.backgroundColor,
     fontFamily: isFontId(fontFamily) ? fontFamily : fallback.fontFamily,
     roughness: roughness === 0 || roughness === 1 || roughness === 2 ? roughness : fallback.roughness,
     rounded: typeof rounded === 'boolean' ? rounded : fallback.rounded,
