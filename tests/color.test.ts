@@ -106,3 +106,29 @@ test('readRecentColors keeps only good saved colours', () => {
   assert.deepEqual(readRecentColors({ recentColors: [1, null, 'red', '#1971c2', '#123456', '#123456', 'transparent', {}, '#111111', '#222222', '#333333', '#444444', '#555555'] }),
     ['#123456', '#111111', '#222222', '#333333', '#444444']);
 });
+
+test('normalizeHex takes full-width input (Japanese IME) as typed in half width', () => {
+  assert.equal(normalizeHex('ＦＦ００００'), '#ff0000');
+  assert.equal(normalizeHex('＃ｆｆ０'), '#ffff00');
+  assert.equal(normalizeHex('　＃１９７１ｃ２　'), '#1971c2');
+  assert.equal(normalizeHex('＃ｇｇｇ'), null);
+});
+
+test('shades of a near-white or near-black colour are neutral greys, not vivid tints', () => {
+  for (const c of ['#fefffe', '#010000']) {
+    const list = shades(c);
+    assert.equal(list[2], c);
+    for (const i of [0, 1, 3, 4]) {
+      const shade = list[i];
+      const [r, g, b] = [1, 3, 5].map((k) => shade.slice(k, k + 2));
+      assert.ok(r === g && g === b, `${c} → ${shade}`);
+    }
+  }
+  // A greyish colour is a grey too.
+  for (const shade of shades('#868e96')) if (shade !== '#868e96') assert.equal(hexToHsl(shade).s, 0, shade);
+});
+
+test('shades of a saturated colour keep its hue and saturation', () => {
+  const { h, s } = hexToHsl('#e03131');
+  assert.deepEqual(shades('#e03131'), [90, 75, null, 40, 25].map((l) => (l === null ? '#e03131' : hslToHex({ h, s, l }))));
+});

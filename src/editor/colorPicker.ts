@@ -156,6 +156,8 @@ export function installColorPicker(editor: Editor): void {
       canvas.focus();
     } else if (e.key === 'Enter' && e.target === hex) {
       e.preventDefault();
+      // Enter that ends a Japanese IME's composition only confirms the characters.
+      if (e.isComposing || e.keyCode === 229) return;
       commitHex();
     } else if (e.target !== hex && (e.ctrlKey || e.metaKey || e.key === 'Tab')) {
       // Shortcuts wait until the picker is closed.
@@ -281,6 +283,8 @@ export function installColorPicker(editor: Editor): void {
     target = null;
     follow = null;
     cancelAnimationFrame(followFrame);
+    // A frame cancelled never runs to clear this itself: left set, the next eyedropper would never show its label.
+    followFrame = 0;
     label.hidden = true;
     canvas.classList.remove('eyedropper');
     canvas.style.cursor = toolCursor(state.tool);

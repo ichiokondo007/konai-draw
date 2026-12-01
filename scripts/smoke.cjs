@@ -186,6 +186,22 @@ app.whenReady().then(async () => {
     check('N with nothing selected shows the note panel with the five paper colours', await js(`(() => { const p = document.getElementById('style-panel'), note = p.querySelector('[data-palette=note]'), shape = p.querySelector('[data-palette=shape]'); return !p.hidden && !note.hidden && shape.hidden && note.querySelectorAll('button').length === 5 && p.querySelector('[data-section=fillStyle]').hidden; })()`));
     await click('[data-palette="note"] [data-value="#b2f2bb"]');
     check('a paper colour picked with the note tool is the next note colour, not the next shape colour', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor === '#b2f2bb' && window.__konaiDebug.state.currentStyle.backgroundColor !== '#b2f2bb'`));
+    // A paper colour outside the five, typed in the colour picker, is the next note's paper too (the restore step
+    // checks it came back); a note placed now has it, and undo takes the note away again.
+    await click('[data-picker="backgroundColor"]'); await sleep(150);
+    await js(`(() => { const i = document.getElementById('color-hex'); i.focus(); i.value = '#5C940D'; i.dispatchEvent(new Event('input')); })()`);
+    await key('Enter'); await sleep(150);
+    await key('Escape');
+    check('a custom paper colour picked with the note tool is the next note colour', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor === '#5c940d' && window.__konaiDebug.state.currentStyle.backgroundColor !== '#5c940d'`), await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`));
+    {
+      const n0 = (await els()).length;
+      await clickAt(700, 480); await sleep(200);
+      await key('Escape');
+      const placed = (await els()).at(-1);
+      check('the next note placed has the custom paper colour', (await els()).length === n0 + 1 && placed.type === 'note' && placed.backgroundColor === '#5c940d', JSON.stringify(placed && [placed.type, placed.backgroundColor]));
+      await js(`document.getElementById('canvas').focus()`); await key('z', ['control']); await sleep(150);
+      check('undo takes the custom-paper note away', (await els()).length === n0);
+    }
     await key('Escape');
     // The blur tool: its panel has only the way and the strength; the pick is the next blur and is saved.
     await key('b');
@@ -247,7 +263,7 @@ app.whenReady().then(async () => {
   check('Q turns the lock off and saves it', await js(`window.__konaiDebug.state.toolLocked === false`) && prefsFile().toolLocked === false);
   check('the next blur style is remembered after a restart', await js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`) === '{"mode":"mosaic","strength":"strong"}' && prefsFile().currentBlurStyle?.mode === 'mosaic' && prefsFile().currentBlurStyle?.strength === 'strong');
   check('the shapes button shows the last shape after a restart', await js(`(() => { const s = window.__konaiDebug.state; const shown = [...document.querySelectorAll('#shape-button svg[data-shape]')].filter((v) => getComputedStyle(v).display !== 'none').map((v) => v.dataset.shape); return s.lastShape === 'blockArrow' && shown.join() === 'blockArrow'; })()`) && prefsFile().lastShape === 'blockArrow');
-  check('the next note colour is remembered after a restart', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`) === '#b2f2bb' && prefsFile().currentNoteStyle?.backgroundColor === '#b2f2bb');
+  check('the next note colour (a custom one) is remembered after a restart', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`) === '#5c940d' && prefsFile().currentNoteStyle?.backgroundColor === '#5c940d', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`));
   // The library drawer was left open: it is open again, then Ctrl+L closes it (saved) for the checks that follow.
   check('the library drawer is open again after a restart', await js(`!document.getElementById('library').hidden && window.__konaiDebug.state.libraryOpen === true && document.getElementById('library-button').getAttribute('aria-pressed') === 'true'`));
   await key('l', ['control']); await sleep(300);
@@ -2138,6 +2154,16 @@ app.whenReady().then(async () => {
     check('a recent colour applies', (await R()).strokeColor === recent0 && recent0 === '#334455', recent0);
     await undoOnce();
     check('undo takes a recent colour back in one step', (await R()).strokeColor === before);
+    // Japanese input: Enter while composing does not take the code; a full-width code is taken as half width.
+    await click('[data-picker="strokeColor"]'); await sleep(150);
+    await setHex('＃ｆｆ０');
+    await js(`document.getElementById('color-hex').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true, cancelable: true }))`); await sleep(100);
+    await js(`document.getElementById('color-hex').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', keyCode: 229, bubbles: true, cancelable: true }))`); await sleep(100);
+    check('Enter while the IME is composing does not take the code', (await R()).strokeColor === before && !(await js(`document.getElementById('color-picker').hidden`)) && await js(`document.getElementById('color-hex').getAttribute('aria-invalid')`) === null);
+    await key('Enter'); await sleep(150);
+    check('a full-width code (＃ｆｆ０) applies as #ffff00', (await R()).strokeColor === '#ffff00', (await R()).strokeColor);
+    await undoOnce();
+    check('undo takes the full-width code back', (await R()).strokeColor === before);
 
     // The eyedropper: the colour of the picture under the pointer, never the selection's frame or handles.
     const startDropper = async (prop) => { await click(`[data-picker="${prop}"]`); await sleep(150); await click('#color-eyedropper'); await sleep(150); };
@@ -2175,6 +2201,18 @@ app.whenReady().then(async () => {
     mouse('mouseMove', ...green); await sleep(100);
     await key('Escape');
     check('Esc stops the eyedropper and changes nothing', !(await dropperOn()) && (await R()).strokeColor === before && await steps() === n3 && await js(`document.getElementById('eyedropper-label').hidden`));
+    // A move and Esc in the same frame: the next eyedropper still shows its label.
+    await startDropper('strokeColor');
+    await js(`(() => { const c = document.getElementById('canvas'); c.dispatchEvent(new PointerEvent('pointermove', { clientX: ${green[0]}, clientY: ${green[1]}, bubbles: true })); c.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); })()`);
+    await sleep(100);
+    check('a move then Esc in one frame stops the eyedropper', !(await dropperOn()));
+    await startDropper('strokeColor');
+    mouse('mouseMove', green[0] + 5, green[1]); await sleep(150);
+    {
+      const l = await js(`(() => { const l = document.getElementById('eyedropper-label'); return { hidden: l.hidden, text: l.textContent.trim() }; })()`);
+      check('after that the next eyedropper still shows the colour under the pointer', !l.hidden && l.text === '#2b8a3e', JSON.stringify(l));
+    }
+    await key('Escape');
     await startDropper('strokeColor');
     wc.sendInputEvent({ type: 'mouseDown', x: green[0], y: green[1], button: 'right', clickCount: 1 });
     wc.sendInputEvent({ type: 'mouseUp', x: green[0], y: green[1], button: 'right', clickCount: 1 });

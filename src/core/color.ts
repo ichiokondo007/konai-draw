@@ -22,9 +22,12 @@ export const RECENT_LIMIT = 5;
 /** The palette a picker shows: a line colour (or a note's paper) is never transparent. */
 export const paletteFor = (noTransparent: boolean): readonly PaletteColor[] => (noTransparent ? PALETTE.filter((c) => c.color !== 'transparent') : PALETTE);
 
-/** A hex code typed by the user — #rgb or #rrggbb, the # optional, any case — as #rrggbb in lower case; null when it is not one. */
+/**
+ * A hex code typed by the user — #rgb or #rrggbb, the # optional, any case, full-width too (as a Japanese IME
+ * types it: ＃ｆｆ０) — as #rrggbb in lower case; null when it is not one.
+ */
 export function normalizeHex(input: string): string | null {
-  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(input.trim());
+  const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(input.normalize('NFKC').trim());
   if (!m) return null;
   const digits = m[1].toLowerCase();
   return `#${digits.length === 3 ? [...digits].map((d) => d + d).join('') : digits}`;
@@ -82,17 +85,25 @@ export function isGreyFamily(color: string): boolean {
   return !hex || hexToHsl(hex).s <= GREY_SATURATION;
 }
 
+/** Spread of the channels (max − min, 0–1) up to which a colour counts as neutral: near white or black, HSL saturation is meaningless. */
+const NEUTRAL_SPREAD = 0.06;
+
 /** The lightness of the shades; the middle one is the colour itself. */
 const SHADE_LIGHTNESS: readonly (number | null)[] = [90, 75, null, 40, 25];
 
 /**
  * Five shades of `color`: its hue and saturation at L 90%, 75%, its own, 40% and 25%. Transparent (or anything
- * that is not a colour) is taken as white, so its shades are greys; greys keep their faint tint and stay greys.
+ * that is not a colour) is taken as white. The greys, and colours so near white or black that their channels
+ * hardly differ (#fefffe, #010000), give neutral greys: their HSL saturation would make the shades vivid.
  */
 export function shades(color: string): string[] {
   const hex = normalizeHex(color) ?? '#ffffff';
   const hsl = hexToHsl(hex);
-  return SHADE_LIGHTNESS.map((l) => (l === null ? hex : hslToHex({ ...hsl, l })));
+  const n = Number.parseInt(hex.slice(1), 16);
+  const channels = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const spread = (Math.max(...channels) - Math.min(...channels)) / 255;
+  const s = spread <= NEUTRAL_SPREAD || isGreyFamily(hex) ? 0 : hsl.s;
+  return SHADE_LIGHTNESS.map((l) => (l === null ? hex : hslToHex({ ...hsl, s, l })));
 }
 
 /** The recent colours with `color` put first: only a colour outside the palette, no duplicates, RECENT_LIMIT at most. */
