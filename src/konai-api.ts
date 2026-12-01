@@ -49,6 +49,8 @@ export interface SavedPrefs {
   libraryOpen: boolean;
   /** The drawer's card size (see EditorState.libraryCardSize). */
   libraryCardSize: number;
+  /** The colour picker's recent colours (see EditorState.recentColors). */
+  recentColors: string[];
 }
 
 /**

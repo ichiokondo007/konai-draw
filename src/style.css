@@ -167,6 +167,65 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 }
 #opacity { width: 100%; accent-color: var(--accent); }
 
+/* The colour rows: the swatches, a divider, then the current colour, which opens the colour picker. */
+#style-panel .color-row { display: flex; align-items: center; gap: 3px; }
+#style-panel .color-row .swatches { gap: 3px; flex-wrap: nowrap; }
+#style-panel .swatches button { flex-basis: 26px; width: 26px; }
+#style-panel .color-row .sep { margin: 4px 2px; }
+.current-color { flex: none; width: 26px; height: 30px; padding: 0; display: grid; place-items: center; }
+.current-color[aria-expanded="true"] { box-shadow: inset 0 0 0 1px var(--accent); }
+.cp-chip { display: block; width: 18px; height: 18px; border-radius: 5px; border: 1px solid rgba(0, 0, 0, 0.18); }
+.current-color .cp-chip { width: 20px; height: 26px; }
+.cp-chip.none, #color-picker button.none {
+  background-image: linear-gradient(45deg, #d5d8dc 25%, transparent 25%, transparent 75%, #d5d8dc 75%),
+    linear-gradient(45deg, #d5d8dc 25%, transparent 25%, transparent 75%, #d5d8dc 75%);
+  background-size: 10px 10px;
+  background-position: 0 0, 5px 5px;
+  background-color: #fff;
+}
+
+/* The colour picker: beside the style panel, like the menus (src/editor/colorPicker.ts). */
+#color-picker {
+  z-index: 10;
+  width: 176px;
+  padding: 10px;
+  outline: none;
+}
+#color-picker[hidden] { display: none; }
+#color-picker h4 { margin: 8px 0 4px; font-size: 11px; font-weight: 500; color: var(--muted); }
+#color-picker .cp-grid, #color-picker .cp-shades, #color-picker .cp-recent { display: grid; grid-template-columns: repeat(5, 26px); gap: 5px; }
+#color-picker .cp-grid button, #color-picker .cp-shades button, #color-picker .cp-recent button {
+  width: 26px; height: 26px; padding: 0; border: 1px solid rgba(0, 0, 0, 0.15);
+}
+#color-picker [data-color][aria-pressed="true"] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
+#color-picker .cp-empty { grid-column: 1 / -1; font-size: 11px; color: var(--muted); line-height: 26px; }
+#color-hex {
+  width: 100%; height: 28px; padding: 0 8px;
+  border: 1px solid var(--line); border-radius: 7px;
+  font: 13px ui-monospace, monospace; color: var(--ink);
+  user-select: text;
+}
+#color-hex[aria-invalid="true"] { border-color: #e03131; background: #fff5f5; color: #c92a2a; outline-color: #e03131; }
+#color-eyedropper { display: flex; align-items: center; gap: 6px; width: 100%; height: 30px; margin-top: 10px; padding: 0 8px; background: var(--hover); }
+#color-eyedropper:hover { background: var(--line); }
+
+/* The colour under the eyedropper, following the pointer. */
+#eyedropper-label {
+  position: fixed;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 4px;
+  border-radius: 6px;
+  background: #fff;
+  color: #1e1e1e;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  font: 12px ui-monospace, monospace;
+  pointer-events: none;
+}
+#eyedropper-label[hidden] { display: none; }
+
 /* Footer */
 #footer {
   left: 14px;

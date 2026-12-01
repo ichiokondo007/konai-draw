@@ -116,6 +116,7 @@ flowchart LR
 | UI | `src/editor/keyboard.ts` | `out/app.js` に含む | キー操作（ショートカット、ツールのキー、スペースでのパン、矢印キー） |
 | UI | `src/editor/tooltips.ts` | `out/app.js` に含む | ページ内のツールチップ |
 | UI | `src/editor/library.ts` | `out/app.js` に含む | 素材ライブラリのドロワー（フォルダ変更・更新・パンくず・検索・タグ・大きさ・件数・カード・遅延読み込みのサムネイル）、クリック・ドラッグでの配置、「説明とタグを編集…」、`Ctrl+L` と「素材」ボタン、開いている間のツールバーの寄せ |
+| UI | `src/editor/colorPicker.ts` | `out/app.js` に含む | 色の画面（今の色のボタンから開く。15色・濃淡・16進コード・最近使った色）とスポイト（画面の飾り無しで描き直した色を拾う）。色の適用は `editor.applyStyle`（`panel.ts` が登録）を通す |
 | UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・楕円・ブロック矢印）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー（「…」メニュー・図形の一覧も同じ部品。項目には絵を付けられる） |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
@@ -140,6 +141,7 @@ flowchart LR
 | コア | `src/core/cursors.ts` | `out/app.js` に含む | ツールごとのキャンバスのカーソル |
 | コア | `src/core/library.ts` | `out/app.js`・`out/main.cjs` に含む | 素材ライブラリの純粋ロジック（`konai-library.json` の検査・項目の更新・書き出し、相対パスの検査、絞り込み、タグの一覧）と、ドロワーの補助（幅、カードの大きさ、設定の検査 `readLibraryPrefs`、パンくず、見えている範囲 `canvasArea`、ツールチップ、エラーの文言）。何も import しない（メインプロセスも DOM なしで使う） |
 | コア | `src/core/tooltip.ts` | `out/app.js` に含む | ページ内ツールチップの置き場所 |
+| コア | `src/core/color.ts` | `out/app.js` に含む | 色の画面の純粋ロジック（15色 `PALETTE`、16進コードの検査と正規化 `normalizeHex`、HSL との変換、濃淡 `shades`、最近使った色の更新 `addRecent` と設定の検査 `readRecentColors`） |
 | 画面 | `src/index.html`、`src/style.css` | —（そのまま） | ツールバー、スタイルパネル、キャンバス。`index.html` は `../out/app.js` を読む |
 | ビルド | `scripts/build.mjs` | — | esbuild で `out/` の3つを作る |
 
@@ -147,7 +149,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  app[app.ts] --> mods[editor/panel・text・pointer・commands・files・images・contextMenu・moreMenu・shapeMenu・library・keyboard・tooltips]
+  app[app.ts] --> mods[editor/panel・text・pointer・commands・files・images・contextMenu・moreMenu・shapeMenu・library・colorPicker・keyboard・tooltips]
   app --> ed[editor/editor.ts]
   mods --> ed
   mods --> render[render.ts]
@@ -234,6 +236,7 @@ flowchart TD
 | `currentBlockArrowStyle` | 次に描くブロック矢印の向き（`double`）。色や線は `currentStyle` を使う。設定に保存する（読むときは `readBlockArrowStyle` で検査） |
 | `libraryOpen` | 素材ライブラリのドロワーが開いているか。設定に保存する（読むときは `readLibraryPrefs` で検査） |
 | `libraryCardSize` | ドロワーのカードの大きさ（70〜200px）。設定に保存する（`clampCardSize` で範囲に収める） |
+| `recentColors` | 色の画面の最近使った色（新しい順、5つまで、15色以外）。設定に保存する（読むときは `readRecentColors` で検査し、壊れた値・重複・15色は捨てる） |
 | `lastShape` | 図形ボタンに出す・押すと選ぶ図形（直前に選んだ図形）。`setTool` で図形を選ぶたびに変わり、設定に保存する（読むときは `readLastShape` で検査、だめなら四角） |
 | `filePath` | 開いているファイルのパス |
 | `dirty` | 保存していない変更があるか |
@@ -385,7 +388,15 @@ sequenceDiagram
 - **編集**：カードの右クリック →「説明とタグを編集…」（`#library-menu`、`createContextMenu`）→ `#library-editor` の小さな入力画面。`librarySaveMeta(フォルダ, 名前, { description, tags: parseTagText(…) })` が成功したら閉じて読み直し、失敗したら（壊れた JSON など）開いたままトーストで知らせる。入力画面のキーはキャンバスのショートカットに届かない。
 - **エラー**：`no-root`・`broken-meta`・`too-large`・`outside-root`・`not-found` などは `libraryErrorText` の日本語でトーストに出す。フォルダが消えていればルートに戻る。
 
-### 5.9 起動と終了
+### 5.9 色の画面とスポイト
+
+- **今の色のボタン**：`index.html` の `button[data-picker]`（`strokeColor`・`backgroundColor`）。色見本の行（`[data-prop]`）の外にあるので、パネルの見本のクリック処理・押された表示には入らない。見本の色は `panel.ts` の `updateUi` が今のスタイル（選択の先頭、または次のスタイル）から塗る。
+- **色の画面**（`#color-picker`）：スタイルパネルの右、ボタンの高さに出し、ウィンドウの端とドロワー（`editor.visibleSize()`）からはみ出さないように寄せる。外を押すと閉じ（その押下は何もしない。打ちかけのコードは確定する）、Esc は確定せずに閉じる。開いている間のキーはキャンバスのショートカットに届かない。線の色と、付箋だけのときの紙の色には透明を出さない。
+- **適用**：どの選び方も `editor.applyStyle(prop, color)`（パネルの見本と同じ処理。選択に効いて undo 1回分、次のスタイルは図形・付箋・ぼかしで別）を通る。付箋の次の紙の色は今までどおり `readNoteStyle` が5色に限る。15色以外の色は `addRecent` で `recentColors` の先頭に入り、`savePrefs` で保存する。
+- **スポイト**：`canvas` に `eyedropper` クラスと十字カーソルを付け、`window` の capture で `pointerdown`・`pointermove`・`click`・`dblclick`・`contextmenu`・`wheel`・`keydown` を止めて、キャンバスのほかの操作をさせない。キャンバスの左押しでその点の色を拾い、ほかの押下・Esc・右クリックでやめる（右クリックの後に来るメニューも開かない）。
+- **色の拾い方**（`colorAt`）：画面のキャンバスは読まず、押した画素のまわりだけを自前のキャンバスに `drawScene` で描き直して1画素読む。渡すのは背景・dpr・画像だけなので、選択の枠・操作点・端の丸・つながる候補の枠・ぼかしの点線・範囲選択の枠は描かれない（ドロワーなどの DOM はもともとキャンバスに無い）。表示のスクロールを画素の整数分ずらして同じズーム・dpr で描くので、回転・ズーム・スクロールでも画面と同じ画素になる。ぼかしは周りの画素を読むため、描き直す範囲をぼかしの強さ（半径の3倍、重なれば足し算）だけ広げ、画面のキャンバスの端では同じ所で切る。
+
+### 5.10 起動と終了
 
 ```mermaid
 sequenceDiagram
@@ -424,7 +435,7 @@ sequenceDiagram
 | 種類 | 対象 | 方法 |
 |---|---|---|
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
-| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（261 件、`tests/*.test.ts` の22ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
+| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（281 件、`tests/*.test.ts` の24ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke.cjs` を「draw」「restore」の2段階でヘッドレス実行する。描いた内容が自動保存から戻るかなどを確かめる。1段階が 180 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 
