@@ -6,6 +6,7 @@ import { move } from './hit.ts';
 import { parse, isRecord, FILE_TYPE } from './scene.ts';
 import { pruneFiles } from './images.ts';
 import { datedNow } from './wrap.ts';
+import { highlightWidth } from './highlight.ts';
 import type { DrawElement, Files, Point, StyleProp, StylePatch } from './types.ts';
 
 export const CLIPBOARD_TYPE = 'konai-draw/clipboard';
@@ -53,12 +54,16 @@ export function pickStyle(el: DrawElement): StylePatch {
   return style;
 }
 
-/** The element with those style fields its type shows in the style panel; the same object when nothing changes. */
+/**
+ * The element with those style fields its type shows in the style panel; the same object when nothing changes.
+ * A highlight's width is kept to the highlighter's three (the nearest one).
+ */
 export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch): T {
   const fields: StylePatch = el;
-  const props = (STYLE_SECTIONS[el.type] ?? []).filter((p) => p in style && fields[p] !== style[p]);
+  const wanted: StylePatch = el.type === 'highlight' && style.strokeWidth !== undefined ? { ...style, strokeWidth: highlightWidth(style.strokeWidth, el.strokeWidth) } : style;
+  const props = (STYLE_SECTIONS[el.type] ?? []).filter((p) => p in wanted && fields[p] !== wanted[p]);
   if (!props.length) return el;
   const patch: StylePatch = {};
-  for (const p of props) copyProp(patch, style, p);
+  for (const p of props) copyProp(patch, wanted, p);
   return { ...el, ...patch };
 }

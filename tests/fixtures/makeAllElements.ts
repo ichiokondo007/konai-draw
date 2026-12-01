@@ -11,7 +11,8 @@ import { serialize } from '../../src/core/scene.ts';
 import { createNote } from '../../src/core/wrap.ts';
 import { createBlur } from '../../src/core/blur.ts';
 import { createBlockArrow } from '../../src/core/blockArrow.ts';
-import type { AppState, BlockArrowElement, BlurElement, Files, FreedrawElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import { createHighlight } from '../../src/core/highlight.ts';
+import type { AppState, BlockArrowElement, BlurElement, Files, FreedrawElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -50,6 +51,10 @@ export interface FullElements {
   blur: Required<BlurElement>;
   /** Two heads, turned to point down, not the default head or shaft. */
   blockArrow: Required<BlockArrowElement>;
+  /** A thick yellow band behind the first text, drawn after it (multiply keeps the text dark). */
+  highlight: Required<HighlightElement>;
+  /** A thin, turned, see-through underline in a colour from the colour picker. */
+  highlightUnderline: Required<HighlightElement>;
 }
 
 /** createElement draws ids and seeds from this; every element then gets a fixed id and seed anyway. */
@@ -124,6 +129,14 @@ export function fullElements(): FullElements {
     blockArrow: {
       ...createBlockArrow(560, 20, { strokeColor: '#c2255c', backgroundColor: '#fcc2d7', fillStyle: 'solid', strokeWidth: 4, strokeStyle: 'solid', roughness: 2, rounded: false, opacity: 90 }, { double: true }, noRandom),
       id: 'block-arrow-1', seed: 116, width: 160, height: 70, angle: Math.PI / 2, headRatio: 0.4, shaftRatio: 0.6,
+    },
+    highlight: {
+      ...createHighlight(8, 332, { strokeColor: '#ffd43b', strokeWidth: 28, opacity: 100 }, noRandom),
+      id: 'highlight-1', seed: 117, width: 90, height: 2, points: [[0, 0], [30, 1], [60, 2], [90, 0]],
+    },
+    highlightUnderline: {
+      ...createHighlight(160, 358, { strokeColor: '#5c940d', strokeWidth: 8, opacity: 60 }, noRandom),
+      id: 'highlight-2', seed: 118, width: 84, height: 0, points: [[0, 0], [84, 0]], angle: 0.05,
     },
   };
 }

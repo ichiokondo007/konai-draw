@@ -448,6 +448,8 @@ export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: 
     drawImage(ctx, el, images);
   } else if (el.type === 'freedraw') {
     drawFreedraw(ctx, el);
+  } else if (el.type === 'highlight') {
+    // Not drawn yet: the highlighter's drawing comes with its tool.
   } else if (el.type === 'text') {
     drawText(ctx, el);
   } else if (el.type === 'note') {

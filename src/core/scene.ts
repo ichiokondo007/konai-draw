@@ -8,6 +8,7 @@ import { unbindMissing } from './bindings.ts';
 import { NOTE_SIZE } from './wrap.ts';
 import { readBlurStyle } from './blur.ts';
 import { readBlockArrowShape } from './blockArrow.ts';
+import { highlightWidth } from './highlight.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign } from './types.ts';
 
 export const FILE_TYPE = 'konai-draw';
@@ -101,13 +102,15 @@ function cleanElement(raw: unknown): DrawElement | null {
     rounded: typeof raw.rounded === 'boolean' ? raw.rounded : DEFAULT_STYLE.rounded,
     opacity: opacity >= 0 && opacity <= 100 ? opacity : DEFAULT_STYLE.opacity,
   };
-  if (type === 'line' || type === 'arrow' || type === 'freedraw') {
+  if (type === 'line' || type === 'arrow' || type === 'freedraw' || type === 'highlight') {
     const rawPoints = raw.points;
     if (!Array.isArray(rawPoints)) return null;
     const list: readonly unknown[] = rawPoints;
     const points = list.filter(isPointLike).map((p): Point => [p[0], p[1]]);
     if (points.length < 2) return null;
     if (type === 'freedraw') return { ...el, type, points };
+    // A width off the three becomes the nearest of them; a missing or damaged one the default.
+    if (type === 'highlight') return { ...el, type, points, strokeWidth: highlightWidth(raw.strokeWidth) };
     const ends = { startBinding: cleanBinding(raw.startBinding), endBinding: cleanBinding(raw.endBinding) };
     if (type === 'arrow') return { ...el, type, points, endArrowhead: raw.endArrowhead === null ? null : 'arrow', ...ends };
     return { ...el, type, points, ...ends };

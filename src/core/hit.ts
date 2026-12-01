@@ -58,7 +58,9 @@ function isFilled(el: DrawElement) {
 export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6): boolean {
   const [x, y] = unturn(el, px, py);
   const b = bounds(el);
-  if (x < b.x - tolerance || x > b.x + b.width + tolerance || y < b.y - tolerance || y > b.y + b.height + tolerance) {
+  // A highlight's band reaches half its width beyond its points.
+  const reach = tolerance + (el.type === 'highlight' ? el.strokeWidth / 2 : 0);
+  if (x < b.x - reach || x > b.x + b.width + reach || y < b.y - reach || y > b.y + b.height + reach) {
     return false;
   }
   switch (el.type) {
@@ -69,7 +71,8 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6):
       return true;
     case 'line':
     case 'arrow':
-    case 'freedraw': {
+    case 'freedraw':
+    case 'highlight': {
       const pts = el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
       return distToPolyline(x, y, pts, false) <= tolerance + el.strokeWidth / 2;
     }
