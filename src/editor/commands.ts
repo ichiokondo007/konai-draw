@@ -8,6 +8,7 @@ import { pickStyle, applyStyleTo } from '../core/clipboard.ts';
 import { zoomAt, ZOOM_STEP } from '../core/view.ts';
 import { datedNow, fitNote, readNoteStyle } from '../core/wrap.ts';
 import { readBlurStyle } from '../core/blur.ts';
+import { readHighlightStyle } from '../core/highlight.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
 import type { DrawElement } from '../core/types.ts';
 import { $, isTool } from './editor.ts';
@@ -81,7 +82,7 @@ export function installCommands(editor: Editor): void {
 
   /**
    * Give the selection the copied style, as far as each type shows it; it also becomes the next style:
-   * the next note's when only notes are selected, the next blur's when only blurs are, else the shapes'
+   * the next note's when only notes are selected, the next blur's or highlight's when only blurs or highlights are, else the shapes'
    * (see the style panel).
    */
   function pasteStyle() {
@@ -92,6 +93,8 @@ export function installCommands(editor: Editor): void {
       state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...copied }, state.currentNoteStyle);
     } else if (sel.length && sel.every((el) => el.type === 'blur')) {
       state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...copied }, state.currentBlurStyle);
+    } else if (sel.length && sel.every((el) => el.type === 'highlight')) {
+      state.currentHighlightStyle = readHighlightStyle({ ...state.currentHighlightStyle, ...copied }, state.currentHighlightStyle);
     } else {
       // A blur's way and strength are no shape's style; a block arrow's direction is the next block arrow's.
       const { fontFamily, mode: _mode, strength: _strength, double, ...style } = copied;

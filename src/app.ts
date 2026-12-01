@@ -4,6 +4,7 @@ import { isFontId } from './core/fonts.ts';
 import { readLastShape, readToolLocked } from './core/tools.ts';
 import { readNoteStyle } from './core/wrap.ts';
 import { readBlurStyle } from './core/blur.ts';
+import { readHighlightStyle } from './core/highlight.ts';
 import { readLibraryPrefs } from './core/library.ts';
 import { readRecentColors } from './core/color.ts';
 import { blockArrowHandlesAt, readBlockArrowStyle } from './core/blockArrow.ts';
@@ -88,6 +89,7 @@ async function start() {
     state.currentNoteStyle = readNoteStyle(prefs.currentNoteStyle);
     state.currentBlurStyle = readBlurStyle(prefs.currentBlurStyle);
     state.currentBlockArrowStyle = readBlockArrowStyle(prefs.currentBlockArrowStyle);
+    state.currentHighlightStyle = readHighlightStyle(prefs.currentHighlightStyle);
     state.toolLocked = readToolLocked(prefs);
     state.lastShape = readLastShape(prefs);
     ({ libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize } = readLibraryPrefs(prefs));

@@ -9,6 +9,8 @@ import { DEFAULT_NOTE_STYLE } from '../core/wrap.ts';
 import type { NoteStyle } from '../core/wrap.ts';
 import { DEFAULT_BLUR_STYLE } from '../core/blur.ts';
 import type { BlurStyle } from '../core/blur.ts';
+import { DEFAULT_HIGHLIGHT_STYLE, straightHighlight } from '../core/highlight.ts';
+import type { HighlightStyle } from '../core/highlight.ts';
 import { DEFAULT_BLOCK_ARROW_STYLE, blockArrowHandlesAt } from '../core/blockArrow.ts';
 import type { BlockArrowHandle, BlockArrowStyle } from '../core/blockArrow.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
@@ -74,8 +76,12 @@ export interface EditTarget {
 /** The gesture in progress. */
 export type Action =
   | { mode: 'pan'; lastX: number; lastY: number }
-  /** `start`: the shape a line's first point binds to; `candidate`: the one its other end would bind to now. */
-  | { mode: 'draw'; startX: number; startY: number; el: DrawElement; start: string | null; candidate: string | null }
+  /**
+   * `start`: the shape a line's first point binds to; `candidate`: the one its other end would bind to now.
+   * `straight`: Shift is held, so a highlight is one straight segment from its start to the pointer; `el` keeps
+   * the whole trail, so letting go of Shift gives the drawn shape back.
+   */
+  | { mode: 'draw'; startX: number; startY: number; el: DrawElement; start: string | null; candidate: string | null; straight?: boolean }
   /** Dragging one end of the lone selected line or arrow; `candidate` is the shape it binds to if let go now. */
   | { mode: 'endpoint'; id: string; end: End; startX: number; startY: number; originals: DrawElement[]; candidate: string | null; moved: boolean }
   | { mode: 'move'; startX: number; startY: number; originals: DrawElement[]; moved: boolean }
@@ -106,6 +112,8 @@ export interface EditorState {
   currentBlurStyle: BlurStyle;
   /** The next block arrow's direction; kept apart from the other next styles and saved in the preferences. */
   currentBlockArrowStyle: BlockArrowStyle;
+  /** The next highlight's colour, width and opacity; kept apart from the other next styles and saved in the preferences. */
+  currentHighlightStyle: HighlightStyle;
   /** The shape the toolbar's shapes button shows and picks: the last shape picked. Saved in the preferences. */
   lastShape: ShapeTool;
   /** The asset library drawer is open (it covers the right edge of the canvas). Saved in the preferences. */
@@ -192,7 +200,7 @@ export interface Editor {
   updateUi(): void;
   /**
    * Set a style field as a press on the style panel does: on the selection (one undo step) and as the next
-   * style (shapes, notes and blurs each keep their own).
+   * style (shapes, notes, blurs and highlights each keep their own).
    */
   applyStyle(prop: StyleProp, value: string | number | boolean): void;
   /** The colour the style panel shows for `prop`, and whether the panel is for notes alone; null while it is hidden. */
@@ -238,9 +246,12 @@ export interface Editor {
   showLibrary(): void;
 }
 
-/** The element being drawn, a line bound to the shapes its ends are over. */
-export const drawnElement = ({ el, start, candidate }: Extract<Action, { mode: 'draw' }>): DrawElement => (
-  isLinear(el) ? bindEnd(bindEnd(el, 'start', start), 'end', candidate) : el);
+/** The element being drawn: a line bound to the shapes its ends are over, a highlight straight while Shift is held. */
+export function drawnElement({ el, start, candidate, straight }: Extract<Action, { mode: 'draw' }>): DrawElement {
+  if (isLinear(el)) return bindEnd(bindEnd(el, 'start', start), 'end', candidate);
+  if (el.type === 'highlight' && straight) return straightHighlight(el);
+  return el;
+}
 
 /** Stands in for an operation until the module that owns it is installed. */
 const notInstalled = (name: string) => (): never => {
@@ -268,6 +279,7 @@ export function createEditor(): Editor {
     currentNoteStyle: { ...DEFAULT_NOTE_STYLE },
     currentBlurStyle: { ...DEFAULT_BLUR_STYLE },
     currentBlockArrowStyle: { ...DEFAULT_BLOCK_ARROW_STYLE },
+    currentHighlightStyle: { ...DEFAULT_HIGHLIGHT_STYLE },
     lastShape: DEFAULT_SHAPE,
     libraryOpen: false,
     libraryCardSize: DEFAULT_CARD_SIZE,
@@ -451,7 +463,8 @@ export function createEditor(): Editor {
 
   const savePrefs = () => api?.savePrefs({
     currentStyle: state.currentStyle, currentFont: state.currentFont, currentNoteStyle: state.currentNoteStyle,
-    currentBlurStyle: state.currentBlurStyle, currentBlockArrowStyle: state.currentBlockArrowStyle, toolLocked: state.toolLocked,
+    currentBlurStyle: state.currentBlurStyle, currentBlockArrowStyle: state.currentBlockArrowStyle,
+    currentHighlightStyle: state.currentHighlightStyle, toolLocked: state.toolLocked,
     lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
     recentColors: state.recentColors,
   });

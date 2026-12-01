@@ -5,7 +5,7 @@ import { centerOf, normalizeAngle, rotatePoint } from './core/rotate.ts';
 import { cssFont, DEFAULT_FONT } from './core/fonts.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
-import type { BlockArrowElement, BlurElement, Box, DrawElement, FreedrawElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
+import type { BlockArrowElement, BlurElement, Box, DrawElement, FreedrawElement, HighlightElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
 import { blurAmount } from './core/blur.ts';
 import { blockArrowPoints } from './core/blockArrow.ts';
 import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from './core/wrap.ts';
@@ -126,15 +126,9 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | 
   }
 }
 
-function drawFreedraw(ctx: CanvasRenderingContext2D, el: FreedrawElement) {
+/** The path through the points of a pen or highlighter stroke, smoothed: one path, so one stroke() draws it whole. */
+function smoothPath(ctx: CanvasRenderingContext2D, el: FreedrawElement | HighlightElement) {
   const pts = el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
-  ctx.save();
-  ctx.strokeStyle = el.strokeColor;
-  ctx.lineWidth = el.strokeWidth * 1.5;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  if (el.strokeStyle === 'dashed') ctx.setLineDash([8, 8]);
-  if (el.strokeStyle === 'dotted') ctx.setLineDash([1.5, 6]);
   ctx.beginPath();
   ctx.moveTo(pts[0][0], pts[0][1]);
   if (pts.length === 2) {
@@ -149,6 +143,37 @@ function drawFreedraw(ctx: CanvasRenderingContext2D, el: FreedrawElement) {
     const last = pts[pts.length - 1];
     ctx.lineTo(last[0], last[1]);
   }
+}
+
+function drawFreedraw(ctx: CanvasRenderingContext2D, el: FreedrawElement) {
+  ctx.save();
+  ctx.strokeStyle = el.strokeColor;
+  ctx.lineWidth = el.strokeWidth * 1.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (el.strokeStyle === 'dashed') ctx.setLineDash([8, 8]);
+  if (el.strokeStyle === 'dotted') ctx.setLineDash([1.5, 6]);
+  smoothPath(ctx, el);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * A highlighter stroke: one smooth path stroked once, multiplied with what is under it, so dark text under it
+ * stays dark, paper takes its colour, and the stroke is no darker where it crosses itself (two strokes that
+ * overlap do darken, as real ink does). Square ends, round corners, no wobble; the opacity is the globalAlpha
+ * drawElement set. Everything set here is put back by restore, so nothing after it is multiplied.
+ */
+function drawHighlight(ctx: CanvasRenderingContext2D, el: HighlightElement) {
+  if (el.points.length < 2) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.strokeStyle = el.strokeColor;
+  ctx.lineWidth = el.strokeWidth;
+  ctx.lineCap = 'butt';
+  ctx.lineJoin = 'round';
+  ctx.setLineDash([]);
+  smoothPath(ctx, el);
   ctx.stroke();
   ctx.restore();
 }
@@ -449,7 +474,7 @@ export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: 
   } else if (el.type === 'freedraw') {
     drawFreedraw(ctx, el);
   } else if (el.type === 'highlight') {
-    // Not drawn yet: the highlighter's drawing comes with its tool.
+    drawHighlight(ctx, el);
   } else if (el.type === 'text') {
     drawText(ctx, el);
   } else if (el.type === 'note') {

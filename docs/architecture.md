@@ -135,6 +135,7 @@ flowchart LR
 | コア | `src/core/clipboard.ts` | `out/app.js` に含む | コピーした図形のクリップボード用テキスト、スタイルのコピー |
 | コア | `src/core/wrap.ts` | `out/app.js` に含む | 文字を幅で折り返す `wrapText`（測る関数は外から渡す）と、付箋（作成、高さ、日付、置く・大きさを変える・測り直す、複製の日付、次のスタイルの検査） |
 | コア | `src/core/blur.ts` | `out/app.js` に含む | ぼかし（強さの値、作成、クリック判定、次のスタイルの検査 `readBlurStyle`） |
+| コア | `src/core/highlight.ts` | `out/app.js` に含む | 蛍光ペン（5色と3つの太さ、作成、太さを3つに寄せる `highlightWidth`、Shift のまっすぐな線 `straightHighlight`、クリック判定、次のスタイルの検査 `readHighlightStyle`） |
 | コア | `src/core/blockArrow.ts` | `out/app.js` に含む | ブロック矢印（作成、輪郭の頂点、ドラッグからの箱と角度、クリック判定、黄色い操作点の位置とドラッグからの比率、読み込みと次の向きの検査） |
 | コア | `src/core/tools.ts` | `out/app.js` に含む | ツールの一覧、図形ボタンの図形（`SHAPE_TOOLS`）、鍵、直前の図形の検査 `readLastShape` |
 | コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧と CSS のフォント指定 |
@@ -189,13 +190,13 @@ flowchart TD
 
 ### 4.1 要素
 
-要素の型は `rectangle`、`diamond`、`ellipse`、`blockArrow`（ブロック矢印）、`line`、`arrow`、`freedraw`、`text`、`image`、`note`（付箋）、`blur`（ぼかし）の11種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
+要素の型は `rectangle`、`diamond`、`ellipse`、`blockArrow`（ブロック矢印）、`line`、`arrow`、`freedraw`、`highlight`（蛍光ペン）、`text`、`image`、`note`（付箋）、`blur`（ぼかし）の12種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
 
 | 区分 | 主なフィールド |
 |---|---|
 | 共通 | `id`、`type`、`x`、`y`、`width`、`height`、`angle`、`seed` |
 | スタイル | `strokeColor`、`backgroundColor`、`fillStyle`（hachure / cross-hatch / solid）、`strokeWidth`、`strokeStyle`（solid / dashed / dotted）、`roughness`、`rounded`、`opacity` |
-| 線・矢印・ペン | `points`（要素の原点からの相対座標）。矢印は `endArrowhead` も持つ |
+| 線・矢印・ペン・蛍光ペン | `points`（要素の原点からの相対座標）。矢印は `endArrowhead` も持つ。蛍光ペンの `strokeWidth` は 8・16・28 のどれか |
 | 線・矢印のつながり | `startBinding`、`endBinding`（`{ elementId }` か `null`）。最初の点・最後の点がつながっている図形 |
 | 文字 | `text`、`fontSize`、`textAlign`、`fontFamily`（`yusei-magic` / `yomogi` / `zen-kurenaido`） |
 | 画像 | `fileId`（ファイルの `files` のキー） |
@@ -233,6 +234,7 @@ flowchart TD
 | `currentFont` | 次に書く文字のフォント |
 | `currentNoteStyle` | 次に置く付箋のスタイル（文字の色・紙の色・フォント・粗さ・角・透明度）。図形の `currentStyle` とは別に持ち、設定に保存する |
 | `currentBlurStyle` | 次に置くぼかしの `mode` と `strength`。ほかの次のスタイルとは別に持ち、設定に保存する（読むときは `readBlurStyle` で検査） |
+| `currentHighlightStyle` | 次に引く蛍光ペンの色・太さ・透明度。ほかの次のスタイルとは別に持ち、設定に保存する（読むときは `readHighlightStyle` で検査） |
 | `currentBlockArrowStyle` | 次に描くブロック矢印の向き（`double`）。色や線は `currentStyle` を使う。設定に保存する（読むときは `readBlockArrowStyle` で検査） |
 | `libraryOpen` | 素材ライブラリのドロワーが開いているか。設定に保存する（読むときは `readLibraryPrefs` で検査） |
 | `libraryCardSize` | ドロワーのカードの大きさ（70〜200px）。設定に保存する（`clampCardSize` で範囲に収める） |
@@ -405,7 +407,7 @@ sequenceDiagram
   M->>M: メニュー設定、ウィンドウ生成
   M->>A: index.html を読み込む
   A->>M: loadPrefs()
-  A->>A: 設定のスタイルを parse で、付箋・ぼかしのスタイルを readNoteStyle・readBlurStyle で検証してから使う
+  A->>A: 設定のスタイルを parse で、付箋・ぼかし・蛍光ペンのスタイルを readNoteStyle・readBlurStyle・readHighlightStyle で検証してから使う
   A->>M: loadAutosave()
   A->>A: 前回の内容を戻す（中身があれば dirty = true）
   Note over M,A: --- 終了時 ---
@@ -416,6 +418,14 @@ sequenceDiagram
   A->>M: flushed
   M->>M: ウィンドウを閉じる（2 秒で打ち切り）
 ```
+
+### 5.11 蛍光ペン
+
+- データ：`highlight` 要素はペンと同じ `points` を持つ別の種類（描き方・次のスタイル・パネルが違う）。`hasPoints` に入るので、移動・大きさ・回転・複製・貼り付けはペンと同じ道を通り、太さは変わらない。`isBindable` には入らない（矢印はつながらない）。読み込み（`parse`）は点が2つ未満なら捨て、太さは `highlightWidth` で 8・16・28 のいちばん近いものに（壊れた値は 16）。スタイルの貼り付け・パネルで図形と一緒に変えた太さも `applyStyleTo` が3つに寄せる。
+- 箱：帯は点より太さの半分だけ外に出るので、`outerBounds`（書き出しの範囲・範囲選択・貼り付けの中心）と `hitTest` の最初の箱の判定は蛍光ペンだけ太さの半分を足す。
+- 引く：蛍光ペンツール（M）の押す〜離すは `draw` 操作。`createHighlight(x, y, currentHighlightStyle)` から始め、動かすたびに `addPoint` で全部の点を残し、`action.straight` に今の Shift を入れる（Shift の押し下げ・離しだけでも `keyboard.ts` が入れ直して描き直す）。見せる形と作る形は `drawnElement` が決め、`straight` なら `straightHighlight`（最初の点→最後の点の2点）。離したときは `pointerup` の `shiftKey` で決める。`highlightIsClick`（3 画面 px 未満が縦横とも）なら何も足さない。ペンと同じく選択ツールに戻らない。
+- 描く（`render.ts` の `drawHighlight`）：点をペンと同じ `smoothPath` で1本のパスにし、`globalCompositeOperation = 'multiply'`、`lineCap = 'butt'`、`lineJoin = 'round'` で1回だけ `stroke` する。透明度は `drawElement` の `globalAlpha`。1回の塗りなので自分と交差した所も同じ色、乗算なので下の黒は黒のまま。`save`／`restore` で囲み、`drawElement` 自体も囲むので、後に描く要素に乗算は残らない。画面・書き出し（全体・選択）・ぼかし（キャンバスの画素を読む）・スポイト（`drawScene` で描き直す）はどれも `drawElement` を通るので同じ見た目になる。
+- パネル：`STYLE_SECTIONS.highlight` は色・太さ・透明度。パネルが「蛍光ペンだけ」（蛍光ペンだけを選んでいる、または蛍光ペンツールで何も選んでいない）のときは `data-palette="highlight"` の行（5色、細・中・太）を出し、見出しを「色」「太さ」にし、変えた値は `currentHighlightStyle` に入る。図形と一緒に選んだときは図形の行で、`currentStyle` に入る。色の画面・スポイトも同じ `applyStyle` を通る。
 
 ## 6. セキュリティ
 
@@ -435,7 +445,7 @@ sequenceDiagram
 | 種類 | 対象 | 方法 |
 |---|---|---|
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
-| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（281 件、`tests/*.test.ts` の24ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
+| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（301 件、`tests/*.test.ts` の26ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke.cjs` を「draw」「restore」の2段階でヘッドレス実行する。描いた内容が自動保存から戻るかなどを確かめる。1段階が 180 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 

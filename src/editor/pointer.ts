@@ -10,6 +10,7 @@ import type { End } from '../core/bindings.ts';
 import type { Handle } from '../core/hit.ts';
 import { createNote, placeNote, resizeNote } from '../core/wrap.ts';
 import { blurIsClick, createBlur } from '../core/blur.ts';
+import { createHighlight, highlightIsClick } from '../core/highlight.ts';
 import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrowHandle, pickBlockArrowHandle } from '../core/blockArrow.ts';
 import type { BlockArrowHandle } from '../core/blockArrow.ts';
 import type { DrawElement, NoteElement, Point } from '../core/types.ts';
@@ -159,6 +160,9 @@ export function installPointer(editor: Editor): void {
     } else if (state.tool === 'blur') {
       const el = createBlur(x, y, state.currentBlurStyle);
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
+    } else if (state.tool === 'highlight') {
+      const el = createHighlight(x, y, state.currentHighlightStyle);
+      editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null, straight: e.shiftKey };
     } else if (state.tool === 'blockArrow') {
       const el = createBlockArrow(x, y, state.currentStyle, state.currentBlockArrowStyle);
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
@@ -200,6 +204,11 @@ export function installPointer(editor: Editor): void {
       case 'draw':
         // A block arrow points the way it is dragged (see blockArrowFromDrag).
         if (action.el.type === 'freedraw') action.el = addPoint(action.el, x, y);
+        else if (action.el.type === 'highlight') {
+          // The whole trail is kept; Shift (as it is now) only says how it is shown and, when let go, made.
+          action.el = addPoint(action.el, x, y);
+          action.straight = e.shiftKey;
+        }
         else if (action.el.type === 'blockArrow') action.el = blockArrowFromDrag(action.el, action.startX, action.startY, x, y, state.view.zoom);
         else action.el = sizeFromDrag(action.el, action.startX, action.startY, x, y);
         // Both ends never connect to the same shape.
@@ -273,9 +282,10 @@ export function installPointer(editor: Editor): void {
     editor.requestDraw();
   });
 
-  /** A blur or block arrow under 3 screen pixels both ways, or any other element too small to keep: nothing is made. */
+  /** A blur, block arrow or highlight under 3 screen pixels both ways, or any other element too small to keep: nothing is made. */
   function drawnIsClick(el: DrawElement): boolean {
     if (el.type === 'blur') return blurIsClick(el, state.view.zoom);
+    if (el.type === 'highlight') return highlightIsClick(el, state.view.zoom);
     if (el.type === 'blockArrow') return blockArrowIsClick(el, state.view.zoom);
     return isTooSmall(el);
   }
@@ -303,10 +313,14 @@ export function installPointer(editor: Editor): void {
           // Recorded when its text is put in (see text.ts), so placing and typing is one undo step.
           // Started after this click has finished, so the click does not take the focus back.
           setTimeout(() => editor.startEditing(noteTarget(note, true)));
-        } else if (!drawnIsClick(done.el)) {
-          // Alt held when letting go: the new line connects to nothing.
-          editor.setElements([...state.elements, drawnElement(e?.altKey ? { ...done, start: null, candidate: null } : done)]);
-          // The pen keeps drawing; shapes hand back to the selection tool unless the tool is locked.
+        } else {
+          // Alt held when letting go: the new line connects to nothing. Shift held then (or last seen, with no
+          // event): a highlight is straight.
+          const made = drawnElement({ ...done, ...(e?.altKey ? { start: null, candidate: null } : {}), straight: e ? e.shiftKey : done.straight });
+          // A line is measured as drawn, before its ends go onto shapes; a highlight as it is made.
+          if (drawnIsClick(done.el.type === 'highlight' ? made : done.el)) break;
+          editor.setElements([...state.elements, made]);
+          // The pen and the highlighter keep drawing; shapes hand back to the selection tool unless the tool is locked.
           if (returnsToSelection(done.el.type, state.toolLocked)) {
             state.tool = 'selection';
             canvas.style.cursor = 'default';

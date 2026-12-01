@@ -6,11 +6,19 @@ import type { Editor, Tool } from './editor.ts';
 const TOOL_KEYS: Partial<Record<string, Tool>> = {
   v: 'selection', 1: 'selection', r: 'rectangle', 2: 'rectangle', d: 'diamond', 3: 'diamond',
   o: 'ellipse', 4: 'ellipse', a: 'arrow', 5: 'arrow', l: 'line', 6: 'line',
-  p: 'freedraw', 7: 'freedraw', t: 'text', 8: 'text', n: 'note', b: 'blur', e: 'eraser', 0: 'eraser', h: 'hand',
+  p: 'freedraw', 7: 'freedraw', m: 'highlight', t: 'text', 8: 'text', n: 'note', b: 'blur', e: 'eraser', 0: 'eraser', h: 'hand',
 };
 
 export function installKeyboard(editor: Editor): void {
   const { state, canvas, textArea } = editor;
+
+  /** Shift pressed or let go while a highlight is drawn: show it straight or as drawn at once (the next move would too). */
+  function straighten(straight: boolean) {
+    const action = editor.action;
+    if (action?.mode !== 'draw' || action.el.type !== 'highlight' || action.straight === straight) return;
+    action.straight = straight;
+    editor.requestDraw();
+  }
 
   window.addEventListener('keydown', (e) => {
     if (e.target === textArea) {
@@ -22,6 +30,7 @@ export function installKeyboard(editor: Editor): void {
     }
     // Fields (the library's search box and edit dialog) keep their keys.
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (e.key === 'Shift') straighten(true);
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     // Any other key ends a run of arrow-key nudges, so it gets its own undo step.
@@ -74,6 +83,7 @@ export function installKeyboard(editor: Editor): void {
   });
 
   window.addEventListener('keyup', (e) => {
+    if (e.key === 'Shift') straighten(false);
     if (e.key.startsWith('Arrow')) editor.endNudge();
     if (e.key === ' ') {
       editor.spaceDown = false;
