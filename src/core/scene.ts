@@ -9,6 +9,7 @@ import { NOTE_SIZE } from './wrap.ts';
 import { readBlurStyle } from './blur.ts';
 import { readBlockArrowShape } from './blockArrow.ts';
 import { highlightWidth } from './highlight.ts';
+import { fillsField } from './fill.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign } from './types.ts';
 
 export const FILE_TYPE = 'konai-draw';
@@ -108,7 +109,7 @@ function cleanElement(raw: unknown): DrawElement | null {
     const list: readonly unknown[] = rawPoints;
     const points = list.filter(isPointLike).map((p): Point => [p[0], p[1]]);
     if (points.length < 2) return null;
-    if (type === 'freedraw') return { ...el, type, points };
+    if (type === 'freedraw') return { ...el, type, points, ...fillsField(raw) };
     // A width off the three becomes the nearest of them; a missing or damaged one the default.
     if (type === 'highlight') return { ...el, type, points, strokeWidth: highlightWidth(raw.strokeWidth) };
     const ends = { startBinding: cleanBinding(raw.startBinding), endBinding: cleanBinding(raw.endBinding) };
@@ -153,13 +154,14 @@ function cleanElement(raw: unknown): DrawElement | null {
   }
   if (type === 'blockArrow') {
     // Ratios out of range and a missing direction become the defaults.
-    return { ...el, type, ...readBlockArrowShape(raw) };
+    return { ...el, type, ...readBlockArrowShape(raw), ...fillsField(raw) };
   }
   if (type === 'image') {
     if (typeof raw.fileId !== 'string' || raw.fileId === '' || !(el.width > 0) || !(el.height > 0)) return null;
-    return { ...el, type, fileId: raw.fileId };
+    return { ...el, type, fileId: raw.fileId, ...fillsField(raw) };
   }
-  return { ...el, type };
+  // A rectangle, diamond or ellipse. Fills on any other type are dropped.
+  return { ...el, type, ...fillsField(raw) };
 }
 
 export function parse(text: string): ParseResult {

@@ -39,11 +39,14 @@ export interface FullElements {
   arrowNoHead: Required<LinearElement>;
   /** Bound at both ends (to `image` and `rotated`), so it only round-trips together with them. */
   connector: Required<LinearElement>;
+  /** With a fill reaching outside its box. */
   freedraw: Required<FreedrawElement>;
   textYuseiMagic: Required<TextElement>;
   textYomogi: Required<TextElement>;
   textZenKurenaido: Required<TextElement>;
+  /** With two fills, one with a hole. */
   image: Required<ImageElement>;
+  /** Turned, with a fill. */
   rotated: Required<ShapeElement>;
   /** Taller than placed (minHeight), turned, not the default paper or font. */
   note: Required<NoteElement>;
@@ -64,15 +67,15 @@ export function fullElements(): FullElements {
   return {
     rectangle: {
       ...createElement('rectangle', 10, 20, { strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'hachure', strokeWidth: 1, strokeStyle: 'solid', roughness: 0, rounded: false, opacity: 100 }, noRandom),
-      id: 'rect-1', seed: 101, width: 120, height: 80,
+      id: 'rect-1', seed: 101, width: 120, height: 80, fills: [],
     },
     diamond: {
       ...createElement('diamond', 160, 20, { strokeColor: '#2f9e44', backgroundColor: '#b2f2bb', fillStyle: 'cross-hatch', strokeWidth: 4, strokeStyle: 'dashed', roughness: 2, rounded: true, opacity: 80 }, noRandom),
-      id: 'diamond-1', seed: 102, width: 100, height: 100,
+      id: 'diamond-1', seed: 102, width: 100, height: 100, fills: [],
     },
     ellipse: {
       ...createElement('ellipse', 300, 20, { strokeColor: '#1971c2', backgroundColor: '#a5d8ff', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'dotted', roughness: 1, rounded: true, opacity: 60 }, noRandom),
-      id: 'ellipse-1', seed: 103, width: 140, height: 90,
+      id: 'ellipse-1', seed: 103, width: 140, height: 90, fills: [],
     },
     line: {
       ...createElement('line', 10, 160, { strokeColor: '#5f3dc4', strokeWidth: 2, strokeStyle: 'dashed', roughness: 1 }, noRandom),
@@ -91,6 +94,8 @@ export function fullElements(): FullElements {
     freedraw: {
       ...createElement('freedraw', 10, 260, { strokeColor: '#0c8599', strokeWidth: 3, opacity: 90 }, noRandom),
       id: 'freedraw-1', seed: 107, width: 60, height: 20, points: [[0, 0], [10, 5], [25, 18], [40, 20], [60, 12]],
+      // Reaches outside the stroke's box (a ring closed by several strokes, held by one of them).
+      fills: [{ id: 'fill-1', color: '#ffc9c9', rings: [[[0.1, 0.2], [0.9, 0.3], [1.4, 1.6], [-0.25, 1.2]]] }],
     },
     textYuseiMagic: {
       ...createElement('text', 10, 320, { strokeColor: '#1e1e1e' }, noRandom),
@@ -107,10 +112,16 @@ export function fullElements(): FullElements {
     image: {
       ...createImageElement(FILE_ID, 10, 400, 64, 48, noRandom),
       id: 'image-1', seed: 111, opacity: 85,
+      // Two fills, the first with a hole.
+      fills: [
+        { id: 'fill-2', color: '#a5d8ff', rings: [[[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]], [[0.4, 0.4], [0.4, 0.6], [0.6, 0.6], [0.6, 0.4]]] },
+        { id: 'fill-3', color: '#ffec99', rings: [[[0.2, 0.2], [0.3, 0.2], [0.25, 0.3]]] },
+      ],
     },
     rotated: {
       ...createElement('rectangle', 200, 400, { strokeColor: '#e8590c', backgroundColor: '#ffe8cc', fillStyle: 'solid', strokeWidth: 2, roughness: 1, rounded: true, opacity: 100 }, noRandom),
       id: 'rotated-1', seed: 112, width: 90, height: 50, angle: 0.5,
+      fills: [{ id: 'fill-4', color: '#b2f2bb', rings: [[[0, 0], [0.5, 0], [0.5, 1], [0, 1]]] }],
     },
     // Placed about where updateBoundArrows puts it (the editor recomputes bound ends on opening anyway).
     connector: {
@@ -128,7 +139,7 @@ export function fullElements(): FullElements {
     },
     blockArrow: {
       ...createBlockArrow(560, 20, { strokeColor: '#c2255c', backgroundColor: '#fcc2d7', fillStyle: 'solid', strokeWidth: 4, strokeStyle: 'solid', roughness: 2, rounded: false, opacity: 90 }, { double: true }, noRandom),
-      id: 'block-arrow-1', seed: 116, width: 160, height: 70, angle: Math.PI / 2, headRatio: 0.4, shaftRatio: 0.6,
+      id: 'block-arrow-1', seed: 116, width: 160, height: 70, angle: Math.PI / 2, headRatio: 0.4, shaftRatio: 0.6, fills: [],
     },
     highlight: {
       ...createHighlight(8, 332, { strokeColor: '#ffd43b', strokeWidth: 28, opacity: 100 }, noRandom),

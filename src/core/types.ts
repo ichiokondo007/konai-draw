@@ -49,7 +49,26 @@ export interface ElementBase extends ElementStyle {
   seed: number;
 }
 
-export interface ShapeElement extends ElementBase {
+/**
+ * A bucket fill held by its owner (see fill.ts): its colour and its region as rings, the outer ring first and
+ * then the holes. Each point is a ratio of the owner's unturned box ((0, 0) its top-left, (1, 1) its
+ * bottom-right); a region may reach outside the box (files allow -4 to 5). Drawn with multiply right after
+ * the owner, so it moves, resizes and turns with it.
+ */
+export interface Fill {
+  id: string;
+  /** #rrggbb */
+  color: string;
+  rings: Point[][];
+}
+
+/** The fields of an element that can hold fills (images, pen strokes, rectangles, diamonds, ellipses, block arrows). */
+export interface FillHolder {
+  /** Bottom to top. */
+  fills?: Fill[];
+}
+
+export interface ShapeElement extends ElementBase, FillHolder {
   type: ShapeType;
 }
 
@@ -57,7 +76,7 @@ export interface ShapeElement extends ElementBase {
  * A block arrow: a filled shape drawn pointing along +x inside its box (other directions are its `angle`).
  * Lines and arrows connect to its box, like a rectangle's. See blockArrow.ts.
  */
-export interface BlockArrowElement extends ElementBase {
+export interface BlockArrowElement extends ElementBase, FillHolder {
   type: 'blockArrow';
   /** The head's length over the whole length, 0.1 to 0.9 (two heads are shrunk so they never overlap). */
   headRatio: number;
@@ -84,7 +103,7 @@ export interface LinearElement extends ElementBase {
   endBinding?: Binding | null;
 }
 
-export interface FreedrawElement extends ElementBase {
+export interface FreedrawElement extends ElementBase, FillHolder {
   type: 'freedraw';
   points: Point[];
 }
@@ -108,7 +127,7 @@ export interface TextElement extends ElementBase {
   fontFamily: string;
 }
 
-export interface ImageElement extends ElementBase {
+export interface ImageElement extends ElementBase, FillHolder {
   type: 'image';
   /** Key into the file store. */
   fileId: string;
