@@ -3,13 +3,18 @@ import assert from 'node:assert/strict';
 import { TOOLS, SHAPE_TOOLS, isTool, isShapeTool, returnsToSelection, readToolLocked, readLastShape } from '../src/core/tools.ts';
 
 test('the toolbar picks the hand tool as well as the drawing tools', () => {
-  assert.deepEqual([...TOOLS], ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser']);
+  assert.deepEqual([...TOOLS], ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser', 'fill']);
   for (const tool of TOOLS) assert.ok(isTool(tool), tool);
   for (const v of ['image', 'lock', '', undefined, null, 1]) assert.ok(!isTool(v), String(v));
 });
 
 test('without the lock shapes, lines, arrows, texts and notes hand back to the selection tool', () => {
   for (const kind of ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'arrow', 'line', 'text', 'note']) assert.equal(returnsToSelection(kind, false), true, kind);
+});
+
+test('a fill hands back to the selection tool unless the tool is locked', () => {
+  assert.equal(returnsToSelection('fill', false), true);
+  assert.equal(returnsToSelection('fill', true), false);
 });
 
 test('with the lock on nothing hands back', () => {

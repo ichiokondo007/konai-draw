@@ -6,13 +6,16 @@ export type ShapeTool = ShapeType | 'blockArrow';
 export const SHAPE_TOOLS: readonly ShapeTool[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow'];
 export const isShapeTool = (v: unknown): v is ShapeTool => SHAPE_TOOLS.some((t) => t === v);
 
-/** What the toolbar can pick: a kind of element to draw (a blur too), or the selection, the hand or the eraser. */
-export type Tool = 'selection' | 'hand' | ShapeTool | LinearType | 'freedraw' | 'highlight' | 'text' | 'note' | 'blur' | 'eraser';
-export const TOOLS: readonly Tool[] = ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser'];
+/**
+ * What can be picked: a kind of element to draw (a blur too), the selection, the hand, the eraser, or the fill
+ * (bucket), which has no toolbar button (the … menu and G pick it).
+ */
+export type Tool = 'selection' | 'hand' | ShapeTool | LinearType | 'freedraw' | 'highlight' | 'text' | 'note' | 'blur' | 'eraser' | 'fill';
+export const TOOLS: readonly Tool[] = ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser', 'fill'];
 export const isTool = (v: unknown): v is Tool => TOOLS.some((t) => t === v);
 
-/** The kinds of element that, once drawn, hand back to the selection tool unless the tool is locked. */
-const HANDS_BACK: readonly string[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'arrow', 'line', 'text', 'note', 'blur'];
+/** The kinds of element that, once drawn, hand back to the selection tool unless the tool is locked; and a fill, once made. */
+const HANDS_BACK: readonly string[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'arrow', 'line', 'text', 'note', 'blur', 'fill'];
 
 /** Whether finishing an element of this kind goes back to the selection tool. The pen and the highlighter never do. */
 export const returnsToSelection = (kind: string, locked: boolean): boolean => !locked && HANDS_BACK.includes(kind);

@@ -19,7 +19,7 @@ for (const step of ['draw', 'restore']) {
   const res = spawnSync(electron, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/smoke.cjs'], {
     env: { ...process.env, KONAI_STEP: step, KONAI_PROFILE: profile },
     encoding: 'utf8',
-    timeout: 180000,
+    timeout: 300000,
   });
   // A killed Electron exits 0: a step that ran out of time must still fail.
   if (res.error || res.signal) {

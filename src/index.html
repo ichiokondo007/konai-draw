@@ -46,8 +46,9 @@
 </div>
 
 <aside id="style-panel" class="island" aria-label="スタイル" hidden>
-  <section data-section="strokeColor"><h3 data-note-label="文字の色" data-highlight-label="色">線の色</h3><div class="color-row"><div class="row swatches" data-prop="strokeColor" data-palette="shape note"></div>
+  <section data-section="strokeColor"><h3 data-note-label="文字の色" data-highlight-label="色" data-fill-label="塗りの色">線の色</h3><div class="color-row"><div class="row swatches" data-prop="strokeColor" data-palette="shape note"></div>
     <div class="row swatches" data-prop="strokeColor" data-palette="highlight" hidden></div>
+    <div class="row swatches" data-prop="strokeColor" data-palette="fill" hidden></div>
     <span class="sep"></span><button type="button" class="current-color" data-picker="strokeColor" data-tip="色を選ぶ" aria-label="色を選ぶ" aria-haspopup="dialog" aria-expanded="false"><span class="cp-chip"></span></button></div></section>
   <section data-section="fontFamily"><h3>フォント</h3><div class="row fonts" data-prop="fontFamily"></div></section>
   <section data-section="backgroundColor"><h3>背景</h3><div class="color-row"><div class="row swatches" data-prop="backgroundColor" data-palette="shape"></div>
@@ -71,6 +72,8 @@
     <button data-value="blur">なめらか</button><button data-value="mosaic">モザイク</button></div></section>
   <section data-section="strength"><h3>強さ</h3><div class="row" data-prop="strength">
     <button data-value="weak">弱</button><button data-value="medium">中</button><button data-value="strong">強</button></div></section>
+  <section data-section="tolerance"><h3>許容差</h3><div class="row" data-prop="tolerance" data-type="number">
+    <button data-value="16" data-tip="色の差が小さくても線とみなす">小</button><button data-value="32">中</button><button data-value="64" data-tip="色の差が大きいものだけ線とみなす">大</button></div></section>
   <section data-section="opacity"><h3><label for="opacity">透明度</label></h3>
     <input id="opacity" type="range" min="0" max="100" step="10"></section>
 </aside>

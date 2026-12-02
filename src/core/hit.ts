@@ -55,9 +55,28 @@ function isFilled(el: DrawElement) {
   return el.backgroundColor && el.backgroundColor !== 'transparent';
 }
 
-export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6): boolean {
+/**
+ * The unturned point (x, y) is inside one of the pen stroke's fills (as fill.ts keeps them: ratios of the
+ * stroke's unturned box, inside an odd number of a fill's rings). Here rather than from fill.ts, which uses
+ * this module.
+ */
+function insideOwnFills(el: DrawElement, x: number, y: number): boolean {
+  if (el.type !== 'freedraw' || !el.fills?.length) return false;
+  const b = bounds(el);
+  const rx = (x - b.x) / (b.width || 1), ry = (y - b.y) / (b.height || 1);
+  return el.fills.some((f) => f.rings.reduce((inside, ring) => (insidePolygon(rx, ry, ring) ? !inside : inside), false));
+}
+
+/** Hit-test options: `insideFills` (default true) counts a pen stroke's fills as part of it. */
+export interface HitOptions {
+  insideFills?: boolean;
+}
+
+export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6, opts: HitOptions = {}): boolean {
   const [x, y] = unturn(el, px, py);
   const b = bounds(el);
+  // A pen stroke is hit inside its fills too (they may reach outside its box), so a filled loop is picked where it is coloured.
+  if ((opts.insideFills ?? true) && insideOwnFills(el, x, y)) return true;
   // A highlight's band reaches half its width beyond its points.
   const reach = tolerance + (el.type === 'highlight' ? el.strokeWidth / 2 : 0);
   if (x < b.x - reach || x > b.x + b.width + reach || y < b.y - reach || y > b.y + b.height + reach) {
@@ -113,10 +132,11 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6):
 
 /**
  * What the eraser takes. A picture only goes when the stroke crosses its edge: screenshots sit
- * under annotations, and erasing an arrow drawn on one must not take the screenshot with it.
+ * under annotations, and erasing an arrow drawn on one must not take the screenshot with it. Likewise a
+ * filled pen loop only goes when the stroke crosses its line, not its fill.
  */
 export function eraserHits(el: DrawElement, px: number, py: number, tolerance = 6): boolean {
-  if (el.type !== 'image') return hitTest(el, px, py, tolerance);
+  if (el.type !== 'image') return hitTest(el, px, py, tolerance, { insideFills: false });
   const [x, y] = unturn(el, px, py);
   const b = bounds(el);
   const pts: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];

@@ -16,6 +16,15 @@ test('selection and text keep their usual cursors', () => {
   assert.equal(toolCursor('selection'), 'default');
   assert.equal(toolCursor('text'), 'text');
 });
+test('the fill tool shows a page-drawn bucket, the cross where image cursors fail', async () => {
+  const { FILL_CURSOR } = await import('../src/core/cursors.ts');
+  assert.equal(toolCursor('fill'), FILL_CURSOR);
+  assert.notEqual(FILL_CURSOR, CROSSHAIR);
+  assert.match(FILL_CURSOR, /^url\("data:image\/svg\+xml,[^"]+"\) 5 22, crosshair$/);
+  const svg = decodeURIComponent(FILL_CURSOR.match(/data:image\/svg\+xml,([^"]+)/)?.[1] ?? '');
+  assert.match(svg, /width="24" height="24"/);
+  assert.match(svg, /stroke="#fff"/);
+});
 test('the hand tool shows an open hand', () => {
   assert.equal(toolCursor('hand'), 'grab');
 });

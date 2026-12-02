@@ -7,6 +7,7 @@ import { NOTE_COLORS, fitNote, readNoteStyle } from '../core/wrap.ts';
 import { readBlurStyle } from '../core/blur.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
 import { HIGHLIGHT_COLORS, readHighlightStyle } from '../core/highlight.ts';
+import { FILL_COLORS, readFillToolStyle } from '../core/fill.ts';
 import { isShapeTool } from '../core/tools.ts';
 import type { ShapeTool } from '../core/tools.ts';
 import type { DrawElement, ElementStyle, ElementType, StyleProp, StylePatch } from '../core/types.ts';
@@ -14,7 +15,7 @@ import { $ } from './editor.ts';
 import type { ColorProp, Editor } from './editor.ts';
 
 export const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
-const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || STYLE_KEYS.some((k) => k === v);
+const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || STYLE_KEYS.some((k) => k === v);
 /** The fields only a blur has: its way and its strength. */
 const isBlurProp = (prop: StyleProp): prop is 'mode' | 'strength' => prop === 'mode' || prop === 'strength';
 
@@ -47,11 +48,19 @@ const HIGHLIGHT_COLOR_NAMES: Partial<Record<string, string>> = {
   '#ffd43b': '黄', '#8ce99a': '緑', '#74c0fc': '青', '#faa2c1': 'ピンク', '#ffc078': 'オレンジ',
 };
 
+/** The fill colours by name. */
+const FILL_COLOR_NAMES: Partial<Record<string, string>> = {
+  '#4dabf7': '青', '#ff8787': '赤', '#69db7c': '緑', '#ffd43b': '黄', '#adb5bd': '灰',
+};
+
+/** The rows the fill tool's panel shows: its colour and its tolerance. */
+const FILL_SECTIONS: readonly string[] = ['strokeColor', 'tolerance'];
+
 /**
- * Which colours and widths the panel offers: a note's papers, the highlighter's colours and widths, or the
- * shapes' (and a mix of kinds). Rows marked data-palette show for the palettes they list.
+ * Which colours and widths the panel offers: a note's papers, the highlighter's colours and widths, the fill
+ * tool's colours, or the shapes' (and a mix of kinds). Rows marked data-palette show for the palettes they list.
  */
-type Palette = 'shape' | 'note' | 'highlight';
+type Palette = 'shape' | 'note' | 'highlight' | 'fill';
 
 /** The first element under `root` matching `selector`; it must be there. */
 function child(root: ParentNode, selector: string): HTMLElement {
@@ -80,6 +89,7 @@ export function buildSwatches(editor: Editor): void {
   };
   fill('.swatches[data-prop="strokeColor"][data-palette~="shape"]', STROKE_COLORS, COLOR_NAMES);
   fill('.swatches[data-prop="strokeColor"][data-palette~="highlight"]', HIGHLIGHT_COLORS, HIGHLIGHT_COLOR_NAMES);
+  fill('.swatches[data-prop="strokeColor"][data-palette="fill"]', FILL_COLORS, FILL_COLOR_NAMES);
   fill('.swatches[data-prop="backgroundColor"][data-palette="shape"]', BACKGROUND_COLORS, COLOR_NAMES);
   fill('.swatches[data-prop="backgroundColor"][data-palette="note"]', NOTE_COLORS, NOTE_COLOR_NAMES);
   const fonts = child(panel, '[data-prop="fontFamily"]');
@@ -106,6 +116,8 @@ export function installPanel(editor: Editor): void {
     if (tool === 'note') return { types: ['note'], style: state.currentNoteStyle };
     if (tool === 'blur') return { types: ['blur'], style: state.currentBlurStyle };
     if (tool === 'highlight') return { types: ['highlight'], style: state.currentHighlightStyle };
+    // The fill tool's colour shows in the colour row; it has no element type of its own.
+    if (tool === 'fill') return { types: [], style: { strokeColor: state.currentFillStyle.color, tolerance: state.currentFillStyle.tolerance } };
     if (tool !== 'selection' && tool !== 'hand' && tool !== 'eraser' && STYLE_SECTIONS[tool]) {
       return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont, ...state.currentBlockArrowStyle } };
     }
@@ -120,6 +132,7 @@ export function installPanel(editor: Editor): void {
    */
   function palette(): Palette {
     const sel = editor.selected();
+    if (!sel.length && state.tool === 'fill') return 'fill';
     const only = (type: 'note' | 'highlight') => (sel.length ? sel.every((el) => el.type === type) : state.tool === type);
     return only('note') ? 'note' : only('highlight') ? 'highlight' : 'shape';
   }
@@ -138,18 +151,18 @@ export function installPanel(editor: Editor): void {
     const context = styleContext();
     panel.hidden = !context;
     if (!context) return;
-    const visible = new Set<string | undefined>(context.types.flatMap((t) => STYLE_SECTIONS[t] ?? []));
+    const shown = palette();
+    const visible = new Set<string | undefined>(shown === 'fill' ? FILL_SECTIONS : context.types.flatMap((t) => STYLE_SECTIONS[t] ?? []));
     // The fill pattern only matters when there is a background colour.
     if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
     for (const section of panel.querySelectorAll('section')) {
       section.hidden = !visible.has(section.dataset.section);
     }
-    const shown = palette();
     for (const row of allIn(panel, '[data-palette]')) row.hidden = !(row.dataset.palette ?? '').split(' ').includes(shown);
-    // A heading named differently for notes (the line colour is a note's text colour) and for highlights.
-    for (const h of allIn(panel, 'h3[data-note-label], h3[data-highlight-label]')) {
+    // A heading named differently for notes (the line colour is a note's text colour), highlights and fills.
+    for (const h of allIn(panel, 'h3[data-note-label], h3[data-highlight-label], h3[data-fill-label]')) {
       h.dataset.label ??= h.textContent ?? '';
-      const alt = shown === 'note' ? h.dataset.noteLabel : shown === 'highlight' ? h.dataset.highlightLabel : undefined;
+      const alt = shown === 'note' ? h.dataset.noteLabel : shown === 'highlight' ? h.dataset.highlightLabel : shown === 'fill' ? h.dataset.fillLabel : undefined;
       h.textContent = alt || h.dataset.label;
     }
     for (const row of allIn(panel, '[data-prop]')) {
@@ -159,7 +172,7 @@ export function installPanel(editor: Editor): void {
         btn.setAttribute('aria-pressed', String(btn.dataset.value === value));
       }
     }
-    $<HTMLInputElement>('opacity').value = String(context.style.opacity);
+    if (context.style.opacity !== undefined) $<HTMLInputElement>('opacity').value = String(context.style.opacity);
     // The current-colour buttons show the colour the panel shows.
     for (const btn of allIn(panel, 'button[data-picker]')) {
       const prop = btn.dataset.picker;
@@ -223,12 +236,23 @@ export function installPanel(editor: Editor): void {
       if (typeof value === 'string') applyFont(value);
       return;
     }
+    const shown = palette();
+    if (shown === 'fill' || prop === 'tolerance') {
+      // The fill tool's colour and tolerance are the next fill's only (nothing is selected with it); a tolerance
+      // never reaches an element.
+      if (shown === 'fill') {
+        const patch = prop === 'strokeColor' ? { color: value } : prop === 'tolerance' ? { tolerance: value } : {};
+        state.currentFillStyle = readFillToolStyle({ ...state.currentFillStyle, ...patch }, state.currentFillStyle);
+        editor.savePrefs();
+      }
+      updateUi();
+      return;
+    }
     const patch: StylePatch = { [prop]: value };
     // A blur's way or strength: the next blur's. A block arrow's direction: the next block arrow's. Only notes:
     // the next note's style; only highlights: the next highlight's. Shapes, or a mix of kinds: the shapes' next style.
     const blurProp = isBlurProp(prop);
     const direction = prop === 'double';
-    const shown = palette();
     if (blurProp) state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...patch }, state.currentBlurStyle);
     else if (direction) state.currentBlockArrowStyle = readBlockArrowStyle({ ...state.currentBlockArrowStyle, ...patch }, state.currentBlockArrowStyle);
     else if (shown === 'note') state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...patch }, state.currentNoteStyle);

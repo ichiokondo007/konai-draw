@@ -6,7 +6,7 @@ import type { Editor, Tool } from './editor.ts';
 const TOOL_KEYS: Partial<Record<string, Tool>> = {
   v: 'selection', 1: 'selection', r: 'rectangle', 2: 'rectangle', d: 'diamond', 3: 'diamond',
   o: 'ellipse', 4: 'ellipse', a: 'arrow', 5: 'arrow', l: 'line', 6: 'line',
-  p: 'freedraw', 7: 'freedraw', m: 'highlight', t: 'text', 8: 'text', n: 'note', b: 'blur', e: 'eraser', 0: 'eraser', h: 'hand',
+  p: 'freedraw', 7: 'freedraw', m: 'highlight', t: 'text', 8: 'text', n: 'note', b: 'blur', e: 'eraser', 0: 'eraser', h: 'hand', g: 'fill',
 };
 
 export function installKeyboard(editor: Editor): void {

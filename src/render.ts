@@ -7,6 +7,8 @@ import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
 import type { BlockArrowElement, BlurElement, Box, DrawElement, FreedrawElement, HighlightElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
 import { blurAmount } from './core/blur.ts';
+import { canHoldFills, fromRatio } from './core/fill.ts';
+import type { FillOwner } from './core/fill.ts';
 import { blockArrowPoints } from './core/blockArrow.ts';
 import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from './core/wrap.ts';
 import type { ImageSource } from './imageStore.ts';
@@ -44,6 +46,12 @@ export interface SceneOptions {
   /** Show every blur's outline (the blur tool is picked); a selected blur's outline is shown anyway. */
   blurOutlines?: boolean;
   images?: ImageSource;
+  /**
+   * The picture the fill tool searches: no fills, the rectangles, diamonds, ellipses and block arrows without
+   * their backgrounds (outlines only), so a hatched shape fills whole, and every outline and pen stroke solid
+   * (no dashes or dots), so their gaps do not leak. Everything else as usual.
+   */
+  plain?: boolean;
 }
 
 type Segment = [number, number, number, number];
@@ -52,6 +60,10 @@ export const ACCENT = '#0f766e';
 
 /** Drawables are cached per element object. Elements are replaced, never mutated. */
 const cache = new WeakMap<DrawElement, Drawable[]>();
+/** The same for the outline-only shapes of the fill tool's picture. */
+const plainCache = new WeakMap<DrawElement, Drawable[]>();
+/** Each fill of an owner as a path in the owner's unturned scene coordinates, cached like the drawables. */
+const fillCache = new WeakMap<DrawElement, { color: string; path: Path2D }[]>();
 
 export function fontFor(fontSize: number, fontId: string = DEFAULT_FONT): string {
   return cssFont(fontSize, fontId);
@@ -95,9 +107,10 @@ function arrowheadLines(el: LinearElement): Segment[] {
   ]);
 }
 
-function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | LinearElement): Drawable[] {
+function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | LinearElement, outlineOnly = false): Drawable[] {
   const g = rc.generator;
-  const o = roughOptions(el);
+  // The fill tool's picture: outlines only, and solid, so a dashed or dotted outline still closes its inside.
+  const o = outlineOnly ? { ...roughOptions(el), fill: undefined, strokeLineDash: undefined } : roughOptions(el);
   const { x, y, width: w, height: h } = el;
   switch (el.type) {
     case 'rectangle':
@@ -145,14 +158,15 @@ function smoothPath(ctx: CanvasRenderingContext2D, el: FreedrawElement | Highlig
   }
 }
 
-function drawFreedraw(ctx: CanvasRenderingContext2D, el: FreedrawElement) {
+/** A pen stroke; `solid` (the fill tool's picture) draws a dashed or dotted one without its gaps. */
+function drawFreedraw(ctx: CanvasRenderingContext2D, el: FreedrawElement, solid = false) {
   ctx.save();
   ctx.strokeStyle = el.strokeColor;
   ctx.lineWidth = el.strokeWidth * 1.5;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  if (el.strokeStyle === 'dashed') ctx.setLineDash([8, 8]);
-  if (el.strokeStyle === 'dotted') ctx.setLineDash([1.5, 6]);
+  if (!solid && el.strokeStyle === 'dashed') ctx.setLineDash([8, 8]);
+  if (!solid && el.strokeStyle === 'dotted') ctx.setLineDash([1.5, 6]);
   smoothPath(ctx, el);
   ctx.stroke();
   ctx.restore();
@@ -256,6 +270,58 @@ function drawNote(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: NoteElemen
     ctx.font = fontFor(NOTE_DATE_SIZE, el.fontFamily);
     ctx.textAlign = 'right';
     ctx.fillText(date, x + w - NOTE_PADDING, y + h - NOTE_PADDING - NOTE_DATE_LINE / 2);
+  }
+  ctx.restore();
+}
+
+/** How far (scene units) a fill's outline is rounded at a corner between two long sides. */
+const FILL_ROUNDING = 2;
+
+/**
+ * A ring as a smooth closed path: each corner cut by a curve that starts and ends on its two sides, at most
+ * half a side or FILL_ROUNDING from the corner, so the pixel steps of a traced outline smooth out while the
+ * corners of a large straight-sided region stay where they are.
+ */
+function addSmoothRing(path: Path2D, ring: readonly Point[]) {
+  const n = ring.length;
+  if (n < 3) return;
+  const toward = (p: Point, q: Point): Point => {
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    const t = d > 0 ? Math.min(0.5, FILL_ROUNDING / d) : 0;
+    return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  };
+  for (let i = 0; i < n; i++) {
+    const prev = ring[(i + n - 1) % n], p = ring[i], next = ring[(i + 1) % n];
+    const a = toward(p, prev), b = toward(p, next);
+    if (i === 0) path.moveTo(a[0], a[1]);
+    else path.lineTo(a[0], a[1]);
+    path.quadraticCurveTo(p[0], p[1], b[0], b[1]);
+  }
+  path.closePath();
+}
+
+/**
+ * The owner's fills, right after the owner, in the transform drawElement set (so turned with it) and at its
+ * opacity: each one path (outer ring and holes, even-odd) multiplied with what is under it, so the owner's dark
+ * lines stay dark and its white takes the colour. Never wobbly.
+ */
+function drawFills(ctx: CanvasRenderingContext2D, el: FillOwner) {
+  const fills = el.fills;
+  if (!fills?.length) return;
+  let paths = fillCache.get(el);
+  if (!paths) {
+    paths = fills.map((f) => {
+      const path = new Path2D();
+      for (const ring of fromRatio(el, f.rings, false)) addSmoothRing(path, ring);
+      return { color: f.color, path };
+    });
+    fillCache.set(el, paths);
+  }
+  ctx.save();
+  ctx.globalCompositeOperation = 'multiply';
+  for (const { color, path } of paths) {
+    ctx.fillStyle = color;
+    ctx.fill(path, 'evenodd');
   }
   ctx.restore();
 }
@@ -456,9 +522,10 @@ function drawBlurOutlines(ctx: CanvasRenderingContext2D, view: View, elements: r
 
 /**
  * `images` resolves an image element's fileId: { get(fileId) → HTMLImageElement | 'loading' | 'missing' }.
- * `hideText`: a note is drawn without its text (it is being typed).
+ * `hideText`: a note is drawn without its text (it is being typed). `plain`: as for the fill tool's picture
+ * (no fills, shapes without their backgrounds, outlines solid; see SceneOptions.plain).
  */
-export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: DrawElement, images?: ImageSource, hideText = false) {
+export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: DrawElement, images?: ImageSource, hideText = false, plain = false) {
   ctx.save();
   // A blur is never see-through: the original would show through it.
   ctx.globalAlpha = el.type === 'blur' ? 1 : Math.max(0, Math.min(1, el.opacity / 100));
@@ -472,7 +539,7 @@ export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: 
   if (el.type === 'image') {
     drawImage(ctx, el, images);
   } else if (el.type === 'freedraw') {
-    drawFreedraw(ctx, el);
+    drawFreedraw(ctx, el, plain);
   } else if (el.type === 'highlight') {
     drawHighlight(ctx, el);
   } else if (el.type === 'text') {
@@ -482,13 +549,16 @@ export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: 
   } else if (el.type === 'blur') {
     drawBlur(ctx, el);
   } else {
-    let drawables = cache.get(el);
+    const store = plain ? plainCache : cache;
+    let drawables = store.get(el);
     if (!drawables) {
-      drawables = buildDrawables(rc, el);
-      cache.set(el, drawables);
+      drawables = buildDrawables(rc, el, plain);
+      store.set(el, drawables);
     }
     for (const d of drawables) rc.draw(d);
   }
+  // A picture still loading shows nothing yet, nor do its fills.
+  if (!plain && canHoldFills(el) && !(el.type === 'image' && images?.get(el.fileId) === 'loading')) drawFills(ctx, el);
   ctx.restore();
 }
 
@@ -635,7 +705,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   const scale = view.zoom * dpr;
   ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
   for (const el of elements) {
-    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images, el.id === opts.bareId);
+    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images, el.id === opts.bareId, opts.plain ?? false);
   }
 
   const selectedIds = new Set((opts.selected ?? []).map((el) => el.id));

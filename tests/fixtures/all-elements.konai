@@ -18,7 +18,8 @@
       "strokeStyle": "solid",
       "roughness": 0,
       "rounded": false,
-      "opacity": 100
+      "opacity": 100,
+      "fills": []
     },
     {
       "id": "diamond-1",
@@ -36,7 +37,8 @@
       "strokeStyle": "dashed",
       "roughness": 2,
       "rounded": true,
-      "opacity": 80
+      "opacity": 80,
+      "fills": []
     },
     {
       "id": "ellipse-1",
@@ -54,7 +56,8 @@
       "strokeStyle": "dotted",
       "roughness": 1,
       "rounded": true,
-      "opacity": 60
+      "opacity": 60,
+      "fills": []
     },
     {
       "id": "line-1",
@@ -190,6 +193,32 @@
           60,
           12
         ]
+      ],
+      "fills": [
+        {
+          "id": "fill-1",
+          "color": "#ffc9c9",
+          "rings": [
+            [
+              [
+                0.1,
+                0.2
+              ],
+              [
+                0.9,
+                0.3
+              ],
+              [
+                1.4,
+                1.6
+              ],
+              [
+                -0.25,
+                1.2
+              ]
+            ]
+          ]
+        }
       ]
     },
     {
@@ -275,7 +304,71 @@
       "roughness": 1,
       "rounded": true,
       "opacity": 85,
-      "fileId": "fixture-png-1x1"
+      "fileId": "fixture-png-1x1",
+      "fills": [
+        {
+          "id": "fill-2",
+          "color": "#a5d8ff",
+          "rings": [
+            [
+              [
+                0.1,
+                0.1
+              ],
+              [
+                0.9,
+                0.1
+              ],
+              [
+                0.9,
+                0.9
+              ],
+              [
+                0.1,
+                0.9
+              ]
+            ],
+            [
+              [
+                0.4,
+                0.4
+              ],
+              [
+                0.4,
+                0.6
+              ],
+              [
+                0.6,
+                0.6
+              ],
+              [
+                0.6,
+                0.4
+              ]
+            ]
+          ]
+        },
+        {
+          "id": "fill-3",
+          "color": "#ffec99",
+          "rings": [
+            [
+              [
+                0.2,
+                0.2
+              ],
+              [
+                0.3,
+                0.2
+              ],
+              [
+                0.25,
+                0.3
+              ]
+            ]
+          ]
+        }
+      ]
     },
     {
       "id": "rotated-1",
@@ -293,7 +386,33 @@
       "strokeStyle": "solid",
       "roughness": 1,
       "rounded": true,
-      "opacity": 100
+      "opacity": 100,
+      "fills": [
+        {
+          "id": "fill-4",
+          "color": "#b2f2bb",
+          "rings": [
+            [
+              [
+                0,
+                0
+              ],
+              [
+                0.5,
+                0
+              ],
+              [
+                0.5,
+                1
+              ],
+              [
+                0,
+                1
+              ]
+            ]
+          ]
+        }
+      ]
     },
     {
       "id": "connector-1",
@@ -392,7 +511,8 @@
       "opacity": 90,
       "headRatio": 0.4,
       "shaftRatio": 0.6,
-      "double": true
+      "double": true,
+      "fills": []
     },
     {
       "id": "highlight-1",

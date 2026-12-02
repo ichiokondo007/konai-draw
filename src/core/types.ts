@@ -32,10 +32,13 @@ export type BlurMode = 'blur' | 'mosaic';
 /** How strongly a blur hides (see blur.ts for the sizes). */
 export type BlurStrength = 'weak' | 'medium' | 'strong';
 
-/** The style-panel fields: the shared style plus a text's font, a blur's mode and strength and a block arrow's direction. */
-export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double';
-/** Some style-panel fields with their values (copied style, a style to apply). */
-export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean };
+/**
+ * The style-panel fields: the shared style plus a text's font, a blur's mode and strength, a block arrow's
+ * direction and the fill tool's tolerance (the fill tool's colour is its strokeColor row).
+ */
+export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance';
+/** Some style-panel fields with their values (copied style, a style to apply). `tolerance` is the fill tool's only. */
+export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number };
 
 export interface ElementBase extends ElementStyle {
   id: string;
@@ -49,7 +52,26 @@ export interface ElementBase extends ElementStyle {
   seed: number;
 }
 
-export interface ShapeElement extends ElementBase {
+/**
+ * A bucket fill held by its owner (see fill.ts): its colour and its region as rings, the outer ring first and
+ * then the holes. Each point is a ratio of the owner's unturned box ((0, 0) its top-left, (1, 1) its
+ * bottom-right); a region may reach outside the box (files allow -4 to 5). Drawn with multiply right after
+ * the owner, so it moves, resizes and turns with it.
+ */
+export interface Fill {
+  id: string;
+  /** #rrggbb */
+  color: string;
+  rings: Point[][];
+}
+
+/** The fields of an element that can hold fills (images, pen strokes, rectangles, diamonds, ellipses, block arrows). */
+export interface FillHolder {
+  /** Bottom to top. */
+  fills?: Fill[];
+}
+
+export interface ShapeElement extends ElementBase, FillHolder {
   type: ShapeType;
 }
 
@@ -57,7 +79,7 @@ export interface ShapeElement extends ElementBase {
  * A block arrow: a filled shape drawn pointing along +x inside its box (other directions are its `angle`).
  * Lines and arrows connect to its box, like a rectangle's. See blockArrow.ts.
  */
-export interface BlockArrowElement extends ElementBase {
+export interface BlockArrowElement extends ElementBase, FillHolder {
   type: 'blockArrow';
   /** The head's length over the whole length, 0.1 to 0.9 (two heads are shrunk so they never overlap). */
   headRatio: number;
@@ -84,7 +106,7 @@ export interface LinearElement extends ElementBase {
   endBinding?: Binding | null;
 }
 
-export interface FreedrawElement extends ElementBase {
+export interface FreedrawElement extends ElementBase, FillHolder {
   type: 'freedraw';
   points: Point[];
 }
@@ -108,7 +130,7 @@ export interface TextElement extends ElementBase {
   fontFamily: string;
 }
 
-export interface ImageElement extends ElementBase {
+export interface ImageElement extends ElementBase, FillHolder {
   type: 'image';
   /** Key into the file store. */
   fileId: string;
