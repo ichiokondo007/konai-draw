@@ -19,6 +19,8 @@ export const FILL_GROW = 2;
 /** The ratios a file may hold: a region can reach well outside its owner's box. */
 export const FILL_RATIO_MIN = -4;
 export const FILL_RATIO_MAX = 5;
+/** Pixels the picture searched has at most (about): a larger view is searched at a lower scale. */
+export const MAX_PROBE_PIXELS = 4e6;
 /** Fills one element keeps (more in a file are dropped). */
 export const MAX_FILLS = 64;
 /** Rings one fill keeps: the outer ring and the largest holes. */
@@ -67,7 +69,10 @@ export interface FloodResult {
   mask: Uint8Array;
   /** Pixels in the region. */
   count: number;
-  /** The region touches the picture's edge: it is not closed by lines (or the seed was outside). */
+  /**
+   * The region touches the picture's edge: it is not closed by lines (or the seed was outside). The search
+   * stops there, so `mask`, `count` and `box` then hold only what was found until then.
+   */
   open: boolean;
   /** The pixels' box, null when the region is empty. */
   box: Box | null;
@@ -113,8 +118,8 @@ function dilateMask(src: Uint8Array, w: number, h: number, r: number): Uint8Arra
  * The region of the click: the pixels joined to `seed` (4 neighbours) that are not "line". A line pixel
  * differs from the seed's colour by more than `tolerance` in some channel (red, green, blue or alpha, 0–255);
  * lines are thickened by `dilate` pixels first so small gaps do not leak. When the seed itself is within the
- * thickening (a click right next to a line), the thickening is lessened until it is not. Iterative, O(w * h)
- * time and memory.
+ * thickening (a click right next to a line), the thickening is lessened until it is not. Stops as soon as the
+ * region reaches the picture's edge (open). Iterative, O(w * h) time and memory.
  */
 export function floodRegion(pixels: Uint8ClampedArray, width: number, height: number, seed: Point, tolerance: number, dilate: number): FloodResult {
   const n = width * height;
@@ -149,7 +154,10 @@ export function floodRegion(pixels: Uint8ClampedArray, width: number, height: nu
     if (x > maxX) maxX = x;
     if (y < minY) minY = y;
     if (y > maxY) maxY = y;
-    if (x === 0 || y === 0 || x === width - 1 || y === height - 1) open = true;
+    if (x === 0 || y === 0 || x === width - 1 || y === height - 1) {
+      open = true;
+      break;
+    }
     if (x > 0 && !mask[i - 1] && !blocked[i - 1]) { mask[i - 1] = 1; stack[sp++] = i - 1; }
     if (x < width - 1 && !mask[i + 1] && !blocked[i + 1]) { mask[i + 1] = 1; stack[sp++] = i + 1; }
     if (y > 0 && !mask[i - width] && !blocked[i - width]) { mask[i - width] = 1; stack[sp++] = i - width; }
@@ -355,6 +363,18 @@ export function fillRatios(owner: DrawElement, rings: readonly (readonly Point[]
 
 // ---- pixels of the view to the scene ----
 
+/**
+ * The scale (device pixels per CSS px) to draw the picture searched at, for a view `width` x `height` CSS px
+ * on a screen of `dpr`: the screen's own while that stays within MAX_PROBE_PIXELS, else lower so it does
+ * (a sharp, large view is searched a little coarser, and quickly).
+ */
+export function probeScale(width: number, height: number, dpr: number): number {
+  const area = width * height;
+  if (!(area > 0) || area * dpr * dpr <= MAX_PROBE_PIXELS) return dpr;
+  // A hair under the exact root, so rounding the sides does not take it over.
+  return Math.min(dpr, Math.sqrt(MAX_PROBE_PIXELS / area) * 0.999);
+}
+
 /** A point in the device pixels of a picture of `view` (drawn at `dpr`) in scene coordinates. */
 export function pixelToScene(view: View, dpr: number, [px, py]: Point): Point {
   const scale = view.zoom * dpr;
@@ -431,23 +451,38 @@ function overlap(a: Box, b: Box): number {
   return w > 0 && h > 0 ? w * h : 0;
 }
 
-function contains(outer: Box, inner: Box): boolean {
-  return outer.x <= inner.x && outer.y <= inner.y && outer.x + outer.width >= inner.x + inner.width && outer.y + outer.height >= inner.y + inner.height;
+/** `outer` grown by `margin` on every side holds `inner`. */
+function contains(outer: Box, inner: Box, margin: number): boolean {
+  return outer.x - margin <= inner.x && outer.y - margin <= inner.y
+    && outer.x + outer.width + margin >= inner.x + inner.width && outer.y + outer.height + margin >= inner.y + inner.height;
 }
 
 /**
- * Who gets a fill of the region boxed by `region` (scene units): of the elements that can hold fills, the one
- * whose turned (outer) box holds the region and is the smallest; when none holds it, the one overlapping it
- * most, a pen stroke or shape before any picture. Null when none overlaps. On a tie the later (upper) one.
+ * How far (scene units) a region inside an owner may reach past its box: a shape's line is drawn across its
+ * edge and wobbles (roughness) further out, a rough ellipse's radii vary by up to 5% per roughness step (as
+ * roughjs draws it), and the search thickens lines and grows the region back by screen pixels (`zoom` turns
+ * those into scene units).
  */
-export function chooseOwner(elements: readonly DrawElement[], region: Box): FillOwner | null {
+function ownerMargin(el: FillOwner, zoom: number): number {
+  const line = el.type === 'image' ? 0 : el.strokeWidth + el.roughness * 3;
+  const radii = el.type === 'ellipse' ? (el.roughness * 0.05 * Math.max(el.width, el.height)) / 2 : 0;
+  return line + radii + (FILL_DILATE + FILL_GROW) / (zoom > 0 ? zoom : 1);
+}
+
+/**
+ * Who gets a fill of the region boxed by `region` (scene units, the view at `zoom`): of the elements that can
+ * hold fills, the one whose turned (outer) box holds the region (allowing for its line and wobble, see
+ * ownerMargin) and is the smallest; when none holds it, the one overlapping it most, a pen stroke or shape
+ * before any picture. Null when none overlaps. On a tie the later (upper) one.
+ */
+export function chooseOwner(elements: readonly DrawElement[], region: Box, zoom: number = 1): FillOwner | null {
   let holder: FillOwner | null = null, holderArea = Infinity;
   let drawn: FillOwner | null = null, drawnOverlap = 0;
   let picture: FillOwner | null = null, pictureOverlap = 0;
   for (const el of elements) {
     if (!canHoldFills(el)) continue;
     const box = outerBounds(el);
-    if (contains(box, region)) {
+    if (contains(box, region, ownerMargin(el, zoom))) {
       const area = box.width * box.height;
       if (area <= holderArea) { holder = el; holderArea = area; }
     }

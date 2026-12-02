@@ -5,7 +5,7 @@ import rough from 'roughjs';
 import { randomId } from '../core/elements.ts';
 import { returnsToSelection } from '../core/tools.ts';
 import {
-  chooseOwner, fillAt, fillRatios, floodRegion, ownersInView, pixelBoxToScene, pixelToScene, recolorFill, traceRings, withFill, withoutFill,
+  chooseOwner, fillAt, fillRatios, floodRegion, ownersInView, pixelBoxToScene, pixelToScene, probeScale, recolorFill, traceRings, withFill, withoutFill,
   FILL_DILATE, FILL_GROW, MAX_FILLS,
 } from '../core/fill.ts';
 import type { FillOwner } from '../core/fill.ts';
@@ -53,20 +53,22 @@ export function installFill(editor: Editor): void {
       return;
     }
 
-    // The view as device pixels, drawn plainly (see SceneOptions.plain).
-    const w = Math.max(1, Math.round(width * dpr)), h = Math.max(1, Math.round(height * dpr));
+    // The view drawn plainly (see SceneOptions.plain), as device pixels, or fewer on a large sharp view
+    // (see probeScale) so the search stays quick.
+    const scale = probeScale(width, height, dpr);
+    const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
     probe.width = w;
     probe.height = h;
-    drawScene(probeCtx, probeRc, state.elements, view, { background: state.background, dpr, images: editor.images, plain: true });
+    drawScene(probeCtx, probeRc, state.elements, view, { background: state.background, dpr: scale, images: editor.images, plain: true });
     const pixels = probeCtx.getImageData(0, 0, w, h).data;
-    const seed: Point = [Math.floor((e.clientX - r.left) * dpr), Math.floor((e.clientY - r.top) * dpr)];
-    const region = floodRegion(pixels, w, h, seed, state.currentFillStyle.tolerance, FILL_DILATE * dpr);
+    const seed: Point = [Math.floor((e.clientX - r.left) * scale), Math.floor((e.clientY - r.top) * scale)];
+    const region = floodRegion(pixels, w, h, seed, state.currentFillStyle.tolerance, FILL_DILATE * scale);
     if (region.open || !region.box) {
       editor.toast(NOT_CLOSED);
       return;
     }
-    const owner = chooseOwner(owners, pixelBoxToScene(view, dpr, region.box));
-    const rings = owner && traceRings(region.mask, w, h, FILL_GROW * dpr).map((ring) => ring.map((p) => pixelToScene(view, dpr, p)));
+    const owner = chooseOwner(owners, pixelBoxToScene(view, scale, region.box), view.zoom);
+    const rings = owner && traceRings(region.mask, w, h, FILL_GROW * scale).map((ring) => ring.map((p) => pixelToScene(view, scale, p)));
     const ratios = owner && rings?.length ? fillRatios(owner, rings) : null;
     if (!owner || !ratios) {
       editor.toast(NO_OWNER);

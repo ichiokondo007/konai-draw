@@ -67,11 +67,16 @@ function insideOwnFills(el: DrawElement, x: number, y: number): boolean {
   return el.fills.some((f) => f.rings.reduce((inside, ring) => (insidePolygon(rx, ry, ring) ? !inside : inside), false));
 }
 
-export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6): boolean {
+/** Hit-test options: `insideFills` (default true) counts a pen stroke's fills as part of it. */
+export interface HitOptions {
+  insideFills?: boolean;
+}
+
+export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6, opts: HitOptions = {}): boolean {
   const [x, y] = unturn(el, px, py);
   const b = bounds(el);
   // A pen stroke is hit inside its fills too (they may reach outside its box), so a filled loop is picked where it is coloured.
-  if (insideOwnFills(el, x, y)) return true;
+  if ((opts.insideFills ?? true) && insideOwnFills(el, x, y)) return true;
   // A highlight's band reaches half its width beyond its points.
   const reach = tolerance + (el.type === 'highlight' ? el.strokeWidth / 2 : 0);
   if (x < b.x - reach || x > b.x + b.width + reach || y < b.y - reach || y > b.y + b.height + reach) {
@@ -127,10 +132,11 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6):
 
 /**
  * What the eraser takes. A picture only goes when the stroke crosses its edge: screenshots sit
- * under annotations, and erasing an arrow drawn on one must not take the screenshot with it.
+ * under annotations, and erasing an arrow drawn on one must not take the screenshot with it. Likewise a
+ * filled pen loop only goes when the stroke crosses its line, not its fill.
  */
 export function eraserHits(el: DrawElement, px: number, py: number, tolerance = 6): boolean {
-  if (el.type !== 'image') return hitTest(el, px, py, tolerance);
+  if (el.type !== 'image') return hitTest(el, px, py, tolerance, { insideFills: false });
   const [x, y] = unturn(el, px, py);
   const b = bounds(el);
   const pts: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];

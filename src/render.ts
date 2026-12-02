@@ -47,8 +47,9 @@ export interface SceneOptions {
   blurOutlines?: boolean;
   images?: ImageSource;
   /**
-   * The picture the fill tool searches: no fills, and the rectangles, diamonds, ellipses and block arrows
-   * without their backgrounds (outlines only), so a hatched shape fills whole. Everything else as usual.
+   * The picture the fill tool searches: no fills, the rectangles, diamonds, ellipses and block arrows without
+   * their backgrounds (outlines only), so a hatched shape fills whole, and every outline and pen stroke solid
+   * (no dashes or dots), so their gaps do not leak. Everything else as usual.
    */
   plain?: boolean;
 }
@@ -108,7 +109,8 @@ function arrowheadLines(el: LinearElement): Segment[] {
 
 function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | LinearElement, outlineOnly = false): Drawable[] {
   const g = rc.generator;
-  const o = outlineOnly ? { ...roughOptions(el), fill: undefined } : roughOptions(el);
+  // The fill tool's picture: outlines only, and solid, so a dashed or dotted outline still closes its inside.
+  const o = outlineOnly ? { ...roughOptions(el), fill: undefined, strokeLineDash: undefined } : roughOptions(el);
   const { x, y, width: w, height: h } = el;
   switch (el.type) {
     case 'rectangle':
@@ -156,14 +158,15 @@ function smoothPath(ctx: CanvasRenderingContext2D, el: FreedrawElement | Highlig
   }
 }
 
-function drawFreedraw(ctx: CanvasRenderingContext2D, el: FreedrawElement) {
+/** A pen stroke; `solid` (the fill tool's picture) draws a dashed or dotted one without its gaps. */
+function drawFreedraw(ctx: CanvasRenderingContext2D, el: FreedrawElement, solid = false) {
   ctx.save();
   ctx.strokeStyle = el.strokeColor;
   ctx.lineWidth = el.strokeWidth * 1.5;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  if (el.strokeStyle === 'dashed') ctx.setLineDash([8, 8]);
-  if (el.strokeStyle === 'dotted') ctx.setLineDash([1.5, 6]);
+  if (!solid && el.strokeStyle === 'dashed') ctx.setLineDash([8, 8]);
+  if (!solid && el.strokeStyle === 'dotted') ctx.setLineDash([1.5, 6]);
   smoothPath(ctx, el);
   ctx.stroke();
   ctx.restore();
@@ -520,7 +523,7 @@ function drawBlurOutlines(ctx: CanvasRenderingContext2D, view: View, elements: r
 /**
  * `images` resolves an image element's fileId: { get(fileId) → HTMLImageElement | 'loading' | 'missing' }.
  * `hideText`: a note is drawn without its text (it is being typed). `plain`: as for the fill tool's picture
- * (no fills, shapes without their backgrounds; see SceneOptions.plain).
+ * (no fills, shapes without their backgrounds, outlines solid; see SceneOptions.plain).
  */
 export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: DrawElement, images?: ImageSource, hideText = false, plain = false) {
   ctx.save();
@@ -536,7 +539,7 @@ export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: 
   if (el.type === 'image') {
     drawImage(ctx, el, images);
   } else if (el.type === 'freedraw') {
-    drawFreedraw(ctx, el);
+    drawFreedraw(ctx, el, plain);
   } else if (el.type === 'highlight') {
     drawHighlight(ctx, el);
   } else if (el.type === 'text') {

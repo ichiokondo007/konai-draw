@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
   const win = BrowserWindow.getAllWindows()[0];
   const wc = win.webContents;
   const problems = [];
-  wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message}`); });
+  wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message} @ ${String(e.sourceId ?? '').split('/').pop()}:${e.lineNumber ?? '?'}`); });
   const js = (code) => wc.executeJavaScript(code);
   const key = async (k, modifiers = []) => {
     wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers });
@@ -2777,6 +2777,88 @@ app.whenReady().then(async () => {
       const h = await get(hatched.id);
       const b = h.fills?.[0] && ringBox(h.fills[0]);
       check('fill: a hatched rectangle fills its whole inside', h.fills?.length === 1 && !!b && b.x0 < 0.04 && b.x1 > 0.96 && b.y0 < 0.06 && b.y1 > 0.94, JSON.stringify(b));
+    }
+
+    // A big, sharp view (a 1280×800 window at three device pixels per CSS px): a fill and a refusal stay quick.
+    await fresh();
+    await key('p');
+    await drag(loopAt(640, 400, 220, 160));
+    const bigLoop = (await els()).at(-1);
+    await js(`(() => { window.__konaiDpr = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio'); Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => 3 }); window.dispatchEvent(new Event('resize')); })()`);
+    await sleep(200);
+    await key('g'); await clearToast();
+    const sharpMs = await timedBucket(640, 400); await sleep(300);
+    await key('g'); await clearToast();
+    const sharpOpenMs = await timedBucket(1000, 700); await sleep(300);
+    const sharpToast = await toastText();
+    await js(`(() => { const d = window.__konaiDpr; if (d) Object.defineProperty(window, 'devicePixelRatio', d); else delete window.devicePixelRatio; window.dispatchEvent(new Event('resize')); })()`);
+    await sleep(200);
+    {
+      const g = await get(bigLoop.id);
+      const b = g.fills?.[0] && ringBox(g.fills[0]);
+      check(`fill: at 3× device pixels a fill takes under 700 ms (${Math.round(sharpMs)} ms) and still reaches the line`, sharpMs < 700 && g.fills?.length === 1 && !!b && b.x0 < 0.05 && b.x1 > 0.95 && b.y0 < 0.05 && b.y1 > 0.95, `${sharpMs} ms ${JSON.stringify(b)}`);
+      check(`fill: at 3× device pixels an open region is refused in under 150 ms (${Math.round(sharpOpenMs)} ms)`, sharpOpenMs < 150 && sharpToast === '線で囲まれていないため塗れません', `${sharpOpenMs} ms ${sharpToast}`);
+    }
+    await key('Escape');
+
+    // The eraser passing through a filled loop's inside leaves it; across its line it takes it.
+    await key('g'); await clearToast();
+    await bucket(640, 400);
+    check('fill: (eraser) the loop is filled first', await nFills(bigLoop.id) === 1);
+    await key('e'); await drag([[560, 400], [600, 390], [640, 400], [680, 410], [720, 400]]); await key('Escape');
+    check('fill: the eraser passing through a filled loop\'s inside leaves the loop', !!(await get(bigLoop.id)));
+    await key('e'); await drag([[640, 220], [640, 240], [640, 260]]); await key('Escape');
+    check('fill: the eraser across the filled loop\'s line takes it', !(await get(bigLoop.id)));
+
+    // A rough rectangle drawn on a screenshot: its wobble may poke the region past its box, yet the fill is its own.
+    await fresh();
+    await paste(pngFile(1000, 600)); await sleep(600);
+    const under = (await els()).at(-1);
+    await key('Escape');
+    const SHOT = '#1971c2';
+    const roughOk = [];
+    // Zoomed in, the gap closing is under a scene unit while the wobble is not, so the region can reach past the box.
+    await js(`(() => { window.__konaiDebug.state.view = { zoom: 2.5, scrollX: ${-under.x - 20}, scrollY: ${-under.y - 20} }; })()`);
+    await key('r'); await drag([[250, 200], [600, 420], [1000, 650]]);
+    const rr = (await els()).at(-1);
+    check('fill: (rough) a rectangle is drawn over the screenshot', rr.type === 'rectangle', rr.type);
+    for (const roughness of [1, 2]) for (let seed = 8; seed >= 1; seed--) {
+      await setEl(rr.id, { roughness, strokeWidth: 1, strokeStyle: 'solid', strokeColor: '#1e1e1e', backgroundColor: 'transparent', seed, fills: [] });
+      await key('g'); await clearToast();
+      await bucket(620, 420);
+      roughOk.push([roughness, seed, await nFills(rr.id), await nFills(under.id)]);
+      await setEl(under.id, { fills: [] });
+    }
+    check('fill: rough rectangles over a screenshot (zoomed in) hold their fills, the screenshot none', roughOk.every(([, , r, u]) => r === 1 && u === 0), JSON.stringify(roughOk));
+    {
+      const before = await frameOf(rr.id);
+      const color = (await get(rr.id)).fills?.[0]?.color ?? BLUE;
+      await setEl(rr.id, { y: rr.y + 100 });
+      const after = await frameOf(rr.id);
+      const m = await shot();
+      const mul = rgb(SHOT).map((c, k) => Math.round((c * rgb(color)[k]) / 255));
+      check('fill: the rough rectangle\'s fill follows it when moved', dist(at(m, before.center[0], before.center[1] - 150), rgb(SHOT)) <= 4 && dist(at(m, after.center[0], after.center[1]), mul) <= 6, JSON.stringify([at(m, before.center[0], before.center[1] - 150), at(m, after.center[0], after.center[1]), mul]));
+    }
+
+    // Dashed and dotted outlines: their gaps are wider than the gap closing, yet they fill.
+    await fresh();
+    await key('r'); await drag([[300, 250], [380, 320], [460, 400]]);
+    const dashed = (await els()).at(-1);
+    await setEl(dashed.id, { strokeStyle: 'dashed', roughness: 0, strokeWidth: 1, backgroundColor: 'transparent' });
+    await key('p'); await drag(loopAt(800, 330, 100, 70));
+    const dotted = (await els()).at(-1);
+    await setEl(dotted.id, { strokeStyle: 'dotted', strokeWidth: 1 });
+    await key('g'); await clearToast();
+    await bucket(380, 325);
+    const dashedToast = await toastText();
+    await key('g'); await clearToast();
+    await bucket(800, 330);
+    const dottedToast = await toastText();
+    {
+      const d = await get(dashed.id), p = await get(dotted.id);
+      const db = d.fills?.[0] && ringBox(d.fills[0]), pb = p.fills?.[0] && ringBox(p.fills[0]);
+      check('fill: a dashed rectangle fills inside its outline', dashedToast === '' && d.fills?.length === 1 && !!db && db.x0 > -0.05 && db.x1 < 1.05 && db.y0 > -0.05 && db.y1 < 1.05, `${dashedToast} ${JSON.stringify(db)}`);
+      check('fill: a dotted pen loop fills inside its line', dottedToast === '' && p.fills?.length === 1 && !!pb && pb.x0 > -0.05 && pb.x1 < 1.05 && pb.y0 > -0.05 && pb.y1 < 1.05, `${dottedToast} ${JSON.stringify(pb)}`);
     }
 
     await key('Escape');

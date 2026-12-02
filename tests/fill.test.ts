@@ -9,11 +9,11 @@ import { parse, serialize } from '../src/core/scene.ts';
 import { makeClipboard, placePasted, readClipboard } from '../src/core/clipboard.ts';
 import {
   FILL_DILATE, FILL_GROW, FILL_TOLERANCES, DEFAULT_FILL_TOLERANCE, FILL_RATIO_MIN, FILL_RATIO_MAX, MAX_FILLS, MAX_RINGS, MAX_RING_POINTS,
-  canHoldFills, chooseOwner, fillAt, floodRegion, fromRatio, insideFill, readFills, ringArea, toRatio, traceRings,
+  canHoldFills, chooseOwner, fillAt, floodRegion, fromRatio, insideFill, readFills, ringArea, toRatio, traceRings, probeScale, MAX_PROBE_PIXELS,
   DEFAULT_FILL_STYLE, FILL_COLORS, drawnBounds, fillRatios, fillsBounds, ownersInView, pixelBoxToScene, pixelToScene, readFillToolStyle,
   recolorFill, unionDrawnBounds, withFill, withoutFill,
 } from '../src/core/fill.ts';
-import { hitTest } from '../src/core/hit.ts';
+import { eraserHits, hitTest } from '../src/core/hit.ts';
 import type { DrawElement, Fill, FreedrawElement, Point, ShapeElement } from '../src/core/types.ts';
 
 const noRandom = (): number => 0;
@@ -158,9 +158,32 @@ test('a seed outside the picture fills nothing', () => {
 
 test('a whole large picture fills without recursion', () => {
   const w = 1600, h = 1000, px = picture(w, h);
-  const r = floodRegion(px, w, h, [800, 500], 32, 2);
-  assert.equal(r.count, w * h);
+  squareOutline(px, w, 1, 1, w - 2, h - 2);
+  const r = floodRegion(px, w, h, [800, 500], 32, 0);
+  assert.equal(r.count, (w - 4) * (h - 4));
+  assert.equal(r.open, false);
+});
+
+test('a region reaching the border stops at once: open, having visited only a little of the picture', () => {
+  const w = 3000, h = 2000, px = picture(w, h);
+  const r = floodRegion(px, w, h, [1500, 1000], 32, 2);
   assert.equal(r.open, true);
+  assert.ok(r.count < (w * h) / 20, `visited ${r.count} of ${w * h}`);
+});
+
+// ---- the picture searched ----
+
+test('the probe is drawn at the device scale while small, capped near MAX_PROBE_PIXELS when large', () => {
+  assert.equal(MAX_PROBE_PIXELS, 4e6);
+  assert.equal(probeScale(1280, 800, 1), 1);
+  assert.equal(probeScale(1280, 800, 1.5), 1.5);
+  for (const [w, h, dpr] of [[2560, 1440, 2], [1280, 800, 3], [3840, 2160, 1], [1920, 1080, 1.25], [5000, 3000, 2]] satisfies [number, number, number][]) {
+    const s = probeScale(w, h, dpr);
+    assert.ok(s > 0 && s <= dpr, `${w}x${h}@${dpr}: ${s}`);
+    assert.ok(Math.round(w * s) * Math.round(h * s) <= MAX_PROBE_PIXELS * 1.001, `${w}x${h}@${dpr}: ${s}`);
+    assert.ok(w * h * s * s > MAX_PROBE_PIXELS * 0.99 || s === dpr, `${w}x${h}@${dpr}: ${s} uses the room`);
+  }
+  assert.equal(probeScale(0, 0, 2), 2);
 });
 
 // ---- traceRings ----
@@ -330,6 +353,25 @@ test('with no box holding the region, the largest overlap wins, strokes and shap
   assert.equal(chooseOwner([partly, a], { x: 120, y: 120, width: 200, height: 200 })?.id, 'a');
   // A picture is taken only when no stroke or shape overlaps.
   assert.equal(chooseOwner([partly, a], { x: 160, y: 160, width: 200, height: 200 })?.id, 'partly');
+});
+
+test('a rough shape whose wobble pokes the region a little outside its box still holds it, before a big picture', () => {
+  const shot = { ...createImageElement('f', 0, 0, 1000, 800, noRandom), id: 'shot' };
+  const box: ShapeElement = { ...rect(100, 100, 200, 100), id: 'box', roughness: 1, strokeWidth: 2 };
+  // 2 units past the box's left and top edges.
+  const region = { x: 98, y: 98, width: 150, height: 60 };
+  assert.equal(chooseOwner([shot, box], region)?.id, 'box');
+  assert.equal(chooseOwner([box, shot], region, 1)?.id, 'box');
+  // Far outside (more than the stroke, the wobble and the gap closing): the picture.
+  assert.equal(chooseOwner([shot, box], { x: 80, y: 120, width: 150, height: 60 })?.id, 'shot');
+  // Zoomed out the gap closing is more scene units: 4 px at zoom 0.25 is 16 units.
+  assert.equal(chooseOwner([shot, box], { x: 90, y: 120, width: 150, height: 60 }, 0.25)?.id, 'box');
+  assert.equal(chooseOwner([shot, box], { x: 90, y: 120, width: 150, height: 60 }, 1)?.id, 'shot');
+  // A rough ellipse's radii vary with its size: 400 wide at roughness 2 may spill 20 units.
+  const oval: ShapeElement = { ...sizeFromDrag(createElement('ellipse', 0, 0, {}, noRandom), 100, 100, 500, 300), id: 'oval', roughness: 2, strokeWidth: 1 };
+  const smooth: ShapeElement = { ...oval, roughness: 0 };
+  assert.equal(chooseOwner([shot, oval], { x: 85, y: 150, width: 200, height: 60 })?.id, 'oval');
+  assert.equal(chooseOwner([shot, smooth], { x: 85, y: 150, width: 200, height: 60 })?.id, 'shot');
 });
 
 test('no owner when nothing that holds fills is near', () => {
@@ -515,4 +557,14 @@ test('a pen stroke is hit inside its fills, turned with it, but not in a hole', 
   // A fill reaching outside the stroke's box is hit there too.
   const out = withFill(loop, { id: 'g', color: '#4dabf7', rings: [[[1.2, 0], [2, 0], [2, 1], [1.2, 1]]] });
   assert.equal(hitTest(out, 150, 25, 2), true);
+});
+
+test('the eraser does not take a filled pen loop through its fill, only on its line', () => {
+  const loop: FreedrawElement = { ...createElement('freedraw', 0, 0, {}, noRandom), points: [[0, 0], [100, 0], [100, 50], [0, 50], [0, 1]], width: 100, height: 50 };
+  const filled = withFill(loop, { id: 'f', color: '#4dabf7', rings: [[[0, 0], [1, 0], [1, 1], [0, 1]]] });
+  assert.equal(eraserHits(filled, 50, 25, 6), false);
+  assert.equal(eraserHits(filled, 50, 1, 6), true);
+  assert.equal(eraserHits(filled, 99, 25, 6), true);
+  // A click still selects it inside the fill.
+  assert.equal(hitTest(filled, 50, 25, 6), true);
 });
