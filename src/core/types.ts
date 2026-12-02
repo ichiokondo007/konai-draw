@@ -32,10 +32,13 @@ export type BlurMode = 'blur' | 'mosaic';
 /** How strongly a blur hides (see blur.ts for the sizes). */
 export type BlurStrength = 'weak' | 'medium' | 'strong';
 
-/** The style-panel fields: the shared style plus a text's font, a blur's mode and strength and a block arrow's direction. */
-export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double';
-/** Some style-panel fields with their values (copied style, a style to apply). */
-export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean };
+/**
+ * The style-panel fields: the shared style plus a text's font, a blur's mode and strength, a block arrow's
+ * direction and the fill tool's tolerance (the fill tool's colour is its strokeColor row).
+ */
+export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance';
+/** Some style-panel fields with their values (copied style, a style to apply). `tolerance` is the fill tool's only. */
+export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number };
 
 export interface ElementBase extends ElementStyle {
   id: string;

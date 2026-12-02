@@ -107,6 +107,10 @@ export function installPointer(editor: Editor): void {
     } else if (state.tool === 'hand') {
       // The hand only ever moves the view, like Space+drag.
       startPan();
+    } else if (state.tool === 'fill') {
+      // A click, not a drag: done at once (see fill.ts).
+      editor.fillClick(e);
+      return;
     } else if (state.tool === 'selection') {
       const tolerance = 6 / state.view.zoom;
       const frame = selectionFrame(editor.selected());

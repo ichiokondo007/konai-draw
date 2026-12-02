@@ -19,9 +19,9 @@ export function installMoreMenu(editor: Editor): void {
 
   const items = (): MenuItem[] => [
     { id: 'insertImage', label: '画像を挿入', keys: 'Ctrl+I', enabled: true, run: () => { editor.insertImage(); } },
-    // Shown so the coming features have their place; they cannot be pressed yet.
+    // Shown so the coming feature has its place; it cannot be pressed yet.
     { id: 'toShapes', label: '手描きを図形に変換', keys: '', enabled: false, run: () => {}, tip: LATER },
-    { id: 'fill', label: '塗りつぶし', keys: '', enabled: false, run: () => {}, tip: LATER },
+    { id: 'fill', label: '塗りつぶし', keys: 'G', enabled: true, run: () => { editor.setTool('fill'); } },
   ];
 
   button.addEventListener('click', () => {

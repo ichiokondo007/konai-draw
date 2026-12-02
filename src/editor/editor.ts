@@ -11,6 +11,8 @@ import { DEFAULT_BLUR_STYLE } from '../core/blur.ts';
 import type { BlurStyle } from '../core/blur.ts';
 import { DEFAULT_HIGHLIGHT_STYLE, straightHighlight } from '../core/highlight.ts';
 import type { HighlightStyle } from '../core/highlight.ts';
+import { DEFAULT_FILL_STYLE } from '../core/fill.ts';
+import type { FillToolStyle } from '../core/fill.ts';
 import { DEFAULT_BLOCK_ARROW_STYLE, blockArrowHandlesAt } from '../core/blockArrow.ts';
 import type { BlockArrowHandle, BlockArrowStyle } from '../core/blockArrow.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
@@ -114,6 +116,8 @@ export interface EditorState {
   currentBlockArrowStyle: BlockArrowStyle;
   /** The next highlight's colour, width and opacity; kept apart from the other next styles and saved in the preferences. */
   currentHighlightStyle: HighlightStyle;
+  /** The next fill's colour and tolerance (the fill tool); kept apart from the other next styles and saved in the preferences. */
+  currentFillStyle: FillToolStyle;
   /** The shape the toolbar's shapes button shows and picks: the last shape picked. Saved in the preferences. */
   lastShape: ShapeTool;
   /** The asset library drawer is open (it covers the right edge of the canvas). Saved in the preferences. */
@@ -246,6 +250,11 @@ export interface Editor {
   importImages(items: readonly { bytes: Uint8Array<ArrayBuffer>; mimeType: string }[], center: Point | null): Promise<void>;
   /** library.ts: show the drawer open or closed as state.libraryOpen says (at start-up; not saved). */
   showLibrary(): void;
+  /**
+   * fill.ts: a click with the fill tool at the pointer of `e`: recolours the fill under it (Shift: takes it away),
+   * or fills the region round it, or says why it cannot. One undo step.
+   */
+  fillClick(e: MouseEvent): void;
 }
 
 /** The element being drawn: a line bound to the shapes its ends are over, a highlight straight while Shift is held. */
@@ -282,6 +291,7 @@ export function createEditor(): Editor {
     currentBlurStyle: { ...DEFAULT_BLUR_STYLE },
     currentBlockArrowStyle: { ...DEFAULT_BLOCK_ARROW_STYLE },
     currentHighlightStyle: { ...DEFAULT_HIGHLIGHT_STYLE },
+    currentFillStyle: { ...DEFAULT_FILL_STYLE },
     lastShape: DEFAULT_SHAPE,
     libraryOpen: false,
     libraryCardSize: DEFAULT_CARD_SIZE,
@@ -467,7 +477,7 @@ export function createEditor(): Editor {
   const savePrefs = () => api?.savePrefs({
     currentStyle: state.currentStyle, currentFont: state.currentFont, currentNoteStyle: state.currentNoteStyle,
     currentBlurStyle: state.currentBlurStyle, currentBlockArrowStyle: state.currentBlockArrowStyle,
-    currentHighlightStyle: state.currentHighlightStyle, toolLocked: state.toolLocked,
+    currentHighlightStyle: state.currentHighlightStyle, currentFillStyle: state.currentFillStyle, toolLocked: state.toolLocked,
     lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
     recentColors: state.recentColors,
   });
@@ -511,6 +521,7 @@ export function createEditor(): Editor {
     insertImage: notInstalled('insertImage'),
     importImages: notInstalled('importImages'),
     showLibrary: notInstalled('showLibrary'),
+    fillClick: notInstalled('fillClick'),
   };
   return editor;
 }

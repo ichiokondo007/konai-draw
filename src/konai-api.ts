@@ -4,6 +4,7 @@ import type { NoteStyle } from './core/wrap.ts';
 import type { BlurStyle } from './core/blur.ts';
 import type { BlockArrowStyle } from './core/blockArrow.ts';
 import type { HighlightStyle } from './core/highlight.ts';
+import type { FillToolStyle } from './core/fill.ts';
 import type { ShapeTool } from './core/tools.ts';
 import type { LibraryImage, LibraryItemMeta, LibraryMime } from './core/library.ts';
 
@@ -44,6 +45,8 @@ export interface SavedPrefs {
   currentBlockArrowStyle: BlockArrowStyle;
   /** The next highlight's colour, width and opacity (see EditorState.currentHighlightStyle). */
   currentHighlightStyle: HighlightStyle;
+  /** The next fill's colour and tolerance (see EditorState.currentFillStyle). */
+  currentFillStyle: FillToolStyle;
   /** The tool lock (see EditorState.toolLocked). */
   toolLocked: boolean;
   /** The shape the shapes button shows (see EditorState.lastShape). */

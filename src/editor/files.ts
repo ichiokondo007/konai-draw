@@ -1,7 +1,7 @@
 // Files: new, open, save, export as PNG (all, or the selection to a file or the clipboard), and loading a scene.
 import rough from 'roughjs';
 import { parse, DEFAULT_APP_STATE } from '../core/scene.ts';
-import { unionOuterBounds } from '../core/rotate.ts';
+import { unionDrawnBounds } from '../core/fill.ts';
 import { withBlursOver } from '../core/blur.ts';
 import { drawElement } from '../render.ts';
 import { context2d } from './editor.ts';
@@ -79,7 +79,7 @@ export function installFiles(editor: Editor): void {
    * 10px padding, at twice the size (less when that would pass 8000px), on the canvas background.
    * Null when there is nothing.
    */
-  async function renderPng(elements: readonly DrawElement[], box: Box | null = unionOuterBounds(elements)): Promise<string | null> {
+  async function renderPng(elements: readonly DrawElement[], box: Box | null = unionDrawnBounds(elements)): Promise<string | null> {
     if (!box || !elements.length) return null;
     const width = box.width + EXPORT_PADDING * 2, height = box.height + EXPORT_PADDING * 2;
     // Keep the bitmap within what a canvas can hold.
@@ -116,7 +116,7 @@ export function installFiles(editor: Editor): void {
    */
   async function selectionPng(): Promise<string | null> {
     if (editor.editing) editor.finishEditing();
-    const box = unionOuterBounds(editor.selected());
+    const box = unionDrawnBounds(editor.selected());
     if (!box) return null;
     // Everything in the picture, padding included, so a blur there is never left out.
     const drawn: Box = { x: box.x - EXPORT_PADDING, y: box.y - EXPORT_PADDING, width: box.width + EXPORT_PADDING * 2, height: box.height + EXPORT_PADDING * 2 };

@@ -10,7 +10,10 @@ import { makeClipboard, placePasted, readClipboard } from '../src/core/clipboard
 import {
   FILL_DILATE, FILL_GROW, FILL_TOLERANCES, DEFAULT_FILL_TOLERANCE, FILL_RATIO_MIN, FILL_RATIO_MAX, MAX_FILLS, MAX_RINGS, MAX_RING_POINTS,
   canHoldFills, chooseOwner, fillAt, floodRegion, fromRatio, insideFill, readFills, ringArea, toRatio, traceRings,
+  DEFAULT_FILL_STYLE, FILL_COLORS, drawnBounds, fillRatios, fillsBounds, ownersInView, pixelBoxToScene, pixelToScene, readFillToolStyle,
+  recolorFill, unionDrawnBounds, withFill, withoutFill,
 } from '../src/core/fill.ts';
+import { hitTest } from '../src/core/hit.ts';
 import type { DrawElement, Fill, FreedrawElement, Point, ShapeElement } from '../src/core/types.ts';
 
 const noRandom = (): number => 0;
@@ -426,4 +429,90 @@ test('copies and pastes keep their fills', () => {
   const [pasted] = placePasted(back.elements, [200, 200], noRandom);
   assert.ok(canHoldFills(pasted));
   assert.deepEqual(pasted.fills, el.fills);
+});
+
+// ---- the fill tool's style, the view, changing fills, where fills are ----
+
+test('the fill tool offers five colours; the first fill is blue at the middle tolerance', () => {
+  assert.equal(FILL_COLORS.length, 5);
+  assert.deepEqual({ ...DEFAULT_FILL_STYLE }, { color: FILL_COLORS[0], tolerance: DEFAULT_FILL_TOLERANCE });
+});
+
+test('a saved fill style is checked field by field', () => {
+  assert.deepEqual(readFillToolStyle({ color: '#FF8787', tolerance: 64 }), { color: '#ff8787', tolerance: 64 });
+  assert.deepEqual(readFillToolStyle({ color: 'red', tolerance: 33 }), { ...DEFAULT_FILL_STYLE });
+  assert.deepEqual(readFillToolStyle({ tolerance: 16 }, { color: '#123456', tolerance: 64 }), { color: '#123456', tolerance: 16 });
+  for (const bad of [null, undefined, 'x', 3, [], { tolerance: '16' }, { tolerance: Infinity }]) {
+    assert.deepEqual(readFillToolStyle(bad), { ...DEFAULT_FILL_STYLE }, JSON.stringify(bad));
+  }
+});
+
+test('device pixels of a picture of the view map to the scene', () => {
+  const view = { zoom: 2, scrollX: -100, scrollY: 50 };
+  // Scale 2 (zoom) x 1.5 (dpr) = 3 pixels a unit.
+  assert.deepEqual(pixelToScene(view, 1.5, [30, 60]), [110, -30]);
+  assert.deepEqual(pixelBoxToScene(view, 1.5, { x: 30, y: 60, width: 9, height: 3 }), { x: 110, y: -30, width: 3, height: 1 });
+});
+
+test('fill ratios are rounded and refused when a file could not keep them', () => {
+  const rect: ShapeElement = { ...createElement('rectangle', 0, 0, {}, noRandom), width: 100, height: 50 };
+  const r = fillRatios(rect, [[[10, 10], [50.000001, 10], [50, 40]]]);
+  assert.deepEqual(r, [[[0.1, 0.2], [0.5, 0.2], [0.5, 0.8]]]);
+  assert.equal(fillRatios(rect, [[[10, 10], [10 + 100 * 6, 10], [50, 40]]]), null);
+  assert.equal(fillRatios(rect, []), null);
+});
+
+test('fills are added, recoloured and taken away by id, leaving the owner otherwise as it was', () => {
+  const rect: ShapeElement = { ...createElement('rectangle', 0, 0, {}, noRandom), width: 100, height: 50 };
+  const a: Fill = { id: 'a', color: '#4dabf7', rings: [[[0, 0], [1, 0], [1, 1]]] };
+  const b: Fill = { id: 'b', color: '#ff8787', rings: [[[0, 0], [0, 1], [1, 1]]] };
+  const two = withFill(withFill(rect, a), b);
+  assert.deepEqual(two.fills?.map((f) => f.id), ['a', 'b']);
+  assert.equal(rect.fills, undefined);
+  const red = recolorFill(two, 'a', '#ff0000');
+  assert.deepEqual(red.fills?.map((f) => f.color), ['#ff0000', '#ff8787']);
+  assert.equal(two.fills?.[0].color, '#4dabf7');
+  assert.deepEqual(withoutFill(red, 'a').fills?.map((f) => f.id), ['b']);
+  assert.equal({ ...withoutFill(red, 'a'), fills: undefined }.width, 100);
+});
+
+test('the box of what an element draws reaches its fills, turned with it', () => {
+  const rect: ShapeElement = { ...createElement('rectangle', 0, 0, {}, noRandom), width: 100, height: 50 };
+  assert.equal(fillsBounds(rect), null);
+  assert.deepEqual(drawnBounds(rect), { x: 0, y: 0, width: 100, height: 50 });
+  const out = withFill(rect, { id: 'f', color: '#4dabf7', rings: [[[1, 0], [2, 0], [2, 1], [1, 1]]] });
+  assert.deepEqual(fillsBounds(out), { x: 100, y: 0, width: 100, height: 50 });
+  assert.deepEqual(drawnBounds(out), { x: 0, y: 0, width: 200, height: 50 });
+  const turned = { ...out, angle: Math.PI };
+  const b = fillsBounds(turned);
+  assert.ok(b && close(b.x, -100, 1e-9) && close(b.width, 100, 1e-9), JSON.stringify(b));
+  assert.deepEqual(unionDrawnBounds([]), null);
+  const u = unionDrawnBounds([out, { ...rect, x: -10 }]);
+  assert.deepEqual(u, { x: -10, y: 0, width: 210, height: 50 });
+});
+
+test('the owners in view: elements that hold fills, seen there and not see-through, in order', () => {
+  const rect: ShapeElement = { ...createElement('rectangle', 0, 0, {}, noRandom), width: 100, height: 50 };
+  const far: ShapeElement = { ...rect, id: 'far', x: 1000 };
+  const clear: ShapeElement = { ...rect, id: 'clear', opacity: 0 };
+  const arrow = { ...createElement('arrow', 0, 0, {}, noRandom), id: 'arrow' };
+  // A flat stroke (no height) is still seen.
+  const flat: FreedrawElement = { ...createElement('freedraw', 10, 10, {}, noRandom), id: 'flat', points: [[0, 0], [50, 0]], width: 50, height: 0 };
+  const reaching = withFill({ ...rect, id: 'reach', x: 600 }, { id: 'f', color: '#4dabf7', rings: [[[-3, 0], [-2, 0], [-2, 1]]] });
+  const view = { x: 0, y: 0, width: 500, height: 400 };
+  assert.deepEqual(ownersInView([rect, far, clear, arrow, flat, reaching], view).map((e) => e.id), [rect.id, 'flat', 'reach']);
+});
+
+test('a pen stroke is hit inside its fills, turned with it, but not in a hole', () => {
+  const loop: FreedrawElement = { ...createElement('freedraw', 0, 0, {}, noRandom), points: [[0, 0], [100, 0], [100, 50], [0, 50], [0, 1]], width: 100, height: 50 };
+  assert.equal(hitTest(loop, 50, 25, 2), false);
+  const filled = withFill(loop, { id: 'f', color: '#4dabf7', rings: [[[0, 0], [1, 0], [1, 1], [0, 1]], [[0.4, 0.4], [0.6, 0.4], [0.6, 0.6], [0.4, 0.6]]] });
+  assert.equal(hitTest(filled, 20, 25, 2), true);
+  assert.equal(hitTest(filled, 50, 25, 2), false);
+  // Turned a quarter round its middle (50, 25): the point (50 + 10, 25 - 30) was (20, 25).
+  const turned = { ...filled, angle: Math.PI / 2 };
+  assert.equal(hitTest(turned, 50, -5, 2), true);
+  // A fill reaching outside the stroke's box is hit there too.
+  const out = withFill(loop, { id: 'g', color: '#4dabf7', rings: [[[1.2, 0], [2, 0], [2, 1], [1.2, 1]]] });
+  assert.equal(hitTest(out, 150, 25, 2), true);
 });

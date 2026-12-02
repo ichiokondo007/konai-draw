@@ -244,6 +244,11 @@ app.whenReady().then(async () => {
     await key('o'); await drag([[1140, 220], [1180, 250], [1220, 280]]);
     await key('a'); await drag([[1040, 250], [1110, 250], [1180, 250]]);
     await key('Escape');
+    // The next fill's colour and tolerance, picked with the fill tool; the restore step checks they came back.
+    await key('g');
+    await click('[data-palette~="fill"] [data-value="#69db7c"]'); await click('[data-prop="tolerance"] [data-value="64"]'); await sleep(150);
+    check('green and 大 picked with the fill tool are the next fill and are saved', JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).currentFillStyle) === '{"color":"#69db7c","tolerance":64}');
+    await key('Escape');
     // The asset library drawer: the 素材 button sits just left of …; Ctrl+L opens it, and with no folder chosen
     // it offers only the folder prompt. It stays open through the close; the restore step checks it came back.
     check('the 素材 button sits just left of the … button', await js(`(() => { const b = [...document.querySelectorAll('#toolbar button')]; return b.at(-2).id === 'library-button' && !!b.at(-2).querySelector('svg') && b.at(-2).dataset.tip.includes('Ctrl+L'); })()`));
@@ -439,20 +444,23 @@ app.whenReady().then(async () => {
   const added = (await els()).slice(n0);
   check('menu insert places the picked picture', added.length === 1 && added[0].type === 'image' && added[0].width === 30, `${added.length} added`);
   check('menu insert names pictures over 20MB', (await js(`document.getElementById('toast').textContent`)).includes('big.png'));
-  // The "…" menu at the right end of the toolbar: insert a picture; the two later items do nothing yet.
+  // The "…" menu at the right end of the toolbar: insert a picture or pick the fill tool; the later item does nothing yet.
   {
     const centreOf = (sel) => js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     const moreOpen = () => js(`!document.getElementById('more-menu').hidden`);
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
     check('the … button opens its menu with three items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill');
-    check('the two later items are grey with a tooltip', await js(`['toShapes', 'fill'].every((id) => { const b = document.querySelector('#more-menu [data-item=' + id + ']'); return b.getAttribute('aria-disabled') === 'true' && b.dataset.tip === '次のフェーズで追加します'; })`));
+    check('the later item is grey with a tooltip, 塗りつぶし is not', await js(`(() => { const b = document.querySelector('#more-menu [data-item=toShapes]'), f = document.querySelector('#more-menu [data-item=fill]'); return b.getAttribute('aria-disabled') === 'true' && b.dataset.tip === '次のフェーズで追加します' && f.getAttribute('aria-disabled') !== 'true'; })()`));
     const snapshot = JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]);
     await clickAt(...(await centreOf('#more-menu [data-item=toShapes]')));
-    await clickAt(...(await centreOf('#more-menu [data-item=fill]')));
     check('pressing a grey item changes nothing', JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]) === snapshot && await moreOpen());
     await key('Escape');
     check('Escape closes the … menu', !(await moreOpen()));
+    await clickAt(...moreAt);
+    await clickAt(...(await centreOf('#more-menu [data-item=fill]')));
+    check('the … menu\'s 塗りつぶし picks the fill tool and closes', await js(`window.__konaiDebug.state.tool`) === 'fill' && !(await moreOpen()));
+    await key('Escape');
     nextOpen = { canceled: false, filePaths: [iconPath] };
     const nMore = (await els()).length;
     await clickAt(...moreAt);
@@ -2486,6 +2494,291 @@ app.whenReady().then(async () => {
     }
     // Saved: the file holds the highlights.
     check('the saved drawing holds the highlights', (await sceneFile()).elements.filter((e) => e.type === 'highlight').length === 5);
+    await key('Escape');
+  }
+
+  // ---- fill (bucket) ----
+  {
+    const fresh = async () => {
+      msgResponse = 1;
+      wc.send('menu', 'new'); await sleep(400); await key('Escape');
+      await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+      if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
+    };
+    await fresh();
+    const setEl = (id, patch) => js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(id)} ? { ...e, ...${JSON.stringify(patch)} } : e); window.__konaiDebug.select([]); })()`);
+    const bmp = (img) => (img && !img.isEmpty() ? { w: img.getSize().width, h: img.getSize().height, b: img.toBitmap() } : null);
+    const at = (m, x, y) => { const i = (Math.round(y) * m.w + Math.round(x)) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
+    const dist = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
+    const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+    const WHITE = [255, 255, 255];
+    const shot = async () => { await sleep(150); return bmp(await wc.capturePage()); };
+    const exportTo = async (name) => {
+      const p = path.join(profile, name);
+      nextSave = { canceled: false, filePath: p };
+      wc.send('menu', 'exportPng');
+      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
+      await sleep(200);
+      return fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
+    };
+    const tool = () => js(`window.__konaiDebug.state.tool`);
+    const fillStyle = () => js(`JSON.stringify(window.__konaiDebug.state.currentFillStyle)`);
+    const toastText = () => js(`document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent`);
+    const clearToast = () => js(`document.getElementById('toast').hidden = true`);
+    const get = async (id) => (await els()).find((e) => e.id === id);
+    const nFills = async (id) => ((await get(id))?.fills ?? []).length;
+    const bucket = async (x, y, modifiers = []) => {
+      wc.sendInputEvent({ type: 'mouseMove', x, y, modifiers });
+      wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1, modifiers });
+      wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1, modifiers });
+      await sleep(300);
+    };
+    /** A click with the fill tool sent straight to the canvas; how long the page took to handle it, in ms. */
+    const timedBucket = (x, y) => js(`(() => { const c = document.getElementById('canvas'); const t = performance.now(); c.dispatchEvent(new PointerEvent('pointerdown', { clientX: ${x}, clientY: ${y}, button: 0, buttons: 1, pointerId: 1, bubbles: true })); const ms = performance.now() - t; c.dispatchEvent(new PointerEvent('pointerup', { clientX: ${x}, clientY: ${y}, button: 0, pointerId: 1, bubbles: true })); return ms; })()`);
+    /** Points round an ellipse, from angle a0 to a1 (radians), the end point included. */
+    const arc = (cx, cy, rx, ry, a0, a1) => { const p = []; for (let a = a0; a < a1; a += 0.08) p.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]); p.push([cx + Math.cos(a1) * rx, cy + Math.sin(a1) * ry]); return p; };
+    const loopAt = (cx, cy, rx, ry) => arc(cx, cy, rx, ry, -Math.PI / 2, Math.PI * 1.5 + 0.3);
+    /** The ratio box of a fill's outer ring. */
+    const ringBox = (f) => { const r = f.rings[0]; const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+    const isColour = (m, x, y, c) => dist(at(m, x, y), rgb(c)) <= 4;
+    /** The selection frame of one element, on screen, with nothing left selected. */
+    const frameOf = (id) => js(`(() => { window.__konaiDebug.select([${JSON.stringify(id)}]); const f = window.__konaiDebug.frameOnScreen(); window.__konaiDebug.select([]); return f; })()`);
+
+    // G picks the tool; the panel shows the fill colours and the tolerance.
+    await key('g');
+    check('fill: G picks the fill tool, with no toolbar button of its own', await tool() === 'fill' && await js(`!document.querySelector('#toolbar [data-tool=fill]')`));
+    check('fill: the panel shows the colour row (five colours and the colour button) and 許容差 小・中・大', await js(`(() => { const p = document.getElementById('style-panel'); const shown = [...p.querySelectorAll('section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join(); const row = p.querySelector('.swatches[data-palette~="fill"]'); const others = [...p.querySelectorAll('.swatches[data-prop="strokeColor"]')].filter((r) => r !== row && !r.hidden).length; return !p.hidden && shown === 'strokeColor,tolerance' && !!row && !row.hidden && others === 0 && row.querySelectorAll('button').length === 5 && p.querySelector('[data-picker="strokeColor"]').getClientRects().length > 0 && [...p.querySelectorAll('[data-prop="tolerance"] button')].map((b) => b.dataset.value + b.textContent).join() === '16小,32中,64大'; })()`));
+    {
+      const cur = await js(`getComputedStyle(document.getElementById('canvas')).cursor`);
+      check('fill: the fill tool has a cursor of its own, drawn by the page', /^url\("data:image\/svg\+xml,.+"\) \d+ \d+, crosshair$/.test(cur) && !cur.includes(encodeURIComponent('M12 3v18M3 12h18')), cur.slice(0, 60));
+    }
+    check('fill: the next fill style came back from the restart', await fillStyle() === '{"color":"#69db7c","tolerance":64}', await fillStyle());
+    await click('[data-palette~="fill"] [data-value="#4dabf7"]'); await click('[data-prop="tolerance"] [data-value="32"]'); await sleep(150);
+    check('fill: a colour and 中 picked are the next fill and are saved', await fillStyle() === '{"color":"#4dabf7","tolerance":32}' && JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).currentFillStyle) === '{"color":"#4dabf7","tolerance":32}' && await js(`document.querySelector('[data-prop="tolerance"] [data-value="32"]').getAttribute('aria-pressed')`) === 'true');
+    const BLUE = '#4dabf7', RED = '#ff8787', GREEN = '#69db7c';
+
+    // A closed pen loop: the inside is filled up to the line.
+    await key('p');
+    await click('[data-prop="strokeWidth"][data-palette~="shape"] [data-value="2"]');
+    await drag(loopAt(500, 350, 120, 70));
+    const loop = (await els()).at(-1);
+    await key('g');
+    const undoBefore = await js(`window.__konaiDebug.history.canUndo()`);
+    const loopMs = await timedBucket(500, 350); await sleep(300);
+    let L = await get(loop.id);
+    check('fill: a click inside a closed pen loop fills it, in the next colour', loop.type === 'freedraw' && L.fills?.length === 1 && L.fills[0].color === BLUE && L.fills[0].rings[0].length >= 8, JSON.stringify(L && L.fills && L.fills.map((f) => [f.color, f.rings.length, f.rings[0].length])));
+    check(`fill: one fill of a 1280×800 view takes well under a second (${Math.round(loopMs)} ms)`, loopMs < 1000, `${loopMs} ms`);
+    check('fill: without the lock the tool hands back to the selection', await tool() === 'selection');
+    {
+      const m = await shot();
+      let inside = 0, coloured = 0;
+      for (let x = 500; x <= 614; x += 2) { inside++; if (isColour(m, x, 350, BLUE)) coloured++; }
+      check('fill: on screen the loop is the fill colour right up to the line', inside > 50 && coloured === inside && isColour(m, 500, 350 - 64, BLUE), `${coloured}/${inside} ${JSON.stringify(at(m, 614, 350))}`);
+      check('fill: outside the loop stays white', dist(at(m, 500 + 132, 350), WHITE) <= 2 && dist(at(m, 500, 350 + 80), WHITE) <= 2);
+    }
+    const loopFills = JSON.stringify(L.fills);
+    // A filled pen loop is picked by pressing inside its fill; moving it moves the fill.
+    await drag([[500, 350], [540, 370], [600, 400]]);
+    L = await get(loop.id);
+    check('fill: pressing inside a filled loop selects it and drags it', Math.abs(L.x - loop.x - 100) < 1e-6 && Math.abs(L.y - loop.y - 50) < 1e-6 && JSON.stringify(L.fills) === loopFills, JSON.stringify([L.x - loop.x, L.y - loop.y]));
+    await key('Escape');
+    {
+      const m = await shot();
+      check('fill: the fill moved with the loop', isColour(m, 600, 400, BLUE) && isColour(m, 600 + 110, 400, BLUE) && dist(at(m, 500, 350), WHITE) <= 2);
+    }
+    // Resized from its corner: the fill stretches with it.
+    await js(`window.__konaiDebug.select([${JSON.stringify(loop.id)}])`); await sleep(100);
+    {
+      const f = await js(`window.__konaiDebug.frameOnScreen()`);
+      const [hx, hy] = f.handles.se;
+      await drag([[hx, hy], [hx + 50, hy + 30], [hx + 100, hy + 60]]);
+      await key('Escape');
+      const f2 = await frameOf(loop.id);
+      const [cx, cy] = f2.center, a = f2.box.width / 2, b = f2.box.height / 2;
+      const m = await shot();
+      const g = (await get(loop.id));
+      check('fill: the fill stretches with the loop', Math.abs(f2.box.width - f.box.width - 100) < 1 && JSON.stringify(g.fills) === loopFills && isColour(m, cx, cy, BLUE) && isColour(m, cx + a * 0.9, cy, BLUE) && dist(at(m, cx + a + 6, cy), WHITE) <= 2 && isColour(m, cx, cy + b * 0.88, BLUE), JSON.stringify([f2.box, at(m, cx + a * 0.9, cy), at(m, cx + a + 6, cy)]));
+    }
+    // Turned 90° (Shift snaps): the long side now runs down.
+    await js(`window.__konaiDebug.select([${JSON.stringify(loop.id)}])`); await sleep(100);
+    {
+      const f = await js(`window.__konaiDebug.frameOnScreen()`);
+      const [rx, ry] = f.rotation, [cx, cy] = f.center;
+      const d = Math.hypot(rx - cx, ry - cy);
+      const path90 = []; for (let a = 0; a <= 1; a += 0.1) { const t = -Math.PI / 2 + a * Math.PI / 2; path90.push([cx + Math.cos(t) * d, cy + Math.sin(t) * d]); }
+      await drag(path90, ['shift']);
+      await key('Escape');
+      const g = await get(loop.id);
+      const a = f.box.width / 2, b = f.box.height / 2;
+      const m = await shot();
+      check('fill: the fill turns with the loop', Math.abs(g.angle - Math.PI / 2) < 1e-6 && isColour(m, cx, cy + a * 0.9, BLUE) && dist(at(m, cx, cy + a + 6), WHITE) <= 2 && isColour(m, cx + b * 0.85, cy, BLUE) && dist(at(m, cx + b + 6, cy), WHITE) <= 2, JSON.stringify([g.angle, at(m, cx, cy + a * 0.9), at(m, cx + b + 6, cy)]));
+    }
+    // Turned and then resized along its own long side: still on the loop.
+    await js(`window.__konaiDebug.select([${JSON.stringify(loop.id)}])`); await sleep(100);
+    {
+      const f = await js(`window.__konaiDebug.frameOnScreen()`);
+      const [hx, hy] = f.handles.e;
+      await drag([[hx, hy], [hx, hy + 30], [hx, hy + 60]]);
+      await key('Escape');
+      const f2 = await frameOf(loop.id);
+      const [cx, cy] = f2.center, a = f2.box.width / 2, b = f2.box.height / 2;
+      const m = await shot();
+      check('fill: turned and resized, the fill still lines up with the loop', Math.abs(f2.box.width - f.box.width - 60) < 1 && isColour(m, cx, cy, BLUE) && isColour(m, cx, cy + a * 0.9, BLUE) && dist(at(m, cx, cy + a + 6), WHITE) <= 2 && isColour(m, cx + b * 0.85, cy, BLUE) && dist(at(m, cx + b + 6, cy), WHITE) <= 2, JSON.stringify([f.box, f2.box, at(m, cx, cy + a * 0.9), at(m, cx, cy + a + 6), at(m, cx + b * 0.85, cy)]));
+    }
+    // Duplicate and copy-paste carry the fill.
+    await js(`window.__konaiDebug.select([${JSON.stringify(loop.id)}])`); await sleep(100);
+    await key('d', ['control']); await sleep(150);
+    const dupLoop = (await els()).at(-1);
+    await key('c', ['control']); await sleep(150); mouse('mouseMove', 300, 300); await key('v', ['control']); await sleep(400);
+    const pastedLoop = (await els()).at(-1);
+    check('fill: duplicate and paste keep the fill', dupLoop.id !== loop.id && pastedLoop.id !== dupLoop.id && JSON.stringify(dupLoop.fills.map((f) => [f.color, f.rings])) === JSON.stringify(JSON.parse(loopFills).map((f) => [f.color, f.rings])) && JSON.stringify(pastedLoop.fills?.map((f) => f.rings)) === JSON.stringify(dupLoop.fills.map((f) => f.rings)));
+    // The pasted copy goes again (so no two fills overlap), and the duplicate moves clear of the original.
+    await key('z', ['control']); await sleep(150);
+    await setEl(dupLoop.id, { x: dupLoop.x - 400 });
+    {
+      const f = await frameOf(dupLoop.id);
+      const m = await shot();
+      check('fill: the copy shows its own fill where it is', isColour(m, f.center[0], f.center[1], BLUE), JSON.stringify(at(m, f.center[0], f.center[1])));
+    }
+
+    // Gaps: a small one (about 3 screen px between the lines) does not leak; a big one is refused.
+    await fresh();
+    await key('p');
+    const gapLoop = (cx, cy, r, gap) => arc(cx, cy, r, r, -Math.PI / 2 + gap / 2 / r, Math.PI * 1.5 - gap / 2 / r);
+    await drag(gapLoop(350, 350, 70, 6));
+    const small = (await els()).at(-1);
+    await drag(gapLoop(750, 350, 70, 40));
+    const big = (await els()).at(-1);
+    await key('g'); await clearToast();
+    await bucket(350, 350);
+    {
+      const s = await get(small.id);
+      const b = s.fills?.[0] && ringBox(s.fills[0]);
+      check('fill: a loop with a small gap fills without leaking', !!b && b.x0 > -0.05 && b.x1 < 1.05 && b.y0 > -0.05 && b.y1 < 1.05 && await toastText() === '', JSON.stringify(b));
+    }
+    await key('g'); await clearToast();
+    const openMs = await timedBucket(750, 350); await sleep(300);
+    check('fill: a loop with a big gap is not filled and says why', await nFills(big.id) === 0 && await toastText() === '線で囲まれていないため塗れません' && await tool() === 'fill', await toastText());
+    check(`fill: a region running to the edge of the view is refused quickly (${Math.round(openMs)} ms)`, openMs < 1000, `${openMs} ms`);
+    // Lines (no owner) closing a triangle: nothing to hold the fill.
+    await clearToast();
+    for (const [a, b] of [[[300, 560], [520, 560]], [[500, 575], [400, 420]], [[420, 420], [290, 575]]]) {
+      await key('l'); await drag([a, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], b]);
+    }
+    const allBefore = JSON.stringify(await els());
+    await key('g'); await clearToast();
+    await bucket(405, 530);
+    check('fill: a region closed only by lines says to click inside a shape', JSON.stringify(await els()) === allBefore && await toastText() === '塗れる図形の中をクリックしてください', await toastText());
+
+    // A PNG icon (black outline, white inside, transparent round it), parted in two by a black bar.
+    await fresh();
+    const iconPng = `await new Promise((ok) => { const c = document.createElement('canvas'); c.width = 160; c.height = 120; const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.strokeStyle = '#000000'; g.lineWidth = 6; g.beginPath(); g.roundRect(10, 10, 140, 100, 16); g.fill(); g.stroke(); g.beginPath(); g.moveTo(80, 10); g.lineTo(80, 110); g.stroke(); c.toBlob((b) => ok(new File([b], 'icon.png', { type: 'image/png' }))); })`;
+    await paste(iconPng); await sleep(600);
+    const icon = (await els()).at(-1);
+    await key('Escape');
+    const ix = icon.x, iy = icon.y;
+    await key('q');
+    await key('g');
+    await bucket(ix + 45, iy + 60);
+    check('fill: with the lock on the fill tool stays picked', await tool() === 'fill');
+    await click('[data-palette~="fill"] [data-value="#ff8787"]'); await sleep(100);
+    await bucket(ix + 115, iy + 60);
+    await key('q');
+    let I = await get(icon.id);
+    check('fill: an icon\'s two white parts take two fills of their own colours', icon.type === 'image' && icon.width === 160 && I.fills?.length === 2 && I.fills[0].color === BLUE && I.fills[1].color === RED, JSON.stringify(I && I.fills && I.fills.map((f) => [f.color, ringBox(f)])));
+    {
+      const m = await shot();
+      check('fill: on screen the white parts are coloured and the black outline stays black', isColour(m, ix + 45, iy + 60, BLUE) && isColour(m, ix + 17, iy + 60, BLUE) && isColour(m, ix + 115, iy + 60, RED) && dist(at(m, ix + 80, iy + 60), [0, 0, 0]) <= 12 && dist(at(m, ix + 10, iy + 60), [0, 0, 0]) <= 12 && dist(at(m, ix + 150, iy + 60), [0, 0, 0]) <= 12 && dist(at(m, ix + 2, iy + 2), WHITE) <= 2, JSON.stringify([at(m, ix + 17, iy + 60), at(m, ix + 80, iy + 60), at(m, ix + 10, iy + 60)]));
+    }
+    // Recolour and remove, each one undo step.
+    await key('g');
+    await click('[data-palette~="fill"] [data-value="#69db7c"]'); await sleep(100);
+    await bucket(ix + 45, iy + 60);
+    I = await get(icon.id);
+    check('fill: clicking a fill again gives it the new colour, no new fill', I.fills.length === 2 && I.fills[0].color === GREEN && I.fills[1].color === RED);
+    await key('z', ['control']); await sleep(150);
+    check('fill: undo puts the old colour back', (await get(icon.id)).fills[0].color === BLUE);
+    await key('g');
+    await bucket(ix + 115, iy + 60, ['shift']);
+    I = await get(icon.id);
+    check('fill: Shift+click takes the fill away', I.fills.length === 1 && I.fills[0].color === BLUE);
+    await key('z', ['control']); await sleep(150);
+    check('fill: undo brings it back', (await get(icon.id)).fills.length === 2 && (await get(icon.id)).fills[1].color === RED);
+    // The export and the selection's PNG look like the screen.
+    {
+      const m = await shot();
+      const png = await exportTo('fill-icon.png');
+      const pAt = (x, y) => at(png, (x - ix + 10) * 2, (y - iy + 10) * 2);
+      check('fill: the PNG export shows the fills as the screen does', !!png && dist(pAt(ix + 45, iy + 60), at(m, ix + 45, iy + 60)) <= 3 && dist(pAt(ix + 115, iy + 60), at(m, ix + 115, iy + 60)) <= 3 && dist(pAt(ix + 80, iy + 60), [0, 0, 0]) <= 12, JSON.stringify(png && [pAt(ix + 45, iy + 60), at(m, ix + 45, iy + 60), pAt(ix + 80, iy + 60)]));
+      await key('v');
+      await js(`window.__konaiDebug.select([${JSON.stringify(icon.id)}])`); await sleep(100);
+      const p = path.join(profile, 'fill-sel.png');
+      nextSave = { canceled: false, filePath: p };
+      await rightClick(ix + 45, iy + 60); await pick('savePng');
+      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
+      await sleep(200);
+      const sel = fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
+      check('fill: the selection\'s PNG is the same picture', !!sel && !!png && sel.w === png.w && sel.h === png.h && sel.b.equals(png.b));
+      await key('Escape');
+    }
+    // The eyedropper reads the fill as the screen shows it.
+    await key('g');
+    await click('[data-picker="strokeColor"]'); await sleep(150); await click('#color-eyedropper'); await sleep(150);
+    mouse('mouseMove', ix + 115, iy + 60); await sleep(250);
+    {
+      const dropped = await js(`document.querySelector('#eyedropper-label .cp-hex').textContent`);
+      await key('Escape'); await sleep(100);
+      check('fill: the eyedropper sees the fill colour', dropped === RED, dropped);
+    }
+    // Resized, the icon's fills follow.
+    await setEl(icon.id, { width: 240, height: 180 });
+    {
+      const m = await shot();
+      check('fill: the fills follow a resized icon', isColour(m, ix + 45 * 1.5, iy + 60 * 1.5, BLUE) && isColour(m, ix + 115 * 1.5, iy + 60 * 1.5, RED) && dist(at(m, ix + 120, iy + 90), [0, 0, 0]) <= 12, JSON.stringify([at(m, ix + 67, iy + 90), at(m, ix + 120, iy + 90)]));
+    }
+    // Saved and opened again: the same fills.
+    {
+      const before = JSON.stringify((await get(icon.id)).fills);
+      const p = path.join(profile, 'fill.konai');
+      nextSave = { canceled: false, filePath: p };
+      wc.send('menu', 'saveAs');
+      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
+      await sleep(300);
+      const saved = JSON.parse(fs.readFileSync(p, 'utf8')).elements.find((e) => e.id === icon.id);
+      wc.send('menu', 'new'); await sleep(400);
+      nextOpen = { canceled: false, filePaths: [p] };
+      wc.send('menu', 'open'); await sleep(1000);
+      const back = await get(icon.id);
+      const m = await shot();
+      check('fill: saved and opened again, the fills are the same', !!saved && JSON.stringify(saved.fills) === before && !!back && JSON.stringify(back.fills) === before && isColour(m, ix + 45 * 1.5, iy + 60 * 1.5, BLUE), JSON.stringify(back && back.fills && back.fills.length));
+    }
+
+    // A loop drawn over a screenshot: the fill goes to the loop, not the picture.
+    await fresh();
+    await paste(pngFile(1000, 600)); await sleep(600);
+    const shotEl = (await els()).at(-1);
+    await key('Escape');
+    await key('p');
+    await click('[data-prop="strokeColor"][data-palette~="shape"] [data-value="#1e1e1e"]');
+    await drag(loopAt(640, 400, 110, 80));
+    const overLoop = (await els()).at(-1);
+    await key('g');
+    await bucket(640, 400);
+    check('fill: a loop over a screenshot holds its fill, the screenshot none', shotEl.type === 'image' && shotEl.width === 1000 && await nFills(overLoop.id) === 1 && await nFills(shotEl.id) === 0, JSON.stringify([await nFills(overLoop.id), await nFills(shotEl.id)]));
+
+    // A hatched rectangle: its whole inside is filled, hatching or not under the click.
+    await fresh();
+    await key('r'); await drag([[400, 250], [550, 350], [700, 450]]);
+    const hatched = (await els()).at(-1);
+    await setEl(hatched.id, { backgroundColor: '#ffc9c9', fillStyle: 'hachure', roughness: 1, strokeColor: '#1e1e1e', strokeWidth: 2 });
+    await key('g');
+    await bucket(550, 350);
+    {
+      const h = await get(hatched.id);
+      const b = h.fills?.[0] && ringBox(h.fills[0]);
+      check('fill: a hatched rectangle fills its whole inside', h.fills?.length === 1 && !!b && b.x0 < 0.04 && b.x1 > 0.96 && b.y0 < 0.06 && b.y1 > 0.94, JSON.stringify(b));
+    }
+
     await key('Escape');
   }
 

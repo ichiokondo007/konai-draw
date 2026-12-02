@@ -117,11 +117,12 @@ flowchart LR
 | UI | `src/editor/tooltips.ts` | `out/app.js` に含む | ページ内のツールチップ |
 | UI | `src/editor/library.ts` | `out/app.js` に含む | 素材ライブラリのドロワー（フォルダ変更・更新・パンくず・検索・タグ・大きさ・件数・カード・遅延読み込みのサムネイル）、クリック・ドラッグでの配置、「説明とタグを編集…」、`Ctrl+L` と「素材」ボタン、開いている間のツールバーの寄せ |
 | UI | `src/editor/colorPicker.ts` | `out/app.js` に含む | 色の画面（今の色のボタンから開く。15色・濃淡・16進コード・最近使った色）とスポイト（画面の飾り無しで描き直した色を拾う）。色の適用は `editor.applyStyle`（`panel.ts` が登録）を通す |
+| UI | `src/editor/fill.ts` | `out/app.js` に含む | 塗りつぶしツールのクリック（`editor.fillClick`）。既存の塗りの上なら塗り直し・Shift で消す。そうでなければ見えている範囲を飾り・既存の塗り・図形の背景なしで自前のキャンバスに描き、塗り広げ・輪郭・持ち主の選び方（`core/fill.ts`）で持ち主に塗りを足す。トースト、undo 1手、鍵 |
 | UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・楕円・ブロック矢印）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー（「…」メニュー・図形の一覧も同じ部品。項目には絵を付けられる） |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
 | UI | `src/importImage.ts` | `out/app.js` に含む | 画像のバイト列を検査し、大きすぎれば縮め、内容から ID を付けて取り込む |
-| 描画 | `src/render.ts` | `out/app.js` に含む | シーン（付箋の紙・影・折り返した文字・日付、ぼかしを含む）、ぼかしの点線の枠、選択枠、ハンドル、矢印の端の丸、ブロック矢印の黄色い操作点、つながる候補の枠の描画。アプリの状態は持たない |
+| 描画 | `src/render.ts` | `out/app.js` に含む | シーン（付箋の紙・影・折り返した文字・日付、ぼかし、持ち主の直後に乗算で描く塗りを含む。塗りつぶしの探す絵 `plain` も）、ぼかしの点線の枠、選択枠、ハンドル、矢印の端の丸、ブロック矢印の黄色い操作点、つながる候補の枠の描画。アプリの状態は持たない |
 | コア | `src/core/types.ts` | —（型だけ） | 要素（`type` で見分ける共用体）、スタイル、ファイル、`appState`、表示変換の型 |
 | コア | `src/core/elements.ts` | `out/app.js` に含む | 要素モデル（生成、ドラッグでのサイズ決定、外接矩形、文字の配置） |
 | コア | `src/core/hit.ts` | `out/app.js` に含む | 当たり判定、範囲選択、ハンドル、移動、リサイズ |
@@ -136,6 +137,7 @@ flowchart LR
 | コア | `src/core/wrap.ts` | `out/app.js` に含む | 文字を幅で折り返す `wrapText`（測る関数は外から渡す）と、付箋（作成、高さ、日付、置く・大きさを変える・測り直す、複製の日付、次のスタイルの検査） |
 | コア | `src/core/blur.ts` | `out/app.js` に含む | ぼかし（強さの値、作成、クリック判定、次のスタイルの検査 `readBlurStyle`） |
 | コア | `src/core/highlight.ts` | `out/app.js` に含む | 蛍光ペン（5色と3つの太さ、作成、太さを3つに寄せる `highlightWidth`、Shift のまっすぐな線 `straightHighlight`、クリック判定、次のスタイルの検査 `readHighlightStyle`） |
+| コア | `src/core/fill.ts` | `out/app.js` に含む | 塗りつぶし（塗り広げ `floodRegion`、輪郭 `traceRings`、比率への変換と戻し `toRatio`／`fromRatio`／`fillRatios`、持ち主の選び方 `chooseOwner`、点の下の塗り `fillAt`、塗りの追加・塗り直し・削除、塗りを含む箱 `drawnBounds`、見えている持ち主 `ownersInView`、ファイルの検査 `readFills`、5色と許容差、次のスタイルの検査 `readFillToolStyle`） |
 | コア | `src/core/blockArrow.ts` | `out/app.js` に含む | ブロック矢印（作成、輪郭の頂点、ドラッグからの箱と角度、クリック判定、黄色い操作点の位置とドラッグからの比率、読み込みと次の向きの検査） |
 | コア | `src/core/tools.ts` | `out/app.js` に含む | ツールの一覧、図形ボタンの図形（`SHAPE_TOOLS`）、鍵、直前の図形の検査 `readLastShape` |
 | コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧と CSS のフォント指定 |
@@ -150,7 +152,7 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-  app[app.ts] --> mods[editor/panel・text・pointer・commands・files・images・contextMenu・moreMenu・shapeMenu・library・colorPicker・keyboard・tooltips]
+  app[app.ts] --> mods[editor/panel・text・pointer・commands・files・images・contextMenu・moreMenu・shapeMenu・library・colorPicker・fill・keyboard・tooltips]
   app --> ed[editor/editor.ts]
   mods --> ed
   mods --> render[render.ts]
@@ -203,6 +205,7 @@ flowchart TD
 | 付箋 | `text`、`fontSize`、`fontFamily`、`createdAt`（作った時刻のミリ秒。0 は不明で日付を出さない）、`minHeight`（置いた・手で大きさを変えたときの高さ）。文字の色は `strokeColor`、紙の色は `backgroundColor`、塗りは常にベタ |
 | ブロック矢印 | `headRatio`（矢じりの長さ ÷ 全長、0.1〜0.9、既定 0.35）、`shaftRatio`（軸の太さ ÷ 全体の太さ、0.1〜1、既定 0.5）、`double`（両方向、既定 `false`）。箱の中で右向き（＋x）に描き、ほかの向きは `angle`。`rounded` は持つが使わない |
 | ぼかし | `mode`（`blur` なめらか / `mosaic` モザイク）、`strength`（`weak` / `medium` / `strong`）。色・線の項目は持つが使わない。`opacity` は常に 100 |
+| 塗り（画像・ペン・四角・ひし形・楕円・ブロック矢印） | `fills`（下から上）。1つは `{ id, color, rings }`、`rings` は外周と穴、各点は持ち主の回転前の箱に対する比率（−4〜5 を受け付ける） |
 
 - `seed` は rough.js の揺れを決める乱数の種です。同じ値なら何度描いても同じ線になります。
 - 要素は**書き換えず、新しいオブジェクトに置き換えます**。描画キャッシュ（`WeakMap`）はこの前提で動きます。
@@ -235,6 +238,7 @@ flowchart TD
 | `currentNoteStyle` | 次に置く付箋のスタイル（文字の色・紙の色・フォント・粗さ・角・透明度）。図形の `currentStyle` とは別に持ち、設定に保存する |
 | `currentBlurStyle` | 次に置くぼかしの `mode` と `strength`。ほかの次のスタイルとは別に持ち、設定に保存する（読むときは `readBlurStyle` で検査） |
 | `currentHighlightStyle` | 次に引く蛍光ペンの色・太さ・透明度。ほかの次のスタイルとは別に持ち、設定に保存する（読むときは `readHighlightStyle` で検査） |
+| `currentFillStyle` | 次の塗りの色と許容差（16・32・64）。ほかの次のスタイルとは別に持ち、設定に保存する（読むときは `readFillToolStyle` で検査） |
 | `currentBlockArrowStyle` | 次に描くブロック矢印の向き（`double`）。色や線は `currentStyle` を使う。設定に保存する（読むときは `readBlockArrowStyle` で検査） |
 | `libraryOpen` | 素材ライブラリのドロワーが開いているか。設定に保存する（読むときは `readLibraryPrefs` で検査） |
 | `libraryCardSize` | ドロワーのカードの大きさ（70〜200px）。設定に保存する（`clampCardSize` で範囲に収める） |
@@ -407,7 +411,7 @@ sequenceDiagram
   M->>M: メニュー設定、ウィンドウ生成
   M->>A: index.html を読み込む
   A->>M: loadPrefs()
-  A->>A: 設定のスタイルを parse で、付箋・ぼかし・蛍光ペンのスタイルを readNoteStyle・readBlurStyle・readHighlightStyle で検証してから使う
+  A->>A: 設定のスタイルを parse で、付箋・ぼかし・蛍光ペン・塗りのスタイルを readNoteStyle・readBlurStyle・readHighlightStyle・readFillToolStyle で検証してから使う
   A->>M: loadAutosave()
   A->>A: 前回の内容を戻す（中身があれば dirty = true）
   Note over M,A: --- 終了時 ---
@@ -426,6 +430,20 @@ sequenceDiagram
 - 引く：蛍光ペンツール（M）の押す〜離すは `draw` 操作。`createHighlight(x, y, currentHighlightStyle)` から始め、動かすたびに `addPoint` で全部の点を残し、`action.straight` に今の Shift を入れる（Shift の押し下げ・離しだけでも `keyboard.ts` が入れ直して描き直す）。見せる形と作る形は `drawnElement` が決め、`straight` なら `straightHighlight`（最初の点→最後の点の2点）。離したときは `pointerup` の `shiftKey` で決める。`highlightIsClick`（3 画面 px 未満が縦横とも）なら何も足さない。ペンと同じく選択ツールに戻らない。
 - 描く（`render.ts` の `drawHighlight`）：点をペンと同じ `smoothPath` で1本のパスにし、`globalCompositeOperation = 'multiply'`、`lineCap = 'butt'`、`lineJoin = 'round'` で1回だけ `stroke` する。透明度は `drawElement` の `globalAlpha`。1回の塗りなので自分と交差した所も同じ色、乗算なので下の黒は黒のまま。`save`／`restore` で囲み、`drawElement` 自体も囲むので、後に描く要素に乗算は残らない。画面・書き出し（全体・選択）・ぼかし（キャンバスの画素を読む）・スポイト（`drawScene` で描き直す）はどれも `drawElement` を通るので同じ見た目になる。
 - パネル：`STYLE_SECTIONS.highlight` は色・太さ・透明度。パネルが「蛍光ペンだけ」（蛍光ペンだけを選んでいる、または蛍光ペンツールで何も選んでいない）のときは `data-palette="highlight"` の行（5色、細・中・太）を出し、見出しを「色」「太さ」にし、変えた値は `currentHighlightStyle` に入る。図形と一緒に選んだときは図形の行で、`currentStyle` に入る。色の画面・スポイトも同じ `applyStyle` を通る。
+
+### 5.12 塗りつぶし
+
+- データ：塗りは持ち主（画像・ペン・四角・ひし形・楕円・ブロック矢印）の `fills` に入る。形は持ち主の回転前の箱（`bounds`）に対する比率なので、移動・大きさ・回転・複製・貼り付け・undo・保存で追従の処理は要らない（要素ごと置き換わるだけ）。持ち主を消すと塗りも消える。読み込み（`parse` の `fillsField`）は色・点の数・比率（−4〜5）を検査し、壊れた塗りは丸ごと捨てる。
+- ツール：`tool === 'fill'`。ツールバーのボタンは無く、「…」メニューとキー G で選ぶ。カーソルは `FILL_CURSOR`（バケツ）。`pointer.ts` は押したら `editor.fillClick(e)` を呼んで終わる（ドラッグの操作は無い）。塗った・塗り直した・消した後は `returnsToSelection('fill', 鍵)` で選択ツールに戻るか決める。
+- クリック（`editor/fill.ts`）：
+  1. 見えている範囲（`visibleSize`、ドロワーの左）の持ち主を `ownersInView` で集める（塗りが箱の外に出ていても入る）。上のものから `fillAt` で点の下の塗りを探し、あれば今の色に塗り直す（同じ色なら何もしない）か、Shift なら消す。
+  2. 無ければ、見えている範囲をデバイス画素で自前のキャンバスに `drawScene(..., { plain: true })` で描く。選択などの飾りは渡さないので描かれず、`plain` で既存の塗りと図形の背景（ベタ・斜線・網掛け）も描かない（輪郭だけ。同じ種で描くので、四角・楕円などの線の揺れは画面と同じ）。
+  3. `floodRegion`（許容差、太らせ `FILL_DILATE * dpr`）。探索範囲の端に届いたら塗らずにトースト。`traceRings`（`FILL_GROW * dpr` 戻す）の画素の点を `pixelToScene` で場面の座標にし、範囲の箱（`pixelBoxToScene`）で `chooseOwner`。比率（`fillRatios`、5 桁に丸める）がファイルの範囲を出るとき・持ち主が無いときはトースト。持ち主の塗りが `MAX_FILLS` に達していれば足さない。
+  4. 変えた持ち主を `setElements` → `commit`（undo 1手）。
+- 計算量：塗り広げ・太らせ・輪郭の取り出しはどれも画素数に比例（1280×800・dpr 1 で 1 回 数十 ms）。輪郭の点は単純化で 1 本 1000 点、輪は 64 本まで。
+- 描く（`render.ts` の `drawFills`）：`drawElement` が持ち主を描いた直後、同じ変換（回転）と `globalAlpha`（持ち主の透明度）のまま、塗りごとに輪を1つの `Path2D`（角を `FILL_ROUNDING` まで丸めたなめらかな線、even-odd で穴）にして `multiply` で塗る。パスは要素ごとに `WeakMap` にキャッシュ。読み込み中の画像の塗りは描かない。画面・書き出し・ぼかし・スポイトはどれも `drawElement` を通るので同じ見た目。書き出しの範囲は `unionDrawnBounds`（塗りが持ち主の箱の外に出ていても入る）。
+- 当たり判定：ペンの線は塗りの中も当たる（`hitTest`。塗った輪を中でつかめる）。画像・図形は今までどおり。
+- パネル：塗りつぶしツールで何も選んでいないときは `palette() === 'fill'`。見出し「塗りの色」の行に `data-palette="fill"` の5色と今の色のボタン、`data-section="tolerance"` の小・中・大を出す。変えた値は `currentFillStyle` にだけ入る（`tolerance` は要素には入らない）。色の画面・スポイトも同じ `applyStyle` を通る。
 
 ## 6. セキュリティ
 

@@ -32,6 +32,8 @@ import { installShapeMenu } from './editor/shapeMenu.ts';
 import { installTooltips } from './editor/tooltips.ts';
 import { installLibrary } from './editor/library.ts';
 import { installColorPicker } from './editor/colorPicker.ts';
+import { installFill } from './editor/fill.ts';
+import { readFillToolStyle } from './core/fill.ts';
 
 /** Copy one field; the key ties the two value types together. */
 function copyKey<K extends keyof ElementStyle>(to: ElementStyle, from: ElementStyle, key: K): void {
@@ -55,6 +57,7 @@ installMoreMenu(editor);
 installShapeMenu(editor);
 installLibrary(editor);
 installColorPicker(editor);
+installFill(editor);
 installKeyboard(editor);
 installTooltips();
 window.addEventListener('resize', editor.resizeCanvas);
@@ -90,6 +93,7 @@ async function start() {
     state.currentBlurStyle = readBlurStyle(prefs.currentBlurStyle);
     state.currentBlockArrowStyle = readBlockArrowStyle(prefs.currentBlockArrowStyle);
     state.currentHighlightStyle = readHighlightStyle(prefs.currentHighlightStyle);
+    state.currentFillStyle = readFillToolStyle(prefs.currentFillStyle);
     state.toolLocked = readToolLocked(prefs);
     state.lastShape = readLastShape(prefs);
     ({ libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize } = readLibraryPrefs(prefs));

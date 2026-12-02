@@ -7,7 +7,7 @@ import { bounds, randomId } from './elements.ts';
 import { normalizeHex } from './color.ts';
 import { insidePolygon } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
-import type { BlockArrowElement, Box, DrawElement, Fill, FreedrawElement, ImageElement, Point, ShapeElement } from './types.ts';
+import type { BlockArrowElement, Box, DrawElement, Fill, FreedrawElement, ImageElement, Point, ShapeElement, View } from './types.ts';
 
 /** The style panel's tolerances (small, medium, large), out of 255 per channel. */
 export const FILL_TOLERANCES: readonly number[] = Object.freeze([16, 32, 64]);
@@ -27,6 +27,31 @@ export const MAX_RINGS = 64;
 export const MAX_RING_POINTS = 1000;
 /** Holes smaller than this (in pixels squared) are specks, not holes. */
 const MIN_HOLE_AREA = 4;
+
+/** The style panel's fill colours: blue (the first fill's), red, green, yellow and grey. */
+export const FILL_COLORS: readonly string[] = Object.freeze(['#4dabf7', '#ff8787', '#69db7c', '#ffd43b', '#adb5bd']);
+
+/** The next fill's colour and tolerance, saved in the preferences as `currentFillStyle`. */
+export interface FillToolStyle {
+  /** #rrggbb */
+  color: string;
+  /** One of FILL_TOLERANCES. */
+  tolerance: number;
+}
+export const DEFAULT_FILL_STYLE: Readonly<FillToolStyle> = Object.freeze({ color: FILL_COLORS[0], tolerance: DEFAULT_FILL_TOLERANCE });
+
+/**
+ * A fill style from saved or panel fields, checked one by one: a field missing or damaged is the fallback's.
+ * The colour is any #rrggbb (a swatch or one from the colour picker); the tolerance is one of FILL_TOLERANCES.
+ */
+export function readFillToolStyle(raw: unknown, fallback: Readonly<FillToolStyle> = DEFAULT_FILL_STYLE): FillToolStyle {
+  const r = isFields(raw) ? raw : {};
+  const { color, tolerance } = r;
+  return {
+    color: (typeof color === 'string' ? normalizeHex(color) : null) ?? fallback.color,
+    tolerance: typeof tolerance === 'number' && FILL_TOLERANCES.includes(tolerance) ? tolerance : fallback.tolerance,
+  };
+}
 
 /** What can hold fills. */
 export type FillOwner = ShapeElement | BlockArrowElement | FreedrawElement | ImageElement;
@@ -306,13 +331,96 @@ export function toRatio(owner: DrawElement, rings: readonly (readonly Point[])[]
   }));
 }
 
-/** Ratios of the owner's unturned box back to scene points, turned with the owner. */
-export function fromRatio(owner: DrawElement, rings: readonly (readonly Point[])[]): Point[][] {
+/** Ratios of the owner's unturned box back to scene points, turned with the owner (unless `turned` is false). */
+export function fromRatio(owner: DrawElement, rings: readonly (readonly Point[])[], turned: boolean = true): Point[][] {
   const { b, w, h, c, angle } = ownerFrame(owner);
   return rings.map((ring) => ring.map(([rx, ry]): Point => {
     const p: Point = [b.x + rx * w, b.y + ry * h];
-    return angle ? rotatePoint(p, c, angle) : p;
+    return angle && turned ? rotatePoint(p, c, angle) : p;
   }));
+}
+
+/** Ratios kept in a file: enough for a tenth of a pixel on a 10 000 px box. */
+const RATIO_DIGITS = 1e5;
+
+/**
+ * Scene rings as a fill's ratios of the owner's box, rounded; null when a point falls outside what a file
+ * keeps (FILL_RATIO_MIN..MAX: the region reaches far beyond a small owner), so it would be lost on reopening.
+ */
+export function fillRatios(owner: DrawElement, rings: readonly (readonly Point[])[]): Point[][] | null {
+  const out = toRatio(owner, rings).map((ring) => ring.map(([x, y]): Point => [Math.round(x * RATIO_DIGITS) / RATIO_DIGITS, Math.round(y * RATIO_DIGITS) / RATIO_DIGITS]));
+  const ok = out.length > 0 && out.every((ring) => ring.length >= 3 && ring.every(([x, y]) => x >= FILL_RATIO_MIN && x <= FILL_RATIO_MAX && y >= FILL_RATIO_MIN && y <= FILL_RATIO_MAX));
+  return ok ? out : null;
+}
+
+// ---- pixels of the view to the scene ----
+
+/** A point in the device pixels of a picture of `view` (drawn at `dpr`) in scene coordinates. */
+export function pixelToScene(view: View, dpr: number, [px, py]: Point): Point {
+  const scale = view.zoom * dpr;
+  return [px / scale - view.scrollX, py / scale - view.scrollY];
+}
+
+/** A box of device pixels in a picture of `view` (drawn at `dpr`) in scene coordinates. */
+export function pixelBoxToScene(view: View, dpr: number, box: Box): Box {
+  const scale = view.zoom * dpr;
+  const [x, y] = pixelToScene(view, dpr, [box.x, box.y]);
+  return { x, y, width: box.width / scale, height: box.height / scale };
+}
+
+// ---- changing an owner's fills ----
+
+/** The owner with `fill` added on top of its fills. */
+export function withFill<T extends FillOwner>(owner: T, fill: Fill): T {
+  return { ...owner, fills: [...(owner.fills ?? []), fill] };
+}
+
+/** The owner with the fill `id` in `color`. */
+export function recolorFill<T extends FillOwner>(owner: T, id: string, color: string): T {
+  return { ...owner, fills: (owner.fills ?? []).map((f) => (f.id === id ? { ...f, color } : f)) };
+}
+
+/** The owner without the fill `id`. */
+export function withoutFill<T extends FillOwner>(owner: T, id: string): T {
+  return { ...owner, fills: (owner.fills ?? []).filter((f) => f.id !== id) };
+}
+
+// ---- where fills are ----
+
+function boxAround(points: Iterable<Point>): Box | null {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of points) {
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+  }
+  return x0 <= x1 && y0 <= y1 ? { x: x0, y: y0, width: x1 - x0, height: y1 - y0 } : null;
+}
+
+/** The scene box round the element's fills, turned with it; null when it has none. */
+export function fillsBounds(el: DrawElement): Box | null {
+  if (!canHoldFills(el) || !el.fills?.length) return null;
+  return boxAround(el.fills.flatMap((f) => fromRatio(el, [f.rings[0] ?? []])[0]));
+}
+
+/** The box round what the element draws: its turned box and its fills (which may reach outside it). */
+export function drawnBounds(el: DrawElement): Box {
+  const b = outerBounds(el);
+  const f = fillsBounds(el);
+  return f ? boxAround([[b.x, b.y], [b.x + b.width, b.y + b.height], [f.x, f.y], [f.x + f.width, f.y + f.height]]) ?? b : b;
+}
+
+/** The box round what the elements draw, fills included; null for none. */
+export function unionDrawnBounds(elements: readonly DrawElement[]): Box | null {
+  const boxes = elements.map(drawnBounds);
+  return boxAround(boxes.flatMap((b): Point[] => [[b.x, b.y], [b.x + b.width, b.y + b.height]]));
+}
+
+/** The elements that can hold fills and are seen in `view` (a scene box): drawn there and not fully see-through. In order. */
+export function ownersInView(elements: readonly DrawElement[], view: Box): FillOwner[] {
+  const meets = (a: Box) => a.x <= view.x + view.width && a.y <= view.y + view.height && a.x + a.width >= view.x && a.y + a.height >= view.y;
+  return elements.filter((el): el is FillOwner => canHoldFills(el) && el.opacity > 0 && meets(drawnBounds(el)));
 }
 
 // ---- choosing the owner ----
