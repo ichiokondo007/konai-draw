@@ -1,6 +1,6 @@
 # konai-draw アーキテクチャ設計書
 
-- 対象バージョン：0.4.0
+- 対象バージョン：0.5.0
 - 作成日：2026-11-27（2026-11-29 に TypeScript への移行と `app.ts` の分割に合わせて更新）
 - 対象ブランチ：`refactor/split-app`（2026-11-29 時点の構成）
 
@@ -139,7 +139,8 @@ flowchart LR
 | コア | `src/core/highlight.ts` | `out/app.js` に含む | 蛍光ペン（5色と3つの太さ、作成、太さを3つに寄せる `highlightWidth`、Shift のまっすぐな線 `straightHighlight`、クリック判定、次のスタイルの検査 `readHighlightStyle`） |
 | コア | `src/core/fill.ts` | `out/app.js` に含む | 塗りつぶし（塗り広げ `floodRegion`、輪郭 `traceRings`、比率への変換と戻し `toRatio`／`fromRatio`／`fillRatios`、持ち主の選び方 `chooseOwner`、点の下の塗り `fillAt`、塗りの追加・塗り直し・削除、塗りを含む箱 `drawnBounds`、見えている持ち主 `ownersInView`、ファイルの検査 `readFills`、5色と許容差、次のスタイルの検査 `readFillToolStyle`） |
 | コア | `src/core/blockArrow.ts` | `out/app.js` に含む | ブロック矢印（作成、輪郭の頂点、ドラッグからの箱と角度、クリック判定、黄色い操作点の位置とドラッグからの比率、読み込みと次の向きの検査） |
-| コア | `src/core/freeshape.ts` | `out/app.js` に含む | 自由図形（離したときの判定：クリック・閉じない・閉じた図形、始点と同じ終点を外す、描いている間のペンの線としての見せ方） |
+| コア | `src/core/freeshape.ts` | `out/app.js` に含む | 自由図形（離したときの判定：クリック・閉じない・閉じた図形、始点と同じ終点を外す、描いている間のペンの線としての見せ方、Shift のまっすぐな辺 `stepFreeshape`、囲んだ要素の下に入れる `placeEnclosure`） |
+| コア | `src/core/freeshapeForm.ts` | `out/app.js` に含む | 自由図形の形（直線 `straighten`・直交 `orthogonalize`・作り直し `reform`、次の形の検査 `readFreeshapeStyle`、知らせ `formToast`） |
 | コア | `src/core/tools.ts` | `out/app.js` に含む | ツールの一覧、図形ボタンの図形（`SHAPE_TOOLS`）、鍵、直前の図形の検査 `readLastShape` |
 | コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧と CSS のフォント指定 |
 | コア | `src/core/cursors.ts` | `out/app.js` に含む | ツールごとのキャンバスのカーソル |
@@ -370,7 +371,10 @@ sequenceDiagram
 - 描画（`render.ts` の `drawFreeshape`）：輪郭は `smoothPoints`（ペン・蛍光ペンと共通の、点の中点を通る2次曲線。閉じた形では最後と最初の点の間も同じように通る）の `Path2D`（要素ごとにキャッシュ）。背景はベタなら輪郭を偶奇規則で塗り、斜線・網掛けは rough.js の `polygon`（線なし、図形の粗さ）を輪郭で `clip` して描くので、へこんだ形・自分と交差する形でも外に出ない。そのあと輪郭をペンの線（太さ ×1.5、丸い端、点線・破線）で描く。回転は `drawElement` の変換で線と背景が一緒に回る。塗りつぶしの探す絵（`plain`）では背景を描かず、輪郭を実線で描く。
 - 当たり判定：背景があれば点の多角形の内側（`insidePolygon`、偶奇規則）、無ければ輪郭（最後の点から最初の点への辺も）の近く。消しゴム（`eraserHits`）は背景があっても輪郭の近くだけ。
 - 接続線・塗り：`isBindable`（箱で `gauge`・面積を計算。短い辺 160 以下は内側どこでも、大きいものは縁の近く）と `canHoldFills`（`chooseOwner` は回転後の箱で選ぶ）に入る。中にある図形とは無関係で、一緒には動かない。
-- パネル：四角と同じ項目から「角」を除く（`STYLE_SECTIONS.freeshape`）。次のスタイルは `currentStyle`。
+- パネル：四角と同じ項目から「角」を除き、「形」を足す（`STYLE_SECTIONS.freeshape`）。形以外の次のスタイルは `currentStyle`、形は `currentFreeshapeStyle`（設定に保存）。
+- Shift：描いている間、`stepFreeshape`（`freeshape.ts`）が Shift の押された点（アンカー、`draw` 操作の `anchor`）から今の点までをまっすぐな辺にする（アンカーより後の点を捨てて今の点を置く）。離すとその辺が決まり、続きは手描き。
+- 重なり順：描いた自由図形は `placeEnclosure` で、回転後の箱が自分の箱に収まる要素のうちいちばん下のものの直下に入る（背景で中のアイコンを隠さない）。何も囲まなければ一番上。
+- 形（`src/core/freeshapeForm.ts`）：要素は `form`（`hand`・`straight`・`orthogonal`）と、`hand` 以外のとき手描きの元の点 `handPoints` を持ち、`points` は見えている形。`reform(el, form)` が元の点から作り直す。直線は閉じた輪郭の RDP（`simplifyClosed`、許容値は対角線の 3.5%・3〜15、始点を過ぎた描き終わりは先に切る）。直交はその角で辺を分け、斜めの辺だけを半分の許容値で細かく見直し、許容値の 1.5 倍より短いかけらと、両隣の辺が 1.5 倍以上長い斜めの辺（丸い角）は辺にせず、±20° 以内の辺を水平・垂直の続きにまとめ、各辺の位置を元の点（両端 15% を除く）の平均で決めて交点を頂点にする。4辺未満・長さ 0 の辺・自己交差・面積の大きな変化は失敗で、直交の失敗は直線に、直線の失敗は手描きに戻る（`formToast` の知らせ）。回転した図形は箱の中心が動く分だけ戻し、見た目の位置を保つ。パネル・スタイルの貼り付け（`applyStyleTo`）・離したとき（次の形が手描き以外）に効く。`fitToBox` は `handPoints` も同じに伸ばす。描画は手描き以外なら rough.js の `polygon`（角を保つ）。
 
 ### 5.7 ファイル操作（IPC）
 
