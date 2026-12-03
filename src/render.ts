@@ -1,4 +1,5 @@
 // Canvas rendering with rough.js. Needs a 2D context; no application state.
+import { freeshapePath } from './core/freeshapeForm.ts';
 import { bounds, LINE_HEIGHT } from './core/elements.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { centerOf, frameBox, normalizeAngle, rotatePoint } from './core/rotate.ts';
@@ -214,12 +215,14 @@ function drawFreeshape(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Frees
   // A damaged one with fewer than three points has no inside and draws nothing (files never keep one).
   if (el.points.length < 3) return;
   if (el.form !== 'hand') {
-    // Straight or level and upright: a polygon drawn as a block arrow is, its corners kept, its line wobbling.
+    // Not by hand: drawn as a block arrow is, by rough.js, its line wobbling.
     const store = plain ? plainCache : cache;
     let drawables = store.get(el);
     if (!drawables) {
       const o = plain ? { ...roughOptions(el), fill: undefined, strokeLineDash: undefined } : roughOptions(el);
-      drawables = [rc.generator.polygon(scenePoints(el), o)];
+      // An ellipse, or round corners: a path; sharp corners: a polygon.
+      const d = freeshapePath(el);
+      drawables = [d ? rc.generator.path(d, o) : rc.generator.polygon(scenePoints(el), o)];
       store.set(el, drawables);
     }
     for (const d of drawables) rc.draw(d);

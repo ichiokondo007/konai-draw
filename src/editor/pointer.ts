@@ -334,8 +334,9 @@ export function installPointer(editor: Editor): void {
           if (end.kind === 'open') editor.toast(NOT_CLOSED);
           if (end.kind !== 'shape') break;
           // Made in the next freeshape's form (said so when it could not be).
-          const asked = state.currentFreeshapeStyle.form;
-          const made = asked === 'hand' ? { el: end.el, form: asked } : reform(end.el, asked);
+          const { form: asked, roundCorners } = state.currentFreeshapeStyle;
+          const drawn = { ...end.el, roundCorners };
+          const made = asked === 'hand' ? { el: drawn, form: asked } : reform(drawn, asked);
           const told = formToast(asked, made.form);
           if (told) editor.toast(told);
           editor.setElements(placeEnclosure(state.elements, made.el));

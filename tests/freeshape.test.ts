@@ -301,3 +301,10 @@ test('a freeshape keeps its own corners; old files and a rectangle\'s style leav
   assert.equal(applyStyleTo(shakyBox(), pickStyle(rect)).roundCorners, false);
   assert.equal('roundCorners' in applyStyleTo(rect, pickStyle(o)), false);
 });
+
+test('a box asked to be an ellipse by the panel stays a box (the form does not change on its own)', () => {
+  const box = applyStyleTo(shakyBox(), { form: 'orthogonal' });
+  const asked = applyStyleTo(box, { form: 'ellipse' });
+  assert.equal(asked.form, 'orthogonal');
+  assert.deepEqual(asked.points, box.points);
+});
