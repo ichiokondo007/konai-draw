@@ -3261,6 +3261,14 @@ app.whenReady().then(async () => {
     const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
     check('line なし: the fill tool fills inside its edge (no leak), and stays picked', (F.fills ?? []).length === 1 && Math.min(...xs) < 0.05 && Math.max(...xs) > 0.95 && Math.min(...ys) < 0.05 && Math.max(...ys) > 0.95 && await js(`window.__konaiDebug.state.tool`) === 'fill', JSON.stringify([(F.fills ?? []).length, await js(`window.__konaiDebug.state.tool`)]));
     await key('Escape');
+    // A text typed while the shapes' next line is なし is seen as it is typed, and the panel shows its black.
+    await key('t');
+    const chip = await js(`(() => { const b = document.querySelector('button[data-picker="strokeColor"] .cp-chip'); return b ? b.classList.contains('none') : null; })()`);
+    await clickAt(700, 550); await sleep(300);
+    const typing = await js(`getComputedStyle(document.querySelector('textarea')).color`);
+    check('line なし: a text typed after it is seen while typing, and the panel shows its line', typing === 'rgb(30, 30, 30)' && chip === false, JSON.stringify([typing, chip]));
+    await key('Escape');
+    await key('Escape');
     await key('r');
     await click('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="#1e1e1e"]');
     await key('Escape');

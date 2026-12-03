@@ -1,5 +1,5 @@
 // The pointer on the canvas: draw, select, move, resize, turn, erase and pan; the wheel; double-click.
-import { DEFAULT_FONT_SIZE, createElement, sizeFromDrag, addPoint, isTooSmall, placeText } from '../core/elements.ts';
+import { DEFAULT_FONT_SIZE, createElement, sizeFromDrag, addPoint, isTooSmall, placeText, styleFor } from '../core/elements.ts';
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, ROTATION_GAP, resizeRotated, scaleInGroup } from '../core/hit.ts';
 import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf } from '../core/rotate.ts';
 import { toolCursor, ROTATE } from '../core/cursors.ts';
@@ -161,7 +161,7 @@ export function installPointer(editor: Editor): void {
     } else if (state.tool === 'text') {
       const pos = placeText(x, y, DEFAULT_FONT_SIZE);
       // Start editing after this click has finished, so the click does not steal focus back.
-      setTimeout(() => editor.startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, fontFamily: state.currentFont, style: state.currentStyle }));
+      setTimeout(() => editor.startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, fontFamily: state.currentFont, style: styleFor('text', state.currentStyle) }));
       return;
     } else if (state.tool === 'note') {
       // Sized by the drag; a click gets the usual size when it ends (see placeNote).

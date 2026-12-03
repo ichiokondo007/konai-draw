@@ -1,5 +1,5 @@
 // The style panel: showing what is picked, applying colours, lines and fonts, and building the swatches.
-import { DEFAULT_STYLE, canDropStroke, measureText, STYLE_SECTIONS } from '../core/elements.ts';
+import { DEFAULT_STYLE, canDropStroke, measureText, STYLE_SECTIONS, styleFor } from '../core/elements.ts';
 import { FONTS } from '../core/fonts.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
 import { applyStyleTo } from '../core/clipboard.ts';
@@ -124,7 +124,8 @@ export function installPanel(editor: Editor): void {
     // The fill tool's colour shows in the colour row; it has no element type of its own.
     if (tool === 'fill') return { types: [], style: { strokeColor: state.currentFillStyle.color, tolerance: state.currentFillStyle.tolerance } };
     if (tool !== 'selection' && tool !== 'hand' && tool !== 'eraser' && STYLE_SECTIONS[tool]) {
-      return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont, ...state.currentBlockArrowStyle, ...state.currentFreeshapeStyle, ...state.currentBraceStyle } };
+      // A tool that cannot draw なし shows the line it will draw (see styleFor).
+      return { types: [tool], style: { ...styleFor(tool, state.currentStyle), fontFamily: state.currentFont, ...state.currentBlockArrowStyle, ...state.currentFreeshapeStyle, ...state.currentBraceStyle } };
     }
     return null;
   }

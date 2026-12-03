@@ -24,3 +24,13 @@ test('なし pasted or picked reaches shapes only', () => {
   const rect = createElement('rectangle', 0, 0, {}, noRandom);
   assert.equal(applyStyleTo(rect, { strokeColor: 'transparent' }).strokeColor, 'transparent');
 });
+
+test('the style a kind is drawn with: なし becomes the default line for anything but a shape', async () => {
+  const { styleFor } = await import('../src/core/elements.ts');
+  const next = { ...DEFAULT_STYLE, strokeColor: 'transparent' };
+  assert.equal(styleFor('text', next).strokeColor, DEFAULT_STYLE.strokeColor);
+  assert.equal(styleFor('arrow', next).strokeColor, DEFAULT_STYLE.strokeColor);
+  assert.equal(styleFor('rectangle', next), next);
+  const red = { ...DEFAULT_STYLE, strokeColor: '#e03131' };
+  assert.equal(styleFor('text', red), red);
+});

@@ -76,9 +76,16 @@ export function hasPoints(el: DrawElement): el is PointsElement {
 const NO_STROKE_TYPES: readonly ElementType[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape'];
 export const canDropStroke = (type: ElementType): boolean => NO_STROKE_TYPES.includes(type);
 
+/**
+ * The style an element of `type` is drawn with: the shapes' next line may be なし, and anything else drawn with
+ * it would not be seen, so it gets the default line. The same object when nothing changes.
+ */
+export function styleFor<S extends Partial<ElementStyle>>(type: ElementType, style: S): S {
+  return style.strokeColor === 'transparent' && !canDropStroke(type) ? { ...style, strokeColor: DEFAULT_STYLE.strokeColor } : style;
+}
+
 export function newElement<T extends ElementType>(type: T, x: number, y: number, style: Partial<ElementStyle>, rng: Rng) {
-  // The shapes' next line may be なし; anything else drawn with it would not be seen, so it gets the default line.
-  const line = style.strokeColor === 'transparent' && !canDropStroke(type) ? { strokeColor: DEFAULT_STYLE.strokeColor } : {};
+  const line = styleFor(type, style).strokeColor === style.strokeColor ? {} : { strokeColor: DEFAULT_STYLE.strokeColor };
   return {
     id: randomId(rng),
     type,
