@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { TOOLS, SHAPE_TOOLS, isTool, isShapeTool, returnsToSelection, readToolLocked, readLastShape } from '../src/core/tools.ts';
 
 test('the toolbar picks the hand tool as well as the drawing tools', () => {
-  assert.deepEqual([...TOOLS], ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser', 'fill']);
+  assert.deepEqual([...TOOLS], ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser', 'fill']);
   for (const tool of TOOLS) assert.ok(isTool(tool), tool);
   for (const v of ['image', 'lock', '', undefined, null, 1]) assert.ok(!isTool(v), String(v));
 });
 
 test('without the lock shapes, lines, arrows, texts and notes hand back to the selection tool', () => {
-  for (const kind of ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'arrow', 'line', 'text', 'note']) assert.equal(returnsToSelection(kind, false), true, kind);
+  for (const kind of ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'arrow', 'line', 'text', 'note']) assert.equal(returnsToSelection(kind, false), true, kind);
 });
 
 test('a fill hands back to the selection tool unless the tool is locked', () => {
@@ -18,7 +18,7 @@ test('a fill hands back to the selection tool unless the tool is locked', () => 
 });
 
 test('with the lock on nothing hands back', () => {
-  for (const kind of ['rectangle', 'diamond', 'ellipse', 'arrow', 'line', 'text', 'note', 'freedraw']) assert.equal(returnsToSelection(kind, true), false, kind);
+  for (const kind of ['rectangle', 'diamond', 'ellipse', 'freeshape', 'arrow', 'line', 'text', 'note', 'freedraw']) assert.equal(returnsToSelection(kind, true), false, kind);
 });
 
 test('the pen and the highlighter keep drawing, lock or not', () => {
@@ -34,8 +34,8 @@ test('the saved lock is on only when the preferences say true', () => {
   }
 });
 
-test('the shapes button holds the three shapes and the block arrow', () => {
-  assert.deepEqual([...SHAPE_TOOLS], ['rectangle', 'diamond', 'ellipse', 'blockArrow']);
+test('the shapes button holds the three shapes, the block arrow and the freeshape', () => {
+  assert.deepEqual([...SHAPE_TOOLS], ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape']);
   for (const tool of SHAPE_TOOLS) assert.ok(isShapeTool(tool) && isTool(tool), tool);
   for (const v of ['arrow', 'selection', 'note', '', undefined, null, 1]) assert.ok(!isShapeTool(v), String(v));
 });
