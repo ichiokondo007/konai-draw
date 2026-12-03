@@ -14,8 +14,11 @@ export type Tool = 'selection' | 'hand' | ShapeTool | LinearType | 'freedraw' | 
 export const TOOLS: readonly Tool[] = ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser', 'fill'];
 export const isTool = (v: unknown): v is Tool => TOOLS.some((t) => t === v);
 
-/** The kinds of element that, once drawn, hand back to the selection tool unless the tool is locked; and a fill, once made. */
-const HANDS_BACK: readonly string[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'arrow', 'line', 'text', 'note', 'blur', 'fill'];
+/**
+ * The kinds of element that, once drawn, hand back to the selection tool unless the tool is locked. A fill never
+ * does: several places are often filled in a row (Esc or another tool ends it).
+ */
+const HANDS_BACK: readonly string[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'arrow', 'line', 'text', 'note', 'blur'];
 
 /** Whether finishing an element of this kind goes back to the selection tool. The pen and the highlighter never do. */
 export const returnsToSelection = (kind: string, locked: boolean): boolean => !locked && HANDS_BACK.includes(kind);

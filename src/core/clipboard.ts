@@ -1,5 +1,5 @@
 // Copied shapes as clipboard text, and style copy. Pure, no DOM.
-import { STYLE_SECTIONS, randomId, randomSeed } from './elements.ts';
+import { STYLE_SECTIONS, canDropStroke, randomId, randomSeed } from './elements.ts';
 import type { Rng } from './elements.ts';
 import { unionOuterBounds } from './rotate.ts';
 import { move } from './hit.ts';
@@ -77,7 +77,9 @@ export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch, fr
   const wanted: StylePatch = el.type === 'highlight'
     ? (style.strokeWidth !== undefined ? { ...style, strokeWidth: highlightWidth(style.strokeWidth, el.strokeWidth) } : style)
     : styleForShapes(style, from);
-  const props = (STYLE_SECTIONS[el.type] ?? []).filter((p) => p in wanted && fields[p] !== wanted[p]);
+  // なし for the line reaches the shapes only (anything else would vanish).
+  const props = (STYLE_SECTIONS[el.type] ?? []).filter((p) => p in wanted && fields[p] !== wanted[p])
+    .filter((p) => p !== 'strokeColor' || wanted.strokeColor !== 'transparent' || canDropStroke(el.type));
   if (!props.length) return el;
   const patch: StylePatch = {};
   for (const p of props) copyProp(patch, wanted, p);

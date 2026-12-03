@@ -12,8 +12,8 @@ test('without the lock shapes, lines, arrows, texts and notes hand back to the s
   for (const kind of ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'arrow', 'line', 'text', 'note']) assert.equal(returnsToSelection(kind, false), true, kind);
 });
 
-test('a fill hands back to the selection tool unless the tool is locked', () => {
-  assert.equal(returnsToSelection('fill', false), true);
+test('the fill tool stays picked after a fill, locked or not (several places are often filled in a row)', () => {
+  assert.equal(returnsToSelection('fill', false), false);
   assert.equal(returnsToSelection('fill', true), false);
 });
 

@@ -1,5 +1,5 @@
 // The style panel: showing what is picked, applying colours, lines and fonts, and building the swatches.
-import { DEFAULT_STYLE, measureText, STYLE_SECTIONS } from '../core/elements.ts';
+import { DEFAULT_STYLE, canDropStroke, measureText, STYLE_SECTIONS } from '../core/elements.ts';
 import { FONTS } from '../core/fonts.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
 import { applyStyleTo } from '../core/clipboard.ts';
@@ -25,7 +25,8 @@ function keysOf(style: Readonly<ElementStyle>): (keyof ElementStyle)[] {
   return Object.keys(style) as (keyof ElementStyle)[];
 }
 
-const STROKE_COLORS = ['#1e1e1e', '#e03131', '#2f9e44', '#1971c2', '#f08c00'];
+/** The line colours; なし (transparent) is shown for shapes only (see updateUi). */
+const STROKE_COLORS = ['transparent', '#1e1e1e', '#e03131', '#2f9e44', '#1971c2', '#f08c00'];
 const BACKGROUND_COLORS = ['transparent', '#ffc9c9', '#b2f2bb', '#a5d8ff', '#ffec99'];
 const COLOR_NAMES: Partial<Record<string, string>> = {
   '#1e1e1e': '黒', '#e03131': '赤', '#2f9e44': '緑', '#1971c2': '青', '#f08c00': 'オレンジ',
@@ -157,6 +158,9 @@ export function installPanel(editor: Editor): void {
     const visible = new Set<string | undefined>(shown === 'fill' ? FILL_SECTIONS : context.types.flatMap((t) => STYLE_SECTIONS[t] ?? []));
     // The fill pattern only matters when there is a background colour.
     if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
+    // なし for the line: only when everything the panel is for is a shape (an arrow or a text would vanish).
+    const lineNone = context.types.length > 0 && context.types.every(canDropStroke);
+    for (const btn of allIn(panel, '.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="transparent"]')) btn.hidden = !lineNone;
     // A freeshape's corners only matter when it has corners: straight, or level and upright (any one selected,
     // whichever was selected first; else the next freeshape's form).
     const cornered = (form: unknown) => form === 'straight' || form === 'orthogonal';
@@ -276,6 +280,7 @@ export function installPanel(editor: Editor): void {
       // blurs only, a direction to block arrows only.
       const styled = (el: DrawElement): DrawElement => {
         if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction || formProp) return applyStyleTo(el, patch);
+        if (prop === 'strokeColor' && value === 'transparent' && !canDropStroke(el.type)) return el;
         return blurProp ? el : { ...el, [prop]: value };
       };
       const next = state.elements.map((el) => (state.selectedIds.has(el.id) ? styled(el) : el));

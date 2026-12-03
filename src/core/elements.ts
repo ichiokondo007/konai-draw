@@ -70,7 +70,13 @@ export function hasPoints(el: DrawElement): el is PointsElement {
 }
 
 /** The fields every element starts with. */
+/** The kinds that may have no line (なし), their background showing them: the shapes. */
+const NO_STROKE_TYPES: readonly ElementType[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape'];
+export const canDropStroke = (type: ElementType): boolean => NO_STROKE_TYPES.includes(type);
+
 export function newElement<T extends ElementType>(type: T, x: number, y: number, style: Partial<ElementStyle>, rng: Rng) {
+  // The shapes' next line may be なし; anything else drawn with it would not be seen, so it gets the default line.
+  const line = style.strokeColor === 'transparent' && !canDropStroke(type) ? { strokeColor: DEFAULT_STYLE.strokeColor } : {};
   return {
     id: randomId(rng),
     type,
@@ -82,6 +88,7 @@ export function newElement<T extends ElementType>(type: T, x: number, y: number,
     seed: randomSeed(rng),
     ...DEFAULT_STYLE,
     ...style,
+    ...line,
   };
 }
 

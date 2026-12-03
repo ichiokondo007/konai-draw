@@ -2568,7 +2568,9 @@ app.whenReady().then(async () => {
     let L = await get(loop.id);
     check('fill: a click inside a closed pen loop fills it, in the next colour', loop.type === 'freedraw' && L.fills?.length === 1 && L.fills[0].color === BLUE && L.fills[0].rings[0].length >= 8, JSON.stringify(L && L.fills && L.fills.map((f) => [f.color, f.rings.length, f.rings[0].length])));
     check(`fill: one fill of a 1280×800 view takes well under a second (${Math.round(loopMs)} ms)`, loopMs < 1000, `${loopMs} ms`);
-    check('fill: without the lock the tool hands back to the selection', await tool() === 'selection');
+    check('fill: without the lock the tool stays the fill, to fill on', await tool() === 'fill');
+    await key('Escape');
+    check('fill: Esc goes back to the selection tool', await tool() === 'selection');
     {
       const m = await shot();
       let inside = 0, coloured = 0;
@@ -2994,6 +2996,7 @@ app.whenReady().then(async () => {
     const rb = f4.fills?.[0] && (() => { const r = f4.fills[0].rings[0]; const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; })();
     check('freeshape: the fill tool fills its whole inside, held by the freeshape', await toastText() === '' && f4.fills?.length === 1 && f4.fills[0].color === '#4dabf7' && !!rb && rb.x0 < 0.05 && rb.x1 > 0.95 && rb.y0 < 0.05 && rb.y1 > 0.95 && !((await get(Rc.id)).fills ?? []).length, `${await toastText()} ${JSON.stringify(rb)}`);
     const fillsBefore = JSON.stringify(f4.fills);
+    await key('Escape'); // the fill tool stays picked: back to the selection to move it
     await drag([[600, 470], [600, 450], [600, 430]]);
     await key('Escape');
     {
@@ -3217,6 +3220,50 @@ app.whenReady().then(async () => {
       await formBtn('hand');
       await key('Escape');
     }
+  }
+
+  // Line なし: shapes only; drawn as background alone; the fill tool still stops at its edge.
+  {
+    msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
+    const noneShown = () => js(`(() => { const b = document.querySelector('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="transparent"]'); return !!b && !b.hidden && !b.closest('section').hidden; })()`);
+    await key('a');
+    const forArrow = await noneShown();
+    await key('r');
+    const forRect = await noneShown();
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#ffec99"]');
+    await click('[data-prop="fillStyle"] [data-value="solid"]');
+    await click('[data-prop="roughness"] [data-value="0"]');
+    await click('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="transparent"]');
+    await drag([[400, 300], [500, 380], [600, 450]]);
+    const R = (await els()).at(-1);
+    await key('Escape');
+    // An arrow drawn now has the default line, not なし.
+    await key('a');
+    await drag([[700, 300], [800, 320], [900, 340]]);
+    const A = (await els()).at(-1);
+    await key('Escape');
+    const img = await wc.capturePage(); await sleep(100);
+    const m = { w: img.getSize().width, b: img.toBitmap() };
+    const px = (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
+    const yellowish = ([r, g, b]) => r > 240 && g > 220 && b < 190;
+    check('line なし: offered for a rectangle, not for an arrow', forRect && !forArrow, JSON.stringify([forRect, forArrow]));
+    check('line なし: the rectangle is its background alone, no dark edge', R.type === 'rectangle' && R.strokeColor === 'transparent' && yellowish(px(500, 380)) && yellowish(px(401, 380)) && !px(400, 380).every((v) => v < 150), JSON.stringify([px(500, 380), px(400, 380), px(401, 380)]));
+    check('line なし: an arrow drawn after it has the default line', A.type === 'arrow' && A.strokeColor === '#1e1e1e', A.strokeColor);
+    // The fill tool fills inside it and stays picked.
+    await key('g');
+    await clickAt(500, 380); await sleep(400);
+    const F = (await els()).find((e) => e.id === R.id);
+    // Filled at all means it did not leak (a leak is refused); the fill is its whole inside.
+    const ring = (F.fills ?? [])[0]?.rings[0] ?? [];
+    const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
+    check('line なし: the fill tool fills inside its edge (no leak), and stays picked', (F.fills ?? []).length === 1 && Math.min(...xs) < 0.05 && Math.max(...xs) > 0.95 && Math.min(...ys) < 0.05 && Math.max(...ys) > 0.95 && await js(`window.__konaiDebug.state.tool`) === 'fill', JSON.stringify([(F.fills ?? []).length, await js(`window.__konaiDebug.state.tool`)]));
+    await key('Escape');
+    await key('r');
+    await click('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="#1e1e1e"]');
+    await key('Escape');
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
