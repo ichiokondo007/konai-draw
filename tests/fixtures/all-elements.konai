@@ -577,6 +577,109 @@
           0
         ]
       ]
+    },
+    {
+      "id": "freeshape-1",
+      "type": "freeshape",
+      "x": 560,
+      "y": 220,
+      "width": 140,
+      "height": 100,
+      "angle": 0.3,
+      "seed": 119,
+      "strokeColor": "#1971c2",
+      "backgroundColor": "#a5d8ff",
+      "fillStyle": "cross-hatch",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 2,
+      "rounded": true,
+      "opacity": 80,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          60,
+          -10
+        ],
+        [
+          140,
+          10
+        ],
+        [
+          120,
+          90
+        ],
+        [
+          70,
+          40
+        ],
+        [
+          10,
+          90
+        ]
+      ],
+      "fills": [
+        {
+          "id": "fill-5",
+          "color": "#ffd43b",
+          "rings": [
+            [
+              [
+                0.1,
+                0.2
+              ],
+              [
+                0.4,
+                0.2
+              ],
+              [
+                0.3,
+                0.8
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "freeshape-2",
+      "type": "freeshape",
+      "x": 0,
+      "y": 312,
+      "width": 120,
+      "height": 70,
+      "angle": 0,
+      "seed": 120,
+      "strokeColor": "#495057",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 1,
+      "strokeStyle": "dashed",
+      "roughness": 0,
+      "rounded": false,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          120,
+          4
+        ],
+        [
+          116,
+          70
+        ],
+        [
+          4,
+          66
+        ]
+      ],
+      "fills": []
     }
   ],
   "appState": {
