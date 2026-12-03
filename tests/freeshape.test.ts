@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ELEMENT_TYPES, STYLE_SECTIONS, addPoint, bounds, createElement, hasPoints, isTooSmall } from '../src/core/elements.ts';
-import { CLOSE_DISTANCE, finishFreeshape } from '../src/core/freeshape.ts';
+import { CLOSE_DISTANCE, finishFreeshape, placeEnclosure } from '../src/core/freeshape.ts';
 import { parse, serialize } from '../src/core/scene.ts';
 import { eraserHits, hitTest, resizeRotated, topElementAt } from '../src/core/hit.ts';
 import { bindableAt, edgePoint, isBindable } from '../src/core/bindings.ts';
@@ -196,4 +196,18 @@ test('a damaged freeshape in a file is dropped or mended, never kept broken', ()
   assert.equal(kept.roughness, 1);
   assert.equal(kept.fillStyle, 'solid');
   assert.deepEqual(read({ ...base, x: 'a', points: [[0, 0], [10, 0], [10, 10]] }), []);
+});
+
+test('a new freeshape goes below the elements it encloses, else on top', () => {
+  const inside = { ...createElement('rectangle', 0, 0), id: 'in', x: 40, y: 40, width: 20, height: 20 };
+  const outside = { ...createElement('rectangle', 0, 0), id: 'out', x: 500, y: 500, width: 20, height: 20 };
+  const above = { ...createElement('rectangle', 0, 0), id: 'in2', x: 60, y: 30, width: 10, height: 10 };
+  const loop = { ...createElement('freeshape', 0, 0), id: 'loop', x: 0, y: 0, points: [[0, 0], [100, 0], [100, 100], [0, 100]] as [number, number][], width: 100, height: 100 };
+  // Below the lowest enclosed element, above what it does not enclose.
+  assert.deepEqual(placeEnclosure([outside, inside, above], loop).map((e) => e.id), ['out', 'loop', 'in', 'in2']);
+  // Nothing inside: on top, as any new element.
+  assert.deepEqual(placeEnclosure([outside], loop).map((e) => e.id), ['out', 'loop']);
+  // An element whose box only overlaps the loop is not enclosed.
+  const across = { ...createElement('rectangle', 0, 0), id: 'x', x: 80, y: 80, width: 60, height: 60 };
+  assert.deepEqual(placeEnclosure([across], loop).map((e) => e.id), ['x', 'loop']);
 });

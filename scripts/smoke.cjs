@@ -3057,6 +3057,24 @@ app.whenReady().then(async () => {
     check('freeshape: with the lock on the tool stays picked after each freeshape', locked.length === 2 && locked.every((e) => e.type === 'freeshape') && (await S()).tool === 'freeshape', JSON.stringify([locked.length, (await S()).tool]));
     await key('q');
     await key('Escape');
+
+    // Drawn round a rectangle with a solid background, it goes below the rectangle, which stays seen.
+    await fresh();
+    await key('r');
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#a5d8ff"]');
+    await click('[data-prop="fillStyle"] [data-value="solid"]');
+    await drag([[480, 330], [520, 370], [560, 410]]);
+    const Rin = (await els()).at(-1);
+    await pickFreeshape();
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#ffc9c9"]');
+    await click('[data-prop="fillStyle"] [data-value="solid"]');
+    await drag(trace([[400, 250], [640, 250], [640, 520], [400, 520], [400, 262]]));
+    await key('Escape');
+    {
+      const order = (await els()).map((e) => e.type).join();
+      const m = await shot();
+      check('freeshape: drawn round a rectangle it goes below it, and the rectangle stays seen', Rin.type === 'rectangle' && order === 'freeshape,rectangle' && blueish(at(m, 520, 370)) && !blueish(at(m, 450, 470)), JSON.stringify([order, at(m, 520, 370), at(m, 450, 470)]));
+    }
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.

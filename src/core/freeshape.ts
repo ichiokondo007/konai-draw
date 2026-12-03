@@ -1,6 +1,7 @@
 // The freeshape: a closed outline drawn by hand. Drawn like a pen stroke; when the drag ends near where it
 // began, the end is joined to the start and it becomes a shape. Pure, no DOM (drawing is in render.ts).
-import type { FreedrawElement, FreeshapeElement, Point } from './types.ts';
+import { outerBounds } from './rotate.ts';
+import type { DrawElement, FreedrawElement, FreeshapeElement, Point } from './types.ts';
 
 /** Screen pixels from the start within which letting go closes the stroke into a freeshape. */
 export const CLOSE_DISTANCE = 20;
@@ -38,4 +39,20 @@ export function finishFreeshape(el: FreeshapeElement, zoom: number): FreeshapeEn
 /** A freeshape stroke shown while it is drawn: an open pen line, as the pen shows its own (no background yet). */
 export function freeshapeStroke(el: FreeshapeElement): FreedrawElement {
   return { ...el, type: 'freedraw' };
+}
+
+/**
+ * The elements with the new freeshape `shape` put in: just below the lowest element whose (turned) box lies
+ * inside the freeshape's, so a loop drawn round icons with a background does not hide them; on top when it
+ * encloses nothing.
+ */
+export function placeEnclosure(elements: readonly DrawElement[], shape: FreeshapeElement): DrawElement[] {
+  const s = outerBounds(shape);
+  const inside = (el: DrawElement): boolean => {
+    const b = outerBounds(el);
+    return b.x >= s.x && b.y >= s.y && b.x + b.width <= s.x + s.width && b.y + b.height <= s.y + s.height;
+  };
+  const at = elements.findIndex(inside);
+  if (at < 0) return [...elements, shape];
+  return [...elements.slice(0, at), shape, ...elements.slice(at)];
 }

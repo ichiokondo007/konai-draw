@@ -13,7 +13,7 @@ import { blurIsClick, createBlur } from '../core/blur.ts';
 import { createHighlight, highlightIsClick } from '../core/highlight.ts';
 import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrowHandle, pickBlockArrowHandle } from '../core/blockArrow.ts';
 import type { BlockArrowHandle } from '../core/blockArrow.ts';
-import { finishFreeshape } from '../core/freeshape.ts';
+import { finishFreeshape, placeEnclosure } from '../core/freeshape.ts';
 import type { DrawElement, NoteElement, Point } from '../core/types.ts';
 import { $, drawnElement } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
@@ -326,7 +326,7 @@ export function installPointer(editor: Editor): void {
           const end = finishFreeshape(done.el, state.view.zoom);
           if (end.kind === 'open') editor.toast(NOT_CLOSED);
           if (end.kind !== 'shape') break;
-          editor.setElements([...state.elements, end.el]);
+          editor.setElements(placeEnclosure(state.elements, end.el));
           if (returnsToSelection('freeshape', state.toolLocked)) {
             state.tool = 'selection';
             canvas.style.cursor = 'default';
