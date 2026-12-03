@@ -10,6 +10,7 @@ import { datedNow, fitNote, readNoteStyle } from '../core/wrap.ts';
 import { readBlurStyle } from '../core/blur.ts';
 import { readHighlightStyle } from '../core/highlight.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
+import { formToast, readFreeshapeStyle } from '../core/freeshapeForm.ts';
 import type { DrawElement } from '../core/types.ts';
 import { $, isTool } from './editor.ts';
 import type { Editor, Reorder } from './editor.ts';
@@ -100,10 +101,11 @@ export function installCommands(editor: Editor): void {
     } else {
       // A blur's way and strength are no shape's style; a block arrow's direction is the next block arrow's.
       // A highlight's width becomes a shape's (see styleForShapes).
-      const { fontFamily, mode: _mode, strength: _strength, double, ...style } = styleForShapes(copied, state.copiedStyleFrom);
+      const { fontFamily, mode: _mode, strength: _strength, double, form, ...style } = styleForShapes(copied, state.copiedStyleFrom);
       state.currentStyle = { ...state.currentStyle, ...style };
       if (fontFamily) state.currentFont = fontFamily;
       if (double !== undefined) state.currentBlockArrowStyle = readBlockArrowStyle({ double }, state.currentBlockArrowStyle);
+      if (form !== undefined) state.currentFreeshapeStyle = readFreeshapeStyle({ form }, state.currentFreeshapeStyle);
     }
     editor.savePrefs();
     const changed: DrawElement[] = [];
@@ -121,6 +123,11 @@ export function installCommands(editor: Editor): void {
       editor.setElements(next);
       editor.commit();
       editor.refitText(changed.filter((el) => el.type === 'text' || el.type === 'note'));
+      // A freeshape that could not take the pasted form says so, as the panel does.
+      const asked = copied.form;
+      const missed = asked ? changed.find((el) => el.type === 'freeshape' && el.form !== asked) : undefined;
+      const told = asked && missed?.type === 'freeshape' ? formToast(asked, missed.form) : null;
+      if (told) editor.toast(told);
     }
     editor.updateUi();
   }

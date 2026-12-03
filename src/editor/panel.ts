@@ -6,6 +6,7 @@ import { applyStyleTo } from '../core/clipboard.ts';
 import { NOTE_COLORS, fitNote, readNoteStyle } from '../core/wrap.ts';
 import { readBlurStyle } from '../core/blur.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
+import { formToast, isFreeshapeForm, readFreeshapeStyle } from '../core/freeshapeForm.ts';
 import { HIGHLIGHT_COLORS, readHighlightStyle } from '../core/highlight.ts';
 import { FILL_COLORS, readFillToolStyle } from '../core/fill.ts';
 import { isShapeTool } from '../core/tools.ts';
@@ -15,7 +16,7 @@ import { $ } from './editor.ts';
 import type { ColorProp, Editor } from './editor.ts';
 
 export const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
-const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || STYLE_KEYS.some((k) => k === v);
+const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || STYLE_KEYS.some((k) => k === v);
 /** The fields only a blur has: its way and its strength. */
 const isBlurProp = (prop: StyleProp): prop is 'mode' | 'strength' => prop === 'mode' || prop === 'strength';
 
@@ -120,7 +121,7 @@ export function installPanel(editor: Editor): void {
     // The fill tool's colour shows in the colour row; it has no element type of its own.
     if (tool === 'fill') return { types: [], style: { strokeColor: state.currentFillStyle.color, tolerance: state.currentFillStyle.tolerance } };
     if (tool !== 'selection' && tool !== 'hand' && tool !== 'eraser' && STYLE_SECTIONS[tool]) {
-      return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont, ...state.currentBlockArrowStyle } };
+      return { types: [tool], style: { ...state.currentStyle, fontFamily: state.currentFont, ...state.currentBlockArrowStyle, ...state.currentFreeshapeStyle } };
     }
     return null;
   }
@@ -254,7 +255,10 @@ export function installPanel(editor: Editor): void {
     // the next note's style; only highlights: the next highlight's. Shapes, or a mix of kinds: the shapes' next style.
     const blurProp = isBlurProp(prop);
     const direction = prop === 'double';
-    if (blurProp) state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...patch }, state.currentBlurStyle);
+    // A freeshape's form: the next freeshape's; picked, a freeshape is made again in it (see reform).
+    const formProp = prop === 'form';
+    if (formProp) state.currentFreeshapeStyle = readFreeshapeStyle({ form: value }, state.currentFreeshapeStyle);
+    else if (blurProp) state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...patch }, state.currentBlurStyle);
     else if (direction) state.currentBlockArrowStyle = readBlockArrowStyle({ ...state.currentBlockArrowStyle, ...patch }, state.currentBlockArrowStyle);
     else if (shown === 'note') state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...patch }, state.currentNoteStyle);
     else if (shown === 'highlight') state.currentHighlightStyle = readHighlightStyle({ ...state.currentHighlightStyle, ...patch }, state.currentHighlightStyle);
@@ -265,10 +269,17 @@ export function installPanel(editor: Editor): void {
       // see-through, a highlight's width is one of its three; see applyStyleTo); a blur's way and strength go to
       // blurs only, a direction to block arrows only.
       const styled = (el: DrawElement): DrawElement => {
-        if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction) return applyStyleTo(el, patch);
+        if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction || formProp) return applyStyleTo(el, patch);
         return blurProp ? el : { ...el, [prop]: value };
       };
-      editor.setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? styled(el) : el)));
+      const next = state.elements.map((el) => (state.selectedIds.has(el.id) ? styled(el) : el));
+      editor.setElements(next);
+      if (formProp && isFreeshapeForm(value)) {
+        // A freeshape that could not take the form asked says so (one is enough).
+        const missed = next.find((el) => state.selectedIds.has(el.id) && el.type === 'freeshape' && el.form !== value);
+        const told = missed?.type === 'freeshape' ? formToast(value, missed.form) : null;
+        if (told) editor.toast(told);
+      }
       if (record) editor.commit();
       else editor.requestDraw();
     }

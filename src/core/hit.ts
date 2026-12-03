@@ -268,8 +268,13 @@ export function fitToBox<T extends DrawElement>(el: T, from: Box, to: Box): T {
       to.y + (el.y + py - from.y) * sy,
     ]);
     const [ox, oy] = abs[0];
+    // A freeshape's hand points are stretched the same way, so going back to them fits the new box.
+    const hand = el.type === 'freeshape' && el.handPoints
+      ? { handPoints: el.handPoints.map(([px, py]): Point => [to.x + (el.x + px - from.x) * sx - ox, to.y + (el.y + py - from.y) * sy - oy]) }
+      : {};
     return {
       ...el,
+      ...hand,
       x: ox,
       y: oy,
       points: abs.map(([px, py]): Point => [px - ox, py - oy]),

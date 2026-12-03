@@ -30,8 +30,8 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   ellipse: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   // A rectangle's rows without the corners (always sharp), and its direction.
   blockArrow: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'double', 'opacity'],
-  // A rectangle's rows without the corners (its outline is a smooth curve).
-  freeshape: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
+  // A rectangle's rows without the corners, and its form (by hand, straight, level and upright).
+  freeshape: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'opacity'],
   arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
@@ -97,7 +97,8 @@ export function createElement(
   type: Exclude<ElementType, 'image' | 'note' | 'blockArrow' | 'highlight'>, x: number, y: number, style: Partial<ElementStyle> = {}, rng: Rng = Math.random,
 ): DrawElement {
   const el = newElement(type, x, y, style, rng);
-  if (type === 'freedraw' || type === 'freeshape') return { ...el, type, points: [[0, 0]] };
+  if (type === 'freedraw') return { ...el, type, points: [[0, 0]] };
+  if (type === 'freeshape') return { ...el, type, points: [[0, 0]], form: 'hand' };
   if (type === 'line') return { ...el, type, points: [[0, 0]], startBinding: null, endBinding: null };
   if (type === 'arrow') return { ...el, type, points: [[0, 0]], endArrowhead: 'arrow', startBinding: null, endBinding: null };
   if (type === 'text') {
@@ -112,7 +113,7 @@ export function createImageElement(fileId: string, x: number, y: number, width: 
   return { ...newElement('image', x, y, {}, rng), fileId, width, height };
 }
 
-function pointsExtent(points: readonly Point[]) {
+export function pointsExtent(points: readonly Point[]) {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const [px, py] of points) {
     if (px < minX) minX = px;

@@ -8,6 +8,7 @@ import { readHighlightStyle } from './core/highlight.ts';
 import { readLibraryPrefs } from './core/library.ts';
 import { readRecentColors } from './core/color.ts';
 import { blockArrowHandlesAt, readBlockArrowStyle } from './core/blockArrow.ts';
+import { readFreeshapeStyle } from './core/freeshapeForm.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
 import { serialize, parse } from './core/scene.ts';
@@ -93,6 +94,7 @@ async function start() {
     state.currentBlurStyle = readBlurStyle(prefs.currentBlurStyle);
     state.currentBlockArrowStyle = readBlockArrowStyle(prefs.currentBlockArrowStyle);
     state.currentHighlightStyle = readHighlightStyle(prefs.currentHighlightStyle);
+    state.currentFreeshapeStyle = readFreeshapeStyle(prefs.currentFreeshapeStyle);
     state.currentFillStyle = readFillToolStyle(prefs.currentFillStyle);
     state.toolLocked = readToolLocked(prefs);
     state.lastShape = readLastShape(prefs);

@@ -156,12 +156,14 @@ export function fullElements(): FullElements {
     freeshape: {
       ...createElement('freeshape', 560, 220, { strokeColor: '#1971c2', backgroundColor: '#a5d8ff', fillStyle: 'cross-hatch', strokeWidth: 2, strokeStyle: 'solid', roughness: 2, rounded: true, opacity: 80 }, noRandom),
       id: 'freeshape-1', seed: 119, width: 140, height: 100, angle: 0.3,
-      points: [[0, 0], [60, -10], [140, 10], [120, 90], [70, 40], [10, 90]],
+      points: [[0, 0], [60, -10], [140, 10], [120, 90], [70, 40], [10, 90]], form: 'straight',
+      handPoints: [[0, 0], [30, -4], [60, -10], [100, 2], [140, 10], [131, 50], [120, 90], [95, 66], [70, 40], [40, 64], [10, 90], [4, 40]],
       fills: [{ id: 'fill-5', color: '#ffd43b', rings: [[[0.1, 0.2], [0.4, 0.2], [0.3, 0.8]]] }],
     },
     freeshapeClear: {
       ...createElement('freeshape', 0, 312, { strokeColor: '#495057', strokeWidth: 1, strokeStyle: 'dashed', roughness: 0, rounded: false }, noRandom),
-      id: 'freeshape-2', seed: 120, width: 120, height: 70, points: [[0, 0], [120, 4], [116, 70], [4, 66]], fills: [],
+      id: 'freeshape-2', seed: 120, width: 120, height: 70, points: [[0, 0], [120, 0], [120, 70], [0, 70]], form: 'orthogonal',
+      handPoints: [[0, 0], [120, 4], [116, 70], [4, 66]], fills: [],
     },
   };
 }

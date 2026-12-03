@@ -16,6 +16,8 @@ import type { FillToolStyle } from '../core/fill.ts';
 import { DEFAULT_BLOCK_ARROW_STYLE, blockArrowHandlesAt } from '../core/blockArrow.ts';
 import type { BlockArrowHandle, BlockArrowStyle } from '../core/blockArrow.ts';
 import { freeshapeStroke } from '../core/freeshape.ts';
+import { DEFAULT_FREESHAPE_STYLE } from '../core/freeshapeForm.ts';
+import type { FreeshapeStyle } from '../core/freeshapeForm.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
 import { createHistory } from '../core/history.ts';
 import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd } from '../core/bindings.ts';
@@ -117,6 +119,8 @@ export interface EditorState {
   currentBlockArrowStyle: BlockArrowStyle;
   /** The next highlight's colour, width and opacity; kept apart from the other next styles and saved in the preferences. */
   currentHighlightStyle: HighlightStyle;
+  /** The next freeshape's form; kept apart from the other next styles and saved in the preferences. */
+  currentFreeshapeStyle: FreeshapeStyle;
   /** The next fill's colour and tolerance (the fill tool); kept apart from the other next styles and saved in the preferences. */
   currentFillStyle: FillToolStyle;
   /** The shape the toolbar's shapes button shows and picks: the last shape picked. Saved in the preferences. */
@@ -298,6 +302,7 @@ export function createEditor(): Editor {
     currentBlurStyle: { ...DEFAULT_BLUR_STYLE },
     currentBlockArrowStyle: { ...DEFAULT_BLOCK_ARROW_STYLE },
     currentHighlightStyle: { ...DEFAULT_HIGHLIGHT_STYLE },
+    currentFreeshapeStyle: { ...DEFAULT_FREESHAPE_STYLE },
     currentFillStyle: { ...DEFAULT_FILL_STYLE },
     lastShape: DEFAULT_SHAPE,
     libraryOpen: false,
@@ -484,7 +489,8 @@ export function createEditor(): Editor {
   const savePrefs = () => api?.savePrefs({
     currentStyle: state.currentStyle, currentFont: state.currentFont, currentNoteStyle: state.currentNoteStyle,
     currentBlurStyle: state.currentBlurStyle, currentBlockArrowStyle: state.currentBlockArrowStyle,
-    currentHighlightStyle: state.currentHighlightStyle, currentFillStyle: state.currentFillStyle, toolLocked: state.toolLocked,
+    currentHighlightStyle: state.currentHighlightStyle, currentFreeshapeStyle: state.currentFreeshapeStyle,
+    currentFillStyle: state.currentFillStyle, toolLocked: state.toolLocked,
     lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
     recentColors: state.recentColors,
   });

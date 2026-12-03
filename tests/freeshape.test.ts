@@ -25,9 +25,9 @@ const square = (o: Partial<FreeshapeElement> = {}) => shape([[100, 100], [200, 1
 /** A U: a concave shape whose notch (x 140..160, y 100..170) is outside it. */
 const cup = (o: Partial<FreeshapeElement> = {}) => shape([[100, 100], [140, 100], [140, 170], [160, 170], [160, 100], [200, 100], [200, 200], [100, 200]], o);
 
-test('the freeshape is an element type with a rectangle\'s style rows but no corners', () => {
+test('the freeshape is an element type with a rectangle\'s style rows but no corners, and its form', () => {
   assert.ok(ELEMENT_TYPES.includes('freeshape'));
-  assert.deepEqual(STYLE_SECTIONS.freeshape, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity']);
+  assert.deepEqual(STYLE_SECTIONS.freeshape, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'opacity']);
 });
 
 test('a new freeshape starts as one point in the given style, and is a points element', () => {
@@ -164,7 +164,7 @@ test('it holds fills, and is chosen for a region inside it', () => {
 test('its style is copied and pasted like a rectangle\'s, without corners', () => {
   const el = square({ strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'cross-hatch', roughness: 2, opacity: 70 });
   const style = pickStyle(el);
-  assert.deepEqual(style, { strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'cross-hatch', strokeWidth: 2, strokeStyle: 'solid', roughness: 2, opacity: 70 });
+  assert.deepEqual(style, { strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'cross-hatch', strokeWidth: 2, strokeStyle: 'solid', roughness: 2, form: 'hand', opacity: 70 });
   const rect = createElement('rectangle', 0, 0, { rounded: false }, noRandom);
   const styled = applyStyleTo(square(), { ...pickStyle(rect), backgroundColor: '#a5d8ff' });
   assert.equal(styled.backgroundColor, '#a5d8ff');
@@ -236,4 +236,52 @@ test('straight edges while Shift is held, from where it was pressed', () => {
   f = stepFreeshape(f.el, 30, 0, true, f.anchor);
   assert.deepEqual(f.el.points, [[0, 0], [30, 0]]);
   assert.equal(f.anchor, 0);
+});
+
+/** A shaky 200 × 100 box drawn by hand round from (0, 0), points 5 apart. */
+function shakyBox(): FreeshapeElement {
+  const pts: [number, number][] = [];
+  const corners: [number, number][] = [[0, 0], [200, 0], [200, 100], [0, 100]];
+  let k = 0;
+  for (let i = 0; i < 4; i++) {
+    const a = corners[i], b = corners[(i + 1) % 4];
+    const m = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5);
+    for (let j = 0; j < m; j++, k++) pts.push([a[0] + ((b[0] - a[0]) * j) / m + ((k * 3) % 3) - 1, a[1] + ((b[1] - a[1]) * j) / m + ((k * 5) % 3) - 1]);
+  }
+  return { ...createElement('freeshape', 50, 60, {}, noRandom), id: 'box', points: pts, width: 202, height: 102 };
+}
+
+test('a form picked or pasted makes the points again; a file keeps the form and the hand points', () => {
+  const el = shakyBox();
+  const o = applyStyleTo(el, { form: 'orthogonal' });
+  assert.equal(o.form, 'orthogonal');
+  assert.equal(o.points.length, 4);
+  assert.deepEqual(o.handPoints, el.points);
+  const back = applyStyleTo(o, { form: 'hand' });
+  assert.deepEqual(back.points, el.points);
+  assert.equal(back.handPoints, undefined);
+  // Saved and opened.
+  const r = parse(serialize([o], {}));
+  assert.ok(r.ok);
+  assert.deepEqual(r.elements, [o]);
+  // A form unknown is by hand; hand points missing or bad are its own points.
+  const raw = JSON.parse(serialize([o], {}));
+  raw.elements[0].handPoints = [[0, 0], 'x'];
+  const bad = parse(JSON.stringify(raw));
+  assert.ok(bad.ok);
+  assert.deepEqual(bad.elements[0].type === 'freeshape' && bad.elements[0].handPoints, o.points);
+  raw.elements[0].form = 'round';
+  const odd = parse(JSON.stringify(raw));
+  assert.ok(odd.ok);
+  assert.ok(odd.elements[0].type === 'freeshape' && odd.elements[0].form === 'hand' && !('handPoints' in odd.elements[0]));
+});
+
+test('resized, a reshaped freeshape stretches its hand points too', () => {
+  const o = applyStyleTo(shakyBox(), { form: 'orthogonal' });
+  const big = resizeRotated(o, 'se', 200, 100);
+  assert.ok(Math.abs(big.width - 2 * o.width) < 1e-6);
+  const back = applyStyleTo(big, { form: 'hand' });
+  // The hand line fills the new box, not the old one.
+  assert.ok(Math.abs(back.width - 2 * shakyBox().width) < 6, String(back.width));
+  assert.ok(Math.abs(back.x - big.x) < 6 && Math.abs(back.y - big.y) < 6);
 });

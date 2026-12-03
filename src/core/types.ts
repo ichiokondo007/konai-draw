@@ -36,9 +36,9 @@ export type BlurStrength = 'weak' | 'medium' | 'strong';
  * The style-panel fields: the shared style plus a text's font, a blur's mode and strength, a block arrow's
  * direction and the fill tool's tolerance (the fill tool's colour is its strokeColor row).
  */
-export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance';
+export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form';
 /** Some style-panel fields with their values (copied style, a style to apply). `tolerance` is the fill tool's only. */
-export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number };
+export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number; form?: FreeshapeForm };
 
 export interface ElementBase extends ElementStyle {
   id: string;
@@ -118,9 +118,15 @@ export interface FreedrawElement extends ElementBase, FillHolder {
  */
 export interface FreeshapeElement extends ElementBase, FillHolder {
   type: 'freeshape';
-  /** Relative to x, y; the first is [0, 0] once drawn. At least three. */
+  /** Relative to x, y; the first is [0, 0] once drawn. At least three. The shape as it is seen. */
   points: Point[];
+  /** As drawn by hand, or its corners made straight, or level and upright (see freeshapeForm.ts). */
+  form: FreeshapeForm;
+  /** The points as drawn by hand, relative to x, y; kept while the form is not 'hand', to go back to. */
+  handPoints?: Point[];
 }
+
+export type FreeshapeForm = 'hand' | 'straight' | 'orthogonal';
 
 /**
  * A highlighter stroke: a smooth band drawn once with multiply, so what is under it shows through

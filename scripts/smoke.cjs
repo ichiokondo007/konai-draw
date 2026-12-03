@@ -2909,7 +2909,7 @@ app.whenReady().then(async () => {
     const shownIcon = await js(`[...document.querySelectorAll('#shape-button svg[data-shape]')].filter((v) => getComputedStyle(v).display !== 'none').map((v) => v.dataset.shape).join()`);
     check('freeshape: picked from the shapes list (自由図形, its own picture) it is the tool and the button\'s shape, saved', item && JSON.stringify(await S()) === '{"tool":"freeshape","lastShape":"freeshape"}' && shownIcon === 'freeshape' && prefsFile().lastShape === 'freeshape', `${item} ${shownIcon} ${JSON.stringify(await S())}`);
     const rows = (await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`)).split(',').filter((r) => r !== 'fillStyle').join();
-    check('freeshape: the panel has a rectangle\'s rows without 角', rows === 'strokeColor,backgroundColor,strokeWidth,strokeStyle,roughness,opacity', rows);
+    check('freeshape: the panel has a rectangle\'s rows without 角, and 形', rows === 'strokeColor,backgroundColor,strokeWidth,strokeStyle,roughness,form,opacity', rows);
     await click('[data-prop="strokeColor"][data-palette~="shape"] [data-value="#1e1e1e"]');
     await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#ffc9c9"]');
     await click('[data-prop="fillStyle"] [data-value="hachure"]');
@@ -3110,6 +3110,71 @@ app.whenReady().then(async () => {
       check('freeshape: Shift in the middle makes one straight edge, by hand before and after', M?.type === 'freeshape' && M.points.length > 40 && long === 1, JSON.stringify([M?.points.length, long]));
     }
     await key('Escape');
+
+    // 形: 直交 makes a shaky box level and upright, with sharp corners; undo, 手描き, a triangle, the next style.
+    {
+      const FS = () => js(`window.__konaiDebug.state.currentFreeshapeStyle.form`);
+      const formBtn = (v) => click(`[data-prop="form"] [data-value="${v}"]`);
+      const formShown = () => js(`[...document.querySelectorAll('[data-prop="form"] button')].filter((b) => b.classList.contains('active') || b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.value).join()`);
+      /** Round the corners: each cut by 14 pixels, the sides a little shaky. */
+      const shakyBox = (x0, y0, x1, y1) => trace([[x0 + 14, y0], [x1 - 14, y0 + 3], [x1, y0 + 14], [x1 - 2, y1 - 14], [x1 - 14, y1], [x0 + 14, y1 - 3], [x0, y1 - 14], [x0 + 2, y0 + 14], [x0 + 14, y0 + 8]]);
+      await fresh();
+      await pickFreeshape();
+      await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="transparent"]');
+      await click('[data-prop="roughness"] [data-value="0"]');
+      await drag(shakyBox(300, 200, 560, 400));
+      const H = (await els()).at(-1);
+      await key('Escape');
+      const handShot = await shot();
+      const cornerHand = at(handShot, 300, 205);
+      // Selected again, 直交.
+      await clickAt(430, 201);
+      await formBtn('orthogonal'); await sleep(200);
+      const O = await get(H.id);
+      const level = O.points.every((a, i) => { const b = O.points[(i + 1) % O.points.length]; return a[0] === b[0] || a[1] === b[1]; });
+      check('freeshape: 形 直交 makes a shaky box four level and upright sides, the next style too', H.form === 'hand' && O.form === 'orthogonal' && O.points.length === 4 && level && JSON.stringify(O.handPoints) === JSON.stringify(H.points) && await FS() === 'orthogonal' && prefsFile().currentFreeshapeStyle?.form === 'orthogonal' && await formShown() === 'orthogonal', JSON.stringify([O.form, O.points, await formShown()]));
+      await key('Escape');
+      const m = await shot();
+      const dark = (p) => p.every((v) => v < 140);
+      const ox = O.x + Math.min(...O.points.map((p) => p[0])), oy = O.y + Math.min(...O.points.map((p) => p[1]));
+      check('freeshape: its corners are drawn sharp (the hand line cut them)', !dark(cornerHand) && [-1, 0, 1].some((d) => dark(at(m, ox + d, oy + 4))) && [-1, 0, 1].some((d) => dark(at(m, ox + 4, oy + d))), JSON.stringify([cornerHand, at(m, ox, oy + 4), at(m, ox + 4, oy), ox, oy]));
+      await js(`document.getElementById('canvas').focus()`);
+      await key('z', ['control']); await sleep(200);
+      const U1 = await get(H.id);
+      check('freeshape: undo takes the form back in one step', U1.form === 'hand' && JSON.stringify(U1.points) === JSON.stringify(H.points) && U1.handPoints === undefined);
+      await key('z', ['control', 'shift']); await sleep(200);
+      await clickAt(ox + 100, oy);
+      await formBtn('hand'); await sleep(200);
+      const B = await get(H.id);
+      check('freeshape: 手描き brings the hand line back', B.form === 'hand' && JSON.stringify(B.points) === JSON.stringify(H.points) && B.handPoints === undefined, JSON.stringify([B.form, B.points.length]));
+      await key('Escape');
+      // A triangle asked to be 直交 becomes 直線 and says so.
+      await pickFreeshape();
+      await clearToast();
+      await drag(trace([[700, 420], [800, 220], [900, 420], [712, 420]]));
+      const Tr = (await els()).at(-1);
+      await formBtn('orthogonal'); await sleep(200);
+      const Tr2 = await get(Tr.id);
+      check('freeshape: a triangle asked to be 直交 becomes 直線, with a toast', Tr2.form === 'straight' && Tr2.points.length === 3 && await toastText() === '直交に整えられないため、直線にしました', JSON.stringify([Tr2.form, Tr2.points.length, await toastText()]));
+      await key('Escape');
+      await clearToast();
+      // With 直交 as the next style, a new one is made level and upright when let go.
+      await pickFreeshape();
+      await formBtn('orthogonal'); await sleep(100);
+      await drag(shakyBox(300, 480, 500, 640));
+      const N = (await els()).at(-1);
+      check('freeshape: with 直交 picked before drawing, it is made level and upright when let go', N.type === 'freeshape' && N.form === 'orthogonal' && N.points.length === 4 && await toastText() === '', JSON.stringify([N.form, N.points.length]));
+      await key('Escape');
+      // Its style pasted on the triangle: 直交 cannot be, so 直線, said as the panel says it.
+      await clearToast();
+      await sel(N.id); await key('c', ['control', 'alt']);
+      await sel(Tr.id); await key('v', ['control', 'alt']); await sleep(200);
+      check('freeshape: a pasted 直交 that cannot be says so too', (await get(Tr.id)).form === 'straight' && await toastText() === '直交に整えられないため、直線にしました', await toastText());
+      await key('Escape');
+      await pickFreeshape();
+      await formBtn('hand');
+      await key('Escape');
+    }
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
