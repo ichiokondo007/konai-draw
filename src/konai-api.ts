@@ -3,6 +3,7 @@ import type { ElementStyle, FileEntry } from './core/types.ts';
 import type { NoteStyle } from './core/wrap.ts';
 import type { BlurStyle } from './core/blur.ts';
 import type { BlockArrowStyle } from './core/blockArrow.ts';
+import type { FreeshapeStyle } from './core/freeshapeForm.ts';
 import type { HighlightStyle } from './core/highlight.ts';
 import type { FillToolStyle } from './core/fill.ts';
 import type { ShapeTool } from './core/tools.ts';
@@ -45,6 +46,8 @@ export interface SavedPrefs {
   currentBlockArrowStyle: BlockArrowStyle;
   /** The next highlight's colour, width and opacity (see EditorState.currentHighlightStyle). */
   currentHighlightStyle: HighlightStyle;
+  /** The next freeshape's form (see EditorState.currentFreeshapeStyle). */
+  currentFreeshapeStyle: FreeshapeStyle;
   /** The next fill's colour and tolerance (see EditorState.currentFillStyle). */
   currentFillStyle: FillToolStyle;
   /** The tool lock (see EditorState.toolLocked). */

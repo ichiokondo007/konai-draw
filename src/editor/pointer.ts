@@ -14,6 +14,7 @@ import { createHighlight, highlightIsClick } from '../core/highlight.ts';
 import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrowHandle, pickBlockArrowHandle } from '../core/blockArrow.ts';
 import type { BlockArrowHandle } from '../core/blockArrow.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
+import { formToast, reform } from '../core/freeshapeForm.ts';
 import type { DrawElement, NoteElement, Point } from '../core/types.ts';
 import { $, drawnElement } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
@@ -332,7 +333,12 @@ export function installPointer(editor: Editor): void {
           const end = finishFreeshape(done.el, state.view.zoom);
           if (end.kind === 'open') editor.toast(NOT_CLOSED);
           if (end.kind !== 'shape') break;
-          editor.setElements(placeEnclosure(state.elements, end.el));
+          // Made in the next freeshape's form (said so when it could not be).
+          const asked = state.currentFreeshapeStyle.form;
+          const made = asked === 'hand' ? { el: end.el, form: asked } : reform(end.el, asked);
+          const told = formToast(asked, made.form);
+          if (told) editor.toast(told);
+          editor.setElements(placeEnclosure(state.elements, made.el));
           if (returnsToSelection('freeshape', state.toolLocked)) {
             state.tool = 'selection';
             canvas.style.cursor = 'default';

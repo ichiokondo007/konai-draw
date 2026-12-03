@@ -121,3 +121,14 @@ test('orthogonal: tilted sides and a slow wave, as a real hand draws', () => {
   const s = orthogonalize(byHand(small, { step: 3, shake: 1 }));
   assert.ok(sameCorners(s, small, 3), JSON.stringify(s));
 });
+
+test('the next freeshape style and what to tell when a form did not fit', async () => {
+  const { readFreeshapeStyle, formToast } = await import('../src/core/freeshapeForm.ts');
+  assert.deepEqual(readFreeshapeStyle(undefined), { form: 'hand' });
+  assert.deepEqual(readFreeshapeStyle({ form: 'orthogonal' }), { form: 'orthogonal' });
+  assert.deepEqual(readFreeshapeStyle({ form: 'round' }, { form: 'straight' }), { form: 'straight' });
+  assert.equal(formToast('orthogonal', 'orthogonal'), null);
+  assert.equal(formToast('orthogonal', 'straight'), '直交に整えられないため、直線にしました');
+  assert.equal(formToast('straight', 'hand'), '形を整えられませんでした');
+  assert.equal(formToast('orthogonal', 'hand'), '形を整えられませんでした');
+});

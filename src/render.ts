@@ -213,6 +213,18 @@ function drawFreedraw(ctx: CanvasRenderingContext2D, el: FreedrawElement, solid 
 function drawFreeshape(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: FreeshapeElement, plain: boolean) {
   // A damaged one with fewer than three points has no inside and draws nothing (files never keep one).
   if (el.points.length < 3) return;
+  if (el.form !== 'hand') {
+    // Straight or level and upright: a polygon drawn as a block arrow is, its corners kept, its line wobbling.
+    const store = plain ? plainCache : cache;
+    let drawables = store.get(el);
+    if (!drawables) {
+      const o = plain ? { ...roughOptions(el), fill: undefined, strokeLineDash: undefined } : roughOptions(el);
+      drawables = [rc.generator.polygon(scenePoints(el), o)];
+      store.set(el, drawables);
+    }
+    for (const d of drawables) rc.draw(d);
+    return;
+  }
   let outline = outlineCache.get(el);
   if (!outline) {
     outline = new Path2D();

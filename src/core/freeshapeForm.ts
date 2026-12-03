@@ -180,3 +180,21 @@ export function reform(el: FreeshapeElement, form: FreeshapeForm): { el: Freesha
   const e = pointsExtent(shape);
   return { el: { ...rest, form: got, points: shape, handPoints: hand, width: e.maxX - e.minX, height: e.maxY - e.minY }, form: got };
 }
+
+/** The next freeshape's form; kept apart from the other next styles and saved in the preferences. */
+export type FreeshapeStyle = { form: FreeshapeForm };
+export const DEFAULT_FREESHAPE_STYLE: Readonly<FreeshapeStyle> = { form: 'hand' };
+
+export const isFreeshapeForm = (v: unknown): v is FreeshapeForm => FREESHAPE_FORMS.some((f) => f === v);
+
+/** The next freeshape's style from saved preferences (or a patch): a form unknown is `fallback`'s. */
+export function readFreeshapeStyle(raw: unknown, fallback: Readonly<FreeshapeStyle> = DEFAULT_FREESHAPE_STYLE): FreeshapeStyle {
+  const form: unknown = raw && typeof raw === 'object' && 'form' in raw ? raw.form : undefined;
+  return { form: isFreeshapeForm(form) ? form : fallback.form };
+}
+
+/** What to tell when a freeshape asked to be `asked` became `got` instead, or null when it got what it asked. */
+export function formToast(asked: FreeshapeForm, got: FreeshapeForm): string | null {
+  if (asked === got) return null;
+  return got === 'straight' ? '直交に整えられないため、直線にしました' : '形を整えられませんでした';
+}
