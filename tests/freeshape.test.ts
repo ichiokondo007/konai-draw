@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ELEMENT_TYPES, STYLE_SECTIONS, addPoint, bounds, createElement, hasPoints, isTooSmall } from '../src/core/elements.ts';
-import { CLOSE_DISTANCE, finishFreeshape, placeEnclosure } from '../src/core/freeshape.ts';
+import { CLOSE_DISTANCE, finishFreeshape, placeEnclosure, stepFreeshape } from '../src/core/freeshape.ts';
 import { parse, serialize } from '../src/core/scene.ts';
 import { eraserHits, hitTest, resizeRotated, topElementAt } from '../src/core/hit.ts';
 import { bindableAt, edgePoint, isBindable } from '../src/core/bindings.ts';
@@ -210,4 +210,30 @@ test('a new freeshape goes below the elements it encloses, else on top', () => {
   // An element whose box only overlaps the loop is not enclosed.
   const across = { ...createElement('rectangle', 0, 0), id: 'x', x: 80, y: 80, width: 60, height: 60 };
   assert.deepEqual(placeEnclosure([across], loop).map((e) => e.id), ['x', 'loop']);
+});
+
+test('straight edges while Shift is held, from where it was pressed', () => {
+  const start = { ...createElement('freeshape', 0, 0), points: [[0, 0], [5, 1], [10, 0]] as [number, number][], width: 10, height: 1 };
+  let s = stepFreeshape(start, 20, 5, true, null);
+  s = stepFreeshape(s.el, 30, 30, true, s.anchor);
+  s = stepFreeshape(s.el, 40, 10, true, s.anchor);
+  // Only the anchor (the last point when Shift went down) and the pointer: a straight edge.
+  assert.deepEqual(s.el.points, [[0, 0], [5, 1], [10, 0], [40, 10]]);
+  assert.equal(s.anchor, 2);
+  assert.equal(s.el.width, 40);
+  assert.equal(s.el.height, 10);
+  // Let go of Shift: the edge stays, drawing goes on by hand.
+  s = stepFreeshape(s.el, 41, 11, false, s.anchor);
+  assert.deepEqual(s.el.points.slice(3), [[40, 10], [41, 11]]);
+  assert.equal(s.anchor, null);
+  // Pressed again: a new edge from the point it is pressed at.
+  s = stepFreeshape(s.el, 50, 50, true, s.anchor);
+  s = stepFreeshape(s.el, 60, 0, true, s.anchor);
+  assert.deepEqual(s.el.points.slice(3), [[40, 10], [41, 11], [60, 0]]);
+  // Held from the start: the first edge starts at the start point.
+  const fresh = { ...createElement('freeshape', 0, 0), points: [[0, 0]] as [number, number][], width: 0, height: 0 };
+  let f = stepFreeshape(fresh, 10, 10, true, null);
+  f = stepFreeshape(f.el, 30, 0, true, f.anchor);
+  assert.deepEqual(f.el.points, [[0, 0], [30, 0]]);
+  assert.equal(f.anchor, 0);
 });

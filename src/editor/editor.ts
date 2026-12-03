@@ -84,7 +84,7 @@ export type Action =
    * `straight`: Shift is held, so a highlight is one straight segment from its start to the pointer; `el` keeps
    * the whole trail, so letting go of Shift gives the drawn shape back.
    */
-  | { mode: 'draw'; startX: number; startY: number; el: DrawElement; start: string | null; candidate: string | null; straight?: boolean }
+  | { mode: 'draw'; startX: number; startY: number; el: DrawElement; start: string | null; candidate: string | null; straight?: boolean; anchor?: number | null }
   /** Dragging one end of the lone selected line or arrow; `candidate` is the shape it binds to if let go now. */
   | { mode: 'endpoint'; id: string; end: End; startX: number; startY: number; originals: DrawElement[]; candidate: string | null; moved: boolean }
   | { mode: 'move'; startX: number; startY: number; originals: DrawElement[]; moved: boolean }

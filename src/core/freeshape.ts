@@ -1,5 +1,6 @@
 // The freeshape: a closed outline drawn by hand. Drawn like a pen stroke; when the drag ends near where it
 // began, the end is joined to the start and it becomes a shape. Pure, no DOM (drawing is in render.ts).
+import { addPoint } from './elements.ts';
 import { outerBounds } from './rotate.ts';
 import type { DrawElement, FreedrawElement, FreeshapeElement, Point } from './types.ts';
 
@@ -55,4 +56,15 @@ export function placeEnclosure(elements: readonly DrawElement[], shape: Freeshap
   const at = elements.findIndex(inside);
   if (at < 0) return [...elements, shape];
   return [...elements.slice(0, at), shape, ...elements.slice(at)];
+}
+
+/**
+ * One pointer move while drawing a freeshape. By hand (`straight` false), the point is added. With Shift held,
+ * the edge runs straight from the anchor (the last point when Shift went down) to the pointer: the points after
+ * the anchor are dropped and the pointer's put in their place. Gives the anchor to pass to the next move.
+ */
+export function stepFreeshape(el: FreeshapeElement, x: number, y: number, straight: boolean, anchor: number | null): { el: FreeshapeElement; anchor: number | null } {
+  if (!straight) return { el: addPoint(el, x, y), anchor: null };
+  const at = anchor ?? el.points.length - 1;
+  return { el: addPoint({ ...el, points: el.points.slice(0, at + 1) }, x, y), anchor: at };
 }

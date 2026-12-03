@@ -3075,6 +3075,41 @@ app.whenReady().then(async () => {
       const m = await shot();
       check('freeshape: drawn round a rectangle it goes below it, and the rectangle stays seen', Rin.type === 'rectangle' && order === 'freeshape,rectangle' && blueish(at(m, 520, 370)) && !blueish(at(m, 450, 470)), JSON.stringify([order, at(m, 520, 370), at(m, 450, 470)]));
     }
+
+    // Shift held: straight edges, from where it went down. [x, y, shift] per move.
+    const dragShift = async (pts) => {
+      const ev = (type, x, y, mods) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers: mods });
+      ev('mouseMove', pts[0][0], pts[0][1], []);
+      ev('mouseDown', pts[0][0], pts[0][1], []);
+      for (const [x, y, sh] of pts.slice(1)) { ev('mouseMove', x, y, ['leftButtonDown', ...(sh ? ['shift'] : [])]); await sleep(15); }
+      const [lx, ly, ls] = pts.at(-1);
+      ev('mouseUp', lx, ly, ls ? ['shift'] : []);
+      await sleep(120);
+    };
+    const wobble = (vs) => trace(vs).map(([x, y], i) => [x, y + (i % 2 ? 6 : -6), false]);
+    const edge = (a, b) => trace([a, b], 12).slice(1).map(([x, y], i, all) => (i === all.length - 1 ? [x, y, true] : [x + (i % 3) * 4, y + (i % 2) * 5, true]));
+    await fresh();
+    await pickFreeshape();
+    // A square: Shift along each side, let go of it for one move at each corner.
+    const corners = [[300, 200], [520, 200], [520, 420], [300, 420]];
+    await dragShift([[300, 200, false], ...edge(corners[0], corners[1]), [520, 200, false], ...edge(corners[1], corners[2]), [520, 420, false], ...edge(corners[2], corners[3]), [300, 420, false], ...edge(corners[3], [300, 212])]);
+    {
+      const Q = (await els()).at(-1);
+      const pts = (Q?.points ?? []).map(([x, y]) => [x - Q.points[0][0], y - Q.points[0][1]]);
+      const onSide = pts.every(([x, y]) => Math.min(Math.abs(x), Math.abs(x - 220), Math.abs(y), Math.abs(y - 220)) <= 1);
+      check('freeshape: with Shift held along each side, a square of straight edges', Q?.type === 'freeshape' && pts.length <= 10 && onSide && Math.round(Q.width) === 220 && Math.round(Q.height) === 220, JSON.stringify(pts));
+    }
+    await key('Escape');
+    await pickFreeshape();
+    // By hand, Shift for the bottom side only, by hand again.
+    await dragShift([...wobble([[650, 200], [850, 200], [850, 400]]), ...edge([850, 400], [650, 400]), ...wobble([[650, 400], [650, 212]])]);
+    {
+      const M = (await els()).at(-1);
+      const gaps = (M?.points ?? []).slice(1).map(([x, y], i) => Math.hypot(x - M.points[i][0], y - M.points[i][1]));
+      const long = gaps.filter((g) => g > 100).length;
+      check('freeshape: Shift in the middle makes one straight edge, by hand before and after', M?.type === 'freeshape' && M.points.length > 40 && long === 1, JSON.stringify([M?.points.length, long]));
+    }
+    await key('Escape');
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
