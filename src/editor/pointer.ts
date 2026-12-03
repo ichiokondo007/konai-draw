@@ -13,6 +13,7 @@ import { blurIsClick, createBlur } from '../core/blur.ts';
 import { createHighlight, highlightIsClick } from '../core/highlight.ts';
 import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrowHandle, pickBlockArrowHandle } from '../core/blockArrow.ts';
 import type { BlockArrowHandle } from '../core/blockArrow.ts';
+import { createBrace } from '../core/brace.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
 import type { DrawElement, NoteElement, Point } from '../core/types.ts';
@@ -174,6 +175,10 @@ export function installPointer(editor: Editor): void {
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null, straight: e.shiftKey };
     } else if (state.tool === 'blockArrow') {
       const el = createBlockArrow(x, y, state.currentStyle, state.currentBlockArrowStyle);
+      editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
+    } else if (state.tool === 'brace') {
+      // Sized by the drag as a rectangle is; it faces the next brace's way.
+      const el = createBrace(x, y, state.currentStyle, state.currentBraceStyle);
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
     } else if (state.tool === 'eraser') {
       const erasing: EraseAction = { mode: 'erase', erased: false };

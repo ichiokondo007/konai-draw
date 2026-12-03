@@ -6,11 +6,12 @@ import { centerOf, frameBox, normalizeAngle, rotatePoint } from './core/rotate.t
 import { cssFont, DEFAULT_FONT } from './core/fonts.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
-import type { BlockArrowElement, BlurElement, Box, DrawElement, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
+import type { BlockArrowElement, BlurElement, Box, BraceElement, DrawElement, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
 import { blurAmount } from './core/blur.ts';
 import { canHoldFills, fromRatio } from './core/fill.ts';
 import type { FillOwner } from './core/fill.ts';
 import { blockArrowPoints } from './core/blockArrow.ts';
+import { bracePath } from './core/brace.ts';
 import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from './core/wrap.ts';
 import type { ImageSource } from './imageStore.ts';
 
@@ -120,7 +121,7 @@ function arrowheadLines(el: LinearElement): Segment[] {
   ]);
 }
 
-function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | LinearElement, outlineOnly = false): Drawable[] {
+function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | BraceElement | LinearElement, outlineOnly = false): Drawable[] {
   const g = rc.generator;
   // The fill tool's picture: outlines only, and solid, so a dashed or dotted outline still closes its inside.
   const o = outlineOnly ? probeOptions(el) : roughOptions(el);
@@ -137,6 +138,9 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | 
       const pts = blockArrowPoints(el);
       return pts.length >= 3 ? [g.polygon(pts, o)] : [];
     }
+    case 'brace':
+      // A line only: never a background.
+      return [g.path(bracePath(el), { ...o, fill: undefined })];
     case 'line':
     case 'arrow': {
       const lineOpts = { ...o, fill: undefined };

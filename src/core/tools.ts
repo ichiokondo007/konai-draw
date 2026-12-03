@@ -1,9 +1,9 @@
 // The toolbar's tools, the shapes button's shapes, and the tool lock that keeps a drawing tool picked after each shape.
 import type { LinearType, ShapeType } from './types.ts';
 
-/** The shapes the toolbar's one shapes button holds: the three shapes, the block arrow and the freeshape. */
-export type ShapeTool = ShapeType | 'blockArrow' | 'freeshape';
-export const SHAPE_TOOLS: readonly ShapeTool[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape'];
+/** The shapes the toolbar's one shapes button holds: the three shapes, the block arrow, the freeshape and the brace. */
+export type ShapeTool = ShapeType | 'blockArrow' | 'freeshape' | 'brace';
+export const SHAPE_TOOLS: readonly ShapeTool[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'brace'];
 export const isShapeTool = (v: unknown): v is ShapeTool => SHAPE_TOOLS.some((t) => t === v);
 
 /**
@@ -11,14 +11,14 @@ export const isShapeTool = (v: unknown): v is ShapeTool => SHAPE_TOOLS.some((t) 
  * (bucket), which has no toolbar button (the … menu and G pick it).
  */
 export type Tool = 'selection' | 'hand' | ShapeTool | LinearType | 'freedraw' | 'highlight' | 'text' | 'note' | 'blur' | 'eraser' | 'fill';
-export const TOOLS: readonly Tool[] = ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser', 'fill'];
+export const TOOLS: readonly Tool[] = ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'brace', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser', 'fill'];
 export const isTool = (v: unknown): v is Tool => TOOLS.some((t) => t === v);
 
 /**
  * The kinds of element that, once drawn, hand back to the selection tool unless the tool is locked. A fill never
  * does: several places are often filled in a row (Esc or another tool ends it).
  */
-const HANDS_BACK: readonly string[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'arrow', 'line', 'text', 'note', 'blur'];
+const HANDS_BACK: readonly string[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'brace', 'arrow', 'line', 'text', 'note', 'blur'];
 
 /** Whether finishing an element of this kind goes back to the selection tool. The pen and the highlighter never do. */
 export const returnsToSelection = (kind: string, locked: boolean): boolean => !locked && HANDS_BACK.includes(kind);

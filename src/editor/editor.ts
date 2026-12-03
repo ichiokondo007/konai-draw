@@ -18,6 +18,8 @@ import type { BlockArrowHandle, BlockArrowStyle } from '../core/blockArrow.ts';
 import { freeshapeStroke } from '../core/freeshape.ts';
 import { DEFAULT_FREESHAPE_STYLE } from '../core/freeshapeForm.ts';
 import type { FreeshapeStyle } from '../core/freeshapeForm.ts';
+import { DEFAULT_BRACE_STYLE } from '../core/brace.ts';
+import type { BraceStyle } from '../core/brace.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
 import { createHistory } from '../core/history.ts';
 import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd } from '../core/bindings.ts';
@@ -121,6 +123,8 @@ export interface EditorState {
   currentHighlightStyle: HighlightStyle;
   /** The next freeshape's form; kept apart from the other next styles and saved in the preferences. */
   currentFreeshapeStyle: FreeshapeStyle;
+  /** The next brace's direction; kept apart from the other next styles and saved in the preferences. */
+  currentBraceStyle: BraceStyle;
   /** The next fill's colour and tolerance (the fill tool); kept apart from the other next styles and saved in the preferences. */
   currentFillStyle: FillToolStyle;
   /** The shape the toolbar's shapes button shows and picks: the last shape picked. Saved in the preferences. */
@@ -303,6 +307,7 @@ export function createEditor(): Editor {
     currentBlockArrowStyle: { ...DEFAULT_BLOCK_ARROW_STYLE },
     currentHighlightStyle: { ...DEFAULT_HIGHLIGHT_STYLE },
     currentFreeshapeStyle: { ...DEFAULT_FREESHAPE_STYLE },
+    currentBraceStyle: { ...DEFAULT_BRACE_STYLE },
     currentFillStyle: { ...DEFAULT_FILL_STYLE },
     lastShape: DEFAULT_SHAPE,
     libraryOpen: false,
@@ -490,6 +495,7 @@ export function createEditor(): Editor {
     currentStyle: state.currentStyle, currentFont: state.currentFont, currentNoteStyle: state.currentNoteStyle,
     currentBlurStyle: state.currentBlurStyle, currentBlockArrowStyle: state.currentBlockArrowStyle,
     currentHighlightStyle: state.currentHighlightStyle, currentFreeshapeStyle: state.currentFreeshapeStyle,
+    currentBraceStyle: state.currentBraceStyle,
     currentFillStyle: state.currentFillStyle, toolLocked: state.toolLocked,
     lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
     recentColors: state.recentColors,

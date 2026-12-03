@@ -4,6 +4,7 @@ import type { NoteStyle } from './core/wrap.ts';
 import type { BlurStyle } from './core/blur.ts';
 import type { BlockArrowStyle } from './core/blockArrow.ts';
 import type { FreeshapeStyle } from './core/freeshapeForm.ts';
+import type { BraceStyle } from './core/brace.ts';
 import type { HighlightStyle } from './core/highlight.ts';
 import type { FillToolStyle } from './core/fill.ts';
 import type { ShapeTool } from './core/tools.ts';
@@ -48,6 +49,8 @@ export interface SavedPrefs {
   currentHighlightStyle: HighlightStyle;
   /** The next freeshape's form (see EditorState.currentFreeshapeStyle). */
   currentFreeshapeStyle: FreeshapeStyle;
+  /** The next brace's direction (see EditorState.currentBraceStyle). */
+  currentBraceStyle: BraceStyle;
   /** The next fill's colour and tolerance (see EditorState.currentFillStyle). */
   currentFillStyle: FillToolStyle;
   /** The tool lock (see EditorState.toolLocked). */

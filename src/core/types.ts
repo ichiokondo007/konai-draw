@@ -8,7 +8,7 @@ export type Size = { width: number; height: number };
 
 export type ShapeType = 'rectangle' | 'diamond' | 'ellipse';
 export type LinearType = 'line' | 'arrow';
-export type ElementType = ShapeType | 'blockArrow' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur';
+export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid';
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
@@ -36,9 +36,9 @@ export type BlurStrength = 'weak' | 'medium' | 'strong';
  * The style-panel fields: the shared style plus a text's font, a blur's mode and strength, a block arrow's
  * direction and the fill tool's tolerance (the fill tool's colour is its strokeColor row).
  */
-export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners';
+export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'direction';
 /** Some style-panel fields with their values (copied style, a style to apply). `tolerance` is the fill tool's only. */
-export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number; form?: FreeshapeForm; roundCorners?: boolean };
+export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number; form?: FreeshapeForm; roundCorners?: boolean; direction?: BraceDirection };
 
 export interface ElementBase extends ElementStyle {
   id: string;
@@ -128,6 +128,18 @@ export interface FreeshapeElement extends ElementBase, FillHolder {
   handPoints?: Point[];
 }
 
+/** Where a brace's point faces: ｛ left, ｝ right, ︷ up, ︸ down. */
+export type BraceDirection = 'left' | 'right' | 'up' | 'down';
+
+/**
+ * A brace: one curly bracket filling its box, its point facing `direction` (see brace.ts). A line only: the
+ * background fields are carried but not used. Lines and arrows connect to its box, like a rectangle's.
+ */
+export interface BraceElement extends ElementBase {
+  type: 'brace';
+  direction: BraceDirection;
+}
+
 export type FreeshapeForm = 'hand' | 'straight' | 'orthogonal' | 'ellipse';
 
 /**
@@ -183,7 +195,7 @@ export interface BlurElement extends ElementBase {
   strength: BlurStrength;
 }
 
-export type DrawElement = ShapeElement | BlockArrowElement | FreeshapeElement | LinearElement | FreedrawElement | HighlightElement | TextElement | ImageElement | NoteElement | BlurElement;
+export type DrawElement = ShapeElement | BlockArrowElement | BraceElement | FreeshapeElement | LinearElement | FreedrawElement | HighlightElement | TextElement | ImageElement | NoteElement | BlurElement;
 /** Elements drawn from a list of points. */
 export type PointsElement = LinearElement | FreedrawElement | FreeshapeElement | HighlightElement;
 
