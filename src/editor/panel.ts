@@ -157,8 +157,12 @@ export function installPanel(editor: Editor): void {
     const visible = new Set<string | undefined>(shown === 'fill' ? FILL_SECTIONS : context.types.flatMap((t) => STYLE_SECTIONS[t] ?? []));
     // The fill pattern only matters when there is a background colour.
     if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
-    // A freeshape's corners only matter when it has corners: straight, or level and upright.
-    if (context.style.form !== 'straight' && context.style.form !== 'orthogonal') visible.delete('roundCorners');
+    // A freeshape's corners only matter when it has corners: straight, or level and upright (any one selected,
+    // whichever was selected first; else the next freeshape's form).
+    const cornered = (form: unknown) => form === 'straight' || form === 'orthogonal';
+    const selected = editor.selected();
+    const hasCorners = selected.length ? selected.some((el) => el.type === 'freeshape' && cornered(el.form)) : cornered(context.style.form);
+    if (!hasCorners) visible.delete('roundCorners');
     for (const section of panel.querySelectorAll('section')) {
       section.hidden = !visible.has(section.dataset.section);
     }

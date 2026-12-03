@@ -278,3 +278,13 @@ test('paths: a rounded polygon and an ellipse are closed curves; sharp corners a
   assert.equal(freeshapePath({ ...oval, roundCorners: true }), e);
   assert.equal(freeshapePath(shapeOf(byHand(RECT))), null);
 });
+
+test('ellipse: small circles drawn past their start still fit', () => {
+  for (const [r, over] of [[20, 10], [30, 10], [40, 15], [50, 19]]) {
+    const step = 4;
+    const n = Math.ceil((2 * Math.PI * r) / step);
+    const extra = Math.ceil(over / step);
+    const pts = Array.from({ length: n + extra }, (_, i): Point => [100 + r * Math.cos((i / n) * 2 * Math.PI), 100 + r * Math.sin((i / n) * 2 * Math.PI)]);
+    assert.ok(fitEllipse(pts), `r ${r} overshoot ${over}`);
+  }
+});

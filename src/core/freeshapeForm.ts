@@ -233,7 +233,9 @@ const LEVEL_TILT = 10;
  * line they stand for (so slow and fast drawing count the same), the axes lie along the points' spread, and
  * their lengths solve p·u² + q·v² = 1 by least squares. Nearly round is a circle; nearly level, level.
  */
-export function fitEllipse(points: readonly Point[]): Point[] | null {
+export function fitEllipse(hand: readonly Point[]): Point[] | null {
+  // A stroke let go past its start would pull the centre toward the start: its tail is cut first.
+  const points = withoutOvershoot(hand, toleranceFor(hand) * 2);
   const n = points.length;
   if (n < 5) return null;
   const w = points.map((p, i) => (dist(points[(i + n - 1) % n], p) + dist(p, points[(i + 1) % n])) / 2);
