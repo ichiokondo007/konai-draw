@@ -579,6 +579,25 @@
       ]
     },
     {
+      "id": "brace-1",
+      "type": "brace",
+      "x": 300,
+      "y": 330,
+      "width": 160,
+      "height": 30,
+      "angle": 0.1,
+      "seed": 121,
+      "strokeColor": "#2f9e44",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "dashed",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 90,
+      "direction": "up"
+    },
+    {
       "id": "freeshape-1",
       "type": "freeshape",
       "x": 560,
