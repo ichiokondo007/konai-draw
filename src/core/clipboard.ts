@@ -7,6 +7,7 @@ import { parse, isRecord, FILE_TYPE } from './scene.ts';
 import { pruneFiles } from './images.ts';
 import { datedNow } from './wrap.ts';
 import { highlightWidth, shapeWidthOf } from './highlight.ts';
+import { reform } from './freeshapeForm.ts';
 import type { DrawElement, ElementType, Files, Point, StyleProp, StylePatch } from './types.ts';
 
 export const CLIPBOARD_TYPE = 'konai-draw/clipboard';
@@ -46,6 +47,9 @@ function copyProp<K extends StyleProp>(to: StylePatch, from: StylePatch, key: K)
   to[key] = from[key];
 }
 
+/** `next` is the same kind of element as `el` (a freeshape made again from a freeshape). */
+const sameType = <T extends DrawElement>(el: T, next: DrawElement): next is T => next.type === el.type;
+
 /** The style-panel fields the element's type shows (a picture's hidden colours are not its style). */
 export function pickStyle(el: DrawElement): StylePatch {
   const fields: StylePatch = el;
@@ -77,5 +81,11 @@ export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch, fr
   if (!props.length) return el;
   const patch: StylePatch = {};
   for (const p of props) copyProp(patch, wanted, p);
-  return { ...el, ...patch };
+  const styled = { ...el, ...patch };
+  // A freeshape's form is its points made again from its hand points, not a field alone.
+  if (styled.type === 'freeshape' && patch.form) {
+    const reformed = reform(styled, patch.form).el;
+    if (sameType(el, reformed)) return reformed;
+  }
+  return styled;
 }
