@@ -2,7 +2,7 @@
 import { bounds, hasPoints } from './elements.ts';
 import { rotatePoint, centerOf, outerBounds, normalizeAngle, framePadding, frameBox } from './rotate.ts';
 import { blockArrowPoints } from './blockArrow.ts';
-import type { Box, DrawElement, Point } from './types.ts';
+import type { Box, DrawElement, FreeshapeElement, Point } from './types.ts';
 
 /** The eight resize handles, by compass direction. */
 export type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
@@ -50,6 +50,13 @@ export function insidePolygon(px: number, py: number, pts: readonly Point[]): bo
   }
   return inside;
 }
+
+/** A freeshape's points in the scene (unturned). */
+const freeshapePoints = (el: FreeshapeElement): Point[] => el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
+
+/** The unturned point (x, y) is near a freeshape's outline, the side from its last point back to its first too. */
+const nearFreeshapeOutline = (el: FreeshapeElement, x: number, y: number, tolerance: number): boolean =>
+  distToPolyline(x, y, freeshapePoints(el), true) <= tolerance + el.strokeWidth / 2;
 
 function isFilled(el: DrawElement) {
   return el.backgroundColor && el.backgroundColor !== 'transparent';
@@ -109,6 +116,10 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6, 
       const pts: Point[] = [[cx, b.y], [b.x + b.width, cy], [cx, b.y + b.height], [b.x, cy]];
       return distToPolyline(x, y, pts, true) <= tolerance;
     }
+    case 'freeshape':
+      // Inside by the even-odd rule, as its background is drawn; a see-through one only near its outline.
+      if (isFilled(el) && insidePolygon(x, y, freeshapePoints(el))) return true;
+      return nearFreeshapeOutline(el, x, y, tolerance);
     case 'blockArrow': {
       const pts = blockArrowPoints(el);
       if (isFilled(el) && insidePolygon(x, y, pts)) return true;
@@ -133,9 +144,14 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6, 
 /**
  * What the eraser takes. A picture only goes when the stroke crosses its edge: screenshots sit
  * under annotations, and erasing an arrow drawn on one must not take the screenshot with it. Likewise a
- * filled pen loop only goes when the stroke crosses its line, not its fill.
+ * filled pen loop only goes when the stroke crosses its line, not its fill, and a freeshape (often drawn round
+ * other things to group them) only when it crosses its outline, not its background.
  */
 export function eraserHits(el: DrawElement, px: number, py: number, tolerance = 6): boolean {
+  if (el.type === 'freeshape') {
+    const [x, y] = unturn(el, px, py);
+    return nearFreeshapeOutline(el, x, y, tolerance);
+  }
   if (el.type !== 'image') return hitTest(el, px, py, tolerance, { insideFills: false });
   const [x, y] = unturn(el, px, py);
   const b = bounds(el);

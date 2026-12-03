@@ -12,7 +12,7 @@ import { createNote } from '../../src/core/wrap.ts';
 import { createBlur } from '../../src/core/blur.ts';
 import { createBlockArrow } from '../../src/core/blockArrow.ts';
 import { createHighlight } from '../../src/core/highlight.ts';
-import type { AppState, BlockArrowElement, BlurElement, Files, FreedrawElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import type { AppState, BlockArrowElement, BlurElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -58,6 +58,10 @@ export interface FullElements {
   highlight: Required<HighlightElement>;
   /** A thin, turned, see-through underline in a colour from the colour picker. */
   highlightUnderline: Required<HighlightElement>;
+  /** A dented outline, hatched, turned, with a fill. */
+  freeshape: Required<FreeshapeElement>;
+  /** A see-through outline round the first text and highlight, dashed. */
+  freeshapeClear: Required<FreeshapeElement>;
 }
 
 /** createElement draws ids and seeds from this; every element then gets a fixed id and seed anyway. */
@@ -148,6 +152,16 @@ export function fullElements(): FullElements {
     highlightUnderline: {
       ...createHighlight(160, 358, { strokeColor: '#5c940d', strokeWidth: 8, opacity: 60 }, noRandom),
       id: 'highlight-2', seed: 118, width: 84, height: 0, points: [[0, 0], [84, 0]], angle: 0.05,
+    },
+    freeshape: {
+      ...createElement('freeshape', 560, 220, { strokeColor: '#1971c2', backgroundColor: '#a5d8ff', fillStyle: 'cross-hatch', strokeWidth: 2, strokeStyle: 'solid', roughness: 2, rounded: true, opacity: 80 }, noRandom),
+      id: 'freeshape-1', seed: 119, width: 140, height: 100, angle: 0.3,
+      points: [[0, 0], [60, -10], [140, 10], [120, 90], [70, 40], [10, 90]],
+      fills: [{ id: 'fill-5', color: '#ffd43b', rings: [[[0.1, 0.2], [0.4, 0.2], [0.3, 0.8]]] }],
+    },
+    freeshapeClear: {
+      ...createElement('freeshape', 0, 312, { strokeColor: '#495057', strokeWidth: 1, strokeStyle: 'dashed', roughness: 0, rounded: false }, noRandom),
+      id: 'freeshape-2', seed: 120, width: 120, height: 70, points: [[0, 0], [120, 4], [116, 70], [4, 66]], fills: [],
     },
   };
 }

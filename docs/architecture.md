@@ -108,7 +108,7 @@ flowchart LR
 | UI | `src/editor/editor.ts` | `out/app.js` に含む | エディタオブジェクトの型と生成。状態、履歴、画像の置き場、進行中の操作・入力中の文字と、共通の操作（`commit`、`afterChange`、要素を変える唯一の口 `setElements`、選択を変える唯一の口 `select`、`setTool`、描画の依頼、タイトル、トースト、自動保存の予約、`sceneText`）。ほかのモジュールの操作（`updateUi`、`finishEditing`、`undo` など）の呼び出し口 |
 | UI | `src/editor/panel.ts` | `out/app.js` に含む | スタイルパネル（表示の更新、色・線・フォント・ブロック矢印の向きの適用、色見本の生成）と、図形ボタンの表示（押されているか、直前の図形の絵・名前） |
 | UI | `src/editor/text.ts` | `out/app.js` に含む | 文字と付箋の入力欄、フォントの読み込みと文字枠・付箋の高さの測り直し |
-| UI | `src/editor/pointer.ts` | `out/app.js` に含む | ポインタ操作（描く・選ぶ・動かす・大きさ・回転・矢印の端の丸・ブロック矢印の黄色い操作点・消しゴム・パン・ホイール・ダブルクリック） |
+| UI | `src/editor/pointer.ts` | `out/app.js` に含む | ポインタ操作（描く（自由図形を閉じる判定とトーストも）・選ぶ・動かす・大きさ・回転・矢印の端の丸・ブロック矢印の黄色い操作点・消しゴム・パン・ホイール・ダブルクリック） |
 | UI | `src/editor/commands.ts` | `out/app.js` に含む | 元に戻す・やり直し、削除、複製、全選択、重なり順、スタイルのコピー・貼り付け、矢印キー、ズーム。ツールバー・ズーム・元に戻すのボタン |
 | UI | `src/editor/files.ts` | `out/app.js` に含む | 新規・開く・保存・PNG 書き出し・シーンの読み込み |
 | UI | `src/editor/images.ts` | `out/app.js` に含む | 画像の取り込み（貼り付け・ドロップ・メニュー）と、図形のコピー・切り取り・貼り付け |
@@ -118,7 +118,7 @@ flowchart LR
 | UI | `src/editor/library.ts` | `out/app.js` に含む | 素材ライブラリのドロワー（フォルダ変更・更新・パンくず・検索・タグ・大きさ・件数・カード・遅延読み込みのサムネイル）、クリック・ドラッグでの配置、「説明とタグを編集…」、`Ctrl+L` と「素材」ボタン、開いている間のツールバーの寄せ |
 | UI | `src/editor/colorPicker.ts` | `out/app.js` に含む | 色の画面（今の色のボタンから開く。15色・濃淡・16進コード・最近使った色）とスポイト（画面の飾り無しで描き直した色を拾う）。色の適用は `editor.applyStyle`（`panel.ts` が登録）を通す |
 | UI | `src/editor/fill.ts` | `out/app.js` に含む | 塗りつぶしツールのクリック（`editor.fillClick`）。既存の塗りの上なら塗り直し・Shift で消す。そうでなければ見えている範囲を飾り・既存の塗り・図形の背景なしで自前のキャンバスに描き、塗り広げ・輪郭・持ち主の選び方（`core/fill.ts`）で持ち主に塗りを足す。トースト、undo 1手、鍵 |
-| UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・楕円・ブロック矢印）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
+| UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・楕円・ブロック矢印・自由図形）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー（「…」メニュー・図形の一覧も同じ部品。項目には絵を付けられる） |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
 | UI | `src/importImage.ts` | `out/app.js` に含む | 画像のバイト列を検査し、大きすぎれば縮め、内容から ID を付けて取り込む |
@@ -139,6 +139,7 @@ flowchart LR
 | コア | `src/core/highlight.ts` | `out/app.js` に含む | 蛍光ペン（5色と3つの太さ、作成、太さを3つに寄せる `highlightWidth`、Shift のまっすぐな線 `straightHighlight`、クリック判定、次のスタイルの検査 `readHighlightStyle`） |
 | コア | `src/core/fill.ts` | `out/app.js` に含む | 塗りつぶし（塗り広げ `floodRegion`、輪郭 `traceRings`、比率への変換と戻し `toRatio`／`fromRatio`／`fillRatios`、持ち主の選び方 `chooseOwner`、点の下の塗り `fillAt`、塗りの追加・塗り直し・削除、塗りを含む箱 `drawnBounds`、見えている持ち主 `ownersInView`、ファイルの検査 `readFills`、5色と許容差、次のスタイルの検査 `readFillToolStyle`） |
 | コア | `src/core/blockArrow.ts` | `out/app.js` に含む | ブロック矢印（作成、輪郭の頂点、ドラッグからの箱と角度、クリック判定、黄色い操作点の位置とドラッグからの比率、読み込みと次の向きの検査） |
+| コア | `src/core/freeshape.ts` | `out/app.js` に含む | 自由図形（離したときの判定：クリック・閉じない・閉じた図形、始点と同じ終点を外す、描いている間のペンの線としての見せ方） |
 | コア | `src/core/tools.ts` | `out/app.js` に含む | ツールの一覧、図形ボタンの図形（`SHAPE_TOOLS`）、鍵、直前の図形の検査 `readLastShape` |
 | コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧と CSS のフォント指定 |
 | コア | `src/core/cursors.ts` | `out/app.js` に含む | ツールごとのキャンバスのカーソル |
@@ -192,20 +193,20 @@ flowchart TD
 
 ### 4.1 要素
 
-要素の型は `rectangle`、`diamond`、`ellipse`、`blockArrow`（ブロック矢印）、`line`、`arrow`、`freedraw`、`highlight`（蛍光ペン）、`text`、`image`、`note`（付箋）、`blur`（ぼかし）の12種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
+要素の型は `rectangle`、`diamond`、`ellipse`、`blockArrow`（ブロック矢印）、`freeshape`（自由図形）、`line`、`arrow`、`freedraw`、`highlight`（蛍光ペン）、`text`、`image`、`note`（付箋）、`blur`（ぼかし）の13種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
 
 | 区分 | 主なフィールド |
 |---|---|
 | 共通 | `id`、`type`、`x`、`y`、`width`、`height`、`angle`、`seed` |
 | スタイル | `strokeColor`、`backgroundColor`、`fillStyle`（hachure / cross-hatch / solid）、`strokeWidth`、`strokeStyle`（solid / dashed / dotted）、`roughness`、`rounded`、`opacity` |
-| 線・矢印・ペン・蛍光ペン | `points`（要素の原点からの相対座標）。矢印は `endArrowhead` も持つ。蛍光ペンの `strokeWidth` は 8・16・28 のどれか |
+| 線・矢印・ペン・蛍光ペン・自由図形 | `points`（要素の原点からの相対座標）。自由図形は閉じた形で、最後の点を最初の点に戻さない（3点以上）。矢印は `endArrowhead` も持つ。蛍光ペンの `strokeWidth` は 8・16・28 のどれか |
 | 線・矢印のつながり | `startBinding`、`endBinding`（`{ elementId }` か `null`）。最初の点・最後の点がつながっている図形 |
 | 文字 | `text`、`fontSize`、`textAlign`、`fontFamily`（`yusei-magic` / `yomogi` / `zen-kurenaido`） |
 | 画像 | `fileId`（ファイルの `files` のキー） |
 | 付箋 | `text`、`fontSize`、`fontFamily`、`createdAt`（作った時刻のミリ秒。0 は不明で日付を出さない）、`minHeight`（置いた・手で大きさを変えたときの高さ）。文字の色は `strokeColor`、紙の色は `backgroundColor`、塗りは常にベタ |
 | ブロック矢印 | `headRatio`（矢じりの長さ ÷ 全長、0.1〜0.9、既定 0.35）、`shaftRatio`（軸の太さ ÷ 全体の太さ、0.1〜1、既定 0.5）、`double`（両方向、既定 `false`）。箱の中で右向き（＋x）に描き、ほかの向きは `angle`。`rounded` は持つが使わない |
 | ぼかし | `mode`（`blur` なめらか / `mosaic` モザイク）、`strength`（`weak` / `medium` / `strong`）。色・線の項目は持つが使わない。`opacity` は常に 100 |
-| 塗り（画像・ペン・四角・ひし形・楕円・ブロック矢印） | `fills`（下から上）。1つは `{ id, color, rings }`、`rings` は外周と穴、各点は持ち主の回転前の箱に対する比率（−4〜5 を受け付ける） |
+| 塗り（画像・ペン・四角・ひし形・楕円・ブロック矢印・自由図形） | `fills`（下から上）。1つは `{ id, color, rings }`、`rings` は外周と穴、各点は持ち主の回転前の箱に対する比率（−4〜5 を受け付ける） |
 
 - `seed` は rough.js の揺れを決める乱数の種です。同じ値なら何度描いても同じ線になります。
 - 要素は**書き換えず、新しいオブジェクトに置き換えます**。描画キャッシュ（`WeakMap`）はこの前提で動きます。
@@ -213,7 +214,7 @@ flowchart TD
 #### つながり（接続線）
 
 - つながりは**線・矢印の側だけ**が持ちます（`startBinding` / `endBinding`）。図形の側には何も持たないので、複製・削除・undo で2か所をそろえる必要がありません。「この図形につながる矢印」はその都度全体から探します。
-- つなげる相手は四角・ひし形・楕円・ブロック矢印（箱の縁）・画像・付箋です（`isBindable`）。両端が同じ図形につながることはありません。
+- つなげる相手は四角・ひし形・楕円・ブロック矢印と自由図形（箱の縁）・画像・付箋です（`isBindable`）。両端が同じ図形につながることはありません。
 - `src/core/bindings.ts`（DOM なし）の関数：
   - `bindableAt(elements, point, tolerance)`：その点が縁から `tolerance` 以内（内側・外側とも）にある図形のうち、いちばん小さいもの（大きな枠の中の機器につながるように）。短い辺が `SMALL_TARGET`（160）以下の小さな図形は、内側のどこでも対象にする。スクリーンショットや大きな枠は縁の近くだけなので、中を指す注釈の矢印がつながらない。エディタは `BIND_TOLERANCE / zoom` を渡し、Alt を押しているときは何も返さない。
   - `edgePoint(target, toward, gap)`：`toward` から図形の中心へ向かう線と輪郭（回転を考える）の交点を、`BIND_GAP` だけ外へ。`toward` が図形の内側なら `null`（その端は動かさない）。
@@ -360,7 +361,16 @@ sequenceDiagram
 - 描く：図形ボタンでブロック矢印を選び、押す〜離すは `draw` 操作。`createBlockArrow(x, y, currentStyle, currentBlockArrowStyle)` から始め、動かすたびに `blockArrowFromDrag` で、ドラッグの縦横の大きいほうを長さ・向きにし、もう一方を太さにして、箱の中心をドラッグの中心に、角度を向きにする（尾が押した所、先が離した所）。離したときに `blockArrowIsClick`（3 画面 px 未満が縦横とも）なら何も足さない。
 - 黄色い操作点：ブロック矢印を1つだけ選ぶと（`editor.selectedBlockArrow()`）、`drawScene` の `shapeHandles` に `blockArrowHandlesAt(el, zoom)` を渡して描く。矢じりの操作点は軸の上の縁と（先の）矢じりの付け根の角、軸の操作点は軸の上の縁の真ん中。どちらも枠から 16 画面 px 内側に収める（`HANDLE_INSET`）ので、枠の8つの操作点・回転の操作点と重ならない。押した所が操作点から 7 画面 px 以内（`pickBlockArrowHandle`、矢じりの方が先）なら、枠の操作点より先に `adjust` 操作になる。ドラッグの量を要素の向きに戻し（`dragBlockArrowHandle`）、矢じりは長さ方向、軸は太さ方向の動きで比率を変えて範囲に収める（両方向の矢じりは 0.5 まで）。離したときに変わっていれば `commit` で1手。
 - パネル：四角と同じ項目から「角」を除き、「向き」（`double`）を足す（`STYLE_SECTIONS.blockArrow`）。向きの変更は `currentBlockArrowStyle` に入り、選んだ要素ではブロック矢印だけが受け取る（`applyStyleTo`）。スタイルのコピーでも向きはブロック矢印だけに付く。
-- 図形ボタン：ツールバーの `#shape-button` は `state.lastShape` の絵（4つの `svg[data-shape]` のうち1つ）と名前・キーを出し、図形のツールのとき押された表示になる（`panel.ts` の `updateUi`）。押すと `setTool(lastShape)`。`#shape-menu-button`（▾）・ボタンの右クリック・長押しで `shapeMenu.ts` が一覧を開く（右クリックメニューと同じ `createContextMenu`。項目にボタンの絵の複製を付ける）。R・D・O（2・3・4）は今どおり `setTool` を呼び、`setTool` が図形のときに `lastShape` を変えて設定に保存する。
+- 図形ボタン：ツールバーの `#shape-button` は `state.lastShape` の絵（5つの `svg[data-shape]` のうち1つ）と名前・キーを出し、図形のツールのとき押された表示になる（`panel.ts` の `updateUi`）。押すと `setTool(lastShape)`。`#shape-menu-button`（▾）・ボタンの右クリック・長押しで `shapeMenu.ts` が一覧を開く（右クリックメニューと同じ `createContextMenu`。項目にボタンの絵の複製を付ける）。R・D・O（2・3・4）は今どおり `setTool` を呼び、`setTool` が図形のときに `lastShape` を変えて設定に保存する。
+
+### 5.6.1 自由図形
+
+- データ：`freeshape` 要素はペンと同じ `points`（`x`・`y` からの相対、最初の点が [0, 0]）を持ち、閉じていることは型で表す（最後の点は最初の点に戻さない）。`hasPoints` に入るので、箱（`bounds`）・大きさの変更（`fitToBox`）・回転後の箱はペンと同じ。読み込み（`parse`）は壊れた点を外し、最初の点と同じ最後の点を外し（`withoutClosingRepeats`）、3点未満なら捨てる。
+- 描く：図形ボタンの一覧で選び、押す〜離すは `draw` 操作。`createElement('freeshape', …, currentStyle)` に動かすたびに `addPoint`。描いている間は `editor.ts` が `freeshapeStroke` で開いたペンの線として見せる。離したときに `finishFreeshape(el, zoom)`（`src/core/freeshape.ts`）が、縦横とも 3 画面 px 未満なら `click`（何もしない）、終点が始点から `CLOSE_DISTANCE`（20 画面 px）より遠ければ `open`（何も作らずトースト「描き始めの近くで離すと図形になります」）、そうでなければ閉じた図形を返す（始点と同じ終点は外し、3点未満なら `click`）。距離は図の単位 × ズームで比べるので、ズームによらず画面での見た目の距離で決まる。図形なので鍵が無ければ選択ツールに戻る（`returnsToSelection`）。
+- 描画（`render.ts` の `drawFreeshape`）：輪郭は `smoothPoints`（ペン・蛍光ペンと共通の、点の中点を通る2次曲線。閉じた形では最後と最初の点の間も同じように通る）の `Path2D`（要素ごとにキャッシュ）。背景はベタなら輪郭を偶奇規則で塗り、斜線・網掛けは rough.js の `polygon`（線なし、図形の粗さ）を輪郭で `clip` して描くので、へこんだ形・自分と交差する形でも外に出ない。そのあと輪郭をペンの線（太さ ×1.5、丸い端、点線・破線）で描く。回転は `drawElement` の変換で線と背景が一緒に回る。塗りつぶしの探す絵（`plain`）では背景を描かず、輪郭を実線で描く。
+- 当たり判定：背景があれば点の多角形の内側（`insidePolygon`、偶奇規則）、無ければ輪郭（最後の点から最初の点への辺も）の近く。消しゴム（`eraserHits`）は背景があっても輪郭の近くだけ。
+- 接続線・塗り：`isBindable`（箱で `gauge`・面積を計算。短い辺 160 以下は内側どこでも、大きいものは縁の近く）と `canHoldFills`（`chooseOwner` は回転後の箱で選ぶ）に入る。中にある図形とは無関係で、一緒には動かない。
+- パネル：四角と同じ項目から「角」を除く（`STYLE_SECTIONS.freeshape`）。次のスタイルは `currentStyle`。
 
 ### 5.7 ファイル操作（IPC）
 
@@ -433,7 +443,7 @@ sequenceDiagram
 
 ### 5.12 塗りつぶし
 
-- データ：塗りは持ち主（画像・ペン・四角・ひし形・楕円・ブロック矢印）の `fills` に入る。形は持ち主の回転前の箱（`bounds`）に対する比率なので、移動・大きさ・回転・複製・貼り付け・undo・保存で追従の処理は要らない（要素ごと置き換わるだけ）。持ち主を消すと塗りも消える。読み込み（`parse` の `fillsField`）は色・点の数・比率（−4〜5）を検査し、壊れた塗りは丸ごと捨てる。
+- データ：塗りは持ち主（画像・ペン・四角・ひし形・楕円・ブロック矢印・自由図形）の `fills` に入る。形は持ち主の回転前の箱（`bounds`）に対する比率なので、移動・大きさ・回転・複製・貼り付け・undo・保存で追従の処理は要らない（要素ごと置き換わるだけ）。持ち主を消すと塗りも消える。読み込み（`parse` の `fillsField`）は色・点の数・比率（−4〜5）を検査し、壊れた塗りは丸ごと捨てる。
 - ツール：`tool === 'fill'`。ツールバーのボタンは無く、「…」メニューとキー G で選ぶ。カーソルは `FILL_CURSOR`（バケツ）。`pointer.ts` は押したら `editor.fillClick(e)` を呼んで終わる（ドラッグの操作は無い）。塗った・塗り直した・消した後は `returnsToSelection('fill', 鍵)` で選択ツールに戻るか決める。
 - クリック（`editor/fill.ts`）：
   1. 見えている範囲（`visibleSize`、ドロワーの左）の持ち主を `ownersInView` で集める（塗りが箱の外に出ていても入る）。上のものから `fillAt` で点の下の塗りを探し、あれば今の色に塗り直す（同じ色なら何もしない）か、Shift なら消す。

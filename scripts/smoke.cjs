@@ -1637,7 +1637,7 @@ app.whenReady().then(async () => {
     await key('v');
     await clickAt(...await centre('#shape-menu-button'));
     const items = await js(`[...document.querySelectorAll('#shape-menu [data-item]')].map((b) => [b.dataset.item, !!b.querySelector('svg'), b.textContent])`);
-    check('the ▾ opens the list of the four shapes, each with its picture', await listOpen() && items.map((i) => i[0]).join() === 'rectangle,diamond,ellipse,blockArrow' && items.every((i) => i[1]) && items[3][2].includes('ブロック矢印'), JSON.stringify(items));
+    check('the ▾ opens the list of the five shapes, each with its picture', await listOpen() && items.map((i) => i[0]).join() === 'rectangle,diamond,ellipse,blockArrow,freeshape' && items.every((i) => i[1]) && items[3][2].includes('ブロック矢印') && items[4][2].includes('自由図形'), JSON.stringify(items));
     check('the list opens below the shapes button', await js(`(() => { const m = document.getElementById('shape-menu').getBoundingClientRect(), b = document.getElementById('shape-button').getBoundingClientRect(); return m.top >= b.bottom && m.left <= b.right; })()`));
     await click('#shape-menu [data-item=blockArrow]'); await sleep(300);
     check('picking the block arrow makes it the tool and the button\'s shape, and saves it', !(await listOpen()) && JSON.stringify(await S()) === '{"tool":"blockArrow","lastShape":"blockArrow"}' && await icon() === 'blockArrow' && prefsFile().lastShape === 'blockArrow');
@@ -2862,6 +2862,219 @@ app.whenReady().then(async () => {
     }
 
     await key('Escape');
+  }
+
+  // ---- freeshape ----
+  {
+    const fresh = async () => {
+      msgResponse = 1;
+      wc.send('menu', 'new'); await sleep(400); await key('Escape');
+      await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+      if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
+    };
+    const bmp = (img) => (img && !img.isEmpty() ? { w: img.getSize().width, h: img.getSize().height, b: img.toBitmap() } : null);
+    const at = (m, x, y) => { const i = (Math.round(y) * m.w + Math.round(x)) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
+    const shot = async () => { await sleep(150); return bmp(await wc.capturePage()); };
+    const get = async (id) => (await els()).find((e) => e.id === id);
+    const S = () => js(`(() => { const s = window.__konaiDebug.state; return { tool: s.tool, lastShape: s.lastShape }; })()`);
+    const toastText = () => js(`document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent`);
+    const clearToast = () => js(`document.getElementById('toast').hidden = true`);
+    const pickFreeshape = async () => { await click('#shape-menu-button'); await sleep(200); await click('#shape-menu [data-item=freeshape]'); await sleep(200); };
+    /** The corners joined by points at most `step` apart, as a hand would trace them. */
+    const trace = (vs, step = 8) => {
+      const out = [vs[0]];
+      for (let i = 1; i < vs.length; i++) {
+        const [ax, ay] = vs[i - 1], [bx, by] = vs[i];
+        const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step));
+        for (let k = 1; k <= n; k++) out.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n]);
+      }
+      return out;
+    };
+    /** A U, its notch (x 480..560, y 250..420) outside it, moved by dx, dy; let go 12 pixels below the start. */
+    const cupAt = (dx = 0, dy = 0) => trace([[400, 250], [480, 250], [480, 420], [560, 420], [560, 250], [640, 250], [640, 520], [400, 520], [400, 262]].map(([x, y]) => [x + dx, y + dy]));
+    /** Pixels in the box (step 1) that are the light pink of the hatching, faded or not, and not white. */
+    const pinkIn = (m, x0, y0, x1, y1, k = 1) => {
+      let n = 0;
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const [r, g, b] = at(m, x * k, y * k); if (r >= 235 && r - g >= 15 && g >= 180 && Math.abs(g - b) <= 12) n++; }
+      return n;
+    };
+    const blueish = ([r, , b]) => b - r >= 80;
+    const PINK = '#ffc9c9';
+
+    await fresh();
+    // Picked from the shapes list: the tool and the button's shape, with a picture of its own.
+    await click('#shape-menu-button'); await sleep(200);
+    const item = await js(`(() => { const b = document.querySelector('#shape-menu [data-item=freeshape]'); const own = document.querySelector('#shape-button svg[data-shape=freeshape]'); return !!b && !!b.querySelector('svg') && !!own && b.textContent.includes('自由図形'); })()`);
+    await click('#shape-menu [data-item=freeshape]'); await sleep(300);
+    const shownIcon = await js(`[...document.querySelectorAll('#shape-button svg[data-shape]')].filter((v) => getComputedStyle(v).display !== 'none').map((v) => v.dataset.shape).join()`);
+    check('freeshape: picked from the shapes list (自由図形, its own picture) it is the tool and the button\'s shape, saved', item && JSON.stringify(await S()) === '{"tool":"freeshape","lastShape":"freeshape"}' && shownIcon === 'freeshape' && prefsFile().lastShape === 'freeshape', `${item} ${shownIcon} ${JSON.stringify(await S())}`);
+    const rows = (await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`)).split(',').filter((r) => r !== 'fillStyle').join();
+    check('freeshape: the panel has a rectangle\'s rows without 角', rows === 'strokeColor,backgroundColor,strokeWidth,strokeStyle,roughness,opacity', rows);
+    await click('[data-prop="strokeColor"][data-palette~="shape"] [data-value="#1e1e1e"]');
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#ffc9c9"]');
+    await click('[data-prop="fillStyle"] [data-value="hachure"]');
+    await click('[data-prop="strokeWidth"][data-palette~="shape"] [data-value="2"]');
+    check('freeshape: its style is the shapes\' next style', await js(`(() => { const c = window.__konaiDebug.state.currentStyle; return c.backgroundColor === '#ffc9c9' && c.fillStyle === 'hachure'; })()`));
+
+    // A drag under 3 pixels makes nothing and says nothing; let go far from the start, nothing and a toast.
+    const n0 = (await els()).length;
+    await clearToast();
+    await drag([[300, 300], [301, 301], [302, 300]]);
+    check('freeshape: a drag under 3 pixels makes nothing and says nothing', (await els()).length === n0 && await toastText() === '' && (await S()).tool === 'freeshape');
+    await drag(trace([[400, 250], [640, 250], [640, 520], [400, 520]]));
+    check('freeshape: let go far from the start, nothing is made and a toast says why', (await els()).length === n0 && await toastText() === '描き始めの近くで離すと図形になります' && (await S()).tool === 'freeshape', await toastText());
+    await clearToast();
+
+    // Closed: a dented U, hatched inside only.
+    await drag(cupAt());
+    const F = (await els()).at(-1);
+    check('freeshape: let go near the start, a closed freeshape is made, selected, and the tool hands back', (await els()).length === n0 + 1 && F.type === 'freeshape' && F.points.length > 20 && F.backgroundColor === PINK && F.fillStyle === 'hachure' && (await S()).tool === 'selection' && JSON.stringify(await selIds()) === JSON.stringify([F.id]) && await toastText() === '', JSON.stringify([F.type, (await S()).tool]));
+    await key('Escape');
+    {
+      const m = await shot();
+      const inside = pinkIn(m, 412, 265, 468, 505) + pinkIn(m, 572, 265, 628, 505);
+      const notch = pinkIn(m, 492, 262, 548, 405);
+      const outside = pinkIn(m, 655, 250, 760, 520) + pinkIn(m, 400, 535, 640, 580) + pinkIn(m, 300, 250, 385, 520);
+      check('freeshape: the hatching is drawn inside the outline only, not in its dent nor outside', inside > 200 && notch === 0 && outside === 0, JSON.stringify({ inside, notch, outside }));
+      check('freeshape: its outline is drawn as a dark pen line, the side back to the start too', at(m, 640, 400).every((v) => v < 120) && at(m, 400, 400).every((v) => v < 120), JSON.stringify([at(m, 640, 400), at(m, 400, 400)]));
+    }
+    // A click inside selects it when it has a background; not in the dent.
+    await clickAt(440, 400);
+    const pickedInside = JSON.stringify(await selIds()) === JSON.stringify([F.id]);
+    await key('Escape');
+    await clickAt(520, 330);
+    check('freeshape: with a background a click inside selects it, a click in its dent does not', pickedInside && (await selIds()).length === 0);
+
+    // A see-through one: inside picks nothing, its outline picks it.
+    await pickFreeshape();
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="transparent"]');
+    await drag(trace([[850, 560], [1050, 560], [1050, 700], [850, 700], [850, 572]]));
+    const T = (await els()).at(-1);
+    await key('Escape');
+    await clickAt(950, 630);
+    const clearInside = (await selIds()).length === 0;
+    await clickAt(950, 561);
+    check('freeshape: see-through, a click inside picks nothing and one on its outline picks it', T.type === 'freeshape' && T.backgroundColor === 'transparent' && clearInside && JSON.stringify(await selIds()) === JSON.stringify([T.id]));
+    await key('Escape');
+
+    // A rectangle inside it moves alone; the freeshape moves alone too.
+    await key('r');
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#ffc9c9"]');
+    await drag([[415, 440], [440, 470], [465, 500]]);
+    const Rc = (await els()).at(-1);
+    await drag([[440, 470], [440, 450], [440, 430]]);
+    const r1 = await get(Rc.id), f1 = await get(F.id);
+    check('freeshape: moving a rectangle inside it leaves the freeshape where it is', Rc.type === 'rectangle' && r1.y === Rc.y - 40 && JSON.stringify(f1) === JSON.stringify(F), JSON.stringify([r1.y - Rc.y]));
+    await drag([[600, 480], [600, 500], [600, 520]]);
+    const r2 = await get(Rc.id), f2 = await get(F.id);
+    check('freeshape: moving the freeshape leaves the rectangle inside it where it is', f2.y === F.y + 40 && f2.x === F.x && JSON.stringify(f2.points) === JSON.stringify(F.points) && JSON.stringify(r2) === JSON.stringify(r1) && JSON.stringify(await selIds()) === JSON.stringify([F.id]), JSON.stringify([f2.y - F.y]));
+    await key('Escape');
+
+    // An arrow drawn onto it connects to its box and follows it.
+    await key('a'); await drag([[820, 420], [740, 420], [645, 420]]);
+    let K = (await els()).at(-1);
+    const tipOf = (k) => [k.x + k.points.at(-1)[0], k.y + k.points.at(-1)[1]];
+    const boxOf = (e) => { const xs = e.points.map((p) => e.x + p[0]), ys = e.points.map((p) => e.y + p[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; };
+    const onRight = (e, p) => { const b = boxOf(e); return Math.abs(p[0] - (b.x1 + 4)) <= 1 && p[1] >= b.y0 && p[1] <= b.y1; };
+    check('freeshape: an arrow drawn onto it connects at its box', K.type === 'arrow' && K.endBinding?.elementId === F.id && onRight(await get(F.id), tipOf(K)), JSON.stringify([K.endBinding, tipOf(K)]));
+    await key('Escape');
+    await drag([[520, 530], [520, 500], [520, 470]]);
+    const f3 = await get(F.id);
+    K = await get(K.id);
+    check('freeshape: moving it brings the connected arrow along', f3.y === F.y - 20 && K.endBinding?.elementId === F.id && onRight(f3, tipOf(K)), JSON.stringify([f3.y - F.y, tipOf(K)]));
+    await key('Escape');
+
+    // The fill tool fills its inside (the hatching does not cut it up) and the fill follows it.
+    await key('g');
+    await click('[data-palette~="fill"] [data-value="#4dabf7"]');
+    await clearToast();
+    await mouse('mouseMove', 600, 470);
+    mouse('mouseDown', 600, 470); mouse('mouseUp', 600, 470); await sleep(400);
+    const f4 = await get(F.id);
+    const rb = f4.fills?.[0] && (() => { const r = f4.fills[0].rings[0]; const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; })();
+    check('freeshape: the fill tool fills its whole inside, held by the freeshape', await toastText() === '' && f4.fills?.length === 1 && f4.fills[0].color === '#4dabf7' && !!rb && rb.x0 < 0.05 && rb.x1 > 0.95 && rb.y0 < 0.05 && rb.y1 > 0.95 && !((await get(Rc.id)).fills ?? []).length, `${await toastText()} ${JSON.stringify(rb)}`);
+    const fillsBefore = JSON.stringify(f4.fills);
+    await drag([[600, 470], [600, 450], [600, 430]]);
+    await key('Escape');
+    {
+      const f5 = await get(F.id);
+      const m = await shot();
+      check('freeshape: the fill moves with it', f5.y === f4.y - 40 && JSON.stringify(f5.fills) === fillsBefore && blueish(at(m, 600, 430)) && blueish(at(m, 440, 300)) && !blueish(at(m, 600, 495)), JSON.stringify([at(m, 600, 430), at(m, 600, 495)]));
+    }
+
+    // At 200%, closing is measured on screen: 14 screen pixels closes, 30 does not.
+    await fresh();
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 2, scrollX: 0, scrollY: 0 }; })()`);
+    await pickFreeshape(); await clearToast();
+    await drag(trace([[300, 300], [500, 300], [500, 450], [300, 450], [300, 314]]));
+    const zoomClosed = (await els()).length === 1;
+    await pickFreeshape(); await clearToast();
+    await drag(trace([[700, 300], [900, 300], [900, 450], [700, 450], [700, 330]]));
+    check('freeshape: at 200% the start is near by screen pixels (14 closes, 30 does not)', zoomClosed && (await els()).length === 1 && await toastText() === '描き始めの近くで離すと図形になります');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+
+    // PNG export: hatched inside, the dent and the outside plain.
+    await fresh();
+    await pickFreeshape();
+    await drag(cupAt());
+    const P = (await els()).at(-1);
+    await key('Escape');
+    {
+      const pngPath = path.join(profile, 'freeshape.png');
+      nextSave = { canceled: false, filePath: pngPath };
+      wc.send('menu', 'exportPng');
+      for (let i = 0; i < 100 && !fs.existsSync(pngPath); i++) await sleep(50);
+      await sleep(200);
+      const img = fs.existsSync(pngPath) ? bmp(nativeImage.createFromPath(pngPath)) : null;
+      const b = boxOf(P);
+      // The export is at 2x with 10 units of padding round the drawing's box.
+      const ex = (x0, y0, x1, y1) => (img ? pinkIn(img, x0 - b.x0 + 10, y0 - b.y0 + 10, x1 - b.x0 + 10, y1 - b.y0 + 10, 2) : -1);
+      const inside = ex(412, 265, 468, 505), notch = ex(492, 262, 548, 405);
+      check('freeshape: the PNG export hatches its inside only', !!img && inside > 200 && notch === 0, JSON.stringify({ inside, notch }));
+    }
+
+    // Saved and opened again, it is the same.
+    {
+      const p = path.join(profile, 'freeshape.konai');
+      nextSave = { canceled: false, filePath: p };
+      wc.send('menu', 'saveAs');
+      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
+      await sleep(300);
+      wc.send('menu', 'new'); await sleep(400);
+      nextOpen = { canceled: false, filePaths: [p] };
+      wc.send('menu', 'open'); await sleep(800);
+      const back = await get(P.id);
+      check('freeshape: saved and opened again, it is the same', !!back && JSON.stringify(back) === JSON.stringify(P) && JSON.parse(fs.readFileSync(p, 'utf8')).elements.some((e) => e.type === 'freeshape'));
+    }
+
+    // With the lock on, the tool stays picked after each freeshape.
+    await fresh();
+    await key('q');
+    await pickFreeshape();
+    await drag(cupAt(-150, 0));
+    await drag(cupAt(300, 0));
+    const locked = await els();
+    check('freeshape: with the lock on the tool stays picked after each freeshape', locked.length === 2 && locked.every((e) => e.type === 'freeshape') && (await S()).tool === 'freeshape', JSON.stringify([locked.length, (await S()).tool]));
+    await key('q');
+    await key('Escape');
+
+    // Drawn round a rectangle with a solid background, it goes below the rectangle, which stays seen.
+    await fresh();
+    await key('r');
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#a5d8ff"]');
+    await click('[data-prop="fillStyle"] [data-value="solid"]');
+    await drag([[480, 330], [520, 370], [560, 410]]);
+    const Rin = (await els()).at(-1);
+    await pickFreeshape();
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#ffc9c9"]');
+    await click('[data-prop="fillStyle"] [data-value="solid"]');
+    await drag(trace([[400, 250], [640, 250], [640, 520], [400, 520], [400, 262]]));
+    await key('Escape');
+    {
+      const order = (await els()).map((e) => e.type).join();
+      const m = await shot();
+      check('freeshape: drawn round a rectangle it goes below it, and the rectangle stays seen', Rin.type === 'rectangle' && order === 'freeshape,rectangle' && blueish(at(m, 520, 370)) && !blueish(at(m, 450, 470)), JSON.stringify([order, at(m, 520, 370), at(m, 450, 470)]));
+    }
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.

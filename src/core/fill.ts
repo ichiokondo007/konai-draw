@@ -1,13 +1,13 @@
 // Bucket fills: finding the region under a click in a picture of the canvas, turning it into rings, keeping
 // them as ratios of the owner's box, choosing the owner, and reading fills from files. Pure, no DOM.
 //
-// A fill lives in its owner (`fills` on an image, pen stroke, rectangle, diamond, ellipse or block arrow), its
+// A fill lives in its owner (`fills` on an image, pen stroke, rectangle, diamond, ellipse, block arrow or freeshape), its
 // points as ratios of the owner's unturned box, so it moves, resizes, turns, copies and undoes with the owner.
 import { bounds, randomId } from './elements.ts';
 import { normalizeHex } from './color.ts';
 import { insidePolygon } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
-import type { BlockArrowElement, Box, DrawElement, Fill, FreedrawElement, ImageElement, Point, ShapeElement, View } from './types.ts';
+import type { BlockArrowElement, Box, DrawElement, Fill, FreedrawElement, FreeshapeElement, ImageElement, Point, ShapeElement, View } from './types.ts';
 
 /** The style panel's tolerances (small, medium, large), out of 255 per channel. */
 export const FILL_TOLERANCES: readonly number[] = Object.freeze([16, 32, 64]);
@@ -56,10 +56,10 @@ export function readFillToolStyle(raw: unknown, fallback: Readonly<FillToolStyle
 }
 
 /** What can hold fills. */
-export type FillOwner = ShapeElement | BlockArrowElement | FreedrawElement | ImageElement;
+export type FillOwner = ShapeElement | BlockArrowElement | FreeshapeElement | FreedrawElement | ImageElement;
 
 export function canHoldFills(el: DrawElement): el is FillOwner {
-  return el.type === 'image' || el.type === 'freedraw' || el.type === 'rectangle' || el.type === 'diamond' || el.type === 'ellipse' || el.type === 'blockArrow';
+  return el.type === 'image' || el.type === 'freedraw' || el.type === 'rectangle' || el.type === 'diamond' || el.type === 'ellipse' || el.type === 'blockArrow' || el.type === 'freeshape';
 }
 
 // ---- the region under a click ----

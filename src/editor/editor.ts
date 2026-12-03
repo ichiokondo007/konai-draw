@@ -15,6 +15,7 @@ import { DEFAULT_FILL_STYLE } from '../core/fill.ts';
 import type { FillToolStyle } from '../core/fill.ts';
 import { DEFAULT_BLOCK_ARROW_STYLE, blockArrowHandlesAt } from '../core/blockArrow.ts';
 import type { BlockArrowHandle, BlockArrowStyle } from '../core/blockArrow.ts';
+import { freeshapeStroke } from '../core/freeshape.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
 import { createHistory } from '../core/history.ts';
 import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd } from '../core/bindings.ts';
@@ -264,6 +265,12 @@ export function drawnElement({ el, start, candidate, straight }: Extract<Action,
   return el;
 }
 
+/** The element being drawn as it is shown: a freeshape is still an open pen line (it closes when let go). */
+function shownWhileDrawn(action: Extract<Action, { mode: 'draw' }>): DrawElement {
+  const el = drawnElement(action);
+  return el.type === 'freeshape' ? freeshapeStroke(el) : el;
+}
+
 /** Stands in for an operation until the module that owns it is installed. */
 const notInstalled = (name: string) => (): never => {
   throw new Error(`editor: ${name} is not installed`);
@@ -351,7 +358,7 @@ export function createEditor(): Editor {
     const sel = selected();
     const { action, editing } = editor;
     // A line being drawn is shown with its ends already on the shapes they will bind to.
-    const drawing = action?.mode === 'draw' ? updateBoundArrows([...state.elements, drawnElement(action)]) : state.elements;
+    const drawing = action?.mode === 'draw' ? updateBoundArrows([...state.elements, shownWhileDrawn(action)]) : state.elements;
     const line = editing ? null : selectedLine();
     const blockArrow = editing ? null : selectedBlockArrow();
     const candidate = bindCandidate();

@@ -36,6 +36,7 @@ const SHAPE_NAMES: Readonly<Record<ShapeTool, { name: string; keys: string; numb
   diamond: { name: 'ひし形', keys: 'D または 3', number: '3' },
   ellipse: { name: '楕円', keys: 'O または 4', number: '4' },
   blockArrow: { name: 'ブロック矢印', keys: '', number: '' },
+  freeshape: { name: '自由図形', keys: '', number: '' },
 };
 
 /** The paper colours by name (two are shape colours too, named differently there). */

@@ -13,9 +13,13 @@ import { blurIsClick, createBlur } from '../core/blur.ts';
 import { createHighlight, highlightIsClick } from '../core/highlight.ts';
 import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrowHandle, pickBlockArrowHandle } from '../core/blockArrow.ts';
 import type { BlockArrowHandle } from '../core/blockArrow.ts';
+import { finishFreeshape, placeEnclosure } from '../core/freeshape.ts';
 import type { DrawElement, NoteElement, Point } from '../core/types.ts';
 import { $, drawnElement } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
+
+/** Said when a freeshape is let go away from where it began. */
+const NOT_CLOSED = '描き始めの近くで離すと図形になります';
 
 export function installPointer(editor: Editor): void {
   const { state, canvas } = editor;
@@ -207,7 +211,7 @@ export function installPointer(editor: Editor): void {
         break;
       case 'draw':
         // A block arrow points the way it is dragged (see blockArrowFromDrag).
-        if (action.el.type === 'freedraw') action.el = addPoint(action.el, x, y);
+        if (action.el.type === 'freedraw' || action.el.type === 'freeshape') action.el = addPoint(action.el, x, y);
         else if (action.el.type === 'highlight') {
           // The whole trail is kept; Shift (as it is now) only says how it is shown and, when let go, made.
           action.el = addPoint(action.el, x, y);
@@ -317,6 +321,18 @@ export function installPointer(editor: Editor): void {
           // Recorded when its text is put in (see text.ts), so placing and typing is one undo step.
           // Started after this click has finished, so the click does not take the focus back.
           setTimeout(() => editor.startEditing(noteTarget(note, true)));
+        } else if (done.el.type === 'freeshape') {
+          // Closed when let go near its start; let go elsewhere, nothing is made and the toast says how.
+          const end = finishFreeshape(done.el, state.view.zoom);
+          if (end.kind === 'open') editor.toast(NOT_CLOSED);
+          if (end.kind !== 'shape') break;
+          editor.setElements(placeEnclosure(state.elements, end.el));
+          if (returnsToSelection('freeshape', state.toolLocked)) {
+            state.tool = 'selection';
+            canvas.style.cursor = 'default';
+            editor.select([end.el.id]);
+          }
+          editor.commit();
         } else {
           // Alt held when letting go: the new line connects to nothing. Shift held then (or last seen, with no
           // event): a highlight is straight.
