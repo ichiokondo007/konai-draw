@@ -17,6 +17,7 @@ const LABELS: Readonly<Record<ShapeTool, { label: string; keys: string }>> = {
   ellipse: { label: '楕円', keys: 'O' },
   blockArrow: { label: 'ブロック矢印', keys: '' },
   freeshape: { label: '自由図形', keys: '' },
+  brace: { label: '括弧', keys: '' },
 };
 
 export function installShapeMenu(editor: Editor): void {

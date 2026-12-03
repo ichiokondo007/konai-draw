@@ -140,6 +140,7 @@ flowchart LR
 | コア | `src/core/fill.ts` | `out/app.js` に含む | 塗りつぶし（塗り広げ `floodRegion`、輪郭 `traceRings`、比率への変換と戻し `toRatio`／`fromRatio`／`fillRatios`、持ち主の選び方 `chooseOwner`、点の下の塗り `fillAt`、塗りの追加・塗り直し・削除、塗りを含む箱 `drawnBounds`、見えている持ち主 `ownersInView`、ファイルの検査 `readFills`、5色と許容差、次のスタイルの検査 `readFillToolStyle`） |
 | コア | `src/core/blockArrow.ts` | `out/app.js` に含む | ブロック矢印（作成、輪郭の頂点、ドラッグからの箱と角度、クリック判定、黄色い操作点の位置とドラッグからの比率、読み込みと次の向きの検査） |
 | コア | `src/core/freeshape.ts` | `out/app.js` に含む | 自由図形（離したときの判定：クリック・閉じない・閉じた図形、始点と同じ終点を外す、描いている間のペンの線としての見せ方、Shift のまっすぐな辺 `stepFreeshape`、囲んだ要素の下に入れる `placeEnclosure`） |
+| コア | `src/core/brace.ts` | `out/app.js` に含む | 括弧（作成 `createBrace`、向きの検査 `readBraceStyle`、箱いっぱいの形 `bracePath`（rough.js 用の SVG パス）と `braceOutline`（クリック・消しゴム用の折れ線）） |
 | コア | `src/core/freeshapeForm.ts` | `out/app.js` に含む | 自由図形の形（直線 `straighten`・直交 `orthogonalize`・楕円 `fitEllipse`・作り直し `reform`、丸い角と楕円の輪郭 `freeshapePath`、次の形の検査 `readFreeshapeStyle`、知らせ `formToast`） |
 | コア | `src/core/tools.ts` | `out/app.js` に含む | ツールの一覧、図形ボタンの図形（`SHAPE_TOOLS`）、鍵、直前の図形の検査 `readLastShape` |
 | コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧と CSS のフォント指定 |
@@ -194,7 +195,7 @@ flowchart TD
 
 ### 4.1 要素
 
-要素の型は `rectangle`、`diamond`、`ellipse`、`blockArrow`（ブロック矢印）、`freeshape`（自由図形）、`line`、`arrow`、`freedraw`、`highlight`（蛍光ペン）、`text`、`image`、`note`（付箋）、`blur`（ぼかし）の13種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
+要素の型は `rectangle`、`diamond`、`ellipse`、`blockArrow`（ブロック矢印）、`freeshape`（自由図形）、`line`、`arrow`、`freedraw`、`highlight`（蛍光ペン）、`text`、`image`、`note`（付箋）、`blur`（ぼかし）、`brace`（括弧）の14種類です。`src/core/types.ts` で `type` を見分けの印にした共用体（`DrawElement`）として定義し、文字だけが `text` などを、画像だけが `fileId` を持つことをコンパイラが確かめます。
 
 | 区分 | 主なフィールド |
 |---|---|
@@ -375,6 +376,12 @@ sequenceDiagram
 - Shift：描いている間、`stepFreeshape`（`freeshape.ts`）が Shift の押された点（アンカー、`draw` 操作の `anchor`）から今の点までをまっすぐな辺にする（アンカーより後の点を捨てて今の点を置く）。離すとその辺が決まり、続きは手描き。
 - 重なり順：描いた自由図形は `placeEnclosure` で、回転後の箱が自分の箱に収まる要素のうちいちばん下のものの直下に入る（背景で中のアイコンを隠さない）。何も囲まなければ一番上。
 - 形（`src/core/freeshapeForm.ts`）：要素は `form`（`hand`・`straight`・`orthogonal`）と、`hand` 以外のとき手描きの元の点 `handPoints` を持ち、`points` は見えている形。`reform(el, form)` が元の点から作り直す。直線は閉じた輪郭の RDP（`simplifyClosed`、許容値は対角線の 3.5%・3〜15、始点を過ぎた描き終わりは先に切る）。直交はその角で辺を分け、斜めの辺だけを半分の許容値で細かく見直し、許容値の 1.5 倍より短いかけらと、両隣の辺が 1.5 倍以上長い斜めの辺（丸い角）は辺にせず、±20° 以内の辺を水平・垂直の続きにまとめ、各辺の位置を元の点（両端 15% を除く）の平均で決めて交点を頂点にする。4辺未満・長さ 0 の辺・自己交差・面積の大きな変化は失敗で、直交の失敗は直線に、直線の失敗は手描きに戻る（`formToast` の知らせ）。楕円（`fitEllipse`）は線の長さで重みづけした重心と分散の主軸、主軸の座標系での `p·u² + q·v² = 1` の最小二乗で当てはめ、正規化した半径の誤差が平均 0.06・最大 0.2 を超えれば失敗（形は変えない）。短軸÷長軸 0.9 以上は真円、水平・垂直から 10° 以内は傾きなしにして 64 点にする。直線・直交は `roundCorners` で角を丸める（四角と同じく隣の辺の短いほうの 25%、最大 32）。楕円・丸い角は `freeshapePath` の SVG パスを rough.js の `path` で描く。`rounded` は自由図形では使わない（既存の図形の多くが `true` を持つため）。回転した図形は箱の中心が動く分だけ戻し、見た目の位置を保つ。パネル・スタイルの貼り付け（`applyStyleTo`）・離したとき（次の形が手描き以外）に効く。`fitToBox` は `handPoints` も同じに伸ばす。描画は手描き以外なら rough.js の `polygon`（角を保つ）。
+
+### 5.6.2 括弧と線の色「なし」
+
+- 括弧（`brace`）：図形ボタンの6つ目。押す〜離すは `draw` 操作で、`createBrace(x, y, currentStyle, currentBraceStyle)` を四角と同じ `sizeFromDrag` で大きさにする（逆向きのドラッグも箱に直る）。形は向きに沿った座標（尖りが 0、両端が箱の奥行き）で作ってから箱に置く：両端と中央の尖りを、長さの 1/4 と奥行きの半分の小さいほうの曲がりで背骨（奥行きの半分）につなぐ2次曲線。rough.js の `path`（背景なし）で描く。当たり判定・消しゴムは `braceOutline` の近く（箱の内側は当たらない）。`isBindable` に入り、矢印は箱につながる。塗りの持ち主にはならない。「向き」の行（`direction`）は次の括弧の既定 `currentBraceStyle`（設定に保存）。
+- 線の色「なし」：`STROKE_COLORS` の先頭に `transparent`。パネルは、対象がすべて `canDropStroke`（四角・ひし形・楕円・ブロック矢印・自由図形）のときだけそのボタンを出す。`newElement` は、ほかの種類を「なし」で作ろうとすると既定の線の色にし、`applyStyleTo` とパネルはほかの種類に「なし」を付けない。描画は線を透明で描くだけ。塗りつぶしの探す絵（`plain`）では、線が「なし」の図形も輪郭を濃い色で描く（`probeOptions`、自由図形は `penLine`）。
+- 塗りつぶしツールは、塗った後も選択ツールに戻らない（`HANDS_BACK` に入らない）。
 
 ### 5.7 ファイル操作（IPC）
 

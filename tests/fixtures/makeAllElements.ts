@@ -11,8 +11,9 @@ import { serialize } from '../../src/core/scene.ts';
 import { createNote } from '../../src/core/wrap.ts';
 import { createBlur } from '../../src/core/blur.ts';
 import { createBlockArrow } from '../../src/core/blockArrow.ts';
+import { createBrace } from '../../src/core/brace.ts';
 import { createHighlight } from '../../src/core/highlight.ts';
-import type { AppState, BlockArrowElement, BlurElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import type { AppState, BlockArrowElement, BlurElement, BraceElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -54,6 +55,8 @@ export interface FullElements {
   blur: Required<BlurElement>;
   /** Two heads, turned to point down, not the default head or shaft. */
   blockArrow: Required<BlockArrowElement>;
+  /** Facing up, turned a little, dashed. */
+  brace: Required<BraceElement>;
   /** A thick yellow band behind the first text, drawn after it (multiply keeps the text dark). */
   highlight: Required<HighlightElement>;
   /** A thin, turned, see-through underline in a colour from the colour picker. */
@@ -152,6 +155,10 @@ export function fullElements(): FullElements {
     highlightUnderline: {
       ...createHighlight(160, 358, { strokeColor: '#5c940d', strokeWidth: 8, opacity: 60 }, noRandom),
       id: 'highlight-2', seed: 118, width: 84, height: 0, points: [[0, 0], [84, 0]], angle: 0.05,
+    },
+    brace: {
+      ...createBrace(300, 330, { strokeColor: '#2f9e44', strokeWidth: 2, strokeStyle: 'dashed', roughness: 1, opacity: 90 }, { direction: 'up' }, noRandom),
+      id: 'brace-1', seed: 121, width: 160, height: 30, angle: 0.1,
     },
     freeshape: {
       ...createElement('freeshape', 560, 220, { strokeColor: '#1971c2', backgroundColor: '#a5d8ff', fillStyle: 'cross-hatch', strokeWidth: 2, strokeStyle: 'solid', roughness: 2, rounded: true, opacity: 80 }, noRandom),

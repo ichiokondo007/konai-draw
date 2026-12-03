@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TOOLS, SHAPE_TOOLS, isTool, isShapeTool, returnsToSelection, readToolLocked, readLastShape } from '../src/core/tools.ts';
 
 test('the toolbar picks the hand tool as well as the drawing tools', () => {
-  assert.deepEqual([...TOOLS], ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser', 'fill']);
+  assert.deepEqual([...TOOLS], ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'brace', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser', 'fill']);
   for (const tool of TOOLS) assert.ok(isTool(tool), tool);
   for (const v of ['image', 'lock', '', undefined, null, 1]) assert.ok(!isTool(v), String(v));
 });
@@ -12,8 +12,8 @@ test('without the lock shapes, lines, arrows, texts and notes hand back to the s
   for (const kind of ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'arrow', 'line', 'text', 'note']) assert.equal(returnsToSelection(kind, false), true, kind);
 });
 
-test('a fill hands back to the selection tool unless the tool is locked', () => {
-  assert.equal(returnsToSelection('fill', false), true);
+test('the fill tool stays picked after a fill, locked or not (several places are often filled in a row)', () => {
+  assert.equal(returnsToSelection('fill', false), false);
   assert.equal(returnsToSelection('fill', true), false);
 });
 
@@ -34,8 +34,8 @@ test('the saved lock is on only when the preferences say true', () => {
   }
 });
 
-test('the shapes button holds the three shapes, the block arrow and the freeshape', () => {
-  assert.deepEqual([...SHAPE_TOOLS], ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape']);
+test('the shapes button holds the three shapes, the block arrow, the freeshape and the brace', () => {
+  assert.deepEqual([...SHAPE_TOOLS], ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'brace']);
   for (const tool of SHAPE_TOOLS) assert.ok(isShapeTool(tool) && isTool(tool), tool);
   for (const v of ['arrow', 'selection', 'note', '', undefined, null, 1]) assert.ok(!isShapeTool(v), String(v));
 });

@@ -6,11 +6,12 @@ import { centerOf, frameBox, normalizeAngle, rotatePoint } from './core/rotate.t
 import { cssFont, DEFAULT_FONT } from './core/fonts.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
-import type { BlockArrowElement, BlurElement, Box, DrawElement, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
+import type { BlockArrowElement, BlurElement, Box, BraceElement, DrawElement, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
 import { blurAmount } from './core/blur.ts';
 import { canHoldFills, fromRatio } from './core/fill.ts';
 import type { FillOwner } from './core/fill.ts';
 import { blockArrowPoints } from './core/blockArrow.ts';
+import { bracePath } from './core/brace.ts';
 import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from './core/wrap.ts';
 import type { ImageSource } from './imageStore.ts';
 
@@ -90,6 +91,16 @@ function roughOptions(el: DrawElement): Options {
   return opts;
 }
 
+/**
+ * The fill tool's picture of an outline: no background, solid, and dark even with no line (なし), so the fill
+ * stops at a shape's edge however it is drawn.
+ */
+function probeOptions(el: DrawElement): Options {
+  const o = roughOptions(el);
+  return { ...o, fill: undefined, strokeLineDash: undefined, stroke: el.strokeColor === 'transparent' ? PROBE_EDGE : o.stroke };
+}
+const PROBE_EDGE = '#1e1e1e';
+
 function roundedRectPath(x: number, y: number, w: number, h: number, r: number = Math.min(32, Math.min(w, h) * 0.25)): string {
   return `M ${x + r} ${y} L ${x + w - r} ${y} Q ${x + w} ${y} ${x + w} ${y + r} L ${x + w} ${y + h - r} `
     + `Q ${x + w} ${y + h} ${x + w - r} ${y + h} L ${x + r} ${y + h} Q ${x} ${y + h} ${x} ${y + h - r} `
@@ -110,10 +121,10 @@ function arrowheadLines(el: LinearElement): Segment[] {
   ]);
 }
 
-function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | LinearElement, outlineOnly = false): Drawable[] {
+function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | BraceElement | LinearElement, outlineOnly = false): Drawable[] {
   const g = rc.generator;
   // The fill tool's picture: outlines only, and solid, so a dashed or dotted outline still closes its inside.
-  const o = outlineOnly ? { ...roughOptions(el), fill: undefined, strokeLineDash: undefined } : roughOptions(el);
+  const o = outlineOnly ? probeOptions(el) : roughOptions(el);
   const { x, y, width: w, height: h } = el;
   switch (el.type) {
     case 'rectangle':
@@ -127,6 +138,9 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | 
       const pts = blockArrowPoints(el);
       return pts.length >= 3 ? [g.polygon(pts, o)] : [];
     }
+    case 'brace':
+      // A line only: never a background.
+      return [g.path(bracePath(el), { ...o, fill: undefined })];
     case 'line':
     case 'arrow': {
       const lineOpts = { ...o, fill: undefined };
@@ -186,9 +200,10 @@ function smoothPath(ctx: CanvasRenderingContext2D, el: FreedrawElement | Highlig
   smoothPoints(ctx, scenePoints(el), false);
 }
 
-/** A pen's line: its colour, width, round ends and (unless `solid`) its dashes or dots. */
+/** A pen's line: its colour, width, round ends and (unless `solid`) its dashes or dots. `solid` (the fill tool's
+ * picture) draws a freeshape with no line (なし) dark, so the fill stops at its edge. */
 function penLine(ctx: CanvasRenderingContext2D, el: FreedrawElement | FreeshapeElement, solid: boolean) {
-  ctx.strokeStyle = el.strokeColor;
+  ctx.strokeStyle = solid && el.strokeColor === 'transparent' ? PROBE_EDGE : el.strokeColor;
   ctx.lineWidth = el.strokeWidth * 1.5;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
@@ -219,7 +234,7 @@ function drawFreeshape(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Frees
     const store = plain ? plainCache : cache;
     let drawables = store.get(el);
     if (!drawables) {
-      const o = plain ? { ...roughOptions(el), fill: undefined, strokeLineDash: undefined } : roughOptions(el);
+      const o = plain ? probeOptions(el) : roughOptions(el);
       // An ellipse, or round corners: a path; sharp corners: a polygon.
       const d = freeshapePath(el);
       drawables = [d ? rc.generator.path(d, o) : rc.generator.polygon(scenePoints(el), o)];

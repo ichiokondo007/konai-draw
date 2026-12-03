@@ -1,5 +1,5 @@
 // The pointer on the canvas: draw, select, move, resize, turn, erase and pan; the wheel; double-click.
-import { DEFAULT_FONT_SIZE, createElement, sizeFromDrag, addPoint, isTooSmall, placeText } from '../core/elements.ts';
+import { DEFAULT_FONT_SIZE, createElement, sizeFromDrag, addPoint, isTooSmall, placeText, styleFor } from '../core/elements.ts';
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, ROTATION_GAP, resizeRotated, scaleInGroup } from '../core/hit.ts';
 import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf } from '../core/rotate.ts';
 import { toolCursor, ROTATE } from '../core/cursors.ts';
@@ -13,6 +13,7 @@ import { blurIsClick, createBlur } from '../core/blur.ts';
 import { createHighlight, highlightIsClick } from '../core/highlight.ts';
 import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrowHandle, pickBlockArrowHandle } from '../core/blockArrow.ts';
 import type { BlockArrowHandle } from '../core/blockArrow.ts';
+import { createBrace } from '../core/brace.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
 import type { DrawElement, NoteElement, Point } from '../core/types.ts';
@@ -160,7 +161,7 @@ export function installPointer(editor: Editor): void {
     } else if (state.tool === 'text') {
       const pos = placeText(x, y, DEFAULT_FONT_SIZE);
       // Start editing after this click has finished, so the click does not steal focus back.
-      setTimeout(() => editor.startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, fontFamily: state.currentFont, style: state.currentStyle }));
+      setTimeout(() => editor.startEditing({ id: null, ...pos, fontSize: DEFAULT_FONT_SIZE, fontFamily: state.currentFont, style: styleFor('text', state.currentStyle) }));
       return;
     } else if (state.tool === 'note') {
       // Sized by the drag; a click gets the usual size when it ends (see placeNote).
@@ -174,6 +175,10 @@ export function installPointer(editor: Editor): void {
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null, straight: e.shiftKey };
     } else if (state.tool === 'blockArrow') {
       const el = createBlockArrow(x, y, state.currentStyle, state.currentBlockArrowStyle);
+      editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
+    } else if (state.tool === 'brace') {
+      // Sized by the drag as a rectangle is; it faces the next brace's way.
+      const el = createBrace(x, y, state.currentStyle, state.currentBraceStyle);
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
     } else if (state.tool === 'eraser') {
       const erasing: EraseAction = { mode: 'erase', erased: false };

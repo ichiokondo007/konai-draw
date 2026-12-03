@@ -24,7 +24,7 @@ const SAME = 1e-6;
 const TINY = 1e-6;
 
 export function isBindable(el: DrawElement): el is BindableElement {
-  return el.type === 'rectangle' || el.type === 'diamond' || el.type === 'ellipse' || el.type === 'blockArrow' || el.type === 'freeshape' || el.type === 'image' || el.type === 'note';
+  return el.type === 'rectangle' || el.type === 'diamond' || el.type === 'ellipse' || el.type === 'blockArrow' || el.type === 'brace' || el.type === 'freeshape' || el.type === 'image' || el.type === 'note';
 }
 
 export function isLinear(el: DrawElement): el is LinearElement {

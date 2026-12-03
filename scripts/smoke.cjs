@@ -1637,7 +1637,7 @@ app.whenReady().then(async () => {
     await key('v');
     await clickAt(...await centre('#shape-menu-button'));
     const items = await js(`[...document.querySelectorAll('#shape-menu [data-item]')].map((b) => [b.dataset.item, !!b.querySelector('svg'), b.textContent])`);
-    check('the ▾ opens the list of the five shapes, each with its picture', await listOpen() && items.map((i) => i[0]).join() === 'rectangle,diamond,ellipse,blockArrow,freeshape' && items.every((i) => i[1]) && items[3][2].includes('ブロック矢印') && items[4][2].includes('自由図形'), JSON.stringify(items));
+    check('the ▾ opens the list of the six shapes, each with its picture', await listOpen() && items.map((i) => i[0]).join() === 'rectangle,diamond,ellipse,blockArrow,freeshape,brace' && items.every((i) => i[1]) && items[3][2].includes('ブロック矢印') && items[4][2].includes('自由図形') && items[5][2].includes('括弧'), JSON.stringify(items));
     check('the list opens below the shapes button', await js(`(() => { const m = document.getElementById('shape-menu').getBoundingClientRect(), b = document.getElementById('shape-button').getBoundingClientRect(); return m.top >= b.bottom && m.left <= b.right; })()`));
     await click('#shape-menu [data-item=blockArrow]'); await sleep(300);
     check('picking the block arrow makes it the tool and the button\'s shape, and saves it', !(await listOpen()) && JSON.stringify(await S()) === '{"tool":"blockArrow","lastShape":"blockArrow"}' && await icon() === 'blockArrow' && prefsFile().lastShape === 'blockArrow');
@@ -2568,7 +2568,9 @@ app.whenReady().then(async () => {
     let L = await get(loop.id);
     check('fill: a click inside a closed pen loop fills it, in the next colour', loop.type === 'freedraw' && L.fills?.length === 1 && L.fills[0].color === BLUE && L.fills[0].rings[0].length >= 8, JSON.stringify(L && L.fills && L.fills.map((f) => [f.color, f.rings.length, f.rings[0].length])));
     check(`fill: one fill of a 1280×800 view takes well under a second (${Math.round(loopMs)} ms)`, loopMs < 1000, `${loopMs} ms`);
-    check('fill: without the lock the tool hands back to the selection', await tool() === 'selection');
+    check('fill: without the lock the tool stays the fill, to fill on', await tool() === 'fill');
+    await key('Escape');
+    check('fill: Esc goes back to the selection tool', await tool() === 'selection');
     {
       const m = await shot();
       let inside = 0, coloured = 0;
@@ -2994,6 +2996,7 @@ app.whenReady().then(async () => {
     const rb = f4.fills?.[0] && (() => { const r = f4.fills[0].rings[0]; const xs = r.map((p) => p[0]), ys = r.map((p) => p[1]); return { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) }; })();
     check('freeshape: the fill tool fills its whole inside, held by the freeshape', await toastText() === '' && f4.fills?.length === 1 && f4.fills[0].color === '#4dabf7' && !!rb && rb.x0 < 0.05 && rb.x1 > 0.95 && rb.y0 < 0.05 && rb.y1 > 0.95 && !((await get(Rc.id)).fills ?? []).length, `${await toastText()} ${JSON.stringify(rb)}`);
     const fillsBefore = JSON.stringify(f4.fills);
+    await key('Escape'); // the fill tool stays picked: back to the selection to move it
     await drag([[600, 470], [600, 450], [600, 430]]);
     await key('Escape');
     {
@@ -3217,6 +3220,102 @@ app.whenReady().then(async () => {
       await formBtn('hand');
       await key('Escape');
     }
+  }
+
+  // Line なし: shapes only; drawn as background alone; the fill tool still stops at its edge.
+  {
+    msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
+    const noneShown = () => js(`(() => { const b = document.querySelector('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="transparent"]'); return !!b && !b.hidden && !b.closest('section').hidden; })()`);
+    await key('a');
+    const forArrow = await noneShown();
+    await key('r');
+    const forRect = await noneShown();
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#ffec99"]');
+    await click('[data-prop="fillStyle"] [data-value="solid"]');
+    await click('[data-prop="roughness"] [data-value="0"]');
+    await click('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="transparent"]');
+    await drag([[400, 300], [500, 380], [600, 450]]);
+    const R = (await els()).at(-1);
+    await key('Escape');
+    // An arrow drawn now has the default line, not なし.
+    await key('a');
+    await drag([[700, 300], [800, 320], [900, 340]]);
+    const A = (await els()).at(-1);
+    await key('Escape');
+    const img = await wc.capturePage(); await sleep(100);
+    const m = { w: img.getSize().width, b: img.toBitmap() };
+    const px = (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
+    const yellowish = ([r, g, b]) => r > 240 && g > 220 && b < 190;
+    check('line なし: offered for a rectangle, not for an arrow', forRect && !forArrow, JSON.stringify([forRect, forArrow]));
+    check('line なし: the rectangle is its background alone, no dark edge', R.type === 'rectangle' && R.strokeColor === 'transparent' && yellowish(px(500, 380)) && yellowish(px(401, 380)) && !px(400, 380).every((v) => v < 150), JSON.stringify([px(500, 380), px(400, 380), px(401, 380)]));
+    check('line なし: an arrow drawn after it has the default line', A.type === 'arrow' && A.strokeColor === '#1e1e1e', A.strokeColor);
+    // The fill tool fills inside it and stays picked.
+    await key('g');
+    await clickAt(500, 380); await sleep(400);
+    const F = (await els()).find((e) => e.id === R.id);
+    // Filled at all means it did not leak (a leak is refused); the fill is its whole inside.
+    const ring = (F.fills ?? [])[0]?.rings[0] ?? [];
+    const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
+    check('line なし: the fill tool fills inside its edge (no leak), and stays picked', (F.fills ?? []).length === 1 && Math.min(...xs) < 0.05 && Math.max(...xs) > 0.95 && Math.min(...ys) < 0.05 && Math.max(...ys) > 0.95 && await js(`window.__konaiDebug.state.tool`) === 'fill', JSON.stringify([(F.fills ?? []).length, await js(`window.__konaiDebug.state.tool`)]));
+    await key('Escape');
+    // A text typed while the shapes' next line is なし is seen as it is typed, and the panel shows its black.
+    await key('t');
+    const chip = await js(`(() => { const b = document.querySelector('button[data-picker="strokeColor"] .cp-chip'); return b ? b.classList.contains('none') : null; })()`);
+    await clickAt(700, 550); await sleep(300);
+    const typing = await js(`getComputedStyle(document.querySelector('textarea')).color`);
+    check('line なし: a text typed after it is seen while typing, and the panel shows its line', typing === 'rgb(30, 30, 30)' && chip === false, JSON.stringify([typing, chip]));
+    await key('Escape');
+    await key('Escape');
+    await key('r');
+    await click('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="#1e1e1e"]');
+    await key('Escape');
+  }
+
+  // The brace: picked from the shapes list, drawn in the dragged box, its point facing the 向き picked; arrows connect.
+  {
+    msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
+    await click('#shape-menu-button'); await sleep(200);
+    await click('#shape-menu [data-item=brace]'); await sleep(200);
+    const rows = await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
+    check('brace: picked from the shapes list, the panel has a line\'s rows and 向き', await js(`window.__konaiDebug.state.tool`) === 'brace' && rows === 'strokeColor,strokeWidth,strokeStyle,roughness,direction,opacity', rows);
+    await click('[data-prop="roughness"] [data-value="0"]');
+    // Dragged up and to the left: the box is still the one dragged over.
+    await drag([[460, 500], [430, 400], [400, 300]]);
+    const B = (await els()).at(-1);
+    check('brace: drawn in the dragged box, facing left, the tool hands back', B?.type === 'brace' && B.direction === 'left' && B.x === 400 && B.y === 300 && B.width === 60 && B.height === 200 && await js(`window.__konaiDebug.state.tool`) === 'selection', JSON.stringify(B && [B.type, B.direction, B.x, B.y, B.width, B.height]));
+    await key('Escape');
+    const img = await wc.capturePage(); await sleep(100);
+    const m = { w: img.getSize().width, b: img.toBitmap() };
+    const px = (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
+    const darkNear = (x, y) => [-2, -1, 0, 1, 2].some((d) => px(x + d, y).every((v) => v < 140));
+    check('brace: its point at the middle of the left side, its spine half way across, nothing at the right middle', darkNear(402, 400) && darkNear(430, 340) && !darkNear(455, 400), JSON.stringify([px(402, 400), px(430, 340), px(455, 400)]));
+    // Clicking inside its box away from the line picks nothing; on the line picks it.
+    await clickAt(452, 360);
+    const emptyInside = (await selIds()).length === 0;
+    await clickAt(430, 340);
+    check('brace: a click on its line picks it, inside its box does not', emptyInside && JSON.stringify(await selIds()) === JSON.stringify([B.id]));
+    await click('[data-prop="direction"] [data-value="up"]'); await sleep(200);
+    const U = (await els()).find((e) => e.id === B.id);
+    check('brace: 向き ︷ turns its point up, and is the next brace\'s', U.direction === 'up' && await js(`window.__konaiDebug.state.currentBraceStyle.direction`) === 'up' && prefsFile().currentBraceStyle?.direction === 'up', JSON.stringify([U.direction, prefsFile().currentBraceStyle]));
+    await key('Escape');
+    // An arrow drawn onto its box connects.
+    await key('a');
+    await drag([[700, 400], [600, 400], [462, 400]]);
+    const K = (await els()).at(-1);
+    check('brace: an arrow drawn onto it connects', K.type === 'arrow' && K.endBinding?.elementId === B.id, JSON.stringify(K.endBinding));
+    await key('Escape');
+    await click('#shape-menu-button'); await sleep(200);
+    await click('#shape-menu [data-item=brace]'); await sleep(200);
+    await click('[data-prop="direction"] [data-value="left"]');
+    await click('#shape-menu-button'); await sleep(200);
+    await click('#shape-menu [data-item=rectangle]'); await sleep(200);
+    await key('Escape');
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.

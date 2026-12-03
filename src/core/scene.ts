@@ -8,6 +8,7 @@ import { unbindMissing } from './bindings.ts';
 import { NOTE_SIZE } from './wrap.ts';
 import { readBlurStyle } from './blur.ts';
 import { readBlockArrowShape } from './blockArrow.ts';
+import { readBraceStyle } from './brace.ts';
 import { highlightWidth } from './highlight.ts';
 import { fillsField } from './fill.ts';
 import { withoutClosingRepeats } from './freeshape.ts';
@@ -168,6 +169,10 @@ function cleanElement(raw: unknown): DrawElement | null {
   if (type === 'blur') {
     // Unknown ways and strengths become the defaults; a blur is never see-through.
     return { ...el, type, opacity: 100, ...readBlurStyle(raw) };
+  }
+  if (type === 'brace') {
+    // An unknown direction faces left.
+    return { ...el, type, ...readBraceStyle(raw) };
   }
   if (type === 'blockArrow') {
     // Ratios out of range and a missing direction become the defaults.

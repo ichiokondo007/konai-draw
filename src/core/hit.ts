@@ -2,6 +2,7 @@
 import { bounds, hasPoints } from './elements.ts';
 import { rotatePoint, centerOf, outerBounds, normalizeAngle, framePadding, frameBox } from './rotate.ts';
 import { blockArrowPoints } from './blockArrow.ts';
+import { braceOutline } from './brace.ts';
 import type { Box, DrawElement, FreeshapeElement, Point } from './types.ts';
 
 /** The eight resize handles, by compass direction. */
@@ -120,6 +121,9 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6, 
       // Inside by the even-odd rule, as its background is drawn; a see-through one only near its outline.
       if (isFilled(el) && insidePolygon(x, y, freeshapePoints(el))) return true;
       return nearFreeshapeOutline(el, x, y, tolerance);
+    case 'brace':
+      // Its line only: inside its box is not it.
+      return distToPolyline(x, y, braceOutline(el), false) <= tolerance + el.strokeWidth / 2;
     case 'blockArrow': {
       const pts = blockArrowPoints(el);
       if (isFilled(el) && insidePolygon(x, y, pts)) return true;
