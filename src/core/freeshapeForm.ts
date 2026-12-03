@@ -4,7 +4,7 @@ import { pointsExtent } from './elements.ts';
 import { rotatePoint } from './rotate.ts';
 import type { FreeshapeElement, FreeshapeForm, Point } from './types.ts';
 
-export const FREESHAPE_FORMS: readonly FreeshapeForm[] = ['hand', 'straight', 'orthogonal'];
+export const FREESHAPE_FORMS: readonly FreeshapeForm[] = ['hand', 'straight', 'orthogonal', 'ellipse'];
 
 /** Sides within this many degrees of level or upright are made so. */
 const ANGLE_TOLERANCE = 20;
@@ -218,10 +218,112 @@ export function orthogonalize(hand: readonly Point[]): Point[] | null {
  * the form it got: one asked to be orthogonal that cannot be is made straight; one that cannot be straight
  * either stays (or goes back to being) as drawn by hand.
  */
+/** Points on the fitted ellipse. */
+const ELLIPSE_POINTS = 64;
+/** A fit whose points stray from the ellipse by more than this on average (or MAX at most) is not an ellipse. */
+const ELLIPSE_MEAN_ERROR = 0.06;
+const ELLIPSE_MAX_ERROR = 0.2;
+/** Axes this close (short ÷ long) make a circle; a tilt this close to level or upright (degrees) is made so. */
+const CIRCLE_RATIO = 0.9;
+const LEVEL_TILT = 10;
+
+/**
+ * The ellipse that fits the hand outline best, as ELLIPSE_POINTS points round it, or null when the outline is
+ * not an ellipse (a box, an L) or has nothing to fit. The centre is the mean of the points weighted by the
+ * line they stand for (so slow and fast drawing count the same), the axes lie along the points' spread, and
+ * their lengths solve p·u² + q·v² = 1 by least squares. Nearly round is a circle; nearly level, level.
+ */
+export function fitEllipse(points: readonly Point[]): Point[] | null {
+  const n = points.length;
+  if (n < 5) return null;
+  const w = points.map((p, i) => (dist(points[(i + n - 1) % n], p) + dist(p, points[(i + 1) % n])) / 2);
+  const W = w.reduce((t, v) => t + v, 0);
+  if (!(W > 0)) return null;
+  let cx = 0, cy = 0;
+  points.forEach(([x, y], i) => { cx += w[i] * x; cy += w[i] * y; });
+  cx /= W; cy /= W;
+  let sxx = 0, syy = 0, sxy = 0;
+  points.forEach(([x, y], i) => { const dx = x - cx, dy = y - cy; sxx += w[i] * dx * dx; syy += w[i] * dy * dy; sxy += w[i] * dx * dy; });
+  let tilt = Math.atan2(2 * sxy, sxx - syy) / 2;
+  const frame = (t: number) => points.map(([x, y]): Point => {
+    const dx = x - cx, dy = y - cy;
+    return [dx * Math.cos(t) + dy * Math.sin(t), -dx * Math.sin(t) + dy * Math.cos(t)];
+  });
+  const uv = frame(tilt);
+  let a4 = 0, b4 = 0, ab = 0, a2 = 0, b2 = 0;
+  uv.forEach(([u, v], i) => { const uu = u * u, vv = v * v; a4 += w[i] * uu * uu; b4 += w[i] * vv * vv; ab += w[i] * uu * vv; a2 += w[i] * uu; b2 += w[i] * vv; });
+  const det = a4 * b4 - ab * ab;
+  if (!(det > 1e-12 * a4 * b4) || !(det > 0)) return null;
+  const p = (a2 * b4 - b2 * ab) / det, q = (b2 * a4 - a2 * ab) / det;
+  if (!(p > 0) || !(q > 0)) return null;
+  // How far each point is from the ellipse, as a share of its radius there.
+  const errors = uv.map(([u, v]) => Math.abs(Math.sqrt(p * u * u + q * v * v) - 1));
+  const mean = errors.reduce((t, e, i) => t + e * w[i], 0) / W;
+  if (mean > ELLIPSE_MEAN_ERROR || Math.max(...errors) > ELLIPSE_MAX_ERROR) return null;
+  let a = 1 / Math.sqrt(p), b = 1 / Math.sqrt(q);
+  if (b > a) { [a, b] = [b, a]; tilt += Math.PI / 2; }
+  if (!(b >= 1)) return null;
+  if (b / a >= CIRCLE_RATIO) { a = b = (a + b) / 2; tilt = 0; }
+  // The long axis's tilt, −90°..90°; near level or upright, made so.
+  tilt = Math.atan(Math.tan(tilt));
+  const deg = (tilt * 180) / Math.PI;
+  if (Math.abs(deg) <= LEVEL_TILT) tilt = 0;
+  else if (Math.abs(deg) >= 90 - LEVEL_TILT) tilt = Math.PI / 2;
+  const c = Math.cos(tilt), s = Math.sin(tilt);
+  return Array.from({ length: ELLIPSE_POINTS }, (_, i): Point => {
+    const t = (i / ELLIPSE_POINTS) * 2 * Math.PI;
+    const u = a * Math.cos(t), v = b * Math.sin(t);
+    return [cx + u * c - v * s, cy + u * s + v * c];
+  });
+}
+
+/** Of each corner, the rounding: a quarter of the shorter side beside it, 32 at most (as a rectangle's). */
+const CORNER_SHARE = 0.25;
+const CORNER_MAX = 32;
+
+const num = (v: number): string => String(Math.round(v * 100) / 100);
+
+/**
+ * The outline as an SVG path in the scene, for those drawn as a path: an ellipse (a curve through the
+ * midpoints of its points), or straight or level and upright with round corners (each corner a curve from
+ * one side to the next). Null for those drawn otherwise (by hand, or sharp corners as a polygon).
+ */
+export function freeshapePath(el: FreeshapeElement): string | null {
+  const pts = el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
+  const n = pts.length;
+  if (n < 3) return null;
+  if (el.form === 'ellipse') {
+    const mid = (i: number): Point => { const a = pts[i % n], b = pts[(i + 1) % n]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
+    const start = mid(n - 1);
+    const parts = [`M ${num(start[0])} ${num(start[1])}`];
+    for (let i = 0; i < n; i++) { const m = mid(i); parts.push(`Q ${num(pts[i][0])} ${num(pts[i][1])} ${num(m[0])} ${num(m[1])}`); }
+    return `${parts.join(' ')} Z`;
+  }
+  if (!el.roundCorners || el.form === 'hand') return null;
+  const cut = pts.map((c, i) => {
+    const prev = pts[(i + n - 1) % n], next = pts[(i + 1) % n];
+    const r = Math.min(CORNER_MAX, CORNER_SHARE * Math.min(dist(prev, c), dist(c, next)));
+    const toward = (to: Point): Point => { const d = dist(c, to); return d > 0 ? [c[0] + ((to[0] - c[0]) * r) / d, c[1] + ((to[1] - c[1]) * r) / d] : c; };
+    return { from: toward(prev), corner: c, to: toward(next) };
+  });
+  const parts = [`M ${num(cut[0].to[0])} ${num(cut[0].to[1])}`];
+  for (let k = 1; k <= n; k++) {
+    const { from, corner, to } = cut[k % n];
+    parts.push(`L ${num(from[0])} ${num(from[1])}`, `Q ${num(corner[0])} ${num(corner[1])} ${num(to[0])} ${num(to[1])}`);
+  }
+  return `${parts.join(' ')} Z`;
+}
+
 export function reform(el: FreeshapeElement, form: FreeshapeForm): { el: FreeshapeElement; form: FreeshapeForm } {
   const hand = el.handPoints ?? el.points;
   let got: FreeshapeForm = 'hand';
   let shape: Point[] | null = null;
+  if (form === 'ellipse') {
+    // An ellipse or nothing: one that does not fit stays as it was.
+    shape = fitEllipse(hand);
+    if (!shape) return { el, form: el.form };
+    got = 'ellipse';
+  }
   if (form === 'orthogonal') { shape = orthogonalize(hand); got = 'orthogonal'; }
   if (form !== 'hand' && !shape) { shape = straighten(hand); got = 'straight'; }
   const { handPoints: _hand, ...rest } = el;
@@ -246,19 +348,21 @@ function turnShift(el: FreeshapeElement, e: ReturnType<typeof pointsExtent>): [n
 }
 
 /** The next freeshape's form; kept apart from the other next styles and saved in the preferences. */
-export type FreeshapeStyle = { form: FreeshapeForm };
-export const DEFAULT_FREESHAPE_STYLE: Readonly<FreeshapeStyle> = { form: 'hand' };
+export type FreeshapeStyle = { form: FreeshapeForm; roundCorners: boolean };
+export const DEFAULT_FREESHAPE_STYLE: Readonly<FreeshapeStyle> = { form: 'hand', roundCorners: false };
 
 export const isFreeshapeForm = (v: unknown): v is FreeshapeForm => FREESHAPE_FORMS.some((f) => f === v);
 
 /** The next freeshape's style from saved preferences (or a patch): a form unknown is `fallback`'s. */
 export function readFreeshapeStyle(raw: unknown, fallback: Readonly<FreeshapeStyle> = DEFAULT_FREESHAPE_STYLE): FreeshapeStyle {
   const form: unknown = raw && typeof raw === 'object' && 'form' in raw ? raw.form : undefined;
-  return { form: isFreeshapeForm(form) ? form : fallback.form };
+  const round: unknown = raw && typeof raw === 'object' && 'roundCorners' in raw ? raw.roundCorners : undefined;
+  return { form: isFreeshapeForm(form) ? form : fallback.form, roundCorners: typeof round === 'boolean' ? round : fallback.roundCorners };
 }
 
 /** What to tell when a freeshape asked to be `asked` became `got` instead, or null when it got what it asked. */
 export function formToast(asked: FreeshapeForm, got: FreeshapeForm): string | null {
   if (asked === got) return null;
+  if (asked === 'ellipse') return '楕円に整えられませんでした';
   return got === 'straight' ? '直交に整えられないため、直線にしました' : '形を整えられませんでした';
 }
