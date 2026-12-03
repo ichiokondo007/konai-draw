@@ -13,7 +13,7 @@ import { blurIsClick, createBlur } from '../core/blur.ts';
 import { createHighlight, highlightIsClick } from '../core/highlight.ts';
 import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrowHandle, pickBlockArrowHandle } from '../core/blockArrow.ts';
 import type { BlockArrowHandle } from '../core/blockArrow.ts';
-import { finishFreeshape, placeEnclosure } from '../core/freeshape.ts';
+import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import type { DrawElement, NoteElement, Point } from '../core/types.ts';
 import { $, drawnElement } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
@@ -211,7 +211,13 @@ export function installPointer(editor: Editor): void {
         break;
       case 'draw':
         // A block arrow points the way it is dragged (see blockArrowFromDrag).
-        if (action.el.type === 'freedraw' || action.el.type === 'freeshape') action.el = addPoint(action.el, x, y);
+        if (action.el.type === 'freedraw') action.el = addPoint(action.el, x, y);
+        else if (action.el.type === 'freeshape') {
+          // Shift held: a straight edge from where it went down (see stepFreeshape).
+          const step = stepFreeshape(action.el, x, y, e.shiftKey, action.anchor ?? null);
+          action.el = step.el;
+          action.anchor = step.anchor;
+        }
         else if (action.el.type === 'highlight') {
           // The whole trail is kept; Shift (as it is now) only says how it is shown and, when let go, made.
           action.el = addPoint(action.el, x, y);
