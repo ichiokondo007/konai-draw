@@ -3165,6 +3165,12 @@ app.whenReady().then(async () => {
       const N = (await els()).at(-1);
       check('freeshape: with 直交 picked before drawing, it is made level and upright when let go', N.type === 'freeshape' && N.form === 'orthogonal' && N.points.length === 4 && await toastText() === '', JSON.stringify([N.form, N.points.length]));
       await key('Escape');
+      // Its style pasted on the triangle: 直交 cannot be, so 直線, said as the panel says it.
+      await clearToast();
+      await sel(N.id); await key('c', ['control', 'alt']);
+      await sel(Tr.id); await key('v', ['control', 'alt']); await sleep(200);
+      check('freeshape: a pasted 直交 that cannot be says so too', (await get(Tr.id)).form === 'straight' && await toastText() === '直交に整えられないため、直線にしました', await toastText());
+      await key('Escape');
       await pickFreeshape();
       await formBtn('hand');
       await key('Escape');

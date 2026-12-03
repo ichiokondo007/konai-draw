@@ -1,6 +1,7 @@
 // A freeshape's form: as drawn by hand, its corners joined by straight sides, or every side level or upright
 // (a rectangle, an L, a U, a T, stairs). The hand points are kept so it can go back. Pure, no DOM.
 import { pointsExtent } from './elements.ts';
+import { rotatePoint } from './rotate.ts';
 import type { FreeshapeElement, FreeshapeForm, Point } from './types.ts';
 
 export const FREESHAPE_FORMS: readonly FreeshapeForm[] = ['hand', 'straight', 'orthogonal'];
@@ -20,7 +21,7 @@ function distToSegment(p: Point, a: Point, b: Point): number {
   return dist(p, [a[0] + t * dx, a[1] + t * dy]);
 }
 
-/** Twice the signed area, no: the area (unsigned) of the closed polygon. */
+/** The area (unsigned) of the closed polygon. */
 function area(pts: readonly Point[]): number {
   let s = 0;
   for (let i = 0; i < pts.length; i++) {
@@ -37,6 +38,30 @@ function toleranceFor(points: readonly Point[]): number {
 }
 
 /**
+ * The indices (taken round modulo the length) of the points strictly between `lo` and `hi` (hi may pass the end)
+ * that RDP keeps as corners of the run from `lo` to `hi` at `eps`.
+ */
+function corners(points: readonly Point[], lo: number, hi: number, eps: number): number[] {
+  const n = points.length;
+  const at = (i: number): Point => points[i % n];
+  const out: number[] = [];
+  // Iterative, so a long stroke cannot overflow the stack.
+  const spans: [number, number][] = [[lo, hi]];
+  while (spans.length) {
+    const span = spans.pop();
+    if (!span) break;
+    const [a, b] = span;
+    let best = -1, bestD = eps;
+    for (let i = a + 1; i < b; i++) {
+      const d = distToSegment(at(i), at(a), at(b));
+      if (d > bestD) { bestD = d; best = i; }
+    }
+    if (best >= 0) { out.push(best % n); spans.push([a, best], [best, b]); }
+  }
+  return out;
+}
+
+/**
  * The indices of the points that make the corners of the closed outline (Ramer–Douglas–Peucker): split at the
  * point farthest from the first, simplify each half, then drop any kept point (the first included) that lies
  * within `eps` of the line joining its neighbours. In order; at least the points it started with when under 3.
@@ -47,21 +72,7 @@ export function simplifyClosed(points: readonly Point[], eps: number): number[] 
   let far = 0;
   for (let i = 1; i < n; i++) if (dist(points[0], points[i]) > dist(points[0], points[far])) far = i;
   if (far === 0) return [0];
-  const keep = new Set<number>([0, far]);
-  const at = (i: number): Point => points[i % n];
-  // Iterative, so a long stroke cannot overflow the stack.
-  const spans: [number, number][] = [[0, far], [far, n]];
-  while (spans.length) {
-    const span = spans.pop();
-    if (!span) break;
-    const [lo, hi] = span;
-    let best = -1, bestD = eps;
-    for (let i = lo + 1; i < hi; i++) {
-      const d = distToSegment(at(i), at(lo), at(hi));
-      if (d > bestD) { bestD = d; best = i; }
-    }
-    if (best >= 0) { keep.add(best % n); spans.push([lo, best], [best, hi]); }
-  }
+  const keep = new Set<number>([0, far, ...corners(points, 0, far, eps), ...corners(points, far, n, eps)]);
   let kept = [...keep].sort((a, b) => a - b);
   for (let changed = true; changed && kept.length > 3;) {
     changed = false;
@@ -73,6 +84,17 @@ export function simplifyClosed(points: readonly Point[], eps: number): number[] 
   return kept;
 }
 
+/**
+ * The points less a closing tail that runs on past the start (a hand that overshoots before letting go): cut at
+ * the point of the last quarter nearest the start, when that is within `eps` of it.
+ */
+function withoutOvershoot(points: readonly Point[], eps: number): readonly Point[] {
+  const n = points.length;
+  let best = n - 1;
+  for (let i = Math.floor(n * 0.75); i < n; i++) if (dist(points[i], points[0]) < dist(points[best], points[0])) best = i;
+  return best < n - 1 && best > 2 && dist(points[best], points[0]) <= eps ? points.slice(0, best + 1) : points;
+}
+
 /** The area of the new shape is within these times the hand shape's. */
 const withinArea = (shape: readonly Point[], hand: readonly Point[], lo: number, hi: number): boolean => {
   const h = area(hand);
@@ -82,8 +104,10 @@ const withinArea = (shape: readonly Point[], hand: readonly Point[], lo: number,
 };
 
 /** The hand outline's corners joined by straight sides, or null when it has no three corners or is badly changed. */
-export function straighten(points: readonly Point[]): Point[] | null {
-  const corners = simplifyClosed(points, toleranceFor(points)).map((i): Point => [points[i][0], points[i][1]]);
+export function straighten(hand: readonly Point[]): Point[] | null {
+  const eps = toleranceFor(hand);
+  const points = withoutOvershoot(hand, eps);
+  const corners = simplifyClosed(points, eps).map((i): Point => [points[i][0], points[i][1]]);
   if (corners.length < 3) return null;
   return withinArea(corners, points, 0.6, 1.6) ? corners : null;
 }
@@ -113,34 +137,62 @@ function selfCrossing(pts: readonly Point[]): boolean {
  * badly changed. Short slanted sides (a rounded corner cut off) are dropped; sides running the same way in a row
  * become one. Each side lies at the mean of its hand points (less its ends); the corners are where they meet.
  */
-export function orthogonalize(points: readonly Point[]): Point[] | null {
-  const eps = toleranceFor(points);
-  // Finer than for straight sides: a rounded hand corner becomes short slanted sides, dropped below, rather than
-  // one long slant reaching along the next side.
-  const idx = simplifyClosed(points, eps / 2);
+export function orthogonalize(hand: readonly Point[]): Point[] | null {
+  const eps = toleranceFor(hand);
+  const points = withoutOvershoot(hand, eps);
+  // The corners as for straight sides; then a slanted side (a rounded hand corner, maybe reaching along the next
+  // side) is looked at finer, so its parts that run level or upright join their sides.
+  const coarse = simplifyClosed(points, eps);
+  const total = points.length;
+  const idx: number[] = [];
+  coarse.forEach((from, k) => {
+    idx.push(from);
+    const to = coarse[(k + 1) % coarse.length];
+    const a = points[from], b = points[to];
+    const deg = (Math.atan2(Math.abs(b[1] - a[1]), Math.abs(b[0] - a[0])) * 180) / Math.PI;
+    if (deg > ANGLE_TOLERANCE && deg < 90 - ANGLE_TOLERANCE) {
+      const hi = to > from ? to : to + total;
+      idx.push(...corners(points, from, hi, eps / 2).sort((x, y) => ((x - from + total) % total) - ((y - from + total) % total)));
+    }
+  });
   const n = idx.length;
   if (n < 4) return null;
-  // Each side: its way and the hand points it spans (from idx[k] to idx[k + 1], going round).
-  const runs: { way: Way; from: number; to: number }[] = [];
-  for (let k = 0; k < n; k++) {
-    const a = points[idx[k]], b = points[idx[(k + 1) % n]];
+  // Each side between corners: its way (null when slanted) and length.
+  const sides = idx.map((from, k) => {
+    const to = idx[(k + 1) % n];
+    const a = points[from], b = points[to];
     const deg = (Math.atan2(Math.abs(b[1] - a[1]), Math.abs(b[0] - a[0])) * 180) / Math.PI;
-    const way: Way | null = deg <= ANGLE_TOLERANCE ? 'level' : deg >= 90 - ANGLE_TOLERANCE ? 'upright' : null;
-    if (!way) {
-      if (dist(a, b) < eps * 2.5) continue;
-      return null;
-    }
+    const length = dist(a, b);
+    // A piece shorter than the tolerance is hand shake at a corner, whichever way it runs: no side of its own.
+    const way: Way | null = length < eps * 1.5 ? null : deg <= ANGLE_TOLERANCE ? 'level' : deg >= 90 - ANGLE_TOLERANCE ? 'upright' : null;
+    return { way, from, to, length };
+  });
+  // Start at a side that is level or upright, so no run is split across the start.
+  const first = sides.findIndex((side) => side.way);
+  if (first < 0) return null;
+  const order = [...sides.slice(first), ...sides.slice(0, first)];
+  // Sides running the same way in a row become one run; slanted sides between runs (a rounded hand corner) are
+  // set aside, each with the runs either side of it, to be checked once the runs are whole.
+  const runs: { way: Way; from: number; to: number; length: number }[] = [];
+  const slants: { length: number; before: number }[] = [];
+  for (const side of order) {
     const last = runs.at(-1);
-    if (last && last.way === way) last.to = idx[(k + 1) % n];
-    else runs.push({ way, from: idx[k], to: idx[(k + 1) % n] });
+    if (!side.way) { slants.push({ length: side.length, before: runs.length - 1 }); continue; }
+    if (last && last.way === side.way) { last.to = side.to; last.length += side.length; }
+    else runs.push({ way: side.way, from: side.from, to: side.to, length: side.length });
   }
-  // The last side and the first may run the same way across the start.
+  // The last run and the first may run the same way across the start.
   if (runs.length > 1 && runs[0].way === runs[runs.length - 1].way) {
     const last = runs.pop();
-    if (last) runs[0].from = last.from;
+    if (last) { runs[0].from = last.from; runs[0].length += last.length; }
+    for (const slant of slants) if (slant.before === runs.length) slant.before = 0;
+  }
+  // A slanted side is a corner cut off only when the runs it joins are each half as long again as it (a circle drawn by hand still becomes a square).
+  for (const { length, before } of slants) {
+    const a = runs[(before + runs.length) % runs.length], b = runs[(before + 1) % runs.length];
+    if (!a || !b || a.length < length * 1.5 || b.length < length * 1.5) return null;
   }
   if (runs.length < 4) return null;
-  const total = points.length;
   const at = runs.map(({ way, from, to }) => {
     const span = ((to - from + total) % total) || total;
     const skip = Math.floor(span * END_TRIM);
@@ -173,12 +225,24 @@ export function reform(el: FreeshapeElement, form: FreeshapeForm): { el: Freesha
   if (form === 'orthogonal') { shape = orthogonalize(hand); got = 'orthogonal'; }
   if (form !== 'hand' && !shape) { shape = straighten(hand); got = 'straight'; }
   const { handPoints: _hand, ...rest } = el;
-  if (!shape) {
-    const e = pointsExtent(hand);
-    return { el: { ...rest, form: 'hand', points: hand, width: e.maxX - e.minX, height: e.maxY - e.minY }, form: 'hand' };
-  }
-  const e = pointsExtent(shape);
-  return { el: { ...rest, form: got, points: shape, handPoints: hand, width: e.maxX - e.minX, height: e.maxY - e.minY }, form: got };
+  const points = shape ?? hand;
+  const e = pointsExtent(points);
+  // A turned shape turns round its box's centre, which moves with the new box: moved back by what that would
+  // shift it, the hand line is seen where it was.
+  const [dx, dy] = turnShift(el, e);
+  const placed = { ...rest, x: el.x + dx, y: el.y + dy, points, width: e.maxX - e.minX, height: e.maxY - e.minY };
+  if (!shape) return { el: { ...placed, form: 'hand' }, form: 'hand' };
+  return { el: { ...placed, form: got, handPoints: hand }, form: got };
+}
+
+/** How far to move a turned freeshape whose points' extent becomes `e`, so its points are seen where they were. */
+function turnShift(el: FreeshapeElement, e: ReturnType<typeof pointsExtent>): [number, number] {
+  if (!el.angle) return [0, 0];
+  const old = pointsExtent(el.points);
+  // (R − I)(c1 − c0): the centre's move, turned, less itself.
+  const cx = (e.minX + e.maxX - old.minX - old.maxX) / 2, cy = (e.minY + e.maxY - old.minY - old.maxY) / 2;
+  const [rx, ry] = rotatePoint([cx, cy], [0, 0], el.angle);
+  return [rx - cx, ry - cy];
 }
 
 /** The next freeshape's form; kept apart from the other next styles and saved in the preferences. */
