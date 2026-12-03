@@ -8,7 +8,7 @@ export type Size = { width: number; height: number };
 
 export type ShapeType = 'rectangle' | 'diamond' | 'ellipse';
 export type LinearType = 'line' | 'arrow';
-export type ElementType = ShapeType | 'blockArrow' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur';
+export type ElementType = ShapeType | 'blockArrow' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid';
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
@@ -65,7 +65,7 @@ export interface Fill {
   rings: Point[][];
 }
 
-/** The fields of an element that can hold fills (images, pen strokes, rectangles, diamonds, ellipses, block arrows). */
+/** The fields of an element that can hold fills (images, pen strokes, rectangles, diamonds, ellipses, block arrows, freeshapes). */
 export interface FillHolder {
   /** Bottom to top. */
   fills?: Fill[];
@@ -108,6 +108,17 @@ export interface LinearElement extends ElementBase {
 
 export interface FreedrawElement extends ElementBase, FillHolder {
   type: 'freedraw';
+  points: Point[];
+}
+
+/**
+ * A freeshape: a closed outline drawn by hand, like a pen stroke whose end joins its start. The last point is
+ * never the first again: the type says it is closed. Its background is drawn inside the outline; lines and
+ * arrows connect to its box, like a rectangle's (see freeshape.ts).
+ */
+export interface FreeshapeElement extends ElementBase, FillHolder {
+  type: 'freeshape';
+  /** Relative to x, y; the first is [0, 0] once drawn. At least three. */
   points: Point[];
 }
 
@@ -164,9 +175,9 @@ export interface BlurElement extends ElementBase {
   strength: BlurStrength;
 }
 
-export type DrawElement = ShapeElement | BlockArrowElement | LinearElement | FreedrawElement | HighlightElement | TextElement | ImageElement | NoteElement | BlurElement;
+export type DrawElement = ShapeElement | BlockArrowElement | FreeshapeElement | LinearElement | FreedrawElement | HighlightElement | TextElement | ImageElement | NoteElement | BlurElement;
 /** Elements drawn from a list of points. */
-export type PointsElement = LinearElement | FreedrawElement | HighlightElement;
+export type PointsElement = LinearElement | FreedrawElement | FreeshapeElement | HighlightElement;
 
 /** One picture, inline as a data URL. */
 export interface FileEntry {

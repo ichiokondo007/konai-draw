@@ -1,7 +1,7 @@
 // Element model. Pure functions, no DOM.
 import { DEFAULT_FONT } from './fonts.ts';
 import type {
-  BlurElement, Box, DrawElement, ElementStyle, ElementType, FreedrawElement, ImageElement, LinearElement, LinearType, Point,
+  BlurElement, Box, DrawElement, ElementStyle, ElementType, FreedrawElement, FreeshapeElement, ImageElement, LinearElement, LinearType, Point,
   PointsElement, ShapeElement, ShapeType, Size, StyleProp, TextElement,
 } from './types.ts';
 
@@ -19,7 +19,7 @@ export const DEFAULT_STYLE: Readonly<ElementStyle> = Object.freeze({
 export const SHAPE_TYPES: readonly ShapeType[] = ['rectangle', 'diamond', 'ellipse'];
 export const LINEAR_TYPES: readonly LinearType[] = ['line', 'arrow'];
 /** Every element type, once. */
-export const ELEMENT_TYPES = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'line', 'arrow', 'freedraw', 'highlight', 'text', 'image', 'note', 'blur'] as const satisfies readonly ElementType[];
+export const ELEMENT_TYPES = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'line', 'arrow', 'freedraw', 'highlight', 'text', 'image', 'note', 'blur'] as const satisfies readonly ElementType[];
 // Does not compile when ElementType gains a type that ELEMENT_TYPES lacks.
 const everyTypeListed: [Exclude<ElementType, (typeof ELEMENT_TYPES)[number]>] extends [never] ? true : never = true;
 void everyTypeListed;
@@ -30,6 +30,8 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   ellipse: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   // A rectangle's rows without the corners (always sharp), and its direction.
   blockArrow: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'double', 'opacity'],
+  // A rectangle's rows without the corners (its outline is a smooth curve).
+  freeshape: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
@@ -63,7 +65,7 @@ export function randomSeed(rng: Rng = Math.random): number {
 }
 
 export function hasPoints(el: DrawElement): el is PointsElement {
-  return el.type === 'line' || el.type === 'arrow' || el.type === 'freedraw' || el.type === 'highlight';
+  return el.type === 'line' || el.type === 'arrow' || el.type === 'freedraw' || el.type === 'freeshape' || el.type === 'highlight';
 }
 
 /** The fields every element starts with. */
@@ -85,6 +87,8 @@ export function newElement<T extends ElementType>(type: T, x: number, y: number,
 export function createElement(type: ShapeType, x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): ShapeElement;
 export function createElement(type: LinearType, x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): LinearElement;
 export function createElement(type: 'freedraw', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): FreedrawElement;
+/** One point, like a pen stroke; it becomes a closed shape when the drag ends near its start (see freeshape.ts). */
+export function createElement(type: 'freeshape', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): FreeshapeElement;
 export function createElement(type: 'text', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): TextElement;
 /** A smooth, medium blur; always opaque, whatever `style` says. */
 export function createElement(type: 'blur', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): BlurElement;
@@ -93,7 +97,7 @@ export function createElement(
   type: Exclude<ElementType, 'image' | 'note' | 'blockArrow' | 'highlight'>, x: number, y: number, style: Partial<ElementStyle> = {}, rng: Rng = Math.random,
 ): DrawElement {
   const el = newElement(type, x, y, style, rng);
-  if (type === 'freedraw') return { ...el, type, points: [[0, 0]] };
+  if (type === 'freedraw' || type === 'freeshape') return { ...el, type, points: [[0, 0]] };
   if (type === 'line') return { ...el, type, points: [[0, 0]], startBinding: null, endBinding: null };
   if (type === 'arrow') return { ...el, type, points: [[0, 0]], endArrowhead: 'arrow', startBinding: null, endBinding: null };
   if (type === 'text') {
@@ -148,6 +152,7 @@ export function addPoint<T extends PointsElement>(el: T, x: number, y: number): 
 export function isTooSmall(el: DrawElement): boolean {
   if (el.type === 'text') return el.text.trim() === '';
   if (el.type === 'freedraw' || el.type === 'highlight') return el.points.length < 2;
+  if (el.type === 'freeshape') return el.points.length < 3;
   if (el.type === 'line' || el.type === 'arrow') {
     const [ax, ay] = el.points[0];
     const [bx, by] = el.points[el.points.length - 1];

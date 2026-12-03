@@ -5,7 +5,7 @@ import { centerOf, frameBox, normalizeAngle, rotatePoint } from './core/rotate.t
 import { cssFont, DEFAULT_FONT } from './core/fonts.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
-import type { BlockArrowElement, BlurElement, Box, DrawElement, FreedrawElement, HighlightElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
+import type { BlockArrowElement, BlurElement, Box, DrawElement, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
 import { blurAmount } from './core/blur.ts';
 import { canHoldFills, fromRatio } from './core/fill.ts';
 import type { FillOwner } from './core/fill.ts';
@@ -47,9 +47,9 @@ export interface SceneOptions {
   blurOutlines?: boolean;
   images?: ImageSource;
   /**
-   * The picture the fill tool searches: no fills, the rectangles, diamonds, ellipses and block arrows without
-   * their backgrounds (outlines only), so a hatched shape fills whole, and every outline and pen stroke solid
-   * (no dashes or dots), so their gaps do not leak. Everything else as usual.
+   * The picture the fill tool searches: no fills, the rectangles, diamonds, ellipses, block arrows and freeshapes
+   * without their backgrounds (outlines only), so a hatched shape fills whole, and every outline and pen stroke
+   * solid (no dashes or dots), so their gaps do not leak. Everything else as usual.
    */
   plain?: boolean;
 }
@@ -62,6 +62,8 @@ export const ACCENT = '#0f766e';
 const cache = new WeakMap<DrawElement, Drawable[]>();
 /** The same for the outline-only shapes of the fill tool's picture. */
 const plainCache = new WeakMap<DrawElement, Drawable[]>();
+/** A freeshape's smooth outline in scene coordinates, cached like the drawables. */
+const outlineCache = new WeakMap<DrawElement, Path2D>();
 /** Each fill of an owner as a path in the owner's unturned scene coordinates, cached like the drawables. */
 const fillCache = new WeakMap<DrawElement, { color: string; path: Path2D }[]>();
 
@@ -139,36 +141,103 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | 
   }
 }
 
-/** The path through the points of a pen or highlighter stroke, smoothed: one path, so one stroke() draws it whole. */
-function smoothPath(ctx: CanvasRenderingContext2D, el: FreedrawElement | HighlightElement) {
-  const pts = el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0], pts[0][1]);
-  if (pts.length === 2) {
-    ctx.lineTo(pts[1][0], pts[1][1]);
-  } else {
-    // Smooth the stroke: curve through the midpoints, using the samples as control points.
-    for (let i = 1; i < pts.length - 1; i++) {
-      const mx = (pts[i][0] + pts[i + 1][0]) / 2;
-      const my = (pts[i][1] + pts[i + 1][1]) / 2;
-      ctx.quadraticCurveTo(pts[i][0], pts[i][1], mx, my);
+/**
+ * The smoothed path through the points (scene coordinates), added to `path`: a curve through the midpoints
+ * between them, the points themselves its control points. Open, it runs from the first point to the last;
+ * closed, it goes round through the midpoint between the last and the first too. The pen, the highlighter
+ * and the freeshape all draw with it, so a freeshape's outline is a pen line joined up.
+ */
+function smoothPoints(path: CanvasPath, pts: readonly Point[], closed: boolean) {
+  const n = pts.length;
+  const mid = (i: number): Point => {
+    const a = pts[i], b = pts[(i + 1) % n];
+    return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  };
+  if (closed && n >= 3) {
+    const start = mid(n - 1);
+    path.moveTo(start[0], start[1]);
+    for (let i = 0; i < n; i++) {
+      const m = mid(i);
+      path.quadraticCurveTo(pts[i][0], pts[i][1], m[0], m[1]);
     }
-    const last = pts[pts.length - 1];
-    ctx.lineTo(last[0], last[1]);
+    path.closePath();
+    return;
+  }
+  path.moveTo(pts[0][0], pts[0][1]);
+  if (n === 2) {
+    path.lineTo(pts[1][0], pts[1][1]);
+  } else {
+    for (let i = 1; i < n - 1; i++) {
+      const m = mid(i);
+      path.quadraticCurveTo(pts[i][0], pts[i][1], m[0], m[1]);
+    }
+    const last = pts[n - 1];
+    path.lineTo(last[0], last[1]);
   }
 }
 
-/** A pen stroke; `solid` (the fill tool's picture) draws a dashed or dotted one without its gaps. */
-function drawFreedraw(ctx: CanvasRenderingContext2D, el: FreedrawElement, solid = false) {
-  ctx.save();
+/** The points of a pen, highlighter or freeshape stroke in the scene. */
+const scenePoints = (el: FreedrawElement | HighlightElement | FreeshapeElement): Point[] => el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
+
+/** The path through the points of a pen or highlighter stroke, smoothed: one path, so one stroke() draws it whole. */
+function smoothPath(ctx: CanvasRenderingContext2D, el: FreedrawElement | HighlightElement) {
+  ctx.beginPath();
+  smoothPoints(ctx, scenePoints(el), false);
+}
+
+/** A pen's line: its colour, width, round ends and (unless `solid`) its dashes or dots. */
+function penLine(ctx: CanvasRenderingContext2D, el: FreedrawElement | FreeshapeElement, solid: boolean) {
   ctx.strokeStyle = el.strokeColor;
   ctx.lineWidth = el.strokeWidth * 1.5;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   if (!solid && el.strokeStyle === 'dashed') ctx.setLineDash([8, 8]);
   if (!solid && el.strokeStyle === 'dotted') ctx.setLineDash([1.5, 6]);
+}
+
+/** A pen stroke; `solid` (the fill tool's picture) draws a dashed or dotted one without its gaps. */
+function drawFreedraw(ctx: CanvasRenderingContext2D, el: FreedrawElement, solid = false) {
+  ctx.save();
+  penLine(ctx, el, solid);
   smoothPath(ctx, el);
   ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * A freeshape: its background inside the closed outline (even-odd, so a figure eight's two lobes are both
+ * inside), then the outline as a pen draws its line. A solid background fills the outline; hatching is drawn
+ * by rough.js (with the shape's roughness) over the points and clipped to the outline, so it never strays
+ * outside, a dent or a crossing included. `plain` (the fill tool's picture): the outline alone, solid.
+ */
+function drawFreeshape(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: FreeshapeElement, plain: boolean) {
+  // A damaged one with fewer than three points has no inside and draws nothing (files never keep one).
+  if (el.points.length < 3) return;
+  let outline = outlineCache.get(el);
+  if (!outline) {
+    outline = new Path2D();
+    smoothPoints(outline, scenePoints(el), true);
+    outlineCache.set(el, outline);
+  }
+  ctx.save();
+  if (!plain && el.backgroundColor && el.backgroundColor !== 'transparent') {
+    if (el.fillStyle === 'solid') {
+      ctx.fillStyle = el.backgroundColor;
+      ctx.fill(outline, 'evenodd');
+    } else {
+      let drawables = cache.get(el);
+      if (!drawables) {
+        drawables = [rc.generator.polygon(scenePoints(el), { ...roughOptions(el), stroke: 'none', strokeLineDash: undefined })];
+        cache.set(el, drawables);
+      }
+      ctx.save();
+      ctx.clip(outline, 'evenodd');
+      for (const d of drawables) rc.draw(d);
+      ctx.restore();
+    }
+  }
+  penLine(ctx, el, plain);
+  ctx.stroke(outline);
   ctx.restore();
 }
 
@@ -540,6 +609,8 @@ export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: 
     drawImage(ctx, el, images);
   } else if (el.type === 'freedraw') {
     drawFreedraw(ctx, el, plain);
+  } else if (el.type === 'freeshape') {
+    drawFreeshape(ctx, rc, el, plain);
   } else if (el.type === 'highlight') {
     drawHighlight(ctx, el);
   } else if (el.type === 'text') {
