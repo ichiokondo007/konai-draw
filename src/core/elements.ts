@@ -30,8 +30,9 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   ellipse: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   // A rectangle's rows without the corners (always sharp), and its direction.
   blockArrow: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'double', 'opacity'],
-  // A rectangle's rows without the corners, and its form (by hand, straight, level and upright).
-  freeshape: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'opacity'],
+  // A rectangle's rows without its corners; its form (by hand, straight, level and upright, ellipse) and its own
+  // corners (shown for straight and level-and-upright only).
+  freeshape: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'roundCorners', 'opacity'],
   arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
@@ -98,7 +99,7 @@ export function createElement(
 ): DrawElement {
   const el = newElement(type, x, y, style, rng);
   if (type === 'freedraw') return { ...el, type, points: [[0, 0]] };
-  if (type === 'freeshape') return { ...el, type, points: [[0, 0]], form: 'hand' };
+  if (type === 'freeshape') return { ...el, type, points: [[0, 0]], form: 'hand', roundCorners: false };
   if (type === 'line') return { ...el, type, points: [[0, 0]], startBinding: null, endBinding: null };
   if (type === 'arrow') return { ...el, type, points: [[0, 0]], endArrowhead: 'arrow', startBinding: null, endBinding: null };
   if (type === 'text') {

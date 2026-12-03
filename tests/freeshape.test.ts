@@ -27,7 +27,7 @@ const cup = (o: Partial<FreeshapeElement> = {}) => shape([[100, 100], [140, 100]
 
 test('the freeshape is an element type with a rectangle\'s style rows but no corners, and its form', () => {
   assert.ok(ELEMENT_TYPES.includes('freeshape'));
-  assert.deepEqual(STYLE_SECTIONS.freeshape, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'opacity']);
+  assert.deepEqual(STYLE_SECTIONS.freeshape, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'roundCorners', 'opacity']);
 });
 
 test('a new freeshape starts as one point in the given style, and is a points element', () => {
@@ -164,7 +164,7 @@ test('it holds fills, and is chosen for a region inside it', () => {
 test('its style is copied and pasted like a rectangle\'s, without corners', () => {
   const el = square({ strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'cross-hatch', roughness: 2, opacity: 70 });
   const style = pickStyle(el);
-  assert.deepEqual(style, { strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'cross-hatch', strokeWidth: 2, strokeStyle: 'solid', roughness: 2, form: 'hand', opacity: 70 });
+  assert.deepEqual(style, { strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'cross-hatch', strokeWidth: 2, strokeStyle: 'solid', roughness: 2, form: 'hand', roundCorners: false, opacity: 70 });
   const rect = createElement('rectangle', 0, 0, { rounded: false }, noRandom);
   const styled = applyStyleTo(square(), { ...pickStyle(rect), backgroundColor: '#a5d8ff' });
   assert.equal(styled.backgroundColor, '#a5d8ff');
@@ -284,4 +284,27 @@ test('resized, a reshaped freeshape stretches its hand points too', () => {
   // The hand line fills the new box, not the old one.
   assert.ok(Math.abs(back.width - 2 * shakyBox().width) < 6, String(back.width));
   assert.ok(Math.abs(back.x - big.x) < 6 && Math.abs(back.y - big.y) < 6);
+});
+
+test('a freeshape keeps its own corners; old files and a rectangle\'s style leave them sharp', () => {
+  const o = { ...applyStyleTo(shakyBox(), { form: 'orthogonal' }), roundCorners: true };
+  const r = parse(serialize([o], {}));
+  assert.ok(r.ok);
+  assert.deepEqual(r.elements, [o]);
+  const raw = JSON.parse(serialize([o], {}));
+  delete raw.elements[0].roundCorners;
+  raw.elements[0].rounded = true;
+  const old = parse(JSON.stringify(raw));
+  assert.ok(old.ok && old.elements[0].type === 'freeshape' && old.elements[0].roundCorners === false);
+  // A rectangle's round corners pasted on a freeshape do not round it; its own are pasted on a rectangle not at all.
+  const rect = createElement('rectangle', 0, 0, { rounded: true }, noRandom);
+  assert.equal(applyStyleTo(shakyBox(), pickStyle(rect)).roundCorners, false);
+  assert.equal('roundCorners' in applyStyleTo(rect, pickStyle(o)), false);
+});
+
+test('a box asked to be an ellipse by the panel stays a box (the form does not change on its own)', () => {
+  const box = applyStyleTo(shakyBox(), { form: 'orthogonal' });
+  const asked = applyStyleTo(box, { form: 'ellipse' });
+  assert.equal(asked.form, 'orthogonal');
+  assert.deepEqual(asked.points, box.points);
 });

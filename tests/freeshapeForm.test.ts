@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from '../src/core/elements.ts';
 import { rotatePoint } from '../src/core/rotate.ts';
-import { orthogonalize, reform, straighten } from '../src/core/freeshapeForm.ts';
+import { fitEllipse, formToast, freeshapePath, orthogonalize, readFreeshapeStyle, reform, straighten } from '../src/core/freeshapeForm.ts';
 import type { FreeshapeElement, Point } from '../src/core/types.ts';
 
 /** The corners traced round by hand: points about `step` apart, a little shaky, starting `shift` along the first side. */
@@ -141,9 +141,8 @@ test('orthogonal: tilted sides and a slow wave, as a real hand draws', () => {
 
 test('the next freeshape style and what to tell when a form did not fit', async () => {
   const { readFreeshapeStyle, formToast } = await import('../src/core/freeshapeForm.ts');
-  assert.deepEqual(readFreeshapeStyle(undefined), { form: 'hand' });
-  assert.deepEqual(readFreeshapeStyle({ form: 'orthogonal' }), { form: 'orthogonal' });
-  assert.deepEqual(readFreeshapeStyle({ form: 'round' }, { form: 'straight' }), { form: 'straight' });
+    assert.deepEqual(readFreeshapeStyle({ form: 'orthogonal' }), { form: 'orthogonal', roundCorners: false });
+  assert.deepEqual(readFreeshapeStyle({ form: 'round' }, { form: 'straight', roundCorners: false }), { form: 'straight', roundCorners: false });
   assert.equal(formToast('orthogonal', 'orthogonal'), null);
   assert.equal(formToast('orthogonal', 'straight'), '直交に整えられないため、直線にしました');
   assert.equal(formToast('straight', 'hand'), '形を整えられませんでした');
@@ -194,4 +193,98 @@ test('reform keeps a turned freeshape where it is: there and back lands on the s
   assert.deepEqual(back.points, el.points);
   // Unturned, it does not move at all.
   assert.equal(reform(shapeOf(byHand(RECT, { round: 30 })), 'orthogonal').el.x, 10);
+});
+
+/** An ellipse (centre, half axes, tilt) traced by hand: `n` points, shaky by `shake`, starting at `phase`. */
+function ellipseByHand(cx: number, cy: number, a: number, b: number, tilt = 0, { n = 90, shake = 2, phase = 0.7 } = {}): Point[] {
+  const c = Math.cos(tilt), s = Math.sin(tilt);
+  return Array.from({ length: n }, (_, i): Point => {
+    const t = phase + (i / n) * 2 * Math.PI;
+    const u = a * Math.cos(t), v = b * Math.sin(t);
+    return [cx + u * c - v * s + Math.sin(i * 2.3) * shake, cy + u * s + v * c + Math.cos(i * 1.7) * shake];
+  });
+}
+/** Centre, half axes (long first) and the long axis's tilt (radians, −π/2..π/2) of the fitted points. */
+function measure(pts: readonly Point[]) {
+  const cx = pts.reduce((t, p) => t + p[0], 0) / pts.length, cy = pts.reduce((t, p) => t + p[1], 0) / pts.length;
+  const r = pts.map(([x, y]) => Math.hypot(x - cx, y - cy));
+  const far = pts[r.indexOf(Math.max(...r))];
+  return { cx, cy, a: Math.max(...r), b: Math.min(...r), tilt: Math.atan((far[1] - cy) / (far[0] - cx || 1e-9)) };
+}
+
+test('ellipse: a shaky circle becomes a true circle, a shaky ellipse an ellipse', () => {
+  const circle = fitEllipse(ellipseByHand(200, 150, 100, 95));
+  assert.ok(circle && circle.length === 64);
+  const m = measure(circle);
+  assert.ok(Math.abs(m.cx - 200) < 3 && Math.abs(m.cy - 150) < 3, JSON.stringify(m));
+  assert.ok(Math.abs(m.a - m.b) < 1e-6 && Math.abs(m.a - 97.5) < 4, JSON.stringify(m));
+  const oval = fitEllipse(ellipseByHand(0, 0, 150, 75));
+  assert.ok(oval);
+  const o = measure(oval);
+  assert.ok(Math.abs(o.a - 150) < 6 && Math.abs(o.b - 75) < 6 && Math.abs(o.tilt) < 1e-6, JSON.stringify(o));
+});
+
+test('ellipse: a tilted ellipse keeps its tilt; a slight tilt is made level', () => {
+  const t = measure(fitEllipse(ellipseByHand(0, 0, 150, 70, Math.PI / 6)) ?? []);
+  assert.ok(Math.abs(t.tilt - Math.PI / 6) < 0.05 && Math.abs(t.a - 150) < 6, JSON.stringify(t));
+  const level = fitEllipse(ellipseByHand(0, 0, 150, 70, (5 * Math.PI) / 180));
+  assert.ok(level && Math.abs(measure(level).tilt) < 1e-6);
+});
+
+test('ellipse: a box, an L and a tiny loop are not ellipses', () => {
+  assert.equal(fitEllipse(byHand(RECT)), null);
+  assert.equal(fitEllipse(byHand(L)), null);
+  assert.equal(fitEllipse([[0, 0], [1, 0], [0, 1]]), null);
+  assert.equal(fitEllipse([[0, 0], [5, 0], [10, 0], [5, 0]]), null);
+});
+
+test('reform: 楕円 from the hand points; one that does not fit stays as it was', () => {
+  const hand = ellipseByHand(100, 100, 90, 60);
+  const el = shapeOf(hand);
+  const e = reform(el, 'ellipse');
+  assert.equal(e.form, 'ellipse');
+  assert.equal(e.el.points.length, 64);
+  assert.deepEqual(e.el.handPoints, hand);
+  // From 楕円 to 直交: worked out from the hand points (a rounded box would not fit an ellipse's 64 points the same).
+  const o = reform(reform(shapeOf(byHand(RECT, { round: 30 })), 'ellipse').el, 'orthogonal');
+  assert.equal(o.form, 'orthogonal');
+  // A box asked to be 楕円 stays orthogonal, as it was.
+  const box = reform(shapeOf(byHand(RECT)), 'orthogonal').el;
+  const kept = reform(box, 'ellipse');
+  assert.equal(kept.form, 'orthogonal');
+  assert.equal(kept.el, box);
+  assert.equal(formToast('ellipse', 'orthogonal'), '楕円に整えられませんでした');
+  assert.equal(formToast('ellipse', 'hand'), '楕円に整えられませんでした');
+});
+
+test('the next freeshape style has its corners too', () => {
+  assert.deepEqual(readFreeshapeStyle(undefined), { form: 'hand', roundCorners: false });
+  assert.deepEqual(readFreeshapeStyle({ form: 'ellipse', roundCorners: true }), { form: 'ellipse', roundCorners: true });
+  assert.deepEqual(readFreeshapeStyle({ roundCorners: 'yes' }, { form: 'straight', roundCorners: true }), { form: 'straight', roundCorners: true });
+});
+
+test('paths: a rounded polygon and an ellipse are closed curves; sharp corners and by hand have none', () => {
+  const box = { ...reform(shapeOf(byHand(RECT)), 'orthogonal').el, roundCorners: true };
+  const d = freeshapePath(box);
+  assert.ok(d && d.startsWith('M') && d.trim().endsWith('Z') && (d.match(/Q/g) ?? []).length === 4, d ?? '');
+  // The corners are cut by at most 32 (a quarter of the 200 side is 50).
+  const [mx, my] = (d ?? '').slice(1).trim().split(/\s+/).map(Number);
+  assert.ok(Number.isFinite(mx) && Number.isFinite(my));
+  assert.equal(freeshapePath({ ...box, roundCorners: false }), null);
+  const oval = reform(shapeOf(ellipseByHand(100, 100, 90, 60)), 'ellipse').el;
+  const e = freeshapePath(oval);
+  assert.ok(e && (e.match(/Q/g) ?? []).length === 64 && e.trim().endsWith('Z'));
+  // Corners of an ellipse are never rounded twice; by hand there is no path.
+  assert.equal(freeshapePath({ ...oval, roundCorners: true }), e);
+  assert.equal(freeshapePath(shapeOf(byHand(RECT))), null);
+});
+
+test('ellipse: small circles drawn past their start still fit', () => {
+  for (const [r, over] of [[20, 10], [30, 10], [40, 15], [50, 19]]) {
+    const step = 4;
+    const n = Math.ceil((2 * Math.PI * r) / step);
+    const extra = Math.ceil(over / step);
+    const pts = Array.from({ length: n + extra }, (_, i): Point => [100 + r * Math.cos((i / n) * 2 * Math.PI), 100 + r * Math.sin((i / n) * 2 * Math.PI)]);
+    assert.ok(fitEllipse(pts), `r ${r} overshoot ${over}`);
+  }
 });

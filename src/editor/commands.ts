@@ -101,11 +101,11 @@ export function installCommands(editor: Editor): void {
     } else {
       // A blur's way and strength are no shape's style; a block arrow's direction is the next block arrow's.
       // A highlight's width becomes a shape's (see styleForShapes).
-      const { fontFamily, mode: _mode, strength: _strength, double, form, ...style } = styleForShapes(copied, state.copiedStyleFrom);
+      const { fontFamily, mode: _mode, strength: _strength, double, form, roundCorners, ...style } = styleForShapes(copied, state.copiedStyleFrom);
       state.currentStyle = { ...state.currentStyle, ...style };
       if (fontFamily) state.currentFont = fontFamily;
       if (double !== undefined) state.currentBlockArrowStyle = readBlockArrowStyle({ double }, state.currentBlockArrowStyle);
-      if (form !== undefined) state.currentFreeshapeStyle = readFreeshapeStyle({ form }, state.currentFreeshapeStyle);
+      if (form !== undefined || roundCorners !== undefined) state.currentFreeshapeStyle = readFreeshapeStyle({ ...state.currentFreeshapeStyle, form, roundCorners }, state.currentFreeshapeStyle);
     }
     editor.savePrefs();
     const changed: DrawElement[] = [];

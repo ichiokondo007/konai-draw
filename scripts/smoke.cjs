@@ -3171,6 +3171,48 @@ app.whenReady().then(async () => {
       await sel(Tr.id); await key('v', ['control', 'alt']); await sleep(200);
       check('freeshape: a pasted 直交 that cannot be says so too', (await get(Tr.id)).form === 'straight' && await toastText() === '直交に整えられないため、直線にしました', await toastText());
       await key('Escape');
+      // 楕円: a shaky circle becomes a true circle; 角 shows for 直線・直交 only; まる rounds; a box will not be an ellipse.
+      const visibleRows = () => js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
+      await fresh();
+      await pickFreeshape();
+      await formBtn('hand');
+      await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="transparent"]');
+      await click('[data-prop="roughness"] [data-value="0"]');
+      const ring = Array.from({ length: 75 }, (_, i) => { const t = 0.4 + (i / 72) * 2 * Math.PI; return [450 + 110 * Math.cos(t) + Math.sin(i * 2.3) * 2, 330 + 104 * Math.sin(t) + Math.cos(i * 1.7) * 2]; });
+      await drag(ring);
+      const C = (await els()).at(-1);
+      const rowsHand = await visibleRows();
+      await formBtn('ellipse'); await sleep(200);
+      const C2 = await get(C.id);
+      const cx = C2.points.reduce((t, p) => t + p[0], 0) / C2.points.length, cy = C2.points.reduce((t, p) => t + p[1], 0) / C2.points.length;
+      const radii = C2.points.map(([x, y]) => Math.hypot(x - cx, y - cy));
+      check('freeshape: 楕円 makes a shaky circle a true circle (角 not shown by hand nor as an ellipse)', C.form === 'hand' && C2.form === 'ellipse' && C2.points.length === 64 && Math.max(...radii) - Math.min(...radii) < 0.01 && Math.abs(radii[0] - 107) < 6 && !rowsHand.includes('roundCorners') && !(await visibleRows()).includes('roundCorners') && rowsHand.includes('form'), JSON.stringify([C2.form, C2.points.length, radii[0], rowsHand]));
+      await key('Escape');
+      await pickFreeshape();
+      await formBtn('orthogonal');
+      await drag(shakyBox(700, 220, 960, 420));
+      const Bx = (await els()).at(-1);
+      const rowsBox = await visibleRows();
+      await click('[data-prop="roundCorners"] [data-value="true"]'); await sleep(200);
+      const Bx2 = await get(Bx.id);
+      check('freeshape: 角 まる for a 直交 box, the next style too', Bx.form === 'orthogonal' && rowsBox.includes('roundCorners') && Bx2.roundCorners === true && JSON.stringify(Bx2.points) === JSON.stringify(Bx.points) && (await js(`window.__konaiDebug.state.currentFreeshapeStyle.roundCorners`)) === true && prefsFile().currentFreeshapeStyle?.roundCorners === true, JSON.stringify([Bx.form, rowsBox, Bx2.roundCorners]));
+      await key('Escape');
+      {
+        const m = await shot();
+        const bx = Bx2.x + Math.min(...Bx2.points.map((p) => p[0])), by = Bx2.y + Math.min(...Bx2.points.map((p) => p[1]));
+        const dark = (p) => p.every((v) => v < 140);
+        const darkNear = (x, y) => [-1, 0, 1].some((d) => dark(at(m, x + d, y)));
+        check('freeshape: its corners are drawn round (the corner itself left empty, the side dark further down)', !darkNear(bx, by + 4) && darkNear(bx, by + 60), JSON.stringify([at(m, bx, by + 4), at(m, bx, by + 60), bx, by]));
+      }
+      await clickAt(830, Bx2.y + Math.min(...Bx2.points.map((p) => p[1])));
+      const picked = JSON.stringify(await selIds());
+      await clearToast();
+      await formBtn('ellipse'); await sleep(200);
+      check('freeshape: a box asked to be 楕円 stays as it was and says so', picked === JSON.stringify([Bx.id]) && (await get(Bx.id)).form === 'orthogonal' && await toastText() === '楕円に整えられませんでした', JSON.stringify([picked, (await get(Bx.id)).form, await toastText()]));
+      await key('Escape');
+      await pickFreeshape();
+      await formBtn('orthogonal');
+      await click('[data-prop="roundCorners"] [data-value="false"]');
       await pickFreeshape();
       await formBtn('hand');
       await key('Escape');

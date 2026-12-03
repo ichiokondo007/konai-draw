@@ -16,7 +16,7 @@ import { $ } from './editor.ts';
 import type { ColorProp, Editor } from './editor.ts';
 
 export const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
-const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || STYLE_KEYS.some((k) => k === v);
+const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || STYLE_KEYS.some((k) => k === v);
 /** The fields only a blur has: its way and its strength. */
 const isBlurProp = (prop: StyleProp): prop is 'mode' | 'strength' => prop === 'mode' || prop === 'strength';
 
@@ -157,6 +157,12 @@ export function installPanel(editor: Editor): void {
     const visible = new Set<string | undefined>(shown === 'fill' ? FILL_SECTIONS : context.types.flatMap((t) => STYLE_SECTIONS[t] ?? []));
     // The fill pattern only matters when there is a background colour.
     if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
+    // A freeshape's corners only matter when it has corners: straight, or level and upright (any one selected,
+    // whichever was selected first; else the next freeshape's form).
+    const cornered = (form: unknown) => form === 'straight' || form === 'orthogonal';
+    const selected = editor.selected();
+    const hasCorners = selected.length ? selected.some((el) => el.type === 'freeshape' && cornered(el.form)) : cornered(context.style.form);
+    if (!hasCorners) visible.delete('roundCorners');
     for (const section of panel.querySelectorAll('section')) {
       section.hidden = !visible.has(section.dataset.section);
     }
@@ -255,9 +261,9 @@ export function installPanel(editor: Editor): void {
     // the next note's style; only highlights: the next highlight's. Shapes, or a mix of kinds: the shapes' next style.
     const blurProp = isBlurProp(prop);
     const direction = prop === 'double';
-    // A freeshape's form: the next freeshape's; picked, a freeshape is made again in it (see reform).
-    const formProp = prop === 'form';
-    if (formProp) state.currentFreeshapeStyle = readFreeshapeStyle({ form: value }, state.currentFreeshapeStyle);
+    // A freeshape's form and corners: the next freeshape's; a form picked makes a freeshape again (see reform).
+    const formProp = prop === 'form' || prop === 'roundCorners';
+    if (formProp) state.currentFreeshapeStyle = readFreeshapeStyle({ ...state.currentFreeshapeStyle, ...patch }, state.currentFreeshapeStyle);
     else if (blurProp) state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...patch }, state.currentBlurStyle);
     else if (direction) state.currentBlockArrowStyle = readBlockArrowStyle({ ...state.currentBlockArrowStyle, ...patch }, state.currentBlockArrowStyle);
     else if (shown === 'note') state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...patch }, state.currentNoteStyle);
@@ -274,7 +280,7 @@ export function installPanel(editor: Editor): void {
       };
       const next = state.elements.map((el) => (state.selectedIds.has(el.id) ? styled(el) : el));
       editor.setElements(next);
-      if (formProp && isFreeshapeForm(value)) {
+      if (prop === 'form' && isFreeshapeForm(value)) {
         // A freeshape that could not take the form asked says so (one is enough).
         const missed = next.find((el) => state.selectedIds.has(el.id) && el.type === 'freeshape' && el.form !== value);
         const told = missed?.type === 'freeshape' ? formToast(value, missed.form) : null;

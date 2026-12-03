@@ -114,10 +114,11 @@ function cleanElement(raw: unknown): DrawElement | null {
     if (points.length < 3) return null;
     // Its form; one not by hand keeps the hand points to go back to (its own points when they are missing or bad).
     const form = isOneOf(FREESHAPE_FORMS, raw.form) ? raw.form : 'hand';
-    if (form === 'hand') return { ...el, type, points, form, ...fillsField(raw) };
+    const roundCorners = raw.roundCorners === true;
+    if (form === 'hand') return { ...el, type, points, form, roundCorners, ...fillsField(raw) };
     const rawHand: readonly unknown[] = Array.isArray(raw.handPoints) ? raw.handPoints : [];
     const hand = withoutClosingRepeats(rawHand.filter(isPointLike).map((p): Point => [p[0], p[1]]));
-    return { ...el, type, points, form, handPoints: hand.length >= 3 ? hand : points.map((p): Point => [p[0], p[1]]), ...fillsField(raw) };
+    return { ...el, type, points, form, roundCorners, handPoints: hand.length >= 3 ? hand : points.map((p): Point => [p[0], p[1]]), ...fillsField(raw) };
   }
   if (type === 'line' || type === 'arrow' || type === 'freedraw' || type === 'highlight') {
     const rawPoints = raw.points;

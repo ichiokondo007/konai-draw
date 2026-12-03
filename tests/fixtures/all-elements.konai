@@ -622,6 +622,7 @@
         ]
       ],
       "form": "straight",
+      "roundCorners": true,
       "handPoints": [
         [
           0,
@@ -731,6 +732,7 @@
         ]
       ],
       "form": "orthogonal",
+      "roundCorners": false,
       "handPoints": [
         [
           0,

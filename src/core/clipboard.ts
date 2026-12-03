@@ -84,7 +84,8 @@ export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch, fr
   const styled = { ...el, ...patch };
   // A freeshape's form is its points made again from its hand points, not a field alone.
   if (styled.type === 'freeshape' && patch.form) {
-    const reformed = reform(styled, patch.form).el;
+    // Made from its form as it was: a form that does not fit (an ellipse) leaves it as it was.
+    const reformed = reform({ ...styled, form: fields.form ?? styled.form }, patch.form).el;
     if (sameType(el, reformed)) return reformed;
   }
   return styled;
