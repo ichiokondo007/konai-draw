@@ -178,3 +178,45 @@ test('a file from 0.6.0 with round elbows reads round; unknown corners are sharp
   const odd = parse(JSON.stringify(raw));
   assert.ok(odd.ok && odd.elements[0].type === 'arrow' && odd.elements[0].corners === 'sharp');
 });
+
+test('waypoints of a straight line: dots on its turns, faint dots on its sections\' middles', async () => {
+  const { waypointHandles } = await import('../src/core/bindings.ts');
+  const el = line([[0, 0], [100, 0], [100, 10]]);
+  // The short last section (10) gets no faint dot at a minimum of 24.
+  assert.deepEqual(waypointHandles(el, 24), [{ point: [60, 20], index: 1, virtual: true }, { point: [110, 20], index: 1, virtual: false }]);
+  assert.deepEqual(waypointHandles({ ...el, route: 'elbow' }, 24), []);
+});
+
+test('adding, moving and taking away a waypoint; a turned line keeps its other points where they are drawn', async () => {
+  const { insertWaypoint, moveWaypoint, removeWaypoint, endPoints } = await import('../src/core/bindings.ts');
+  const el = line([[0, 0], [200, 0]]);
+  const v = insertWaypoint(el, 1, [110, 120]);
+  assert.deepEqual(v.points.map(([x, y]) => [v.x + x, v.y + y]), [[10, 20], [110, 120], [210, 20]]);
+  const m = moveWaypoint(v, 1, [110, 220]);
+  assert.deepEqual(m.points.map(([x, y]) => [m.x + x, m.y + y]), [[10, 20], [110, 220], [210, 20]]);
+  const r = removeWaypoint(m, 1);
+  assert.deepEqual(r.points.map(([x, y]) => [r.x + x, r.y + y]), [[10, 20], [210, 20]]);
+  // Ends can't be taken away.
+  assert.equal(removeWaypoint(r, 0), r);
+  const turned = { ...el, angle: Math.PI / 2 };
+  const [s0, e0] = endPoints(turned);
+  const t = insertWaypoint(turned, 1, [0, 0]);
+  const [s1, e1] = endPoints(t);
+  assert.equal(t.angle, 0);
+  assert.ok(Math.hypot(s1[0] - s0[0], s1[1] - s0[1]) < 1e-9 && Math.hypot(e1[0] - e0[0], e1[1] - e0[1]) < 1e-9);
+});
+
+test('a bound line\'s ends aim at the waypoint next to them: an L from a side into a top', async () => {
+  const { insertWaypoint, updateBoundArrows } = await import('../src/core/bindings.ts');
+  const a = { ...createElement('rectangle', 0, 0), id: 'a', width: 80, height: 80 };
+  const b = { ...createElement('rectangle', 150, 160), id: 'b', width: 80, height: 80 };
+  const k: LinearElement = { ...line([[0, 0], [10, 10]]), id: 'k', startBinding: { elementId: 'a' }, endBinding: { elementId: 'b' } };
+  const [, , straight] = updateBoundArrows([a, b, k]);
+  assert.ok(straight.type === 'arrow');
+  const bent = insertWaypoint(straight, 1, [190, 40]);
+  const [, , l] = updateBoundArrows([a, b, bent]);
+  assert.ok(l.type === 'arrow');
+  const seen = l.points.map(([x, y]): Point => [Math.round(l.x + x), Math.round(l.y + y)]);
+  // Out of a's right side at its middle, across to the turn, down into b's top at its middle.
+  assert.deepEqual(seen, [[84, 40], [190, 40], [190, 156]]);
+});
