@@ -53,6 +53,13 @@ export function paletteStyle(mode: PaletteMode, hue: string, level: number, hasB
   return { backgroundColor: levels[bg - 1], strokeColor: levels[line - 1], fillStyle: 'solid' };
 }
 
+/** The one colour a click means where only one is taken (the fill tool): the clicked one, or a set's background. */
+export function paletteColor(mode: PaletteMode, hue: string, level: number): string | null {
+  const levels = PALETTE.hues.find((h) => h.id === hue)?.levels;
+  if (!levels) return null;
+  return levels[(mode === 'single' ? level : SETS[mode][0]) - 1] ?? null;
+}
+
 /** Whether the palette is open and the way it colours, from the saved preferences; damaged ones are the defaults. */
 export function readPalettePrefs(prefs: Readonly<Record<string, unknown>>): { paletteOpen: boolean; paletteMode: PaletteMode } {
   return { paletteOpen: prefs.paletteOpen === true, paletteMode: isPaletteMode(prefs.paletteMode) ? prefs.paletteMode : 'single' };

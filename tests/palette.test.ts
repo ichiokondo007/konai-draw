@@ -35,3 +35,12 @@ test('the palette\'s saved state: open or not and the way, damaged ones the defa
   assert.deepEqual(readPalettePrefs({ paletteOpen: true, paletteMode: 'card' }), { paletteOpen: true, paletteMode: 'card' });
   assert.deepEqual(readPalettePrefs({ paletteOpen: 'yes', paletteMode: 'stripes' }), { paletteOpen: false, paletteMode: 'single' });
 });
+
+test('the colour a click means for the fill tool: the clicked one, or a set\'s background', async () => {
+  const { paletteColor } = await import('../src/core/palette.ts');
+  assert.equal(paletteColor('single', 'skyBlue', 2), '#b3e3fc');
+  assert.equal(paletteColor('single', 'skyBlue', 5), '#19396c');
+  assert.equal(paletteColor('card', 'skyBlue', 5), '#b3e3fc');
+  assert.equal(paletteColor('icon', 'green', 1), '#77da8a');
+  assert.equal(paletteColor('card', 'teal', 1), null);
+});

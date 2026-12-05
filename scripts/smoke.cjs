@@ -3553,6 +3553,36 @@ app.whenReady().then(async () => {
     const next = await js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.currentStyle))`);
     check('palette: with nothing selected, アイコン sets the next shape\'s colours', next.backgroundColor === '#fbb005' && next.strokeColor === '#77500a', JSON.stringify([next.backgroundColor, next.strokeColor]));
     await key('Escape');
+    // A rectangle, an arrow and a text together: one undo step; the arrow and text take the line only.
+    await key('t'); await clickAt(900, 450); await sleep(300); await js(`document.activeElement.value = 'Hi'; document.activeElement.dispatchEvent(new Event('input'))`); await key('Escape'); await sleep(200);
+    const T = (await els()).at(-1);
+    await sel(R.id, K.id, T.id); await sleep(100);
+    const beforeMix = JSON.stringify(await els());
+    await mode('card');
+    await swatch('orange', 3); await sleep(150);
+    const [mr, mk, mt] = await Promise.all([get(R.id), get(K.id), get(T.id)]);
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(200);
+    check('palette: a set on a rectangle, an arrow and a text is one undo step; the arrow and text take its line', T.type === 'text' && mr.backgroundColor === '#fbd8a4' && mr.strokeColor === '#b96b0b' && mk.strokeColor === '#b96b0b' && mt.strokeColor === '#b96b0b' && JSON.stringify(await els()) === beforeMix, JSON.stringify([mr.backgroundColor, mk.strokeColor, mt.strokeColor]));
+    await key('Escape');
+    // The fill tool takes one colour: the clicked one, or a set's background.
+    await key('g');
+    await mode('single'); await swatch('skyBlue', 4);
+    const fill1 = await js(`window.__konaiDebug.state.currentFillStyle.color`);
+    await mode('card'); await swatch('green', 5);
+    const fill2 = await js(`window.__konaiDebug.state.currentFillStyle.color`);
+    check('palette: with the fill tool, 1色 gives the clicked colour and a set its background', fill1 === '#1153bf' && fill2 === '#adf2b4', JSON.stringify([fill1, fill2]));
+    await key('Escape');
+    // A narrow window with the library open: the palette stays clear of the drawer.
+    {
+      const [ww, wh] = win.getContentSize();
+      win.setContentSize(700, wh); await sleep(400);
+      await key('l', ['control']); await sleep(400);
+      const clear = await js(`(() => { const p = document.getElementById('palette').getBoundingClientRect(), d = document.getElementById('library').getBoundingClientRect(); return [Math.round(p.right), Math.round(d.left)]; })()`);
+      await key('l', ['control']); await sleep(300);
+      win.setContentSize(ww, wh); await sleep(400);
+      check('palette: in a narrow window it stays clear of the library drawer', clear[0] <= clear[1], JSON.stringify(clear));
+    }
     // Put the next style back and close the palette (saved).
     await mode('single');
     await js(`window.__konaiDebug.state.currentStyle = ${JSON.stringify(before)}`);

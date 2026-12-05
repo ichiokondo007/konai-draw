@@ -2,7 +2,7 @@
 // click colours (one colour, or a container / card / badge / icon set). A click colours the selection, and the
 // next element, as the style panel does (see editor.applyStyles).
 import { STYLE_SECTIONS } from '../core/elements.ts';
-import { PALETTE, PALETTE_MODES, paletteStyle } from '../core/palette.ts';
+import { PALETTE, PALETTE_MODES, paletteColor, paletteStyle } from '../core/palette.ts';
 import type { PaletteMode } from '../core/palette.ts';
 import type { ElementType } from '../core/types.ts';
 import { $ } from './editor.ts';
@@ -34,6 +34,7 @@ export function installPalette(editor: Editor): void {
       state.paletteMode = mode;
       editor.savePrefs();
       show();
+      canvas.focus();
     });
     modes.append(b);
   }
@@ -55,7 +56,7 @@ export function installPalette(editor: Editor): void {
       b.dataset.hue = hue.id;
       b.dataset.level = String(i + 1);
       b.style.background = color;
-      b.dataset.tip = `${hue.name} ${i + 1}  ${color.toUpperCase()}`;
+      b.dataset.tip = `${hue.name} Lv${i + 1} ${color.toUpperCase()}`;
       b.setAttribute('aria-label', `${hue.label} ${i + 1}`);
       b.addEventListener('click', () => pick(hue.id, i + 1));
       row.append(b);
@@ -69,12 +70,23 @@ export function installPalette(editor: Editor): void {
     if (sel.length) return sel.map((el) => el.type);
     const tool = state.tool;
     return tool === 'selection' || tool === 'hand' || tool === 'eraser' || tool === 'fill' ? ['rectangle'] : [tool];
+    // (The fill tool is handled before this is asked; see pick.)
   }
 
   function pick(hue: string, level: number) {
-    const hasBackground = targets().some((t) => (STYLE_SECTIONS[t] ?? []).includes('backgroundColor'));
-    editor.applyStyles(paletteStyle(state.paletteMode, hue, level, hasBackground));
     canvas.focus();
+    // The fill tool with nothing selected takes one colour (its next fill's): the clicked one, or a set's background.
+    if (state.tool === 'fill' && !state.selectedIds.size) {
+      const color = paletteColor(state.paletteMode, hue, level);
+      if (color) editor.applyStyles({ strokeColor: color });
+      return;
+    }
+    const kinds = targets();
+    const sections = (t: ElementType) => STYLE_SECTIONS[t] ?? [];
+    // Pictures and blurs take no colour: nothing to do (not even the next shapes' style).
+    if (!kinds.some((t) => sections(t).includes('strokeColor') || sections(t).includes('backgroundColor'))) return;
+    const hasBackground = kinds.some((t) => sections(t).includes('backgroundColor'));
+    editor.applyStyles(paletteStyle(state.paletteMode, hue, level, hasBackground));
   }
 
   function show() {
@@ -87,6 +99,7 @@ export function installPalette(editor: Editor): void {
     state.paletteOpen = !state.paletteOpen;
     editor.savePrefs();
     show();
+    canvas.focus();
   });
 
   editor.showPalette = show;

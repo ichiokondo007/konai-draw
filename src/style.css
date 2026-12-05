@@ -145,8 +145,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   top: 76px;
   left: 250px;
   width: 236px;
+  /* Never under the library drawer in a narrow window: it scrolls sideways there instead. */
+  max-width: calc(100vw - var(--drawer-width, 0px) - 274px);
   max-height: calc(100vh - 150px);
-  overflow-y: auto;
+  overflow: auto;
   padding: 10px 12px 12px;
 }
 #palette[hidden] { display: none; }
