@@ -191,9 +191,15 @@ export function installText(editor: Editor): void {
     if (!el) return;
     const done = withLabel(el, slot, text);
     editor.setElements(state.elements.map((e) => (e.id === el.id ? done : e)));
+    // Unchanged when only its trailing spaces differ (they are dropped when typing ends).
     const recorded = history.current().find((e) => e.id === el.id);
-    if (!recorded || labelOf(recorded, slot) !== labelOf(done, slot)) editor.commit();
-    else editor.requestDraw();
+    const trimmed = (s: string) => s.replace(/\s+$/, '');
+    if (!recorded || trimmed(labelOf(recorded, slot)) !== trimmed(labelOf(done, slot))) editor.commit();
+    else {
+      // Unchanged: exactly as recorded, so the screen and the history agree.
+      editor.setElements(state.elements.map((e) => (e.id === el.id ? withLabel(e, slot, labelOf(recorded, slot)) : e)));
+      editor.requestDraw();
+    }
     refitText([done]);
   }
 

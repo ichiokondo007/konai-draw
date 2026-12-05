@@ -239,7 +239,8 @@ export function installPanel(editor: Editor): void {
     for (const row of allIn(panel, '[data-prop]')) {
       const prop = row.dataset.prop;
       const raw = isStyleProp(prop) ? context.style[prop] : undefined;
-      const lineish = context.types.every((t) => t === 'line' || t === 'arrow');
+      const first = editor.selected()[0];
+      const lineish = first ? first.type === 'line' || first.type === 'arrow' : context.types.every((t) => t === 'line' || t === 'arrow');
       const value = prop === 'startArrowhead' || prop === 'endArrowhead' ? (raw === 'arrow' ? 'arrow' : 'none')
         // A label with no size or place of its own shows the default.
         : prop === 'labelSize' && raw === undefined ? String(lineish ? DEFAULT_LINE_LABEL_SIZE : DEFAULT_LABEL_SIZE)

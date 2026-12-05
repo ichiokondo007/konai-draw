@@ -1,6 +1,6 @@
 // The pointer on the canvas: draw, select, move, resize, turn, erase and pan; the wheel; double-click.
 import { DEFAULT_FONT_SIZE, bounds, createElement, sizeFromDrag, addPoint, isTooSmall, placeText, styleFor } from '../core/elements.ts';
-import { canHoldLabels, labelPosAt } from '../core/labels.ts';
+import { canHoldLabels, labelBoxes, labelPosAt } from '../core/labels.ts';
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, ROTATION_GAP, resizeRotated, scaleInGroup } from '../core/hit.ts';
 import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, rotatePoint } from '../core/rotate.ts';
 import { toolCursor, ROTATE } from '../core/cursors.ts';
@@ -59,15 +59,29 @@ export function installPointer(editor: Editor): void {
     return near.find((h) => !h.virtual) ?? near[0] ?? null;
   }
 
-  /** The top shape that carries texts whose (turned) box holds the scene point, or null. */
+  /** The smallest shape that carries texts whose (turned) box holds the scene point (a block inside a frame), or null. */
   function labelHolderAt(x: number, y: number): DrawElement | null {
+    let best: DrawElement | null = null, bestArea = Infinity;
     for (let i = state.elements.length - 1; i >= 0; i--) {
       const el = state.elements[i];
       if (!canHoldLabels(el)) continue;
       const angle = normalizeAngle(el.angle);
       const [ux, uy] = angle ? rotatePoint([x, y], centerOf(el), -angle) : [x, y];
       const b = bounds(el);
-      if (ux >= b.x && ux <= b.x + b.width && uy >= b.y && uy <= b.y + b.height) return el;
+      if (ux >= b.x && ux <= b.x + b.width && uy >= b.y && uy <= b.y + b.height && b.width * b.height < bestArea) {
+        best = el;
+        bestArea = b.width * b.height;
+      }
+    }
+    return best;
+  }
+
+  /** The top line or arrow whose label's text is under the scene point, or null. */
+  function lineLabelAt(x: number, y: number): DrawElement | null {
+    for (let i = state.elements.length - 1; i >= 0; i--) {
+      const el = state.elements[i];
+      if (!isLinear(el) || !el.label) continue;
+      if (labelBoxes(el, editor.measure).some((b) => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height)) return el;
     }
     return null;
   }
@@ -480,7 +494,8 @@ export function installPointer(editor: Editor): void {
     const hit = topElementAt(state.elements, x, y, 6 / state.view.zoom);
     // A shape: the text at the position double-clicked (its unturned box cut in nine), inside it even where it
     // has no background; a line: its label.
-    const holder = hit && (canHoldLabels(hit) || isLinear(hit)) ? hit : labelHolderAt(x, y);
+    // A line's label is hit on its text too; inside nothing, the innermost shape that can carry text.
+    const holder = lineLabelAt(x, y) ?? (hit && (canHoldLabels(hit) || isLinear(hit)) ? hit : hit ? null : labelHolderAt(x, y));
     if (holder && hit?.type !== 'text' && hit?.type !== 'note') {
       editor.select([holder.id]);
       const angle = normalizeAngle(holder.angle);

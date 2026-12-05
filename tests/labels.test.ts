@@ -100,3 +100,19 @@ test('one label read and set: an empty text takes it away, and the last one the 
   assert.equal(withLabel(text, 'center', 'x'), text);
   assert.equal(labelOf(text, 'center'), '');
 });
+
+test('the boxes labels take up, for an export to keep them whole', async () => {
+  const { labelBoxes } = await import('../src/core/labels.ts');
+  const rect = { ...createElement('rectangle', 100, 50), width: 200, height: 100, labels: { topLeft: 'a very long pin name, longer than the box' } };
+  const [b] = labelBoxes(rect, measure);
+  // Left aligned at 108, 41 characters of 7: past the rectangle's right edge.
+  assert.ok(b && Math.abs(b.x - 108) < 1e-9 && b.x + b.width > 300, JSON.stringify(b));
+  const arrow = line([[0, 0], [200, 0]]);
+  const [a] = labelBoxes(arrow, measure);
+  assert.ok(a && a.y < -6 && a.y + a.height <= -6 + 1e-9, JSON.stringify(a));
+  assert.deepEqual(labelBoxes(createElement('rectangle', 0, 0), measure), []);
+  // A turned shape's label box is turned too: the box round it.
+  const turned = { ...rect, angle: Math.PI / 2 };
+  const [t] = labelBoxes(turned, measure);
+  assert.ok(t && t.height > t.width, JSON.stringify(t));
+});

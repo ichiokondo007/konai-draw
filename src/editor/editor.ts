@@ -422,7 +422,8 @@ export function createEditor(): Editor {
       shapeHandles: blockArrow ? Object.values(blockArrowHandlesAt(blockArrow, state.view.zoom)) : bendOf(line),
       bindTarget: candidate === null ? null : state.elements.find((el) => el.id === candidate) ?? null,
       selectionBox: action?.mode === 'box' ? action.box : null,
-      skipId: editing && !editing.note ? editing.id : null,
+      // A text being typed is the text box's; a label being typed is drawn as it is typed, with its shape.
+      skipId: editing && !editing.note && !editing.label ? editing.id : null,
       bareId: editing?.note ? editing.id : null,
       blurOutlines: state.tool === 'blur',
       images,

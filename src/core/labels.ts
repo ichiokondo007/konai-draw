@@ -188,3 +188,41 @@ export function withLabel<T extends DrawElement>(el: T, slot: LabelSlot, text: s
 
 /** `next` is `el` with a field taken away: the same kind of element. */
 const sameKind = <T extends DrawElement>(el: T, next: object): next is T => 'type' in next && next.type === el.type;
+
+/** The box a laid-out label takes, in the frame it was laid out in. */
+function layoutBox(l: LabelLayout): Box {
+  const left = l.align === 'left' ? l.x : l.align === 'right' ? l.x - l.width : l.x - l.width / 2;
+  return { x: left, y: l.y, width: l.width, height: l.lines.length * l.lineHeight };
+}
+
+/**
+ * The boxes (in the scene, turned with their shape) that an element's labels take up: a line's beside its
+ * line, a side's or corner's that runs past its shape. For an export to keep them whole.
+ */
+export function labelBoxes(el: DrawElement, measure: MeasureFn): Box[] {
+  if (el.type === 'line' || el.type === 'arrow') {
+    const l = lineLabelLayout(el, measure);
+    return l ? [layoutBox(l)] : [];
+  }
+  if (!canHoldLabels(el) || !el.labels) return [];
+  const box = el.type === 'freeshape' ? freeshapeBox(el) : { x: el.x, y: el.y, width: el.width, height: el.height };
+  const angle = normalizeAngle(el.angle);
+  const c = centerOf(el);
+  const out: Box[] = [];
+  for (const pos of LABEL_POSITIONS) {
+    const text = el.labels[pos];
+    if (!text) continue;
+    const b = layoutBox(shapeLabelLayout(box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure));
+    if (!angle) { out.push(b); continue; }
+    const corners: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]].map((p): Point => rotatePoint([p[0], p[1]], c, angle));
+    const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
+    out.push({ x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
+  }
+  return out;
+}
+
+/** A freeshape's unturned box (its points' extent). */
+function freeshapeBox(el: FreeshapeElement): Box {
+  const xs = el.points.map((p) => el.x + p[0]), ys = el.points.map((p) => el.y + p[1]);
+  return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}

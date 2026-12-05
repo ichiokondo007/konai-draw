@@ -3632,6 +3632,16 @@ app.whenReady().then(async () => {
     check('label: a double click on a rectangle\'s middle writes its middle text, two lines', open1 && L1.labels?.center === 'D30V30F5\n12V→5V', JSON.stringify(L1.labels));
     await realDbl(792, 306);
     await typeIn('VOUT');
+    {
+      // While typing, the shape, its other texts and the text typed so far all show.
+      const img = await wc.capturePage(); await sleep(100);
+      const m = { w: img.getSize().width, b: img.toBitmap() };
+      const reddish = (x, y) => { const i = (y * m.w + x) * 4; const [r, g, b] = [m.b[i + 2], m.b[i + 1], m.b[i]]; return r > 150 && g < 140 && b < 140; };
+      let mid = 0, corner = 0;
+      for (let y = 325; y <= 375; y++) for (let x = 640; x <= 760; x++) if (reddish(x, y)) mid++;
+      for (let y = 305; y <= 325; y++) for (let x = 750; x <= 795; x++) if (reddish(x, y)) corner++;
+      check('label: while typing, the shape, its other texts and the new text show', mid > 80 && corner > 15, JSON.stringify({ mid, corner }));
+    }
     await key('Escape'); await sleep(300);
     const L2 = await get(R.id);
     check('label: a double click near the top right corner writes there', L2.labels?.topRight === 'VOUT' && L2.labels.center === L1.labels.center, JSON.stringify(L2.labels));
@@ -3678,6 +3688,15 @@ app.whenReady().then(async () => {
     const lrows = await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
     await click('[data-prop="labelSide"] [data-value="on"]'); await sleep(150);
     check('label: a double click on an arrow writes its label; ラベルの位置 線上 puts it on the line', K1.label === '+12V→VIN' && lrows.includes('labelSide') && (await get(K.id)).labelSide === 'on', JSON.stringify([K1.label, lrows]));
+    await key('Escape');
+    // A double click on the label's text (above the line) opens it again.
+    await sel(K.id); await sleep(100);
+    await click('[data-prop="labelSide"] [data-value="beside"]'); await sleep(150);
+    await key('Escape');
+    await realDbl(700, 536);
+    const lv = await js(`document.getElementById('text-editor').value`);
+    await key('Escape'); await sleep(200);
+    check('label: a double click on a line label\'s text opens it', lv === '+12V→VIN', JSON.stringify(lv));
     await key('Escape');
     // Emptied, a text is taken away (the rectangle has moved: its middle now).
     await realDbl(Math.round(Mv.x + Mv.width / 2), Math.round(Mv.y + Mv.height / 2));
