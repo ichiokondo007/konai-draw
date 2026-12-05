@@ -15,7 +15,7 @@ export const LABEL_PADDING = 8;
 /** The sides' and corners' texts are this much the size of the middle one. */
 const EDGE_SCALE = 0.7;
 export const DEFAULT_LABEL_SIZE = 20;
-export const DEFAULT_LINE_LABEL_SIZE = 16;
+export const DEFAULT_LINE_LABEL_SIZE = 14;
 /** A line label beside its line is this far off it. */
 const LINE_LABEL_GAP = 6;
 /** The text's colour when the line is なし. */
@@ -155,3 +155,36 @@ export function readLineLabelFields(raw: Readonly<Record<string, unknown>>): Pic
   if (isFontId(raw.labelFont)) out.labelFont = raw.labelFont;
   return out;
 }
+
+/** Where a label being edited sits: one of a shape's positions, or a line's label. */
+export type LabelSlot = LabelPos | 'line';
+
+/** The text of one label of an element ('' when it has none there, or cannot carry it). */
+export function labelOf(el: DrawElement, slot: LabelSlot): string {
+  if (slot === 'line') return el.type === 'line' || el.type === 'arrow' ? el.label ?? '' : '';
+  return canHoldLabels(el) ? el.labels?.[slot] ?? '' : '';
+}
+
+/**
+ * The element with one label set; a text that is only spaces takes that label away (and with the last one,
+ * the whole field). An element that cannot carry it is returned as it is.
+ */
+export function withLabel<T extends DrawElement>(el: T, slot: LabelSlot, text: string): T {
+  const empty = text.trim() === '';
+  if (slot === 'line') {
+    if (el.type !== 'line' && el.type !== 'arrow') return el;
+    if (!empty) return { ...el, label: text };
+    const { label: _drop, ...rest } = el;
+    return sameKind(el, rest) ? rest : el;
+  }
+  if (!canHoldLabels(el)) return el;
+  const labels: Partial<Record<LabelPos, string>> = { ...el.labels };
+  if (empty) delete labels[slot];
+  else labels[slot] = text;
+  if (Object.keys(labels).length) return { ...el, labels };
+  const { labels: _none, ...rest } = el;
+  return sameKind(el, rest) ? rest : el;
+}
+
+/** `next` is `el` with a field taken away: the same kind of element. */
+const sameKind = <T extends DrawElement>(el: T, next: object): next is T => 'type' in next && next.type === el.type;

@@ -25,24 +25,24 @@ const everyTypeListed: [Exclude<ElementType, (typeof ELEMENT_TYPES)[number]>] ex
 void everyTypeListed;
 /** Which style-panel fields make sense for which element types. */
 export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>> = Object.freeze({
-  rectangle: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'],
-  diamond: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
-  ellipse: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
+  rectangle: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'labelSize', 'opacity'],
+  diamond: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'labelSize', 'opacity'],
+  ellipse: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'labelSize', 'opacity'],
   // A rectangle's rows without the corners (always sharp), and its direction.
-  blockArrow: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'double', 'opacity'],
+  blockArrow: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'double', 'labelSize', 'opacity'],
   // A line's rows, and where its point faces.
   brace: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'direction', 'opacity'],
   // A rectangle's rows without its corners; its form (by hand, straight, level and upright, ellipse) and its own
   // corners (shown for straight and level-and-upright only).
-  freeshape: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'roundCorners', 'opacity'],
+  freeshape: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'roundCorners', 'labelSize', 'opacity'],
   // A line's look, its route and turns (round only for an elbow), and its two ends' arrowheads.
-  arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'opacity'],
-  line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'opacity'],
+  arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'labelSize', 'labelSide', 'opacity'],
+  line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'labelSize', 'labelSide', 'opacity'],
   freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
   // Its own colours and widths (see highlight.ts); always a smooth, solid band.
   highlight: ['strokeColor', 'strokeWidth', 'opacity'],
   text: ['strokeColor', 'fontFamily', 'opacity'],
-  image: ['opacity'],
+  image: ['labelSize', 'opacity'],
   note: ['strokeColor', 'backgroundColor', 'fontFamily', 'roughness', 'rounded', 'opacity'],
   // Never see-through: a blur that let the original show would hide nothing.
   blur: ['mode', 'strength'],

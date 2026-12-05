@@ -95,7 +95,7 @@ export function installFiles(editor: Editor): void {
     // Pictures of a file that was just opened may still be loading.
     await editor.loadTextFonts(elements);
     await images.whenLoaded(elements.filter((el) => el.type === 'image').map((el) => el.fileId));
-    for (const el of elements) drawElement(octx, orc, el, images);
+    for (const el of elements) drawElement(octx, orc, el, images, false, false, state.background);
     return out.toDataURL('image/png');
   }
 

@@ -36,10 +36,11 @@ export type BlurStrength = 'weak' | 'medium' | 'strong';
  * The style-panel fields: the shared style plus a text's font, a blur's mode and strength, a block arrow's
  * direction and the fill tool's tolerance (the fill tool's colour is its strokeColor row).
  */
-export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'direction' | 'route' | 'corners' | 'startArrowhead' | 'endArrowhead';
+export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'direction' | 'route' | 'corners' | 'startArrowhead' | 'endArrowhead' | 'labelSize' | 'labelSide';
 /** Some style-panel fields with their values (copied style, a style to apply). `tolerance` is the fill tool's only. */
 export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number; form?: FreeshapeForm; roundCorners?: boolean; direction?: BraceDirection;
-  route?: LineRoute; corners?: LineCorners; startArrowhead?: 'arrow' | null; endArrowhead?: 'arrow' | null };
+  route?: LineRoute; corners?: LineCorners; startArrowhead?: 'arrow' | null; endArrowhead?: 'arrow' | null;
+  labelSize?: number; labelSide?: 'beside' | 'on' };
 
 export interface ElementBase extends ElementStyle {
   id: string;
@@ -135,7 +136,7 @@ export interface LinearElement extends ElementBase {
   label?: string;
   /** Beside the line (above a level stretch, right of an upright one), or on it, cutting it. */
   labelSide?: 'beside' | 'on';
-  /** The label's size; 16 when missing. */
+  /** The label's size; 14 when missing. */
   labelSize?: number;
   /** The label's font (a FontId); konai-font when missing. */
   labelFont?: string;

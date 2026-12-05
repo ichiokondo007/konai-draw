@@ -15,7 +15,7 @@
 ## 設計
 ### データ（ファイル version 2 のまま）
 - 四角・ひし形・楕円・自由図形・ブロック矢印・画像：`labels?: { center?, top?, bottom?, left?, right?, topLeft?, topRight?, bottomLeft?, bottomRight?: string }`、`labelSize?: number`（中央の文字の大きさ。既定 20）、`labelFont?: FontId`（既定は konai-font）。
-- 直線・矢印：`label?: string`、`labelSide?: 'beside' | 'on'`（既定 beside）、`labelSize?`（既定 16）、`labelFont?`。
+- 直線・矢印：`label?: string`、`labelSide?: 'beside' | 'on'`（既定 beside）、`labelSize?`（既定 14）、`labelFont?`。
 - 読み込みで検査（知らない位置・文字列でないもの・空の文字は捨てる。大きさは正の数、フォントは知っているものだけ）。見本ファイルを作り直す（別コミット）。
 
 ### 並べ方（`src/core/labels.ts`、純粋な関数、ユニットテスト）

@@ -27,7 +27,7 @@ const cup = (o: Partial<FreeshapeElement> = {}) => shape([[100, 100], [140, 100]
 
 test('the freeshape is an element type with a rectangle\'s style rows but no corners, and its form', () => {
   assert.ok(ELEMENT_TYPES.includes('freeshape'));
-  assert.deepEqual(STYLE_SECTIONS.freeshape, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'roundCorners', 'opacity']);
+  assert.deepEqual(STYLE_SECTIONS.freeshape, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'roundCorners', 'labelSize', 'opacity']);
 });
 
 test('a new freeshape starts as one point in the given style, and is a points element', () => {

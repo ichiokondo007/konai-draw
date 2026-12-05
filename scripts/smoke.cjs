@@ -3490,8 +3490,10 @@ app.whenReady().then(async () => {
       await sleep(300);
     };
     await realDbl(700, 300);
+    // (A double click on a line also opens its label: left empty, it adds nothing.)
     const kept = await get(W.id);
     const pickedByDbl = JSON.stringify(await selIds()) === JSON.stringify([W.id]);
+    await js(`document.getElementById('text-editor').blur()`); await sleep(150);
     wc.sendInputEvent({ type: 'mouseDown', x: 600, y: 225, button: 'left', clickCount: 1, modifiers: ['shift'] });
     wc.sendInputEvent({ type: 'mouseUp', x: 600, y: 225, button: 'left', clickCount: 1, modifiers: ['shift'] });
     await sleep(300);
@@ -3601,6 +3603,92 @@ app.whenReady().then(async () => {
     await js(`window.__konaiDebug.state.currentStyle = ${JSON.stringify(before)}`);
     await click('#palette-button'); await sleep(150);
     check('palette: the button closes it, saved closed', !(await open()) && prefsFile().paletteOpen === false);
+  }
+
+  // Labels: a rectangle's middle and corner texts by double click, Enter, undo; an arrow's label; the panel rows.
+  {
+    msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    await js(`document.getElementById('canvas').focus()`);
+    const get = async (id) => (await els()).find((e) => e.id === id);
+    const realDbl = async (x, y) => {
+      for (const n of [1, 2]) { wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: n }); wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: n }); await sleep(40); }
+      await sleep(300);
+    };
+    const typeIn = async (text) => { await js(`(() => { const t = document.getElementById('text-editor'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); })()`); await sleep(150); };
+    const editing = () => js(`!document.getElementById('text-editor').hidden`);
+    await key('r');
+    await click('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="#e03131"]');
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="transparent"]');
+    await drag([[600, 300], [700, 350], [800, 400]]);
+    const R = (await els()).at(-1);
+    await key('Escape');
+    await realDbl(700, 350);
+    const open1 = await editing();
+    await typeIn('D30V30F5\n12V→5V');
+    await key('Escape'); await sleep(300);
+    const L1 = await get(R.id);
+    check('label: a double click on a rectangle\'s middle writes its middle text, two lines', open1 && L1.labels?.center === 'D30V30F5\n12V→5V', JSON.stringify(L1.labels));
+    await realDbl(792, 306);
+    await typeIn('VOUT');
+    await key('Escape'); await sleep(300);
+    const L2 = await get(R.id);
+    check('label: a double click near the top right corner writes there', L2.labels?.topRight === 'VOUT' && L2.labels.center === L1.labels.center, JSON.stringify(L2.labels));
+    {
+      const img = await wc.capturePage(); await sleep(100);
+      const m = { w: img.getSize().width, b: img.toBitmap() };
+      const reddish = (x, y) => { const i = (y * m.w + x) * 4; const [r, g, b] = [m.b[i + 2], m.b[i + 1], m.b[i]]; return r > 150 && g < 140 && b < 140; };
+      let mid = 0, corner = 0;
+      for (let y = 325; y <= 375; y++) for (let x = 640; x <= 760; x++) if (reddish(x, y)) mid++;
+      for (let y = 305; y <= 325; y++) for (let x = 750; x <= 795; x++) if (reddish(x, y)) corner++;
+      check('label: the texts are drawn in the line colour, in the middle and the corner', mid > 80 && corner > 15, JSON.stringify({ mid, corner }));
+    }
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(200);
+    const U = await get(R.id);
+    check('label: undo takes the last text away in one step', U.labels?.topRight === undefined && U.labels?.center === L1.labels.center, JSON.stringify(U.labels));
+    await key('z', ['control', 'shift']); await sleep(200);
+    // Enter on the selected rectangle edits its middle text.
+    await sel(R.id); await sleep(100);
+    await key('Enter'); await sleep(200);
+    const value = await js(`document.getElementById('text-editor').value`);
+    await key('Escape'); await sleep(200);
+    check('label: Enter on a selected shape opens its middle text', value === 'D30V30F5\n12V→5V', JSON.stringify(value));
+    // The panel: font and size rows for a labelled shape; size 大 makes the middle text 28.
+    await sel(R.id); await sleep(100);
+    const rows = await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
+    await click('[data-prop="labelSize"] [data-value="28"]'); await sleep(150);
+    check('label: a labelled shape shows フォント and 文字の大きさ; 大 is 28', rows.includes('fontFamily') && rows.includes('labelSize') && !rows.includes('labelSide') && (await get(R.id)).labelSize === 28, rows);
+    await key('Escape');
+    // Moving the rectangle keeps its texts.
+    await drag([[605, 380], [620, 390], [640, 400]]);
+    const Mv = await get(R.id);
+    check('label: moving the shape takes its texts along', Mv.x === R.x + 35 && JSON.stringify(Mv.labels) === JSON.stringify(L2.labels), JSON.stringify([Mv.x - R.x]));
+    await key('Escape');
+    // An arrow's label by double click, beside it; 線上 puts it on the line.
+    await key('a'); await drag([[500, 550], [650, 550], [900, 550]]);
+    const K = (await els()).at(-1);
+    await key('Escape');
+    await realDbl(700, 550);
+    await typeIn('+12V→VIN');
+    await key('Escape'); await sleep(300);
+    const K1 = await get(K.id);
+    await sel(K.id); await sleep(100);
+    const lrows = await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
+    await click('[data-prop="labelSide"] [data-value="on"]'); await sleep(150);
+    check('label: a double click on an arrow writes its label; ラベルの位置 線上 puts it on the line', K1.label === '+12V→VIN' && lrows.includes('labelSide') && (await get(K.id)).labelSide === 'on', JSON.stringify([K1.label, lrows]));
+    await key('Escape');
+    // Emptied, a text is taken away (the rectangle has moved: its middle now).
+    await realDbl(Math.round(Mv.x + Mv.width / 2), Math.round(Mv.y + Mv.height / 2));
+    await typeIn('');
+    await key('Escape'); await sleep(300);
+    const E = await get(R.id);
+    check('label: emptied, the middle text is taken away', E.labels?.center === undefined && E.labels?.topRight === 'VOUT', JSON.stringify(E.labels));
+    await key('Escape');
+    await key('r');
+    await click('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="#1e1e1e"]');
+    await key('Escape');
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.

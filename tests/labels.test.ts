@@ -55,17 +55,17 @@ const line = (points: Point[], extra: Partial<LinearElement> = {}): LinearElemen
 test('a line label sits at the middle: above a level stretch, right of an upright one, on the line when asked', () => {
   const level = lineLabelLayout(line([[0, 0], [200, 0]]), measure);
   assert.ok(level);
-  assert.deepEqual([level.align, level.x, level.y, level.fontSize], ['center', 100, -6 - 16 * 1.25, 16]);
+  assert.deepEqual([level.align, level.x, level.y, level.fontSize], ['center', 100, -6 - 14 * 1.25, 14]);
   const up = lineLabelLayout(line([[0, 0], [0, 200]]), measure);
   assert.ok(up);
-  assert.deepEqual([up.align, up.x, up.y], ['left', 6, 100 - 16 * 1.25 / 2]);
+  assert.deepEqual([up.align, up.x, up.y], ['left', 6, 100 - 14 * 1.25 / 2]);
   const on = lineLabelLayout(line([[0, 0], [200, 0]], { labelSide: 'on' }), measure);
   assert.ok(on);
-  assert.deepEqual([on.align, on.x, on.y], ['center', 100, -16 * 1.25 / 2]);
+  assert.deepEqual([on.align, on.x, on.y], ['center', 100, -14 * 1.25 / 2]);
   // An elbow: the middle of its middle section.
   const elbow = lineLabelLayout(line([[0, 0], [100, 0], [100, 300], [400, 300]], { route: 'elbow' }), measure);
   assert.ok(elbow);
-  assert.deepEqual([elbow.align, elbow.x, elbow.y], ['left', 106, 150 - 16 * 1.25 / 2]);
+  assert.deepEqual([elbow.align, elbow.x, elbow.y], ['left', 106, 150 - 14 * 1.25 / 2]);
   assert.equal(lineLabelLayout(line([[0, 0], [200, 0]], { label: '' }), measure), null);
 });
 
@@ -80,4 +80,23 @@ test('files: labels kept; unknown positions, empty texts and bad sizes or fonts 
   const r = parse(serialize([rect, arrow], {}));
   assert.ok(r.ok);
   assert.deepEqual(r.elements, [rect, arrow]);
+});
+
+test('one label read and set: an empty text takes it away, and the last one the whole field', async () => {
+  const { labelOf, withLabel } = await import('../src/core/labels.ts');
+  const rect = createElement('rectangle', 0, 0);
+  const a = withLabel(rect, 'center', 'API');
+  assert.equal(labelOf(a, 'center'), 'API');
+  const b = withLabel(a, 'topRight', 'VOUT');
+  assert.deepEqual(b.type === 'rectangle' && b.labels, { center: 'API', topRight: 'VOUT' });
+  const c = withLabel(withLabel(b, 'center', '  '), 'topRight', '');
+  assert.equal(c.type === 'rectangle' && 'labels' in c, false);
+  const arrow = createElement('arrow', 0, 0);
+  const d = withLabel(arrow, 'line', 'GP0');
+  assert.equal(labelOf(d, 'line'), 'GP0');
+  assert.equal('label' in withLabel(d, 'line', ''), false);
+  // Anything else is left as it is.
+  const text = createElement('text', 0, 0);
+  assert.equal(withLabel(text, 'center', 'x'), text);
+  assert.equal(labelOf(text, 'center'), '');
 });
