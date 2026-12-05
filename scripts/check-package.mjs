@@ -12,8 +12,8 @@ const ASAR = join(UNPACKED, 'resources', 'app.asar');
 const BINARY = join(UNPACKED, 'konai-draw');
 const TIMEOUT = 30000;
 const FONTS = [['klee-one', 'Klee One'], ['yusei-magic', 'Yusei Magic'], ['yomogi', 'Yomogi'], ['zen-kurenaido', 'Zen Kurenaido']];
-/** Excalifont (konai-font's Latin letters) is bundled from src/assets, not a package. */
-const EXCALIFONT = '/src/assets/fonts/excalifont';
+/** Excalifont and Xiaolai (konai-font) are bundled from src/assets, not packages: [folder, css, woff2 files]. */
+const BUNDLED_FONTS = [['/src/assets/fonts/excalifont', 'excalifont.css', 7], ['/src/assets/fonts/xiaolai', 'xiaolai.css', 205]];
 
 const failures = [];
 const check = (name, ok, detail = '') => {
@@ -63,9 +63,11 @@ const fontGaps = FONTS.flatMap(([name]) => {
   if (!entries.some((p) => p.startsWith(`${base}/files/`) && p.endsWith('.woff2'))) gaps.push(`${base}/files/*.woff2`);
   return gaps;
 });
-if (!has(`${EXCALIFONT}/excalifont.css`)) fontGaps.push(`${EXCALIFONT}/excalifont.css`);
-if (!has(`${EXCALIFONT}/OFL.txt`)) fontGaps.push(`${EXCALIFONT}/OFL.txt`);
-if (entries.filter((p) => p.startsWith(`${EXCALIFONT}/`) && p.endsWith('.woff2')).length !== 7) fontGaps.push(`${EXCALIFONT}/*.woff2 (7)`);
+for (const [dir, css, count] of BUNDLED_FONTS) {
+  if (!has(`${dir}/${css}`)) fontGaps.push(`${dir}/${css}`);
+  if (!has(`${dir}/OFL.txt`)) fontGaps.push(`${dir}/OFL.txt`);
+  if (entries.filter((p) => p.startsWith(`${dir}/`) && p.endsWith('.woff2')).length !== count) fontGaps.push(`${dir}/*.woff2 (${count})`);
+}
 check('package contains the fonts and their licenses', fontGaps.length === 0, fontGaps.join(', '));
 // The TypeScript sources are bundled into out/, so none of the app's own .ts files belongs in the package
 // (dependencies may ship their own .d.ts files; those are theirs).
@@ -148,7 +150,7 @@ try {
 
   check('app starts', await evaluate('typeof window.__konaiDebug === "object"'));
   const fontState = await evaluate(`(async () => {
-    const families = ${JSON.stringify([...FONTS.map(([, f]) => f), 'Excalifont'])};
+    const families = ${JSON.stringify([...FONTS.map(([, f]) => f), 'Excalifont', 'Xiaolai'])};
     await Promise.all(families.map((f) => document.fonts.load('20px "' + f + '"', f === 'Excalifont' ? 'Handwriting ABC' : '手書きのテスト')));
     return families.map((f) => [...document.fonts].some((face) => face.family.replace(/"/g, '') === f && face.status === 'loaded'));
   })()`);

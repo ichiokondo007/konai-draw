@@ -51,7 +51,7 @@ rough.js が内部で使うパッケージは hachure-fill、path-data-parser、
 | スタイル | 素の CSS（`src/style.css`） |
 | アイコン | HTML に直接書いた SVG |
 | 文字入力 | キャンバスの上に重ねた `<textarea>` |
-| フォント | 同梱の手書き風フォント：konai-font（既定。英数字 Excalifont ＋ 日本語 Klee One）・Yusei Magic・Yomogi・Zen Kurenaido（`src/core/fonts.ts`）。Excalifont は Excalidraw の分割 woff2 を `src/assets/fonts/excalifont/` に同梱（unicode-range 付きの `excalifont.css`）、ほかは Fontsource |
+| フォント | 同梱の手書き風フォント：konai-font（既定。英数字 Excalifont ＋ 日本語 Xiaolai）・ペン字（Klee One）・Yusei Magic・Yomogi・Zen Kurenaido（`src/core/fonts.ts`）。Excalifont と Xiaolai は Excalidraw の分割 woff2 を `src/assets/fonts/excalifont/`・`src/assets/fonts/xiaolai/`（205 ファイル、約 13MB、必要な範囲だけ読み込む）に同梱（unicode-range 付きの CSS）、ほかは Fontsource |
 
 ### 2.4 テスト
 

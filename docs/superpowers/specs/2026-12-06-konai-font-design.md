@@ -17,3 +17,8 @@
 
 ## 対象外
 - SVG 書き出しとフォントの埋め込み、Code / Standard プリセット、konai-font 以外の新フォント。
+
+## 変更（2026-12-06、依頼者の確認後）
+- konai-font の日本語を Klee One から **Xiaolai** に差し替える（Excalidraw と同じ組み合わせ）。依頼者が「Excalidraw のような日本語にならない」とし、見本（Klee One / Yusei Magic / Xiaolai）を見比べて決めた。Klee One は「ペン字」として残す。
+- Xiaolai は Excalidraw が分割した woff2（205 ファイル、約 13MB）を `@excalidraw/excalidraw` 0.18.1 から改変せず取り出して `src/assets/fonts/xiaolai/` に同梱し、Excalidraw と同じ unicode-range で読む。ライセンスは lxgw/kose-font の OFL-1.1（予約フォント名なし）。フォントの name テーブルは "Copyright © 2020 LXGW"。
+- 既存の文字で konai-font を使っているものは、日本語が Xiaolai で描かれるようになる（文字幅が変われば読み込み時に測り直す）。
