@@ -114,8 +114,8 @@ app.whenReady().then(async () => {
     await sleep(500);
     const typed = (await els()).find((e) => e.type === 'text');
     const loadedFace = (family) => js(`[...document.fonts].some((f) => f.family.replace(/"/g, '') === ${JSON.stringify(family)} && f.status === 'loaded')`);
-    check('new text is in konai-font (Excalifont for Latin, Klee One for Japanese)', typed.fontFamily === 'konai-font' && await loadedFace('Excalifont') && await loadedFace('Klee One'));
-    check('new text frame fits after fonts load', Math.abs(typed.width - await js(`(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '20px "Excalifont", "Klee One", "Yusei Magic", sans-serif'; return c.measureText('てがき test').width; })()`)) < 0.5, String(typed.width));
+    check('new text is in konai-font (Excalifont for Latin, Xiaolai for Japanese)', typed.fontFamily === 'konai-font' && await loadedFace('Excalifont') && await loadedFace('Xiaolai'));
+    check('new text frame fits after fonts load', Math.abs(typed.width - await js(`(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '20px "Excalifont", "Xiaolai", "Yusei Magic", sans-serif'; return c.measureText('てがき test').width; })()`)) < 0.5, String(typed.width));
     // The font button shows the font in use; its list shows each font's sample, the one in use ticked.
     const pickFont = async (id) => { await click('#font-button'); await sleep(200); await click(`#font-menu [data-item="${id}"]`); };
     await js(`window.__konaiDebug.select([${JSON.stringify(typed.id)}])`); await sleep(100);
@@ -123,7 +123,7 @@ app.whenReady().then(async () => {
     const fontList = await js(`[...document.querySelectorAll('#font-menu [data-item]')].map((b) => [b.dataset.item, b.textContent, (b.querySelector('.font-sample') || {}).style?.fontFamily || ''])`);
     const fontShown = await js(`document.querySelector('#font-button .font-name').textContent`);
     await key('Escape'); await sleep(100);
-    check('the font button shows konai-font; its list has four fonts, each with its own sample, the one in use ticked', fontShown === 'konai-font' && fontList.map((f) => f[0]).join() === 'konai-font,yusei-magic,yomogi,zen-kurenaido' && fontList[0][1].includes('✓ konai-font') && fontList.every((f) => f[1].includes('Aa あ API 認証') && f[2].length > 0) && fontList[0][2].includes('Excalifont'), JSON.stringify([fontShown, fontList]));
+    check('the font button shows konai-font; its list has five fonts, each with its own sample, the one in use ticked', fontShown === 'konai-font' && fontList.map((f) => f[0]).join() === 'konai-font,klee-one,yusei-magic,yomogi,zen-kurenaido' && fontList[0][1].includes('✓ konai-font') && fontList.every((f) => f[1].includes('Aa あ API 認証') && f[2].length > 0) && fontList[0][2].includes('Excalifont'), JSON.stringify([fontShown, fontList]));
     // Font buttons: only texts change, one undo step, the width follows the font.
     const rectId = (await els())[0].id;
     await js(`window.__konaiDebug.select([${JSON.stringify(typed.id)}, ${JSON.stringify(rectId)}])`);

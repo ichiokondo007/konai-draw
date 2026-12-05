@@ -1,6 +1,6 @@
 // The handwritten fonts bundled with the app. Pure, no DOM.
 
-export type FontId = 'konai-font' | 'yusei-magic' | 'yomogi' | 'zen-kurenaido';
+export type FontId = 'konai-font' | 'klee-one' | 'yusei-magic' | 'yomogi' | 'zen-kurenaido';
 export interface FontInfo {
   id: FontId;
   /** The families it is drawn with, first first: a character one lacks is taken from the next. */
@@ -10,11 +10,12 @@ export interface FontInfo {
 
 /** The font every missing character falls back to, and the one texts were drawn in before fonts could be picked. */
 const YUSEI_MAGIC: FontInfo = { id: 'yusei-magic', families: ['Yusei Magic'], label: 'マーカー' };
-/** konai-font: Excalifont's handwriting for Latin letters and figures, Klee One's for Japanese. */
-const KONAI_FONT: FontInfo = { id: 'konai-font', families: ['Excalifont', 'Klee One'], label: 'konai-font' };
+/** konai-font: Excalifont's handwriting for Latin letters and figures, Xiaolai's for Japanese (as Excalidraw's). */
+const KONAI_FONT: FontInfo = { id: 'konai-font', families: ['Excalifont', 'Xiaolai'], label: 'konai-font' };
 
 export const FONTS: readonly FontInfo[] = Object.freeze([
   KONAI_FONT,
+  { id: 'klee-one', families: ['Klee One'], label: 'ペン字' },
   YUSEI_MAGIC,
   { id: 'yomogi', families: ['Yomogi'], label: 'ペン' },
   { id: 'zen-kurenaido', families: ['Zen Kurenaido'], label: '筆ペン' },
