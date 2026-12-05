@@ -1,0 +1,5 @@
+# Ledger — konai-font (design: docs/superpowers/specs/2026-12-06-konai-font-design.md)
+Ruling: the design doc was written after the implementation (the owner approved the design in conversation); no separate plan file — native, small surface.
+Done: fonts.ts (konai-font first and default, families per font, fontStack/cssFont with Yusei Magic last, OLDER_FONT for files, readCurrentFont/introducesKonaiFont for prefs), parse fallback to Yusei Magic, prefs migration (konaiFont flag), Excalifont vendored with OFL.txt and unicode-range CSS, @fontsource/klee-one, font button + sample list (panel.ts with createContextMenu), check-package (Klee One, Excalifont files and loading), THIRD_PARTY_LICENSES, README, architecture; unit tests RED→GREEN.
+Smoke: font steps moved to the list; a width check that relied on two fonts differing was changed to the new font's own measure (konai-font and ペン give 'てがき test' nearly the same width).
+Verification: npm test 431/431, typecheck clean, smoke 598/598, check-package 10/10 (all five families load from the package).
