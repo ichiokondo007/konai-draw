@@ -19,14 +19,14 @@
       "roughness": 0,
       "rounded": false,
       "opacity": 100,
+      "fills": [],
       "labels": {
         "center": "D30V30F5\n12V→5V",
         "topRight": "VOUT",
         "bottomLeft": "GND"
       },
       "labelSize": 20,
-      "labelFont": "konai-font",
-      "fills": []
+      "labelFont": "konai-font"
     },
     {
       "id": "diamond-1",
@@ -45,14 +45,14 @@
       "roughness": 2,
       "rounded": true,
       "opacity": 80,
+      "fills": [],
       "labels": {
         "center": "D30V30F5\n12V→5V",
         "topRight": "VOUT",
         "bottomLeft": "GND"
       },
       "labelSize": 20,
-      "labelFont": "konai-font",
-      "fills": []
+      "labelFont": "konai-font"
     },
     {
       "id": "ellipse-1",
@@ -71,14 +71,14 @@
       "roughness": 1,
       "rounded": true,
       "opacity": 60,
+      "fills": [],
       "labels": {
         "center": "D30V30F5\n12V→5V",
         "topRight": "VOUT",
         "bottomLeft": "GND"
       },
       "labelSize": 20,
-      "labelFont": "konai-font",
-      "fills": []
+      "labelFont": "konai-font"
     },
     {
       "id": "line-1",
@@ -351,13 +351,6 @@
       "rounded": true,
       "opacity": 85,
       "fileId": "fixture-png-1x1",
-      "labels": {
-        "center": "D30V30F5\n12V→5V",
-        "topRight": "VOUT",
-        "bottomLeft": "GND"
-      },
-      "labelSize": 20,
-      "labelFont": "konai-font",
       "fills": [
         {
           "id": "fill-2",
@@ -421,7 +414,14 @@
             ]
           ]
         }
-      ]
+      ],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     },
     {
       "id": "rotated-1",
@@ -440,13 +440,6 @@
       "roughness": 1,
       "rounded": true,
       "opacity": 100,
-      "labels": {
-        "center": "D30V30F5\n12V→5V",
-        "topRight": "VOUT",
-        "bottomLeft": "GND"
-      },
-      "labelSize": 20,
-      "labelFont": "konai-font",
       "fills": [
         {
           "id": "fill-4",
@@ -472,7 +465,14 @@
             ]
           ]
         }
-      ]
+      ],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     },
     {
       "id": "connector-1",
@@ -627,14 +627,14 @@
       "headRatio": 0.4,
       "shaftRatio": 0.6,
       "double": true,
+      "fills": [],
       "labels": {
         "center": "D30V30F5\n12V→5V",
         "topRight": "VOUT",
         "bottomLeft": "GND"
       },
       "labelSize": 20,
-      "labelFont": "konai-font",
-      "fills": []
+      "labelFont": "konai-font"
     },
     {
       "id": "highlight-1",
@@ -764,13 +764,6 @@
       ],
       "form": "straight",
       "roundCorners": true,
-      "labels": {
-        "center": "D30V30F5\n12V→5V",
-        "topRight": "VOUT",
-        "bottomLeft": "GND"
-      },
-      "labelSize": 20,
-      "labelFont": "konai-font",
       "handPoints": [
         [
           0,
@@ -842,7 +835,14 @@
             ]
           ]
         }
-      ]
+      ],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     },
     {
       "id": "freeshape-2",
@@ -881,13 +881,6 @@
       ],
       "form": "orthogonal",
       "roundCorners": false,
-      "labels": {
-        "center": "D30V30F5\n12V→5V",
-        "topRight": "VOUT",
-        "bottomLeft": "GND"
-      },
-      "labelSize": 20,
-      "labelFont": "konai-font",
       "handPoints": [
         [
           0,
@@ -906,7 +899,14 @@
           66
         ]
       ],
-      "fills": []
+      "fills": [],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     }
   ],
   "appState": {
