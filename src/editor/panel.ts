@@ -18,7 +18,7 @@ import { $ } from './editor.ts';
 import type { ColorProp, Editor } from './editor.ts';
 
 export const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
-const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || v === 'direction' || v === 'route' || v === 'roundElbows' || v === 'startArrowhead' || v === 'endArrowhead' || STYLE_KEYS.some((k) => k === v);
+const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || v === 'direction' || v === 'route' || v === 'corners' || v === 'startArrowhead' || v === 'endArrowhead' || STYLE_KEYS.some((k) => k === v);
 /** The fields only a blur has: its way and its strength. */
 const isBlurProp = (prop: StyleProp): prop is 'mode' | 'strength' => prop === 'mode' || prop === 'strength';
 
@@ -172,8 +172,11 @@ export function installPanel(editor: Editor): void {
     const hasCorners = selected.length ? selected.some((el) => el.type === 'freeshape' && cornered(el.form)) : cornered(context.style.form);
     if (!hasCorners) visible.delete('roundCorners');
     // An elbow's corners only for an elbow; arrowheads are a drawn line's own (not a next style).
-    const elbows = selected.length ? selected.some((el) => (el.type === 'line' || el.type === 'arrow') && el.route === 'elbow') : context.style.route === 'elbow';
-    if (!elbows) visible.delete('roundElbows');
+    // A line's corners: an elbow's, or a straight line's with waypoints; for the next line, unless a curve.
+    const turns = selected.length
+      ? selected.some((el) => (el.type === 'line' || el.type === 'arrow') && (el.route === 'elbow' || (el.route === 'straight' && el.points.length > 2)))
+      : context.style.route === 'elbow' || context.style.route === 'straight';
+    if (!turns) visible.delete('corners');
     if (!selected.length) { visible.delete('startArrowhead'); visible.delete('endArrowhead'); }
     for (const section of panel.querySelectorAll('section')) {
       section.hidden = !visible.has(section.dataset.section);
@@ -280,7 +283,7 @@ export function installPanel(editor: Editor): void {
     // A brace's direction: the next brace's. A line's route and corners: the next line's and arrow's; its
     // arrowheads are its own.
     const braceProp = prop === 'direction';
-    const lineProp = prop === 'route' || prop === 'roundElbows' || prop === 'startArrowhead' || prop === 'endArrowhead';
+    const lineProp = prop === 'route' || prop === 'corners' || prop === 'startArrowhead' || prop === 'endArrowhead';
     if (formProp) state.currentFreeshapeStyle = readFreeshapeStyle({ ...state.currentFreeshapeStyle, ...patch }, state.currentFreeshapeStyle);
     else if (braceProp) state.currentBraceStyle = readBraceStyle(patch, state.currentBraceStyle);
     else if (lineProp) state.currentLineStyle = readLineStyle({ ...state.currentLineStyle, ...patch }, state.currentLineStyle);

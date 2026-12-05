@@ -61,19 +61,21 @@ test('the bend handle sits on the middle section; dragging it gives the share al
 });
 
 test('paths: round elbows and curves are paths; straight and sharp elbows are not', () => {
-  const el = line([[0, 0], [100, 0], [100, 200], [200, 200]], { route: 'elbow', roundElbows: true });
+  const el = line([[0, 0], [100, 0], [100, 200], [200, 200]], { route: 'elbow', corners: 'round' });
   const d = linePath(el);
   assert.ok(d && d.startsWith('M 10 20') && (d.match(/Q/g) ?? []).length === 2 && d.endsWith('L 210 220'), d ?? '');
-  assert.equal(linePath({ ...el, roundElbows: false }), null);
+  assert.equal(linePath({ ...el, corners: 'sharp' }), null);
   assert.equal(linePath(line([[0, 0], [100, 50]])), null);
   const c = linePath(line([[0, 0], [50, 10], [100, 50], [150, 60]], { route: 'curve' }));
   assert.ok(c && c.startsWith('M 10 20') && c.includes('Q') && c.endsWith('L 160 80'), c ?? '');
 });
 
 test('the next line style: straight and sharp by default', () => {
-  assert.deepEqual(readLineStyle(undefined), { route: 'straight', roundElbows: false });
-  assert.deepEqual(readLineStyle({ route: 'elbow', roundElbows: true }), { route: 'elbow', roundElbows: true });
-  assert.deepEqual(readLineStyle({ route: 'zigzag' }, { route: 'curve', roundElbows: true }), { route: 'curve', roundElbows: true });
+  assert.deepEqual(readLineStyle(undefined), { route: 'straight', corners: 'sharp' });
+  assert.deepEqual(readLineStyle({ route: 'elbow', corners: 'smooth' }), { route: 'elbow', corners: 'smooth' });
+  assert.deepEqual(readLineStyle({ route: 'zigzag' }, { route: 'curve', corners: 'round' }), { route: 'curve', corners: 'round' });
+  // Saved by 0.6.0: round elbows stay round.
+  assert.deepEqual(readLineStyle({ route: 'elbow', roundElbows: true }), { route: 'elbow', corners: 'round' });
 });
 
 test('elbows and curves are worked out again whenever the elements change; unchanged ones stay the same object', async () => {
@@ -131,4 +133,48 @@ test('an elbow that comes loose keeps the way it ran', async () => {
   // One shape gone: still level.
   const [, half] = updateBoundArrows(unbindMissing([a, bound]));
   assert.ok(half.type === 'arrow' && half.points[0][1] === half.points[1][1], JSON.stringify(half.type === 'arrow' && half.points));
+});
+
+test('corners on a straight line with waypoints: round turns, or smooth curves pulled toward each point', async () => {
+  const { lineOutline } = await import('../src/core/route.ts');
+  const v = line([[0, 0], [100, 100], [200, 0]]);
+  assert.equal(linePath(v), null);
+  const round = linePath({ ...v, corners: 'round' });
+  assert.ok(round && (round.match(/Q/g) ?? []).length === 1, round ?? '');
+  // One waypoint, smooth: one curve from start to end with the waypoint as its pull.
+  assert.equal(linePath({ ...v, corners: 'smooth' }), 'M 10 20 Q 110 120 210 20');
+  // Two waypoints: to the middle of the section between them, then on to the end.
+  assert.equal(linePath({ ...line([[0, 0], [100, 0], [100, 100], [200, 100]]), corners: 'smooth' }), 'M 10 20 Q 110 20 110 70 Q 110 120 210 120');
+  // Two points only: a plain line whatever the corners.
+  assert.equal(linePath({ ...line([[0, 0], [100, 0]]), corners: 'smooth' }), null);
+  // The outline of a smooth line follows the curve: its lowest point is half way down, not at the waypoint.
+  const out = lineOutline({ ...v, corners: 'smooth' });
+  const low = Math.max(...out.map((p) => p[1]));
+  assert.ok(Math.abs(low - 70) < 1, String(low));
+  assert.deepEqual(lineOutline(v), [[10, 20], [110, 120], [210, 20]]);
+});
+
+test('clicks on a smooth line follow its curve', async () => {
+  const { hitTest } = await import('../src/core/hit.ts');
+  const v = { ...line([[0, 0], [100, 100], [200, 0]]), corners: 'smooth' as const };
+  assert.ok(hitTest(v, 110, 70));
+  assert.equal(hitTest(v, 110, 118), false);
+  assert.ok(hitTest({ ...v, corners: 'sharp' }, 110, 118));
+});
+
+test('a file from 0.6.0 with round elbows reads round; unknown corners are sharp', async () => {
+  const { parse, serialize } = await import('../src/core/scene.ts');
+  const el = line([[0, 0], [100, 0], [100, 200], [200, 200]], { route: 'elbow', corners: 'smooth' });
+  const r = parse(serialize([el], {}));
+  assert.ok(r.ok);
+  assert.deepEqual(r.elements, [el]);
+  const raw = JSON.parse(serialize([el], {}));
+  delete raw.elements[0].corners;
+  raw.elements[0].roundElbows = true;
+  const old = parse(JSON.stringify(raw));
+  assert.ok(old.ok && old.elements[0].type === 'arrow' && old.elements[0].corners === 'round');
+  raw.elements[0].roundElbows = false;
+  raw.elements[0].corners = 'wavy';
+  const odd = parse(JSON.stringify(raw));
+  assert.ok(odd.ok && odd.elements[0].type === 'arrow' && odd.elements[0].corners === 'sharp');
 });

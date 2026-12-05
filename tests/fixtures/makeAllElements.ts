@@ -92,7 +92,7 @@ export function fullElements(): FullElements {
     },
     arrow: {
       ...createElement('arrow', 200, 160, { strokeColor: '#1e1e1e', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),
-      id: 'arrow-1', seed: 105, width: 120, height: 60, points: [[0, 0], [60, -20], [120, 40]], endArrowhead: 'arrow',
+      id: 'arrow-1', seed: 105, width: 120, height: 60, points: [[0, 0], [60, -20], [120, 40]], endArrowhead: 'arrow', corners: 'smooth',
       startBinding: null, endBinding: null,
     },
     arrowNoHead: {
@@ -141,7 +141,7 @@ export function fullElements(): FullElements {
     elbow: {
       ...createElement('arrow', 420, 400, { strokeColor: '#1971c2', strokeWidth: 2, strokeStyle: 'dashed', roughness: 1 }, noRandom),
       id: 'elbow-1', seed: 122, width: 120, height: 80, points: [[0, 0], [36, 0], [36, 80], [120, 80]], endArrowhead: 'arrow',
-      startArrowhead: 'arrow', route: 'elbow', roundElbows: true, bend: 0.3, startBinding: null, endBinding: null,
+      startArrowhead: 'arrow', route: 'elbow', corners: 'round', bend: 0.3, startBinding: null, endBinding: null,
     },
     note: {
       ...createNote(360, 400, { strokeColor: '#c2255c', backgroundColor: '#b2f2bb', fontFamily: 'zen-kurenaido', roughness: 2, rounded: false, opacity: 90 }, Date.UTC(2026, 10, 30, 3, 0), noRandom),

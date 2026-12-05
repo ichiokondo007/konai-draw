@@ -2,24 +2,33 @@
 // curve (an S). An elbow or a curve is worked out from its two ends — the box of the shape an end is bound to,
 // or the end's point — and, for an elbow, where along the way it turns (`bend`). Its points are always the
 // route as drawn, so clicks, boxes and exports use them as for any line. Pure, no DOM.
-import type { Box, LineRoute, LinearElement, Point } from './types.ts';
+import type { Box, LineCorners, LineRoute, LinearElement, Point } from './types.ts';
 
 export const LINE_ROUTES: readonly LineRoute[] = ['straight', 'elbow', 'curve'];
 export const isLineRoute = (v: unknown): v is LineRoute => LINE_ROUTES.some((r) => r === v);
 /** Where an elbow turns, as a share of the way from start to end, when nothing else is known. */
 export const DEFAULT_BEND = 0.5;
 
+export const LINE_CORNERS: readonly LineCorners[] = ['sharp', 'round', 'smooth'];
+const isLineCorners = (v: unknown): v is LineCorners => LINE_CORNERS.some((c) => c === v);
+
+/** A line's corners from file or saved fields; 0.6.0's `roundElbows: true` is round. Null when neither says. */
+function cornersIn(r: Readonly<Record<string, unknown>>): LineCorners | null {
+  if (isLineCorners(r.corners)) return r.corners;
+  return r.roundElbows === true ? 'round' : null;
+}
+
+/** A line's corners read from a file: unknown or missing ones are sharp. */
+export const readCorners = (raw: Readonly<Record<string, unknown>>): LineCorners => cornersIn(raw) ?? 'sharp';
+
 /** The next line's and arrow's route and corners; kept apart from the other next styles and saved. */
-export type LineStyle = Pick<LinearElement, 'route' | 'roundElbows'>;
-export const DEFAULT_LINE_STYLE: Readonly<LineStyle> = Object.freeze({ route: 'straight', roundElbows: false });
+export type LineStyle = Pick<LinearElement, 'route' | 'corners'>;
+export const DEFAULT_LINE_STYLE: Readonly<LineStyle> = Object.freeze({ route: 'straight', corners: 'sharp' });
 
 /** The next line style from saved or pasted fields: missing or unknown ones are the fallback's. */
 export function readLineStyle(raw: unknown, fallback: Readonly<LineStyle> = DEFAULT_LINE_STYLE): LineStyle {
   const r: Readonly<Record<string, unknown>> = raw && typeof raw === 'object' ? { ...raw } : {};
-  return {
-    route: isLineRoute(r.route) ? r.route : fallback.route,
-    roundElbows: typeof r.roundElbows === 'boolean' ? r.roundElbows : fallback.roundElbows,
-  };
+  return { route: isLineRoute(r.route) ? r.route : fallback.route, corners: cornersIn(r) ?? fallback.corners };
 }
 
 /** A share of the way for an elbow's turn: within 0..1, else the default. */
@@ -138,31 +147,68 @@ const num = (v: number): string => String(Math.round(v * 100) / 100);
 const dist = (a: Point, b: Point): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
 /**
- * The line as an SVG path in the scene for those drawn as a path: an elbow with round corners (each turn a
- * curve of up to ELBOW_ROUND, at most half of each section beside it) or a curve (through the midpoints of its
- * points). Null for those drawn as a plain line of points.
+ * The line as an SVG path in the scene for those drawn as a path, or null for a plain line of points:
+ * - a curve: through the midpoints of its points;
+ * - round corners (an elbow, or a straight line with waypoints): each turn a curve of up to ELBOW_ROUND, at
+ *   most half of each section beside it;
+ * - smooth corners: from the start, each turn the pull of a curve on to the middle of the next section (the
+ *   last on to the end) — one turn makes one curve from start to end, inside the corner.
  */
 export function linePath(el: LinearElement): string | null {
   const pts = scenePoints(el);
   const n = pts.length;
-  if (n < 3 || !((el.route === 'elbow' && el.roundElbows) || el.route === 'curve')) return null;
+  if (n < 3 || (el.route !== 'curve' && el.corners === 'sharp')) return null;
+  const mid = (a: Point, b: Point): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
   const parts = [`M ${num(pts[0][0])} ${num(pts[0][1])}`];
   if (el.route === 'curve') {
     for (let i = 1; i < n - 1; i++) {
-      const m: Point = [(pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2];
+      const m = mid(pts[i], pts[i + 1]);
       parts.push(`Q ${num(pts[i][0])} ${num(pts[i][1])} ${num(m[0])} ${num(m[1])}`);
     }
-  } else {
+    parts.push(`L ${num(pts[n - 1][0])} ${num(pts[n - 1][1])}`);
+    return parts.join(' ');
+  }
+  if (el.corners === 'smooth') {
     for (let i = 1; i < n - 1; i++) {
-      const c = pts[i], prev = pts[i - 1], next = pts[i + 1];
-      const r = Math.min(ELBOW_ROUND, dist(prev, c) / 2, dist(c, next) / 2);
-      const toward = (to: Point): Point => { const d = dist(c, to); return d > 0 ? [c[0] + ((to[0] - c[0]) * r) / d, c[1] + ((to[1] - c[1]) * r) / d] : c; };
-      const [f, t] = [toward(prev), toward(next)];
-      parts.push(`L ${num(f[0])} ${num(f[1])}`, `Q ${num(c[0])} ${num(c[1])} ${num(t[0])} ${num(t[1])}`);
+      const to = i === n - 2 ? pts[n - 1] : mid(pts[i], pts[i + 1]);
+      parts.push(`Q ${num(pts[i][0])} ${num(pts[i][1])} ${num(to[0])} ${num(to[1])}`);
     }
+    return parts.join(' ');
+  }
+  for (let i = 1; i < n - 1; i++) {
+    const c = pts[i], prev = pts[i - 1], next = pts[i + 1];
+    const r = Math.min(ELBOW_ROUND, dist(prev, c) / 2, dist(c, next) / 2);
+    const toward = (to: Point): Point => { const d = dist(c, to); return d > 0 ? [c[0] + ((to[0] - c[0]) * r) / d, c[1] + ((to[1] - c[1]) * r) / d] : c; };
+    const [f, t] = [toward(prev), toward(next)];
+    parts.push(`L ${num(f[0])} ${num(f[1])}`, `Q ${num(c[0])} ${num(c[1])} ${num(t[0])} ${num(t[1])}`);
   }
   parts.push(`L ${num(pts[n - 1][0])} ${num(pts[n - 1][1])}`);
   return parts.join(' ');
+}
+
+/** Steps each smooth curve is cut into for clicks. */
+const OUTLINE_STEPS = 12;
+
+/**
+ * The line as points in the scene (unturned) for clicks: a smooth line's curves cut into small steps, so a
+ * click follows what is drawn; any other line its own points (round turns stay within a few units of them).
+ */
+export function lineOutline(el: LinearElement): Point[] {
+  const pts = scenePoints(el);
+  const n = pts.length;
+  if (n < 3 || el.route === 'curve' || el.corners !== 'smooth') return pts;
+  const mid = (a: Point, b: Point): Point => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const out: Point[] = [pts[0]];
+  let from = pts[0];
+  for (let i = 1; i < n - 1; i++) {
+    const c = pts[i], to = i === n - 2 ? pts[n - 1] : mid(pts[i], pts[i + 1]);
+    for (let k = 1; k <= OUTLINE_STEPS; k++) {
+      const t = k / OUTLINE_STEPS, u = 1 - t;
+      out.push([u * u * from[0] + 2 * u * t * c[0] + t * t * to[0], u * u * from[1] + 2 * u * t * c[1] + t * t * to[1]]);
+    }
+    from = to;
+  }
+  return out;
 }
 
 /**
