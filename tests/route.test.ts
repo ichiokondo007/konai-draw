@@ -101,3 +101,18 @@ test('elbows and curves are worked out again whenever the elements change; uncha
   const plain = line([[0, 0], [200, 100]]);
   assert.equal(updateBoundArrows([plain])[0], plain);
 });
+
+test('made straight again, an elbow keeps only its ends; a pasted or picked route goes through the same', async () => {
+  const { withRoute } = await import('../src/core/route.ts');
+  const { applyStyleTo } = await import('../src/core/clipboard.ts');
+  const el = line([[0, 0], [100, 0], [100, 200], [200, 200]], { route: 'elbow' });
+  const s = withRoute(el, 'straight');
+  assert.deepEqual(s.points, [[0, 0], [200, 200]]);
+  assert.equal(s.route, 'straight');
+  assert.equal(withRoute(el, 'elbow'), el);
+  assert.deepEqual(applyStyleTo(el, { route: 'straight' }).points, [[0, 0], [200, 200]]);
+  assert.equal(applyStyleTo(el, { startArrowhead: 'arrow' }).startArrowhead, 'arrow');
+  // A rectangle takes no route nor arrowheads.
+  const rect = createElement('rectangle', 0, 0);
+  assert.equal(applyStyleTo(rect, { route: 'elbow', startArrowhead: 'arrow' }), rect);
+});

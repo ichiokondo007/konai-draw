@@ -14,11 +14,14 @@ import { createHighlight, highlightIsClick } from '../core/highlight.ts';
 import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrowHandle, pickBlockArrowHandle } from '../core/blockArrow.ts';
 import type { BlockArrowHandle } from '../core/blockArrow.ts';
 import { createBrace } from '../core/brace.ts';
+import { bendAt, bendHandle } from '../core/route.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
 import type { DrawElement, NoteElement, Point } from '../core/types.ts';
 import { $, drawnElement } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
+/** Screen pixels from an elbow's yellow handle that still take it. */
+const BEND_REACH = 9;
 
 /** Said when a freeshape is let go away from where it began. */
 const NOT_CLOSED = '描き始めの近くで離すと図形になります';
@@ -126,7 +129,10 @@ export function installPointer(editor: Editor): void {
       const blockArrow = editor.selectedBlockArrow();
       // The yellow handles sit inside the frame, clear of its handles; where they meet the body, they win.
       const shapeHandle = shapeHandleUnder(x, y);
-      if (blockArrow && shapeHandle) {
+      const bendPoint = line ? bendHandle(line) : null;
+      if (line && bendPoint && Math.hypot(x - bendPoint[0], y - bendPoint[1]) <= BEND_REACH / state.view.zoom) {
+        editor.action = { mode: 'bend', id: line.id, original: line, originals: state.elements, moved: false };
+      } else if (blockArrow && shapeHandle) {
         editor.action = { mode: 'adjust', id: blockArrow.id, handle: shapeHandle, startX: x, startY: y, original: blockArrow, originals: state.elements, moved: false };
       // An end dot is only ever found on the lone selected line, so `line` is there whenever `end` is.
       } else if (line && end) {
@@ -185,7 +191,9 @@ export function installPointer(editor: Editor): void {
       editor.action = erasing;
       eraseAt(erasing, x, y);
     } else {
-      const el = createElement(state.tool, x, y, state.currentStyle);
+      const made = createElement(state.tool, x, y, state.currentStyle);
+      // A line or arrow takes the next route and corners.
+      const el = isLinear(made) ? { ...made, ...state.currentLineStyle } : made;
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: isLinear(el) ? bindTargetAt(x, y, null, e.altKey) : null, candidate: null };
     }
     canvas.setPointerCapture(e.pointerId);
@@ -251,6 +259,13 @@ export function installPointer(editor: Editor): void {
         action.candidate = bindTargetAt(x, y, other?.elementId ?? null, e.altKey);
         const dragged = bindEnd(moveEnd(line, end, [x, y]), end, action.candidate);
         editor.setElements(action.originals.map((el) => (el.id === id ? dragged : el)));
+        break;
+      }
+      case 'bend': {
+        // The elbow's middle section follows the pointer across; its ends stay.
+        action.moved = true;
+        const bent = { ...action.original, bend: bendAt(action.original, [x, y]) };
+        editor.setElements(action.originals.map((el) => (el.id === action.id ? bent : el)));
         break;
       }
       case 'adjust': {
@@ -367,6 +382,7 @@ export function installPointer(editor: Editor): void {
           editor.commit();
         }
         break;
+      case 'bend':
       case 'adjust':
         // One undo step per drag, and none when the shares came back to where they were.
         if (done.moved && state.elements.some((el, i) => el !== done.originals[i])) editor.commit();

@@ -12,6 +12,7 @@ import { canHoldFills, fromRatio } from './core/fill.ts';
 import type { FillOwner } from './core/fill.ts';
 import { blockArrowPoints } from './core/blockArrow.ts';
 import { bracePath } from './core/brace.ts';
+import { linePath } from './core/route.ts';
 import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from './core/wrap.ts';
 import type { ImageSource } from './imageStore.ts';
 
@@ -107,13 +108,21 @@ function roundedRectPath(x: number, y: number, w: number, h: number, r: number =
     + `L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} Z`;
 }
 
-function arrowheadLines(el: LinearElement): Segment[] {
-  const pts = el.points;
+/**
+ * The two strokes of an arrowhead at one end: along that end's last section (a curve's last step is its
+ * direction there), as long as 30 or half the whole line, whichever is shorter.
+ */
+function arrowheadLines(el: LinearElement, end: 'start' | 'end'): Segment[] {
+  const pts = end === 'end' ? el.points : [...el.points].reverse();
+  if (pts.length < 2) return [];
   const [tx, ty] = pts[pts.length - 1];
-  const [fx, fy] = pts[pts.length - 2];
-  const len = Math.hypot(tx - fx, ty - fy);
-  if (len === 0) return [];
-  const size = Math.min(30, len / 2);
+  let k = pts.length - 2;
+  while (k > 0 && pts[k][0] === tx && pts[k][1] === ty) k--;
+  const [fx, fy] = pts[k];
+  if (Math.hypot(tx - fx, ty - fy) === 0) return [];
+  let whole = 0;
+  for (let i = 1; i < pts.length; i++) whole += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+  const size = Math.min(30, whole / 2);
   const angle = Math.atan2(ty - fy, tx - fx);
   const spread = (20 * Math.PI) / 180;
   return [angle + Math.PI - spread, angle + Math.PI + spread].map((a): Segment => [
@@ -144,10 +153,14 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | 
     case 'line':
     case 'arrow': {
       const lineOpts = { ...o, fill: undefined };
-      const list = [g.linearPath(el.points.map(([px, py]): Point => [x + px, y + py]), lineOpts)];
-      if (el.type === 'arrow' && el.endArrowhead === 'arrow') {
-        const headOpts = { ...lineOpts, strokeLineDash: undefined };
-        for (const [x1, y1, x2, y2] of arrowheadLines(el)) list.push(g.line(x1, y1, x2, y2, headOpts));
+      // Round elbows and curves are paths; anything else a line through its points.
+      const d = linePath(el);
+      const list = [d ? g.path(d, lineOpts) : g.linearPath(el.points.map(([px, py]): Point => [x + px, y + py]), lineOpts)];
+      const headOpts = { ...lineOpts, strokeLineDash: undefined };
+      const ends: readonly ('start' | 'end')[] = ['start', 'end'];
+      for (const end of ends) {
+        if ((end === 'start' ? el.startArrowhead : el.endArrowhead) !== 'arrow') continue;
+        for (const [x1, y1, x2, y2] of arrowheadLines(el, end)) list.push(g.line(x1, y1, x2, y2, headOpts));
       }
       return list;
     }

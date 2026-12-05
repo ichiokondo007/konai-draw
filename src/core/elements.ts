@@ -35,8 +35,9 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   // A rectangle's rows without its corners; its form (by hand, straight, level and upright, ellipse) and its own
   // corners (shown for straight and level-and-upright only).
   freeshape: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'roundCorners', 'opacity'],
-  arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
-  line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
+  // A line's look, its route and turns (round only for an elbow), and its two ends' arrowheads.
+  arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'roundElbows', 'startArrowhead', 'endArrowhead', 'opacity'],
+  line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'roundElbows', 'startArrowhead', 'endArrowhead', 'opacity'],
   freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
   // Its own colours and widths (see highlight.ts); always a smooth, solid band.
   highlight: ['strokeColor', 'strokeWidth', 'opacity'],

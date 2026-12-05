@@ -150,3 +150,14 @@ export function linePath(el: LinearElement): string | null {
   parts.push(`L ${num(pts[n - 1][0])} ${num(pts[n - 1][1])}`);
   return parts.join(' ');
 }
+
+/**
+ * The line given another route: made straight, only its two ends are kept (an elbow's turns would otherwise
+ * stay as a bent straight line); an elbow or a curve is laid out from its ends when the elements next change.
+ */
+export function withRoute(el: LinearElement, route: LineRoute): LinearElement {
+  if (route === el.route) return el;
+  if (route !== 'straight' || el.points.length <= 2) return { ...el, route };
+  const first = el.points[0], last = el.points[el.points.length - 1];
+  return { ...el, route, points: [first, last], width: Math.abs(last[0] - first[0]), height: Math.abs(last[1] - first[1]) };
+}

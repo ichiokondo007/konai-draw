@@ -10,6 +10,7 @@ import { readRecentColors } from './core/color.ts';
 import { blockArrowHandlesAt, readBlockArrowStyle } from './core/blockArrow.ts';
 import { readFreeshapeStyle } from './core/freeshapeForm.ts';
 import { readBraceStyle } from './core/brace.ts';
+import { readLineStyle } from './core/route.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
 import { serialize, parse } from './core/scene.ts';
@@ -97,6 +98,7 @@ async function start() {
     state.currentHighlightStyle = readHighlightStyle(prefs.currentHighlightStyle);
     state.currentFreeshapeStyle = readFreeshapeStyle(prefs.currentFreeshapeStyle);
     state.currentBraceStyle = readBraceStyle(prefs.currentBraceStyle);
+    state.currentLineStyle = readLineStyle(prefs.currentLineStyle);
     state.currentFillStyle = readFillToolStyle(prefs.currentFillStyle);
     state.toolLocked = readToolLocked(prefs);
     state.lastShape = readLastShape(prefs);
