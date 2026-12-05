@@ -3,7 +3,7 @@
 import { bounds } from './elements.ts';
 import { distToPolyline } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
-import { routePoints } from './route.ts';
+import { routePoints, wayOf } from './route.ts';
 import type { RouteEnd } from './route.ts';
 import type { BlockArrowElement, Binding, Box, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement } from './types.ts';
 
@@ -152,7 +152,9 @@ function throughPoints(el: LinearElement, pts: readonly Point[]): LinearElement 
 function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableElement | undefined, end: BindableElement | undefined, gap: number): LinearElement {
   const before = screenPoints(el);
   const ends = (target: BindableElement | undefined, point: Point): RouteEnd => ({ point, box: target ? outerBounds(target) : null });
-  const pts = routePoints(route, ends(start, before[0]), ends(end, before[before.length - 1]), el.bend, gap);
+  // Bound at both ends, it runs the way the shapes stand; with a free end it keeps the way it ran.
+  const way = start && end ? null : wayOf(before);
+  const pts = routePoints(route, ends(start, before[0]), ends(end, before[before.length - 1]), el.bend, gap, way);
   if (pts.length < 2) return el;
   const same = !normalizeAngle(el.angle) && pts.length === before.length && pts.every((p, i) => !moved(p, before[i]));
   return same ? el : throughPoints(el, pts);

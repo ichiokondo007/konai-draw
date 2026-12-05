@@ -25,6 +25,16 @@ export function readLineStyle(raw: unknown, fallback: Readonly<LineStyle> = DEFA
 /** A share of the way for an elbow's turn: within 0..1, else the default. */
 export const readBend = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1 ? v : DEFAULT_BEND);
 
+/** Which way a route leaves and enters: out of left or right sides (level), or top or bottom (upright). */
+export type Way = 'level' | 'upright';
+
+/** The way an elbow or curve runs now, from its first step; null for one not yet laid out (two points). */
+export function wayOf(points: readonly Point[]): Way | null {
+  if (points.length < 3) return null;
+  const [a, b] = points;
+  return Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) ? 'level' : 'upright';
+}
+
 /** One end of a route: the box of the shape it is bound to, or (box null) just its point. */
 export type RouteEnd = { point: Point; box: Box | null };
 
@@ -51,14 +61,15 @@ function tidy(points: readonly Point[]): Point[] {
  * gap between them; when they overlap both ways, by their centres), else upright. A bound end leaves from the
  * middle of its box's side that faces the other end, `gap` out; a free end leaves from its point.
  * Elbow: out level (or upright), turn at `bend` of the way, across, turn, in. Curve: an S with the same ends,
- * leaving and entering along the same directions, as CURVE_STEPS + 1 points.
+ * leaving and entering along the same directions, as CURVE_STEPS + 1 points. `way`, when given, says which
+ * way it runs instead (a line that came loose keeps the way it ran).
  */
-export function routePoints(route: 'elbow' | 'curve', start: RouteEnd, end: RouteEnd, bend: number, gap: number): Point[] {
+export function routePoints(route: 'elbow' | 'curve', start: RouteEnd, end: RouteEnd, bend: number, gap: number, way: Way | null = null): Point[] {
   const a = boxOf(start), b = boxOf(end);
   const ca = centre(a), cb = centre(b);
   const dx = cb[0] - ca[0], dy = cb[1] - ca[1];
   const gx = Math.abs(dx) - (a.width + b.width) / 2, gy = Math.abs(dy) - (a.height + b.height) / 2;
-  const level = gx > 0 || gy > 0 ? gx >= gy : Math.abs(dx) >= Math.abs(dy);
+  const level = way ? way === 'level' : gx > 0 || gy > 0 ? gx >= gy : Math.abs(dx) >= Math.abs(dy);
   const sx = dx >= 0 ? 1 : -1, sy = dy >= 0 ? 1 : -1;
   // Where each end leaves: the facing side's middle, `gap` out; a free end, its point.
   const port = (end: RouteEnd, bx: Box, out: number): Point => {
@@ -104,7 +115,9 @@ export function bendHandle(el: LinearElement): Point | null {
   return mid ? [(mid[0][0] + mid[1][0]) / 2, (mid[0][1] + mid[1][1]) / 2] : null;
 }
 
-/** The share of the way (0..1) for an elbow's turn put where the pointer is (`p` in the scene). */
+const BEND_MIN = 0.05, BEND_MAX = 0.95;
+
+/** The share of the way (BEND_MIN..BEND_MAX) for an elbow's turn put where the pointer is (`p` in the scene). */
 export function bendAt(el: LinearElement, p: Point): number {
   const mid = middleSection(el);
   if (!mid) return el.bend;
@@ -115,7 +128,8 @@ export function bendAt(el: LinearElement, p: Point): number {
   const span = upright ? e[0] - s[0] : e[1] - s[1];
   if (span === 0) return el.bend;
   const share = ((upright ? p[0] : p[1]) - (upright ? s[0] : s[1])) / span;
-  return Math.min(1, Math.max(0, share));
+  // Never right at an end: the first and last sections then always leave and enter their sides.
+  return Math.min(BEND_MAX, Math.max(BEND_MIN, share));
 }
 
 /** Elbows turn round by at most this. */

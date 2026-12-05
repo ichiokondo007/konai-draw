@@ -130,7 +130,8 @@ export function installPointer(editor: Editor): void {
       // The yellow handles sit inside the frame, clear of its handles; where they meet the body, they win.
       const shapeHandle = shapeHandleUnder(x, y);
       const bendPoint = line ? bendHandle(line) : null;
-      if (line && bendPoint && Math.hypot(x - bendPoint[0], y - bendPoint[1]) <= BEND_REACH / state.view.zoom) {
+      // An end dot comes first where they meet (a short elbow).
+      if (line && !end && bendPoint && Math.hypot(x - bendPoint[0], y - bendPoint[1]) <= BEND_REACH / state.view.zoom) {
         editor.action = { mode: 'bend', id: line.id, original: line, originals: state.elements, moved: false };
       } else if (blockArrow && shapeHandle) {
         editor.action = { mode: 'adjust', id: blockArrow.id, handle: shapeHandle, startX: x, startY: y, original: blockArrow, originals: state.elements, moved: false };
@@ -400,7 +401,8 @@ export function installPointer(editor: Editor): void {
         break;
       case 'rotate':
         angleLabel.hidden = true;
-        if (state.elements.some((el, i) => el !== done.originals[i] && el.angle !== done.originals[i].angle)) editor.commit();
+        // Turned at all (an elbow or curve takes its turn into its points, its angle staying 0).
+        if (done.delta !== 0 && state.elements.some((el, i) => el !== done.originals[i])) editor.commit();
         else editor.setElements(done.originals);
         break;
     }

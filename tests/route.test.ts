@@ -53,8 +53,9 @@ test('the bend handle sits on the middle section; dragging it gives the share al
   const el = line([[0, 0], [100, 0], [100, 200], [200, 200]], { route: 'elbow' });
   assert.deepEqual(bendHandle(el), [110, 120]);
   assert.equal(bendAt(el, [60, 999]), 0.25);
-  assert.equal(bendAt(el, [-500, 0]), 0);
-  assert.equal(bendAt(el, [900, 0]), 1);
+  // Never right at an end: the first and last sections always leave and enter their sides (and the handle stays).
+  assert.equal(bendAt(el, [-500, 0]), 0.05);
+  assert.equal(bendAt(el, [900, 0]), 0.95);
   assert.equal(bendHandle(line([[0, 0], [100, 0]], { route: 'elbow' })), null);
   assert.equal(bendHandle(line([[0, 0], [100, 0], [100, 200], [200, 200]], { route: 'straight' })), null);
 });
@@ -115,4 +116,19 @@ test('made straight again, an elbow keeps only its ends; a pasted or picked rout
   // A rectangle takes no route nor arrowheads.
   const rect = createElement('rectangle', 0, 0);
   assert.equal(applyStyleTo(rect, { route: 'elbow', startArrowhead: 'arrow' }), rect);
+});
+
+test('an elbow that comes loose keeps the way it ran', async () => {
+  const { updateBoundArrows, unbindMissing } = await import('../src/core/bindings.ts');
+  const a = { ...createElement('rectangle', 0, 0), id: 'a', width: 100, height: 400 };
+  const b = { ...createElement('rectangle', 300, 0), id: 'b', width: 100, height: 10 };
+  const k: LinearElement = { ...line([[0, 0], [10, 10]]), id: 'k', route: 'elbow', startBinding: { elementId: 'a' }, endBinding: { elementId: 'b' } };
+  const [, , bound] = updateBoundArrows([a, b, k]);
+  assert.ok(bound.type === 'arrow' && bound.points[0][1] === bound.points[1][1], 'runs level out of the side');
+  // Both shapes gone: the ends are free, and it still runs level.
+  const [loose] = updateBoundArrows(unbindMissing([bound]));
+  assert.ok(loose.type === 'arrow' && loose.points.length === 4 && loose.points[0][1] === loose.points[1][1], JSON.stringify(loose.type === 'arrow' && loose.points));
+  // One shape gone: still level.
+  const [, half] = updateBoundArrows(unbindMissing([a, bound]));
+  assert.ok(half.type === 'arrow' && half.points[0][1] === half.points[1][1], JSON.stringify(half.type === 'arrow' && half.points));
 });

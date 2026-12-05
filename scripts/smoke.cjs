@@ -3404,6 +3404,25 @@ app.whenReady().then(async () => {
     const fan = [];
     for (const t of targets) { await drag([[550, 590], [750, t.y + 15], [930, t.y + 15]]); fan.push((await els()).at(-1)); await key('Escape'); await key('a'); }
     check('route: a fan from one side to a column shares its first section', fan.every((f) => f.route === 'elbow' && JSON.stringify(seen(f)[0]) === '[604,590]' && seen(f)[1][0] === seen(fan[0])[1][0]), JSON.stringify(fan.map((f) => seen(f).slice(0, 2))));
+    // Turning only free elbows: kept, and one undo step.
+    {
+      await key('Escape'); await key('a');
+      const free = [];
+      for (const y of [700, 740]) { await drag([[650, y], [750, y + 10], [850, y + 30]]); free.push((await els()).at(-1)); await key('Escape'); await key('a'); }
+      await key('Escape');
+      const fan = free;
+      await sel(...fan.map((f) => f.id)); await sleep(150);
+      const fr = await js(`window.__konaiDebug.frameOnScreen()`);
+      const r = Math.hypot(fr.rotation[0] - fr.center[0], fr.rotation[1] - fr.center[1]), a0 = Math.atan2(fr.rotation[1] - fr.center[1], fr.rotation[0] - fr.center[0]);
+      await drag(Array.from({ length: 13 }, (_, i) => [fr.center[0] + r * Math.cos(a0 + (Math.PI / 2) * i / 12), fr.center[1] + r * Math.sin(a0 + (Math.PI / 2) * i / 12)]));
+      const turned = await Promise.all(fan.map((f) => get(f.id)));
+      const kept = turned.every((t, i) => JSON.stringify(seen(t)) !== JSON.stringify(seen(fan[i])));
+      await js(`document.getElementById('canvas').focus()`);
+      await key('z', ['control']); await sleep(200);
+      const back = await Promise.all(fan.map((f) => get(f.id)));
+      check('route: turning only free elbows is kept when let go, and undone in one step', fan.every((f) => f.route === 'elbow' && !f.startBinding && !f.endBinding) && kept && back.every((t, i) => JSON.stringify(seen(t)) === JSON.stringify(seen(fan[i]))), JSON.stringify([kept, seen(turned[0]).slice(0, 2)]));
+      await key('Escape');
+    }
     await key('Escape');
     await key('a');
     await click('[data-prop="route"] [data-value="straight"]');
