@@ -270,3 +270,47 @@ export function unbindUnmoved(elements: readonly DrawElement[], ids: ReadonlySet
     return { ...el, startBinding: start, endBinding: end };
   });
 }
+
+/** One waypoint dot of a straight line: a turn, or (virtual) a section's middle where a turn can be added. */
+export type WaypointHandle = { point: Point; index: number; virtual: boolean };
+
+/**
+ * A straight line's waypoint dots (where they are drawn): each turn (`virtual` false) and, faint, the middle
+ * of each section at least `minGap` long (`virtual`: dragging it adds a turn at `index`). None for an elbow or
+ * a curve, whose shape is worked out from their ends.
+ */
+export function waypointHandles(el: LinearElement, minGap: number): WaypointHandle[] {
+  if (el.route !== 'straight') return [];
+  const pts = screenPoints(el);
+  const out: WaypointHandle[] = [];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i], b = pts[i + 1];
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= minGap) out.push({ point: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], index: i + 1, virtual: true });
+    if (i + 1 < pts.length - 1) out.push({ point: b, index: i + 1, virtual: false });
+  }
+  return out;
+}
+
+/** The line with a turn added at `index` (1 .. points − 1), at `p` where it is drawn; its angle folded in. */
+export function insertWaypoint(el: LinearElement, index: number, p: Point): LinearElement {
+  const pts = screenPoints(el);
+  if (index < 1 || index > pts.length - 1) return el;
+  pts.splice(index, 0, p);
+  return throughPoints(el, pts);
+}
+
+/** The line with its turn `index` (not an end) moved to `p` where it is drawn; its angle folded in. */
+export function moveWaypoint(el: LinearElement, index: number, p: Point): LinearElement {
+  const pts = screenPoints(el);
+  if (index < 1 || index > pts.length - 2) return el;
+  pts[index] = p;
+  return throughPoints(el, pts);
+}
+
+/** The line without its turn `index` (an end stays); its angle folded in. */
+export function removeWaypoint(el: LinearElement, index: number): LinearElement {
+  const pts = screenPoints(el);
+  if (index < 1 || index > pts.length - 2) return el;
+  pts.splice(index, 1);
+  return throughPoints(el, pts);
+}

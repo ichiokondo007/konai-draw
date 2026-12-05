@@ -9,7 +9,7 @@ import { NOTE_SIZE } from './wrap.ts';
 import { readBlurStyle } from './blur.ts';
 import { readBlockArrowShape } from './blockArrow.ts';
 import { readBraceStyle } from './brace.ts';
-import { isLineRoute, readBend } from './route.ts';
+import { isLineRoute, readBend, readCorners } from './route.ts';
 import { highlightWidth } from './highlight.ts';
 import { fillsField } from './fill.ts';
 import { withoutClosingRepeats } from './freeshape.ts';
@@ -139,7 +139,7 @@ function cleanElement(raw: unknown): DrawElement | null {
     const ends = {
       startArrowhead,
       route,
-      roundElbows: raw.roundElbows === true,
+      corners: readCorners(raw),
       bend: readBend(raw.bend),
       startBinding: cleanBinding(raw.startBinding), endBinding: cleanBinding(raw.endBinding),
     };
