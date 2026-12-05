@@ -6,6 +6,7 @@ import type { BlockArrowStyle } from './core/blockArrow.ts';
 import type { FreeshapeStyle } from './core/freeshapeForm.ts';
 import type { BraceStyle } from './core/brace.ts';
 import type { LineStyle } from './core/route.ts';
+import type { PaletteMode } from './core/palette.ts';
 import type { HighlightStyle } from './core/highlight.ts';
 import type { FillToolStyle } from './core/fill.ts';
 import type { ShapeTool } from './core/tools.ts';
@@ -62,6 +63,9 @@ export interface SavedPrefs {
   lastShape: ShapeTool;
   /** The asset library drawer is open (see EditorState.libraryOpen). */
   libraryOpen: boolean;
+  /** The colour palette is open, and how it colours (see EditorState.paletteOpen, paletteMode). */
+  paletteOpen: boolean;
+  paletteMode: PaletteMode;
   /** The drawer's card size (see EditorState.libraryCardSize). */
   libraryCardSize: number;
   /** The colour picker's recent colours (see EditorState.recentColors). */

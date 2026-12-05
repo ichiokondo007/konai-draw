@@ -40,10 +40,17 @@
   <button data-tool="blur" data-tip="ぼかし — B" aria-label="ぼかし"><svg viewBox="0 0 20 20"><rect x="3.5" y="3.5" width="13" height="13" rx="2" stroke-dasharray="2.6 1.8"/><g fill="currentColor" stroke="none"><rect x="6.5" y="6.5" width="3" height="3" opacity=".9"/><rect x="10.5" y="6.5" width="3" height="3" opacity=".35"/><rect x="6.5" y="10.5" width="3" height="3" opacity=".55"/><rect x="10.5" y="10.5" width="3" height="3" opacity=".8"/></g></svg></button>
   <button data-tool="eraser" data-tip="消しゴム — E または 0" aria-label="消しゴム"><svg viewBox="0 0 20 20"><path d="M8 16l-4-4 8-8 5 5-7 7zM8 16h9M7.5 8.5l5 5"/></svg><kbd>0</kbd></button>
   <span class="sep"></span>
+  <button id="palette-button" data-tip="カラーパレット" aria-label="カラーパレット" aria-pressed="false" aria-controls="palette"><svg viewBox="0 0 20 20"><path d="M10 3a7 7 0 100 14c1.1 0 1.6-.9 1.2-1.8-.5-1.1.2-2.2 1.4-2.2H15a2.5 2.5 0 002.5-2.5C17.5 6.1 14.1 3 10 3z"/><circle cx="6.5" cy="9" r="1"/><circle cx="9" cy="6" r="1"/><circle cx="13" cy="6.5" r="1"/></svg></button>
   <button id="library-button" data-tip="素材 — Ctrl+L" aria-label="素材" aria-pressed="false" aria-controls="library"><svg viewBox="0 0 20 20"><rect x="5.5" y="3" width="11.5" height="10" rx="1.5"/><path d="M3 6.5v9a1.5 1.5 0 001.5 1.5H14"/><circle cx="9.3" cy="6.6" r="1.2"/><path d="M5.8 12.5l3.4-3 2.2 1.9 2-1.6 3.4 2.6"/></svg></button>
   <button id="more-button" data-tip="その他" aria-label="その他" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 20 20"><circle cx="4.5" cy="10" r="1.3" fill="currentColor"/><circle cx="10" cy="10" r="1.3" fill="currentColor"/><circle cx="15.5" cy="10" r="1.3" fill="currentColor"/></svg></button>
 </div>
 </div>
+
+<aside id="palette" class="island" aria-label="カラーパレット" hidden>
+  <h3>Infographic Pastel</h3>
+  <div id="palette-modes" class="palette-modes" role="group" aria-label="付け方"></div>
+  <div id="palette-grid"></div>
+</aside>
 
 <aside id="style-panel" class="island" aria-label="スタイル" hidden>
   <section data-section="strokeColor"><h3 data-note-label="文字の色" data-highlight-label="色" data-fill-label="塗りの色">線の色</h3><div class="color-row"><div class="row swatches" data-prop="strokeColor" data-palette="shape note"></div>

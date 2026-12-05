@@ -11,6 +11,7 @@ import { blockArrowHandlesAt, readBlockArrowStyle } from './core/blockArrow.ts';
 import { readFreeshapeStyle } from './core/freeshapeForm.ts';
 import { readBraceStyle } from './core/brace.ts';
 import { readLineStyle } from './core/route.ts';
+import { readPalettePrefs } from './core/palette.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
 import { serialize, parse } from './core/scene.ts';
@@ -34,6 +35,7 @@ import { installMoreMenu } from './editor/moreMenu.ts';
 import { installShapeMenu } from './editor/shapeMenu.ts';
 import { installTooltips } from './editor/tooltips.ts';
 import { installLibrary } from './editor/library.ts';
+import { installPalette } from './editor/palette.ts';
 import { installColorPicker } from './editor/colorPicker.ts';
 import { installFill } from './editor/fill.ts';
 import { readFillToolStyle } from './core/fill.ts';
@@ -59,6 +61,7 @@ installContextMenu(editor);
 installMoreMenu(editor);
 installShapeMenu(editor);
 installLibrary(editor);
+installPalette(editor);
 installColorPicker(editor);
 installFill(editor);
 installKeyboard(editor);
@@ -103,6 +106,7 @@ async function start() {
     state.toolLocked = readToolLocked(prefs);
     state.lastShape = readLastShape(prefs);
     ({ libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize } = readLibraryPrefs(prefs));
+    ({ paletteOpen: state.paletteOpen, paletteMode: state.paletteMode } = readPalettePrefs(prefs));
     state.recentColors = readRecentColors(prefs);
     const saved = await api.loadAutosave();
     const result = saved ? parse(saved) : null;
@@ -113,6 +117,7 @@ async function start() {
     }
   }
   editor.showLibrary();
+  editor.showPalette();
   editor.resizeCanvas();
   editor.updateTitle();
   editor.updateUi();

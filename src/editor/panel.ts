@@ -111,6 +111,9 @@ export function buildSwatches(editor: Editor): void {
   }
 }
 
+/** The fields a palette set may carry, in the order they are set (the background before its fill). */
+const PATCH_ORDER: readonly ('backgroundColor' | 'fillStyle' | 'strokeColor')[] = ['backgroundColor', 'fillStyle', 'strokeColor'];
+
 export function installPanel(editor: Editor): void {
   const { state, panel, history, canvas } = editor;
 
@@ -318,6 +321,17 @@ export function installPanel(editor: Editor): void {
 
   editor.updateUi = updateUi;
   editor.applyStyle = (prop, value) => applyStyle(prop, value);
+  editor.applyStyles = (patch) => {
+    // Each field as the panel sets it, recorded once at the end.
+    let any = false;
+    for (const prop of PATCH_ORDER) {
+      const value = patch[prop];
+      if (value === undefined || value === null) continue;
+      applyStyle(prop, value, { record: false });
+      any = true;
+    }
+    if (any && state.selectedIds.size) editor.commit();
+  };
   editor.panelColor = panelColor;
 
   panel.addEventListener('click', (e) => {

@@ -149,16 +149,16 @@ app.whenReady().then(async () => {
     check('pasted screenshot becomes an image at natural size', img.type === 'image' && img.width === 120 && img.height === 60, `${img.type} ${img.width}x${img.height}`);
     check('image data is in the store', await js(`Object.keys(window.__konaiDebug.images.files()).length === 1`));
     await key('Escape');
-    // The toolbar: 46px buttons with 24px icons, 38px / 20px in a window under 760px wide.
+    // The toolbar: 46px buttons with 24px icons, 36px / 20px in a window under 760px wide.
     const toolbarSize = () => js(`(() => { const b = document.querySelector('#toolbar [data-tool=selection]').getBoundingClientRect(), s = document.querySelector('#toolbar [data-tool=selection] svg').getBoundingClientRect(); return [b.width, b.height, s.width]; })()`);
     const big = await toolbarSize();
     check('toolbar buttons are 46px with 24px icons', big[0] === 46 && big[1] === 46 && big[2] === 24, JSON.stringify(big));
     const [winW, winH] = win.getContentSize();
     win.setContentSize(700, winH); await sleep(300);
     const small = await toolbarSize();
-    check('a narrow window keeps 38px buttons with 20px icons', small[0] === 38 && small[2] === 20, JSON.stringify(small));
+    check('a narrow window keeps 36px buttons with 20px icons', small[0] === 36 && small[2] === 20, JSON.stringify(small));
     const undoSmall = await js(`(() => { const b = document.getElementById('undo').getBoundingClientRect(), t = document.getElementById('toolbar').getBoundingClientRect(); return [b.width, Math.round(t.right) <= window.innerWidth, Math.round(document.getElementById('history').getBoundingClientRect().left) >= 0]; })()`);
-    check('a narrow window keeps undo/redo small and both bars on screen', undoSmall[0] === 38 && undoSmall[1] && undoSmall[2], JSON.stringify(undoSmall));
+    check('a narrow window keeps undo/redo small and both bars on screen', undoSmall[0] === 36 && undoSmall[1] && undoSmall[2], JSON.stringify(undoSmall));
     win.setContentSize(winW, winH); await sleep(300);
     // Undo / redo sit in their own bar just left of the toolbar; the two are centred together; the corner keeps only zoom.
     const bars = await js(`(() => { const h = document.getElementById('history'), t = document.getElementById('toolbar'); const hr = h.getBoundingClientRect(), tr = t.getBoundingClientRect(); return { ids: [...h.querySelectorAll('button')].map((b) => b.id), gap: tr.left - hr.right, top: Math.abs(hr.top - tr.top), centre: Math.abs((hr.left + tr.right) / 2 - window.innerWidth / 2), footer: !!document.querySelector('#footer #undo, #footer #redo'), size: document.getElementById('undo').getBoundingClientRect().width }; })()`);
@@ -3506,6 +3506,88 @@ app.whenReady().then(async () => {
     await key('a');
     await click('[data-prop="corners"] [data-value="sharp"]');
     await key('Escape');
+  }
+
+  // The colour palette: opened beside the style panel; a card set on a rectangle in one undo step; one colour to
+  // the line or the background; to an arrow's line; the next style when nothing is selected.
+  {
+    msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    await js(`document.getElementById('canvas').focus()`);
+    const before = await js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.currentStyle))`);
+    const get = async (id) => (await els()).find((e) => e.id === id);
+    const open = () => js(`!document.getElementById('palette').hidden`);
+    const swatch = (hue, level) => click(`#palette-grid [data-hue="${hue}"][data-level="${level}"]`);
+    const mode = (m) => click(`#palette-modes [data-mode="${m}"]`);
+    await key('r'); await drag([[600, 300], [650, 340], [700, 380]]);
+    const R = (await els()).at(-1);
+    await click('#palette-button'); await sleep(150);
+    const box = await js(`(() => { const p = document.getElementById('palette').getBoundingClientRect(), s = document.getElementById('style-panel').getBoundingClientRect(); return [Math.round(p.left), Math.round(s.right), document.querySelectorAll('#palette-grid .palette-swatch').length]; })()`);
+    check('palette: the palette button opens it beside the style panel, 40 colours, saved open', await open() && box[0] > box[1] && box[2] === 40 && prefsFile().paletteOpen === true, JSON.stringify(box));
+    await mode('card');
+    await swatch('skyBlue', 1); await sleep(150);
+    const C = await get(R.id);
+    check('palette: カード on Sky Blue gives the rectangle a solid 2 background and a 4 line', C.backgroundColor === '#b3e3fc' && C.strokeColor === '#1153bf' && C.fillStyle === 'solid' && prefsFile().paletteMode === 'card', JSON.stringify([C.backgroundColor, C.strokeColor, C.fillStyle]));
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(200);
+    const U = await get(R.id);
+    check('palette: one undo takes the whole set back', U.backgroundColor === R.backgroundColor && U.strokeColor === R.strokeColor && U.fillStyle === R.fillStyle, JSON.stringify([U.backgroundColor, U.strokeColor]));
+    await key('z', ['control', 'shift']); await sleep(200);
+    await sel(R.id); await sleep(100);
+    await mode('single');
+    await swatch('red', 4); await sleep(100);
+    const L4 = await get(R.id);
+    await swatch('green', 2); await sleep(100);
+    const L2 = await get(R.id);
+    check('palette: 1色 puts 4 on the line and 2 on the background', L4.strokeColor === '#cb103d' && L4.backgroundColor === '#b3e3fc' && L2.backgroundColor === '#adf2b4' && L2.strokeColor === '#cb103d', JSON.stringify([L4.strokeColor, L2.backgroundColor]));
+    await key('Escape');
+    await key('a'); await drag([[750, 300], [800, 320], [850, 340]]);
+    const K = (await els()).at(-1);
+    await swatch('purple', 2); await sleep(100);
+    check('palette: an arrow alone takes even a light step as its line', (await get(K.id)).strokeColor === '#d1c3fc', (await get(K.id)).strokeColor);
+    await key('Escape');
+    await key('r');
+    await mode('icon');
+    await swatch('yellow', 5);
+    const next = await js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.currentStyle))`);
+    check('palette: with nothing selected, アイコン sets the next shape\'s colours', next.backgroundColor === '#fbb005' && next.strokeColor === '#77500a', JSON.stringify([next.backgroundColor, next.strokeColor]));
+    await key('Escape');
+    // A rectangle, an arrow and a text together: one undo step; the arrow and text take the line only.
+    await key('t'); await clickAt(900, 450); await sleep(300); await js(`document.activeElement.value = 'Hi'; document.activeElement.dispatchEvent(new Event('input'))`); await key('Escape'); await sleep(200);
+    const T = (await els()).at(-1);
+    await sel(R.id, K.id, T.id); await sleep(100);
+    const beforeMix = JSON.stringify(await els());
+    await mode('card');
+    await swatch('orange', 3); await sleep(150);
+    const [mr, mk, mt] = await Promise.all([get(R.id), get(K.id), get(T.id)]);
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(200);
+    check('palette: a set on a rectangle, an arrow and a text is one undo step; the arrow and text take its line', T.type === 'text' && mr.backgroundColor === '#fbd8a4' && mr.strokeColor === '#b96b0b' && mk.strokeColor === '#b96b0b' && mt.strokeColor === '#b96b0b' && JSON.stringify(await els()) === beforeMix, JSON.stringify([mr.backgroundColor, mk.strokeColor, mt.strokeColor]));
+    await key('Escape');
+    // The fill tool takes one colour: the clicked one, or a set's background.
+    await key('g');
+    await mode('single'); await swatch('skyBlue', 4);
+    const fill1 = await js(`window.__konaiDebug.state.currentFillStyle.color`);
+    await mode('card'); await swatch('green', 5);
+    const fill2 = await js(`window.__konaiDebug.state.currentFillStyle.color`);
+    check('palette: with the fill tool, 1色 gives the clicked colour and a set its background', fill1 === '#1153bf' && fill2 === '#adf2b4', JSON.stringify([fill1, fill2]));
+    await key('Escape');
+    // A narrow window with the library open: the palette stays clear of the drawer.
+    {
+      const [ww, wh] = win.getContentSize();
+      win.setContentSize(700, wh); await sleep(400);
+      await key('l', ['control']); await sleep(400);
+      const clear = await js(`(() => { const p = document.getElementById('palette').getBoundingClientRect(), d = document.getElementById('library').getBoundingClientRect(); return [Math.round(p.right), Math.round(d.left)]; })()`);
+      await key('l', ['control']); await sleep(300);
+      win.setContentSize(ww, wh); await sleep(400);
+      check('palette: in a narrow window it stays clear of the library drawer', clear[0] <= clear[1], JSON.stringify(clear));
+    }
+    // Put the next style back and close the palette (saved).
+    await mode('single');
+    await js(`window.__konaiDebug.state.currentStyle = ${JSON.stringify(before)}`);
+    await click('#palette-button'); await sleep(150);
+    check('palette: the button closes it, saved closed', !(await open()) && prefsFile().paletteOpen === false);
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
