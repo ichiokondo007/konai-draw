@@ -10,6 +10,7 @@ import { readBlurStyle } from './blur.ts';
 import { readBlockArrowShape } from './blockArrow.ts';
 import { readBraceStyle } from './brace.ts';
 import { isLineRoute, readBend, readCorners } from './route.ts';
+import { readLabelFields, readLineLabelFields } from './labels.ts';
 import { highlightWidth } from './highlight.ts';
 import { fillsField } from './fill.ts';
 import { withoutClosingRepeats } from './freeshape.ts';
@@ -117,10 +118,10 @@ function cleanElement(raw: unknown): DrawElement | null {
     // Its form; one not by hand keeps the hand points to go back to (its own points when they are missing or bad).
     const form = isOneOf(FREESHAPE_FORMS, raw.form) ? raw.form : 'hand';
     const roundCorners = raw.roundCorners === true;
-    if (form === 'hand') return { ...el, type, points, form, roundCorners, ...fillsField(raw) };
+    if (form === 'hand') return { ...el, type, points, form, roundCorners, ...fillsField(raw), ...readLabelFields(raw) };
     const rawHand: readonly unknown[] = Array.isArray(raw.handPoints) ? raw.handPoints : [];
     const hand = withoutClosingRepeats(rawHand.filter(isPointLike).map((p): Point => [p[0], p[1]]));
-    return { ...el, type, points, form, roundCorners, handPoints: hand.length >= 3 ? hand : points.map((p): Point => [p[0], p[1]]), ...fillsField(raw) };
+    return { ...el, type, points, form, roundCorners, handPoints: hand.length >= 3 ? hand : points.map((p): Point => [p[0], p[1]]), ...fillsField(raw), ...readLabelFields(raw) };
   }
   if (type === 'line' || type === 'arrow' || type === 'freedraw' || type === 'highlight') {
     const rawPoints = raw.points;
@@ -143,8 +144,8 @@ function cleanElement(raw: unknown): DrawElement | null {
       bend: readBend(raw.bend),
       startBinding: cleanBinding(raw.startBinding), endBinding: cleanBinding(raw.endBinding),
     };
-    if (type === 'arrow') return { ...el, type, points, endArrowhead: raw.endArrowhead === null ? null : 'arrow', ...ends };
-    return { ...el, type, points, endArrowhead: raw.endArrowhead === 'arrow' ? 'arrow' : null, ...ends };
+    if (type === 'arrow') return { ...el, type, points, endArrowhead: raw.endArrowhead === null ? null : 'arrow', ...ends, ...readLineLabelFields(raw) };
+    return { ...el, type, points, endArrowhead: raw.endArrowhead === 'arrow' ? 'arrow' : null, ...ends, ...readLineLabelFields(raw) };
   }
   if (type === 'text') {
     if (typeof raw.text !== 'string' || raw.text.trim() === '') return null;
@@ -188,14 +189,14 @@ function cleanElement(raw: unknown): DrawElement | null {
   }
   if (type === 'blockArrow') {
     // Ratios out of range and a missing direction become the defaults.
-    return { ...el, type, ...readBlockArrowShape(raw), ...fillsField(raw) };
+    return { ...el, type, ...readBlockArrowShape(raw), ...fillsField(raw), ...readLabelFields(raw) };
   }
   if (type === 'image') {
     if (typeof raw.fileId !== 'string' || raw.fileId === '' || !(el.width > 0) || !(el.height > 0)) return null;
-    return { ...el, type, fileId: raw.fileId, ...fillsField(raw) };
+    return { ...el, type, fileId: raw.fileId, ...fillsField(raw), ...readLabelFields(raw) };
   }
   // A rectangle, diamond or ellipse. Fills on any other type are dropped.
-  return { ...el, type, ...fillsField(raw) };
+  return { ...el, type, ...fillsField(raw), ...readLabelFields(raw) };
 }
 
 export function parse(text: string): ParseResult {

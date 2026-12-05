@@ -72,7 +72,20 @@ export interface FillHolder {
   fills?: Fill[];
 }
 
-export interface ShapeElement extends ElementBase, FillHolder {
+/** Where a shape's text sits: the middle, a side, or a corner (see labels.ts). */
+export type LabelPos = 'center' | 'top' | 'bottom' | 'left' | 'right' | 'topLeft' | 'topRight' | 'bottomLeft' | 'bottomRight';
+
+/** The fields of an element that can carry text inside it (shapes, block arrows, freeshapes, pictures). */
+export interface LabelHolder {
+  /** The text at each position used; none empty. */
+  labels?: Partial<Record<LabelPos, string>>;
+  /** The middle text's size (the sides' and corners' are smaller); 20 when missing. */
+  labelSize?: number;
+  /** The texts' font (a FontId); konai-font when missing. */
+  labelFont?: string;
+}
+
+export interface ShapeElement extends ElementBase, FillHolder, LabelHolder {
   type: ShapeType;
 }
 
@@ -80,7 +93,7 @@ export interface ShapeElement extends ElementBase, FillHolder {
  * A block arrow: a filled shape drawn pointing along +x inside its box (other directions are its `angle`).
  * Lines and arrows connect to its box, like a rectangle's. See blockArrow.ts.
  */
-export interface BlockArrowElement extends ElementBase, FillHolder {
+export interface BlockArrowElement extends ElementBase, FillHolder, LabelHolder {
   type: 'blockArrow';
   /** The head's length over the whole length, 0.1 to 0.9 (two heads are shrunk so they never overlap). */
   headRatio: number;
@@ -118,6 +131,14 @@ export interface LinearElement extends ElementBase {
   startBinding?: Binding | null;
   /** The shape the last point is connected to, or null (never the start's shape). */
   endBinding?: Binding | null;
+  /** A text at the middle of the line (see labels.ts); none empty. */
+  label?: string;
+  /** Beside the line (above a level stretch, right of an upright one), or on it, cutting it. */
+  labelSide?: 'beside' | 'on';
+  /** The label's size; 16 when missing. */
+  labelSize?: number;
+  /** The label's font (a FontId); konai-font when missing. */
+  labelFont?: string;
 }
 
 export interface FreedrawElement extends ElementBase, FillHolder {
@@ -130,7 +151,7 @@ export interface FreedrawElement extends ElementBase, FillHolder {
  * never the first again: the type says it is closed. Its background is drawn inside the outline; lines and
  * arrows connect to its box, like a rectangle's (see freeshape.ts).
  */
-export interface FreeshapeElement extends ElementBase, FillHolder {
+export interface FreeshapeElement extends ElementBase, FillHolder, LabelHolder {
   type: 'freeshape';
   /** Relative to x, y; the first is [0, 0] once drawn. At least three. The shape as it is seen. */
   points: Point[];
@@ -175,7 +196,7 @@ export interface TextElement extends ElementBase {
   fontFamily: string;
 }
 
-export interface ImageElement extends ElementBase, FillHolder {
+export interface ImageElement extends ElementBase, FillHolder, LabelHolder {
   type: 'image';
   /** Key into the file store. */
   fileId: string;
