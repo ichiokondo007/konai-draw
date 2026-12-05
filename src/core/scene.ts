@@ -135,12 +135,13 @@ function cleanElement(raw: unknown): DrawElement | null {
     // only where it says so.
     const route: LineRoute = isLineRoute(raw.route) ? raw.route : 'straight';
     const startArrowhead: 'arrow' | null = raw.startArrowhead === 'arrow' ? 'arrow' : null;
+    // In the order an element is made in (see createElement), so a file read and written again is the same.
     const ends = {
-      startBinding: cleanBinding(raw.startBinding), endBinding: cleanBinding(raw.endBinding),
       startArrowhead,
       route,
       roundElbows: raw.roundElbows === true,
       bend: readBend(raw.bend),
+      startBinding: cleanBinding(raw.startBinding), endBinding: cleanBinding(raw.endBinding),
     };
     if (type === 'arrow') return { ...el, type, points, endArrowhead: raw.endArrowhead === null ? null : 'arrow', ...ends };
     return { ...el, type, points, endArrowhead: raw.endArrowhead === 'arrow' ? 'arrow' : null, ...ends };
