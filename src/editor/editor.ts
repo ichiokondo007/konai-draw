@@ -24,7 +24,7 @@ import { DEFAULT_LINE_STYLE, bendHandle } from '../core/route.ts';
 import type { LineStyle } from '../core/route.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
 import { createHistory } from '../core/history.ts';
-import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd } from '../core/bindings.ts';
+import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd, waypointHandles } from '../core/bindings.ts';
 import type { End } from '../core/bindings.ts';
 import type { History } from '../core/history.ts';
 import { toolCursor } from '../core/cursors.ts';
@@ -40,8 +40,12 @@ import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type {
+
   AppState, BlockArrowElement, Box, DrawElement, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View,
 } from '../core/types.ts';
+
+/** Screen pixels a straight line's section must be for a faint dot (add a turn) on its middle. */
+export const WAYPOINT_GAP = 24;
 
 export type { Tool } from '../core/tools.ts';
 export { isTool } from '../core/tools.ts';
@@ -97,6 +101,7 @@ export type Action =
   | { mode: 'resize'; handle: Handle; startX: number; startY: number; box: Box; originals: DrawElement[] }
   | { mode: 'box'; startX: number; startY: number; box: Box; keep: Set<string> }
   /** Dragging a yellow handle of the lone selected block arrow (`original` is it as the drag began). */
+  | { mode: 'waypoint'; id: string; index: number; insert: boolean; startX: number; startY: number; original: LinearElement; originals: DrawElement[]; moved: boolean }
   | { mode: 'bend'; id: string; original: LinearElement; originals: DrawElement[]; moved: boolean }
   | { mode: 'adjust'; id: string; handle: BlockArrowHandle; startX: number; startY: number; original: BlockArrowElement; originals: DrawElement[]; moved: boolean }
   | { mode: 'erase'; erased: boolean }
@@ -388,6 +393,7 @@ export function createEditor(): Editor {
       selected: sel,
       selectionFrame: editing || line ? null : currentFrame(sel),
       endHandles: line ? endHandles(line) : null,
+      waypoints: line ? waypointHandles(line, WAYPOINT_GAP / state.view.zoom) : null,
       // A lone block arrow's yellow handles; a lone elbow's one, on the section its turn moves.
       shapeHandles: blockArrow ? Object.values(blockArrowHandlesAt(blockArrow, state.view.zoom)) : bendOf(line),
       bindTarget: candidate === null ? null : state.elements.find((el) => el.id === candidate) ?? null,

@@ -37,6 +37,8 @@ export interface SceneOptions {
   endHandles?: readonly EndHandle[] | null;
   /** A lone selected block arrow: its yellow handles (head length, shaft width), in scene coordinates. */
   shapeHandles?: readonly Point[] | null;
+  /** A lone selected straight line: its turns and, faint, its sections' middles, in scene coordinates. */
+  waypoints?: readonly { point: Point; virtual: boolean }[] | null;
   /** The shape a line end being drawn or dragged would connect to: outlined. */
   bindTarget?: DrawElement | null;
   /** The rubber band, in scene coordinates. */
@@ -734,6 +736,7 @@ const SHAPE_HANDLE_FILL = '#fcc419';
 function drawSelection(
   ctx: CanvasRenderingContext2D, view: View, selected: readonly DrawElement[], frame: SelectionFrame | null | undefined,
   endHandles: readonly EndHandle[] | null | undefined, shapeHandles: readonly Point[] | null | undefined, dpr: number,
+  waypoints: readonly { point: Point; virtual: boolean }[] | null | undefined = null,
 ) {
   const scale = view.zoom * dpr;
   const toPx = (x: number, y: number): Point => [(x + view.scrollX) * scale, (y + view.scrollY) * scale];
@@ -781,6 +784,18 @@ function drawSelection(
       ctx.restore();
     }
   }
+  // A lone straight line: a small dot on each turn, a faint one on each section's middle (under the end dots).
+  for (const { point, virtual } of waypoints ?? []) {
+    const [px, py] = toPx(...point);
+    ctx.save();
+    if (virtual) ctx.globalAlpha = 0.45;
+    ctx.fillStyle = virtual ? ACCENT : '#ffffff';
+    ctx.beginPath();
+    ctx.arc(px, py, (virtual ? 3.5 : 4) * dpr, 0, 2 * Math.PI);
+    ctx.fill();
+    if (!virtual) ctx.stroke();
+    ctx.restore();
+  }
   // A lone line or arrow: a dot on each end, filled when that end is connected.
   for (const { point, bound } of endHandles ?? []) {
     const [px, py] = toPx(...point);
@@ -825,7 +840,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   const selectedIds = new Set((opts.selected ?? []).map((el) => el.id));
   drawBlurOutlines(ctx, view, elements, opts.blurOutlines ?? false, selectedIds, dpr);
   if (opts.bindTarget) drawBindTarget(ctx, view, opts.bindTarget, dpr);
-  if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, opts.endHandles, opts.shapeHandles, dpr);
+  if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, opts.endHandles, opts.shapeHandles, dpr, opts.waypoints);
 
   if (opts.selectionBox) {
     const b = opts.selectionBox;

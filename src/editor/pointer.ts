@@ -5,7 +5,8 @@ import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf } f
 import { toolCursor, ROTATE } from '../core/cursors.ts';
 import { returnsToSelection } from '../core/tools.ts';
 import { zoomAt, pan } from '../core/view.ts';
-import { BIND_TOLERANCE, bindableAt, unbindUnmoved, moveEnd, bindEnd, bindingOf, endPoints, isLinear } from '../core/bindings.ts';
+import { BIND_TOLERANCE, bindableAt, unbindUnmoved, moveEnd, bindEnd, bindingOf, endPoints, isLinear, insertWaypoint, moveWaypoint, removeWaypoint, waypointHandles } from '../core/bindings.ts';
+import type { WaypointHandle } from '../core/bindings.ts';
 import type { End } from '../core/bindings.ts';
 import type { Handle } from '../core/hit.ts';
 import { createNote, placeNote, resizeNote } from '../core/wrap.ts';
@@ -18,7 +19,7 @@ import { bendAt, bendHandle } from '../core/route.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
 import type { DrawElement, NoteElement, Point } from '../core/types.ts';
-import { $, drawnElement } from './editor.ts';
+import { $, WAYPOINT_GAP, drawnElement } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
 /** Screen pixels from an elbow's yellow handle that still take it. */
 const BEND_REACH = 9;
@@ -41,6 +42,18 @@ export function installPointer(editor: Editor): void {
   function shapeHandleUnder(x: number, y: number): BlockArrowHandle | null {
     const arrow = editor.selectedBlockArrow();
     return arrow ? pickBlockArrowHandle(arrow, x, y, state.view.zoom) : null;
+  }
+
+  /**
+   * The waypoint dot of the lone selected straight line under the scene point, a turn before a section's
+   * middle where they overlap; or null.
+   */
+  function waypointUnder(x: number, y: number): WaypointHandle | null {
+    const line = editor.selectedLine();
+    if (!line) return null;
+    const reach = 7 / state.view.zoom;
+    const near = waypointHandles(line, WAYPOINT_GAP / state.view.zoom).filter((h) => Math.hypot(x - h.point[0], y - h.point[1]) <= reach);
+    return near.find((h) => !h.virtual) ?? near[0] ?? null;
   }
 
   /** Which end dot of the lone selected line is under the scene point, or null. */
@@ -130,8 +143,12 @@ export function installPointer(editor: Editor): void {
       // The yellow handles sit inside the frame, clear of its handles; where they meet the body, they win.
       const shapeHandle = shapeHandleUnder(x, y);
       const bendPoint = line ? bendHandle(line) : null;
+      // An end dot first, then a turn or a section's middle.
+      const way = line && !end ? waypointUnder(x, y) : null;
       // An end dot comes first where they meet (a short elbow).
-      if (line && !end && bendPoint && Math.hypot(x - bendPoint[0], y - bendPoint[1]) <= BEND_REACH / state.view.zoom) {
+      if (line && way) {
+        editor.action = { mode: 'waypoint', id: line.id, index: way.index, insert: way.virtual, startX: x, startY: y, original: line, originals: state.elements, moved: false };
+      } else if (line && !end && bendPoint && Math.hypot(x - bendPoint[0], y - bendPoint[1]) <= BEND_REACH / state.view.zoom) {
         editor.action = { mode: 'bend', id: line.id, original: line, originals: state.elements, moved: false };
       } else if (blockArrow && shapeHandle) {
         editor.action = { mode: 'adjust', id: blockArrow.id, handle: shapeHandle, startX: x, startY: y, original: blockArrow, originals: state.elements, moved: false };
@@ -262,6 +279,15 @@ export function installPointer(editor: Editor): void {
         editor.setElements(action.originals.map((el) => (el.id === id ? dragged : el)));
         break;
       }
+      case 'waypoint': {
+        // A turn follows the pointer; a section's middle becomes a turn once dragged (a click adds nothing).
+        if (!action.moved && Math.hypot(x - action.startX, y - action.startY) * state.view.zoom < 3) break;
+        action.moved = true;
+        const p: Point = [x, y];
+        const turned = action.insert ? insertWaypoint(action.original, action.index, p) : moveWaypoint(action.original, action.index, p);
+        editor.setElements(action.originals.map((el) => (el.id === action.id ? turned : el)));
+        break;
+      }
       case 'bend': {
         // The elbow's middle section follows the pointer across; its ends stay.
         action.moved = true;
@@ -383,6 +409,7 @@ export function installPointer(editor: Editor): void {
           editor.commit();
         }
         break;
+      case 'waypoint':
       case 'bend':
       case 'adjust':
         // One undo step per drag, and none when the shares came back to where they were.
@@ -421,6 +448,14 @@ export function installPointer(editor: Editor): void {
   canvas.addEventListener('dblclick', (e) => {
     if (state.tool !== 'selection') return;
     const [x, y] = editor.scenePoint(e);
+    // A double click on a turn of the lone selected line takes it away.
+    const way = waypointUnder(x, y);
+    const line = editor.selectedLine();
+    if (way && !way.virtual && line) {
+      editor.setElements(state.elements.map((el) => (el.id === line.id ? removeWaypoint(line, way.index) : el)));
+      editor.commit();
+      return;
+    }
     const hit = topElementAt(state.elements, x, y, 6 / state.view.zoom);
     if (hit?.type === 'text') {
       editor.startEditing({ id: hit.id, x: hit.x, y: hit.y, fontSize: hit.fontSize, fontFamily: hit.fontFamily, style: hit, angle: normalizeAngle(hit.angle), center: [hit.width / 2, hit.height / 2] });

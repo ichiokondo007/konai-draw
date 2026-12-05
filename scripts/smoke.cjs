@@ -1049,7 +1049,8 @@ app.whenReady().then(async () => {
   const together = await get(K1.id), KA2 = await get(KA.id);
   check('moving the arrow with its shape keeps the connection', bound(together, 'start') === KA.id && near(KA2.x, KA1.x + 31, 1) && onEdge(KA2, tips(together)[0]), `${KA1.x}→${KA2.x}`);
   await sel(K1.id);
-  mid1 = middle(together);
+  // Off its middle: the middle of a selected straight line is its faint dot (dragging it adds a turn).
+  { const [p0, p1] = tips(together); mid1 = [p0[0] + (p1[0] - p0[0]) * 0.3, p0[1] + (p1[1] - p0[1]) * 0.3]; }
   await kdrag([mid1, [mid1[0], mid1[1] + 15], [mid1[0], mid1[1] + 30]]);
   check('moving the arrow alone disconnects it', bound(await get(K1.id), 'start') === null);
   await key('Delete');
@@ -3340,7 +3341,7 @@ app.whenReady().then(async () => {
     const elbowRows = await rows();
     await drag([[550, 230], [750, 330], [950, 430]]);
     const K = (await els()).at(-1);
-    check('route: the arrow tool shows ルート (角 only for 直交), no arrowheads before drawing', arrowRows === 'strokeColor,strokeWidth,strokeStyle,roughness,route,opacity' && elbowRows === 'strokeColor,strokeWidth,strokeStyle,roughness,route,roundElbows,opacity', JSON.stringify([arrowRows, elbowRows]));
+    check('route: the arrow tool shows ルート and 角 (not for 曲線), no arrowheads before drawing', arrowRows === 'strokeColor,strokeWidth,strokeStyle,roughness,route,corners,opacity' && elbowRows === 'strokeColor,strokeWidth,strokeStyle,roughness,route,corners,opacity', JSON.stringify([arrowRows, elbowRows]));
     check('route: an elbow arrow between two boxes leaves the facing side\'s middle, turns twice at right angles, enters the other', K.type === 'arrow' && K.route === 'elbow' && K.startBinding?.elementId === A.id && K.endBinding?.elementId === B.id && K.points.length === 4 && level(seen(K)) && JSON.stringify(seen(K)[0]) === '[604,230]' && JSON.stringify(seen(K).at(-1)) === '[896,430]', JSON.stringify(seen(K)));
     const selectedRows = await rows();
     check('route: a drawn line shows 始点 and 終点, its own', selectedRows.includes('startArrowhead') && selectedRows.includes('endArrowhead'), selectedRows);
@@ -3362,10 +3363,10 @@ app.whenReady().then(async () => {
     await key('z', ['control', 'shift']); await sleep(200);
     // 角 まる, then 始点 ←.
     await sel(K.id); await sleep(150);
-    await click('[data-prop="roundElbows"] [data-value="true"]');
+    await click('[data-prop="corners"] [data-value="round"]');
     await click('[data-prop="startArrowhead"] [data-value="arrow"]');
     const K4 = await get(K.id);
-    check('route: 角 まる and 始点 ← go on the selected arrow; まる is the next arrow\'s too', K4.roundElbows === true && K4.startArrowhead === 'arrow' && K4.endArrowhead === 'arrow' && await js(`window.__konaiDebug.state.currentLineStyle.roundElbows`) === true && prefsFile().currentLineStyle?.route === 'elbow', JSON.stringify([K4.roundElbows, K4.startArrowhead, prefsFile().currentLineStyle]));
+    check('route: 角 まる and 始点 ← go on the selected arrow; まる is the next arrow\'s too', K4.corners === 'round' && K4.startArrowhead === 'arrow' && K4.endArrowhead === 'arrow' && await js(`window.__konaiDebug.state.currentLineStyle.corners`) === 'round' && prefsFile().currentLineStyle?.route === 'elbow', JSON.stringify([K4.corners, K4.startArrowhead, prefsFile().currentLineStyle]));
     {
       await key('Escape');
       const img = await wc.capturePage(); await sleep(100);
@@ -3381,7 +3382,7 @@ app.whenReady().then(async () => {
     await click('[data-prop="route"] [data-value="curve"]');
     const C = await get(K.id);
     const cp = seen(C);
-    check('route: 曲線 makes an S from side to side, entering level', C.route === 'curve' && C.points.length === 25 && JSON.stringify(cp[0]) === '[604,230]' && Math.abs(cp[24][1] - cp[23][1]) <= 1 && !(await rows()).includes('roundElbows'), JSON.stringify([cp[0], cp[23], cp[24]]));
+    check('route: 曲線 makes an S from side to side, entering level', C.route === 'curve' && C.points.length === 25 && JSON.stringify(cp[0]) === '[604,230]' && Math.abs(cp[24][1] - cp[23][1]) <= 1 && !(await rows()).includes('corners'), JSON.stringify([cp[0], cp[23], cp[24]]));
     // 直線 again: just its two ends.
     await click('[data-prop="route"] [data-value="straight"]');
     const S = await get(K.id);
@@ -3426,7 +3427,68 @@ app.whenReady().then(async () => {
     await key('Escape');
     await key('a');
     await click('[data-prop="route"] [data-value="straight"]');
-    await click('[data-prop="roundElbows"] [data-value="false"]').catch(() => {});
+    await click('[data-prop="corners"] [data-value="sharp"]');
+    await key('Escape');
+  }
+
+  // Waypoints: a straight arrow bent at its middle, rounded, made smooth; a click adds nothing; a double click
+  // takes a turn away; an L from a box's side into another's top.
+  {
+    msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    await js(`document.getElementById('canvas').focus()`);
+    const get = async (id) => (await els()).find((e) => e.id === id);
+    const seen = (el) => el.points.map(([x, y]) => [Math.round(el.x + x), Math.round(el.y + y)]);
+    const dbl = (p) => js(`document.getElementById('canvas').dispatchEvent(new MouseEvent('dblclick', { clientX: ${p[0]}, clientY: ${p[1]}, bubbles: true }))`);
+    const shotPx = async () => { const img = await wc.capturePage(); await sleep(100); const m = { w: img.getSize().width, b: img.toBitmap() }; return (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; }; };
+    await key('a');
+    await click('[data-prop="route"] [data-value="straight"]');
+    await click('[data-prop="corners"] [data-value="sharp"]');
+    await drag([[500, 150], [700, 150], [900, 150]]);
+    const W = (await els()).at(-1);
+    // A click on the middle's faint dot adds nothing.
+    await clickAt(700, 150);
+    const clicked = await get(W.id);
+    await drag([[700, 150], [700, 220], [700, 300]]);
+    const V = await get(W.id);
+    check('waypoint: a click on a section\'s middle adds nothing; dragging it bends the line there', W.type === 'arrow' && clicked.points.length === 2 && JSON.stringify(seen(V)) === '[[500,150],[700,300],[900,150]]', JSON.stringify([clicked.points.length, seen(V)]));
+    const rowsV = await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
+    await click('[data-prop="corners"] [data-value="smooth"]');
+    const S = await get(W.id);
+    await key('Escape');
+    const px = await shotPx();
+    const darkNear = (x, y) => [-3, -2, -1, 0, 1, 2, 3].some((d) => px(x, y + d).every((v) => v < 140));
+    check('waypoint: 角 なめらか curves inside the turn (half way down at the middle), the turn itself left empty', rowsV.includes('corners') && S.corners === 'smooth' && darkNear(700, 225) && !darkNear(700, 296), JSON.stringify([rowsV, S.corners, px(700, 225), px(700, 296)]));
+    // A click on the curve picks the line.
+    await clickAt(700, 225);
+    check('waypoint: a click on the curve picks the line', JSON.stringify(await selIds()) === JSON.stringify([W.id]));
+    // A double click on the turn takes it away; undo brings it back.
+    await dbl([700, 300]); await sleep(200);
+    const R = await get(W.id);
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(200);
+    check('waypoint: a double click on a turn takes it away, undo brings it back', R.points.length === 2 && (await get(W.id)).points.length === 3, JSON.stringify([R.points.length]));
+    await key('Escape');
+    // An L: out of a box's right side, across, down into the other box's top.
+    await key('r'); await drag([[500, 400], [540, 440], [580, 480]]); const A = (await els()).at(-1); await key('Escape');
+    await key('r'); await drag([[650, 560], [690, 600], [730, 640]]); const B = (await els()).at(-1); await key('Escape');
+    await key('a');
+    await drag([[540, 440], [620, 520], [690, 600]]);
+    const L0 = (await els()).at(-1);
+    const m0 = seen(L0); const mid = [Math.round((m0[0][0] + m0[1][0]) / 2), Math.round((m0[0][1] + m0[1][1]) / 2)];
+    await drag([mid, [650, 450], [690, 440]]);
+    const L1 = await get(L0.id);
+    check('waypoint: a bound arrow bent to the corner runs out of a side and into a top (an L)', L1.startBinding?.elementId === A.id && L1.endBinding?.elementId === B.id && JSON.stringify(seen(L1)) === '[[584,440],[690,440],[690,556]]', JSON.stringify(seen(L1)));
+    await click('[data-prop="corners"] [data-value="smooth"]');
+    await key('Escape');
+    // B moved right: the end still comes down into its top, toward the turn.
+    await drag([[700, 620], [720, 620], [740, 620]]);
+    const L2 = await get(L0.id);
+    check('waypoint: moving the box keeps the L, its end aimed from the turn', L2.corners === 'smooth' && JSON.stringify(seen(L2)[1]) === '[690,440]' && seen(L2)[2][1] === 556, JSON.stringify(seen(L2)));
+    await key('Escape');
+    await key('a');
+    await click('[data-prop="corners"] [data-value="sharp"]');
     await key('Escape');
   }
 
