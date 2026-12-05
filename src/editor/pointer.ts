@@ -44,6 +44,8 @@ export function installPointer(editor: Editor): void {
     return arrow ? pickBlockArrowHandle(arrow, x, y, state.view.zoom) : null;
   }
 
+  const selectedBefore: (string | null)[] = [];
+
   /**
    * The waypoint dot of the lone selected straight line under the scene point, a turn before a section's
    * middle where they overlap; or null.
@@ -111,6 +113,10 @@ export function installPointer(editor: Editor): void {
   }
 
   canvas.addEventListener('pointerdown', (e) => {
+    // The lone selected line before each of the last two presses: a double click takes a turn away only from a
+    // line that was already selected before it began (its first press may be what selected it).
+    selectedBefore.push(editor.selectedLine()?.id ?? null);
+    if (selectedBefore.length > 2) selectedBefore.shift();
     if (editor.editing) {
       editor.finishEditing();
       // With the text or note tool locked, the same click also starts the next one; otherwise it only finishes.
@@ -144,7 +150,8 @@ export function installPointer(editor: Editor): void {
       const shapeHandle = shapeHandleUnder(x, y);
       const bendPoint = line ? bendHandle(line) : null;
       // An end dot first, then a turn or a section's middle.
-      const way = line && !end ? waypointUnder(x, y) : null;
+      // (Shift+click still adds to or takes from the selection.)
+      const way = line && !end && !e.shiftKey ? waypointUnder(x, y) : null;
       // An end dot comes first where they meet (a short elbow).
       if (line && way) {
         editor.action = { mode: 'waypoint', id: line.id, index: way.index, insert: way.virtual, startX: x, startY: y, original: line, originals: state.elements, moved: false };
@@ -451,7 +458,7 @@ export function installPointer(editor: Editor): void {
     // A double click on a turn of the lone selected line takes it away.
     const way = waypointUnder(x, y);
     const line = editor.selectedLine();
-    if (way && !way.virtual && line) {
+    if (way && !way.virtual && line && selectedBefore[0] === line.id) {
       editor.setElements(state.elements.map((el) => (el.id === line.id ? removeWaypoint(line, way.index) : el)));
       editor.commit();
       return;

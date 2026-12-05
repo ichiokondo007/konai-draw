@@ -171,8 +171,8 @@ export function installPanel(editor: Editor): void {
     const selected = editor.selected();
     const hasCorners = selected.length ? selected.some((el) => el.type === 'freeshape' && cornered(el.form)) : cornered(context.style.form);
     if (!hasCorners) visible.delete('roundCorners');
-    // An elbow's corners only for an elbow; arrowheads are a drawn line's own (not a next style).
     // A line's corners: an elbow's, or a straight line's with waypoints; for the next line, unless a curve.
+    // Arrowheads are a drawn line's own (not a next style).
     const turns = selected.length
       ? selected.some((el) => (el.type === 'line' || el.type === 'arrow') && (el.route === 'elbow' || (el.route === 'straight' && el.points.length > 2)))
       : context.style.route === 'elbow' || context.style.route === 'straight';

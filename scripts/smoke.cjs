@@ -3469,6 +3469,22 @@ app.whenReady().then(async () => {
     await js(`document.getElementById('canvas').focus()`);
     await key('z', ['control']); await sleep(200);
     check('waypoint: a double click on a turn takes it away, undo brings it back', R.points.length === 2 && (await get(W.id)).points.length === 3, JSON.stringify([R.points.length]));
+    // A real double click on a turn of a line not selected before only selects it; Shift+click on a selected
+    // line's middle takes it out of the selection.
+    await sel(W.id); await sleep(100);
+    await click('[data-prop="corners"] [data-value="sharp"]');
+    await key('Escape');
+    const realDbl = async (x, y) => {
+      for (const n of [1, 2]) { wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: n }); wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: n }); await sleep(40); }
+      await sleep(300);
+    };
+    await realDbl(700, 300);
+    const kept = await get(W.id);
+    const pickedByDbl = JSON.stringify(await selIds()) === JSON.stringify([W.id]);
+    wc.sendInputEvent({ type: 'mouseDown', x: 600, y: 225, button: 'left', clickCount: 1, modifiers: ['shift'] });
+    wc.sendInputEvent({ type: 'mouseUp', x: 600, y: 225, button: 'left', clickCount: 1, modifiers: ['shift'] });
+    await sleep(300);
+    check('waypoint: a double click on an unselected line\'s turn keeps it; Shift+click on the middle deselects', kept.points.length === 3 && pickedByDbl && (await selIds()).length === 0 && (await get(W.id)).points.length === 3, JSON.stringify([kept.points.length, pickedByDbl, await selIds()]));
     await key('Escape');
     // An L: out of a box's right side, across, down into the other box's top.
     await key('r'); await drag([[500, 400], [540, 440], [580, 480]]); const A = (await els()).at(-1); await key('Escape');
