@@ -8,3 +8,5 @@ Final: fixed the canvas was not redrawn when a font arrived without changing any
 Final: fixed (minor) the font list could open off-screen (its own placement undid the menu's), focus returns to the canvas when it closes, the button shows the first selected text's or note's font (or the next note's with the note tool).
 Final: minor (noted, by design): dashes, curly quotes and … in Japanese text come from Excalifont (its range, as Excalidraw's).
 Verification after fixes: npm test 431/431, typecheck clean, smoke 598/598 (twice incl. before the fixes), check-package 10/10.
+Change (owner): konai-font's Japanese → Xiaolai (Excalidraw's look); Klee One kept as ペン字. The owner's sample showed bold Yusei Magic glyphs: an in-app probe (headless) showed new konai-font text in Klee One both when typed and after reloading, so that text was most likely an older text still in マーカー. Xiaolai vendored (205 subsets, 4 unreferenced files dropped, ~13MB; AppImage 172→184MB).
+Verification: npm test 431/431, typecheck clean, smoke 598/598, check-package 10/10 (six families load from the package), in-app probe shows Xiaolai.
