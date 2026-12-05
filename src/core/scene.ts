@@ -9,11 +9,12 @@ import { NOTE_SIZE } from './wrap.ts';
 import { readBlurStyle } from './blur.ts';
 import { readBlockArrowShape } from './blockArrow.ts';
 import { readBraceStyle } from './brace.ts';
+import { isLineRoute, readBend } from './route.ts';
 import { highlightWidth } from './highlight.ts';
 import { fillsField } from './fill.ts';
 import { withoutClosingRepeats } from './freeshape.ts';
 import { FREESHAPE_FORMS } from './freeshapeForm.ts';
-import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign } from './types.ts';
+import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
 
 export const FILE_TYPE = 'konai-draw';
 export const FILE_VERSION = 2;
@@ -130,9 +131,19 @@ function cleanElement(raw: unknown): DrawElement | null {
     if (type === 'freedraw') return { ...el, type, points, ...fillsField(raw) };
     // A width off the three becomes the nearest of them; a missing or damaged one the default.
     if (type === 'highlight') return { ...el, type, points, strokeWidth: highlightWidth(raw.strokeWidth) };
-    const ends = { startBinding: cleanBinding(raw.startBinding), endBinding: cleanBinding(raw.endBinding) };
+    // Its route, corners and turn; its arrowheads: an arrow ends with one unless it says none, a line has one
+    // only where it says so.
+    const route: LineRoute = isLineRoute(raw.route) ? raw.route : 'straight';
+    const startArrowhead: 'arrow' | null = raw.startArrowhead === 'arrow' ? 'arrow' : null;
+    const ends = {
+      startBinding: cleanBinding(raw.startBinding), endBinding: cleanBinding(raw.endBinding),
+      startArrowhead,
+      route,
+      roundElbows: raw.roundElbows === true,
+      bend: readBend(raw.bend),
+    };
     if (type === 'arrow') return { ...el, type, points, endArrowhead: raw.endArrowhead === null ? null : 'arrow', ...ends };
-    return { ...el, type, points, ...ends };
+    return { ...el, type, points, endArrowhead: raw.endArrowhead === 'arrow' ? 'arrow' : null, ...ends };
   }
   if (type === 'text') {
     if (typeof raw.text !== 'string' || raw.text.trim() === '') return null;

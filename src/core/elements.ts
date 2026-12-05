@@ -116,8 +116,9 @@ export function createElement(
   const el = newElement(type, x, y, style, rng);
   if (type === 'freedraw') return { ...el, type, points: [[0, 0]] };
   if (type === 'freeshape') return { ...el, type, points: [[0, 0]], form: 'hand', roundCorners: false };
-  if (type === 'line') return { ...el, type, points: [[0, 0]], startBinding: null, endBinding: null };
-  if (type === 'arrow') return { ...el, type, points: [[0, 0]], endArrowhead: 'arrow', startBinding: null, endBinding: null };
+  const route: Pick<LinearElement, 'startArrowhead' | 'route' | 'roundElbows' | 'bend'> = { startArrowhead: null, route: 'straight', roundElbows: false, bend: 0.5 };
+  if (type === 'line') return { ...el, type, points: [[0, 0]], endArrowhead: null, ...route, startBinding: null, endBinding: null };
+  if (type === 'arrow') return { ...el, type, points: [[0, 0]], endArrowhead: 'arrow', ...route, startBinding: null, endBinding: null };
   if (type === 'text') {
     return { ...el, type, text: '', fontSize: DEFAULT_FONT_SIZE, textAlign: 'left', fontFamily: DEFAULT_FONT };
   }

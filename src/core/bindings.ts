@@ -2,7 +2,9 @@
 // Only the line or arrow knows what it is bound to (`startBinding` / `endBinding`); shapes carry nothing.
 import { bounds } from './elements.ts';
 import { distToPolyline } from './hit.ts';
-import { centerOf, normalizeAngle, rotatePoint } from './rotate.ts';
+import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
+import { routePoints } from './route.ts';
+import type { RouteEnd } from './route.ts';
 import type { BlockArrowElement, Binding, Box, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement } from './types.ts';
 
 /** Scene units between a bound end and its shape's outline. */
@@ -143,11 +145,25 @@ function throughPoints(el: LinearElement, pts: readonly Point[]): LinearElement 
   return { ...next, width: b.width, height: b.height };
 }
 
-/** One line or arrow with its bound ends put back on their shapes' outlines. */
+/**
+ * An elbow or a curve worked out again from its ends: a bound end from its shape's (turned) box, a free end
+ * from where it is drawn. The same object when the route has not changed.
+ */
+function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableElement | undefined, end: BindableElement | undefined, gap: number): LinearElement {
+  const before = screenPoints(el);
+  const ends = (target: BindableElement | undefined, point: Point): RouteEnd => ({ point, box: target ? outerBounds(target) : null });
+  const pts = routePoints(route, ends(start, before[0]), ends(end, before[before.length - 1]), el.bend, gap);
+  if (pts.length < 2) return el;
+  const same = !normalizeAngle(el.angle) && pts.length === before.length && pts.every((p, i) => !moved(p, before[i]));
+  return same ? el : throughPoints(el, pts);
+}
+
+/** One line or arrow with its bound ends put back on their shapes' outlines; an elbow or curve laid out again. */
 function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>, gap: number): LinearElement {
   const start = el.startBinding ? targets.get(el.startBinding.elementId) : undefined;
   const end = el.endBinding ? targets.get(el.endBinding.elementId) : undefined;
   const n = el.points.length;
+  if (el.route !== 'straight' && n >= 2) return relayout(el, el.route, start, end, gap);
   if ((!start && !end) || n < 2) return el;
   // Bound ends are placed on screen, so a turned line has its angle folded into its points.
   const angle = normalizeAngle(el.angle);
@@ -168,7 +184,8 @@ function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>
 
 /**
  * Every bound end put back on its shape's outline (`gap` outside it). Ends bound to a missing shape, and
- * ends whose aim is inside their own shape, stay where they are; middle points never move.
+ * ends whose aim is inside their own shape, stay where they are; middle points never move. Elbows and curves
+ * are worked out again from their ends, bound or not (see route.ts).
  * Elements that do not change are returned as the same objects.
  */
 export function updateBoundArrows(elements: readonly DrawElement[], gap: number = BIND_GAP): DrawElement[] {
