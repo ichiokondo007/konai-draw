@@ -145,7 +145,12 @@ export function installPanel(editor: Editor): void {
   // that differ only in their Latin letters (konai-font) can be told apart.
   const fontButton = $('font-button');
   const fontMenuRoot = $('font-menu');
-  const fontMenu = createContextMenu(fontMenuRoot, { onClose: () => fontButton.setAttribute('aria-expanded', 'false') });
+  const fontMenu = createContextMenu(fontMenuRoot, {
+    onClose: () => {
+      fontButton.setAttribute('aria-expanded', 'false');
+      canvas.focus();
+    },
+  });
   const fontSample = (id: string, text: string): HTMLElement => {
     const span = document.createElement('span');
     span.className = 'font-sample';
@@ -153,20 +158,20 @@ export function installPanel(editor: Editor): void {
     span.style.fontFamily = fontStack(id);
     return span;
   };
-  /** The font the panel shows: the selection's (its first), else the next text's or note's. */
+  /** The font the panel shows: the first selected text's or note's, else the next text's or note's. */
   const shownFont = (): string => {
-    const font = styleContext()?.style.fontFamily;
-    return typeof font === 'string' ? font : state.currentFont;
+    for (const el of editor.selected()) if (el.type === 'text' || el.type === 'note') return el.fontFamily;
+    if (!state.selectedIds.size && state.tool === 'note') return state.currentNoteStyle.fontFamily;
+    return state.currentFont;
   };
   fontButton.addEventListener('click', () => {
     const now = shownFont();
     const items = FONTS.map((f) => ({
       id: f.id, label: `${f.id === now ? '✓ ' : ''}${f.label}`, keys: '', enabled: true, run: () => applyFont(f.id), icon: fontSample(f.id, FONT_SAMPLE),
     }));
+    // Below the button; the menu keeps itself on screen.
     const r = fontButton.getBoundingClientRect();
     fontMenu.open(items, r.left, r.bottom + 4);
-    fontMenuRoot.style.left = `${Math.max(0, Math.min(r.left, window.innerWidth - fontMenuRoot.offsetWidth))}px`;
-    fontMenuRoot.style.top = `${r.bottom + 4}px`;
     fontButton.setAttribute('aria-expanded', 'true');
   });
 

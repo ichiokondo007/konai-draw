@@ -42,10 +42,12 @@ export function installText(editor: Editor): void {
     const recorded = refitAll(history.current());
     if (recorded) history.amend(recorded);
     const shown = refitAll(state.elements);
+    // A font that arrived without changing any box (a Japanese text measures the same in its fallback) is
+    // still drawn now, not at the next redraw.
+    editor.requestDraw();
     if (!shown) return;
     editor.setElements(shown);
     editor.scheduleAutosave();
-    editor.requestDraw();
   }
 
   /** Load the fonts of these texts and notes, then fix the boxes and the notes' heights. */
