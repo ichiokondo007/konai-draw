@@ -86,6 +86,11 @@
           40
         ]
       ],
+      "endArrowhead": null,
+      "startArrowhead": null,
+      "route": "straight",
+      "roundElbows": false,
+      "bend": 0.5,
       "startBinding": null,
       "endBinding": null
     },
@@ -121,6 +126,10 @@
         ]
       ],
       "endArrowhead": "arrow",
+      "startArrowhead": null,
+      "route": "straight",
+      "roundElbows": false,
+      "bend": 0.5,
       "startBinding": null,
       "endBinding": null
     },
@@ -152,6 +161,10 @@
         ]
       ],
       "endArrowhead": null,
+      "startArrowhead": null,
+      "route": "straight",
+      "roundElbows": false,
+      "bend": 0.5,
       "startBinding": null,
       "endBinding": null
     },
@@ -442,12 +455,59 @@
         ]
       ],
       "endArrowhead": "arrow",
+      "startArrowhead": null,
+      "route": "straight",
+      "roundElbows": false,
+      "bend": 0.5,
       "startBinding": {
         "elementId": "image-1"
       },
       "endBinding": {
         "elementId": "rotated-1"
       }
+    },
+    {
+      "id": "elbow-1",
+      "type": "arrow",
+      "x": 420,
+      "y": 400,
+      "width": 120,
+      "height": 80,
+      "angle": 0,
+      "seed": 122,
+      "strokeColor": "#1971c2",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "dashed",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          36,
+          0
+        ],
+        [
+          36,
+          80
+        ],
+        [
+          120,
+          80
+        ]
+      ],
+      "endArrowhead": "arrow",
+      "startArrowhead": "arrow",
+      "route": "elbow",
+      "roundElbows": true,
+      "bend": 0.3,
+      "startBinding": null,
+      "endBinding": null
     },
     {
       "id": "note-1",
