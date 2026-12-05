@@ -51,7 +51,7 @@ rough.js が内部で使うパッケージは hachure-fill、path-data-parser、
 | スタイル | 素の CSS（`src/style.css`） |
 | アイコン | HTML に直接書いた SVG |
 | 文字入力 | キャンバスの上に重ねた `<textarea>` |
-| フォント | 同梱の手書き風日本語フォント Yusei Magic（既定）・Yomogi・Zen Kurenaido（`src/core/fonts.ts`） |
+| フォント | 同梱の手書き風フォント：konai-font（既定。英数字 Excalifont ＋ 日本語 Klee One）・Yusei Magic・Yomogi・Zen Kurenaido（`src/core/fonts.ts`）。Excalifont は Excalidraw の分割 woff2 を `src/assets/fonts/excalifont/` に同梱（unicode-range 付きの `excalifont.css`）、ほかは Fontsource |
 
 ### 2.4 テスト
 
@@ -146,7 +146,7 @@ flowchart LR
 | コア | `src/core/brace.ts` | `out/app.js` に含む | 括弧（作成 `createBrace`、向きの検査 `readBraceStyle`、箱いっぱいの形 `bracePath`（rough.js 用の SVG パス）と `braceOutline`（クリック・消しゴム用の折れ線）） |
 | コア | `src/core/freeshapeForm.ts` | `out/app.js` に含む | 自由図形の形（直線 `straighten`・直交 `orthogonalize`・楕円 `fitEllipse`・作り直し `reform`、丸い角と楕円の輪郭 `freeshapePath`、次の形の検査 `readFreeshapeStyle`、知らせ `formToast`） |
 | コア | `src/core/tools.ts` | `out/app.js` に含む | ツールの一覧、図形ボタンの図形（`SHAPE_TOOLS`）、鍵、直前の図形の検査 `readLastShape` |
-| コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧と CSS のフォント指定 |
+| コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧（各フォントのファミリーの並び）、CSS のフォント指定 `cssFont`／`fontStack`（最後に Yusei Magic）、新しい既定 konai-font と、ファイルでフォントが無いときの `OLDER_FONT`（Yusei Magic）、設定で一度だけ konai-font にする `readCurrentFont`／`introducesKonaiFont` |
 | コア | `src/core/cursors.ts` | `out/app.js` に含む | ツールごとのキャンバスのカーソル |
 | コア | `src/core/library.ts` | `out/app.js`・`out/main.cjs` に含む | 素材ライブラリの純粋ロジック（`konai-library.json` の検査・項目の更新・書き出し、相対パスの検査、絞り込み、タグの一覧）と、ドロワーの補助（幅、カードの大きさ、設定の検査 `readLibraryPrefs`、パンくず、見えている範囲 `canvasArea`、ツールチップ、エラーの文言）。何も import しない（メインプロセスも DOM なしで使う） |
 | コア | `src/core/tooltip.ts` | `out/app.js` に含む | ページ内ツールチップの置き場所 |

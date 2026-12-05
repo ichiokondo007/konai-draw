@@ -14,6 +14,8 @@ konai-draw は次のライブラリとフォントを同梱しています。そ
 
 | フォント | 用途 | 著作権者 | パッケージ | 全文 |
 |---|---|---|---|---|
-| Yusei Magic | マーカー（既定） | Copyright 2020 The Yusei Magic Project Authors (https://github.com/tanukifont/YuseiMagic) | `@fontsource/yusei-magic` 5.3.0 | `node_modules/@fontsource/yusei-magic/LICENSE` |
+| Excalifont | konai-font（既定）の英数字 | Copyright (c) 2024 by Excalidraw. All rights reserved.（https://plus.excalidraw.com/excalifont 、Ellinor Rapp による Virgil をもとにしたフォント） | Excalidraw が分割した woff2 を `@excalidraw/excalidraw` 0.18.1 から取り出して同梱（`src/assets/fonts/excalifont/`、改変なし） | `src/assets/fonts/excalifont/OFL.txt` |
+| Klee One | konai-font（既定）の日本語 | Copyright 2020 The Klee Project Authors (https://github.com/fontworks-fonts/Klee) | `@fontsource/klee-one` 5.3.1 | `node_modules/@fontsource/klee-one/LICENSE` |
+| Yusei Magic | マーカー（ほかのフォントに無い文字もこれで補います） | Copyright 2020 The Yusei Magic Project Authors (https://github.com/tanukifont/YuseiMagic) | `@fontsource/yusei-magic` 5.3.0 | `node_modules/@fontsource/yusei-magic/LICENSE` |
 | Yomogi | ペン | Copyright 2020 The Yomogi Project Authors (https://github.com/satsuyako/YomogiFont), all rights reserved. | `@fontsource/yomogi` 5.3.0 | `node_modules/@fontsource/yomogi/LICENSE` |
 | Zen Kurenaido | 筆ペン | Copyright 2021 The Zen Kurenaido Project Authors (https://github.com/googlefonts/zen-kurenaido) | `@fontsource/zen-kurenaido` 5.3.1 | `node_modules/@fontsource/zen-kurenaido/LICENSE` |

@@ -192,6 +192,13 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 }
 #opacity { width: 100%; accent-color: var(--accent); }
 
+/* The font: one button showing the font in use; its list shows each font's own sample. */
+.font-button { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 8px; background: var(--hover); text-align: left; }
+.font-button:hover { background: var(--line); }
+.font-button .font-sample { font-size: 18px; line-height: 1; }
+.font-button .font-name { flex: 1; font-size: 12px; color: var(--muted); }
+.font-menu button .font-sample { order: -1; min-width: 132px; font-size: 18px; line-height: 1; }
+
 /* The colour rows: the swatches, a divider, then the current colour, which opens the colour picker. */
 #style-panel .color-row { display: flex; align-items: center; gap: 3px; }
 #style-panel .color-row .swatches { gap: 3px; flex-wrap: nowrap; }

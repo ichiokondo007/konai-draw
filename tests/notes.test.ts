@@ -9,7 +9,7 @@ import { placePasted } from '../src/core/clipboard.ts';
 import { createElement } from '../src/core/elements.ts';
 import { parse, serialize } from '../src/core/scene.ts';
 import { STYLE_SECTIONS, ELEMENT_TYPES } from '../src/core/elements.ts';
-import { DEFAULT_FONT } from '../src/core/fonts.ts';
+import { DEFAULT_FONT, OLDER_FONT } from '../src/core/fonts.ts';
 import type { NoteElement } from '../src/core/types.ts';
 
 /** Every character is half the font size wide. */
@@ -94,7 +94,8 @@ test('parse: cleans a note\'s own fields', () => {
   const n = readOne({ type: 'note', x: 0, y: 0, width: 150, height: 120, text: 42, fontSize: -3, fontFamily: 'nope', minHeight: 'x', fillStyle: 'hachure' });
   assert.equal(n.text, '');
   assert.equal(n.fontSize, 20);
-  assert.equal(n.fontFamily, DEFAULT_FONT);
+  // A file's note that names no font (or one unknown) is drawn as it always was.
+  assert.equal(n.fontFamily, OLDER_FONT);
   assert.equal(n.createdAt, 0);
   assert.equal(n.minHeight, 120);
   assert.equal(n.fillStyle, 'solid');
