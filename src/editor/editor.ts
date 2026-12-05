@@ -22,6 +22,7 @@ import { DEFAULT_BRACE_STYLE } from '../core/brace.ts';
 import type { BraceStyle } from '../core/brace.ts';
 import { DEFAULT_LINE_STYLE, bendHandle } from '../core/route.ts';
 import type { LineStyle } from '../core/route.ts';
+import type { PaletteMode } from '../core/palette.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
 import { createHistory } from '../core/history.ts';
 import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd, waypointHandles } from '../core/bindings.ts';
@@ -144,6 +145,10 @@ export interface EditorState {
   libraryOpen: boolean;
   /** The size of the drawer's cards, 70–200px. Saved in the preferences. */
   libraryCardSize: number;
+  /** The colour palette is open (beside the style panel). Saved in the preferences. */
+  paletteOpen: boolean;
+  /** How a click on the palette colours (one colour, or a set). Saved in the preferences. */
+  paletteMode: PaletteMode;
   /** The colour picker's recent colours, newest first (see core/color.ts). Saved in the preferences. */
   recentColors: string[];
   filePath: string | null;
@@ -229,6 +234,8 @@ export interface Editor {
    * style (shapes, notes, blurs and highlights each keep their own).
    */
   applyStyle(prop: StyleProp, value: string | number | boolean): void;
+  /** Several style fields at once, each as applyStyle sets it, as one undo step (the colour palette's sets). */
+  applyStyles(patch: StylePatch): void;
   /** The colour the style panel shows for `prop`, and whether the panel is for notes alone; null while it is hidden. */
   panelColor(prop: ColorProp): { color: string; notes: boolean } | null;
   /** text.ts */
@@ -270,6 +277,8 @@ export interface Editor {
   importImages(items: readonly { bytes: Uint8Array<ArrayBuffer>; mimeType: string }[], center: Point | null): Promise<void>;
   /** library.ts: show the drawer open or closed as state.libraryOpen says (at start-up; not saved). */
   showLibrary(): void;
+  /** palette.ts: show the colour palette open or closed as state.paletteOpen says (at start-up). */
+  showPalette(): void;
   /**
    * fill.ts: a click with the fill tool at the pointer of `e`: recolours the fill under it (Shift: takes it away),
    * or fills the region round it, or says why it cannot. One undo step.
@@ -323,6 +332,8 @@ export function createEditor(): Editor {
     currentFillStyle: { ...DEFAULT_FILL_STYLE },
     lastShape: DEFAULT_SHAPE,
     libraryOpen: false,
+    paletteOpen: false,
+    paletteMode: 'single',
     libraryCardSize: DEFAULT_CARD_SIZE,
     recentColors: [],
     filePath: null,
@@ -517,6 +528,7 @@ export function createEditor(): Editor {
     currentLineStyle: state.currentLineStyle,
     currentFillStyle: state.currentFillStyle, toolLocked: state.toolLocked,
     lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
+    paletteOpen: state.paletteOpen, paletteMode: state.paletteMode,
     recentColors: state.recentColors,
   });
 
@@ -531,6 +543,7 @@ export function createEditor(): Editor {
     sceneText, commit, afterChange, setElements, select, setTool, toggleToolLock, savePrefs,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),
+    applyStyles: notInstalled('applyStyles'),
     panelColor: notInstalled('panelColor'),
     startEditing: notInstalled('startEditing'),
     finishEditing: notInstalled('finishEditing'),
@@ -559,6 +572,7 @@ export function createEditor(): Editor {
     insertImage: notInstalled('insertImage'),
     importImages: notInstalled('importImages'),
     showLibrary: notInstalled('showLibrary'),
+    showPalette: notInstalled('showPalette'),
     fillClick: notInstalled('fillClick'),
   };
   return editor;

@@ -1,0 +1,93 @@
+// The colour palette beside the style panel: Infographic Pastel's eight colours in five steps, and the way a
+// click colours (one colour, or a container / card / badge / icon set). A click colours the selection, and the
+// next element, as the style panel does (see editor.applyStyles).
+import { STYLE_SECTIONS } from '../core/elements.ts';
+import { PALETTE, PALETTE_MODES, paletteStyle } from '../core/palette.ts';
+import type { PaletteMode } from '../core/palette.ts';
+import type { ElementType } from '../core/types.ts';
+import { $ } from './editor.ts';
+import type { Editor } from './editor.ts';
+
+/** What each way is called, and what it does, for its button and tooltip. */
+const MODE_NAMES: Readonly<Record<PaletteMode, { name: string; tip: string }>> = {
+  single: { name: '1色', tip: '1〜3 は背景、4〜5 は線の色' },
+  container: { name: '外枠', tip: '背景 1・線 2（ベタ）' },
+  card: { name: 'カード', tip: '背景 2・線 4（ベタ）' },
+  badge: { name: 'バッジ', tip: '背景 4・線 4（ベタ）' },
+  icon: { name: 'アイコン', tip: '背景 3・線 5（ベタ）' },
+};
+
+export function installPalette(editor: Editor): void {
+  const { state, canvas } = editor;
+  const panel = $('palette');
+  const button = $('palette-button');
+  const modes = $('palette-modes');
+  const grid = $('palette-grid');
+
+  for (const mode of PALETTE_MODES) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.dataset.mode = mode;
+    b.textContent = MODE_NAMES[mode].name;
+    b.dataset.tip = MODE_NAMES[mode].tip;
+    b.addEventListener('click', () => {
+      state.paletteMode = mode;
+      editor.savePrefs();
+      show();
+    });
+    modes.append(b);
+  }
+  for (const hue of PALETTE.hues) {
+    const row = document.createElement('div');
+    row.className = 'palette-row';
+    const label = document.createElement('div');
+    label.className = 'palette-name';
+    const en = document.createElement('span');
+    en.textContent = hue.name;
+    const ja = document.createElement('small');
+    ja.textContent = hue.label;
+    label.append(en, ja);
+    row.append(label);
+    hue.levels.forEach((color, i) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'palette-swatch';
+      b.dataset.hue = hue.id;
+      b.dataset.level = String(i + 1);
+      b.style.background = color;
+      b.dataset.tip = `${hue.name} ${i + 1}  ${color.toUpperCase()}`;
+      b.setAttribute('aria-label', `${hue.label} ${i + 1}`);
+      b.addEventListener('click', () => pick(hue.id, i + 1));
+      row.append(b);
+    });
+    grid.append(row);
+  }
+
+  /** The kinds a click goes to: the selection, else the tool's kind (none for the selection tool: shapes). */
+  function targets(): ElementType[] {
+    const sel = editor.selected();
+    if (sel.length) return sel.map((el) => el.type);
+    const tool = state.tool;
+    return tool === 'selection' || tool === 'hand' || tool === 'eraser' || tool === 'fill' ? ['rectangle'] : [tool];
+  }
+
+  function pick(hue: string, level: number) {
+    const hasBackground = targets().some((t) => (STYLE_SECTIONS[t] ?? []).includes('backgroundColor'));
+    editor.applyStyles(paletteStyle(state.paletteMode, hue, level, hasBackground));
+    canvas.focus();
+  }
+
+  function show() {
+    panel.hidden = !state.paletteOpen;
+    button.setAttribute('aria-pressed', String(state.paletteOpen));
+    for (const b of modes.querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === state.paletteMode));
+  }
+
+  button.addEventListener('click', () => {
+    state.paletteOpen = !state.paletteOpen;
+    editor.savePrefs();
+    show();
+  });
+
+  editor.showPalette = show;
+}
