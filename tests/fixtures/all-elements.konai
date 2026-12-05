@@ -89,7 +89,7 @@
       "endArrowhead": null,
       "startArrowhead": null,
       "route": "straight",
-      "roundElbows": false,
+      "corners": "sharp",
       "bend": 0.5,
       "startBinding": null,
       "endBinding": null
@@ -128,7 +128,7 @@
       "endArrowhead": "arrow",
       "startArrowhead": null,
       "route": "straight",
-      "roundElbows": false,
+      "corners": "smooth",
       "bend": 0.5,
       "startBinding": null,
       "endBinding": null
@@ -163,7 +163,7 @@
       "endArrowhead": null,
       "startArrowhead": null,
       "route": "straight",
-      "roundElbows": false,
+      "corners": "sharp",
       "bend": 0.5,
       "startBinding": null,
       "endBinding": null
@@ -457,7 +457,7 @@
       "endArrowhead": "arrow",
       "startArrowhead": null,
       "route": "straight",
-      "roundElbows": false,
+      "corners": "sharp",
       "bend": 0.5,
       "startBinding": {
         "elementId": "image-1"
@@ -504,7 +504,7 @@
       "endArrowhead": "arrow",
       "startArrowhead": "arrow",
       "route": "elbow",
-      "roundElbows": true,
+      "corners": "round",
       "bend": 0.3,
       "startBinding": null,
       "endBinding": null
