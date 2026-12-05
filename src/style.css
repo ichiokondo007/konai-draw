@@ -143,10 +143,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 /* Colour palette: beside the style panel (which may come and go), so it never moves */
 #palette {
   top: 76px;
-  left: 250px;
+  left: 258px;
   width: 236px;
   /* Never under the library drawer in a narrow window: it scrolls sideways there instead. */
-  max-width: calc(100vw - var(--drawer-width, 0px) - 274px);
+  max-width: calc(100vw - var(--drawer-width, 0px) - 282px);
   max-height: calc(100vh - 150px);
   overflow: auto;
   padding: 10px 12px 12px;
@@ -167,7 +167,8 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #style-panel {
   top: 76px;
   left: 14px;
-  width: 204px;
+  /* Room for the line colours' row (なし and five colours, then the colour button) without scrolling. */
+  width: 236px;
   max-height: calc(100vh - 150px);
   overflow-y: auto;
   padding: 12px;

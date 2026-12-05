@@ -3524,6 +3524,8 @@ app.whenReady().then(async () => {
     const R = (await els()).at(-1);
     await click('#palette-button'); await sleep(150);
     const box = await js(`(() => { const p = document.getElementById('palette').getBoundingClientRect(), s = document.getElementById('style-panel').getBoundingClientRect(); return [Math.round(p.left), Math.round(s.right), document.querySelectorAll('#palette-grid .palette-swatch').length]; })()`);
+    const fits = await js(`(() => { const p = document.getElementById('style-panel'); return [p.hidden, p.scrollWidth, p.clientWidth]; })()`);
+    check('the style panel of a selected rectangle needs no sideways scrolling', !fits[0] && fits[1] <= fits[2], JSON.stringify(fits));
     check('palette: the palette button opens it beside the style panel, 40 colours, saved open', await open() && box[0] > box[1] && box[2] === 40 && prefsFile().paletteOpen === true, JSON.stringify(box));
     await mode('card');
     await swatch('skyBlue', 1); await sleep(150);
