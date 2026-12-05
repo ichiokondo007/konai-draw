@@ -1,6 +1,7 @@
 // The style panel: showing what is picked, applying colours, lines and fonts, and building the swatches.
 import { DEFAULT_STYLE, canDropStroke, measureText, STYLE_SECTIONS, styleFor } from '../core/elements.ts';
-import { FONTS } from '../core/fonts.ts';
+import { FONTS, fontStack } from '../core/fonts.ts';
+import { createContextMenu } from '../contextMenu.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
 import { applyStyleTo } from '../core/clipboard.ts';
 import { NOTE_COLORS, fitNote, readNoteStyle } from '../core/wrap.ts';
@@ -98,18 +99,10 @@ export function buildSwatches(editor: Editor): void {
   fill('.swatches[data-prop="strokeColor"][data-palette="fill"]', FILL_COLORS, FILL_COLOR_NAMES);
   fill('.swatches[data-prop="backgroundColor"][data-palette="shape"]', BACKGROUND_COLORS, COLOR_NAMES);
   fill('.swatches[data-prop="backgroundColor"][data-palette="note"]', NOTE_COLORS, NOTE_COLOR_NAMES);
-  const fonts = child(panel, '[data-prop="fontFamily"]');
-  for (const font of FONTS) {
-    const btn = document.createElement('button');
-    const tip = `${font.family}（${font.label}）`;
-    btn.dataset.value = font.id;
-    btn.textContent = 'あ';
-    btn.style.fontFamily = `"${font.family}"`;
-    btn.dataset.tip = tip;
-    btn.setAttribute('aria-label', tip);
-    fonts.append(btn);
-  }
 }
+
+/** What each font in the font list writes, to show it: Latin, kana, a technical word and kanji. */
+const FONT_SAMPLE = 'Aa あ API 認証';
 
 /** The fields a palette set may carry, in the order they are set (the background before its fill). */
 const PATCH_ORDER: readonly ('backgroundColor' | 'fillStyle' | 'strokeColor')[] = ['backgroundColor', 'fillStyle', 'strokeColor'];
@@ -148,6 +141,40 @@ export function installPanel(editor: Editor): void {
   }
   const forNotes = (): boolean => palette() === 'note';
 
+  // The font: one button showing the font in use in its own letters; its list shows each font's sample, so fonts
+  // that differ only in their Latin letters (konai-font) can be told apart.
+  const fontButton = $('font-button');
+  const fontMenuRoot = $('font-menu');
+  const fontMenu = createContextMenu(fontMenuRoot, {
+    onClose: () => {
+      fontButton.setAttribute('aria-expanded', 'false');
+      canvas.focus();
+    },
+  });
+  const fontSample = (id: string, text: string): HTMLElement => {
+    const span = document.createElement('span');
+    span.className = 'font-sample';
+    span.textContent = text;
+    span.style.fontFamily = fontStack(id);
+    return span;
+  };
+  /** The font the panel shows: the first selected text's or note's, else the next text's or note's. */
+  const shownFont = (): string => {
+    for (const el of editor.selected()) if (el.type === 'text' || el.type === 'note') return el.fontFamily;
+    if (!state.selectedIds.size && state.tool === 'note') return state.currentNoteStyle.fontFamily;
+    return state.currentFont;
+  };
+  fontButton.addEventListener('click', () => {
+    const now = shownFont();
+    const items = FONTS.map((f) => ({
+      id: f.id, label: `${f.id === now ? '✓ ' : ''}${f.label}`, keys: '', enabled: true, run: () => applyFont(f.id), icon: fontSample(f.id, FONT_SAMPLE),
+    }));
+    // Below the button; the menu keeps itself on screen.
+    const r = fontButton.getBoundingClientRect();
+    fontMenu.open(items, r.left, r.bottom + 4);
+    fontButton.setAttribute('aria-expanded', 'true');
+  });
+
   function updateUi() {
     for (const btn of allIn(document, '#toolbar button[data-tool]')) {
       btn.setAttribute('aria-pressed', String(btn.dataset.tool === state.tool));
@@ -159,6 +186,13 @@ export function installPanel(editor: Editor): void {
     $('zoom-reset').textContent = `${Math.round(state.view.zoom * 100)}%`;
 
     const context = styleContext();
+    {
+      const font = shownFont();
+      const info = FONTS.find((f) => f.id === font) ?? FONTS[0];
+      child(fontButton, '.font-sample').style.fontFamily = fontStack(info.id);
+      child(fontButton, '.font-name').textContent = info.label;
+      fontButton.dataset.tip = `フォント：${info.label}（${info.families.join(' + ')}）`;
+    }
     panel.hidden = !context;
     if (!context) return;
     const shown = palette();

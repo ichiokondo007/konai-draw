@@ -99,6 +99,10 @@ npm run dist
 - 手のひらツール（H）では、左ドラッグで画面を動かします。図形は選ばれず、動きません。
 - ツールバー右端の「…」から画像の挿入と塗りつぶし（G）を選べます。「手描きを図形に変換」は次のフェーズで追加します（今は押せません）。
 - 図形や図形ツールを選ぶと、左にスタイルパネルが出ます。選んだスタイルは次に描く図形にも使われます。
+- **フォント**（文字・付箋のスタイルパネル）：今のフォントのボタンを押すと一覧が開き、それぞれのフォントで書いた見本（Aa あ API 認証）を見ながら選べます。
+  - **konai-font**（既定）：英数字は Excalidraw の手書きフォント **Excalifont**、日本語は **Klee One** で書きます。技術用語の英字も手書き風にそろいます。
+  - **マーカー**（Yusei Magic）・**ペン**（Yomogi）・**筆ペン**（Zen Kurenaido）：日本語の手書きフォント。どのフォントにも無い文字は Yusei Magic で補います。
+  - 選んだフォントは次の文字・付箋の既定になります。この版にしたときは一度だけ konai-font が既定になり、以前の図の文字はそれぞれのフォントのままです。
 - **カラーパレット**（ツールバーの「素材」の左のパレットのボタン）：統一した配色の図を作るためのパレット **Infographic Pastel**（赤・水色・黄・緑・紫・橙・藍・灰の 8 色 × 薄い 1 〜 濃い 5 の 5 段階）を、スタイルパネルの右隣に開きます。開いたまま作図でき、開閉は次に起動したときも残ります。マスにマウスを乗せると色の名前と 16 進コードが出ます。
   - 上の「**付け方**」を選んでから、色の行のマスを押します（選んでいる図形に付き、次に描く図形の既定にもなります。何も選んでいなければ既定だけが変わります）。
     - **1色**：押したマスの色を、1〜3 なら背景、4〜5 なら線の色に付けます（文字・矢印・直線・ペンだけを選んでいるときは、どの段階でも線（文字）の色）。
@@ -228,7 +232,7 @@ npm run dist
 }
 ```
 
-画像のデータは `files` に1回分だけ入り、画像要素は `fileId` で参照します。付箋の `createdAt` は作った時刻（ミリ秒、0 なら日付を出さない）、`minHeight` は置いた（または大きさを変えた）ときの高さで、高さは `minHeight` と文字に要る高さの大きいほうです。付箋の文字の色は `strokeColor`、紙の色は `backgroundColor` です。文字と付箋の `fontFamily` は `yusei-magic`・`yomogi`・`zen-kurenaido` のどれかです。ぼかしの `mode` は `blur`（なめらか）か `mosaic`（モザイク）、`strength` は `weak`・`medium`・`strong` で、知らない値は `blur`・`medium` として読みます（`opacity` は常に 100）。ブロック矢印は箱の中で右向き（＋x）に描き、ほかの向きは `angle` で表します。`headRatio` は矢じりの長さ ÷ 全長（0.1〜0.9）、`shaftRatio` は軸の太さ ÷ 全体の太さ（0.1〜1）、`double` は両方向かどうかで、範囲の外や壊れた値は既定（0.35・0.5・`false`）として読みます。直線・矢印は `route`（`straight`・`elbow`・`curve`。知らない値は `straight`。直交・曲線の `points` は見えている形の折れ線で、曲線は 25 点）、`corners`（直交と途中の点がある直線の角：`sharp`・`round`・`smooth`。0.6.0 の `roundElbows: true` は `round` として読みます）、`bend`（直交の曲がる位置。始点から終点までの比率 0〜1、既定 0.5）、`startArrowhead`・`endArrowhead`（`arrow` か `null`）を持ちます。括弧（`brace`）は箱（`x`・`y`・`width`・`height`）いっぱいに描き、`direction`（尖った所の向き：`left`・`right`・`up`・`down`。知らない値は `left`）を持ちます。線の色 `strokeColor` は図形（四角・ひし形・楕円・ブロック矢印・自由図形）では `transparent`（なし）にできます。蛍光ペン（`highlight`）は `points`（2点以上。足りないものは読み込みで捨てます）・`strokeColor`・`strokeWidth`（8・16・28 のどれか。ほかの値はいちばん近いもの、壊れた値は 16 として読みます）・`opacity` を持ちます。自由図形（`freeshape`）は `points`（見えている閉じた形。最後の点は最初の点に戻さず、最初の点と同じ最後の点は読み込みで外します。3点未満のものは捨てます）、`form`（`hand`・`straight`・`orthogonal`・`ellipse`。知らない値は `hand`。`ellipse` の `points` は楕円の上の 64 点）、`roundCorners`（直線・直交の角を丸めるか。無ければ `false`）、`form` が `hand` 以外のときは手描きの元の点 `handPoints`（無い・壊れているときは `points` を元の点として読みます）と、四角と同じスタイルを持ちます（`rounded` は持つが使いません）。画像・ペン・四角・ひし形・楕円・ブロック矢印・自由図形は塗り `fills` を持てます（下から上の順）。1つの塗りは `color`（`#rrggbb`）と `rings`（外周、続いて穴。各点は持ち主の回転前の箱に対する比率で、(0, 0) が左上、(1, 1) が右下）で、比率は −4〜5 を受け付けます。壊れた塗りは読み込みで捨てます。version 1 のファイルもそのまま開けます。
+画像のデータは `files` に1回分だけ入り、画像要素は `fileId` で参照します。付箋の `createdAt` は作った時刻（ミリ秒、0 なら日付を出さない）、`minHeight` は置いた（または大きさを変えた）ときの高さで、高さは `minHeight` と文字に要る高さの大きいほうです。付箋の文字の色は `strokeColor`、紙の色は `backgroundColor` です。文字と付箋の `fontFamily` は `konai-font`・`yusei-magic`・`yomogi`・`zen-kurenaido` のどれかで、無い・知らない値は `yusei-magic`（以前の既定）として読みます。ぼかしの `mode` は `blur`（なめらか）か `mosaic`（モザイク）、`strength` は `weak`・`medium`・`strong` で、知らない値は `blur`・`medium` として読みます（`opacity` は常に 100）。ブロック矢印は箱の中で右向き（＋x）に描き、ほかの向きは `angle` で表します。`headRatio` は矢じりの長さ ÷ 全長（0.1〜0.9）、`shaftRatio` は軸の太さ ÷ 全体の太さ（0.1〜1）、`double` は両方向かどうかで、範囲の外や壊れた値は既定（0.35・0.5・`false`）として読みます。直線・矢印は `route`（`straight`・`elbow`・`curve`。知らない値は `straight`。直交・曲線の `points` は見えている形の折れ線で、曲線は 25 点）、`corners`（直交と途中の点がある直線の角：`sharp`・`round`・`smooth`。0.6.0 の `roundElbows: true` は `round` として読みます）、`bend`（直交の曲がる位置。始点から終点までの比率 0〜1、既定 0.5）、`startArrowhead`・`endArrowhead`（`arrow` か `null`）を持ちます。括弧（`brace`）は箱（`x`・`y`・`width`・`height`）いっぱいに描き、`direction`（尖った所の向き：`left`・`right`・`up`・`down`。知らない値は `left`）を持ちます。線の色 `strokeColor` は図形（四角・ひし形・楕円・ブロック矢印・自由図形）では `transparent`（なし）にできます。蛍光ペン（`highlight`）は `points`（2点以上。足りないものは読み込みで捨てます）・`strokeColor`・`strokeWidth`（8・16・28 のどれか。ほかの値はいちばん近いもの、壊れた値は 16 として読みます）・`opacity` を持ちます。自由図形（`freeshape`）は `points`（見えている閉じた形。最後の点は最初の点に戻さず、最初の点と同じ最後の点は読み込みで外します。3点未満のものは捨てます）、`form`（`hand`・`straight`・`orthogonal`・`ellipse`。知らない値は `hand`。`ellipse` の `points` は楕円の上の 64 点）、`roundCorners`（直線・直交の角を丸めるか。無ければ `false`）、`form` が `hand` 以外のときは手描きの元の点 `handPoints`（無い・壊れているときは `points` を元の点として読みます）と、四角と同じスタイルを持ちます（`rounded` は持つが使いません）。画像・ペン・四角・ひし形・楕円・ブロック矢印・自由図形は塗り `fills` を持てます（下から上の順）。1つの塗りは `color`（`#rrggbb`）と `rings`（外周、続いて穴。各点は持ち主の回転前の箱に対する比率で、(0, 0) が左上、(1, 1) が右下）で、比率は −4〜5 を受け付けます。壊れた塗りは読み込みで捨てます。version 1 のファイルもそのまま開けます。
 
 `seed` は手書きの揺れを決める乱数の種で、同じ値なら何度描いても同じ線になります。
 
@@ -255,4 +259,4 @@ npm run dist
 
 ## ライセンス
 
-MIT。手書き風の描画に [rough.js](https://roughjs.com/)（MIT）を、文字に手書き風の日本語フォント Yusei Magic・Yomogi・Zen Kurenaido（OFL-1.1）を使っています。同梱しているライブラリとフォントのライセンスは [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) を参照してください。
+MIT。手書き風の描画に [rough.js](https://roughjs.com/)（MIT）を、文字に手書き風のフォント Excalifont・Klee One（konai-font）・Yusei Magic・Yomogi・Zen Kurenaido（どれも OFL-1.1）を使っています。同梱しているライブラリとフォントのライセンスは [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) を参照してください。

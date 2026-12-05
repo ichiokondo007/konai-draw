@@ -1,30 +1,49 @@
 // The handwritten fonts bundled with the app. Pure, no DOM.
 
-export type FontId = 'yusei-magic' | 'yomogi' | 'zen-kurenaido';
+export type FontId = 'konai-font' | 'yusei-magic' | 'yomogi' | 'zen-kurenaido';
 export interface FontInfo {
   id: FontId;
-  family: string;
+  /** The families it is drawn with, first first: a character one lacks is taken from the next. */
+  families: readonly string[];
   label: string;
 }
 
-const YUSEI_MAGIC: FontInfo = { id: 'yusei-magic', family: 'Yusei Magic', label: 'マーカー' };
+/** The font every missing character falls back to, and the one texts were drawn in before fonts could be picked. */
+const YUSEI_MAGIC: FontInfo = { id: 'yusei-magic', families: ['Yusei Magic'], label: 'マーカー' };
+/** konai-font: Excalifont's handwriting for Latin letters and figures, Klee One's for Japanese. */
+const KONAI_FONT: FontInfo = { id: 'konai-font', families: ['Excalifont', 'Klee One'], label: 'konai-font' };
 
 export const FONTS: readonly FontInfo[] = Object.freeze([
+  KONAI_FONT,
   YUSEI_MAGIC,
-  { id: 'yomogi', family: 'Yomogi', label: 'ペン' },
-  { id: 'zen-kurenaido', family: 'Zen Kurenaido', label: '筆ペン' },
+  { id: 'yomogi', families: ['Yomogi'], label: 'ペン' },
+  { id: 'zen-kurenaido', families: ['Zen Kurenaido'], label: '筆ペン' },
 ]);
-export const DEFAULT_FONT: FontId = YUSEI_MAGIC.id;
+/** The font of a new text or note. */
+export const DEFAULT_FONT: FontId = KONAI_FONT.id;
+/** The font of a text or note in a file that names none (or one unknown): what it was always drawn in. */
+export const OLDER_FONT: FontId = YUSEI_MAGIC.id;
 
 export function isFontId(value: unknown): value is FontId {
   return FONTS.some((f) => f.id === value);
 }
 
-export function fontFamilyOf(id: string): string {
-  return (FONTS.find((f) => f.id === id) ?? YUSEI_MAGIC).family;
+/** The CSS font families for a font, Yusei Magic last before sans-serif (it covers what the others lack). */
+export function fontStack(id: string): string {
+  const families = (FONTS.find((f) => f.id === id) ?? YUSEI_MAGIC).families;
+  const all = families.includes(YUSEI_MAGIC.families[0]) ? families : [...families, ...YUSEI_MAGIC.families];
+  return [...all.map((f) => `"${f}"`), 'sans-serif'].join(', ');
 }
 
-/** CSS font for canvas and the text box; Yusei Magic covers characters a font lacks. */
+/** CSS font for canvas and the text box. */
 export function cssFont(fontSize: number, fontId: string): string {
-  return `${fontSize}px "${fontFamilyOf(fontId)}", "Yusei Magic", sans-serif`;
+  return `${fontSize}px ${fontStack(fontId)}`;
+}
+
+/** konai-font came in as the default after fonts were saved: until preferences say it has, it is the next font. */
+export const introducesKonaiFont = (prefs: Readonly<Record<string, unknown>>): boolean => prefs.konaiFont !== true;
+
+/** The next text's font from saved preferences: konai-font once when it is new, then the one picked. */
+export function readCurrentFont(prefs: Readonly<Record<string, unknown>>): FontId {
+  return !introducesKonaiFont(prefs) && isFontId(prefs.currentFont) ? prefs.currentFont : DEFAULT_FONT;
 }

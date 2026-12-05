@@ -7,7 +7,9 @@
 <link rel="icon" href="assets/favicon.ico" sizes="16x16 32x32 48x48">
 <link rel="icon" type="image/png" href="assets/kd-draw.png" sizes="1024x1024">
 <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<!-- Handwritten fonts, bundled (OFL-1.1; see THIRD_PARTY_LICENSES.md). -->
+<!-- Handwritten fonts, bundled (OFL-1.1; see THIRD_PARTY_LICENSES.md). konai-font is Excalifont with Klee One. -->
+<link rel="stylesheet" href="assets/fonts/excalifont/excalifont.css">
+<link rel="stylesheet" href="../node_modules/@fontsource/klee-one/400.css">
 <link rel="stylesheet" href="../node_modules/@fontsource/yusei-magic/400.css">
 <link rel="stylesheet" href="../node_modules/@fontsource/yomogi/400.css">
 <link rel="stylesheet" href="../node_modules/@fontsource/zen-kurenaido/400.css">
@@ -57,7 +59,7 @@
     <div class="row swatches" data-prop="strokeColor" data-palette="highlight" hidden></div>
     <div class="row swatches" data-prop="strokeColor" data-palette="fill" hidden></div>
     <span class="sep"></span><button type="button" class="current-color" data-picker="strokeColor" data-tip="色を選ぶ" aria-label="色を選ぶ" aria-haspopup="dialog" aria-expanded="false"><span class="cp-chip"></span></button></div></section>
-  <section data-section="fontFamily"><h3>フォント</h3><div class="row fonts" data-prop="fontFamily"></div></section>
+  <section data-section="fontFamily"><h3>フォント</h3><button type="button" id="font-button" class="font-button" aria-haspopup="menu" aria-expanded="false" aria-controls="font-menu"><span class="font-sample">Aa あ</span><span class="font-name"></span><span class="font-chevron" aria-hidden="true">▾</span></button></section>
   <section data-section="backgroundColor"><h3>背景</h3><div class="color-row"><div class="row swatches" data-prop="backgroundColor" data-palette="shape"></div>
     <div class="row swatches" data-prop="backgroundColor" data-palette="note" hidden></div>
     <span class="sep"></span><button type="button" class="current-color" data-picker="backgroundColor" data-tip="色を選ぶ" aria-label="色を選ぶ" aria-haspopup="dialog" aria-expanded="false"><span class="cp-chip"></span></button></div></section>
@@ -137,6 +139,7 @@
 
 <div id="context-menu" class="island menu" role="menu" aria-label="編集メニュー" tabindex="-1" hidden></div>
 <div id="more-menu" class="island menu" role="menu" aria-label="その他のメニュー" tabindex="-1" hidden></div>
+<div id="font-menu" class="island menu font-menu" role="menu" aria-label="フォント" tabindex="-1" hidden></div>
 <div id="shape-menu" class="island menu" role="menu" aria-label="図形" tabindex="-1" hidden></div>
 
 <div id="color-picker" class="island" role="dialog" aria-label="色" tabindex="-1" hidden>

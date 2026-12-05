@@ -1,6 +1,6 @@
 // The page's entry: creates the editor, installs its modules, starts up, and exposes the smoke test's hook.
 import { createElement } from './core/elements.ts';
-import { isFontId } from './core/fonts.ts';
+import { DEFAULT_FONT, introducesKonaiFont, readCurrentFont } from './core/fonts.ts';
 import { readLastShape, readToolLocked } from './core/tools.ts';
 import { readNoteStyle } from './core/wrap.ts';
 import { readBlurStyle } from './core/blur.ts';
@@ -94,8 +94,10 @@ async function start() {
         for (const key of STYLE_KEYS) copyKey(state.currentStyle, from, key);
       }
     }
-    if (isFontId(prefs.currentFont)) state.currentFont = prefs.currentFont;
+    // konai-font, new as the default, is the next text's and note's font once; after that, what was picked.
+    state.currentFont = readCurrentFont(prefs);
     state.currentNoteStyle = readNoteStyle(prefs.currentNoteStyle);
+    if (introducesKonaiFont(prefs)) state.currentNoteStyle = { ...state.currentNoteStyle, fontFamily: DEFAULT_FONT };
     state.currentBlurStyle = readBlurStyle(prefs.currentBlurStyle);
     state.currentBlockArrowStyle = readBlockArrowStyle(prefs.currentBlockArrowStyle);
     state.currentHighlightStyle = readHighlightStyle(prefs.currentHighlightStyle);

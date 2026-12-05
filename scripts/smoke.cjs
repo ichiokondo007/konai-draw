@@ -113,19 +113,30 @@ app.whenReady().then(async () => {
     await typeText(330, 580, 'てがき test');
     await sleep(500);
     const typed = (await els()).find((e) => e.type === 'text');
-    check('new text is in Yusei Magic', typed.fontFamily === 'yusei-magic' && await js(`[...document.fonts].some((f) => f.family.replace(/"/g, '') === 'Yusei Magic' && f.status === 'loaded')`));
-    check('new text frame fits after fonts load', Math.abs(typed.width - await js(`(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '20px "Yusei Magic", "Yusei Magic", sans-serif'; return c.measureText('てがき test').width; })()`)) < 0.5, String(typed.width));
+    const loadedFace = (family) => js(`[...document.fonts].some((f) => f.family.replace(/"/g, '') === ${JSON.stringify(family)} && f.status === 'loaded')`);
+    check('new text is in konai-font (Excalifont for Latin, Klee One for Japanese)', typed.fontFamily === 'konai-font' && await loadedFace('Excalifont') && await loadedFace('Klee One'));
+    check('new text frame fits after fonts load', Math.abs(typed.width - await js(`(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '20px "Excalifont", "Klee One", "Yusei Magic", sans-serif'; return c.measureText('てがき test').width; })()`)) < 0.5, String(typed.width));
+    // The font button shows the font in use; its list shows each font's sample, the one in use ticked.
+    const pickFont = async (id) => { await click('#font-button'); await sleep(200); await click(`#font-menu [data-item="${id}"]`); };
+    await js(`window.__konaiDebug.select([${JSON.stringify(typed.id)}])`); await sleep(100);
+    await click('#font-button'); await sleep(200);
+    const fontList = await js(`[...document.querySelectorAll('#font-menu [data-item]')].map((b) => [b.dataset.item, b.textContent, (b.querySelector('.font-sample') || {}).style?.fontFamily || ''])`);
+    const fontShown = await js(`document.querySelector('#font-button .font-name').textContent`);
+    await key('Escape'); await sleep(100);
+    check('the font button shows konai-font; its list has four fonts, each with its own sample, the one in use ticked', fontShown === 'konai-font' && fontList.map((f) => f[0]).join() === 'konai-font,yusei-magic,yomogi,zen-kurenaido' && fontList[0][1].includes('✓ konai-font') && fontList.every((f) => f[1].includes('Aa あ API 認証') && f[2].length > 0) && fontList[0][2].includes('Excalifont'), JSON.stringify([fontShown, fontList]));
     // Font buttons: only texts change, one undo step, the width follows the font.
     const rectId = (await els())[0].id;
     await js(`window.__konaiDebug.select([${JSON.stringify(typed.id)}, ${JSON.stringify(rectId)}])`);
-    await click('[data-prop="fontFamily"] [data-value="yomogi"]'); await sleep(500);
+    await pickFont('yomogi'); await sleep(500);
     const after = await els();
     const t1 = after.find((e) => e.id === typed.id);
-    check('font button changes the selected text', t1.fontFamily === 'yomogi' && Math.abs(t1.width - typed.width) > 0.5, `${typed.width}→${t1.width}`);
+    // (konai-font and ペン happen to give this text almost the same width: the width is checked against ペン's own.)
+    const yomogiWidth = await js(`(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '20px "Yomogi", "Yusei Magic", sans-serif'; return c.measureText('てがき test').width; })()`);
+    check('font button changes the selected text, measured in its font', t1.fontFamily === 'yomogi' && Math.abs(t1.width - yomogiWidth) < 0.5, `${typed.width}→${t1.width} (${yomogiWidth})`);
     check('font button leaves shapes alone', after.find((e) => e.id === rectId).fontFamily === undefined);
     await key('z', ['control']); await sleep(200);
     const t2 = (await els()).find((e) => e.id === typed.id);
-    check('undo restores font and width', t2.fontFamily === 'yusei-magic' && Math.abs(t2.width - typed.width) < 0.5, `${t2.fontFamily} ${t2.width}`);
+    check('undo restores font and width', t2.fontFamily === 'konai-font' && Math.abs(t2.width - typed.width) < 0.5, `${t2.fontFamily} ${t2.width}`);
     await key('z', ['control', 'shift']); await sleep(200);
     check('redo brings the new font back with its width', (await els()).find((e) => e.id === typed.id).width === t1.width);
     await key('Escape');
@@ -1248,7 +1259,7 @@ app.whenReady().then(async () => {
     await key('z', ['control']); await sleep(150);
     check('undo restores the size and placed height', near((await get(N1.id)).height, n3.height, 1e-9) && near((await get(N1.id)).minHeight, n3.minHeight, 1e-9));
     // A new font: the text is measured again.
-    await click('[data-prop="fontFamily"] [data-value="zen-kurenaido"]'); await sleep(600);
+    await click('#font-button'); await sleep(200); await click('#font-menu [data-item="zen-kurenaido"]'); await sleep(600);
     const nf = await get(N1.id);
     await js(`document.fonts.dispatchEvent(new Event('loadingdone'))`); await sleep(100);
     check('a font change re-measures the note and the record matches', nf.fontFamily === 'zen-kurenaido' && near((await get(N1.id)).height, nf.height, 1e-9) && near(await js(`window.__konaiDebug.history.current().find((e) => e.id === ${JSON.stringify(N1.id)}).height`), nf.height, 1e-9) && (await S()).note.fontFamily === 'zen-kurenaido');

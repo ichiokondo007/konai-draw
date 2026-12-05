@@ -26,6 +26,7 @@
     "check-package": "node scripts/check-package.mjs"
   },
   "dependencies": {
+    "@fontsource/klee-one": "^5.3.1",
     "@fontsource/yomogi": "^5.3.0",
     "@fontsource/yusei-magic": "^5.3.0",
     "@fontsource/zen-kurenaido": "^5.3.1",

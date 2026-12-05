@@ -3,7 +3,7 @@
 import { DEFAULT_STYLE, ELEMENT_TYPES, DEFAULT_FONT_SIZE, randomId, randomSeed } from './elements.ts';
 import { clampZoom } from './view.ts';
 import { isImageMime, pruneFiles } from './images.ts';
-import { DEFAULT_FONT, isFontId } from './fonts.ts';
+import { OLDER_FONT, isFontId } from './fonts.ts';
 import { unbindMissing } from './bindings.ts';
 import { NOTE_SIZE } from './wrap.ts';
 import { readBlurStyle } from './blur.ts';
@@ -155,7 +155,7 @@ function cleanElement(raw: unknown): DrawElement | null {
       text: raw.text,
       fontSize: fontSize > 0 ? fontSize : DEFAULT_FONT_SIZE,
       textAlign: isOneOf(TEXT_ALIGNS, raw.textAlign) ? raw.textAlign : 'left',
-      fontFamily: isFontId(raw.fontFamily) ? raw.fontFamily : DEFAULT_FONT,
+      fontFamily: isFontId(raw.fontFamily) ? raw.fontFamily : OLDER_FONT,
     };
   }
   if (type === 'note') {
@@ -173,7 +173,7 @@ function cleanElement(raw: unknown): DrawElement | null {
       fillStyle: 'solid',
       text: typeof raw.text === 'string' ? raw.text : '',
       fontSize: fontSize > 0 ? fontSize : DEFAULT_FONT_SIZE,
-      fontFamily: isFontId(raw.fontFamily) ? raw.fontFamily : DEFAULT_FONT,
+      fontFamily: isFontId(raw.fontFamily) ? raw.fontFamily : OLDER_FONT,
       createdAt: createdAt > 0 ? createdAt : 0,
       minHeight: minHeight > 0 ? minHeight : height,
     };

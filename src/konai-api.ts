@@ -41,6 +41,8 @@ export type EditCommand = 'copy' | 'cut' | 'paste';
 export interface SavedPrefs {
   currentStyle: ElementStyle;
   currentFont: string;
+  /** The default became konai-font and the next fonts were set to it once (see introducesKonaiFont). */
+  konaiFont: boolean;
   /** The next note's style (see EditorState.currentNoteStyle). */
   currentNoteStyle: NoteStyle;
   /** The next blur's way and strength (see EditorState.currentBlurStyle). */

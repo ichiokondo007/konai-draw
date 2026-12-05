@@ -521,7 +521,7 @@ export function createEditor(): Editor {
   }
 
   const savePrefs = () => api?.savePrefs({
-    currentStyle: state.currentStyle, currentFont: state.currentFont, currentNoteStyle: state.currentNoteStyle,
+    currentStyle: state.currentStyle, currentFont: state.currentFont, konaiFont: true, currentNoteStyle: state.currentNoteStyle,
     currentBlurStyle: state.currentBlurStyle, currentBlockArrowStyle: state.currentBlockArrowStyle,
     currentHighlightStyle: state.currentHighlightStyle, currentFreeshapeStyle: state.currentFreeshapeStyle,
     currentBraceStyle: state.currentBraceStyle,
