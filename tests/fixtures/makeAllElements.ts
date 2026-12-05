@@ -85,35 +85,35 @@ export function fullElements(): FullElements {
   return {
     rectangle: {
       ...createElement('rectangle', 10, 20, { strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'hachure', strokeWidth: 1, strokeStyle: 'solid', roughness: 0, rounded: false, opacity: 100 }, noRandom),
-      ...SHAPE_LABELS,
       id: 'rect-1', seed: 101, width: 120, height: 80, fills: [],
+      ...SHAPE_LABELS,
     },
     diamond: {
       ...createElement('diamond', 160, 20, { strokeColor: '#2f9e44', backgroundColor: '#b2f2bb', fillStyle: 'cross-hatch', strokeWidth: 4, strokeStyle: 'dashed', roughness: 2, rounded: true, opacity: 80 }, noRandom),
-      ...SHAPE_LABELS,
       id: 'diamond-1', seed: 102, width: 100, height: 100, fills: [],
+      ...SHAPE_LABELS,
     },
     ellipse: {
       ...createElement('ellipse', 300, 20, { strokeColor: '#1971c2', backgroundColor: '#a5d8ff', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'dotted', roughness: 1, rounded: true, opacity: 60 }, noRandom),
-      ...SHAPE_LABELS,
       id: 'ellipse-1', seed: 103, width: 140, height: 90, fills: [],
+      ...SHAPE_LABELS,
     },
     line: {
       ...createElement('line', 10, 160, { strokeColor: '#5f3dc4', strokeWidth: 2, strokeStyle: 'dashed', roughness: 1 }, noRandom),
-      ...LINE_LABEL,
       id: 'line-1', seed: 104, width: 150, height: 40, points: [[0, 0], [150, 40]], endArrowhead: null, startBinding: null, endBinding: null,
+      ...LINE_LABEL,
     },
     arrow: {
       ...createElement('arrow', 200, 160, { strokeColor: '#1e1e1e', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),
-      ...LINE_LABEL,
       id: 'arrow-1', seed: 105, width: 120, height: 60, points: [[0, 0], [60, -20], [120, 40]], endArrowhead: 'arrow', corners: 'smooth',
       startBinding: null, endBinding: null,
+      ...LINE_LABEL,
     },
     arrowNoHead: {
       ...createElement('arrow', 360, 160, { strokeColor: '#f08c00', strokeWidth: 1, strokeStyle: 'dotted', roughness: 2 }, noRandom),
-      ...LINE_LABEL,
       id: 'arrow-2', seed: 106, width: 100, height: 0, points: [[0, 0], [100, 0]], endArrowhead: null,
       startBinding: null, endBinding: null,
+      ...LINE_LABEL,
     },
     freedraw: {
       ...createElement('freedraw', 10, 260, { strokeColor: '#0c8599', strokeWidth: 3, opacity: 90 }, noRandom),
@@ -135,32 +135,32 @@ export function fullElements(): FullElements {
     },
     image: {
       ...createImageElement(FILE_ID, 10, 400, 64, 48, noRandom),
-      ...SHAPE_LABELS,
       id: 'image-1', seed: 111, opacity: 85,
       // Two fills, the first with a hole.
       fills: [
         { id: 'fill-2', color: '#a5d8ff', rings: [[[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]], [[0.4, 0.4], [0.4, 0.6], [0.6, 0.6], [0.6, 0.4]]] },
         { id: 'fill-3', color: '#ffec99', rings: [[[0.2, 0.2], [0.3, 0.2], [0.25, 0.3]]] },
       ],
+      ...SHAPE_LABELS,
     },
     rotated: {
       ...createElement('rectangle', 200, 400, { strokeColor: '#e8590c', backgroundColor: '#ffe8cc', fillStyle: 'solid', strokeWidth: 2, roughness: 1, rounded: true, opacity: 100 }, noRandom),
-      ...SHAPE_LABELS,
       id: 'rotated-1', seed: 112, width: 90, height: 50, angle: 0.5,
       fills: [{ id: 'fill-4', color: '#b2f2bb', rings: [[[0, 0], [0.5, 0], [0.5, 1], [0, 1]]] }],
+      ...SHAPE_LABELS,
     },
     // Placed about where updateBoundArrows puts it (the editor recomputes bound ends on opening anyway).
     connector: {
       ...createElement('arrow', 78, 424, { strokeColor: '#495057', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),
-      ...LINE_LABEL,
       id: 'connector-1', seed: 113, width: 112, height: 0.5, points: [[0, 0], [112, 0.5]], endArrowhead: 'arrow',
       startBinding: { elementId: 'image-1' }, endBinding: { elementId: 'rotated-1' },
+      ...LINE_LABEL,
     },
     elbow: {
       ...createElement('arrow', 420, 400, { strokeColor: '#1971c2', strokeWidth: 2, strokeStyle: 'dashed', roughness: 1 }, noRandom),
-      ...LINE_LABEL,
       id: 'elbow-1', seed: 122, width: 120, height: 80, points: [[0, 0], [36, 0], [36, 80], [120, 80]], endArrowhead: 'arrow',
       startArrowhead: 'arrow', route: 'elbow', corners: 'round', bend: 0.3, startBinding: null, endBinding: null,
+      ...LINE_LABEL,
     },
     note: {
       ...createNote(360, 400, { strokeColor: '#c2255c', backgroundColor: '#b2f2bb', fontFamily: 'zen-kurenaido', roughness: 2, rounded: false, opacity: 90 }, Date.UTC(2026, 10, 30, 3, 0), noRandom),
@@ -172,8 +172,8 @@ export function fullElements(): FullElements {
     },
     blockArrow: {
       ...createBlockArrow(560, 20, { strokeColor: '#c2255c', backgroundColor: '#fcc2d7', fillStyle: 'solid', strokeWidth: 4, strokeStyle: 'solid', roughness: 2, rounded: false, opacity: 90 }, { double: true }, noRandom),
-      ...SHAPE_LABELS,
       id: 'block-arrow-1', seed: 116, width: 160, height: 70, angle: Math.PI / 2, headRatio: 0.4, shaftRatio: 0.6, fills: [],
+      ...SHAPE_LABELS,
     },
     highlight: {
       ...createHighlight(8, 332, { strokeColor: '#ffd43b', strokeWidth: 28, opacity: 100 }, noRandom),
@@ -189,17 +189,17 @@ export function fullElements(): FullElements {
     },
     freeshape: {
       ...createElement('freeshape', 560, 220, { strokeColor: '#1971c2', backgroundColor: '#a5d8ff', fillStyle: 'cross-hatch', strokeWidth: 2, strokeStyle: 'solid', roughness: 2, rounded: true, opacity: 80 }, noRandom),
-      ...SHAPE_LABELS,
       id: 'freeshape-1', seed: 119, width: 140, height: 100, angle: 0.3,
       points: [[0, 0], [60, -10], [140, 10], [120, 90], [70, 40], [10, 90]], form: 'straight', roundCorners: true,
       handPoints: [[0, 0], [30, -4], [60, -10], [100, 2], [140, 10], [131, 50], [120, 90], [95, 66], [70, 40], [40, 64], [10, 90], [4, 40]],
       fills: [{ id: 'fill-5', color: '#ffd43b', rings: [[[0.1, 0.2], [0.4, 0.2], [0.3, 0.8]]] }],
+      ...SHAPE_LABELS,
     },
     freeshapeClear: {
       ...createElement('freeshape', 0, 312, { strokeColor: '#495057', strokeWidth: 1, strokeStyle: 'dashed', roughness: 0, rounded: false }, noRandom),
-      ...SHAPE_LABELS,
       id: 'freeshape-2', seed: 120, width: 120, height: 70, points: [[0, 0], [120, 0], [120, 70], [0, 70]], form: 'orthogonal',
       handPoints: [[0, 0], [120, 4], [116, 70], [4, 66]], fills: [],
+      ...SHAPE_LABELS,
     },
   };
 }
