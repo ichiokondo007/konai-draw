@@ -2,6 +2,9 @@
 import { bringToFront, sendToBack, bringForward, sendBackward } from '../core/order.ts';
 import { toolCursor } from '../core/cursors.ts';
 import type { Editor, Tool } from './editor.ts';
+import { labelTarget } from './editor.ts';
+import { canHoldLabels } from '../core/labels.ts';
+import { isLinear } from '../core/bindings.ts';
 
 const TOOL_KEYS: Partial<Record<string, Tool>> = {
   v: 'selection', 1: 'selection', r: 'rectangle', 2: 'rectangle', d: 'diamond', 3: 'diamond',
@@ -62,6 +65,11 @@ export function installKeyboard(editor: Editor): void {
     } else if (e.key === 'Delete' || e.key === 'Backspace') {
       e.preventDefault();
       editor.deleteSelected();
+    } else if (e.key === 'Enter' && editor.selected().length === 1 && (canHoldLabels(editor.selected()[0]) || isLinear(editor.selected()[0]))) {
+      // Enter writes the lone selected shape's middle text, or a line's label.
+      e.preventDefault();
+      const [el] = editor.selected();
+      editor.startEditing(labelTarget(el, isLinear(el) ? 'line' : 'center'));
     } else if (e.key === 'Escape') {
       editor.select([]);
       if (state.tool !== 'selection') editor.setTool('selection');

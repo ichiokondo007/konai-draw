@@ -1,6 +1,7 @@
 // The style panel: showing what is picked, applying colours, lines and fonts, and building the swatches.
 import { DEFAULT_STYLE, canDropStroke, measureText, STYLE_SECTIONS, styleFor } from '../core/elements.ts';
-import { FONTS, fontStack } from '../core/fonts.ts';
+import { DEFAULT_FONT, FONTS, fontStack } from '../core/fonts.ts';
+import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import { createContextMenu } from '../contextMenu.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
 import { applyStyleTo } from '../core/clipboard.ts';
@@ -19,7 +20,7 @@ import { $ } from './editor.ts';
 import type { ColorProp, Editor } from './editor.ts';
 
 export const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
-const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || v === 'direction' || v === 'route' || v === 'corners' || v === 'startArrowhead' || v === 'endArrowhead' || STYLE_KEYS.some((k) => k === v);
+const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || v === 'direction' || v === 'route' || v === 'corners' || v === 'startArrowhead' || v === 'endArrowhead' || v === 'labelSize' || v === 'labelSide' || STYLE_KEYS.some((k) => k === v);
 /** The fields only a blur has: its way and its strength. */
 const isBlurProp = (prop: StyleProp): prop is 'mode' | 'strength' => prop === 'mode' || prop === 'strength';
 
@@ -158,9 +159,12 @@ export function installPanel(editor: Editor): void {
     span.style.fontFamily = fontStack(id);
     return span;
   };
-  /** The font the panel shows: the first selected text's or note's, else the next text's or note's. */
+  /** The font the panel shows: the first selected text's, note's or label's, else the next text's or note's. */
   const shownFont = (): string => {
-    for (const el of editor.selected()) if (el.type === 'text' || el.type === 'note') return el.fontFamily;
+    for (const el of editor.selected()) {
+      if (el.type === 'text' || el.type === 'note') return el.fontFamily;
+      if ((canHoldLabels(el) && el.labels) || ((el.type === 'line' || el.type === 'arrow') && el.label)) return el.labelFont ?? DEFAULT_FONT;
+    }
     if (!state.selectedIds.size && state.tool === 'note') return state.currentNoteStyle.fontFamily;
     return state.currentFont;
   };
@@ -199,6 +203,13 @@ export function installPanel(editor: Editor): void {
     const visible = new Set<string | undefined>(shown === 'fill' ? FILL_SECTIONS : context.types.flatMap((t) => STYLE_SECTIONS[t] ?? []));
     // The fill pattern only matters when there is a background colour.
     if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
+    // A label's size, place and font: only for a selection with text in it.
+    const labelled = editor.selected().filter((el) => (canHoldLabels(el) && el.labels) || ((el.type === 'line' || el.type === 'arrow') && el.label));
+    if (!labelled.length) { visible.delete('labelSize'); visible.delete('labelSide'); }
+    else {
+      visible.add('fontFamily');
+      if (!labelled.some((el) => el.type === 'line' || el.type === 'arrow')) visible.delete('labelSide');
+    }
     // なし for the line: only when everything the panel is for is a shape (an arrow or a text would vanish).
     const lineNone = context.types.length > 0 && context.types.every(canDropStroke);
     for (const btn of allIn(panel, '.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="transparent"]')) btn.hidden = !lineNone;
@@ -228,7 +239,13 @@ export function installPanel(editor: Editor): void {
     for (const row of allIn(panel, '[data-prop]')) {
       const prop = row.dataset.prop;
       const raw = isStyleProp(prop) ? context.style[prop] : undefined;
-      const value = prop === 'startArrowhead' || prop === 'endArrowhead' ? (raw === 'arrow' ? 'arrow' : 'none') : String(raw);
+      const first = editor.selected()[0];
+      const lineish = first ? first.type === 'line' || first.type === 'arrow' : context.types.every((t) => t === 'line' || t === 'arrow');
+      const value = prop === 'startArrowhead' || prop === 'endArrowhead' ? (raw === 'arrow' ? 'arrow' : 'none')
+        // A label with no size or place of its own shows the default.
+        : prop === 'labelSize' && raw === undefined ? String(lineish ? DEFAULT_LINE_LABEL_SIZE : DEFAULT_LABEL_SIZE)
+        : prop === 'labelSide' && raw === undefined ? 'beside'
+        : String(raw);
       for (const btn of row.querySelectorAll('button')) {
         btn.setAttribute('aria-pressed', String(btn.dataset.value === value));
       }
@@ -277,6 +294,9 @@ export function installPanel(editor: Editor): void {
         sized = keepTurnedCorner(el, { ...withFont, ...measureText(withFont, editor.measure) });
       } else if (el.type === 'note') {
         sized = fitNote({ ...el, fontFamily: fontId }, editor.measure);
+      } else if ((canHoldLabels(el) && el.labels) || ((el.type === 'line' || el.type === 'arrow') && el.label)) {
+        // A shape's texts and a line's label take the font too.
+        sized = { ...el, labelFont: fontId };
       } else {
         return el;
       }
@@ -320,8 +340,11 @@ export function installPanel(editor: Editor): void {
     // A brace's direction: the next brace's. A line's route and corners: the next line's and arrow's; its
     // arrowheads are its own.
     const braceProp = prop === 'direction';
+    // A label's size and place go to the labelled elements only, and are no next style.
+    const labelProp = prop === 'labelSize' || prop === 'labelSide';
     const lineProp = prop === 'route' || prop === 'corners' || prop === 'startArrowhead' || prop === 'endArrowhead';
-    if (formProp) state.currentFreeshapeStyle = readFreeshapeStyle({ ...state.currentFreeshapeStyle, ...patch }, state.currentFreeshapeStyle);
+    if (labelProp) { /* the elements' own */ }
+    else if (formProp) state.currentFreeshapeStyle = readFreeshapeStyle({ ...state.currentFreeshapeStyle, ...patch }, state.currentFreeshapeStyle);
     else if (braceProp) state.currentBraceStyle = readBraceStyle(patch, state.currentBraceStyle);
     else if (lineProp) state.currentLineStyle = readLineStyle({ ...state.currentLineStyle, ...patch }, state.currentLineStyle);
     else if (blurProp) state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...patch }, state.currentBlurStyle);
@@ -335,7 +358,7 @@ export function installPanel(editor: Editor): void {
       // see-through, a highlight's width is one of its three; see applyStyleTo); a blur's way and strength go to
       // blurs only, a direction to block arrows only.
       const styled = (el: DrawElement): DrawElement => {
-        if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction || formProp || braceProp || lineProp) return applyStyleTo(el, patch);
+        if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction || formProp || braceProp || lineProp || labelProp) return applyStyleTo(el, patch);
         if (prop === 'strokeColor' && value === 'transparent' && !canDropStroke(el.type)) return el;
         return blurProp ? el : { ...el, [prop]: value };
       };

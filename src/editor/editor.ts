@@ -23,6 +23,8 @@ import type { BraceStyle } from '../core/brace.ts';
 import { DEFAULT_LINE_STYLE, bendHandle } from '../core/route.ts';
 import type { LineStyle } from '../core/route.ts';
 import type { PaletteMode } from '../core/palette.ts';
+import { DEFAULT_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
+import type { LabelSlot } from '../core/labels.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
 import { createHistory } from '../core/history.ts';
 import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd, waypointHandles } from '../core/bindings.ts';
@@ -76,6 +78,8 @@ export interface EditTarget {
   id: string | null;
   /** A note's text: the note is already in the elements; `fresh` when it was placed just now and not yet recorded. */
   note?: { fresh: boolean };
+  /** A shape's text at one of its positions, or a line's label: the element `id` is already in the elements. */
+  label?: LabelSlot;
   x: number;
   y: number;
   fontSize: number;
@@ -287,6 +291,14 @@ export interface Editor {
 }
 
 /** The element being drawn: a line bound to the shapes its ends are over, a highlight straight while Shift is held. */
+/** Editing one label of `el` (a shape's position, or a line's label), in its font and size. */
+export function labelTarget(el: DrawElement, slot: LabelSlot): EditTarget {
+  const holds = canHoldLabels(el) || el.type === 'line' || el.type === 'arrow';
+  const size = holds && el.labelSize ? el.labelSize : DEFAULT_LABEL_SIZE;
+  const font = holds && el.labelFont ? el.labelFont : DEFAULT_FONT;
+  return { id: el.id, label: slot, x: el.x, y: el.y, fontSize: size, fontFamily: font, style: el };
+}
+
 export function drawnElement({ el, start, candidate, straight }: Extract<Action, { mode: 'draw' }>): DrawElement {
   if (isLinear(el)) return bindEnd(bindEnd(el, 'start', start), 'end', candidate);
   if (el.type === 'highlight' && straight) return straightHighlight(el);
@@ -410,7 +422,8 @@ export function createEditor(): Editor {
       shapeHandles: blockArrow ? Object.values(blockArrowHandlesAt(blockArrow, state.view.zoom)) : bendOf(line),
       bindTarget: candidate === null ? null : state.elements.find((el) => el.id === candidate) ?? null,
       selectionBox: action?.mode === 'box' ? action.box : null,
-      skipId: editing && !editing.note ? editing.id : null,
+      // A text being typed is the text box's; a label being typed is drawn as it is typed, with its shape.
+      skipId: editing && !editing.note && !editing.label ? editing.id : null,
       bareId: editing?.note ? editing.id : null,
       blurOutlines: state.tool === 'blur',
       images,

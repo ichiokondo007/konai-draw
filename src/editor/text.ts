@@ -1,7 +1,9 @@
 // Typing texts and notes: the text box over the canvas, and loading fonts / re-measuring text boxes and notes.
-import { LINE_HEIGHT, createElement, measureText, refitTexts } from '../core/elements.ts';
-import { cssFont } from '../core/fonts.ts';
-import { keepTurnedCorner, normalizeAngle } from '../core/rotate.ts';
+import { LINE_HEIGHT, bounds, createElement, measureText, refitTexts } from '../core/elements.ts';
+import { DEFAULT_FONT, cssFont } from '../core/fonts.ts';
+import { DEFAULT_LABEL_SIZE, canHoldLabels, labelColor, labelOf, lineLabelLayout, shapeLabelLayout, withLabel } from '../core/labels.ts';
+import type { LabelSlot } from '../core/labels.ts';
+import { centerOf, keepTurnedCorner, normalizeAngle } from '../core/rotate.ts';
 import { returnsToSelection } from '../core/tools.ts';
 import { toScreen } from '../core/view.ts';
 import { NOTE_DATE_SIZE, NOTE_PADDING, fitNote, noteDate, noteLines, refitNotes } from '../core/wrap.ts';
@@ -20,6 +22,11 @@ export function installText(editor: Editor): void {
     for (const el of elements) {
       if (el.type === 'text' || el.type === 'note') loads.push(document.fonts.load(cssFont(el.fontSize, el.fontFamily), el.text || ' '));
       if (el.type === 'note' && el.createdAt) loads.push(document.fonts.load(cssFont(NOTE_DATE_SIZE, el.fontFamily), noteDate(el.createdAt)));
+      // A shape's texts and a line's label: the canvas does not ask for a font's characters itself.
+      const labelText = canHoldLabels(el) ? Object.values(el.labels ?? {}).join('') : el.type === 'line' || el.type === 'arrow' ? el.label ?? '' : '';
+      if (labelText && (canHoldLabels(el) || el.type === 'line' || el.type === 'arrow')) {
+        loads.push(document.fonts.load(cssFont(el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT), labelText));
+      }
     }
     await Promise.all(loads.map((p) => p.catch(() => {})));
   }
@@ -63,9 +70,17 @@ export function installText(editor: Editor): void {
   function startEditing(target: EditTarget) {
     if (editor.editing) finishEditing();
     editor.editing = target;
-    const existing = target.note ? findNote(target.id) : findText(target.id);
-    textArea.value = existing ? existing.text : '';
-    textArea.classList.toggle('note', !!target.note);
+    if (target.label) {
+      const el = state.elements.find((e) => e.id === target.id);
+      textArea.value = el ? labelOf(el, target.label) : '';
+    } else {
+      const existing = target.note ? findNote(target.id) : findText(target.id);
+      textArea.value = existing ? existing.text : '';
+    }
+    // A note's text and a shape's middle text wrap in the box as they are drawn.
+    textArea.classList.toggle('note', !!target.note || target.label === 'center');
+    textArea.classList.toggle('label', !!target.label);
+    const existing = target.label ? textArea.value : target.note ? findNote(target.id) : findText(target.id);
     textArea.hidden = false;
     layoutEditor();
     textArea.focus();
@@ -78,6 +93,10 @@ export function installText(editor: Editor): void {
   function layoutEditor() {
     const { editing } = editor;
     if (!editing) return;
+    if (editing.label) {
+      layoutLabelEditor(editing, editing.label);
+      return;
+    }
     if (editing.note) {
       layoutNoteEditor(editing);
       return;
@@ -126,6 +145,64 @@ export function installText(editor: Editor): void {
     textArea.style.transform = `scale(${state.view.zoom})${turn}`;
   }
 
+  /**
+   * A label's text box: on the label as it is drawn (the canvas draws the text as it is typed, so the box's own
+   * letters are see-through and only its caret and selection show), turned with its shape.
+   */
+  function layoutLabelEditor(editing: EditTarget, slot: LabelSlot) {
+    const el = state.elements.find((e) => e.id === editing.id);
+    if (!el) return;
+    const text = textArea.value || ' ';
+    const layout = slot === 'line'
+      ? (el.type === 'line' || el.type === 'arrow' ? lineLabelLayout({ ...el, label: text }, editor.measure) : null)
+      : canHoldLabels(el) ? shapeLabelLayout(bounds(el), slot, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, editor.measure) : null;
+    if (!layout) return;
+    const left = layout.align === 'left' ? layout.x : layout.align === 'right' ? layout.x - layout.width : layout.x - layout.width / 2;
+    const r = canvas.getBoundingClientRect();
+    const [sx, sy] = toScreen(state.view, left, layout.y);
+    textArea.style.left = `${r.left + sx}px`;
+    textArea.style.top = `${r.top + sy}px`;
+    textArea.style.font = fontFor(layout.fontSize, layout.fontFamily);
+    textArea.style.lineHeight = String(LINE_HEIGHT);
+    textArea.style.textAlign = layout.align;
+    textArea.style.color = 'transparent';
+    textArea.style.caretColor = labelColor(el);
+    textArea.style.width = `${layout.width + 2}px`;
+    textArea.style.height = `${layout.lines.length * layout.lineHeight}px`;
+    // A shape's text turns round the shape's middle, relative to the box's corner, in scene units.
+    const angle = slot === 'line' ? 0 : normalizeAngle(el.angle);
+    const [cx, cy] = centerOf(el);
+    const turn = angle ? ` translate(${cx - left}px, ${cy - layout.y}px) rotate(${angle}rad) translate(${left - cx}px, ${layout.y - cy}px)` : '';
+    textArea.style.transform = `scale(${state.view.zoom})${turn}`;
+  }
+
+  /** The label being typed is drawn as it is typed; not an undo step yet. */
+  function previewLabel() {
+    const { editing } = editor;
+    if (!editing?.label) return;
+    const slot = editing.label;
+    editor.setElements(state.elements.map((el) => (el.id === editing.id ? withLabel(el, slot, textArea.value) : el)));
+    editor.requestDraw();
+  }
+
+  /** Put the typed text into the label; recorded when it changed. */
+  function finishLabel(target: EditTarget, slot: LabelSlot, text: string) {
+    const el = state.elements.find((e) => e.id === target.id);
+    if (!el) return;
+    const done = withLabel(el, slot, text);
+    editor.setElements(state.elements.map((e) => (e.id === el.id ? done : e)));
+    // Unchanged when only its trailing spaces differ (they are dropped when typing ends).
+    const recorded = history.current().find((e) => e.id === el.id);
+    const trimmed = (s: string) => s.replace(/\s+$/, '');
+    if (!recorded || trimmed(labelOf(recorded, slot)) !== trimmed(labelOf(done, slot))) editor.commit();
+    else {
+      // Unchanged: exactly as recorded, so the screen and the history agree.
+      editor.setElements(state.elements.map((e) => (e.id === el.id ? withLabel(e, slot, labelOf(recorded, slot)) : e)));
+      editor.requestDraw();
+    }
+    refitText([done]);
+  }
+
   /** The note being typed grows (or shrinks) with its text as it is typed; not an undo step yet. */
   function growNote() {
     const { editing } = editor;
@@ -155,9 +232,13 @@ export function installText(editor: Editor): void {
     textArea.hidden = true;
     const text = textArea.value.replace(/\s+$/, '');
     textArea.value = '';
-    textArea.classList.remove('note');
+    textArea.classList.remove('note', 'label');
+    textArea.style.textAlign = '';
+    textArea.style.caretColor = '';
     const existing = findText(target.id);
-    if (target.note) {
+    if (target.label) {
+      finishLabel(target, target.label, text);
+    } else if (target.note) {
       finishNote(target, text);
     } else if (text.trim() === '') {
       if (existing) {
@@ -193,6 +274,7 @@ export function installText(editor: Editor): void {
   document.fonts.addEventListener('loadingdone', fixTextSizes);
   textArea.addEventListener('input', () => {
     growNote();
+    previewLabel();
     layoutEditor();
   });
   textArea.addEventListener('blur', () => finishEditing());

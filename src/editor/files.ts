@@ -2,6 +2,7 @@
 import rough from 'roughjs';
 import { parse, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { unionDrawnBounds } from '../core/fill.ts';
+import { labelBoxes } from '../core/labels.ts';
 import { withBlursOver } from '../core/blur.ts';
 import { drawElement } from '../render.ts';
 import { context2d } from './editor.ts';
@@ -74,12 +75,22 @@ export function installFiles(editor: Editor): void {
     editor.updateTitle();
   }
 
+  /** The box round the elements as drawn, their labels too (a line's beside it, a corner's past its shape). */
+  function exportBounds(elements: readonly DrawElement[]): Box | null {
+    const drawn = unionDrawnBounds(elements);
+    const labels = elements.flatMap((el) => labelBoxes(el, editor.measure));
+    if (!drawn) return null;
+    const all = [drawn, ...labels];
+    const x = Math.min(...all.map((b) => b.x)), y = Math.min(...all.map((b) => b.y));
+    return { x, y, width: Math.max(...all.map((b) => b.x + b.width)) - x, height: Math.max(...all.map((b) => b.y + b.height)) - y };
+  }
+
   /**
    * A PNG data URL of `elements` (drawn in the order given): `box` (by default the box round them) with
    * 10px padding, at twice the size (less when that would pass 8000px), on the canvas background.
    * Null when there is nothing.
    */
-  async function renderPng(elements: readonly DrawElement[], box: Box | null = unionDrawnBounds(elements)): Promise<string | null> {
+  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements)): Promise<string | null> {
     if (!box || !elements.length) return null;
     const width = box.width + EXPORT_PADDING * 2, height = box.height + EXPORT_PADDING * 2;
     // Keep the bitmap within what a canvas can hold.
@@ -95,7 +106,7 @@ export function installFiles(editor: Editor): void {
     // Pictures of a file that was just opened may still be loading.
     await editor.loadTextFonts(elements);
     await images.whenLoaded(elements.filter((el) => el.type === 'image').map((el) => el.fileId));
-    for (const el of elements) drawElement(octx, orc, el, images);
+    for (const el of elements) drawElement(octx, orc, el, images, false, false, state.background);
     return out.toDataURL('image/png');
   }
 
@@ -116,7 +127,7 @@ export function installFiles(editor: Editor): void {
    */
   async function selectionPng(): Promise<string | null> {
     if (editor.editing) editor.finishEditing();
-    const box = unionDrawnBounds(editor.selected());
+    const box = exportBounds(editor.selected());
     if (!box) return null;
     // Everything in the picture, padding included, so a blur there is never left out.
     const drawn: Box = { x: box.x - EXPORT_PADDING, y: box.y - EXPORT_PADDING, width: box.width + EXPORT_PADDING * 2, height: box.height + EXPORT_PADDING * 2 };

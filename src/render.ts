@@ -13,6 +13,8 @@ import type { FillOwner } from './core/fill.ts';
 import { blockArrowPoints } from './core/blockArrow.ts';
 import { bracePath } from './core/brace.ts';
 import { linePath } from './core/route.ts';
+import { DEFAULT_LABEL_SIZE, LABEL_POSITIONS, canHoldLabels, labelColor, lineLabelLayout, shapeLabelLayout } from './core/labels.ts';
+import type { LabelLayout, LabeledElement } from './core/labels.ts';
 import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from './core/wrap.ts';
 import type { ImageSource } from './imageStore.ts';
 
@@ -639,7 +641,9 @@ function drawBlurOutlines(ctx: CanvasRenderingContext2D, view: View, elements: r
  * `hideText`: a note is drawn without its text (it is being typed). `plain`: as for the fill tool's picture
  * (no fills, shapes without their backgrounds, outlines solid; see SceneOptions.plain).
  */
-export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: DrawElement, images?: ImageSource, hideText = false, plain = false) {
+export function drawElement(
+  ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: DrawElement, images?: ImageSource, hideText = false, plain = false, background = '#ffffff',
+) {
   ctx.save();
   // A blur is never see-through: the original would show through it.
   ctx.globalAlpha = el.type === 'blur' ? 1 : Math.max(0, Math.min(1, el.opacity / 100));
@@ -675,6 +679,57 @@ export function drawElement(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: 
   }
   // A picture still loading shows nothing yet, nor do its fills.
   if (!plain && canHoldFills(el) && !(el.type === 'image' && images?.get(el.fileId) === 'loading')) drawFills(ctx, el);
+  // A shape's texts, turned with it; never in the fill tool's picture (they are no edges).
+  if (!plain && canHoldLabels(el)) drawShapeLabels(ctx, el);
+  ctx.restore();
+  // A line's label stays level, at the line's middle as drawn (its angle is in where that is).
+  if (!plain && (el.type === 'line' || el.type === 'arrow') && el.label) drawLineLabel(ctx, el, background);
+}
+
+/** Measuring text in a font on this context (its font is changed and not put back). */
+const measureOn = (ctx: CanvasRenderingContext2D) => (text: string, size: number, font: string): number => {
+  ctx.font = fontFor(size, font);
+  return ctx.measureText(text).width;
+};
+
+/** A laid-out label's lines, in the colour given, from the top of the first. */
+function fillLabel(ctx: CanvasRenderingContext2D, l: LabelLayout, color: string) {
+  ctx.font = fontFor(l.fontSize, l.fontFamily);
+  ctx.fillStyle = color;
+  ctx.textAlign = l.align;
+  ctx.textBaseline = 'middle';
+  l.lines.forEach((line, i) => ctx.fillText(line, l.x, l.y + i * l.lineHeight + l.lineHeight / 2));
+}
+
+/** Each text of a shape at its position, in the shape's line colour (see labels.ts). */
+function drawShapeLabels(ctx: CanvasRenderingContext2D, el: LabeledElement) {
+  const labels = el.labels;
+  if (!labels) return;
+  const box = bounds(el);
+  const color = labelColor(el);
+  const measure = measureOn(ctx);
+  ctx.save();
+  for (const pos of LABEL_POSITIONS) {
+    const text = labels[pos];
+    if (!text) continue;
+    fillLabel(ctx, shapeLabelLayout(box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure), color);
+  }
+  ctx.restore();
+}
+
+/** A line's label at its middle; on the line, the line is cut behind it with the background. */
+function drawLineLabel(ctx: CanvasRenderingContext2D, el: LinearElement, background: string) {
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, el.opacity / 100));
+  const l = lineLabelLayout(el, measureOn(ctx));
+  if (l) {
+    if (el.labelSide === 'on') {
+      const w = l.width + l.fontSize * 0.5, h = l.lines.length * l.lineHeight;
+      ctx.fillStyle = background;
+      ctx.fillRect(l.x - w / 2, l.y, w, h);
+    }
+    fillLabel(ctx, l, labelColor(el));
+  }
   ctx.restore();
 }
 
@@ -834,7 +889,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   const scale = view.zoom * dpr;
   ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
   for (const el of elements) {
-    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images, el.id === opts.bareId, opts.plain ?? false);
+    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images, el.id === opts.bareId, opts.plain ?? false, opts.background ?? '#ffffff');
   }
 
   const selectedIds = new Set((opts.selected ?? []).map((el) => el.id));

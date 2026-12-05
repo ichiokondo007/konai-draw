@@ -26,7 +26,7 @@ function tipAndTail(el: BlockArrowElement): [Point, Point] {
 
 test('the block arrow is an element type with the rectangle\'s style rows, no corners, and its direction', () => {
   assert.ok(ELEMENT_TYPES.includes('blockArrow'));
-  assert.deepEqual(STYLE_SECTIONS.blockArrow, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'double', 'opacity']);
+  assert.deepEqual(STYLE_SECTIONS.blockArrow, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'double', 'labelSize', 'opacity']);
   assert.deepEqual(HEAD_RATIO_RANGE, { min: 0.1, max: 0.9 });
   assert.deepEqual(SHAFT_RATIO_RANGE, { min: 0.1, max: 1 });
 });

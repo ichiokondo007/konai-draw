@@ -142,6 +142,7 @@ flowchart LR
 | コア | `src/core/blockArrow.ts` | `out/app.js` に含む | ブロック矢印（作成、輪郭の頂点、ドラッグからの箱と角度、クリック判定、黄色い操作点の位置とドラッグからの比率、読み込みと次の向きの検査） |
 | コア | `src/core/freeshape.ts` | `out/app.js` に含む | 自由図形（離したときの判定：クリック・閉じない・閉じた図形、始点と同じ終点を外す、描いている間のペンの線としての見せ方、Shift のまっすぐな辺 `stepFreeshape`、囲んだ要素の下に入れる `placeEnclosure`） |
 | コア | `src/core/palette.ts` | `out/app.js` に含む | カラーパレットのデータ（Infographic Pastel 8 色 × 5 段階）、付け方（1色・外枠・カード・バッジ・アイコン）と押したマスから付けるスタイル `paletteStyle`、設定の検査 `readPalettePrefs` |
+| コア | `src/core/labels.ts` | `out/app.js` に含む | 図形の中の文字（9 か所）と線のラベル：押した点の位置 `labelPosAt`、並べ方 `shapeLabelLayout`・`lineLabelLayout`、色 `labelColor`、読み書き `labelOf`・`withLabel`、ファイルの検査 `readLabelFields`・`readLineLabelFields` |
 | コア | `src/core/route.ts` | `out/app.js` に含む | 直線・矢印のルート（直交・曲線の点を両端から作る `routePoints`、丸い角と曲線の SVG パス `linePath`、曲がる位置の操作点 `bendHandle`・`bendAt`、直線に戻す `withRoute`、次のルートの検査 `readLineStyle`） |
 | コア | `src/core/brace.ts` | `out/app.js` に含む | 括弧（作成 `createBrace`、向きの検査 `readBraceStyle`、箱いっぱいの形 `bracePath`（rough.js 用の SVG パス）と `braceOutline`（クリック・消しゴム用の折れ線）） |
 | コア | `src/core/freeshapeForm.ts` | `out/app.js` に含む | 自由図形の形（直線 `straighten`・直交 `orthogonalize`・楕円 `fitEllipse`・作り直し `reform`、丸い角と楕円の輪郭 `freeshapePath`、次の形の検査 `readFreeshapeStyle`、知らせ `formToast`） |
@@ -385,6 +386,13 @@ sequenceDiagram
 - 括弧（`brace`）：図形ボタンの6つ目。押す〜離すは `draw` 操作で、`createBrace(x, y, currentStyle, currentBraceStyle)` を四角と同じ `sizeFromDrag` で大きさにする（逆向きのドラッグも箱に直る）。形は向きに沿った座標（尖りが 0、両端が箱の奥行き）で作ってから箱に置く：両端と中央の尖りを、長さの 1/4 と奥行きの半分の小さいほうの曲がりで背骨（奥行きの半分）につなぐ2次曲線。rough.js の `path`（背景なし）で描く。当たり判定・消しゴムは `braceOutline` の近く（箱の内側は当たらない）。`isBindable` に入り、矢印は箱につながる。塗りの持ち主にはならない。「向き」の行（`direction`）は次の括弧の既定 `currentBraceStyle`（設定に保存）。
 - 線の色「なし」：`STROKE_COLORS` の先頭に `transparent`。パネルは、対象がすべて `canDropStroke`（四角・ひし形・楕円・ブロック矢印・自由図形）のときだけそのボタンを出す。`newElement` は、ほかの種類を「なし」で作ろうとすると既定の線の色にし、`applyStyleTo` とパネルはほかの種類に「なし」を付けない。描画は線を透明で描くだけ。塗りつぶしの探す絵（`plain`）では、線が「なし」の図形も輪郭を濃い色で描く（`probeOptions`、自由図形は `penLine`）。
 - 塗りつぶしツールは、塗った後も選択ツールに戻らない（`HANDS_BACK` に入らない）。
+
+### 5.6.2.1 図形の中の文字と線のラベル
+
+- データ：文字を持てる要素（`canHoldLabels`：四角・ひし形・楕円・自由図形・ブロック矢印・画像）は `labels`（位置ごとの文字）・`labelSize`・`labelFont`、直線・矢印は `label`・`labelSide`・`labelSize`・`labelFont`。要素の項目なので、移動・大きさ変更・回転・複製・貼り付け・undo・保存は何もしなくてもついてくる（AI から「中央にこれ、右上に VOUT」と1回で作れる形。フェーズ2の MCP 向け）。
+- 描画（`render.ts`）：図形の文字は `drawElement` の回転の中で、持ち主と塗りのあと（`drawShapeLabels`）。線のラベルは回転の外で、線の真ん中に水平に（`drawLineLabel`。線上なら背景色で線を切る）。塗りつぶしの探す絵には描かない。フォントは `loadTextFonts` がラベルの文字も読み込む（canvas は自分では文字の分のフォントを求めない）。
+- 編集（`text.ts`）：`EditTarget.label`（位置または `'line'`）。入力欄はラベルの描かれる所に重ね（`layoutLabelEditor`、図形と一緒に回す）、文字そのものは透明でキャレットと選択だけ見せ、打つたびに `withLabel` で要素を描き直す（記録しない）。確定で変わっていれば undo 1手。ダブルクリック（`pointer.ts`、背景なしの図形でも箱の中なら `labelHolderAt`）と Enter（`keyboard.ts`）で `labelTarget`（`editor.ts`）を開く。
+- パネル：文字のある要素を選んだときだけ「フォント」（`labelFont` に付く）・「文字の大きさ」（14・20・28）・「ラベルの位置」（線だけ）。
 
 ### 5.6.3 線のルート（直線・直交・曲線）と矢じり
 

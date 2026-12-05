@@ -1,7 +1,8 @@
 // The pointer on the canvas: draw, select, move, resize, turn, erase and pan; the wheel; double-click.
-import { DEFAULT_FONT_SIZE, createElement, sizeFromDrag, addPoint, isTooSmall, placeText, styleFor } from '../core/elements.ts';
+import { DEFAULT_FONT_SIZE, bounds, createElement, sizeFromDrag, addPoint, isTooSmall, placeText, styleFor } from '../core/elements.ts';
+import { canHoldLabels, labelBoxes, labelPosAt } from '../core/labels.ts';
 import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, ROTATION_GAP, resizeRotated, scaleInGroup } from '../core/hit.ts';
-import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf } from '../core/rotate.ts';
+import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, rotatePoint } from '../core/rotate.ts';
 import { toolCursor, ROTATE } from '../core/cursors.ts';
 import { returnsToSelection } from '../core/tools.ts';
 import { zoomAt, pan } from '../core/view.ts';
@@ -19,7 +20,7 @@ import { bendAt, bendHandle } from '../core/route.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
 import type { DrawElement, NoteElement, Point } from '../core/types.ts';
-import { $, WAYPOINT_GAP, drawnElement } from './editor.ts';
+import { $, WAYPOINT_GAP, drawnElement, labelTarget } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
 /** Screen pixels from an elbow's yellow handle that still take it. */
 const BEND_REACH = 9;
@@ -56,6 +57,33 @@ export function installPointer(editor: Editor): void {
     const reach = 7 / state.view.zoom;
     const near = waypointHandles(line, WAYPOINT_GAP / state.view.zoom).filter((h) => Math.hypot(x - h.point[0], y - h.point[1]) <= reach);
     return near.find((h) => !h.virtual) ?? near[0] ?? null;
+  }
+
+  /** The smallest shape that carries texts whose (turned) box holds the scene point (a block inside a frame), or null. */
+  function labelHolderAt(x: number, y: number): DrawElement | null {
+    let best: DrawElement | null = null, bestArea = Infinity;
+    for (let i = state.elements.length - 1; i >= 0; i--) {
+      const el = state.elements[i];
+      if (!canHoldLabels(el)) continue;
+      const angle = normalizeAngle(el.angle);
+      const [ux, uy] = angle ? rotatePoint([x, y], centerOf(el), -angle) : [x, y];
+      const b = bounds(el);
+      if (ux >= b.x && ux <= b.x + b.width && uy >= b.y && uy <= b.y + b.height && b.width * b.height < bestArea) {
+        best = el;
+        bestArea = b.width * b.height;
+      }
+    }
+    return best;
+  }
+
+  /** The top line or arrow whose label's text is under the scene point, or null. */
+  function lineLabelAt(x: number, y: number): DrawElement | null {
+    for (let i = state.elements.length - 1; i >= 0; i--) {
+      const el = state.elements[i];
+      if (!isLinear(el) || !el.label) continue;
+      if (labelBoxes(el, editor.measure).some((b) => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height)) return el;
+    }
+    return null;
   }
 
   /** Which end dot of the lone selected line is under the scene point, or null. */
@@ -464,6 +492,17 @@ export function installPointer(editor: Editor): void {
       return;
     }
     const hit = topElementAt(state.elements, x, y, 6 / state.view.zoom);
+    // A shape: the text at the position double-clicked (its unturned box cut in nine), inside it even where it
+    // has no background; a line: its label.
+    // A line's label is hit on its text too; inside nothing, the innermost shape that can carry text.
+    const holder = lineLabelAt(x, y) ?? (hit && (canHoldLabels(hit) || isLinear(hit)) ? hit : hit ? null : labelHolderAt(x, y));
+    if (holder && hit?.type !== 'text' && hit?.type !== 'note') {
+      editor.select([holder.id]);
+      const angle = normalizeAngle(holder.angle);
+      const [ux, uy] = angle ? rotatePoint([x, y], centerOf(holder), -angle) : [x, y];
+      editor.startEditing(labelTarget(holder, isLinear(holder) ? 'line' : labelPosAt(bounds(holder), ux, uy)));
+      return;
+    }
     if (hit?.type === 'text') {
       editor.startEditing({ id: hit.id, x: hit.x, y: hit.y, fontSize: hit.fontSize, fontFamily: hit.fontFamily, style: hit, angle: normalizeAngle(hit.angle), center: [hit.width / 2, hit.height / 2] });
     } else if (hit?.type === 'note') {

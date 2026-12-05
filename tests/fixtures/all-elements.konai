@@ -19,7 +19,14 @@
       "roughness": 0,
       "rounded": false,
       "opacity": 100,
-      "fills": []
+      "fills": [],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     },
     {
       "id": "diamond-1",
@@ -38,7 +45,14 @@
       "roughness": 2,
       "rounded": true,
       "opacity": 80,
-      "fills": []
+      "fills": [],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     },
     {
       "id": "ellipse-1",
@@ -57,7 +71,14 @@
       "roughness": 1,
       "rounded": true,
       "opacity": 60,
-      "fills": []
+      "fills": [],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     },
     {
       "id": "line-1",
@@ -92,7 +113,11 @@
       "corners": "sharp",
       "bend": 0.5,
       "startBinding": null,
-      "endBinding": null
+      "endBinding": null,
+      "label": "+12V→VIN",
+      "labelSide": "on",
+      "labelSize": 14,
+      "labelFont": "yomogi"
     },
     {
       "id": "arrow-1",
@@ -131,7 +156,11 @@
       "corners": "smooth",
       "bend": 0.5,
       "startBinding": null,
-      "endBinding": null
+      "endBinding": null,
+      "label": "+12V→VIN",
+      "labelSide": "on",
+      "labelSize": 14,
+      "labelFont": "yomogi"
     },
     {
       "id": "arrow-2",
@@ -166,7 +195,11 @@
       "corners": "sharp",
       "bend": 0.5,
       "startBinding": null,
-      "endBinding": null
+      "endBinding": null,
+      "label": "+12V→VIN",
+      "labelSide": "on",
+      "labelSize": 14,
+      "labelFont": "yomogi"
     },
     {
       "id": "freedraw-1",
@@ -381,7 +414,14 @@
             ]
           ]
         }
-      ]
+      ],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     },
     {
       "id": "rotated-1",
@@ -425,7 +465,14 @@
             ]
           ]
         }
-      ]
+      ],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     },
     {
       "id": "connector-1",
@@ -464,7 +511,11 @@
       },
       "endBinding": {
         "elementId": "rotated-1"
-      }
+      },
+      "label": "+12V→VIN",
+      "labelSide": "on",
+      "labelSize": 14,
+      "labelFont": "yomogi"
     },
     {
       "id": "elbow-1",
@@ -507,7 +558,11 @@
       "corners": "round",
       "bend": 0.3,
       "startBinding": null,
-      "endBinding": null
+      "endBinding": null,
+      "label": "+12V→VIN",
+      "labelSide": "on",
+      "labelSize": 14,
+      "labelFont": "yomogi"
     },
     {
       "id": "note-1",
@@ -572,7 +627,14 @@
       "headRatio": 0.4,
       "shaftRatio": 0.6,
       "double": true,
-      "fills": []
+      "fills": [],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     },
     {
       "id": "highlight-1",
@@ -773,7 +835,14 @@
             ]
           ]
         }
-      ]
+      ],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     },
     {
       "id": "freeshape-2",
@@ -830,7 +899,14 @@
           66
         ]
       ],
-      "fills": []
+      "fills": [],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     }
   ],
   "appState": {
