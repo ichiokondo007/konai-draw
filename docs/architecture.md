@@ -140,6 +140,7 @@ flowchart LR
 | コア | `src/core/fill.ts` | `out/app.js` に含む | 塗りつぶし（塗り広げ `floodRegion`、輪郭 `traceRings`、比率への変換と戻し `toRatio`／`fromRatio`／`fillRatios`、持ち主の選び方 `chooseOwner`、点の下の塗り `fillAt`、塗りの追加・塗り直し・削除、塗りを含む箱 `drawnBounds`、見えている持ち主 `ownersInView`、ファイルの検査 `readFills`、5色と許容差、次のスタイルの検査 `readFillToolStyle`） |
 | コア | `src/core/blockArrow.ts` | `out/app.js` に含む | ブロック矢印（作成、輪郭の頂点、ドラッグからの箱と角度、クリック判定、黄色い操作点の位置とドラッグからの比率、読み込みと次の向きの検査） |
 | コア | `src/core/freeshape.ts` | `out/app.js` に含む | 自由図形（離したときの判定：クリック・閉じない・閉じた図形、始点と同じ終点を外す、描いている間のペンの線としての見せ方、Shift のまっすぐな辺 `stepFreeshape`、囲んだ要素の下に入れる `placeEnclosure`） |
+| コア | `src/core/route.ts` | `out/app.js` に含む | 直線・矢印のルート（直交・曲線の点を両端から作る `routePoints`、丸い角と曲線の SVG パス `linePath`、曲がる位置の操作点 `bendHandle`・`bendAt`、直線に戻す `withRoute`、次のルートの検査 `readLineStyle`） |
 | コア | `src/core/brace.ts` | `out/app.js` に含む | 括弧（作成 `createBrace`、向きの検査 `readBraceStyle`、箱いっぱいの形 `bracePath`（rough.js 用の SVG パス）と `braceOutline`（クリック・消しゴム用の折れ線）） |
 | コア | `src/core/freeshapeForm.ts` | `out/app.js` に含む | 自由図形の形（直線 `straighten`・直交 `orthogonalize`・楕円 `fitEllipse`・作り直し `reform`、丸い角と楕円の輪郭 `freeshapePath`、次の形の検査 `readFreeshapeStyle`、知らせ `formToast`） |
 | コア | `src/core/tools.ts` | `out/app.js` に含む | ツールの一覧、図形ボタンの図形（`SHAPE_TOOLS`）、鍵、直前の図形の検査 `readLastShape` |
@@ -382,6 +383,14 @@ sequenceDiagram
 - 括弧（`brace`）：図形ボタンの6つ目。押す〜離すは `draw` 操作で、`createBrace(x, y, currentStyle, currentBraceStyle)` を四角と同じ `sizeFromDrag` で大きさにする（逆向きのドラッグも箱に直る）。形は向きに沿った座標（尖りが 0、両端が箱の奥行き）で作ってから箱に置く：両端と中央の尖りを、長さの 1/4 と奥行きの半分の小さいほうの曲がりで背骨（奥行きの半分）につなぐ2次曲線。rough.js の `path`（背景なし）で描く。当たり判定・消しゴムは `braceOutline` の近く（箱の内側は当たらない）。`isBindable` に入り、矢印は箱につながる。塗りの持ち主にはならない。「向き」の行（`direction`）は次の括弧の既定 `currentBraceStyle`（設定に保存）。
 - 線の色「なし」：`STROKE_COLORS` の先頭に `transparent`。パネルは、対象がすべて `canDropStroke`（四角・ひし形・楕円・ブロック矢印・自由図形）のときだけそのボタンを出す。`newElement` は、ほかの種類を「なし」で作ろうとすると既定の線の色にし、`applyStyleTo` とパネルはほかの種類に「なし」を付けない。描画は線を透明で描くだけ。塗りつぶしの探す絵（`plain`）では、線が「なし」の図形も輪郭を濃い色で描く（`probeOptions`、自由図形は `penLine`）。
 - 塗りつぶしツールは、塗った後も選択ツールに戻らない（`HANDS_BACK` に入らない）。
+
+### 5.6.3 線のルート（直線・直交・曲線）と矢じり
+
+- データ：直線・矢印は `route`・`roundElbows`・`bend`・`startArrowhead`（と `endArrowhead`。直線も持てる）を持つ。`points` はいつも見えている形の折れ線なので、当たり判定・箱・範囲選択・書き出しは今のまま。
+- 作り直し：`updateBoundArrows`（`setElements` のたびに呼ばれる）の `follow` で、直交・曲線の線は、つないでいるかどうかにかかわらず `routePoints` で作り直す（変わらなければ同じオブジェクト、角度は 0）。端の仕様は、つないだ端は相手の回転後の外側の箱、つないでいない端は今の端の点。向きは2つの箱の水平・垂直のすき間の大きいほう（重なれば中心の差）。つないだ端は相手に向いた辺の中点から `BIND_GAP` 外。直交は「出る → `bend` の位置で直角 → 横切る → 直角 → 入る」、一直線の点と長さ 0 の区間は省く。曲線は出入りの向きに距離の半分だけ伸ばした制御点の3次曲線を 25 点に。描く・端を動かす・図形を動かす／大きさ変更／回転・貼り付け・ルートの切り替えはすべてここで追従する。直線に戻すときは `withRoute`（`applyStyleTo` から）で両端だけにする。
+- 描画：丸い角の直交（角ごとに `min(16, 隣の区間の半分)`）と曲線（点の中点を通る2次曲線）は `linePath` の SVG パスを rough.js の `path` で、ほかは `linearPath`。矢じりは各端の最後の区間の向き（曲線では接線）に、長さ `min(30, 線全体の半分)`。
+- 曲がる位置：直交の線を1本選ぶと、真ん中の区間の中点に黄色い操作点（`shapeHandles`）。`bend` 操作で `bendAt` が縦の区間なら左右、横の区間なら上下の位置を比率（0〜1）にする。undo 1手。
+- パネル：「ルート」「角」（直交のときだけ）「始点」「終点」（選んだ線だけ）。ルートと角は次の直線・矢印の既定 `currentLineStyle`（設定に保存、直線ツールと矢印ツールで共通）。矢じりは要素ごと。
 
 ### 5.7 ファイル操作（IPC）
 

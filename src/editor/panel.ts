@@ -8,6 +8,7 @@ import { readBlurStyle } from '../core/blur.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
 import { formToast, isFreeshapeForm, readFreeshapeStyle } from '../core/freeshapeForm.ts';
 import { readBraceStyle } from '../core/brace.ts';
+import { readLineStyle } from '../core/route.ts';
 import { HIGHLIGHT_COLORS, readHighlightStyle } from '../core/highlight.ts';
 import { FILL_COLORS, readFillToolStyle } from '../core/fill.ts';
 import { isShapeTool } from '../core/tools.ts';
@@ -17,7 +18,7 @@ import { $ } from './editor.ts';
 import type { ColorProp, Editor } from './editor.ts';
 
 export const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
-const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || v === 'direction' || STYLE_KEYS.some((k) => k === v);
+const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || v === 'direction' || v === 'route' || v === 'roundElbows' || v === 'startArrowhead' || v === 'endArrowhead' || STYLE_KEYS.some((k) => k === v);
 /** The fields only a blur has: its way and its strength. */
 const isBlurProp = (prop: StyleProp): prop is 'mode' | 'strength' => prop === 'mode' || prop === 'strength';
 
@@ -125,7 +126,7 @@ export function installPanel(editor: Editor): void {
     if (tool === 'fill') return { types: [], style: { strokeColor: state.currentFillStyle.color, tolerance: state.currentFillStyle.tolerance } };
     if (tool !== 'selection' && tool !== 'hand' && tool !== 'eraser' && STYLE_SECTIONS[tool]) {
       // A tool that cannot draw なし shows the line it will draw (see styleFor).
-      return { types: [tool], style: { ...styleFor(tool, state.currentStyle), fontFamily: state.currentFont, ...state.currentBlockArrowStyle, ...state.currentFreeshapeStyle, ...state.currentBraceStyle } };
+      return { types: [tool], style: { ...styleFor(tool, state.currentStyle), fontFamily: state.currentFont, ...state.currentBlockArrowStyle, ...state.currentFreeshapeStyle, ...state.currentBraceStyle, ...state.currentLineStyle } };
     }
     return null;
   }
@@ -170,6 +171,10 @@ export function installPanel(editor: Editor): void {
     const selected = editor.selected();
     const hasCorners = selected.length ? selected.some((el) => el.type === 'freeshape' && cornered(el.form)) : cornered(context.style.form);
     if (!hasCorners) visible.delete('roundCorners');
+    // An elbow's corners only for an elbow; arrowheads are a drawn line's own (not a next style).
+    const elbows = selected.length ? selected.some((el) => (el.type === 'line' || el.type === 'arrow') && el.route === 'elbow') : context.style.route === 'elbow';
+    if (!elbows) visible.delete('roundElbows');
+    if (!selected.length) { visible.delete('startArrowhead'); visible.delete('endArrowhead'); }
     for (const section of panel.querySelectorAll('section')) {
       section.hidden = !visible.has(section.dataset.section);
     }
@@ -182,7 +187,8 @@ export function installPanel(editor: Editor): void {
     }
     for (const row of allIn(panel, '[data-prop]')) {
       const prop = row.dataset.prop;
-      const value = String(isStyleProp(prop) ? context.style[prop] : undefined);
+      const raw = isStyleProp(prop) ? context.style[prop] : undefined;
+      const value = prop === 'startArrowhead' || prop === 'endArrowhead' ? (raw === 'arrow' ? 'arrow' : 'none') : String(raw);
       for (const btn of row.querySelectorAll('button')) {
         btn.setAttribute('aria-pressed', String(btn.dataset.value === value));
       }
@@ -263,17 +269,21 @@ export function installPanel(editor: Editor): void {
       updateUi();
       return;
     }
-    const patch: StylePatch = { [prop]: value };
+    // An arrowhead row's なし is no arrowhead.
+    const patch: StylePatch = prop === 'startArrowhead' || prop === 'endArrowhead' ? { [prop]: value === 'arrow' ? 'arrow' : null } : { [prop]: value };
     // A blur's way or strength: the next blur's. A block arrow's direction: the next block arrow's. Only notes:
     // the next note's style; only highlights: the next highlight's. Shapes, or a mix of kinds: the shapes' next style.
     const blurProp = isBlurProp(prop);
     const direction = prop === 'double';
     // A freeshape's form and corners: the next freeshape's; a form picked makes a freeshape again (see reform).
     const formProp = prop === 'form' || prop === 'roundCorners';
-    // A brace's direction: the next brace's.
+    // A brace's direction: the next brace's. A line's route and corners: the next line's and arrow's; its
+    // arrowheads are its own.
     const braceProp = prop === 'direction';
+    const lineProp = prop === 'route' || prop === 'roundElbows' || prop === 'startArrowhead' || prop === 'endArrowhead';
     if (formProp) state.currentFreeshapeStyle = readFreeshapeStyle({ ...state.currentFreeshapeStyle, ...patch }, state.currentFreeshapeStyle);
     else if (braceProp) state.currentBraceStyle = readBraceStyle(patch, state.currentBraceStyle);
+    else if (lineProp) state.currentLineStyle = readLineStyle({ ...state.currentLineStyle, ...patch }, state.currentLineStyle);
     else if (blurProp) state.currentBlurStyle = readBlurStyle({ ...state.currentBlurStyle, ...patch }, state.currentBlurStyle);
     else if (direction) state.currentBlockArrowStyle = readBlockArrowStyle({ ...state.currentBlockArrowStyle, ...patch }, state.currentBlockArrowStyle);
     else if (shown === 'note') state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...patch }, state.currentNoteStyle);
@@ -285,7 +295,7 @@ export function installPanel(editor: Editor): void {
       // see-through, a highlight's width is one of its three; see applyStyleTo); a blur's way and strength go to
       // blurs only, a direction to block arrows only.
       const styled = (el: DrawElement): DrawElement => {
-        if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction || formProp || braceProp) return applyStyleTo(el, patch);
+        if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction || formProp || braceProp || lineProp) return applyStyleTo(el, patch);
         if (prop === 'strokeColor' && value === 'transparent' && !canDropStroke(el.type)) return el;
         return blurProp ? el : { ...el, [prop]: value };
       };

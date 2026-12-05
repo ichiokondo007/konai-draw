@@ -36,9 +36,10 @@ export type BlurStrength = 'weak' | 'medium' | 'strong';
  * The style-panel fields: the shared style plus a text's font, a blur's mode and strength, a block arrow's
  * direction and the fill tool's tolerance (the fill tool's colour is its strokeColor row).
  */
-export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'direction';
+export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'direction' | 'route' | 'roundElbows' | 'startArrowhead' | 'endArrowhead';
 /** Some style-panel fields with their values (copied style, a style to apply). `tolerance` is the fill tool's only. */
-export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number; form?: FreeshapeForm; roundCorners?: boolean; direction?: BraceDirection };
+export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number; form?: FreeshapeForm; roundCorners?: boolean; direction?: BraceDirection;
+  route?: LineRoute; roundElbows?: boolean; startArrowhead?: 'arrow' | null; endArrowhead?: 'arrow' | null };
 
 export interface ElementBase extends ElementStyle {
   id: string;
@@ -90,6 +91,9 @@ export interface BlockArrowElement extends ElementBase, FillHolder {
 }
 
 /** A line or arrow end connected to a shape (see bindings.ts). */
+/** A line's route: straight through its points, an elbow (level and upright sections) or a curve. */
+export type LineRoute = 'straight' | 'elbow' | 'curve';
+
 export interface Binding {
   elementId: string;
 }
@@ -98,8 +102,16 @@ export interface LinearElement extends ElementBase {
   type: LinearType;
   /** Relative to x, y; the first is [0, 0] once drawn. */
   points: Point[];
-  /** Arrows only: 'arrow', or null for none. */
+  /** An arrowhead at the last point ('arrow'), or none. An arrow starts with one; a line without. */
   endArrowhead?: 'arrow' | null;
+  /** An arrowhead at the first point ('arrow'), or none. */
+  startArrowhead: 'arrow' | null;
+  /** How it runs from end to end: straight through its points, or worked out from its ends (see route.ts). */
+  route: LineRoute;
+  /** An elbow's turns rounded. */
+  roundElbows: boolean;
+  /** Where an elbow turns: a share of the way from start to end (0..1). */
+  bend: number;
   /** The shape the first point is connected to, or null. */
   startBinding?: Binding | null;
   /** The shape the last point is connected to, or null (never the start's shape). */

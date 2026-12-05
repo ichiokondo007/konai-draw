@@ -20,6 +20,8 @@ import { DEFAULT_FREESHAPE_STYLE } from '../core/freeshapeForm.ts';
 import type { FreeshapeStyle } from '../core/freeshapeForm.ts';
 import { DEFAULT_BRACE_STYLE } from '../core/brace.ts';
 import type { BraceStyle } from '../core/brace.ts';
+import { DEFAULT_LINE_STYLE, bendHandle } from '../core/route.ts';
+import type { LineStyle } from '../core/route.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
 import { createHistory } from '../core/history.ts';
 import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd } from '../core/bindings.ts';
@@ -95,6 +97,7 @@ export type Action =
   | { mode: 'resize'; handle: Handle; startX: number; startY: number; box: Box; originals: DrawElement[] }
   | { mode: 'box'; startX: number; startY: number; box: Box; keep: Set<string> }
   /** Dragging a yellow handle of the lone selected block arrow (`original` is it as the drag began). */
+  | { mode: 'bend'; id: string; original: LinearElement; originals: DrawElement[]; moved: boolean }
   | { mode: 'adjust'; id: string; handle: BlockArrowHandle; startX: number; startY: number; original: BlockArrowElement; originals: DrawElement[]; moved: boolean }
   | { mode: 'erase'; erased: boolean }
   | {
@@ -125,6 +128,8 @@ export interface EditorState {
   currentFreeshapeStyle: FreeshapeStyle;
   /** The next brace's direction; kept apart from the other next styles and saved in the preferences. */
   currentBraceStyle: BraceStyle;
+  /** The next line's and arrow's route and corners; kept apart from the other next styles and saved in the preferences. */
+  currentLineStyle: LineStyle;
   /** The next fill's colour and tolerance (the fill tool); kept apart from the other next styles and saved in the preferences. */
   currentFillStyle: FillToolStyle;
   /** The shape the toolbar's shapes button shows and picks: the last shape picked. Saved in the preferences. */
@@ -308,6 +313,7 @@ export function createEditor(): Editor {
     currentHighlightStyle: { ...DEFAULT_HIGHLIGHT_STYLE },
     currentFreeshapeStyle: { ...DEFAULT_FREESHAPE_STYLE },
     currentBraceStyle: { ...DEFAULT_BRACE_STYLE },
+    currentLineStyle: { ...DEFAULT_LINE_STYLE },
     currentFillStyle: { ...DEFAULT_FILL_STYLE },
     lastShape: DEFAULT_SHAPE,
     libraryOpen: false,
@@ -335,6 +341,10 @@ export function createEditor(): Editor {
   const selectedBlockArrow = (): BlockArrowElement | null => {
     const sel = state.selectedIds.size === 1 ? selected() : [];
     return sel.length === 1 && sel[0].type === 'blockArrow' ? sel[0] : null;
+  };
+  const bendOf = (line: LinearElement | null): Point[] | null => {
+    const at = line ? bendHandle(line) : null;
+    return at ? [at] : null;
   };
   const bindCandidate = (): string | null => (editor.action?.mode === 'draw' || editor.action?.mode === 'endpoint' ? editor.action.candidate : null);
   const measure = (text: string, fontSize: number, fontId: string): number => {
@@ -378,7 +388,8 @@ export function createEditor(): Editor {
       selected: sel,
       selectionFrame: editing || line ? null : currentFrame(sel),
       endHandles: line ? endHandles(line) : null,
-      shapeHandles: blockArrow ? Object.values(blockArrowHandlesAt(blockArrow, state.view.zoom)) : null,
+      // A lone block arrow's yellow handles; a lone elbow's one, on the section its turn moves.
+      shapeHandles: blockArrow ? Object.values(blockArrowHandlesAt(blockArrow, state.view.zoom)) : bendOf(line),
       bindTarget: candidate === null ? null : state.elements.find((el) => el.id === candidate) ?? null,
       selectionBox: action?.mode === 'box' ? action.box : null,
       skipId: editing && !editing.note ? editing.id : null,
@@ -496,6 +507,7 @@ export function createEditor(): Editor {
     currentBlurStyle: state.currentBlurStyle, currentBlockArrowStyle: state.currentBlockArrowStyle,
     currentHighlightStyle: state.currentHighlightStyle, currentFreeshapeStyle: state.currentFreeshapeStyle,
     currentBraceStyle: state.currentBraceStyle,
+    currentLineStyle: state.currentLineStyle,
     currentFillStyle: state.currentFillStyle, toolLocked: state.toolLocked,
     lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
     recentColors: state.recentColors,

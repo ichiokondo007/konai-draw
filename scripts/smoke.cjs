@@ -3318,6 +3318,118 @@ app.whenReady().then(async () => {
     await key('Escape');
   }
 
+  // Line routes: an elbow arrow between two boxes, following them; its turn moved by the yellow handle; round
+  // corners; a curve; a start arrowhead; a fan from one side.
+  {
+    msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
+    await js(`document.getElementById('canvas').focus()`);
+    const get = async (id) => (await els()).find((e) => e.id === id);
+    const seen = (el) => el.points.map(([x, y]) => [Math.round(el.x + x), Math.round(el.y + y)]);
+    const rows = () => js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
+    const level = (pts) => pts.every((p, i) => i === 0 || p[0] === pts[i - 1][0] || p[1] === pts[i - 1][1]);
+    // (Left of x 300 is the style panel: everything here is drawn right of it.)
+    await key('r');
+    await drag([[500, 200], [550, 230], [600, 260]]); const A = (await els()).at(-1); await key('Escape');
+    await key('r'); await drag([[900, 400], [950, 430], [1000, 460]]); const B = (await els()).at(-1); await key('Escape');
+    await key('a');
+    const arrowRows = await rows();
+    await click('[data-prop="route"] [data-value="elbow"]');
+    const elbowRows = await rows();
+    await drag([[550, 230], [750, 330], [950, 430]]);
+    const K = (await els()).at(-1);
+    check('route: the arrow tool shows ルート (角 only for 直交), no arrowheads before drawing', arrowRows === 'strokeColor,strokeWidth,strokeStyle,roughness,route,opacity' && elbowRows === 'strokeColor,strokeWidth,strokeStyle,roughness,route,roundElbows,opacity', JSON.stringify([arrowRows, elbowRows]));
+    check('route: an elbow arrow between two boxes leaves the facing side\'s middle, turns twice at right angles, enters the other', K.type === 'arrow' && K.route === 'elbow' && K.startBinding?.elementId === A.id && K.endBinding?.elementId === B.id && K.points.length === 4 && level(seen(K)) && JSON.stringify(seen(K)[0]) === '[604,230]' && JSON.stringify(seen(K).at(-1)) === '[896,430]', JSON.stringify(seen(K)));
+    const selectedRows = await rows();
+    check('route: a drawn line shows 始点 and 終点, its own', selectedRows.includes('startArrowhead') && selectedRows.includes('endArrowhead'), selectedRows);
+    // B moved down-right: the elbow is worked out again.
+    await key('Escape');
+    await drag([[950, 430], [980, 450], [1000, 470]]);
+    const K2 = await get(K.id);
+    check('route: moving a box lays the elbow out again', K2.points.length === 4 && level(seen(K2)) && JSON.stringify(seen(K2).at(-1)) === '[946,470]', JSON.stringify(seen(K2)));
+    await key('Escape');
+    // The yellow handle on the middle section moves the turn.
+    await sel(K.id); await sleep(150);
+    const mid = [Math.round((seen(K2)[1][0] + seen(K2)[2][0]) / 2), Math.round((seen(K2)[1][1] + seen(K2)[2][1]) / 2)];
+    await drag([mid, [mid[0] - 40, mid[1]], [mid[0] - 80, mid[1] + 20]]);
+    const K3 = await get(K.id);
+    check('route: the yellow handle moves the elbow\'s turn across, its ends staying', Math.abs(seen(K3)[1][0] - (mid[0] - 80)) <= 1 && seen(K3)[1][0] === seen(K3)[2][0] && JSON.stringify(seen(K3)[0]) === JSON.stringify(seen(K2)[0]) && JSON.stringify(seen(K3).at(-1)) === JSON.stringify(seen(K2).at(-1)) && K3.bend < K2.bend, JSON.stringify([seen(K3), K3.bend]));
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(200);
+    check('route: undo puts the turn back in one step', (await get(K.id)).bend === K2.bend);
+    await key('z', ['control', 'shift']); await sleep(200);
+    // 角 まる, then 始点 ←.
+    await sel(K.id); await sleep(150);
+    await click('[data-prop="roundElbows"] [data-value="true"]');
+    await click('[data-prop="startArrowhead"] [data-value="arrow"]');
+    const K4 = await get(K.id);
+    check('route: 角 まる and 始点 ← go on the selected arrow; まる is the next arrow\'s too', K4.roundElbows === true && K4.startArrowhead === 'arrow' && K4.endArrowhead === 'arrow' && await js(`window.__konaiDebug.state.currentLineStyle.roundElbows`) === true && prefsFile().currentLineStyle?.route === 'elbow', JSON.stringify([K4.roundElbows, K4.startArrowhead, prefsFile().currentLineStyle]));
+    {
+      await key('Escape');
+      const img = await wc.capturePage(); await sleep(100);
+      const m = { w: img.getSize().width, b: img.toBitmap() };
+      const px = (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
+      const dark = (x, y) => [-2, -1, 0, 1, 2].some((d) => px(x, y + d).every((v) => v < 140) || px(x + d, y).every((v) => v < 140));
+      const P = seen(K4);
+      // The corner point itself is cut by the round turn; the sections either side are drawn.
+      check('route: round turns leave the corner itself empty, the sections drawn', !dark(P[1][0] + 3, P[1][1] - 3) && dark(P[1][0] - 30, P[1][1]) && dark(P[1][0], P[1][1] + 30), JSON.stringify([P[1], px(P[1][0] + 3, P[1][1] - 3)]));
+    }
+    // 曲線: an S between them, entering level.
+    await sel(K.id); await sleep(150);
+    await click('[data-prop="route"] [data-value="curve"]');
+    const C = await get(K.id);
+    const cp = seen(C);
+    check('route: 曲線 makes an S from side to side, entering level', C.route === 'curve' && C.points.length === 25 && JSON.stringify(cp[0]) === '[604,230]' && Math.abs(cp[24][1] - cp[23][1]) <= 1 && !(await rows()).includes('roundElbows'), JSON.stringify([cp[0], cp[23], cp[24]]));
+    // 直線 again: just its two ends.
+    await click('[data-prop="route"] [data-value="straight"]');
+    const S = await get(K.id);
+    check('route: back to 直線, two points, still bound', S.route === 'straight' && S.points.length === 2 && S.startBinding?.elementId === A.id && S.endBinding?.elementId === B.id, JSON.stringify([S.route, S.points.length]));
+    await key('Escape');
+    // A plain line can have arrowheads too.
+    await key('l');
+    await click('[data-prop="route"] [data-value="straight"]');
+    await drag([[700, 120], [800, 120], [900, 120]]);
+    const Ln = (await els()).at(-1);
+    await click('[data-prop="endArrowhead"] [data-value="arrow"]');
+    check('route: a line takes an arrowhead at its end', Ln.type === 'line' && (await get(Ln.id)).endArrowhead === 'arrow' && Ln.endArrowhead === null, JSON.stringify([Ln.endArrowhead]));
+    await key('Escape');
+    // A fan: one box's right side to three boxes in a column share their first section.
+    await key('r'); await drag([[500, 560], [550, 590], [600, 620]]); const F = (await els()).at(-1); await key('Escape');
+    const targets = [];
+    for (const y of [520, 600, 680]) { await key('r'); await drag([[900, y], [930, y + 15], [960, y + 30]]); targets.push((await els()).at(-1)); await key('Escape'); }
+    await key('a');
+    await click('[data-prop="route"] [data-value="elbow"]');
+    const fan = [];
+    for (const t of targets) { await drag([[550, 590], [750, t.y + 15], [930, t.y + 15]]); fan.push((await els()).at(-1)); await key('Escape'); await key('a'); }
+    check('route: a fan from one side to a column shares its first section', fan.every((f) => f.route === 'elbow' && JSON.stringify(seen(f)[0]) === '[604,590]' && seen(f)[1][0] === seen(fan[0])[1][0]), JSON.stringify(fan.map((f) => seen(f).slice(0, 2))));
+    // Turning only free elbows: kept, and one undo step.
+    {
+      await key('Escape'); await key('a');
+      const free = [];
+      for (const y of [700, 740]) { await drag([[650, y], [750, y + 10], [850, y + 30]]); free.push((await els()).at(-1)); await key('Escape'); await key('a'); }
+      await key('Escape');
+      const fan = free;
+      await sel(...fan.map((f) => f.id)); await sleep(150);
+      const fr = await js(`window.__konaiDebug.frameOnScreen()`);
+      const r = Math.hypot(fr.rotation[0] - fr.center[0], fr.rotation[1] - fr.center[1]), a0 = Math.atan2(fr.rotation[1] - fr.center[1], fr.rotation[0] - fr.center[0]);
+      await drag(Array.from({ length: 13 }, (_, i) => [fr.center[0] + r * Math.cos(a0 + (Math.PI / 2) * i / 12), fr.center[1] + r * Math.sin(a0 + (Math.PI / 2) * i / 12)]));
+      const turned = await Promise.all(fan.map((f) => get(f.id)));
+      const kept = turned.every((t, i) => JSON.stringify(seen(t)) !== JSON.stringify(seen(fan[i])));
+      await js(`document.getElementById('canvas').focus()`);
+      await key('z', ['control']); await sleep(200);
+      const back = await Promise.all(fan.map((f) => get(f.id)));
+      check('route: turning only free elbows is kept when let go, and undone in one step', fan.every((f) => f.route === 'elbow' && !f.startBinding && !f.endBinding) && kept && back.every((t, i) => JSON.stringify(seen(t)) === JSON.stringify(seen(fan[i]))), JSON.stringify([kept, seen(turned[0]).slice(0, 2)]));
+      await key('Escape');
+    }
+    await key('Escape');
+    await key('a');
+    await click('[data-prop="route"] [data-value="straight"]');
+    await click('[data-prop="roundElbows"] [data-value="false"]').catch(() => {});
+    await key('Escape');
+  }
+
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
   {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');

@@ -12,6 +12,7 @@ import { readHighlightStyle } from '../core/highlight.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
 import { formToast, readFreeshapeStyle } from '../core/freeshapeForm.ts';
 import { readBraceStyle } from '../core/brace.ts';
+import { readLineStyle } from '../core/route.ts';
 import type { DrawElement } from '../core/types.ts';
 import { $, isTool } from './editor.ts';
 import type { Editor, Reorder } from './editor.ts';
@@ -102,10 +103,11 @@ export function installCommands(editor: Editor): void {
     } else {
       // A blur's way and strength are no shape's style; a block arrow's direction is the next block arrow's.
       // A highlight's width becomes a shape's (see styleForShapes).
-      const { fontFamily, mode: _mode, strength: _strength, double, form, roundCorners, direction, ...style } = styleForShapes(copied, state.copiedStyleFrom);
+      const { fontFamily, mode: _mode, strength: _strength, double, form, roundCorners, direction, route, roundElbows, startArrowhead: _start, endArrowhead: _end, ...style } = styleForShapes(copied, state.copiedStyleFrom);
       state.currentStyle = { ...state.currentStyle, ...style };
       if (fontFamily) state.currentFont = fontFamily;
       if (double !== undefined) state.currentBlockArrowStyle = readBlockArrowStyle({ double }, state.currentBlockArrowStyle);
+      if (route !== undefined || roundElbows !== undefined) state.currentLineStyle = readLineStyle({ ...state.currentLineStyle, route, roundElbows }, state.currentLineStyle);
       if (direction !== undefined) state.currentBraceStyle = readBraceStyle({ direction }, state.currentBraceStyle);
       if (form !== undefined || roundCorners !== undefined) state.currentFreeshapeStyle = readFreeshapeStyle({ ...state.currentFreeshapeStyle, form, roundCorners }, state.currentFreeshapeStyle);
     }

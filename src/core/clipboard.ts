@@ -8,6 +8,7 @@ import { pruneFiles } from './images.ts';
 import { datedNow } from './wrap.ts';
 import { highlightWidth, shapeWidthOf } from './highlight.ts';
 import { reform } from './freeshapeForm.ts';
+import { withRoute } from './route.ts';
 import type { DrawElement, ElementType, Files, Point, StyleProp, StylePatch } from './types.ts';
 
 export const CLIPBOARD_TYPE = 'konai-draw/clipboard';
@@ -84,6 +85,11 @@ export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch, fr
   const patch: StylePatch = {};
   for (const p of props) copyProp(patch, wanted, p);
   const styled = { ...el, ...patch };
+  // A line made straight again keeps only its ends (see withRoute).
+  if ((styled.type === 'line' || styled.type === 'arrow') && patch.route && (el.type === 'line' || el.type === 'arrow')) {
+    const routed = { ...withRoute(el, patch.route), ...patch };
+    if (sameType(el, routed)) return routed;
+  }
   // A freeshape's form is its points made again from its hand points, not a field alone.
   if (styled.type === 'freeshape' && patch.form) {
     // Made from its form as it was: a form that does not fit (an ellipse) leaves it as it was.
