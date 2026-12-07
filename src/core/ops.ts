@@ -102,6 +102,10 @@ function styleFrom(raw: unknown, hasBackground = true): Partial<ElementStyle> {
     if (!hue) throw new OpError(`style.color must be one of ${PALETTE.hues.map((h) => h.id).join(', ')}`);
     // 'single' is one colour: the background's level when there is one, else the line's; a set picks its own levels.
     Object.assign(out, paletteStyle(mode, hue.id, mode === 'single' && hasBackground ? 2 : 4, hasBackground));
+    // A shape's text is drawn in its line colour, so the sets whose line would hide it are made readable: a
+    // container gets its colour's dark line, a badge a white line and text on its strong fill.
+    if (hasBackground && mode === 'container') out.strokeColor = hue.levels[3];
+    if (hasBackground && mode === 'badge') out.strokeColor = '#ffffff';
   }
   for (const [k, v] of Object.entries(raw)) {
     if (k === 'preset' || k === 'color') continue;
@@ -141,8 +145,9 @@ function labelRoom(type: ShapeKind, raw: Fields, font: string, measure: MeasureF
     width = Math.max(width, ...lines.map((l) => measure(l, fontSize, labelFont)));
     height += lines.length * fontSize * LINE_HEIGHT;
   }
-  const grow = type === 'ellipse' || type === 'diamond' ? CURVED_ROOM : 1;
-  return [Math.ceil((width + 2 * (LABEL_PADDING + SIZE_PADDING)) * grow), Math.ceil((height + 2 * (LABEL_PADDING + SIZE_PADDING)) * grow)];
+  // An ellipse or diamond holds the text box (with the label padding) in its middle; a box adds room round it.
+  if (type === 'ellipse' || type === 'diamond') return [Math.ceil((width + 2 * LABEL_PADDING) * CURVED_ROOM), Math.ceil((height + 2 * LABEL_PADDING) * CURVED_ROOM)];
+  return [Math.ceil(width + 2 * (LABEL_PADDING + SIZE_PADDING)), Math.ceil(height + 2 * (LABEL_PADDING + SIZE_PADDING))];
 }
 const SHAPES: readonly ShapeKind[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'brace'];
 const isShapeKind = (v: unknown): v is ShapeKind => SHAPES.some((s) => s === v);
@@ -291,7 +296,8 @@ function warningsFor(els: readonly DrawElement[], changed: ReadonlySet<DrawEleme
     for (const b of near(ba)) {
       const bb = boxOf.get(b);
       if (b === a || !bb || (changed.has(b) && b.id < a.id)) continue;
-      if (overlaps(ba, bb) && !holds(ba, bb) && !holds(bb, ba)) out.push(`overlap: ${nameOf(a)} and ${nameOf(b)}`);
+      // Pictures are often put over shapes or each other on purpose (a database sign on a box), so not them.
+      if (a.type !== 'image' && b.type !== 'image' && overlaps(ba, bb) && !holds(ba, bb) && !holds(bb, ba)) out.push(`overlap: ${nameOf(a)} and ${nameOf(b)}`);
     }
     if (canHoldLabels(a) && labelBoxes(a, measure).some((l) => !holds({ x: ba.x - 2, y: ba.y - 2, width: ba.width + 4, height: ba.height + 4 }, l))) out.push(`label too big for its shape: ${nameOf(a)}`);
   }
@@ -299,12 +305,14 @@ function warningsFor(els: readonly DrawElement[], changed: ReadonlySet<DrawEleme
     if (!changed.has(line) || !isLinear(line)) continue;
     const pts = lineOutline(line);
     const tied = new Set([line.startBinding?.elementId, line.endBinding?.elementId]);
+    // A shape round either end (a frame the line starts or ends in) is crossed on purpose.
+    const ends = [pts[0], pts[pts.length - 1]];
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
     const span = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
     for (const el of near(span)) {
       const b = boxOf.get(el);
-      if (!b || tied.has(el.id)) continue;
-      if (pts.some((p, i) => i > 0 && !within(b, pts[i - 1]) && !within(b, p) && crosses(b, pts[i - 1], p))) out.push(`line across a shape: ${nameOf(line)} runs over ${nameOf(el)}`);
+      if (!b || tied.has(el.id) || el.type === 'image' || ends.some((p) => within(b, p))) continue;
+      if (pts.some((p, i) => i > 0 && crosses(b, pts[i - 1], p))) out.push(`line across a shape: ${nameOf(line)} runs over ${nameOf(el)}`);
     }
   }
   return out;

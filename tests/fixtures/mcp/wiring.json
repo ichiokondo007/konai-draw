@@ -1,0 +1,37 @@
+[
+  { "op": "create", "element": { "type": "text", "x": 260, "y": 0, "text": "Pico 2 W  →  74AHCT125  →  WS2811 (12V) 配線図", "fontSize": 28 } },
+  { "op": "create", "element": { "type": "text", "x": 380, "y": 44, "text": "レベル変換 (3.3V → 5V) + 共通GND", "fontSize": 16 } },
+  { "op": "create", "element": { "type": "rectangle", "x": 0, "y": 80, "height": 56, "labels": { "center": "注意: Pico に 12V は厳禁" }, "style": { "preset": "card", "color": "red" } } },
+  { "op": "create", "element": { "type": "rectangle", "x": 400, "y": 80, "height": 56, "labels": { "center": "VCC-GND間 100nF" }, "style": { "preset": "card", "color": "yellow" } } },
+
+  { "op": "create", "ref": "pico", "element": { "type": "rectangle", "x": 0, "y": 170, "width": 240, "height": 200, "labels": { "top": "Raspberry Pi\nPico 2 W" }, "style": { "preset": "card", "color": "skyBlue" } } },
+  { "op": "create", "element": { "type": "text", "x": 20, "y": 220, "text": "VBUS (5V)" } },
+  { "op": "create", "element": { "type": "text", "x": 20, "y": 260, "text": "GP0 (3.3V)" } },
+  { "op": "create", "element": { "type": "text", "x": 20, "y": 300, "text": "GND" } },
+
+  { "op": "create", "ref": "ic", "element": { "type": "rectangle", "x": 420, "y": 170, "width": 240, "height": 260, "labels": { "top": "74AHCT125\n(5V 専用ロジック)" }, "style": { "preset": "card", "color": "purple" } } },
+  { "op": "create", "element": { "type": "text", "x": 440, "y": 220, "text": "VCC" } },
+  { "op": "create", "element": { "type": "text", "x": 440, "y": 260, "text": "1A（入力）" } },
+  { "op": "create", "element": { "type": "text", "x": 440, "y": 300, "text": "1Y（出力）" } },
+  { "op": "create", "element": { "type": "text", "x": 440, "y": 340, "text": "GND" } },
+  { "op": "create", "element": { "type": "text", "x": 440, "y": 380, "text": "OE1 → GND", "style": { "strokeColor": "purple" } } },
+
+  { "op": "create", "ref": "led", "element": { "type": "rectangle", "x": 860, "y": 150, "width": 240, "height": 180, "labels": { "top": "WS2811\n12V LEDテープ" }, "style": { "preset": "card", "color": "green" } } },
+  { "op": "create", "element": { "type": "text", "x": 880, "y": 200, "text": "DIN (緑)" } },
+  { "op": "create", "element": { "type": "text", "x": 880, "y": 240, "text": "+12V (赤)" } },
+  { "op": "create", "element": { "type": "text", "x": 880, "y": 280, "text": "GND (白)" } },
+
+  { "op": "create", "ref": "psu", "element": { "type": "rectangle", "x": 860, "y": 440, "width": 240, "height": 100, "labels": { "center": "12V 電源\n(Pico とは別系統)" }, "style": { "preset": "card", "color": "orange" } } },
+
+  { "op": "connect", "from": "pico", "to": "ic", "fromSide": "right", "fromAt": 0.31, "toSide": "left", "toAt": 0.24, "label": "5V", "style": { "strokeColor": "orange" } },
+  { "op": "connect", "from": "pico", "to": "ic", "fromSide": "right", "fromAt": 0.51, "toSide": "left", "toAt": 0.39, "label": "信号", "style": { "strokeColor": "skyBlue" } },
+  { "op": "connect", "from": "pico", "to": "ic", "fromSide": "right", "fromAt": 0.71, "toSide": "left", "toAt": 0.7, "label": "GND", "style": { "strokeColor": "gray" } },
+  { "op": "connect", "from": "ic", "to": "led", "fromSide": "right", "fromAt": 0.55, "toSide": "left", "toAt": 0.36, "label": "5V信号", "style": { "strokeColor": "green" } },
+  { "op": "connect", "from": "psu", "to": "led", "fromSide": "top", "toSide": "bottom", "toAt": 0.6, "label": "+12V", "style": { "strokeColor": "red" } },
+
+  { "op": "create", "element": { "type": "line", "points": [[0, 620], [1100, 620]], "label": "共通 GND（必ず全て共通接続）", "style": { "strokeWidth": 4, "strokeColor": "gray" } } },
+  { "op": "create", "element": { "type": "line", "points": [[120, 370], [120, 620]], "style": { "strokeColor": "gray" } } },
+  { "op": "create", "element": { "type": "line", "points": [[540, 430], [540, 620]], "style": { "strokeColor": "gray" } } },
+  { "op": "create", "element": { "type": "line", "points": [[860, 292], [780, 292], [780, 620]], "style": { "strokeColor": "gray" } } },
+  { "op": "create", "element": { "type": "line", "points": [[1000, 540], [1000, 620]], "style": { "strokeColor": "gray" } } }
+]

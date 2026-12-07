@@ -3460,6 +3460,30 @@ module.exports = async (ctx) => {
     await key('Escape');
   }
 
+  // A drawing made by the MCP server (tests/fixtures/mcp/docker.konai, built from its operation list): it opens
+  // whole, and saving it again changes nothing but the boxes of texts and notes (measured in their fonts).
+  {
+    const sample = path.join(root, 'tests', 'fixtures', 'mcp', 'docker.konai');
+    const made = JSON.parse(fs.readFileSync(sample, 'utf8'));
+    const copy = path.join(profile, 'mcp-docker.konai'), resaved = path.join(profile, 'mcp-docker-again.konai');
+    fs.copyFileSync(sample, copy);
+    stub.msgResponse = 1;
+    stub.nextOpen = { canceled: false, filePaths: [copy] };
+    wc.send('menu', 'open');
+    for (let i = 0; i < 100 && (await els()).length !== made.elements.length; i++) await sleep(20);
+    await sleep(800);
+    check('mcp: a drawing made by the MCP server opens whole', (await els()).length === made.elements.length, `${(await els()).length} of ${made.elements.length}`);
+    stub.nextSave = { canceled: false, filePath: resaved };
+    wc.send('menu', 'saveAs');
+    for (let i = 0; i < 100 && !fs.existsSync(resaved); i++) await sleep(50);
+    await sleep(200);
+    const again = fs.existsSync(resaved) ? JSON.parse(fs.readFileSync(resaved, 'utf8')) : { elements: [] };
+    const plain = (el) => (el.type === 'text' || el.type === 'note' ? { ...el, width: 0, height: 0, x: 0, y: 0 } : el);
+    const same = JSON.stringify(made.elements.map(plain)) === JSON.stringify(again.elements.map(plain)) && JSON.stringify(made.files) === JSON.stringify(again.files);
+    const firstDiff = made.elements.findIndex((el, i) => JSON.stringify(plain(el)) !== JSON.stringify(plain(again.elements[i] ?? {})));
+    check('mcp: saving it again changes nothing but text sizes', same, same ? '' : firstDiff >= 0 ? JSON.stringify([made.elements[firstDiff], again.elements[firstDiff]]).slice(0, 400) : 'files differ');
+  }
+
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
   {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');

@@ -214,6 +214,44 @@ npm run dist
 - アプリが読み書きするのは、選んだフォルダの中だけです（シンボリックリンクでフォルダの外を指すものは使いません）。
 - **素材のフォルダを公開リポジトリに入れないでください。** 集めた画像には、他人の著作物や再配布できないものが含まれていることがあります。リポジトリの中に置くときは `.gitignore` に入れてください（このリポジトリでは見本の `イラスト/` を除外しています）。
 
+## AI に描かせる（MCP サーバー）
+
+Claude Code などの AI から、konai-draw の図（`.konai`）を描かせることができます。AI は MCP サーバーを通して図形・線・文字・アイコンを置き、描いた図を画像で確かめて直します。できあがったファイルを konai-draw で開いて見てください（描いている間の様子は見えません）。今は Linux で動きます。
+
+### 登録
+
+インストールした konai-draw（AppImage）を使う場合：
+
+```
+claude mcp add konai-draw -- /path/to/konai-draw-0.6.0.AppImage --mcp
+```
+
+このリポジトリから使う場合（先に `npm install` と `npm run build`）：
+
+```
+claude mcp add konai-draw -- node /path/to/konai-draw/out/mcp.cjs
+```
+
+### 頼み方の例
+
+- 「Nginx の後ろに Express と y-websocket 3台、DB に mongo と mysql がある構成を docs/arch.konai に描いて」
+- 「docs/arch.konai の APP の枠に scale 4 を足して」
+- 「Pico 2 W から 74AHCT125 を通して WS2811 へつなぐ配線図を wiring.konai に。端子ごとに線を分けて」
+
+### できること
+
+- ツール：`describe`（図の要約）、`apply_ops`（操作をまとめて当てる。1つでもだめなら何も変えない）、`undo`（このサーバーの直前の変更を戻す）、`render`（PNG で見る）、`list_icons`（素材ライブラリから画像を探す）。
+- 操作：作る（四角・楕円・ひし形・ブロック矢印・括弧・文字・付箋・線・矢印・アイコン）、つなぐ（図形の上下左右の辺と、辺の上の位置を指定できる。同じ辺の線は等間隔に並ぶ）、つなぎ直す、囲み枠（指定した要素を囲む）、変える、動かす、消す、複製、文字、重なり順。
+- 色は `skyBlue`・`red.2` のような名前でも書け、カラーパレットの付け方（`card`・`container`・`badge` など）をプリセットとして使えます。大きさを省くと、図形は中の文字に合わせた大きさになります。
+- 結果には注意（重なっている図形、図形に収まらない文字、図形の上を通る線）が付き、AI が自分で直せます。
+
+### 注意
+
+- 書けるのは、Claude Code を起動したフォルダの中の `.konai` だけです。
+- **AI が描いている間は、同じファイルを konai-draw で保存しないでください。** 上書きすると AI の変更が消えます（描き終わってから開いてください）。
+- アイコンは、konai-draw で選んだ素材ライブラリのフォルダから読みます。
+- `render` は konai-draw を画面なしで起動して描きます（数秒かかります）。
+
 ## ファイル形式
 
 拡張子 `.konai` の JSON です。
@@ -244,7 +282,7 @@ npm run dist
 
 `angle` は回した角度（ラジアン、時計回り）です。すべての種類に付き、無ければ 0 です。
 
-矢印・直線の `startBinding` / `endBinding` は、始点・終点がつながっている図形です（`{ "elementId": "…" }`、つながっていなければ `null`）。
+矢印・直線の `startBinding` / `endBinding` は、始点・終点がつながっている図形です（`{ "elementId": "…" }`、つながっていなければ `null`）。`side`（`top`・`right`・`bottom`・`left`）があれば端はその辺に付き、`at`（辺の上の位置 0〜1。左から右、上から下）があればその位置に付きます。`at` が無い端は、同じ辺の端どうしで等間隔に並びます。範囲外・知らない値は読み込みで捨てます（自動に戻ります）。
 
 ## 構成
 
@@ -258,7 +296,9 @@ npm run dist
 - `src/konai-api.ts` 画面に渡す `window.konai` の型。
 - `src/main/main.ts`, `src/main/preload.ts` Electron のウィンドウ、メニュー、ファイル操作。`src/main/library.ts` 素材ライブラリのファイル操作（ルートの選択、一覧、検索、サムネイル、読み込み、メタデータの保存。どれもルートの外には出ません）。
 - `src/index.html`, `src/style.css` 画面。
-- `scripts/build.mjs` ビルド。`out/app.js`、`out/main.cjs`、`out/preload.cjs` を作ります。
+- `src/mcp/*.ts` MCP サーバー（`server.ts` が入口、`tools.ts` がファイルの読み書きと操作、`render.ts` が PNG、`measure.ts` が文字幅の見積もり）。`out/mcp.cjs` にまとめます。`src/main/libraryWalk.ts` は素材ライブラリの読み取り（アプリと MCP サーバーで共有）。
+- `scripts/build.mjs` ビルド。`out/app.js`、`out/main.cjs`、`out/preload.cjs`、`out/mcp.cjs` を作ります。
+- `scripts/mcp-check.mjs` MCP サーバーを stdio で動かして確かめる（`npm run mcp-check`）。
 - `tests/*.test.ts` ユニットテスト。Node.js が `.ts` をそのまま実行します。
 - `scripts/smoke/` 実際のアプリを起動して操作を確かめる確認テスト（`npm run smoke`。入口は `main.cjs`、段階ごとに `draw.cjs`・`restore.cjs`）。
 - `scripts/check-package.mjs` できたパッケージの確認（`npm run check-package`）。

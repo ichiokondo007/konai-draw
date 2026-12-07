@@ -51,7 +51,7 @@ if (stale.length) {
 check('package is built from the current sources', own.length > 0, `${own.length} files compared`);
 const has = (p) => entries.includes(p);
 const required = [
-  '/out/main.cjs', '/out/preload.cjs', '/out/app.js',
+  '/out/main.cjs', '/out/preload.cjs', '/out/app.js', '/out/mcp.cjs',
   '/src/index.html', '/src/style.css', '/src/assets/kd-draw.png',
   '/LICENSE', '/THIRD_PARTY_LICENSES.md', '/node_modules/roughjs/bundled/rough.esm.js',
 ];
@@ -176,6 +176,41 @@ try {
   clearTimeout(timer);
   child.kill();
   await new Promise((r) => child.exitCode !== null ? r() : child.once('exit', r));
+}
+
+// ---- konai-draw --mcp: the MCP server from the package, drawing a file and rendering it (no window) ----
+{
+  const work = mkdtempSync(join(tmpdir(), 'konai-package-mcp-'));
+  const mcp = spawn(BINARY, ['--ozone-platform=headless', '--mcp'], { cwd: work, env: { ...process.env, XDG_CONFIG_HOME: config }, stdio: ['pipe', 'pipe', 'pipe'] });
+  let buf = '', next = 1;
+  const waiting = new Map();
+  mcp.stdout.on('data', (d) => {
+    buf += d;
+    for (let i; (i = buf.indexOf('\n')) >= 0;) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      try { const m = JSON.parse(line); waiting.get(m.id)?.(m); } catch { /* not a message */ }
+    }
+  });
+  const request = (method, params) => new Promise((resolve) => {
+    const id = next++;
+    const t = setTimeout(() => resolve({ error: { message: `no answer to ${method}` } }), 40000);
+    waiting.set(id, (m) => { clearTimeout(t); resolve(m); });
+    mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  });
+  try {
+    await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'check-package', version: '1' } });
+    mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
+    const list = await request('tools/list', {});
+    check('konai-draw --mcp answers with its tools', (list.result?.tools ?? []).length === 5, JSON.stringify(list.error ?? ''));
+    const made = await request('tools/call', { name: 'apply_ops', arguments: { file: 'p.konai', ops: [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'MCP' }, style: { preset: 'card', color: 'green' } } }] } });
+    const shot = await request('tools/call', { name: 'render', arguments: { file: 'p.konai' } });
+    const img = shot.result?.content?.find((c) => c.type === 'image');
+    check('konai-draw --mcp draws and renders a file', !made.result?.isError && !!img && Buffer.from(img.data, 'base64').subarray(1, 4).toString() === 'PNG', JSON.stringify(shot).slice(0, 300));
+  } finally {
+    mcp.kill();
+    rmSync(work, { recursive: true, force: true });
+  }
 }
 
 check('user data goes to the given folder', existsSync(join(config, 'konai-draw')));

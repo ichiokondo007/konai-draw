@@ -316,3 +316,29 @@ test('warnings: shapes on top of each other, a label too big, a line across a sh
   if (!clean.ok) return;
   assert.deepEqual(clean.warnings, []);
 });
+
+test('presets keep a shape\'s text readable; pictures may overlap; a line turning inside a shape is caught', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', element: { type: 'ellipse', x: 0, y: 0, labels: { center: 'LB' }, style: { preset: 'badge', color: 'purple' } } },
+    { op: 'create', element: { type: 'ellipse', x: 300, y: 0, labels: { center: 'mongo' }, style: { preset: 'container', color: 'gray' } } },
+  ], ctx()));
+  if (!r.ok) return;
+  assert.ok(r.elements[0].backgroundColor === '#4b1bb6' && r.elements[0].strokeColor === '#ffffff');
+  assert.ok(r.elements[1].backgroundColor === '#f5f5f5' && r.elements[1].strokeColor === '#4b5563');
+  const entry = { mimeType: 'image/png', dataURL: 'data:image/png;base64,AAAA' };
+  const pics = ok(applyOps([], [
+    { op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', element: { type: 'image', icon: 'db', x: 80, y: 40 } },
+  ], { ...ctx(), image: () => ({ fileId: 'f', entry, width: 10, height: 10 }) }));
+  if (!pics.ok) return;
+  assert.deepEqual(pics.warnings, []);
+  const turn = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 60, height: 60 } },
+    { op: 'create', ref: 'big', element: { type: 'rectangle', x: 200, y: 100, width: 200, height: 200 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 260, y: 500, width: 60, height: 60 } },
+    { op: 'connect', from: 'a', to: 'b', route: 'elbow', fromSide: 'right', toSide: 'top' },
+  ], ctx()));
+  if (!turn.ok) return;
+  assert.equal(turn.warnings.length, 1, JSON.stringify(turn.warnings));
+  assert.match(turn.warnings[0], new RegExp(turn.refs.big));
+});

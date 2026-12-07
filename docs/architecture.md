@@ -128,6 +128,8 @@ flowchart LR
 | 描画 | `src/render/text.ts` | `out/app.js` に含む | 文字・付箋（紙・影・折り返し・日付）、図形の中の文字（`drawShapeLabels`）、線のラベル（`drawLineLabel`）、フォント名（`fontFor`） |
 | 描画 | `src/render/blur.ts` | `out/app.js` に含む | ぼかし（`drawBlur`）とその作業用キャンバス、ぼかしの点線の枠 |
 | 描画 | `src/render/overlay.ts` | `out/app.js` に含む | 選択枠、ハンドル、矢印の端の丸、ブロック矢印の黄色い操作点、つながる候補の枠 |
+| MCP | `src/mcp/server.ts` ほか | `out/mcp.cjs`（CommonJS、MCP SDK・zod を同梱） | MCP サーバー（stdio）。`tools.ts`：`.konai` の読み書き・`applyOps`・`describe`・`undo`・アイコン。`render.ts`：konai-draw を `--konai-render` で画面なしに起動して PNG。`measure.ts`：文字幅の見積もり。5.14 参照 |
+| Main | `src/main/libraryWalk.ts` | `out/main.cjs`・`out/mcp.cjs` に含む | 素材ライブラリのフォルダの読み取り（一覧・全体の走査・保存されたルート）。Electron を使わない |
 | コア | `src/core/ops.ts` | `out/app.js` に含む | 操作の窓口（`applyOps`：作る・変える・動かす・消す・複製・つなぐ・文字・重なり順をまとめて検査して当てる。1つでもだめなら何も変えない）と、図の要約（`describeScene`）。DOM なし。5.13 参照 |
 | コア | `src/core/types.ts` | —（型だけ） | 要素（`type` で見分ける共用体）、スタイル、ファイル、`appState`、表示変換の型 |
 | コア | `src/core/elements.ts` | `out/app.js` に含む | 要素モデル（生成、ドラッグでのサイズ決定、外接矩形、文字の配置） |
@@ -507,6 +509,19 @@ sequenceDiagram
 - `describeScene(elements, revision)` は図の要約（ID・種類・位置・大きさ・文字・つながり）を返す。AI が図を読むための形。
 - スモークテストからは `window.__konaiDebug.applyOps`・`describeScene` で呼べる。
 
+### 5.14 MCP サーバー（Claude Code から描く）
+
+方式は「ファイルを直接編集する」（設計書 `docs/superpowers/specs/2026-12-07-mcp-server-design.md`）。起動中のアプリにはつながず、描いている途中も見せない。できたファイルをアプリで開く。
+
+- 起動：`node out/mcp.cjs`、または `konai-draw --mcp`（`main.ts` が `--mcp` を見たらウィンドウを作らず `out/mcp.cjs` を読み込む。stdin が閉じたら終わる）。stdout は MCP のメッセージだけ。
+- ツール：`describe`・`apply_ops`・`undo`・`render`・`list_icons`。ファイルは作業フォルダ（起動したフォルダ）の中の `.konai` だけ（実パスで確かめる）。書き込みは一時ファイル → rename。
+- `revision`：ファイルの中身の SHA-256 の先頭 12 桁。`expectedRevision` が違えば断る（人が保存した後の古い図への変更を防ぐ）。
+- `undo`：サーバーが書く前の中身を、ファイルごとにセッション中だけ覚える。最後に書いた中身とファイルが違えば断る。新しく作ったファイルは空の図に戻す（消さない）。
+- 操作は `core/ops.ts`（5.13）をそのまま使う。スタイルの既定は `DEFAULT_STYLE` と konai-font（利用者の「次のスタイル」には左右されない）。文字幅は `measure.ts` の見積もり（全角＝大きさ、半角＝0.6 倍）で、アプリで開くと測り直す（文字・付箋の箱の大きさだけ変わりうる）。
+- 窓口に足したもの：色の名前（パレットの色と濃さ `red.1`〜`.5`、`black`・`white`）、プリセット（パレットの付け方。図形では文字が読めるよう `container` は濃い線、`badge` は白い線・文字）、大きさの既定（ラベルに合わせる）、つながる辺と位置（`Binding.side`・`at`。`sidePoint`、同じ辺の端は等間隔、直交・曲線は辺から垂直に出る）、`reconnect`、囲み枠（`contains`）、アイコン（`type: 'image'`、`ctx.image` が読み込んだ画像）、注意（重なり・収まらない文字・図形の上を通る線。格子で近くの図形だけ調べる）。
+- `render`：konai-draw を `--ozone-platform=headless --konai-render <in> <out>` で起動（Electron の中で動いていれば自分自身、Node.js ならリポジトリの electron と app のフォルダ）。`main.ts` は使い捨てのユーザーデータで隠しウィンドウを開き、`__konaiDebug.renderDrawing` が図を開いて文字を測り直し、PNG 書き出しと同じ描き方で長い辺 1600px 以内に描く。30 秒で打ち切る。
+- アイコン：アプリのユーザーデータの `library.json` からライブラリのルートを読み、`libraryWalk.ts` で探す。ルートの外・種類違い・20MB 超えは断る。
+
 ## 6. セキュリティ
 
 | 対策 | 内容 |
@@ -527,6 +542,7 @@ sequenceDiagram
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
 | ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（301 件、`tests/*.test.ts` の26ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke/main.cjs` を「draw」「restore」の2段階でヘッドレス実行する（`main.cjs` が準備と共通の道具、各段階は `draw.cjs`・`restore.cjs`）。描いた内容が自動保存から戻るかなどを確かめる。1段階が 180 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
+| MCP の確認 | `out/mcp.cjs` と `electron . --mcp` | `npm run mcp-check`：stdio で `initialize`・`tools/list`・`apply_ops`・`describe`・作業フォルダの外を断る・`render`（PNG）を確かめる |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 
 スモークテストは `window.__konaiDebug`（`state`、`history`、`images`、選択枠・端の丸・ブロック矢印の黄色い操作点の画面上の位置、つながる候補など）から状態を読み、選択は `__konaiDebug.select()` で変えます。

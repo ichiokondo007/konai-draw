@@ -124,3 +124,31 @@ test('render starts konai-draw headless: itself inside Electron, else the reposi
   const devInside = renderCommand({ inElectron: true, execPath: '/repo/node_modules/electron/dist/electron', electronPath: null, appDir: '/repo' }, '/w/a.konai', '/t/a.png', null, 1600);
   assert.deepEqual(devInside.args.slice(0, 2), ['/repo', '--ozone-platform=headless']);
 });
+
+test('the two reference diagrams build through the tools with no warnings', async () => {
+  const { SAMPLES, sampleOps, sampleWorkspace } = await import('./fixtures/mcp/make.ts');
+  const ws = sampleWorkspace();
+  try {
+    const tools = createTools({ cwd: ws.work, userDataDir: ws.userData });
+    const counts: Record<string, Record<string, number>> = {};
+    for (const name of SAMPLES) {
+      const r = data(await tools.applyOps(`${name}.konai`, sampleOps(name)));
+      assert.deepEqual(r.warnings, [], name);
+      const read = parse(readFileSync(join(ws.work, `${name}.konai`), 'utf8'));
+      assert.ok(read.ok);
+      counts[name] = {};
+      for (const el of read.elements) counts[name][el.type] = (counts[name][el.type] ?? 0) + 1;
+      if (name === 'docker') {
+        // The frames hold their members; the icons came with their pictures.
+        const app = read.elements.find((el) => el.type === 'rectangle' && el.labels?.topRight === 'APP');
+        const ws1 = read.elements.find((el) => el.type === 'ellipse' && el.labels?.center?.includes('scale 1'));
+        assert.ok(app && ws1 && app.x < ws1.x && app.x + app.width > ws1.x + ws1.width);
+        assert.equal(Object.keys(read.files).length, 4);
+      }
+    }
+    assert.deepEqual(counts.wiring, { text: 13, rectangle: 6, arrow: 5, line: 5 });
+    assert.ok(counts.docker.arrow === 17 && counts.docker.image === 9 && counts.docker.rectangle === 4 && counts.docker.ellipse === 15, JSON.stringify(counts.docker));
+  } finally {
+    ws.done();
+  }
+});
