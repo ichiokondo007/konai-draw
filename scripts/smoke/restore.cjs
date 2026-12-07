@@ -326,7 +326,7 @@ module.exports = async (ctx) => {
   const menuItems = () => js(`[...document.querySelectorAll('#context-menu [data-item]')].map((b) => b.dataset.item)`);
   const disabled = (id) => js(`document.querySelector('#context-menu [data-item=${id}]')?.getAttribute('aria-disabled') === 'true'`);
   const pick = async (id) => { await click(`#context-menu [data-item=${id}]`); await sleep(300); };
-  const OBJECT_ITEMS = 'cut,copy,paste,duplicate,delete,front,forward,backward,back,copyStyle,pasteStyle,copyPng,savePng';
+  const OBJECT_ITEMS = 'cut,copy,paste,duplicate,delete,group,ungroup,front,forward,backward,back,copyStyle,pasteStyle,copyPng,savePng';
   wc.send('menu', 'new'); await sleep(400);
   await js(`window.__konaiDebug.state.copiedStyle = null`);
   // P (red) then Q (black) side by side; Q is on top.
@@ -3458,6 +3458,110 @@ module.exports = async (ctx) => {
     await key('z', ['control', 'shift']); await sleep(200);
     check('ops: redo brings it all back', (await els()).length === 3);
     await key('Escape');
+  }
+
+  // ---- groups: グループ化 from the menu, one click chooses all, double click enters, Escape leaves ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400);
+    await js(`window.__konaiDebug.applyOps([
+      { op: 'create', ref: 'a', element: { type: 'rectangle', x: 500, y: 200, width: 160, height: 80, labels: { center: 'A' } } },
+      { op: 'create', ref: 'b', element: { type: 'rectangle', x: 700, y: 200, width: 160, height: 80 } },
+      { op: 'create', ref: 't', element: { type: 'text', x: 520, y: 320, text: 'note' } },
+      { op: 'create', ref: 'solo', element: { type: 'rectangle', x: 500, y: 420, width: 160, height: 80 } },
+    ])`);
+    await sleep(300);
+    const gs = () => js(`window.__konaiDebug.state.editingGroupId`);
+    const selN = async () => (await js(`window.__konaiDebug.state.selectedIds.size`));
+    const at = async (sx, sy) => { const v = await view(); return [(sx + v.scrollX) * v.zoom, (sy + v.scrollY) * v.zoom]; };
+    const dbl = (p) => js(`document.getElementById('canvas').dispatchEvent(new MouseEvent('dblclick', { clientX: ${p[0]}, clientY: ${p[1]}, bubbles: true }))`);
+    const first = await els();
+    const gIds = { a: first.find((e) => e.labels?.center === 'A').id, b: first.find((e) => e.type === 'rectangle' && e.x === 700).id, t: first.find((e) => e.type === 'text').id, solo: first.find((e) => e.y === 420).id };
+    const byText = async () => { const l = await els(); return { a: l.find((e) => e.id === gIds.a), b: l.find((e) => e.id === gIds.b), t: l.find((e) => e.id === gIds.t), solo: l.find((e) => e.id === gIds.solo) }; };
+    let E = await byText();
+    await js(`window.__konaiDebug.select(${JSON.stringify([E.a.id, E.b.id, E.t.id])})`);
+    await rightClick(...(await at(580, 240)));
+    check('groups: the menu offers グループ化 (and not yet 解除)', (await menuItems()).includes('group') && !(await disabled('group')) && (await disabled('ungroup')));
+    await pick('group');
+    E = await byText();
+    const gid = E.a.groupIds?.[0];
+    check('groups: グループ化 makes one group of the three', !!gid && E.b.groupIds?.[0] === gid && E.t.groupIds?.[0] === gid && !E.solo.groupIds);
+    await key('Escape'); await clickAt(...(await at(1100, 600)));
+    await clickAt(...(await at(530, 330)));
+    check('groups: one click on a member chooses the whole group', (await selN()) === 3);
+    const [tx, ty] = await at(530, 330);
+    await drag([[tx, ty], [tx + 20, ty + 10], [tx + 40, ty + 20]]);
+    E = await byText();
+    check('groups: dragging moves all of it', Math.abs(E.a.x - 500 - 40 / (await view()).zoom) < 2 && Math.abs(E.b.x - 700 - 40 / (await view()).zoom) < 2);
+    const aC = await at(E.a.x + 80, E.a.y + 40);
+    await clickAt(...aC); await dbl(aC); await sleep(300);
+    check('groups: a double click enters the group and chooses one', (await gs()) === gid && (await selN()) === 1 && !(await js(`!!document.getElementById('text-editor') && document.activeElement === document.getElementById('text-editor')`)));
+    const before = (await byText()).b.x, aBefore = (await byText()).a.x;
+    // An unfilled rectangle is taken by its outline: grab its top edge (a quarter along, clear of the handles).
+    const aTop = await at(aBefore + 40, (await byText()).a.y);
+    await drag([aTop, [aTop[0] + 10, aTop[1]], [aTop[0] + 30, aTop[1]]]);
+    E = await byText();
+    check('groups: inside, dragging moves only that one', E.b.x === before && E.a.x > aBefore + 5, JSON.stringify([E.a.x, aBefore, E.b.x, before]));
+    const aC2 = await at(E.a.x + 80, E.a.y + 40);
+    await clickAt(...aC2); await dbl(aC2); await sleep(300);
+    check('groups: inside, a double click edits the shape\'s text as before', await js(`document.activeElement === document.getElementById('text-editor')`));
+    await key('Escape'); await sleep(200);
+    await key('Escape'); await sleep(200);
+    check('groups: Escape leaves the group and the choice is the whole group again', (await gs()) === null && (await selN()) === 3, `${await gs()} ${await selN()}`);
+    E = await byText();
+    const shiftClick = async (p) => {
+      wc.sendInputEvent({ type: 'mouseDown', x: p[0], y: p[1], button: 'left', clickCount: 1, modifiers: ['shift'] });
+      wc.sendInputEvent({ type: 'mouseUp', x: p[0], y: p[1], button: 'left', clickCount: 1, modifiers: ['shift'] });
+      await sleep(200);
+    };
+    const soloTop = await at(E.solo.x + 80, E.solo.y), tP = await at(E.t.x + 5, E.t.y + 5);
+    await clickAt(...soloTop);
+    await shiftClick(tP);
+    const four = await selN();
+    await shiftClick(tP);
+    check('groups: Shift+click on a member adds and takes away the whole group', four === 4 && JSON.stringify(await selIds()) === JSON.stringify([E.solo.id]), `${four} ${JSON.stringify(await selIds())}`);
+    await key('Escape');
+    // A box over half of the group chooses nothing of it.
+    const p1 = await at(480, 180), p2 = await at(680, 300);
+    await drag([p1, [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2], p2]);
+    check('groups: a box over part of a group does not choose it', (await selN()) === 0, String(await selN()));
+    await clickAt(...(await at(E.t.x + 5, E.t.y + 5)));
+    await key('g', ['control', 'shift']); await sleep(200);
+    E = await byText();
+    check('groups: Ctrl+Shift+G takes the group apart', !E.a.groupIds && !E.b.groupIds && !E.t.groupIds && (await selN()) === 3);
+    await key('z', ['control']); await sleep(200);
+    E = await byText();
+    check('groups: one undo puts it back', E.a.groupIds?.[0] === gid);
+    await key('g', ['control', 'shift']); await sleep(200);
+    await js(`window.__konaiDebug.select(${JSON.stringify([E.a.id, E.b.id])})`);
+    await key('g', ['control']); await sleep(200);
+    E = await byText();
+    const g2 = E.a.groupIds?.[0];
+    check('groups: Ctrl+G groups the choice', !!g2 && E.b.groupIds?.[0] === g2 && !E.t.groupIds);
+    await key('d', ['control']); await sleep(300);
+    const dup = (await els()).filter((e) => e.groupIds?.length && e.groupIds[0] !== g2);
+    check('groups: Ctrl+D makes a group of its own', dup.length === 2 && dup[0].groupIds[0] === dup[1].groupIds[0] && (await selN()) === 2);
+    // Inside the copy's group, then undo (the copy goes): out again, nothing left half chosen.
+    await key('Escape');
+    const cC = await at(dup[0].x + 40, dup[0].y + 20);
+    await clickAt(...cC); await dbl(cC); await sleep(300);
+    const inside = await gs();
+    await key('z', ['control']); await sleep(300);
+    check('groups: undo while inside leaves the group that is gone', inside === dup[0].groupIds[0] && (await gs()) === null, `${inside} ${await gs()} ${await selN()}`);
+    // Saved and opened again, the groups are there.
+    const gfile = path.join(profile, 'groups.konai');
+    stub.nextSave = { canceled: false, filePath: gfile };
+    wc.send('menu', 'saveAs');
+    for (let i = 0; i < 100 && !fs.existsSync(gfile); i++) await sleep(50);
+    await sleep(200);
+    const saved = JSON.parse(fs.readFileSync(gfile, 'utf8'));
+    check('groups: saved in the file', saved.elements.filter((e) => e.groupIds?.length).length === 2, JSON.stringify(saved.elements.map((e) => e.groupIds)));
+    // An element in no group still edits its text on a double click.
+    const sC = await at(E.solo.x + 80, E.solo.y + 40);
+    await key('Escape');
+    await clickAt(...sC); await dbl(sC); await sleep(300);
+    check('groups: a shape in no group edits its text on a double click as before', await js(`document.activeElement === document.getElementById('text-editor')`));
+    await key('Escape'); await sleep(200);
   }
 
   // A drawing made by the MCP server (tests/fixtures/mcp/docker.konai, built from its operation list): it opens

@@ -156,3 +156,20 @@ export function drawSelection(
   }
   ctx.restore();
 }
+
+/** Room between an entered group and its dashed frame, in screen pixels. */
+const GROUP_FRAME_PAD = 8;
+
+/** The entered group's frame: a thin dashed box round it, in the accent colour, faint. */
+export function drawGroupFrame(ctx: CanvasRenderingContext2D, view: View, box: Box, dpr: number) {
+  const scale = view.zoom * dpr;
+  const p = GROUP_FRAME_PAD / view.zoom;
+  ctx.save();
+  ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
+  ctx.globalAlpha = 0.6;
+  ctx.strokeStyle = ACCENT;
+  ctx.lineWidth = 1 / view.zoom;
+  ctx.setLineDash([4 / view.zoom, 4 / view.zoom]);
+  ctx.strokeRect(box.x - p, box.y - p, box.width + 2 * p, box.height + 2 * p);
+  ctx.restore();
+}

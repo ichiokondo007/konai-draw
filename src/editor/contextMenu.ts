@@ -9,6 +9,7 @@ import type { MenuEntry, MenuItem } from '../contextMenu.ts';
 import type { DrawElement, Point } from '../core/types.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
+import { selectedUnits } from '../core/groups.ts';
 
 /** True when the clipboard holds shapes of ours or a picture; true as well when it cannot be read. */
 async function canPaste() {
@@ -50,12 +51,16 @@ export function installContextMenu(editor: Editor): void {
     const paste = item('paste', '貼り付け', 'Ctrl+V', pastable, () => editor.pasteAt(at));
     if (!hit && !onSelection) return [paste, item('selectAll', 'すべて選択', 'Ctrl+A', state.elements.length > 0, editor.selectAll)];
     const up = canRaise(state.elements, state.selectedIds), down = canLower(state.elements, state.selectedIds);
+    const units = selectedUnits(state.elements, state.selectedIds, state.editingGroupId);
     return [
       item('cut', '切り取り', 'Ctrl+X', true, cutSelected),
       item('copy', 'コピー', 'Ctrl+C', true, copySelected),
       paste,
       item('duplicate', '複製', 'Ctrl+D', true, editor.duplicateSelected),
       item('delete', '削除', 'Delete', true, editor.deleteSelected),
+      'separator',
+      item('group', 'グループ化', 'Ctrl+G', units.length >= 2, editor.groupSelected),
+      item('ungroup', 'グループ化を解除', 'Ctrl+Shift+G', units.some((u) => u.kind === 'group'), editor.ungroupSelected),
       'separator',
       item('front', '最前面へ', 'Ctrl+Shift+↑', up, () => editor.reorder('front')),
       item('forward', 'ひとつ前へ', 'Ctrl+↑', up, () => editor.reorder('forward')),

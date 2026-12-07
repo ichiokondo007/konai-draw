@@ -14,7 +14,7 @@ import type { ImageSource } from './imageStore.ts';
 import { ACCENT, cache, roundedRectPath } from './render/shared.ts';
 import { drawBlur, drawBlurOutlines, forgetBlurScratch } from './render/blur.ts';
 import { drawLineLabel, drawNote, drawShapeLabels, drawText, fontFor } from './render/text.ts';
-import { drawBindTarget, drawSelection } from './render/overlay.ts';
+import { drawBindTarget, drawGroupFrame, drawSelection } from './render/overlay.ts';
 import type { EndHandle, SelectionFrame } from './render/overlay.ts';
 
 export { ACCENT, fontFor, forgetBlurScratch };
@@ -35,6 +35,8 @@ export interface SceneOptions {
   bindTarget?: DrawElement | null;
   /** The rubber band, in scene coordinates. */
   selectionBox?: Box | null;
+  /** The box round the entered group: a light dashed frame, so it is plain the group is open. */
+  groupFrame?: Box | null;
   dpr?: number;
   /** An element hidden while its text is edited. */
   skipId?: string | null;
@@ -430,6 +432,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   const selectedIds = new Set((opts.selected ?? []).map((el) => el.id));
   drawBlurOutlines(ctx, view, elements, opts.blurOutlines ?? false, selectedIds, dpr);
   if (opts.bindTarget) drawBindTarget(ctx, view, opts.bindTarget, dpr);
+  if (opts.groupFrame) drawGroupFrame(ctx, view, opts.groupFrame, dpr);
   if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, opts.endHandles, opts.shapeHandles, dpr, opts.waypoints);
 
   if (opts.selectionBox) {
