@@ -1,0 +1,84 @@
+// Checks the MCP server end to end over stdio, as Claude Code would talk to it: node out/mcp.cjs, and
+// konai-draw --mcp (the repository's electron). Build first (npm run build). Prints ok / FAIL lines.
+import { spawn } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+
+const ROOT = new URL('..', import.meta.url).pathname;
+const failures = [];
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+  if (!ok) failures.push(name);
+};
+
+/** A JSON-RPC session with a server process: send a request, wait for its answer. */
+function session(cmd, args, cwd, env) {
+  const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
+  let buf = '', stderr = '', next = 1;
+  const waiting = new Map();
+  child.stdout.on('data', (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (!line) continue;
+      let msg;
+      try { msg = JSON.parse(line); } catch { stderr += `[not JSON on stdout] ${line}\n`; continue; }
+      waiting.get(msg.id)?.(msg);
+      waiting.delete(msg.id);
+    }
+  });
+  child.stderr.on('data', (d) => { stderr += d; });
+  const request = (method, params, timeout = 60000) => new Promise((resolve) => {
+    const id = next++;
+    const timer = setTimeout(() => { waiting.delete(id); resolve({ error: { message: `no answer to ${method} in ${timeout} ms` } }); }, timeout);
+    waiting.set(id, (m) => { clearTimeout(timer); resolve(m); });
+    child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
+  });
+  const notify = (method, params) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
+  const call = async (name, args, timeout) => (await request('tools/call', { name, arguments: args }, timeout)).result;
+  return { request, notify, call, close: () => child.kill(), stderr: () => stderr };
+}
+
+async function run(label, cmd, args, { full = true } = {}) {
+  const work = mkdtempSync(join(tmpdir(), 'konai-mcp-check-'));
+  // A throwaway user data folder with no library: the owner's settings are never read.
+  const s = session(cmd, args, work, { KONAI_USER_DATA: join(work, '.userdata') });
+  try {
+    const init = await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mcp-check', version: '1' } });
+    check(`${label}: initialize`, init.result?.serverInfo?.name === 'konai-draw', JSON.stringify(init.error ?? '') + s.stderr().slice(0, 300));
+    s.notify('notifications/initialized', {});
+    const list = await s.request('tools/list', {});
+    const names = (list.result?.tools ?? []).map((t) => t.name).sort();
+    check(`${label}: tools/list has the five tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'list_icons', 'render', 'undo']), JSON.stringify(names));
+    if (!full) return;
+    const applied = await s.call('apply_ops', { file: 'check.konai', ops: [
+      { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'API' }, style: { preset: 'card', color: 'skyBlue' } } },
+      { op: 'create', ref: 'b', element: { type: 'ellipse', x: 400, y: 0, labels: { center: 'DB' } } },
+      { op: 'connect', from: 'a', to: 'b', fromSide: 'right', toSide: 'left', label: 'SQL' },
+    ] });
+    const data = applied && !applied.isError ? JSON.parse(applied.content[0].text) : null;
+    check(`${label}: apply_ops makes the drawing`, !!data && data.ids.length === 3 && data.warnings.length === 0, JSON.stringify(applied));
+    const described = await s.call('describe', { file: 'check.konai' });
+    const scene = described && !described.isError ? JSON.parse(described.content[0].text) : null;
+    check(`${label}: describe reads it back`, !!scene && scene.elements.length === 3 && scene.revision === data?.revision, JSON.stringify(described).slice(0, 300));
+    const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
+    check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
+    const rendered = await s.call('render', { file: 'check.konai' }, 60000);
+    const img = rendered?.content?.find((c) => c.type === 'image');
+    const png = img ? Buffer.from(img.data, 'base64') : null;
+    check(`${label}: render returns a PNG`, !!png && png.length > 1000 && png.subarray(1, 4).toString() === 'PNG', JSON.stringify(rendered).slice(0, 300));
+    if (png && process.env.KONAI_SHOT) writeFileSync(process.env.KONAI_SHOT, png);
+  } finally {
+    s.close();
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
+const electron = createRequire(import.meta.url)('electron');
+await run('node out/mcp.cjs', process.execPath, [join(ROOT, 'out', 'mcp.cjs')]);
+await run('electron --mcp', electron, [ROOT, '--mcp']);
+process.exit(failures.length ? 1 : 0);

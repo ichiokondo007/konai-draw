@@ -352,7 +352,20 @@ ipcMain.on('set-title', (_e, text: unknown) => {
   if (win && !win.isDestroyed() && typeof text === 'string') win.setTitle(text.slice(0, 200));
 });
 
+/**
+ * konai-draw --mcp: the MCP server on stdio for Claude Code and other MCP clients (src/mcp/, bundled as
+ * out/mcp.cjs), with no window; it ends when its client closes stdin. Settings are read from this app's user
+ * data folder (the library's folder), never written.
+ */
+const MCP_MODE = process.argv.includes('--mcp');
+if (MCP_MODE) {
+  process.env.KONAI_USER_DATA ??= app.getPath('userData');
+  process.stdin.on('end', () => app.quit());
+  require(path.join(__dirname, 'mcp.cjs'));
+}
+
 app.whenReady().then(() => {
+  if (MCP_MODE) return;
   if (process.platform === 'darwin') app.dock?.setIcon(APP_ICON);
   Menu.setApplicationMenu(buildMenu());
   createWindow();
