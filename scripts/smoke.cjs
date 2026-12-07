@@ -3710,6 +3710,41 @@ app.whenReady().then(async () => {
     await key('Escape');
   }
 
+  // The operations entry point: shapes, labels and a connection in one call are one undo step; a bad list
+  // changes nothing; a stale revision is refused; the scene reads back for an agent.
+  {
+    msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    const ops = [
+      { op: 'create', ref: 'api', element: { type: 'rectangle', x: 500, y: 200, width: 180, height: 80, labels: { center: 'API Server' }, style: { backgroundColor: '#b3e3fc', fillStyle: 'solid' } } },
+      { op: 'create', ref: 'db', element: { type: 'ellipse', x: 800, y: 400, width: 140, height: 100, labels: { center: 'MySQL' } } },
+      { op: 'connect', from: 'api', to: 'db', kind: 'arrow', route: 'elbow', label: 'SQL' },
+    ];
+    const rev0 = await js(`window.__konaiDebug.describeScene().revision`);
+    const r = await js(`window.__konaiDebug.applyOps(${JSON.stringify(ops)})`);
+    const after = await els();
+    const scene = await js(`window.__konaiDebug.describeScene()`);
+    check('ops: two shapes with texts and an elbow arrow between them in one call', r.ok && after.length === 3 && after[2].type === 'arrow' && after[2].startBinding?.elementId === r.refs.api && after[0].labels?.center === 'API Server' && scene.revision === rev0 + 1 && scene.elements[2].from === r.refs.api, JSON.stringify(r.ok ? r.refs : r));
+    {
+      const img = await wc.capturePage(); await sleep(100);
+      const m = { w: img.getSize().width, b: img.toBitmap() };
+      const px = (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
+      const blue = px(520, 215);
+      check('ops: they are drawn (the solid pale blue box)', blue[2] > 220 && blue[0] < 200, JSON.stringify(blue));
+    }
+    const bad = await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 10, height: 10 } }, { op: 'move', ids: ['nobody'], dx: 1, dy: 1 }])`);
+    check('ops: a list with a bad operation changes nothing and says which and why', !bad.ok && bad.index === 1 && /nobody/.test(bad.error) && (await els()).length === 3, JSON.stringify(bad));
+    const stale = await js(`window.__konaiDebug.applyOps([{ op: 'delete', ids: [${JSON.stringify(r.refs.db)}] }], { expectedRevision: ${rev0} })`);
+    check('ops: a list made from an older look of the drawing is refused', !stale.ok && /revision/.test(stale.error) && (await els()).length === 3, JSON.stringify(stale));
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(200);
+    check('ops: one undo takes the whole call back', (await els()).length === 0);
+    await key('z', ['control', 'shift']); await sleep(200);
+    check('ops: redo brings it all back', (await els()).length === 3);
+    await key('Escape');
+  }
+
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
   {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');

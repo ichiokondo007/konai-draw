@@ -27,6 +27,8 @@ export function installFiles(editor: Editor): void {
     state.filePath = filePath;
     state.dirty = false;
     history.reset(state.elements);
+    // Another drawing: an agent's look at the one before is out of date.
+    state.revision++;
     // Boxes in older files were measured in another font.
     editor.refitText(state.elements);
     editor.afterChange();

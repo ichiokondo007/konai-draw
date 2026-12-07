@@ -1,13 +1,14 @@
-// The operations entry point: one list of operations (create, update, move, delete, connect, label, reorder),
+// The operations entry point: one list of operations (create, update, move, delete, duplicate, connect, label,
+// reorder),
 // from a person's command, an AI agent or a feature, checked and applied all or nothing. The editor records a
 // successful list as one undo step (editor.applyOps). Operations arrive as plain data (an agent's JSON), so
 // every field is checked here; at the end every element made or changed must read back from a file unchanged.
 // Pure, no DOM: measuring is passed in.
 import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
-import { isBindable, isLinear, unbindMissing, updateBoundArrows } from './bindings.ts';
+import { isBindable, isLinear, remapBindings, unbindMissing, updateBoundArrows } from './bindings.ts';
 import { applyStyleTo } from './clipboard.ts';
-import { STYLE_SECTIONS, createElement, measureText } from './elements.ts';
+import { STYLE_SECTIONS, createElement, measureText, randomId, randomSeed } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
 import { isFontId } from './fonts.ts';
 import { move } from './hit.ts';
@@ -17,7 +18,7 @@ import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts
 import { centerOf } from './rotate.ts';
 import { parse, serialize } from './scene.ts';
 import type { DrawElement, ElementStyle, LinearElement, Point } from './types.ts';
-import { createNote, fitNote } from './wrap.ts';
+import { createNote, datedNow, fitNote } from './wrap.ts';
 
 /** At most this many operations in one list. */
 export const MAX_OPS = 500;
@@ -267,6 +268,18 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           named(op.ref, el.id);
           break;
         }
+        case 'duplicate': {
+          // Copies offset by dx, dy: connected to each other as the originals were; an end connected to a shape
+          // not copied comes loose; a copied note is dated now.
+          const which = resolveAll(op.ids, 'ids');
+          const dx = op.dx === undefined ? 10 : num(op.dx, 'dx'), dy = op.dy === undefined ? 10 : num(op.dy, 'dy');
+          const originals = els.filter((el) => which.has(el.id));
+          const idMap = new Map(originals.map((el) => [el.id, randomId(ctx.rng)]));
+          const copies = remapBindings(originals.map((el) => datedNow({ ...move(el, dx, dy), id: idMap.get(el.id) ?? randomId(ctx.rng), seed: randomSeed(ctx.rng) }, ctx.now)), idMap);
+          els.push(...copies);
+          ids.push(...copies.map((el) => el.id));
+          break;
+        }
         case 'label': {
           const id = resolve(op.id, 'id');
           els = els.map((el) => (el.id === id ? setLabel(el, op.slot, op.text) : el));
@@ -281,7 +294,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, connect, label or reorder, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, label or reorder, not ${String(op.op)}`);
       }
     } catch (e) {
       if (e instanceof OpError) return { ok: false, error: e.message, index };

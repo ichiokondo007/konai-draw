@@ -108,3 +108,19 @@ test('the scene as an agent reads it: ids, kinds, places, texts and connections'
   assert.equal(k.to, r.refs.b);
   assert.equal(k.label, 'HTTP');
 });
+
+test('duplicate: copies offset, connected to each other, a lone end loose; new ids returned', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 300, y: 0, width: 100, height: 60 } },
+    { op: 'connect', ref: 'k', from: 'a', to: 'b' },
+  ], ctx()));
+  if (!r.ok) return;
+  const d = ok(applyOps(r.elements, [{ op: 'duplicate', ids: [r.refs.a, r.refs.k], dx: 10, dy: 10 }], ctx()));
+  if (!d.ok) return;
+  assert.equal(d.elements.length, 5);
+  assert.equal(d.ids.length, 2);
+  const [a2, k2] = d.ids.map((id) => d.elements.find((e) => e.id === id));
+  assert.ok(a2 && a2.x === 10 && a2.y === 10);
+  assert.ok(k2 && k2.type === 'arrow' && k2.startBinding?.elementId === a2.id && k2.endBinding === null);
+});

@@ -12,6 +12,7 @@ import { readFreeshapeStyle } from './core/freeshapeForm.ts';
 import { readBraceStyle } from './core/brace.ts';
 import { readLineStyle } from './core/route.ts';
 import { readPalettePrefs } from './core/palette.ts';
+import { describeScene } from './core/ops.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
 import { serialize, parse } from './core/scene.ts';
@@ -157,6 +158,9 @@ interface KonaiDebug {
   select: (ids: Iterable<string>) => void;
   /** Drop the blur's scratch canvases, so the next blur makes new ones. */
   forgetBlurScratch: () => void;
+  /** The operations entry point and the scene as an agent reads it (for the tests and the coming MCP bridge). */
+  applyOps: (ops: unknown, opts?: { expectedRevision?: number }) => unknown;
+  describeScene: () => unknown;
 }
 
 declare global {
@@ -198,4 +202,6 @@ window.__konaiDebug = {
   bindCandidate: editor.bindCandidate,
   select: (ids) => { editor.select(ids); editor.updateUi(); editor.requestDraw(); },
   forgetBlurScratch,
+  applyOps: (ops, opts) => editor.applyOps(ops, opts),
+  describeScene: () => describeScene(state.elements, state.revision),
 };

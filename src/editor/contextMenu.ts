@@ -1,7 +1,7 @@
 // The right-click menu's items and wiring (the menu itself is src/contextMenu.ts).
 import { isImageMime } from '../core/images.ts';
 import { topElementAt } from '../core/hit.ts';
-import { bringToFront, sendToBack, bringForward, sendBackward, canRaise, canLower } from '../core/order.ts';
+import { canRaise, canLower } from '../core/order.ts';
 import { readClipboard } from '../core/clipboard.ts';
 import { selectionFrame, insideFrame } from '../core/rotate.ts';
 import { createContextMenu } from '../contextMenu.ts';
@@ -57,10 +57,10 @@ export function installContextMenu(editor: Editor): void {
       item('duplicate', '複製', 'Ctrl+D', true, editor.duplicateSelected),
       item('delete', '削除', 'Delete', true, editor.deleteSelected),
       'separator',
-      item('front', '最前面へ', 'Ctrl+Shift+↑', up, () => editor.reorder(bringToFront)),
-      item('forward', 'ひとつ前へ', 'Ctrl+↑', up, () => editor.reorder(bringForward)),
-      item('backward', 'ひとつ後ろへ', 'Ctrl+↓', down, () => editor.reorder(sendBackward)),
-      item('back', '最背面へ', 'Ctrl+Shift+↓', down, () => editor.reorder(sendToBack)),
+      item('front', '最前面へ', 'Ctrl+Shift+↑', up, () => editor.reorder('front')),
+      item('forward', 'ひとつ前へ', 'Ctrl+↑', up, () => editor.reorder('forward')),
+      item('backward', 'ひとつ後ろへ', 'Ctrl+↓', down, () => editor.reorder('backward')),
+      item('back', '最背面へ', 'Ctrl+Shift+↓', down, () => editor.reorder('back')),
       'separator',
       item('copyStyle', 'スタイルをコピー', 'Ctrl+Alt+C', true, () => editor.copyStyle(hit)),
       item('pasteStyle', 'スタイルを貼り付け', 'Ctrl+Alt+V', !!state.copiedStyle, editor.pasteStyle),
