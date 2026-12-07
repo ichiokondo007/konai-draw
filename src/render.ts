@@ -1,34 +1,24 @@
 // Canvas rendering with rough.js. Needs a 2D context; no application state.
 import { freeshapePath } from './core/freeshapeForm.ts';
-import { bounds, LINE_HEIGHT } from './core/elements.ts';
-import { handlePositions, ROTATION_GAP } from './core/hit.ts';
-import { centerOf, frameBox, normalizeAngle, rotatePoint } from './core/rotate.ts';
-import { cssFont, DEFAULT_FONT } from './core/fonts.ts';
+import { centerOf, normalizeAngle } from './core/rotate.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
-import type { BlockArrowElement, BlurElement, Box, BraceElement, DrawElement, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, TextElement, View } from './core/types.ts';
-import { blurAmount } from './core/blur.ts';
+import type { BlockArrowElement, Box, BraceElement, DrawElement, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, Point, ShapeElement, View } from './core/types.ts';
 import { canHoldFills, fromRatio } from './core/fill.ts';
 import type { FillOwner } from './core/fill.ts';
 import { blockArrowPoints } from './core/blockArrow.ts';
 import { bracePath } from './core/brace.ts';
 import { linePath } from './core/route.ts';
-import { DEFAULT_LABEL_SIZE, LABEL_POSITIONS, canHoldLabels, labelColor, lineLabelLayout, shapeLabelLayout } from './core/labels.ts';
-import type { LabelLayout, LabeledElement } from './core/labels.ts';
-import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from './core/wrap.ts';
+import { canHoldLabels } from './core/labels.ts';
 import type { ImageSource } from './imageStore.ts';
+import { ACCENT, cache, roundedRectPath } from './render/shared.ts';
+import { drawBlur, drawBlurOutlines, forgetBlurScratch } from './render/blur.ts';
+import { drawLineLabel, drawNote, drawShapeLabels, drawText, fontFor } from './render/text.ts';
+import { drawBindTarget, drawSelection } from './render/overlay.ts';
+import type { EndHandle, SelectionFrame } from './render/overlay.ts';
 
-/** The frame drawn round the selection: a box turned by `angle` round its centre. */
-export interface SelectionFrame {
-  box: Box;
-  angle: number;
-}
-
-/** One end dot of the lone selected line or arrow, in scene coordinates; `bound` when it is connected. */
-export interface EndHandle {
-  point: Point;
-  bound: boolean;
-}
+export { ACCENT, fontFor, forgetBlurScratch };
+export type { EndHandle, SelectionFrame };
 
 /** What drawScene draws besides the elements. */
 export interface SceneOptions {
@@ -63,20 +53,12 @@ export interface SceneOptions {
 
 type Segment = [number, number, number, number];
 
-export const ACCENT = '#0f766e';
-
-/** Drawables are cached per element object. Elements are replaced, never mutated. */
-const cache = new WeakMap<DrawElement, Drawable[]>();
-/** The same for the outline-only shapes of the fill tool's picture. */
+/** The outline-only shapes of the fill tool's picture, cached like the drawables (render/shared.ts). */
 const plainCache = new WeakMap<DrawElement, Drawable[]>();
 /** A freeshape's smooth outline in scene coordinates, cached like the drawables. */
 const outlineCache = new WeakMap<DrawElement, Path2D>();
 /** Each fill of an owner as a path in the owner's unturned scene coordinates, cached like the drawables. */
 const fillCache = new WeakMap<DrawElement, { color: string; path: Path2D }[]>();
-
-export function fontFor(fontSize: number, fontId: string = DEFAULT_FONT): string {
-  return cssFont(fontSize, fontId);
-}
 
 function roughOptions(el: DrawElement): Options {
   const opts: Options = {
@@ -106,11 +88,6 @@ function probeOptions(el: DrawElement): Options {
 }
 const PROBE_EDGE = '#1e1e1e';
 
-function roundedRectPath(x: number, y: number, w: number, h: number, r: number = Math.min(32, Math.min(w, h) * 0.25)): string {
-  return `M ${x + r} ${y} L ${x + w - r} ${y} Q ${x + w} ${y} ${x + w} ${y + r} L ${x + w} ${y + h - r} `
-    + `Q ${x + w} ${y + h} ${x + w - r} ${y + h} L ${x + r} ${y + h} Q ${x} ${y + h} ${x} ${y + h - r} `
-    + `L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} Z`;
-}
 
 /**
  * The two strokes of an arrowhead at one end: along that end's last section (a curve's last step is its
@@ -308,88 +285,6 @@ function drawHighlight(ctx: CanvasRenderingContext2D, el: HighlightElement) {
   ctx.restore();
 }
 
-function drawText(ctx: CanvasRenderingContext2D, el: TextElement) {
-  ctx.save();
-  ctx.font = fontFor(el.fontSize, el.fontFamily);
-  ctx.fillStyle = el.strokeColor;
-  ctx.textBaseline = 'middle';
-  ctx.textAlign = 'left';
-  const lineHeight = el.fontSize * LINE_HEIGHT;
-  el.text.split('\n').forEach((line, i) => {
-    ctx.fillText(line, el.x, el.y + i * lineHeight + lineHeight / 2);
-  });
-  ctx.restore();
-}
-
-/** A note's corner radius when its corners are round: smaller than a rectangle's, like paper. */
-const noteRadius = (w: number, h: number) => Math.min(10, Math.min(w, h) * 0.2);
-/** The paper's edge, a little darker than any paper, so a note shows on a background of its own colour. */
-const NOTE_EDGE = 'rgba(0, 0, 0, 0.2)';
-/** The shadow under a note, in scene units: how far down it falls and how soft it is. */
-const NOTE_SHADOW = { offsetY: 3, blur: 8, color: 'rgba(0, 0, 0, 0.22)' };
-
-/** The rough paper: filled solid in the paper colour, with the note's roughness and corners. */
-function noteDrawables(rc: RoughCanvas, el: NoteElement): Drawable[] {
-  const g = rc.generator;
-  const o: Options = {
-    seed: el.seed, roughness: el.roughness, stroke: NOTE_EDGE, strokeWidth: 1, fill: el.backgroundColor, fillStyle: 'solid', preserveVertices: true,
-  };
-  const { x, y, width: w, height: h } = el;
-  return [el.rounded ? g.path(roundedRectPath(x, y, w, h, noteRadius(w, h)), o) : g.rectangle(x, y, w, h, o)];
-}
-
-/** A note: a soft shadow, the rough paper, the wrapped text (unless `hideText`) and the day it was made, bottom right. */
-function drawNote(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: NoteElement, hideText: boolean) {
-  const { x, y, width: w, height: h } = el;
-  if (w < 1 || h < 1) return;
-  ctx.save();
-  // The shadow is cast by a plain shape just inside the paper. Canvas shadows are in device pixels,
-  // whatever the transform, so they are scaled by it to look the same at any zoom and in the export.
-  const m = ctx.getTransform();
-  const k = Math.hypot(m.a, m.b);
-  ctx.shadowColor = NOTE_SHADOW.color;
-  ctx.shadowBlur = NOTE_SHADOW.blur * k;
-  ctx.shadowOffsetY = NOTE_SHADOW.offsetY * k;
-  ctx.fillStyle = el.backgroundColor;
-  ctx.beginPath();
-  if (el.rounded) ctx.roundRect(x + 2, y + 2, w - 4, h - 4, noteRadius(w, h));
-  else ctx.rect(x + 2, y + 2, w - 4, h - 4);
-  ctx.fill();
-  ctx.restore();
-
-  let drawables = cache.get(el);
-  if (!drawables) {
-    drawables = noteDrawables(rc, el);
-    cache.set(el, drawables);
-  }
-  for (const d of drawables) rc.draw(d);
-
-  ctx.save();
-  ctx.fillStyle = el.strokeColor;
-  ctx.textBaseline = 'middle';
-  if (!hideText) {
-    ctx.textAlign = 'left';
-    const lineHeight = el.fontSize * LINE_HEIGHT;
-    const measure = (line: string, fontSize: number, fontId: string) => {
-      ctx.font = fontFor(fontSize, fontId);
-      return ctx.measureText(line).width;
-    };
-    const lines = noteLines(el, measure);
-    ctx.font = fontFor(el.fontSize, el.fontFamily);
-    lines.forEach((line, i) => {
-      ctx.fillText(line, x + NOTE_PADDING, y + NOTE_PADDING + i * lineHeight + lineHeight / 2);
-    });
-  }
-  const date = noteDate(el.createdAt);
-  if (date) {
-    ctx.globalAlpha *= 0.55;
-    ctx.font = fontFor(NOTE_DATE_SIZE, el.fontFamily);
-    ctx.textAlign = 'right';
-    ctx.fillText(date, x + w - NOTE_PADDING, y + h - NOTE_PADDING - NOTE_DATE_LINE / 2);
-  }
-  ctx.restore();
-}
-
 /** How far (scene units) a fill's outline is rounded at a corner between two long sides. */
 const FILL_ROUNDING = 2;
 
@@ -462,180 +357,6 @@ function drawImage(ctx: CanvasRenderingContext2D, el: ImageElement, images: Imag
   ctx.fillText('画像が見つかりません', el.x + el.width / 2, el.y + el.height / 2, el.width);
 }
 
-/** An integer box of device pixels, [left, top) to [right, bottom). */
-type PixelBox = { x0: number; y0: number; x1: number; y1: number };
-
-/** Scratch canvases for blurs, made once and reused (resizing one clears it). */
-const scratch: Partial<Record<'source' | 'result' | 'cells', OffscreenCanvasRenderingContext2D>> = {};
-
-/** Drop the scratch canvases, so the next blur makes new ones (the smoke test uses it to make that fail). */
-export function forgetBlurScratch(): void {
-  delete scratch.source;
-  delete scratch.result;
-  delete scratch.cells;
-}
-
-/** A cleared scratch canvas of the given size, or null when the page cannot make one. */
-function scratchContext(name: 'source' | 'result' | 'cells', width: number, height: number): OffscreenCanvasRenderingContext2D | null {
-  let c = scratch[name];
-  if (!c) {
-    const made = new OffscreenCanvas(width, height).getContext('2d');
-    if (!made) return null;
-    scratch[name] = c = made;
-  }
-  if (c.canvas.width !== width || c.canvas.height !== height) {
-    c.canvas.width = width;
-    c.canvas.height = height;
-  } else {
-    c.setTransform(1, 0, 0, 1, 0, 0);
-    c.clearRect(0, 0, width, height);
-  }
-  c.filter = 'none';
-  c.imageSmoothingEnabled = true;
-  c.imageSmoothingQuality = 'high';
-  return c;
-}
-
-/**
- * The pixels of `area` on `canvas`, on a scratch canvas of the area's size. Where the area runs off the
- * canvas, the nearest edge pixels are repeated, so what is blurred there is never transparent.
- * Null when the area and the canvas do not meet.
- */
-function copyPixels(canvas: HTMLCanvasElement, area: PixelBox): OffscreenCanvasRenderingContext2D | null {
-  const w = area.x1 - area.x0, h = area.y1 - area.y0;
-  const x0 = Math.max(area.x0, 0), y0 = Math.max(area.y0, 0), x1 = Math.min(area.x1, canvas.width), y1 = Math.min(area.y1, canvas.height);
-  if (x1 <= x0 || y1 <= y0) return null;
-  const c = scratchContext('source', w, h);
-  if (!c) return null;
-  c.imageSmoothingEnabled = false;
-  const left = x0 - area.x0, top = y0 - area.y0, right = area.x1 - x1, bottom = area.y1 - y1, cw = x1 - x0, ch = y1 - y0;
-  c.drawImage(canvas, x0, y0, cw, ch, left, top, cw, ch);
-  // Edge pixels stretched outwards: the sides first, then the top and bottom rows across the whole width.
-  if (left) c.drawImage(c.canvas, left, top, 1, ch, 0, top, left, ch);
-  if (right) c.drawImage(c.canvas, left + cw - 1, top, 1, ch, left + cw, top, right, ch);
-  if (top) c.drawImage(c.canvas, 0, top, w, 1, 0, 0, w, top);
-  if (bottom) c.drawImage(c.canvas, 0, top + ch - 1, w, 1, 0, top + ch, w, bottom);
-  return c;
-}
-
-/** What a blur that cannot be made shows instead: flat, opaque mid grey, never the original. */
-const BLUR_FAILED_FILL = '#808080';
-
-/**
- * The blurred (or mosaic) pixels for a blur whose box covers `seen` (device pixels; its corner at minX, minY),
- * and where to put them on the canvas. Null when they cannot be made (no scratch canvas, no filter).
- */
-function blurredPixels(canvas: HTMLCanvasElement, el: BlurElement, minX: number, minY: number, seen: PixelBox, amount: number): { result: CanvasImageSource; at: Box } | null {
-  if (el.mode === 'mosaic') {
-    // Whole cells, counted from the box's own corner so they stay put while the view scrolls.
-    const cell = Math.max(1, amount);
-    const i0 = Math.floor((seen.x0 - minX) / cell), i1 = Math.ceil((seen.x1 - minX) / cell);
-    const j0 = Math.floor((seen.y0 - minY) / cell), j1 = Math.ceil((seen.y1 - minY) / cell);
-    const at = { x: minX + i0 * cell, y: minY + j0 * cell, width: (i1 - i0) * cell, height: (j1 - j0) * cell };
-    const area: PixelBox = { x0: Math.floor(at.x), y0: Math.floor(at.y), x1: Math.ceil(at.x + at.width), y1: Math.ceil(at.y + at.height) };
-    const source = copyPixels(canvas, area);
-    const cells = source && scratchContext('cells', i1 - i0, j1 - j0);
-    if (!source || !cells) return null;
-    // One pixel per cell: the cell's colours mixed.
-    cells.drawImage(source.canvas, at.x - area.x0, at.y - area.y0, at.width, at.height, 0, 0, i1 - i0, j1 - j0);
-    return { result: cells.canvas, at };
-  }
-  // A blur reaches about twice its radius; capped so a huge zoom cannot ask for a huge canvas.
-  const reach = Math.min(Math.ceil(amount * 2), Math.max(canvas.width, canvas.height));
-  const area: PixelBox = { x0: seen.x0 - reach, y0: seen.y0 - reach, x1: seen.x1 + reach, y1: seen.y1 + reach };
-  const source = copyPixels(canvas, area);
-  const out = source && scratchContext('result', area.x1 - area.x0, area.y1 - area.y0);
-  if (!source || !out) return null;
-  out.filter = `blur(${amount}px)`;
-  // A page that cannot apply the filter leaves it at none: the copy would come back sharp.
-  if (out.filter === 'none') return null;
-  // The sharp copy first, so the blurred one, fainter at its very edge, never lets anything through.
-  out.filter = 'none';
-  out.drawImage(source.canvas, 0, 0);
-  out.filter = `blur(${amount}px)`;
-  out.drawImage(source.canvas, 0, 0);
-  out.filter = 'none';
-  return { result: out.canvas, at: { x: area.x0, y: area.y0, width: area.x1 - area.x0, height: area.y1 - area.y0 } };
-}
-
-/**
- * A blur: what has been drawn so far (everything under it) inside its box, blurred or turned to a mosaic.
- * The current transform (view, export scale, device pixels and the blur's own turn) says where the box
- * is in the canvas's pixels and how many pixels a scene unit is, so the screen and an export look alike
- * at any zoom. Pixels are read from a little beyond the box, so its edges blur from what is really there,
- * and the result is put back only inside the (turned) box. Nothing is done off the canvas.
- * It fails closed: when the blurred pixels cannot be made or put back, the box is filled with flat grey.
- */
-function drawBlur(ctx: CanvasRenderingContext2D, el: BlurElement) {
-  const { x, y, width: w, height: h } = el;
-  if (!(w > 0) || !(h > 0)) return;
-  const canvas = ctx.canvas;
-  const m = ctx.getTransform();
-  const scale = Math.hypot(m.a, m.b);
-  if (!(scale > 0)) return;
-  // The turned box in device pixels.
-  const corners = [m.transformPoint({ x, y }), m.transformPoint({ x: x + w, y }), m.transformPoint({ x: x + w, y: y + h }), m.transformPoint({ x, y: y + h })];
-  const minX = Math.min(...corners.map((p) => p.x)), maxX = Math.max(...corners.map((p) => p.x));
-  const minY = Math.min(...corners.map((p) => p.y)), maxY = Math.max(...corners.map((p) => p.y));
-  // The part of it on the canvas.
-  const seen: PixelBox = {
-    x0: Math.max(0, Math.floor(minX)), y0: Math.max(0, Math.floor(minY)),
-    x1: Math.min(canvas.width, Math.ceil(maxX)), y1: Math.min(canvas.height, Math.ceil(maxY)),
-  };
-  if (seen.x1 <= seen.x0 || seen.y1 <= seen.y0) return;
-  let made: { result: CanvasImageSource; at: Box } | null = null;
-  try {
-    made = blurredPixels(canvas, el, minX, minY, seen, blurAmount(el) * scale);
-  } catch {
-    // Filled below, like any other failure.
-  }
-  ctx.save();
-  // The box is laid out in the current (turned) transform; the clip stays once the transform is reset.
-  ctx.beginPath();
-  ctx.rect(x, y, w, h);
-  ctx.clip();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.globalAlpha = 1;
-  ctx.globalCompositeOperation = 'source-over';
-  ctx.filter = 'none';
-  let shown = false;
-  if (made) {
-    // A mosaic is blown up without smoothing, so each cell is one flat colour.
-    ctx.imageSmoothingEnabled = el.mode !== 'mosaic';
-    try {
-      ctx.drawImage(made.result, made.at.x, made.at.y, made.at.width, made.at.height);
-      shown = true;
-    } catch {
-      // Filled below.
-    }
-  }
-  if (!shown) {
-    ctx.fillStyle = BLUR_FAILED_FILL;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-  }
-  ctx.restore();
-}
-
-/** Screen pixels of the dashes round a blur. */
-const BLUR_DASH = [6, 4];
-
-/** The dashed outlines of the blurs: all of them, or only the selected ones. Never in an export. */
-function drawBlurOutlines(ctx: CanvasRenderingContext2D, view: View, elements: readonly DrawElement[], all: boolean, selected: ReadonlySet<string>, dpr: number) {
-  const scale = view.zoom * dpr;
-  const toPx = (x: number, y: number): Point => [(x + view.scrollX) * scale, (y + view.scrollY) * scale];
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.strokeStyle = ACCENT;
-  ctx.lineWidth = dpr;
-  ctx.setLineDash(BLUR_DASH.map((d) => d * dpr));
-  for (const el of elements) {
-    if (el.type !== 'blur' || !(all || selected.has(el.id))) continue;
-    framePath(ctx, bounds(el), normalizeAngle(el.angle), 0, scale, toPx);
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
 /**
  * `images` resolves an image element's fileId: { get(fileId) → HTMLImageElement | 'loading' | 'missing' }.
  * `hideText`: a note is drawn without its text (it is being typed). `plain`: as for the fill tool's picture
@@ -684,192 +405,6 @@ export function drawElement(
   ctx.restore();
   // A line's label stays level, at the line's middle as drawn (its angle is in where that is).
   if (!plain && (el.type === 'line' || el.type === 'arrow') && el.label) drawLineLabel(ctx, el, background);
-}
-
-/** Measuring text in a font on this context (its font is changed and not put back). */
-const measureOn = (ctx: CanvasRenderingContext2D) => (text: string, size: number, font: string): number => {
-  ctx.font = fontFor(size, font);
-  return ctx.measureText(text).width;
-};
-
-/** A laid-out label's lines, in the colour given, from the top of the first. */
-function fillLabel(ctx: CanvasRenderingContext2D, l: LabelLayout, color: string) {
-  ctx.font = fontFor(l.fontSize, l.fontFamily);
-  ctx.fillStyle = color;
-  ctx.textAlign = l.align;
-  ctx.textBaseline = 'middle';
-  l.lines.forEach((line, i) => ctx.fillText(line, l.x, l.y + i * l.lineHeight + l.lineHeight / 2));
-}
-
-/** Each text of a shape at its position, in the shape's line colour (see labels.ts). */
-function drawShapeLabels(ctx: CanvasRenderingContext2D, el: LabeledElement) {
-  const labels = el.labels;
-  if (!labels) return;
-  const box = bounds(el);
-  const color = labelColor(el);
-  const measure = measureOn(ctx);
-  ctx.save();
-  for (const pos of LABEL_POSITIONS) {
-    const text = labels[pos];
-    if (!text) continue;
-    fillLabel(ctx, shapeLabelLayout(box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure), color);
-  }
-  ctx.restore();
-}
-
-/** A line's label at its middle; on the line, the line is cut behind it with the background. */
-function drawLineLabel(ctx: CanvasRenderingContext2D, el: LinearElement, background: string) {
-  ctx.save();
-  ctx.globalAlpha = Math.max(0, Math.min(1, el.opacity / 100));
-  const l = lineLabelLayout(el, measureOn(ctx));
-  if (l) {
-    if (el.labelSide === 'on') {
-      const w = l.width + l.fontSize * 0.5, h = l.lines.length * l.lineHeight;
-      ctx.fillStyle = background;
-      ctx.fillRect(l.x - w / 2, l.y, w, h);
-    }
-    fillLabel(ctx, l, labelColor(el));
-  }
-  ctx.restore();
-}
-
-/** Outline of `box` grown by `pad` screen pixels, turned by `angle` round its centre, in screen pixels. */
-function framePath(ctx: CanvasRenderingContext2D, box: Box, angle: number, pad: number, scale: number, toPx: (x: number, y: number) => Point) {
-  const p = pad / scale;
-  const c: Point = [box.x + box.width / 2, box.y + box.height / 2];
-  const corners: Point[] = [[box.x - p, box.y - p], [box.x + box.width + p, box.y - p], [box.x + box.width + p, box.y + box.height + p], [box.x - p, box.y + box.height + p]];
-  ctx.beginPath();
-  corners.forEach((pt, i) => {
-    const [x, y] = toPx(...rotatePoint(pt, c, angle));
-    if (i) ctx.lineTo(x, y);
-    else ctx.moveTo(x, y);
-  });
-  ctx.closePath();
-}
-
-/** Screen pixels between a connection candidate's outline and the highlight round it. */
-const BIND_TARGET_PAD = 4;
-
-/** The highlight round the shape a line end would connect to, following its outline and its angle. */
-function drawBindTarget(ctx: CanvasRenderingContext2D, view: View, el: DrawElement, dpr: number) {
-  const scale = view.zoom * dpr;
-  const b = bounds(el);
-  const p = BIND_TARGET_PAD / view.zoom;
-  const x = b.x - p, y = b.y - p, w = b.width + 2 * p, h = b.height + 2 * p;
-  const [cx, cy] = centerOf(el);
-  ctx.save();
-  ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
-  const angle = normalizeAngle(el.angle);
-  if (angle) {
-    ctx.translate(cx, cy);
-    ctx.rotate(angle);
-    ctx.translate(-cx, -cy);
-  }
-  ctx.beginPath();
-  if (el.type === 'ellipse') {
-    ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, 2 * Math.PI);
-  } else if (el.type === 'diamond') {
-    ctx.moveTo(cx, y);
-    ctx.lineTo(x + w, cy);
-    ctx.lineTo(cx, y + h);
-    ctx.lineTo(x, cy);
-    ctx.closePath();
-  } else {
-    ctx.rect(x, y, w, h);
-  }
-  ctx.fillStyle = 'rgba(15, 118, 110, 0.10)';
-  ctx.fill();
-  ctx.strokeStyle = ACCENT;
-  ctx.lineWidth = 2 / view.zoom;
-  ctx.stroke();
-  ctx.restore();
-}
-
-/** The yellow of a block arrow's shape handles. */
-const SHAPE_HANDLE_FILL = '#fcc419';
-
-function drawSelection(
-  ctx: CanvasRenderingContext2D, view: View, selected: readonly DrawElement[], frame: SelectionFrame | null | undefined,
-  endHandles: readonly EndHandle[] | null | undefined, shapeHandles: readonly Point[] | null | undefined, dpr: number,
-  waypoints: readonly { point: Point; virtual: boolean }[] | null | undefined = null,
-) {
-  const scale = view.zoom * dpr;
-  const toPx = (x: number, y: number): Point => [(x + view.scrollX) * scale, (y + view.scrollY) * scale];
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.strokeStyle = ACCENT;
-  ctx.lineWidth = dpr;
-  if (selected.length > 1) {
-    ctx.setLineDash([4 * dpr, 4 * dpr]);
-    for (const el of selected) {
-      framePath(ctx, frameBox(el), normalizeAngle(el.angle), 2 * dpr, scale, toPx);
-      ctx.stroke();
-    }
-    ctx.setLineDash([]);
-  }
-  if (frame) {
-    const { box, angle } = frame;
-    framePath(ctx, box, angle, 4 * dpr, scale, toPx);
-    ctx.stroke();
-    const half = 4 * dpr;
-    const handles = handlePositions(box, angle, ROTATION_GAP / view.zoom);
-    // The rotation handle: a white dot joined to the middle of the top edge.
-    // Always there: the gap given above is never 0.
-    if (handles.rotation) {
-      const [tx, ty] = toPx(...handles.n);
-      const [rx, ry] = toPx(...handles.rotation);
-      ctx.beginPath();
-      ctx.moveTo(tx, ty);
-      ctx.lineTo(rx, ry);
-      ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.beginPath();
-      ctx.arc(rx, ry, 5 * dpr, 0, 2 * Math.PI);
-      ctx.fill();
-      ctx.stroke();
-    }
-    for (const [name, [hx, hy]] of Object.entries(handles)) {
-      if (name === 'rotation') continue;
-      const [px, py] = toPx(hx, hy);
-      ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(angle);
-      ctx.fillRect(-half, -half, half * 2, half * 2);
-      ctx.strokeRect(-half, -half, half * 2, half * 2);
-      ctx.restore();
-    }
-  }
-  // A lone straight line: a small dot on each turn, a faint one on each section's middle (under the end dots).
-  for (const { point, virtual } of waypoints ?? []) {
-    const [px, py] = toPx(...point);
-    ctx.save();
-    if (virtual) ctx.globalAlpha = 0.45;
-    ctx.fillStyle = virtual ? ACCENT : '#ffffff';
-    ctx.beginPath();
-    ctx.arc(px, py, (virtual ? 3.5 : 4) * dpr, 0, 2 * Math.PI);
-    ctx.fill();
-    if (!virtual) ctx.stroke();
-    ctx.restore();
-  }
-  // A lone line or arrow: a dot on each end, filled when that end is connected.
-  for (const { point, bound } of endHandles ?? []) {
-    const [px, py] = toPx(...point);
-    ctx.fillStyle = bound ? ACCENT : '#ffffff';
-    ctx.beginPath();
-    ctx.arc(px, py, 5 * dpr, 0, 2 * Math.PI);
-    ctx.fill();
-    ctx.stroke();
-  }
-  // A lone block arrow: its yellow handles, over the frame.
-  for (const point of shapeHandles ?? []) {
-    const [px, py] = toPx(...point);
-    ctx.fillStyle = SHAPE_HANDLE_FILL;
-    ctx.beginPath();
-    ctx.arc(px, py, 5 * dpr, 0, 2 * Math.PI);
-    ctx.fill();
-    ctx.stroke();
-  }
-  ctx.restore();
 }
 
 /**
