@@ -1,0 +1,145 @@
+// Texts, notes, and the texts inside shapes and on lines. Drawn by render.ts.
+import { bounds, LINE_HEIGHT } from '../core/elements.ts';
+import { cssFont, DEFAULT_FONT } from '../core/fonts.ts';
+import type { RoughCanvas } from 'roughjs/bin/canvas';
+import type { Drawable, Options } from 'roughjs/bin/core';
+import type { LinearElement, NoteElement, TextElement } from '../core/types.ts';
+import { DEFAULT_LABEL_SIZE, LABEL_POSITIONS, labelColor, lineLabelLayout, shapeLabelLayout } from '../core/labels.ts';
+import type { LabelLayout, LabeledElement } from '../core/labels.ts';
+import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from '../core/wrap.ts';
+import { cache, roundedRectPath } from './shared.ts';
+
+export function fontFor(fontSize: number, fontId: string = DEFAULT_FONT): string {
+  return cssFont(fontSize, fontId);
+}
+
+
+export function drawText(ctx: CanvasRenderingContext2D, el: TextElement) {
+  ctx.save();
+  ctx.font = fontFor(el.fontSize, el.fontFamily);
+  ctx.fillStyle = el.strokeColor;
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  const lineHeight = el.fontSize * LINE_HEIGHT;
+  el.text.split('\n').forEach((line, i) => {
+    ctx.fillText(line, el.x, el.y + i * lineHeight + lineHeight / 2);
+  });
+  ctx.restore();
+}
+
+/** A note's corner radius when its corners are round: smaller than a rectangle's, like paper. */
+const noteRadius = (w: number, h: number) => Math.min(10, Math.min(w, h) * 0.2);
+/** The paper's edge, a little darker than any paper, so a note shows on a background of its own colour. */
+const NOTE_EDGE = 'rgba(0, 0, 0, 0.2)';
+/** The shadow under a note, in scene units: how far down it falls and how soft it is. */
+const NOTE_SHADOW = { offsetY: 3, blur: 8, color: 'rgba(0, 0, 0, 0.22)' };
+
+/** The rough paper: filled solid in the paper colour, with the note's roughness and corners. */
+function noteDrawables(rc: RoughCanvas, el: NoteElement): Drawable[] {
+  const g = rc.generator;
+  const o: Options = {
+    seed: el.seed, roughness: el.roughness, stroke: NOTE_EDGE, strokeWidth: 1, fill: el.backgroundColor, fillStyle: 'solid', preserveVertices: true,
+  };
+  const { x, y, width: w, height: h } = el;
+  return [el.rounded ? g.path(roundedRectPath(x, y, w, h, noteRadius(w, h)), o) : g.rectangle(x, y, w, h, o)];
+}
+
+/** A note: a soft shadow, the rough paper, the wrapped text (unless `hideText`) and the day it was made, bottom right. */
+export function drawNote(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: NoteElement, hideText: boolean) {
+  const { x, y, width: w, height: h } = el;
+  if (w < 1 || h < 1) return;
+  ctx.save();
+  // The shadow is cast by a plain shape just inside the paper. Canvas shadows are in device pixels,
+  // whatever the transform, so they are scaled by it to look the same at any zoom and in the export.
+  const m = ctx.getTransform();
+  const k = Math.hypot(m.a, m.b);
+  ctx.shadowColor = NOTE_SHADOW.color;
+  ctx.shadowBlur = NOTE_SHADOW.blur * k;
+  ctx.shadowOffsetY = NOTE_SHADOW.offsetY * k;
+  ctx.fillStyle = el.backgroundColor;
+  ctx.beginPath();
+  if (el.rounded) ctx.roundRect(x + 2, y + 2, w - 4, h - 4, noteRadius(w, h));
+  else ctx.rect(x + 2, y + 2, w - 4, h - 4);
+  ctx.fill();
+  ctx.restore();
+
+  let drawables = cache.get(el);
+  if (!drawables) {
+    drawables = noteDrawables(rc, el);
+    cache.set(el, drawables);
+  }
+  for (const d of drawables) rc.draw(d);
+
+  ctx.save();
+  ctx.fillStyle = el.strokeColor;
+  ctx.textBaseline = 'middle';
+  if (!hideText) {
+    ctx.textAlign = 'left';
+    const lineHeight = el.fontSize * LINE_HEIGHT;
+    const measure = (line: string, fontSize: number, fontId: string) => {
+      ctx.font = fontFor(fontSize, fontId);
+      return ctx.measureText(line).width;
+    };
+    const lines = noteLines(el, measure);
+    ctx.font = fontFor(el.fontSize, el.fontFamily);
+    lines.forEach((line, i) => {
+      ctx.fillText(line, x + NOTE_PADDING, y + NOTE_PADDING + i * lineHeight + lineHeight / 2);
+    });
+  }
+  const date = noteDate(el.createdAt);
+  if (date) {
+    ctx.globalAlpha *= 0.55;
+    ctx.font = fontFor(NOTE_DATE_SIZE, el.fontFamily);
+    ctx.textAlign = 'right';
+    ctx.fillText(date, x + w - NOTE_PADDING, y + h - NOTE_PADDING - NOTE_DATE_LINE / 2);
+  }
+  ctx.restore();
+}
+
+
+/** Measuring text in a font on this context (its font is changed and not put back). */
+export const measureOn = (ctx: CanvasRenderingContext2D) => (text: string, size: number, font: string): number => {
+  ctx.font = fontFor(size, font);
+  return ctx.measureText(text).width;
+};
+
+/** A laid-out label's lines, in the colour given, from the top of the first. */
+function fillLabel(ctx: CanvasRenderingContext2D, l: LabelLayout, color: string) {
+  ctx.font = fontFor(l.fontSize, l.fontFamily);
+  ctx.fillStyle = color;
+  ctx.textAlign = l.align;
+  ctx.textBaseline = 'middle';
+  l.lines.forEach((line, i) => ctx.fillText(line, l.x, l.y + i * l.lineHeight + l.lineHeight / 2));
+}
+
+/** Each text of a shape at its position, in the shape's line colour (see labels.ts). */
+export function drawShapeLabels(ctx: CanvasRenderingContext2D, el: LabeledElement) {
+  const labels = el.labels;
+  if (!labels) return;
+  const box = bounds(el);
+  const color = labelColor(el);
+  const measure = measureOn(ctx);
+  ctx.save();
+  for (const pos of LABEL_POSITIONS) {
+    const text = labels[pos];
+    if (!text) continue;
+    fillLabel(ctx, shapeLabelLayout(box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure), color);
+  }
+  ctx.restore();
+}
+
+/** A line's label at its middle; on the line, the line is cut behind it with the background. */
+export function drawLineLabel(ctx: CanvasRenderingContext2D, el: LinearElement, background: string) {
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, el.opacity / 100));
+  const l = lineLabelLayout(el, measureOn(ctx));
+  if (l) {
+    if (el.labelSide === 'on') {
+      const w = l.width + l.fontSize * 0.5, h = l.lines.length * l.lineHeight;
+      ctx.fillStyle = background;
+      ctx.fillRect(l.x - w / 2, l.y, w, h);
+    }
+    fillLabel(ctx, l, labelColor(el));
+  }
+  ctx.restore();
+}

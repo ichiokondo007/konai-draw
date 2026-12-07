@@ -25,6 +25,8 @@ import type { LineStyle } from '../core/route.ts';
 import type { PaletteMode } from '../core/palette.ts';
 import { DEFAULT_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import type { LabelSlot } from '../core/labels.ts';
+import { applyOps } from '../core/ops.ts';
+import type { OpsResult } from '../core/ops.ts';
 import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
 import { createHistory } from '../core/history.ts';
 import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd, waypointHandles } from '../core/bindings.ts';
@@ -157,6 +159,8 @@ export interface EditorState {
   recentColors: string[];
   filePath: string | null;
   dirty: boolean;
+  /** Counts the recorded changes, undo, redo and opened drawings: an agent says which it worked from (see applyOps). */
+  revision: number;
   copiedStyle: StylePatch | null;
   /** The type of the element the copied style came from (a highlight's widths become a shape's when pasted). */
   copiedStyleFrom: ElementType | null;
@@ -166,7 +170,8 @@ export interface EditorState {
 export type SceneData = { elements: DrawElement[]; appState: AppState; files?: Files };
 
 /** One of the order functions (bring to front, ...). */
-export type Reorder = (elements: readonly DrawElement[], ids: ReadonlySet<string>) => DrawElement[];
+/** Where the selection goes in the stacking order. */
+export type Reorder = 'front' | 'back' | 'forward' | 'backward';
 
 /** The two colour fields the colour picker sets. */
 export type ColorProp = 'strokeColor' | 'backgroundColor';
@@ -220,6 +225,8 @@ export interface Editor {
   sceneText(): string;
   /** Record the current elements as an undo step and mark the file as changed. */
   commit(): void;
+  /** Apply a list of operations as one undo step, all or nothing (see core/ops.ts and applyOpsNow). */
+  applyOps(ops: unknown, opts?: { expectedRevision?: number }): OpsResult & { revision: number };
   afterChange(): void;
   /** The one way to change the elements; unbinds gone shapes, puts bound ends back on their shapes, drops gone ids from the selection. No undo step. */
   setElements(elements: DrawElement[]): void;
@@ -256,7 +263,7 @@ export interface Editor {
   deleteSelected(): void;
   duplicateSelected(): void;
   selectAll(): void;
-  reorder(fn: Reorder): void;
+  reorder(to: Reorder): void;
   copyStyle(el: DrawElement | null): void;
   pasteStyle(): void;
   nudge(dx: number, dy: number): void;
@@ -350,6 +357,7 @@ export function createEditor(): Editor {
     recentColors: [],
     filePath: null,
     dirty: false,
+    revision: 0,
     /** Style taken by "copy style"; kept for this run only. */
     copiedStyle: null,
     copiedStyleFrom: null,
@@ -491,8 +499,34 @@ export function createEditor(): Editor {
 
   function commit() {
     history.commit(state.elements);
+    state.revision++;
     state.dirty = true;
     afterChange();
+  }
+
+  /**
+   * Apply a list of operations (see core/ops.ts) as one undo step: all or nothing. Refused when another gesture
+   * is going on, or when `expectedRevision` is given and the drawing has changed since (an agent working from an
+   * old look of it). A text being typed is finished first.
+   */
+  function applyOpsNow(ops: unknown, opts: { expectedRevision?: number } = {}): OpsResult & { revision: number } {
+    if (editor.action) return { ok: false, error: 'busy: a drag or drawing is going on', index: -1, revision: state.revision };
+    if (editor.editing) editor.finishEditing();
+    if (opts.expectedRevision !== undefined && opts.expectedRevision !== state.revision) {
+      return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
+    }
+    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont });
+    if (!r.ok) return { ...r, revision: state.revision };
+    const same = r.elements.length === state.elements.length && r.elements.every((el, i) => el === state.elements[i]);
+    if (!same) {
+      setElements(r.elements);
+      // Selected elements that are gone are no longer selected.
+      const alive = new Set(r.elements.map((el) => el.id));
+      if ([...state.selectedIds].some((id) => !alive.has(id))) select([...state.selectedIds].filter((id) => alive.has(id)));
+      commit();
+      editor.refitText(r.elements.filter((el) => r.ids.includes(el.id)));
+    }
+    return { ...r, revision: state.revision };
   }
 
   function afterChange() {
@@ -553,7 +587,7 @@ export function createEditor(): Editor {
     nudging: false,
     pointerScreen: null,
     selected, selectedLine, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
-    sceneText, commit, afterChange, setElements, select, setTool, toggleToolLock, savePrefs,
+    sceneText, commit, afterChange, setElements, select, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),
     applyStyles: notInstalled('applyStyles'),

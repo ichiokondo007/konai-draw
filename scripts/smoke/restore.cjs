@@ -1,291 +1,6 @@
-// Smoke test: starts the real app with a throwaway profile, drives it with synthetic input
-// and checks the result. Run both steps with `npm run smoke`.
-//   KONAI_STEP=draw     draw one of everything, then close right after the last edit
-//   KONAI_STEP=restore  check the drawing came back, then exercise editing
-const { app, BrowserWindow, Menu, clipboard, dialog, nativeImage } = require('electron');
-const fs = require('node:fs');
-const path = require('node:path');
-
-const step = process.env.KONAI_STEP || 'draw';
-const profile = process.env.KONAI_PROFILE;
-if (!profile) throw new Error('KONAI_PROFILE is required');
-app.setPath('userData', profile);
-// Answer the "unsaved changes" question with Cancel so the test never blocks on a dialog.
-let asked = 0, msgResponse = 2, lastBox = null;
-dialog.showMessageBox = async (...args) => { asked++; lastBox = args.at(-1); return { response: msgResponse }; };
-// Links the app opens go nowhere in a test; the last one is kept for checks.
-const { shell } = require('electron');
-let openedUrl = null;
-shell.openExternal = async (url) => { openedUrl = url; };
-// Open and save dialogs answer with whatever the test set up last, or Cancel.
-// The last save dialog's options are kept so a check can see the name it offered.
-let nextOpen = null, nextSave = null, lastSaveOptions = null;
-dialog.showOpenDialog = async () => nextOpen ?? { canceled: true, filePaths: [] };
-dialog.showSaveDialog = async (...args) => { lastSaveOptions = args.at(-1); return nextSave ?? { canceled: true }; };
-require('../out/main.cjs');
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const failures = [];
-const check = (name, ok, detail = '') => {
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
-  if (!ok) failures.push(name);
-};
-
-app.whenReady().then(async () => {
-  await sleep(1500);
-  const win = BrowserWindow.getAllWindows()[0];
-  const wc = win.webContents;
-  const problems = [];
-  wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message} @ ${String(e.sourceId ?? '').split('/').pop()}:${e.lineNumber ?? '?'}`); });
-  const js = (code) => wc.executeJavaScript(code);
-  const key = async (k, modifiers = []) => {
-    wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers });
-    if (!modifiers.length && k.length === 1) wc.sendInputEvent({ type: 'char', keyCode: k });
-    wc.sendInputEvent({ type: 'keyUp', keyCode: k, modifiers });
-    await sleep(60);
-  };
-  const mouse = (type, x, y) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 });
-  const drag = async (points, modifiers = []) => {
-    const at = (type, x, y) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers });
-    at('mouseMove', ...points[0]);
-    at('mouseDown', ...points[0]);
-    // Real drags report the held button on every move; the app relies on that.
-    for (const [x, y] of points.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown', ...modifiers] }); await sleep(15); }
-    at('mouseUp', ...points[points.length - 1]);
-    await sleep(120);
-  };
-  const clickAt = async (x, y) => { mouse('mouseDown', x, y); mouse('mouseUp', x, y); await sleep(300); };
-  const click = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
-  const els = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.elements))`);
-  const view = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.view))`);
-  const typeText = async (x, y, text) => {
-    await key('t');
-    await clickAt(x, y);
-    await sleep(150);
-    await js(`(() => { const t = document.getElementById('text-editor'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); })()`);
-    await key('Escape');
-  };
-
-  // A pasted or dropped image, made in the page: a w×h PNG, or raw bytes with a given type.
-  const pngFile = (w, h, name = 'shot.png') => `await new Promise((ok) => { const c = document.createElement('canvas'); c.width = ${w}; c.height = ${h}; const g = c.getContext('2d'); g.fillStyle = '#1971c2'; g.fillRect(0, 0, ${w}, ${h}); c.toBlob((b) => ok(new File([b], ${JSON.stringify(name)}, { type: 'image/png' }))); })`;
-  const paste = (fileExpr) => js(`(async () => { const dt = new DataTransfer(); dt.items.add(${fileExpr}); (document.activeElement || document).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
-  const sceneFile = () => js(`JSON.parse(window.__konaiDebug.sceneText())`);
-
-  if (step === 'draw') {
-    // The colour picker: a code typed for the next line colour goes into the recent colours (the restore step
-    // checks they came back); black from the palette then puts the next line colour back as it was.
-    await key('r');
-    check('the style panel has a current-colour button after the line colours and after the background colours', await js(`(() => { const s = document.querySelector('[data-picker="strokeColor"]'), b = document.querySelector('[data-picker="backgroundColor"]'); const after = (btn, row) => !!btn && btn.getClientRects().length > 0 && btn.getBoundingClientRect().left > document.querySelector(row).getBoundingClientRect().right - 1 && !btn.closest('[data-prop]'); return after(s, '.swatches[data-prop="strokeColor"]') && after(b, '.swatches[data-palette="shape"]') && document.querySelectorAll('.swatches[data-palette="shape"] button').length === 5; })()`));
-    await click('[data-picker="strokeColor"]'); await sleep(200);
-    await js(`(() => { const i = document.getElementById('color-hex'); i.focus(); i.value = '#5C940D'; i.dispatchEvent(new Event('input')); })()`);
-    await key('Enter'); await sleep(200);
-    check('a hex code picked with no selection is the next line colour and a recent colour', await js(`(() => { const s = window.__konaiDebug.state; return s.currentStyle.strokeColor === '#5c940d' && JSON.stringify(s.recentColors) === '["#5c940d"]'; })()`));
-    await click('#color-picker .cp-grid [data-color="#1e1e1e"]'); await sleep(200);
-    check('a palette colour is not a recent colour', await js(`(() => { const s = window.__konaiDebug.state; return s.currentStyle.strokeColor === '#1e1e1e' && JSON.stringify(s.recentColors) === '["#5c940d"]'; })()`));
-    check('the recent colours are saved in the preferences', JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).recentColors) === '["#5c940d"]');
-    await key('Escape');
-    check('Esc closes the colour picker', await js(`document.getElementById('color-picker').hidden`));
-    await key('r'); await drag([[320, 180], [400, 220], [520, 300]]);
-    await click('[data-prop="backgroundColor"] [data-value="#ffc9c9"]');
-    check('fill section appears with a background colour', !(await js(`document.querySelector('[data-section=fillStyle]').hidden`)));
-    await click('[data-prop="fillStyle"] [data-value="hachure"]');
-    // Tooltips are drawn by the page: a native one opens a popup window, which on GNOME Wayland
-    // could leave the mouse cursor invisible over the canvas.
-    check('no native title tooltips', (await js(`document.querySelectorAll('body [title]').length`)) === 0);
-    const swatch = await js(`(() => { const r = document.querySelector('[data-prop="backgroundColor"] [data-value="#b2f2bb"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
-    mouse('mouseMove', ...swatch);
-    await sleep(900);
-    const tip = await js(`(() => { const t = document.getElementById('tooltip'); const r = t.getBoundingClientRect(); return { hidden: t.hidden, text: t.textContent, top: r.top }; })()`);
-    check('hovering a colour shows its name below it', !tip.hidden && tip.text === 'うすい緑' && tip.top > swatch[1], JSON.stringify(tip));
-    mouse('mouseMove', 700, 600);
-    await sleep(100);
-    check('the tooltip goes away on the canvas', await js(`document.getElementById('tooltip').hidden`));
-    await key('o');
-    // Drawing tools show the page-drawn cross, not the system crosshair (invisible on some Wayland desktops).
-    const cursor = await js(`getComputedStyle(document.getElementById('canvas')).cursor`);
-    check('drawing tools use the page-drawn cross cursor', /^url\("data:image\/svg\+xml,.+"\) 12 12, crosshair$/.test(cursor), cursor.slice(0, 40)); await drag([[640, 180], [700, 240], [820, 310]]);
-    await key('a'); await drag([[530, 240], [580, 242], [630, 245]]);
-    await key('d'); await drag([[330, 380], [400, 430], [480, 500]]);
-    await key('l'); await drag([[540, 400], [600, 430], [700, 470]]);
-    await key('p');
-    const wave = []; for (let i = 0; i <= 40; i++) wave.push([760 + i * 5, 430 + Math.sin(i / 4) * 30]);
-    await drag(wave);
-    await typeText(330, 580, 'てがき test');
-    await sleep(500);
-    const typed = (await els()).find((e) => e.type === 'text');
-    const loadedFace = (family) => js(`[...document.fonts].some((f) => f.family.replace(/"/g, '') === ${JSON.stringify(family)} && f.status === 'loaded')`);
-    check('new text is in konai-font (Excalifont for Latin, Xiaolai for Japanese)', typed.fontFamily === 'konai-font' && await loadedFace('Excalifont') && await loadedFace('Xiaolai'));
-    check('new text frame fits after fonts load', Math.abs(typed.width - await js(`(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '20px "Excalifont", "Xiaolai", "Yusei Magic", sans-serif'; return c.measureText('てがき test').width; })()`)) < 0.5, String(typed.width));
-    // The font button shows the font in use; its list shows each font's sample, the one in use ticked.
-    const pickFont = async (id) => { await click('#font-button'); await sleep(200); await click(`#font-menu [data-item="${id}"]`); };
-    await js(`window.__konaiDebug.select([${JSON.stringify(typed.id)}])`); await sleep(100);
-    await click('#font-button'); await sleep(200);
-    const fontList = await js(`[...document.querySelectorAll('#font-menu [data-item]')].map((b) => [b.dataset.item, b.textContent, (b.querySelector('.font-sample') || {}).style?.fontFamily || ''])`);
-    const fontShown = await js(`document.querySelector('#font-button .font-name').textContent`);
-    await key('Escape'); await sleep(100);
-    check('the font button shows konai-font; its list has five fonts, each with its own sample, the one in use ticked', fontShown === 'konai-font' && fontList.map((f) => f[0]).join() === 'konai-font,klee-one,yusei-magic,yomogi,zen-kurenaido' && fontList[0][1].includes('✓ konai-font') && fontList.every((f) => f[1].includes('Aa あ API 認証') && f[2].length > 0) && fontList[0][2].includes('Excalifont'), JSON.stringify([fontShown, fontList]));
-    // Font buttons: only texts change, one undo step, the width follows the font.
-    const rectId = (await els())[0].id;
-    await js(`window.__konaiDebug.select([${JSON.stringify(typed.id)}, ${JSON.stringify(rectId)}])`);
-    await pickFont('yomogi'); await sleep(500);
-    const after = await els();
-    const t1 = after.find((e) => e.id === typed.id);
-    // (konai-font and ペン happen to give this text almost the same width: the width is checked against ペン's own.)
-    const yomogiWidth = await js(`(() => { const c = document.createElement('canvas').getContext('2d'); c.font = '20px "Yomogi", "Yusei Magic", sans-serif'; return c.measureText('てがき test').width; })()`);
-    check('font button changes the selected text, measured in its font', t1.fontFamily === 'yomogi' && Math.abs(t1.width - yomogiWidth) < 0.5, `${typed.width}→${t1.width} (${yomogiWidth})`);
-    check('font button leaves shapes alone', after.find((e) => e.id === rectId).fontFamily === undefined);
-    await key('z', ['control']); await sleep(200);
-    const t2 = (await els()).find((e) => e.id === typed.id);
-    check('undo restores font and width', t2.fontFamily === 'konai-font' && Math.abs(t2.width - typed.width) < 0.5, `${t2.fontFamily} ${t2.width}`);
-    await key('z', ['control', 'shift']); await sleep(200);
-    check('redo brings the new font back with its width', (await els()).find((e) => e.id === typed.id).width === t1.width);
-    await key('Escape');
-    let list = await els();
-    check('seven elements drawn', list.length === 7, list.map((e) => e.type).join(','));
-    check('style carries to the next shape', list[1].backgroundColor === '#ffc9c9' && list[1].fillStyle === 'hachure');
-    check('reverse drag is normalized', await (async () => {
-      await key('r'); await drag([[200, 700], [150, 670], [100, 650]]);
-      list = await els(); const r = list[list.length - 1];
-      return r.x === 100 && r.y === 650 && r.width === 100 && r.height === 50;
-    })());
-    await key('r'); await drag([[900, 700], [901, 701]]);
-    check('a 1px drag creates nothing', (await els()).length === 8);
-    await key('v');
-    // New while there is unsaved work must ask first; the stub answers Cancel.
-    wc.send('menu', 'new'); await sleep(300);
-    check('New asks before discarding', asked === 1 && (await els()).length === 8, `asked=${asked}`);
-    if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
-    await paste(pngFile(120, 60)); await sleep(400);
-    list = await els(); const img = list[list.length - 1];
-    check('pasted screenshot becomes an image at natural size', img.type === 'image' && img.width === 120 && img.height === 60, `${img.type} ${img.width}x${img.height}`);
-    check('image data is in the store', await js(`Object.keys(window.__konaiDebug.images.files()).length === 1`));
-    await key('Escape');
-    // The toolbar: 46px buttons with 24px icons, 36px / 20px in a window under 760px wide.
-    const toolbarSize = () => js(`(() => { const b = document.querySelector('#toolbar [data-tool=selection]').getBoundingClientRect(), s = document.querySelector('#toolbar [data-tool=selection] svg').getBoundingClientRect(); return [b.width, b.height, s.width]; })()`);
-    const big = await toolbarSize();
-    check('toolbar buttons are 46px with 24px icons', big[0] === 46 && big[1] === 46 && big[2] === 24, JSON.stringify(big));
-    const [winW, winH] = win.getContentSize();
-    win.setContentSize(700, winH); await sleep(300);
-    const small = await toolbarSize();
-    check('a narrow window keeps 36px buttons with 20px icons', small[0] === 36 && small[2] === 20, JSON.stringify(small));
-    const undoSmall = await js(`(() => { const b = document.getElementById('undo').getBoundingClientRect(), t = document.getElementById('toolbar').getBoundingClientRect(); return [b.width, Math.round(t.right) <= window.innerWidth, Math.round(document.getElementById('history').getBoundingClientRect().left) >= 0]; })()`);
-    check('a narrow window keeps undo/redo small and both bars on screen', undoSmall[0] === 36 && undoSmall[1] && undoSmall[2], JSON.stringify(undoSmall));
-    win.setContentSize(winW, winH); await sleep(300);
-    // Undo / redo sit in their own bar just left of the toolbar; the two are centred together; the corner keeps only zoom.
-    const bars = await js(`(() => { const h = document.getElementById('history'), t = document.getElementById('toolbar'); const hr = h.getBoundingClientRect(), tr = t.getBoundingClientRect(); return { ids: [...h.querySelectorAll('button')].map((b) => b.id), gap: tr.left - hr.right, top: Math.abs(hr.top - tr.top), centre: Math.abs((hr.left + tr.right) / 2 - window.innerWidth / 2), footer: !!document.querySelector('#footer #undo, #footer #redo'), size: document.getElementById('undo').getBoundingClientRect().width }; })()`);
-    check('undo and redo sit in their own bar just left of the toolbar', bars.ids.join(',') === 'undo,redo' && bars.gap > 0 && bars.gap <= 16 && bars.top <= 1 && bars.size === 46, JSON.stringify(bars));
-    check('the two bars are centred together and the corner keeps only zoom', bars.centre <= 1 && !bars.footer, JSON.stringify(bars));
-    check('the toolbar has lock, hand and … buttons at its ends', await js(`(() => { const b = [...document.querySelectorAll('#toolbar button')]; return b[0].id === 'tool-lock' && b[1].dataset.tool === 'hand' && b.at(-1).id === 'more-button'; })()`));
-    // Tool lock: off, a shape hands back to the selection tool; on (Q), the same tool keeps drawing.
-    const toolNow = () => js(`window.__konaiDebug.state.tool`);
-    const nLock = (await els()).length;
-    await key('r'); await drag([[260, 90], [290, 110], [320, 130]]);
-    check('without the lock a shape hands back to the selection tool', await toolNow() === 'selection');
-    await key('q');
-    check('Q turns the tool lock on and its button shows it', await js(`window.__konaiDebug.state.toolLocked === true && document.getElementById('tool-lock').getAttribute('aria-pressed') === 'true'`));
-    await key('r'); await drag([[360, 90], [390, 110], [420, 130]]); await drag([[460, 90], [490, 110], [520, 130]]);
-    check('with the lock on two rectangles are drawn in a row', (await els()).length === nLock + 3 && (await els()).slice(-2).every((e) => e.type === 'rectangle') && await toolNow() === 'rectangle' && await js(`window.__konaiDebug.state.selectedIds.size`) === 0, `${(await els()).length - nLock} ${await toolNow()}`);
-    await typeText(600, 100, 'lock');
-    check('with the lock on the text tool stays after a text', (await els()).at(-1).type === 'text' && await toolNow() === 'text');
-    // Locked text tool: one click finishes the text being typed and starts the next one there.
-    await clickAt(600, 160); await sleep(150);
-    await js(`(() => { const t = document.getElementById('text-editor'); t.value = 'one'; t.dispatchEvent(new Event('input')); })()`);
-    const nText = (await els()).length;
-    await clickAt(760, 160); await sleep(200);
-    check('with the lock on one click finishes a text and starts the next', (await els()).length === nText + 1 && (await els()).at(-1).text === 'one' && !(await js(`document.getElementById('text-editor').hidden`)));
-    await key('Escape');
-    for (let i = 0; i < 5; i++) await key('z', ['control']);
-    check('the lock checks leave the drawing as it was', (await els()).length === nLock);
-    // The next note's paper colour is chosen with the note tool and nothing selected; the restore step checks it came back.
-    await key('n');
-    check('N with nothing selected shows the note panel with the five paper colours', await js(`(() => { const p = document.getElementById('style-panel'), note = p.querySelector('[data-palette=note]'), shape = p.querySelector('[data-palette=shape]'); return !p.hidden && !note.hidden && shape.hidden && note.querySelectorAll('button').length === 5 && p.querySelector('[data-section=fillStyle]').hidden; })()`));
-    await click('[data-palette="note"] [data-value="#b2f2bb"]');
-    check('a paper colour picked with the note tool is the next note colour, not the next shape colour', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor === '#b2f2bb' && window.__konaiDebug.state.currentStyle.backgroundColor !== '#b2f2bb'`));
-    // A paper colour outside the five, typed in the colour picker, is the next note's paper too (the restore step
-    // checks it came back); a note placed now has it, and undo takes the note away again.
-    await click('[data-picker="backgroundColor"]'); await sleep(150);
-    await js(`(() => { const i = document.getElementById('color-hex'); i.focus(); i.value = '#5C940D'; i.dispatchEvent(new Event('input')); })()`);
-    await key('Enter'); await sleep(150);
-    await key('Escape');
-    check('a custom paper colour picked with the note tool is the next note colour', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor === '#5c940d' && window.__konaiDebug.state.currentStyle.backgroundColor !== '#5c940d'`), await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`));
-    {
-      const n0 = (await els()).length;
-      await clickAt(700, 480); await sleep(200);
-      await key('Escape');
-      const placed = (await els()).at(-1);
-      check('the next note placed has the custom paper colour', (await els()).length === n0 + 1 && placed.type === 'note' && placed.backgroundColor === '#5c940d', JSON.stringify(placed && [placed.type, placed.backgroundColor]));
-      await js(`document.getElementById('canvas').focus()`); await key('z', ['control']); await sleep(150);
-      check('undo takes the custom-paper note away', (await els()).length === n0);
-    }
-    await key('Escape');
-    // The blur tool: its panel has only the way and the strength; the pick is the next blur and is saved.
-    await key('b');
-    check('B with nothing selected shows the blur panel with only its two rows', await js(`(() => { const p = document.getElementById('style-panel'); return !p.hidden && [...p.querySelectorAll('section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join() === 'mode,strength'; })()`));
-    await click('[data-prop="mode"] [data-value="mosaic"]'); await click('[data-prop="strength"] [data-value="strong"]');
-    check('the way and strength picked with the blur tool are the next blur', await js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`) === '{"mode":"mosaic","strength":"strong"}');
-    // The lock is on here: the blur tool stays picked.
-    await drag([[340, 200], [380, 220], [420, 240]]);
-    check('a blur is drawn in the next blur style', await (async () => { const b = (await els()).at(-1); return b.type === 'blur' && b.mode === 'mosaic' && b.strength === 'strong' && b.opacity === 100 && b.width === 80 && b.height === 40; })());
-    await key('Escape');
-    // The highlighter: M picks it; its panel has its own colours and widths; the pick is the next highlight and is
-    // saved (the restore step checks it came back). Nothing is drawn here.
-    await key('m');
-    check('M picks the highlighter; its button sits right of the pen', await js(`(() => { const b = document.querySelector('#toolbar [data-tool=highlight]'); return window.__konaiDebug.state.tool === 'highlight' && !!b && b.getAttribute('aria-pressed') === 'true' && b.previousElementSibling.dataset.tool === 'freedraw' && !!b.querySelector('svg') && b.dataset.tip.includes('M'); })()`));
-    check('the highlighter panel shows its five colours, its three widths and the opacity', await js(`(() => {
-      const p = document.getElementById('style-panel');
-      const shown = (s) => [...p.querySelectorAll(s)].filter((e) => e.getClientRects().length > 0);
-      const sections = shown('section').map((s) => s.dataset.section).join();
-      const colours = shown('.swatches[data-prop="strokeColor"] button').map((b) => b.dataset.value).join();
-      const widths = shown('[data-prop="strokeWidth"] button').map((b) => b.dataset.value + b.textContent).join();
-      return !p.hidden && sections === 'strokeColor,strokeWidth,opacity' && colours === '#ffd43b,#8ce99a,#74c0fc,#faa2c1,#ffc078' && widths === '8細,16中,28太' && shown('[data-picker="strokeColor"]').length === 1;
-    })()`), await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`));
-    check('the first highlighter style is yellow, medium, opaque, and the panel shows it', await js(`JSON.stringify(window.__konaiDebug.state.currentHighlightStyle)`) === '{"strokeColor":"#ffd43b","strokeWidth":16,"opacity":100}'
-      && await js(`document.querySelector('[data-palette~="highlight"] [data-value="#ffd43b"]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-palette~="highlight"][data-prop="strokeWidth"] [data-value="16"]').getAttribute('aria-pressed') === 'true'`));
-    {
-      const shapeStyle = await js(`JSON.stringify(window.__konaiDebug.state.currentStyle)`);
-      await click('[data-palette~="highlight"] [data-value="#8ce99a"]'); await click('[data-palette~="highlight"][data-prop="strokeWidth"] [data-value="28"]');
-      await js(`(() => { const o = document.getElementById('opacity'); o.value = '70'; o.dispatchEvent(new Event('input')); o.dispatchEvent(new Event('change')); })()`);
-      await sleep(200);
-      check('green, 太 and 70 with the highlighter are the next highlight, not the shapes\' next style', await js(`JSON.stringify(window.__konaiDebug.state.currentHighlightStyle)`) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}' && await js(`JSON.stringify(window.__konaiDebug.state.currentStyle)`) === shapeStyle);
-      check('the next highlight style is saved in the preferences', JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).currentHighlightStyle) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}');
-    }
-    await key('Escape');
-    // The lock stays on through the close; the restore step checks it came back.
-    await key('r'); await drag([[1000, 220], [1040, 250], [1080, 280]]);
-    await key('o'); await drag([[1140, 220], [1180, 250], [1220, 280]]);
-    await key('a'); await drag([[1040, 250], [1110, 250], [1180, 250]]);
-    await key('Escape');
-    // The next fill's colour and tolerance, picked with the fill tool; the restore step checks they came back.
-    await key('g');
-    await click('[data-palette~="fill"] [data-value="#69db7c"]'); await click('[data-prop="tolerance"] [data-value="64"]'); await sleep(150);
-    check('green and 大 picked with the fill tool are the next fill and are saved', JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).currentFillStyle) === '{"color":"#69db7c","tolerance":64}');
-    await key('Escape');
-    // The asset library drawer: the 素材 button sits just left of …; Ctrl+L opens it, and with no folder chosen
-    // it offers only the folder prompt. It stays open through the close; the restore step checks it came back.
-    check('the 素材 button sits just left of the … button', await js(`(() => { const b = [...document.querySelectorAll('#toolbar button')]; return b.at(-2).id === 'library-button' && !!b.at(-2).querySelector('svg') && b.at(-2).dataset.tip.includes('Ctrl+L'); })()`));
-    await key('l', ['control']); await sleep(400);
-    const drawerBox = await js(`(() => { const d = document.getElementById('library'), r = d.getBoundingClientRect(); return { hidden: d.hidden, left: r.left, right: r.right, width: r.width, pressed: document.getElementById('library-button').getAttribute('aria-pressed') }; })()`);
-    check('Ctrl+L opens the library drawer, 340px wide at the right', !drawerBox.hidden && drawerBox.width === 340 && drawerBox.right === 1280 && drawerBox.pressed === 'true' && await js(`window.__konaiDebug.state.libraryOpen`) === true, JSON.stringify(drawerBox));
-    check('the open drawer is saved in the preferences', JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).libraryOpen === true);
-    const shown = await js(`[...document.querySelectorAll('#library button, #library input')].filter((b) => b.getClientRects().length).map((b) => b.id)`);
-    check('with no folder chosen the drawer offers only 「フォルダを変更…」', shown.join() === 'library-choose' && (await js(`document.getElementById('library-choose').textContent`)) === 'フォルダを変更…', JSON.stringify(shown));
-    check('the drawer does not dim the canvas', await js(`(() => { const d = document.getElementById('library').getBoundingClientRect(); const e = document.elementFromPoint(d.left - 20, 400); return e && e.id === 'canvas'; })()`));
-    // The block arrow is picked from the shapes button's list; the restore step checks it is still the button's shape.
-    await click('#shape-menu-button'); await sleep(200);
-    await click('#shape-menu [data-item=blockArrow]'); await sleep(200);
-    check('a block arrow picked from the shapes list is the tool and the button\'s shape', await js(`(() => { const s = window.__konaiDebug.state; return s.tool === 'blockArrow' && s.lastShape === 'blockArrow'; })()`));
-    // Last edit, then close at once: the app must flush it before the window goes away.
-    await drag([[900, 600], [930, 630], [960, 660]]);
-    // Closing the last window quits the app, so report from the quit itself;
-    // otherwise the process would end with status 0 whatever the checks said.
-    app.once('will-quit', () => {
-      console.log('PROBLEMS ' + JSON.stringify(problems));
-      app.exit(failures.length || problems.length ? 1 : 0);
-    });
-    win.close();
-    return;
-  }
-
+// Smoke test, the restore step (see main.cjs). Pure move from the former scripts/smoke.cjs.
+module.exports = async (ctx) => {
+  const { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile } = ctx;
   // ---- restore ----
   const near1 = (a, b) => Math.abs(a - b) <= 1;
   let list = await els();
@@ -448,7 +163,7 @@ app.whenReady().then(async () => {
   const iconUrl = await js(`(() => { const c = document.createElement('canvas'); c.width = 30; c.height = 30; const g = c.getContext('2d'); g.fillStyle = '#2f9e44'; g.fillRect(0, 0, 30, 30); return c.toDataURL('image/png'); })()`);
   fs.writeFileSync(iconPath, Buffer.from(iconUrl.split(',')[1], 'base64'));
   fs.writeFileSync(bigPath, Buffer.alloc(21 * 1024 * 1024));
-  nextOpen = { canceled: false, filePaths: [iconPath, bigPath] };
+  stub.nextOpen = { canceled: false, filePaths: [iconPath, bigPath] };
   await js(`document.getElementById('toast').hidden = true`);
   const n0 = (await els()).length;
   wc.send('menu', 'insertImage'); await sleep(1000);
@@ -472,7 +187,7 @@ app.whenReady().then(async () => {
     await clickAt(...(await centreOf('#more-menu [data-item=fill]')));
     check('the … menu\'s 塗りつぶし picks the fill tool and closes', await js(`window.__konaiDebug.state.tool`) === 'fill' && !(await moreOpen()));
     await key('Escape');
-    nextOpen = { canceled: false, filePaths: [iconPath] };
+    stub.nextOpen = { canceled: false, filePaths: [iconPath] };
     const nMore = (await els()).length;
     await clickAt(...moreAt);
     await clickAt(...(await centreOf('#more-menu [data-item=insertImage]'))); await sleep(800);
@@ -481,9 +196,9 @@ app.whenReady().then(async () => {
   }
   const konaiPath = path.join(profile, 'pic.konai'), pngPath = path.join(profile, 'out.png');
   fs.writeFileSync(konaiPath, await js(`(() => { const d = JSON.parse(window.__konaiDebug.sceneText()); return JSON.stringify({ ...d, elements: d.elements.filter((e) => e.id === ${JSON.stringify(added[0]?.id)}) }); })()`));
-  nextOpen = { canceled: false, filePaths: [konaiPath] };
-  nextSave = { canceled: false, filePath: pngPath };
-  msgResponse = 1; // "don't save" when asked about the current drawing
+  stub.nextOpen = { canceled: false, filePaths: [konaiPath] };
+  stub.nextSave = { canceled: false, filePath: pngPath };
+  stub.msgResponse = 1; // "don't save" when asked about the current drawing
   wc.send('menu', 'open');
   for (let i = 0; i < 100 && (await els()).length !== 1; i++) await sleep(5);
   wc.send('menu', 'exportPng');
@@ -502,7 +217,7 @@ app.whenReady().then(async () => {
   // A file from before fonts existed: its text is re-measured in the new font, silently.
   const oldPath = path.join(profile, 'old.konai');
   fs.writeFileSync(oldPath, JSON.stringify({ type: 'konai-draw', version: 1, elements: [{ id: 'old1', type: 'text', x: 10, y: 10, width: 5, height: 25, text: '旧ファイルの文字', fontSize: 20 }], appState: {} }));
-  nextOpen = { canceled: false, filePaths: [oldPath] };
+  stub.nextOpen = { canceled: false, filePaths: [oldPath] };
   wc.send('menu', 'open'); await sleep(1500);
   const old = (await els()).find((e) => e.id === 'old1');
   check('old text is re-measured in the new font', !!old && old.fontFamily === 'yusei-magic' && old.width > 50, old && String(old.width));
@@ -519,7 +234,7 @@ app.whenReady().then(async () => {
   const selIds = () => js(`[...window.__konaiDebug.state.selectedIds]`);
   const order = async () => (await els()).map((e) => e.id).join(',');
   const centre = (e) => [e.x + e.width / 2, e.y + e.height / 2];
-  msgResponse = 1;
+  stub.msgResponse = 1;
   wc.send('menu', 'new'); await sleep(400);
   // A picture copied, then a new drawing: pasting brings the picture data along.
   await paste(pngFile(30, 20)); await sleep(400);
@@ -747,21 +462,21 @@ app.whenReady().then(async () => {
     check('copying says so', await js(`(() => { const t = document.getElementById('toast'); return !t.hidden && t.textContent === 'PNG をコピーしました'; })()`));
     check('copying keeps the selection', (await selIds()).length === 2);
     const selPng = path.join(profile, 'selection.png');
-    nextSave = { canceled: false, filePath: selPng };
+    stub.nextSave = { canceled: false, filePath: selPng };
     await rightClick(550, 204); await pick('savePng');
     for (let i = 0; i < 100 && !fs.existsSync(selPng); i++) await sleep(50);
     await sleep(200);
     const saved = fs.existsSync(selPng) ? nativeImage.createFromPath(selPng) : null;
-    check('save as PNG offers 選択範囲.png', lastSaveOptions?.defaultPath === '選択範囲.png', String(lastSaveOptions?.defaultPath));
+    check('save as PNG offers 選択範囲.png', stub.lastSaveOptions?.defaultPath === '選択範囲.png', String(stub.lastSaveOptions?.defaultPath));
     check('save as PNG writes the selection only', !!saved && !saved.isEmpty() && saved.getSize().width === wantW && saved.getSize().height === wantH && same(rgbAt(saved, ...cAt), hex(bg)), JSON.stringify(saved && saved.getSize()));
     // The whole export still has everything, C included, and offers its old name.
     const allPng = path.join(profile, 'all.png');
-    nextSave = { canceled: false, filePath: allPng };
+    stub.nextSave = { canceled: false, filePath: allPng };
     wc.send('menu', 'exportPng');
     for (let i = 0; i < 100 && !fs.existsSync(allPng); i++) await sleep(50);
     await sleep(200);
     const all = fs.existsSync(allPng) ? nativeImage.createFromPath(allPng) : null;
-    check('the whole export is unchanged and shows the unselected shape', !!all && !all.isEmpty() && lastSaveOptions?.defaultPath === '無題.png' && all.getSize().width === wantW && all.getSize().height === wantH && same(rgbAt(all, ...cAt), hex('#1971c2')), JSON.stringify(all && [all.getSize(), rgbAt(all, ...cAt)]));
+    check('the whole export is unchanged and shows the unselected shape', !!all && !all.isEmpty() && stub.lastSaveOptions?.defaultPath === '無題.png' && all.getSize().width === wantW && all.getSize().height === wantH && same(rgbAt(all, ...cAt), hex('#1971c2')), JSON.stringify(all && [all.getSize(), rgbAt(all, ...cAt)]));
     // Outside the frame, empty canvas clears the selection as before.
     await sel(A.id, B.id);
     await rightClick(550, 300);
@@ -919,12 +634,12 @@ app.whenReady().then(async () => {
   check('duplicate and paste keep the angle', dup.id !== R0.id && pst.id !== dup.id && near(dup.angle, Math.PI / 6, 1e-9) && near(pst.angle, Math.PI / 6, 1e-9), `${dup.angle} ${pst.angle}`);
   // Saving and opening keeps the angle.
   const rotPath = path.join(profile, 'rotated.konai');
-  nextSave = { canceled: false, filePath: rotPath };
+  stub.nextSave = { canceled: false, filePath: rotPath };
   wc.send('menu', 'saveAs');
   for (let i = 0; i < 100 && !fs.existsSync(rotPath); i++) await sleep(50);
   await sleep(200);
   wc.send('menu', 'new'); await sleep(400);
-  nextOpen = { canceled: false, filePaths: [rotPath] };
+  stub.nextOpen = { canceled: false, filePaths: [rotPath] };
   wc.send('menu', 'open'); await sleep(800);
   check('rotated shape saves and opens', near((await get(R0.id))?.angle ?? -1, Math.PI / 6, 1e-9));
   // Editing a turned text: the editor turns with it and the angle stays.
@@ -967,7 +682,7 @@ app.whenReady().then(async () => {
   const X = (await els()).at(-1);
   await setAngle(X.id, Math.PI / 4); await sleep(60);
   const outPath = path.join(profile, 'rotated.png');
-  nextSave = { canceled: false, filePath: outPath };
+  stub.nextSave = { canceled: false, filePath: outPath };
   wc.send('menu', 'exportPng');
   for (let i = 0; i < 100 && !fs.existsSync(outPath); i++) await sleep(50);
   await sleep(200);
@@ -1115,19 +830,19 @@ app.whenReady().then(async () => {
   await key('Escape');
   // Saving and opening keeps the connections; ends saved off their shapes are put back without a change to save.
   const conPath = path.join(profile, 'connectors.konai');
-  nextSave = { canceled: false, filePath: conPath };
+  stub.nextSave = { canceled: false, filePath: conPath };
   wc.send('menu', 'saveAs');
   for (let i = 0; i < 100 && !fs.existsSync(conPath); i++) await sleep(50);
   await sleep(200);
   const staleText = await js(`(() => { const d = JSON.parse(window.__konaiDebug.sceneText()); d.elements = d.elements.map((e) => (e.id === ${JSON.stringify(K2.id)} ? { ...e, x: 0, y: 0, points: [[0, 0], [10, 10]] } : e)); return JSON.stringify(d); })()`);
   wc.send('menu', 'new'); await sleep(400);
-  nextOpen = { canceled: false, filePaths: [conPath] };
+  stub.nextOpen = { canceled: false, filePaths: [conPath] };
   wc.send('menu', 'open'); await sleep(800);
   const reopened = await get(K2.id), reK3 = await get(K3.id);
   check('connections survive saving and opening', bound(reopened, 'start') === KA.id && bound(reopened, 'end') === KB.id && bound(reK3, 'end') === KS.id, JSON.stringify([bound(reopened, 'start'), bound(reopened, 'end')]));
   const stalePath = path.join(profile, 'stale.konai');
   fs.writeFileSync(stalePath, staleText);
-  nextOpen = { canceled: false, filePaths: [stalePath] };
+  stub.nextOpen = { canceled: false, filePaths: [stalePath] };
   wc.send('menu', 'open'); await sleep(800);
   const fixed = await get(K2.id);
   check('opening puts connected ends back on their shapes, silently', !!fixed && onEdge(await get(KA.id), tips(fixed)[0]) && onEdge(await get(KB.id), tips(fixed)[1]) && !(await js(`window.__konaiDebug.state.dirty`)) && !(await js(`window.__konaiDebug.history.canUndo()`)), JSON.stringify(fixed && tips(fixed)));
@@ -1324,12 +1039,12 @@ app.whenReady().then(async () => {
     // Saving and opening keeps the notes as they are, date included.
     const before = (await els()).filter((e) => e.type === 'note');
     const notePath = path.join(profile, 'notes.konai');
-    nextSave = { canceled: false, filePath: notePath };
+    stub.nextSave = { canceled: false, filePath: notePath };
     wc.send('menu', 'saveAs');
     for (let i = 0; i < 100 && !fs.existsSync(notePath); i++) await sleep(50);
     await sleep(200);
     wc.send('menu', 'new'); await sleep(400);
-    nextOpen = { canceled: false, filePaths: [notePath] };
+    stub.nextOpen = { canceled: false, filePaths: [notePath] };
     wc.send('menu', 'open'); await sleep(800);
     const after = (await els()).filter((e) => e.type === 'note');
     const keyOf = (e) => JSON.stringify([e.id, e.text, e.createdAt, e.minHeight, Math.round(e.height), e.width, e.backgroundColor, e.fontFamily]);
@@ -1347,7 +1062,7 @@ app.whenReady().then(async () => {
     check('undo takes the tapped note away', !(await els()).some((e) => e.type === 'note'));
     await key('n'); await clickAt(...ns([400, 300])); await sleep(200); await key('Escape');
     const nPng = path.join(profile, 'note.png');
-    nextSave = { canceled: false, filePath: nPng };
+    stub.nextSave = { canceled: false, filePath: nPng };
     wc.send('menu', 'exportPng');
     for (let i = 0; i < 100 && !fs.existsSync(nPng); i++) await sleep(50);
     await sleep(200);
@@ -1367,7 +1082,7 @@ app.whenReady().then(async () => {
 
   // ---- blur ----
   {
-    msgResponse = 1;
+    stub.msgResponse = 1;
     wc.send('menu', 'new'); await sleep(400); await key('Escape');
     const BS = () => js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`);
     const getB = async (id) => (await els()).find((e) => e.id === id);
@@ -1388,7 +1103,7 @@ app.whenReady().then(async () => {
     };
     const exportTo = async (name) => {
       const p = path.join(profile, name);
-      nextSave = { canceled: false, filePath: p };
+      stub.nextSave = { canceled: false, filePath: p };
       wc.send('menu', 'exportPng');
       for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
       await sleep(200);
@@ -1496,7 +1211,7 @@ app.whenReady().then(async () => {
     const copySel = async (...ids) => { clipboard.clear(); await sel(...ids); await rightClick(720, 410); await pick('copyPng'); await sleep(400); return readClip(); };
     const saveSel = async (name) => {
       const p = path.join(profile, name);
-      nextSave = { canceled: false, filePath: p };
+      stub.nextSave = { canceled: false, filePath: p };
       await rightClick(720, 410); await pick('savePng');
       for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
       await sleep(200);
@@ -1609,7 +1324,7 @@ app.whenReady().then(async () => {
 
   // ---- block arrows and the shapes button ----
   {
-    msgResponse = 1;
+    stub.msgResponse = 1;
     wc.send('menu', 'new'); await sleep(400); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await sel();
@@ -1755,7 +1470,7 @@ app.whenReady().then(async () => {
     const P = (await els()).at(-1);
     await key('Escape');
     const pngPath = path.join(profile, 'block-arrow.png');
-    nextSave = { canceled: false, filePath: pngPath };
+    stub.nextSave = { canceled: false, filePath: pngPath };
     wc.send('menu', 'exportPng');
     for (let i = 0; i < 100 && !fs.existsSync(pngPath); i++) await sleep(50);
     await sleep(200);
@@ -1816,9 +1531,9 @@ app.whenReady().then(async () => {
 
     check('library: no root yet, and listing says so', await lib('k.libraryRoot()') === null && (await lib(`k.libraryList('')`)).error === 'no-root');
     check('library: a cancelled folder dialog sets no root', await lib('k.libraryChooseRoot()') === null && !fs.existsSync(path.join(profile, 'library.json')));
-    nextOpen = { canceled: false, filePaths: [libDir] };
+    stub.nextOpen = { canceled: false, filePaths: [libDir] };
     const chosen = await lib('k.libraryChooseRoot()');
-    nextOpen = null;
+    stub.nextOpen = null;
     const libFile = () => JSON.parse(fs.readFileSync(path.join(profile, 'library.json'), 'utf8'));
     check('library: the folder dialog sets the root, saved by the main process', chosen === libDir && await lib('k.libraryRoot()') === libDir && libFile().root === libDir, JSON.stringify(chosen));
 
@@ -1923,7 +1638,7 @@ app.whenReady().then(async () => {
     fs.mkdirSync(path.join(bigRoot, 'files'), { recursive: true });
     for (let i = 0; i <= 5000; i++) fs.writeFileSync(path.join(bigRoot, 'files', `f${String(i).padStart(4, '0')}.svg`), tinySvg);
     for (let i = 0; i <= 2000; i++) fs.mkdirSync(path.join(bigRoot, 'dirs', `d${String(i).padStart(4, '0')}`), { recursive: true });
-    const setRoot = async (dir) => { nextOpen = { canceled: false, filePaths: [dir] }; const r = await lib('k.libraryChooseRoot()'); nextOpen = null; return r === dir; };
+    const setRoot = async (dir) => { stub.nextOpen = { canceled: false, filePaths: [dir] }; const r = await lib('k.libraryChooseRoot()'); stub.nextOpen = null; return r === dir; };
     check('library: a big folder can be chosen as the root', await setRoot(path.join(bigRoot, 'files')));
     const many = await lib(`k.libraryList('')`);
     check('library: a folder with more than 5000 images lists 5000 and says it was cut short', many.ok && many.images.length === 5000 && many.truncated === true, JSON.stringify([many.ok, many.images?.length, many.truncated]));
@@ -2090,26 +1805,26 @@ app.whenReady().then(async () => {
     // 「フォルダを変更…」 asks for a folder; cancelling keeps the root.
     await click('#library-choose'); await sleep(400);
     check('cancelling 「フォルダを変更…」 keeps the folder', (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root' && (await cards()).length === 8);
-    nextOpen = { canceled: false, filePaths: [path.join(libDir, 'sub')] };
+    stub.nextOpen = { canceled: false, filePaths: [path.join(libDir, 'sub')] };
     await click('#library-choose'); await sleep(800);
-    nextOpen = null;
+    stub.nextOpen = null;
     check('「フォルダを変更…」 makes the chosen folder the root', (await js(`document.getElementById('library-root-name').textContent`)) === 'sub' && (await cards()).join() === 'folder:deep,image:blue.png' && (await crumbs()).join('/') === 'sub');
-    nextOpen = { canceled: false, filePaths: [libDir] };
+    stub.nextOpen = { canceled: false, filePaths: [libDir] };
     await click('#library-choose'); await sleep(800);
-    nextOpen = null;
+    stub.nextOpen = null;
     // 更新 reads the folder again.
     fs.writeFileSync(path.join(libDir, 'new.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
     await click('#library-refresh'); await sleep(800);
     check('更新 reads the folder again', (await cards()).includes('image:new.svg'));
     check('a folder shown in full says nothing about items left out', await js(`document.getElementById('library-message').hidden`));
     // A folder with more images than are shown says so.
-    nextOpen = { canceled: false, filePaths: [path.join(profile, 'library-big', 'files')] };
+    stub.nextOpen = { canceled: false, filePaths: [path.join(profile, 'library-big', 'files')] };
     await click('#library-choose'); await sleep(2500);
-    nextOpen = null;
+    stub.nextOpen = null;
     check('a folder with more items than are shown says 「表示しきれない項目があります」', (await js(`document.getElementById('library-message').textContent`)) === '表示しきれない項目があります' && await js(`document.getElementById('library-message').getClientRects().length > 0`) && (await js(`document.querySelectorAll('#library-grid .lib-card').length`)) === 5000);
-    nextOpen = { canceled: false, filePaths: [libDir] };
+    stub.nextOpen = { canceled: false, filePaths: [libDir] };
     await click('#library-choose'); await sleep(800);
-    nextOpen = null;
+    stub.nextOpen = null;
     check('back at the first root the message is gone', await js(`document.getElementById('library-message').hidden`) && (await cards()).includes('image:new.svg'));
     // A narrow window: the drawer and the top bars still do not overlap.
     const [ww, wh] = win.getContentSize();
@@ -2278,7 +1993,7 @@ app.whenReady().then(async () => {
 
   // ---- highlighter ----
   {
-    msgResponse = 1;
+    stub.msgResponse = 1;
     wc.send('menu', 'new'); await sleep(400); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
@@ -2288,7 +2003,7 @@ app.whenReady().then(async () => {
     const dist = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
     const exportTo = async (name) => {
       const p = path.join(profile, name);
-      nextSave = { canceled: false, filePath: p };
+      stub.nextSave = { canceled: false, filePath: p };
       wc.send('menu', 'exportPng');
       for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
       await sleep(200);
@@ -2369,7 +2084,7 @@ app.whenReady().then(async () => {
       const ids = [txt.id, hl.id];
       await js(`window.__konaiDebug.select(${JSON.stringify(ids)})`); await sleep(100);
       const p = path.join(profile, 'hl-sel.png');
-      nextSave = { canceled: false, filePath: p };
+      stub.nextSave = { canceled: false, filePath: p };
       await rightClick(...(await js(`window.__konaiDebug.frameOnScreen().center`))); await pick('savePng');
       for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
       await sleep(200);
@@ -2397,7 +2112,7 @@ app.whenReady().then(async () => {
     await key('Escape');
 
     // One stroke over itself is no darker where it crosses: drawn once, as one band.
-    msgResponse = 1;
+    stub.msgResponse = 1;
     wc.send('menu', 'new'); await sleep(400); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await key('m');
@@ -2512,7 +2227,7 @@ app.whenReady().then(async () => {
   // ---- fill (bucket) ----
   {
     const fresh = async () => {
-      msgResponse = 1;
+      stub.msgResponse = 1;
       wc.send('menu', 'new'); await sleep(400); await key('Escape');
       await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
       if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
@@ -2527,7 +2242,7 @@ app.whenReady().then(async () => {
     const shot = async () => { await sleep(150); return bmp(await wc.capturePage()); };
     const exportTo = async (name) => {
       const p = path.join(profile, name);
-      nextSave = { canceled: false, filePath: p };
+      stub.nextSave = { canceled: false, filePath: p };
       wc.send('menu', 'exportPng');
       for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
       await sleep(200);
@@ -2727,7 +2442,7 @@ app.whenReady().then(async () => {
       await key('v');
       await js(`window.__konaiDebug.select([${JSON.stringify(icon.id)}])`); await sleep(100);
       const p = path.join(profile, 'fill-sel.png');
-      nextSave = { canceled: false, filePath: p };
+      stub.nextSave = { canceled: false, filePath: p };
       await rightClick(ix + 45, iy + 60); await pick('savePng');
       for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
       await sleep(200);
@@ -2754,13 +2469,13 @@ app.whenReady().then(async () => {
     {
       const before = JSON.stringify((await get(icon.id)).fills);
       const p = path.join(profile, 'fill.konai');
-      nextSave = { canceled: false, filePath: p };
+      stub.nextSave = { canceled: false, filePath: p };
       wc.send('menu', 'saveAs');
       for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
       await sleep(300);
       const saved = JSON.parse(fs.readFileSync(p, 'utf8')).elements.find((e) => e.id === icon.id);
       wc.send('menu', 'new'); await sleep(400);
-      nextOpen = { canceled: false, filePaths: [p] };
+      stub.nextOpen = { canceled: false, filePaths: [p] };
       wc.send('menu', 'open'); await sleep(1000);
       const back = await get(icon.id);
       const m = await shot();
@@ -2881,7 +2596,7 @@ app.whenReady().then(async () => {
   // ---- freeshape ----
   {
     const fresh = async () => {
-      msgResponse = 1;
+      stub.msgResponse = 1;
       wc.send('menu', 'new'); await sleep(400); await key('Escape');
       await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
       if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
@@ -3036,7 +2751,7 @@ app.whenReady().then(async () => {
     await key('Escape');
     {
       const pngPath = path.join(profile, 'freeshape.png');
-      nextSave = { canceled: false, filePath: pngPath };
+      stub.nextSave = { canceled: false, filePath: pngPath };
       wc.send('menu', 'exportPng');
       for (let i = 0; i < 100 && !fs.existsSync(pngPath); i++) await sleep(50);
       await sleep(200);
@@ -3051,12 +2766,12 @@ app.whenReady().then(async () => {
     // Saved and opened again, it is the same.
     {
       const p = path.join(profile, 'freeshape.konai');
-      nextSave = { canceled: false, filePath: p };
+      stub.nextSave = { canceled: false, filePath: p };
       wc.send('menu', 'saveAs');
       for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
       await sleep(300);
       wc.send('menu', 'new'); await sleep(400);
-      nextOpen = { canceled: false, filePaths: [p] };
+      stub.nextOpen = { canceled: false, filePaths: [p] };
       wc.send('menu', 'open'); await sleep(800);
       const back = await get(P.id);
       check('freeshape: saved and opened again, it is the same', !!back && JSON.stringify(back) === JSON.stringify(P) && JSON.parse(fs.readFileSync(p, 'utf8')).elements.some((e) => e.type === 'freeshape'));
@@ -3236,7 +2951,7 @@ app.whenReady().then(async () => {
 
   // Line なし: shapes only; drawn as background alone; the fill tool still stops at its edge.
   {
-    msgResponse = 1;
+    stub.msgResponse = 1;
     wc.send('menu', 'new'); await sleep(400); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
@@ -3288,7 +3003,7 @@ app.whenReady().then(async () => {
 
   // The brace: picked from the shapes list, drawn in the dragged box, its point facing the 向き picked; arrows connect.
   {
-    msgResponse = 1;
+    stub.msgResponse = 1;
     wc.send('menu', 'new'); await sleep(400); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
@@ -3333,7 +3048,7 @@ app.whenReady().then(async () => {
   // Line routes: an elbow arrow between two boxes, following them; its turn moved by the yellow handle; round
   // corners; a curve; a start arrowhead; a fan from one side.
   {
-    msgResponse = 1;
+    stub.msgResponse = 1;
     wc.send('menu', 'new'); await sleep(400); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
@@ -3445,7 +3160,7 @@ app.whenReady().then(async () => {
   // Waypoints: a straight arrow bent at its middle, rounded, made smooth; a click adds nothing; a double click
   // takes a turn away; an L from a box's side into another's top.
   {
-    msgResponse = 1;
+    stub.msgResponse = 1;
     wc.send('menu', 'new'); await sleep(400); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await js(`document.getElementById('canvas').focus()`);
@@ -3524,7 +3239,7 @@ app.whenReady().then(async () => {
   // The colour palette: opened beside the style panel; a card set on a rectangle in one undo step; one colour to
   // the line or the background; to an arrow's line; the next style when nothing is selected.
   {
-    msgResponse = 1;
+    stub.msgResponse = 1;
     wc.send('menu', 'new'); await sleep(400); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await js(`document.getElementById('canvas').focus()`);
@@ -3607,7 +3322,7 @@ app.whenReady().then(async () => {
 
   // Labels: a rectangle's middle and corner texts by double click, Enter, undo; an arrow's label; the panel rows.
   {
-    msgResponse = 1;
+    stub.msgResponse = 1;
     wc.send('menu', 'new'); await sleep(400); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await js(`document.getElementById('canvas').focus()`);
@@ -3710,27 +3425,56 @@ app.whenReady().then(async () => {
     await key('Escape');
   }
 
+  // The operations entry point: shapes, labels and a connection in one call are one undo step; a bad list
+  // changes nothing; a stale revision is refused; the scene reads back for an agent.
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    const ops = [
+      { op: 'create', ref: 'api', element: { type: 'rectangle', x: 500, y: 200, width: 180, height: 80, labels: { center: 'API Server' }, style: { backgroundColor: '#b3e3fc', fillStyle: 'solid' } } },
+      { op: 'create', ref: 'db', element: { type: 'ellipse', x: 800, y: 400, width: 140, height: 100, labels: { center: 'MySQL' } } },
+      { op: 'connect', from: 'api', to: 'db', kind: 'arrow', route: 'elbow', label: 'SQL' },
+    ];
+    const rev0 = await js(`window.__konaiDebug.describeScene().revision`);
+    const r = await js(`window.__konaiDebug.applyOps(${JSON.stringify(ops)})`);
+    const after = await els();
+    const scene = await js(`window.__konaiDebug.describeScene()`);
+    check('ops: two shapes with texts and an elbow arrow between them in one call', r.ok && after.length === 3 && after[2].type === 'arrow' && after[2].startBinding?.elementId === r.refs.api && after[0].labels?.center === 'API Server' && scene.revision === rev0 + 1 && scene.elements[2].from === r.refs.api, JSON.stringify(r.ok ? r.refs : r));
+    {
+      const img = await wc.capturePage(); await sleep(100);
+      const m = { w: img.getSize().width, b: img.toBitmap() };
+      const px = (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
+      const blue = px(520, 215);
+      check('ops: they are drawn (the solid pale blue box)', blue[2] > 220 && blue[0] < 200, JSON.stringify(blue));
+    }
+    const bad = await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 10, height: 10 } }, { op: 'move', ids: ['nobody'], dx: 1, dy: 1 }])`);
+    check('ops: a list with a bad operation changes nothing and says which and why', !bad.ok && bad.index === 1 && /nobody/.test(bad.error) && (await els()).length === 3, JSON.stringify(bad));
+    const stale = await js(`window.__konaiDebug.applyOps([{ op: 'delete', ids: [${JSON.stringify(r.refs.db)}] }], { expectedRevision: ${rev0} })`);
+    check('ops: a list made from an older look of the drawing is refused', !stale.ok && /revision/.test(stale.error) && (await els()).length === 3, JSON.stringify(stale));
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(200);
+    check('ops: one undo takes the whole call back', (await els()).length === 0);
+    await key('z', ['control', 'shift']); await sleep(200);
+    check('ops: redo brings it all back', (await els()).length === 3);
+    await key('Escape');
+  }
+
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
   {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');
     const about = help?.submenu?.items.find((m) => m.label === 'konai-draw について');
     check('the menu bar ends with ヘルプ holding konai-draw について', !!about && Menu.getApplicationMenu().items.at(-1) === help, JSON.stringify(Menu.getApplicationMenu()?.items.map((m) => m.label)));
-    const version = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version;
-    const saved = msgResponse;
-    msgResponse = 0; lastBox = null; openedUrl = null;
+    const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+    const saved = stub.msgResponse;
+    stub.msgResponse = 0; stub.lastBox = null; stub.openedUrl = null;
     about?.click(); await sleep(300);
-    check('about shows the name, version and licence', !!lastBox && lastBox.message === `konai-draw\nバージョン ${version}` && /MIT License © 2026 KD/.test(lastBox.detail) && /Electron /.test(lastBox.detail) && !!lastBox.icon && openedUrl === null, JSON.stringify(lastBox && { message: lastBox.message, detail: lastBox.detail }));
-    msgResponse = 1; openedUrl = null;
+    check('about shows the name, version and licence', !!stub.lastBox && stub.lastBox.message === `konai-draw\nバージョン ${version}` && /MIT License © 2026 KD/.test(stub.lastBox.detail) && /Electron /.test(stub.lastBox.detail) && !!stub.lastBox.icon && stub.openedUrl === null, JSON.stringify(stub.lastBox && { message: stub.lastBox.message, detail: stub.lastBox.detail }));
+    stub.msgResponse = 1; stub.openedUrl = null;
     about?.click(); await sleep(300);
-    check('its GitHub button opens the repository', openedUrl === 'https://github.com/ichiokondo007/konai-draw', String(openedUrl));
-    msgResponse = saved;
+    check('its GitHub button opens the repository', stub.openedUrl === 'https://github.com/ichiokondo007/konai-draw', String(stub.openedUrl));
+    stub.msgResponse = saved;
   }
 
   check('no console errors', problems.length === 0, problems.join(' | '));
-  if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
-  app.exit(failures.length ? 1 : 0);
-}).catch((err) => {
-  // A check that throws must fail the run, not leave it to time out (a killed Electron exits 0).
-  console.log(`FAIL smoke script crashed — ${err && err.stack ? err.stack.split('\n')[0] : err}`);
-  app.exit(1);
-});
+};

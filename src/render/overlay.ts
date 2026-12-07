@@ -1,0 +1,158 @@
+// What is drawn over the drawing: the selection's frame and handles, and the shape a line end would connect to.
+import { bounds } from '../core/elements.ts';
+import { handlePositions, ROTATION_GAP } from '../core/hit.ts';
+import { centerOf, frameBox, normalizeAngle, rotatePoint } from '../core/rotate.ts';
+import type { Box, DrawElement, Point, View } from '../core/types.ts';
+import { ACCENT } from './shared.ts';
+
+/** The frame drawn round the selection: a box turned by `angle` round its centre. */
+export interface SelectionFrame {
+  box: Box;
+  angle: number;
+}
+
+/** One end dot of the lone selected line or arrow, in scene coordinates; `bound` when it is connected. */
+export interface EndHandle {
+  point: Point;
+  bound: boolean;
+}
+
+
+/** Outline of `box` grown by `pad` screen pixels, turned by `angle` round its centre, in screen pixels. */
+export function framePath(ctx: CanvasRenderingContext2D, box: Box, angle: number, pad: number, scale: number, toPx: (x: number, y: number) => Point) {
+  const p = pad / scale;
+  const c: Point = [box.x + box.width / 2, box.y + box.height / 2];
+  const corners: Point[] = [[box.x - p, box.y - p], [box.x + box.width + p, box.y - p], [box.x + box.width + p, box.y + box.height + p], [box.x - p, box.y + box.height + p]];
+  ctx.beginPath();
+  corners.forEach((pt, i) => {
+    const [x, y] = toPx(...rotatePoint(pt, c, angle));
+    if (i) ctx.lineTo(x, y);
+    else ctx.moveTo(x, y);
+  });
+  ctx.closePath();
+}
+
+/** Screen pixels between a connection candidate's outline and the highlight round it. */
+const BIND_TARGET_PAD = 4;
+
+/** The highlight round the shape a line end would connect to, following its outline and its angle. */
+export function drawBindTarget(ctx: CanvasRenderingContext2D, view: View, el: DrawElement, dpr: number) {
+  const scale = view.zoom * dpr;
+  const b = bounds(el);
+  const p = BIND_TARGET_PAD / view.zoom;
+  const x = b.x - p, y = b.y - p, w = b.width + 2 * p, h = b.height + 2 * p;
+  const [cx, cy] = centerOf(el);
+  ctx.save();
+  ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
+  const angle = normalizeAngle(el.angle);
+  if (angle) {
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.translate(-cx, -cy);
+  }
+  ctx.beginPath();
+  if (el.type === 'ellipse') {
+    ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, 2 * Math.PI);
+  } else if (el.type === 'diamond') {
+    ctx.moveTo(cx, y);
+    ctx.lineTo(x + w, cy);
+    ctx.lineTo(cx, y + h);
+    ctx.lineTo(x, cy);
+    ctx.closePath();
+  } else {
+    ctx.rect(x, y, w, h);
+  }
+  ctx.fillStyle = 'rgba(15, 118, 110, 0.10)';
+  ctx.fill();
+  ctx.strokeStyle = ACCENT;
+  ctx.lineWidth = 2 / view.zoom;
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** The yellow of a block arrow's shape handles. */
+const SHAPE_HANDLE_FILL = '#fcc419';
+
+export function drawSelection(
+  ctx: CanvasRenderingContext2D, view: View, selected: readonly DrawElement[], frame: SelectionFrame | null | undefined,
+  endHandles: readonly EndHandle[] | null | undefined, shapeHandles: readonly Point[] | null | undefined, dpr: number,
+  waypoints: readonly { point: Point; virtual: boolean }[] | null | undefined = null,
+) {
+  const scale = view.zoom * dpr;
+  const toPx = (x: number, y: number): Point => [(x + view.scrollX) * scale, (y + view.scrollY) * scale];
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.strokeStyle = ACCENT;
+  ctx.lineWidth = dpr;
+  if (selected.length > 1) {
+    ctx.setLineDash([4 * dpr, 4 * dpr]);
+    for (const el of selected) {
+      framePath(ctx, frameBox(el), normalizeAngle(el.angle), 2 * dpr, scale, toPx);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+  }
+  if (frame) {
+    const { box, angle } = frame;
+    framePath(ctx, box, angle, 4 * dpr, scale, toPx);
+    ctx.stroke();
+    const half = 4 * dpr;
+    const handles = handlePositions(box, angle, ROTATION_GAP / view.zoom);
+    // The rotation handle: a white dot joined to the middle of the top edge.
+    // Always there: the gap given above is never 0.
+    if (handles.rotation) {
+      const [tx, ty] = toPx(...handles.n);
+      const [rx, ry] = toPx(...handles.rotation);
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(rx, ry);
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(rx, ry, 5 * dpr, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.stroke();
+    }
+    for (const [name, [hx, hy]] of Object.entries(handles)) {
+      if (name === 'rotation') continue;
+      const [px, py] = toPx(hx, hy);
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(angle);
+      ctx.fillRect(-half, -half, half * 2, half * 2);
+      ctx.strokeRect(-half, -half, half * 2, half * 2);
+      ctx.restore();
+    }
+  }
+  // A lone straight line: a small dot on each turn, a faint one on each section's middle (under the end dots).
+  for (const { point, virtual } of waypoints ?? []) {
+    const [px, py] = toPx(...point);
+    ctx.save();
+    if (virtual) ctx.globalAlpha = 0.45;
+    ctx.fillStyle = virtual ? ACCENT : '#ffffff';
+    ctx.beginPath();
+    ctx.arc(px, py, (virtual ? 3.5 : 4) * dpr, 0, 2 * Math.PI);
+    ctx.fill();
+    if (!virtual) ctx.stroke();
+    ctx.restore();
+  }
+  // A lone line or arrow: a dot on each end, filled when that end is connected.
+  for (const { point, bound } of endHandles ?? []) {
+    const [px, py] = toPx(...point);
+    ctx.fillStyle = bound ? ACCENT : '#ffffff';
+    ctx.beginPath();
+    ctx.arc(px, py, 5 * dpr, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
+  }
+  // A lone block arrow: its yellow handles, over the frame.
+  for (const point of shapeHandles ?? []) {
+    const [px, py] = toPx(...point);
+    ctx.fillStyle = SHAPE_HANDLE_FILL;
+    ctx.beginPath();
+    ctx.arc(px, py, 5 * dpr, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
+  }
+  ctx.restore();
+}

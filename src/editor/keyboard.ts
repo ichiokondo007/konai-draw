@@ -1,5 +1,4 @@
 // The keyboard: shortcuts, tool keys, the space bar for panning and arrow-key nudges.
-import { bringToFront, sendToBack, bringForward, sendBackward } from '../core/order.ts';
 import { toolCursor } from '../core/cursors.ts';
 import type { Editor, Tool } from './editor.ts';
 import { labelTarget } from './editor.ts';
@@ -58,8 +57,8 @@ export function installKeyboard(editor: Editor): void {
     } else if (mod && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
       e.preventDefault();
       editor.endNudge();
-      if (e.key === 'ArrowUp') editor.reorder(e.shiftKey ? bringToFront : bringForward);
-      else editor.reorder(e.shiftKey ? sendToBack : sendBackward);
+      if (e.key === 'ArrowUp') editor.reorder(e.shiftKey ? 'front' : 'forward');
+      else editor.reorder(e.shiftKey ? 'back' : 'backward');
     } else if (mod || e.altKey) {
       // Leave other shortcuts to the menu.
     } else if (e.key === 'Delete' || e.key === 'Backspace') {

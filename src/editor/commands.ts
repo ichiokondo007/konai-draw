@@ -1,12 +1,12 @@
 // Commands: undo / redo, delete, duplicate, select all, stacking order, copying and pasting a style,
 // arrow-key nudges and zoom; and the toolbar, zoom and undo / redo buttons.
-import { measureText, randomId, randomSeed } from '../core/elements.ts';
+import { measureText } from '../core/elements.ts';
 import { move } from '../core/hit.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
-import { remapBindings, unbindUnmoved } from '../core/bindings.ts';
+import { unbindUnmoved } from '../core/bindings.ts';
 import { pickStyle, applyStyleTo, styleForShapes } from '../core/clipboard.ts';
 import { zoomAt, ZOOM_STEP } from '../core/view.ts';
-import { datedNow, fitNote, readNoteStyle } from '../core/wrap.ts';
+import { fitNote, readNoteStyle } from '../core/wrap.ts';
 import { readBlurStyle } from '../core/blur.ts';
 import { readHighlightStyle } from '../core/highlight.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
@@ -25,6 +25,7 @@ export function installCommands(editor: Editor): void {
     if (editor.editing) editor.finishEditing();
     if (!history.canUndo()) return;
     editor.setElements(history.undo());
+    state.revision++;
     state.dirty = true;
     editor.afterChange();
     editor.refitText(state.elements);
@@ -35,29 +36,43 @@ export function installCommands(editor: Editor): void {
     if (editor.editing) editor.finishEditing();
     if (!history.canRedo()) return;
     editor.setElements(history.redo());
+    state.revision++;
     state.dirty = true;
     editor.afterChange();
     editor.refitText(state.elements);
   }
 
+  /**
+   * The commands below go through the operations entry point. A text being typed is finished first, so the
+   * selection they read is the one left after it (finishing can drop an empty text). They cannot fail in
+   * normal use; if one ever does, it says so in the console (the smoke test counts console warnings).
+   */
+  function viaOps(ops: unknown[]) {
+    const r = editor.applyOps(ops);
+    if (!r.ok) console.warn(`konai-draw: ${r.error}`);
+    return r;
+  }
+
   function deleteSelected() {
-    if (editor.action || !state.selectedIds.size) return;
-    editor.setElements(state.elements.filter((el) => !state.selectedIds.has(el.id)));
-    editor.commit();
+    if (editor.action) return;
+    if (editor.editing) editor.finishEditing();
+    if (!state.selectedIds.size) return;
+    viaOps([{ op: 'delete', ids: [...state.selectedIds] }]);
   }
 
   function duplicateSelected() {
     if (editor.action) return;
-    const originals = editor.selected();
-    if (!originals.length) return;
-    const idMap = new Map(originals.map((el) => [el.id, randomId()]));
-    // Copies connect to each other; an end connected to a shape that was not copied comes loose.
-    // A copied note is a new note, dated now.
-    const now = Date.now();
-    const copies = remapBindings(originals.map((el) => datedNow({ ...move(el, 10, 10), id: idMap.get(el.id) ?? randomId(), seed: randomSeed() }, now)), idMap);
-    editor.setElements([...state.elements, ...copies]);
-    editor.select(copies.map((el) => el.id));
-    editor.commit();
+    if (editor.editing) editor.finishEditing();
+    // In the drawing's order, so the copies stack as the originals do. Copies connect to each other; an end
+    // connected to a shape that was not copied comes loose; a copied note is dated now (see core/ops.ts).
+    const ids = editor.selected().map((el) => el.id);
+    if (!ids.length) return;
+    const r = viaOps([{ op: 'duplicate', ids, dx: 10, dy: 10 }]);
+    if (r.ok) {
+      editor.select(r.ids);
+      editor.updateUi();
+      editor.requestDraw();
+    }
   }
 
   function selectAll() {
@@ -68,13 +83,12 @@ export function installCommands(editor: Editor): void {
     editor.requestDraw();
   }
 
-  /** Restack the selection with one of the order functions; one undo step when the order changed. */
-  function reorder(fn: Reorder) {
-    if (editor.action || !state.selectedIds.size) return;
-    const next = fn(state.elements, state.selectedIds);
-    if (next.every((el, i) => el === state.elements[i])) return;
-    editor.setElements(next);
-    editor.commit();
+  /** Restack the selection; one undo step when the order changed (applyOps records nothing otherwise). */
+  function reorder(to: Reorder) {
+    if (editor.action) return;
+    if (editor.editing) editor.finishEditing();
+    if (!state.selectedIds.size) return;
+    viaOps([{ op: 'reorder', ids: [...state.selectedIds], to }]);
   }
 
   /** Remember the style of `el`, or of the topmost selected element. */
