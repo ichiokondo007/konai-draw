@@ -76,3 +76,16 @@ test('group ids read from a file: strings only, no repeats, at most 20', () => {
   assert.deepEqual(readGroupIds(['a', '', 'a', 3, 'b']), ['a', 'b']);
   assert.equal(readGroupIds(Array.from({ length: 50 }, (_, i) => `g${i}`)).length, 20);
 });
+
+// Before groups were indexed this took seconds (each member looked up through the whole drawing); it takes
+// milliseconds now, and a few hundred when every test file runs at once.
+test('choosing in a big drawing stays quick, with or without groups', () => {
+  const many = Array.from({ length: 10000 }, (_, i) => el(`e${i}`, i % 3 === 0 ? [`g${Math.floor(i / 30)}`] : undefined));
+  const plain = Array.from({ length: 10000 }, (_, i) => el(`p${i}`));
+  const t0 = performance.now();
+  expandToUnits(many, many.map((e) => e.id), null);
+  unitsFullyIn(many, new Set(many.map((e) => e.id)), null);
+  expandToUnits(plain, plain.map((e) => e.id), null);
+  unitsFullyIn(plain, new Set(plain.map((e) => e.id)), null);
+  assert.ok(performance.now() - t0 < 2000, `${Math.round(performance.now() - t0)} ms`);
+});

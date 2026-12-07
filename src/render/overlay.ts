@@ -158,7 +158,7 @@ export function drawSelection(
 }
 
 /** Room between an entered group and its dashed frame, in screen pixels. */
-const GROUP_FRAME_PAD = 8;
+export const GROUP_FRAME_PAD = 8;
 
 /** The entered group's frame: a thin dashed box round it, in the accent colour, faint. */
 export function drawGroupFrame(ctx: CanvasRenderingContext2D, view: View, box: Box, dpr: number) {

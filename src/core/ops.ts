@@ -13,7 +13,7 @@ import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, createElement, createImageE
 import type { MeasureFn, Rng } from './elements.ts';
 import { isFontId } from './fonts.ts';
 import { move } from './hit.ts';
-import { expandToUnits, groupElements, remapGroupIds, selectedUnits, wholeGroups, withoutGroups } from './groups.ts';
+import { MAX_GROUP_DEPTH, expandToUnits, groupElements, remapGroupIds, selectedUnits, wholeGroups, withoutGroups } from './groups.ts';
 import { DEFAULT_LABEL_SIZE, LABEL_PADDING, LABEL_POSITIONS, canHoldLabels, labelBoxes, withLabel } from './labels.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
@@ -412,7 +412,13 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     if (indexed === els) return;
     byId = new Map(els.map((el) => [el.id, el]));
     byGroup = new Map();
-    for (const el of els) for (const g of el.groupIds ?? []) byGroup.set(g, [...(byGroup.get(g) ?? []), el.id]);
+    for (const el of els) {
+      for (const g of el.groupIds ?? []) {
+        const list = byGroup.get(g);
+        if (list) list.push(el.id);
+        else byGroup.set(g, [el.id]);
+      }
+    }
     indexed = els;
   };
   const lookup = (id: string): DrawElement | undefined => {
@@ -436,6 +442,19 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     const given: readonly unknown[] = v;
     // A group (its id, or the ref it was made with) stands for all its members.
     return new Set(given.flatMap((x) => groupNamed(x) ?? [resolve(x, name)]));
+  };
+  /**
+   * The group the things are in, for group and duplicate: `within` when given (the app's entered group; all of
+   * them must be in it), else the deepest group they all share that they are not the whole of.
+   */
+  const withinOf = (given: unknown, which: ReadonlySet<string>): string | null => {
+    const shared = sharedGroups(which);
+    if (given !== undefined) {
+      const g = typeof given === 'string' ? refs.get(given) ?? given : null;
+      if (g === null || !shared.includes(g)) throw new OpError('within must be a group all of them are in');
+      return g;
+    }
+    return shared.find((g) => !(byGroup.get(g) ?? []).every((id) => which.has(id))) ?? null;
   };
   /** The groups all of `ids` are in, innermost first (their deepest shared group is the first). */
   const sharedGroups = (which: ReadonlySet<string>): string[] => {
@@ -532,12 +551,13 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           // Grouped where they all are: inside the deepest group they share (as inside an entered group in the
           // app), else outermost; each thing taken whole (a group is never split).
           const which = resolveAll(op.ids, 'ids');
-          const shared = sharedGroups(which);
-          const within = shared.find((g) => !(byGroup.get(g) ?? []).every((id) => which.has(id))) ?? null;
+          const within = withinOf(op.within, which);
           const units = selectedUnits(els, which, within);
           if (units.length < 2) throw new OpError('group needs at least two things (a whole group counts as one)');
+          const members = expandToUnits(els, which, within);
+          if ([...members].some((m) => (lookup(m)?.groupIds?.length ?? 0) >= MAX_GROUP_DEPTH)) throw new OpError(`groups go at most ${MAX_GROUP_DEPTH} deep`);
           const id = randomId(ctx.rng);
-          els = groupElements(els, expandToUnits(els, which, within), within, id);
+          els = groupElements(els, members, within, id);
           named(op.ref, id);
           ids.push(id);
           break;
@@ -564,9 +584,11 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const originals = els.filter((el) => which.has(el.id));
           const idMap = new Map(originals.map((el) => [el.id, randomId(ctx.rng)]));
           const moved = remapBindings(originals.map((el) => datedNow({ ...move(el, dx, dy), id: idMap.get(el.id) ?? randomId(ctx.rng), seed: randomSeed(ctx.rng) }, ctx.now)), idMap);
-          // Groups copied whole become new groups; the groups round all of them (where they were copied inside) stay.
+          // Groups copied whole become new groups; the copies stay in the group they were made in (see withinOf).
           const whole = wholeGroups(els, which);
-          const copies = remapGroupIds(moved, whole, sharedGroups(which).filter((g) => !whole.has(g)), () => randomId(ctx.rng));
+          const within = withinOf(op.within, which);
+          const chain = within === null ? [] : sharedGroups(which).slice(sharedGroups(which).indexOf(within));
+          const copies = remapGroupIds(moved, new Set([...whole].filter((g) => !chain.includes(g))), chain, () => randomId(ctx.rng));
           els = [...els, ...copies];
           ids.push(...copies.map((el) => el.id));
           made();

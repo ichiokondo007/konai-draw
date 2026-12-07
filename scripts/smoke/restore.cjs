@@ -3529,9 +3529,12 @@ module.exports = async (ctx) => {
     await key('g', ['control', 'shift']); await sleep(200);
     E = await byText();
     check('groups: Ctrl+Shift+G takes the group apart', !E.a.groupIds && !E.b.groupIds && !E.t.groupIds && (await selN()) === 3);
+    // Taken apart, one of them let go (Shift+click), then undo: the group is back and chosen whole.
+    await shiftClick(await at(E.t.x + 5, E.t.y + 5));
+    const two = await selN();
     await key('z', ['control']); await sleep(200);
     E = await byText();
-    check('groups: one undo puts it back', E.a.groupIds?.[0] === gid);
+    check('groups: one undo puts it back, chosen whole', E.a.groupIds?.[0] === gid && two === 2 && (await selN()) === 3, `${two} ${await selN()}`);
     await key('g', ['control', 'shift']); await sleep(200);
     await js(`window.__konaiDebug.select(${JSON.stringify([E.a.id, E.b.id])})`);
     await key('g', ['control']); await sleep(200);

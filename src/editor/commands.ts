@@ -68,7 +68,7 @@ export function installCommands(editor: Editor): void {
     // connected to a shape that was not copied comes loose; a copied note is dated now (see core/ops.ts).
     const ids = editor.selected().map((el) => el.id);
     if (!ids.length) return;
-    const r = viaOps([{ op: 'duplicate', ids, dx: 10, dy: 10 }]);
+    const r = viaOps([{ op: 'duplicate', ids, dx: 10, dy: 10, ...(state.editingGroupId !== null ? { within: state.editingGroupId } : {}) }]);
     if (r.ok) {
       editor.select(r.ids);
       editor.updateUi();
@@ -81,7 +81,7 @@ export function installCommands(editor: Editor): void {
     if (editor.action) return;
     if (editor.editing) editor.finishEditing();
     if (selectedUnits(state.elements, state.selectedIds, state.editingGroupId).length < 2) return;
-    viaOps([{ op: 'group', ids: [...state.selectedIds] }]);
+    viaOps([{ op: 'group', ids: [...state.selectedIds], ...(state.editingGroupId !== null ? { within: state.editingGroupId } : {}) }]);
   }
 
   /** Take the chosen groups apart; their members stay chosen. */

@@ -563,9 +563,8 @@ export function createEditor(): Editor {
       leaveGroup();
       return;
     }
-    const ids = new Set(elements.map((el) => el.id));
-    const kept = [...state.selectedIds].filter((id) => ids.has(id));
-    if (kept.length !== state.selectedIds.size) select(kept);
+    // Gone ids leave the choice, and a group that came back (undo, a group made by an agent) is chosen whole.
+    select(state.selectedIds);
   }
 
   function select(ids: Iterable<string>) {
@@ -594,6 +593,8 @@ export function createEditor(): Editor {
 
   function setTool(tool: Tool) {
     if (editor.editing) editor.finishEditing();
+    // A drawing tool comes out of the entered group (what is drawn is not put in it).
+    if (tool !== 'selection') leaveGroup();
     state.tool = tool;
     if (isShapeTool(tool) && tool !== state.lastShape) {
       // The shapes button now shows this shape.

@@ -25,6 +25,7 @@ import type { EditTarget, Editor, EraseAction } from './editor.ts';
 /** Screen pixels from an elbow's yellow handle that still take it. */
 const BEND_REACH = 9;
 import { expandToUnits, unitOf, unitsFullyIn } from '../core/groups.ts';
+import { GROUP_FRAME_PAD } from '../render/overlay.ts';
 
 /** Said when a freeshape is let go away from where it began. */
 const NOT_CLOSED = '描き始めの近くで離すと図形になります';
@@ -208,7 +209,9 @@ export function installPointer(editor: Editor): void {
         // (empty space inside the frame does not, so a double click inside an unfilled shape there still works).
         if (state.editingGroupId !== null) {
           const box = editor.enteredGroupBox();
-          const inFrame = !!box && x >= box.x && x <= box.x + box.width && y >= box.y && y <= box.y + box.height;
+          // The frame is drawn GROUP_FRAME_PAD screen pixels out; its band counts as inside.
+          const pad = GROUP_FRAME_PAD / state.view.zoom;
+          const inFrame = !!box && x >= box.x - pad && x <= box.x + box.width + pad && y >= box.y - pad && y <= box.y + box.height + pad;
           if (hit ? !(hit.groupIds ?? []).includes(state.editingGroupId) : !inFrame) editor.leaveGroup();
         }
         if (hit) {
@@ -508,7 +511,8 @@ export function installPointer(editor: Editor): void {
     const grouped = lineLabelAt(x, y) ?? hit ?? labelHolderAt(x, y);
     if (grouped) {
       const unit = unitOf(grouped, state.editingGroupId);
-      if (unit.kind === 'group') {
+      // A group left with one member is no more than that member: its text is edited at once.
+      if (unit.kind === 'group' && state.elements.filter((el) => el.groupIds?.includes(unit.id)).length > 1) {
         editor.enterGroup(unit.id);
         editor.select([grouped.id]);
         editor.updateUi();

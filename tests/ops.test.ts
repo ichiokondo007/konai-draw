@@ -404,3 +404,24 @@ test('group and ungroup; a group id stands for its members; copies of a group ar
   assert.deepEqual(part.elements.find((el) => el.id === part.ids[0])?.groupIds, [g]);
   assert.deepEqual(describeScene(r.elements, 1).elements.find((el) => el.id === r.refs.a)?.groupIds, [g]);
 });
+
+test('inside a group (within): all of it grouped again stays inside; copies stay inside; 20 deep at most', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 300, y: 0 } },
+    { op: 'group', ref: 'g', ids: ['a', 'b'] },
+  ], ctx()));
+  if (!r.ok) return;
+  const g = r.refs.g;
+  const again = ok(applyOps(r.elements, [{ op: 'group', ref: 'n', ids: [r.refs.a, r.refs.b], within: g }], ctx()));
+  if (!again.ok) return;
+  assert.deepEqual(again.elements.map((el) => el.groupIds), [[again.refs.n, g], [again.refs.n, g]]);
+  const dup = ok(applyOps(r.elements, [{ op: 'duplicate', ids: [r.refs.a, r.refs.b], within: g }], ctx()));
+  if (!dup.ok) return;
+  assert.ok(dup.elements.filter((el) => dup.ids.includes(el.id)).every((el) => JSON.stringify(el.groupIds) === JSON.stringify([g])));
+  assert.equal(applyOps(r.elements, [{ op: 'group', ids: [r.refs.a, r.refs.b], within: 'nope' }], ctx()).ok, false);
+  const deep = (n: number) => Array.from({ length: n }, (_, i) => `d${i}`);
+  const full = [{ ...createElement('rectangle', 0, 0), id: 'p', groupIds: deep(20) }, { ...createElement('rectangle', 0, 0), id: 'q', groupIds: deep(20) }];
+  const tooDeep = applyOps(full, [{ op: 'group', ids: ['p', 'q'], within: 'd0' }], ctx());
+  assert.ok(!tooDeep.ok && /deep/.test(tooDeep.error));
+});

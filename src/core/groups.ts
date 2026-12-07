@@ -7,7 +7,7 @@ import type { DrawElement } from './types.ts';
 export type Unit = { kind: 'group'; id: string } | { kind: 'element'; id: string };
 
 /** A file holds at most this many groups per element. */
-const MAX_GROUP_DEPTH = 20;
+export const MAX_GROUP_DEPTH = 20;
 
 const groupsOf = (el: DrawElement): readonly string[] => el.groupIds ?? [];
 
@@ -22,9 +22,7 @@ export function readGroupIds(raw: unknown): string[] {
 
 /** The element with these groups (the field left out when there are none). */
 function withGroups<T extends DrawElement>(el: T, groupIds: readonly string[]): T {
-  const { groupIds: _old, ...rest } = el;
-  // The spread keeps every other field, so the result is still the element's own type.
-  const plain: T = { ...el, ...rest };
+  const plain: T = { ...el };
   if (!groupIds.length) {
     delete plain.groupIds;
     return plain;
@@ -45,30 +43,46 @@ export function unitMembers(elements: readonly DrawElement[], unit: Unit): DrawE
   return unit.kind === 'element' ? elements.filter((el) => el.id === unit.id) : elements.filter((el) => groupsOf(el).includes(unit.id));
 }
 
+/** Each group's members' ids, in one pass. */
+function membersByGroup(elements: readonly DrawElement[]): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const el of elements) {
+    for (const g of groupsOf(el)) {
+      const list = out.get(g);
+      if (list) list.push(el.id);
+      else out.set(g, [el.id]);
+    }
+  }
+  return out;
+}
+
 /** The ids of the whole units of `ids` (element ids or group ids; unknown ones are left out). */
 export function expandToUnits(elements: readonly DrawElement[], ids: Iterable<string>, editing: string | null): Set<string> {
   const wanted = new Set(ids);
+  const groups = membersByGroup(elements);
+  // No groups at all (most drawings): the ids themselves, as there were before groups.
+  if (!groups.size) return new Set(elements.filter((el) => wanted.has(el.id)).map((el) => el.id));
   const out = new Set<string>();
-  const done = new Set<string>();
   for (const el of elements) {
-    if (!wanted.has(el.id) && !groupsOf(el).some((g) => wanted.has(g))) continue;
+    if (out.has(el.id)) continue;
     // A group id named directly chooses that group; an element chooses its unit.
-    const named = groupsOf(el).find((g) => wanted.has(g));
-    const unit: Unit = !wanted.has(el.id) && named ? { kind: 'group', id: named } : unitOf(el, editing);
-    const key = `${unit.kind}:${unit.id}`;
-    if (done.has(key)) continue;
-    done.add(key);
-    for (const m of unitMembers(elements, unit)) out.add(m.id);
+    const named = wanted.has(el.id) ? undefined : groupsOf(el).find((g) => wanted.has(g));
+    if (!wanted.has(el.id) && !named) continue;
+    const unit: Unit = named ? { kind: 'group', id: named } : unitOf(el, editing);
+    if (unit.kind === 'element') out.add(unit.id);
+    else for (const id of groups.get(unit.id) ?? []) out.add(id);
   }
   return out;
 }
 
 /** The ids of the units all of whose members are in `inside` (a box choosing only what it holds whole). */
 export function unitsFullyIn(elements: readonly DrawElement[], inside: ReadonlySet<string>, editing: string | null): Set<string> {
+  const groups = membersByGroup(elements);
+  if (!groups.size) return new Set(elements.filter((el) => inside.has(el.id)).map((el) => el.id));
   const out = new Set<string>();
   for (const unit of selectedUnits(elements, inside, editing)) {
-    const members = unitMembers(elements, unit);
-    if (members.every((m) => inside.has(m.id))) for (const m of members) out.add(m.id);
+    const members = unit.kind === 'element' ? [unit.id] : groups.get(unit.id) ?? [];
+    if (members.every((id) => inside.has(id))) for (const id of members) out.add(id);
   }
   return out;
 }
