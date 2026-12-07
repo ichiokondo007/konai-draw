@@ -9,7 +9,7 @@ import { NOTE_SIZE } from './wrap.ts';
 import { readBlurStyle } from './blur.ts';
 import { readBlockArrowShape } from './blockArrow.ts';
 import { readBraceStyle } from './brace.ts';
-import { isLineRoute, readBend, readCorners } from './route.ts';
+import { SIDES, isLineRoute, readBend, readCorners } from './route.ts';
 import { readLabelFields, readLineLabelFields } from './labels.ts';
 import { highlightWidth } from './highlight.ts';
 import { fillsField } from './fill.ts';
@@ -53,9 +53,16 @@ function isPointLike(p: unknown): p is readonly [number, number, ...unknown[]] {
   return a.length >= 2 && Number.isFinite(a[0]) && Number.isFinite(a[1]) && typeof a[0] === 'number' && typeof a[1] === 'number';
 }
 
-/** A binding is kept as just its `elementId`; whether that shape exists is checked once all elements are read. */
+/**
+ * A binding: its `elementId`, and its side and place on it when they are valid (else the end is placed as
+ * without them). Whether that shape exists is checked once all elements are read.
+ */
 function cleanBinding(v: unknown): Binding | null {
-  return isRecord(v) && typeof v.elementId === 'string' ? { elementId: v.elementId } : null;
+  if (!isRecord(v) || typeof v.elementId !== 'string') return null;
+  const side = SIDES.find((s) => s === v.side);
+  if (!side) return { elementId: v.elementId };
+  const at = typeof v.at === 'number' && Number.isFinite(v.at) && v.at >= 0 && v.at <= 1 ? v.at : undefined;
+  return at === undefined ? { elementId: v.elementId, side } : { elementId: v.elementId, side, at };
 }
 
 /** `files` maps fileId to { mimeType, dataURL }; only the entries some image uses are written. */

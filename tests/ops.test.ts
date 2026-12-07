@@ -226,3 +226,27 @@ test('sizes left out follow the labels', () => {
   const textW = c.measure('A very long server name for testing', 20, 'konai-font');
   assert.ok(long.width >= textW + 32 && long.height >= 80, `${long.width}x${long.height}`);
 });
+
+test('connect from a side to a side; reconnect keeps the id', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 0, y: 200, width: 100, height: 60 } },
+    { op: 'create', ref: 'c', element: { type: 'rectangle', x: 300, y: 200, width: 100, height: 60 } },
+    { op: 'connect', ref: 'k', from: 'a', to: 'b', fromSide: 'bottom', toSide: 'top', fromAt: 0.25 },
+  ], ctx()));
+  if (!r.ok) return;
+  const k = r.elements.find((el) => el.id === r.refs.k);
+  assert.ok(k && k.type === 'arrow');
+  assert.deepEqual(k.startBinding, { elementId: r.refs.a, side: 'bottom', at: 0.25 });
+  assert.deepEqual(k.endBinding, { elementId: r.refs.b, side: 'top' });
+  assert.ok(Math.abs(k.y - 64) < 1e-6 && Math.abs(k.x - 25) < 1e-6, `${k.x},${k.y}`);
+  const m = ok(applyOps(r.elements, [{ op: 'reconnect', id: r.refs.k, to: r.refs.c, fromSide: 'auto' }], ctx()));
+  if (!m.ok) return;
+  const k2 = m.elements.find((el) => el.id === r.refs.k);
+  assert.ok(k2 && k2.type === 'arrow');
+  assert.deepEqual(k2.startBinding, { elementId: r.refs.a });
+  assert.deepEqual(k2.endBinding, { elementId: r.refs.c, side: 'top' });
+  const bad = applyOps(r.elements, [{ op: 'reconnect', id: r.refs.k, toSide: 'up' }], ctx());
+  assert.ok(!bad.ok && bad.index === 0 && /side/i.test(bad.error));
+  assert.equal(applyOps(r.elements, [{ op: 'reconnect', id: r.refs.a, to: r.refs.c }], ctx()).ok, false);
+});

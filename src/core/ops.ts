@@ -18,7 +18,8 @@ import type { LabelSlot } from './labels.ts';
 import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts';
 import { centerOf, keepTurnedCorner } from './rotate.ts';
 import { parse, serialize } from './scene.ts';
-import type { DrawElement, ElementStyle, LinearElement, Point } from './types.ts';
+import type { Binding, DrawElement, ElementStyle, LinearElement, Point } from './types.ts';
+import { SIDES } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
 
 /** At most this many operations in one list. */
@@ -245,6 +246,17 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement 
   return out;
 }
 
+/** A connection to shape `id`: on `side` ('auto' or left out: none) at `at` (0..1, or left out: shared out). */
+function binding(id: string, side: unknown, at: unknown, name: string): Binding {
+  if (side === undefined || side === 'auto') {
+    if (at !== undefined) throw new OpError(`${name}At needs ${name}Side`);
+    return { elementId: id };
+  }
+  const s = SIDES.find((v) => v === side);
+  if (!s) throw new OpError(`${name}Side must be top, right, bottom, left or auto`);
+  return at === undefined ? { elementId: id, side: s } : { elementId: id, side: s, at: num(at, `${name}At`, 0, 1) };
+}
+
 /** Equal as data, whatever the order of an object's keys. */
 function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -330,7 +342,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const line: LinearElement = {
             ...createElement(kind, a[0], a[1], { ...ctx.style, ...styleFrom(op.style, false) }, ctx.rng),
             points: [[0, 0], [b[0] - a[0], b[1] - a[1]]],
-            startBinding: { elementId: from.id }, endBinding: { elementId: to.id },
+            startBinding: binding(from.id, op.fromSide, op.fromAt, 'from'), endBinding: binding(to.id, op.toSide, op.toAt, 'to'),
           };
           const raw: Record<string, unknown> = {};
           for (const k of ['route', 'corners', 'label', 'labelSide', 'labelSize', 'startArrowhead', 'endArrowhead']) if (op[k] !== undefined) raw[k] = op[k];
@@ -339,6 +351,28 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           els = [...els, el];
           ids.push(el.id);
           made();
+          break;
+        }
+        case 'reconnect': {
+          // Another shape, side or place for either end of a line; the line keeps its id. A new side drops the
+          // place on the old one; 'auto' drops the side.
+          const line = lookup(resolve(op.id, 'id'));
+          if (!line || !isLinear(line)) throw new OpError('id must be a line or an arrow');
+          const again = (b: Binding | null | undefined, target: unknown, side: unknown, at: unknown, name: 'from' | 'to'): Binding | null => {
+            const el = target === undefined ? (b ? lookup(b.elementId) : undefined) : lookup(resolve(target, name));
+            if (!el) {
+              if (side !== undefined || at !== undefined) throw new OpError(`${name}: this end is not connected; give ${name}`);
+              return null;
+            }
+            if (!isBindable(el)) throw new OpError(`${name} must be a shape a line can connect to`);
+            const keptSide = side === undefined ? b?.side : side;
+            const keptAt = at !== undefined ? at : side === undefined ? b?.at : undefined;
+            return binding(el.id, keptSide, keptAt, name);
+          };
+          const startBinding = again(line.startBinding, op.from, op.fromSide, op.fromAt, 'from');
+          const endBinding = again(line.endBinding, op.to, op.toSide, op.toAt, 'to');
+          if (startBinding && endBinding && startBinding.elementId === endBinding.elementId) throw new OpError('from and to must be two different shapes');
+          els = els.map((el) => (el.id === line.id ? { ...line, startBinding, endBinding } : el));
           break;
         }
         case 'duplicate': {
@@ -368,7 +402,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, label or reorder, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, label or reorder, not ${String(op.op)}`);
       }
     } catch (e) {
       if (e instanceof OpError) return { ok: false, error: e.message, index };

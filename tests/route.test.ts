@@ -220,3 +220,17 @@ test('a bound line\'s ends aim at the waypoint next to them: an L from a side in
   // Out of a's right side at its middle, across to the turn, down into b's top at its middle.
   assert.deepEqual(seen, [[84, 40], [190, 40], [190, 156]]);
 });
+
+test('an elbow from a bottom side to a top side leaves downward and enters from above', () => {
+  const pts = routePoints('elbow', { point: [0, 0], box: box(0, 0, 100, 60), side: 'bottom', port: [50, 64] }, { point: [0, 0], box: box(300, 0, 100, 60), side: 'top', port: [350, -4] }, 0.5, 4);
+  assert.ok(pts.length >= 4, JSON.stringify(pts));
+  const [p0, p1] = pts, [q1, q0] = pts.slice(-2);
+  assert.ok(Math.abs(p0[0] - p1[0]) < 1e-6 && p1[1] > p0[1], 'leaves downward ' + JSON.stringify(pts));
+  assert.ok(Math.abs(q0[0] - q1[0]) < 1e-6 && q1[1] < q0[1], 'enters from above ' + JSON.stringify(pts));
+  assert.ok(pts.slice(1).every((p, i) => Math.abs(p[0] - pts[i][0]) < 1e-6 || Math.abs(p[1] - pts[i][1]) < 1e-6), 'right angles ' + JSON.stringify(pts));
+});
+
+test('an elbow from a right side to a top side turns once', () => {
+  const pts = routePoints('elbow', { point: [0, 0], box: box(0, 0, 100, 60), side: 'right', port: [104, 30] }, { point: [0, 0], box: box(300, 200, 100, 60), side: 'top', port: [350, 196] }, 0.5, 4);
+  assert.ok(close(pts, [[104, 30], [350, 30], [350, 196]]), JSON.stringify(pts));
+});
