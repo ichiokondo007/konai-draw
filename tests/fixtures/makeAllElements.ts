@@ -93,16 +93,22 @@ export function fullElements(): FullElements {
       ...createElement('rectangle', 10, 20, { strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'hachure', strokeWidth: 1, strokeStyle: 'solid', roughness: 0, rounded: false, opacity: 100 }, noRandom),
       id: 'rect-1', seed: 101, width: 120, height: 80, fills: [],
       ...SHAPE_LABELS,
+      // In a group inside another (rectangle and diamond), and in the outer one (ellipse).
+      groupIds: ['group-inner', 'group-outer'],
     },
     diamond: {
       ...createElement('diamond', 160, 20, { strokeColor: '#2f9e44', backgroundColor: '#b2f2bb', fillStyle: 'cross-hatch', strokeWidth: 4, strokeStyle: 'dashed', roughness: 2, rounded: true, opacity: 80 }, noRandom),
       id: 'diamond-1', seed: 102, width: 100, height: 100, fills: [],
       ...SHAPE_LABELS,
+      // In a group inside another (rectangle and diamond), and in the outer one (ellipse).
+      groupIds: ['group-inner', 'group-outer'],
     },
     ellipse: {
       ...createElement('ellipse', 300, 20, { strokeColor: '#1971c2', backgroundColor: '#a5d8ff', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'dotted', roughness: 1, rounded: true, opacity: 60 }, noRandom),
       id: 'ellipse-1', seed: 103, width: 140, height: 90, fills: [],
       ...SHAPE_LABELS,
+      // In a group inside another (rectangle and diamond), and in the outer one (ellipse).
+      groupIds: ['group-outer'],
     },
     line: {
       ...createElement('line', 10, 160, { strokeColor: '#5f3dc4', strokeWidth: 2, strokeStyle: 'dashed', roughness: 1 }, noRandom),
