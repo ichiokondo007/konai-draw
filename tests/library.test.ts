@@ -304,3 +304,27 @@ test('mapWithLimit passes on the first failure', async () => {
   await assert.rejects(mapWithLimit([1, 2, 3], 2, async (n) => { if (n === 2) throw new Error('boom'); return n; }), /boom/);
 });
 
+
+test('the library walked from disk without Electron: images, tags, and the saved root', async () => {
+  const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { walkLibrary, savedLibraryRoot } = await import('../src/main/libraryWalk.ts');
+  const dir = mkdtempSync(join(tmpdir(), 'konai-lib-'));
+  try {
+    mkdirSync(join(dir, 'a')); mkdirSync(join(dir, 'b'));
+    writeFileSync(join(dir, 'a', 'server.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+    writeFileSync(join(dir, 'b', 'db.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    writeFileSync(join(dir, 'b', 'konai-library.json'), JSON.stringify({ version: 1, items: { 'db.svg': { description: '', tags: ['database'] } } }));
+    const w = await walkLibrary(dir);
+    assert.ok(w);
+    assert.deepEqual(w.images.map((i) => i.path).sort(), ['a/server.png', 'b/db.svg']);
+    assert.deepEqual(w.images.find((i) => i.path === 'b/db.svg')?.tags, ['database']);
+    writeFileSync(join(dir, 'root.json'), JSON.stringify({ root: dir }));
+    assert.equal(await savedLibraryRoot(join(dir, 'root.json')), dir);
+    writeFileSync(join(dir, 'rel.json'), JSON.stringify({ root: 'relative/path' }));
+    assert.equal(await savedLibraryRoot(join(dir, 'rel.json')), null);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
