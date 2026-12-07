@@ -29,6 +29,8 @@ import { applyOps } from '../core/ops.ts';
 import type { OpsResult } from '../core/ops.ts';
 import { selectionFrame, normalizeAngle, outerBounds } from '../core/rotate.ts';
 import { expandToUnits, groupExists, unitMembers } from '../core/groups.ts';
+import { DEFAULT_LAYOUT_GAP } from '../core/layout.ts';
+import type { Direction } from '../core/layout.ts';
 import { createHistory } from '../core/history.ts';
 import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd, waypointHandles } from '../core/bindings.ts';
 import type { End } from '../core/bindings.ts';
@@ -123,6 +125,9 @@ export type EraseAction = Extract<Action, { mode: 'erase' }>;
 export interface EditorState {
   elements: DrawElement[];
   selectedIds: Set<string>;
+  /** The fixed spacing's gap (px) and direction in the 配置 section; saved in the preferences. */
+  layoutGap: number;
+  layoutDirection: Direction;
   /** The group entered by a double click (its members can be chosen one by one), or null (see core/groups.ts). */
   editingGroupId: string | null;
   tool: Tool;
@@ -244,6 +249,8 @@ export interface Editor {
   /** Make the chosen units one group / take the chosen groups apart (each one undo step). */
   groupSelected(): void;
   ungroupSelected(): void;
+  /** How many things the 配置 section would lay out (the chosen units, lines that follow shapes left out). */
+  layoutCount(): number;
   setTool(tool: Tool): void;
   /** Turn the tool lock on or off and save it. */
   toggleToolLock(): void;
@@ -353,6 +360,8 @@ export function createEditor(): Editor {
     elements: [],
     selectedIds: new Set(),
     editingGroupId: null,
+    layoutGap: DEFAULT_LAYOUT_GAP,
+    layoutDirection: 'vertical',
     tool: 'selection',
     toolLocked: false,
     view: { zoom: 1, scrollX: 0, scrollY: 0 },
@@ -623,6 +632,7 @@ export function createEditor(): Editor {
     lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
     paletteOpen: state.paletteOpen, paletteMode: state.paletteMode,
     recentColors: state.recentColors,
+    layoutGap: state.layoutGap, layoutDirection: state.layoutDirection,
   });
 
   const editor: Editor = {
@@ -650,6 +660,7 @@ export function createEditor(): Editor {
     duplicateSelected: notInstalled('duplicateSelected'),
     selectAll: notInstalled('selectAll'),
     groupSelected: notInstalled('groupSelected'),
+    layoutCount: notInstalled('layoutCount'),
     ungroupSelected: notInstalled('ungroupSelected'),
     reorder: notInstalled('reorder'),
     copyStyle: notInstalled('copyStyle'),

@@ -3567,6 +3567,72 @@ module.exports = async (ctx) => {
     await key('Escape'); await sleep(200);
   }
 
+  // ---- 配置 (align, distribute, fixed spacing) in the style panel ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400);
+    await js(`window.__konaiDebug.applyOps([
+      { op: 'create', ref: 'a', element: { type: 'rectangle', x: 520, y: 200, width: 100, height: 60 } },
+      { op: 'create', ref: 'b', element: { type: 'rectangle', x: 560, y: 300, width: 160, height: 50 } },
+      { op: 'create', ref: 'c', element: { type: 'rectangle', x: 540, y: 420, width: 120, height: 70 } },
+      { op: 'create', ref: 'p', element: { type: 'rectangle', x: 800, y: 200, width: 100, height: 60 } },
+      { op: 'create', ref: 'q', element: { type: 'text', x: 810, y: 210, text: 'in' } },
+      { op: 'group', ref: 'g', ids: ['p', 'q'] },
+    ])`);
+    await sleep(300);
+    const L = await els();
+    const id = { a: L.find((e) => e.x === 520).id, b: L.find((e) => e.x === 560).id, c: L.find((e) => e.x === 540).id, p: L.find((e) => e.x === 800).id, q: L.find((e) => e.type === 'text').id };
+    const get2 = async (k) => (await els()).find((e) => e.id === id[k]);
+    const shown = () => js(`!document.querySelector('[data-section="layout"]').hidden && !document.getElementById('style-panel').hidden`);
+    const pressed = (sel) => js(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b || b.disabled) return false; b.click(); return true; })()`);
+    await js(`window.__konaiDebug.select(${JSON.stringify([id.a])})`); await sleep(150);
+    const oneHidden = !(await shown());
+    await js(`window.__konaiDebug.select(${JSON.stringify([id.p])})`); await sleep(150);
+    const groupHidden = !(await shown());
+    await js(`window.__konaiDebug.select(${JSON.stringify([id.a, id.b])})`); await sleep(150);
+    check('layout: 配置 shows for two things, not for one shape or one group', oneHidden && groupHidden && (await shown()));
+    check('layout: 均等 needs three', await js(`document.querySelector('[data-distribute="vertical"]').disabled`));
+    await js(`window.__konaiDebug.select(${JSON.stringify([id.a, id.b, id.c])})`); await sleep(150);
+    const undoBefore = await js(`window.__konaiDebug.history.canUndo()`);
+    await pressed('[data-align="left"]'); await sleep(200);
+    check('layout: 左揃え lines up the left edges', (await get2('a')).x === 520 && (await get2('b')).x === 520 && (await get2('c')).x === 520);
+    await pressed('[data-align="left"]'); await sleep(200);
+    await key('z', ['control']); await sleep(200);
+    check('layout: one undo step, and doing it again adds none', undoBefore && (await get2('b')).x === 560, String((await get2('b')).x));
+    await key('z', ['control', 'shift']); await sleep(200);
+    await pressed('[data-distribute="vertical"]'); await sleep(200);
+    {
+      const [A, B, C] = [await get2('a'), await get2('b'), await get2('c')];
+      check('layout: 均等 makes the gaps equal, the ends kept', A.y === 200 && C.y === 420 && Math.abs((B.y - (A.y + A.height)) - (C.y - (B.y + B.height))) < 0.01, JSON.stringify([A.y, B.y, C.y]));
+    }
+    await js(`(() => { const i = document.getElementById('layout-gap'); i.value = '20'; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); })()`);
+    await pressed('[data-space-dir="vertical"]');
+    await pressed('#layout-apply'); await sleep(200);
+    {
+      const [A, B, C] = [await get2('a'), await get2('b'), await get2('c')];
+      check('layout: 間隔 20 places them 20 apart from the first', A.y === 200 && B.y === 280 && C.y === 350, JSON.stringify([A.y, B.y, C.y]));
+    }
+    // A group moves whole.
+    await js(`window.__konaiDebug.select(${JSON.stringify([id.a, id.p])})`); await sleep(150);
+    await pressed('[data-align="bottom"]'); await sleep(200);
+    {
+      const [P, Q] = [await get2('p'), await get2('q')];
+      check('layout: a group is laid out as one', P.y === 200 && Q.y === 210, JSON.stringify([P.y, Q.y]));
+    }
+    // No room to distribute: a toast, nothing moves.
+    await js(`window.__konaiDebug.applyOps([{ op: 'update', id: ${JSON.stringify(id.b)}, set: { x: 560, y: 210 } }])`);
+    await js(`window.__konaiDebug.select(${JSON.stringify([id.a, id.b, id.c])})`); await sleep(150);
+    await js(`document.getElementById('toast').hidden = true`);
+    await js(`window.__konaiDebug.applyOps([{ op: 'update', id: ${JSON.stringify(id.c)}, set: { y: 230 } }])`);
+    await js(`window.__konaiDebug.select(${JSON.stringify([id.a, id.b, id.c])})`); await sleep(150);
+    const before2 = JSON.stringify([(await get2('a')).y, (await get2('b')).y, (await get2('c')).y]);
+    await pressed('[data-distribute="vertical"]'); await sleep(300);
+    check('layout: with no room 均等 says so and moves nothing', JSON.stringify([(await get2('a')).y, (await get2('b')).y, (await get2('c')).y]) === before2 && (await js(`document.getElementById('toast').textContent`)).includes('余白'), await js(`document.getElementById('toast').textContent`));
+    const prefs = JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8'));
+    check('layout: the gap and its direction are remembered', prefs.layoutGap === 20 && prefs.layoutDirection === 'vertical', JSON.stringify([prefs.layoutGap, prefs.layoutDirection]));
+    await key('Escape');
+  }
+
   // A drawing made by the MCP server (tests/fixtures/mcp/docker.konai, built from its operation list): it opens
   // whole, and saving it again changes nothing but the boxes of texts and notes (measured in their fonts).
   {

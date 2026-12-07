@@ -92,3 +92,15 @@ export function distributeMoves(targets: readonly LayoutTarget[], dir: Direction
 export function spaceMoves(targets: readonly LayoutTarget[], dir: Direction, gap: number): Point[] {
   return lineUp(targets, dir, gap);
 }
+
+/** The fixed spacing's gap when nothing is saved (px). */
+export const DEFAULT_LAYOUT_GAP = 20;
+/** The largest gap the fixed spacing takes (px). */
+export const MAX_LAYOUT_GAP = 1000;
+
+/** The fixed spacing's gap and direction from the preferences (missing or bad: 20 px, vertical). */
+export function readLayoutPrefs(prefs: Readonly<Record<string, unknown>>): { layoutGap: number; layoutDirection: Direction } {
+  const g = prefs.layoutGap;
+  const layoutGap = typeof g === 'number' && Number.isFinite(g) && g >= 0 && g <= MAX_LAYOUT_GAP ? g : DEFAULT_LAYOUT_GAP;
+  return { layoutGap, layoutDirection: DIRECTIONS.find((d) => d === prefs.layoutDirection) ?? 'vertical' };
+}

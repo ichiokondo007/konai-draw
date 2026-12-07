@@ -226,6 +226,13 @@ export function installPanel(editor: Editor): void {
       : context.style.route === 'elbow' || context.style.route === 'straight';
     if (!turns) visible.delete('corners');
     if (!selected.length) { visible.delete('startArrowhead'); visible.delete('endArrowhead'); }
+    // 配置: for two or more things (a group is one); 均等 for three or more.
+    const things = editor.layoutCount();
+    if (things >= 2) visible.add('layout');
+    for (const btn of allIn(panel, '[data-distribute]')) if (btn instanceof HTMLButtonElement) btn.disabled = things < 3;
+    for (const btn of allIn(panel, '[data-space-dir]')) btn.setAttribute('aria-pressed', String(btn.dataset.spaceDir === state.layoutDirection));
+    const gapInput = $<HTMLInputElement>('layout-gap');
+    if (document.activeElement !== gapInput) gapInput.value = String(state.layoutGap);
     for (const section of panel.querySelectorAll('section')) {
       section.hidden = !visible.has(section.dataset.section);
     }

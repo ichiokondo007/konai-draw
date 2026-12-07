@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from '../src/core/elements.ts';
-import { alignMoves, distributeMoves, layoutTargets, spaceMoves } from '../src/core/layout.ts';
+import { alignMoves, distributeMoves, layoutTargets, readLayoutPrefs, spaceMoves } from '../src/core/layout.ts';
 import type { LayoutTarget } from '../src/core/layout.ts';
 import type { DrawElement, LinearElement, Point } from '../src/core/types.ts';
 
@@ -69,4 +69,10 @@ test('running the same layout twice changes nothing the second time', () => {
   assert.ok(alignMoves(once, 'left').every(([dx, dy]) => dx === 0 && dy === 0));
   const spaced = V.map((x, i) => ({ ...x, box: { ...x.box, y: x.box.y + spaceMoves(V, 'vertical', 5)[i][1] } }));
   assert.ok(spaceMoves(spaced, 'vertical', 5).every(([dx, dy]) => dx === 0 && dy === 0));
+});
+
+test('the spacing remembered: 20 px vertical unless saved', () => {
+  assert.deepEqual(readLayoutPrefs({}), { layoutGap: 20, layoutDirection: 'vertical' });
+  assert.deepEqual(readLayoutPrefs({ layoutGap: 5, layoutDirection: 'horizontal' }), { layoutGap: 5, layoutDirection: 'horizontal' });
+  assert.deepEqual(readLayoutPrefs({ layoutGap: -3, layoutDirection: 'up' }), { layoutGap: 20, layoutDirection: 'vertical' });
 });
