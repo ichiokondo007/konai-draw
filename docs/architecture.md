@@ -130,6 +130,7 @@ flowchart LR
 | 描画 | `src/render/overlay.ts` | `out/app.js` に含む | 選択枠、ハンドル、矢印の端の丸、ブロック矢印の黄色い操作点、つながる候補の枠 |
 | MCP | `src/mcp/server.ts` ほか | `out/mcp.cjs`（CommonJS、MCP SDK・zod を同梱） | MCP サーバー（stdio）。`tools.ts`：`.konai` の読み書き・`applyOps`・`describe`・`undo`・アイコン。`render.ts`：konai-draw を `--konai-render` で画面なしに起動して PNG。`measure.ts`：文字幅の見積もり。5.14 参照 |
 | Main | `src/main/libraryWalk.ts` | `out/main.cjs`・`out/mcp.cjs` に含む | 素材ライブラリのフォルダの読み取り（一覧・全体の走査・保存されたルート）。Electron を使わない |
+| コア | `src/core/groups.ts` | `out/app.js` に含む | グループ（要素の `groupIds`、内側 → 外側）。中に入っているグループから選ぶ単位を決める規則、範囲選択の広げ方、グループ化・解除、複製・貼り付けでの ID の付け替え。DOM なし。5.15 参照 |
 | コア | `src/core/ops.ts` | `out/app.js` に含む | 操作の窓口（`applyOps`：作る・変える・動かす・消す・複製・つなぐ・文字・重なり順をまとめて検査して当てる。1つでもだめなら何も変えない）と、図の要約（`describeScene`）。DOM なし。5.13 参照 |
 | コア | `src/core/types.ts` | —（型だけ） | 要素（`type` で見分ける共用体）、スタイル、ファイル、`appState`、表示変換の型 |
 | コア | `src/core/elements.ts` | `out/app.js` に含む | 要素モデル（生成、ドラッグでのサイズ決定、外接矩形、文字の配置） |
@@ -521,6 +522,15 @@ sequenceDiagram
 - 窓口に足したもの：色の名前（パレットの色と濃さ `red.1`〜`.5`、`black`・`white`）、プリセット（パレットの付け方。図形では文字が読めるよう `container` は濃い線、`badge` は白い線・文字）、大きさの既定（ラベルに合わせる）、つながる辺と位置（`Binding.side`・`at`。`sidePoint`、同じ辺の端は等間隔、直交・曲線は辺から垂直に出る）、`reconnect`、囲み枠（`contains`）、アイコン（`type: 'image'`、`ctx.image` が読み込んだ画像）、注意（重なり・収まらない文字・図形の上を通る線。格子で近くの図形だけ調べる）。
 - `render`：konai-draw を `--ozone-platform=headless --konai-render <in> <out>` で起動（Electron の中で動いていれば自分自身、Node.js ならリポジトリの electron と app のフォルダ）。`main.ts` は使い捨てのユーザーデータで隠しウィンドウを開き、`__konaiDebug.renderDrawing` が図を開いて文字を測り直し、PNG 書き出しと同じ描き方で長い辺 1600px 以内に描く。30 秒で打ち切る。
 - アイコン：アプリのユーザーデータの `library.json` からライブラリのルートを読み、`libraryWalk.ts` で探す。ルートの外・種類違い・20MB 超えは断る。
+
+### 5.15 グループ
+
+- データ：要素の任意の `groupIds`（内側 → 外側）。描画・重なり順・当たり判定・つながりはグループを知らない。
+- 単位：`unitOf(el, editingGroupId)`。中に入っていなければいちばん外側のグループ、グループ G の中なら G のすぐ内側のグループ、G がいちばん内側なら要素だけ。`editor.select` は渡された ID を必ず単位まるごとに広げる（選択はいつもグループの全員）。
+- `state.editingGroupId`：ダブルクリックで入るグループ。グループの外の要素・グループの枠の外の何もない所をクリック、または Esc で出る（枠の内側の何もない所では出ない。中で線の無い図形の内側をダブルクリックできるように）。出るときに選択を外側の単位に広げる。`setElements` でそのグループが無くなっていれば（undo・解除・削除・開く）出る。中にいる間は破線の枠（`drawGroupFrame`）。
+- 範囲選択：四角に入った要素のうち、単位の全員が入っているものだけ（`unitsFullyIn`）。Shift+クリックは単位ごと足す・外す。
+- グループ化・解除は操作の窓口の `group` / `ungroup`（undo 1手、MCP からも）。グループ化した要素は重なり順でいちばん手前のメンバーの位置にまとまる。窓口では、グループの ID（`group` の `ref`）を `ids` に書くとその全員を指す。`group` は指定したもの全員が入っている最も深いグループ（全員がそのグループの全部ではないもの）の中に作り、既存のグループを割らない。
+- 複製・貼り付け：全員がコピーされたグループは新しい ID に、一部だけのグループは外し、中に入っているときはそのグループとその外側を足す（`remapGroupIds`）。コピーするときに一部だけのグループを外してからクリップボードに入れる。
 
 ## 6. セキュリティ
 
