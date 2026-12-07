@@ -41,7 +41,7 @@ test('all or nothing: one bad op and nothing changes, with the index and why', (
   assert.equal(r.index, 1);
   assert.match(r.error, /nope/);
   for (const [op, why] of [
-    [{ op: 'create', element: { type: 'image', x: 0, y: 0, width: 1, height: 1 } }, /type/],
+    [{ op: 'create', element: { type: 'pie', x: 0, y: 0, width: 1, height: 1 } }, /type/],
     [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: -5, height: 10 } }, /width/],
     [{ op: 'create', element: { type: 'rectangle', x: Infinity, y: 0, width: 5, height: 10 } }, /x/],
     [{ op: 'update', id: 'a', set: { strokeColor: 'reddish' } }, /strokeColor/],
@@ -249,4 +249,70 @@ test('connect from a side to a side; reconnect keeps the id', () => {
   const bad = applyOps(r.elements, [{ op: 'reconnect', id: r.refs.k, toSide: 'up' }], ctx());
   assert.ok(!bad.ok && bad.index === 0 && /side/i.test(bad.error));
   assert.equal(applyOps(r.elements, [{ op: 'reconnect', id: r.refs.a, to: r.refs.c }], ctx()).ok, false);
+});
+
+test('a frame around elements: their box with room, its title above them, sent to the back', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 100, y: 100, width: 160, height: 80 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 400, y: 100, width: 160, height: 80 } },
+    { op: 'create', ref: 'f', element: { type: 'rectangle', contains: ['a', 'b'], labels: { topLeft: 'APP' } } },
+    { op: 'create', ref: 'g', element: { type: 'rectangle', contains: ['a'], style: { strokeColor: 'green' } } },
+  ], ctx()));
+  if (!r.ok) return;
+  const f = r.elements.find((el) => el.id === r.refs.f), g = r.elements.find((el) => el.id === r.refs.g);
+  assert.ok(f && g);
+  // Padding 24 all round, and the title's line (20 × 0.7 × 1.25 + 8 = 25.5) above.
+  assert.deepEqual([f.x, f.y, f.width, f.height], [76, 100 - 24 - 25.5, 508, 80 + 48 + 25.5]);
+  assert.deepEqual([g.x, g.y, g.width, g.height], [76, 76, 208, 128]);
+  assert.equal(r.elements[0].id, r.refs.g, 'the last frame made is at the very back');
+  assert.equal(r.elements[1].id, r.refs.f);
+  assert.ok(f.strokeStyle === 'dashed' && f.backgroundColor === '#f5f5f5');
+  assert.ok(g.strokeStyle === 'dashed' && g.strokeColor === '#29974b');
+  assert.deepEqual(r.warnings, []);
+  const bad = applyOps([], [{ op: 'create', element: { type: 'rectangle', contains: ['nope'] } }], ctx());
+  assert.ok(!bad.ok && /nope/.test(bad.error));
+});
+
+test('an icon from the library becomes an image with its picture', () => {
+  const entry = { mimeType: 'image/png', dataURL: 'data:image/png;base64,AAAA' };
+  const withIcons = (): OpsContext => ({ ...ctx(), image: (icon) => (icon === 'db.png' ? { fileId: 'f1', entry, width: 32, height: 16 } : icon === 'big.png' ? 'too big' : `no icon ${icon}`) });
+  const r = ok(applyOps([], [{ op: 'create', element: { type: 'image', icon: 'db.png', x: 10, y: 20 } }], withIcons()));
+  if (!r.ok) return;
+  const img = r.elements[0];
+  assert.ok(img.type === 'image' && img.fileId === 'f1' && img.width === 64 && img.height === 32 && img.x === 10);
+  assert.deepEqual(r.files, { f1: entry });
+  const big = applyOps([], [{ op: 'create', element: { type: 'image', icon: 'big.png', x: 0, y: 0 } }], withIcons());
+  assert.ok(!big.ok && big.index === 0 && /too big/.test(big.error));
+  const none = applyOps([], [{ op: 'create', element: { type: 'image', icon: 'db.png', x: 0, y: 0 } }], ctx());
+  assert.ok(!none.ok && /icons are not available/.test(none.error));
+});
+
+test('warnings: shapes on top of each other, a label too big, a line across a shape', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 50, y: 30, width: 100, height: 60 } },
+  ], ctx()));
+  if (!r.ok) return;
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0], new RegExp(`${r.refs.a}.*${r.refs.b}|${r.refs.b}.*${r.refs.a}`));
+  const small = ok(applyOps([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 40, height: 40, labels: { center: 'a label far too long for this box' } } }], ctx()));
+  if (!small.ok) return;
+  assert.equal(small.warnings.length, 1);
+  assert.match(small.warnings[0], /label/);
+  const across = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 60, height: 60 } },
+    { op: 'create', ref: 'm', element: { type: 'rectangle', x: 200, y: 0, width: 60, height: 60 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 400, y: 0, width: 60, height: 60 } },
+    { op: 'connect', from: 'a', to: 'b' },
+  ], ctx()));
+  if (!across.ok) return;
+  assert.equal(across.warnings.length, 1);
+  assert.match(across.warnings[0], new RegExp(across.refs.m));
+  const clean = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'API' } } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 400, y: 0, labels: { center: 'DB' } } },
+    { op: 'connect', from: 'a', to: 'b', label: 'SQL' },
+  ], ctx()));
+  if (!clean.ok) return;
+  assert.deepEqual(clean.warnings, []);
 });
