@@ -356,3 +356,51 @@ test('huge shapes do not slow the warnings down; describe shows the sides of con
   const k = describeScene(r.elements, 1).elements.find((el) => el.id === r.refs.k);
   assert.ok(k && k.fromSide === 'bottom' && k.fromAt === 0.3 && k.toSide === 'top' && k.toAt === undefined && k.route === 'elbow');
 });
+
+test('group and ungroup; a group id stands for its members; copies of a group are a new group', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0 } },
+    { op: 'create', ref: 'x', element: { type: 'rectangle', x: 0, y: 300 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 300, y: 0 } },
+    { op: 'create', ref: 't', element: { type: 'text', x: 20, y: 20, text: 'VBUS' } },
+    { op: 'group', ref: 'g', ids: ['a', 'b', 't'] },
+    { op: 'move', ids: ['g'], dx: 0, dy: 500 },
+  ], ctx()));
+  if (!r.ok) return;
+  const g = r.refs.g;
+  assert.ok(r.ids.includes(g));
+  const members = r.elements.filter((el) => el.groupIds?.includes(g));
+  assert.deepEqual(members.map((el) => el.id), [r.refs.a, r.refs.b, r.refs.t], 'brought together, in order');
+  assert.ok(members.every((el) => el.y >= 500));
+  assert.equal(r.elements.find((el) => el.id === r.refs.x)?.y, 300);
+  assert.equal(applyOps(r.elements, [{ op: 'group', ids: [g] }], ctx()).ok, false, 'one whole group is one thing');
+  assert.equal(applyOps(r.elements, [{ op: 'group', ids: [r.refs.a, r.refs.b, r.refs.t] }], ctx()).ok, false, 'all of g is still one thing');
+  // A member of g and x: the whole of g goes into the new group, g kept inside it.
+  const outer = ok(applyOps(r.elements, [{ op: 'group', ref: 'h', ids: [r.refs.a, r.refs.x] }], ctx()));
+  if (!outer.ok) return;
+  assert.deepEqual(outer.elements.find((el) => el.id === r.refs.b)?.groupIds, [g, outer.refs.h]);
+  assert.deepEqual(outer.elements.find((el) => el.id === r.refs.x)?.groupIds, [outer.refs.h]);
+  // Two members of g: grouped inside g.
+  const inner = ok(applyOps(r.elements, [{ op: 'group', ref: 'i', ids: [r.refs.a, r.refs.t] }], ctx()));
+  if (!inner.ok) return;
+  assert.deepEqual(inner.elements.find((el) => el.id === r.refs.a)?.groupIds, [inner.refs.i, g]);
+  assert.deepEqual(inner.elements.find((el) => el.id === r.refs.b)?.groupIds, [g]);
+  // Ungroup by one member: the whole outer group goes.
+  const un = ok(applyOps(outer.elements, [{ op: 'ungroup', ids: [r.refs.x] }], ctx()));
+  if (!un.ok) return;
+  assert.deepEqual(un.elements.find((el) => el.id === r.refs.b)?.groupIds, [g]);
+  assert.equal(un.elements.find((el) => el.id === r.refs.x)?.groupIds, undefined);
+  // Ungroup naming the group.
+  const un2 = ok(applyOps(r.elements, [{ op: 'ungroup', ids: [g] }], ctx()));
+  if (!un2.ok) return;
+  assert.ok(un2.elements.every((el) => !el.groupIds));
+  // A duplicated group is a group of its own; copies of part of g stay in g.
+  const dup = ok(applyOps(r.elements, [{ op: 'duplicate', ids: [g] }], ctx()));
+  if (!dup.ok) return;
+  const copies = dup.elements.filter((el) => dup.ids.includes(el.id));
+  assert.ok(copies.length === 3 && copies.every((el) => el.groupIds?.length === 1 && el.groupIds[0] !== g && el.groupIds[0] === copies[0].groupIds?.[0]));
+  const part = ok(applyOps(r.elements, [{ op: 'duplicate', ids: [r.refs.t] }], ctx()));
+  if (!part.ok) return;
+  assert.deepEqual(part.elements.find((el) => el.id === part.ids[0])?.groupIds, [g]);
+  assert.deepEqual(describeScene(r.elements, 1).elements.find((el) => el.id === r.refs.a)?.groupIds, [g]);
+});

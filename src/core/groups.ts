@@ -111,6 +111,11 @@ export function groupElements(elements: readonly DrawElement[], ids: ReadonlySet
   return out;
 }
 
+/** The element without the groups in `gone`. */
+export function withoutGroups<T extends DrawElement>(el: T, gone: ReadonlySet<string>): T {
+  return withGroups(el, groupsOf(el).filter((g) => !gone.has(g)));
+}
+
 /** The selected units that are groups taken apart: their id removed from their members. */
 export function ungroupElements(elements: readonly DrawElement[], ids: ReadonlySet<string>, editing: string | null): DrawElement[] {
   const gone = new Set(selectedUnits(elements, ids, editing).filter((u) => u.kind === 'group').map((u) => u.id));

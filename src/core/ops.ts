@@ -13,6 +13,7 @@ import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, createElement, createImageE
 import type { MeasureFn, Rng } from './elements.ts';
 import { isFontId } from './fonts.ts';
 import { move } from './hit.ts';
+import { expandToUnits, groupElements, remapGroupIds, selectedUnits, wholeGroups, withoutGroups } from './groups.ts';
 import { DEFAULT_LABEL_SIZE, LABEL_PADDING, LABEL_POSITIONS, canHoldLabels, labelBoxes, withLabel } from './labels.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
@@ -405,10 +406,24 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   const ids: string[] = [];
   // The elements by id, made again only after an operation changed the list (each lookup is then quick).
   let byId = new Map<string, DrawElement>();
+  let byGroup = new Map<string, string[]>();
   let indexed: DrawElement[] | null = null;
+  const index = () => {
+    if (indexed === els) return;
+    byId = new Map(els.map((el) => [el.id, el]));
+    byGroup = new Map();
+    for (const el of els) for (const g of el.groupIds ?? []) byGroup.set(g, [...(byGroup.get(g) ?? []), el.id]);
+    indexed = els;
+  };
   const lookup = (id: string): DrawElement | undefined => {
-    if (indexed !== els) { byId = new Map(els.map((el) => [el.id, el])); indexed = els; }
+    index();
     return byId.get(id);
+  };
+  /** The members of group `id` (by its id or a ref), or null when it is no group. */
+  const groupNamed = (v: unknown): string[] | null => {
+    if (typeof v !== 'string') return null;
+    index();
+    return byGroup.get(refs.get(v) ?? v) ?? null;
   };
   const resolve = (v: unknown, name: string): string => {
     if (typeof v !== 'string') throw new OpError(`${name} must be an id`);
@@ -419,7 +434,13 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   const resolveAll = (v: unknown, name: string): Set<string> => {
     if (!Array.isArray(v) || !v.length || v.length > MAX_IDS) throw new OpError(`${name} must be a list of 1 to ${MAX_IDS} ids`);
     const given: readonly unknown[] = v;
-    return new Set(given.map((x) => resolve(x, name)));
+    // A group (its id, or the ref it was made with) stands for all its members.
+    return new Set(given.flatMap((x) => groupNamed(x) ?? [resolve(x, name)]));
+  };
+  /** The groups all of `ids` are in, innermost first (their deepest shared group is the first). */
+  const sharedGroups = (which: ReadonlySet<string>): string[] => {
+    const lists = [...which].map((id) => lookup(id)?.groupIds ?? []);
+    return (lists[0] ?? []).filter((g) => lists.every((l) => l.includes(g)));
   };
   // A ref names a new element for the later operations; it may not hide an element that is there.
   const named = (ref: unknown, id: string) => {
@@ -507,6 +528,34 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           els = els.map((el) => (el.id === line.id ? { ...line, startBinding, endBinding } : el));
           break;
         }
+        case 'group': {
+          // Grouped where they all are: inside the deepest group they share (as inside an entered group in the
+          // app), else outermost; each thing taken whole (a group is never split).
+          const which = resolveAll(op.ids, 'ids');
+          const shared = sharedGroups(which);
+          const within = shared.find((g) => !(byGroup.get(g) ?? []).every((id) => which.has(id))) ?? null;
+          const units = selectedUnits(els, which, within);
+          if (units.length < 2) throw new OpError('group needs at least two things (a whole group counts as one)');
+          const id = randomId(ctx.rng);
+          els = groupElements(els, expandToUnits(els, which, within), within, id);
+          named(op.ref, id);
+          ids.push(id);
+          break;
+        }
+        case 'ungroup': {
+          // A group named takes that group apart; an element, its outermost group.
+          if (!Array.isArray(op.ids) || !op.ids.length || op.ids.length > MAX_IDS) throw new OpError(`ids must be a list of 1 to ${MAX_IDS} ids`);
+          const given: readonly unknown[] = op.ids;
+          const gone = new Set<string>();
+          for (const x of given) {
+            if (groupNamed(x) && typeof x === 'string') { gone.add(refs.get(x) ?? x); continue; }
+            const el = lookup(resolve(x, 'ids'));
+            const outer = el?.groupIds?.at(-1);
+            if (outer) gone.add(outer);
+          }
+          els = els.map((el) => (el.groupIds?.some((g) => gone.has(g)) ? withoutGroups(el, gone) : el));
+          break;
+        }
         case 'duplicate': {
           // Copies offset by dx, dy: connected to each other as the originals were; an end connected to a shape
           // not copied comes loose; a copied note is dated now.
@@ -514,7 +563,10 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const dx = op.dx === undefined ? 10 : num(op.dx, 'dx'), dy = op.dy === undefined ? 10 : num(op.dy, 'dy');
           const originals = els.filter((el) => which.has(el.id));
           const idMap = new Map(originals.map((el) => [el.id, randomId(ctx.rng)]));
-          const copies = remapBindings(originals.map((el) => datedNow({ ...move(el, dx, dy), id: idMap.get(el.id) ?? randomId(ctx.rng), seed: randomSeed(ctx.rng) }, ctx.now)), idMap);
+          const moved = remapBindings(originals.map((el) => datedNow({ ...move(el, dx, dy), id: idMap.get(el.id) ?? randomId(ctx.rng), seed: randomSeed(ctx.rng) }, ctx.now)), idMap);
+          // Groups copied whole become new groups; the groups round all of them (where they were copied inside) stay.
+          const whole = wholeGroups(els, which);
+          const copies = remapGroupIds(moved, whole, sharedGroups(which).filter((g) => !whole.has(g)), () => randomId(ctx.rng));
           els = [...els, ...copies];
           ids.push(...copies.map((el) => el.id));
           made();
@@ -534,7 +586,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, label or reorder, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, label or reorder, not ${String(op.op)}`);
       }
     } catch (e) {
       if (e instanceof OpError) return { ok: false, error: e.message, index };
@@ -576,6 +628,7 @@ export interface SceneElement {
   text?: string;
   labels?: Partial<Record<string, string>>;
   label?: string;
+  groupIds?: string[];
   route?: string;
   from?: string;
   fromSide?: string;
@@ -594,6 +647,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
     elements: elements.map((el): SceneElement => {
       const out: SceneElement = { id: el.id, type: el.type, x: round(el.x), y: round(el.y), width: round(el.width), height: round(el.height), strokeColor: el.strokeColor, backgroundColor: el.backgroundColor };
       if (el.angle) out.angle = round(el.angle * 1000) / 1000;
+      if (el.groupIds?.length) out.groupIds = [...el.groupIds];
       if (el.type === 'text' || el.type === 'note') out.text = el.text;
       if (canHoldLabels(el) && el.labels) out.labels = { ...el.labels };
       if (isLinear(el)) {
