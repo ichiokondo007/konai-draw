@@ -553,8 +553,10 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
         case 'space': {
           // The units (a group is one), inside `within` when given; lines that follow a shape follow it.
           const which = resolveAll(op.ids, 'ids');
-          const within = op.within === undefined ? null : withinOf(op.within, which);
-          const targets = layoutTargets(els, which, within);
+          // Things that are all of one group (named one by one) are laid out inside it: one thing cannot be.
+          let targets = layoutTargets(els, which, withinOf(op.within, which));
+          const shared = sharedGroups(which);
+          if (targets.length < 2 && op.within === undefined && shared.length) targets = layoutTargets(els, which, shared[0]);
           if (targets.length < 2) throw new OpError(`${op.op} needs at least two things (a whole group counts as one)`);
           const dir = op.op === 'align' ? null : DIRECTIONS.find((d) => d === op.direction);
           if (op.op !== 'align' && !dir) throw new OpError('direction must be horizontal or vertical');

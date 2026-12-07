@@ -71,10 +71,10 @@ export interface SavedPrefs {
   /** The drawer's card size (see EditorState.libraryCardSize). */
   libraryCardSize: number;
   /** The colour picker's recent colours (see EditorState.recentColors). */
+  recentColors: string[];
   /** The 配置 section's fixed spacing: its gap (px) and direction. */
   layoutGap: number;
   layoutDirection: 'horizontal' | 'vertical';
-  recentColors: string[];
 }
 
 /**

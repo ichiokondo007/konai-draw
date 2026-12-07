@@ -461,3 +461,14 @@ test('align, distribute and space: groups move whole, connected arrows follow, r
     assert.ok(!res.ok && why.test(res.error), `${JSON.stringify(op)} → ${res.ok ? 'ok' : res.error}`);
   }
 });
+
+test('layout inside a group without naming it: two members of a group are lined up', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'p', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'q', element: { type: 'rectangle', x: 50, y: 200, width: 100, height: 60 } },
+    { op: 'group', ref: 'g', ids: ['p', 'q'] },
+    { op: 'align', ids: ['p', 'q'], to: 'left' },
+  ], ctx()));
+  if (!r.ok) return;
+  assert.deepEqual(r.elements.map((el) => el.x), [0, 0]);
+});

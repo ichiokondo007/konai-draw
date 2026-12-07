@@ -76,3 +76,14 @@ test('the spacing remembered: 20 px vertical unless saved', () => {
   assert.deepEqual(readLayoutPrefs({ layoutGap: 5, layoutDirection: 'horizontal' }), { layoutGap: 5, layoutDirection: 'horizontal' });
   assert.deepEqual(readLayoutPrefs({ layoutGap: -3, layoutDirection: 'up' }), { layoutGap: 20, layoutDirection: 'vertical' });
 });
+
+test('a group moves all its members, its lines too; a line alone that follows a shape is left out', () => {
+  const els: DrawElement[] = [
+    rect('s', 0, 0, 100, 50, { groupIds: ['g'] }),
+    { ...createElement('arrow', 100, 25), id: 'k', points: [[0, 0], [300, 0]], width: 300, height: 0, startBinding: { elementId: 's' }, endBinding: null, groupIds: ['g'] } satisfies LinearElement,
+    rect('o', 0, 200, 100, 50),
+  ];
+  const ts = layoutTargets(els, ['s', 'o'], null);
+  assert.deepEqual(ts.map((x) => x.ids), [['s', 'k'], ['o']]);
+  assert.deepEqual(ts[0].box, { x: 0, y: 0, width: 100, height: 50 }, 'the box is the shapes\' only');
+});

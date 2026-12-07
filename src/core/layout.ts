@@ -28,14 +28,16 @@ function union(boxes: readonly Box[]): Box {
 
 /**
  * The units of `ids` (whole groups, or inside the entered group `editing` its inner units), in the drawing's
- * order, each with its box; lines that follow a shape are left out (alone or as a whole unit).
+ * order, each with its box. A line that follows a shape is left out when it is a unit on its own; in a group it
+ * moves with the group but does not count in the group's box.
  */
 export function layoutTargets(elements: readonly DrawElement[], ids: Iterable<string>, editing: string | null): LayoutTarget[] {
   const chosen = new Set(ids);
   const out: LayoutTarget[] = [];
   for (const unit of selectedUnits(elements, chosen, editing)) {
-    const members = unitMembers(elements, unit).filter((el) => !follows(el));
-    if (members.length) out.push({ ids: members.map((el) => el.id), box: union(members.map((el) => outerBounds(el))) });
+    const members = unitMembers(elements, unit);
+    const placed = members.filter((el) => !follows(el));
+    if (placed.length) out.push({ ids: members.map((el) => el.id), box: union(placed.map((el) => outerBounds(el))) });
   }
   return out;
 }
@@ -75,7 +77,8 @@ function lineUp(targets: readonly LayoutTarget[], dir: Direction, gap: number): 
 }
 
 /**
- * Equal gaps between the targets' outer edges along `dir`, the first's start and the last's end kept. Null for
+ * Equal gaps between the targets' outer edges along `dir`, the span of them all kept (the first to start stays;
+ * the far end of the span stays where it was, though which target ends there may change). Null for
  * fewer than three, or when the gaps would be negative (they would overlap).
  */
 export function distributeMoves(targets: readonly LayoutTarget[], dir: Direction): Point[] | null {
