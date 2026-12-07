@@ -226,6 +226,8 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
 const ICON_SIZE = 64;
 /** The grid cell size for finding shapes near each other in the warnings. */
 const CELL = 200;
+/** A box over more cells than this is not put in the grid (see warningsFor). */
+const MAX_CELLS = 1000;
 /** Room between a frame and what it holds. */
 const FRAME_PADDING = 24;
 
@@ -287,8 +289,17 @@ function warningsFor(els: readonly DrawElement[], changed: ReadonlySet<DrawEleme
     for (let i = Math.floor(b.x / CELL); i <= Math.floor((b.x + b.width) / CELL); i++) for (let j = Math.floor(b.y / CELL); j <= Math.floor((b.y + b.height) / CELL); j++) keys.push(`${i},${j}`);
     return keys;
   };
-  for (const [el, b] of boxOf) for (const k of cells(b)) grid.set(k, [...(grid.get(k) ?? []), el]);
-  const near = (b: Box): Set<BindableElement> => new Set(cells(b).flatMap((k) => grid.get(k) ?? []));
+  // A shape covering very many cells (a huge frame) is kept apart and looked at every time instead.
+  const wide: BindableElement[] = [];
+  const many = (b: Box): boolean => (Math.floor((b.x + b.width) / CELL) - Math.floor(b.x / CELL) + 1) * (Math.floor((b.y + b.height) / CELL) - Math.floor(b.y / CELL) + 1) > MAX_CELLS;
+  for (const [el, b] of boxOf) {
+    if (many(b)) { wide.push(el); continue; }
+    for (const k of cells(b)) {
+      const list = grid.get(k);
+      if (list) list.push(el); else grid.set(k, [el]);
+    }
+  }
+  const near = (b: Box): Set<BindableElement> => new Set([...wide, ...(many(b) ? solid : cells(b).flatMap((k) => grid.get(k) ?? []))]);
   for (const a of solid) {
     if (!changed.has(a)) continue;
     const ba = boxOf.get(a);
@@ -428,7 +439,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const raw = members && isFields(op.element) ? frameAround(op.element, members) : op.element;
           const el = create(raw, ctx, files);
           named(op.ref, el.id);
-          els = members ? [el, ...els] : [...els, el];
+          // A frame goes just below the lowest of what it holds (so a frame made inside another stays above it).
+          const lowest = members ? Math.min(...members.map((m) => els.indexOf(m))) : -1;
+          els = members ? [...els.slice(0, lowest), el, ...els.slice(lowest)] : [...els, el];
           ids.push(el.id);
           made();
           break;
@@ -563,8 +576,13 @@ export interface SceneElement {
   text?: string;
   labels?: Partial<Record<string, string>>;
   label?: string;
+  route?: string;
   from?: string;
+  fromSide?: string;
+  fromAt?: number;
   to?: string;
+  toSide?: string;
+  toAt?: number;
 }
 
 const round = (v: number) => Math.round(v * 10) / 10;
@@ -580,8 +598,17 @@ export function describeScene(elements: readonly DrawElement[], revision: number
       if (canHoldLabels(el) && el.labels) out.labels = { ...el.labels };
       if (isLinear(el)) {
         if (el.label) out.label = el.label;
-        if (el.startBinding) out.from = el.startBinding.elementId;
-        if (el.endBinding) out.to = el.endBinding.elementId;
+        if (el.route !== 'straight') out.route = el.route;
+        if (el.startBinding) {
+          out.from = el.startBinding.elementId;
+          if (el.startBinding.side) out.fromSide = el.startBinding.side;
+          if (el.startBinding.at !== undefined) out.fromAt = el.startBinding.at;
+        }
+        if (el.endBinding) {
+          out.to = el.endBinding.elementId;
+          if (el.endBinding.side) out.toSide = el.endBinding.side;
+          if (el.endBinding.at !== undefined) out.toAt = el.endBinding.at;
+        }
       }
       return out;
     }),

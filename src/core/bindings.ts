@@ -150,6 +150,13 @@ export function sidePoint(target: BindableElement, side: Side, at: number, gap: 
 
 const ENDS: readonly End[] = ['start', 'end'];
 
+/** The side a shape's own `side` faces on screen, its angle taken to the nearest quarter turn (clockwise). */
+export function turnedSide(side: Side, angle: number): Side {
+  const order: readonly Side[] = ['top', 'right', 'bottom', 'left'];
+  const quarters = Math.round(normalizeAngle(angle) / (Math.PI / 2));
+  return order[(order.indexOf(side) + quarters) % 4];
+}
+
 /** Where along a side each end sits that names the side but no place: per line, its start's and end's share. */
 type Places = Map<string, { start?: number; end?: number }>;
 
@@ -208,7 +215,8 @@ function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableEl
   const ends = (target: BindableElement | undefined, point: Point, b: Binding | null | undefined, at: number | undefined): RouteEnd => {
     const box = target ? outerBounds(target) : null;
     if (!target || !b?.side) return { point, box };
-    return { point, box, side: b.side, port: sidePoint(target, b.side, b.at ?? at ?? 0.5, gap) };
+    // The route leaves the side where it is drawn: a turned shape's side, turned in quarter turns.
+    return { point, box, side: turnedSide(b.side, target.angle), port: sidePoint(target, b.side, b.at ?? at ?? 0.5, gap) };
   };
   // Bound at both ends, it runs the way the shapes stand; with a free end it keeps the way it ran.
   const way = start && end ? null : wayOf(before);

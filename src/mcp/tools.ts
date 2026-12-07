@@ -27,6 +27,8 @@ export interface Tools {
   filePath(file: unknown): Promise<string | { error: string }>;
 }
 
+/** How many changes per file undo can step back through. */
+const MAX_UNDO = 50;
 /** At most this many icons are listed for one search. */
 const MAX_ICONS = 50;
 /** An icon whose size cannot be read (SVG without one, GIF, WebP) is taken as this square. */
@@ -97,8 +99,13 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
   /** Write by a temporary file and a rename, so a reader never sees half a file. */
   async function write(full: string, text: string): Promise<void> {
     const tmp = path.join(path.dirname(full), `.${path.basename(full)}.${randomBytes(6).toString('hex')}.tmp`);
-    await fs.writeFile(tmp, text);
-    await fs.rename(tmp, full);
+    try {
+      await fs.writeFile(tmp, text);
+      await fs.rename(tmp, full);
+    } catch (err) {
+      await fs.rm(tmp, { force: true });
+      throw err;
+    }
   }
 
   /** The library root's real path, or why there is none. */
@@ -191,9 +198,13 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       const r = applyOps(d.elements, ops, ctx);
       if (!r.ok) return fail(r.index >= 0 ? `operation ${r.index}: ${r.error}` : r.error);
       const text = serialize(r.elements, d.appState, { ...d.files, ...r.files });
-      await write(full, text);
+      try {
+        await write(full, text);
+      } catch (err) {
+        return fail(`could not write ${path.basename(full)}: ${err instanceof Error ? err.message : String(err)}`);
+      }
       const h = history.get(full);
-      history.set(full, { before: [...(h && h.wrote === d.text ? h.before : []), d.text], wrote: text });
+      history.set(full, { before: [...(h && h.wrote === d.text ? h.before : []), d.text].slice(-MAX_UNDO), wrote: text });
       return { ok: true, data: { revision: revisionOf(text), ids: r.ids, refs: r.refs, warnings: r.warnings } };
     },
 
@@ -208,7 +219,11 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       const before = h.before[h.before.length - 1];
       // A file this server made goes back to an empty drawing (files are never deleted).
       const text = before || serialize([], DEFAULT_APP_STATE);
-      await write(full, text);
+      try {
+        await write(full, text);
+      } catch (err) {
+        return fail(`could not write ${path.basename(full)}: ${err instanceof Error ? err.message : String(err)}`);
+      }
       history.set(full, { before: h.before.slice(0, -1), wrote: text });
       return { ok: true, data: { revision: revisionOf(text) } };
     },

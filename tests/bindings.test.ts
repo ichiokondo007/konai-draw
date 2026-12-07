@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement, createImageElement, sizeFromDrag } from '../src/core/elements.ts';
 import {
   BIND_GAP, SMALL_TARGET, isBindable, bindableAt, edgePoint, updateBoundArrows, unbindMissing, remapBindings,
-  endPoints, bindingOf, moveEnd, bindEnd, unbindUnmoved, sidePoint,
+  endPoints, bindingOf, moveEnd, bindEnd, unbindUnmoved, sidePoint, turnedSide,
 } from '../src/core/bindings.ts';
 import { parse, serialize, DEFAULT_APP_STATE } from '../src/core/scene.ts';
 import { createNote } from '../src/core/wrap.ts';
@@ -426,4 +426,12 @@ test('a side and place read back from a file; wrong ones are dropped', () => {
   const kb = bad.elements.find((el) => el.id === 'k');
   assert.ok(kb && kb.type === 'arrow');
   assert.deepEqual(kb.startBinding, { elementId: 'a' });
+});
+
+test('a side of a turned shape faces where it is drawn, to the nearest quarter turn', () => {
+  assert.equal(turnedSide('top', 0), 'top');
+  assert.equal(turnedSide('top', Math.PI / 2), 'right');
+  assert.equal(turnedSide('left', Math.PI), 'right');
+  assert.equal(turnedSide('bottom', -Math.PI / 2), 'right');
+  assert.equal(turnedSide('top', 0.2), 'top');
 });

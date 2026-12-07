@@ -541,7 +541,7 @@ sequenceDiagram
 |---|---|---|
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
 | ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（301 件、`tests/*.test.ts` の26ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
-| スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke/main.cjs` を「draw」「restore」の2段階でヘッドレス実行する（`main.cjs` が準備と共通の道具、各段階は `draw.cjs`・`restore.cjs`）。描いた内容が自動保存から戻るかなどを確かめる。1段階が 180 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
+| スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke/main.cjs` を「draw」「restore」の2段階でヘッドレス実行する（`main.cjs` が準備と共通の道具、各段階は `draw.cjs`・`restore.cjs`）。描いた内容が自動保存から戻るかなどを確かめる。1段階が 480 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
 | MCP の確認 | `out/mcp.cjs` と `electron . --mcp` | `npm run mcp-check`：stdio で `initialize`・`tools/list`・`apply_ops`・`describe`・作業フォルダの外を断る・`render`（PNG）を確かめる |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 

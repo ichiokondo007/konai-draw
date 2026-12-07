@@ -22,11 +22,11 @@ export interface RenderEnv {
 }
 
 /** The command that renders `input` to `output`. */
-export function renderCommand(env: RenderEnv, input: string, output: string, region: Box | null, maxSide: number): { cmd: string; args: string[] } {
+export function renderCommand(env: RenderEnv, input: string, output: string, region: Box | null, maxSide: number, profile: string): { cmd: string; args: string[] } {
   const cmd = env.inElectron ? env.execPath : env.electronPath ?? 'electron';
   const args = [
     ...(env.appDir ? [env.appDir] : []),
-    '--ozone-platform=headless', '--konai-render', input, output, `--konai-max=${maxSide}`,
+    '--ozone-platform=headless', '--konai-render', input, output, `--konai-max=${maxSide}`, `--konai-profile=${profile}`,
     ...(region ? [`--konai-region=${region.x},${region.y},${region.width},${region.height}`] : []),
   ];
   return { cmd, args };
@@ -57,7 +57,8 @@ export async function renderFile(file: string, region: Box | null): Promise<Buff
   const dir = await mkdtemp(path.join(os.tmpdir(), 'konai-mcp-render-'));
   const output = path.join(dir, 'drawing.png');
   try {
-    const { cmd, args } = renderCommand(env, file, output, region, RENDER_MAX_SIDE);
+    // konai-draw's throwaway profile goes in this folder too, so it is removed even when the render is stopped.
+    const { cmd, args } = renderCommand(env, file, output, region, RENDER_MAX_SIDE, path.join(dir, 'profile'));
     const childEnv = { ...process.env };
     delete childEnv.ELECTRON_RUN_AS_NODE;
     const why = await new Promise<string | null>((resolve) => {

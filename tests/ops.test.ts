@@ -264,8 +264,8 @@ test('a frame around elements: their box with room, its title above them, sent t
   // Padding 24 all round, and the title's line (20 × 0.7 × 1.25 + 8 = 25.5) above.
   assert.deepEqual([f.x, f.y, f.width, f.height], [76, 100 - 24 - 25.5, 508, 80 + 48 + 25.5]);
   assert.deepEqual([g.x, g.y, g.width, g.height], [76, 76, 208, 128]);
-  assert.equal(r.elements[0].id, r.refs.g, 'the last frame made is at the very back');
-  assert.equal(r.elements[1].id, r.refs.f);
+  // Each frame sits just below the lowest of what it holds: f below a and b, g (inside f, made later) above f.
+  assert.deepEqual(r.elements.map((el) => el.id), [r.refs.f, r.refs.g, r.refs.a, r.refs.b]);
   assert.ok(f.strokeStyle === 'dashed' && f.backgroundColor === '#f5f5f5');
   assert.ok(g.strokeStyle === 'dashed' && g.strokeColor === '#29974b');
   assert.deepEqual(r.warnings, []);
@@ -341,4 +341,18 @@ test('presets keep a shape\'s text readable; pictures may overlap; a line turnin
   if (!turn.ok) return;
   assert.equal(turn.warnings.length, 1, JSON.stringify(turn.warnings));
   assert.match(turn.warnings[0], new RegExp(turn.refs.big));
+});
+
+test('huge shapes do not slow the warnings down; describe shows the sides of connections', () => {
+  const t0 = performance.now();
+  ok(applyOps([], Array.from({ length: 60 }, (_, i) => ({ op: 'create', element: { type: 'rectangle', x: -50000 + i, y: -50000, width: 100000, height: 100000 } })), ctx()));
+  assert.ok(performance.now() - t0 < 3000, `${Math.round(performance.now() - t0)} ms`);
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 0, y: 300 } },
+    { op: 'connect', ref: 'k', from: 'a', to: 'b', fromSide: 'bottom', fromAt: 0.3, toSide: 'top', route: 'elbow' },
+  ], ctx()));
+  if (!r.ok) return;
+  const k = describeScene(r.elements, 1).elements.find((el) => el.id === r.refs.k);
+  assert.ok(k && k.fromSide === 'bottom' && k.fromAt === 0.3 && k.toSide === 'top' && k.toAt === undefined && k.route === 'elbow');
 });

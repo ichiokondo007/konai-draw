@@ -360,7 +360,12 @@ ipcMain.on('set-title', (_e, text: unknown) => {
  */
 const MCP_MODE = process.argv.includes('--mcp');
 if (MCP_MODE) {
+  // The library's folder is read from the real user data; Electron's own files go to a throwaway folder, so a
+  // konai-draw open at the same time is not disturbed.
   process.env.KONAI_USER_DATA ??= app.getPath('userData');
+  const scratch = mkdtempSync(path.join(os.tmpdir(), 'konai-mcp-'));
+  app.setPath('userData', scratch);
+  process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   // render starts this app again with --konai-render: from the repository, the app's folder goes with it.
   process.env.KONAI_APP_DIR = app.isPackaged ? '' : app.getAppPath();
   process.stdin.on('end', () => app.quit());
@@ -374,13 +379,16 @@ if (MCP_MODE) {
  */
 const RENDER_AT = process.argv.indexOf('--konai-render');
 const RENDER_MODE = RENDER_AT >= 0;
-const renderProfile = RENDER_MODE ? mkdtempSync(path.join(os.tmpdir(), 'konai-render-')) : null;
+// The profile: the folder the MCP server gives (it removes it, even when this process is stopped), else one
+// made here and removed on exit (Chromium may still write into it while quitting).
+const givenProfile = process.argv.find((a) => a.startsWith('--konai-profile='))?.slice('--konai-profile='.length);
+const renderProfile = RENDER_MODE ? givenProfile || mkdtempSync(path.join(os.tmpdir(), 'konai-render-')) : null;
 if (renderProfile) app.setPath('userData', renderProfile);
+if (renderProfile && !givenProfile) process.on('exit', () => rmSync(renderProfile, { recursive: true, force: true }));
 
 async function renderAndQuit(): Promise<void> {
   const done = (status: number, why = ''): void => {
     if (why) process.stderr.write(`konai-draw render: ${why}\n`);
-    if (renderProfile) rmSync(renderProfile, { recursive: true, force: true });
     app.exit(status);
   };
   try {
