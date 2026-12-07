@@ -27,7 +27,8 @@ import { DEFAULT_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import type { LabelSlot } from '../core/labels.ts';
 import { applyOps } from '../core/ops.ts';
 import type { OpsResult } from '../core/ops.ts';
-import { selectionFrame, normalizeAngle } from '../core/rotate.ts';
+import { selectionFrame, normalizeAngle, outerBounds } from '../core/rotate.ts';
+import { expandToUnits, groupExists, unitMembers } from '../core/groups.ts';
 import { createHistory } from '../core/history.ts';
 import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd, waypointHandles } from '../core/bindings.ts';
 import type { End } from '../core/bindings.ts';
@@ -122,6 +123,8 @@ export type EraseAction = Extract<Action, { mode: 'erase' }>;
 export interface EditorState {
   elements: DrawElement[];
   selectedIds: Set<string>;
+  /** The group entered by a double click (its members can be chosen one by one), or null (see core/groups.ts). */
+  editingGroupId: string | null;
   tool: Tool;
   /** The tool lock: drawing tools stay picked after each shape, line, arrow, text or note. Saved in the preferences. */
   toolLocked: boolean;
@@ -230,8 +233,17 @@ export interface Editor {
   afterChange(): void;
   /** The one way to change the elements; unbinds gone shapes, puts bound ends back on their shapes, drops gone ids from the selection. No undo step. */
   setElements(elements: DrawElement[]): void;
-  /** The one way to change the selection. */
+  /** The one way to change the selection; always whole units (a group's members together, see core/groups.ts). */
   select(ids: Iterable<string>): void;
+  /** Go into a group: its members (or inner groups) are then chosen one by one. */
+  enterGroup(id: string): void;
+  /** Come out of the entered group; the choice widens to whole units again. */
+  leaveGroup(): void;
+  /** The box round the entered group's members (its dashed frame), or null. */
+  enteredGroupBox(): Box | null;
+  /** Make the chosen units one group / take the chosen groups apart (each one undo step). */
+  groupSelected(): void;
+  ungroupSelected(): void;
   setTool(tool: Tool): void;
   /** Turn the tool lock on or off and save it. */
   toggleToolLock(): void;
@@ -340,6 +352,7 @@ export function createEditor(): Editor {
   const state: EditorState = {
     elements: [],
     selectedIds: new Set(),
+    editingGroupId: null,
     tool: 'selection',
     toolLocked: false,
     view: { zoom: 1, scrollX: 0, scrollY: 0 },
@@ -436,6 +449,7 @@ export function createEditor(): Editor {
       shapeHandles: blockArrow ? Object.values(blockArrowHandlesAt(blockArrow, state.view.zoom)) : bendOf(line),
       bindTarget: candidate === null ? null : state.elements.find((el) => el.id === candidate) ?? null,
       selectionBox: action?.mode === 'box' ? action.box : null,
+      groupFrame: enteredGroupBox(),
       // A text being typed is the text box's; a label being typed is drawn as it is typed, with its shape.
       skipId: editing && !editing.note && !editing.label ? editing.id : null,
       bareId: editing?.note ? editing.id : null,
@@ -544,17 +558,43 @@ export function createEditor(): Editor {
 
   function setElements(elements: DrawElement[]) {
     state.elements = updateBoundArrows(unbindMissing(elements));
-    const ids = new Set(elements.map((el) => el.id));
-    const kept = [...state.selectedIds].filter((id) => ids.has(id));
-    if (kept.length !== state.selectedIds.size) select(kept);
+    // A group that is gone (undone, taken apart, deleted) cannot stay entered.
+    if (state.editingGroupId !== null && !groupExists(state.elements, state.editingGroupId)) {
+      leaveGroup();
+      return;
+    }
+    // Gone ids leave the choice, and a group that came back (undo, a group made by an agent) is chosen whole.
+    select(state.selectedIds);
   }
 
   function select(ids: Iterable<string>) {
-    state.selectedIds = new Set(ids);
+    state.selectedIds = expandToUnits(state.elements, ids, state.editingGroupId);
+  }
+
+  function enterGroup(id: string) {
+    state.editingGroupId = id;
+  }
+
+  function leaveGroup() {
+    if (state.editingGroupId === null) return;
+    state.editingGroupId = null;
+    select(state.selectedIds);
+  }
+
+  /** The box round the entered group's members, for its dashed frame; null when none is entered. */
+  function enteredGroupBox(): Box | null {
+    if (state.editingGroupId === null) return null;
+    const members = unitMembers(state.elements, { kind: 'group', id: state.editingGroupId });
+    if (!members.length) return null;
+    const boxes = members.map((el) => outerBounds(el));
+    const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+    return { x, y, width: Math.max(...boxes.map((b) => b.x + b.width)) - x, height: Math.max(...boxes.map((b) => b.y + b.height)) - y };
   }
 
   function setTool(tool: Tool) {
     if (editor.editing) editor.finishEditing();
+    // A drawing tool comes out of the entered group (what is drawn is not put in it).
+    if (tool !== 'selection') leaveGroup();
     state.tool = tool;
     if (isShapeTool(tool) && tool !== state.lastShape) {
       // The shapes button now shows this shape.
@@ -593,7 +633,7 @@ export function createEditor(): Editor {
     nudging: false,
     pointerScreen: null,
     selected, selectedLine, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
-    sceneText, commit, afterChange, setElements, select, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
+    sceneText, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),
     applyStyles: notInstalled('applyStyles'),
@@ -609,6 +649,8 @@ export function createEditor(): Editor {
     deleteSelected: notInstalled('deleteSelected'),
     duplicateSelected: notInstalled('duplicateSelected'),
     selectAll: notInstalled('selectAll'),
+    groupSelected: notInstalled('groupSelected'),
+    ungroupSelected: notInstalled('ungroupSelected'),
     reorder: notInstalled('reorder'),
     copyStyle: notInstalled('copyStyle'),
     pasteStyle: notInstalled('pasteStyle'),

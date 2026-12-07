@@ -24,6 +24,8 @@ import { $, WAYPOINT_GAP, drawnElement, labelTarget } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
 /** Screen pixels from an elbow's yellow handle that still take it. */
 const BEND_REACH = 9;
+import { expandToUnits, unitOf, unitsFullyIn } from '../core/groups.ts';
+import { GROUP_FRAME_PAD } from '../render/overlay.ts';
 
 /** Said when a freeshape is let go away from where it began. */
 const NOT_CLOSED = '描き始めの近くで離すと図形になります';
@@ -203,10 +205,21 @@ export function installPointer(editor: Editor): void {
         editor.action = { mode: 'resize', handle, startX: x, startY: y, box: frame.box, originals: state.elements };
       } else {
         const hit = topElementAt(state.elements, x, y, tolerance);
+        // A click on something outside the entered group, or on empty space outside its frame, comes out of it
+        // (empty space inside the frame does not, so a double click inside an unfilled shape there still works).
+        if (state.editingGroupId !== null) {
+          const box = editor.enteredGroupBox();
+          // The frame is drawn GROUP_FRAME_PAD screen pixels out; its band counts as inside.
+          const pad = GROUP_FRAME_PAD / state.view.zoom;
+          const inFrame = !!box && x >= box.x - pad && x <= box.x + box.width + pad && y >= box.y - pad && y <= box.y + box.height + pad;
+          if (hit ? !(hit.groupIds ?? []).includes(state.editingGroupId) : !inFrame) editor.leaveGroup();
+        }
         if (hit) {
           if (e.shiftKey) {
+            // Shift adds or takes away the whole unit (a group's members together).
+            const unit = expandToUnits(state.elements, [hit.id], state.editingGroupId);
             const ids = [...state.selectedIds];
-            editor.select(state.selectedIds.has(hit.id) ? ids.filter((id) => id !== hit.id) : [...ids, hit.id]);
+            editor.select(state.selectedIds.has(hit.id) ? ids.filter((id) => !unit.has(id)) : [...ids, ...unit]);
           } else if (!state.selectedIds.has(hit.id)) {
             editor.select([hit.id]);
           }
@@ -359,7 +372,8 @@ export function installPointer(editor: Editor): void {
           x: Math.min(action.startX, x), y: Math.min(action.startY, y),
           width: Math.abs(x - action.startX), height: Math.abs(y - action.startY),
         };
-        editor.select([...action.keep, ...elementsInBox(state.elements, action.box).map((el) => el.id)]);
+        // A group is taken only when all of it is inside the box.
+        editor.select([...action.keep, ...unitsFullyIn(state.elements, new Set(elementsInBox(state.elements, action.box).map((el) => el.id)), state.editingGroupId)]);
         editor.updateUi();
         break;
       }
@@ -492,6 +506,20 @@ export function installPointer(editor: Editor): void {
       return;
     }
     const hit = topElementAt(state.elements, x, y, 6 / state.view.zoom);
+    // A double click on a group goes into it and chooses the one clicked (or the inner group it is in); the
+    // texts are edited by the next double click, once the clicked one is alone.
+    const grouped = lineLabelAt(x, y) ?? hit ?? labelHolderAt(x, y);
+    if (grouped) {
+      const unit = unitOf(grouped, state.editingGroupId);
+      // A group left with one member is no more than that member: its text is edited at once.
+      if (unit.kind === 'group' && state.elements.filter((el) => el.groupIds?.includes(unit.id)).length > 1) {
+        editor.enterGroup(unit.id);
+        editor.select([grouped.id]);
+        editor.updateUi();
+        editor.requestDraw();
+        return;
+      }
+    }
     // A shape: the text at the position double-clicked (its unturned box cut in nine), inside it even where it
     // has no background; a line: its label.
     // A line's label is hit on its text too; inside nothing, the innermost shape that can carry text.

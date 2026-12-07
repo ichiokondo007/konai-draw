@@ -4,6 +4,8 @@ import { isImageMime, placementSize, placeImages } from '../core/images.ts';
 import { makeClipboard, readClipboard, placePasted } from '../core/clipboard.ts';
 import { toScene } from '../core/view.ts';
 import { remapBindings } from '../core/bindings.ts';
+import { editingChain, remapGroupIds, wholeGroups, withoutGroups } from '../core/groups.ts';
+import { randomId } from '../core/elements.ts';
 import { decodeImage } from '../importImage.ts';
 import type { DecodedImage } from '../importImage.ts';
 import type { Point } from '../core/types.ts';
@@ -75,7 +77,10 @@ export function installImages(editor: Editor): void {
     // NOTE(types): clipboardData is null for a copy / cut event made in script; the old code threw here too,
     // so such a cut deletes nothing.
     if (!data) throw new TypeError('the copy event has no clipboardData');
-    data.setData('text/plain', makeClipboard(editor.selected(), images.files()));
+    // A group only partly copied (one member taken from inside a group) is left off the copies.
+    const sel = editor.selected();
+    const whole = wholeGroups(state.elements, new Set(sel.map((el) => el.id)));
+    data.setData('text/plain', makeClipboard(sel.map((el) => withoutGroups(el, new Set((el.groupIds ?? []).filter((g) => !whole.has(g))))), images.files()));
     if (e.type === 'cut') editor.deleteSelected();
   }
   document.addEventListener('copy', onCopy);
@@ -91,7 +96,9 @@ export function installImages(editor: Editor): void {
       for (const [id, entry] of Object.entries(shapes.files)) images.add(id, entry);
       // Pasted copies connect to each other, as duplicates do.
       const fresh = placePasted(shapes.elements, at);
-      const placed = remapBindings(fresh, new Map(shapes.elements.map((el, i) => [el.id, fresh[i].id])));
+      const bound = remapBindings(fresh, new Map(shapes.elements.map((el, i) => [el.id, fresh[i].id])));
+      // Copied groups become groups of their own; pasted inside an entered group, they are put in it.
+      const placed = remapGroupIds(bound, wholeGroups(bound, new Set(bound.map((el) => el.id))), editingChain(state.elements, state.editingGroupId), () => randomId());
       editor.setElements([...state.elements, ...placed]);
       editor.setTool('selection');
       editor.select(placed.map((el) => el.id));

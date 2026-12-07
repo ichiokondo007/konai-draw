@@ -26,7 +26,11 @@
         "bottomLeft": "GND"
       },
       "labelSize": 20,
-      "labelFont": "konai-font"
+      "labelFont": "konai-font",
+      "groupIds": [
+        "group-inner",
+        "group-outer"
+      ]
     },
     {
       "id": "diamond-1",
@@ -52,7 +56,11 @@
         "bottomLeft": "GND"
       },
       "labelSize": 20,
-      "labelFont": "konai-font"
+      "labelFont": "konai-font",
+      "groupIds": [
+        "group-inner",
+        "group-outer"
+      ]
     },
     {
       "id": "ellipse-1",
@@ -78,7 +86,10 @@
         "bottomLeft": "GND"
       },
       "labelSize": 20,
-      "labelFont": "konai-font"
+      "labelFont": "konai-font",
+      "groupIds": [
+        "group-outer"
+      ]
     },
     {
       "id": "line-1",

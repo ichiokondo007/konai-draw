@@ -47,6 +47,10 @@ export function installKeyboard(editor: Editor): void {
     } else if (mod && key === 'd') {
       e.preventDefault();
       editor.duplicateSelected();
+    } else if (mod && key === 'g') {
+      e.preventDefault();
+      if (e.shiftKey) editor.ungroupSelected();
+      else editor.groupSelected();
     } else if (mod && key === 'a') {
       e.preventDefault();
       editor.selectAll();
@@ -69,6 +73,11 @@ export function installKeyboard(editor: Editor): void {
       e.preventDefault();
       const [el] = editor.selected();
       editor.startEditing(labelTarget(el, isLinear(el) ? 'line' : 'center'));
+    } else if (e.key === 'Escape' && state.editingGroupId !== null) {
+      // Inside a group, Escape comes out of it (the choice widens to the whole group).
+      editor.leaveGroup();
+      editor.updateUi();
+      editor.requestDraw();
     } else if (e.key === 'Escape') {
       editor.select([]);
       if (state.tool !== 'selection') editor.setTool('selection');

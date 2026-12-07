@@ -13,6 +13,7 @@ import { readBlockArrowStyle } from '../core/blockArrow.ts';
 import { formToast, readFreeshapeStyle } from '../core/freeshapeForm.ts';
 import { readBraceStyle } from '../core/brace.ts';
 import { readLineStyle } from '../core/route.ts';
+import { selectedUnits } from '../core/groups.ts';
 import type { DrawElement } from '../core/types.ts';
 import { $, isTool } from './editor.ts';
 import type { Editor, Reorder } from './editor.ts';
@@ -67,7 +68,7 @@ export function installCommands(editor: Editor): void {
     // connected to a shape that was not copied comes loose; a copied note is dated now (see core/ops.ts).
     const ids = editor.selected().map((el) => el.id);
     if (!ids.length) return;
-    const r = viaOps([{ op: 'duplicate', ids, dx: 10, dy: 10 }]);
+    const r = viaOps([{ op: 'duplicate', ids, dx: 10, dy: 10, ...(state.editingGroupId !== null ? { within: state.editingGroupId } : {}) }]);
     if (r.ok) {
       editor.select(r.ids);
       editor.updateUi();
@@ -75,7 +76,27 @@ export function installCommands(editor: Editor): void {
     }
   }
 
+  /** Make the chosen units (two or more) one group, inside the entered group when there is one. */
+  function groupSelected() {
+    if (editor.action) return;
+    if (editor.editing) editor.finishEditing();
+    if (selectedUnits(state.elements, state.selectedIds, state.editingGroupId).length < 2) return;
+    viaOps([{ op: 'group', ids: [...state.selectedIds], ...(state.editingGroupId !== null ? { within: state.editingGroupId } : {}) }]);
+  }
+
+  /** Take the chosen groups apart; their members stay chosen. */
+  function ungroupSelected() {
+    if (editor.action) return;
+    if (editor.editing) editor.finishEditing();
+    const groups = selectedUnits(state.elements, state.selectedIds, state.editingGroupId).filter((u) => u.kind === 'group').map((u) => u.id);
+    if (!groups.length) return;
+    const kept = [...state.selectedIds];
+    const r = viaOps([{ op: 'ungroup', ids: groups }]);
+    if (r.ok) editor.select(kept);
+  }
+
   function selectAll() {
+    editor.leaveGroup();
     state.tool = 'selection';
     canvas.style.cursor = 'default';
     editor.select(state.elements.map((el) => el.id));
@@ -178,6 +199,8 @@ export function installCommands(editor: Editor): void {
   editor.deleteSelected = deleteSelected;
   editor.duplicateSelected = duplicateSelected;
   editor.selectAll = selectAll;
+  editor.groupSelected = groupSelected;
+  editor.ungroupSelected = ungroupSelected;
   editor.reorder = reorder;
   editor.copyStyle = copyStyle;
   editor.pasteStyle = pasteStyle;

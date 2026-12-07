@@ -31,6 +31,9 @@ Operations:
 - reconnect: {op:"reconnect", id, from?, to?, fromSide?, fromAt?, toSide?, toAt?} ("auto" removes a side).
 - update: {op:"update", id, set:{x?, y?, width?, height?, angle?, strokeColor?, backgroundColor?, fillStyle?, strokeStyle?, strokeWidth?, ...}}
 - move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot, text}, reorder {ids, to:"front"|"back"|"forward"|"backward"}.
+- group: {op:"group", ref?, ids} makes the things one group (moved, selected and copied together; a group inside a group is
+  fine; things all inside one group are grouped inside it). ungroup: {op:"ungroup", ids} takes a group apart (name the group, or any member for its outermost group).
+  A group's id (or its ref) can stand in any "ids" list for all its members, e.g. {op:"move", ids:["pico"], dx:0, dy:40}.
 
 Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch", strokeStyle?: "solid"|"dashed"|"dotted",
 strokeWidth?, roughness?: 0|1|2, opacity?, preset?, color?}.

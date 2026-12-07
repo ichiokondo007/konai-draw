@@ -52,6 +52,8 @@ export interface ElementBase extends ElementStyle {
   /** Radians, clockwise on screen. */
   angle: number;
   seed: number;
+  /** The groups it belongs to, innermost first (see groups.ts); left out when none. */
+  groupIds?: string[];
 }
 
 /**

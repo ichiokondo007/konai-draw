@@ -67,3 +67,16 @@ test('parse keeps known fonts and repairs missing or unknown ones', () => {
   const r = parse(JSON.stringify({ type: 'konai-draw', elements: [t({ fontFamily: 'zen-kurenaido' }), t({}), t({ fontFamily: 'Comic Sans' }), t({ fontFamily: 3 }), { type: 'rectangle', x: 0, y: 0, width: 5, height: 5, fontFamily: 'yomogi' }] })) as Ok;
   assert.deepEqual(r.elements.map((e: StylePatch) => e.fontFamily), ['zen-kurenaido', 'yusei-magic', 'yusei-magic', 'yusei-magic', undefined]);
 });
+
+test('groups are kept in the file, as each element\'s last field; none is not written', () => {
+  const a = { ...createElement('rectangle', 0, 0), id: 'a', groupIds: ['g1', 'g2'] };
+  const b = { ...createElement('rectangle', 0, 0), id: 'b', groupIds: [] };
+  const text = serialize([a, b], DEFAULT_APP_STATE);
+  const r = parse(text);
+  assert.ok(r.ok);
+  assert.deepEqual(r.elements[0].groupIds, ['g1', 'g2']);
+  assert.equal(Object.keys(r.elements[0]).at(-1), 'groupIds');
+  assert.equal('groupIds' in r.elements[1], false);
+  const bad = parse(text.replace(/"groupIds": \[[^\]]*\]/, '"groupIds": "x"'));
+  assert.ok(bad.ok && !('groupIds' in bad.elements[0]));
+});

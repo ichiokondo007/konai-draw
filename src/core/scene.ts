@@ -15,6 +15,7 @@ import { highlightWidth } from './highlight.ts';
 import { fillsField } from './fill.ts';
 import { withoutClosingRepeats } from './freeshape.ts';
 import { FREESHAPE_FORMS } from './freeshapeForm.ts';
+import { readGroupIds } from './groups.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
 
 export const FILE_TYPE = 'konai-draw';
@@ -90,7 +91,15 @@ function cleanFiles(raw: unknown): Files {
   return files;
 }
 
+/** One element read from a file, its groups (when it has any) as its last field. */
 function cleanElement(raw: unknown): DrawElement | null {
+  const el = cleanElementBody(raw);
+  if (!el || !isRecord(raw)) return el;
+  const groupIds = readGroupIds(raw.groupIds);
+  return groupIds.length ? { ...el, groupIds } : el;
+}
+
+function cleanElementBody(raw: unknown): DrawElement | null {
   if (!isRecord(raw) || !isElementType(raw.type)) return null;
   if (typeof raw.x !== 'number' || typeof raw.y !== 'number' || !Number.isFinite(raw.x) || !Number.isFinite(raw.y)) return null;
   const type = raw.type;

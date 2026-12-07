@@ -25,48 +25,54 @@ export const SAMPLE_APP_STATE: AppState = { viewBackgroundColor: '#fdf6e3', zoom
 export const SAMPLE_FILES: Files = { [FILE_ID]: { mimeType: 'image/png', dataURL: PNG_DATA_URL } };
 
 /**
+ * Every field of an element type, optional ones included, except `groupIds`: most elements are in no group, and
+ * a file leaves the field out then. The groups are filled on the elements that are grouped (see the entries).
+ */
+type Full<T> = Required<Omit<T, 'groupIds'>> & Pick<T & { groupIds?: string[] }, 'groupIds'>;
+
+/**
  * One element of each kind with every field filled, optional ones included. Each entry is typed as
- * `Required<...>` of its element type, so adding a field to a type in types.ts breaks this function until
+ * `Full<...>` of its element type, so adding a field to a type in types.ts breaks this function until
  * the field is filled here (and the round-trip test then checks that `parse` keeps it).
  */
 export interface FullElements {
-  rectangle: Required<ShapeElement>;
-  diamond: Required<ShapeElement>;
-  ellipse: Required<ShapeElement>;
+  rectangle: Full<ShapeElement>;
+  diamond: Full<ShapeElement>;
+  ellipse: Full<ShapeElement>;
   // LinearElement is shared by lines and arrows, and `endArrowhead` is for arrows only: parse (cleanElement)
   // keeps it on arrows and drops it from lines. So a full line is every field except `endArrowhead`.
-  line: Required<LinearElement>;
-  arrow: Required<LinearElement>;
-  arrowNoHead: Required<LinearElement>;
+  line: Full<LinearElement>;
+  arrow: Full<LinearElement>;
+  arrowNoHead: Full<LinearElement>;
   /** Bound at both ends (to `image` and `rotated`), so it only round-trips together with them. */
-  connector: Required<LinearElement>;
+  connector: Full<LinearElement>;
   /** An elbow, its turns rounded, turning a third of the way, with heads at both ends. */
-  elbow: Required<LinearElement>;
+  elbow: Full<LinearElement>;
   /** With a fill reaching outside its box. */
-  freedraw: Required<FreedrawElement>;
-  textYuseiMagic: Required<TextElement>;
-  textYomogi: Required<TextElement>;
-  textZenKurenaido: Required<TextElement>;
+  freedraw: Full<FreedrawElement>;
+  textYuseiMagic: Full<TextElement>;
+  textYomogi: Full<TextElement>;
+  textZenKurenaido: Full<TextElement>;
   /** With two fills, one with a hole. */
-  image: Required<ImageElement>;
+  image: Full<ImageElement>;
   /** Turned, with a fill. */
-  rotated: Required<ShapeElement>;
+  rotated: Full<ShapeElement>;
   /** Taller than placed (minHeight), turned, not the default paper or font. */
-  note: Required<NoteElement>;
+  note: Full<NoteElement>;
   /** A turned mosaic, not the default way or strength, over the image and the connector. */
-  blur: Required<BlurElement>;
+  blur: Full<BlurElement>;
   /** Two heads, turned to point down, not the default head or shaft. */
-  blockArrow: Required<BlockArrowElement>;
+  blockArrow: Full<BlockArrowElement>;
   /** Facing up, turned a little, dashed. */
-  brace: Required<BraceElement>;
+  brace: Full<BraceElement>;
   /** A thick yellow band behind the first text, drawn after it (multiply keeps the text dark). */
-  highlight: Required<HighlightElement>;
+  highlight: Full<HighlightElement>;
   /** A thin, turned, see-through underline in a colour from the colour picker. */
-  highlightUnderline: Required<HighlightElement>;
+  highlightUnderline: Full<HighlightElement>;
   /** A dented outline, hatched, turned, with a fill. */
-  freeshape: Required<FreeshapeElement>;
+  freeshape: Full<FreeshapeElement>;
   /** A see-through outline round the first text and highlight, dashed. */
-  freeshapeClear: Required<FreeshapeElement>;
+  freeshapeClear: Full<FreeshapeElement>;
 }
 
 /** createElement draws ids and seeds from this; every element then gets a fixed id and seed anyway. */
@@ -87,16 +93,22 @@ export function fullElements(): FullElements {
       ...createElement('rectangle', 10, 20, { strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'hachure', strokeWidth: 1, strokeStyle: 'solid', roughness: 0, rounded: false, opacity: 100 }, noRandom),
       id: 'rect-1', seed: 101, width: 120, height: 80, fills: [],
       ...SHAPE_LABELS,
+      // In a group inside another (rectangle and diamond), and in the outer one (ellipse).
+      groupIds: ['group-inner', 'group-outer'],
     },
     diamond: {
       ...createElement('diamond', 160, 20, { strokeColor: '#2f9e44', backgroundColor: '#b2f2bb', fillStyle: 'cross-hatch', strokeWidth: 4, strokeStyle: 'dashed', roughness: 2, rounded: true, opacity: 80 }, noRandom),
       id: 'diamond-1', seed: 102, width: 100, height: 100, fills: [],
       ...SHAPE_LABELS,
+      // In a group inside another (rectangle and diamond), and in the outer one (ellipse).
+      groupIds: ['group-inner', 'group-outer'],
     },
     ellipse: {
       ...createElement('ellipse', 300, 20, { strokeColor: '#1971c2', backgroundColor: '#a5d8ff', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'dotted', roughness: 1, rounded: true, opacity: 60 }, noRandom),
       id: 'ellipse-1', seed: 103, width: 140, height: 90, fills: [],
       ...SHAPE_LABELS,
+      // In a group inside another (rectangle and diamond), and in the outer one (ellipse).
+      groupIds: ['group-outer'],
     },
     line: {
       ...createElement('line', 10, 160, { strokeColor: '#5f3dc4', strokeWidth: 2, strokeStyle: 'dashed', roughness: 1 }, noRandom),
