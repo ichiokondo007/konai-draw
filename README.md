@@ -250,8 +250,8 @@ npm run dist
 
 ソースは TypeScript です。`npm run build` で esbuild がまとめ、`out/` に出力します（Git には入れません）。型の検査は `tsc` で行います（`npm run typecheck`）。
 
-- `src/core/*.ts` 画面に依存しないロジック（要素、当たり判定、回転、接続線、重なり順、履歴、ファイル形式、表示変換、画像、クリップボード、フォント、文字の折り返しと付箋、ぼかし、ブロック矢印、自由図形、蛍光ペン、塗りつぶし、素材ライブラリのメタデータ・パス・絞り込み）と型（`src/core/types.ts`）。`tests/` で検証します。
-- `src/render.ts` rough.js を使った描画。
+- `src/core/*.ts` 画面に依存しないロジック（要素、当たり判定、回転、接続線、重なり順、履歴、ファイル形式、表示変換、画像、クリップボード、フォント、文字の折り返しと付箋、ぼかし、ブロック矢印、自由図形、蛍光ペン、塗りつぶし、操作の窓口（`ops.ts`）、素材ライブラリのメタデータ・パス・絞り込み）と型（`src/core/types.ts`）。`tests/` で検証します。
+- `src/render.ts`、`src/render/*.ts` rough.js を使った描画（文字・ぼかし・選択枠などを `src/render/` に分けています）。
 - `src/app.ts` 入口。エディタを作り、各モジュールを組み込み、起動処理をします。
 - `src/editor/*.ts` エディタ本体。`src/editor/editor.ts` が状態と共通の操作を持ち、ほかのモジュール（`panel.ts`、`text.ts`、`pointer.ts`、`commands.ts`、`files.ts`、`images.ts`、`contextMenu.ts`、`keyboard.ts`、`tooltips.ts`、`library.ts` など）がスタイルパネル、文字と付箋の入力、ポインタ、コマンド、ファイル、画像とクリップボード、右クリックメニュー、キー操作、ツールチップ、素材ライブラリのドロワーを受け持ちます。
 - `src/contextMenu.ts`, `src/imageStore.ts`, `src/importImage.ts` 右クリックメニュー、画像データの保持、画像の取り込み。
@@ -260,7 +260,7 @@ npm run dist
 - `src/index.html`, `src/style.css` 画面。
 - `scripts/build.mjs` ビルド。`out/app.js`、`out/main.cjs`、`out/preload.cjs` を作ります。
 - `tests/*.test.ts` ユニットテスト。Node.js が `.ts` をそのまま実行します。
-- `scripts/smoke.cjs` 実際のアプリを起動して操作を確かめる確認テスト（`npm run smoke`）。
+- `scripts/smoke/` 実際のアプリを起動して操作を確かめる確認テスト（`npm run smoke`。入口は `main.cjs`、段階ごとに `draw.cjs`・`restore.cjs`）。
 - `scripts/check-package.mjs` できたパッケージの確認（`npm run check-package`）。
 
 ## ライセンス

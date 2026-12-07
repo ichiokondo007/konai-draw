@@ -105,7 +105,7 @@ flowchart LR
 | Preload | `src/main/preload.ts` | `out/preload.cjs`（CommonJS） | `contextBridge` で `window.konai` API を公開する |
 | 型（IPC） | `src/konai-api.ts` | —（型だけ） | `window.konai` の型。画面側と preload の両方で使う |
 | UI | `src/app.ts` | `out/app.js`（ES Module） | 入口。エディタを作り、各モジュールを決まった順に `install` し、起動処理（設定と自動保存の読み込み）をする。スモークテスト用の `window.__konaiDebug` を公開する |
-| UI | `src/editor/editor.ts` | `out/app.js` に含む | エディタオブジェクトの型と生成。状態、履歴、画像の置き場、進行中の操作・入力中の文字と、共通の操作（`commit`、`afterChange`、要素を変える唯一の口 `setElements`、選択を変える唯一の口 `select`、`setTool`、描画の依頼、タイトル、トースト、自動保存の予約、`sceneText`）。ほかのモジュールの操作（`updateUi`、`finishEditing`、`undo` など）の呼び出し口 |
+| UI | `src/editor/editor.ts` | `out/app.js` に含む | エディタオブジェクトの型と生成。状態、履歴、画像の置き場、進行中の操作・入力中の文字と、共通の操作（`commit`、`afterChange`、要素を変える唯一の口 `setElements`、選択を変える唯一の口 `select`、`setTool`、描画の依頼、タイトル、トースト、自動保存の予約、`sceneText`、操作の窓口 `applyOps` と図の版 `revision`）。ほかのモジュールの操作（`updateUi`、`finishEditing`、`undo` など）の呼び出し口 |
 | UI | `src/editor/panel.ts` | `out/app.js` に含む | スタイルパネル（表示の更新、色・線・フォント・ブロック矢印の向きの適用、色見本の生成）と、図形ボタンの表示（押されているか、直前の図形の絵・名前） |
 | UI | `src/editor/text.ts` | `out/app.js` に含む | 文字と付箋の入力欄、フォントの読み込みと文字枠・付箋の高さの測り直し |
 | UI | `src/editor/pointer.ts` | `out/app.js` に含む | ポインタ操作（描く（自由図形を閉じる判定とトーストも）・選ぶ・動かす・大きさ・回転・矢印の端の丸・ブロック矢印の黄色い操作点・消しゴム・パン・ホイール・ダブルクリック） |
@@ -123,7 +123,12 @@ flowchart LR
 | UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー（「…」メニュー・図形の一覧も同じ部品。項目には絵を付けられる） |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
 | UI | `src/importImage.ts` | `out/app.js` に含む | 画像のバイト列を検査し、大きすぎれば縮め、内容から ID を付けて取り込む |
-| 描画 | `src/render.ts` | `out/app.js` に含む | シーン（付箋の紙・影・折り返した文字・日付、ぼかし、持ち主の直後に乗算で描く塗りを含む。塗りつぶしの探す絵 `plain` も）、ぼかしの点線の枠、選択枠、ハンドル、矢印の端の丸、ブロック矢印の黄色い操作点、つながる候補の枠の描画。アプリの状態は持たない |
+| 描画 | `src/render.ts` | `out/app.js` に含む | シーン（付箋の紙・影・折り返した文字・日付、ぼかし、持ち主の直後に乗算で描く塗りを含む。塗りつぶしの探す絵 `plain` も）の描画の入口（`drawElement`・`drawScene`）と、図形・ペン・自由図形・蛍光ペン・塗り・画像。アプリの状態は持たない。下の `src/render/` の名前も出し直す |
+| 描画 | `src/render/shared.ts` | `out/app.js` に含む | 描画の部品どうしで使う物（強調色 `ACCENT`、rough.js の描き物のキャッシュ、角の丸い四角のパス） |
+| 描画 | `src/render/text.ts` | `out/app.js` に含む | 文字・付箋（紙・影・折り返し・日付）、図形の中の文字（`drawShapeLabels`）、線のラベル（`drawLineLabel`）、フォント名（`fontFor`） |
+| 描画 | `src/render/blur.ts` | `out/app.js` に含む | ぼかし（`drawBlur`）とその作業用キャンバス、ぼかしの点線の枠 |
+| 描画 | `src/render/overlay.ts` | `out/app.js` に含む | 選択枠、ハンドル、矢印の端の丸、ブロック矢印の黄色い操作点、つながる候補の枠 |
+| コア | `src/core/ops.ts` | `out/app.js` に含む | 操作の窓口（`applyOps`：作る・変える・動かす・消す・複製・つなぐ・文字・重なり順をまとめて検査して当てる。1つでもだめなら何も変えない）と、図の要約（`describeScene`）。DOM なし。5.13 参照 |
 | コア | `src/core/types.ts` | —（型だけ） | 要素（`type` で見分ける共用体）、スタイル、ファイル、`appState`、表示変換の型 |
 | コア | `src/core/elements.ts` | `out/app.js` に含む | 要素モデル（生成、ドラッグでのサイズ決定、外接矩形、文字の配置） |
 | コア | `src/core/hit.ts` | `out/app.js` に含む | 当たり判定、範囲選択、ハンドル、移動、リサイズ |
@@ -337,6 +342,7 @@ sequenceDiagram
 - 削除した図形を undo で戻すと、履歴のスナップショットにはつながりが残っているので、つながりも戻ります。
 - 履歴は要素配列を JSON にしたスナップショットで持ち、最大 200 件です。内容が同じなら記録しません。
 - 矢印キーでの移動は、キーを離したときにまとめて 1 件として記録します。
+- 削除・複製・重なり順は `editor.applyOps`（5.13）を通り、1回が1手です。
 
 ### 5.4 付箋
 
@@ -486,6 +492,19 @@ sequenceDiagram
 - 当たり判定：ペンの線は塗りの中も当たる（`hitTest`。塗った輪を中でつかめる）。画像・図形は今までどおり。
 - パネル：塗りつぶしツールで何も選んでいないときは `palette() === 'fill'`。見出し「塗りの色」の行に `data-palette="fill"` の5色と今の色のボタン、`data-section="tolerance"` の小・中・大を出す。変えた値は `currentFillStyle` にだけ入る（`tolerance` は要素には入らない）。色の画面・スポイトも同じ `applyStyle` を通る。
 
+### 5.13 操作の窓口（`applyOps`）
+
+図を言葉で変える入口。今は削除・複製・重なり順のコマンドが使い、次の MCP サーバー・アプリ内の AI もここを通す。
+
+- `core/ops.ts` の `applyOps(elements, ops, ctx)` は、操作の並び（最大 500）を前から順に検査して当て、新しい要素の配列を返す。操作は `create`（四角・ひし形・楕円・ブロック矢印・括弧・文字・付箋・線・矢印）、`update`（位置・角度・大きさ・文字の大きさ・スタイル）、`move`、`delete`、`duplicate`、`connect`（2つの図形を中心どうしの線・矢印でつなぐ）、`label`（図形の 9 か所・線のラベル）、`reorder`（`front`・`back`・`forward`・`backward`）。
+- 1つでもだめなら何も変えず、`{ ok: false, error, index }`（何番目の操作が、なぜだめか）を返す。数・色（`#rrggbb` か `transparent`）・文字の長さ（2000 字まで）・ID を確かめ、最後に `parse(serialize(…))` で読み直して、変えた要素が保存形式で同じに戻ることを確かめる。
+- 同じ呼び出しの中では、`create` に付けた `ref` の名前で、前に作った要素を後の操作から指せる（`refs` で ID を返す）。
+- つながった線は図形と一緒に動き（`updateBoundArrows`）、つながり先が消えた端は外れる。
+- `editor.applyOps(ops, { expectedRevision })`：ドラッグなどの最中は断る。入力中の文字は先に確定する。成功すると `setElements` → 選択から消えた ID を外す → `commit`（undo 1 手）→ 作った文字の測り直し。
+- `state.revision` は図が変わる記録（`commit`・undo・redo・読み込み）のたびに増える。`expectedRevision` が今と違えば、古い図を見て作った操作として断る。
+- `describeScene(elements, revision)` は図の要約（ID・種類・位置・大きさ・文字・つながり）を返す。AI が図を読むための形。
+- スモークテストからは `window.__konaiDebug.applyOps`・`describeScene` で呼べる。
+
 ## 6. セキュリティ
 
 | 対策 | 内容 |
@@ -505,7 +524,7 @@ sequenceDiagram
 |---|---|---|
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
 | ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（301 件、`tests/*.test.ts` の26ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
-| スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke.cjs` を「draw」「restore」の2段階でヘッドレス実行する。描いた内容が自動保存から戻るかなどを確かめる。1段階が 180 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
+| スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke/main.cjs` を「draw」「restore」の2段階でヘッドレス実行する（`main.cjs` が準備と共通の道具、各段階は `draw.cjs`・`restore.cjs`）。描いた内容が自動保存から戻るかなどを確かめる。1段階が 180 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 
 スモークテストは `window.__konaiDebug`（`state`、`history`、`images`、選択枠・端の丸・ブロック矢印の黄色い操作点の画面上の位置、つながる候補など）から状態を読み、選択は `__konaiDebug.select()` で変えます。
