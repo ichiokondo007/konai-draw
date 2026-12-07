@@ -1,0 +1,230 @@
+// What the MCP server's tools do, apart from MCP itself: read a .konai file, change it through the operations
+// entry point (core/ops.ts) and write it back; describe it; step back through what this server wrote; find
+// icons in the konai-draw library. Node only (files), no Electron. See docs/superpowers/specs/2026-12-07-mcp-server-design.md.
+import { createHash, randomBytes } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { applyOps, describeScene } from '../core/ops.ts';
+import type { OpsContext } from '../core/ops.ts';
+import { DEFAULT_STYLE, bounds } from '../core/elements.ts';
+import { DEFAULT_FONT } from '../core/fonts.ts';
+import { computeFileId } from '../core/images.ts';
+import { imagePixelSize } from '../core/imageHeader.ts';
+import { filterLibraryImages, libraryMime, normalizeRelPath } from '../core/library.ts';
+import { DEFAULT_APP_STATE, parse, serialize } from '../core/scene.ts';
+import type { AppState, Box, DrawElement, FileEntry, Files } from '../core/types.ts';
+import { MAX_IMAGE_BYTES, ROOT_FILE, isInside, savedLibraryRoot, walkLibrary } from '../main/libraryWalk.ts';
+import { approxMeasure } from './measure.ts';
+
+export type ToolResult = { ok: true; data: unknown } | { ok: false; error: string };
+
+export interface Tools {
+  describe(file: unknown): Promise<ToolResult>;
+  applyOps(file: unknown, ops: unknown, expectedRevision?: unknown): Promise<ToolResult>;
+  undo(file: unknown): Promise<ToolResult>;
+  listIcons(query: unknown, tag?: unknown): Promise<ToolResult>;
+  /** The checked absolute path of a .konai file (for render), or why it cannot be used. */
+  filePath(file: unknown): Promise<string | { error: string }>;
+}
+
+/** At most this many icons are listed for one search. */
+const MAX_ICONS = 50;
+/** An icon whose size cannot be read (SVG without one, GIF, WebP) is taken as this square. */
+const UNKNOWN_ICON_SIZE = 64;
+
+const fail = (error: string): ToolResult => ({ ok: false, error });
+
+/** The drawing in a file: its elements, view and pictures, its text ('' when there is no file) and revision. */
+interface Drawing {
+  elements: DrawElement[];
+  appState: AppState;
+  files: Files;
+  text: string;
+  revision: string;
+}
+
+/** A short name for a file's exact content; '' for no file. */
+export const revisionOf = (text: string): string => (text ? createHash('sha256').update(text).digest('hex').slice(0, 12) : '');
+
+/** An SVG's size from its width and height, or its viewBox. */
+function svgSize(text: string): { width: number; height: number } | null {
+  const tag = /<svg\b[^>]*>/i.exec(text)?.[0];
+  if (!tag) return null;
+  const attr = (name: string) => Number.parseFloat(new RegExp(`\\s${name}\\s*=\\s*["']([\\d.]+)`, 'i').exec(tag)?.[1] ?? '');
+  const w = attr('width'), h = attr('height');
+  if (w > 0 && h > 0) return { width: w, height: h };
+  const vb = /viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i.exec(tag);
+  return vb && Number(vb[1]) > 0 && Number(vb[2]) > 0 ? { width: Number(vb[1]), height: Number(vb[2]) } : null;
+}
+
+export function createTools(opts: { cwd: string; userDataDir: string | null }): Tools {
+  /** Per file: the texts before each change this server made (oldest first), and the text it wrote last. */
+  const history = new Map<string, { before: string[]; wrote: string }>();
+
+  async function filePath(file: unknown): Promise<string | { error: string }> {
+    if (typeof file !== 'string' || !file) return { error: 'file must be the path of a .konai file' };
+    if (path.extname(file).toLowerCase() !== '.konai') return { error: 'file must end in .konai' };
+    let cwd: string, parent: string;
+    try {
+      cwd = await fs.realpath(opts.cwd);
+      parent = await fs.realpath(path.dirname(path.resolve(cwd, file)));
+    } catch {
+      return { error: `the folder of ${file} does not exist` };
+    }
+    const full = path.join(parent, path.basename(file));
+    if (!isInside(cwd, full)) return { error: `${file} is outside the working folder ${cwd}` };
+    try {
+      const st = await fs.lstat(full);
+      if (!st.isFile()) return { error: `${file} is not a regular file` };
+    } catch {
+      // Not there yet: it will be made.
+    }
+    return full;
+  }
+
+  async function read(full: string): Promise<Drawing | { error: string }> {
+    let text = '';
+    try {
+      text = await fs.readFile(full, 'utf8');
+    } catch {
+      return { elements: [], appState: { ...DEFAULT_APP_STATE }, files: {}, text: '', revision: '' };
+    }
+    const r = parse(text);
+    if (!r.ok) return { error: `${path.basename(full)} is not a konai-draw drawing: ${r.error}` };
+    return { elements: r.elements, appState: r.appState, files: r.files, text, revision: revisionOf(text) };
+  }
+
+  /** Write by a temporary file and a rename, so a reader never sees half a file. */
+  async function write(full: string, text: string): Promise<void> {
+    const tmp = path.join(path.dirname(full), `.${path.basename(full)}.${randomBytes(6).toString('hex')}.tmp`);
+    await fs.writeFile(tmp, text);
+    await fs.rename(tmp, full);
+  }
+
+  /** The library root's real path, or why there is none. */
+  async function libraryRoot(): Promise<string | { error: string }> {
+    const root = opts.userDataDir ? await savedLibraryRoot(path.join(opts.userDataDir, ROOT_FILE)) : null;
+    if (!root) return { error: 'the konai-draw library is not set up: choose its folder in konai-draw (素材 → フォルダ)' };
+    try {
+      return await fs.realpath(root);
+    } catch {
+      return { error: `the library folder ${root} is not there` };
+    }
+  }
+
+  /** One icon's picture, read and checked: inside the library, a library picture type, within the size limit. */
+  async function loadIcon(root: string, id: string): Promise<{ fileId: string; entry: FileEntry; width: number; height: number } | string> {
+    const rel = normalizeRelPath(id);
+    if (rel === null) return `${id} is not an icon id (see list_icons)`;
+    let real: string;
+    try {
+      real = await fs.realpath(path.join(root, ...rel.split('/')));
+    } catch {
+      return `no icon ${id}`;
+    }
+    const mimeType = libraryMime(path.basename(real));
+    if (!isInside(root, real) || !mimeType || libraryMime(path.basename(rel)) !== mimeType) return `no icon ${id}`;
+    const st = await fs.stat(real);
+    if (!st.isFile()) return `no icon ${id}`;
+    if (st.size > MAX_IMAGE_BYTES) return `${id} is larger than ${MAX_IMAGE_BYTES / 1024 / 1024} MB`;
+    const bytes = new Uint8Array(await fs.readFile(real));
+    const size = mimeType === 'image/svg+xml' ? svgSize(new TextDecoder().decode(bytes)) : imagePixelSize(bytes);
+    return {
+      fileId: await computeFileId(bytes),
+      entry: { mimeType, dataURL: `data:${mimeType};base64,${Buffer.from(bytes).toString('base64')}` },
+      width: size?.width ?? UNKNOWN_ICON_SIZE,
+      height: size?.height ?? UNKNOWN_ICON_SIZE,
+    };
+  }
+
+  /** The icons the operations name, loaded before they run (the entry point asks for them one by one, at once). */
+  async function iconsFor(ops: unknown): Promise<Map<string, Awaited<ReturnType<typeof loadIcon>>> | { error: string }> {
+    const ids = new Set<string>();
+    if (Array.isArray(ops)) {
+      const list: readonly unknown[] = ops;
+      for (const op of list) {
+        if (!op || typeof op !== 'object' || !('element' in op)) continue;
+        const el = op.element;
+        if (el && typeof el === 'object' && 'icon' in el && typeof el.icon === 'string') ids.add(el.icon);
+      }
+    }
+    const out = new Map<string, Awaited<ReturnType<typeof loadIcon>>>();
+    if (!ids.size) return out;
+    const root = await libraryRoot();
+    if (typeof root !== 'string') return root;
+    for (const id of ids) out.set(id, await loadIcon(root, id));
+    return out;
+  }
+
+  return {
+    filePath,
+
+    async describe(file) {
+      const full = await filePath(file);
+      if (typeof full !== 'string') return fail(full.error);
+      const d = await read(full);
+      if ('error' in d) return fail(d.error);
+      const boxes = d.elements.map((el): Box => bounds(el));
+      const box = boxes.length ? {
+        x: Math.min(...boxes.map((b) => b.x)), y: Math.min(...boxes.map((b) => b.y)),
+        width: Math.max(...boxes.map((b) => b.x + b.width)) - Math.min(...boxes.map((b) => b.x)),
+        height: Math.max(...boxes.map((b) => b.y + b.height)) - Math.min(...boxes.map((b) => b.y)),
+      } : null;
+      const scene = describeScene(d.elements, 0);
+      return { ok: true, data: { revision: d.revision, bounds: box, elements: scene.elements } };
+    },
+
+    async applyOps(file, ops, expectedRevision) {
+      const full = await filePath(file);
+      if (typeof full !== 'string') return fail(full.error);
+      const d = await read(full);
+      if ('error' in d) return fail(d.error);
+      if (expectedRevision !== undefined && expectedRevision !== d.revision) {
+        return fail(`the drawing changed since revision ${String(expectedRevision)} (it is now ${d.revision || 'empty'}): describe it again`);
+      }
+      const icons = await iconsFor(ops);
+      if ('error' in icons) return fail(icons.error);
+      const ctx: OpsContext = {
+        measure: approxMeasure, now: Date.now(), style: { ...DEFAULT_STYLE }, font: DEFAULT_FONT,
+        image: (icon) => icons.get(icon) ?? `no icon ${icon}`,
+      };
+      const r = applyOps(d.elements, ops, ctx);
+      if (!r.ok) return fail(r.index >= 0 ? `operation ${r.index}: ${r.error}` : r.error);
+      const text = serialize(r.elements, d.appState, { ...d.files, ...r.files });
+      await write(full, text);
+      const h = history.get(full);
+      history.set(full, { before: [...(h && h.wrote === d.text ? h.before : []), d.text], wrote: text });
+      return { ok: true, data: { revision: revisionOf(text), ids: r.ids, refs: r.refs, warnings: r.warnings } };
+    },
+
+    async undo(file) {
+      const full = await filePath(file);
+      if (typeof full !== 'string') return fail(full.error);
+      const h = history.get(full);
+      if (!h || !h.before.length) return fail('nothing to undo: this server has not changed this file (since it started)');
+      const d = await read(full);
+      if ('error' in d) return fail(d.error);
+      if (d.text !== h.wrote) return fail('the drawing changed after this server last wrote it; undo is not possible');
+      const before = h.before[h.before.length - 1];
+      // A file this server made goes back to an empty drawing (files are never deleted).
+      const text = before || serialize([], DEFAULT_APP_STATE);
+      await write(full, text);
+      history.set(full, { before: h.before.slice(0, -1), wrote: text });
+      return { ok: true, data: { revision: revisionOf(text) } };
+    },
+
+    async listIcons(query, tag) {
+      const root = await libraryRoot();
+      if (typeof root !== 'string') return fail(root.error);
+      const w = await walkLibrary(root);
+      const found = filterLibraryImages(w?.images ?? [], typeof query === 'string' ? query : '', typeof tag === 'string' && tag ? tag : null);
+      return {
+        ok: true,
+        data: {
+          icons: found.slice(0, MAX_ICONS).map((i) => ({ id: i.path, name: i.name, tags: i.tags, description: i.description })),
+          more: found.length > MAX_ICONS,
+        },
+      };
+    },
+  };
+}

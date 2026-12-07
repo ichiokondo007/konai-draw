@@ -8,5 +8,5 @@
     "moduleResolution": "Bundler",
     "types": ["node"]
   },
-  "include": ["src/main/*.ts"]
+  "include": ["src/main/*.ts", "src/mcp/*.ts"]
 }
