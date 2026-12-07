@@ -13,6 +13,7 @@ import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, createElement, createImageE
 import type { MeasureFn, Rng } from './elements.ts';
 import { isFontId } from './fonts.ts';
 import { move } from './hit.ts';
+import { ALIGN_TO, DIRECTIONS, alignMoves, distributeMoves, layoutTargets, spaceMoves } from './layout.ts';
 import { MAX_GROUP_DEPTH, expandToUnits, groupElements, remapGroupIds, selectedUnits, wholeGroups, withoutGroups } from './groups.ts';
 import { DEFAULT_LABEL_SIZE, LABEL_PADDING, LABEL_POSITIONS, canHoldLabels, labelBoxes, withLabel } from './labels.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
@@ -547,6 +548,36 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           els = els.map((el) => (el.id === line.id ? { ...line, startBinding, endBinding } : el));
           break;
         }
+        case 'align':
+        case 'distribute':
+        case 'space': {
+          // The units (a group is one), inside `within` when given; lines that follow a shape follow it.
+          const which = resolveAll(op.ids, 'ids');
+          const within = op.within === undefined ? null : withinOf(op.within, which);
+          const targets = layoutTargets(els, which, within);
+          if (targets.length < 2) throw new OpError(`${op.op} needs at least two things (a whole group counts as one)`);
+          const dir = op.op === 'align' ? null : DIRECTIONS.find((d) => d === op.direction);
+          if (op.op !== 'align' && !dir) throw new OpError('direction must be horizontal or vertical');
+          let moves: Point[] | null;
+          if (op.op === 'align') {
+            const to = ALIGN_TO.find((a) => a === op.to);
+            if (!to) throw new OpError(`to must be one of ${ALIGN_TO.join(', ')}`);
+            moves = alignMoves(targets, to);
+          } else if (op.op === 'distribute') {
+            if (targets.length < 3) throw new OpError('distribute needs at least three things');
+            moves = dir ? distributeMoves(targets, dir) : null;
+            if (!moves) throw new OpError('there is no room to distribute them evenly (they would overlap)');
+          } else {
+            moves = dir ? spaceMoves(targets, dir, num(op.gap, 'gap', 0, 1000)) : null;
+          }
+          const by = new Map<string, Point>();
+          targets.forEach((t, i) => { for (const id of t.ids) by.set(id, moves?.[i] ?? [0, 0]); });
+          els = els.map((el) => {
+            const d = by.get(el.id);
+            return d && (d[0] || d[1]) ? move(el, d[0], d[1]) : el;
+          });
+          break;
+        }
         case 'group': {
           // Grouped where they all are: inside the deepest group they share (as inside an entered group in the
           // app), else outermost; each thing taken whole (a group is never split).
@@ -608,7 +639,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, label or reorder, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, label or reorder, not ${String(op.op)}`);
       }
     } catch (e) {
       if (e instanceof OpError) return { ok: false, error: e.message, index };
