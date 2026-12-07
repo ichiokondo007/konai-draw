@@ -42,18 +42,32 @@ export function installCommands(editor: Editor): void {
     editor.refitText(state.elements);
   }
 
+  /**
+   * The commands below go through the operations entry point. A text being typed is finished first, so the
+   * selection they read is the one left after it (finishing can drop an empty text). They cannot fail in
+   * normal use; if one ever does, it says so in the console (the smoke test counts console warnings).
+   */
+  function viaOps(ops: unknown[]) {
+    const r = editor.applyOps(ops);
+    if (!r.ok) console.warn(`konai-draw: ${r.error}`);
+    return r;
+  }
+
   function deleteSelected() {
-    if (editor.action || !state.selectedIds.size) return;
-    editor.applyOps([{ op: 'delete', ids: [...state.selectedIds] }]);
+    if (editor.action) return;
+    if (editor.editing) editor.finishEditing();
+    if (!state.selectedIds.size) return;
+    viaOps([{ op: 'delete', ids: [...state.selectedIds] }]);
   }
 
   function duplicateSelected() {
     if (editor.action) return;
+    if (editor.editing) editor.finishEditing();
     // In the drawing's order, so the copies stack as the originals do. Copies connect to each other; an end
     // connected to a shape that was not copied comes loose; a copied note is dated now (see core/ops.ts).
     const ids = editor.selected().map((el) => el.id);
     if (!ids.length) return;
-    const r = editor.applyOps([{ op: 'duplicate', ids, dx: 10, dy: 10 }]);
+    const r = viaOps([{ op: 'duplicate', ids, dx: 10, dy: 10 }]);
     if (r.ok) {
       editor.select(r.ids);
       editor.updateUi();
@@ -71,8 +85,10 @@ export function installCommands(editor: Editor): void {
 
   /** Restack the selection; one undo step when the order changed (applyOps records nothing otherwise). */
   function reorder(to: Reorder) {
-    if (editor.action || !state.selectedIds.size) return;
-    editor.applyOps([{ op: 'reorder', ids: [...state.selectedIds], to }]);
+    if (editor.action) return;
+    if (editor.editing) editor.finishEditing();
+    if (!state.selectedIds.size) return;
+    viaOps([{ op: 'reorder', ids: [...state.selectedIds], to }]);
   }
 
   /** Remember the style of `el`, or of the topmost selected element. */

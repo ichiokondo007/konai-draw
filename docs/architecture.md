@@ -498,10 +498,12 @@ sequenceDiagram
 
 - `core/ops.ts` の `applyOps(elements, ops, ctx)` は、操作の並び（最大 500）を前から順に検査して当て、新しい要素の配列を返す。操作は `create`（四角・ひし形・楕円・ブロック矢印・括弧・文字・付箋・線・矢印）、`update`（位置・角度・大きさ・文字の大きさ・スタイル）、`move`、`delete`、`duplicate`、`connect`（2つの図形を中心どうしの線・矢印でつなぐ）、`label`（図形の 9 か所・線のラベル）、`reorder`（`front`・`back`・`forward`・`backward`）。
 - 1つでもだめなら何も変えず、`{ ok: false, error, index }`（何番目の操作が、なぜだめか）を返す。数・色（`#rrggbb` か `transparent`）・文字の長さ（2000 字まで）・ID を確かめ、最後に `parse(serialize(…))` で読み直して、変えた要素が保存形式で同じに戻ることを確かめる。
-- 同じ呼び出しの中では、`create` に付けた `ref` の名前で、前に作った要素を後の操作から指せる（`refs` で ID を返す）。
+- 同じ呼び出しの中では、`create`・`connect` に付けた `ref` の名前で、前に作った要素を後の操作から指せる（`refs` で ID を返す）。`ref` には、使った名前・今ある要素の ID は付けられない。
+- 1つの操作が名指せる要素、1回で作れる要素はそれぞれ 10000 まで。変えた要素が描ける範囲（±100000）の外に出るなら断る。
+- 線だけを `move` すると、一緒に動かなかった図形とのつながりは外れる（矢印キーと同じ）。文字・付箋は、フォント・大きさ・幅を変えると測り直す。
 - つながった線は図形と一緒に動き（`updateBoundArrows`）、つながり先が消えた端は外れる。
 - `editor.applyOps(ops, { expectedRevision })`：ドラッグなどの最中は断る。入力中の文字は先に確定する。成功すると `setElements` → 選択から消えた ID を外す → `commit`（undo 1 手）→ 作った文字の測り直し。
-- `state.revision` は図が変わる記録（`commit`・undo・redo・読み込み）のたびに増える。`expectedRevision` が今と違えば、古い図を見て作った操作として断る。
+- `state.revision` は図が変わる記録（`commit`・undo・redo・読み込み）のたびに増える。`expectedRevision` が今と違えば、古い図を見て作った操作として断る。フォントの読み込み後の文字の測り直し（`refitText`）は記録を書き換えるだけで増やさないので、同じ版でも文字の大きさが少し違って見えることがある。
 - `describeScene(elements, revision)` は図の要約（ID・種類・位置・大きさ・文字・つながり）を返す。AI が図を読むための形。
 - スモークテストからは `window.__konaiDebug.applyOps`・`describeScene` で呼べる。
 
@@ -532,7 +534,7 @@ sequenceDiagram
 ## 8. 課題と制約
 
 - 履歴は配列全体のスナップショットなので、要素が増えるほどメモリと JSON 化の時間が増える。
-- UI は `src/editor/` のモジュールに分けてある（`editor.ts` と `library.ts` が 500 行前後、ほかは 400 行以下）。新しい機能は、近いモジュールに足すか、`installXxx(editor)` を持つ新しいモジュールにする。エディタに登録する呼び出し口が増えすぎたら、まとまりごとに分けることを考える。
+- UI は `src/editor/` のモジュールに分けてある（`editor.ts` が 600 行強、`library.ts` が 500 行前後）。新しい機能は、近いモジュールに足すか、`installXxx(editor)` を持つ新しいモジュールにする。エディタに登録する呼び出し口が増えすぎたら、まとまりごとに分けることを考える。
 - Lint、フォーマッタ、CI がない。
 - パッケージ（electron-builder）は使う OS の上でだけ作る。Linux は AppImage、Windows はインストーラーとポータブル版。
 

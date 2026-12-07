@@ -124,3 +124,56 @@ test('duplicate: copies offset, connected to each other, a lone end loose; new i
   assert.ok(a2 && a2.x === 10 && a2.y === 10);
   assert.ok(k2 && k2.type === 'arrow' && k2.startBinding?.elementId === a2.id && k2.endBinding === null);
 });
+
+test('a ref cannot take the name of an element that is there, nor of an object\'s own fields', () => {
+  const start: DrawElement[] = [{ ...createElement('rectangle', 0, 0), id: 'a', width: 10, height: 10 }];
+  const r = applyOps(start, [{ op: 'create', ref: 'a', element: { type: 'ellipse', x: 0, y: 0, width: 10, height: 10 } }], ctx());
+  assert.ok(!r.ok && r.index === 0 && /ref/.test(r.error));
+  const p = ok(applyOps([], [
+    { op: 'create', ref: '__proto__', element: { type: 'ellipse', x: 0, y: 0, width: 10, height: 10 } },
+    { op: 'move', ids: ['__proto__'], dx: 5, dy: 0 },
+  ], ctx()));
+  if (!p.ok) return;
+  assert.equal(p.elements[0].x, 5);
+  assert.ok(Object.hasOwn(p.refs, '__proto__'));
+});
+
+test('a text or note re-measures when its font or size changes', () => {
+  const r = ok(applyOps([], [{ op: 'create', ref: 't', element: { type: 'text', x: 0, y: 0, text: 'abcd' } }], ctx()));
+  if (!r.ok) return;
+  const w0 = r.elements[0].width;
+  const u = ok(applyOps(r.elements, [{ op: 'update', id: r.elements[0].id, set: { fontSize: 80 } }], ctx()));
+  if (!u.ok) return;
+  assert.ok(u.elements[0].width > w0 * 2, `${w0} → ${u.elements[0].width}`);
+});
+
+test('moving a line connected at both ends lets go of the shapes that stayed', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 50, height: 50 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 300, y: 0, width: 50, height: 50 } },
+    { op: 'connect', ref: 'k', from: 'a', to: 'b' },
+  ], ctx()));
+  if (!r.ok) return;
+  const k = r.refs.k;
+  const m = ok(applyOps(r.elements, [{ op: 'move', ids: [k], dx: 0, dy: 100 }], ctx()));
+  if (!m.ok) return;
+  const line = m.elements.find((el) => el.id === k);
+  assert.ok(line && line.type === 'arrow' && !line.startBinding && !line.endBinding);
+  assert.equal(line?.y, (r.elements.find((el) => el.id === k)?.y ?? 0) + 100);
+});
+
+test('nothing may be moved or copied outside the drawing area', () => {
+  const start: DrawElement[] = [{ ...createElement('rectangle', 0, 0), id: 'a', width: 10, height: 10 }];
+  const moves = Array.from({ length: 10 }, () => ({ op: 'move', ids: ['a'], dx: 100000, dy: 0 }));
+  assert.equal(applyOps(start, moves, ctx()).ok, false);
+  assert.equal(applyOps(start, [{ op: 'duplicate', ids: ['a'], dx: 100000, dy: 0 }, { op: 'duplicate', ids: ['a'], dx: 100000, dy: 0 }], ctx()).ok, true);
+});
+
+test('a big list on a big drawing stays quick', () => {
+  const shapes: DrawElement[] = Array.from({ length: 3000 }, (_, i) => ({ ...createElement('rectangle', (i % 60) * 100, Math.floor(i / 60) * 100), id: `s${i}`, width: 50, height: 50 }));
+  const t0 = performance.now();
+  ok(applyOps(shapes, Array.from({ length: MAX_OPS }, (_, i) => ({ op: 'connect', from: `s${i}`, to: `s${i + 1}` })), ctx()));
+  ok(applyOps(shapes, Array.from({ length: 3 }, () => ({ op: 'duplicate', ids: shapes.map((s) => s.id) })), ctx()));
+  const ms = performance.now() - t0;
+  assert.ok(ms < 5000, `${Math.round(ms)} ms`);
+});
