@@ -6,18 +6,21 @@
 // Pure, no DOM: measuring is passed in.
 import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
+import type { BindableElement } from './bindings.ts';
 import { isBindable, isLinear, remapBindings, unbindMissing, unbindUnmoved, updateBoundArrows } from './bindings.ts';
 import { applyStyleTo } from './clipboard.ts';
-import { STYLE_SECTIONS, createElement, measureText, randomId, randomSeed } from './elements.ts';
+import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
 import { isFontId } from './fonts.ts';
 import { move } from './hit.ts';
-import { LABEL_POSITIONS, canHoldLabels, withLabel } from './labels.ts';
+import { DEFAULT_LABEL_SIZE, LABEL_PADDING, LABEL_POSITIONS, canHoldLabels, labelBoxes, withLabel } from './labels.ts';
+import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
 import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts';
-import { centerOf, keepTurnedCorner } from './rotate.ts';
+import { centerOf, keepTurnedCorner, outerBounds } from './rotate.ts';
 import { parse, serialize } from './scene.ts';
-import type { DrawElement, ElementStyle, LinearElement, Point } from './types.ts';
+import type { Binding, Box, DrawElement, ElementStyle, FileEntry, Files, LinearElement, Point } from './types.ts';
+import { SIDES, lineOutline } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
 
 /** At most this many operations in one list. */
@@ -38,10 +41,12 @@ export interface OpsContext {
   /** The next text's font. */
   font: string;
   rng?: Rng;
+  /** A library picture by its id: its stored entry and pixel size, or why it cannot be had. Without it, no icons. */
+  image?: (icon: string) => { fileId: string; entry: FileEntry; width: number; height: number } | string;
 }
 
 export type OpsResult =
-  | { ok: true; elements: DrawElement[]; ids: string[]; refs: Record<string, string> }
+  | { ok: true; elements: DrawElement[]; ids: string[]; refs: Record<string, string>; files: Files; warnings: string[] }
   | { ok: false; error: string; index: number };
 
 /** A refusal of one operation, with why. */
@@ -60,18 +65,50 @@ function text(v: unknown, name: string): string {
   if (typeof v !== 'string' || v.length > MAX_TEXT) throw new OpError(`${name} must be a text of at most ${MAX_TEXT} characters`);
   return v;
 }
+/**
+ * A colour as an operation may write it: #rrggbb, transparent, black, white, or a palette colour by name
+ * (red, skyBlue, yellow, green, purple, orange, indigo, gray) with an optional level .1 (lightest) to .5
+ * (darkest); without a level, 4 for a line or text and 2 for a background. Null when it is none of these.
+ */
+export function namedColor(v: unknown, role: 'stroke' | 'background'): string | null {
+  if (typeof v !== 'string') return null;
+  if (/^#[0-9a-fA-F]{6}$/.test(v)) return v.toLowerCase();
+  if (v === 'transparent') return v;
+  if (v === 'black') return DEFAULT_STYLE.strokeColor;
+  if (v === 'white') return '#ffffff';
+  const m = /^([a-zA-Z]+)(?:\.([1-5]))?$/.exec(v);
+  const levels = m ? PALETTE.hues.find((h) => h.id === m[1])?.levels : undefined;
+  if (!m || !levels) return null;
+  return levels[(m[2] ? Number(m[2]) : role === 'stroke' ? 4 : 2) - 1] ?? null;
+}
+const COLOR_HELP = 'a colour: #rrggbb, transparent, black, white, or red, skyBlue, yellow, green, purple, orange, indigo, gray (optionally .1 to .5)';
 function color(v: unknown, name: string): string {
-  if (typeof v !== 'string' || !(/^#[0-9a-fA-F]{6}$/.test(v) || v === 'transparent')) throw new OpError(`${name} must be a colour #rrggbb or transparent`);
-  return v.toLowerCase();
+  const c = namedColor(v, name === 'backgroundColor' ? 'background' : 'stroke');
+  if (c === null) throw new OpError(`${name} must be ${COLOR_HELP}`);
+  return c;
 }
 
 /** The style fields an operation may give, checked for their kind of value (their values are checked at the end). */
 const STYLE_FIELDS: readonly (keyof ElementStyle)[] = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'];
-function styleFrom(raw: unknown): Partial<ElementStyle> {
+function styleFrom(raw: unknown, hasBackground = true): Partial<ElementStyle> {
   if (raw === undefined) return {};
   if (!isFields(raw)) throw new OpError('style must be an object');
   const out: Partial<ElementStyle> = {};
+  // A preset (the colour palette's ways to apply a colour) first; the fields written beside it go over it.
+  if (raw.preset !== undefined || raw.color !== undefined) {
+    const mode = PALETTE_MODES.find((m) => m === (raw.preset ?? 'single'));
+    if (!mode) throw new OpError(`style.preset must be one of ${PALETTE_MODES.join(', ')}`);
+    const hue = PALETTE.hues.find((h) => h.id === raw.color);
+    if (!hue) throw new OpError(`style.color must be one of ${PALETTE.hues.map((h) => h.id).join(', ')}`);
+    // 'single' is one colour: the background's level when there is one, else the line's; a set picks its own levels.
+    Object.assign(out, paletteStyle(mode, hue.id, mode === 'single' && hasBackground ? 2 : 4, hasBackground));
+    // A shape's text is drawn in its line colour, so the sets whose line would hide it are made readable: a
+    // container gets its colour's dark line, a badge a white line and text on its strong fill.
+    if (hasBackground && mode === 'container') out.strokeColor = hue.levels[3];
+    if (hasBackground && mode === 'badge') out.strokeColor = '#ffffff';
+  }
   for (const [k, v] of Object.entries(raw)) {
+    if (k === 'preset' || k === 'color') continue;
     if (k === 'strokeColor') out.strokeColor = color(v, k);
     else if (k === 'backgroundColor') out.backgroundColor = color(v, k);
     else if (k === 'strokeWidth') out.strokeWidth = num(v, k, 0.1, 64);
@@ -86,6 +123,32 @@ function styleFrom(raw: unknown): Partial<ElementStyle> {
 }
 
 type ShapeKind = 'rectangle' | 'diamond' | 'ellipse' | 'blockArrow' | 'brace';
+/** A shape's size when an operation leaves it out and its labels need no more. */
+const DEFAULT_SIZE: Readonly<Record<ShapeKind, readonly [number, number]>> = {
+  rectangle: [160, 80], ellipse: [120, 80], diamond: [140, 100], blockArrow: [160, 60], brace: [30, 120],
+};
+/** Room around labels in a shape whose size is left out. */
+const SIZE_PADDING = 16;
+/** Ellipses and diamonds hold their text in a smaller middle; their box grows by this. */
+const CURVED_ROOM = 1.4;
+
+/** The size the labels of `raw` need: the centre text's widest line, and the lines of all labels, with padding. */
+function labelRoom(type: ShapeKind, raw: Fields, font: string, measure: MeasureFn): [number, number] {
+  const labels = isFields(raw.labels) ? Object.entries(raw.labels).filter((e): e is [string, string] => typeof e[1] === 'string') : [];
+  if (!labels.length) return [0, 0];
+  const size = typeof raw.labelSize === 'number' && raw.labelSize > 0 ? raw.labelSize : DEFAULT_LABEL_SIZE;
+  const labelFont = typeof raw.labelFont === 'string' ? raw.labelFont : font;
+  let width = 0, height = 0;
+  for (const [pos, value] of labels) {
+    const fontSize = pos === 'center' ? size : size * 0.7;
+    const lines = value.split('\n');
+    width = Math.max(width, ...lines.map((l) => measure(l, fontSize, labelFont)));
+    height += lines.length * fontSize * LINE_HEIGHT;
+  }
+  // An ellipse or diamond holds the text box (with the label padding) in its middle; a box adds room round it.
+  if (type === 'ellipse' || type === 'diamond') return [Math.ceil((width + 2 * LABEL_PADDING) * CURVED_ROOM), Math.ceil((height + 2 * LABEL_PADDING) * CURVED_ROOM)];
+  return [Math.ceil(width + 2 * (LABEL_PADDING + SIZE_PADDING)), Math.ceil(height + 2 * (LABEL_PADDING + SIZE_PADDING))];
+}
 const SHAPES: readonly ShapeKind[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'brace'];
 const isShapeKind = (v: unknown): v is ShapeKind => SHAPES.some((s) => s === v);
 
@@ -105,14 +168,16 @@ function finishCreate(el: DrawElement, raw: Fields, measure: MeasureFn): DrawEle
 }
 
 /** A new element from its description (absolute coordinates). */
-function create(raw: unknown, ctx: OpsContext): DrawElement {
+function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
   if (!isFields(raw)) throw new OpError('element must be an object');
   const type = raw.type;
-  const style = { ...ctx.style, ...styleFrom(raw.style) };
+  const style = { ...ctx.style, ...styleFrom(raw.style, isShapeKind(raw.type)) };
   const rng = ctx.rng;
   if (isShapeKind(type)) {
     const x = num(raw.x, 'x'), y = num(raw.y, 'y');
-    const width = num(raw.width, 'width', 1), height = num(raw.height, 'height', 1);
+    const [roomW, roomH] = labelRoom(type, raw, ctx.font, ctx.measure);
+    const width = raw.width === undefined ? Math.max(DEFAULT_SIZE[type][0], roomW) : num(raw.width, 'width', 1);
+    const height = raw.height === undefined ? Math.max(DEFAULT_SIZE[type][1], roomH) : num(raw.height, 'height', 1);
     const base = type === 'blockArrow' ? createBlockArrow(x, y, style, undefined, rng)
       : type === 'brace' ? createBrace(x, y, style, undefined, rng)
       : createElement(type, x, y, style, rng);
@@ -143,7 +208,125 @@ function create(raw: unknown, ctx: OpsContext): DrawElement {
     const el = createElement(type, ox, oy, style, rng);
     return finishCreate({ ...el, points: pts.map(([x, y]): Point => [x - ox, y - oy]) }, raw, ctx.measure);
   }
-  throw new OpError(`type ${String(type)} cannot be made here (rectangle, diamond, ellipse, blockArrow, brace, text, note, line, arrow)`);
+  if (type === 'image') {
+    if (!ctx.image) throw new OpError('icons are not available here');
+    const got = ctx.image(text(raw.icon, 'icon'));
+    if (typeof got === 'string') throw new OpError(`icon: ${got}`);
+    // The long side ICON_SIZE unless a size is given; one side given keeps the picture's proportions.
+    const ratio = got.width / got.height;
+    const w = raw.width !== undefined ? num(raw.width, 'width', 1) : raw.height !== undefined ? num(raw.height, 'height', 1) * ratio : ratio >= 1 ? ICON_SIZE : ICON_SIZE * ratio;
+    const h = raw.height !== undefined ? num(raw.height, 'height', 1) : w / ratio;
+    files[got.fileId] = got.entry;
+    return createImageElement(got.fileId, num(raw.x, 'x'), num(raw.y, 'y'), w, h, ctx.rng);
+  }
+  throw new OpError(`type ${String(type)} cannot be made here (rectangle, diamond, ellipse, blockArrow, brace, text, note, line, arrow, image)`);
+}
+
+/** An icon's long side when no size is given. */
+const ICON_SIZE = 64;
+/** The grid cell size for finding shapes near each other in the warnings. */
+const CELL = 200;
+/** A box over more cells than this is not put in the grid (see warningsFor). */
+const MAX_CELLS = 1000;
+/** Room between a frame and what it holds. */
+const FRAME_PADDING = 24;
+
+/**
+ * A frame's description: a rectangle or ellipse placed round `members` with FRAME_PADDING (and its title's
+ * line above them when it has a top label), dashed with the gray container colours unless its style says else.
+ */
+function frameAround(raw: Fields, members: readonly DrawElement[]): Fields {
+  if (raw.type !== 'rectangle' && raw.type !== 'ellipse') throw new OpError('contains: only a rectangle or an ellipse can be a frame');
+  if (raw.x !== undefined || raw.y !== undefined || raw.width !== undefined || raw.height !== undefined) throw new OpError('contains: a frame takes its place and size from what it holds; leave out x, y, width and height');
+  const boxes = members.map((el) => outerBounds(el));
+  const left = Math.min(...boxes.map((b) => b.x)), top = Math.min(...boxes.map((b) => b.y));
+  const right = Math.max(...boxes.map((b) => b.x + b.width)), bottom = Math.max(...boxes.map((b) => b.y + b.height));
+  const titled = isFields(raw.labels) && Object.keys(raw.labels).some((k) => k.startsWith('top'));
+  const size = typeof raw.labelSize === 'number' && raw.labelSize > 0 ? raw.labelSize : DEFAULT_LABEL_SIZE;
+  const title = titled ? size * 0.7 * LINE_HEIGHT + LABEL_PADDING : 0;
+  const style = { preset: 'container', color: 'gray', strokeStyle: 'dashed', ...(isFields(raw.style) ? raw.style : {}) };
+  return {
+    ...raw, style,
+    x: left - FRAME_PADDING, y: top - FRAME_PADDING - title,
+    width: right - left + 2 * FRAME_PADDING, height: bottom - top + 2 * FRAME_PADDING + title,
+  };
+}
+
+const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
+const within = (b: Box, [x, y]: Point): boolean => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height;
+/** Whether the segment a–b runs through the box (Liang–Barsky). */
+function crosses(b: Box, a: Point, c: Point): boolean {
+  let t0 = 0, t1 = 1;
+  const dx = c[0] - a[0], dy = c[1] - a[1];
+  for (const [p, q] of [[-dx, a[0] - b.x], [dx, b.x + b.width - a[0]], [-dy, a[1] - b.y], [dy, b.y + b.height - a[1]]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const r = q / p;
+    if (p < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+/** How an element is named in a warning: its id, and its first text when it has one. */
+function nameOf(el: DrawElement): string {
+  const t = el.type === 'text' || el.type === 'note' ? el.text : canHoldLabels(el) ? Object.values(el.labels ?? {}).find((v) => !!v) : isLinear(el) ? el.label : undefined;
+  return t ? `${el.id} "${t.split('\n')[0].slice(0, 30)}"` : el.id;
+}
+
+/**
+ * What may look wrong among the elements made or changed (not errors): shapes partly on top of each other
+ * (one holding the other is a frame, and fine), a label bigger than its shape, a line running across a shape
+ * it is not connected to with both ends of that stretch outside it.
+ */
+function warningsFor(els: readonly DrawElement[], changed: ReadonlySet<DrawElement>, measure: MeasureFn): string[] {
+  const out: string[] = [];
+  const solid: BindableElement[] = els.filter(isBindable);
+  const boxOf = new Map(solid.map((el) => [el, outerBounds(el)]));
+  // The shapes by grid cell, so each check looks only at shapes near it.
+  const grid = new Map<string, BindableElement[]>();
+  const cells = (b: Box): string[] => {
+    const keys: string[] = [];
+    for (let i = Math.floor(b.x / CELL); i <= Math.floor((b.x + b.width) / CELL); i++) for (let j = Math.floor(b.y / CELL); j <= Math.floor((b.y + b.height) / CELL); j++) keys.push(`${i},${j}`);
+    return keys;
+  };
+  // A shape covering very many cells (a huge frame) is kept apart and looked at every time instead.
+  const wide: BindableElement[] = [];
+  const many = (b: Box): boolean => (Math.floor((b.x + b.width) / CELL) - Math.floor(b.x / CELL) + 1) * (Math.floor((b.y + b.height) / CELL) - Math.floor(b.y / CELL) + 1) > MAX_CELLS;
+  for (const [el, b] of boxOf) {
+    if (many(b)) { wide.push(el); continue; }
+    for (const k of cells(b)) {
+      const list = grid.get(k);
+      if (list) list.push(el); else grid.set(k, [el]);
+    }
+  }
+  const near = (b: Box): Set<BindableElement> => new Set([...wide, ...(many(b) ? solid : cells(b).flatMap((k) => grid.get(k) ?? []))]);
+  for (const a of solid) {
+    if (!changed.has(a)) continue;
+    const ba = boxOf.get(a);
+    if (!ba) continue;
+    for (const b of near(ba)) {
+      const bb = boxOf.get(b);
+      if (b === a || !bb || (changed.has(b) && b.id < a.id)) continue;
+      // Pictures are often put over shapes or each other on purpose (a database sign on a box), so not them.
+      if (a.type !== 'image' && b.type !== 'image' && overlaps(ba, bb) && !holds(ba, bb) && !holds(bb, ba)) out.push(`overlap: ${nameOf(a)} and ${nameOf(b)}`);
+    }
+    if (canHoldLabels(a) && labelBoxes(a, measure).some((l) => !holds({ x: ba.x - 2, y: ba.y - 2, width: ba.width + 4, height: ba.height + 4 }, l))) out.push(`label too big for its shape: ${nameOf(a)}`);
+  }
+  for (const line of els) {
+    if (!changed.has(line) || !isLinear(line)) continue;
+    const pts = lineOutline(line);
+    const tied = new Set([line.startBinding?.elementId, line.endBinding?.elementId]);
+    // A shape round either end (a frame the line starts or ends in) is crossed on purpose.
+    const ends = [pts[0], pts[pts.length - 1]];
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const span = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+    for (const el of near(span)) {
+      const b = boxOf.get(el);
+      if (!b || tied.has(el.id) || el.type === 'image' || ends.some((p) => within(b, p))) continue;
+      if (pts.some((p, i) => i > 0 && crosses(b, pts[i - 1], p))) out.push(`line across a shape: ${nameOf(line)} runs over ${nameOf(el)}`);
+    }
+  }
+  return out;
 }
 
 /** The element with one label set (a shape's position or a line's 'line'). */
@@ -189,6 +372,17 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement 
   return out;
 }
 
+/** A connection to shape `id`: on `side` ('auto' or left out: none) at `at` (0..1, or left out: shared out). */
+function binding(id: string, side: unknown, at: unknown, name: string): Binding {
+  if (side === undefined || side === 'auto') {
+    if (at !== undefined) throw new OpError(`${name}At needs ${name}Side`);
+    return { elementId: id };
+  }
+  const s = SIDES.find((v) => v === side);
+  if (!s) throw new OpError(`${name}Side must be top, right, bottom, left or auto`);
+  return at === undefined ? { elementId: id, side: s } : { elementId: id, side: s, at: num(at, `${name}At`, 0, 1) };
+}
+
 /** Equal as data, whatever the order of an object's keys. */
 function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -207,6 +401,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   const list: readonly unknown[] = ops;
   let els: DrawElement[] = [...elements];
   const refs = new Map<string, string>();
+  const files: Files = {};
   const ids: string[] = [];
   // The elements by id, made again only after an operation changed the list (each lookup is then quick).
   let byId = new Map<string, DrawElement>();
@@ -239,9 +434,14 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
       if (!isFields(op)) throw new OpError('op must be an object with an op name');
       switch (op.op) {
         case 'create': {
-          const el = create(op.element, ctx);
+          // A frame (contains) is placed round its members and sent to the very back.
+          const members = isFields(op.element) && op.element.contains !== undefined ? [...resolveAll(op.element.contains, 'contains')].map((id) => lookup(id)).filter((el): el is DrawElement => !!el) : null;
+          const raw = members && isFields(op.element) ? frameAround(op.element, members) : op.element;
+          const el = create(raw, ctx, files);
           named(op.ref, el.id);
-          els = [...els, el];
+          // A frame goes just below the lowest of what it holds (so a frame made inside another stays above it).
+          const lowest = members ? Math.min(...members.map((m) => els.indexOf(m))) : -1;
+          els = members ? [...els.slice(0, lowest), el, ...els.slice(lowest)] : [...els, el];
           ids.push(el.id);
           made();
           break;
@@ -272,9 +472,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           if (kind !== 'arrow' && kind !== 'line') throw new OpError('kind must be arrow or line');
           const [a, b] = [centerOf(from), centerOf(to)];
           const line: LinearElement = {
-            ...createElement(kind, a[0], a[1], { ...ctx.style, ...styleFrom(op.style) }, ctx.rng),
+            ...createElement(kind, a[0], a[1], { ...ctx.style, ...styleFrom(op.style, false) }, ctx.rng),
             points: [[0, 0], [b[0] - a[0], b[1] - a[1]]],
-            startBinding: { elementId: from.id }, endBinding: { elementId: to.id },
+            startBinding: binding(from.id, op.fromSide, op.fromAt, 'from'), endBinding: binding(to.id, op.toSide, op.toAt, 'to'),
           };
           const raw: Record<string, unknown> = {};
           for (const k of ['route', 'corners', 'label', 'labelSide', 'labelSize', 'startArrowhead', 'endArrowhead']) if (op[k] !== undefined) raw[k] = op[k];
@@ -283,6 +483,28 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           els = [...els, el];
           ids.push(el.id);
           made();
+          break;
+        }
+        case 'reconnect': {
+          // Another shape, side or place for either end of a line; the line keeps its id. A new side drops the
+          // place on the old one; 'auto' drops the side.
+          const line = lookup(resolve(op.id, 'id'));
+          if (!line || !isLinear(line)) throw new OpError('id must be a line or an arrow');
+          const again = (b: Binding | null | undefined, target: unknown, side: unknown, at: unknown, name: 'from' | 'to'): Binding | null => {
+            const el = target === undefined ? (b ? lookup(b.elementId) : undefined) : lookup(resolve(target, name));
+            if (!el) {
+              if (side !== undefined || at !== undefined) throw new OpError(`${name}: this end is not connected; give ${name}`);
+              return null;
+            }
+            if (!isBindable(el)) throw new OpError(`${name} must be a shape a line can connect to`);
+            const keptSide = side === undefined ? b?.side : side;
+            const keptAt = at !== undefined ? at : side === undefined ? b?.at : undefined;
+            return binding(el.id, keptSide, keptAt, name);
+          };
+          const startBinding = again(line.startBinding, op.from, op.fromSide, op.fromAt, 'from');
+          const endBinding = again(line.endBinding, op.to, op.toSide, op.toAt, 'to');
+          if (startBinding && endBinding && startBinding.elementId === endBinding.elementId) throw new OpError('from and to must be two different shapes');
+          els = els.map((el) => (el.id === line.id ? { ...line, startBinding, endBinding } : el));
           break;
         }
         case 'duplicate': {
@@ -312,7 +534,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, label or reorder, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, label or reorder, not ${String(op.op)}`);
       }
     } catch (e) {
       if (e instanceof OpError) return { ok: false, error: e.message, index };
@@ -337,7 +559,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
       }
     }
   }
-  return { ok: true, elements: els, ids, refs: Object.fromEntries(refs) };
+  return { ok: true, elements: els, ids, refs: Object.fromEntries(refs), files, warnings: warningsFor(els, new Set(changed), ctx.measure) };
 }
 
 /** One element as an agent reads it. */
@@ -354,8 +576,13 @@ export interface SceneElement {
   text?: string;
   labels?: Partial<Record<string, string>>;
   label?: string;
+  route?: string;
   from?: string;
+  fromSide?: string;
+  fromAt?: number;
   to?: string;
+  toSide?: string;
+  toAt?: number;
 }
 
 const round = (v: number) => Math.round(v * 10) / 10;
@@ -371,8 +598,17 @@ export function describeScene(elements: readonly DrawElement[], revision: number
       if (canHoldLabels(el) && el.labels) out.labels = { ...el.labels };
       if (isLinear(el)) {
         if (el.label) out.label = el.label;
-        if (el.startBinding) out.from = el.startBinding.elementId;
-        if (el.endBinding) out.to = el.endBinding.elementId;
+        if (el.route !== 'straight') out.route = el.route;
+        if (el.startBinding) {
+          out.from = el.startBinding.elementId;
+          if (el.startBinding.side) out.fromSide = el.startBinding.side;
+          if (el.startBinding.at !== undefined) out.fromAt = el.startBinding.at;
+        }
+        if (el.endBinding) {
+          out.to = el.endBinding.elementId;
+          if (el.endBinding.side) out.toSide = el.endBinding.side;
+          if (el.endBinding.at !== undefined) out.toAt = el.endBinding.at;
+        }
       }
       return out;
     }),

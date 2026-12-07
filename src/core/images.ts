@@ -40,7 +40,7 @@ export function placeImages(sizes: readonly Size[], center: Point, step = 20): {
 }
 
 /** First 40 hex digits of the SHA-256 of the bytes. */
-export async function computeFileId(bytes: BufferSource): Promise<string> {
+export async function computeFileId(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
   const digest = new Uint8Array(await globalThis.crypto.subtle.digest('SHA-256', bytes));
   return [...digest].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 40);
 }

@@ -2,7 +2,9 @@
 // curve (an S). An elbow or a curve is worked out from its two ends — the box of the shape an end is bound to,
 // or the end's point — and, for an elbow, where along the way it turns (`bend`). Its points are always the
 // route as drawn, so clicks, boxes and exports use them as for any line. Pure, no DOM.
-import type { Box, LineCorners, LineRoute, LinearElement, Point } from './types.ts';
+import type { Box, LineCorners, LineRoute, LinearElement, Point, Side } from './types.ts';
+
+export const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
 
 export const LINE_ROUTES: readonly LineRoute[] = ['straight', 'elbow', 'curve'];
 export const isLineRoute = (v: unknown): v is LineRoute => LINE_ROUTES.some((r) => r === v);
@@ -44,8 +46,95 @@ export function wayOf(points: readonly Point[]): Way | null {
   return Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]) ? 'level' : 'upright';
 }
 
-/** One end of a route: the box of the shape it is bound to, or (box null) just its point. */
-export type RouteEnd = { point: Point; box: Box | null };
+/**
+ * One end of a route: the box of the shape it is bound to, or (box null) just its point. An end connected to a
+ * side of its shape has that `side` and its `port`: where on the side it sits, already `gap` out.
+ */
+export type RouteEnd = { point: Point; box: Box | null; side?: Side; port?: Point };
+
+/** How far a route runs straight out of a side before it may turn back past it. */
+const STUB = 20;
+
+const isUpright = (side: Side): boolean => side === 'top' || side === 'bottom';
+/** The way out of a side, as a unit step. */
+const outward = (side: Side): Point => (side === 'top' ? [0, -1] : side === 'bottom' ? [0, 1] : side === 'left' ? [-1, 0] : [1, 0]);
+
+/**
+ * The side an end with none faces the other end from, running the same way (upright or level) as the other's
+ * side; and where it leaves: that side's middle `gap` out, or a free end's point.
+ */
+function facing(end: RouteEnd, other: Point, upright: boolean, gap: number): { side: Side; port: Point } {
+  const b = boxOf(end), c = centre(b);
+  const side: Side = upright ? (other[1] < c[1] ? 'top' : 'bottom') : (other[0] < c[0] ? 'left' : 'right');
+  if (!end.box) return { side, port: end.point };
+  const [ox, oy] = outward(side);
+  return { side, port: [c[0] + ox * (b.width / 2 + gap), c[1] + oy * (b.height / 2 + gap)] };
+}
+
+/** Swap x and y: an upright route is worked out as a level one. */
+const swap = ([x, y]: Point): Point => [y, x];
+const swapSide = (side: Side): Side => (side === 'top' ? 'left' : side === 'bottom' ? 'right' : side === 'left' ? 'top' : 'bottom');
+const swapBox = (b: Box): Box => ({ x: b.y, y: b.x, width: b.height, height: b.width });
+
+/**
+ * An elbow between two ends that each leave a given side, both level (left or right). Facing each other: out,
+ * turn at `bend` of the way, across, in. Leaving the same way: round the far one. Facing away: a short stub out
+ * of each, then across between the boxes (or past both).
+ */
+function levelElbow(s: Point, sSide: Side, sBox: Box, e: Point, eSide: Side, eBox: Box, bend: number): Point[] {
+  const sd = outward(sSide)[0], ed = outward(eSide)[0];
+  if (sd === -ed && (e[0] - s[0]) * sd > 0) {
+    const x = s[0] + bend * (e[0] - s[0]);
+    return tidy([s, [x, s[1]], [x, e[1]], e]);
+  }
+  if (sd === ed) {
+    const x = sd > 0 ? Math.max(s[0], e[0]) + STUB : Math.min(s[0], e[0]) - STUB;
+    return tidy([s, [x, s[1]], [x, e[1]], e]);
+  }
+  const s1: Point = [s[0] + sd * STUB, s[1]], e1: Point = [e[0] + ed * STUB, e[1]];
+  // Between the boxes up and down when they stand apart that way, else past both.
+  const gapTop = Math.min(sBox.y + sBox.height, eBox.y + eBox.height), gapBottom = Math.max(sBox.y, eBox.y);
+  const y = gapBottom > gapTop ? (gapTop + gapBottom) / 2 : Math.max(sBox.y + sBox.height, eBox.y + eBox.height) + STUB;
+  return tidy([s, s1, [s1[0], y], [e1[0], y], e1, e]);
+}
+
+/** An elbow that leaves one way (level or upright) and comes in the other: one turn, or stubs when it would turn back. */
+function crossElbow(s: Point, sSide: Side, e: Point, eSide: Side): Point[] {
+  const [sx, sy] = outward(sSide), [ex, ey] = outward(eSide);
+  const corner: Point = isUpright(sSide) ? [s[0], e[1]] : [e[0], s[1]];
+  const ahead = (corner[0] - s[0]) * sx + (corner[1] - s[1]) * sy >= 0 && (corner[0] - e[0]) * ex + (corner[1] - e[1]) * ey >= 0;
+  if (ahead) return tidy([s, corner, e]);
+  const s1: Point = [s[0] + sx * STUB, s[1] + sy * STUB], e1: Point = [e[0] + ex * STUB, e[1] + ey * STUB];
+  const mid: Point = isUpright(sSide) ? [e1[0], s1[1]] : [s1[0], e1[1]];
+  return tidy([s, s1, mid, e1, e]);
+}
+
+/** The route between two ends of which at least one leaves a given side (see routePoints). */
+function sidedRoute(route: 'elbow' | 'curve', start: RouteEnd, end: RouteEnd, bend: number, gap: number): Point[] {
+  const known = start.side ?? end.side;
+  const upright = known ? isUpright(known) : false;
+  const a = start.side && start.port ? { side: start.side, port: start.port } : facing(start, end.port ?? centre(boxOf(end)), upright, gap);
+  const b = end.side && end.port ? { side: end.side, port: end.port } : facing(end, a.port, upright, gap);
+  if (route === 'curve') {
+    const reach = Math.max(STUB, Math.hypot(b.port[0] - a.port[0], b.port[1] - a.port[1]) / 2);
+    const [ax, ay] = outward(a.side), [bx, by] = outward(b.side);
+    return bezier(a.port, [a.port[0] + ax * reach, a.port[1] + ay * reach], [b.port[0] + bx * reach, b.port[1] + by * reach], b.port);
+  }
+  if (isUpright(a.side) !== isUpright(b.side)) return crossElbow(a.port, a.side, b.port, b.side);
+  if (!isUpright(a.side)) return levelElbow(a.port, a.side, boxOf(start), b.port, b.side, boxOf(end), bend);
+  return levelElbow(swap(a.port), swapSide(a.side), swapBox(boxOf(start)), swap(b.port), swapSide(b.side), swapBox(boxOf(end)), bend).map(swap);
+}
+
+/** A cubic Bézier from s to e with handles c1, c2, as CURVE_STEPS + 1 points. */
+function bezier(s: Point, c1: Point, c2: Point, e: Point): Point[] {
+  return Array.from({ length: CURVE_STEPS + 1 }, (_, i): Point => {
+    const t = i / CURVE_STEPS, u = 1 - t;
+    return [
+      u * u * u * s[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * e[0],
+      u * u * u * s[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * e[1],
+    ];
+  });
+}
 
 /** The points of a curve: its two ends and this many steps between. */
 const CURVE_STEPS = 24;
@@ -74,6 +163,8 @@ function tidy(points: readonly Point[]): Point[] {
  * way it runs instead (a line that came loose keeps the way it ran).
  */
 export function routePoints(route: 'elbow' | 'curve', start: RouteEnd, end: RouteEnd, bend: number, gap: number, way: Way | null = null): Point[] {
+  // An end connected to a given side leaves from it (see sidedRoute).
+  if (start.side || end.side) return sidedRoute(route, start, end, bend, gap);
   const a = boxOf(start), b = boxOf(end);
   const ca = centre(a), cb = centre(b);
   const dx = cb[0] - ca[0], dy = cb[1] - ca[1];
@@ -99,13 +190,7 @@ export function routePoints(route: 'elbow' | 'curve', start: RouteEnd, end: Rout
   const reach = level ? Math.abs(e[0] - s[0]) / 2 : Math.abs(e[1] - s[1]) / 2;
   const c1: Point = level ? [s[0] + sx * reach, s[1]] : [s[0], s[1] + sy * reach];
   const c2: Point = level ? [e[0] - sx * reach, e[1]] : [e[0], e[1] - sy * reach];
-  return Array.from({ length: CURVE_STEPS + 1 }, (_, i): Point => {
-    const t = i / CURVE_STEPS, u = 1 - t;
-    return [
-      u * u * u * s[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * e[0],
-      u * u * u * s[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * e[1],
-    ];
-  });
+  return bezier(s, c1, c2, e);
 }
 
 /** The line's points in the scene (unturned: elbows and curves are kept at angle 0). */

@@ -5,7 +5,7 @@ import { distToPolyline } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { routePoints, wayOf } from './route.ts';
 import type { RouteEnd } from './route.ts';
-import type { BlockArrowElement, Binding, Box, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement } from './types.ts';
+import type { BlockArrowElement, Binding, Box, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, Side } from './types.ts';
 
 /** Scene units between a bound end and its shape's outline. */
 export const BIND_GAP = 4;
@@ -128,6 +128,67 @@ export function edgePoint(target: BindableElement, toward: Point, gap: number): 
   return angle ? rotatePoint(p, c, angle) : p;
 }
 
+/**
+ * Where an end connected to `side` of the target sits: `at` along that side (0..1, left to right or top to
+ * bottom in the shape's own frame), on its outline (an ellipse's or diamond's curve, else its box), `gap` out;
+ * turned with the shape.
+ */
+export function sidePoint(target: BindableElement, side: Side, at: number, gap: number): Point {
+  const b = bounds(target);
+  const cx = b.x + b.width / 2, cy = b.y + b.height / 2, rx = b.width / 2, ry = b.height / 2;
+  const upright = side === 'top' || side === 'bottom';
+  const sign = side === 'top' || side === 'left' ? -1 : 1;
+  // How far out from the middle the outline is, across the side, at this place along it (t from −1 to 1).
+  const t = 2 * at - 1;
+  const reach = target.type === 'ellipse' ? Math.sqrt(Math.max(0, 1 - t * t)) : target.type === 'diamond' ? 1 - Math.abs(t) : 1;
+  const p: Point = upright
+    ? [cx + t * rx, cy + sign * (ry * reach + gap)]
+    : [cx + sign * (rx * reach + gap), cy + t * ry];
+  const angle = normalizeAngle(target.angle);
+  return angle ? rotatePoint(p, [cx, cy], angle) : p;
+}
+
+const ENDS: readonly End[] = ['start', 'end'];
+
+/** The side a shape's own `side` faces on screen, its angle taken to the nearest quarter turn (clockwise). */
+export function turnedSide(side: Side, angle: number): Side {
+  const order: readonly Side[] = ['top', 'right', 'bottom', 'left'];
+  const quarters = Math.round(normalizeAngle(angle) / (Math.PI / 2));
+  return order[(order.indexOf(side) + quarters) % 4];
+}
+
+/** Where along a side each end sits that names the side but no place: per line, its start's and end's share. */
+type Places = Map<string, { start?: number; end?: number }>;
+
+/**
+ * Ends connected to the same side of the same shape with no place given share the side out evenly
+ * ((i + 1) / (n + 1)), in the order of where their lines go (left to right along a top or bottom side, top
+ * to bottom along a left or right one).
+ */
+function sharedPlaces(elements: readonly DrawElement[], targets: ReadonlyMap<string, BindableElement>): Places {
+  const groups = new Map<string, { id: string; end: End; key: number }[]>();
+  for (const el of elements) {
+    if (!isLinear(el)) continue;
+    const pts = screenPoints(el);
+    for (const end of ENDS) {
+      const b = end === 'start' ? el.startBinding : el.endBinding;
+      if (!b?.side || b.at !== undefined || !targets.has(b.elementId)) continue;
+      const other = end === 'start' ? el.endBinding : el.startBinding;
+      const otherTarget = other ? targets.get(other.elementId) : undefined;
+      const toward = otherTarget ? centerOf(otherTarget) : end === 'start' ? pts[pts.length - 1] : pts[0];
+      const key = b.side === 'top' || b.side === 'bottom' ? toward[0] : toward[1];
+      const k = `${b.elementId}\n${b.side}`;
+      groups.set(k, [...(groups.get(k) ?? []), { id: el.id, end, key }]);
+    }
+  }
+  const places: Places = new Map();
+  for (const list of groups.values()) {
+    list.sort((p, q) => p.key - q.key || (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
+    list.forEach((p, i) => places.set(p.id, { ...places.get(p.id), [p.end]: (i + 1) / (list.length + 1) }));
+  }
+  return places;
+}
+
 const moved = (a: Point, b: Point): boolean => Math.abs(a[0] - b[0]) > SAME || Math.abs(a[1] - b[1]) > SAME;
 
 /** The line's points where they are drawn: its angle folded in. */
@@ -149,23 +210,31 @@ function throughPoints(el: LinearElement, pts: readonly Point[]): LinearElement 
  * An elbow or a curve worked out again from its ends: a bound end from its shape's (turned) box, a free end
  * from where it is drawn. The same object when the route has not changed.
  */
-function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableElement | undefined, end: BindableElement | undefined, gap: number): LinearElement {
+function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableElement | undefined, end: BindableElement | undefined, gap: number, place: { start?: number; end?: number } = {}): LinearElement {
   const before = screenPoints(el);
-  const ends = (target: BindableElement | undefined, point: Point): RouteEnd => ({ point, box: target ? outerBounds(target) : null });
+  const ends = (target: BindableElement | undefined, point: Point, b: Binding | null | undefined, at: number | undefined): RouteEnd => {
+    const box = target ? outerBounds(target) : null;
+    if (!target || !b?.side) return { point, box };
+    // The route leaves the side where it is drawn: a turned shape's side, turned in quarter turns.
+    return { point, box, side: turnedSide(b.side, target.angle), port: sidePoint(target, b.side, b.at ?? at ?? 0.5, gap) };
+  };
   // Bound at both ends, it runs the way the shapes stand; with a free end it keeps the way it ran.
   const way = start && end ? null : wayOf(before);
-  const pts = routePoints(route, ends(start, before[0]), ends(end, before[before.length - 1]), el.bend, gap, way);
+  const pts = routePoints(route, ends(start, before[0], el.startBinding, place.start), ends(end, before[before.length - 1], el.endBinding, place.end), el.bend, gap, way);
   if (pts.length < 2) return el;
   const same = !normalizeAngle(el.angle) && pts.length === before.length && pts.every((p, i) => !moved(p, before[i]));
   return same ? el : throughPoints(el, pts);
 }
 
 /** One line or arrow with its bound ends put back on their shapes' outlines; an elbow or curve laid out again. */
-function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>, gap: number): LinearElement {
+function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>, gap: number, place: { start?: number; end?: number } = {}): LinearElement {
   const start = el.startBinding ? targets.get(el.startBinding.elementId) : undefined;
   const end = el.endBinding ? targets.get(el.endBinding.elementId) : undefined;
   const n = el.points.length;
-  if (el.route !== 'straight' && n >= 2) return relayout(el, el.route, start, end, gap);
+  if (el.route !== 'straight' && n >= 2) return relayout(el, el.route, start, end, gap, place);
+  // An end connected to a side sits at its place on it.
+  const startSide = start && el.startBinding?.side ? sidePoint(start, el.startBinding.side, el.startBinding.at ?? place.start ?? 0.5, gap) : null;
+  const endSide = end && el.endBinding?.side ? sidePoint(end, el.endBinding.side, el.endBinding.at ?? place.end ?? 0.5, gap) : null;
   if ((!start && !end) || n < 2) return el;
   // Bound ends are placed on screen, so a turned line has its angle folded into its points.
   const angle = normalizeAngle(el.angle);
@@ -173,11 +242,11 @@ function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>
   const pts = [...before];
   // A straight two-point line bound at both ends runs centre to centre; otherwise each end aims at its neighbour.
   if (start) {
-    const p = edgePoint(start, n === 2 && end ? centerOf(end) : before[1], gap);
+    const p = startSide ?? edgePoint(start, n === 2 && end ? endSide ?? centerOf(end) : before[1], gap);
     if (p && moved(p, before[0])) pts[0] = p;
   }
   if (end) {
-    const p = edgePoint(end, n === 2 && start ? centerOf(start) : before[n - 2], gap);
+    const p = endSide ?? edgePoint(end, n === 2 && start ? startSide ?? centerOf(start) : before[n - 2], gap);
     if (p && moved(p, before[n - 1])) pts[n - 1] = p;
   }
   if (!angle && pts[0] === before[0] && pts[n - 1] === before[n - 1]) return el;
@@ -193,7 +262,8 @@ function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>
 export function updateBoundArrows(elements: readonly DrawElement[], gap: number = BIND_GAP): DrawElement[] {
   const targets = new Map<string, BindableElement>();
   for (const el of elements) if (isBindable(el)) targets.set(el.id, el);
-  return elements.map((el) => (isLinear(el) ? follow(el, targets, gap) : el));
+  const places = sharedPlaces(elements, targets);
+  return elements.map((el) => (isLinear(el) ? follow(el, targets, gap, places.get(el.id)) : el));
 }
 
 /**
@@ -219,7 +289,7 @@ export function unbindMissing(elements: readonly DrawElement[]): DrawElement[] {
 export function remapBindings(copies: readonly DrawElement[], idMap: ReadonlyMap<string, string>): DrawElement[] {
   const remap = (b: Binding | null | undefined): Binding | null => {
     const id = b ? idMap.get(b.elementId) : undefined;
-    return id === undefined ? null : { elementId: id };
+    return b && id !== undefined ? { ...b, elementId: id } : null;
   };
   return copies.map((el) => {
     if (!isLinear(el) || (!el.startBinding && !el.endBinding)) return el;

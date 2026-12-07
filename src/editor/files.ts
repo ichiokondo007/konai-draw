@@ -92,11 +92,11 @@ export function installFiles(editor: Editor): void {
    * 10px padding, at twice the size (less when that would pass 8000px), on the canvas background.
    * Null when there is nothing.
    */
-  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements)): Promise<string | null> {
+  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements), maxSide = 8000): Promise<string | null> {
     if (!box || !elements.length) return null;
     const width = box.width + EXPORT_PADDING * 2, height = box.height + EXPORT_PADDING * 2;
-    // Keep the bitmap within what a canvas can hold.
-    const scale = Math.min(2, 8000 / Math.max(width, height));
+    // Keep the bitmap within what a canvas can hold (or the size asked for).
+    const scale = Math.min(2, Math.min(8000, maxSide) / Math.max(width, height));
     const out = document.createElement('canvas');
     out.width = Math.max(1, Math.ceil(width * scale));
     out.height = Math.max(1, Math.ceil(height * scale));
@@ -160,6 +160,14 @@ export function installFiles(editor: Editor): void {
   editor.openFile = openFile;
   editor.saveFile = saveFile;
   editor.exportPng = exportPng;
+  editor.renderDrawing = async (text, region, maxSide) => {
+    const r = parse(text);
+    if (!r.ok) return null;
+    loadScene(r, null);
+    // Boxes of texts written elsewhere (estimated widths) are measured again in their fonts first, as on opening.
+    await editor.refitText(state.elements);
+    return renderPng(state.elements, region ?? exportBounds(state.elements), maxSide);
+  };
   editor.copySelectionPng = copySelectionPng;
   editor.saveSelectionPng = saveSelectionPng;
 }

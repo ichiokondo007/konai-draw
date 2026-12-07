@@ -110,8 +110,18 @@ export type LineRoute = 'straight' | 'elbow' | 'curve';
 /** A line's turns: sharp, rounded, or smooth (a curve pulled toward each turn). */
 export type LineCorners = 'sharp' | 'round' | 'smooth';
 
+/** A side of a shape, in its own (unturned) frame. */
+export type Side = 'top' | 'right' | 'bottom' | 'left';
+
+/**
+ * Which shape an end of a line is connected to. With a `side`, the end sits on that side, at `at` along it
+ * (0..1, left to right or top to bottom; when left out, ends on the same side share it out evenly); without
+ * one, the end goes where the line meets the outline.
+ */
 export interface Binding {
   elementId: string;
+  side?: Side;
+  at?: number;
 }
 
 export interface LinearElement extends ElementBase {

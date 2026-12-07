@@ -4,7 +4,8 @@ import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, na
 import type { MenuItemConstructorOptions, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import os from 'node:os';
 import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../konai-api.ts';
 import { registerLibraryIpc } from './library.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
@@ -352,7 +353,75 @@ ipcMain.on('set-title', (_e, text: unknown) => {
   if (win && !win.isDestroyed() && typeof text === 'string') win.setTitle(text.slice(0, 200));
 });
 
+/**
+ * konai-draw --mcp: the MCP server on stdio for Claude Code and other MCP clients (src/mcp/, bundled as
+ * out/mcp.cjs), with no window; it ends when its client closes stdin. Settings are read from this app's user
+ * data folder (the library's folder), never written.
+ */
+const MCP_MODE = process.argv.includes('--mcp');
+if (MCP_MODE) {
+  // The library's folder is read from the real user data; Electron's own files go to a throwaway folder, so a
+  // konai-draw open at the same time is not disturbed.
+  process.env.KONAI_USER_DATA ??= app.getPath('userData');
+  const scratch = mkdtempSync(path.join(os.tmpdir(), 'konai-mcp-'));
+  app.setPath('userData', scratch);
+  process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
+  // render starts this app again with --konai-render: from the repository, the app's folder goes with it.
+  process.env.KONAI_APP_DIR = app.isPackaged ? '' : app.getAppPath();
+  process.stdin.on('end', () => app.quit());
+  require(path.join(__dirname, 'mcp.cjs'));
+}
+
+/**
+ * konai-draw --konai-render <in.konai> <out.png> [--konai-region=x,y,w,h] [--konai-max=px]: open the drawing in a
+ * hidden window, write it as the PNG export draws it, and quit (status 1 and the reason on stderr when it cannot).
+ * It runs with a throwaway user data folder, so no settings, autosave or library of the owner are touched.
+ */
+const RENDER_AT = process.argv.indexOf('--konai-render');
+const RENDER_MODE = RENDER_AT >= 0;
+// The profile: the folder the MCP server gives (it removes it, even when this process is stopped), else one
+// made here and removed on exit (Chromium may still write into it while quitting).
+const givenProfile = process.argv.find((a) => a.startsWith('--konai-profile='))?.slice('--konai-profile='.length);
+const renderProfile = RENDER_MODE ? givenProfile || mkdtempSync(path.join(os.tmpdir(), 'konai-render-')) : null;
+if (renderProfile) app.setPath('userData', renderProfile);
+if (renderProfile && !givenProfile) process.on('exit', () => rmSync(renderProfile, { recursive: true, force: true }));
+
+async function renderAndQuit(): Promise<void> {
+  const done = (status: number, why = ''): void => {
+    if (why) process.stderr.write(`konai-draw render: ${why}\n`);
+    app.exit(status);
+  };
+  try {
+    const [input, output] = [process.argv[RENDER_AT + 1], process.argv[RENDER_AT + 2]];
+    if (!input || !output) return done(1, 'give the drawing and the PNG to write');
+    const option = (name: string): string | undefined => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+    const nums = (option('konai-region') ?? '').split(',').map(Number);
+    const region = nums.length === 4 && nums.every(Number.isFinite) && nums[2] > 0 && nums[3] > 0 ? { x: nums[0], y: nums[1], width: nums[2], height: nums[3] } : null;
+    const maxSide = Number(option('konai-max') ?? 8000);
+    const text = await fs.readFile(input, 'utf8');
+    const hidden = new BrowserWindow({
+      show: false, width: 1280, height: 800,
+      webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
+    });
+    await hidden.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
+    const url: unknown = await hidden.webContents.executeJavaScript(`(async () => {
+      for (let i = 0; i < 400 && !window.__konaiDebug; i++) await new Promise((r) => setTimeout(r, 25));
+      return window.__konaiDebug.renderDrawing(${JSON.stringify(text)}, ${JSON.stringify(region)}, ${Number.isFinite(maxSide) && maxSide > 0 ? maxSide : 8000});
+    })()`);
+    if (!isPngDataUrl(url)) return done(1, 'the file is not a drawing, or it is empty');
+    await fs.writeFile(output, Buffer.from(url.slice(PNG_PREFIX.length), 'base64'));
+    done(0);
+  } catch (err) {
+    done(1, err instanceof Error ? err.message : String(err));
+  }
+}
+
 app.whenReady().then(() => {
+  if (MCP_MODE) return;
+  if (RENDER_MODE) {
+    void renderAndQuit();
+    return;
+  }
   if (process.platform === 'darwin') app.dock?.setIcon(APP_ICON);
   Menu.setApplicationMenu(buildMenu());
   createWindow();

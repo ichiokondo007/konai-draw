@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps, describeScene, MAX_OPS } from '../src/core/ops.ts';
+import { applyOps, describeScene, MAX_OPS, namedColor } from '../src/core/ops.ts';
 import type { OpsContext } from '../src/core/ops.ts';
 import { createElement, DEFAULT_STYLE } from '../src/core/elements.ts';
 import type { DrawElement } from '../src/core/types.ts';
@@ -41,10 +41,10 @@ test('all or nothing: one bad op and nothing changes, with the index and why', (
   assert.equal(r.index, 1);
   assert.match(r.error, /nope/);
   for (const [op, why] of [
-    [{ op: 'create', element: { type: 'image', x: 0, y: 0, width: 1, height: 1 } }, /type/],
+    [{ op: 'create', element: { type: 'pie', x: 0, y: 0, width: 1, height: 1 } }, /type/],
     [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: -5, height: 10 } }, /width/],
     [{ op: 'create', element: { type: 'rectangle', x: Infinity, y: 0, width: 5, height: 10 } }, /x/],
-    [{ op: 'update', id: 'a', set: { strokeColor: 'red' } }, /strokeColor/],
+    [{ op: 'update', id: 'a', set: { strokeColor: 'reddish' } }, /strokeColor/],
     [{ op: 'update', id: 'a', set: { fontFamily: 'konai-font' } }, /fontFamily/],
     [{ op: 'update', id: 'a', set: { fillStyle: 'polka' } }, /fillStyle/],
     [{ op: 'label', id: 'a', slot: 'middle', text: 'x' }, /slot/],
@@ -176,4 +176,183 @@ test('a big list on a big drawing stays quick', () => {
   ok(applyOps(shapes, Array.from({ length: 3 }, () => ({ op: 'duplicate', ids: shapes.map((s) => s.id) })), ctx()));
   const ms = performance.now() - t0;
   assert.ok(ms < 5000, `${Math.round(ms)} ms`);
+});
+
+test('colour names and levels', () => {
+  assert.equal(namedColor('red', 'stroke'), '#cb103d');
+  assert.equal(namedColor('red', 'background'), '#feb8c0');
+  assert.equal(namedColor('skyBlue.1', 'background'), '#d6edfc');
+  assert.equal(namedColor('black', 'stroke'), '#1e1e1e');
+  assert.equal(namedColor('white', 'background'), '#ffffff');
+  assert.equal(namedColor('transparent', 'background'), 'transparent');
+  assert.equal(namedColor('red.6', 'stroke'), null);
+  assert.equal(namedColor('pink', 'stroke'), null);
+  assert.equal(namedColor('#ABCDEF', 'stroke'), '#abcdef');
+  const r = ok(applyOps([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 10, height: 10, style: { strokeColor: 'green', backgroundColor: 'yellow.1' } } }], ctx()));
+  if (!r.ok) return;
+  assert.ok(r.elements[0].strokeColor === '#29974b' && r.elements[0].backgroundColor === '#fff2ce');
+});
+
+test('a preset with a colour', () => {
+  const make = (style: unknown) => applyOps([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 10, height: 10, style } }], ctx());
+  const r = ok(make({ preset: 'card', color: 'skyBlue' }));
+  if (!r.ok) return;
+  assert.ok(r.elements[0].backgroundColor === '#b3e3fc' && r.elements[0].strokeColor === '#1153bf' && r.elements[0].fillStyle === 'solid');
+  const o = ok(make({ preset: 'card', color: 'skyBlue', strokeColor: 'red' }));
+  if (!o.ok) return;
+  assert.ok(o.elements[0].backgroundColor === '#b3e3fc' && o.elements[0].strokeColor === '#cb103d');
+  const bad = make({ preset: 'card', color: 'pink' });
+  assert.ok(!bad.ok && bad.index === 0);
+  assert.equal(make({ preset: 'fancy', color: 'red' }).ok, false);
+});
+
+test('sizes left out follow the labels', () => {
+  const c = ctx();
+  const r = ok(applyOps([], [
+    { op: 'create', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'API Server' } } },
+    { op: 'create', element: { type: 'rectangle', x: 0, y: 0 } },
+    { op: 'create', element: { type: 'ellipse', x: 0, y: 0 } },
+    { op: 'create', element: { type: 'diamond', x: 0, y: 0 } },
+    { op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 300 } },
+    { op: 'create', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'A very long server name for testing' } } },
+  ], c));
+  if (!r.ok) return;
+  const [api, plain, ell, dia, wide, long] = r.elements;
+  assert.deepEqual([plain.width, plain.height], [160, 80]);
+  assert.deepEqual([ell.width, ell.height], [120, 80]);
+  assert.deepEqual([dia.width, dia.height], [140, 100]);
+  assert.deepEqual([wide.width, wide.height], [300, 80]);
+  assert.deepEqual([api.width, api.height], [160, 80], 'a short label keeps the default');
+  const textW = c.measure('A very long server name for testing', 20, 'konai-font');
+  assert.ok(long.width >= textW + 32 && long.height >= 80, `${long.width}x${long.height}`);
+});
+
+test('connect from a side to a side; reconnect keeps the id', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 0, y: 200, width: 100, height: 60 } },
+    { op: 'create', ref: 'c', element: { type: 'rectangle', x: 300, y: 200, width: 100, height: 60 } },
+    { op: 'connect', ref: 'k', from: 'a', to: 'b', fromSide: 'bottom', toSide: 'top', fromAt: 0.25 },
+  ], ctx()));
+  if (!r.ok) return;
+  const k = r.elements.find((el) => el.id === r.refs.k);
+  assert.ok(k && k.type === 'arrow');
+  assert.deepEqual(k.startBinding, { elementId: r.refs.a, side: 'bottom', at: 0.25 });
+  assert.deepEqual(k.endBinding, { elementId: r.refs.b, side: 'top' });
+  assert.ok(Math.abs(k.y - 64) < 1e-6 && Math.abs(k.x - 25) < 1e-6, `${k.x},${k.y}`);
+  const m = ok(applyOps(r.elements, [{ op: 'reconnect', id: r.refs.k, to: r.refs.c, fromSide: 'auto' }], ctx()));
+  if (!m.ok) return;
+  const k2 = m.elements.find((el) => el.id === r.refs.k);
+  assert.ok(k2 && k2.type === 'arrow');
+  assert.deepEqual(k2.startBinding, { elementId: r.refs.a });
+  assert.deepEqual(k2.endBinding, { elementId: r.refs.c, side: 'top' });
+  const bad = applyOps(r.elements, [{ op: 'reconnect', id: r.refs.k, toSide: 'up' }], ctx());
+  assert.ok(!bad.ok && bad.index === 0 && /side/i.test(bad.error));
+  assert.equal(applyOps(r.elements, [{ op: 'reconnect', id: r.refs.a, to: r.refs.c }], ctx()).ok, false);
+});
+
+test('a frame around elements: their box with room, its title above them, sent to the back', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 100, y: 100, width: 160, height: 80 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 400, y: 100, width: 160, height: 80 } },
+    { op: 'create', ref: 'f', element: { type: 'rectangle', contains: ['a', 'b'], labels: { topLeft: 'APP' } } },
+    { op: 'create', ref: 'g', element: { type: 'rectangle', contains: ['a'], style: { strokeColor: 'green' } } },
+  ], ctx()));
+  if (!r.ok) return;
+  const f = r.elements.find((el) => el.id === r.refs.f), g = r.elements.find((el) => el.id === r.refs.g);
+  assert.ok(f && g);
+  // Padding 24 all round, and the title's line (20 × 0.7 × 1.25 + 8 = 25.5) above.
+  assert.deepEqual([f.x, f.y, f.width, f.height], [76, 100 - 24 - 25.5, 508, 80 + 48 + 25.5]);
+  assert.deepEqual([g.x, g.y, g.width, g.height], [76, 76, 208, 128]);
+  // Each frame sits just below the lowest of what it holds: f below a and b, g (inside f, made later) above f.
+  assert.deepEqual(r.elements.map((el) => el.id), [r.refs.f, r.refs.g, r.refs.a, r.refs.b]);
+  assert.ok(f.strokeStyle === 'dashed' && f.backgroundColor === '#f5f5f5');
+  assert.ok(g.strokeStyle === 'dashed' && g.strokeColor === '#29974b');
+  assert.deepEqual(r.warnings, []);
+  const bad = applyOps([], [{ op: 'create', element: { type: 'rectangle', contains: ['nope'] } }], ctx());
+  assert.ok(!bad.ok && /nope/.test(bad.error));
+});
+
+test('an icon from the library becomes an image with its picture', () => {
+  const entry = { mimeType: 'image/png', dataURL: 'data:image/png;base64,AAAA' };
+  const withIcons = (): OpsContext => ({ ...ctx(), image: (icon) => (icon === 'db.png' ? { fileId: 'f1', entry, width: 32, height: 16 } : icon === 'big.png' ? 'too big' : `no icon ${icon}`) });
+  const r = ok(applyOps([], [{ op: 'create', element: { type: 'image', icon: 'db.png', x: 10, y: 20 } }], withIcons()));
+  if (!r.ok) return;
+  const img = r.elements[0];
+  assert.ok(img.type === 'image' && img.fileId === 'f1' && img.width === 64 && img.height === 32 && img.x === 10);
+  assert.deepEqual(r.files, { f1: entry });
+  const big = applyOps([], [{ op: 'create', element: { type: 'image', icon: 'big.png', x: 0, y: 0 } }], withIcons());
+  assert.ok(!big.ok && big.index === 0 && /too big/.test(big.error));
+  const none = applyOps([], [{ op: 'create', element: { type: 'image', icon: 'db.png', x: 0, y: 0 } }], ctx());
+  assert.ok(!none.ok && /icons are not available/.test(none.error));
+});
+
+test('warnings: shapes on top of each other, a label too big, a line across a shape', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 50, y: 30, width: 100, height: 60 } },
+  ], ctx()));
+  if (!r.ok) return;
+  assert.equal(r.warnings.length, 1);
+  assert.match(r.warnings[0], new RegExp(`${r.refs.a}.*${r.refs.b}|${r.refs.b}.*${r.refs.a}`));
+  const small = ok(applyOps([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 40, height: 40, labels: { center: 'a label far too long for this box' } } }], ctx()));
+  if (!small.ok) return;
+  assert.equal(small.warnings.length, 1);
+  assert.match(small.warnings[0], /label/);
+  const across = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 60, height: 60 } },
+    { op: 'create', ref: 'm', element: { type: 'rectangle', x: 200, y: 0, width: 60, height: 60 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 400, y: 0, width: 60, height: 60 } },
+    { op: 'connect', from: 'a', to: 'b' },
+  ], ctx()));
+  if (!across.ok) return;
+  assert.equal(across.warnings.length, 1);
+  assert.match(across.warnings[0], new RegExp(across.refs.m));
+  const clean = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'API' } } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 400, y: 0, labels: { center: 'DB' } } },
+    { op: 'connect', from: 'a', to: 'b', label: 'SQL' },
+  ], ctx()));
+  if (!clean.ok) return;
+  assert.deepEqual(clean.warnings, []);
+});
+
+test('presets keep a shape\'s text readable; pictures may overlap; a line turning inside a shape is caught', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', element: { type: 'ellipse', x: 0, y: 0, labels: { center: 'LB' }, style: { preset: 'badge', color: 'purple' } } },
+    { op: 'create', element: { type: 'ellipse', x: 300, y: 0, labels: { center: 'mongo' }, style: { preset: 'container', color: 'gray' } } },
+  ], ctx()));
+  if (!r.ok) return;
+  assert.ok(r.elements[0].backgroundColor === '#4b1bb6' && r.elements[0].strokeColor === '#ffffff');
+  assert.ok(r.elements[1].backgroundColor === '#f5f5f5' && r.elements[1].strokeColor === '#4b5563');
+  const entry = { mimeType: 'image/png', dataURL: 'data:image/png;base64,AAAA' };
+  const pics = ok(applyOps([], [
+    { op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', element: { type: 'image', icon: 'db', x: 80, y: 40 } },
+  ], { ...ctx(), image: () => ({ fileId: 'f', entry, width: 10, height: 10 }) }));
+  if (!pics.ok) return;
+  assert.deepEqual(pics.warnings, []);
+  const turn = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 60, height: 60 } },
+    { op: 'create', ref: 'big', element: { type: 'rectangle', x: 200, y: 100, width: 200, height: 200 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 260, y: 500, width: 60, height: 60 } },
+    { op: 'connect', from: 'a', to: 'b', route: 'elbow', fromSide: 'right', toSide: 'top' },
+  ], ctx()));
+  if (!turn.ok) return;
+  assert.equal(turn.warnings.length, 1, JSON.stringify(turn.warnings));
+  assert.match(turn.warnings[0], new RegExp(turn.refs.big));
+});
+
+test('huge shapes do not slow the warnings down; describe shows the sides of connections', () => {
+  const t0 = performance.now();
+  ok(applyOps([], Array.from({ length: 60 }, (_, i) => ({ op: 'create', element: { type: 'rectangle', x: -50000 + i, y: -50000, width: 100000, height: 100000 } })), ctx()));
+  assert.ok(performance.now() - t0 < 3000, `${Math.round(performance.now() - t0)} ms`);
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 0, y: 300 } },
+    { op: 'connect', ref: 'k', from: 'a', to: 'b', fromSide: 'bottom', fromAt: 0.3, toSide: 'top', route: 'elbow' },
+  ], ctx()));
+  if (!r.ok) return;
+  const k = describeScene(r.elements, 1).elements.find((el) => el.id === r.refs.k);
+  assert.ok(k && k.fromSide === 'bottom' && k.fromAt === 0.3 && k.toSide === 'top' && k.toAt === undefined && k.route === 'elbow');
 });

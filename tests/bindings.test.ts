@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement, createImageElement, sizeFromDrag } from '../src/core/elements.ts';
 import {
   BIND_GAP, SMALL_TARGET, isBindable, bindableAt, edgePoint, updateBoundArrows, unbindMissing, remapBindings,
-  endPoints, bindingOf, moveEnd, bindEnd, unbindUnmoved,
+  endPoints, bindingOf, moveEnd, bindEnd, unbindUnmoved, sidePoint, turnedSide,
 } from '../src/core/bindings.ts';
 import { parse, serialize, DEFAULT_APP_STATE } from '../src/core/scene.ts';
 import { createNote } from '../src/core/wrap.ts';
@@ -365,4 +365,73 @@ test('unbindUnmoved: changed lines let go of shapes not changed with them', () =
   assert.equal(both[2], a);
   const alone = unbindUnmoved([r, s, a], new Set(['a']))[2];
   assert.ok(alone.type === 'arrow' && alone.startBinding === null && alone.endBinding === null);
+});
+
+test('a side of a shape and a place on it: the box side, the outline of an ellipse, a turned shape', () => {
+  const r = shape('rectangle', 'r', 0, 0, 100, 50);
+  nearPoint(sidePoint(r, 'bottom', 0.5, 4), [50, 54]);
+  nearPoint(sidePoint(r, 'top', 0.25, 4), [25, -4]);
+  nearPoint(sidePoint(r, 'left', 0.5, 0), [0, 25]);
+  nearPoint(sidePoint(r, 'right', 1, 0), [100, 50]);
+  const e = shape('ellipse', 'e', 0, 0, 100, 50);
+  // On the ellipse's outline straight below x = 25 (y = 25 + 25·√(1 − 0.25)).
+  nearPoint(sidePoint(e, 'bottom', 0.25, 0), [25, 25 + 25 * Math.sqrt(0.75)]);
+  const turned = shape('rectangle', 't', 0, 0, 100, 50, { angle: Math.PI / 2 });
+  // Turned a quarter about (50, 25): its own top middle (50, 0) is drawn at (75, 25).
+  nearPoint(sidePoint(turned, 'top', 0.5, 0), [75, 25]);
+});
+
+test('a straight arrow bound to sides starts and ends at their places', () => {
+  const a = shape('rectangle', 'a', 0, 0, 100, 50), b = shape('rectangle', 'b', 300, 100, 100, 50);
+  const k = arrow('k', [[50, 25], [350, 125]], { startBinding: { elementId: 'a', side: 'bottom' }, endBinding: { elementId: 'b', side: 'left', at: 0.2 } });
+  const out = updateBoundArrows([a, b, k]).find((el) => el.id === 'k');
+  assert.ok(out);
+  const pts = absPoints(out);
+  nearPoint(pts[0], [50, 54]);
+  nearPoint(pts[pts.length - 1], [296, 110]);
+});
+
+test('ends on the same side with no place given spread along it, in the order of their other ends', () => {
+  const hub = shape('rectangle', 'h', 0, 0, 100, 120);
+  const targets = [0, 1, 2].map((i) => shape('rectangle', `t${i}`, 300, 200 - i * 100, 60, 40));
+  const lines = [0, 1, 2].map((i) => arrow(`k${i}`, [[50, 60], [330, 220 - i * 100]], { startBinding: { elementId: 'h', side: 'right' }, endBinding: { elementId: `t${i}` } }));
+  const pinned = arrow('kp', [[50, 60], [330, 20]], { startBinding: { elementId: 'h', side: 'right', at: 0.9 } });
+  const out = updateBoundArrows([hub, ...targets, ...lines, pinned]);
+  const startY = (id: string) => { const el = out.find((e) => e.id === id); assert.ok(el); return absPoints(el)[0][1]; };
+  // t2 is highest, so k2 leaves at the top quarter; k0 (lowest target) at the bottom quarter.
+  assert.ok(near(startY('k2'), 30) && near(startY('k1'), 60) && near(startY('k0'), 90), [startY('k2'), startY('k1'), startY('k0')].join());
+  assert.ok(near(startY('kp'), 108));
+});
+
+test('copies keep the side and place of their connections', () => {
+  const k = arrow('k', [[0, 0], [10, 0]], { startBinding: { elementId: 'a', side: 'top', at: 0.3 }, endBinding: { elementId: 'b' } });
+  const [copy] = remapBindings([k], new Map([['a', 'a2'], ['b', 'b2']]));
+  assert.ok(copy.type === 'arrow');
+  assert.deepEqual(copy.startBinding, { elementId: 'a2', side: 'top', at: 0.3 });
+  assert.deepEqual(copy.endBinding, { elementId: 'b2' });
+});
+
+test('a side and place read back from a file; wrong ones are dropped', () => {
+  const a = shape('rectangle', 'a', 0, 0, 100, 50), b = shape('rectangle', 'b', 300, 0, 100, 50);
+  const good = arrow('k', [[100, 25], [300, 25]], { startBinding: { elementId: 'a', side: 'top', at: 0.25 }, endBinding: { elementId: 'b', side: 'left' } });
+  const r = parse(serialize([a, b, good], DEFAULT_APP_STATE));
+  assert.ok(r.ok);
+  const k = r.elements.find((el) => el.id === 'k');
+  assert.ok(k && k.type === 'arrow');
+  assert.deepEqual(k.startBinding, { elementId: 'a', side: 'top', at: 0.25 });
+  assert.deepEqual(k.endBinding, { elementId: 'b', side: 'left' });
+  const text = serialize([a, b, good], DEFAULT_APP_STATE).replace(/"side":\s*"top"/, '"side": "up"').replace(/"at":\s*0.25/, '"at": 2');
+  const bad = parse(text);
+  assert.ok(bad.ok);
+  const kb = bad.elements.find((el) => el.id === 'k');
+  assert.ok(kb && kb.type === 'arrow');
+  assert.deepEqual(kb.startBinding, { elementId: 'a' });
+});
+
+test('a side of a turned shape faces where it is drawn, to the nearest quarter turn', () => {
+  assert.equal(turnedSide('top', 0), 'top');
+  assert.equal(turnedSide('top', Math.PI / 2), 'right');
+  assert.equal(turnedSide('left', Math.PI), 'right');
+  assert.equal(turnedSide('bottom', -Math.PI / 2), 'right');
+  assert.equal(turnedSide('top', 0.2), 'top');
 });

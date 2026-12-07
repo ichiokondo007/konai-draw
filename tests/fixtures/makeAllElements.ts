@@ -153,7 +153,7 @@ export function fullElements(): FullElements {
     connector: {
       ...createElement('arrow', 78, 424, { strokeColor: '#495057', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),
       id: 'connector-1', seed: 113, width: 112, height: 0.5, points: [[0, 0], [112, 0.5]], endArrowhead: 'arrow',
-      startBinding: { elementId: 'image-1' }, endBinding: { elementId: 'rotated-1' },
+      startBinding: { elementId: 'image-1', side: 'right', at: 0.25 }, endBinding: { elementId: 'rotated-1' },
       ...LINE_LABEL,
     },
     elbow: {

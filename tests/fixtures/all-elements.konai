@@ -507,7 +507,9 @@
       "corners": "sharp",
       "bend": 0.5,
       "startBinding": {
-        "elementId": "image-1"
+        "elementId": "image-1",
+        "side": "right",
+        "at": 0.25
       },
       "endBinding": {
         "elementId": "rotated-1"

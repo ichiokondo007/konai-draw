@@ -1,0 +1,112 @@
+// The konai-draw MCP server: stdio, for Claude Code and other MCP clients. It edits .konai files in the folder
+// it was started in (see tools.ts) and renders them to PNG with konai-draw itself (see render.ts).
+// Run: node out/mcp.cjs, or konai-draw --mcp. stdout carries MCP messages only; anything else goes to stderr.
+import os from 'node:os';
+import path from 'node:path';
+import { McpServer } from '@modelcontextprotocol/server';
+import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
+import * as z from 'zod';
+import { createTools } from './tools.ts';
+import type { ToolResult } from './tools.ts';
+import { renderFile } from './render.ts';
+
+const INSTRUCTIONS = `konai-draw makes hand-drawn diagrams (.konai files) for documents: rough architecture sketches,
+wiring sketches, flow sketches. Draw with apply_ops, then look with render and fix what looks wrong.
+
+Files: a path to a .konai file inside the working folder (made if missing).
+apply_ops takes a list of operations applied all or nothing; later operations can name elements made earlier
+in the same list by their "ref". Coordinates are in px, y down. Leave sizes out unless they matter: shapes size
+themselves to their labels (rectangle 160×80 at least).
+
+Operations:
+- create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, ...}}
+  types: rectangle, ellipse, diamond, blockArrow, brace, text {text, fontSize?}, note {text}, line/arrow {points:[[x,y],...]},
+  image {icon, x, y} (icon id from list_icons).
+  labels (shapes): {center|top|bottom|left|right|topLeft|topRight|bottomLeft|bottomRight: "text"}; "\\n" breaks lines.
+  A frame round other elements: {type:"rectangle", contains:[ids or refs], labels:{topLeft:"APP"}} (no x/y/size;
+  dashed light gray by default; sent to the back).
+- connect: {op:"connect", ref?, from, to, kind?:"arrow"|"line", fromSide?, fromAt?, toSide?, toAt?, route?:"straight"|"elbow"|"curve",
+  label?, style?, startArrowhead?, endArrowhead?}. Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
+  side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
+- reconnect: {op:"reconnect", id, from?, to?, fromSide?, fromAt?, toSide?, toAt?} ("auto" removes a side).
+- update: {op:"update", id, set:{x?, y?, width?, height?, angle?, strokeColor?, backgroundColor?, fillStyle?, strokeStyle?, strokeWidth?, ...}}
+- move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot, text}, reorder {ids, to:"front"|"back"|"forward"|"backward"}.
+
+Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch", strokeStyle?: "solid"|"dashed"|"dotted",
+strokeWidth?, roughness?: 0|1|2, opacity?, preset?, color?}.
+Colours: #rrggbb, transparent, black, white, or red, skyBlue, yellow, green, purple, orange, indigo, gray with an optional
+level .1 (lightest) … .5 (darkest); a bare name is level 4 for lines and text, 2 for backgrounds.
+Presets with a colour: {preset:"card", color:"skyBlue"}; presets: single, container (very light), card (light fill,
+dark line), badge (strong fill), icon. Fields beside a preset go over it.
+
+The result lists warnings (shapes on top of each other, labels too big, lines across shapes): fix them, then render.
+Pass expectedRevision (from describe or the last apply_ops) to refuse changes when the file changed meanwhile.`;
+
+/** What a tool answers: text and pictures, and whether it is an error. */
+type Reply = { content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string })[]; isError?: boolean };
+
+/** A tool's answer to the client: JSON text, or an error. */
+function reply(r: ToolResult): Reply {
+  return r.ok
+    ? { content: [{ type: 'text', text: JSON.stringify(r.data) }] }
+    : { content: [{ type: 'text', text: r.error }], isError: true };
+}
+
+/** Where konai-draw keeps its settings (the library's folder is read from there). */
+function defaultUserData(): string {
+  if (process.env.KONAI_USER_DATA) return process.env.KONAI_USER_DATA;
+  if (process.platform === 'win32') return path.join(process.env.APPDATA ?? os.homedir(), 'konai-draw');
+  if (process.platform === 'darwin') return path.join(os.homedir(), 'Library', 'Application Support', 'konai-draw');
+  return path.join(process.env.XDG_CONFIG_HOME ?? path.join(os.homedir(), '.config'), 'konai-draw');
+}
+
+export async function startServer(): Promise<void> {
+  const tools = createTools({ cwd: process.cwd(), userDataDir: defaultUserData() });
+  const server = new McpServer({ name: 'konai-draw', version: '1' }, { instructions: INSTRUCTIONS });
+  const file = z.string().describe('Path of the .konai file, inside the working folder');
+
+  server.registerTool('describe', {
+    description: 'The drawing in a .konai file: revision, bounds, and each element (id, type, place, size, colours, texts, connections).',
+    inputSchema: z.object({ file }),
+  }, async ({ file }) => reply(await tools.describe(file)));
+
+  server.registerTool('apply_ops', {
+    description: 'Apply a list of drawing operations to a .konai file, all or nothing (see the server instructions for the operations). Returns the new revision, ids, refs and warnings.',
+    inputSchema: z.object({
+      file,
+      ops: z.array(z.record(z.string(), z.unknown())).describe('Operations, e.g. {"op":"create","ref":"api","element":{"type":"rectangle","x":0,"y":0,"labels":{"center":"API"}}}'),
+      expectedRevision: z.string().optional().describe('Refuse if the file is no longer at this revision'),
+    }),
+  }, async ({ file, ops, expectedRevision }) => reply(await tools.applyOps(file, ops, expectedRevision)));
+
+  server.registerTool('undo', {
+    description: 'Undo the last change this server made to the file (one step per call).',
+    inputSchema: z.object({ file }),
+  }, async ({ file }) => reply(await tools.undo(file)));
+
+  server.registerTool('render', {
+    description: 'Draw the file as konai-draw does and return it as a PNG image (long side at most 1600 px). Optionally only a region.',
+    inputSchema: z.object({
+      file,
+      region: z.object({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() }).optional(),
+    }),
+  }, async ({ file, region }): Promise<Reply> => {
+    const full = await tools.filePath(file);
+    if (typeof full !== 'string') return reply({ ok: false, error: full.error });
+    const png = await renderFile(full, region ?? null);
+    if (typeof png === 'string') return reply({ ok: false, error: png });
+    return { content: [{ type: 'image', data: png.toString('base64'), mimeType: 'image/png' }] };
+  });
+
+  server.registerTool('list_icons', {
+    description: 'Find pictures in the konai-draw library (its folder is chosen in the app) by name, description or tag. Use an id as {type:"image", icon:id}.',
+    inputSchema: z.object({ query: z.string().describe('Words to look for; empty for all'), tag: z.string().optional() }),
+  }, async ({ query, tag }) => reply(await tools.listIcons(query, tag)));
+
+  await server.connect(new StdioServerTransport());
+}
+
+startServer().catch((err: unknown) => {
+  process.stderr.write(`konai-draw MCP server failed: ${err instanceof Error ? err.stack ?? err.message : String(err)}\n`);
+  process.exit(1);
+});

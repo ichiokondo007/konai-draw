@@ -1,0 +1,55 @@
+[
+  { "op": "create", "ref": "u1", "element": { "type": "image", "icon": "person.png", "x": 820, "y": 0 } },
+  { "op": "create", "ref": "b1", "element": { "type": "image", "icon": "browser.png", "x": 870, "y": 50, "width": 80 } },
+  { "op": "create", "ref": "u2", "element": { "type": "image", "icon": "person.png", "x": 1380, "y": 0 } },
+  { "op": "create", "ref": "b2", "element": { "type": "image", "icon": "browser.png", "x": 1430, "y": 50, "width": 80 } },
+
+  { "op": "create", "ref": "legend", "element": { "type": "rectangle", "x": 40, "y": 980, "width": 360, "height": 170, "labels": { "left": "● YJS 系 Application-service\n● Application-service\n● Infra\n● Metrics 系 infra" }, "style": { "preset": "container", "color": "green" } } },
+
+  { "op": "create", "ref": "nginx", "element": { "type": "ellipse", "x": 1080, "y": 230, "labels": { "center": "NginX\nproxy" }, "style": { "preset": "container", "color": "gray" } } },
+  { "op": "create", "ref": "client", "element": { "type": "ellipse", "x": 1700, "y": 230, "labels": { "center": "client\n(React)" }, "style": { "preset": "badge", "color": "green" } } },
+  { "op": "create", "ref": "lb", "element": { "type": "ellipse", "x": 800, "y": 470, "labels": { "center": "LOAD\nBalancer" }, "style": { "preset": "badge", "color": "purple" } } },
+  { "op": "create", "ref": "server", "element": { "type": "ellipse", "x": 1500, "y": 470, "labels": { "center": "Server\n(Express)" }, "style": { "preset": "badge", "color": "green" } } },
+
+  { "op": "create", "ref": "ws1", "element": { "type": "ellipse", "x": 560, "y": 720, "labels": { "center": "y-websocket\nscale 1" }, "labelSize": 16, "style": { "preset": "badge", "color": "purple" } } },
+  { "op": "create", "ref": "ws2", "element": { "type": "ellipse", "x": 800, "y": 720, "labels": { "center": "y-websocket\nscale 2" }, "labelSize": 16, "style": { "preset": "badge", "color": "purple" } } },
+  { "op": "create", "ref": "ws3", "element": { "type": "ellipse", "x": 1040, "y": 720, "labels": { "center": "y-websocket\nscale 3" }, "labelSize": 16, "style": { "preset": "badge", "color": "purple" } } },
+  { "op": "create", "ref": "app", "element": { "type": "rectangle", "contains": ["ws1", "ws2", "ws3"], "labels": { "topRight": "APP" }, "style": { "preset": "container", "color": "red" } } },
+
+  { "op": "create", "ref": "grafana", "element": { "type": "ellipse", "x": 40, "y": 720, "labels": { "center": "Grafana" }, "labelSize": 16, "style": { "preset": "container", "color": "purple", "strokeStyle": "dashed" } } },
+  { "op": "create", "ref": "prom", "element": { "type": "ellipse", "x": 200, "y": 720, "labels": { "center": "Prometheus" }, "labelSize": 16, "style": { "preset": "container", "color": "purple", "strokeStyle": "dashed" } } },
+  { "op": "create", "ref": "cadvisor", "element": { "type": "ellipse", "x": 380, "y": 720, "width": 130, "labels": { "center": "cAdvisor" }, "labelSize": 16, "style": { "preset": "container", "color": "purple", "strokeStyle": "dashed" } } },
+  { "op": "create", "ref": "metrics", "element": { "type": "rectangle", "contains": ["grafana", "prom", "cadvisor"], "labels": { "top": "Metrics" }, "style": { "preset": "container", "color": "indigo" } } },
+
+  { "op": "create", "ref": "mongo", "element": { "type": "ellipse", "x": 1340, "y": 720, "labels": { "center": "mongo" }, "style": { "preset": "container", "color": "gray" } } },
+  { "op": "create", "ref": "minio", "element": { "type": "ellipse", "x": 1540, "y": 720, "labels": { "center": "minio\n(FileServer)" }, "labelSize": 16, "style": { "preset": "container", "color": "gray" } } },
+  { "op": "create", "ref": "mysql", "element": { "type": "ellipse", "x": 1760, "y": 720, "labels": { "center": "mysql" }, "style": { "preset": "container", "color": "gray" } } },
+  { "op": "create", "element": { "type": "image", "icon": "db.png", "x": 1440, "y": 840, "width": 40 } },
+  { "op": "create", "element": { "type": "image", "icon": "db.png", "x": 1660, "y": 840, "width": 40 } },
+  { "op": "create", "element": { "type": "image", "icon": "db.png", "x": 1860, "y": 840, "width": 40 } },
+
+  { "op": "create", "ref": "redis", "element": { "type": "ellipse", "x": 800, "y": 990, "labels": { "center": "redis" }, "style": { "preset": "container", "color": "gray" } } },
+  { "op": "create", "element": { "type": "image", "icon": "db.png", "x": 760, "y": 960, "width": 40 } },
+  { "op": "create", "ref": "autosave", "element": { "type": "ellipse", "x": 1080, "y": 990, "labels": { "center": "AutoSave\nprocess" }, "labelSize": 16, "style": { "preset": "badge", "color": "purple" } } },
+  { "op": "create", "element": { "type": "image", "icon": "docker.png", "x": 440, "y": 1010, "width": 120 } },
+
+  { "op": "connect", "from": "b1", "to": "nginx", "toSide": "top", "label": "https / WSS", "style": { "strokeStyle": "dashed" } },
+  { "op": "connect", "from": "b2", "to": "nginx", "toSide": "top", "style": { "strokeStyle": "dashed" } },
+  { "op": "connect", "from": "client", "to": "nginx", "route": "curve", "fromSide": "left", "toSide": "right" },
+  { "op": "connect", "from": "nginx", "to": "lb", "route": "elbow", "fromSide": "bottom", "toSide": "top", "label": "WS:", "style": { "strokeColor": "indigo" } },
+  { "op": "connect", "from": "nginx", "to": "server", "route": "elbow", "fromSide": "bottom", "toSide": "top", "label": "http:", "style": { "strokeColor": "indigo" } },
+  { "op": "connect", "from": "nginx", "to": "grafana", "route": "elbow", "fromSide": "left", "toSide": "top", "label": "http:", "style": { "strokeColor": "indigo" } },
+  { "op": "connect", "from": "lb", "to": "ws1", "route": "elbow", "fromSide": "bottom", "toSide": "top", "kind": "arrow" },
+  { "op": "connect", "from": "lb", "to": "ws2", "route": "elbow", "fromSide": "bottom", "toSide": "top", "label": "Scaling (動的)" },
+  { "op": "connect", "from": "lb", "to": "ws3", "route": "elbow", "fromSide": "bottom", "toSide": "top" },
+  { "op": "connect", "from": "server", "to": "mongo", "fromSide": "bottom", "toSide": "top" },
+  { "op": "connect", "from": "server", "to": "minio", "fromSide": "bottom", "toSide": "top" },
+  { "op": "connect", "from": "server", "to": "mysql", "fromSide": "bottom", "toSide": "top" },
+  { "op": "connect", "from": "ws2", "to": "redis", "fromSide": "bottom", "toSide": "top", "label": "QUE" },
+  { "op": "connect", "from": "redis", "to": "autosave", "route": "curve", "fromSide": "right", "toSide": "left", "label": "WORKER", "style": { "strokeColor": "red", "strokeStyle": "dashed" } },
+  { "op": "connect", "from": "autosave", "to": "mongo", "route": "curve", "fromSide": "right", "toSide": "bottom", "label": "Y-doc → canvas.json" },
+  { "op": "connect", "from": "grafana", "to": "prom", "style": { "strokeStyle": "dashed" } },
+  { "op": "connect", "from": "cadvisor", "to": "prom", "style": { "strokeStyle": "dashed" } },
+
+  { "op": "create", "element": { "type": "rectangle", "contains": ["legend", "nginx", "client", "lb", "server", "app", "metrics", "mongo", "minio", "mysql", "redis", "autosave"], "style": { "preset": "container", "color": "green", "fillStyle": "hachure", "strokeStyle": "solid", "strokeWidth": 3 } } }
+]
