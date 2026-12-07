@@ -274,6 +274,12 @@ export interface Editor {
   openFile(): Promise<void>;
   saveFile(saveAs: boolean): Promise<void>;
   exportPng(): Promise<void>;
+  /**
+   * A drawing given as file text, opened and drawn to a PNG data URL as the PNG export does (its texts measured in
+   * their fonts first): all of it, or `region`; the long side at most `maxSide`. Null when it cannot be read or is
+   * empty. For konai-draw --konai-render (the MCP server's render).
+   */
+  renderDrawing(text: string, region: Box | null, maxSide: number): Promise<string | null>;
   /** Put the selected elements on the clipboard as a PNG and say so. */
   copySelectionPng(): Promise<void>;
   /** Save the selected elements as a PNG, asking where. */
@@ -613,6 +619,7 @@ export function createEditor(): Editor {
     openFile: notInstalled('openFile'),
     saveFile: notInstalled('saveFile'),
     exportPng: notInstalled('exportPng'),
+    renderDrawing: notInstalled('renderDrawing'),
     copySelectionPng: notInstalled('copySelectionPng'),
     saveSelectionPng: notInstalled('saveSelectionPng'),
     pasteAt: notInstalled('pasteAt'),

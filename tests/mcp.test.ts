@@ -112,3 +112,15 @@ test('warnings come back with a successful apply', sandbox(async (dir, userData)
   const r = data(await tools.applyOps('d.konai', [rect(0), rect(50)]));
   assert.ok(Array.isArray(r.warnings) && r.warnings.length === 1);
 }));
+
+test('render starts konai-draw headless: itself inside Electron, else the repository\'s electron with the app folder', async () => {
+  const { renderCommand } = await import('../src/mcp/render.ts');
+  const inside = renderCommand({ inElectron: true, execPath: '/opt/konai-draw/konai-draw', electronPath: null, appDir: '' }, '/w/a.konai', '/t/a.png', null, 1600);
+  assert.equal(inside.cmd, '/opt/konai-draw/konai-draw');
+  assert.deepEqual(inside.args, ['--ozone-platform=headless', '--konai-render', '/w/a.konai', '/t/a.png', '--konai-max=1600']);
+  const dev = renderCommand({ inElectron: false, execPath: '/usr/bin/node', electronPath: '/repo/node_modules/electron/dist/electron', appDir: '/repo' }, '/w/a.konai', '/t/a.png', { x: 1, y: 2, width: 30, height: 40 }, 1600);
+  assert.equal(dev.cmd, '/repo/node_modules/electron/dist/electron');
+  assert.deepEqual(dev.args, ['/repo', '--ozone-platform=headless', '--konai-render', '/w/a.konai', '/t/a.png', '--konai-max=1600', '--konai-region=1,2,30,40']);
+  const devInside = renderCommand({ inElectron: true, execPath: '/repo/node_modules/electron/dist/electron', electronPath: null, appDir: '/repo' }, '/w/a.konai', '/t/a.png', null, 1600);
+  assert.deepEqual(devInside.args.slice(0, 2), ['/repo', '--ozone-platform=headless']);
+});
