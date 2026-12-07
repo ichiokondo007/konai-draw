@@ -425,3 +425,50 @@ test('inside a group (within): all of it grouped again stays inside; copies stay
   const tooDeep = applyOps(full, [{ op: 'group', ids: ['p', 'q'], within: 'd0' }], ctx());
   assert.ok(!tooDeep.ok && /deep/.test(tooDeep.error));
 });
+
+test('align, distribute and space: groups move whole, connected arrows follow, refused when they cannot', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 300, y: 40, width: 160, height: 60 } },
+    { op: 'create', ref: 'p', element: { type: 'rectangle', x: 600, y: 90, width: 100, height: 60 } },
+    { op: 'create', ref: 'q', element: { type: 'text', x: 610, y: 100, text: 'pin' } },
+    { op: 'group', ref: 'g', ids: ['p', 'q'] },
+    { op: 'connect', ref: 'k', from: 'a', to: 'b' },
+  ], ctx()));
+  if (!r.ok) return;
+  const find = (els: readonly DrawElement[], ref: string) => els.find((el) => el.id === r.refs[ref]);
+  const top = ok(applyOps(r.elements, [{ op: 'align', ids: [r.refs.a, r.refs.b, r.refs.g, r.refs.k], to: 'top' }], ctx()));
+  if (!top.ok) return;
+  assert.deepEqual([find(top.elements, 'a')?.y, find(top.elements, 'b')?.y, find(top.elements, 'p')?.y], [0, 0, 0]);
+  assert.equal(find(top.elements, 'q')?.y, 10, 'the group moved whole');
+  const k = find(top.elements, 'k');
+  assert.ok(k && k.type === 'arrow' && k.startBinding && k.endBinding, 'the arrow still connects');
+  const spaced = ok(applyOps(top.elements, [{ op: 'space', ids: [r.refs.a, r.refs.b, r.refs.g], direction: 'horizontal', gap: 20 }], ctx()));
+  if (!spaced.ok) return;
+  assert.deepEqual([find(spaced.elements, 'a')?.x, find(spaced.elements, 'b')?.x, find(spaced.elements, 'p')?.x], [0, 120, 300]);
+  const dist = ok(applyOps(r.elements, [{ op: 'distribute', ids: [r.refs.a, r.refs.b, r.refs.g], direction: 'horizontal' }], ctx()));
+  if (!dist.ok) return;
+  // 0..700 with widths 100, 160, 100: gaps (700 − 360) / 2 = 170.
+  assert.deepEqual([find(dist.elements, 'a')?.x, find(dist.elements, 'b')?.x, find(dist.elements, 'p')?.x], [0, 270, 600]);
+  for (const [op, why] of [
+    [{ op: 'align', ids: [r.refs.a], to: 'left' }, /two/],
+    [{ op: 'align', ids: [r.refs.a, r.refs.b], to: 'up' }, /to/],
+    [{ op: 'distribute', ids: [r.refs.a, r.refs.b], direction: 'horizontal' }, /three|room/],
+    [{ op: 'space', ids: [r.refs.a, r.refs.b], direction: 'horizontal', gap: -1 }, /gap/],
+    [{ op: 'space', ids: [r.refs.a, r.refs.b], direction: 'diagonal', gap: 5 }, /direction/],
+  ] as const) {
+    const res = applyOps(r.elements, [op], ctx());
+    assert.ok(!res.ok && why.test(res.error), `${JSON.stringify(op)} → ${res.ok ? 'ok' : res.error}`);
+  }
+});
+
+test('layout inside a group without naming it: two members of a group are lined up', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'p', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'q', element: { type: 'rectangle', x: 50, y: 200, width: 100, height: 60 } },
+    { op: 'group', ref: 'g', ids: ['p', 'q'] },
+    { op: 'align', ids: ['p', 'q'], to: 'left' },
+  ], ctx()));
+  if (!r.ok) return;
+  assert.deepEqual(r.elements.map((el) => el.x), [0, 0]);
+});

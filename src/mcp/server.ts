@@ -34,6 +34,10 @@ Operations:
 - group: {op:"group", ref?, ids} makes the things one group (moved, selected and copied together; a group inside a group is
   fine; things all inside one group are grouped inside it). ungroup: {op:"ungroup", ids} takes a group apart (name the group, or any member for its outermost group).
   A group's id (or its ref) can stand in any "ids" list for all its members, e.g. {op:"move", ids:["pico"], dx:0, dy:40}.
+- align: {op:"align", ids, to:"left"|"center"|"right"|"top"|"middle"|"bottom"} lines things up on the box round them all.
+  distribute: {op:"distribute", ids, direction:"horizontal"|"vertical"} equal gaps, the ends kept (3+ things).
+  space: {op:"space", ids, direction, gap} one after another gap px apart from the first. Groups move whole; lines
+  connected to shapes follow them. Handy after a rough placement: create, then align and space.
 
 Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch", strokeStyle?: "solid"|"dashed"|"dotted",
 strokeWidth?, roughness?: 0|1|2, opacity?, preset?, color?}.
