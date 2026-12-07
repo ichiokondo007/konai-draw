@@ -8,11 +8,12 @@ import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
 import { isBindable, isLinear, remapBindings, unbindMissing, unbindUnmoved, updateBoundArrows } from './bindings.ts';
 import { applyStyleTo } from './clipboard.ts';
-import { STYLE_SECTIONS, createElement, measureText, randomId, randomSeed } from './elements.ts';
+import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, createElement, measureText, randomId, randomSeed } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
 import { isFontId } from './fonts.ts';
 import { move } from './hit.ts';
-import { LABEL_POSITIONS, canHoldLabels, withLabel } from './labels.ts';
+import { DEFAULT_LABEL_SIZE, LABEL_PADDING, LABEL_POSITIONS, canHoldLabels, withLabel } from './labels.ts';
+import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
 import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts';
 import { centerOf, keepTurnedCorner } from './rotate.ts';
@@ -60,18 +61,46 @@ function text(v: unknown, name: string): string {
   if (typeof v !== 'string' || v.length > MAX_TEXT) throw new OpError(`${name} must be a text of at most ${MAX_TEXT} characters`);
   return v;
 }
+/**
+ * A colour as an operation may write it: #rrggbb, transparent, black, white, or a palette colour by name
+ * (red, skyBlue, yellow, green, purple, orange, indigo, gray) with an optional level .1 (lightest) to .5
+ * (darkest); without a level, 4 for a line or text and 2 for a background. Null when it is none of these.
+ */
+export function namedColor(v: unknown, role: 'stroke' | 'background'): string | null {
+  if (typeof v !== 'string') return null;
+  if (/^#[0-9a-fA-F]{6}$/.test(v)) return v.toLowerCase();
+  if (v === 'transparent') return v;
+  if (v === 'black') return DEFAULT_STYLE.strokeColor;
+  if (v === 'white') return '#ffffff';
+  const m = /^([a-zA-Z]+)(?:\.([1-5]))?$/.exec(v);
+  const levels = m ? PALETTE.hues.find((h) => h.id === m[1])?.levels : undefined;
+  if (!m || !levels) return null;
+  return levels[(m[2] ? Number(m[2]) : role === 'stroke' ? 4 : 2) - 1] ?? null;
+}
+const COLOR_HELP = 'a colour: #rrggbb, transparent, black, white, or red, skyBlue, yellow, green, purple, orange, indigo, gray (optionally .1 to .5)';
 function color(v: unknown, name: string): string {
-  if (typeof v !== 'string' || !(/^#[0-9a-fA-F]{6}$/.test(v) || v === 'transparent')) throw new OpError(`${name} must be a colour #rrggbb or transparent`);
-  return v.toLowerCase();
+  const c = namedColor(v, name === 'backgroundColor' ? 'background' : 'stroke');
+  if (c === null) throw new OpError(`${name} must be ${COLOR_HELP}`);
+  return c;
 }
 
 /** The style fields an operation may give, checked for their kind of value (their values are checked at the end). */
 const STYLE_FIELDS: readonly (keyof ElementStyle)[] = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'];
-function styleFrom(raw: unknown): Partial<ElementStyle> {
+function styleFrom(raw: unknown, hasBackground = true): Partial<ElementStyle> {
   if (raw === undefined) return {};
   if (!isFields(raw)) throw new OpError('style must be an object');
   const out: Partial<ElementStyle> = {};
+  // A preset (the colour palette's ways to apply a colour) first; the fields written beside it go over it.
+  if (raw.preset !== undefined || raw.color !== undefined) {
+    const mode = PALETTE_MODES.find((m) => m === (raw.preset ?? 'single'));
+    if (!mode) throw new OpError(`style.preset must be one of ${PALETTE_MODES.join(', ')}`);
+    const hue = PALETTE.hues.find((h) => h.id === raw.color);
+    if (!hue) throw new OpError(`style.color must be one of ${PALETTE.hues.map((h) => h.id).join(', ')}`);
+    // 'single' is one colour: the background's level when there is one, else the line's; a set picks its own levels.
+    Object.assign(out, paletteStyle(mode, hue.id, mode === 'single' && hasBackground ? 2 : 4, hasBackground));
+  }
   for (const [k, v] of Object.entries(raw)) {
+    if (k === 'preset' || k === 'color') continue;
     if (k === 'strokeColor') out.strokeColor = color(v, k);
     else if (k === 'backgroundColor') out.backgroundColor = color(v, k);
     else if (k === 'strokeWidth') out.strokeWidth = num(v, k, 0.1, 64);
@@ -86,6 +115,31 @@ function styleFrom(raw: unknown): Partial<ElementStyle> {
 }
 
 type ShapeKind = 'rectangle' | 'diamond' | 'ellipse' | 'blockArrow' | 'brace';
+/** A shape's size when an operation leaves it out and its labels need no more. */
+const DEFAULT_SIZE: Readonly<Record<ShapeKind, readonly [number, number]>> = {
+  rectangle: [160, 80], ellipse: [120, 80], diamond: [140, 100], blockArrow: [160, 60], brace: [30, 120],
+};
+/** Room around labels in a shape whose size is left out. */
+const SIZE_PADDING = 16;
+/** Ellipses and diamonds hold their text in a smaller middle; their box grows by this. */
+const CURVED_ROOM = 1.4;
+
+/** The size the labels of `raw` need: the centre text's widest line, and the lines of all labels, with padding. */
+function labelRoom(type: ShapeKind, raw: Fields, font: string, measure: MeasureFn): [number, number] {
+  const labels = isFields(raw.labels) ? Object.entries(raw.labels).filter((e): e is [string, string] => typeof e[1] === 'string') : [];
+  if (!labels.length) return [0, 0];
+  const size = typeof raw.labelSize === 'number' && raw.labelSize > 0 ? raw.labelSize : DEFAULT_LABEL_SIZE;
+  const labelFont = typeof raw.labelFont === 'string' ? raw.labelFont : font;
+  let width = 0, height = 0;
+  for (const [pos, value] of labels) {
+    const fontSize = pos === 'center' ? size : size * 0.7;
+    const lines = value.split('\n');
+    width = Math.max(width, ...lines.map((l) => measure(l, fontSize, labelFont)));
+    height += lines.length * fontSize * LINE_HEIGHT;
+  }
+  const grow = type === 'ellipse' || type === 'diamond' ? CURVED_ROOM : 1;
+  return [Math.ceil((width + 2 * (LABEL_PADDING + SIZE_PADDING)) * grow), Math.ceil((height + 2 * (LABEL_PADDING + SIZE_PADDING)) * grow)];
+}
 const SHAPES: readonly ShapeKind[] = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'brace'];
 const isShapeKind = (v: unknown): v is ShapeKind => SHAPES.some((s) => s === v);
 
@@ -108,11 +162,13 @@ function finishCreate(el: DrawElement, raw: Fields, measure: MeasureFn): DrawEle
 function create(raw: unknown, ctx: OpsContext): DrawElement {
   if (!isFields(raw)) throw new OpError('element must be an object');
   const type = raw.type;
-  const style = { ...ctx.style, ...styleFrom(raw.style) };
+  const style = { ...ctx.style, ...styleFrom(raw.style, isShapeKind(raw.type)) };
   const rng = ctx.rng;
   if (isShapeKind(type)) {
     const x = num(raw.x, 'x'), y = num(raw.y, 'y');
-    const width = num(raw.width, 'width', 1), height = num(raw.height, 'height', 1);
+    const [roomW, roomH] = labelRoom(type, raw, ctx.font, ctx.measure);
+    const width = raw.width === undefined ? Math.max(DEFAULT_SIZE[type][0], roomW) : num(raw.width, 'width', 1);
+    const height = raw.height === undefined ? Math.max(DEFAULT_SIZE[type][1], roomH) : num(raw.height, 'height', 1);
     const base = type === 'blockArrow' ? createBlockArrow(x, y, style, undefined, rng)
       : type === 'brace' ? createBrace(x, y, style, undefined, rng)
       : createElement(type, x, y, style, rng);
@@ -272,7 +328,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           if (kind !== 'arrow' && kind !== 'line') throw new OpError('kind must be arrow or line');
           const [a, b] = [centerOf(from), centerOf(to)];
           const line: LinearElement = {
-            ...createElement(kind, a[0], a[1], { ...ctx.style, ...styleFrom(op.style) }, ctx.rng),
+            ...createElement(kind, a[0], a[1], { ...ctx.style, ...styleFrom(op.style, false) }, ctx.rng),
             points: [[0, 0], [b[0] - a[0], b[1] - a[1]]],
             startBinding: { elementId: from.id }, endBinding: { elementId: to.id },
           };

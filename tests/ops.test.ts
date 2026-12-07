@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOps, describeScene, MAX_OPS } from '../src/core/ops.ts';
+import { applyOps, describeScene, MAX_OPS, namedColor } from '../src/core/ops.ts';
 import type { OpsContext } from '../src/core/ops.ts';
 import { createElement, DEFAULT_STYLE } from '../src/core/elements.ts';
 import type { DrawElement } from '../src/core/types.ts';
@@ -44,7 +44,7 @@ test('all or nothing: one bad op and nothing changes, with the index and why', (
     [{ op: 'create', element: { type: 'image', x: 0, y: 0, width: 1, height: 1 } }, /type/],
     [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: -5, height: 10 } }, /width/],
     [{ op: 'create', element: { type: 'rectangle', x: Infinity, y: 0, width: 5, height: 10 } }, /x/],
-    [{ op: 'update', id: 'a', set: { strokeColor: 'red' } }, /strokeColor/],
+    [{ op: 'update', id: 'a', set: { strokeColor: 'reddish' } }, /strokeColor/],
     [{ op: 'update', id: 'a', set: { fontFamily: 'konai-font' } }, /fontFamily/],
     [{ op: 'update', id: 'a', set: { fillStyle: 'polka' } }, /fillStyle/],
     [{ op: 'label', id: 'a', slot: 'middle', text: 'x' }, /slot/],
@@ -176,4 +176,53 @@ test('a big list on a big drawing stays quick', () => {
   ok(applyOps(shapes, Array.from({ length: 3 }, () => ({ op: 'duplicate', ids: shapes.map((s) => s.id) })), ctx()));
   const ms = performance.now() - t0;
   assert.ok(ms < 5000, `${Math.round(ms)} ms`);
+});
+
+test('colour names and levels', () => {
+  assert.equal(namedColor('red', 'stroke'), '#cb103d');
+  assert.equal(namedColor('red', 'background'), '#feb8c0');
+  assert.equal(namedColor('skyBlue.1', 'background'), '#d6edfc');
+  assert.equal(namedColor('black', 'stroke'), '#1e1e1e');
+  assert.equal(namedColor('white', 'background'), '#ffffff');
+  assert.equal(namedColor('transparent', 'background'), 'transparent');
+  assert.equal(namedColor('red.6', 'stroke'), null);
+  assert.equal(namedColor('pink', 'stroke'), null);
+  assert.equal(namedColor('#ABCDEF', 'stroke'), '#abcdef');
+  const r = ok(applyOps([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 10, height: 10, style: { strokeColor: 'green', backgroundColor: 'yellow.1' } } }], ctx()));
+  if (!r.ok) return;
+  assert.ok(r.elements[0].strokeColor === '#29974b' && r.elements[0].backgroundColor === '#fff2ce');
+});
+
+test('a preset with a colour', () => {
+  const make = (style: unknown) => applyOps([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 10, height: 10, style } }], ctx());
+  const r = ok(make({ preset: 'card', color: 'skyBlue' }));
+  if (!r.ok) return;
+  assert.ok(r.elements[0].backgroundColor === '#b3e3fc' && r.elements[0].strokeColor === '#1153bf' && r.elements[0].fillStyle === 'solid');
+  const o = ok(make({ preset: 'card', color: 'skyBlue', strokeColor: 'red' }));
+  if (!o.ok) return;
+  assert.ok(o.elements[0].backgroundColor === '#b3e3fc' && o.elements[0].strokeColor === '#cb103d');
+  const bad = make({ preset: 'card', color: 'pink' });
+  assert.ok(!bad.ok && bad.index === 0);
+  assert.equal(make({ preset: 'fancy', color: 'red' }).ok, false);
+});
+
+test('sizes left out follow the labels', () => {
+  const c = ctx();
+  const r = ok(applyOps([], [
+    { op: 'create', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'API Server' } } },
+    { op: 'create', element: { type: 'rectangle', x: 0, y: 0 } },
+    { op: 'create', element: { type: 'ellipse', x: 0, y: 0 } },
+    { op: 'create', element: { type: 'diamond', x: 0, y: 0 } },
+    { op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 300 } },
+    { op: 'create', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'A very long server name for testing' } } },
+  ], c));
+  if (!r.ok) return;
+  const [api, plain, ell, dia, wide, long] = r.elements;
+  assert.deepEqual([plain.width, plain.height], [160, 80]);
+  assert.deepEqual([ell.width, ell.height], [120, 80]);
+  assert.deepEqual([dia.width, dia.height], [140, 100]);
+  assert.deepEqual([wide.width, wide.height], [300, 80]);
+  assert.deepEqual([api.width, api.height], [160, 80], 'a short label keeps the default');
+  const textW = c.measure('A very long server name for testing', 20, 'konai-font');
+  assert.ok(long.width >= textW + 32 && long.height >= 80, `${long.width}x${long.height}`);
 });
