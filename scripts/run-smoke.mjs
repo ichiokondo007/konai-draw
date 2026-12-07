@@ -16,7 +16,7 @@ for (const step of ['draw', 'restore']) {
   console.log(`--- ${step} ---`);
 // Headless, with a fixed screen: no window appears on the desktop, the real mouse and
   // window manager cannot disturb the synthetic input, and the window is always 1280x800.
-  const res = spawnSync(electron, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/smoke.cjs'], {
+  const res = spawnSync(electron, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/smoke/main.cjs'], {
     env: { ...process.env, KONAI_STEP: step, KONAI_PROFILE: profile },
     encoding: 'utf8',
     timeout: 300000,
