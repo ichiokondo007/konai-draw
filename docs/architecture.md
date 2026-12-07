@@ -130,6 +130,8 @@ flowchart LR
 | 描画 | `src/render/overlay.ts` | `out/app.js` に含む | 選択枠、ハンドル、矢印の端の丸、ブロック矢印の黄色い操作点、つながる候補の枠 |
 | MCP | `src/mcp/server.ts` ほか | `out/mcp.cjs`（CommonJS、MCP SDK・zod を同梱） | MCP サーバー（stdio）。`tools.ts`：`.konai` の読み書き・`applyOps`・`describe`・`undo`・アイコン。`render.ts`：konai-draw を `--konai-render` で画面なしに起動して PNG。`measure.ts`：文字幅の見積もり。5.14 参照 |
 | Main | `src/main/libraryWalk.ts` | `out/main.cjs`・`out/mcp.cjs` に含む | 素材ライブラリのフォルダの読み取り（一覧・全体の走査・保存されたルート）。Electron を使わない |
+| コア | `src/core/layout.ts` | `out/app.js` に含む | 整列・均等配置・固定間隔の計算（対象＝選択の単位、図形につながった線は除く。外接矩形で移動量を返す）と、間隔の設定の読み込み。DOM なし。5.16 参照 |
+| UI | `src/editor/layoutTools.ts` | `out/app.js` に含む | スタイルパネルの「配置」（整列 6・均等 2・間隔の向きと値と適用）。操作の窓口の `align` / `distribute` / `space` を通す |
 | コア | `src/core/groups.ts` | `out/app.js` に含む | グループ（要素の `groupIds`、内側 → 外側）。中に入っているグループから選ぶ単位を決める規則、範囲選択の広げ方、グループ化・解除、複製・貼り付けでの ID の付け替え。DOM なし。5.15 参照 |
 | コア | `src/core/ops.ts` | `out/app.js` に含む | 操作の窓口（`applyOps`：作る・変える・動かす・消す・複製・つなぐ・文字・重なり順をまとめて検査して当てる。1つでもだめなら何も変えない）と、図の要約（`describeScene`）。DOM なし。5.13 参照 |
 | コア | `src/core/types.ts` | —（型だけ） | 要素（`type` で見分ける共用体）、スタイル、ファイル、`appState`、表示変換の型 |
@@ -531,6 +533,15 @@ sequenceDiagram
 - 範囲選択：四角に入った要素のうち、単位の全員が入っているものだけ（`unitsFullyIn`）。Shift+クリックは単位ごと足す・外す。
 - グループ化・解除は操作の窓口の `group` / `ungroup`（undo 1手、MCP からも）。グループ化した要素は重なり順でいちばん手前のメンバーの位置にまとまる。窓口では、グループの ID（`group` の `ref`）を `ids` に書くとその全員を指す。`group` は指定したもの全員が入っている最も深いグループ（全員がそのグループの全部ではないもの）の中に作り、既存のグループを割らない。
 - 複製・貼り付け：全員がコピーされたグループは新しい ID に、一部だけのグループは外し、中に入っているときはそのグループとその外側を足す（`remapGroupIds`）。コピーするときに一部だけのグループを外してからクリップボードに入れる。
+
+### 5.16 整列・均等配置・固定間隔
+
+設計：`docs/superpowers/specs/2026-12-08-layout-tools-design.md`（元はオーナーの draw-layout-tools.md）。
+
+- 対象：`layoutTargets`。選択の単位（グループは1つ、中に入っていればその中の単位）。端が図形につながった線は対象外（図形について動く）。箱は `outerBounds`（回転した図形は見えている外接矩形）、グループはメンバーの箱をまとめたもの。
+- 整列：全体の箱の左・中央・右／上・中央・下に合わせる移動量。均等：開始座標の順に並べ、先頭の始まりと末尾の終わりを保って余白を等しく（3つ以上、余白が負なら null）。固定間隔：先頭を保って `次の始まり = 今の終わり + 間隔`。大きさ・角度は変えない。
+- 窓口：`align {ids, to, within?}`・`distribute {ids, direction, within?}`・`space {ids, direction, gap(0〜1000), within?}`。動いた要素につながった線は最後の `updateBoundArrows` でついてくる。変化が無ければ記録しない。
+- 画面：対象が2つ以上でスタイルパネルに「配置」。均等は3つ以上で押せる。間隔の値と向きは設定（`layoutGap`・`layoutDirection`）に保存。余白不足・不正な間隔はトースト。
 
 ## 6. セキュリティ
 
