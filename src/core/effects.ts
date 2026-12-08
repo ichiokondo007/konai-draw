@@ -111,7 +111,7 @@ export function effectParts(el: EffectElement): EffectPart[] {
         ['L', p(0.22, 0.78)], ['Q', p(0.03, 0.78), p(0.03, 0.58)], ['L', p(0.03, 0.24)], ['Q', p(0.03, 0.04), p(0.22, 0.04)],
       ]);
       const bar = (u: number) => open([['M', p(u, 0.17)], ['L', p(u - 0.01, 0.5)]]);
-      const dot = (u: number): EffectPart => ({ cmds: oval(u - 0.012, 0.63, 0.03, 0.035), closed: true, ink: true });
+      const dot = (u: number): EffectPart => ({ cmds: oval(u - 0.012, 0.63, 0.035, 0.04), closed: true, ink: true });
       return [bubble, bar(0.43), bar(0.59), dot(0.43), dot(0.59)];
     }
     case 'sparkle':
@@ -160,8 +160,8 @@ export function effectParts(el: EffectElement): EffectPart[] {
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const a = -0.6 + t * TAU * 1.9;
-        const r = 0.47 - 0.05 * t;
-        pts.push(p(0.5 + 0.02 * t + Math.cos(a) * r, 0.5 - 0.02 * t + Math.sin(a) * (r + 0.02)));
+        const r = 0.47 - 0.07 * t;
+        pts.push(p(0.5 + 0.05 * t + Math.cos(a) * r, 0.5 - 0.03 * t + Math.sin(a) * (r + 0.02)));
       }
       return [open([['M', pts[0]], ...pts.slice(1).map((q): Cmd => ['L', q])])];
     }

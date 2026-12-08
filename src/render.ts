@@ -113,7 +113,8 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | 
       // Each mark: closed ones take the background (if the kind has one), open ones none; the !! dots are
       // filled with the line's colour.
       return effectParts(el).map((part) => {
-        const fill = part.ink ? { fill: el.strokeColor === 'transparent' ? undefined : el.strokeColor, fillStyle: 'solid', strokeLineDash: undefined }
+        // The dots are small: drawn with little wobble, or they turn to scribbles.
+        const fill = part.ink ? { fill: el.strokeColor === 'transparent' ? undefined : el.strokeColor, fillStyle: 'solid', strokeLineDash: undefined, roughness: Math.min(el.roughness, 0.4) }
           : part.closed && FILLABLE_EFFECTS.has(el.kind) ? {} : { fill: undefined };
         return g.path(partPath(part), { ...o, ...fill });
       });
