@@ -1,24 +1,37 @@
 // Floating windows (the colour palette, the 効果線 window) move by their bar: drag it to put the window anywhere in
 // the page, double click it to put the window back in its usual place. Where each is is saved, and it is kept
-// in sight when the page gets smaller (see core/windows.ts).
+// in sight (left of the open library drawer) when the page gets smaller or the drawer opens (see core/windows.ts).
 import { clampWindow, WINDOW_NAMES } from '../core/windows.ts';
 import type { WindowName, WindowPos } from '../core/windows.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
 
+/** How far the pointer moves before a press on the bar is a drag (px); a plain click moves nothing. */
+const DRAG_START = 3;
+
 export function installFloating(editor: Editor): void {
   const { state } = editor;
-  const page = () => ({ x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
+  const drawer = document.getElementById('library');
+  /** The free page: the window, less the library drawer when it is open. */
+  const page = () => {
+    const right = drawer && !drawer.hidden ? Math.min(window.innerWidth, drawer.getBoundingClientRect().left) : window.innerWidth;
+    return { x: 0, y: 0, width: right, height: window.innerHeight };
+  };
 
-  /** Put the window where `pos` says (kept in sight), or in its usual place when there is none. */
+  /**
+   * Put the window where `pos` says, or in its usual place when there is none; either way kept in sight while it
+   * is shown. A moved window is no longer held to the usual place's width limit. Gives where it went.
+   */
   function put(panel: HTMLElement, pos: WindowPos | undefined): WindowPos | null {
-    if (!pos) {
-      panel.style.left = '';
-      panel.style.top = '';
-      return null;
-    }
+    panel.style.left = '';
+    panel.style.top = '';
+    panel.style.maxWidth = pos ? 'none' : '';
+    if (panel.hidden) return null;
     const r = panel.getBoundingClientRect();
-    const at = panel.hidden ? pos : clampWindow(pos, { width: r.width, height: r.height }, page());
+    const want = pos ?? { x: r.left, y: r.top };
+    const at = clampWindow(want, { width: r.width, height: r.height }, page());
+    // The usual place, already in sight: left to the style sheet.
+    if (!pos && Math.round(r.left) === at.x && Math.round(r.top) === at.y) return null;
     panel.style.left = `${at.x}px`;
     panel.style.top = `${at.y}px`;
     return at;
@@ -26,39 +39,6 @@ export function installFloating(editor: Editor): void {
 
   function placeWindows() {
     for (const name of WINDOW_NAMES) put($(name), state.windowPositions[name]);
-  }
-
-  for (const name of WINDOW_NAMES) {
-    const panel = $(name);
-    const bar = panel.querySelector<HTMLElement>('.float-bar');
-    if (!bar) continue;
-    let grab: { dx: number; dy: number; id: number } | null = null;
-    bar.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || (e.target instanceof Element && e.target.closest('button'))) return;
-      const r = panel.getBoundingClientRect();
-      grab = { dx: e.clientX - r.left, dy: e.clientY - r.top, id: e.pointerId };
-      bar.setPointerCapture(e.pointerId);
-      bar.classList.add('dragging');
-      e.preventDefault();
-    });
-    bar.addEventListener('pointermove', (e) => {
-      if (!grab || e.pointerId !== grab.id) return;
-      put(panel, { x: e.clientX - grab.dx, y: e.clientY - grab.dy });
-    });
-    const drop = (e: PointerEvent) => {
-      if (!grab || e.pointerId !== grab.id) return;
-      grab = null;
-      bar.classList.remove('dragging');
-      const at = put(panel, { x: parseFloat(panel.style.left) || 0, y: parseFloat(panel.style.top) || 0 });
-      if (at) setPos(name, at);
-    };
-    bar.addEventListener('pointerup', drop);
-    bar.addEventListener('pointercancel', drop);
-    bar.addEventListener('dblclick', (e) => {
-      if (e.target instanceof Element && e.target.closest('button')) return;
-      setPos(name, undefined);
-      put(panel, undefined);
-    });
   }
 
   function setPos(name: WindowName, pos: WindowPos | undefined) {
@@ -69,6 +49,53 @@ export function installFloating(editor: Editor): void {
     editor.savePrefs();
   }
 
+  for (const name of WINDOW_NAMES) {
+    const panel = $(name);
+    const bar = panel.querySelector<HTMLElement>('.float-bar');
+    if (!bar) continue;
+    let grab: { dx: number; dy: number; x0: number; y0: number; id: number; moved: boolean } | null = null;
+    bar.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || (e.target instanceof Element && e.target.closest('button'))) return;
+      const r = panel.getBoundingClientRect();
+      grab = { dx: e.clientX - r.left, dy: e.clientY - r.top, x0: e.clientX, y0: e.clientY, id: e.pointerId, moved: false };
+      bar.setPointerCapture(e.pointerId);
+      e.preventDefault();
+    });
+    bar.addEventListener('pointermove', (e) => {
+      if (!grab || e.pointerId !== grab.id) return;
+      // The button let go without a pointerup reaching us: the drag is over.
+      if (e.buttons === 0) {
+        drop(e);
+        return;
+      }
+      if (!grab.moved && Math.hypot(e.clientX - grab.x0, e.clientY - grab.y0) < DRAG_START) return;
+      grab.moved = true;
+      bar.classList.add('dragging');
+      put(panel, { x: e.clientX - grab.dx, y: e.clientY - grab.dy });
+    });
+    /** The drag ends: a window that moved keeps its new place; a click leaves it where it was. */
+    function drop(e: PointerEvent) {
+      if (!grab || e.pointerId !== grab.id) return;
+      const moved = grab.moved;
+      grab = null;
+      bar?.classList.remove('dragging');
+      if (!moved) return;
+      const r = panel.getBoundingClientRect();
+      const at = put(panel, { x: r.left, y: r.top });
+      if (at) setPos(name, at);
+    }
+    bar.addEventListener('pointerup', drop);
+    bar.addEventListener('pointercancel', drop);
+    bar.addEventListener('lostpointercapture', drop);
+    bar.addEventListener('dblclick', (e) => {
+      if (e.target instanceof Element && e.target.closest('button')) return;
+      setPos(name, undefined);
+      put(panel, undefined);
+    });
+  }
+
   window.addEventListener('resize', placeWindows);
+  // The library drawer opening or closing changes the free page.
+  if (drawer) new MutationObserver(placeWindows).observe(drawer, { attributes: true, attributeFilter: ['hidden'] });
   editor.placeWindows = placeWindows;
 }

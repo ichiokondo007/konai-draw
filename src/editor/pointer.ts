@@ -16,7 +16,7 @@ import { createHighlight, highlightIsClick } from '../core/highlight.ts';
 import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrowHandle, pickBlockArrowHandle } from '../core/blockArrow.ts';
 import type { BlockArrowHandle } from '../core/blockArrow.ts';
 import { createBrace } from '../core/brace.ts';
-import { createEffect, effectFromDrag, placedEffect } from '../core/effects.ts';
+import { createEffect, effectFromDrag, effectIsClick, placedEffect } from '../core/effects.ts';
 import { bendAt, bendHandle } from '../core/route.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
@@ -451,13 +451,13 @@ export function installPointer(editor: Editor): void {
           editor.commit();
         } else if (done.el.type === 'effect') {
           // A click places the usual size centred on it; a drag, the box dragged.
-          const made = drawnIsClick(done.el) ? placedEffect(done.el, done.startX, done.startY) : done.el;
+          const made = effectIsClick(done.el, state.view.zoom) ? placedEffect(done.el, done.startX, done.startY) : done.el;
           editor.setElements([...state.elements, made]);
           if (returnsToSelection('effect', state.toolLocked)) {
             state.tool = 'selection';
             canvas.style.cursor = 'default';
+            editor.select([made.id]);
           }
-          editor.select([made.id]);
           editor.commit();
         } else {
           // Alt held when letting go: the new line connects to nothing. Shift held then (or last seen, with no

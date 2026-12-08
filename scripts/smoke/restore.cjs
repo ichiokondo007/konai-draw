@@ -3688,6 +3688,8 @@ module.exports = async (ctx) => {
     const at = () => js(`(() => { const r = document.getElementById('effects').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })()`);
     const start = await at();
     const bar = await js(`(() => { const r = document.querySelector('#effects .float-bar h3').getBoundingClientRect(); return [Math.round(r.left + 10), Math.round(r.top + r.height / 2)]; })()`);
+    await clickAt(...bar);
+    check('effects: a plain click on the bar leaves the window where it is', JSON.stringify(await at()) === JSON.stringify(start) && !prefsFile().windowPositions?.effects, JSON.stringify([start, await at()]));
     await drag([bar, [bar[0] + 60, bar[1] + 40], [bar[0] + 120, bar[1] + 200]]);
     const moved = await at();
     check('effects: dragging the bar moves the window, and its place is saved', moved[0] === start[0] + 120 && moved[1] === start[1] + 200 && prefsFile().windowPositions?.effects?.x === moved[0], JSON.stringify([start, moved, prefsFile().windowPositions, bar, await js(`(() => { const e = document.elementFromPoint(${bar[0]}, ${bar[1]}); return e ? e.tagName + '#' + e.id + '.' + e.className : 'none'; })()`)]));
@@ -3696,7 +3698,8 @@ module.exports = async (ctx) => {
     const kept = await js(`(() => { const r = document.getElementById('effects').getBoundingClientRect(); return r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 && r.left >= 0; })()`);
     check('effects: dragged far out, the window stays in the page', kept);
     const bar2 = await js(`(() => { const r = document.querySelector('#effects .float-bar h3').getBoundingClientRect(); return [Math.round(r.left + 10), Math.round(r.top + r.height / 2)]; })()`);
-    await js(`document.querySelector('#effects .float-bar h3').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`); await sleep(100);
+    const dbl = (x, y) => { for (const n of [1, 2]) { wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: n }); wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: n }); } };
+    dbl(...bar2); await sleep(300);
     check('effects: a double click on the bar puts it back in its usual place', JSON.stringify(await at()) === JSON.stringify(start) && !prefsFile().windowPositions?.effects, JSON.stringify([bar2, await at(), start]));
     // The palette moves the same way.
     await click('#palette-button'); await sleep(150);

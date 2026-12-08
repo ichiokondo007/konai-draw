@@ -5,7 +5,7 @@
 // every field is checked here; at the end every element made or changed must read back from a file unchanged.
 // Pure, no DOM: measuring is passed in.
 import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
-import { EFFECT_KINDS, EFFECT_SIZES, createEffect, isEffectKind } from './effects.ts';
+import { EFFECT_KINDS, EFFECT_SIZES, FILLABLE_EFFECTS, createEffect, isEffectKind } from './effects.ts';
 import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
 import type { BindableElement } from './bindings.ts';
@@ -175,7 +175,9 @@ function finishCreate(el: DrawElement, raw: Fields, measure: MeasureFn): DrawEle
 function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
   if (!isFields(raw)) throw new OpError('element must be an object');
   const type = raw.type;
-  const style = { ...ctx.style, ...styleFrom(raw.style, isShapeKind(raw.type)) };
+  // A preset fills what has a background: shapes, and effects with closed marks.
+  const filled = isShapeKind(type) || (type === 'effect' && isEffectKind(raw.kind) && FILLABLE_EFFECTS.has(raw.kind));
+  const style = { ...ctx.style, ...styleFrom(raw.style, filled) };
   const rng = ctx.rng;
   if (isShapeKind(type)) {
     const x = num(raw.x, 'x'), y = num(raw.y, 'y');

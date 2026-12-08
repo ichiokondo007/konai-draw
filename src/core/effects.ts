@@ -57,6 +57,12 @@ export function effectFromDrag(el: EffectElement, x0: number, y0: number, x1: nu
   return { ...el, x: x1 < x0 ? x0 - w : x0, y: y1 < y0 ? y0 - h : y0, width: w, height: h };
 }
 
+/** Under this many screen pixels both ways a drag was a click (a hand moving a little while clicking). */
+const CLICK_SIZE = 6;
+
+/** True when the effect drawn at `zoom` was only a click: it is placed at its usual size instead. */
+export const effectIsClick = (el: EffectElement, zoom: number): boolean => el.width * zoom < CLICK_SIZE && el.height * zoom < CLICK_SIZE;
+
 /** One step of a mark: move, line, quadratic or cubic curve, to scene points. */
 export type Cmd = ['M', Point] | ['L', Point] | ['Q', Point, Point] | ['C', Point, Point, Point];
 /** One mark: open or closed; `ink` marks are filled with the line's colour (the dots of !!). */

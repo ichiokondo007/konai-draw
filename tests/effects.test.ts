@@ -119,3 +119,18 @@ test('windows stay in sight: wholly inside when they fit, else their bar can sti
   assert.deepEqual(readWindowPositions({ windowPositions: { palette: { x: 10, y: 20 }, effects: { x: 'a', y: 2 }, other: { x: 1, y: 1 } } }), { palette: { x: 10, y: 20 } });
   assert.deepEqual(readWindowPositions({ windowPositions: 3 }), {});
 });
+
+test('a press that moved under 6 screen px is a click (it places the usual size); a preset fills a heart, not a tick', async () => {
+  const { effectIsClick } = await import('../src/core/effects.ts');
+  assert.ok(effectIsClick(effect('heart', 4, 0), 1));
+  assert.ok(!effectIsClick(effect('heart', 8, 0), 1));
+  assert.ok(effectIsClick(effect('heart', 10, 2), 0.5));
+  const r = applyOps([], [
+    { op: 'create', element: { type: 'effect', kind: 'heart', x: 0, y: 0, style: { preset: 'card', color: 'red' } } },
+    { op: 'create', element: { type: 'effect', kind: 'check', x: 0, y: 0, style: { preset: 'card', color: 'red' } } },
+  ], ctx());
+  assert.ok(r.ok, r.ok ? '' : r.error);
+  if (!r.ok) return;
+  assert.notEqual(r.elements[0].backgroundColor, 'transparent');
+  assert.equal(r.elements[1].backgroundColor, DEFAULT_STYLE.backgroundColor);
+});
