@@ -9,6 +9,7 @@ import type { FillOwner } from './core/fill.ts';
 import { blockArrowPoints } from './core/blockArrow.ts';
 import { bracePath } from './core/brace.ts';
 import { linePath } from './core/route.ts';
+import { arrowheadPoints } from './core/arrowheads.ts';
 import { canHoldLabels } from './core/labels.ts';
 import type { ImageSource } from './imageStore.ts';
 import { ACCENT, cache, roundedRectPath } from './render/shared.ts';
@@ -53,7 +54,6 @@ export interface SceneOptions {
   plain?: boolean;
 }
 
-type Segment = [number, number, number, number];
 
 /** The outline-only shapes of the fill tool's picture, cached like the drawables (render/shared.ts). */
 const plainCache = new WeakMap<DrawElement, Drawable[]>();
@@ -91,28 +91,6 @@ function probeOptions(el: DrawElement): Options {
 const PROBE_EDGE = '#1e1e1e';
 
 
-/**
- * The two strokes of an arrowhead at one end: along that end's last section (a curve's last step is its
- * direction there), as long as 30 or half the whole line, whichever is shorter.
- */
-function arrowheadLines(el: LinearElement, end: 'start' | 'end'): Segment[] {
-  const pts = end === 'end' ? el.points : [...el.points].reverse();
-  if (pts.length < 2) return [];
-  const [tx, ty] = pts[pts.length - 1];
-  let k = pts.length - 2;
-  while (k > 0 && pts[k][0] === tx && pts[k][1] === ty) k--;
-  const [fx, fy] = pts[k];
-  if (Math.hypot(tx - fx, ty - fy) === 0) return [];
-  let whole = 0;
-  for (let i = 1; i < pts.length; i++) whole += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-  const size = Math.min(30, whole / 2);
-  const angle = Math.atan2(ty - fy, tx - fx);
-  const spread = (20 * Math.PI) / 180;
-  return [angle + Math.PI - spread, angle + Math.PI + spread].map((a): Segment => [
-    el.x + tx, el.y + ty, el.x + tx + Math.cos(a) * size, el.y + ty + Math.sin(a) * size,
-  ]);
-}
-
 function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | BraceElement | LinearElement, outlineOnly = false): Drawable[] {
   const g = rc.generator;
   // The fill tool's picture: outlines only, and solid, so a dashed or dotted outline still closes its inside.
@@ -142,8 +120,13 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | 
       const headOpts = { ...lineOpts, strokeLineDash: undefined };
       const ends: readonly ('start' | 'end')[] = ['start', 'end'];
       for (const end of ends) {
-        if ((end === 'start' ? el.startArrowhead : el.endArrowhead) !== 'arrow') continue;
-        for (const [x1, y1, x2, y2] of arrowheadLines(el, end)) list.push(g.line(x1, y1, x2, y2, headOpts));
+        const kind = end === 'start' ? el.startArrowhead : el.endArrowhead;
+        const head = kind ? arrowheadPoints(el, end) : null;
+        if (!head) continue;
+        const [tip, a, b] = head;
+        // ＜: two strokes back from the tip; ▲: a triangle filled with the line's colour.
+        if (kind === 'triangle') list.push(g.polygon([tip, a, b], { ...headOpts, fill: el.strokeColor, fillStyle: 'solid' }));
+        else for (const [px, py] of [a, b]) list.push(g.line(tip[0], tip[1], px, py, headOpts));
       }
       return list;
     }

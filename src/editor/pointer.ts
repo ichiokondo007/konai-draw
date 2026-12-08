@@ -258,8 +258,9 @@ export function installPointer(editor: Editor): void {
       eraseAt(erasing, x, y);
     } else {
       const made = createElement(state.tool, x, y, state.currentStyle);
-      // A line or arrow takes the next route and corners.
-      const el = isLinear(made) ? { ...made, ...state.currentLineStyle } : made;
+      // A line or arrow takes the next route and corners, and the arrowhead size when it is not the usual one.
+      const { arrowheadSize, ...lineStyle } = state.currentLineStyle;
+      const el = isLinear(made) ? { ...made, ...lineStyle, ...(arrowheadSize === 'medium' ? {} : { arrowheadSize }) } : made;
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: isLinear(el) ? bindTargetAt(x, y, null, e.altKey) : null, candidate: null };
     }
     canvas.setPointerCapture(e.pointerId);

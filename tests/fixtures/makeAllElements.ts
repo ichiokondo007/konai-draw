@@ -112,18 +112,18 @@ export function fullElements(): FullElements {
     },
     line: {
       ...createElement('line', 10, 160, { strokeColor: '#5f3dc4', strokeWidth: 2, strokeStyle: 'dashed', roughness: 1 }, noRandom),
-      id: 'line-1', seed: 104, width: 150, height: 40, points: [[0, 0], [150, 40]], endArrowhead: null, startBinding: null, endBinding: null,
+      id: 'line-1', seed: 104, width: 150, height: 40, points: [[0, 0], [150, 40]], endArrowhead: null, arrowheadSize: 'medium', startBinding: null, endBinding: null,
       ...LINE_LABEL,
     },
     arrow: {
       ...createElement('arrow', 200, 160, { strokeColor: '#1e1e1e', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),
-      id: 'arrow-1', seed: 105, width: 120, height: 60, points: [[0, 0], [60, -20], [120, 40]], endArrowhead: 'arrow', corners: 'smooth',
+      id: 'arrow-1', seed: 105, width: 120, height: 60, points: [[0, 0], [60, -20], [120, 40]], endArrowhead: 'arrow', arrowheadSize: 'small', corners: 'smooth',
       startBinding: null, endBinding: null,
       ...LINE_LABEL,
     },
     arrowNoHead: {
       ...createElement('arrow', 360, 160, { strokeColor: '#f08c00', strokeWidth: 1, strokeStyle: 'dotted', roughness: 2 }, noRandom),
-      id: 'arrow-2', seed: 106, width: 100, height: 0, points: [[0, 0], [100, 0]], endArrowhead: null,
+      id: 'arrow-2', seed: 106, width: 100, height: 0, points: [[0, 0], [100, 0]], endArrowhead: null, arrowheadSize: 'medium',
       startBinding: null, endBinding: null,
       ...LINE_LABEL,
     },
@@ -164,14 +164,14 @@ export function fullElements(): FullElements {
     // Placed about where updateBoundArrows puts it (the editor recomputes bound ends on opening anyway).
     connector: {
       ...createElement('arrow', 78, 424, { strokeColor: '#495057', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),
-      id: 'connector-1', seed: 113, width: 112, height: 0.5, points: [[0, 0], [112, 0.5]], endArrowhead: 'arrow',
+      id: 'connector-1', seed: 113, width: 112, height: 0.5, points: [[0, 0], [112, 0.5]], endArrowhead: 'triangle', arrowheadSize: 'large',
       startBinding: { elementId: 'image-1', side: 'right', at: 0.25 }, endBinding: { elementId: 'rotated-1' },
       ...LINE_LABEL,
     },
     elbow: {
       ...createElement('arrow', 420, 400, { strokeColor: '#1971c2', strokeWidth: 2, strokeStyle: 'dashed', roughness: 1 }, noRandom),
       id: 'elbow-1', seed: 122, width: 120, height: 80, points: [[0, 0], [36, 0], [36, 80], [120, 80]], endArrowhead: 'arrow',
-      startArrowhead: 'arrow', route: 'elbow', corners: 'round', bend: 0.3, startBinding: null, endBinding: null,
+      startArrowhead: 'triangle', arrowheadSize: 'medium', route: 'elbow', corners: 'round', bend: 0.3, startBinding: null, endBinding: null,
       ...LINE_LABEL,
     },
     note: {

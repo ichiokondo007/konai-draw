@@ -8,6 +8,10 @@ export type Size = { width: number; height: number };
 
 export type ShapeType = 'rectangle' | 'diamond' | 'ellipse';
 export type LinearType = 'line' | 'arrow';
+/** An arrowhead's kind: open (two strokes, ＜) or a filled triangle (▲). */
+export type Arrowhead = 'arrow' | 'triangle';
+/** An arrowhead's size (see ARROWHEAD_SIZES). */
+export type ArrowheadSize = 'small' | 'medium' | 'large';
 export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid';
@@ -36,10 +40,10 @@ export type BlurStrength = 'weak' | 'medium' | 'strong';
  * The style-panel fields: the shared style plus a text's font, a blur's mode and strength, a block arrow's
  * direction and the fill tool's tolerance (the fill tool's colour is its strokeColor row).
  */
-export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'direction' | 'route' | 'corners' | 'startArrowhead' | 'endArrowhead' | 'labelSize' | 'labelSide';
+export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'direction' | 'route' | 'corners' | 'startArrowhead' | 'endArrowhead' | 'arrowheadSize' | 'labelSize' | 'labelSide';
 /** Some style-panel fields with their values (copied style, a style to apply). `tolerance` is the fill tool's only. */
 export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number; form?: FreeshapeForm; roundCorners?: boolean; direction?: BraceDirection;
-  route?: LineRoute; corners?: LineCorners; startArrowhead?: 'arrow' | null; endArrowhead?: 'arrow' | null;
+  route?: LineRoute; corners?: LineCorners; startArrowhead?: Arrowhead | null; endArrowhead?: Arrowhead | null; arrowheadSize?: ArrowheadSize;
   labelSize?: number; labelSide?: 'beside' | 'on' };
 
 export interface ElementBase extends ElementStyle {
@@ -130,10 +134,12 @@ export interface LinearElement extends ElementBase {
   type: LinearType;
   /** Relative to x, y; the first is [0, 0] once drawn. */
   points: Point[];
-  /** An arrowhead at the last point ('arrow'), or none. An arrow starts with one; a line without. */
-  endArrowhead?: 'arrow' | null;
-  /** An arrowhead at the first point ('arrow'), or none. */
-  startArrowhead: 'arrow' | null;
+  /** An arrowhead at the last point, or none. An arrow starts with one; a line without. */
+  endArrowhead?: Arrowhead | null;
+  /** An arrowhead at the first point, or none. */
+  startArrowhead: Arrowhead | null;
+  /** How big both arrowheads are (left out: medium; see arrowheads.ts). */
+  arrowheadSize?: ArrowheadSize;
   /** How it runs from end to end: straight through its points, or worked out from its ends (see route.ts). */
   route: LineRoute;
   /** How its turns are drawn (an elbow's, or a straight line's at its waypoints). */

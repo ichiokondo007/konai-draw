@@ -3067,7 +3067,7 @@ module.exports = async (ctx) => {
     const elbowRows = await rows();
     await drag([[550, 230], [750, 330], [950, 430]]);
     const K = (await els()).at(-1);
-    check('route: the arrow tool shows ルート and 角 (not for 曲線), no arrowheads before drawing', arrowRows === 'strokeColor,strokeWidth,strokeStyle,roughness,route,corners,opacity' && elbowRows === 'strokeColor,strokeWidth,strokeStyle,roughness,route,corners,opacity', JSON.stringify([arrowRows, elbowRows]));
+    check('route: the arrow tool shows ルート, 角 (not for 曲線) and the arrowhead size, no arrowheads before drawing', arrowRows === 'strokeColor,strokeWidth,strokeStyle,roughness,route,corners,arrowheadSize,opacity' && elbowRows === 'strokeColor,strokeWidth,strokeStyle,roughness,route,corners,arrowheadSize,opacity', JSON.stringify([arrowRows, elbowRows]));
     check('route: an elbow arrow between two boxes leaves the facing side\'s middle, turns twice at right angles, enters the other', K.type === 'arrow' && K.route === 'elbow' && K.startBinding?.elementId === A.id && K.endBinding?.elementId === B.id && K.points.length === 4 && level(seen(K)) && JSON.stringify(seen(K)[0]) === '[604,230]' && JSON.stringify(seen(K).at(-1)) === '[896,430]', JSON.stringify(seen(K)));
     const selectedRows = await rows();
     check('route: a drawn line shows 始点 and 終点, its own', selectedRows.includes('startArrowhead') && selectedRows.includes('endArrowhead'), selectedRows);
@@ -3119,8 +3119,26 @@ module.exports = async (ctx) => {
     await click('[data-prop="route"] [data-value="straight"]');
     await drag([[700, 120], [800, 120], [900, 120]]);
     const Ln = (await els()).at(-1);
+    const plainRows = await rows();
     await click('[data-prop="endArrowhead"] [data-value="arrow"]');
     check('route: a line takes an arrowhead at its end', Ln.type === 'line' && (await get(Ln.id)).endArrowhead === 'arrow' && Ln.endArrowhead === null, JSON.stringify([Ln.endArrowhead]));
+    // ▶ and the size: the size row only once there is a head; 大 goes on the line and the next lines, in one step.
+    check('arrowheads: no size row for a line without heads; shown once it has one', !plainRows.includes('arrowheadSize') && (await rows()).includes('arrowheadSize'), JSON.stringify(plainRows));
+    await click('[data-prop="endArrowhead"] [data-value="triangle"]');
+    check('arrowheads: ▶ makes a filled triangle at the end', (await get(Ln.id)).endArrowhead === 'triangle' && await js(`document.querySelector('[data-prop="endArrowhead"] [data-value="triangle"]').getAttribute('aria-pressed')`) === 'true');
+    await click('[data-prop="arrowheadSize"] [data-value="large"]');
+    check('arrowheads: 大 goes on the line, is the next line\'s size, and is saved', (await get(Ln.id)).arrowheadSize === 'large' && await js(`window.__konaiDebug.state.currentLineStyle.arrowheadSize`) === 'large' && prefsFile().currentLineStyle?.arrowheadSize === 'large', JSON.stringify(prefsFile().currentLineStyle));
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(200);
+    check('arrowheads: undo takes the size back in one step', (await get(Ln.id)).arrowheadSize !== 'large' && (await get(Ln.id)).endArrowhead === 'triangle');
+    await key('z', ['control', 'shift']); await sleep(200);
+    await key('Escape');
+    await key('a'); await drag([[700, 60], [800, 60], [900, 60]]);
+    check('arrowheads: the next arrow is drawn 大', (await els()).at(-1).arrowheadSize === 'large');
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(200);
+    await sel(Ln.id); await sleep(150);
+    await click('[data-prop="arrowheadSize"] [data-value="medium"]');
     await key('Escape');
     // A fan: one box's right side to three boxes in a column share their first section.
     await key('r'); await drag([[500, 560], [550, 590], [600, 620]]); const F = (await els()).at(-1); await key('Escape');

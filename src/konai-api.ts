@@ -55,7 +55,7 @@ export interface SavedPrefs {
   currentFreeshapeStyle: FreeshapeStyle;
   /** The next brace's direction (see EditorState.currentBraceStyle). */
   currentBraceStyle: BraceStyle;
-  /** The next line's and arrow's route and corners (see EditorState.currentLineStyle). */
+  /** The next line's and arrow's route, corners and arrowhead size (see EditorState.currentLineStyle). */
   currentLineStyle: LineStyle;
   /** The next fill's colour and tolerance (see EditorState.currentFillStyle). */
   currentFillStyle: FillToolStyle;

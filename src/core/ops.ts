@@ -4,6 +4,7 @@
 // successful list as one undo step (editor.applyOps). Operations arrive as plain data (an agent's JSON), so
 // every field is checked here; at the end every element made or changed must read back from a file unchanged.
 // Pure, no DOM: measuring is passed in.
+import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
 import type { BindableElement } from './bindings.ts';
@@ -163,7 +164,7 @@ function finishCreate(el: DrawElement, raw: Fields, measure: MeasureFn): DrawEle
   }
   if (raw.label !== undefined) out = setLabel(out, 'line', raw.label);
   const set: Record<string, unknown> = {};
-  for (const k of ['labelSize', 'labelFont', 'labelSide', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'direction', 'double']) {
+  for (const k of ['labelSize', 'labelFont', 'labelSide', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'arrowheadSize', 'direction', 'double']) {
     if (raw[k] !== undefined) set[k] = raw[k];
   }
   return Object.keys(set).length ? update(out, set, measure) : out;
@@ -360,6 +361,8 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement 
     } else if ((STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) {
       const value = k === 'strokeColor' || k === 'backgroundColor' ? color(v, k) : v;
       if (k === 'fontFamily' && !isFontId(value)) throw new OpError('fontFamily must be a font id');
+      if ((k === 'startArrowhead' || k === 'endArrowhead') && value !== null && !isArrowhead(value)) throw new OpError(`${k} must be arrow, triangle or null`);
+      if (k === 'arrowheadSize' && !isArrowheadSize(value)) throw new OpError('arrowheadSize must be small, medium or large');
       // Through the panel's own rules (a route made straight keeps its ends, a form remade from the hand points).
       const styled = applyStyleTo(out, { [k]: value });
       if (JSON.stringify(field(styled, k)) !== JSON.stringify(value)) throw new OpError(`${k}: ${el.type} cannot take ${JSON.stringify(value)}`);
@@ -518,7 +521,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             startBinding: binding(from.id, op.fromSide, op.fromAt, 'from'), endBinding: binding(to.id, op.toSide, op.toAt, 'to'),
           };
           const raw: Record<string, unknown> = {};
-          for (const k of ['route', 'corners', 'label', 'labelSide', 'labelSize', 'startArrowhead', 'endArrowhead']) if (op[k] !== undefined) raw[k] = op[k];
+          for (const k of ['route', 'corners', 'label', 'labelSide', 'labelSize', 'startArrowhead', 'endArrowhead', 'arrowheadSize']) if (op[k] !== undefined) raw[k] = op[k];
           const el = finishCreate(line, raw, ctx.measure);
           named(op.ref, el.id);
           els = [...els, el];
@@ -685,6 +688,9 @@ export interface SceneElement {
   label?: string;
   groupIds?: string[];
   route?: string;
+  startArrowhead?: string | null;
+  endArrowhead?: string | null;
+  arrowheadSize?: string;
   from?: string;
   fromSide?: string;
   fromAt?: number;
@@ -708,6 +714,11 @@ export function describeScene(elements: readonly DrawElement[], revision: number
       if (isLinear(el)) {
         if (el.label) out.label = el.label;
         if (el.route !== 'straight') out.route = el.route;
+        // Arrowheads where they differ from the kind's own (an arrow ends with ＜; a line has none).
+        if (el.startArrowhead) out.startArrowhead = el.startArrowhead;
+        const end = el.endArrowhead ?? null;
+        if (end !== (el.type === 'arrow' ? 'arrow' : null)) out.endArrowhead = end;
+        if (el.arrowheadSize && el.arrowheadSize !== 'medium') out.arrowheadSize = el.arrowheadSize;
         if (el.startBinding) {
           out.from = el.startBinding.elementId;
           if (el.startBinding.side) out.fromSide = el.startBinding.side;

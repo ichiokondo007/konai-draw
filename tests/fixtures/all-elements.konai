@@ -125,6 +125,7 @@
       "bend": 0.5,
       "startBinding": null,
       "endBinding": null,
+      "arrowheadSize": "medium",
       "label": "+12V→VIN",
       "labelSide": "on",
       "labelSize": 14,
@@ -168,6 +169,7 @@
       "bend": 0.5,
       "startBinding": null,
       "endBinding": null,
+      "arrowheadSize": "small",
       "label": "+12V→VIN",
       "labelSide": "on",
       "labelSize": 14,
@@ -207,6 +209,7 @@
       "bend": 0.5,
       "startBinding": null,
       "endBinding": null,
+      "arrowheadSize": "medium",
       "label": "+12V→VIN",
       "labelSide": "on",
       "labelSize": 14,
@@ -512,7 +515,7 @@
           0.5
         ]
       ],
-      "endArrowhead": "arrow",
+      "endArrowhead": "triangle",
       "startArrowhead": null,
       "route": "straight",
       "corners": "sharp",
@@ -525,6 +528,7 @@
       "endBinding": {
         "elementId": "rotated-1"
       },
+      "arrowheadSize": "large",
       "label": "+12V→VIN",
       "labelSide": "on",
       "labelSize": 14,
@@ -566,12 +570,13 @@
         ]
       ],
       "endArrowhead": "arrow",
-      "startArrowhead": "arrow",
+      "startArrowhead": "triangle",
       "route": "elbow",
       "corners": "round",
       "bend": 0.3,
       "startBinding": null,
       "endBinding": null,
+      "arrowheadSize": "medium",
       "label": "+12V→VIN",
       "labelSide": "on",
       "labelSize": 14,

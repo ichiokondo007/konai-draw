@@ -71,11 +71,12 @@ test('paths: round elbows and curves are paths; straight and sharp elbows are no
 });
 
 test('the next line style: straight and sharp by default', () => {
-  assert.deepEqual(readLineStyle(undefined), { route: 'straight', corners: 'sharp' });
-  assert.deepEqual(readLineStyle({ route: 'elbow', corners: 'smooth' }), { route: 'elbow', corners: 'smooth' });
-  assert.deepEqual(readLineStyle({ route: 'zigzag' }, { route: 'curve', corners: 'round' }), { route: 'curve', corners: 'round' });
+  const m = { arrowheadSize: 'medium' };
+  assert.deepEqual(readLineStyle(undefined), { route: 'straight', corners: 'sharp', ...m });
+  assert.deepEqual(readLineStyle({ route: 'elbow', corners: 'smooth' }), { route: 'elbow', corners: 'smooth', ...m });
+  assert.deepEqual(readLineStyle({ route: 'zigzag' }, { route: 'curve', corners: 'round', arrowheadSize: 'large' }), { route: 'curve', corners: 'round', arrowheadSize: 'large' });
   // Saved by 0.6.0: round elbows stay round.
-  assert.deepEqual(readLineStyle({ route: 'elbow', roundElbows: true }), { route: 'elbow', corners: 'round' });
+  assert.deepEqual(readLineStyle({ route: 'elbow', roundElbows: true }), { route: 'elbow', corners: 'round', ...m });
 });
 
 test('elbows and curves are worked out again whenever the elements change; unchanged ones stay the same object', async () => {

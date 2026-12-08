@@ -2,6 +2,8 @@
 import rough from 'roughjs';
 import { parse, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { unionDrawnBounds } from '../core/fill.ts';
+import { arrowheadCorners } from '../core/arrowheads.ts';
+import { isLinear } from '../core/bindings.ts';
 import { labelBoxes } from '../core/labels.ts';
 import { withBlursOver } from '../core/blur.ts';
 import { drawElement } from '../render.ts';
@@ -82,7 +84,12 @@ export function installFiles(editor: Editor): void {
     const drawn = unionDrawnBounds(elements);
     const labels = elements.flatMap((el) => labelBoxes(el, editor.measure));
     if (!drawn) return null;
-    const all = [drawn, ...labels];
+    // Arrowheads reach out past a line's points (half the line's width round each corner).
+    const heads = elements.flatMap((el) => (isLinear(el) ? arrowheadCorners(el).map(([px, py]): Box => {
+      const r = el.strokeWidth / 2;
+      return { x: px - r, y: py - r, width: 2 * r, height: 2 * r };
+    }) : []));
+    const all = [drawn, ...labels, ...heads];
     const x = Math.min(...all.map((b) => b.x)), y = Math.min(...all.map((b) => b.y));
     return { x, y, width: Math.max(...all.map((b) => b.x + b.width)) - x, height: Math.max(...all.map((b) => b.y + b.height)) - y };
   }

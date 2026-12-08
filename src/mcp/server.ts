@@ -26,7 +26,8 @@ Operations:
   A frame round other elements: {type:"rectangle", contains:[ids or refs], labels:{topLeft:"APP"}} (no x/y/size;
   dashed light gray by default; sent to the back).
 - connect: {op:"connect", ref?, from, to, kind?:"arrow"|"line", fromSide?, fromAt?, toSide?, toAt?, route?:"straight"|"elbow"|"curve",
-  label?, style?, startArrowhead?, endArrowhead?}. Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
+  label?, style?, startArrowhead?, endArrowhead?, arrowheadSize?}. Arrowheads: "arrow" (open), "triangle" (filled) or null;
+  arrowheadSize: "small"|"medium"|"large" (both ends; line/arrow create and update take them too). Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
   side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
 - reconnect: {op:"reconnect", id, from?, to?, fromSide?, fromAt?, toSide?, toAt?} ("auto" removes a side).
 - update: {op:"update", id, set:{x?, y?, width?, height?, angle?, strokeColor?, backgroundColor?, fillStyle?, strokeStyle?, strokeWidth?, ...}}

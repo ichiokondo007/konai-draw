@@ -154,6 +154,7 @@ flowchart LR
 | コア | `src/core/palette.ts` | `out/app.js` に含む | カラーパレットのデータ（Infographic Pastel 8 色 × 5 段階）、付け方（1色・外枠・カード・バッジ・アイコン）と押したマスから付けるスタイル `paletteStyle`、設定の検査 `readPalettePrefs` |
 | コア | `src/core/labels.ts` | `out/app.js` に含む | 図形の中の文字（9 か所）と線のラベル：押した点の位置 `labelPosAt`、並べ方 `shapeLabelLayout`・`lineLabelLayout`、色 `labelColor`、読み書き `labelOf`・`withLabel`、ファイルの検査 `readLabelFields`・`readLineLabelFields` |
 | コア | `src/core/route.ts` | `out/app.js` に含む | 直線・矢印のルート（直交・曲線の点を両端から作る `routePoints`、丸い角と曲線の SVG パス `linePath`、曲がる位置の操作点 `bendHandle`・`bendAt`、直線に戻す `withRoute`、次のルートの検査 `readLineStyle`） |
+| コア | `src/core/arrowheads.ts` | `out/app.js` に含む | 矢じりの種類（`arrow`＝＜・`triangle`＝▲）と大きさ（`ARROWHEAD_SIZES` 15・30・45）の検査、線の上の矢じりの長さ `arrowheadLength` |
 | コア | `src/core/brace.ts` | `out/app.js` に含む | 括弧（作成 `createBrace`、向きの検査 `readBraceStyle`、箱いっぱいの形 `bracePath`（rough.js 用の SVG パス）と `braceOutline`（クリック・消しゴム用の折れ線）） |
 | コア | `src/core/freeshapeForm.ts` | `out/app.js` に含む | 自由図形の形（直線 `straighten`・直交 `orthogonalize`・楕円 `fitEllipse`・作り直し `reform`、丸い角と楕円の輪郭 `freeshapePath`、次の形の検査 `readFreeshapeStyle`、知らせ `formToast`） |
 | コア | `src/core/tools.ts` | `out/app.js` に含む | ツールの一覧、図形ボタンの図形（`SHAPE_TOOLS`）、鍵、直前の図形の検査 `readLastShape` |
@@ -407,11 +408,11 @@ sequenceDiagram
 
 ### 5.6.3 線のルート（直線・直交・曲線）と矢じり
 
-- データ：直線・矢印は `route`・`corners`（`sharp`・`round`・`smooth`。0.6.0 の `roundElbows: true` は `round`）・`bend`・`startArrowhead`（と `endArrowhead`。直線も持てる）を持つ。`points` はいつも見えている形の折れ線なので、当たり判定・箱・範囲選択・書き出しは今のまま。
+- データ：直線・矢印は `route`・`corners`（`sharp`・`round`・`smooth`。0.6.0 の `roundElbows: true` は `round`）・`bend`・`startArrowhead`（と `endArrowhead`。直線も持てる。`arrow`＝＜、`triangle`＝▲）・`arrowheadSize`（`small`・`medium`・`large`。無ければ中。`src/core/arrowheads.ts`）を持つ。`points` はいつも見えている形の折れ線なので、当たり判定・箱・範囲選択・書き出しは今のまま。
 - 作り直し：`updateBoundArrows`（`setElements` のたびに呼ばれる）の `follow` で、直交・曲線の線は、つないでいるかどうかにかかわらず `routePoints` で作り直す（変わらなければ同じオブジェクト、角度は 0）。端の仕様は、つないだ端は相手の回転後の外側の箱、つないでいない端は今の端の点。向きは2つの箱の水平・垂直のすき間の大きいほう（重なれば中心の差）。つないだ端は相手に向いた辺の中点から `BIND_GAP` 外。直交は「出る → `bend` の位置で直角 → 横切る → 直角 → 入る」、一直線の点と長さ 0 の区間は省く。曲線は出入りの向きに距離の半分だけ伸ばした制御点の3次曲線を 25 点に。描く・端を動かす・図形を動かす／大きさ変更／回転・貼り付け・ルートの切り替えはすべてここで追従する。直線に戻すときは `withRoute`（`applyStyleTo` から）で両端だけにする。
-- 描画：`round`（直交・途中の点がある直線。角ごとに `min(16, 隣の区間の半分)`）、`smooth`（最初の点から、各途中の点を制御点に次の区間の中点（最後は終点）へつなぐ2次曲線。点が1つなら1本の2次曲線で角の内側を回る）、曲線ルート（点の中点を通る2次曲線）は `linePath` の SVG パスを rough.js の `path` で、ほかは `linearPath`。なめらかな線のクリックは `lineOutline`（曲線を細かく分けた点）で判定する。矢じりは各端の最後の区間の向き（曲線では接線）に、長さ `min(30, 線全体の半分)`。
+- 描画：`round`（直交・途中の点がある直線。角ごとに `min(16, 隣の区間の半分)`）、`smooth`（最初の点から、各途中の点を制御点に次の区間の中点（最後は終点）へつなぐ2次曲線。点が1つなら1本の2次曲線で角の内側を回る）、曲線ルート（点の中点を通る2次曲線）は `linePath` の SVG パスを rough.js の `path` で、ほかは `linearPath`。なめらかな線のクリックは `lineOutline`（曲線を細かく分けた点）で判定する。矢じりは各端の最後の区間の向き（曲線では接線）に、長さ `arrowheadLength`（大きさの 15・30・45 と線全体の半分の小さいほう）、開き ±20°。▲ は同じ3点を rough.js の `polygon`（線の色で `solid` 塗り）で描く。
 - 曲がる位置：直交の線を1本選ぶと、真ん中の区間の中点に黄色い操作点（`shapeHandles`）。`bend` 操作で `bendAt` が縦の区間なら左右、横の区間なら上下の位置を比率（0〜1）にする。undo 1手。
-- パネル：「ルート」「角」（とがり／まる／なめらか。直交か途中の点がある直線のとき、何も選んでいなければ曲線以外）「始点」「終点」（選んだ線だけ）。
+- パネル：「ルート」「角」（とがり／まる／なめらか。直交か途中の点がある直線のとき、何も選んでいなければ曲線以外）「始点」「終点」（選んだ線だけ）「矢じりの大きさ」（矢じりのある線を選んだとき、何も選ばず矢印ツールのとき。次の線にも使う `currentLineStyle.arrowheadSize`、設定に保存）。
 - 途中の点（直線ルート）：1本だけ選んだ直線は `waypointHandles` の白い点（角）と薄い点（画面で 24px 以上の区間の中点）を出す。押す所は端の点が先、次に角、次に区間の中点。`waypoint` 操作で、3画面 px 動いてから中点なら `insertWaypoint`、角なら `moveWaypoint`（動かさずに離せば何もしない）。角のダブルクリックで `removeWaypoint`。どれも回転を点に畳み込む（`moveEnd` と同じ）。つないだ端は今どおり隣の点に向けて縁に置く。ルートと角は次の直線・矢印の既定 `currentLineStyle`（設定に保存、直線ツールと矢印ツールで共通）。矢じりは要素ごと。
 
 ### 5.7 ファイル操作（IPC）
