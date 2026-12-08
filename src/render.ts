@@ -9,7 +9,7 @@ import type { FillOwner } from './core/fill.ts';
 import { blockArrowPoints } from './core/blockArrow.ts';
 import { bracePath } from './core/brace.ts';
 import { linePath } from './core/route.ts';
-import { arrowheadLength } from './core/arrowheads.ts';
+import { arrowheadPoints } from './core/arrowheads.ts';
 import { canHoldLabels } from './core/labels.ts';
 import type { ImageSource } from './imageStore.ts';
 import { ACCENT, cache, roundedRectPath } from './render/shared.ts';
@@ -90,25 +90,6 @@ function probeOptions(el: DrawElement): Options {
 }
 const PROBE_EDGE = '#1e1e1e';
 
-
-/**
- * An arrowhead at one end as its tip and two back corners: along that end's last section (a curve's last step is
- * its direction there), as long as the line's arrowhead length (see arrowheadLength). Null when there is no way.
- */
-function arrowheadPoints(el: LinearElement, end: 'start' | 'end'): [Point, Point, Point] | null {
-  const pts = end === 'end' ? el.points : [...el.points].reverse();
-  if (pts.length < 2) return null;
-  const [tx, ty] = pts[pts.length - 1];
-  let k = pts.length - 2;
-  while (k > 0 && pts[k][0] === tx && pts[k][1] === ty) k--;
-  const [fx, fy] = pts[k];
-  if (Math.hypot(tx - fx, ty - fy) === 0) return null;
-  const size = arrowheadLength(el);
-  const angle = Math.atan2(ty - fy, tx - fx);
-  const spread = (20 * Math.PI) / 180;
-  const back = (a: number): Point => [el.x + tx + Math.cos(a) * size, el.y + ty + Math.sin(a) * size];
-  return [[el.x + tx, el.y + ty], back(angle + Math.PI - spread), back(angle + Math.PI + spread)];
-}
 
 function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | BraceElement | LinearElement, outlineOnly = false): Drawable[] {
   const g = rc.generator;

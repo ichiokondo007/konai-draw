@@ -56,6 +56,8 @@ export function pickStyle(el: DrawElement): StylePatch {
   const fields: StylePatch = el;
   const style: StylePatch = {};
   for (const p of STYLE_SECTIONS[el.type] ?? []) if (p in el) copyProp(style, fields, p);
+  // A line without a size has the usual one, and passes it on as such.
+  if ((el.type === 'line' || el.type === 'arrow') && !el.arrowheadSize) style.arrowheadSize = 'medium';
   return style;
 }
 

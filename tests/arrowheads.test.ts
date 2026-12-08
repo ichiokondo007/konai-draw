@@ -80,3 +80,24 @@ test('ops: create, connect and update take kinds and sizes; bad values are refus
   const none = applyOps(els, [{ op: 'update', id: l.id, set: { endArrowhead: null } }], ctx());
   assert.ok(none.ok && none.elements[2].type === 'arrow' && none.elements[2].endArrowhead === null);
 });
+
+test('a head reaches past the line\'s points (for the export box); none without heads', async () => {
+  const { arrowheadCorners } = await import('../src/core/arrowheads.ts');
+  const k = { ...arrow([[0, 0], [200, 0]], { arrowheadSize: 'large', endArrowhead: 'triangle' }), x: 10, y: 50 };
+  const corners = arrowheadCorners(k);
+  assert.equal(corners.length, 3);
+  assert.ok(Math.max(...corners.map((p) => p[1])) > 50 + 15 && Math.min(...corners.map((p) => p[1])) < 50 - 15, JSON.stringify(corners));
+  assert.deepEqual(arrowheadCorners({ ...k, endArrowhead: null }), []);
+});
+
+test('describe shows arrowheads and sizes that differ from the kind\'s own; a line without a size copies medium', async () => {
+  const { describeScene } = await import('../src/core/ops.ts');
+  const plain = arrow([[0, 0], [100, 0]]);
+  const odd = { ...arrow([[0, 0], [100, 0]], { startArrowhead: 'triangle', endArrowhead: null, arrowheadSize: 'small' }), id: 'k2' };
+  const [a, b] = describeScene([plain, odd], 0).elements;
+  assert.ok(!('startArrowhead' in a) && !('endArrowhead' in a) && !('arrowheadSize' in a));
+  assert.equal(b.startArrowhead, 'triangle');
+  assert.equal(b.endArrowhead, null);
+  assert.equal(b.arrowheadSize, 'small');
+  assert.equal(pickStyle(plain).arrowheadSize, 'medium');
+});

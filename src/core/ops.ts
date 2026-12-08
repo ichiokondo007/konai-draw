@@ -688,6 +688,9 @@ export interface SceneElement {
   label?: string;
   groupIds?: string[];
   route?: string;
+  startArrowhead?: string | null;
+  endArrowhead?: string | null;
+  arrowheadSize?: string;
   from?: string;
   fromSide?: string;
   fromAt?: number;
@@ -711,6 +714,11 @@ export function describeScene(elements: readonly DrawElement[], revision: number
       if (isLinear(el)) {
         if (el.label) out.label = el.label;
         if (el.route !== 'straight') out.route = el.route;
+        // Arrowheads where they differ from the kind's own (an arrow ends with ＜; a line has none).
+        if (el.startArrowhead) out.startArrowhead = el.startArrowhead;
+        const end = el.endArrowhead ?? null;
+        if (end !== (el.type === 'arrow' ? 'arrow' : null)) out.endArrowhead = end;
+        if (el.arrowheadSize && el.arrowheadSize !== 'medium') out.arrowheadSize = el.arrowheadSize;
         if (el.startBinding) {
           out.from = el.startBinding.elementId;
           if (el.startBinding.side) out.fromSide = el.startBinding.side;
