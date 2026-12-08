@@ -16,6 +16,7 @@ import { fillsField } from './fill.ts';
 import { withoutClosingRepeats } from './freeshape.ts';
 import { FREESHAPE_FORMS } from './freeshapeForm.ts';
 import { readGroupIds } from './groups.ts';
+import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
 
 export const FILE_TYPE = 'konai-draw';
@@ -151,17 +152,18 @@ function cleanElementBody(raw: unknown): DrawElement | null {
     // Its route, corners and turn; its arrowheads: an arrow ends with one unless it says none, a line has one
     // only where it says so.
     const route: LineRoute = isLineRoute(raw.route) ? raw.route : 'straight';
-    const startArrowhead: 'arrow' | null = raw.startArrowhead === 'arrow' ? 'arrow' : null;
+    const startArrowhead = isArrowhead(raw.startArrowhead) ? raw.startArrowhead : null;
     // In the order an element is made in (see createElement), so a file read and written again is the same.
     const ends = {
       startArrowhead,
+      ...(isArrowheadSize(raw.arrowheadSize) ? { arrowheadSize: raw.arrowheadSize } : {}),
       route,
       corners: readCorners(raw),
       bend: readBend(raw.bend),
       startBinding: cleanBinding(raw.startBinding), endBinding: cleanBinding(raw.endBinding),
     };
-    if (type === 'arrow') return { ...el, type, points, endArrowhead: raw.endArrowhead === null ? null : 'arrow', ...ends, ...readLineLabelFields(raw) };
-    return { ...el, type, points, endArrowhead: raw.endArrowhead === 'arrow' ? 'arrow' : null, ...ends, ...readLineLabelFields(raw) };
+    if (type === 'arrow') return { ...el, type, points, endArrowhead: raw.endArrowhead === null ? null : isArrowhead(raw.endArrowhead) ? raw.endArrowhead : 'arrow', ...ends, ...readLineLabelFields(raw) };
+    return { ...el, type, points, endArrowhead: isArrowhead(raw.endArrowhead) ? raw.endArrowhead : null, ...ends, ...readLineLabelFields(raw) };
   }
   if (type === 'text') {
     if (typeof raw.text !== 'string' || raw.text.trim() === '') return null;

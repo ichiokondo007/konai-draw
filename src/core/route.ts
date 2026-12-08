@@ -2,7 +2,8 @@
 // curve (an S). An elbow or a curve is worked out from its two ends — the box of the shape an end is bound to,
 // or the end's point — and, for an elbow, where along the way it turns (`bend`). Its points are always the
 // route as drawn, so clicks, boxes and exports use them as for any line. Pure, no DOM.
-import type { Box, LineCorners, LineRoute, LinearElement, Point, Side } from './types.ts';
+import { isArrowheadSize } from './arrowheads.ts';
+import type { ArrowheadSize, Box, LineCorners, LineRoute, LinearElement, Point, Side } from './types.ts';
 
 export const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
 
@@ -23,14 +24,17 @@ function cornersIn(r: Readonly<Record<string, unknown>>): LineCorners | null {
 /** A line's corners read from a file: unknown or missing ones are sharp. */
 export const readCorners = (raw: Readonly<Record<string, unknown>>): LineCorners => cornersIn(raw) ?? 'sharp';
 
-/** The next line's and arrow's route and corners; kept apart from the other next styles and saved. */
-export type LineStyle = Pick<LinearElement, 'route' | 'corners'>;
-export const DEFAULT_LINE_STYLE: Readonly<LineStyle> = Object.freeze({ route: 'straight', corners: 'sharp' });
+/** The next line's and arrow's route, corners and arrowhead size; kept apart from the other next styles and saved. */
+export type LineStyle = Pick<LinearElement, 'route' | 'corners'> & { arrowheadSize: ArrowheadSize };
+export const DEFAULT_LINE_STYLE: Readonly<LineStyle> = Object.freeze({ route: 'straight', corners: 'sharp', arrowheadSize: 'medium' });
 
 /** The next line style from saved or pasted fields: missing or unknown ones are the fallback's. */
 export function readLineStyle(raw: unknown, fallback: Readonly<LineStyle> = DEFAULT_LINE_STYLE): LineStyle {
   const r: Readonly<Record<string, unknown>> = raw && typeof raw === 'object' ? { ...raw } : {};
-  return { route: isLineRoute(r.route) ? r.route : fallback.route, corners: cornersIn(r) ?? fallback.corners };
+  return {
+    route: isLineRoute(r.route) ? r.route : fallback.route, corners: cornersIn(r) ?? fallback.corners,
+    arrowheadSize: isArrowheadSize(r.arrowheadSize) ? r.arrowheadSize : fallback.arrowheadSize,
+  };
 }
 
 /** A share of the way for an elbow's turn: within 0..1, else the default. */

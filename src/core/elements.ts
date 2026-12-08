@@ -36,8 +36,8 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   // corners (shown for straight and level-and-upright only).
   freeshape: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'roundCorners', 'labelSize', 'opacity'],
   // A line's look, its route and turns (round only for an elbow), and its two ends' arrowheads.
-  arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'labelSize', 'labelSide', 'opacity'],
-  line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'labelSize', 'labelSide', 'opacity'],
+  arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'arrowheadSize', 'labelSize', 'labelSide', 'opacity'],
+  line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'arrowheadSize', 'labelSize', 'labelSide', 'opacity'],
   freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
   // Its own colours and widths (see highlight.ts); always a smooth, solid band.
   highlight: ['strokeColor', 'strokeWidth', 'opacity'],
