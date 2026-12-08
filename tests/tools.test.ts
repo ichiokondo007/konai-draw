@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { TOOLS, SHAPE_TOOLS, isTool, isShapeTool, returnsToSelection, readToolLocked, readLastShape } from '../src/core/tools.ts';
 
 test('the toolbar picks the hand tool as well as the drawing tools', () => {
-  assert.deepEqual([...TOOLS], ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'brace', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser', 'fill']);
+  assert.deepEqual([...TOOLS], ['selection', 'hand', 'rectangle', 'diamond', 'ellipse', 'blockArrow', 'freeshape', 'brace', 'arrow', 'line', 'freedraw', 'highlight', 'text', 'note', 'blur', 'eraser', 'fill', 'effect']);
   for (const tool of TOOLS) assert.ok(isTool(tool), tool);
   for (const v of ['image', 'lock', '', undefined, null, 1]) assert.ok(!isTool(v), String(v));
 });

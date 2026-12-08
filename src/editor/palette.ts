@@ -2,6 +2,7 @@
 // click colours (one colour, or a container / card / badge / icon set). A click colours the selection, and the
 // next element, as the style panel does (see editor.applyStyles).
 import { STYLE_SECTIONS } from '../core/elements.ts';
+import { FILLABLE_EFFECTS } from '../core/effects.ts';
 import { PALETTE, PALETTE_MODES, paletteColor, paletteStyle } from '../core/palette.ts';
 import type { PaletteMode } from '../core/palette.ts';
 import type { ElementType } from '../core/types.ts';
@@ -85,7 +86,11 @@ export function installPalette(editor: Editor): void {
     const sections = (t: ElementType) => STYLE_SECTIONS[t] ?? [];
     // Pictures and blurs take no colour: nothing to do (not even the next shapes' style).
     if (!kinds.some((t) => sections(t).includes('strokeColor') || sections(t).includes('backgroundColor'))) return;
-    const hasBackground = kinds.some((t) => sections(t).includes('backgroundColor'));
+    // An effect without closed marks (a tick, focus lines) has no background to take: its colour goes to the line.
+    const sel = editor.selected();
+    const hasBackground = sel.length
+      ? sel.some((el) => sections(el.type).includes('backgroundColor') && (el.type !== 'effect' || FILLABLE_EFFECTS.has(el.kind)))
+      : state.tool === 'effect' ? FILLABLE_EFFECTS.has(state.currentEffectKind) : kinds.some((t) => sections(t).includes('backgroundColor'));
     editor.applyStyles(paletteStyle(state.paletteMode, hue, level, hasBackground));
   }
 

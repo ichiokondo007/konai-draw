@@ -5,6 +5,7 @@
 // every field is checked here; at the end every element made or changed must read back from a file unchanged.
 // Pure, no DOM: measuring is passed in.
 import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
+import { EFFECT_KINDS, EFFECT_SIZES, createEffect, isEffectKind } from './effects.ts';
 import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
 import type { BindableElement } from './bindings.ts';
@@ -186,6 +187,14 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
       : createElement(type, x, y, style, rng);
     return finishCreate({ ...base, width, height }, raw, ctx.measure);
   }
+  if (type === 'effect') {
+    if (!isEffectKind(raw.kind)) throw new OpError(`kind must be one of ${EFFECT_KINDS.join(', ')}`);
+    const base = createEffect(num(raw.x, 'x'), num(raw.y, 'y'), raw.kind, style, rng);
+    const size = EFFECT_SIZES[raw.kind];
+    const width = raw.width === undefined ? size.width : num(raw.width, 'width', 1);
+    const height = raw.height === undefined ? size.height : num(raw.height, 'height', 1);
+    return { ...base, width, height };
+  }
   if (type === 'text') {
     const el = { ...createElement('text', num(raw.x, 'x'), num(raw.y, 'y'), style, rng), text: text(raw.text, 'text'), fontFamily: ctx.font };
     const set: Record<string, unknown> = {};
@@ -222,7 +231,7 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
     files[got.fileId] = got.entry;
     return createImageElement(got.fileId, num(raw.x, 'x'), num(raw.y, 'y'), w, h, ctx.rng);
   }
-  throw new OpError(`type ${String(type)} cannot be made here (rectangle, diamond, ellipse, blockArrow, brace, text, note, line, arrow, image)`);
+  throw new OpError(`type ${String(type)} cannot be made here (rectangle, diamond, ellipse, blockArrow, brace, text, note, line, arrow, image, effect)`);
 }
 
 /** An icon's long side when no size is given. */
@@ -686,6 +695,7 @@ export interface SceneElement {
   text?: string;
   labels?: Partial<Record<string, string>>;
   label?: string;
+  kind?: string;
   groupIds?: string[];
   route?: string;
   startArrowhead?: string | null;
@@ -710,6 +720,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
       if (el.angle) out.angle = round(el.angle * 1000) / 1000;
       if (el.groupIds?.length) out.groupIds = [...el.groupIds];
       if (el.type === 'text' || el.type === 'note') out.text = el.text;
+      if (el.type === 'effect') out.kind = el.kind;
       if (canHoldLabels(el) && el.labels) out.labels = { ...el.labels };
       if (isLinear(el)) {
         if (el.label) out.label = el.label;

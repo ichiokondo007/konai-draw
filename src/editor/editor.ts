@@ -23,6 +23,8 @@ import type { BraceStyle } from '../core/brace.ts';
 import { DEFAULT_LINE_STYLE, bendHandle } from '../core/route.ts';
 import type { LineStyle } from '../core/route.ts';
 import type { PaletteMode } from '../core/palette.ts';
+import type { WindowPositions } from '../core/windows.ts';
+import { DEFAULT_EFFECT } from '../core/effects.ts';
 import { DEFAULT_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import type { LabelSlot } from '../core/labels.ts';
 import { applyOps } from '../core/ops.ts';
@@ -48,7 +50,7 @@ import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type {
-  AppState, BlockArrowElement, Box, DrawElement, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View,
+  AppState, BlockArrowElement, Box, DrawElement, EffectKind, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View,
 } from '../core/types.ts';
 
 /** Screen pixels a straight line's section must be for a faint dot (add a turn) on its middle. */
@@ -165,6 +167,11 @@ export interface EditorState {
   paletteMode: PaletteMode;
   /** The colour picker's recent colours, newest first (see core/color.ts). Saved in the preferences. */
   recentColors: string[];
+  /** The 効果線 window is open; the kind the effect tool places. Saved in the preferences. */
+  effectsOpen: boolean;
+  currentEffectKind: EffectKind;
+  /** Where the floating windows were moved to (none: their usual place). Saved in the preferences. */
+  windowPositions: WindowPositions;
   filePath: string | null;
   dirty: boolean;
   /** Counts the recorded changes, undo, redo and opened drawings: an agent says which it worked from (see applyOps). */
@@ -315,6 +322,10 @@ export interface Editor {
   showLibrary(): void;
   /** palette.ts: show the colour palette open or closed as state.paletteOpen says (at start-up). */
   showPalette(): void;
+  /** effects.ts: show the 効果線 window open or closed, its kind pressed, as the state says. */
+  showEffects(): void;
+  /** floating.ts: put the floating windows where state.windowPositions says, kept in sight. */
+  placeWindows(): void;
   /**
    * fill.ts: a click with the fill tool at the pointer of `e`: recolours the fill under it (Shift: takes it away),
    * or fills the region round it, or says why it cannot. One undo step.
@@ -383,6 +394,9 @@ export function createEditor(): Editor {
     paletteMode: 'single',
     libraryCardSize: DEFAULT_CARD_SIZE,
     recentColors: [],
+    effectsOpen: false,
+    currentEffectKind: DEFAULT_EFFECT,
+    windowPositions: {},
     filePath: null,
     dirty: false,
     revision: 0,
@@ -632,6 +646,7 @@ export function createEditor(): Editor {
     lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
     paletteOpen: state.paletteOpen, paletteMode: state.paletteMode,
     recentColors: state.recentColors,
+    effectsOpen: state.effectsOpen, currentEffectKind: state.currentEffectKind, windowPositions: state.windowPositions,
     layoutGap: state.layoutGap, layoutDirection: state.layoutDirection,
   });
 
@@ -680,6 +695,8 @@ export function createEditor(): Editor {
     importImages: notInstalled('importImages'),
     showLibrary: notInstalled('showLibrary'),
     showPalette: notInstalled('showPalette'),
+    showEffects: notInstalled('showEffects'),
+    placeWindows: notInstalled('placeWindows'),
     fillClick: notInstalled('fillClick'),
   };
   return editor;

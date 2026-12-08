@@ -12,6 +12,8 @@ import { readFreeshapeStyle } from './core/freeshapeForm.ts';
 import { readBraceStyle } from './core/brace.ts';
 import { readLineStyle } from './core/route.ts';
 import { readPalettePrefs } from './core/palette.ts';
+import { readEffectPrefs } from './core/effects.ts';
+import { readWindowPositions } from './core/windows.ts';
 import { readLayoutPrefs } from './core/layout.ts';
 import { describeScene } from './core/ops.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
@@ -114,6 +116,8 @@ async function start() {
     ({ libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize } = readLibraryPrefs(prefs));
     ({ paletteOpen: state.paletteOpen, paletteMode: state.paletteMode } = readPalettePrefs(prefs));
     state.recentColors = readRecentColors(prefs);
+    ({ effectsOpen: state.effectsOpen, currentEffectKind: state.currentEffectKind } = readEffectPrefs(prefs));
+    state.windowPositions = readWindowPositions(prefs);
     ({ layoutGap: state.layoutGap, layoutDirection: state.layoutDirection } = readLayoutPrefs(prefs));
     const saved = await api.loadAutosave();
     const result = saved ? parse(saved) : null;
@@ -125,6 +129,8 @@ async function start() {
   }
   editor.showLibrary();
   editor.showPalette();
+  editor.showEffects();
+  editor.placeWindows();
   editor.resizeCanvas();
   editor.updateTitle();
   editor.updateUi();

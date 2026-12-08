@@ -16,6 +16,7 @@ import { createHighlight, highlightIsClick } from '../core/highlight.ts';
 import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrowHandle, pickBlockArrowHandle } from '../core/blockArrow.ts';
 import type { BlockArrowHandle } from '../core/blockArrow.ts';
 import { createBrace } from '../core/brace.ts';
+import { createEffect, effectFromDrag, placedEffect } from '../core/effects.ts';
 import { bendAt, bendHandle } from '../core/route.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
@@ -252,6 +253,10 @@ export function installPointer(editor: Editor): void {
       // Sized by the drag as a rectangle is; it faces the next brace's way.
       const el = createBrace(x, y, state.currentStyle, state.currentBraceStyle);
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
+    } else if (state.tool === 'effect') {
+      // Sized by the drag as a rectangle is (Shift: in its kind's proportions); a click places its usual size.
+      const el = createEffect(x, y, state.currentEffectKind, state.currentStyle);
+      editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
     } else if (state.tool === 'eraser') {
       const erasing: EraseAction = { mode: 'erase', erased: false };
       editor.action = erasing;
@@ -305,6 +310,7 @@ export function installPointer(editor: Editor): void {
           action.straight = e.shiftKey;
         }
         else if (action.el.type === 'blockArrow') action.el = blockArrowFromDrag(action.el, action.startX, action.startY, x, y, state.view.zoom);
+        else if (action.el.type === 'effect') action.el = effectFromDrag(action.el, action.startX, action.startY, x, y, e.shiftKey);
         else action.el = sizeFromDrag(action.el, action.startX, action.startY, x, y);
         // Both ends never connect to the same shape.
         if (isLinear(action.el)) action.candidate = bindTargetAt(x, y, action.start, e.altKey);
@@ -442,6 +448,16 @@ export function installPointer(editor: Editor): void {
             canvas.style.cursor = 'default';
             editor.select([end.el.id]);
           }
+          editor.commit();
+        } else if (done.el.type === 'effect') {
+          // A click places the usual size centred on it; a drag, the box dragged.
+          const made = drawnIsClick(done.el) ? placedEffect(done.el, done.startX, done.startY) : done.el;
+          editor.setElements([...state.elements, made]);
+          if (returnsToSelection('effect', state.toolLocked)) {
+            state.tool = 'selection';
+            canvas.style.cursor = 'default';
+          }
+          editor.select([made.id]);
           editor.commit();
         } else {
           // Alt held when letting go: the new line connects to nothing. Shift held then (or last seen, with no
