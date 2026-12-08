@@ -115,6 +115,8 @@ flowchart LR
 | UI | `src/editor/contextMenu.ts` | `out/app.js` に含む | 右クリックメニューの項目と配線（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/editor/keyboard.ts` | `out/app.js` に含む | キー操作（ショートカット、ツールのキー、スペースでのパン、矢印キー） |
 | UI | `src/editor/tooltips.ts` | `out/app.js` に含む | ページ内のツールチップ |
+| UI | `src/editor/effects.ts` | `out/app.js` に含む | 効果線の窓（10 個のボタン、絵は `effectParts` から作る SVG）。押すと効果線の道具、「…」メニュー・K・× で開閉 |
+| UI | `src/editor/floating.ts` | `out/app.js` に含む | 浮いた窓を帯のドラッグで動かす・ダブルクリックで元へ・ウィンドウの大きさが変わったら収め直す。位置は `windowPositions` に保存 |
 | UI | `src/editor/palette.ts` | `out/app.js` に含む | カラーパレット（スタイルパネルの右隣の Infographic Pastel、付け方の行、8 行 × 5 マス、開閉ボタン）。マスを押すと `paletteStyle` の結果を `editor.applyStyles` で付ける |
 | UI | `src/editor/library.ts` | `out/app.js` に含む | 素材ライブラリのドロワー（フォルダ変更・更新・パンくず・検索・タグ・大きさ・件数・カード・遅延読み込みのサムネイル）、クリック・ドラッグでの配置、「説明とタグを編集…」、`Ctrl+L` と「素材」ボタン、開いている間のツールバーの寄せ |
 | UI | `src/editor/colorPicker.ts` | `out/app.js` に含む | 色の画面（今の色のボタンから開く。15色・濃淡・16進コード・最近使った色）とスポイト（画面の飾り無しで描き直した色を拾う）。色の適用は `editor.applyStyle`（`panel.ts` が登録）を通す |
@@ -151,6 +153,8 @@ flowchart LR
 | コア | `src/core/fill.ts` | `out/app.js` に含む | 塗りつぶし（塗り広げ `floodRegion`、輪郭 `traceRings`、比率への変換と戻し `toRatio`／`fromRatio`／`fillRatios`、持ち主の選び方 `chooseOwner`、点の下の塗り `fillAt`、塗りの追加・塗り直し・削除、塗りを含む箱 `drawnBounds`、見えている持ち主 `ownersInView`、ファイルの検査 `readFills`、5色と許容差、次のスタイルの検査 `readFillToolStyle`） |
 | コア | `src/core/blockArrow.ts` | `out/app.js` に含む | ブロック矢印（作成、輪郭の頂点、ドラッグからの箱と角度、クリック判定、黄色い操作点の位置とドラッグからの比率、読み込みと次の向きの検査） |
 | コア | `src/core/freeshape.ts` | `out/app.js` に含む | 自由図形（離したときの判定：クリック・閉じない・閉じた図形、始点と同じ終点を外す、描いている間のペンの線としての見せ方、Shift のまっすぐな辺 `stepFreeshape`、囲んだ要素の下に入れる `placeEnclosure`） |
+| コア | `src/core/effects.ts` | `out/app.js` に含む | 効果線 10 種（`EFFECT_KINDS`、背景を持てる `FILLABLE_EFFECTS`、既定の大きさ `EFFECT_SIZES`）。種類ごとの印を箱に合わせたコマンド列 `effectParts`、SVG パス `partPath`、クリック用の折れ線 `partOutline`・当たり判定 `hitsEffect`、置き方 `placedEffect`・`effectFromDrag`、設定の検査 `readEffectPrefs` |
+| コア | `src/core/windows.ts` | `out/app.js` に含む | 浮いた窓（カラーパレット・効果線）の位置：見える所に収める `clampWindow`、設定の検査 `readWindowPositions` |
 | コア | `src/core/palette.ts` | `out/app.js` に含む | カラーパレットのデータ（Infographic Pastel 8 色 × 5 段階）、付け方（1色・外枠・カード・バッジ・アイコン）と押したマスから付けるスタイル `paletteStyle`、設定の検査 `readPalettePrefs` |
 | コア | `src/core/labels.ts` | `out/app.js` に含む | 図形の中の文字（9 か所）と線のラベル：押した点の位置 `labelPosAt`、並べ方 `shapeLabelLayout`・`lineLabelLayout`、色 `labelColor`、読み書き `labelOf`・`withLabel`、ファイルの検査 `readLabelFields`・`readLineLabelFields` |
 | コア | `src/core/route.ts` | `out/app.js` に含む | 直線・矢印のルート（直交・曲線の点を両端から作る `routePoints`、丸い角と曲線の SVG パス `linePath`、曲がる位置の操作点 `bendHandle`・`bendAt`、直線に戻す `withRoute`、次のルートの検査 `readLineStyle`） |
@@ -543,6 +547,18 @@ sequenceDiagram
 - 整列：全体の箱の左・中央・右／上・中央・下に合わせる移動量。均等：開始座標の順に並べ、先頭の始まりと末尾の終わりを保って余白を等しく（3つ以上、余白が負なら null）。固定間隔：先頭を保って `次の始まり = 今の終わり + 間隔`。大きさ・角度は変えない。
 - 窓口：`align {ids, to, within?}`・`distribute {ids, direction, within?}`・`space {ids, direction, gap(0〜1000), within?}`。動いた要素につながった線は最後の `updateBoundArrows` でついてくる。変化が無ければ記録しない。
 - 画面：対象が2つ以上でスタイルパネルに「配置」。均等は3つ以上で押せる。間隔の値と向きは設定（`layoutGap`・`layoutDirection`）に保存。余白不足・不正な間隔はトースト。
+
+### 5.17 効果線と浮いた窓
+
+設計：`docs/superpowers/specs/2026-12-08-effects-design.md`。
+
+- データ：`effect` 要素は箱（`x`・`y`・`width`・`height`）と `kind`。印は `effectParts` が箱の割合から作るコマンド列（M・L・Q・C、閉じた印・開いた印、線の色で塗る `ink`）。くるっと矢印の矢じりは箱の短い辺から決め、伸ばしても歪まない。
+- 描画：印ごとに rough.js の `path`。閉じた印は種類が背景を持てるときだけ背景色で塗り、開いた印は塗らない。!! の点は線の色のベタで、粗さを 0.4 までに抑える。
+- 当たり判定：回転を戻した点で、印の線の近く（許容値＋線の太さの半分）か閉じた印の中。集中線の中の空いた所は当たらない。線・矢印はつながらない（`isBindable` に入れない）。
+- 置く：道具 `effect` と `state.currentEffectKind`。押す〜離すは `draw` 操作で `effectFromDrag`（Shift で既定の縦横比）。クリック（小さすぎるドラッグ）は `placedEffect` で既定の大きさを中心に置く。置いたら選択に戻る（鍵が無ければ）。
+- パネル：図形の行。効果線だけのとき、背景を持てる種類が無ければ背景・塗り方を隠す。カラーパレットも、背景を持てない効果線には色を線に付ける。
+- 窓：`.floating` の `aside` の `.float-bar` をつかむと `floating.ts` が `left`・`top` を動かし、離したときに `clampWindow`（入りきるなら全体、入らないなら帯の 40px と高さが見える）で収めて `windowPositions` に保存。ダブルクリックで消して CSS の既定位置へ。トーストは `pointer-events: none`（帯の上に出ても邪魔しない）。
+- 窓口：`create {type:'effect', kind, x, y, width?, height?}`（大きさを省けば既定）、`describe` は `kind` を返す。
 
 ## 6. セキュリティ
 

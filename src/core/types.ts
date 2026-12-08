@@ -12,7 +12,7 @@ export type LinearType = 'line' | 'arrow';
 export type Arrowhead = 'arrow' | 'triangle';
 /** An arrowhead's size (see ARROWHEAD_SIZES). */
 export type ArrowheadSize = 'small' | 'medium' | 'large';
-export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur';
+export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur' | 'effect';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid';
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
@@ -249,7 +249,19 @@ export interface BlurElement extends ElementBase {
   strength: BlurStrength;
 }
 
-export type DrawElement = ShapeElement | BlockArrowElement | BraceElement | FreeshapeElement | LinearElement | FreedrawElement | HighlightElement | TextElement | ImageElement | NoteElement | BlurElement;
+/** An effect's kind (see effects.ts). */
+export type EffectKind = 'exclaim' | 'sparkle' | 'burst' | 'accent' | 'bars' | 'heart' | 'check' | 'swoosh' | 'scribble' | 'puff';
+
+/**
+ * An effect (効果線): one of ten hand-drawn marks stretched to fill its box (see effects.ts). Its closed marks
+ * take the background colour; lines never connect to it, and it holds no text.
+ */
+export interface EffectElement extends ElementBase {
+  type: 'effect';
+  kind: EffectKind;
+}
+
+export type DrawElement = ShapeElement | BlockArrowElement | BraceElement | FreeshapeElement | LinearElement | FreedrawElement | HighlightElement | TextElement | ImageElement | NoteElement | BlurElement | EffectElement;
 /** Elements drawn from a list of points. */
 export type PointsElement = LinearElement | FreedrawElement | FreeshapeElement | HighlightElement;
 

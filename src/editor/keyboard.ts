@@ -93,6 +93,8 @@ export function installKeyboard(editor: Editor): void {
       editor.nudge(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
     } else if (key === 'q' && !e.repeat) {
       editor.toggleToolLock();
+    } else if (key === 'k' && !e.repeat) {
+      editor.toggleEffects();
     } else if (TOOL_KEYS[key] && !e.repeat) {
       editor.setTool(TOOL_KEYS[key]);
     }

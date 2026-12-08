@@ -21,7 +21,10 @@ themselves to their labels (rectangle 160×80 at least).
 Operations:
 - create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, ...}}
   types: rectangle, ellipse, diamond, blockArrow, brace, text {text, fontSize?}, note {text}, line/arrow {points:[[x,y],...]},
-  image {icon, x, y} (icon id from list_icons).
+  image {icon, x, y} (icon id from list_icons),
+  effect {kind, x, y, width?, height?}: a hand-drawn mark to point at something — exclaim (!! speech bubble), sparkle,
+  burst (focus lines round a box: give it the box's size plus a margin), accent (three little strokes), bars (three
+  bars), heart, check, swoosh (curling arrow), scribble (ring scribbled round a thing), puff. Usual sizes 56–200 px.
   labels (shapes): {center|top|bottom|left|right|topLeft|topRight|bottomLeft|bottomRight: "text"}; "\\n" breaks lines.
   A frame round other elements: {type:"rectangle", contains:[ids or refs], labels:{topLeft:"APP"}} (no x/y/size;
   dashed light gray by default; sent to the back).

@@ -49,10 +49,14 @@
 </div>
 </div>
 
-<aside id="palette" class="island" aria-label="カラーパレット" hidden>
-  <h3>Infographic Pastel</h3>
+<aside id="palette" class="island floating" aria-label="カラーパレット" hidden>
+  <div class="float-bar" data-tip="ドラッグで移動・ダブルクリックで元の位置"><h3>Infographic Pastel</h3><button type="button" class="float-close" aria-label="カラーパレットを閉じる">×</button></div>
   <div id="palette-modes" class="palette-modes" role="group" aria-label="付け方"></div>
   <div id="palette-grid"></div>
+</aside>
+<aside id="effects" class="island floating" aria-label="効果線" hidden>
+  <div class="float-bar" data-tip="ドラッグで移動・ダブルクリックで元の位置"><h3>効果線</h3><button type="button" class="float-close" aria-label="効果線を閉じる">×</button></div>
+  <div id="effects-grid" role="group" aria-label="効果線を選ぶ"></div>
 </aside>
 
 <aside id="style-panel" class="island" aria-label="スタイル" hidden>

@@ -12,6 +12,7 @@ import { formToast, isFreeshapeForm, readFreeshapeStyle } from '../core/freeshap
 import { readBraceStyle } from '../core/brace.ts';
 import { readLineStyle } from '../core/route.ts';
 import { isArrowhead } from '../core/arrowheads.ts';
+import { FILLABLE_EFFECTS } from '../core/effects.ts';
 import { HIGHLIGHT_COLORS, readHighlightStyle } from '../core/highlight.ts';
 import { FILL_COLORS, readFillToolStyle } from '../core/fill.ts';
 import { isShapeTool } from '../core/tools.ts';
@@ -202,6 +203,14 @@ export function installPanel(editor: Editor): void {
     if (!context) return;
     const shown = palette();
     const visible = new Set<string | undefined>(shown === 'fill' ? FILL_SECTIONS : context.types.flatMap((t) => STYLE_SECTIONS[t] ?? []));
+    // Effects take a background only when they have closed marks (a heart, not a tick).
+    if (context.types.length && context.types.every((t) => t === 'effect')) {
+      const chosen = editor.selected();
+      const fillable = chosen.length
+        ? chosen.some((el) => el.type === 'effect' && FILLABLE_EFFECTS.has(el.kind))
+        : FILLABLE_EFFECTS.has(state.currentEffectKind);
+      if (!fillable) { visible.delete('backgroundColor'); visible.delete('fillStyle'); }
+    }
     // The fill pattern only matters when there is a background colour.
     if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
     // A label's size, place and font: only for a selection with text in it.

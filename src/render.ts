@@ -3,11 +3,12 @@ import { freeshapePath } from './core/freeshapeForm.ts';
 import { centerOf, normalizeAngle } from './core/rotate.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
-import type { BlockArrowElement, Box, BraceElement, DrawElement, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, Point, ShapeElement, View } from './core/types.ts';
+import type { BlockArrowElement, Box, BraceElement, EffectElement, DrawElement, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, Point, ShapeElement, View } from './core/types.ts';
 import { canHoldFills, fromRatio } from './core/fill.ts';
 import type { FillOwner } from './core/fill.ts';
 import { blockArrowPoints } from './core/blockArrow.ts';
 import { bracePath } from './core/brace.ts';
+import { FILLABLE_EFFECTS, effectParts, partPath } from './core/effects.ts';
 import { linePath } from './core/route.ts';
 import { arrowheadPoints } from './core/arrowheads.ts';
 import { canHoldLabels } from './core/labels.ts';
@@ -91,7 +92,7 @@ function probeOptions(el: DrawElement): Options {
 const PROBE_EDGE = '#1e1e1e';
 
 
-function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | BraceElement | LinearElement, outlineOnly = false): Drawable[] {
+function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | BraceElement | LinearElement | EffectElement, outlineOnly = false): Drawable[] {
   const g = rc.generator;
   // The fill tool's picture: outlines only, and solid, so a dashed or dotted outline still closes its inside.
   const o = outlineOnly ? probeOptions(el) : roughOptions(el);
@@ -108,6 +109,16 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | 
       const pts = blockArrowPoints(el);
       return pts.length >= 3 ? [g.polygon(pts, o)] : [];
     }
+    case 'effect':
+      // Each mark: closed ones take the background (if the kind has one), open ones none; the !! dots are
+      // filled with the line's colour.
+      return effectParts(el).map((part) => {
+        // The dots are small: drawn with little wobble, or they turn to scribbles.
+        const ink = outlineOnly ? PROBE_EDGE : el.strokeColor === 'transparent' ? undefined : el.strokeColor;
+        const fill = part.ink ? { fill: ink, fillStyle: 'solid', strokeLineDash: undefined, roughness: Math.min(el.roughness, 0.4) }
+          : part.closed && FILLABLE_EFFECTS.has(el.kind) ? {} : { fill: undefined };
+        return g.path(partPath(part), { ...o, ...fill });
+      });
     case 'brace':
       // A line only: never a background.
       return [g.path(bracePath(el), { ...o, fill: undefined })];

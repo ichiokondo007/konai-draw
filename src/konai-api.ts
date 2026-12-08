@@ -1,5 +1,6 @@
 // What the preload script gives the page as `window.konai`. Types only, no code; shared by the page and the preload.
-import type { ElementStyle, FileEntry } from './core/types.ts';
+import type { EffectKind, ElementStyle, FileEntry } from './core/types.ts';
+import type { WindowPositions } from './core/windows.ts';
 import type { NoteStyle } from './core/wrap.ts';
 import type { BlurStyle } from './core/blur.ts';
 import type { BlockArrowStyle } from './core/blockArrow.ts';
@@ -72,6 +73,11 @@ export interface SavedPrefs {
   libraryCardSize: number;
   /** The colour picker's recent colours (see EditorState.recentColors). */
   recentColors: string[];
+  /** The 効果線 window is open, and the kind the effect tool places (see EditorState.effectsOpen). */
+  effectsOpen: boolean;
+  currentEffectKind: EffectKind;
+  /** Where the floating windows were moved to (see EditorState.windowPositions). */
+  windowPositions: WindowPositions;
   /** The 配置 section's fixed spacing: its gap (px) and direction. */
   layoutGap: number;
   layoutDirection: 'horizontal' | 'vertical';

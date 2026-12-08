@@ -19,7 +19,7 @@ export const DEFAULT_STYLE: Readonly<ElementStyle> = Object.freeze({
 export const SHAPE_TYPES: readonly ShapeType[] = ['rectangle', 'diamond', 'ellipse'];
 export const LINEAR_TYPES: readonly LinearType[] = ['line', 'arrow'];
 /** Every element type, once. */
-export const ELEMENT_TYPES = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'brace', 'freeshape', 'line', 'arrow', 'freedraw', 'highlight', 'text', 'image', 'note', 'blur'] as const satisfies readonly ElementType[];
+export const ELEMENT_TYPES = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'brace', 'freeshape', 'line', 'arrow', 'freedraw', 'highlight', 'text', 'image', 'note', 'blur', 'effect'] as const satisfies readonly ElementType[];
 // Does not compile when ElementType gains a type that ELEMENT_TYPES lacks.
 const everyTypeListed: [Exclude<ElementType, (typeof ELEMENT_TYPES)[number]>] extends [never] ? true : never = true;
 void everyTypeListed;
@@ -32,6 +32,8 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   blockArrow: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'double', 'labelSize', 'opacity'],
   // A line's rows, and where its point faces.
   brace: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'direction', 'opacity'],
+  // A shape's rows without corners (the background only for kinds with closed marks; see panel.ts).
+  effect: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   // A rectangle's rows without its corners; its form (by hand, straight, level and upright, ellipse) and its own
   // corners (shown for straight and level-and-upright only).
   freeshape: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'roundCorners', 'labelSize', 'opacity'],
@@ -110,9 +112,9 @@ export function createElement(type: 'freeshape', x: number, y: number, style?: P
 export function createElement(type: 'text', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): TextElement;
 /** A smooth, medium blur; always opaque, whatever `style` says. */
 export function createElement(type: 'blur', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): BlurElement;
-export function createElement(type: Exclude<ElementType, 'image' | 'note' | 'blockArrow' | 'brace' | 'highlight'>, x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): DrawElement;
+export function createElement(type: Exclude<ElementType, 'image' | 'note' | 'blockArrow' | 'brace' | 'highlight' | 'effect'>, x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): DrawElement;
 export function createElement(
-  type: Exclude<ElementType, 'image' | 'note' | 'blockArrow' | 'brace' | 'highlight'>, x: number, y: number, style: Partial<ElementStyle> = {}, rng: Rng = Math.random,
+  type: Exclude<ElementType, 'image' | 'note' | 'blockArrow' | 'brace' | 'highlight' | 'effect'>, x: number, y: number, style: Partial<ElementStyle> = {}, rng: Rng = Math.random,
 ): DrawElement {
   const el = newElement(type, x, y, style, rng);
   if (type === 'freedraw') return { ...el, type, points: [[0, 0]] };
