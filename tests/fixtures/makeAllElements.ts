@@ -12,8 +12,9 @@ import { createNote } from '../../src/core/wrap.ts';
 import { createBlur } from '../../src/core/blur.ts';
 import { createBlockArrow } from '../../src/core/blockArrow.ts';
 import { createBrace } from '../../src/core/brace.ts';
+import { createEffect } from '../../src/core/effects.ts';
 import { createHighlight } from '../../src/core/highlight.ts';
-import type { AppState, BlockArrowElement, BlurElement, BraceElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import type { AppState, BlockArrowElement, BlurElement, BraceElement, EffectElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -73,6 +74,8 @@ export interface FullElements {
   freeshape: Full<FreeshapeElement>;
   /** A see-through outline round the first text and highlight, dashed. */
   freeshapeClear: Full<FreeshapeElement>;
+  /** A filled heart, turned a little, not the default line. */
+  effect: Full<EffectElement>;
 }
 
 /** createElement draws ids and seeds from this; every element then gets a fixed id and seed anyway. */
@@ -212,6 +215,10 @@ export function fullElements(): FullElements {
       id: 'freeshape-2', seed: 120, width: 120, height: 70, points: [[0, 0], [120, 0], [120, 70], [0, 70]], form: 'orthogonal',
       handPoints: [[0, 0], [120, 4], [116, 70], [4, 66]], fills: [],
       ...SHAPE_LABELS,
+    },
+    effect: {
+      ...createEffect(520, 520, 'heart', { strokeColor: '#c2255c', backgroundColor: '#ffc9c9', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: false, opacity: 90 }, noRandom),
+      id: 'effect-1', seed: 123, width: 64, height: 58, angle: -0.2,
     },
   };
 }

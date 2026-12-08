@@ -925,6 +925,25 @@
       },
       "labelSize": 20,
       "labelFont": "konai-font"
+    },
+    {
+      "id": "effect-1",
+      "type": "effect",
+      "x": 520,
+      "y": 520,
+      "width": 64,
+      "height": 58,
+      "angle": -0.2,
+      "seed": 123,
+      "strokeColor": "#c2255c",
+      "backgroundColor": "#ffc9c9",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": false,
+      "opacity": 90,
+      "kind": "heart"
     }
   ],
   "appState": {
