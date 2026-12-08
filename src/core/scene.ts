@@ -156,11 +156,12 @@ function cleanElementBody(raw: unknown): DrawElement | null {
     // In the order an element is made in (see createElement), so a file read and written again is the same.
     const ends = {
       startArrowhead,
-      ...(isArrowheadSize(raw.arrowheadSize) ? { arrowheadSize: raw.arrowheadSize } : {}),
       route,
       corners: readCorners(raw),
       bend: readBend(raw.bend),
       startBinding: cleanBinding(raw.startBinding), endBinding: cleanBinding(raw.endBinding),
+      // Added after the rest when a size is picked (a new line takes the next line style last).
+      ...(isArrowheadSize(raw.arrowheadSize) ? { arrowheadSize: raw.arrowheadSize } : {}),
     };
     if (type === 'arrow') return { ...el, type, points, endArrowhead: raw.endArrowhead === null ? null : isArrowhead(raw.endArrowhead) ? raw.endArrowhead : 'arrow', ...ends, ...readLineLabelFields(raw) };
     return { ...el, type, points, endArrowhead: isArrowhead(raw.endArrowhead) ? raw.endArrowhead : null, ...ends, ...readLineLabelFields(raw) };
