@@ -100,12 +100,15 @@ export function installPalette(editor: Editor): void {
     for (const b of modes.querySelectorAll<HTMLButtonElement>('button')) b.setAttribute('aria-pressed', String(b.dataset.mode === state.paletteMode));
   }
 
-  button.addEventListener('click', () => {
-    state.paletteOpen = !state.paletteOpen;
+  function toggle(open: boolean) {
+    state.paletteOpen = open;
     editor.savePrefs();
     show();
+    editor.placeWindows();
     canvas.focus();
-  });
+  }
+  button.addEventListener('click', () => toggle(!state.paletteOpen));
+  panel.querySelector('.float-close')?.addEventListener('click', () => toggle(false));
 
   editor.showPalette = show;
 }

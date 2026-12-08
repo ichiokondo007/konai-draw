@@ -176,7 +176,7 @@ module.exports = async (ctx) => {
     const moreOpen = () => js(`!document.getElementById('more-menu').hidden`);
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
-    check('the … button opens its menu with three items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill');
+    check('the … button opens its menu with four items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,effects');
     check('the later item is grey with a tooltip, 塗りつぶし is not', await js(`(() => { const b = document.querySelector('#more-menu [data-item=toShapes]'), f = document.querySelector('#more-menu [data-item=fill]'); return b.getAttribute('aria-disabled') === 'true' && b.dataset.tip === '次のフェーズで追加します' && f.getAttribute('aria-disabled') !== 'true'; })()`));
     const snapshot = JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]);
     await clickAt(...(await centreOf('#more-menu [data-item=toShapes]')));
@@ -187,6 +187,11 @@ module.exports = async (ctx) => {
     await clickAt(...(await centreOf('#more-menu [data-item=fill]')));
     check('the … menu\'s 塗りつぶし picks the fill tool and closes', await js(`window.__konaiDebug.state.tool`) === 'fill' && !(await moreOpen()));
     await key('Escape');
+    await clickAt(...moreAt);
+    await clickAt(...(await centreOf('#more-menu [data-item=effects]')));
+    check('the … menu\'s 効果線を開く opens the 効果線 window; K closes it', await js(`!document.getElementById('effects').hidden`) && !(await moreOpen()));
+    await key('k'); await sleep(100);
+    check('K closes the 効果線 window', await js(`document.getElementById('effects').hidden`));
     stub.nextOpen = { canceled: false, filePaths: [iconPath] };
     const nMore = (await els()).length;
     await clickAt(...moreAt);
@@ -3649,6 +3654,61 @@ module.exports = async (ctx) => {
     const prefs = JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8'));
     check('layout: the gap and its direction are remembered', prefs.layoutGap === 20 && prefs.layoutDirection === 'vertical', JSON.stringify([prefs.layoutGap, prefs.layoutDirection]));
     await key('Escape');
+  }
+
+  // ---- 効果線: the window, placing by click and drag, the background row, undo; moving the windows ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    await js(`document.getElementById('canvas').focus()`);
+    const rowsNow = () => js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
+    await key('k'); await sleep(150);
+    const opened = await js(`(() => { const w = document.getElementById('effects'); return [!w.hidden, w.querySelectorAll('#effects-grid button svg path').length > 10, document.querySelectorAll('#effects-grid button').length]; })()`);
+    check('effects: K opens the window with ten pictured buttons, saved open', opened[0] && opened[1] && opened[2] === 10 && prefsFile().effectsOpen === true, JSON.stringify(opened));
+    await click('#effects-grid [data-effect="heart"]'); await sleep(100);
+    check('effects: ハート is pressed and is the tool', await js(`window.__konaiDebug.state.tool === 'effect' && window.__konaiDebug.state.currentEffectKind === 'heart' && document.querySelector('[data-effect="heart"]').getAttribute('aria-pressed') === 'true'`) && prefsFile().currentEffectKind === 'heart');
+    check('effects: the panel offers a background for a heart', (await rowsNow()).includes('backgroundColor'), await rowsNow());
+    const count = (await els()).length;
+    await clickAt(700, 400);
+    const H = (await els()).at(-1);
+    check('effects: a click places a heart of the usual size centred there, selected, the tool back to selection', (await els()).length === count + 1 && H.type === 'effect' && H.kind === 'heart' && H.width === 64 && H.height === 58 && H.x === 700 - 32 && H.y === 400 - 29
+      && await js(`window.__konaiDebug.state.tool === 'selection' && [...window.__konaiDebug.state.selectedIds].join() === ${JSON.stringify(H.id)}`), JSON.stringify([H.x, H.y, H.width, H.height]));
+    await click('#effects-grid [data-effect="check"]'); await sleep(100);
+    check('effects: no background for a tick', !(await rowsNow()).includes('backgroundColor'), await rowsNow());
+    await drag([[800, 300], [850, 330], [900, 360]]);
+    const C = (await els()).at(-1);
+    check('effects: a drag places one the size dragged', C.type === 'effect' && C.kind === 'check' && C.width === 100 && C.height === 60 && C.x === 800, JSON.stringify([C.x, C.width, C.height]));
+    await sel(H.id, C.id); await sleep(100);
+    check('effects: a heart with a tick shows the background row', (await rowsNow()).includes('backgroundColor'));
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(200);
+    check('effects: undo takes the last one away in one step', (await els()).length === count + 1 && !(await els()).some((e) => e.id === C.id));
+    // Moving the window by its bar; it stays in the page; double click puts it back.
+    const at = () => js(`(() => { const r = document.getElementById('effects').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })()`);
+    const start = await at();
+    const bar = await js(`(() => { const r = document.querySelector('#effects .float-bar h3').getBoundingClientRect(); return [Math.round(r.left + 10), Math.round(r.top + r.height / 2)]; })()`);
+    await drag([bar, [bar[0] + 60, bar[1] + 40], [bar[0] + 120, bar[1] + 200]]);
+    const moved = await at();
+    check('effects: dragging the bar moves the window, and its place is saved', moved[0] === start[0] + 120 && moved[1] === start[1] + 200 && prefsFile().windowPositions?.effects?.x === moved[0], JSON.stringify([start, moved, prefsFile().windowPositions, bar, await js(`(() => { const e = document.elementFromPoint(${bar[0]}, ${bar[1]}); return e ? e.tagName + '#' + e.id + '.' + e.className : 'none'; })()`)]));
+    const far = await js(`(() => { const r = document.querySelector('#effects .float-bar h3').getBoundingClientRect(); return [Math.round(r.left + 10), Math.round(r.top + r.height / 2)]; })()`);
+    await drag([far, [far[0] + 3000, far[1] + 3000], [far[0] + 5000, far[1] + 5000]]);
+    const kept = await js(`(() => { const r = document.getElementById('effects').getBoundingClientRect(); return r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 && r.left >= 0; })()`);
+    check('effects: dragged far out, the window stays in the page', kept);
+    const bar2 = await js(`(() => { const r = document.querySelector('#effects .float-bar h3').getBoundingClientRect(); return [Math.round(r.left + 10), Math.round(r.top + r.height / 2)]; })()`);
+    await js(`document.querySelector('#effects .float-bar h3').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`); await sleep(100);
+    check('effects: a double click on the bar puts it back in its usual place', JSON.stringify(await at()) === JSON.stringify(start) && !prefsFile().windowPositions?.effects, JSON.stringify([bar2, await at(), start]));
+    // The palette moves the same way.
+    await click('#palette-button'); await sleep(150);
+    const pStart = await js(`(() => { const r = document.getElementById('palette').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })()`);
+    const pBar = await js(`(() => { const r = document.querySelector('#palette .float-bar h3').getBoundingClientRect(); return [Math.round(r.left + 10), Math.round(r.top + r.height / 2)]; })()`);
+    await drag([pBar, [pBar[0] + 100, pBar[1] + 100], [pBar[0] + 300, pBar[1] + 150]]);
+    const pMoved = await js(`(() => { const r = document.getElementById('palette').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })()`);
+    check('palette: its bar moves it too, saved', pMoved[0] === pStart[0] + 300 && pMoved[1] === pStart[1] + 150 && prefsFile().windowPositions?.palette?.x === pMoved[0], JSON.stringify([pStart, pMoved]));
+    await js(`document.querySelector('#palette .float-bar h3').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`); await sleep(100);
+    await click('#palette .float-close'); await sleep(100);
+    await click('#effects .float-close'); await sleep(100);
+    check('effects: × closes both windows, saved closed', await js(`document.getElementById('palette').hidden && document.getElementById('effects').hidden`) && prefsFile().effectsOpen === false && prefsFile().paletteOpen === false);
   }
 
   // A drawing made by the MCP server (tests/fixtures/mcp/docker.konai, built from its operation list): it opens

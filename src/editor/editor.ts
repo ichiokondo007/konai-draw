@@ -324,6 +324,8 @@ export interface Editor {
   showPalette(): void;
   /** effects.ts: show the 効果線 window open or closed, its kind pressed, as the state says. */
   showEffects(): void;
+  /** effects.ts: open the 効果線 window, or close it (… menu, K). */
+  toggleEffects(): void;
   /** floating.ts: put the floating windows where state.windowPositions says, kept in sight. */
   placeWindows(): void;
   /**
@@ -696,6 +698,7 @@ export function createEditor(): Editor {
     showLibrary: notInstalled('showLibrary'),
     showPalette: notInstalled('showPalette'),
     showEffects: notInstalled('showEffects'),
+    toggleEffects: notInstalled('toggleEffects'),
     placeWindows: notInstalled('placeWindows'),
     fillClick: notInstalled('fillClick'),
   };
