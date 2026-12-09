@@ -1012,7 +1012,13 @@
       ],
       "header": true,
       "labelFont": "klee-one",
-      "labelSize": 16
+      "labelSize": 16,
+      "headerColumn": true,
+      "rowMinHeights": [
+        0,
+        0,
+        70
+      ]
     }
   ],
   "appState": {
