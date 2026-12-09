@@ -115,6 +115,8 @@ flowchart LR
 | UI | `src/editor/contextMenu.ts` | `out/app.js` に含む | 右クリックメニューの項目と配線（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/editor/keyboard.ts` | `out/app.js` に含む | キー操作（ショートカット、ツールのキー、スペースでのパン、矢印キー） |
 | UI | `src/editor/tooltips.ts` | `out/app.js` に含む | ページ内のツールチップ |
+| UI | `src/editor/table.ts` | `out/app.js` に含む | 表を置く（`placeTable`）、図形ボタンの ▾ の「表」から開く行×列の升目、選んだセル（キー・コピー・貼り付け・右クリックの行・列の出し入れ `tableCommand`） |
+| UI | `src/editor/tableData.ts` | `out/app.js` に含む | 「データから作成」の窓：A/B/C… の升目、TSV の貼り付け、寄せ・太字・斜体、見出し、作成・更新（`withData`） |
 | UI | `src/editor/effects.ts` | `out/app.js` に含む | 効果線の窓（10 個のボタン、絵は `effectParts` から作る SVG）。押すと効果線の道具、「…」メニュー・K・× で開閉 |
 | UI | `src/editor/floating.ts` | `out/app.js` に含む | 浮いた窓を帯のドラッグで動かす・ダブルクリックで元へ・ウィンドウの大きさが変わったら収め直す。位置は `windowPositions` に保存 |
 | UI | `src/editor/palette.ts` | `out/app.js` に含む | カラーパレット（スタイルパネルの右隣の Infographic Pastel、付け方の行、8 行 × 5 マス、開閉ボタン）。マスを押すと `paletteStyle` の結果を `editor.applyStyles` で付ける |
@@ -128,6 +130,7 @@ flowchart LR
 | 描画 | `src/render.ts` | `out/app.js` に含む | シーン（付箋の紙・影・折り返した文字・日付、ぼかし、持ち主の直後に乗算で描く塗りを含む。塗りつぶしの探す絵 `plain` も）の描画の入口（`drawElement`・`drawScene`）と、図形・ペン・自由図形・蛍光ペン・塗り・画像。アプリの状態は持たない。下の `src/render/` の名前も出し直す |
 | 描画 | `src/render/shared.ts` | `out/app.js` に含む | 描画の部品どうしで使う物（強調色 `ACCENT`、rough.js の描き物のキャッシュ、角の丸い四角のパス） |
 | 描画 | `src/render/text.ts` | `out/app.js` に含む | 文字・付箋（紙・影・折り返し・日付）、図形の中の文字（`drawShapeLabels`）、線のラベル（`drawLineLabel`）、フォント名（`fontFor`） |
+| 描画 | `src/render/table.ts` | `out/app.js` に含む | 表（背景とセルの色を丸い角で切り抜き、内側の線・見出しの線・外枠、セルの文字）と、選んだセルの枠（`drawCellRange`） |
 | 描画 | `src/render/blur.ts` | `out/app.js` に含む | ぼかし（`drawBlur`）とその作業用キャンバス、ぼかしの点線の枠 |
 | 描画 | `src/render/overlay.ts` | `out/app.js` に含む | 選択枠、ハンドル、矢印の端の丸、ブロック矢印の黄色い操作点、つながる候補の枠 |
 | MCP | `src/mcp/server.ts` ほか | `out/mcp.cjs`（CommonJS、MCP SDK・zod を同梱） | MCP サーバー（stdio）。`tools.ts`：`.konai` の読み書き・`applyOps`・`describe`・`undo`・アイコン。`render.ts`：konai-draw を `--konai-render` で画面なしに起動して PNG。`measure.ts`：文字幅の見積もり。5.14 参照 |
@@ -153,6 +156,7 @@ flowchart LR
 | コア | `src/core/fill.ts` | `out/app.js` に含む | 塗りつぶし（塗り広げ `floodRegion`、輪郭 `traceRings`、比率への変換と戻し `toRatio`／`fromRatio`／`fillRatios`、持ち主の選び方 `chooseOwner`、点の下の塗り `fillAt`、塗りの追加・塗り直し・削除、塗りを含む箱 `drawnBounds`、見えている持ち主 `ownersInView`、ファイルの検査 `readFills`、5色と許容差、次のスタイルの検査 `readFillToolStyle`） |
 | コア | `src/core/blockArrow.ts` | `out/app.js` に含む | ブロック矢印（作成、輪郭の頂点、ドラッグからの箱と角度、クリック判定、黄色い操作点の位置とドラッグからの比率、読み込みと次の向きの検査） |
 | コア | `src/core/freeshape.ts` | `out/app.js` に含む | 自由図形（離したときの判定：クリック・閉じない・閉じた図形、始点と同じ終点を外す、描いている間のペンの線としての見せ方、Shift のまっすぐな辺 `stepFreeshape`、囲んだ要素の下に入れる `placeEnclosure`） |
+| コア | `src/core/table.ts` | `out/app.js` に含む | 表のモデル：文字から作る `createTable`、行の高さを測る `fitTable`・`refitTables`、点の下のセル `cellAt`・列の境界 `columnBorderAt`・外枠の近く `nearTableEdge`、列の幅 `setColumnWidth`・`scaleColumns`・`resizedTable`、行・列の出し入れ、セルの範囲を変える `updateCells`、貼り付け `pasteTexts`、データの窓の更新 `withData`、TSV／CSV の読み書き `parseDelimited`・`toTsv`、ファイルからの読み込み `readTable` |
 | コア | `src/core/effects.ts` | `out/app.js` に含む | 効果線 10 種（`EFFECT_KINDS`、背景を持てる `FILLABLE_EFFECTS`、既定の大きさ `EFFECT_SIZES`）。種類ごとの印を箱に合わせたコマンド列 `effectParts`、SVG パス `partPath`、クリック用の折れ線 `partOutline`・当たり判定 `hitsEffect`、置き方 `placedEffect`・`effectFromDrag`、設定の検査 `readEffectPrefs` |
 | コア | `src/core/windows.ts` | `out/app.js` に含む | 浮いた窓（カラーパレット・効果線）の位置：見える所に収める `clampWindow`、設定の検査 `readWindowPositions` |
 | コア | `src/core/palette.ts` | `out/app.js` に含む | カラーパレットのデータ（Infographic Pastel 8 色 × 5 段階）、付け方（1色・外枠・カード・バッジ・アイコン）と押したマスから付けるスタイル `paletteStyle`、設定の検査 `readPalettePrefs` |
@@ -559,6 +563,21 @@ sequenceDiagram
 - パネル：図形の行。効果線だけのとき、背景を持てる種類が無ければ背景・塗り方を隠す。カラーパレットも、背景を持てない効果線には色を線に付ける。
 - 窓：`.floating` の `aside` の `.float-bar` をつかむと `floating.ts` が `left`・`top` を動かし、離したときに `clampWindow`（入りきるなら全体、入らないなら帯の 40px と高さが見える）で収めて `windowPositions` に保存。ダブルクリックで消して CSS の既定位置へ。トーストは `pointer-events: none`（帯の上に出ても邪魔しない）。
 - 窓口：`create {type:'effect', kind, x, y, width?, height?}`（大きさを省けば既定）、`describe` は `kind` を返す。
+
+### 5.18 表
+
+設計：`docs/superpowers/specs/2026-12-09-table-design.md`。
+
+- データ：`table` 要素は `columnWidths`・`rowHeights`・`cells[row][col]`（`text` と任意の `fill`・`align`・`bold`・`italic`）・`header`・`labelSize`（既定 16）・`labelFont`。`width`・`height` は合計。行の高さは文字の折り返しから決まり（付箋と同じ `wrapText`、内側の余白は左右 10・上下 6）、保存もするが、開いたときとフォントが届いたときに `refitTables` で測り直す（`refitAll`）。太字・斜体は測らない（余白で吸収）。
+- 描画：背景色とセルの色（表の塗り方で rough の四角、丸い角なら外枠で切り抜く）→ 内側の線（太さの 0.6 倍、最低 1）→ 見出しの下の線（線の太さ）→ 外枠（丸い角は `roundedRectPath`）→ 文字（セルの真ん中の高さ、見出し行は太字・中央）。塗りつぶし道具の絵には線だけ。
+- 当たり判定：箱の中ならどこでも。線・矢印は四角と同じく外枠につながる。
+- 選ぶ：1回目のクリックで表。表だけが選ばれているときの、動かさないクリックで `state.cellSelection`（`id`・`anchor`・`focus`）。セル選択中はドラッグ・Shift+クリックで範囲、外枠の近く（6px）は表を動かす。`select()` が、選択が表1つでなくなれば消し、行・列が減れば中に収める。
+- 入力：`EditTarget.cell`（と打った文字 `initial`）。文字の箱は透明で、打つたびに `updateCells` で表に入れて描く（ラベルと同じ）。Tab・Shift+Tab・Enter は `text.ts` が箱の keydown で受けて次のセルへ（最後のセルの Tab は `insertRow` を別の1手で）。終わりに記録と比べ、変わっていれば1手。
+- キー（`cellKey`）：矢印・Tab、Delete（文字だけ消す）、Enter・F2、文字（置き換えて入力。IME の Process は止めない）、Esc。コピー・切り取り・貼り付けは `images.ts` のクリップボードのイベントで TSV。
+- パネル：表だけのとき、背景色はセル選択中ならセルの `fill`、そうでなければ表の背景。「文字の寄せ」「太さ」「斜体」（`cellAlign`・`cellBold`・`cellItalic`）は選んだセル（無ければ全部）に効き、次のスタイルにはならない。文字の大きさ・フォントは表全体で、行を測り直す。
+- 大きさ：列の境界のドラッグは `column` 操作（回転を戻した移動量で `setColumnWidth`）。四隅は `resizedTable`（列を同じ割合、反対側の上の角を固定）、グループの拡大縮小では `scaleColumns`。
+- 作る：升目・貼り付け（タブを含み2行か2列以上）・データの窓は `placeTable`（見えている所かマウスの所の真ん中、選択、1手）。窓の「更新」は `withData`（同じ位置のセルの色と残った列の幅を保つ）。
+- 窓口：`create {type:'table', x, y, rows, header?, labelSize?, labelFont?, style?}`、`update` の `cells`・`header`・`columnWidths`・`width`（列を同じ割合）、`tableInsert`・`tableDelete {id, row|col}`、`describe` は `rows`・`columns`・`header`・`texts`。
 
 ## 6. セキュリティ
 
