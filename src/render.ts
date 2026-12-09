@@ -3,7 +3,7 @@ import { freeshapePath } from './core/freeshapeForm.ts';
 import { centerOf, normalizeAngle } from './core/rotate.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
-import type { BlockArrowElement, Box, BraceElement, EffectElement, DrawElement, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, Point, ShapeElement, View } from './core/types.ts';
+import type { TableElement, BlockArrowElement, Box, BraceElement, EffectElement, DrawElement, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, Point, ShapeElement, View } from './core/types.ts';
 import { canHoldFills, fromRatio } from './core/fill.ts';
 import type { FillOwner } from './core/fill.ts';
 import { blockArrowPoints } from './core/blockArrow.ts';
@@ -14,6 +14,8 @@ import { arrowheadPoints } from './core/arrowheads.ts';
 import { canHoldLabels } from './core/labels.ts';
 import type { ImageSource } from './imageStore.ts';
 import { ACCENT, cache, roundedRectPath } from './render/shared.ts';
+import { drawCellRange, drawTable } from './render/table.ts';
+import type { CellRange } from './core/table.ts';
 import { drawBlur, drawBlurOutlines, forgetBlurScratch } from './render/blur.ts';
 import { drawLineLabel, drawNote, drawShapeLabels, drawText, fontFor } from './render/text.ts';
 import { drawBindTarget, drawGroupFrame, drawSelection } from './render/overlay.ts';
@@ -42,6 +44,8 @@ export interface SceneOptions {
   dpr?: number;
   /** An element hidden while its text is edited. */
   skipId?: string | null;
+  /** The cells chosen in a table: a thick frame round them. */
+  cellRange?: { table: TableElement; range: CellRange } | null;
   /** A note whose text is being typed: drawn without its text, which the text box shows. */
   bareId?: string | null;
   /** Show every blur's outline (the blur tool is picked); a selected blur's outline is shown anyway. */
@@ -385,6 +389,8 @@ export function drawElement(
     drawNote(ctx, rc, el, hideText);
   } else if (el.type === 'blur') {
     drawBlur(ctx, el);
+  } else if (el.type === 'table') {
+    drawTable(ctx, rc, el, plain);
   } else {
     const store = plain ? plainCache : cache;
     let drawables = store.get(el);
@@ -428,6 +434,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   if (opts.bindTarget) drawBindTarget(ctx, view, opts.bindTarget, dpr);
   if (opts.groupFrame) drawGroupFrame(ctx, view, opts.groupFrame, dpr);
   if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, opts.endHandles, opts.shapeHandles, dpr, opts.waypoints);
+  if (opts.cellRange) drawCellRange(ctx, opts.cellRange.table, opts.cellRange.range, view, dpr);
 
   if (opts.selectionBox) {
     const b = opts.selectionBox;

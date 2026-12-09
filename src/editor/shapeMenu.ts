@@ -20,6 +20,17 @@ const LABELS: Readonly<Record<ShapeTool, { label: string; keys: string }>> = {
   brace: { label: '括弧', keys: '' },
 };
 
+/** The 表 item's picture: a grid. */
+function tableIcon(): Element {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', '0 0 20 20');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('d', 'M3 4.5h14v11H3zM3 8.5h14M3 12h14M8 4.5v11M12.5 4.5v11');
+  svg.append(path);
+  return svg;
+}
+
 export function installShapeMenu(editor: Editor): void {
   const { canvas } = editor;
   const button = $('shape-button');
@@ -32,13 +43,13 @@ export function installShapeMenu(editor: Editor): void {
     },
   });
 
-  const items = (): MenuItem[] => SHAPE_TOOLS.map((shape) => ({
+  const items = (): MenuItem[] => SHAPE_TOOLS.map((shape): MenuItem => ({
     id: shape,
     ...LABELS[shape],
     enabled: true,
     run: () => editor.setTool(shape),
     icon: button.querySelector(`svg[data-shape="${shape}"]`) ?? undefined,
-  }));
+  })).concat([{ id: 'table', label: '表', keys: '', enabled: true, run: () => editor.openTableGrid(), icon: tableIcon() }]);
 
   function open() {
     if (editor.action) return;

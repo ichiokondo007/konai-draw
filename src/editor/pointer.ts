@@ -20,7 +20,8 @@ import { createEffect, effectFromDrag, effectIsClick, placedEffect } from '../co
 import { bendAt, bendHandle } from '../core/route.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
-import type { DrawElement, NoteElement, Point } from '../core/types.ts';
+import type { DrawElement, NoteElement, Point, TableElement } from '../core/types.ts';
+import { cellAt, columnBorderAt, nearTableEdge, resizedTable, scaleColumns, setColumnWidth, tableFont, tableFontSize } from '../core/table.ts';
 import { $, WAYPOINT_GAP, drawnElement, labelTarget } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
 /** Screen pixels from an elbow's yellow handle that still take it. */
@@ -46,6 +47,20 @@ export function installPointer(editor: Editor): void {
   function shapeHandleUnder(x: number, y: number): BlockArrowHandle | null {
     const arrow = editor.selectedBlockArrow();
     return arrow ? pickBlockArrowHandle(arrow, x, y, state.view.zoom) : null;
+  }
+
+  /** The selection when it is one table, else null. */
+  function selectedTable(): TableElement | null {
+    const sel = state.selectedIds.size === 1 ? editor.selected() : [];
+    return sel.length === 1 && sel[0].type === 'table' ? sel[0] : null;
+  }
+
+  /** The column border of the lone selected table under the scene point: the table and the column left of it, or null. */
+  function columnBorderUnder(x: number, y: number): { table: TableElement; col: number } | null {
+    const table = selectedTable();
+    if (!table) return null;
+    const col = columnBorderAt(table, x, y, 5 / state.view.zoom);
+    return col === null ? null : { table, col };
   }
 
   const selectedBefore: (string | null)[] = [];
@@ -118,6 +133,8 @@ export function installPointer(editor: Editor): void {
 
   /** A resized note's text wraps again and its height follows (see resizeNote); other elements as they are. */
   const rewrapIfNote = (el: DrawElement, handle: Handle): DrawElement => (el.type === 'note' ? resizeNote(el, editor.measure, handle) : el);
+  /** A table stretched in a group keeps its place and scales its columns to its new width; its height follows its text. */
+  const refitIfTable = (el: DrawElement): DrawElement => (el.type === 'table' ? scaleColumns(el, el.width, editor.measure) : el);
 
   /** The elements changed together with `changed` applied to the selection; lines let go of shapes left behind. */
   function changeSelected(from: readonly DrawElement[], changed: (el: DrawElement) => DrawElement) {
@@ -193,6 +210,10 @@ export function installPointer(editor: Editor): void {
       // An end dot is only ever found on the lone selected line, so `line` is there whenever `end` is.
       } else if (line && end) {
         editor.action = { mode: 'endpoint', id: line.id, end, startX: x, startY: y, originals: state.elements, candidate: null, moved: false };
+      // A column border of the lone selected table (its right edge too, before the frame's side handle there).
+      } else if (!e.shiftKey && !(handle && handle.length === 2) && handle !== 'rotation' && columnBorderUnder(x, y)) {
+        const border = columnBorderUnder(x, y);
+        if (border) editor.action = { mode: 'column', id: border.table.id, col: border.col, startX: x, startY: y, original: border.table, originals: state.elements, moved: false };
       // A handle is only ever found on a frame, so `frame` is there whenever `handle` is.
       } else if (frame && handle === 'rotation') {
         const sel = editor.selected();
@@ -215,7 +236,17 @@ export function installPointer(editor: Editor): void {
           const inFrame = !!box && x >= box.x - pad && x <= box.x + box.width + pad && y >= box.y - pad && y <= box.y + box.height + pad;
           if (hit ? !(hit.groupIds ?? []).includes(state.editingGroupId) : !inFrame) editor.leaveGroup();
         }
-        if (hit) {
+        // The lone selected table: a press on a cell while cells are chosen chooses again (Shift: up to it) and a
+        // drag runs over cells; near its outline it moves as any shape. Without chosen cells, a click (not a drag)
+        // chooses the cell.
+        const table = selectedTable();
+        const onTable = table && hit && hit.id === table.id ? table : null;
+        const cell = onTable ? cellAt(onTable, x, y) : null;
+        const cells = state.cellSelection;
+        if (onTable && cell && cells?.id === onTable.id && !nearTableEdge(onTable, x, y, 6 / state.view.zoom)) {
+          state.cellSelection = e.shiftKey ? { ...cells, focus: cell } : { id: onTable.id, anchor: cell, focus: cell };
+          editor.action = { mode: 'cells', id: onTable.id };
+        } else if (hit) {
           if (e.shiftKey) {
             // Shift adds or takes away the whole unit (a group's members together).
             const unit = expandToUnits(state.elements, [hit.id], state.editingGroupId);
@@ -224,7 +255,7 @@ export function installPointer(editor: Editor): void {
           } else if (!state.selectedIds.has(hit.id)) {
             editor.select([hit.id]);
           }
-          editor.action = { mode: 'move', startX: x, startY: y, originals: state.elements, moved: false };
+          editor.action = { mode: 'move', startX: x, startY: y, originals: state.elements, moved: false, ...(onTable && cell && !e.shiftKey ? { cellClick: { id: onTable.id, cell } } : {}) };
         } else {
           if (!e.shiftKey) editor.select([]);
           editor.action = { mode: 'box', startX: x, startY: y, box: { x, y, width: 0, height: 0 }, keep: new Set(state.selectedIds) };
@@ -279,7 +310,9 @@ export function installPointer(editor: Editor): void {
     const action = editor.action;
     if (!action) {
       if (state.tool === 'selection' && !editor.spaceDown) {
-        canvas.style.cursor = handleUnder(...editor.scenePoint(e)) === 'rotation' ? ROTATE : 'default';
+        const [hx, hy] = editor.scenePoint(e);
+        const over = handleUnder(hx, hy);
+        canvas.style.cursor = over === 'rotation' ? ROTATE : !(over && over.length === 2) && columnBorderUnder(hx, hy) ? 'col-resize' : 'default';
       }
       return;
     }
@@ -357,6 +390,21 @@ export function installPointer(editor: Editor): void {
         editor.setElements(action.originals.map((el) => (el.id === action.id ? adjusted : el)));
         break;
       }
+      case 'cells': {
+        const table = state.elements.find((el) => el.id === action.id);
+        const cell = table?.type === 'table' ? cellAt(table, x, y) : null;
+        if (cell && state.cellSelection?.id === action.id) state.cellSelection = { ...state.cellSelection, focus: cell };
+        break;
+      }
+      case 'column': {
+        // The pointer's move along the table's own width (turned tables too).
+        const angle = normalizeAngle(action.original.angle);
+        const [ldx] = angle ? rotatePoint([x - action.startX, y - action.startY], [0, 0], -angle) : [x - action.startX];
+        action.moved = action.moved || ldx !== 0;
+        const widened = setColumnWidth(action.original, action.col, action.original.columnWidths[action.col] + ldx, editor.measure);
+        editor.setElements(action.originals.map((el) => (el.id === action.id ? widened : el)));
+        break;
+      }
       case 'resize': {
         // A lone picture keeps its proportions from the corners unless Shift is held.
         const sel = editor.selected();
@@ -365,13 +413,16 @@ export function installPointer(editor: Editor): void {
         const dx = x - action.startX, dy = y - action.startY;
         if (sel.length === 1) {
           // One element stretches along its own axes, turned or not.
-          changeSelected(action.originals, (el) => rewrapIfNote(resizeRotated(el, handle, dx, dy, keep), handle));
+          // A table scales its columns to the new width; the corner away from the handle stays.
+          changeSelected(action.originals, (el) => (el.type === 'table'
+            ? resizedTable(el, resizeRotated(el, handle, dx, dy).width, handle.includes('w'), editor.measure)
+            : rewrapIfNote(resizeRotated(el, handle, dx, dy, keep), handle)));
           break;
         }
         const to = resizeBox(box, handle, dx, dy);
         // In a group a note grows down from its top, as the text does.
         const vertical = handle.includes('n') || handle.includes('s');
-        changeSelected(action.originals, (el) => rewrapIfNote(scaleInGroup(el, box, to), vertical ? 's' : 'e'));
+        changeSelected(action.originals, (el) => refitIfTable(rewrapIfNote(scaleInGroup(el, box, to), vertical ? 's' : 'e')));
         break;
       }
       case 'box': {
@@ -478,11 +529,19 @@ export function installPointer(editor: Editor): void {
       case 'waypoint':
       case 'bend':
       case 'adjust':
+      case 'column':
         // One undo step per drag, and none when the shares came back to where they were.
         if (done.moved && state.elements.some((el, i) => el !== done.originals[i])) editor.commit();
         else editor.setElements(done.originals);
         break;
       case 'move':
+        if (done.moved) editor.commit();
+        else if (done.cellClick && state.selectedIds.size === 1 && state.selectedIds.has(done.cellClick.id)) {
+          state.cellSelection = { id: done.cellClick.id, anchor: done.cellClick.cell, focus: done.cellClick.cell };
+        }
+        break;
+      case 'cells':
+        break;
       case 'endpoint':
         if (done.moved) editor.commit();
         break;
@@ -534,6 +593,16 @@ export function installPointer(editor: Editor): void {
         editor.select([grouped.id]);
         editor.updateUi();
         editor.requestDraw();
+        return;
+      }
+    }
+    // A table: the cell double-clicked is typed in (and chosen).
+    if (hit?.type === 'table') {
+      const cell = cellAt(hit, x, y);
+      if (cell) {
+        editor.select([hit.id]);
+        state.cellSelection = { id: hit.id, anchor: cell, focus: cell };
+        editor.startEditing({ id: hit.id, cell, x: hit.x, y: hit.y, fontSize: tableFontSize(hit), fontFamily: tableFont(hit), style: hit });
         return;
       }
     }

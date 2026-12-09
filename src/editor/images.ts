@@ -2,6 +2,7 @@
 import { createImageElement } from '../core/elements.ts';
 import { isImageMime, placementSize, placeImages } from '../core/images.ts';
 import { makeClipboard, readClipboard, placePasted } from '../core/clipboard.ts';
+import { looksLikeTable, parseDelimited } from '../core/table.ts';
 import { toScene } from '../core/view.ts';
 import { remapBindings } from '../core/bindings.ts';
 import { editingChain, remapGroupIds, wholeGroups, withoutGroups } from '../core/groups.ts';
@@ -68,12 +69,24 @@ export function installImages(editor: Editor): void {
   const fileItems = async (files: readonly File[]) => Promise.all(files.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), mimeType: f.type })));
 
   /** Text being typed, or a field with focus (the library's edit dialog has a text box too), keeps the ordinary clipboard. */
-  const typingTarget = (e: Event) => e.target === textArea || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || !!editor.editing;
+  // The データから作成 window, while open, keeps the clipboard to itself too.
+  // The chosen cell's waiting text box is no typing: the chosen cells are copied and pasted.
+  const typingTarget = (e: Event) => (e.target === textArea ? !editor.cellStandby() : e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+    || !!editor.editing || document.getElementById('table-data')?.hidden === false;
 
   function onCopy(e: ClipboardEvent) {
     if (typingTarget(e) || editor.action || !state.selectedIds.size) return;
     e.preventDefault();
     const data = e.clipboardData;
+    // Chosen cells of a table are copied as their texts (TSV, as Excel takes them).
+    if (state.cellSelection) {
+      if (!data) throw new TypeError('the copy event has no clipboardData');
+      const tsv = editor.copyCells(e.type === 'cut');
+      if (tsv !== null) {
+        data.setData('text/plain', tsv);
+        return;
+      }
+    }
     // NOTE(types): clipboardData is null for a copy / cut event made in script; the old code threw here too,
     // so such a cut deletes nothing.
     if (!data) throw new TypeError('the copy event has no clipboardData');
@@ -104,6 +117,21 @@ export function installImages(editor: Editor): void {
       editor.select(placed.map((el) => el.id));
       editor.commit();
       editor.refitText(placed);
+      return;
+    }
+    // Into chosen cells of a table: the text spread over them (tabs between columns), the table growing to take it.
+    const plain = e.clipboardData?.getData('text/plain') ?? '';
+    if (state.cellSelection && plain && editor.pasteCells(parseDelimited(plain, '\t'))) {
+      e.preventDefault();
+      return;
+    }
+    // Rows copied from Excel or a spreadsheet (tab-separated, two rows or two columns at least) become a table,
+    // even when a picture of them comes along. Commas are left alone here: they are ordinary in a sentence.
+    const rows = parseDelimited(e.clipboardData?.getData('text/plain') ?? '', '\t');
+    if (looksLikeTable(rows)) {
+      e.preventDefault();
+      const table = editor.placeTable(rows, at, true);
+      editor.toast(`表を作成しました（${table.cells.length}行 × ${table.columnWidths.length}列）。元に戻すは Ctrl+Z`);
       return;
     }
     const files = [...(e.clipboardData?.files ?? [])].filter((f) => isImageMime(f.type));

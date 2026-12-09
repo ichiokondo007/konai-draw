@@ -3,6 +3,7 @@
 import { measureText } from '../core/elements.ts';
 import { move } from '../core/hit.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
+import { fitTable } from '../core/table.ts';
 import { unbindUnmoved } from '../core/bindings.ts';
 import { pickStyle, applyStyleTo, styleForShapes } from '../core/clipboard.ts';
 import { zoomAt, ZOOM_STEP } from '../core/view.ts';
@@ -157,13 +158,15 @@ export function installCommands(editor: Editor): void {
       // The copy has the type of the original, so both are texts here.
       if (styled.type === 'text' && el.type === 'text' && styled.fontFamily !== el.fontFamily) styled = keepTurnedCorner(el, { ...styled, ...measureText(styled, editor.measure) });
       if (styled.type === 'note') styled = fitNote(styled, editor.measure);
+      // A table's rows follow a new text size or font.
+      if (styled.type === 'table') styled = fitTable(styled, editor.measure);
       changed.push(styled);
       return styled;
     });
     if (changed.length) {
       editor.setElements(next);
       editor.commit();
-      editor.refitText(changed.filter((el) => el.type === 'text' || el.type === 'note'));
+      editor.refitText(changed.filter((el) => el.type === 'text' || el.type === 'note' || el.type === 'table'));
       // A freeshape that could not take the pasted form says so, as the panel does.
       const asked = copied.form;
       const missed = asked ? changed.find((el) => el.type === 'freeshape' && el.form !== asked) : undefined;

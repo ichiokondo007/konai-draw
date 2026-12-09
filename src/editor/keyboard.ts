@@ -23,15 +23,26 @@ export function installKeyboard(editor: Editor): void {
   }
 
   window.addEventListener('keydown', (e) => {
-    if (e.target === textArea) {
+    // The chosen cell's waiting text box: letters are typed into it; the rest acts as on the canvas.
+    const waiting = e.target === textArea && editor.cellStandby();
+    if (e.target === textArea && !waiting) {
       if (e.key === 'Escape') {
         e.preventDefault();
         editor.finishEditing();
       }
       return;
     }
+    // The データから作成 window keeps its keys (its buttons too).
+    if (e.target instanceof Element && e.target.closest('#table-data')) return;
     // Fields (the library's search box and edit dialog) keep their keys.
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    if (!waiting && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
+    // Chosen cells of a table take the arrows, Delete, Enter, Escape and letters (see editor/table.ts).
+    if (!editor.action && editor.cellKey(e, waiting)) {
+      editor.endNudge();
+      return;
+    }
+    // Anything else typed in the waiting box is text for the cell; shortcuts with Ctrl go on below.
+    if (waiting && !e.ctrlKey && !e.metaKey) return;
     if (e.key === 'Shift') straighten(true);
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();

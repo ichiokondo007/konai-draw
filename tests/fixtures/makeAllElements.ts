@@ -13,8 +13,9 @@ import { createBlur } from '../../src/core/blur.ts';
 import { createBlockArrow } from '../../src/core/blockArrow.ts';
 import { createBrace } from '../../src/core/brace.ts';
 import { createEffect } from '../../src/core/effects.ts';
+import { createTable, updateCells } from '../../src/core/table.ts';
 import { createHighlight } from '../../src/core/highlight.ts';
-import type { AppState, BlockArrowElement, BlurElement, BraceElement, EffectElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import type { AppState, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -76,6 +77,8 @@ export interface FullElements {
   freeshapeClear: Full<FreeshapeElement>;
   /** A filled heart, turned a little, not the default line. */
   effect: Full<EffectElement>;
+  /** A header row in colour, a cell on two lines, round corners, another font. */
+  table: Full<TableElement>;
 }
 
 /** createElement draws ids and seeds from this; every element then gets a fixed id and seed anyway. */
@@ -219,6 +222,14 @@ export function fullElements(): FullElements {
     effect: {
       ...createEffect(520, 520, 'heart', { strokeColor: '#c2255c', backgroundColor: '#ffc9c9', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: false, opacity: 90 }, noRandom),
       id: 'effect-1', seed: 123, width: 64, height: 58, angle: -0.2,
+    },
+    table: {
+      ...updateCells(
+        createTable(700, 520, [['Destination', 'Next Hop', 'Interface'], ['192.168.1.0/24', 'Directly Connected', 'eth0'], ['0.0.0.0/0', '192.168.1.1\n(default route)', 'eth0']], true,
+          { strokeColor: '#1e1e1e', backgroundColor: '#fff9db', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: true, opacity: 100 },
+          (t, size) => t.length * size * 0.55, 'klee-one', noRandom),
+        { r0: 0, c0: 0, r1: 0, c1: 2 }, { fill: '#a5d8ff' }, (t, size) => t.length * size * 0.55),
+      id: 'table-1', seed: 124, labelSize: 16, labelFont: 'klee-one',
     },
   };
 }

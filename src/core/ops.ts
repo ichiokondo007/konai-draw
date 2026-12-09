@@ -26,6 +26,8 @@ import { parse, serialize } from './scene.ts';
 import type { Binding, Box, DrawElement, ElementStyle, FileEntry, Files, LinearElement, Point } from './types.ts';
 import { SIDES, lineOutline } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
+import { MAX_CELL_TEXT, MAX_COLUMNS, MAX_ROWS, MIN_COLUMN, createTable, deleteColumn, deleteRow, fitTable, insertColumn, insertRow, scaleColumns, tableTexts, updateCells } from './table.ts';
+import type { TableCell, TableElement } from './types.ts';
 
 /** At most this many operations in one list. */
 export const MAX_OPS = 500;
@@ -176,7 +178,7 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
   if (!isFields(raw)) throw new OpError('element must be an object');
   const type = raw.type;
   // A preset fills what has a background: shapes, and effects with closed marks.
-  const filled = isShapeKind(type) || (type === 'effect' && isEffectKind(raw.kind) && FILLABLE_EFFECTS.has(raw.kind));
+  const filled = isShapeKind(type) || type === 'table' || (type === 'effect' && isEffectKind(raw.kind) && FILLABLE_EFFECTS.has(raw.kind));
   const style = { ...ctx.style, ...styleFrom(raw.style, filled) };
   const rng = ctx.rng;
   if (isShapeKind(type)) {
@@ -196,6 +198,22 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
     const width = raw.width === undefined ? size.width : num(raw.width, 'width', 1);
     const height = raw.height === undefined ? size.height : num(raw.height, 'height', 1);
     return { ...base, width, height };
+  }
+  if (type === 'table') {
+    if (!Array.isArray(raw.rows) || !raw.rows.length || raw.rows.length > MAX_ROWS) throw new OpError(`rows must be a list of 1 to ${MAX_ROWS} rows`);
+    const rowsIn: readonly unknown[] = raw.rows;
+    const rows = rowsIn.map((r, i) => {
+      if (!Array.isArray(r) || !r.length || r.length > MAX_COLUMNS) throw new OpError(`rows[${i}] must be a list of 1 to ${MAX_COLUMNS} texts`);
+      const cells: readonly unknown[] = r;
+      return cells.map((c, j) => {
+        if (typeof c !== 'string' || c.length > MAX_CELL_TEXT) throw new OpError(`rows[${i}][${j}] must be a text of at most ${MAX_CELL_TEXT} characters`);
+        return c;
+      });
+    });
+    if (raw.header !== undefined && typeof raw.header !== 'boolean') throw new OpError('header must be true or false');
+    const font = raw.labelFont === undefined ? undefined : isFontId(raw.labelFont) ? raw.labelFont : (() => { throw new OpError('labelFont must be a font id'); })();
+    const el = createTable(num(raw.x, 'x'), num(raw.y, 'y'), rows, raw.header !== false, style, ctx.measure, font, rng);
+    return raw.labelSize === undefined ? el : update(el, { labelSize: raw.labelSize }, ctx.measure);
   }
   if (type === 'text') {
     const el = { ...createElement('text', num(raw.x, 'x'), num(raw.y, 'y'), style, rng), text: text(raw.text, 'text'), fontFamily: ctx.font };
@@ -233,7 +251,7 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
     files[got.fileId] = got.entry;
     return createImageElement(got.fileId, num(raw.x, 'x'), num(raw.y, 'y'), w, h, ctx.rng);
   }
-  throw new OpError(`type ${String(type)} cannot be made here (rectangle, diamond, ellipse, blockArrow, brace, text, note, line, arrow, image, effect)`);
+  throw new OpError(`type ${String(type)} cannot be made here (rectangle, diamond, ellipse, blockArrow, brace, text, note, line, arrow, image, effect, table)`);
 }
 
 /** An icon's long side when no size is given. */
@@ -358,6 +376,10 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement 
   let out = el;
   const hasPoints = isLinear(el) || el.type === 'freedraw' || el.type === 'freeshape' || el.type === 'highlight';
   for (const [k, v] of Object.entries(raw)) {
+    if (out.type === 'table' && (k === 'cells' || k === 'header' || k === 'columnWidths' || k === 'width' || k === 'height')) {
+      out = setTableField(out, k, v, measure);
+      continue;
+    }
     if (k === 'x') out = { ...out, x: num(v, k) };
     else if (k === 'y') out = { ...out, y: num(v, k) };
     else if (k === 'angle') out = { ...out, angle: num(v, k, -10, 10) };
@@ -366,7 +388,7 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement 
       if (out.type === 'note' && k === 'height') out = { ...out, minHeight: out.height };
     } else if (k === 'fontSize' && (out.type === 'text' || out.type === 'note')) {
       out = { ...out, fontSize: num(v, k, 4, 400) };
-    } else if (k === 'labelFont' && (canHoldLabels(out) || isLinear(out))) {
+    } else if (k === 'labelFont' && (canHoldLabels(out) || isLinear(out) || out.type === 'table')) {
       if (!isFontId(v)) throw new OpError('labelFont must be a font id');
       out = { ...out, labelFont: v };
     } else if ((STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) {
@@ -385,7 +407,66 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement 
   // A text's box and a note's height follow its font, size and width, as when a person changes them.
   if (out.type === 'text' && out !== el) return keepTurnedCorner(el, { ...out, ...measureText(out, measure) });
   if (out.type === 'note' && out !== el) return fitNote(out, measure);
+  // A table's rows follow its text, its size and its font.
+  if (out.type === 'table' && out !== el) return fitTable(out, measure);
   return out;
+}
+
+const ALIGN_VALUES: readonly TableCell['align'][] = ['left', 'center', 'right'];
+
+/** A table's own field set: its cells (texts and looks, by row and column), header, column widths or width. */
+function setTableField(el: TableElement, k: string, v: unknown, measure: MeasureFn): TableElement {
+  if (k === 'header') {
+    if (typeof v !== 'boolean') throw new OpError('header must be true or false');
+    return { ...el, header: v };
+  }
+  if (k === 'height') throw new OpError('height: a table is as tall as its rows\' text; set its texts, labelSize or columnWidths');
+  if (k === 'width') return scaleColumns(el, num(v, k, MIN_COLUMN), measure);
+  if (k === 'columnWidths') {
+    if (!Array.isArray(v) || v.length !== el.columnWidths.length) throw new OpError(`columnWidths must be a list of ${el.columnWidths.length} widths`);
+    const list: readonly unknown[] = v;
+    return fitTable({ ...el, columnWidths: list.map((w, i) => Math.round(num(w, `columnWidths[${i}]`, MIN_COLUMN))) }, measure);
+  }
+  if (!Array.isArray(v) || !v.length || v.length > MAX_IDS) throw new OpError('cells must be a list of {row, col, text?, fill?, align?, bold?, italic?}');
+  const list: readonly unknown[] = v;
+  let out = el;
+  list.forEach((c, i) => {
+    if (!isFields(c)) throw new OpError(`cells[${i}] must be an object`);
+    const row = num(c.row, `cells[${i}].row`, 0, out.cells.length - 1), col = num(c.col, `cells[${i}].col`, 0, out.columnWidths.length - 1);
+    if (!Number.isInteger(row) || !Number.isInteger(col)) throw new OpError(`cells[${i}]: row and col must be whole numbers`);
+    const patch: Partial<TableCell> = {};
+    for (const [key, value] of Object.entries(c)) {
+      if (key === 'row' || key === 'col') continue;
+      if (key === 'text') {
+        if (typeof value !== 'string' || value.length > MAX_CELL_TEXT) throw new OpError(`cells[${i}].text must be a text of at most ${MAX_CELL_TEXT} characters`);
+        patch.text = value;
+      } else if (key === 'fill') patch.fill = value === null || value === 'transparent' ? undefined : color(value, `cells[${i}].fill`);
+      else if (key === 'align') {
+        const a = ALIGN_VALUES.find((x) => x === value);
+        if (value !== null && !a) throw new OpError(`cells[${i}].align must be left, center, right or null`);
+        patch.align = a;
+      } else if (key === 'bold' || key === 'italic') {
+        if (typeof value !== 'boolean') throw new OpError(`cells[${i}].${key} must be true or false`);
+        patch[key] = value || undefined;
+      } else throw new OpError(`cells[${i}].${key}: not a field of a cell (text, fill, align, bold, italic)`);
+    }
+    out = updateCells(out, { r0: row, c0: col, r1: row, c1: col }, patch, measure);
+  });
+  return out;
+}
+
+/** A row or a column (exactly one) of table `el`, for tableInsert / tableDelete. */
+function rowOrColumn(op: Fields, el: TableElement, inserting: boolean): { row: number } | { col: number } {
+  if ((op.row === undefined) === (op.col === undefined)) throw new OpError('give exactly one of row or col');
+  const extra = inserting ? 1 : 0;
+  if (op.row !== undefined) {
+    const row = num(op.row, 'row', 0, el.cells.length - 1 + extra);
+    if (!Number.isInteger(row)) throw new OpError('row must be a whole number');
+    return { row };
+  }
+  const col = num(op.col, 'col', 0, el.columnWidths.length - 1 + extra);
+  if (!Number.isInteger(col)) throw new OpError('col must be a whole number');
+  return { col };
 }
 
 /** A connection to shape `id`: on `side` ('auto' or left out: none) at `at` (0..1, or left out: shared out). */
@@ -641,6 +722,23 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           made();
           break;
         }
+        case 'tableInsert':
+        case 'tableDelete': {
+          // An empty row or column put in before `row` / `col` (the count: at the end), or one taken out.
+          const el = lookup(resolve(op.id, 'id'));
+          if (!el || el.type !== 'table') throw new OpError('id must be a table');
+          const at = rowOrColumn(op, el, op.op === 'tableInsert');
+          let next: TableElement;
+          if (op.op === 'tableInsert') {
+            next = 'row' in at ? insertRow(el, at.row, ctx.measure) : insertColumn(el, at.col, ctx.measure);
+            if (next === el) throw new OpError(`a table has at most ${MAX_ROWS} rows and ${MAX_COLUMNS} columns`);
+          } else {
+            next = 'row' in at ? deleteRow(el, at.row, ctx.measure) : deleteColumn(el, at.col, ctx.measure);
+            if (next === el) throw new OpError('a table keeps at least one row and one column');
+          }
+          els = els.map((e) => (e.id === el.id ? next : e));
+          break;
+        }
         case 'label': {
           const id = resolve(op.id, 'id');
           els = els.map((el) => (el.id === id ? setLabel(el, op.slot, op.text) : el));
@@ -655,7 +753,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, label or reorder, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
       }
     } catch (e) {
       if (e instanceof OpError) return { ok: false, error: e.message, index };
@@ -698,6 +796,11 @@ export interface SceneElement {
   labels?: Partial<Record<string, string>>;
   label?: string;
   kind?: string;
+  /** A table's size in cells, header and texts (row by row). */
+  rows?: number;
+  columns?: number;
+  header?: boolean;
+  texts?: string[][];
   groupIds?: string[];
   route?: string;
   startArrowhead?: string | null;
@@ -723,6 +826,12 @@ export function describeScene(elements: readonly DrawElement[], revision: number
       if (el.groupIds?.length) out.groupIds = [...el.groupIds];
       if (el.type === 'text' || el.type === 'note') out.text = el.text;
       if (el.type === 'effect') out.kind = el.kind;
+      if (el.type === 'table') {
+        out.rows = el.cells.length;
+        out.columns = el.columnWidths.length;
+        out.header = el.header;
+        out.texts = tableTexts(el);
+      }
       if (canHoldLabels(el) && el.labels) out.labels = { ...el.labels };
       if (isLinear(el)) {
         if (el.label) out.label = el.label;

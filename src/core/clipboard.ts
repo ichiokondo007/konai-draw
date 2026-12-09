@@ -9,6 +9,7 @@ import { datedNow } from './wrap.ts';
 import { highlightWidth, shapeWidthOf } from './highlight.ts';
 import { reform } from './freeshapeForm.ts';
 import { withRoute } from './route.ts';
+import { DEFAULT_FONT, isFontId } from './fonts.ts';
 import type { DrawElement, ElementType, Files, Point, StyleProp, StylePatch } from './types.ts';
 
 export const CLIPBOARD_TYPE = 'konai-draw/clipboard';
@@ -42,6 +43,9 @@ export function placePasted<T extends DrawElement>(elements: readonly T[], [cx, 
   const dx = cx - (box.x + box.width / 2), dy = cy - (box.y + box.height / 2);
   return elements.map((el) => datedNow({ ...move(el, dx, dy), id: randomId(rng), seed: randomSeed(rng) }, now));
 }
+
+/** A table's cell looks: shown in the panel, set on cells, never a field of an element. */
+const CELL_PROPS: readonly StyleProp[] = ['cellAlign', 'cellBold', 'cellItalic'];
 
 /** Copy one style field; the key ties the two value types together. */
 function copyProp<K extends StyleProp>(to: StylePatch, from: StylePatch, key: K): void {
@@ -80,13 +84,16 @@ export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch, fr
   const wanted: StylePatch = el.type === 'highlight'
     ? (style.strokeWidth !== undefined ? { ...style, strokeWidth: highlightWidth(style.strokeWidth, el.strokeWidth) } : style)
     : styleForShapes(style, from);
+  // A table's cells' looks are set on its cells (see the style panel), never as fields; its font is its text font.
+  const table = el.type === 'table';
+  const font = table && typeof wanted.fontFamily === 'string' && isFontId(wanted.fontFamily) && wanted.fontFamily !== (el.labelFont ?? DEFAULT_FONT) ? { labelFont: wanted.fontFamily } : {};
   // なし for the line reaches the shapes only (anything else would vanish).
-  const props = (STYLE_SECTIONS[el.type] ?? []).filter((p) => p in wanted && fields[p] !== wanted[p])
+  const props = (STYLE_SECTIONS[el.type] ?? []).filter((p) => p in wanted && fields[p] !== wanted[p] && !CELL_PROPS.includes(p) && !(table && p === 'fontFamily'))
     .filter((p) => p !== 'strokeColor' || wanted.strokeColor !== 'transparent' || canDropStroke(el.type));
-  if (!props.length) return el;
+  if (!props.length && !Object.keys(font).length) return el;
   const patch: StylePatch = {};
   for (const p of props) copyProp(patch, wanted, p);
-  const styled = { ...el, ...patch };
+  const styled = { ...el, ...patch, ...font };
   // A line made straight again keeps only its ends (see withRoute).
   if ((styled.type === 'line' || styled.type === 'arrow') && patch.route && (el.type === 'line' || el.type === 'arrow')) {
     const routed = { ...withRoute(el, patch.route), ...patch };

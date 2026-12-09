@@ -17,12 +17,13 @@ import { HIGHLIGHT_COLORS, readHighlightStyle } from '../core/highlight.ts';
 import { FILL_COLORS, readFillToolStyle } from '../core/fill.ts';
 import { isShapeTool } from '../core/tools.ts';
 import type { ShapeTool } from '../core/tools.ts';
-import type { DrawElement, ElementStyle, ElementType, StyleProp, StylePatch } from '../core/types.ts';
+import type { DrawElement, ElementStyle, ElementType, StyleProp, StylePatch, TableCell } from '../core/types.ts';
+import { TABLE_FONT_SIZE, cellFont, fitTable, rangeOf, updateCells } from '../core/table.ts';
 import { $ } from './editor.ts';
 import type { ColorProp, Editor } from './editor.ts';
 
 export const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
-const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || v === 'direction' || v === 'route' || v === 'corners' || v === 'startArrowhead' || v === 'endArrowhead' || v === 'arrowheadSize' || v === 'labelSize' || v === 'labelSide' || STYLE_KEYS.some((k) => k === v);
+const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || v === 'direction' || v === 'route' || v === 'corners' || v === 'startArrowhead' || v === 'endArrowhead' || v === 'arrowheadSize' || v === 'labelSize' || v === 'labelSide' || v === 'cellAlign' || v === 'cellBold' || v === 'cellItalic' || STYLE_KEYS.some((k) => k === v);
 /** The fields only a blur has: its way and its strength. */
 const isBlurProp = (prop: StyleProp): prop is 'mode' | 'strength' => prop === 'mode' || prop === 'strength';
 
@@ -116,6 +117,15 @@ export function installPanel(editor: Editor): void {
   /** The element types the style panel is for, and the style it shows. */
   function styleContext(): { types: ElementType[]; style: StylePatch } | null {
     const sel = editor.selected();
+    // A lone table: its cells' look and colour as the chosen cell has them (the first cell when none is chosen).
+    if (sel.length === 1 && sel[0].type === 'table') {
+      const table = sel[0];
+      const cells = state.cellSelection?.id === table.id ? state.cellSelection : null;
+      const at = cells?.focus ?? { row: 0, col: 0 };
+      const f = cellFont(table, at.row, at.col);
+      const background = cells ? table.cells[at.row]?.[at.col]?.fill ?? 'transparent' : table.backgroundColor;
+      return { types: ['table'], style: { ...table, backgroundColor: background, cellAlign: f.align, cellBold: f.bold, cellItalic: f.italic } };
+    }
     if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
     const tool = state.tool;
     if (tool === 'note') return { types: ['note'], style: state.currentNoteStyle };
@@ -165,7 +175,7 @@ export function installPanel(editor: Editor): void {
   const shownFont = (): string => {
     for (const el of editor.selected()) {
       if (el.type === 'text' || el.type === 'note') return el.fontFamily;
-      if ((canHoldLabels(el) && el.labels) || ((el.type === 'line' || el.type === 'arrow') && el.label)) return el.labelFont ?? DEFAULT_FONT;
+      if ((canHoldLabels(el) && el.labels) || ((el.type === 'line' || el.type === 'arrow') && el.label) || el.type === 'table') return el.labelFont ?? DEFAULT_FONT;
     }
     if (!state.selectedIds.size && state.tool === 'note') return state.currentNoteStyle.fontFamily;
     return state.currentFont;
@@ -215,7 +225,9 @@ export function installPanel(editor: Editor): void {
     if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
     // A label's size, place and font: only for a selection with text in it.
     const labelled = editor.selected().filter((el) => (canHoldLabels(el) && el.labels) || ((el.type === 'line' || el.type === 'arrow') && el.label));
-    if (!labelled.length) { visible.delete('labelSize'); visible.delete('labelSide'); }
+    const tables = editor.selected().some((el) => el.type === 'table');
+    if (!labelled.length && !tables) { visible.delete('labelSize'); visible.delete('labelSide'); }
+    else if (!labelled.length) visible.delete('labelSide');
     else {
       visible.add('fontFamily');
       if (!labelled.some((el) => el.type === 'line' || el.type === 'arrow')) visible.delete('labelSide');
@@ -266,7 +278,7 @@ export function installPanel(editor: Editor): void {
       const value = prop === 'startArrowhead' || prop === 'endArrowhead' ? (isArrowhead(raw) ? raw : 'none')
         : prop === 'arrowheadSize' && raw === undefined ? 'medium'
         // A label with no size or place of its own shows the default.
-        : prop === 'labelSize' && raw === undefined ? String(lineish ? DEFAULT_LINE_LABEL_SIZE : DEFAULT_LABEL_SIZE)
+        : prop === 'labelSize' && raw === undefined ? String(first?.type === 'table' ? TABLE_FONT_SIZE : lineish ? DEFAULT_LINE_LABEL_SIZE : DEFAULT_LABEL_SIZE)
         : prop === 'labelSide' && raw === undefined ? 'beside'
         : String(raw);
       for (const btn of row.querySelectorAll('button')) {
@@ -320,6 +332,9 @@ export function installPanel(editor: Editor): void {
       } else if ((canHoldLabels(el) && el.labels) || ((el.type === 'line' || el.type === 'arrow') && el.label)) {
         // A shape's texts and a line's label take the font too.
         sized = { ...el, labelFont: fontId };
+      } else if (el.type === 'table') {
+        // A table's rows follow its text in the new font.
+        sized = fitTable({ ...el, labelFont: fontId }, editor.measure);
       } else {
         return el;
       }
@@ -352,6 +367,11 @@ export function installPanel(editor: Editor): void {
       updateUi();
       return;
     }
+    // A table's cells: their alignment, weight and slant, and (with cells chosen) their colour. No next style.
+    if (prop === 'cellAlign' || prop === 'cellBold' || prop === 'cellItalic' || (prop === 'backgroundColor' && state.cellSelection && typeof value === 'string')) {
+      applyToCells(prop, value, record);
+      return;
+    }
     // An arrowhead row's なし is no arrowhead.
     const patch: StylePatch = prop === 'startArrowhead' || prop === 'endArrowhead' ? { [prop]: isArrowhead(value) ? value : null } : { [prop]: value };
     // A blur's way or strength: the next blur's. A block arrow's direction: the next block arrow's. Only notes:
@@ -381,6 +401,8 @@ export function installPanel(editor: Editor): void {
       // see-through, a highlight's width is one of its three; see applyStyleTo); a blur's way and strength go to
       // blurs only, a direction to block arrows only.
       const styled = (el: DrawElement): DrawElement => {
+        // A table's rows follow a new text size.
+        if (el.type === 'table' && labelProp) return fitTable(applyStyleTo(el, patch), editor.measure);
         if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction || formProp || braceProp || lineProp || labelProp) return applyStyleTo(el, patch);
         if (prop === 'strokeColor' && value === 'transparent' && !canDropStroke(el.type)) return el;
         return blurProp ? el : { ...el, [prop]: value };
@@ -393,6 +415,29 @@ export function installPanel(editor: Editor): void {
         const told = missed?.type === 'freeshape' ? formToast(value, missed.form) : null;
         if (told) editor.toast(told);
       }
+      if (record) editor.commit();
+      else editor.requestDraw();
+    }
+    updateUi();
+  }
+
+  /**
+   * A cell field on the selected tables: on the chosen cells of the lone selected table, else on every cell of
+   * each. Alignment, weight and slant; a colour (none: transparent) only with cells chosen.
+   */
+  function applyToCells(prop: 'cellAlign' | 'cellBold' | 'cellItalic' | 'backgroundColor', value: string | number | boolean, record: boolean) {
+    const change: Partial<TableCell> = prop === 'cellAlign' ? { align: value === 'left' || value === 'center' || value === 'right' ? value : undefined }
+      : prop === 'cellBold' ? { bold: value === true || undefined }
+      : prop === 'cellItalic' ? { italic: value === true || undefined }
+      : { fill: typeof value === 'string' && value !== 'transparent' ? value : undefined };
+    const cells = state.cellSelection;
+    const next = state.elements.map((el) => {
+      if (!state.selectedIds.has(el.id) || el.type !== 'table') return el;
+      const range = cells?.id === el.id ? rangeOf(cells.anchor, cells.focus) : { r0: 0, c0: 0, r1: el.cells.length - 1, c1: el.columnWidths.length - 1 };
+      return updateCells(el, range, change, editor.measure);
+    });
+    if (next.some((el, i) => el !== state.elements[i])) {
+      editor.setElements(next);
       if (record) editor.commit();
       else editor.requestDraw();
     }

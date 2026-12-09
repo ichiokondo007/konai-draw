@@ -10,6 +10,8 @@ import type { DrawElement, Point } from '../core/types.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
 import { selectedUnits } from '../core/groups.ts';
+import { MAX_COLUMNS, MAX_ROWS, cellAt, rangeOf } from '../core/table.ts';
+import type { CellRange, TableCommand } from '../core/table.ts';
 
 /** True when the clipboard holds shapes of ours or a picture; true as well when it cannot be read. */
 async function canPaste() {
@@ -53,6 +55,7 @@ export function installContextMenu(editor: Editor): void {
     const up = canRaise(state.elements, state.selectedIds), down = canLower(state.elements, state.selectedIds);
     const units = selectedUnits(state.elements, state.selectedIds, state.editingGroupId);
     return [
+      ...tableItems(hit, at),
       item('cut', '切り取り', 'Ctrl+X', true, cutSelected),
       item('copy', 'コピー', 'Ctrl+C', true, copySelected),
       paste,
@@ -72,6 +75,45 @@ export function installContextMenu(editor: Editor): void {
       'separator',
       item('copyPng', 'PNG としてコピー', '', true, () => { editor.copySelectionPng(); }),
       item('savePng', 'PNG として保存…', '', true, () => { editor.saveSelectionPng(); }),
+    ];
+  }
+
+  /**
+   * A lone table's own items, for the cells chosen there, or the cell right-clicked (which is then chosen):
+   * rows and columns in and out, a whole row or column chosen, the data window.
+   */
+  function tableItems(hit: DrawElement | null, at: Point): MenuEntry[] {
+    const sel = editor.selected();
+    const table = hit?.type === 'table' && sel.length === 1 && sel[0].id === hit.id ? hit : null;
+    if (!table) return [];
+    const cells = state.cellSelection;
+    const inChosen = cells?.id === table.id ? rangeOf(cells.anchor, cells.focus) : null;
+    const clicked = cellAt(table, at[0], at[1]);
+    const inside = (r: CellRange, c: { row: number; col: number }) => c.row >= r.r0 && c.row <= r.r1 && c.col >= r.c0 && c.col <= r.c1;
+    let range: CellRange | null = inChosen && (!clicked || inside(inChosen, clicked)) ? inChosen : null;
+    if (!range && clicked) {
+      state.cellSelection = { id: table.id, anchor: clicked, focus: clicked };
+      range = rangeOf(clicked, clicked);
+      editor.requestDraw();
+    }
+    if (!range) return [];
+    const r = range;
+    const run = (command: TableCommand) => () => editor.tableCommand(command, table, r);
+    const allRows = r.r1 - r.r0 + 1 >= table.cells.length, allCols = r.c1 - r.c0 + 1 >= table.columnWidths.length;
+    const item = (id: string, label: string, enabled: boolean, go: () => void): MenuItem => ({ id, label, keys: '', enabled, run: go });
+    return [
+      item('columnLeft', '列を左に挿入', table.columnWidths.length < MAX_COLUMNS, run('columnLeft')),
+      item('columnRight', '列を右に挿入', table.columnWidths.length < MAX_COLUMNS, run('columnRight')),
+      item('deleteColumn', '列を削除', !allCols, run('deleteColumn')),
+      'separator',
+      item('rowAbove', '行を上に挿入', table.cells.length < MAX_ROWS, run('rowAbove')),
+      item('rowBelow', '行を下に挿入', table.cells.length < MAX_ROWS, run('rowBelow')),
+      item('deleteRow', '行を削除', !allRows, run('deleteRow')),
+      'separator',
+      item('selectRow', '行を選択', true, run('selectRow')),
+      item('selectColumn', '列を選択', true, run('selectColumn')),
+      item('tableData', 'データで編集…', true, () => editor.openTableData(table.id)),
+      'separator',
     ];
   }
 
