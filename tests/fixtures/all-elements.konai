@@ -944,6 +944,75 @@
       "rounded": false,
       "opacity": 90,
       "kind": "heart"
+    },
+    {
+      "id": "table-1",
+      "type": "table",
+      "x": 700,
+      "y": 520,
+      "width": 423,
+      "height": 116,
+      "angle": 0,
+      "seed": 124,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "#fff9db",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "columnWidths": [
+        144,
+        179,
+        100
+      ],
+      "rowHeights": [
+        32,
+        32,
+        52
+      ],
+      "cells": [
+        [
+          {
+            "text": "Destination",
+            "fill": "#a5d8ff"
+          },
+          {
+            "text": "Next Hop",
+            "fill": "#a5d8ff"
+          },
+          {
+            "text": "Interface",
+            "fill": "#a5d8ff"
+          }
+        ],
+        [
+          {
+            "text": "192.168.1.0/24"
+          },
+          {
+            "text": "Directly Connected"
+          },
+          {
+            "text": "eth0"
+          }
+        ],
+        [
+          {
+            "text": "0.0.0.0/0"
+          },
+          {
+            "text": "192.168.1.1\n(default route)"
+          },
+          {
+            "text": "eth0"
+          }
+        ]
+      ],
+      "header": true,
+      "labelFont": "klee-one",
+      "labelSize": 16
     }
   ],
   "appState": {
