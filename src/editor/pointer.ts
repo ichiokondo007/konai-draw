@@ -21,7 +21,7 @@ import { bendAt, bendHandle } from '../core/route.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
 import type { DrawElement, NoteElement, Point, TableElement } from '../core/types.ts';
-import { cellAt, columnBorderAt, nearTableEdge, resizedTable, scaleColumns, setColumnWidth, tableFont, tableFontSize } from '../core/table.ts';
+import { cellAt, columnBorderAt, keepCorner, nearTableEdge, resizedTable, rowBorderAt, scaleTable, setColumnWidth, setRowHeight, tabAt, tableFont, tableFontSize } from '../core/table.ts';
 import { $, WAYPOINT_GAP, drawnElement, labelTarget } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
 /** Screen pixels from an elbow's yellow handle that still take it. */
@@ -61,6 +61,30 @@ export function installPointer(editor: Editor): void {
     if (!table) return null;
     const col = columnBorderAt(table, x, y, 5 / state.view.zoom);
     return col === null ? null : { table, col };
+  }
+
+  /** The row border of the lone selected table under the scene point (its lower line), or null. */
+  function rowBorderUnder(x: number, y: number): { table: TableElement; row: number } | null {
+    const table = selectedTable();
+    if (!table) return null;
+    const row = rowBorderAt(table, x, y, 5 / state.view.zoom);
+    return row === null ? null : { table, row };
+  }
+
+  /** The tab of the lone selected table under the scene point (shown only while nothing is typed), or null. */
+  function tabUnder(x: number, y: number) {
+    const table = selectedTable();
+    if (!table || editor.editing) return null;
+    const tab = tabAt(table, x, y, state.view.zoom);
+    return tab ? { table, ...tab } : null;
+  }
+
+  /** Whole columns (or rows) `a` to `b` of the table chosen. */
+  function chooseLines(table: TableElement, kind: 'col' | 'row', a: number, b: number) {
+    const last = { row: table.cells.length - 1, col: table.columnWidths.length - 1 };
+    state.cellSelection = kind === 'col'
+      ? { id: table.id, anchor: { row: 0, col: a }, focus: { row: last.row, col: b } }
+      : { id: table.id, anchor: { row: a, col: 0 }, focus: { row: b, col: last.col } };
   }
 
   const selectedBefore: (string | null)[] = [];
@@ -134,7 +158,7 @@ export function installPointer(editor: Editor): void {
   /** A resized note's text wraps again and its height follows (see resizeNote); other elements as they are. */
   const rewrapIfNote = (el: DrawElement, handle: Handle): DrawElement => (el.type === 'note' ? resizeNote(el, editor.measure, handle) : el);
   /** A table stretched in a group keeps its place and scales its columns to its new width; its height follows its text. */
-  const refitIfTable = (el: DrawElement): DrawElement => (el.type === 'table' ? scaleColumns(el, el.width, editor.measure) : el);
+  const refitIfTable = (el: DrawElement): DrawElement => (el.type === 'table' ? scaleTable(el, el.width, el.height, editor.measure) : el);
 
   /** The elements changed together with `changed` applied to the selection; lines let go of shapes left behind. */
   function changeSelected(from: readonly DrawElement[], changed: (el: DrawElement) => DrawElement) {
@@ -166,7 +190,19 @@ export function installPointer(editor: Editor): void {
     selectedBefore.push(editor.selectedLine()?.id ?? null);
     if (selectedBefore.length > 2) selectedBefore.shift();
     if (editor.editing) {
+      const typed = editor.editing.cell ? state.elements.find((el) => el.id === editor.editing?.id) : undefined;
       editor.finishEditing();
+      // Typing in a cell, a click on another cell of that table chooses it.
+      if (typed?.type === 'table' && e.button === 0) {
+        const [px, py] = editor.scenePoint(e);
+        const now = state.elements.find((el) => el.id === typed.id);
+        const cell = now?.type === 'table' ? cellAt(now, px, py) : null;
+        if (now?.type === 'table' && cell) {
+          state.cellSelection = { id: now.id, anchor: cell, focus: cell };
+          editor.updateUi();
+          editor.requestDraw();
+        }
+      }
       // With the text or note tool locked, the same click also starts the next one; otherwise it only finishes.
       if (!((state.tool === 'text' || state.tool === 'note') && state.toolLocked && e.button === 0)) return;
     }
@@ -211,9 +247,26 @@ export function installPointer(editor: Editor): void {
       } else if (line && end) {
         editor.action = { mode: 'endpoint', id: line.id, end, startX: x, startY: y, originals: state.elements, candidate: null, moved: false };
       // A column border of the lone selected table (its right edge too, before the frame's side handle there).
+      // The lone selected table's tabs: a tab chooses its column or row (Shift: on to it; a drag: on along them);
+      // a tab's border is dragged as the line it ends at.
+      } else if (!handle && tabUnder(x, y)) {
+        const tab = tabUnder(x, y);
+        if (tab?.border) {
+          editor.action = tab.kind === 'col'
+            ? { mode: 'column', id: tab.table.id, col: tab.index, startX: x, startY: y, original: tab.table, originals: state.elements, moved: false }
+            : { mode: 'row', id: tab.table.id, row: tab.index, startX: x, startY: y, original: tab.table, originals: state.elements, moved: false };
+        } else if (tab) {
+          const cells = state.cellSelection;
+          const from = e.shiftKey && cells?.id === tab.table.id ? (tab.kind === 'col' ? cells.anchor.col : cells.anchor.row) : tab.index;
+          chooseLines(tab.table, tab.kind, from, tab.index);
+          editor.action = { mode: 'tabs', id: tab.table.id, kind: tab.kind, start: from };
+        }
       } else if (!e.shiftKey && !(handle && handle.length === 2) && handle !== 'rotation' && columnBorderUnder(x, y)) {
         const border = columnBorderUnder(x, y);
         if (border) editor.action = { mode: 'column', id: border.table.id, col: border.col, startX: x, startY: y, original: border.table, originals: state.elements, moved: false };
+      } else if (!e.shiftKey && !(handle && handle.length === 2) && handle !== 'rotation' && rowBorderUnder(x, y)) {
+        const border = rowBorderUnder(x, y);
+        if (border) editor.action = { mode: 'row', id: border.table.id, row: border.row, startX: x, startY: y, original: border.table, originals: state.elements, moved: false };
       // A handle is only ever found on a frame, so `frame` is there whenever `handle` is.
       } else if (frame && handle === 'rotation') {
         const sel = editor.selected();
@@ -312,7 +365,11 @@ export function installPointer(editor: Editor): void {
       if (state.tool === 'selection' && !editor.spaceDown) {
         const [hx, hy] = editor.scenePoint(e);
         const over = handleUnder(hx, hy);
-        canvas.style.cursor = over === 'rotation' ? ROTATE : !(over && over.length === 2) && columnBorderUnder(hx, hy) ? 'col-resize' : 'default';
+        const tab = over ? null : tabUnder(hx, hy);
+        canvas.style.cursor = over === 'rotation' ? ROTATE
+          : tab ? (tab.border ? (tab.kind === 'col' ? 'col-resize' : 'row-resize') : 'pointer')
+          : !(over && over.length === 2) && columnBorderUnder(hx, hy) ? 'col-resize'
+          : !(over && over.length === 2) && rowBorderUnder(hx, hy) ? 'row-resize' : 'default';
       }
       return;
     }
@@ -401,8 +458,26 @@ export function installPointer(editor: Editor): void {
         const angle = normalizeAngle(action.original.angle);
         const [ldx] = angle ? rotatePoint([x - action.startX, y - action.startY], [0, 0], -angle) : [x - action.startX];
         action.moved = action.moved || ldx !== 0;
-        const widened = setColumnWidth(action.original, action.col, action.original.columnWidths[action.col] + ldx, editor.measure);
+        // A turned table keeps its top-left corner where it is on screen.
+        const widened = keepCorner(action.original, setColumnWidth(action.original, action.col, action.original.columnWidths[action.col] + ldx, editor.measure));
         editor.setElements(action.originals.map((el) => (el.id === action.id ? widened : el)));
+        break;
+      }
+      case 'row': {
+        const angle = normalizeAngle(action.original.angle);
+        const [, ldy] = angle ? rotatePoint([x - action.startX, y - action.startY], [0, 0], -angle) : [0, y - action.startY];
+        action.moved = action.moved || ldy !== 0;
+        const taller = keepCorner(action.original, setRowHeight(action.original, action.row, action.original.rowHeights[action.row] + ldy, editor.measure));
+        editor.setElements(action.originals.map((el) => (el.id === action.id ? taller : el)));
+        break;
+      }
+      case 'tabs': {
+        const table = selectedTable();
+        const tab = table ? tabAt(table, x, y, state.view.zoom) : null;
+        // Along the tabs (or past their ends): the column or row under the pointer, kept inside the table.
+        const cell = table ? cellAt(table, x, y) : null;
+        const index = tab && tab.kind === action.kind ? tab.index : cell ? (action.kind === 'col' ? cell.col : cell.row) : null;
+        if (table && index !== null) chooseLines(table, action.kind, action.start, index);
         break;
       }
       case 'resize': {
@@ -415,7 +490,8 @@ export function installPointer(editor: Editor): void {
           // One element stretches along its own axes, turned or not.
           // A table scales its columns to the new width; the corner away from the handle stays.
           changeSelected(action.originals, (el) => (el.type === 'table'
-            ? resizedTable(el, resizeRotated(el, handle, dx, dy).width, handle.includes('w'), editor.measure)
+            ? resizedTable(el, handle === 'n' || handle === 's' ? el.width : resizeRotated(el, handle, dx, dy).width, handle.includes('w'), editor.measure,
+              handle === 'e' || handle === 'w' ? 0 : resizeRotated(el, handle, dx, dy).height, handle.includes('n'))
             : rewrapIfNote(resizeRotated(el, handle, dx, dy, keep), handle)));
           break;
         }
@@ -530,6 +606,7 @@ export function installPointer(editor: Editor): void {
       case 'bend':
       case 'adjust':
       case 'column':
+      case 'row':
         // One undo step per drag, and none when the shares came back to where they were.
         if (done.moved && state.elements.some((el, i) => el !== done.originals[i])) editor.commit();
         else editor.setElements(done.originals);
@@ -541,6 +618,7 @@ export function installPointer(editor: Editor): void {
         }
         break;
       case 'cells':
+      case 'tabs':
         break;
       case 'endpoint':
         if (done.moved) editor.commit();

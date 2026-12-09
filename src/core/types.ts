@@ -40,13 +40,15 @@ export type BlurStrength = 'weak' | 'medium' | 'strong';
  * The style-panel fields: the shared style plus a text's font, a blur's mode and strength, a block arrow's
  * direction and the fill tool's tolerance (the fill tool's colour is its strokeColor row).
  */
-export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'direction' | 'route' | 'corners' | 'startArrowhead' | 'endArrowhead' | 'arrowheadSize' | 'labelSize' | 'labelSide' | 'cellAlign' | 'cellBold' | 'cellItalic';
+export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'direction' | 'route' | 'corners' | 'startArrowhead' | 'endArrowhead' | 'arrowheadSize' | 'labelSize' | 'labelSide' | 'cellAlign' | 'cellBold' | 'cellItalic' | 'tableHeader';
 /** Some style-panel fields with their values (copied style, a style to apply). `tolerance` is the fill tool's only. */
 export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number; form?: FreeshapeForm; roundCorners?: boolean; direction?: BraceDirection;
   route?: LineRoute; corners?: LineCorners; startArrowhead?: Arrowhead | null; endArrowhead?: Arrowhead | null; arrowheadSize?: ArrowheadSize;
   labelSize?: number; labelSide?: 'beside' | 'on';
   /** A table's chosen cells' (or all its cells') alignment, weight and slant: never a next style. */
-  cellAlign?: TextAlign; cellBold?: boolean; cellItalic?: boolean };
+  cellAlign?: TextAlign; cellBold?: boolean; cellItalic?: boolean;
+  /** A table's headers: none, its first row, its first column, or both. */
+  tableHeader?: 'none' | 'row' | 'column' | 'both' };
 
 export interface ElementBase extends ElementStyle {
   id: string;

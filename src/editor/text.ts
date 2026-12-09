@@ -12,6 +12,7 @@ import { TABLE_PAD_X, cellBox, cellFont, cellLines, insertRow, refitTables, tabl
 import type { CellRef } from '../core/table.ts';
 import type { DrawElement, NoteElement, TableElement, TextElement } from '../core/types.ts';
 import type { Editor, EditTarget } from './editor.ts';
+import { $ } from './editor.ts';
 
 export function installText(editor: Editor): void {
   const { state, canvas, textArea, history } = editor;
@@ -107,11 +108,26 @@ export function installText(editor: Editor): void {
     editor.requestDraw();
   }
 
+  /** The keys for typing in a cell, under the cell being typed in. */
+  const cellHint = $('cell-hint');
+  function placeCellHint() {
+    const show = !!editor.editing?.cell;
+    cellHint.hidden = !show;
+    if (!show) return;
+    const r = textArea.getBoundingClientRect();
+    cellHint.style.left = `${Math.round(r.left)}px`;
+    cellHint.style.top = `${Math.round(r.bottom + 10)}px`;
+  }
+
   function layoutEditor() {
     const { editing } = editor;
-    if (!editing) return;
+    if (!editing) {
+      placeCellHint();
+      return;
+    }
     if (editing.cell) {
       layoutCellEditor(editing, editing.cell);
+      placeCellHint();
       return;
     }
     if (editing.label) {
@@ -311,6 +327,7 @@ export function installText(editor: Editor): void {
     const target = editor.editing;
     editor.editing = null;
     textArea.hidden = true;
+    placeCellHint();
     const text = textArea.value.replace(/\s+$/, '');
     textArea.value = '';
     textArea.classList.remove('note', 'label');
@@ -436,6 +453,13 @@ export function installText(editor: Editor): void {
     const editing = editor.editing;
     const cell = editing?.cell;
     if (!editing || !cell || e.isComposing) return;
+    // Alt+Enter is a line break in the cell too (Excel's); Shift+Enter is one already.
+    if (e.key === 'Enter' && e.altKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault();
+      textArea.setRangeText('\n', textArea.selectionStart, textArea.selectionEnd, 'end');
+      textArea.dispatchEvent(new Event('input'));
+      return;
+    }
     const tab = e.key === 'Tab', enter = e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
     if (!tab && !enter) return;
     e.preventDefault();

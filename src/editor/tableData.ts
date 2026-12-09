@@ -36,6 +36,11 @@ export function installTableData(editor: Editor): void {
   let anchor = { row: 0, col: 0 };
   let focus = { row: 0, col: 0 };
 
+  /** A cell's box as tall as its lines (a cell with line breaks shows them all). */
+  const fitHeight = (t: HTMLTextAreaElement) => {
+    t.style.height = `${Math.max(1, t.value.split('\n').length) * 18 + 8}px`;
+  };
+
   const rows = () => texts.length;
   const cols = () => texts[0]?.length ?? 0;
   const blankGrid = (r: number, c: number) => Array.from({ length: r }, () => Array.from({ length: c }, () => ''));
@@ -74,6 +79,7 @@ export function installTableData(editor: Editor): void {
         input.dataset.row = String(r);
         input.dataset.col = String(c);
         input.value = texts[r][c];
+        fitHeight(input);
         const f = formats[r][c];
         const isHead = header.checked && r === 0;
         input.style.textAlign = f.align ?? (isHead ? 'center' : 'left');
@@ -87,7 +93,12 @@ export function installTableData(editor: Editor): void {
     }
     create.disabled = texts.every((r) => r.every((t) => t.trim() === ''));
     const el = cellInput(focus.row, focus.col);
-    if (keepFocus && el instanceof HTMLTextAreaElement) el.focus();
+    if (keepFocus && el instanceof HTMLTextAreaElement) {
+      // Put back by the window, not chosen by the person: the chosen cells stay as they are.
+      placing = true;
+      el.focus();
+      placing = false;
+    }
   }
 
   /** Show which cells are chosen, without drawing the grid again. */
@@ -163,6 +174,7 @@ export function installTableData(editor: Editor): void {
   grid.addEventListener('input', (e) => {
     const t = e.target;
     if (!(t instanceof HTMLTextAreaElement)) return;
+    fitHeight(t);
     texts[Number(t.dataset.row)][Number(t.dataset.col)] = t.value;
     create.disabled = texts.every((r) => r.every((x) => x.trim() === ''));
   });
@@ -170,11 +182,13 @@ export function installTableData(editor: Editor): void {
     const t = e.target;
     if (!(t instanceof HTMLTextAreaElement)) return;
     focus = { row: Number(t.dataset.row), col: Number(t.dataset.col) };
-    if (!shiftHeld) anchor = { ...focus };
+    if (!shiftHeld && !placing) anchor = { ...focus };
     markChosen();
   });
   // Shift+click widens the chosen cells (for the format buttons).
   let shiftHeld = false;
+  /** The window is putting the focus back itself (see render). */
+  let placing = false;
   grid.addEventListener('pointerdown', (e) => { shiftHeld = e.shiftKey; });
   grid.addEventListener('pointerup', () => { shiftHeld = false; });
 
@@ -214,7 +228,8 @@ export function installTableData(editor: Editor): void {
     const t = e.target;
     if (!(t instanceof HTMLTextAreaElement) || !t.dataset.row || e.isComposing) return;
     const r = Number(t.dataset.row), c = Number(t.dataset.col);
-    if (e.key === 'Enter' && e.altKey) {
+    // Shift+Enter or Alt+Enter: a line break in the cell (as on the canvas).
+    if (e.key === 'Enter' && (e.altKey || e.shiftKey)) {
       e.preventDefault();
       const at = t.selectionStart;
       t.setRangeText('\n', at, t.selectionEnd, 'end');
@@ -224,7 +239,7 @@ export function installTableData(editor: Editor): void {
     const down = e.key === 'Enter' || e.key === 'ArrowDown', up = e.key === 'ArrowUp';
     if (!down && !up) return;
     e.preventDefault();
-    const next = cellInput(Math.max(0, Math.min(rows() - 1, r + (down ? (e.shiftKey && e.key === 'Enter' ? -1 : 1) : -1))), c);
+    const next = cellInput(Math.max(0, Math.min(rows() - 1, r + (down ? 1 : -1))), c);
     if (next instanceof HTMLTextAreaElement) next.focus();
   });
 

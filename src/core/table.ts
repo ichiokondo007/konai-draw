@@ -233,7 +233,7 @@ export function setRowHeight(el: TableElement, row: number, height: number, meas
 export function scaleTable(el: TableElement, width: number, height: number, measure: MeasureFn): TableElement {
   const wide = scaleColumns(el, width, measure);
   if (height <= 0) return wide;
-  const k = Math.max(0, height) / (el.height || 1);
+  const k = Math.max(0, height) / (sum(el.rowHeights) || 1);
   return fitTable(withMinHeights(wide, el.rowHeights.map((h) => Math.max(1, Math.round(h * k)))), measure);
 }
 
@@ -465,6 +465,20 @@ export function nearTableEdge(el: TableElement, x: number, y: number, tolerance:
   const dx = ux - el.x, dy = uy - el.y;
   if (dx < -tolerance || dy < -tolerance || dx > el.width + tolerance || dy > el.height + tolerance) return false;
   return dx <= tolerance || dy <= tolerance || el.width - dx <= tolerance || el.height - dy <= tolerance;
+}
+
+/** A background colour (none: transparent) given to the table with no cells chosen: its header cells, or its background without a header. */
+export function tableBackground(el: TableElement, color: string, measure: MeasureFn): TableElement {
+  const heads = headerRanges(el);
+  if (!heads.length) return color === el.backgroundColor ? el : { ...el, backgroundColor: color };
+  let out = el;
+  for (const r of heads) out = updateCells(out, r, { fill: color === 'transparent' ? undefined : color }, measure);
+  return out;
+}
+
+/** The colour the panel shows as a table's background: its first header cell's, else its own background. */
+export function tableBackgroundShown(el: TableElement): string {
+  return headerRanges(el).length ? el.cells[0]?.[0]?.fill ?? 'transparent' : el.backgroundColor;
 }
 
 /** The table's header cells: its first row and / or first column (none without a header). */

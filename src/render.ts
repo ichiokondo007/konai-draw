@@ -14,7 +14,7 @@ import { arrowheadPoints } from './core/arrowheads.ts';
 import { canHoldLabels } from './core/labels.ts';
 import type { ImageSource } from './imageStore.ts';
 import { ACCENT, cache, roundedRectPath } from './render/shared.ts';
-import { drawCellRange, drawTable } from './render/table.ts';
+import { drawCellRange, drawTable, drawTableTabs } from './render/table.ts';
 import type { CellRange } from './core/table.ts';
 import { drawBlur, drawBlurOutlines, forgetBlurScratch } from './render/blur.ts';
 import { drawLineLabel, drawNote, drawShapeLabels, drawText, fontFor } from './render/text.ts';
@@ -44,6 +44,8 @@ export interface SceneOptions {
   dpr?: number;
   /** An element hidden while its text is edited. */
   skipId?: string | null;
+  /** The lone selected table's row and column tabs, the chosen ones lit. */
+  tableTabs?: { table: TableElement; chosen: CellRange | null } | null;
   /** The cells chosen in a table: a thick frame round them. */
   cellRange?: { table: TableElement; range: CellRange } | null;
   /** A note whose text is being typed: drawn without its text, which the text box shows. */
@@ -434,6 +436,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   if (opts.bindTarget) drawBindTarget(ctx, view, opts.bindTarget, dpr);
   if (opts.groupFrame) drawGroupFrame(ctx, view, opts.groupFrame, dpr);
   if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, opts.endHandles, opts.shapeHandles, dpr, opts.waypoints);
+  if (opts.tableTabs) drawTableTabs(ctx, opts.tableTabs.table, opts.tableTabs.chosen, view, dpr);
   if (opts.cellRange) drawCellRange(ctx, opts.cellRange.table, opts.cellRange.range, view, dpr);
 
   if (opts.selectionBox) {

@@ -2,6 +2,7 @@
 // click colours (one colour, or a container / card / badge / icon set). A click colours the selection, and the
 // next element, as the style panel does (see editor.applyStyles).
 import { STYLE_SECTIONS } from '../core/elements.ts';
+import { cellsScheme, rangeOf, tableScheme } from '../core/table.ts';
 import { FILLABLE_EFFECTS } from '../core/effects.ts';
 import { PALETTE, PALETTE_MODES, paletteColor, paletteStyle } from '../core/palette.ts';
 import type { PaletteMode } from '../core/palette.ts';
@@ -80,6 +81,24 @@ export function installPalette(editor: Editor): void {
     if (state.tool === 'fill' && !state.selectedIds.size) {
       const color = paletteColor(state.paletteMode, hue, level);
       if (color) editor.applyStyles({ strokeColor: color });
+      return;
+    }
+    // Tables alone: the chosen cells take the colour, or, with none chosen, the header cells and the lines (see
+    // tableScheme). One undo step.
+    const chosen = editor.selected();
+    if (chosen.length && chosen.every((el) => el.type === 'table')) {
+      const cells = state.cellSelection;
+      const next = state.elements.map((el) => {
+        if (el.type !== 'table' || !state.selectedIds.has(el.id)) return el;
+        const done = cells?.id === el.id ? cellsScheme(el, rangeOf(cells.anchor, cells.focus), state.paletteMode, hue, level, editor.measure) : tableScheme(el, state.paletteMode, hue, level, editor.measure);
+        return done ?? el;
+      });
+      if (next.some((el, i) => el !== state.elements[i])) {
+        editor.setElements(next);
+        editor.commit();
+      }
+      editor.updateUi();
+      editor.requestDraw();
       return;
     }
     const kinds = targets();

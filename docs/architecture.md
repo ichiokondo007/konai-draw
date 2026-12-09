@@ -577,7 +577,13 @@ sequenceDiagram
 - パネル：表だけのとき、背景色はセル選択中ならセルの `fill`、そうでなければ表の背景。「文字の寄せ」「太さ」「斜体」（`cellAlign`・`cellBold`・`cellItalic`）は選んだセル（無ければ全部）に効き、次のスタイルにはならない。文字の大きさ・フォントは表全体で、行を測り直す。
 - 大きさ：列の境界のドラッグは `column` 操作（回転を戻した移動量で `setColumnWidth`）。四隅は `resizedTable`（列を同じ割合、反対側の上の角を固定）、グループの拡大縮小では `scaleColumns`。
 - 作る：升目・貼り付け（タブを含み2行か2列以上）・データの窓は `placeTable`（見えている所かマウスの所の真ん中、選択、1手）。窓の「更新」は `withData`（同じ位置のセルの色と残った列の幅を保つ）。
-- 窓口：`create {type:'table', x, y, rows, header?, labelSize?, labelFont?, style?}`、`update` の `cells`・`header`・`columnWidths`・`width`（列を同じ割合）、`tableInsert`・`tableDelete {id, row|col}`、`describe` は `rows`・`columns`・`header`・`texts`。
+- 改善（設計 `docs/superpowers/specs/2026-12-09-table-2-design.md`）：
+  - `headerColumn`（左の列の見出し、右の線が太い）、`rowMinHeights`（行の最低の高さ。`setRowHeight`・`scaleTable`。行の出し入れで位置を保つ）。
+  - パレット：表だけが選ばれているとき `palette.ts` が `tableScheme`（セルなし：見出しのセルの色・線と文字、見出しが無ければ背景）か `cellsScheme`（選んだセル）。スタイル欄の背景色もセルなしなら `tableBackground`。「見出し」の行は `tableHeader`。
+  - つまみ：`tabAt`（画面の 16px、表から 4px、角の 10px は外す）と `drawTableTabs`。押すと列・行の選択（`tabs` 操作でドラッグして広げる）、境目は `column`・`row` 操作。横線のドラッグは `rowBorderAt`。回った表は `keepCorner` で回った角を保つ。
+  - 改行：Shift+Enter／Alt+Enter（キャンバス・窓とも）。入力中は `#cell-hint`。
+  - 文字の大きさ：スタイル欄の `labelSize` の枠をスライダー `#text-size`（8〜72）にし、文字・付箋は `fontSize`、図形・線・表は `labelSize`（表と付箋は測り直す）。
+- 窓口：`create {type:'table', x, y, rows, header?, headerColumn?, rowMinHeights?, labelSize?, labelFont?, style?}`、`update` の `cells`・`header`・`columnWidths`・`width`（列を同じ割合）、`tableInsert`・`tableDelete {id, row|col}`、`describe` は `rows`・`columns`・`header`・`texts`。
 
 ## 6. セキュリティ
 
