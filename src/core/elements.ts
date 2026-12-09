@@ -49,7 +49,7 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   // Never see-through: a blur that let the original show would hide nothing.
   blur: ['mode', 'strength'],
   // A rectangle's rows (round = the outer corners), and its text's size and font.
-  table: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'labelSize', 'fontFamily', 'opacity'],
+  table: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'labelSize', 'fontFamily', 'cellAlign', 'cellBold', 'cellItalic', 'opacity'],
 });
 export const LINE_HEIGHT = 1.25;
 export const DEFAULT_FONT_SIZE = 20;

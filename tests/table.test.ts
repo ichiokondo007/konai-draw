@@ -136,7 +136,7 @@ test('a table is hit anywhere inside, takes line ends, and has the shape rows wi
   assert.ok(hitTest(t, t.width / 2, t.height / 2));
   assert.ok(!hitTest(t, t.width + 40, t.height + 40));
   assert.ok(isBindable(t));
-  assert.deepEqual(STYLE_SECTIONS.table, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'labelSize', 'fontFamily', 'opacity']);
+  assert.deepEqual(STYLE_SECTIONS.table, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'labelSize', 'fontFamily', 'cellAlign', 'cellBold', 'cellItalic', 'opacity']);
 });
 
 test('ops: a table from rows; a preset fills it; cells, header and widths set; rows and columns in and out; describe', async () => {
@@ -173,4 +173,25 @@ test('ops: a table from rows; a preset fills it; cells, header and widths set; r
     [{ op: 'create', ref: 't', element: { type: 'table', x: 0, y: 0, rows: [['a']] } }, { op: 'tableInsert', id: 't', row: 1, col: 1 }],
     [{ op: 'create', ref: 't', element: { type: 'rectangle', x: 0, y: 0 } }, { op: 'tableInsert', id: 't', row: 0 }],
   ]) assert.equal(applyOps([], bad, ctx()).ok, false, JSON.stringify(bad));
+});
+
+test('a resized table scales its columns; the corner away from the handle stays, turned too', async () => {
+  const { resizedTable } = await import('../src/core/table.ts');
+  const { rotatePoint, centerOf } = await import('../src/core/rotate.ts');
+  const t = { ...make([['aaaa', 'bb'], ['c', 'd']]), x: 50, y: 60 };
+  const wide = resizedTable(t, t.width * 2, false, measure);
+  assert.deepEqual(wide.columnWidths, t.columnWidths.map((w) => w * 2));
+  assert.equal(wide.x, 50);
+  assert.equal(wide.y, 60);
+  const left = resizedTable(t, t.width * 2, true, measure);
+  assert.equal(left.x + left.width, t.x + t.width);
+  const turned = { ...t, angle: 0.5 };
+  const after = resizedTable(turned, t.width * 2, false, measure);
+  const a = rotatePoint([turned.x, turned.y], centerOf(turned), 0.5), b = rotatePoint([after.x, after.y], centerOf(after), 0.5);
+  assert.ok(Math.abs(a[0] - b[0]) < 1e-6 && Math.abs(a[1] - b[1]) < 1e-6);
+});
+
+test('pasted on the canvas, only tabs split columns: a sentence with commas is one column', () => {
+  assert.deepEqual(parseDelimited('Hello, world\nnext line', '\t'), [['Hello, world'], ['next line']]);
+  assert.equal(looksLikeTable(parseDelimited('just one line, with a comma', '\t')), false);
 });

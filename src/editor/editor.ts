@@ -25,6 +25,8 @@ import type { LineStyle } from '../core/route.ts';
 import type { PaletteMode } from '../core/palette.ts';
 import type { WindowPositions } from '../core/windows.ts';
 import { DEFAULT_EFFECT } from '../core/effects.ts';
+import { rangeOf } from '../core/table.ts';
+import type { CellRange, CellRef, TableCommand } from '../core/table.ts';
 import { DEFAULT_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import type { LabelSlot } from '../core/labels.ts';
 import { applyOps } from '../core/ops.ts';
@@ -50,7 +52,7 @@ import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type {
-  AppState, BlockArrowElement, Box, DrawElement, EffectKind, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View,
+  AppState, BlockArrowElement, Box, DrawElement, TableCell, TableElement, EffectKind, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View,
 } from '../core/types.ts';
 
 /** Screen pixels a straight line's section must be for a faint dot (add a turn) on its middle. */
@@ -95,6 +97,16 @@ export interface EditTarget {
   /** A turned text: its angle and the middle of the text, relative to x, y. */
   angle?: number;
   center?: Point;
+  /** A cell of the table `id`; `initial` is the text it starts with (a key typed over it), else the cell's own. */
+  cell?: CellRef;
+  initial?: string;
+}
+
+/** Cells chosen in the lone selected table `id`: from `anchor` to `focus` (both included). */
+export interface CellSelection {
+  id: string;
+  anchor: CellRef;
+  focus: CellRef;
 }
 
 /** The gesture in progress. */
@@ -108,7 +120,10 @@ export type Action =
   | { mode: 'draw'; startX: number; startY: number; el: DrawElement; start: string | null; candidate: string | null; straight?: boolean; anchor?: number | null }
   /** Dragging one end of the lone selected line or arrow; `candidate` is the shape it binds to if let go now. */
   | { mode: 'endpoint'; id: string; end: End; startX: number; startY: number; originals: DrawElement[]; candidate: string | null; moved: boolean }
-  | { mode: 'move'; startX: number; startY: number; originals: DrawElement[]; moved: boolean }
+  /** `cellClick`: a press on a cell of the table that was already alone selected; let go unmoved, that cell is chosen. */
+  | { mode: 'move'; startX: number; startY: number; originals: DrawElement[]; moved: boolean; cellClick?: { id: string; cell: CellRef } }
+  /** Dragging over the cells of the lone selected table: the chosen cells run from where it began to the pointer. */
+  | { mode: 'cells'; id: string }
   | { mode: 'resize'; handle: Handle; startX: number; startY: number; box: Box; originals: DrawElement[] }
   | { mode: 'box'; startX: number; startY: number; box: Box; keep: Set<string> }
   /** Dragging a turn, or a section's middle (`insert`), of the lone selected straight line. */
@@ -118,6 +133,8 @@ export type Action =
   /** Dragging a yellow handle of the lone selected block arrow (`original` is it as the drag began). */
   | { mode: 'adjust'; id: string; handle: BlockArrowHandle; startX: number; startY: number; original: BlockArrowElement; originals: DrawElement[]; moved: boolean }
   | { mode: 'erase'; erased: boolean }
+  /** Dragging a column border of the lone selected table (`original` is it as the drag began). */
+  | { mode: 'column'; id: string; col: number; startX: number; startY: number; original: TableElement; originals: DrawElement[]; moved: boolean }
   | {
     mode: 'rotate'; center: Point; frame: SelectionFrame; originals: DrawElement[]; delta: number;
     startPointerAngle: number; baseAngle: number;
@@ -179,6 +196,8 @@ export interface EditorState {
   copiedStyle: StylePatch | null;
   /** The type of the element the copied style came from (a highlight's widths become a shape's when pasted). */
   copiedStyleFrom: ElementType | null;
+  /** Cells chosen in the lone selected table, or null; it goes when the selection is anything else. */
+  cellSelection: CellSelection | null;
 }
 
 /** A scene to show: a parsed file, or a new empty one. */
@@ -333,6 +352,23 @@ export interface Editor {
    * or fills the region round it, or says why it cannot. One undo step.
    */
   fillClick(e: MouseEvent): void;
+  /**
+   * table.ts: a new table of these texts (the first row a header unless `header` is false), centred on `at`
+   * (scene coordinates) or on screenCenter() when it is null; selected, one undo step.
+   */
+  placeTable(texts: readonly (readonly string[])[], at: Point | null, header?: boolean, formats?: readonly (readonly Pick<TableCell, 'align' | 'bold' | 'italic'>[])[]): TableElement;
+  /** table.ts: the rows × columns grid under the shapes button. */
+  openTableGrid(): void;
+  /** table.ts: a key while cells are chosen (see cellKey); true when it was taken. */
+  cellKey(e: KeyboardEvent): boolean;
+  /** table.ts: the chosen cells as TSV (cut: their texts cleared, one undo step), or null when none are chosen. */
+  copyCells(cut: boolean): string | null;
+  /** table.ts: rows pasted into the chosen cells; false when none are chosen. */
+  pasteCells(rows: readonly (readonly string[])[]): boolean;
+  /** table.ts: a row or column in or out, or chosen, at `range` of `table` (the right-click menu). */
+  tableCommand(command: TableCommand, table: TableElement, range: CellRange): void;
+  /** tableData.ts: the データから作成 window, for a new table (null) or to edit table `id`. */
+  openTableData(id: string | null): void;
 }
 
 /** The element being drawn: a line bound to the shapes its ends are over, a highlight straight while Shift is held. */
@@ -405,6 +441,7 @@ export function createEditor(): Editor {
     /** Style taken by "copy style"; kept for this run only. */
     copiedStyle: null,
     copiedStyleFrom: null,
+    cellSelection: null,
   };
   const history = createHistory<DrawElement>([]);
   const images = createImageStore(() => requestDraw());
@@ -476,12 +513,21 @@ export function createEditor(): Editor {
       selectionBox: action?.mode === 'box' ? action.box : null,
       groupFrame: enteredGroupBox(),
       // A text being typed is the text box's; a label being typed is drawn as it is typed, with its shape.
-      skipId: editing && !editing.note && !editing.label ? editing.id : null,
+      skipId: editing && !editing.note && !editing.label && !editing.cell ? editing.id : null,
+      cellRange: cellRangeShown(),
       bareId: editing?.note ? editing.id : null,
       blurOutlines: state.tool === 'blur',
       images,
     });
     $('hint').hidden = drawing.length > 0 || editing !== null;
+  }
+
+  /** The chosen cells' box, framed over their table; none while a cell is typed in (the text box shows where). */
+  function cellRangeShown(): { table: TableElement; range: CellRange } | null {
+    const cells = state.cellSelection;
+    if (!cells || editor.editing) return null;
+    const table = state.elements.find((el) => el.id === cells.id);
+    return table?.type === 'table' ? { table, range: rangeOf(cells.anchor, cells.focus) } : null;
   }
 
   /** The end dots of the lone selected line; a bound end is filled. */
@@ -594,6 +640,16 @@ export function createEditor(): Editor {
 
   function select(ids: Iterable<string>) {
     state.selectedIds = expandToUnits(state.elements, ids, state.editingGroupId);
+    // Chosen cells stay only while their table alone is selected, inside its rows and columns as they are now.
+    const cells = state.cellSelection;
+    if (!cells) return;
+    const table = state.selectedIds.size === 1 && state.selectedIds.has(cells.id) ? state.elements.find((el) => el.id === cells.id) : undefined;
+    if (table?.type !== 'table') {
+      state.cellSelection = null;
+      return;
+    }
+    const inside = (c: CellRef): CellRef => ({ row: Math.min(c.row, table.cells.length - 1), col: Math.min(c.col, table.columnWidths.length - 1) });
+    state.cellSelection = { id: cells.id, anchor: inside(cells.anchor), focus: inside(cells.focus) };
   }
 
   function enterGroup(id: string) {
@@ -701,6 +757,13 @@ export function createEditor(): Editor {
     toggleEffects: notInstalled('toggleEffects'),
     placeWindows: notInstalled('placeWindows'),
     fillClick: notInstalled('fillClick'),
+    placeTable: notInstalled('placeTable'),
+    openTableGrid: notInstalled('openTableGrid'),
+    openTableData: notInstalled('openTableData'),
+    cellKey: notInstalled('cellKey'),
+    copyCells: notInstalled('copyCells'),
+    pasteCells: notInstalled('pasteCells'),
+    tableCommand: notInstalled('tableCommand'),
   };
   return editor;
 }

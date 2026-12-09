@@ -8,7 +8,9 @@ import { returnsToSelection } from '../core/tools.ts';
 import { toScreen } from '../core/view.ts';
 import { NOTE_DATE_SIZE, NOTE_PADDING, fitNote, noteDate, noteLines, refitNotes } from '../core/wrap.ts';
 import { fontFor } from '../render.ts';
-import type { DrawElement, NoteElement, TextElement } from '../core/types.ts';
+import { TABLE_PAD_X, cellBox, cellFont, cellLines, insertRow, refitTables, tableFont, tableFontSize, tableLineHeight, updateCells } from '../core/table.ts';
+import type { CellRef } from '../core/table.ts';
+import type { DrawElement, NoteElement, TableElement, TextElement } from '../core/types.ts';
 import type { Editor, EditTarget } from './editor.ts';
 
 export function installText(editor: Editor): void {
@@ -22,6 +24,10 @@ export function installText(editor: Editor): void {
     for (const el of elements) {
       if (el.type === 'text' || el.type === 'note') loads.push(document.fonts.load(cssFont(el.fontSize, el.fontFamily), el.text || ' '));
       if (el.type === 'note' && el.createdAt) loads.push(document.fonts.load(cssFont(NOTE_DATE_SIZE, el.fontFamily), noteDate(el.createdAt)));
+      if (el.type === 'table') {
+        const all = el.cells.flatMap((r) => r.map((c) => c.text)).join('');
+        if (all) loads.push(document.fonts.load(cssFont(tableFontSize(el), tableFont(el)), all));
+      }
       // A shape's texts and a line's label: the canvas does not ask for a font's characters itself.
       const labelText = canHoldLabels(el) ? Object.values(el.labels ?? {}).join('') : el.type === 'line' || el.type === 'arrow' ? el.label ?? '' : '';
       if (labelText && (canHoldLabels(el) || el.type === 'line' || el.type === 'arrow')) {
@@ -34,7 +40,9 @@ export function installText(editor: Editor): void {
   /** Texts and notes measured again: text boxes fitted (a turned one keeps its corner), notes as tall as their text needs; null when all fit. */
   function refitAll(elements: readonly DrawElement[]): DrawElement[] | null {
     const texts = refitTexts(elements, editor.measure, keepTurnedCorner);
-    return refitNotes(texts ?? elements, editor.measure) ?? texts;
+    const notes = refitNotes(texts ?? elements, editor.measure) ?? texts;
+    // A table's rows follow its text in its font.
+    return refitTables(notes ?? elements, editor.measure) ?? notes;
   }
 
   /**
@@ -70,7 +78,10 @@ export function installText(editor: Editor): void {
   function startEditing(target: EditTarget) {
     if (editor.editing) finishEditing();
     editor.editing = target;
-    if (target.label) {
+    if (target.cell) {
+      const table = findTable(target.id);
+      textArea.value = target.initial ?? table?.cells[target.cell.row]?.[target.cell.col]?.text ?? '';
+    } else if (target.label) {
       const el = state.elements.find((e) => e.id === target.id);
       textArea.value = el ? labelOf(el, target.label) : '';
     } else {
@@ -78,14 +89,19 @@ export function installText(editor: Editor): void {
       textArea.value = existing ? existing.text : '';
     }
     // A note's text and a shape's middle text wrap in the box as they are drawn.
-    textArea.classList.toggle('note', !!target.note || target.label === 'center');
-    textArea.classList.toggle('label', !!target.label);
-    const existing = target.label ? textArea.value : target.note ? findNote(target.id) : findText(target.id);
+    textArea.classList.toggle('note', !!target.note || target.label === 'center' || !!target.cell);
+    textArea.classList.toggle('label', !!target.label || !!target.cell);
+    const existing = target.label || target.cell ? textArea.value : target.note ? findNote(target.id) : findText(target.id);
     textArea.hidden = false;
     layoutEditor();
     textArea.focus();
     textArea.select();
     if (!existing) textArea.setSelectionRange(0, 0);
+    // A key typed over a cell starts it: the caret after that key, the cell drawn with it at once.
+    if (target.initial !== undefined) {
+      textArea.setSelectionRange(textArea.value.length, textArea.value.length);
+      previewCell();
+    }
     editor.updateUi();
     editor.requestDraw();
   }
@@ -93,6 +109,10 @@ export function installText(editor: Editor): void {
   function layoutEditor() {
     const { editing } = editor;
     if (!editing) return;
+    if (editing.cell) {
+      layoutCellEditor(editing, editing.cell);
+      return;
+    }
     if (editing.label) {
       layoutLabelEditor(editing, editing.label);
       return;
@@ -176,6 +196,66 @@ export function installText(editor: Editor): void {
     textArea.style.transform = `scale(${state.view.zoom})${turn}`;
   }
 
+  /** The table with this id, if there is one. */
+  const findTable = (id: string | null) => (id ? state.elements.find((el): el is TableElement => el.id === id && el.type === 'table') : undefined);
+
+  /**
+   * A cell's text box: on the cell's text as it is drawn (the canvas draws it as it is typed, so the box's letters
+   * are see-through and only its caret shows), as wide as the column inside its padding, turned with the table.
+   */
+  function layoutCellEditor(editing: EditTarget, cell: CellRef) {
+    const table = findTable(editing.id);
+    if (!table) return;
+    const f = cellFont(table, cell.row, cell.col);
+    const b = cellBox(table, cell.row, cell.col);
+    const lines = Math.max(1, cellLines(table, cell.row, cell.col, editor.measure).length);
+    const lineHeight = tableLineHeight(table);
+    const left = b.x + TABLE_PAD_X, top = b.y + b.height / 2 - (lines * lineHeight) / 2;
+    const r = canvas.getBoundingClientRect();
+    const [sx, sy] = toScreen(state.view, left, top);
+    textArea.style.left = `${r.left + sx}px`;
+    textArea.style.top = `${r.top + sy}px`;
+    textArea.style.font = `${f.italic ? 'italic ' : ''}${f.bold ? 'bold ' : ''}${fontFor(f.size, f.family)}`;
+    textArea.style.lineHeight = String(LINE_HEIGHT);
+    textArea.style.textAlign = f.align;
+    textArea.style.color = 'transparent';
+    textArea.style.caretColor = labelColor(table);
+    textArea.style.width = `${Math.max(4, b.width - TABLE_PAD_X * 2)}px`;
+    textArea.style.height = `${lines * lineHeight}px`;
+    const angle = normalizeAngle(table.angle);
+    const [cx, cy] = centerOf(table);
+    const turn = angle ? ` translate(${cx - left}px, ${cy - top}px) rotate(${angle}rad) translate(${left - cx}px, ${top - cy}px)` : '';
+    textArea.style.transform = `scale(${state.view.zoom})${turn}`;
+  }
+
+  /** The cell being typed is drawn as it is typed, its row growing with it; not an undo step yet. */
+  function previewCell() {
+    const { editing } = editor;
+    const cell = editing?.cell;
+    const table = findTable(editing?.id ?? null);
+    if (!cell || !table) return;
+    const typed = updateCells(table, { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col }, { text: textArea.value }, editor.measure);
+    editor.setElements(state.elements.map((el) => (el.id === table.id ? typed : el)));
+    editor.requestDraw();
+  }
+
+  /** Put the typed text into the cell; recorded when it changed. */
+  function finishCell(target: EditTarget, cell: CellRef, text: string) {
+    const table = findTable(target.id);
+    if (!table) return;
+    const done = updateCells(table, { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col }, { text }, editor.measure);
+    const recorded = history.current().find((e) => e.id === table.id);
+    const before = recorded?.type === 'table' ? recorded.cells[cell.row]?.[cell.col]?.text ?? '' : null;
+    if (before === null || before.replace(/\s+$/, '') !== text) {
+      editor.setElements(state.elements.map((e) => (e.id === table.id ? done : e)));
+      editor.commit();
+    } else if (recorded?.type === 'table' && recorded.cells.length === table.cells.length && recorded.columnWidths.length === table.columnWidths.length) {
+      // Unchanged: exactly as recorded, so the screen and the history agree.
+      editor.setElements(state.elements.map((e) => (e.id === table.id ? updateCells(table, { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col }, { text: before }, editor.measure) : e)));
+    }
+    state.cellSelection = { id: table.id, anchor: cell, focus: cell };
+  }
+
   /** The label being typed is drawn as it is typed; not an undo step yet. */
   function previewLabel() {
     const { editing } = editor;
@@ -236,7 +316,9 @@ export function installText(editor: Editor): void {
     textArea.style.textAlign = '';
     textArea.style.caretColor = '';
     const existing = findText(target.id);
-    if (target.label) {
+    if (target.cell) {
+      finishCell(target, target.cell, text);
+    } else if (target.label) {
       finishLabel(target, target.label, text);
     } else if (target.note) {
       finishNote(target, text);
@@ -275,7 +357,47 @@ export function installText(editor: Editor): void {
   textArea.addEventListener('input', () => {
     growNote();
     previewLabel();
+    previewCell();
     layoutEditor();
   });
   textArea.addEventListener('blur', () => finishEditing());
+
+  /**
+   * Keys that move between cells while one is typed in: Tab right (on to the next row; past the last cell a new
+   * row), Shift+Tab left, Enter down (Shift+Enter is a line break in the cell). The next cell is typed in at once.
+   */
+  textArea.addEventListener('keydown', (e) => {
+    const editing = editor.editing;
+    const cell = editing?.cell;
+    if (!editing || !cell || e.isComposing) return;
+    const tab = e.key === 'Tab', enter = e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+    if (!tab && !enter) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const id = editing.id;
+    finishEditing();
+    let table = findTable(id);
+    if (!table) return;
+    const rows = table.cells.length, cols = table.columnWidths.length;
+    let { row, col } = cell;
+    if (enter) row = Math.min(rows - 1, row + 1);
+    else if (e.shiftKey) {
+      if (col > 0) col--;
+      else if (row > 0) { row--; col = cols - 1; }
+    } else if (col < cols - 1) col++;
+    else if (row < rows - 1) { row++; col = 0; }
+    else {
+      // Past the last cell: a new row, its first cell next.
+      const grown = insertRow(table, rows, editor.measure);
+      if (grown !== table) {
+        editor.setElements(state.elements.map((el) => (el.id === grown.id ? grown : el)));
+        editor.commit();
+        table = grown;
+        row++;
+        col = 0;
+      }
+    }
+    state.cellSelection = { id: table.id, anchor: { row, col }, focus: { row, col } };
+    startEditing({ id: table.id, cell: { row, col }, x: table.x, y: table.y, fontSize: tableFontSize(table), fontFamily: tableFont(table), style: table });
+  });
 }

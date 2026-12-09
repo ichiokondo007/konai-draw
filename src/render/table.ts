@@ -3,9 +3,11 @@ import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
 import { cssFont } from '../core/fonts.ts';
 import { labelColor } from '../core/labels.ts';
-import { TABLE_PAD_X, cellBox, cellFont, cellLines, tableLineHeight } from '../core/table.ts';
-import type { CellRef } from '../core/table.ts';
-import type { TableElement } from '../core/types.ts';
+import { TABLE_PAD_X, cellBox, cellFont, cellLines, rangeBox, tableLineHeight } from '../core/table.ts';
+import type { CellRange, CellRef } from '../core/table.ts';
+import { centerOf, normalizeAngle } from '../core/rotate.ts';
+import { ACCENT } from './shared.ts';
+import type { TableElement, View } from '../core/types.ts';
 import { roundedRectPath } from './shared.ts';
 import { measureOn } from './text.ts';
 
@@ -113,4 +115,26 @@ export function drawTable(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Ta
     drawCellTexts(ctx, el, hideCell);
     ctx.restore();
   }
+}
+
+/** The chosen cells of a table: a thick accent frame round them, turned with the table, the same on screen at any zoom. */
+export function drawCellRange(ctx: CanvasRenderingContext2D, el: TableElement, range: CellRange, view: View, dpr: number) {
+  const b = rangeBox(el, range);
+  const zoom = view.zoom;
+  ctx.save();
+  const scale = zoom * dpr;
+  ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
+  const angle = normalizeAngle(el.angle);
+  if (angle) {
+    const [cx, cy] = centerOf(el);
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.translate(-cx, -cy);
+  }
+  ctx.fillStyle = 'rgba(15, 118, 110, 0.08)';
+  ctx.fillRect(b.x, b.y, b.width, b.height);
+  ctx.strokeStyle = ACCENT;
+  ctx.lineWidth = 2.5 / zoom;
+  ctx.strokeRect(b.x, b.y, b.width, b.height);
+  ctx.restore();
 }

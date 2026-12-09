@@ -100,6 +100,12 @@
     <button data-value="small">小</button><button data-value="medium">中</button><button data-value="large">大</button></div></section>
   <section data-section="labelSize"><h3>文字の大きさ</h3><div class="row" data-prop="labelSize" data-type="number">
     <button data-value="14">小</button><button data-value="20">中</button><button data-value="28">大</button></div></section>
+  <section data-section="cellAlign"><h3>文字の寄せ</h3><div class="row" data-prop="cellAlign">
+    <button data-value="left">左</button><button data-value="center">中央</button><button data-value="right">右</button></div></section>
+  <section data-section="cellBold"><h3>太さ</h3><div class="row" data-prop="cellBold" data-type="boolean">
+    <button data-value="false">標準</button><button data-value="true"><b>太字</b></button></div></section>
+  <section data-section="cellItalic"><h3>斜体</h3><div class="row" data-prop="cellItalic" data-type="boolean">
+    <button data-value="false">標準</button><button data-value="true"><i>斜体</i></button></div></section>
   <section data-section="labelSide"><h3>ラベルの位置</h3><div class="row" data-prop="labelSide">
     <button data-value="beside">横</button><button data-value="on">線上</button></div></section>
   <section data-section="mode"><h3>ぼかし方</h3><div class="row" data-prop="mode">
@@ -156,6 +162,30 @@
 <div id="more-menu" class="island menu" role="menu" aria-label="その他のメニュー" tabindex="-1" hidden></div>
 <div id="font-menu" class="island menu font-menu" role="menu" aria-label="フォント" tabindex="-1" hidden></div>
 <div id="shape-menu" class="island menu" role="menu" aria-label="図形" tabindex="-1" hidden></div>
+<div id="table-data-backdrop" hidden></div>
+<section id="table-data" class="island" role="dialog" aria-modal="true" aria-labelledby="table-data-title" hidden>
+  <header class="td-head"><h2 id="table-data-title">データから作成</h2><button id="table-data-close" type="button" aria-label="閉じる">×</button></header>
+  <div class="td-tools">
+    <button type="button" data-td-align="left" data-tip="左寄せ" aria-label="左寄せ"><svg viewBox="0 0 20 20"><path d="M3 5h14M3 9h9M3 13h14M3 17h9"/></svg></button>
+    <button type="button" data-td-align="center" data-tip="中央" aria-label="中央"><svg viewBox="0 0 20 20"><path d="M3 5h14M5.5 9h9M3 13h14M5.5 17h9"/></svg></button>
+    <button type="button" data-td-align="right" data-tip="右寄せ" aria-label="右寄せ"><svg viewBox="0 0 20 20"><path d="M3 5h14M8 9h9M3 13h14M8 17h9"/></svg></button>
+    <button type="button" id="table-data-bold" data-tip="太字" aria-label="太字"><b>B</b></button>
+    <button type="button" id="table-data-italic" data-tip="斜体" aria-label="斜体"><i>I</i></button>
+    <label class="td-header"><input type="checkbox" id="table-data-header" checked> 1行目を見出しにする</label>
+  </div>
+  <div id="table-data-scroll"><table id="table-data-grid"></table></div>
+  <div class="td-add"><button type="button" id="table-data-add-row">＋ 行</button><button type="button" id="table-data-add-col">＋ 列</button></div>
+  <footer class="td-foot">
+    <span class="td-keys">Excel やスプレッドシートの範囲をコピーして、升目で Ctrl+V ／ Esc 閉じる ／ Ctrl+Enter 作成</span>
+    <button type="button" id="table-data-clear">クリア</button>
+    <button type="button" id="table-data-create" class="primary">作成</button>
+  </footer>
+</section>
+<div id="table-grid" class="island" role="dialog" aria-label="表の大きさ" hidden>
+  <div id="table-grid-cells"></div>
+  <p id="table-grid-size">大きさを選ぶ</p>
+  <button id="table-grid-data" type="button">データから作成…</button>
+</div>
 
 <div id="color-picker" class="island" role="dialog" aria-label="色" tabindex="-1" hidden>
   <div class="cp-grid" role="group" aria-label="色の一覧"></div>

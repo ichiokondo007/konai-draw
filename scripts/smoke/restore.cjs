@@ -176,7 +176,7 @@ module.exports = async (ctx) => {
     const moreOpen = () => js(`!document.getElementById('more-menu').hidden`);
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
-    check('the … button opens its menu with four items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,effects');
+    check('the … button opens its menu with five items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,effects');
     check('the later item is grey with a tooltip, 塗りつぶし is not', await js(`(() => { const b = document.querySelector('#more-menu [data-item=toShapes]'), f = document.querySelector('#more-menu [data-item=fill]'); return b.getAttribute('aria-disabled') === 'true' && b.dataset.tip === '次のフェーズで追加します' && f.getAttribute('aria-disabled') !== 'true'; })()`));
     const snapshot = JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]);
     await clickAt(...(await centreOf('#more-menu [data-item=toShapes]')));
@@ -1369,7 +1369,7 @@ module.exports = async (ctx) => {
     await key('v');
     await clickAt(...await centre('#shape-menu-button'));
     const items = await js(`[...document.querySelectorAll('#shape-menu [data-item]')].map((b) => [b.dataset.item, !!b.querySelector('svg'), b.textContent])`);
-    check('the ▾ opens the list of the six shapes, each with its picture', await listOpen() && items.map((i) => i[0]).join() === 'rectangle,diamond,ellipse,blockArrow,freeshape,brace' && items.every((i) => i[1]) && items[3][2].includes('ブロック矢印') && items[4][2].includes('自由図形') && items[5][2].includes('括弧'), JSON.stringify(items));
+    check('the ▾ opens the list of the six shapes and 表, each with its picture', await listOpen() && items.map((i) => i[0]).join() === 'rectangle,diamond,ellipse,blockArrow,freeshape,brace,table' && items.every((i) => i[1]) && items[3][2].includes('ブロック矢印') && items[4][2].includes('自由図形') && items[5][2].includes('括弧') && items[6][2].includes('表'), JSON.stringify(items));
     check('the list opens below the shapes button', await js(`(() => { const m = document.getElementById('shape-menu').getBoundingClientRect(), b = document.getElementById('shape-button').getBoundingClientRect(); return m.top >= b.bottom && m.left <= b.right; })()`));
     await click('#shape-menu [data-item=blockArrow]'); await sleep(300);
     check('picking the block arrow makes it the tool and the button\'s shape, and saves it', !(await listOpen()) && JSON.stringify(await S()) === '{"tool":"blockArrow","lastShape":"blockArrow"}' && await icon() === 'blockArrow' && prefsFile().lastShape === 'blockArrow');
@@ -3712,6 +3712,158 @@ module.exports = async (ctx) => {
     await click('#palette .float-close'); await sleep(100);
     await click('#effects .float-close'); await sleep(100);
     check('effects: × closes both windows, saved closed', await js(`document.getElementById('palette').hidden && document.getElementById('effects').hidden`) && prefsFile().effectsOpen === false && prefsFile().paletteOpen === false);
+  }
+
+  // ---- 表: the size grid, pasted rows, column borders, resizing ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    await js(`document.getElementById('canvas').focus()`);
+    const centre = (sel) => js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const lastTable = async () => (await els()).filter((e) => e.type === 'table').at(-1);
+    await click('#shape-menu-button'); await sleep(200);
+    const items = await js(`[...document.querySelectorAll('#shape-menu [data-item]')].map((b) => b.dataset.item).join()`);
+    check('table: the shapes list ends with 表', items.endsWith(',table'), items);
+    await clickAt(...(await centre('#shape-menu [data-item=table]'))); await sleep(150);
+    check('table: 表 opens the size grid of 10 × 8', await js(`!document.getElementById('table-grid').hidden && document.querySelectorAll('#table-grid-cells button').length === 80`));
+    await clickAt(...(await centre('#table-grid-cells [data-rows="2"][data-cols="3"]'))); await sleep(250);
+    const T = await lastTable();
+    check('table: a 2 × 3 table placed, selected, header on; the grid closed', !!T && T.cells.length === 2 && T.columnWidths.length === 3 && T.header === true
+      && await js(`document.getElementById('table-grid').hidden && window.__konaiDebug.state.selectedIds.size === 1 && window.__konaiDebug.state.selectedIds.has(${JSON.stringify(T?.id)})`), JSON.stringify(T && [T.cells.length, T.columnWidths]));
+    // Its first border dragged 40 px right widens the first column by 40; undo puts it back.
+    const w0 = T.columnWidths[0];
+    await drag([[T.x + w0, T.y + T.height / 2], [T.x + w0 + 20, T.y + T.height / 2], [T.x + w0 + 40, T.y + T.height / 2]]);
+    const W = await lastTable();
+    check('table: dragging a column border widens that column only', W.columnWidths[0] === w0 + 40 && W.columnWidths[1] === T.columnWidths[1] && W.width === T.width + 40 && W.x === T.x, JSON.stringify([T.columnWidths, W.columnWidths]));
+    await key('z', ['control']); await sleep(150);
+    check('table: undo gives the width back in one step', (await lastTable()).columnWidths[0] === w0);
+    // The bottom-right corner dragged to double the width doubles each column.
+    await drag([[T.x + T.width, T.y + T.height], [T.x + T.width * 1.5, T.y + T.height + 10], [T.x + T.width * 2, T.y + T.height + 30]]);
+    const R = await lastTable();
+    check('table: a corner resize scales every column; the height follows the text', R.columnWidths.every((w, i) => Math.abs(w - T.columnWidths[i] * 2) <= 1) && R.height === T.height && R.x === T.x && R.y === T.y, JSON.stringify([T.columnWidths, R.columnWidths, R.height, T.height]));
+    // Rows copied from a spreadsheet, pasted on the canvas, become a table at the mouse; a plain word does not.
+    const count = (await els()).length;
+    mouse('mouseMove', 600, 500); await sleep(80);
+    const pasteText = (text) => js(`(() => { const dt = new DataTransfer(); dt.setData('text/plain', ${JSON.stringify(text)}); document.getElementById('canvas').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
+    await pasteText('Name\tPort\r\nweb\t80\r\n'); await sleep(250);
+    const P = await lastTable();
+    check('table: pasted tab-separated rows make a table at the mouse, header on, selected', (await els()).length === count + 1 && P.cells.length === 2 && P.columnWidths.length === 2 && P.cells[1][1].text === '80' && P.header
+      && Math.abs(P.x + P.width / 2 - 600) <= 1 && Math.abs(P.y + P.height / 2 - 500) <= 1 && await js(`window.__konaiDebug.state.selectedIds.has(${JSON.stringify(P.id)})`), JSON.stringify(P && [P.x, P.y, P.width, P.height]));
+    await pasteText('hello'); await sleep(200);
+    check('table: a single word pasted makes nothing', (await els()).length === count + 1);
+
+    // ---- cells: choosing, typing, keys, colours, rows and columns, copying ----
+    const byId = async (id) => (await els()).find((e) => e.id === id);
+    const cellCentre = (t, r, c) => [t.x + t.columnWidths.slice(0, c).reduce((a, b) => a + b, 0) + t.columnWidths[c] / 2, t.y + t.rowHeights.slice(0, r).reduce((a, b) => a + b, 0) + t.rowHeights[r] / 2];
+    const chosenCells = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.cellSelection))`);
+    const typing = () => js(`!document.getElementById('text-editor').hidden`);
+    const typeIn = (text) => js(`(() => { const t = document.getElementById('text-editor'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); })()`);
+    await clickAt(...cellCentre(P, 1, 0)); await sleep(100);
+    let cs = await chosenCells();
+    check('table: a second click on the selected table chooses that cell', !!cs && cs.id === P.id && cs.anchor.row === 1 && cs.anchor.col === 0 && cs.focus.row === 1 && cs.focus.col === 0, JSON.stringify(cs));
+    await key('x'); await sleep(150);
+    check('table: a letter starts typing over the chosen cell', await typing() && await js(`document.getElementById('text-editor').value === 'x'`));
+    await typeIn('xyz'); await key('Tab'); await sleep(150);
+    let Q = await byId(P.id);
+    check('table: Tab keeps the text and types in the cell to the right', Q.cells[1][0].text === 'xyz' && await typing() && (await chosenCells())?.focus.col === 1, JSON.stringify(Q.cells));
+    await typeIn('443'); await key('Tab'); await sleep(150);
+    Q = await byId(P.id);
+    check('table: Tab on the last cell adds a row and types in its first cell', Q.cells.length === 3 && Q.cells[1][1].text === '443' && (await chosenCells())?.focus.row === 2 && await typing(), JSON.stringify(Q.cells.map((r) => r.map((c) => c.text))));
+    await key('Escape'); await sleep(100);
+    await key('z', ['control']); await sleep(150);
+    check('table: undo takes the added row away in one step', (await byId(P.id)).cells.length === 2);
+    await key('z', ['control']); await sleep(150);
+    check('table: undo then gives the typed text back in one step', (await byId(P.id)).cells[1][1].text === '80' && (await byId(P.id)).cells[1][0].text === 'xyz');
+    // Choose (0,0) → (1,1) with Shift+click, colour them, then clear their texts: the colour stays.
+    await js(`window.__konaiDebug.select([${JSON.stringify(P.id)}])`);
+    Q = await byId(P.id);
+    await clickAt(...cellCentre(Q, 0, 0)); await sleep(100);
+    if (!(await chosenCells())) { await clickAt(...cellCentre(Q, 0, 0)); await sleep(100); }
+    mouse('mouseMove', ...cellCentre(Q, 1, 1));
+    wc.sendInputEvent({ type: 'mouseDown', x: Math.round(cellCentre(Q, 1, 1)[0]), y: Math.round(cellCentre(Q, 1, 1)[1]), button: 'left', clickCount: 1, modifiers: ['shift'] });
+    wc.sendInputEvent({ type: 'mouseUp', x: Math.round(cellCentre(Q, 1, 1)[0]), y: Math.round(cellCentre(Q, 1, 1)[1]), button: 'left', clickCount: 1, modifiers: ['shift'] });
+    await sleep(200);
+    cs = await chosenCells();
+    check('table: Shift+click widens the chosen cells', !!cs && cs.anchor.row === 0 && cs.anchor.col === 0 && cs.focus.row === 1 && cs.focus.col === 1, JSON.stringify(cs));
+    await click('#style-panel .swatches[data-prop="backgroundColor"][data-palette="shape"] [data-value="#ffc9c9"]'); await sleep(150);
+    Q = await byId(P.id);
+    check('table: a background colour with cells chosen colours those cells, not the table', Q.cells.every((r) => r.every((c) => c.fill === '#ffc9c9')) && Q.backgroundColor === P.backgroundColor, JSON.stringify(Q.cells));
+    await click('#style-panel [data-prop="cellBold"] [data-value="true"]'); await sleep(150);
+    check('table: 太字 makes the chosen cells bold', (await byId(P.id)).cells[1].every((c) => c.bold === true));
+    await key('c', ['control']); await sleep(200);
+    const copied = await js(`navigator.clipboard.readText()`);
+    check('table: Ctrl+C copies the chosen cells as tab-separated text', copied === 'Name\tPort\nxyz\t80', JSON.stringify(copied));
+    await key('Delete'); await sleep(150);
+    Q = await byId(P.id);
+    check('table: Delete clears the chosen cells\' texts and keeps the table and colours', !!Q && Q.cells.every((r) => r.every((c) => c.text === '' && c.fill === '#ffc9c9')));
+    await key('z', ['control']); await sleep(150);
+    // Rows pasted into a chosen cell spread from it, the table growing to take them.
+    await js(`(() => { const s = window.__konaiDebug.state; s.cellSelection = { id: ${JSON.stringify(P.id)}, anchor: { row: 1, col: 1 }, focus: { row: 1, col: 1 } }; })()`);
+    await pasteText('a\tb\nc\td'); await sleep(200);
+    Q = await byId(P.id);
+    check('table: Ctrl+V into a chosen cell spreads the rows from it, growing the table', Q.cells.length === 3 && Q.columnWidths.length === 3 && Q.cells[1][1].text === 'a' && Q.cells[2][2].text === 'd' && (await els()).length === count + 1, JSON.stringify(Q.cells.map((r) => r.map((c) => c.text))));
+    await key('z', ['control']); await sleep(150);
+    Q = await byId(P.id);
+    // The right-click menu on a cell: its items; a row below, a column deleted, a whole row chosen.
+    const rightAt = async (x, y) => { mouse('mouseMove', x, y); wc.sendInputEvent({ type: 'mouseDown', x: Math.round(x), y: Math.round(y), button: 'right', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x: Math.round(x), y: Math.round(y), button: 'right', clickCount: 1 }); await sleep(300); };
+    await key('Escape'); await sleep(50);
+    await rightAt(...cellCentre(Q, 1, 1));
+    const menu = await js(`[...document.querySelectorAll('#context-menu [data-item]')].map((b) => b.dataset.item).join()`);
+    check('table: right-click on a cell offers rows and columns first', menu.startsWith('columnLeft,columnRight,deleteColumn,rowAbove,rowBelow,deleteRow,selectRow,selectColumn,tableData,cut'), menu);
+    await click('#context-menu [data-item=rowBelow]'); await sleep(200);
+    Q = await byId(P.id);
+    check('table: 行を下に挿入 adds an empty row below and chooses it', Q.cells.length === 3 && Q.cells[2].every((c) => c.text === '' && !c.fill) && (await chosenCells())?.focus.row === 2, JSON.stringify(Q.cells.map((r) => r.map((c) => c.text))));
+    await rightAt(...cellCentre(Q, 0, 0));
+    await click('#context-menu [data-item=deleteColumn]'); await sleep(200);
+    Q = await byId(P.id);
+    check('table: 列を削除 takes that column out; the chosen cell stays inside', Q.columnWidths.length === 1 && Q.cells[0][0].text === 'Port' && (await chosenCells())?.focus.col === 0, JSON.stringify([Q.cells.map((r) => r.map((c) => c.text)), await chosenCells()]));
+    await rightAt(...cellCentre(Q, 2, 0));
+    await click('#context-menu [data-item=deleteRow]'); await sleep(200);
+    Q = await byId(P.id);
+    cs = await chosenCells();
+    check('table: deleting the row with the chosen cell keeps the choice inside the table', Q.cells.length === 2 && !!cs && cs.focus.row <= 1 && cs.anchor.row <= 1, JSON.stringify(cs));
+    await rightAt(...cellCentre(Q, 1, 0));
+    check('table: the only column cannot be deleted', await js(`document.querySelector('#context-menu [data-item=deleteColumn]')?.getAttribute('aria-disabled') === 'true'`));
+    await click('#context-menu [data-item=selectRow]'); await sleep(150);
+    cs = await chosenCells();
+    check('table: 行を選択 chooses the whole row', !!cs && cs.anchor.row === 1 && cs.focus.row === 1 && cs.anchor.col === 0 && cs.focus.col === Q.columnWidths.length - 1, JSON.stringify(cs));
+    // A double click on a cell types in it with its text.
+    await key('Escape'); await key('Escape'); await sleep(50);
+    const dblAt = (x, y) => { for (const n of [1, 2]) { wc.sendInputEvent({ type: 'mouseDown', x: Math.round(x), y: Math.round(y), button: 'left', clickCount: n }); wc.sendInputEvent({ type: 'mouseUp', x: Math.round(x), y: Math.round(y), button: 'left', clickCount: n }); } };
+    dblAt(...cellCentre(Q, 0, 0)); await sleep(300);
+    check('table: a double click on a cell types in it, starting with its text', await typing() && await js(`document.getElementById('text-editor').value === 'Port'`));
+    await key('Escape'); await sleep(100);
+    // ---- データから作成: the window, pasting into its grid, making a table, editing one ----
+    await key('Escape'); await sleep(50);
+    await click('#more-button'); await sleep(150);
+    await click('#more-menu [data-item=tableData]'); await sleep(200);
+    check('table: … > データから表を作成… opens the data window with a 3 × 3 grid', await js(`!document.getElementById('table-data').hidden && document.querySelectorAll('#table-data-grid textarea').length === 9 && document.getElementById('table-data-create').disabled`));
+    await js(`(() => { const a = document.querySelector('#table-data-grid textarea[data-row="0"][data-col="0"]'); a.focus(); const dt = new DataTransfer(); dt.setData('text/plain', 'URL\\tVersion\\tState\\tOwner\\r\\n/v1/users\\tVersion 1\\tok\\tA\\r\\n/v2/users\\t"Version 2\\n(beta)"\\tnew\\tB\\r\\n'); a.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
+    await sleep(150);
+    const gridSize = await js(`[document.querySelectorAll('#table-data-grid tr').length - 1, document.querySelectorAll('#table-data-grid tr:nth-child(2) textarea').length, document.querySelector('#table-data-grid textarea[data-row="2"][data-col="1"]').value]`);
+    check('table: rows pasted into the grid fill it, growing to 3 × 4, a quoted line break kept', gridSize[0] === 3 && gridSize[1] === 4 && gridSize[2] === 'Version 2\n(beta)', JSON.stringify(gridSize));
+    const before = (await els()).length;
+    await click('#table-data-create'); await sleep(300);
+    const D = await lastTable();
+    check('table: 作成 makes that table, selected, and closes the window', (await els()).length === before + 1 && D.cells.length === 3 && D.columnWidths.length === 4 && D.cells[2][1].text === 'Version 2\n(beta)' && D.header
+      && await js(`document.getElementById('table-data').hidden && window.__konaiDebug.state.selectedIds.has(${JSON.stringify(D.id)})`), JSON.stringify(D && D.cells.map((r) => r.map((c) => c.text))));
+    // Colour a cell, then change another cell's text in the window: the colour stays.
+    await js(`(() => { const s = window.__konaiDebug.state; s.cellSelection = { id: ${JSON.stringify(D.id)}, anchor: { row: 1, col: 2 }, focus: { row: 1, col: 2 } }; })()`);
+    await click('#style-panel .swatches[data-prop="backgroundColor"][data-palette="shape"] [data-value="#b2f2bb"]'); await sleep(150);
+    await rightAt(...cellCentre(await byId(D.id), 0, 0));
+    await click('#context-menu [data-item=tableData]'); await sleep(200);
+    check('table: データで編集… opens the window with the table\'s texts', await js(`!document.getElementById('table-data').hidden && document.getElementById('table-data-create').textContent === '更新' && document.querySelector('#table-data-grid textarea[data-row="1"][data-col="0"]').value === '/v1/users'`));
+    await js(`(() => { const t = document.querySelector('#table-data-grid textarea[data-row="1"][data-col="0"]'); t.value = '/v1/members'; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await click('#table-data-create'); await sleep(250);
+    const E = await byId(D.id);
+    check('table: 更新 changes that cell and keeps the colour of another', E.cells[1][0].text === '/v1/members' && E.cells[1][2].fill === '#b2f2bb' && E.columnWidths[1] === D.columnWidths[1], JSON.stringify(E.cells[1]));
+    await key('z', ['control']); await sleep(150);
+    check('table: undo after 更新 gives the old text back in one step', (await byId(D.id)).cells[1][0].text === '/v1/users');
+    await click('#more-button'); await sleep(150);
+    await click('#more-menu [data-item=tableData]'); await sleep(200);
+    await key('Escape'); await sleep(150);
+    check('table: Escape closes the window and makes nothing', await js(`document.getElementById('table-data').hidden`) && (await els()).length === before + 1);
   }
 
   // A drawing made by the MCP server (tests/fixtures/mcp/docker.konai, built from its operation list): it opens

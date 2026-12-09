@@ -22,6 +22,9 @@ export const MAX_ROWS = 200;
 export const MAX_COLUMNS = 30;
 export const MAX_CELL_TEXT = 2000;
 
+/** What the right-click menu does to a table's rows and columns. */
+export type TableCommand = 'columnLeft' | 'columnRight' | 'deleteColumn' | 'rowAbove' | 'rowBelow' | 'deleteRow' | 'selectRow' | 'selectColumn';
+
 /** A cell by its row and column, from 0. */
 export type CellRef = { row: number; col: number };
 /** Cells from (r0, c0) to (r1, c1), both included; r0 ≤ r1 and c0 ≤ c1. */
@@ -273,13 +276,13 @@ export function tableTexts(el: TableElement): string[][] {
 }
 
 /**
- * Pasted rows: split on tabs when there are any, else on commas. A cell in double quotes may hold line
+ * Pasted rows: split on `separator`, or on tabs when there are any, else on commas. A cell in double quotes may hold line
  * breaks, separators and doubled quotes (as Excel writes them). CRLF is a line break; a last empty line is
  * not a row. Short rows are padded with empty cells.
  */
-export function parseDelimited(text: string): string[][] {
+export function parseDelimited(text: string, separator?: '\t' | ','): string[][] {
   const src = text.replace(/\r\n?/g, '\n');
-  const delim = src.includes('\t') ? '\t' : ',';
+  const delim = separator ?? (src.includes('\t') ? '\t' : ',');
   const rows: string[][] = [];
   let row: string[] = [], field = '', quoted = false, i = 0;
   while (i < src.length) {
@@ -376,4 +379,28 @@ export function refitTables(elements: readonly DrawElement[], measure: MeasureFn
     return fitted;
   });
   return changed ? out : null;
+}
+
+/**
+ * A table resized by a frame handle to about `width` wide: its columns scaled (see scaleColumns), its height
+ * following its text. The top corner away from the handle stays where it is on screen (the top-right one for a
+ * handle on the left), turned or not.
+ */
+export function resizedTable(el: TableElement, width: number, fromLeft: boolean, measure: MeasureFn): TableElement {
+  const scaled = scaleColumns(el, width, measure);
+  const anchor = (t: TableElement): [number, number] => {
+    const corner: [number, number] = [fromLeft ? t.x + t.width : t.x, t.y];
+    const angle = normalizeAngle(t.angle);
+    return angle ? rotatePoint(corner, centerOf(t), angle) : corner;
+  };
+  const [ax, ay] = anchor(el), [bx, by] = anchor(scaled);
+  return { ...scaled, x: scaled.x + ax - bx, y: scaled.y + ay - by };
+}
+
+/** A scene point inside the table within `tolerance` of its outline (where a press moves the table, not a cell). */
+export function nearTableEdge(el: TableElement, x: number, y: number, tolerance: number): boolean {
+  const [ux, uy] = unturned(el, x, y);
+  const dx = ux - el.x, dy = uy - el.y;
+  if (dx < -tolerance || dy < -tolerance || dx > el.width + tolerance || dy > el.height + tolerance) return false;
+  return dx <= tolerance || dy <= tolerance || el.width - dx <= tolerance || el.height - dy <= tolerance;
 }

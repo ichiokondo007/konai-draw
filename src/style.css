@@ -140,6 +140,51 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .menu button[aria-disabled="true"] { opacity: 0.35; cursor: default; background: transparent; }
 .menu .menu-sep { height: 1px; margin: 4px 6px; background: var(--line); }
 
+/* The table size grid under the shapes button: 10 × 8 cells, lit up to the one under the pointer */
+#table-grid { position: fixed; z-index: 10; padding: 10px; }
+#table-grid[hidden] { display: none; }
+#table-grid-cells { display: grid; grid-template-columns: repeat(10, 18px); gap: 3px; }
+#table-grid-cells button { width: 18px; height: 18px; padding: 0; border: 1px solid #c9cfd4; border-radius: 3px; background: #fff; }
+#table-grid-cells button.on { background: var(--accent-soft); border-color: var(--accent); }
+#table-grid-size { margin: 8px 0 6px; text-align: center; color: var(--muted); }
+#table-grid-data { width: 100%; height: 28px; border-radius: 6px; color: var(--accent); }
+#table-grid-data:hover { background: var(--hover); }
+
+/* The データから作成 window: a spreadsheet-like grid in the middle, over a faint backdrop */
+#table-data-backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(17, 24, 39, 0.18); }
+#table-data-backdrop[hidden] { display: none; }
+#table-data {
+  position: fixed; z-index: 21; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(860px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
+  display: flex; flex-direction: column; padding: 0; user-select: none;
+}
+#table-data[hidden] { display: none; }
+.td-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 6px; }
+.td-head h2 { margin: 0; font-size: 15px; }
+#table-data-close { width: 28px; height: 28px; border-radius: 6px; font-size: 18px; color: var(--muted); }
+.td-tools { display: flex; align-items: center; gap: 4px; padding: 4px 14px 8px; border-bottom: 1px solid var(--line); }
+.td-tools button { width: 30px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 15px; }
+.td-tools button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.td-tools button:hover, .td-add button:hover, #table-data-close:hover { background: var(--hover); }
+.td-header { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+#table-data-scroll { flex: 1; min-height: 160px; overflow: auto; padding: 8px 14px; }
+#table-data-grid { border-collapse: collapse; }
+#table-data-grid th { background: #f3f4f6; color: var(--muted); font-weight: normal; font-size: 12px; padding: 2px 6px; border: 1px solid var(--line); min-width: 28px; }
+#table-data-grid td { border: 1px solid #c9cfd4; padding: 0; background: #f6fafe; }
+#table-data-grid td.chosen { background: var(--accent-soft); }
+#table-data-grid textarea {
+  display: block; width: 150px; min-height: 26px; height: 26px; margin: 0; padding: 4px 6px; border: 0; resize: horizontal;
+  background: transparent; font: 13px/1.4 system-ui, "Noto Sans CJK JP", sans-serif; color: var(--ink); overflow: hidden; white-space: pre;
+}
+#table-data-grid textarea:focus { outline: 2px solid var(--accent); outline-offset: -2px; background: #fff; }
+.td-add { display: flex; gap: 6px; padding: 0 14px 6px; }
+.td-add button { height: 26px; padding: 0 10px; border-radius: 6px; color: var(--accent); }
+.td-foot { display: flex; align-items: center; gap: 8px; padding: 10px 14px 12px; border-top: 1px solid var(--line); }
+.td-keys { flex: 1; color: var(--muted); font-size: 12px; }
+.td-foot button { height: 32px; padding: 0 18px; border-radius: 8px; border: 1.5px solid #9ca3af; background: #f3f4f6; font-weight: 600; }
+.td-foot button.primary { border-color: var(--accent); background: var(--accent); color: #fff; }
+.td-foot button:disabled { opacity: 0.45; cursor: default; }
+
 /* Colour palette: beside the style panel (which may come and go), so it never moves */
 #palette {
   top: 76px;

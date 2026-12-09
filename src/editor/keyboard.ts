@@ -32,6 +32,11 @@ export function installKeyboard(editor: Editor): void {
     }
     // Fields (the library's search box and edit dialog) keep their keys.
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+    // Chosen cells of a table take the arrows, Delete, Enter, Escape and letters (see editor/table.ts).
+    if (!editor.action && editor.cellKey(e)) {
+      editor.endNudge();
+      return;
+    }
     if (e.key === 'Shift') straighten(true);
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
