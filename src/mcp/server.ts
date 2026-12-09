@@ -25,6 +25,11 @@ Operations:
   effect {kind, x, y, width?, height?}: a hand-drawn mark to point at something — exclaim (!! speech bubble), sparkle,
   burst (focus lines round a box: give it the box's size plus a margin), accent (three little strokes), bars (three
   bars), heart, check, swoosh (curling arrow), scribble (ring scribbled round a thing), puff. Usual sizes 56–200 px.
+  table {x, y, rows:[["Destination","Next Hop"],["10.0.0.0/16","eth1"]], header?:true, labelSize?, labelFont?}: a
+  hand-drawn table; columns fit their text (long text wraps at 280 px), the first row is a bold header unless header:false.
+  update set: {cells:[{row, col, text?, fill?, align?:"left"|"center"|"right", bold?, italic?}], header?, columnWidths?:[...], width?}
+  (fill: a colour or null; colour a header row by filling its cells). tableInsert/tableDelete: {op, id, row} or {op, id, col}
+  (insert before that row/col; the count adds at the end). describe gives rows, columns, header and texts.
   labels (shapes): {center|top|bottom|left|right|topLeft|topRight|bottomLeft|bottomRight: "text"}; "\\n" breaks lines.
   A frame round other elements: {type:"rectangle", contains:[ids or refs], labels:{topLeft:"APP"}} (no x/y/size;
   dashed light gray by default; sent to the back).
@@ -34,7 +39,8 @@ Operations:
   side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
 - reconnect: {op:"reconnect", id, from?, to?, fromSide?, fromAt?, toSide?, toAt?} ("auto" removes a side).
 - update: {op:"update", id, set:{x?, y?, width?, height?, angle?, strokeColor?, backgroundColor?, fillStyle?, strokeStyle?, strokeWidth?, ...}}
-- move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot, text}, reorder {ids, to:"front"|"back"|"forward"|"backward"}.
+- move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot, text}, reorder {ids, to:"front"|"back"|"forward"|"backward"},
+  tableInsert / tableDelete (see table).
 - group: {op:"group", ref?, ids} makes the things one group (moved, selected and copied together; a group inside a group is
   fine; things all inside one group are grouped inside it). ungroup: {op:"ungroup", ids} takes a group apart (name the group, or any member for its outermost group).
   A group's id (or its ref) can stand in any "ids" list for all its members, e.g. {op:"move", ids:["pico"], dx:0, dy:40}.

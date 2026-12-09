@@ -138,3 +138,39 @@ test('a table is hit anywhere inside, takes line ends, and has the shape rows wi
   assert.ok(isBindable(t));
   assert.deepEqual(STYLE_SECTIONS.table, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'labelSize', 'fontFamily', 'opacity']);
 });
+
+test('ops: a table from rows; a preset fills it; cells, header and widths set; rows and columns in and out; describe', async () => {
+  const { applyOps, describeScene } = await import('../src/core/ops.ts');
+  const { DEFAULT_STYLE } = await import('../src/core/elements.ts');
+  const ctx = () => ({ measure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', rng });
+  const r = applyOps([], [
+    { op: 'create', ref: 't', element: { type: 'table', x: 10, y: 20, rows: [['Key', 'Payload'], ['1234', '{...}']], header: true, style: { preset: 'card', color: 'skyBlue' } } },
+    { op: 'update', id: 't', set: { cells: [{ row: 1, col: 0, text: '4567', fill: '#b2f2bb', bold: true }], columnWidths: [100, 120] } },
+    { op: 'tableInsert', id: 't', row: 1 },
+    { op: 'tableDelete', id: 't', col: 0 },
+  ], ctx());
+  assert.ok(r.ok, r.ok ? '' : r.error);
+  if (!r.ok) return;
+  const t = r.elements[0];
+  assert.ok(t.type === 'table');
+  if (t.type !== 'table') return;
+  assert.notEqual(t.backgroundColor, 'transparent');
+  assert.deepEqual(t.columnWidths, [120]);
+  assert.equal(t.cells.length, 3);
+  assert.deepEqual(tableTexts(t), [['Payload'], [''], ['{...}']]);
+  assert.equal(t.width, 120);
+  const d = describeScene(r.elements, 0).elements[0];
+  assert.equal(d.rows, 3);
+  assert.equal(d.columns, 1);
+  assert.equal(d.header, true);
+  assert.deepEqual(d.texts, [['Payload'], [''], ['{...}']]);
+  const filled = applyOps([], [{ op: 'create', ref: 't', element: { type: 'table', x: 0, y: 0, rows: [['a', 'b'], ['c', 'd']] } }, { op: 'update', id: 't', set: { cells: [{ row: 1, col: 0, fill: '#b2f2bb', bold: true }] } }], ctx());
+  assert.ok(filled.ok && filled.elements[0].type === 'table' && filled.elements[0].cells[1][0].fill === '#b2f2bb' && filled.elements[0].cells[1][0].bold === true);
+  for (const bad of [
+    [{ op: 'create', element: { type: 'table', x: 0, y: 0, rows: [] } }],
+    [{ op: 'create', element: { type: 'table', x: 0, y: 0, rows: [['a', 3]] } }],
+    [{ op: 'create', ref: 't', element: { type: 'table', x: 0, y: 0, rows: [['a']] } }, { op: 'update', id: 't', set: { cells: [{ row: 5, col: 0, text: 'x' }] } }],
+    [{ op: 'create', ref: 't', element: { type: 'table', x: 0, y: 0, rows: [['a']] } }, { op: 'tableInsert', id: 't', row: 1, col: 1 }],
+    [{ op: 'create', ref: 't', element: { type: 'rectangle', x: 0, y: 0 } }, { op: 'tableInsert', id: 't', row: 0 }],
+  ]) assert.equal(applyOps([], bad, ctx()).ok, false, JSON.stringify(bad));
+});
