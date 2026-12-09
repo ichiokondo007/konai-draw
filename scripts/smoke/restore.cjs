@@ -3951,6 +3951,24 @@ module.exports = async (ctx) => {
     await drag([[KR0.x + KR0.width, KR0.y + KR0.height], [KR0.x + KR0.width * 1.2, KR0.y + KR0.height * 1.2], [KR0.x + KR0.width * 1.5, KR0.y + KR0.height * 1.5]]);
     const KR = await byId(K.id);
     check('table: a corner resize scales the rows too', Math.abs(KR.height - KR0.height * 1.5) <= 4 && Math.abs(KR.width - KR0.width * 1.5) <= 4 && KR.x === KR0.x && KR.y === KR0.y, JSON.stringify([KR0.width, KR0.height, KR.width, KR.height]));
+    // The rotation handle stays visible over the column tabs; the bottom-middle handle scales every row.
+    await key('Escape'); await sleep(50);
+    // The table scrolled up so its frame is in the window.
+    await js(`(() => { const s = window.__konaiDebug.state; const t = s.elements.find((e) => e.id === ${JSON.stringify(K.id)}); s.view = { zoom: 1, scrollX: 0, scrollY: 150 - t.y }; })()`);
+    await js(`window.__konaiDebug.select([${JSON.stringify(K.id)}])`); await sleep(150);
+    const fr = await js(`window.__konaiDebug.frameOnScreen()`);
+    const stem = await js(`(() => { const c = document.getElementById('canvas'); const r = c.getBoundingClientRect(); const d = c.width / r.width; const f = ${JSON.stringify(fr)}; const x = f.handles.n[0], y = f.handles.n[1] - 5; const w = Math.round(7 * d); const t = document.createElement('canvas'); t.width = w; t.height = 1; const g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(c, Math.round((x - 3 - r.left) * d), Math.round((y - r.top) * d), w, 1, 0, 0, w, 1); const p = g.getImageData(0, 0, w, 1).data; let min = 255; for (let i = 0; i < p.length; i += 4) min = Math.min(min, p[i]); return min; })()`);
+    check('table: the rotation handle\'s stem shows over the column tabs', stem < 150, String(stem));
+    // The palette window (opened above) may sit over the handle: closed first.
+    if (!(await js(`document.getElementById('palette').hidden`))) { await click('#palette-button'); await sleep(150); }
+    const KS0 = await byId(K.id);
+    const sh = fr.handles.s;
+    const under = await js(`(() => { const e = document.elementFromPoint(${sh[0]}, ${sh[1]}); return e ? e.tagName + '#' + e.id : 'none'; })()`);
+    await drag([[sh[0], sh[1]], [sh[0], sh[1] + 30], [sh[0], sh[1] + 60]]);
+    const KS = await byId(K.id);
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    check('table: the bottom-middle handle makes every row taller, the width kept', KS.rowHeights.every((h, i) => h > KS0.rowHeights[i]) && KS.width === KS0.width, JSON.stringify([KS0.rowHeights, KS.rowHeights, under, sh]));
+
     // ---- the text size slider: a text, then a text, a labelled shape and a table together ----
     const slide = (v, done = true) => js(`(() => { const r = document.getElementById('text-size'); r.value = '${v}'; r.dispatchEvent(new Event('input')); ${done ? "r.dispatchEvent(new Event('change'));" : ''} })()`);
     await key('Escape'); await sleep(50);

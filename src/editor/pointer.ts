@@ -261,10 +261,12 @@ export function installPointer(editor: Editor): void {
           chooseLines(tab.table, tab.kind, from, tab.index);
           editor.action = { mode: 'tabs', id: tab.table.id, kind: tab.kind, start: from };
         }
-      } else if (!e.shiftKey && !(handle && handle.length === 2) && handle !== 'rotation' && columnBorderUnder(x, y)) {
+      // (The frame's handles win over a column border, but for the right side's: there the last column widens.)
+      } else if (!e.shiftKey && (!handle || handle === 'e') && columnBorderUnder(x, y)) {
         const border = columnBorderUnder(x, y);
         if (border) editor.action = { mode: 'column', id: border.table.id, col: border.col, startX: x, startY: y, original: border.table, originals: state.elements, moved: false };
-      } else if (!e.shiftKey && !(handle && handle.length === 2) && handle !== 'rotation' && rowBorderUnder(x, y)) {
+      // (The frame's top and bottom handles win over a row border: they scale every row.)
+      } else if (!e.shiftKey && !handle && rowBorderUnder(x, y)) {
         const border = rowBorderUnder(x, y);
         if (border) editor.action = { mode: 'row', id: border.table.id, row: border.row, startX: x, startY: y, original: border.table, originals: state.elements, moved: false };
       // A handle is only ever found on a frame, so `frame` is there whenever `handle` is.

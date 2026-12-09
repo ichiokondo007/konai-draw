@@ -435,8 +435,9 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   drawBlurOutlines(ctx, view, elements, opts.blurOutlines ?? false, selectedIds, dpr);
   if (opts.bindTarget) drawBindTarget(ctx, view, opts.bindTarget, dpr);
   if (opts.groupFrame) drawGroupFrame(ctx, view, opts.groupFrame, dpr);
-  if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, opts.endHandles, opts.shapeHandles, dpr, opts.waypoints);
+  // The tabs under the selection frame, so its rotation handle shows over them.
   if (opts.tableTabs) drawTableTabs(ctx, opts.tableTabs.table, opts.tableTabs.chosen, view, dpr);
+  if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, opts.endHandles, opts.shapeHandles, dpr, opts.waypoints);
   if (opts.cellRange) drawCellRange(ctx, opts.cellRange.table, opts.cellRange.range, view, dpr);
 
   if (opts.selectionBox) {
