@@ -287,6 +287,10 @@ export interface TableElement extends ElementBase {
   cells: TableCell[][];
   /** The first row is a header: bold, centred, a thick line under it. */
   header: boolean;
+  /** The first column is a header too: bold, centred, a thick line on its right. Left out when not. */
+  headerColumn?: true;
+  /** Each row's least height (0: as its text needs); left out when every row follows its text. */
+  rowMinHeights?: number[];
   /** The text size; 16 when missing. */
   labelSize?: number;
   /** The text font (a FontId); konai-font when missing. */

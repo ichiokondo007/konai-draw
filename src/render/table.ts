@@ -59,7 +59,8 @@ function build(rc: RoughCanvas, el: TableElement, plain: boolean): TableDrawable
   let cx = x;
   for (let c = 0; c < el.columnWidths.length - 1; c++) {
     cx += el.columnWidths[c];
-    lines.push(g.line(cx, y, cx, y + h, { ...inner, seed: seed++ }));
+    // The line right of a header column is as thick as the outline.
+    lines.push(g.line(cx, y, cx, y + h, { ...(el.headerColumn && c === 0 ? line : inner), seed: seed++ }));
   }
   let cy = y;
   for (let r = 0; r < el.rowHeights.length - 1; r++) {
