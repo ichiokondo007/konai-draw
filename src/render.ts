@@ -14,6 +14,7 @@ import { arrowheadPoints } from './core/arrowheads.ts';
 import { canHoldLabels } from './core/labels.ts';
 import type { ImageSource } from './imageStore.ts';
 import { ACCENT, cache, roundedRectPath } from './render/shared.ts';
+import { drawTable } from './render/table.ts';
 import { drawBlur, drawBlurOutlines, forgetBlurScratch } from './render/blur.ts';
 import { drawLineLabel, drawNote, drawShapeLabels, drawText, fontFor } from './render/text.ts';
 import { drawBindTarget, drawGroupFrame, drawSelection } from './render/overlay.ts';
@@ -385,6 +386,8 @@ export function drawElement(
     drawNote(ctx, rc, el, hideText);
   } else if (el.type === 'blur') {
     drawBlur(ctx, el);
+  } else if (el.type === 'table') {
+    drawTable(ctx, rc, el, plain);
   } else {
     const store = plain ? plainCache : cache;
     let drawables = store.get(el);

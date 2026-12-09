@@ -1,0 +1,116 @@
+// Tables: their background and cell colours, their rough lines, and each cell's text. Drawn by render.ts.
+import type { RoughCanvas } from 'roughjs/bin/canvas';
+import type { Drawable, Options } from 'roughjs/bin/core';
+import { cssFont } from '../core/fonts.ts';
+import { labelColor } from '../core/labels.ts';
+import { TABLE_PAD_X, cellBox, cellFont, cellLines, tableLineHeight } from '../core/table.ts';
+import type { CellRef } from '../core/table.ts';
+import type { TableElement } from '../core/types.ts';
+import { roundedRectPath } from './shared.ts';
+import { measureOn } from './text.ts';
+
+/** A table's corner radius when its corners are round: smaller than a rectangle's. */
+const tableRadius = (el: TableElement) => Math.min(12, Math.min(el.width, el.height) * 0.2);
+/** The table's outline when its corners are round: what its colours are clipped to. */
+export const tableOutlinePath = (el: TableElement): string => roundedRectPath(el.x, el.y, el.width, el.height, tableRadius(el));
+
+/** An inner line's width: thinner than the outline, never under 1. */
+export const innerWidth = (el: TableElement): number => Math.max(1, el.strokeWidth * 0.6);
+
+/** Colours and lines, apart, so the colours can be clipped to round corners. */
+export interface TableDrawables {
+  fills: Drawable[];
+  lines: Drawable[];
+}
+
+const fillCache = new WeakMap<TableElement, TableDrawables>();
+const plainCache = new WeakMap<TableElement, TableDrawables>();
+
+function build(rc: RoughCanvas, el: TableElement, plain: boolean): TableDrawables {
+  const g = rc.generator;
+  const line: Options = {
+    roughness: el.roughness,
+    // The fill tool's picture: solid and dark, so its lines close what they hold.
+    stroke: plain && el.strokeColor === 'transparent' ? '#1e1e1e' : el.strokeColor,
+    strokeWidth: el.strokeWidth,
+    preserveVertices: true,
+  };
+  if (!plain && el.strokeStyle === 'dashed') line.strokeLineDash = [8, 8];
+  if (!plain && el.strokeStyle === 'dotted') line.strokeLineDash = [1.5, 6];
+  const fill = (color: string, seed: number): Options => ({
+    seed, roughness: el.roughness, stroke: 'none', fill: color, fillStyle: el.fillStyle,
+    fillWeight: Math.max(0.5, el.strokeWidth / 2), hachureGap: el.strokeWidth * 4,
+  });
+  const { x, y, width: w, height: h } = el;
+  const fills: Drawable[] = [];
+  if (!plain) {
+    if (el.backgroundColor && el.backgroundColor !== 'transparent') fills.push(g.rectangle(x, y, w, h, fill(el.backgroundColor, el.seed)));
+    el.cells.forEach((row, r) => row.forEach((cell, c) => {
+      if (!cell.fill) return;
+      const b = cellBox(el, r, c);
+      fills.push(g.rectangle(b.x, b.y, b.width, b.height, fill(cell.fill, el.seed + 7 * r + 13 * c + 1)));
+    }));
+  }
+  const lines: Drawable[] = [];
+  const inner = { ...line, strokeWidth: innerWidth(el) };
+  let seed = el.seed + 1000;
+  let cx = x;
+  for (let c = 0; c < el.columnWidths.length - 1; c++) {
+    cx += el.columnWidths[c];
+    lines.push(g.line(cx, y, cx, y + h, { ...inner, seed: seed++ }));
+  }
+  let cy = y;
+  for (let r = 0; r < el.rowHeights.length - 1; r++) {
+    cy += el.rowHeights[r];
+    // The line under a header row is as thick as the outline.
+    lines.push(g.line(x, cy, x + w, cy, { ...(el.header && r === 0 ? line : inner), seed: seed++ }));
+  }
+  const outer = { ...line, seed: el.seed };
+  lines.push(el.rounded ? g.path(tableOutlinePath(el), outer) : g.rectangle(x, y, w, h, outer));
+  return { fills, lines };
+}
+
+/** Each cell's text, wrapped to its column, in the middle of its row's height; `hide` is left blank (being typed). */
+function drawCellTexts(ctx: CanvasRenderingContext2D, el: TableElement, hide: CellRef | null) {
+  const measure = measureOn(ctx);
+  const lineHeight = tableLineHeight(el);
+  ctx.fillStyle = labelColor(el);
+  ctx.textBaseline = 'middle';
+  el.cells.forEach((row, r) => row.forEach((cell, c) => {
+    if (!cell.text || (hide && hide.row === r && hide.col === c)) return;
+    const lines = cellLines(el, r, c, measure);
+    const f = cellFont(el, r, c);
+    const b = cellBox(el, r, c);
+    ctx.font = `${f.italic ? 'italic ' : ''}${f.bold ? 'bold ' : ''}${cssFont(f.size, f.family)}`;
+    ctx.textAlign = f.align;
+    const tx = f.align === 'left' ? b.x + TABLE_PAD_X : f.align === 'right' ? b.x + b.width - TABLE_PAD_X : b.x + b.width / 2;
+    const top = b.y + b.height / 2 - (lines.length * lineHeight) / 2;
+    lines.forEach((text, i) => ctx.fillText(text, tx, top + i * lineHeight + lineHeight / 2));
+  }));
+}
+
+/**
+ * A table: its colours (clipped to its round corners), its lines, then its texts. The fill tool's picture
+ * (`plain`) has its lines only.
+ */
+export function drawTable(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: TableElement, plain: boolean, hideCell: CellRef | null = null) {
+  if (el.width < 1 || el.height < 1) return;
+  const store = plain ? plainCache : fillCache;
+  let d = store.get(el);
+  if (!d) {
+    d = build(rc, el, plain);
+    store.set(el, d);
+  }
+  if (d.fills.length) {
+    ctx.save();
+    if (el.rounded) ctx.clip(new Path2D(tableOutlinePath(el)));
+    for (const f of d.fills) rc.draw(f);
+    ctx.restore();
+  }
+  for (const l of d.lines) rc.draw(l);
+  if (!plain) {
+    ctx.save();
+    drawCellTexts(ctx, el, hideCell);
+    ctx.restore();
+  }
+}

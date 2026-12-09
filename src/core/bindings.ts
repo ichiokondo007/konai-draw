@@ -5,7 +5,7 @@ import { distToPolyline } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { routePoints, wayOf } from './route.ts';
 import type { RouteEnd } from './route.ts';
-import type { BlockArrowElement, Binding, Box, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, ShapeElement, Side } from './types.ts';
+import type { BlockArrowElement, Binding, Box, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, TableElement, ShapeElement, Side } from './types.ts';
 
 /** Scene units between a bound end and its shape's outline. */
 export const BIND_GAP = 4;
@@ -18,7 +18,7 @@ export const BIND_TOLERANCE = 8;
 export const SMALL_TARGET = 160;
 
 /** What an end can be bound to. A block arrow and a freeshape bind on their boxes, like a rectangle. */
-export type BindableElement = ShapeElement | BlockArrowElement | FreeshapeElement | ImageElement | NoteElement;
+export type BindableElement = ShapeElement | BlockArrowElement | FreeshapeElement | ImageElement | NoteElement | TableElement;
 
 /** A bound end that moved less than this is left where it is, so the element stays the same object. */
 const SAME = 1e-6;
@@ -26,7 +26,7 @@ const SAME = 1e-6;
 const TINY = 1e-6;
 
 export function isBindable(el: DrawElement): el is BindableElement {
-  return el.type === 'rectangle' || el.type === 'diamond' || el.type === 'ellipse' || el.type === 'blockArrow' || el.type === 'brace' || el.type === 'freeshape' || el.type === 'image' || el.type === 'note';
+  return el.type === 'rectangle' || el.type === 'diamond' || el.type === 'ellipse' || el.type === 'blockArrow' || el.type === 'brace' || el.type === 'freeshape' || el.type === 'image' || el.type === 'note' || el.type === 'table';
 }
 
 export function isLinear(el: DrawElement): el is LinearElement {

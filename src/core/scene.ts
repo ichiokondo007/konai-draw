@@ -18,6 +18,7 @@ import { FREESHAPE_FORMS } from './freeshapeForm.ts';
 import { readGroupIds } from './groups.ts';
 import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import { isEffectKind } from './effects.ts';
+import { readTable } from './table.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
 
 export const FILE_TYPE = 'konai-draw';
@@ -206,6 +207,10 @@ function cleanElementBody(raw: unknown): DrawElement | null {
   if (type === 'effect') {
     // An unknown kind is not one of ours: left out.
     return isEffectKind(raw.kind) ? { ...el, type, kind: raw.kind } : null;
+  }
+  if (type === 'table') {
+    // Mended where it can be; without cells it is left out.
+    return readTable(raw, { ...el, type });
   }
   if (type === 'brace') {
     // An unknown direction faces left.

@@ -12,7 +12,7 @@ export type LinearType = 'line' | 'arrow';
 export type Arrowhead = 'arrow' | 'triangle';
 /** An arrowhead's size (see ARROWHEAD_SIZES). */
 export type ArrowheadSize = 'small' | 'medium' | 'large';
-export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur' | 'effect';
+export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur' | 'effect' | 'table';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid';
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
@@ -261,7 +261,37 @@ export interface EffectElement extends ElementBase {
   kind: EffectKind;
 }
 
-export type DrawElement = ShapeElement | BlockArrowElement | BraceElement | FreeshapeElement | LinearElement | FreedrawElement | HighlightElement | TextElement | ImageElement | NoteElement | BlurElement | EffectElement;
+/** One cell of a table: its text, and its own colour and look when it has them (see table.ts). */
+export interface TableCell {
+  text: string;
+  /** The cell's background colour; none when missing. */
+  fill?: string;
+  /** Its text's alignment; left (a header row's: centre) when missing. */
+  align?: TextAlign;
+  bold?: true;
+  italic?: true;
+}
+
+/**
+ * A table: rows of cells, drawn with rough lines (see table.ts). `columnWidths` are set by the user (or fitted
+ * when made); `rowHeights` follow the wrapped text and are kept so it draws without measuring. width and height
+ * are their sums. Lines and arrows connect to its box, like a rectangle's.
+ */
+export interface TableElement extends ElementBase {
+  type: 'table';
+  columnWidths: number[];
+  rowHeights: number[];
+  /** cells[row][col]; every row as long as columnWidths, as many rows as rowHeights. */
+  cells: TableCell[][];
+  /** The first row is a header: bold, centred, a thick line under it. */
+  header: boolean;
+  /** The text size; 16 when missing. */
+  labelSize?: number;
+  /** The text font (a FontId); konai-font when missing. */
+  labelFont?: string;
+}
+
+export type DrawElement = ShapeElement | BlockArrowElement | BraceElement | FreeshapeElement | LinearElement | FreedrawElement | HighlightElement | TextElement | ImageElement | NoteElement | BlurElement | EffectElement | TableElement;
 /** Elements drawn from a list of points. */
 export type PointsElement = LinearElement | FreedrawElement | FreeshapeElement | HighlightElement;
 
