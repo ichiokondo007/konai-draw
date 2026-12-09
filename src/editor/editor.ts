@@ -359,8 +359,12 @@ export interface Editor {
   placeTable(texts: readonly (readonly string[])[], at: Point | null, header?: boolean, formats?: readonly (readonly Pick<TableCell, 'align' | 'bold' | 'italic'>[])[]): TableElement;
   /** table.ts: the rows × columns grid under the shapes button. */
   openTableGrid(): void;
-  /** table.ts: a key while cells are chosen (see cellKey); true when it was taken. */
-  cellKey(e: KeyboardEvent): boolean;
+  /** table.ts: a key while cells are chosen (see cellKey); true when it was taken. `typing`: letters are left to the waiting text box. */
+  cellKey(e: KeyboardEvent, typing?: boolean): boolean;
+  /** text.ts: the chosen cell's waiting text box placed, focused, or put away, as the state says (see updateUi). */
+  syncCellStandby(): void;
+  /** text.ts: the text box is waiting over a chosen cell (nothing typed yet). */
+  cellStandby(): boolean;
   /** table.ts: the chosen cells as TSV (cut: their texts cleared, one undo step), or null when none are chosen. */
   copyCells(cut: boolean): string | null;
   /** table.ts: rows pasted into the chosen cells; false when none are chosen. */
@@ -761,6 +765,8 @@ export function createEditor(): Editor {
     openTableGrid: notInstalled('openTableGrid'),
     openTableData: notInstalled('openTableData'),
     cellKey: notInstalled('cellKey'),
+    syncCellStandby: notInstalled('syncCellStandby'),
+    cellStandby: notInstalled('cellStandby'),
     copyCells: notInstalled('copyCells'),
     pasteCells: notInstalled('pasteCells'),
     tableCommand: notInstalled('tableCommand'),

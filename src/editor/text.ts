@@ -77,6 +77,7 @@ export function installText(editor: Editor): void {
 
   function startEditing(target: EditTarget) {
     if (editor.editing) finishEditing();
+    leaveStandby(false);
     editor.editing = target;
     if (target.cell) {
       const table = findTable(target.id);
@@ -203,7 +204,7 @@ export function installText(editor: Editor): void {
    * A cell's text box: on the cell's text as it is drawn (the canvas draws it as it is typed, so the box's letters
    * are see-through and only its caret shows), as wide as the column inside its padding, turned with the table.
    */
-  function layoutCellEditor(editing: EditTarget, cell: CellRef) {
+  function layoutCellEditor(editing: Pick<EditTarget, 'id'>, cell: CellRef) {
     const table = findTable(editing.id);
     if (!table) return;
     const f = cellFont(table, cell.row, cell.col);
@@ -344,8 +345,72 @@ export function installText(editor: Editor): void {
     }
     editor.updateUi();
     editor.requestDraw();
-    canvas.focus();
+    // With cells chosen, their text box keeps the focus (see syncCellStandby).
+    if (!standby) canvas.focus();
   }
+
+  // ---------- the chosen cell's waiting text box ----------
+
+  /**
+   * While cells of a table are chosen (and nothing is typed), the text box waits over the focus cell, empty,
+   * see-through and with the focus, as a spreadsheet's does: the first key typed goes into it, through the IME
+   * too (the canvas would get a raw letter, the IME being off over something that is no text field), and starts
+   * typing in that cell in place of its text. Arrows, Delete, Enter, Escape and shortcuts still reach the
+   * keyboard handler (see keyboard.ts). It lets the pointer through to the canvas.
+   */
+  let standby = false;
+
+  function syncCellStandby() {
+    const cells = state.cellSelection;
+    const table = cells ? findTable(cells.id) : undefined;
+    const windowOpen = document.getElementById('table-data')?.hidden === false;
+    if (!cells || !table || editor.editing || editor.action || windowOpen) {
+      leaveStandby(true);
+      return;
+    }
+    if (!standby) {
+      standby = true;
+      textArea.value = '';
+      textArea.classList.add('note', 'label', 'standby');
+      textArea.hidden = false;
+    }
+    layoutCellEditor(table, cells.focus);
+    textArea.style.caretColor = 'transparent';
+    // A field being typed in elsewhere (the panel's gap, the library's search) keeps its focus.
+    const active = document.activeElement;
+    const busy = active !== textArea && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement || active instanceof HTMLSelectElement);
+    if (!busy && active !== textArea) textArea.focus({ preventScroll: true });
+  }
+
+  /** The waiting text box put away; the canvas gets the focus back when it had it (`refocus`). */
+  function leaveStandby(refocus: boolean) {
+    if (!standby) return;
+    standby = false;
+    textArea.classList.remove('note', 'label', 'standby');
+    textArea.style.caretColor = '';
+    if (!editor.editing) {
+      textArea.hidden = true;
+      textArea.value = '';
+      if (refocus && document.activeElement === textArea) canvas.focus();
+    }
+  }
+
+  /** The first key (or the IME's first letters) in the waiting box: typing in the cell starts, with what was typed. */
+  function promoteStandby() {
+    const cells = state.cellSelection;
+    const table = cells ? findTable(cells.id) : undefined;
+    if (!standby || !cells || !table || editor.editing) return;
+    standby = false;
+    textArea.classList.remove('standby');
+    editor.editing = { id: table.id, cell: cells.focus, x: table.x, y: table.y, fontSize: tableFontSize(table), fontFamily: tableFont(table), style: table, initial: '' };
+    layoutEditor();
+    editor.updateUi();
+    editor.requestDraw();
+  }
+
+  editor.syncCellStandby = syncCellStandby;
+  editor.cellStandby = () => standby;
+  textArea.addEventListener('compositionstart', promoteStandby);
 
   editor.loadTextFonts = loadTextFonts;
   editor.fixTextSizes = fixTextSizes;
@@ -355,6 +420,7 @@ export function installText(editor: Editor): void {
 
   document.fonts.addEventListener('loadingdone', fixTextSizes);
   textArea.addEventListener('input', () => {
+    if (standby) promoteStandby();
     growNote();
     previewLabel();
     previewCell();

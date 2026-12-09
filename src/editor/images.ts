@@ -69,7 +69,10 @@ export function installImages(editor: Editor): void {
   const fileItems = async (files: readonly File[]) => Promise.all(files.map(async (f) => ({ bytes: new Uint8Array(await f.arrayBuffer()), mimeType: f.type })));
 
   /** Text being typed, or a field with focus (the library's edit dialog has a text box too), keeps the ordinary clipboard. */
-  const typingTarget = (e: Event) => e.target === textArea || e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || !!editor.editing;
+  // The データから作成 window, while open, keeps the clipboard to itself too.
+  // The chosen cell's waiting text box is no typing: the chosen cells are copied and pasted.
+  const typingTarget = (e: Event) => (e.target === textArea ? !editor.cellStandby() : e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
+    || !!editor.editing || document.getElementById('table-data')?.hidden === false;
 
   function onCopy(e: ClipboardEvent) {
     if (typingTarget(e) || editor.action || !state.selectedIds.size) return;

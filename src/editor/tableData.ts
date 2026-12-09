@@ -112,15 +112,31 @@ export function installTableData(editor: Editor): void {
     focus = { row: 0, col: 0 };
     root.hidden = false;
     backdrop.hidden = false;
+    window.addEventListener('keydown', outsideKey, true);
+    // The chosen cell's waiting text box steps aside while the window is open (see syncCellStandby).
+    editor.updateUi();
     render();
+  }
+
+  /**
+   * While the window is open it is the only thing keys reach: a key with the focus outside it (on the page, after
+   * a click on its empty part) does nothing to the drawing behind it; Escape still closes it.
+   */
+  function outsideKey(e: KeyboardEvent) {
+    if (e.target instanceof Node && root.contains(e.target)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'Escape') close();
   }
 
   function close() {
     if (root.hidden) return;
     root.hidden = true;
     backdrop.hidden = true;
+    window.removeEventListener('keydown', outsideKey, true);
     grid.replaceChildren();
     canvas.focus();
+    editor.updateUi();
   }
 
   function submit() {
@@ -136,7 +152,11 @@ export function installTableData(editor: Editor): void {
       editor.updateUi();
       editor.requestDraw();
     } else {
-      editor.placeTable(texts, null, header.checked, formats);
+      // A new table leaves out the empty rows and columns at the end of the grid (a 2 × 2 block pasted into 3 × 3).
+      const lastRow = texts.reduce((last, r, i) => (r.some((t) => t.trim() !== '') ? i : last), 0);
+      const lastCol = texts.reduce((last, r) => Math.max(last, r.reduce((l, t, j) => (t.trim() !== '' ? j : l), 0)), 0);
+      const cut = <T,>(grid: T[][]) => grid.slice(0, lastRow + 1).map((r) => r.slice(0, lastCol + 1));
+      editor.placeTable(cut(texts), null, header.checked, cut(formats));
     }
   }
 

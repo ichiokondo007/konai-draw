@@ -364,6 +364,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   line-break: strict;
 }
 
+/* The chosen cell's waiting text box: there for the keyboard (and the IME) only; the pointer goes to the canvas. */
+#text-editor.standby { outline: none; pointer-events: none; }
+
 #hint {
   position: fixed;
   left: calc((100vw - var(--drawer-width)) / 2);

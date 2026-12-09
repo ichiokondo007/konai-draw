@@ -3762,6 +3762,7 @@ module.exports = async (ctx) => {
     await clickAt(...cellCentre(P, 1, 0)); await sleep(100);
     let cs = await chosenCells();
     check('table: a second click on the selected table chooses that cell', !!cs && cs.id === P.id && cs.anchor.row === 1 && cs.anchor.col === 0 && cs.focus.row === 1 && cs.focus.col === 0, JSON.stringify(cs));
+    check('table: with a cell chosen, its see-through text box waits with the focus (so the IME works from the first key)', await js(`document.activeElement?.id === 'text-editor' && document.activeElement.classList.contains('standby') && getComputedStyle(document.activeElement).pointerEvents === 'none'`), await js(`document.activeElement?.id + ' ' + document.activeElement?.className`));
     await key('x'); await sleep(150);
     check('table: a letter starts typing over the chosen cell', await typing() && await js(`document.getElementById('text-editor').value === 'x'`));
     await typeIn('xyz'); await key('Tab'); await sleep(150);
@@ -3864,6 +3865,30 @@ module.exports = async (ctx) => {
     await click('#more-menu [data-item=tableData]'); await sleep(200);
     await key('Escape'); await sleep(150);
     check('table: Escape closes the window and makes nothing', await js(`document.getElementById('table-data').hidden`) && (await els()).length === before + 1);
+    // With the focus on the window's empty part, keys and pastes do nothing to the drawing behind it.
+    await js(`window.__konaiDebug.select([${JSON.stringify(D.id)}])`);
+    await click('#more-button'); await sleep(150);
+    await click('#more-menu [data-item=tableData]'); await sleep(200);
+    await clickAt(...(await centre('#table-data .td-keys'))); await sleep(100);
+    await key('Delete'); await key('r'); await sleep(100);
+    await js(`(() => { const dt = new DataTransfer(); dt.setData('text/plain', 'p\\tq\\n1\\t2'); document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`); await sleep(200);
+    check('table: keys and pastes outside its cells do nothing behind the open window', !!(await byId(D.id)) && (await els()).length === before + 1 && await js(`window.__konaiDebug.state.tool === 'selection' && !document.getElementById('table-data').hidden`));
+    await key('Escape'); await sleep(150);
+    check('table: Escape there still closes it', await js(`document.getElementById('table-data').hidden`));
+    // A 2 × 2 block pasted into the new window's 3 × 3 grid makes a 2 × 2 table.
+    await click('#more-button'); await sleep(150);
+    await click('#more-menu [data-item=tableData]'); await sleep(200);
+    await js(`(() => { const a = document.querySelector('#table-data-grid textarea[data-row="0"][data-col="0"]'); a.focus(); const dt = new DataTransfer(); dt.setData('text/plain', 'k\\tv\\n1\\t2'); a.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`); await sleep(150);
+    await click('#table-data-create'); await sleep(300);
+    const two = await lastTable();
+    check('table: a new table from the window leaves out the empty rows and columns at the end', two.cells.length === 2 && two.columnWidths.length === 2, JSON.stringify(two.cells.map((r) => r.map((c) => c.text))));
+    // A style with a bigger text size pasted onto a table: its rows grow with the text.
+    await js(`(() => { const s = window.__konaiDebug.state; s.copiedStyle = { labelSize: 28 }; s.copiedStyleFrom = 'rectangle'; })()`);
+    await js(`window.__konaiDebug.select([${JSON.stringify(two.id)}])`);
+    await js(`document.getElementById('canvas').focus()`);
+    await key('v', ['control', 'alt']); await sleep(200);
+    const big = await byId(two.id);
+    check('table: a pasted style with a bigger text size makes its rows taller', big.labelSize === 28 && big.rowHeights[0] > two.rowHeights[0] && !('fontFamily' in big), JSON.stringify([two.rowHeights, big.rowHeights, big.labelSize]));
   }
 
   // A drawing made by the MCP server (tests/fixtures/mcp/docker.konai, built from its operation list): it opens

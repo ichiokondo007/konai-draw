@@ -134,7 +134,7 @@ export function installTable(editor: Editor): void {
    * A key while cells are chosen: arrows move (Shift: widen the choice), Delete / Backspace clear their texts,
    * Enter or F2 type in the cell, a letter types over it, Escape stops choosing cells. True when it was taken.
    */
-  function cellKey(e: KeyboardEvent): boolean {
+  function cellKey(e: KeyboardEvent, typing = false): boolean {
     const got = chosen();
     const cells = state.cellSelection;
     if (!got || !cells || e.ctrlKey || e.metaKey || e.altKey) return false;
@@ -169,7 +169,7 @@ export function installTable(editor: Editor): void {
       return true;
     }
     // A character (an IME starting one too) types over the cell; the space bar still pans.
-    if ((e.key.length === 1 && e.key !== ' ') || e.key === 'Process') {
+    if (!typing && ((e.key.length === 1 && e.key !== ' ') || e.key === 'Process')) {
       // An IME's key is left to it: its text then goes to the cell's text box, which has the focus by now.
       if (e.key !== 'Process') e.preventDefault();
       editCell(table, cells.focus, e.key === 'Process' ? '' : e.key);
@@ -233,6 +233,12 @@ export function installTable(editor: Editor): void {
     replaceTable(next);
   }
 
+  // After every panel update, the chosen cell's waiting text box follows (placed, focused, or put away).
+  const update = editor.updateUi;
+  editor.updateUi = () => {
+    update();
+    editor.syncCellStandby();
+  };
   editor.cellKey = cellKey;
   editor.copyCells = copyCells;
   editor.pasteCells = pasteCells;

@@ -195,3 +195,13 @@ test('pasted on the canvas, only tabs split columns: a sentence with commas is o
   assert.deepEqual(parseDelimited('Hello, world\nnext line', '\t'), [['Hello, world'], ['next line']]);
   assert.equal(looksLikeTable(parseDelimited('just one line, with a comma', '\t')), false);
 });
+
+test('a style pasted on a table: the font becomes its text font, cell looks never become fields', async () => {
+  const { applyStyleTo } = await import('../src/core/clipboard.ts');
+  const t = make([['a', 'b'], ['c', 'd']]);
+  const styled = applyStyleTo(t, { fontFamily: 'yomogi', cellAlign: 'center', cellBold: true, labelSize: 28, strokeColor: '#e03131' });
+  assert.equal(styled.labelFont, 'yomogi');
+  assert.equal(styled.labelSize, 28);
+  assert.equal(styled.strokeColor, '#e03131');
+  assert.ok(!('fontFamily' in styled) && !('cellAlign' in styled) && !('cellBold' in styled), JSON.stringify(Object.keys(styled)));
+});
