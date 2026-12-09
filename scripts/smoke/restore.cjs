@@ -934,7 +934,7 @@ module.exports = async (ctx) => {
 
     // The panel: note sections, the paper colours, and next styles kept apart from the shapes'.
     await sel(N1.id); await sleep(60);
-    check('a selected note shows text colour, paper, font, roughness, corners and opacity', await js(`(() => { const p = document.getElementById('style-panel'); const shown = [...p.querySelectorAll('section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join(); return shown === 'strokeColor,fontFamily,backgroundColor,roughness,rounded,opacity' && !p.querySelector('[data-palette=note]').hidden && p.querySelector('[data-palette=shape]').hidden && p.querySelector('[data-section=strokeColor] h3').textContent === '文字の色'; })()`));
+    check('a selected note shows text colour, paper, font, roughness, corners, text size and opacity', await js(`(() => { const p = document.getElementById('style-panel'); const shown = [...p.querySelectorAll('section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join(); return shown === 'strokeColor,fontFamily,backgroundColor,roughness,rounded,labelSize,opacity' && !p.querySelector('[data-palette=note]').hidden && p.querySelector('[data-palette=shape]').hidden && p.querySelector('[data-section=strokeColor] h3').textContent === '文字の色'; })()`));
     await click('[data-palette="note"] [data-value="#fcc2d7"]'); await sleep(60);
     let st = await S();
     check('a paper colour colours the note and the next note, not the next shape', (await get(N1.id)).backgroundColor === '#fcc2d7' && st.note.backgroundColor === '#fcc2d7' && st.shape.backgroundColor === style0.shape.backgroundColor, JSON.stringify(st));
@@ -3406,8 +3406,8 @@ module.exports = async (ctx) => {
     // The panel: font and size rows for a labelled shape; size 大 makes the middle text 28.
     await sel(R.id); await sleep(100);
     const rows = await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
-    await click('[data-prop="labelSize"] [data-value="28"]'); await sleep(150);
-    check('label: a labelled shape shows フォント and 文字の大きさ; 大 is 28', rows.includes('fontFamily') && rows.includes('labelSize') && !rows.includes('labelSide') && (await get(R.id)).labelSize === 28, rows);
+    await js(`(() => { const r = document.getElementById('text-size'); r.value = '28'; r.dispatchEvent(new Event('input')); r.dispatchEvent(new Event('change')); })()`); await sleep(150);
+    check('label: a labelled shape shows フォント and 文字の大きさ; the slider at 28 makes it 28', rows.includes('fontFamily') && rows.includes('labelSize') && !rows.includes('labelSide') && (await get(R.id)).labelSize === 28, rows);
     await key('Escape');
     // Moving the rectangle keeps its texts.
     await drag([[605, 380], [620, 390], [640, 400]]);
@@ -3741,7 +3741,7 @@ module.exports = async (ctx) => {
     // The bottom-right corner dragged to double the width doubles each column.
     await drag([[T.x + T.width, T.y + T.height], [T.x + T.width * 1.5, T.y + T.height + 10], [T.x + T.width * 2, T.y + T.height + 30]]);
     const R = await lastTable();
-    check('table: a corner resize scales every column; the height follows the text', R.columnWidths.every((w, i) => Math.abs(w - T.columnWidths[i] * 2) <= 1) && R.height === T.height && R.x === T.x && R.y === T.y, JSON.stringify([T.columnWidths, R.columnWidths, R.height, T.height]));
+    check('table: a corner resize scales every column and the rows', R.columnWidths.every((w, i) => Math.abs(w - T.columnWidths[i] * 2) <= 1) && Math.abs(R.height - (T.height + 30)) <= 1 && R.x === T.x && R.y === T.y, JSON.stringify([T.columnWidths, R.columnWidths, R.height, T.height]));
     // Rows copied from a spreadsheet, pasted on the canvas, become a table at the mouse; a plain word does not.
     const count = (await els()).length;
     mouse('mouseMove', 600, 500); await sleep(80);
@@ -3889,6 +3889,110 @@ module.exports = async (ctx) => {
     await key('v', ['control', 'alt']); await sleep(200);
     const big = await byId(two.id);
     check('table: a pasted style with a bigger text size makes its rows taller', big.labelSize === 28 && big.rowHeights[0] > two.rowHeights[0] && !('fontFamily' in big), JSON.stringify([two.rowHeights, big.rowHeights, big.labelSize]));
+    // ---- tabs, colours from the palette, headers, row heights, line breaks ----
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    mouse('mouseMove', 500, 420); await sleep(60);
+    await pasteText('Key\tPayload\tNote\n1234\t{...}\tx\n4567\t{...}\ty'); await sleep(250);
+    const K = await lastTable();
+    const w = K.columnWidths;
+    // Column B's tab, just above the table.
+    await clickAt(K.x + w[0] + w[1] / 2, K.y - 12); await sleep(100);
+    let ch = await chosenCells();
+    check('table: the tab above column B chooses the whole column', !!ch && ch.anchor.col === 1 && ch.focus.col === 1 && Math.min(ch.anchor.row, ch.focus.row) === 0 && Math.max(ch.anchor.row, ch.focus.row) === 2, JSON.stringify(ch));
+    if (await js(`document.getElementById('palette').hidden`)) { await click('#palette-button'); await sleep(150); }
+    await click('#palette-modes [data-mode="single"]'); await sleep(50);
+    await click('#palette .palette-swatch[data-hue="orange"][data-level="2"]'); await sleep(150);
+    let KK = await byId(K.id);
+    check('table: then a palette colour fills just that column', KK.cells.every((r) => r[1].fill === '#fbd8a4' && !r[0].fill && !r[2].fill), JSON.stringify(KK.cells.map((r) => r.map((c) => c.fill ?? '-'))));
+    // No cells chosen: a card colours the header row and the lines.
+    await key('Escape'); await sleep(50);
+    await js(`window.__konaiDebug.select([${JSON.stringify(K.id)}])`);
+    await click('#palette-modes [data-mode="card"]'); await sleep(50);
+    await click('#palette .palette-swatch[data-hue="skyBlue"][data-level="2"]'); await sleep(150);
+    KK = await byId(K.id);
+    check('table: with no cells chosen, a card colour goes to the header row and the lines; the body keeps its colours', KK.cells[0].every((c) => c.fill === '#b3e3fc') && KK.strokeColor === '#1153bf' && KK.cells[1][1].fill === '#fbd8a4' && !KK.cells[1][0].fill, JSON.stringify([KK.strokeColor, KK.cells.map((r) => r.map((c) => c.fill ?? '-'))]));
+    await click('#palette-modes [data-mode="single"]'); await sleep(50);
+    await click('#style-panel [data-prop="tableHeader"] [data-value="both"]'); await sleep(150);
+    KK = await byId(K.id);
+    check('table: 見出し「両方」 gives it a header column too', KK.header === true && KK.headerColumn === true);
+    // The lower line of row 1 dragged 30 px down: that row is 30 px taller and stays so.
+    const yLine = K.y + KK.rowHeights[0] + KK.rowHeights[1];
+    await drag([[K.x + w[0] + w[1] + 10, yLine], [K.x + w[0] + w[1] + 10, yLine + 15], [K.x + w[0] + w[1] + 10, yLine + 30]]);
+    const KT = await byId(K.id);
+    check('table: dragging a row line makes that row taller', KT.rowHeights[1] === KK.rowHeights[1] + 30 && KT.rowMinHeights?.[1] === KK.rowHeights[1] + 30 && KT.rowHeights[0] === KK.rowHeights[0], JSON.stringify([KK.rowHeights, KT.rowHeights, KT.rowMinHeights]));
+    // Line breaks: Shift+Enter while typing in a cell; the hint shows while typing.
+    await js(`window.__konaiDebug.select([${JSON.stringify(K.id)}])`);
+    await clickAt(K.x + w[0] / 2, KT.y + KT.rowHeights[0] + KT.rowHeights[1] + KT.rowHeights[2] / 2); await sleep(100);
+    await key('Enter'); await sleep(150);
+    check('table: while typing in a cell the keys hint shows', await js(`!document.getElementById('cell-hint').hidden`));
+    await js(`(() => { const t = document.getElementById('text-editor'); t.setSelectionRange(t.value.length, t.value.length); })()`);
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter', modifiers: ['shift'] }); wc.sendInputEvent({ type: 'char', keyCode: '\r', modifiers: ['shift'] }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter', modifiers: ['shift'] }); await sleep(80);
+    await js(`(() => { const t = document.getElementById('text-editor'); t.setRangeText('z', t.selectionStart, t.selectionEnd, 'end'); t.dispatchEvent(new Event('input')); })()`);
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter', modifiers: ['alt'] }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter', modifiers: ['alt'] }); await sleep(80);
+    await js(`(() => { const t = document.getElementById('text-editor'); t.setRangeText('w', t.selectionStart, t.selectionEnd, 'end'); t.dispatchEvent(new Event('input')); })()`);
+    // A click on another cell while typing: the typing ends and that cell is chosen.
+    await clickAt(K.x + w[0] + w[1] + w[2] / 2, KT.y + KT.rowHeights[0] / 2); await sleep(150);
+    const KB = await byId(K.id);
+    ch = await chosenCells();
+    check('table: Shift+Enter and Alt+Enter put line breaks in a cell', KB.cells[2][0].text === '4567\nz\nw', JSON.stringify(KB.cells[2][0].text));
+    check('table: a click on another cell while typing chooses that cell', !!ch && ch.focus.row === 0 && ch.focus.col === 2 && await js(`document.getElementById('cell-hint').hidden`), JSON.stringify(ch));
+    // The data window: Shift+Enter is a line break there too.
+    await key('Escape'); await sleep(50);
+    await click('#more-button'); await sleep(150);
+    await click('#more-menu [data-item=tableData]'); await sleep(200);
+    await js(`(() => { const a = document.querySelector('#table-data-grid textarea[data-row="0"][data-col="0"]'); a.focus(); a.value = 'ab'; a.setSelectionRange(2, 2); a.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter', modifiers: ['shift'] }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter', modifiers: ['shift'] }); await sleep(80);
+    const dataCell = await js(`[document.querySelector('#table-data-grid textarea[data-row="0"][data-col="0"]').value, document.activeElement.dataset.row]`);
+    check('table: Shift+Enter in the data window is a line break, not a move up', dataCell[0] === 'ab\n' && dataCell[1] === '0', JSON.stringify(dataCell));
+    await key('Escape'); await sleep(150);
+    // A corner resize makes the rows taller too.
+    await js(`window.__konaiDebug.select([${JSON.stringify(K.id)}])`);
+    const KR0 = await byId(K.id);
+    await drag([[KR0.x + KR0.width, KR0.y + KR0.height], [KR0.x + KR0.width * 1.2, KR0.y + KR0.height * 1.2], [KR0.x + KR0.width * 1.5, KR0.y + KR0.height * 1.5]]);
+    const KR = await byId(K.id);
+    check('table: a corner resize scales the rows too', Math.abs(KR.height - KR0.height * 1.5) <= 4 && Math.abs(KR.width - KR0.width * 1.5) <= 4 && KR.x === KR0.x && KR.y === KR0.y, JSON.stringify([KR0.width, KR0.height, KR.width, KR.height]));
+    // The rotation handle stays visible over the column tabs; the bottom-middle handle scales every row.
+    await key('Escape'); await sleep(50);
+    // The table scrolled up so its frame is in the window.
+    await js(`(() => { const s = window.__konaiDebug.state; const t = s.elements.find((e) => e.id === ${JSON.stringify(K.id)}); s.view = { zoom: 1, scrollX: 0, scrollY: 150 - t.y }; })()`);
+    await js(`window.__konaiDebug.select([${JSON.stringify(K.id)}])`); await sleep(150);
+    const fr = await js(`window.__konaiDebug.frameOnScreen()`);
+    const stem = await js(`(() => { const c = document.getElementById('canvas'); const r = c.getBoundingClientRect(); const d = c.width / r.width; const f = ${JSON.stringify(fr)}; const x = f.handles.n[0], y = f.handles.n[1] - 5; const w = Math.round(7 * d); const t = document.createElement('canvas'); t.width = w; t.height = 1; const g = t.getContext('2d', { willReadFrequently: true }); g.drawImage(c, Math.round((x - 3 - r.left) * d), Math.round((y - r.top) * d), w, 1, 0, 0, w, 1); const p = g.getImageData(0, 0, w, 1).data; let min = 255; for (let i = 0; i < p.length; i += 4) min = Math.min(min, p[i]); return min; })()`);
+    check('table: the rotation handle\'s stem shows over the column tabs', stem < 150, String(stem));
+    // The palette window (opened above) may sit over the handle: closed first.
+    if (!(await js(`document.getElementById('palette').hidden`))) { await click('#palette-button'); await sleep(150); }
+    const KS0 = await byId(K.id);
+    const sh = fr.handles.s;
+    const under = await js(`(() => { const e = document.elementFromPoint(${sh[0]}, ${sh[1]}); return e ? e.tagName + '#' + e.id : 'none'; })()`);
+    await drag([[sh[0], sh[1]], [sh[0], sh[1] + 30], [sh[0], sh[1] + 60]]);
+    const KS = await byId(K.id);
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    check('table: the bottom-middle handle makes every row taller, the width kept', KS.rowHeights.every((h, i) => h > KS0.rowHeights[i]) && KS.width === KS0.width, JSON.stringify([KS0.rowHeights, KS.rowHeights, under, sh]));
+
+    // ---- the text size slider: a text, then a text, a labelled shape and a table together ----
+    const slide = (v, done = true) => js(`(() => { const r = document.getElementById('text-size'); r.value = '${v}'; r.dispatchEvent(new Event('input')); ${done ? "r.dispatchEvent(new Event('change'));" : ''} })()`);
+    await key('Escape'); await sleep(50);
+    await typeText(300, 650, 'size me'); await sleep(200);
+    const TX = (await els()).filter((e) => e.type === 'text').at(-1);
+    await js(`window.__konaiDebug.select([${JSON.stringify(TX.id)}])`); await sleep(100);
+    const shown = await js(`[[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).includes('labelSize'), document.getElementById('text-size').value]`);
+    check('size: the slider shows for a text, at its size', shown[0] === true && Number(shown[1]) === TX.fontSize, JSON.stringify(shown));
+    const steps = await js(`window.__konaiDebug.history.undoCount?.() ?? null`);
+    await slide(30, false); await slide(36, false); await slide(40); await sleep(150);
+    const TX2 = await byId(TX.id);
+    check('size: moving it to 40 makes the text 40 and its box bigger', TX2.fontSize === 40 && TX2.width > TX.width && TX2.height > TX.height, JSON.stringify([TX.fontSize, TX2.fontSize, TX.width, TX2.width]));
+    await key('z', ['control']); await sleep(150);
+    check('size: one undo gives the old size back', (await byId(TX.id)).fontSize === TX.fontSize, String(steps));
+    await js(`window.__konaiDebug.applyOps([{ op: 'create', ref: 'r', element: { type: 'rectangle', x: 700, y: 600, labels: { center: 'R' } } }])`); await sleep(150);
+    const RR = (await els()).filter((e) => e.type === 'rectangle').at(-1);
+    await js(`window.__konaiDebug.select([${JSON.stringify(TX.id)}, ${JSON.stringify(RR.id)}, ${JSON.stringify(K.id)}])`); await sleep(100);
+    await slide(30); await sleep(150);
+    const [a1, a2, a3] = [await byId(TX.id), await byId(RR.id), await byId(K.id)];
+    check('size: a mixed selection takes the size each in its own way', a1.fontSize === 30 && a2.labelSize === 30 && a3.labelSize === 30 && a3.rowHeights[0] > KR.rowHeights[0] - 1, JSON.stringify([a1.fontSize, a2.labelSize, a3.labelSize]));
+    await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 900, y: 600 } }])`); await sleep(100);
+    const plainRect = (await els()).at(-1);
+    await js(`window.__konaiDebug.select([${JSON.stringify(plainRect.id)}])`); await sleep(100);
+    check('size: no slider for a rectangle without text', !(await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).includes('labelSize')`)));
   }
 
   // A drawing made by the MCP server (tests/fixtures/mcp/docker.konai, built from its operation list): it opens

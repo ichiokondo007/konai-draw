@@ -6,6 +6,8 @@ import type { MeasureFn, Rng } from './elements.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
 import { centerOf, normalizeAngle, rotatePoint } from './rotate.ts';
 import { wrapText } from './wrap.ts';
+import { paletteStyle } from './palette.ts';
+import type { PaletteMode } from './palette.ts';
 import type { Box, DrawElement, ElementBase, ElementStyle, TableCell, TableElement, TextAlign } from './types.ts';
 
 /** Space between a cell's sides and its text. */
@@ -46,7 +48,7 @@ export const tableLineHeight = (el: Pick<TableElement, 'labelSize'>): number => 
 /** How a cell's text is drawn: the table's font and size, the cell's weight, slant and alignment (a header row is bold and centred). */
 export function cellFont(el: TableElement, row: number, col: number): { size: number; family: string; bold: boolean; italic: boolean; align: TextAlign } {
   const cell = el.cells[row]?.[col];
-  const head = el.header && row === 0;
+  const head = (el.header && row === 0) || (!!el.headerColumn && col === 0);
   return {
     size: tableFontSize(el),
     family: tableFont(el),
@@ -66,10 +68,32 @@ export function cellLines(el: TableElement, row: number, col: number, measure: M
   return linesIn(el.cells[row]?.[col]?.text ?? '', el.columnWidths[col] ?? NEW_COLUMN_MIN, tableFontSize(el), tableFont(el), measure);
 }
 
-/** The height a row needs for its tallest cell (at least one line). */
-function rowHeight(el: TableElement, row: number, measure: MeasureFn): number {
+/** The height a row's tallest cell needs (at least one line). */
+function textHeight(el: TableElement, row: number, measure: MeasureFn): number {
   const lines = Math.max(1, ...el.columnWidths.map((_, col) => cellLines(el, row, col, measure).length));
   return lines * tableLineHeight(el) + TABLE_PAD_Y * 2;
+}
+
+/** A row's height: its least height, or what its text needs when that is more. */
+function rowHeight(el: TableElement, row: number, measure: MeasureFn): number {
+  return Math.max(el.rowMinHeights?.[row] ?? 0, textHeight(el, row, measure));
+}
+
+/** The least heights made one per row (missing ones 0); null when every one is 0 (the field is then left out). */
+function minHeightsFor(list: readonly number[] | undefined, rows: number): number[] | null {
+  if (!list) return null;
+  const out = Array.from({ length: rows }, (_, i) => {
+    const h = list[i];
+    return typeof h === 'number' && Number.isFinite(h) && h > 0 ? Math.min(Math.round(h), 100000) : 0;
+  });
+  return out.some((h) => h > 0) ? out : null;
+}
+
+/** The table with its least heights `list` (one per row), the field left out when none is set. */
+function withMinHeights(el: TableElement, list: readonly number[] | undefined): TableElement {
+  const mins = minHeightsFor(list, el.cells.length);
+  const { rowMinHeights: _old, ...rest } = el;
+  return mins ? { ...rest, rowMinHeights: mins } : rest;
 }
 
 /** A column's width for its texts: the widest line plus the padding, from NEW_COLUMN_MIN to NEW_COLUMN_MAX. */
@@ -80,6 +104,8 @@ function fittedWidth(texts: readonly string[], size: number, family: string, mea
 
 /** The table with its row heights fitted to its text and its box to its columns and rows; the same object when nothing changes. */
 export function fitTable(el: TableElement, measure: MeasureFn): TableElement {
+  // Least heights kept one per row as rows come and go (see insertRow).
+  if (el.rowMinHeights && (el.rowMinHeights.length !== el.cells.length || !minHeightsFor(el.rowMinHeights, el.cells.length))) el = withMinHeights(el, el.rowMinHeights);
   const rowHeights = el.cells.map((_, row) => rowHeight(el, row, measure));
   const width = sum(el.columnWidths), height = sum(rowHeights);
   const same = width === el.width && height === el.height && rowHeights.length === el.rowHeights.length && rowHeights.every((h, i) => h === el.rowHeights[i]);
@@ -176,18 +202,39 @@ export function scaleColumns(el: TableElement, width: number, measure: MeasureFn
 
 const emptyCell = (): TableCell => ({ text: '' });
 
-/** An empty row before row `at` (0 to the row count). */
+/** An empty row before row `at` (0 to the row count), following its text. */
 export function insertRow(el: TableElement, at: number, measure: MeasureFn): TableElement {
   if (el.cells.length >= MAX_ROWS) return el;
   const i = clampInt(at, 0, el.cells.length);
   const cells = [...el.cells.slice(0, i), el.columnWidths.map(emptyCell), ...el.cells.slice(i)];
-  return fitTable({ ...el, cells, rowHeights: [...el.rowHeights.slice(0, i), 0, ...el.rowHeights.slice(i)] }, measure);
+  const mins = el.rowMinHeights ? [...el.rowMinHeights.slice(0, i), 0, ...el.rowMinHeights.slice(i)] : undefined;
+  return fitTable(withMinHeights({ ...el, cells, rowHeights: [...el.rowHeights.slice(0, i), 0, ...el.rowHeights.slice(i)] }, mins), measure);
 }
 
-/** Row `row` taken out; the last row stays (the same table back). */
+/** Row `row` taken out, with its height; the last row stays (the same table back). */
 export function deleteRow(el: TableElement, row: number, measure: MeasureFn): TableElement {
   if (el.cells.length <= 1 || row < 0 || row >= el.cells.length) return el;
-  return fitTable({ ...el, cells: el.cells.filter((_, i) => i !== row), rowHeights: el.rowHeights.filter((_, i) => i !== row) }, measure);
+  const mins = el.rowMinHeights?.filter((_, i) => i !== row);
+  return fitTable(withMinHeights({ ...el, cells: el.cells.filter((_, i) => i !== row), rowHeights: el.rowHeights.filter((_, i) => i !== row) }, mins), measure);
+}
+
+/** One row set to a height; under what its text needs it follows its text. */
+export function setRowHeight(el: TableElement, row: number, height: number, measure: MeasureFn): TableElement {
+  if (row < 0 || row >= el.cells.length) return el;
+  const want = textHeight(el, row, measure) < height ? Math.round(height) : 0;
+  const mins = Array.from({ length: el.cells.length }, (_, i) => (i === row ? want : el.rowMinHeights?.[i] ?? 0));
+  return fitTable(withMinHeights(el, mins), measure);
+}
+
+/**
+ * Every column and row scaled by the same ratio so the table is about `width` × `height` (`height` 0 or less:
+ * the columns only). Rows take their scaled heights as their least heights; the top-left stays.
+ */
+export function scaleTable(el: TableElement, width: number, height: number, measure: MeasureFn): TableElement {
+  const wide = scaleColumns(el, width, measure);
+  if (height <= 0) return wide;
+  const k = Math.max(0, height) / (sum(el.rowHeights) || 1);
+  return fitTable(withMinHeights(wide, el.rowHeights.map((h) => Math.max(1, Math.round(h * k)))), measure);
 }
 
 /** An empty column NEW_COLUMN_MIN wide before column `at` (0 to the column count). */
@@ -334,6 +381,13 @@ function readCell(raw: unknown): TableCell {
   return cell;
 }
 
+/** Least row heights from a file: one per row, a bad one 0; nothing when none is set. */
+function readMinHeights(v: unknown, rows: number): { rowMinHeights?: number[] } {
+  const list: readonly unknown[] = Array.isArray(v) ? v : [];
+  const mins = minHeightsFor(list.map((h) => (typeof h === 'number' ? h : 0)), rows);
+  return mins ? { rowMinHeights: mins } : {};
+}
+
 const sizeOr = (v: unknown, fallback: number, min: number) => (typeof v === 'number' && Number.isFinite(v) && v >= min ? Math.min(v, 100000) : fallback);
 
 /**
@@ -366,6 +420,8 @@ export function readTable(raw: Readonly<Record<string, unknown>>, base: ElementB
     // The font first: a table is made with it, and takes a size later (a file read and written again is the same).
     ...(isFontId(raw.labelFont) ? { labelFont: raw.labelFont } : {}),
     ...(labelSize === undefined ? {} : { labelSize }),
+    ...(raw.headerColumn === true ? { headerColumn: true } : {}),
+    ...readMinHeights(raw.rowMinHeights, cells.length),
   };
 }
 
@@ -382,19 +438,25 @@ export function refitTables(elements: readonly DrawElement[], measure: MeasureFn
 }
 
 /**
- * A table resized by a frame handle to about `width` wide: its columns scaled (see scaleColumns), its height
- * following its text. The top corner away from the handle stays where it is on screen (the top-right one for a
- * handle on the left), turned or not.
+ * `after` (a resize of `before`) moved so the corner away from the resize stays where it was on screen, turned
+ * or not: the top-left one, or the right side's when `fromLeft`, the bottom's when `fromTop`.
  */
-export function resizedTable(el: TableElement, width: number, fromLeft: boolean, measure: MeasureFn): TableElement {
-  const scaled = scaleColumns(el, width, measure);
+export function keepCorner(before: TableElement, after: TableElement, fromLeft = false, fromTop = false): TableElement {
   const anchor = (t: TableElement): [number, number] => {
-    const corner: [number, number] = [fromLeft ? t.x + t.width : t.x, t.y];
+    const corner: [number, number] = [fromLeft ? t.x + t.width : t.x, fromTop ? t.y + t.height : t.y];
     const angle = normalizeAngle(t.angle);
     return angle ? rotatePoint(corner, centerOf(t), angle) : corner;
   };
-  const [ax, ay] = anchor(el), [bx, by] = anchor(scaled);
-  return { ...scaled, x: scaled.x + ax - bx, y: scaled.y + ay - by };
+  const [ax, ay] = anchor(before), [bx, by] = anchor(after);
+  return ax === bx && ay === by ? after : { ...after, x: after.x + ax - bx, y: after.y + ay - by };
+}
+
+/**
+ * A table resized by a frame handle to about `width` wide (and `height` high when more than 0): its columns
+ * (and rows) scaled (see scaleTable). The corner away from the handle stays where it is on screen, turned or not.
+ */
+export function resizedTable(el: TableElement, width: number, fromLeft: boolean, measure: MeasureFn, height = 0, fromTop = false): TableElement {
+  return keepCorner(el, scaleTable(el, width, height, measure), fromLeft, fromTop);
 }
 
 /** A scene point inside the table within `tolerance` of its outline (where a press moves the table, not a cell). */
@@ -403,4 +465,105 @@ export function nearTableEdge(el: TableElement, x: number, y: number, tolerance:
   const dx = ux - el.x, dy = uy - el.y;
   if (dx < -tolerance || dy < -tolerance || dx > el.width + tolerance || dy > el.height + tolerance) return false;
   return dx <= tolerance || dy <= tolerance || el.width - dx <= tolerance || el.height - dy <= tolerance;
+}
+
+/** A background colour (none: transparent) given to the table with no cells chosen: its header cells, or its background without a header. */
+export function tableBackground(el: TableElement, color: string, measure: MeasureFn): TableElement {
+  const heads = headerRanges(el);
+  if (!heads.length) return color === el.backgroundColor ? el : { ...el, backgroundColor: color };
+  let out = el;
+  for (const r of heads) out = updateCells(out, r, { fill: color === 'transparent' ? undefined : color }, measure);
+  return out;
+}
+
+/** The colour the panel shows as a table's background: its first header cell's, else its own background. */
+export function tableBackgroundShown(el: TableElement): string {
+  return headerRanges(el).length ? el.cells[0]?.[0]?.fill ?? 'transparent' : el.backgroundColor;
+}
+
+/** The table's header cells: its first row and / or first column (none without a header). */
+export function headerRanges(el: TableElement): CellRange[] {
+  const out: CellRange[] = [];
+  if (el.header) out.push({ r0: 0, c0: 0, r1: 0, c1: el.columnWidths.length - 1 });
+  if (el.headerColumn) out.push({ r0: 0, c0: 0, r1: el.cells.length - 1, c1: 0 });
+  return out;
+}
+
+/**
+ * A palette click on a table with no cells chosen: a background colour goes to its header cells (to the table's
+ * background when it has no header), a line colour to its lines and text; a set (container, card…) does both and
+ * makes the fill solid. Its other cells are left as they are. Null when the click means nothing.
+ */
+export function tableScheme(el: TableElement, mode: PaletteMode, hue: string, level: number, measure: MeasureFn): TableElement | null {
+  const patch = paletteStyle(mode, hue, level, true);
+  if (!patch.backgroundColor && !patch.strokeColor) return null;
+  let out: TableElement = { ...el, ...(patch.strokeColor ? { strokeColor: patch.strokeColor } : {}), ...(patch.fillStyle ? { fillStyle: patch.fillStyle } : {}) };
+  const bg = patch.backgroundColor;
+  if (bg) {
+    const heads = headerRanges(el);
+    if (heads.length) for (const r of heads) out = updateCells(out, r, { fill: bg }, measure);
+    else out = { ...out, backgroundColor: bg };
+  }
+  return out;
+}
+
+/**
+ * A palette click with cells chosen: a background colour (a set's background step) fills the cells; a line
+ * colour (steps 4–5 of one colour) goes to the whole table's lines and text. Null when the click means nothing.
+ */
+export function cellsScheme(el: TableElement, range: CellRange, mode: PaletteMode, hue: string, level: number, measure: MeasureFn): TableElement | null {
+  const patch = paletteStyle(mode, hue, level, true);
+  if (patch.backgroundColor) return updateCells({ ...el, ...(patch.fillStyle ? { fillStyle: patch.fillStyle } : {}) }, range, { fill: patch.backgroundColor }, measure);
+  return patch.strokeColor ? { ...el, strokeColor: patch.strokeColor } : null;
+}
+
+/** The row and column tabs' depth and their gap from the table, in screen pixels. */
+export const TAB_DEPTH = 16;
+export const TAB_GAP = 4;
+/** Near a corner of the table (screen pixels) no tab is hit: the frame's handles are there. */
+const TAB_CORNER = 10;
+/** How near (screen pixels) a tab's border must be to take it. */
+const TAB_BORDER = 3;
+
+/**
+ * The tab under a scene point of a table shown at `zoom`: a column's (above the table, A, B, C…) or a row's (left
+ * of it, 1, 2, 3…), and whether the point is on its far border (to drag that column's width or row's height).
+ */
+export function tabAt(el: TableElement, x: number, y: number, zoom: number): { kind: 'col' | 'row'; index: number; border: boolean } | null {
+  const [ux, uy] = unturned(el, x, y);
+  const px = (v: number) => v / zoom;
+  const dx = ux - el.x, dy = uy - el.y;
+  const near = (d: number, len: number) => d < px(TAB_CORNER) || len - d < px(TAB_CORNER);
+  const pick = (d: number, sizes: readonly number[]) => {
+    const ends = edges(sizes).slice(1);
+    const border = ends.findIndex((e) => Math.abs(d - e) <= px(TAB_BORDER));
+    if (border >= 0) return { index: border, border: true };
+    const index = ends.findIndex((e) => d < e);
+    return index >= 0 ? { index, border: false } : null;
+  };
+  const band = (d: number) => d <= -px(TAB_GAP) && d >= -px(TAB_GAP + TAB_DEPTH);
+  if (band(dy) && dx >= 0 && dx <= el.width && !near(dx, el.width)) {
+    const got = pick(dx, el.columnWidths);
+    return got && { kind: 'col', ...got };
+  }
+  if (band(dx) && dy >= 0 && dy <= el.height && !near(dy, el.height)) {
+    const got = pick(dy, el.rowHeights);
+    return got && { kind: 'row', ...got };
+  }
+  return null;
+}
+
+/** The row whose lower border is within `tolerance` of a scene point (inside the table's width), or null. */
+export function rowBorderAt(el: TableElement, x: number, y: number, tolerance: number): number | null {
+  const [ux, uy] = unturned(el, x, y);
+  if (ux < el.x - tolerance || ux > el.x + el.width + tolerance) return null;
+  let best: number | null = null, bestDist = tolerance;
+  edges(el.rowHeights).slice(1).forEach((e, i) => {
+    const d = Math.abs(uy - (el.y + e));
+    if (d <= bestDist) {
+      best = i;
+      bestDist = d;
+    }
+  });
+  return best;
 }

@@ -26,7 +26,7 @@ import { parse, serialize } from './scene.ts';
 import type { Binding, Box, DrawElement, ElementStyle, FileEntry, Files, LinearElement, Point } from './types.ts';
 import { SIDES, lineOutline } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
-import { MAX_CELL_TEXT, MAX_COLUMNS, MAX_ROWS, MIN_COLUMN, createTable, deleteColumn, deleteRow, fitTable, insertColumn, insertRow, scaleColumns, tableTexts, updateCells } from './table.ts';
+import { MAX_CELL_TEXT, MAX_COLUMNS, MAX_ROWS, MIN_COLUMN, createTable, deleteColumn, deleteRow, fitTable, insertColumn, insertRow, scaleColumns, scaleTable, setRowHeight, tableTexts, updateCells } from './table.ts';
 import type { TableCell, TableElement } from './types.ts';
 
 /** At most this many operations in one list. */
@@ -213,7 +213,9 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
     if (raw.header !== undefined && typeof raw.header !== 'boolean') throw new OpError('header must be true or false');
     const font = raw.labelFont === undefined ? undefined : isFontId(raw.labelFont) ? raw.labelFont : (() => { throw new OpError('labelFont must be a font id'); })();
     const el = createTable(num(raw.x, 'x'), num(raw.y, 'y'), rows, raw.header !== false, style, ctx.measure, font, rng);
-    return raw.labelSize === undefined ? el : update(el, { labelSize: raw.labelSize }, ctx.measure);
+    const set: Record<string, unknown> = {};
+    for (const k of ['labelSize', 'headerColumn', 'rowMinHeights']) if (raw[k] !== undefined) set[k] = raw[k];
+    return Object.keys(set).length ? update(el, set, ctx.measure) : el;
   }
   if (type === 'text') {
     const el = { ...createElement('text', num(raw.x, 'x'), num(raw.y, 'y'), style, rng), text: text(raw.text, 'text'), fontFamily: ctx.font };
@@ -376,7 +378,7 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement 
   let out = el;
   const hasPoints = isLinear(el) || el.type === 'freedraw' || el.type === 'freeshape' || el.type === 'highlight';
   for (const [k, v] of Object.entries(raw)) {
-    if (out.type === 'table' && (k === 'cells' || k === 'header' || k === 'columnWidths' || k === 'width' || k === 'height')) {
+    if (out.type === 'table' && (k === 'cells' || k === 'header' || k === 'headerColumn' || k === 'columnWidths' || k === 'rowMinHeights' || k === 'rowHeights' || k === 'width' || k === 'height')) {
       out = setTableField(out, k, v, measure);
       continue;
     }
@@ -420,7 +422,20 @@ function setTableField(el: TableElement, k: string, v: unknown, measure: Measure
     if (typeof v !== 'boolean') throw new OpError('header must be true or false');
     return { ...el, header: v };
   }
-  if (k === 'height') throw new OpError('height: a table is as tall as its rows\' text; set its texts, labelSize or columnWidths');
+  if (k === 'headerColumn') {
+    if (typeof v !== 'boolean') throw new OpError('headerColumn must be true or false');
+    const { headerColumn: _old, ...rest } = el;
+    return v ? { ...rest, headerColumn: true } : rest;
+  }
+  if (k === 'rowMinHeights' || k === 'rowHeights') {
+    if (!Array.isArray(v) || v.length !== el.cells.length) throw new OpError(`${k} must be a list of ${el.cells.length} heights (0: as the text needs)`);
+    const list: readonly unknown[] = v;
+    let out = el;
+    list.forEach((h, i) => { out = setRowHeight(out, i, num(h, `${k}[${i}]`, 0), measure); });
+    return out;
+  }
+  // Taller: every row by the same ratio (never under its text).
+  if (k === 'height') return scaleTable(el, el.width, num(v, k, 1), measure);
   if (k === 'width') return scaleColumns(el, num(v, k, MIN_COLUMN), measure);
   if (k === 'columnWidths') {
     if (!Array.isArray(v) || v.length !== el.columnWidths.length) throw new OpError(`columnWidths must be a list of ${el.columnWidths.length} widths`);
@@ -800,6 +815,7 @@ export interface SceneElement {
   rows?: number;
   columns?: number;
   header?: boolean;
+  headerColumn?: boolean;
   texts?: string[][];
   groupIds?: string[];
   route?: string;
@@ -830,6 +846,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
         out.rows = el.cells.length;
         out.columns = el.columnWidths.length;
         out.header = el.header;
+        if (el.headerColumn) out.headerColumn = true;
         out.texts = tableTexts(el);
       }
       if (canHoldLabels(el) && el.labels) out.labels = { ...el.labels };

@@ -135,6 +135,10 @@ export type Action =
   | { mode: 'erase'; erased: boolean }
   /** Dragging a column border of the lone selected table (`original` is it as the drag began). */
   | { mode: 'column'; id: string; col: number; startX: number; startY: number; original: TableElement; originals: DrawElement[]; moved: boolean }
+  /** Dragging a row border of the lone selected table (its lower line, or its tab's lower edge). */
+  | { mode: 'row'; id: string; row: number; startX: number; startY: number; original: TableElement; originals: DrawElement[]; moved: boolean }
+  /** Dragging along the lone selected table's column or row tabs: whole columns or rows chosen from where it began. */
+  | { mode: 'tabs'; id: string; kind: 'col' | 'row'; start: number }
   | {
     mode: 'rotate'; center: Point; frame: SelectionFrame; originals: DrawElement[]; delta: number;
     startPointerAngle: number; baseAngle: number;
@@ -519,6 +523,7 @@ export function createEditor(): Editor {
       // A text being typed is the text box's; a label being typed is drawn as it is typed, with its shape.
       skipId: editing && !editing.note && !editing.label && !editing.cell ? editing.id : null,
       cellRange: cellRangeShown(),
+      tableTabs: tabsShown(),
       bareId: editing?.note ? editing.id : null,
       blurOutlines: state.tool === 'blur',
       images,
@@ -532,6 +537,16 @@ export function createEditor(): Editor {
     if (!cells || editor.editing) return null;
     const table = state.elements.find((el) => el.id === cells.id);
     return table?.type === 'table' ? { table, range: rangeOf(cells.anchor, cells.focus) } : null;
+  }
+
+  /** The lone selected table's row and column tabs (with the chosen cells lit), unless something is typed or dragged. */
+  function tabsShown(): { table: TableElement; chosen: CellRange | null } | null {
+    if (editor.editing || (editor.action && editor.action.mode !== 'tabs' && editor.action.mode !== 'cells')) return null;
+    const sel = selected();
+    const table = sel.length === 1 && sel[0].type === 'table' ? sel[0] : null;
+    if (!table) return null;
+    const cells = state.cellSelection;
+    return { table, chosen: cells?.id === table.id ? rangeOf(cells.anchor, cells.focus) : null };
   }
 
   /** The end dots of the lone selected line; a bound end is filled. */

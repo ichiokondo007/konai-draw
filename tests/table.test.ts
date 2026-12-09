@@ -136,7 +136,7 @@ test('a table is hit anywhere inside, takes line ends, and has the shape rows wi
   assert.ok(hitTest(t, t.width / 2, t.height / 2));
   assert.ok(!hitTest(t, t.width + 40, t.height + 40));
   assert.ok(isBindable(t));
-  assert.deepEqual(STYLE_SECTIONS.table, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'labelSize', 'fontFamily', 'cellAlign', 'cellBold', 'cellItalic', 'opacity']);
+  assert.deepEqual(STYLE_SECTIONS.table, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'tableHeader', 'labelSize', 'fontFamily', 'cellAlign', 'cellBold', 'cellItalic', 'opacity']);
 });
 
 test('ops: a table from rows; a preset fills it; cells, header and widths set; rows and columns in and out; describe', async () => {

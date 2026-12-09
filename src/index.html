@@ -98,8 +98,10 @@
     <button data-value="none">なし</button><button data-value="arrow" aria-label="矢印">→</button><button data-value="triangle" aria-label="三角の矢印">▶</button></div></section>
   <section data-section="arrowheadSize"><h3>矢じりの大きさ</h3><div class="row" data-prop="arrowheadSize">
     <button data-value="small">小</button><button data-value="medium">中</button><button data-value="large">大</button></div></section>
-  <section data-section="labelSize"><h3>文字の大きさ</h3><div class="row" data-prop="labelSize" data-type="number">
-    <button data-value="14">小</button><button data-value="20">中</button><button data-value="28">大</button></div></section>
+  <section data-section="labelSize"><h3><label for="text-size">文字の大きさ</label> <output id="text-size-value" for="text-size">20</output></h3>
+    <input id="text-size" type="range" min="8" max="72" step="1"></section>
+  <section data-section="tableHeader"><h3>見出し</h3><div class="row" data-prop="tableHeader">
+    <button data-value="none">なし</button><button data-value="row">上の行</button><button data-value="column">左の列</button><button data-value="both">両方</button></div></section>
   <section data-section="cellAlign"><h3>文字の寄せ</h3><div class="row" data-prop="cellAlign">
     <button data-value="left">左</button><button data-value="center">中央</button><button data-value="right">右</button></div></section>
   <section data-section="cellBold"><h3>太さ</h3><div class="row" data-prop="cellBold" data-type="boolean">
@@ -162,6 +164,7 @@
 <div id="more-menu" class="island menu" role="menu" aria-label="その他のメニュー" tabindex="-1" hidden></div>
 <div id="font-menu" class="island menu font-menu" role="menu" aria-label="フォント" tabindex="-1" hidden></div>
 <div id="shape-menu" class="island menu" role="menu" aria-label="図形" tabindex="-1" hidden></div>
+<div id="cell-hint" hidden>Shift+Enter で改行 ・ Tab で右 ・ Enter で下 ・ Esc で終わり</div>
 <div id="table-data-backdrop" hidden></div>
 <section id="table-data" class="island" role="dialog" aria-modal="true" aria-labelledby="table-data-title" hidden>
   <header class="td-head"><h2 id="table-data-title">データから作成</h2><button id="table-data-close" type="button" aria-label="閉じる">×</button></header>

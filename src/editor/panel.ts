@@ -17,13 +17,13 @@ import { HIGHLIGHT_COLORS, readHighlightStyle } from '../core/highlight.ts';
 import { FILL_COLORS, readFillToolStyle } from '../core/fill.ts';
 import { isShapeTool } from '../core/tools.ts';
 import type { ShapeTool } from '../core/tools.ts';
-import type { DrawElement, ElementStyle, ElementType, StyleProp, StylePatch, TableCell } from '../core/types.ts';
-import { TABLE_FONT_SIZE, cellFont, fitTable, rangeOf, updateCells } from '../core/table.ts';
+import type { DrawElement, ElementStyle, ElementType, StyleProp, StylePatch, TableCell, TableElement } from '../core/types.ts';
+import { TABLE_FONT_SIZE, cellFont, fitTable, rangeOf, tableBackground, tableBackgroundShown, updateCells } from '../core/table.ts';
 import { $ } from './editor.ts';
 import type { ColorProp, Editor } from './editor.ts';
 
 export const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
-const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || v === 'direction' || v === 'route' || v === 'corners' || v === 'startArrowhead' || v === 'endArrowhead' || v === 'arrowheadSize' || v === 'labelSize' || v === 'labelSide' || v === 'cellAlign' || v === 'cellBold' || v === 'cellItalic' || STYLE_KEYS.some((k) => k === v);
+const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || v === 'direction' || v === 'route' || v === 'corners' || v === 'startArrowhead' || v === 'endArrowhead' || v === 'arrowheadSize' || v === 'labelSize' || v === 'labelSide' || v === 'cellAlign' || v === 'cellBold' || v === 'cellItalic' || v === 'tableHeader' || STYLE_KEYS.some((k) => k === v);
 /** The fields only a blur has: its way and its strength. */
 const isBlurProp = (prop: StyleProp): prop is 'mode' | 'strength' => prop === 'mode' || prop === 'strength';
 
@@ -123,8 +123,9 @@ export function installPanel(editor: Editor): void {
       const cells = state.cellSelection?.id === table.id ? state.cellSelection : null;
       const at = cells?.focus ?? { row: 0, col: 0 };
       const f = cellFont(table, at.row, at.col);
-      const background = cells ? table.cells[at.row]?.[at.col]?.fill ?? 'transparent' : table.backgroundColor;
-      return { types: ['table'], style: { ...table, backgroundColor: background, cellAlign: f.align, cellBold: f.bold, cellItalic: f.italic } };
+      const background = cells ? table.cells[at.row]?.[at.col]?.fill ?? 'transparent' : tableBackgroundShown(table);
+      const tableHeader = table.header ? (table.headerColumn ? 'both' : 'row') : table.headerColumn ? 'column' : 'none';
+      return { types: ['table'], style: { ...table, backgroundColor: background, cellAlign: f.align, cellBold: f.bold, cellItalic: f.italic, tableHeader } };
     }
     if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
     const tool = state.tool;
@@ -232,6 +233,11 @@ export function installPanel(editor: Editor): void {
       visible.add('fontFamily');
       if (!labelled.some((el) => el.type === 'line' || el.type === 'arrow')) visible.delete('labelSide');
     }
+    // The text size slider: for anything selected that has text (a text's or note's own size too).
+    if (editor.selected().some((el) => el.type === 'text' || el.type === 'note')) visible.add('labelSize');
+    const sizeShown = shownTextSize();
+    if (sizeShown !== null && document.activeElement !== textSize) textSize.value = String(sizeShown);
+    textSizeValue.textContent = textSize.value;
     // なし for the line: only when everything the panel is for is a shape (an arrow or a text would vanish).
     const lineNone = context.types.length > 0 && context.types.every(canDropStroke);
     for (const btn of allIn(panel, '.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="transparent"]')) btn.hidden = !lineNone;
@@ -372,6 +378,28 @@ export function installPanel(editor: Editor): void {
       applyToCells(prop, value, record);
       return;
     }
+    // Tables alone, no cells chosen: a background colour goes to their header cells (their background without one);
+    // the header row says which headers they have. No next style.
+    const onlyTables = state.selectedIds.size > 0 && editor.selected().every((el) => el.type === 'table');
+    if ((prop === 'backgroundColor' && onlyTables && typeof value === 'string') || prop === 'tableHeader') {
+      const next = state.elements.map((el) => {
+        if (el.type !== 'table' || !state.selectedIds.has(el.id)) return el;
+        if (prop === 'backgroundColor') return typeof value === 'string' ? tableBackground(el, value, editor.measure) : el;
+        const { headerColumn: _old, ...rest } = el;
+        const header = value === 'row' || value === 'both';
+        const headed: TableElement = { ...rest, header };
+        if (value !== 'column' && value !== 'both') return headed;
+        const both: TableElement = { ...headed, headerColumn: true };
+        return both;
+      });
+      if (next.some((el, i) => el !== state.elements[i])) {
+        editor.setElements(next);
+        if (record) editor.commit();
+        else editor.requestDraw();
+      }
+      updateUi();
+      return;
+    }
     // An arrowhead row's なし is no arrowhead.
     const patch: StylePatch = prop === 'startArrowhead' || prop === 'endArrowhead' ? { [prop]: isArrowhead(value) ? value : null } : { [prop]: value };
     // A blur's way or strength: the next blur's. A block arrow's direction: the next block arrow's. Only notes:
@@ -443,6 +471,55 @@ export function installPanel(editor: Editor): void {
     }
     updateUi();
   }
+
+  // ---------- the text size slider ----------
+
+  const textSize = $<HTMLInputElement>('text-size');
+  const textSizeValue = $('text-size-value');
+
+  /** The size the slider shows: the first selected element's text size (a text's or note's, a label's, a table's). */
+  function shownTextSize(): number | null {
+    for (const el of editor.selected()) {
+      if (el.type === 'text' || el.type === 'note') return el.fontSize;
+      if (el.type === 'table') return el.labelSize ?? TABLE_FONT_SIZE;
+      if (el.type === 'line' || el.type === 'arrow') { if (el.label) return el.labelSize ?? DEFAULT_LINE_LABEL_SIZE; continue; }
+      if (canHoldLabels(el) && el.labels) return el.labelSize ?? DEFAULT_LABEL_SIZE;
+    }
+    return null;
+  }
+
+  /**
+   * Every selected text set to `size`: a text's or note's own size (its box or height measured again), a shape's or
+   * line's label size, a table's (its rows measured again). Recorded (one undo step) when `record`.
+   */
+  function applyTextSize(size: number, record: boolean) {
+    const v = Math.max(8, Math.min(72, Math.round(size)));
+    const changed: DrawElement[] = [];
+    const next = state.elements.map((el) => {
+      if (!state.selectedIds.has(el.id)) return el;
+      let out: DrawElement = el;
+      if (el.type === 'text') out = el.fontSize === v ? el : keepTurnedCorner(el, { ...el, fontSize: v, ...measureText({ ...el, fontSize: v }, editor.measure) });
+      else if (el.type === 'note') out = el.fontSize === v ? el : fitNote({ ...el, fontSize: v }, editor.measure);
+      else if (el.type === 'table') out = el.labelSize === v ? el : fitTable({ ...el, labelSize: v }, editor.measure);
+      else if ((canHoldLabels(el) && el.labels) || ((el.type === 'line' || el.type === 'arrow') && el.label)) out = el.labelSize === v ? el : { ...el, labelSize: v };
+      if (out !== el) changed.push(out);
+      return out;
+    });
+    textSizeValue.textContent = String(v);
+    if (changed.length) editor.setElements(next);
+    if (record && next.some((el, i) => el !== history.current()[i])) editor.commit();
+    else editor.requestDraw();
+    if (record) {
+      editor.refitText(changed);
+      updateUi();
+    }
+  }
+  // Dragging the slider previews; letting go records one undo step.
+  textSize.addEventListener('input', () => applyTextSize(Number(textSize.value), false));
+  textSize.addEventListener('change', () => {
+    applyTextSize(Number(textSize.value), true);
+    canvas.focus();
+  });
 
   editor.updateUi = updateUi;
   editor.applyStyle = (prop, value) => applyStyle(prop, value);

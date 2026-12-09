@@ -27,7 +27,9 @@ Operations:
   bars), heart, check, swoosh (curling arrow), scribble (ring scribbled round a thing), puff. Usual sizes 56–200 px.
   table {x, y, rows:[["Destination","Next Hop"],["10.0.0.0/16","eth1"]], header?:true, labelSize?, labelFont?}: a
   hand-drawn table; columns fit their text (long text wraps at 280 px), the first row is a bold header unless header:false.
-  update set: {cells:[{row, col, text?, fill?, align?:"left"|"center"|"right", bold?, italic?}], header?, columnWidths?:[...], width?}
+  headerColumn?:true makes the first column a header too (bold, thick line on its right).
+  update set: {cells:[{row, col, text?, fill?, align?:"left"|"center"|"right", bold?, italic?}], header?, headerColumn?, columnWidths?:[...],
+  rowMinHeights?:[...] (a row's least height, 0 = as its text needs), width?, height?}
   (fill: a colour or null; colour a header row by filling its cells). tableInsert/tableDelete: {op, id, row} or {op, id, col}
   (insert before that row/col; the count adds at the end). describe gives rows, columns, header and texts.
   labels (shapes): {center|top|bottom|left|right|topLeft|topRight|bottomLeft|bottomRight: "text"}; "\\n" breaks lines.

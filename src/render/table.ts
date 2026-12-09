@@ -3,7 +3,7 @@ import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
 import { cssFont } from '../core/fonts.ts';
 import { labelColor } from '../core/labels.ts';
-import { TABLE_PAD_X, cellBox, cellFont, cellLines, rangeBox, tableLineHeight } from '../core/table.ts';
+import { TABLE_PAD_X, TAB_DEPTH, TAB_GAP, cellBox, cellFont, cellLines, rangeBox, tableLineHeight } from '../core/table.ts';
 import type { CellRange, CellRef } from '../core/table.ts';
 import { centerOf, normalizeAngle } from '../core/rotate.ts';
 import { ACCENT } from './shared.ts';
@@ -59,7 +59,8 @@ function build(rc: RoughCanvas, el: TableElement, plain: boolean): TableDrawable
   let cx = x;
   for (let c = 0; c < el.columnWidths.length - 1; c++) {
     cx += el.columnWidths[c];
-    lines.push(g.line(cx, y, cx, y + h, { ...inner, seed: seed++ }));
+    // The line right of a header column is as thick as the outline.
+    lines.push(g.line(cx, y, cx, y + h, { ...(el.headerColumn && c === 0 ? line : inner), seed: seed++ }));
   }
   let cy = y;
   for (let r = 0; r < el.rowHeights.length - 1; r++) {
@@ -136,5 +137,57 @@ export function drawCellRange(ctx: CanvasRenderingContext2D, el: TableElement, r
   ctx.strokeStyle = ACCENT;
   ctx.lineWidth = 2.5 / zoom;
   ctx.strokeRect(b.x, b.y, b.width, b.height);
+  ctx.restore();
+}
+
+/** A column's tab name, as a spreadsheet's: A … Z, AA, AB … */
+export function columnName(i: number): string {
+  let n = i + 1, name = '';
+  while (n > 0) {
+    name = String.fromCharCode(65 + ((n - 1) % 26)) + name;
+    n = Math.floor((n - 1) / 26);
+  }
+  return name;
+}
+
+/**
+ * The lone selected table's tabs: A, B, C… above its columns and 1, 2, 3… left of its rows, the same size on
+ * screen at any zoom, turned with the table; the tabs of the chosen cells' columns and rows lit.
+ */
+export function drawTableTabs(ctx: CanvasRenderingContext2D, el: TableElement, chosen: CellRange | null, view: View, dpr: number) {
+  const zoom = view.zoom;
+  const scale = zoom * dpr;
+  ctx.save();
+  ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
+  const angle = normalizeAngle(el.angle);
+  if (angle) {
+    const [cx, cy] = centerOf(el);
+    ctx.translate(cx, cy);
+    ctx.rotate(angle);
+    ctx.translate(-cx, -cy);
+  }
+  const depth = TAB_DEPTH / zoom, gap = TAB_GAP / zoom;
+  ctx.lineWidth = 1 / zoom;
+  ctx.font = `${11 / zoom}px system-ui, sans-serif`;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const tab = (x: number, y: number, w: number, h: number, label: string, lit: boolean) => {
+    ctx.fillStyle = lit ? 'rgba(15, 118, 110, 0.22)' : 'rgba(243, 244, 246, 0.95)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = lit ? ACCENT : '#c9cfd4';
+    ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = lit ? ACCENT : '#6b7280';
+    ctx.fillText(label, x + w / 2, y + h / 2);
+  };
+  let x = el.x;
+  el.columnWidths.forEach((w, c) => {
+    tab(x, el.y - gap - depth, w, depth, columnName(c), !!chosen && c >= chosen.c0 && c <= chosen.c1);
+    x += w;
+  });
+  let y = el.y;
+  el.rowHeights.forEach((h, r) => {
+    tab(el.x - gap - depth, y, depth, h, String(r + 1), !!chosen && r >= chosen.r0 && r <= chosen.r1);
+    y += h;
+  });
   ctx.restore();
 }

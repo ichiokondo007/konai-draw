@@ -229,7 +229,7 @@ export function fullElements(): FullElements {
           { strokeColor: '#1e1e1e', backgroundColor: '#fff9db', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: true, opacity: 100 },
           (t, size) => t.length * size * 0.55, 'klee-one', noRandom),
         { r0: 0, c0: 0, r1: 0, c1: 2 }, { fill: '#a5d8ff' }, (t, size) => t.length * size * 0.55),
-      id: 'table-1', seed: 124, labelSize: 16, labelFont: 'klee-one',
+      id: 'table-1', seed: 124, labelSize: 16, labelFont: 'klee-one', headerColumn: true, rowMinHeights: [0, 0, 70],
     },
   };
 }

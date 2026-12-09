@@ -259,7 +259,8 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   background-position: 0 0, 5px 5px;
   background-color: #fff;
 }
-#opacity { width: 100%; accent-color: var(--accent); }
+#opacity, #text-size { width: 100%; accent-color: var(--accent); }
+#text-size-value { float: right; font-variant-numeric: tabular-nums; color: var(--ink); }
 
 /* The font: one button showing the font in use; its list shows each font's own sample. */
 .font-button { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 8px; background: var(--hover); text-align: left; }
@@ -363,6 +364,13 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   word-break: normal;
   line-break: strict;
 }
+
+/* The keys for typing in a cell, under it */
+#cell-hint {
+  position: fixed; z-index: 4; padding: 3px 8px; border-radius: 6px; background: rgba(35, 39, 43, 0.82); color: #fff;
+  font-size: 11px; pointer-events: none; white-space: nowrap;
+}
+#cell-hint[hidden] { display: none; }
 
 /* The chosen cell's waiting text box: there for the keyboard (and the IME) only; the pointer goes to the canvas. */
 #text-editor.standby { outline: none; pointer-events: none; }

@@ -45,7 +45,7 @@ export function placePasted<T extends DrawElement>(elements: readonly T[], [cx, 
 }
 
 /** A table's cell looks: shown in the panel, set on cells, never a field of an element. */
-const CELL_PROPS: readonly StyleProp[] = ['cellAlign', 'cellBold', 'cellItalic'];
+const CELL_PROPS: readonly StyleProp[] = ['cellAlign', 'cellBold', 'cellItalic', 'tableHeader'];
 
 /** Copy one style field; the key ties the two value types together. */
 function copyProp<K extends StyleProp>(to: StylePatch, from: StylePatch, key: K): void {

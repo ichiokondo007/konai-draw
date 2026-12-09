@@ -40,13 +40,15 @@ export type BlurStrength = 'weak' | 'medium' | 'strong';
  * The style-panel fields: the shared style plus a text's font, a blur's mode and strength, a block arrow's
  * direction and the fill tool's tolerance (the fill tool's colour is its strokeColor row).
  */
-export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'direction' | 'route' | 'corners' | 'startArrowhead' | 'endArrowhead' | 'arrowheadSize' | 'labelSize' | 'labelSide' | 'cellAlign' | 'cellBold' | 'cellItalic';
+export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'direction' | 'route' | 'corners' | 'startArrowhead' | 'endArrowhead' | 'arrowheadSize' | 'labelSize' | 'labelSide' | 'cellAlign' | 'cellBold' | 'cellItalic' | 'tableHeader';
 /** Some style-panel fields with their values (copied style, a style to apply). `tolerance` is the fill tool's only. */
 export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number; form?: FreeshapeForm; roundCorners?: boolean; direction?: BraceDirection;
   route?: LineRoute; corners?: LineCorners; startArrowhead?: Arrowhead | null; endArrowhead?: Arrowhead | null; arrowheadSize?: ArrowheadSize;
   labelSize?: number; labelSide?: 'beside' | 'on';
   /** A table's chosen cells' (or all its cells') alignment, weight and slant: never a next style. */
-  cellAlign?: TextAlign; cellBold?: boolean; cellItalic?: boolean };
+  cellAlign?: TextAlign; cellBold?: boolean; cellItalic?: boolean;
+  /** A table's headers: none, its first row, its first column, or both. */
+  tableHeader?: 'none' | 'row' | 'column' | 'both' };
 
 export interface ElementBase extends ElementStyle {
   id: string;
@@ -287,6 +289,10 @@ export interface TableElement extends ElementBase {
   cells: TableCell[][];
   /** The first row is a header: bold, centred, a thick line under it. */
   header: boolean;
+  /** The first column is a header too: bold, centred, a thick line on its right. Left out when not. */
+  headerColumn?: true;
+  /** Each row's least height (0: as its text needs); left out when every row follows its text. */
+  rowMinHeights?: number[];
   /** The text size; 16 when missing. */
   labelSize?: number;
   /** The text font (a FontId); konai-font when missing. */
