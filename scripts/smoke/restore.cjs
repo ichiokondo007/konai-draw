@@ -3811,7 +3811,7 @@ module.exports = async (ctx) => {
     await key('Escape'); await sleep(50);
     await rightAt(...cellCentre(Q, 1, 1));
     const menu = await js(`[...document.querySelectorAll('#context-menu [data-item]')].map((b) => b.dataset.item).join()`);
-    check('table: right-click on a cell offers rows and columns first', menu.startsWith('columnLeft,columnRight,deleteColumn,rowAbove,rowBelow,deleteRow,selectRow,selectColumn,tableData,cut'), menu);
+    check('table: right-click on a cell offers rows and columns first', menu.startsWith('columnLeft,columnRight,deleteColumn,rowAbove,rowBelow,deleteRow,selectRow,selectColumn,tableData,tableColors,cut'), menu);
     await click('#context-menu [data-item=rowBelow]'); await sleep(200);
     Q = await byId(P.id);
     check('table: 行を下に挿入 adds an empty row below and chooses it', Q.cells.length === 3 && Q.cells[2].every((c) => c.text === '' && !c.fill) && (await chosenCells())?.focus.row === 2, JSON.stringify(Q.cells.map((r) => r.map((c) => c.text))));
@@ -3993,6 +3993,73 @@ module.exports = async (ctx) => {
     const plainRect = (await els()).at(-1);
     await js(`window.__konaiDebug.select([${JSON.stringify(plainRect.id)}])`); await sleep(100);
     check('size: no slider for a rectangle without text', !(await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).includes('labelSize')`)));
+
+    // ---- 表の色: the window of the table's four colours ----
+    await key('Escape'); await sleep(50);
+    // A table made while the next style has a red background starts with none.
+    await js(`(() => { const s = window.__konaiDebug.state; s.currentStyle = { ...s.currentStyle, backgroundColor: '#ffc9c9' }; })()`);
+    await click('#shape-menu-button'); await sleep(200);
+    await clickAt(...(await centre('#shape-menu [data-item=table]'))); await sleep(150);
+    await clickAt(...(await centre('#table-grid-cells [data-rows="3"][data-cols="3"]'))); await sleep(250);
+    const C0 = await lastTable();
+    check('colors: a new table takes no background from the next style', C0.backgroundColor === 'transparent', C0.backgroundColor);
+    await js(`(() => { const s = window.__konaiDebug.state; s.currentStyle = { ...s.currentStyle, backgroundColor: 'transparent' }; })()`);
+    await js(`window.__konaiDebug.applyOps([{ op: 'update', id: ${JSON.stringify(C0.id)}, set: { cells: [{ row: 1, col: 1, fill: '#fbd8a4' }] } }])`); await sleep(100);
+    await js(`window.__konaiDebug.select([${JSON.stringify(C0.id)}])`); await sleep(100);
+    const C1 = await byId(C0.id);
+    await rightAt(...cellCentre(C1, 2, 2));
+    const menuHas = await js(`!!document.querySelector('#context-menu [data-item=tableColors]')`);
+    await click('#context-menu [data-item=tableColors]'); await sleep(200);
+    check('colors: 表の色… in the menu opens the window', menuHas && await js(`!document.getElementById('table-colors').hidden && document.getElementById('table-colors-note').hidden`));
+    const sw = (slot, color) => click(`#table-colors [data-slot="${slot}"] [data-color="${color}"]`);
+    await sw('headerFill', '#b3e3fc'); await sleep(100);
+    let CP = await byId(C0.id);
+    check('colors: a pick shows at once', CP.cells[0].every((c) => c.fill === '#b3e3fc'), JSON.stringify(CP.cells[0]));
+    // Cancelled: as before, nothing recorded.
+    await key('Escape'); await sleep(150);
+    CP = await byId(C0.id);
+    check('colors: Esc puts the table back as it was', JSON.stringify(CP) === JSON.stringify(C1) && await js(`document.getElementById('table-colors').hidden`), JSON.stringify(CP.cells[0]));
+    // 決定 with nothing changed records nothing: the undo after it takes back the cell colour set before.
+    await js(`window.__konaiDebug.select([${JSON.stringify(C0.id)}])`); await click('#table-colors-open'); await sleep(150);
+    await click('#table-colors-ok'); await sleep(100);
+    await key('z', ['control']); await sleep(150);
+    check('colors: 決定 with no change adds no undo step', !(await byId(C0.id)).cells[1][1].fill);
+    await key('y', ['control']); await sleep(150);
+    // The four colours and the body cells cleared, then 決定: one undo step.
+    await js(`window.__konaiDebug.select([${JSON.stringify(C0.id)}])`); await sleep(100);
+    await click('#table-colors-open'); await sleep(200);
+    check('colors: the panel button opens the window too', await js(`!document.getElementById('table-colors').hidden`));
+    await sw('headerFill', '#b3e3fc'); await sw('headerText', '#19396c'); await sw('bodyFill', '#fff2ce'); await sw('bodyText', '#1153bf');
+    await click('#table-colors-clear'); await sleep(100);
+    await click('#table-colors-ok'); await sleep(150);
+    const CD = await byId(C0.id);
+    check('colors: 決定 keeps the four colours and clears the body cells', CD.cells[0].every((c) => c.fill === '#b3e3fc') && CD.headerTextColor === '#19396c' && CD.backgroundColor === '#fff2ce' && CD.strokeColor === '#1153bf' && !CD.cells[1][1].fill,
+      JSON.stringify([CD.headerTextColor, CD.backgroundColor, CD.strokeColor, CD.cells.map((r) => r.map((c) => c.fill ?? '-'))]));
+    await key('z', ['control']); await sleep(150);
+    check('colors: one undo takes all of it back', JSON.stringify(await byId(C0.id)) === JSON.stringify(C1));
+    // While the window is open, keys on its buttons and an agent's operations leave the drawing alone; a menu
+    // command closes it as 取り消し first. 決定 with no change leaves the file unchanged.
+    await rightAt(...cellCentre(await byId(C0.id), 1, 1));
+    await click('#context-menu [data-item=tableColors]'); await sleep(200);
+    await sw('bodyFill', '#fff2ce'); await sleep(50);
+    await js(`document.querySelector('#table-colors [data-slot="bodyFill"] [data-color="#fff2ce"]').focus()`);
+    await key('Delete'); await key('Backspace'); await key('ArrowRight'); await key('x'); await sleep(150);
+    const CK = await byId(C0.id);
+    const busy = await js(`window.__konaiDebug.applyOps([{ op: 'update', id: ${JSON.stringify(C0.id)}, set: { x: 0 } }])`);
+    check('colors: keys on the window\'s buttons and agent operations leave the table alone', !!CK && CK.x === C1.x && CK.cells[1][1].text === C1.cells[1][1].text && await js(`window.__konaiDebug.state.tool`) === 'selection' && busy && busy.ok === false && /busy/.test(busy.error) && await js(`document.getElementById('text-editor').hidden`),
+      JSON.stringify([CK && CK.x, C1.x, busy]));
+    wc.send('menu', 'undo'); await sleep(200);
+    check('colors: a menu command closes the window as 取り消し first', await js(`document.getElementById('table-colors').hidden`) && (await byId(C0.id)).backgroundColor !== '#fff2ce');
+    await key('y', ['control']); await sleep(150);
+    await js(`window.__konaiDebug.state.dirty = false`);
+    await js(`window.__konaiDebug.select([${JSON.stringify(C0.id)}])`); await click('#table-colors-open'); await sleep(150);
+    await click('#table-colors-ok'); await sleep(100);
+    check('colors: 決定 with no change does not mark the file changed', !(await js(`window.__konaiDebug.state.dirty`)));
+    // A table without a header: the header rows cannot be used.
+    await js(`window.__konaiDebug.applyOps([{ op: 'update', id: ${JSON.stringify(C0.id)}, set: { header: false } }])`); await sleep(100);
+    await js(`window.__konaiDebug.select([${JSON.stringify(C0.id)}])`); await click('#table-colors-open'); await sleep(150);
+    check('colors: with no header the header rows are off and the note shows', await js(`!document.getElementById('table-colors-note').hidden && document.querySelector('#table-colors [data-slot="headerFill"] button').disabled && !document.querySelector('#table-colors [data-slot="bodyFill"] button').disabled`));
+    await click('#table-colors-cancel'); await sleep(100);
   }
 
   // A drawing made by the MCP server (tests/fixtures/mcp/docker.konai, built from its operation list): it opens

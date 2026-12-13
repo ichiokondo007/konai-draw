@@ -19,7 +19,8 @@ export function installTable(editor: Editor): void {
     texts: readonly (readonly string[])[], at: Point | null, header = true, formats?: readonly (readonly Pick<TableCell, 'align' | 'bold' | 'italic'>[])[],
   ): TableElement {
     if (editor.editing) editor.finishEditing();
-    const plain = createTable(0, 0, texts, header, styleFor('table', state.currentStyle), editor.measure);
+    // No background from the current style: a table starts clear (its colours are set in 表の色).
+    const plain = createTable(0, 0, texts, header, { ...styleFor('table', state.currentStyle), backgroundColor: 'transparent' }, editor.measure);
     // The data window's alignment, bold and italic, cell by cell.
     const made = formats ? withData(plain, texts, formats, header, editor.measure) : plain;
     const [cx, cy] = at ?? toScene(state.view, ...editor.screenCenter());

@@ -1,7 +1,7 @@
 // The keyboard: shortcuts, tool keys, the space bar for panning and arrow-key nudges.
 import { toolCursor } from '../core/cursors.ts';
 import type { Editor, Tool } from './editor.ts';
-import { labelTarget } from './editor.ts';
+import { TABLE_WINDOWS, labelTarget } from './editor.ts';
 import { canHoldLabels } from '../core/labels.ts';
 import { isLinear } from '../core/bindings.ts';
 
@@ -32,8 +32,8 @@ export function installKeyboard(editor: Editor): void {
       }
       return;
     }
-    // The データから作成 window keeps its keys (its buttons too).
-    if (e.target instanceof Element && e.target.closest('#table-data')) return;
+    // The table windows keep their keys (their buttons too).
+    if (e.target instanceof Element && e.target.closest(TABLE_WINDOWS)) return;
     // Fields (the library's search box and edit dialog) keep their keys.
     if (!waiting && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) return;
     // Chosen cells of a table take the arrows, Delete, Enter, Escape and letters (see editor/table.ts).

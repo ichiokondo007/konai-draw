@@ -583,7 +583,12 @@ sequenceDiagram
   - つまみ：`tabAt`（画面の 16px、表から 4px、角の 10px は外す）と `drawTableTabs`。押すと列・行の選択（`tabs` 操作でドラッグして広げる）、境目は `column`・`row` 操作。横線のドラッグは `rowBorderAt`。回った表は `keepCorner` で回った角を保つ。
   - 改行：Shift+Enter／Alt+Enter（キャンバス・窓とも）。入力中は `#cell-hint`。
   - 文字の大きさ：スタイル欄の `labelSize` の枠をスライダー `#text-size`（8〜72）にし、文字・付箋は `fontSize`、図形・線・表は `labelSize`（表と付箋は測り直す）。
-- 窓口：`create {type:'table', x, y, rows, header?, headerColumn?, rowMinHeights?, labelSize?, labelFont?, style?}`、`update` の `cells`・`header`・`columnWidths`・`width`（列を同じ割合）、`tableInsert`・`tableDelete {id, row|col}`、`describe` は `rows`・`columns`・`header`・`texts`。
+- 表の色（設計 `docs/superpowers/specs/2026-12-14-table-colors-design.md`）：
+  - `headerTextColor`（見出しのセルの文字の色。無ければ線の色）。`cellTextColor` で描く。
+  - 表の背景は `bodyBox`（見出し行の下・見出し列の右）にだけ塗る。見出しの縁から下の色がはみ出さないため。
+  - 窓 `tableColors.ts`：`tableColors`／`withTableColors`（4色）と `clearBodyFills`。選ぶたびに `setElements` で見せ、「決定」で `commit`（同じなら履歴が増えない）、「取り消し」・Esc・外のクリックで開いたときの表に戻す。
+  - 新しい表（`placeTable`）は今のスタイルの背景を引き継がない（`transparent`）。
+- 窓口：`create {type:'table', x, y, rows, header?, headerColumn?, headerTextColor?, rowMinHeights?, labelSize?, labelFont?, style?}`、`update` の `cells`・`header`・`columnWidths`・`width`（列を同じ割合）、`tableInsert`・`tableDelete {id, row|col}`、`describe` は `rows`・`columns`・`header`・`texts`。
 
 ## 6. セキュリティ
 

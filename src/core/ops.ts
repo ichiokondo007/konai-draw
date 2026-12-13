@@ -214,7 +214,7 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
     const font = raw.labelFont === undefined ? undefined : isFontId(raw.labelFont) ? raw.labelFont : (() => { throw new OpError('labelFont must be a font id'); })();
     const el = createTable(num(raw.x, 'x'), num(raw.y, 'y'), rows, raw.header !== false, style, ctx.measure, font, rng);
     const set: Record<string, unknown> = {};
-    for (const k of ['labelSize', 'headerColumn', 'rowMinHeights']) if (raw[k] !== undefined) set[k] = raw[k];
+    for (const k of ['labelSize', 'headerColumn', 'headerTextColor', 'rowMinHeights']) if (raw[k] !== undefined) set[k] = raw[k];
     return Object.keys(set).length ? update(el, set, ctx.measure) : el;
   }
   if (type === 'text') {
@@ -378,7 +378,7 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement 
   let out = el;
   const hasPoints = isLinear(el) || el.type === 'freedraw' || el.type === 'freeshape' || el.type === 'highlight';
   for (const [k, v] of Object.entries(raw)) {
-    if (out.type === 'table' && (k === 'cells' || k === 'header' || k === 'headerColumn' || k === 'columnWidths' || k === 'rowMinHeights' || k === 'rowHeights' || k === 'width' || k === 'height')) {
+    if (out.type === 'table' && (k === 'cells' || k === 'header' || k === 'headerColumn' || k === 'headerTextColor' || k === 'columnWidths' || k === 'rowMinHeights' || k === 'rowHeights' || k === 'width' || k === 'height')) {
       out = setTableField(out, k, v, measure);
       continue;
     }
@@ -426,6 +426,10 @@ function setTableField(el: TableElement, k: string, v: unknown, measure: Measure
     if (typeof v !== 'boolean') throw new OpError('headerColumn must be true or false');
     const { headerColumn: _old, ...rest } = el;
     return v ? { ...rest, headerColumn: true } : rest;
+  }
+  if (k === 'headerTextColor') {
+    const { headerTextColor: _old, ...rest } = el;
+    return v === null ? rest : { ...rest, headerTextColor: color(v, k) };
   }
   if (k === 'rowMinHeights' || k === 'rowHeights') {
     if (!Array.isArray(v) || v.length !== el.cells.length) throw new OpError(`${k} must be a list of ${el.cells.length} heights (0: as the text needs)`);
@@ -816,6 +820,7 @@ export interface SceneElement {
   columns?: number;
   header?: boolean;
   headerColumn?: boolean;
+  headerTextColor?: string;
   texts?: string[][];
   groupIds?: string[];
   route?: string;
@@ -847,6 +852,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
         out.columns = el.columnWidths.length;
         out.header = el.header;
         if (el.headerColumn) out.headerColumn = true;
+        if (el.headerTextColor) out.headerTextColor = el.headerTextColor;
         out.texts = tableTexts(el);
       }
       if (canHoldLabels(el) && el.labels) out.labels = { ...el.labels };

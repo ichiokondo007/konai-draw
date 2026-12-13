@@ -113,6 +113,7 @@ export function installContextMenu(editor: Editor): void {
       item('selectRow', '行を選択', true, run('selectRow')),
       item('selectColumn', '列を選択', true, run('selectColumn')),
       item('tableData', 'データで編集…', true, () => editor.openTableData(table.id)),
+      item('tableColors', '表の色…', true, () => editor.openTableColors(table.id)),
       'separator',
     ];
   }

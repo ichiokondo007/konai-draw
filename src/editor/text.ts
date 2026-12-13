@@ -12,7 +12,7 @@ import { TABLE_PAD_X, cellBox, cellFont, cellLines, insertRow, refitTables, tabl
 import type { CellRef } from '../core/table.ts';
 import type { DrawElement, NoteElement, TableElement, TextElement } from '../core/types.ts';
 import type { Editor, EditTarget } from './editor.ts';
-import { $ } from './editor.ts';
+import { $, tableWindowOpen } from './editor.ts';
 
 export function installText(editor: Editor): void {
   const { state, canvas, textArea, history } = editor;
@@ -380,7 +380,7 @@ export function installText(editor: Editor): void {
   function syncCellStandby() {
     const cells = state.cellSelection;
     const table = cells ? findTable(cells.id) : undefined;
-    const windowOpen = document.getElementById('table-data')?.hidden === false;
+    const windowOpen = tableWindowOpen();
     if (!cells || !table || editor.editing || editor.action || windowOpen) {
       leaveStandby(true);
       return;
