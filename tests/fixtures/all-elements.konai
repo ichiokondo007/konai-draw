@@ -1014,6 +1014,7 @@
       "labelFont": "klee-one",
       "labelSize": 16,
       "headerColumn": true,
+      "headerTextColor": "#1864ab",
       "rowMinHeights": [
         0,
         0,
