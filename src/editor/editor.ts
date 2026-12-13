@@ -377,6 +377,8 @@ export interface Editor {
   tableCommand(command: TableCommand, table: TableElement, range: CellRange): void;
   /** tableData.ts: the データから作成 window, for a new table (null) or to edit table `id`. */
   openTableData(id: string | null): void;
+  /** tableColors.ts: the 表の色 window for table `id`. */
+  openTableColors(id: string): void;
 }
 
 /** The element being drawn: a line bound to the shapes its ends are over, a highlight straight while Shift is held. */
@@ -779,6 +781,7 @@ export function createEditor(): Editor {
     placeTable: notInstalled('placeTable'),
     openTableGrid: notInstalled('openTableGrid'),
     openTableData: notInstalled('openTableData'),
+    openTableColors: notInstalled('openTableColors'),
     cellKey: notInstalled('cellKey'),
     syncCellStandby: notInstalled('syncCellStandby'),
     cellStandby: notInstalled('cellStandby'),
