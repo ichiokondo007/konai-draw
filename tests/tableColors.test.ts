@@ -79,3 +79,27 @@ test('the file keeps a header text colour; a bad one is left out; ops and descri
   const on = applyOps(made.elements, [{ op: 'update', id: el.id, set: { headerTextColor: '#123456' } }], ctx);
   assert.ok(on.ok && on.elements[0].type === 'table' && on.elements[0].headerTextColor === '#123456');
 });
+
+test('a change to other colours leaves header cells coloured one by one as they are', () => {
+  const t = both();
+  const own = { ...t, cells: t.cells.map((r, i) => r.map((c, j) => (i === 0 && j === 1 ? { ...c, fill: '#fbd8a4' } : i === 0 && j === 2 ? { ...c, fill: '#adf2b4' } : c))) };
+  const next = withTableColors(own, { ...tableColors(own), bodyFill: '#fff2ce' }, measure);
+  assert.equal(next.cells[0][1].fill, '#fbd8a4');
+  assert.equal(next.cells[0][2].fill, '#adf2b4');
+  assert.equal(next.cells[0][0].fill, undefined);
+  assert.equal(next.backgroundColor, '#fff2ce');
+});
+
+test('header text: shown as drawn on a table without lines; set only when picked', () => {
+  const t = { ...both(), strokeColor: 'transparent' };
+  assert.equal(tableColors(t).headerText, '#1e1e1e');
+  const blue = withTableColors(t, { ...tableColors(t), bodyText: '#1153bf' }, measure);
+  assert.ok(!('headerTextColor' in blue), JSON.stringify(blue.headerTextColor));
+  // A table without a header keeps no header text colour of its own when its lines change.
+  const plain = make([['a', 'b'], ['c', 'd']], false);
+  assert.ok(!('headerTextColor' in withTableColors(plain, { ...tableColors(plain), bodyText: '#1153bf' }, measure)));
+  // Picked: kept, also when the lines change after.
+  const white = withTableColors(t, { ...tableColors(t), headerText: '#ffffff' }, measure);
+  assert.equal(white.headerTextColor, '#ffffff');
+  assert.equal(withTableColors(white, { ...tableColors(white), bodyText: '#1153bf' }, measure).headerTextColor, '#ffffff');
+});

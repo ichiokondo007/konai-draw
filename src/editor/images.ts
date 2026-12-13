@@ -11,6 +11,7 @@ import { decodeImage } from '../importImage.ts';
 import type { DecodedImage } from '../importImage.ts';
 import type { Point } from '../core/types.ts';
 import type { Editor } from './editor.ts';
+import { tableWindowOpen } from './editor.ts';
 
 export function installImages(editor: Editor): void {
   const { state, canvas, images, api, textArea } = editor;
@@ -72,7 +73,7 @@ export function installImages(editor: Editor): void {
   // The データから作成 window, while open, keeps the clipboard to itself too.
   // The chosen cell's waiting text box is no typing: the chosen cells are copied and pasted.
   const typingTarget = (e: Event) => (e.target === textArea ? !editor.cellStandby() : e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
-    || !!editor.editing || document.getElementById('table-data')?.hidden === false;
+    || !!editor.editing || tableWindowOpen();
 
   function onCopy(e: ClipboardEvent) {
     if (typingTarget(e) || editor.action || !state.selectedIds.size) return;

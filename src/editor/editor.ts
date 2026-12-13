@@ -71,6 +71,10 @@ export function $<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
+/** The table windows (データから作成, 表の色): while one is open, the drawing behind it takes no keys or clipboard. */
+export const TABLE_WINDOWS = '#table-data, #table-colors';
+export const tableWindowOpen = (): boolean => [...document.querySelectorAll<HTMLElement>(TABLE_WINDOWS)].some((w) => !w.hidden);
+
 /** A canvas's 2D context. */
 export function context2d(target: HTMLCanvasElement): CanvasRenderingContext2D {
   const c = target.getContext('2d');
@@ -379,6 +383,8 @@ export interface Editor {
   openTableData(id: string | null): void;
   /** tableColors.ts: the 表の色 window for table `id`. */
   openTableColors(id: string): void;
+  /** tableColors.ts: the 表の色 window closed as by 取り消し (the table as it was); nothing when it is shut. */
+  cancelTableColors(): void;
 }
 
 /** The element being drawn: a line bound to the shapes its ends are over, a highlight straight while Shift is held. */
@@ -623,6 +629,8 @@ export function createEditor(): Editor {
    */
   function applyOpsNow(ops: unknown, opts: { expectedRevision?: number } = {}): OpsResult & { revision: number } {
     if (editor.action) return { ok: false, error: 'busy: a drag or drawing is going on', index: -1, revision: state.revision };
+    // The 表の色 window shows colours not yet kept: an agent waits until it is closed.
+    if (document.getElementById('table-colors')?.hidden === false) return { ok: false, error: 'busy: the table colours window is open', index: -1, revision: state.revision };
     if (editor.editing) editor.finishEditing();
     if (opts.expectedRevision !== undefined && opts.expectedRevision !== state.revision) {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
@@ -782,6 +790,7 @@ export function createEditor(): Editor {
     openTableGrid: notInstalled('openTableGrid'),
     openTableData: notInstalled('openTableData'),
     openTableColors: notInstalled('openTableColors'),
+    cancelTableColors: () => {},
     cellKey: notInstalled('cellKey'),
     syncCellStandby: notInstalled('syncCellStandby'),
     cellStandby: notInstalled('cellStandby'),

@@ -4037,6 +4037,24 @@ module.exports = async (ctx) => {
       JSON.stringify([CD.headerTextColor, CD.backgroundColor, CD.strokeColor, CD.cells.map((r) => r.map((c) => c.fill ?? '-'))]));
     await key('z', ['control']); await sleep(150);
     check('colors: one undo takes all of it back', JSON.stringify(await byId(C0.id)) === JSON.stringify(C1));
+    // While the window is open, keys on its buttons and an agent's operations leave the drawing alone; a menu
+    // command closes it as 取り消し first. 決定 with no change leaves the file unchanged.
+    await rightAt(...cellCentre(await byId(C0.id), 1, 1));
+    await click('#context-menu [data-item=tableColors]'); await sleep(200);
+    await sw('bodyFill', '#fff2ce'); await sleep(50);
+    await js(`document.querySelector('#table-colors [data-slot="bodyFill"] [data-color="#fff2ce"]').focus()`);
+    await key('Delete'); await key('Backspace'); await key('ArrowRight'); await key('x'); await sleep(150);
+    const CK = await byId(C0.id);
+    const busy = await js(`window.__konaiDebug.applyOps([{ op: 'update', id: ${JSON.stringify(C0.id)}, set: { x: 0 } }])`);
+    check('colors: keys on the window\'s buttons and agent operations leave the table alone', !!CK && CK.x === C1.x && CK.cells[1][1].text === C1.cells[1][1].text && await js(`window.__konaiDebug.state.tool`) === 'selection' && busy && busy.ok === false && /busy/.test(busy.error) && await js(`document.getElementById('text-editor').hidden`),
+      JSON.stringify([CK && CK.x, C1.x, busy]));
+    wc.send('menu', 'undo'); await sleep(200);
+    check('colors: a menu command closes the window as 取り消し first', await js(`document.getElementById('table-colors').hidden`) && (await byId(C0.id)).backgroundColor !== '#fff2ce');
+    await key('y', ['control']); await sleep(150);
+    await js(`window.__konaiDebug.state.dirty = false`);
+    await js(`window.__konaiDebug.select([${JSON.stringify(C0.id)}])`); await click('#table-colors-open'); await sleep(150);
+    await click('#table-colors-ok'); await sleep(100);
+    check('colors: 決定 with no change does not mark the file changed', !(await js(`window.__konaiDebug.state.dirty`)));
     // A table without a header: the header rows cannot be used.
     await js(`window.__konaiDebug.applyOps([{ op: 'update', id: ${JSON.stringify(C0.id)}, set: { header: false } }])`); await sleep(100);
     await js(`window.__konaiDebug.select([${JSON.stringify(C0.id)}])`); await click('#table-colors-open'); await sleep(150);

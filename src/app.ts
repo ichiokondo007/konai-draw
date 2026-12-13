@@ -93,11 +93,16 @@ const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
 async function start() {
   buildSwatches(editor);
   if (api) {
-    api.onMenu((name) => MENU_ACTIONS[name]?.());
+    // A menu command (save, undo…) first closes the 表の色 window as 取り消し: its colours are not kept yet.
+    api.onMenu((name) => {
+      editor.cancelTableColors();
+      MENU_ACTIONS[name]?.();
+    });
     // The window is closing: finish any text being typed and write the autosave now.
     api.onFlush(async () => {
       editor.endAction();
       editor.endNudge();
+      editor.cancelTableColors();
       if (editor.editing) editor.finishEditing();
       await editor.flushAutosave();
     });

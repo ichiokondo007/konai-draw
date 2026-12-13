@@ -41,7 +41,8 @@ export function installTableColors(editor: Editor): void {
       else b.style.background = color;
       box.append(b);
     };
-    add('transparent', 'なし');
+    // Text has no なし: it would not show.
+    if (row.dataset.slot !== 'headerText') add('transparent', 'なし');
     for (let level = 0; level < 5; level++) for (const hue of PALETTE.hues) add(hue.levels[level], `${hue.label} ${level + 1}`);
   }
 
@@ -104,6 +105,8 @@ export function installTableColors(editor: Editor): void {
     place(table);
     mark();
     window.addEventListener('keydown', onKey, true);
+    // The chosen cell's waiting text box steps aside (see syncCellStandby).
+    editor.updateUi();
     $('table-colors-ok').focus();
   }
 
@@ -126,9 +129,10 @@ export function installTableColors(editor: Editor): void {
     close();
   }
 
-  /** The picked colours kept: one undo step (none when nothing changed). */
+  /** The picked colours kept: one undo step; nothing recorded (nor the file marked changed) when nothing changed. */
   function decide() {
-    if (current()) editor.commit();
+    const now = current();
+    if (now && JSON.stringify(now) !== JSON.stringify(original)) editor.commit();
     close();
   }
 
@@ -186,4 +190,5 @@ export function installTableColors(editor: Editor): void {
     opener.disabled = !loneTable();
   };
   editor.openTableColors = open;
+  editor.cancelTableColors = cancel;
 }

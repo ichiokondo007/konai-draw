@@ -501,18 +501,27 @@ export interface TableColors {
 export function tableColors(el: TableElement): TableColors {
   return {
     headerFill: headerRanges(el).length ? el.cells[0]?.[0]?.fill ?? 'transparent' : 'transparent',
-    headerText: el.headerTextColor ?? el.strokeColor,
+    headerText: el.headerTextColor ?? labelColor(el),
     bodyFill: el.backgroundColor,
     bodyText: el.strokeColor,
   };
 }
 
-/** The table with its four colours set: the header text's own colour kept only when it differs from the lines'. */
+/**
+ * The table with its four colours set. Only what differs from the table's own colours is written: its header cells
+ * keep the colours they were given one by one unless the header background is picked, and the header text keeps
+ * following the lines unless it is picked (with a header to show it).
+ */
 export function withTableColors(el: TableElement, colors: TableColors, measure: MeasureFn): TableElement {
+  const was = tableColors(el);
   const { headerTextColor: _old, ...rest } = el;
-  let out: TableElement = { ...rest, backgroundColor: colors.bodyFill, strokeColor: colors.bodyText, ...(colors.headerText === colors.bodyText ? {} : { headerTextColor: colors.headerText }) };
-  const fill = colors.headerFill === 'transparent' ? undefined : colors.headerFill;
-  for (const r of headerRanges(el)) out = updateCells(out, r, { fill }, measure);
+  const pickedText = colors.headerText !== was.headerText && headerRanges(el).length > 0;
+  const own = pickedText ? (colors.headerText === labelColor({ strokeColor: colors.bodyText }) ? undefined : colors.headerText) : el.headerTextColor;
+  let out: TableElement = { ...rest, backgroundColor: colors.bodyFill, strokeColor: colors.bodyText, ...(own === undefined ? {} : { headerTextColor: own }) };
+  if (colors.headerFill !== was.headerFill) {
+    const fill = colors.headerFill === 'transparent' ? undefined : colors.headerFill;
+    for (const r of headerRanges(el)) out = updateCells(out, r, { fill }, measure);
+  }
   return out;
 }
 
