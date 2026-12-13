@@ -291,6 +291,8 @@ export interface TableElement extends ElementBase {
   header: boolean;
   /** The first column is a header too: bold, centred, a thick line on its right. Left out when not. */
   headerColumn?: true;
+  /** The header cells' text colour; the lines' colour when missing. */
+  headerTextColor?: string;
   /** Each row's least height (0: as its text needs); left out when every row follows its text. */
   rowMinHeights?: number[];
   /** The text size; 16 when missing. */

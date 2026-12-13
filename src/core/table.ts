@@ -6,6 +6,7 @@ import type { MeasureFn, Rng } from './elements.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
 import { centerOf, normalizeAngle, rotatePoint } from './rotate.ts';
 import { wrapText } from './wrap.ts';
+import { labelColor } from './labels.ts';
 import { paletteStyle } from './palette.ts';
 import type { PaletteMode } from './palette.ts';
 import type { Box, DrawElement, ElementBase, ElementStyle, TableCell, TableElement, TextAlign } from './types.ts';
@@ -45,10 +46,13 @@ export const tableFont = (el: Pick<TableElement, 'labelFont'>): string => el.lab
 /** One line of text's height in the table. */
 export const tableLineHeight = (el: Pick<TableElement, 'labelSize'>): number => tableFontSize(el) * LINE_HEIGHT;
 
+/** Whether a cell is a header cell: in a header row or a header column. */
+const isHead = (el: TableElement, row: number, col: number) => (el.header && row === 0) || (!!el.headerColumn && col === 0);
+
 /** How a cell's text is drawn: the table's font and size, the cell's weight, slant and alignment (a header row is bold and centred). */
 export function cellFont(el: TableElement, row: number, col: number): { size: number; family: string; bold: boolean; italic: boolean; align: TextAlign } {
   const cell = el.cells[row]?.[col];
-  const head = (el.header && row === 0) || (!!el.headerColumn && col === 0);
+  const head = isHead(el, row, col);
   return {
     size: tableFontSize(el),
     family: tableFont(el),
@@ -421,6 +425,7 @@ export function readTable(raw: Readonly<Record<string, unknown>>, base: ElementB
     ...(isFontId(raw.labelFont) ? { labelFont: raw.labelFont } : {}),
     ...(labelSize === undefined ? {} : { labelSize }),
     ...(raw.headerColumn === true ? { headerColumn: true } : {}),
+    ...(typeof raw.headerTextColor === 'string' && raw.headerTextColor && raw.headerTextColor.length <= 64 ? { headerTextColor: raw.headerTextColor } : {}),
     ...readMinHeights(raw.rowMinHeights, cells.length),
   };
 }
@@ -479,6 +484,59 @@ export function tableBackground(el: TableElement, color: string, measure: Measur
 /** The colour the panel shows as a table's background: its first header cell's, else its own background. */
 export function tableBackgroundShown(el: TableElement): string {
   return headerRanges(el).length ? el.cells[0]?.[0]?.fill ?? 'transparent' : el.backgroundColor;
+}
+
+/** A table's four colours, as the 表の色 window shows them. */
+export interface TableColors {
+  /** Every header cell's fill (the first one's read; transparent when none). */
+  headerFill: string;
+  /** The header cells' text. */
+  headerText: string;
+  /** The table's background, painted under the body. */
+  bodyFill: string;
+  /** The lines and the body's text. */
+  bodyText: string;
+}
+
+export function tableColors(el: TableElement): TableColors {
+  return {
+    headerFill: headerRanges(el).length ? el.cells[0]?.[0]?.fill ?? 'transparent' : 'transparent',
+    headerText: el.headerTextColor ?? el.strokeColor,
+    bodyFill: el.backgroundColor,
+    bodyText: el.strokeColor,
+  };
+}
+
+/** The table with its four colours set: the header text's own colour kept only when it differs from the lines'. */
+export function withTableColors(el: TableElement, colors: TableColors, measure: MeasureFn): TableElement {
+  const { headerTextColor: _old, ...rest } = el;
+  let out: TableElement = { ...rest, backgroundColor: colors.bodyFill, strokeColor: colors.bodyText, ...(colors.headerText === colors.bodyText ? {} : { headerTextColor: colors.headerText }) };
+  const fill = colors.headerFill === 'transparent' ? undefined : colors.headerFill;
+  for (const r of headerRanges(el)) out = updateCells(out, r, { fill }, measure);
+  return out;
+}
+
+/** The table with the colours of its body cells (not its header's) taken off; the same table when none has one. */
+export function clearBodyFills(el: TableElement): TableElement {
+  if (!el.cells.some((row, r) => row.some((cell, c) => cell.fill && !isHead(el, r, c)))) return el;
+  return {
+    ...el,
+    cells: el.cells.map((row, r) => row.map((cell, c) => (cell.fill && !isHead(el, r, c) ? patched(cell, { fill: undefined }) : cell))),
+  };
+}
+
+/** Where the table's background is painted: below a header row and right of a header column; null when no body. */
+export function bodyBox(el: TableElement): Box | null {
+  const top = el.header ? el.rowHeights[0] ?? 0 : 0;
+  const left = el.headerColumn ? el.columnWidths[0] ?? 0 : 0;
+  const width = el.width - left, height = el.height - top;
+  return width > 0.5 && height > 0.5 ? { x: el.x + left, y: el.y + top, width, height } : null;
+}
+
+/** A cell's text colour: the header text colour in a header cell, else the lines' (as a label's when they have none). */
+export function cellTextColor(el: TableElement, row: number, col: number): string {
+  if (el.headerTextColor && isHead(el, row, col)) return el.headerTextColor;
+  return labelColor(el);
 }
 
 /** The table's header cells: its first row and / or first column (none without a header). */

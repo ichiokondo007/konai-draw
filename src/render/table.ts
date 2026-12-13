@@ -2,8 +2,7 @@
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
 import { cssFont } from '../core/fonts.ts';
-import { labelColor } from '../core/labels.ts';
-import { TABLE_PAD_X, TAB_DEPTH, TAB_GAP, cellBox, cellFont, cellLines, rangeBox, tableLineHeight } from '../core/table.ts';
+import { TABLE_PAD_X, TAB_DEPTH, TAB_GAP, bodyBox, cellBox, cellFont, cellLines, cellTextColor, rangeBox, tableLineHeight } from '../core/table.ts';
 import type { CellRange, CellRef } from '../core/table.ts';
 import { centerOf, normalizeAngle } from '../core/rotate.ts';
 import { ACCENT } from './shared.ts';
@@ -46,7 +45,9 @@ function build(rc: RoughCanvas, el: TableElement, plain: boolean): TableDrawable
   const { x, y, width: w, height: h } = el;
   const fills: Drawable[] = [];
   if (!plain) {
-    if (el.backgroundColor && el.backgroundColor !== 'transparent') fills.push(g.rectangle(x, y, w, h, fill(el.backgroundColor, el.seed)));
+    // Under the body only: the header cells' own colours are not edged with it.
+    const body = bodyBox(el);
+    if (body && el.backgroundColor && el.backgroundColor !== 'transparent') fills.push(g.rectangle(body.x, body.y, body.width, body.height, fill(el.backgroundColor, el.seed)));
     el.cells.forEach((row, r) => row.forEach((cell, c) => {
       if (!cell.fill) return;
       const b = cellBox(el, r, c);
@@ -77,7 +78,6 @@ function build(rc: RoughCanvas, el: TableElement, plain: boolean): TableDrawable
 function drawCellTexts(ctx: CanvasRenderingContext2D, el: TableElement, hide: CellRef | null) {
   const measure = measureOn(ctx);
   const lineHeight = tableLineHeight(el);
-  ctx.fillStyle = labelColor(el);
   ctx.textBaseline = 'middle';
   el.cells.forEach((row, r) => row.forEach((cell, c) => {
     if (!cell.text || (hide && hide.row === r && hide.col === c)) return;
@@ -86,6 +86,7 @@ function drawCellTexts(ctx: CanvasRenderingContext2D, el: TableElement, hide: Ce
     const b = cellBox(el, r, c);
     ctx.font = `${f.italic ? 'italic ' : ''}${f.bold ? 'bold ' : ''}${cssFont(f.size, f.family)}`;
     ctx.textAlign = f.align;
+    ctx.fillStyle = cellTextColor(el, r, c);
     const tx = f.align === 'left' ? b.x + TABLE_PAD_X : f.align === 'right' ? b.x + b.width - TABLE_PAD_X : b.x + b.width / 2;
     const top = b.y + b.height / 2 - (lines.length * lineHeight) / 2;
     lines.forEach((text, i) => ctx.fillText(text, tx, top + i * lineHeight + lineHeight / 2));
