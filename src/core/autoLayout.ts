@@ -73,6 +73,7 @@ interface Level {
  * laid out, Dagre failed). Unchanged elements are the same objects.
  */
 export function autoLayout(elements: readonly DrawElement[], roots: readonly LayoutNode[], edges: LayoutEdges, opts: AutoLayoutOptions, measure: MeasureFn): DrawElement[] | string {
+  if (!roots.length) return [...elements];
   // Each element's way down the tree: the boxes it is in, outermost first.
   const pathOf = new Map<string, LayoutNode[]>();
   let count = 0;

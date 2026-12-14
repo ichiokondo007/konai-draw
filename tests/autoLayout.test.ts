@@ -476,3 +476,11 @@ test('the order Dagre gives boxes it sees whole is left alone', () => {
   assert.deepEqual(out.map((el) => [el.id, el.x, el.y]), again.map((el) => [el.id, el.x, el.y]));
   noOverlap(out, ['a', 'b', 'c', 'd']);
 });
+
+test('nothing to lay out, or one box alone, changes nothing', () => {
+  const els = [rect('a', 5, 7), rect('b', 300, 9)];
+  const none = autoLayout(els, [], null, OPTS, measure);
+  assert.ok(typeof none !== 'string' && none.every((el, i) => el === els[i]));
+  const one = autoLayout(els, nodes(els, ['a']), null, OPTS, measure);
+  assert.ok(typeof one !== 'string' && one.every((el, i) => el === els[i]));
+});
