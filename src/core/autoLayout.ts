@@ -182,13 +182,18 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
   const moves = new Map<string, Point>();
   const frames = new Map<string, Box>();
   const ways = new Map<string, Point[]>();
+  /** Level by level, outermost first: the boxes that are not frames laid out inside, where they were put. */
+  const spots: { node: LayoutNode; x: number; y: number; width: number; height: number }[][] = [];
   const place = (level: Level, origin: Point): void => {
     for (const [name, pts] of level.ways) ways.set(name, pts.map((p): Point => [origin[0] + p[0], origin[1] + p[1]]));
+    const here: (typeof spots)[number] = [];
+    spots.push(here);
     for (const { node, at, width, height, inner } of level.items) {
       const x = origin[0] + at[0], y = origin[1] + at[1];
       const frame = node.frame === undefined ? undefined : byId.get(node.frame);
       if (!inner || !frame) {
         for (const id of node.ids) moves.set(id, [x - node.box.x, y - node.box.y]);
+        here.push({ node, x, y, width, height });
         continue;
       }
       const title = titleOf(node), spare = title.whole - title.exact;
@@ -201,6 +206,58 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
   // A frame's box as a level has it: its top a whole px above what it holds (see titleOf).
   const startOf = (node: LayoutNode): Point => (isFrame(node) ? [node.box.x, node.box.y - (titleOf(node).whole - titleOf(node).exact)] : [node.box.x, node.box.y]);
   place(top, opts.origin ?? [Math.min(...roots.map((n) => startOf(n)[0])), Math.min(...roots.map((n) => startOf(n)[1]))]);
+  const upright = opts.direction === 'TB' || opts.direction === 'BT';
+
+  // Dagre sees a frame as one box, so boxes joined to different things inside it (or, inside it, to different
+  // things outside) come in any order and their lines cross. Such boxes of one rank, when they are the same
+  // size across the flow, change places among themselves into the order of what they are joined to.
+  const joined = new Map<LayoutNode, { to: string[]; unseen: boolean }>();
+  for (const el of elements) {
+    if (!isLinear(el) || !joining.has(el.id) || !el.startBinding || !el.endBinding) continue;
+    const ends = [el.startBinding.elementId, el.endBinding.elementId];
+    const leaves = ends.map((id) => pathOf.get(id)?.at(-1)), found = between(ends[0], ends[1]);
+    const unseen = !found || found.a !== leaves[0] || found.b !== leaves[1];
+    leaves.forEach((leaf, i) => {
+      if (!leaf) return;
+      const known = joined.get(leaf) ?? { to: [], unseen: false };
+      joined.set(leaf, { to: [...known.to, ends[1 - i]], unseen: known.unseen || unseen });
+    });
+  }
+  /** Where an element's middle is across the flow, once placed. */
+  const middleOf = (id: string): number => {
+    const frame = frames.get(id), el = byId.get(id);
+    if (frame) return upright ? frame.x + frame.width / 2 : frame.y + frame.height / 2;
+    if (!el) return 0;
+    return centerOf(el)[upright ? 0 : 1] + (moves.get(id)?.[upright ? 0 : 1] ?? 0);
+  };
+  for (const level of spots) {
+    const ranks = new Map<number, typeof level>();
+    for (const spot of level) {
+      if (!joined.get(spot.node)?.unseen) continue;
+      const rank = Math.round(upright ? spot.y + spot.height / 2 : spot.x + spot.width / 2);
+      ranks.set(rank, [...(ranks.get(rank) ?? []), spot]);
+    }
+    for (const rank of ranks.values()) {
+      const size = (spot: (typeof level)[number]): number => (upright ? spot.width : spot.height);
+      const at = (spot: (typeof level)[number]): number => (upright ? spot.x : spot.y);
+      if (rank.length < 2 || rank.some((spot) => Math.abs(size(spot) - size(rank[0])) >= SAME)) continue;
+      const toward = new Map(rank.map((spot) => {
+        const to = joined.get(spot.node)?.to ?? [];
+        return [spot, to.reduce((sum, id) => sum + middleOf(id), 0) / (to.length || 1)];
+      }));
+      const places = rank.map(at).sort((p, q) => p - q);
+      const order = [...rank].sort((p, q) => at(p) - at(q)).sort((p, q) => (toward.get(p) ?? 0) - (toward.get(q) ?? 0));
+      order.forEach((spot, i) => {
+        const by = places[i] - at(spot);
+        if (Math.abs(by) < SAME) return;
+        for (const id of spot.node.ids) {
+          const d = moves.get(id) ?? [0, 0];
+          moves.set(id, upright ? [d[0] + by, d[1]] : [d[0], d[1] + by]);
+        }
+        if (upright) spot.x += by; else spot.y += by;
+      });
+    }
+  }
 
   const placed = elements.map((el) => {
     const box = frames.get(el.id);
@@ -214,7 +271,6 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
 
   // The lines between the boxes: old turns dropped, the way round boxes put in, sides as the flow goes.
   const now = new Map(placed.map((el) => [el.id, el]));
-  const upright = opts.direction === 'TB' || opts.direction === 'BT';
   const lined = placed.map((el) => {
     if (!isLinear(el) || !joining.has(el.id)) return el;
     const from = el.startBinding ? now.get(el.startBinding.elementId) : undefined, to = el.endBinding ? now.get(el.endBinding.elementId) : undefined;
@@ -301,31 +357,48 @@ export function frameTitleRoom(el: DrawElement): number {
 const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
 const area = (b: Box): number => b.width * b.height;
 
+/** Which things each frame holds, by the frame's id (frames made with `contains`, or named by the caller). */
+export type DeclaredFrames = ReadonlyMap<string, ReadonlySet<string>>;
+
 /**
- * The boxes to lay out as a tree. A target that is one unturned rectangle or ellipse whose box holds another
- * target's box whole is a frame (`frame` = its id, `children` = the targets it holds directly; each child's
- * parent is the smallest frame holding it). Elements not in any target that lie whole inside a target's box
- * (lines connected to a shape apart: they follow their shapes) join the smallest such target's `ids`.
+ * The boxes to lay out as a tree: a frame has `frame` (its id) and `children` (the targets it holds directly).
+ * A frame is one unturned rectangle or ellipse that is a target itself.
+ * - With `declared`, the frames are those it names and each holds the targets it lists (one listed by several
+ *   frames goes to the smallest); nothing is read from where things stand, so things made on top of each other
+ *   and not yet laid out are told apart. A frame inside itself is refused (a text is returned).
+ * - Without it (null), a frame is a target whose box holds another target's box whole, each held target going to
+ *   the smallest frame that holds it: for a drawing whose things already stand where they belong.
+ * Elements not in any target that lie whole inside a target's box (lines connected to a shape apart: they
+ * follow their shapes) join the smallest such target's `ids` and move with it.
  */
-export function layoutTree(elements: readonly DrawElement[], targets: readonly LayoutTarget[]): LayoutNode[] {
+export function layoutTree(elements: readonly DrawElement[], targets: readonly LayoutTarget[], declared: DeclaredFrames | null = null): LayoutNode[] | string {
   const byId = new Map(elements.map((el) => [el.id, el]));
   const canFrame = targets.map((t) => {
     const el = t.ids.length === 1 ? byId.get(t.ids[0]) : undefined;
     return !!el && (el.type === 'rectangle' || el.type === 'ellipse') && !normalizeAngle(el.angle);
   });
-  /** The smallest of the targets `can` allows whose box holds `box` whole (and is not the same box), or -1. */
-  const holderOf = (box: Box, can: (i: number) => boolean): number => {
+  /** The smallest of the targets `can` allows, or -1. */
+  const smallest = (can: (i: number) => boolean): number => {
     let best = -1;
     targets.forEach((t, i) => {
-      if (!can(i) || !holds(t.box, box) || holds(box, t.box)) return;
-      if (best < 0 || area(t.box) < area(targets[best].box)) best = i;
+      if (can(i) && (best < 0 || area(t.box) < area(targets[best].box))) best = i;
     });
     return best;
   };
+  /** The smallest target `can` allows whose box holds `box` whole (and is not the same box), or -1. */
+  const holderOf = (box: Box, can: (i: number) => boolean): number => smallest((i) => can(i) && holds(targets[i].box, box) && !holds(box, targets[i].box));
+  const members = targets.map((t, i) => (canFrame[i] ? declared?.get(t.ids[0]) : undefined));
+  const parents = targets.map((t, i) => (declared
+    ? smallest((j) => j !== i && !!members[j] && t.ids.some((id) => members[j]?.has(id)))
+    : holderOf(t.box, (j) => j !== i && canFrame[j])));
+  // Declared frames may name each other in a ring: following the parents from any target must come to an end.
+  for (let i = 0; i < targets.length; i++) {
+    for (let at = parents[i], steps = 0; at >= 0; at = parents[at]) if (++steps > targets.length) return 'frames: a frame cannot be inside itself';
+  }
   const nodes = targets.map((t): LayoutNode => ({ ids: [...t.ids], box: t.box }));
   const roots: LayoutNode[] = [];
   targets.forEach((t, i) => {
-    const parent = holderOf(t.box, (j) => j !== i && canFrame[j]);
+    const parent = parents[i];
     if (parent < 0) {
       roots.push(nodes[i]);
       return;

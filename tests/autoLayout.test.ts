@@ -156,11 +156,16 @@ test('too many boxes', () => {
 
 /** Lay out the named things, frames found among them as the operation does. */
 function runTree(els: readonly DrawElement[], ids: readonly string[], opts: Partial<AutoLayoutOptions> = {}): DrawElement[] {
-  const r = autoLayout(els, layoutTree(els, layoutTargets(els, ids, null)), null, { ...OPTS, ...opts }, measure);
+  const r = autoLayout(els, tree(els, ids), null, { ...OPTS, ...opts }, measure);
   assert.ok(typeof r !== 'string', String(r));
   return r;
 }
-const tree = (els: readonly DrawElement[], ids: readonly string[]) => layoutTree(els, layoutTargets(els, ids, null));
+/** The frames read from where things stand, or (`declared`) as named: frame id to what it holds. */
+const tree = (els: readonly DrawElement[], ids: readonly string[], declared: Record<string, string[]> | null = null): LayoutNode[] => {
+  const t = layoutTree(els, layoutTargets(els, ids, null), declared && new Map(Object.entries(declared).map(([k, v]) => [k, new Set(v)])));
+  assert.ok(typeof t !== 'string', String(t));
+  return t;
+};
 const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
 const union = (els: readonly DrawElement[], ids: readonly string[]): Box => {
   const bs = ids.map((id) => box(els, id));
@@ -405,4 +410,69 @@ test('twice changes nothing, with lines, sides and waypoints', () => {
   run(once).forEach((el, i) => assert.equal(el, once[i], `${el.id} is the same object`));
   const lr = run(els, { direction: 'LR' });
   run(lr, { direction: 'LR' }).forEach((el, i) => assert.equal(el, lr[i], `${el.id} is the same object`));
+});
+
+// ---- Frames declared (things made on top of each other, not yet laid out) ----
+
+test('declared frames: only what a frame is said to hold is inside it, wherever things stand', () => {
+  // Everything made at 0, 0, the frame put round a and b there; a wide box that would hold the others by its place.
+  const els = [rect('wide', 0, 0, 260, 80), rect('a'), rect('b'), rect('x'), rect('F', -24, -24, 208, 128), arrow('xa', 'x', 'a'), arrow('ab', 'a', 'b'), arrow('bw', 'b', 'wide')];
+  const ids = ['wide', 'a', 'b', 'x', 'F'];
+  const roots = tree(els, ids, { F: ['a', 'b'] });
+  assert.deepEqual(roots.map((n) => [n.ids, n.frame]), [[['wide'], undefined], [['x'], undefined], [['F'], 'F']]);
+  assert.deepEqual(roots[2].children?.map((n) => n.ids), [['a'], ['b']]);
+  // By place, the same things come out wrong: that is why a layout does not read places unless told to.
+  assert.notDeepEqual(tree(els, ids).map((n) => n.ids), roots.map((n) => n.ids));
+  const laid = autoLayout(els, roots, null, OPTS, measure);
+  assert.ok(typeof laid !== 'string');
+  if (typeof laid === 'string') return;
+  noOverlap(laid, ['wide', 'x', 'F']);
+  assert.ok(holds(box(laid, 'F'), box(laid, 'a')) && holds(box(laid, 'F'), box(laid, 'b')) && !overlap(box(laid, 'a'), box(laid, 'b')));
+  assert.ok(box(laid, 'x').y < box(laid, 'F').y && box(laid, 'F').y < box(laid, 'wide').y);
+});
+
+test('declared frames: nested, a group as a member, and what cannot be a frame', () => {
+  const els = [rect('G'), rect('F'), rect('a', 0, 0, 100, 50, { groupIds: ['g'] }), rect('b', 0, 60, 100, 50, { groupIds: ['g'] }), rect('c'), rect('d')];
+  const roots = tree(els, ['G', 'F', 'a', 'b', 'c', 'd'], { G: ['F', 'd'], F: ['a', 'c'] });
+  assert.deepEqual(roots.map((n) => n.ids), [['G']]);
+  assert.deepEqual(roots[0].children?.map((n) => n.ids), [['F'], ['d']]);
+  assert.deepEqual(roots[0].children?.[0].children?.map((n) => n.ids), [['a', 'b'], ['c']]);
+  // No frames declared: none, though the boxes lie on each other.
+  assert.deepEqual(tree(els, ['G', 'F', 'c', 'd'], {}).map((n) => n.frame), [undefined, undefined, undefined, undefined]);
+  // A turned rectangle or a group is not a frame: what it was said to hold stands beside it.
+  const turned = [rect('F', 0, 0, 160, 80, { angle: 1 }), rect('a')];
+  assert.deepEqual(tree(turned, ['F', 'a'], { F: ['a'] }).map((n) => n.ids), [['F'], ['a']]);
+  // A frame inside itself is refused.
+  const ring = layoutTree(els, layoutTargets(els, ['G', 'F'], null), new Map([['G', new Set(['F'])], ['F', new Set(['G'])]]));
+  assert.ok(typeof ring === 'string' && /inside itself/.test(ring));
+});
+
+// ---- Order across a frame's edge ----
+
+test("boxes joined one to one with a frame's insides stand in their order, in every direction", () => {
+  // Three services in a frame, each with its own store outside; Dagre sees only frame-to-store relations.
+  const els = [rect('F', -24, -24, 208, 128), rect('s1'), rect('s2'), rect('s3'), rect('top'), rect('d1'), rect('d2'), rect('d3'),
+    arrow('t1', 'top', 's1'), arrow('t2', 'top', 's2'), arrow('t3', 'top', 's3'), arrow('l1', 's1', 'd1'), arrow('l2', 's2', 'd2'), arrow('l3', 's3', 'd3')];
+  const ids = ['F', 's1', 's2', 's3', 'top', 'd1', 'd2', 'd3'];
+  for (const direction of ['TB', 'LR', 'BT', 'RL'] as const) {
+    const laid = autoLayout(els, tree(els, ids, { F: ['s1', 's2', 's3'] }), null, { ...OPTS, direction }, measure);
+    assert.ok(typeof laid !== 'string');
+    if (typeof laid === 'string') return;
+    const across = (id: string) => (direction === 'TB' || direction === 'BT' ? by(laid, id).x : by(laid, id).y);
+    const order = (list: string[]) => [...list].sort((p, q) => across(p) - across(q)).map((id) => id.slice(1)).join();
+    assert.equal(order(['d1', 'd2', 'd3']), order(['s1', 's2', 's3']), `${direction}: the stores stand as their services do`);
+    noOverlap(laid, ['top', 'F', 'd1', 'd2', 'd3']);
+    // Laid out again from there, nothing moves.
+    const again = autoLayout(laid, tree(laid, ids, { F: ['s1', 's2', 's3'] }), null, { ...OPTS, direction }, measure);
+    assert.ok(typeof again !== 'string' && again.every((el, i) => el === laid[i]), `${direction}: twice changes nothing`);
+  }
+});
+
+test('the order Dagre gives boxes it sees whole is left alone', () => {
+  // No frames: nothing is hidden from Dagre, so nothing is put in another order after it.
+  const els = [rect('a'), rect('b'), rect('c'), rect('d'), arrow('ac', 'a', 'c'), arrow('ad', 'a', 'd'), arrow('bd', 'b', 'd'), arrow('bc', 'b', 'c')];
+  const out = run(els);
+  const again = run(els.map((el) => ({ ...el })));
+  assert.deepEqual(out.map((el) => [el.id, el.x, el.y]), again.map((el) => [el.id, el.x, el.y]));
+  noOverlap(out, ['a', 'b', 'c', 'd']);
 });

@@ -152,3 +152,23 @@ test('the two reference diagrams build through the tools with no warnings', asyn
     ws.done();
   }
 });
+
+test('apply_ops with layout places what was made at 0, 0; undo puts the file back; a stale revision is refused', sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  const box = (ref: string, i: number) => ({ op: 'create', ref, element: { type: 'rectangle', x: i * 10, y: i * 10, labels: { center: ref } } });
+  const made = data(await tools.applyOps('d.konai', [box('a', 0), box('b', 1), box('c', 2), { op: 'connect', from: 'a', to: 'b' }, { op: 'connect', from: 'b', to: 'c' }]));
+  assert.ok(Array.isArray(made.warnings) && made.warnings.length > 0, 'three boxes partly on top of each other');
+  const before = readFileSync(join(dir, 'd.konai'), 'utf8');
+  const refs = { ...(made.refs as Record<string, string>) };
+  const laid = data(await tools.applyOps('d.konai', [{ op: 'layout', ids: [refs.a, refs.b, refs.c] }], made.revision));
+  assert.deepEqual(laid.warnings, []);
+  assert.notEqual(laid.revision, made.revision);
+  const d = data(await tools.describe('d.konai'));
+  const ys = (d.elements as { id: string; y: number }[]).filter((el) => [refs.a, refs.b, refs.c].includes(el.id)).map((el) => el.y);
+  assert.ok(ys[0] < ys[1] && ys[1] < ys[2]);
+  const stale = await tools.applyOps('d.konai', [{ op: 'layout', ids: [refs.a, refs.b, refs.c], direction: 'LR' }], made.revision);
+  assert.equal(stale.ok, false);
+  data(await tools.undo('d.konai'));
+  assert.equal(readFileSync(join(dir, 'd.konai'), 'utf8'), before);
+}));

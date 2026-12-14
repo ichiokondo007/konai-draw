@@ -472,3 +472,153 @@ test('layout inside a group without naming it: two members of a group are lined 
   if (!r.ok) return;
   assert.deepEqual(r.elements.map((el) => el.x), [0, 0]);
 });
+
+// ---- layout (auto layout, core/autoLayout.ts) ----
+
+const box = (ref: string, label: string, extra: Record<string, unknown> = {}) => ({ op: 'create', ref, element: { type: 'rectangle', x: 0, y: 0, labels: { center: label }, ...extra } });
+const link = (from: string, to: string, extra: Record<string, unknown> = {}) => ({ op: 'connect', from, to, ...extra });
+/** The spec's finished scene: everything made at 0, 0, then one layout. */
+const SERVICE_MAP = [
+  box('user', 'User'), box('proxy', 'Proxy'), box('lb', 'Load balancer'),
+  box('ws1', 'ws 1'), box('ws2', 'ws 2'), box('ws3', 'ws 3'),
+  { op: 'create', ref: 'app', element: { type: 'rectangle', contains: ['ws1', 'ws2', 'ws3'], labels: { topLeft: 'APP' } } },
+  box('mongo', 'mongo'), box('minio', 'minio'), box('mysql', 'mysql'),
+  link('user', 'proxy'), link('proxy', 'lb'), link('lb', 'ws1'), link('lb', 'ws2'), link('lb', 'ws3'),
+  link('ws1', 'mongo'), link('ws2', 'minio'), link('ws3', 'mysql'), link('user', 'lb', { ref: 'skip' }),
+];
+const ALL = ['user', 'proxy', 'lb', 'app', 'ws1', 'ws2', 'ws3', 'mongo', 'minio', 'mysql'];
+
+test('layout: create, connect and lay out in one list, with no warnings left', () => {
+  const r = ok(applyOps([], [...SERVICE_MAP, { op: 'layout', ids: ALL, direction: 'TB' }], ctx()));
+  if (!r.ok) return;
+  assert.deepEqual(r.warnings, []);
+  const at = (ref: string) => r.elements.find((el) => el.id === r.refs[ref]);
+  const [user, proxy, lb, app, ws1, mongo, skip] = ['user', 'proxy', 'lb', 'app', 'ws1', 'mongo', 'skip'].map(at);
+  assert.ok(user && proxy && lb && app && ws1 && mongo && skip);
+  assert.ok(user.y < proxy.y && proxy.y < lb.y && lb.y < app.y && app.y < ws1.y && ws1.y < mongo.y);
+  assert.ok(app.x <= ws1.x - 24 && app.y + app.height >= ws1.y + ws1.height + 24, 'the frame holds its services');
+  assert.ok(skip.type === 'arrow' && skip.points.length > 2, 'the line over two ranks is led round the proxy');
+  // In the other direction too, and laid out again it is the same.
+  const lr = ok(applyOps(r.elements, [{ op: 'layout', ids: ALL.map((k) => r.refs[k]), direction: 'LR', frames: 'auto' }], ctx()));
+  assert.ok(lr.ok && lr.warnings.length === 0 && (at('user')?.x ?? 0) <= (lr.elements.find((el) => el.id === r.refs.lb)?.x ?? 0));
+});
+
+test('layout: twice records nothing, and the result reads back from a file', () => {
+  const r = ok(applyOps([], [...SERVICE_MAP, { op: 'layout', ids: ALL }], ctx()));
+  if (!r.ok) return;
+  const again = ok(applyOps(r.elements, [{ op: 'layout', ids: ALL.map((k) => r.refs[k]), frames: 'auto' }], ctx()));
+  assert.ok(again.ok && again.elements.every((el, i) => el === r.elements[i]), 'every element is the same object');
+  assert.deepEqual(again.ok && again.ids, []);
+});
+
+test('layout: x and y place the whole; nodesep, ranksep, edges and sides are taken', () => {
+  const made = [box('a', 'A'), box('b', 'B'), box('c', 'C'), link('a', 'b', { ref: 'ab', fromSide: 'left', fromAt: 0.2 }), link('a', 'c')];
+  const r = ok(applyOps([], [...made, { op: 'layout', ids: ['a', 'b', 'c'], direction: 'LR', x: 500, y: 300, nodesep: 10, ranksep: 200, sides: 'keep' }], ctx()));
+  if (!r.ok) return;
+  const [a, b, c, ab] = ['a', 'b', 'c', 'ab'].map((k) => r.elements.find((el) => el.id === r.refs[k]));
+  assert.ok(a && b && c && ab);
+  assert.deepEqual([Math.min(a.x, b.x, c.x), Math.min(a.y, b.y, c.y)], [500, 300]);
+  assert.equal(b.x - (a.x + a.width), 200);
+  assert.equal(Math.abs(c.y - b.y) - b.height, 10);
+  assert.deepEqual(ab.type === 'arrow' && ab.startBinding, { elementId: a.id, side: 'left', at: 0.2 });
+  const turned = ok(applyOps(r.elements, [{ op: 'layout', ids: [a.id, b.id, c.id], edges: [[b.id, a.id], [c.id, a.id]] }], ctx()));
+  if (!turned.ok) return;
+  const y = (id: string) => turned.elements.find((el) => el.id === id)?.y ?? 0;
+  assert.ok(y(b.id) < y(a.id) && y(c.id) < y(a.id), 'edges say b and c come before a');
+});
+
+test('layout: a group id names its members as one thing; within lays out inside a group', () => {
+  const r = ok(applyOps([], [
+    box('a', 'A'), box('b', 'B', { x: 0, y: 100 }), { op: 'group', ref: 'g', ids: ['a', 'b'] }, box('c', 'C'), box('d', 'D'), link('a', 'c'), link('c', 'd'),
+    { op: 'layout', ids: ['g', 'c', 'd'] },
+  ], ctx()));
+  if (!r.ok) return;
+  const [a, b, c] = ['a', 'b', 'c'].map((k) => r.elements.find((el) => el.id === r.refs[k]));
+  assert.ok(a && b && c);
+  assert.deepEqual([b.x - a.x, b.y - a.y], [0, 100], 'the group moved whole');
+  assert.ok(c.y >= b.y + b.height + 60);
+  const inside = ok(applyOps(r.elements, [{ op: 'layout', ids: [a.id, b.id], within: r.refs.g, direction: 'LR', edges: [[a.id, b.id]] }], ctx()));
+  if (!inside.ok) return;
+  const [a2, b2] = [a.id, b.id].map((id) => inside.elements.find((el) => el.id === id));
+  assert.ok(a2 && b2 && a2.y === b2.y && b2.x === a2.x + a2.width + 60);
+  // Members of one group named one by one are laid out inside it, as align does.
+  assert.ok(ok(applyOps(r.elements, [{ op: 'layout', ids: [a.id, b.id], direction: 'LR' }], ctx())).ok);
+});
+
+test('layout: refused whole, with the index and why', () => {
+  const made = ok(applyOps([], [box('a', 'A'), box('b', 'B'), box('z', 'Z'), { op: 'group', ref: 'g', ids: ['a', 'b'] }, link('a', 'z', { ref: 'az' })], ctx()));
+  if (!made.ok) return;
+  const { a, b, z, g, az } = made.refs;
+  const cases: [Record<string, unknown>, RegExp][] = [
+    [{ ids: [z] }, /at least two/],
+    [{ ids: [z, az] }, /at least two/],
+    [{ ids: [g, z], frames: 'yes' }, /frames must be auto/],
+    [{ ids: [g, z], frames: { nope: [a] } }, /no element nope/],
+    [{ ids: [g, z], frames: { [z]: [] } }, /frames/],
+    [{ ids: [] }, /ids/],
+    [{ ids: [g, z], direction: 'down' }, /direction must be TB, LR, BT or RL/],
+    [{ ids: [g, z], sides: 'auto' }, /sides must be flow or keep/],
+    [{ ids: [g, z], nodesep: -1 }, /nodesep/],
+    [{ ids: [g, z], ranksep: 1001 }, /ranksep/],
+    [{ ids: [g, z], x: 10 }, /both x and y/],
+    [{ ids: [g, z], x: 10, y: 'top' }, /y must be a number/],
+    [{ ids: [g, z], edges: 'a>z' }, /edges must be a list/],
+    [{ ids: [g, z], edges: [[a]] }, /edges must be a list/],
+    [{ ids: [g, z], edges: [[a, 'nope']] }, /no element nope/],
+    [{ ids: [g, z], edges: Array.from({ length: 2001 }, () => [a, z]) }, /2000/],
+    [{ ids: [a, b, z], within: 'nope' }, /within/],
+  ];
+  for (const [fields, why] of cases) {
+    const r = applyOps(made.elements, [{ op: 'move', ids: [z], dx: 5, dy: 5 }, { op: 'layout', ...fields }], ctx());
+    assert.ok(!r.ok && r.index === 1 && why.test(r.error), `${JSON.stringify(fields).slice(0, 80)}: ${r.ok ? 'ok' : r.error}`);
+  }
+  // An edge naming something that is there but not laid out.
+  const other = ok(applyOps(made.elements, [box('q', 'Q')], ctx()));
+  if (!other.ok) return;
+  const r = applyOps(other.elements, [{ op: 'layout', ids: [g, z], edges: [[a, other.refs.q]] }], ctx());
+  assert.ok(!r.ok && /not among the things laid out/.test(r.error), r.ok ? 'ok' : r.error);
+  // Too many boxes.
+  const many = Array.from({ length: 501 }, (_, i): DrawElement => ({ ...createElement('rectangle', 0, 0), id: `n${i}`, width: 10, height: 10 }));
+  const big = applyOps(many, [{ op: 'layout', ids: many.map((el) => el.id) }], ctx());
+  assert.ok(!big.ok && /500/.test(big.error), big.ok ? 'ok' : big.error);
+});
+
+test('layout: a place outside the drawing area is refused whole', () => {
+  const start: DrawElement[] = ['a', 'b', 'c'].map((id) => ({ ...createElement('rectangle', 0, 0), id, width: 160, height: 80 }));
+  const r = applyOps(start, [{ op: 'layout', ids: ['a', 'b', 'c'], direction: 'LR', x: 99990, y: 0, edges: [['a', 'b'], ['b', 'c']] }], ctx());
+  assert.ok(!r.ok && /outside the drawing area/.test(r.error), r.ok ? 'ok' : r.error);
+});
+
+test('layout: frames are those made with contains in the list, those named, or (auto) read from where things stand', () => {
+  // Made in an earlier list, everything still at 0, 0: the frame holds only what frames says, not all that lies on it.
+  const made = ok(applyOps([], SERVICE_MAP, ctx()));
+  if (!made.ok) return;
+  const id = (k: string) => made.refs[k];
+  const el = (r: { elements: DrawElement[] }, k: string) => r.elements.find((e) => e.id === id(k));
+  const named = ok(applyOps(made.elements, [{ op: 'layout', ids: ALL.map(id), frames: { [id('app')]: ['ws1', 'ws2', 'ws3'].map(id) } }], ctx()));
+  if (!named.ok) return;
+  assert.deepEqual(named.warnings, []);
+  const [app, user, ws2] = [el(named, 'app'), el(named, 'user'), el(named, 'ws2')];
+  assert.ok(app && user && ws2 && user.y + user.height < app.y && app.y < ws2.y && ws2.y + ws2.height < app.y + app.height);
+  // Without frames, a frame from an earlier list is a box like the others (what lies inside it by chance is not laid out in it).
+  const plain = ok(applyOps(made.elements, [{ op: 'layout', ids: ALL.map(id) }], ctx()));
+  assert.ok(plain.ok && el(plain, 'app')?.width === el(made, 'app')?.width, 'the frame is not refitted');
+  // Once things stand where they belong, auto reads the frames from their places.
+  const auto = ok(applyOps(named.elements, [{ op: 'layout', ids: ALL.map(id), direction: 'LR', frames: 'auto' }], ctx()));
+  if (!auto.ok) return;
+  assert.deepEqual(auto.warnings, []);
+  const [app2, ws1] = [el(auto, 'app'), el(auto, 'ws1')];
+  assert.ok(app2 && ws1 && app2.x < ws1.x && ws1.x + ws1.width < app2.x + app2.width);
+  // A frame inside itself.
+  const ring = applyOps(made.elements, [{ op: 'layout', ids: ALL.map(id), frames: { [id('app')]: [id('lb')], [id('lb')]: [id('app')] } }], ctx());
+  assert.ok(!ring.ok && /inside itself/.test(ring.error));
+});
+
+test('layout: all of one group named lays out inside it, as align does', () => {
+  const made = ok(applyOps([], [box('a', 'A'), box('b', 'B'), { op: 'group', ref: 'g', ids: ['a', 'b'] }, link('a', 'b')], ctx()));
+  if (!made.ok) return;
+  const r = ok(applyOps(made.elements, [{ op: 'layout', ids: [made.refs.g] }], ctx()));
+  if (!r.ok) return;
+  const [a, b] = ['a', 'b'].map((k) => r.elements.find((e) => e.id === made.refs[k]));
+  assert.ok(a && b && b.y === a.y + a.height + 60);
+});
