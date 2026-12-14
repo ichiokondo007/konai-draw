@@ -7,6 +7,7 @@ Plan: docs/superpowers/plans/2026-12-14-auto-layout.md · Spec: docs/superpowers
 - Task 2 (frames, innermost first): 9 new tests; npm test 562/562 green.
 - Task 3 (lines: sides, ways round boxes, label room): 13 new tests; npm test green.
 - Task 4 (layout operation, MCP): npm test 588/588 green; mcp-check green.
+- Task 5 (自動 row in the 配置 section): 7 new smoke checks watched fail, then green; npm test 588/588, smoke 739/739.
 
 ## Rulings
 - Dagre is pinned to 3.1.4 (with @dagrejs/graphlib 4.0.8), not 3.1.5 — the owner's instruction (3.1.5 was three days old). 32 test graphs compared: 14 the same (all small ones), 18 differ in the order within ranks; written in the spec's chapter 2 — a later upgrade may place bigger drawings differently.
@@ -23,3 +24,4 @@ Plan: docs/superpowers/plans/2026-12-14-auto-layout.md · Spec: docs/superpowers
 - Added after seeing the finished scene: boxes of one rank that are joined across a frame's edge to different things change places into the order of what they are joined to (only such boxes, and only when they are the same size across the flow), so their lines do not cross — the spec's chosen way A said such lines do not count for the order inside a frame; this softens it without Dagre's compound graphs. If wrong: an order Dagre chose for those boxes is overridden.
 - `ids` that are all of one group (or the group's id alone) lay out inside it, as `align` does; the plan's Review Focus 4 wanted this refused — one rule for align and layout is easier to predict. A single ungrouped thing, or one shape with its lines, is refused.
 - Identical boxes on top of each other give no overlap warning (an existing rule: one box holding the other is taken for a frame); the MCP test offsets its boxes to get the warnings it checks — existing behaviour, not changed here.
+- The app's 自動 buttons pass `frames: 'auto'` (frames read from where things stand): a person's drawing is already placed — the spec's limit about an ungrouped icon on a box applies there.

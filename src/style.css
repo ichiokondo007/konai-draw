@@ -272,6 +272,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #style-panel .layout-space input { width: 56px; flex: none; height: 30px; box-sizing: border-box; padding: 0 4px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: inherit; font: inherit; }
 #style-panel .layout-space .layout-unit { align-self: center; font-size: 12px; opacity: 0.7; }
 #style-panel .layout-space button[data-space-dir] { flex: none; width: 30px; }
+#style-panel .layout-auto .layout-unit { align-self: center; flex: none; font-size: 12px; opacity: 0.7; }
 #style-panel .fonts button { font-size: 18px; line-height: 1; }
 #style-panel .swatches button { flex: 0 0 30px; width: 30px; padding: 0; border: 1px solid var(--line); }
 #style-panel .swatches button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
