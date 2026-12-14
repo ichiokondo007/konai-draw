@@ -4,14 +4,16 @@
 // stay, but for a frame fitted round its insides. Pure, no DOM; the same input gives the same result.
 // See docs/superpowers/specs/2026-12-14-auto-layout-design.md.
 import { Graph, layout } from '@dagrejs/dagre';
-import { isLinear } from './bindings.ts';
+import { endPoints, isLinear, throughPoints, turnedSide, updateBoundArrows } from './bindings.ts';
 import { LINE_HEIGHT } from './elements.ts';
 import type { MeasureFn } from './elements.ts';
+import { DEFAULT_FONT } from './fonts.ts';
 import { move } from './hit.ts';
-import { DEFAULT_LABEL_SIZE, LABEL_PADDING, canHoldLabels } from './labels.ts';
+import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, LABEL_PADDING, canHoldLabels } from './labels.ts';
 import type { LayoutTarget } from './layout.ts';
-import { normalizeAngle, outerBounds } from './rotate.ts';
-import type { Box, DrawElement, LinearElement, Point } from './types.ts';
+import { centerOf, normalizeAngle, outerBounds } from './rotate.ts';
+import { SIDES } from './route.ts';
+import type { Binding, Box, DrawElement, LinearElement, Point, Side } from './types.ts';
 
 /** The way the ranks run: top to bottom, left to right, bottom to top, right to left. */
 export type LayoutDirection = 'TB' | 'LR' | 'BT' | 'RL';
@@ -55,9 +57,13 @@ interface Relation {
   line?: LinearElement;
 }
 
-/** One level laid out: each box's top-left (whole numbers, from 0, 0) with its size, and what is inside a frame. */
+/**
+ * One level laid out: each box's top-left (whole numbers, from 0, 0) with its size and what is inside a frame,
+ * and the way round the boxes for each straight line that runs over several ranks (by the line's id).
+ */
 interface Level {
   items: { node: LayoutNode; at: Point; width: number; height: number; inner: Level | null }[];
+  ways: Map<string, Point[]>;
   width: number;
   height: number;
 }
@@ -66,7 +72,7 @@ interface Level {
  * The elements with `roots` laid out, or why not (too many boxes or relations, an edge naming something not
  * laid out, Dagre failed). Unchanged elements are the same objects.
  */
-export function autoLayout(elements: readonly DrawElement[], roots: readonly LayoutNode[], edges: LayoutEdges, opts: AutoLayoutOptions, _measure: MeasureFn): DrawElement[] | string {
+export function autoLayout(elements: readonly DrawElement[], roots: readonly LayoutNode[], edges: LayoutEdges, opts: AutoLayoutOptions, measure: MeasureFn): DrawElement[] | string {
   // Each element's way down the tree: the boxes it is in, outermost first.
   const pathOf = new Map<string, LayoutNode[]>();
   let count = 0;
@@ -84,27 +90,35 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
   // The relations, each at the level where its two ends are in different boxes side by side.
   const relations = new Map<LayoutNode | null, Relation[]>();
   let relationCount = 0;
-  const relate = (from: string, to: string, name: string, line?: LinearElement): boolean => {
+  /** The two boxes side by side that hold the two elements, and the frame they are in (null: none); null when they are in one box, or one is a frame round the other. */
+  const between = (from: string, to: string): { parent: LayoutNode | null; a: LayoutNode; b: LayoutNode } | null | undefined => {
     const pa = pathOf.get(from), pb = pathOf.get(to);
-    if (!pa || !pb) return false;
+    if (!pa || !pb) return undefined;
     let i = 0;
     while (i < pa.length && i < pb.length && pa[i] === pb[i]) i++;
-    // In the same box, or one end a frame and the other inside it: no relation between boxes.
-    if (i >= pa.length || i >= pb.length) return true;
-    const parent = i ? pa[i - 1] : null;
-    const list = relations.get(parent);
-    const relation = { a: pa[i], b: pb[i], name, line };
-    if (list) list.push(relation); else relations.set(parent, [relation]);
+    return i >= pa.length || i >= pb.length ? null : { parent: i ? pa[i - 1] : null, a: pa[i], b: pb[i] };
+  };
+  const relate = (from: string, to: string, name: string, line?: LinearElement): boolean => {
+    const found = between(from, to);
+    if (!found) return found === null;
+    const list = relations.get(found.parent);
+    const relation = { a: found.a, b: found.b, name, line };
+    if (list) list.push(relation); else relations.set(found.parent, [relation]);
     relationCount++;
     return true;
   };
+  // The lines between boxes laid out: their sides and ways are set whatever gives the relations.
+  const joining = new Set<string>();
+  for (const el of elements) {
+    if (!isLinear(el) || !el.startBinding || !el.endBinding || !between(el.startBinding.elementId, el.endBinding.elementId)) continue;
+    joining.add(el.id);
+    if (!edges) relate(el.startBinding.elementId, el.endBinding.elementId, el.id, el);
+  }
   if (edges) {
     for (let i = 0; i < edges.length; i++) {
       const [from, to] = edges[i];
       if (!relate(from, to, `edge ${i}`)) return `edges[${i}]: ${pathOf.has(from) ? to : from} is not among the things laid out`;
     }
-  } else {
-    for (const el of elements) if (isLinear(el) && el.startBinding && el.endBinding) relate(el.startBinding.elementId, el.endBinding.elementId, el.id, el);
   }
   if (relationCount > MAX_LAYOUT_EDGES) return `at most ${MAX_LAYOUT_EDGES} relations can be laid out at once`;
 
@@ -127,15 +141,34 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
     });
     const key = new Map(nodes.map((node, i) => [node, String(i)]));
     sized.forEach((s, i) => g.setNode(String(i), { width: s.width, height: s.height }));
-    for (const r of relations.get(parent) ?? []) {
+    const here = relations.get(parent) ?? [];
+    for (const r of here) {
       const a = key.get(r.a), b = key.get(r.b);
-      if (a !== undefined && b !== undefined) g.setEdge(a, b, {}, r.name);
+      // A line's label takes room between the ranks.
+      if (a !== undefined && b !== undefined) g.setEdge(a, b, r.line?.label ? { ...labelSize(r.line, measure), labelpos: 'c' } : {}, r.name);
     }
     layout(g);
     const lefts = sized.map((s, i) => (g.node(String(i)).x ?? 0) - s.width / 2), tops = sized.map((s, i) => (g.node(String(i)).y ?? 0) - s.height / 2);
-    const minX = Math.min(...lefts), minY = Math.min(...tops);
+    // A straight line over several ranks is led the way Dagre keeps free for it: its points but the two ends.
+    const led = new Map<string, Point[]>();
+    for (const r of here) {
+      const a = key.get(r.a), b = key.get(r.b);
+      if (r.line?.route !== 'straight' || a === undefined || b === undefined) continue;
+      // Dagre's own types do not reach here (its declarations import without file endings), so the points are typed by hand.
+      const points: readonly { x: number; y: number }[] = g.edge(a, b, r.name).points ?? [];
+      if (points.length > 3) led.set(r.name, points.slice(1, -1).map((p): Point => [p.x, p.y]));
+    }
+    // Inside a frame the ways count as what the frame holds; outermost, the boxes alone say where the whole is.
+    const all = parent ? [...led.values()].flat() : [];
+    const minX = Math.min(...lefts, ...all.map((p) => p[0])), minY = Math.min(...tops, ...all.map((p) => p[1]));
     const items = sized.map((s, i) => ({ ...s, at: [Math.round(lefts[i] - minX), Math.round(tops[i] - minY)] satisfies Point }));
-    return { items, width: Math.max(...items.map((it) => it.at[0] + it.width)), height: Math.max(...items.map((it) => it.at[1] + it.height)) };
+    const ways = new Map([...led].map(([name, pts]) => [name, straightened(pts.map((p): Point => [Math.round(p[0] - minX), Math.round(p[1] - minY)]))]));
+    const reach = parent ? [...ways.values()].flat() : [];
+    return {
+      items, ways,
+      width: Math.max(...items.map((it) => it.at[0] + it.width), ...reach.map((p) => p[0])),
+      height: Math.max(...items.map((it) => it.at[1] + it.height), ...reach.map((p) => p[1])),
+    };
   };
 
   let top: Level;
@@ -148,7 +181,9 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
   // Where each element goes: how far it moves, and a frame's new box.
   const moves = new Map<string, Point>();
   const frames = new Map<string, Box>();
+  const ways = new Map<string, Point[]>();
   const place = (level: Level, origin: Point): void => {
+    for (const [name, pts] of level.ways) ways.set(name, pts.map((p): Point => [origin[0] + p[0], origin[1] + p[1]]));
     for (const { node, at, width, height, inner } of level.items) {
       const x = origin[0] + at[0], y = origin[1] + at[1];
       const frame = node.frame === undefined ? undefined : byId.get(node.frame);
@@ -167,7 +202,7 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
   const startOf = (node: LayoutNode): Point => (isFrame(node) ? [node.box.x, node.box.y - (titleOf(node).whole - titleOf(node).exact)] : [node.box.x, node.box.y]);
   place(top, opts.origin ?? [Math.min(...roots.map((n) => startOf(n)[0])), Math.min(...roots.map((n) => startOf(n)[1]))]);
 
-  return elements.map((el) => {
+  const placed = elements.map((el) => {
     const box = frames.get(el.id);
     if (box) {
       const same = Math.abs(box.x - el.x) < SAME && Math.abs(box.y - el.y) < SAME && Math.abs(box.width - el.width) < SAME && Math.abs(box.height - el.height) < SAME;
@@ -176,6 +211,72 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
     const d = moves.get(el.id);
     return d && (Math.abs(d[0]) >= SAME || Math.abs(d[1]) >= SAME) ? move(el, d[0], d[1]) : el;
   });
+
+  // The lines between the boxes: old turns dropped, the way round boxes put in, sides as the flow goes.
+  const now = new Map(placed.map((el) => [el.id, el]));
+  const upright = opts.direction === 'TB' || opts.direction === 'BT';
+  const lined = placed.map((el) => {
+    if (!isLinear(el) || !joining.has(el.id)) return el;
+    const from = el.startBinding ? now.get(el.startBinding.elementId) : undefined, to = el.endBinding ? now.get(el.endBinding.elementId) : undefined;
+    if (!from || !to || !el.startBinding || !el.endBinding) return el;
+    let line = el;
+    if (line.route === 'straight') {
+      const way = ways.get(line.id);
+      // The ends are put on their shapes below; until then they stand at the shapes' middles.
+      if (way?.length) line = throughPoints(line, [centerOf(from), ...way, centerOf(to)]);
+      else if (line.points.length > 2) line = throughPoints(line, endPoints(line));
+    }
+    if (opts.sides === 'flow') {
+      const [a, b] = [centerOf(from), centerOf(to)];
+      const along = upright ? b[1] - a[1] : b[0] - a[0], across = upright ? b[0] - a[0] : b[1] - a[1];
+      // Ahead along the flow: out of the side facing on, into the side facing back. Level with each other: the sides that face.
+      const level = Math.abs(along) < 1;
+      const ahead = (level ? across : along) >= 0;
+      const lengthways = upright !== level;
+      const out: Side = lengthways ? (ahead ? 'bottom' : 'top') : (ahead ? 'right' : 'left');
+      const into: Side = lengthways ? (ahead ? 'top' : 'bottom') : (ahead ? 'left' : 'right');
+      line = { ...line, startBinding: onSide(line.startBinding ?? el.startBinding, from, out), endBinding: onSide(line.endBinding ?? el.endBinding, to, into) };
+    }
+    return line;
+  });
+  // Ends on their shapes; a line that comes out as it was is the same object again.
+  return updateBoundArrows(lined).map((el, i) => (el !== elements[i] && isLinear(el) && sameData(el, elements[i]) ? elements[i] : el));
+}
+
+/** The connection put on the side of `shape` that faces `screen` as it is drawn (a turned shape's own side), its place dropped. */
+function onSide(binding: Binding, shape: DrawElement, screen: Side): Binding {
+  const side = SIDES.find((s) => turnedSide(s, shape.angle) === screen) ?? screen;
+  return binding.side === side && binding.at === undefined ? binding : { elementId: binding.elementId, side };
+}
+
+/** The room a line's label takes: its widest line and its lines' height. */
+function labelSize(line: LinearElement, measure: MeasureFn): { width: number; height: number } {
+  const size = line.labelSize ?? DEFAULT_LINE_LABEL_SIZE, font = line.labelFont ?? DEFAULT_FONT;
+  const rows = (line.label ?? '').split('\n');
+  return { width: Math.max(...rows.map((row) => measure(row, size, font))), height: rows.length * size * LINE_HEIGHT };
+}
+
+/** The points with each repeat and each point in line with both its neighbours left out. */
+function straightened(points: readonly Point[]): Point[] {
+  const out: Point[] = [];
+  for (const p of points) {
+    const last = out[out.length - 1];
+    if (!last || last[0] !== p[0] || last[1] !== p[1]) out.push(p);
+  }
+  for (let i = out.length - 2; i >= 1; i--) {
+    const [a, b, c] = [out[i - 1], out[i], out[i + 1]];
+    if ((b[0] - a[0]) * (c[1] - b[1]) === (b[1] - a[1]) * (c[0] - b[0])) out.splice(i, 1);
+  }
+  return out;
+}
+
+/** Equal as data, whatever the order of an object's keys. */
+function sameData(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((v, i) => sameData(v, b[i]));
+  if (!a || !b || typeof a !== 'object' || typeof b !== 'object' || Array.isArray(a) || Array.isArray(b)) return false;
+  const ea = Object.entries(a).filter(([, v]) => v !== undefined), eb = new Map(Object.entries(b).filter(([, v]) => v !== undefined));
+  return ea.length === eb.size && ea.every(([k, v]) => eb.has(k) && sameData(v, eb.get(k)));
 }
 
 /** A frame to lay out inside: it names its frame element and has children. */

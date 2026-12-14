@@ -8,7 +8,8 @@ import { applyOps } from '../src/core/ops.ts';
 import { outerBounds } from '../src/core/rotate.ts';
 import { createTable } from '../src/core/table.ts';
 import { createNote } from '../src/core/wrap.ts';
-import type { Box, DrawElement, LinearElement } from '../src/core/types.ts';
+import { endPoints, updateBoundArrows } from '../src/core/bindings.ts';
+import type { Box, DrawElement, LinearElement, Point } from '../src/core/types.ts';
 
 const measure = (t: string, size: number) => t.length * size * 0.6;
 const OPTS: AutoLayoutOptions = { direction: 'TB', nodesep: 40, ranksep: 60, origin: null, sides: 'flow' };
@@ -271,4 +272,137 @@ test('twice changes nothing, with frames', () => {
   const ids = ['F', 'a', 'b', 'x', 'y'];
   const once = runTree(els, ids);
   runTree(once, ids).forEach((el, i) => assert.equal(el, once[i], `${el.id} is the same object`));
+});
+
+// ---- Lines ----
+
+const line = (els: readonly DrawElement[], id: string): LinearElement => {
+  const el = by(els, id);
+  assert.ok(el.type === 'arrow' || el.type === 'line');
+  return el;
+};
+/** The line's points where they are drawn (lines laid out are unturned). */
+const drawn = (l: LinearElement): Point[] => l.points.map(([x, y]): Point => [l.x + x, l.y + y]);
+/** Whether the stretch a–c runs through the box (Liang–Barsky). */
+function crosses(b: Box, a: Point, c: Point): boolean {
+  let t0 = 0, t1 = 1;
+  const dx = c[0] - a[0], dy = c[1] - a[1];
+  for (const [p, q] of [[-dx, a[0] - b.x], [dx, b.x + b.width - a[0]], [-dy, a[1] - b.y], [dy, b.y + b.height - a[1]]]) {
+    if (p === 0) { if (q < 0) return false; continue; }
+    const r = q / p;
+    if (p < 0) t0 = Math.max(t0, r); else t1 = Math.min(t1, r);
+    if (t0 > t1) return false;
+  }
+  return true;
+}
+const sidesOf = (l: LinearElement) => [l.startBinding?.side, l.endBinding?.side];
+
+test('a line keeps its route, label, arrowheads and ends', () => {
+  const els = [rect('a'), rect('b'), arrow('ab', 'a', 'b', { route: 'elbow', label: 'https', startArrowhead: 'triangle', endArrowhead: 'arrow', corners: 'round', strokeStyle: 'dashed' })];
+  const l = line(run(els), 'ab');
+  assert.deepEqual([l.route, l.label, l.startArrowhead, l.endArrowhead, l.corners, l.strokeStyle], ['elbow', 'https', 'triangle', 'arrow', 'round', 'dashed']);
+  assert.deepEqual([l.startBinding?.elementId, l.endBinding?.elementId], ['a', 'b']);
+});
+
+test('flow sides in each direction; a place given before is gone', () => {
+  const els = () => [rect('a'), rect('b'), arrow('ab', 'a', 'b', { startBinding: { elementId: 'a', side: 'left', at: 0.2 } })];
+  assert.deepEqual(sidesOf(line(run(els()), 'ab')), ['bottom', 'top']);
+  assert.deepEqual(sidesOf(line(run(els(), { direction: 'LR' }), 'ab')), ['right', 'left']);
+  assert.deepEqual(sidesOf(line(run(els(), { direction: 'BT' }), 'ab')), ['top', 'bottom']);
+  assert.deepEqual(sidesOf(line(run(els(), { direction: 'RL' }), 'ab')), ['left', 'right']);
+  assert.equal(line(run(els()), 'ab').startBinding?.at, undefined);
+  // The ends sit on those sides.
+  const out = run(els());
+  const [s, e] = endPoints(line(out, 'ab'));
+  assert.ok(s[1] > by(out, 'a').y + 80 && e[1] < by(out, 'b').y && s[0] === e[0]);
+});
+
+test('a line against the flow leaves by the back and enters by the front', () => {
+  const out = run([...CHAIN(), arrow('ca', 'c', 'a')]);
+  assert.deepEqual(sidesOf(line(out, 'ca')), ['top', 'bottom']);
+  assert.deepEqual(sidesOf(line(out, 'ab')), ['bottom', 'top']);
+});
+
+test('boxes side by side in one rank are joined by the sides that face', () => {
+  const els = [rect('a'), rect('b'), rect('c'), arrow('ab', 'a', 'b'), arrow('ac', 'a', 'c'), arrow('bc', 'b', 'c')];
+  const out = run(els, {}, [['a', 'b'], ['a', 'c']]);
+  assert.equal(by(out, 'b').y, by(out, 'c').y);
+  assert.deepEqual(sidesOf(line(out, 'bc')), by(out, 'b').x < by(out, 'c').x ? ['right', 'left'] : ['left', 'right']);
+});
+
+test('a turned shape gets its own side', () => {
+  const els = [rect('a'), rect('b', 0, 0, 160, 80, { angle: Math.PI / 2 }), arrow('ab', 'a', 'b')];
+  const out = run(els);
+  assert.equal(line(out, 'ab').endBinding?.side, 'left', 'its left faces up');
+  const [, e] = endPoints(line(out, 'ab'));
+  assert.ok(e[1] < box(out, 'b').y, 'the end is above its outer box');
+});
+
+test('keep leaves sides and places alone', () => {
+  const els = [rect('a'), rect('b'), arrow('ab', 'a', 'b', { startBinding: { elementId: 'a', side: 'right', at: 0.25 } })];
+  const l = line(run(els, { sides: 'keep' }), 'ab');
+  assert.deepEqual([l.startBinding, l.endBinding], [{ elementId: 'a', side: 'right', at: 0.25 }, { elementId: 'b' }]);
+});
+
+test('old waypoints are dropped', () => {
+  const bent = arrow('ab', 'a', 'b', { points: [[0, 0], [200, 0], [200, 300], [10, 300]], width: 200, height: 300 });
+  assert.equal(line(run([rect('a'), rect('b'), bent]), 'ab').points.length, 2);
+  assert.equal(line(run([rect('a'), rect('b'), bent], { sides: 'keep' }), 'ab').points.length, 2);
+});
+
+test('a line over two ranks goes round the box between', () => {
+  for (const direction of ['TB', 'LR', 'BT', 'RL'] as const) {
+    const out = run([...CHAIN(), arrow('ac', 'a', 'c')], { direction });
+    const ac = drawn(line(out, 'ac'));
+    assert.ok(ac.length > 2, `${direction}: has waypoints`);
+    assert.ok(!ac.some((p, i) => i > 0 && crosses(box(out, 'b'), ac[i - 1], p)), `${direction}: clear of b`);
+    assert.equal(line(out, 'ab').points.length, 2);
+    assert.equal(line(out, 'bc').points.length, 2);
+    for (const p of ac.slice(1, -1)) assert.ok(Number.isInteger(p[0]) && Number.isInteger(p[1]));
+  }
+});
+
+test('an elbow or a curve over two ranks keeps its computed route', () => {
+  for (const route of ['elbow', 'curve'] as const) {
+    const out = run([...CHAIN(), arrow('ac', 'a', 'c', { route })]);
+    const ac = line(out, 'ac');
+    assert.equal(ac.route, route);
+    assert.equal(updateBoundArrows(out).find((el) => el.id === 'ac'), ac, 'as the connectors lay it out');
+    // Its two ends stand one above the other, so the elbow is one upright stretch; the curve is an S of 25 points.
+    assert.equal(ac.points.length, route === 'elbow' ? 2 : 25);
+  }
+});
+
+test('a labelled line widens the ranks', () => {
+  const label = 'a long label here';
+  const out = run([rect('a'), rect('b'), arrow('ab', 'a', 'b', { label })], { direction: 'LR' });
+  const gap = by(out, 'b').x - (by(out, 'a').x + 160);
+  assert.ok(gap > 60 && gap >= measure(label, 14), `gap ${gap}`);
+  const plain = run([rect('a'), rect('b'), arrow('ab', 'a', 'b')], { direction: 'LR' });
+  assert.equal(by(plain, 'b').x - (by(plain, 'a').x + 160), 60);
+});
+
+test('two lines between the same pair, and one each way', () => {
+  const out = run([rect('a'), rect('b'), arrow('ab1', 'a', 'b'), arrow('ab2', 'a', 'b'), arrow('ba', 'b', 'a')]);
+  const onA = [endPoints(line(out, 'ab1'))[0], endPoints(line(out, 'ab2'))[0], endPoints(line(out, 'ba'))[1]];
+  for (const id of ['ab1', 'ab2', 'ba']) assert.ok(line(out, id).startBinding && line(out, id).endBinding, `${id} is still connected`);
+  assert.equal(new Set(onA.map((p) => p[0])).size, 3, 'three places on a');
+  assert.ok(onA.every((p) => p[1] === onA[0][1] && p[1] > by(out, 'a').y + 80), "all on a's bottom side");
+});
+
+test('a line inside one group, and one to a shape not laid out, are left as they are', () => {
+  const inner = arrow('ab', 'a', 'b', { startBinding: { elementId: 'a', side: 'left', at: 0.3 }, groupIds: ['g'] });
+  const els = [rect('a', 0, 0, 100, 50, { groupIds: ['g'] }), rect('b', 200, 0, 100, 50, { groupIds: ['g'] }), inner, rect('c'), rect('z', 2000, 2000), arrow('ac', 'a', 'c'), arrow('cz', 'c', 'z', { endBinding: { elementId: 'z', side: 'right' } })];
+  const out = run(els, {}, null, ['a', 'b', 'ab', 'c']);
+  assert.deepEqual(line(out, 'ab').startBinding, { elementId: 'a', side: 'left', at: 0.3 });
+  assert.deepEqual(line(out, 'cz').endBinding, { elementId: 'z', side: 'right' });
+  assert.equal(line(out, 'cz').startBinding?.side, undefined);
+});
+
+test('twice changes nothing, with lines, sides and waypoints', () => {
+  const els = [...CHAIN(), arrow('ac', 'a', 'c'), arrow('ca', 'c', 'a', { route: 'elbow' }), arrow('ab2', 'a', 'b', { route: 'curve', label: 'x' })];
+  const once = run(els);
+  run(once).forEach((el, i) => assert.equal(el, once[i], `${el.id} is the same object`));
+  const lr = run(els, { direction: 'LR' });
+  run(lr, { direction: 'LR' }).forEach((el, i) => assert.equal(el, lr[i], `${el.id} is the same object`));
 });
