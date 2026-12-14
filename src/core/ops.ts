@@ -10,6 +10,7 @@ import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
 import type { BindableElement } from './bindings.ts';
 import { isBindable, isLinear, remapBindings, unbindMissing, unbindUnmoved, updateBoundArrows } from './bindings.ts';
+import { FRAME_PADDING, titleRoom } from './autoLayout.ts';
 import { applyStyleTo } from './clipboard.ts';
 import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
@@ -262,8 +263,6 @@ const ICON_SIZE = 64;
 const CELL = 200;
 /** A box over more cells than this is not put in the grid (see warningsFor). */
 const MAX_CELLS = 1000;
-/** Room between a frame and what it holds. */
-const FRAME_PADDING = 24;
 
 /**
  * A frame's description: a rectangle or ellipse placed round `members` with FRAME_PADDING (and its title's
@@ -275,9 +274,7 @@ function frameAround(raw: Fields, members: readonly DrawElement[]): Fields {
   const boxes = members.map((el) => outerBounds(el));
   const left = Math.min(...boxes.map((b) => b.x)), top = Math.min(...boxes.map((b) => b.y));
   const right = Math.max(...boxes.map((b) => b.x + b.width)), bottom = Math.max(...boxes.map((b) => b.y + b.height));
-  const titled = isFields(raw.labels) && Object.keys(raw.labels).some((k) => k.startsWith('top'));
-  const size = typeof raw.labelSize === 'number' && raw.labelSize > 0 ? raw.labelSize : DEFAULT_LABEL_SIZE;
-  const title = titled ? size * 0.7 * LINE_HEIGHT + LABEL_PADDING : 0;
+  const title = titleRoom(isFields(raw.labels) ? Object.keys(raw.labels) : [], typeof raw.labelSize === 'number' ? raw.labelSize : undefined);
   const style = { preset: 'container', color: 'gray', strokeStyle: 'dashed', ...(isFields(raw.style) ? raw.style : {}) };
   return {
     ...raw, style,

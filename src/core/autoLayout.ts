@@ -5,8 +5,12 @@
 // See docs/superpowers/specs/2026-12-14-auto-layout-design.md.
 import { Graph, layout } from '@dagrejs/dagre';
 import { isLinear } from './bindings.ts';
+import { LINE_HEIGHT } from './elements.ts';
 import type { MeasureFn } from './elements.ts';
 import { move } from './hit.ts';
+import { DEFAULT_LABEL_SIZE, LABEL_PADDING, canHoldLabels } from './labels.ts';
+import type { LayoutTarget } from './layout.ts';
+import { normalizeAngle, outerBounds } from './rotate.ts';
 import type { Box, DrawElement, LinearElement, Point } from './types.ts';
 
 /** The way the ranks run: top to bottom, left to right, bottom to top, right to left. */
@@ -179,7 +183,60 @@ function isFrame(node: LayoutNode): node is LayoutNode & { frame: string; childr
   return node.frame !== undefined && !!node.children?.length;
 }
 
+/**
+ * The height a frame's top label takes above what it holds: one line of the smaller side text and its padding
+ * when a label sits on its top (top, topLeft, topRight), else 0. `labelSize` is the middle text's size.
+ */
+export function titleRoom(labelPositions: readonly string[], labelSize: number | undefined): number {
+  if (!labelPositions.some((k) => k.startsWith('top'))) return 0;
+  return (labelSize !== undefined && labelSize > 0 ? labelSize : DEFAULT_LABEL_SIZE) * 0.7 * LINE_HEIGHT + LABEL_PADDING;
+}
+
 /** The height a frame's top label takes above what it holds (0 without one). */
-export function frameTitleRoom(_el: DrawElement): number {
-  return 0;
+export function frameTitleRoom(el: DrawElement): number {
+  return canHoldLabels(el) ? titleRoom(Object.keys(el.labels ?? {}), el.labelSize) : 0;
+}
+
+const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
+const area = (b: Box): number => b.width * b.height;
+
+/**
+ * The boxes to lay out as a tree. A target that is one unturned rectangle or ellipse whose box holds another
+ * target's box whole is a frame (`frame` = its id, `children` = the targets it holds directly; each child's
+ * parent is the smallest frame holding it). Elements not in any target that lie whole inside a target's box
+ * (lines connected to a shape apart: they follow their shapes) join the smallest such target's `ids`.
+ */
+export function layoutTree(elements: readonly DrawElement[], targets: readonly LayoutTarget[]): LayoutNode[] {
+  const byId = new Map(elements.map((el) => [el.id, el]));
+  const canFrame = targets.map((t) => {
+    const el = t.ids.length === 1 ? byId.get(t.ids[0]) : undefined;
+    return !!el && (el.type === 'rectangle' || el.type === 'ellipse') && !normalizeAngle(el.angle);
+  });
+  /** The smallest of the targets `can` allows whose box holds `box` whole (and is not the same box), or -1. */
+  const holderOf = (box: Box, can: (i: number) => boolean): number => {
+    let best = -1;
+    targets.forEach((t, i) => {
+      if (!can(i) || !holds(t.box, box) || holds(box, t.box)) return;
+      if (best < 0 || area(t.box) < area(targets[best].box)) best = i;
+    });
+    return best;
+  };
+  const nodes = targets.map((t): LayoutNode => ({ ids: [...t.ids], box: t.box }));
+  const roots: LayoutNode[] = [];
+  targets.forEach((t, i) => {
+    const parent = holderOf(t.box, (j) => j !== i && canFrame[j]);
+    if (parent < 0) {
+      roots.push(nodes[i]);
+      return;
+    }
+    nodes[parent].frame = targets[parent].ids[0];
+    (nodes[parent].children ??= []).push(nodes[i]);
+  });
+  const named = new Set(targets.flatMap((t) => t.ids));
+  for (const el of elements) {
+    if (named.has(el.id) || (isLinear(el) && (el.startBinding || el.endBinding))) continue;
+    const holder = holderOf(outerBounds(el), () => true);
+    if (holder >= 0) nodes[holder].ids.push(el.id);
+  }
+  return roots;
 }

@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement } from '../src/core/elements.ts';
-import { autoLayout } from '../src/core/autoLayout.ts';
+import { DEFAULT_STYLE, createElement, createImageElement } from '../src/core/elements.ts';
+import { autoLayout, frameTitleRoom, layoutTree } from '../src/core/autoLayout.ts';
 import type { AutoLayoutOptions, LayoutEdges, LayoutNode } from '../src/core/autoLayout.ts';
 import { layoutTargets } from '../src/core/layout.ts';
+import { applyOps } from '../src/core/ops.ts';
 import { outerBounds } from '../src/core/rotate.ts';
 import { createTable } from '../src/core/table.ts';
 import { createNote } from '../src/core/wrap.ts';
@@ -148,4 +149,126 @@ test('too many boxes', () => {
   const els = Array.from({ length: 501 }, (_, i) => rect(`n${i}`));
   const r = autoLayout(els, nodes(els, els.map((el) => el.id)), null, OPTS, measure);
   assert.ok(typeof r === 'string' && r.includes('500'), String(r));
+});
+
+// ---- Frames ----
+
+/** Lay out the named things, frames found among them as the operation does. */
+function runTree(els: readonly DrawElement[], ids: readonly string[], opts: Partial<AutoLayoutOptions> = {}): DrawElement[] {
+  const r = autoLayout(els, layoutTree(els, layoutTargets(els, ids, null)), null, { ...OPTS, ...opts }, measure);
+  assert.ok(typeof r !== 'string', String(r));
+  return r;
+}
+const tree = (els: readonly DrawElement[], ids: readonly string[]) => layoutTree(els, layoutTargets(els, ids, null));
+const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
+const union = (els: readonly DrawElement[], ids: readonly string[]): Box => {
+  const bs = ids.map((id) => box(els, id));
+  const x = Math.min(...bs.map((b) => b.x)), y = Math.min(...bs.map((b) => b.y));
+  return { x, y, width: Math.max(...bs.map((b) => b.x + b.width)) - x, height: Math.max(...bs.map((b) => b.y + b.height)) - y };
+};
+/** A frame F round a and b, and x outside it. */
+const FRAMED = (o: Partial<DrawElement> = {}) => [rect('F', 0, 0, 600, 400, o), rect('a', 30, 30), rect('b', 300, 200), rect('x', 700, 0), arrow('ab', 'a', 'b')];
+
+test('layoutTree finds frames', () => {
+  const roots = tree(FRAMED(), ['F', 'a', 'b', 'x']);
+  assert.deepEqual(roots.map((n) => n.ids), [['F'], ['x']]);
+  assert.equal(roots[0].frame, 'F');
+  assert.deepEqual(roots[0].children?.map((n) => n.ids), [['a'], ['b']]);
+  assert.equal(roots[1].frame, undefined);
+  // A frame inside a frame.
+  const nested = [rect('G', -50, -50, 900, 600), ...FRAMED().filter((el) => el.id !== 'x'), rect('c', 650, 300, 100, 60)];
+  const g = tree(nested, ['G', 'F', 'a', 'b', 'c']);
+  assert.deepEqual(g.map((n) => n.ids), [['G']]);
+  assert.deepEqual(g[0].children?.map((n) => n.ids), [['F'], ['c']]);
+  assert.deepEqual(g[0].children?.[0].children?.map((n) => n.ids), [['a'], ['b']]);
+  // An ellipse can be a frame; a turned rectangle and a diamond cannot.
+  assert.equal(tree([{ ...createElement('ellipse', 0, 0), id: 'F', width: 600, height: 400 }, rect('a', 200, 150)], ['F', 'a'])[0].frame, 'F');
+  assert.deepEqual(tree(FRAMED({ angle: Math.PI }), ['F', 'a', 'b', 'x']).map((n) => n.ids), [['F'], ['a'], ['b'], ['x']]);
+  const diamond = [{ ...createElement('diamond', 0, 0), id: 'F', width: 600, height: 400 }, rect('a', 250, 180, 60, 30)];
+  assert.deepEqual(tree(diamond, ['F', 'a']).map((n) => n.ids), [['F'], ['a']]);
+});
+
+test('things not named ride with what holds them', () => {
+  const roots = tree(FRAMED(), ['F', 'x']);
+  assert.deepEqual(roots.map((n) => [n.ids, n.frame, n.children]), [[['F', 'a', 'b'], undefined, undefined], [['x'], undefined, undefined]]);
+  // A line connected to a shape follows its shape: it does not ride.
+  assert.ok(!roots[0].ids.includes('ab'));
+  const out = runTree(FRAMED(), ['F', 'x']);
+  assert.deepEqual([by(out, 'a').x - by(out, 'F').x, by(out, 'a').y - by(out, 'F').y], [30, 30]);
+  assert.deepEqual([by(out, 'b').x - by(out, 'F').x, by(out, 'b').y - by(out, 'F').y], [300, 200]);
+  assert.deepEqual([by(out, 'F').width, by(out, 'F').height], [600, 400]);
+  assert.ok(!overlap(box(out, 'F'), box(out, 'x')));
+});
+
+test("a frame's insides are laid out and the frame refitted", () => {
+  const out = runTree(FRAMED(), ['F', 'a', 'b']);
+  const u = union(out, ['a', 'b']);
+  assert.ok(by(out, 'a').y < by(out, 'b').y, 'a above b');
+  assert.deepEqual(box(out, 'F'), { x: u.x - 24, y: u.y - 24, width: u.width + 48, height: u.height + 48 });
+  assert.deepEqual([by(out, 'F').x, by(out, 'F').y], [0, 0], 'the frame keeps its top-left');
+  assert.deepEqual([by(out, 'x').x, by(out, 'x').y], [700, 0], 'what was not named stays');
+});
+
+test('a frame with a top label leaves room for it, as contains does', () => {
+  const els = FRAMED({ labels: { topLeft: 'APP' } } as Partial<DrawElement>);
+  const out = runTree(els, ['F', 'a', 'b']);
+  const u = union(out, ['a', 'b']), f = by(out, 'F');
+  assert.ok(frameTitleRoom(f) > 0);
+  assert.equal(f.y, u.y - 24 - frameTitleRoom(f));
+  assert.equal(f.height, u.height + 48 + frameTitleRoom(f));
+  // The same box a frame made with contains round the same members gets.
+  let n = 0;
+  const made = applyOps(out.filter((el) => el.id !== 'F'), [{ op: 'create', element: { type: 'rectangle', contains: ['a', 'b'], labels: { topLeft: 'APP' } } }],
+    { measure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', rng: () => ((n = (n * 9301 + 49297) % 233280) / 233280) });
+  assert.ok(made.ok);
+  if (!made.ok) return;
+  const c = made.elements.find((el) => el.id === made.ids[0]);
+  assert.deepEqual([c?.x, c?.y, c?.width, c?.height], [f.x, f.y, f.width, f.height]);
+  assert.equal(frameTitleRoom(rect('p')), 0);
+});
+
+test('a frame stands as one box outside', () => {
+  const els = [...FRAMED(), rect('y', 0, 900), arrow('xa', 'x', 'a'), arrow('Fy', 'F', 'y')];
+  const out = runTree(els, ['F', 'a', 'b', 'x', 'y']);
+  const f = box(out, 'F');
+  assert.ok(box(out, 'x').y + 80 <= f.y && f.y + f.height <= box(out, 'y').y, 'x above the frame above y');
+  assert.ok(holds(f, box(out, 'a')) && holds(f, box(out, 'b')));
+  assert.ok(!overlap(f, box(out, 'x')) && !overlap(f, box(out, 'y')));
+  assert.equal(by(out, 'a').x - f.x, 24);
+});
+
+test('nested frames', () => {
+  const els = [rect('G', -50, -50, 900, 600), rect('F', 0, 0, 600, 400), rect('a', 30, 30), rect('b', 300, 200), rect('c', 650, 300, 100, 60), arrow('ab', 'a', 'b'), arrow('bc', 'b', 'c')];
+  const out = runTree(els, ['G', 'F', 'a', 'b', 'c']);
+  const g = box(out, 'G'), f = box(out, 'F');
+  assert.ok(holds(g, f) && holds(g, box(out, 'c')) && holds(f, box(out, 'a')) && holds(f, box(out, 'b')));
+  assert.ok(!overlap(f, box(out, 'c')) && !overlap(box(out, 'a'), box(out, 'b')));
+  const inside = union(out, ['F', 'c']);
+  assert.deepEqual(g, { x: inside.x - 24, y: inside.y - 24, width: inside.width + 48, height: inside.height + 48 });
+});
+
+test('an icon on a card: grouped it stays as it is; not grouped the card is refitted round the icon', () => {
+  const icon = (o: Partial<DrawElement> = {}): DrawElement => ({ ...createImageElement('file', 8, 8, 32, 32), id: 'icon', ...o } as DrawElement);
+  const grouped = [rect('card', 0, 0, 160, 80, { groupIds: ['g'] }), icon({ groupIds: ['g'] }), rect('o', 0, 0), arrow('co', 'card', 'o')];
+  assert.deepEqual(tree(grouped, ['card', 'icon', 'o']).map((n) => [n.ids, n.frame]), [[['card', 'icon'], undefined], [['o'], undefined]]);
+  const kept = runTree(grouped, ['card', 'icon', 'o']);
+  assert.deepEqual([by(kept, 'icon').x - by(kept, 'card').x, by(kept, 'icon').y - by(kept, 'card').y, by(kept, 'card').width, by(kept, 'card').height], [8, 8, 160, 80]);
+  // The documented limit: named one by one, the card is a frame round the icon.
+  const loose = runTree([rect('card', 0, 0, 160, 80), icon(), rect('o', 300, 0)], ['card', 'icon', 'o']);
+  assert.deepEqual([by(loose, 'card').width, by(loose, 'card').height], [32 + 48, 32 + 48]);
+});
+
+test('a line connected to the frame itself, and one from a child to its own frame, are laid out', () => {
+  const els = [...FRAMED(), arrow('xF', 'x', 'F'), arrow('aF', 'a', 'F')];
+  const out = runTree(els, ['F', 'a', 'b', 'x']);
+  const f = box(out, 'F');
+  assert.ok(box(out, 'x').y + 80 <= f.y, 'x above the frame');
+  assert.ok(holds(f, box(out, 'a')) && holds(f, box(out, 'b')) && by(out, 'a').y < by(out, 'b').y);
+});
+
+test('twice changes nothing, with frames', () => {
+  const els = [...FRAMED({ labels: { topLeft: 'APP' } } as Partial<DrawElement>), rect('y', 0, 900), arrow('xa', 'x', 'a'), arrow('Fy', 'F', 'y')];
+  const ids = ['F', 'a', 'b', 'x', 'y'];
+  const once = runTree(els, ids);
+  runTree(once, ids).forEach((el, i) => assert.equal(el, once[i], `${el.id} is the same object`));
 });
