@@ -3,13 +3,13 @@
 Plan: docs/superpowers/plans/2026-12-14-auto-layout.md · Spec: docs/superpowers/specs/2026-12-14-auto-layout-design.md
 
 ## Tasks
-- Task 1 (Dagre, flat layout of boxes): npm test 553/553 green, build ok.
+- Task 1 (Dagre, flat layout of boxes): 13 new tests; npm test 553/553 green, build ok.
 - Task 2 (frames, innermost first): 9 new tests; npm test 562/562 green.
 - Task 3 (lines: sides, ways round boxes, label room): 13 new tests; npm test green.
 - Task 4 (layout operation, MCP): npm test 588/588 green; mcp-check green.
 - Task 5 (自動 row in the 配置 section): 7 new smoke checks watched fail, then green; npm test 588/588, smoke 739/739.
 - Task 6 (package check, docs): dist + check-package 14/14 green (licence file in the package; `layout` from the packaged MCP server).
-- Final: npm test 589/589 (553 before; 36 new: 40 in tests/autoLayout.test.ts minus none removed, 9 in ops, 1 in mcp — the count is per test, typecheck included), smoke 739/739 (732 before; 7 new), mcp-check 14/14 for both ways of starting, build ok. `out/app.js` grew 492 KB → 581 KB, `out/mcp.cjs` 975 KB → 1060 KB (Dagre, not minified).
+- Final: npm test 589/589 (540 before this branch; 49 new: 40 in tests/autoLayout.test.ts, 8 in tests/ops.test.ts, 1 in tests/mcp.test.ts), smoke 739/739 (732 before; 7 new), mcp-check 14/14 for both ways of starting, build ok. `out/app.js` grew 492 KB → 581 KB, `out/mcp.cjs` 975 KB → 1060 KB (Dagre, not minified).
 - The smoke and package runs were made before the last small change (an empty list of boxes returns the elements untouched; its unit test is in the 589).
 - Screenshots of the app (headless): `.superpowers/auto-layout-shots/` (not in Git) — a rough drawing before, after ↓ and after →, and a drawing made at 0, 0 with one `layout`.
 
