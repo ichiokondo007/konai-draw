@@ -9,6 +9,7 @@ konai-draw は次のライブラリとフォントを同梱しています。そ
 | rough.js | MIT | Copyright (c) 2019 Preet Shihn | `node_modules/roughjs/LICENSE` |
 | MCP TypeScript SDK（`@modelcontextprotocol/server`・`@modelcontextprotocol/core` 2.4.0、MCP サーバー `out/mcp.cjs` に同梱） | Apache-2.0（一部 MIT） | Copyright (c) 2024-2025 Model Context Protocol a Series of LF Projects, LLC. | `src/assets/licenses/modelcontextprotocol-typescript-sdk.txt` |
 | Zod 4.6.7（MCP サーバー `out/mcp.cjs` に同梱） | MIT | Copyright (c) 2025 Colin McDonnell | `src/assets/licenses/zod.txt` |
+| Dagre（`@dagrejs/dagre` 3.1.4・`@dagrejs/graphlib` 4.0.8、自動レイアウト。`out/app.js` と `out/mcp.cjs` に同梱） | MIT | Copyright (c) 2012-2014 Chris Pettitt | `src/assets/licenses/dagre.txt` |
 
 ## フォント
 

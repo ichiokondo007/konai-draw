@@ -6,13 +6,13 @@
 
 **Architecture:** A new pure module `src/core/autoLayout.ts` (the only file importing Dagre) takes a tree of boxes (frames hold children), the relations and the settings, and returns the moved elements. Frames are laid out innermost first, each as its own flat Dagre graph, then stand as one box outside. `core/ops.ts` gets a `layout` case that builds the tree from the scene and calls it; lines follow through the existing `updateBoundArrows`.
 
-**Tech Stack:** TypeScript (run directly by Node ≥ 22.18), `@dagrejs/dagre` 3.1.5 (MIT, bundled by esbuild), `node --test`, Electron smoke tests.
+**Tech Stack:** TypeScript (run directly by Node ≥ 22.18), `@dagrejs/dagre` 3.1.4 (MIT, bundled by esbuild), `node --test`, Electron smoke tests.
 
 **Spec:** `docs/superpowers/specs/2026-12-14-auto-layout-design.md` — read it first; this plan argues from it.
 
 ## Global Constraints
 
-- `@dagrejs/dagre` exactly `3.1.5` in `devDependencies` (no `^`); imported only in `src/core/autoLayout.ts` as `import { Graph, layout } from '@dagrejs/dagre'`. Graph: `new Graph({ multigraph: true })`, never `compound`, never `setParent`.
+- `@dagrejs/dagre` exactly `3.1.4` in `devDependencies` (no `^`); imported only in `src/core/autoLayout.ts` as `import { Graph, layout } from '@dagrejs/dagre'`. Graph: `new Graph({ multigraph: true })`, never `compound`, never `setParent`.
 - `core/` stays pure: no DOM, no randomness, no clock. Same input → same output.
 - Only moves: sizes, angles and styles never change, except a frame refitted round its children.
 - All or nothing; a `layout` that changes nothing returns the same element objects (no undo step).
@@ -70,7 +70,7 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
 
 In this task `children`, `frame`, `sides` and waypoints are not used yet: `autoLayout` lays out `roots` as one flat graph and moves each node's `ids` with `move` (from `hit.ts`) by `round(new top-left) − box top-left`. Node size = `box`. Dagre returns centres: `left = x − width / 2`. The whole is shifted so its top-left is `origin`, or the top-left of the union of the roots' boxes before. Nodes are added in `roots` order; edges read from lines (`isLinear`, both bindings set) map each bound element id to the root whose `ids` hold it; an edge within one root is left out; the edge's name is the line's id. Explicit `edges` pairs are named by their index. Any throw from `layout(g)` is caught and returned as `'could not lay these out'`.
 
-- [ ] **Step 1: Add the dependency and licences.** `npm install --save-dev --save-exact @dagrejs/dagre@3.1.5`. Copy `node_modules/@dagrejs/dagre/LICENSE` and `node_modules/@dagrejs/graphlib/LICENSE` into `src/assets/licenses/dagre.txt` (one after the other, each under a line naming its package and version). Add one row to the ライブラリ table of `THIRD_PARTY_LICENSES.md`: `Dagre（@dagrejs/dagre 3.1.5・@dagrejs/graphlib 4.1.0、out/app.js と out/mcp.cjs に同梱）| MIT | Copyright (c) 2012-2014 Chris Pettitt | src/assets/licenses/dagre.txt`.
+- [ ] **Step 1: Add the dependency and licences.** `npm install --save-dev --save-exact @dagrejs/dagre@3.1.4`. Copy `node_modules/@dagrejs/dagre/LICENSE` and `node_modules/@dagrejs/graphlib/LICENSE` into `src/assets/licenses/dagre.txt` (one after the other, each under a line naming its package and version). Add one row to the ライブラリ table of `THIRD_PARTY_LICENSES.md`: `Dagre（@dagrejs/dagre 3.1.4・@dagrejs/graphlib 4.0.8、out/app.js と out/mcp.cjs に同梱）| MIT | Copyright (c) 2012-2014 Chris Pettitt | src/assets/licenses/dagre.txt`.
 - [ ] **Step 2: Write failing tests** in `tests/autoLayout.test.ts`. Helpers: `rect(id, x, y, w = 160, h = 80)` via `createElement` + overrides, `arrow(id, from, to)` with `startBinding`/`endBinding`, `nodes(els, ids)` = `layoutTargets(els, ids, null)` mapped to `LayoutNode`, `OPTS = { direction: 'TB', nodesep: 40, ranksep: 60, origin: null, sides: 'flow' }`, `measure = (t, size) => t.length * size * 0.6`. Tests:
   - `three boxes in a chain stand in three ranks`: a, b, c all at (0, 0), arrows a→b, b→c → `a.y < b.y < c.y`, `b.y − (a.y + 80) === 60`, all three `x` equal, no two boxes overlap, every `x`, `y` is an integer.
   - `the whole keeps its top-left`: boxes at (300, 200), (900, 50), (40, 700) → the union's top-left after is (40, 50). With `origin: [10, 20]` it is (10, 20).
@@ -210,6 +210,6 @@ The case, in order: `which = resolveAll(op.ids, 'ids')`; targets as `align` does
 
 - [ ] **Step 1:** `scripts/check-package.mjs`: one check that the package contains `src/assets/licenses/dagre.txt`, and one that the packaged MCP server answers an `apply_ops` with a `layout` (beside its existing MCP-mode check).
 - [ ] **Step 2:** `README.md`: 使い方 — the 自動 row (one line); MCP — `layout` in the operations list and a request example ("箱と矢印だけ作って、layout で並べて"); the limit about grouping an icon on a box.
-- [ ] **Step 3:** `docs/architecture.md`: dependency table row (`@dagrejs/dagre` 3.1.5, bundled into `out/app.js` and `out/mcp.cjs`), file table row for `core/autoLayout.ts`, a new section `5.19 自動レイアウト` (boxes and units, frames innermost first, lines: sides and waypoints, the op and its refusals, the panel row, what is left for later — spec ch. 8), and `layout` in 5.13's list of operations.
+- [ ] **Step 3:** `docs/architecture.md`: dependency table row (`@dagrejs/dagre` 3.1.4, bundled into `out/app.js` and `out/mcp.cjs`), file table row for `core/autoLayout.ts`, a new section `5.19 自動レイアウト` (boxes and units, frames innermost first, lines: sides and waypoints, the op and its refusals, the panel row, what is left for later — spec ch. 8), and `layout` in 5.13's list of operations.
 - [ ] **Step 4:** `npm test`, `npm run smoke`, `npm run mcp-check`, `npm run dist && npm run check-package` — all PASS; record the counts in the commit message body.
 - [ ] **Step 5:** Write the ledger (what was built, test counts, decisions made while building, what is left). Commit `docs: auto layout`.
