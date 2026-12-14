@@ -1,5 +1,5 @@
 // The operations entry point: one list of operations (create, update, move, delete, duplicate, connect, label,
-// reorder),
+// reorder, layout…),
 // from a person's command, an AI agent or a feature, checked and applied all or nothing. The editor records a
 // successful list as one undo step (editor.applyOps). Operations arrive as plain data (an agent's JSON), so
 // every field is checked here; at the end every element made or changed must read back from a file unchanged.
@@ -10,6 +10,7 @@ import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
 import type { BindableElement } from './bindings.ts';
 import { isBindable, isLinear, remapBindings, unbindMissing, unbindUnmoved, updateBoundArrows } from './bindings.ts';
+import { DEFAULT_NODESEP, DEFAULT_RANKSEP, FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_EDGES, autoLayout, layoutTree, titleRoom } from './autoLayout.ts';
 import { applyStyleTo } from './clipboard.ts';
 import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
@@ -262,8 +263,6 @@ const ICON_SIZE = 64;
 const CELL = 200;
 /** A box over more cells than this is not put in the grid (see warningsFor). */
 const MAX_CELLS = 1000;
-/** Room between a frame and what it holds. */
-const FRAME_PADDING = 24;
 
 /**
  * A frame's description: a rectangle or ellipse placed round `members` with FRAME_PADDING (and its title's
@@ -275,9 +274,7 @@ function frameAround(raw: Fields, members: readonly DrawElement[]): Fields {
   const boxes = members.map((el) => outerBounds(el));
   const left = Math.min(...boxes.map((b) => b.x)), top = Math.min(...boxes.map((b) => b.y));
   const right = Math.max(...boxes.map((b) => b.x + b.width)), bottom = Math.max(...boxes.map((b) => b.y + b.height));
-  const titled = isFields(raw.labels) && Object.keys(raw.labels).some((k) => k.startsWith('top'));
-  const size = typeof raw.labelSize === 'number' && raw.labelSize > 0 ? raw.labelSize : DEFAULT_LABEL_SIZE;
-  const title = titled ? size * 0.7 * LINE_HEIGHT + LABEL_PADDING : 0;
+  const title = titleRoom(isFields(raw.labels) ? Object.keys(raw.labels) : [], typeof raw.labelSize === 'number' ? raw.labelSize : undefined);
   const style = { preset: 'container', color: 'gray', strokeStyle: 'dashed', ...(isFields(raw.style) ? raw.style : {}) };
   return {
     ...raw, style,
@@ -519,6 +516,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   const refs = new Map<string, string>();
   const files: Files = {};
   const ids: string[] = [];
+  // The frames made in this list with `contains`, each with what it was put round: a layout later in the list
+  // lays those out inside it (where things stand cannot say: they are often all made at 0, 0).
+  const framed = new Map<string, Set<string>>();
   // The elements by id, made again only after an operation changed the list (each lookup is then quick).
   let byId = new Map<string, DrawElement>();
   let byGroup = new Map<string, string[]>();
@@ -594,6 +594,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const raw = members && isFields(op.element) ? frameAround(op.element, members) : op.element;
           const el = create(raw, ctx, files);
           named(op.ref, el.id);
+          if (members) framed.set(el.id, new Set(members.map((m) => m.id)));
           // A frame goes just below the lowest of what it holds (so a frame made inside another stays above it).
           const lowest = members ? Math.min(...members.map((m) => els.indexOf(m))) : -1;
           els = members ? [...els.slice(0, lowest), el, ...els.slice(lowest)] : [...els, el];
@@ -694,6 +695,47 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           });
           break;
         }
+        case 'layout': {
+          // The things placed in ranks from the lines that connect them (or `edges`): see autoLayout.ts. The
+          // units as align takes them; a frame named with what it holds is laid out inside and fitted round it.
+          const which = resolveAll(op.ids, 'ids');
+          let targets = layoutTargets(els, which, withinOf(op.within, which));
+          const shared = sharedGroups(which);
+          if (targets.length < 2 && op.within === undefined && shared.length) targets = layoutTargets(els, which, shared[0]);
+          if (targets.length < 2) throw new OpError('layout needs at least two things (a whole group counts as one)');
+          const direction = op.direction === undefined ? 'TB' : LAYOUT_DIRECTIONS.find((d) => d === op.direction);
+          if (!direction) throw new OpError('direction must be TB, LR, BT or RL');
+          const sides = op.sides ?? 'flow';
+          if (sides !== 'flow' && sides !== 'keep') throw new OpError('sides must be flow or keep');
+          const nodesep = op.nodesep === undefined ? DEFAULT_NODESEP : num(op.nodesep, 'nodesep', 0, 1000);
+          const ranksep = op.ranksep === undefined ? DEFAULT_RANKSEP : num(op.ranksep, 'ranksep', 0, 1000);
+          if ((op.x === undefined) !== (op.y === undefined)) throw new OpError('give both x and y, or neither');
+          const origin: Point | null = op.x === undefined ? null : [num(op.x, 'x'), num(op.y, 'y')];
+          let edges: [string, string][] | null = null;
+          if (op.edges !== undefined) {
+            const bad = `edges must be a list of at most ${MAX_LAYOUT_EDGES} [from, to] pairs`;
+            if (!Array.isArray(op.edges) || op.edges.length > MAX_LAYOUT_EDGES) throw new OpError(bad);
+            const pairs: readonly unknown[] = op.edges;
+            edges = pairs.map((pair, i): [string, string] => {
+              if (!Array.isArray(pair) || pair.length !== 2) throw new OpError(bad);
+              return [resolve(pair[0], `edges[${i}]`), resolve(pair[1], `edges[${i}]`)];
+            });
+          }
+          // Frames: those made with `contains` in this list; or the ones `frames` names with what each holds; or
+          // ('auto') read from where things stand, for a drawing already laid out.
+          let declared: Map<string, Set<string>> | null = framed;
+          if (op.frames === 'auto') declared = null;
+          else if (op.frames !== undefined) {
+            if (!isFields(op.frames)) throw new OpError('frames must be auto, or an object of frame: [the things it holds]');
+            declared = new Map(Object.entries(op.frames).map(([frame, held]) => [resolve(frame, 'frames'), resolveAll(held, `frames.${frame}`)]));
+          }
+          const tree = layoutTree(els, targets, declared);
+          if (typeof tree === 'string') throw new OpError(tree);
+          const laid = autoLayout(els, tree, edges, { direction, nodesep, ranksep, origin, sides }, ctx.measure);
+          if (typeof laid === 'string') throw new OpError(laid);
+          els = laid;
+          break;
+        }
         case 'group': {
           // Grouped where they all are: inside the deepest group they share (as inside an entered group in the
           // app), else outermost; each thing taken whole (a group is never split).
@@ -772,7 +814,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
       }
     } catch (e) {
       if (e instanceof OpError) return { ok: false, error: e.message, index };

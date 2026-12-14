@@ -1,6 +1,7 @@
 // The 配置 section of the style panel: align (6 ways), distribute (left–right, up–down) and fixed spacing of the
-// chosen units, through the operations entry point (one undo step each; see core/layout.ts). The gap and its
-// direction are remembered in the preferences.
+// chosen units, and 自動 (auto layout by the lines that connect them; see core/autoLayout.ts), through the
+// operations entry point (one undo step each; see core/layout.ts). The gap and its direction are remembered in
+// the preferences.
 import { MAX_LAYOUT_GAP, layoutTargets } from '../core/layout.ts';
 import type { AlignTo, Direction } from '../core/layout.ts';
 import { $ } from './editor.ts';
@@ -8,6 +9,7 @@ import type { Editor } from './editor.ts';
 
 const NO_ROOM = '均等に並べる余白がありません（重なってしまいます）';
 const BAD_GAP = `間隔は 0〜${MAX_LAYOUT_GAP} の数で入れてください`;
+const NO_AUTO = '自動で並べられませんでした';
 
 const isAlign = (v: unknown): v is AlignTo => v === 'left' || v === 'center' || v === 'right' || v === 'top' || v === 'middle' || v === 'bottom';
 const isDirection = (v: unknown): v is Direction => v === 'horizontal' || v === 'vertical';
@@ -39,8 +41,10 @@ export function installLayoutTools(editor: Editor): void {
   section?.addEventListener('click', (e) => {
     const btn = e.target instanceof Element ? e.target.closest('button') : null;
     if (!(btn instanceof HTMLButtonElement) || btn.disabled) return;
-    const { align, distribute, spaceDir } = btn.dataset;
+    const { align, distribute, spaceDir, autoLayout } = btn.dataset;
     if (isAlign(align)) run({ op: 'align', to: align }, '揃えられませんでした');
+    // A person's drawing stands where it belongs, so frames are read from where things are.
+    else if (autoLayout === 'TB' || autoLayout === 'LR') run({ op: 'layout', direction: autoLayout, frames: 'auto' }, NO_AUTO);
     else if (isDirection(distribute)) run({ op: 'distribute', direction: distribute }, NO_ROOM);
     else if (isDirection(spaceDir)) {
       state.layoutDirection = spaceDir;

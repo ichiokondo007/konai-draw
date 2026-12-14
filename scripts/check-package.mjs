@@ -69,6 +69,9 @@ for (const [dir, css, count] of BUNDLED_FONTS) {
   if (entries.filter((p) => p.startsWith(`${dir}/`) && p.endsWith('.woff2')).length !== count) fontGaps.push(`${dir}/*.woff2 (${count})`);
 }
 check('package contains the fonts and their licenses', fontGaps.length === 0, fontGaps.join(', '));
+// Libraries bundled into out/ (the MCP SDK, zod, Dagre) ship their licence texts beside the app's assets.
+const licenceGaps = ['modelcontextprotocol-typescript-sdk.txt', 'zod.txt', 'dagre.txt'].map((f) => `/src/assets/licenses/${f}`).filter((p) => !has(p));
+check('package contains the licences of the bundled libraries', licenceGaps.length === 0, licenceGaps.join(', '));
 // The TypeScript sources are bundled into out/, so none of the app's own .ts files belongs in the package
 // (dependencies may ship their own .d.ts files; those are theirs).
 const extra = entries.filter((p) => ['/tests/', '/scripts/', '/docs/', '/.superpowers/'].some((d) => p === d.slice(0, -1) || p.startsWith(d))
@@ -206,6 +209,13 @@ try {
     const made = await request('tools/call', { name: 'apply_ops', arguments: { file: 'p.konai', ops: [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'MCP' }, style: { preset: 'card', color: 'green' } } }] } });
     const shot = await request('tools/call', { name: 'render', arguments: { file: 'p.konai' } });
     const img = shot.result?.content?.find((c) => c.type === 'image');
+    // Auto layout (Dagre is bundled into out/mcp.cjs): three boxes made at 0, 0 come out in ranks.
+    const laid = await request('tools/call', { name: 'apply_ops', arguments: { file: 'l.konai', ops: [
+      ...['a', 'b', 'c'].map((ref) => ({ op: 'create', ref, element: { type: 'rectangle', x: 0, y: 0, labels: { center: ref } } })),
+      { op: 'connect', from: 'a', to: 'b' }, { op: 'connect', from: 'b', to: 'c' }, { op: 'layout', ids: ['a', 'b', 'c'] },
+    ] } });
+    const laidData = laid.result?.isError ? null : JSON.parse(laid.result?.content?.[0]?.text ?? 'null');
+    check('konai-draw --mcp lays out boxes with the layout operation', !!laidData && laidData.warnings.length === 0, JSON.stringify(laid).slice(0, 300));
     check('konai-draw --mcp draws and renders a file', !made.result?.isError && !!img && Buffer.from(img.data, 'base64').subarray(1, 4).toString() === 'PNG', JSON.stringify(shot).slice(0, 300));
   } finally {
     mcp.kill();

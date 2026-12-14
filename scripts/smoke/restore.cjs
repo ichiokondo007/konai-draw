@@ -3656,6 +3656,71 @@ module.exports = async (ctx) => {
     await key('Escape');
   }
 
+  // ---- 配置 → 自動 (auto layout by the lines that connect things) ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400);
+    const made = await js(`window.__konaiDebug.applyOps([
+      { op: 'create', ref: 'a', element: { type: 'rectangle', x: 600, y: 300, width: 120, height: 60 } },
+      { op: 'create', ref: 'b', element: { type: 'rectangle', x: 610, y: 310, width: 120, height: 60 } },
+      { op: 'create', ref: 'c', element: { type: 'rectangle', x: 620, y: 320, width: 120, height: 60 } },
+      { op: 'create', ref: 'p', element: { type: 'rectangle', x: 900, y: 300, width: 100, height: 60 } },
+      { op: 'create', ref: 'q', element: { type: 'text', x: 910, y: 310, text: 'in' } },
+      { op: 'group', ref: 'g', ids: ['p', 'q'] },
+      { op: 'connect', ref: 'ab', from: 'a', to: 'b' }, { op: 'connect', ref: 'bc', from: 'b', to: 'c', route: 'elbow', label: 'x' }, { op: 'connect', ref: 'cp', from: 'c', to: 'p' },
+    ])`);
+    await sleep(300);
+    const id = made.refs;
+    const one = async (k) => (await els()).find((e) => e.id === id[k]);
+    const rowShown = () => js(`(() => { const r = document.querySelector('[data-section="layout"] .layout-auto'); return !!r && !document.querySelector('[data-section="layout"]').hidden && !document.getElementById('style-panel').hidden && r.getClientRects().length > 0; })()`);
+    const press = (sel) => js(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b || b.disabled) return false; b.click(); return true; })()`);
+    const apart = (A, B) => A.x + A.width <= B.x || B.x + B.width <= A.x || A.y + A.height <= B.y || B.y + B.height <= A.y;
+    await js(`window.__konaiDebug.select(${JSON.stringify([id.p])})`); await sleep(150);
+    const hiddenForGroup = !(await rowShown());
+    await js(`window.__konaiDebug.select(${JSON.stringify([id.a, id.b, id.c, id.p, id.ab, id.bc, id.cp])})`); await sleep(150);
+    check('auto layout: the 自動 row shows for two things or more, not for one group', hiddenForGroup && (await rowShown()));
+    const rev0 = await js(`window.__konaiDebug.state.revision`);
+    await press('[data-auto-layout="TB"]'); await sleep(250);
+    {
+      const [A, B, C, P, Q, BC] = [await one('a'), await one('b'), await one('c'), await one('p'), await one('q'), await one('bc')];
+      check('auto layout: ↓ puts connected boxes in ranks from top to bottom, none on another', A.y < B.y && B.y < C.y && C.y < P.y && apart(A, B) && apart(B, C) && apart(C, P), JSON.stringify([A, B, C, P].map((e) => [e.x, e.y])));
+      check('auto layout: a group moves whole and lines keep their route and label', Q.x - P.x === 10 && Q.y - P.y === 10 && BC.route === 'elbow' && BC.label === 'x' && BC.startBinding.elementId === id.b, JSON.stringify([Q.x - P.x, Q.y - P.y, BC.route]));
+    }
+    const rev1 = await js(`window.__konaiDebug.state.revision`);
+    await press('[data-auto-layout="TB"]'); await sleep(250);
+    const rev2 = await js(`window.__konaiDebug.state.revision`);
+    check('auto layout: one undo step, and doing it again adds none', rev1 === rev0 + 1 && rev2 === rev1, JSON.stringify([rev0, rev1, rev2]));
+    await key('z', ['control']); await sleep(250);
+    {
+      const [A, B, C] = [await one('a'), await one('b'), await one('c')];
+      check('auto layout: one undo puts everything back', A.x === 600 && A.y === 300 && B.x === 610 && B.y === 310 && C.x === 620 && C.y === 320, JSON.stringify([A, B, C].map((e) => [e.x, e.y])));
+    }
+    await js(`window.__konaiDebug.select(${JSON.stringify([id.a, id.b, id.c, id.p])})`); await sleep(150);
+    await press('[data-auto-layout="LR"]'); await sleep(250);
+    {
+      const [A, B, C, P] = [await one('a'), await one('b'), await one('c'), await one('p')];
+      check('auto layout: → puts them in ranks from left to right', A.x < B.x && B.x < C.x && C.x < P.x && apart(A, B) && apart(B, C) && apart(C, P), JSON.stringify([A, B, C, P].map((e) => [e.x, e.y])));
+    }
+    // A frame drawn round two boxes: its insides are laid out and it is fitted round them (frames read from places).
+    wc.send('menu', 'new'); await sleep(400);
+    const framed = await js(`window.__konaiDebug.applyOps([
+      { op: 'create', ref: 'f', element: { type: 'rectangle', x: 500, y: 200, width: 500, height: 300 } },
+      { op: 'create', ref: 'a', element: { type: 'rectangle', x: 520, y: 380, width: 100, height: 60 } },
+      { op: 'create', ref: 'b', element: { type: 'rectangle', x: 800, y: 230, width: 100, height: 60 } },
+      { op: 'create', ref: 'o', element: { type: 'rectangle', x: 500, y: 600, width: 100, height: 60 } },
+      { op: 'connect', from: 'a', to: 'b' }, { op: 'connect', from: 'b', to: 'o' },
+    ])`);
+    await sleep(300);
+    await js(`window.__konaiDebug.select(${JSON.stringify(['f', 'a', 'b', 'o'].map((k) => framed.refs[k]))})`); await sleep(150);
+    await press('[data-auto-layout="TB"]'); await sleep(250);
+    {
+      const L = await els();
+      const [F, A, B, O] = ['f', 'a', 'b', 'o'].map((k) => L.find((e) => e.id === framed.refs[k]));
+      check('auto layout: a frame is fitted round its insides and stands above what follows', F.x === A.x - 24 && F.width === 100 + 48 && A.y < B.y && F.y + F.height === B.y + 60 + 24 && F.y + F.height < O.y, JSON.stringify([F, A, B, O].map((e) => [e.x, e.y, e.width, e.height])));
+    }
+    await key('Escape');
+  }
+
   // ---- 効果線: the window, placing by click and drag, the background row, undo; moving the windows ----
   {
     stub.msgResponse = 1;

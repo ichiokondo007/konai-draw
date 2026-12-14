@@ -50,7 +50,19 @@ Operations:
 - align: {op:"align", ids, to:"left"|"center"|"right"|"top"|"middle"|"bottom"} lines things up on the box round them all.
   distribute: {op:"distribute", ids, direction:"horizontal"|"vertical"} equal gaps, the ends kept (3+ things).
   space: {op:"space", ids, direction, gap} one after another gap px apart from the first. Groups move whole; lines
-  connected to shapes follow them. Handy after a rough placement: create, then align and space.
+  connected to shapes follow them. Handy after a rough placement: create, then align and space; for boxes and arrows, use layout.
+- layout: {op:"layout", ids, direction?:"TB"|"LR"|"BT"|"RL", nodesep?, ranksep?, x?, y?, edges?:[[from,to],...],
+  frames?, sides?:"flow"|"keep"} places things in ranks from the lines that connect them (edges: relations to use
+  instead). The easy way to draw: create everything at x:0, y:0, connect, then one layout as the last operation of
+  the same list — no coordinates to work out. TB top to bottom (default), LR left to right; nodesep 40, ranksep 60 px.
+  Frames: a frame made with contains earlier in the same list, named in ids with the things inside it, has its
+  insides laid out and is fitted round them. For a frame made in an earlier call, say what it holds:
+  frames:{frameId:[ids]}; or frames:"auto" to read frames from where things stand (only for a drawing already laid
+  out, not for things still at 0,0). A frame named without frames moves as one box, with what lies inside it.
+  Things laid over each other on purpose (an icon on a box) must be one group first: a group is one box.
+  Lines keep their route, label and arrowheads; their sides follow the flow (sides:"keep" leaves sides and "at" as
+  they are, for wiring sketches); a straight line over several ranks is led round the boxes between (an elbow or
+  curve is not: make such a line straight). x, y: the top-left of the whole (where it was when left out).
 
 Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch", strokeStyle?: "solid"|"dashed"|"dotted",
 strokeWidth?, roughness?: 0|1|2, opacity?, preset?, color?}.

@@ -199,7 +199,7 @@ function screenPoints(el: LinearElement): Point[] {
 }
 
 /** The line drawn through these points (where they are drawn), unturned. */
-function throughPoints(el: LinearElement, pts: readonly Point[]): LinearElement {
+export function throughPoints(el: LinearElement, pts: readonly Point[]): LinearElement {
   const [ox, oy] = pts[0];
   const next: LinearElement = { ...el, x: ox, y: oy, angle: 0, points: pts.map(([x, y]): Point => [x - ox, y - oy]) };
   const b = bounds(next);

@@ -65,6 +65,16 @@ async function run(label, cmd, args, { full = true } = {}) {
     const described = await s.call('describe', { file: 'check.konai' });
     const scene = described && !described.isError ? JSON.parse(described.content[0].text) : null;
     check(`${label}: describe reads it back`, !!scene && scene.elements.length === 3 && scene.revision === data?.revision, JSON.stringify(described).slice(0, 300));
+    // Auto layout: everything made at 0, 0, a frame round two of them, then one layout.
+    const box = (ref, label) => ({ op: 'create', ref, element: { type: 'rectangle', x: 0, y: 0, labels: { center: label } } });
+    const laidOut = await s.call('apply_ops', { file: 'layout.konai', ops: [
+      box('web', 'Web'), box('api1', 'API 1'), box('api2', 'API 2'), box('db', 'DB'),
+      { op: 'create', ref: 'app', element: { type: 'rectangle', contains: ['api1', 'api2'], labels: { topLeft: 'APP' } } },
+      { op: 'connect', from: 'web', to: 'api1' }, { op: 'connect', from: 'web', to: 'api2' }, { op: 'connect', from: 'api1', to: 'db' }, { op: 'connect', from: 'web', to: 'db' },
+      { op: 'layout', ids: ['web', 'app', 'api1', 'api2', 'db'] },
+    ] });
+    const laid = laidOut && !laidOut.isError ? JSON.parse(laidOut.content[0].text) : null;
+    check(`${label}: apply_ops with layout places boxes made at 0, 0 with no warnings`, !!laid && laid.warnings.length === 0, JSON.stringify(laidOut).slice(0, 400));
     const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
     check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
     const rendered = await s.call('render', { file: 'check.konai' }, 60000);
