@@ -314,6 +314,9 @@ function addPicture(host: DiagramHost, key: string, icon: string, path: string, 
   if (given.width === undefined && box.width < needW) grow.width = needW;
   if (given.height === undefined && box.height < needH) grow.height = needH;
   if (Object.keys(grow).length) host.run({ op: 'update', id: box.id, set: grow }, path);
+  // A group left with the box alone in it (its picture was deleted by hand) is taken apart first.
+  const alone = box.groupIds?.[0];
+  if (alone !== undefined && host.all().filter((el) => el.groupIds?.includes(alone)).length === 1) host.run({ op: 'ungroup', ids: [alone] }, path);
   const sized = host.keyed(key) ?? box;
   host.run({ op: 'create', element: { type: 'image', icon, x: sized.x + (sized.width - width) / 2, y: sized.y + NODE_ICON_PADDING, width, height } }, `${path}.icon`);
   const picture = host.all().at(-1);

@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { freePlace } from '../src/core/diagram.ts';
 import { applyOps } from '../src/core/ops.ts';
 import type { OpsContext } from '../src/core/ops.ts';
 import { DEFAULT_STYLE } from '../src/core/elements.ts';
@@ -8,8 +9,11 @@ import type { Box, DrawElement, FlowDirection, LinearElement } from '../src/core
 
 /** A library with pictures 100×50 named by their id; `none` is not there. */
 const image: OpsContext['image'] = (icon) => (icon === 'none' ? 'no icon none' : { fileId: `file-${icon}`, entry: { mimeType: 'image/png', dataURL: 'data:image/png;base64,AA==' }, width: 100, height: 50 });
-function ctx(direction: FlowDirection | null = null): OpsContext {
-  let n = 0;
+// One run of ids and seeds for the whole file, so an element made later never gets the id of one made before;
+// `fresh` starts the run again (two lists that must come out the same, id for id).
+let n = 0;
+function ctx(direction: FlowDirection | null = null, fresh = false): OpsContext {
+  if (fresh) n = 0;
   return { measure: (t, size) => t.length * size / 2, now: Date.UTC(2026, 11, 15), style: { ...DEFAULT_STYLE }, font: 'konai-font', rng: () => ((n = (n * 9301 + 49297) % 233280) / 233280), image, direction };
 }
 type Done = Extract<ReturnType<typeof applyOps>, { ok: true }>;
@@ -72,13 +76,13 @@ test('one diagram makes the finished scene with no warnings', () => {
 });
 
 test('the same drawing as the operations written out', () => {
-  const made = service();
+  const made = service(ctx(null, true));
   const byHand = run([], [
     ...NODES.map((key) => ({ op: 'create', element: { type: 'rectangle', x: 0, y: 0, key, labels: { center: key } } })),
     { op: 'create', element: { type: 'rectangle', key: 'app', contains: ['ws1', 'ws2', 'ws3'], labels: { topLeft: 'APP' } } },
     ...EDGES.map(([from, to]) => ({ op: 'connect', from, to, key: `${from}>${to}` })),
     { op: 'layout', ids: [...NODES, 'app'], direction: 'TB', frames: { app: ['ws1', 'ws2', 'ws3'] } },
-  ]);
+  ], ctx(null, true));
   // Ids and seeds are made in the same order by the same generator, so the two are the same element for element.
   assert.deepEqual(made.elements, byHand.elements);
 });
@@ -218,4 +222,225 @@ test('a diagram that cannot be is refused whole, with where and why', () => {
   // Nothing of a refused list is kept: not the text made before the diagram, not half the diagram.
   const r = applyOps([], [{ op: 'diagram', nodes: [{ key: 'a' }, { key: 'b', style: { opacity: 500 } }] }], ctx());
   assert.ok(!r.ok && /nodes\[1\]\.style/.test(r.error));
+});
+
+// ---- A second diagram: what is named is added or changed, the rest stays ----
+
+const diagram = (els: readonly DrawElement[], d: Record<string, unknown>, c: OpsContext = ctx()) => run(els, [{ op: 'diagram', ...d }], c);
+const same = (after: readonly DrawElement[], before: readonly DrawElement[], keys: readonly string[]) => {
+  for (const key of keys) assert.equal(by(after, key), by(before, key), `${key} is the same object`);
+};
+
+test('the same diagram again changes nothing', () => {
+  const made = service();
+  const again = diagram(made.elements, SERVICE);
+  assert.equal(again.elements.length, made.elements.length);
+  again.elements.forEach((el, i) => assert.equal(el, made.elements[i], `${el.key ?? el.id} is the same object`));
+  assert.deepEqual(again.ids, []);
+  // With an icon, a style and a label written again too.
+  const iconed = { nodes: [{ key: 'a', label: 'A', style: { preset: 'card', color: 'green' } }, { key: 'db', label: 'mongo', icon: 'db.png' }], edges: [{ from: 'a', to: 'db', label: 'x', style: { strokeStyle: 'dashed' }, route: 'elbow' }], groups: [{ key: 'g', label: 'G', members: ['db'], style: { strokeColor: 'red' } }] };
+  const first = diagram([], iconed);
+  diagram(first.elements, iconed).elements.forEach((el, i) => assert.equal(el, first.elements[i], `${el.key ?? el.type} is the same object`));
+});
+
+test('a node and a line are added; what was there keeps its id', () => {
+  const made = service();
+  const r = diagram(made.elements, { nodes: [{ key: 'cache', label: 'Redis' }], edges: [{ from: 'lb', to: 'cache' }] });
+  assert.equal(r.elements.filter((el) => el.type === 'rectangle').length, 11);
+  assert.equal(r.elements.filter((el) => el.type === 'arrow').length, 10);
+  for (const key of [...NODES, 'app', 'user>proxy']) assert.equal(by(r.elements, key).id, by(made.elements, key).id, key);
+  apart(r.elements, [...NODES.filter((k) => !k.startsWith('ws')), 'app', 'cache']);
+  const app = box(r.elements, 'app');
+  for (const ws of ['ws1', 'ws2', 'ws3']) assert.ok(holds(app, box(r.elements, ws)), `${ws} is still in the frame`);
+  assert.ok(!holds(app, box(r.elements, 'cache')));
+  assert.deepEqual(r.warnings, []);
+  assert.deepEqual(Object.keys(r.refs).sort(), ['cache', 'lb>cache']);
+  assert.equal(r.ids.length, 2);
+});
+
+test('only what is written changes', () => {
+  const made = service();
+  const touched = run(made.elements, [{ op: 'update', id: 'user', set: { strokeColor: 'red' } }, { op: 'label', id: 'user', slot: 'topRight', text: 'v2' }]);
+  const r = diagram(touched.elements, { nodes: [{ key: 'user', label: 'Visitor' }] });
+  const user = by(r.elements, 'user');
+  assert.ok(user.type === 'rectangle' && user.labels?.center === 'Visitor' && user.labels.topRight === 'v2');
+  assert.equal(user.strokeColor, by(touched.elements, 'user').strokeColor);
+  assert.equal(user.id, by(made.elements, 'user').id);
+  const styled = diagram(r.elements, { nodes: [{ key: 'user', style: { backgroundColor: 'yellow' } }] });
+  const u2 = by(styled.elements, 'user');
+  assert.ok(u2.type === 'rectangle' && u2.labels?.center === 'Visitor' && u2.strokeColor === user.strokeColor && u2.backgroundColor !== user.backgroundColor);
+  // A node named with nothing but its key is left as it is.
+  same(diagram(styled.elements, { nodes: [{ key: 'user' }], layout: 'keep' }).elements, styled.elements, ['user', 'proxy', 'app']);
+});
+
+test('a shape changes kind in place', () => {
+  const made = service();
+  const r = diagram(made.elements, { nodes: [{ key: 'lb', shape: 'diamond' }], layout: 'keep' });
+  const [was, now] = [by(made.elements, 'lb'), by(r.elements, 'lb')];
+  assert.deepEqual({ ...now, type: 'rectangle' }, was);
+  assert.equal(now.type, 'diamond');
+  assert.equal(line(r.elements, 'proxy>lb').endBinding?.elementId, was.id);
+});
+
+test('an icon is given, replaced, and taken away', () => {
+  const made = diagram([], { nodes: [{ key: 'a', label: 'A' }, { key: 'db', label: 'mongo' }], edges: [{ from: 'a', to: 'db' }] });
+  const pics = (els: readonly DrawElement[]) => els.filter((el) => el.type === 'image');
+  const given = diagram(made.elements, { nodes: [{ key: 'db', icon: 'db.png' }] });
+  const db = by(given.elements, 'db');
+  assert.equal(pics(given.elements).length, 1);
+  const pic = pics(given.elements)[0];
+  assert.ok(pic.type === 'image' && pic.fileId === 'file-db.png' && pic.groupIds?.[0] === db.groupIds?.[0] && db.groupIds?.length === 1);
+  assert.ok(db.type === 'rectangle' && db.labels?.bottom === 'mongo' && db.labels.center === undefined, 'the text moved under the picture');
+  assert.equal(db.id, by(made.elements, 'db').id);
+  assert.ok(holds(outerBounds(db), outerBounds(pic)) && pic.x + pic.width / 2 === db.x + db.width / 2);
+  assert.equal(line(given.elements, 'a>db').endBinding?.elementId, db.id);
+  const replaced = diagram(given.elements, { nodes: [{ key: 'db', icon: 'other.png', label: 'Mongo 7' }] });
+  assert.equal(pics(replaced.elements).length, 1);
+  const p2 = pics(replaced.elements)[0], db2 = by(replaced.elements, 'db');
+  assert.ok(p2.type === 'image' && p2.fileId === 'file-other.png' && p2.groupIds?.[0] === db2.groupIds?.[0]);
+  assert.ok(db2.type === 'rectangle' && db2.labels?.bottom === 'Mongo 7' && db2.id === db.id);
+  const none = diagram(replaced.elements, { nodes: [{ key: 'db', icon: null }] });
+  const db3 = by(none.elements, 'db');
+  assert.equal(pics(none.elements).length, 0);
+  assert.ok(db3.type === 'rectangle' && db3.labels?.center === 'Mongo 7' && db3.labels.bottom === undefined && db3.groupIds === undefined);
+  assert.match(refused(made.elements, { nodes: [{ key: 'db', icon: 'none' }] }), /nodes\[0\]\.icon: no icon none/);
+  const round = diagram(made.elements, { nodes: [{ key: 'db', shape: 'ellipse' }], layout: 'keep' });
+  assert.match(refused(round.elements, { nodes: [{ key: 'db', icon: 'db.png' }] }), /a node with an icon is a rectangle/);
+});
+
+test('a picture a person ungrouped or deleted is put back once, never twice', () => {
+  const node = { nodes: [{ key: 'db', label: 'mongo', icon: 'db.png' }, { key: 'a' }] };
+  const made = diagram([], node);
+  const pics = (els: readonly DrawElement[]) => els.filter((el) => el.type === 'image');
+  const group = by(made.elements, 'db').groupIds?.[0];
+  const loose = run(made.elements, [{ op: 'ungroup', ids: [group] }]);
+  const again = diagram(loose.elements, node);
+  assert.equal(pics(again.elements).filter((p) => p.groupIds?.[0] !== undefined && p.groupIds[0] === by(again.elements, 'db').groupIds?.[0]).length, 1, 'one picture grouped with the box');
+  const gone = run(made.elements, [{ op: 'delete', ids: [pics(made.elements)[0].id] }]);
+  const back = diagram(gone.elements, node);
+  assert.equal(pics(back.elements).length, 1);
+  assert.equal(pics(back.elements)[0].groupIds?.[0], by(back.elements, 'db').groupIds?.[0]);
+  const db = by(back.elements, 'db');
+  assert.ok(db.type === 'rectangle' && db.labels?.bottom === 'mongo');
+});
+
+test('a line is connected elsewhere and keeps its id; one cut loose or deleted comes back', () => {
+  const made = service();
+  const r = diagram(made.elements, { edges: [{ from: 'ws1', to: 'minio', key: 'ws1>mongo', label: 'moved' }] });
+  const l = line(r.elements, 'ws1>mongo');
+  assert.equal(l.id, by(made.elements, 'ws1>mongo').id);
+  assert.deepEqual([l.startBinding?.elementId, l.endBinding?.elementId, l.label], [by(r.elements, 'ws1').id, by(r.elements, 'minio').id, 'moved']);
+  // Its box deleted (the end comes loose), then box and edge written again: the same line, connected again.
+  const cut = run(made.elements, [{ op: 'delete', ids: ['mongo'] }]);
+  assert.equal(line(cut.elements, 'ws1>mongo').endBinding, null);
+  const mended = diagram(cut.elements, { nodes: [{ key: 'mongo', label: 'mongo' }], edges: [{ from: 'ws1', to: 'mongo' }] });
+  assert.equal(line(mended.elements, 'ws1>mongo').id, by(made.elements, 'ws1>mongo').id);
+  assert.equal(line(mended.elements, 'ws1>mongo').endBinding?.elementId, by(mended.elements, 'mongo').id);
+  assert.deepEqual(mended.warnings, []);
+  // The line itself deleted: the same edge makes a new one.
+  const lost = run(made.elements, [{ op: 'delete', ids: ['ws1>mongo'] }]);
+  const remade = diagram(lost.elements, { edges: [{ from: 'ws1', to: 'mongo' }] });
+  assert.notEqual(line(remade.elements, 'ws1>mongo').id, by(made.elements, 'ws1>mongo').id);
+  assert.equal(remade.elements.filter((el) => el.type === 'arrow').length, 9);
+  // A line's look is changed in what is written; an arrow stays an arrow.
+  const dashed = diagram(made.elements, { edges: [{ from: 'user', to: 'proxy', style: { strokeStyle: 'dashed' }, route: 'curve' }], layout: 'keep' });
+  assert.deepEqual([line(dashed.elements, 'user>proxy').strokeStyle, line(dashed.elements, 'user>proxy').route], ['dashed', 'curve']);
+  assert.match(refused(made.elements, { edges: [{ from: 'user', to: 'proxy', kind: 'line' }] }), /edges\[0\]\.kind/);
+});
+
+test("a group's members are what is written; an unnamed group's are read from where they stand", () => {
+  const made = service();
+  const two = diagram(made.elements, { groups: [{ key: 'app', label: 'App servers', members: ['ws1', 'ws2'] }] });
+  const app = by(two.elements, 'app');
+  assert.ok(holds(outerBounds(app), box(two.elements, 'ws1')) && holds(outerBounds(app), box(two.elements, 'ws2')) && !overlap(outerBounds(app), box(two.elements, 'ws3')));
+  assert.ok(app.type === 'rectangle' && app.labels?.topLeft === 'App servers' && app.id === by(made.elements, 'app').id);
+  assert.deepEqual(two.warnings, []);
+  // A box a person dragged out of the frame stays out while the frame is not named, and comes back when it is.
+  const dragged = run(made.elements, [{ op: 'move', ids: ['ws2'], dx: 0, dy: 600 }]);
+  const out = diagram(dragged.elements, { nodes: [{ key: 'cache' }] });
+  assert.ok(!overlap(box(out.elements, 'app'), box(out.elements, 'ws2')) && holds(box(out.elements, 'app'), box(out.elements, 'ws1')));
+  const back = diagram(out.elements, { groups: [{ key: 'app', members: ['ws1', 'ws2', 'ws3'] }] });
+  for (const ws of ['ws1', 'ws2', 'ws3']) assert.ok(holds(box(back.elements, 'app'), box(back.elements, ws)), ws);
+  // A new frame round boxes that are there; a frame inside one that is there.
+  const framed = diagram(made.elements, { groups: [{ key: 'stores', label: 'DB', members: ['mongo', 'minio', 'mysql'] }, { key: 'all', members: ['app', 'stores'] }] });
+  for (const k of ['mongo', 'minio', 'mysql']) assert.ok(holds(box(framed.elements, 'stores'), box(framed.elements, k)));
+  assert.ok(holds(box(framed.elements, 'all'), box(framed.elements, 'app')) && holds(box(framed.elements, 'all'), box(framed.elements, 'stores')));
+  for (const ws of ['ws1', 'ws2', 'ws3']) assert.ok(holds(box(framed.elements, 'app'), box(framed.elements, ws)), `${ws}: the frame not named keeps what stands in it`);
+});
+
+test('things without a key, and keyed things not named, stay', () => {
+  const made = service();
+  const noted = run(made.elements, [{ op: 'create', ref: 'n', element: { type: 'note', x: 900, y: 40, text: 'by hand' } }, { op: 'create', ref: 'free', element: { type: 'rectangle', x: 1200, y: 40 } }]);
+  const r = diagram(noted.elements, { nodes: [{ key: 'cache' }], edges: [{ from: 'lb', to: 'cache' }], layout: 'LR' });
+  for (const ref of ['n', 'free']) {
+    const [was, now] = [noted.elements.find((el) => el.id === noted.refs[ref]), r.elements.find((el) => el.id === noted.refs[ref])];
+    assert.equal(now, was, `${ref} did not move`);
+  }
+  for (const key of [...NODES, 'app', ...EDGES.map(([a, b]) => `${a}>${b}`)]) assert.ok(by(r.elements, key));
+  assert.ok(by(r.elements, 'user').x < by(r.elements, 'proxy').x, 'laid out again, left to right');
+});
+
+test('a key of the wrong kind, or of something that is no box, is refused', () => {
+  const made = run(service().elements, [{ op: 'create', element: { type: 'table', x: 0, y: 1500, rows: [['a']], key: 't' } }, { op: 'create', element: { type: 'text', x: 0, y: 1700, text: 'words', key: 'words' } }]);
+  assert.match(refused(made.elements, { nodes: [{ key: 'user>proxy' }] }), /key must be/);
+  assert.match(refused(made.elements, { edges: [{ from: 'user', to: 'proxy', key: 'lb' }] }), /edges\[0\]: key lb names a rectangle, not a line/);
+  assert.match(refused(made.elements, { nodes: [{ key: 't', label: 'T' }] }), /nodes\[0\]: t is a table/);
+  assert.match(refused(made.elements, { groups: [{ key: 't', members: ['user'] }] }), /groups\[0\]: key t names a table that cannot be a frame/);
+  // A keyed table is a box of the diagram: lines to it, its place laid out, its style set.
+  const r = diagram(made.elements, { nodes: [{ key: 't', style: { strokeColor: 'red' } }], edges: [{ from: 'mysql', to: 't' }] });
+  assert.ok(by(r.elements, 't').y > by(r.elements, 'mysql').y && line(r.elements, 'mysql>t').endBinding?.elementId === by(r.elements, 't').id);
+  assert.deepEqual(r.warnings, []);
+});
+
+// ---- layout: 'keep' ----
+
+test('keep: what is there does not move; a new box goes under the box it is joined to, clear of the others', () => {
+  const made = service();
+  const r = diagram(made.elements, { nodes: [{ key: 'cache', label: 'Redis' }], edges: [{ from: 'lb', to: 'cache' }], layout: 'keep' });
+  made.elements.forEach((el) => assert.equal(r.elements.find((e) => e.id === el.id), el, `${el.key} is the same object`));
+  assert.equal(r.direction, undefined);
+  const [lb, cache] = [box(r.elements, 'lb'), box(r.elements, 'cache')];
+  assert.equal(cache.y, lb.y + lb.height + 60);
+  apart(r.elements, [...NODES.filter((k) => !k.startsWith('ws')), 'app', 'cache']);
+  assert.ok(cache.x >= box(r.elements, 'app').x + box(r.elements, 'app').width, 'moved right past the frame under the load balancer');
+  assert.equal(line(r.elements, 'lb>cache').endBinding?.elementId, by(r.elements, 'cache').id);
+  assert.equal(line(r.elements, 'lb>cache').startBinding?.side, undefined);
+});
+
+test('keep: boxes joined to nothing go under everything, beside each other; an icon node moves whole', () => {
+  const made = service();
+  const r = diagram(made.elements, { nodes: [{ key: 'n1' }, { key: 'n2', label: 'pic', icon: 'p.png' }], layout: 'keep' });
+  const bottom = Math.max(...made.elements.map((el) => outerBounds(el).y + outerBounds(el).height));
+  assert.equal(box(r.elements, 'n1').y, bottom + 60);
+  assert.equal(box(r.elements, 'n2').y, bottom + 60);
+  apart(r.elements, ['n1', 'n2']);
+  const pic = r.elements.find((el) => el.type === 'image');
+  assert.ok(pic && holds(box(r.elements, 'n2'), outerBounds(pic)));
+  // On an empty drawing: one beside another from 0, 0.
+  const empty = diagram([], { nodes: [{ key: 'a' }, { key: 'b' }, { key: 'c' }], edges: [{ from: 'a', to: 'b' }], layout: 'keep' });
+  apart(empty.elements, ['a', 'b', 'c']);
+  assert.deepEqual([by(empty.elements, 'a').x, by(empty.elements, 'a').y], [0, 0]);
+  // The saved direction is neither used nor changed.
+  assert.equal(diagram([], { nodes: [{ key: 'a' }, { key: 'b' }], layout: 'keep' }, ctx('LR')).direction, undefined);
+});
+
+test('keep: a frame grows round a new member, and a new frame goes round boxes where they stand', () => {
+  const made = service();
+  const r = diagram(made.elements, { nodes: [{ key: 'ws4', label: 'ws 4' }], groups: [{ key: 'app', members: ['ws1', 'ws2', 'ws3', 'ws4'] }], edges: [{ from: 'lb', to: 'ws4' }], layout: 'keep' });
+  same(r.elements, made.elements, ['ws1', 'ws2', 'ws3', 'lb', 'mongo']);
+  const [app, ws4] = [box(r.elements, 'app'), box(r.elements, 'ws4')];
+  assert.ok(holds({ x: app.x + 24, y: app.y + 24, width: app.width - 48, height: app.height - 48 }, ws4));
+  for (const ws of ['ws1', 'ws2', 'ws3']) assert.ok(holds(app, box(r.elements, ws)));
+  const framed = diagram(made.elements, { groups: [{ key: 'stores', label: 'DB', members: ['mongo', 'minio', 'mysql'] }], layout: 'keep' });
+  same(framed.elements, made.elements, [...NODES, 'app']);
+  for (const k of ['mongo', 'minio', 'mysql']) assert.ok(holds(box(framed.elements, 'stores'), box(framed.elements, k)));
+});
+
+test('freePlace: under a box, under everything, moved right past what is in the way', () => {
+  const size = { width: 100, height: 50 };
+  const b = (x: number, y: number, w = 100, h = 50) => ({ x, y, width: w, height: h });
+  assert.deepEqual(freePlace(size, b(10, 20), b(0, 0, 500, 500), [], 60, 40), [10, 130]);
+  assert.deepEqual(freePlace(size, null, b(0, 0, 500, 300), [], 60, 40), [0, 360]);
+  assert.deepEqual(freePlace(size, null, null, [], 60, 40), [0, 0]);
+  assert.deepEqual(freePlace(size, b(0, 0), null, [b(0, 110), b(140, 100)], 60, 40), [280, 110]);
 });
