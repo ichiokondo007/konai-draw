@@ -30,7 +30,8 @@
       "groupIds": [
         "group-inner",
         "group-outer"
-      ]
+      ],
+      "key": "sample-key"
     },
     {
       "id": "diamond-1",
@@ -1026,7 +1027,8 @@
     "viewBackgroundColor": "#fdf6e3",
     "zoom": 1.5,
     "scrollX": -40,
-    "scrollY": 25
+    "scrollY": 25,
+    "diagramDirection": "LR"
   },
   "files": {
     "fixture-png-1x1": {
