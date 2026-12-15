@@ -52,6 +52,7 @@ import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type { IdTag } from '../core/idTags.ts';
+import type { ShapeName } from '../core/shapes.ts';
 import type {
   AppState, BlockArrowElement, Box, DrawElement, TableCell, TableElement, EffectKind, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View, FlowDirection,
 } from '../core/types.ts';
@@ -288,6 +289,8 @@ export interface Editor {
   ungroupSelected(): void;
   /** How many things the 配置 section would lay out (the chosen units, lines that follow shapes left out). */
   layoutCount(): number;
+  /** The box shape of what is chosen, for the 形 row: a name, 'mixed' when they differ, null when it does not apply (see shapePicker.ts). */
+  shapeChoice(): ShapeName | 'mixed' | null;
   setTool(tool: Tool): void;
   /** Turn the tool lock on or off and save it. */
   toggleToolLock(): void;
@@ -773,6 +776,7 @@ export function createEditor(): Editor {
     selectAll: notInstalled('selectAll'),
     groupSelected: notInstalled('groupSelected'),
     layoutCount: notInstalled('layoutCount'),
+    shapeChoice: notInstalled('shapeChoice'),
     ungroupSelected: notInstalled('ungroupSelected'),
     reorder: notInstalled('reorder'),
     copyStyle: notInstalled('copyStyle'),

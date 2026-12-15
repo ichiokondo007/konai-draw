@@ -15,7 +15,7 @@ import { createBrace } from '../../src/core/brace.ts';
 import { createEffect } from '../../src/core/effects.ts';
 import { createTable, updateCells } from '../../src/core/table.ts';
 import { createHighlight } from '../../src/core/highlight.ts';
-import type { AppState, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import type { AppState, BoxShape, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -28,9 +28,9 @@ export const SAMPLE_FILES: Files = { [FILE_ID]: { mimeType: 'image/png', dataURL
 
 /**
  * Every field of an element type, optional ones included, except `groupIds` and `key`: most elements are in no
- * group and have no key, and a file leaves the fields out then. They are filled on some elements (see the entries).
+ * group, have no key and are no special shape, and a file leaves the fields out then. They are filled on some elements (see the entries).
  */
-type Full<T> = Required<Omit<T, 'groupIds' | 'key'>> & Pick<T & { groupIds?: string[]; key?: string }, 'groupIds' | 'key'>;
+type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape }, 'groupIds' | 'key' | 'shape'>;
 
 /**
  * One element of each kind with every field filled, optional ones included. Each entry is typed as
@@ -168,6 +168,8 @@ export function fullElements(): FullElements {
       id: 'rotated-1', seed: 112, width: 90, height: 50, angle: 0.5,
       fills: [{ id: 'fill-4', color: '#b2f2bb', rings: [[[0, 0], [0.5, 0], [0.5, 1], [0, 1]]] }],
       ...SHAPE_LABELS,
+      // Drawn as another shape (after its labels, as a file has it).
+      shape: 'hexagon',
     },
     // Placed about where updateBoundArrows puts it (the editor recomputes bound ends on opening anyway).
     connector: {

@@ -1,9 +1,10 @@
 // Text inside a shape (at nine positions: the middle, the sides, the corners) and a line's label: where it goes
 // and how it is laid out. Pure, no DOM: measuring is passed in. Drawing is in render.ts, editing in text.ts.
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
-import { LINE_HEIGHT } from './elements.ts';
+import { LINE_HEIGHT, bounds } from './elements.ts';
 import type { MeasureFn } from './elements.ts';
-import { centerOf, normalizeAngle, rotatePoint } from './rotate.ts';
+import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
+import { boxShapeOf, shapeTextBox } from './shapes.ts';
 import { wrapText } from './wrap.ts';
 import type { BlockArrowElement, Box, DrawElement, FreeshapeElement, ImageElement, LabelPos, LinearElement, Point, ShapeElement } from './types.ts';
 
@@ -212,13 +213,39 @@ export function labelBoxes(el: DrawElement, measure: MeasureFn): Box[] {
   for (const pos of LABEL_POSITIONS) {
     const text = el.labels[pos];
     if (!text) continue;
-    const b = layoutBox(shapeLabelLayout(box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure));
+    const shape = boxShapeOf(el);
+    const b = layoutBox(shapeLabelLayout(shape && pos === 'center' ? shapeTextBox(shape, box) : box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure));
     if (!angle) { out.push(b); continue; }
     const corners: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]].map((p): Point => rotatePoint([p[0], p[1]], c, angle));
     const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
     out.push({ x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) });
   }
   return out;
+}
+
+/**
+ * The box a label of `el` at `pos` is laid out in: its own box, but for the middle text of a rectangle drawn as
+ * another shape, which goes where that shape has room for it (see shapeTextBox).
+ */
+export function labelArea(el: DrawElement, pos: LabelPos): Box {
+  const shape = boxShapeOf(el);
+  return shape && pos === 'center' ? shapeTextBox(shape, bounds(el)) : bounds(el);
+}
+
+/**
+ * Whether the element's labels are held by it (2 px of slack): each by its box as drawn, and the middle text of
+ * a rectangle drawn as another shape also by that shape's room for text.
+ */
+export function labelsFit(el: DrawElement, measure: MeasureFn): boolean {
+  if (!canHoldLabels(el) || !el.labels) return true;
+  const grown = (b: Box): Box => ({ x: b.x - 2, y: b.y - 2, width: b.width + 4, height: b.height + 4 });
+  const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
+  const outer = grown(outerBounds(el));
+  if (labelBoxes(el, measure).some((l) => !holds(outer, l))) return false;
+  const shape = boxShapeOf(el), text = el.labels.center;
+  if (!shape || !text) return true;
+  const area = shapeTextBox(shape, bounds(el));
+  return holds(grown(area), layoutBox(shapeLabelLayout(area, 'center', text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure)));
 }
 
 /** A freeshape's unturned box (its points' extent). */

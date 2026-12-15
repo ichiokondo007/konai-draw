@@ -742,10 +742,101 @@ test('shape: a rectangle becomes a diamond and keeps its id, place, size, style,
   const same = ok(applyOps(made.elements, [{ op: 'update', id: 'a', set: { shape: 'rectangle' } }], ctx()));
   assert.ok(same.ok && same.elements[0] === before, 'the shape it has is no change');
   for (const [op, why] of [
-    [{ op: 'update', id: 'a', set: { shape: 'star' } }, /shape must be rectangle, ellipse or diamond/],
-    [{ op: 'update', id: 'a>b', set: { shape: 'diamond' } }, /only a rectangle, an ellipse or a diamond can change its shape/],
+    [{ op: 'update', id: 'a', set: { shape: 'star' } }, /shape must be one of rectangle, ellipse, diamond, cylinder/],
+    [{ op: 'update', id: 'a>b', set: { shape: 'diamond' } }, /only a box shape can change its shape/],
   ] as const) {
     const bad = applyOps(made.elements, [op], ctx());
     assert.ok(!bad.ok && why.test(bad.error), bad.ok ? 'ok' : bad.error);
+  }
+});
+
+// ---- the added box shapes (core/shapes.ts) ----
+
+const EIGHT = ['cylinder', 'cloud', 'person', 'document', 'hexagon', 'parallelogram', 'trapezoid', 'pill'] as const;
+
+test('shapes: create makes each by its name, sized for its label; describe names it', () => {
+  const r = ok(applyOps([], EIGHT.map((type, i) => ({ op: 'create', ref: type, element: { type, x: i * 300, y: 0, labels: { center: `the ${type} one` } } })), ctx()));
+  if (!r.ok) return;
+  assert.deepEqual(r.warnings, []);
+  r.elements.forEach((el, i) => {
+    assert.ok(el.type === 'rectangle' && el.shape === EIGHT[i] && el.labels?.center === `the ${EIGHT[i]} one`, EIGHT[i]);
+  });
+  assert.deepEqual(describeScene(r.elements, 0).elements.map((e) => e.type), [...EIGHT]);
+  // Without a label, the catalogue's size; given a size, that size.
+  const bare = ok(applyOps([], [{ op: 'create', element: { type: 'cylinder', x: 0, y: 0 } }, { op: 'create', element: { type: 'pill', x: 0, y: 200, width: 300, height: 90 } }], ctx()));
+  assert.ok(bare.ok && bare.elements[0].width === 140 && bare.elements[0].height === 100 && bare.elements[1].width === 300 && bare.elements[1].height === 90);
+  // A long label makes the shape bigger than its usual size, until it is held.
+  const long = ok(applyOps([], [{ op: 'create', element: { type: 'cloud', x: 0, y: 0, labels: { center: 'an outside service with a long name' } } }], ctx()));
+  assert.ok(long.ok && long.elements[0].width > 180 && long.warnings.length === 0);
+  // A plain rectangle and the older shapes are described as before.
+  const old = ok(applyOps([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0 } }, { op: 'create', element: { type: 'ellipse', x: 300, y: 0 } }], ctx()));
+  assert.ok(old.ok && !('shape' in old.elements[0]));
+  assert.deepEqual(old.ok && describeScene(old.elements, 0).elements.map((e) => e.type), ['rectangle', 'ellipse']);
+});
+
+test('shapes: update changes any of the eleven into any other, and nothing else', () => {
+  const made = ok(applyOps([], [
+    { op: 'create', element: { type: 'rectangle', x: 10, y: 20, width: 200, height: 120, key: 'a', labels: { center: 'A', topLeft: 't' }, style: { strokeColor: 'red', backgroundColor: 'yellow' } } },
+    { op: 'create', element: { type: 'rectangle', x: 500, y: 20, key: 'b' } }, { op: 'connect', from: 'a', to: 'b', key: 'a>b' },
+  ], ctx()));
+  if (!made.ok) return;
+  const before = made.elements[0];
+  let els = made.elements;
+  const names = ['cylinder', 'ellipse', 'cloud', 'diamond', 'pill', 'person', 'hexagon', 'document', 'parallelogram', 'trapezoid', 'rectangle'];
+  for (const shape of names) {
+    const r = ok(applyOps(els, [{ op: 'update', id: 'a', set: { shape } }], ctx()));
+    if (!r.ok) return;
+    els = r.elements;
+    const a = els[0];
+    assert.equal(describeScene(els, 0).elements[0].type, shape);
+    const { type: _t, shape: _s, ...rest } = a as typeof a & { shape?: string };
+    const { type: _t0, ...rest0 } = before;
+    assert.deepEqual(rest, rest0, `${shape}: only the shape changed`);
+    assert.equal(a.type, shape === 'ellipse' || shape === 'diamond' ? shape : 'rectangle');
+    const line = els[2];
+    assert.ok(line.type === 'arrow' && line.startBinding?.elementId === before.id, `${shape}: still connected`);
+  }
+  assert.deepEqual(els[0], before, 'back to the rectangle it was');
+  const same = ok(applyOps(els, [{ op: 'update', id: 'a', set: { shape: 'rectangle' } }], ctx()));
+  assert.ok(same.ok && same.elements[0] === els[0], 'the shape it has is no change');
+  const cyl = ok(applyOps(els, [{ op: 'update', id: 'a', set: { shape: 'cylinder' } }], ctx()));
+  const again = cyl.ok ? ok(applyOps(cyl.elements, [{ op: 'update', id: 'a', set: { shape: 'cylinder' } }], ctx())) : cyl;
+  assert.ok(cyl.ok && again.ok && again.elements[0] === cyl.elements[0]);
+});
+
+test('shapes: a line ends on a shape’s outline; a label too big for its shape is warned of; a shape is no frame', () => {
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 'hex', element: { type: 'hexagon', x: 0, y: 0, width: 200, height: 100 } },
+    { op: 'create', ref: 'box', element: { type: 'rectangle', x: 0, y: 300 } },
+    { op: 'connect', ref: 'l', from: 'box', to: 'hex', toSide: 'left' },
+  ], ctx()));
+  if (!r.ok) return;
+  const line = r.elements[2];
+  assert.ok(line.type === 'arrow');
+  const end = [line.x + line.points[line.points.length - 1][0], line.y + line.points[line.points.length - 1][1]];
+  assert.deepEqual(end.map(Math.round), [-4, 50], 'on the hexagon’s left point, 4 px out');
+  const tight = ok(applyOps([], [{ op: 'create', element: { type: 'cloud', x: 0, y: 0, width: 120, height: 70, labels: { center: 'far too many words for a small cloud to hold' } } }], ctx()));
+  assert.ok(tight.ok && tight.warnings.some((w) => w.startsWith('label too big for its shape')));
+  // Only a rectangle or an ellipse is put round others; a layout reading frames from places does not take a cloud for one.
+  const frame = applyOps(r.elements, [{ op: 'create', element: { type: 'cloud', contains: [r.refs.hex] } }], ctx());
+  assert.ok(!frame.ok && /only a rectangle or an ellipse can be a frame/.test(frame.error));
+  const big = ok(applyOps([], [
+    { op: 'create', ref: 'c', element: { type: 'cloud', x: 0, y: 0, width: 600, height: 400 } }, { op: 'create', ref: 'in1', element: { type: 'rectangle', x: 150, y: 150, width: 100, height: 60 } },
+    { op: 'create', ref: 'in2', element: { type: 'rectangle', x: 300, y: 150, width: 100, height: 60 } },
+    { op: 'layout', ids: ['c', 'in1', 'in2'], frames: 'auto' },
+  ], ctx()));
+  assert.ok(big.ok && big.elements[0].width === 600 && big.elements[0].height === 400, 'the cloud is a box among the others, not fitted round them');
+});
+
+test('shapes: what cannot be is refused', () => {
+  const made = ok(applyOps([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, key: 'a' } }, { op: 'create', element: { type: 'text', x: 0, y: 200, text: 't', key: 't' } }], ctx()));
+  if (!made.ok) return;
+  for (const [op, why] of [
+    [{ op: 'create', element: { type: 'star', x: 0, y: 0 } }, /type star cannot be made here/],
+    [{ op: 'update', id: 'a', set: { shape: 'star' } }, /shape must be one of rectangle, ellipse, diamond, cylinder/],
+    [{ op: 'update', id: 't', set: { shape: 'cloud' } }, /only a box shape can change its shape/],
+  ] as const) {
+    const r = applyOps(made.elements, [op], ctx());
+    assert.ok(!r.ok && why.test(r.error), r.ok ? 'ok' : r.error);
   }
 });

@@ -3799,6 +3799,79 @@ module.exports = async (ctx) => {
     await key('Escape');
   }
 
+  // ---- box shapes: drawn as themselves, and the 形 row of the style panel changes a box's shape ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400);
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    const EIGHT = ['cylinder', 'cloud', 'person', 'document', 'hexagon', 'parallelogram', 'trapezoid', 'pill'];
+    const made = await js(`window.__konaiDebug.applyOps([
+      { op: 'create', ref: 'r', element: { type: 'rectangle', x: 300, y: 120, width: 160, height: 80, labels: { center: 'box' }, key: 'r' } },
+      { op: 'create', ref: 'e', element: { type: 'ellipse', x: 500, y: 120, width: 120, height: 80, key: 'e' } },
+      { op: 'create', ref: 't', element: { type: 'text', x: 700, y: 120, text: 'words', key: 't' } },
+      ...${JSON.stringify(EIGHT)}.map((type, i) => ({ op: 'create', ref: type, element: { type, x: 300 + (i % 4) * 200, y: 260 + Math.floor(i / 4) * 160, width: 160, height: 110, key: type, style: { backgroundColor: 'yellow', fillStyle: 'solid' } } })),
+      { op: 'connect', from: 'r', to: 'cloud', key: 'line' },
+    ])`);
+    await sleep(400);
+    const keyed = async (k) => (await els()).find((e) => e.key === k);
+    const rowShown = () => js(`(() => { const sec = document.querySelector('#style-panel [data-section="shape"]'); return !!sec && !sec.hidden && !document.getElementById('style-panel').hidden; })()`);
+    const pick = async (keys) => { await js(`window.__konaiDebug.select(${JSON.stringify(await Promise.all(keys.map(async (k) => (await keyed(k)).id)))})`); await sleep(200); };
+    const pressedShapes = () => js(`[...document.querySelectorAll('#shape-row [data-shape-name]')].filter((b) => b.getAttribute('aria-pressed') === 'true').map((b) => b.dataset.shapeName)`);
+    check('shapes: the operations make all eight, each a rectangle carrying its shape', made.ok && (await Promise.all(EIGHT.map(async (k) => (await keyed(k)).type === 'rectangle' && (await keyed(k)).shape === k))).every(Boolean), JSON.stringify(made).slice(0, 200));
+    // The row: for box shapes only; its buttons come from the catalogue.
+    await pick(['r']);
+    const forRect = await rowShown();
+    const names = await js(`[...document.querySelectorAll('#shape-row [data-shape-name]')].map((b) => b.dataset.shapeName)`);
+    const labelled = await js(`[...document.querySelectorAll('#shape-row [data-shape-name]')].every((b) => b.getAttribute('aria-label') && b.querySelector('svg path'))`);
+    check('shapes: the 形 row shows for a rectangle with the eleven shapes of the catalogue, each with its name and picture', forRect && names.join() === 'rectangle,ellipse,diamond,cylinder,cloud,person,document,hexagon,parallelogram,trapezoid,pill' && labelled && (await pressedShapes()).join() === 'rectangle', JSON.stringify([forRect, names, await pressedShapes()]));
+    await pick(['e']); const forEllipse = (await rowShown()) && (await pressedShapes()).join() === 'ellipse';
+    await pick(['cylinder']); const forCylinder = (await rowShown()) && (await pressedShapes()).join() === 'cylinder';
+    await pick(['t']); const forText = await rowShown();
+    await pick(['r', 'line']); const withLine = await rowShown();
+    await pick(['r', 'e']); const mixed = (await rowShown()) && (await pressedShapes()).length === 0;
+    check('shapes: the row is for box shapes only, and marks the shape chosen (none when they differ)', forEllipse && forCylinder && !forText && !withLine && mixed, JSON.stringify([forEllipse, forCylinder, forText, withLine, mixed]));
+    // Picking one changes the chosen box in place, as one undo step.
+    await pick(['r']);
+    const before = await keyed('r');
+    const rev0 = await js(`window.__konaiDebug.state.revision`);
+    await js(`document.querySelector('#shape-row [data-shape-name="cylinder"]').click()`); await sleep(250);
+    const after = await keyed('r');
+    const rev1 = await js(`window.__konaiDebug.state.revision`);
+    check('shapes: picking 円柱 makes the rectangle a cylinder in place and marks it', after.id === before.id && after.type === 'rectangle' && after.shape === 'cylinder' && after.x === before.x && after.width === before.width && after.labels.center === 'box' && rev1 === rev0 + 1 && (await pressedShapes()).join() === 'cylinder', JSON.stringify([after.shape, rev0, rev1, await pressedShapes()]));
+    await js(`document.querySelector('#shape-row [data-shape-name="cylinder"]').click()`); await sleep(250);
+    const rev2 = await js(`window.__konaiDebug.state.revision`);
+    await key('z', ['control']); await sleep(250);
+    const undone = await keyed('r');
+    check('shapes: the same shape again adds no undo step, and one undo brings the rectangle back', rev2 === rev1 && undone.type === 'rectangle' && undone.shape === undefined, JSON.stringify([rev1, rev2, undone.shape]));
+    // Two boxes at once, to a shape that is an element type of its own; undo once.
+    await pick(['r', 'e']);
+    await js(`document.querySelector('#shape-row [data-shape-name="diamond"]').click()`); await sleep(250);
+    const both = [(await keyed('r')).type, (await keyed('e')).type];
+    await key('z', ['control']); await sleep(250);
+    check('shapes: several boxes change together and come back with one undo', both.join() === 'diamond,diamond' && (await keyed('r')).type === 'rectangle' && (await keyed('e')).type === 'ellipse', JSON.stringify(both));
+    // Drawn as themselves: ink inside each box, and a hexagon's corner left as the background.
+    await js(`window.__konaiDebug.select([])`); await sleep(300);
+    const shot = (await wc.capturePage()).toBitmap();
+    const size = (await wc.capturePage()).getSize();
+    const zoomF = await js(`window.devicePixelRatio`);
+    const rect0 = await js(`(() => { const r = document.getElementById('canvas').getBoundingClientRect(); return [r.left, r.top]; })()`);
+    const pixel = (sx, sy) => { const px = Math.round((rect0[0] + sx) * zoomF), py = Math.round((rect0[1] + sy) * zoomF); const i = (py * size.width + px) * 4; return [shot[i + 2], shot[i + 1], shot[i]]; };
+    const yellow = ([r, g, b]) => r > 200 && g > 180 && b < 215 && r - b > 40;
+    const white = ([r, g, b]) => r > 240 && g > 240 && b > 240;
+    const filledMiddle = await Promise.all(EIGHT.filter((k) => k !== 'person').map(async (k) => { const e = await keyed(k); return yellow(pixel(e.x + e.width / 2, e.y + e.height * 0.6)); }));
+    const hex = await keyed('hexagon'), pill = await keyed('pill'), para = await keyed('parallelogram');
+    check('shapes: each is filled inside its outline; a hexagon, a pill and a parallelogram leave their box corners empty', filledMiddle.every(Boolean) && white(pixel(hex.x + 3, hex.y + 3)) && white(pixel(pill.x + 3, pill.y + 3)) && white(pixel(para.x + 3, para.y + 3)), JSON.stringify(filledMiddle));
+    // A line to the cloud ends near its outline, short of its box.
+    const line = await keyed('line'), cloud = await keyed('cloud');
+    const end = [line.x + line.points[line.points.length - 1][0], line.y + line.points[line.points.length - 1][1]];
+    check('shapes: a line to a cloud stops at the cloud, inside its box', end[0] > cloud.x && end[0] < cloud.x + cloud.width && end[1] > cloud.y + 2 && end[1] < cloud.y + cloud.height, JSON.stringify(end));
+    // Saved and read again: the shapes are kept, the file's version is 2.
+    const saved = JSON.parse(await js(`window.__konaiDebug.sceneText()`));
+    check('shapes: kept in the saved drawing', saved.version === 2 && EIGHT.every((k) => saved.elements.some((e) => e.key === k && e.type === 'rectangle' && e.shape === k)));
+    if (process.env.KONAI_SHAPES_SHOT) { await pick(['hexagon']); require('node:fs').writeFileSync(process.env.KONAI_SHAPES_SHOT, (await wc.capturePage()).toPNG()); }
+    await key('Escape');
+  }
+
   // ---- 効果線: the window, placing by click and drag, the background row, undo; moving the windows ----
   {
     stub.msgResponse = 1;

@@ -87,6 +87,15 @@ async function run(label, cmd, args, { full = true } = {}) {
     const keyedScene = keyed && !keyed.isError ? JSON.parse(keyed.content[0].text) : null;
     const xOf = (key) => keyedScene?.elements.find((e) => e.key === key)?.x;
     check(`${label}: a second diagram adds by key, in the saved direction; describe shows the keys`, !more?.isError && !!keyedScene && keyedScene.elements.length === 11 && keyedScene.elements.filter((e) => e.key).length === 11 && xOf('web') < xOf('api1') && xOf('api1') < xOf('cache'), JSON.stringify(more).slice(0, 300));
+    // Box shapes: a diagram that says roles by shape; describe names each box by its shape.
+    const shaped = await s.call('apply_ops', { file: 'shapes.konai', ops: [{ op: 'diagram', layout: 'LR',
+      nodes: [{ key: 'user', label: 'User', shape: 'person' }, { key: 'net', label: 'Internet', shape: 'cloud' }, { key: 'api', label: 'API' }, { key: 'db', label: 'orders', shape: 'cylinder' },
+        { key: 'start', label: 'Start', shape: 'pill' }, { key: 'in', label: 'Read', shape: 'parallelogram' }, { key: 'prep', label: 'Prepare', shape: 'hexagon' }, { key: 'hand', label: 'By hand', shape: 'trapezoid' }, { key: 'doc', label: 'Invoice', shape: 'document' }],
+      edges: [{ from: 'user', to: 'net' }, { from: 'net', to: 'api' }, { from: 'api', to: 'db' }, { from: 'start', to: 'in' }, { from: 'in', to: 'prep' }, { from: 'prep', to: 'hand' }, { from: 'hand', to: 'doc' }] }] });
+    const shapedData = shaped && !shaped.isError ? JSON.parse(shaped.content[0].text) : null;
+    const shapedScene = await s.call('describe', { file: 'shapes.konai' });
+    const kinds = shapedScene && !shapedScene.isError ? JSON.parse(shapedScene.content[0].text).elements.filter((e) => e.key && !e.key.includes('>')).map((e) => e.type).sort().join() : '';
+    check(`${label}: a diagram with the eight added shapes has no warnings, and describe names them`, !!shapedData && shapedData.warnings.length === 0 && kinds === 'cloud,cylinder,document,hexagon,parallelogram,person,pill,rectangle,trapezoid', `${kinds} ${JSON.stringify(shaped).slice(0, 300)}`);
     const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
     check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
     const rendered = await s.call('render', { file: 'check.konai' }, 60000);

@@ -4,7 +4,7 @@ import { cssFont, DEFAULT_FONT } from '../core/fonts.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
 import type { LinearElement, NoteElement, TextElement } from '../core/types.ts';
-import { DEFAULT_LABEL_SIZE, LABEL_POSITIONS, labelColor, lineLabelLayout, shapeLabelLayout } from '../core/labels.ts';
+import { DEFAULT_LABEL_SIZE, LABEL_POSITIONS, labelArea, labelColor, lineLabelLayout, shapeLabelLayout } from '../core/labels.ts';
 import type { LabelLayout, LabeledElement } from '../core/labels.ts';
 import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from '../core/wrap.ts';
 import { cache, roundedRectPath } from './shared.ts';
@@ -123,7 +123,8 @@ export function drawShapeLabels(ctx: CanvasRenderingContext2D, el: LabeledElemen
   for (const pos of LABEL_POSITIONS) {
     const text = labels[pos];
     if (!text) continue;
-    fillLabel(ctx, shapeLabelLayout(box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure), color);
+    // The middle text of a rectangle drawn as another shape goes where that shape has room (labelArea).
+    fillLabel(ctx, shapeLabelLayout(pos === 'center' ? labelArea(el, pos) : box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure), color);
   }
   ctx.restore();
 }

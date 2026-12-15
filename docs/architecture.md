@@ -140,6 +140,8 @@ flowchart LR
 | コア | `src/core/autoLayout.ts` | `out/app.js`・`out/mcp.cjs` に含む | 自動レイアウト（Dagre を使う唯一のファイル）。箱の木（囲み枠は内側から）を作る `layoutTree`、段に並べて線の辺・よけ道を決める `autoLayout`、囲み枠の余白（`FRAME_PADDING`・`titleRoom`）。DOM・乱数なし。5.19 参照 |
 | コア | `src/core/diagram.ts` | `out/app.js`・`out/mcp.cjs` に含む | `diagram` 操作（箱・線・囲み枠を `key` で宣言する）。内容を検査し、今の図と比べて、ふつうの操作（`create`・`update`・`label`・`connect`・`reconnect`・`group`・`layout` など）を窓口に 1 つずつ渡す。`keep` の置き場所（`freePlace`）。DOM なし。5.20 参照 |
 | コア | `src/core/idTags.ts` | `out/app.js`・`out/mcp.cjs` に含む | 名札（MCP の `render` の `showIds`）。要素ごとの名札の文字（`tagTexts`：`key`、無ければ重複しない長さの ID の先頭）、出力画像のピクセルでの置き場所（`placeTags`）、対応表（`tagTable`）。描くのは `src/render.ts` の `drawIdTags`。DOM なし |
+| コア | `src/core/shapes.ts` | `out/app.js`・`out/mcp.cjs` に含む | 箱の形の定義（1 か所）。一覧（`SHAPE_CATALOG`：名前・日本語の表示名・図での意味・既定の大きさ）、形ごとの描く道筋（`shapeParts`）・輪郭の多角形（`shapeOutline`）・文字の範囲（`shapeTextBox`）、エージェント向けの説明文（`SHAPE_HELP`）。描画・線のつなぎ先・当たり判定・ラベル・スタイルパネルの「形」の行・MCP の説明がここを読む。DOM なし。5.21 参照 |
+| UI | `src/editor/shapePicker.ts` | `out/app.js` に含む | スタイルパネルの「形」の行。ボタンとアイコンを `SHAPE_CATALOG`・`shapeParts` から作り、押すと選択中の箱に `update`（`set.shape`）を 1 回で当てる |
 | UI | `src/editor/layoutTools.ts` | `out/app.js` に含む | スタイルパネルの「配置」（整列 6・均等 2・間隔の向きと値と適用、自動 2）。操作の窓口の `align` / `distribute` / `space` / `layout` を通す |
 | コア | `src/core/groups.ts` | `out/app.js` に含む | グループ（要素の `groupIds`、内側 → 外側）。中に入っているグループから選ぶ単位を決める規則、範囲選択の広げ方、グループ化・解除、複製・貼り付けでの ID の付け替え。DOM なし。5.15 参照 |
 | コア | `src/core/ops.ts` | `out/app.js` に含む | 操作の窓口（`applyOps`：作る・変える・動かす・消す・複製・つなぐ・文字・重なり順をまとめて検査して当てる。1つでもだめなら何も変えない）と、図の要約（`describeScene`）。DOM なし。5.13 参照 |
@@ -514,7 +516,7 @@ sequenceDiagram
 
 図を言葉で変える入口。今は削除・複製・重なり順のコマンドが使い、次の MCP サーバー・アプリ内の AI もここを通す。
 
-- `core/ops.ts` の `applyOps(elements, ops, ctx)` は、操作の並び（最大 500）を前から順に検査して当て、新しい要素の配列を返す。操作は `create`（四角・ひし形・楕円・ブロック矢印・括弧・文字・付箋・線・矢印）、`update`（位置・角度・大きさ・文字の大きさ・スタイル）、`move`、`delete`、`duplicate`、`connect`（2つの図形を中心どうしの線・矢印でつなぐ）、`label`（図形の 9 か所・線のラベル）、`reorder`（`front`・`back`・`forward`・`backward`）。後から足したもの：`reconnect`、`group`・`ungroup`（5.15）、`align`・`distribute`・`space`（5.16）、表（5.18）、`layout`（5.19）、`diagram`（5.20）。名前は `ref` → ID → `key`（5.20）の順に探す。
+- `core/ops.ts` の `applyOps(elements, ops, ctx)` は、操作の並び（最大 500）を前から順に検査して当て、新しい要素の配列を返す。操作は `create`（四角・ひし形・楕円・ブロック矢印・括弧・文字・付箋・線・矢印）、`update`（位置・角度・大きさ・文字の大きさ・スタイル）、`move`、`delete`、`duplicate`、`connect`（2つの図形を中心どうしの線・矢印でつなぐ）、`label`（図形の 9 か所・線のラベル）、`reorder`（`front`・`back`・`forward`・`backward`）。後から足したもの：`reconnect`、`group`・`ungroup`（5.15）、`align`・`distribute`・`space`（5.16）、表（5.18）、`layout`（5.19）、`diagram`（5.20）。箱の形（5.21）は `create` の `type`・`update` の `set.shape` に書ける。名前は `ref` → ID → `key`（5.20）の順に探す。
 - 1つでもだめなら何も変えず、`{ ok: false, error, index }`（何番目の操作が、なぜだめか）を返す。数・色（`#rrggbb` か `transparent`）・文字の長さ（2000 字まで）・ID を確かめ、最後に `parse(serialize(…))` で読み直して、変えた要素が保存形式で同じに戻ることを確かめる。
 - 同じ呼び出しの中では、`create`・`connect` に付けた `ref` の名前で、前に作った要素を後の操作から指せる（`refs` で ID を返す）。`ref` には、使った名前・今ある要素の ID は付けられない。
 - 1つの操作が名指せる要素、1回で作れる要素はそれぞれ 10000 まで。変えた要素が描ける範囲（±100000）の外に出るなら断る。
@@ -621,6 +623,21 @@ sequenceDiagram
 - **並べ直し**：`layout` が `keep` でなければ、`key` の付いた箱（線をつなげる要素）を全部 `layout` 操作で並べる。枠の中身（`frames`）は、この呼び出しに書いた枠は書いた `members`、書かなかった枠は、その中に立っている前からある key 付きの箱（位置から読む）。
 - **向きの保存**：`diagram` が並べた向きは `appState.diagramDirection` に保存する。窓口は要素だけを扱うので、`OpsContext.direction` で受け取り、`OpsResult.direction` で返す。MCP サーバー（`tools.ts`）はファイルの `appState` に、アプリは `state.diagramDirection`（`sceneText`・自動保存で書き、開いたときに読む）に入れる。向きを省いた `diagram` は保存した向き（無ければ `TB`）で並べる。`layout` 操作とパネルの「自動」は保存した向きを使わない・変えない。アプリの undo は要素だけを戻すので、保存した向きは戻らない。
 - **`keep`**：今ある要素を動かさない。新しい箱は、つながる相手（前からある箱）の下、無ければ全体の下に置き、重なる間は右へずらす（`freePlace`）。新しい中身を入れた枠は広げる（縮めない）。
+
+### 5.21 箱の形
+
+設計：`docs/superpowers/specs/2026-12-15-more-shapes-design.md`。LLM が役割を形で伝えられるように、四角・楕円・ひし形に 8 つ足した（`cylinder`・`cloud`・`person`・`document`・`hexagon`・`parallelogram`・`trapezoid`・`pill`）。
+
+- **データ**：足した 8 つは、四角（`type: 'rectangle'`）の任意の項目 `shape`。ファイルの版は 2 のまま。知らない値・四角以外の `shape` は読むときに捨てる。この項目を知らない古いアプリでは四角として見える（位置・ラベル・線・`key` はそのまま）。楕円・ひし形は今までどおり別の種類。
+- **定義は `core/shapes.ts` だけ**：形を足す・直すのはこのファイルだけで済む。一覧 `SHAPE_CATALOG`（表示の順）、`shapeParts(形, 箱)`（描く道筋。SVG のパス）、`shapeOutline`（輪郭の多角形。中心が内側にあり、中心からの半直線と 1 回だけ交わる）、`shapeTextBox`（中央のラベルの範囲）。
+- **描画**（`render.ts`）：`shapeParts` を rough.js の `path` で描く。線・塗り・粗さ・透明度は四角と同じ。閉じない部分（円柱のふたの手前の線）は塗らない。
+- **線のつなぎ先**（`bindings.ts`）：`shape` のある四角は、輪郭の多角形で計算する。自動の端は中心からの半直線と輪郭の交点（`rayReach`）、辺を指定した端はその位置を通る線が輪郭を出る所（`outlineAcross`）。回転は今までどおり自身の向きに戻して計算する。
+- **当たり判定**（`hit.ts`）：塗りがあれば輪郭の内側、無ければ輪郭の近く。**ラベル**（`labels.ts`）：中央のラベルだけ `shapeTextBox` に置く（`labelArea`）。端・角のラベルは箱のまま。収まるかどうかは `labelsFit`（注意「label too big」が使う）。
+- **四角のまま動く所**：選択・リサイズ・回転・グループ・塗りつぶし・コピー・自動レイアウト（箱の大きさ）は何も変えていない。
+- **枠にしない**：`shape` のある四角は囲み枠にならない（`contains`、`layoutTree`、`diagram` の `groups` と位置から読む枠）。`diagram` のアイコンは形の無い四角だけ。
+- **窓口**：形の名前を種類として見せる。`create` の `type`（大きさを省くと一覧の大きさから、ラベルが収まるまで広げる）、`update` の `set.shape`（11 個の間。ID・位置・大きさ・ラベル・線はそのまま）、`diagram` の `shape`、`describe` の `type`。
+- **画面**：スタイルパネルの「形」の行（`shapePicker.ts`）。選択が箱の形だけのときに出て、今の形が押された状態になる。ボタン・表示名・アイコンは一覧から作るので、`index.html` には空の行しか無い（画面を作り直すときは、この行を置き換えるだけでよい）。ツールバーには足していない。
+- **MCP の説明**：形の一覧と意味は `SHAPE_HELP`（一覧から作った文）を差し込む。
 
 ## 6. セキュリティ
 

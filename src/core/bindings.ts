@@ -4,6 +4,7 @@ import { bounds } from './elements.ts';
 import { distToPolyline } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { routePoints, wayOf } from './route.ts';
+import { boxShapeOf, shapeOutline } from './shapes.ts';
 import type { RouteEnd } from './route.ts';
 import type { BlockArrowElement, Binding, Box, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, TableElement, ShapeElement, Side } from './types.ts';
 
@@ -39,12 +40,42 @@ function unturn(el: DrawElement, p: Point): Point {
   return angle ? rotatePoint(p, centerOf(el), -angle) : p;
 }
 
+/** A rectangle drawn as another shape (see shapes.ts): its outline in its own (unturned) frame; null for anything else. */
+function outlineOf(el: BindableElement): Point[] | null {
+  const shape = boxShapeOf(el);
+  return shape ? shapeOutline(shape, bounds(el)) : null;
+}
+
+/**
+ * How many times (dx, dy) it is from `c` to the outline along that way: the nearest crossing of the ray with
+ * the polygon. 0 when there is none (no direction).
+ */
+function rayReach(outline: readonly Point[], c: Point, dx: number, dy: number): number {
+  let best = 0;
+  for (let i = 0; i < outline.length; i++) {
+    const p = outline[i], q = outline[(i + 1) % outline.length];
+    const ex = q[0] - p[0], ey = q[1] - p[1];
+    const cross = dx * ey - dy * ex;
+    if (Math.abs(cross) < 1e-12) continue;
+    // c + s (dx, dy) = p + u (q - p)
+    const s = ((p[0] - c[0]) * ey - (p[1] - c[1]) * ex) / cross, u = ((p[0] - c[0]) * dy - (p[1] - c[1]) * dx) / cross;
+    if (s > 0 && u >= -1e-9 && u <= 1 + 1e-9 && (best === 0 || s < best)) best = s;
+  }
+  return best;
+}
+
 /**
  * How far out (dx, dy) from the centre is, in the shape's own frame: below 1 inside, 1 on the outline.
  * Each outline is a scaled unit shape, so the outline along the ray through (dx, dy) is at (dx, dy) / gauge.
  */
 function gauge(el: BindableElement, dx: number, dy: number): number {
   const b = bounds(el);
+  const outline = outlineOf(el);
+  if (outline) {
+    // The share of the way from the centre along (dx, dy) at which the outline is met: 1 over it.
+    const reach = rayReach(outline, [b.x + b.width / 2, b.y + b.height / 2], dx, dy);
+    return reach > 0 ? 1 / reach : 0;
+  }
   const u = Math.abs(dx) / (b.width / 2 || TINY), v = Math.abs(dy) / (b.height / 2 || TINY);
   if (el.type === 'diamond') return u + v;
   if (el.type === 'ellipse') return Math.hypot(u, v);
@@ -65,6 +96,8 @@ function isNear(el: BindableElement, point: Point, tolerance: number): boolean {
     if (Math.min(b.width, b.height) <= SMALL_TARGET) return true;
     return insideDistance(el, b, x, y, dx, dy, g) <= tolerance;
   }
+  const outline = outlineOf(el);
+  if (outline) return distToPolyline(x, y, outline, true) <= tolerance;
   if (el.type === 'diamond') {
     const pts: Point[] = [[cx, b.y], [b.x + b.width, cy], [cx, b.y + b.height], [b.x, cy]];
     return distToPolyline(x, y, pts, true) <= tolerance;
@@ -76,6 +109,8 @@ function isNear(el: BindableElement, point: Point, tolerance: number): boolean {
 
 /** How far a point inside the shape is from its outline. */
 function insideDistance(el: BindableElement, b: Box, x: number, y: number, dx: number, dy: number, g: number): number {
+  const outline = outlineOf(el);
+  if (outline) return distToPolyline(x, y, outline, true);
   if (el.type === 'diamond') {
     const cx = b.x + b.width / 2, cy = b.y + b.height / 2;
     const pts: Point[] = [[cx, b.y], [b.x + b.width, cy], [cx, b.y + b.height], [b.x, cy]];
@@ -140,12 +175,41 @@ export function sidePoint(target: BindableElement, side: Side, at: number, gap: 
   const sign = side === 'top' || side === 'left' ? -1 : 1;
   // How far out from the middle the outline is, across the side, at this place along it (t from −1 to 1).
   const t = 2 * at - 1;
+  const outline = outlineOf(target);
+  if (outline) {
+    // A shape with an outline of its own: where the line across the side at this place leaves the outline.
+    const along = upright ? cx + t * rx : cy + t * ry;
+    const far = outlineAcross(outline, upright, along, sign);
+    if (far !== null) {
+      const q: Point = upright ? [along, far + sign * gap] : [far + sign * gap, along];
+      const turn = normalizeAngle(target.angle);
+      return turn ? rotatePoint(q, [cx, cy], turn) : q;
+    }
+  }
   const reach = target.type === 'ellipse' ? Math.sqrt(Math.max(0, 1 - t * t)) : target.type === 'diamond' ? 1 - Math.abs(t) : 1;
   const p: Point = upright
     ? [cx + t * rx, cy + sign * (ry * reach + gap)]
     : [cx + sign * (rx * reach + gap), cy + t * ry];
   const angle = normalizeAngle(target.angle);
   return angle ? rotatePoint(p, [cx, cy], angle) : p;
+}
+
+/**
+ * The outermost place (toward `sign`: -1 up or left, 1 down or right) where an upright line at x = `along` (or,
+ * not `upright`, a level line at y = `along`) crosses the outline; null when it misses it.
+ */
+function outlineAcross(outline: readonly Point[], upright: boolean, along: number, sign: number): number | null {
+  let best: number | null = null;
+  for (let i = 0; i < outline.length; i++) {
+    const p = outline[i], q = outline[(i + 1) % outline.length];
+    const [a0, a1] = upright ? [p[0], q[0]] : [p[1], q[1]];
+    const [b0, b1] = upright ? [p[1], q[1]] : [p[0], q[0]];
+    if ((along < Math.min(a0, a1) - 1e-9) || (along > Math.max(a0, a1) + 1e-9)) continue;
+    // An edge running along the line: both its ends are crossings.
+    const hits = Math.abs(a1 - a0) < 1e-12 ? [b0, b1] : [b0 + ((along - a0) / (a1 - a0)) * (b1 - b0)];
+    for (const h of hits) if (best === null || (h - best) * sign > 0) best = h;
+  }
+  return best;
 }
 
 const ENDS: readonly End[] = ['start', 'end'];

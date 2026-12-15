@@ -487,7 +487,8 @@
         "bottomLeft": "GND"
       },
       "labelSize": 20,
-      "labelFont": "konai-font"
+      "labelFont": "konai-font",
+      "shape": "hexagon"
     },
     {
       "id": "connector-1",

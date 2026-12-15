@@ -1,4 +1,5 @@
 // What is drawn over the drawing: the selection's frame and handles, and the shape a line end would connect to.
+import { shapeOutline } from '../core/shapes.ts';
 import { bounds } from '../core/elements.ts';
 import { handlePositions, ROTATION_GAP } from '../core/hit.ts';
 import { centerOf, frameBox, normalizeAngle, rotatePoint } from '../core/rotate.ts';
@@ -53,6 +54,10 @@ export function drawBindTarget(ctx: CanvasRenderingContext2D, view: View, el: Dr
   ctx.beginPath();
   if (el.type === 'ellipse') {
     ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, 2 * Math.PI);
+  } else if (el.type === 'rectangle' && el.shape) {
+    // A rectangle drawn as another shape: its own outline.
+    shapeOutline(el.shape, { x, y, width: w, height: h }).forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+    ctx.closePath();
   } else if (el.type === 'diamond') {
     ctx.moveTo(cx, y);
     ctx.lineTo(x + w, cy);

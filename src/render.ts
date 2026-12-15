@@ -1,5 +1,6 @@
 // Canvas rendering with rough.js. Needs a 2D context; no application state.
 import { TAG_FONT_SIZE, TAG_HEIGHT, TAG_PADDING } from './core/idTags.ts';
+import { shapeParts } from './core/shapes.ts';
 import type { IdTag } from './core/idTags.ts';
 import { freeshapePath } from './core/freeshapeForm.ts';
 import { centerOf, normalizeAngle } from './core/rotate.ts';
@@ -107,6 +108,8 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | 
   const { x, y, width: w, height: h } = el;
   switch (el.type) {
     case 'rectangle':
+      // Drawn as another shape (see core/shapes.ts): its parts as paths; a part that closes nothing takes no background.
+      if (el.shape) return shapeParts(el.shape, { x, y, width: w, height: h }).map((part) => g.path(part.d, part.fill ? o : { ...o, fill: undefined }));
       return [el.rounded ? g.path(roundedRectPath(x, y, w, h), o) : g.rectangle(x, y, w, h, o)];
     case 'diamond':
       return [g.polygon([[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]], o)];
