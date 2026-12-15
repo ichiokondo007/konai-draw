@@ -1,7 +1,7 @@
 // Typing texts and notes: the text box over the canvas, and loading fonts / re-measuring text boxes and notes.
 import { LINE_HEIGHT, bounds, createElement, measureText, refitTexts } from '../core/elements.ts';
 import { DEFAULT_FONT, cssFont } from '../core/fonts.ts';
-import { DEFAULT_LABEL_SIZE, canHoldLabels, labelColor, labelOf, lineLabelLayout, shapeLabelLayout, withLabel } from '../core/labels.ts';
+import { DEFAULT_LABEL_SIZE, canHoldLabels, labelArea, labelColor, labelOf, lineLabelLayout, shapeLabelLayout, withLabel } from '../core/labels.ts';
 import type { LabelSlot } from '../core/labels.ts';
 import { centerOf, keepTurnedCorner, normalizeAngle } from '../core/rotate.ts';
 import { returnsToSelection } from '../core/tools.ts';
@@ -192,7 +192,7 @@ export function installText(editor: Editor): void {
     const text = textArea.value || ' ';
     const layout = slot === 'line'
       ? (el.type === 'line' || el.type === 'arrow' ? lineLabelLayout({ ...el, label: text }, editor.measure) : null)
-      : canHoldLabels(el) ? shapeLabelLayout(bounds(el), slot, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, editor.measure) : null;
+      : canHoldLabels(el) ? shapeLabelLayout(labelArea(el, slot), slot, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, editor.measure) : null;
     if (!layout) return;
     const left = layout.align === 'left' ? layout.x : layout.align === 'right' ? layout.x - layout.width : layout.x - layout.width / 2;
     const r = canvas.getBoundingClientRect();

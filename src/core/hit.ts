@@ -1,4 +1,5 @@
 // Hit testing, move and resize. Pure functions, no DOM.
+import { shapeOutline } from './shapes.ts';
 import { bounds, hasPoints } from './elements.ts';
 import { rotatePoint, centerOf, outerBounds, normalizeAngle, framePadding, frameBox } from './rotate.ts';
 import { blockArrowPoints } from './blockArrow.ts';
@@ -109,6 +110,11 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6, 
       return distToPolyline(x, y, pts, false) <= tolerance + el.strokeWidth / 2;
     }
     case 'rectangle': {
+      // Drawn as another shape (see shapes.ts): inside its outline when filled, else near it.
+      if (el.shape) {
+        const outline = shapeOutline(el.shape, b);
+        return (isFilled(el) && insidePolygon(x, y, outline)) || distToPolyline(x, y, outline, true) <= tolerance;
+      }
       const inside = x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height;
       if (isFilled(el) && inside) return true;
       const pts: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];
