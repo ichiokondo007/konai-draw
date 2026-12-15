@@ -6,7 +6,9 @@ import { arrowheadCorners } from '../core/arrowheads.ts';
 import { isLinear } from '../core/bindings.ts';
 import { labelBoxes } from '../core/labels.ts';
 import { withBlursOver } from '../core/blur.ts';
-import { drawElement } from '../render.ts';
+import { TAG_MARGIN, placeTags, tagSize, tagTexts, taggedElements } from '../core/idTags.ts';
+import type { IdTag } from '../core/idTags.ts';
+import { drawElement, drawIdTags, measureIdTag } from '../render.ts';
 import { context2d } from './editor.ts';
 import type { Editor, SceneData } from './editor.ts';
 import type { Box, DrawElement } from '../core/types.ts';
@@ -16,6 +18,9 @@ const SELECTION_FILE_NAME = '選択範囲.png';
 
 export function installFiles(editor: Editor): void {
   const { state, history, images, api } = editor;
+
+  /** The id tags of the last render that asked for them (see renderDrawing): for the tests. */
+  let lastIdTags: IdTag[] = [];
 
   function loadScene(result: SceneData, filePath: string | null) {
     editor.action = null;
@@ -100,23 +105,32 @@ export function installFiles(editor: Editor): void {
    * 10px padding, at twice the size (less when that would pass 8000px), on the canvas background.
    * Null when there is nothing.
    */
-  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements), maxSide = 8000): Promise<string | null> {
+  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements), maxSide = 8000, ids: { margin: number; region: Box | null } | null = null): Promise<string | null> {
     if (!box || !elements.length) return null;
     const width = box.width + EXPORT_PADDING * 2, height = box.height + EXPORT_PADDING * 2;
     // Keep the bitmap within what a canvas can hold (or the size asked for).
     const scale = Math.min(2, Math.min(8000, maxSide) / Math.max(width, height));
     const out = document.createElement('canvas');
-    out.width = Math.max(1, Math.ceil(width * scale));
-    out.height = Math.max(1, Math.ceil(height * scale));
+    // Id tags (for an agent's render) get room round the picture, in its own pixels, so none is cut at an edge.
+    const margin = ids?.margin ?? 0;
+    out.width = Math.max(1, Math.ceil(width * scale)) + 2 * margin;
+    out.height = Math.max(1, Math.ceil(height * scale)) + 2 * margin;
     const octx = context2d(out);
     const orc = rough.canvas(out);
     octx.fillStyle = state.background;
     octx.fillRect(0, 0, out.width, out.height);
-    octx.setTransform(scale, 0, 0, scale, (EXPORT_PADDING - box.x) * scale, (EXPORT_PADDING - box.y) * scale);
+    octx.setTransform(scale, 0, 0, scale, (EXPORT_PADDING - box.x) * scale + margin, (EXPORT_PADDING - box.y) * scale + margin);
     // Pictures of a file that was just opened may still be loading.
     await editor.loadTextFonts(elements);
     await images.whenLoaded(elements.filter((el) => el.type === 'image').map((el) => el.fileId));
     for (const el of elements) drawElement(octx, orc, el, images, false, false, state.background);
+    if (ids) {
+      // Over the finished picture, in its pixels: a tag at every element (of the region, when there is one).
+      const tagged = taggedElements(elements, ids.region);
+      lastIdTags = placeTags(tagged, tagTexts(elements), { origin: [box.x - EXPORT_PADDING - margin / scale, box.y - EXPORT_PADDING - margin / scale], scale, width: out.width, height: out.height },
+        (t) => measureIdTag(octx, t, tagSize(scale)), elements.flatMap((el) => labelBoxes(el, editor.measure)), tagSize(scale));
+      drawIdTags(octx, lastIdTags);
+    }
     return out.toDataURL('image/png');
   }
 
@@ -168,14 +182,17 @@ export function installFiles(editor: Editor): void {
   editor.openFile = openFile;
   editor.saveFile = saveFile;
   editor.exportPng = exportPng;
-  editor.renderDrawing = async (text, region, maxSide) => {
+  editor.renderDrawing = async (text, region, maxSide, showIds = false) => {
     const r = parse(text);
     if (!r.ok) return null;
     loadScene(r, null);
     // Boxes of texts written elsewhere (estimated widths) are measured again in their fonts first, as on opening.
     await editor.refitText(state.elements);
-    return renderPng(state.elements, region ?? exportBounds(state.elements), maxSide);
+    lastIdTags = [];
+    // With ids, a whole drawing's picture gets a margin for the tags; a region keeps exactly its size.
+    return renderPng(state.elements, region ?? exportBounds(state.elements), maxSide, showIds ? { margin: region ? 0 : TAG_MARGIN, region } : null);
   };
+  editor.idTags = () => lastIdTags;
   editor.copySelectionPng = copySelectionPng;
   editor.saveSelectionPng = saveSelectionPng;
 }

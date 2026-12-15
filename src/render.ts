@@ -1,4 +1,6 @@
 // Canvas rendering with rough.js. Needs a 2D context; no application state.
+import { TAG_FONT_SIZE, TAG_HEIGHT, TAG_PADDING } from './core/idTags.ts';
+import type { IdTag } from './core/idTags.ts';
 import { freeshapePath } from './core/freeshapeForm.ts';
 import { centerOf, normalizeAngle } from './core/rotate.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
@@ -452,4 +454,60 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
     ctx.strokeRect(x, y, b.width * scale, b.height * scale);
     ctx.restore();
   }
+}
+
+/** The font of id tags: the system's monospace (plain and narrow; not one of the drawing's hand-written fonts). */
+const idTagFont = (size: number): string => `${TAG_FONT_SIZE * size}px ui-monospace, "DejaVu Sans Mono", Menlo, Consolas, monospace`;
+
+/** A tag text's width in pixels, in the tags' font at `size` times its usual size. */
+export function measureIdTag(ctx: CanvasRenderingContext2D, text: string, size = 1): number {
+  ctx.save();
+  ctx.font = idTagFont(size);
+  const width = ctx.measureText(text).width;
+  ctx.restore();
+  return Math.ceil(width);
+}
+
+/**
+ * Id tags drawn over a finished picture, in its pixels (see core/idTags.ts): for each, a dot on its element, a
+ * thin line from there to the tag when they stand apart, and the tag — white text on a dark ground with a white
+ * edge. Plain on purpose: it must be told from the drawing and read when small.
+ */
+export function drawIdTags(ctx: CanvasRenderingContext2D, tags: readonly IdTag[]): void {
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+  for (const t of tags) {
+    // The tag's nearest point to where it belongs.
+    const nx = Math.max(t.x, Math.min(t.at[0], t.x + t.width)), ny = Math.max(t.y, Math.min(t.at[1], t.y + t.height));
+    if (Math.hypot(nx - t.at[0], ny - t.at[1]) > 1) {
+      ctx.strokeStyle = '#1e1e1e';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(t.at[0], t.at[1]);
+      ctx.lineTo(nx, ny);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#1e1e1e';
+    ctx.beginPath();
+    ctx.arc(t.at[0], t.at[1], 2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.textBaseline = 'middle';
+  ctx.textAlign = 'left';
+  for (const t of tags) {
+    ctx.beginPath();
+    ctx.roundRect(t.x, t.y, t.width, t.height, 3);
+    ctx.fillStyle = 'rgba(30, 30, 30, 0.85)';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    // The tag's height says how big it is (see tagSize in core/idTags.ts).
+    ctx.font = idTagFont(t.height / TAG_HEIGHT);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(t.text, t.x + (TAG_PADDING * t.height) / TAG_HEIGHT, t.y + t.height / 2 + 0.5);
+  }
+  ctx.restore();
 }

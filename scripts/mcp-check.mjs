@@ -94,6 +94,15 @@ async function run(label, cmd, args, { full = true } = {}) {
     const png = img ? Buffer.from(img.data, 'base64') : null;
     check(`${label}: render returns a PNG`, !!png && png.length > 1000 && png.subarray(1, 4).toString() === 'PNG', JSON.stringify(rendered).slice(0, 300));
     if (png && process.env.KONAI_SHOT) writeFileSync(process.env.KONAI_SHOT, png);
+    // With showIds: the picture with a tag at every element, and the table of what to write for each tag.
+    const plainParts = rendered?.content?.length;
+    const tagged = await s.call('render', { file: 'diagram.konai', showIds: true }, 60000);
+    const taggedImg = tagged?.content?.find((c) => c.type === 'image');
+    const table = tagged?.content?.find((c) => c.type === 'text')?.text ?? '';
+    const rows = table.split('\n').filter((r) => r.includes('\t')).map((r) => r.split('\t'));
+    const taggedPng = taggedImg ? Buffer.from(taggedImg.data, 'base64') : null;
+    check(`${label}: render with showIds returns the picture and the table of tags`, plainParts === 1 && !!taggedPng && taggedPng.subarray(1, 4).toString() === 'PNG' && rows[0]?.join() === 'tag,use,type,text,group' && rows.length === 12 && rows.some((r) => r[0] === 'cache' && r[1] === 'cache') && rows.some((r) => r[0] === 'api1>cache'), JSON.stringify(tagged).slice(0, 300));
+    if (taggedPng && process.env.KONAI_IDS_SHOT) writeFileSync(process.env.KONAI_IDS_SHOT, taggedPng);
   } finally {
     s.close();
     rmSync(work, { recursive: true, force: true });

@@ -187,7 +187,9 @@ interface KonaiDebug {
   applyOps: (ops: unknown, opts?: { expectedRevision?: number }) => unknown;
   describeScene: () => unknown;
   /** Open a drawing's text and draw it to a PNG data URL (konai-draw --konai-render). */
-  renderDrawing: (text: string, region: Box | null, maxSide: number) => Promise<string | null>;
+  renderDrawing: (text: string, region: Box | null, maxSide: number, showIds?: boolean) => Promise<string | null>;
+  /** The id tags the last renderDrawing with showIds drew, in that picture's pixels. */
+  idTags: () => unknown;
 }
 
 declare global {
@@ -231,5 +233,6 @@ window.__konaiDebug = {
   forgetBlurScratch,
   applyOps: (ops, opts) => editor.applyOps(ops, opts),
   describeScene: () => describeScene(state.elements, state.revision),
-  renderDrawing: (text, region, maxSide) => editor.renderDrawing(text, region, maxSide),
+  renderDrawing: (text, region, maxSide, showIds) => editor.renderDrawing(text, region, maxSide, showIds),
+  idTags: () => editor.idTags(),
 };

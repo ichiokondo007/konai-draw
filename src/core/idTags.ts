@@ -21,6 +21,12 @@ const MIN_ID_START = 4;
 /** How far a line's tag stands off its line, in pixels. */
 const LINE_GAP = 3;
 
+/**
+ * How much bigger than TAG_FONT_SIZE the tags of a picture drawn at `scale` are: a small drawing is drawn up to
+ * twice its size, and tags of 12 px would look tiny beside its doubled text, so there they are a quarter bigger.
+ */
+export const tagSize = (scale: number): number => (scale >= 1.5 ? 1.25 : 1);
+
 /** One tag as drawn: its element, text, box in the picture's pixels, and the point on its element it belongs to. */
 export interface IdTag {
   id: string;
@@ -100,7 +106,7 @@ function along(points: readonly Point[], share: number): { point: Point; level: 
 /**
  * Where the tags go, in the picture's pixels. `origin` is the scene point at the picture's pixel (0, 0), `scale`
  * the pixels per scene unit, `width` and `height` the picture's size; `measure` gives a tag text's width in
- * pixels; `avoid` are boxes in the scene a tag should not lie on (labels).
+ * pixels (at `size` times TAG_FONT_SIZE); `avoid` are boxes in the scene a tag should not lie on (labels).
  *
  * A box's tag goes above its top-left corner, else above its top-right, under its bottom-left, under its
  * bottom-right, or inside its top-left; a line's beside the middle of its path (above a level stretch, right of
@@ -112,7 +118,7 @@ function along(points: readonly Point[], share: number): { point: Point; level: 
 export function placeTags(
   elements: readonly DrawElement[], texts: ReadonlyMap<string, string>,
   view: { origin: Point; scale: number; width: number; height: number },
-  measure: (text: string) => number, avoid: readonly Box[],
+  measure: (text: string) => number, avoid: readonly Box[], size = 1,
 ): IdTag[] {
   const px = ([x, y]: Point): Point => [(x - view.origin[0]) * view.scale, (y - view.origin[1]) * view.scale];
   const pxBox = (b: Box): Box => ({ x: (b.x - view.origin[0]) * view.scale, y: (b.y - view.origin[1]) * view.scale, width: b.width * view.scale, height: b.height * view.scale });
@@ -123,7 +129,7 @@ export function placeTags(
     const text = texts.get(el.id);
     const own = boxes.get(el.id);
     if (text === undefined || !own) continue;
-    const width = measure(text) + 2 * TAG_PADDING, height = TAG_HEIGHT;
+    const width = measure(text) + 2 * TAG_PADDING * size, height = TAG_HEIGHT * size;
     const places: { x: number; y: number; at: Point }[] = [];
     if (isLinear(el)) {
       const path = drawnPoints(el).map(px);

@@ -239,3 +239,32 @@ test("a diagram's icon is read from the library", sandbox(async (dir, userData) 
   const bad = await tools.applyOps('d.konai', [{ op: 'diagram', nodes: [{ key: 'x', icon: 'nope.png' }] }]);
   assert.ok(!bad.ok && /nodes\[0\]\.icon/.test(bad.error));
 }));
+
+test('render with ids: the command says so only when asked', async () => {
+  const { renderCommand } = await import('../src/mcp/render.ts');
+  const env = { inElectron: true, execPath: '/opt/konai-draw/konai-draw', electronPath: null, appDir: '' };
+  assert.ok(!renderCommand(env, '/w/a.konai', '/t/a.png', null, 1600, '/t/p').args.includes('--konai-ids'));
+  assert.ok(!renderCommand(env, '/w/a.konai', '/t/a.png', null, 1600, '/t/p', false).args.includes('--konai-ids'));
+  assert.ok(renderCommand(env, '/w/a.konai', '/t/a.png', null, 1600, '/t/p', true).args.includes('--konai-ids'));
+});
+
+test('render with ids: the table says what to write for each tag', sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  const made = data(await tools.applyOps('d.konai', [DIAGRAM, { op: 'create', ref: 't', element: { type: 'text', x: 2000, y: 0, text: 'far away' } }]));
+  const table = await tools.idTable('d.konai', null);
+  assert.ok(typeof table === 'string');
+  const rows = String(table).split('\n').map((r) => r.split('\t'));
+  assert.deepEqual(rows[0], ['tag', 'use', 'type', 'text', 'group']);
+  assert.equal(rows.length, 1 + 10);
+  const web = rows.find((r) => r[0] === 'web');
+  assert.deepEqual(web, ['web', 'web', 'rectangle', 'Web', '']);
+  const textId = (made.refs as Record<string, string>).t;
+  const far = rows.find((r) => r[1] === textId);
+  assert.ok(far && far[0] === textId.slice(0, far[0].length) && far[0].length >= 4 && far[0].length < 16 && far[2] === 'text' && far[3] === 'far away');
+  // A region lists only what is in it; a file that is not there, or not a drawing, says why.
+  const part = String(await tools.idTable('d.konai', { x: 1900, y: -100, width: 400, height: 300 })).split('\n');
+  assert.equal(part.length, 2);
+  const none = await tools.idTable('../x.konai', null);
+  assert.ok(typeof none !== 'string' && /outside/.test(none.error));
+}));

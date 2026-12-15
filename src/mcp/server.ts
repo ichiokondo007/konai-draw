@@ -88,6 +88,9 @@ Presets with a colour: {preset:"card", color:"skyBlue"}; presets: single, contai
 dark line), badge (strong fill), icon. Fields beside a preset go over it.
 
 The result lists warnings (shapes on top of each other, labels too big, lines across shapes): fix them, then render.
+Not sure which element in the picture is which? render with showIds:true: each element gets a tag. A tag that is a key
+can be written in operations as it is; a tag that is the start of an id cannot — take the whole id from the table that
+comes with the picture (its "use" column).
 Pass expectedRevision (from describe or the last apply_ops) to refuse changes when the file changed meanwhile.`;
 
 /** What a tool answers: text and pictures, and whether it is an error. */
@@ -133,17 +136,26 @@ export async function startServer(): Promise<void> {
   }, async ({ file }) => reply(await tools.undo(file)));
 
   server.registerTool('render', {
-    description: 'Draw the file as konai-draw does and return it as a PNG image (long side at most 1600 px). Optionally only a region.',
+    description: 'Draw the file as konai-draw does and return it as a PNG image (long side at most 1600 px). Optionally only a region. '
+      + 'With showIds:true every element gets a small tag in the picture and a table (tag, use, type, text, group) comes with it: use it when you are not sure which element is which. '
+      + 'A tag that is a key can be written in operations as it is. A tag that is the start of an id CANNOT: write the whole id, which is in the table\'s "use" column on that tag\'s row. '
+      + 'The tags are only in this picture (not in the file); look at the finished drawing without showIds.',
     inputSchema: z.object({
       file,
       region: z.object({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() }).optional(),
+      showIds: z.boolean().optional().describe('Draw a tag at every element (its key, else the start of its id) and return the table of what to write in operations for each tag'),
     }),
-  }, async ({ file, region }): Promise<Reply> => {
+  }, async ({ file, region, showIds }): Promise<Reply> => {
     const full = await tools.filePath(file);
     if (typeof full !== 'string') return reply({ ok: false, error: full.error });
-    const png = await renderFile(full, region ?? null);
+    const table = showIds ? await tools.idTable(file, region ?? null) : null;
+    if (table !== null && typeof table !== 'string') return reply({ ok: false, error: table.error });
+    const png = await renderFile(full, region ?? null, showIds === true);
     if (typeof png === 'string') return reply({ ok: false, error: png });
-    return { content: [{ type: 'image', data: png.toString('base64'), mimeType: 'image/png' }] };
+    const picture: Reply['content'][number] = { type: 'image', data: png.toString('base64'), mimeType: 'image/png' };
+    if (table === null) return { content: [picture] };
+    const how = 'Tags in the picture, and what to write for each in operations ("use": a key as it is, or the whole id — the short start of an id shown in a tag is not accepted). Columns are tab-separated.';
+    return { content: [picture, { type: 'text', text: `${how}\n${table}` }] };
   });
 
   server.registerTool('list_icons', {

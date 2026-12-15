@@ -22,12 +22,14 @@ export interface RenderEnv {
 }
 
 /** The command that renders `input` to `output`. */
-export function renderCommand(env: RenderEnv, input: string, output: string, region: Box | null, maxSide: number, profile: string): { cmd: string; args: string[] } {
+export function renderCommand(env: RenderEnv, input: string, output: string, region: Box | null, maxSide: number, profile: string, ids = false): { cmd: string; args: string[] } {
   const cmd = env.inElectron ? env.execPath : env.electronPath ?? 'electron';
   const args = [
     ...(env.appDir ? [env.appDir] : []),
     '--ozone-platform=headless', '--konai-render', input, output, `--konai-max=${maxSide}`, `--konai-profile=${profile}`,
     ...(region ? [`--konai-region=${region.x},${region.y},${region.width},${region.height}`] : []),
+    // A tag at every element, saying its key or the start of its id (see core/idTags.ts).
+    ...(ids ? ['--konai-ids'] : []),
   ];
   return { cmd, args };
 }
@@ -50,15 +52,15 @@ function currentEnv(): RenderEnv {
   return { inElectron, execPath: process.execPath, electronPath, appDir };
 }
 
-/** The PNG of the drawing in `file` (or of `region` of it), or why it could not be made. */
-export async function renderFile(file: string, region: Box | null): Promise<Buffer | string> {
+/** The PNG of the drawing in `file` (or of `region` of it), with id tags over it when `ids`, or why it could not be made. */
+export async function renderFile(file: string, region: Box | null, ids = false): Promise<Buffer | string> {
   const env = currentEnv();
   if (!env.inElectron && !env.electronPath) return 'render needs konai-draw: run this server as konai-draw --mcp, or from the repository with its packages installed';
   const dir = await mkdtemp(path.join(os.tmpdir(), 'konai-mcp-render-'));
   const output = path.join(dir, 'drawing.png');
   try {
     // konai-draw's throwaway profile goes in this folder too, so it is removed even when the render is stopped.
-    const { cmd, args } = renderCommand(env, file, output, region, RENDER_MAX_SIDE, path.join(dir, 'profile'));
+    const { cmd, args } = renderCommand(env, file, output, region, RENDER_MAX_SIDE, path.join(dir, 'profile'), ids);
     const childEnv = { ...process.env };
     delete childEnv.ELECTRON_RUN_AS_NODE;
     const why = await new Promise<string | null>((resolve) => {

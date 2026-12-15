@@ -51,6 +51,7 @@ import { createImageStore } from '../imageStore.ts';
 import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
+import type { IdTag } from '../core/idTags.ts';
 import type {
   AppState, BlockArrowElement, Box, DrawElement, TableCell, TableElement, EffectKind, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View, FlowDirection,
 } from '../core/types.ts';
@@ -334,7 +335,9 @@ export interface Editor {
    * their fonts first): all of it, or `region`; the long side at most `maxSide`. Null when it cannot be read or is
    * empty. For konai-draw --konai-render (the MCP server's render).
    */
-  renderDrawing(text: string, region: Box | null, maxSide: number): Promise<string | null>;
+  renderDrawing(text: string, region: Box | null, maxSide: number, showIds?: boolean): Promise<string | null>;
+  /** The id tags the last renderDrawing with showIds drew (none otherwise). */
+  idTags(): readonly IdTag[];
   /** Put the selected elements on the clipboard as a PNG and say so. */
   copySelectionPng(): Promise<void>;
   /** Save the selected elements as a PNG, asking where. */
@@ -782,6 +785,7 @@ export function createEditor(): Editor {
     saveFile: notInstalled('saveFile'),
     exportPng: notInstalled('exportPng'),
     renderDrawing: notInstalled('renderDrawing'),
+    idTags: notInstalled('idTags'),
     copySelectionPng: notInstalled('copySelectionPng'),
     saveSelectionPng: notInstalled('saveSelectionPng'),
     pasteAt: notInstalled('pasteAt'),

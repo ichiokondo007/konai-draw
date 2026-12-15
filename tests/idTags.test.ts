@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from '../src/core/elements.ts';
-import { TAG_HEIGHT, placeTags, tagTable, tagTexts, taggedElements } from '../src/core/idTags.ts';
+import { TAG_HEIGHT, placeTags, tagSize, tagTable, tagTexts, taggedElements } from '../src/core/idTags.ts';
 import type { IdTag } from '../src/core/idTags.ts';
 import { parse } from '../src/core/scene.ts';
 import { makeSample } from './fixtures/makeAllElements.ts';
@@ -60,6 +60,10 @@ test("a box's tag sits above its top-left corner; a line's beside its middle; th
   assert.deepEqual(half[1].at, [125, 200]);
   // A picture whose (0, 0) is another place of the scene.
   assert.deepEqual(place(els, { origin: [90, 60], scale: 2, width: 2000, height: 2000 })[0].at, [20, 80]);
+  // A drawing small enough to be drawn at twice its size gets tags a quarter bigger; the rest 12 px text in 16 px.
+  assert.deepEqual([tagSize(2), tagSize(1.5), tagSize(1.49), tagSize(1), tagSize(0.2)], [1.25, 1.25, 1, 1, 1]);
+  const big = placeTags(els, tagTexts(els), { ...VIEW, scale: 2 }, (t) => measure(t) * 1.25, [], 1.25)[0];
+  assert.deepEqual([big.x, big.y, big.width, big.height], [200, 200 - 20, (4 * 7.2 + 8) * 1.25, 20]);
   // A turned box: the corner of its outer box.
   const turned = place([rect('turn0000aaaaaaaa', 100, 100, 200, 100, { angle: Math.PI / 2 })])[0];
   assert.deepEqual(turned.at.map(Math.round), [150, 50]);
