@@ -197,7 +197,7 @@ test('a diagram that cannot be is refused whole, with where and why', () => {
     [{ nodes: [{ key: 'a>b' }] }, /nodes\[0\]: key must be/],
     [{ nodes: [{ key: 'a' }, { key: 'a' }] }, /nodes\[1\]: key a is written twice/],
     [{ nodes: ab, groups: [{ key: 'a', members: ['b'] }] }, /groups\[0\]: key a is written twice/],
-    [{ nodes: [{ key: 'a', shape: 'star' }] }, /nodes\[0\]\.shape must be rectangle, ellipse or diamond/],
+    [{ nodes: [{ key: 'a', shape: 'star' }] }, /nodes\[0\]\.shape must be one of rectangle, ellipse, diamond, cylinder/],
     [{ nodes: [{ key: 'a', label: 5 }] }, /nodes\[0\]\.label must be a text/],
     [{ nodes: [{ key: 'a', icon: 'i.png', shape: 'ellipse' }] }, /nodes\[0\]: a node with an icon is a rectangle/],
     [{ nodes: [{ key: 'a', icon: 'none' }] }, /nodes\[0\]\.icon: no icon none/],
@@ -443,4 +443,43 @@ test('freePlace: under a box, under everything, moved right past what is in the 
   assert.deepEqual(freePlace(size, null, b(0, 0, 500, 300), [], 60, 40), [0, 360]);
   assert.deepEqual(freePlace(size, null, null, [], 60, 40), [0, 0]);
   assert.deepEqual(freePlace(size, b(0, 0), null, [b(0, 110), b(140, 100)], 60, 40), [280, 110]);
+});
+
+// ---- the added box shapes ----
+
+test('shapes: a diagram says roles by shape, with no warnings', () => {
+  const arch = diagram([], { layout: 'LR', nodes: [
+    { key: 'user', label: 'User', shape: 'person' }, { key: 'net', label: 'Internet', shape: 'cloud' }, { key: 'api', label: 'API' }, { key: 'db', label: 'orders', shape: 'cylinder' },
+  ], edges: [{ from: 'user', to: 'net' }, { from: 'net', to: 'api', label: 'https' }, { from: 'api', to: 'db' }] });
+  assert.deepEqual(arch.warnings, []);
+  const shapes = (els: readonly DrawElement[], keys: string[]) => keys.map((k) => { const el = by(els, k); return el.type === 'rectangle' ? el.shape ?? 'rectangle' : el.type; });
+  assert.deepEqual(shapes(arch.elements, ['user', 'net', 'api', 'db']), ['person', 'cloud', 'rectangle', 'cylinder']);
+  assert.ok(by(arch.elements, 'user').x < by(arch.elements, 'net').x && by(arch.elements, 'net').x < by(arch.elements, 'api').x && by(arch.elements, 'api').x < by(arch.elements, 'db').x);
+  apart(arch.elements, ['user', 'net', 'api', 'db']);
+  const flow = diagram([], { nodes: [
+    { key: 'start', label: 'Start', shape: 'pill' }, { key: 'in', label: 'Read order', shape: 'parallelogram' }, { key: 'ok', label: 'Valid?', shape: 'diamond' },
+    { key: 'prep', label: 'Prepare', shape: 'hexagon' }, { key: 'hand', label: 'Check by hand', shape: 'trapezoid' }, { key: 'doc', label: 'Invoice', shape: 'document' }, { key: 'end', label: 'End', shape: 'pill' },
+  ], edges: [{ from: 'start', to: 'in' }, { from: 'in', to: 'ok' }, { from: 'ok', to: 'prep', label: 'yes' }, { from: 'ok', to: 'hand', label: 'no' }, { from: 'prep', to: 'doc' }, { from: 'hand', to: 'doc' }, { from: 'doc', to: 'end' }] });
+  assert.deepEqual(flow.warnings, []);
+  assert.deepEqual(shapes(flow.elements, ['start', 'in', 'ok', 'prep', 'hand', 'doc', 'end']), ['pill', 'parallelogram', 'diamond', 'hexagon', 'trapezoid', 'document', 'pill']);
+  // Every line's ends stand off their shapes: none inside a box's outline, each connected.
+  for (const el of flow.elements) if (el.type === 'arrow') assert.ok(el.startBinding && el.endBinding);
+});
+
+test('shapes: a later diagram changes a shape in place; icons and frames need a plain rectangle', () => {
+  const made = diagram([], { nodes: [{ key: 'a', label: 'A' }, { key: 'db', label: 'DB' }], edges: [{ from: 'a', to: 'db' }] });
+  const r = diagram(made.elements, { nodes: [{ key: 'db', shape: 'cylinder' }], layout: 'keep' });
+  const [was, now] = [by(made.elements, 'db'), by(r.elements, 'db')];
+  assert.ok(now.type === 'rectangle' && now.shape === 'cylinder' && now.id === was.id && now.x === was.x && now.width === was.width);
+  assert.equal(line(r.elements, 'a>db').endBinding?.elementId, was.id);
+  diagram(r.elements, { nodes: [{ key: 'db', shape: 'cylinder' }], layout: 'keep' }).elements.forEach((el, i) => assert.equal(el, r.elements[i]));
+  const back = diagram(r.elements, { nodes: [{ key: 'db', shape: 'rectangle' }], layout: 'keep' });
+  assert.deepEqual(by(back.elements, 'db'), was);
+  assert.match(refused([], { nodes: [{ key: 'x', shape: 'cylinder', icon: 'db.png' }] }), /a node with an icon is a rectangle/);
+  assert.match(refused(r.elements, { nodes: [{ key: 'db', icon: 'db.png' }] }), /a node with an icon is a rectangle/);
+  assert.match(refused(r.elements, { groups: [{ key: 'db', members: ['a'] }] }), /groups\[0\]: key db names a cylinder that cannot be a frame/);
+  // A shape that happens to hold other keyed boxes is not their frame when frames are read from places.
+  const big = run(made.elements, [{ op: 'create', element: { type: 'cloud', x: -200, y: -200, width: 900, height: 900, key: 'sky' } }]);
+  const laid = diagram(big.elements, { nodes: [{ key: 'c' }] });
+  assert.ok(by(laid.elements, 'sky').width === 900 && !overlap(box(laid.elements, 'sky'), box(laid.elements, 'a')), 'the cloud is laid out as a box beside the others');
 });

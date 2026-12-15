@@ -10,7 +10,8 @@ import { LINE_HEIGHT } from './elements.ts';
 import { DEFAULT_LABEL_SIZE, LABEL_PADDING } from './labels.ts';
 import { normalizeAngle, outerBounds } from './rotate.ts';
 import { isKey } from './scene.ts';
-import type { Box, DrawElement, ElementStyle, FlowDirection, Point, ShapeType, Size } from './types.ts';
+import { SHAPE_NAMES, boxShapeOf, isShapeName, shapeOf } from './shapes.ts';
+import type { Box, DrawElement, ElementStyle, FlowDirection, Point, Size } from './types.ts';
 
 /** An icon's long side inside a node's box, and the room between the box's edge, the icon and the label. */
 export const NODE_ICON_SIZE = 48, NODE_ICON_PADDING = 12;
@@ -39,7 +40,6 @@ export interface DiagramHost {
   style(raw: unknown, filled: boolean, path: string): Partial<ElementStyle>;
 }
 
-const SHAPES: readonly ShapeType[] = ['rectangle', 'ellipse', 'diamond'];
 const NODE_FIELDS = ['key', 'label', 'shape', 'style', 'icon', 'width', 'height'];
 const EDGE_FIELDS = ['from', 'to', 'key', 'label', 'style', 'kind', 'route', 'startArrowhead', 'endArrowhead'];
 const GROUP_FIELDS = ['key', 'label', 'members', 'style'];
@@ -137,7 +137,7 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
   nodes.forEach((node, i) => {
     const path = `nodes[${i}]`, key = nodeKeys[i];
     const label = text(node.label, `${path}.label`);
-    if (node.shape !== undefined && !SHAPES.some((s) => s === node.shape)) throw new DiagramError(`${path}.shape must be rectangle, ellipse or diamond`);
+    if (node.shape !== undefined && !isShapeName(node.shape)) throw new DiagramError(`${path}.shape must be one of ${SHAPE_NAMES.join(', ')}`);
     if (node.icon !== undefined && node.icon !== null && (typeof node.icon !== 'string' || !node.icon)) throw new DiagramError(`${path}.icon must be an icon id, or null for none`);
     const icon = typeof node.icon === 'string' ? node.icon : undefined;
     const size: Record<string, unknown> = {};
@@ -155,7 +155,7 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
     if (isLinear(there)) throw new DiagramError(`${path}: key ${key} names a ${there.type}, not a box`);
     const shape = there.type === 'rectangle' || there.type === 'ellipse' || there.type === 'diamond';
     if (!shape && (label !== undefined || node.shape !== undefined || node.icon !== undefined)) throw new DiagramError(`${path}: ${key} is a ${there.type}; only its style, its lines and its place are a diagram's`);
-    if (node.shape !== undefined && node.shape !== there.type) host.run({ op: 'update', id: there.id, set: { shape: node.shape } }, `${path}.shape`);
+    if (node.shape !== undefined && node.shape !== shapeOf(there)) host.run({ op: 'update', id: there.id, set: { shape: node.shape } }, `${path}.shape`);
     const set: Record<string, unknown> = { ...(node.style === undefined ? {} : host.style(node.style, true, `${path}.style`)), ...size };
     if (Object.keys(set).length) host.run({ op: 'update', id: there.id, set }, path);
     // Its picture: put in, changed for another, or taken away; its text sits under a picture, else in the middle.
@@ -163,7 +163,7 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
     let pictured = !!picture;
     if (node.icon !== undefined) {
       const now = host.keyed(key);
-      if (icon !== undefined && now && now.type !== 'rectangle') throw new DiagramError(`${path}: a node with an icon is a rectangle`);
+      if (icon !== undefined && now && shapeOf(now) !== 'rectangle') throw new DiagramError(`${path}: a node with an icon is a rectangle`);
       const file = icon === undefined ? undefined : host.icon(icon);
       if (typeof file === 'string') throw new DiagramError(`${path}.icon: ${file}`);
       const same = !!picture && picture.type === 'image' && !!file && picture.fileId === file.fileId;
@@ -222,7 +222,7 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
     if (!there) {
       host.run({ op: 'create', element: { type: 'rectangle', key, contains: ids, ...(label ? { labels: { topLeft: label } } : {}), ...(group.style === undefined ? {} : { style: group.style }) } }, group.style === undefined ? path : `${path}.style`);
     } else {
-      if ((there.type !== 'rectangle' && there.type !== 'ellipse') || normalizeAngle(there.angle)) throw new DiagramError(`${path}: key ${key} names a ${there.type} that cannot be a frame`);
+      if ((there.type !== 'rectangle' && there.type !== 'ellipse') || boxShapeOf(there) || normalizeAngle(there.angle)) throw new DiagramError(`${path}: key ${key} names a ${shapeOf(there) ?? there.type} that cannot be a frame`);
       if (group.style !== undefined) host.run({ op: 'update', id: there.id, set: host.style(group.style, true, `${path}.style`) }, path);
       if (label !== undefined && label !== ('labels' in there ? there.labels?.topLeft : undefined)) host.run({ op: 'label', id: there.id, slot: 'topLeft', text: label }, `${path}.label`);
       // Moving nothing else, a frame still goes round what it now holds.
@@ -274,7 +274,7 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
   }
   const placed = new Set([...framed.values()].flat());
   const standing = boxes.filter((el) => before.has(el.id));
-  const canHold = standing.filter((el) => (el.type === 'rectangle' || el.type === 'ellipse') && !normalizeAngle(el.angle) && frames[el.id] === undefined);
+  const canHold = standing.filter((el) => (el.type === 'rectangle' || el.type === 'ellipse') && !boxShapeOf(el) && !normalizeAngle(el.angle) && frames[el.id] === undefined);
   for (const el of standing) {
     if (placed.has(el.id)) continue;
     const mine = outerBounds(el);

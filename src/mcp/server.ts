@@ -6,6 +6,7 @@ import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod';
+import { SHAPE_HELP } from '../core/shapes.ts';
 import { createTools } from './tools.ts';
 import type { ToolResult } from './tools.ts';
 import { renderFile } from './render.ts';
@@ -20,8 +21,10 @@ in the same list by their "ref". Coordinates are in px, y down. Leave sizes out 
 themselves to their labels (rectangle 160×80 at least).
 
 The easy way for boxes and arrows is one diagram operation, with no coordinates:
-{op:"diagram", layout?:"TB"|"LR"|"BT"|"RL"|"keep", nodes:[{key, label?, shape?:"rectangle"|"ellipse"|"diamond", style?, icon?}],
+{op:"diagram", layout?:"TB"|"LR"|"BT"|"RL"|"keep", nodes:[{key, label?, shape?, style?, icon?}],
  edges:[{from, to, label?, style?, kind?:"arrow"|"line", route?, key?}], groups:[{key, label?, members:[keys], style?}]}
+${SHAPE_HELP}
+Say each thing's role by its shape, the same role always the same shape; when unsure, rectangle. (An icon goes only in a rectangle.)
 key: a lasting name you choose (1–64 characters, no space; no ">" in a node's or group's). describe shows it, and every
 operation takes a key where it takes an id: {op:"update", id:"api", set:{...}}, {op:"delete", ids:["old"]}. groups are
 frames drawn round their members (a group may hold groups). icon: an id from list_icons, drawn in the node's box.
@@ -35,7 +38,8 @@ to connect them). For pin-by-pin wiring sketches use create, connect and layout 
 
 Operations:
 - create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, key?, ...}}
-  types: rectangle, ellipse, diamond, blockArrow, brace, text {text, fontSize?}, note {text}, line/arrow {points:[[x,y],...]},
+  types: the box shapes rectangle, ellipse, diamond, cylinder, cloud, person, document, hexagon, parallelogram, trapezoid, pill
+  (what each stands for: see shape above); blockArrow, brace, text {text, fontSize?}, note {text}, line/arrow {points:[[x,y],...]},
   image {icon, x, y} (icon id from list_icons),
   effect {kind, x, y, width?, height?}: a hand-drawn mark to point at something — exclaim (!! speech bubble), sparkle,
   burst (focus lines round a box: give it the box's size plus a margin), accent (three little strokes), bars (three
@@ -57,7 +61,7 @@ Operations:
   side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
 - reconnect: {op:"reconnect", id, from?, to?, fromSide?, fromAt?, toSide?, toAt?} ("auto" removes a side).
 - update: {op:"update", id, set:{x?, y?, width?, height?, angle?, strokeColor?, backgroundColor?, fillStyle?, strokeStyle?, strokeWidth?, ...,
-  key? (a key, or null for none), shape? ("rectangle"|"ellipse"|"diamond": a shape made another kind in place)}}
+  key? (a key, or null for none), shape? (any box shape: the element made that shape in place, its id, text and lines kept)}}
 - move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot, text}, reorder {ids, to:"front"|"back"|"forward"|"backward"},
   tableInsert / tableDelete (see table).
 - group: {op:"group", ref?, ids} makes the things one group (moved, selected and copied together; a group inside a group is
@@ -117,7 +121,7 @@ export async function startServer(): Promise<void> {
   const file = z.string().describe('Path of the .konai file, inside the working folder');
 
   server.registerTool('describe', {
-    description: 'The drawing in a .konai file: revision, bounds, and each element (id, type, place, size, colours, texts, connections).',
+    description: 'The drawing in a .konai file: revision, bounds, and each element (id, key, type — a box is named by its shape: rectangle, cylinder, cloud… —, place, size, colours, texts, connections).',
     inputSchema: z.object({ file }),
   }, async ({ file }) => reply(await tools.describe(file)));
 

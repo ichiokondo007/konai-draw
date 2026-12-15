@@ -13,19 +13,20 @@ import { isBindable, isLinear, remapBindings, unbindMissing, unbindUnmoved, upda
 import { DEFAULT_NODESEP, DEFAULT_RANKSEP, FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_EDGES, autoLayout, layoutTree, titleRoom } from './autoLayout.ts';
 import { applyStyleTo } from './clipboard.ts';
 import { DiagramError, applyDiagram } from './diagram.ts';
-import { DEFAULT_STYLE, LINE_HEIGHT, SHAPE_TYPES, STYLE_SECTIONS, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
+import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
 import { isFontId } from './fonts.ts';
 import { move } from './hit.ts';
 import { ALIGN_TO, DIRECTIONS, alignMoves, distributeMoves, layoutTargets, spaceMoves } from './layout.ts';
 import { MAX_GROUP_DEPTH, expandToUnits, groupElements, remapGroupIds, selectedUnits, wholeGroups, withoutGroups } from './groups.ts';
-import { DEFAULT_LABEL_SIZE, LABEL_PADDING, LABEL_POSITIONS, canHoldLabels, labelBoxes, withLabel } from './labels.ts';
+import { DEFAULT_LABEL_SIZE, LABEL_PADDING, LABEL_POSITIONS, canHoldLabels, labelsFit, withLabel } from './labels.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
 import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts';
 import { centerOf, keepTurnedCorner, outerBounds } from './rotate.ts';
 import { isKey, parse, serialize, withoutKey } from './scene.ts';
-import type { Binding, Box, DrawElement, ElementStyle, FileEntry, Files, FlowDirection, LinearElement, Point } from './types.ts';
+import { SHAPE_CATALOG, SHAPE_NAMES, isBoxShape, isShapeName, shapeOf } from './shapes.ts';
+import type { Binding, Box, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FlowDirection, LinearElement, Point } from './types.ts';
 import { SIDES, lineOutline } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
 import { MAX_CELL_TEXT, MAX_COLUMNS, MAX_ROWS, MIN_COLUMN, createTable, deleteColumn, deleteRow, fitTable, insertColumn, insertRow, scaleColumns, scaleTable, setRowHeight, tableTexts, updateCells } from './table.ts';
@@ -184,9 +185,19 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
   if (!isFields(raw)) throw new OpError('element must be an object');
   const type = raw.type;
   // A preset fills what has a background: shapes, and effects with closed marks.
-  const filled = isShapeKind(type) || type === 'table' || (type === 'effect' && isEffectKind(raw.kind) && FILLABLE_EFFECTS.has(raw.kind));
+  const filled = isShapeKind(type) || isBoxShape(type) || type === 'table' || (type === 'effect' && isEffectKind(raw.kind) && FILLABLE_EFFECTS.has(raw.kind));
   const style = { ...ctx.style, ...styleFrom(raw.style, filled) };
   const rng = ctx.rng;
+  if (isBoxShape(type)) {
+    // A rectangle drawn as another shape (see shapes.ts): the shape's own size, made bigger until its text is held.
+    const [w0, h0] = SHAPE_CATALOG.find((s) => s.name === type)?.size ?? DEFAULT_SIZE.rectangle;
+    const width = raw.width === undefined ? w0 : num(raw.width, 'width', 1), height = raw.height === undefined ? h0 : num(raw.height, 'height', 1);
+    let el = finishCreate({ ...createElement('rectangle', num(raw.x, 'x'), num(raw.y, 'y'), style, rng), width, height, shape: type }, raw, ctx.measure);
+    for (let i = 0; i < 12 && !labelsFit(el, ctx.measure) && (raw.width === undefined || raw.height === undefined); i++) {
+      el = { ...el, width: raw.width === undefined ? Math.ceil(el.width * 1.15) : el.width, height: raw.height === undefined ? Math.ceil(el.height * 1.1) : el.height };
+    }
+    return el;
+  }
   if (isShapeKind(type)) {
     const x = num(raw.x, 'x'), y = num(raw.y, 'y');
     const [roomW, roomH] = labelRoom(type, raw, ctx.font, ctx.measure);
@@ -259,7 +270,7 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
     files[got.fileId] = got.entry;
     return createImageElement(got.fileId, num(raw.x, 'x'), num(raw.y, 'y'), w, h, ctx.rng);
   }
-  throw new OpError(`type ${String(type)} cannot be made here (rectangle, diamond, ellipse, blockArrow, brace, text, note, line, arrow, image, effect, table)`);
+  throw new OpError(`type ${String(type)} cannot be made here (rectangle, diamond, ellipse, cylinder, cloud, person, document, hexagon, parallelogram, trapezoid, pill, blockArrow, brace, text, note, line, arrow, image, effect, table)`);
 }
 
 /** An icon's long side when no size is given. */
@@ -346,7 +357,7 @@ function warningsFor(els: readonly DrawElement[], changed: ReadonlySet<DrawEleme
       // Pictures are often put over shapes or each other on purpose (a database sign on a box), so not them.
       if (a.type !== 'image' && b.type !== 'image' && overlaps(ba, bb) && !holds(ba, bb) && !holds(bb, ba)) out.push(`overlap: ${nameOf(a)} and ${nameOf(b)}`);
     }
-    if (canHoldLabels(a) && labelBoxes(a, measure).some((l) => !holds({ x: ba.x - 2, y: ba.y - 2, width: ba.width + 4, height: ba.height + 4 }, l))) out.push(`label too big for its shape: ${nameOf(a)}`);
+    if (canHoldLabels(a) && !labelsFit(a, measure)) out.push(`label too big for its shape: ${nameOf(a)}`);
   }
   for (const line of els) {
     if (!changed.has(line) || !isLinear(line)) continue;
@@ -632,14 +643,15 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           // Its key and its kind of shape are not fields of a kind of element: taken here, the rest by update.
           const { key, shape, ...rest } = op.set;
           const keyTo = key === undefined || key === null ? key : newKey(key, id);
-          if (shape !== undefined && !SHAPE_TYPES.some((t) => t === shape)) throw new OpError('shape must be rectangle, ellipse or diamond');
+          if (shape !== undefined && !isShapeName(shape)) throw new OpError(`shape must be one of ${SHAPE_NAMES.join(', ')}`);
           els = els.map((el) => {
             if (el.id !== id) return el;
             let out = Object.keys(rest).length ? update(el, rest, ctx.measure) : el;
-            if (shape !== undefined && shape !== out.type) {
-              const to = SHAPE_TYPES.find((t) => t === shape);
-              if (!to || (out.type !== 'rectangle' && out.type !== 'ellipse' && out.type !== 'diamond')) throw new OpError('shape: only a rectangle, an ellipse or a diamond can change its shape');
-              out = { ...out, type: to };
+            if (isShapeName(shape) && shape !== shapeOf(out)) {
+              if (out.type !== 'rectangle' && out.type !== 'ellipse' && out.type !== 'diamond') throw new OpError('shape: only a box shape can change its shape (a rectangle, an ellipse, a diamond, a cylinder…)');
+              // An older shape is an element type of its own; the others are rectangles carrying the shape.
+              const { shape: _was, ...plain } = out;
+              out = isBoxShape(shape) ? { ...plain, type: 'rectangle', shape } : { ...plain, type: shape };
             }
             if (keyTo === null) out = withoutKey(out);
             else if (keyTo !== undefined && keyTo !== out.key) out = { ...out, key: keyTo };
@@ -946,7 +958,8 @@ export interface SceneElement {
   id: string;
   /** Its lasting name, when it has one: operations take it where they take an id. */
   key?: string;
-  type: DrawElement['type'];
+  /** The kind of element; a rectangle drawn as another shape is named by that shape (cylinder, cloud…). */
+  type: DrawElement['type'] | BoxShape;
   x: number;
   y: number;
   width: number;
@@ -985,7 +998,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
   return {
     revision,
     elements: elements.map((el): SceneElement => {
-      const out: SceneElement = { id: el.id, type: el.type, x: round(el.x), y: round(el.y), width: round(el.width), height: round(el.height), strokeColor: el.strokeColor, backgroundColor: el.backgroundColor };
+      const out: SceneElement = { id: el.id, type: shapeOf(el) ?? el.type, x: round(el.x), y: round(el.y), width: round(el.width), height: round(el.height), strokeColor: el.strokeColor, backgroundColor: el.backgroundColor };
       if (el.key !== undefined) out.key = el.key;
       if (el.angle) out.angle = round(el.angle * 1000) / 1000;
       if (el.groupIds?.length) out.groupIds = [...el.groupIds];

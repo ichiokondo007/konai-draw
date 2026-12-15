@@ -13,6 +13,7 @@ import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, LABEL_PADDING, canHoldLabe
 import type { LayoutTarget } from './layout.ts';
 import { centerOf, normalizeAngle, outerBounds } from './rotate.ts';
 import { SIDES } from './route.ts';
+import { boxShapeOf } from './shapes.ts';
 import type { Binding, Box, DrawElement, FlowDirection, LinearElement, Point, Side } from './types.ts';
 
 /** The way the ranks run: top to bottom, left to right, bottom to top, right to left. */
@@ -376,7 +377,8 @@ export function layoutTree(elements: readonly DrawElement[], targets: readonly L
   const byId = new Map(elements.map((el) => [el.id, el]));
   const canFrame = targets.map((t) => {
     const el = t.ids.length === 1 ? byId.get(t.ids[0]) : undefined;
-    return !!el && (el.type === 'rectangle' || el.type === 'ellipse') && !normalizeAngle(el.angle);
+    // Not a rectangle drawn as another shape (a cylinder, a cloud…): those are boxes, never frames.
+    return !!el && (el.type === 'rectangle' || el.type === 'ellipse') && !boxShapeOf(el) && !normalizeAngle(el.angle);
   });
   /** The smallest of the targets `can` allows, or -1. */
   const smallest = (can: (i: number) => boolean): number => {
