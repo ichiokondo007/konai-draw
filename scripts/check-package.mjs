@@ -219,6 +219,10 @@ try {
     const diagram = await request('tools/call', { name: 'apply_ops', arguments: { file: 'g.konai', ops: [{ op: 'diagram', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], edges: [{ from: 'a', to: 'b' }], groups: [{ key: 'g', members: ['b'] }] }] } });
     const diagramData = diagram.result?.isError ? null : JSON.parse(diagram.result?.content?.[0]?.text ?? 'null');
     check('konai-draw --mcp draws a diagram operation', !!diagramData && diagramData.warnings.length === 0 && !!diagramData.refs?.['a>b'], JSON.stringify(diagram).slice(0, 300));
+    const tagged = await request('tools/call', { name: 'render', arguments: { file: 'g.konai', showIds: true } });
+    const taggedImg = tagged.result?.content?.find((c) => c.type === 'image');
+    const tagTable = tagged.result?.content?.find((c) => c.type === 'text')?.text ?? '';
+    check('konai-draw --mcp renders with id tags and their table', !!taggedImg && Buffer.from(taggedImg.data, 'base64').subarray(1, 4).toString() === 'PNG' && tagTable.includes('tag\tuse\ttype') && tagTable.includes('a>b\ta>b\tarrow'), JSON.stringify(tagged).slice(0, 300));
     check('konai-draw --mcp draws and renders a file', !made.result?.isError && !!img && Buffer.from(img.data, 'base64').subarray(1, 4).toString() === 'PNG', JSON.stringify(shot).slice(0, 300));
   } finally {
     mcp.kill();

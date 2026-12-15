@@ -373,7 +373,7 @@ if (MCP_MODE) {
 }
 
 /**
- * konai-draw --konai-render <in.konai> <out.png> [--konai-region=x,y,w,h] [--konai-max=px]: open the drawing in a
+ * konai-draw --konai-render <in.konai> <out.png> [--konai-region=x,y,w,h] [--konai-max=px] [--konai-ids]: open the drawing in a
  * hidden window, write it as the PNG export draws it, and quit (status 1 and the reason on stderr when it cannot).
  * It runs with a throwaway user data folder, so no settings, autosave or library of the owner are touched.
  */
@@ -406,7 +406,7 @@ async function renderAndQuit(): Promise<void> {
     await hidden.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
     const url: unknown = await hidden.webContents.executeJavaScript(`(async () => {
       for (let i = 0; i < 400 && !window.__konaiDebug; i++) await new Promise((r) => setTimeout(r, 25));
-      return window.__konaiDebug.renderDrawing(${JSON.stringify(text)}, ${JSON.stringify(region)}, ${Number.isFinite(maxSide) && maxSide > 0 ? maxSide : 8000});
+      return window.__konaiDebug.renderDrawing(${JSON.stringify(text)}, ${JSON.stringify(region)}, ${Number.isFinite(maxSide) && maxSide > 0 ? maxSide : 8000}, ${process.argv.includes('--konai-ids')});
     })()`);
     if (!isPngDataUrl(url)) return done(1, 'the file is not a drawing, or it is empty');
     await fs.writeFile(output, Buffer.from(url.slice(PNG_PREFIX.length), 'base64'));

@@ -139,6 +139,7 @@ flowchart LR
 | コア | `src/core/layout.ts` | `out/app.js` に含む | 整列・均等配置・固定間隔の計算（対象＝選択の単位、図形につながった線は除く。外接矩形で移動量を返す）と、間隔の設定の読み込み。DOM なし。5.16 参照 |
 | コア | `src/core/autoLayout.ts` | `out/app.js`・`out/mcp.cjs` に含む | 自動レイアウト（Dagre を使う唯一のファイル）。箱の木（囲み枠は内側から）を作る `layoutTree`、段に並べて線の辺・よけ道を決める `autoLayout`、囲み枠の余白（`FRAME_PADDING`・`titleRoom`）。DOM・乱数なし。5.19 参照 |
 | コア | `src/core/diagram.ts` | `out/app.js`・`out/mcp.cjs` に含む | `diagram` 操作（箱・線・囲み枠を `key` で宣言する）。内容を検査し、今の図と比べて、ふつうの操作（`create`・`update`・`label`・`connect`・`reconnect`・`group`・`layout` など）を窓口に 1 つずつ渡す。`keep` の置き場所（`freePlace`）。DOM なし。5.20 参照 |
+| コア | `src/core/idTags.ts` | `out/app.js`・`out/mcp.cjs` に含む | 名札（MCP の `render` の `showIds`）。要素ごとの名札の文字（`tagTexts`：`key`、無ければ重複しない長さの ID の先頭）、出力画像のピクセルでの置き場所（`placeTags`）、対応表（`tagTable`）。描くのは `src/render.ts` の `drawIdTags`。DOM なし |
 | UI | `src/editor/layoutTools.ts` | `out/app.js` に含む | スタイルパネルの「配置」（整列 6・均等 2・間隔の向きと値と適用、自動 2）。操作の窓口の `align` / `distribute` / `space` / `layout` を通す |
 | コア | `src/core/groups.ts` | `out/app.js` に含む | グループ（要素の `groupIds`、内側 → 外側）。中に入っているグループから選ぶ単位を決める規則、範囲選択の広げ方、グループ化・解除、複製・貼り付けでの ID の付け替え。DOM なし。5.15 参照 |
 | コア | `src/core/ops.ts` | `out/app.js` に含む | 操作の窓口（`applyOps`：作る・変える・動かす・消す・複製・つなぐ・文字・重なり順をまとめて検査して当てる。1つでもだめなら何も変えない）と、図の要約（`describeScene`）。DOM なし。5.13 参照 |
@@ -535,6 +536,7 @@ sequenceDiagram
 - 操作は `core/ops.ts`（5.13）をそのまま使う。スタイルの既定は `DEFAULT_STYLE` と konai-font（利用者の「次のスタイル」には左右されない）。文字幅は `measure.ts` の見積もり（全角＝大きさ、半角＝0.6 倍）で、アプリで開くと測り直す（文字・付箋の箱の大きさだけ変わりうる）。
 - 窓口に足したもの：色の名前（パレットの色と濃さ `red.1`〜`.5`、`black`・`white`）、プリセット（パレットの付け方。図形では文字が読めるよう `container` は濃い線、`badge` は白い線・文字）、大きさの既定（ラベルに合わせる）、つながる辺と位置（`Binding.side`・`at`。`sidePoint`、同じ辺の端は等間隔、直交・曲線は辺から垂直に出る）、`reconnect`、囲み枠（`contains`）、アイコン（`type: 'image'`、`ctx.image` が読み込んだ画像）、注意（重なり・収まらない文字・図形の上を通る線。格子で近くの図形だけ調べる）。
 - `render`：konai-draw を `--ozone-platform=headless --konai-render <in> <out>` で起動（Electron の中で動いていれば自分自身、Node.js ならリポジトリの electron と app のフォルダ）。`main.ts` は使い捨てのユーザーデータで隠しウィンドウを開き、`__konaiDebug.renderDrawing` が図を開いて文字を測り直し、PNG 書き出しと同じ描き方で長い辺 1600px 以内に描く。30 秒で打ち切る。
+- `render` の `showIds`（設計：`docs/superpowers/specs/2026-12-15-render-ids-design.md`）：LLM が画像の要素を取り違えずに指すための名札。`--konai-ids` を付けて起動すると、`renderDrawing(text, region, maxSide, true)` が図を描き終えた画像の上に、縮小をかけずに名札を重ねる（文字 12px、2 倍近くで描く小さな図では 15px。濃い地に白い等幅文字）。全体を描くときは周りに 20px の余白を足し、`region` のときは大きさを変えない。文字と位置は `core/idTags.ts`（箱は左上の角の外・上、線は道のりの半分の点の横。置いた名札・ラベル・ほかの箱と重ならない候補を順に選ぶ）。名札は要素ではなく、ファイル・undo・`describe`・画面・人の PNG 書き出しには出ない。MCP サーバーは画像に加えて対応表（`tools.idTable`：`tag`・`use`（`key` か完全な ID）・`type`・`text`・`group`）を文字で返す。名札が `key` ならそのまま操作に書け、ID の先頭は書けない（表の `use` を使う）ことをツールの説明に書いてある。
 - アイコン：アプリのユーザーデータの `library.json` からライブラリのルートを読み、`libraryWalk.ts` で探す。ルートの外・種類違い・20MB 超えは断る。
 
 ### 5.15 グループ

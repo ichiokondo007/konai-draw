@@ -3762,6 +3762,43 @@ module.exports = async (ctx) => {
     await key('Escape');
   }
 
+  // ---- render with id tags (the MCP render's showIds): tags over the picture only, nothing kept ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400);
+    await js(`window.__konaiDebug.applyOps([{ op: 'diagram', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'ellipse' }], edges: [{ from: 'web', to: 'api', label: 'https' }, { from: 'api', to: 'db' }], groups: [{ key: 'app', label: 'APP', members: ['api'] }] },
+      { op: 'create', element: { type: 'text', x: 400, y: 40, text: 'no key' } }])`);
+    await sleep(300);
+    const text = await js(`window.__konaiDebug.sceneText()`);
+    const count = (await els()).length;
+    const size = (url) => js(`new Promise((ok) => { const i = new Image(); i.onload = () => ok([i.naturalWidth, i.naturalHeight]); i.src = ${JSON.stringify(url)}; })`);
+    const plain = await js(`window.__konaiDebug.renderDrawing(${JSON.stringify(text)}, null, 1600)`);
+    const off = await js(`window.__konaiDebug.renderDrawing(${JSON.stringify(text)}, null, 1600, false)`);
+    const tagged = await js(`window.__konaiDebug.renderDrawing(${JSON.stringify(text)}, null, 1600, true)`);
+    const tags = await js(`window.__konaiDebug.idTags ? window.__konaiDebug.idTags() : null`);
+    const [pw, ph] = await size(plain), [tw, th] = await size(tagged);
+    check('ids: without showIds the picture is as before', typeof plain === 'string' && plain === off);
+    check('ids: with showIds the picture differs and has room for the tags round it', tagged !== plain && tw === pw + 40 && th === ph + 40, JSON.stringify([pw, ph, tw, th]));
+    check('ids: one tag for each element, keys as they are and ids from their start', Array.isArray(tags) && tags.length === count && ['web', 'api', 'db', 'app', 'web>api', 'api>db'].every((k) => tags.some((t) => t.text === k)) && tags.filter((t) => t.text.length === 4 && !['web', 'api', 'app'].includes(t.text)).length === 1, JSON.stringify(tags && tags.map((t) => t.text)));
+    if (Array.isArray(tags)) {
+      // The ground of every tag is dark where its left padding is; its text is 12 px whatever the picture's scale.
+      const dark = await js(`new Promise((ok) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(i, 0, 0); ok(${JSON.stringify(tags)}.map((t) => { const d = g.getImageData(Math.round(t.x + 2), Math.round(t.y + t.height / 2), 1, 1).data; return d[0] < 90 && d[1] < 90 && d[2] < 90; })); }; i.src = ${JSON.stringify(tagged)}; })`);
+      check('ids: each tag is drawn where it was placed, inside the picture', dark.every(Boolean) && tags.every((t) => t.x >= 0 && t.y >= 0 && t.x + t.width <= tw && t.y + t.height <= th && (t.height === 16 || t.height === 20)), JSON.stringify(dark));
+      const overlap = tags.some((p, i) => tags.some((q, j) => i < j && p.x < q.x + q.width && q.x < p.x + p.width && p.y < q.y + q.height && q.y < p.y + p.height));
+      check('ids: no tag lies on another', !overlap);
+    }
+    // A region: the picture keeps the region's size; only what is in it is tagged.
+    const region = { x: -50, y: -50, width: 300, height: 200 };
+    const regionPlain = await js(`window.__konaiDebug.renderDrawing(${JSON.stringify(text)}, ${JSON.stringify(region)}, 1600)`);
+    const regionTagged = await js(`window.__konaiDebug.renderDrawing(${JSON.stringify(text)}, ${JSON.stringify(region)}, 1600, true)`);
+    const regionTags = await js(`window.__konaiDebug.idTags ? window.__konaiDebug.idTags() : []`);
+    check('ids: a region keeps its size and tags only what is in it', JSON.stringify(await size(regionPlain)) === JSON.stringify(await size(regionTagged)) && regionTags.length > 0 && regionTags.length < count, JSON.stringify([await size(regionPlain), await size(regionTagged), regionTags.length]));
+    // Nothing of the tags is kept: the drawing is what it was.
+    const after = await els();
+    check('ids: the drawing itself is untouched', after.length === count && (await js(`window.__konaiDebug.sceneText()`)).includes('"no key"') && !JSON.stringify(after).includes('"tag"'));
+    await key('Escape');
+  }
+
   // ---- 効果線: the window, placing by click and drag, the background row, undo; moving the windows ----
   {
     stub.msgResponse = 1;

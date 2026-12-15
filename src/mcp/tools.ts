@@ -8,6 +8,7 @@ import { applyOps, describeScene } from '../core/ops.ts';
 import type { OpsContext } from '../core/ops.ts';
 import { DEFAULT_STYLE, bounds } from '../core/elements.ts';
 import { DEFAULT_FONT } from '../core/fonts.ts';
+import { tagTable, tagTexts, taggedElements } from '../core/idTags.ts';
 import { computeFileId } from '../core/images.ts';
 import { imagePixelSize } from '../core/imageHeader.ts';
 import { filterLibraryImages, libraryMime, normalizeRelPath } from '../core/library.ts';
@@ -23,6 +24,11 @@ export interface Tools {
   applyOps(file: unknown, ops: unknown, expectedRevision?: unknown): Promise<ToolResult>;
   undo(file: unknown): Promise<ToolResult>;
   listIcons(query: unknown, tag?: unknown): Promise<ToolResult>;
+  /**
+   * The table that goes with a render with id tags: for each element drawn (of `region`, when given) its tag and
+   * what to write for it in operations (see tagTable in core/idTags.ts); or why the file cannot be read.
+   */
+  idTable(file: unknown, region: Box | null): Promise<string | { error: string }>;
   /** The checked absolute path of a .konai file (for render), or why it cannot be used. */
   filePath(file: unknown): Promise<string | { error: string }>;
 }
@@ -214,6 +220,15 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       const h = history.get(full);
       history.set(full, { before: [...(h && h.wrote === d.text ? h.before : []), d.text].slice(-MAX_UNDO), wrote: text });
       return { ok: true, data: { revision: revisionOf(text), ids: r.ids, refs: r.refs, warnings: r.warnings } };
+    },
+
+    async idTable(file, region) {
+      const full = await filePath(file);
+      if (typeof full !== 'string') return full;
+      const d = await read(full);
+      if ('error' in d) return d;
+      // The tags' texts are worked out over the whole drawing, as the picture's are; the rows are what it shows.
+      return tagTable(taggedElements(d.elements, region), tagTexts(d.elements));
     },
 
     async undo(file) {
