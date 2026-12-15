@@ -266,6 +266,10 @@ export function installPanel(editor: Editor): void {
     for (const btn of allIn(panel, '[data-space-dir]')) btn.setAttribute('aria-pressed', String(btn.dataset.spaceDir === state.layoutDirection));
     const gapInput = $<HTMLInputElement>('layout-gap');
     if (document.activeElement !== gapInput) gapInput.value = String(state.layoutGap);
+    // 形: when everything chosen is a box shape; the shape they share is marked.
+    const shape = editor.shapeChoice();
+    if (shape !== null) visible.add('shape');
+    for (const btn of allIn(panel, '[data-shape-name]')) btn.setAttribute('aria-pressed', String(btn.dataset.shapeName === shape));
     for (const section of panel.querySelectorAll('section')) {
       section.hidden = !visible.has(section.dataset.section);
     }
