@@ -62,6 +62,11 @@ export interface ElementBase extends ElementStyle {
   seed: number;
   /** The groups it belongs to, innermost first (see groups.ts); left out when none. */
   groupIds?: string[];
+  /**
+   * A lasting name an agent or a template gave it (see isKey in scene.ts): one per drawing, never on a copy.
+   * Operations take it where they take an id. Left out when none.
+   */
+  key?: string;
 }
 
 /**
@@ -313,11 +318,16 @@ export interface FileEntry {
 /** fileId to picture. */
 export type Files = Record<string, FileEntry>;
 
+/** The way a laid-out drawing's ranks run: top to bottom, left to right, bottom to top, right to left. */
+export type FlowDirection = 'TB' | 'LR' | 'BT' | 'RL';
+
 export interface AppState {
   viewBackgroundColor: string;
   zoom: number;
   scrollX: number;
   scrollY: number;
+  /** The direction the diagram operation last laid this drawing out in (see diagram.ts); left out when none. */
+  diagramDirection?: FlowDirection;
 }
 /** The view transform: screen = (scene + scroll) * zoom. */
 export type View = Pick<AppState, 'zoom' | 'scrollX' | 'scrollY'>;

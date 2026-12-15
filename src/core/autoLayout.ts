@@ -13,10 +13,10 @@ import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, LABEL_PADDING, canHoldLabe
 import type { LayoutTarget } from './layout.ts';
 import { centerOf, normalizeAngle, outerBounds } from './rotate.ts';
 import { SIDES } from './route.ts';
-import type { Binding, Box, DrawElement, LinearElement, Point, Side } from './types.ts';
+import type { Binding, Box, DrawElement, FlowDirection, LinearElement, Point, Side } from './types.ts';
 
 /** The way the ranks run: top to bottom, left to right, bottom to top, right to left. */
-export type LayoutDirection = 'TB' | 'LR' | 'BT' | 'RL';
+export type LayoutDirection = FlowDirection;
 export const LAYOUT_DIRECTIONS: readonly LayoutDirection[] = ['TB', 'LR', 'BT', 'RL'];
 /** Room between boxes of one rank, and between ranks, when none is given (px). */
 export const DEFAULT_NODESEP = 40, DEFAULT_RANKSEP = 60;

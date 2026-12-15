@@ -3,7 +3,7 @@ import { STYLE_SECTIONS, canDropStroke, randomId, randomSeed } from './elements.
 import type { Rng } from './elements.ts';
 import { unionOuterBounds } from './rotate.ts';
 import { move } from './hit.ts';
-import { parse, isRecord, FILE_TYPE } from './scene.ts';
+import { parse, isRecord, withoutKey, FILE_TYPE } from './scene.ts';
 import { pruneFiles } from './images.ts';
 import { datedNow } from './wrap.ts';
 import { highlightWidth, shapeWidthOf } from './highlight.ts';
@@ -34,14 +34,15 @@ export function readClipboard(text: string): { elements: DrawElement[]; files: F
   return { elements: read.elements, files: read.files };
 }
 
-/** Copies centred on `center` as a group, each with a new id and seed; notes are dated `now` (see datedNow). */
+/** Copies centred on `center` as a group, each with a new id and seed and no key; notes are dated `now` (see datedNow). */
 export function placePasted<T extends DrawElement>(elements: readonly T[], [cx, cy]: Point, rng: Rng = Math.random, now: number = Date.now()): T[] {
   const box = unionOuterBounds(elements);
   // NOTE(types): an empty list has no box; this threw a TypeError reading `box.x` before, and still throws one.
   // Callers only paste what readClipboard returned, which is never empty.
   if (!box) throw new TypeError('placePasted: nothing to place');
   const dx = cx - (box.x + box.width / 2), dy = cy - (box.y + box.height / 2);
-  return elements.map((el) => datedNow({ ...move(el, dx, dy), id: randomId(rng), seed: randomSeed(rng) }, now));
+  // A copy is another element: it does not take the original's key.
+  return elements.map((el) => datedNow({ ...move(withoutKey(el), dx, dy), id: randomId(rng), seed: randomSeed(rng) }, now));
 }
 
 /** A table's cell looks: shown in the panel, set on cells, never a field of an element. */

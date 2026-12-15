@@ -70,3 +70,12 @@ test('paste centres the rotated outline', async () => {
   const u = unionOuterBounds(placePasted([tilted, plain], [500, 500]))!;
   assert.ok(Math.abs(u.x + u.width / 2 - 500) < 1e-9 && Math.abs(u.y + u.height / 2 - 500) < 1e-9, JSON.stringify(u));
 });
+
+test('pasted copies carry no key; the clipboard text itself may', () => {
+  const a = { ...sizeFromDrag(createElement('rectangle', 0, 0), 0, 0, 40, 20), key: 'api' };
+  const [p] = placePasted([a], [100, 100]);
+  assert.ok(!('key' in p));
+  assert.equal(a.key, 'api');
+  const read = readClipboard(makeClipboard([a], {}));
+  assert.ok(read && !('key' in placePasted(read.elements, [0, 0])[0]));
+});
