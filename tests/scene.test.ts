@@ -114,3 +114,15 @@ test('diagramDirection: kept when one of the four, left out otherwise; written b
   assert.equal((parse(text) as Ok).appState.diagramDirection, 'LR');
   assert.ok(!('diagramDirection' in JSON.parse(serialize([], DEFAULT_APP_STATE)).appState));
 });
+
+test('shape: kept on a rectangle when it is one of the eight, dropped otherwise; an old file has none', () => {
+  const file = (els: unknown[]) => parse(JSON.stringify({ type: 'konai-draw', version: 2, elements: els })) as Ok;
+  const el = (type: string, shape: unknown, id: string) => ({ id, type, x: 0, y: 0, width: 100, height: 60, seed: 1, shape });
+  const r = file([el('rectangle', 'cylinder', 'a'), el('rectangle', 'star', 'b'), el('rectangle', 'rectangle', 'c'), el('rectangle', 7, 'd'), el('ellipse', 'cloud', 'e'), el('diamond', 'pill', 'f'), el('rectangle', undefined, 'g'), el('rectangle', 'pill', 'h')]);
+  const shapes = r.elements.map((e) => ('shape' in e ? e.shape : undefined));
+  assert.deepEqual(shapes, ['cylinder', undefined, undefined, undefined, undefined, undefined, undefined, 'pill']);
+  assert.ok(r.elements.slice(1, 7).every((e) => !('shape' in e)), 'a dropped shape leaves no field');
+  assert.deepEqual(r.elements.map((e) => e.type), ['rectangle', 'rectangle', 'rectangle', 'rectangle', 'ellipse', 'diamond', 'rectangle', 'rectangle']);
+  const again = parse(serialize(r.elements, r.appState)) as Ok;
+  assert.deepEqual(again.elements, r.elements);
+});

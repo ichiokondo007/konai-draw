@@ -7,6 +7,8 @@ export type Box = { x: number; y: number; width: number; height: number };
 export type Size = { width: number; height: number };
 
 export type ShapeType = 'rectangle' | 'diamond' | 'ellipse';
+/** A shape a rectangle may be drawn as instead (see shapes.ts): a rectangle in every other way. */
+export type BoxShape = 'cylinder' | 'cloud' | 'person' | 'document' | 'hexagon' | 'parallelogram' | 'trapezoid' | 'pill';
 export type LinearType = 'line' | 'arrow';
 /** An arrowhead's kind: open (two strokes, ＜) or a filled triangle (▲). */
 export type Arrowhead = 'arrow' | 'triangle';
@@ -103,6 +105,12 @@ export interface LabelHolder {
 
 export interface ShapeElement extends ElementBase, FillHolder, LabelHolder {
   type: ShapeType;
+  /**
+   * A rectangle only: the shape it is drawn as (a cylinder, a cloud…; see shapes.ts). Left out for a plain
+   * rectangle. Its box, text, connections and groups are a rectangle's, so an app that does not know the field
+   * shows a rectangle.
+   */
+  shape?: BoxShape;
 }
 
 /**

@@ -19,6 +19,7 @@ import { FREESHAPE_FORMS } from './freeshapeForm.ts';
 import { readGroupIds } from './groups.ts';
 import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import { isEffectKind } from './effects.ts';
+import { isBoxShape } from './shapes.ts';
 import { readTable } from './table.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, FlowDirection, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
 
@@ -249,8 +250,9 @@ function cleanElementBody(raw: unknown): DrawElement | null {
     if (typeof raw.fileId !== 'string' || raw.fileId === '' || !(el.width > 0) || !(el.height > 0)) return null;
     return { ...el, type, fileId: raw.fileId, ...fillsField(raw), ...readLabelFields(raw) };
   }
-  // A rectangle, diamond or ellipse. Fills on any other type are dropped.
-  return { ...el, type, ...fillsField(raw), ...readLabelFields(raw) };
+  // A rectangle, diamond or ellipse. Fills on any other type are dropped. A rectangle may be drawn as another
+  // shape (one of shapes.ts's); an unknown one, or one on an ellipse or diamond, is dropped: a plain shape.
+  return { ...el, type, ...fillsField(raw), ...readLabelFields(raw), ...(type === 'rectangle' && isBoxShape(raw.shape) ? { shape: raw.shape } : {}) };
 }
 
 export function parse(text: string): ParseResult {
