@@ -37,6 +37,17 @@ export const isShapeName = (v: unknown): v is ShapeName => SHAPE_NAMES.some((s) 
 /** The shapes and what each stands for, as one text for agents. */
 export const SHAPE_HELP = `shape: ${SHAPE_CATALOG.map((s) => `${s.name} (${s.meaning})`).join(', ')}.`;
 
+/**
+ * The box a shape's small picture is drawn in (with shapeParts), inside a 24 × 24 view: wherever shapes are
+ * offered to pick from. Most lie as boxes usually do; a person stands taller than wide; a pill is long and low,
+ * so its straight top and bottom show and it is not taken for an ellipse.
+ */
+export function shapeIconBox(shape: ShapeName): Box {
+  if (shape === 'person') return { x: 6, y: 2, width: 12, height: 20 };
+  if (shape === 'pill') return { x: 1.5, y: 8.5, width: 21, height: 7 };
+  return { x: 3, y: 5, width: 18, height: 14 };
+}
+
 /** The shape an element is, as an agent names it; null for what is no box shape. */
 export function shapeOf(el: DrawElement): ShapeName | null {
   if (el.type === 'rectangle') return el.shape ?? 'rectangle';

@@ -2,14 +2,12 @@
 // through the operations entry point (one undo step). Nothing about a shape is written here or in the page:
 // the names, what a person reads and the little pictures all come from the catalogue, so this row can be moved
 // or rebuilt (or the catalogue grown) without touching the shapes.
-import { SHAPE_CATALOG, shapeOf, shapeParts } from '../core/shapes.ts';
+import { SHAPE_CATALOG, shapeIconBox, shapeOf, shapeParts } from '../core/shapes.ts';
 import type { ShapeName } from '../core/shapes.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
 
 const SVG = 'http://www.w3.org/2000/svg';
-/** The box a shape's picture is drawn in, inside a 24 × 24 view. */
-const ICON_BOX = { x: 3, y: 5, width: 18, height: 14 };
 
 /** A shape's picture: the shape itself, drawn small from what core/shapes.ts draws for it. */
 function shapeIcon(name: ShapeName): SVGSVGElement {
@@ -20,9 +18,8 @@ function shapeIcon(name: ShapeName): SVGSVGElement {
   svg.setAttribute('stroke-width', '1.5');
   svg.setAttribute('stroke-linejoin', 'round');
   svg.setAttribute('aria-hidden', 'true');
-  // A person stands taller than wide; the others lie as their boxes usually do.
-  const box = name === 'person' ? { x: 6, y: 2, width: 12, height: 20 } : ICON_BOX;
-  for (const part of shapeParts(name, box)) {
+  // The box each shape's picture takes is the catalogue's too (a pill long and low, a person tall).
+  for (const part of shapeParts(name, shapeIconBox(name))) {
     const path = document.createElementNS(SVG, 'path');
     path.setAttribute('d', part.d);
     svg.append(path);

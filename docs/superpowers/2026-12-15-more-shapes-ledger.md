@@ -9,6 +9,7 @@ Plan: docs/superpowers/plans/2026-12-15-more-shapes.md · Spec: docs/superpowers
 - Task 4 (the 形 row, smoke, samples, docs): 9 new smoke checks — the two about the row seen failing first (no row), then green.
 - Final: npm test 653/653 (636 before this branch; 17 new: 4 in tests/shapes.test.ts, 6 in tests/shapeGeometry.test.ts, 1 in tests/scene.test.ts, 4 in tests/ops.test.ts, 2 in tests/diagram.test.ts), smoke 761/761 (752 before; 9 new), mcp-check 22/22 (1 new per way of starting), build ok, dist + check-package 16/16.
 - Sample pictures (not in Git): `.superpowers/more-shapes-shots/` — `1-eight-shapes.png` (the eight, each with its name and a line into it), `2-architecture.png` and `3-flowchart.png` (one diagram operation each, no warnings), `4-panel-shape-row-rectangle.png` and `5-panel-shape-row-cylinder.png` (the 形 row before and after picking 円柱).
+- After the owner's review (2026-12-16): the pill's small picture in the 形 row looked like the ellipse's. Each shape's picture box now comes from the catalogue too (`shapeIconBox`): the pill's is long and low (21 × 7 in the 24 × 24 view), so its straight top and bottom show. Test "the small pictures…" RED→GREEN; npm test 654/654. Picture: `.superpowers/more-shapes-shots/6-panel-pill-fixed.png` (and the row enlarged, `6-panel-pill-fixed-row.png`).
 
 ## Rulings
 - A line's gap from a shape is measured along the line (as for a diamond today), so on a slanted edge the end is a little nearer than 4 px, never inside — the plan's test asked for at least half the gap.

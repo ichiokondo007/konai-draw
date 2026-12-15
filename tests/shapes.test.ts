@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from '../src/core/elements.ts';
 import { insidePolygon } from '../src/core/hit.ts';
-import { BOX_SHAPES, SHAPE_CATALOG, SHAPE_HELP, SHAPE_NAMES, isBoxShape, isShapeName, shapeOf, shapeOutline, shapeParts, shapeTextBox } from '../src/core/shapes.ts';
+import { BOX_SHAPES, SHAPE_CATALOG, shapeIconBox, SHAPE_HELP, SHAPE_NAMES, isBoxShape, isShapeName, shapeOf, shapeOutline, shapeParts, shapeTextBox } from '../src/core/shapes.ts';
 import type { Box, DrawElement } from '../src/core/types.ts';
 
 const BOXES: Box[] = [{ x: 100, y: 50, width: 160, height: 80 }, { x: -30, y: 10, width: 60, height: 200 }, { x: 0, y: 0, width: 400, height: 40 }];
@@ -71,4 +71,18 @@ test('shapeOf: the name an agent uses', () => {
   assert.equal(of({ ...createElement('diamond', 0, 0) }), 'diamond');
   assert.equal(of({ ...createElement('text', 0, 0), text: 'x' }), null);
   assert.equal(of({ ...createElement('arrow', 0, 0) }), null);
+});
+
+test('the small pictures: each shape in a 24 × 24 view; a pill is plainly a capsule, not an ellipse', () => {
+  for (const s of SHAPE_CATALOG) {
+    const b = shapeIconBox(s.name);
+    assert.ok(b.x >= 1 && b.y >= 1 && b.x + b.width <= 23 && b.y + b.height <= 23, `${s.name}: ${JSON.stringify(b)}`);
+  }
+  const pill = shapeIconBox('pill'), ellipse = shapeIconBox('ellipse');
+  // Much longer than high, so its top and bottom show as straight lines at least as long as its two round ends together.
+  assert.ok(pill.width >= pill.height * 2.4, JSON.stringify(pill));
+  assert.ok(pill.width - pill.height >= pill.height, 'the straight part is at least as long as the round ends');
+  assert.ok(pill.height < ellipse.height && pill.width > ellipse.width, 'flatter and longer than the ellipse beside it');
+  assert.ok(shapeParts('pill', pill)[0].d.includes('L') && !shapeParts('ellipse', ellipse)[0].d.includes('L'));
+  assert.ok(shapeIconBox('person').height > shapeIconBox('person').width);
 });
