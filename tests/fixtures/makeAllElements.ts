@@ -23,14 +23,14 @@ export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.
 const PNG_DATA_URL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const FILE_ID = 'fixture-png-1x1';
 
-export const SAMPLE_APP_STATE: AppState = { viewBackgroundColor: '#fdf6e3', zoom: 1.5, scrollX: -40, scrollY: 25 };
+export const SAMPLE_APP_STATE: AppState = { viewBackgroundColor: '#fdf6e3', zoom: 1.5, scrollX: -40, scrollY: 25, diagramDirection: 'LR' };
 export const SAMPLE_FILES: Files = { [FILE_ID]: { mimeType: 'image/png', dataURL: PNG_DATA_URL } };
 
 /**
- * Every field of an element type, optional ones included, except `groupIds`: most elements are in no group, and
- * a file leaves the field out then. The groups are filled on the elements that are grouped (see the entries).
+ * Every field of an element type, optional ones included, except `groupIds` and `key`: most elements are in no
+ * group and have no key, and a file leaves the fields out then. They are filled on some elements (see the entries).
  */
-type Full<T> = Required<Omit<T, 'groupIds'>> & Pick<T & { groupIds?: string[] }, 'groupIds'>;
+type Full<T> = Required<Omit<T, 'groupIds' | 'key'>> & Pick<T & { groupIds?: string[]; key?: string }, 'groupIds' | 'key'>;
 
 /**
  * One element of each kind with every field filled, optional ones included. Each entry is typed as
@@ -101,6 +101,8 @@ export function fullElements(): FullElements {
       ...SHAPE_LABELS,
       // In a group inside another (rectangle and diamond), and in the outer one (ellipse).
       groupIds: ['group-inner', 'group-outer'],
+      // A lasting name (after the groups, as a file has it).
+      key: 'sample-key',
     },
     diamond: {
       ...createElement('diamond', 160, 20, { strokeColor: '#2f9e44', backgroundColor: '#b2f2bb', fillStyle: 'cross-hatch', strokeWidth: 4, strokeStyle: 'dashed', roughness: 2, rounded: true, opacity: 80 }, noRandom),

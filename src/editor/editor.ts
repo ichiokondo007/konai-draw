@@ -52,7 +52,7 @@ import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type {
-  AppState, BlockArrowElement, Box, DrawElement, TableCell, TableElement, EffectKind, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View,
+  AppState, BlockArrowElement, Box, DrawElement, TableCell, TableElement, EffectKind, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View, FlowDirection,
 } from '../core/types.ts';
 
 /** Screen pixels a straight line's section must be for a faint dot (add a turn) on its middle. */
@@ -155,6 +155,8 @@ export interface EditorState {
   /** The fixed spacing's gap (px) and direction in the 配置 section; saved in the preferences. */
   layoutGap: number;
   layoutDirection: Direction;
+  /** The direction the drawing's diagram was last laid out in by the diagram operation (kept in the file); null: none. */
+  diagramDirection: FlowDirection | null;
   /** The group entered by a double click (its members can be chosen one by one), or null (see core/groups.ts). */
   editingGroupId: string | null;
   tool: Tool;
@@ -427,6 +429,7 @@ export function createEditor(): Editor {
     editingGroupId: null,
     layoutGap: DEFAULT_LAYOUT_GAP,
     layoutDirection: 'vertical',
+    diagramDirection: null,
     tool: 'selection',
     toolLocked: false,
     view: { zoom: 1, scrollX: 0, scrollY: 0 },
@@ -596,6 +599,8 @@ export function createEditor(): Editor {
   }
 
   /** Autosave the drawing without its picture data; each picture is sent once, before the drawing that uses it. */
+  /** The drawing's own settings as a file has them: background, view, and the diagram's direction when it has one. */
+  const appStateNow = () => ({ viewBackgroundColor: state.background, ...state.view, ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}) });
   async function writeAutosave() {
     // Only called with the preload there (see scheduleAutosave and start).
     if (!api) return;
@@ -605,7 +610,7 @@ export function createEditor(): Editor {
       autosavedImages.add(el.fileId);
       await api.autosaveImage(el.fileId, files[el.fileId]);
     }
-    await api.autosave(serialize(state.elements, { viewBackgroundColor: state.background, ...state.view }));
+    await api.autosave(serialize(state.elements, appStateNow()));
   }
 
   function flushAutosave() {
@@ -613,7 +618,7 @@ export function createEditor(): Editor {
     return writeAutosave();
   }
 
-  const sceneText = () => serialize(state.elements, { viewBackgroundColor: state.background, ...state.view }, images.files());
+  const sceneText = () => serialize(state.elements, appStateNow(), images.files());
 
   function commit() {
     history.commit(state.elements);
@@ -635,8 +640,10 @@ export function createEditor(): Editor {
     if (opts.expectedRevision !== undefined && opts.expectedRevision !== state.revision) {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
     }
-    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont });
+    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection });
     if (!r.ok) return { ...r, revision: state.revision };
+    // A diagram's direction is kept with the drawing (saved in its file), for the next diagram that names none.
+    if (r.direction) state.diagramDirection = r.direction;
     const same = r.elements.length === state.elements.length && r.elements.every((el, i) => el === state.elements[i]);
     if (!same) {
       setElements(r.elements);

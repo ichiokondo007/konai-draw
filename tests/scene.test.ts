@@ -80,3 +80,37 @@ test('groups are kept in the file, as each element\'s last field; none is not wr
   const bad = parse(text.replace(/"groupIds": \[[^\]]*\]/, '"groupIds": "x"'));
   assert.ok(bad.ok && !('groupIds' in bad.elements[0]));
 });
+
+// ---- key (a lasting name) and the diagram's direction ----
+
+const keyed = (keys: unknown[]) => JSON.stringify({ type: 'konai-draw', version: 2, elements: keys.map((key, i) => ({ id: `e${i}`, type: 'rectangle', x: i, y: 0, width: 10, height: 10, seed: i + 1, key })) });
+
+test('key: kept when valid, dropped when not', () => {
+  const r = parse(keyed(['api', 'データベース', 'a b', 'a>b', '', 'x'.repeat(65), 42, 'x'.repeat(64), 'tab\there'])) as Ok;
+  assert.deepEqual(r.elements.map((el) => el.key), ['api', 'データベース', undefined, 'a>b', undefined, undefined, undefined, 'x'.repeat(64), undefined]);
+  assert.ok(!('key' in r.elements[2]), 'a dropped key leaves no field');
+});
+test('key: the first of a repeated key keeps it', () => {
+  const r = parse(keyed(['api', 'api', 'db', 'api'])) as Ok;
+  assert.deepEqual(r.elements.map((el) => el.key), ['api', undefined, 'db', undefined]);
+});
+test('key: a file with a repeated or bad key saves as it was read; one without keys reads as before', () => {
+  const first = parse(keyed(['api', 'api', 'a b', 'db'])) as Ok;
+  const again = parse(serialize(first.elements, first.appState)) as Ok;
+  assert.deepEqual(again.elements, first.elements);
+  const plain = parse(keyed([undefined, undefined])) as Ok;
+  assert.ok(plain.elements.every((el) => !('key' in el)));
+  // A key is the element's last field, after its groups.
+  const grouped = parse(JSON.stringify({ type: 'konai-draw', elements: [{ id: 'a', type: 'rectangle', x: 0, y: 0, width: 1, height: 1, key: 'k', groupIds: ['g'] }] })) as Ok;
+  assert.deepEqual(Object.keys(grouped.elements[0]).slice(-2), ['groupIds', 'key']);
+});
+test('diagramDirection: kept when one of the four, left out otherwise; written back as read', () => {
+  const read = (appState: unknown) => (parse(JSON.stringify({ type: 'konai-draw', elements: [], appState })) as Ok).appState;
+  for (const d of ['TB', 'LR', 'BT', 'RL']) assert.equal(read({ diagramDirection: d }).diagramDirection, d);
+  for (const bad of ['down', '', 3, null]) assert.ok(!('diagramDirection' in read({ diagramDirection: bad })), String(bad));
+  assert.deepEqual(read({}), DEFAULT_APP_STATE, 'an old file has none');
+  const text = serialize([], { ...DEFAULT_APP_STATE, diagramDirection: 'LR' });
+  assert.equal(JSON.parse(text).appState.diagramDirection, 'LR');
+  assert.equal((parse(text) as Ok).appState.diagramDirection, 'LR');
+  assert.ok(!('diagramDirection' in JSON.parse(serialize([], DEFAULT_APP_STATE)).appState));
+});

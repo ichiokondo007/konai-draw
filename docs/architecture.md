@@ -138,6 +138,7 @@ flowchart LR
 | Main | `src/main/libraryWalk.ts` | `out/main.cjs`・`out/mcp.cjs` に含む | 素材ライブラリのフォルダの読み取り（一覧・全体の走査・保存されたルート）。Electron を使わない |
 | コア | `src/core/layout.ts` | `out/app.js` に含む | 整列・均等配置・固定間隔の計算（対象＝選択の単位、図形につながった線は除く。外接矩形で移動量を返す）と、間隔の設定の読み込み。DOM なし。5.16 参照 |
 | コア | `src/core/autoLayout.ts` | `out/app.js`・`out/mcp.cjs` に含む | 自動レイアウト（Dagre を使う唯一のファイル）。箱の木（囲み枠は内側から）を作る `layoutTree`、段に並べて線の辺・よけ道を決める `autoLayout`、囲み枠の余白（`FRAME_PADDING`・`titleRoom`）。DOM・乱数なし。5.19 参照 |
+| コア | `src/core/diagram.ts` | `out/app.js`・`out/mcp.cjs` に含む | `diagram` 操作（箱・線・囲み枠を `key` で宣言する）。内容を検査し、今の図と比べて、ふつうの操作（`create`・`update`・`label`・`connect`・`reconnect`・`group`・`layout` など）を窓口に 1 つずつ渡す。`keep` の置き場所（`freePlace`）。DOM なし。5.20 参照 |
 | UI | `src/editor/layoutTools.ts` | `out/app.js` に含む | スタイルパネルの「配置」（整列 6・均等 2・間隔の向きと値と適用、自動 2）。操作の窓口の `align` / `distribute` / `space` / `layout` を通す |
 | コア | `src/core/groups.ts` | `out/app.js` に含む | グループ（要素の `groupIds`、内側 → 外側）。中に入っているグループから選ぶ単位を決める規則、範囲選択の広げ方、グループ化・解除、複製・貼り付けでの ID の付け替え。DOM なし。5.15 参照 |
 | コア | `src/core/ops.ts` | `out/app.js` に含む | 操作の窓口（`applyOps`：作る・変える・動かす・消す・複製・つなぐ・文字・重なり順をまとめて検査して当てる。1つでもだめなら何も変えない）と、図の要約（`describeScene`）。DOM なし。5.13 参照 |
@@ -285,12 +286,12 @@ flowchart TD
   "type": "konai-draw",
   "version": 2,
   "elements": [ … ],
-  "appState": { "viewBackgroundColor": "#ffffff", "zoom": 1, "scrollX": 0, "scrollY": 0 },
+  "appState": { "viewBackgroundColor": "#ffffff", "zoom": 1, "scrollX": 0, "scrollY": 0, "diagramDirection": "LR" },
   "files": { "<fileId>": { "mimeType": "image/png", "dataURL": "data:image/png;base64,…" } }
 }
 ```
 
-version 1（`files` なし）もそのまま読めます。
+version 1（`files` なし）もそのまま読めます。後から足した項目（要素の `groupIds`・`key`、`appState.diagramDirection`）はどれも任意なので、版は 2 のままで、無いファイルは今までどおり読めます。`key` は要素の消えない名前（1〜64 文字、空白なし、図の中で重複なし。2 つ目以降の同じ `key` と不正な `key` は読むときに捨てる）、`diagramDirection` は `diagram` 操作が最後に並べた向き（`TB`・`LR`・`BT`・`RL`。それ以外は捨てる）です。
 
 保存形式をわざと変えるときは、見本 `tests/fixtures/all-elements.konai` を手で直さず `node tests/fixtures/makeAllElements.ts` で作り直し、そのコミットだけに分けます（`tests/fileFormat.test.ts` が見本との1バイトの違いも失敗にします）。
 
@@ -512,7 +513,7 @@ sequenceDiagram
 
 図を言葉で変える入口。今は削除・複製・重なり順のコマンドが使い、次の MCP サーバー・アプリ内の AI もここを通す。
 
-- `core/ops.ts` の `applyOps(elements, ops, ctx)` は、操作の並び（最大 500）を前から順に検査して当て、新しい要素の配列を返す。操作は `create`（四角・ひし形・楕円・ブロック矢印・括弧・文字・付箋・線・矢印）、`update`（位置・角度・大きさ・文字の大きさ・スタイル）、`move`、`delete`、`duplicate`、`connect`（2つの図形を中心どうしの線・矢印でつなぐ）、`label`（図形の 9 か所・線のラベル）、`reorder`（`front`・`back`・`forward`・`backward`）。後から足したもの：`reconnect`、`group`・`ungroup`（5.15）、`align`・`distribute`・`space`（5.16）、表（5.18）、`layout`（5.19）。
+- `core/ops.ts` の `applyOps(elements, ops, ctx)` は、操作の並び（最大 500）を前から順に検査して当て、新しい要素の配列を返す。操作は `create`（四角・ひし形・楕円・ブロック矢印・括弧・文字・付箋・線・矢印）、`update`（位置・角度・大きさ・文字の大きさ・スタイル）、`move`、`delete`、`duplicate`、`connect`（2つの図形を中心どうしの線・矢印でつなぐ）、`label`（図形の 9 か所・線のラベル）、`reorder`（`front`・`back`・`forward`・`backward`）。後から足したもの：`reconnect`、`group`・`ungroup`（5.15）、`align`・`distribute`・`space`（5.16）、表（5.18）、`layout`（5.19）、`diagram`（5.20）。名前は `ref` → ID → `key`（5.20）の順に探す。
 - 1つでもだめなら何も変えず、`{ ok: false, error, index }`（何番目の操作が、なぜだめか）を返す。数・色（`#rrggbb` か `transparent`）・文字の長さ（2000 字まで）・ID を確かめ、最後に `parse(serialize(…))` で読み直して、変えた要素が保存形式で同じに戻ることを確かめる。
 - 同じ呼び出しの中では、`create`・`connect` に付けた `ref` の名前で、前に作った要素を後の操作から指せる（`refs` で ID を返す）。`ref` には、使った名前・今ある要素の ID は付けられない。
 - 1つの操作が名指せる要素、1回で作れる要素はそれぞれ 10000 まで。変えた要素が描ける範囲（±100000）の外に出るなら断る。
@@ -606,6 +607,19 @@ sequenceDiagram
 - **画面**：スタイルパネルの「配置」に「自動」の行（↓・→）。`layoutTools.ts` が `{ op: 'layout', direction, frames: 'auto' }` を窓口に渡す。
 - **後から足せる形**：枠ごとに 1 つのグラフなので、枠の要素に並べ方（向き・間隔）を持たせる場合は、その枠の階層を並べる所で設定を読むだけで済む。今は保存形式を変えていない。
 
+### 5.20 `diagram` 操作と `key`
+
+設計：`docs/superpowers/specs/2026-12-15-diagram-op-design.md`。箱・線・囲み枠を 1 つの宣言で作る・直す入口。
+
+- **`key`**：要素の任意の項目（`ElementBase.key`）。`create` の `element.key`、`connect` の `key`、`update` の `set.key`（`null` で外す）で付ける。使われている `key` は断る（最後にも重複を検査）。`applyOps` の名前の解決は `ref` → ID → `key`。複製（`duplicate`）・貼り付け（`placePasted`）のコピーには付けない（`withoutKey`）。`describeScene` に出す。画面には出さない。
+- **`diagram`**：`{ nodes:[{key,label,shape,style,icon,width,height}], edges:[{from,to,key,label,style,kind,route,…}], groups:[{key,label,members,style}], layout, nodesep, ranksep, x, y }`。知らない項目は断る（`theme` はまだ無い）。箱と枠の `key` には `>` を使えず、線の `key` は省くと `from>to`。
+- **中身**：`core/diagram.ts` の `applyDiagram(raw, host, saved)` が、窓口から渡された `host`（操作を 1 つ当てる `run`、今の要素、`key` で探す、アイコン、スタイルの解決）を通して、ふつうの操作を順に当てる。新しい作り方は持たない（同じ内容を手で書いた操作の並びと、要素が 1 つ残らず同じになることをテストで確かめている）。順番は、箱 →（`keep` なら新しい箱を置く）→ 枠（内側から）→ 線 → `layout`。
+- **2 回目以降**：`key` が図に無ければ作り、あれば書いた項目だけ直す（ラベル、スタイル、`update set.shape` で形、アイコンの取り替え・取り外し、線は `reconnect`）。書かなかった要素は触らない・消さない。`applyOps` は `diagram` の後、前と同じデータになった要素を前のオブジェクトに戻すので、同じ `diagram` の 2 回目は何も変わらない（undo も増えない）。
+- **アイコン付きの箱**：四角の上側にアイコン（長い辺 48）、下にラベル（`labels.bottom`）。箱とアイコンを 1 つのグループにする（`key` は箱）。箱の絵は「箱のいちばん内側のグループにある画像」として探す。
+- **並べ直し**：`layout` が `keep` でなければ、`key` の付いた箱（線をつなげる要素）を全部 `layout` 操作で並べる。枠の中身（`frames`）は、この呼び出しに書いた枠は書いた `members`、書かなかった枠は、その中に立っている前からある key 付きの箱（位置から読む）。
+- **向きの保存**：`diagram` が並べた向きは `appState.diagramDirection` に保存する。窓口は要素だけを扱うので、`OpsContext.direction` で受け取り、`OpsResult.direction` で返す。MCP サーバー（`tools.ts`）はファイルの `appState` に、アプリは `state.diagramDirection`（`sceneText`・自動保存で書き、開いたときに読む）に入れる。向きを省いた `diagram` は保存した向き（無ければ `TB`）で並べる。`layout` 操作とパネルの「自動」は保存した向きを使わない・変えない。アプリの undo は要素だけを戻すので、保存した向きは戻らない。
+- **`keep`**：今ある要素を動かさない。新しい箱は、つながる相手（前からある箱）の下、無ければ全体の下に置き、重なる間は右へずらす（`freePlace`）。新しい中身を入れた枠は広げる（縮めない）。
+
 ## 6. セキュリティ
 
 | 対策 | 内容 |
@@ -626,7 +640,7 @@ sequenceDiagram
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
 | ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（301 件、`tests/*.test.ts` の26ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke/main.cjs` を「draw」「restore」の2段階でヘッドレス実行する（`main.cjs` が準備と共通の道具、各段階は `draw.cjs`・`restore.cjs`）。描いた内容が自動保存から戻るかなどを確かめる。1段階が 480 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
-| MCP の確認 | `out/mcp.cjs` と `electron . --mcp` | `npm run mcp-check`：stdio で `initialize`・`tools/list`・`apply_ops`・`describe`・`layout`（座標 0 で作った箱を並べて注意が出ない）・作業フォルダの外を断る・`render`（PNG）を確かめる |
+| MCP の確認 | `out/mcp.cjs` と `electron . --mcp` | `npm run mcp-check`：stdio で `initialize`・`tools/list`・`apply_ops`・`describe`・`layout`（座標 0 で作った箱を並べて注意が出ない）・`diagram`（1 回で作る、2 回目で足す、`describe` に `key`）・作業フォルダの外を断る・`render`（PNG）を確かめる |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 
 スモークテストは `window.__konaiDebug`（`state`、`history`、`images`、選択枠・端の丸・ブロック矢印の黄色い操作点の画面上の位置、つながる候補など）から状態を読み、選択は `__konaiDebug.select()` で変えます。

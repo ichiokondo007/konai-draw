@@ -150,7 +150,13 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
     if (Array.isArray(ops)) {
       const list: readonly unknown[] = ops;
       for (const op of list) {
-        if (!op || typeof op !== 'object' || !('element' in op)) continue;
+        if (!op || typeof op !== 'object') continue;
+        // A diagram's nodes name icons too.
+        if ('nodes' in op && Array.isArray(op.nodes)) {
+          const nodes: readonly unknown[] = op.nodes;
+          for (const node of nodes) if (node && typeof node === 'object' && 'icon' in node && typeof node.icon === 'string') ids.add(node.icon);
+        }
+        if (!('element' in op)) continue;
         const el = op.element;
         if (el && typeof el === 'object' && 'icon' in el && typeof el.icon === 'string') ids.add(el.icon);
       }
@@ -194,10 +200,12 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       const ctx: OpsContext = {
         measure: approxMeasure, now: Date.now(), style: { ...DEFAULT_STYLE }, font: DEFAULT_FONT,
         image: (icon) => icons.get(icon) ?? `no icon ${icon}`,
+        direction: d.appState.diagramDirection ?? null,
       };
       const r = applyOps(d.elements, ops, ctx);
       if (!r.ok) return fail(r.index >= 0 ? `operation ${r.index}: ${r.error}` : r.error);
-      const text = serialize(r.elements, d.appState, { ...d.files, ...r.files });
+      // A diagram's direction is kept in the file, for the next diagram that names none.
+      const text = serialize(r.elements, r.direction ? { ...d.appState, diagramDirection: r.direction } : d.appState, { ...d.files, ...r.files });
       try {
         await write(full, text);
       } catch (err) {

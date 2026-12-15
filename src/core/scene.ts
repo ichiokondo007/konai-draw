@@ -1,5 +1,6 @@
 // File format: { type: "konai-draw", version: 2, elements, appState, files }. Pure, no DOM.
-// Version 1 had no `files`; it reads the same way.
+// Version 1 had no `files`; it reads the same way. Fields added since (groups, keys, the diagram's direction)
+// are optional, so the version stays 2 and a file without them reads as before.
 import { DEFAULT_STYLE, ELEMENT_TYPES, DEFAULT_FONT_SIZE, randomId, randomSeed } from './elements.ts';
 import { clampZoom } from './view.ts';
 import { isImageMime, pruneFiles } from './images.ts';
@@ -19,10 +20,28 @@ import { readGroupIds } from './groups.ts';
 import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import { isEffectKind } from './effects.ts';
 import { readTable } from './table.ts';
-import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
+import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, FlowDirection, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
 
 export const FILE_TYPE = 'konai-draw';
 export const FILE_VERSION = 2;
+/** A key is at most this long. */
+export const MAX_KEY = 64;
+/**
+ * A key (an element's lasting name): 1 to MAX_KEY characters, none of them a space or a control character.
+ * (A line made by the diagram operation is named `from>to`; a box's key there may not hold `>`: see diagram.ts.)
+ */
+export function isKey(v: unknown): v is string {
+  return typeof v === 'string' && v.length >= 1 && v.length <= MAX_KEY && !/[\s\u0000-\u001f\u007f]/.test(v);
+}
+/** The element without its key (a copy never carries one); the same object when it has none. */
+export function withoutKey<T extends DrawElement>(el: T): T {
+  if (el.key === undefined) return el;
+  const copy: T = { ...el };
+  delete copy.key;
+  return copy;
+}
+const FLOW_DIRECTIONS: readonly FlowDirection[] = ['TB', 'LR', 'BT', 'RL'];
+
 export const DEFAULT_APP_STATE: Readonly<AppState> = Object.freeze({ viewBackgroundColor: '#ffffff', zoom: 1, scrollX: 0, scrollY: 0 });
 
 /** What `parse` gives back: the cleaned scene, or why the text is not one. */
@@ -94,12 +113,18 @@ function cleanFiles(raw: unknown): Files {
   return files;
 }
 
-/** One element read from a file, its groups (when it has any) as its last field. */
-function cleanElement(raw: unknown): DrawElement | null {
-  const el = cleanElementBody(raw);
-  if (!el || !isRecord(raw)) return el;
+/**
+ * One element read from a file, its groups (when it has any) and then its key as its last fields. A key is kept
+ * when it is a good one and no earlier element of the file has it (`seen`).
+ */
+function cleanElement(raw: unknown, seen: Set<string>): DrawElement | null {
+  const body = cleanElementBody(raw);
+  if (!body || !isRecord(raw)) return body;
   const groupIds = readGroupIds(raw.groupIds);
-  return groupIds.length ? { ...el, groupIds } : el;
+  const el = groupIds.length ? { ...body, groupIds } : body;
+  if (!isKey(raw.key) || seen.has(raw.key)) return el;
+  seen.add(raw.key);
+  return { ...el, key: raw.key };
 }
 
 function cleanElementBody(raw: unknown): DrawElement | null {
@@ -241,15 +266,18 @@ export function parse(text: string): ParseResult {
   if (!Array.isArray(elements)) return { ok: false, error: '要素の一覧がありません' };
   const list: readonly unknown[] = elements;
   const raw: Record<string, unknown> = isRecord(data.appState) ? data.appState : {};
+  const keys = new Set<string>();
+  const direction = FLOW_DIRECTIONS.find((d) => d === raw.diagramDirection);
   return {
     ok: true,
     // Bindings to shapes missing from the file, or to things that cannot be bound, come loose.
-    elements: unbindMissing(list.map(cleanElement).filter((el) => el !== null)),
+    elements: unbindMissing(list.map((el) => cleanElement(el, keys)).filter((el) => el !== null)),
     appState: {
       viewBackgroundColor: str(raw.viewBackgroundColor, DEFAULT_APP_STATE.viewBackgroundColor),
       zoom: clampZoom(num(raw.zoom, 1)),
       scrollX: num(raw.scrollX, 0),
       scrollY: num(raw.scrollY, 0),
+      ...(direction ? { diagramDirection: direction } : {}),
     },
     files: cleanFiles(data.files),
   };

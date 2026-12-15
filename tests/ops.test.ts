@@ -622,3 +622,130 @@ test('layout: all of one group named lays out inside it, as align does', () => {
   const [a, b] = ['a', 'b'].map((k) => r.elements.find((e) => e.id === made.refs[k]));
   assert.ok(a && b && b.y === a.y + a.height + 60);
 });
+
+// ---- key: a lasting name, taken wherever an id is ----
+
+const keyedBox = (key: string, extra: Record<string, unknown> = {}) => ({ op: 'create', element: { type: 'rectangle', x: 0, y: 0, key, labels: { center: key }, ...extra } });
+const byKey = (els: readonly DrawElement[], key: string) => els.find((el) => el.key === key);
+
+test('key: create, connect and update set it; describe shows it', () => {
+  const r = ok(applyOps([], [
+    keyedBox('api'), keyedBox('db', { x: 400 }),
+    { op: 'connect', from: 'api', to: 'db', key: 'api>db' },
+    { op: 'create', element: { type: 'text', x: 0, y: 300, text: 'plain' } },
+  ], ctx()));
+  if (!r.ok) return;
+  const [api, db, line, text] = r.elements;
+  assert.deepEqual([api.key, db.key, line.key, text.key], ['api', 'db', 'api>db', undefined]);
+  assert.ok(line.type === 'arrow' && line.startBinding?.elementId === api.id && line.endBinding?.elementId === db.id);
+  const scene = describeScene(r.elements, 0).elements;
+  assert.deepEqual(scene.map((e) => e.key), ['api', 'db', 'api>db', undefined]);
+  assert.ok(!('key' in scene[3]));
+  const renamed = ok(applyOps(r.elements, [{ op: 'update', id: 'api', set: { key: 'gateway', strokeColor: 'red' } }], ctx()));
+  assert.ok(renamed.ok && renamed.elements[0].key === 'gateway' && renamed.elements[0].id === api.id && renamed.elements[0].strokeColor !== api.strokeColor);
+  const cleared = ok(applyOps(renamed.ok ? renamed.elements : [], [{ op: 'update', id: 'gateway', set: { key: null } }], ctx()));
+  assert.ok(cleared.ok && !('key' in cleared.elements[0]));
+  // The result reads back from a file (the entry point's last check passed), keys and all.
+  assert.ok(r.elements.every((el) => el.key === undefined || typeof el.key === 'string'));
+});
+
+test('key: every operation takes a key where it takes an id', () => {
+  const made = ok(applyOps([], [
+    keyedBox('a'), keyedBox('b', { x: 300 }), keyedBox('c', { x: 600 }), keyedBox('f', { x: 0, y: 400 }), keyedBox('g', { x: 300, y: 400 }),
+    { op: 'create', element: { type: 'table', x: 0, y: 700, rows: [['x']], key: 't' } },
+    { op: 'connect', from: 'a', to: 'b', key: 'a>b' },
+  ], ctx()));
+  if (!made.ok) return;
+  const run = (ops: unknown[]) => ok(applyOps(made.elements, ops, ctx()));
+  const at = (r: ReturnType<typeof run>, key: string) => (r.ok ? byKey(r.elements, key) : undefined);
+  assert.equal(at(run([{ op: 'move', ids: ['a'], dx: 0, dy: 50 }]), 'a')?.y, 50);
+  assert.equal(at(run([{ op: 'delete', ids: ['c'] }]), 'c'), undefined);
+  const labelled = at(run([{ op: 'label', id: 'a', slot: 'top', text: 'T' }]), 'a');
+  assert.ok(labelled?.type === 'rectangle' && labelled.labels?.top === 'T');
+  const front = run([{ op: 'reorder', ids: ['a'], to: 'front' }]);
+  assert.ok(front.ok && front.elements.at(-1)?.key === 'a');
+  assert.equal(at(run([{ op: 'align', ids: ['a', 'f'], to: 'right' }]), 'a')?.x, at(run([{ op: 'align', ids: ['a', 'f'], to: 'right' }]), 'f')?.x);
+  const laid = run([{ op: 'layout', ids: ['a', 'b', 'c'], edges: [['c', 'a']], frames: { f: ['g'] } }]);
+  assert.ok(laid.ok && (at(laid, 'c')?.y ?? 0) < (at(laid, 'a')?.y ?? 0));
+  const moved = at(run([{ op: 'reconnect', id: 'a>b', to: 'c' }]), 'a>b');
+  assert.ok(moved?.type === 'arrow' && moved.endBinding?.elementId === byKey(made.elements, 'c')?.id);
+  const grouped = run([{ op: 'group', ids: ['a', 'b'] }]);
+  assert.ok(grouped.ok && at(grouped, 'a')?.groupIds?.length === 1 && at(grouped, 'a')?.groupIds?.[0] === at(grouped, 'b')?.groupIds?.[0]);
+  const table = at(run([{ op: 'tableInsert', id: 't', row: 0 }]), 't');
+  assert.ok(table?.type === 'table' && table.cells.length === 2);
+  assert.ok(run([{ op: 'update', id: 't', set: { cells: [{ row: 0, col: 0, text: 'y' }] } }]).ok);
+  // A frame put round keyed things, named by key.
+  const framed = run([{ op: 'create', element: { type: 'rectangle', contains: ['a', 'b'], key: 'frame' } }]);
+  assert.ok(framed.ok && (at(framed, 'frame')?.width ?? 0) > 400);
+});
+
+test('key: a duplicate has none', () => {
+  const made = ok(applyOps([], [keyedBox('a')], ctx()));
+  if (!made.ok) return;
+  const r = ok(applyOps(made.elements, [{ op: 'duplicate', ids: ['a'] }], ctx()));
+  assert.ok(r.ok && r.elements.length === 2 && r.elements[0].key === 'a' && !('key' in r.elements[1]));
+});
+
+test('key: looked up after a ref and after an id', () => {
+  const start: DrawElement[] = [
+    { ...createElement('rectangle', 0, 0), id: 'X', width: 10, height: 10 },
+    { ...createElement('rectangle', 100, 0), id: 'other', width: 10, height: 10, key: 'X' },
+  ];
+  const byId = ok(applyOps(start, [{ op: 'update', id: 'X', set: { x: 5 } }], ctx()));
+  assert.ok(byId.ok && byId.elements[0].x === 5 && byId.elements[1].x === 100, 'the id wins over the key');
+  const viaRef = ok(applyOps([start[1]], [{ op: 'create', ref: 'new', element: { type: 'rectangle', x: 0, y: 0 } }, { op: 'update', id: 'new', set: { x: 7 } }, { op: 'update', id: 'X', set: { x: 9 } }], ctx()));
+  assert.ok(viaRef.ok && viaRef.elements[1].x === 7 && viaRef.elements[0].x === 9);
+  // A ref may not be a name that is already a key.
+  const hidden = applyOps([start[1]], [{ op: 'create', ref: 'X', element: { type: 'rectangle', x: 0, y: 0 } }], ctx());
+  assert.ok(!hidden.ok && /ref must be a new name/.test(hidden.error));
+});
+
+test('key: refused when bad or already used, and nothing changes', () => {
+  const made = ok(applyOps([], [keyedBox('a'), keyedBox('b', { x: 300 })], ctx()));
+  if (!made.ok) return;
+  const cases: [unknown, RegExp][] = [
+    [keyedBox('a b'), /key must be 1 to 64 characters/],
+    [keyedBox('tab\there'), /key must be 1 to 64 characters/],
+    [keyedBox(''), /key must be 1 to 64 characters/],
+    [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, key: 5 } }, /key must be 1 to 64 characters/],
+    [keyedBox('a'), /key a is already used/],
+    [{ op: 'connect', from: 'a', to: 'b', key: 'b' }, /key b is already used/],
+    [{ op: 'update', id: 'a', set: { key: 'b' } }, /key b is already used/],
+    [{ op: 'update', id: 'a', set: { key: 'no good' } }, /key must be 1 to 64 characters/],
+  ];
+  for (const [op, why] of cases) {
+    const r = applyOps(made.elements, [{ op: 'move', ids: ['a'], dx: 1, dy: 1 }, op], ctx());
+    assert.ok(!r.ok && r.index === 1 && why.test(r.error), `${JSON.stringify(op).slice(0, 70)}: ${r.ok ? 'ok' : r.error}`);
+  }
+  // Giving an element the key it has is no change; two new elements in one list cannot share one.
+  assert.ok(ok(applyOps(made.elements, [{ op: 'update', id: 'a', set: { key: 'a' } }], ctx())).ok);
+  const twice = applyOps([], [keyedBox('n'), keyedBox('n')], ctx());
+  assert.ok(!twice.ok && twice.index === 1);
+  // A connected line may use the from>to form.
+  assert.ok(ok(applyOps(made.elements, [{ op: 'connect', from: 'a', to: 'b', key: 'a>b' }], ctx())).ok);
+  const twoLines = applyOps(made.elements, [{ op: 'connect', from: 'a', to: 'b', key: 'a>b' }, { op: 'connect', from: 'a', to: 'b', key: 'a>b' }], ctx());
+  assert.ok(!twoLines.ok && /already used/.test(twoLines.error));
+});
+
+test('shape: a rectangle becomes a diamond and keeps its id, place, size, style, labels and connected lines', () => {
+  const made = ok(applyOps([], [keyedBox('a', { style: { strokeColor: 'red' }, width: 200, height: 90 }), keyedBox('b', { x: 400 }), { op: 'connect', from: 'a', to: 'b', key: 'a>b' }], ctx()));
+  if (!made.ok) return;
+  const before = made.elements[0];
+  const r = ok(applyOps(made.elements, [{ op: 'update', id: 'a', set: { shape: 'diamond' } }], ctx()));
+  if (!r.ok) return;
+  const after = r.elements[0];
+  assert.equal(after.type, 'diamond');
+  assert.deepEqual({ ...after, type: 'rectangle' }, before);
+  const line = byKey(r.elements, 'a>b');
+  assert.ok(line?.type === 'arrow' && line.startBinding?.elementId === before.id);
+  assert.equal(ok(applyOps(r.elements, [{ op: 'update', id: 'a', set: { shape: 'ellipse' } }], ctx())).ok, true);
+  const same = ok(applyOps(made.elements, [{ op: 'update', id: 'a', set: { shape: 'rectangle' } }], ctx()));
+  assert.ok(same.ok && same.elements[0] === before, 'the shape it has is no change');
+  for (const [op, why] of [
+    [{ op: 'update', id: 'a', set: { shape: 'star' } }, /shape must be rectangle, ellipse or diamond/],
+    [{ op: 'update', id: 'a>b', set: { shape: 'diamond' } }, /only a rectangle, an ellipse or a diamond can change its shape/],
+  ] as const) {
+    const bad = applyOps(made.elements, [op], ctx());
+    assert.ok(!bad.ok && why.test(bad.error), bad.ok ? 'ok' : bad.error);
+  }
+});

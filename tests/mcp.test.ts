@@ -172,3 +172,70 @@ test('apply_ops with layout places what was made at 0, 0; undo puts the file bac
   data(await tools.undo('d.konai'));
   assert.equal(readFileSync(join(dir, 'd.konai'), 'utf8'), before);
 }));
+
+const DIAGRAM = {
+  op: 'diagram', layout: 'LR',
+  nodes: [{ key: 'web', label: 'Web' }, { key: 'api1', label: 'API 1' }, { key: 'api2', label: 'API 2' }, { key: 'db', label: 'DB' }],
+  edges: [{ from: 'web', to: 'api1' }, { from: 'web', to: 'api2' }, { from: 'api1', to: 'db' }, { from: 'api2', to: 'db' }],
+  groups: [{ key: 'app', label: 'APP', members: ['api1', 'api2'] }],
+};
+type Described = { id: string; key?: string; type: string; x: number; y: number };
+
+test('apply_ops with a diagram makes the file; a second diagram adds to it; describe shows the keys; undo steps back', sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  const made = data(await tools.applyOps('d.konai', [DIAGRAM]));
+  assert.deepEqual(made.warnings, []);
+  const first = readFileSync(join(dir, 'd.konai'), 'utf8');
+  const before = data(await tools.describe('d.konai')).elements as Described[];
+  assert.deepEqual(before.filter((el) => el.type === 'rectangle').map((el) => el.key).sort(), ['api1', 'api2', 'app', 'db', 'web']);
+  assert.ok(before.filter((el) => el.type === 'arrow').every((el) => typeof el.key === 'string' && el.key.includes('>')));
+  const added = data(await tools.applyOps('d.konai', [{ op: 'diagram', nodes: [{ key: 'cache', label: 'Redis' }], edges: [{ from: 'api1', to: 'cache' }] }], made.revision));
+  assert.deepEqual(added.warnings, []);
+  assert.deepEqual(Object.keys(added.refs as object).sort(), ['api1>cache', 'cache']);
+  const after = data(await tools.describe('d.konai')).elements as Described[];
+  assert.equal(after.length, before.length + 2);
+  for (const el of before) assert.equal(after.find((a) => a.key === el.key)?.id, el.id, `${el.key} keeps its id`);
+  // A key names an element in any later operation.
+  assert.ok((await tools.applyOps('d.konai', [{ op: 'update', id: 'cache', set: { strokeColor: 'red' } }, { op: 'delete', ids: ['api1>cache'] }])).ok);
+  data(await tools.undo('d.konai'));
+  data(await tools.undo('d.konai'));
+  assert.equal(readFileSync(join(dir, 'd.konai'), 'utf8'), first);
+}));
+
+test("a diagram's direction is saved in the file and used by the next diagram without one", sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  const saved = () => { const r = parse(readFileSync(join(dir, 'd.konai'), 'utf8')); return r.ok ? r.appState.diagramDirection : 'unreadable'; };
+  const x = async (key: string) => (data(await tools.describe('d.konai')).elements as Described[]).find((el) => el.key === key)?.x ?? NaN;
+  data(await tools.applyOps('d.konai', [DIAGRAM]));
+  assert.equal(saved(), 'LR');
+  data(await tools.applyOps('d.konai', [{ op: 'diagram', nodes: [{ key: 'cache', label: 'Redis' }], edges: [{ from: 'db', to: 'cache' }] }]));
+  assert.equal(saved(), 'LR');
+  assert.ok((await x('web')) < (await x('db')) && (await x('db')) < (await x('cache')), 'still left to right');
+  // A layout operation, and a diagram that moves nothing, leave the saved direction alone.
+  data(await tools.applyOps('d.konai', [{ op: 'layout', ids: ['web', 'db', 'cache'], direction: 'TB' }]));
+  data(await tools.applyOps('d.konai', [{ op: 'diagram', nodes: [{ key: 'log' }], layout: 'keep' }]));
+  assert.equal(saved(), 'LR');
+  data(await tools.applyOps('d.konai', [{ op: 'diagram', nodes: [{ key: 'web' }], layout: 'TB' }]));
+  assert.equal(saved(), 'TB');
+  // A file made without a diagram has none.
+  data(await tools.applyOps('plain.konai', [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0 } }]));
+  const plain = parse(readFileSync(join(dir, 'plain.konai'), 'utf8'));
+  assert.ok(plain.ok && !('diagramDirection' in plain.appState));
+}));
+
+test("a diagram's icon is read from the library", sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const lib = join(dir, 'lib');
+  mkdirSync(lib);
+  writeFileSync(join(lib, 'db.png'), PNG);
+  writeFileSync(join(userData, 'library.json'), JSON.stringify({ root: lib }));
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  const r = data(await tools.applyOps('d.konai', [{ op: 'diagram', nodes: [{ key: 'db', label: 'mongo', icon: 'db.png' }, { key: 'api' }], edges: [{ from: 'api', to: 'db' }] }]));
+  assert.deepEqual(r.warnings, []);
+  const read = parse(readFileSync(join(dir, 'd.konai'), 'utf8'));
+  assert.ok(read.ok && read.elements.filter((el) => el.type === 'image').length === 1 && Object.keys(read.files).length === 1);
+  const bad = await tools.applyOps('d.konai', [{ op: 'diagram', nodes: [{ key: 'x', icon: 'nope.png' }] }]);
+  assert.ok(!bad.ok && /nodes\[0\]\.icon/.test(bad.error));
+}));

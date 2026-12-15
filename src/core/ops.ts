@@ -12,7 +12,8 @@ import type { BindableElement } from './bindings.ts';
 import { isBindable, isLinear, remapBindings, unbindMissing, unbindUnmoved, updateBoundArrows } from './bindings.ts';
 import { DEFAULT_NODESEP, DEFAULT_RANKSEP, FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_EDGES, autoLayout, layoutTree, titleRoom } from './autoLayout.ts';
 import { applyStyleTo } from './clipboard.ts';
-import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
+import { DiagramError, applyDiagram } from './diagram.ts';
+import { DEFAULT_STYLE, LINE_HEIGHT, SHAPE_TYPES, STYLE_SECTIONS, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
 import { isFontId } from './fonts.ts';
 import { move } from './hit.ts';
@@ -23,8 +24,8 @@ import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
 import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts';
 import { centerOf, keepTurnedCorner, outerBounds } from './rotate.ts';
-import { parse, serialize } from './scene.ts';
-import type { Binding, Box, DrawElement, ElementStyle, FileEntry, Files, LinearElement, Point } from './types.ts';
+import { isKey, parse, serialize, withoutKey } from './scene.ts';
+import type { Binding, Box, DrawElement, ElementStyle, FileEntry, Files, FlowDirection, LinearElement, Point } from './types.ts';
 import { SIDES, lineOutline } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
 import { MAX_CELL_TEXT, MAX_COLUMNS, MAX_ROWS, MIN_COLUMN, createTable, deleteColumn, deleteRow, fitTable, insertColumn, insertRow, scaleColumns, scaleTable, setRowHeight, tableTexts, updateCells } from './table.ts';
@@ -50,10 +51,14 @@ export interface OpsContext {
   rng?: Rng;
   /** A library picture by its id: its stored entry and pixel size, or why it cannot be had. Without it, no icons. */
   image?: (icon: string) => { fileId: string; entry: FileEntry; width: number; height: number } | string;
+  /** The direction the drawing's diagram was last laid out in (kept with the drawing by the caller); none: null or left out. */
+  direction?: FlowDirection | null;
 }
 
 export type OpsResult =
-  | { ok: true; elements: DrawElement[]; ids: string[]; refs: Record<string, string>; files: Files; warnings: string[] }
+  | { ok: true; elements: DrawElement[]; ids: string[]; refs: Record<string, string>; files: Files; warnings: string[];
+      /** The direction a diagram operation laid the drawing out in: the caller keeps it with the drawing. */
+      direction?: FlowDirection }
   | { ok: false; error: string; index: number };
 
 /** A refusal of one operation, with why. */
@@ -521,13 +526,16 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   const framed = new Map<string, Set<string>>();
   // The elements by id, made again only after an operation changed the list (each lookup is then quick).
   let byId = new Map<string, DrawElement>();
+  let byKey = new Map<string, DrawElement>();
   let byGroup = new Map<string, string[]>();
   let indexed: DrawElement[] | null = null;
   const index = () => {
     if (indexed === els) return;
     byId = new Map(els.map((el) => [el.id, el]));
+    byKey = new Map();
     byGroup = new Map();
     for (const el of els) {
+      if (el.key !== undefined && !byKey.has(el.key)) byKey.set(el.key, el);
       for (const g of el.groupIds ?? []) {
         const list = byGroup.get(g);
         if (list) list.push(el.id);
@@ -546,11 +554,24 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     index();
     return byGroup.get(refs.get(v) ?? v) ?? null;
   };
+  /** The element with this key (see isKey in scene.ts), or undefined. */
+  const keyed = (key: string): DrawElement | undefined => {
+    index();
+    return byKey.get(key);
+  };
+  // A name is a ref of this list, else an element's id, else an element's key.
   const resolve = (v: unknown, name: string): string => {
     if (typeof v !== 'string') throw new OpError(`${name} must be an id`);
-    const id = refs.get(v) ?? v;
+    const id = refs.get(v) ?? (lookup(v) ? v : keyed(v)?.id ?? v);
     if (!lookup(id)) throw new OpError(`${name}: no element ${v}`);
     return id;
+  };
+  /** A key an operation gives an element: a good one, on no other element. */
+  const newKey = (v: unknown, owner: string | null): string => {
+    if (!isKey(v)) throw new OpError('key must be 1 to 64 characters with no space');
+    const holder = keyed(v);
+    if (holder && holder.id !== owner) throw new OpError(`key ${v} is already used`);
+    return v;
   };
   const resolveAll = (v: unknown, name: string): Set<string> => {
     if (!Array.isArray(v) || !v.length || v.length > MAX_IDS) throw new OpError(`${name} must be a list of 1 to ${MAX_IDS} ids`);
@@ -579,20 +600,23 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   // A ref names a new element for the later operations; it may not hide an element that is there.
   const named = (ref: unknown, id: string) => {
     if (ref === undefined) return;
-    if (typeof ref !== 'string' || !ref || refs.has(ref) || lookup(ref)) throw new OpError('ref must be a new name, not one already used nor an element\'s id');
+    if (typeof ref !== 'string' || !ref || refs.has(ref) || lookup(ref) || keyed(ref)) throw new OpError('ref must be a new name, not one already used nor an element\'s id or key');
     refs.set(ref, id);
   };
   const made = () => { if (ids.length > MAX_IDS) throw new OpError(`at most ${MAX_IDS} new elements at once`); };
-  for (let index = 0; index < list.length; index++) {
-    const op = list[index];
-    try {
-      if (!isFields(op)) throw new OpError('op must be an object with an op name');
+  // The keys a diagram named (their ids go into the result's refs), and the direction it laid out in.
+  const diagramKeys = new Set<string>();
+  let direction: FlowDirection | undefined;
+  /** One operation applied to `els`; a refusal is thrown. */
+  const runOp = (op: Fields): void => {
       switch (op.op) {
         case 'create': {
           // A frame (contains) is placed round its members and sent to the very back.
           const members = isFields(op.element) && op.element.contains !== undefined ? [...resolveAll(op.element.contains, 'contains')].map((id) => lookup(id)).filter((el): el is DrawElement => !!el) : null;
           const raw = members && isFields(op.element) ? frameAround(op.element, members) : op.element;
-          const el = create(raw, ctx, files);
+          const key = isFields(op.element) && op.element.key !== undefined ? newKey(op.element.key, null) : undefined;
+          const fresh = create(raw, ctx, files);
+          const el = key === undefined ? fresh : { ...fresh, key };
           named(op.ref, el.id);
           if (members) framed.set(el.id, new Set(members.map((m) => m.id)));
           // A frame goes just below the lowest of what it holds (so a frame made inside another stays above it).
@@ -604,7 +628,23 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
         }
         case 'update': {
           const id = resolve(op.id, 'id');
-          els = els.map((el) => (el.id === id ? update(el, op.set, ctx.measure) : el));
+          if (!isFields(op.set)) throw new OpError('set must be an object');
+          // Its key and its kind of shape are not fields of a kind of element: taken here, the rest by update.
+          const { key, shape, ...rest } = op.set;
+          const keyTo = key === undefined || key === null ? key : newKey(key, id);
+          if (shape !== undefined && !SHAPE_TYPES.some((t) => t === shape)) throw new OpError('shape must be rectangle, ellipse or diamond');
+          els = els.map((el) => {
+            if (el.id !== id) return el;
+            let out = Object.keys(rest).length ? update(el, rest, ctx.measure) : el;
+            if (shape !== undefined && shape !== out.type) {
+              const to = SHAPE_TYPES.find((t) => t === shape);
+              if (!to || (out.type !== 'rectangle' && out.type !== 'ellipse' && out.type !== 'diamond')) throw new OpError('shape: only a rectangle, an ellipse or a diamond can change its shape');
+              out = { ...out, type: to };
+            }
+            if (keyTo === null) out = withoutKey(out);
+            else if (keyTo !== undefined && keyTo !== out.key) out = { ...out, key: keyTo };
+            return out;
+          });
           break;
         }
         case 'move': {
@@ -634,7 +674,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           };
           const raw: Record<string, unknown> = {};
           for (const k of ['route', 'corners', 'label', 'labelSide', 'labelSize', 'startArrowhead', 'endArrowhead', 'arrowheadSize']) if (op[k] !== undefined) raw[k] = op[k];
-          const el = finishCreate(line, raw, ctx.measure);
+          const key = op.key === undefined ? undefined : newKey(op.key, null);
+          const finished = finishCreate(line, raw, ctx.measure);
+          const el = key === undefined ? finished : { ...finished, key };
           named(op.ref, el.id);
           els = [...els, el];
           ids.push(el.id);
@@ -736,6 +778,45 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           els = laid;
           break;
         }
+        case 'diagram': {
+          // Boxes, lines and frames said in one piece: diagram.ts turns them into the operations above and
+          // hands them back here one by one. What comes out as it was before is the old object again.
+          const old = new Map(els.map((el) => [el.id, el]));
+          try {
+            const done = applyDiagram(op, {
+              run: (inner, path) => {
+                try {
+                  runOp(inner);
+                } catch (e) {
+                  if (e instanceof OpError) throw new OpError(`${path}: ${e.message}`);
+                  throw e;
+                }
+              },
+              all: () => els,
+              keyed,
+              resolve: (name) => lookup(refs.get(name) ?? (lookup(name) ? name : keyed(name)?.id ?? name)),
+              icon: (id) => (ctx.image ? ctx.image(id) : 'icons are not available here'),
+              style: (raw, filled, path) => {
+                try {
+                  return styleFrom(raw, filled);
+                } catch (e) {
+                  if (e instanceof OpError) throw new OpError(`${path}: ${e.message}`);
+                  throw e;
+                }
+              },
+            }, ctx.direction ?? null);
+            for (const key of done.keys) diagramKeys.add(key);
+            if (done.direction) direction = done.direction;
+          } catch (e) {
+            if (e instanceof DiagramError) throw new OpError(e.message);
+            throw e;
+          }
+          els = updateBoundArrows(unbindMissing(els)).map((el) => {
+            const was = old.get(el.id);
+            return was && was !== el && same(was, el) ? was : el;
+          });
+          break;
+        }
         case 'group': {
           // Grouped where they all are: inside the deepest group they share (as inside an entered group in the
           // app), else outermost; each thing taken whole (a group is never split).
@@ -772,7 +853,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const dx = op.dx === undefined ? 10 : num(op.dx, 'dx'), dy = op.dy === undefined ? 10 : num(op.dy, 'dy');
           const originals = els.filter((el) => which.has(el.id));
           const idMap = new Map(originals.map((el) => [el.id, randomId(ctx.rng)]));
-          const moved = remapBindings(originals.map((el) => datedNow({ ...move(el, dx, dy), id: idMap.get(el.id) ?? randomId(ctx.rng), seed: randomSeed(ctx.rng) }, ctx.now)), idMap);
+          const moved = remapBindings(originals.map((el) => datedNow({ ...move(withoutKey(el), dx, dy), id: idMap.get(el.id) ?? randomId(ctx.rng), seed: randomSeed(ctx.rng) }, ctx.now)), idMap);
           // Groups copied whole become new groups; the copies stay in the group they were made in (see withinOf).
           const whole = wholeGroups(els, which);
           const within = withinOf(op.within, which);
@@ -814,8 +895,14 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
       }
+  };
+  for (let index = 0; index < list.length; index++) {
+    const op = list[index];
+    try {
+      if (!isFields(op)) throw new OpError('op must be an object with an op name');
+      runOp(op);
     } catch (e) {
       if (e instanceof OpError) return { ok: false, error: e.message, index };
       throw e;
@@ -839,12 +926,26 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
       }
     }
   }
-  return { ok: true, elements: els, ids, refs: Object.fromEntries(refs), files, warnings: warningsFor(els, new Set(changed), ctx.measure) };
+  // A key that is on two elements at the end (it cannot be: every way to set one checks) would break the file.
+  const seen = new Set<string>();
+  for (const el of els) {
+    if (el.key === undefined) continue;
+    if (seen.has(el.key)) return { ok: false, error: `key ${el.key} would be on two elements`, index: -1 };
+    seen.add(el.key);
+  }
+  const names: Record<string, string> = Object.fromEntries(refs);
+  for (const key of diagramKeys) {
+    const el = keyed(key);
+    if (el && names[key] === undefined) names[key] = el.id;
+  }
+  return { ok: true, elements: els, ids, refs: names, files, warnings: warningsFor(els, new Set(changed), ctx.measure), ...(direction ? { direction } : {}) };
 }
 
 /** One element as an agent reads it. */
 export interface SceneElement {
   id: string;
+  /** Its lasting name, when it has one: operations take it where they take an id. */
+  key?: string;
   type: DrawElement['type'];
   x: number;
   y: number;
@@ -885,6 +986,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
     revision,
     elements: elements.map((el): SceneElement => {
       const out: SceneElement = { id: el.id, type: el.type, x: round(el.x), y: round(el.y), width: round(el.width), height: round(el.height), strokeColor: el.strokeColor, backgroundColor: el.backgroundColor };
+      if (el.key !== undefined) out.key = el.key;
       if (el.angle) out.angle = round(el.angle * 1000) / 1000;
       if (el.groupIds?.length) out.groupIds = [...el.groupIds];
       if (el.type === 'text' || el.type === 'note') out.text = el.text;

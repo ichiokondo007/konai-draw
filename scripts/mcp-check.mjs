@@ -75,6 +75,18 @@ async function run(label, cmd, args, { full = true } = {}) {
     ] });
     const laid = laidOut && !laidOut.isError ? JSON.parse(laidOut.content[0].text) : null;
     check(`${label}: apply_ops with layout places boxes made at 0, 0 with no warnings`, !!laid && laid.warnings.length === 0, JSON.stringify(laidOut).slice(0, 400));
+    // One diagram, no coordinates; a second one adds to it by key.
+    const drawn = await s.call('apply_ops', { file: 'diagram.konai', ops: [{ op: 'diagram', layout: 'LR',
+      nodes: [{ key: 'web', label: 'Web' }, { key: 'api1', label: 'API 1' }, { key: 'api2', label: 'API 2' }, { key: 'db', label: 'DB', shape: 'ellipse' }],
+      edges: [{ from: 'web', to: 'api1' }, { from: 'web', to: 'api2' }, { from: 'api1', to: 'db' }, { from: 'api2', to: 'db' }],
+      groups: [{ key: 'app', label: 'APP', members: ['api1', 'api2'] }] }] });
+    const drawnData = drawn && !drawn.isError ? JSON.parse(drawn.content[0].text) : null;
+    check(`${label}: apply_ops with a diagram draws boxes, lines and a frame with no warnings`, !!drawnData && drawnData.warnings.length === 0 && Object.keys(drawnData.refs).length === 9, JSON.stringify(drawn).slice(0, 400));
+    const more = await s.call('apply_ops', { file: 'diagram.konai', ops: [{ op: 'diagram', nodes: [{ key: 'cache', label: 'Redis' }], edges: [{ from: 'api1', to: 'cache' }] }] });
+    const keyed = await s.call('describe', { file: 'diagram.konai' });
+    const keyedScene = keyed && !keyed.isError ? JSON.parse(keyed.content[0].text) : null;
+    const xOf = (key) => keyedScene?.elements.find((e) => e.key === key)?.x;
+    check(`${label}: a second diagram adds by key, in the saved direction; describe shows the keys`, !more?.isError && !!keyedScene && keyedScene.elements.length === 11 && keyedScene.elements.filter((e) => e.key).length === 11 && xOf('web') < xOf('api1') && xOf('api1') < xOf('cache'), JSON.stringify(more).slice(0, 300));
     const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
     check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
     const rendered = await s.call('render', { file: 'check.konai' }, 60000);

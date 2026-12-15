@@ -3721,6 +3721,47 @@ module.exports = async (ctx) => {
     await key('Escape');
   }
 
+  // ---- diagram operation: keys, one undo step, copies without a key, the direction saved with the drawing ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400);
+    const DIAGRAM = { op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'ellipse' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }], groups: [{ key: 'app', label: 'APP', members: ['api'] }] };
+    const rev0 = await js(`window.__konaiDebug.state.revision`);
+    const made = await js(`window.__konaiDebug.applyOps([${JSON.stringify(DIAGRAM)}])`);
+    await sleep(300);
+    const keyOf = async (key) => (await els()).find((e) => e.key === key);
+    {
+      const [web, api, db, app] = [await keyOf('web'), await keyOf('api'), await keyOf('db'), await keyOf('app')];
+      check('diagram: one operation draws keyed boxes, lines and a frame, left to right', made.ok && made.warnings.length === 0 && (await els()).length === 6 && web.x < api.x && api.x < db.x && app.x < api.x && db.type === 'ellipse', JSON.stringify(made).slice(0, 200));
+    }
+    const rev1 = await js(`window.__konaiDebug.state.revision`);
+    await js(`window.__konaiDebug.applyOps([${JSON.stringify(DIAGRAM)}])`); await sleep(200);
+    const rev2 = await js(`window.__konaiDebug.state.revision`);
+    check('diagram: one undo step, and the same diagram again adds none', rev1 === rev0 + 1 && rev2 === rev1, JSON.stringify([rev0, rev1, rev2]));
+    // A second diagram without a direction adds a box and keeps left to right.
+    const webId = (await keyOf('web')).id;
+    await js(`window.__konaiDebug.applyOps([{ op: 'diagram', nodes: [{ key: 'cache', label: 'Redis' }], edges: [{ from: 'db', to: 'cache' }] }])`); await sleep(250);
+    {
+      const [web, db, cache] = [await keyOf('web'), await keyOf('db'), await keyOf('cache')];
+      check('diagram: a second one adds by key, keeps ids and the direction', web.id === webId && db.x < cache.x && Math.abs(db.y - cache.y) < 80 && (await js(`window.__konaiDebug.state.diagramDirection`)) === 'LR', JSON.stringify([web.x, db.x, cache.x, cache.y]));
+    }
+    // Copies carry no key: duplicate (Ctrl+D) and copy and paste.
+    await js(`window.__konaiDebug.select(${JSON.stringify([webId])})`); await sleep(150);
+    await key('d', ['control']); await sleep(250);
+    {
+      const L = await els();
+      const copies = L.filter((e) => e.type === 'rectangle' && e.labels && e.labels.center === 'Web');
+      check('diagram: a duplicate has no key, the original keeps it', copies.length === 2 && copies.filter((e) => e.key === 'web').length === 1 && copies.filter((e) => e.key === undefined).length === 1, JSON.stringify(copies.map((e) => e.key)));
+    }
+    // Saved with the drawing and back when it is read: keys and the direction.
+    const text = await js(`window.__konaiDebug.sceneText()`);
+    const saved = JSON.parse(text);
+    check('diagram: keys and the direction are in the saved drawing', saved.appState.diagramDirection === 'LR' && saved.version === 2 && saved.elements.filter((e) => e.key).length === 8, JSON.stringify([saved.appState.diagramDirection, saved.elements.filter((e) => e.key).length]));
+    await key('z', ['control']); await sleep(200); await key('z', ['control']); await sleep(200); await key('z', ['control']); await sleep(250);
+    check('diagram: undo steps back through the duplicate, the second diagram and the first', (await els()).length === 0, String((await els()).length));
+    await key('Escape');
+  }
+
   // ---- 効果線: the window, placing by click and drag, the background row, undo; moving the windows ----
   {
     stub.msgResponse = 1;
