@@ -12,6 +12,7 @@ import type { BindableElement } from './bindings.ts';
 import { isBindable, isLinear, remapBindings, unbindMissing, unbindUnmoved, updateBoundArrows } from './bindings.ts';
 import { DEFAULT_NODESEP, DEFAULT_RANKSEP, FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_EDGES, autoLayout, layoutTree, titleRoom } from './autoLayout.ts';
 import { applyStyleTo } from './clipboard.ts';
+import { DiagramError, applyDiagram } from './diagram.ts';
 import { DEFAULT_STYLE, LINE_HEIGHT, SHAPE_TYPES, STYLE_SECTIONS, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
 import { isFontId } from './fonts.ts';
@@ -24,7 +25,7 @@ import type { LabelSlot } from './labels.ts';
 import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts';
 import { centerOf, keepTurnedCorner, outerBounds } from './rotate.ts';
 import { isKey, parse, serialize, withoutKey } from './scene.ts';
-import type { Binding, Box, DrawElement, ElementStyle, FileEntry, Files, LinearElement, Point } from './types.ts';
+import type { Binding, Box, DrawElement, ElementStyle, FileEntry, Files, FlowDirection, LinearElement, Point } from './types.ts';
 import { SIDES, lineOutline } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
 import { MAX_CELL_TEXT, MAX_COLUMNS, MAX_ROWS, MIN_COLUMN, createTable, deleteColumn, deleteRow, fitTable, insertColumn, insertRow, scaleColumns, scaleTable, setRowHeight, tableTexts, updateCells } from './table.ts';
@@ -50,10 +51,14 @@ export interface OpsContext {
   rng?: Rng;
   /** A library picture by its id: its stored entry and pixel size, or why it cannot be had. Without it, no icons. */
   image?: (icon: string) => { fileId: string; entry: FileEntry; width: number; height: number } | string;
+  /** The direction the drawing's diagram was last laid out in (kept with the drawing by the caller); none: null or left out. */
+  direction?: FlowDirection | null;
 }
 
 export type OpsResult =
-  | { ok: true; elements: DrawElement[]; ids: string[]; refs: Record<string, string>; files: Files; warnings: string[] }
+  | { ok: true; elements: DrawElement[]; ids: string[]; refs: Record<string, string>; files: Files; warnings: string[];
+      /** The direction a diagram operation laid the drawing out in: the caller keeps it with the drawing. */
+      direction?: FlowDirection }
   | { ok: false; error: string; index: number };
 
 /** A refusal of one operation, with why. */
@@ -599,10 +604,11 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     refs.set(ref, id);
   };
   const made = () => { if (ids.length > MAX_IDS) throw new OpError(`at most ${MAX_IDS} new elements at once`); };
-  for (let index = 0; index < list.length; index++) {
-    const op = list[index];
-    try {
-      if (!isFields(op)) throw new OpError('op must be an object with an op name');
+  // The keys a diagram named (their ids go into the result's refs), and the direction it laid out in.
+  const diagramKeys = new Set<string>();
+  let direction: FlowDirection | undefined;
+  /** One operation applied to `els`; a refusal is thrown. */
+  const runOp = (op: Fields): void => {
       switch (op.op) {
         case 'create': {
           // A frame (contains) is placed round its members and sent to the very back.
@@ -772,6 +778,45 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           els = laid;
           break;
         }
+        case 'diagram': {
+          // Boxes, lines and frames said in one piece: diagram.ts turns them into the operations above and
+          // hands them back here one by one. What comes out as it was before is the old object again.
+          const old = new Map(els.map((el) => [el.id, el]));
+          try {
+            const done = applyDiagram(op, {
+              run: (inner, path) => {
+                try {
+                  runOp(inner);
+                } catch (e) {
+                  if (e instanceof OpError) throw new OpError(`${path}: ${e.message}`);
+                  throw e;
+                }
+              },
+              all: () => els,
+              keyed,
+              resolve: (name) => lookup(refs.get(name) ?? (lookup(name) ? name : keyed(name)?.id ?? name)),
+              icon: (id) => (ctx.image ? ctx.image(id) : 'icons are not available here'),
+              style: (raw, filled, path) => {
+                try {
+                  return styleFrom(raw, filled);
+                } catch (e) {
+                  if (e instanceof OpError) throw new OpError(`${path}: ${e.message}`);
+                  throw e;
+                }
+              },
+            }, ctx.direction ?? null);
+            for (const key of done.keys) diagramKeys.add(key);
+            if (done.direction) direction = done.direction;
+          } catch (e) {
+            if (e instanceof DiagramError) throw new OpError(e.message);
+            throw e;
+          }
+          els = updateBoundArrows(unbindMissing(els)).map((el) => {
+            const was = old.get(el.id);
+            return was && was !== el && same(was, el) ? was : el;
+          });
+          break;
+        }
         case 'group': {
           // Grouped where they all are: inside the deepest group they share (as inside an entered group in the
           // app), else outermost; each thing taken whole (a group is never split).
@@ -850,8 +895,14 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
       }
+  };
+  for (let index = 0; index < list.length; index++) {
+    const op = list[index];
+    try {
+      if (!isFields(op)) throw new OpError('op must be an object with an op name');
+      runOp(op);
     } catch (e) {
       if (e instanceof OpError) return { ok: false, error: e.message, index };
       throw e;
@@ -875,7 +926,19 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
       }
     }
   }
-  return { ok: true, elements: els, ids, refs: Object.fromEntries(refs), files, warnings: warningsFor(els, new Set(changed), ctx.measure) };
+  // A key that is on two elements at the end (it cannot be: every way to set one checks) would break the file.
+  const seen = new Set<string>();
+  for (const el of els) {
+    if (el.key === undefined) continue;
+    if (seen.has(el.key)) return { ok: false, error: `key ${el.key} would be on two elements`, index: -1 };
+    seen.add(el.key);
+  }
+  const names: Record<string, string> = Object.fromEntries(refs);
+  for (const key of diagramKeys) {
+    const el = keyed(key);
+    if (el && names[key] === undefined) names[key] = el.id;
+  }
+  return { ok: true, elements: els, ids, refs: names, files, warnings: warningsFor(els, new Set(changed), ctx.measure), ...(direction ? { direction } : {}) };
 }
 
 /** One element as an agent reads it. */
