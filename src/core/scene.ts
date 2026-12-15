@@ -26,9 +26,12 @@ export const FILE_TYPE = 'konai-draw';
 export const FILE_VERSION = 2;
 /** A key is at most this long. */
 export const MAX_KEY = 64;
-/** A key (an element's lasting name): 1 to MAX_KEY characters, none of them a space, a control character or `>`. */
+/**
+ * A key (an element's lasting name): 1 to MAX_KEY characters, none of them a space or a control character.
+ * (A line made by the diagram operation is named `from>to`; a box's key there may not hold `>`: see diagram.ts.)
+ */
 export function isKey(v: unknown): v is string {
-  return typeof v === 'string' && v.length >= 1 && v.length <= MAX_KEY && !/[\s\u0000-\u001f\u007f>]/.test(v);
+  return typeof v === 'string' && v.length >= 1 && v.length <= MAX_KEY && !/[\s\u0000-\u001f\u007f]/.test(v);
 }
 /** The element without its key (a copy never carries one); the same object when it has none. */
 export function withoutKey<T extends DrawElement>(el: T): T {

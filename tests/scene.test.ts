@@ -87,7 +87,7 @@ const keyed = (keys: unknown[]) => JSON.stringify({ type: 'konai-draw', version:
 
 test('key: kept when valid, dropped when not', () => {
   const r = parse(keyed(['api', 'データベース', 'a b', 'a>b', '', 'x'.repeat(65), 42, 'x'.repeat(64), 'tab\there'])) as Ok;
-  assert.deepEqual(r.elements.map((el) => el.key), ['api', 'データベース', undefined, undefined, undefined, undefined, undefined, 'x'.repeat(64), undefined]);
+  assert.deepEqual(r.elements.map((el) => el.key), ['api', 'データベース', undefined, 'a>b', undefined, undefined, undefined, 'x'.repeat(64), undefined]);
   assert.ok(!('key' in r.elements[2]), 'a dropped key leaves no field');
 });
 test('key: the first of a repeated key keeps it', () => {

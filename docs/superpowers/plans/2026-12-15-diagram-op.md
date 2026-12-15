@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- `key`: 1–64 characters, none of them whitespace, a control character or `>`. Unique per drawing. File version stays 2; a file without keys reads as before.
+- `key`: 1–64 characters, none of them whitespace or a control character; a node's or group's key in a `diagram` also has no `>` (a line's default key is `from>to`). Unique per drawing. File version stays 2; a file without keys reads as before.
 - Copies never carry a `key`: `duplicate`, paste (`placePasted`), anything placed from the library.
 - Resolving a name in any operation: `ref`, then element id, then `key`.
 - `diagram` writes only what it is told: fields left out of a node, edge or group stay as they are; things not named are not touched and never deleted.
