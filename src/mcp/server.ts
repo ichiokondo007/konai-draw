@@ -11,15 +11,30 @@ import type { ToolResult } from './tools.ts';
 import { renderFile } from './render.ts';
 
 const INSTRUCTIONS = `konai-draw makes hand-drawn diagrams (.konai files) for documents: rough architecture sketches,
-wiring sketches, flow sketches. Draw with apply_ops, then look with render and fix what looks wrong.
+wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation), then look with
+render and fix what looks wrong.
 
 Files: a path to a .konai file inside the working folder (made if missing).
 apply_ops takes a list of operations applied all or nothing; later operations can name elements made earlier
 in the same list by their "ref". Coordinates are in px, y down. Leave sizes out unless they matter: shapes size
 themselves to their labels (rectangle 160×80 at least).
 
+The easy way for boxes and arrows is one diagram operation, with no coordinates:
+{op:"diagram", layout?:"TB"|"LR"|"BT"|"RL"|"keep", nodes:[{key, label?, shape?:"rectangle"|"ellipse"|"diamond", style?, icon?}],
+ edges:[{from, to, label?, style?, kind?:"arrow"|"line", route?, key?}], groups:[{key, label?, members:[keys], style?}]}
+key: a lasting name you choose (1–64 characters, no space; no ">" in a node's or group's). describe shows it, and every
+operation takes a key where it takes an id: {op:"update", id:"api", set:{...}}, {op:"delete", ids:["old"]}. groups are
+frames drawn round their members (a group may hold groups). icon: an id from list_icons, drawn in the node's box.
+A later diagram changes only what it names: a new key is made; a known key is changed in what you write (label, style,
+shape, icon; an edge is connected elsewhere; a group's members are those you list); everything else stays. Nothing is
+deleted — use delete with keys. An edge's key is "from>to" unless you give one (give one for a second line between the
+same two). Unless layout is "keep", every keyed box is laid out again: in the direction you write, else the one this
+drawing was last given (it is saved with the file; TB at first). layout:"keep" moves nothing: new boxes go under what
+they are joined to. nodesep, ranksep, x, y as in layout. Texts, notes and tables are made with create (give them a key
+to connect them). For pin-by-pin wiring sketches use create, connect and layout with sides:"keep" instead.
+
 Operations:
-- create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, ...}}
+- create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, key?, ...}}
   types: rectangle, ellipse, diamond, blockArrow, brace, text {text, fontSize?}, note {text}, line/arrow {points:[[x,y],...]},
   image {icon, x, y} (icon id from list_icons),
   effect {kind, x, y, width?, height?}: a hand-drawn mark to point at something — exclaim (!! speech bubble), sparkle,
@@ -36,12 +51,13 @@ Operations:
   labels (shapes): {center|top|bottom|left|right|topLeft|topRight|bottomLeft|bottomRight: "text"}; "\\n" breaks lines.
   A frame round other elements: {type:"rectangle", contains:[ids or refs], labels:{topLeft:"APP"}} (no x/y/size;
   dashed light gray by default; sent to the back).
-- connect: {op:"connect", ref?, from, to, kind?:"arrow"|"line", fromSide?, fromAt?, toSide?, toAt?, route?:"straight"|"elbow"|"curve",
+- connect: {op:"connect", ref?, key?, from, to, kind?:"arrow"|"line", fromSide?, fromAt?, toSide?, toAt?, route?:"straight"|"elbow"|"curve",
   label?, style?, startArrowhead?, endArrowhead?, arrowheadSize?}. Arrowheads: "arrow" (open), "triangle" (filled) or null;
   arrowheadSize: "small"|"medium"|"large" (both ends; line/arrow create and update take them too). Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
   side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
 - reconnect: {op:"reconnect", id, from?, to?, fromSide?, fromAt?, toSide?, toAt?} ("auto" removes a side).
-- update: {op:"update", id, set:{x?, y?, width?, height?, angle?, strokeColor?, backgroundColor?, fillStyle?, strokeStyle?, strokeWidth?, ...}}
+- update: {op:"update", id, set:{x?, y?, width?, height?, angle?, strokeColor?, backgroundColor?, fillStyle?, strokeStyle?, strokeWidth?, ...,
+  key? (a key, or null for none), shape? ("rectangle"|"ellipse"|"diamond": a shape made another kind in place)}}
 - move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot, text}, reorder {ids, to:"front"|"back"|"forward"|"backward"},
   tableInsert / tableDelete (see table).
 - group: {op:"group", ref?, ids} makes the things one group (moved, selected and copied together; a group inside a group is
