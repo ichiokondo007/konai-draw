@@ -18,6 +18,7 @@
 - `diagram` writes only what it is told: fields left out of a node, edge or group stay as they are; things not named are not touched and never deleted.
 - All or nothing; the same `diagram` applied twice changes nothing the second time (every element the same object, so no undo step).
 - Limits: nodes + groups ≤ 500, edges ≤ 2000 (`MAX_LAYOUT_BOXES`, `MAX_LAYOUT_EDGES`). Unknown fields are refused (so `theme` is refused until C-1).
+- The direction a `diagram` lays out in is saved in the file as `appState.diagramDirection` (`TB`, `LR`, `BT`, `RL`; version stays 2; missing or unknown reads as none). A `diagram` without `layout` uses the saved one, else `TB`, and saves what it used; `keep` leaves it. Only `diagram` reads or writes it (not the `layout` operation, not the app's 自動 buttons). It travels as `OpsContext.direction` in and `OpsResult.direction` out.
 - An edge's key when left out: `` `${from}>${to}` `` with the keys as written.
 - `diagram.ts` is pure: no DOM, no randomness, no clock; it only reads the scene and returns operations.
 - No names, wording or code from existing products. UI wording in Japanese; comments and commits in English. Commit trailer: `Co-Authored-By: Claude Fable 5.2 <noreply@anthropic.com>`. Work on `feat/diagram-op`; do not merge to main.
@@ -53,6 +54,7 @@
 - `src/core/scene.ts`: `export const MAX_KEY = 64; export function isKey(v: unknown): v is string` (1–64 chars, no `/[\s\u0000-\u001f\u007f>]/`); `export function withoutKey<T extends DrawElement>(el: T): T` (the same object when it has none).
 - `parse`: an element's `key` is kept when `isKey` and not seen on an earlier element of the file; written after `groupIds` as the element's last field.
 - `placePasted` returns copies through `withoutKey`.
+- `types.ts`: `export type FlowDirection = 'TB' | 'LR' | 'BT' | 'RL'` (autoLayout's `LayoutDirection` becomes an alias of it); `AppState.diagramDirection?: FlowDirection`. `parse` keeps it when it is one of the four (else leaves the field out); `serialize` writes it when given. Tests in `tests/scene.test.ts`: `diagramDirection: kept when one of the four, left out otherwise, absent in an old file; written back as read`.
 
 - [ ] **Step 1: Failing tests.**
   - `tests/scene.test.ts` — `key: kept when valid, dropped when not`: elements with `key` `'api'`, `'データベース'`, `'a b'`, `'a>b'`, `''`, `'x'.repeat(65)`, `42` → keys read: `['api', 'データベース', undefined ×5]`. `key: the first of a repeated key keeps it`: two elements `key: 'api'` → `['api', undefined]`. `key: a file without keys reads as before` and `serialize(parse(...))` of a keyed scene equals the text it came from.
@@ -106,7 +108,8 @@ export function planDiagram(raw: unknown, elements: readonly DrawElement[]): Dia
 /** An icon's long side inside a node's box, and the room between the box, the icon and the label. */
 export const NODE_ICON_SIZE = 48, NODE_ICON_PADDING = 12;
 ```
-- `ops.ts`: `case 'diagram'` — `planDiagram(op, els)`; on `ok: false` → `OpError(error)`. Else each planned operation runs through the same switch (the loop body becomes a local `run(op)`; an `OpError` from a planned operation is thrown again as `` `diagram: ${message}` ``). After them, for every `key` in `plan.keys`, `refs` gets `key → id`; then every element that is data-equal (`same`) to the element of that id before the diagram is replaced by the old object. Icons named in `nodes[].icon` are collected by `iconsFor` in `src/mcp/tools.ts` too (it looks at `op.nodes[].icon` as well as `op.element.icon`).
+- `OpsContext.direction?: FlowDirection | null` (the drawing's saved direction); the ok `OpsResult` gains `direction?: FlowDirection` (set when a diagram laid out: the direction it used). `planDiagram(raw, elements, saved)` takes the saved direction as its third argument and returns `direction` in its ok result (undefined for `keep`).
+- `ops.ts`: `case 'diagram'` — `planDiagram(op, els, ctx.direction ?? null)`; on `ok: false` → `OpError(error)`. Else each planned operation runs through the same switch (the loop body becomes a local `run(op)`; an `OpError` from a planned operation is thrown again as `` `diagram: ${message}` ``). After them, for every `key` in `plan.keys`, `refs` gets `key → id`; then every element that is data-equal (`same`) to the element of that id before the diagram is replaced by the old object. Icons named in `nodes[].icon` are collected by `iconsFor` in `src/mcp/tools.ts` too (it looks at `op.nodes[].icon` as well as `op.element.icon`).
 - In this task every key named is new (Task 4 handles keys that are already there; until then a key already in the drawing → `` `nodes[i]: key ${key} is already used` ``, which Task 4 replaces).
 
 What `planDiagram` returns for new things, in this order:
@@ -120,6 +123,7 @@ Checks (each refused with its path, spec 3.6): raw is an object; unknown fields 
 - [ ] **Step 1: Failing tests** in `tests/diagram.test.ts` (helpers `ctx()` and `ok()` as in `tests/ops.test.ts`; `SERVICE = { nodes: user, proxy, lb, ws1–3, mongo, minio, mysql; edges: the nine of the auto layout spec's finished scene; groups: [{key:'app', label:'APP', members:['ws1','ws2','ws3']}] }`):
   - `one diagram makes the finished scene with no warnings` — `applyOps([], [{op:'diagram', ...SERVICE}], ctx())` → `warnings` `[]`; 10 shapes + 9 arrows; `refs` has all 19 keys (`'user>proxy'` among them); `user.y < proxy.y < lb.y < app.y < ws1.y < mongo.y`; the frame holds ws1–3 with 24 px; mongo, minio, mysql stand in the order of ws1–3.
   - `the same drawing as the operations written out` — the list `create`×9 (with `key`), `create` + `contains`, `connect`×9 (with `key`), `layout` with `frames` gives elements deep-equal to the diagram's once `id` (and ids inside bindings and `groupIds`) and `seed` are mapped away (both runs use `ctx()` with the same `rng`, so compare after replacing ids by keys).
+  - `the direction is handed back, and one left out is the saved one` — `layout:'LR'` → `result.direction === 'LR'`; no `layout` with `ctx.direction: 'LR'` → laid out left to right, `direction` `'LR'`; no `layout`, nothing saved → `'TB'`.
   - `each direction, and nodesep, ranksep, x, y are passed on` — `LR`: `user.x < proxy.x`; `x: 500, y: 300` → the top-left of the keyed boxes is (500, 300).
   - `shapes` — `shape: 'ellipse'` and `'diamond'` make those types; left out, a rectangle; the label is `labels.center`.
   - `a node with an icon is a box and a picture in one group` — with `ctx.image` answering a 100×50 picture: the box has `key`, `labels.bottom`, is at least 72 wide; the image is 48×24, centred in the box (`image.x + image.width / 2 === box.x + box.width / 2`), `image.y === box.y + 12`; both share one `groupIds` entry; the arrow to it is bound to the box; in the layout it is one box (no overlap with its neighbours, image still inside the box).
@@ -176,6 +180,7 @@ export function freePlace(size: Size, under: Box | null, all: Box | null, taken:
 - New lines: `connect` without sides. Existing boxes, frames not named and lines are not touched.
 
 - [ ] **Step 1: Failing tests:**
+  - `keep leaves the saved direction` — `result.direction === undefined`.
   - `keep: what is there does not move` — every pre-existing element `===` after `{nodes:[{key:'cache', label:'Redis'}], edges:[{from:'lb', to:'cache'}], layout:'keep'}`.
   - `keep: a new box goes under the box it is joined to, clear of the others` — `cache.y === lb.y + lb.height + 60`, no overlap with any box (in the finished scene the frame is under `lb`, so it is moved right of it).
   - `keep: a box joined to nothing goes under everything`; `keep: two new boxes do not lie on each other`.
@@ -190,6 +195,7 @@ export function freePlace(size: Size, under: Box | null, all: Box | null, taken:
 **Files:** Modify `src/mcp/server.ts`, `src/mcp/tools.ts` (icons in `nodes`), `tests/mcp.test.ts`, `scripts/mcp-check.mjs`, `scripts/smoke/restore.cjs`, `scripts/check-package.mjs`, `README.md`, `docs/architecture.md`; create `docs/superpowers/2026-12-15-diagram-op-ledger.md`.
 
 - [ ] **Step 1: Failing tests.**
+  - `tests/mcp.test.ts` — `a diagram's direction is saved in the file and used by the next diagram without one` (first call `layout:'LR'` → the file's `appState.diagramDirection === 'LR'`; second call adds a node with no `layout` → still left to right, still `'LR'`; a `layout` operation with `direction:'TB'` does not change it). Editor (`src/editor/editor.ts`, `files.ts`): `state.diagramDirection: FlowDirection | null`, read from an opened file, null for a new drawing, passed to `applyOps`, set from its result, written by `sceneText` and the autosave; smoke check `a diagram's direction is saved with the drawing and comes back when it is opened`.
   - `tests/mcp.test.ts` — `apply_ops with a diagram makes the file; a second diagram adds to it; describe shows the keys; undo steps back`: first call `SERVICE`-like (4 nodes, 1 group, 4 edges) → warnings `[]`; second call adds a node and an edge with the first's `revision` → the first's ids unchanged in `describe`, every keyed element has `key`; `undo` → the file's text after the first call. `a diagram's icon is read from the library` (the sandbox's library, as the existing icon test does).
   - `scripts/mcp-check.mjs`: one `apply_ops` with a `diagram` (座標なし) → no error, warnings `[]`; `describe` → a `key` on each node.
   - `scripts/smoke/restore.cjs` — a `diagram` through `__konaiDebug.applyOps`: one undo step puts the drawing back; applied twice the revision does not rise the second time; `Ctrl+D` on a keyed box → the copy has no `key`, the original keeps it; copy and paste → the pasted one has no `key`; save (`sceneText`) and open again → the same keys.
@@ -206,7 +212,7 @@ where it takes an id ({op:"update", id:"api", set:{...}}, {op:"delete", ids:["ol
 members. A second diagram changes only what it names: a new key is made, a known key is changed in what you write (label,
 style, shape, icon; an edge is connected elsewhere), everything else stays; nothing is deleted — use delete. An edge's key
 is "from>to" unless you give one (give one for a second line between the same two). By default all keyed boxes are laid
-out again (say the direction every time: it is TB when left out); layout:"keep" moves nothing and puts new boxes under
+out again, in the direction given, or the one the drawing was last given (it is saved; TB at first); layout:"keep" moves nothing and puts new boxes under
 what they are joined to. nodesep, ranksep, x, y as in layout. For pin-by-pin wiring sketches use create, connect and
 layout with sides:"keep" instead.
 ```
