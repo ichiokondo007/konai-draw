@@ -3923,7 +3923,8 @@ module.exports = async (ctx) => {
       && api2.labels.center === 'Orders API' && cache?.shape === 'cylinder' && second.some((e) => e.key === 'api>cache' && e.strokeStyle === 'dashed'), JSON.stringify(second.map((e) => e.key)));
     // The boxes are laid out again (one may move within the diagram), but the diagram's top left corner stays.
     const corner = (list) => { const boxes = list.filter((e) => e.type !== 'arrow' && e.type !== 'line'); return [Math.min(...boxes.map((e) => e.x)), Math.min(...boxes.map((e) => e.y))]; };
-    check('mermaid: a second import stays where the diagram is', JSON.stringify(corner(second)) === JSON.stringify(corner(first)) && corner(first)[0] === 80, JSON.stringify([corner(first), corner(second)]));
+    // (Within a px: a frame's top is counted a whole px above what it holds, so a frame at the top sits a fraction lower than a box there.)
+    check('mermaid: a second import stays where the diagram is', corner(second)[0] === corner(first)[0] && Math.abs(corner(second)[1] - corner(first)[1]) < 1 && corner(first)[0] === 80, JSON.stringify([corner(first), corner(second)]));
     await js(`document.getElementById('canvas').focus()`);
     await key('z', ['control']); await sleep(250);
     const back = await els();
