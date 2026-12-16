@@ -113,14 +113,17 @@ type Link = { unseen?: true; line?: true; dashed?: true; thick?: true; both?: tr
 type Node = { key: string; label?: string; shape?: Shape; classes: [string, number][]; own: Record<string, string> };
 type Group = { key: string; label: string; line: number; members: { group: boolean; id: string }[]; classes: [string, number][]; own: Record<string, string> };
 
-/** Splits a line at the `;` that end statements: not the ones in quotes, nor the one that ends `#quot;`. */
+/** Splits a line at the `;` that end statements: not the ones in quotes, nor the one that ends `#quot;`. A `%%` outside quotes starts a comment to the end. */
 function statements(line: string): string[] {
   const out: string[] = [];
   let from = 0, quoted = false;
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (c === '"') quoted = !quoted;
-    else if (c === ';' && !quoted && !/[#&]\w+$/.test(line.slice(from, i))) {
+    else if (c === '%' && !quoted && line[i + 1] === '%') {
+      line = line.slice(0, i);
+      break;
+    } else if (c === ';' && !quoted && !/[#&]\w+$/.test(line.slice(from, i))) {
       out.push(line.slice(from, i));
       from = i + 1;
     }
@@ -293,7 +296,13 @@ function read(text: string): MermaidResult {
       if (l.unseen) note('an unseen link (~~~) is left out');
       else {
         if (l.marked) note('a round or crossed line end is drawn as an arrow');
-        for (const a of from) for (const b of to) links.push({ from: a, to: b, link: l });
+        for (const a of from) {
+          for (const b of to) {
+            // A line here joins two different boxes.
+            if (a === b) note(`a link from ${a} to itself is left out`);
+            else links.push({ from: a, to: b, link: l });
+          }
+        }
       }
       from = to;
     }
@@ -304,7 +313,7 @@ function read(text: string): MermaidResult {
   let frontMatter = false, skipUntilBrace = false;
   for (let n = 0; n < lines.length; n++) {
     lineNo = n + 1;
-    const line = lines[n].trim();
+    let line = lines[n].trim();
     if (frontMatter) {
       if (line === '---') frontMatter = false;
       continue;
@@ -318,6 +327,8 @@ function read(text: string): MermaidResult {
       frontMatter = true;
       continue;
     }
+    // A quoted text may go on over the next lines: they are one statement, said at its first line.
+    while ((line.split('"').length - 1) % 2 === 1 && n + 1 < lines.length) line += `\n${lines[++n].trim()}`;
     for (const s of statements(line)) {
       if (layout === null) {
         const head = /^(flowchart|graph)(?:\s+(\S+))?$/.exec(s);

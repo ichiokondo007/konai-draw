@@ -219,6 +219,9 @@ try {
     const diagram = await request('tools/call', { name: 'apply_ops', arguments: { file: 'g.konai', ops: [{ op: 'diagram', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], edges: [{ from: 'a', to: 'b' }], groups: [{ key: 'g', members: ['b'] }] }] } });
     const diagramData = diagram.result?.isError ? null : JSON.parse(diagram.result?.content?.[0]?.text ?? 'null');
     check('konai-draw --mcp draws a diagram operation', !!diagramData && diagramData.warnings.length === 0 && !!diagramData.refs?.['a>b'], JSON.stringify(diagram).slice(0, 300));
+    const flow = await request('tools/call', { name: 'apply_ops', arguments: { file: 'm.konai', ops: [{ op: 'mermaid', text: 'flowchart LR\n  a[A] --> b[(B)]\n  subgraph g [G]\n    b\n  end' }] } });
+    const flowData = flow.result?.isError ? null : JSON.parse(flow.result?.content?.[0]?.text ?? 'null');
+    check('konai-draw --mcp reads a Mermaid flowchart with the mermaid operation', !!flowData && flowData.warnings.length === 0 && !!flowData.refs?.['a>b'] && !!flowData.refs?.g, JSON.stringify(flow).slice(0, 300));
     const tagged = await request('tools/call', { name: 'render', arguments: { file: 'g.konai', showIds: true } });
     const taggedImg = tagged.result?.content?.find((c) => c.type === 'image');
     const tagTable = tagged.result?.content?.find((c) => c.type === 'text')?.text ?? '';

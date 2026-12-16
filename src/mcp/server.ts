@@ -44,7 +44,7 @@ A flowchart you have as Mermaid text goes in as it is, as the same diagram:
   are added. Nothing is deleted — use delete with keys for what you took out of the text.
 - Only flowchart / graph is read; any other kind of diagram, or a line that cannot be read, is refused with its line
   number and nothing is made. What has no counterpart here (click, linkStyle, styles other than fill and stroke, a few
-  shapes) is left out and listed in warnings as "mermaid: line N: …". layout says the direction over the text's.
+  shapes, a link from a box to itself) is left out and listed in warnings as "mermaid: line N: …". layout says the direction over the text's.
 
 Operations:
 - create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, key?, ...}}

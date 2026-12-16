@@ -84,10 +84,14 @@ test('text: quotes, line breaks, other alphabets, brackets inside quotes, markup
     e["A &amp; B #quot;said#quot;"]
     f[<b>Strong</b> words<script>alert(1)</script>]
     g["fa:fa-user User"]
-    h{"Is it > 3?"}`);
+    h{"Is it > 3?"}
+    i["Two lines
+      as written"] --> a %% a comment after a statement
+    j["100%% sure"]`);
   assert.deepEqual(nodes(r), {
     a: ['rectangle', 'Text with (brackets) and [more]'], b: ['rectangle', 'First line\nsecond\nthird\nfourth'], c: ['rectangle', '日本語のラベル'], d: ['rectangle', 'Bold and plain'],
     e: ['rectangle', 'A & B "said"'], f: ['rectangle', 'Strong wordsalert(1)'], g: ['rectangle', 'User'], h: ['diamond', 'Is it > 3?'],
+    i: ['rectangle', 'Two lines\nas written'], j: ['rectangle', '100%% sure'],
   });
 });
 
@@ -125,6 +129,9 @@ test('every link, and its text written each way', () => {
   assert.deepEqual([by['b>c'].label, by['b>d'].label, by['b>e'].label, by['b>f'].label, by['b>g'].label, by['b>h'].label], ['yes', 'no', 'maybe', 'surely', 'with (brackets)', 'plain']);
   assert.deepEqual([by['b>e'].style, by['b>f'].style, by['b>h'].kind], [{ strokeStyle: 'dashed' }, { strokeWidth: 4 }, 'line']);
   assert.equal(r.notes.length, 3, 'the two end marks and the unseen link');
+  // A link from a box to itself has no line here: left out and said, the rest is read.
+  const loop = read('flowchart LR\n  a --> b\n  b -->|retry| b');
+  assert.deepEqual([edges(loop), loop.notes], [['a>b'], ['mermaid: line 3: a link from b to itself is left out']]);
 });
 
 test('chains, &, nodes defined on the way, and more lines between the same two', () => {

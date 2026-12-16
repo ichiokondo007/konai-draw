@@ -73,8 +73,8 @@ export function $<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
-/** The table windows (データから作成, 表の色): while one is open, the drawing behind it takes no keys or clipboard. */
-export const TABLE_WINDOWS = '#table-data, #table-colors';
+/** The table windows (データから作成, 表の色) and the Mermaid を取り込む window: while one is open, the drawing behind it takes no keys or clipboard. */
+export const TABLE_WINDOWS = '#table-data, #table-colors, #mermaid-import';
 export const tableWindowOpen = (): boolean => [...document.querySelectorAll<HTMLElement>(TABLE_WINDOWS)].some((w) => !w.hidden);
 
 /** A canvas's 2D context. */
@@ -389,6 +389,8 @@ export interface Editor {
   tableCommand(command: TableCommand, table: TableElement, range: CellRange): void;
   /** tableData.ts: the データから作成 window, for a new table (null) or to edit table `id`. */
   openTableData(id: string | null): void;
+  /** mermaidImport.ts: the Mermaid を取り込む window. */
+  openMermaidImport(): void;
   /** tableColors.ts: the 表の色 window for table `id`. */
   openTableColors(id: string): void;
   /** tableColors.ts: the 表の色 window closed as by 取り消し (the table as it was); nothing when it is shut. */
@@ -804,6 +806,7 @@ export function createEditor(): Editor {
     placeTable: notInstalled('placeTable'),
     openTableGrid: notInstalled('openTableGrid'),
     openTableData: notInstalled('openTableData'),
+    openMermaidImport: notInstalled('openMermaidImport'),
     openTableColors: notInstalled('openTableColors'),
     cancelTableColors: () => {},
     cellKey: notInstalled('cellKey'),

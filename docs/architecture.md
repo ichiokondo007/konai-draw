@@ -141,6 +141,8 @@ flowchart LR
 | コア | `src/core/diagram.ts` | `out/app.js`・`out/mcp.cjs` に含む | `diagram` 操作（箱・線・囲み枠を `key` で宣言する）。内容を検査し、今の図と比べて、ふつうの操作（`create`・`update`・`label`・`connect`・`reconnect`・`group`・`layout` など）を窓口に 1 つずつ渡す。`keep` の置き場所（`freePlace`）。DOM なし。5.20 参照 |
 | コア | `src/core/idTags.ts` | `out/app.js`・`out/mcp.cjs` に含む | 名札（MCP の `render` の `showIds`）。要素ごとの名札の文字（`tagTexts`：`key`、無ければ重複しない長さの ID の先頭）、出力画像のピクセルでの置き場所（`placeTags`）、対応表（`tagTable`）。描くのは `src/render.ts` の `drawIdTags`。DOM なし |
 | コア | `src/core/shapes.ts` | `out/app.js`・`out/mcp.cjs` に含む | 箱の形の定義（1 か所）。一覧（`SHAPE_CATALOG`：名前・日本語の表示名・図での意味・既定の大きさ）、形ごとの描く道筋（`shapeParts`）・輪郭の多角形（`shapeOutline`）・文字の範囲（`shapeTextBox`）、エージェント向けの説明文（`SHAPE_HELP`）。描画・線のつなぎ先・当たり判定・ラベル・スタイルパネルの「形」の行・MCP の説明がここを読む。DOM なし。5.21 参照 |
+| コア | `src/core/mermaid.ts` | `out/app.js`・`out/mcp.cjs` に含む | Mermaid の `flowchart` / `graph` の文を読んで、`diagram` 操作が受け取る形（`nodes`・`edges`・`groups`・`layout`）にする `parseMermaid`。読むだけで、描かない・並べない・要素を知らない。対応しない書き方は注意（`notes`）、読めない文は行の番号つきで断る。依存なし（自前の読み取り）。DOM なし。5.22 参照 |
+| UI | `src/editor/mermaidImport.ts` | `out/app.js` に含む | 「Mermaid を取り込む」の窓：文を貼る箱と「取り込む」だけ。中身は持たず、`mermaid` 操作を窓口に 1 回渡して結果（断った理由・読み飛ばした件数）を出す |
 | UI | `src/editor/shapePicker.ts` | `out/app.js` に含む | スタイルパネルの「形」の行。ボタンとアイコンを `SHAPE_CATALOG`・`shapeParts` から作り、押すと選択中の箱に `update`（`set.shape`）を 1 回で当てる |
 | UI | `src/editor/layoutTools.ts` | `out/app.js` に含む | スタイルパネルの「配置」（整列 6・均等 2・間隔の向きと値と適用、自動 2）。操作の窓口の `align` / `distribute` / `space` / `layout` を通す |
 | コア | `src/core/groups.ts` | `out/app.js` に含む | グループ（要素の `groupIds`、内側 → 外側）。中に入っているグループから選ぶ単位を決める規則、範囲選択の広げ方、グループ化・解除、複製・貼り付けでの ID の付け替え。DOM なし。5.15 参照 |
@@ -516,7 +518,7 @@ sequenceDiagram
 
 図を言葉で変える入口。今は削除・複製・重なり順のコマンドが使い、次の MCP サーバー・アプリ内の AI もここを通す。
 
-- `core/ops.ts` の `applyOps(elements, ops, ctx)` は、操作の並び（最大 500）を前から順に検査して当て、新しい要素の配列を返す。操作は `create`（四角・ひし形・楕円・ブロック矢印・括弧・文字・付箋・線・矢印）、`update`（位置・角度・大きさ・文字の大きさ・スタイル）、`move`、`delete`、`duplicate`、`connect`（2つの図形を中心どうしの線・矢印でつなぐ）、`label`（図形の 9 か所・線のラベル）、`reorder`（`front`・`back`・`forward`・`backward`）。後から足したもの：`reconnect`、`group`・`ungroup`（5.15）、`align`・`distribute`・`space`（5.16）、表（5.18）、`layout`（5.19）、`diagram`（5.20）。箱の形（5.21）は `create` の `type`・`update` の `set.shape` に書ける。名前は `ref` → ID → `key`（5.20）の順に探す。
+- `core/ops.ts` の `applyOps(elements, ops, ctx)` は、操作の並び（最大 500）を前から順に検査して当て、新しい要素の配列を返す。操作は `create`（四角・ひし形・楕円・ブロック矢印・括弧・文字・付箋・線・矢印）、`update`（位置・角度・大きさ・文字の大きさ・スタイル）、`move`、`delete`、`duplicate`、`connect`（2つの図形を中心どうしの線・矢印でつなぐ）、`label`（図形の 9 か所・線のラベル）、`reorder`（`front`・`back`・`forward`・`backward`）。後から足したもの：`reconnect`、`group`・`ungroup`（5.15）、`align`・`distribute`・`space`（5.16）、表（5.18）、`layout`（5.19）、`diagram`（5.20）、`mermaid`（5.22）。箱の形（5.21）は `create` の `type`・`update` の `set.shape` に書ける。名前は `ref` → ID → `key`（5.20）の順に探す。
 - 1つでもだめなら何も変えず、`{ ok: false, error, index }`（何番目の操作が、なぜだめか）を返す。数・色（`#rrggbb` か `transparent`）・文字の長さ（2000 字まで）・ID を確かめ、最後に `parse(serialize(…))` で読み直して、変えた要素が保存形式で同じに戻ることを確かめる。
 - 同じ呼び出しの中では、`create`・`connect` に付けた `ref` の名前で、前に作った要素を後の操作から指せる（`refs` で ID を返す）。`ref` には、使った名前・今ある要素の ID は付けられない。
 - 1つの操作が名指せる要素、1回で作れる要素はそれぞれ 10000 まで。変えた要素が描ける範囲（±100000）の外に出るなら断る。
@@ -639,6 +641,20 @@ sequenceDiagram
 - **画面**：スタイルパネルの「形」の行（`shapePicker.ts`）。選択が箱の形だけのときに出て、今の形が押された状態になる。ボタン・表示名・アイコンは一覧から作るので、`index.html` には空の行しか無い（画面を作り直すときは、この行を置き換えるだけでよい）。ツールバーには足していない。
 - **MCP の説明**：形の一覧と意味は `SHAPE_HELP`（一覧から作った文）を差し込む。
 
+### 5.22 Mermaid の取り込み
+
+設計：`docs/superpowers/specs/2026-12-16-import-mermaid-design.md`。LLM が書き慣れている Mermaid の flowchart を、そのまま図にする入口。
+
+- **操作**：`{ op: 'mermaid', text, layout?, nodesep?, ranksep?, x?, y? }`。知らない項目は断る。`text` は 20000 文字まで。
+- **流れ**：`core/mermaid.ts` の `parseMermaid(text)` が文を `{ nodes, edges, groups, layout }` にし、`applyOps` の `mermaid` は、それを `diagram` と同じコード（同じ `case`）に渡す。新しい作り方・並べ方は持たない（同じ内容を `diagram` で書いたときと要素が 1 つ残らず同じになることをテストで確かめている）。向きは文の向き（`TD` は `TB`）で、操作の `layout` を書けばそちら（`keep` も）。
+- **名前**：Mermaid の ID が箱の `key`、サブグラフの ID（題名だけなら空白を `_` にした題名）が囲み枠の `key`、線は `from>to`（同じ 2 つの間の 2 本目からは `from>to#2`）。だから 2 回目の取り込みは `diagram` の 2 回目と同じで、違うところだけ直り、何も消えない。同じ文の 2 回目は何も変わらない（undo も増えない）。
+- **形と線**：`[ ]` 四角、`( )` 角丸の四角、`([ ])` `pill`、`[( )]` `cylinder`、`(( ))`・`((( )))` `ellipse`、`{ }` `diamond`、`{{ }}` `hexagon`、`[/ /]`・`[\ \]` `parallelogram`、`[/ \]`・`[\ /]` `trapezoid`、`@{ shape: … }` は名前から（`doc`・`cloud` など）。`---` は `kind: 'line'`、点線は `strokeStyle: 'dashed'`、太線は `strokeWidth: 4`、`<-->` は両端に矢じり。文字は `<br>` を改行に、ほかのタグ・アイコン名（`fa:…`）は捨てる。
+- **サブグラフ**：囲み枠（`groups`）。箱は、それを書いたサブグラフのうち最初に `end` で閉じたものに入る（Mermaid と同じ。外で先に書いてあっても、中で書けば中）。サブグラフの ID への線は枠への線。中が空のサブグラフは、題名の付いたふつうの箱。
+- **色**：`style`・`classDef`（`default` も）・`class`・`:::` の `fill`（`backgroundColor` と `fillStyle: 'solid'`）と `stroke`（`strokeColor`）だけ。`#rgb`・`#rrggbb`・`rgb()`・基本の色名を `#rrggbb` にする。
+- **読み飛ばす・断る**：`click`・`linkStyle`・`accTitle`・`accDescr`・サブグラフの中の `direction`・`~~~`・線の端の丸と × ・箱から自分自身への線・ほかの `style` の項目・対応する形の無い形は読み飛ばし、`mermaid: line N: …` として結果の `warnings` の先頭に入れる。`flowchart` / `graph` 以外の図と読めない行は `mermaid: line N: …` で全体を断り、何も作らない。
+- **画面**：「…」メニューの「Mermaid を取り込む…」と小さな窓（`mermaidImport.ts`）。窓は文を `mermaid` 操作に渡すだけ（図にキーの付いた要素がまだ無いときだけ、見えている範囲の左上を `x`・`y` に付ける）。1 回の取り込みは undo 1 回。画面を作り直すときは、この窓を置き換えるだけでよい。
+- **MCP**：サーバーの説明に、ID が `key` になること、直した文を渡すと差分だけ直ること、消すのは `delete`、対応しない書き方は注意に出て flowchart 以外は断られることを書いている。
+
 ## 6. セキュリティ
 
 | 対策 | 内容 |
@@ -659,7 +675,7 @@ sequenceDiagram
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
 | ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（301 件、`tests/*.test.ts` の26ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke/main.cjs` を「draw」「restore」の2段階でヘッドレス実行する（`main.cjs` が準備と共通の道具、各段階は `draw.cjs`・`restore.cjs`）。描いた内容が自動保存から戻るかなどを確かめる。1段階が 480 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
-| MCP の確認 | `out/mcp.cjs` と `electron . --mcp` | `npm run mcp-check`：stdio で `initialize`・`tools/list`・`apply_ops`・`describe`・`layout`（座標 0 で作った箱を並べて注意が出ない）・`diagram`（1 回で作る、2 回目で足す、`describe` に `key`）・作業フォルダの外を断る・`render`（PNG）を確かめる |
+| MCP の確認 | `out/mcp.cjs` と `electron . --mcp` | `npm run mcp-check`：stdio で `initialize`・`tools/list`・`apply_ops`・`describe`・`layout`（座標 0 で作った箱を並べて注意が出ない）・`diagram`（1 回で作る、2 回目で足す、`describe` に `key`）・`mermaid`（flowchart の文を読む、直した文で差分だけ直る、ほかの図を断る）・作業フォルダの外を断る・`render`（PNG）を確かめる |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 
 スモークテストは `window.__konaiDebug`（`state`、`history`、`images`、選択枠・端の丸・ブロック矢印の黄色い操作点の画面上の位置、つながる候補など）から状態を読み、選択は `__konaiDebug.select()` で変えます。
