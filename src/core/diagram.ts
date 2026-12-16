@@ -292,6 +292,19 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
   if (boxes.length >= 2) {
     const sizes: Record<string, unknown> = {};
     for (const k of ['nodesep', 'ranksep', 'x', 'y']) if (raw[k] !== undefined) sizes[k] = raw[k];
+    // With no place written, the layout starts from the least x and y of its boxes. A new box is made at 0, 0
+    // (and a new frame round it), which would pull a diagram standing elsewhere towards 0, 0: so when this
+    // diagram made a box, the place is the corner of the boxes that stood here before (a frame's top as the
+    // layout counts it: a whole px above what it holds).
+    const made = boxes.some((el) => !before.has(el.id));
+    if (made && standing.length && raw.x === undefined && raw.y === undefined) {
+      const tops = standing.map((el) => {
+        const room = frames[el.id]?.length ? frameTitleRoom(el) : 0;
+        return outerBounds(el).y - (Math.ceil(room) - room);
+      });
+      sizes.x = Math.min(...standing.map((el) => outerBounds(el).x));
+      sizes.y = Math.min(...tops);
+    }
     host.run({ op: 'layout', ids: boxes.map((el) => el.id), direction, frames, ...sizes }, 'layout');
   }
   return { keys, direction };

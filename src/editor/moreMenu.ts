@@ -23,6 +23,7 @@ export function installMoreMenu(editor: Editor): void {
     { id: 'toShapes', label: '手描きを図形に変換', keys: '', enabled: false, run: () => {}, tip: LATER },
     { id: 'fill', label: '塗りつぶし', keys: 'G', enabled: true, run: () => { editor.setTool('fill'); } },
     { id: 'tableData', label: 'データから表を作成…', keys: '', enabled: true, run: () => { editor.openTableData(null); } },
+    { id: 'mermaid', label: 'Mermaid を取り込む…', keys: '', enabled: true, run: () => { editor.openMermaidImport(); } },
     { id: 'effects', label: editor.state.effectsOpen ? '効果線を閉じる' : '効果線を開く', keys: 'K', enabled: true, run: () => { editor.toggleEffects(); } },
   ];
 

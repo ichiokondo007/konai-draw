@@ -159,6 +159,24 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   display: flex; flex-direction: column; padding: 0; user-select: none;
 }
 #table-data[hidden] { display: none; }
+/* The Mermaid を取り込む window: a box to paste a flowchart text into, in the middle, over the same faint backdrop */
+#mermaid-import-backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(17, 24, 39, 0.18); }
+#mermaid-import-backdrop[hidden] { display: none; }
+#mermaid-import {
+  position: fixed; z-index: 21; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(640px, calc(100vw - 32px)); max-height: calc(100vh - 48px);
+  display: flex; flex-direction: column; padding: 0;
+}
+#mermaid-import[hidden] { display: none; }
+#mermaid-import-close { width: 28px; height: 28px; border-radius: 6px; font-size: 18px; color: var(--muted); }
+#mermaid-import-close:hover { background: var(--hover); }
+#mermaid-import-text {
+  margin: 4px 14px 10px; height: 300px; min-height: 120px; resize: vertical; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 8px; background: #f6fafe; font: 13px/1.5 ui-monospace, monospace; white-space: pre; tab-size: 2;
+}
+#mermaid-import-text:focus { outline: 2px solid var(--accent); outline-offset: -1px; background: #fff; }
+#mermaid-import-message { margin: 0 14px 10px; color: #b42318; font-size: 13px; overflow-wrap: anywhere; }
+#mermaid-import-message[hidden] { display: none; }
 #table-colors-backdrop { position: fixed; inset: 0; z-index: 20; }
 #table-colors-backdrop[hidden] { display: none; }
 #table-colors {

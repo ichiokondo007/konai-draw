@@ -176,7 +176,7 @@ module.exports = async (ctx) => {
     const moreOpen = () => js(`!document.getElementById('more-menu').hidden`);
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
-    check('the … button opens its menu with five items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,effects');
+    check('the … button opens its menu with six items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,mermaid,effects');
     check('the later item is grey with a tooltip, 塗りつぶし is not', await js(`(() => { const b = document.querySelector('#more-menu [data-item=toShapes]'), f = document.querySelector('#more-menu [data-item=fill]'); return b.getAttribute('aria-disabled') === 'true' && b.dataset.tip === '次のフェーズで追加します' && f.getAttribute('aria-disabled') !== 'true'; })()`));
     const snapshot = JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]);
     await clickAt(...(await centreOf('#more-menu [data-item=toShapes]')));
@@ -3870,6 +3870,70 @@ module.exports = async (ctx) => {
     check('shapes: kept in the saved drawing', saved.version === 2 && EIGHT.every((k) => saved.elements.some((e) => e.key === k && e.type === 'rectangle' && e.shape === k)));
     if (process.env.KONAI_SHAPES_SHOT) { await pick(['hexagon']); require('node:fs').writeFileSync(process.env.KONAI_SHAPES_SHOT, (await wc.capturePage()).toPNG()); }
     await key('Escape');
+  }
+
+  // ---- Mermaid を取り込む: the window hands a flowchart text to the mermaid operation; one undo step ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    const FLOW = 'flowchart LR\n  user([User]) -->|HTTPS| api[API]\n  subgraph data [Data]\n    db[(Orders)]\n  end\n  api --> db\n  click api href "https://example.com"';
+    const shown = () => js(`!document.getElementById('mermaid-import').hidden`);
+    const openWindow = async () => { await click('#more-button'); await sleep(150); await click('#more-menu [data-item=mermaid]'); await sleep(200); };
+    const type = (text) => js(`(() => { const t = document.getElementById('mermaid-import-text'); t.focus(); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const said = () => js(`(() => { const m = document.getElementById('mermaid-import-message'); return m.hidden ? '' : m.textContent; })()`);
+    const keyed = async (k) => (await els()).find((e) => e.key === k);
+    await openWindow();
+    check('mermaid: … > Mermaid を取り込む… opens the window, empty, its button off', await shown() && await js(`document.getElementById('mermaid-import-text').value === '' && document.getElementById('mermaid-import-run').disabled && document.activeElement === document.getElementById('mermaid-import-text')`));
+    if (process.env.KONAI_MERMAID_SHOT) { await type(FLOW); await sleep(150); require('node:fs').writeFileSync(process.env.KONAI_MERMAID_SHOT, (await wc.capturePage()).toPNG()); await type(''); }
+    // What cannot be read is said in the window, with its line; nothing is made and the window stays.
+    await type('sequenceDiagram\n  A->>B: hi'); await click('#mermaid-import-run'); await sleep(200);
+    check('mermaid: another kind of diagram is refused in the window, nothing made', await shown() && (await said()).includes('only flowchart / graph is read') && (await els()).length === 0, await said());
+    await type('flowchart LR\n  a --> b\n  a ->> c'); await click('#mermaid-import-run'); await sleep(200);
+    check('mermaid: a line that cannot be read is said with its number', await shown() && (await said()).includes('line 3') && (await els()).length === 0, await said());
+    // Keys in the window stay in it: letters are text, not tools; a paste goes into the box.
+    await type(''); await js(`document.getElementById('mermaid-import-text').focus()`);
+    await key('r'); await sleep(80);
+    check('mermaid: a letter typed in the box is text, not a tool', await js(`window.__konaiDebug.state.tool === 'selection'`) && (await said()) === '');
+    // A flowchart: boxes, lines and a frame, keyed by its ids, in the visible part; the window closes.
+    await type(FLOW);
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter', modifiers: ['control'] }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter', modifiers: ['control'] }); await sleep(500);
+    const first = await els();
+    const kinds = first.map((e) => `${e.key}:${e.shape ?? e.type}`).sort().join();
+    check('mermaid: Ctrl+Enter takes the flowchart in: boxes by shape, lines and a frame, each keyed by its id', !(await shown()) && kinds === 'api:rectangle,api>db:arrow,data:rectangle,db:cylinder,user:pill,user>api:arrow', kinds);
+    const user = await keyed('user'), api = await keyed('api'), db = await keyed('db'), frame = await keyed('data');
+    check('mermaid: laid out left to right inside the visible part, the frame round its box', user.x >= 80 && user.y >= 80 && user.x < api.x && api.x < db.x && frame.x < db.x && frame.x + frame.width > db.x + db.width, JSON.stringify([user.x, user.y, api.x, db.x]));
+    check('mermaid: what was left out is counted in a message', await js(`(() => { const t = document.getElementById('toast'); return !t.hidden && t.textContent.includes('1 件'); })()`));
+    check('mermaid: the direction is kept with the drawing', JSON.parse(await js(`window.__konaiDebug.sceneText()`)).appState.diagramDirection === 'LR');
+    // One undo takes the whole import back; redo brings it again.
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(250);
+    check('mermaid: one undo takes the whole import back', (await els()).length === 0);
+    await key('y', ['control']); await sleep(250);
+    check('mermaid: redo brings it again', (await els()).length === 6 && (await keyed('api')).id === api.id);
+    // The window again: the last text is there; edited and taken in, only the differences change.
+    await openWindow();
+    check('mermaid: the window opens again with the last text', await js(`document.getElementById('mermaid-import-text').value`) === FLOW);
+    await type(FLOW.replace('api[API]', 'api[Orders API]').replace('  api --> db', '  api --> db\n  api -.-> cache[(Cache)]').replace('\n  click api href "https://example.com"', ''));
+    await click('#mermaid-import-run'); await sleep(500);
+    const second = await els();
+    const api2 = await keyed('api'), cache = await keyed('cache');
+    check('mermaid: the edited text changes only the differences: ids kept, a label changed, a box and a line added',
+      second.length === 8 && ['user', 'api', 'db', 'data', 'user>api', 'api>db'].every((k) => second.find((e) => e.key === k)?.id === first.find((e) => e.key === k).id)
+      && api2.labels.center === 'Orders API' && cache?.shape === 'cylinder' && second.some((e) => e.key === 'api>cache' && e.strokeStyle === 'dashed'), JSON.stringify(second.map((e) => e.key)));
+    // The boxes are laid out again (one may move within the diagram), but the diagram's top left corner stays.
+    const corner = (list) => { const boxes = list.filter((e) => e.type !== 'arrow' && e.type !== 'line'); return [Math.min(...boxes.map((e) => e.x)), Math.min(...boxes.map((e) => e.y))]; };
+    // (Within a px: a frame's top is counted a whole px above what it holds, so a frame at the top sits a fraction lower than a box there.)
+    check('mermaid: a second import stays where the diagram is', corner(second)[0] === corner(first)[0] && Math.abs(corner(second)[1] - corner(first)[1]) < 1 && corner(first)[0] === 80, JSON.stringify([corner(first), corner(second)]));
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(250);
+    const back = await els();
+    check('mermaid: one undo takes the second import back, the first stays', back.length === 6 && back.find((e) => e.key === 'api').labels.center === 'API');
+    // Escape and the backdrop close the window and make nothing.
+    await openWindow(); await type('flowchart LR\n  x --> y');
+    await js(`document.getElementById('mermaid-import-text').focus()`); await key('Escape'); await sleep(150);
+    check('mermaid: Escape closes the window and makes nothing', !(await shown()) && (await els()).length === 6);
+    await js(`document.getElementById('toast').hidden = true`);
   }
 
   // ---- 効果線: the window, placing by click and drag, the background row, undo; moving the windows ----

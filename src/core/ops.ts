@@ -20,6 +20,7 @@ import { move } from './hit.ts';
 import { ALIGN_TO, DIRECTIONS, alignMoves, distributeMoves, layoutTargets, spaceMoves } from './layout.ts';
 import { MAX_GROUP_DEPTH, expandToUnits, groupElements, remapGroupIds, selectedUnits, wholeGroups, withoutGroups } from './groups.ts';
 import { DEFAULT_LABEL_SIZE, LABEL_PADDING, LABEL_POSITIONS, canHoldLabels, labelsFit, withLabel } from './labels.ts';
+import { MAX_MERMAID_TEXT, parseMermaid } from './mermaid.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
 import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts';
@@ -38,6 +39,8 @@ export const MAX_OPS = 500;
 const MAX_COORD = 100000;
 /** An operation names at most this many elements, and one list makes at most this many. */
 const MAX_IDS = 10000;
+/** What a mermaid operation takes: the text, and where and how the diagram is laid out (as diagram). */
+const MERMAID_FIELDS = ['op', 'text', 'layout', 'nodesep', 'ranksep', 'x', 'y'];
 /** A text, a note's text or a label is at most this long. */
 const MAX_TEXT = 2000;
 
@@ -617,6 +620,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   const made = () => { if (ids.length > MAX_IDS) throw new OpError(`at most ${MAX_IDS} new elements at once`); };
   // The keys a diagram named (their ids go into the result's refs), and the direction it laid out in.
   const diagramKeys = new Set<string>();
+  /** What a mermaid operation read and left out: said first among the warnings. */
+  const notes: string[] = [];
   let direction: FlowDirection | undefined;
   /** One operation applied to `els`; a refusal is thrown. */
   const runOp = (op: Fields): void => {
@@ -790,12 +795,27 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           els = laid;
           break;
         }
-        case 'diagram': {
+        case 'diagram':
+        case 'mermaid': {
           // Boxes, lines and frames said in one piece: diagram.ts turns them into the operations above and
           // hands them back here one by one. What comes out as it was before is the old object again.
+          // mermaid is the same diagram written as a flowchart text: mermaid.ts reads it, nothing else differs.
+          const fromText = op.op === 'mermaid';
+          let said = op;
+          if (fromText) {
+            const extra = Object.keys(op).find((k) => !MERMAID_FIELDS.includes(k));
+            if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid`);
+            if (typeof op.text !== 'string') throw new OpError('mermaid: text must be the flowchart as a text');
+            if (op.text.length > MAX_MERMAID_TEXT) throw new OpError(`mermaid: the text is at most ${MAX_MERMAID_TEXT} characters`);
+            const got = parseMermaid(op.text);
+            if (!got.ok) throw new OpError(`mermaid: ${got.error}`);
+            notes.push(...got.notes);
+            const { text: _text, ...placing } = op;
+            said = { ...got.diagram, ...placing, op: 'diagram' };
+          }
           const old = new Map(els.map((el) => [el.id, el]));
           try {
-            const done = applyDiagram(op, {
+            const done = applyDiagram(said, {
               run: (inner, path) => {
                 try {
                   runOp(inner);
@@ -820,7 +840,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             for (const key of done.keys) diagramKeys.add(key);
             if (done.direction) direction = done.direction;
           } catch (e) {
-            if (e instanceof DiagramError) throw new OpError(e.message);
+            if (e instanceof DiagramError || (fromText && e instanceof OpError)) throw new OpError(fromText ? `mermaid: ${e.message}` : e.message);
             throw e;
           }
           els = updateBoundArrows(unbindMissing(els)).map((el) => {
@@ -950,7 +970,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     const el = keyed(key);
     if (el && names[key] === undefined) names[key] = el.id;
   }
-  return { ok: true, elements: els, ids, refs: names, files, warnings: warningsFor(els, new Set(changed), ctx.measure), ...(direction ? { direction } : {}) };
+  return { ok: true, elements: els, ids, refs: names, files, warnings: [...notes, ...warningsFor(els, new Set(changed), ctx.measure)], ...(direction ? { direction } : {}) };
 }
 
 /** One element as an agent reads it. */

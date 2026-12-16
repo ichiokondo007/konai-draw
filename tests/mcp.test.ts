@@ -203,6 +203,37 @@ test('apply_ops with a diagram makes the file; a second diagram adds to it; desc
   assert.equal(readFileSync(join(dir, 'd.konai'), 'utf8'), first);
 }));
 
+test('apply_ops with mermaid: a flowchart text makes the file, its ids the keys; again, edited, only the differences; undo steps back', sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  const flow = 'flowchart LR\n  user([User]) --> api[API]\n  subgraph data [Data]\n    db[(Orders)]\n  end\n  api --> db\n  linkStyle 0 stroke:#333';
+  const made = data(await tools.applyOps('m.konai', [{ op: 'mermaid', text: flow }]));
+  assert.deepEqual(made.warnings, ['mermaid: line 7: linkStyle is left out']);
+  assert.deepEqual(Object.keys(made.refs as object).sort(), ['api', 'api>db', 'data', 'db', 'user', 'user>api']);
+  const first = readFileSync(join(dir, 'm.konai'), 'utf8');
+  const saved = parse(first);
+  assert.ok(saved.ok && saved.appState.diagramDirection === 'LR');
+  const before = data(await tools.describe('m.konai')).elements as Described[];
+  assert.deepEqual(before.map((el) => `${el.key}:${el.type}`).sort(), ['api:rectangle', 'api>db:arrow', 'data:rectangle', 'db:cylinder', 'user:pill', 'user>api:arrow']);
+  // The same text again changes nothing; edited, what it names anew is added and the rest keeps its id.
+  data(await tools.applyOps('m.konai', [{ op: 'mermaid', text: flow }]));
+  const same = readFileSync(join(dir, 'm.konai'), 'utf8'), sameScene = parse(same);
+  assert.ok(sameScene.ok && saved.ok);
+  assert.deepEqual(sameScene.ok && sameScene.elements, saved.ok && saved.elements);
+  const edited = data(await tools.applyOps('m.konai', [{ op: 'mermaid', text: flow.replace('api --> db', 'api --> db\n  api -.-> queue{{Queue}}') }]));
+  assert.deepEqual(Object.keys(edited.refs as object).sort(), ['api', 'api>db', 'api>queue', 'data', 'db', 'queue', 'user', 'user>api']);
+  const after = data(await tools.describe('m.konai')).elements as Described[];
+  assert.equal(after.length, before.length + 2);
+  for (const el of before) assert.equal(after.find((a) => a.key === el.key)?.id, el.id, `${el.key} keeps its id`);
+  // What is no flowchart is refused, and the file is as it was.
+  const now = readFileSync(join(dir, 'm.konai'), 'utf8');
+  const refused = await tools.applyOps('m.konai', [{ op: 'mermaid', text: 'pie title Pets\n  "Dogs" : 3' }]);
+  assert.ok(!refused.ok && /mermaid: only flowchart \/ graph is read \(this is a pie\)/.test(refused.error), JSON.stringify(refused));
+  assert.equal(readFileSync(join(dir, 'm.konai'), 'utf8'), now);
+  data(await tools.undo('m.konai'));
+  assert.equal(readFileSync(join(dir, 'm.konai'), 'utf8'), same);
+}));
+
 test("a diagram's direction is saved in the file and used by the next diagram without one", sandbox(async (dir, userData) => {
   mkdirSync(dir);
   const tools = createTools({ cwd: dir, userDataDir: userData });

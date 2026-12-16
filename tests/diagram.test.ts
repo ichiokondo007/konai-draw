@@ -102,6 +102,44 @@ test('the direction is handed back, and one left out is the saved one', () => {
   assert.equal(run([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0 } }]).direction, undefined);
 });
 
+/** The top left corner of a drawing's keyed boxes. */
+const corner = (els: readonly DrawElement[]): [number, number] => {
+  const boxes = els.filter((el) => el.key !== undefined && el.type !== 'arrow' && el.type !== 'line').map((el) => outerBounds(el));
+  return [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y))];
+};
+
+test('a diagram away from 0, 0 stays where it is when a later diagram adds a box without x and y', () => {
+  const made = run([], [{ op: 'diagram', ...SERVICE, x: 900, y: 600 }]);
+  assert.deepEqual(corner(made.elements), [900, 600]);
+  const c = () => ctx(made.direction ?? null);
+  // A box joined to what is there, a box joined to nothing, a box in a new frame: the whole stays at its corner.
+  const added = run(made.elements, [{ op: 'diagram', nodes: [{ key: 'cache', label: 'cache' }], edges: [{ from: 'ws1', to: 'cache' }] }], c());
+  assert.deepEqual(corner(added.elements), [900, 600]);
+  assert.deepEqual(added.warnings, []);
+  const alone = run(added.elements, [{ op: 'diagram', nodes: [{ key: 'log', label: 'log' }] }], c());
+  assert.deepEqual(corner(alone.elements), [900, 600]);
+  const framed = run(alone.elements, [{ op: 'diagram', nodes: [{ key: 'q1' }, { key: 'q2' }], edges: [{ from: 'lb', to: 'q1' }], groups: [{ key: 'queues', label: 'Queues', members: ['q1', 'q2'] }] }], c());
+  assert.deepEqual(corner(framed.elements), [900, 600]);
+  assert.deepEqual(framed.warnings, []);
+  // A diagram to the left of and above 0, 0 stays too; and one that adds nothing still changes nothing.
+  const far = run([], [{ op: 'diagram', ...SERVICE, x: -700, y: -400 }]);
+  const more = run(far.elements, [{ op: 'diagram', nodes: [{ key: 'cache' }], edges: [{ from: 'ws1', to: 'cache' }] }], ctx(far.direction ?? null));
+  assert.deepEqual(corner(more.elements), [-700, -400]);
+  const again = run(made.elements, [{ op: 'diagram', ...SERVICE }], c());
+  assert.ok(again.elements.every((el, i) => el === made.elements[i]));
+  // x and y still place the whole.
+  assert.deepEqual(corner(run(added.elements, [{ op: 'diagram', nodes: [{ key: 'z' }], x: 40, y: 50 }], c()).elements), [40, 50]);
+});
+
+test('keep, away from 0, 0: a new box goes by the box it is joined to, never to 0, 0', () => {
+  const made = run([], [{ op: 'diagram', ...SERVICE, x: 900, y: 600 }]);
+  const kept = run(made.elements, [{ op: 'diagram', layout: 'keep', nodes: [{ key: 'cache' }, { key: 'lonely' }], edges: [{ from: 'mongo', to: 'cache' }] }], ctx(made.direction ?? null));
+  for (const key of NODES) assert.equal(by(kept.elements, key), by(made.elements, key), `${key} did not move`);
+  const mongo = box(kept.elements, 'mongo'), cache = box(kept.elements, 'cache'), lonely = box(kept.elements, 'lonely');
+  assert.ok(cache.y > mongo.y && Math.abs(cache.x - mongo.x) < 400 && cache.y - (mongo.y + mongo.height) < 200, JSON.stringify([mongo, cache]));
+  assert.ok(lonely.x >= 900 && lonely.y > 600, JSON.stringify(lonely));
+});
+
 test('nodesep, ranksep, x and y are passed on', () => {
   const r = run([], [{ op: 'diagram', nodes: [{ key: 'a' }, { key: 'b' }, { key: 'c' }], edges: [{ from: 'a', to: 'b' }, { from: 'a', to: 'c' }], x: 500, y: 300, nodesep: 100, ranksep: 120 }]);
   const [a, b, c] = ['a', 'b', 'c'].map((k) => by(r.elements, k));

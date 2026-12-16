@@ -12,7 +12,7 @@ import type { ToolResult } from './tools.ts';
 import { renderFile } from './render.ts';
 
 const INSTRUCTIONS = `konai-draw makes hand-drawn diagrams (.konai files) for documents: rough architecture sketches,
-wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation), then look with
+wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a flowchart text), then look with
 render and fix what looks wrong.
 
 Files: a path to a .konai file inside the working folder (made if missing).
@@ -35,6 +35,16 @@ same two). Unless layout is "keep", every keyed box is laid out again: in the di
 drawing was last given (it is saved with the file; TB at first). layout:"keep" moves nothing: new boxes go under what
 they are joined to. nodesep, ranksep, x, y as in layout. Texts, notes and tables are made with create (give them a key
 to connect them). For pin-by-pin wiring sketches use create, connect and layout with sides:"keep" instead.
+
+A flowchart you have as Mermaid text goes in as it is, as the same diagram:
+{op:"mermaid", text:"flowchart LR\n  web[Web] --> db[(Orders)]", layout?, nodesep?, ranksep?, x?, y?}
+- Each Mermaid id is the key of its box ("web", "db"); a subgraph's id is its frame's key; a link's key is "from>to".
+  Later operations name them by these keys.
+- Give the text again after editing it and only the differences are changed: known ids keep their elements, new ids
+  are added. Nothing is deleted — use delete with keys for what you took out of the text.
+- Only flowchart / graph is read; any other kind of diagram, or a line that cannot be read, is refused with its line
+  number and nothing is made. What has no counterpart here (click, linkStyle, styles other than fill and stroke, a few
+  shapes, a link from a box to itself) is left out and listed in warnings as "mermaid: line N: …". layout says the direction over the text's.
 
 Operations:
 - create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, key?, ...}}
