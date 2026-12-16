@@ -2,7 +2,6 @@
 // text is here: the window hands it to the `mermaid` operation (core/mermaid.ts reads it, core/diagram.ts draws
 // it) through the operations entry point, as one undo step, and shows what came back. So this window can be
 // moved or rebuilt without touching the import.
-import { outerBounds } from '../core/rotate.ts';
 import { toScene } from '../core/view.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
@@ -59,11 +58,11 @@ export function installMermaidImport(editor: Editor): void {
 
   function submit() {
     if (run.disabled) return;
-    // A drawing's first diagram goes where the person is looking; a later one stays where the diagram is (its
-    // named boxes are laid out again from their own top left corner, not from where a new box is made).
-    const boxes = state.elements.filter((el) => el.key !== undefined && el.type !== 'arrow' && el.type !== 'line').map((el) => outerBounds(el));
-    const [x, y] = boxes.length ? [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y))] : toScene(state.view, MARGIN, MARGIN).map(Math.round);
-    const r = editor.applyOps([{ op: 'mermaid', text: text.value, x, y }]);
+    // A drawing's first diagram goes where the person is looking; a later one stays where the diagram is (the
+    // diagram operation lays its boxes out again from their own top left corner when no place is written).
+    const first = !state.elements.some((el) => el.key !== undefined);
+    const [x, y] = toScene(state.view, MARGIN, MARGIN).map(Math.round);
+    const r = editor.applyOps([{ op: 'mermaid', text: text.value, ...(first ? { x, y } : {}) }]);
     if (!r.ok) {
       say(`取り込めませんでした: ${r.error.replace(/^mermaid: /, '')}`);
       return;

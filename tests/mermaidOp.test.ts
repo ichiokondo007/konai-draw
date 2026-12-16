@@ -115,6 +115,24 @@ test('layout, nodesep, ranksep, x and y go to the diagram; layout says the direc
   assert.equal(by(kept.elements, 'b'), by(lr.elements, 'b'));
 });
 
+test('a flowchart away from 0, 0 stays where it is when the text is given again with a box more, without x and y', () => {
+  const corner = (els: readonly DrawElement[]): [number, number] => {
+    const boxes = els.filter((el) => el.key !== undefined && el.type !== 'arrow' && el.type !== 'line').map((el) => outerBounds(el));
+    return [Math.min(...boxes.map((b) => b.x)), Math.min(...boxes.map((b) => b.y))];
+  };
+  const first = run([], [{ op: 'mermaid', text: CI, x: 800, y: 500 }]);
+  assert.deepEqual(corner(first.elements), [800, 500]);
+  const edited = CI.replace('    deploy --> prod((Prod))\n', '    deploy --> smoke[Smoke test] --> prod((Prod))\n    build --> lint[Lint]\n');
+  const second = run(first.elements, [{ op: 'mermaid', text: edited }], ctx(first.direction ?? null));
+  assert.ok(by(second.elements, 'smoke') && by(second.elements, 'lint'));
+  assert.deepEqual(corner(second.elements), [800, 500]);
+  // keep: nothing that was there moves, and the new box is put by the box it is joined to.
+  const kept = run(first.elements, [{ op: 'mermaid', text: edited, layout: 'keep' }], ctx(first.direction ?? null));
+  for (const key of ['push', 'build', 'test', 'scan', 'deploy', 'fail', 'prod']) assert.equal(by(kept.elements, key), by(first.elements, key), key);
+  const smoke = outerBounds(by(kept.elements, 'smoke')), deploy = outerBounds(by(kept.elements, 'deploy'));
+  assert.ok(smoke.x >= 800 && smoke.y > deploy.y && Math.abs(smoke.x - deploy.x) < 400, JSON.stringify([deploy, smoke]));
+});
+
 test('among other operations: later ones name what the text made by its ids', () => {
   const r = run([], [
     { op: 'mermaid', text: 'flowchart LR\n  api[API] --> db[(orders)]' },
