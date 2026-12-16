@@ -96,6 +96,19 @@ async function run(label, cmd, args, { full = true } = {}) {
     const shapedScene = await s.call('describe', { file: 'shapes.konai' });
     const kinds = shapedScene && !shapedScene.isError ? JSON.parse(shapedScene.content[0].text).elements.filter((e) => e.key && !e.key.includes('>')).map((e) => e.type).sort().join() : '';
     check(`${label}: a diagram with the eight added shapes has no warnings, and describe names them`, !!shapedData && shapedData.warnings.length === 0 && kinds === 'cloud,cylinder,document,hexagon,parallelogram,person,pill,rectangle,trapezoid', `${kinds} ${JSON.stringify(shaped).slice(0, 300)}`);
+    // A flowchart as Mermaid text: ids become keys; the text given again, edited, changes only the differences.
+    const flow = 'flowchart LR\n  user([User]) --> api[API]\n  subgraph data [Data]\n    db[(Orders)]\n  end\n  api --> db\n  click api href "https://example.com"';
+    const read = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: flow }] });
+    const readData = read && !read.isError ? JSON.parse(read.content[0].text) : null;
+    const idsBefore = readData ? ['user', 'api', 'db', 'data', 'user>api', 'api>db'].map((k) => readData.refs[k]) : [];
+    check(`${label}: apply_ops with mermaid reads a flowchart: ids are keys, what is left out is in the warnings`, !!readData && idsBefore.every((id) => typeof id === 'string') && readData.warnings.length === 1 && readData.warnings[0] === 'mermaid: line 7: click is left out', JSON.stringify(read).slice(0, 400));
+    const reread = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: flow.replace('api[API]', 'api[Orders API]').replace('  api --> db', '  api --> db\n  api --> cache[(Cache)]') }] });
+    const rereadScene = await s.call('describe', { file: 'mermaid.konai' });
+    const after = rereadScene && !rereadScene.isError ? JSON.parse(rereadScene.content[0].text).elements : [];
+    const afterOf = (key) => after.find((e) => e.key === key);
+    check(`${label}: the flowchart given again, edited, changes only the differences`, !reread?.isError && after.length === 8 && ['user', 'api', 'db', 'data', 'user>api', 'api>db'].every((k, i) => afterOf(k)?.id === idsBefore[i]) && JSON.stringify(afterOf('api')).includes('Orders API') && afterOf('cache')?.type === 'cylinder', JSON.stringify(reread).slice(0, 300));
+    const notFlow = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: 'sequenceDiagram\n  A->>B: hi' }] });
+    check(`${label}: another kind of Mermaid diagram is refused`, notFlow?.isError === true && JSON.stringify(notFlow).includes('only flowchart / graph is read'), JSON.stringify(notFlow).slice(0, 300));
     const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
     check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
     const rendered = await s.call('render', { file: 'check.konai' }, 60000);
