@@ -1,11 +1,9 @@
 // Files: new, open, save, export as PNG (all, or the selection to a file or the clipboard), and loading a scene.
 import rough from 'roughjs';
 import { parse, DEFAULT_APP_STATE } from '../core/scene.ts';
-import { unionDrawnBounds } from '../core/fill.ts';
-import { arrowheadCorners } from '../core/arrowheads.ts';
-import { isLinear } from '../core/bindings.ts';
-import { labelBoxes } from '../core/labels.ts';
 import { withBlursOver } from '../core/blur.ts';
+import { labelBoxes } from '../core/labels.ts';
+import { sceneBounds } from '../core/navigation.ts';
 import { TAG_MARGIN, placeTags, tagSize, tagTexts, taggedElements } from '../core/idTags.ts';
 import type { IdTag } from '../core/idTags.ts';
 import { drawElement, drawIdTags, measureIdTag } from '../render.ts';
@@ -85,20 +83,8 @@ export function installFiles(editor: Editor): void {
     editor.updateTitle();
   }
 
-  /** The box round the elements as drawn, their labels too (a line's beside it, a corner's past its shape). */
-  function exportBounds(elements: readonly DrawElement[]): Box | null {
-    const drawn = unionDrawnBounds(elements);
-    const labels = elements.flatMap((el) => labelBoxes(el, editor.measure));
-    if (!drawn) return null;
-    // Arrowheads reach out past a line's points (half the line's width round each corner).
-    const heads = elements.flatMap((el) => (isLinear(el) ? arrowheadCorners(el).map(([px, py]): Box => {
-      const r = el.strokeWidth / 2;
-      return { x: px - r, y: py - r, width: 2 * r, height: 2 * r };
-    }) : []));
-    const all = [drawn, ...labels, ...heads];
-    const x = Math.min(...all.map((b) => b.x)), y = Math.min(...all.map((b) => b.y));
-    return { x, y, width: Math.max(...all.map((b) => b.x + b.width)) - x, height: Math.max(...all.map((b) => b.y + b.height)) - y };
-  }
+  /** The box round the elements as drawn, their labels and arrowheads too (see core/navigation.ts). */
+  const exportBounds = (elements: readonly DrawElement[]): Box | null => sceneBounds(elements, editor.measure);
 
   /**
    * A PNG data URL of `elements` (drawn in the order given): `box` (by default the box round them) with
