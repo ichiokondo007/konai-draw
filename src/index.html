@@ -132,7 +132,16 @@
   <button id="zoom-out" data-tip="縮小" aria-label="縮小">−</button>
   <button id="zoom-reset" data-tip="100% に戻す" aria-label="ズームを 100% に戻す">100%</button>
   <button id="zoom-in" data-tip="拡大" aria-label="拡大">＋</button>
+  <button id="fit-view" data-tip="全体を表示（Shift+1）" aria-label="全体を表示"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5.5A1.5 1.5 0 0 1 5.5 4H9M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/><rect x="8.5" y="9.5" width="7" height="5" rx="1"/></svg></button>
 </div>
+
+<!-- The small map (src/editor/navigator.ts): closed, a button; open, the drawing small with the view's frame on it. -->
+<button id="minimap-open" class="island" data-tip="ミニマップを開く" aria-label="ミニマップを開く" aria-expanded="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2"/><rect x="11" y="11" width="6.5" height="5" rx="0.5" stroke="var(--accent)"/><path d="M6.5 8.5h3M6.5 11.5h1.5"/></svg></button>
+<section id="minimap" class="island" aria-label="ミニマップ" hidden>
+  <canvas id="minimap-canvas" width="240" height="160" aria-label="図の全体と、いま見ている範囲"></canvas>
+  <p id="minimap-empty" hidden>図がありません</p>
+  <button id="minimap-close" type="button" data-tip="ミニマップを閉じる" aria-label="ミニマップを閉じる">×</button>
+</section>
 
 <!-- The asset library: a drawer over the right edge of the canvas (src/editor/library.ts). -->
 <aside id="library" aria-label="素材" hidden>

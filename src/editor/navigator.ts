@@ -1,0 +1,243 @@
+// Finding one's way on the canvas: the 全体を表示 button (and Shift+1), and the small map at the bottom right.
+// Both only change the view, the way zooming does; no element, selection or undo step. All the arithmetic is
+// in core/navigation.ts; this file is the buttons, the map's canvas and its pointer, so the screen can be
+// rebuilt without touching it.
+import { unionDrawnBounds } from '../core/fill.ts';
+import {
+  boxInView, centredView, draggedView, fitView, frameOnMap, fromMap, mapBox, mapShapes, mapTransform, sceneBounds, toMap, viewBox,
+} from '../core/navigation.ts';
+import type { MapTransform } from '../core/navigation.ts';
+import type { Box, DrawElement, Size, View } from '../core/types.ts';
+import { MIN_ZOOM } from '../core/view.ts';
+import { $, context2d } from './editor.ts';
+import type { Editor } from './editor.ts';
+
+/** The map's size on the screen. */
+const MAP_SIZE: Size = { width: 240, height: 160 };
+/** The view's frame is drawn at least this big, and can be taken hold of a little outside it. */
+const FRAME_MIN = 6, FRAME_GRIP = 3;
+
+export function installNavigator(editor: Editor): void {
+  const { state, canvas } = editor;
+  const fitButton = $<HTMLButtonElement>('fit-view');
+  const panel = $('minimap');
+  const openButton = $<HTMLButtonElement>('minimap-open');
+  const map = $<HTMLCanvasElement>('minimap-canvas');
+  const emptyNote = $('minimap-empty');
+  const mapCtx = context2d(map);
+  /** The elements as drawn on the map, kept between draws: only the frame changes while the view moves. */
+  const ground = document.createElement('canvas');
+  const groundCtx = context2d(ground);
+
+  /** The view changed, the way every zoom and pan says it. */
+  function setView(view: View) {
+    state.view = view;
+    editor.updateUi();
+    editor.scheduleAutosave();
+    editor.requestDraw();
+  }
+
+  // ---------- the whole drawing ----------
+
+  /** The box round what is drawn (its shapes and fills), worked out once per drawing: the map's. */
+  let drawnOf: readonly DrawElement[] | null = null, drawn: Box | null = null;
+  function drawnBox(): Box | null {
+    if (drawnOf !== state.elements) {
+      drawnOf = state.elements;
+      drawn = unionDrawnBounds(state.elements);
+    }
+    return drawn;
+  }
+
+  /**
+   * Show the whole drawing (labels and arrowheads too): as big as fits, never over 100 %. With `onlyIfOutside`,
+   * only when some of it is out of sight. False when nothing was changed.
+   */
+  function fitToScene(onlyIfOutside = false): boolean {
+    if (editor.action) return false;
+    if (editor.editing) editor.finishEditing();
+    const box = sceneBounds(state.elements, editor.measure);
+    const size = editor.visibleSize();
+    if (!box || (onlyIfOutside && boxInView(box, state.view, size))) return false;
+    const fit = fitView(box, size);
+    if (!fit) return false;
+    setView(fit.view);
+    if (!fit.fits) editor.toast(`図が大きいため、全体は表示できません（${Math.round(MIN_ZOOM * 100)}% が下限です）`);
+    return true;
+  }
+
+  fitButton.addEventListener('click', () => {
+    fitToScene();
+  });
+
+  // ---------- the map ----------
+
+  /** A drag of the view's frame: the view and the map's transform as they were at the press, which the map keeps until release. */
+  let drag: { pointer: number; x: number; y: number; view: View; transform: MapTransform } | null = null;
+  /** What the last draw showed: for the pointer, and for the tests. */
+  let shown: { transform: MapTransform; frame: Box; area: Box } | null = null;
+  let groundOf: { elements: readonly DrawElement[]; key: string } | null = null;
+  let draws = 0, groundDraws = 0;
+
+  const color = (name: string): string => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  const isShown = (): boolean => state.minimapOpen && getComputedStyle(panel).display !== 'none';
+
+  /** The elements, simply, on the ground canvas. */
+  function drawGround(t: MapTransform, dpr: number) {
+    groundDraws += 1;
+    groundCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    groundCtx.fillStyle = state.background;
+    groundCtx.fillRect(0, 0, MAP_SIZE.width, MAP_SIZE.height);
+    groundCtx.strokeStyle = color('--muted');
+    groundCtx.lineWidth = 1;
+    groundCtx.lineJoin = 'round';
+    groundCtx.beginPath();
+    for (const shape of mapShapes(state.elements)) {
+      if (shape.kind === 'line') {
+        shape.points.forEach(([x, y], i) => {
+          const [mx, my] = toMap(t, x, y);
+          if (i === 0) groundCtx.moveTo(mx, my);
+          else groundCtx.lineTo(mx, my);
+        });
+        continue;
+      }
+      const [x, y] = toMap(t, shape.box.x, shape.box.y);
+      // Never thinner than a px, so a small thing far away is still a dot.
+      const w = Math.max(1, shape.box.width * t.scale), h = Math.max(1, shape.box.height * t.scale);
+      if (shape.kind === 'ellipse') {
+        groundCtx.moveTo(x + w, y + h / 2);
+        groundCtx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+      } else if (shape.kind === 'diamond') {
+        groundCtx.moveTo(x + w / 2, y);
+        groundCtx.lineTo(x + w, y + h / 2);
+        groundCtx.lineTo(x + w / 2, y + h);
+        groundCtx.lineTo(x, y + h / 2);
+        groundCtx.closePath();
+      } else groundCtx.rect(x, y, w, h);
+    }
+    groundCtx.stroke();
+  }
+
+  /** The map as it is now: called at the end of every draw of the canvas. Nothing is drawn while it is closed. */
+  function drawNavigator() {
+    fitButton.disabled = state.elements.length === 0;
+    if (panel.hidden === state.minimapOpen) panel.hidden = !state.minimapOpen;
+    if (openButton.hidden !== state.minimapOpen) {
+      openButton.hidden = state.minimapOpen;
+      openButton.setAttribute('aria-expanded', String(state.minimapOpen));
+    }
+    if (!isShown()) {
+      shown = null;
+      return;
+    }
+    const seen = viewBox(state.view, editor.visibleSize());
+    const box = seen ? mapBox(drawnBox(), seen) : null;
+    const transform = drag?.transform ?? (box ? mapTransform(box, MAP_SIZE) : null);
+    const empty = state.elements.length === 0;
+    if (emptyNote.hidden === empty) emptyNote.hidden = !empty;
+    if (!seen || !box || !transform) {
+      shown = null;
+      return;
+    }
+    draws += 1;
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.round(MAP_SIZE.width * dpr), height = Math.round(MAP_SIZE.height * dpr);
+    if (map.width !== width || map.height !== height) {
+      map.width = width;
+      map.height = height;
+    }
+    // The ground is as big as the map (a canvas starts at a size of its own).
+    if (ground.width !== width || ground.height !== height) {
+      ground.width = width;
+      ground.height = height;
+      groundOf = null;
+    }
+    const key = `${transform.x},${transform.y},${transform.scale},${transform.offsetX},${transform.offsetY},${state.background},${dpr}`;
+    if (!groundOf || groundOf.elements !== state.elements || groundOf.key !== key) {
+      drawGround(transform, dpr);
+      groundOf = { elements: state.elements, key };
+    }
+    mapCtx.setTransform(1, 0, 0, 1, 0, 0);
+    mapCtx.drawImage(ground, 0, 0);
+    mapCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // The view's frame over it (cut at the map's edge while it is dragged outside).
+    const frame = frameOnMap(transform, seen, FRAME_MIN);
+    mapCtx.fillStyle = color('--accent');
+    mapCtx.globalAlpha = 0.12;
+    mapCtx.fillRect(frame.x, frame.y, frame.width, frame.height);
+    mapCtx.globalAlpha = 1;
+    mapCtx.strokeStyle = color('--accent');
+    mapCtx.lineWidth = 1.5;
+    mapCtx.strokeRect(frame.x, frame.y, frame.width, frame.height);
+    const [ax, ay] = toMap(transform, box.x, box.y);
+    shown = { transform, frame, area: { x: ax, y: ay, width: box.width * transform.scale, height: box.height * transform.scale } };
+  }
+
+  function setOpen(open: boolean) {
+    if (state.minimapOpen === open) return;
+    endDrag();
+    state.minimapOpen = open;
+    groundOf = null;
+    editor.savePrefs();
+    drawNavigator();
+    (open ? $('minimap-close') : openButton).focus();
+  }
+  openButton.addEventListener('click', () => setOpen(true));
+  $('minimap-close').addEventListener('click', () => setOpen(false));
+
+  const inside = (b: Box, x: number, y: number, grow = 0): boolean => x >= b.x - grow && y >= b.y - grow && x <= b.x + b.width + grow && y <= b.y + b.height + grow;
+  const local = (e: PointerEvent): [number, number] => {
+    const r = map.getBoundingClientRect();
+    // The canvas is drawn at its own size; a scaled page (should there be one) is undone here.
+    return [(e.clientX - r.left) * (MAP_SIZE.width / r.width), (e.clientY - r.top) * (MAP_SIZE.height / r.height)];
+  };
+
+  function endDrag() {
+    if (!drag) return;
+    const pointer = drag.pointer;
+    drag = null;
+    if (map.hasPointerCapture(pointer)) map.releasePointerCapture(pointer);
+    // The map takes in the drawing and the view where it now is.
+    editor.requestDraw();
+  }
+
+  map.addEventListener('pointerdown', (e) => {
+    // Nothing of this reaches the drawing under the map.
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.button !== 0 || drag || !shown || state.elements.length === 0 || editor.action) return;
+    if (editor.editing) editor.finishEditing();
+    const [x, y] = local(e);
+    if (inside(shown.frame, x, y, FRAME_GRIP)) {
+      drag = { pointer: e.pointerId, x, y, view: state.view, transform: shown.transform };
+      map.setPointerCapture(e.pointerId);
+    } else if (inside(shown.area, x, y)) {
+      // A click outside the frame: that place comes to the middle of the screen. The room round the map is nothing.
+      setView(centredView(state.view, editor.visibleSize(), ...fromMap(shown.transform, x, y)));
+    }
+  });
+  map.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.pointer) return;
+    const [x, y] = local(e);
+    setView(draggedView(drag.view, drag.transform, x - drag.x, y - drag.y));
+  });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const) {
+    map.addEventListener(type, (e) => {
+      if (drag && e.pointerId === drag.pointer) endDrag();
+    });
+  }
+  // A window made bigger or smaller under a drag ends it: the map is worked out again from what is there.
+  window.addEventListener('resize', endDrag);
+  // The wheel over the map does nothing (it would otherwise scroll the page's own parts).
+  panel.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  }, { passive: false });
+  // A press on the map's island (its edge, its button) is not a press on the drawing; the focus stays where keys work.
+  panel.addEventListener('pointerdown', (e) => e.stopPropagation());
+  map.addEventListener('pointerup', () => canvas.focus());
+
+  editor.fitToScene = fitToScene;
+  editor.drawNavigator = drawNavigator;
+  editor.navigatorInfo = () => ({ open: state.minimapOpen, shown, dragging: drag !== null, draws, groundDraws });
+}

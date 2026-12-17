@@ -142,6 +142,8 @@ flowchart LR
 | コア | `src/core/idTags.ts` | `out/app.js`・`out/mcp.cjs` に含む | 名札（MCP の `render` の `showIds`）。要素ごとの名札の文字（`tagTexts`：`key`、無ければ重複しない長さの ID の先頭）、出力画像のピクセルでの置き場所（`placeTags`）、対応表（`tagTable`）。描くのは `src/render.ts` の `drawIdTags`。DOM なし |
 | コア | `src/core/shapes.ts` | `out/app.js`・`out/mcp.cjs` に含む | 箱の形の定義（1 か所）。一覧（`SHAPE_CATALOG`：名前・日本語の表示名・図での意味・既定の大きさ）、形ごとの描く道筋（`shapeParts`）・輪郭の多角形（`shapeOutline`）・文字の範囲（`shapeTextBox`）、エージェント向けの説明文（`SHAPE_HELP`）。描画・線のつなぎ先・当たり判定・ラベル・スタイルパネルの「形」の行・MCP の説明がここを読む。DOM なし。5.21 参照 |
 | コア | `src/core/mermaid.ts` | `out/app.js`・`out/mcp.cjs` に含む | Mermaid の `flowchart` / `graph` の文を読んで、`diagram` 操作が受け取る形（`nodes`・`edges`・`groups`・`layout`）にする `parseMermaid`。読むだけで、描かない・並べない・要素を知らない。対応しない書き方は注意（`notes`）、読めない文は行の番号つきで断る。依存なし（自前の読み取り）。DOM なし。5.22 参照 |
+| コア | `src/core/navigation.ts` | `out/app.js` に含む | 表示（カメラ）の計算。図全体の範囲 `sceneBounds`（描いた範囲・塗り・ラベル・矢じり。PNG の書き出しと共用）、全体表示の `fitView`、今見えている範囲 `viewBox`、ミニマップの変換（`mapTransform`・`toMap`・`fromMap`・`mapBox`・`frameOnMap`）、クリック・ドラッグ後の表示（`centredView`・`draggedView`）、簡易な形 `mapShapes`。どれも `View` を受け取り `View` を返すだけで、DOM なし。5.23 参照 |
+| UI | `src/editor/navigator.ts` | `out/app.js` に含む | 「全体を表示」のボタンと Shift+1、右下のミニマップ（開閉、Canvas 2D の描画、クリック移動、枠のドラッグ）。計算は `core/navigation.ts` を呼ぶだけ |
 | UI | `src/editor/mermaidImport.ts` | `out/app.js` に含む | 「Mermaid を取り込む」の窓：文を貼る箱と「取り込む」だけ。中身は持たず、`mermaid` 操作を窓口に 1 回渡して結果（断った理由・読み飛ばした件数）を出す |
 | UI | `src/editor/shapePicker.ts` | `out/app.js` に含む | スタイルパネルの「形」の行。ボタンとアイコンを `SHAPE_CATALOG`・`shapeParts` から作り、押すと選択中の箱に `update`（`set.shape`）を 1 回で当てる |
 | UI | `src/editor/layoutTools.ts` | `out/app.js` に含む | スタイルパネルの「配置」（整列 6・均等 2・間隔の向きと値と適用、自動 2）。操作の窓口の `align` / `distribute` / `space` / `layout` を通す |
@@ -655,6 +657,17 @@ sequenceDiagram
 - **読み飛ばす・断る**：`click`・`linkStyle`・`accTitle`・`accDescr`・サブグラフの中の `direction`・`~~~`・線の端の丸と × ・箱から自分自身への線・ほかの `style` の項目・対応する形の無い形は読み飛ばし、`mermaid: line N: …` として結果の `warnings` の先頭に入れる。`flowchart` / `graph` 以外の図と読めない行は `mermaid: line N: …` で全体を断り、何も作らない。
 - **画面**：「…」メニューの「Mermaid を取り込む…」と小さな窓（`mermaidImport.ts`）。窓は文を `mermaid` 操作に渡すだけ（図にキーの付いた要素がまだ無いときだけ、見えている範囲の左上を `x`・`y` に付ける。2 回目以降は付けず、図は今の場所のまま）。1 回の取り込みは undo 1 回。画面を作り直すときは、この窓を置き換えるだけでよい。
 - **MCP**：サーバーの説明に、ID が `key` になること、直した文を渡すと差分だけ直ること、消すのは `delete`、対応しない書き方は注意に出て flowchart 以外は断られることを書いている。
+
+### 5.23 キャンバスのナビゲーション（全体表示・ミニマップ）
+
+設計：`docs/superpowers/specs/2026-12-16-canvas-navigation-design.md`。どちらも表示だけを変える。図の要素・選択・undo・保存形式・操作の窓口・MCP は変えない。
+
+- **カメラは 1 つ**：`state.view`（`zoom`・`scrollX`・`scrollY`。`screen = (scene + scroll) × zoom`）。全体表示もミニマップも、新しい `View` を計算して `state.view` に入れ、今の拡大縮小と同じく `updateUi`・`scheduleAutosave`・`requestDraw` を呼ぶ（`navigator.ts` の `setView`）。未保存の印と undo には入らない。
+- **図全体の範囲**：`sceneBounds(elements, measure)`。PNG の書き出し（`files.ts`）が使っていた範囲の計算を `core` に移して共用している（回転後の形・塗り・ラベル・矢じり）。ミニマップの範囲は、ラベルを測らない `unionDrawnBounds` を使い、要素の配列が同じ間は前の結果を使う。
+- **全体表示**（`fitView`）：`editor.visibleSize()`（素材ライブラリを開いていればその左）から、余白（上 84・下 64・左右 48px。狭いときは広さの 1/4 まで）を引いた領域に、縦横比を保って収める。100% を超えない。`MIN_ZOOM`（10%）より小さくしない（収まらなければ 10% で中心を合わせ、`fits: false` → 通知）。空の図・無効な数は `null`（何もしない）。入口は `editor.fitToScene(onlyIfOutside?)`：左下の `#fit-view`、Shift+1（`e.code === 'Digit1'`）、取り込みの窓（`onlyIfOutside`：図が今の表示に収まっていないときだけ）。
+- **ミニマップ**：`#minimap`（右下、240×160、初めは閉じていて `#minimap-open` のボタンだけ。開閉は設定の `minimapOpen`）。`draw()` の最後に `editor.drawNavigator()` が呼ばれ、閉じている間は何も描かない。範囲は図と今の表示を合わせた箱（`mapBox`）。要素の簡易な形は別のキャンバスに描いておき、図か変換が変わったときだけ描き直す（表示が動くだけなら枠だけ）。
+- **ミニマップの操作**：枠の外のクリックは `centredView`（その場所を画面の中心に。倍率はそのまま）。枠のドラッグは `setPointerCapture` で捕まえ、押したときの表示と変換を覚えて `draggedView`（動いた分 ÷ 覚えた縮尺）。**ドラッグ中は変換を固定**し、離したとき・`pointercancel`・`lostpointercapture`・ウィンドウの大きさが変わったときに終わって計算し直す。ミニマップは別の要素なので、操作は図に届かない。
+- **テスト**：計算は `tests/navigation.test.ts`、画面は画面テスト（`nav:`・`map:` で始まる検査）。仕様書の受け入れテスト T-01〜T-20 との対応は台帳（`docs/superpowers/2026-12-18-canvas-navigation-ledger.md`）。
 
 ## 6. セキュリティ
 

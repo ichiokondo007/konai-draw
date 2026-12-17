@@ -45,6 +45,8 @@ import { installTable } from './editor/table.ts';
 import { installTableData } from './editor/tableData.ts';
 import { installTableColors } from './editor/tableColors.ts';
 import { installMermaidImport } from './editor/mermaidImport.ts';
+import { installNavigator } from './editor/navigator.ts';
+import { readNavigatorPrefs } from './core/navigation.ts';
 import { installFloating } from './editor/floating.ts';
 import { installLayoutTools } from './editor/layoutTools.ts';
 import { installShapePicker } from './editor/shapePicker.ts';
@@ -79,6 +81,7 @@ installTable(editor);
 installTableData(editor);
 installTableColors(editor);
 installMermaidImport(editor);
+installNavigator(editor);
 installFloating(editor);
 installLayoutTools(editor);
 installShapePicker(editor);
@@ -138,6 +141,7 @@ async function start() {
     ({ effectsOpen: state.effectsOpen, currentEffectKind: state.currentEffectKind } = readEffectPrefs(prefs));
     state.windowPositions = readWindowPositions(prefs);
     ({ layoutGap: state.layoutGap, layoutDirection: state.layoutDirection } = readLayoutPrefs(prefs));
+    ({ minimapOpen: state.minimapOpen } = readNavigatorPrefs(prefs));
     const saved = await api.loadAutosave();
     const result = saved ? parse(saved) : null;
     if (result?.ok) {
@@ -194,6 +198,8 @@ interface KonaiDebug {
   renderDrawing: (text: string, region: Box | null, maxSide: number, showIds?: boolean) => Promise<string | null>;
   /** The id tags the last renderDrawing with showIds drew, in that picture's pixels. */
   idTags: () => unknown;
+  /** The small map: whether it is open, what it last showed, how often it drew. */
+  navigator: () => unknown;
 }
 
 declare global {
@@ -239,4 +245,5 @@ window.__konaiDebug = {
   describeScene: () => describeScene(state.elements, state.revision),
   renderDrawing: (text, region, maxSide, showIds) => editor.renderDrawing(text, region, maxSide, showIds),
   idTags: () => editor.idTags(),
+  navigator: () => editor.navigatorInfo(),
 };

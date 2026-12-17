@@ -68,6 +68,8 @@ export function installMermaidImport(editor: Editor): void {
       return;
     }
     close();
+    // A diagram bigger than the window (or partly outside it) is shown whole; one that is all in sight stays as it is.
+    editor.fitToScene(true);
     const left = r.warnings.filter((w) => w.startsWith('mermaid: ')).length;
     editor.toast(left ? `取り込みました（読み飛ばした書き方 ${left} 件）` : '取り込みました');
     editor.updateUi();

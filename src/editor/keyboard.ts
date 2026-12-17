@@ -102,6 +102,10 @@ export function installKeyboard(editor: Editor): void {
       e.preventDefault();
       const step = e.shiftKey ? 10 : 1;
       editor.nudge(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0, e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0);
+    } else if (e.code === 'Digit1' && e.shiftKey && !mod && !e.altKey) {
+      // Shift+1 (whatever the keyboard writes there): the whole drawing.
+      e.preventDefault();
+      if (!e.repeat) editor.fitToScene();
     } else if (key === 'q' && !e.repeat) {
       editor.toggleToolLock();
     } else if (key === 'k' && !e.repeat) {
