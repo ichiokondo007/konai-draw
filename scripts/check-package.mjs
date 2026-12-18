@@ -74,7 +74,7 @@ const licenceGaps = ['modelcontextprotocol-typescript-sdk.txt', 'zod.txt', 'dagr
 check('package contains the licences of the bundled libraries', licenceGaps.length === 0, licenceGaps.join(', '));
 // The TypeScript sources are bundled into out/, so none of the app's own .ts files belongs in the package
 // (dependencies may ship their own .d.ts files; those are theirs).
-const extra = entries.filter((p) => ['/tests/', '/scripts/', '/docs/', '/.superpowers/'].some((d) => p === d.slice(0, -1) || p.startsWith(d))
+const extra = entries.filter((p) => ['/tests/', '/scripts/', '/docs/', '/eval/', '/.superpowers/'].some((d) => p === d.slice(0, -1) || p.startsWith(d))
   || (p.endsWith('.ts') && !p.startsWith('/node_modules/')));
 check('package leaves out TypeScript sources, tests, scripts and docs', extra.length === 0, extra.slice(0, 5).join(', '));
 

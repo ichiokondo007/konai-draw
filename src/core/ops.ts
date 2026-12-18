@@ -379,6 +379,14 @@ function warningsFor(els: readonly DrawElement[], changed: ReadonlySet<DrawEleme
   return out;
 }
 
+/**
+ * The warnings of a whole drawing, as if every element had just been made: what apply_ops would say of it all at
+ * once (its own answers speak only of what that call made or changed). For counting a finished drawing.
+ */
+export function sceneWarnings(els: readonly DrawElement[], measure: MeasureFn): string[] {
+  return warningsFor(els, new Set(els), measure);
+}
+
 /** The element with one label set (a shape's position or a line's 'line'). */
 function setLabel(el: DrawElement, slot: unknown, value: unknown): DrawElement {
   const isSlot = (v: unknown): v is LabelSlot => v === 'line' || LABEL_POSITIONS.some((p) => p === v);

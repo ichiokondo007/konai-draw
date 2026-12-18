@@ -12,5 +12,5 @@
     "verbatimModuleSyntax": true,
     "skipLibCheck": true
   },
-  "include": ["src/core/**/*.ts", "tests/**/*.ts"]
+  "include": ["src/core/**/*.ts", "tests/**/*.ts", "eval/**/*.ts"]
 }

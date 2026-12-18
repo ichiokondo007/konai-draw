@@ -1,0 +1,184 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyOps, sceneWarnings } from '../src/core/ops.ts';
+import { DEFAULT_STYLE } from '../src/core/elements.ts';
+import { approxMeasure } from '../src/mcp/measure.ts';
+import type { DrawElement } from '../src/core/types.ts';
+import { measureDrawing } from '../eval/lib/metrics.ts';
+import type { Expect } from '../eval/lib/metrics.ts';
+import { stepsOf, withoutPictures } from '../eval/lib/transcript.ts';
+
+let n = 0;
+function scene(ops: unknown[], from: readonly DrawElement[] = []): DrawElement[] {
+  const r = applyOps(from, ops, { measure: approxMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', rng: () => ((n = (n * 9301 + 49297) % 233280) / 233280) });
+  assert.ok(r.ok, r.ok ? '' : r.error);
+  return r.elements;
+}
+const WEB = { op: 'diagram', layout: 'LR',
+  nodes: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'lb', label: 'ロードバランサー' }, { key: 'web1', label: 'Web 1' }, { key: 'web2', label: 'Web 2' }, { key: 'db', label: 'DB', shape: 'cylinder' }],
+  edges: [{ from: 'user', to: 'lb', label: 'HTTPS' }, { from: 'lb', to: 'web1' }, { from: 'lb', to: 'web2' }, { from: 'web1', to: 'db' }, { from: 'web2', to: 'db' }],
+  groups: [{ key: 'app', label: 'Web サーバー', members: ['web1', 'web2'] }] };
+const EXPECT: Expect = {
+  boxes: [
+    { name: 'user', text: ['利用者', 'ユーザー'], shape: ['person'] }, { name: 'lb', text: ['ロードバランサー', 'LB'] },
+    { name: 'web1', text: ['Web'] }, { name: 'web2', text: ['Web'] }, { name: 'db', text: ['DB', 'データベース'], shape: ['cylinder'] },
+  ],
+  links: [['user', 'lb'], ['lb', 'web1'], ['lb', 'web2'], ['web1', 'db'], ['web2', 'db']],
+  texts: [['HTTPS', 'https']],
+  groups: [{ holds: ['web1', 'web2'] }],
+};
+
+test('a drawing that has everything asked for: all found, no warnings, it passes', () => {
+  const m = measureDrawing(scene([WEB]), { expect: EXPECT });
+  assert.ok(m.complete && m.pass);
+  assert.deepEqual([m.boxes, m.links, m.texts, m.shapes, m.groups].map((c) => [c.found, c.total, c.missing]), [[5, 5, []], [5, 5, []], [1, 1, []], [2, 2, []], [1, 1, []]]);
+  assert.deepEqual(m.warnings, { overlap: 0, label: 0, lineAcross: 0, total: 0 });
+  assert.deepEqual([m.crossings, m.looseLines, m.keyShare], [0, 0, 1]);
+  assert.deepEqual(m.elements, { total: 11, byType: { person: 1, rectangle: 4, cylinder: 1, arrow: 5 } });
+  assert.ok(m.size && m.size.width > m.size.height && m.size.height > 100);
+});
+
+test('what is missing is named: a box, a link, a link drawn the wrong way, a shape, a group, a text', () => {
+  const els = scene([{ op: 'diagram', layout: 'LR',
+    nodes: [{ key: 'user', label: 'ユーザー' }, { key: 'lb', label: 'LB' }, { key: 'web1', label: 'Web サーバー A' }, { key: 'db', label: 'データベース', shape: 'cylinder' }],
+    edges: [{ from: 'user', to: 'lb' }, { from: 'lb', to: 'web1' }, { from: 'db', to: 'web1' }] }]);
+  const m = measureDrawing(els, { expect: EXPECT });
+  assert.ok(m.complete && !m.pass);
+  assert.deepEqual(m.boxes, { found: 4, total: 5, missing: ['web2'] });
+  // db → web1 is drawn against the direction asked for; the links of the missing box are missing too.
+  assert.deepEqual(m.links, { found: 2, total: 5, missing: ['lb>web2', 'web1>db', 'web2>db'] });
+  assert.deepEqual(m.shapes, { found: 1, total: 2, missing: ['user'] });
+  assert.deepEqual(m.groups, { found: 0, total: 1, missing: ['web1+web2'] });
+  assert.deepEqual(m.texts, { found: 0, total: 1, missing: ['HTTPS'] });
+  // With no direction asked for, the same line is found; a plain line counts either way in any case.
+  assert.equal(measureDrawing(els, { expect: { ...EXPECT, undirected: true } }).links.found, 3);
+  const plain = scene([{ op: 'diagram', nodes: [{ key: 'web1', label: 'Web' }, { key: 'db', label: 'DB' }], edges: [{ from: 'db', to: 'web1', kind: 'line' }] }]);
+  assert.equal(measureDrawing(plain, { expect: { boxes: [{ name: 'web1', text: ['Web'] }, { name: 'db', text: ['DB'] }], links: [['web1', 'db']] } }).links.found, 1);
+});
+
+test('finding boxes: wording in any width or case, the smallest match (not the frame), never one element twice, a link to either of two', () => {
+  const els = scene([{ op: 'diagram',
+    nodes: [{ key: 'a', label: 'ＡＰＩ　サーバー' }, { key: 'b', label: 'api gateway' }, { key: 'q', label: 'キュー' }],
+    edges: [{ from: 'b', to: 'q' }],
+    groups: [{ key: 'g', label: 'API', members: ['a', 'b'] }] }]);
+  const expect: Expect = { boxes: [{ name: 'gw', text: ['API Gateway', 'ゲートウェイ'] }, { name: 'api', text: ['api サーバー', 'API'] }, { name: 'queue', text: ['queue', 'キュー'] }], links: [['gw|api', 'queue'], ['api|gw', 'queue']], groups: [{ text: ['API'], holds: ['gw', 'api'] }] };
+  const m = measureDrawing(els, { expect });
+  assert.deepEqual([m.boxes.found, m.links.found, m.groups.found], [3, 2, 1]);
+  // Two boxes asked for with the same words need two elements.
+  const two = measureDrawing(els, { expect: { boxes: [{ name: 'q1', text: ['キュー'] }, { name: 'q2', text: ['キュー'] }] } });
+  assert.deepEqual(two.boxes, { found: 1, total: 2, missing: ['q2'] });
+  // A table is found by any of its cells; a text by its words; a box with a picture by its label, and a line to the picture counts.
+  const mixed = scene([
+    { op: 'create', ref: 't', element: { type: 'table', x: 0, y: 0, rows: [['顧客', '型'], ['id', 'int']] } },
+    { op: 'create', ref: 'n', element: { type: 'note', x: 400, y: 0, text: '注意: 夜間は停止' } },
+    { op: 'connect', from: 't', to: 'n' },
+  ]);
+  const mm = measureDrawing(mixed, { expect: { boxes: [{ name: 'customer', text: ['顧客'] }, { name: 'memo', text: ['夜間'] }], links: [['customer', 'memo']] } });
+  assert.deepEqual([mm.boxes.found, mm.links.found], [2, 1]);
+});
+
+test('warnings are counted over the whole finished drawing, by kind', () => {
+  const els = scene([
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 200, height: 100, labels: { center: 'A' } } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 150, y: 50, width: 200, height: 100, labels: { center: 'B' } } },
+    { op: 'create', ref: 'c', element: { type: 'rectangle', x: 600, y: 0, width: 40, height: 30, labels: { center: 'a label far too long for this little box' } } },
+    { op: 'create', ref: 'd', element: { type: 'rectangle', x: 0, y: 400, width: 100, height: 60 } },
+    { op: 'create', ref: 'e', element: { type: 'rectangle', x: 300, y: 400, width: 100, height: 60 } },
+    { op: 'create', ref: 'f', element: { type: 'rectangle', x: 600, y: 400, width: 100, height: 60 } },
+    { op: 'connect', from: 'd', to: 'f' },
+  ]);
+  // A later change elsewhere: apply_ops would say nothing of the old faults; the count still has them.
+  const later = scene([{ op: 'create', element: { type: 'text', x: 0, y: 900, text: 'later' } }], els);
+  assert.equal(sceneWarnings(later, approxMeasure).length, 3);
+  assert.deepEqual(measureDrawing(later, { expect: { boxes: [] } }).warnings, { overlap: 1, label: 1, lineAcross: 1, total: 3 });
+  assert.ok(!measureDrawing(later, { expect: { boxes: [] } }).pass);
+});
+
+test('line crossings: two lines that cross count once; lines from one box do not; loose ends are counted', () => {
+  const els = scene([
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 80, height: 60 } }, { op: 'create', ref: 'b', element: { type: 'rectangle', x: 400, y: 300, width: 80, height: 60 } },
+    { op: 'create', ref: 'c', element: { type: 'rectangle', x: 400, y: 0, width: 80, height: 60 } }, { op: 'create', ref: 'd', element: { type: 'rectangle', x: 0, y: 300, width: 80, height: 60 } },
+    { op: 'connect', from: 'a', to: 'b' }, { op: 'connect', from: 'c', to: 'd' }, { op: 'connect', from: 'a', to: 'c' }, { op: 'connect', from: 'a', to: 'd' },
+    { op: 'create', element: { type: 'arrow', x: 0, y: 0, points: [[600, 0], [700, 100]] } }, { op: 'create', element: { type: 'line', x: 0, y: 0, points: [[700, 0], [600, 100]] } },
+  ]);
+  const m = measureDrawing(els, { expect: { boxes: [] } });
+  assert.deepEqual([m.crossings, m.looseLines], [2, 2]);
+  assert.equal(m.keyShare, 0);
+});
+
+test('an empty or missing drawing is not complete, and nothing divides by zero', () => {
+  const m = measureDrawing([], { expect: EXPECT });
+  assert.ok(!m.complete && !m.pass);
+  assert.deepEqual([m.boxes.found, m.elements.total, m.size, m.keyShare, m.crossings], [0, 0, null, 0, 0]);
+  const none = measureDrawing(null, { expect: EXPECT });
+  assert.ok(!none.complete && !none.pass && none.boxes.total === 5);
+});
+
+test('an edit of a keyed drawing: the old boxes keep their ids; a box deleted and made again does not', () => {
+  const start = scene([WEB]);
+  const expect: Expect = { boxes: [...EXPECT.boxes, { name: 'cache', text: ['キャッシュ', 'Redis'] }], links: [['web1', 'cache']] };
+  const good = scene([{ op: 'diagram', nodes: [{ key: 'cache', label: 'キャッシュ', shape: 'cylinder' }], edges: [{ from: 'web1', to: 'cache' }] }], start);
+  const m = measureDrawing(good, { expect, edit: {} }, start);
+  assert.deepEqual(m.edit, { boxIdsKept: { found: 6, total: 6, missing: [] }, targetChanged: null, othersUnchanged: null });
+  assert.ok(m.pass);
+  const redone = scene([{ op: 'delete', ids: ['db'] }, { op: 'diagram', nodes: [{ key: 'db', label: 'DB', shape: 'cylinder' }, { key: 'cache', label: 'キャッシュ' }], edges: [{ from: 'web1', to: 'db' }, { from: 'web2', to: 'db' }, { from: 'web1', to: 'cache' }] }], start);
+  const r = measureDrawing(redone, { expect, edit: {} }, start);
+  assert.deepEqual(r.edit?.boxIdsKept, { found: 5, total: 6, missing: ['DB'] });
+  assert.ok(r.boxes.found === 6 && !r.pass);
+});
+
+test('an edit of one thing among look-alikes: the left one renamed and recoloured, everything else exactly as it was', () => {
+  const start = scene([
+    { op: 'create', ref: 'l', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'Worker' } } }, { op: 'create', ref: 'r', element: { type: 'rectangle', x: 300, y: 0, labels: { center: 'Worker' } } },
+    { op: 'create', ref: 'q', element: { type: 'diamond', x: 150, y: 200, labels: { center: 'Queue' } } }, { op: 'connect', from: 'l', to: 'q' }, { op: 'connect', from: 'r', to: 'q' },
+  ]);
+  const edit = { target: { text: ['Worker'], pick: 'left' as const, newText: ['旧 Worker', 'Worker (旧)'], restyled: true }, othersFixed: true };
+  const expect: Expect = { boxes: [{ name: 'old', text: ['旧 Worker', 'Worker (旧)'] }, { name: 'worker', text: ['Worker'] }, { name: 'queue', text: ['Queue'] }], links: [['old', 'queue'], ['worker', 'queue']] };
+  const left = start[0].id, right = start[1].id;
+  const good = scene([{ op: 'label', id: left, slot: 'center', text: '旧 Worker' }, { op: 'update', id: left, set: { backgroundColor: 'red.2' } }], start);
+  const m = measureDrawing(good, { expect, edit }, start);
+  assert.deepEqual([m.edit?.targetChanged, m.edit?.othersUnchanged], [true, { found: 3, total: 3, missing: [] }]);
+  assert.ok(m.pass);
+  // The wrong one changed; the right one changed but another moved too; renamed but not recoloured.
+  const wrong = measureDrawing(scene([{ op: 'label', id: right, slot: 'center', text: '旧 Worker' }, { op: 'update', id: right, set: { backgroundColor: 'red.2' } }], start), { expect, edit }, start);
+  assert.ok(wrong.edit?.targetChanged === false && !wrong.pass);
+  const moved = measureDrawing(scene([{ op: 'label', id: left, slot: 'center', text: '旧 Worker' }, { op: 'update', id: left, set: { backgroundColor: 'red.2' } }, { op: 'move', ids: [start[2].id], dx: 0, dy: 40 }], start), { expect, edit }, start);
+  assert.ok(moved.edit?.targetChanged === true && moved.edit.othersUnchanged?.found === 1 && !moved.pass, JSON.stringify(moved.edit));
+  const plain = measureDrawing(scene([{ op: 'label', id: left, slot: 'center', text: '旧 Worker' }], start), { expect, edit }, start);
+  assert.equal(plain.edit?.targetChanged, false);
+});
+
+const line = (o: unknown): string => JSON.stringify(o);
+const RECORD = [
+  line({ type: 'system', subtype: 'init', model: 'claude-sonnet-5-5', claude_code_version: '2.1.332' }),
+  line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__konai-draw__apply_ops', input: { file: 'a.konai', ops: [{ op: 'diagram', nodes: [] }, { op: 'create' }, { op: 'connect' }] } }] } }),
+  line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true, content: [{ type: 'text', text: 'operation 0: a diagram needs nodes, edges or groups' }] }] } }),
+  line({ type: 'assistant', message: { content: [{ type: 'text', text: 'again' }, { type: 'tool_use', id: 't2', name: 'mcp__konai-draw__apply_ops', input: { file: 'a.konai', ops: [{ op: 'diagram', nodes: [{ key: 'a' }] }] } }] } }),
+  line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't2', content: [{ type: 'text', text: '{"revision":"x","ids":[],"refs":{},"warnings":["overlap: a and b","label too big for its shape: c"]}' }] }] } }),
+  line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't3', name: 'mcp__konai-draw__render', input: { file: 'a.konai' } }, { type: 'tool_use', id: 't4', name: 'mcp__konai-draw__render', input: { file: 'a.konai', showIds: true } }, { type: 'tool_use', id: 't5', name: 'mcp__konai-draw__describe', input: { file: 'a.konai' } }, { type: 'tool_use', id: 't6', name: 'mcp__konai-draw__undo', input: {} }, { type: 'tool_use', id: 't7', name: 'mcp__konai-draw__list_icons', input: { query: 'db' } }] } }),
+  line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't3', content: [{ type: 'image', source: { type: 'base64', data: 'A'.repeat(5000) } }] }] } }),
+  'not json at all',
+  line({ type: 'result', subtype: 'success', is_error: false, num_turns: 4, duration_ms: 12500, total_cost_usd: 0.0425, usage: { input_tokens: 10, output_tokens: 700, cache_read_input_tokens: 9000, cache_creation_input_tokens: 800 } }),
+];
+
+test('the steps of a session, read from its record', () => {
+  assert.deepEqual(stepsOf(RECORD), {
+    finished: true, stop: 'success', model: 'claude-sonnet-5-5', cli: '2.1.332',
+    applyOps: 2, refused: 1, ops: 4, opKinds: { diagram: 2, create: 1, connect: 1 }, warningsSeen: 2,
+    render: 2, renderIds: 1, describe: 1, undo: 1, listIcons: 1, otherTools: 0,
+    turns: 4, seconds: 12.5, costUsd: 0.0425, tokens: { input: 10, output: 700, cacheRead: 9000, cacheWrite: 800 },
+  });
+  // A session cut short (over its cap, or killed): what was done is still counted.
+  const cut = stepsOf([...RECORD.slice(0, 5), line({ type: 'result', subtype: 'error_max_budget_usd', is_error: true, num_turns: 2, duration_ms: 3000, total_cost_usd: 0.5 })]);
+  assert.deepEqual([cut.finished, cut.stop, cut.applyOps, cut.costUsd], [false, 'error_max_budget_usd', 2, 0.5]);
+  const killed = stepsOf(RECORD.slice(0, 3));
+  assert.deepEqual([killed.finished, killed.stop, killed.applyOps, killed.turns, killed.costUsd], [false, null, 1, null, null]);
+  assert.deepEqual(stepsOf([]).applyOps, 0);
+});
+
+test('a record is kept without its pictures', () => {
+  const kept = withoutPictures(RECORD[6]);
+  assert.ok(kept.length < 400 && kept.includes('"data":"(5000 characters left out)"') && JSON.parse(kept).message.content[0].content[0].type === 'image');
+  assert.equal(withoutPictures(RECORD[1]), RECORD[1]);
+  assert.equal(withoutPictures('not json at all'), 'not json at all');
+});
