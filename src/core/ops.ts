@@ -108,7 +108,9 @@ function color(v: unknown, name: string): string {
 const STYLE_FIELDS: readonly (keyof ElementStyle)[] = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'];
 function styleFrom(raw: unknown, hasBackground = true): Partial<ElementStyle> {
   if (raw === undefined) return {};
-  if (!isFields(raw)) throw new OpError('style must be an object');
+  // One word for how the line is drawn is a style too (an LLM writes style: "dashed").
+  if (raw === 'solid' || raw === 'dashed' || raw === 'dotted') return { strokeStyle: raw };
+  if (!isFields(raw)) throw new OpError('style must be an object such as {"strokeStyle": "dashed", "strokeColor": "red"}, or one of the words solid, dashed, dotted');
   const out: Partial<ElementStyle> = {};
   // A preset (the colour palette's ways to apply a colour) first; the fields written beside it go over it.
   if (raw.preset !== undefined || raw.color !== undefined) {
@@ -252,12 +254,7 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
     return fitNote({ ...note, width, height, minHeight: height, text: raw.text === undefined ? '' : text(raw.text, 'text') }, ctx.measure);
   }
   if (type === 'line' || type === 'arrow') {
-    if (!Array.isArray(raw.points) || raw.points.length < 2 || raw.points.length > 100) throw new OpError('points must be 2 to 100 points');
-    const list: readonly unknown[] = raw.points;
-    const pts = list.map((p, i): Point => {
-      if (!Array.isArray(p) || p.length !== 2) throw new OpError(`points[${i}] must be [x, y]`);
-      return [num(p[0], `points[${i}].x`), num(p[1], `points[${i}].y`)];
-    });
+    const pts = pointsFrom(raw.points);
     const [ox, oy] = pts[0];
     const el = createElement(type, ox, oy, style, rng);
     return finishCreate({ ...el, points: pts.map(([x, y]): Point => [x - ox, y - oy]) }, raw, ctx.measure);
@@ -294,7 +291,9 @@ function frameAround(raw: Fields, members: readonly DrawElement[]): Fields {
   const left = Math.min(...boxes.map((b) => b.x)), top = Math.min(...boxes.map((b) => b.y));
   const right = Math.max(...boxes.map((b) => b.x + b.width)), bottom = Math.max(...boxes.map((b) => b.y + b.height));
   const title = titleRoom(isFields(raw.labels) ? Object.keys(raw.labels) : [], typeof raw.labelSize === 'number' ? raw.labelSize : undefined);
-  const style = { preset: 'container', color: 'gray', strokeStyle: 'dashed', ...(isFields(raw.style) ? raw.style : {}) };
+  // Its style as written: an object's fields, or one word (which styleFrom reads, and refuses when it is no style).
+  const given = raw.style === undefined ? {} : isFields(raw.style) ? raw.style : styleFrom(raw.style);
+  const style = { preset: 'container', color: 'gray', strokeStyle: 'dashed', ...given };
   return {
     ...raw, style,
     x: left - FRAME_PADDING, y: top - FRAME_PADDING - title,
@@ -387,21 +386,45 @@ export function sceneWarnings(els: readonly DrawElement[], measure: MeasureFn): 
   return warningsFor(els, new Set(els), measure);
 }
 
-/** The element with one label set (a shape's position or a line's 'line'). */
-function setLabel(el: DrawElement, slot: unknown, value: unknown): DrawElement {
+/** A line's points as an operation writes them: 2 to 100 of [x, y], in the scene. */
+function pointsFrom(raw: unknown): Point[] {
+  if (!Array.isArray(raw) || raw.length < 2 || raw.length > 100) throw new OpError('points must be 2 to 100 points');
+  const list: readonly unknown[] = raw;
+  return list.map((p, i): Point => {
+    if (!Array.isArray(p) || p.length !== 2) throw new OpError(`points[${i}] must be [x, y]`);
+    return [num(p[0], `points[${i}].x`), num(p[1], `points[${i}].y`)];
+  });
+}
+
+/** The element with one label set (a shape's position or a line's 'line'); left out, the slot is a shape's middle or the line's own. */
+function setLabel(el: DrawElement, given: unknown, value: unknown): DrawElement {
+  const slot = given === undefined ? (isLinear(el) ? 'line' : 'center') : given;
   const isSlot = (v: unknown): v is LabelSlot => v === 'line' || LABEL_POSITIONS.some((p) => p === v);
   if (!isSlot(slot)) throw new OpError(`slot must be one of ${LABEL_POSITIONS.join(', ')} or line`);
   if (slot === 'line' ? !isLinear(el) : !canHoldLabels(el)) throw new OpError(`${el.type} has no ${slot} text`);
   return withLabel(el, slot, text(value, 'text'));
 }
 
+/** What to write instead, for a field of set that is no field of this element but plainly means its text. */
+function textHint(k: string, el: DrawElement): string {
+  if (!/^(labels?|texts?)\b/.test(k)) return '';
+  if (el.type === 'table') return ' (a table\'s texts: cells: [{row, col, text}])';
+  if (el.type === 'text' || el.type === 'note') return ' (its words: text: "…")';
+  if (isLinear(el)) return ' (a line\'s text: label: "…")';
+  return canHoldLabels(el) ? ' (a shape\'s text: labels: {"center": "…"})' : '';
+}
+
 
 /** The element with fields set: its place, size and angle, and the style rows its kind shows. */
 function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement {
   if (!isFields(raw)) throw new OpError('set must be an object');
+  // style: {…} as create writes it is its fields written here (what stands beside it goes over it).
+  const { style, ...beside } = raw;
+  if (style !== undefined && !isFields(style)) throw new OpError('style must be an object of the fields to set (or write them in set itself)');
+  const fields = style === undefined ? raw : { ...style, ...beside };
   let out = el;
   const hasPoints = isLinear(el) || el.type === 'freedraw' || el.type === 'freeshape' || el.type === 'highlight';
-  for (const [k, v] of Object.entries(raw)) {
+  for (const [k, v] of Object.entries(fields)) {
     if (out.type === 'table' && (k === 'cells' || k === 'header' || k === 'headerColumn' || k === 'headerTextColor' || k === 'columnWidths' || k === 'rowMinHeights' || k === 'rowHeights' || k === 'width' || k === 'height')) {
       out = setTableField(out, k, v, measure);
       continue;
@@ -414,6 +437,20 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement 
       if (out.type === 'note' && k === 'height') out = { ...out, minHeight: out.height };
     } else if (k === 'fontSize' && (out.type === 'text' || out.type === 'note')) {
       out = { ...out, fontSize: num(v, k, 4, 400) };
+    } else if (k === 'labels' && canHoldLabels(out)) {
+      // A shape's texts by place, as describe shows them: those written are set (null or "" takes one away), the others stay.
+      if (!isFields(v)) throw new OpError('labels must be an object of positions');
+      for (const [slot, value] of Object.entries(v)) out = setLabel(out, slot, value === null ? '' : value);
+    } else if ((k === 'text' || k === 'label') && (canHoldLabels(out) || isLinear(out))) {
+      // The one text most shapes and lines have: a shape's middle, a line's own.
+      out = setLabel(out, undefined, v);
+    } else if (k === 'text' && (out.type === 'text' || out.type === 'note')) {
+      out = { ...out, text: text(v, k) };
+    } else if (k === 'points' && isLinear(out)) {
+      // The line put somewhere else point by point, as create writes it: its ends let go of their shapes, and it runs through these points.
+      const pts = pointsFrom(v);
+      const [ox, oy] = pts[0];
+      out = { ...out, x: ox, y: oy, points: pts.map(([x, y]): Point => [x - ox, y - oy]), startBinding: null, endBinding: null, route: 'straight' };
     } else if (k === 'labelFont' && (canHoldLabels(out) || isLinear(out) || out.type === 'table')) {
       if (!isFontId(v)) throw new OpError('labelFont must be a font id');
       out = { ...out, labelFont: v };
@@ -427,7 +464,7 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement 
       if (JSON.stringify(field(styled, k)) !== JSON.stringify(value)) throw new OpError(`${k}: ${el.type} cannot take ${JSON.stringify(value)}`);
       out = styled;
     } else {
-      throw new OpError(`${k}: not a field of ${el.type} that can be set`);
+      throw new OpError(`${k}: not a field of ${el.type} that can be set${textHint(k, el)}`);
     }
   }
   // A text's box and a note's height follow its font, size and width, as when a person changes them.
@@ -935,7 +972,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
       }
   };
   for (let index = 0; index < list.length; index++) {

@@ -65,14 +65,20 @@ Operations:
   labels (shapes): {center|top|bottom|left|right|topLeft|topRight|bottomLeft|bottomRight: "text"}; "\\n" breaks lines.
   A frame round other elements: {type:"rectangle", contains:[ids or refs], labels:{topLeft:"APP"}} (no x/y/size;
   dashed light gray by default; sent to the back).
-- connect: {op:"connect", ref?, key?, from, to, kind?:"arrow"|"line", fromSide?, fromAt?, toSide?, toAt?, route?:"straight"|"elbow"|"curve",
+- connect ties a line or arrow to two shapes, so it follows them when they move — use it for every line between things (a wire
+  between two parts too: fromSide/fromAt and toSide/toAt put its ends at the pins). A line made with create is tied to nothing.
+  {op:"connect", ref?, key?, from, to, kind?:"arrow"|"line", fromSide?, fromAt?, toSide?, toAt?, route?:"straight"|"elbow"|"curve",
   label?, style?, startArrowhead?, endArrowhead?, arrowheadSize?}. Arrowheads: "arrow" (open), "triangle" (filled) or null;
   arrowheadSize: "small"|"medium"|"large" (both ends; line/arrow create and update take them too). Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
   side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
 - reconnect: {op:"reconnect", id, from?, to?, fromSide?, fromAt?, toSide?, toAt?} ("auto" removes a side).
 - update: {op:"update", id, set:{x?, y?, width?, height?, angle?, strokeColor?, backgroundColor?, fillStyle?, strokeStyle?, strokeWidth?, ...,
-  key? (a key, or null for none), shape? (any box shape: the element made that shape in place, its id, text and lines kept)}}
-- move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot, text}, reorder {ids, to:"front"|"back"|"forward"|"backward"},
+  key? (a key, or null for none), shape? (any box shape: the element made that shape in place, its id, text and lines kept),
+  labels?:{center:"new text", top:…} (a shape's texts: the places written are set, null removes one, the others stay),
+  text? (a text's or note's words; on a shape its centre text, on a line its label),
+  points? (a line's or arrow's points anew, as in create: its ends let go of their shapes — reconnect ties them again)}}
+  Style fields go in set itself; set:{style:{…}} is read the same.
+- move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot?, text} (slot left out: a shape's center, a line's own), reorder {ids, to:"front"|"back"|"forward"|"backward"},
   tableInsert / tableDelete (see table).
 - group: {op:"group", ref?, ids} makes the things one group (moved, selected and copied together; a group inside a group is
   fine; things all inside one group are grouped inside it). ungroup: {op:"ungroup", ids} takes a group apart (name the group, or any member for its outermost group).
@@ -95,7 +101,7 @@ Operations:
   curve is not: make such a line straight). x, y: the top-left of the whole (where it was when left out).
 
 Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch", strokeStyle?: "solid"|"dashed"|"dotted",
-strokeWidth?, roughness?: 0|1|2, opacity?, preset?, color?}.
+strokeWidth?, roughness?: 0|1|2, opacity?, preset?, color?}. A style may also be just "dashed", "dotted" or "solid".
 Colours: #rrggbb, transparent, black, white, or red, skyBlue, yellow, green, purple, orange, indigo, gray with an optional
 level .1 (lightest) … .5 (darkest); a bare name is level 4 for lines and text, 2 for backgrounds.
 Presets with a colour: {preset:"card", color:"skyBlue"}; presets: single, container (very light), card (light fill,
