@@ -81,6 +81,8 @@ export interface SavedPrefs {
   /** The 配置 section's fixed spacing: its gap (px) and direction. */
   layoutGap: number;
   layoutDirection: 'horizontal' | 'vertical';
+  /** The small map is open (see EditorState.minimapOpen). */
+  minimapOpen: boolean;
 }
 
 /**

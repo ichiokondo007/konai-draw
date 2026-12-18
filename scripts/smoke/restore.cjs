@@ -3936,6 +3936,277 @@ module.exports = async (ctx) => {
     await js(`document.getElementById('toast').hidden = true`);
   }
 
+  // ---- 全体を表示 and the small map: only the view changes (T-01 … T-20 of the owner's spec) ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    const nav = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.navigator()))`);
+    const setView = async (v) => { await js(`(() => { const d = window.__konaiDebug; d.state.view = ${JSON.stringify(v)}; d.select([]); })()`); await sleep(150); };
+    const ops = async (list) => { const r = await js(`window.__konaiDebug.applyOps(${JSON.stringify(list)})`); await sleep(200); return r; };
+    const pageSize = () => js(`[innerWidth, innerHeight]`);
+    const hideToast = () => js(`document.getElementById('toast').hidden = true`);
+    /** Every element's box (a line's from its points) on the screen. */
+    const boxesOnScreen = async () => {
+      const v = await view();
+      return (await els()).map((e) => {
+        const xs = e.points ? e.points.map((p) => e.x + p[0]) : [e.x, e.x + e.width], ys = e.points ? e.points.map((p) => e.y + p[1]) : [e.y, e.y + e.height];
+        return { left: (Math.min(...xs) + v.scrollX) * v.zoom, right: (Math.max(...xs) + v.scrollX) * v.zoom, top: (Math.min(...ys) + v.scrollY) * v.zoom, bottom: (Math.max(...ys) + v.scrollY) * v.zoom };
+      });
+    };
+    const allInside = async () => { const [w, h] = await pageSize(); return (await boxesOnScreen()).every((b) => b.left >= 48 - 0.5 && b.right <= w - 48 + 0.5 && b.top >= 84 - 0.5 && b.bottom <= h - 64 + 0.5); };
+    const centreScene = async () => { const v = await view(); const [w, h] = await pageSize(); return [w / (2 * v.zoom) - v.scrollX, h / (2 * v.zoom) - v.scrollY]; };
+    const unchanged = async () => JSON.stringify([await els(), await js(`[window.__konaiDebug.state.revision, window.__konaiDebug.state.dirty, window.__konaiDebug.history.canUndo(), window.__konaiDebug.history.canRedo(), [...window.__konaiDebug.state.selectedIds].join()]`)]);
+    const fitDisabled = () => js(`document.getElementById('fit-view').disabled`);
+    const zoomLabel = () => js(`document.getElementById('zoom-reset').textContent`);
+
+    // An empty drawing: the button is off and the key does nothing.
+    await setView({ zoom: 1.5, scrollX: 40, scrollY: -30 });
+    await js(`document.getElementById('canvas').focus()`);
+    await key('1', ['shift']); await sleep(150);
+    check('nav: with nothing drawn the button is off and Shift+1 does nothing', await fitDisabled() && JSON.stringify(await view()) === JSON.stringify({ zoom: 1.5, scrollX: 40, scrollY: -30 }));
+
+    // A small drawing far away: brought to the middle of the room at 100 %, not blown up.
+    await ops([{ op: 'create', element: { type: 'rectangle', x: 900, y: 500, width: 120, height: 80 } }]);
+    await setView({ zoom: 3, scrollX: 0, scrollY: 0 });
+    await click('#fit-view'); await sleep(200);
+    {
+      const [w, h] = await pageSize(); const [b] = await boxesOnScreen(); const v = await view();
+      check('nav: a small drawing is shown at 100 %, in the middle of the room under the toolbar', !(await fitDisabled()) && v.zoom === 1 && Math.abs((b.left + b.right) / 2 - w / 2) < 0.5 && Math.abs((b.top + b.bottom) / 2 - (84 + h - 64) / 2) < 0.5, JSON.stringify([v, b]));
+    }
+
+    // A drawing over positive and negative places, the view far from it: one press shows all of it; nothing else changes.
+    await ops([
+      { op: 'create', ref: 'a', element: { type: 'rectangle', x: -1800, y: -1400, width: 200, height: 120, labels: { center: 'far left' } } },
+      { op: 'create', ref: 'b', element: { type: 'ellipse', x: 2600, y: 1500, width: 160, height: 100 } },
+      { op: 'connect', from: 'a', to: 'b' },
+      { op: 'create', element: { type: 'text', x: 300, y: -900, text: 'title' } },
+    ]);
+    await js(`window.__konaiDebug.select([window.__konaiDebug.state.elements[0].id])`);
+    await js(`(() => { const d = window.__konaiDebug; d.state.view = { zoom: 2, scrollX: 9000, scrollY: 9000 }; })()`);
+    const beforeFit = await unchanged();
+    await click('#fit-view'); await sleep(250);
+    const fitted = await view();
+    check('nav: 全体を表示 from a far, empty place shows every element inside the margins (T-01, T-02)', await allInside() && fitted.zoom < 1 && fitted.zoom > 0.1, JSON.stringify(fitted));
+    check('nav: the zoom label follows (T-08)', await zoomLabel() === `${Math.round(fitted.zoom * 100)}%`, await zoomLabel());
+    check('nav: elements, selection, undo and the unsaved mark are as they were (T-16)', await unchanged() === beforeFit);
+
+    // The keyboard: the button by Tab and Enter; Shift+1 on the canvas; not while a text is typed.
+    await setView({ zoom: 2, scrollX: 9000, scrollY: 9000 });
+    await js(`document.getElementById('fit-view').focus()`);
+    wc.sendInputEvent({ type: 'keyDown', keyCode: 'Enter' }); wc.sendInputEvent({ type: 'char', keyCode: '\r' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Enter' }); await sleep(250);
+    check('nav: the button takes the focus and Enter presses it (T-20)', await js(`document.getElementById('fit-view').tabIndex === 0`) && JSON.stringify(await view()) === JSON.stringify(fitted), JSON.stringify(await view()));
+    await setView({ zoom: 2, scrollX: 9000, scrollY: 9000 });
+    await js(`document.getElementById('canvas').focus()`);
+    await key('1', ['shift']); await sleep(250);
+    check('nav: Shift+1 shows the whole drawing, and the tool stays', JSON.stringify(await view()) === JSON.stringify(fitted) && await js(`window.__konaiDebug.state.tool === 'selection'`));
+    await setView({ zoom: 1, scrollX: 9000, scrollY: 9000 });
+    await key('t'); await clickAt(600, 400); await sleep(150);
+    await key('1', ['shift']); await sleep(150);
+    check('nav: Shift+1 while a text is typed is the text\'s', (await view()).scrollX === 9000 && await js(`document.activeElement === document.getElementById('text-editor')`));
+    await key('Escape'); await key('v'); await sleep(100);
+
+    // Too big for 10 %: centred at 10 %, and said. Undo then takes the far box away as ever.
+    const count = (await els()).length;
+    await ops([{ op: 'create', element: { type: 'rectangle', x: 90000, y: 0, width: 100, height: 100 } }]);
+    await hideToast();
+    await click('#fit-view'); await sleep(250);
+    {
+      const v = await view(); const [cx] = await centreScene();
+      check('nav: a drawing too big for 10 % is centred at 10 % with a message (T-07)', v.zoom === 0.1 && Math.abs(cx - (-1800 + 90100) / 2) < 30 && await js(`(() => { const t = document.getElementById('toast'); return !t.hidden && t.textContent.includes('10%'); })()`), JSON.stringify([v, cx]));
+    }
+    await hideToast();
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']); await sleep(250);
+    check('nav: undo after it undoes the last change of the drawing, not the view (T-16)', (await els()).length === count && (await view()).zoom === 0.1);
+    await click('#fit-view'); await sleep(250);
+
+    // ---- the small map ----
+    const mapShown = () => js(`(() => { const m = document.getElementById('minimap'), o = document.getElementById('minimap-open'); return [!m.hidden && getComputedStyle(m).display !== 'none', !o.hidden && getComputedStyle(o).display !== 'none']; })()`);
+    check('map: closed at first — a button at the bottom right, nothing drawn', JSON.stringify(await mapShown()) === '[false,true]' && (await nav()).draws === 0 && (await nav()).shown === null);
+    await click('#minimap-open'); await sleep(400);
+    const opened = await nav();
+    check('map: the button opens it; that is kept in the preferences', JSON.stringify(await mapShown()) === '[true,false]' && opened.open && opened.shown !== null && opened.draws > 0 && prefsFile().minimapOpen === true, JSON.stringify(opened));
+    const mapOrigin = () => js(`(() => { const r = document.getElementById('minimap-canvas').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
+    const toMap = (t, x, y) => [(x - t.x) * t.scale + t.offsetX, (y - t.y) * t.scale + t.offsetY];
+    /** The frame the map should show for the view as it is. */
+    const expectedFrame = async (t) => { const v = await view(); const [w, h] = await pageSize(); const [x, y] = toMap(t, -v.scrollX, -v.scrollY); return { x, y, width: w / v.zoom * t.scale, height: h / v.zoom * t.scale }; };
+    const frameMatches = async () => { const n = await nav(); if (!n.shown) return false; const e = await expectedFrame(n.shown.transform); const f = n.shown.frame; return Math.abs(f.x + f.width / 2 - (e.x + e.width / 2)) < 0.01 && Math.abs(f.y + f.height / 2 - (e.y + e.height / 2)) < 0.01 && Math.abs(f.width - Math.max(6, e.width)) < 0.01 && Math.abs(f.height - Math.max(6, e.height)) < 0.01; };
+    check('map: the frame is the view', await frameMatches());
+    // Zoom buttons, the wheel and the hand: the frame follows each (T-08).
+    await click('#zoom-in'); await sleep(200);
+    const afterZoom = await frameMatches();
+    wc.sendInputEvent({ type: 'mouseWheel', x: 500, y: 400, deltaX: -60, deltaY: -90, canScroll: true }); await sleep(250);
+    const afterWheel = await frameMatches();
+    await key('h'); await drag([[500, 400], [430, 360], [380, 300]]); await key('v'); await sleep(200);
+    check('map: after the zoom button, the wheel and the hand the frame is still the view, and the label the zoom (T-08)', afterZoom && afterWheel && await frameMatches() && await zoomLabel() === `${Math.round((await view()).zoom * 100)}%`);
+
+    // A click outside the frame: that place comes to the middle, at the same zoom (T-09).
+    await setView({ zoom: 1, scrollX: 1900, scrollY: 1500 });
+    const clickOnMap = async (sceneX, sceneY) => { const n = await nav(); const [mx, my] = toMap(n.shown.transform, sceneX, sceneY); const [left, top] = await mapOrigin(); mouse('mouseMove', left + mx, top + my); await clickAt(left + mx, top + my); return n.shown.transform.scale; };
+    const stateBeforeMap = await unchanged();
+    {
+      const scale = await clickOnMap(2680, 1550);
+      const [cx, cy] = await centreScene();
+      check('map: a click outside the frame brings that place to the middle, zoom kept (T-09)', Math.abs(cx - 2680) <= 1 / scale && Math.abs(cy - 1550) <= 1 / scale && (await view()).zoom === 1, JSON.stringify([cx, cy, scale]));
+    }
+    // The room round the map (its padding) is nothing.
+    {
+      const v = await view(); const [left, top] = await mapOrigin();
+      await clickAt(left + 2, top + 2);
+      check('map: a click on the room round the map does nothing', JSON.stringify(await view()) === JSON.stringify(v));
+    }
+    // Far from everything, the map still shows the drawing and the view (T-11).
+    await setView({ zoom: 1, scrollX: -30000, scrollY: -20000 });
+    {
+      const n = await nav(); const a = n.shown.area, f = n.shown.frame;
+      const inMap = (b) => b.x >= -0.01 && b.y >= -0.01 && b.x + b.width <= 240.01 && b.y + b.height <= 160.01;
+      check('map: far from the drawing, both the drawing and the view are on the map (T-11)', inMap(a) && inMap(f) && await frameMatches(), JSON.stringify(n.shown));
+    }
+
+    // The frame dragged: while held the map keeps its transform; let go outside the map, it is worked out again (T-10).
+    await setView({ zoom: 1, scrollX: 1900, scrollY: 1500 });
+    {
+      const n0 = await nav(); const v0 = await view(); const t0 = n0.shown.transform; const f = n0.shown.frame;
+      const [left, top] = await mapOrigin();
+      const sx = left + f.x + f.width / 2, sy = top + f.y + f.height / 2;
+      mouse('mouseMove', sx, sy); mouse('mouseDown', sx, sy); await sleep(60);
+      const hold = (x, y) => wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] });
+      for (let k = 1; k <= 5; k++) { hold(sx + 12 * k, sy + 6 * k); await sleep(30); }
+      await sleep(150);
+      const n1 = await nav(); const v1 = await view();
+      check('map: while the frame is held the map keeps its transform and the view moves by the drag over that scale (T-10)', n1.dragging && JSON.stringify(n1.shown.transform) === JSON.stringify(t0) && Math.abs((v0.scrollX - v1.scrollX) - 60 / t0.scale) < 0.01 && Math.abs((v0.scrollY - v1.scrollY) - 30 / t0.scale) < 0.01 && v1.zoom === 1
+        && Math.abs(n1.shown.frame.x - f.x - 60) < 0.01 && Math.abs(n1.shown.frame.y - f.y - 30) < 0.01, JSON.stringify([v0, v1, t0.scale]));
+      // Out of the map, to the left and up, and let go there.
+      for (let k = 1; k <= 6; k++) { hold(sx - 60 * k, sy - 40 * k); await sleep(30); }
+      await sleep(120);
+      const v2 = await view();
+      const held = await nav();
+      mouse('mouseUp', sx - 360, sy - 240); await sleep(300);
+      const n3 = await nav(); const v3 = await view();
+      check('map: dragged outside the map the view goes on evenly; on release the map is worked out again (T-10)', held.dragging && JSON.stringify(held.shown.transform) === JSON.stringify(t0) && Math.abs((v0.scrollX - v2.scrollX) - (-360) / t0.scale) < 0.01 && Math.abs((v0.scrollY - v2.scrollY) - (-240) / t0.scale) < 0.01
+        && !n3.dragging && JSON.stringify(v3) === JSON.stringify(v2) && n3.shown.transform.scale !== t0.scale && await frameMatches(), JSON.stringify([v2, v3, n3.shown.transform.scale, t0.scale]));
+    }
+    // A drag cut short (pointercancel): nothing is left of it (T-12).
+    await setView({ zoom: 1, scrollX: 1900, scrollY: 1500 });
+    {
+      const n0 = await nav(); const f = n0.shown.frame; const [left, top] = await mapOrigin();
+      const sx = left + f.x + f.width / 2, sy = top + f.y + f.height / 2;
+      mouse('mouseMove', sx, sy); mouse('mouseDown', sx, sy); await sleep(60);
+      wc.sendInputEvent({ type: 'mouseMove', x: Math.round(sx + 10), y: Math.round(sy), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(80);
+      const during = (await nav()).dragging;
+      await js(`document.getElementById('minimap-canvas').dispatchEvent(new PointerEvent('pointercancel', { pointerId: 1, bubbles: true }))`); await sleep(150);
+      const after = await nav(); const v = await view();
+      wc.sendInputEvent({ type: 'mouseMove', x: Math.round(sx + 40), y: Math.round(sy), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(80);
+      const still = JSON.stringify(await view()) === JSON.stringify(v);
+      mouse('mouseUp', sx + 40, sy); await sleep(150);
+      const scale = await clickOnMap(2680, 1550);
+      const [cx, cy] = await centreScene();
+      check('map: a cancelled drag leaves nothing behind; the next click works (T-12)', during && !after.dragging && still && Math.abs(cx - 2680) <= 1 / scale && Math.abs(cy - 1550) <= 1 / scale, JSON.stringify([during, after.dragging, still, cx, cy]));
+    }
+    check('map: clicks and drags on the map changed no element, selection, undo step or unsaved mark (T-16)', await unchanged() === stateBeforeMap);
+
+    // With the rectangle tool: the map is not the canvas (T-19).
+    {
+      await key('r'); await sleep(80);
+      const before = await unchanged(); const [left, top] = await mapOrigin();
+      await clickAt(left + 120, top + 80);
+      await drag([[left + 60, top + 50], [left + 120, top + 90], [left + 180, top + 120]]);
+      check('map: with a drawing tool chosen, clicks and drags on the map draw and select nothing (T-19)', await unchanged() === before && await js(`window.__konaiDebug.state.tool === 'rectangle' && window.__konaiDebug.state.selectedIds.size === ${before.includes('[""]') ? 0 : 'window.__konaiDebug.state.selectedIds.size'}`));
+      await key('v'); await sleep(80);
+    }
+
+    // The drawing changes: the map and the next 全体を表示 take it in (T-13).
+    await click('#fit-view'); await sleep(250);
+    {
+      const n0 = await nav();
+      const made = await ops([{ op: 'create', ref: 'far', element: { type: 'diamond', x: 5000, y: 2500, width: 200, height: 140 } }]);
+      const n1 = await nav();
+      await click('#fit-view'); await sleep(250);
+      const insideAfterAdd = await allInside();
+      await ops([{ op: 'move', ids: [made.refs.far], dx: -14000, dy: 0 }]);
+      const n2 = await nav();
+      await ops([{ op: 'delete', ids: [made.refs.far] }]);
+      const n3 = await nav();
+      check('map: a thing made, moved and deleted changes the map each time, and 全体を表示 takes it in (T-13)', n1.groundDraws > n0.groundDraws && n1.shown.transform.scale < n0.shown.transform.scale && insideAfterAdd && n2.groundDraws > n1.groundDraws && JSON.stringify(n2.shown.area) !== JSON.stringify(n1.shown.area) && n3.groundDraws > n2.groundDraws, JSON.stringify([n0.shown.transform.scale, n1.shown.transform.scale, n2.shown.area, n3.shown.area]));
+      await click('#fit-view'); await sleep(250);
+    }
+    // While only the view moves the shapes are not drawn again: the frame alone.
+    {
+      // (A view inside the drawing: the map is the drawing's box, whatever the view does in it.)
+      await setView({ zoom: 1, scrollX: -200, scrollY: -100 });
+      const n0 = await nav();
+      await setView({ zoom: 1, scrollX: -260, scrollY: -40 }); await setView({ zoom: 1.2, scrollX: -300, scrollY: -80 });
+      const n1 = await nav();
+      check('map: a view that moves inside the map redraws the frame, not the shapes', n1.draws > n0.draws && n1.groundDraws === n0.groundDraws, JSON.stringify([n0.draws, n1.draws, n0.groundDraws, n1.groundDraws]));
+    }
+
+    // The window resized, and a page shown bigger (device pixel ratio 1.5): a click still lands where it shows (T-14).
+    {
+      const [ww, wh] = win.getContentSize();
+      win.setContentSize(ww - 240, wh - 120); await sleep(500);
+      await setView({ zoom: 1, scrollX: 1900, scrollY: 1500 });
+      const scale = await clickOnMap(2680, 1550);
+      const [cx, cy] = await centreScene();
+      const resized = Math.abs(cx - 2680) <= 1 / scale && Math.abs(cy - 1550) <= 1 / scale && await frameMatches();
+      win.setContentSize(700, wh); await sleep(500);
+      const narrow = JSON.stringify(await mapShown()) === '[false,false]';
+      win.setContentSize(ww, wh); await sleep(500);
+      check('map: after the window is resized a click lands where the map shows it; a narrow window has no map (T-14)', resized && narrow && JSON.stringify(await mapShown()) === '[true,false]' && await frameMatches(), JSON.stringify([resized, narrow, cx, cy]));
+      wc.setZoomFactor(1.5); await sleep(600);
+      await setView({ zoom: 1, scrollX: 1900, scrollY: 1500 });
+      const n = await nav(); const [mx, my] = toMap(n.shown.transform, 2680, 1550); const [left, top] = await mapOrigin();
+      // Input is in the window's own px: the page's times its zoom factor.
+      mouse('mouseMove', (left + mx) * 1.5, (top + my) * 1.5); await clickAt((left + mx) * 1.5, (top + my) * 1.5);
+      const [zx, zy] = await centreScene();
+      const dpr = await js(`[window.devicePixelRatio, document.getElementById('minimap-canvas').width, document.getElementById('minimap-canvas').height]`);
+      wc.setZoomFactor(1); await sleep(600);
+      check('map: at a device pixel ratio of 1.5 the map is drawn sharper and a click still lands (T-14)', dpr[0] === 1.5 && dpr[1] === 360 && dpr[2] === 240 && Math.abs(zx - 2680) <= 1.5 / n.shown.transform.scale && Math.abs(zy - 1550) <= 1.5 / n.shown.transform.scale, JSON.stringify([dpr, zx, zy]));
+    }
+
+    // Closed: nothing is drawn; opened again it shows what the drawing is now (T-15).
+    {
+      await click('#minimap-close'); await sleep(400);
+      const closed = await nav();
+      await ops([{ op: 'create', ref: 'late', element: { type: 'rectangle', x: -9000, y: 0, width: 300, height: 200 } }]);
+      await click('#zoom-in'); await sleep(200);
+      const still = await nav();
+      const prefClosed = prefsFile().minimapOpen === false;
+      await click('#minimap-open'); await sleep(400);
+      const again = await nav();
+      const [ax] = [again.shown.area.x];
+      check('map: closed it draws nothing; opened again it shows the drawing as it now is; both are kept (T-15)', JSON.stringify(await mapShown()) === '[true,false]' && !closed.open && closed.shown === null && still.draws === closed.draws && still.groundDraws === closed.groundDraws && prefClosed
+        && again.groundDraws > still.groundDraws && Math.abs(toMap(again.shown.transform, -9000, 0)[0] - ax) < 0.01 && prefsFile().minimapOpen === true, JSON.stringify([closed.draws, still.draws, again.shown.area]));
+    }
+    // An empty drawing: the map says so, and takes no clicks.
+    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    {
+      const v = await view(); const [left, top] = await mapOrigin();
+      await clickAt(left + 40, top + 40);
+      check('map: with nothing drawn it says so and a click does nothing (T-05)', await js(`!document.getElementById('minimap-empty').hidden`) && JSON.stringify(await view()) === JSON.stringify(v) && await fitDisabled());
+    }
+
+    // A flowchart wider than the window, taken in through the window: shown whole by itself; a small one leaves the view.
+    {
+      const wide = 'flowchart LR\n' + Array.from({ length: 13 }, (_, i) => `  s${i}[Step ${i + 1}] --> s${i + 1}[Step ${i + 2}]`).join('\n');
+      const type = (text) => js(`(() => { const t = document.getElementById('mermaid-import-text'); t.focus(); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await setView({ zoom: 1, scrollX: 0, scrollY: 0 });
+      await click('#more-button'); await sleep(150); await click('#more-menu [data-item=mermaid]'); await sleep(200);
+      await type(wide); await click('#mermaid-import-run'); await sleep(600);
+      const v = await view();
+      check('nav: a flowchart wider than the window is shown whole after it is taken in', (await els()).length === 27 && v.zoom < 1 && await allInside(), JSON.stringify(v));
+      await js(`document.getElementById('canvas').focus()`);
+      await key('z', ['control']); await sleep(250);
+      await setView({ zoom: 1, scrollX: 0, scrollY: 0 });
+      await click('#more-button'); await sleep(150); await click('#more-menu [data-item=mermaid]'); await sleep(200);
+      await type('flowchart LR\n  a[A] --> b[B]'); await click('#mermaid-import-run'); await sleep(600);
+      check('nav: a flowchart that is all in sight leaves the view as it is', (await els()).length === 3 && JSON.stringify(await view()) === JSON.stringify({ zoom: 1, scrollX: 0, scrollY: 0 }), JSON.stringify(await view()));
+      await hideToast();
+    }
+    // Left closed, as it starts, for what comes after.
+    await click('#minimap-close'); await sleep(300);
+    await js(`document.getElementById('canvas').focus()`);
+  }
+
   // ---- 効果線: the window, placing by click and drag, the background row, undo; moving the windows ----
   {
     stub.msgResponse = 1;

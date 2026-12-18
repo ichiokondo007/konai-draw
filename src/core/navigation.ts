@@ -1,0 +1,164 @@
+// Finding one's way on the canvas: the box round the whole drawing, the view that shows all of it, and the
+// arithmetic of the small map (where things are on it, and where a click or a drag on it takes the view).
+// Only arithmetic: the one camera is the editor's `view` (zoom, scrollX, scrollY; see view.ts), and every
+// function here takes one and gives one back. Nothing is drawn and no element is changed.
+import { arrowheadCorners } from './arrowheads.ts';
+import { isLinear } from './bindings.ts';
+import { hasPoints } from './elements.ts';
+import type { MeasureFn } from './elements.ts';
+import { unionDrawnBounds } from './fill.ts';
+import { labelBoxes } from './labels.ts';
+import { normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
+import type { Box, DrawElement, Point, Size, View } from './types.ts';
+import { MIN_ZOOM } from './view.ts';
+
+export interface Insets { top: number; right: number; bottom: number; left: number }
+/** The room kept free round a drawing shown whole: the toolbar above, the zoom buttons below. */
+export const FIT_INSETS: Insets = { top: 84, right: 48, bottom: 64, left: 48 };
+/** A drawing shown whole is never made bigger than it is. */
+const FIT_MAX_ZOOM = 1;
+/** The room inside the map's edge. */
+export const MAP_PADDING = 10;
+/** The most points a stroke is drawn with on the map. */
+const MAP_STROKE_POINTS = 32;
+
+const finite = (...values: number[]): boolean => values.every((v) => Number.isFinite(v));
+const goodBox = (b: Box): boolean => finite(b.x, b.y, b.width, b.height) && b.width >= 0 && b.height >= 0;
+const goodSize = (s: Size): boolean => finite(s.width, s.height) && s.width > 0 && s.height > 0;
+const goodView = (v: View): boolean => finite(v.zoom, v.scrollX, v.scrollY) && v.zoom > 0;
+
+function union(boxes: readonly Box[]): Box {
+  const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+  return { x, y, width: Math.max(...boxes.map((b) => b.x + b.width)) - x, height: Math.max(...boxes.map((b) => b.y + b.height)) - y };
+}
+
+/**
+ * The box round the elements as drawn: their turned shapes and fills, their labels (a line's beside it, a
+ * corner's past its shape) and their arrowheads. Null for none. The PNG export and the view of the whole use it.
+ */
+export function sceneBounds(elements: readonly DrawElement[], measure: MeasureFn): Box | null {
+  const drawn = unionDrawnBounds(elements);
+  if (!drawn) return null;
+  const labels = elements.flatMap((el) => labelBoxes(el, measure));
+  // Arrowheads reach out past a line's points (half the line's width round each corner).
+  const heads = elements.flatMap((el) => (isLinear(el) ? arrowheadCorners(el).map(([px, py]): Box => {
+    const r = el.strokeWidth / 2;
+    return { x: px - r, y: py - r, width: 2 * r, height: 2 * r };
+  }) : []));
+  const all = union([drawn, ...labels, ...heads]);
+  return goodBox(all) ? all : null;
+}
+
+/** The part of the drawing a view shows on a canvas of this size, in scene coordinates; null for a bad view or size. */
+export function viewBox(view: View, size: Size): Box | null {
+  if (!goodView(view) || !goodSize(size)) return null;
+  return { x: -view.scrollX, y: -view.scrollY, width: size.width / view.zoom, height: size.height / view.zoom };
+}
+
+/** Whether all of `box` is in what the view shows. */
+export function boxInView(box: Box, view: View, size: Size): boolean {
+  const seen = viewBox(view, size);
+  if (!seen || !goodBox(box)) return false;
+  return box.x >= seen.x && box.y >= seen.y && box.x + box.width <= seen.x + seen.width && box.y + box.height <= seen.y + seen.height;
+}
+
+/**
+ * The view that shows all of `box` on a canvas of `size`, its middle in the middle of the room the insets leave:
+ * as big as fits, never over 100 %, never under the least zoom — `fits` says whether all of it is then inside.
+ * Null when there is nothing to show or the numbers are no good (the caller keeps its view).
+ */
+export function fitView(box: Box | null, size: Size, insets: Insets = FIT_INSETS): { view: View; fits: boolean } | null {
+  if (!box || !goodBox(box) || !goodSize(size) || !finite(insets.top, insets.right, insets.bottom, insets.left)) return null;
+  // A narrow window gives up its insets before the drawing: each at most a quarter of the size.
+  const inset = (v: number, of: number): number => Math.min(Math.max(0, v), of / 4);
+  const left = inset(insets.left, size.width), right = inset(insets.right, size.width);
+  const top = inset(insets.top, size.height), bottom = inset(insets.bottom, size.height);
+  const roomW = size.width - left - right, roomH = size.height - top - bottom;
+  // A point or a flat line counts as 1 px, so nothing is divided by 0.
+  const raw = Math.min(roomW / Math.max(box.width, 1), roomH / Math.max(box.height, 1));
+  const zoom = Math.max(MIN_ZOOM, Math.min(raw, FIT_MAX_ZOOM));
+  const view: View = {
+    zoom,
+    scrollX: (left + roomW / 2) / zoom - (box.x + box.width / 2),
+    scrollY: (top + roomH / 2) / zoom - (box.y + box.height / 2),
+  };
+  if (!goodView(view)) return null;
+  const eps = 1e-6;
+  return { view, fits: box.width * zoom <= roomW + eps && box.height * zoom <= roomH + eps };
+}
+
+/** From scene coordinates to the map's px: `scale` map px for a scene px, (x, y) drawn at (offsetX, offsetY). */
+export interface MapTransform { x: number; y: number; scale: number; offsetX: number; offsetY: number }
+
+/** The transform that shows all of `box` on a map of `size`, in the middle, inside the padding; null for bad numbers. */
+export function mapTransform(box: Box, size: Size, padding: number = MAP_PADDING): MapTransform | null {
+  if (!goodBox(box) || !goodSize(size) || !finite(padding) || padding < 0) return null;
+  const pad = Math.min(padding, size.width / 4, size.height / 4);
+  const scale = Math.min((size.width - 2 * pad) / Math.max(box.width, 1), (size.height - 2 * pad) / Math.max(box.height, 1));
+  if (!finite(scale) || scale <= 0) return null;
+  return { x: box.x, y: box.y, scale, offsetX: (size.width - box.width * scale) / 2, offsetY: (size.height - box.height * scale) / 2 };
+}
+
+export function toMap(t: MapTransform, x: number, y: number): Point {
+  return [(x - t.x) * t.scale + t.offsetX, (y - t.y) * t.scale + t.offsetY];
+}
+
+export function fromMap(t: MapTransform, mx: number, my: number): Point {
+  return [(mx - t.offsetX) / t.scale + t.x, (my - t.offsetY) / t.scale + t.y];
+}
+
+/** What the map shows: the drawing and what the view shows, together — so the view is on the map wherever it is. */
+export function mapBox(scene: Box | null, seen: Box): Box {
+  return scene ? union([scene, seen]) : seen;
+}
+
+/** The view with the scene point (x, y) in the middle of the canvas, at the same zoom. */
+export function centredView(view: View, size: Size, x: number, y: number): View {
+  return { ...view, scrollX: size.width / (2 * view.zoom) - x, scrollY: size.height / (2 * view.zoom) - y };
+}
+
+/** The view after its frame on the map was dragged (dx, dy) map px from where the view was `start`. */
+export function draggedView(start: View, t: MapTransform, dx: number, dy: number): View {
+  if (dx === 0 && dy === 0) return start;
+  return { ...start, scrollX: start.scrollX - dx / t.scale, scrollY: start.scrollY - dy / t.scale };
+}
+
+/** The view's frame on the map, in map px: at least `min` wide and high (round the same middle), so it can be seen. */
+export function frameOnMap(t: MapTransform, seen: Box, min = 0): Box {
+  const [x, y] = toMap(t, seen.x, seen.y);
+  const width = seen.width * t.scale, height = seen.height * t.scale;
+  const w = Math.max(width, min), h = Math.max(height, min);
+  return { x: x - (w - width) / 2, y: y - (h - height) / 2, width: w, height: h };
+}
+
+/** An element as the map draws it, in scene coordinates: its box, an ellipse or a diamond in it, or a line. */
+export type MapShape = { kind: 'box' | 'ellipse' | 'diamond'; box: Box } | { kind: 'line'; points: Point[] };
+
+/** The elements as the map draws them: no text, no fill, no wobble. A turned shape is the box round it. */
+export function mapShapes(elements: readonly DrawElement[]): MapShape[] {
+  return elements.map((el): MapShape => {
+    const angle = normalizeAngle(el.angle);
+    if (hasPoints(el) && el.points?.length) {
+      const b = outerBounds(el);
+      const step = Math.max(1, Math.ceil(el.points.length / MAP_STROKE_POINTS));
+      const kept = el.points.filter((_, i) => i % step === 0 || i === el.points.length - 1);
+      let points = kept.map(([px, py]): Point => [el.x + px, el.y + py]);
+      if (angle !== 0) {
+        // Round the middle of its unturned box, as it is drawn.
+        const xs = el.points.map((p) => p[0]), ys = el.points.map((p) => p[1]);
+        const c: Point = [el.x + (Math.min(...xs) + Math.max(...xs)) / 2, el.y + (Math.min(...ys) + Math.max(...ys)) / 2];
+        points = points.map((p) => rotatePoint(p, c, angle));
+      }
+      return points.length >= 2 ? { kind: 'line', points } : { kind: 'box', box: b };
+    }
+    const box = outerBounds(el);
+    if (angle === 0 && el.type === 'ellipse') return { kind: 'ellipse', box };
+    if (angle === 0 && el.type === 'diamond') return { kind: 'diamond', box };
+    return { kind: 'box', box };
+  });
+}
+
+/** Whether the map was left open (it starts closed). */
+export function readNavigatorPrefs(prefs: Readonly<Record<string, unknown>>): { minimapOpen: boolean } {
+  return { minimapOpen: prefs.minimapOpen === true };
+}

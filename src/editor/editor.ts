@@ -201,6 +201,8 @@ export interface EditorState {
   currentEffectKind: EffectKind;
   /** Where the floating windows were moved to (none: their usual place). Saved in the preferences. */
   windowPositions: WindowPositions;
+  /** The small map at the bottom right is open (see navigator.ts). Saved in the preferences. */
+  minimapOpen: boolean;
   filePath: string | null;
   dirty: boolean;
   /** Counts the recorded changes, undo, redo and opened drawings: an agent says which it worked from (see applyOps). */
@@ -391,6 +393,12 @@ export interface Editor {
   openTableData(id: string | null): void;
   /** mermaidImport.ts: the Mermaid を取り込む window. */
   openMermaidImport(): void;
+  /** navigator.ts: show the whole drawing (with `onlyIfOutside`, only when some of it is out of sight); false when the view stayed. */
+  fitToScene(onlyIfOutside?: boolean): boolean;
+  /** navigator.ts: the small map drawn as things are now (the end of every draw). */
+  drawNavigator(): void;
+  /** navigator.ts: what the map last showed, for the tests. */
+  navigatorInfo(): unknown;
   /** tableColors.ts: the 表の色 window for table `id`. */
   openTableColors(id: string): void;
   /** tableColors.ts: the 表の色 window closed as by 取り消し (the table as it was); nothing when it is shut. */
@@ -460,6 +468,7 @@ export function createEditor(): Editor {
     libraryCardSize: DEFAULT_CARD_SIZE,
     recentColors: [],
     effectsOpen: false,
+    minimapOpen: false,
     currentEffectKind: DEFAULT_EFFECT,
     windowPositions: {},
     filePath: null,
@@ -548,6 +557,7 @@ export function createEditor(): Editor {
       images,
     });
     $('hint').hidden = drawing.length > 0 || editing !== null;
+    editor.drawNavigator();
   }
 
   /** The chosen cells' box, framed over their table; none while a cell is typed in (the text box shows where). */
@@ -749,7 +759,7 @@ export function createEditor(): Editor {
     paletteOpen: state.paletteOpen, paletteMode: state.paletteMode,
     recentColors: state.recentColors,
     effectsOpen: state.effectsOpen, currentEffectKind: state.currentEffectKind, windowPositions: state.windowPositions,
-    layoutGap: state.layoutGap, layoutDirection: state.layoutDirection,
+    layoutGap: state.layoutGap, layoutDirection: state.layoutDirection, minimapOpen: state.minimapOpen,
   });
 
   const editor: Editor = {
@@ -807,6 +817,9 @@ export function createEditor(): Editor {
     openTableGrid: notInstalled('openTableGrid'),
     openTableData: notInstalled('openTableData'),
     openMermaidImport: notInstalled('openMermaidImport'),
+    fitToScene: notInstalled('fitToScene'),
+    drawNavigator: () => {},
+    navigatorInfo: () => null,
     openTableColors: notInstalled('openTableColors'),
     cancelTableColors: () => {},
     cellKey: notInstalled('cellKey'),

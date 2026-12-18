@@ -385,6 +385,23 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 }
 #footer button { min-width: 34px; height: 34px; display: grid; place-items: center; padding: 0 6px; }
 #zoom-reset { min-width: 56px; font-variant-numeric: tabular-nums; }
+#fit-view svg { width: 20px; height: 20px; }
+#fit-view:disabled { opacity: 0.35; cursor: default; }
+
+/* The small map: at the bottom right, left of the asset library when that is open */
+#minimap-open, #minimap { right: calc(14px + var(--drawer-width)); bottom: 14px; }
+#minimap-open { width: 42px; height: 42px; display: grid; place-items: center; padding: 0; }
+#minimap-open svg { width: 22px; height: 22px; }
+#minimap-open:hover { background: var(--hover); }
+#minimap { padding: 4px; line-height: 0; user-select: none; }
+#minimap-open[hidden], #minimap[hidden] { display: none; }
+#minimap-canvas { width: 240px; height: 160px; border-radius: 7px; cursor: pointer; touch-action: none; }
+#minimap-empty { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; color: var(--muted); font-size: 12px; line-height: 1.4; pointer-events: none; }
+#minimap-empty[hidden] { display: none; }
+#minimap-close { position: absolute; top: 6px; right: 6px; width: 22px; height: 22px; border-radius: 6px; font-size: 15px; line-height: 1; color: var(--muted); background: var(--panel); opacity: 0.85; }
+#minimap-close:hover { background: var(--hover); opacity: 1; }
+/* A narrow window has no room for it. */
+@media (max-width: 759.98px) { #minimap-open, #minimap { display: none; } }
 
 /* Text editing */
 #text-editor {
