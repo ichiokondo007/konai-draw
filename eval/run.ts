@@ -1,0 +1,108 @@
+// Layer 2 of the evaluation set: lets a model draw every case over MCP, one headless Claude Code session each,
+// and keeps what it did. Nothing is counted here (see score.ts).
+//   node eval/run.ts --name 2026-12-19-light [--model sonnet] [--runs 1] [--cases web3tier,er] [--budget 0.6] [--timeout 300] [--total 12]
+//   node eval/run.ts --name golden --golden        (no model: the model answers, for their pictures)
+// Each session gets an empty working folder and settings folder of its own, only the konai-draw MCP server and
+// only its five tools. Build first (npm run build): the server run is out/mcp.cjs.
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { EVAL_DIR, loadCases, makeStart, replay, workspace } from './lib/cases.ts';
+import type { Case } from './lib/metrics.ts';
+import { RUNS_DIR } from './lib/runs.ts';
+import type { RunMeta } from './lib/runs.ts';
+import { stepsOf, withoutPictures } from './lib/transcript.ts';
+
+const ROOT = join(EVAL_DIR, '..');
+const TOOLS = ['describe', 'apply_ops', 'undo', 'render', 'list_icons'].map((t) => `mcp__konai-draw__${t}`);
+
+const argv = process.argv.slice(2);
+const flag = (name: string): boolean => argv.includes(`--${name}`);
+const option = (name: string, fallback: string): string => { const i = argv.indexOf(`--${name}`); return i >= 0 && argv[i + 1] !== undefined ? argv[i + 1] : fallback; };
+const name = option('name', '');
+if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error('give the run a name: --name 2026-12-19-light (letters, digits, . _ -)');
+const golden = flag('golden');
+const model = option('model', 'sonnet'), runs = Number(option('runs', '1')), budget = Number(option('budget', '0.6')), timeout = Number(option('timeout', '300')), total = Number(option('total', '12'));
+const only = option('cases', '').split(',').filter(Boolean);
+const server = join(ROOT, 'out', 'mcp.cjs');
+if (!existsSync(server)) throw new Error('out/mcp.cjs is not there: npm run build first');
+
+/** The request as the model gets it: one line naming the file, then the case's own words. */
+const promptOf = (kase: Case): string => `${kase.edit ? `konai-draw で \`${kase.id}.konai\` の図を直してください。` : `konai-draw で \`${kase.id}.konai\` に描いてください。`}\n\n${kase.prompt}`;
+
+const git = (...args: string[]): string => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' }).stdout.trim();
+const runDir = join(RUNS_DIR, name);
+mkdirSync(runDir, { recursive: true });
+const meta: RunMeta = {
+  name, date: new Date().toISOString(), kind: golden ? 'golden' : 'llm', model: golden ? null : model, cli: golden ? null : spawnSync('claude', ['--version'], { encoding: 'utf8' }).stdout.trim() || null,
+  commit: `${git('rev-parse', '--short', 'HEAD')}${git('status', '--porcelain', '--', 'src') ? '+changes' : ''}`,
+  server: createHash('sha256').update(readFileSync(server)).digest('hex').slice(0, 12),
+  runs: golden ? 1 : runs, budgetUsd: golden ? null : budget, timeoutSeconds: golden ? null : timeout,
+};
+writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(meta, null, 1)}\n`);
+
+/** One headless session in `work`; its record goes to `record` line by line, pictures left out. */
+function session(prompt: string, work: string, userData: string, record: string, errors: string): Promise<{ lines: string[]; timedOut: boolean }> {
+  const config = JSON.stringify({ mcpServers: { 'konai-draw': { command: process.execPath, args: [server], env: { KONAI_USER_DATA: userData } } } });
+  const args = ['-p', prompt, '--model', model, '--mcp-config', config, '--strict-mcp-config', '--tools', '', '--allowedTools', TOOLS.join(','),
+    '--setting-sources', 'project', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose', '--max-budget-usd', String(budget), '--no-session-persistence'];
+  return new Promise((resolve) => {
+    const child = spawn('claude', args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] });
+    const out = createWriteStream(record), err = createWriteStream(errors);
+    const lines: string[] = [];
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; child.kill('SIGKILL'); }, timeout * 1000);
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      const kept = withoutPictures(line);
+      lines.push(kept);
+      out.write(`${kept}\n`);
+    });
+    child.stderr.pipe(err);
+    child.on('error', (e) => { err.write(`could not start claude: ${e.message}\n`); });
+    child.on('close', () => { clearTimeout(timer); out.end(); resolve({ lines, timedOut }); });
+  });
+}
+
+/** The drawing a session left: the file it was asked for, else the newest .konai in the folder. */
+function drawingIn(work: string, id: string): string | null {
+  const asked = join(work, `${id}.konai`);
+  if (existsSync(asked)) return asked;
+  const others = readdirSync(work, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.konai')).map((f) => join(work, f)).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+  return others[0] ?? null;
+}
+
+let spent = 0;
+for (const kase of loadCases()) {
+  if (only.length && !only.includes(kase.id)) continue;
+  for (let n = 1; n <= meta.runs; n++) {
+    const dir = join(runDir, kase.id, String(n));
+    rmSync(dir, { recursive: true, force: true });
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'prompt.txt'), `${promptOf(kase)}\n`);
+    if (golden) {
+      const r = await replay(kase);
+      if (r.startText !== null) writeFileSync(join(dir, 'start.konai'), r.startText);
+      writeFileSync(join(dir, 'drawing.konai'), r.text);
+      console.log(`golden ${kase.id}`);
+      continue;
+    }
+    if (spent >= total) {
+      console.log(`skip   ${kase.id} #${n}: the run's ${total} USD are spent`);
+      continue;
+    }
+    const ws = workspace(kase.library === true);
+    try {
+      if (await makeStart(kase, ws.work, ws.userData)) copyFileSync(join(ws.work, `${kase.id}.konai`), join(dir, 'start.konai'));
+      const { lines, timedOut } = await session(promptOf(kase), ws.work, ws.userData, join(dir, 'transcript.jsonl'), join(dir, 'stderr.txt'));
+      const made = drawingIn(ws.work, kase.id);
+      if (made) copyFileSync(made, join(dir, 'drawing.konai'));
+      const steps = stepsOf(lines);
+      spent += steps.costUsd ?? 0;
+      console.log(`${timedOut ? 'TIMEOUT' : steps.finished ? 'done  ' : 'CUT   '} ${kase.id} #${n}: ${steps.applyOps} apply_ops (${steps.refused} refused), ${steps.render} render, ${steps.seconds ?? '?'} s, ${steps.costUsd?.toFixed(3) ?? '?'} USD${made ? '' : ' — no drawing'}  [${spent.toFixed(2)} USD so far]`);
+    } finally {
+      ws.done();
+    }
+  }
+}

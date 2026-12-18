@@ -108,10 +108,35 @@ function findBoxes(elements: readonly DrawElement[], boxes: readonly ExpectBox[]
   return out;
 }
 
-/** The ids a line may be tied to and still be tied to this box: itself and what is grouped with it (its picture). */
-function idsOf(el: DrawElement, elements: readonly DrawElement[]): Set<string> {
+/** How far from its shape a name written beside it may stand, in px. */
+const NAME_GAP = 48;
+const gap = (a: Box, b: Box): number => Math.hypot(Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width)), Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height)));
+
+/**
+ * The ids a line may be tied to and still be tied to this box: itself, what is grouped with it (its picture),
+ * and what stands inside it (the pins of a part). A box found by a bare text (a name written beside its shape)
+ * is that shape: the one the text stands in, else the nearest within a short way. `taken`: what belongs to
+ * other boxes asked for, which is never this one's.
+ */
+function idsOf(el: DrawElement, elements: readonly DrawElement[], taken: ReadonlySet<string>): Set<string> {
+  const out = new Set([el.id]);
+  let body: DrawElement | undefined = isBindable(el) ? el : undefined;
+  if (!body && !isLinear(el)) {
+    const mine = outerBounds(el);
+    const near = elements.filter((o) => isBindable(o) && o.type !== 'image' && !taken.has(o.id) && textsOf(o).length === 0 && gap(outerBounds(o), mine) <= NAME_GAP)
+      .sort((a, b) => gap(outerBounds(a), mine) - gap(outerBounds(b), mine) || area(outerBounds(a)) - area(outerBounds(b)))[0];
+    if (near) {
+      body = near;
+      out.add(near.id);
+    }
+  }
   const group = el.groupIds?.[0];
-  return new Set(group === undefined ? [el.id] : elements.filter((o) => o.groupIds?.[0] === group).map((o) => o.id));
+  if (group !== undefined) for (const o of elements) if (o.groupIds?.[0] === group) out.add(o.id);
+  if (body) {
+    const box = outerBounds(body);
+    for (const o of elements) if (o.id !== body.id && !isLinear(o) && !taken.has(o.id) && holds(box, outerBounds(o))) out.add(o.id);
+  }
+  return out;
 }
 
 const cross = (a: Point, b: Point, c: Point): number => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -159,16 +184,50 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const shapes = tally(shaped.filter((b) => { const el = found.get(b.name); return !el || !b.shape?.includes(kindOf(el)); }).map((b) => b.name), shaped.length);
 
   const lines = els.filter(isLinear);
-  const ids = (names: string): Set<string> => new Set(names === '*' ? els.map((el) => el.id) : names.split('|').flatMap((name) => { const el = found.get(name); return el ? [...idsOf(el, els)] : []; }));
+  // What a line may be tied to for each box asked for: its element, and any other element with its words that no
+  // box asked for has taken (two "end"s drawn where one was asked for), each with what belongs to it.
+  const assigned = new Set([...found.values()].map((el) => el.id));
+  const reach = new Map<string, Set<string>>();
+  for (const box of expect.boxes) {
+    const el = found.get(box.name);
+    if (!el) continue;
+    const alike = els.filter((o) => !isLinear(o) && !assigned.has(o.id) && isBindable(o) && says(o, box.text));
+    const others = new Set([...assigned].filter((id) => id !== el.id));
+    reach.set(box.name, new Set([el, ...alike].flatMap((o) => [...idsOf(o, els, others)])));
+  }
+  const owned = new Set([...reach.values()].flatMap((s) => [...s]));
+  const ids = (names: string): Set<string> => new Set(names.split('|').flatMap((name) => [...(reach.get(name) ?? [])]));
+  // The lines as steps from element to element: an arrow says a direction; a plain line, or one with a head at both ends, says none.
+  const steps = new Map<string, string[]>();
+  for (const l of lines) {
+    const s = l.startBinding?.elementId, e = l.endBinding?.elementId;
+    if (s === undefined || e === undefined || s === e) continue;
+    steps.set(s, [...(steps.get(s) ?? []), e]);
+    if (expect.undirected === true || l.type === 'line' || !!l.startArrowhead) steps.set(e, [...(steps.get(e) ?? []), s]);
+  }
+  /** Whether lines lead from one of `a` to one of `b`: at once, or through elements of the drawing's own (a decision, a joint) — never through another box that was asked for. */
+  const joined = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => {
+    const seen = new Set(a);
+    let front = [...a];
+    for (let depth = 0; depth < 4 && front.length; depth++) {
+      const next: string[] = [];
+      for (const id of front) {
+        for (const to of steps.get(id) ?? []) {
+          if (b.has(to)) return true;
+          if (seen.has(to) || owned.has(to)) continue;
+          seen.add(to);
+          next.push(to);
+        }
+      }
+      front = next;
+    }
+    return false;
+  };
   const links = tally((expect.links ?? []).filter(([from, to]) => {
-    const a = ids(from), b = ids(to);
-    return !lines.some((l) => {
-      const s = l.startBinding?.elementId, e = l.endBinding?.elementId;
-      if (s === undefined || e === undefined) return false;
-      // An arrow says a direction; a plain line, or one with a head at both ends, says none.
-      const eitherWay = expect.undirected === true || l.type === 'line' || !!l.startArrowhead;
-      return s !== e && ((a.has(s) && b.has(e)) || (eitherWay && a.has(e) && b.has(s)));
-    });
+    const b = ids(to);
+    // `*`: a line from anything else.
+    const a = from === '*' ? new Set(els.filter((el) => !b.has(el.id)).map((el) => el.id)) : ids(from);
+    return from === '*' ? ![...a].some((id) => (steps.get(id) ?? []).some((x) => b.has(x))) : !joined(a, b);
   }).map(([from, to]) => `${from}>${to}`), expect.links?.length ?? 0);
   const texts = tally((expect.texts ?? []).filter((wordings) => !els.some((el) => says(el, wordings))).map((w) => w[0]), expect.texts?.length ?? 0);
   const groups = tally((expect.groups ?? []).filter((g) => {

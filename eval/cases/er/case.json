@@ -15,24 +15,36 @@
         "text": [
           "注文明細",
           "明細"
+        ],
+        "shape": [
+          "table"
         ]
       },
       {
         "name": "order",
         "text": [
           "注文"
+        ],
+        "shape": [
+          "table"
         ]
       },
       {
         "name": "customer",
         "text": [
           "顧客"
+        ],
+        "shape": [
+          "table"
         ]
       },
       {
         "name": "product",
         "text": [
           "商品"
+        ],
+        "shape": [
+          "table"
         ]
       }
     ],

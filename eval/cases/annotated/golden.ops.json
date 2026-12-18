@@ -38,15 +38,6 @@
   "edges": [
    {
     "from": "hq",
-    "to": "br",
-    "label": "VPN",
-    "kind": "line",
-    "style": {
-     "strokeStyle": "dashed"
-    }
-   },
-   {
-    "from": "hq",
     "to": "hqlan",
     "kind": "line"
    },
@@ -58,10 +49,21 @@
   ]
  },
  {
+  "op": "connect",
+  "from": "hq",
+  "to": "br",
+  "kind": "line",
+  "label": "VPN",
+  "key": "vpn",
+  "style": {
+   "strokeStyle": "dashed"
+  }
+ },
+ {
   "op": "create",
   "element": {
    "type": "table",
-   "x": 520,
+   "x": 560,
    "y": 0,
    "rows": [
     [
@@ -87,8 +89,8 @@
   "op": "create",
   "element": {
    "type": "note",
-   "x": 520,
-   "y": 220,
+   "x": 560,
+   "y": 230,
    "width": 220,
    "height": 110,
    "text": "VPN は毎週日曜 2 時に再接続"

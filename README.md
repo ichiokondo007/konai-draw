@@ -289,6 +289,21 @@ claude mcp add konai-draw -- node /path/to/konai-draw/out/mcp.cjs
 - アイコンは、konai-draw で選んだ素材ライブラリのフォルダから読みます。
 - `render` は konai-draw を画面なしで起動して描きます（数秒かかります）。
 
+## 図の質を測る（評価セット）
+
+機能や MCP の説明文を変えたときに、AI の描く図がよくなったかを同じ物差しで測るための、開発用の道具です（`eval/`。アプリには入りません）。16 個の日本語の依頼（構成図、フローチャート、シーケンス風、ER 風、配線図、Mermaid の取り込み、図の修正など）と、それぞれの「お手本」の操作列があります。
+
+- **AI なし**（毎回同じ結果、無料）：`npm test` の中で、お手本を流して数えた値が前と同じかを確かめます。値が変わったら `npm run eval:expected` で見て、意図した変化なら `npm run eval:expected -- --write` で書き直してコミットします。
+- **AI あり**（結果は毎回少し違う、費用がかかる）：Claude Code の CLI を使います。
+  ```
+  npm run eval:run -- --name 2026-12-19-light-sonnet        # 16 題材 × 1 回（--runs 3 で 3 回、--cases a,b で一部だけ）
+  npm run eval:score -- 2026-12-19-light-sonnet             # 数えて、絵を作る
+  npm run eval:report -- 2026-12-19-light-sonnet --base <前回の名前>
+  ```
+  1 題材ごとに使い捨てのフォルダで動き、手元の図・設定・素材ライブラリには触りません。`--budget`（1 回の上限、USD）、`--total`（全体の上限）、`--timeout`（秒）、`--model` があります。
+- 結果：`eval/results/<名前>.md` に 3 つの数字（合格の数、注意の数、手数）と題材ごとの表。絵を並べたページは `.superpowers/eval-runs/<名前>/summary.html`（Git には入りません）。
+- 手で描いた図も数えられます：`.superpowers/eval-runs/<名前>/<題材>/1/drawing.konai` に置いて `npm run eval:score -- <名前>`。
+
 ## ファイル形式
 
 拡張子 `.konai` の JSON です。

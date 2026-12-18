@@ -103,18 +103,20 @@ export async function makeStart(kase: Case, work: string, userData: string): Pro
 }
 
 /** A case's model answer replayed and counted, with the warnings apply_ops gave on the way. */
-export async function replay(kase: Case): Promise<{ metrics: Metrics; warnings: string[]; elements: DrawElement[]; start: DrawElement[] | null }> {
+export async function replay(kase: Case): Promise<{ metrics: Metrics; warnings: string[]; elements: DrawElement[]; start: DrawElement[] | null; text: string; startText: string | null }> {
   const golden = caseOps(kase.id, 'golden');
   if (!golden) throw new Error(`${kase.id}: no golden.ops.json`);
   const ws = workspace(kase.library === true);
   try {
     const start = await makeStart(kase, ws.work, ws.userData);
+    const file = join(ws.work, `${kase.id}.konai`);
+    const startText = start ? readFileSync(file, 'utf8') : null;
     const target = start && kase.edit ? editTarget(start, kase.edit)?.id : undefined;
     const r = await createTools({ cwd: ws.work, userDataDir: ws.userData }).applyOps(`${kase.id}.konai`, withTarget(golden, target));
     if (!r.ok) throw new Error(`${kase.id}: its model answer was refused: ${r.error}`);
     const elements = readDrawing(join(ws.work, `${kase.id}.konai`)) ?? [];
     const data = r.data as { warnings?: string[] };
-    return { metrics: measureDrawing(elements, kase, start), warnings: data.warnings ?? [], elements, start };
+    return { metrics: measureDrawing(elements, kase, start), warnings: data.warnings ?? [], elements, start, text: readFileSync(file, 'utf8'), startText };
   } finally {
     ws.done();
   }

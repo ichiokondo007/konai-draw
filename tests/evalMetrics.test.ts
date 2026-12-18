@@ -80,6 +80,30 @@ test('finding boxes: wording in any width or case, the smallest match (not the f
   assert.deepEqual([mm.boxes.found, mm.links.found], [2, 1]);
 });
 
+test('a link is a link when the drawing joins the two its own way: through a step of its own, to a second box of the same words, to a pin inside a part', () => {
+  // A decision the request did not name stands between the check and what follows it.
+  const through = scene([{ op: 'diagram', layout: 'LR',
+    nodes: [{ key: 'scan', label: '検査' }, { key: 'ok', label: '結果は？', shape: 'diamond' }, { key: 'deploy', label: 'デプロイ' }, { key: 'notify', label: '通知' }, { key: 'other', label: 'ビルド' }],
+    edges: [{ from: 'scan', to: 'ok' }, { from: 'ok', to: 'deploy' }, { from: 'ok', to: 'notify' }, { from: 'other', to: 'scan' }] }]);
+  const flow: Expect = { boxes: [{ name: 'scan', text: ['検査'] }, { name: 'deploy', text: ['デプロイ'] }, { name: 'notify', text: ['通知'] }, { name: 'build', text: ['ビルド'] }], links: [['scan', 'deploy'], ['scan', 'notify'], ['build', 'deploy'], ['deploy', 'scan']] };
+  // Not through another box that was asked for (build → scan → … → deploy is no line from build to deploy), and not backwards.
+  assert.deepEqual(measureDrawing(through, { expect: flow }).links, { found: 2, total: 4, missing: ['build>deploy', 'deploy>scan'] });
+  // Two ends drawn where one was asked for: a line to either is a line to "the end".
+  const ends = scene([{ op: 'diagram', nodes: [{ key: 'save', label: '保存' }, { key: 'back', label: '差し戻し' }, { key: 'e1', label: '終了', shape: 'pill' }, { key: 'e2', label: '終了', shape: 'pill' }], edges: [{ from: 'save', to: 'e1' }, { from: 'back', to: 'e2' }] }]);
+  assert.equal(measureDrawing(ends, { expect: { boxes: [{ name: 'save', text: ['保存'] }, { name: 'back', text: ['差し戻し'] }, { name: 'end', text: ['終了'] }], links: [['save', 'end'], ['back', 'end']] } }).links.found, 2);
+  // A part drawn as a box with its name written beside it and its pins as little boxes inside: a wire between pins joins the parts.
+  const parts = scene([
+    { op: 'create', element: { type: 'text', x: 60, y: -40, text: 'マイコン' } }, { op: 'create', ref: 'mcu', element: { type: 'rectangle', x: 0, y: 0, width: 200, height: 200 } },
+    { op: 'create', ref: 'p1', element: { type: 'rectangle', x: 130, y: 40, width: 70, height: 30, labels: { center: 'GPIO4' } } },
+    { op: 'create', ref: 'sensor', element: { type: 'rectangle', x: 400, y: 0, width: 200, height: 200, labels: { top: 'センサー' } } },
+    { op: 'create', ref: 'p2', element: { type: 'rectangle', x: 400, y: 40, width: 70, height: 30, labels: { center: 'DATA' } } },
+    { op: 'create', ref: 'led', element: { type: 'rectangle', x: 400, y: 300, width: 100, height: 80, labels: { center: 'LED' } } },
+    { op: 'connect', from: 'p1', to: 'p2' },
+  ]);
+  const wires = measureDrawing(parts, { expect: { boxes: [{ name: 'mcu', text: ['マイコン'] }, { name: 'sensor', text: ['センサー'] }, { name: 'led', text: ['LED'] }], links: [['mcu', 'sensor'], ['mcu', 'led']], undirected: true } });
+  assert.deepEqual([wires.boxes.found, wires.links], [3, { found: 1, total: 2, missing: ['mcu>led'] }]);
+});
+
 test('warnings are counted over the whole finished drawing, by kind', () => {
   const els = scene([
     { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 200, height: 100, labels: { center: 'A' } } },
