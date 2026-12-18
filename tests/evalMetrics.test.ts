@@ -31,7 +31,10 @@ const EXPECT: Expect = {
 test('a drawing that has everything asked for: all found, no warnings, it passes', () => {
   const m = measureDrawing(scene([WEB]), { expect: EXPECT });
   assert.ok(m.complete && m.pass);
-  assert.deepEqual([m.boxes, m.links, m.texts, m.shapes, m.groups].map((c) => [c.found, c.total, c.missing]), [[5, 5, []], [5, 5, []], [1, 1, []], [2, 2, []], [1, 1, []]]);
+  assert.deepEqual([m.boxes, m.links, m.texts, m.shapes, m.groups, m.images].map((c) => [c.found, c.total, c.missing]), [[5, 5, []], [5, 5, []], [1, 1, []], [2, 2, []], [1, 1, []], [0, 0, []]]);
+  // A line from anywhere to a box (a way back in a flowchart), and pictures asked for that are not there.
+  const more = measureDrawing(scene([WEB]), { expect: { boxes: EXPECT.boxes, links: [['*', 'db'], ['*', 'user']], minImages: 2 } });
+  assert.deepEqual([more.links, more.images, more.pass], [{ found: 1, total: 2, missing: ['*>user'] }, { found: 0, total: 2, missing: ['2 more'] }, false]);
   assert.deepEqual(m.warnings, { overlap: 0, label: 0, lineAcross: 0, total: 0 });
   assert.deepEqual([m.crossings, m.looseLines, m.keyShare], [0, 0, 1]);
   assert.deepEqual(m.elements, { total: 11, byType: { person: 1, rectangle: 4, cylinder: 1, arrow: 5 } });

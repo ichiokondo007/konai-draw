@@ -1,0 +1,81 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "net",
+    "label": "インターネット",
+    "shape": "cloud"
+   },
+   {
+    "key": "fw",
+    "label": "ファイアウォール"
+   },
+   {
+    "key": "web",
+    "label": "Web サーバー"
+   },
+   {
+    "key": "mail",
+    "label": "メールサーバー"
+   },
+   {
+    "key": "biz",
+    "label": "業務サーバー"
+   },
+   {
+    "key": "file",
+    "label": "ファイルサーバー"
+   }
+  ],
+  "edges": [
+   {
+    "from": "net",
+    "to": "fw"
+   },
+   {
+    "from": "fw",
+    "to": "web"
+   },
+   {
+    "from": "fw",
+    "to": "mail"
+   },
+   {
+    "from": "web",
+    "to": "biz"
+   },
+   {
+    "from": "biz",
+    "to": "file"
+   }
+  ],
+  "groups": [
+   {
+    "key": "dmz",
+    "label": "公開区画",
+    "members": [
+     "web",
+     "mail"
+    ]
+   },
+   {
+    "key": "inner",
+    "label": "非公開区画",
+    "members": [
+     "biz",
+     "file"
+    ]
+   },
+   {
+    "key": "lan",
+    "label": "社内ネットワーク",
+    "members": [
+     "dmz",
+     "inner"
+    ]
+   }
+  ]
+ }
+]

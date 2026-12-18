@@ -1,0 +1,125 @@
+[
+ {
+  "op": "create",
+  "ref": "customer",
+  "element": {
+   "type": "table",
+   "x": 0,
+   "y": 0,
+   "rows": [
+    [
+     "顧客"
+    ],
+    [
+     "顧客ID"
+    ],
+    [
+     "名前"
+    ],
+    [
+     "メール"
+    ]
+   ],
+   "key": "customer"
+  }
+ },
+ {
+  "op": "create",
+  "ref": "order",
+  "element": {
+   "type": "table",
+   "x": 320,
+   "y": 0,
+   "rows": [
+    [
+     "注文"
+    ],
+    [
+     "注文ID"
+    ],
+    [
+     "顧客ID"
+    ],
+    [
+     "注文日"
+    ]
+   ],
+   "key": "order"
+  }
+ },
+ {
+  "op": "create",
+  "ref": "item",
+  "element": {
+   "type": "table",
+   "x": 640,
+   "y": 0,
+   "rows": [
+    [
+     "注文明細"
+    ],
+    [
+     "明細ID"
+    ],
+    [
+     "注文ID"
+    ],
+    [
+     "商品ID"
+    ],
+    [
+     "数量"
+    ]
+   ],
+   "key": "item"
+  }
+ },
+ {
+  "op": "create",
+  "ref": "product",
+  "element": {
+   "type": "table",
+   "x": 960,
+   "y": 0,
+   "rows": [
+    [
+     "商品"
+    ],
+    [
+     "商品ID"
+    ],
+    [
+     "商品名"
+    ],
+    [
+     "価格"
+    ]
+   ],
+   "key": "product"
+  }
+ },
+ {
+  "op": "connect",
+  "from": "customer",
+  "to": "order",
+  "kind": "line",
+  "label": "1 : 多",
+  "key": "customer>order"
+ },
+ {
+  "op": "connect",
+  "from": "order",
+  "to": "item",
+  "kind": "line",
+  "label": "1 : 多",
+  "key": "order>item"
+ },
+ {
+  "op": "connect",
+  "from": "product",
+  "to": "item",
+  "kind": "line",
+  "label": "1 : 多",
+  "key": "product>item"
+ }
+]

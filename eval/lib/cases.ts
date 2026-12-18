@@ -1,0 +1,121 @@
+// The evaluation's cases on disk (eval/cases/<id>/): the request and what it expects (case.json), a model
+// answer as a list of operations (golden.ops.json), for an edit the drawing it starts from, and the numbers the
+// model answer gives (expected.json). Replaying a model answer goes through the MCP server's own tools.
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { crc32, deflateSync } from 'node:zlib';
+import { parse } from '../../src/core/scene.ts';
+import type { DrawElement } from '../../src/core/types.ts';
+import { createTools } from '../../src/mcp/tools.ts';
+import { editTarget, measureDrawing } from './metrics.ts';
+import type { Case, Metrics } from './metrics.ts';
+
+export const EVAL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
+export const CASES_DIR = join(EVAL_DIR, 'cases');
+
+const readJson = (file: string): unknown => JSON.parse(readFileSync(file, 'utf8'));
+
+/** Every case, in its order. */
+export function loadCases(): Case[] {
+  return readdirSync(CASES_DIR, { withFileTypes: true }).filter((d) => d.isDirectory())
+    // The files are our own, written to the Case shape (tests/evalCases.test.ts replays every one).
+    .map((d) => readJson(join(CASES_DIR, d.name, 'case.json')) as Case)
+    .sort((a, b) => a.order - b.order);
+}
+
+/** A list of operations of a case (`golden`, `start`), or null when it has none. */
+export function caseOps(id: string, name: 'golden' | 'start'): unknown[] | null {
+  const file = join(CASES_DIR, id, `${name}.ops.json`);
+  if (!existsSync(file)) return null;
+  const ops = readJson(file);
+  return Array.isArray(ops) ? ops : null;
+}
+
+/** The operations that make the drawing an edit starts from: the case's own, or another case's model answer. */
+export function startOpsOf(kase: Case): unknown[] | null {
+  return kase.start ? caseOps(kase.start, 'golden') : caseOps(kase.id, 'start');
+}
+
+/** The numbers a case's model answer gave when they were last written. */
+export function expectedOf(id: string): Metrics | null {
+  const file = join(CASES_DIR, id, 'expected.json');
+  return existsSync(file) ? (readJson(file) as Metrics) : null;
+}
+
+/** A w×h PNG of one colour (the evaluation's icons are plain squares of our own). */
+function solidPng(w: number, h: number, rgb: readonly [number, number, number]): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const len = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([len, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set(rgb, y * (w * 3 + 1) + 1 + x * 3);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const ICONS: readonly [string, readonly [number, number, number]][] = [['user', [110, 60, 240]], ['server', [80, 160, 220]], ['database', [210, 20, 110]], ['mail', [240, 170, 40]], ['cloud', [120, 190, 120]]];
+
+/**
+ * A throwaway working folder and settings folder for one case: nothing of the person's own drawings, settings
+ * or library is in reach. With `library`, a small library of plain icons is set up there.
+ */
+export function workspace(library = false, under: string = tmpdir()): { dir: string; work: string; userData: string; done: () => void } {
+  mkdirSync(under, { recursive: true });
+  const dir = mkdtempSync(join(under, 'konai-eval-'));
+  const work = join(dir, 'work'), userData = join(dir, 'userdata');
+  for (const d of [work, userData]) mkdirSync(d);
+  if (library) {
+    const lib = join(dir, 'library');
+    mkdirSync(lib);
+    for (const [name, rgb] of ICONS) writeFileSync(join(lib, `${name}.png`), solidPng(32, 32, rgb));
+    writeFileSync(join(userData, 'library.json'), JSON.stringify({ root: lib }));
+  }
+  return { dir, work, userData, done: () => rmSync(dir, { recursive: true, force: true }) };
+}
+
+/** The elements of a drawing file, or null when it is not there or cannot be read. */
+export function readDrawing(file: string): DrawElement[] | null {
+  if (!existsSync(file)) return null;
+  const r = parse(readFileSync(file, 'utf8'));
+  return r.ok ? r.elements : null;
+}
+
+/** Operations with the text "$target" replaced by an id (a model answer for an edit names its target so). */
+const withTarget = (ops: unknown, id: string | undefined): unknown => (id === undefined ? ops : JSON.parse(JSON.stringify(ops).replaceAll('"$target"', JSON.stringify(id))));
+
+/** The drawing an edit starts from, made in `work` as `<id>.konai`; null for a case that starts empty. Throws when its operations are refused. */
+export async function makeStart(kase: Case, work: string, userData: string): Promise<DrawElement[] | null> {
+  const ops = startOpsOf(kase);
+  if (!ops) return null;
+  const r = await createTools({ cwd: work, userDataDir: userData }).applyOps(`${kase.id}.konai`, ops);
+  if (!r.ok) throw new Error(`${kase.id}: its start drawing was refused: ${r.error}`);
+  return readDrawing(join(work, `${kase.id}.konai`));
+}
+
+/** A case's model answer replayed and counted, with the warnings apply_ops gave on the way. */
+export async function replay(kase: Case): Promise<{ metrics: Metrics; warnings: string[]; elements: DrawElement[]; start: DrawElement[] | null }> {
+  const golden = caseOps(kase.id, 'golden');
+  if (!golden) throw new Error(`${kase.id}: no golden.ops.json`);
+  const ws = workspace(kase.library === true);
+  try {
+    const start = await makeStart(kase, ws.work, ws.userData);
+    const target = start && kase.edit ? editTarget(start, kase.edit)?.id : undefined;
+    const r = await createTools({ cwd: ws.work, userDataDir: ws.userData }).applyOps(`${kase.id}.konai`, withTarget(golden, target));
+    if (!r.ok) throw new Error(`${kase.id}: its model answer was refused: ${r.error}`);
+    const elements = readDrawing(join(ws.work, `${kase.id}.konai`)) ?? [];
+    const data = r.data as { warnings?: string[] };
+    return { metrics: measureDrawing(elements, kase, start), warnings: data.warnings ?? [], elements, start };
+  } finally {
+    ws.done();
+  }
+}

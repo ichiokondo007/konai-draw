@@ -1,0 +1,75 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "push",
+    "label": "push",
+    "shape": "pill"
+   },
+   {
+    "key": "build",
+    "label": "ビルド"
+   },
+   {
+    "key": "test",
+    "label": "テスト"
+   },
+   {
+    "key": "scan",
+    "label": "セキュリティ\n検査",
+    "shape": "diamond"
+   },
+   {
+    "key": "staging",
+    "label": "ステージングに\nデプロイ"
+   },
+   {
+    "key": "approve",
+    "label": "手動の承認",
+    "shape": "trapezoid"
+   },
+   {
+    "key": "prod",
+    "label": "本番に\nデプロイ"
+   },
+   {
+    "key": "notify",
+    "label": "開発者に通知"
+   }
+  ],
+  "edges": [
+   {
+    "from": "push",
+    "to": "build"
+   },
+   {
+    "from": "build",
+    "to": "test"
+   },
+   {
+    "from": "test",
+    "to": "scan"
+   },
+   {
+    "from": "scan",
+    "to": "staging",
+    "label": "通った"
+   },
+   {
+    "from": "staging",
+    "to": "approve"
+   },
+   {
+    "from": "approve",
+    "to": "prod"
+   },
+   {
+    "from": "scan",
+    "to": "notify",
+    "label": "失敗"
+   }
+  ]
+ }
+]

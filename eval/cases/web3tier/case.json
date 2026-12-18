@@ -1,0 +1,116 @@
+{
+  "id": "web3tier",
+  "order": 1,
+  "title": "3 層の Web 構成",
+  "kind": "構成図",
+  "features": [
+    "A-1 自動レイアウト",
+    "A-2 diagram",
+    "B-1 形（人・筒）",
+    "囲み枠"
+  ],
+  "prompt": "利用者が HTTPS でロードバランサーにつながり、ロードバランサーは 2 台の Web サーバー（Web 1、Web 2）に振り分けます。2 台の Web サーバーはどちらもデータベース（PostgreSQL）につながり、キャッシュ（Redis）も使います。この 3 層の構成を図にしてください。2 台の Web サーバーは 1 つの枠でまとめてください。",
+  "expect": {
+    "boxes": [
+      {
+        "name": "user",
+        "text": [
+          "利用者",
+          "ユーザー",
+          "User"
+        ],
+        "shape": [
+          "person"
+        ]
+      },
+      {
+        "name": "lb",
+        "text": [
+          "ロードバランサー",
+          "LB",
+          "Load Balancer"
+        ]
+      },
+      {
+        "name": "web1",
+        "text": [
+          "Web 1",
+          "Web サーバー 1",
+          "Web"
+        ]
+      },
+      {
+        "name": "web2",
+        "text": [
+          "Web 2",
+          "Web サーバー 2",
+          "Web"
+        ]
+      },
+      {
+        "name": "db",
+        "text": [
+          "PostgreSQL",
+          "データベース",
+          "DB"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      },
+      {
+        "name": "cache",
+        "text": [
+          "Redis",
+          "キャッシュ"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      }
+    ],
+    "links": [
+      [
+        "user",
+        "lb"
+      ],
+      [
+        "lb",
+        "web1"
+      ],
+      [
+        "lb",
+        "web2"
+      ],
+      [
+        "web1",
+        "db"
+      ],
+      [
+        "web2",
+        "db"
+      ],
+      [
+        "web1",
+        "cache"
+      ],
+      [
+        "web2",
+        "cache"
+      ]
+    ],
+    "texts": [
+      [
+        "HTTPS"
+      ]
+    ],
+    "groups": [
+      {
+        "holds": [
+          "web1",
+          "web2"
+        ]
+      }
+    ]
+  }
+}

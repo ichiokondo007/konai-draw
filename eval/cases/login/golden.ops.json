@@ -1,0 +1,70 @@
+[
+ {
+  "op": "diagram",
+  "layout": "TB",
+  "nodes": [
+   {
+    "key": "input",
+    "label": "ID とパスワードを\n入力",
+    "shape": "parallelogram"
+   },
+   {
+    "key": "check",
+    "label": "照合：合っている？",
+    "shape": "diamond",
+    "width": 220,
+    "height": 120
+   },
+   {
+    "key": "home",
+    "label": "ホーム画面へ",
+    "shape": "pill"
+   },
+   {
+    "key": "count",
+    "label": "失敗回数を数える"
+   },
+   {
+    "key": "limit",
+    "label": "3 回に達した？",
+    "shape": "diamond",
+    "width": 200,
+    "height": 110
+   },
+   {
+    "key": "lock",
+    "label": "アカウントをロック"
+   }
+  ],
+  "edges": [
+   {
+    "from": "input",
+    "to": "check"
+   },
+   {
+    "from": "check",
+    "to": "home",
+    "label": "はい"
+   },
+   {
+    "from": "check",
+    "to": "count",
+    "label": "いいえ"
+   },
+   {
+    "from": "count",
+    "to": "limit"
+   },
+   {
+    "from": "limit",
+    "to": "lock",
+    "label": "はい"
+   },
+   {
+    "from": "limit",
+    "to": "input",
+    "label": "いいえ（3 回未満）"
+   }
+  ]
+ }
+]

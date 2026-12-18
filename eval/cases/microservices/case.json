@@ -1,0 +1,139 @@
+{
+  "id": "microservices",
+  "order": 3,
+  "title": "マイクロサービスとキュー",
+  "kind": "構成図",
+  "features": [
+    "A-1 自動レイアウト",
+    "線の種類（点線）",
+    "B-1 形（六角形・筒）"
+  ],
+  "prompt": "API ゲートウェイの後ろに、注文・在庫・決済・通知の 4 つのサービスがあります。ゲートウェイは注文・在庫・決済の各サービスを直接呼びます。注文サービスはメッセージキューにイベントを送り、通知サービスがキューから受け取ります（この 2 本は非同期なので点線にしてください）。注文・在庫・決済の各サービスは、それぞれ自分のデータベースを持ちます。この構成を図にしてください。",
+  "expect": {
+    "boxes": [
+      {
+        "name": "orderdb",
+        "text": [
+          "注文DB",
+          "注文データベース",
+          "注文のDB",
+          "注文サービスDB",
+          "Order DB"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      },
+      {
+        "name": "stockdb",
+        "text": [
+          "在庫DB",
+          "在庫データベース",
+          "在庫のDB",
+          "在庫サービスDB",
+          "Stock DB",
+          "Inventory DB"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      },
+      {
+        "name": "paydb",
+        "text": [
+          "決済DB",
+          "決済データベース",
+          "決済のDB",
+          "決済サービスDB",
+          "Payment DB"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      },
+      {
+        "name": "gw",
+        "text": [
+          "API ゲートウェイ",
+          "ゲートウェイ",
+          "Gateway"
+        ]
+      },
+      {
+        "name": "queue",
+        "text": [
+          "メッセージキュー",
+          "キュー",
+          "Queue"
+        ]
+      },
+      {
+        "name": "order",
+        "text": [
+          "注文サービス",
+          "注文",
+          "Order"
+        ]
+      },
+      {
+        "name": "stock",
+        "text": [
+          "在庫サービス",
+          "在庫",
+          "Stock",
+          "Inventory"
+        ]
+      },
+      {
+        "name": "pay",
+        "text": [
+          "決済サービス",
+          "決済",
+          "Payment"
+        ]
+      },
+      {
+        "name": "notify",
+        "text": [
+          "通知サービス",
+          "通知",
+          "Notification"
+        ]
+      }
+    ],
+    "links": [
+      [
+        "gw",
+        "order"
+      ],
+      [
+        "gw",
+        "stock"
+      ],
+      [
+        "gw",
+        "pay"
+      ],
+      [
+        "order",
+        "queue"
+      ],
+      [
+        "queue",
+        "notify"
+      ],
+      [
+        "order",
+        "orderdb"
+      ],
+      [
+        "stock",
+        "stockdb"
+      ],
+      [
+        "pay",
+        "paydb"
+      ]
+    ]
+  }
+}

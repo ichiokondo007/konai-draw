@@ -1,0 +1,42 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "user",
+    "label": "利用者",
+    "icon": "user.png"
+   },
+   {
+    "key": "web",
+    "label": "Web サーバー",
+    "icon": "server.png"
+   },
+   {
+    "key": "db",
+    "label": "データベース",
+    "icon": "database.png"
+   },
+   {
+    "key": "mail",
+    "label": "メール配信\nサービス",
+    "icon": "mail.png"
+   }
+  ],
+  "edges": [
+   {
+    "from": "user",
+    "to": "web"
+   },
+   {
+    "from": "web",
+    "to": "db"
+   },
+   {
+    "from": "web",
+    "to": "mail"
+   }
+  ]
+ }
+]

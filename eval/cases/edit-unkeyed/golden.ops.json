@@ -1,0 +1,16 @@
+[
+ {
+  "op": "label",
+  "id": "$target",
+  "slot": "center",
+  "text": "Worker（旧）"
+ },
+ {
+  "op": "update",
+  "id": "$target",
+  "set": {
+   "strokeColor": "red",
+   "backgroundColor": "red.1"
+  }
+ }
+]

@@ -1,0 +1,87 @@
+[
+ {
+  "op": "diagram",
+  "layout": "TB",
+  "nodes": [
+   {
+    "key": "start",
+    "label": "開始",
+    "shape": "pill"
+   },
+   {
+    "key": "input",
+    "label": "注文を入力",
+    "shape": "parallelogram"
+   },
+   {
+    "key": "cond",
+    "label": "金額が\n10 万円以上か？",
+    "shape": "diamond"
+   },
+   {
+    "key": "boss",
+    "label": "上長が承認"
+   },
+   {
+    "key": "auto",
+    "label": "自動承認"
+   },
+   {
+    "key": "save",
+    "label": "注文を保存",
+    "shape": "cylinder"
+   },
+   {
+    "key": "reject",
+    "label": "差し戻し"
+   },
+   {
+    "key": "end",
+    "label": "終了",
+    "shape": "pill"
+   }
+  ],
+  "edges": [
+   {
+    "from": "start",
+    "to": "input"
+   },
+   {
+    "from": "input",
+    "to": "cond"
+   },
+   {
+    "from": "cond",
+    "to": "boss",
+    "label": "はい"
+   },
+   {
+    "from": "cond",
+    "to": "auto",
+    "label": "いいえ"
+   },
+   {
+    "from": "boss",
+    "to": "save",
+    "label": "承認"
+   },
+   {
+    "from": "boss",
+    "to": "reject",
+    "label": "却下"
+   },
+   {
+    "from": "auto",
+    "to": "save"
+   },
+   {
+    "from": "save",
+    "to": "end"
+   },
+   {
+    "from": "reject",
+    "to": "end"
+   }
+  ]
+ }
+]

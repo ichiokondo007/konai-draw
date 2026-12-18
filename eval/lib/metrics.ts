@@ -19,13 +19,15 @@ export interface ExpectBox { name: string; text: string[]; shape?: string[] }
 export interface ExpectGroup { text?: string[]; holds: string[] }
 export interface Expect {
   boxes: ExpectBox[];
-  /** Lines between boxes, by name, from → to; `a|b` is either of two. */
+  /** Lines between boxes, by name, from → to; `a|b` is either of two, `*` anything (a line back to a step, from wherever). */
   links?: [string, string][];
   /** The request gives the lines no direction (a wiring, a relation). */
   undirected?: boolean;
   /** Words that must be somewhere in the drawing (a line's text, a title): each entry is its wordings. */
   texts?: string[][];
   groups?: ExpectGroup[];
+  /** At least this many pictures (icons) are in the drawing. */
+  minImages?: number;
 }
 /** What an edit must leave and change. */
 export interface EditRule {
@@ -43,8 +45,12 @@ export interface Case {
   /** The request, as a person would write it. */
   prompt: string;
   expect: Expect;
-  /** An edit starts from this case's model answer. */
+  /** Where it comes in the list. */
+  order: number;
+  /** An edit starts from this case's model answer (or, without this, from the case's own start.ops.json). */
   start?: string;
+  /** The case needs the evaluation's little library of icons. */
+  library?: boolean;
   edit?: EditRule;
 }
 
@@ -52,7 +58,7 @@ export interface Found { found: number; total: number; missing: string[] }
 export interface Metrics {
   /** There is a drawing with something in it. */
   complete: boolean;
-  boxes: Found; links: Found; texts: Found; shapes: Found; groups: Found;
+  boxes: Found; links: Found; texts: Found; shapes: Found; groups: Found; images: Found;
   warnings: { overlap: number; label: number; lineAcross: number; total: number };
   /** Pairs of lines that cross (lines from or to one same box are not counted). */
   crossings: number;
@@ -128,6 +134,14 @@ function countCrossings(lines: readonly LinearElement[]): number {
   return n;
 }
 
+/** The one element of the start drawing an edit is to change (see EditRule.target), if the rule names one and it is there. */
+export function editTarget(start: readonly DrawElement[], rule: EditRule): DrawElement | undefined {
+  const t = rule.target;
+  if (!t) return undefined;
+  const axis = t.pick === 'top' || t.pick === 'bottom' ? 'y' : 'x', last = t.pick === 'right' || t.pick === 'bottom';
+  return start.filter((el) => !isLinear(el) && says(el, t.text)).sort((a, b) => (last ? b[axis] - a[axis] : a[axis] - b[axis]))[0];
+}
+
 /** What of an element must not change when it is "as it was": everything but what a re-reading may renumber. */
 const same = (a: DrawElement, b: DrawElement): boolean => JSON.stringify(a) === JSON.stringify(b);
 
@@ -145,7 +159,7 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const shapes = tally(shaped.filter((b) => { const el = found.get(b.name); return !el || !b.shape?.includes(kindOf(el)); }).map((b) => b.name), shaped.length);
 
   const lines = els.filter(isLinear);
-  const ids = (names: string): Set<string> => new Set(names.split('|').flatMap((name) => { const el = found.get(name); return el ? [...idsOf(el, els)] : []; }));
+  const ids = (names: string): Set<string> => new Set(names === '*' ? els.map((el) => el.id) : names.split('|').flatMap((name) => { const el = found.get(name); return el ? [...idsOf(el, els)] : []; }));
   const links = tally((expect.links ?? []).filter(([from, to]) => {
     const a = ids(from), b = ids(to);
     return !lines.some((l) => {
@@ -153,7 +167,7 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
       if (s === undefined || e === undefined) return false;
       // An arrow says a direction; a plain line, or one with a head at both ends, says none.
       const eitherWay = expect.undirected === true || l.type === 'line' || !!l.startArrowhead;
-      return (a.has(s) && b.has(e)) || (eitherWay && a.has(e) && b.has(s));
+      return s !== e && ((a.has(s) && b.has(e)) || (eitherWay && a.has(e) && b.has(s)));
     });
   }).map(([from, to]) => `${from}>${to}`), expect.links?.length ?? 0);
   const texts = tally((expect.texts ?? []).filter((wordings) => !els.some((el) => says(el, wordings))).map((w) => w[0]), expect.texts?.length ?? 0);
@@ -163,6 +177,9 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     const inside = held.filter((el): el is DrawElement => !!el);
     return !els.some((f) => isBindable(f) && f.type !== 'image' && !inside.includes(f) && (!g.text || says(f, g.text)) && inside.every((el) => holds(outerBounds(f), outerBounds(el))));
   }).map((g) => g.holds.join('+')), expect.groups?.length ?? 0);
+
+  const pictures = els.filter((el) => el.type === 'image').length, wanted = expect.minImages ?? 0;
+  const images: Found = { found: Math.min(pictures, wanted), total: wanted, missing: pictures < wanted ? [`${wanted - pictures} more`] : [] };
 
   const said = sceneWarnings(els, approxMeasure);
   const warnings = {
@@ -181,8 +198,7 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     const rule = kase.edit.target;
     let target: DrawElement | undefined, targetChanged: boolean | null = null;
     if (rule) {
-      const axis = rule.pick === 'top' || rule.pick === 'bottom' ? 'y' : 'x', last = rule.pick === 'right' || rule.pick === 'bottom';
-      target = start.filter((el) => !isLinear(el) && says(el, rule.text)).sort((a, b) => (last ? b[axis] - a[axis] : a[axis] - b[axis]))[0];
+      target = editTarget(start, kase.edit);
       const after = target ? now.get(target.id) : undefined;
       targetChanged = !!target && !!after && (!rule.newText || says(after, rule.newText))
         && (!rule.restyled || after.strokeColor !== target.strokeColor || after.backgroundColor !== target.backgroundColor);
@@ -197,10 +213,10 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   }
 
   const all = (f: Found): boolean => f.found === f.total;
-  const pass = complete && all(boxes) && all(links) && all(texts) && warnings.total === 0
+  const pass = complete && all(boxes) && all(links) && all(texts) && all(images) && warnings.total === 0
     && (!edit || (all(edit.boxIdsKept) && edit.targetChanged !== false && (!edit.othersUnchanged || all(edit.othersUnchanged))));
   return {
-    complete, boxes, links, texts, shapes, groups, warnings,
+    complete, boxes, links, texts, shapes, groups, images, warnings,
     crossings: countCrossings(lines), looseLines: lines.filter((l) => !l.startBinding || !l.endBinding).length,
     elements: { total: els.length, byType },
     size: bounds ? { width: Math.round(bounds.width), height: Math.round(bounds.height) } : null,

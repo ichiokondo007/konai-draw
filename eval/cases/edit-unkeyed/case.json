@@ -1,0 +1,67 @@
+{
+  "id": "edit-unkeyed",
+  "order": 13,
+  "title": "名前の無い図の修正",
+  "kind": "修正",
+  "features": [
+    "A-4 名札（render の showIds）",
+    "describe"
+  ],
+  "prompt": "この図には「Worker」という箱が 2 つあります。左側の Worker だけ、名前を「Worker（旧）」に変えて、色を赤にしてください。ほかは何も変えないでください。",
+  "expect": {
+    "boxes": [
+      {
+        "name": "old",
+        "text": [
+          "Worker（旧）",
+          "旧"
+        ]
+      },
+      {
+        "name": "worker",
+        "text": [
+          "Worker"
+        ]
+      },
+      {
+        "name": "queue",
+        "text": [
+          "Queue"
+        ]
+      },
+      {
+        "name": "store",
+        "text": [
+          "Store"
+        ]
+      }
+    ],
+    "links": [
+      [
+        "old",
+        "queue"
+      ],
+      [
+        "worker",
+        "queue"
+      ],
+      [
+        "queue",
+        "store"
+      ]
+    ]
+  },
+  "edit": {
+    "target": {
+      "text": [
+        "Worker"
+      ],
+      "pick": "left",
+      "newText": [
+        "旧"
+      ],
+      "restyled": true
+    },
+    "othersFixed": true
+  }
+}
