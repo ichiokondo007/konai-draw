@@ -234,6 +234,20 @@ test('apply_ops with mermaid: a flowchart text makes the file, its ids the keys;
   assert.equal(readFileSync(join(dir, 'm.konai'), 'utf8'), same);
 }));
 
+test('apply_ops takes a text changed the way describe shows it, and a style as one word', sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  data(await tools.applyOps('w.konai', [{ op: 'diagram', nodes: [{ key: 'a', label: 'Worker' }, { key: 'b', label: 'Queue' }], edges: [{ from: 'a', to: 'b', style: 'dashed' }] }]));
+  data(await tools.applyOps('w.konai', [{ op: 'update', id: 'a', set: { labels: { center: 'Worker（旧）' }, style: { strokeColor: '#e03131' } } }, { op: 'update', id: 'a>b', set: { label: 'push' } }]));
+  const els = data(await tools.describe('w.konai')).elements as (Described & { labels?: unknown; strokeColor?: string; label?: string })[];
+  const a = els.find((el) => el.key === 'a'), line = els.find((el) => el.key === 'a>b');
+  assert.deepEqual([a?.labels, a?.strokeColor, line?.label], [{ center: 'Worker（旧）' }, '#e03131', 'push']);
+  const file = parse(readFileSync(join(dir, 'w.konai'), 'utf8'));
+  assert.equal(file.ok && file.elements.find((el) => el.key === 'a>b')?.strokeStyle, 'dashed');
+  const refused = await tools.applyOps('w.konai', [{ op: 'setLabel', id: 'a', text: 'x' }]);
+  assert.ok(!refused.ok && /mermaid, label, reorder/.test(refused.error), JSON.stringify(refused));
+}));
+
 test("a diagram's direction is saved in the file and used by the next diagram without one", sandbox(async (dir, userData) => {
   mkdirSync(dir);
   const tools = createTools({ cwd: dir, userDataDir: userData });
