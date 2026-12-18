@@ -1,0 +1,80 @@
+[
+ {
+  "op": "diagram",
+  "layout": "TB",
+  "nodes": [
+   {
+    "key": "proxy",
+    "label": "リバースプロキシ"
+   },
+   {
+    "key": "front",
+    "label": "フロントエンド"
+   },
+   {
+    "key": "api",
+    "label": "API"
+   },
+   {
+    "key": "batch",
+    "label": "バッチ"
+   },
+   {
+    "key": "redis",
+    "label": "Redis",
+    "shape": "cylinder"
+   },
+   {
+    "key": "mysql",
+    "label": "MySQL",
+    "shape": "cylinder"
+   },
+   {
+    "key": "storage",
+    "label": "オブジェクト\nストレージ",
+    "shape": "cylinder"
+   }
+  ],
+  "edges": [
+   {
+    "from": "proxy",
+    "to": "front"
+   },
+   {
+    "from": "proxy",
+    "to": "api"
+   },
+   {
+    "from": "proxy",
+    "to": "batch"
+   },
+   {
+    "from": "api",
+    "to": "redis"
+   },
+   {
+    "from": "api",
+    "to": "mysql"
+   },
+   {
+    "from": "batch",
+    "to": "mysql"
+   },
+   {
+    "from": "batch",
+    "to": "storage"
+   }
+  ],
+  "groups": [
+   {
+    "key": "apps",
+    "label": "アプリ",
+    "members": [
+     "front",
+     "api",
+     "batch"
+    ]
+   }
+  ]
+ }
+]

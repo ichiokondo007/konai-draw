@@ -1,0 +1,103 @@
+{
+  "id": "cicd",
+  "order": 5,
+  "title": "CI/CD の流れ",
+  "kind": "流れ図",
+  "features": [
+    "A-1 自動レイアウト（左→右）",
+    "線のラベル"
+  ],
+  "prompt": "開発者が push すると、ビルド、テスト、セキュリティ検査の順に進みます。検査に通ったらステージングにデプロイし、手動の承認のあと本番にデプロイします。検査で失敗したら開発者に通知します。この CI/CD の流れを左から右へ図にしてください。「検査に通った」「失敗した」の分かれ目が分かるようにしてください。",
+  "expect": {
+    "boxes": [
+      {
+        "name": "push",
+        "text": [
+          "push",
+          "プッシュ",
+          "開発者"
+        ]
+      },
+      {
+        "name": "build",
+        "text": [
+          "ビルド",
+          "Build"
+        ]
+      },
+      {
+        "name": "test",
+        "text": [
+          "テスト",
+          "Test"
+        ]
+      },
+      {
+        "name": "scan",
+        "text": [
+          "セキュリティ検査",
+          "検査",
+          "Scan"
+        ]
+      },
+      {
+        "name": "staging",
+        "text": [
+          "ステージング",
+          "Staging"
+        ]
+      },
+      {
+        "name": "approve",
+        "text": [
+          "承認",
+          "Approval"
+        ]
+      },
+      {
+        "name": "prod",
+        "text": [
+          "本番",
+          "Production"
+        ]
+      },
+      {
+        "name": "notify",
+        "text": [
+          "通知",
+          "Notify"
+        ]
+      }
+    ],
+    "links": [
+      [
+        "push",
+        "build"
+      ],
+      [
+        "build",
+        "test"
+      ],
+      [
+        "test",
+        "scan"
+      ],
+      [
+        "scan",
+        "staging"
+      ],
+      [
+        "staging",
+        "approve"
+      ],
+      [
+        "approve",
+        "prod"
+      ],
+      [
+        "scan",
+        "notify"
+      ]
+    ]
+  }
+}

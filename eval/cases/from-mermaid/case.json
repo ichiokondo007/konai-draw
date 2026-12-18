@@ -1,0 +1,157 @@
+{
+  "id": "from-mermaid",
+  "order": 11,
+  "title": "Mermaid からの取り込み",
+  "kind": "取り込み",
+  "features": [
+    "A-3 Mermaid の取り込み",
+    "B-1 形"
+  ],
+  "prompt": "次の Mermaid の図を、そのまま konai-draw の図にしてください。\n\n```mermaid\nflowchart TD\n    A([問い合わせ受付]) --> B{種類は？}\n    B -->|障害| C[一次対応]\n    B -->|質問| D[FAQ を案内]\n    B -->|要望| E[要望として記録]\n    C --> F{解決した？}\n    F -->|はい| G[クローズ]\n    F -->|いいえ| H[開発チームへ引き継ぎ]\n    H --> I[(障害票)]\n    D --> G\n    E --> J[/月次レポート/]\n    subgraph 開発\n        H\n        I\n    end\n```",
+  "expect": {
+    "boxes": [
+      {
+        "name": "a",
+        "text": [
+          "問い合わせ受付"
+        ],
+        "shape": [
+          "pill"
+        ]
+      },
+      {
+        "name": "b",
+        "text": [
+          "種類"
+        ],
+        "shape": [
+          "diamond"
+        ]
+      },
+      {
+        "name": "c",
+        "text": [
+          "一次対応"
+        ]
+      },
+      {
+        "name": "d",
+        "text": [
+          "FAQ"
+        ]
+      },
+      {
+        "name": "e",
+        "text": [
+          "要望として記録"
+        ]
+      },
+      {
+        "name": "f",
+        "text": [
+          "解決"
+        ],
+        "shape": [
+          "diamond"
+        ]
+      },
+      {
+        "name": "g",
+        "text": [
+          "クローズ"
+        ]
+      },
+      {
+        "name": "h",
+        "text": [
+          "引き継ぎ"
+        ]
+      },
+      {
+        "name": "i",
+        "text": [
+          "障害票"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      },
+      {
+        "name": "j",
+        "text": [
+          "月次レポート"
+        ],
+        "shape": [
+          "parallelogram"
+        ]
+      }
+    ],
+    "links": [
+      [
+        "a",
+        "b"
+      ],
+      [
+        "b",
+        "c"
+      ],
+      [
+        "b",
+        "d"
+      ],
+      [
+        "b",
+        "e"
+      ],
+      [
+        "c",
+        "f"
+      ],
+      [
+        "f",
+        "g"
+      ],
+      [
+        "f",
+        "h"
+      ],
+      [
+        "h",
+        "i"
+      ],
+      [
+        "d",
+        "g"
+      ],
+      [
+        "e",
+        "j"
+      ]
+    ],
+    "texts": [
+      [
+        "障害"
+      ],
+      [
+        "質問"
+      ],
+      [
+        "はい"
+      ],
+      [
+        "いいえ"
+      ]
+    ],
+    "groups": [
+      {
+        "text": [
+          "開発"
+        ],
+        "holds": [
+          "h",
+          "i"
+        ]
+      }
+    ]
+  }
+}

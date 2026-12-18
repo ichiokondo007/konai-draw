@@ -1,0 +1,58 @@
+{
+ "complete": true,
+ "boxes": {
+  "found": 8,
+  "total": 8,
+  "missing": []
+ },
+ "links": {
+  "found": 7,
+  "total": 7,
+  "missing": []
+ },
+ "texts": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "shapes": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "groups": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "images": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "warnings": {
+  "overlap": 0,
+  "label": 0,
+  "lineAcross": 0,
+  "total": 0
+ },
+ "crossings": 0,
+ "looseLines": 0,
+ "elements": {
+  "total": 15,
+  "byType": {
+   "pill": 1,
+   "rectangle": 5,
+   "diamond": 1,
+   "trapezoid": 1,
+   "arrow": 7
+  }
+ },
+ "size": {
+  "width": 1591,
+  "height": 218
+ },
+ "keyShare": 1,
+ "edit": null,
+ "pass": true
+}

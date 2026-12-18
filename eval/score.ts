@@ -1,0 +1,69 @@
+// Counts a run of the evaluation set: every drawing in .superpowers/eval-runs/<name>/ (made by run.ts, or put
+// there by hand as <case>/<n>/drawing.konai) against its case, the steps from its session record when there is
+// one, and a picture of it. Writes metrics.json beside each drawing and the run's numbers to eval/results/<name>.json.
+//   node eval/score.ts <name> [--no-render]
+import { spawn } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { EVAL_DIR, loadCases, readDrawing } from './lib/cases.ts';
+import { measureDrawing } from './lib/metrics.ts';
+import { RESULTS_DIR, RUNS_DIR, mostPass, repeatsOf, summarize } from './lib/runs.ts';
+import type { CaseResult, Results, RunMeta } from './lib/runs.ts';
+import { stepsOf } from './lib/transcript.ts';
+
+const ROOT = join(EVAL_DIR, '..');
+const name = process.argv[2] ?? '';
+const runDir = join(RUNS_DIR, name);
+if (!name || !existsSync(runDir)) throw new Error(`no run ${name || '(give its name)'} in ${RUNS_DIR}`);
+const noRender = process.argv.includes('--no-render');
+
+/** konai-draw itself, without a window, draws the file to a PNG (as the MCP server's render does). */
+function render(file: string, output: string): Promise<string | null> {
+  const electron: unknown = createRequire(import.meta.url)('electron');
+  if (typeof electron !== 'string') return Promise.resolve('electron is not installed');
+  const profile = mkdtempSync(join(tmpdir(), 'konai-eval-render-'));
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return new Promise((resolve) => {
+    const child = spawn(electron, [ROOT, '--ozone-platform=headless', '--konai-render', file, output, '--konai-max=1600', `--konai-profile=${profile}`], { env, stdio: 'ignore' });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 30000);
+    child.on('error', (e) => { clearTimeout(timer); resolve(e.message); });
+    child.on('exit', (code) => { clearTimeout(timer); rmSync(profile, { recursive: true, force: true }); resolve(code === 0 && existsSync(output) ? null : `konai-draw stopped with status ${String(code)}`); });
+  });
+}
+
+const metaFile = join(runDir, 'run.json');
+const meta: RunMeta = existsSync(metaFile) ? JSON.parse(readFileSync(metaFile, 'utf8')) as RunMeta
+  : { name, date: new Date().toISOString(), kind: 'manual', model: null, cli: null, commit: '', server: '', runs: 1, budgetUsd: null, timeoutSeconds: null };
+
+const cases: CaseResult[] = [];
+for (const kase of loadCases()) {
+  const repeats = repeatsOf(name, kase.id);
+  if (!repeats.length) continue;
+  const result: CaseResult = { id: kase.id, title: kase.title, kind: kase.kind, runs: [], pass: false };
+  for (const n of repeats) {
+    const dir = join(runDir, kase.id, String(n));
+    const drawing = join(dir, 'drawing.konai'), record = join(dir, 'transcript.jsonl'), picture = join(dir, 'render.png');
+    const elements = readDrawing(drawing);
+    const metrics = measureDrawing(elements, kase, kase.edit ? readDrawing(join(dir, 'start.konai')) : null);
+    const steps = existsSync(record) ? stepsOf(readFileSync(record, 'utf8').split('\n')) : null;
+    let rendered = existsSync(picture);
+    if (!noRender && elements?.length) {
+      const why = await render(drawing, picture);
+      rendered = why === null;
+      if (why) console.log(`  ${kase.id} #${n}: no picture (${why})`);
+    }
+    writeFileSync(join(dir, 'metrics.json'), `${JSON.stringify({ metrics, steps }, null, 1)}\n`);
+    result.runs.push({ n, metrics, steps, rendered });
+    const m = metrics;
+    console.log(`${m.pass ? 'pass' : 'FAIL'} ${kase.id.padEnd(14)} #${n}  boxes ${m.boxes.found}/${m.boxes.total} links ${m.links.found}/${m.links.total}  warnings ${m.warnings.total}  crossings ${m.crossings}${steps ? `  apply_ops ${steps.applyOps} (${steps.refused} refused)  ${steps.seconds ?? '?'} s  ${steps.costUsd?.toFixed(3) ?? '?'} USD` : ''}`);
+  }
+  result.pass = mostPass(result.runs);
+  cases.push(result);
+}
+const results: Results = { meta, summary: summarize(cases), cases };
+writeFileSync(join(RESULTS_DIR, `${name}.json`), `${JSON.stringify(results, null, 1)}\n`);
+console.log(`\n${results.summary.passed}/${results.summary.cases} cases passed; warnings per drawing ${results.summary.warnings}; apply_ops per session ${results.summary.applyOps ?? '—'}; ${results.summary.costUsd ?? '—'} USD, ${results.summary.seconds ?? '—'} s`);
+console.log(`numbers: eval/results/${name}.json`);

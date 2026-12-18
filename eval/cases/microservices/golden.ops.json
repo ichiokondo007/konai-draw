@@ -1,0 +1,88 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "gw",
+    "label": "API ゲートウェイ"
+   },
+   {
+    "key": "order",
+    "label": "注文サービス"
+   },
+   {
+    "key": "stock",
+    "label": "在庫サービス"
+   },
+   {
+    "key": "pay",
+    "label": "決済サービス"
+   },
+   {
+    "key": "queue",
+    "label": "メッセージ\nキュー",
+    "shape": "hexagon"
+   },
+   {
+    "key": "notify",
+    "label": "通知サービス"
+   },
+   {
+    "key": "orderdb",
+    "label": "注文 DB",
+    "shape": "cylinder"
+   },
+   {
+    "key": "stockdb",
+    "label": "在庫 DB",
+    "shape": "cylinder"
+   },
+   {
+    "key": "paydb",
+    "label": "決済 DB",
+    "shape": "cylinder"
+   }
+  ],
+  "edges": [
+   {
+    "from": "gw",
+    "to": "order"
+   },
+   {
+    "from": "gw",
+    "to": "stock"
+   },
+   {
+    "from": "gw",
+    "to": "pay"
+   },
+   {
+    "from": "order",
+    "to": "queue",
+    "style": {
+     "strokeStyle": "dashed"
+    }
+   },
+   {
+    "from": "queue",
+    "to": "notify",
+    "style": {
+     "strokeStyle": "dashed"
+    }
+   },
+   {
+    "from": "order",
+    "to": "orderdb"
+   },
+   {
+    "from": "stock",
+    "to": "stockdb"
+   },
+   {
+    "from": "pay",
+    "to": "paydb"
+   }
+  ]
+ }
+]

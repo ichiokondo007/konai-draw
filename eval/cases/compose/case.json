@@ -1,0 +1,113 @@
+{
+  "id": "compose",
+  "order": 2,
+  "title": "コンテナの構成",
+  "kind": "構成図",
+  "features": [
+    "A-1 自動レイアウト",
+    "囲み枠",
+    "B-1 形（筒）"
+  ],
+  "prompt": "リバースプロキシが外からのアクセスを受け、3 つのアプリ（フロントエンド、API、バッチ）に渡します。3 つのアプリは「アプリ」という 1 つの枠にまとめます。API は MySQL と Redis を使い、バッチは MySQL とオブジェクトストレージを使います。このコンテナの構成を図にしてください。",
+  "expect": {
+    "boxes": [
+      {
+        "name": "proxy",
+        "text": [
+          "リバースプロキシ",
+          "プロキシ",
+          "proxy"
+        ]
+      },
+      {
+        "name": "front",
+        "text": [
+          "フロントエンド",
+          "frontend"
+        ]
+      },
+      {
+        "name": "batch",
+        "text": [
+          "バッチ",
+          "batch"
+        ]
+      },
+      {
+        "name": "api",
+        "text": [
+          "API"
+        ]
+      },
+      {
+        "name": "mysql",
+        "text": [
+          "MySQL"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      },
+      {
+        "name": "redis",
+        "text": [
+          "Redis"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      },
+      {
+        "name": "storage",
+        "text": [
+          "オブジェクトストレージ",
+          "ストレージ",
+          "storage"
+        ]
+      }
+    ],
+    "links": [
+      [
+        "proxy",
+        "front"
+      ],
+      [
+        "proxy",
+        "api"
+      ],
+      [
+        "proxy",
+        "batch"
+      ],
+      [
+        "api",
+        "mysql"
+      ],
+      [
+        "api",
+        "redis"
+      ],
+      [
+        "batch",
+        "mysql"
+      ],
+      [
+        "batch",
+        "storage"
+      ]
+    ],
+    "groups": [
+      {
+        "text": [
+          "アプリ",
+          "app"
+        ],
+        "holds": [
+          "front",
+          "api",
+          "batch"
+        ]
+      }
+    ]
+  }
+}

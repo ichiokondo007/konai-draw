@@ -1,0 +1,99 @@
+[
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 0,
+   "y": -90,
+   "text": "拠点間ネットワーク",
+   "fontSize": 28,
+   "key": "title"
+  }
+ },
+ {
+  "op": "diagram",
+  "layout": "TB",
+  "x": 0,
+  "y": 0,
+  "nodes": [
+   {
+    "key": "hq",
+    "label": "本社ルーター"
+   },
+   {
+    "key": "br",
+    "label": "支社ルーター"
+   },
+   {
+    "key": "hqlan",
+    "label": "本社 LAN",
+    "shape": "ellipse"
+   },
+   {
+    "key": "brlan",
+    "label": "支社 LAN",
+    "shape": "ellipse"
+   }
+  ],
+  "edges": [
+   {
+    "from": "hq",
+    "to": "hqlan",
+    "kind": "line"
+   },
+   {
+    "from": "br",
+    "to": "brlan",
+    "kind": "line"
+   }
+  ]
+ },
+ {
+  "op": "connect",
+  "from": "hq",
+  "to": "br",
+  "kind": "line",
+  "label": "VPN",
+  "key": "vpn",
+  "style": {
+   "strokeStyle": "dashed"
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "table",
+   "x": 560,
+   "y": 0,
+   "rows": [
+    [
+     "宛先",
+     "次の中継先"
+    ],
+    [
+     "10.1.0.0/16",
+     "本社ルーター"
+    ],
+    [
+     "10.2.0.0/16",
+     "支社ルーター"
+    ],
+    [
+     "0.0.0.0/0",
+     "プロバイダー"
+    ]
+   ]
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "note",
+   "x": 560,
+   "y": 230,
+   "width": 220,
+   "height": 110,
+   "text": "VPN は毎週日曜 2 時に再接続"
+  }
+ }
+]

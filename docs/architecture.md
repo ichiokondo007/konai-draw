@@ -690,9 +690,29 @@ sequenceDiagram
 | ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（301 件、`tests/*.test.ts` の26ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke/main.cjs` を「draw」「restore」の2段階でヘッドレス実行する（`main.cjs` が準備と共通の道具、各段階は `draw.cjs`・`restore.cjs`）。描いた内容が自動保存から戻るかなどを確かめる。1段階が 480 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
 | MCP の確認 | `out/mcp.cjs` と `electron . --mcp` | `npm run mcp-check`：stdio で `initialize`・`tools/list`・`apply_ops`・`describe`・`layout`（座標 0 で作った箱を並べて注意が出ない）・`diagram`（1 回で作る、2 回目で足す、`describe` に `key`）・`mermaid`（flowchart の文を読む、直した文で差分だけ直る、ほかの図を断る）・作業フォルダの外を断る・`render`（PNG）を確かめる |
+| 評価セット（層 1） | `eval/cases/` の 16 題材のお手本の操作列 | `tests/evalCases.test.ts`（`npm test` の中）。お手本を MCP の道具に流し、数えた値が `expected.json` と同じかを見る。図の描き方が変わるとここで分かる。7.1 参照 |
+| 評価セット（層 2） | LLM が MCP で描いた図 | `npm run eval:run`・`eval:score`・`eval:report`。人が節目で回す（費用がかかる）。7.1 参照 |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |
 
 スモークテストは `window.__konaiDebug`（`state`、`history`、`images`、選択枠・端の丸・ブロック矢印の黄色い操作点の画面上の位置、つながる候補など）から状態を読み、選択は `__konaiDebug.select()` で変えます。
+
+### 7.1 評価セット（LLM に描かせた図の質を測る）
+
+設計：`docs/superpowers/specs/2026-12-19-eval-set-design.md`。`eval/` は開発の道具で、アプリにも配布物にも入らない。
+
+| もの | 場所 | 中身 |
+|---|---|---|
+| 題材 | `eval/cases/<題材>/case.json` | 日本語の依頼文、期待する箱・線・文字・形・枠（言い回しの候補つき）、修正の題材は「直す相手」と「変えてはいけないもの」 |
+| お手本 | `golden.ops.json`（修正の題材の始めの図は `start.ops.json` か、別の題材のお手本） | 人が書いた「こう描くのがよい」操作列 |
+| お手本の数値 | `expected.json` | お手本を流して数えた値。`npm run eval:expected`（見る）、`-- --write`（書き直す） |
+| 数える | `eval/lib/metrics.ts`（図）・`eval/lib/transcript.ts`（LLM の手数） | 依頼の充足、最後の図全体の注意（`core/ops.ts` の `sceneWarnings`）、線の交差、浮いた線、要素数、修正で ID が保たれたか。`apply_ops` の回数と断られた回数、操作の種類、`render` の回数、往復、時間、費用 |
+| 実行 | `eval/run.ts` | 題材ごとに使い捨ての作業フォルダと設定フォルダを作り、Claude Code を画面なしで起動する（MCP は konai-draw だけ、道具は 5 つだけ、モデル固定、1 回ごとの費用と時間の上限）。`--golden` は LLM なしでお手本を流す（絵を作るため） |
+| 採点 | `eval/score.ts` | 図を数え、konai-draw で絵にし、`eval/results/<名前>.json` に書く。手で作った図のフォルダも同じに数えられる |
+| 報告 | `eval/report.ts` | `eval/results/<名前>.md`（3 つの数字と題材ごとの表、`--base` で前回との比較）と、絵を並べた `.superpowers/eval-runs/<名前>/summary.html` |
+
+- 合格＝図があり、依頼した箱・線・文字がそろい、最後の図の注意が 0（修正は、今ある箱の ID が保たれ、直す相手が合い、ほかが変わっていないこと）。形・枠は表に出すが、合格の条件には入れていない。
+- 数値（`eval/results/`）は Git に入れ、絵・図・LLM の記録（`.superpowers/eval-runs/`）は入れない。
+- 比べるのは同じモデルの回どうし。繰り返しの幅に収まる変化には印を付けない。
 
 ## 8. 課題と制約
 

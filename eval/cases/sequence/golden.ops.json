@@ -1,0 +1,256 @@
+[
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "x": 0,
+   "y": 0,
+   "width": 160,
+   "height": 60,
+   "labels": {
+    "center": "利用者"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "x": 300,
+   "y": 0,
+   "width": 160,
+   "height": 60,
+   "labels": {
+    "center": "Web"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "x": 600,
+   "y": 0,
+   "width": 160,
+   "height": 60,
+   "labels": {
+    "center": "API"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "x": 900,
+   "y": 0,
+   "width": 160,
+   "height": 60,
+   "labels": {
+    "center": "DB"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "line",
+   "x": 0,
+   "y": 0,
+   "points": [
+    [
+     80,
+     64
+    ],
+    [
+     80,
+     480
+    ]
+   ],
+   "style": {
+    "strokeStyle": "dashed",
+    "strokeColor": "gray"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "line",
+   "x": 0,
+   "y": 0,
+   "points": [
+    [
+     380,
+     64
+    ],
+    [
+     380,
+     480
+    ]
+   ],
+   "style": {
+    "strokeStyle": "dashed",
+    "strokeColor": "gray"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "line",
+   "x": 0,
+   "y": 0,
+   "points": [
+    [
+     680,
+     64
+    ],
+    [
+     680,
+     480
+    ]
+   ],
+   "style": {
+    "strokeStyle": "dashed",
+    "strokeColor": "gray"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "line",
+   "x": 0,
+   "y": 0,
+   "points": [
+    [
+     980,
+     64
+    ],
+    [
+     980,
+     480
+    ]
+   ],
+   "style": {
+    "strokeStyle": "dashed",
+    "strokeColor": "gray"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "arrow",
+   "x": 0,
+   "y": 0,
+   "points": [
+    [
+     80,
+     110
+    ],
+    [
+     380,
+     110
+    ]
+   ],
+   "label": "1. ログイン画面を開く"
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "arrow",
+   "x": 0,
+   "y": 0,
+   "points": [
+    [
+     380,
+     176
+    ],
+    [
+     680,
+     176
+    ]
+   ],
+   "label": "2. 認証を依頼"
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "arrow",
+   "x": 0,
+   "y": 0,
+   "points": [
+    [
+     680,
+     242
+    ],
+    [
+     980,
+     242
+    ]
+   ],
+   "label": "3. 利用者を検索"
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "arrow",
+   "x": 0,
+   "y": 0,
+   "points": [
+    [
+     980,
+     308
+    ],
+    [
+     680,
+     308
+    ]
+   ],
+   "label": "4. 利用者の情報"
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "arrow",
+   "x": 0,
+   "y": 0,
+   "points": [
+    [
+     680,
+     374
+    ],
+    [
+     380,
+     374
+    ]
+   ],
+   "label": "5. トークン"
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "arrow",
+   "x": 0,
+   "y": 0,
+   "points": [
+    [
+     380,
+     440
+    ],
+    [
+     80,
+     440
+    ]
+   ],
+   "label": "6. ホーム画面を表示"
+  }
+ }
+]

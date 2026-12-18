@@ -1,0 +1,148 @@
+{
+  "id": "edit-keyed",
+  "order": 12,
+  "title": "名前の付いた図の修正",
+  "kind": "修正",
+  "features": [
+    "A-2 key での差分更新"
+  ],
+  "prompt": "この図（3 層の Web 構成）を直してください。キャッシュ（Redis）をもう 1 台足して 2 台にし、Web 1 と Web 2 の両方が 2 台のキャッシュのどちらにもつながるようにします。データベースは主（プライマリ）と副（レプリカ）の 2 台にして、Web サーバーは主につながり、主から副へ「複製」の矢印を引きます。今ある箱は作り直さず、そのまま使ってください。",
+  "expect": {
+    "boxes": [
+      {
+        "name": "replica",
+        "text": [
+          "レプリカ",
+          "副",
+          "Replica",
+          "セカンダリ"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      },
+      {
+        "name": "primary",
+        "text": [
+          "プライマリ",
+          "主",
+          "Primary",
+          "PostgreSQL",
+          "データベース"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      },
+      {
+        "name": "cache1",
+        "text": [
+          "Redis",
+          "キャッシュ"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      },
+      {
+        "name": "cache2",
+        "text": [
+          "Redis",
+          "キャッシュ"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      },
+      {
+        "name": "user",
+        "text": [
+          "利用者",
+          "ユーザー",
+          "User"
+        ]
+      },
+      {
+        "name": "lb",
+        "text": [
+          "ロードバランサー",
+          "LB"
+        ]
+      },
+      {
+        "name": "web1",
+        "text": [
+          "Web 1",
+          "Web サーバー 1",
+          "Web"
+        ]
+      },
+      {
+        "name": "web2",
+        "text": [
+          "Web 2",
+          "Web サーバー 2",
+          "Web"
+        ]
+      }
+    ],
+    "links": [
+      [
+        "user",
+        "lb"
+      ],
+      [
+        "lb",
+        "web1"
+      ],
+      [
+        "lb",
+        "web2"
+      ],
+      [
+        "web1",
+        "primary"
+      ],
+      [
+        "web2",
+        "primary"
+      ],
+      [
+        "primary",
+        "replica"
+      ],
+      [
+        "web1",
+        "cache1"
+      ],
+      [
+        "web2",
+        "cache1"
+      ],
+      [
+        "web1",
+        "cache2"
+      ],
+      [
+        "web2",
+        "cache2"
+      ]
+    ],
+    "texts": [
+      [
+        "複製",
+        "レプリケーション"
+      ]
+    ],
+    "groups": [
+      {
+        "holds": [
+          "web1",
+          "web2"
+        ]
+      }
+    ]
+  },
+  "start": "web3tier",
+  "edit": {}
+}

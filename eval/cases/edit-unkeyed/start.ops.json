@@ -1,0 +1,84 @@
+[
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 0,
+   "y": -80,
+   "text": "Order flow",
+   "fontSize": 28
+  }
+ },
+ {
+  "op": "create",
+  "ref": "a",
+  "element": {
+   "type": "rectangle",
+   "x": 0,
+   "y": 0,
+   "labels": {
+    "center": "Worker"
+   },
+   "style": {
+    "preset": "card",
+    "color": "skyBlue"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "b",
+  "element": {
+   "type": "rectangle",
+   "x": 280,
+   "y": 0,
+   "labels": {
+    "center": "Worker"
+   },
+   "style": {
+    "preset": "card",
+    "color": "skyBlue"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "q",
+  "element": {
+   "type": "diamond",
+   "x": 150,
+   "y": 180,
+   "labels": {
+    "center": "Queue"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "s",
+  "element": {
+   "type": "cylinder",
+   "x": 440,
+   "y": 175,
+   "labels": {
+    "center": "Store"
+   }
+  }
+ },
+ {
+  "op": "connect",
+  "from": "a",
+  "to": "q",
+  "label": "push"
+ },
+ {
+  "op": "connect",
+  "from": "b",
+  "to": "q"
+ },
+ {
+  "op": "connect",
+  "from": "q",
+  "to": "s"
+ }
+]

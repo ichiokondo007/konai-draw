@@ -1,0 +1,81 @@
+{
+  "id": "er",
+  "order": 9,
+  "title": "ネットショップの ER 図",
+  "kind": "ER 風",
+  "features": [
+    "表",
+    "表どうしの線"
+  ],
+  "prompt": "ネットショップのデータの ER 図を描いてください。表は 4 つ：顧客（顧客ID、名前、メール）、注文（注文ID、顧客ID、注文日）、注文明細（明細ID、注文ID、商品ID、数量）、商品（商品ID、商品名、価格）。関係は、顧客 1 人に注文が複数、注文 1 件に注文明細が複数、商品 1 つに注文明細が複数です。それぞれの表は列の名前が見えるようにしてください。",
+  "expect": {
+    "boxes": [
+      {
+        "name": "item",
+        "text": [
+          "注文明細",
+          "明細"
+        ],
+        "shape": [
+          "table"
+        ]
+      },
+      {
+        "name": "order",
+        "text": [
+          "注文"
+        ],
+        "shape": [
+          "table"
+        ]
+      },
+      {
+        "name": "customer",
+        "text": [
+          "顧客"
+        ],
+        "shape": [
+          "table"
+        ]
+      },
+      {
+        "name": "product",
+        "text": [
+          "商品"
+        ],
+        "shape": [
+          "table"
+        ]
+      }
+    ],
+    "links": [
+      [
+        "customer",
+        "order"
+      ],
+      [
+        "order",
+        "item"
+      ],
+      [
+        "product",
+        "item"
+      ]
+    ],
+    "undirected": true,
+    "texts": [
+      [
+        "数量"
+      ],
+      [
+        "価格"
+      ],
+      [
+        "メール"
+      ],
+      [
+        "注文日"
+      ]
+    ]
+  }
+}

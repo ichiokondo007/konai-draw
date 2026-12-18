@@ -1,0 +1,297 @@
+[
+ {
+  "op": "create",
+  "ref": "power",
+  "element": {
+   "type": "rectangle",
+   "x": 0,
+   "y": 120,
+   "width": 140,
+   "height": 160,
+   "labels": {
+    "top": "電源（5V）"
+   },
+   "key": "power"
+  }
+ },
+ {
+  "op": "create",
+  "ref": "mcu",
+  "element": {
+   "type": "rectangle",
+   "x": 320,
+   "y": 0,
+   "width": 220,
+   "height": 420,
+   "labels": {
+    "top": "マイコン"
+   },
+   "key": "mcu"
+  }
+ },
+ {
+  "op": "create",
+  "ref": "sensor",
+  "element": {
+   "type": "rectangle",
+   "x": 760,
+   "y": 0,
+   "width": 200,
+   "height": 180,
+   "labels": {
+    "top": "温度センサー"
+   },
+   "key": "sensor"
+  }
+ },
+ {
+  "op": "create",
+  "ref": "res",
+  "element": {
+   "type": "rectangle",
+   "x": 760,
+   "y": 250,
+   "width": 120,
+   "height": 50,
+   "labels": {
+    "top": "抵抗 330Ω"
+   },
+   "key": "res"
+  }
+ },
+ {
+  "op": "create",
+  "ref": "led",
+  "element": {
+   "type": "rectangle",
+   "x": 1000,
+   "y": 230,
+   "width": 120,
+   "height": 150,
+   "labels": {
+    "top": "LED"
+   },
+   "key": "led"
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 100,
+   "y": 175,
+   "text": "＋",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 100,
+   "y": 225,
+   "text": "−",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 330,
+   "y": 175,
+   "text": "VIN",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 330,
+   "y": 225,
+   "text": "GND",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 490,
+   "y": 40,
+   "text": "3V3",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 480,
+   "y": 85,
+   "text": "GPIO4",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 495,
+   "y": 130,
+   "text": "GND",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 480,
+   "y": 265,
+   "text": "GPIO5",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 495,
+   "y": 345,
+   "text": "GND",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 770,
+   "y": 40,
+   "text": "VCC",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 770,
+   "y": 85,
+   "text": "DATA",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 770,
+   "y": 130,
+   "text": "GND",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 1010,
+   "y": 265,
+   "text": "＋",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 1010,
+   "y": 345,
+   "text": "−",
+   "fontSize": 14
+  }
+ },
+ {
+  "op": "connect",
+  "from": "power",
+  "to": "mcu",
+  "kind": "line",
+  "fromSide": "right",
+  "fromAt": 0.4,
+  "toSide": "left",
+  "toAt": 0.44
+ },
+ {
+  "op": "connect",
+  "from": "power",
+  "to": "mcu",
+  "kind": "line",
+  "fromSide": "right",
+  "fromAt": 0.72,
+  "toSide": "left",
+  "toAt": 0.56
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "to": "sensor",
+  "kind": "line",
+  "fromSide": "right",
+  "fromAt": 0.12,
+  "toSide": "left",
+  "toAt": 0.28
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "to": "sensor",
+  "kind": "line",
+  "fromSide": "right",
+  "fromAt": 0.23,
+  "toSide": "left",
+  "toAt": 0.53
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "to": "sensor",
+  "kind": "line",
+  "fromSide": "right",
+  "fromAt": 0.33,
+  "toSide": "left",
+  "toAt": 0.78
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "to": "res",
+  "kind": "line",
+  "fromSide": "right",
+  "fromAt": 0.655,
+  "toSide": "left",
+  "toAt": 0.5
+ },
+ {
+  "op": "connect",
+  "from": "res",
+  "to": "led",
+  "kind": "line",
+  "fromSide": "right",
+  "fromAt": 0.5,
+  "toSide": "left",
+  "toAt": 0.3
+ },
+ {
+  "op": "connect",
+  "from": "led",
+  "to": "mcu",
+  "kind": "line",
+  "fromSide": "left",
+  "fromAt": 0.83,
+  "toSide": "right",
+  "toAt": 0.845
+ }
+]

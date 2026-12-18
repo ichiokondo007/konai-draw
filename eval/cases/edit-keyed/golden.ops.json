@@ -1,0 +1,40 @@
+[
+ {
+  "op": "diagram",
+  "nodes": [
+   {
+    "key": "db",
+    "label": "PostgreSQL（主）"
+   },
+   {
+    "key": "db2",
+    "label": "PostgreSQL（副）",
+    "shape": "cylinder"
+   },
+   {
+    "key": "cache",
+    "label": "Redis 1"
+   },
+   {
+    "key": "cache2",
+    "label": "Redis 2",
+    "shape": "cylinder"
+   }
+  ],
+  "edges": [
+   {
+    "from": "db",
+    "to": "db2",
+    "label": "複製"
+   },
+   {
+    "from": "web1",
+    "to": "cache2"
+   },
+   {
+    "from": "web2",
+    "to": "cache2"
+   }
+  ]
+ }
+]

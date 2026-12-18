@@ -1,0 +1,76 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "user",
+    "label": "利用者",
+    "shape": "person"
+   },
+   {
+    "key": "lb",
+    "label": "ロードバランサー"
+   },
+   {
+    "key": "web1",
+    "label": "Web 1"
+   },
+   {
+    "key": "web2",
+    "label": "Web 2"
+   },
+   {
+    "key": "db",
+    "label": "PostgreSQL",
+    "shape": "cylinder"
+   },
+   {
+    "key": "cache",
+    "label": "Redis",
+    "shape": "cylinder"
+   }
+  ],
+  "edges": [
+   {
+    "from": "user",
+    "to": "lb",
+    "label": "HTTPS"
+   },
+   {
+    "from": "lb",
+    "to": "web1"
+   },
+   {
+    "from": "lb",
+    "to": "web2"
+   },
+   {
+    "from": "web1",
+    "to": "db"
+   },
+   {
+    "from": "web2",
+    "to": "db"
+   },
+   {
+    "from": "web1",
+    "to": "cache"
+   },
+   {
+    "from": "web2",
+    "to": "cache"
+   }
+  ],
+  "groups": [
+   {
+    "key": "app",
+    "label": "Web サーバー",
+    "members": [
+     "web1",
+     "web2"
+    ]
+   }
+  ]
+ }
+]
