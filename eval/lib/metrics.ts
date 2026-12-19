@@ -6,7 +6,7 @@ import { endPoints, isBindable, isLinear } from '../../src/core/bindings.ts';
 import { canHoldPorts, portName } from '../../src/core/ports.ts';
 import { canHoldLabels } from '../../src/core/labels.ts';
 import { sceneBounds } from '../../src/core/navigation.ts';
-import { sceneWarnings } from '../../src/core/ops.ts';
+import { countKind, crossingPairs, sceneNotes } from '../../src/core/warnings.ts';
 import { outerBounds } from '../../src/core/rotate.ts';
 import { lineOutline } from '../../src/core/route.ts';
 import { shapeOf } from '../../src/core/shapes.ts';
@@ -69,7 +69,14 @@ export interface Metrics {
   boxes: Found; links: Found; texts: Found; shapes: Found; groups: Found; images: Found;
   /** The wires from pin to pin that were asked for (see Expect.pinLinks). */
   pinLinks: Found;
-  warnings: { overlap: number; label: number; lineAcross: number; total: number };
+  /**
+   * What is to be mended (see core/warnings.ts), by kind: `overlap` (a thing half out of its frame too), `label`,
+   * `lineAcross` — the three there were at first — and `looseEnd`, `pins` (pins drawn as boxes: once per part),
+   * `text` (a line over a text, texts on each other, a frame's title covered, a text too small).
+   */
+  warnings: { overlap: number; label: number; lineAcross: number; looseEnd: number; pins: number; text: number; total: number };
+  /** What may be better mended, by kind; never part of passing. `shape`: very wide or tall, far apart, one-sided. */
+  hints: { cross: number; contrast: number; shape: number; crowded: number; looseOnLine: number; total: number };
   /** Pairs of lines that cross (lines from or to one same box are not counted). */
   crossings: number;
   /** Lines and arrows with an end tied to nothing (a line others are tied to is a rail, and not counted). */
@@ -80,6 +87,8 @@ export interface Metrics {
   keyShare: number;
   edit: { boxIdsKept: Found; targetChanged: boolean | null; othersUnchanged: Found | null } | null;
   pass: boolean;
+  /** Whether it would have passed by the rule before 2026-12-19: the first three kinds of warnings only, no pins, loose ends allowed. */
+  passBefore: boolean;
 }
 
 const norm = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
@@ -157,26 +166,6 @@ function idsOf(el: DrawElement, elements: readonly DrawElement[], taken: Readonl
     for (const o of elements) if (o.id !== body.id && !isLinear(o) && !taken.has(o.id) && holds(box, outerBounds(o))) out.add(o.id);
   }
   return out;
-}
-
-const cross = (a: Point, b: Point, c: Point): number => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-/** Whether two stretches cross at a point inside both. */
-const segmentsCross = (p: Point, q: Point, r: Point, s: Point): boolean => {
-  const d1 = cross(r, s, p), d2 = cross(r, s, q), d3 = cross(p, q, r), d4 = cross(p, q, s);
-  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
-};
-function countCrossings(lines: readonly LinearElement[]): number {
-  const shown = lines.map((l) => ({ id: l.id, pts: lineOutline(l), ends: [l.startBinding?.elementId, l.endBinding?.elementId].filter((v): v is string => !!v) }));
-  let n = 0;
-  for (let i = 0; i < shown.length; i++) {
-    for (let j = i + 1; j < shown.length; j++) {
-      const a = shown[i], b = shown[j];
-      // Lines leaving or reaching one same box meet there on purpose; so does a line tied to the other (a wire on a rail).
-      if (a.ends.some((id) => b.ends.includes(id)) || a.ends.includes(b.id) || b.ends.includes(a.id)) continue;
-      if (a.pts.some((p, k) => k > 0 && b.pts.some((r, m) => m > 0 && segmentsCross(a.pts[k - 1], p, b.pts[m - 1], r)))) n += 1;
-    }
-  }
-  return n;
 }
 
 /** The one element of the start drawing an edit is to change (see EditRule.target), if the rule names one and it is there. */
@@ -328,10 +317,16 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const pictures = els.filter((el) => el.type === 'image').length, wanted = expect.minImages ?? 0;
   const images: Found = { found: Math.min(pictures, wanted), total: wanted, missing: pictures < wanted ? [`${wanted - pictures} more`] : [] };
 
-  const said = sceneWarnings(els, approxMeasure);
+  const said = sceneNotes(els, approxMeasure);
+  const of = (kind: string): number => countKind(said.warnings, kind), hint = (kind: string): number => countKind(said.hints, kind);
   const warnings = {
-    overlap: said.filter((w) => w.startsWith('overlap:')).length, label: said.filter((w) => w.startsWith('label too big')).length,
-    lineAcross: said.filter((w) => w.startsWith('line across a shape')).length, total: said.length,
+    overlap: of('overlap') + of('outside its frame'), label: of('label too big for its shape'), lineAcross: of('line across a shape'),
+    looseEnd: of('loose end'), pins: of('pins drawn as boxes'), text: of('line over text') + of('text over text') + of('title covered') + of('text too small'),
+    total: said.warnings.length,
+  };
+  const hints = {
+    cross: hint('lines cross'), contrast: hint('hard to read'), shape: hint('very wide') + hint('very tall') + hint('far apart') + hint('one-sided'),
+    crowded: hint('crowded side'), looseOnLine: hint('loose end on a line'), total: said.hints.length,
   };
   const byType: Record<string, number> = {};
   for (const el of els) byType[kindOf(el)] = (byType[kindOf(el)] ?? 0) + 1;
@@ -361,14 +356,17 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
 
   const all = (f: Found): boolean => f.found === f.total;
   const looseLines = lines.filter((l) => (!l.startBinding || !l.endBinding) && !rails.has(l.id)).length;
-  const pass = complete && all(boxes) && all(links) && all(texts) && all(images) && all(pinLinks) && (expect.tied !== true || looseLines === 0) && warnings.total === 0
+  const asked = complete && all(boxes) && all(links) && all(texts) && all(images)
     && (!edit || (all(edit.boxIdsKept) && edit.targetChanged !== false && (!edit.othersUnchanged || all(edit.othersUnchanged))));
+  const pass = asked && all(pinLinks) && (expect.tied !== true || looseLines === 0) && warnings.total === 0;
+  // By the rule there was at first (pins drawn as boxes were so many overlaps then).
+  const passBefore = asked && warnings.overlap + warnings.label + warnings.lineAcross + warnings.pins === 0;
   return {
-    complete, boxes, links, texts, shapes, groups, images, pinLinks, warnings,
-    crossings: countCrossings(lines), looseLines,
+    complete, boxes, links, texts, shapes, groups, images, pinLinks, warnings, hints,
+    crossings: crossingPairs(lines).length, looseLines,
     elements: { total: els.length, byType },
     size: bounds ? { width: Math.round(bounds.width), height: Math.round(bounds.height) } : null,
     keyShare: els.length ? Math.round(els.filter((el) => el.key !== undefined).length / els.length * 100) / 100 : 0,
-    edit, pass,
+    edit, pass, passBefore,
   };
 }

@@ -465,9 +465,10 @@ function spread(count: number, fixed: readonly number[]): number[] {
 /**
  * Ends connected to the same side of the same shape with no place given share the side out, in the order of
  * where their lines go (left to right along a top or bottom side, top to bottom along a left or right one),
- * keeping clear of the places that are given (see spread). An elbow or curve between two unturned shapes that
- * names no side takes part on the side it would leave by, when it is not alone there. Straight two-point lines
- * that name no side and join the same two shapes stand side by side.
+ * keeping clear of the places that are given (see spread). Several lines joining the same two shapes with no
+ * side named would lie on each other: elbows and curves (between unturned shapes) then take part on the sides
+ * they leave and enter by, and straight two-point lines stand side by side. (Elbows fanning out of one side to
+ * different shapes still share their first stretch: a tree.)
  */
 function sharedPlaces(elements: readonly DrawElement[], targets: ReadonlyMap<string, BindableElement>): Places {
   const groups = new Map<string, { free: { id: string; end: End; key: number; auto?: Side }[]; fixed: number[] }>();
@@ -477,18 +478,27 @@ function sharedPlaces(elements: readonly DrawElement[], targets: ReadonlyMap<str
     return g;
   };
   const pairs = new Map<string, LinearElement[]>();
+  const named = (b: Binding | null | undefined): boolean => !!b && (b.side !== undefined || b.port !== undefined);
+  /** The two shapes a line joins when neither end names a side or port, and the pair's name (the same either way round). */
+  const bareEnds = (el: LinearElement): { from: BindableElement; to: BindableElement; pair: string } | null => {
+    const from = el.startBinding ? targets.get(el.startBinding.elementId) : undefined, to = el.endBinding ? targets.get(el.endBinding.elementId) : undefined;
+    if (!from || !to || from === to || named(el.startBinding) || named(el.endBinding)) return null;
+    return { from, to, pair: from.id < to.id ? `${from.id}\n${to.id}` : `${to.id}\n${from.id}` };
+  };
+  // How many elbows and curves join each two shapes with no side named: two or more share the sides they take.
+  const bent = new Map<string, number>();
+  for (const el of elements) {
+    const bare = isLinear(el) && el.route !== 'straight' ? bareEnds(el) : null;
+    if (bare) bent.set(bare.pair, (bent.get(bare.pair) ?? 0) + 1);
+  }
   for (const el of elements) {
     if (!isLinear(el)) continue;
     const pts = screenPoints(el);
     const from = el.startBinding ? targets.get(el.startBinding.elementId) : undefined, to = el.endBinding ? targets.get(el.endBinding.elementId) : undefined;
-    const named = (b: Binding | null | undefined): boolean => !!b && (b.side !== undefined || b.port !== undefined);
-    const bare = !!from && !!to && from !== to && !named(el.startBinding) && !named(el.endBinding);
-    // The sides a route that names none leaves and enters by (unturned shapes only: a turned one's sides are its own).
-    const auto = bare && el.route !== 'straight' && !normalizeAngle(from.angle) && !normalizeAngle(to.angle) ? facingSides(outerBounds(from), outerBounds(to)) : null;
-    if (bare && el.route === 'straight' && el.points.length === 2) {
-      const k = from.id < to.id ? `${from.id}\n${to.id}` : `${to.id}\n${from.id}`;
-      pairs.set(k, [...(pairs.get(k) ?? []), el]);
-    }
+    const bare = bareEnds(el);
+    // The sides such a route leaves and enters by (unturned shapes only: a turned one's sides are its own).
+    const auto = bare && el.route !== 'straight' && (bent.get(bare.pair) ?? 0) >= 2 && !normalizeAngle(bare.from.angle) && !normalizeAngle(bare.to.angle) ? facingSides(outerBounds(bare.from), outerBounds(bare.to)) : null;
+    if (bare && el.route === 'straight' && el.points.length === 2) pairs.set(bare.pair, [...(pairs.get(bare.pair) ?? []), el]);
     for (const end of ENDS) {
       const b = end === 'start' ? el.startBinding : el.endBinding;
       const target = b ? targets.get(b.elementId) : undefined;
@@ -505,8 +515,7 @@ function sharedPlaces(elements: readonly DrawElement[], targets: ReadonlyMap<str
   }
   const places: Places = new Map();
   for (const { free, fixed } of groups.values()) {
-    // A line that names no side and is alone on the one it would take stays as it was: out of the middle.
-    const list = free.length + fixed.length < 2 ? free.filter((p) => !p.auto) : free;
+    const list = free;
     if (!list.length) continue;
     list.sort((p, q) => p.key - q.key || (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
     const shares = spread(list.length, fixed);

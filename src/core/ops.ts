@@ -11,8 +11,8 @@ import { createBrace } from './brace.ts';
 import { endPoints, isBindable, isLinear, portPoint, remapBindings, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
 import { MAX_PORTS, MAX_PORT_NAME, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
 import { withPortsSet } from './portEdits.ts';
-import { nameOf, warningsFor } from './warnings.ts';
-export { sceneWarnings } from './warnings.ts';
+import { capped, nameOf, notesFor } from './warnings.ts';
+export { sceneNotes, sceneWarnings } from './warnings.ts';
 import { DEFAULT_NODESEP, DEFAULT_RANKSEP, FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_EDGES, autoLayout, layoutTree, titleRoom } from './autoLayout.ts';
 import { applyStyleTo } from './clipboard.ts';
 import { DiagramError, applyDiagram } from './diagram.ts';
@@ -60,10 +60,14 @@ export interface OpsContext {
   image?: (icon: string) => { fileId: string; entry: FileEntry; width: number; height: number } | string;
   /** The direction the drawing's diagram was last laid out in (kept with the drawing by the caller); none: null or left out. */
   direction?: FlowDirection | null;
+  /** The canvas colour, for saying which texts are hard to read on it; white when left out. */
+  background?: string;
 }
 
 export type OpsResult =
-  | { ok: true; elements: DrawElement[]; ids: string[]; refs: Record<string, string>; files: Files; warnings: string[];
+  | { ok: true; elements: DrawElement[]; ids: string[]; refs: Record<string, string>; files: Files;
+      /** What looks wrong in what was made or changed and should be mended; and what may be better mended (see warnings.ts). */
+      warnings: string[]; hints: string[];
       /** The direction a diagram operation laid the drawing out in: the caller keeps it with the drawing. */
       direction?: FlowDirection }
   | { ok: false; error: string; index: number };
@@ -1079,7 +1083,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     const el = keyed(key);
     if (el && names[key] === undefined) names[key] = el.id;
   }
-  return { ok: true, elements: els, ids, refs: names, files, warnings: [...notes, ...warningsFor(els, new Set(changed), ctx.measure)], ...(direction ? { direction } : {}) };
+  const said = notesFor(els, new Set(changed), ctx.measure, ctx.background);
+  return { ok: true, elements: els, ids, refs: names, files, warnings: [...notes, ...capped(said.warnings)], hints: capped(said.hints), ...(direction ? { direction } : {}) };
 }
 
 /** One element as an agent reads it. */

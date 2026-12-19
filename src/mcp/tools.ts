@@ -4,7 +4,8 @@
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { applyOps, describeScene } from '../core/ops.ts';
+import { applyOps, describeScene, sceneNotes } from '../core/ops.ts';
+import { capped } from '../core/warnings.ts';
 import type { OpsContext } from '../core/ops.ts';
 import { DEFAULT_STYLE, bounds } from '../core/elements.ts';
 import { DEFAULT_FONT } from '../core/fonts.ts';
@@ -190,7 +191,10 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
         height: Math.max(...boxes.map((b) => b.y + b.height)) - Math.min(...boxes.map((b) => b.y)),
       } : null;
       const scene = describeScene(d.elements, 0);
-      return { ok: true, data: { revision: d.revision, bounds: box, elements: scene.elements } };
+      // What looks wrong in the drawing as it stands (see core/warnings.ts): said when there is something to say.
+      const said = sceneNotes(d.elements, approxMeasure, d.appState.viewBackgroundColor);
+      const warnings = capped(said.warnings), hints = capped(said.hints);
+      return { ok: true, data: { revision: d.revision, bounds: box, elements: scene.elements, ...(warnings.length ? { warnings } : {}), ...(hints.length ? { hints } : {}) } };
     },
 
     async applyOps(file, ops, expectedRevision) {
@@ -207,6 +211,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
         measure: approxMeasure, now: Date.now(), style: { ...DEFAULT_STYLE }, font: DEFAULT_FONT,
         image: (icon) => icons.get(icon) ?? `no icon ${icon}`,
         direction: d.appState.diagramDirection ?? null,
+        background: d.appState.viewBackgroundColor,
       };
       const r = applyOps(d.elements, ops, ctx);
       if (!r.ok) return fail(r.index >= 0 ? `operation ${r.index}: ${r.error}` : r.error);
@@ -219,7 +224,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       }
       const h = history.get(full);
       history.set(full, { before: [...(h && h.wrote === d.text ? h.before : []), d.text].slice(-MAX_UNDO), wrote: text });
-      return { ok: true, data: { revision: revisionOf(text), ids: r.ids, refs: r.refs, warnings: r.warnings } };
+      return { ok: true, data: { revision: revisionOf(text), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(r.hints.length ? { hints: r.hints } : {}) } };
     },
 
     async idTable(file, region) {

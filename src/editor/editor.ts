@@ -670,7 +670,7 @@ export function createEditor(): Editor {
     if (opts.expectedRevision !== undefined && opts.expectedRevision !== state.revision) {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
     }
-    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection });
+    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection, background: state.background });
     if (!r.ok) return { ...r, revision: state.revision };
     // A diagram's direction is kept with the drawing (saved in its file), for the next diagram that names none.
     if (r.direction) state.diagramDirection = r.direction;

@@ -342,7 +342,8 @@ module.exports = async (ctx) => {
   await key('Escape');
   const [P, Q] = await els();
   await rightClick(400, 230);
-  check('right-click on an unselected shape selects it and opens the object menu', await menuOpen() && (await menuItems()).join(',') === OBJECT_ITEMS && JSON.stringify(await selIds()) === JSON.stringify([P.id]), (await menuItems()).join(','));
+  // The click is on P's left edge: its menu also offers a connection point there (see the ports checks).
+  check('right-click on an unselected shape selects it and opens the object menu', await menuOpen() && (await menuItems()).join(',') === OBJECT_ITEMS.replace('pasteStyle,', 'pasteStyle,addPort,') && JSON.stringify(await selIds()) === JSON.stringify([P.id]), (await menuItems()).join(','));
   check('the bottom shape cannot be lowered and no style is copied yet', await disabled('back') && await disabled('backward') && await disabled('pasteStyle') && !(await disabled('front')));
   check('menu shows the keys', (await js(`document.querySelector('#context-menu [data-item=front] kbd').textContent`)) === 'Ctrl+Shift+↑');
   await key('Escape');
@@ -4635,6 +4636,184 @@ module.exports = async (ctx) => {
     const same = JSON.stringify(made.elements.map(plain)) === JSON.stringify(again.elements.map(plain)) && JSON.stringify(made.files) === JSON.stringify(again.files);
     const firstDiff = made.elements.findIndex((el, i) => JSON.stringify(plain(el)) !== JSON.stringify(plain(again.elements[i] ?? {})));
     check('mcp: saving it again changes nothing but text sizes', same, same ? '' : firstDiff >= 0 ? JSON.stringify([made.elements[firstDiff], again.elements[firstDiff]]).slice(0, 400) : 'files differ');
+  }
+
+  // ---- connection points (ports), several lines on one side, a line tied to a line (a rail) ----
+  {
+    wc.send('menu', 'new'); await sleep(400);
+    await key('Escape');
+    const shotDir = process.env.KONAI_PORTS_SHOTS;
+    const shot = async (name) => { if (shotDir) { await sleep(250); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
+    const v = await view();
+    const px = ([x, y]) => [(x + v.scrollX) * v.zoom, (y + v.scrollY) * v.zoom];
+    const get = async (id) => (await els()).find((e) => e.id === id);
+    const tips = (e) => [[e.x + e.points[0][0], e.y + e.points[0][1]], [e.x + e.points.at(-1)[0], e.y + e.points.at(-1)[1]]];
+    const at = (p, q, eps = 1) => Math.abs(p[0] - q[0]) <= eps && Math.abs(p[1] - q[1]) <= eps;
+    const apply = (ops) => js(`window.__konaiDebug.applyOps(${JSON.stringify(ops)})`);
+    const sel = (...ids) => js(`window.__konaiDebug.select(${JSON.stringify(ids)})`);
+    const candidate = () => js(`window.__konaiDebug.bindCandidate()`);
+    const hold = async (scenePts, during) => {
+      const pts = scenePts.map(px);
+      mouse('mouseMove', ...pts[0]); mouse('mouseDown', ...pts[0]);
+      for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(15); }
+      await sleep(80);
+      const seen = during ? await during() : null;
+      mouse('mouseUp', ...pts.at(-1)); await sleep(200);
+      return seen;
+    };
+    const dragEnd = async (i, to, during) => {
+      const e = await js(`window.__konaiDebug.endsOnScreen()`);
+      const from = [e[i][0] / v.zoom - v.scrollX, e[i][1] / v.zoom - v.scrollY];
+      return hold([from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2 + 30], [to[0] + 3, to[1] + 3], to], during);
+    };
+    const rightClick = async (p) => {
+      const [x, y] = px(p);
+      mouse('mouseMove', x, y);
+      wc.sendInputEvent({ type: 'mouseDown', x: Math.round(x), y: Math.round(y), button: 'right', clickCount: 1 });
+      wc.sendInputEvent({ type: 'mouseUp', x: Math.round(x), y: Math.round(y), button: 'right', clickCount: 1 });
+      await sleep(350);
+    };
+    const menuItems = () => js(`document.getElementById('context-menu').hidden ? [] : [...document.querySelectorAll('#context-menu [data-item]')].map((b) => b.dataset.item)`);
+    const pick = async (id) => { await click(`#context-menu [data-item=${id}]`); await sleep(300); };
+    const dark = (p) => js(`(() => { const c = document.getElementById('canvas'), k = window.devicePixelRatio || 1; const d = c.getContext('2d').getImageData(Math.round(${px(p)[0]} * k), Math.round(${px(p)[1]} * k), 1, 1).data; return d[0] < 110 && d[1] < 110 && d[2] < 110; })()`);
+    const undo = async () => { await js(`document.getElementById('canvas').focus()`); await key('z', ['control']); await sleep(250); };
+
+    // Two parts with pins, wired pin to pin: made as an agent would.
+    const made = await apply([
+      { op: 'create', ref: 'mcu', element: { type: 'rectangle', key: 'mcu', x: 300, y: 150, width: 200, height: 240, labels: { top: 'マイコン' }, ports: { left: ['VIN', 'GND'], right: ['3V3', 'GPIO4', 'GND'] } } },
+      { op: 'create', ref: 'sensor', element: { type: 'rectangle', key: 'sensor', x: 660, y: 150, width: 180, height: 200, labels: { top: 'センサー' }, ports: { left: ['VCC', 'DATA', 'GND'] } } },
+      { op: 'connect', ref: 'w1', key: 'w1', from: 'mcu', fromPort: '3V3', to: 'sensor', toPort: 'VCC', kind: 'line' },
+      { op: 'connect', ref: 'w2', key: 'w2', from: 'mcu.GPIO4', to: 'sensor.DATA', kind: 'line' },
+    ]);
+    let mcu = await get(made.refs?.mcu), sensor = await get(made.refs?.sensor), w1 = await get(made.refs?.w1), w2 = await get(made.refs?.w2);
+    check('ports: parts made with ports, wires tied from port to port and ending on them', made.ok && mcu.ports.length === 5 && w1.startBinding.port === '3V3' && w1.endBinding.port === 'VCC' && at(tips(w1)[0], [500, 210]) && at(tips(w1)[1], [660, 200]) && at(tips(w2)[0], [500, 270]), JSON.stringify([made.error, tips(w1), tips(w2)]));
+    await sleep(200);
+    check('ports: each port is drawn as a dot on the outline', await dark([500, 210]) && await dark([300, 230]) && await dark([660, 250]) && !(await dark([500, 180])));
+    await shot('1-ports-dots-and-names.png');
+
+    // Resized by hand (the bottom handle): the ports and their wires keep their share of the side.
+    await sel(mcu.id); await sleep(200);
+    await hold([[400, 390], [400, 440], [400, 510]]);
+    mcu = await get(mcu.id); w1 = await get(w1.id); w2 = await get(w2.id);
+    check('ports: resized, a port keeps its share of its side and its wire follows', mcu.height > 340 && at(tips(w1)[0], [500, 150 + mcu.height / 4]) && at(tips(w2)[0], [500, 150 + mcu.height / 2]) && w1.startBinding.port === '3V3', JSON.stringify([mcu.height, tips(w1)[0], tips(w2)[0]]));
+    await shot('2-resized-ports-follow.png');
+    await undo();
+    mcu = await get(mcu.id);
+    check('ports: the resize is one undo step', mcu.height === 240 && at(tips(await get(w1.id))[0], [500, 210]));
+
+    // An end dragged by hand: onto a port (shown while it is held), then onto a place of the outline, which it keeps.
+    await key('Escape'); await sel(w2.id); await sleep(200);
+    const seenPort = await dragEnd(1, [660, 300], async () => { await shot('3-end-dragged-to-a-port.png'); return candidate(); });
+    w2 = await get(w2.id);
+    check('ports: an end let go on a port is tied to that port; its shape is outlined while it is held', seenPort === sensor.id && JSON.stringify(w2.endBinding) === JSON.stringify({ elementId: sensor.id, port: 'GND' }) && at(tips(w2)[1], [660, 300]), JSON.stringify([seenPort, w2.endBinding, tips(w2)[1]]));
+    await sel(w2.id); await sleep(200);
+    await dragEnd(1, [732, 152]);
+    w2 = await get(w2.id);
+    check('ports: an end let go on an outline keeps that place (its side and its share of it)', w2.endBinding.elementId === sensor.id && w2.endBinding.side === 'top' && Math.abs(w2.endBinding.at - 0.4) < 0.02 && w2.endBinding.port === undefined && at(tips(w2)[1], [732, 146], 2), JSON.stringify([w2.endBinding, tips(w2)[1]]));
+    await apply([{ op: 'update', id: 'sensor', set: { width: 360 } }]);
+    w2 = await get(w2.id);
+    check('ports: that place follows the shape when it is made wider', at(tips(w2)[1], [660 + 360 * w2.endBinding.at, 146], 2), JSON.stringify(tips(w2)[1]));
+    await undo();
+    // In the middle of a small shape, an end is tied to the shape as a whole, as before.
+    await sel(w2.id); await sleep(200);
+    await dragEnd(1, [750, 255]);
+    w2 = await get(w2.id);
+    check('ports: an end let go inside a shape is tied to the shape as a whole', JSON.stringify(w2.endBinding) === JSON.stringify({ elementId: sensor.id }), JSON.stringify(w2.endBinding));
+    await key('Escape');
+
+    // The right-click menu on the outline: a port added there, named in the little box, one undo step.
+    await rightClick([350, 390]);
+    const edgeItems = await menuItems();
+    await shot('4-right-click-on-the-outline.png');
+    check('ports: right-click on a shape\'s outline offers ここに接続点を足す', edgeItems.includes('addPort') && !edgeItems.includes('removePort'), edgeItems.join(','));
+    const stepsBefore = await js(`window.__konaiDebug.state.revision`);
+    await pick('addPort');
+    const boxShown = await js(`(() => { const i = document.getElementById('port-name'); return !i.hidden && document.activeElement === i ? i.value : null; })()`);
+    await shot('5-port-name-box.png');
+    await js(`(() => { const i = document.getElementById('port-name'); i.value = 'RST'; })()`);
+    await key('Enter'); await sleep(250);
+    mcu = await get(mcu.id);
+    const rst = mcu.ports.find((p) => p.id === 'RST');
+    check('ports: the new port is named in a box at the port and sits where the outline was clicked', boxShown === 'P1' && !!rst && rst.side === 'bottom' && Math.abs(rst.at - 0.25) < 0.02 && await js(`document.getElementById('port-name').hidden`), JSON.stringify([boxShown, mcu.ports]));
+    check('ports: adding and naming it is one undo step', await js(`window.__konaiDebug.state.revision`) === stepsBefore + 1);
+    await undo();
+    check('ports: undo takes the new port away', (await get(mcu.id)).ports.length === 5);
+    await js(`document.getElementById('canvas').focus()`); await key('z', ['control', 'shift']); await sleep(250);
+    // On a port: rename and remove; a wire on a removed port stays where it was, tied to that side.
+    await rightClick([500, 210]);
+    const portItems = await menuItems();
+    await shot('6-right-click-on-a-port.png');
+    check('ports: right-click on a port offers 名前を変える and 消す', portItems.includes('renamePort') && portItems.includes('removePort') && !portItems.includes('addPort'), portItems.join(','));
+    await pick('renamePort');
+    await js(`(() => { const i = document.getElementById('port-name'); i.value = '3.3V'; })()`);
+    await key('Enter'); await sleep(250);
+    mcu = await get(mcu.id); w1 = await get(w1.id);
+    check('ports: a renamed port keeps its wire', mcu.ports.some((p) => p.id === '3.3V') && !mcu.ports.some((p) => p.id === '3V3') && w1.startBinding.port === '3.3V', JSON.stringify([mcu.ports, w1.startBinding]));
+    await rightClick([500, 210]);
+    await pick('removePort');
+    mcu = await get(mcu.id); w1 = await get(w1.id);
+    check('ports: a removed port leaves its wire on that side at that place', !mcu.ports.some((p) => p.id === '3.3V') && w1.startBinding.side === 'right' && Math.abs(w1.startBinding.at - 0.25) < 1e-6 && Math.abs(tips(w1)[0][1] - 210) < 1, JSON.stringify([w1.startBinding, tips(w1)[0]]));
+    await undo(); await undo();
+    await key('Escape');
+
+    // Several lines between the same two boxes no longer lie on each other.
+    const pair = await apply([
+      { op: 'create', ref: 'a', element: { type: 'rectangle', key: 'pa', x: 300, y: 470, width: 120, height: 70, labels: { center: 'A' } } },
+      { op: 'create', ref: 'b', element: { type: 'rectangle', key: 'pb', x: 660, y: 470, width: 120, height: 70, labels: { center: 'B' } } },
+      { op: 'connect', ref: 'p1', from: 'pa', to: 'pb', label: '送る' },
+      { op: 'connect', ref: 'p2', from: 'pb', to: 'pa', label: '返す', labelSide: 'on' },
+      { op: 'connect', ref: 'p3', from: 'pa', to: 'pb', fromSide: 'bottom', toSide: 'bottom', route: 'elbow' },
+      { op: 'connect', ref: 'p4', from: 'pa', to: 'pb', fromSide: 'bottom', toSide: 'bottom', route: 'elbow' },
+    ]);
+    const [p1, p2, p3, p4] = await Promise.all(['p1', 'p2', 'p3', 'p4'].map((k) => get(pair.refs?.[k])));
+    check('sides: two lines between the same two boxes run side by side', pair.ok && Math.abs(Math.abs(tips(p1)[0][1] - tips(p2)[1][1]) - 12) < 0.5 && Math.abs(tips(p1)[0][1] - tips(p1)[1][1]) < 0.5, JSON.stringify([tips(p1), tips(p2)]));
+    check('sides: lines on one side with no place given share it out', Math.abs(tips(p3)[0][0] - 340) < 0.5 && Math.abs(tips(p4)[0][0] - 380) < 0.5, JSON.stringify([tips(p3)[0], tips(p4)[0]]));
+    await shot('7-several-lines-on-one-side.png');
+
+    // A rail drawn by hand, and a wire let go on it: tied there, with a joint; the rail dragged takes it along.
+    await key('l'); await hold([[280, 660], [600, 660], [900, 660]]);
+    const rail = (await els()).at(-1);
+    await key('l');
+    const seenRail = await hold([[360, 520], [360, 600], [361, 655], [360, 659]], candidate);
+    let wire = (await els()).at(-1);
+    await key('Escape');
+    check('bus: a line let go on a line is tied to it at that place; the line is shown while it is held', seenRail === rail.id && wire.startBinding?.elementId === pair.refs?.a && wire.endBinding?.elementId === rail.id && Math.abs(wire.endBinding.at - 80 / 620) < 0.02 && Math.abs(tips(wire)[1][1] - 660) < 1, JSON.stringify([seenRail, wire.startBinding, wire.endBinding, tips(wire)]));
+    await sleep(200);
+    check('bus: the joint is drawn as a dot', await dark([tips(wire)[1][0] + 2.5, 660 - 2.5]));
+    await sel(rail.id); await sleep(150);
+    await hold([[700, 660], [700, 675], [700, 690]]);
+    wire = await get(wire.id);
+    const railNow = await get(rail.id);
+    check('bus: the rail dragged takes the wire\'s end along, still tied', Math.abs(railNow.y - 690) < 1 && Math.abs(tips(wire)[1][1] - 690) < 1 && wire.endBinding?.elementId === rail.id, JSON.stringify([railNow.y, tips(wire)[1], wire.endBinding]));
+    await key('Escape');
+    // An agent ties wires to the rail too: from a port, as an elbow.
+    const onRail = await apply([{ op: 'connect', ref: 'g1', from: 'mcu', fromPort: 'GND', to: rail.id, kind: 'line', route: 'elbow' }, { op: 'connect', ref: 'g2', from: 'sensor', fromPort: 'GND', to: rail.id, kind: 'line', route: 'elbow' }]);
+    const g2 = await get(onRail.refs?.g2);
+    check('bus: wires connected to the rail by operations end on it', onRail.ok && g2.endBinding.elementId === rail.id && Math.abs(tips(g2)[1][1] - 690) < 1 && onRail.warnings.length === 0, JSON.stringify([onRail.error, onRail.warnings, tips(g2)]));
+    await shot('8-bus-rail.png');
+    await sel(rail.id); await sleep(150);
+    await key('Delete'); await sleep(250);
+    wire = await get(wire.id);
+    check('bus: with the rail deleted its wires are loose again', wire.endBinding === null && wire.startBinding?.elementId === pair.refs?.a);
+    await undo();
+
+    // What an answer says of faults: warnings to mend, hints that may be better mended.
+    const faulty = await apply([
+      { op: 'create', ref: 'x', element: { type: 'rectangle', key: 'fx', x: 940, y: 150, width: 120, height: 60, labels: { center: 'X' } } },
+      { op: 'create', ref: 'y', element: { type: 'rectangle', key: 'fy', x: 1120, y: 330, width: 120, height: 60, labels: { center: 'Y' } } },
+      { op: 'create', ref: 'z', element: { type: 'rectangle', key: 'fz', x: 1120, y: 150, width: 120, height: 60, labels: { center: 'Z' } } },
+      { op: 'create', ref: 'q', element: { type: 'rectangle', key: 'fq', x: 940, y: 330, width: 120, height: 60, labels: { center: 'Q' } } },
+      { op: 'connect', from: 'fx', to: 'fy' }, { op: 'connect', from: 'fz', to: 'fq' },
+      { op: 'create', element: { type: 'line', points: [[1000, 212], [1000, 328]] } },
+      { op: 'create', element: { type: 'text', x: 960, y: 260, text: 'ちいさい字', fontSize: 8 } },
+    ]);
+    const kinds = (list) => [...new Set((list ?? []).map((w) => w.slice(0, w.indexOf(':'))))].sort().join(',');
+    check('notes: an answer says warnings (to mend) and hints (may be better mended) apart', faulty.ok && kinds(faulty.warnings) === 'line over text,loose end,text too small' && kinds(faulty.hints).includes('lines cross'), JSON.stringify([faulty.error, faulty.warnings, faulty.hints]).slice(0, 600));
+    if (shotDir) fs.writeFileSync(path.join(shotDir, '9-warnings-and-hints.json'), JSON.stringify({ warnings: faulty.warnings, hints: faulty.hints }, null, 2));
+    await shot('9-drawing-with-faults.png');
+    // The file keeps ports and ties to lines, and reads them back.
+    const saved = JSON.parse(await js(`window.__konaiDebug.sceneText()`));
+    check('ports: the file keeps ports, port ties and ties to a line', saved.elements.some((e) => Array.isArray(e.ports) && e.ports.length === 5) && saved.elements.some((e) => e.startBinding?.port === 'GPIO4') && saved.elements.some((e) => e.endBinding?.elementId === rail.id));
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.

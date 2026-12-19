@@ -1,13 +1,17 @@
 // What may look wrong in a drawing, said in words an agent can act on: not errors, the drawing is made all the
-// same. apply_ops says them of what a call made or changed; the evaluation counts them for a whole drawing.
+// same. Two kinds. Warnings: plainly wrong and mended in one step (shapes on each other, a loose end on a shape,
+// a line over a text…) — to be mended. Hints: often better mended, but a matter of judgement or not always
+// possible (lines that cross, colours hard to read, a lopsided drawing). apply_ops says both of what a call made
+// or changed; the evaluation counts them for a whole drawing, and passes a drawing on its warnings alone.
 // Each begins with its kind ("overlap:", "loose end:"…), which is what is counted. Pure, no DOM.
-import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear } from './bindings.ts';
+import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt } from './bindings.ts';
 import type { BindableElement } from './bindings.ts';
 import type { MeasureFn } from './elements.ts';
-import { canHoldLabels, labelsFit } from './labels.ts';
+import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels, labelBoxes, labelColor, labelsFit } from './labels.ts';
+import { canHoldPorts, portPlace } from './ports.ts';
 import { outerBounds } from './rotate.ts';
 import { lineOutline } from './route.ts';
-import type { Box, DrawElement, Point } from './types.ts';
+import type { Box, DrawElement, LinearElement, Point, Side } from './types.ts';
 
 /** The grid cell size for finding shapes near each other. */
 const CELL = 200;
@@ -17,6 +21,27 @@ const MAX_CELLS = 1000;
 const PIN_BOX = 40;
 /** This many small boxes on one shape's edge are taken for its pins. */
 const PIN_COUNT = 3;
+/** At most this many of one kind are said one by one; the rest are counted in one line. */
+export const MAX_OF_A_KIND = 8;
+/** A text smaller than this (px) is too small to read. */
+const SMALL_TEXT = 10;
+/** A text box is taken this much smaller on every side before it is compared (text is measured roughly). */
+const TEXT_SLACK = 2;
+/** A text whose colour is this little apart from what is under it (contrast ratio) is hard to read. */
+const LOW_CONTRAST = 3;
+/** Ends on one side closer together than this (px) are crowded. */
+const CROWDED = 10;
+/** A drawing this many times wider than tall (or taller than wide), with at least MANY things, is very wide (tall). */
+const LONG = 5;
+const MANY = 6;
+/** A thing this far (px) from everything else, and this many times the usual distance between neighbours, stands apart. */
+const FAR = 300;
+const FAR_TIMES = 3;
+/** The middle of the things this far (a share of the drawing's width or height) off the drawing's middle is one-sided. */
+const ONE_SIDED = 0.25;
+
+/** What is said of a drawing: what to mend, and what may be better mended. */
+export interface Notes { warnings: string[]; hints: string[] }
 
 const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
@@ -40,14 +65,105 @@ export function nameOf(el: DrawElement): string {
 }
 
 
+
+const shrunk = (b: Box, by: number): Box => ({ x: b.x + by, y: b.y + by, width: Math.max(0, b.width - 2 * by), height: Math.max(0, b.height - 2 * by) });
+const cross = (a: Point, b: Point, c: Point): number => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+/** Whether two stretches cross at a point inside both. */
+const segmentsCross = (p: Point, q: Point, r: Point, s: Point): boolean => {
+  const d1 = cross(r, s, p), d2 = cross(r, s, q), d3 = cross(p, q, r), d4 = cross(p, q, s);
+  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
+};
+
 /**
- * What may look wrong among the elements made or changed (not errors): shapes partly on top of each other
- * (one holding the other is a frame, and fine), a label bigger than its shape, a line running across a shape
- * it is not connected to with both ends of that stretch outside it, a line's loose end lying on a shape, and
- * little boxes set on a shape's edge as its pins (said once per shape, in place of their overlaps).
+ * The pairs of lines that cross. Lines leaving or reaching one same thing meet there on purpose, and so does a
+ * line tied to the other (a wire on a rail): those are no crossings.
  */
-export function warningsFor(els: readonly DrawElement[], changed: ReadonlySet<DrawElement>, measure: MeasureFn): string[] {
-  const out: string[] = [];
+export function crossingPairs(lines: readonly LinearElement[]): [LinearElement, LinearElement][] {
+  const shown = lines.map((l) => {
+    const pts = lineOutline(l);
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    return { l, pts, ends: [l.startBinding?.elementId, l.endBinding?.elementId].filter((v): v is string => !!v), x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
+  });
+  // From left to right, so each line is compared only with those that begin before it ends; told in the lines' own order.
+  const order = new Map(lines.map((l, i) => [l, i]));
+  const sorted = [...shown].sort((p, q) => p.x0 - q.x0);
+  const out: [LinearElement, LinearElement][] = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const a = sorted[i];
+    for (let j = i + 1; j < sorted.length && sorted[j].x0 <= a.x1; j++) {
+      const b = sorted[j];
+      if (a.y1 < b.y0 || b.y1 < a.y0) continue;
+      if (a.ends.some((id) => b.ends.includes(id)) || a.ends.includes(b.l.id) || b.ends.includes(a.l.id)) continue;
+      if (!a.pts.some((p, k) => k > 0 && b.pts.some((r, m) => m > 0 && segmentsCross(a.pts[k - 1], p, b.pts[m - 1], r)))) continue;
+      out.push((order.get(a.l) ?? 0) < (order.get(b.l) ?? 0) ? [a.l, b.l] : [b.l, a.l]);
+    }
+  }
+  return out.sort((p, q) => (order.get(p[0]) ?? 0) - (order.get(q[0]) ?? 0) || (order.get(p[1]) ?? 0) - (order.get(q[1]) ?? 0));
+}
+
+/** A colour's relative luminance (the usual formula for contrast), or null when it is not #rrggbb. */
+function luminance(color: string): number | null {
+  const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
+  if (!m) return null;
+  const [r, g, b] = [m[1], m[2], m[3]].map((h) => {
+    const v = parseInt(h, 16) / 255;
+    return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+/** The contrast ratio of two colours (1: the same; 21: black on white), or null when one is not #rrggbb. */
+export function contrast(a: string, b: string): number | null {
+  const la = luminance(a), lb = luminance(b);
+  if (la === null || lb === null) return null;
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+/** Two #rrggbb colours half and half (a hatched fill seen from afar), or the first when one is not #rrggbb. */
+function halfway(a: string, b: string): string {
+  const pa = /^#([0-9a-f]{6})$/i.exec(a), pb = /^#([0-9a-f]{6})$/i.exec(b);
+  if (!pa || !pb) return a;
+  const mix = (i: number) => Math.round((parseInt(pa[1].slice(i, i + 2), 16) + parseInt(pb[1].slice(i, i + 2), 16)) / 2).toString(16).padStart(2, '0');
+  return `#${mix(0)}${mix(2)}${mix(4)}`;
+}
+/** What a text on this element is read against: its fill (hatched: half the paper), or the paper when it has none. */
+const groundOf = (el: DrawElement, paper: string): string => (el.backgroundColor === 'transparent' ? paper : el.fillStyle === 'solid' || el.type === 'note' ? el.backgroundColor : halfway(el.backgroundColor, paper));
+
+/** One kind's lines, at most MAX_OF_A_KIND of them and then how many more: what an answer says (a count takes them all). */
+export function capped(lines: readonly string[]): string[] {
+  const byKind = new Map<string, string[]>();
+  const order: string[] = [];
+  for (const line of lines) {
+    const kind = line.slice(0, line.indexOf(':'));
+    if (!byKind.has(kind)) { byKind.set(kind, []); order.push(kind); }
+    byKind.get(kind)?.push(line);
+  }
+  return order.flatMap((kind) => {
+    const list = byKind.get(kind) ?? [];
+    return list.length <= MAX_OF_A_KIND ? list : [...list.slice(0, MAX_OF_A_KIND), `${kind}: … and ${list.length - MAX_OF_A_KIND} more`];
+  });
+}
+
+/** How many of a kind a capped list says (the "… and N more" line counted in). */
+export function countKind(lines: readonly string[], kind: string): number {
+  let n = 0;
+  for (const line of lines) {
+    if (!line.startsWith(`${kind}:`)) continue;
+    const more = /^[^:]+: … and (\d+) more$/.exec(line);
+    n += more ? Number(more[1]) : 1;
+  }
+  return n;
+}
+
+/**
+ * What may look wrong among the elements made or changed (not errors). Warnings: shapes partly on top of each
+ * other (one holding the other is a frame, and fine; a thing half out of a frame is said so), a label bigger than
+ * its shape, a line running across a shape it is not connected to, a line's loose end lying on a shape, little
+ * boxes set on a shape's edge as its pins (said once per shape, in place of their overlaps), a frame's title
+ * under what it holds, a line over a text, texts on each other, a text too small. Hints: lines that cross, a
+ * loose end on a line, a crowded side, a text hard to read against what is under it — and, of the whole drawing,
+ * very wide or tall, a thing far from the rest, everything on one side. `paper` is the canvas colour.
+ */
+export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawElement>, measure: MeasureFn, paper = '#ffffff'): Notes {
+  const out: string[] = [], hints: string[] = [];
   const solid: BindableElement[] = els.filter(isBindable);
   const boxOf = new Map(solid.map((el) => [el, outerBounds(el)]));
   // The shapes by grid cell, so each check looks only at shapes near it.
@@ -73,6 +189,16 @@ export function warningsFor(els: readonly DrawElement[], changed: ReadonlySet<Dr
     const ba = boxOf.get(a), bb = boxOf.get(b);
     return !!ba && !!bb && a.type !== 'image' && b.type !== 'image' && overlaps(ba, bb) && !holds(ba, bb) && !holds(bb, ba);
   };
+  // A frame: a shape that holds another whole.
+  const frames = new Map<BindableElement, BindableElement[]>();
+  const heldBy = (el: BindableElement): BindableElement[] => {
+    const had = frames.get(el);
+    if (had) return had;
+    const b = boxOf.get(el);
+    const list = b && el.type !== 'image' ? [...near(b)].filter((o) => { const bo = boxOf.get(o); return o !== el && !!bo && holds(b, bo) && (bo.width < b.width || bo.height < b.height); }) : [];
+    frames.set(el, list);
+    return list;
+  };
   // Pins drawn as boxes: the small boxes that sit on the edge of a shape that is not small, when there are several.
   const small = (el: BindableElement): boolean => { const b = boxOf.get(el); return !!b && Math.min(b.width, b.height) <= PIN_BOX; };
   const pins = new Map<BindableElement, BindableElement[]>();
@@ -86,44 +212,180 @@ export function warningsFor(els: readonly DrawElement[], changed: ReadonlySet<Dr
   for (const a of solid) {
     const on = pins.get(a);
     if (on) out.push(`pins drawn as boxes: ${on.length} small boxes sit on the edge of ${nameOf(a)} — give it ports instead: {"op":"update","id":"${a.key ?? a.id}","set":{"ports":{"left":["A","B"],"right":["C"]}}}, connect with fromPort / toPort, and delete the boxes`);
-    if (!changed.has(a)) continue;
     const ba = boxOf.get(a);
     if (!ba) continue;
+    // A frame's texts under what it holds (said when the frame or the thing changed).
+    if (canHoldLabels(a) && a.labels && heldBy(a).length) {
+      const titles = labelBoxes(a, measure).map((t) => shrunk(t, TEXT_SLACK));
+      const under = heldBy(a).find((o) => { const bo = boxOf.get(o); return !!bo && o.type !== 'image' && (changed.has(a) || changed.has(o)) && titles.some((t) => t.width > 0 && overlaps(t, bo)); });
+      if (under) out.push(`title covered: the text of ${nameOf(a)} is under ${nameOf(under)} — make room for it (a frame made with contains keeps a line free for its title), or move the text to another place of the frame`);
+    }
+    if (!changed.has(a)) continue;
     for (const b of near(ba)) {
       if (b === a || (changed.has(b) && b.id < a.id) || isPin(a, b)) continue;
-      if (overlapping(a, b)) out.push(`overlap: ${nameOf(a)} and ${nameOf(b)}`);
+      if (!overlapping(a, b)) continue;
+      // Half out of a frame is said as that: what to do is then plain.
+      const [inner, frame] = heldBy(b).length && !heldBy(a).length ? [a, b] : heldBy(a).length && !heldBy(b).length ? [b, a] : [null, null];
+      out.push(inner && frame ? `outside its frame: ${nameOf(inner)} sticks out of ${nameOf(frame)} — move it inside, or make the frame bigger` : `overlap: ${nameOf(a)} and ${nameOf(b)}`);
     }
     if (canHoldLabels(a) && !labelsFit(a, measure)) out.push(`label too big for its shape: ${nameOf(a)}`);
   }
-  for (const line of els) {
-    if (!changed.has(line) || !isLinear(line)) continue;
+  // The texts that stand by themselves: text elements and lines' labels, each with its box.
+  const texts: { el: DrawElement; box: Box; words: string }[] = [];
+  for (const el of els) {
+    if (el.type === 'text') texts.push({ el, box: shrunk(outerBounds(el), TEXT_SLACK), words: el.text });
+    else if (isLinear(el) && el.label) for (const b of labelBoxes(el, measure)) texts.push({ el, box: shrunk(b, TEXT_SLACK), words: el.label });
+  }
+  const quote = (t: string): string => `"${t.split('\n')[0].slice(0, 30)}"`;
+  const lines = els.filter(isLinear);
+  for (const line of lines) {
     const pts = lineOutline(line);
     const tied = new Set([line.startBinding?.elementId, line.endBinding?.elementId]);
-    // A shape round either end (a frame the line starts or ends in) is crossed on purpose.
     const ends = [pts[0], pts[pts.length - 1]];
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
     const span = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+    const grownSpan = { ...span, width: span.width || 1, height: span.height || 1 };
+    const over = (b: Box): boolean => b.width > 0 && b.height > 0 && overlaps({ ...span, width: span.width || 1, height: span.height || 1 }, b) && pts.some((p, i) => i > 0 && crosses(b, pts[i - 1], p));
+    // A line over a text: a text element, another line's label, the texts of a frame it starts or ends in.
+    for (const t of texts) {
+      if (t.el === line || (!changed.has(line) && !changed.has(t.el)) || !overlaps(grownSpan, t.box)) continue;
+      if (over(t.box)) out.push(`line over text: ${nameOf(line)} runs over ${quote(t.words)}${t.el.type === 'text' ? ` (${t.el.id})` : ''} — move the text, or lead the line another way`);
+    }
+    if (!changed.has(line)) continue;
     for (const el of near(span)) {
       const b = boxOf.get(el);
-      if (!b || tied.has(el.id) || el.type === 'image' || ends.some((p) => within(b, p))) continue;
+      if (!b || tied.has(el.id) || el.type === 'image') continue;
+      // A shape round either end (a frame the line starts or ends in) is crossed on purpose: but not its texts.
+      if (ends.some((p) => within(b, p))) {
+        if (canHoldLabels(el) && el.labels && labelBoxes(el, measure).some((t) => over(shrunk(t, TEXT_SLACK)))) out.push(`line over text: ${nameOf(line)} runs over the text of ${nameOf(el)} — lead the line another way, or move the text to another place of the frame`);
+        continue;
+      }
       if (pts.some((p, i) => i > 0 && crosses(b, pts[i - 1], p))) out.push(`line across a shape: ${nameOf(line)} runs over ${nameOf(el)}`);
     }
-    // An end tied to nothing that lies where a person's line would have been tied: on a shape.
+    // An end tied to nothing that lies where a person's line would have been tied: on a shape, or on a line.
     const drawn = endPoints(line);
     (['start', 'end'] as const).forEach((end, i) => {
       if (end === 'start' ? line.startBinding : line.endBinding) return;
+      const how = `{"op":"reconnect","id":"${line.key ?? line.id}","${end === 'start' ? 'from' : 'to'}":`;
       const at = bindableAt(els, drawn[i], BIND_TOLERANCE);
-      if (!at || tied.has(at.id)) return;
-      out.push(`loose end: ${nameOf(line)} ${end === 'start' ? 'starts' : 'ends'} on ${nameOf(at)} but is not tied to it — {"op":"reconnect","id":"${line.key ?? line.id}","${end === 'start' ? 'from' : 'to'}":"${at.key ?? at.id}"} ties it (a line made with connect is tied from the start)`);
+      if (at && !tied.has(at.id)) {
+        out.push(`loose end: ${nameOf(line)} ${end === 'start' ? 'starts' : 'ends'} on ${nameOf(at)} but is not tied to it — ${how}"${at.key ?? at.id}"} ties it (a line made with connect is tied from the start)`);
+        return;
+      }
+      const on = at ? null : lineTargetAt(els, drawn[i], BIND_TOLERANCE / 2, line.id);
+      if (on && !tied.has(on.id)) hints.push(`loose end on a line: ${nameOf(line)} ${end === 'start' ? 'starts' : 'ends'} on ${nameOf(on)} but is not tied to it — ${how}"${on.key ?? on.id}"} ties it, so it follows when either moves`);
     });
+  }
+  // Texts on each other.
+  const byLeft = [...texts].sort((p, q) => p.box.x - q.box.x);
+  for (let i = 0; i < byLeft.length; i++) {
+    for (let j = i + 1; j < byLeft.length && byLeft[j].box.x < byLeft[i].box.x + byLeft[i].box.width; j++) {
+      const [a, b] = texts.indexOf(byLeft[i]) < texts.indexOf(byLeft[j]) ? [byLeft[i], byLeft[j]] : [byLeft[j], byLeft[i]];
+      if (a.el === b.el || (!changed.has(a.el) && !changed.has(b.el))) continue;
+      if (a.box.width > 0 && b.box.width > 0 && overlaps(a.box, b.box)) out.push(`text over text: ${quote(a.words)} and ${quote(b.words)} (${a.el.id}, ${b.el.id}) — move one of them`);
+    }
+  }
+  // A text too small to read; a text hard to read against what is under it.
+  for (const el of els) {
+    if (!changed.has(el)) continue;
+    let size: number | null = null, ink: string | null = null, ground: string | null = null, words = '';
+    if (el.type === 'text' || el.type === 'note') {
+      [size, ink, words] = [el.fontSize, el.strokeColor, el.text];
+      if (el.type === 'note') ground = groundOf(el, paper);
+      else {
+        // The smallest filled shape that holds it; else the paper.
+        const b = outerBounds(el);
+        const under = [...near(b)].filter((o) => { const bo = boxOf.get(o); return !!bo && o.type !== 'image' && o.backgroundColor !== 'transparent' && holds(bo, b); })
+          .sort((p, q) => { const bp = boxOf.get(p), bq = boxOf.get(q); return (bp ? bp.width * bp.height : 0) - (bq ? bq.width * bq.height : 0); })[0];
+        ground = under ? groundOf(under, paper) : paper;
+      }
+    } else if (canHoldLabels(el) && el.labels && el.type !== 'image') {
+      const side = Object.keys(el.labels).some((k) => k !== 'center');
+      size = (el.labelSize ?? DEFAULT_LABEL_SIZE) * (side ? 0.7 : 1);
+      [ink, ground, words] = [labelColor(el), groundOf(el, paper), Object.values(el.labels).find((v) => !!v) ?? ''];
+    } else if (isLinear(el) && el.label) {
+      [size, ink, ground, words] = [el.labelSize ?? DEFAULT_LINE_LABEL_SIZE, labelColor(el), paper, el.label];
+    } else if (el.type === 'table') {
+      size = el.labelSize ?? 16;
+    }
+    if (size !== null && size < SMALL_TEXT - 1e-9) out.push(`text too small: ${nameOf(el)} (${Math.round(size * 10) / 10} px) — 12 px or more reads well (${el.type === 'text' || el.type === 'note' ? 'fontSize' : 'labelSize'})`);
+    const ratio = ink !== null && ground !== null && words.trim() ? contrast(ink, ground) : null;
+    if (ratio !== null && ratio < LOW_CONTRAST) hints.push(`hard to read: ${quote(words)} of ${el.id} is ${ink} on ${ground} (contrast ${Math.round(ratio * 10) / 10}) — a darker text or a lighter ground reads better`);
+  }
+  // Lines that cross (the pairs with a line made or changed).
+  for (const [a, b] of crossingPairs(lines)) {
+    if (changed.has(a) || changed.has(b)) hints.push(`lines cross: ${nameOf(a)} and ${nameOf(b)}`);
+  }
+  // A side with more ends than it has room for.
+  const sides = new Map<string, { shape: BindableElement; side: Side; n: number; fresh: boolean }>();
+  const byId = new Map(solid.map((el) => [el.id, el]));
+  for (const line of lines) {
+    for (const b of [line.startBinding, line.endBinding]) {
+      const shape = b ? byId.get(b.elementId) : undefined;
+      const side = !b || !shape ? undefined : b.port !== undefined && canHoldPorts(shape) ? portPlace(shape.ports, b.port)?.side : b.side;
+      if (!b || !shape || !side || b.port !== undefined || b.at !== undefined) continue;
+      const k = `${shape.id}\n${side}`;
+      const had = sides.get(k) ?? { shape, side, n: 0, fresh: false };
+      sides.set(k, { ...had, n: had.n + 1, fresh: had.fresh || changed.has(line) });
+    }
+  }
+  for (const { shape, side, n, fresh } of sides.values()) {
+    const length = side === 'top' || side === 'bottom' ? shape.width : shape.height;
+    if (fresh && n >= 2 && length / (n + 1) < CROWDED) hints.push(`crowded side: ${n} lines on the ${side} of ${nameOf(shape)} — make it bigger, or lead some to another side`);
+  }
+  // The whole drawing, said when something was made or changed.
+  if (changed.size) hints.push(...sceneHints(els, solid, boxOf, (el) => heldBy(el).length > 0));
+  return { warnings: out, hints };
+}
+
+/** What may be better of the drawing as a whole: very wide or tall, a thing far from all others, everything to one side. */
+function sceneHints(els: readonly DrawElement[], solid: readonly BindableElement[], boxOf: ReadonlyMap<BindableElement, Box>, isFrame: (el: BindableElement) => boolean): string[] {
+  const things = els.filter((el) => !isLinear(el) && el.type !== 'freedraw' && el.type !== 'highlight' && el.type !== 'effect' && el.type !== 'blur');
+  if (things.length < 2) return [];
+  const boxes = things.map((el) => ({ el, b: isBindable(el) ? boxOf.get(el) ?? outerBounds(el) : outerBounds(el) }));
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const { b } of boxes) { x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y); x1 = Math.max(x1, b.x + b.width); y1 = Math.max(y1, b.y + b.height); }
+  const width = x1 - x0, height = y1 - y0;
+  const out: string[] = [];
+  if (solid.length >= MANY && width > 0 && height > 0) {
+    const size = `${Math.round(width)}×${Math.round(height)} px`;
+    if (width / height > LONG) out.push(`very wide: the drawing is ${size} — a layout top to bottom (TB), or its boxes in two rows, fits a page better`);
+    else if (height / width > LONG) out.push(`very tall: the drawing is ${size} — a layout left to right (LR), or its boxes in two columns, fits a page better`);
+  }
+  // How far each thing is from its nearest neighbour (0: they touch, or one holds the other). Not looked for in a
+  // drawing of very many things: each is measured against every other.
+  const gap = (a: Box, b: Box): number => Math.hypot(Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width)), Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height)));
+  if (boxes.length >= 3 && boxes.length <= 400) {
+    const nearest = boxes.map((p) => Math.min(...boxes.filter((q) => q !== p).map((q) => gap(p.b, q.b))));
+    const sorted = [...nearest].sort((p, q) => p - q), usual = sorted[Math.floor(sorted.length / 2)];
+    boxes.forEach((p, i) => {
+      if (nearest[i] >= FAR && nearest[i] >= FAR_TIMES * usual) out.push(`far apart: ${nameOf(p.el)} stands ${Math.round(nearest[i])} px from everything else — is its place meant?`);
+    });
+  }
+  // The middle of the boxes that are not frames, against the middle of the drawing.
+  const plain = solid.filter((el) => !isFrame(el));
+  if (plain.length >= MANY && width > 0 && height > 0) {
+    const mids = plain.map((el) => { const b = boxOf.get(el) ?? outerBounds(el); return [b.x + b.width / 2, b.y + b.height / 2]; });
+    const mx = mids.reduce((t, m) => t + m[0], 0) / mids.length, my = mids.reduce((t, m) => t + m[1], 0) / mids.length;
+    const dx = (mx - (x0 + x1) / 2) / width, dy = (my - (y0 + y1) / 2) / height;
+    if (Math.abs(dx) > ONE_SIDED) out.push(`one-sided: most of the drawing is in its ${dx < 0 ? 'left' : 'right'} part — spread it out, or bring the far things nearer`);
+    else if (Math.abs(dy) > ONE_SIDED) out.push(`one-sided: most of the drawing is in its ${dy < 0 ? 'upper' : 'lower'} part — spread it out, or bring the far things nearer`);
   }
   return out;
 }
 
+/** The warnings alone (see notesFor). */
+export function warningsFor(els: readonly DrawElement[], changed: ReadonlySet<DrawElement>, measure: MeasureFn): string[] {
+  return notesFor(els, changed, measure).warnings;
+}
+
 /**
- * The warnings of a whole drawing, as if every element had just been made: what apply_ops would say of it all at
- * once (its own answers speak only of what that call made or changed). For counting a finished drawing.
+ * The warnings and hints of a whole drawing, as if every element had just been made: what apply_ops would say of
+ * it all at once (its own answers speak only of what that call made or changed). For counting a finished drawing.
  */
+export function sceneNotes(els: readonly DrawElement[], measure: MeasureFn, paper = '#ffffff'): Notes {
+  return notesFor(els, new Set(els), measure, paper);
+}
 export function sceneWarnings(els: readonly DrawElement[], measure: MeasureFn): string[] {
-  return warningsFor(els, new Set(els), measure);
+  return sceneNotes(els, measure).warnings;
 }

@@ -39,6 +39,17 @@
   "overlap": 0,
   "label": 0,
   "lineAcross": 0,
+  "looseEnd": 0,
+  "pins": 0,
+  "text": 0,
+  "total": 0
+ },
+ "hints": {
+  "cross": 0,
+  "contrast": 0,
+  "shape": 0,
+  "crowded": 0,
+  "looseOnLine": 0,
   "total": 0
  },
  "crossings": 0,
@@ -59,5 +70,6 @@
  },
  "keyShare": 1,
  "edit": null,
- "pass": true
+ "pass": true,
+ "passBefore": true
 }

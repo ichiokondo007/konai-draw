@@ -131,6 +131,11 @@ test('two elbows between the same two boxes share the facing sides', () => {
   assert.ok(near(p1[0][0], 104) && near(p1[p1.length - 1][0], 296));
   // One elbow alone leaves the middle, as before.
   assert.deepEqual(abs(updateBoundArrows([a, b, l1])[2]), [[104, 50], [296, 50]]);
+  // Elbows fanning out of one side to different boxes still share their first stretch (a tree).
+  const c = shape('rectangle', 'c', 300, 200, 100, 100);
+  const l3 = line('l3', [[0, 0], [1, 1]], { route: 'elbow', startBinding: { elementId: 'a' }, endBinding: { elementId: 'c' } });
+  const fan = updateBoundArrows([a, b, c, l1, l3]);
+  assert.deepEqual([abs(fan[3])[0], abs(fan[4])[0]], [[104, 50], [104, 50]]);
 });
 
 test('a place on an outline: the side and the share of it nearest a point, the middle taking what is near it', () => {
