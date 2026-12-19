@@ -1,19 +1,19 @@
 {
  "meta": {
   "name": "golden",
-  "date": "2026-12-18T17:05:07.172Z",
+  "date": "2026-12-19T01:53:38.790Z",
   "kind": "golden",
   "model": null,
   "cli": null,
-  "commit": "425c7c4",
-  "server": "4d5bd2f14145",
+  "commit": "ac62dab",
+  "server": "71e9b81a295c",
   "runs": 1,
   "budgetUsd": null,
   "timeoutSeconds": null
  },
  "summary": {
-  "cases": 16,
-  "passed": 14,
+  "cases": 17,
+  "passed": 15,
   "warnings": 0,
   "crossings": 0,
   "applyOps": null,
@@ -21,7 +21,10 @@
   "costUsd": null,
   "seconds": null,
   "sessions": 0,
-  "unfinished": 0
+  "unfinished": 0,
+  "passedBefore": 15,
+  "hints": 12,
+  "looseLines": 0
  },
  "cases": [
   {
@@ -63,13 +66,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
        "total": 0
       },
+      "hints": {
+       "cross": 1,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 1
+      },
       "crossings": 1,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 14,
@@ -86,7 +106,8 @@
       },
       "keyShare": 1,
       "edit": null,
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -133,13 +154,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
        "total": 0
       },
       "crossings": 0,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 15,
@@ -155,7 +193,8 @@
       },
       "keyShare": 1,
       "edit": null,
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -202,13 +241,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
        "total": 0
       },
       "crossings": 0,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 17,
@@ -225,7 +281,8 @@
       },
       "keyShare": 1,
       "edit": null,
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -272,13 +329,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
        "total": 0
       },
       "crossings": 0,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 14,
@@ -294,7 +368,8 @@
       },
       "keyShare": 1,
       "edit": null,
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -341,13 +416,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
        "total": 0
       },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 1,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 1
+      },
       "crossings": 0,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 15,
@@ -365,7 +457,8 @@
       },
       "keyShare": 1,
       "edit": null,
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -412,13 +505,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
        "total": 0
       },
       "crossings": 0,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 17,
@@ -437,7 +547,8 @@
       },
       "keyShare": 1,
       "edit": null,
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -484,13 +595,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
        "total": 0
       },
       "crossings": 0,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 12,
@@ -508,7 +636,8 @@
       },
       "keyShare": 1,
       "edit": null,
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -555,14 +684,31 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
        "total": 0
       },
       "crossings": 0,
-      "looseLines": 10,
+      "rails": 4,
+      "looseLines": 0,
       "elements": {
        "total": 14,
        "byType": {
@@ -577,7 +723,8 @@
       },
       "keyShare": 0,
       "edit": null,
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -624,13 +771,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
        "total": 0
       },
       "crossings": 0,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 7,
@@ -645,7 +809,8 @@
       },
       "keyShare": 1,
       "edit": null,
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -692,29 +857,46 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 8,
+       "total": 8,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
        "total": 0
       },
       "crossings": 0,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
-       "total": 27,
+       "total": 13,
        "byType": {
         "rectangle": 5,
-        "text": 14,
         "line": 8
        }
       },
       "size": {
-       "width": 1120,
-       "height": 420
+       "width": 960,
+       "height": 450
       },
-      "keyShare": 0.19,
+      "keyShare": 0.38,
       "edit": null,
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -761,13 +943,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 1,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
        "total": 1
       },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
       "crossings": 0,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 21,
@@ -786,7 +985,8 @@
       },
       "keyShare": 1,
       "edit": null,
-      "pass": false
+      "pass": false,
+      "passBefore": false
      },
      "steps": null,
      "rendered": true
@@ -833,13 +1033,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
        "total": 0
       },
+      "hints": {
+       "cross": 3,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 3
+      },
       "crossings": 3,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 19,
@@ -864,7 +1081,8 @@
        "targetChanged": null,
        "othersUnchanged": null
       },
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -911,13 +1129,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
        "total": 0
       },
       "crossings": 0,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 8,
@@ -947,7 +1182,8 @@
         "missing": []
        }
       },
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -994,13 +1230,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 9,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
        "total": 9
       },
+      "hints": {
+       "cross": 4,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 4
+      },
       "crossings": 4,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 59,
@@ -1015,7 +1268,8 @@
       },
       "keyShare": 1,
       "edit": null,
-      "pass": false
+      "pass": false,
+      "passBefore": false
      },
      "steps": null,
      "rendered": true
@@ -1062,13 +1316,30 @@
        "total": 0,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
        "total": 0
       },
       "crossings": 0,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 10,
@@ -1087,7 +1358,8 @@
       },
       "keyShare": 0.8,
       "edit": null,
-      "pass": true
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true
@@ -1134,13 +1406,30 @@
        "total": 4,
        "missing": []
       },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
       "warnings": {
        "overlap": 0,
        "label": 0,
        "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
        "total": 0
       },
       "crossings": 0,
+      "rails": 0,
       "looseLines": 0,
       "elements": {
        "total": 11,
@@ -1156,7 +1445,94 @@
       },
       "keyShare": 0.64,
       "edit": null,
-      "pass": true
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": null,
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "wiring-bus",
+   "title": "共通の線（バス線）のある配線図",
+   "kind": "配線図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 9,
+       "total": 9,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 3,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 3
+      },
+      "crossings": 3,
+      "rails": 2,
+      "looseLines": 0,
+      "elements": {
+       "total": 17,
+       "byType": {
+        "rectangle": 4,
+        "line": 13
+       }
+      },
+      "size": {
+       "width": 780,
+       "height": 824
+      },
+      "keyShare": 0.35,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
      },
      "steps": null,
      "rendered": true

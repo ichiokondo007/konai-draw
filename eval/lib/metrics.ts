@@ -298,7 +298,9 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
       if (t.box !== undefined) pinsAt.push({ node: t.node, box: t.box, pin: t.pin ?? '' });
     }
   }
-  const pinNodes = (box: string, pin: string): Set<string> => new Set(pinsAt.filter((t) => t.box === box && (pin === '*' || pin.split('|').some((w) => t.pin.includes(norm(w))))).map((t) => t.node));
+  // A pin is named by one of its wordings: the very word, or (a wording of two letters or more) a text that has it in it (GND2, GPIO4/SDA).
+  const isPin = (said: string, wording: string): boolean => { const w = norm(wording); return said === w || (w.length >= 2 && said.includes(w)); };
+  const pinNodes = (box: string, pin: string): Set<string> => new Set(pinsAt.filter((t) => t.box === box && (pin === '*' || pin.split('|').some((w) => isPin(t.pin, w)))).map((t) => t.node));
   const wired = (from: ReadonlySet<string>, to: ReadonlySet<string>): boolean => {
     const seen = new Set(from);
     let front = [...from];

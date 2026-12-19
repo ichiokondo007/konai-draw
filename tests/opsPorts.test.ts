@@ -249,3 +249,14 @@ test('a shape moved into the way of a line that stays as it was is said too', ()
   const r = ok(applyOps(base.elements, [{ op: 'update', id: 'c', set: { y: 0 } }], ctx()));
   assert.equal(r.warnings.filter((w) => w.startsWith('line across a shape:')).length, 1, r.warnings.join('\n'));
 });
+
+test('the caller\'s next style gives a new element its style fields only (the editor\'s carries a next label size too)', () => {
+  const style = { ...DEFAULT_STYLE, labelSize: 40, fontFamily: 'yomogi', strokeColor: '#e03131' };
+  const r = ok(applyOps([], [
+    { op: 'create', ref: 't', element: { type: 'text', x: 0, y: 0, text: 'title' } },
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 100 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 400, y: 100 } },
+    { op: 'connect', from: 'a', to: 'b', label: 'calls' },
+  ], { ...ctx(), style }));
+  assert.ok(r.elements.every((el) => el.strokeColor === '#e03131' && !('labelSize' in el)));
+});

@@ -130,7 +130,6 @@
         "GND"
       ]
     ],
-    "tied": true,
-    "minRails": 2
+    "tied": true
   }
 }

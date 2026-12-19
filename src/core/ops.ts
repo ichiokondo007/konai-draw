@@ -111,6 +111,17 @@ function color(v: unknown, name: string): string {
   return c;
 }
 
+/**
+ * The caller's next style, its style fields only: the editor's next style also carries the next text's and
+ * label's sizes and the like, which are no fields of every element (a text made with one would not read back).
+ */
+function nextStyle(style: ElementStyle): ElementStyle {
+  return {
+    strokeColor: style.strokeColor, backgroundColor: style.backgroundColor, fillStyle: style.fillStyle, strokeWidth: style.strokeWidth,
+    strokeStyle: style.strokeStyle, roughness: style.roughness, rounded: style.rounded, opacity: style.opacity,
+  };
+}
+
 /** What an LLM writes for a dashed or dotted line when it does not know `strokeStyle`: taken as it is meant. */
 const isDashWord = (k: string): boolean => k === 'dashed' || k === 'dotted' || k === 'dash';
 function dashOf(k: string, v: unknown): StrokeStyle {
@@ -283,7 +294,7 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
   const type = raw.type;
   // A preset fills what has a background: shapes, and effects with closed marks.
   const filled = isShapeKind(type) || isBoxShape(type) || type === 'table' || (type === 'effect' && isEffectKind(raw.kind) && FILLABLE_EFFECTS.has(raw.kind));
-  const style = { ...ctx.style, ...styleFrom(raw.style, filled) };
+  const style = { ...nextStyle(ctx.style), ...styleFrom(raw.style, filled) };
   const rng = ctx.rng;
   const ports = raw.ports === undefined ? null : portsFrom(raw.ports);
   if (ports && !(isBoxShape(type) || type === 'rectangle' || type === 'diamond' || type === 'ellipse' || type === 'image')) throw new OpError(`ports: a ${String(type)} ${NO_PORTS}`);
@@ -832,7 +843,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const endBinding = isLinear(to) ? lineBinding(to.id, op.toSide, op.toAt, toEnd.port, 'to')
             : toEnd.port === undefined ? binding(to.id, op.toSide, op.toAt, 'to') : portBinding(to, toEnd.port, op.toSide, op.toAt, 'to', startAt ?? a);
           const line: LinearElement = {
-            ...createElement(kind, a[0], a[1], { ...ctx.style, ...styleFrom(op.style, false) }, ctx.rng),
+            ...createElement(kind, a[0], a[1], { ...nextStyle(ctx.style), ...styleFrom(op.style, false) }, ctx.rng),
             points: [[0, 0], [b[0] - a[0], b[1] - a[1]]],
             startBinding, endBinding,
           };

@@ -90,13 +90,13 @@
     "pinLinks": [
       [
         "power",
-        "+|プラス|5V",
+        "+|プラス|plus|正|5V|VCC|VOUT",
         "mcu",
         "VIN"
       ],
       [
         "power",
-        "−|-|ー|GND|マイナス",
+        "−|-|ー|GND|マイナス|minus|負",
         "mcu",
         "GND"
       ],
@@ -128,11 +128,11 @@
         "res",
         "*",
         "led",
-        "+|プラス|アノード|A"
+        "+|プラス|plus|正|アノード|anode"
       ],
       [
         "led",
-        "−|-|ー|GND|マイナス|カソード|K",
+        "−|-|ー|GND|マイナス|minus|負|カソード|cathode",
         "mcu",
         "GND"
       ]
