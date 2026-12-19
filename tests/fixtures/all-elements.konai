@@ -27,6 +27,23 @@
       },
       "labelSize": 20,
       "labelFont": "konai-font",
+      "ports": [
+        {
+          "id": "VIN",
+          "side": "left"
+        },
+        {
+          "id": "GND#2",
+          "name": "GND",
+          "side": "left",
+          "at": 0.8
+        },
+        {
+          "id": "tp",
+          "name": "",
+          "side": "bottom"
+        }
+      ],
       "groupIds": [
         "group-inner",
         "group-outer"

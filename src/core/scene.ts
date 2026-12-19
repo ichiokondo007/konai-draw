@@ -21,6 +21,7 @@ import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import { isEffectKind } from './effects.ts';
 import { isBoxShape } from './shapes.ts';
 import { readTable } from './table.ts';
+import { isPortId, readPorts } from './ports.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, FlowDirection, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
 
 export const FILE_TYPE = 'konai-draw';
@@ -83,9 +84,11 @@ function isPointLike(p: unknown): p is readonly [number, number, ...unknown[]] {
  */
 function cleanBinding(v: unknown): Binding | null {
   if (!isRecord(v) || typeof v.elementId !== 'string') return null;
+  // On a connection point of its shape: nothing else says where (whether the port exists is checked with the shape).
+  if (isPortId(v.port)) return { elementId: v.elementId, port: v.port };
+  const at = typeof v.at === 'number' && Number.isFinite(v.at) && v.at >= 0 && v.at <= 1 ? v.at : undefined;
   const side = SIDES.find((s) => s === v.side);
   if (!side) return { elementId: v.elementId };
-  const at = typeof v.at === 'number' && Number.isFinite(v.at) && v.at >= 0 && v.at <= 1 ? v.at : undefined;
   return at === undefined ? { elementId: v.elementId, side } : { elementId: v.elementId, side, at };
 }
 
@@ -248,11 +251,11 @@ function cleanElementBody(raw: unknown): DrawElement | null {
   }
   if (type === 'image') {
     if (typeof raw.fileId !== 'string' || raw.fileId === '' || !(el.width > 0) || !(el.height > 0)) return null;
-    return { ...el, type, fileId: raw.fileId, ...fillsField(raw), ...readLabelFields(raw) };
+    return { ...el, type, fileId: raw.fileId, ...fillsField(raw), ...readLabelFields(raw), ...readPorts(raw) };
   }
   // A rectangle, diamond or ellipse. Fills on any other type are dropped. A rectangle may be drawn as another
   // shape (one of shapes.ts's); an unknown one, or one on an ellipse or diamond, is dropped: a plain shape.
-  return { ...el, type, ...fillsField(raw), ...readLabelFields(raw), ...(type === 'rectangle' && isBoxShape(raw.shape) ? { shape: raw.shape } : {}) };
+  return { ...el, type, ...fillsField(raw), ...readLabelFields(raw), ...(type === 'rectangle' && isBoxShape(raw.shape) ? { shape: raw.shape } : {}), ...readPorts(raw) };
 }
 
 export function parse(text: string): ParseResult {

@@ -15,7 +15,7 @@ import { createBrace } from '../../src/core/brace.ts';
 import { createEffect } from '../../src/core/effects.ts';
 import { createTable, updateCells } from '../../src/core/table.ts';
 import { createHighlight } from '../../src/core/highlight.ts';
-import type { AppState, BoxShape, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import type { AppState, BoxShape, Port, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -30,7 +30,7 @@ export const SAMPLE_FILES: Files = { [FILE_ID]: { mimeType: 'image/png', dataURL
  * Every field of an element type, optional ones included, except `groupIds` and `key`: most elements are in no
  * group, have no key and are no special shape, and a file leaves the fields out then. They are filled on some elements (see the entries).
  */
-type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape }, 'groupIds' | 'key' | 'shape'>;
+type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape' | 'ports'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape; ports?: Port[] }, 'groupIds' | 'key' | 'shape' | 'ports'>;
 
 /**
  * One element of each kind with every field filled, optional ones included. Each entry is typed as
@@ -99,6 +99,8 @@ export function fullElements(): FullElements {
       ...createElement('rectangle', 10, 20, { strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'hachure', strokeWidth: 1, strokeStyle: 'solid', roughness: 0, rounded: false, opacity: 100 }, noRandom),
       id: 'rect-1', seed: 101, width: 120, height: 80, fills: [],
       ...SHAPE_LABELS,
+      // Connection points: one sharing its side out, one with a place and a name of its own, one with no name shown.
+      ports: [{ id: 'VIN', side: 'left' }, { id: 'GND#2', name: 'GND', side: 'left', at: 0.8 }, { id: 'tp', name: '', side: 'bottom' }],
       // In a group inside another (rectangle and diamond), and in the outer one (ellipse).
       groupIds: ['group-inner', 'group-outer'],
       // A lasting name (after the groups, as a file has it).

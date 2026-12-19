@@ -3,7 +3,8 @@
 import { bounds } from './elements.ts';
 import { distToPolyline } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
-import { routePoints, wayOf } from './route.ts';
+import { canHoldPorts, portPlace } from './ports.ts';
+import { SIDES, facingSides, routePoints, wayOf } from './route.ts';
 import { boxShapeOf, shapeOutline } from './shapes.ts';
 import type { RouteEnd } from './route.ts';
 import type { BlockArrowElement, Binding, Box, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, TableElement, ShapeElement, Side } from './types.ts';
@@ -221,34 +222,168 @@ export function turnedSide(side: Side, angle: number): Side {
   return order[(order.indexOf(side) + quarters) % 4];
 }
 
-/** Where along a side each end sits that names the side but no place: per line, its start's and end's share. */
-type Places = Map<string, { start?: number; end?: number }>;
+/**
+ * Where a binding puts its end when it names a place on its shape: its port's side and share of it, or its own
+ * side with its `at` (else `share`, else the middle). Null when it names none (the end goes where the line meets
+ * the outline). An end on a port touches the outline; any other stands `gap` off it.
+ */
+function placeOf(target: BindableElement, b: Binding, share: number | undefined): { side: Side; at: number; port: boolean } | null {
+  if (b.port !== undefined && canHoldPorts(target)) {
+    const p = portPlace(target.ports, b.port);
+    if (p) return { ...p, port: true };
+  }
+  return b.side ? { side: b.side, at: b.at ?? share ?? 0.5, port: false } : null;
+}
+
+/** Where the port `id` of the shape is drawn: on its outline (`gap` out), turned with the shape; null when it has no such port. */
+export function portPoint(target: BindableElement, id: string, gap: number): Point | null {
+  const p = canHoldPorts(target) ? portPlace(target.ports, id) : null;
+  return p ? sidePoint(target, p.side, p.at, gap) : null;
+}
 
 /**
- * Ends connected to the same side of the same shape with no place given share the side out evenly
- * ((i + 1) / (n + 1)), in the order of where their lines go (left to right along a top or bottom side, top
- * to bottom along a left or right one).
+ * The side of the shape and the share of the way along it that is nearest `point`, when the point is within
+ * `tolerance` of the outline there; null when it is further (deep inside, or away). A place within `tolerance`
+ * of a side's middle is the middle. For an end let go near an outline, which then keeps that place.
+ */
+export function placeOnOutline(target: BindableElement, point: Point, tolerance: number): { side: Side; at: number } | null {
+  const [x, y] = unturn(target, point);
+  const b = bounds(target);
+  let best: { side: Side; at: number } | null = null, bestDist = Infinity;
+  for (const side of SIDES) {
+    const upright = side === 'top' || side === 'bottom';
+    const length = upright ? b.width : b.height;
+    if (!(length > 0)) continue;
+    let at = Math.min(1, Math.max(0, upright ? (x - b.x) / length : (y - b.y) / length));
+    if (Math.abs(at - 0.5) * length <= tolerance) at = 0.5;
+    at = Math.round(at * 1000) / 1000;
+    const p = sidePoint(target, side, at, 0);
+    const d = Math.hypot(p[0] - point[0], p[1] - point[1]);
+    if (d < bestDist) { best = { side, at }; bestDist = d; }
+  }
+  return best && bestDist <= tolerance + 1e-9 ? best : null;
+}
+
+/**
+ * Where a line leaves the shape: the point of its outline on the way from `from` (inside it) to `toward`
+ * (outside it), `gap` further on. Null when `from` is not inside or `toward` is not outside.
+ */
+function exitPoint(target: BindableElement, from: Point, toward: Point, gap: number): Point | null {
+  const c = centerOf(target);
+  const f = unturn(target, from), t = unturn(target, toward);
+  const inside = (p: Point): boolean => gauge(target, p[0] - c[0], p[1] - c[1]) <= 1;
+  const length = Math.hypot(t[0] - f[0], t[1] - f[1]);
+  if (!(length > 0) || !inside(f) || inside(t)) return null;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 48; i++) {
+    const mid = (lo + hi) / 2;
+    if (inside([f[0] + (t[0] - f[0]) * mid, f[1] + (t[1] - f[1]) * mid])) lo = mid; else hi = mid;
+  }
+  const s = lo + gap / length;
+  const p: Point = [f[0] + (t[0] - f[0]) * s, f[1] + (t[1] - f[1]) * s];
+  const angle = normalizeAngle(target.angle);
+  return angle ? rotatePoint(p, c, angle) : p;
+}
+
+/**
+ * What the lines' ends share out among them, per line: the share of its side each end without a place of its
+ * own takes (`start`, `end`), the side an elbow or curve that names none is given when it shares one
+ * (`startSide`, `endSide`), and how far a straight line stands aside from the middle when several join the same
+ * two shapes (`shift`).
+ */
+type Shared = { start?: number; end?: number; startSide?: Side; endSide?: Side; shift?: Point };
+type Places = Map<string, Shared>;
+
+/** Lines side by side between the same two shapes stand this far apart. */
+const PAIR_GAP = 12;
+
+/**
+ * The shares of a side for `count` ends that have no place of their own, in their order, clear of the `fixed`
+ * places on it (ports with a line, ends with an `at`): evenly ((i + 1) / (n + 1)) when nothing is fixed; else
+ * each stretch between fixed places (and the side's ends) shares out evenly the ends whose even share falls in it.
+ */
+function spread(count: number, fixed: readonly number[]): number[] {
+  const even = Array.from({ length: count }, (_, i) => (i + 1) / (count + 1));
+  if (!fixed.length) return even;
+  const cuts = [...new Set([0, ...fixed, 1])].sort((p, q) => p - q);
+  const stretch = even.map((s) => {
+    let k = 0;
+    while (k < cuts.length - 2 && cuts[k + 1] <= s) k++;
+    return k;
+  });
+  const size = new Map<number, number>(), nth = new Map<number, number>();
+  for (const k of stretch) size.set(k, (size.get(k) ?? 0) + 1);
+  return stretch.map((k) => {
+    const j = nth.get(k) ?? 0;
+    nth.set(k, j + 1);
+    return cuts[k] + ((j + 1) / ((size.get(k) ?? 1) + 1)) * (cuts[k + 1] - cuts[k]);
+  });
+}
+
+/**
+ * Ends connected to the same side of the same shape with no place given share the side out, in the order of
+ * where their lines go (left to right along a top or bottom side, top to bottom along a left or right one),
+ * keeping clear of the places that are given (see spread). An elbow or curve between two unturned shapes that
+ * names no side takes part on the side it would leave by, when it is not alone there. Straight two-point lines
+ * that name no side and join the same two shapes stand side by side.
  */
 function sharedPlaces(elements: readonly DrawElement[], targets: ReadonlyMap<string, BindableElement>): Places {
-  const groups = new Map<string, { id: string; end: End; key: number }[]>();
+  const groups = new Map<string, { free: { id: string; end: End; key: number; auto?: Side }[]; fixed: number[] }>();
+  const group = (k: string) => {
+    let g = groups.get(k);
+    if (!g) groups.set(k, g = { free: [], fixed: [] });
+    return g;
+  };
+  const pairs = new Map<string, LinearElement[]>();
   for (const el of elements) {
     if (!isLinear(el)) continue;
     const pts = screenPoints(el);
+    const from = el.startBinding ? targets.get(el.startBinding.elementId) : undefined, to = el.endBinding ? targets.get(el.endBinding.elementId) : undefined;
+    const named = (b: Binding | null | undefined): boolean => !!b && (b.side !== undefined || b.port !== undefined);
+    const bare = !!from && !!to && from !== to && !named(el.startBinding) && !named(el.endBinding);
+    // The sides a route that names none leaves and enters by (unturned shapes only: a turned one's sides are its own).
+    const auto = bare && el.route !== 'straight' && !normalizeAngle(from.angle) && !normalizeAngle(to.angle) ? facingSides(outerBounds(from), outerBounds(to)) : null;
+    if (bare && el.route === 'straight' && el.points.length === 2) {
+      const k = from.id < to.id ? `${from.id}\n${to.id}` : `${to.id}\n${from.id}`;
+      pairs.set(k, [...(pairs.get(k) ?? []), el]);
+    }
     for (const end of ENDS) {
       const b = end === 'start' ? el.startBinding : el.endBinding;
-      if (!b?.side || b.at !== undefined || !targets.has(b.elementId)) continue;
-      const other = end === 'start' ? el.endBinding : el.startBinding;
-      const otherTarget = other ? targets.get(other.elementId) : undefined;
-      const toward = otherTarget ? centerOf(otherTarget) : end === 'start' ? pts[pts.length - 1] : pts[0];
-      const key = b.side === 'top' || b.side === 'bottom' ? toward[0] : toward[1];
-      const k = `${b.elementId}\n${b.side}`;
-      groups.set(k, [...(groups.get(k) ?? []), { id: el.id, end, key }]);
+      const target = b ? targets.get(b.elementId) : undefined;
+      if (!b || !target) continue;
+      const place = b.port !== undefined || b.at !== undefined ? placeOf(target, b, undefined) : null;
+      if (place) { group(`${b.elementId}\n${place.side}`).fixed.push(place.at); continue; }
+      const side = b.side ?? (auto ? auto[end === 'start' ? 0 : 1] : undefined);
+      if (!side) continue;
+      const other = end === 'start' ? to : from;
+      const toward = other ? centerOf(other) : end === 'start' ? pts[pts.length - 1] : pts[0];
+      const key = side === 'top' || side === 'bottom' ? toward[0] : toward[1];
+      group(`${b.elementId}\n${side}`).free.push({ id: el.id, end, key, ...(b.side ? {} : { auto: side }) });
     }
   }
   const places: Places = new Map();
-  for (const list of groups.values()) {
+  for (const { free, fixed } of groups.values()) {
+    // A line that names no side and is alone on the one it would take stays as it was: out of the middle.
+    const list = free.length + fixed.length < 2 ? free.filter((p) => !p.auto) : free;
+    if (!list.length) continue;
     list.sort((p, q) => p.key - q.key || (p.id < q.id ? -1 : p.id > q.id ? 1 : 0));
-    list.forEach((p, i) => places.set(p.id, { ...places.get(p.id), [p.end]: (i + 1) / (list.length + 1) }));
+    const shares = spread(list.length, fixed);
+    list.forEach((p, i) => places.set(p.id, { ...places.get(p.id), [p.end]: shares[i], ...(p.auto ? { [p.end === 'start' ? 'startSide' : 'endSide']: p.auto } : {}) }));
+  }
+  for (const [k, lines] of pairs) {
+    if (lines.length < 2) continue;
+    const [lo, hi] = k.split('\n').map((id) => targets.get(id));
+    if (!lo || !hi) continue;
+    const [a, b] = [centerOf(lo), centerOf(hi)];
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (!(length > 0)) continue;
+    const across: Point = [-(b[1] - a[1]) / length, (b[0] - a[0]) / length];
+    const room = Math.min(lo.width, lo.height, hi.width, hi.height);
+    const gap = Math.min(PAIR_GAP, (0.7 * room) / (lines.length - 1));
+    lines.forEach((l, i) => {
+      const d = (i - (lines.length - 1) / 2) * gap;
+      places.set(l.id, { ...places.get(l.id), shift: [across[0] * d, across[1] * d] });
+    });
   }
   return places;
 }
@@ -274,36 +409,56 @@ export function throughPoints(el: LinearElement, pts: readonly Point[]): LinearE
  * An elbow or a curve worked out again from its ends: a bound end from its shape's (turned) box, a free end
  * from where it is drawn. The same object when the route has not changed.
  */
-function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableElement | undefined, end: BindableElement | undefined, gap: number, place: { start?: number; end?: number } = {}): LinearElement {
+function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableElement | undefined, end: BindableElement | undefined, gap: number, place: Shared = {}): LinearElement {
   const before = screenPoints(el);
-  const ends = (target: BindableElement | undefined, point: Point, b: Binding | null | undefined, at: number | undefined): RouteEnd => {
+  const ends = (target: BindableElement | undefined, point: Point, b: Binding | null | undefined, share: number | undefined, auto: Side | undefined): RouteEnd => {
     const box = target ? outerBounds(target) : null;
-    if (!target || !b?.side) return { point, box };
+    if (!target || !b) return { point, box };
+    const at = placeOf(target, b, share);
     // The route leaves the side where it is drawn: a turned shape's side, turned in quarter turns.
-    return { point, box, side: turnedSide(b.side, target.angle), port: sidePoint(target, b.side, b.at ?? at ?? 0.5, gap) };
+    if (at) return { point, box, side: turnedSide(at.side, target.angle), port: sidePoint(target, at.side, at.at, at.port ? 0 : gap) };
+    // It names no side but shares the one it leaves by with other lines (see sharedPlaces).
+    if (auto && share !== undefined) return { point, box, side: auto, port: sidePoint(target, auto, share, gap) };
+    return { point, box };
   };
   // Bound at both ends, it runs the way the shapes stand; with a free end it keeps the way it ran.
   const way = start && end ? null : wayOf(before);
-  const pts = routePoints(route, ends(start, before[0], el.startBinding, place.start), ends(end, before[before.length - 1], el.endBinding, place.end), el.bend, gap, way);
+  const pts = routePoints(route, ends(start, before[0], el.startBinding, place.start, place.startSide), ends(end, before[before.length - 1], el.endBinding, place.end, place.endSide), el.bend, gap, way);
   if (pts.length < 2) return el;
   const same = !normalizeAngle(el.angle) && pts.length === before.length && pts.every((p, i) => !moved(p, before[i]));
   return same ? el : throughPoints(el, pts);
 }
 
 /** One line or arrow with its bound ends put back on their shapes' outlines; an elbow or curve laid out again. */
-function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>, gap: number, place: { start?: number; end?: number } = {}): LinearElement {
+function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>, gap: number, place: Shared = {}): LinearElement {
   const start = el.startBinding ? targets.get(el.startBinding.elementId) : undefined;
   const end = el.endBinding ? targets.get(el.endBinding.elementId) : undefined;
   const n = el.points.length;
   if (el.route !== 'straight' && n >= 2) return relayout(el, el.route, start, end, gap, place);
-  // An end connected to a side sits at its place on it.
-  const startSide = start && el.startBinding?.side ? sidePoint(start, el.startBinding.side, el.startBinding.at ?? place.start ?? 0.5, gap) : null;
-  const endSide = end && el.endBinding?.side ? sidePoint(end, el.endBinding.side, el.endBinding.at ?? place.end ?? 0.5, gap) : null;
+  // An end connected to a side or a port sits at its place on it.
+  const onSide = (target: BindableElement | undefined, b: Binding | null | undefined, share: number | undefined): Point | null => {
+    const at = target && b ? placeOf(target, b, share) : null;
+    return target && at ? sidePoint(target, at.side, at.at, at.port ? 0 : gap) : null;
+  };
+  const startSide = onSide(start, el.startBinding, place.start), endSide = onSide(end, el.endBinding, place.end);
   if ((!start && !end) || n < 2) return el;
   // Bound ends are placed on screen, so a turned line has its angle folded into its points.
   const angle = normalizeAngle(el.angle);
   const before = screenPoints(el);
   const pts = [...before];
+  // One of several lines between the same two shapes: beside the line from middle to middle, not on it.
+  const aside = place.shift && start && end && n === 2 && !startSide && !endSide ? place.shift : null;
+  if (aside && start && end) {
+    const a = centerOf(start), b = centerOf(end);
+    const from: Point = [a[0] + aside[0], a[1] + aside[1]], to: Point = [b[0] + aside[0], b[1] + aside[1]];
+    const p = exitPoint(start, from, to, gap), q = exitPoint(end, to, from, gap);
+    if (p && q) {
+      if (moved(p, before[0])) pts[0] = p;
+      if (moved(q, before[1])) pts[1] = q;
+      if (!angle && pts[0] === before[0] && pts[1] === before[1]) return el;
+      return throughPoints(el, pts);
+    }
+  }
   // A straight two-point line bound at both ends runs centre to centre; otherwise each end aims at its neighbour.
   if (start) {
     const p = startSide ?? edgePoint(start, n === 2 && end ? endSide ?? centerOf(end) : before[1], gap);
@@ -320,7 +475,7 @@ function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>
 /**
  * Every bound end put back on its shape's outline (`gap` outside it). Ends bound to a missing shape, and
  * ends whose aim is inside their own shape, stay where they are; middle points never move. Elbows and curves
- * are worked out again from their ends, bound or not (see route.ts).
+ * are worked out again from their ends, bound or not (see route.ts). An end on a port sits on the port.
  * Elements that do not change are returned as the same objects.
  */
 export function updateBoundArrows(elements: readonly DrawElement[], gap: number = BIND_GAP): DrawElement[] {
@@ -335,12 +490,19 @@ export function updateBoundArrows(elements: readonly DrawElement[], gap: number 
  * so does an end bound to the same shape as the start. Unchanged elements are the same objects.
  */
 export function unbindMissing(elements: readonly DrawElement[]): DrawElement[] {
-  const ids = new Set<string>();
-  for (const el of elements) if (isBindable(el)) ids.add(el.id);
+  const shapes = new Map<string, BindableElement>();
+  for (const el of elements) if (isBindable(el)) shapes.set(el.id, el);
+  /** The binding as it can stand: null when its shape is not there; without a port its shape does not have. */
+  const kept = (b: Binding | null | undefined): Binding | null => {
+    const target = b ? shapes.get(b.elementId) : undefined;
+    if (!b || !target) return null;
+    if (b.port === undefined || (canHoldPorts(target) && portPlace(target.ports, b.port))) return b;
+    return { elementId: b.elementId };
+  };
   return elements.map((el) => {
     if (!isLinear(el)) return el;
-    const start = el.startBinding && ids.has(el.startBinding.elementId) ? el.startBinding : null;
-    const end = el.endBinding && ids.has(el.endBinding.elementId) && el.endBinding.elementId !== start?.elementId ? el.endBinding : null;
+    const start = kept(el.startBinding);
+    const end = el.endBinding && el.endBinding.elementId !== start?.elementId ? kept(el.endBinding) : null;
     if (start === (el.startBinding ?? null) && end === (el.endBinding ?? null)) return el;
     return { ...el, startBinding: start, endBinding: end };
   });
