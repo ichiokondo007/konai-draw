@@ -108,7 +108,7 @@ test('style as one word: solid, dashed or dotted, wherever a style is read; anot
   assert.equal(by(word, 'e').strokeStyle, by(object, 'e').strokeStyle);
   // A later diagram changes an edge's style by the word too.
   assert.equal(by(run(made, [{ op: 'diagram', layout: 'keep', edges: [{ from: 'c', to: 'd', style: 'dotted' }] }]), 'c>d').strokeStyle, 'dotted');
-  for (const bad of ['red', 'bold', '']) assert.match(refused([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, style: bad } }]), /style must be an object such as \{"strokeStyle": "dashed", "strokeColor": "red"\}, or one of the words solid, dashed, dotted/);
+  for (const bad of ['red', 'bold', '']) assert.match(refused([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, style: bad } }]), /style must be an object such as \{"strokeStyle": "dashed", "strokeColor": "red"\}, one of the words solid, dashed, dotted, or a role of the theme/);
   assert.match(refused([], [{ op: 'diagram', nodes: [{ key: 'a' }, { key: 'b' }], edges: [{ from: 'a', to: 'b', style: 'thick' }] }]), /^edges\[0\]: style must be an object such as/);
   assert.match(refused([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, style: 5 } }]), /style must be an object such as/);
 });

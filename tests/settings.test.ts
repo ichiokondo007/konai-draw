@@ -1,0 +1,96 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { RENDER_SIDE, emptySettings, layeredSettings, parseSettingsText, readSettings, settingsText } from '../src/core/settings.ts';
+import { BUILTIN_THEMES, allThemes, readTheme, restyled, roleOf, roleStyle, themeNamed } from '../src/core/theme.ts';
+import { applyOps } from '../src/core/ops.ts';
+import { DEFAULT_STYLE } from '../src/core/elements.ts';
+
+test('settings read from a file: good items kept, bad ones fall back, each id once', () => {
+  const s = readSettings({
+    defaults: { theme: 'spec', direction: 'LR' },
+    themes: [{ id: 'team', name: 'チーム', roles: { box: { strokeColor: 'skyBlue.4', backgroundColor: '#ABCDEF', fillStyle: 'solid', strokeWidth: 99 }, line: { route: 'elbow' }, nope: {} }, font: 'klee-one', roughness: 0 },
+      { id: 'team', name: 'twice' }, { id: 'Bad Id', name: 'x' }, { id: 'noname' }],
+    libraries: [{ id: 'aws', name: ' AWS ', path: '/icons/aws' }, { id: 'aws', path: '/again' }, { id: 'x', path: '' }],
+    fonts: { order: ['klee-one', 'no-such-font', 'klee-one'], hidden: ['yomogi'] },
+    mcp: { renderMaxSide: 99999, iconFolders: ['aws', 7, ''], instructions: 'ラベルは日本語で' },
+  });
+  assert.deepEqual(s.defaults, { theme: 'spec', direction: 'LR' });
+  assert.deepEqual(s.themes, [{ id: 'team', name: 'チーム', font: 'klee-one', roughness: 0, roles: { box: { strokeColor: '#1153bf', backgroundColor: '#abcdef', fillStyle: 'solid' }, line: { route: 'elbow' } } }]);
+  assert.deepEqual(s.libraries, [{ id: 'aws', name: 'AWS', path: '/icons/aws' }]);
+  assert.deepEqual(s.fonts, { order: ['klee-one'], hidden: ['yomogi'] });
+  assert.deepEqual(s.mcp, { renderMaxSide: RENDER_SIDE.max, iconFolders: ['aws'], instructions: 'ラベルは日本語で' });
+  assert.deepEqual(readSettings(null), emptySettings());
+  assert.deepEqual(readSettings({ defaults: { theme: 7, direction: 'up' }, mcp: 'x' }), emptySettings());
+  assert.equal(parseSettingsText('{').ok, false);
+  assert.equal(parseSettingsText('[]').ok, false);
+  assert.equal(parseSettingsText('{"type":"something-else"}').ok, false);
+  assert.equal(parseSettingsText('{"defaults":{}}').ok, true);
+});
+
+test('a folder\'s settings laid over the user\'s: its items win, themes and libraries of both, both instructions', () => {
+  const user = readSettings({ defaults: { theme: 'mono', direction: 'LR' }, themes: [{ id: 'mine', name: 'M' }, { id: 'team', name: 'old' }], libraries: [{ id: 'home', path: '/h' }], mcp: { renderMaxSide: 800, instructions: 'user says' } });
+  const project = readSettings({ defaults: { theme: 'team' }, themes: [{ id: 'team', name: 'Team' }], libraries: [{ id: 'repo', path: 'docs/icons' }], mcp: { instructions: 'repo says', iconFolders: ['repo'] } });
+  const s = layeredSettings(user, project);
+  assert.deepEqual(s.defaults, { theme: 'team', direction: 'LR' });
+  assert.deepEqual(s.themes.map((t) => [t.id, t.name]), [['team', 'Team'], ['mine', 'M']]);
+  assert.deepEqual(s.libraries.map((l) => l.id), ['repo', 'home']);
+  assert.deepEqual(s.mcp, { renderMaxSide: 800, iconFolders: ['repo'], instructions: 'repo says\nuser says' });
+  assert.deepEqual(layeredSettings(user, null), user);
+  assert.deepEqual(layeredSettings(null, null), emptySettings());
+});
+
+test('written back, a settings file keeps what this version does not know', () => {
+  const raw = { type: 'konai-draw-settings', version: 1, templates: ['later'], mcp: { future: true, renderMaxSide: 1000 }, defaults: { someday: 1 } };
+  const s = readSettings(raw);
+  s.defaults.theme = 'pop';
+  const back = JSON.parse(settingsText(raw, s));
+  assert.deepEqual(back.templates, ['later']);
+  assert.deepEqual(back.mcp, { future: true, renderMaxSide: 1000, iconFolders: [], instructions: '' });
+  assert.deepEqual(back.defaults, { someday: 1, theme: 'pop' });
+  assert.deepEqual(readSettings(back), s);
+});
+
+test('themes: four built in, found by id or name; a built-in is never replaced; standard says nothing', () => {
+  assert.deepEqual(BUILTIN_THEMES.map((t) => t.id), ['standard', 'mono', 'spec', 'pop']);
+  for (const t of BUILTIN_THEMES) assert.deepEqual(readTheme(JSON.parse(JSON.stringify(t))), t, `${t.id} reads back from a file as it is`);
+  const own = readTheme({ id: 'team', name: 'チームの青', roles: { box: { backgroundColor: '#d6edfc' } } });
+  assert.ok(own);
+  const all = allThemes([own, { ...own, id: 'mono', name: 'not mine' }]);
+  assert.deepEqual(all.map((t) => t.id), ['standard', 'mono', 'spec', 'pop', 'team']);
+  assert.equal(themeNamed(all, 'mono')?.name, 'モノクロ');
+  assert.equal(themeNamed(all, '仕様書向け')?.id, 'spec');
+  assert.equal(themeNamed(all, 'ＭＯＮＯ')?.id, 'mono');
+  assert.equal(themeNamed(all, 'チームの青')?.id, 'team');
+  assert.equal(themeNamed(all, 'none'), null);
+  assert.deepEqual(roleStyle(BUILTIN_THEMES[0], 'box'), {});
+  assert.deepEqual(roleStyle(BUILTIN_THEMES[2], 'line'), { roughness: 0, strokeColor: '#4b5563', strokeWidth: 1 });
+});
+
+test('a drawing restyled: each element by its role, colours set by hand made the theme\'s, standard leaves all as it is', () => {
+  let n = 0;
+  const r = applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'A' }, style: { backgroundColor: 'red', strokeColor: 'red' } } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 300, y: 0 } },
+    { op: 'create', ref: 'f', element: { type: 'rectangle', contains: ['a', 'b'] } },
+    { op: 'connect', ref: 'k', from: 'a', to: 'b', label: 'calls' },
+    { op: 'create', ref: 't', element: { type: 'text', x: 0, y: 300, text: 'title' } },
+    { op: 'create', ref: 'n', element: { type: 'note', x: 600, y: 300, text: 'memo' } },
+  ], { measure: (t, size) => t.length * size / 2, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', rng: () => ((n = (n * 9301 + 49297) % 233280) / 233280) });
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  const by = (ref: string) => r.elements.find((el) => el.id === r.refs[ref]);
+  assert.deepEqual(['a', 'f', 'k', 't', 'n'].map((ref) => { const el = by(ref); return el ? roleOf(el, r.elements) : null; }), ['box', 'frame', 'line', 'text', 'note']);
+  const spec = restyled(r.elements, BUILTIN_THEMES[2]);
+  const of = (ref: string) => spec.find((el) => el.id === r.refs[ref]);
+  const a = of('a'), f = of('f'), k = of('k'), t = of('t'), note = of('n');
+  assert.ok(a?.type === 'rectangle' && a.backgroundColor === '#f5f5f5' && a.strokeColor === '#1c212d' && a.roughness === 0 && a.strokeWidth === 1 && a.labelFont === 'klee-one');
+  assert.ok(f?.strokeStyle === 'dashed' && f.strokeColor === '#9ca3af');
+  assert.ok(k?.type === 'arrow' && k.strokeColor === '#4b5563' && k.route === 'straight' && k.labelFont === 'klee-one', 'a line keeps its route');
+  assert.ok(t?.type === 'text' && t.fontFamily === 'klee-one');
+  assert.ok(note?.type === 'note' && note.backgroundColor === '#fff2ce' && note.fontFamily === 'klee-one');
+  // b has no text: no font field is put on it.
+  assert.ok(!('labelFont' in (of('b') ?? {})));
+  const same = restyled(r.elements, BUILTIN_THEMES[0]);
+  assert.ok(same.every((el, i) => el === r.elements[i]));
+  assert.ok(restyled(spec, BUILTIN_THEMES[2]).every((el, i) => el === spec[i]), 'laid on again, nothing changes');
+});
