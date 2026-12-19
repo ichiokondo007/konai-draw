@@ -96,7 +96,7 @@ for (const kase of loadCases()) {
       console.log(`skip   ${kase.id} #${n}: the run's ${total} USD are spent`);
       continue;
     }
-    const ws = workspace(kase.library === true);
+    const ws = workspace(kase.library ?? false);
     try {
       if (await makeStart(kase, ws.work, ws.userData)) copyFileSync(join(ws.work, `${kase.id}.konai`), join(dir, 'start.konai'));
       const { lines, timedOut } = await session(promptOf(kase), ws.work, ws.userData, join(dir, 'transcript.jsonl'), join(dir, 'stderr.txt'));

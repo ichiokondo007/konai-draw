@@ -1634,7 +1634,7 @@ module.exports = async (ctx) => {
     check('library: the symlinks to outside are refused as outside the root', (await lib(`k.libraryRead('link-file.png')`)).error === 'outside-root' && (await lib(`k.libraryList('link-out')`)).error === 'outside-root');
     check('library: a konai-library.json that is a symlink is not written through', (await lib(`k.librarySaveMeta('linkmeta', 'x.png', { description: 'x', tags: [] })`)).error === 'broken-meta' && fs.lstatSync(path.join(libDir, 'linkmeta', 'konai-library.json')).isSymbolicLink());
     check('library: nothing outside the root was written', fs.readdirSync(outDir).sort().join() === 'meta.json,secret.png' && fs.readFileSync(path.join(outDir, 'meta.json'), 'utf8') === outsideMeta);
-    check('library: the page gets only the library calls, none that sets the root without the dialog', libFile().root === libDir && await js(`Object.keys(window.konai).filter((n) => n.startsWith('library')).sort().join()`) === 'libraryChooseRoot,libraryList,libraryRead,libraryRoot,librarySaveMeta,librarySearch,libraryTags,libraryThumbnail');
+    check('library: the page gets only the library calls, none that sets the root without the dialog', libFile().root === libDir && await js(`Object.keys(window.konai).filter((n) => n.startsWith('library')).sort().join()`) === 'libraryAdd,libraryChangeMeta,libraryChooseRoot,libraryLibraries,libraryList,libraryOrder,libraryRead,libraryRemove,libraryRename,libraryRoot,librarySaveMeta,librarySearch,libraryTags,libraryThumbnail');
     check('library: a save makes the tag list read again', (await lib(`k.libraryTags()`)).tags?.join() === 'a,aws,b,color,shape,x');
 
     // Limits on the walk: a folder with more images or folders than shown, a root with more folders than searched.
@@ -4881,6 +4881,139 @@ module.exports = async (ctx) => {
     // The file keeps ports and ties to lines, and reads them back.
     const saved = JSON.parse(await js(`window.__konaiDebug.sceneText()`));
     check('ports: the file keeps ports, port ties and ties to a line', saved.elements.some((e) => Array.isArray(e.ports) && e.ports.some((q) => q.id === 'GPIO4')) && saved.elements.some((e) => e.startBinding?.port === 'GPIO4') && saved.elements.some((e) => e.endBinding?.elementId === rail.id), JSON.stringify(saved.elements.filter((e) => e.type === 'line').map((e) => [e.startBinding, e.endBinding])).slice(0, 400));
+  }
+
+  // ---- settings: several asset libraries, すべて, the star, tags for several pictures at once ----
+  {
+    wc.send('menu', 'new'); await sleep(400);
+    await key('Escape');
+    const shotDir = process.env.KONAI_SETTINGS_SHOTS;
+    const shot = async (name) => { if (shotDir) { await sleep(300); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
+    const lib = (call) => js(`(async () => { const k = window.konai; const r = await ${call}; return JSON.parse(JSON.stringify(r ?? null)); })()`);
+    const settingsNow = () => JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8'));
+    const pick = async (dir, call) => { stub.nextOpen = { canceled: false, filePaths: [dir] }; const r = await lib(call); stub.nextOpen = null; return r; };
+    // Pictures of our own: plain coloured tiles with a letter.
+    const tile = (fill, letter) => `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect x="4" y="4" width="56" height="56" rx="10" fill="${fill}"/><text x="32" y="42" font-size="28" text-anchor="middle" fill="#fff" font-family="sans-serif">${letter}</text></svg>`;
+    const put = (dir, rel, data) => { const f = path.join(dir, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); };
+    const mine = path.join(profile, 'lib-mine'), team = path.join(profile, 'lib-team');
+    for (const d of [mine, team]) fs.rmSync(d, { recursive: true, force: true });
+    put(mine, 'server.svg', tile('#3b82f6', 'S')); put(mine, 'database.svg', tile('#ef4444', 'D')); put(mine, 'user.svg', tile('#8b5cf6', 'U'));
+    put(mine, 'cloud/queue.svg', tile('#f59e0b', 'Q'));
+    put(mine, 'konai-library.json', JSON.stringify({ items: { 'server.svg': { tags: ['サーバー', 'server'] }, 'database.svg': { tags: ['データベース'] } } }));
+    put(team, 'network/router.svg', tile('#10b981', 'R')); put(team, 'network/switch.svg', tile('#14b8a6', 'W')); put(team, 'server.svg', tile('#64748b', 'T'));
+    put(team, 'network/konai-library.json', JSON.stringify({ items: { 'router.svg': { tags: ['ネットワーク'] } } }));
+    // Whatever the steps before left: taken off the list (the folders stay).
+    for (const l of await lib('k.libraryLibraries()')) await lib(`k.libraryRemove(${JSON.stringify(l.id)})`);
+    check('libraries: none listed, the first folder is gone too', (await lib('k.libraryLibraries()')).length === 0 && await lib('k.libraryRoot()') === null && (await lib(`k.libraryList('')`)).error === 'no-root');
+
+    // The single folder of before: library.json alone is the first library, main.
+    fs.writeFileSync(path.join(profile, 'library.json'), JSON.stringify({ root: mine }));
+    fs.rmSync(path.join(profile, 'settings.json'), { force: true });
+    let libs = await lib('k.libraryLibraries()');
+    check('libraries: the one folder kept before is the first library, main', JSON.stringify(libs) === JSON.stringify([{ id: 'main', name: 'lib-mine', path: mine }]) && await lib('k.libraryRoot()') === mine, JSON.stringify(libs));
+    const added = await pick(team, 'k.libraryAdd()');
+    libs = await lib('k.libraryLibraries()');
+    check('libraries: a folder added is another library; both are in settings.json, the first still in library.json', added?.id === 'lib-team' && libs.map((l) => l.id).join() === 'main,lib-team'
+      && settingsNow().libraries.map((l) => l.id + '=' + l.path).join() === `main=${mine},lib-team=${team}` && JSON.parse(fs.readFileSync(path.join(profile, 'library.json'), 'utf8')).root === mine, JSON.stringify([added, libs]));
+    check('libraries: the same folder added again is the same library', (await pick(team, 'k.libraryAdd()'))?.id === 'lib-team' && (await lib('k.libraryLibraries()')).length === 2);
+    check('libraries: a cancelled dialog adds nothing', await lib('k.libraryAdd()') === null && (await lib('k.libraryLibraries()')).length === 2);
+    const renamed = await lib(`k.libraryRename('lib-team', 'チーム')`);
+    check('libraries: a new name, the id stays', Array.isArray(renamed) && renamed[1].id === 'lib-team' && renamed[1].name === 'チーム' && (await lib(`k.libraryRename('nope', 'x')`)).error === 'not-found' && (await lib(`k.libraryRename('main', '')`)).error === 'invalid');
+    const teamTop = await lib(`k.libraryList('', 'lib-team')`), mineTop = await lib(`k.libraryList('')`);
+    check('libraries: each lists its own folder; none named is the first', teamTop.ok && teamTop.images.map((i) => i.name + '@' + i.library).join() === 'server.svg@lib-team' && teamTop.folders[0].name === 'network'
+      && mineTop.images.map((i) => i.name).join() === 'database.svg,server.svg,user.svg' && (await lib(`k.libraryList('', 'nope')`)).error === 'not-found', JSON.stringify([teamTop, mineTop]).slice(0, 300));
+    const everywhere = await lib(`k.librarySearch('server', null, '*')`);
+    check('libraries: a search of all finds pictures of both, each with its library; a tag that is the word first', everywhere.ok && everywhere.images.map((i) => i.library + ':' + i.path).join() === 'main:server.svg,lib-team:server.svg', JSON.stringify(everywhere).slice(0, 300));
+    check('libraries: the tags of all, and of one', (await lib(`k.libraryTags(true, '*')`)).tags.join() === 'server,サーバー,データベース,ネットワーク' && (await lib(`k.libraryTags(true, 'lib-team')`)).tags.join() === 'ネットワーク');
+    check('libraries: a picture is read from the library named', (await lib(`k.libraryRead('server.svg', 'lib-team')`)).ok === true && (await lib(`k.libraryRead('network/router.svg')`)).error === 'not-found' && (await lib(`k.libraryThumbnail('network/router.svg', 'lib-team')`)).ok === true);
+    check('libraries: paths out of a library are refused in every library', (await lib(`k.libraryList('..', 'lib-team')`)).error === 'invalid' && (await lib(`k.libraryRead('../lib-mine/server.svg', 'lib-team')`)).error === 'invalid');
+
+    // The star and tags for several at once, through the main process.
+    const many = await lib(`k.libraryChangeMeta([{ folder: '', name: 'server.svg' }, { folder: '', name: 'user.svg' }, { library: 'lib-team', folder: 'network', name: 'router.svg' }], { addTags: ['構成図', 'サーバー'], removeTags: ['server'], favorite: true })`);
+    const metaOf = (dir, rel) => JSON.parse(fs.readFileSync(path.join(dir, rel, 'konai-library.json'), 'utf8')).items;
+    check('star and tags for several: each keeps its own tags and description; written in each folder\'s file', many.ok && many.changed === 3
+      && JSON.stringify(metaOf(mine, '')['server.svg']) === JSON.stringify({ favorite: true, tags: ['サーバー', '構成図'] }) && JSON.stringify(metaOf(mine, '')['user.svg']) === JSON.stringify({ favorite: true, tags: ['構成図', 'サーバー'] })
+      && JSON.stringify(metaOf(team, 'network')['router.svg']) === JSON.stringify({ favorite: true, tags: ['ネットワーク', '構成図', 'サーバー'] }) && JSON.stringify(metaOf(mine, '')['database.svg']) === JSON.stringify({ tags: ['データベース'] }), JSON.stringify([many, metaOf(mine, ''), metaOf(team, 'network')]));
+    check('star and tags for several: a wrong shape or a picture that is not there changes nothing more', (await lib(`k.libraryChangeMeta([{ folder: '', name: 'ghost.svg' }], { favorite: true })`)).error === 'not-found' && (await lib(`k.libraryChangeMeta([{ folder: '', name: 'user.svg' }], { favorite: 'yes' })`)).error === 'invalid' && (await lib(`k.libraryChangeMeta('x', {})`)).error === 'invalid');
+    const ranked = await lib(`k.librarySearch('', null, '*')`);
+    check('the starred come first in a search', ranked.images.slice(0, 3).every((i) => i.favorite === true) && ranked.images.slice(3).every((i) => !i.favorite) && ranked.images.length === 7, JSON.stringify(ranked.images.map((i) => [i.path, i.favorite])));
+    await lib(`k.libraryChangeMeta([{ folder: '', name: 'user.svg' }], { favorite: false, removeTags: ['サーバー', '構成図'] })`);
+    check('the star is taken away again', metaOf(mine, '')['user.svg'] !== undefined && JSON.stringify(metaOf(mine, '')['user.svg']) === '{}');
+
+    // The drawer.
+    const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+    if (await S('s.libraryOpen')) { await click('#library-button'); await sleep(300); }
+    await click('#library-button'); await sleep(900);
+    const mid = (selector) => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    const cards = () => js(`[...document.querySelectorAll('#library-grid .lib-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.lib-name').textContent + (c.querySelector('.lib-star') ? '★' : '') + (c.querySelector('.lib-folder') ? '@' + c.querySelector('.lib-folder').textContent : ''))`);
+    const chips = () => js(`[...document.querySelectorAll('#library-switch button')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''))`);
+    const card = (name) => `#library-grid .lib-card[data-name=${JSON.stringify(name)}]`;
+    const rightClick = async (x, y) => { wc.sendInputEvent({ type: 'mouseDown', x: Math.round(x), y: Math.round(y), button: 'right', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x: Math.round(x), y: Math.round(y), button: 'right', clickCount: 1 }); await sleep(250); };
+    const menuItems = () => js(`[...document.querySelectorAll('#library-menu [data-item]')].map((b) => b.dataset.item + '=' + b.textContent.trim())`);
+    const pickItem = async (id) => { await clickAt(...await mid(`#library-menu [data-item="${id}"]`)); await sleep(500); };
+    const modClick = async (selector, modifiers) => { const [x, y] = await mid(selector); for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers }); await sleep(200); };
+    const text = (id) => js(`document.getElementById(${JSON.stringify(id)}).textContent`);
+    check('the drawer lists the libraries by name, the first shown, with すべて and ＋', (await chips()).join() === 'lib-mine*,チーム,すべて,＋' && await text('library-root-name') === 'lib-mine', (await chips()).join());
+    check('the first library\'s folder: the star is on its card', (await cards()).join() === 'folder:cloud,image:database.svg,image:server.svg★,image:user.svg', (await cards()).join());
+    await clickAt(...await mid('#library-switch [data-library="lib-team"]')); await sleep(700);
+    check('a name in the row shows that library', (await chips()).join() === 'lib-mine,チーム*,すべて,＋' && await text('library-root-name') === 'チーム' && (await cards()).join() === 'folder:network,image:server.svg', (await cards()).join());
+    await shot('3-libraries-one-library.png');
+    await clickAt(...await mid('#library-switch [data-library="*"]')); await sleep(900);
+    check('すべて shows the pictures of every library, the starred first, each with its library and folder', (await cards()).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network,image:database.svg@lib-mine / ルート,image:user.svg@lib-mine / ルート,image:queue.svg@lib-mine / cloud,image:server.svg@チーム / ルート,image:switch.svg@チーム / network'
+      && await text('library-root-name') === 'すべてのライブラリ' && await js(`document.getElementById('library-choose').hidden && document.getElementById('library-crumbs').hidden`), (await cards()).join());
+    await sleep(500);
+    check('すべて: thumbnails of two pictures with one path are each their own', await js(`(() => { const s = [...document.querySelectorAll('#library-grid .lib-card[data-name="server.svg"] img')].map((i) => i.src); return s.length === 2 && s.every((x) => x.startsWith('data:image/')) && s[0] !== s[1]; })()`));
+    await shot('3-libraries-all.png');
+    const search = async (t) => { await js(`(() => { const i = document.getElementById('library-search'); i.value = ${JSON.stringify(t)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(600); };
+    await search('サーバー');
+    check('すべて: a search looks in every library', (await cards()).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network' && (await text('library-count')).includes('すべてのライブラリ'), (await cards()).join());
+    await search('');
+    await clickAt(...await mid('#library-starred')); await sleep(600);
+    check('★ よく使う shows only the starred', (await cards()).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network', (await cards()).join());
+    await clickAt(...await mid('#library-starred')); await sleep(600);
+    // A picture of another library is placed from すべて.
+    const before = (await els()).length;
+    await clickAt(...await mid(card('switch.svg'))); await sleep(700);
+    check('すべて: a click places a picture of any library', (await els()).length === before + 1 && (await els()).at(-1).type === 'image');
+    // The star from the card's menu.
+    await rightClick(...await mid(card('switch.svg')));
+    check('a card\'s menu: its description and tags, and the star', (await menuItems()).join() === 'editMeta=説明とタグを編集…,star=よく使う印を付ける', (await menuItems()).join());
+    await pickItem('star');
+    check('the star is put on from the menu and kept in the folder\'s file', (await cards()).slice(0, 3).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network,image:switch.svg★@チーム / network' && metaOf(team, 'network')['switch.svg'].favorite === true, (await cards()).join());
+    // Several chosen with Ctrl + click, tags for all of them.
+    const count = (await els()).length;
+    await modClick(card('database.svg'), ['control']); await modClick(card('user.svg'), ['control']); await modClick(card('queue.svg'), ['shift']);
+    check('Ctrl or Shift + click chooses pictures and places nothing', (await els()).length === count && await js(`[...document.querySelectorAll('#library-grid .lib-card[aria-selected="true"]')].map((c) => c.dataset.name).join()`) === 'database.svg,user.svg,queue.svg');
+    await shot('4-star-and-several-chosen.png');
+    await rightClick(...await mid(card('user.svg')));
+    check('the menu of chosen pictures is for all of them', (await menuItems()).join() === 'bulkTags=選んだ 3 枚にタグを付ける…,star=選んだ 3 枚によく使う印を付ける,clearChosen=選ぶのをやめる', (await menuItems()).join());
+    await shot('4-menu-of-chosen-pictures.png');
+    await pickItem('bulkTags');
+    check('まとめてタグを付ける opens with how many', await js(`!document.getElementById('library-bulk').hidden`) && (await text('library-bulk-count')).startsWith('3 枚'));
+    await js(`(() => { document.getElementById('library-bulk-add').value = '構成図, AWS'; document.getElementById('library-bulk-remove').value = 'データベース'; })()`);
+    await shot('4-tags-for-several.png');
+    await click('#library-bulk-save'); await sleep(900);
+    check('the tags are added to and taken from each chosen picture', JSON.stringify(metaOf(mine, '')['database.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] }) && JSON.stringify(metaOf(mine, '')['user.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] }) && JSON.stringify(metaOf(mine, 'cloud')['queue.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] })
+      && await js(`document.getElementById('library-bulk').hidden`) && (await js(`[...document.querySelectorAll('#library-tags [data-tag]')].map((t) => t.dataset.tag).join()`)) === 'AWS,サーバー,ネットワーク,構成図', JSON.stringify([metaOf(mine, ''), metaOf(mine, 'cloud')]));
+    await shot('4-after-tags-for-several.png');
+    // A library's name and taking it off the list, from its name's menu.
+    await rightClick(...await mid('#library-switch [data-library="lib-team"]'));
+    check('a library\'s name has a menu: its name, its folder, off the list', (await menuItems()).map((m) => m.split('=')[0]).join() === 'renameLibrary,folderOfLibrary,removeLibrary');
+    await shot('3-libraries-menu.png');
+    await pickItem('renameLibrary');
+    await js(`(() => { document.getElementById('library-rename-input').value = 'ネットワーク班'; })()`);
+    await click('#library-rename-save'); await sleep(700);
+    check('a library is given another name from the drawer', (await chips()).join() === 'lib-mine,ネットワーク班,すべて*,＋' && settingsNow().libraries[1].name === 'ネットワーク班', (await chips()).join());
+    stub.nextOpen = { canceled: false, filePaths: [path.join(mine, 'cloud')] };
+    await clickAt(...await mid('#library-add')); await sleep(900);
+    stub.nextOpen = null;
+    check('＋ adds a folder as a library and shows it', (await chips()).join() === 'lib-mine,ネットワーク班,cloud*,すべて,＋' && (await cards()).join() === 'image:queue.svg', (await chips()).join() + ' ' + (await cards()).join());
+    await rightClick(...await mid('#library-switch [data-library="cloud"]')); await pickItem('removeLibrary');
+    check('a library taken off the list is gone from the row; its folder is as it was', (await chips()).join() === 'lib-mine*,ネットワーク班,すべて,＋' && fs.existsSync(path.join(mine, 'cloud', 'queue.svg')) && settingsNow().libraries.length === 2, (await chips()).join());
+    await rightClick(...await mid('#library-switch [data-library="lib-team"]')); await pickItem('removeLibrary');
+    check('with one library left there is no すべて', (await chips()).join() === 'lib-mine*,＋' && (await cards()).join() === 'folder:cloud,image:database.svg,image:server.svg★,image:user.svg', (await chips()).join());
+    await click('#library-button'); await sleep(300);
+    wc.send('menu', 'new'); await sleep(400);
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.

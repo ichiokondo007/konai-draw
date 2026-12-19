@@ -1,14 +1,16 @@
 // The asset library drawer: a panel over the right edge of the canvas listing the pictures of a folder the user chose
-// (the root), with its subfolders, a search over the whole root, tags, and the description and tags of each picture
-// kept in each folder's konai-library.json. A card clicked is placed in the middle of the visible canvas; a card dragged
+// (a library's root), with its subfolders, a search over the whole root, tags, and the description, tags and star of
+// each picture kept in each folder's konai-library.json. There may be several libraries: a row of names switches
+// between them, and すべて looks in all of them at once. Several pictures chosen (Ctrl or Shift + click) get tags
+// or the star together. A card clicked is placed in the middle of the visible canvas; a card dragged
 // onto the canvas is placed where it is let go. The main process does the file work (src/main/library.ts) and checks
 // every path; the page only ever names paths relative to the root.
 import {
   LIBRARY_DRAWER_WIDTH, THUMBNAIL_CACHE_BUDGET, ThumbnailCache, clampCardSize, libraryCrumbs, folderName, libraryTip,
-  libraryErrorText, parseTagText,
+  libraryErrorText, parseTagText, ALL_LIBRARIES,
 } from '../core/library.ts';
 import type { LibraryImage } from '../core/library.ts';
-import type { LibraryFailure, LibraryFolder } from '../konai-api.ts';
+import type { LibraryFailure, LibraryFolder, LibraryInfo } from '../konai-api.ts';
 import type { Point } from '../core/types.ts';
 import { createContextMenu } from '../contextMenu.ts';
 import { $ } from './editor.ts';
@@ -63,9 +65,28 @@ export function installLibrary(editor: Editor): void {
   const descEl = $<HTMLTextAreaElement>('library-desc');
   const tagInput = $<HTMLInputElement>('library-tag-input');
   const menu = createContextMenu($('library-menu'));
+  const switchEl = $('library-switch');
+  const bulkForm = $<HTMLFormElement>('library-bulk');
+  const bulkAdd = $<HTMLInputElement>('library-bulk-add');
+  const bulkRemove = $<HTMLInputElement>('library-bulk-remove');
+  const renameForm = $<HTMLFormElement>('library-rename');
+  const renameInput = $<HTMLInputElement>('library-rename-input');
 
-  /** The root folder chosen (an absolute path, shown by its name), or null. */
+  /** The libraries there are, in their order. */
+  let libs: LibraryInfo[] = [];
+  /** The library shown: one's id, or ALL_LIBRARIES (すべて). */
+  let current = '';
+  /** Only the starred pictures are shown. */
+  let starOnly = false;
+  /** The cards chosen with Ctrl or Shift + click, to change together. */
+  const chosen = new Set<HTMLElement>();
+  /** The library whose name is being changed. */
+  let renaming: LibraryInfo | null = null;
+  /** The root folder of the library shown (an absolute path, shown by its name), or null when there is no library. */
   let rootPath: string | null = null;
+  const showsAll = () => current === ALL_LIBRARIES;
+  const currentLib = () => libs.find((l) => l.id === current);
+  const libName = (id: string | undefined) => libs.find((l) => l.id === id)?.name ?? '';
   /** The folder shown when nothing is searched for, relative to the root. */
   let folder = '';
   /** The tag picked in the tag list, or null. */
@@ -118,6 +139,7 @@ export function installLibrary(editor: Editor): void {
       loaded = false;
       menu.close();
       closeEditor();
+      closeDialogs();
       if (drawer.contains(document.activeElement)) canvas.focus();
     }
     editor.savePrefs();
@@ -129,8 +151,60 @@ export function installLibrary(editor: Editor): void {
 
   /** Read the root, its tags and the current view; `fresh` reads the tags again rather than taking those the main process kept. */
   async function load(fresh = false) {
-    rootPath = api ? await api.libraryRoot() : null;
+    libs = api ? await api.libraryLibraries() : [];
+    // The library shown stays while it is there; else the first.
+    if (!(showsAll() && libs.length > 1) && !currentLib()) current = libs[0]?.id ?? '';
+    rootPath = showsAll() ? libs[0]?.path ?? null : currentLib()?.path ?? null;
+    renderSwitch();
     await reload(fresh);
+  }
+
+  /** The row of libraries: one name each, すべて when there are several, and ＋ to list another folder. */
+  function renderSwitch() {
+    switchEl.hidden = !libs.length;
+    const chip = (text: string, id: string, tip: string) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = text;
+      b.dataset.library = id;
+      b.dataset.tip = tip;
+      b.setAttribute('aria-pressed', String(id === current));
+      b.addEventListener('click', () => switchTo(id));
+      return b;
+    };
+    const add = document.createElement('button');
+    add.type = 'button';
+    add.className = 'lib-add';
+    add.id = 'library-add';
+    add.textContent = '＋';
+    add.dataset.tip = 'フォルダをライブラリとして足す';
+    add.setAttribute('aria-label', 'ライブラリを足す');
+    add.addEventListener('click', addLibrary);
+    switchEl.replaceChildren(
+      ...libs.map((l) => chip(l.name, l.id, `${l.name} — ${l.path}（右クリックで名前・フォルダ・一覧から外す）`)),
+      ...(libs.length > 1 ? [chip('すべて', ALL_LIBRARIES, 'すべてのライブラリから探す')] : []),
+      add,
+    );
+  }
+
+  function switchTo(id: string) {
+    if (id === current) return;
+    current = id;
+    folder = '';
+    tag = null;
+    searchBox.value = '';
+    load();
+  }
+
+  async function addLibrary() {
+    if (!api) return;
+    const added = await api.libraryAdd();
+    if (!added) return;
+    current = added.id;
+    folder = '';
+    tag = null;
+    searchBox.value = '';
+    await load(true);
   }
 
   /** Read the tags and the current view again. */
@@ -138,7 +212,10 @@ export function installLibrary(editor: Editor): void {
     const hasRoot = !!api && rootPath !== null;
     body.hidden = !hasRoot;
     refreshButton.hidden = !hasRoot;
-    rootName.textContent = rootPath === null ? '素材' : folderName(rootPath);
+    rootName.textContent = rootPath === null ? '素材' : showsAll() ? 'すべてのライブラリ' : currentLib()?.name ?? folderName(rootPath);
+    // In すべて there is no one folder to change.
+    chooseButton.hidden = hasRoot && showsAll();
+    crumbsEl.hidden = showsAll();
     if (!hasRoot) {
       request++;
       clearCards();
@@ -151,7 +228,7 @@ export function installLibrary(editor: Editor): void {
 
   async function loadTags(fresh = false) {
     if (!api) return;
-    const res = await api.libraryTags(fresh);
+    const res = await api.libraryTags(fresh, current || undefined);
     allTags = res.ok ? res.tags : [];
     renderTags();
   }
@@ -160,6 +237,8 @@ export function installLibrary(editor: Editor): void {
   function failed(res: LibraryFailure, name?: string) {
     if (res.error === 'no-root') {
       rootPath = null;
+      libs = [];
+      renderSwitch();
       reload();
     }
     editor.toast(libraryErrorText(res.error, name));
@@ -171,16 +250,16 @@ export function installLibrary(editor: Editor): void {
     const id = ++request;
     const query = searchBox.value.trim();
     renderCrumbs();
-    if (query || tag) {
-      const res = await api.librarySearch(query, tag);
+    if (query || tag || starOnly || showsAll()) {
+      const res = await api.librarySearch(query, tag, current || undefined);
       // A newer listing or search has come since: its answer is the one shown.
       if (id !== request || (!res.ok && res.error === 'superseded')) return;
       if (!res.ok) return failed(res);
-      renderCards([], res.images, true);
+      renderCards([], starOnly ? res.images.filter((i) => i.favorite) : res.images, true);
       if (res.truncated) editor.toast('画像が多いため、一部だけを探しました');
       return;
     }
-    const res = await api.libraryList(folder);
+    const res = await api.libraryList(folder, current || undefined);
     if (id !== request) return;
     if (!res.ok) {
       // The folder has gone (or was never right): back to the root.
@@ -219,7 +298,7 @@ export function installLibrary(editor: Editor): void {
       const b = document.createElement('button');
       b.type = 'button';
       b.dataset.path = crumb.path;
-      b.textContent = crumb.name || (rootPath === null ? '' : folderName(rootPath));
+      b.textContent = crumb.name || (rootPath === null ? '' : currentLib()?.name ?? folderName(rootPath));
       if (i === crumbs.length - 1) b.setAttribute('aria-current', 'page');
       b.addEventListener('click', () => openFolder(crumb.path));
       parts.push(b);
@@ -228,7 +307,20 @@ export function installLibrary(editor: Editor): void {
   }
 
   function renderTags() {
-    tagsEl.replaceChildren(...allTags.map((t) => {
+    // The star first: only the pictures that have it.
+    const star = document.createElement('button');
+    star.type = 'button';
+    star.className = 'lib-star-filter';
+    star.id = 'library-starred';
+    star.textContent = '★ よく使う';
+    star.dataset.tip = 'よく使う印の付いた素材だけ';
+    star.setAttribute('aria-pressed', String(starOnly));
+    star.addEventListener('click', () => {
+      starOnly = !starOnly;
+      renderTags();
+      show();
+    });
+    tagsEl.replaceChildren(star, ...allTags.map((t) => {
       const b = document.createElement('button');
       b.type = 'button';
       b.dataset.tag = t;
@@ -244,6 +336,7 @@ export function installLibrary(editor: Editor): void {
   }
 
   function clearCards() {
+    chosen.clear();
     observer.disconnect();
     thumbQueue.length = 0;
     grid.replaceChildren();
@@ -283,14 +376,21 @@ export function installLibrary(editor: Editor): void {
       img.draggable = false;
       thumb.append(img);
       c.append(thumb, span('lib-name', image.name));
-      if (searching) c.append(span('lib-folder', image.folder || 'ルート'));
+      if (image.library) c.dataset.library = image.library;
+      if (image.favorite) {
+        const star = span('lib-star', '★');
+        star.setAttribute('aria-label', 'よく使う');
+        c.append(star);
+      }
+      // In すべて the library is said too.
+      if (searching) c.append(span('lib-folder', showsAll() ? `${libName(image.library)} / ${image.folder || 'ルート'}` : image.folder || 'ルート'));
       cardImages.set(c, image);
       cards.push(c);
     }
     grid.replaceChildren(...cards);
     grid.scrollTop = 0;
     for (const c of cards) if (c.dataset.kind === 'image') observer.observe(c);
-    countEl.textContent = searching ? `${images.length} 件（素材全体）` : `画像 ${images.length} 件${folders.length ? `・フォルダ ${folders.length}` : ''}`;
+    countEl.textContent = searching ? `${images.length} 件（${showsAll() ? 'すべてのライブラリ' : '素材全体'}）` : `画像 ${images.length} 件${folders.length ? `・フォルダ ${folders.length}` : ''}`;
     showMessage(cards.length ? '' : searching ? '見つかりませんでした' : 'このフォルダには画像がありません');
   }
 
@@ -313,17 +413,19 @@ export function installLibrary(editor: Editor): void {
   function pumpThumbs() {
     while (api && thumbsLoading < THUMB_CONCURRENCY && thumbQueue.length) {
       const c = thumbQueue.shift();
-      const path = c?.dataset.path;
+      const path = c?.dataset.path, lib = c?.dataset.library;
       if (!c || !c.isConnected || path === undefined) continue;
-      const known = thumbs.get(path);
+      // Two libraries may hold pictures of one path.
+      const key = `${lib ?? ''}:${path}`;
+      const known = thumbs.get(key);
       if (known) {
         setThumb(c, known);
         continue;
       }
       thumbsLoading++;
-      api.libraryThumbnail(path).then((res) => {
+      api.libraryThumbnail(path, lib).then((res) => {
         if (res.ok) {
-          thumbs.set(path, res.dataUrl);
+          thumbs.set(key, res.dataUrl);
           setThumb(c, res.dataUrl);
         } else {
           // A placeholder; the card can still be clicked or dragged to place the picture.
@@ -342,7 +444,7 @@ export function installLibrary(editor: Editor): void {
   /** Read the picture and place it centred on `at` (scene coordinates), or in the middle of the visible canvas. */
   async function place(image: LibraryImage, at: Point | null) {
     if (!api || editor.action) return;
-    const res = await api.libraryRead(image.path);
+    const res = await api.libraryRead(image.path, image.library);
     if (!res.ok) return failed(res, image.name);
     await editor.importImages([{ bytes: res.bytes, mimeType: res.mimeType }], at);
     canvas.focus();
@@ -415,8 +517,121 @@ export function installLibrary(editor: Editor): void {
     const f = cardFolders.get(c);
     if (f) return openFolder(f.path);
     const image = cardImages.get(c);
-    if (image) place(image, null);
+    if (!image) return;
+    // Ctrl (⌘) or Shift + click chooses the picture, to change several together; a plain click places it.
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return choose(c, !chosen.has(c));
+    if (chosen.size) clearChosen();
+    place(image, null);
   });
+
+  // ---- several pictures chosen ----
+
+  function choose(c: HTMLElement, on: boolean) {
+    if (on) chosen.add(c);
+    else chosen.delete(c);
+    c.setAttribute('aria-selected', String(on));
+  }
+  function clearChosen() {
+    for (const c of chosen) c.setAttribute('aria-selected', 'false');
+    chosen.clear();
+  }
+  const refOf = (image: LibraryImage) => ({ library: image.library, folder: image.folder, name: image.name });
+  /** The pictures a change is for: all the chosen ones when the card is one of them, else that card's alone. */
+  function targets(c: HTMLElement): LibraryImage[] {
+    const cards = chosen.has(c) ? [...chosen] : [c];
+    return cards.map((x) => cardImages.get(x)).filter((i) => i !== undefined);
+  }
+
+  /** Set or take the star of pictures, then read the view again. */
+  async function star(images: readonly LibraryImage[], favorite: boolean) {
+    if (!api || !images.length) return;
+    const res = await api.libraryChangeMeta(images.map(refOf), { favorite });
+    if (!res.ok) return failed(res);
+    await show();
+  }
+
+  let bulk: LibraryImage[] = [];
+  function openBulk(images: LibraryImage[]) {
+    closeEditor();
+    closeDialogs();
+    bulk = images;
+    $('library-bulk-count').textContent = `${images.length} 枚の素材に（それぞれの説明と、ほかのタグはそのまま）`;
+    bulkAdd.value = '';
+    bulkRemove.value = '';
+    bulkForm.hidden = false;
+    bulkAdd.focus();
+  }
+  function closeDialogs() {
+    bulk = [];
+    renaming = null;
+    bulkForm.hidden = true;
+    renameForm.hidden = true;
+  }
+  bulkForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!api || !bulk.length) return;
+    const res = await api.libraryChangeMeta(bulk.map(refOf), { addTags: parseTagText(bulkAdd.value), removeTags: parseTagText(bulkRemove.value) });
+    if (!res.ok) return failed(res);
+    editor.toast(`${res.changed} 枚のタグを変えました`);
+    closeDialogs();
+    await Promise.all([loadTags(true), show()]);
+  });
+  $('library-bulk-cancel').addEventListener('click', () => { closeDialogs(); canvas.focus(); });
+
+  // ---- a library's name, folder, and taking it off the list ----
+
+  switchEl.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    const b = e.target instanceof Element ? e.target.closest('button') : null;
+    const lib = libs.find((l) => l.id === b?.dataset.library);
+    if (!lib || !api) return;
+    menu.open([
+      { id: 'renameLibrary', label: '名前を変える…', keys: '', enabled: true, run: () => openRename(lib) },
+      { id: 'folderOfLibrary', label: 'フォルダを変更…', keys: '', enabled: true, run: () => chooseFolder(lib.id) },
+      { id: 'removeLibrary', label: '一覧から外す（フォルダはそのまま）', keys: '', enabled: true, run: () => removeLibrary(lib) },
+    ], e.clientX, e.clientY);
+  });
+  function openRename(lib: LibraryInfo) {
+    closeEditor();
+    closeDialogs();
+    renaming = lib;
+    $('library-rename-path').textContent = lib.path;
+    renameInput.value = lib.name;
+    renameForm.hidden = false;
+    renameInput.focus();
+    renameInput.select();
+  }
+  renameForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const lib = renaming, name = renameInput.value.trim();
+    if (!api || !lib || !name) return;
+    const res = await api.libraryRename(lib.id, name);
+    if (!Array.isArray(res)) return failed(res);
+    closeDialogs();
+    await load();
+  });
+  $('library-rename-cancel').addEventListener('click', () => { closeDialogs(); canvas.focus(); });
+  async function removeLibrary(lib: LibraryInfo) {
+    if (!api) return;
+    const res = await api.libraryRemove(lib.id);
+    if (!Array.isArray(res)) return failed(res);
+    editor.toast(`「${lib.name}」を一覧から外しました（フォルダはそのままです）`);
+    if (current === lib.id) current = '';
+    folder = '';
+    thumbs.clear();
+    await load(true);
+  }
+  for (const f of [bulkForm, renameForm]) {
+    // Keys typed in a dialog are its own: none reach the canvas's shortcuts.
+    f.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        closeDialogs();
+        canvas.focus();
+      }
+    });
+  }
 
   // ---- the description and tags ----
 
@@ -424,11 +639,19 @@ export function installLibrary(editor: Editor): void {
     e.preventDefault();
     const c = cardOf(e.target);
     const image = c && cardImages.get(c);
-    if (!image || !api) return;
-    menu.open([{ id: 'editMeta', label: '説明とタグを編集…', keys: '', enabled: true, run: () => openEditor(image) }], e.clientX, e.clientY);
+    if (!c || !image || !api) return;
+    const all = targets(c), many = all.length > 1;
+    const starred = all.every((i) => i.favorite);
+    menu.open([
+      ...(many ? [{ id: 'bulkTags', label: `選んだ ${all.length} 枚にタグを付ける…`, keys: '', enabled: true, run: () => openBulk(all) }]
+        : [{ id: 'editMeta', label: '説明とタグを編集…', keys: '', enabled: true, run: () => openEditor(image) }]),
+      { id: 'star', label: `${many ? `選んだ ${all.length} 枚${starred ? 'の' : 'に'}` : ''}${starred ? 'よく使う印を外す' : 'よく使う印を付ける'}`, keys: '', enabled: true, run: () => star(all, !starred) },
+      ...(chosen.size ? [{ id: 'clearChosen', label: '選ぶのをやめる', keys: '', enabled: true, run: clearChosen }] : []),
+    ], e.clientX, e.clientY);
   });
 
   function openEditor(image: LibraryImage) {
+    closeDialogs();
     editing = image;
     formName.textContent = image.folder ? `${image.folder}/${image.name}` : image.name;
     descEl.value = image.description;
@@ -448,7 +671,7 @@ export function installLibrary(editor: Editor): void {
     e.preventDefault();
     const image = editing;
     if (!api || !image) return;
-    const res = await api.librarySaveMeta(image.folder, image.name, { description: descEl.value.trim(), tags: parseTagText(tagInput.value) });
+    const res = await api.librarySaveMeta(image.folder, image.name, { description: descEl.value.trim(), tags: parseTagText(tagInput.value) }, image.library);
     // Left open when it fails, so what was typed is not lost.
     if (!res.ok) return failed(res, image.name);
     closeEditor();
@@ -466,17 +689,19 @@ export function installLibrary(editor: Editor): void {
 
   // ---- the header ----
 
-  chooseButton.addEventListener('click', async () => {
+  /** Another folder for a library (the first one made, when there is none yet). */
+  async function chooseFolder(id: string | undefined) {
     if (!api) return;
-    const picked = await api.libraryChooseRoot();
+    const picked = await api.libraryChooseRoot(id);
     if (picked === null) return;
-    rootPath = picked;
+    if (id) current = id;
     folder = '';
     tag = null;
     searchBox.value = '';
     thumbs.clear();
-    await reload();
-  });
+    await load();
+  }
+  chooseButton.addEventListener('click', () => chooseFolder(showsAll() ? undefined : current || undefined));
   refreshButton.addEventListener('click', () => {
     thumbs.clear();
     load(true);

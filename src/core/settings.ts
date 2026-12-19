@@ -94,6 +94,16 @@ export function parseSettingsText(text: string): { ok: true; raw: Record<string,
 }
 
 /**
+ * The libraries there are: those listed in the settings; with none listed, the one folder konai-draw kept before
+ * there were several (`library.json`), as the first library, called `main`.
+ */
+export function effectiveLibraries(listed: readonly LibraryEntry[], legacyRoot: string | null): LibraryEntry[] {
+  if (listed.length || !legacyRoot) return [...listed];
+  const name = legacyRoot.split(/[\\/]/).filter(Boolean).pop() ?? 'main';
+  return [{ id: 'main', name, path: legacyRoot }];
+}
+
+/**
  * The folder's settings laid over the user's: an item the folder says wins; themes and libraries of both are
  * kept (the folder's first; of two with one id, the folder's); both sets of instructions apply, the folder's
  * first. `user` or `project` may be null (no such file).

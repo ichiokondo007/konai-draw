@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createHash } from 'node:crypto';
 import { crc32, deflateSync } from 'node:zlib';
 import { parse } from '../../src/core/scene.ts';
 import type { DrawElement } from '../../src/core/types.ts';
@@ -66,15 +67,63 @@ function solidPng(w: number, h: number, rgb: readonly [number, number, number]):
 const ICONS: readonly [string, readonly [number, number, number]][] = [['user', [110, 60, 240]], ['server', [80, 160, 220]], ['database', [210, 20, 110]], ['mail', [240, 170, 40]], ['cloud', [120, 190, 120]]];
 
 /**
- * A throwaway working folder and settings folder for one case: nothing of the person's own drawings, settings
- * or library is in reach. With `library`, a small library of plain icons is set up there.
+ * The libraries of the cases that find icons by Japanese wordings: two of them (the first: 手元, the second:
+ * チーム), files with names that say nothing, tags in Japanese and English mixed, one starred. Plain squares.
  */
-export function workspace(library = false, under: string = tmpdir()): { dir: string; work: string; userData: string; done: () => void } {
+const JA_LIBRARIES: readonly { id: string; name: string; icons: readonly { path: string; rgb: readonly [number, number, number]; tags: string[]; favorite?: boolean; description?: string }[] }[] = [
+  { id: 'main', name: '手元', icons: [
+    { path: 'people/p01.png', rgb: [110, 60, 240], tags: ['利用者', 'ユーザー', 'user'] },
+    { path: 'infra/n01.png', rgb: [80, 160, 220], tags: ['Web サーバー', 'サーバー', 'server'], favorite: true },
+    { path: 'infra/n02.png', rgb: [210, 20, 110], tags: ['データベース', 'DB'], favorite: true },
+    { path: 'infra/n03.png', rgb: [240, 120, 40], tags: ['キャッシュ', 'cache'] },
+    { path: 'infra/n04.png', rgb: [240, 170, 40], tags: ['メール', 'mail'], description: 'メール配信' },
+    { path: 'infra/n05.png', rgb: [120, 190, 120], tags: ['ストレージ', 'storage'], description: 'ファイルの置き場' },
+  ] },
+  { id: 'team', name: 'チーム', icons: [
+    { path: 'net/r01.png', rgb: [20, 150, 130], tags: ['ルーター', 'router'] },
+    { path: 'net/f01.png', rgb: [200, 60, 40], tags: ['ファイアウォール', 'firewall'], description: '防火壁' },
+    { path: 'net/l01.png', rgb: [60, 90, 200], tags: ['ロードバランサー', 'LB'], description: '負荷分散' },
+    { path: 'net/s01.png', rgb: [90, 110, 130], tags: ['スイッチ', 'switch'] },
+    { path: 'misc/c01.png', rgb: [150, 200, 240], tags: ['クラウド', 'cloud'] },
+  ] },
+];
+const JA_ICON_SIZE = 32;
+
+/** For a case with the Japanese libraries: each icon id's file id (what an image element made of it carries). */
+export function iconFilesOf(kase: Pick<Case, 'library'>): Record<string, string> {
+  if (kase.library !== 'ja') return {};
+  const out: Record<string, string> = {};
+  for (const lib of JA_LIBRARIES) {
+    for (const icon of lib.icons) out[lib === JA_LIBRARIES[0] ? icon.path : `${lib.id}:${icon.path}`] = createHash('sha256').update(solidPng(JA_ICON_SIZE, JA_ICON_SIZE, icon.rgb)).digest('hex').slice(0, 40);
+  }
+  return out;
+}
+
+/**
+ * A throwaway working folder and settings folder for one case: nothing of the person's own drawings, settings
+ * or library is in reach. With `library`, a small library of plain icons is set up there; with "ja", the two
+ * libraries tagged in Japanese and English (listed in the settings file).
+ */
+export function workspace(library: boolean | 'ja' = false, under: string = tmpdir()): { dir: string; work: string; userData: string; done: () => void } {
   mkdirSync(under, { recursive: true });
   const dir = mkdtempSync(join(under, 'konai-eval-'));
   const work = join(dir, 'work'), userData = join(dir, 'userdata');
   for (const d of [work, userData]) mkdirSync(d);
-  if (library) {
+  if (library === 'ja') {
+    for (const lib of JA_LIBRARIES) {
+      const metas = new Map<string, Record<string, unknown>>();
+      for (const icon of lib.icons) {
+        const file = join(dir, `library-${lib.id}`, icon.path);
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, solidPng(JA_ICON_SIZE, JA_ICON_SIZE, icon.rgb));
+        const items = metas.get(dirname(file)) ?? {};
+        items[icon.path.split('/').pop() ?? ''] = { tags: icon.tags, ...(icon.favorite ? { favorite: true } : {}), ...(icon.description ? { description: icon.description } : {}) };
+        metas.set(dirname(file), items);
+      }
+      for (const [folder, items] of metas) writeFileSync(join(folder, 'konai-library.json'), JSON.stringify({ version: 1, items }));
+    }
+    writeFileSync(join(userData, 'settings.json'), JSON.stringify({ type: 'konai-draw-settings', version: 1, libraries: JA_LIBRARIES.map((l) => ({ id: l.id, name: l.name, path: join(dir, `library-${l.id}`) })) }));
+  } else if (library) {
     const lib = join(dir, 'library');
     mkdirSync(lib);
     for (const [name, rgb] of ICONS) writeFileSync(join(lib, `${name}.png`), solidPng(32, 32, rgb));
@@ -106,7 +155,7 @@ export async function makeStart(kase: Case, work: string, userData: string): Pro
 export async function replay(kase: Case): Promise<{ metrics: Metrics; warnings: string[]; elements: DrawElement[]; start: DrawElement[] | null; text: string; startText: string | null }> {
   const golden = caseOps(kase.id, 'golden');
   if (!golden) throw new Error(`${kase.id}: no golden.ops.json`);
-  const ws = workspace(kase.library === true);
+  const ws = workspace(kase.library ?? false);
   try {
     const start = await makeStart(kase, ws.work, ws.userData);
     const file = join(ws.work, `${kase.id}.konai`);
@@ -116,7 +165,7 @@ export async function replay(kase: Case): Promise<{ metrics: Metrics; warnings: 
     if (!r.ok) throw new Error(`${kase.id}: its model answer was refused: ${r.error}`);
     const elements = readDrawing(join(ws.work, `${kase.id}.konai`)) ?? [];
     const data = r.data as { warnings?: string[] };
-    return { metrics: measureDrawing(elements, kase, start), warnings: data.warnings ?? [], elements, start, text: readFileSync(file, 'utf8'), startText };
+    return { metrics: measureDrawing(elements, kase, start, iconFilesOf(kase)), warnings: data.warnings ?? [], elements, start, text: readFileSync(file, 'utf8'), startText };
   } finally {
     ws.done();
   }

@@ -1,0 +1,32 @@
+{
+  "id": "icons-ja",
+  "order": 19,
+  "title": "日本語の言い回しでアイコンを探す構成図",
+  "kind": "構成図",
+  "features": [
+    "list_icons（複数のライブラリ、タグ、並び順）",
+    "アイコン付きの箱"
+  ],
+  "prompt": "素材ライブラリのアイコンを使って、社内システムの構成図を描いてください。利用者 → 防火壁 → 負荷分散の装置 → Web サーバー → データベース の順につながります。Web サーバーは、ファイルの置き場にも書き込みます。それぞれの箱に、役割に合うアイコンを付けてください。",
+  "expect": {
+    "boxes": [
+      { "name": "user", "text": ["利用者", "ユーザー"] },
+      { "name": "fw", "text": ["防火壁", "ファイアウォール", "Firewall"] },
+      { "name": "lb", "text": ["負荷分散", "ロードバランサー", "LB"] },
+      { "name": "web", "text": ["Web サーバー", "Web"] },
+      { "name": "db", "text": ["データベース", "DB"] },
+      { "name": "files", "text": ["ファイル", "ストレージ", "Storage"] }
+    ],
+    "links": [["user", "fw"], ["fw", "lb"], ["lb", "web"], ["web", "db"], ["web", "files"]],
+    "minImages": 6,
+    "icons": [
+      ["user", "people/p01.png"],
+      ["fw", "team:net/f01.png"],
+      ["lb", "team:net/l01.png"],
+      ["web", "infra/n01.png"],
+      ["db", "infra/n02.png"],
+      ["files", "infra/n05.png"]
+    ]
+  },
+  "library": "ja"
+}

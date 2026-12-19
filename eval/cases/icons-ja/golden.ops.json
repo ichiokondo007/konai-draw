@@ -1,0 +1,21 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   { "key": "user", "label": "利用者", "icon": "people/p01.png" },
+   { "key": "fw", "label": "防火壁", "icon": "team:net/f01.png" },
+   { "key": "lb", "label": "負荷分散", "icon": "team:net/l01.png" },
+   { "key": "web", "label": "Web サーバー", "icon": "サーバー" },
+   { "key": "db", "label": "データベース", "icon": "データベース" },
+   { "key": "files", "label": "ファイルの置き場", "icon": "storage" }
+  ],
+  "edges": [
+   { "from": "user", "to": "fw" },
+   { "from": "fw", "to": "lb" },
+   { "from": "lb", "to": "web" },
+   { "from": "web", "to": "db" },
+   { "from": "web", "to": "files" }
+  ]
+ }
+]

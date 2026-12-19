@@ -284,3 +284,9 @@ test('a theme asked for: in the theme it passes; a colour of one\'s own, or no s
   // Without a theme asked for there is no such count.
   assert.equal(measureDrawing(scene([two({})]), { expect: { boxes: expect.boxes } }).theme, undefined);
 });
+
+test('pictures asked for by role: a box without the picture that suits it is missing', () => {
+  const expect: Expect = { boxes: [{ name: 'db', text: ['DB'] }], icons: [['db', 'infra/n02.png']] };
+  const m = measureDrawing(scene([{ op: 'create', element: { type: 'rectangle', key: 'db', x: 0, y: 0, labels: { center: 'DB' } } }]), { expect }, null, { 'infra/n02.png': 'abc' });
+  assert.deepEqual([m.icons, m.pass], [{ found: 0, total: 1, missing: ['db: infra/n02.png'] }, false]);
+});

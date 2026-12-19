@@ -31,14 +31,20 @@ const api: KonaiApi = {
     }
   }),
   // The asset library: paths relative to the root the user chose; the main process checks every one.
-  libraryChooseRoot: () => ipcRenderer.invoke('library-choose-root'),
+  libraryChooseRoot: (library) => ipcRenderer.invoke('library-choose-root', library ?? null),
   libraryRoot: () => ipcRenderer.invoke('library-root'),
-  libraryList: (path) => ipcRenderer.invoke('library-list', path),
-  librarySearch: (query, tag) => ipcRenderer.invoke('library-search', query, tag ?? null),
-  libraryTags: (fresh) => ipcRenderer.invoke('library-tags', fresh === true),
-  libraryThumbnail: (path) => ipcRenderer.invoke('library-thumbnail', path),
-  libraryRead: (path) => ipcRenderer.invoke('library-read', path),
-  librarySaveMeta: (folder, name, meta) => ipcRenderer.invoke('library-save-meta', folder, name, meta),
+  libraryLibraries: () => ipcRenderer.invoke('library-libraries'),
+  libraryAdd: () => ipcRenderer.invoke('library-add'),
+  libraryRename: (id, name) => ipcRenderer.invoke('library-rename', id, name),
+  libraryRemove: (id) => ipcRenderer.invoke('library-remove', id),
+  libraryOrder: (ids) => ipcRenderer.invoke('library-order', ids),
+  libraryList: (path, library) => ipcRenderer.invoke('library-list', path, library ?? null),
+  librarySearch: (query, tag, library) => ipcRenderer.invoke('library-search', query, tag ?? null, library ?? null),
+  libraryTags: (fresh, library) => ipcRenderer.invoke('library-tags', fresh === true, library ?? null),
+  libraryThumbnail: (path, library) => ipcRenderer.invoke('library-thumbnail', path, library ?? null),
+  libraryRead: (path, library) => ipcRenderer.invoke('library-read', path, library ?? null),
+  librarySaveMeta: (folder, name, meta, library) => ipcRenderer.invoke('library-save-meta', folder, name, meta, library ?? null),
+  libraryChangeMeta: (items, change) => ipcRenderer.invoke('library-change-meta', items, change),
 };
 
 contextBridge.exposeInMainWorld('konai', api);

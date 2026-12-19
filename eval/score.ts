@@ -7,7 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { EVAL_DIR, loadCases, readDrawing } from './lib/cases.ts';
+import { EVAL_DIR, iconFilesOf, loadCases, readDrawing } from './lib/cases.ts';
 import { measureDrawing } from './lib/metrics.ts';
 import { RESULTS_DIR, RUNS_DIR, mostPass, repeatsOf, summarize } from './lib/runs.ts';
 import type { CaseResult, Results, RunMeta } from './lib/runs.ts';
@@ -47,7 +47,7 @@ for (const kase of loadCases()) {
     const dir = join(runDir, kase.id, String(n));
     const drawing = join(dir, 'drawing.konai'), record = join(dir, 'transcript.jsonl'), picture = join(dir, 'render.png');
     const elements = readDrawing(drawing);
-    const metrics = measureDrawing(elements, kase, kase.edit ? readDrawing(join(dir, 'start.konai')) : null);
+    const metrics = measureDrawing(elements, kase, kase.edit ? readDrawing(join(dir, 'start.konai')) : null, iconFilesOf(kase));
     const steps = existsSync(record) ? stepsOf(readFileSync(record, 'utf8').split('\n')) : null;
     let rendered = existsSync(picture);
     if (!noRender && elements?.length) {

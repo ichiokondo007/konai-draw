@@ -164,7 +164,16 @@ async function runSettings(label, cmd, args) {
   const work = mkdtempSync(join(tmpdir(), 'konai-mcp-check-'));
   const userData = join(work, '.userdata');
   mkdirSync(userData);
+  // A 2×1 PNG (signature and header: enough for the size and a data URL).
+  const PNG = Buffer.from('89504e470d0a1a0a0000000d494844520000000200000001080600000000000000', 'hex');
+  const main = join(work, '.lib-main'), team = join(work, '.lib-team');
+  mkdirSync(main); mkdirSync(join(team, 'net'), { recursive: true });
+  writeFileSync(join(main, 'db.png'), PNG);
+  writeFileSync(join(main, 'konai-library.json'), JSON.stringify({ items: { 'db.png': { tags: ['database', 'データベース'] } } }));
+  writeFileSync(join(team, 'net', 'router.png'), PNG);
+  writeFileSync(join(team, 'net', 'konai-library.json'), JSON.stringify({ items: { 'router.png': { tags: ['router', 'ルーター'], favorite: true } } }));
   writeFileSync(join(userData, 'settings.json'), JSON.stringify({ type: 'konai-draw-settings', defaults: { theme: 'mono', direction: 'LR' }, mcp: { renderMaxSide: 500, instructions: 'Labels in English.' },
+    libraries: [{ id: 'main', name: '手元', path: main }, { id: 'team', name: 'チーム', path: team }],
     themes: [{ id: 'team', name: 'チーム', description: 'our colours', roles: { box: { strokeColor: '#112233', backgroundColor: '#ddeeff', fillStyle: 'solid' } } }] }));
   writeFileSync(join(work, 'konai-draw.settings.json'), JSON.stringify({ mcp: { instructions: 'Titles on every frame.' } }));
   const s = session(cmd, args, work, { KONAI_USER_DATA: userData });
@@ -189,6 +198,14 @@ async function runSettings(label, cmd, args) {
     const popScene = json(await s.call('describe', { file: 'named.konai' }));
     const none = await s.call('apply_ops', { file: 'named.konai', ops: [{ op: 'theme', name: 'neon' }] });
     check(`${label}: a theme laid on what is there; an unknown theme is refused with the ones there are`, again?.theme === 'pop' && ['a', 'c'].every((k) => at(popScene, k)?.backgroundColor === '#b3e3fc') && none?.isError === true && /no theme neon.*standard \(標準\).*team \(チーム\)/.test(none.content[0].text), JSON.stringify([again, none]).slice(0, 400));
+    // Two libraries (the user's, listed in the settings): icons of both, the tags and libraries with an empty query, an icon by its tag.
+    const listed = json(await s.call('list_icons', { query: '' }));
+    check(`${label}: list_icons looks in every library, the starred first, and with nothing asked lists the tags and the libraries`, listed?.icons.map((i) => i.id).join() === 'team:net/router.png,db.png'
+      && listed.icons[0].library === 'チーム' && listed.icons[0].favorite === true && listed.tags.join() === 'database,router,データベース,ルーター' && JSON.stringify(listed.libraries) === JSON.stringify([{ id: 'main', name: '手元', icons: 1 }, { id: 'team', name: 'チーム', icons: 1 }]), JSON.stringify(listed));
+    const one = json(await s.call('list_icons', { query: 'ルーター', library: 'team' }));
+    const byTag = json(await s.call('apply_ops', { file: 'icons.konai', ops: [{ op: 'diagram', nodes: [{ key: 'r', label: 'Router', icon: 'team:net/router.png' }, { key: 'd', label: 'DB', icon: 'データベース' }] }] }));
+    const iconScene = json(await s.call('describe', { file: 'icons.konai' }));
+    check(`${label}: an icon is placed by its id in another library, or by a tag that says which`, one?.icons.length === 1 && one.tags === undefined && byTag?.icons?.['データベース'] === 'db.png' && iconScene?.elements.filter((e) => e.type === 'image').length === 2, JSON.stringify([one, byTag]).slice(0, 400));
     const rendered = await s.call('render', { file: 'named.konai' }, 60000);
     const img = rendered?.content?.find((c) => c.type === 'image');
     const png = img ? Buffer.from(img.data, 'base64') : null;
