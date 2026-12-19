@@ -1197,7 +1197,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         case 'sequence':
-        case 'er': {
+        case 'er':
+        case 'swimlane':
+        case 'mindmap': {
           // A diagram kind (kinds.ts): said in one piece, turned into the operations above and handed back here
           // one by one. A theme named on it is the drawing's from here on, as on a diagram.
           if (op.theme !== undefined) setTheme(op.theme, op.restyle);
@@ -1221,6 +1223,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
               icon: (id) => (ctx.image ? ctx.image(id) : 'icons are not available here'),
               style: (raw, filled) => styleFrom(raw, filled, theme),
               measure: (words, size) => ctx.measure(words, size, themeFont(theme) ?? ctx.font),
+              colors: theme?.colors ?? [],
             }, held);
             for (const key of done.keys) diagramKeys.add(key);
             kinds = [...held.filter((k) => k.key !== done.record.key), done.record].slice(-MAX_KINDS);
@@ -1330,7 +1333,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, sequence, er, theme, paper, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, sequence, er, swimlane, mindmap, theme, paper, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
       }
   };
   for (let index = 0; index < list.length; index++) {

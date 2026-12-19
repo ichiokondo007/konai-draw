@@ -249,7 +249,7 @@ test('apply_ops takes a text changed the way describe shows it, and a style as o
   const file = parse(readFileSync(join(dir, 'w.konai'), 'utf8'));
   assert.equal(file.ok && file.elements.find((el) => el.key === 'a>b')?.strokeStyle, 'dashed');
   const refused = await tools.applyOps('w.konai', [{ op: 'setLabel', id: 'a', text: 'x' }]);
-  assert.ok(!refused.ok && /mermaid, sequence, er, theme, paper, label, reorder/.test(refused.error), JSON.stringify(refused));
+  assert.ok(!refused.ok && /mermaid, sequence, er, swimlane, mindmap, theme, paper, label, reorder/.test(refused.error), JSON.stringify(refused));
 }));
 
 test("a diagram's direction is saved in the file and used by the next diagram without one", sandbox(async (dir, userData) => {

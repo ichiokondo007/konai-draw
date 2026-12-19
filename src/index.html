@@ -233,6 +233,19 @@
     <button type="button" id="mermaid-import-run" class="primary">取り込む</button>
   </footer>
 </section>
+<!-- 型から作る (src/editor/kindWindow.ts): a diagram kind written line by line. -->
+<div id="kind-backdrop" hidden></div>
+<section id="kind-window" class="island" role="dialog" aria-modal="true" aria-labelledby="kind-title" hidden>
+  <header class="td-head"><h2 id="kind-title">型から作る</h2><button id="kind-close" type="button" aria-label="閉じる">×</button></header>
+  <div id="kind-tabs" role="tablist" aria-label="図の型"></div>
+  <textarea id="kind-text" spellcheck="false" aria-label="型の中身"></textarea>
+  <p id="kind-how"></p>
+  <p id="kind-message" role="status" hidden></p>
+  <footer class="td-foot">
+    <span class="td-keys">直した文をもう一度「作る」と、違うところだけ直ります ／ Esc 閉じる ／ Ctrl+Enter 作る</span>
+    <button type="button" id="kind-run" class="primary">作る</button>
+  </footer>
+</section>
 <!-- 紙の色 (src/editor/paper.ts): the drawing's paper colour. -->
 <section id="paper" class="island lib-dialog" role="dialog" aria-labelledby="paper-title" hidden>
   <h3 id="paper-title">紙の色</h3>

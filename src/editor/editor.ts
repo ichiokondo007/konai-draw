@@ -418,6 +418,8 @@ export interface Editor {
   openSettings(): void;
   loadSettings(): Promise<void>;
   useTheme(id: string, quiet?: boolean): void;
+  /** kindWindow.ts: the 型から作る window. */
+  openKinds(): void;
   /** paper.ts: the 紙の色 window. */
   openPaper(): void;
   /** library.ts: the drawer reads its libraries again, when it is open. */
@@ -868,6 +870,7 @@ export function createEditor(): Editor {
     useTheme: notInstalled('useTheme'),
     reloadLibrary: notInstalled('reloadLibrary'),
     openPaper: notInstalled('openPaper'),
+    openKinds: notInstalled('openKinds'),
     fitToScene: notInstalled('fitToScene'),
     drawNavigator: () => {},
     navigatorInfo: () => null,

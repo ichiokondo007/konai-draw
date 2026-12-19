@@ -718,3 +718,17 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #paper-colors button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
 #paper-custom { width: 56px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 #fill-lines[hidden] { display: none; }
+
+/* The 型から作る window (src/editor/kindWindow.ts): as the Mermaid window, with a row of kinds above the box. */
+#kind-backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(17, 24, 39, 0.18); }
+#kind-backdrop[hidden], #kind-window[hidden], #kind-message[hidden] { display: none; }
+#kind-window { position: fixed; z-index: 21; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(680px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; padding: 0; }
+#kind-close { width: 28px; height: 28px; border-radius: 6px; font-size: 18px; color: var(--muted); }
+#kind-close:hover { background: var(--hover); }
+#kind-tabs { display: flex; gap: 4px; padding: 0 14px 8px; }
+#kind-tabs button { height: 30px; padding: 0 12px; border-radius: 8px; background: var(--hover); font-size: 13px; }
+#kind-tabs button[aria-selected="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; box-shadow: inset 0 0 0 1px var(--accent); }
+#kind-text { margin: 0 14px 6px; height: 260px; min-height: 120px; resize: vertical; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: #f6fafe; font: 13px/1.6 ui-monospace, monospace; white-space: pre; tab-size: 2; user-select: text; }
+#kind-text:focus { outline: 2px solid var(--accent); outline-offset: -1px; background: #fff; }
+#kind-how { margin: 0 14px 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+#kind-message { margin: 0 14px 10px; color: #b42318; font-size: 13px; overflow-wrap: anywhere; }

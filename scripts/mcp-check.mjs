@@ -192,6 +192,14 @@ async function run(label, cmd, args, { full = true } = {}) {
     const erKey = (k) => erAll?.elements.find((e) => e.key === k);
     check(`${label}: an ER diagram in one operation: tables with their columns, the relation an fk makes tied to both, no warning`, erData?.warnings.length === 0 && erKey('order')?.type === 'table' && erKey('order')?.rows === 4 && erKey('order')?.columns === 2
       && erKey('order>customer')?.from === erKey('order')?.id && erKey('order>customer')?.to === erKey('customer')?.id && Array.isArray(erKey('order>customer')?.fromAnchor) && erAll.kinds[0].kind === 'er', JSON.stringify([erData, erKey('order>customer')]).slice(0, 500));
+    const laneMade = await s.call('apply_ops', { file: 'kinds2.konai', ops: [
+      { op: 'swimlane', lanes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], steps: [{ key: 's1', lane: 'a', label: 'One' }, { key: 's2', lane: 'b', label: 'Two?', shape: 'diamond' }, { key: 's3', lane: 'a', label: 'Three' }], edges: [{ from: 's1', to: 's2' }, { from: 's2', to: 's3', label: 'yes' }] },
+      { op: 'mindmap', root: { label: 'Root', children: [{ label: 'One', children: [{ label: 'Leaf' }] }, { label: 'Two' }] } }] });
+    const laneData = laneMade && !laneMade.isError ? JSON.parse(laneMade.content[0].text) : null;
+    const laneScene = await s.call('describe', { file: 'kinds2.konai' });
+    const laneAll = laneScene && !laneScene.isError ? JSON.parse(laneScene.content[0].text) : null;
+    check(`${label}: swimlanes and a mind map in one operation each, side by side, with no warning; describe says both kinds`, laneData?.warnings.length === 0 && JSON.stringify(laneAll?.kinds) === '[{"key":"swimlane","kind":"swimlane"},{"key":"mindmap","kind":"mindmap"}]'
+      && laneAll.elements.find((e) => e.key === 's2')?.type === 'diamond' && !!laneAll.elements.find((e) => e.key === 'mindmap.1.1') && !laneAll.warnings, JSON.stringify([laneData, laneAll?.kinds]).slice(0, 400));
     const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
     check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
     const rendered = await s.call('render', { file: 'check.konai' }, 60000);

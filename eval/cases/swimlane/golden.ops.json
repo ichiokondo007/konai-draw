@@ -1,0 +1,80 @@
+[
+ {
+  "op": "swimlane",
+  "lanes": [
+   {
+    "key": "sales",
+    "label": "営業"
+   },
+   {
+    "key": "boss",
+    "label": "上長"
+   },
+   {
+    "key": "acct",
+    "label": "経理"
+   }
+  ],
+  "steps": [
+   {
+    "key": "quote",
+    "lane": "sales",
+    "label": "見積を作る"
+   },
+   {
+    "key": "ok",
+    "lane": "boss",
+    "label": "承認する？",
+    "shape": "diamond"
+   },
+   {
+    "key": "bill",
+    "lane": "acct",
+    "label": "請求書を出す"
+   },
+   {
+    "key": "send",
+    "lane": "sales",
+    "label": "顧客に送る"
+   },
+   {
+    "key": "paid",
+    "lane": "acct",
+    "label": "入金を確認する"
+   },
+   {
+    "key": "fix",
+    "lane": "sales",
+    "label": "見積を直す"
+   }
+  ],
+  "edges": [
+   {
+    "from": "quote",
+    "to": "ok"
+   },
+   {
+    "from": "ok",
+    "to": "bill",
+    "label": "はい"
+   },
+   {
+    "from": "bill",
+    "to": "send"
+   },
+   {
+    "from": "send",
+    "to": "paid"
+   },
+   {
+    "from": "ok",
+    "to": "fix",
+    "label": "いいえ"
+   },
+   {
+    "from": "fix",
+    "to": "ok"
+   }
+  ]
+ }
+]

@@ -1,0 +1,46 @@
+[
+ {
+  "op": "mindmap",
+  "root": {
+   "label": "社内勉強会",
+   "children": [
+    {
+     "label": "テーマ",
+     "children": [
+      {
+       "label": "AI の使い方"
+      },
+      {
+       "label": "セキュリティ"
+      },
+      {
+       "label": "図の描き方"
+      }
+     ]
+    },
+    {
+     "label": "進め方",
+     "children": [
+      {
+       "label": "月 1 回"
+      },
+      {
+       "label": "30 分"
+      }
+     ]
+    },
+    {
+     "label": "準備",
+     "children": [
+      {
+       "label": "会議室"
+      },
+      {
+       "label": "告知"
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

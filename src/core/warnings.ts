@@ -276,6 +276,21 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     if (isLinear(el)) rails.add(el.id);
     else if ((el.type === 'rectangle' || el.type === 'ellipse') && !(canHoldLabels(el) && el.labels) && Math.min(el.width, el.height) <= BAR_WIDTH && Math.max(el.width, el.height) >= BAR_LONG * Math.min(el.width, el.height)) rails.add(el.id);
   }
+  // Lanes: unfilled rectangles side by side that share a whole edge (the bands of a swimlane). A line crosses a
+  // lane on its way from one lane to another, as it crosses a rail.
+  const lanes = new Set<string>();
+  const plain = solid.filter((el) => el.type === 'rectangle' && !el.shape && el.backgroundColor === 'transparent');
+  // By its top edge (stacked) and by its left edge (side by side): looked up, not compared pair by pair.
+  const tops = new Map<string, BindableElement>(), lefts = new Map<string, BindableElement>();
+  const r = Math.round;
+  for (const el of plain) {
+    tops.set(`${r(el.x)}:${r(el.width)}:${r(el.y)}`, el);
+    lefts.set(`${r(el.y)}:${r(el.height)}:${r(el.x)}`, el);
+  }
+  for (const a of plain) {
+    const b = tops.get(`${r(a.x)}:${r(a.width)}:${r(a.y + a.height)}`) ?? lefts.get(`${r(a.y)}:${r(a.height)}:${r(a.x + a.width)}`);
+    if (b && b !== a) { lanes.add(a.id); lanes.add(b.id); }
+  }
   const quote = (t: string): string => `"${t.split('\n')[0].slice(0, 30)}"`;
   const lines = els.filter(isLinear);
   for (const line of lines) {
@@ -296,7 +311,7 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     for (const el of near(span)) {
       const b = boxOf.get(el);
       // A line made or changed is looked at against every shape; a line left as it was, against the shapes that changed (one moved into its way).
-      if (!b || tied.has(el.id) || el.type === 'image' || rails.has(el.id) || (!changed.has(line) && !changed.has(el))) continue;
+      if (!b || tied.has(el.id) || el.type === 'image' || rails.has(el.id) || lanes.has(el.id) || (!changed.has(line) && !changed.has(el))) continue;
       // A shape round either end (a frame the line starts or ends in) is crossed on purpose: but not its texts.
       if (ends.some((p) => within(b, p))) {
         if (canHoldLabels(el) && el.labels && labelBoxes(el, measure).some((t) => over(shrunk(t, TEXT_SLACK)))) out.push(`line over text: ${nameOf(line)} runs over the text of ${nameOf(el)} — lead the line another way, or move the text to another place of the frame`);

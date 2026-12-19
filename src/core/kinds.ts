@@ -13,8 +13,8 @@ import { isKey } from './scene.ts';
 import { isShapeName } from './shapes.ts';
 import type { DrawElement, TableElement } from './types.ts';
 
-export type KindName = 'sequence' | 'er';
-export const KIND_NAMES: readonly KindName[] = ['sequence', 'er'];
+export type KindName = 'sequence' | 'er' | 'swimlane' | 'mindmap';
+export const KIND_NAMES: readonly KindName[] = ['sequence', 'er', 'swimlane', 'mindmap'];
 export const isKindName = (v: unknown): v is KindName => KIND_NAMES.some((k) => k === v);
 
 /** A kind a drawing holds: its key, which kind, what was written (to give it again), and the keys of what it made besides its boxes. */
@@ -49,6 +49,8 @@ export class KindError extends Error {}
 /** What a kind needs from the operations entry point: the diagram's, and the width of a text. */
 export interface KindHost extends DiagramHost {
   measure(text: string, size: number): number;
+  /** The drawing's theme's colours for telling things apart (palette colour names); none: an empty list. */
+  colors: readonly string[];
 }
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -457,6 +459,267 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
   return { key: name, kind: 'er', spec, made };
 }
 
+// ---- swimlane ----
+
+const SWIMLANE_FIELDS = ['op', 'key', 'lanes', 'steps', 'edges', 'direction', 'x', 'y'];
+const LANE_FIELDS = ['key', 'label', 'style'];
+const STEP_FIELDS = ['key', 'label', 'lane', 'shape', 'style'];
+const FLOW_FIELDS = ['from', 'to', 'label', 'key', 'style'];
+const SWIMLANE_EXAMPLE = '{op:"swimlane", lanes:[{key:"sales", label:"Sales"}, {key:"boss", label:"Manager"}], steps:[{key:"quote", lane:"sales", label:"Write a quote"}, {key:"ok", lane:"boss", label:"Approve?", shape:"diamond"}], edges:[{from:"quote", to:"ok"}]}';
+/** A lane's title room and the room round its steps; between steps along the flow, and across it. */
+const LANE = { title: 34, pad: 28, along: 90, across: 28 } as const;
+
+function applySwimlane(raw: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+  const extra = Object.keys(raw).find((k) => !SWIMLANE_FIELDS.includes(k));
+  if (extra !== undefined) throw new KindError(`${extra}: not a field of swimlane (${SWIMLANE_FIELDS.filter((k) => k !== 'op').join(', ')})`);
+  const lanes = entries(raw, 'lanes', LANE_FIELDS, 'a lane').map((l, i) => ({ key: aKey(l.key, `lanes[${i}].key`), label: text(l.label, `lanes[${i}].label`) ?? String(l.key), style: l.style }));
+  const steps = entries(raw, 'steps', STEP_FIELDS, 'a step').map((st, i) => {
+    const lane = text(st.lane, `steps[${i}].lane`, true) ?? '';
+    const found = lanes.find((l) => l.key === lane || l.label === lane);
+    if (!found) throw new KindError(`steps[${i}].lane: no lane ${lane} (the lanes: ${lanes.map((l) => l.key).join(', ')})`);
+    if (st.shape !== undefined && !isShapeName(st.shape)) throw new KindError(`steps[${i}].shape: no shape ${String(st.shape)}`);
+    return { key: aKey(st.key, `steps[${i}].key`), label: text(st.label, `steps[${i}].label`) ?? String(st.key), lane: found.key, shape: typeof st.shape === 'string' ? st.shape : undefined, style: st.style };
+  });
+  if (!lanes.length || !steps.length) throw new KindError(`swimlane needs lanes and steps: ${SWIMLANE_EXAMPLE}`);
+  if (new Set([...lanes, ...steps].map((x) => x.key)).size !== lanes.length + steps.length) throw new KindError('lanes, steps: a key is written twice');
+  const stepOf = (v: unknown): string | undefined => steps.find((st) => st.key === v)?.key ?? steps.find((st) => st.label === v)?.key;
+  const edges = entries(raw, 'edges', FLOW_FIELDS, 'an edge').map((e, i) => {
+    const [from, to] = (['from', 'to'] as const).map((end) => {
+      const key = stepOf(e[end]);
+      if (!key) throw new KindError(`edges[${i}].${end}: no step ${String(e[end])} (the steps: ${steps.map((st) => st.key).join(', ')})`);
+      return key;
+    });
+    return { from, to, label: text(e.label, `edges[${i}].label`), key: e.key === undefined ? undefined : aKey(e.key, `edges[${i}].key`), style: e.style };
+  });
+  const down = raw.direction === 'TB';
+  if (raw.direction !== undefined && raw.direction !== 'LR' && raw.direction !== 'TB') throw new KindError('direction must be LR (lanes one under the other, the flow to the right) or TB');
+  const x0 = number(raw.x, 'x'), y0 = number(raw.y, 'y');
+
+  // The steps' boxes: made where they are not there, their words set where they are.
+  const made: string[] = [];
+  const fresh = new Set<string>();
+  for (const [i, st] of steps.entries()) {
+    const el = host.keyed(st.key);
+    if (!el || before?.made.includes(st.key)) made.push(st.key);
+    if (!el) { host.run({ op: 'create', element: { type: st.shape ?? 'rectangle', key: st.key, x: 0, y: 0, labels: { center: st.label }, ...(st.style === undefined ? {} : { style: st.style }) } }, `steps[${i}]`); fresh.add(st.key); }
+    else if (canHoldLabels(el) && el.labels?.center !== st.label) host.run({ op: 'label', id: st.key, text: st.label }, `steps[${i}]`);
+  }
+  // How far along the flow each step stands: one further than the furthest step that leads to it (an edge that leads back does not count).
+  const rank = new Map(steps.map((st) => [st.key, 0]));
+  const state = new Map<string, 'open' | 'done'>();
+  const back = new Set<number>();
+  const visit = (key: string): void => {
+    state.set(key, 'open');
+    edges.forEach((e, i) => {
+      if (e.from !== key || back.has(i)) return;
+      if (state.get(e.to) === 'open') { back.add(i); return; }
+      if (!state.has(e.to)) visit(e.to);
+    });
+    state.set(key, 'done');
+  };
+  for (const st of steps) if (!state.has(st.key)) visit(st.key);
+  for (let pass = 0; pass < steps.length; pass++) {
+    let moved = false;
+    edges.forEach((e, i) => {
+      if (back.has(i) || e.from === e.to) return;
+      const want = (rank.get(e.from) ?? 0) + 1;
+      if ((rank.get(e.to) ?? 0) < want) { rank.set(e.to, want); moved = true; }
+    });
+    if (!moved) break;
+  }
+  // Sizes along the flow and across it (LR: along = x; TB: along = y).
+  const size = (key: string): { along: number; across: number } => { const el = host.keyed(key); const w = el?.width ?? 160, h = el?.height ?? 80; return down ? { along: h, across: w } : { along: w, across: h }; };
+  const ranks = Math.max(...rank.values()) + 1;
+  const wide = Array.from({ length: ranks }, (_, r) => Math.max(0, ...steps.filter((st) => rank.get(st.key) === r).map((st) => size(st.key).along)));
+  const there = lanes.filter((l) => host.keyed(l.key));
+  const origin = there.length ? { x: Math.min(...there.map((l) => host.keyed(l.key)?.x ?? 0)), y: Math.min(...there.map((l) => host.keyed(l.key)?.y ?? 0)) } : freeOrigin(host);
+  const left = x0 ?? origin.x, top = y0 ?? origin.y;
+  // Along the flow: a lane's title first (TB: above its steps), then the ranks.
+  const start = LANE.pad + (down ? LANE.title : 0);
+  const at: number[] = [];
+  let run = start;
+  for (const w of wide) { at.push(run); run += w + LANE.along; }
+  const length = run - LANE.along + LANE.pad;
+  // Across it: each lane as thick as its fullest rank needs.
+  let cross = 0;
+  const places = new Map<string, { along: number; across: number }>();
+  const bands: { key: string; across: number; thick: number }[] = [];
+  for (const lane of lanes) {
+    const mine = steps.filter((st) => st.lane === lane.key);
+    const tall = Math.max(60, ...mine.map((st) => size(st.key).across));
+    const slots = new Map<number, number>();
+    for (const st of mine) {
+      const r = rank.get(st.key) ?? 0, slot = slots.get(r) ?? 0;
+      slots.set(r, slot + 1);
+      const s = size(st.key);
+      places.set(st.key, { along: at[r] + (wide[r] - s.along) / 2, across: cross + (down ? 0 : LANE.title) + LANE.pad + slot * (tall + LANE.across) + (tall - s.across) / 2 });
+    }
+    const rows = Math.max(1, ...slots.values());
+    const thick = (down ? 0 : LANE.title) + LANE.pad * 2 + rows * tall + (rows - 1) * LANE.across;
+    bands.push({ key: lane.key, across: cross, thick });
+    cross += thick;
+  }
+  const xy = (along: number, across: number): { x: number; y: number } => (down ? { x: left + across, y: top + along } : { x: left + along, y: top + across });
+  // The lanes: bands that touch, behind everything; a line may cross a band on its way (see warnings.ts).
+  for (const [i, lane] of lanes.entries()) {
+    const band = bands[i], p = xy(0, band.across), box = down ? { width: band.thick, height: length } : { width: length, height: band.thick };
+    const was = host.keyed(lane.key);
+    if (!was || before?.made.includes(lane.key)) made.push(lane.key);
+    if (!was) {
+      host.run({ op: 'create', element: { type: 'rectangle', key: lane.key, x: Math.round(p.x), y: Math.round(p.y), ...box, labels: { [down ? 'top' : 'topLeft']: lane.label }, style: lane.style ?? { strokeColor: 'gray', strokeWidth: 1, backgroundColor: 'transparent', rounded: false } } }, `lanes[${i}]`);
+      host.run({ op: 'reorder', ids: [lane.key], to: 'back' }, `lanes[${i}]`);
+    } else {
+      host.run({ op: 'update', id: lane.key, set: { x: Math.round(p.x), y: Math.round(p.y), ...box } }, `lanes[${i}]`);
+      if (canHoldLabels(was) && !Object.values(was.labels ?? {}).includes(lane.label)) host.run({ op: 'label', id: lane.key, slot: down ? 'top' : 'topLeft', text: lane.label }, `lanes[${i}]`);
+    }
+  }
+  for (const [i, st] of steps.entries()) {
+    const p = places.get(st.key);
+    if (p) { const q = xy(p.along, p.across); placeAt(host, st.key, q.x, q.y, `steps[${i}]`); }
+  }
+  // The edges: forward from the far side of one step to the near side of the next; one that leads back, round by the other sides.
+  const laneAt = (key: string): number => lanes.findIndex((l) => l.key === steps.find((st) => st.key === key)?.lane);
+  const [near, far, low, high] = down ? ['top', 'bottom', 'left', 'right'] : ['left', 'right', 'top', 'bottom'];
+  for (const [i, e] of edges.entries()) {
+    const path = `edges[${i}]`;
+    let key = e.key ?? `${e.from}>${e.to}`;
+    for (let n = 2; made.includes(key); n++) key = `${e.from}>${e.to}#${n}`;
+    const forward = (rank.get(e.to) ?? 0) > (rank.get(e.from) ?? 0);
+    const sameRank = (rank.get(e.to) ?? 0) === (rank.get(e.from) ?? 0);
+    const below = laneAt(e.to) > laneAt(e.from), above = laneAt(e.to) < laneAt(e.from);
+    const sides = forward ? { fromSide: far, toSide: near }
+      : sameRank ? { fromSide: below ? high : low, toSide: below ? low : high }
+      : { fromSide: below ? high : low, toSide: below || above ? far : low };
+    const was = host.keyed(key);
+    if (was && !isLinear(was)) throw new KindError(`${path}: ${key} is a ${was.type}, not a line`);
+    if (was) host.run({ op: 'reconnect', id: key, from: e.from, to: e.to, ...sides }, path);
+    else host.run({ op: 'connect', key, from: e.from, to: e.to, ...sides, kind: 'arrow', route: 'elbow', ...(e.style === undefined ? {} : { style: e.style }) }, path);
+    const now = host.keyed(key);
+    if (now && isLinear(now) && (now.label ?? '') !== (e.label ?? '')) host.run({ op: 'label', id: key, text: e.label ?? '' }, path);
+    made.push(key);
+  }
+  dropStale(host, before, made, 'swimlane');
+  const { op: _op, ...spec } = raw;
+  return { key: raw.key === undefined ? 'swimlane' : aKey(raw.key, 'key'), kind: 'swimlane', spec, made };
+}
+
+// ---- mindmap ----
+
+const MINDMAP_FIELDS = ['op', 'key', 'root', 'sides', 'x', 'y'];
+const NODE_FIELDS = ['key', 'label', 'children', 'style'];
+const MINDMAP_EXAMPLE = '{op:"mindmap", root:{label:"Plan", children:[{label:"Market", children:[{label:"Rivals"}]}, {label:"Cost"}]}}';
+/** Between a node and its children; between neighbours; at most this deep and this many nodes. */
+const MIND = { out: 70, apart: 14, depth: 8, nodes: 300 } as const;
+interface MindNode { key: string; label: string; style?: unknown; children: MindNode[]; depth: number; branch: number }
+
+function applyMindmap(raw: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+  const extra = Object.keys(raw).find((k) => !MINDMAP_FIELDS.includes(k));
+  if (extra !== undefined) throw new KindError(`${extra}: not a field of mindmap (${MINDMAP_FIELDS.filter((k) => k !== 'op').join(', ')})`);
+  if (!isFields(raw.root)) throw new KindError(`mindmap needs a root: ${MINDMAP_EXAMPLE}`);
+  const name = raw.key === undefined ? 'mindmap' : aKey(raw.key, 'key');
+  if (raw.sides !== undefined && raw.sides !== 'both' && raw.sides !== 'right') throw new KindError('sides must be both or right');
+  let count = 0;
+  const seen = new Set<string>();
+  /** The tree as written; a node with no key is called by its place (plan.2.1). */
+  const read = (v: Fields, path: string, place: string, depth: number, branch: number): MindNode => {
+    const bad = Object.keys(v).find((k) => !NODE_FIELDS.includes(k));
+    if (bad !== undefined) throw new KindError(`${path}.${bad}: not a field of a node (${NODE_FIELDS.join(', ')})`);
+    if (depth > MIND.depth || ++count > MIND.nodes) throw new KindError(`a mindmap has at most ${MIND.nodes} nodes, ${MIND.depth} deep`);
+    const key = v.key === undefined ? place : aKey(v.key, `${path}.key`);
+    if (seen.has(key)) throw new KindError(`${path}: key ${key} is written twice`);
+    seen.add(key);
+    const kids = v.children === undefined ? [] : v.children;
+    if (!Array.isArray(kids)) throw new KindError(`${path}.children must be a list`);
+    const list: readonly unknown[] = kids;
+    return {
+      key, label: text(v.label, `${path}.label`, true) ?? '', style: v.style, depth, branch,
+      children: list.map((c, i) => {
+        if (!isFields(c)) throw new KindError(`${path}.children[${i}] must be an object`);
+        return read(c, `${path}.children[${i}]`, `${key}.${i + 1}`, depth + 1, depth === 0 ? i : branch);
+      }),
+    };
+  };
+  const root = read(raw.root, 'root', name, 0, -1);
+  const x0 = number(raw.x, 'x'), y0 = number(raw.y, 'y');
+  const all: MindNode[] = [];
+  const walk = (n: MindNode): void => { all.push(n); n.children.forEach(walk); };
+  walk(root);
+
+  // The nodes: the root a box, its branches boxes in the theme's colours, what hangs on them words on a line.
+  const made: string[] = [];
+  const rootWas = host.keyed(root.key);
+  for (const n of all) {
+    const el = host.keyed(n.key);
+    made.push(n.key);
+    if (el) { if (canHoldLabels(el) && el.labels?.center !== n.label) host.run({ op: 'label', id: n.key, text: n.label }, n.key); continue; }
+    const hue = n.depth >= 1 && host.colors.length ? host.colors[n.branch % host.colors.length] : undefined;
+    const style = n.style ?? (n.depth === 0 ? { strokeWidth: 4 } : n.depth === 1 ? (hue ? { preset: 'card', color: hue } : {}) : { strokeColor: 'transparent', backgroundColor: 'transparent' });
+    // Words on a line (past the branches) take only the room their words need.
+    const leaf = n.depth >= 2 ? { labelSize: 16, width: Math.round(Math.max(...n.label.split('\n').map((l) => host.measure(l, 16))) + 20), height: 22 * n.label.split('\n').length + 12 } : {};
+    host.run({ op: 'create', element: { type: 'rectangle', key: n.key, x: 0, y: 0, labels: { center: n.label }, ...leaf, style } }, n.key);
+  }
+  // Laid out: each node beside its parent, its children one under the other, a subtree as tall as what hangs on it.
+  const box = (key: string): { w: number; h: number } => { const el = host.keyed(key); return { w: el?.width ?? 120, h: el?.height ?? 40 }; };
+  const tall = new Map<string, number>();
+  const height = (n: MindNode): number => {
+    const kids = n.children.reduce((sum, c) => sum + height(c), 0) + Math.max(0, n.children.length - 1) * MIND.apart;
+    const h = Math.max(box(n.key).h, kids);
+    tall.set(n.key, h);
+    return h;
+  };
+  // The branches to the two sides, as even as they come (each to the side that has less so far).
+  const right: MindNode[] = [], leftSide: MindNode[] = [];
+  let rightTall = 0, leftTall = 0;
+  for (const c of root.children) {
+    const h = height(c);
+    if (raw.sides === 'right' || rightTall <= leftTall) { right.push(c); rightTall += h + MIND.apart; } else { leftSide.push(c); leftTall += h + MIND.apart; }
+  }
+  const rootBox = box(root.key);
+  const pos = new Map<string, { x: number; y: number }>([[root.key, { x: -rootBox.w / 2, y: -rootBox.h / 2 }]]);
+  const lay = (n: MindNode, side: 1 | -1, edge: number, top: number): void => {
+    const b = box(n.key), h = tall.get(n.key) ?? b.h;
+    pos.set(n.key, { x: side > 0 ? edge : edge - b.w, y: top + (h - b.h) / 2 });
+    const kids = n.children.reduce((sum, c) => sum + (tall.get(c.key) ?? 0), 0) + Math.max(0, n.children.length - 1) * MIND.apart;
+    let y = top + (h - kids) / 2;
+    for (const c of n.children) { lay(c, side, side > 0 ? edge + b.w + MIND.out : edge - b.w - MIND.out, y); y += (tall.get(c.key) ?? 0) + MIND.apart; }
+  };
+  for (const [list, side, total] of [[right, 1, rightTall], [leftSide, -1, leftTall]] as const) {
+    let y = -(total - MIND.apart) / 2;
+    for (const c of list) { lay(c, side, side * (rootBox.w / 2 + MIND.out), y); y += (tall.get(c.key) ?? 0) + MIND.apart; }
+  }
+  // Where the whole goes: as written; else the root stays where it is; else beside what is there.
+  const minX = Math.min(...[...pos].map(([k, p]) => p.x)), minY = Math.min(...[...pos].map(([, p]) => p.y));
+  const free = freeOrigin(host);
+  const rootAt = pos.get(root.key) ?? { x: 0, y: 0 };
+  const dx = x0 !== undefined ? x0 - minX : rootWas ? rootWas.x - rootAt.x : free.x - minX;
+  const dy = y0 !== undefined ? y0 - minY : rootWas ? rootWas.y - rootAt.y : free.y - minY;
+  for (const n of all) { const p = pos.get(n.key); if (p) placeAt(host, n.key, p.x + dx, p.y + dy, n.key); }
+  // The lines: curves from parent to child, in the branch's colour.
+  const sideOf = new Map<string, 1 | -1>();
+  const mark = (n: MindNode, side: 1 | -1): void => { sideOf.set(n.key, side); n.children.forEach((c) => mark(c, side)); };
+  right.forEach((c) => mark(c, 1));
+  leftSide.forEach((c) => mark(c, -1));
+  const join = (parent: MindNode): void => {
+    for (const c of parent.children) {
+      const key = `${parent.key}>${c.key}`, side = sideOf.get(c.key) ?? 1;
+      const sides = { fromSide: side > 0 ? 'right' : 'left', toSide: side > 0 ? 'left' : 'right' };
+      const was = host.keyed(key);
+      if (was && isLinear(was)) host.run({ op: 'reconnect', id: key, from: parent.key, to: c.key, ...sides }, key);
+      else {
+        const branch = host.keyed(all.find((n) => n.depth === 1 && n.branch === c.branch)?.key ?? '');
+        const colour = host.colors.length && branch && branch.strokeColor !== 'transparent' ? { style: { strokeColor: branch.strokeColor } } : {};
+        host.run({ op: 'connect', key, from: parent.key, to: c.key, ...sides, kind: 'line', route: 'curve', ...colour }, key);
+      }
+      made.push(key);
+      join(c);
+    }
+  };
+  join(root);
+  dropStale(host, before, made, 'mindmap');
+  const { op: _op, ...spec } = raw;
+  return { key: name, kind: 'mindmap', spec, made };
+}
+
 /**
  * One kind applied through `host`. `kinds`: what the drawing holds (to know what the same kind made before).
  * Returns its record, and the keys of what it made or named (for the answer's names).
@@ -469,7 +732,7 @@ export function applyKind(raw: Fields, host: KindHost, kinds: readonly KindRecor
   const other = kinds.find((k) => k.key === name && k.kind !== kind);
   if (other) throw new KindError(`key ${String(name)} is the ${other.kind} of this drawing: give this ${kind} another key`);
   try {
-    const record = kind === 'sequence' ? applySequence(raw, host, before) : applyEr(raw, host, before);
+    const record = kind === 'sequence' ? applySequence(raw, host, before) : kind === 'er' ? applyEr(raw, host, before) : kind === 'swimlane' ? applySwimlane(raw, host, before) : applyMindmap(raw, host, before);
     const boxes = kind === 'sequence' ? record.made.filter((k) => k.endsWith('.life')).map((k) => k.slice(0, -5)) : record.made;
     return { record, keys: [...new Set([...boxes, ...record.made])] };
   } catch (e) {

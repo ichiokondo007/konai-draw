@@ -176,7 +176,7 @@ module.exports = async (ctx) => {
     const moreOpen = () => js(`!document.getElementById('more-menu').hidden`);
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
-    check('the … button opens its menu with eight items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,mermaid,paper,settings,effects');
+    check('the … button opens its menu with nine items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,mermaid,paper,settings,kinds,effects');
     check('the later item is grey with a tooltip, 塗りつぶし is not', await js(`(() => { const b = document.querySelector('#more-menu [data-item=toShapes]'), f = document.querySelector('#more-menu [data-item=fill]'); return b.getAttribute('aria-disabled') === 'true' && b.dataset.tip === '次のフェーズで追加します' && f.getAttribute('aria-disabled') !== 'true'; })()`));
     const snapshot = JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]);
     await clickAt(...(await centreOf('#more-menu [data-item=toShapes]')));
@@ -5546,6 +5546,88 @@ module.exports = async (ctx) => {
     const order2 = await by('order');
     check('er given again with a column more: the same table has a row more, and the relation is at its column\'s row again', again.ok && again.warnings.length === 0 && order2.id === orderId && order2.cells.length === 5 && Math.abs(tips(await by('order>customer'))[0][1] - rowY(order2, 3)) < 2);
     await shot('1-er-given-again.png');
+    wc.send('menu', 'new'); await sleep(400);
+  }
+
+  // ---- diagram kinds: swimlanes and a mind map; the 型から作る window ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_KINDS_SHOTS;
+    const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
+    const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+    const apply = (ops) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(ops)}); window.dispatchEvent(new Event('resize')); return JSON.parse(JSON.stringify(r)); })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    const reset = () => js(`(() => { const s = window.__konaiDebug.state; Object.assign(s.currentStyle, { strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: true, opacity: 100 }); for (const k of ['cornerRadius', 'fillDensity', 'fillAngle']) delete s.currentStyle[k]; s.currentFont = 'konai-font'; s.theme = null; s.background = '#ffffff'; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    await reset();
+    const inside = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height;
+
+    const LANES = { op: 'swimlane', x: 110, y: 100,
+      lanes: [{ key: 'sales', label: '営業' }, { key: 'boss', label: '上長' }, { key: 'acct', label: '経理' }],
+      steps: [{ key: 'quote', lane: 'sales', label: '見積を作る' }, { key: 'ok', lane: 'boss', label: '承認する？', shape: 'diamond' }, { key: 'bill', lane: 'acct', label: '請求書を出す' },
+        { key: 'send', lane: 'sales', label: '顧客に送る' }, { key: 'paid', lane: 'acct', label: '入金を確認する' }, { key: 'fix', lane: 'sales', label: '見積を直す' }],
+      edges: [{ from: 'quote', to: 'ok' }, { from: 'ok', to: 'bill', label: 'はい' }, { from: 'bill', to: 'send' }, { from: 'send', to: 'paid' }, { from: 'ok', to: 'fix', label: 'いいえ' }, { from: 'fix', to: 'ok' }] };
+    const lanes = await apply([LANES]);
+    const [sales, boss, acct] = [await by('sales'), await by('boss'), await by('acct')];
+    check('swimlane: one operation draws the lanes as bands and each step in its lane along the flow, with no warning', lanes.ok && lanes.warnings.length === 0 && Math.abs(boss.y - (sales.y + sales.height)) < 1 && Math.abs(acct.y - (boss.y + boss.height)) < 1 && sales.width === acct.width
+      && inside(await by('quote'), sales) && inside(await by('ok'), boss) && inside(await by('paid'), acct) && inside(await by('fix'), sales) && (await by('ok')).type === 'diamond' && (await by('quote')).x < (await by('ok')).x
+      && (await S('s.kinds'))[0].kind === 'swimlane', JSON.stringify(lanes.warnings));
+    await shot('2-swimlane.png');
+
+    wc.send('menu', 'new'); await sleep(500);
+    const MAP = { op: 'mindmap', x: 120, y: 110, theme: 'pop', root: { label: '社内勉強会', children: [
+      { label: 'テーマ', children: [{ label: 'AI の使い方' }, { label: 'セキュリティ' }, { label: '図の描き方' }] },
+      { label: '進め方', children: [{ label: '月 1 回' }, { label: '30 分' }] },
+      { label: '準備', children: [{ label: '会議室' }, { label: '告知' }] },
+      { label: '振り返り', children: [{ label: 'アンケート' }] }] } };
+    const map = await apply([MAP]);
+    const root = await by('mindmap'), rootX = root.x + root.width / 2;
+    const branches = await Promise.all(['mindmap.1', 'mindmap.2', 'mindmap.3', 'mindmap.4'].map(by));
+    check('mindmap: one operation spreads the branches to both sides of the root, each in a colour of the theme, with no warning', map.ok && map.warnings.length === 0 && branches.some((b) => b.x > rootX) && branches.some((b) => b.x + b.width < rootX)
+      && new Set(branches.map((b) => b.backgroundColor)).size === 4 && (await by('mindmap>mindmap.1')).route === 'curve' && (await by('mindmap.1.1')).strokeColor === 'transparent', JSON.stringify([map.warnings, branches.map((b) => b.backgroundColor)]));
+    await shot('2-mindmap.png');
+    await reset();
+
+    // The window: a kind written line by line.
+    wc.send('menu', 'new'); await sleep(500);
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="kinds"]'); await sleep(400);
+    const tabs = () => js(`[...document.querySelectorAll('#kind-tabs button')].map((b) => b.textContent + (b.getAttribute('aria-selected') === 'true' ? '*' : '')).join()`);
+    const setText = (t) => js(`(() => { const e = document.getElementById('kind-text'); e.value = ${JSON.stringify(t)}; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const said = () => js(`(() => { const m = document.getElementById('kind-message'); return m.hidden ? '' : m.textContent; })()`);
+    check('型から作る… opens the window with the four kinds, the first chosen, a sample shown as a hint', await js(`!document.getElementById('kind-window').hidden`) && await tabs() === 'シーケンス図*,ER 図,スイムレーン,マインドマップ'
+      && (await js(`document.getElementById('kind-text').placeholder`)).includes('->') && await js(`document.getElementById('kind-text').value`) === '');
+    await setText('利用者 -> Web: ログイン画面を開く\nWeb -> API: 認証を依頼\nこれは読めない行');
+    await shot('2-kind-window.png');
+    await click('#kind-run'); await sleep(300);
+    check('a line that cannot be read is said with its number, and nothing is made', (await said()).includes('3 行目') && (await els()).length === 0 && await js(`!document.getElementById('kind-window').hidden`));
+    await setText('利用者 -> Web: ログイン画面を開く\nWeb -> API: 認証を依頼\nAPI --> Web: 結果\nWeb --> 利用者: ホーム画面');
+    await click('#kind-run'); await sleep(600);
+    const web = await by('Web');
+    check('作る makes the sequence diagram from the text and closes the window', await js(`document.getElementById('kind-window').hidden`) && !!web && (await by('m3')).strokeStyle === 'dashed' && (await els()).filter((e) => e.type === 'arrow').length === 4 && (await S('s.kinds'))[0].kind === 'sequence');
+    await shot('2-kind-window-made.png');
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="kinds"]'); await sleep(400);
+    check('opened again, the window shows what the drawing holds, marked, and offers 作り直す', await tabs() === 'シーケンス図 ●*,ER 図,スイムレーン,マインドマップ' && (await js(`document.getElementById('kind-text').value`)).split('\n')[2] === 'API --> Web: 結果' && await js(`document.getElementById('kind-run').textContent`) === '作り直す');
+    await setText('利用者 -> Web: ログイン画面を開く\nWeb -> API: 認証を依頼\nAPI -> DB: 利用者を検索\nDB --> API: 利用者の情報\nAPI --> Web: 結果\nWeb --> 利用者: ホーム画面');
+    const count = (await els()).length;
+    await click('#kind-run'); await sleep(600);
+    check('作り直す changes only what differs: the same boxes, an actor and two messages more, one undo step', (await by('Web')).id === web.id && !!(await by('DB')) && (await els()).filter((e) => e.type === 'arrow').length === 6 && (await els()).length > count);
+    await key('z', ['control']); await sleep(300);
+    check('and undo takes it back in one step', (await els()).length === count && !(await by('DB')));
+    // Another kind from the window: an empty box takes the sample.
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="kinds"]'); await sleep(400);
+    await click('#kind-tabs [data-kind="mindmap"]'); await sleep(250);
+    check('another kind is chosen by its tab', await tabs() === 'シーケンス図 ●,ER 図,スイムレーン,マインドマップ*' && (await js(`document.getElementById('kind-how').textContent`)).includes('字下げ'));
+    await click('#kind-run'); await sleep(600);
+    check('an empty box makes the sample of the kind, beside what is there', !!(await by('mindmap')) && (await by('mindmap')).x > (await by('Web')).x && (await S('s.kinds')).map((k) => k.kind).join() === 'sequence,mindmap');
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="kinds"]'); await sleep(400);
+    await key('Escape'); await sleep(250);
+    check('Escape closes the window', await js(`document.getElementById('kind-window').hidden && document.getElementById('kind-backdrop').hidden`));
+    await reset();
     wc.send('menu', 'new'); await sleep(400);
   }
 

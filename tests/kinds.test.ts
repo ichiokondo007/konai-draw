@@ -233,3 +233,85 @@ test('er: a relation written from the key to the column that refers to it is not
     relations: [{ from: 'customer.顧客ID', to: 'order.顧客ID', kind: '1-n' }] }]);
   assert.deepEqual(r.elements.filter((e) => e.type === 'line').map((e) => e.key), ['customer>order']);
 });
+
+// ---- swimlane, mindmap ----
+const QUOTE = { op: 'swimlane',
+  lanes: [{ key: 'sales', label: '営業' }, { key: 'boss', label: '上長' }, { key: 'acct', label: '経理' }],
+  steps: [{ key: 'quote', lane: 'sales', label: '見積を作る' }, { key: 'ok', lane: 'boss', label: '承認？', shape: 'diamond' }, { key: 'bill', lane: 'acct', label: '請求書を出す' },
+    { key: 'fix', lane: 'sales', label: '見積を直す' }, { key: 'send', lane: 'sales', label: '送る' }],
+  edges: [{ from: 'quote', to: 'ok' }, { from: 'ok', to: 'bill', label: 'はい' }, { from: 'ok', to: 'fix', label: 'いいえ' }, { from: 'fix', to: 'ok' }, { from: 'bill', to: 'send' }] };
+const inside = (a: DrawElement, b: DrawElement): boolean => a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height;
+
+test('swimlane: each lane a band with its name, one under the other; each step in its lane, later steps further along; no warnings', () => {
+  const r = run([], [QUOTE]);
+  assert.deepEqual(r.warnings, []);
+  const els = r.elements;
+  const lanes = ['sales', 'boss', 'acct'].map((k) => key(els, k));
+  assert.ok(lanes.every((l, i) => i === 0 || (Math.abs(l.y - (lanes[i - 1].y + lanes[i - 1].height)) < 1 && l.x === lanes[0].x && l.width === lanes[0].width)), 'bands of one width, touching');
+  assert.deepEqual(lanes.map((l) => Object.values((l as { labels?: Record<string, string> }).labels ?? {})[0]), ['営業', '上長', '経理']);
+  for (const [step, lane] of [['quote', 'sales'], ['ok', 'boss'], ['bill', 'acct'], ['fix', 'sales'], ['send', 'sales']]) assert.ok(inside(key(els, step), key(els, lane)), `${step} in ${lane}`);
+  assert.ok(key(els, 'quote').x < key(els, 'ok').x && key(els, 'ok').x < key(els, 'bill').x && key(els, 'bill').x < key(els, 'send').x, 'along the flow');
+  assert.equal((key(els, 'ok') as { type: string }).type, 'diamond');
+  const yes = line(els, 'ok>bill');
+  assert.deepEqual([yes.label, yes.startBinding?.elementId, yes.endBinding?.elementId], ['はい', key(els, 'ok').id, key(els, 'bill').id]);
+  assert.deepEqual((r.kinds as KindRecord[]).map((k) => k.kind), ['swimlane']);
+  // The lanes lie behind the steps.
+  assert.ok(els.indexOf(lanes[0]) < els.indexOf(key(els, 'quote')));
+});
+
+test('swimlane: top to bottom turns it; given again, a step more goes into its lane and the same elements stay', () => {
+  const tb = run([], [{ ...QUOTE, direction: 'TB' }]);
+  assert.deepEqual(tb.warnings, []);
+  assert.ok(key(tb.elements, 'boss').x > key(tb.elements, 'sales').x && key(tb.elements, 'ok').y > key(tb.elements, 'quote').y);
+  const first = run([], [QUOTE]);
+  const more = run(first.elements, [{ ...QUOTE, steps: [...QUOTE.steps, { key: 'paid', lane: 'acct', label: '入金を確認' }], edges: [...QUOTE.edges, { from: 'send', to: 'paid' }] }], ctx({ kinds: first.kinds }));
+  assert.deepEqual(more.warnings, []);
+  for (const k of ['sales', 'quote', 'ok', 'ok>bill']) assert.equal(key(more.elements, k).id, key(first.elements, k).id);
+  assert.ok(inside(key(more.elements, 'paid'), key(more.elements, 'acct')) && key(more.elements, 'paid').x > key(more.elements, 'send').x);
+  assert.match(refused([], [{ op: 'swimlane', lanes: [{ key: 'a', label: 'A' }], steps: [{ key: 's', lane: 'b', label: 'S' }] }]), /swimlane: steps\[0\]\.lane: no lane b \(the lanes: a\)/);
+  assert.match(refused([], [{ op: 'swimlane' }]), /swimlane needs lanes and steps.*\{op:"swimlane"/);
+});
+
+const PLAN = { op: 'mindmap', key: 'plan', root: { label: '新サービス', children: [
+  { label: '市場', children: [{ label: '競合' }, { label: '利用者の声' }] },
+  { label: '機能', children: [{ label: '検索' }, { label: '通知' }, { label: '決済' }] },
+  { key: 'cost', label: '費用', children: [{ label: '開発' }] }] } };
+
+test('mindmap: the root in the middle, branches to both sides, children beyond their parents, nothing on anything else; no warnings', () => {
+  const r = run([], [PLAN]);
+  assert.deepEqual(r.warnings, []);
+  const els = r.elements;
+  const root = key(els, 'plan'), cx = root.x + root.width / 2;
+  const sides = ['plan.1', 'plan.2', 'cost'].map((k) => Math.sign(key(els, k).x + key(els, k).width / 2 - cx));
+  assert.ok(sides.includes(1) && sides.includes(-1), 'on both sides');
+  // A child lies further out than its parent, on the same side.
+  for (const [parent, child] of [['plan.1', 'plan.1.1'], ['plan.2', 'plan.2.3'], ['cost', 'cost.1']]) {
+    const p = key(els, parent), c = key(els, child), side = Math.sign(p.x - root.x);
+    assert.ok(side > 0 ? c.x > p.x + p.width : c.x + c.width < p.x, `${child} beyond ${parent}`);
+    const l = line(els, `${parent}>${child}`);
+    assert.deepEqual([l.startBinding?.elementId, l.endBinding?.elementId], [p.id, c.id]);
+  }
+  const boxes = els.filter((e) => e.type === 'rectangle');
+  for (const a of boxes) for (const b of boxes) if (a !== b) assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y, `${a.key} and ${b.key} apart`);
+  assert.deepEqual((r.kinds as KindRecord[]).map((k) => [k.key, k.kind]), [['plan', 'mindmap']]);
+});
+
+test('mindmap: to the right only; given again with a branch more, the same nodes stay; a theme\'s colours tell the branches apart', () => {
+  const right = run([], [{ ...PLAN, sides: 'right' }]);
+  const root = key(right.elements, 'plan');
+  assert.ok(['plan.1', 'plan.2', 'cost'].every((k) => key(right.elements, k).x > root.x + root.width));
+  const first = run([], [PLAN]);
+  const grown = { ...PLAN, root: { ...PLAN.root, children: [...PLAN.root.children, { label: '体制', children: [{ label: '3 人' }] }] } };
+  const more = run(first.elements, [grown], ctx({ kinds: first.kinds }));
+  assert.deepEqual(more.warnings, []);
+  for (const k of ['plan', 'plan.1', 'plan.2.3', 'cost', 'plan>plan.1']) assert.equal(key(more.elements, k).id, key(first.elements, k).id);
+  assert.ok(key(more.elements, 'plan.4.1'));
+  // A branch taken out goes, with what hung on it.
+  const less = run(more.elements, [PLAN], ctx({ kinds: more.kinds }));
+  assert.equal(less.elements.some((e) => e.key === 'plan.4' || e.key === 'plan.4.1' || e.key === 'plan>plan.4'), false);
+  const coloured = run([], [{ ...PLAN, theme: 'pop' }]);
+  const fills = ['plan.1', 'plan.2', 'cost'].map((k) => key(coloured.elements, k).backgroundColor);
+  assert.equal(new Set(fills).size, 3, JSON.stringify(fills));
+  assert.match(refused([], [{ op: 'mindmap' }]), /mindmap needs a root.*\{op:"mindmap"/);
+  assert.match(refused([], [{ op: 'mindmap', root: { label: 'a', children: [{ text: 'b' }] } }]), /root\.children\[0\]\.text: not a field of a node/);
+});

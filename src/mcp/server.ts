@@ -14,7 +14,8 @@ import { settingsGuide } from './guide.ts';
 
 const INSTRUCTIONS = `konai-draw makes hand-drawn diagrams (.konai files) for documents: rough architecture sketches,
 wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a flowchart text;
-a sequence diagram: sequence; an ER diagram: er), then look with
+a sequence diagram: sequence; an ER diagram: er;
+swimlanes: swimlane; a mind map: mindmap), then look with
 render and fix what looks wrong.
 
 Files: a path to a .konai file inside the working folder (made if missing).
@@ -64,6 +65,11 @@ An ER diagram (tables and how they refer to each other) is one er operation:
 - each table is a table (its name, then a row per column); a relation — fk makes one — is a line tied at its columns' rows
   (from / to may name a table alone: its key's row). Given again, a table's columns follow what is written.
   describe lists the kinds a drawing holds (kinds: key, kind).
+A swimlane diagram (who does which step) is one swimlane operation; a mind map one mindmap operation:
+{op:"swimlane", lanes:[{key, label}], steps:[{key, lane, label, shape?}], edges:[{from, to, label?}], direction?:"LR"|"TB"}
+{op:"mindmap", root:{label, children:[{label, key?, children?}]}, sides?:"both"|"right", key?}
+- lanes are bands, each step stands in its lane along the flow; a mind map's branches spread from the root (a node without a
+  key is named by its place: mindmap.2.1). Given again, only what differs changes.
 
 Operations:
 - create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, key?, ...}}
@@ -209,7 +215,7 @@ export async function startServer(): Promise<void> {
 
   server.registerTool('apply_ops', {
     description: 'Apply a list of drawing operations to a .konai file, all or nothing (see the server instructions for the operations). Returns the new revision, ids, refs, warnings (to mend) and hints (may be better mended). '
-      + 'A sequence diagram is one {op:"sequence", actors:[{key, label}], messages:[{from, to, label, kind?:"reply"}]}; an ER diagram one {op:"er", tables:[{key, name, columns:[{name, pk?, fk?:"table.column"}]}], relations?:[{from:"table.column", to:"table.column", kind?:"1-n"}]} — not boxes and lines made one by one. Looks by name: theme on a diagram (the instructions list the themes) — for a coloured-pencil look (色鉛筆) theme:"pencil", or fillStyle:"pencil" on each box (pencil, not hachure: hachure is plain hatching).',
+      + 'A sequence diagram is one {op:"sequence", actors:[{key, label}], messages:[{from, to, label, kind?:"reply"}]}; an ER diagram one {op:"er", tables:[{key, name, columns:[{name, pk?, fk?:"table.column"}]}], relations?:[{from:"table.column", to:"table.column", kind?:"1-n"}]} ; swimlanes one {op:"swimlane", lanes:[{key, label}], steps:[{key, lane, label}], edges:[{from, to}]}; a mind map one {op:"mindmap", root:{label, children:[{label, children?}]}} — not boxes and lines made one by one. Looks by name: theme on a diagram (the instructions list the themes) — for a coloured-pencil look (色鉛筆) theme:"pencil", or fillStyle:"pencil" on each box (pencil, not hachure: hachure is plain hatching).',
     inputSchema: z.object({
       file,
       ops: z.array(z.record(z.string(), z.unknown())).describe('Operations, e.g. {"op":"create","element":{"type":"rectangle","key":"api","x":0,"y":0,"labels":{"center":"API"}}}'),
