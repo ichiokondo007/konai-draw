@@ -225,3 +225,11 @@ test('er takes the words a model writes: entities, key pk / fk, fk true or a tab
   const more = run([], [{ op: 'er', tables: [{ key: 'a', name: 'A', columns: [{ name: 'id', pk: true }] }, { key: 'b', name: 'B', columns: [{ name: 'id', pk: true }, { name: 'a_id', fk: true }] }], relations: [{ from: 'b', to: 'a', kind: 'N:1' }, { from: 'a.id', to: 'b.id', kind: 'one-to-one', key: 'same' }] }]);
   assert.deepEqual([line(more.elements, 'b>a').label, line(more.elements, 'same').label], ['多 : 1', '1 : 1']);
 });
+
+test('er: a relation written from the key to the column that refers to it is not drawn a second time for that column\'s fk', () => {
+  const r = run([], [{ op: 'er', tables: [
+    { key: 'customer', name: '顧客', columns: [{ name: '顧客ID', pk: true }] },
+    { key: 'order', name: '注文', columns: [{ name: '注文ID', pk: true }, { name: '顧客ID', fk: 'customer.顧客ID' }] }],
+    relations: [{ from: 'customer.顧客ID', to: 'order.顧客ID', kind: '1-n' }] }]);
+  assert.deepEqual(r.elements.filter((e) => e.type === 'line').map((e) => e.key), ['customer>order']);
+});

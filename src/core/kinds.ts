@@ -376,9 +376,10 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
     if (from.table === to.table) throw new KindError(`relations[${i}]: a relation of a table to itself is not drawn`);
     return { from, to, kind, label: text(r.label, `relations[${i}].label`), key: r.key === undefined ? undefined : aKey(r.key, `relations[${i}].key`) };
   });
-  // A column that says what it refers to (fk) is a relation too, unless one is written from it.
+  // A column that says what it refers to (fk) is a relation too, unless one is written for it.
   for (const [i, t] of tables.entries()) for (const [j, c] of t.columns.entries()) {
-    if (c.fk === undefined || relations.some((r) => r.from.table === t.key && r.from.row === j + 1)) continue;
+    // (A relation written the other way round — from the key to this column — is that relation too.)
+    if (c.fk === undefined || relations.some((r) => [r.from, r.to].some((end) => end.table === t.key && end.row === j + 1))) continue;
     relations.push({ from: { table: t.key, row: j + 1 }, to: column(c.fk, `tables[${i}].columns[${j}].fk`), kind: 'n-1', label: undefined, key: undefined });
   }
   const x0 = number(raw.x, 'x'), y0 = number(raw.y, 'y');
