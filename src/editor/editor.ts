@@ -31,7 +31,7 @@ import { DEFAULT_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import type { LabelSlot } from '../core/labels.ts';
 import { applyOps } from '../core/ops.ts';
 import type { OpsResult } from '../core/ops.ts';
-import { allThemes, themeNamed } from '../core/theme.ts';
+import { allThemes } from '../core/theme.ts';
 import type { Theme } from '../core/theme.ts';
 import { emptySettings } from '../core/settings.ts';
 import type { Settings } from '../core/settings.ts';
@@ -415,6 +415,8 @@ export interface Editor {
   openSettings(): void;
   loadSettings(): Promise<void>;
   useTheme(id: string, quiet?: boolean): void;
+  /** paper.ts: the 紙の色 window. */
+  openPaper(): void;
   /** library.ts: the drawer reads its libraries again, when it is open. */
   reloadLibrary(): void;
   /** navigator.ts: show the whole drawing (with `onlyIfOutside`, only when some of it is out of sight); false when the view stayed. */
@@ -695,11 +697,9 @@ export function createEditor(): Editor {
     const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection ?? state.settingsLayer.defaults.direction, background: state.background, themes: allThemes(state.ownThemes), theme: state.theme });
     if (!r.ok) return { ...r, revision: state.revision };
     // A theme an operation named is the drawing's from here on (saved in its file), with its paper colour.
-    if (r.theme) {
-      state.theme = r.theme;
-      const paper = themeNamed(allThemes(state.ownThemes), r.theme)?.background;
-      if (paper) state.background = paper;
-    }
+    if (r.theme) state.theme = r.theme;
+    // The paper an operation gave (the paper operation, or a theme with a paper of its own).
+    if (r.paper) state.background = r.paper;
     // A diagram's direction is kept with the drawing (saved in its file), for the next diagram that names none.
     if (r.direction) state.diagramDirection = r.direction;
     const same = r.elements.length === state.elements.length && r.elements.every((el, i) => el === state.elements[i]);
@@ -862,6 +862,7 @@ export function createEditor(): Editor {
     loadSettings: notInstalled('loadSettings'),
     useTheme: notInstalled('useTheme'),
     reloadLibrary: notInstalled('reloadLibrary'),
+    openPaper: notInstalled('openPaper'),
     fitToScene: notInstalled('fitToScene'),
     drawNavigator: () => {},
     navigatorInfo: () => null,

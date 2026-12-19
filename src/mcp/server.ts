@@ -107,6 +107,8 @@ Operations:
   Style fields go in set itself; set:{style:{…}} is read the same.
 - move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot?, text} (slot left out: a shape's center, a line's own), reorder {ids, to:"front"|"back"|"forward"|"backward"},
   tableInsert / tableDelete (see table).
+- paper: {op:"paper", color:"white"|"cream"|"gray"|"blue"|"#rrggbb"} the drawing's paper colour (kept with the file; a theme
+  with a paper of its own sets it too — the one written last stands). describe says it when it is not white.
 - group: {op:"group", ref?, ids} makes the things one group (moved, selected and copied together; a group inside a group is
   fine; things all inside one group are grouped inside it). ungroup: {op:"ungroup", ids} takes a group apart (name the group, or any member for its outermost group).
   A group's id (or its ref) can stand in any "ids" list for all its members, e.g. {op:"move", ids:["pico"], dx:0, dy:40}.
@@ -127,11 +129,11 @@ Operations:
   they are, for wiring sketches); a straight line over several ranks is led round the boxes between (an elbow or
   curve is not: make such a line straight). x, y: the top-left of the whole (where it was when left out).
 
-Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch"|"pencil", fillDensity?: 1..5, strokeStyle?: "solid"|"dashed"|"dotted",
+Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch"|"pencil", fillDensity?: 1..5, fillAngle?, strokeStyle?: "solid"|"dashed"|"dotted",
 strokeWidth?, roughness?: 0|1|2, opacity?, cornerRadius?, preset?, color?}. cornerRadius: the radius in px of the corners of a
 rectangle, a frame, a note or a table (0: sharp; left out: a roundness that fits the size). fillStyle "pencil": coloured in as
 with a coloured pencil (soft, a little uneven); fillDensity: how close the lines of a hachure, cross-hatch or pencil fill
-lie (1 light … 5 dense). A style may also be just "dashed", "dotted" or "solid"
+lie (1 light … 5 dense); fillAngle: the way they run, in degrees (-90..90; 0 level, 90 upright, 45 rising to the right). A style may also be just "dashed", "dotted" or "solid"
 (a dashed or dotted line or outline: strokeStyle; dashed:true and dotted:true are taken too).
 To stress one thing (the request says 強調, highlight, emphasize) write style:"accent" — in create, on a diagram node or
 edge, or {op:"update", id, set:{style:"accent"}} for a thing that is there — and no colour of your own: it is the

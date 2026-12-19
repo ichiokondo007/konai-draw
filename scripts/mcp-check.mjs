@@ -161,6 +161,14 @@ async function run(label, cmd, args, { full = true } = {}) {
       pencilData?.theme === 'pencil' && pencilData.warnings.length === 0 && pen('a')?.fillStyle === 'pencil' && pen('a')?.cornerRadius === 16 && pen('b')?.fillStyle === 'hachure' && pen('b')?.fillDensity === 4
       && pen('mark')?.strokeColor === 'transparent' && pen('mark')?.fillStyle === 'pencil' && pencilAll.elements.indexOf(pen('mark')) < pencilAll.elements.indexOf(pen('a')) && !pencilAll.warnings
       && badFill?.isError === true && /solid, hachure, cross-hatch, pencil/.test(badFill.content[0].text), JSON.stringify([pencilData, badFill]).slice(0, 500));
+    // The paper's colour and a fill's direction.
+    const papered = await s.call('apply_ops', { file: 'paper.konai', ops: [{ op: 'paper', color: 'cream' }, { op: 'create', element: { type: 'rectangle', key: 'a', x: 0, y: 0, style: { backgroundColor: 'green', fillStyle: 'hachure', fillAngle: 45 } } }] });
+    const paperData = papered && !papered.isError ? JSON.parse(papered.content[0].text) : null;
+    const paperScene = await s.call('describe', { file: 'paper.konai' });
+    const paperAll = paperScene && !paperScene.isError ? JSON.parse(paperScene.content[0].text) : null;
+    const badPaper = await s.call('apply_ops', { file: 'paper.konai', ops: [{ op: 'paper', color: 'sand' }] });
+    check(`${label}: the paper operation sets the drawing's paper, kept and described; a fill's direction is kept; an unknown paper is refused`, paperData?.paper === '#fbf6e9' && paperAll?.paper === '#fbf6e9' && paperAll.elements[0].fillAngle === 45
+      && badPaper?.isError === true && /white, cream, gray, blue or #rrggbb/.test(badPaper.content[0].text), JSON.stringify([paperData, badPaper]).slice(0, 400));
     const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
     check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
     const rendered = await s.call('render', { file: 'check.konai' }, 60000);

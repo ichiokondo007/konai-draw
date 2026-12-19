@@ -73,13 +73,18 @@ export const hasFill = (type: unknown): boolean => type === 'rectangle' || type 
 export function readFillDensity(v: unknown): FillDensity | undefined {
   return v === 1 || v === 2 || v === 3 || v === 4 || v === 5 ? v : undefined;
 }
-/** A fill's direction as written: whole degrees from −90 to 90; anything else is none. */
+/**
+ * A fill's direction as written: the way its lines run, in whole degrees from −90 to 90 — 0 level, 90 upright,
+ * 45 rising to the right (／), −45 falling to the right (＼). Anything else is none.
+ */
 export function readFillAngle(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) && v >= -90 && v <= 90 ? Math.round(v) : undefined;
 }
 
-/** The direction hatching runs in when none is written (the drawing library's own). */
-export const USUAL_FILL_ANGLE = -41;
+/** The direction hatching runs in when none is written (the drawing library's own slant: rising to the right). */
+export const USUAL_FILL_ANGLE = 49;
+/** A direction as the drawing library takes it: it counts from upright, the other way round. */
+const libraryAngle = (angle: number): number => { const a = angle - 90; return a <= -90 ? a + 180 : a; };
 /** A hatch's gap as a multiple of the line's width, by density (2: as it always was). */
 const HATCH_GAPS = [8, 4, 2.6, 1.8, 1.2] as const;
 /** A pencil fill: its lines' width, their gap by density (3 when none is written), the most lines a layer has. */
@@ -112,7 +117,7 @@ type Filled = Pick<ElementStyle, 'fillStyle' | 'strokeWidth' | 'roughness' | 'fi
  */
 export function fillLayers(el: Filled): FillLayer[] {
   if (el.fillStyle === 'solid') return [];
-  const angle = el.fillAngle === undefined ? {} : { hachureAngle: el.fillAngle };
+  const angle = el.fillAngle === undefined ? {} : { hachureAngle: libraryAngle(el.fillAngle) };
   if (el.fillStyle !== 'pencil') {
     const gap = el.strokeWidth * HATCH_GAPS[(el.fillDensity ?? 2) - 1];
     return [{ fillStyle: el.fillStyle, fillWeight: Math.max(0.5, el.strokeWidth / 2), hachureGap: Math.round(gap * 100) / 100, ...angle, alpha: 1, seedShift: 0 }];
@@ -122,7 +127,7 @@ export function fillLayers(el: Filled): FillLayer[] {
   if (lines > PENCIL.maxLines) { const k = lines / PENCIL.maxLines; gap *= k; weight *= k; }
   const first = el.fillAngle ?? USUAL_FILL_ANGLE;
   return PENCIL.alphas.map((alpha, i): FillLayer => ({
-    fillStyle: 'hachure', fillWeight: weight, hachureGap: gap, hachureAngle: first + i * PENCIL.turn, alpha, seedShift: i * 7919,
+    fillStyle: 'hachure', fillWeight: weight, hachureGap: gap, hachureAngle: libraryAngle(first + i * PENCIL.turn), alpha, seedShift: i * 7919,
     roughness: Math.max(1, el.roughness) * PENCIL.roughness, single: true,
   }));
 }
@@ -137,4 +142,21 @@ export function fillCoverage(el: Filled): number {
     clear *= l.fillStyle === 'cross-hatch' ? (1 - share) ** 2 : 1 - share;
   }
   return Math.round((1 - clear) * 1000) / 1000;
+}
+
+// ---- the paper ----
+
+/** The paper colours one can pick by name (any #rrggbb can be written too). */
+export const PAPER_COLORS: readonly { id: string; name: string; color: string }[] = Object.freeze([
+  { id: 'white', name: '白', color: '#ffffff' },
+  { id: 'cream', name: 'クリーム', color: '#fbf6e9' },
+  { id: 'gray', name: 'うすい灰', color: '#f3f4f6' },
+  { id: 'blue', name: 'うすい青', color: '#eef6fb' },
+]);
+
+/** A paper colour as written — one of the names, or #rrggbb — as #rrggbb; null for anything else. */
+export function paperColor(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const word = v.trim().toLowerCase();
+  return PAPER_COLORS.find((p) => p.id === word)?.color ?? (/^#[0-9a-f]{6}$/.test(word) ? word : null);
 }

@@ -2,7 +2,7 @@
 import { DEFAULT_STYLE, canDropStroke, measureText, STYLE_SECTIONS, styleFor } from '../core/elements.ts';
 import { DEFAULT_FONT, FONTS, fontStack } from '../core/fonts.ts';
 import { listedFonts } from '../core/settings.ts';
-import { CORNER_SLIDER_MAX, cornerPatch, cornerRadiusOf, hasCorners, hasFill, readFillDensity, withCorner } from '../core/look.ts';
+import { CORNER_SLIDER_MAX, cornerPatch, cornerRadiusOf, hasCorners, hasFill, readFillAngle, readFillDensity, withCorner, USUAL_FILL_ANGLE } from '../core/look.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import { createContextMenu } from '../contextMenu.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
@@ -404,6 +404,7 @@ export function installPanel(editor: Editor): void {
   const fillLines = $('fill-lines');
   const densitySlider = $<HTMLInputElement>('fill-density');
   const densityValue = $('fill-density-value');
+  const fillAngle = $('fill-angle');
   const DENSITY_NAMES = ['うすい', 'ややうすい', 'ふつう', 'ややこい', 'こい'];
   const field = (obj: object, key: string): unknown => Object.entries(obj).find(([k]) => k === key)?.[1];
   /** The selected things that are filled in a way one can pick. */
@@ -428,7 +429,17 @@ export function installPanel(editor: Editor): void {
     const density = first.fillDensity ?? (first.fillStyle === 'pencil' ? 3 : 2);
     if (document.activeElement !== densitySlider) densitySlider.value = String(density);
     densityValue.textContent = DENSITY_NAMES[density - 1];
+    // The direction: the button nearest the lines' angle (none written: the usual slant, ／).
+    const angle = first.fillAngle ?? USUAL_FILL_ANGLE;
+    const nearest = [-45, 45, 0, 90].reduce((a, b) => (Math.abs(b - angle) < Math.abs(a - angle) ? b : a));
+    for (const b of fillAngle.querySelectorAll('button')) b.setAttribute('aria-pressed', String(Number(b.dataset.angle) === nearest));
   }
+  fillAngle.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('button') : null;
+    const angle = b instanceof HTMLElement ? readFillAngle(Number(b.dataset.angle)) : undefined;
+    if (angle !== undefined) applyFillLines({ fillAngle: angle }, true);
+    canvas.focus();
+  });
   densitySlider.addEventListener('input', () => { const d = readFillDensity(Number(densitySlider.value)); if (d) applyFillLines({ fillDensity: d }, false); });
   densitySlider.addEventListener('change', () => {
     const d = readFillDensity(Number(densitySlider.value));

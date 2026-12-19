@@ -29,7 +29,8 @@ test('a density written sets how close the lines lie, whatever the line; 2 is th
   assert.deepEqual([1, 2, 3, 4, 5].map(gap), [16, 8, 5.2, 3.6, 2.4]);
   assert.equal(fillLayers(look({ fillStyle: 'hachure', strokeWidth: 2, fillDensity: 2 }))[0].fillWeight, 1);
   // The direction, where one is written.
-  assert.equal(fillLayers(look({ fillStyle: 'hachure', fillAngle: 45 }))[0].hachureAngle, 45);
+  // A direction is the way the lines run: 0 level, 90 upright, 45 rising to the right (the library counts from upright).
+  assert.deepEqual([45, -45, 0, 90].map((a) => fillLayers(look({ fillStyle: 'hachure', fillAngle: a }))[0].hachureAngle), [-45, 45, 90, 0]);
   assert.equal('hachureAngle' in fillLayers(look({ fillStyle: 'hachure' }))[0], false);
 });
 
@@ -41,7 +42,7 @@ test('a pencil fill: two see-through layers of thin close lines, as thick whatev
   assert.ok(thin.every((l) => l.alpha > 0.4 && l.alpha < 1 && (l.roughness ?? 0) > 1) && thin[0].seedShift !== thin[1].seedShift);
   const gaps = [1, 2, 3, 4, 5].map((d) => fillLayers(look({ fillStyle: 'pencil', fillDensity: d as 1 }))[0].hachureGap);
   assert.deepEqual(gaps, [5, 3.6, 2.6, 1.9, 1.4]);
-  assert.deepEqual(fillLayers(look({ fillStyle: 'pencil', fillAngle: 0 })).map((l) => l.hachureAngle), [0, 8]);
+  assert.deepEqual(fillLayers(look({ fillStyle: 'pencil', fillAngle: 0 })).map((l) => l.hachureAngle), [90, -82]);
   // No more than 600 lines a layer: a big area has its lines further apart and thicker, by the same share.
   const big = fillLayers({ ...look({ fillStyle: 'pencil', fillDensity: 5 }), width: 2000, height: 1500 })[0];
   assert.ok(Math.hypot(2000, 1500) / big.hachureGap <= 600.5 && Math.abs(big.fillWeight / big.hachureGap - 1) < 1e-9, JSON.stringify(big));

@@ -176,7 +176,7 @@ module.exports = async (ctx) => {
     const moreOpen = () => js(`!document.getElementById('more-menu').hidden`);
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
-    check('the … button opens its menu with seven items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,mermaid,settings,effects');
+    check('the … button opens its menu with eight items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,mermaid,paper,settings,effects');
     check('the later item is grey with a tooltip, 塗りつぶし is not', await js(`(() => { const b = document.querySelector('#more-menu [data-item=toShapes]'), f = document.querySelector('#more-menu [data-item=fill]'); return b.getAttribute('aria-disabled') === 'true' && b.dataset.tip === '次のフェーズで追加します' && f.getAttribute('aria-disabled') !== 'true'; })()`));
     const snapshot = JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]);
     await clickAt(...(await centreOf('#more-menu [data-item=toShapes]')));
@@ -5404,7 +5404,7 @@ module.exports = async (ctx) => {
     const web = await by('web'), app = await by('app'), pay = await by('pay');
     check('the 色鉛筆 theme: cream paper, boxes in pencil with round corners, a frame of a line only, the stressed one in another pencil colour', themed.ok && themed.theme === 'pencil' && await S('s.background') === '#fbf6e9'
       && web.fillStyle === 'pencil' && web.cornerRadius === 16 && app.backgroundColor === 'transparent' && app.cornerRadius === 24 && pay.fillStyle === 'pencil' && pay.backgroundColor === '#fe939e' && themed.warnings.length === 0, JSON.stringify([themed.ok, themed.warnings, web.fillStyle]).slice(0, 300));
-    const paper = await pixel(1200, 700);
+    const paper = await pixel(700, 620);
     check('the paper is drawn cream', JSON.stringify(paper) === '[251,246,233]', JSON.stringify(paper));
     await shot('5-theme-pencil.png');
     // Written out as a PNG: the same picture (paper, pencil, corners).
@@ -5421,6 +5421,67 @@ module.exports = async (ctx) => {
     check('the PNG written out has the cream paper and the pencil fills', !!png && size.width > 400 && cream > 2000 && blue > 500, JSON.stringify([size, cream, blue]));
     if (shotDir && png) fs.copyFileSync(out, path.join(shotDir, '6-exported.png'));
     await reset();
+    wc.send('menu', 'new'); await sleep(400);
+  }
+
+  // ---- corners, pencil fills, the paper: the paper's colour, a fill's direction ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_CORNER_SHOTS;
+    const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
+    const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+    const apply = (ops) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(ops)}); window.dispatchEvent(new Event('resize')); return JSON.parse(JSON.stringify(r)); })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    const sel = (...keys) => js(`(() => { const d = window.__konaiDebug; d.select(d.state.elements.filter((e) => ${JSON.stringify(keys)}.includes(e.key)).map((e) => e.id)); })()`);
+    const pixel = async (x, y) => { const img = await wc.capturePage(); await sleep(100); const w = img.getSize().width, b = img.toBitmap(); const i = (Math.round(y) * w + Math.round(x)) * 4; return [b[i + 2], b[i + 1], b[i]]; };
+    await js(`(() => { const s = window.__konaiDebug.state; Object.assign(s.currentStyle, { strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: true, opacity: 100 }); for (const k of ['cornerRadius', 'fillDensity', 'fillAngle']) delete s.currentStyle[k]; s.theme = null; s.background = '#ffffff'; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+
+    // A fill's direction.
+    const ANGLES = [[45, '／ 45°'], [-45, '＼ −45°'], [0, '― 0°'], [90, '｜ 90°']];
+    const made = await apply([
+      { op: 'create', element: { type: 'text', key: 'title', x: 150, y: 110, text: '線の向き（斜線・色鉛筆）と、紙の色', fontSize: 24 } },
+      ...ANGLES.map(([a, name], i) => ({ op: 'create', element: { type: 'rectangle', key: `h${a}`, x: 150 + i * 200, y: 180, width: 170, height: 100, labels: { bottom: `斜線 ${name}` }, labelSize: 14, style: { backgroundColor: '#77da8a', fillStyle: 'hachure', fillDensity: 3, fillAngle: a } } })),
+      ...ANGLES.map(([a, name], i) => ({ op: 'create', element: { type: 'rectangle', key: `p${a}`, x: 150 + i * 200, y: 310, width: 170, height: 100, labels: { bottom: `色鉛筆 ${name}` }, labelSize: 14, style: { backgroundColor: '#78c5ed', fillStyle: 'pencil', fillAngle: a } } })),
+      { op: 'create', element: { type: 'rectangle', key: 'plain', x: 150, y: 440, width: 170, height: 100, labels: { bottom: '向きなし（今まで）' }, labelSize: 14, style: { backgroundColor: '#fdc163', fillStyle: 'hachure' } } },
+    ]);
+    check('fill direction: an angle written is kept; none written is left out', made.ok && (await by('h45')).fillAngle === 45 && (await by('p90')).fillAngle === 90 && !('fillAngle' in await by('plain')), JSON.stringify(made).slice(0, 200));
+    await shot('2-fill-directions.png');
+    await sel('plain'); await sleep(200);
+    const pressed = () => js(`[...document.querySelectorAll('#fill-angle button[aria-pressed="true"]')].map((b) => b.dataset.angle).join()`);
+    check('the 線の向き row: four buttons; with none written the usual slant is marked', await js(`!document.getElementById('fill-lines').hidden && document.querySelectorAll('#fill-angle button').length === 4`) && await pressed() === '45');
+    await click('#fill-angle [data-angle="90"]'); await sleep(250);
+    check('a button sets the direction', (await by('plain')).fillAngle === 90 && await pressed() === '90');
+    await key('z', ['control']); await sleep(250);
+    check('and undo takes it back', !('fillAngle' in await by('plain')));
+    await sel('h0'); await sleep(200);
+    check('the row shows the selected fill\'s direction', await pressed() === '0');
+    await js(`window.__konaiDebug.select([])`);
+    check('the file keeps the direction', (await sceneFile()).elements.find((e) => e.key === 'h45').fillAngle === 45);
+
+    // The paper's colour: the … menu's 紙の色…, four colours and any other; the operation.
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="paper"]'); await sleep(300);
+    check('紙の色… opens the window with the four colours, white marked', await js(`!document.getElementById('paper').hidden`) && await js(`[...document.querySelectorAll('#paper-colors button')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join()`) === '白*,クリーム,うすい灰,うすい青');
+    const PAPERS = [['#ffffff', 'white'], ['#fbf6e9', 'cream'], ['#f3f4f6', 'gray'], ['#eef6fb', 'blue']];
+    const seen = [];
+    for (const [color, name] of PAPERS) {
+      await click(`#paper-colors [data-color="${color}"]`); await sleep(300);
+      const p = await pixel(1100, 560);
+      seen.push([await S('s.background'), '#' + p.map((v) => v.toString(16).padStart(2, '0')).join('')]);
+      await apply([{ op: 'update', id: 'title', set: { text: `線の向き（斜線・色鉛筆）と、紙の色：${name}` } }]);
+      await shot(`4-paper-${name}.png`);
+    }
+    check('each colour becomes the drawing\'s paper and is drawn', JSON.stringify(seen) === JSON.stringify(PAPERS.map(([c]) => [c, c])), JSON.stringify(seen));
+    check('the paper is saved with the drawing, and the drawing counts as changed', (await sceneFile()).appState.viewBackgroundColor === '#eef6fb' && await S('s.dirty') === true);
+    await js(`(() => { const i = document.getElementById('paper-custom'); i.value = '#ffe4e1'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(250);
+    check('any other colour from the colour input', await S('s.background') === '#ffe4e1' && await js(`document.querySelectorAll('#paper-colors button[aria-pressed="true"]').length`) === 0);
+    await click('#paper-close'); await sleep(200);
+    check('閉じる closes the window', await js(`document.getElementById('paper').hidden`));
+    const op = await apply([{ op: 'paper', color: 'cream' }]);
+    check('the paper operation sets the paper; an unknown colour is refused with the ones there are', op.ok && op.paper === '#fbf6e9' && await S('s.background') === '#fbf6e9' && (await apply([{ op: 'paper', color: 'sand' }])).error?.includes('white, cream, gray, blue'));
+    await js(`(() => { const s = window.__konaiDebug.state; s.background = '#ffffff'; s.theme = null; })()`);
     wc.send('menu', 'new'); await sleep(400);
   }
 

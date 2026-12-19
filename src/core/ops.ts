@@ -11,7 +11,7 @@ import { createBrace } from './brace.ts';
 import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt, placeOnOutline, portAt, portPoint, remapBindings, shareOnLine, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
 import { MAX_PORTS, MAX_PORT_NAME, PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
 import { withPortsSet } from './portEdits.ts';
-import { MAX_CORNER_RADIUS, cornerPatch, hasCorners, hasFill, readFillAngle, readFillDensity, withCorner } from './look.ts';
+import { MAX_CORNER_RADIUS, PAPER_COLORS, paperColor, cornerPatch, hasCorners, hasFill, readFillAngle, readFillDensity, withCorner } from './look.ts';
 import { THEME_ROLES, allThemes, lineLook, restyled, roleNamed, roleStyle, themeFont, themeNamed } from './theme.ts';
 import type { Theme, ThemeRole } from './theme.ts';
 import { capped, nameOf, notesFor } from './warnings.ts';
@@ -78,7 +78,9 @@ export type OpsResult =
       /** The direction a diagram operation laid the drawing out in: the caller keeps it with the drawing. */
       direction?: FlowDirection;
       /** The theme an operation gave the drawing (its id): the caller keeps it with the drawing, and takes its paper colour. */
-      theme?: string }
+      theme?: string;
+      /** The paper colour an operation gave the drawing (the paper operation, or a theme with a paper of its own): the caller keeps it with the drawing. */
+      paper?: string }
   | { ok: false; error: string; index: number };
 
 /** A refusal of one operation, with why. */
@@ -872,12 +874,16 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   const themes = ctx.themes ?? allThemes();
   let theme: Theme | null = ctx.theme ? themeNamed(themes, ctx.theme) : null;
   let themeSet: string | undefined;
+  /** The paper's colour, once an operation gave one (the paper operation, or a theme with a paper of its own): the last one stands. */
+  let paper: string | undefined;
   const setTheme = (name: unknown, restyle: unknown): void => {
     const found = themeNamed(themes, name);
     if (!found) throw new OpError(`theme: no theme ${typeof name === 'string' ? name : JSON.stringify(name)}: there are ${themes.map((t) => `${t.id} (${t.name})`).join(', ')}`);
     if (restyle !== undefined && typeof restyle !== 'boolean') throw new OpError('restyle must be true or false');
     theme = found;
     themeSet = found.id;
+    // A theme that has a paper of its own brings it.
+    if (found.background) paper = found.background;
     if (restyle === true) els = restyled(els, found);
   };
   /** A new element's texts in the theme's font, when it has texts and names no font of its own. */
@@ -1241,6 +1247,15 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           setTheme(op.name, op.restyle);
           break;
         }
+        case 'paper': {
+          // The drawing's paper colour: the caller keeps it with the drawing.
+          const extra = Object.keys(op).find((k) => k !== 'op' && k !== 'color');
+          if (extra !== undefined) throw new OpError(`${extra}: not a field of paper (color)`);
+          const c = paperColor(op.color);
+          if (!c) throw new OpError(`paper: color must be ${PAPER_COLORS.map((p) => p.id).join(', ')} or #rrggbb`);
+          paper = c;
+          break;
+        }
         case 'label': {
           const id = resolve(op.id, 'id');
           els = els.map((el) => (el.id === id ? setLabel(el, op.slot, op.text) : el));
@@ -1255,7 +1270,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, theme, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, theme, paper, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
       }
   };
   for (let index = 0; index < list.length; index++) {
@@ -1299,8 +1314,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     const el = keyed(key);
     if (el && names[key] === undefined) names[key] = el.id;
   }
-  const said = notesFor(els, new Set(changed), ctx.measure, ctx.background);
-  return { ok: true, elements: els, ids, refs: names, files, warnings: [...notes, ...capped(said.warnings)], hints: capped(said.hints), ...(direction ? { direction } : {}), ...(themeSet ? { theme: themeSet } : {}) };
+  const said = notesFor(els, new Set(changed), ctx.measure, paper ?? ctx.background);
+  return { ok: true, elements: els, ids, refs: names, files, warnings: [...notes, ...capped(said.warnings)], hints: capped(said.hints), ...(direction ? { direction } : {}), ...(themeSet ? { theme: themeSet } : {}), ...(paper ? { paper } : {}) };
 }
 
 /** One element as an agent reads it. */
