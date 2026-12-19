@@ -274,10 +274,10 @@ test('a theme asked for: in the theme it passes; a colour of one\'s own, or no s
   const expect: Expect = { boxes: [{ name: 'api', text: ['API'] }, { name: 'db', text: ['DB'] }, { name: 'pay', text: ['決済'] }], links: [['api', 'db'], ['api', 'pay']], theme: 'spec', accent: ['pay'] };
   const good = measureDrawing(scene([two({ theme: 'spec' })]), { expect });
   assert.deepEqual([good.theme, good.pass], [{ found: 5, total: 5, missing: [] }, true]);
-  // No theme at all: every box and line is off it.
+  // No theme at all: every box and line is off it (the stressed box is stressed all the same).
   const none = measureDrawing(scene([two({})]), { expect });
   assert.equal(none.pass, false);
-  assert.equal(none.theme?.found, 0);
+  assert.equal(none.theme?.found, 1);
   // In the theme, but one box in a colour of its own and nothing stressed.
   const own = measureDrawing(scene([two({ theme: 'spec' }, {}), { op: 'update', id: 'db', set: { backgroundColor: '#ff0000' } }]), { expect });
   assert.deepEqual(own.theme?.missing, ['DB #ff0000', '決済 is not stressed']);

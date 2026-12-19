@@ -11,7 +11,7 @@ import { createBrace } from './brace.ts';
 import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt, placeOnOutline, portAt, portPoint, remapBindings, shareOnLine, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
 import { MAX_PORTS, MAX_PORT_NAME, PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
 import { withPortsSet } from './portEdits.ts';
-import { THEME_ROLES, allThemes, isThemeRole, lineLook, restyled, roleStyle, themeFont, themeNamed } from './theme.ts';
+import { THEME_ROLES, allThemes, lineLook, restyled, roleNamed, roleStyle, themeFont, themeNamed } from './theme.ts';
 import type { Theme, ThemeRole } from './theme.ts';
 import { capped, nameOf, notesFor } from './warnings.ts';
 export { sceneNotes, sceneWarnings } from './warnings.ts';
@@ -155,12 +155,14 @@ function styleFrom(raw: unknown, hasBackground = true, theme: Theme | null = nul
   // One word for how the line is drawn is a style too (an LLM writes style: "dashed").
   if (raw === 'solid' || raw === 'dashed' || raw === 'dotted') return { strokeStyle: raw };
   // A role of the drawing's theme by its name ("accent": what is stressed), with no colour written.
-  if (isThemeRole(raw)) return roleStyle(theme, raw);
+  const named = roleNamed(raw);
+  if (named) return roleStyle(theme, named);
   if (!isFields(raw)) throw new OpError('style must be an object such as {"strokeStyle": "dashed", "strokeColor": "red"}, one of the words solid, dashed, dotted, or a role of the theme (accent, box, frame, line, text, note)');
   const out: Partial<ElementStyle> = {};
   if (raw.role !== undefined) {
-    if (!isThemeRole(raw.role)) throw new OpError(`style.role must be one of ${THEME_ROLES.join(', ')}`);
-    Object.assign(out, roleStyle(theme, raw.role));
+    const role = roleNamed(raw.role);
+    if (!role) throw new OpError(`style.role must be one of ${THEME_ROLES.join(', ')}`);
+    Object.assign(out, roleStyle(theme, role));
   }
   // A preset (the colour palette's ways to apply a colour) first; the fields written beside it go over it.
   if (raw.preset !== undefined || raw.color !== undefined) {
@@ -186,7 +188,7 @@ function styleFrom(raw: unknown, hasBackground = true, theme: Theme | null = nul
     else if (k === 'fillStyle' && (v === 'hachure' || v === 'cross-hatch' || v === 'solid')) out.fillStyle = v;
     else if (k === 'strokeStyle' && (v === 'solid' || v === 'dashed' || v === 'dotted')) out.strokeStyle = v;
     else if (isDashWord(k)) out.strokeStyle = dashOf(k, v);
-    else throw new OpError(`style.${k}: ${STYLE_FIELDS.some((f) => f === k) ? 'not a value it takes' : `not a style field (the fields: ${STYLE_FIELDS.join(', ')}, preset, color; a dotted line is strokeStyle: "dotted", a dashed one "dashed")`}`);
+    else throw new OpError(`style.${k}: ${STYLE_FIELDS.some((f) => f === k) ? 'not a value it takes' : `not a style field (the fields: ${STYLE_FIELDS.join(', ')}, preset, color; a dotted line is strokeStyle: "dotted", a dashed one "dashed"; to stress a thing write style: "accent")`}`);
   }
   return out;
 }
@@ -303,9 +305,20 @@ function finishCreate(el: DrawElement, raw: Fields, measure: MeasureFn): DrawEle
 }
 
 /** A new element from its description (absolute coordinates). */
-function create(raw: unknown, ctx: OpsContext, files: Files, theme: Theme | null = null, frame = false): DrawElement {
-  if (!isFields(raw)) throw new OpError('element must be an object');
-  const type = raw.type;
+function create(given: unknown, ctx: OpsContext, files: Files, theme: Theme | null = null, frame = false): DrawElement {
+  if (!isFields(given)) throw new OpError('element must be an object');
+  const type = given.type;
+  // The one text of a thing, written the way a shape's is: a text's or note's words as label or labels.center, a
+  // line's label as labels.center.
+  let raw = given;
+  const centre = isFields(given.labels) && Object.keys(given.labels).length === 1 && typeof given.labels.center === 'string' ? given.labels.center : undefined;
+  if ((type === 'text' || type === 'note') && given.text === undefined) {
+    const words = typeof given.label === 'string' ? given.label : centre;
+    if (words !== undefined) { const { label: _l, labels: _ls, ...rest } = given; raw = { ...rest, text: words }; }
+  } else if ((type === 'line' || type === 'arrow') && given.label === undefined && centre !== undefined) {
+    const { labels: _ls, ...rest } = given;
+    raw = { ...rest, label: centre };
+  }
   // A preset fills what has a background: shapes, and effects with closed marks.
   const filled = isShapeKind(type) || isBoxShape(type) || type === 'table' || (type === 'effect' && isEffectKind(raw.kind) && FILLABLE_EFFECTS.has(raw.kind));
   // What is not written is the theme's for the role the element plays, else the caller's next style.
@@ -453,12 +466,24 @@ function textHint(k: string, el: DrawElement): string {
 
 
 /** The element with fields set: its place, size and angle, and the style rows its kind shows. */
-function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement {
+function update(el: DrawElement, raw: unknown, measure: MeasureFn, theme: Theme | null = null): DrawElement {
   if (!isFields(raw)) throw new OpError('set must be an object');
   // style: {…} as create writes it is its fields written here (what stands beside it goes over it).
-  const { style, ...beside } = raw;
-  if (style !== undefined && !isFields(style)) throw new OpError('style must be an object of the fields to set (or write them in set itself)');
-  const written = style === undefined ? raw : { ...style, ...beside };
+  const { style: styleRaw, role: roleBeside, ...beside } = raw;
+  // A role of the theme — style: "accent", style: {role: "accent"}, or role beside the fields — is that role's
+  // look, as far as the element has such fields (a line has no fill); a word for a line's dashes is its strokeStyle.
+  const word = typeof styleRaw === 'string' ? styleRaw : isFields(styleRaw) && styleRaw.role !== undefined ? styleRaw.role : roleBeside;
+  let fromRole: Record<string, unknown> = {};
+  if (word !== undefined) {
+    const role = roleNamed(word);
+    if (role) fromRole = Object.fromEntries(Object.entries(roleStyle(theme, role)).filter(([k]) => (STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)));
+    else if (typeof styleRaw === 'string' && (word === 'solid' || word === 'dashed' || word === 'dotted')) fromRole = { strokeStyle: word };
+    else throw new OpError(`${typeof styleRaw === 'string' ? 'style' : 'role'} must be a role of the theme (accent — to stress a thing —, box, frame, line, text, note)${typeof styleRaw === 'string' ? ', one of the words solid, dashed, dotted, or an object of the fields to set' : ''}`);
+  }
+  const { role: _role, ...styleFields } = isFields(styleRaw) ? styleRaw : {};
+  if (styleRaw !== undefined && typeof styleRaw !== 'string' && !isFields(styleRaw)) throw new OpError('style must be an object of the fields to set (or write them in set itself)');
+  for (const k of Object.keys(styleFields)) if (!STYLE_FIELDS.some((f) => f === k) && !isDashWord(k) && k !== 'preset' && k !== 'color' && !(STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) throw new OpError(`style.${k}: not a style field (the fields: ${STYLE_FIELDS.join(', ')}; to stress a thing write style: "accent")`);
+  const written = { ...fromRole, ...styleFields, ...beside };
   // dashed: true and the like are the line's strokeStyle (see dashOf).
   const fields = Object.fromEntries(Object.entries(written).map(([k, v]): [string, unknown] => (isDashWord(k) ? ['strokeStyle', dashOf(k, v)] : k === 'route' && isLinear(el) ? [k, routeOf(v)] : [k, v])));
   let out = el;
@@ -862,7 +887,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           if (shape !== undefined && !isShapeName(shape)) throw new OpError(`shape must be one of ${SHAPE_NAMES.join(', ')}`);
           els = els.map((el) => {
             if (el.id !== id) return el;
-            let out = Object.keys(rest).length ? update(el, rest, ctx.measure) : el;
+            let out = Object.keys(rest).length ? update(el, rest, ctx.measure, theme) : el;
             if (isShapeName(shape) && shape !== shapeOf(out)) {
               if (out.type !== 'rectangle' && out.type !== 'ellipse' && out.type !== 'diamond') throw new OpError('shape: only a box shape can change its shape (a rectangle, an ellipse, a diamond, a cylinder…)');
               // An older shape is an element type of its own; the others are rectangles carrying the shape.

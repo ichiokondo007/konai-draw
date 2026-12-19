@@ -68,10 +68,44 @@ test('a role as a style: accent, and the other roles by name', () => {
   ]);
   assert.ok(key(r.elements, 'hot').strokeColor === '#cb103d' && key(r.elements, 'hot').backgroundColor === '#fddce0');
   assert.ok(key(r.elements, 'both').strokeColor === '#cb103d' && key(r.elements, 'both').strokeStyle === 'dashed');
-  // Under standard a role says nothing, and is no error.
-  const plain = run([], [{ op: 'create', element: { type: 'rectangle', key: 'hot', x: 0, y: 0, style: 'accent' } }]);
-  assert.equal(key(plain.elements, 'hot').strokeColor, DEFAULT_STYLE.strokeColor);
+  // With no theme, or one that says nothing of stress (standard), a stressed thing is still stressed: a thick red line. The other roles say nothing.
+  const plain = run([], [{ op: 'create', element: { type: 'rectangle', key: 'hot', x: 0, y: 0, style: 'accent' } }, { op: 'create', element: { type: 'rectangle', key: 'calm', x: 300, y: 0, style: 'box' } }]);
+  assert.deepEqual([key(plain.elements, 'hot').strokeColor, key(plain.elements, 'hot').strokeWidth, key(plain.elements, 'hot').backgroundColor], ['#cb103d', 4, 'transparent']);
+  assert.equal(key(plain.elements, 'calm').strokeColor, DEFAULT_STYLE.strokeColor);
   assert.match(refused([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, style: { role: 'loud' } } }]), /role must be one of box, frame, line, text, note, accent/);
+});
+
+test('stress is asked for in the words a person uses, and on a thing that is there', () => {
+  const made = run([], [{ ...DIAGRAM, theme: 'spec' }]);
+  // update: set.style as a word, set.role, style.role — the element takes the stress of its drawing's theme.
+  for (const set of [{ style: 'accent' }, { style: 'emphasis' }, { role: 'accent' }, { style: { role: 'highlight' } }, { style: '強調' }]) {
+    const r = run(made.elements, [{ op: 'update', id: 'db', set }], ctx('spec'));
+    assert.deepEqual([key(r.elements, 'db').strokeColor, key(r.elements, 'db').backgroundColor], ['#cb103d', '#fddce0'], JSON.stringify(set));
+  }
+  // A line stressed: only what a line has.
+  const line = run(made.elements, [{ op: 'update', id: 'web>api', set: { style: 'accent' } }], ctx('spec'));
+  assert.equal(key(line.elements, 'web>api').strokeColor, '#cb103d');
+  // A diagram that names a known node with a style word changes it in place.
+  const again = run(made.elements, [{ op: 'diagram', layout: 'keep', nodes: [{ key: 'api', style: 'emphasize' }] }], ctx('spec'));
+  assert.equal(key(again.elements, 'api').backgroundColor, '#fddce0');
+  // A style that is no style says how stress is written.
+  assert.match(refused(made.elements, [{ op: 'update', id: 'db', set: { style: { emphasis: true } } }], ctx('spec')), /to stress a thing write style: "accent"/);
+  assert.match(refused(made.elements, [{ op: 'update', id: 'db', set: { style: 'loud' } }], ctx('spec')), /accent/);
+});
+
+test('a text made with the words of a label; a line made with a centre label', () => {
+  const r = run([], [
+    { op: 'create', element: { type: 'text', key: 't', x: 0, y: 0, labels: { center: '共通線' } } },
+    { op: 'create', element: { type: 'text', key: 'u', x: 0, y: 100, label: '題' } },
+    { op: 'create', element: { type: 'note', key: 'n', x: 0, y: 200, labels: { center: 'メモ' } } },
+    { op: 'create', element: { type: 'arrow', key: 'a', points: [[0, 400], [300, 400]], labels: { center: '開く' } } },
+  ]);
+  const t = key(r.elements, 't'), u = key(r.elements, 'u'), nn = key(r.elements, 'n'), a = key(r.elements, 'a');
+  assert.ok(t.type === 'text' && t.text === '共通線' && u.type === 'text' && u.text === '題' && nn.type === 'note' && nn.text === 'メモ');
+  assert.ok(a.type === 'arrow' && a.label === '開く');
+  // A text with no words at all is still refused, and so is a label a line has no place for.
+  assert.match(refused([], [{ op: 'create', element: { type: 'text', x: 0, y: 0 } }]), /text must be/);
+  assert.match(refused([], [{ op: 'create', element: { type: 'arrow', points: [[0, 0], [9, 9]], labels: { top: 'x' } } }]), /top/);
 });
 
 test('restyle: the theme laid on what is already there, one operation', () => {

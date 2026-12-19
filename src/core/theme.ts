@@ -12,6 +12,16 @@ import type { ArrowheadSize, DrawElement, ElementStyle, FillStyle, LineRoute, Ro
 export type ThemeRole = 'box' | 'frame' | 'line' | 'text' | 'note' | 'accent';
 export const THEME_ROLES: readonly ThemeRole[] = ['box', 'frame', 'line', 'text', 'note', 'accent'];
 export const isThemeRole = (v: unknown): v is ThemeRole => THEME_ROLES.some((r) => r === v);
+/** Other words for the stress role, as a person (or a model) writes it. */
+const ACCENT_WORDS: readonly string[] = ['emphasis', 'emphasize', 'emphasized', 'emphasise', 'highlight', 'highlighted', 'stress', 'stressed', '強調'];
+/** The role a word names: a role's own name, or another word for stress. Null: none. */
+export function roleNamed(v: unknown): ThemeRole | null {
+  if (typeof v !== 'string') return null;
+  const w = v.trim().toLowerCase();
+  return THEME_ROLES.find((r) => r === w) ?? (ACCENT_WORDS.includes(w) ? 'accent' : null);
+}
+/** How a thing is stressed where the theme does not say (or there is none): a thick red line. */
+export const DEFAULT_ACCENT: Readonly<RoleStyle> = Object.freeze({ strokeColor: '#cb103d', strokeWidth: 4 });
 
 /** What a role says: style fields, and for lines how they run and how big their heads are. */
 export type RoleStyle = Partial<Pick<ElementStyle, 'strokeColor' | 'backgroundColor' | 'fillStyle' | 'strokeWidth' | 'strokeStyle' | 'rounded'>> & { route?: LineRoute; arrowheadSize?: ArrowheadSize };
@@ -149,6 +159,8 @@ export function themeNamed(themes: readonly Theme[], name: unknown): Theme | nul
 
 /** The style fields a role gives (with the theme's roughness); what it says of lines only is in `lineLook`. */
 export function roleStyle(theme: Theme | null | undefined, role: ThemeRole): Partial<ElementStyle> {
+  // Stress is always something: the theme's, else the usual one.
+  if (role === 'accent' && !theme?.roles.accent) return { ...(theme?.roughness === undefined ? {} : { roughness: theme.roughness }), ...DEFAULT_ACCENT };
   if (!theme) return {};
   const { route: _route, arrowheadSize: _head, ...style } = theme.roles[role] ?? {};
   return { ...(theme.roughness === undefined ? {} : { roughness: theme.roughness }), ...style };
