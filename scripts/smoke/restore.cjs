@@ -5084,8 +5084,8 @@ module.exports = async (ctx) => {
     const tab = async (id) => { await click(`#settings-tabs [data-tab="${id}"]`); await sleep(300); };
     const act = async (theme, name) => { await click(`#settings-pane .st-theme[data-theme="${theme}"] [data-act="${name}"]`); await sleep(600); };
     const themeIds = () => js(`[...document.querySelectorAll('#settings-pane .st-theme')].map((t) => t.dataset.theme + ':' + [...t.querySelectorAll('[data-act]')].map((b) => b.dataset.act).join('/'))`);
-    check('設定 opens on the themes: the four that come with konai-draw, to use, lay on, copy or make the default (not to change or remove)', await js(`!document.getElementById('settings').hidden`)
-      && (await themeIds()).join() === 'standard:use/apply/copy/default,mono:use/apply/copy/default,spec:use/apply/copy/default,pop:use/apply/copy/default', (await themeIds()).join());
+    check('設定 opens on the themes: the five that come with konai-draw, to use, lay on, copy or make the default (not to change or remove)', await js(`!document.getElementById('settings').hidden`)
+      && (await themeIds()).join() === 'standard:use/apply/copy/default,mono:use/apply/copy/default,spec:use/apply/copy/default,pop:use/apply/copy/default,pencil:use/apply/copy/default', (await themeIds()).join());
     await shot('5-settings-themes.png');
     // Copy a theme, change it, save it.
     await act('pop', 'copy');
@@ -5308,6 +5308,119 @@ module.exports = async (ctx) => {
     const tied = await apply([{ op: 'create', element: { type: 'rectangle', key: 'p', x: 60, y: 620, width: 200, height: 100, style: { cornerRadius: 40 } } }, { op: 'create', element: { type: 'rectangle', key: 'q', x: 500, y: 620, width: 100, height: 60 } }, { op: 'connect', key: 'pq', from: 'p', to: 'q', fromSide: 'top', fromAt: 0, kind: 'line' }]);
     const line = await by('pq');
     check('a line tied near a corner of a much rounded side leaves from the straight part', tied.ok && Math.abs(line.x + line.points[0][0] - 100) <= 1, JSON.stringify([line.x, line.points[0]]));
+    wc.send('menu', 'new'); await sleep(400);
+  }
+
+  // ---- corners, pencil fills, the paper: pencil fills, a fill's density, an area coloured in, the 色鉛筆 theme ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_CORNER_SHOTS;
+    const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
+    const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+    const apply = (ops) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(ops)}); window.dispatchEvent(new Event('resize')); return JSON.parse(JSON.stringify(r)); })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    const sel = (...keys) => js(`(() => { const d = window.__konaiDebug; d.select(d.state.elements.filter((e) => ${JSON.stringify(keys)}.includes(e.key)).map((e) => e.id)); })()`);
+    const slide = async (id, value, done = true) => { await js(`(() => { const r = document.getElementById(${JSON.stringify(id)}); r.value = ${JSON.stringify(String(value))}; r.dispatchEvent(new Event('input', { bubbles: true })); ${done ? "r.dispatchEvent(new Event('change', { bubbles: true }));" : ''} })()`); await sleep(200); };
+    const text = (id) => js(`document.getElementById(${JSON.stringify(id)}).textContent`);
+    const press = async (prop, value) => { await click(`#style-panel [data-prop="${prop}"] [data-value="${value}"]`); await sleep(200); };
+    const reset = () => js(`(() => { const s = window.__konaiDebug.state; Object.assign(s.currentStyle, { strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: true, opacity: 100 }); for (const k of ['cornerRadius', 'fillDensity', 'fillAngle']) delete s.currentStyle[k]; s.currentFont = 'konai-font'; s.theme = null; s.background = '#ffffff'; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    await reset();
+    // Paint the picture before it is looked at.
+    const pixel = async (x, y) => { const img = await wc.capturePage(); await sleep(100); const w = img.getSize().width, b = img.toBitmap(); const i = (Math.round(y) * w + Math.round(x)) * 4; return [b[i + 2], b[i + 1], b[i]]; };
+    const inked = async (x0, y0, x1, y1) => { const img = await wc.capturePage(); await sleep(100); const w = img.getSize().width, b = img.toBitmap(); let n = 0, all = 0; for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) { const i = (y * w + x) * 4; all++; if (b[i] < 250 || b[i + 1] < 250 || b[i + 2] < 250) n++; } return n / all; };
+
+    // The four ways to fill, and the five densities.
+    const FILLS = [['hachure', '斜線'], ['cross-hatch', '網掛け'], ['pencil', '色鉛筆']];
+    const ops = [{ op: 'create', element: { type: 'text', key: 'title', x: 150, y: 86, text: '塗り方 4 つ（斜線・網掛け・色鉛筆・ベタ）と、塗りの濃さ 1〜5', fontSize: 24 } }];
+    FILLS.forEach(([fill, name], row) => {
+      for (let d = 1; d <= 5; d++) ops.push({ op: 'create', element: { type: 'rectangle', key: `${fill}-${d}`, x: 150 + (d - 1) * 190, y: 150 + row * 130, width: 170, height: 100, labels: { bottom: `${name} ${d}` }, labelSize: 14, style: { backgroundColor: '#78c5ed', fillStyle: fill, fillDensity: d } } });
+    });
+    ops.push({ op: 'create', element: { type: 'rectangle', key: 'solid', x: 150, y: 540, width: 170, height: 100, labels: { bottom: 'ベタ' }, labelSize: 14, style: { backgroundColor: '#78c5ed', fillStyle: 'solid' } } });
+    ops.push({ op: 'create', element: { type: 'ellipse', key: 'oval', x: 340, y: 540, width: 170, height: 100, style: { backgroundColor: '#77da8a', fillStyle: 'pencil' } } });
+    ops.push({ op: 'create', element: { type: 'cloud', key: 'cloud', x: 530, y: 540, width: 170, height: 100, style: { backgroundColor: '#fdc163', fillStyle: 'pencil', fillDensity: 4 } } });
+    ops.push({ op: 'create', element: { type: 'table', key: 'tbl', x: 720, y: 540, rows: [['表', '色鉛筆'], ['a', 'b']], style: { backgroundColor: '#d1c3fc', fillStyle: 'pencil' } } });
+    const made = await apply(ops);
+    check('fills: pencil, and a density from 1 to 5, are kept on what is filled', made.ok && (await by('pencil-5')).fillStyle === 'pencil' && (await by('pencil-5')).fillDensity === 5 && (await by('hachure-1')).fillDensity === 1 && !('fillDensity' in await by('solid')) && !('fillDensity' in await by('title')), JSON.stringify(made).slice(0, 300));
+    await shot('2-fill-styles-and-densities.png');
+    // More of the paper is covered as the density goes up; a pencil fill covers more than a hatch.
+    const cover = async (k) => { const e = await by(k); return inked(Math.round(e.x + 20), Math.round(e.y + 15), Math.round(e.x + e.width - 20), Math.round(e.y + e.height - 30)); };
+    const hatch = [await cover('hachure-1'), await cover('hachure-3'), await cover('hachure-5')], pen = [await cover('pencil-1'), await cover('pencil-3'), await cover('pencil-5')];
+    check('fills: a denser fill covers more of the paper; pencil covers more than a hatch of the same density', hatch[0] < hatch[1] && hatch[1] < hatch[2] && pen[0] < pen[1] && pen[1] <= pen[2] && pen[1] > hatch[1] && pen[1] > 0.6, JSON.stringify([hatch, pen]));
+    const edge = await by('pencil-3');
+    const outside = await inked(Math.round(edge.x + 30), Math.round(edge.y - 12), Math.round(edge.x + edge.width - 30), Math.round(edge.y - 6));
+    check('fills: a pencil fill stays by its shape (nothing coloured well outside the outline)', outside < 0.02, String(outside));
+    check('fills: the file keeps the fill, its density', (await sceneFile()).elements.find((e) => e.key === 'pencil-4').fillDensity === 4 && (await sceneFile()).elements.find((e) => e.key === 'pencil-4').fillStyle === 'pencil');
+    // The style panel.
+    await sel('hachure-2'); await sleep(200);
+    check('the 塗り方 row has 色鉛筆 and, for a fill made of lines, the 塗りの濃さ slider', await js(`!!document.querySelector('#style-panel [data-prop="fillStyle"] [data-value="pencil"]') && !document.getElementById('fill-lines').hidden`) && await js(`document.getElementById('fill-density').value`) === '2');
+    await press('fillStyle', 'pencil');
+    check('色鉛筆 makes the fill a pencil fill; its density stays', (await by('hachure-2')).fillStyle === 'pencil' && (await by('hachure-2')).fillDensity === 2 && await js(`document.querySelector('#style-panel [data-prop="fillStyle"] [data-value="pencil"]').getAttribute('aria-pressed')`) === 'true');
+    await slide('fill-density', 3, false); await slide('fill-density', 5);
+    check('the slider sets the density, as one undo step', (await by('hachure-2')).fillDensity === 5 && await text('fill-density-value') === 'こい');
+    await shot('2-fill-panel.png');
+    await key('z', ['control']); await sleep(250);
+    check('undo takes the slide back', (await by('hachure-2')).fillDensity === 2);
+    await sel('solid'); await sleep(200);
+    check('a solid fill has no density to set', await js(`document.getElementById('fill-lines').hidden`));
+    await sel('solid', 'oval'); await slide('fill-density', 1);
+    check('in a selection the density goes to everything filled', (await by('oval')).fillDensity === 1 && (await by('solid')).fillDensity === 1);
+    await js(`window.__konaiDebug.select([])`); await reset();
+
+    // An area coloured in to mark things: behind them, no warning; the palette's 色鉛筆 way.
+    wc.send('menu', 'new'); await sleep(500);
+    const flow = await apply([
+      { op: 'diagram', layout: 'LR', x: 160, y: 240, nodes: [{ key: 'in', label: '受付' }, { key: 'check', label: '審査', shape: 'diamond' }, { key: 'pay', label: '支払い' }, { key: 'ship', label: '発送' }], edges: [{ from: 'in', to: 'check' }, { from: 'check', to: 'pay' }, { from: 'pay', to: 'ship' }] },
+      { op: 'create', element: { type: 'rectangle', key: 'mark', contains: ['check', 'pay'], labels: { topLeft: 'ここを見直す' }, style: { preset: 'pencil', color: 'yellow' } } },
+      { op: 'create', element: { type: 'text', key: 'title', x: 160, y: 120, text: 'ハイライト：線なしの色鉛筆塗りで、範囲を目立たせる', fontSize: 24 } },
+    ]);
+    const mark = await by('mark');
+    const order = (await els()).map((e) => e.key);
+    check('an area coloured in with the preset pencil: no line, a pencil fill, behind what it marks, and no warning', flow.ok && flow.warnings.length === 0 && mark.strokeColor === 'transparent' && mark.fillStyle === 'pencil' && mark.backgroundColor === '#fde8a6' && order.indexOf('mark') < order.indexOf('check'), JSON.stringify([flow.warnings, order]));
+    const moved = await apply([{ op: 'create', element: { type: 'rectangle', key: 'mark2', x: mark.x + mark.width - 80, y: mark.y + 40, width: 260, height: 90, style: { preset: 'pencil', color: 'green' } } }]);
+    check('one laid half over a box in front of it is said, with how to send it behind', moved.ok && moved.warnings.some((w) => w.startsWith('overlap:') && w.includes('"to":"back"')), JSON.stringify(moved.warnings));
+    const sent = await apply([{ op: 'reorder', ids: ['mark2'], to: 'back' }]);
+    check('sent behind, it is no overlap', sent.ok && sent.warnings.length === 0, JSON.stringify(sent.warnings));
+    await apply([{ op: 'delete', ids: ['mark2'] }]);
+    await shot('3-highlight.png');
+    if (!(await S('s.paletteOpen'))) { await click('#palette-button'); await sleep(300); }
+    await click('#palette-modes [data-mode="pencil"]'); await sleep(200);
+    await sel('in'); await sleep(200);
+    await click('#palette-grid [data-hue="green"][data-level="3"]'); await sleep(300);
+    const coloured = await by('in');
+    check('the palette\'s 色鉛筆 way: a click colours the selected shape in pencil, with no line', coloured.strokeColor === 'transparent' && coloured.backgroundColor === '#77da8a' && coloured.fillStyle === 'pencil' && coloured.fillDensity === 3, JSON.stringify(coloured).slice(0, 260));
+    await shot('3-highlight-palette.png');
+    await click('#palette-modes [data-mode="single"]'); await click('#palette-button'); await sleep(200);
+    await js(`window.__konaiDebug.select([])`);
+
+    // The 色鉛筆 theme: the drawing of the theme samples, on cream paper.
+    wc.send('menu', 'new'); await sleep(500); await reset();
+    const DIAGRAM = { op: 'diagram', layout: 'LR', x: 140, y: 190, theme: '色鉛筆',
+      nodes: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'web', label: 'Web サーバー' }, { key: 'api', label: 'API サーバー' }, { key: 'db', label: 'データベース', shape: 'cylinder' }, { key: 'pay', label: '決済サービス', shape: 'cloud', style: 'accent' }],
+      edges: [{ from: 'user', to: 'web', label: 'HTTPS' }, { from: 'web', to: 'api' }, { from: 'api', to: 'db' }, { from: 'api', to: 'pay', style: 'dashed' }],
+      groups: [{ key: 'app', label: 'アプリ', members: ['web', 'api'] }] };
+    const themed = await apply([DIAGRAM, { op: 'create', element: { type: 'text', key: 'title', x: 140, y: 110, text: 'テーマ：色鉛筆（pencil）', fontSize: 28 } }, { op: 'create', element: { type: 'note', key: 'memo', x: 140, y: 470, text: '付箋もテーマの色' } }]);
+    const web = await by('web'), app = await by('app'), pay = await by('pay');
+    check('the 色鉛筆 theme: cream paper, boxes in pencil with round corners, a frame of a line only, the stressed one in another pencil colour', themed.ok && themed.theme === 'pencil' && await S('s.background') === '#fbf6e9'
+      && web.fillStyle === 'pencil' && web.cornerRadius === 16 && app.backgroundColor === 'transparent' && app.cornerRadius === 24 && pay.fillStyle === 'pencil' && pay.backgroundColor === '#fe939e' && themed.warnings.length === 0, JSON.stringify([themed.ok, themed.warnings, web.fillStyle]).slice(0, 300));
+    const paper = await pixel(1200, 700);
+    check('the paper is drawn cream', JSON.stringify(paper) === '[251,246,233]', JSON.stringify(paper));
+    await shot('5-theme-pencil.png');
+    // Written out as a PNG: the same picture (paper, pencil, corners).
+    const out = path.join(profile, 'pencil-export.png');
+    stub.nextSave = { canceled: false, filePath: out };
+    wc.send('menu', 'exportPng'); await sleep(1500);
+    stub.nextSave = null;
+    const png = fs.existsSync(out) ? nativeImage.createFromPath(out) : null;
+    const size = png ? png.getSize() : { width: 0, height: 0 };
+    const bmp = png ? png.toBitmap() : null;
+    const at = (x, y) => { const i = (y * size.width + x) * 4; return [bmp[i + 2], bmp[i + 1], bmp[i]]; };
+    let cream = 0, blue = 0;
+    if (bmp) for (let y = 0; y < size.height; y += 3) for (let x = 0; x < size.width; x += 3) { const [r, g, b] = at(x, y); if (r === 251 && g === 246 && b === 233) cream++; else if (b > 200 && r < 190 && g > 150) blue++; }
+    check('the PNG written out has the cream paper and the pencil fills', !!png && size.width > 400 && cream > 2000 && blue > 500, JSON.stringify([size, cream, blue]));
+    if (shotDir && png) fs.copyFileSync(out, path.join(shotDir, '6-exported.png'));
+    await reset();
     wc.send('menu', 'new'); await sleep(400);
   }
 

@@ -15,7 +15,7 @@ import { createBrace } from '../../src/core/brace.ts';
 import { createEffect } from '../../src/core/effects.ts';
 import { createTable, updateCells } from '../../src/core/table.ts';
 import { createHighlight } from '../../src/core/highlight.ts';
-import type { AppState, BoxShape, Port, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import type { AppState, BoxShape, FillDensity, Port, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -30,7 +30,7 @@ export const SAMPLE_FILES: Files = { [FILE_ID]: { mimeType: 'image/png', dataURL
  * Every field of an element type, optional ones included, except `groupIds` and `key`: most elements are in no
  * group, have no key and are no special shape, and a file leaves the fields out then. They are filled on some elements (see the entries).
  */
-type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape' | 'ports' | 'cornerRadius'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape; ports?: Port[]; cornerRadius?: number }, 'groupIds' | 'key' | 'shape' | 'ports' | 'cornerRadius'>;
+type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape' | 'ports' | 'cornerRadius' | 'fillDensity' | 'fillAngle'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape; ports?: Port[]; cornerRadius?: number; fillDensity?: FillDensity; fillAngle?: number }, 'groupIds' | 'key' | 'shape' | 'ports' | 'cornerRadius' | 'fillDensity' | 'fillAngle'>;
 
 /**
  * One element of each kind with every field filled, optional ones included. Each entry is typed as

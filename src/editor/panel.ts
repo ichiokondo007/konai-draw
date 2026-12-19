@@ -2,7 +2,7 @@
 import { DEFAULT_STYLE, canDropStroke, measureText, STYLE_SECTIONS, styleFor } from '../core/elements.ts';
 import { DEFAULT_FONT, FONTS, fontStack } from '../core/fonts.ts';
 import { listedFonts } from '../core/settings.ts';
-import { CORNER_SLIDER_MAX, cornerPatch, cornerRadiusOf, hasCorners, withCorner } from '../core/look.ts';
+import { CORNER_SLIDER_MAX, cornerPatch, cornerRadiusOf, hasCorners, hasFill, readFillDensity, withCorner } from '../core/look.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import { createContextMenu } from '../contextMenu.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
@@ -19,7 +19,7 @@ import { HIGHLIGHT_COLORS, readHighlightStyle } from '../core/highlight.ts';
 import { FILL_COLORS, readFillToolStyle } from '../core/fill.ts';
 import { isShapeTool } from '../core/tools.ts';
 import type { ShapeTool } from '../core/tools.ts';
-import type { DrawElement, ElementStyle, ElementType, StyleProp, StylePatch, TableCell, TableElement } from '../core/types.ts';
+import type { DrawElement, ElementStyle, ElementType, FillDensity, StyleProp, StylePatch, TableCell, TableElement } from '../core/types.ts';
 import { TABLE_FONT_SIZE, cellFont, fitTable, rangeOf, tableBackground, tableBackgroundShown, updateCells } from '../core/table.ts';
 import { $ } from './editor.ts';
 import type { ColorProp, Editor } from './editor.ts';
@@ -300,6 +300,7 @@ export function installPanel(editor: Editor): void {
     }
     if (context.style.opacity !== undefined) $<HTMLInputElement>('opacity').value = String(context.style.opacity);
     showCorner();
+    showFillLines();
     // The current-colour buttons show the colour the panel shows.
     for (const btn of allIn(panel, 'button[data-picker]')) {
       const prop = btn.dataset.picker;
@@ -396,6 +397,42 @@ export function installPanel(editor: Editor): void {
   cornerSlider.addEventListener('input', () => applyCorner(Number(cornerSlider.value), false));
   cornerSlider.addEventListener('change', () => {
     applyCorner(Number(cornerSlider.value), true);
+    canvas.focus();
+  });
+
+  // ---- a hatched or pencil fill's lines: how close they lie ----
+  const fillLines = $('fill-lines');
+  const densitySlider = $<HTMLInputElement>('fill-density');
+  const densityValue = $('fill-density-value');
+  const DENSITY_NAMES = ['うすい', 'ややうすい', 'ふつう', 'ややこい', 'こい'];
+  const field = (obj: object, key: string): unknown => Object.entries(obj).find(([k]) => k === key)?.[1];
+  /** The selected things that are filled in a way one can pick. */
+  const filled = () => editor.selected().filter((el) => hasFill(el.type));
+  /** A fill's density (or, later, its direction) on the selection and the next shape. */
+  function applyFillLines(patch: { fillDensity?: FillDensity; fillAngle?: number }, record: boolean) {
+    state.currentStyle = { ...state.currentStyle, ...patch };
+    editor.savePrefs();
+    const ids = new Set(filled().map((el) => el.id));
+    if (ids.size) {
+      const next = state.elements.map((el) => (ids.has(el.id) && Object.entries(patch).some(([k, v]) => field(el, k) !== v) ? { ...el, ...patch } : el));
+      if (next.some((el, i) => el !== state.elements[i])) editor.setElements(next);
+      if (record) editor.commit();
+      else editor.requestDraw();
+    }
+    updateUi();
+  }
+  /** The density row as the selection (else the next style) has it: shown for fills that are made of lines. */
+  function showFillLines() {
+    const first: Pick<ElementStyle, 'fillStyle' | 'fillDensity' | 'fillAngle'> = filled()[0] ?? state.currentStyle;
+    fillLines.hidden = first.fillStyle === 'solid';
+    const density = first.fillDensity ?? (first.fillStyle === 'pencil' ? 3 : 2);
+    if (document.activeElement !== densitySlider) densitySlider.value = String(density);
+    densityValue.textContent = DENSITY_NAMES[density - 1];
+  }
+  densitySlider.addEventListener('input', () => { const d = readFillDensity(Number(densitySlider.value)); if (d) applyFillLines({ fillDensity: d }, false); });
+  densitySlider.addEventListener('change', () => {
+    const d = readFillDensity(Number(densitySlider.value));
+    if (d) applyFillLines({ fillDensity: d }, true);
     canvas.focus();
   });
 
@@ -578,6 +615,9 @@ export function installPanel(editor: Editor): void {
       applyStyle(prop, value, { record: false });
       any = true;
     }
+    // A fill's density comes with a way to colour (the palette's 色鉛筆).
+    const density = readFillDensity(patch.fillDensity);
+    if (density !== undefined) { applyFillLines({ fillDensity: density }, false); any = true; }
     if (any && state.selectedIds.size) editor.commit();
   };
   editor.panelColor = panelColor;

@@ -1,6 +1,6 @@
 // How a shape's corners and its fill are drawn, from what the element says: the corner's radius, and (see
 // below) the lines a hatched or pencil fill is made of. Pure: numbers in, numbers out; render.ts draws them.
-import type { ElementStyle, ElementType } from './types.ts';
+import type { ElementStyle, ElementType, FillDensity } from './types.ts';
 
 // ---- corners ----
 
@@ -49,7 +49,92 @@ export function withCorner<T extends { rounded: boolean; cornerRadius?: number }
 
 /** A style without what an element of `type` has no use for: a radius without corners to round, or on a sharp corner. */
 export function lookFor<S extends Partial<ElementStyle>>(type: ElementType, style: S): S {
-  if (!('cornerRadius' in style) || (style.cornerRadius !== undefined && hasCorners(type) && style.rounded !== false)) return style;
-  const { cornerRadius: _r, ...rest } = style;
-  return rest as S;
+  let out = style;
+  if ('cornerRadius' in out && !(out.cornerRadius !== undefined && hasCorners(type) && out.rounded !== false)) {
+    const { cornerRadius: _r, ...rest } = out;
+    out = rest as S;
+  }
+  // A fill's density and direction: only on what is filled, and only when written.
+  for (const k of ['fillDensity', 'fillAngle'] as const) {
+    if (k in out && (out[k] === undefined || !hasFill(type))) {
+      const { [k]: _v, ...rest } = out;
+      out = rest as S;
+    }
+  }
+  return out;
+}
+
+// ---- fills ----
+
+/** The kinds that are filled in a way one can pick (hatched, cross-hatched, pencil, solid). */
+export const hasFill = (type: unknown): boolean => type === 'rectangle' || type === 'diamond' || type === 'ellipse' || type === 'blockArrow' || type === 'freeshape' || type === 'effect' || type === 'table';
+
+/** A fill's density as written: a whole number from 1 (light) to 5 (dense); anything else is none. */
+export function readFillDensity(v: unknown): FillDensity | undefined {
+  return v === 1 || v === 2 || v === 3 || v === 4 || v === 5 ? v : undefined;
+}
+/** A fill's direction as written: whole degrees from −90 to 90; anything else is none. */
+export function readFillAngle(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) && v >= -90 && v <= 90 ? Math.round(v) : undefined;
+}
+
+/** The direction hatching runs in when none is written (the drawing library's own). */
+export const USUAL_FILL_ANGLE = -41;
+/** A hatch's gap as a multiple of the line's width, by density (2: as it always was). */
+const HATCH_GAPS = [8, 4, 2.6, 1.8, 1.2] as const;
+/** A pencil fill: its lines' width, their gap by density (3 when none is written), the most lines a layer has. */
+const PENCIL = { weight: 1.4, gaps: [5, 3.6, 2.6, 1.9, 1.4], density: 3, maxLines: 600, turn: 8, alphas: [0.7, 0.55], roughness: 1.6 } as const;
+
+/** One pass of lines of a fill, as the drawing library takes it (see render/shared.ts). */
+export interface FillLayer {
+  fillStyle: 'hachure' | 'cross-hatch';
+  fillWeight: number;
+  hachureGap: number;
+  /** Left out: the library's own direction. */
+  hachureAngle?: number;
+  /** How see-through the lines are drawn (1: not at all). */
+  alpha: number;
+  /** Added to the element's seed, so that layers do not wobble alike. */
+  seedShift: number;
+  /** The lines' wobble, where it is not the element's own. */
+  roughness?: number;
+  /** Each line drawn once (the library draws lines twice by default). */
+  single?: true;
+}
+
+type Filled = Pick<ElementStyle, 'fillStyle' | 'strokeWidth' | 'roughness' | 'fillDensity' | 'fillAngle'> & { width: number; height: number };
+
+/**
+ * The lines a fill is made of; none for a solid fill. Hatched and cross-hatched with nothing more written: as
+ * they always were (the line half the outline's width, four widths apart). A density sets the gap; a direction
+ * the angle. Pencil: two see-through layers of thin lines close together, the second turned a little, wobbling
+ * more than the outline (their ends fall short of it or run over) — and on a big area fewer, thicker lines.
+ */
+export function fillLayers(el: Filled): FillLayer[] {
+  if (el.fillStyle === 'solid') return [];
+  const angle = el.fillAngle === undefined ? {} : { hachureAngle: el.fillAngle };
+  if (el.fillStyle !== 'pencil') {
+    const gap = el.strokeWidth * HATCH_GAPS[(el.fillDensity ?? 2) - 1];
+    return [{ fillStyle: el.fillStyle, fillWeight: Math.max(0.5, el.strokeWidth / 2), hachureGap: Math.round(gap * 100) / 100, ...angle, alpha: 1, seedShift: 0 }];
+  }
+  let gap: number = PENCIL.gaps[(el.fillDensity ?? PENCIL.density) - 1], weight: number = PENCIL.weight;
+  const lines = Math.hypot(el.width, el.height) / gap;
+  if (lines > PENCIL.maxLines) { const k = lines / PENCIL.maxLines; gap *= k; weight *= k; }
+  const first = el.fillAngle ?? USUAL_FILL_ANGLE;
+  return PENCIL.alphas.map((alpha, i): FillLayer => ({
+    fillStyle: 'hachure', fillWeight: weight, hachureGap: gap, hachureAngle: first + i * PENCIL.turn, alpha, seedShift: i * 7919,
+    roughness: Math.max(1, el.roughness) * PENCIL.roughness, single: true,
+  }));
+}
+
+/** The share of the paper a fill covers (1: all of it): what a text on it is read against is the fill mixed with the paper by this. */
+export function fillCoverage(el: Filled): number {
+  const layers = fillLayers(el);
+  if (!layers.length) return 1;
+  let clear = 1;
+  for (const l of layers) {
+    const share = Math.min(1, l.fillWeight / l.hachureGap) * l.alpha;
+    clear *= l.fillStyle === 'cross-hatch' ? (1 - share) ** 2 : 1 - share;
+  }
+  return Math.round((1 - clear) * 1000) / 1000;
 }

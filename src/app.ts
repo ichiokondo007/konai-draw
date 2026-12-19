@@ -57,7 +57,7 @@ import { installFill } from './editor/fill.ts';
 import { readFillToolStyle } from './core/fill.ts';
 
 /** The style fields that may be left out (see core/look.ts). */
-const OPTIONAL_STYLE_KEYS: readonly (keyof ElementStyle)[] = ['cornerRadius'];
+const OPTIONAL_STYLE_KEYS: readonly (keyof ElementStyle)[] = ['cornerRadius', 'fillDensity', 'fillAngle'];
 /** Copy one field; the key ties the two value types together. */
 function copyKey<K extends keyof ElementStyle>(to: ElementStyle, from: ElementStyle, key: K): void {
   to[key] = from[key];

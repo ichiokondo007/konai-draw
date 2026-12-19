@@ -7,7 +7,7 @@ import type { CellRange, CellRef } from '../core/table.ts';
 import { centerOf, normalizeAngle } from '../core/rotate.ts';
 import { ACCENT } from './shared.ts';
 import type { TableElement, View } from '../core/types.ts';
-import { roundedRectPath } from './shared.ts';
+import { fillOptions, roundedRectPath } from './shared.ts';
 import { cornerRadiusOf } from '../core/look.ts';
 import { measureOn } from './text.ts';
 
@@ -39,20 +39,19 @@ function build(rc: RoughCanvas, el: TableElement, plain: boolean): TableDrawable
   };
   if (!plain && el.strokeStyle === 'dashed') line.strokeLineDash = [8, 8];
   if (!plain && el.strokeStyle === 'dotted') line.strokeLineDash = [1.5, 6];
-  const fill = (color: string, seed: number): Options => ({
-    seed, roughness: el.roughness, stroke: 'none', fill: color, fillStyle: el.fillStyle,
-    fillWeight: Math.max(0.5, el.strokeWidth / 2), hachureGap: el.strokeWidth * 4,
-  });
+  // A fill of the table's kind in a colour: one pass, or a pencil's layers (see fillOptions).
+  const fillOf = (b: { x: number; y: number; width: number; height: number }, color: string, seed: number): Drawable[] =>
+    fillOptions({ ...el, width: b.width, height: b.height }, color, seed).map((o) => g.rectangle(b.x, b.y, b.width, b.height, { ...o, preserveVertices: undefined }));
   const { x, y, width: w, height: h } = el;
   const fills: Drawable[] = [];
   if (!plain) {
     // Under the body only: the header cells' own colours are not edged with it.
     const body = bodyBox(el);
-    if (body && el.backgroundColor && el.backgroundColor !== 'transparent') fills.push(g.rectangle(body.x, body.y, body.width, body.height, fill(el.backgroundColor, el.seed)));
+    if (body && el.backgroundColor && el.backgroundColor !== 'transparent') fills.push(...fillOf(body, el.backgroundColor, el.seed));
     el.cells.forEach((row, r) => row.forEach((cell, c) => {
       if (!cell.fill) return;
       const b = cellBox(el, r, c);
-      fills.push(g.rectangle(b.x, b.y, b.width, b.height, fill(cell.fill, el.seed + 7 * r + 13 * c + 1)));
+      fills.push(...fillOf(b, cell.fill, el.seed + 7 * r + 13 * c + 1));
     }));
   }
   const lines: Drawable[] = [];

@@ -16,8 +16,8 @@ import { linePath } from './core/route.ts';
 import { arrowheadPoints } from './core/arrowheads.ts';
 import { canHoldLabels } from './core/labels.ts';
 import type { ImageSource } from './imageStore.ts';
-import { ACCENT, cache, roundedRectPath } from './render/shared.ts';
-import { cornerRadiusOf } from './core/look.ts';
+import { ACCENT, cache, fillOptions, roundedRectPath } from './render/shared.ts';
+import { cornerRadiusOf, fillLayers, hasFill } from './core/look.ts';
 import { drawCellRange, drawTable, drawTableTabs } from './render/table.ts';
 import type { CellRange } from './core/table.ts';
 import { drawBlur, drawBlurOutlines, forgetBlurScratch } from './render/blur.ts';
@@ -80,22 +80,29 @@ const outlineCache = new WeakMap<DrawElement, Path2D>();
 const fillCache = new WeakMap<DrawElement, { color: string; path: Path2D }[]>();
 
 function roughOptions(el: DrawElement): Options {
+  // A hatched fill's lines (their width, gap and direction): as written, else as they always were (see fillLayers).
+  // A pencil fill is drawn apart, in layers (see buildDrawables): here its shape gets its outline only.
+  const lines = el.fillStyle === 'pencil' ? undefined : fillLayers(el)[0];
   const opts: Options = {
     seed: el.seed,
     roughness: el.roughness,
     stroke: el.strokeColor,
     strokeWidth: el.strokeWidth,
-    fillStyle: el.fillStyle,
-    fillWeight: Math.max(0.5, el.strokeWidth / 2),
-    hachureGap: el.strokeWidth * 4,
+    fillStyle: el.fillStyle === 'pencil' ? 'solid' : el.fillStyle,
+    fillWeight: lines?.fillWeight ?? Math.max(0.5, el.strokeWidth / 2),
+    hachureGap: lines?.hachureGap ?? el.strokeWidth * 4,
+    ...(lines?.hachureAngle === undefined ? {} : { hachureAngle: lines.hachureAngle }),
     // Keep corners where the user put them, even when the line wobbles.
     preserveVertices: true,
   };
-  if (el.backgroundColor && el.backgroundColor !== 'transparent') opts.fill = el.backgroundColor;
+  if (el.backgroundColor && el.backgroundColor !== 'transparent' && el.fillStyle !== 'pencil') opts.fill = el.backgroundColor;
   if (el.strokeStyle === 'dashed') opts.strokeLineDash = [8, 8];
   if (el.strokeStyle === 'dotted') opts.strokeLineDash = [1.5, 6];
   return opts;
 }
+
+/** Whether an element is coloured in with pencil lines (it has a background, and its kind is filled). */
+const pencilled = (el: DrawElement): boolean => el.fillStyle === 'pencil' && !!el.backgroundColor && el.backgroundColor !== 'transparent' && hasFill(el.type);
 
 /**
  * The fill tool's picture of an outline: no background, solid, and dark even with no line (なし), so the fill
@@ -108,15 +115,24 @@ function probeOptions(el: DrawElement): Options {
 const PROBE_EDGE = '#1e1e1e';
 
 
-function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | BraceElement | LinearElement | EffectElement, outlineOnly = false): Drawable[] {
-  const g = rc.generator;
+type Built = ShapeElement | BlockArrowElement | BraceElement | LinearElement | EffectElement;
+function buildDrawables(rc: RoughCanvas, el: Built, outlineOnly = false): Drawable[] {
   // The fill tool's picture: outlines only, and solid, so a dashed or dotted outline still closes its inside.
-  const o = outlineOnly ? probeOptions(el) : roughOptions(el);
+  if (outlineOnly) return shapeDrawables(rc, el, probeOptions(el), true);
+  const outline = shapeDrawables(rc, el, roughOptions(el), false);
+  // A pencil fill: the shape coloured in layer by layer (no outline), then its outline over them.
+  if (!pencilled(el)) return outline;
+  return [...fillOptions(el, el.backgroundColor).flatMap((o) => shapeDrawables(rc, el, o, false, true)), ...outline];
+}
+
+/** The element's shape drawn with `o`. `fillOnly`: a pass that only colours in (parts that close nothing, and the marks drawn in the line's colour, are left out). */
+function shapeDrawables(rc: RoughCanvas, el: Built, o: Options, outlineOnly: boolean, fillOnly = false): Drawable[] {
+  const g = rc.generator;
   const { x, y, width: w, height: h } = el;
   switch (el.type) {
     case 'rectangle':
       // Drawn as another shape (see core/shapes.ts): its parts as paths; a part that closes nothing takes no background.
-      if (el.shape) return shapeParts(el.shape, { x, y, width: w, height: h }).map((part) => g.path(part.d, part.fill ? o : { ...o, fill: undefined }));
+      if (el.shape) return shapeParts(el.shape, { x, y, width: w, height: h }).filter((part) => part.fill || !fillOnly).map((part) => g.path(part.d, part.fill ? o : { ...o, fill: undefined }));
       return [cornerRadiusOf(el) > 0 ? g.path(roundedRectPath(x, y, w, h, cornerRadiusOf(el)), o) : g.rectangle(x, y, w, h, o)];
     case 'diamond':
       return [g.polygon([[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]], o)];
@@ -130,7 +146,7 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | 
     case 'effect':
       // Each mark: closed ones take the background (if the kind has one), open ones none; the !! dots are
       // filled with the line's colour.
-      return effectParts(el).map((part) => {
+      return effectParts(el).filter((part) => !fillOnly || (!part.ink && part.closed && FILLABLE_EFFECTS.has(el.kind))).map((part) => {
         // The dots are small: drawn with little wobble, or they turn to scribbles.
         const ink = outlineOnly ? PROBE_EDGE : el.strokeColor === 'transparent' ? undefined : el.strokeColor;
         const fill = part.ink ? { fill: ink, fillStyle: 'solid', strokeLineDash: undefined, roughness: Math.min(el.roughness, 0.4) }
@@ -265,7 +281,9 @@ function drawFreeshape(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Frees
     } else {
       let drawables = cache.get(el);
       if (!drawables) {
-        drawables = [rc.generator.polygon(scenePoints(el), { ...roughOptions(el), stroke: 'none', strokeLineDash: undefined })];
+        // Hatched, cross-hatched or pencil: the lines (a pencil's in layers), cut to the outline below.
+        drawables = el.fillStyle === 'pencil' ? fillOptions(el, el.backgroundColor).map((o) => rc.generator.polygon(scenePoints(el), o))
+          : [rc.generator.polygon(scenePoints(el), { ...roughOptions(el), stroke: 'none', strokeLineDash: undefined })];
         cache.set(el, drawables);
       }
       ctx.save();

@@ -24,7 +24,7 @@ test('ten kinds, an element type and a tool that hands back; the fillable five; 
   assert.ok(ELEMENT_TYPES.includes('effect') && TOOLS.includes('effect'));
   assert.equal(returnsToSelection('effect', false), true);
   assert.equal(returnsToSelection('effect', true), false);
-  assert.deepEqual(STYLE_SECTIONS.effect, ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity']);
+  assert.deepEqual(STYLE_SECTIONS.effect, ['strokeColor', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity']);
   assert.equal(isBindable(effect('heart', 64, 58)), false);
 });
 

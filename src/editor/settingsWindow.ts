@@ -15,6 +15,7 @@ import { BUILTIN_THEMES, THEME_ROLES, allThemes, copyTheme, freeThemeId, readThe
 import type { RoleStyle, Theme, ThemeRole } from '../core/theme.ts';
 import type { FlowDirection } from '../core/types.ts';
 import type { LibraryInfo } from '../konai-api.ts';
+import { readFillDensity } from '../core/look.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
 
@@ -61,7 +62,9 @@ function themeSample(theme: Theme): SVGSVGElement {
   const dash = (s: string) => (s === 'dashed' ? '5 3' : s === 'dotted' ? '1.5 3' : '');
   const box = (role: ThemeRole, x: number, y: number, w: number, hgt: number) => {
     const s = look(role);
-    add('rect', { x, y, width: w, height: hgt, rx: 3, fill: s.backgroundColor === 'transparent' ? 'none' : s.backgroundColor, stroke: s.strokeColor, 'stroke-width': Math.min(3, s.strokeWidth), 'stroke-dasharray': dash(s.strokeStyle) });
+    // The corners as the role rounds them (as a share of this small picture), sharp when it says so.
+    const rx = s.rounded === false ? 0 : s.cornerRadius === undefined ? 3 : Math.min(hgt / 2, s.cornerRadius / 4);
+    add('rect', { x, y, width: w, height: hgt, rx, fill: s.backgroundColor === 'transparent' ? 'none' : s.backgroundColor, stroke: s.strokeColor, 'stroke-width': Math.min(3, s.strokeWidth), 'stroke-dasharray': dash(s.strokeStyle) });
   };
   add('rect', { x: 0, y: 0, width: 132, height: 60, fill: theme.background ?? '#ffffff' });
   box('frame', 5, 5, 78, 50);
@@ -305,12 +308,23 @@ export function installSettingsWindow(editor: Editor): void {
       kind.addEventListener('change', () => { put({ strokeStyle: kind.value === 'solid' || kind.value === 'dashed' || kind.value === 'dotted' ? kind.value : undefined }); redraw(); });
       const route = select([{ value: '', label: '指定なし' }, { value: 'straight', label: 'まっすぐ' }, { value: 'elbow', label: '直角' }, { value: 'curve', label: '曲線' }], get().route ?? '', { 'data-field': 'line-route' });
       route.addEventListener('change', () => { put({ route: route.value === 'straight' || route.value === 'elbow' || route.value === 'curve' ? route.value : undefined }); });
+      // The corners (boxes, frames, notes, what is stressed) and the way of filling (boxes, frames, what is stressed).
+      const cornerNow = get().rounded === false ? '0' : get().cornerRadius === undefined ? '' : String(get().cornerRadius);
+      const corner = select([{ value: '', label: '指定なし' }, { value: '0', label: 'とがり' }, ...[4, 8, 16, 24, 32, 48, 64].map((n) => ({ value: String(n), label: `丸さ ${n}` })),
+        ...(cornerNow && !['0', '4', '8', '16', '24', '32', '48', '64'].includes(cornerNow) ? [{ value: cornerNow, label: `丸さ ${cornerNow}` }] : [])], cornerNow, { 'data-field': `${role}-corner` });
+      corner.addEventListener('change', () => { put(corner.value === '' ? { rounded: undefined, cornerRadius: undefined } : corner.value === '0' ? { rounded: false, cornerRadius: undefined } : { rounded: undefined, cornerRadius: Number(corner.value) }); redraw(); });
+      const fills = select([{ value: '', label: '指定なし' }, { value: 'hachure', label: '斜線' }, { value: 'cross-hatch', label: '網掛け' }, { value: 'pencil', label: '色鉛筆' }, { value: 'solid', label: 'ベタ' }], get().fillStyle ?? '', { 'data-field': `${role}-fillstyle` });
+      fills.addEventListener('change', () => { put({ fillStyle: fills.value === 'hachure' || fills.value === 'cross-hatch' || fills.value === 'pencil' || fills.value === 'solid' ? fills.value : undefined }); });
+      const density = select([{ value: '', label: '濃さ 指定なし' }, ...[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: `濃さ ${n}` }))], get().fillDensity === undefined ? '' : String(get().fillDensity), { 'data-field': `${role}-density` });
+      density.addEventListener('change', () => { put({ fillDensity: readFillDensity(Number(density.value)) }); });
+      const pickable = role === 'box' || role === 'frame' || role === 'accent';
       return h('tr', { 'data-role': role },
         h('th', { text: ROLE_LABELS[role] }),
         h('td', {}, colour(get().strokeColor, (v) => put({ strokeColor: v === 'transparent' ? undefined : v }), false, `${role}-stroke`)),
-        h('td', {}, filled && colour(get().backgroundColor, (v) => put({ backgroundColor: v, ...(v && v !== 'transparent' && role !== 'note' ? { fillStyle: 'solid' } : { fillStyle: undefined }) }), true, `${role}-fill`)),
+        h('td', {}, filled && colour(get().backgroundColor, (v) => put({ backgroundColor: v, ...(v && v !== 'transparent' && role !== 'note' ? { fillStyle: get().fillStyle ?? 'solid' } : { fillStyle: undefined, fillDensity: undefined }) }), true, `${role}-fill`), pickable && fills, pickable && density),
         h('td', {}, lined && width),
-        h('td', {}, lined && kind, role === 'line' && route));
+        h('td', {}, lined && kind, role === 'line' && route),
+        h('td', {}, filled && corner));
     };
     const saveButton = button('保存', { id: 'settings-theme-save', class: 'primary' });
     saveButton.addEventListener('click', () => { void saveTheme(theme); });
@@ -321,7 +335,7 @@ export function installSettingsWindow(editor: Editor): void {
         field('名前', name, 'settings-theme-name'), field('説明（AI への一覧に出ます）', desc, 'settings-theme-desc'),
         h('div', { class: 'st-row' }, field('背景', paper), field('フォント', font, 'settings-theme-font'), field('手書きの粗さ', rough, 'settings-theme-roughness')))),
       h('table', { class: 'st-roles' },
-        h('thead', {}, h('tr', {}, h('th', { text: '役割' }), h('th', { text: '線・文字の色' }), h('th', { text: '塗り' }), h('th', { text: '太さ' }), h('th', { text: '線の種類' }))),
+        h('thead', {}, h('tr', {}, h('th', { text: '役割' }), h('th', { text: '線・文字の色' }), h('th', { text: '塗り' }), h('th', { text: '太さ' }), h('th', { text: '線の種類' }), h('th', { text: '角' }))),
         h('tbody', {}, ...THEME_ROLES.map(roleRow))),
       h('p', { class: 'st-help', text: '「指定なし」の項目は、そのとき選んでいるスタイル（AI では konai-draw の既定）のままになります。id は ' + theme.id + ' です。' }),
       h('div', { class: 'st-row st-end' }, cancel, saveButton),

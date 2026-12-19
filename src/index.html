@@ -69,7 +69,11 @@
     <div class="row swatches" data-prop="backgroundColor" data-palette="note" hidden></div>
     <span class="sep"></span><button type="button" class="current-color" data-picker="backgroundColor" data-tip="色を選ぶ" aria-label="色を選ぶ" aria-haspopup="dialog" aria-expanded="false"><span class="cp-chip"></span></button></div></section>
   <section data-section="fillStyle"><h3>塗り方</h3><div class="row" data-prop="fillStyle">
-    <button data-value="hachure">斜線</button><button data-value="cross-hatch">網掛け</button><button data-value="solid">ベタ</button></div></section>
+    <button data-value="hachure">斜線</button><button data-value="cross-hatch">網掛け</button><button data-value="pencil">色鉛筆</button><button data-value="solid">ベタ</button></div>
+    <div id="fill-lines">
+    <h3 class="sub"><label for="fill-density">塗りの濃さ</label> <output id="fill-density-value" for="fill-density">ふつう</output></h3>
+    <input id="fill-density" type="range" min="1" max="5" step="1" data-tip="塗りの線の詰まり方（1 うすい 〜 5 こい）">
+    </div></section>
   <section data-section="strokeWidth"><h3 data-highlight-label="太さ">線の太さ</h3><div class="row" data-prop="strokeWidth" data-type="number" data-palette="shape note">
     <button data-value="1">細い</button><button data-value="2">ふつう</button><button data-value="4">太い</button></div>
     <div class="row" data-prop="strokeWidth" data-type="number" data-palette="highlight" hidden>

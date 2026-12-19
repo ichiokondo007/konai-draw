@@ -127,9 +127,11 @@ Operations:
   they are, for wiring sketches); a straight line over several ranks is led round the boxes between (an elbow or
   curve is not: make such a line straight). x, y: the top-left of the whole (where it was when left out).
 
-Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch", strokeStyle?: "solid"|"dashed"|"dotted",
+Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch"|"pencil", fillDensity?: 1..5, strokeStyle?: "solid"|"dashed"|"dotted",
 strokeWidth?, roughness?: 0|1|2, opacity?, cornerRadius?, preset?, color?}. cornerRadius: the radius in px of the corners of a
-rectangle, a frame, a note or a table (0: sharp; left out: a roundness that fits the size). A style may also be just "dashed", "dotted" or "solid"
+rectangle, a frame, a note or a table (0: sharp; left out: a roundness that fits the size). fillStyle "pencil": coloured in as
+with a coloured pencil (soft, a little uneven); fillDensity: how close the lines of a hachure, cross-hatch or pencil fill
+lie (1 light … 5 dense). A style may also be just "dashed", "dotted" or "solid"
 (a dashed or dotted line or outline: strokeStyle; dashed:true and dotted:true are taken too).
 To stress one thing (the request says 強調, highlight, emphasize) write style:"accent" — in create, on a diagram node or
 edge, or {op:"update", id, set:{style:"accent"}} for a thing that is there — and no colour of your own: it is the
@@ -137,7 +139,9 @@ drawing's theme's way of stressing (see Themes below).
 Colours: #rrggbb, transparent, black, white, or red, skyBlue, yellow, green, purple, orange, indigo, gray with an optional
 level .1 (lightest) … .5 (darkest); a bare name is level 4 for lines and text, 2 for backgrounds.
 Presets with a colour: {preset:"card", color:"skyBlue"}; presets: single, container (very light), card (light fill,
-dark line), badge (strong fill), icon. Fields beside a preset go over it.
+dark line), badge (strong fill), icon, pencil (no line, a pencil fill: an area coloured in to mark something —
+{type:"rectangle", contains:[keys], style:{preset:"pencil", color:"yellow"}} lays it behind those things; with x, y,
+width, height instead, send it behind with reorder to:"back"). Fields beside a preset go over it.
 
 The result lists warnings — what looks wrong and can be mended in one step, each with how: shapes on top of each other,
 a thing half out of its frame, a label too big, a line across a shape or over a text, texts on each other, a text too

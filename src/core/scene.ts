@@ -22,7 +22,7 @@ import { isEffectKind } from './effects.ts';
 import { isBoxShape } from './shapes.ts';
 import { readTable } from './table.ts';
 import { isThemeId } from './theme.ts';
-import { hasCorners, readCornerRadius } from './look.ts';
+import { hasCorners, hasFill, readCornerRadius, readFillAngle, readFillDensity } from './look.ts';
 import { isPortId, readPorts } from './ports.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, FlowDirection, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
 
@@ -53,7 +53,7 @@ export type ParseResult =
   | { ok: true; elements: DrawElement[]; appState: AppState; files: Files }
   | { ok: false; error: string };
 
-const FILL_STYLES: readonly FillStyle[] = ['hachure', 'cross-hatch', 'solid'];
+const FILL_STYLES: readonly FillStyle[] = ['hachure', 'cross-hatch', 'solid', 'pencil'];
 const STROKE_STYLES: readonly StrokeStyle[] = ['solid', 'dashed', 'dotted'];
 const ROUGHNESS: readonly Roughness[] = [0, 1, 2];
 const TEXT_ALIGNS: readonly TextAlign[] = ['left', 'center', 'right'];
@@ -150,6 +150,9 @@ function cleanElementBody(raw: unknown): DrawElement | null {
   const opacity = num(raw.opacity, -1);
   const rounded = typeof raw.rounded === 'boolean' ? raw.rounded : DEFAULT_STYLE.rounded;
   const radius = rounded && hasCorners(type) ? readCornerRadius(raw.cornerRadius) : undefined;
+  // A fill's density and direction: of what is filled, in a way that has lines.
+  const lined = hasFill(type) && isOneOf(FILL_STYLES, raw.fillStyle) && raw.fillStyle !== 'solid';
+  const density = lined ? readFillDensity(raw.fillDensity) : undefined, angle = lined ? readFillAngle(raw.fillAngle) : undefined;
   const el = {
     id: str(raw.id, randomId()),
     type,
@@ -168,6 +171,8 @@ function cleanElementBody(raw: unknown): DrawElement | null {
     rounded,
     // A radius only where there are round corners; left out, the corners are as they always were.
     ...(radius === undefined ? {} : { cornerRadius: radius }),
+    ...(density === undefined ? {} : { fillDensity: density }),
+    ...(angle === undefined ? {} : { fillAngle: angle }),
     opacity: opacity >= 0 && opacity <= 100 ? opacity : DEFAULT_STYLE.opacity,
   };
   if (type === 'freeshape') {

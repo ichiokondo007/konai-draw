@@ -10,6 +10,7 @@ import type { MeasureFn } from './elements.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels, labelBoxes, labelColor, labelsFit } from './labels.ts';
 import { canHoldPorts, portPlace } from './ports.ts';
 import { outerBounds } from './rotate.ts';
+import { fillCoverage } from './look.ts';
 import { lineOutline } from './route.ts';
 import type { Box, DrawElement, LinearElement, Point, Side } from './types.ts';
 
@@ -129,8 +130,17 @@ function halfway(a: string, b: string): string {
   const mix = (i: number) => Math.round((parseInt(pa[1].slice(i, i + 2), 16) + parseInt(pb[1].slice(i, i + 2), 16)) / 2).toString(16).padStart(2, '0');
   return `#${mix(0)}${mix(2)}${mix(4)}`;
 }
+/** Two #rrggbb colours mixed, `share` of the first (a fill's lines over the paper), or the first when one is not #rrggbb. */
+function mixed(a: string, b: string, share: number): string {
+  const pa = /^#([0-9a-f]{6})$/i.exec(a), pb = /^#([0-9a-f]{6})$/i.exec(b);
+  if (!pa || !pb) return a;
+  const mix = (i: number) => Math.round(parseInt(pa[1].slice(i, i + 2), 16) * share + parseInt(pb[1].slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, '0');
+  return `#${mix(0)}${mix(2)}${mix(4)}`;
+}
 /** What a text on this element is read against: its fill (hatched: half the paper), or the paper when it has none. */
-const groundOf = (el: DrawElement, paper: string): string => (el.backgroundColor === 'transparent' ? paper : el.fillStyle === 'solid' || el.type === 'note' ? el.backgroundColor : halfway(el.backgroundColor, paper));
+const groundOf = (el: DrawElement, paper: string): string => (el.backgroundColor === 'transparent' ? paper : el.fillStyle === 'solid' || el.type === 'note' ? el.backgroundColor
+  // A pencil fill: the fill mixed with the paper by how much of it the lines cover. (A hatch stays at half, as it was counted before.)
+  : el.fillStyle === 'pencil' ? mixed(el.backgroundColor, paper, fillCoverage(el)) : halfway(el.backgroundColor, paper));
 
 /** One kind's lines, at most MAX_OF_A_KIND of them and then how many more: what an answer says (a count takes them all). */
 export function capped(lines: readonly string[]): string[] {
@@ -190,9 +200,14 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
   }
   const near = (b: Box): Set<BindableElement> => new Set([...wide, ...(many(b) ? solid : cells(b).flatMap((k) => grid.get(k) ?? []))]);
   // Pictures are often put over shapes or each other on purpose (a database sign on a box), so not them.
+  // An area coloured in to mark something — a filled shape with no line — lies under what it marks on purpose:
+  // behind the other it is no overlap (in front of it, it is: it hides the other).
+  const place = new Map<DrawElement, number>(els.map((el, i) => [el, i]));
+  const isMark = (el: BindableElement): boolean => el.strokeColor === 'transparent' && el.backgroundColor !== 'transparent' && el.type !== 'image' && el.type !== 'note' && el.type !== 'table';
+  const marks = (a: BindableElement, b: BindableElement): boolean => isMark(a) && (place.get(a) ?? 0) < (place.get(b) ?? 0);
   const overlapping = (a: BindableElement, b: BindableElement): boolean => {
     const ba = boxOf.get(a), bb = boxOf.get(b);
-    return !!ba && !!bb && a.type !== 'image' && b.type !== 'image' && overlaps(ba, bb) && !holds(ba, bb) && !holds(bb, ba);
+    return !!ba && !!bb && a.type !== 'image' && b.type !== 'image' && overlaps(ba, bb) && !holds(ba, bb) && !holds(bb, ba) && !marks(a, b) && !marks(b, a);
   };
   // A frame: a shape that holds another whole.
   const frames = new Map<BindableElement, BindableElement[]>();
@@ -231,7 +246,7 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
       if (!overlapping(a, b)) continue;
       // Half out of a frame is said as that: what to do is then plain.
       const [inner, frame] = heldBy(b).length && !heldBy(a).length ? [a, b] : heldBy(a).length && !heldBy(b).length ? [b, a] : [null, null];
-      out.push(inner && frame ? `outside its frame: ${nameOf(inner)} sticks out of ${nameOf(frame)} — move it inside, or make the frame bigger` : `overlap: ${nameOf(a)} and ${nameOf(b)}`);
+      out.push(inner && frame ? `outside its frame: ${nameOf(inner)} sticks out of ${nameOf(frame)} — move it inside, or make the frame bigger` : `overlap: ${nameOf(a)} and ${nameOf(b)}${isMark(a) || isMark(b) ? ` — an area coloured in to mark things goes behind them: {"op":"reorder","ids":["${(isMark(a) ? a : b).key ?? (isMark(a) ? a : b).id}"],"to":"back"}` : ''}`);
     }
     if (canHoldLabels(a) && !labelsFit(a, measure)) out.push(`label too big for its shape: ${nameOf(a)}`);
   }

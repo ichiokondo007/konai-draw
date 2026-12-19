@@ -26,12 +26,12 @@ export const PALETTE: Readonly<{ id: string; name: string; hues: readonly Palett
  * How a click colours: one colour (steps 1–3 the background, 4–5 the line), or a set of background and line
  * from the clicked row: container (1 / 2), card (2 / 4), badge (4 / 4), icon (3 / 5).
  */
-export type PaletteMode = 'single' | 'container' | 'card' | 'badge' | 'icon';
-export const PALETTE_MODES: readonly PaletteMode[] = ['single', 'container', 'card', 'badge', 'icon'];
+export type PaletteMode = 'single' | 'container' | 'card' | 'badge' | 'icon' | 'pencil';
+export const PALETTE_MODES: readonly PaletteMode[] = ['single', 'container', 'card', 'badge', 'icon', 'pencil'];
 const isPaletteMode = (v: unknown): v is PaletteMode => PALETTE_MODES.some((m) => m === v);
 
 /** Each set's background and line step. */
-const SETS: Readonly<Record<Exclude<PaletteMode, 'single'>, readonly [number, number]>> = {
+const SETS: Readonly<Record<Exclude<PaletteMode, 'single' | 'pencil'>, readonly [number, number]>> = {
   container: [1, 2], card: [2, 4], badge: [4, 4], icon: [3, 5],
 };
 
@@ -48,6 +48,13 @@ export function paletteStyle(mode: PaletteMode, hue: string, level: number, hasB
     if (!color) return {};
     return hasBackground && level <= 3 ? { backgroundColor: color } : { strokeColor: color };
   }
+  // Pencil: no line, a pencil fill in the clicked colour — an area to mark something with. Where there is no
+  // background to fill, the colour's dark step goes to the line.
+  if (mode === 'pencil') {
+    const color = levels[level - 1];
+    if (!hasBackground) return { strokeColor: levels[3] };
+    return color ? { backgroundColor: color, strokeColor: 'transparent', fillStyle: 'pencil', fillDensity: 3 } : {};
+  }
   const [bg, line] = SETS[mode];
   if (!hasBackground) return { strokeColor: levels[line - 1] };
   return { backgroundColor: levels[bg - 1], strokeColor: levels[line - 1], fillStyle: 'solid' };
@@ -57,7 +64,7 @@ export function paletteStyle(mode: PaletteMode, hue: string, level: number, hasB
 export function paletteColor(mode: PaletteMode, hue: string, level: number): string | null {
   const levels = PALETTE.hues.find((h) => h.id === hue)?.levels;
   if (!levels) return null;
-  return levels[(mode === 'single' ? level : SETS[mode][0]) - 1] ?? null;
+  return levels[(mode === 'single' || mode === 'pencil' ? level : SETS[mode][0]) - 1] ?? null;
 }
 
 /** Whether the palette is open and the way it colours, from the saved preferences; damaged ones are the defaults. */

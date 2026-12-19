@@ -17,6 +17,7 @@ const MODE_NAMES: Readonly<Record<PaletteMode, { name: string; tip: string }>> =
   card: { name: 'カード', tip: '背景 2・線 4（ベタ）' },
   badge: { name: 'バッジ', tip: '背景 4・線 4（ベタ）' },
   icon: { name: 'アイコン', tip: '背景 3・線 5（ベタ）' },
+  pencil: { name: '色鉛筆', tip: '線なし・選んだ色の色鉛筆塗り（範囲を塗って目立たせるときに）' },
 };
 
 export function installPalette(editor: Editor): void {

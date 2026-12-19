@@ -652,7 +652,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #settings-backdrop[hidden], #settings[hidden], #settings-project[hidden], #settings-message[hidden] { display: none; }
 #settings {
   position: fixed; z-index: 21; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: min(860px, calc(100vw - 32px)); height: min(640px, calc(100vh - 48px));
+  width: min(1000px, calc(100vw - 32px)); height: min(640px, calc(100vh - 48px));
   display: flex; flex-direction: column; padding: 0;
 }
 #settings-close { width: 28px; height: 28px; border-radius: 6px; font-size: 18px; color: var(--muted); }
