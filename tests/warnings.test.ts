@@ -129,6 +129,9 @@ test('hints of the whole drawing: very wide, far apart, one-sided', () => {
   assert.equal(of(stray.hints, 'far apart').length, 1, stray.hints.join('\n'));
   assert.match(stray.hints.join('\n'), new RegExp(`far apart: ${stray.refs.lost}`));
   assert.equal(of(stray.hints, 'one-sided').length, 1);
+  // Joined by a line, it is part of the drawing: far, but not lost.
+  const joined = run([{ op: 'connect', from: 'n0', to: 'lost' }], stray.elements);
+  assert.deepEqual(of(joined.hints, 'far apart'), []);
   // A tidy grid says nothing.
   const grid = run(Array.from({ length: 9 }, (_, i) => box(`n${i}`, (i % 3) * 200, Math.floor(i / 3) * 120)));
   assert.deepEqual([grid.warnings, grid.hints], [[], []]);

@@ -251,10 +251,10 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
       if (t.el === line || (!changed.has(line) && !changed.has(t.el)) || !overlaps(grownSpan, t.box)) continue;
       if (over(t.box)) out.push(`line over text: ${nameOf(line)} runs over ${quote(t.words)}${t.el.type === 'text' ? ` (${t.el.id})` : ''} — move the text, or lead the line another way`);
     }
-    if (!changed.has(line)) continue;
     for (const el of near(span)) {
       const b = boxOf.get(el);
-      if (!b || tied.has(el.id) || el.type === 'image') continue;
+      // A line made or changed is looked at against every shape; a line left as it was, against the shapes that changed (one moved into its way).
+      if (!b || tied.has(el.id) || el.type === 'image' || (!changed.has(line) && !changed.has(el))) continue;
       // A shape round either end (a frame the line starts or ends in) is crossed on purpose: but not its texts.
       if (ends.some((p) => within(b, p))) {
         if (canHoldLabels(el) && el.labels && labelBoxes(el, measure).some((t) => over(shrunk(t, TEXT_SLACK)))) out.push(`line over text: ${nameOf(line)} runs over the text of ${nameOf(el)} — lead the line another way, or move the text to another place of the frame`);
@@ -262,6 +262,7 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
       }
       if (pts.some((p, i) => i > 0 && crosses(b, pts[i - 1], p))) out.push(`line across a shape: ${nameOf(line)} runs over ${nameOf(el)}`);
     }
+    if (!changed.has(line)) continue;
     // An end tied to nothing that lies where a person's line would have been tied: on a shape, or on a line.
     const drawn = endPoints(line);
     (['start', 'end'] as const).forEach((end, i) => {
@@ -341,6 +342,7 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
 /** What may be better of the drawing as a whole: very wide or tall, a thing far from all others, everything to one side. */
 function sceneHints(els: readonly DrawElement[], solid: readonly BindableElement[], boxOf: ReadonlyMap<BindableElement, Box>, isFrame: (el: BindableElement) => boolean): string[] {
   const things = els.filter((el) => !isLinear(el) && el.type !== 'freedraw' && el.type !== 'highlight' && el.type !== 'effect' && el.type !== 'blur');
+  const tiedTo = new Set(els.filter(isLinear).flatMap((l) => [l.startBinding?.elementId, l.endBinding?.elementId]));
   if (things.length < 2) return [];
   const boxes = things.map((el) => ({ el, b: isBindable(el) ? boxOf.get(el) ?? outerBounds(el) : outerBounds(el) }));
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -359,7 +361,8 @@ function sceneHints(els: readonly DrawElement[], solid: readonly BindableElement
     const nearest = boxes.map((p) => Math.min(...boxes.filter((q) => q !== p).map((q) => gap(p.b, q.b))));
     const sorted = [...nearest].sort((p, q) => p - q), usual = sorted[Math.floor(sorted.length / 2)];
     boxes.forEach((p, i) => {
-      if (nearest[i] >= FAR && nearest[i] >= FAR_TIMES * usual) out.push(`far apart: ${nameOf(p.el)} stands ${Math.round(nearest[i])} px from everything else — is its place meant?`);
+      // A thing a line is tied to belongs to the drawing, however far it stands.
+      if (nearest[i] >= FAR && nearest[i] >= FAR_TIMES * usual && !tiedTo.has(p.el.id)) out.push(`far apart: ${nameOf(p.el)} stands ${Math.round(nearest[i])} px from everything else — is its place meant?`);
     });
   }
   // The middle of the boxes that are not frames, against the middle of the drawing.

@@ -30,7 +30,7 @@ import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts
 import { centerOf, keepTurnedCorner, outerBounds } from './rotate.ts';
 import { isKey, parse, serialize, withoutKey } from './scene.ts';
 import { SHAPE_CATALOG, SHAPE_NAMES, isBoxShape, isShapeName, shapeOf } from './shapes.ts';
-import type { Binding, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FlowDirection, LinearElement, Point, Port, Side, StrokeStyle } from './types.ts';
+import type { Binding, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FlowDirection, LineRoute, LinearElement, Point, Port, Side, StrokeStyle } from './types.ts';
 import { SIDES } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
 import { MAX_CELL_TEXT, MAX_COLUMNS, MAX_ROWS, MIN_COLUMN, createTable, deleteColumn, deleteRow, fitTable, insertColumn, insertRow, scaleColumns, scaleTable, setRowHeight, tableTexts, updateCells } from './table.ts';
@@ -120,6 +120,15 @@ function dashOf(k: string, v: unknown): StrokeStyle {
   throw new OpError(k === 'dash' ? 'dash must be "dashed", "dotted", true or false (or write strokeStyle: "dashed" | "dotted" | "solid")' : `${k} must be true or false (or write strokeStyle: "dashed" | "dotted" | "solid")`);
 }
 
+/** A line's route as an operation may write it: straight, elbow or curve — or the words an LLM uses for them. */
+function routeOf(v: unknown): LineRoute {
+  if (v === 'straight' || v === 'elbow' || v === 'curve') return v;
+  if (v === 'orthogonal' || v === 'ortho' || v === 'step' || v === 'elbows') return 'elbow';
+  if (v === 'curved' || v === 'bezier') return 'curve';
+  if (v === 'direct' || v === 'line') return 'straight';
+  throw new OpError('route must be straight, elbow (level and upright stretches) or curve');
+}
+
 /** The style fields an operation may give, checked for their kind of value (their values are checked at the end). */
 const STYLE_FIELDS: readonly (keyof ElementStyle)[] = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'];
 function styleFrom(raw: unknown, hasBackground = true): Partial<ElementStyle> {
@@ -184,6 +193,8 @@ function labelRoom(type: ShapeKind, raw: Fields, font: string, measure: MeasureF
   if (type === 'ellipse' || type === 'diamond') return [Math.ceil((width + 2 * LABEL_PADDING) * CURVED_ROOM), Math.ceil((height + 2 * LABEL_PADDING) * CURVED_ROOM)];
   return [Math.ceil(width + 2 * (LABEL_PADDING + SIZE_PADDING)), Math.ceil(height + 2 * (LABEL_PADDING + SIZE_PADDING))];
 }
+/** A port's fields by the words they may be written with. */
+const PORT_WORDS: Readonly<Record<string, 'id' | 'name' | 'side' | 'at'>> = { id: 'id', key: 'id', name: 'name', label: 'name', side: 'side', at: 'at', offset: 'at', position: 'at' };
 const PORTS_HELP = 'ports must be {"left": ["A", "B"], "right": ["C"]} (names by side: top, right, bottom, left) or a list of {id?, name?, side, at?}';
 /** Connection points as an operation writes them: names by side, or one by one. A name used again gets a numbered id (GND, GND#2). */
 function portsFrom(raw: unknown): Port[] {
@@ -193,9 +204,16 @@ function portsFrom(raw: unknown): Port[] {
     if (!s) throw new OpError(`${where}: a port's side is top, right, bottom or left`);
     if (typeof v === 'string') { said.push({ name: portText(v, where), side: s }); return; }
     if (!isFields(v)) throw new OpError(`${where}: a port is a name or {id?, name?, side, at?}`);
-    for (const k of Object.keys(v)) if (k !== 'id' && k !== 'name' && k !== 'side' && k !== 'at') throw new OpError(`${where}.${k}: not a field of a port (id, name, side, at)`);
-    if (v.id !== undefined && !isPortId(v.id)) throw new OpError(`${where}.id must be a text of 1 to ${MAX_PORT_NAME} characters`);
-    said.push({ ...(typeof v.id === 'string' ? { id: v.id } : {}), ...(v.name === undefined ? {} : { name: portText(v.name, `${where}.name`) }), side: s, ...(v.at === undefined ? {} : { at: num(v.at, `${where}.at`, 0, 1) }) });
+    // What an LLM writes for the same things is taken: key for id, label for name, offset or position for at.
+    const given: Record<string, unknown> = {};
+    for (const [k, value] of Object.entries(v)) {
+      const field = PORT_WORDS[k];
+      if (!field) throw new OpError(`${where}.${k}: not a field of a port (id, name, side, at)`);
+      if (field in given) throw new OpError(`${where}: ${field} is written twice (as ${k} too)`);
+      given[field] = value;
+    }
+    if (given.id !== undefined && !isPortId(given.id)) throw new OpError(`${where}.id must be a text of 1 to ${MAX_PORT_NAME} characters`);
+    said.push({ ...(typeof given.id === 'string' ? { id: given.id } : {}), ...(given.name === undefined ? {} : { name: portText(given.name, `${where}.name`) }), side: s, ...(given.at === undefined ? {} : { at: num(given.at, `${where}.at`, 0, 1) }) });
   };
   if (Array.isArray(raw)) {
     const list: readonly unknown[] = raw;
@@ -412,7 +430,7 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement 
   if (style !== undefined && !isFields(style)) throw new OpError('style must be an object of the fields to set (or write them in set itself)');
   const written = style === undefined ? raw : { ...style, ...beside };
   // dashed: true and the like are the line's strokeStyle (see dashOf).
-  const fields = Object.fromEntries(Object.entries(written).map(([k, v]): [string, unknown] => (isDashWord(k) ? ['strokeStyle', dashOf(k, v)] : [k, v])));
+  const fields = Object.fromEntries(Object.entries(written).map(([k, v]): [string, unknown] => (isDashWord(k) ? ['strokeStyle', dashOf(k, v)] : k === 'route' && isLinear(el) ? [k, routeOf(v)] : [k, v])));
   let out = el;
   const hasPoints = isLinear(el) || el.type === 'freedraw' || el.type === 'freeshape' || el.type === 'highlight';
   for (const [k, v] of Object.entries(fields)) {
@@ -792,6 +810,15 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const raw: Record<string, unknown> = {};
           for (const k of ['route', 'corners', 'label', 'labelSide', 'labelSize', 'startArrowhead', 'endArrowhead', 'arrowheadSize']) if (op[k] !== undefined) raw[k] = op[k];
           const key = op.key === undefined ? undefined : newKey(op.key, null);
+          // via: the points the line is led through, in order — then it runs straight from point to point (its
+          // turns where they are said), tied at both ends all the same.
+          const through = op.via ?? op.waypoints;
+          if (through !== undefined) {
+            if (!Array.isArray(through) || !through.length || through.length > 98) throw new OpError('via must be 1 to 98 points [[x, y], …] the line is led through');
+            const via = pointsFrom([a, ...through]).slice(1);
+            line.points = [[0, 0], ...via.map(([x, y]): Point => [x - a[0], y - a[1]]), [b[0] - a[0], b[1] - a[1]]];
+            raw.route = 'straight';
+          }
           const finished = finishCreate(line, raw, ctx.measure);
           const el = key === undefined ? finished : { ...finished, key };
           named(op.ref, el.id);

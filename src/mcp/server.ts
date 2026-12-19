@@ -74,13 +74,17 @@ Operations:
 - connect ties a line or arrow to two shapes, so it follows them when they move — use it for every line between things. A
   line made with create is tied to nothing (the answer then warns of its loose ends).
   {op:"connect", ref?, key?, from, to, kind?:"arrow"|"line", fromPort?, toPort?, fromSide?, fromAt?, toSide?, toAt?,
-  route?:"straight"|"elbow"|"curve", label?, style?:"dashed"|"dotted"|{…}, startArrowhead?, endArrowhead?, arrowheadSize?}.
+  route?:"straight"|"elbow"|"curve", via?:[[x,y],…], label?, style?:"dashed"|"dotted"|{…}, startArrowhead?, endArrowhead?,
+  arrowheadSize?}. via: points the line is led through, in order (to keep it clear of other things): it then runs straight
+  from point to point, still tied at both ends — never draw a tied line with create and points.
   fromPort / toPort: the end sits on that port of the shape (by its id or name; "mcu.GPIO4" in from / to says the same; of
   several ports with one name, the free one nearest the other end is taken).
   A shared rail (common ground, a power line; a lifeline of a sequence): make one line with create and give it a key, then
   connect to it — from or to may be a line or arrow: {op:"connect", from:"mcu", fromPort:"GND", to:"gnd", kind:"line", route:"elbow"}.
   The end drops onto the rail at its nearest point (toAt: 0..1 puts it at that share of the way along the rail) and is
-  drawn with a joint dot; it follows the rail and the part. Arrowheads: "arrow" (open), "triangle" (filled) or null;
+  drawn with a joint dot; it follows the rail and the part. A sequence diagram: each lifeline is a line made with create
+  and tied to its box ({op:"reconnect", id:"life-web", from:"web", fromSide:"bottom"}); each message is a connect from one
+  lifeline to another with the same fromAt and toAt (0..1 down the lifelines). Arrowheads: "arrow" (open), "triangle" (filled) or null;
   arrowheadSize: "small"|"medium"|"large" (both ends; line/arrow create and update take them too). Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
   side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
 - reconnect: {op:"reconnect", id, from?, to?, fromPort?, toPort?, fromSide?, fromAt?, toSide?, toAt?} ("auto" removes a
@@ -124,7 +128,8 @@ dark line), badge (strong fill), icon. Fields beside a preset go over it.
 
 The result lists warnings — what looks wrong and can be mended in one step, each with how: shapes on top of each other,
 a thing half out of its frame, a label too big, a line across a shape or over a text, texts on each other, a text too
-small, a line's loose end lying on a shape, pins drawn as boxes. Fix them, then render. It may also list hints — lines
+small, a line's loose end lying on a shape, pins drawn as boxes. Fix every one of them (each says the operation that
+mends it) before you render or finish: a drawing with warnings left is not done. It may also list hints — lines
 that cross, a text hard to read on its ground, a crowded side, a very wide or lopsided drawing: mend what can be
 mended without harm (some crossings cannot be avoided), and do not go round in circles over them. describe lists both
 for the whole drawing.

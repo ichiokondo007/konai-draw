@@ -182,3 +182,45 @@ test('a dotted or dashed line as an LLM writes it: dashed / dotted / dash, in a 
   // A field that is no style field: the refusal names the fields and how a dotted line is written.
   refused([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, style: { lineDash: [4, 4] } } }], /strokeStyle.*dotted/);
 });
+
+test('ports as an LLM first writes them: key, label, offset mean id, name, at', () => {
+  const r = ok(applyOps([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, ports: [{ key: 'plus', label: '＋', side: 'right', offset: 0.3 }, { id: 'minus', name: '−', side: 'right', position: 0.7 }] } }], ctx()));
+  assert.deepEqual(shapeOf(r.elements[0]).ports, [{ id: 'plus', name: '＋', side: 'right', at: 0.3 }, { id: 'minus', name: '−', side: 'right', at: 0.7 }]);
+  refused([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, ports: [{ id: 'a', key: 'b', side: 'left' }] } }], /id is written twice/);
+  refused([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, ports: [{ id: 'a', side: 'left', colour: 'red' }] } }], /colour: not a field of a port \(id, name, side, at\)/);
+});
+
+test('a route by another word (orthogonal, curved) is taken; any other is refused with the three', () => {
+  const r = ok(applyOps([], [...PARTS, { op: 'connect', from: 'mcu.VIN', to: 'sensor.VCC', route: 'orthogonal' }, { op: 'connect', from: 'mcu.GPIO4', to: 'sensor.DATA', route: 'curved' }], ctx()));
+  assert.deepEqual([lineOf(r.elements[2]).route, lineOf(r.elements[3]).route], ['elbow', 'curve']);
+  refused(r.elements, [{ op: 'connect', from: 'mcu.GPIO5', to: 'sensor.GND', route: 'zigzag' }], /route must be straight, elbow .* or curve/);
+  refused(r.elements, [{ op: 'update', id: r.elements[2].id, set: { route: 'wavy' } }], /route must be/);
+});
+
+test('connect with via: the wire is led through the points said, tied to its ports at both ends', () => {
+  const r = ok(applyOps([], [...PARTS, { op: 'connect', from: 'mcu.GPIO4', to: 'sensor.DATA', kind: 'line', via: [[600, 20], [650, 20]] }], ctx()));
+  const w = lineOf(r.elements[2]);
+  const pts = w.points.map(([x, y]): Point => [w.x + x, w.y + y]);
+  assert.equal(w.route, 'straight');
+  assert.deepEqual(pts.slice(1, 3), [[600, 20], [650, 20]]);
+  assert.deepEqual([w.startBinding?.port, w.endBinding?.port], ['GPIO4', 'DATA']);
+  assert.equal(pts[0][0], r.elements[0].x + r.elements[0].width);
+  assert.equal(pts[3][0], r.elements[1].x);
+  // The part moved: the ends follow, the points between stay.
+  const moved = lineOf(ok(applyOps(r.elements, [{ op: 'move', ids: ['mcu'], dx: -100, dy: 0 }], ctx())).elements[2]);
+  assert.equal(moved.x, w.x - 100);
+  assert.deepEqual(moved.points.slice(1, 3).map(([x, y]) => [moved.x + x, moved.y + y]), [[600, 20], [650, 20]]);
+  refused(r.elements, [{ op: 'connect', from: 'mcu', to: 'sensor', via: 'around' }], /via must be/);
+});
+
+test('a shape moved into the way of a line that stays as it was is said too', () => {
+  const base = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', key: 'a', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', key: 'b', x: 500, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'c', element: { type: 'rectangle', key: 'c', x: 250, y: 300, width: 100, height: 60 } },
+    { op: 'connect', from: 'a', to: 'b' },
+  ], ctx()));
+  assert.deepEqual(base.warnings, []);
+  const r = ok(applyOps(base.elements, [{ op: 'update', id: 'c', set: { y: 0 } }], ctx()));
+  assert.equal(r.warnings.filter((w) => w.startsWith('line across a shape:')).length, 1, r.warnings.join('\n'));
+});
