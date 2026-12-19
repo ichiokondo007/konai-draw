@@ -57,11 +57,11 @@ export function wayOf(points: readonly Point[]): Way | null {
 export type RouteEnd = { point: Point; box: Box | null; side?: Side; port?: Point };
 
 /** How far a route runs straight out of a side before it may turn back past it. */
-const STUB = 20;
+export const STUB = 20;
 
 const isUpright = (side: Side): boolean => side === 'top' || side === 'bottom';
 /** The way out of a side, as a unit step. */
-const outward = (side: Side): Point => (side === 'top' ? [0, -1] : side === 'bottom' ? [0, 1] : side === 'left' ? [-1, 0] : [1, 0]);
+export const outward = (side: Side): Point => (side === 'top' ? [0, -1] : side === 'bottom' ? [0, 1] : side === 'left' ? [-1, 0] : [1, 0]);
 
 /**
  * The side an end with none faces the other end from, running the same way (upright or level) as the other's

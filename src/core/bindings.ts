@@ -1,10 +1,11 @@
-// Connectors: line and arrow ends bound to shapes. Pure, no DOM.
-// Only the line or arrow knows what it is bound to (`startBinding` / `endBinding`); shapes carry nothing.
+// Connectors: line and arrow ends bound to shapes — or to another line (a wire on a shared rail). Pure, no DOM.
+// Only the line or arrow knows what it is bound to (`startBinding` / `endBinding`); what it is bound to carries
+// nothing (but a shape's connection points, see ports.ts).
 import { bounds } from './elements.ts';
 import { distToPolyline } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { canHoldPorts, portPlace } from './ports.ts';
-import { SIDES, facingSides, routePoints, wayOf } from './route.ts';
+import { SIDES, STUB, facingSides, lineOutline, outward, routePoints, wayOf } from './route.ts';
 import { boxShapeOf, shapeOutline } from './shapes.ts';
 import type { RouteEnd } from './route.ts';
 import type { BlockArrowElement, Binding, Box, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, TableElement, ShapeElement, Side } from './types.ts';
@@ -285,6 +286,126 @@ function exitPoint(target: BindableElement, from: Point, toward: Point, gap: num
   return angle ? rotatePoint(p, c, angle) : p;
 }
 
+/** The drawn way of a line that others are tied to, where it is drawn (its angle folded in). */
+function drawnPath(el: LinearElement): Point[] {
+  const pts = lineOutline(el);
+  const angle = normalizeAngle(el.angle);
+  if (!angle) return pts;
+  const c = centerOf(el);
+  return pts.map((p) => rotatePoint(p, c, angle));
+}
+
+/** The point of the way `pts` nearest `p`, the share of the way's length it is at, and the stretch it is on. */
+function nearestOnPath(pts: readonly Point[], p: Point): { point: Point; at: number; from: Point; to: Point } {
+  let best = { point: pts[0], at: 0, from: pts[0], to: pts[Math.min(1, pts.length - 1)] }, bestDist = Infinity, run = 0;
+  const lengths = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]));
+  const total = lengths.reduce((t, l) => t + l, 0);
+  for (let i = 0; i < lengths.length; i++) {
+    const a = pts[i], b = pts[i + 1];
+    const t = lengths[i] > 0 ? Math.min(1, Math.max(0, ((p[0] - a[0]) * (b[0] - a[0]) + (p[1] - a[1]) * (b[1] - a[1])) / (lengths[i] * lengths[i]))) : 0;
+    const q: Point = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    const d = Math.hypot(q[0] - p[0], q[1] - p[1]);
+    if (d < bestDist - 1e-9) {
+      bestDist = d;
+      best = { point: q, at: total > 0 ? (run + lengths[i] * t) / total : 0, from: a, to: b };
+    }
+    run += lengths[i];
+  }
+  return best;
+}
+
+/** The point at share `at` (0..1) of the way `pts`, and the stretch it is on. */
+function pointOnPath(pts: readonly Point[], at: number): { point: Point; from: Point; to: Point } {
+  const lengths = pts.slice(1).map((q, i) => Math.hypot(q[0] - pts[i][0], q[1] - pts[i][1]));
+  let rest = lengths.reduce((t, l) => t + l, 0) * Math.min(1, Math.max(0, at));
+  for (let i = 0; i < lengths.length; i++) {
+    if (rest <= lengths[i] || i === lengths.length - 1) {
+      const t = lengths[i] > 0 ? Math.min(1, rest / lengths[i]) : 0;
+      const a = pts[i], b = pts[i + 1];
+      return { point: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], from: a, to: b };
+    }
+    rest -= lengths[i];
+  }
+  return { point: pts[0], from: pts[0], to: pts[0] };
+}
+
+/** The share of the way along `line` (0..1) of its point nearest `p`: where an end let go at `p` is tied. */
+export function shareOnLine(line: LinearElement, p: Point): number {
+  return Math.round(nearestOnPath(drawnPath(line), p).at * 1000) / 1000;
+}
+
+/**
+ * Where an end tied to `line` sits: at the binding's share of the way along it, or (none given) at the point of
+ * it nearest `anchor` — and the side of the line that faces the anchor there, when the line runs level or
+ * upright at that point (an elbow then comes straight onto it).
+ */
+function onLine(line: LinearElement, b: Binding, anchor: Point): { point: Point; side?: Side } {
+  const path = drawnPath(line);
+  const hit = b.at === undefined ? nearestOnPath(path, anchor) : pointOnPath(path, b.at);
+  const dx = Math.abs(hit.to[0] - hit.from[0]), dy = Math.abs(hit.to[1] - hit.from[1]);
+  const [x, y] = hit.point;
+  if (dx > 0 && dy <= dx * 0.05) return { point: hit.point, side: anchor[1] < y ? 'top' : 'bottom' };
+  if (dy > 0 && dx <= dy * 0.05) return { point: hit.point, side: anchor[0] < x ? 'left' : 'right' };
+  return { point: hit.point };
+}
+
+/** Whether tying line `lineId` to line `targetId` would close a ring: the target is the line itself, or hangs (through any lines) on it. */
+export function wouldLoop(elements: readonly DrawElement[], lineId: string, targetId: string): boolean {
+  const lines = new Map<string, LinearElement>();
+  for (const el of elements) if (isLinear(el)) lines.set(el.id, el);
+  const seen = new Set<string>();
+  const hangsOn = (id: string): boolean => {
+    if (id === lineId) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    const l = lines.get(id);
+    return !!l && [l.startBinding, l.endBinding].some((b) => !!b && lines.has(b.elementId) && hangsOn(b.elementId));
+  };
+  return hangsOn(targetId);
+}
+
+/**
+ * The line or arrow an end let go at `point` would be tied to: the nearest one within `tolerance` of the point
+ * (and its own half width); never the line `self` whose end it is, nor a line that hangs on it.
+ */
+export function lineTargetAt(elements: readonly DrawElement[], point: Point, tolerance: number, self: string | null): LinearElement | null {
+  let best: LinearElement | null = null, bestDist = Infinity;
+  for (const el of elements) {
+    if (!isLinear(el) || el.id === self || el.points.length < 2) continue;
+    const d = distToPolyline(point[0], point[1], drawnPath(el), false) - el.strokeWidth / 2;
+    if (d > tolerance || d >= bestDist) continue;
+    if (self !== null && wouldLoop(elements, self, el.id)) continue;
+    best = el;
+    bestDist = d;
+  }
+  return best;
+}
+
+/** The dot drawn where a line's end is tied to another line: where, how big, and the line it belongs to. */
+export interface JointDot { point: Point; radius: number; line: LinearElement }
+
+/**
+ * The joints of lines on lines, to be drawn as dots: each end tied to a line, but an end with an arrowhead (it
+ * points at the line) and an end at the very end of the line it is tied to (a corner, not a branch).
+ */
+export function jointDots(elements: readonly DrawElement[]): JointDot[] {
+  const lines = new Map<string, LinearElement>();
+  for (const el of elements) if (isLinear(el)) lines.set(el.id, el);
+  const out: JointDot[] = [];
+  for (const el of lines.values()) {
+    const pts = endPoints(el);
+    ENDS.forEach((end, i) => {
+      const b = end === 'start' ? el.startBinding : el.endBinding;
+      const target = b ? lines.get(b.elementId) : undefined;
+      if (!target || (end === 'start' ? el.startArrowhead : el.endArrowhead)) return;
+      const [first, last] = endPoints(target);
+      if ([first, last].some((p) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]) < 1)) return;
+      out.push({ point: pts[i], radius: Math.max(3, el.strokeWidth * 1.6), line: el });
+    });
+  }
+  return out;
+}
+
 /**
  * What the lines' ends share out among them, per line: the share of its side each end without a place of its
  * own takes (`start`, `end`), the side an elbow or curve that names none is given when it shares one
@@ -409,7 +530,7 @@ export function throughPoints(el: LinearElement, pts: readonly Point[]): LinearE
  * An elbow or a curve worked out again from its ends: a bound end from its shape's (turned) box, a free end
  * from where it is drawn. The same object when the route has not changed.
  */
-function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableElement | undefined, end: BindableElement | undefined, gap: number, place: Shared = {}): LinearElement {
+function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableElement | undefined, end: BindableElement | undefined, gap: number, place: Shared = {}, startLine?: LinearElement, endLine?: LinearElement): LinearElement {
   const before = screenPoints(el);
   const ends = (target: BindableElement | undefined, point: Point, b: Binding | null | undefined, share: number | undefined, auto: Side | undefined): RouteEnd => {
     const box = target ? outerBounds(target) : null;
@@ -421,27 +542,42 @@ function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableEl
     if (auto && share !== undefined) return { point, box, side: auto, port: sidePoint(target, auto, share, gap) };
     return { point, box };
   };
+  let a = ends(start, before[0], el.startBinding, place.start, place.startSide), b = ends(end, before[before.length - 1], el.endBinding, place.end, place.endSide);
+  // An end tied to a line: at its place on it, or where the other end, a short way out of its side, drops onto it.
+  const from = (other: RouteEnd): Point => {
+    if (other.side && other.port) { const [ox, oy] = outward(other.side); return [other.port[0] + ox * STUB, other.port[1] + oy * STUB]; }
+    return other.box ? [other.box.x + other.box.width / 2, other.box.y + other.box.height / 2] : other.point;
+  };
+  const tied = (line: LinearElement, binding: Binding, other: RouteEnd): RouteEnd => {
+    const hit = onLine(line, binding, from(other));
+    return hit.side ? { point: hit.point, box: null, side: hit.side, port: hit.point } : { point: hit.point, box: null };
+  };
+  if (startLine && el.startBinding) a = tied(startLine, el.startBinding, b);
+  if (endLine && el.endBinding) b = tied(endLine, el.endBinding, a);
   // Bound at both ends, it runs the way the shapes stand; with a free end it keeps the way it ran.
   const way = start && end ? null : wayOf(before);
-  const pts = routePoints(route, ends(start, before[0], el.startBinding, place.start, place.startSide), ends(end, before[before.length - 1], el.endBinding, place.end, place.endSide), el.bend, gap, way);
+  const pts = routePoints(route, a, b, el.bend, gap, way);
   if (pts.length < 2) return el;
   const same = !normalizeAngle(el.angle) && pts.length === before.length && pts.every((p, i) => !moved(p, before[i]));
   return same ? el : throughPoints(el, pts);
 }
 
 /** One line or arrow with its bound ends put back on their shapes' outlines; an elbow or curve laid out again. */
-function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>, gap: number, place: Shared = {}): LinearElement {
+function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>, gap: number, place: Shared = {}, lineOf: (id: string) => LinearElement | undefined = () => undefined): LinearElement {
   const start = el.startBinding ? targets.get(el.startBinding.elementId) : undefined;
   const end = el.endBinding ? targets.get(el.endBinding.elementId) : undefined;
+  // An end tied to another line (never to a shape of the same id: ids are one of a kind).
+  const startLine = el.startBinding && !start ? lineOf(el.startBinding.elementId) : undefined;
+  const endLine = el.endBinding && !end ? lineOf(el.endBinding.elementId) : undefined;
   const n = el.points.length;
-  if (el.route !== 'straight' && n >= 2) return relayout(el, el.route, start, end, gap, place);
+  if (el.route !== 'straight' && n >= 2) return relayout(el, el.route, start, end, gap, place, startLine, endLine);
   // An end connected to a side or a port sits at its place on it.
   const onSide = (target: BindableElement | undefined, b: Binding | null | undefined, share: number | undefined): Point | null => {
     const at = target && b ? placeOf(target, b, share) : null;
     return target && at ? sidePoint(target, at.side, at.at, at.port ? 0 : gap) : null;
   };
   const startSide = onSide(start, el.startBinding, place.start), endSide = onSide(end, el.endBinding, place.end);
-  if ((!start && !end) || n < 2) return el;
+  if ((!start && !end && !startLine && !endLine) || n < 2) return el;
   // Bound ends are placed on screen, so a turned line has its angle folded into its points.
   const angle = normalizeAngle(el.angle);
   const before = screenPoints(el);
@@ -459,13 +595,19 @@ function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>
       return throughPoints(el, pts);
     }
   }
+  // Where an end tied to a line sits: at its place, or nearest what the line comes from (its next point; for a
+  // two-point line the other end: its place on its shape, its shape's middle, or where it is).
+  const startOn = startLine && el.startBinding ? onLine(startLine, el.startBinding, n > 2 ? before[1] : endSide ?? (end ? centerOf(end) : before[1])).point : null;
+  const endOn = endLine && el.endBinding ? onLine(endLine, el.endBinding, n > 2 ? before[n - 2] : startSide ?? startOn ?? (start ? centerOf(start) : before[0])).point : null;
+  if (startOn && moved(startOn, before[0])) pts[0] = startOn;
+  if (endOn && moved(endOn, before[n - 1])) pts[n - 1] = endOn;
   // A straight two-point line bound at both ends runs centre to centre; otherwise each end aims at its neighbour.
   if (start) {
-    const p = startSide ?? edgePoint(start, n === 2 && end ? endSide ?? centerOf(end) : before[1], gap);
+    const p = startSide ?? edgePoint(start, n === 2 ? endSide ?? endOn ?? (end ? centerOf(end) : before[1]) : before[1], gap);
     if (p && moved(p, before[0])) pts[0] = p;
   }
   if (end) {
-    const p = endSide ?? edgePoint(end, n === 2 && start ? startSide ?? centerOf(start) : before[n - 2], gap);
+    const p = endSide ?? edgePoint(end, n === 2 ? startSide ?? startOn ?? (start ? centerOf(start) : before[n - 2]) : before[n - 2], gap);
     if (p && moved(p, before[n - 1])) pts[n - 1] = p;
   }
   if (!angle && pts[0] === before[0] && pts[n - 1] === before[n - 1]) return el;
@@ -480,9 +622,31 @@ function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>
  */
 export function updateBoundArrows(elements: readonly DrawElement[], gap: number = BIND_GAP): DrawElement[] {
   const targets = new Map<string, BindableElement>();
-  for (const el of elements) if (isBindable(el)) targets.set(el.id, el);
+  const lines = new Map<string, LinearElement>();
+  for (const el of elements) {
+    if (isBindable(el)) targets.set(el.id, el);
+    else if (isLinear(el)) lines.set(el.id, el);
+  }
   const places = sharedPlaces(elements, targets);
-  return elements.map((el) => (isLinear(el) ? follow(el, targets, gap, places.get(el.id)) : el));
+  // A line tied to a line is laid out after it: each line once, what it hangs on first (a ring, which files and
+  // operations never keep, is cut where it is met again).
+  const done = new Map<string, LinearElement>();
+  const under = new Set<string>();
+  const laid = (el: LinearElement): LinearElement => {
+    const had = done.get(el.id);
+    if (had) return had;
+    if (under.has(el.id)) return el;
+    under.add(el.id);
+    const lineOf = (id: string): LinearElement | undefined => {
+      const l = id === el.id ? undefined : lines.get(id);
+      return l ? laid(l) : undefined;
+    };
+    const out = follow(el, targets, gap, places.get(el.id), lineOf);
+    under.delete(el.id);
+    done.set(el.id, out);
+    return out;
+  };
+  return elements.map((el) => (isLinear(el) ? laid(el) : el));
 }
 
 /**
@@ -491,21 +655,43 @@ export function updateBoundArrows(elements: readonly DrawElement[], gap: number 
  */
 export function unbindMissing(elements: readonly DrawElement[]): DrawElement[] {
   const shapes = new Map<string, BindableElement>();
-  for (const el of elements) if (isBindable(el)) shapes.set(el.id, el);
-  /** The binding as it can stand: null when its shape is not there; without a port its shape does not have. */
-  const kept = (b: Binding | null | undefined): Binding | null => {
-    const target = b ? shapes.get(b.elementId) : undefined;
-    if (!b || !target) return null;
-    if (b.port === undefined || (canHoldPorts(target) && portPlace(target.ports, b.port))) return b;
+  const lines = new Set<string>();
+  for (const el of elements) {
+    if (isBindable(el)) shapes.set(el.id, el);
+    else if (isLinear(el)) lines.add(el.id);
+  }
+  /** The binding as it can stand: null when what it names is not there; without a port its shape does not have; on a line, with no side. */
+  const kept = (b: Binding | null | undefined, self: string): Binding | null => {
+    if (!b) return null;
+    const target = shapes.get(b.elementId);
+    if (!target) {
+      if (!lines.has(b.elementId) || b.elementId === self) return null;
+      return b.side === undefined && b.port === undefined ? b : b.at === undefined ? { elementId: b.elementId } : { elementId: b.elementId, at: b.at };
+    }
+    // On a shape, a place along it needs a side.
+    if (b.port === undefined) return b.at !== undefined && b.side === undefined ? { elementId: b.elementId } : b;
+    if (canHoldPorts(target) && portPlace(target.ports, b.port)) return b;
     return { elementId: b.elementId };
   };
-  return elements.map((el) => {
+  let ringed = false;
+  const out = elements.map((el) => {
     if (!isLinear(el)) return el;
-    const start = kept(el.startBinding);
-    const end = el.endBinding && el.endBinding.elementId !== start?.elementId ? kept(el.endBinding) : null;
+    const start = kept(el.startBinding, el.id);
+    const end = el.endBinding && el.endBinding.elementId !== start?.elementId ? kept(el.endBinding, el.id) : null;
+    if ((start && lines.has(start.elementId)) || (end && lines.has(end.elementId))) ringed = true;
     if (start === (el.startBinding ?? null) && end === (el.endBinding ?? null)) return el;
     return { ...el, startBinding: start, endBinding: end };
   });
+  if (!ringed) return out;
+  // Lines tied to lines in a ring: the end that closes it is let go.
+  for (let i = 0; i < out.length; i++) {
+    const el = out[i];
+    if (!isLinear(el)) continue;
+    const loops = (b: Binding | null | undefined): boolean => !!b && lines.has(b.elementId) && wouldLoop(out, el.id, b.elementId);
+    const start = loops(el.startBinding), end = loops(el.endBinding);
+    if (start || end) out[i] = { ...el, startBinding: start ? null : el.startBinding ?? null, endBinding: end ? null : el.endBinding ?? null };
+  }
+  return out;
 }
 
 /**

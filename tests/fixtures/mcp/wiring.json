@@ -29,9 +29,9 @@
   { "op": "connect", "from": "ic", "to": "led", "fromSide": "right", "fromAt": 0.55, "toSide": "left", "toAt": 0.36, "label": "5V信号", "style": { "strokeColor": "green" } },
   { "op": "connect", "from": "psu", "to": "led", "fromSide": "top", "toSide": "bottom", "toAt": 0.6, "label": "+12V", "style": { "strokeColor": "red" } },
 
-  { "op": "create", "element": { "type": "line", "points": [[0, 620], [1100, 620]], "label": "共通 GND（必ず全て共通接続）", "style": { "strokeWidth": 4, "strokeColor": "gray" } } },
-  { "op": "create", "element": { "type": "line", "points": [[120, 370], [120, 620]], "style": { "strokeColor": "gray" } } },
-  { "op": "create", "element": { "type": "line", "points": [[540, 430], [540, 620]], "style": { "strokeColor": "gray" } } },
-  { "op": "create", "element": { "type": "line", "points": [[860, 292], [780, 292], [780, 620]], "style": { "strokeColor": "gray" } } },
-  { "op": "create", "element": { "type": "line", "points": [[1000, 540], [1000, 620]], "style": { "strokeColor": "gray" } } }
+  { "op": "create", "ref": "gnd", "element": { "type": "line", "points": [[0, 620], [1100, 620]], "label": "共通 GND（必ず全て共通接続）", "style": { "strokeWidth": 4, "strokeColor": "gray" } } },
+  { "op": "connect", "from": "pico", "to": "gnd", "kind": "line", "fromSide": "bottom", "fromAt": 0.5, "style": { "strokeColor": "gray" } },
+  { "op": "connect", "from": "ic", "to": "gnd", "kind": "line", "fromSide": "bottom", "fromAt": 0.5, "style": { "strokeColor": "gray" } },
+  { "op": "connect", "from": "led", "to": "gnd", "kind": "line", "route": "elbow", "fromSide": "left", "fromAt": 0.79, "style": { "strokeColor": "gray" } },
+  { "op": "connect", "from": "psu", "to": "gnd", "kind": "line", "fromSide": "bottom", "fromAt": 0.58, "style": { "strokeColor": "gray" } }
 ]

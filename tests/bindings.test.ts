@@ -273,7 +273,8 @@ test('unbindMissing: drops ends whose target is gone or cannot be bound', () => 
   assert.equal(out[0], a);
   assert.equal(out[2], keep);
   const ends = out.slice(3).map((el) => (el.type === 'arrow' ? [el.startBinding, el.endBinding] : []));
-  assert.deepEqual(ends, [[null, bind('a')], [null, null], [bind('a'), null]]);
+  // A text takes no end; another line does (a wire on a rail, see tests/bus.test.ts).
+  assert.deepEqual(ends, [[null, bind('a')], [null, bind('keep')], [bind('a'), null]]);
 });
 
 test('remapBindings: copies bind to the copied targets, other ends come loose', () => {

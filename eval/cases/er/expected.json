@@ -30,6 +30,11 @@
   "total": 0,
   "missing": []
  },
+ "pinLinks": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
  "warnings": {
   "overlap": 0,
   "label": 0,

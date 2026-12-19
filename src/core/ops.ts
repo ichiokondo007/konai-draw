@@ -8,7 +8,7 @@ import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import { EFFECT_KINDS, EFFECT_SIZES, FILLABLE_EFFECTS, createEffect, isEffectKind } from './effects.ts';
 import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
-import { endPoints, isBindable, isLinear, portPoint, remapBindings, unbindMissing, unbindUnmoved, updateBoundArrows } from './bindings.ts';
+import { endPoints, isBindable, isLinear, portPoint, remapBindings, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
 import { MAX_PORTS, MAX_PORT_NAME, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portPlace, portsNamed, withPorts } from './ports.ts';
 import { nameOf, warningsFor } from './warnings.ts';
 export { sceneWarnings } from './warnings.ts';
@@ -546,6 +546,13 @@ function binding(id: string, side: unknown, at: unknown, name: string): Binding 
   return at === undefined ? { elementId: id, side: s } : { elementId: id, side: s, at: num(at, `${name}At`, 0, 1) };
 }
 
+/** A connection to the line or arrow `id` (a shared rail): at `at` of the way along it (0..1), or left out: at its nearest point. */
+function lineBinding(id: string, side: unknown, at: unknown, port: unknown, name: string): Binding {
+  if (side !== undefined && side !== 'auto') throw new OpError(`${name}Side: a line has no sides: ${name}At (0..1) says where along it the end sits (left out: at its nearest point)`);
+  if (port !== undefined) throw new OpError(`${name}Port: a line has no ports: ${name}At (0..1) says where along it the end sits`);
+  return at === undefined ? { elementId: id } : { elementId: id, at: num(at, `${name}At`, 0, 1) };
+}
+
 /** Equal as data, whatever the order of an object's keys. */
 function same(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -775,13 +782,15 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const fromEnd = endNamed(op.from, op.fromPort, 'from'), toEnd = endNamed(op.to, op.toPort, 'to');
           const from = fromEnd.el, to = toEnd.el;
           if (from.id === to.id) throw new OpError('from and to must be two different shapes, not the same one itself');
-          if (!isBindable(from) || !isBindable(to)) throw new OpError('from and to must be shapes a line can connect to');
+          if (!(isBindable(from) || isLinear(from)) || !(isBindable(to) || isLinear(to))) throw new OpError('from and to must be shapes (or lines) a line can connect to');
           const kind = op.kind ?? 'arrow';
           if (kind !== 'arrow' && kind !== 'line') throw new OpError('kind must be arrow or line');
           const [a, b] = [centerOf(from), centerOf(to)];
-          const startBinding = fromEnd.port === undefined ? binding(from.id, op.fromSide, op.fromAt, 'from') : portBinding(from, fromEnd.port, op.fromSide, op.fromAt, 'from', b);
-          const startAt = startBinding.port === undefined ? null : portPoint(from, startBinding.port, 0);
-          const endBinding = toEnd.port === undefined ? binding(to.id, op.toSide, op.toAt, 'to') : portBinding(to, toEnd.port, op.toSide, op.toAt, 'to', startAt ?? a);
+          const startBinding = isLinear(from) ? lineBinding(from.id, op.fromSide, op.fromAt, fromEnd.port, 'from')
+            : fromEnd.port === undefined ? binding(from.id, op.fromSide, op.fromAt, 'from') : portBinding(from, fromEnd.port, op.fromSide, op.fromAt, 'from', b);
+          const startAt = startBinding.port === undefined || !isBindable(from) ? null : portPoint(from, startBinding.port, 0);
+          const endBinding = isLinear(to) ? lineBinding(to.id, op.toSide, op.toAt, toEnd.port, 'to')
+            : toEnd.port === undefined ? binding(to.id, op.toSide, op.toAt, 'to') : portBinding(to, toEnd.port, op.toSide, op.toAt, 'to', startAt ?? a);
           const line: LinearElement = {
             ...createElement(kind, a[0], a[1], { ...ctx.style, ...styleFrom(op.style, false) }, ctx.rng),
             points: [[0, 0], [b[0] - a[0], b[1] - a[1]]],
@@ -812,7 +821,14 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
               if (side !== undefined || at !== undefined || onPort !== undefined) throw new OpError(`${name}: this end is not connected; give ${name}`);
               return null;
             }
-            if (!isBindable(el)) throw new OpError(`${name} must be a shape a line can connect to`);
+            if (isLinear(el)) {
+              // Onto another line (a rail): never itself, never a line that hangs on this one.
+              if (el.id === line.id) throw new OpError(`${name}: a line cannot be tied to itself`);
+              if (wouldLoop(els, line.id, el.id)) throw new OpError(`${name}: ${nameOf(el)} is tied to this line already: that would tie them in a ring`);
+              if (!said && side === undefined && at === undefined && onPort === undefined) return b ?? null;
+              return lineBinding(el.id, side, at !== undefined ? at : said ? undefined : b?.at, onPort, name);
+            }
+            if (!isBindable(el)) throw new OpError(`${name} must be a shape (or a line) a line can connect to`);
             if (onPort !== undefined) return portBinding(el, onPort, side, at, name, name === 'from' ? last : first);
             // Nothing said of this end: as it is (on its port too).
             if (!said && side === undefined && at === undefined) return b ?? null;

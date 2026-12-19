@@ -88,7 +88,8 @@ function cleanBinding(v: unknown): Binding | null {
   if (isPortId(v.port)) return { elementId: v.elementId, port: v.port };
   const at = typeof v.at === 'number' && Number.isFinite(v.at) && v.at >= 0 && v.at <= 1 ? v.at : undefined;
   const side = SIDES.find((s) => s === v.side);
-  if (!side) return { elementId: v.elementId };
+  // No side: the end goes where its line meets the shape — or, tied to a line, to its place along it (`at`).
+  if (!side) return at === undefined ? { elementId: v.elementId } : { elementId: v.elementId, at };
   return at === undefined ? { elementId: v.elementId, side } : { elementId: v.elementId, side, at };
 }
 
