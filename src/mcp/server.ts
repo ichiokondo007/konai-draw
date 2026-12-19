@@ -30,7 +30,8 @@ Say each thing's role by its shape, the same role always the same shape; when un
 key: a lasting name you choose (1–64 characters, no space; no ">" in a node's or group's). describe shows it, and every
 operation takes a key where it takes an id: {op:"update", id:"api", set:{...}}, {op:"delete", ids:["old"]}. groups are
 frames drawn round their members (a group may hold groups). icon: an id from list_icons, drawn in the node's box (a word
-that is a picture's tag or name is taken too, when you are sure of it: the result's icons says which id it was taken for).
+that is a picture's tag or name is taken too — "database", "データベース" — when it names one picture, or one starred among
+several: the result's icons says which id it was taken for; when it names several, the refusal lists their ids).
 A later diagram changes only what it names: a new key is made; a known key is changed in what you write (label, style,
 shape, icon; an edge is connected elsewhere; a group's members are those you list); everything else stays. Nothing is
 deleted — use delete with keys. An edge's key is "from>to" unless you give one (give one for a second line between the

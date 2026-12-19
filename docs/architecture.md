@@ -135,6 +135,9 @@ flowchart LR
 | 描画 | `src/render/blur.ts` | `out/app.js` に含む | ぼかし（`drawBlur`）とその作業用キャンバス、ぼかしの点線の枠 |
 | 描画 | `src/render/overlay.ts` | `out/app.js` に含む | 選択枠、ハンドル、矢印の端の丸、ブロック矢印の黄色い操作点、つながる候補の枠 |
 | MCP | `src/mcp/server.ts` ほか | `out/mcp.cjs`（CommonJS、MCP SDK・zod を同梱） | MCP サーバー（stdio）。`tools.ts`：`.konai` の読み書き・`applyOps`・`describe`・`undo`・アイコン。`render.ts`：konai-draw を `--konai-render` で画面なしに起動して PNG。`measure.ts`：文字幅の見積もり。5.14 参照 |
+| Main | `src/main/settings.ts`・`src/main/settingsFile.ts` | `out/main.cjs` に含む | 設定の IPC（`settings-*`）と、設定ファイルの読み書き（Electron を使わない部分） |
+| UI | `src/editor/settingsWindow.ts` | `out/app.js` に含む | 設定の画面 |
+| コア | `src/core/settings.ts`・`theme.ts`・`settingsExchange.ts` | `out/app.js`・`out/main.cjs`・`out/mcp.cjs` に含む | 設定ファイルの形と検査・重ね合わせ、テーマ、設定の書き出し・読み込み |
 | Main | `src/main/libraryWalk.ts` | `out/main.cjs`・`out/mcp.cjs` に含む | 素材ライブラリのフォルダの読み取り（一覧・全体の走査・保存されたルート）。Electron を使わない |
 | コア | `src/core/layout.ts` | `out/app.js` に含む | 整列・均等配置・固定間隔の計算（対象＝選択の単位、図形につながった線は除く。外接矩形で移動量を返す）と、間隔の設定の読み込み。DOM なし。5.16 参照 |
 | コア | `src/core/autoLayout.ts` | `out/app.js`・`out/mcp.cjs` に含む | 自動レイアウト（Dagre を使う唯一のファイル）。箱の木（囲み枠は内側から）を作る `layoutTree`、段に並べて線の辺・よけ道を決める `autoLayout`、囲み枠の余白（`FRAME_PADDING`・`titleRoom`）。DOM・乱数なし。5.19 参照 |
@@ -316,7 +319,9 @@ version 1（`files` なし）もそのまま読めます。後から足した項
 | 自動保存 | `userData/autosave.konai` | 一時ファイルに書いてから rename する（途中で落ちても壊れない） |
 | 自動保存の画像 | `userData/autosave-images/` | 画像1つにつき1ファイル、一度だけ書く。使わなくなったものは読み込み時に消す |
 | 設定 | `userData/prefs.json` | うまくいかなくても無視する |
-| 素材ライブラリのルート | `userData/library.json` | メインプロセスだけが書く（フォルダ選択のダイアログで選ばれたときだけ）。画面側からは変えられない |
+| 設定（テーマ・既定・ライブラリの一覧・フォントの並び・AI 向けの項目） | `userData/settings.json` | メインプロセスだけが書く（`main/settingsFile.ts`：書く直前に読み直し、知らない項目を残して、一時ファイル → rename。読めないファイルには書かない）。MCP サーバーは読むだけ |
+| フォルダごとの設定 | 図のあるフォルダ（か、その上のフォルダ）の `konai-draw.settings.json` | アプリは読むだけ（開いている図のフォルダから上へ 16 段まで探す）。書くのは設定画面の「フォルダの設定として書き出す…」（フォルダはダイアログで選ぶ。前からある項目は残す）。MCP サーバーは起動したフォルダのものを読む |
+| 素材ライブラリのルート | `userData/library.json` | 1 つ目のライブラリのフォルダ（複数のライブラリになる前の形。古い版が読めるように書き続ける。`settings.json` にライブラリが無いときは、これが 1 つ目のライブラリ `main` になる）。メインプロセスだけが書く |
 | サムネイルのキャッシュ | `userData/library-thumbnails/` | PNG・JPEG を長辺 256px に縮めたもの。元のパス・更新日時・大きさで見分け、変われば作り直す |
 | 素材のメタデータ | 素材の各フォルダの `konai-library.json` | 保存の直前に読み直し、その画像の項目だけを書き換えて、一時ファイル → rename。知らない項目は残す。壊れた JSON・シンボリックリンクには書かない |
 
@@ -452,6 +457,10 @@ sequenceDiagram
 | `library-search` | Renderer → Main | invoke | ルート全体（深さ 6・画像 5000 件まで、シンボリックリンクはたどらない）で、名前・説明・タグとタグで絞った画像と、ルート全体のタグ |
 | `library-thumbnail` / `library-read` | Renderer → Main | invoke | サムネイルの data URL／画像のバイト列（20MB まで） |
 | `library-save-meta` | Renderer → Main | invoke | 画像1つの説明とタグを `konai-library.json` に保存する |
+| `library-libraries` / `library-add` / `library-rename` / `library-remove` / `library-order` | Renderer → Main | invoke | ライブラリの一覧／フォルダ選択のダイアログで足す／名前を変える／一覧から外す（フォルダはそのまま）／並べ替え。`library-list`・`-search`・`-tags`・`-thumbnail`・`-read`・`-save-meta` は最後の引数でライブラリの id を取る（省くと 1 つ目。検索とタグは `*` で全部） |
+| `library-change-meta` | Renderer → Main | invoke | 複数の画像に、タグを足す・外す、よく使う印を付ける・外す（それぞれの説明とほかのタグは残す） |
+| `settings-load` / `settings-save` | Renderer → Main | invoke | 設定を読む（自分の `settings.json` と、開いている図のフォルダの設定）／自分の設定を書く（項目ごとに検査。ライブラリの一覧は `library-*` だけが変える） |
+| `settings-export` / `settings-export-folder` / `settings-import` | Renderer → Main | invoke | 設定を `.konai-settings` に書き出す（保存ダイアログ）／選んだフォルダの `konai-draw.settings.json` に書く／ダイアログで選んだ設定ファイルを読んで中身を返す（何を取り込むかは画面で選ぶ） |
 | `menu` | Main → Renderer | send | メニューで選んだ操作を伝える |
 | `flush` / `flushed` | Main ⇄ Renderer | send | 閉じる前の保存の依頼と完了通知 |
 
@@ -543,7 +552,16 @@ sequenceDiagram
 - 窓口に足したもの：色の名前（パレットの色と濃さ `red.1`〜`.5`、`black`・`white`）、プリセット（パレットの付け方。図形では文字が読めるよう `container` は濃い線、`badge` は白い線・文字）、大きさの既定（ラベルに合わせる）、つながる辺と位置（`Binding.side`・`at`。`sidePoint`、同じ辺の端は等間隔、直交・曲線は辺から垂直に出る）、`reconnect`、囲み枠（`contains`）、アイコン（`type: 'image'`、`ctx.image` が読み込んだ画像）、注意（重なり・収まらない文字・図形の上を通る線。格子で近くの図形だけ調べる）。
 - `render`：konai-draw を `--ozone-platform=headless --konai-render <in> <out>` で起動（Electron の中で動いていれば自分自身、Node.js ならリポジトリの electron と app のフォルダ）。`main.ts` は使い捨てのユーザーデータで隠しウィンドウを開き、`__konaiDebug.renderDrawing` が図を開いて文字を測り直し、PNG 書き出しと同じ描き方で長い辺 1600px 以内に描く。30 秒で打ち切る。
 - `render` の `showIds`（設計：`docs/superpowers/specs/2026-12-15-render-ids-design.md`）：LLM が画像の要素を取り違えずに指すための名札。`--konai-ids` を付けて起動すると、`renderDrawing(text, region, maxSide, true)` が図を描き終えた画像の上に、縮小をかけずに名札を重ねる（文字 12px、2 倍近くで描く小さな図では 15px。濃い地に白い等幅文字）。全体を描くときは周りに 20px の余白を足し、`region` のときは大きさを変えない。文字と位置は `core/idTags.ts`（箱は左上の角の外・上、線は道のりの半分の点の横。置いた名札・ラベル・ほかの箱と重ならない候補を順に選ぶ）。名札は要素ではなく、ファイル・undo・`describe`・画面・人の PNG 書き出しには出ない。MCP サーバーは画像に加えて対応表（`tools.idTable`：`tag`・`use`（`key` か完全な ID）・`type`・`text`・`group`）を文字で返す。名札が `key` ならそのまま操作に書け、ID の先頭は書けない（表の `use` を使う）ことをツールの説明に書いてある。
-- アイコン：アプリのユーザーデータの `library.json` からライブラリのルートを読み、`libraryWalk.ts` で探す。ルートの外・種類違い・20MB 超えは断る。
+- アイコン：ライブラリは、起動したフォルダの `konai-draw.settings.json` のもの（そのフォルダの中の相対パスだけ）→ 自分の `settings.json` のもの（無ければ `library.json` のルートを `main` として）の順。id は `ライブラリの id:相対パス`（1 つ目はパスだけ）。`list_icons` は全部を `libraryWalk.ts` で歩き、`core/library.ts` の `rankIcons`（タグがその言葉 → 名前がその言葉 → 名前に含む → よく使う印 → そのほか）で並べ、検索語が空ならタグとライブラリの一覧も返す。`icon` が id として見つからなければ `namedIcons`（タグか名前がその言葉そのもの）で探し、1 つに決まれば置き（返事の `icons` に id）、決まらなければ候補の id を並べて断る。`mcp.iconFolders`（id の前置き）の外は一覧にも出さず置けない。ライブラリの外・種類違い・20MB 超えは断る。
+- 設定（設計：`docs/superpowers/specs/2026-12-19-settings-design.md`）：`tools.ts` の `settings()` が、呼び出しのたびに `userData/settings.json` と作業フォルダの `konai-draw.settings.json` を読んで重ねる（`core/settings.ts` の `layeredSettings`。読めないファイルは飛ばして stderr に言う）。`apply_ops` は、図のテーマ（`appState.theme`。何も無い図なら設定の既定のテーマ）と設定のテーマ一覧を `OpsContext.theme`・`themes` に渡し、操作がテーマを決めたら（`OpsResult.theme`）図のファイルに id と背景色を書く。向きは図の `diagramDirection`、無ければ設定の既定。`render` の長辺は `mcp.renderMaxSide`。サーバーの説明文は、固定の文の後ろに `guide.ts` の `settingsGuide`（テーマの一覧と使い方、既定、フォントの一覧、追加の指示）を足す（起動時に 1 回）。
+
+### 5.14.1 テーマと設定
+
+- **テーマ**（`core/theme.ts`）：役割（`box`・`frame`・`line`・`text`・`note`・`accent`）ごとのスタイルと、フォント・背景・手書きの粗さ。同梱は `standard`（何も言わない＝今までの見た目）・`mono`・`spec`・`pop`。**作るときに値へ展開する**：要素には今までどおりスタイルの値が入り、図のファイルにはテーマの id だけ（`appState.theme`）が残る。テーマを消しても図は変わらない。
+- **操作の窓口**（`core/ops.ts`）：`{op:"theme", name, restyle?}`、`diagram`・`mermaid` の `theme`・`restyle`。`create`・`connect`・`diagram` は、書かれなかったスタイルを役割のスタイルで埋める（囲み枠は `frame`、線は `line`…。`line` の `route`・`arrowheadSize` は線の経路と矢じり）。`style: "accent"`・`style: { role }` は役割の名指し。`restyle` は `restyled`（`roleOf` で役割を見分ける：線、文字、付箋、ほかを含む図形＝枠、それ以外＝箱）。
+- **設定**（`core/settings.ts`）：`readSettings`（項目ごとに検査し、だめな項目だけ既定に落とす）、`layeredSettings`（フォルダの設定を自分の設定に重ねる）、`settingsText`（知らない項目を残して書く）、`effectiveLibraries`、`listedFonts`。受け渡しは `core/settingsExchange.ts`（`exportContent`、`importPlan`、`applyImport`）。
+- **アプリ**：`state.settings`（自分の設定）と `state.settingsLayer`（効いている設定）。`editor.loadSettings()`（起動時、開く・新規・別名保存のあと）。`applyOps` は図のテーマと設定のテーマ・向きを渡す。新規は既定のテーマで始める（`editor.useTheme`：次のスタイル・フォント・背景に入れる）。
+- **設定の画面**（`editor/settingsWindow.ts`、「…」→ 設定…）：テーマ（使う・この図に当てる・複製・直す・消す・今の図から作る・既定）、既定、ライブラリの並び、フォントの並びと表示、AI 向けの項目、書き出し・読み込み。変えたらすぐ `settings-save`。
 
 ### 5.15 グループ
 

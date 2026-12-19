@@ -239,12 +239,17 @@ export function rankIcons<T extends LibraryImage>(images: readonly T[], query: s
   return scored.sort((a, b) => a.rank - b.rank || a.at - b.at).map((s) => s.image);
 }
 
-/** The picture a word names outright — a tag that is the word, or its file name without the extension: the starred before others. Null: none. */
-export function namedIcon<T extends LibraryImage>(images: readonly T[], word: string): T | null {
+/**
+ * The pictures a word names outright — a tag that is the word, or the file name without its extension. One
+ * picture: it is the one. Several: the one starred among them is; with none or several starred, all of them
+ * come back for the caller to say (the word does not settle which).
+ */
+export function namedIcons<T extends LibraryImage>(images: readonly T[], word: string): T[] {
   const w = fold(word.trim());
-  if (!w) return null;
+  if (!w) return [];
   const hits = images.filter((i) => i.tags.some((t) => fold(t) === w) || fold(stem(i.name)) === w);
-  return hits.find((i) => i.favorite) ?? hits[0] ?? null;
+  const starred = hits.filter((i) => i.favorite);
+  return starred.length === 1 ? starred : hits;
 }
 
 /** Whether an icon's id is under one of the folders an agent is kept to (`aws`, `team:network`, `team`: prefixes of ids); none listed: all. */

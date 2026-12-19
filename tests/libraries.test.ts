@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  changeItemMeta, cleanItemInput, emptyLibraryMeta, iconIdOf, inIconFolders, itemMeta, libraryIdFrom, namedIcon, rankIcons, splitIconId, updateLibraryItem,
+  changeItemMeta, cleanItemInput, emptyLibraryMeta, iconIdOf, inIconFolders, itemMeta, libraryIdFrom, namedIcons, rankIcons, splitIconId, updateLibraryItem,
 } from '../src/core/library.ts';
 import type { LibraryImage } from '../src/core/library.ts';
 import { effectiveLibraries } from '../src/core/settings.ts';
@@ -76,13 +76,15 @@ test('icons are listed: a tag that is the very word first, then a name with it, 
   assert.equal(rankIcons(images, '', 'animal').length, 1);
 });
 
-test('an icon named by a tag or its name instead of an id: the one that is it, the starred before others', () => {
-  const images = [img('a/server.png'), img('b/box.png', ['server', 'サーバー'], { favorite: true }), img('c/database.svg', ['db'])];
-  assert.equal(namedIcon(images, 'サーバー')?.path, 'b/box.png');
-  assert.equal(namedIcon(images, 'server')?.path, 'b/box.png');
-  assert.equal(namedIcon(images, 'Database')?.path, 'c/database.svg');
-  assert.equal(namedIcon(images, 'db')?.path, 'c/database.svg');
-  assert.equal(namedIcon(images, 'serv'), null);
+test('an icon named by a tag or its name instead of an id: the one that is it; of several the starred one; else all, to be told apart', () => {
+  const images = [img('a/server.png'), img('b/box.png', ['server', 'サーバー'], { favorite: true }), img('c/database.svg', ['db']), img('d/db.png'), img('e/queue.png', ['mq']), img('f/queue.png', ['mq'], { favorite: true }), img('g/bus.png', ['mq'], { favorite: true })];
+  const paths = (word: string) => namedIcons(images, word).map((i) => i.path);
+  assert.deepEqual(paths('サーバー'), ['b/box.png']);
+  assert.deepEqual(paths('server'), ['b/box.png'], 'two are called server: the starred one');
+  assert.deepEqual(paths('Database'), ['c/database.svg']);
+  assert.deepEqual(paths('db'), ['c/database.svg', 'd/db.png'], 'two, none starred: both');
+  assert.deepEqual(paths('mq'), ['e/queue.png', 'f/queue.png', 'g/bus.png'], 'two starred: all');
+  assert.deepEqual(paths('serv'), []);
 });
 
 test('the folders an agent may take icons from: prefixes of ids; none listed means all', () => {

@@ -176,7 +176,7 @@ module.exports = async (ctx) => {
     const moreOpen = () => js(`!document.getElementById('more-menu').hidden`);
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
-    check('the … button opens its menu with six items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,mermaid,effects');
+    check('the … button opens its menu with seven items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,mermaid,settings,effects');
     check('the later item is grey with a tooltip, 塗りつぶし is not', await js(`(() => { const b = document.querySelector('#more-menu [data-item=toShapes]'), f = document.querySelector('#more-menu [data-item=fill]'); return b.getAttribute('aria-disabled') === 'true' && b.dataset.tip === '次のフェーズで追加します' && f.getAttribute('aria-disabled') !== 'true'; })()`));
     const snapshot = JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]);
     await clickAt(...(await centreOf('#more-menu [data-item=toShapes]')));
@@ -5039,6 +5039,8 @@ module.exports = async (ctx) => {
     const start = fs.existsSync(settingsFile) ? settingsNow() : {};
     fs.writeFileSync(settingsFile, JSON.stringify({ libraries: start.libraries ?? [] }));
 
+    // The next style as konai-draw starts with (the steps before left their own): `standard` says nothing over it.
+    await js(`(() => { const s = window.__konaiDebug.state; Object.assign(s.currentStyle, { strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'hachure', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100 }); s.currentFont = 'konai-font'; })()`);
     // The same drawing in each of the four themes that come with konai-draw.
     const DIAGRAM = { op: 'diagram', layout: 'LR', x: 140, y: 190,
       nodes: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'web', label: 'Web サーバー' }, { key: 'api', label: 'API サーバー' }, { key: 'db', label: 'データベース', shape: 'cylinder' }, { key: 'pay', label: '決済サービス', shape: 'cloud', style: 'accent' }],

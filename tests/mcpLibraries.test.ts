@@ -69,6 +69,9 @@ test('an icon is placed by its id in any library, or by a tag or a name that say
   assert.ok(d.ok && d.elements.filter((e) => e.type === 'image').length === 4);
   const bad = await tools.applyOps('d.konai', [{ op: 'create', element: { type: 'image', icon: 'unicorn', x: 0, y: 0 } }]);
   assert.ok(!bad.ok && /no icon unicorn/.test(bad.error) && /list_icons/.test(bad.error));
+  // A word two pictures are called, none of them starred: refused with both ids.
+  const two = await tools.applyOps('d.konai', [{ op: 'create', element: { type: 'image', icon: 'db', x: 0, y: 0 } }]);
+  assert.ok(!two.ok && /icon db names 2 pictures \(db\.png, team:network\/db\.png\)/.test(two.error), two.ok ? '' : two.error);
   const out = await tools.applyOps('d.konai', [{ op: 'create', element: { type: 'image', icon: 'team:../main/db.png', x: 0, y: 0 } }]);
   assert.ok(!out.ok);
 }));

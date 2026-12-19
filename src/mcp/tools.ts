@@ -12,7 +12,7 @@ import { DEFAULT_FONT } from '../core/fonts.ts';
 import { tagTable, tagTexts, taggedElements } from '../core/idTags.ts';
 import { computeFileId } from '../core/images.ts';
 import { imagePixelSize } from '../core/imageHeader.ts';
-import { collectTags, iconIdOf, inIconFolders, libraryMime, namedIcon, normalizeRelPath, rankIcons, splitIconId } from '../core/library.ts';
+import { collectTags, iconIdOf, inIconFolders, libraryMime, namedIcons, normalizeRelPath, rankIcons, splitIconId } from '../core/library.ts';
 import type { LibraryImage } from '../core/library.ts';
 import { DEFAULT_APP_STATE, parse, serialize } from '../core/scene.ts';
 import { PROJECT_SETTINGS_FILE, SETTINGS_FILE, effectiveLibraries, layeredSettings, parseSettingsText, readSettings } from '../core/settings.ts';
@@ -259,11 +259,13 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       }
       // Not an id of a picture there is: a word that is a picture's tag or its name.
       all ??= await allIcons(s.libraries, folders);
-      const hit = namedIcon(all, id);
-      if (!hit) {
-        icons.set(id, `no icon ${id}: list_icons finds icons and gives their ids`);
+      const hits = namedIcons(all, id);
+      if (hits.length !== 1) {
+        // No picture is called that, or several are and none of them alone is starred: the word does not say which.
+        icons.set(id, hits.length ? `icon ${id} names ${hits.length} pictures (${hits.slice(0, 8).map((h) => h.id).join(', ')}): write the id of the one you mean` : `no icon ${id}: list_icons finds icons and gives their ids`);
         continue;
       }
+      const hit = hits[0];
       named[id] = hit.id;
       icons.set(id, await loadIcon(hit.lib.root, hit.path, hit.id));
     }
