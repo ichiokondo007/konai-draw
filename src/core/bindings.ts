@@ -236,6 +236,61 @@ function placeOf(target: BindableElement, b: Binding, share: number | undefined)
   return b.side ? { side: b.side, at: b.at ?? share ?? 0.5, port: false } : null;
 }
 
+/** Where an anchor of the shape is drawn: that share of its box, turned with the shape. */
+export function anchorPoint(target: BindableElement, anchor: Point): Point {
+  const b = bounds(target);
+  const p: Point = [b.x + anchor[0] * b.width, b.y + anchor[1] * b.height];
+  const angle = normalizeAngle(target.angle);
+  return angle ? rotatePoint(p, centerOf(target), angle) : p;
+}
+
+/**
+ * The anchor a point is on the shape: its shares of the shape's box, when the point is in the box or within
+ * `tolerance` of it (then brought onto its edge); null when it is further away.
+ */
+export function anchorAt(target: BindableElement, point: Point, tolerance: number): Point | null {
+  const [x, y] = unturn(target, point);
+  const b = bounds(target);
+  if (!(b.width > 0) || !(b.height > 0)) return null;
+  if (x < b.x - tolerance || x > b.x + b.width + tolerance || y < b.y - tolerance || y > b.y + b.height + tolerance) return null;
+  const share = (v: number): number => Math.round(Math.min(1, Math.max(0, v)) * 1000) / 1000;
+  return [share((x - b.x) / b.width), share((y - b.y) / b.height)];
+}
+
+/** The shape an anchor put at `point` would be on: the smallest whose box holds the point (see anchorAt); the inside of a big one too. */
+export function anchorTargetAt(elements: readonly DrawElement[], point: Point, tolerance: number): BindableElement | null {
+  let best: BindableElement | null = null, bestArea = Infinity;
+  for (let i = elements.length - 1; i >= 0; i--) {
+    const el = elements[i];
+    if (!isBindable(el) || !anchorAt(el, point, tolerance)) continue;
+    const a = area(el);
+    if (a < bestArea) { best = el; bestArea = a; }
+  }
+  return best;
+}
+
+/** The side of the shape an anchor lies on (within BIND_TOLERANCE of that edge of its box) and its share of it; null for one inside. */
+function anchorEdge(target: BindableElement, anchor: Point): { side: Side; at: number } | null {
+  const b = bounds(target);
+  const gaps: [Side, number, number][] = [
+    ['top', anchor[1] * b.height, anchor[0]], ['bottom', (1 - anchor[1]) * b.height, anchor[0]],
+    ['left', anchor[0] * b.width, anchor[1]], ['right', (1 - anchor[0]) * b.width, anchor[1]],
+  ];
+  const [side, gap, at] = gaps.reduce((p, q) => (q[1] < p[1] ? q : p));
+  return gap <= BIND_TOLERANCE ? { side, at } : null;
+}
+
+/**
+ * Where a binding that names a place puts its end, and (for a route, and for the sharing of a side) the side it
+ * is on: its anchor's point (the side when the anchor lies on an edge), its port's, or its side's. Null when it
+ * names none.
+ */
+function spotOf(target: BindableElement, b: Binding, share: number | undefined, gap: number): { point: Point; side?: Side; at?: number } | null {
+  if (b.anchor) return { point: anchorPoint(target, b.anchor), ...anchorEdge(target, b.anchor) };
+  const at = placeOf(target, b, share);
+  return at ? { point: sidePoint(target, at.side, at.at, at.port ? 0 : gap), side: at.side, at: at.at } : null;
+}
+
 /** Where the port `id` of the shape is drawn: on its outline (`gap` out), turned with the shape; null when it has no such port. */
 export function portPoint(target: BindableElement, id: string, gap: number): Point | null {
   const p = canHoldPorts(target) ? portPlace(target.ports, id) : null;
@@ -478,7 +533,7 @@ function sharedPlaces(elements: readonly DrawElement[], targets: ReadonlyMap<str
     return g;
   };
   const pairs = new Map<string, LinearElement[]>();
-  const named = (b: Binding | null | undefined): boolean => !!b && (b.side !== undefined || b.port !== undefined);
+  const named = (b: Binding | null | undefined): boolean => !!b && (b.side !== undefined || b.port !== undefined || b.anchor !== undefined);
   /** The two shapes a line joins when neither end names a side or port, and the pair's name (the same either way round). */
   const bareEnds = (el: LinearElement): { from: BindableElement; to: BindableElement; pair: string } | null => {
     const from = el.startBinding ? targets.get(el.startBinding.elementId) : undefined, to = el.endBinding ? targets.get(el.endBinding.elementId) : undefined;
@@ -503,6 +558,12 @@ function sharedPlaces(elements: readonly DrawElement[], targets: ReadonlyMap<str
       const b = end === 'start' ? el.startBinding : el.endBinding;
       const target = b ? targets.get(b.elementId) : undefined;
       if (!b || !target) continue;
+      // An anchor is a place of its own: on an edge it is one the side's other ends keep clear of.
+      if (b.anchor) {
+        const edge = anchorEdge(target, b.anchor);
+        if (edge) group(`${b.elementId}\n${edge.side}`).fixed.push(edge.at);
+        continue;
+      }
       const place = b.port !== undefined || b.at !== undefined ? placeOf(target, b, undefined) : null;
       if (place) { group(`${b.elementId}\n${place.side}`).fixed.push(place.at); continue; }
       const side = b.side ?? (auto ? auto[end === 'start' ? 0 : 1] : undefined);
@@ -565,9 +626,11 @@ function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableEl
   const ends = (target: BindableElement | undefined, point: Point, b: Binding | null | undefined, share: number | undefined, auto: Side | undefined): RouteEnd => {
     const box = target ? outerBounds(target) : null;
     if (!target || !b) return { point, box };
-    const at = placeOf(target, b, share);
-    // The route leaves the side where it is drawn: a turned shape's side, turned in quarter turns.
-    if (at) return { point, box, side: turnedSide(at.side, target.angle), port: sidePoint(target, at.side, at.at, at.port ? 0 : gap) };
+    const spot = spotOf(target, b, share, gap);
+    // The route leaves the side where it is drawn: a turned shape's side, turned in quarter turns. An anchor
+    // inside its shape has no side: the route runs from the point itself.
+    if (spot?.side) return { point, box, side: turnedSide(spot.side, target.angle), port: spot.point };
+    if (spot) return { point: spot.point, box: null };
     // It names no side but shares the one it leaves by with other lines (see sharedPlaces).
     if (auto && share !== undefined) return { point, box, side: auto, port: sidePoint(target, auto, share, gap) };
     return { point, box };
@@ -602,10 +665,7 @@ function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>
   const n = el.points.length;
   if (el.route !== 'straight' && n >= 2) return relayout(el, el.route, start, end, gap, place, startLine, endLine);
   // An end connected to a side or a port sits at its place on it.
-  const onSide = (target: BindableElement | undefined, b: Binding | null | undefined, share: number | undefined): Point | null => {
-    const at = target && b ? placeOf(target, b, share) : null;
-    return target && at ? sidePoint(target, at.side, at.at, at.port ? 0 : gap) : null;
-  };
+  const onSide = (target: BindableElement | undefined, b: Binding | null | undefined, share: number | undefined): Point | null => (target && b ? spotOf(target, b, share, gap)?.point ?? null : null);
   const startSide = onSide(start, el.startBinding, place.start), endSide = onSide(end, el.endBinding, place.end);
   if ((!start && !end && !startLine && !endLine) || n < 2) return el;
   // Bound ends are placed on screen, so a turned line has its angle folded into its points.
@@ -696,8 +756,9 @@ export function unbindMissing(elements: readonly DrawElement[]): DrawElement[] {
     const target = shapes.get(b.elementId);
     if (!target) {
       if (!lines.has(b.elementId) || b.elementId === self) return null;
-      return b.side === undefined && b.port === undefined ? b : b.at === undefined ? { elementId: b.elementId } : { elementId: b.elementId, at: b.at };
+      return b.side === undefined && b.port === undefined && b.anchor === undefined ? b : b.at === undefined ? { elementId: b.elementId } : { elementId: b.elementId, at: b.at };
     }
+    if (b.anchor !== undefined) return b;
     // On a shape, a place along it needs a side.
     if (b.port === undefined) return b.at !== undefined && b.side === undefined ? { elementId: b.elementId } : b;
     if (canHoldPorts(target) && portPlace(target.ports, b.port)) return b;
