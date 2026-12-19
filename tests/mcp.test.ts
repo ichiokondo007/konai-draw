@@ -317,3 +317,19 @@ test('render with ids: the table says what to write for each tag', sandbox(async
   const none = await tools.idTable('../x.konai', null);
   assert.ok(typeof none !== 'string' && /outside/.test(none.error));
 }));
+
+test('apply_ops says how many warnings stand elsewhere in the drawing, beside those of what it changed', sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  const first = data(await tools.applyOps('w.konai', [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 200, height: 100 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 150, y: 50, width: 200, height: 100 } },
+  ]));
+  assert.deepEqual([(first.warnings as string[]).length, first.otherWarnings], [1, undefined]);
+  // A change elsewhere: nothing of its own to say, one warning left in the drawing.
+  const next = data(await tools.applyOps('w.konai', [{ op: 'create', element: { type: 'text', x: 0, y: 600, text: 'later' } }]));
+  assert.deepEqual([next.warnings, next.otherWarnings], [[], 1]);
+  // Mended: the count is gone.
+  const mended = data(await tools.applyOps('w.konai', [{ op: 'move', ids: ['b'], dx: 300, dy: 0 }]));
+  assert.deepEqual([mended.warnings, mended.otherWarnings], [[], undefined]);
+}));

@@ -16,8 +16,9 @@ wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its d
 render and fix what looks wrong.
 
 Files: a path to a .konai file inside the working folder (made if missing).
-apply_ops takes a list of operations applied all or nothing; later operations can name elements made earlier
-in the same list by their "ref". Coordinates are in px, y down. Leave sizes out unless they matter: shapes size
+apply_ops takes a list of operations applied all or nothing. Give every element you will name again a key (a lasting
+name: "mcu", "db"): later operations — in this call and in every later one — name it by that key. (A "ref" does the same
+when no key is written: it becomes the key.) Coordinates are in px, y down. Leave sizes out unless they matter: shapes size
 themselves to their labels (rectangle 160×80 at least).
 
 The easy way for boxes and arrows is one diagram operation, with no coordinates:
@@ -68,9 +69,14 @@ Operations:
   ports — a part's pins: a box shape or a picture takes ports:{left:["VIN","GND"], right:["3V3","GPIO4","GND"]} (names by
   side: top, right, bottom, left; spread evenly along it, each drawn as a dot with its name inside; the box is sized
   to hold them). Never draw pins as little boxes or texts. One by one: ports:[{id?, name, side, at?:0..1}]. A name used
-  again gets a numbered id (GND, GND#2). A wiring sketch is: the parts with their ports, then one connect per wire:
-  {op:"create", ref:"mcu", element:{type:"rectangle", x:300, y:0, labels:{top:"MCU"}, ports:{left:["VIN","GND"], right:["GPIO4"]}}},
-  {op:"connect", from:"mcu", fromPort:"GPIO4", to:"sensor", toPort:"DATA", kind:"line", route:"elbow"}
+  again gets a numbered id (GND, GND#2).
+  A wiring sketch is three things: (1) the parts with their ports; (2) one connect per wire from pin to pin; (3) for
+  what many pins share (power, ground) one rail each — a LINE made with create, never a box — and one connect from each
+  pin to that line: the wire drops onto the rail at its own height, with a joint dot. Wires may cross a rail.
+  {op:"create", element:{type:"rectangle", key:"mcu", x:300, y:0, labels:{top:"MCU"}, ports:{left:["VIN","GND"], right:["GPIO4"]}}},
+  {op:"connect", from:"mcu", fromPort:"GPIO4", to:"sensor", toPort:"DATA", kind:"line", route:"elbow"},
+  {op:"create", element:{type:"line", key:"gnd", points:[[0,500],[900,500]], label:"GND"}},
+  {op:"connect", from:"mcu", fromPort:"GND", to:"gnd", kind:"line", route:"elbow"}
 - connect ties a line or arrow to two shapes, so it follows them when they move — use it for every line between things. (A
   line or arrow made with create and points is tied only where an end lies on a shape's outline, a port or another line.)
   {op:"connect", ref?, key?, from, to, kind?:"arrow"|"line", fromPort?, toPort?, fromSide?, fromAt?, toSide?, toAt?,
@@ -79,16 +85,15 @@ Operations:
   from point to point, still tied at both ends — never draw a tied line with create and points.
   fromPort / toPort: the end sits on that port of the shape (by its id or name; "mcu.GPIO4" in from / to says the same; of
   several ports with one name, the free one nearest the other end is taken).
-  A shared rail (common ground, a power line; a lifeline of a sequence): make one line with create and give it a key, then
-  connect to it — from or to may be a line or arrow: {op:"connect", from:"mcu", fromPort:"GND", to:"gnd", kind:"line", route:"elbow"}.
-  The end drops onto the rail at its nearest point (toAt: 0..1 puts it at that share of the way along the rail) and is
-  drawn with a joint dot; it follows the rail and the part. A sequence diagram: each lifeline is a line made with create
+  from or to may be a line or arrow (a rail, see ports): the end drops onto it at its nearest point (toAt: 0..1 puts it at
+  that share of the way along the line) and follows the line and the part. fromAnchor / toAnchor:[0..1, 0..1] puts an end
+  on that point of a shape (a share of its width and height; inside it too). A sequence diagram: each lifeline is a line made with create
   and tied to its box ({op:"reconnect", id:"life-web", from:"web", fromSide:"bottom"}); each message is a connect from one
   lifeline to another with the same fromAt and toAt (0..1 down the lifelines). Arrowheads: "arrow" (open), "triangle" (filled) or null;
   arrowheadSize: "small"|"medium"|"large" (both ends; line/arrow create and update take them too). Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
   side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
-- reconnect: {op:"reconnect", id, from?, to?, fromPort?, toPort?, fromSide?, fromAt?, toSide?, toAt?} ("auto" removes a
-  side or a port). It also ties a loose end: {op:"reconnect", id:"line", to:"box"}.
+- reconnect: {op:"reconnect", id, from?, to?, fromPort?, toPort?, fromSide?, fromAt?, toSide?, toAt?, fromAnchor?, toAnchor?}
+  ("auto" removes a side, a port or an anchor). It also ties a loose end: {op:"reconnect", id:"line", to:"box"}.
 - update: {op:"update", id, set:{x?, y?, width?, height?, angle?, strokeColor?, backgroundColor?, fillStyle?, strokeStyle?, strokeWidth?, ...,
   key? (a key, or null for none), shape? (any box shape: the element made that shape in place, its id, text and lines kept),
   ports? (its ports anew, as in create; null: none — a line on a port that is gone keeps its place on that side),
@@ -130,7 +135,8 @@ dark line), badge (strong fill), icon. Fields beside a preset go over it.
 The result lists warnings — what looks wrong and can be mended in one step, each with how: shapes on top of each other,
 a thing half out of its frame, a label too big, a line across a shape or over a text, texts on each other, a text too
 small, a line's loose end lying on a shape, pins drawn as boxes. Fix every one of them (each says the operation that
-mends it) before you render or finish: a drawing with warnings left is not done. It may also list hints — lines
+mends it) before you render or finish: a drawing with warnings left is not done. otherWarnings: N says that N more
+stand elsewhere in the drawing (in what this call did not touch): describe lists them — mend those too. It may also list hints — lines
 that cross, a text hard to read on its ground, a crowded side, a very wide or lopsided drawing: mend what can be
 mended without harm (some crossings cannot be avoided), and do not go round in circles over them. describe lists both
 for the whole drawing.
@@ -171,7 +177,7 @@ export async function startServer(): Promise<void> {
     description: 'Apply a list of drawing operations to a .konai file, all or nothing (see the server instructions for the operations). Returns the new revision, ids, refs, warnings (to mend) and hints (may be better mended).',
     inputSchema: z.object({
       file,
-      ops: z.array(z.record(z.string(), z.unknown())).describe('Operations, e.g. {"op":"create","ref":"api","element":{"type":"rectangle","x":0,"y":0,"labels":{"center":"API"}}}'),
+      ops: z.array(z.record(z.string(), z.unknown())).describe('Operations, e.g. {"op":"create","element":{"type":"rectangle","key":"api","x":0,"y":0,"labels":{"center":"API"}}}'),
       expectedRevision: z.string().optional().describe('Refuse if the file is no longer at this revision'),
     }),
   }, async ({ file, ops, expectedRevision }) => reply(await tools.applyOps(file, ops, expectedRevision)));
