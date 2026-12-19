@@ -9,7 +9,7 @@ for (const kase of loadCases()) {
   if (only.length && !only.includes(kase.id)) continue;
   const { metrics, warnings } = await replay(kase);
   const m = metrics, was = expectedOf(kase.id);
-  const missing = [...m.boxes.missing.map((x) => `box ${x}`), ...m.links.missing.map((x) => `link ${x}`), ...m.texts.missing.map((x) => `text ${x}`), ...m.shapes.missing.map((x) => `shape ${x}`), ...m.groups.missing.map((x) => `group ${x}`), ...m.images.missing.map((x) => `images ${x}`)];
+  const missing = [...m.boxes.missing.map((x) => `box ${x}`), ...m.links.missing.map((x) => `link ${x}`), ...m.texts.missing.map((x) => `text ${x}`), ...m.shapes.missing.map((x) => `shape ${x}`), ...m.groups.missing.map((x) => `group ${x}`), ...m.images.missing.map((x) => `images ${x}`), ...(m.theme?.missing ?? []).map((x) => `theme ${x}`), ...(m.icons?.missing ?? []).map((x) => `icon ${x}`)];
   console.log(`${m.pass ? 'pass' : 'FAIL'} ${kase.id.padEnd(14)} elements ${String(m.elements.total).padStart(3)}  warnings ${m.warnings.total} (overlap ${m.warnings.overlap}, label ${m.warnings.label}, across ${m.warnings.lineAcross})  crossings ${m.crossings}  loose ${m.looseLines}${was && JSON.stringify(was) !== JSON.stringify(m) ? '  [changed]' : ''}`);
   if (missing.length) console.log(`     missing: ${missing.join(', ')}`);
   if (m.edit) console.log(`     edit: ${JSON.stringify(m.edit)}`);

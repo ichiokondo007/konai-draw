@@ -25,6 +25,8 @@ export type LibraryMeta = Readonly<Record<string, unknown>>;
 export interface LibraryItemMeta {
   description: string;
   tags: string[];
+  /** The star (よく使う): listed before others. Left out in an edit: as it was. */
+  favorite?: boolean;
 }
 
 /** One image of the library, as the main process reports it. `path` and `folder` are relative to the root, with '/'. */
@@ -36,6 +38,10 @@ export interface LibraryImage {
   size: number;
   description: string;
   tags: string[];
+  /** It has the star (よく使う). */
+  favorite?: boolean;
+  /** The library it is in (its id), where several are listed together. */
+  library?: string;
 }
 
 export type ParsedLibraryMeta = { ok: true; meta: LibraryMeta } | { ok: false; error: string };
@@ -67,7 +73,7 @@ const itemsOf = (meta: LibraryMeta): Record<string, unknown> => {
   return isObject(items) ? items : {};
 };
 
-/** The description and tags stored for `name`; empty when missing or of the wrong type. */
+/** The description, tags and star stored for `name`; empty when missing or of the wrong type. */
 export function itemMeta(meta: LibraryMeta, name: string): LibraryItemMeta {
   const item = own(itemsOf(meta), name);
   if (!isObject(item)) return { description: '', tags: [] };
@@ -76,6 +82,7 @@ export function itemMeta(meta: LibraryMeta, name: string): LibraryItemMeta {
   return {
     description: typeof description === 'string' ? description : '',
     tags: Array.isArray(tags) ? tags.filter((t): t is string => typeof t === 'string') : [],
+    ...(own(item, 'favorite') === true ? { favorite: true } : {}),
   };
 }
 
@@ -83,10 +90,11 @@ export function itemMeta(meta: LibraryMeta, name: string): LibraryItemMeta {
 export function updateLibraryItem(meta: LibraryMeta, name: string, input: LibraryItemMeta): LibraryMeta {
   const items = itemsOf(meta);
   const old = own(items, name);
-  const kept = Object.entries(isObject(old) ? old : {}).filter(([k]) => k !== 'description' && k !== 'tags');
+  const kept = Object.entries(isObject(old) ? old : {}).filter(([k]) => k !== 'description' && k !== 'tags' && (k !== 'favorite' || input.favorite === undefined));
   const fields: [string, unknown][] = [...kept];
   if (input.description) fields.push(['description', input.description]);
   if (input.tags.length) fields.push(['tags', [...input.tags]]);
+  if (input.favorite === true) fields.push(['favorite', true]);
   // Built with fromEntries so a "__proto__" name becomes an own field, not the prototype.
   const nextItems = Object.fromEntries([...Object.entries(items).filter(([k]) => k !== name), [name, Object.fromEntries(fields)]]);
   const top = Object.entries(meta).filter(([k]) => k !== 'items' && k !== 'version');
@@ -155,7 +163,105 @@ export function cleanItemInput(input: unknown): LibraryItemMeta | null {
     const s = t.trim();
     if (s && !clean.includes(s)) clean.push(s);
   }
-  return { description: description.trim(), tags: clean };
+  const favorite = own(input, 'favorite');
+  if (favorite !== undefined && typeof favorite !== 'boolean') return null;
+  return { description: description.trim(), tags: clean, ...(favorite === undefined ? {} : { favorite }) };
+}
+
+/** What is changed on several pictures at once: tags added and taken away, the star set or taken. */
+export interface ItemChange { addTags?: string[]; removeTags?: string[]; favorite?: boolean }
+
+/** A change for several pictures, checked like one picture's edit; null when its shape is wrong. */
+export function cleanItemChange(input: unknown): ItemChange | null {
+  if (!isObject(input)) return null;
+  const add = cleanItemInput({ tags: own(input, 'addTags') ?? [] }), remove = cleanItemInput({ tags: own(input, 'removeTags') ?? [] });
+  const favorite = own(input, 'favorite');
+  if (!add || !remove || (favorite !== undefined && typeof favorite !== 'boolean')) return null;
+  return { addTags: add.tags, removeTags: remove.tags, ...(favorite === undefined ? {} : { favorite }) };
+}
+
+/** One picture's description, tags and star with a change for several laid on: its own tags stay, in their order. */
+export function changeItemMeta(item: LibraryItemMeta, change: ItemChange): LibraryItemMeta {
+  const tags = [...item.tags.filter((t) => !(change.removeTags ?? []).includes(t))];
+  for (const t of change.addTags ?? []) if (!tags.includes(t)) tags.push(t);
+  return { ...item, tags: tags.slice(0, MAX_TAGS), ...(change.favorite === undefined ? {} : { favorite: change.favorite }) };
+}
+
+// ---- several libraries ----
+
+/** In a search or a tag list: every library. */
+export const ALL_LIBRARIES = '*';
+
+/**
+ * An icon's id taken apart: `library:path`, or a bare path in the first library. Null when the prefix names no
+ * library there is, or there is none at all.
+ */
+export function splitIconId(id: string, libraryIds: readonly string[]): { library: string; path: string } | null {
+  const colon = id.indexOf(':');
+  if (colon < 0) return libraryIds.length ? { library: libraryIds[0], path: id } : null;
+  const library = id.slice(0, colon);
+  return libraryIds.includes(library) ? { library, path: id.slice(colon + 1) } : null;
+}
+
+/** The id of a picture at `path` in `library`: the bare path in the first library (as ids always were), else `library:path`. */
+export function iconIdOf(library: string, path: string, first: string): string {
+  return library === first ? path : `${library}:${path}`;
+}
+
+/** An id for a new library from its name (letters, digits, hyphens; "library" when the name has none), with a number when it is taken. */
+export function libraryIdFrom(name: string, taken: readonly string[]): string {
+  const base = name.normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'library';
+  if (!taken.includes(base)) return base;
+  for (let n = 2; ; n++) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+const fold = (s: string): string => s.normalize('NFKC').toLowerCase();
+/** A file's name without its extension. */
+const stem = (name: string): string => (name.lastIndexOf('.') > 0 ? name.slice(0, name.lastIndexOf('.')) : name);
+
+/**
+ * The pictures that match (as filterLibraryImages, with width and case folded), in the order an agent or a
+ * person wants them: one whose tag is the very word asked for first, then one whose name is it or has it, then
+ * the starred, then the rest; within each as they came (the libraries' order, then by name).
+ */
+export function rankIcons<T extends LibraryImage>(images: readonly T[], query: string, tag?: string | null): T[] {
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  const scored: { image: T; rank: number; at: number }[] = [];
+  images.forEach((image, at) => {
+    if (tag && !image.tags.includes(tag)) return;
+    const tags = image.tags.map(fold), name = fold(stem(image.name));
+    const fields = [fold(image.name), fold(image.description), ...tags];
+    if (!words.every((w) => fields.some((f) => f.includes(w)))) return;
+    const rank = words.some((w) => tags.includes(w)) ? 0 : words.includes(name) ? 1 : words.some((w) => name.includes(w)) ? 2 : image.favorite ? 3 : 4;
+    // With nothing asked for the starred come first.
+    scored.push({ image, rank: words.length ? rank : image.favorite ? 0 : 1, at });
+  });
+  return scored.sort((a, b) => a.rank - b.rank || a.at - b.at).map((s) => s.image);
+}
+
+/**
+ * The pictures a word names outright — a tag that is the word, or the file name without its extension. One
+ * picture: it is the one. Several: the one starred among them is; with none or several starred, all of them
+ * come back for the caller to say (the word does not settle which).
+ */
+export function namedIcons<T extends LibraryImage>(images: readonly T[], word: string): T[] {
+  const w = fold(word.trim());
+  if (!w) return [];
+  const hits = images.filter((i) => i.tags.some((t) => fold(t) === w) || fold(stem(i.name)) === w);
+  const starred = hits.filter((i) => i.favorite);
+  return starred.length === 1 ? starred : hits;
+}
+
+/** Whether an icon's id is under one of the folders an agent is kept to (`aws`, `team:network`, `team`: prefixes of ids); none listed: all. */
+export function inIconFolders(id: string, folders: readonly string[], first: string): boolean {
+  if (!folders.length) return true;
+  const whole = id.includes(':') ? id : `${first}:${id}`;
+  return folders.some((f) => {
+    const colon = f.indexOf(':');
+    // A bare word is a folder of the first library, or a whole library by its id.
+    const wanted = (colon < 0 ? [`${first}:${f}`, `${f}:`] : [f]).map((p) => p.replace(/\/+$/, ''));
+    return wanted.some((p) => p.endsWith(':') ? whole.startsWith(p) : whole === p || whole.startsWith(`${p}/`));
+  });
 }
 
 /** Tags typed as text: split on ',' or '，', trimmed, blanks dropped. */

@@ -21,6 +21,7 @@ import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import { isEffectKind } from './effects.ts';
 import { isBoxShape } from './shapes.ts';
 import { readTable } from './table.ts';
+import { isThemeId } from './theme.ts';
 import { isPortId, readPorts } from './ports.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, FlowDirection, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
 
@@ -291,6 +292,7 @@ export function parse(text: string): ParseResult {
       scrollX: num(raw.scrollX, 0),
       scrollY: num(raw.scrollY, 0),
       ...(direction ? { diagramDirection: direction } : {}),
+      ...(isThemeId(raw.theme) ? { theme: raw.theme } : {}),
     },
     files: cleanFiles(data.files),
   };

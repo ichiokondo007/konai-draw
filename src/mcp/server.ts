@@ -10,6 +10,7 @@ import { SHAPE_HELP } from '../core/shapes.ts';
 import { createTools } from './tools.ts';
 import type { ToolResult } from './tools.ts';
 import { renderFile } from './render.ts';
+import { settingsGuide } from './guide.ts';
 
 const INSTRUCTIONS = `konai-draw makes hand-drawn diagrams (.konai files) for documents: rough architecture sketches,
 wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a flowchart text), then look with
@@ -22,13 +23,15 @@ when no key is written: it becomes the key.) Coordinates are in px, y down. Leav
 themselves to their labels (rectangle 160×80 at least).
 
 The easy way for boxes and arrows is one diagram operation, with no coordinates:
-{op:"diagram", layout?:"TB"|"LR"|"BT"|"RL"|"keep", nodes:[{key, label?, shape?, style?, icon?}],
+{op:"diagram", layout?:"TB"|"LR"|"BT"|"RL"|"keep", theme?, nodes:[{key, label?, shape?, style?, icon?}],
  edges:[{from, to, label?, style?:"dashed"|"dotted"|{…}, kind?:"arrow"|"line", route?, key?}], groups:[{key, label?, members:[keys], style?}]}
 ${SHAPE_HELP}
 Say each thing's role by its shape, the same role always the same shape; when unsure, rectangle. (An icon goes only in a rectangle.)
 key: a lasting name you choose (1–64 characters, no space; no ">" in a node's or group's). describe shows it, and every
 operation takes a key where it takes an id: {op:"update", id:"api", set:{...}}, {op:"delete", ids:["old"]}. groups are
-frames drawn round their members (a group may hold groups). icon: an id from list_icons, drawn in the node's box.
+frames drawn round their members (a group may hold groups). icon: an id from list_icons, drawn in the node's box (a word
+that is a picture's tag or name is taken too — "database", "データベース" — when it names one picture, or one starred among
+several: the result's icons says which id it was taken for; when it names several, the refusal lists their ids).
 A later diagram changes only what it names: a new key is made; a known key is changed in what you write (label, style,
 shape, icon; an edge is connected elsewhere; a group's members are those you list); everything else stays. Nothing is
 deleted — use delete with keys. An edge's key is "from>to" unless you give one (give one for a second line between the
@@ -38,7 +41,7 @@ they are joined to. nodesep, ranksep, x, y as in layout. Texts, notes and tables
 to connect them). A wiring sketch (parts with pins) is made with create and connect instead: see ports below.
 
 A flowchart you have as Mermaid text goes in as it is, as the same diagram:
-{op:"mermaid", text:"flowchart LR\n  web[Web] --> db[(Orders)]", layout?, nodesep?, ranksep?, x?, y?}
+{op:"mermaid", text:"flowchart LR\n  web[Web] --> db[(Orders)]", layout?, theme?, nodesep?, ranksep?, x?, y?}
 - Each Mermaid id is the key of its box ("web", "db"); a subgraph's id is its frame's key; a link's key is "from>to".
   Later operations name them by these keys.
 - Give the text again after editing it and only the differences are changed: known ids keep their elements, new ids
@@ -127,6 +130,9 @@ Operations:
 Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch", strokeStyle?: "solid"|"dashed"|"dotted",
 strokeWidth?, roughness?: 0|1|2, opacity?, preset?, color?}. A style may also be just "dashed", "dotted" or "solid"
 (a dashed or dotted line or outline: strokeStyle; dashed:true and dotted:true are taken too).
+To stress one thing (the request says 強調, highlight, emphasize) write style:"accent" — in create, on a diagram node or
+edge, or {op:"update", id, set:{style:"accent"}} for a thing that is there — and no colour of your own: it is the
+drawing's theme's way of stressing (see Themes below).
 Colours: #rrggbb, transparent, black, white, or red, skyBlue, yellow, green, purple, orange, indigo, gray with an optional
 level .1 (lightest) … .5 (darkest); a bare name is level 4 for lines and text, 2 for backgrounds.
 Presets with a colour: {preset:"card", color:"skyBlue"}; presets: single, container (very light), card (light fill,
@@ -165,7 +171,11 @@ function defaultUserData(): string {
 
 export async function startServer(): Promise<void> {
   const tools = createTools({ cwd: process.cwd(), userDataDir: defaultUserData() });
-  const server = new McpServer({ name: 'konai-draw', version: '1' }, { instructions: INSTRUCTIONS });
+  // The settings as they are when the server starts go into the instructions (themes, defaults, fonts, the user's
+  // own words); the tools read them again at every call.
+  const atStart = await tools.settings();
+  for (const p of atStart.problems) process.stderr.write(`konai-draw MCP server: ${p}\n`);
+  const server = new McpServer({ name: 'konai-draw', version: '1' }, { instructions: `${INSTRUCTIONS}\n${settingsGuide(atStart.settings)}` });
   const file = z.string().describe('Path of the .konai file, inside the working folder');
 
   server.registerTool('describe', {
@@ -188,7 +198,7 @@ export async function startServer(): Promise<void> {
   }, async ({ file }) => reply(await tools.undo(file)));
 
   server.registerTool('render', {
-    description: 'Draw the file as konai-draw does and return it as a PNG image (long side at most 1600 px). Optionally only a region. '
+    description: 'Draw the file as konai-draw does and return it as a PNG image (long side at most 1600 px, or what the settings say). Optionally only a region. '
       + 'With showIds:true every element gets a small tag in the picture and a table (tag, use, type, text, group) comes with it: use it when you are not sure which element is which. '
       + 'A tag that is a key can be written in operations as it is. A tag that is the start of an id CANNOT: write the whole id, which is in the table\'s "use" column on that tag\'s row. '
       + 'The tags are only in this picture (not in the file); look at the finished drawing without showIds.',
@@ -202,7 +212,7 @@ export async function startServer(): Promise<void> {
     if (typeof full !== 'string') return reply({ ok: false, error: full.error });
     const table = showIds ? await tools.idTable(file, region ?? null) : null;
     if (table !== null && typeof table !== 'string') return reply({ ok: false, error: table.error });
-    const png = await renderFile(full, region ?? null, showIds === true);
+    const png = await renderFile(full, region ?? null, showIds === true, (await tools.settings()).settings.mcp.renderMaxSide);
     if (typeof png === 'string') return reply({ ok: false, error: png });
     const picture: Reply['content'][number] = { type: 'image', data: png.toString('base64'), mimeType: 'image/png' };
     if (table === null) return { content: [picture] };
@@ -211,9 +221,15 @@ export async function startServer(): Promise<void> {
   });
 
   server.registerTool('list_icons', {
-    description: 'Find pictures in the konai-draw library (its folder is chosen in the app) by name, description or tag. Use an id as {type:"image", icon:id}.',
-    inputSchema: z.object({ query: z.string().describe('Words to look for; empty for all'), tag: z.string().optional() }),
-  }, async ({ query, tag }) => reply(await tools.listIcons(query, tag)));
+    description: 'Find pictures in the konai-draw asset libraries (their folders are chosen in the app) by name, description or tag — in Japanese or English, as they were tagged. '
+      + 'Best matches first: a tag that is the very word, then a name with it, then the starred (favorite). Use an id as {type:"image", icon:id} or as a diagram node\'s icon. '
+      + 'With an empty query the answer also lists the tags in use and the libraries: look there for the words to ask with.',
+    inputSchema: z.object({
+      query: z.string().describe('Words to look for; empty for all (with the tags and libraries there are)'),
+      tag: z.string().optional().describe('Only pictures with exactly this tag'),
+      library: z.string().optional().describe('Only this library (its id or name); all libraries when left out'),
+    }),
+  }, async ({ query, tag, library }) => reply(await tools.listIcons(query, tag, library)));
 
   await server.connect(new StdioServerTransport());
 }

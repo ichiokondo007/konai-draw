@@ -46,6 +46,7 @@ import { installTable } from './editor/table.ts';
 import { installTableData } from './editor/tableData.ts';
 import { installTableColors } from './editor/tableColors.ts';
 import { installMermaidImport } from './editor/mermaidImport.ts';
+import { installSettingsWindow } from './editor/settingsWindow.ts';
 import { installNavigator } from './editor/navigator.ts';
 import { readNavigatorPrefs } from './core/navigation.ts';
 import { installFloating } from './editor/floating.ts';
@@ -83,6 +84,7 @@ installTable(editor);
 installTableData(editor);
 installTableColors(editor);
 installMermaidImport(editor);
+installSettingsWindow(editor);
 installNavigator(editor);
 installFloating(editor);
 installLayoutTools(editor);
@@ -152,6 +154,8 @@ async function start() {
       state.dirty = result.elements.length > 0;
     }
   }
+  // The settings (themes, defaults, the fonts' order): the user's file; nothing of them is needed to draw.
+  await editor.loadSettings().catch(() => undefined);
   editor.showLibrary();
   editor.showPalette();
   editor.showEffects();

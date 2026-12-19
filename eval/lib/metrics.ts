@@ -13,6 +13,8 @@ import { shapeOf } from '../../src/core/shapes.ts';
 import { tableTexts } from '../../src/core/table.ts';
 import type { Box, DrawElement, LinearElement, Point } from '../../src/core/types.ts';
 import { approxMeasure } from '../../src/mcp/measure.ts';
+import { namedColor } from '../../src/core/ops.ts';
+import { allThemes, roleOf, themeNamed } from '../../src/core/theme.ts';
 
 /** A box the request asks for: found when an element's text has one of these wordings; `shape` lists the kinds that suit it. */
 export interface ExpectBox { name: string; text: string[]; shape?: string[] }
@@ -38,6 +40,12 @@ export interface Expect {
   tied?: boolean;
   /** At least this many lines have other lines tied to them (shared rails). */
   minRails?: number;
+  /** The drawing is to be in this built-in theme: every box, frame, line and text in its role's colours (or the theme's stress or palette). */
+  theme?: string;
+  /** These boxes (by name) are to be stressed the theme's way. */
+  accent?: string[];
+  /** The picture each of these boxes is to carry: [box, icon id] (the icon that suits its role, of the case's library). */
+  icons?: [string, string][];
 }
 /** What an edit must leave and change. */
 export interface EditRule {
@@ -59,8 +67,8 @@ export interface Case {
   order: number;
   /** An edit starts from this case's model answer (or, without this, from the case's own start.ops.json). */
   start?: string;
-  /** The case needs the evaluation's little library of icons. */
-  library?: boolean;
+  /** The case needs the evaluation's little library of icons; "ja": its two libraries tagged in Japanese and English. */
+  library?: boolean | 'ja';
   edit?: EditRule;
 }
 
@@ -71,6 +79,10 @@ export interface Metrics {
   boxes: Found; links: Found; texts: Found; shapes: Found; groups: Found; images: Found;
   /** The wires from pin to pin that were asked for (see Expect.pinLinks). */
   pinLinks: Found;
+  /** With pictures asked for by role (see Expect.icons): the boxes that carry the one that suits them. Left out otherwise. */
+  icons?: Found;
+  /** With a theme asked for (see Expect.theme): the elements in the theme's colours, and the boxes stressed its way. Left out otherwise. */
+  theme?: Found;
   /**
    * What is to be mended (see core/warnings.ts), by kind: `overlap` (a thing half out of its frame too), `label`,
    * `lineAcross` — the three there were at first — and `looseEnd`, `pins` (pins drawn as boxes: once per part),
@@ -187,7 +199,8 @@ const same = (a: DrawElement, b: DrawElement): boolean => JSON.stringify(a) === 
  * The numbers of a drawing against what a case asks for. `elements` null: there is no drawing (not finished).
  * `start`: the drawing an edit began from.
  */
-export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pick<Case, 'expect' | 'edit'>, start: readonly DrawElement[] | null = null): Metrics {
+/** `iconFiles`: for a case that asks for pictures by role, each icon id's file id (what an image element of it carries). */
+export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pick<Case, 'expect' | 'edit'>, start: readonly DrawElement[] | null = null, iconFiles: Readonly<Record<string, string>> = {}): Metrics {
   const els = elements ?? [];
   const { expect } = kase;
   const complete = els.length > 0;
@@ -323,6 +336,48 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const pictures = els.filter((el) => el.type === 'image').length, wanted = expect.minImages ?? 0;
   const images: Found = { found: Math.min(pictures, wanted), total: wanted, missing: pictures < wanted ? [`${wanted - pictures} more`] : [] };
 
+  // A theme asked for: each thing a theme speaks of is in its role's colours, or the stress's, or (a fill) the palette's.
+  let themed: Found | undefined;
+  const theme = expect.theme ? themeNamed(allThemes(), expect.theme) : null;
+  if (theme) {
+    const accent = theme.roles.accent ?? {};
+    const palette = new Set((theme.colors ?? []).flatMap((c) => [1, 2, 3, 4, 5].map((n) => namedColor(`${c}.${n}`, 'background'))));
+    const stressed = new Set((expect.accent ?? []).map((name) => found.get(name)?.id));
+    const off: string[] = [];
+    let counted = 0;
+    for (const el of els) {
+      const role = roleOf(el, els);
+      if (!role || role === 'note') continue;
+      const want = theme.roles[role] ?? {};
+      counted++;
+      const label = textsOf(el)[0] ?? el.key ?? el.type;
+      if (stressed.has(el.id)) {
+        if (el.strokeColor !== accent.strokeColor) off.push(`${label} is not stressed`);
+        continue;
+      }
+      const stroke = !want.strokeColor || el.strokeColor === want.strokeColor || el.strokeColor === accent.strokeColor;
+      const fill = role === 'line' || role === 'text' || !want.backgroundColor || el.backgroundColor === want.backgroundColor || el.backgroundColor === accent.backgroundColor || palette.has(el.backgroundColor);
+      if (!stroke || !fill) off.push(`${label} ${!stroke ? el.strokeColor : el.backgroundColor}`);
+    }
+    for (const name of expect.accent ?? []) if (!found.get(name)) { counted++; off.push(`${name} is not stressed`); }
+    themed = tally(off, counted);
+  }
+
+  // A picture asked for by role: the box is that picture, or a picture of it lies in the box.
+  let pictured: Found | undefined;
+  if (expect.icons) {
+    const carries = (box: DrawElement, fileId: string): boolean => {
+      if (box.type === 'image') return box.fileId === fileId;
+      const b = outerBounds(box);
+      return els.some((el) => {
+        if (el.type !== 'image' || el.fileId !== fileId) return false;
+        const c = outerBounds(el), cx = c.x + c.width / 2, cy = c.y + c.height / 2;
+        return cx >= b.x && cx <= b.x + b.width && cy >= b.y && cy <= b.y + b.height;
+      });
+    };
+    pictured = tally(expect.icons.filter(([name, icon]) => { const box = found.get(name); return !box || !iconFiles[icon] || !carries(box, iconFiles[icon]); }).map(([name, icon]) => `${name}: ${icon}`), expect.icons.length);
+  }
+
   const said = sceneNotes(els, approxMeasure);
   const of = (kind: string): number => countKind(said.warnings, kind), hint = (kind: string): number => countKind(said.hints, kind);
   const warnings = {
@@ -364,11 +419,11 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const looseLines = lines.filter((l) => (!l.startBinding || !l.endBinding) && !rails.has(l.id)).length;
   const asked = complete && all(boxes) && all(links) && all(texts) && all(images)
     && (!edit || (all(edit.boxIdsKept) && edit.targetChanged !== false && (!edit.othersUnchanged || all(edit.othersUnchanged))));
-  const pass = asked && all(pinLinks) && (expect.tied !== true || looseLines === 0) && rails.size >= (expect.minRails ?? 0) && warnings.total === 0;
+  const pass = asked && (!themed || all(themed)) && (!pictured || all(pictured)) && all(pinLinks) && (expect.tied !== true || looseLines === 0) && rails.size >= (expect.minRails ?? 0) && warnings.total === 0;
   // By the rule there was at first (pins drawn as boxes were so many overlaps then).
   const passBefore = asked && warnings.overlap + warnings.label + warnings.lineAcross + warnings.pins === 0;
   return {
-    complete, boxes, links, texts, shapes, groups, images, pinLinks, warnings, hints,
+    complete, boxes, links, texts, shapes, groups, images, pinLinks, ...(pictured ? { icons: pictured } : {}), ...(themed ? { theme: themed } : {}), warnings, hints,
     crossings: crossingPairs(lines).length, rails: rails.size, looseLines,
     elements: { total: els.length, byType },
     size: bounds ? { width: Math.round(bounds.width), height: Math.round(bounds.height) } : null,

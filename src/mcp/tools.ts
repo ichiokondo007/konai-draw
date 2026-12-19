@@ -12,8 +12,12 @@ import { DEFAULT_FONT } from '../core/fonts.ts';
 import { tagTable, tagTexts, taggedElements } from '../core/idTags.ts';
 import { computeFileId } from '../core/images.ts';
 import { imagePixelSize } from '../core/imageHeader.ts';
-import { filterLibraryImages, libraryMime, normalizeRelPath } from '../core/library.ts';
+import { collectTags, iconIdOf, inIconFolders, libraryMime, namedIcons, normalizeRelPath, rankIcons, splitIconId } from '../core/library.ts';
+import type { LibraryImage } from '../core/library.ts';
 import { DEFAULT_APP_STATE, parse, serialize } from '../core/scene.ts';
+import { PROJECT_SETTINGS_FILE, SETTINGS_FILE, effectiveLibraries, layeredSettings, parseSettingsText, readSettings } from '../core/settings.ts';
+import type { Settings } from '../core/settings.ts';
+import { allThemes, themeNamed } from '../core/theme.ts';
 import type { AppState, Box, DrawElement, FileEntry, Files } from '../core/types.ts';
 import { MAX_IMAGE_BYTES, ROOT_FILE, isInside, savedLibraryRoot, walkLibrary } from '../main/libraryWalk.ts';
 import { approxMeasure } from './measure.ts';
@@ -24,15 +28,27 @@ export interface Tools {
   describe(file: unknown): Promise<ToolResult>;
   applyOps(file: unknown, ops: unknown, expectedRevision?: unknown): Promise<ToolResult>;
   undo(file: unknown): Promise<ToolResult>;
-  listIcons(query: unknown, tag?: unknown): Promise<ToolResult>;
+  listIcons(query: unknown, tag?: unknown, library?: unknown): Promise<ToolResult>;
   /**
    * The table that goes with a render with id tags: for each element drawn (of `region`, when given) its tag and
    * what to write for it in operations (see tagTable in core/idTags.ts); or why the file cannot be read.
    */
   idTable(file: unknown, region: Box | null): Promise<string | { error: string }>;
+  /**
+   * The settings as they stand now: the user's `settings.json` with the working folder's `konai-draw.settings.json`
+   * over it (read at every call, so a change is taken at once), and what could not be read of them.
+   */
+  settings(): Promise<{ settings: Settings; problems: string[]; libraries: Library[] }>;
   /** The checked absolute path of a .konai file (for render), or why it cannot be used. */
   filePath(file: unknown): Promise<string | { error: string }>;
 }
+
+/** An asset library the server may read: its id and name, and its folder's real path. */
+export interface Library { id: string; name: string; root: string }
+/** A picture of a library as the server lists it: with its library and its id. */
+type Icon = LibraryImage & { id: string; lib: Library };
+/** At most this many tags are listed with the icons. */
+const MAX_LISTED_TAGS = 200;
 
 /** How many changes per file undo can step back through. */
 const MAX_UNDO = 50;
@@ -115,21 +131,69 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
     }
   }
 
-  /** The library root's real path, or why there is none. */
-  async function libraryRoot(): Promise<string | { error: string }> {
-    const root = opts.userDataDir ? await savedLibraryRoot(path.join(opts.userDataDir, ROOT_FILE)) : null;
-    if (!root) return { error: 'the konai-draw library is not set up: choose its folder in konai-draw (素材 → フォルダ)' };
-    try {
-      return await fs.realpath(root);
-    } catch {
-      return { error: `the library folder ${root} is not there` };
+  async function settings(): Promise<{ settings: Settings; problems: string[]; libraries: Library[] }> {
+    const problems: string[] = [];
+    const one = async (file: string | null): Promise<Settings | null> => {
+      if (!file) return null;
+      let text: string;
+      try {
+        text = await fs.readFile(file, 'utf8');
+      } catch {
+        return null;
+      }
+      const r = parseSettingsText(text);
+      if (!r.ok) {
+        problems.push(`${file} is passed over: ${r.error}`);
+        return null;
+      }
+      return readSettings(r.raw);
+    };
+    const user = await one(opts.userDataDir ? path.join(opts.userDataDir, SETTINGS_FILE) : null);
+    const project = await one(path.join(opts.cwd, PROJECT_SETTINGS_FILE));
+    const layered = layeredSettings(user, project);
+    // The libraries, each by its folder's real path: the working folder's own (a path inside that folder only),
+    // then the user's — or, with none listed, the one folder kept from before there were several.
+    const libraries: Library[] = [];
+    const add = async (id: string, name: string, folder: string, within: string | null) => {
+      if (libraries.some((l) => l.id === id)) return;
+      try {
+        const root = await fs.realpath(folder);
+        if (within !== null && !isInside(await fs.realpath(within), root)) {
+          problems.push(`library ${id} is passed over: ${folder} is outside the working folder`);
+          return;
+        }
+        if ((await fs.stat(root)).isDirectory()) libraries.push({ id, name, root });
+      } catch {
+        // Not there (yet): passed over.
+      }
+    };
+    for (const l of project?.libraries ?? []) {
+      if (path.isAbsolute(l.path)) problems.push(`library ${l.id} is passed over: ${l.path} is outside the working folder (a folder's settings name folders inside it)`);
+      else await add(l.id, l.name, path.resolve(opts.cwd, l.path), opts.cwd);
     }
+    const legacy = opts.userDataDir ? await savedLibraryRoot(path.join(opts.userDataDir, ROOT_FILE)) : null;
+    for (const l of effectiveLibraries(user?.libraries ?? [], legacy)) if (path.isAbsolute(l.path)) await add(l.id, l.name, l.path, null);
+    return { settings: layered, problems, libraries };
   }
 
-  /** One icon's picture, read and checked: inside the library, a library picture type, within the size limit. */
-  async function loadIcon(root: string, id: string): Promise<{ fileId: string; entry: FileEntry; width: number; height: number } | string> {
-    const rel = normalizeRelPath(id);
-    if (rel === null) return `${id} is not an icon id (see list_icons)`;
+  const NO_LIBRARY = 'the konai-draw library is not set up: choose its folder in konai-draw (素材 → フォルダ)';
+
+  /** Every picture of the libraries, in their order, each with its id; only what the settings let an agent take. */
+  async function allIcons(libraries: readonly Library[], folders: readonly string[]): Promise<Icon[]> {
+    const first = libraries[0]?.id ?? '';
+    const out: Icon[] = [];
+    for (const lib of libraries) {
+      const w = await walkLibrary(lib.root);
+      for (const image of w?.images ?? []) {
+        const id = iconIdOf(lib.id, image.path, first);
+        if (inIconFolders(id, folders, first)) out.push({ ...image, id, lib });
+      }
+    }
+    return out;
+  }
+
+  /** One icon's picture, read and checked: inside its library, a library picture type, within the size limit. */
+  async function loadIcon(root: string, rel: string, id: string): Promise<{ fileId: string; entry: FileEntry; width: number; height: number } | string> {
     let real: string;
     try {
       real = await fs.realpath(path.join(root, ...rel.split('/')));
@@ -151,8 +215,12 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
     };
   }
 
-  /** The icons the operations name, loaded before they run (the entry point asks for them one by one, at once). */
-  async function iconsFor(ops: unknown): Promise<Map<string, Awaited<ReturnType<typeof loadIcon>>> | { error: string }> {
+  /**
+   * The icons the operations name, loaded before they run (the entry point asks for them one by one, at once).
+   * An icon is named by its id (`path`, or `library:path`), or by a word that is a picture's tag or name; `named`
+   * says which id each such word was taken for.
+   */
+  async function iconsFor(ops: unknown): Promise<{ icons: Map<string, Awaited<ReturnType<typeof loadIcon>>>; named: Record<string, string> } | { error: string }> {
     const ids = new Set<string>();
     if (Array.isArray(ops)) {
       const list: readonly unknown[] = ops;
@@ -168,16 +236,45 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
         if (el && typeof el === 'object' && 'icon' in el && typeof el.icon === 'string') ids.add(el.icon);
       }
     }
-    const out = new Map<string, Awaited<ReturnType<typeof loadIcon>>>();
-    if (!ids.size) return out;
-    const root = await libraryRoot();
-    if (typeof root !== 'string') return root;
-    for (const id of ids) out.set(id, await loadIcon(root, id));
-    return out;
+    const icons = new Map<string, Awaited<ReturnType<typeof loadIcon>>>(), named: Record<string, string> = {};
+    if (!ids.size) return { icons, named };
+    const s = await settings();
+    if (!s.libraries.length) return { error: NO_LIBRARY };
+    const first = s.libraries[0].id, folders = s.settings.mcp.iconFolders;
+    let all: Icon[] | null = null;
+    for (const id of ids) {
+      const at = splitIconId(id, s.libraries.map((l) => l.id));
+      const lib = at ? s.libraries.find((l) => l.id === at.library) : undefined;
+      const rel = at ? normalizeRelPath(at.path) : null;
+      if (lib && rel && libraryMime(rel)) {
+        if (!inIconFolders(iconIdOf(lib.id, rel, first), folders, first)) {
+          icons.set(id, `${id} is outside the folders this setup lets an agent take icons from (${folders.join(', ')})`);
+          continue;
+        }
+        const loaded = await loadIcon(lib.root, rel, id);
+        if (typeof loaded !== 'string' || !loaded.startsWith('no icon')) {
+          icons.set(id, loaded);
+          continue;
+        }
+      }
+      // Not an id of a picture there is: a word that is a picture's tag or its name.
+      all ??= await allIcons(s.libraries, folders);
+      const hits = namedIcons(all, id);
+      if (hits.length !== 1) {
+        // No picture is called that, or several are and none of them alone is starred: the word does not say which.
+        icons.set(id, hits.length ? `icon ${id} names ${hits.length} pictures (${hits.slice(0, 8).map((h) => h.id).join(', ')}): write the id of the one you mean` : `no icon ${id}: list_icons finds icons and gives their ids`);
+        continue;
+      }
+      const hit = hits[0];
+      named[id] = hit.id;
+      icons.set(id, await loadIcon(hit.lib.root, hit.path, hit.id));
+    }
+    return { icons, named };
   }
 
   return {
     filePath,
+    settings,
 
     async describe(file) {
       const full = await filePath(file);
@@ -194,7 +291,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       // What looks wrong in the drawing as it stands (see core/warnings.ts): said when there is something to say.
       const said = sceneNotes(d.elements, approxMeasure, d.appState.viewBackgroundColor);
       const warnings = capped(said.warnings), hints = capped(said.hints);
-      return { ok: true, data: { revision: d.revision, bounds: box, elements: scene.elements, ...(warnings.length ? { warnings } : {}), ...(hints.length ? { hints } : {}) } };
+      return { ok: true, data: { revision: d.revision, ...(d.appState.theme ? { theme: d.appState.theme } : {}), bounds: box, elements: scene.elements, ...(warnings.length ? { warnings } : {}), ...(hints.length ? { hints } : {}) } };
     },
 
     async applyOps(file, ops, expectedRevision) {
@@ -205,18 +302,36 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       if (expectedRevision !== undefined && expectedRevision !== d.revision) {
         return fail(`the drawing changed since revision ${String(expectedRevision)} (it is now ${d.revision || 'empty'}): describe it again`);
       }
-      const icons = await iconsFor(ops);
-      if ('error' in icons) return fail(icons.error);
+      const loaded = await iconsFor(ops);
+      if ('error' in loaded) return fail(loaded.error);
+      const icons = loaded.icons;
+      const set = (await settings()).settings;
+      const themes = allThemes(set.themes);
+      // The drawing's theme: the one kept with it; a drawing with nothing in it yet takes the settings' default.
+      const usual = d.elements.length || d.appState.theme ? null : themeNamed(themes, set.defaults.theme);
+      const drawingTheme = d.appState.theme ?? usual?.id ?? null;
+      const paper = usual?.background ?? d.appState.viewBackgroundColor;
       const ctx: OpsContext = {
         measure: approxMeasure, now: Date.now(), style: { ...DEFAULT_STYLE }, font: DEFAULT_FONT,
         image: (icon) => icons.get(icon) ?? `no icon ${icon}`,
-        direction: d.appState.diagramDirection ?? null,
-        background: d.appState.viewBackgroundColor,
+        direction: d.appState.diagramDirection ?? set.defaults.direction,
+        background: paper,
+        themes,
+        theme: drawingTheme,
       };
       const r = applyOps(d.elements, ops, ctx);
       if (!r.ok) return fail(r.index >= 0 ? `operation ${r.index}: ${r.error}` : r.error);
-      // A diagram's direction is kept in the file, for the next diagram that names none.
-      const text = serialize(r.elements, r.direction ? { ...d.appState, diagramDirection: r.direction } : d.appState, { ...d.files, ...r.files });
+      // Kept in the file: a diagram's direction, for the next diagram that names none; the theme (named by an
+      // operation, or the default a new drawing took) and its paper colour.
+      const theme = r.theme ?? drawingTheme;
+      const named = r.theme ? themeNamed(themes, r.theme) : null;
+      const appState: AppState = {
+        ...d.appState,
+        viewBackgroundColor: named?.background ?? paper,
+        ...(r.direction ? { diagramDirection: r.direction } : {}),
+        ...(theme ? { theme } : {}),
+      };
+      const text = serialize(r.elements, appState, { ...d.files, ...r.files });
       try {
         await write(full, text);
       } catch (err) {
@@ -226,8 +341,8 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       history.set(full, { before: [...(h && h.wrote === d.text ? h.before : []), d.text].slice(-MAX_UNDO), wrote: text });
       // Warnings that stand elsewhere in the drawing (not of what this call made or changed): their number, so the
       // agent does not take an empty list for a clean drawing. describe lists them.
-      const otherWarnings = warningsLeft(sceneNotes(r.elements, approxMeasure, d.appState.viewBackgroundColor).warnings, r.warnings);
-      return { ok: true, data: { revision: revisionOf(text), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(otherWarnings ? { otherWarnings } : {}), ...(r.hints.length ? { hints: r.hints } : {}) } };
+      const otherWarnings = warningsLeft(sceneNotes(r.elements, approxMeasure, appState.viewBackgroundColor).warnings, r.warnings);
+      return { ok: true, data: { revision: revisionOf(text), ...(r.theme ? { theme: r.theme } : {}), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(otherWarnings ? { otherWarnings } : {}), ...(r.hints.length ? { hints: r.hints } : {}), ...(Object.keys(loaded.named).length ? { icons: loaded.named } : {}) } };
     },
 
     async idTable(file, region) {
@@ -259,16 +374,26 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       return { ok: true, data: { revision: revisionOf(text) } };
     },
 
-    async listIcons(query, tag) {
-      const root = await libraryRoot();
-      if (typeof root !== 'string') return fail(root.error);
-      const w = await walkLibrary(root);
-      const found = filterLibraryImages(w?.images ?? [], typeof query === 'string' ? query : '', typeof tag === 'string' && tag ? tag : null);
+    async listIcons(query, tag, library) {
+      const s = await settings();
+      if (!s.libraries.length) return fail(NO_LIBRARY);
+      // One library, by its id or its name; else all of them.
+      const only = typeof library === 'string' && library ? s.libraries.find((l) => l.id === library) ?? s.libraries.find((l) => l.name === library) : undefined;
+      if (typeof library === 'string' && library && !only) return fail(`no library ${library}: there are ${s.libraries.map((l) => `${l.id} (${l.name})`).join(', ')}`);
+      const all = await allIcons(s.libraries, s.settings.mcp.iconFolders);
+      const asked = typeof query === 'string' ? query : '', tagged = typeof tag === 'string' && tag ? tag : null;
+      const found = rankIcons(only ? all.filter((i) => i.lib === only) : all, asked, tagged);
+      const several = s.libraries.length > 1;
       return {
         ok: true,
         data: {
-          icons: found.slice(0, MAX_ICONS).map((i) => ({ id: i.path, name: i.name, tags: i.tags, description: i.description })),
+          icons: found.slice(0, MAX_ICONS).map((i) => ({ id: i.id, name: i.name, tags: i.tags, description: i.description, ...(several ? { library: i.lib.name } : {}), ...(i.favorite ? { favorite: true } : {}) })),
           more: found.length > MAX_ICONS,
+          // Nothing asked for: what there is to ask for — the tags in use and the libraries.
+          ...(!asked.trim() && !tagged ? {
+            tags: collectTags(only ? all.filter((i) => i.lib === only) : all).slice(0, MAX_LISTED_TAGS),
+            libraries: s.libraries.map((l) => ({ id: l.id, name: l.name, icons: all.filter((i) => i.lib === l).length })),
+          } : {}),
         },
       };
     },

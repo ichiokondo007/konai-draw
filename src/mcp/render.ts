@@ -4,10 +4,9 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { RENDER_SIDE } from '../core/settings.ts';
 import type { Box } from '../core/types.ts';
 
-/** The long side of a rendered picture, at most (pictures sent to an AI are kept small). */
-export const RENDER_MAX_SIDE = 1600;
 /** A render that takes longer than this is stopped. */
 const RENDER_TIMEOUT = 30000;
 
@@ -52,15 +51,15 @@ function currentEnv(): RenderEnv {
   return { inElectron, execPath: process.execPath, electronPath, appDir };
 }
 
-/** The PNG of the drawing in `file` (or of `region` of it), with id tags over it when `ids`, or why it could not be made. */
-export async function renderFile(file: string, region: Box | null, ids = false): Promise<Buffer | string> {
+/** The PNG of the drawing (its long side at most `maxSide` px: pictures sent to an AI are kept small) in `file` (or of `region` of it), with id tags over it when `ids`, or why it could not be made. */
+export async function renderFile(file: string, region: Box | null, ids = false, maxSide: number = RENDER_SIDE.usual): Promise<Buffer | string> {
   const env = currentEnv();
   if (!env.inElectron && !env.electronPath) return 'render needs konai-draw: run this server as konai-draw --mcp, or from the repository with its packages installed';
   const dir = await mkdtemp(path.join(os.tmpdir(), 'konai-mcp-render-'));
   const output = path.join(dir, 'drawing.png');
   try {
     // konai-draw's throwaway profile goes in this folder too, so it is removed even when the render is stopped.
-    const { cmd, args } = renderCommand(env, file, output, region, RENDER_MAX_SIDE, path.join(dir, 'profile'), ids);
+    const { cmd, args } = renderCommand(env, file, output, region, maxSide, path.join(dir, 'profile'), ids);
     const childEnv = { ...process.env };
     delete childEnv.ELECTRON_RUN_AS_NODE;
     const why = await new Promise<string | null>((resolve) => {

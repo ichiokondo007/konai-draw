@@ -1,7 +1,7 @@
 // Checks the MCP server end to end over stdio, as Claude Code would talk to it: node out/mcp.cjs, and
 // konai-draw --mcp (the repository's electron). Build first (npm run build). Prints ok / FAIL lines.
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -159,7 +159,66 @@ async function run(label, cmd, args, { full = true } = {}) {
   }
 }
 
+/** With settings: the user's file and the working folder's over it — themes, the defaults, the picture's size, the words added. */
+async function runSettings(label, cmd, args) {
+  const work = mkdtempSync(join(tmpdir(), 'konai-mcp-check-'));
+  const userData = join(work, '.userdata');
+  mkdirSync(userData);
+  // A 2×1 PNG (signature and header: enough for the size and a data URL).
+  const PNG = Buffer.from('89504e470d0a1a0a0000000d494844520000000200000001080600000000000000', 'hex');
+  const main = join(work, '.lib-main'), team = join(work, '.lib-team');
+  mkdirSync(main); mkdirSync(join(team, 'net'), { recursive: true });
+  writeFileSync(join(main, 'db.png'), PNG);
+  writeFileSync(join(main, 'konai-library.json'), JSON.stringify({ items: { 'db.png': { tags: ['database', 'データベース'] } } }));
+  writeFileSync(join(team, 'net', 'router.png'), PNG);
+  writeFileSync(join(team, 'net', 'konai-library.json'), JSON.stringify({ items: { 'router.png': { tags: ['router', 'ルーター'], favorite: true } } }));
+  writeFileSync(join(userData, 'settings.json'), JSON.stringify({ type: 'konai-draw-settings', defaults: { theme: 'mono', direction: 'LR' }, mcp: { renderMaxSide: 500, instructions: 'Labels in English.' },
+    libraries: [{ id: 'main', name: '手元', path: main }, { id: 'team', name: 'チーム', path: team }],
+    themes: [{ id: 'team', name: 'チーム', description: 'our colours', roles: { box: { strokeColor: '#112233', backgroundColor: '#ddeeff', fillStyle: 'solid' } } }] }));
+  writeFileSync(join(work, 'konai-draw.settings.json'), JSON.stringify({ mcp: { instructions: 'Titles on every frame.' } }));
+  const s = session(cmd, args, work, { KONAI_USER_DATA: userData });
+  const json = (r) => (r && !r.isError ? JSON.parse(r.content[0].text) : null);
+  try {
+    const init = await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mcp-check', version: '1' } });
+    const said = init.result?.instructions ?? '';
+    check(`${label}: the instructions list the themes (built in and the user's), the default, the fonts and both files' own words`,
+      ['- standard (標準)', '- pop (ポップ)', '- team (チーム): our colours', 'a new drawing is in mono', 'runs LR', 'klee-one (', 'Titles on every frame.', 'Labels in English.'].every((t) => said.includes(t)), said.slice(-900));
+    s.notify('notifications/initialized', {});
+    const two = { op: 'diagram', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B', style: 'accent' }], edges: [{ from: 'a', to: 'b' }] };
+    const usual = json(await s.call('apply_ops', { file: 'usual.konai', ops: [two] }));
+    const usualScene = json(await s.call('describe', { file: 'usual.konai' }));
+    const at = (scene, key) => scene?.elements.find((e) => e.key === key);
+    check(`${label}: a new drawing takes the default theme and direction; style "accent" is the theme's stress`, !!usual && usualScene?.theme === 'mono'
+      && at(usualScene, 'a')?.backgroundColor === '#ffffff' && at(usualScene, 'b')?.backgroundColor === '#9ca3af' && at(usualScene, 'b')?.x > at(usualScene, 'a')?.x && at(usualScene, 'b')?.y === at(usualScene, 'a')?.y, JSON.stringify(usualScene).slice(0, 400));
+    const named = json(await s.call('apply_ops', { file: 'named.konai', ops: [{ ...two, theme: 'チーム' }] }));
+    const later = json(await s.call('apply_ops', { file: 'named.konai', ops: [{ op: 'create', element: { type: 'rectangle', key: 'c', x: 0, y: 300, labels: { center: 'C' } } }] }));
+    const namedScene = json(await s.call('describe', { file: 'named.konai' }));
+    check(`${label}: a theme named (the user's, by its name) is kept with the file and laid on what a later call makes`, named?.theme === 'team' && !!later && namedScene?.theme === 'team' && at(namedScene, 'c')?.strokeColor === '#112233' && at(namedScene, 'c')?.backgroundColor === '#ddeeff', JSON.stringify([named, namedScene]).slice(0, 400));
+    const again = json(await s.call('apply_ops', { file: 'named.konai', ops: [{ op: 'theme', name: 'pop', restyle: true }] }));
+    const popScene = json(await s.call('describe', { file: 'named.konai' }));
+    const none = await s.call('apply_ops', { file: 'named.konai', ops: [{ op: 'theme', name: 'neon' }] });
+    check(`${label}: a theme laid on what is there; an unknown theme is refused with the ones there are`, again?.theme === 'pop' && ['a', 'c'].every((k) => at(popScene, k)?.backgroundColor === '#b3e3fc') && none?.isError === true && /no theme neon.*standard \(標準\).*team \(チーム\)/.test(none.content[0].text), JSON.stringify([again, none]).slice(0, 400));
+    // Two libraries (the user's, listed in the settings): icons of both, the tags and libraries with an empty query, an icon by its tag.
+    const listed = json(await s.call('list_icons', { query: '' }));
+    check(`${label}: list_icons looks in every library, the starred first, and with nothing asked lists the tags and the libraries`, listed?.icons.map((i) => i.id).join() === 'team:net/router.png,db.png'
+      && listed.icons[0].library === 'チーム' && listed.icons[0].favorite === true && listed.tags.join() === 'database,router,データベース,ルーター' && JSON.stringify(listed.libraries) === JSON.stringify([{ id: 'main', name: '手元', icons: 1 }, { id: 'team', name: 'チーム', icons: 1 }]), JSON.stringify(listed));
+    const one = json(await s.call('list_icons', { query: 'ルーター', library: 'team' }));
+    const byTag = json(await s.call('apply_ops', { file: 'icons.konai', ops: [{ op: 'diagram', nodes: [{ key: 'r', label: 'Router', icon: 'team:net/router.png' }, { key: 'd', label: 'DB', icon: 'データベース' }] }] }));
+    const iconScene = json(await s.call('describe', { file: 'icons.konai' }));
+    check(`${label}: an icon is placed by its id in another library, or by a tag that says which`, one?.icons.length === 1 && one.tags === undefined && byTag?.icons?.['データベース'] === 'db.png' && iconScene?.elements.filter((e) => e.type === 'image').length === 2, JSON.stringify([one, byTag]).slice(0, 400));
+    const rendered = await s.call('render', { file: 'named.konai' }, 60000);
+    const img = rendered?.content?.find((c) => c.type === 'image');
+    const png = img ? Buffer.from(img.data, 'base64') : null;
+    const side = png ? Math.max(png.readUInt32BE(16), png.readUInt32BE(20)) : 0;
+    check(`${label}: render keeps to the settings' size`, side > 0 && side <= 500, `long side ${side}`);
+  } finally {
+    s.close();
+    rmSync(work, { recursive: true, force: true });
+  }
+}
+
 const electron = createRequire(import.meta.url)('electron');
 await run('node out/mcp.cjs', process.execPath, [join(ROOT, 'out', 'mcp.cjs')]);
 await run('electron --mcp', electron, [ROOT, '--mcp']);
+await runSettings('settings', process.execPath, [join(ROOT, 'out', 'mcp.cjs')]);
 process.exit(failures.length ? 1 : 0);

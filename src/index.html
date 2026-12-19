@@ -150,6 +150,7 @@
     <button id="library-choose" type="button">フォルダを変更…</button>
     <button id="library-refresh" type="button" data-tip="フォルダを読み直す" aria-label="更新">更新</button>
   </div>
+  <div id="library-switch" role="group" aria-label="素材ライブラリ" hidden></div>
   <div id="library-body">
     <nav id="library-crumbs" aria-label="フォルダの場所"></nav>
     <input id="library-search" type="search" placeholder="名前・説明・タグで探す（素材全体）" aria-label="素材を探す" spellcheck="false">
@@ -170,6 +171,22 @@
   <label for="library-tag-input">タグ（カンマ区切り）</label>
   <input id="library-tag-input" type="text" spellcheck="false">
   <div class="lib-buttons"><button id="library-cancel" type="button">キャンセル</button><button id="library-save" type="submit">保存</button></div>
+</form>
+<form id="library-bulk" class="island lib-dialog" role="dialog" aria-labelledby="library-bulk-title" hidden>
+  <h3 id="library-bulk-title">まとめてタグを付ける</h3>
+  <p id="library-bulk-count"></p>
+  <label for="library-bulk-add">足すタグ（カンマ区切り）</label>
+  <input id="library-bulk-add" type="text" spellcheck="false">
+  <label for="library-bulk-remove">外すタグ（カンマ区切り）</label>
+  <input id="library-bulk-remove" type="text" spellcheck="false">
+  <div class="lib-buttons"><button id="library-bulk-cancel" type="button">キャンセル</button><button id="library-bulk-save" class="lib-primary" type="submit">付ける</button></div>
+</form>
+<form id="library-rename" class="island lib-dialog" role="dialog" aria-labelledby="library-rename-title" hidden>
+  <h3 id="library-rename-title">ライブラリの名前</h3>
+  <p id="library-rename-path"></p>
+  <label for="library-rename-input">名前</label>
+  <input id="library-rename-input" type="text" maxlength="64" spellcheck="false">
+  <div class="lib-buttons"><button id="library-rename-cancel" type="button">キャンセル</button><button id="library-rename-save" class="lib-primary" type="submit">保存</button></div>
 </form>
 <div id="library-menu" class="island menu" role="menu" aria-label="素材のメニュー" tabindex="-1" hidden></div>
 
@@ -206,6 +223,17 @@
     <span class="td-keys">flowchart / graph の文を貼り付け ／ 直した文をもう一度取り込むと、違うところだけ直ります ／ Esc 閉じる ／ Ctrl+Enter 取り込む</span>
     <button type="button" id="mermaid-import-run" class="primary">取り込む</button>
   </footer>
+</section>
+<!-- The 設定 window (src/editor/settingsWindow.ts): its panes are built by the script. -->
+<div id="settings-backdrop" hidden></div>
+<section id="settings" class="island" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+  <header class="td-head"><h2 id="settings-title">設定</h2><button id="settings-close" type="button" aria-label="閉じる">×</button></header>
+  <p id="settings-project" hidden></p>
+  <div class="st-body">
+    <nav id="settings-tabs" role="tablist" aria-label="設定の種類"></nav>
+    <div id="settings-pane"></div>
+  </div>
+  <p id="settings-message" role="status" hidden></p>
 </section>
 <div id="table-colors-backdrop" hidden></div>
 <section id="table-colors" class="island" role="dialog" aria-modal="true" aria-labelledby="table-colors-title" hidden>

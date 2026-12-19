@@ -68,10 +68,12 @@ test('update: style: {…} is its fields written in set', () => {
   const flat = by(run(start, [{ op: 'update', id: 'a', set: { text: 'Worker（旧）', strokeColor: '#e03131', backgroundColor: '#ffc9c9', strokeStyle: 'dashed' } }]), 'a');
   assert.deepEqual(nested, flat);
   assert.equal(nested.strokeStyle, 'dashed');
-  // A field written beside style goes over the one in it; a style that is no object, or holds what is no field, is refused.
+  // A field written beside style goes over the one in it; a word for the line's dashes is taken as create takes it; a style that is neither, or holds what is no field, is refused.
   assert.equal(by(run(start, [{ op: 'update', id: 'a', set: { style: { strokeColor: 'red' }, strokeColor: 'green' } }]), 'a').strokeColor, by(run(start, [{ op: 'update', id: 'a', set: { strokeColor: 'green' } }]), 'a').strokeColor);
-  assert.match(refused(start, [{ op: 'update', id: 'a', set: { style: 'dashed' } }]), /style must be an object/);
-  assert.match(refused(start, [{ op: 'update', id: 'a', set: { style: { nope: 1 } } }]), /nope: not a field of rectangle/);
+  assert.equal(by(run(start, [{ op: 'update', id: 'a', set: { style: 'dashed' } }]), 'a').strokeStyle, 'dashed');
+  assert.match(refused(start, [{ op: 'update', id: 'a', set: { style: 7 } }]), /style must be an object/);
+  assert.match(refused(start, [{ op: 'update', id: 'a', set: { style: 'wobbly' } }]), /style must be a role of the theme/);
+  assert.match(refused(start, [{ op: 'update', id: 'a', set: { style: { nope: 1 } } }]), /style\.nope: not a style field/);
 });
 
 test('update: what still cannot be set is refused with what to write', () => {
@@ -108,7 +110,7 @@ test('style as one word: solid, dashed or dotted, wherever a style is read; anot
   assert.equal(by(word, 'e').strokeStyle, by(object, 'e').strokeStyle);
   // A later diagram changes an edge's style by the word too.
   assert.equal(by(run(made, [{ op: 'diagram', layout: 'keep', edges: [{ from: 'c', to: 'd', style: 'dotted' }] }]), 'c>d').strokeStyle, 'dotted');
-  for (const bad of ['red', 'bold', '']) assert.match(refused([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, style: bad } }]), /style must be an object such as \{"strokeStyle": "dashed", "strokeColor": "red"\}, or one of the words solid, dashed, dotted/);
+  for (const bad of ['red', 'bold', '']) assert.match(refused([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, style: bad } }]), /style must be an object such as \{"strokeStyle": "dashed", "strokeColor": "red"\}, one of the words solid, dashed, dotted, or a role of the theme/);
   assert.match(refused([], [{ op: 'diagram', nodes: [{ key: 'a' }, { key: 'b' }], edges: [{ from: 'a', to: 'b', style: 'thick' }] }]), /^edges\[0\]: style must be an object such as/);
   assert.match(refused([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, style: 5 } }]), /style must be an object such as/);
 });

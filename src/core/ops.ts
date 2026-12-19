@@ -11,6 +11,8 @@ import { createBrace } from './brace.ts';
 import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt, placeOnOutline, portAt, portPoint, remapBindings, shareOnLine, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
 import { MAX_PORTS, MAX_PORT_NAME, PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
 import { withPortsSet } from './portEdits.ts';
+import { THEME_ROLES, allThemes, lineLook, restyled, roleNamed, roleStyle, themeFont, themeNamed } from './theme.ts';
+import type { Theme, ThemeRole } from './theme.ts';
 import { capped, nameOf, notesFor } from './warnings.ts';
 export { sceneNotes, sceneWarnings } from './warnings.ts';
 import { DEFAULT_NODESEP, DEFAULT_RANKSEP, FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_EDGES, autoLayout, layoutTree, titleRoom } from './autoLayout.ts';
@@ -43,7 +45,7 @@ const MAX_COORD = 100000;
 /** An operation names at most this many elements, and one list makes at most this many. */
 const MAX_IDS = 10000;
 /** What a mermaid operation takes: the text, and where and how the diagram is laid out (as diagram). */
-const MERMAID_FIELDS = ['op', 'text', 'layout', 'nodesep', 'ranksep', 'x', 'y'];
+const MERMAID_FIELDS = ['op', 'text', 'layout', 'nodesep', 'ranksep', 'x', 'y', 'theme', 'restyle'];
 /** A text, a note's text or a label is at most this long. */
 const MAX_TEXT = 2000;
 
@@ -62,6 +64,10 @@ export interface OpsContext {
   direction?: FlowDirection | null;
   /** The canvas colour, for saying which texts are hard to read on it; white when left out. */
   background?: string;
+  /** The themes there are (built in and the user's): what a theme named in an operation is looked up in. Left out: the built-in ones. */
+  themes?: readonly Theme[];
+  /** The drawing's theme (its id, kept with the drawing by the caller): laid on what is made. Left out or unknown: none. */
+  theme?: string | null;
 }
 
 export type OpsResult =
@@ -69,7 +75,9 @@ export type OpsResult =
       /** What looks wrong in what was made or changed and should be mended; and what may be better mended (see warnings.ts). */
       warnings: string[]; hints: string[];
       /** The direction a diagram operation laid the drawing out in: the caller keeps it with the drawing. */
-      direction?: FlowDirection }
+      direction?: FlowDirection;
+      /** The theme an operation gave the drawing (its id): the caller keeps it with the drawing, and takes its paper colour. */
+      theme?: string }
   | { ok: false; error: string; index: number };
 
 /** A refusal of one operation, with why. */
@@ -142,12 +150,20 @@ function routeOf(v: unknown): LineRoute {
 
 /** The style fields an operation may give, checked for their kind of value (their values are checked at the end). */
 const STYLE_FIELDS: readonly (keyof ElementStyle)[] = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'];
-function styleFrom(raw: unknown, hasBackground = true): Partial<ElementStyle> {
+function styleFrom(raw: unknown, hasBackground = true, theme: Theme | null = null): Partial<ElementStyle> {
   if (raw === undefined) return {};
   // One word for how the line is drawn is a style too (an LLM writes style: "dashed").
   if (raw === 'solid' || raw === 'dashed' || raw === 'dotted') return { strokeStyle: raw };
-  if (!isFields(raw)) throw new OpError('style must be an object such as {"strokeStyle": "dashed", "strokeColor": "red"}, or one of the words solid, dashed, dotted');
+  // A role of the drawing's theme by its name ("accent": what is stressed), with no colour written.
+  const named = roleNamed(raw);
+  if (named) return roleStyle(theme, named);
+  if (!isFields(raw)) throw new OpError('style must be an object such as {"strokeStyle": "dashed", "strokeColor": "red"}, one of the words solid, dashed, dotted, or a role of the theme (accent, box, frame, line, text, note)');
   const out: Partial<ElementStyle> = {};
+  if (raw.role !== undefined) {
+    const role = roleNamed(raw.role);
+    if (!role) throw new OpError(`style.role must be one of ${THEME_ROLES.join(', ')}`);
+    Object.assign(out, roleStyle(theme, role));
+  }
   // A preset (the colour palette's ways to apply a colour) first; the fields written beside it go over it.
   if (raw.preset !== undefined || raw.color !== undefined) {
     const mode = PALETTE_MODES.find((m) => m === (raw.preset ?? 'single'));
@@ -162,7 +178,7 @@ function styleFrom(raw: unknown, hasBackground = true): Partial<ElementStyle> {
     if (hasBackground && mode === 'badge') out.strokeColor = '#ffffff';
   }
   for (const [k, v] of Object.entries(raw)) {
-    if (k === 'preset' || k === 'color') continue;
+    if (k === 'preset' || k === 'color' || k === 'role') continue;
     if (k === 'strokeColor') out.strokeColor = color(v, k);
     else if (k === 'backgroundColor') out.backgroundColor = color(v, k);
     else if (k === 'strokeWidth') out.strokeWidth = num(v, k, 0.1, 64);
@@ -172,7 +188,7 @@ function styleFrom(raw: unknown, hasBackground = true): Partial<ElementStyle> {
     else if (k === 'fillStyle' && (v === 'hachure' || v === 'cross-hatch' || v === 'solid')) out.fillStyle = v;
     else if (k === 'strokeStyle' && (v === 'solid' || v === 'dashed' || v === 'dotted')) out.strokeStyle = v;
     else if (isDashWord(k)) out.strokeStyle = dashOf(k, v);
-    else throw new OpError(`style.${k}: ${STYLE_FIELDS.some((f) => f === k) ? 'not a value it takes' : `not a style field (the fields: ${STYLE_FIELDS.join(', ')}, preset, color; a dotted line is strokeStyle: "dotted", a dashed one "dashed")`}`);
+    else throw new OpError(`style.${k}: ${STYLE_FIELDS.some((f) => f === k) ? 'not a value it takes' : `not a style field (the fields: ${STYLE_FIELDS.join(', ')}, preset, color; a dotted line is strokeStyle: "dotted", a dashed one "dashed"; to stress a thing write style: "accent")`}`);
   }
   return out;
 }
@@ -289,17 +305,31 @@ function finishCreate(el: DrawElement, raw: Fields, measure: MeasureFn): DrawEle
 }
 
 /** A new element from its description (absolute coordinates). */
-function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
-  if (!isFields(raw)) throw new OpError('element must be an object');
-  const type = raw.type;
+function create(given: unknown, ctx: OpsContext, files: Files, theme: Theme | null = null, frame = false): DrawElement {
+  if (!isFields(given)) throw new OpError('element must be an object');
+  const type = given.type;
+  // The one text of a thing, written the way a shape's is: a text's or note's words as label or labels.center, a
+  // line's label as labels.center.
+  let raw = given;
+  const centre = isFields(given.labels) && Object.keys(given.labels).length === 1 && typeof given.labels.center === 'string' ? given.labels.center : undefined;
+  if ((type === 'text' || type === 'note') && given.text === undefined) {
+    const words = typeof given.label === 'string' ? given.label : centre;
+    if (words !== undefined) { const { label: _l, labels: _ls, ...rest } = given; raw = { ...rest, text: words }; }
+  } else if ((type === 'line' || type === 'arrow') && given.label === undefined && centre !== undefined) {
+    const { labels: _ls, ...rest } = given;
+    raw = { ...rest, label: centre };
+  }
   // A preset fills what has a background: shapes, and effects with closed marks.
   const filled = isShapeKind(type) || isBoxShape(type) || type === 'table' || (type === 'effect' && isEffectKind(raw.kind) && FILLABLE_EFFECTS.has(raw.kind));
-  const style = { ...nextStyle(ctx.style), ...styleFrom(raw.style, filled) };
+  // What is not written is the theme's for the role the element plays, else the caller's next style.
+  const role: ThemeRole = frame ? 'frame' : type === 'line' || type === 'arrow' || type === 'brace' ? 'line' : type === 'text' ? 'text' : type === 'note' ? 'note' : 'box';
+  const style = { ...nextStyle(ctx.style), ...roleStyle(theme, role), ...styleFrom(raw.style, filled, theme) };
+  const font = themeFont(theme) ?? ctx.font;
   const rng = ctx.rng;
   const ports = raw.ports === undefined ? null : portsFrom(raw.ports);
   if (ports && !(isBoxShape(type) || type === 'rectangle' || type === 'diamond' || type === 'ellipse' || type === 'image')) throw new OpError(`ports: a ${String(type)} ${NO_PORTS}`);
   const pinned = <T extends DrawElement>(el: T): T => (ports && canHoldPorts(el) ? withPorts(el, ports) : el);
-  const need = ports?.length ? portRoom(ports, typeof raw.labelFont === 'string' ? raw.labelFont : ctx.font, ctx.measure) : { beside: 0, width: 0, above: 0, height: 0 };
+  const need = ports?.length ? portRoom(ports, typeof raw.labelFont === 'string' ? raw.labelFont : font, ctx.measure) : { beside: 0, width: 0, above: 0, height: 0 };
   if (isBoxShape(type)) {
     // A rectangle drawn as another shape (see shapes.ts): the shape's own size, made bigger until its text is held.
     const [w0, h0] = SHAPE_CATALOG.find((s) => s.name === type)?.size ?? DEFAULT_SIZE.rectangle;
@@ -312,7 +342,7 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
   }
   if (isShapeKind(type)) {
     const x = num(raw.x, 'x'), y = num(raw.y, 'y');
-    const [roomW, roomH] = labelRoom(type, raw, ctx.font, ctx.measure);
+    const [roomW, roomH] = labelRoom(type, raw, font, ctx.measure);
     const width = raw.width === undefined ? Math.max(DEFAULT_SIZE[type][0], roomW + need.beside, need.width) : num(raw.width, 'width', 1);
     const height = raw.height === undefined ? Math.max(DEFAULT_SIZE[type][1], roomH + need.above, need.height) : num(raw.height, 'height', 1);
     const base = type === 'blockArrow' ? createBlockArrow(x, y, style, undefined, rng)
@@ -340,14 +370,14 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
       });
     });
     if (raw.header !== undefined && typeof raw.header !== 'boolean') throw new OpError('header must be true or false');
-    const font = raw.labelFont === undefined ? undefined : isFontId(raw.labelFont) ? raw.labelFont : (() => { throw new OpError('labelFont must be a font id'); })();
-    const el = createTable(num(raw.x, 'x'), num(raw.y, 'y'), rows, raw.header !== false, style, ctx.measure, font, rng);
+    const tableFont = raw.labelFont === undefined ? themeFont(theme) ?? undefined : isFontId(raw.labelFont) ? raw.labelFont : (() => { throw new OpError('labelFont must be a font id'); })();
+    const el = createTable(num(raw.x, 'x'), num(raw.y, 'y'), rows, raw.header !== false, style, ctx.measure, tableFont, rng);
     const set: Record<string, unknown> = {};
     for (const k of ['labelSize', 'headerColumn', 'headerTextColor', 'rowMinHeights']) if (raw[k] !== undefined) set[k] = raw[k];
     return Object.keys(set).length ? update(el, set, ctx.measure) : el;
   }
   if (type === 'text') {
-    const el = { ...createElement('text', num(raw.x, 'x'), num(raw.y, 'y'), style, rng), text: text(raw.text, 'text'), fontFamily: ctx.font };
+    const el = { ...createElement('text', num(raw.x, 'x'), num(raw.y, 'y'), style, rng), text: text(raw.text, 'text'), fontFamily: font };
     const set: Record<string, unknown> = {};
     if (raw.fontSize !== undefined) set.fontSize = raw.fontSize;
     if (raw.fontFamily !== undefined) set.fontFamily = raw.fontFamily;
@@ -355,7 +385,8 @@ function create(raw: unknown, ctx: OpsContext, files: Files): DrawElement {
     return done.type === 'text' ? { ...done, ...measureText(done, ctx.measure) } : done;
   }
   if (type === 'note') {
-    const note = createNote(num(raw.x, 'x'), num(raw.y, 'y'), { ...styleFrom(raw.style), fontFamily: ctx.font }, ctx.now, rng);
+    const paper = roleStyle(theme, 'note');
+    const note = createNote(num(raw.x, 'x'), num(raw.y, 'y'), { ...(paper.strokeColor ? { strokeColor: paper.strokeColor } : {}), ...(paper.backgroundColor ? { backgroundColor: paper.backgroundColor } : {}), ...styleFrom(raw.style, true, theme), fontFamily: font }, ctx.now, rng);
     const width = raw.width === undefined ? note.width : num(raw.width, 'width', 20);
     const height = raw.height === undefined ? note.height : num(raw.height, 'height', 20);
     return fitNote({ ...note, width, height, minHeight: height, text: raw.text === undefined ? '' : text(raw.text, 'text') }, ctx.measure);
@@ -387,7 +418,7 @@ const ICON_SIZE = 64;
  * A frame's description: a rectangle or ellipse placed round `members` with FRAME_PADDING (and its title's
  * line above them when it has a top label), dashed with the gray container colours unless its style says else.
  */
-function frameAround(raw: Fields, members: readonly DrawElement[]): Fields {
+function frameAround(raw: Fields, members: readonly DrawElement[], theme: Theme | null = null): Fields {
   if (raw.type !== 'rectangle' && raw.type !== 'ellipse') throw new OpError('contains: only a rectangle or an ellipse can be a frame');
   if (raw.x !== undefined || raw.y !== undefined || raw.width !== undefined || raw.height !== undefined) throw new OpError('contains: a frame takes its place and size from what it holds; leave out x, y, width and height');
   const boxes = members.map((el) => outerBounds(el));
@@ -395,8 +426,9 @@ function frameAround(raw: Fields, members: readonly DrawElement[]): Fields {
   const right = Math.max(...boxes.map((b) => b.x + b.width)), bottom = Math.max(...boxes.map((b) => b.y + b.height));
   const title = titleRoom(isFields(raw.labels) ? Object.keys(raw.labels) : [], typeof raw.labelSize === 'number' ? raw.labelSize : undefined);
   // Its style as written: an object's fields, or one word (which styleFrom reads, and refuses when it is no style).
-  const given = raw.style === undefined ? {} : isFields(raw.style) ? raw.style : styleFrom(raw.style);
-  const style = { preset: 'container', color: 'gray', strokeStyle: 'dashed', ...given };
+  const given = raw.style === undefined ? {} : isFields(raw.style) ? raw.style : styleFrom(raw.style, true, theme);
+  // A theme that says how frames look says it all; else the light gray dashed container.
+  const style = theme?.roles.frame ? given : { preset: 'container', color: 'gray', strokeStyle: 'dashed', ...given };
   return {
     ...raw, style,
     x: left - FRAME_PADDING, y: top - FRAME_PADDING - title,
@@ -434,12 +466,24 @@ function textHint(k: string, el: DrawElement): string {
 
 
 /** The element with fields set: its place, size and angle, and the style rows its kind shows. */
-function update(el: DrawElement, raw: unknown, measure: MeasureFn): DrawElement {
+function update(el: DrawElement, raw: unknown, measure: MeasureFn, theme: Theme | null = null): DrawElement {
   if (!isFields(raw)) throw new OpError('set must be an object');
   // style: {…} as create writes it is its fields written here (what stands beside it goes over it).
-  const { style, ...beside } = raw;
-  if (style !== undefined && !isFields(style)) throw new OpError('style must be an object of the fields to set (or write them in set itself)');
-  const written = style === undefined ? raw : { ...style, ...beside };
+  const { style: styleRaw, role: roleBeside, ...beside } = raw;
+  // A role of the theme — style: "accent", style: {role: "accent"}, or role beside the fields — is that role's
+  // look, as far as the element has such fields (a line has no fill); a word for a line's dashes is its strokeStyle.
+  const word = typeof styleRaw === 'string' ? styleRaw : isFields(styleRaw) && styleRaw.role !== undefined ? styleRaw.role : roleBeside;
+  let fromRole: Record<string, unknown> = {};
+  if (word !== undefined) {
+    const role = roleNamed(word);
+    if (role) fromRole = Object.fromEntries(Object.entries(roleStyle(theme, role)).filter(([k]) => (STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)));
+    else if (typeof styleRaw === 'string' && (word === 'solid' || word === 'dashed' || word === 'dotted')) fromRole = { strokeStyle: word };
+    else throw new OpError(`${typeof styleRaw === 'string' ? 'style' : 'role'} must be a role of the theme (accent — to stress a thing —, box, frame, line, text, note)${typeof styleRaw === 'string' ? ', one of the words solid, dashed, dotted, or an object of the fields to set' : ''}`);
+  }
+  const { role: _role, ...styleFields } = isFields(styleRaw) ? styleRaw : {};
+  if (styleRaw !== undefined && typeof styleRaw !== 'string' && !isFields(styleRaw)) throw new OpError('style must be an object of the fields to set (or write them in set itself)');
+  for (const k of Object.keys(styleFields)) if (!STYLE_FIELDS.some((f) => f === k) && !isDashWord(k) && k !== 'preset' && k !== 'color' && !(STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) throw new OpError(`style.${k}: not a style field (the fields: ${STYLE_FIELDS.join(', ')}; to stress a thing write style: "accent")`);
+  const written = { ...fromRole, ...styleFields, ...beside };
   // dashed: true and the like are the line's strokeStyle (see dashOf).
   const fields = Object.fromEntries(Object.entries(written).map(([k, v]): [string, unknown] => (isDashWord(k) ? ['strokeStyle', dashOf(k, v)] : k === 'route' && isLinear(el) ? [k, routeOf(v)] : [k, v])));
   let out = el;
@@ -786,6 +830,25 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
    */
   const lasting = (ref: unknown): string | undefined => (typeof ref === 'string' && isKey(ref) && !ref.includes('>') && !keyed(ref) && !lookup(ref) ? ref : undefined);
   const made = () => { if (ids.length > MAX_IDS) throw new OpError(`at most ${MAX_IDS} new elements at once`); };
+  // The drawing's theme: the one the caller kept with it, until an operation names another.
+  const themes = ctx.themes ?? allThemes();
+  let theme: Theme | null = ctx.theme ? themeNamed(themes, ctx.theme) : null;
+  let themeSet: string | undefined;
+  const setTheme = (name: unknown, restyle: unknown): void => {
+    const found = themeNamed(themes, name);
+    if (!found) throw new OpError(`theme: no theme ${typeof name === 'string' ? name : JSON.stringify(name)}: there are ${themes.map((t) => `${t.id} (${t.name})`).join(', ')}`);
+    if (restyle !== undefined && typeof restyle !== 'boolean') throw new OpError('restyle must be true or false');
+    theme = found;
+    themeSet = found.id;
+    if (restyle === true) els = restyled(els, found);
+  };
+  /** A new element's texts in the theme's font, when it has texts and names no font of its own. */
+  const fonted = <T extends DrawElement>(el: T, own: unknown): T => {
+    const font = themeFont(theme);
+    if (!font || own !== undefined) return el;
+    if (canHoldLabels(el) ? !!el.labels : isLinear(el) ? !!el.label : false) return { ...el, labelFont: font };
+    return el;
+  };
   // The lines and arrows this list placed by their points (create, or update's points): at the end their loose
   // ends are tied where they lie (see tiedWhereItLies).
   const placed = new Set<string>();
@@ -800,9 +863,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
         case 'create': {
           // A frame (contains) is placed round its members and sent to the very back.
           const members = isFields(op.element) && op.element.contains !== undefined ? [...resolveAll(op.element.contains, 'contains')].map((id) => lookup(id)).filter((el): el is DrawElement => !!el) : null;
-          const raw = members && isFields(op.element) ? frameAround(op.element, members) : op.element;
+          const raw = members && isFields(op.element) ? frameAround(op.element, members, theme) : op.element;
           const key = isFields(op.element) && op.element.key !== undefined ? newKey(op.element.key, null) : lasting(op.ref);
-          const fresh = create(raw, ctx, files);
+          const fresh = fonted(create(raw, ctx, files, theme, !!members), isFields(op.element) ? op.element.labelFont : undefined);
           const el = key === undefined ? fresh : { ...fresh, key };
           if (isLinear(el)) placed.add(el.id);
           named(op.ref, el.id);
@@ -824,7 +887,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           if (shape !== undefined && !isShapeName(shape)) throw new OpError(`shape must be one of ${SHAPE_NAMES.join(', ')}`);
           els = els.map((el) => {
             if (el.id !== id) return el;
-            let out = Object.keys(rest).length ? update(el, rest, ctx.measure) : el;
+            let out = Object.keys(rest).length ? update(el, rest, ctx.measure, theme) : el;
             if (isShapeName(shape) && shape !== shapeOf(out)) {
               if (out.type !== 'rectangle' && out.type !== 'ellipse' && out.type !== 'diamond') throw new OpError('shape: only a box shape can change its shape (a rectangle, an ellipse, a diamond, a cylinder…)');
               // An older shape is an element type of its own; the others are rectangles carrying the shape.
@@ -872,7 +935,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const endBinding = isLinear(to) ? lineBinding(to.id, op.toSide, op.toAt, toEnd.port, 'to', op.toAnchor)
             : toEnd.port === undefined ? binding(to.id, op.toSide, op.toAt, 'to', op.toAnchor) : portBinding(to, toEnd.port, op.toSide, op.toAt, 'to', startAt ?? a);
           const line: LinearElement = {
-            ...createElement(kind, a[0], a[1], { ...nextStyle(ctx.style), ...styleFrom(op.style, false) }, ctx.rng),
+            ...createElement(kind, a[0], a[1], { ...nextStyle(ctx.style), ...roleStyle(theme, 'line'), ...styleFrom(op.style, false, theme) }, ctx.rng),
             points: [[0, 0], [b[0] - a[0], b[1] - a[1]]],
             startBinding, endBinding,
           };
@@ -888,7 +951,11 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             line.points = [[0, 0], ...via.map(([x, y]): Point => [x - a[0], y - a[1]]), [b[0] - a[0], b[1] - a[1]]];
             raw.route = 'straight';
           }
-          const finished = finishCreate(line, raw, ctx.measure);
+          // How the theme's lines run and how big their heads are, where the operation does not say.
+          const look = lineLook(theme);
+          if (raw.route === undefined && look.route) raw.route = look.route;
+          if (raw.arrowheadSize === undefined && look.arrowheadSize) raw.arrowheadSize = look.arrowheadSize;
+          const finished = fonted(finishCreate(line, raw, ctx.measure), op.labelFont);
           const el = key === undefined ? finished : { ...finished, key };
           named(op.ref, el.id);
           els = [...els, el];
@@ -1012,7 +1079,11 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           // hands them back here one by one. What comes out as it was before is the old object again.
           // mermaid is the same diagram written as a flowchart text: mermaid.ts reads it, nothing else differs.
           const fromText = op.op === 'mermaid';
-          let said = op;
+          // A theme named on the diagram is the drawing's from here on (and, with restyle, laid on what is there).
+          if (op.theme !== undefined) setTheme(op.theme, op.restyle);
+          else if (op.restyle !== undefined) throw new OpError('restyle goes with theme: name the theme to lay on what is there');
+          const { theme: _theme, restyle: _restyle, ...plain } = op;
+          let said: Fields = plain;
           if (fromText) {
             const extra = Object.keys(op).find((k) => !MERMAID_FIELDS.includes(k));
             if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid`);
@@ -1021,7 +1092,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             const got = parseMermaid(op.text);
             if (!got.ok) throw new OpError(`mermaid: ${got.error}`);
             notes.push(...got.notes);
-            const { text: _text, ...placing } = op;
+            const { text: _text, ...placing } = plain;
             said = { ...got.diagram, ...placing, op: 'diagram' };
           }
           const old = new Map(els.map((el) => [el.id, el]));
@@ -1041,7 +1112,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
               icon: (id) => (ctx.image ? ctx.image(id) : 'icons are not available here'),
               style: (raw, filled, path) => {
                 try {
-                  return styleFrom(raw, filled);
+                  return styleFrom(raw, filled, theme);
                 } catch (e) {
                   if (e instanceof OpError) throw new OpError(`${path}: ${e.message}`);
                   throw e;
@@ -1124,6 +1195,14 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           els = els.map((e) => (e.id === el.id ? next : e));
           break;
         }
+        case 'theme': {
+          // The drawing's theme from here on: what is made after takes its roles' styles where none is written.
+          // restyle: laid on what is already there too.
+          const extra = Object.keys(op).find((k) => k !== 'op' && k !== 'name' && k !== 'restyle');
+          if (extra !== undefined) throw new OpError(`${extra}: not a field of theme (name, restyle)`);
+          setTheme(op.name, op.restyle);
+          break;
+        }
         case 'label': {
           const id = resolve(op.id, 'id');
           els = els.map((el) => (el.id === id ? setLabel(el, op.slot, op.text) : el));
@@ -1138,7 +1217,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, theme, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
       }
   };
   for (let index = 0; index < list.length; index++) {
@@ -1183,7 +1262,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     if (el && names[key] === undefined) names[key] = el.id;
   }
   const said = notesFor(els, new Set(changed), ctx.measure, ctx.background);
-  return { ok: true, elements: els, ids, refs: names, files, warnings: [...notes, ...capped(said.warnings)], hints: capped(said.hints), ...(direction ? { direction } : {}) };
+  return { ok: true, elements: els, ids, refs: names, files, warnings: [...notes, ...capped(said.warnings)], hints: capped(said.hints), ...(direction ? { direction } : {}), ...(themeSet ? { theme: themeSet } : {}) };
 }
 
 /** One element as an agent reads it. */

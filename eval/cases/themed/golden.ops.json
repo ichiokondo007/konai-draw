@@ -1,0 +1,18 @@
+[
+ {
+  "op": "diagram",
+  "theme": "spec",
+  "layout": "LR",
+  "nodes": [
+   { "key": "browser", "label": "ブラウザ" },
+   { "key": "api", "label": "API サーバー" },
+   { "key": "db", "label": "データベース", "shape": "cylinder" },
+   { "key": "pay", "label": "決済サービス", "shape": "cloud", "style": "accent" }
+  ],
+  "edges": [
+   { "from": "browser", "to": "api" },
+   { "from": "api", "to": "db" },
+   { "from": "api", "to": "pay" }
+  ]
+ }
+]

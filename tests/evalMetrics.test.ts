@@ -268,3 +268,25 @@ test('hints are counted by kind and never fail a drawing; the rule before is kep
   const small = measureDrawing(scene([{ op: 'create', element: { type: 'text', x: 0, y: 700, text: 'fine print', fontSize: 8 } }], els), { expect: { boxes: [{ name: 'a', text: ['A'] }] } });
   assert.deepEqual([small.warnings.text, small.pass, small.passBefore], [1, false, true]);
 });
+
+test('a theme asked for: in the theme it passes; a colour of one\'s own, or no stress where it was asked, does not', () => {
+  const two = (extra: object, pay: object = { style: 'accent' }) => ({ op: 'diagram', ...extra, nodes: [{ key: 'api', label: 'API' }, { key: 'db', label: 'DB' }, { key: 'pay', label: '決済', ...pay }], edges: [{ from: 'api', to: 'db' }, { from: 'api', to: 'pay' }] });
+  const expect: Expect = { boxes: [{ name: 'api', text: ['API'] }, { name: 'db', text: ['DB'] }, { name: 'pay', text: ['決済'] }], links: [['api', 'db'], ['api', 'pay']], theme: 'spec', accent: ['pay'] };
+  const good = measureDrawing(scene([two({ theme: 'spec' })]), { expect });
+  assert.deepEqual([good.theme, good.pass], [{ found: 5, total: 5, missing: [] }, true]);
+  // No theme at all: every box and line is off it (the stressed box is stressed all the same).
+  const none = measureDrawing(scene([two({})]), { expect });
+  assert.equal(none.pass, false);
+  assert.equal(none.theme?.found, 1);
+  // In the theme, but one box in a colour of its own and nothing stressed.
+  const own = measureDrawing(scene([two({ theme: 'spec' }, {}), { op: 'update', id: 'db', set: { backgroundColor: '#ff0000' } }]), { expect });
+  assert.deepEqual(own.theme?.missing, ['DB #ff0000', '決済 is not stressed']);
+  // Without a theme asked for there is no such count.
+  assert.equal(measureDrawing(scene([two({})]), { expect: { boxes: expect.boxes } }).theme, undefined);
+});
+
+test('pictures asked for by role: a box without the picture that suits it is missing', () => {
+  const expect: Expect = { boxes: [{ name: 'db', text: ['DB'] }], icons: [['db', 'infra/n02.png']] };
+  const m = measureDrawing(scene([{ op: 'create', element: { type: 'rectangle', key: 'db', x: 0, y: 0, labels: { center: 'DB' } } }]), { expect }, null, { 'infra/n02.png': 'abc' });
+  assert.deepEqual([m.icons, m.pass], [{ found: 0, total: 1, missing: ['db: infra/n02.png'] }, false]);
+});
