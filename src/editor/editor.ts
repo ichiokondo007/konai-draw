@@ -33,6 +33,8 @@ import { applyOps } from '../core/ops.ts';
 import type { OpsResult } from '../core/ops.ts';
 import { allThemes, themeNamed } from '../core/theme.ts';
 import type { Theme } from '../core/theme.ts';
+import { emptySettings } from '../core/settings.ts';
+import type { Settings } from '../core/settings.ts';
 import { selectionFrame, normalizeAngle, outerBounds } from '../core/rotate.ts';
 import { expandToUnits, groupExists, unitMembers } from '../core/groups.ts';
 import { DEFAULT_LAYOUT_GAP } from '../core/layout.ts';
@@ -168,8 +170,11 @@ export interface EditorState {
   diagramDirection: FlowDirection | null;
   /** The drawing's theme (its id, kept in the file; see core/theme.ts): what the operations make takes its look. Null: none. */
   theme: string | null;
-  /** The user's own themes, from the settings (the built-in ones are not in this list). */
+  /** The themes of the settings (the user's and the folder's; the built-in ones are not in this list). */
   ownThemes: Theme[];
+  /** The user's settings (what the 設定 window changes), and those in force: the folder's of the open drawing laid over them. */
+  settings: Settings;
+  settingsLayer: Settings;
   /** The group entered by a double click (its members can be chosen one by one), or null (see core/groups.ts). */
   editingGroupId: string | null;
   tool: Tool;
@@ -406,6 +411,12 @@ export interface Editor {
   portItems(hit: DrawElement | null, at: Point): MenuEntry[];
   /** mermaidImport.ts: the Mermaid を取り込む window. */
   openMermaidImport(): void;
+  /** settingsWindow.ts: the 設定 window; the settings read again (the user's, and the folder's of the open drawing); a theme's look for what is drawn next. */
+  openSettings(): void;
+  loadSettings(): Promise<void>;
+  useTheme(id: string, quiet?: boolean): void;
+  /** library.ts: the drawer reads its libraries again, when it is open. */
+  reloadLibrary(): void;
   /** navigator.ts: show the whole drawing (with `onlyIfOutside`, only when some of it is out of sight); false when the view stayed. */
   fitToScene(onlyIfOutside?: boolean): boolean;
   /** navigator.ts: the small map drawn as things are now (the end of every draw). */
@@ -465,6 +476,8 @@ export function createEditor(): Editor {
     diagramDirection: null,
     theme: null,
     ownThemes: [],
+    settings: emptySettings(),
+    settingsLayer: emptySettings(),
     tool: 'selection',
     toolLocked: false,
     view: { zoom: 1, scrollX: 0, scrollY: 0 },
@@ -679,7 +692,7 @@ export function createEditor(): Editor {
     if (opts.expectedRevision !== undefined && opts.expectedRevision !== state.revision) {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
     }
-    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection, background: state.background, themes: allThemes(state.ownThemes), theme: state.theme });
+    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection ?? state.settingsLayer.defaults.direction, background: state.background, themes: allThemes(state.ownThemes), theme: state.theme });
     if (!r.ok) return { ...r, revision: state.revision };
     // A theme an operation named is the drawing's from here on (saved in its file), with its paper colour.
     if (r.theme) {
@@ -845,6 +858,10 @@ export function createEditor(): Editor {
     openTableData: notInstalled('openTableData'),
     portItems: notInstalled('portItems'),
     openMermaidImport: notInstalled('openMermaidImport'),
+    openSettings: notInstalled('openSettings'),
+    loadSettings: notInstalled('loadSettings'),
+    useTheme: notInstalled('useTheme'),
+    reloadLibrary: notInstalled('reloadLibrary'),
     fitToScene: notInstalled('fitToScene'),
     drawNavigator: () => {},
     navigatorInfo: () => null,

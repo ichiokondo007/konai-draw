@@ -12,6 +12,7 @@ import type { HighlightStyle } from './core/highlight.ts';
 import type { FillToolStyle } from './core/fill.ts';
 import type { ShapeTool } from './core/tools.ts';
 import type { ItemChange, LibraryImage, LibraryItemMeta, LibraryMime } from './core/library.ts';
+import type { Settings } from './core/settings.ts';
 
 /** A drawing file the user picked. */
 export interface OpenedFile {
@@ -96,6 +97,25 @@ export type LibraryError = 'no-root' | 'invalid' | 'outside-root' | 'not-found' 
 export interface LibraryFailure {
   ok: false;
   error: LibraryError;
+}
+
+/** The settings as the app reads them: the user's file, and the file of the folder the open drawing lies in (it goes over the user's). */
+export interface SettingsLoaded {
+  user: Settings;
+  /** Why the user's file could not be read (it is then taken as empty, and not written over). */
+  userError: string | null;
+  project: { file: string; settings: Settings } | null;
+  projectError: string | null;
+}
+export interface SettingsFailure {
+  ok: false;
+  error: string;
+}
+/** A settings file picked to take in: its name and what it holds (to be checked by core/settingsExchange.ts). */
+export interface ImportedSettings {
+  ok: true;
+  name: string;
+  raw: Record<string, unknown>;
 }
 
 /** A registered asset library: its id (what icon ids start with), the name it is shown under, and its folder. */
@@ -221,6 +241,16 @@ export interface KonaiApi {
   /** Store the description and tags of image `name` in `folder`'s konai-library.json, keeping everything else in it. */
   librarySaveMeta(folder: string, name: string, meta: LibraryItemMeta, library?: string): Promise<{ ok: true } | LibraryFailure>;
   /** Add and take away tags, set or take the star, on several pictures at once; each keeps its description and other tags. */
+  /** The settings: the user's, and those of the folder `drawing` (a path the user opened or saved) lies in. */
+  settingsLoad(drawing?: string | null): Promise<SettingsLoaded>;
+  /** Write the user's settings (themes, defaults, fonts, the AI's items; the libraries are changed through the library calls). */
+  settingsSave(settings: Settings): Promise<{ ok: true } | SettingsFailure>;
+  /** Write settings out to a file the user names in a dialog (null: cancelled). `content` is what core/settingsExchange.ts's exportContent gives. */
+  settingsExport(content: Record<string, unknown>): Promise<{ ok: true; path: string } | SettingsFailure | null>;
+  /** Write settings into a folder the user picks, as that folder's own (konai-draw.settings.json). */
+  settingsExportFolder(content: Record<string, unknown>): Promise<{ ok: true; path: string } | SettingsFailure | null>;
+  /** Read a settings file the user picks (null: cancelled). */
+  settingsImport(): Promise<ImportedSettings | SettingsFailure | null>;
   libraryChangeMeta(items: { library?: string; folder: string; name: string }[], change: ItemChange): Promise<{ ok: true; changed: number } | LibraryFailure>;
 }
 

@@ -224,6 +224,17 @@
     <button type="button" id="mermaid-import-run" class="primary">取り込む</button>
   </footer>
 </section>
+<!-- The 設定 window (src/editor/settingsWindow.ts): its panes are built by the script. -->
+<div id="settings-backdrop" hidden></div>
+<section id="settings" class="island" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+  <header class="td-head"><h2 id="settings-title">設定</h2><button id="settings-close" type="button" aria-label="閉じる">×</button></header>
+  <p id="settings-project" hidden></p>
+  <div class="st-body">
+    <nav id="settings-tabs" role="tablist" aria-label="設定の種類"></nav>
+    <div id="settings-pane"></div>
+  </div>
+  <p id="settings-message" role="status" hidden></p>
+</section>
 <div id="table-colors-backdrop" hidden></div>
 <section id="table-colors" class="island" role="dialog" aria-modal="true" aria-labelledby="table-colors-title" hidden>
   <header class="td-head"><h2 id="table-colors-title">表の色</h2><button id="table-colors-close" type="button" aria-label="閉じる">×</button></header>

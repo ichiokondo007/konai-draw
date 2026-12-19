@@ -4944,6 +4944,8 @@ module.exports = async (ctx) => {
     const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
     if (await S('s.libraryOpen')) { await click('#library-button'); await sleep(300); }
     await click('#library-button'); await sleep(900);
+    // Small cards, so that all of them are in sight whatever the steps before left.
+    await js(`(() => { const r = document.getElementById('library-size'); r.value = '96'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(300);
     const mid = (selector) => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
     const cards = () => js(`[...document.querySelectorAll('#library-grid .lib-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.lib-name').textContent + (c.querySelector('.lib-star') ? '★' : '') + (c.querySelector('.lib-folder') ? '@' + c.querySelector('.lib-folder').textContent : ''))`);
     const chips = () => js(`[...document.querySelectorAll('#library-switch button')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''))`);
@@ -5014,6 +5016,223 @@ module.exports = async (ctx) => {
     check('with one library left there is no すべて', (await chips()).join() === 'lib-mine*,＋' && (await cards()).join() === 'folder:cloud,image:database.svg,image:server.svg★,image:user.svg', (await chips()).join());
     await click('#library-button'); await sleep(300);
     wc.send('menu', 'new'); await sleep(400);
+  }
+
+  // ---- settings: themes through the operations, the 設定 window, handing settings on ----
+  {
+    stub.msgResponse = 1; // "don't save" when a new drawing replaces the one before
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_SETTINGS_SHOTS;
+    const shot = async (name) => { if (shotDir) { await sleep(350); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
+    const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+    const apply = (ops) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(ops)}); window.dispatchEvent(new Event('resize')); return JSON.parse(JSON.stringify(r)); })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    const settingsFile = path.join(profile, 'settings.json');
+    const settingsNow = () => JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+    const text = (sel) => js(`document.querySelector(${JSON.stringify(sel)})?.textContent ?? null`);
+    const there = (sel) => js(`!!document.querySelector(${JSON.stringify(sel)})`);
+    const setValue = (sel, value, event = 'input') => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true })); })()`);
+    const toastText = () => js(`(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; })()`);
+    const said = () => js(`(() => { const m = document.getElementById('settings-message'); return m.hidden ? '' : m.textContent; })()`);
+    // A settings file with only what the steps before left (the libraries): themes and defaults start empty.
+    const start = fs.existsSync(settingsFile) ? settingsNow() : {};
+    fs.writeFileSync(settingsFile, JSON.stringify({ libraries: start.libraries ?? [] }));
+
+    // The same drawing in each of the four themes that come with konai-draw.
+    const DIAGRAM = { op: 'diagram', layout: 'LR', x: 140, y: 190,
+      nodes: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'web', label: 'Web サーバー' }, { key: 'api', label: 'API サーバー' }, { key: 'db', label: 'データベース', shape: 'cylinder' }, { key: 'pay', label: '決済サービス', shape: 'cloud', style: 'accent' }],
+      edges: [{ from: 'user', to: 'web', label: 'HTTPS' }, { from: 'web', to: 'api' }, { from: 'api', to: 'db' }, { from: 'api', to: 'pay', style: 'dashed' }],
+      groups: [{ key: 'app', label: 'アプリ', members: ['web', 'api'] }] };
+    const looks = {};
+    for (const id of ['standard', 'mono', 'spec', 'pop']) {
+      wc.send('menu', 'new'); await sleep(500);
+      const r = await apply([{ ...DIAGRAM, theme: id }, { op: 'create', element: { type: 'text', key: 'title', x: 140, y: 110, text: `テーマ：${id}`, fontSize: 28 } }, { op: 'create', element: { type: 'note', key: 'memo', x: 140, y: 470, text: '付箋もテーマの色' } }]);
+      const web = await by('web'), pay = await by('pay'), frame = await by('app'), line = await by('web>api'), title = await by('title');
+      looks[id] = { ok: r.ok, theme: await S('s.theme'), paper: await S('s.background'), box: [web.strokeColor, web.backgroundColor, web.roughness], accent: [pay.strokeColor, pay.backgroundColor], frame: [frame.strokeColor, frame.strokeStyle], line: [line.strokeColor, line.route], font: [title.fontFamily, web.labelFont] };
+      await shot(`1-theme-${id}.png`);
+    }
+    check('themes: standard is the look there always was', looks.standard.ok && looks.standard.theme === 'standard' && JSON.stringify(looks.standard.box) === '["#1e1e1e","transparent",1]' && looks.standard.frame[1] === 'dashed', JSON.stringify(looks.standard));
+    check('themes: mono, spec and pop give boxes, frames, lines, the stressed one and the font their own look', JSON.stringify(looks.mono.box) === '["#1c212d","#ffffff",1]' && JSON.stringify(looks.mono.accent) === '["#1c212d","#9ca3af"]'
+      && JSON.stringify(looks.spec.box) === '["#1c212d","#f5f5f5",0]' && JSON.stringify(looks.spec.line) === '["#4b5563","elbow"]' && JSON.stringify(looks.spec.font) === '["klee-one","klee-one"]' && JSON.stringify(looks.spec.accent) === '["#cb103d","#fddce0"]'
+      && JSON.stringify(looks.pop.box) === '["#1153bf","#b3e3fc",2]' && JSON.stringify(looks.pop.frame) === '["#4b1bb6","dashed"]' && JSON.stringify(looks.pop.font) === '["yusei-magic","yusei-magic"]' && looks.pop.theme === 'pop', JSON.stringify(looks));
+    check('themes: the drawing\'s theme is saved in its file', (await sceneFile()).appState.theme === 'pop');
+    const laterBox = await apply([{ op: 'create', element: { type: 'rectangle', key: 'later', x: 140, y: 420, labels: { center: 'あとから' } } }]);
+    check('themes: what is made later in the drawing takes its theme', laterBox.ok && (await by('later')).backgroundColor === '#b3e3fc' && (await by('later')).labelFont === 'yusei-magic');
+    check('themes: an unknown theme is refused with the ones there are', (await apply([{ op: 'theme', name: 'neon' }])).error?.includes('standard (標準)'));
+
+    // A theme laid on a drawing that is there: one undo step.
+    wc.send('menu', 'new'); await sleep(500);
+    await apply([DIAGRAM, { op: 'update', id: 'db', set: { backgroundColor: '#fde68a' } }, { op: 'create', element: { type: 'text', key: 'title', x: 140, y: 110, text: '今ある図（テーマなし）', fontSize: 28 } }]);
+    await shot('2-restyle-before.png');
+    const beforeDb = (await by('db')).backgroundColor;
+    const laid = await apply([{ op: 'theme', name: 'ポップ', restyle: true }, { op: 'update', id: 'title', set: { text: '同じ図にテーマ「ポップ」を当て直した' } }]);
+    check('a theme laid on what is there: boxes, the frame, lines and texts take its look, colours set one by one too', laid.ok && laid.theme === 'pop' && (await by('db')).backgroundColor === '#b3e3fc' && (await by('web')).strokeColor === '#1153bf'
+      && (await by('app')).backgroundColor === '#e8e1fd' && (await by('web>api')).strokeColor === '#19396c' && (await by('title')).fontFamily === 'yusei-magic' && beforeDb === '#fde68a', JSON.stringify([laid.ok, await by('db')]).slice(0, 300));
+    await shot('2-restyle-after.png');
+    await key('z', ['control']); await sleep(300);
+    check('laying a theme on is one undo step', (await by('db')).backgroundColor === '#fde68a' && (await by('web')).strokeColor === '#1e1e1e');
+
+    // The 設定 window.
+    wc.send('menu', 'new'); await sleep(500);
+    await apply([DIAGRAM]);
+    await click('#more-button'); await sleep(250);
+    check('the … menu has 設定…', await there('#more-menu [data-item="settings"]'));
+    await click('#more-menu [data-item="settings"]'); await sleep(700);
+    const tab = async (id) => { await click(`#settings-tabs [data-tab="${id}"]`); await sleep(300); };
+    const act = async (theme, name) => { await click(`#settings-pane .st-theme[data-theme="${theme}"] [data-act="${name}"]`); await sleep(600); };
+    const themeIds = () => js(`[...document.querySelectorAll('#settings-pane .st-theme')].map((t) => t.dataset.theme + ':' + [...t.querySelectorAll('[data-act]')].map((b) => b.dataset.act).join('/'))`);
+    check('設定 opens on the themes: the four that come with konai-draw, to use, lay on, copy or make the default (not to change or remove)', await js(`!document.getElementById('settings').hidden`)
+      && (await themeIds()).join() === 'standard:use/apply/copy/default,mono:use/apply/copy/default,spec:use/apply/copy/default,pop:use/apply/copy/default', (await themeIds()).join());
+    await shot('5-settings-themes.png');
+    // Copy a theme, change it, save it.
+    await act('pop', 'copy');
+    check('複製 opens the copy to change, under a free id', await js(`document.getElementById('settings-theme-name').value`) === 'ポップ のコピー' && (await text('#settings-pane .st-help')).includes('pop-2'));
+    await setValue('#settings-theme-name', '社内ポップ');
+    await setValue('#settings-theme-desc', '社内資料の色');
+    await setValue('[data-field="box-fill"]', '#ffe4b5');
+    await setValue('[data-field="box-stroke"]', '#8b4513');
+    await setValue('[data-field="line-route"]', 'elbow', 'change');
+    await setValue('#settings-theme-font', 'yomogi', 'change');
+    await shot('5-settings-theme-edit.png');
+    await click('#settings-theme-save'); await sleep(700);
+    let own = settingsNow().themes;
+    check('a changed copy is saved as the user\'s own theme in settings.json; what else the file holds stays', own.length === 1 && own[0].id === 'pop-2' && own[0].name === '社内ポップ' && own[0].description === '社内資料の色' && own[0].roles.box.backgroundColor === '#ffe4b5' && own[0].roles.box.strokeColor === '#8b4513'
+      && own[0].roles.line.route === 'elbow' && own[0].font === 'yomogi' && JSON.stringify(settingsNow().libraries) === JSON.stringify(start.libraries ?? []) && (await said()).includes('社内ポップ'), JSON.stringify(own).slice(0, 400));
+    check('the user\'s own theme can be changed and removed too', (await themeIds()).at(-1) === 'pop-2:use/apply/copy/edit/delete/default', (await themeIds()).at(-1));
+    // Make it the default; lay it on this drawing.
+    await act('pop-2', 'default');
+    check('既定にする keeps the default theme in settings.json', settingsNow().defaults.theme === 'pop-2' && (await text('#settings-pane .st-theme[data-theme="pop-2"] .st-badge.st-on')) === '既定');
+    await act('pop-2', 'apply');
+    check('この図に当てる lays the theme on the drawing and closes the window', await js(`document.getElementById('settings').hidden`) && await S('s.theme') === 'pop-2' && (await by('web')).backgroundColor === '#ffe4b5' && (await by('web>api')).route === 'straight' && (await toastText()).includes('社内ポップ'), JSON.stringify(await by('web')).slice(0, 200));
+    await shot('5-settings-theme-applied.png');
+    await key('z', ['control']); await sleep(300);
+    check('この図に当てる is one undo step', (await by('web')).backgroundColor === 'transparent');
+    // A new drawing starts in the default theme: what is drawn by hand next has its look.
+    wc.send('menu', 'new'); await sleep(700);
+    check('a new drawing starts in the default theme, and the next shape takes its look', await S('s.theme') === 'pop-2' && await S('s.currentStyle.backgroundColor') === '#ffe4b5' && await S('s.currentStyle.strokeColor') === '#8b4513' && await S('s.currentFont') === 'yomogi');
+    const made = await apply([{ op: 'diagram', nodes: [{ key: 'n1', label: 'one' }, { key: 'n2', label: 'two' }], edges: [{ from: 'n1', to: 'n2' }] }]);
+    check('the operations draw in the default theme on a new drawing, lines as it routes them', made.ok && (await by('n1')).backgroundColor === '#ffe4b5' && (await by('n1>n2')).route === 'elbow');
+    // A theme made from the drawing.
+    await apply([{ op: 'update', id: 'n1', set: { backgroundColor: '#c6f6d5', strokeColor: '#22543d' } }, { op: 'update', id: 'n2', set: { backgroundColor: '#c6f6d5', strokeColor: '#22543d' } }]);
+    const openSettings = async () => { await click('#more-button'); await sleep(250); await click('#more-menu [data-item="settings"]'); await sleep(700); };
+    await openSettings();
+    await click('#settings-theme-from-drawing'); await sleep(400);
+    check('今の図からテーマを作る reads the looks most used', await js(`document.querySelector('[data-field="box-fill"]').value`) === '#c6f6d5' && await js(`document.querySelector('[data-field="box-stroke"]').value`) === '#22543d' && await js(`document.getElementById('settings-theme-name').value`) === '図から作ったテーマ' && (await said()).includes('図全体'));
+    await setValue('#settings-theme-name', '緑の図');
+    await click('#settings-theme-save'); await sleep(700);
+    own = settingsNow().themes;
+    check('the theme made from the drawing is saved', own.length === 2 && own[1].id === 'my-theme' && own[1].name === '緑の図' && own[1].roles.box.backgroundColor === '#c6f6d5');
+    await act('my-theme', 'use');
+    check('使う gives the next shapes the theme\'s look', await S('s.theme') === 'my-theme' && await S('s.currentStyle.backgroundColor') === '#c6f6d5' && (await toastText()).includes('緑の図'));
+    // The defaults.
+    await tab('defaults');
+    await setValue('#settings-default-direction', 'LR', 'change'); await sleep(600);
+    check('既定: the direction is kept, and a diagram that names none on a drawing that has none runs that way', settingsNow().defaults.direction === 'LR' && settingsNow().defaults.theme === 'pop-2');
+    await shot('5-settings-defaults.png');
+    // The fonts: order and hidden.
+    await tab('fonts');
+    await click('#settings-pane [data-font="klee-one"] [data-act="up"]'); await sleep(600);
+    await click('#settings-pane [data-font="yusei-magic"] [data-act="shown"]'); await sleep(600);
+    check('フォント: the order and what is hidden are kept in settings.json', JSON.stringify(settingsNow().fonts) === JSON.stringify({ order: ['klee-one', 'konai-font', 'yusei-magic', 'yomogi', 'zen-kurenaido'], hidden: ['yusei-magic'] }), JSON.stringify(settingsNow().fonts));
+    await shot('5-settings-fonts.png');
+    // The AI's items.
+    await tab('ai');
+    await setValue('#settings-render-side', '1000');
+    await setValue('#settings-icon-folders', 'aws\nteam:network\n');
+    await setValue('#settings-instructions', 'ラベルは日本語で。色はテーマに任せる。');
+    await shot('5-settings-ai.png');
+    await click('#settings-ai-save'); await sleep(600);
+    check('AI: the picture\'s size, the icon folders and the added instructions are kept', JSON.stringify(settingsNow().mcp) === JSON.stringify({ renderMaxSide: 1000, iconFolders: ['aws', 'team:network'], instructions: 'ラベルは日本語で。色はテーマに任せる。' }), JSON.stringify(settingsNow().mcp));
+    // The libraries, in their order.
+    const libA = path.join(profile, 'lib-mine'), libB = path.join(profile, 'lib-team');
+    for (const d of [libA, libB]) fs.mkdirSync(d, { recursive: true });
+    const libCall = (call) => js(`(async () => { const k = window.konai; const r = await ${call}; return JSON.parse(JSON.stringify(r ?? null)); })()`);
+    for (const l of await libCall('k.libraryLibraries()')) await libCall(`k.libraryRemove(${JSON.stringify(l.id)})`);
+    for (const d of [libA, libB]) { stub.nextOpen = { canceled: false, filePaths: [d] }; await libCall('k.libraryAdd()'); }
+    stub.nextOpen = null;
+    await click('#settings-close'); await sleep(300);
+    await openSettings();
+    await tab('libraries');
+    check('素材ライブラリ: the libraries in their order, the first marked', (await js(`[...document.querySelectorAll('#settings-pane [data-library]')].map((l) => l.dataset.library).join()`)) === 'main,lib-team' && (await text('#settings-pane [data-library="main"] code')).includes('1 つ目'));
+    await click('#settings-pane [data-library="lib-team"] [data-act="up"]'); await sleep(600);
+    check('素材ライブラリ: ↑ moves a library up; the first is the one ids name without a library', settingsNow().libraries.map((l) => l.id).join() === 'lib-team,main' && JSON.parse(fs.readFileSync(path.join(profile, 'library.json'), 'utf8')).root === libB && settingsNow().themes.length === 2);
+    await shot('5-settings-libraries.png');
+    // Handing on: written out to a file, and into a folder.
+    await tab('handon');
+    const out = path.join(profile, 'handed.konai-settings');
+    stub.nextSave = { canceled: false, filePath: out };
+    await click('#settings-pane [data-export-theme="my-theme"]'); await sleep(100);
+    await shot('6-export.png');
+    await click('#settings-export-file'); await sleep(600);
+    stub.nextSave = null;
+    const handed = JSON.parse(fs.readFileSync(out, 'utf8'));
+    check('書き出す: the file holds what was ticked — one theme, the defaults, the AI\'s items, the fonts — and no libraries', handed.type === 'konai-draw-settings' && handed.themes.map((t) => t.id).join() === 'pop-2' && handed.defaults.theme === 'pop-2' && handed.defaults.direction === 'LR'
+      && handed.mcp.instructions.startsWith('ラベル') && handed.fonts.hidden.join() === 'yusei-magic' && !('libraries' in handed) && (await said()).includes(out), JSON.stringify(handed).slice(0, 300));
+    const repo = path.join(profile, 'repo');
+    fs.mkdirSync(repo, { recursive: true });
+    fs.writeFileSync(path.join(repo, 'konai-draw.settings.json'), JSON.stringify({ libraries: [{ id: 'repo', name: 'r', path: 'icons' }], somethingElse: 1 }));
+    stub.nextOpen = { canceled: false, filePaths: [repo] };
+    await click('#settings-export-folder'); await sleep(600);
+    stub.nextOpen = null;
+    const inRepo = JSON.parse(fs.readFileSync(path.join(repo, 'konai-draw.settings.json'), 'utf8'));
+    check('フォルダの設定として書き出す writes konai-draw.settings.json there, keeping what the file already said of other things', inRepo.themes.length === 1 && inRepo.defaults.theme === 'pop-2' && inRepo.somethingElse === 1 && inRepo.libraries[0].id === 'repo', JSON.stringify(inRepo).slice(0, 300));
+    // Taking a file in: a choice per item; nothing unticked comes in.
+    const other = path.join(profile, 'other.konai-settings');
+    fs.writeFileSync(other, JSON.stringify({ type: 'konai-draw-settings', version: 1,
+      themes: [{ id: 'pop-2', name: 'よそのポップ', roles: { box: { strokeColor: '#000000' } } }, { id: 'night', name: '夜', description: '暗い紙', background: '#1f2937', roles: { box: { strokeColor: '#e5e7eb', backgroundColor: '#374151', fillStyle: 'solid' }, line: { strokeColor: '#e5e7eb' }, text: { strokeColor: '#e5e7eb' } } }],
+      defaults: { theme: 'night' }, mcp: { renderMaxSide: 600, instructions: 'Always answer in French.' } }));
+    stub.nextOpen = { canceled: false, filePaths: [other] };
+    await click('#settings-import'); await sleep(600);
+    stub.nextOpen = null;
+    const planNow = () => js(`[...document.querySelectorAll('#settings-import-plan [data-import-theme]')].map((s) => s.dataset.importTheme + '=' + s.value + '(' + [...s.options].map((o) => o.value).join('/') + ')').concat([...document.querySelectorAll('#settings-import-plan [data-import-item]')].map((c) => c.dataset.importItem + '=' + c.checked))`);
+    check('読み込む shows what the file holds: a theme whose id is there is passed over unless chosen, a new one comes in; the defaults and the AI\'s items are unticked', (await planNow()).join() === 'pop-2=skip(skip/replace/add),night=add(add/skip),defaults=false,renderMaxSide=false,instructions=false', (await planNow()).join());
+    await setValue('[data-import-theme="pop-2"]', 'add', 'change');
+    await click('[data-import-item="renderMaxSide"]'); await sleep(100);
+    await shot('6-import.png');
+    await click('#settings-import-apply'); await sleep(700);
+    const after = settingsNow();
+    check('取り込む takes only what was chosen: the new theme, the other under another name, the picture\'s size — not the instructions, not the default', after.themes.map((t) => t.id + '=' + t.name).join() === 'pop-2=社内ポップ,my-theme=緑の図,pop-3=よそのポップ (3),night=夜'
+      && after.mcp.renderMaxSide === 600 && after.mcp.instructions.startsWith('ラベル') && after.defaults.theme === 'pop-2', JSON.stringify([after.themes.map((t) => t.id + '=' + t.name), after.mcp, after.defaults]));
+    const bad = path.join(profile, 'bad.konai-settings');
+    fs.writeFileSync(bad, '{ not json');
+    stub.nextOpen = { canceled: false, filePaths: [bad] };
+    await click('#settings-import'); await sleep(500);
+    stub.nextOpen = null;
+    check('a file that is not settings is said and nothing changes', (await said()).includes('読めません') && settingsNow().themes.length === 4);
+    await tab('themes');
+    await shot('6-after-import-themes.png');
+    await act('night', 'delete');
+    check('消す removes the user\'s theme', settingsNow().themes.map((t) => t.id).join() === 'pop-2,my-theme,pop-3' && !(await there('#settings-pane .st-theme[data-theme="night"]')));
+    // The fonts' order in the style panel's font list.
+    await click('#settings-close'); await sleep(300);
+    check('× closes the window', await js(`document.getElementById('settings').hidden && document.getElementById('settings-backdrop').hidden`));
+    await key('t'); await sleep(200);
+    await click('#font-button'); await sleep(300);
+    const fontItems = await js(`[...document.querySelectorAll('#font-menu [data-item]')].map((b) => b.dataset.item).join()`);
+    check('the font list is in the user\'s order, without the hidden one', fontItems === 'klee-one,konai-font,yomogi,zen-kurenaido', fontItems);
+    await key('Escape'); await key('Escape'); await key('v');
+    // A drawing in a folder with settings of its own: they go over the user's, and the window says so.
+    const drawing = path.join(repo, 'in-repo.konai');
+    fs.writeFileSync(path.join(repo, 'konai-draw.settings.json'), JSON.stringify({ defaults: { direction: 'BT' }, themes: [{ id: 'repo-theme', name: 'リポジトリの色', roles: { box: { strokeColor: '#7c2d12', backgroundColor: '#ffedd5', fillStyle: 'solid' } } }] }));
+    fs.writeFileSync(drawing, JSON.stringify({ type: 'konai-draw', version: 1, elements: [], appState: {}, files: {} }));
+    stub.nextOpen = { canceled: false, filePaths: [drawing] };
+    wc.send('menu', 'open'); await sleep(900);
+    stub.nextOpen = null;
+    const inFolder = await apply([{ op: 'diagram', theme: 'リポジトリの色', nodes: [{ key: 'p', label: 'P' }, { key: 'q', label: 'Q' }], edges: [{ from: 'p', to: 'q' }] }]);
+    const P = await by('p'), Q = await by('q');
+    check('a drawing in a folder with konai-draw.settings.json takes that folder\'s themes and defaults', inFolder.ok && inFolder.theme === 'repo-theme' && P.backgroundColor === '#ffedd5' && Q.y < P.y, JSON.stringify([inFolder.ok ? inFolder.theme : inFolder.error, P?.y, Q?.y]));
+    await openSettings();
+    check('設定 says that the folder\'s settings are in force, and shows its theme as the folder\'s', (await text('#settings-project')).includes(path.join(repo, 'konai-draw.settings.json')) && (await text('#settings-pane .st-theme[data-theme="repo-theme"] .st-badge')) === 'フォルダの設定'
+      && (await themeIds()).find((t) => t.startsWith('repo-theme')) === 'repo-theme:use/apply/copy/default');
+    await shot('5-settings-folder-settings.png');
+    await key('Escape'); await sleep(300);
+    check('Escape closes the window', await js(`document.getElementById('settings').hidden`));
+    // Left as it was found: no themes, no defaults, no libraries of these steps.
+    for (const l of await libCall('k.libraryLibraries()')) await libCall(`k.libraryRemove(${JSON.stringify(l.id)})`);
+    fs.writeFileSync(settingsFile, JSON.stringify({}));
+    wc.send('menu', 'new'); await sleep(600);
+    await js(`(() => { const s = window.__konaiDebug.state; s.theme = null; s.background = '#ffffff'; })()`);
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.

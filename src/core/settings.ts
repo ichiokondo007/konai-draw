@@ -9,7 +9,8 @@
 //     "libraries": [ { "id", "name", "path" } ],
 //     "fonts": { "order": [ids], "hidden": [ids] },
 //     "mcp": { "renderMaxSide": 1600, "iconFolders": ["aws", "team:network"], "instructions": "…" } }
-import { isFontId } from './fonts.ts';
+import { DEFAULT_FONT, FONTS, isFontId } from './fonts.ts';
+import type { FontInfo } from './fonts.ts';
 import { MAX_THEMES, isThemeId, readTheme } from './theme.ts';
 import type { Theme } from './theme.ts';
 import type { FlowDirection } from './types.ts';
@@ -91,6 +92,13 @@ export function parseSettingsText(text: string): { ok: true; raw: Record<string,
   if (!isObject(data)) return { ok: false, error: 'the top level is not an object' };
   if (data.type !== undefined && data.type !== SETTINGS_TYPE) return { ok: false, error: 'not a konai-draw settings file' };
   return { ok: true, raw: data };
+}
+
+/** The bundled fonts as the settings order and hide them: the user's order first, the rest as they come, the hidden ones left out (the usual font stays when all are hidden). */
+export function listedFonts(settings: Pick<Settings, 'fonts'>): FontInfo[] {
+  const first = settings.fonts.order.map((id) => FONTS.find((f) => f.id === id)).filter((f) => f !== undefined);
+  const shown = [...first, ...FONTS.filter((f) => !first.includes(f))].filter((f) => !settings.fonts.hidden.includes(f.id));
+  return shown.length ? shown : FONTS.filter((f) => f.id === DEFAULT_FONT);
 }
 
 /**

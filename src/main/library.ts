@@ -186,7 +186,9 @@ export function registerLibraryIpc(deps: Deps): void {
         if (list.length) return null;
         await saveLibraries([{ id: 'main', name: path.basename(picked) || 'main', path: picked }]);
       } else {
-        await saveLibraries(list.map((l) => (l.id === entry.id ? { ...l, path: picked } : l)));
+        // A library still called by its folder's name is called by the new folder's.
+        const named = (l: LibraryEntry) => (l.name === path.basename(l.path) ? path.basename(picked) || l.name : l.name);
+        await saveLibraries(list.map((l) => (l.id === entry.id ? { ...l, name: named(l), path: picked } : l)));
       }
     } catch {
       return null;

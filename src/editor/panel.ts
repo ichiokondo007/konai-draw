@@ -1,6 +1,7 @@
 // The style panel: showing what is picked, applying colours, lines and fonts, and building the swatches.
 import { DEFAULT_STYLE, canDropStroke, measureText, STYLE_SECTIONS, styleFor } from '../core/elements.ts';
 import { DEFAULT_FONT, FONTS, fontStack } from '../core/fonts.ts';
+import { listedFonts } from '../core/settings.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import { createContextMenu } from '../contextMenu.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
@@ -183,7 +184,8 @@ export function installPanel(editor: Editor): void {
   };
   fontButton.addEventListener('click', () => {
     const now = shownFont();
-    const items = FONTS.map((f) => ({
+    // The fonts in the user's order, the hidden ones left out (see the 設定 window).
+    const items = listedFonts(state.settingsLayer).map((f) => ({
       id: f.id, label: `${f.id === now ? '✓ ' : ''}${f.label}`, keys: '', enabled: true, run: () => applyFont(f.id), icon: fontSample(f.id, FONT_SAMPLE),
     }));
     // Below the button; the menu keeps itself on screen.

@@ -1,14 +1,8 @@
 // The part of the MCP server's instructions that comes from the settings: the themes there are and how to name
 // one, the defaults, the fonts, and the words the user added. Pure.
-import { FONTS } from '../core/fonts.ts';
+import { listedFonts } from '../core/settings.ts';
 import type { Settings } from '../core/settings.ts';
 import { allThemes } from '../core/theme.ts';
-
-/** The bundled fonts as the settings order and hide them: the user's order first, the rest as they come, the hidden ones left out. */
-export function listedFonts(settings: Settings): typeof FONTS {
-  const first = settings.fonts.order.map((id) => FONTS.find((f) => f.id === id)).filter((f) => f !== undefined);
-  return [...first, ...FONTS.filter((f) => !first.includes(f))].filter((f) => !settings.fonts.hidden.includes(f.id));
-}
 
 export function settingsGuide(settings: Settings): string {
   const themes = allThemes(settings.themes);

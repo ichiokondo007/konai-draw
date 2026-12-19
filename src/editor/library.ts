@@ -741,4 +741,5 @@ export function installLibrary(editor: Editor): void {
   window.addEventListener('resize', layout);
 
   editor.showLibrary = showLibrary;
+  editor.reloadLibrary = () => { if (state.libraryOpen) { thumbs.clear(); void load(true); } };
 }

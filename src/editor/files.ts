@@ -58,6 +58,10 @@ export function installFiles(editor: Editor): void {
     if (editor.editing) editor.finishEditing();
     if (!(await okToReplace())) return;
     loadScene({ elements: [], appState: { ...DEFAULT_APP_STATE } }, null);
+    // A new drawing lies in no folder (no folder's settings), and starts in the settings' default theme.
+    await editor.loadSettings().catch(() => undefined);
+    const usual = state.settingsLayer.defaults.theme;
+    if (usual) editor.useTheme(usual, true);
   }
 
   async function openFile() {
@@ -72,6 +76,8 @@ export function installFiles(editor: Editor): void {
       return;
     }
     loadScene(result, file.path);
+    // The folder it lies in may have settings of its own.
+    await editor.loadSettings().catch(() => undefined);
   }
 
   async function saveFile(saveAs: boolean) {
@@ -79,9 +85,11 @@ export function installFiles(editor: Editor): void {
     if (editor.editing) editor.finishEditing();
     const path = await api.saveFile(editor.sceneText(), saveAs ? null : state.filePath);
     if (!path) return;
+    const moved = path !== state.filePath;
     state.filePath = path;
     state.dirty = false;
     editor.updateTitle();
+    if (moved) await editor.loadSettings().catch(() => undefined);
   }
 
   /** The box round the elements as drawn, their labels and arrowheads too (see core/navigation.ts). */

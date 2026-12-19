@@ -45,6 +45,11 @@ const api: KonaiApi = {
   libraryRead: (path, library) => ipcRenderer.invoke('library-read', path, library ?? null),
   librarySaveMeta: (folder, name, meta, library) => ipcRenderer.invoke('library-save-meta', folder, name, meta, library ?? null),
   libraryChangeMeta: (items, change) => ipcRenderer.invoke('library-change-meta', items, change),
+  settingsLoad: (drawing) => ipcRenderer.invoke('settings-load', drawing ?? null),
+  settingsSave: (settings) => ipcRenderer.invoke('settings-save', settings),
+  settingsExport: (content) => ipcRenderer.invoke('settings-export', content),
+  settingsExportFolder: (content) => ipcRenderer.invoke('settings-export-folder', content),
+  settingsImport: () => ipcRenderer.invoke('settings-import'),
 };
 
 contextBridge.exposeInMainWorld('konai', api);

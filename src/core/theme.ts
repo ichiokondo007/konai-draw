@@ -199,3 +199,68 @@ export function restyled(elements: readonly DrawElement[], theme: Theme): DrawEl
     return changed ? { ...el, ...patch } as DrawElement : el;
   });
 }
+
+/** An id that is free: `id` itself, else `id-2`, `id-3`… (a number already at its end is counted on from). */
+export function freeThemeId(id: string, taken: readonly string[]): string {
+  if (!taken.includes(id)) return id;
+  const base = id.replace(/-\d+$/, '').slice(0, 56);
+  for (let n = 2; ; n++) if (!taken.includes(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+/** A copy of a theme to change: the user's own, under a free id, its name saying it is a copy. */
+export function copyTheme(theme: Theme, all: readonly Theme[]): Theme {
+  return { ...theme, id: freeThemeId(theme.id, all.map((t) => t.id)), name: `${theme.name} のコピー`.slice(0, MAX_NAME), roles: structuredClone(theme.roles) };
+}
+
+/** The value most of `values` have (the first of equals); undefined for none. */
+function most<T>(values: readonly T[]): T | undefined {
+  const count = new Map<T, number>();
+  for (const v of values) count.set(v, (count.get(v) ?? 0) + 1);
+  let best: T | undefined, n = 0;
+  for (const [v, c] of count) if (c > n) { best = v; n = c; }
+  return best;
+}
+
+/**
+ * A theme made from what is drawn: for each role the look most of its elements have (colours, fill, line), the
+ * font most texts are in, the roughness most elements have, and the paper colour given. A role with nothing
+ * drawn is left out.
+ */
+export function themeFromDrawing(elements: readonly DrawElement[], id: string, name: string, background: string): Theme {
+  const roles: Theme['roles'] = {};
+  for (const role of THEME_ROLES) {
+    if (role === 'accent') continue;
+    const of = elements.filter((el) => roleOf(el, elements) === role);
+    if (!of.length) continue;
+    const look: RoleStyle = {};
+    const stroke = most(of.map((el) => el.strokeColor));
+    if (stroke) look.strokeColor = stroke;
+    if (role === 'box' || role === 'frame' || role === 'note') {
+      const back = most(of.map((el) => el.backgroundColor));
+      if (back) look.backgroundColor = back;
+    }
+    if (role === 'box' || role === 'frame') {
+      const fill = most(of.map((el) => el.fillStyle));
+      if (fill) look.fillStyle = fill;
+    }
+    if (role !== 'text' && role !== 'note') {
+      const width = most(of.map((el) => el.strokeWidth)), line = most(of.map((el) => el.strokeStyle));
+      if (width) look.strokeWidth = width;
+      if (line) look.strokeStyle = line;
+    }
+    if (role === 'line') {
+      const route = most(of.filter(isLinear).map((el) => el.route ?? 'straight'));
+      if (route && route !== 'straight') look.route = route;
+    }
+    roles[role] = look;
+  }
+  const fonts = elements.flatMap((el) => (el.type === 'text' || el.type === 'note' ? [el.fontFamily] : 'labelFont' in el && typeof el.labelFont === 'string' ? [el.labelFont] : []));
+  const font = most(fonts), roughness = most(elements.map((el) => el.roughness));
+  return {
+    id, name,
+    ...(background && background !== 'transparent' ? { background } : {}),
+    ...(font && isFontId(font) ? { font } : {}),
+    ...(roughness === 0 || roughness === 1 || roughness === 2 ? { roughness } : {}),
+    roles,
+  };
+}
