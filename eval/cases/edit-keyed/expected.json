@@ -53,6 +53,7 @@
   "total": 3
  },
  "crossings": 3,
+ "rails": 0,
  "looseLines": 0,
  "elements": {
   "total": 19,

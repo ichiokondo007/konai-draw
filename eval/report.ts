@@ -20,7 +20,16 @@ if (baseName && !base) throw new Error(`no numbers for the base run ${baseName}`
 const goldenName = option('golden') ?? 'golden';
 const cases = loadCases();
 
-const share = (f: Found): string => (f.total ? `${f.found}/${f.total}` : '—');
+const share = (f: Found | undefined): string => (f?.total ? `${f.found}/${f.total}` : '—');
+const kaseOf = (id: string) => cases.find((k) => k.id === id);
+/** The cases both runs have: what a count of passes is compared over when the set has grown. */
+const shared = base ? new Set(base.cases.map((c) => c.id)) : null;
+const passedOf = (r: Results, pick: (c: CaseResult) => boolean): string => {
+  const all = `${r.cases.filter(pick).length}/${r.cases.length}`;
+  return shared && r.cases.some((c) => !shared.has(c.id)) ? `${all}（前からの ${shared.size} 題材では ${r.cases.filter((c) => shared.has(c.id) && pick(c)).length}/${shared.size}）` : all;
+};
+/** Passed by the rule before 2026-12-19; an older run's own pass is that rule. */
+const before = (c: CaseResult): boolean => c.runs.filter((r) => r.metrics.passBefore ?? r.metrics.pass).length * 2 > c.runs.length;
 /** A number over a case's repeats: the median, with the range when they differ. */
 const shown = (values: number[]): string => { if (!values.length) return '—'; const s = spread(values); return s.min === s.max ? String(s.median) : `${s.median} (${s.min}–${s.max})`; };
 /** Whether a number changed against the base beyond what the repeats themselves vary: ↓ fewer, ↑ more. */
@@ -39,6 +48,9 @@ const missingOf = (c: CaseResult): string => {
     for (const x of m.links.missing) all.add(`線 ${x}`);
     for (const x of m.texts.missing) all.add(`文字 ${x}`);
     for (const x of m.images.missing) all.add(`アイコン ${x}`);
+    for (const x of m.pinLinks?.missing ?? []) all.add(`ピンの線 ${x}`);
+    if (kaseOf(c.id)?.expect.tied && m.looseLines) all.add(`浮いた線 ${m.looseLines}`);
+    if ((kaseOf(c.id)?.expect.minRails ?? 0) > (m.rails ?? 0)) all.add('共通の線がない');
     if (m.edit) {
       for (const x of m.edit.boxIdsKept.missing) all.add(`作り直し ${x}`);
       if (m.edit.targetChanged === false) all.add('直す相手が違う・直っていない');
@@ -58,15 +70,17 @@ const lines: string[] = [
   '',
   '| | 今回 |' + (base ? ' 前回 |' : ''),
   '|---|---|' + (base ? '---|' : ''),
-  `| **合格の数** | ${head(run)} |` + (base ? ` ${head(base)} |` : ''),
+  `| **合格の数** | ${passedOf(run, (c) => c.pass)} |` + (base ? ` ${head(base)} |` : ''),
+  `| 合格の数（前の基準：注意は重なり・ラベル・線が図形を横切る、の 3 種類だけ。ピン・浮いた線は見ない） | ${passedOf(run, before)} |` + (base ? ` ${base.cases.filter(before).length}/${base.cases.length} |` : ''),
   `| **注意の数**（1 図あたり・中央値）／線の交差 | ${s.warnings} ／ ${s.crossings} |` + (b ? ` ${b.warnings} ／ ${b.crossings} |` : ''),
+  `| 手がかり（hints）の数／浮いた線の数（全図の合計） | ${s.hints ?? '—'} ／ ${s.looseLines ?? '—'} |` + (b ? ` ${b.hints ?? '—'} ／ ${b.looseLines ?? base?.cases.reduce((a, c) => a + c.runs.reduce((t, r) => t + r.metrics.looseLines, 0), 0) ?? '—'} |` : ''),
   `| **手数**：apply_ops の回数（中央値）／断られた回数（合計） | ${s.applyOps ?? '—'} ／ ${s.refused ?? '—'} |` + (b ? ` ${b.applyOps ?? '—'} ／ ${b.refused ?? '—'} |` : ''),
   `| 費用（USD）／時間（秒）／未完了 | ${s.costUsd ?? '—'} ／ ${s.seconds === null ? '—' : Math.round(s.seconds)} ／ ${s.unfinished}/${s.sessions} |` + (b ? ` ${b.costUsd ?? '—'} ／ ${b.seconds === null ? '—' : Math.round(b.seconds)} ／ ${b.unfinished}/${b.sessions} |` : ''),
   '',
-  '合格＝図があり、依頼した箱・線・文字がそろい、最後の図の注意が 0（修正の題材は、今ある箱を作り直さず、直す相手が合っていること）。↑↓ は、前回の繰り返しの幅を超えた変化だけ。',
+  '合格＝図があり、依頼した箱・線・文字（配線図はピンどうしの線も）がそろい、最後の図の注意（warnings）が 0（修正の題材は、今ある箱を作り直さず、直す相手が合っていること。配線図は浮いた線が無いこと）。手がかり（hints：線の交差・読みにくい色・偏りなど）は数えるだけ。↑↓ は、前回の繰り返しの幅を超えた変化だけ。',
   '',
-  '| # | 題材 | 合格 | 箱 | 線 | 形 | 枠 | 注意 | 交差 | apply_ops（断） | render | 往復 | 秒 | USD | 足りないもの |',
-  '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+  '| # | 題材 | 合格 | 前の基準 | 箱 | 線 | ピン | 形 | 枠 | 注意 | 手がかり | 交差 | 浮いた線 | apply_ops（断） | render | 往復 | 秒 | USD | 足りないもの |',
+  '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
 ];
 for (const kase of cases) {
   const c = run.cases.find((x) => x.id === kase.id), o = base?.cases.find((x) => x.id === kase.id);
@@ -74,9 +88,9 @@ for (const kase of cases) {
   const first = c.runs[0].metrics;
   const warn = numbers(c, (r) => r.metrics.warnings.total), cross = numbers(c, (r) => r.metrics.crossings), ops = numbers(c, (r) => r.steps?.applyOps);
   const passes = c.runs.filter((r) => r.metrics.pass).length;
-  lines.push(`| ${kase.order} | ${kase.id}（${kase.title}） | ${c.pass ? '○' : '×'}${c.runs.length > 1 ? ` ${passes}/${c.runs.length}` : ''}${o ? (c.pass && !o.pass ? ' ↑' : !c.pass && o.pass ? ' ↓' : '') : ''} | ${share(first.boxes)} | ${share(first.links)} | ${share(first.shapes)} | ${share(first.groups)} | ${shown(warn)}${moved(warn, numbers(o, (r) => r.metrics.warnings.total))} | ${shown(cross)}${moved(cross, numbers(o, (r) => r.metrics.crossings))} | ${shown(ops)}${moved(ops, numbers(o, (r) => r.steps?.applyOps))}（${shown(numbers(c, (r) => r.steps?.refused))}） | ${shown(numbers(c, (r) => r.steps?.render))} | ${shown(numbers(c, (r) => r.steps?.turns))} | ${shown(numbers(c, (r) => r.steps?.seconds).map(Math.round))} | ${shown(numbers(c, (r) => r.steps?.costUsd).map((v) => Math.round(v * 100) / 100))} | ${missingOf(c)} |`);
+  lines.push(`| ${kase.order} | ${kase.id}（${kase.title}） | ${c.pass ? '○' : '×'}${c.runs.length > 1 ? ` ${passes}/${c.runs.length}` : ''}${o ? (c.pass && !o.pass ? ' ↑' : !c.pass && o.pass ? ' ↓' : '') : ''} | ${before(c) ? '○' : '×'}${o ? (before(c) && !before(o) ? ' ↑' : !before(c) && before(o) ? ' ↓' : '') : ''} | ${share(first.boxes)} | ${share(first.links)} | ${share(first.pinLinks)} | ${share(first.shapes)} | ${share(first.groups)} | ${shown(warn)}${moved(warn, numbers(o, (r) => r.metrics.warnings.total))} | ${shown(numbers(c, (r) => r.metrics.hints?.total))} | ${shown(cross)}${moved(cross, numbers(o, (r) => r.metrics.crossings))} | ${shown(numbers(c, (r) => r.metrics.looseLines))}${moved(numbers(c, (r) => r.metrics.looseLines), numbers(o, (r) => r.metrics.looseLines))} | ${shown(ops)}${moved(ops, numbers(o, (r) => r.steps?.applyOps))}（${shown(numbers(c, (r) => r.steps?.refused))}） | ${shown(numbers(c, (r) => r.steps?.render))} | ${shown(numbers(c, (r) => r.steps?.turns))} | ${shown(numbers(c, (r) => r.steps?.seconds).map(Math.round))} | ${shown(numbers(c, (r) => r.steps?.costUsd).map((v) => Math.round(v * 100) / 100))} | ${missingOf(c)} |`);
 }
-lines.push('', '箱・線・形・枠は 1 回目の値（見つかった数／依頼した数）。注意・交差・手数は繰り返しの中央値（幅）。');
+lines.push('', '箱・線・ピン・形・枠は 1 回目の値（見つかった数／依頼した数）。注意・手がかり・交差・浮いた線・手数は繰り返しの中央値（幅）。「前の基準」は 2026-12-19 より前の合格条件で数えたもの（前の回と比べるため）。');
 writeFileSync(join(RESULTS_DIR, `${name}.md`), `${lines.join('\n')}\n`);
 
 // ---- the page of pictures ----

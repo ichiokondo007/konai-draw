@@ -65,34 +65,37 @@ export function installPorts(editor: Editor): void {
   input.addEventListener('blur', () => close(true));
 
   editor.portItems = (hit, at) => {
-      const sel = editor.selected();
-      const shape = hit && canHoldPorts(hit) && isBindable(hit) && sel.length === 1 && sel[0].id === hit.id ? hit : null;
-      if (!shape) return [];
-      const reach = REACH / state.view.zoom;
-      const item = (id: string, label: string, enabled: boolean, run: () => void): MenuItem => ({ id, label, keys: '', enabled, run });
-      const port = portAt(shape, at, reach);
-      if (port) {
-        return [
-          item('renamePort', '接続点の名前を変える…', true, () => startNaming(shape.id, port.id, false)),
-          item('removePort', '接続点を消す', true, () => {
-            editor.setElements(withoutPort(state.elements, shape.id, port.id));
-            editor.commit();
-            editor.requestDraw();
-          }),
-          'separator',
-        ];
-      }
-      const place = placeOnOutline(shape, at, reach);
-      if (!place) return [];
+    const reach = REACH / state.view.zoom;
+    const item = (id: string, label: string, enabled: boolean, run: () => void): MenuItem => ({ id, label, keys: '', enabled, run });
+    // A port under the pointer, of the shape clicked or (a wire's end lies on its port) of any shape there.
+    const holders = hit && canHoldPorts(hit) && isBindable(hit) ? [hit] : [...state.elements].reverse().filter((el) => canHoldPorts(el) && isBindable(el));
+    for (const el of holders) {
+      const port = isBindable(el) ? portAt(el, at, reach) : null;
+      if (!port) continue;
       return [
-        item('addPort', 'ここに接続点を足す', (shape.ports?.length ?? 0) < MAX_PORTS, () => {
-          const added = addedPort(state.elements, shape.id, place.side, place.at);
-          if (!added) return;
-          editor.setElements(added.elements);
+        item('renamePort', '接続点の名前を変える…', true, () => startNaming(el.id, port.id, false)),
+        item('removePort', '接続点を消す', true, () => {
+          editor.setElements(withoutPort(state.elements, el.id, port.id));
+          editor.commit();
           editor.requestDraw();
-          startNaming(shape.id, added.portId, true);
         }),
         'separator',
       ];
+    }
+    // A new port: where the outline of the lone selected shape was clicked.
+    const sel = editor.selected();
+    const shape = hit && canHoldPorts(hit) && isBindable(hit) && sel.length === 1 && sel[0].id === hit.id ? hit : null;
+    const place = shape ? placeOnOutline(shape, at, reach) : null;
+    if (!shape || !place) return [];
+    return [
+      item('addPort', 'ここに接続点を足す', (shape.ports?.length ?? 0) < MAX_PORTS, () => {
+        const added = addedPort(state.elements, shape.id, place.side, place.at);
+        if (!added) return;
+        editor.setElements(added.elements);
+        editor.requestDraw();
+        startNaming(shape.id, added.portId, true);
+      }),
+      'separator',
+    ];
   };
 }

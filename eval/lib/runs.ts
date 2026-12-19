@@ -36,6 +36,10 @@ export interface Summary {
   /** Per session: apply_ops calls (median), and all refusals together. */
   applyOps: number | null; refused: number | null;
   costUsd: number | null; seconds: number | null; sessions: number; unfinished: number;
+  /** Cases that pass by the rule before 2026-12-19 (the first three kinds of warnings; no pins, loose ends allowed): for comparing with older runs. Not in older results. */
+  passedBefore?: number;
+  /** All drawings together: hints, and lines with a loose end. Not in older results. */
+  hints?: number; looseLines?: number;
 }
 export interface Results { meta: RunMeta; summary: Summary; cases: CaseResult[] }
 
@@ -56,6 +60,8 @@ export function summarize(cases: readonly CaseResult[]): Summary {
     warnings: median(runs.map((r) => r.metrics.warnings.total)), crossings: median(runs.map((r) => r.metrics.crossings)),
     applyOps: steps.length ? median(steps.map((s) => s.applyOps)) : null, refused: steps.length ? steps.reduce((a, s) => a + s.refused, 0) : null,
     costUsd: sum(steps.map((s) => s.costUsd)), seconds: sum(steps.map((s) => s.seconds)), sessions: steps.length, unfinished: steps.filter((s) => !s.finished).length,
+    passedBefore: cases.filter((c) => c.runs.filter((r) => r.metrics.passBefore).length * 2 > c.runs.length).length,
+    hints: runs.reduce((a, r) => a + r.metrics.hints.total, 0), looseLines: runs.reduce((a, r) => a + r.metrics.looseLines, 0),
   };
 }
 

@@ -36,6 +36,8 @@ export interface Expect {
   pinLinks?: [string, string, string, string][];
   /** No line may have an end tied to nothing (but a line others are tied to: a rail). */
   tied?: boolean;
+  /** At least this many lines have other lines tied to them (shared rails). */
+  minRails?: number;
 }
 /** What an edit must leave and change. */
 export interface EditRule {
@@ -79,6 +81,8 @@ export interface Metrics {
   hints: { cross: number; contrast: number; shape: number; crowded: number; looseOnLine: number; total: number };
   /** Pairs of lines that cross (lines from or to one same box are not counted). */
   crossings: number;
+  /** Lines that other lines are tied to (shared rails, lifelines). */
+  rails: number;
   /** Lines and arrows with an end tied to nothing (a line others are tied to is a rail, and not counted). */
   looseLines: number;
   elements: { total: number; byType: Record<string, number> };
@@ -358,12 +362,12 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const looseLines = lines.filter((l) => (!l.startBinding || !l.endBinding) && !rails.has(l.id)).length;
   const asked = complete && all(boxes) && all(links) && all(texts) && all(images)
     && (!edit || (all(edit.boxIdsKept) && edit.targetChanged !== false && (!edit.othersUnchanged || all(edit.othersUnchanged))));
-  const pass = asked && all(pinLinks) && (expect.tied !== true || looseLines === 0) && warnings.total === 0;
+  const pass = asked && all(pinLinks) && (expect.tied !== true || looseLines === 0) && rails.size >= (expect.minRails ?? 0) && warnings.total === 0;
   // By the rule there was at first (pins drawn as boxes were so many overlaps then).
   const passBefore = asked && warnings.overlap + warnings.label + warnings.lineAcross + warnings.pins === 0;
   return {
     complete, boxes, links, texts, shapes, groups, images, pinLinks, warnings, hints,
-    crossings: crossingPairs(lines).length, looseLines,
+    crossings: crossingPairs(lines).length, rails: rails.size, looseLines,
     elements: { total: els.length, byType },
     size: bounds ? { width: Math.round(bounds.width), height: Math.round(bounds.height) } : null,
     keyShare: els.length ? Math.round(els.filter((el) => el.key !== undefined).length / els.length * 100) / 100 : 0,
