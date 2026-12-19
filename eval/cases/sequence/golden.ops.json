@@ -1,214 +1,58 @@
 [
  {
-  "op": "create",
-  "element": {
-   "type": "rectangle",
-   "x": 0,
-   "y": 0,
-   "width": 160,
-   "height": 60,
-   "labels": {
-    "center": "利用者"
+  "op": "sequence",
+  "actors": [
+   {
+    "key": "user",
+    "label": "利用者"
+   },
+   {
+    "key": "web",
+    "label": "Web"
+   },
+   {
+    "key": "api",
+    "label": "API"
+   },
+   {
+    "key": "db",
+    "label": "DB"
    }
-  },
-  "ref": "user"
- },
- {
-  "op": "create",
-  "element": {
-   "type": "rectangle",
-   "x": 300,
-   "y": 0,
-   "width": 160,
-   "height": 60,
-   "labels": {
-    "center": "Web"
+  ],
+  "messages": [
+   {
+    "from": "user",
+    "to": "web",
+    "label": "1. ログイン画面を開く"
+   },
+   {
+    "from": "web",
+    "to": "api",
+    "label": "2. 認証を依頼"
+   },
+   {
+    "from": "api",
+    "to": "db",
+    "label": "3. 利用者を検索"
+   },
+   {
+    "from": "db",
+    "to": "api",
+    "label": "4. 利用者の情報",
+    "kind": "reply"
+   },
+   {
+    "from": "api",
+    "to": "web",
+    "label": "5. トークン",
+    "kind": "reply"
+   },
+   {
+    "from": "web",
+    "to": "user",
+    "label": "6. ホーム画面を表示",
+    "kind": "reply"
    }
-  },
-  "ref": "web"
- },
- {
-  "op": "create",
-  "element": {
-   "type": "rectangle",
-   "x": 600,
-   "y": 0,
-   "width": 160,
-   "height": 60,
-   "labels": {
-    "center": "API"
-   }
-  },
-  "ref": "api"
- },
- {
-  "op": "create",
-  "element": {
-   "type": "rectangle",
-   "x": 900,
-   "y": 0,
-   "width": 160,
-   "height": 60,
-   "labels": {
-    "center": "DB"
-   }
-  },
-  "ref": "db"
- },
- {
-  "op": "create",
-  "element": {
-   "type": "line",
-   "points": [
-    [
-     80,
-     64
-    ],
-    [
-     80,
-     480
-    ]
-   ],
-   "style": {
-    "strokeStyle": "dashed",
-    "strokeColor": "gray"
-   }
-  },
-  "ref": "life-user"
- },
- {
-  "op": "reconnect",
-  "id": "life-user",
-  "from": "user",
-  "fromSide": "bottom"
- },
- {
-  "op": "create",
-  "element": {
-   "type": "line",
-   "points": [
-    [
-     380,
-     64
-    ],
-    [
-     380,
-     480
-    ]
-   ],
-   "style": {
-    "strokeStyle": "dashed",
-    "strokeColor": "gray"
-   }
-  },
-  "ref": "life-web"
- },
- {
-  "op": "reconnect",
-  "id": "life-web",
-  "from": "web",
-  "fromSide": "bottom"
- },
- {
-  "op": "create",
-  "element": {
-   "type": "line",
-   "points": [
-    [
-     680,
-     64
-    ],
-    [
-     680,
-     480
-    ]
-   ],
-   "style": {
-    "strokeStyle": "dashed",
-    "strokeColor": "gray"
-   }
-  },
-  "ref": "life-api"
- },
- {
-  "op": "reconnect",
-  "id": "life-api",
-  "from": "api",
-  "fromSide": "bottom"
- },
- {
-  "op": "create",
-  "element": {
-   "type": "line",
-   "points": [
-    [
-     980,
-     64
-    ],
-    [
-     980,
-     480
-    ]
-   ],
-   "style": {
-    "strokeStyle": "dashed",
-    "strokeColor": "gray"
-   }
-  },
-  "ref": "life-db"
- },
- {
-  "op": "reconnect",
-  "id": "life-db",
-  "from": "db",
-  "fromSide": "bottom"
- },
- {
-  "op": "connect",
-  "from": "life-user",
-  "to": "life-web",
-  "fromAt": 0.1106,
-  "toAt": 0.1106,
-  "label": "1. ログイン画面を開く"
- },
- {
-  "op": "connect",
-  "from": "life-web",
-  "to": "life-api",
-  "fromAt": 0.2692,
-  "toAt": 0.2692,
-  "label": "2. 認証を依頼"
- },
- {
-  "op": "connect",
-  "from": "life-api",
-  "to": "life-db",
-  "fromAt": 0.4279,
-  "toAt": 0.4279,
-  "label": "3. 利用者を検索"
- },
- {
-  "op": "connect",
-  "from": "life-db",
-  "to": "life-api",
-  "fromAt": 0.5865,
-  "toAt": 0.5865,
-  "label": "4. 利用者の情報"
- },
- {
-  "op": "connect",
-  "from": "life-api",
-  "to": "life-web",
-  "fromAt": 0.7452,
-  "toAt": 0.7452,
-  "label": "5. トークン"
- },
- {
-  "op": "connect",
-  "from": "life-web",
-  "to": "life-user",
-  "fromAt": 0.9038,
-  "toAt": 0.9038,
-  "label": "6. ホーム画面を表示"
+  ]
  }
 ]

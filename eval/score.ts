@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { parse } from '../src/core/scene.ts';
 import { EVAL_DIR, iconFilesOf, loadCases, readDrawing } from './lib/cases.ts';
 import { measureDrawing } from './lib/metrics.ts';
 import { RESULTS_DIR, RUNS_DIR, mostPass, repeatsOf, summarize } from './lib/runs.ts';
@@ -38,6 +39,13 @@ const metaFile = join(runDir, 'run.json');
 const meta: RunMeta = existsSync(metaFile) ? JSON.parse(readFileSync(metaFile, 'utf8')) as RunMeta
   : { name, date: new Date().toISOString(), kind: 'manual', model: null, cli: null, commit: '', server: '', runs: 1, budgetUsd: null, timeoutSeconds: null };
 
+/** The kinds a drawing file holds (see core/kinds.ts). */
+function kindsOf(file: string): string[] {
+  if (!existsSync(file)) return [];
+  const r = parse(readFileSync(file, 'utf8'));
+  return r.ok ? (r.appState.kinds ?? []).map((k) => k.kind) : [];
+}
+
 const cases: CaseResult[] = [];
 for (const kase of loadCases()) {
   const repeats = repeatsOf(name, kase.id);
@@ -55,8 +63,10 @@ for (const kase of loadCases()) {
       rendered = why === null;
       if (why) console.log(`  ${kase.id} #${n}: no picture (${why})`);
     }
-    writeFileSync(join(dir, 'metrics.json'), `${JSON.stringify({ metrics, steps }, null, 1)}\n`);
-    result.runs.push({ n, metrics, steps, rendered });
+    // Whether the drawing was made with what fits the case: the kind is among the kinds the drawing holds; a template was laid.
+    const used = kase.uses === undefined ? undefined : kase.uses === 'template' ? (steps?.opKinds.template ?? 0) > 0 && !!elements?.length : kindsOf(drawing).includes(kase.uses);
+    writeFileSync(join(dir, 'metrics.json'), `${JSON.stringify({ metrics, steps, ...(used === undefined ? {} : { used }) }, null, 1)}\n`);
+    result.runs.push({ n, metrics, steps, rendered, ...(used === undefined ? {} : { used }) });
     const m = metrics;
     console.log(`${m.pass ? 'pass' : 'FAIL'} ${kase.id.padEnd(14)} #${n}  boxes ${m.boxes.found}/${m.boxes.total} links ${m.links.found}/${m.links.total}  warnings ${m.warnings.total}  crossings ${m.crossings}${steps ? `  apply_ops ${steps.applyOps} (${steps.refused} refused)  ${steps.seconds ?? '?'} s  ${steps.costUsd?.toFixed(3) ?? '?'} USD` : ''}`);
   }
@@ -66,4 +76,6 @@ for (const kase of loadCases()) {
 const results: Results = { meta, summary: summarize(cases), cases };
 writeFileSync(join(RESULTS_DIR, `${name}.json`), `${JSON.stringify(results, null, 1)}\n`);
 console.log(`\n${results.summary.passed}/${results.summary.cases} cases passed; warnings per drawing ${results.summary.warnings}; apply_ops per session ${results.summary.applyOps ?? '—'}; ${results.summary.costUsd ?? '—'} USD, ${results.summary.seconds ?? '—'} s`);
+const fitting = cases.flatMap((c) => c.runs).filter((r) => r.used !== undefined);
+if (fitting.length) console.log(`kinds and templates used where they fit: ${fitting.filter((r) => r.used).length}/${fitting.length} runs (${cases.filter((c) => c.runs.some((r) => r.used !== undefined)).map((c) => `${c.id} ${c.runs.filter((r) => r.used).length}/${c.runs.length}`).join(', ')})`);
 console.log(`numbers: eval/results/${name}.json`);

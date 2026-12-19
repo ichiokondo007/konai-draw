@@ -289,6 +289,8 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     // A line over a text: a text element, another line's label, the texts of a frame it starts or ends in.
     for (const t of texts) {
       if (t.el === line || (!changed.has(line) && !changed.has(t.el)) || !overlaps(grownSpan, t.box)) continue;
+      // A line that others are tied to (a lifeline, a bus) is crossed by the lines that pass it; the label of such a line may lie on it too.
+      if ((tiedCount.get(line.id) ?? 0) >= 1 && isLinear(t.el)) continue;
       if (over(t.box)) out.push(`line over text: ${nameOf(line)} runs over ${quote(t.words)}${t.el.type === 'text' ? ` (${t.el.id})` : ''} — move the text, or lead the line another way`);
     }
     for (const el of near(span)) {

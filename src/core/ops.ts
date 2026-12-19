@@ -11,6 +11,8 @@ import { createBrace } from './brace.ts';
 import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt, placeOnOutline, portAt, portPoint, remapBindings, shareOnLine, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
 import { MAX_PORTS, MAX_PORT_NAME, PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
 import { withPortsSet } from './portEdits.ts';
+import { KindError, MAX_KINDS, applyKind, kindFor } from './kinds.ts';
+import type { KindRecord } from './kinds.ts';
 import { MAX_CORNER_RADIUS, PAPER_COLORS, paperColor, cornerPatch, hasCorners, hasFill, readFillAngle, readFillDensity, withCorner } from './look.ts';
 import { THEME_ROLES, allThemes, lineLook, restyled, roleNamed, roleStyle, themeFont, themeNamed } from './theme.ts';
 import type { Theme, ThemeRole } from './theme.ts';
@@ -69,6 +71,8 @@ export interface OpsContext {
   themes?: readonly Theme[];
   /** The drawing's theme (its id, kept with the drawing by the caller): laid on what is made. Left out or unknown: none. */
   theme?: string | null;
+  /** The diagram kinds the drawing holds (kept with the drawing by the caller; see kinds.ts): what a kind given again is compared with. */
+  kinds?: readonly KindRecord[];
 }
 
 export type OpsResult =
@@ -80,7 +84,9 @@ export type OpsResult =
       /** The theme an operation gave the drawing (its id): the caller keeps it with the drawing, and takes its paper colour. */
       theme?: string;
       /** The paper colour an operation gave the drawing (the paper operation, or a theme with a paper of its own): the caller keeps it with the drawing. */
-      paper?: string }
+      paper?: string;
+      /** The diagram kinds the drawing holds after a kind operation (sequence, er…): the caller keeps them with the drawing. */
+      kinds?: KindRecord[] }
   | { ok: false; error: string; index: number };
 
 /** A refusal of one operation, with why. */
@@ -914,6 +920,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   /** What a mermaid operation read and left out: said first among the warnings. */
   const notes: string[] = [];
   let direction: FlowDirection | undefined;
+  /** The kinds the drawing holds, once a kind operation changed them. */
+  let kinds: KindRecord[] | undefined;
   /** One operation applied to `els`; a refusal is thrown. */
   const runOp = (op: Fields): void => {
       switch (op.op) {
@@ -1188,6 +1196,45 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           });
           break;
         }
+        case 'sequence':
+        case 'er': {
+          // A diagram kind (kinds.ts): said in one piece, turned into the operations above and handed back here
+          // one by one. A theme named on it is the drawing's from here on, as on a diagram.
+          if (op.theme !== undefined) setTheme(op.theme, op.restyle);
+          else if (op.restyle !== undefined) throw new OpError('restyle goes with theme: name the theme to lay on what is there');
+          const { theme: _theme, restyle: _restyle, ...plain } = op;
+          const old = new Map(els.map((el) => [el.id, el]));
+          const held = kinds ?? [...(ctx.kinds ?? [])];
+          try {
+            const done = applyKind(plain, {
+              run: (inner, path) => {
+                try {
+                  runOp(inner);
+                } catch (e) {
+                  if (e instanceof OpError) throw new OpError(`${path}: ${e.message}`);
+                  throw e;
+                }
+              },
+              all: () => els,
+              keyed,
+              resolve: (name) => lookup(refs.get(name) ?? (lookup(name) ? name : keyed(name)?.id ?? name)),
+              icon: (id) => (ctx.image ? ctx.image(id) : 'icons are not available here'),
+              style: (raw, filled) => styleFrom(raw, filled, theme),
+              measure: (words, size) => ctx.measure(words, size, themeFont(theme) ?? ctx.font),
+            }, held);
+            for (const key of done.keys) diagramKeys.add(key);
+            kinds = [...held.filter((k) => k.key !== done.record.key), done.record].slice(-MAX_KINDS);
+          } catch (e) {
+            if (e instanceof KindError) throw new OpError(e.message);
+            if (e instanceof OpError) throw new OpError(`${String(op.op)}: ${e.message}`);
+            throw e;
+          }
+          els = updateBoundArrows(unbindMissing(els)).map((el) => {
+            const was = old.get(el.id);
+            return was && was !== el && same(was, el) ? was : el;
+          });
+          break;
+        }
         case 'group': {
           // Grouped where they all are: inside the deepest group they share (as inside an entered group in the
           // app), else outermost; each thing taken whole (a group is never split).
@@ -1283,7 +1330,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, theme, paper, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, sequence, er, theme, paper, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
       }
   };
   for (let index = 0; index < list.length; index++) {
@@ -1328,7 +1375,10 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     if (el && names[key] === undefined) names[key] = el.id;
   }
   const said = notesFor(els, new Set(changed), ctx.measure, paper ?? ctx.background);
-  return { ok: true, elements: els, ids, refs: names, files, warnings: [...notes, ...capped(said.warnings)], hints: capped(said.hints), ...(direction ? { direction } : {}), ...(themeSet ? { theme: themeSet } : {}), ...(paper ? { paper } : {}) };
+  // A drawing put together by hand that one of the kinds draws in one operation: said once, as a hint.
+  const kindHint = kinds || ctx.kinds?.length ? null : kindFor(els, new Set(changed));
+  if (kindHint) said.hints.push(kindHint);
+  return { ok: true, elements: els, ids, refs: names, files, warnings: [...notes, ...capped(said.warnings)], hints: capped(said.hints), ...(direction ? { direction } : {}), ...(themeSet ? { theme: themeSet } : {}), ...(paper ? { paper } : {}), ...(kinds ? { kinds } : {}) };
 }
 
 /** One element as an agent reads it. */

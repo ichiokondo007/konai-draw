@@ -291,7 +291,9 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       // What looks wrong in the drawing as it stands (see core/warnings.ts): said when there is something to say.
       const said = sceneNotes(d.elements, approxMeasure, d.appState.viewBackgroundColor);
       const warnings = capped(said.warnings), hints = capped(said.hints);
-      return { ok: true, data: { revision: d.revision, ...(d.appState.theme ? { theme: d.appState.theme } : {}), ...(d.appState.viewBackgroundColor.toLowerCase() !== '#ffffff' ? { paper: d.appState.viewBackgroundColor } : {}), bounds: box, elements: scene.elements, ...(warnings.length ? { warnings } : {}), ...(hints.length ? { hints } : {}) } };
+      return { ok: true, data: { revision: d.revision, ...(d.appState.theme ? { theme: d.appState.theme } : {}), ...(d.appState.viewBackgroundColor.toLowerCase() !== '#ffffff' ? { paper: d.appState.viewBackgroundColor } : {}),
+        // The kinds the drawing was made with: each is changed by giving its operation again (with its key).
+        ...(d.appState.kinds?.length ? { kinds: d.appState.kinds.map((k) => ({ key: k.key, kind: k.kind })) } : {}), bounds: box, elements: scene.elements, ...(warnings.length ? { warnings } : {}), ...(hints.length ? { hints } : {}) } };
     },
 
     async applyOps(file, ops, expectedRevision) {
@@ -318,6 +320,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
         background: paper,
         themes,
         theme: drawingTheme,
+        kinds: d.appState.kinds ?? [],
       };
       const r = applyOps(d.elements, ops, ctx);
       if (!r.ok) return fail(r.index >= 0 ? `operation ${r.index}: ${r.error}` : r.error);
@@ -329,6 +332,8 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
         viewBackgroundColor: r.paper ?? paper,
         ...(r.direction ? { diagramDirection: r.direction } : {}),
         ...(theme ? { theme } : {}),
+        // The kinds it holds (a sequence diagram, an ER diagram…), for giving one again.
+        ...(r.kinds ? { kinds: r.kinds } : {}),
       };
       const text = serialize(r.elements, appState, { ...d.files, ...r.files });
       try {

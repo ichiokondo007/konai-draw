@@ -16,6 +16,8 @@ export type Arrowhead = 'arrow' | 'triangle';
 export type ArrowheadSize = 'small' | 'medium' | 'large';
 export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur' | 'effect' | 'table';
 
+import type { KindRecord } from './kinds.ts';
+
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid' | 'pencil';
 /** How close a hatched or pencil fill's lines lie: 1 (light) to 5 (dense). */
 export type FillDensity = 1 | 2 | 3 | 4 | 5;
@@ -371,6 +373,8 @@ export interface AppState {
   diagramDirection?: FlowDirection;
   /** The drawing's theme (its id, see theme.ts): what is made in it takes that theme's look; left out when none. */
   theme?: string;
+  /** The diagram kinds the drawing holds (a sequence diagram, an ER diagram…; see kinds.ts); left out when none. */
+  kinds?: KindRecord[];
 }
 /** The view transform: screen = (scene + scroll) * zoom. */
 export type View = Pick<AppState, 'zoom' | 'scrollX' | 'scrollY'>;

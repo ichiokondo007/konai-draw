@@ -22,6 +22,7 @@ import { isEffectKind } from './effects.ts';
 import { isBoxShape } from './shapes.ts';
 import { readTable } from './table.ts';
 import { isThemeId } from './theme.ts';
+import { readKinds } from './kinds.ts';
 import { hasCorners, hasFill, readCornerRadius, readFillAngle, readFillDensity } from './look.ts';
 import { isPortId, readPorts } from './ports.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, FlowDirection, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
@@ -303,6 +304,7 @@ export function parse(text: string): ParseResult {
       scrollY: num(raw.scrollY, 0),
       ...(direction ? { diagramDirection: direction } : {}),
       ...(isThemeId(raw.theme) ? { theme: raw.theme } : {}),
+      ...(readKinds(raw.kinds).length ? { kinds: readKinds(raw.kinds) } : {}),
     },
     files: cleanFiles(data.files),
   };

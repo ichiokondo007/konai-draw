@@ -169,6 +169,29 @@ async function run(label, cmd, args, { full = true } = {}) {
     const badPaper = await s.call('apply_ops', { file: 'paper.konai', ops: [{ op: 'paper', color: 'sand' }] });
     check(`${label}: the paper operation sets the drawing's paper, kept and described; a fill's direction is kept; an unknown paper is refused`, paperData?.paper === '#fbf6e9' && paperAll?.paper === '#fbf6e9' && paperAll.elements[0].fillAngle === 45
       && badPaper?.isError === true && /white, cream, gray, blue or #rrggbb/.test(badPaper.content[0].text), JSON.stringify([paperData, badPaper]).slice(0, 400));
+    // The diagram kinds: a sequence diagram and an ER diagram in one operation each; describe says the kinds; given again, only what differs changes.
+    const seqOp = { op: 'sequence', actors: [{ key: 'user', label: 'User', shape: 'person' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }],
+      messages: [{ from: 'user', to: 'api', label: 'log in' }, { from: 'api', to: 'db', label: 'find user' }, { from: 'db', to: 'api', label: 'user', kind: 'reply' }, { from: 'api', to: 'user', label: 'token', kind: 'reply', key: 'token' }] };
+    const seqMade = await s.call('apply_ops', { file: 'seq.konai', ops: [seqOp] });
+    const seqData = seqMade && !seqMade.isError ? JSON.parse(seqMade.content[0].text) : null;
+    const seqMore = await s.call('apply_ops', { file: 'seq.konai', ops: [{ ...seqOp, messages: [...seqOp.messages.slice(0, 1), { from: 'api', to: 'api', label: 'check', key: 'check' }, ...seqOp.messages.slice(1)] }] });
+    const seqScene = await s.call('describe', { file: 'seq.konai' });
+    const seqAll = seqScene && !seqScene.isError ? JSON.parse(seqScene.content[0].text) : null;
+    const seqKey = (k) => seqAll?.elements.find((e) => e.key === k);
+    const noActor = await s.call('apply_ops', { file: 'seq.konai', ops: [{ op: 'sequence', actors: [{ key: 'a' }], messages: [{ from: 'a', to: 'b' }] }] });
+    check(`${label}: a sequence diagram in one operation, with no warning; given again with a message more, the same elements stay; describe says the kind; an unknown actor is refused with the actors`,
+      seqData?.warnings.length === 0 && seqData.refs.user && seqData.refs.token && !!seqMore && !seqMore.isError && JSON.parse(seqMore.content[0].text).warnings.length === 0
+      && JSON.stringify(seqAll?.kinds) === '[{"key":"sequence","kind":"sequence"}]' && seqKey('token')?.id === seqData.refs.token && !!seqKey('check') && seqKey('m2')?.label === 'find user' && seqKey('user.life')?.from === seqKey('user')?.id
+      && noActor?.isError === true && /no actor b \(the actors: a\)/.test(noActor.content[0].text), JSON.stringify([seqData, seqAll?.kinds, noActor]).slice(0, 500));
+    const erMade = await s.call('apply_ops', { file: 'er.konai', ops: [{ op: 'er', tables: [
+      { key: 'customer', name: 'Customer', columns: [{ name: 'id', pk: true }, { name: 'name' }] },
+      { key: 'order', name: 'Order', columns: [{ name: 'id', pk: true }, { name: 'customer_id', fk: 'customer.id' }, { name: 'date', type: 'date' }] }] }] });
+    const erData = erMade && !erMade.isError ? JSON.parse(erMade.content[0].text) : null;
+    const erScene = await s.call('describe', { file: 'er.konai' });
+    const erAll = erScene && !erScene.isError ? JSON.parse(erScene.content[0].text) : null;
+    const erKey = (k) => erAll?.elements.find((e) => e.key === k);
+    check(`${label}: an ER diagram in one operation: tables with their columns, the relation an fk makes tied to both, no warning`, erData?.warnings.length === 0 && erKey('order')?.type === 'table' && erKey('order')?.rows === 4 && erKey('order')?.columns === 2
+      && erKey('order>customer')?.from === erKey('order')?.id && erKey('order>customer')?.to === erKey('customer')?.id && Array.isArray(erKey('order>customer')?.fromAnchor) && erAll.kinds[0].kind === 'er', JSON.stringify([erData, erKey('order>customer')]).slice(0, 500));
     const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
     check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
     const rendered = await s.call('render', { file: 'check.konai' }, 60000);

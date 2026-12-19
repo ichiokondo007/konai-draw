@@ -13,7 +13,8 @@ import { renderFile } from './render.ts';
 import { settingsGuide } from './guide.ts';
 
 const INSTRUCTIONS = `konai-draw makes hand-drawn diagrams (.konai files) for documents: rough architecture sketches,
-wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a flowchart text), then look with
+wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a flowchart text;
+a sequence diagram: sequence; an ER diagram: er), then look with
 render and fix what looks wrong.
 
 Files: a path to a .konai file inside the working folder (made if missing).
@@ -49,6 +50,17 @@ A flowchart you have as Mermaid text goes in as it is, as the same diagram:
 - Only flowchart / graph is read; any other kind of diagram, or a line that cannot be read, is refused with its line
   number and nothing is made. What has no counterpart here (click, linkStyle, styles other than fill and stroke, a few
   shapes, a link from a box to itself) is left out and listed in warnings as "mermaid: line N: …". layout says the direction over the text's.
+
+A sequence diagram (who tells whom what, in order of time) is one sequence operation — not boxes, lifelines and arrows made one by one:
+{op:"sequence", actors?:[{key, label?, shape?}], messages:[{from, to, label?, kind?:"call"|"reply"|"async", key?}], key?, theme?}
+- actors stand in a row as written (left out: as the messages first name them); messages run from the top in the order written
+  (from = to: back to itself). Keys: the actor's, "<actor>.life" (its lifeline), m1, m2… (messages without a key of their own).
+- To add or change a message or an actor, give the whole operation again with it: only what differs changes.
+An ER diagram (tables and how they refer to each other) is one er operation:
+{op:"er", tables:[{key, name?, columns:[{name, type?, pk?, fk?:"table.column"}]}], relations?:[{from:"table.column", to:"table.column",
+ kind?:"1-1"|"1-n"|"n-1"|"n-n", label?}], layout?:"LR"|"TB"|"keep", theme?}
+- each table is a table (its name, then a row per column); a relation — fk makes one — is a line tied at its columns' rows.
+  Given again, a table's columns follow what is written. describe lists the kinds a drawing holds (kinds: key, kind).
 
 Operations:
 - create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, key?, ...}}
@@ -90,9 +102,7 @@ Operations:
   several ports with one name, the free one nearest the other end is taken).
   from or to may be a line or arrow (a rail, see ports): the end drops onto it at its nearest point (toAt: 0..1 puts it at
   that share of the way along the line) and follows the line and the part. fromAnchor / toAnchor:[0..1, 0..1] puts an end
-  on that point of a shape (a share of its width and height; inside it too). A sequence diagram: each lifeline is a line made with create
-  and tied to its box ({op:"reconnect", id:"life-web", from:"web", fromSide:"bottom"}); each message is a connect from one
-  lifeline to another with the same fromAt and toAt (0..1 down the lifelines). Arrowheads: "arrow" (open), "triangle" (filled) or null;
+  on that point of a shape (a share of its width and height; inside it too). Arrowheads: "arrow" (open), "triangle" (filled) or null;
   arrowheadSize: "small"|"medium"|"large" (both ends; line/arrow create and update take them too). Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
   side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
 - reconnect: {op:"reconnect", id, from?, to?, fromPort?, toPort?, fromSide?, fromAt?, toSide?, toAt?, fromAnchor?, toAnchor?}
@@ -196,7 +206,7 @@ export async function startServer(): Promise<void> {
 
   server.registerTool('apply_ops', {
     description: 'Apply a list of drawing operations to a .konai file, all or nothing (see the server instructions for the operations). Returns the new revision, ids, refs, warnings (to mend) and hints (may be better mended). '
-      + 'Looks by name: theme on a diagram (the instructions list the themes) — for a coloured-pencil look (色鉛筆) theme:"pencil", or fillStyle:"pencil" on each box (pencil, not hachure: hachure is plain hatching).',
+      + 'A sequence diagram is one {op:"sequence"}, an ER diagram one {op:"er"} (see the instructions). Looks by name: theme on a diagram (the instructions list the themes) — for a coloured-pencil look (色鉛筆) theme:"pencil", or fillStyle:"pencil" on each box (pencil, not hachure: hachure is plain hatching).',
     inputSchema: z.object({
       file,
       ops: z.array(z.record(z.string(), z.unknown())).describe('Operations, e.g. {"op":"create","element":{"type":"rectangle","key":"api","x":0,"y":0,"labels":{"center":"API"}}}'),

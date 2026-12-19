@@ -5485,6 +5485,70 @@ module.exports = async (ctx) => {
     wc.send('menu', 'new'); await sleep(400);
   }
 
+  // ---- diagram kinds: a sequence diagram and an ER diagram in one operation ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_KINDS_SHOTS;
+    const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
+    const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+    const apply = (ops) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(ops)}); window.dispatchEvent(new Event('resize')); return JSON.parse(JSON.stringify(r)); })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    await js(`(() => { const s = window.__konaiDebug.state; Object.assign(s.currentStyle, { strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: true, opacity: 100 }); for (const k of ['cornerRadius', 'fillDensity', 'fillAngle']) delete s.currentStyle[k]; s.currentFont = 'konai-font'; s.theme = null; s.background = '#ffffff'; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    const tips = (e) => [[e.x + e.points[0][0], e.y + e.points[0][1]], [e.x + e.points.at(-1)[0], e.y + e.points.at(-1)[1]]];
+
+    const SEQ = { op: 'sequence', x: 150, y: 120,
+      actors: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }],
+      messages: [{ from: 'user', to: 'web', label: 'ログイン画面を開く' }, { from: 'web', to: 'api', label: '認証を依頼' }, { from: 'api', to: 'db', label: '利用者を検索' },
+        { from: 'db', to: 'api', label: '利用者の情報', kind: 'reply' }, { from: 'api', to: 'api', label: 'トークンを作る' }, { from: 'api', to: 'web', label: 'トークン', kind: 'reply', key: 'token' }, { from: 'web', to: 'user', label: 'ホーム画面', kind: 'reply' }] };
+    const made = await apply([SEQ]);
+    const level = async (k) => { const [a, b] = tips(await by(k)); return Math.abs(a[1] - b[1]) < 1 ? a[1] : null; };
+    const ys = [await level('m1'), await level('m2'), await level('m3'), await level('m4'), await level('token'), await level('m6')];
+    check('sequence: one operation draws the actors in a row, a dashed lifeline under each and the messages level, in order from the top, with no warning', made.ok && made.warnings.length === 0 && ys.every((y, i) => y !== null && (i === 0 || y > ys[i - 1]))
+      && (await by('user.life')).strokeStyle === 'dashed' && (await by('user.life')).startBinding.elementId === (await by('user')).id && (await by('m4')).strokeStyle === 'dashed' && (await by('m5')).points.length === 4, JSON.stringify([made.warnings, ys]));
+    check('sequence: the drawing remembers the kind, and its file keeps it', JSON.stringify((await S('s.kinds')).map((k) => [k.key, k.kind])) === '[["sequence","sequence"]]' && (await sceneFile()).appState.kinds[0].spec.messages.length === 7);
+    await shot('1-sequence.png');
+    const ids = Object.fromEntries(await Promise.all(['user', 'db', 'token', 'm3', 'web.life'].map(async (k) => [k, (await by(k)).id])));
+    const count = (await els()).length;
+    const more = await apply([{ ...SEQ, actors: [...SEQ.actors.slice(0, 3), { key: 'cache', label: 'キャッシュ' }, SEQ.actors[3]],
+      messages: [...SEQ.messages.slice(0, 2), { from: 'api', to: 'cache', label: 'セッションを確認', key: 'peek' }, { from: 'cache', to: 'api', label: 'なし', kind: 'reply', key: 'miss' }, ...SEQ.messages.slice(2)] }]);
+    const same = (await Promise.all(Object.entries(ids).map(async ([k, id]) => (await by(k)).id === id))).every(Boolean);
+    check('sequence given again with an actor and two messages more: what was there is the same elements, the new ones stand in their places', more.ok && more.warnings.length === 0 && same && (await els()).length === count + 4
+      && (await by('cache')).x > (await by('api')).x && (await by('db')).x > (await by('cache')).x && (await level('m2')) < (await level('peek')) && (await level('miss')) < (await level('m3')), JSON.stringify(more.warnings));
+    await shot('1-sequence-given-again.png');
+    await key('z', ['control']); await sleep(300);
+    check('sequence given again is one undo step', (await els()).length === count && !(await by('cache')));
+    // By hand afterwards: an actor moved takes its lifeline and its messages' ends with it.
+    const before = tips(await by('m3'));
+    // An actor and its lifeline are one group (a click on either chooses both): moved, the lifeline stays upright.
+    const group = (await by('db')).groupIds?.[0];
+    await apply([{ op: 'move', ids: [group], dx: 60, dy: 0 }]);
+    const after = tips(await by('m3')), life = tips(await by('db.life'));
+    check('what a kind made is ordinary: an actor is one group with its lifeline; moved, the lifeline stays upright and the message ends go with it', !!group && (await by('db.life')).groupIds?.[0] === group
+      && Math.abs(after[1][0] - before[1][0] - 60) < 2 && Math.abs(after[0][0] - before[0][0]) < 2 && Math.abs(life[0][0] - life[1][0]) < 1, JSON.stringify([before, after, life]));
+
+    wc.send('menu', 'new'); await sleep(500);
+    const ER = { op: 'er', layout: 'LR', x: 120, y: 150, tables: [
+      { key: 'customer', name: '顧客', columns: [{ name: '顧客ID', pk: true }, { name: '名前' }, { name: 'メール' }] },
+      { key: 'order', name: '注文', columns: [{ name: '注文ID', pk: true }, { name: '顧客ID', fk: 'customer.顧客ID' }, { name: '注文日', type: 'date' }] },
+      { key: 'item', name: '注文明細', columns: [{ name: '明細ID', pk: true }, { name: '注文ID', fk: 'order.注文ID' }, { name: '商品ID', fk: 'product.商品ID' }, { name: '数量', type: 'int' }] },
+      { key: 'product', name: '商品', columns: [{ name: '商品ID', pk: true }, { name: '商品名' }, { name: '価格', type: 'int' }] }] };
+    const er = await apply([ER]);
+    const rowY = (t, r) => t.y + t.rowHeights.slice(0, r).reduce((a, b) => a + b, 0) + t.rowHeights[r] / 2;
+    const rel = await by('order>customer'), order = await by('order'), customer = await by('customer');
+    const [from, to] = tips(rel);
+    check('er: one operation draws the tables with their columns, laid out, each relation a line tied at its columns\' rows, with no warning', er.ok && er.warnings.length === 0 && order.type === 'table' && order.cells.length === 4 && order.cells[2][0].italic === true && order.cells[1][0].bold === true
+      && Math.abs(from[1] - rowY(order, 2)) < 2 && Math.abs(to[1] - rowY(customer, 1)) < 2 && (await els()).filter((e) => e.type === 'line').length === 3 && (await S('s.kinds'))[0].kind === 'er', JSON.stringify([er.warnings, from, rowY(order, 2)]));
+    await shot('1-er.png');
+    const orderId = order.id;
+    const again = await apply([{ ...ER, tables: ER.tables.map((t) => (t.key === 'order' ? { ...t, columns: [t.columns[0], { name: '状態' }, ...t.columns.slice(1)] } : t)) }]);
+    const order2 = await by('order');
+    check('er given again with a column more: the same table has a row more, and the relation is at its column\'s row again', again.ok && again.warnings.length === 0 && order2.id === orderId && order2.cells.length === 5 && Math.abs(tips(await by('order>customer'))[0][1] - rowY(order2, 3)) < 2);
+    await shot('1-er-given-again.png');
+    wc.send('menu', 'new'); await sleep(400);
+  }
+
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
   {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');

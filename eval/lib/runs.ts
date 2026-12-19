@@ -25,7 +25,8 @@ export interface RunMeta {
   budgetUsd: number | null;
   timeoutSeconds: number | null;
 }
-export interface RunOfCase { n: number; metrics: Metrics; steps: Steps | null; rendered: boolean }
+/** `used`: for a case that one of the kinds or a template fits (Case.uses), whether the finished drawing was made with it. */
+export interface RunOfCase { n: number; metrics: Metrics; steps: Steps | null; rendered: boolean; used?: boolean }
 export interface CaseResult { id: string; title: string; kind: string; runs: RunOfCase[]; pass: boolean }
 export interface Summary {
   cases: number;

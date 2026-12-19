@@ -35,6 +35,11 @@
   "total": 0,
   "missing": []
  },
+ "order": {
+  "found": 6,
+  "total": 6,
+  "missing": []
+ },
  "warnings": {
   "overlap": 0,
   "label": 0,
@@ -64,10 +69,10 @@
   }
  },
  "size": {
-  "width": 1060,
-  "height": 480
+  "width": 820,
+  "height": 456
  },
- "keyShare": 0.57,
+ "keyShare": 1,
  "edit": null,
  "pass": true,
  "passBefore": true

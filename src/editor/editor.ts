@@ -33,6 +33,7 @@ import { applyOps } from '../core/ops.ts';
 import type { OpsResult } from '../core/ops.ts';
 import { allThemes } from '../core/theme.ts';
 import type { Theme } from '../core/theme.ts';
+import type { KindRecord } from '../core/kinds.ts';
 import { emptySettings } from '../core/settings.ts';
 import type { Settings } from '../core/settings.ts';
 import { selectionFrame, normalizeAngle, outerBounds } from '../core/rotate.ts';
@@ -170,6 +171,8 @@ export interface EditorState {
   diagramDirection: FlowDirection | null;
   /** The drawing's theme (its id, kept in the file; see core/theme.ts): what the operations make takes its look. Null: none. */
   theme: string | null;
+  /** The diagram kinds the drawing holds (kept in the file; see core/kinds.ts). */
+  kinds: KindRecord[];
   /** The themes of the settings (the user's and the folder's; the built-in ones are not in this list). */
   ownThemes: Theme[];
   /** The user's settings (what the 設定 window changes), and those in force: the folder's of the open drawing laid over them. */
@@ -477,6 +480,7 @@ export function createEditor(): Editor {
     layoutDirection: 'vertical',
     diagramDirection: null,
     theme: null,
+    kinds: [],
     ownThemes: [],
     settings: emptySettings(),
     settingsLayer: emptySettings(),
@@ -654,7 +658,7 @@ export function createEditor(): Editor {
 
   /** Autosave the drawing without its picture data; each picture is sent once, before the drawing that uses it. */
   /** The drawing's own settings as a file has them: background, view, and the diagram's direction when it has one. */
-  const appStateNow = () => ({ viewBackgroundColor: state.background, ...state.view, ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}), ...(state.theme ? { theme: state.theme } : {}) });
+  const appStateNow = () => ({ viewBackgroundColor: state.background, ...state.view, ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}), ...(state.theme ? { theme: state.theme } : {}), ...(state.kinds.length ? { kinds: state.kinds } : {}) });
   async function writeAutosave() {
     // Only called with the preload there (see scheduleAutosave and start).
     if (!api) return;
@@ -694,10 +698,11 @@ export function createEditor(): Editor {
     if (opts.expectedRevision !== undefined && opts.expectedRevision !== state.revision) {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
     }
-    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection ?? state.settingsLayer.defaults.direction, background: state.background, themes: allThemes(state.ownThemes), theme: state.theme });
+    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection ?? state.settingsLayer.defaults.direction, background: state.background, themes: allThemes(state.ownThemes), theme: state.theme, kinds: state.kinds });
     if (!r.ok) return { ...r, revision: state.revision };
     // A theme an operation named is the drawing's from here on (saved in its file), with its paper colour.
     if (r.theme) state.theme = r.theme;
+    if (r.kinds) state.kinds = r.kinds;
     // The paper an operation gave (the paper operation, or a theme with a paper of its own).
     if (r.paper) state.background = r.paper;
     // A diagram's direction is kept with the drawing (saved in its file), for the next diagram that names none.
