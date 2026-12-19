@@ -558,6 +558,7 @@ export function createEditor(): Editor {
       shapeHandles: blockArrow ? Object.values(blockArrowHandlesAt(blockArrow, state.view.zoom)) : bendOf(line),
       bindTarget: candidate === null ? null : state.elements.find((el) => el.id === candidate) ?? null,
       bindPort: (action?.mode === 'draw' || action?.mode === 'endpoint') && action.tie?.elementId === candidate ? action.tie?.port ?? null : null,
+      bindAnchor: (action?.mode === 'draw' || action?.mode === 'endpoint') && action.tie?.elementId === candidate && action.tie?.anchor ? action.tie.anchor : null,
       selectionBox: action?.mode === 'box' ? action.box : null,
       groupFrame: enteredGroupBox(),
       // A text being typed is the text box's; a label being typed is drawn as it is typed, with its shape.

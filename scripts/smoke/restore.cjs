@@ -829,10 +829,10 @@ module.exports = async (ctx) => {
   const K4 = (await els()).at(-1);
   check('an arrow into the middle of a big frame stays free where it points', bound(K4, 'end') === null && Math.hypot(tips(K4)[1][0] - 1120, tips(K4)[1][1] - 300) < 1, `${bound(K4, 'end')} ${JSON.stringify(tips(K4)[1])}`);
   await key('Escape');
-  // Holding Alt when letting go never connects.
-  await key('a'); await kdrag([[650, 600], [850, 400], [1030, 225]], ['alt']);
+  // Holding Ctrl when letting go never connects (Alt puts an anchor: see the anchor checks).
+  await key('a'); await kdrag([[650, 600], [850, 400], [1030, 225]], ['control']);
   const K5 = (await els()).at(-1);
-  check('holding Alt when letting go does not connect', bound(K5, 'end') === null && bound(K5, 'start') === null, `${bound(K5, 'start')} ${bound(K5, 'end')}`);
+  check('holding Ctrl when letting go does not connect', bound(K5, 'end') === null && bound(K5, 'start') === null, `${bound(K5, 'start')} ${bound(K5, 'end')}`);
   await key('Escape');
   // Saving and opening keeps the connections; ends saved off their shapes are put back without a change to save.
   const conPath = path.join(profile, 'connectors.konai');
@@ -1183,7 +1183,7 @@ module.exports = async (ctx) => {
     // An arrow drawn after the blur lies on top of it and stays sharp.
     await key('a'); await click('[data-prop="strokeColor"] [data-value="#1e1e1e"]');
     await js(`(() => { const o = document.getElementById('opacity'); o.value = '100'; o.dispatchEvent(new Event('change')); })()`);
-    await drag([[530, 360], [620, 360], [710, 360]], ['alt']); await key('Escape');
+    await drag([[530, 360], [620, 360], [710, 360]], ['control']); await key('Escape');
     const arrow = (await els()).at(-1);
     const ink = [1, 3, 5].map((i) => parseInt(arrow.strokeColor.slice(i, i + 2), 16));
     const darkAt = (m, x) => { for (let y = E(354, 300); y <= E(366, 300); y++) if (dist(at(m, E(x, 500), y), ink) <= 40) return true; return false; };
@@ -4652,19 +4652,22 @@ module.exports = async (ctx) => {
     const apply = (ops) => js(`window.__konaiDebug.applyOps(${JSON.stringify(ops)})`);
     const sel = (...ids) => js(`window.__konaiDebug.select(${JSON.stringify(ids)})`);
     const candidate = () => js(`window.__konaiDebug.bindCandidate()`);
-    const hold = async (scenePts, during) => {
+    // Press, move, look while the button is held, let go. `mods`: keys held from the first move on (Alt is pressed
+    // after the press, as a person does where the window manager takes Alt + press); `downMods`: held at the press too.
+    const hold = async (scenePts, during, mods = [], downMods = []) => {
       const pts = scenePts.map(px);
-      mouse('mouseMove', ...pts[0]); mouse('mouseDown', ...pts[0]);
-      for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(15); }
+      const at = (type, [x, y], modifiers) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers });
+      at('mouseMove', pts[0], downMods); at('mouseDown', pts[0], downMods);
+      for (const p of pts.slice(1)) { at('mouseMove', p, ['leftButtonDown', ...mods]); await sleep(15); }
       await sleep(80);
       const seen = during ? await during() : null;
-      mouse('mouseUp', ...pts.at(-1)); await sleep(200);
+      at('mouseUp', pts.at(-1), mods); await sleep(200);
       return seen;
     };
-    const dragEnd = async (i, to, during) => {
+    const dragEnd = async (i, to, during, mods = []) => {
       const e = await js(`window.__konaiDebug.endsOnScreen()`);
       const from = [e[i][0] / v.zoom - v.scrollX, e[i][1] / v.zoom - v.scrollY];
-      return hold([from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2 + 30], [to[0] + 3, to[1] + 3], to], during);
+      return hold([from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2 + 30], [to[0] + 3, to[1] + 3], to], during, mods);
     };
     const rightClick = async (p) => {
       const [x, y] = px(p);
@@ -4713,14 +4716,68 @@ module.exports = async (ctx) => {
     const seenPort = await dragEnd(1, [660, 300], async () => { await shot('3-end-dragged-to-a-port.png'); return candidate(); });
     w2 = await get(w2.id);
     check('ports: an end let go on a port is tied to that port; its shape is outlined while it is held', seenPort === sensor.id && JSON.stringify(w2.endBinding) === JSON.stringify({ elementId: sensor.id, port: 'GND' }) && at(tips(w2)[1], [660, 300]), JSON.stringify([seenPort, w2.endBinding, tips(w2)[1]]));
+    // Let go on the outline with no key: tied to the shape as a whole, the place the line's own (as before B-2).
     await sel(w2.id); await sleep(200);
     await dragEnd(1, [705, 152]);
     w2 = await get(w2.id);
-    check('ports: an end let go on an outline keeps that place (its side and its share of it)', w2.endBinding.elementId === sensor.id && w2.endBinding.side === 'top' && Math.abs(w2.endBinding.at - 0.3) < 0.02 && w2.endBinding.port === undefined && at(tips(w2)[1], [705, 146], 2), JSON.stringify([w2.endBinding, tips(w2)[1]]));
-    await apply([{ op: 'update', id: 'sensor', set: { width: 360 } }]);
+    check('anchor: an end let go on an outline with no key is tied to the shape, its place not fixed', JSON.stringify(w2.endBinding) === JSON.stringify({ elementId: sensor.id }), JSON.stringify(w2.endBinding));
+    // With Alt: the point where it is let go is the anchor — on the outline, no snapping to the port beside it.
+    const anchorShots = process.env.KONAI_ANCHOR_SHOTS;
+    const anchorShot = async (name) => { if (anchorShots) { await sleep(250); fs.writeFileSync(path.join(anchorShots, name), (await wc.capturePage()).toPNG()); } };
+    const tie = () => js(`(() => { const a = window.__konaiDebug.action(); return a && a.tie ? JSON.parse(JSON.stringify(a.tie)) : null; })()`);
+    await sel(w2.id); await sleep(200);
+    const seenOnEdge = await dragEnd(1, [660, 262], async () => { await anchorShot('1-alt-held-on-the-outline.png'); return tie(); }, ['alt']);
     w2 = await get(w2.id);
-    check('ports: that place follows the shape when it is made wider', at(tips(w2)[1], [660 + 360 * w2.endBinding.at, 146], 2), JSON.stringify(tips(w2)[1]));
+    check('anchor: Alt held, the end let go on an outline is fixed on that point (no snap to the port 12 px away)', JSON.stringify(w2.endBinding) === JSON.stringify({ elementId: sensor.id, anchor: [0, 0.56] }) && at(tips(w2)[1], [660, 262], 0.6) && JSON.stringify(seenOnEdge?.anchor) === '[0,0.56]', JSON.stringify([w2.endBinding, tips(w2)[1], seenOnEdge]));
+    await anchorShot('2-anchored-on-the-outline.png');
+    // Inside the shape, and a big shape's inside too.
+    await sel(w2.id); await sleep(200);
+    await dragEnd(1, [720, 300], null, ['alt']);
+    w2 = await get(w2.id);
+    check('anchor: Alt held, the end let go inside a shape is fixed there', JSON.stringify(w2.endBinding) === JSON.stringify({ elementId: sensor.id, anchor: [0.4, 0.75] }) && at(tips(w2)[1], [720, 300], 0.6), JSON.stringify([w2.endBinding, tips(w2)[1]]));
+    await apply([{ op: 'update', id: 'sensor', set: { width: 300, height: 300 } }]);
+    w2 = await get(w2.id);
+    check('anchor: resized, the end keeps its shares of the shape', at(tips(w2)[1], [660 + 0.4 * 300, 150 + 0.75 * 300], 0.6), JSON.stringify(tips(w2)[1]));
+    await anchorShot('3-anchor-follows-a-resize.png');
     await undo();
+    // Alt pressed while the end is already held (the window manager never sees Alt + press): the mark comes at once.
+    await sel(w2.id); await sleep(200);
+    const seenLate = await dragEnd(1, [770, 200], async () => {
+      const before = await tie();
+      wc.sendInputEvent({ type: 'keyDown', keyCode: 'Alt', modifiers: ['alt'] }); await sleep(120);
+      const held = await tie();
+      await anchorShot('4-alt-pressed-while-held-inside.png');
+      return [before, held];
+    }, []);
+    wc.sendInputEvent({ type: 'keyUp', keyCode: 'Alt' }); await sleep(80);
+    check('anchor: Alt pressed while the end is held turns the tie into an anchor at once', !!seenLate && seenLate[0] && seenLate[0].anchor === undefined && JSON.stringify(seenLate[1]?.anchor) === JSON.stringify([0.733, 0.25]), JSON.stringify(seenLate));
+    // Right-click on the anchored end: back to the place the line finds by itself; one undo step each.
+    await sel(w2.id); await sleep(200);
+    await dragEnd(1, [720, 300], null, ['alt']);
+    await sel(w2.id); await sleep(200);
+    await rightClick([720, 300]);
+    const endItems = await menuItems();
+    await anchorShot('5-right-click-on-an-anchored-end.png');
+    await pick('autoEnd');
+    w2 = await get(w2.id);
+    check('anchor: right-click on a placed end offers つなぐ位置を自動に戻す, which frees its place', endItems.includes('autoEnd') && JSON.stringify(w2.endBinding) === JSON.stringify({ elementId: sensor.id }), JSON.stringify([endItems, w2.endBinding]));
+    await undo();
+    w2 = await get(w2.id);
+    check('anchor: that is one undo step', JSON.stringify(w2.endBinding?.anchor) === '[0.4,0.75]');
+    await key('Escape');
+    // A line newly drawn: Alt at the press fixes its start, Alt at letting go its end; Ctrl ties it to nothing.
+    await key('l');
+    await hold([[340, 330], [500, 420], [700, 330]], null, ['alt'], ['alt']);
+    const altLine = (await els()).at(-1);
+    check('anchor: a line drawn with Alt is fixed on the points where it began and ended', altLine.type === 'line' && JSON.stringify(altLine.startBinding) === JSON.stringify({ elementId: mcu.id, anchor: [0.2, 0.75] }) && JSON.stringify(altLine.endBinding) === JSON.stringify({ elementId: sensor.id, anchor: [0.267, 0.9] }) && at(tips(altLine)[0], [340, 330], 0.6), JSON.stringify([altLine.startBinding, altLine.endBinding, tips(altLine)]));
+    await anchorShot('6-a-line-drawn-with-alt.png');
+    await undo();
+    await key('l');
+    await hold([[340, 330], [500, 420], [700, 330]], null, ['control'], ['control']);
+    const freeLine = (await els()).at(-1);
+    check('anchor: Ctrl held, a line drawn over shapes is tied to nothing', freeLine.type === 'line' && freeLine.startBinding === null && freeLine.endBinding === null, JSON.stringify([freeLine.startBinding, freeLine.endBinding]));
+    await undo();
+    await key('Escape');
     // In the middle of a small shape, an end is tied to the shape as a whole, as before.
     await sel(w2.id); await sleep(200);
     await dragEnd(1, [740, 262]);

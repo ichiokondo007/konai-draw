@@ -1,7 +1,7 @@
 // A shape's connection points by hand: the right-click menu's items (add one where the outline was clicked,
 // rename or remove the one clicked) and the small box a port's name is typed in. The data is core/ports.ts and
 // core/portEdits.ts; tying a line's end to a port is pointer.ts.
-import { isBindable, placeOnOutline, portAt, portPoint } from '../core/bindings.ts';
+import { bindEndTo, bindingOf, endPoints, isBindable, placeOnOutline, portAt, portPoint } from '../core/bindings.ts';
 import { MAX_PORTS, MAX_PORT_NAME, canHoldPorts, portName } from '../core/ports.ts';
 import { addedPort, renamedPort, withoutPort } from '../core/portEdits.ts';
 import { toScreen } from '../core/view.ts';
@@ -67,12 +67,31 @@ export function installPorts(editor: Editor): void {
   editor.portItems = (hit, at) => {
     const reach = REACH / state.view.zoom;
     const item = (id: string, label: string, enabled: boolean, run: () => void): MenuItem => ({ id, label, keys: '', enabled, run });
+    // The end of the lone selected line, when it has a place of its own (an anchor, a side, a port): back to where
+    // the line meets the shape by itself.
+    const line = editor.selectedLine();
+    const ends = line && hit?.id === line.id ? endPoints(line) : null;
+    const placedEnd = line && ends ? (['start', 'end'] as const).find((end, i) => {
+      const b = bindingOf(line, end);
+      return !!b && (b.anchor !== undefined || b.side !== undefined || b.port !== undefined || b.at !== undefined) && Math.hypot(ends[i][0] - at[0], ends[i][1] - at[1]) <= reach;
+    }) : undefined;
+    const endItems: MenuEntry[] = line && placedEnd ? [
+      item('autoEnd', 'つなぐ位置を自動に戻す', true, () => {
+        const b = bindingOf(line, placedEnd);
+        if (!b) return;
+        editor.setElements(state.elements.map((el) => (el.id === line.id ? bindEndTo(line, placedEnd, { elementId: b.elementId }) : el)));
+        editor.commit();
+        editor.requestDraw();
+      }),
+      'separator',
+    ] : [];
     // A port under the pointer, of the shape clicked or (a wire's end lies on its port) of any shape there.
     const holders = hit && canHoldPorts(hit) && isBindable(hit) ? [hit] : [...state.elements].reverse().filter((el) => canHoldPorts(el) && isBindable(el));
     for (const el of holders) {
       const port = isBindable(el) ? portAt(el, at, reach) : null;
       if (!port) continue;
       return [
+        ...endItems,
         item('renamePort', '接続点の名前を変える…', true, () => startNaming(el.id, port.id, false)),
         item('removePort', '接続点を消す', true, () => {
           editor.setElements(withoutPort(state.elements, el.id, port.id));
@@ -86,7 +105,7 @@ export function installPorts(editor: Editor): void {
     const sel = editor.selected();
     const shape = hit && canHoldPorts(hit) && isBindable(hit) && sel.length === 1 && sel[0].id === hit.id ? hit : null;
     const place = shape ? placeOnOutline(shape, at, reach) : null;
-    if (!shape || !place) return [];
+    if (!shape || !place) return endItems;
     return [
       item('addPort', 'ここに接続点を足す', (shape.ports?.length ?? 0) < MAX_PORTS, () => {
         const added = addedPort(state.elements, shape.id, place.side, place.at);
