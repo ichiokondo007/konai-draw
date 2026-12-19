@@ -13,7 +13,7 @@
  },
  "summary": {
   "cases": 17,
-  "passed": 14,
+  "passed": 15,
   "warnings": 0,
   "crossings": 0,
   "applyOps": 1,
@@ -22,7 +22,7 @@
   "seconds": 255.2,
   "sessions": 17,
   "unfinished": 0,
-  "passedBefore": 14,
+  "passedBefore": 15,
   "hints": 7,
   "looseLines": 0
  },
@@ -1943,11 +1943,11 @@
       "warnings": {
        "overlap": 0,
        "label": 0,
-       "lineAcross": 3,
+       "lineAcross": 0,
        "looseEnd": 0,
        "pins": 0,
        "text": 0,
-       "total": 3
+       "total": 0
       },
       "hints": {
        "cross": 0,
@@ -1974,8 +1974,8 @@
       },
       "keyShare": 0,
       "edit": null,
-      "pass": false,
-      "passBefore": false
+      "pass": true,
+      "passBefore": true
      },
      "steps": {
       "finished": true,
@@ -2011,7 +2011,7 @@
      "rendered": true
     }
    ],
-   "pass": false
+   "pass": true
   }
  ]
 }
