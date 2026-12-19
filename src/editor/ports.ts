@@ -12,12 +12,7 @@ import type { Editor } from './editor.ts';
 /** How near (screen pixels) the outline or a port a right click must be to mean it. */
 const REACH = 10;
 
-export interface PortTools {
-  /** The menu's items for a right click at scene point `at` on the lone selected shape `hit`: none when it is not near its outline or a port. */
-  items(hit: DrawElement | null, at: Point): MenuEntry[];
-}
-
-export function createPortTools(editor: Editor): PortTools {
+export function installPorts(editor: Editor): void {
   const { state, canvas } = editor;
   const input = document.createElement('input');
   input.id = 'port-name';
@@ -69,8 +64,7 @@ export function createPortTools(editor: Editor): PortTools {
   });
   input.addEventListener('blur', () => close(true));
 
-  return {
-    items(hit, at) {
+  editor.portItems = (hit, at) => {
       const sel = editor.selected();
       const shape = hit && canHoldPorts(hit) && isBindable(hit) && sel.length === 1 && sel[0].id === hit.id ? hit : null;
       if (!shape) return [];
@@ -100,6 +94,5 @@ export function createPortTools(editor: Editor): PortTools {
         }),
         'separator',
       ];
-    },
   };
 }

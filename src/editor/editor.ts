@@ -52,6 +52,7 @@ import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type { IdTag } from '../core/idTags.ts';
+import type { MenuEntry } from '../contextMenu.ts';
 import type { ShapeName } from '../core/shapes.ts';
 import type {
   AppState, Binding, BlockArrowElement, Box, DrawElement, TableCell, TableElement, EffectKind, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View, FlowDirection,
@@ -395,6 +396,8 @@ export interface Editor {
   tableCommand(command: TableCommand, table: TableElement, range: CellRange): void;
   /** tableData.ts: the データから作成 window, for a new table (null) or to edit table `id`. */
   openTableData(id: string | null): void;
+  /** ports.ts: the right-click menu's items for the connection points of the lone selected shape `hit`, right-clicked at scene point `at`. */
+  portItems(hit: DrawElement | null, at: Point): MenuEntry[];
   /** mermaidImport.ts: the Mermaid を取り込む window. */
   openMermaidImport(): void;
   /** navigator.ts: show the whole drawing (with `onlyIfOutside`, only when some of it is out of sight); false when the view stayed. */
@@ -825,6 +828,7 @@ export function createEditor(): Editor {
     placeTable: notInstalled('placeTable'),
     openTableGrid: notInstalled('openTableGrid'),
     openTableData: notInstalled('openTableData'),
+    portItems: notInstalled('portItems'),
     openMermaidImport: notInstalled('openMermaidImport'),
     fitToScene: notInstalled('fitToScene'),
     drawNavigator: () => {},
