@@ -135,6 +135,10 @@ rectangle, a frame, a note or a table (0: sharp; left out: a roundness that fits
 with a coloured pencil (soft, a little uneven); fillDensity: how close the lines of a hachure, cross-hatch or pencil fill
 lie (1 light … 5 dense); fillAngle: the way they run, in degrees (-90..90; 0 level, 90 upright, 45 rising to the right). A style may also be just "dashed", "dotted" or "solid"
 (a dashed or dotted line or outline: strokeStyle; dashed:true and dotted:true are taken too).
+A soft, hand-coloured look (the request says 色鉛筆, coloured pencil, やわらかい): theme:"pencil" on the diagram — or
+fillStyle:"pencil" with a backgroundColor on each box — not hachure. To colour an area in so that it stands out
+(この辺を塗って目立たせる): {op:"create", element:{type:"rectangle", contains:[keys of the things], style:{preset:"pencil", color:"yellow"}}}:
+it is laid behind them.
 To stress one thing (the request says 強調, highlight, emphasize) write style:"accent" — in create, on a diagram node or
 edge, or {op:"update", id, set:{style:"accent"}} for a thing that is there — and no colour of your own: it is the
 drawing's theme's way of stressing (see Themes below).
@@ -147,7 +151,7 @@ width, height instead, send it behind with reorder to:"back"). Fields beside a p
 
 The result lists warnings — what looks wrong and can be mended in one step, each with how: shapes on top of each other,
 a thing half out of its frame, a label too big, a line across a shape or over a text, texts on each other, a text too
-small, a line's loose end lying on a shape, pins drawn as boxes. Fix every one of them (each says the operation that
+small, a line's loose end lying on a shape, pins drawn as boxes, a filled shape drawn over the things it holds. Fix every one of them (each says the operation that
 mends it) before you render or finish: a drawing with warnings left is not done. otherWarnings: N says that N more
 stand elsewhere in the drawing (in what this call did not touch): describe lists them — mend those too. It may also list hints — lines
 that cross, a text hard to read on its ground, a crowded side, a very wide or lopsided drawing: mend what can be

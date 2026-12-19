@@ -34,6 +34,8 @@ const SMALL_TEXT = 10;
 const TEXT_SLACK = 2;
 /** A text whose colour is this little apart from what is under it (contrast ratio) is hard to read. */
 const LOW_CONTRAST = 3;
+/** A filled shape less opaque than this (%) lets what is under it show: it may lie over things. */
+const SEE_THROUGH = 50;
 /** Ends on one side closer together than this (px) are crowded. */
 const CROWDED = 10;
 /** A drawing this many times wider than tall (or taller than wide), with at least MANY things, is very wide (tall). */
@@ -239,6 +241,14 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
       const titles = labelBoxes(a, measure).map((t) => shrunk(t, TEXT_SLACK));
       const under = heldBy(a).find((o) => { const bo = boxOf.get(o); return !!bo && o.type !== 'image' && (changed.has(a) || changed.has(o)) && titles.some((t) => t.width > 0 && overlaps(t, bo)); });
       if (under) out.push(`title covered: the text of ${nameOf(a)} is under ${nameOf(under)} — make room for it (a frame made with contains keeps a line free for its title), or move the text to another place of the frame`);
+    }
+    // A filled shape drawn over things it holds hides them (an area coloured in, or a frame, made after them):
+    // said when it or one of them changed. See-through, it is let be.
+    if (a.backgroundColor !== 'transparent' && a.type !== 'image' && a.type !== 'note' && a.type !== 'table' && a.opacity >= SEE_THROUGH && heldBy(a).length) {
+      const under = heldBy(a).filter((o) => o.type !== 'image' && (place.get(o) ?? 0) < (place.get(a) ?? 0));
+      if (under.length && (changed.has(a) || under.some((o) => changed.has(o)))) {
+        out.push(`covered: ${nameOf(a)} is filled and drawn over ${under.length === 1 ? nameOf(under[0]) : `${under.length} things it holds`} — send it behind them: {"op":"reorder","ids":["${a.key ?? a.id}"],"to":"back"} (a frame made with contains goes behind by itself)`);
+      }
     }
     if (!changed.has(a)) continue;
     for (const b of near(ba)) {

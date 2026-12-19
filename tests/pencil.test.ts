@@ -146,3 +146,32 @@ test('themes carry a fill and its density; the built-in 色鉛筆 draws boxes in
   assert.deepEqual(r.warnings, []);
   assert.deepEqual(r.hints, []);
 });
+
+test('other words for a fill, a line and a corner are taken: fill, stroke, roundness', () => {
+  const r = run([], [
+    { op: 'create', element: { type: 'rectangle', key: 'a', x: 0, y: 0, style: { fill: '#ffd9c2', stroke: '#d9a58a', roundness: 40 } } },
+    { op: 'create', element: { type: 'rectangle', key: 'b', x: 300, y: 0, style: { radius: 8 } } },
+  ]);
+  const a = key(r.elements, 'a');
+  assert.deepEqual([a.backgroundColor, a.strokeColor, a.cornerRadius, key(r.elements, 'b').cornerRadius], ['#ffd9c2', '#d9a58a', 40, 8]);
+  const u = run(r.elements, [{ op: 'update', id: 'b', set: { roundness: 20, fill: 'yellow', stroke: 'red' } }]);
+  const b = key(u.elements, 'b');
+  assert.deepEqual([b.cornerRadius, b.backgroundColor, b.strokeColor], [20, '#fde8a6', '#cb103d']);
+  // The word and the field together is one thing said twice: refused.
+  assert.match(refused([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, style: { fill: 'red', backgroundColor: 'blue' } } }]), /fill and backgroundColor/);
+});
+
+test('a filled shape made over what it holds hides it: said, with how to send it behind; see-through or behind, it is fine', () => {
+  const boxes = [{ op: 'create', element: { type: 'rectangle', key: 'a', x: 0, y: 0, width: 200, height: 100, labels: { center: 'A' } } }, { op: 'create', element: { type: 'rectangle', key: 'b', x: 300, y: 0, width: 200, height: 100, labels: { center: 'B' } } }];
+  const area = (style: object) => ({ op: 'create', element: { type: 'rectangle', key: 'hl', x: -40, y: -40, width: 600, height: 180, style } });
+  const over = run([], [...boxes, area({ backgroundColor: '#fff3b0', strokeColor: '#e0b400' })]);
+  assert.equal(over.warnings.length, 1);
+  assert.match(over.warnings[0], /^covered: .*"reorder","ids":\["hl"\],"to":"back"/);
+  assert.deepEqual(run(over.elements, [{ op: 'reorder', ids: ['hl'], to: 'back' }]).warnings, []);
+  // Made first (behind), see-through, or with no fill: nothing to say.
+  assert.deepEqual(run([], [area({ backgroundColor: '#fff3b0' }), ...boxes]).warnings, []);
+  assert.deepEqual(run([], [...boxes, area({ backgroundColor: '#fff3b0', opacity: 40 })]).warnings, []);
+  assert.deepEqual(run([], [...boxes, area({})]).warnings, []);
+  // A frame made with contains goes behind by itself.
+  assert.deepEqual(run([], [...boxes, { op: 'create', element: { type: 'rectangle', key: 'f', contains: ['a', 'b'], style: { backgroundColor: '#fff3b0' } } }]).warnings, []);
+});

@@ -50,7 +50,7 @@ export interface Expect {
    * of those that are plain rectangles (one at least) have corners of this radius or more.
    */
   soft?: { radius: number };
-  /** An area is to be coloured in to mark these boxes: a filled shape with no line, over each of them and behind it. */
+  /** An area is to be coloured in to mark these boxes: a filled shape under each of them (or see-through over it). */
   mark?: string[];
   /** The picture each of these boxes is to carry: [box, icon id] (the icon that suits its role, of the case's library). */
   icons?: [string, string][];
@@ -384,15 +384,15 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     const missing = [...(asked.length && pencil * 2 >= asked.length ? [] : [`pencil fills ${pencil}/${asked.length}`]), ...(plain.length && round * 2 >= plain.length ? [] : [`round corners ${round}/${plain.length}`])];
     soft = tally(missing, 2);
   }
-  // An area coloured in: a filled shape with no line that covers the middle of each box named, and lies behind it.
+  // An area coloured in: a filled shape that covers the middle of each box named and lies behind it (or, see-through, over it).
   let mark: Found | undefined;
   if (expect.mark) {
-    const areas = els.filter((el) => el.strokeColor === 'transparent' && el.backgroundColor !== 'transparent' && (el.type === 'rectangle' || el.type === 'ellipse' || el.type === 'freeshape' || el.type === 'diamond'));
+    const areas = els.filter((el) => el.backgroundColor !== 'transparent' && (el.type === 'rectangle' || el.type === 'ellipse' || el.type === 'freeshape' || el.type === 'diamond'));
     const marked = (name: string): boolean => {
       const box = found.get(name);
       if (!box) return false;
       const b = outerBounds(box), cx = b.x + b.width / 2, cy = b.y + b.height / 2;
-      return areas.some((a) => { const ab = outerBounds(a); return a !== box && cx >= ab.x && cx <= ab.x + ab.width && cy >= ab.y && cy <= ab.y + ab.height && els.indexOf(a) < els.indexOf(box); });
+      return areas.some((a) => { const ab = outerBounds(a); return a !== box && cx >= ab.x && cx <= ab.x + ab.width && cy >= ab.y && cy <= ab.y + ab.height && (els.indexOf(a) < els.indexOf(box) || a.opacity < 50); });
     };
     mark = tally(expect.mark.filter((name) => !marked(name)), expect.mark.length);
   }

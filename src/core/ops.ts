@@ -153,6 +153,19 @@ function routeOf(v: unknown): LineRoute {
 
 /** The style fields an operation may give, checked for their kind of value (their values are checked at the end). */
 const STYLE_FIELDS: readonly (keyof ElementStyle)[] = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'cornerRadius', 'fillDensity', 'fillAngle', 'opacity'];
+/** Other words a style's fields are written in (as a drawing program or a stylesheet names them). */
+const STYLE_WORDS: Readonly<Record<string, string>> = { fill: 'backgroundColor', stroke: 'strokeColor', roundness: 'cornerRadius', radius: 'cornerRadius', borderRadius: 'cornerRadius' };
+/** Fields with those words put as the fields they mean; a word beside its own field is refused (one thing said twice). */
+function plainWords(raw: Fields, where = ''): Fields {
+  if (!Object.keys(raw).some((k) => Object.hasOwn(STYLE_WORDS, k))) return raw;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const field = Object.hasOwn(STYLE_WORDS, k) ? STYLE_WORDS[k] : k;
+    if (field !== k && raw[field] !== undefined) throw new OpError(`${where}${k} and ${field} say the same thing: write ${field} only`);
+    out[field] = v;
+  }
+  return out;
+}
 const FILL_WORDS: readonly FillStyle[] = ['solid', 'hachure', 'cross-hatch', 'pencil'];
 function fillStyleFrom(v: unknown): FillStyle {
   const fill = FILL_WORDS.find((f) => f === v);
@@ -202,7 +215,7 @@ function styleFrom(raw: unknown, hasBackground = true, theme: Theme | null = nul
     if (hasBackground && mode === 'container') out.strokeColor = hue.levels[3];
     if (hasBackground && mode === 'badge') out.strokeColor = '#ffffff';
   }
-  for (const [k, v] of Object.entries(raw)) {
+  for (const [k, v] of Object.entries(plainWords(raw, 'style.'))) {
     if (k === 'preset' || k === 'color' || k === 'role') continue;
     if (k === 'strokeColor') out.strokeColor = color(v, k);
     else if (k === 'backgroundColor') out.backgroundColor = color(v, k);
@@ -511,8 +524,8 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn, theme: Theme 
   }
   const { role: _role, ...styleFields } = isFields(styleRaw) ? styleRaw : {};
   if (styleRaw !== undefined && typeof styleRaw !== 'string' && !isFields(styleRaw)) throw new OpError('style must be an object of the fields to set (or write them in set itself)');
-  for (const k of Object.keys(styleFields)) if (!STYLE_FIELDS.some((f) => f === k) && !isDashWord(k) && k !== 'preset' && k !== 'color' && !(STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) throw new OpError(`style.${k}: not a style field (the fields: ${STYLE_FIELDS.join(', ')}; to stress a thing write style: "accent")`);
-  const written = { ...fromRole, ...styleFields, ...beside };
+  for (const k of Object.keys(plainWords(styleFields, 'style.'))) if (!STYLE_FIELDS.some((f) => f === k) && !isDashWord(k) && k !== 'preset' && k !== 'color' && !(STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) throw new OpError(`style.${k}: not a style field (the fields: ${STYLE_FIELDS.join(', ')}; to stress a thing write style: "accent")`);
+  const written = plainWords({ ...fromRole, ...plainWords(styleFields, 'style.'), ...plainWords(beside) });
   // dashed: true and the like are the line's strokeStyle (see dashOf).
   const fields = Object.fromEntries(Object.entries(written).map(([k, v]): [string, unknown] => (isDashWord(k) ? ['strokeStyle', dashOf(k, v)] : k === 'route' && isLinear(el) ? [k, routeOf(v)] : [k, v])));
   let out = el;
