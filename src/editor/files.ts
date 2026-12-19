@@ -29,6 +29,7 @@ export function installFiles(editor: Editor): void {
     editor.select([]);
     state.background = result.appState.viewBackgroundColor;
     state.diagramDirection = result.appState.diagramDirection ?? null;
+    state.theme = result.appState.theme ?? null;
     state.view = { zoom: result.appState.zoom, scrollX: result.appState.scrollX, scrollY: result.appState.scrollY };
     state.filePath = filePath;
     state.dirty = false;

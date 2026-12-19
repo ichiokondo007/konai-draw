@@ -362,6 +362,8 @@ export interface AppState {
   scrollY: number;
   /** The direction the diagram operation last laid this drawing out in (see diagram.ts); left out when none. */
   diagramDirection?: FlowDirection;
+  /** The drawing's theme (its id, see theme.ts): what is made in it takes that theme's look; left out when none. */
+  theme?: string;
 }
 /** The view transform: screen = (scene + scroll) * zoom. */
 export type View = Pick<AppState, 'zoom' | 'scrollX' | 'scrollY'>;

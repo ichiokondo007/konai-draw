@@ -31,6 +31,8 @@ import { DEFAULT_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import type { LabelSlot } from '../core/labels.ts';
 import { applyOps } from '../core/ops.ts';
 import type { OpsResult } from '../core/ops.ts';
+import { allThemes, themeNamed } from '../core/theme.ts';
+import type { Theme } from '../core/theme.ts';
 import { selectionFrame, normalizeAngle, outerBounds } from '../core/rotate.ts';
 import { expandToUnits, groupExists, unitMembers } from '../core/groups.ts';
 import { DEFAULT_LAYOUT_GAP } from '../core/layout.ts';
@@ -164,6 +166,10 @@ export interface EditorState {
   layoutDirection: Direction;
   /** The direction the drawing's diagram was last laid out in by the diagram operation (kept in the file); null: none. */
   diagramDirection: FlowDirection | null;
+  /** The drawing's theme (its id, kept in the file; see core/theme.ts): what the operations make takes its look. Null: none. */
+  theme: string | null;
+  /** The user's own themes, from the settings (the built-in ones are not in this list). */
+  ownThemes: Theme[];
   /** The group entered by a double click (its members can be chosen one by one), or null (see core/groups.ts). */
   editingGroupId: string | null;
   tool: Tool;
@@ -457,6 +463,8 @@ export function createEditor(): Editor {
     layoutGap: DEFAULT_LAYOUT_GAP,
     layoutDirection: 'vertical',
     diagramDirection: null,
+    theme: null,
+    ownThemes: [],
     tool: 'selection',
     toolLocked: false,
     view: { zoom: 1, scrollX: 0, scrollY: 0 },
@@ -631,7 +639,7 @@ export function createEditor(): Editor {
 
   /** Autosave the drawing without its picture data; each picture is sent once, before the drawing that uses it. */
   /** The drawing's own settings as a file has them: background, view, and the diagram's direction when it has one. */
-  const appStateNow = () => ({ viewBackgroundColor: state.background, ...state.view, ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}) });
+  const appStateNow = () => ({ viewBackgroundColor: state.background, ...state.view, ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}), ...(state.theme ? { theme: state.theme } : {}) });
   async function writeAutosave() {
     // Only called with the preload there (see scheduleAutosave and start).
     if (!api) return;
@@ -671,8 +679,14 @@ export function createEditor(): Editor {
     if (opts.expectedRevision !== undefined && opts.expectedRevision !== state.revision) {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
     }
-    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection, background: state.background });
+    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection, background: state.background, themes: allThemes(state.ownThemes), theme: state.theme });
     if (!r.ok) return { ...r, revision: state.revision };
+    // A theme an operation named is the drawing's from here on (saved in its file), with its paper colour.
+    if (r.theme) {
+      state.theme = r.theme;
+      const paper = themeNamed(allThemes(state.ownThemes), r.theme)?.background;
+      if (paper) state.background = paper;
+    }
     // A diagram's direction is kept with the drawing (saved in its file), for the next diagram that names none.
     if (r.direction) state.diagramDirection = r.direction;
     const same = r.elements.length === state.elements.length && r.elements.every((el, i) => el === state.elements[i]);

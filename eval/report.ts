@@ -49,6 +49,7 @@ const missingOf = (c: CaseResult): string => {
     for (const x of m.texts.missing) all.add(`文字 ${x}`);
     for (const x of m.images.missing) all.add(`アイコン ${x}`);
     for (const x of m.pinLinks?.missing ?? []) all.add(`ピンの線 ${x}`);
+    for (const x of m.theme?.missing ?? []) all.add(`テーマ外 ${x}`);
     if (kaseOf(c.id)?.expect.tied && m.looseLines) all.add(`浮いた線 ${m.looseLines}`);
     if ((kaseOf(c.id)?.expect.minRails ?? 0) > (m.rails ?? 0)) all.add('共通の線がない');
     if (m.edit) {

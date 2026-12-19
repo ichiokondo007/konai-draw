@@ -1,0 +1,22 @@
+{
+  "id": "themed",
+  "order": 18,
+  "title": "テーマを指定した構成図",
+  "kind": "構成図",
+  "features": [
+    "テーマ（仕様書向け）",
+    "強調（accent）"
+  ],
+  "prompt": "「仕様書向け」のテーマで、構成図を描いてください。ブラウザ → API サーバー → データベース。API サーバーは外部の決済サービスも呼びます。決済サービスだけ強調してください。色は自分で決めず、テーマに任せてください。",
+  "expect": {
+    "boxes": [
+      { "name": "browser", "text": ["ブラウザ", "Browser"] },
+      { "name": "api", "text": ["API サーバー", "API"] },
+      { "name": "db", "text": ["データベース", "DB"], "shape": ["cylinder"] },
+      { "name": "pay", "text": ["決済サービス", "決済"] }
+    ],
+    "links": [["browser", "api"], ["api", "db"], ["api", "pay"]],
+    "theme": "spec",
+    "accent": ["pay"]
+  }
+}

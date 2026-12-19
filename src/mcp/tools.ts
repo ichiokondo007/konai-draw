@@ -14,6 +14,9 @@ import { computeFileId } from '../core/images.ts';
 import { imagePixelSize } from '../core/imageHeader.ts';
 import { filterLibraryImages, libraryMime, normalizeRelPath } from '../core/library.ts';
 import { DEFAULT_APP_STATE, parse, serialize } from '../core/scene.ts';
+import { PROJECT_SETTINGS_FILE, SETTINGS_FILE, layeredSettings, parseSettingsText, readSettings } from '../core/settings.ts';
+import type { Settings } from '../core/settings.ts';
+import { allThemes, themeNamed } from '../core/theme.ts';
 import type { AppState, Box, DrawElement, FileEntry, Files } from '../core/types.ts';
 import { MAX_IMAGE_BYTES, ROOT_FILE, isInside, savedLibraryRoot, walkLibrary } from '../main/libraryWalk.ts';
 import { approxMeasure } from './measure.ts';
@@ -30,6 +33,11 @@ export interface Tools {
    * what to write for it in operations (see tagTable in core/idTags.ts); or why the file cannot be read.
    */
   idTable(file: unknown, region: Box | null): Promise<string | { error: string }>;
+  /**
+   * The settings as they stand now: the user's `settings.json` with the working folder's `konai-draw.settings.json`
+   * over it (read at every call, so a change is taken at once), and what could not be read of them.
+   */
+  settings(): Promise<{ settings: Settings; problems: string[] }>;
   /** The checked absolute path of a .konai file (for render), or why it cannot be used. */
   filePath(file: unknown): Promise<string | { error: string }>;
 }
@@ -115,6 +123,28 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
     }
   }
 
+  async function settings(): Promise<{ settings: Settings; problems: string[] }> {
+    const problems: string[] = [];
+    const one = async (file: string | null): Promise<Settings | null> => {
+      if (!file) return null;
+      let text: string;
+      try {
+        text = await fs.readFile(file, 'utf8');
+      } catch {
+        return null;
+      }
+      const r = parseSettingsText(text);
+      if (!r.ok) {
+        problems.push(`${file} is passed over: ${r.error}`);
+        return null;
+      }
+      return readSettings(r.raw);
+    };
+    const user = await one(opts.userDataDir ? path.join(opts.userDataDir, SETTINGS_FILE) : null);
+    const project = await one(path.join(opts.cwd, PROJECT_SETTINGS_FILE));
+    return { settings: layeredSettings(user, project), problems };
+  }
+
   /** The library root's real path, or why there is none. */
   async function libraryRoot(): Promise<string | { error: string }> {
     const root = opts.userDataDir ? await savedLibraryRoot(path.join(opts.userDataDir, ROOT_FILE)) : null;
@@ -178,6 +208,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
 
   return {
     filePath,
+    settings,
 
     async describe(file) {
       const full = await filePath(file);
@@ -194,7 +225,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       // What looks wrong in the drawing as it stands (see core/warnings.ts): said when there is something to say.
       const said = sceneNotes(d.elements, approxMeasure, d.appState.viewBackgroundColor);
       const warnings = capped(said.warnings), hints = capped(said.hints);
-      return { ok: true, data: { revision: d.revision, bounds: box, elements: scene.elements, ...(warnings.length ? { warnings } : {}), ...(hints.length ? { hints } : {}) } };
+      return { ok: true, data: { revision: d.revision, ...(d.appState.theme ? { theme: d.appState.theme } : {}), bounds: box, elements: scene.elements, ...(warnings.length ? { warnings } : {}), ...(hints.length ? { hints } : {}) } };
     },
 
     async applyOps(file, ops, expectedRevision) {
@@ -207,16 +238,33 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       }
       const icons = await iconsFor(ops);
       if ('error' in icons) return fail(icons.error);
+      const set = (await settings()).settings;
+      const themes = allThemes(set.themes);
+      // The drawing's theme: the one kept with it; a drawing with nothing in it yet takes the settings' default.
+      const usual = d.elements.length || d.appState.theme ? null : themeNamed(themes, set.defaults.theme);
+      const drawingTheme = d.appState.theme ?? usual?.id ?? null;
+      const paper = usual?.background ?? d.appState.viewBackgroundColor;
       const ctx: OpsContext = {
         measure: approxMeasure, now: Date.now(), style: { ...DEFAULT_STYLE }, font: DEFAULT_FONT,
         image: (icon) => icons.get(icon) ?? `no icon ${icon}`,
-        direction: d.appState.diagramDirection ?? null,
-        background: d.appState.viewBackgroundColor,
+        direction: d.appState.diagramDirection ?? set.defaults.direction,
+        background: paper,
+        themes,
+        theme: drawingTheme,
       };
       const r = applyOps(d.elements, ops, ctx);
       if (!r.ok) return fail(r.index >= 0 ? `operation ${r.index}: ${r.error}` : r.error);
-      // A diagram's direction is kept in the file, for the next diagram that names none.
-      const text = serialize(r.elements, r.direction ? { ...d.appState, diagramDirection: r.direction } : d.appState, { ...d.files, ...r.files });
+      // Kept in the file: a diagram's direction, for the next diagram that names none; the theme (named by an
+      // operation, or the default a new drawing took) and its paper colour.
+      const theme = r.theme ?? drawingTheme;
+      const named = r.theme ? themeNamed(themes, r.theme) : null;
+      const appState: AppState = {
+        ...d.appState,
+        viewBackgroundColor: named?.background ?? paper,
+        ...(r.direction ? { diagramDirection: r.direction } : {}),
+        ...(theme ? { theme } : {}),
+      };
+      const text = serialize(r.elements, appState, { ...d.files, ...r.files });
       try {
         await write(full, text);
       } catch (err) {
@@ -226,8 +274,8 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       history.set(full, { before: [...(h && h.wrote === d.text ? h.before : []), d.text].slice(-MAX_UNDO), wrote: text });
       // Warnings that stand elsewhere in the drawing (not of what this call made or changed): their number, so the
       // agent does not take an empty list for a clean drawing. describe lists them.
-      const otherWarnings = warningsLeft(sceneNotes(r.elements, approxMeasure, d.appState.viewBackgroundColor).warnings, r.warnings);
-      return { ok: true, data: { revision: revisionOf(text), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(otherWarnings ? { otherWarnings } : {}), ...(r.hints.length ? { hints: r.hints } : {}) } };
+      const otherWarnings = warningsLeft(sceneNotes(r.elements, approxMeasure, appState.viewBackgroundColor).warnings, r.warnings);
+      return { ok: true, data: { revision: revisionOf(text), ...(r.theme ? { theme: r.theme } : {}), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(otherWarnings ? { otherWarnings } : {}), ...(r.hints.length ? { hints: r.hints } : {}) } };
     },
 
     async idTable(file, region) {
