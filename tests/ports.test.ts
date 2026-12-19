@@ -30,11 +30,12 @@ test('ports of a side without a place share it out evenly, in their order; a pla
   assert.deepEqual(portPlaces(undefined), []);
 });
 
-test('a name means the port with that id, else every port so named; new ids do not repeat', () => {
+test('a name means every port with that id or that name; new ids do not repeat', () => {
   assert.deepEqual(portsNamed(ports, 'RX').map((p) => p.id), ['RX']);
   assert.deepEqual(portsNamed(ports, 'rx').map((p) => p.id), ['RX']);
   const gnd: Port[] = [{ id: 'GND', side: 'left' }, { id: 'GND#2', name: 'GND', side: 'right' }];
-  assert.deepEqual(portsNamed(gnd, 'GND').map((p) => p.id), ['GND']);
+  assert.deepEqual(portsNamed(gnd, 'GND').map((p) => p.id), ['GND', 'GND#2']);
+  assert.deepEqual(portsNamed(gnd, 'GND#2').map((p) => p.id), ['GND#2']);
   assert.deepEqual(portsNamed([{ id: 'a', name: 'GND', side: 'left' }, { id: 'b', name: 'GND', side: 'left' }], 'GND').map((p) => p.id), ['a', 'b']);
   assert.equal(freshPortId('GND', new Set()), 'GND');
   assert.equal(freshPortId('GND', new Set(['GND', 'GND#2'])), 'GND#3');

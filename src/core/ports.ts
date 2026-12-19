@@ -82,11 +82,9 @@ export function freshPortId(name: string, taken: ReadonlySet<string>): string {
   for (let i = 2; ; i++) if (!taken.has(`${base}#${i}`)) return `${base}#${i}`;
 }
 
-/** The ports a name means: the one with that id, else all whose name it is. */
+/** The ports a name means: those with that id or that name (a part's three GNDs are GND, GND#2, GND#3, all named GND). */
 export function portsNamed(ports: readonly Port[] | undefined, name: string): Port[] {
-  const list = ports ?? [];
-  const exact = list.find((p) => p.id === name);
-  return exact ? [exact] : list.filter((p) => portName(p) === name);
+  return (ports ?? []).filter((p) => p.id === name || portName(p) === name);
 }
 
 /** The element with these ports (none: without the field). */
