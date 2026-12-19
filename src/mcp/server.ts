@@ -54,13 +54,16 @@ A flowchart you have as Mermaid text goes in as it is, as the same diagram:
 A sequence diagram (who tells whom what, in order of time) is one sequence operation — not boxes, lifelines and arrows made one by one:
 {op:"sequence", actors?:[{key, label?, shape?}], messages:[{from, to, label?, kind?:"call"|"reply"|"async", key?}], key?, theme?}
 - actors stand in a row as written (left out: as the messages first name them); messages run from the top in the order written
-  (from = to: back to itself). Keys: the actor's, "<actor>.life" (its lifeline), m1, m2… (messages without a key of their own).
-- To add or change a message or an actor, give the whole operation again with it: only what differs changes.
+  (from = to: back to itself; a reply is dashed). Keys: the actor's, "<actor>.life" (its lifeline), m1, m2… (messages without a key).
+- To add to one that is drawn, write only what is new with where it goes: {op:"sequence", actors:[{key, label, after:"api"}],
+  messages:[{from, to, label, before:"m3"}]} (before / after: a message's or an actor's key); a message written with a key
+  that is there is changed. Without before / after the operation says the whole diagram anew.
 An ER diagram (tables and how they refer to each other) is one er operation:
 {op:"er", tables:[{key, name?, columns:[{name, type?, pk?, fk?:"table.column"}]}], relations?:[{from:"table.column", to:"table.column",
  kind?:"1-1"|"1-n"|"n-1"|"n-n", label?}], layout?:"LR"|"TB"|"keep", theme?}
-- each table is a table (its name, then a row per column); a relation — fk makes one — is a line tied at its columns' rows.
-  Given again, a table's columns follow what is written. describe lists the kinds a drawing holds (kinds: key, kind).
+- each table is a table (its name, then a row per column); a relation — fk makes one — is a line tied at its columns' rows
+  (from / to may name a table alone: its key's row). Given again, a table's columns follow what is written.
+  describe lists the kinds a drawing holds (kinds: key, kind).
 
 Operations:
 - create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, key?, ...}}
@@ -206,7 +209,7 @@ export async function startServer(): Promise<void> {
 
   server.registerTool('apply_ops', {
     description: 'Apply a list of drawing operations to a .konai file, all or nothing (see the server instructions for the operations). Returns the new revision, ids, refs, warnings (to mend) and hints (may be better mended). '
-      + 'A sequence diagram is one {op:"sequence"}, an ER diagram one {op:"er"} (see the instructions). Looks by name: theme on a diagram (the instructions list the themes) — for a coloured-pencil look (色鉛筆) theme:"pencil", or fillStyle:"pencil" on each box (pencil, not hachure: hachure is plain hatching).',
+      + 'A sequence diagram is one {op:"sequence", actors:[{key, label}], messages:[{from, to, label, kind?:"reply"}]}; an ER diagram one {op:"er", tables:[{key, name, columns:[{name, pk?, fk?:"table.column"}]}], relations?:[{from:"table.column", to:"table.column", kind?:"1-n"}]} — not boxes and lines made one by one. Looks by name: theme on a diagram (the instructions list the themes) — for a coloured-pencil look (色鉛筆) theme:"pencil", or fillStyle:"pencil" on each box (pencil, not hachure: hachure is plain hatching).',
     inputSchema: z.object({
       file,
       ops: z.array(z.record(z.string(), z.unknown())).describe('Operations, e.g. {"op":"create","element":{"type":"rectangle","key":"api","x":0,"y":0,"labels":{"center":"API"}}}'),

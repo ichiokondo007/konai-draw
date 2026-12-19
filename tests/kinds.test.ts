@@ -94,8 +94,8 @@ test('sequence: actors left out are taken from the messages; a key names it; two
 test('sequence: what cannot be is refused with what to write', () => {
   assert.match(refused([], [{ op: 'sequence', actors: [{ key: 'a', label: 'A' }], messages: [{ from: 'a', to: 'b', label: 'x' }] }]), /sequence: messages\[0\]\.to: no actor b \(the actors: a\)/);
   assert.match(refused([], [{ op: 'sequence', actors: [{ key: 'a', label: 'A' }] }]), /sequence needs messages.*\{op:"sequence", actors:\[/);
-  assert.match(refused([], [{ op: 'sequence', messages: [{ from: 'a', to: 'b', text: 'x' }] }]), /messages\[0\]\.text: not a field of a message \(from, to, label, kind, key\)/);
-  assert.match(refused([], [{ op: 'sequence', messages: [{ from: 'a', to: 'b', kind: 'sync' }] }]), /kind must be call, reply or async/);
+  assert.match(refused([], [{ op: 'sequence', messages: [{ from: 'a', to: 'b', text: 'x' }] }]), /messages\[0\]\.text: not a field of a message \(from, to, label, kind, key/);
+  assert.match(refused([], [{ op: 'sequence', messages: [{ from: 'a', to: 'b', kind: 'loud' }] }]), /kind must be call, reply or async/);
   assert.match(refused([], [{ op: 'sequence', steps: [] }]), /steps: not a field of sequence/);
 });
 
@@ -151,7 +151,8 @@ test('er given again: a column added is a row more in the same table, and the re
 test('er: what cannot be is refused with what there is', () => {
   assert.match(refused([], [{ op: 'er', tables: [{ key: 'a', name: 'A', columns: [{ name: 'id' }] }], relations: [{ from: 'a.id', to: 'b.id' }] }]), /er: relations\[0\]\.to: no table b \(the tables: a\)/);
   assert.match(refused([], [{ op: 'er', tables: [{ key: 'a', name: 'A', columns: [{ name: 'id' }] }, { key: 'b', name: 'B', columns: [{ name: 'id' }] }], relations: [{ from: 'a.x', to: 'b.id' }] }]), /no column x in a \(its columns: id\)/);
-  assert.match(refused([], [{ op: 'er', tables: [{ key: 'a', name: 'A', columns: [{ name: 'id' }] }], relations: [{ from: 'a', to: 'a.id' }] }]), /write it as table\.column/);
+  assert.match(refused([], [{ op: 'er', tables: [{ key: 'a', name: 'A', columns: [{ name: 'id' }] }], relations: [{ from: 'x', to: 'a.id' }] }]), /write it as table\.column/);
+  assert.match(refused([], [{ op: 'er', tables: [{ key: 'a', name: 'A', columns: [{ name: 'id' }] }], relations: [{ from: 'a', to: 'a.id' }] }]), /relations\[0\]: a relation of a table to itself is not drawn/);
   assert.match(refused([], [{ op: 'er' }]), /er needs tables.*\{op:"er", tables:\[/);
 });
 
@@ -171,4 +172,56 @@ test('a drawing put together by hand that a kind draws gets a hint naming the ki
   assert.equal(run([], [LOGIN]).hints.some((h) => h.startsWith('kind:')), false);
   assert.equal(run([], [SHOP]).hints.some((h) => h.startsWith('kind:')), false);
   assert.equal(run([], [{ op: 'diagram', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], edges: [{ from: 'a', to: 'b' }] }]).hints.some((h) => h.startsWith('kind:')), false);
+});
+
+test('sequence takes the words a model writes: participants, actors as plain names, style dashed and kind return for a reply', () => {
+  const r = run([], [{ op: 'sequence', participants: ['利用者', 'API サーバー'], messages: [{ from: '利用者', to: 'API サーバー', label: '頼む' }, { from: 'API サーバー', to: '利用者', label: '返す', style: 'dashed' }, { from: 'API サーバー', to: '利用者', label: '知らせる', kind: 'return' }] }]);
+  assert.deepEqual(r.warnings, []);
+  const api = key(r.elements, 'API_サーバー');
+  assert.equal((api as { labels?: { center?: string } }).labels?.center, 'API サーバー');
+  assert.deepEqual([line(r.elements, 'm2').strokeStyle, line(r.elements, 'm3').strokeStyle, line(r.elements, 'm1').strokeStyle], ['dashed', 'dashed', 'solid']);
+  assert.equal(line(r.elements, 'm1').endBinding?.elementId, key(r.elements, 'API_サーバー.life').id);
+});
+
+test('sequence: messages and actors put into the one that is there, by before and after — the rest is as it was written before', () => {
+  const first = run([], [LOGIN]);
+  const added = run(first.elements, [{ op: 'sequence', actors: [{ key: 'cache', label: 'キャッシュ', after: 'api' }],
+    messages: [{ from: 'api', to: 'cache', label: 'セッションを確認', before: 'm3', key: 'peek' }, { from: 'cache', to: 'api', label: 'なし', style: 'dashed', before: 'm3' }] }], ctx({ kinds: first.kinds }));
+  assert.deepEqual(added.warnings, []);
+  for (const k of ['user', 'web', 'api', 'db', 'm1', 'm2', 'm3', 'result']) assert.equal(key(added.elements, k).id, key(first.elements, k).id, `${k} is the same element`);
+  const y = (k: string) => endPoints(line(added.elements, k))[0][1];
+  assert.ok(y('m2') < y('peek') && y('peek') < y('m6') && y('m6') < y('m3') && y('m3') < y('result'), 'the two new ones before m3, in the order written');
+  assert.equal(line(added.elements, 'm6').label, 'なし');
+  assert.ok(key(added.elements, 'cache').x > key(added.elements, 'api').x && key(added.elements, 'db').x > key(added.elements, 'cache').x);
+  const spec = (added.kinds as KindRecord[])[0].spec as { actors: { key: string }[]; messages: { key: string }[] };
+  assert.deepEqual(spec.actors.map((a) => a.key), ['user', 'web', 'api', 'cache', 'db']);
+  assert.deepEqual(spec.messages.map((m) => m.key), ['m1', 'm2', 'peek', 'm6', 'm3', 'm4', 'm5', 'result']);
+  // after, and a message changed by its key.
+  const more = run(added.elements, [{ op: 'sequence', messages: [{ from: 'web', to: 'user', label: 'おわり', after: 'result' }, { key: 'm1', from: 'user', to: 'web', label: '開く', after: 'm2' }] }], ctx({ kinds: added.kinds }));
+  assert.equal(line(more.elements, 'm1').label, '開く');
+  assert.ok(endPoints(line(more.elements, 'm1'))[0][1] > endPoints(line(more.elements, 'm2'))[0][1]);
+  assert.match(refused(first.elements, [{ op: 'sequence', messages: [{ from: 'api', to: 'db', label: 'x', before: 'm9' }] }]), /sequence: no sequence here to put messages into|no message m9/);
+  const noSuch = applyOps(first.elements, [{ op: 'sequence', messages: [{ from: 'api', to: 'db', label: 'x', before: 'm9' }] }], ctx({ kinds: first.kinds }));
+  assert.ok(!noSuch.ok && /messages\[0\]\.before: no message m9 \(the messages: m1, m2, m3, m4, m5, result\)/.test(noSuch.error), noSuch.ok ? '' : noSuch.error);
+});
+
+test('er takes the words a model writes: entities, key pk / fk, fk true or a table\'s name, relations from table to table with fromCard and toCard', () => {
+  const r = run([], [{ op: 'er', entities: [
+    { key: 'customer', name: '顧客', columns: [{ name: '顧客ID', key: 'pk' }, { name: '名前' }] },
+    { key: 'order', name: '注文', columns: [{ name: '注文ID', key: 'pk' }, { name: '顧客ID', key: 'fk' }, { name: '注文日' }] },
+    { key: 'item', name: '明細', columns: [{ name: '明細ID', pk: true }, { name: '注文ID', fk: 'order' }, { name: '数量' }] }],
+    relations: [{ from: 'customer', to: 'order', fromCard: '1', toCard: 'N' }] }]);
+  assert.deepEqual(r.warnings, []);
+  const customer = table(r.elements, 'customer'), order = table(r.elements, 'order'), item = table(r.elements, 'item');
+  assert.deepEqual([customer.cells[1][0].bold, order.cells[2][0].italic, item.cells[2][0].italic], [true, true, true]);
+  // From table to table: tied at the row of the key they share (顧客ID in both).
+  const rel = line(r.elements, 'customer>order');
+  assert.equal(rel.label, '1 : 多');
+  const [a, b] = endPoints(rel);
+  assert.ok(Math.abs(a[1] - rowY(customer, 1)) < 1.5 && Math.abs(b[1] - rowY(order, 2)) < 1.5, `${a[1]} ${rowY(customer, 1)} ${b[1]} ${rowY(order, 2)}`);
+  // fk naming a table: to that table's key.
+  const fk = line(r.elements, 'item>order');
+  assert.ok(Math.abs(endPoints(fk)[1][1] - rowY(order, 1)) < 1.5 && fk.label === '多 : 1');
+  const more = run([], [{ op: 'er', tables: [{ key: 'a', name: 'A', columns: [{ name: 'id', pk: true }] }, { key: 'b', name: 'B', columns: [{ name: 'id', pk: true }, { name: 'a_id', fk: true }] }], relations: [{ from: 'b', to: 'a', kind: 'N:1' }, { from: 'a.id', to: 'b.id', kind: 'one-to-one', key: 'same' }] }]);
+  assert.deepEqual([line(more.elements, 'b>a').label, line(more.elements, 'same').label], ['多 : 1', '1 : 1']);
 });

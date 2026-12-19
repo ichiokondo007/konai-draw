@@ -104,46 +104,89 @@ function dropStale(host: KindHost, before: KindRecord | undefined, made: readonl
 // ---- sequence ----
 
 const SEQUENCE_FIELDS = ['op', 'key', 'actors', 'messages', 'x', 'y'];
-const ACTOR_FIELDS = ['key', 'label', 'shape', 'style'];
-const MESSAGE_FIELDS = ['from', 'to', 'label', 'kind', 'key'];
+const ACTOR_FIELDS = ['key', 'label', 'shape', 'style', 'before', 'after'];
+const MESSAGE_FIELDS = ['from', 'to', 'label', 'kind', 'key', 'before', 'after', 'style', 'dashed'];
+/** Other words for a message's kind, as they are written elsewhere. */
+const MESSAGE_KINDS: Readonly<Record<string, 'call' | 'reply' | 'async'>> = { call: 'call', sync: 'call', request: 'call', reply: 'reply', return: 'reply', response: 'reply', dashed: 'reply', async: 'async' };
+interface Actor { key: string; label: string; shape?: string; style?: unknown }
+interface Message { from: string; to: string; label: string; kind: 'call' | 'reply' | 'async'; key: string }
 const SEQUENCE_EXAMPLE = '{op:"sequence", actors:[{key:"user", label:"User"}, {key:"api", label:"API"}], messages:[{from:"user", to:"api", label:"log in"}, {from:"api", to:"user", label:"token", kind:"reply"}]}';
 /** Between two actors' middles at least; between an actor's bottom and the first message, and from message to message; what a message to itself takes more; under the last message. */
 const SEQ = { apart: 200, margin: 56, step: 56, self: 30, selfOut: 46, tail: 40, labelRoom: 48 } as const;
 
-function applySequence(raw: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+function applySequence(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+  // participants is another word for actors.
+  const { participants, ...rest } = given;
+  if (participants !== undefined && given.actors !== undefined) throw new KindError('participants and actors say the same thing: write actors only');
+  const raw: Fields = participants === undefined ? given : { ...rest, actors: participants };
   const extra = Object.keys(raw).find((k) => !SEQUENCE_FIELDS.includes(k));
   if (extra !== undefined) throw new KindError(`${extra}: not a field of sequence (${SEQUENCE_FIELDS.filter((k) => k !== 'op').join(', ')})`);
-  const messages = entries(raw, 'messages', MESSAGE_FIELDS, 'a message');
-  if (!messages.length) throw new KindError(`sequence needs messages: ${SEQUENCE_EXAMPLE}`);
   const name = raw.key === undefined ? 'sequence' : aKey(raw.key, 'key');
   const prefix = raw.key === undefined ? '' : `${name}.`;
-  // The actors as written; left out, those the messages name, in the order they come.
-  const written = entries(raw, 'actors', ACTOR_FIELDS, 'an actor');
-  const actors: { key: string; label: string; shape?: string; style?: unknown }[] = written.map((a, i) => {
+  // An actor may be written as its name alone.
+  const plain: Fields = Array.isArray(raw.actors) ? { ...raw, actors: raw.actors.map((a: unknown) => (typeof a === 'string' ? { key: isKey(a) && !a.includes('>') ? a : a.trim().replace(/[\s>]+/g, '_'), label: a } : a)) } : raw;
+  const writtenActors = entries(plain, 'actors', ACTOR_FIELDS, 'an actor');
+  const writtenMessages = entries(raw, 'messages', MESSAGE_FIELDS.filter((k) => k !== 'style' && k !== 'dashed').concat(['style', 'dashed']), 'a message');
+  // What was written before (the same sequence given earlier): messages and actors with before / after are put into it.
+  const was = before?.spec as { actors?: Actor[]; messages?: Message[] } | undefined;
+  const into = [...writtenActors, ...writtenMessages].some((e) => e.before !== undefined || e.after !== undefined);
+  if (into && !was?.messages) throw new KindError('no sequence here to put messages into (before / after name a message of a sequence already drawn): write all the actors and messages');
+  if (!writtenMessages.length && !into) throw new KindError(`sequence needs messages: ${SEQUENCE_EXAMPLE}`);
+
+  const actors: Actor[] = into ? [...(was?.actors ?? [])] : [];
+  for (const [i, a] of writtenActors.entries()) {
     const key = aKey(a.key, `actors[${i}].key`);
     if (a.shape !== undefined && !isShapeName(a.shape)) throw new KindError(`actors[${i}].shape: no shape ${String(a.shape)}`);
-    return { key, label: text(a.label, `actors[${i}].label`) ?? key, ...(typeof a.shape === 'string' ? { shape: a.shape } : {}), ...(a.style === undefined ? {} : { style: a.style }) };
-  });
-  if (new Set(actors.map((a) => a.key)).size !== actors.length) throw new KindError('actors: a key is written twice');
-  if (!written.length) {
-    for (const [i, m] of messages.entries()) for (const end of ['from', 'to'] as const) {
-      const key = aKey(m[end], `messages[${i}].${end}`);
-      if (!actors.some((a) => a.key === key)) actors.push({ key, label: key });
+    const actor: Actor = { key, label: text(a.label, `actors[${i}].label`) ?? key, ...(typeof a.shape === 'string' ? { shape: a.shape } : {}), ...(a.style === undefined ? {} : { style: a.style }) };
+    const at = actors.findIndex((x) => x.key === key);
+    if (at >= 0 && !into) throw new KindError('actors: a key is written twice');
+    if (at >= 0) actors.splice(at, 1);
+    const near = a.before ?? a.after;
+    if (near === undefined) { if (at >= 0) actors.splice(at, 0, actor); else actors.push(actor); continue; }
+    const place = actors.findIndex((x) => x.key === near || x.label === near);
+    if (place < 0) throw new KindError(`actors[${i}].${a.before !== undefined ? 'before' : 'after'}: no actor ${String(near)} (the actors: ${actors.map((x) => x.key).join(', ')})`);
+    actors.splice(a.before !== undefined ? place : place + 1, 0, actor);
+  }
+  /** An actor by its key, or by the name it shows. */
+  const actorOf = (v: unknown): string | undefined => actors.find((a) => a.key === v)?.key ?? actors.find((a) => a.label === v)?.key;
+  if (!writtenActors.length && !into) {
+    for (const [i, m] of writtenMessages.entries()) for (const end of ['from', 'to'] as const) {
+      const said = text(m[end], `messages[${i}].${end}`, true) ?? '';
+      const key = isKey(said) && !said.includes('>') ? said : said.trim().replace(/[\s>]+/g, '_');
+      if (!actors.some((a) => a.key === key)) actors.push({ key: aKey(key, `messages[${i}].${end}`), label: said });
     }
   }
-  // A message with no key is called by its number among those with none (m1, m2…): one put in with a key of its own leaves the others' names as they were.
+  // A message with no key is called by a number of its own (m1, m2…): one put in later leaves the others' names as they were.
+  const messages: Message[] = into ? [...(was?.messages ?? [])] : [];
+  const taken = new Set([...messages.map((m) => m.key), ...writtenMessages.map((m) => m.key).filter((k): k is string => typeof k === 'string')]);
   let unnamed = 0;
-  const said = messages.map((m, i) => {
+  const freeName = (): string => { for (;;) { const k = `${prefix}m${++unnamed}`; if (!taken.has(k)) { taken.add(k); return k; } } };
+  for (const [i, m] of writtenMessages.entries()) {
     const ends = (['from', 'to'] as const).map((end) => {
-      const key = text(m[end], `messages[${i}].${end}`, true) ?? '';
-      if (!actors.some((a) => a.key === key)) throw new KindError(`messages[${i}].${end}: no actor ${key} (the actors: ${actors.map((a) => a.key).join(', ')})`);
+      const key = actorOf(text(m[end], `messages[${i}].${end}`, true));
+      if (!key) throw new KindError(`messages[${i}].${end}: no actor ${String(m[end])} (the actors: ${actors.map((a) => a.key).join(', ')})`);
       return key;
     });
-    const kind = m.kind ?? 'call';
-    if (kind !== 'call' && kind !== 'reply' && kind !== 'async') throw new KindError(`messages[${i}].kind must be call, reply or async`);
-    return { from: ends[0], to: ends[1], label: text(m.label, `messages[${i}].label`) ?? '', kind, key: m.key === undefined ? `${prefix}m${++unnamed}` : aKey(m.key, `messages[${i}].key`) };
-  });
-  if (new Set(said.map((m) => m.key)).size !== said.length) throw new KindError('messages: a key is written twice');
+    const word = m.kind === undefined ? (m.style === 'dashed' || m.dashed === true || (isFields(m.style) && m.style.strokeStyle === 'dashed') ? 'reply' : 'call') : m.kind;
+    const kind = typeof word === 'string' && Object.hasOwn(MESSAGE_KINDS, word) ? MESSAGE_KINDS[word] : undefined;
+    if (!kind) throw new KindError(`messages[${i}].kind must be call, reply or async`);
+    if (m.style !== undefined && m.style !== 'dashed' && m.style !== 'solid' && !isFields(m.style)) throw new KindError(`messages[${i}].style: a message is told by its kind ("reply": a dashed line back)`);
+    const key = m.key === undefined ? freeName() : aKey(m.key, `messages[${i}].key`);
+    const message: Message = { from: ends[0], to: ends[1], label: text(m.label, `messages[${i}].label`) ?? '', kind, key };
+    const at = messages.findIndex((x) => x.key === key);
+    if (at >= 0 && !into) throw new KindError('messages: a key is written twice');
+    if (at >= 0) messages.splice(at, 1);
+    const near = m.before ?? m.after;
+    if (near === undefined) { if (at >= 0) messages.splice(at, 0, message); else messages.push(message); continue; }
+    const place = messages.findIndex((x) => x.key === near);
+    if (place < 0) throw new KindError(`messages[${i}].${m.before !== undefined ? 'before' : 'after'}: no message ${String(near)} (the messages: ${messages.map((x) => x.key).join(', ')})`);
+    // Several put before one message stand in the order they are written.
+    messages.splice(m.before !== undefined ? place : place + 1, 0, message);
+  }
+  const written = writtenActors.length ? [0] : [];
+  const said = messages;
+  const index0 = (key: string): number => actors.findIndex((a) => a.key === key);
+  for (const [i, m] of said.entries()) if (index0(m.from) < 0 || index0(m.to) < 0) throw new KindError(`messages[${i}]: its actor is no longer among the actors`);
   const x0 = number(raw.x, 'x'), y0 = number(raw.y, 'y');
 
   // The actors' boxes: made where they are not there, their words set where they are.
@@ -231,21 +274,37 @@ function applySequence(raw: Fields, host: KindHost, before: KindRecord | undefin
     made.push(m.key);
   }
   dropStale(host, before, made, 'sequence');
-  const { op: _op, ...spec } = raw;
-  return { key: name, kind: 'sequence', spec, made };
+  // Kept as it now stands, every actor and message by its key: what a later one is put into.
+  return { key: name, kind: 'sequence', spec: { ...(raw.key === undefined ? {} : { key: name }), actors, messages: said }, made };
 }
 
 // ---- ER ----
 
 const ER_FIELDS = ['op', 'key', 'tables', 'relations', 'layout', 'x', 'y'];
 const TABLE_FIELDS = ['key', 'name', 'columns'];
-const COLUMN_FIELDS = ['name', 'type', 'pk', 'fk'];
-const RELATION_FIELDS = ['from', 'to', 'kind', 'label', 'key'];
+const COLUMN_FIELDS = ['name', 'type', 'pk', 'fk', 'key'];
+const RELATION_FIELDS = ['from', 'to', 'kind', 'label', 'key', 'fromCard', 'toCard'];
+/** One end of a relation as it is counted: one, or many. */
+const countOf = (v: unknown): '1' | 'n' | undefined => {
+  if (v === undefined) return undefined;
+  const w = String(v).trim().toLowerCase();
+  return w === '1' || w === 'one' || w === '0..1' || w === '1..1' ? '1' : w === 'n' || w === 'm' || w === '*' || w === 'many' || w === '多' || w === '0..*' || w === '1..*' || w === '0..n' || w === '1..n' ? 'n' : undefined;
+};
+/** A relation's kind as written (1-n, 1:N, one-to-many…) as 1-1, 1-n, n-1 or n-n. */
+function relationKind(v: string): string | undefined {
+  const m = /^\s*([^\s:\-]+)\s*(?:[:\-]|-?to-?)\s*([^\s:\-]+)\s*$/i.exec(v);
+  const a = m ? countOf(m[1]) : undefined, b = m ? countOf(m[2]) : undefined;
+  return a && b ? `${a}-${b}` : undefined;
+}
 const ER_EXAMPLE = '{op:"er", tables:[{key:"customer", name:"Customer", columns:[{name:"id", pk:true}, {name:"name"}]}, {key:"order", name:"Order", columns:[{name:"id", pk:true}, {name:"customer_id", fk:"customer.id"}]}]}';
 const CARDINALITY: Readonly<Record<string, string>> = { '1-1': '1 : 1', '1-n': '1 : 多', 'n-1': '多 : 1', 'n-n': '多 : 多' };
 const DIRECTIONS: readonly string[] = ['TB', 'LR', 'BT', 'RL'];
 
-function applyEr(raw: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+  // entities is another word for tables.
+  const { entities, ...rest } = given;
+  if (entities !== undefined && given.tables !== undefined) throw new KindError('entities and tables say the same thing: write tables only');
+  const raw: Fields = entities === undefined ? given : { ...rest, tables: entities };
   const extra = Object.keys(raw).find((k) => !ER_FIELDS.includes(k));
   if (extra !== undefined) throw new KindError(`${extra}: not a field of er (${ER_FIELDS.filter((k) => k !== 'op').join(', ')})`);
   const written = entries(raw, 'tables', TABLE_FIELDS, 'a table');
@@ -255,17 +314,43 @@ function applyEr(raw: Fields, host: KindHost, before: KindRecord | undefined): K
   if (raw.layout !== undefined && !keep && !DIRECTIONS.includes(String(raw.layout))) throw new KindError('layout must be TB, LR, BT, RL or keep');
   const tables = written.map((t, i) => {
     const key = aKey(t.key, `tables[${i}].key`);
-    const columns = entries(t, 'columns', COLUMN_FIELDS, 'a column').map((c, j) => ({
-      name: text(c.name, `tables[${i}].columns[${j}].name`, true) ?? '', type: text(c.type, `tables[${i}].columns[${j}].type`),
-      pk: c.pk === true, fk: text(c.fk, `tables[${i}].columns[${j}].fk`),
-    }));
+    const columns = entries(t, 'columns', COLUMN_FIELDS, 'a column').map((c, j) => {
+      // key: "pk" / "fk" say the same as pk: true / fk: true; fk may name what it refers to (table.column, or a table for its key).
+      if (c.key !== undefined && c.key !== 'pk' && c.key !== 'fk') throw new KindError(`tables[${i}].columns[${j}].key must be pk or fk (or write pk: true, fk: "table.column")`);
+      if (c.fk !== undefined && typeof c.fk !== 'string' && typeof c.fk !== 'boolean') throw new KindError(`tables[${i}].columns[${j}].fk must be true, or what it refers to: "table.column"`);
+      return {
+        name: text(c.name, `tables[${i}].columns[${j}].name`, true) ?? '', type: text(c.type, `tables[${i}].columns[${j}].type`),
+        pk: c.pk === true || c.key === 'pk', fk: typeof c.fk === 'string' ? c.fk : undefined, refers: c.fk === true || c.key === 'fk' || typeof c.fk === 'string',
+      };
+    });
     if (!columns.length) throw new KindError(`tables[${i}] needs columns: [{name:"id", pk:true}, {name:"name"}]`);
     return { key, name: text(t.name, `tables[${i}].name`) ?? key, columns };
   });
   if (new Set(tables.map((t) => t.key)).size !== tables.length) throw new KindError('tables: a key is written twice');
   /** A column named as table.column: its table (one written here, or one of the drawing) and its row there. */
-  const column = (v: unknown, path: string): { table: string; row: number } => {
+  /** The columns of a table by name, from what is written or what is drawn; null: no such table. */
+  const columnsOf = (key: string): { name: string; pk: boolean }[] | null => {
+    const t = tables.find((x) => x.key === key);
+    if (t) return t.columns.map((c) => ({ name: c.name, pk: c.pk }));
+    const el = host.keyed(key);
+    return el?.type === 'table' ? el.cells.slice(1).map((r) => ({ name: r[0]?.text ?? '', pk: r[0]?.bold === true })) : null;
+  };
+  /**
+   * A table named alone as a relation's end: the row of the column that is the other table's key (the two share
+   * its name), else of its own key, else its first column.
+   */
+  const whole = (key: string, other: string | undefined): { table: string; row: number } => {
+    const mine = columnsOf(key) ?? [], theirs = other === undefined ? [] : columnsOf(other) ?? [];
+    const theirKey = theirs.find((c) => c.pk)?.name;
+    const shared = mine.findIndex((c) => !c.pk && c.name === theirKey);
+    const own = mine.findIndex((c) => c.pk);
+    return { table: key, row: (shared >= 0 ? shared : Math.max(0, own)) + 1 };
+  };
+  const tableOnly = (v: unknown): string | undefined => (typeof v === 'string' && !v.includes('.') && columnsOf(v) ? v : undefined);
+  const column = (v: unknown, path: string, other?: unknown): { table: string; row: number } => {
     const said = text(v, path, true) ?? '';
+    // A table alone: its key's row (or the row of the key it shares with the other end).
+    if (tableOnly(said)) return whole(said, typeof other === 'string' ? other.split('.')[0] : undefined);
     const dot = said.indexOf('.');
     if (dot <= 0 || dot === said.length - 1) throw new KindError(`${path}: write it as table.column (${said} is not)`);
     const key = said.slice(0, dot), col = said.slice(dot + 1);
@@ -283,9 +368,13 @@ function applyEr(raw: Fields, host: KindHost, before: KindRecord | undefined): K
     return { table: key, row };
   };
   const relations = entries(raw, 'relations', RELATION_FIELDS, 'a relation').map((r, i) => {
-    const kind = r.kind === undefined ? undefined : text(r.kind, `relations[${i}].kind`);
-    if (kind !== undefined && !Object.hasOwn(CARDINALITY, kind)) throw new KindError(`relations[${i}].kind must be 1-1, 1-n, n-1 or n-n`);
-    return { from: column(r.from, `relations[${i}].from`), to: column(r.to, `relations[${i}].to`), kind, label: text(r.label, `relations[${i}].label`), key: r.key === undefined ? undefined : aKey(r.key, `relations[${i}].key`) };
+    // 1-n, 1:N, one-to-many; or each end counted by itself (fromCard, toCard).
+    const counted = countOf(r.fromCard) && countOf(r.toCard) ? `${countOf(r.fromCard)}-${countOf(r.toCard)}` : undefined;
+    const kind = r.kind === undefined ? counted : relationKind(text(r.kind, `relations[${i}].kind`) ?? '');
+    if (r.kind !== undefined && kind === undefined) throw new KindError(`relations[${i}].kind must be 1-1, 1-n, n-1 or n-n`);
+    const from = column(r.from, `relations[${i}].from`, r.to), to = column(r.to, `relations[${i}].to`, r.from);
+    if (from.table === to.table) throw new KindError(`relations[${i}]: a relation of a table to itself is not drawn`);
+    return { from, to, kind, label: text(r.label, `relations[${i}].label`), key: r.key === undefined ? undefined : aKey(r.key, `relations[${i}].key`) };
   });
   // A column that says what it refers to (fk) is a relation too, unless one is written from it.
   for (const [i, t] of tables.entries()) for (const [j, c] of t.columns.entries()) {
@@ -318,7 +407,7 @@ function applyEr(raw: Fields, host: KindHost, before: KindRecord | undefined): K
     if (now?.type === 'table') {
       rows.forEach((row, r) => row.forEach((words, c) => {
         const cell = now.cells[r]?.[c], col = r > 0 && c === 0 ? t.columns[r - 1] : undefined;
-        const bold = col ? col.pk : undefined, italic = col ? col.fk !== undefined || relations.some((x) => x.from.table === t.key && x.from.row === r) : undefined;
+        const bold = col ? col.pk : undefined, italic = col ? col.refers || relations.some((x) => x.from.table === t.key && x.from.row === r && !col.pk) : undefined;
         if (!cell || cell.text !== words || (bold !== undefined && (cell.bold ?? false) !== bold) || (italic !== undefined && (cell.italic ?? false) !== italic)) {
           cells.push({ row: r, col: c, text: words, ...(bold === undefined ? {} : { bold }), ...(italic === undefined ? {} : { italic }) });
         }
