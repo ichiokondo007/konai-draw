@@ -1,0 +1,122 @@
+{
+  "id": "highlight-area",
+  "order": 21,
+  "title": "範囲を塗って目立たせる修正",
+  "kind": "修正",
+  "features": [
+    "線なしの色鉛筆塗り（preset pencil）",
+    "今ある図を変えない"
+  ],
+  "prompt": "この図（3 層の Web 構成）で、データベース（PostgreSQL）とキャッシュ（Redis）のあたりを、黄色で薄く塗って目立たせてください。今ある箱や線は変えないでください。",
+  "expect": {
+    "boxes": [
+      {
+        "name": "user",
+        "text": [
+          "利用者",
+          "ユーザー",
+          "User"
+        ],
+        "shape": [
+          "person"
+        ]
+      },
+      {
+        "name": "lb",
+        "text": [
+          "ロードバランサー",
+          "LB",
+          "Load Balancer"
+        ]
+      },
+      {
+        "name": "web1",
+        "text": [
+          "Web 1",
+          "Web サーバー 1",
+          "Web"
+        ]
+      },
+      {
+        "name": "web2",
+        "text": [
+          "Web 2",
+          "Web サーバー 2",
+          "Web"
+        ]
+      },
+      {
+        "name": "db",
+        "text": [
+          "PostgreSQL",
+          "データベース",
+          "DB"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      },
+      {
+        "name": "cache",
+        "text": [
+          "Redis",
+          "キャッシュ"
+        ],
+        "shape": [
+          "cylinder"
+        ]
+      }
+    ],
+    "links": [
+      [
+        "user",
+        "lb"
+      ],
+      [
+        "lb",
+        "web1"
+      ],
+      [
+        "lb",
+        "web2"
+      ],
+      [
+        "web1",
+        "db"
+      ],
+      [
+        "web2",
+        "db"
+      ],
+      [
+        "web1",
+        "cache"
+      ],
+      [
+        "web2",
+        "cache"
+      ]
+    ],
+    "texts": [
+      [
+        "HTTPS"
+      ]
+    ],
+    "groups": [
+      {
+        "holds": [
+          "web1",
+          "web2"
+        ]
+      }
+    ],
+    "mark": [
+      "db",
+      "cache"
+    ]
+  },
+  "start": "web3tier",
+  "edit": {
+    "othersFixed": true
+  }
+}

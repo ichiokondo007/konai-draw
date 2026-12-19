@@ -1,0 +1,17 @@
+[
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "key": "mark",
+   "contains": [
+    "db",
+    "cache"
+   ],
+   "style": {
+    "preset": "pencil",
+    "color": "yellow"
+   }
+  }
+ }
+]

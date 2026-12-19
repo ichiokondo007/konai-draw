@@ -563,6 +563,17 @@ sequenceDiagram
 - **アプリ**：`state.settings`（自分の設定）と `state.settingsLayer`（効いている設定）。`editor.loadSettings()`（起動時、開く・新規・別名保存のあと）。`applyOps` は図のテーマと設定のテーマ・向きを渡す。新規は既定のテーマで始める（`editor.useTheme`：次のスタイル・フォント・背景に入れる）。
 - **設定の画面**（`editor/settingsWindow.ts`、「…」→ 設定…）：テーマ（使う・この図に当てる・複製・直す・消す・今の図から作る・既定）、既定、ライブラリの並び、フォントの並びと表示、AI 向けの項目、書き出し・読み込み。変えたらすぐ `settings-save`。
 
+### 5.14.2 角の丸さ・塗りの線・紙の色
+
+設計：`docs/superpowers/specs/2026-12-20-corner-radius-and-pencil-fill-design.md`。計算は `core/look.ts`（純粋）、描くのは `render.ts`・`render/shared.ts`・`render/table.ts`・`render/text.ts`。
+
+- **データ**：要素のスタイルに、省ける項目が 3 つ：`cornerRadius`（px。`rounded: true` の四角・付箋・表だけ）、`fillDensity`（1〜5）、`fillAngle`（度）。`fillStyle` に `pencil`。**無ければ今までの式**なので、前からあるファイルの見た目は変わらない。`scene.ts` は、その種類に意味のない項目・範囲の外の値を落とす。`newElement` も `lookFor` で落とす（線に丸さを持たせない）。
+- **角**：`cornerRadiusOf(el)` が描く半径を返す（書いてあれば `min(半径, 短い辺 / 2)`、付箋と表は 24 まで。無ければ四角 25%・最大 32、付箋 20%・最大 10、表 20%・最大 12）。半径を書いた四角では、辺の上の点（`sidePoint`）を直線部分に寄せる（接続点と線の端が丸みの上に浮かない）。当たり判定は四角のまま。
+- **塗り**：`fillLayers(el)` が、塗りを作る線の束を返す。斜線・網掛けは 1 束（濃さを書けば間隔が変わる。向きを書けば角度が付く。何も書かなければ今までの値そのまま）。色鉛筆は 2 束（太さ 1.4px、間隔は濃さで 5〜1.4px、2 束目は 8° 回して別の乱数、どちらも半透明、線の揺れは輪郭より大きい）。1 束 600 本を超える面は、間隔と太さを同じ割合で広げる。`render/shared.ts` の `fillOptions` が rough.js の指定に直し、`render.ts` は色鉛筆のとき「束ごとに塗りだけ → 最後に輪郭」の順に描く（表のセル・自由図形も同じ束を使う）。`fillAngle` は「線の走る向き」（0 が横、90 が縦、45 が右上がり）で、rough.js の角度（縦から数える）には `look.ts` で直す。
+- **線なしの塗り（面のハイライト）**：色の付け方 `pencil`（`core/palette.ts`。線なし・色鉛筆・濃さ 3）。注意（`core/warnings.ts`）は、線が「なし」で塗りのある図形が相手より**後ろ**にあるとき、重なりにしない。文字の読みやすさ（手がかり）は、色鉛筆の塗りを「線が覆う割合（`fillCoverage`）で紙と混ぜた色」で数える。
+- **紙の色**：図の `appState.viewBackgroundColor`（前からある）。操作 `{op:"paper", color}`（`OpsResult.paper`。紙を持つテーマを指定したときも同じ所に入り、後に書いたほうが残る）、アプリは「…」→「紙の色…」（`editor/paper.ts`。履歴には入れない）。
+- **スタイルパネル**（`editor/panel.ts`）：「角」の行の下にスライダー（`applyCorner`：とがり／まる＝自動／半径）、「塗り方」に色鉛筆と、線のある塗りのときだけ「塗りの濃さ」「線の向き」（`applyFillLines`）。どれも選択と「次のスタイル」の両方に入る。
+
 ### 5.15 グループ
 
 - データ：要素の任意の `groupIds`（内側 → 外側）。描画・重なり順・当たり判定・つながりはグループを知らない。

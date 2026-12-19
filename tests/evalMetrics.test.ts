@@ -290,3 +290,24 @@ test('pictures asked for by role: a box without the picture that suits it is mis
   const m = measureDrawing(scene([{ op: 'create', element: { type: 'rectangle', key: 'db', x: 0, y: 0, labels: { center: 'DB' } } }]), { expect }, null, { 'infra/n02.png': 'abc' });
   assert.deepEqual([m.icons, m.pass], [{ found: 0, total: 1, missing: ['db: infra/n02.png'] }, false]);
 });
+
+test('a soft look asked for: pencil fills on half the boxes and round corners on half the plain ones; an area asked for: behind what it marks', () => {
+  const nodes = [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }, { key: 'c', label: 'C' }];
+  const boxes = [{ name: 'a', text: ['A'] }, { name: 'b', text: ['B'] }, { name: 'c', text: ['C'] }];
+  const soft = measureDrawing(scene([{ op: 'diagram', theme: '色鉛筆', nodes }]), { expect: { boxes, soft: { radius: 12 } } });
+  assert.deepEqual([soft.soft, soft.pass], [{ found: 2, total: 2, missing: [] }, true]);
+  const plain = measureDrawing(scene([{ op: 'diagram', nodes }]), { expect: { boxes, soft: { radius: 12 } } });
+  assert.deepEqual([plain.soft?.missing, plain.pass], [['pencil fills 0/3', 'round corners 0/3'], false]);
+  // One box of three in pencil, the corners written but small.
+  const some = measureDrawing(scene([{ op: 'diagram', nodes: [{ ...nodes[0], style: { backgroundColor: 'skyBlue', fillStyle: 'pencil', cornerRadius: 4 } }, nodes[1], nodes[2]] }]), { expect: { boxes, soft: { radius: 12 } } });
+  assert.deepEqual(some.soft?.missing, ['pencil fills 1/3', 'round corners 0/3']);
+  const made = scene([{ op: 'diagram', nodes }]);
+  const marked = measureDrawing(scene([{ op: 'create', element: { type: 'rectangle', contains: ['a', 'b'], style: { preset: 'pencil', color: 'yellow' } } }], made), { expect: { boxes, mark: ['a', 'b'] } });
+  assert.deepEqual([marked.mark, marked.pass], [{ found: 2, total: 2, missing: [] }, true]);
+  // A frame with a line is no area coloured in; an area in front of the boxes is not behind them.
+  const framed = measureDrawing(scene([{ op: 'create', element: { type: 'rectangle', contains: ['a', 'b'] } }], made), { expect: { boxes, mark: ['a', 'b'] } });
+  assert.deepEqual(framed.mark?.missing, ['a', 'b']);
+  const a = made.find((e) => e.key === 'a');
+  const front = measureDrawing(scene([{ op: 'create', element: { type: 'rectangle', x: (a?.x ?? 0) - 10, y: (a?.y ?? 0) - 10, width: 400, height: 400, style: { preset: 'pencil', color: 'yellow' } } }], made), { expect: { boxes, mark: ['a'] } });
+  assert.deepEqual(front.mark?.missing, ['a']);
+});
