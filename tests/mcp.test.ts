@@ -300,7 +300,7 @@ test('render with ids: the command says so only when asked', async () => {
 test('render with ids: the table says what to write for each tag', sandbox(async (dir, userData) => {
   mkdirSync(dir);
   const tools = createTools({ cwd: dir, userDataDir: userData });
-  const made = data(await tools.applyOps('d.konai', [DIAGRAM, { op: 'create', ref: 't', element: { type: 'text', x: 2000, y: 0, text: 'far away' } }]));
+  const made = data(await tools.applyOps('d.konai', [DIAGRAM, { op: 'create', ref: 'far text', element: { type: 'text', x: 2000, y: 0, text: 'far away' } }]));
   const table = await tools.idTable('d.konai', null);
   assert.ok(typeof table === 'string');
   const rows = String(table).split('\n').map((r) => r.split('\t'));
@@ -308,7 +308,7 @@ test('render with ids: the table says what to write for each tag', sandbox(async
   assert.equal(rows.length, 1 + 10);
   const web = rows.find((r) => r[0] === 'web');
   assert.deepEqual(web, ['web', 'web', 'rectangle', 'Web', '']);
-  const textId = (made.refs as Record<string, string>).t;
+  const textId = (made.refs as Record<string, string>)['far text'];
   const far = rows.find((r) => r[1] === textId);
   assert.ok(far && far[0] === textId.slice(0, far[0].length) && far[0].length >= 4 && far[0].length < 16 && far[2] === 'text' && far[3] === 'far away');
   // A region lists only what is in it; a file that is not there, or not a drawing, says why.

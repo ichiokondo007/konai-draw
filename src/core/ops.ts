@@ -580,6 +580,12 @@ function binding(id: string, side: unknown, at: unknown, name: string): Binding 
   return at === undefined ? { elementId: id, side: s } : { elementId: id, side: s, at: num(at, `${name}At`, 0, 1) };
 }
 
+/** What connect takes: a field it does not know is refused (dropped without a word, a line would not be what was asked for). */
+const CONNECT_FIELDS = ['op', 'ref', 'key', 'from', 'to', 'kind', 'fromPort', 'toPort', 'fromSide', 'fromAt', 'toSide', 'toAt', 'fromAnchor', 'toAnchor', 'route', 'via', 'waypoints', 'corners',
+  'label', 'labelSide', 'labelSize', 'labelFont', 'style', 'startArrowhead', 'endArrowhead', 'arrowheadSize'];
+/** Said after "no element X": the commonest reason is a ref of an earlier call. */
+const NO_SUCH_NAME = ' (a ref names an element only in its own list of operations, unless it became its key: name elements by key, or by the id the call returned)';
+
 /** A connection to the line or arrow `id` (a shared rail): at `at` of the way along it (0..1), or left out: at its nearest point. */
 function lineBinding(id: string, side: unknown, at: unknown, port: unknown, name: string): Binding {
   if (side !== undefined && side !== 'auto') throw new OpError(`${name}Side: a line has no sides: ${name}At (0..1) says where along it the end sits (left out: at its nearest point)`);
@@ -673,7 +679,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   const resolve = (v: unknown, name: string): string => {
     if (typeof v !== 'string') throw new OpError(`${name} must be an id`);
     const id = refs.get(v) ?? (lookup(v) ? v : keyed(v)?.id ?? v);
-    if (!lookup(id)) throw new OpError(`${name}: no element ${v}`);
+    if (!lookup(id)) throw new OpError(`${name}: no element ${v}${NO_SUCH_NAME}`);
     return id;
   };
   /** The id a name stands for (a ref, an id, a key), or undefined when it names nothing. */
@@ -686,6 +692,12 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
    * way "part.port" ("part:port") — read so only when the whole is no element's name and it can be read one way.
    */
   const endNamed = (v: unknown, port: unknown, name: 'from' | 'to'): { el: DrawElement; port?: string } => {
+    // The end written as one object: {id (or key, or ref), port}.
+    if (isFields(v)) {
+      const who = v.id ?? v.key ?? v.ref;
+      if (typeof who !== 'string' || (port !== undefined && v.port !== undefined)) throw new OpError(`${name} must be an id (or {id, port}); a port is written once: "${name}Port"`);
+      return endNamed(who, v.port ?? port, name);
+    }
     if (typeof v !== 'string') throw new OpError(`${name} must be an id`);
     if (port !== undefined && typeof port !== 'string') throw new OpError(`${name}Port must be a port's name`);
     const id = idNamed(v);
@@ -697,7 +709,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
       const left = idNamed(v.slice(0, i)), el = left === undefined ? undefined : lookup(left);
       if (el && canHoldPorts(el) && portsNamed(el.ports, v.slice(i + 1)).length) ways.push({ el, port: v.slice(i + 1) });
     }
-    if (!ways.length) throw new OpError(`${name}: no element ${v}`);
+    if (!ways.length) throw new OpError(`${name}: no element ${v}${NO_SUCH_NAME}`);
     if (ways.length > 1) throw new OpError(`${name}: ${v} can be read more than one way: write ${name} and ${name}Port apart`);
     if (port !== undefined) throw new OpError(`${name}Port is said twice: in ${name} ("${v}") and as ${name}Port`);
     return ways[0];
@@ -756,9 +768,17 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   // A ref names a new element for the later operations; it may not hide an element that is there.
   const named = (ref: unknown, id: string) => {
     if (ref === undefined) return;
-    if (typeof ref !== 'string' || !ref || refs.has(ref) || lookup(ref) || keyed(ref)) throw new OpError('ref must be a new name, not one already used nor an element\'s id or key');
+    const holder = typeof ref === 'string' ? keyed(ref) : undefined;
+    if (holder) throw new OpError(`ref ${String(ref)} is already the name (key) of ${nameOf(holder)}: give the new element another name, or name that one in this operation`);
+    if (typeof ref !== 'string' || !ref || refs.has(ref) || lookup(ref)) throw new OpError('ref must be a new name, not one already used nor an element\'s id or key');
     refs.set(ref, id);
   };
+  /**
+   * The lasting name a new element takes from its ref when it is given no key: the ref itself, when it can be a
+   * key and no element is called so — the next call then names the element as this one did. (A ref that cannot
+   * be a key names its element in this list only.)
+   */
+  const lasting = (ref: unknown): string | undefined => (typeof ref === 'string' && isKey(ref) && !ref.includes('>') && !keyed(ref) && !lookup(ref) ? ref : undefined);
   const made = () => { if (ids.length > MAX_IDS) throw new OpError(`at most ${MAX_IDS} new elements at once`); };
   // The lines and arrows this list placed by their points (create, or update's points): at the end their loose
   // ends are tied where they lie (see tiedWhereItLies).
@@ -775,7 +795,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           // A frame (contains) is placed round its members and sent to the very back.
           const members = isFields(op.element) && op.element.contains !== undefined ? [...resolveAll(op.element.contains, 'contains')].map((id) => lookup(id)).filter((el): el is DrawElement => !!el) : null;
           const raw = members && isFields(op.element) ? frameAround(op.element, members) : op.element;
-          const key = isFields(op.element) && op.element.key !== undefined ? newKey(op.element.key, null) : undefined;
+          const key = isFields(op.element) && op.element.key !== undefined ? newKey(op.element.key, null) : lasting(op.ref);
           const fresh = create(raw, ctx, files);
           const el = key === undefined ? fresh : { ...fresh, key };
           if (isLinear(el)) placed.add(el.id);
@@ -830,6 +850,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         case 'connect': {
+          const unknown = Object.keys(op).find((k) => !CONNECT_FIELDS.includes(k));
+          if (unknown !== undefined) throw new OpError(`${unknown}: not a field of connect (${CONNECT_FIELDS.filter((k) => k !== 'op' && k !== 'waypoints').join(', ')})`);
           const fromEnd = endNamed(op.from, op.fromPort, 'from'), toEnd = endNamed(op.to, op.toPort, 'to');
           const from = fromEnd.el, to = toEnd.el;
           if (from.id === to.id) throw new OpError('from and to must be two different shapes, not the same one itself');
@@ -848,8 +870,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             startBinding, endBinding,
           };
           const raw: Record<string, unknown> = {};
-          for (const k of ['route', 'corners', 'label', 'labelSide', 'labelSize', 'startArrowhead', 'endArrowhead', 'arrowheadSize']) if (op[k] !== undefined) raw[k] = op[k];
-          const key = op.key === undefined ? undefined : newKey(op.key, null);
+          for (const k of ['route', 'corners', 'label', 'labelSide', 'labelSize', 'labelFont', 'startArrowhead', 'endArrowhead', 'arrowheadSize']) if (op[k] !== undefined) raw[k] = op[k];
+          const key = op.key === undefined ? lasting(op.ref) : newKey(op.key, null);
           // via: the points the line is led through, in order — then it runs straight from point to point (its
           // turns where they are said), tied at both ends all the same.
           const through = op.via ?? op.waypoints;

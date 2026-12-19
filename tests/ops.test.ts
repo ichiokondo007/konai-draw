@@ -102,7 +102,7 @@ test('the scene as an agent reads it: ids, kinds, places, texts and connections'
   if (!r.ok) return;
   const s = describeScene(r.elements, 7);
   assert.equal(s.revision, 7);
-  assert.deepEqual(s.elements[0], { id: r.refs.a, type: 'rectangle', x: 0, y: 0, width: 100, height: 60, strokeColor: DEFAULT_STYLE.strokeColor, backgroundColor: DEFAULT_STYLE.backgroundColor, labels: { center: 'API' } });
+  assert.deepEqual(s.elements[0], { id: r.refs.a, type: 'rectangle', x: 0, y: 0, width: 100, height: 60, strokeColor: DEFAULT_STYLE.strokeColor, backgroundColor: DEFAULT_STYLE.backgroundColor, key: 'a', labels: { center: 'API' } });
   const k = s.elements[2];
   assert.equal(k.from, r.refs.a);
   assert.equal(k.to, r.refs.b);
@@ -697,7 +697,7 @@ test('key: looked up after a ref and after an id', () => {
   assert.ok(viaRef.ok && viaRef.elements[1].x === 7 && viaRef.elements[0].x === 9);
   // A ref may not be a name that is already a key.
   const hidden = applyOps([start[1]], [{ op: 'create', ref: 'X', element: { type: 'rectangle', x: 0, y: 0 } }], ctx());
-  assert.ok(!hidden.ok && /ref must be a new name/.test(hidden.error));
+  assert.ok(!hidden.ok && /ref X is already the name \(key\) of other/.test(hidden.error));
 });
 
 test('key: refused when bad or already used, and nothing changes', () => {
