@@ -11,6 +11,7 @@ import { createBrace } from './brace.ts';
 import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt, placeOnOutline, portAt, portPoint, remapBindings, shareOnLine, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
 import { MAX_PORTS, MAX_PORT_NAME, PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
 import { withPortsSet } from './portEdits.ts';
+import { MAX_CORNER_RADIUS, cornerPatch, hasCorners, withCorner } from './look.ts';
 import { THEME_ROLES, allThemes, lineLook, restyled, roleNamed, roleStyle, themeFont, themeNamed } from './theme.ts';
 import type { Theme, ThemeRole } from './theme.ts';
 import { capped, nameOf, notesFor } from './warnings.ts';
@@ -149,7 +150,12 @@ function routeOf(v: unknown): LineRoute {
 }
 
 /** The style fields an operation may give, checked for their kind of value (their values are checked at the end). */
-const STYLE_FIELDS: readonly (keyof ElementStyle)[] = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'];
+const STYLE_FIELDS: readonly (keyof ElementStyle)[] = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'cornerRadius', 'opacity'];
+/** A corner's radius as an operation writes it: 0 (sharp) to 200 px. */
+function cornerFrom(v: unknown): { rounded: boolean; cornerRadius: number | undefined } {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > MAX_CORNER_RADIUS) throw new OpError(`cornerRadius must be a number from 0 to ${MAX_CORNER_RADIUS} (px; 0 is a sharp corner)`);
+  return cornerPatch(v);
+}
 function styleFrom(raw: unknown, hasBackground = true, theme: Theme | null = null): Partial<ElementStyle> {
   if (raw === undefined) return {};
   // One word for how the line is drawn is a style too (an LLM writes style: "dashed").
@@ -184,7 +190,9 @@ function styleFrom(raw: unknown, hasBackground = true, theme: Theme | null = nul
     else if (k === 'strokeWidth') out.strokeWidth = num(v, k, 0.1, 64);
     else if (k === 'opacity') out.opacity = num(v, k, 0, 100);
     else if (k === 'roughness' && (v === 0 || v === 1 || v === 2)) out.roughness = v;
-    else if (k === 'rounded' && typeof v === 'boolean') out.rounded = v;
+    else if (k === 'rounded' && typeof v === 'boolean') { out.rounded = v; if (!v) out.cornerRadius = undefined; }
+    // The corner's radius in px (rounded: 16 says the same); 0 is a sharp corner.
+    else if (k === 'cornerRadius' || (k === 'rounded' && typeof v === 'number')) Object.assign(out, cornerFrom(v));
     else if (k === 'fillStyle' && (v === 'hachure' || v === 'cross-hatch' || v === 'solid')) out.fillStyle = v;
     else if (k === 'strokeStyle' && (v === 'solid' || v === 'dashed' || v === 'dotted')) out.strokeStyle = v;
     else if (isDashWord(k)) out.strokeStyle = dashOf(k, v);
@@ -518,6 +526,11 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn, theme: Theme 
     } else if (k === 'labelFont' && (canHoldLabels(out) || isLinear(out) || out.type === 'table')) {
       if (!isFontId(v)) throw new OpError('labelFont must be a font id');
       out = { ...out, labelFont: v };
+    } else if ((k === 'cornerRadius' || (k === 'rounded' && typeof v === 'number')) && hasCorners(out.type)) {
+      out = withCorner(out, cornerFrom(v));
+    } else if (k === 'rounded' && typeof v === 'boolean' && hasCorners(out.type)) {
+      // Round as it always was, or sharp: a radius written before is gone.
+      out = withCorner(out, { rounded: v, cornerRadius: undefined });
     } else if ((STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) {
       const value = k === 'strokeColor' || k === 'backgroundColor' ? color(v, k) : v;
       if (k === 'fontFamily' && !isFontId(value)) throw new OpError('fontFamily must be a font id');
@@ -1275,6 +1288,8 @@ export interface SceneElement {
   x: number;
   y: number;
   width: number;
+  /** The radius of its round corners, when one is written (else worked out from its size). */
+  cornerRadius?: number;
   height: number;
   angle?: number;
   strokeColor: string;
@@ -1319,6 +1334,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
     revision,
     elements: elements.map((el): SceneElement => {
       const out: SceneElement = { id: el.id, type: shapeOf(el) ?? el.type, x: round(el.x), y: round(el.y), width: round(el.width), height: round(el.height), strokeColor: el.strokeColor, backgroundColor: el.backgroundColor };
+      if (el.cornerRadius !== undefined) out.cornerRadius = el.cornerRadius;
       if (el.key !== undefined) out.key = el.key;
       if (el.angle) out.angle = round(el.angle * 1000) / 1000;
       if (el.groupIds?.length) out.groupIds = [...el.groupIds];

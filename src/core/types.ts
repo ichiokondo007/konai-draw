@@ -30,6 +30,8 @@ export interface ElementStyle {
   strokeStyle: StrokeStyle;
   roughness: Roughness;
   rounded: boolean;
+  /** The radius (px) of round corners; left out: worked out from the size, as it always was (see look.ts). Only with `rounded`. */
+  cornerRadius?: number;
   opacity: number;
 }
 

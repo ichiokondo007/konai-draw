@@ -56,6 +56,8 @@ import { installColorPicker } from './editor/colorPicker.ts';
 import { installFill } from './editor/fill.ts';
 import { readFillToolStyle } from './core/fill.ts';
 
+/** The style fields that may be left out (see core/look.ts). */
+const OPTIONAL_STYLE_KEYS: readonly (keyof ElementStyle)[] = ['cornerRadius'];
 /** Copy one field; the key ties the two value types together. */
 function copyKey<K extends keyof ElementStyle>(to: ElementStyle, from: ElementStyle, key: K): void {
   to[key] = from[key];
@@ -124,6 +126,8 @@ async function start() {
       if (probe.ok && probe.elements[0]) {
         const from = probe.elements[0];
         for (const key of STYLE_KEYS) copyKey(state.currentStyle, from, key);
+        // What a style may leave out (a corner's radius…): kept when the saved style has it.
+        for (const key of OPTIONAL_STYLE_KEYS) if (from[key] !== undefined) copyKey(state.currentStyle, from, key);
       }
     }
     // konai-font, new as the default, is the next text's and note's font once; after that, what was picked.

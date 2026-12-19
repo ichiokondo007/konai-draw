@@ -6,6 +6,7 @@ import { isBindable, isLinear } from './bindings.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
 import { canHoldLabels } from './labels.ts';
 import { PALETTE } from './palette.ts';
+import { hasCorners, readCornerRadius } from './look.ts';
 import { outerBounds } from './rotate.ts';
 import type { ArrowheadSize, DrawElement, ElementStyle, FillStyle, LineRoute, Roughness, StrokeStyle } from './types.ts';
 
@@ -24,7 +25,7 @@ export function roleNamed(v: unknown): ThemeRole | null {
 export const DEFAULT_ACCENT: Readonly<RoleStyle> = Object.freeze({ strokeColor: '#cb103d', strokeWidth: 4 });
 
 /** What a role says: style fields, and for lines how they run and how big their heads are. */
-export type RoleStyle = Partial<Pick<ElementStyle, 'strokeColor' | 'backgroundColor' | 'fillStyle' | 'strokeWidth' | 'strokeStyle' | 'rounded'>> & { route?: LineRoute; arrowheadSize?: ArrowheadSize };
+export type RoleStyle = Partial<Pick<ElementStyle, 'strokeColor' | 'backgroundColor' | 'fillStyle' | 'strokeWidth' | 'strokeStyle' | 'rounded' | 'cornerRadius'>> & { route?: LineRoute; arrowheadSize?: ArrowheadSize };
 
 export interface Theme {
   /** Its lasting name: lower-case letters, digits and "-". */
@@ -74,6 +75,9 @@ function readRole(raw: unknown): RoleStyle {
   if (line) out.strokeStyle = line;
   if (typeof raw.strokeWidth === 'number' && raw.strokeWidth > 0 && raw.strokeWidth <= 16) out.strokeWidth = raw.strokeWidth;
   if (typeof raw.rounded === 'boolean') out.rounded = raw.rounded;
+  // A corner's radius: 0 is a sharp corner.
+  if (raw.cornerRadius === 0) out.rounded = false;
+  else { const r = readCornerRadius(raw.cornerRadius); if (r !== undefined) out.cornerRadius = r; }
   const route = ROUTES.find((r) => r === raw.route), head = HEADS.find((h) => h === raw.arrowheadSize);
   if (route) out.route = route;
   if (head) out.arrowheadSize = head;
@@ -84,7 +88,12 @@ function readRole(raw: unknown): RoleStyle {
 export function readTheme(raw: unknown): Theme | null {
   if (!isObject(raw) || !isThemeId(raw.id) || typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > MAX_NAME) return null;
   const roles: Theme['roles'] = {};
-  if (isObject(raw.roles)) for (const role of THEME_ROLES) { const r = readRole(raw.roles[role]); if (Object.keys(r).length) roles[role] = r; }
+  if (isObject(raw.roles)) for (const role of THEME_ROLES) {
+    const r = readRole(raw.roles[role]);
+    // Lines and texts have no corners.
+    if (role === 'line' || role === 'text') { delete r.cornerRadius; delete r.rounded; }
+    if (Object.keys(r).length) roles[role] = r;
+  }
   const background = colorOf(raw.background);
   const colors = Array.isArray(raw.colors) ? raw.colors.filter((c): c is string => typeof c === 'string' && PALETTE.hues.some((h) => h.id === c)).slice(0, 8) : [];
   return {
@@ -203,12 +212,17 @@ export function restyled(elements: readonly DrawElement[], theme: Theme): DrawEl
     let patch: Record<string, unknown> = roleStyle(theme, role);
     if (el.type === 'table') { const { backgroundColor: _b, fillStyle: _f, ...rest } = patch; patch = rest; }
     if (el.type === 'note') { const { fillStyle: _f, strokeStyle: _s, strokeWidth: _w, ...rest } = patch; patch = rest; }
+    // A radius only where there are corners to round; with one, the corners are round.
+    if (patch.cornerRadius !== undefined) { if (hasCorners(el.type)) patch.rounded = true; else delete patch.cornerRadius; }
+    else if (patch.rounded === false && el.cornerRadius !== undefined) patch.cornerRadius = undefined;
     if (font) {
       if (el.type === 'text' || el.type === 'note') patch.fontFamily = font;
       else if (canHoldLabels(el) ? !!el.labels : isLinear(el) ? !!el.label : el.type === 'table') patch.labelFont = font;
     }
     const changed = Object.entries(patch).some(([k, v]) => (el as unknown as Record<string, unknown>)[k] !== v);
-    return changed ? { ...el, ...patch } as DrawElement : el;
+    if (!changed) return el;
+    // A field set to nothing (a radius taken away) is left out.
+    return Object.fromEntries(Object.entries({ ...el, ...patch }).filter(([, v]) => v !== undefined)) as unknown as DrawElement;
   });
 }
 

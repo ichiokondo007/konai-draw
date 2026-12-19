@@ -8,10 +8,11 @@ import { centerOf, normalizeAngle } from '../core/rotate.ts';
 import { ACCENT } from './shared.ts';
 import type { TableElement, View } from '../core/types.ts';
 import { roundedRectPath } from './shared.ts';
+import { cornerRadiusOf } from '../core/look.ts';
 import { measureOn } from './text.ts';
 
 /** A table's corner radius when its corners are round: smaller than a rectangle's. */
-const tableRadius = (el: TableElement) => Math.min(12, Math.min(el.width, el.height) * 0.2);
+const tableRadius = (el: TableElement) => cornerRadiusOf(el);
 /** The table's outline when its corners are round: what its colours are clipped to. */
 export const tableOutlinePath = (el: TableElement): string => roundedRectPath(el.x, el.y, el.width, el.height, tableRadius(el));
 
@@ -70,7 +71,7 @@ function build(rc: RoughCanvas, el: TableElement, plain: boolean): TableDrawable
     lines.push(g.line(x, cy, x + w, cy, { ...(el.header && r === 0 ? line : inner), seed: seed++ }));
   }
   const outer = { ...line, seed: el.seed };
-  lines.push(el.rounded ? g.path(tableOutlinePath(el), outer) : g.rectangle(x, y, w, h, outer));
+  lines.push(tableRadius(el) > 0 ? g.path(tableOutlinePath(el), outer) : g.rectangle(x, y, w, h, outer));
   return { fills, lines };
 }
 
@@ -107,7 +108,7 @@ export function drawTable(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Ta
   }
   if (d.fills.length) {
     ctx.save();
-    if (el.rounded) ctx.clip(new Path2D(tableOutlinePath(el)));
+    if (tableRadius(el) > 0) ctx.clip(new Path2D(tableOutlinePath(el)));
     for (const f of d.fills) rc.draw(f);
     ctx.restore();
   }

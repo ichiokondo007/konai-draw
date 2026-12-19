@@ -2,6 +2,7 @@
 import { DEFAULT_STYLE, canDropStroke, measureText, STYLE_SECTIONS, styleFor } from '../core/elements.ts';
 import { DEFAULT_FONT, FONTS, fontStack } from '../core/fonts.ts';
 import { listedFonts } from '../core/settings.ts';
+import { CORNER_SLIDER_MAX, cornerPatch, cornerRadiusOf, hasCorners, withCorner } from '../core/look.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import { createContextMenu } from '../contextMenu.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
@@ -298,6 +299,7 @@ export function installPanel(editor: Editor): void {
       }
     }
     if (context.style.opacity !== undefined) $<HTMLInputElement>('opacity').value = String(context.style.opacity);
+    showCorner();
     // The current-colour buttons show the colour the panel shows.
     for (const btn of allIn(panel, 'button[data-picker]')) {
       const prop = btn.dataset.picker;
@@ -361,7 +363,45 @@ export function installPanel(editor: Editor): void {
     updateUi();
   }
 
+  // ---- the corner's radius: とがり (sharp), まる (round as the size gives it), or a radius from the slider ----
+  const cornerSlider = $<HTMLInputElement>('corner-radius');
+  const cornerValue = $('corner-radius-value');
+  /** The selected things whose corners can be rounded: plain rectangles, notes, tables. */
+  const cornered = () => editor.selected().filter((el) => hasCorners(el.type) && !(el.type === 'rectangle' && el.shape));
+  /** `radius`: a number (0: sharp), or undefined for round as it always was. On the selection, and the next shape's (or note's). */
+  function applyCorner(radius: number | undefined, record: boolean) {
+    const corner = cornerPatch(radius);
+    if (forNotes()) state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...corner }, state.currentNoteStyle);
+    else state.currentStyle = withCorner(state.currentStyle, corner);
+    editor.savePrefs();
+    const ids = new Set(cornered().map((el) => el.id));
+    if (ids.size) {
+      const next = state.elements.map((el) => (ids.has(el.id) && (el.rounded !== corner.rounded || el.cornerRadius !== corner.cornerRadius) ? withCorner(el, corner) : el));
+      if (next.some((el, i) => el !== state.elements[i])) {
+        editor.setElements(next);
+        if (record) editor.commit();
+        else editor.requestDraw();
+      } else if (record) editor.commit();
+    }
+    updateUi();
+  }
+  /** The slider and its number as the selection (else the next style) has them. */
+  function showCorner() {
+    const first: { type: DrawElement['type']; width: number; height: number; rounded: boolean; cornerRadius?: number } = cornered()[0]
+      ?? { type: forNotes() ? 'note' : 'rectangle', width: 160, height: 80, ...(forNotes() ? state.currentNoteStyle : state.currentStyle) };
+    const drawn = Math.round(cornerRadiusOf(first.cornerRadius === undefined ? first : { ...first, width: 4000, height: 4000 }));
+    if (document.activeElement !== cornerSlider) cornerSlider.value = String(Math.min(CORNER_SLIDER_MAX, drawn));
+    cornerValue.textContent = !first.rounded ? '0' : first.cornerRadius === undefined ? '自動' : String(first.cornerRadius);
+  }
+  cornerSlider.addEventListener('input', () => applyCorner(Number(cornerSlider.value), false));
+  cornerSlider.addEventListener('change', () => {
+    applyCorner(Number(cornerSlider.value), true);
+    canvas.focus();
+  });
+
   function applyStyle(prop: StyleProp, value: string | number | boolean, { record = true } = {}) {
+    // とがり / まる: sharp, or round as the size gives it (a radius set before is gone).
+    if (prop === 'rounded') return applyCorner(value === true ? undefined : 0, record);
     if (prop === 'fontFamily') {
       // The font row's values are font ids, never numbers or true / false.
       if (typeof value === 'string') applyFont(value);

@@ -1,4 +1,5 @@
 // Wrapping text to a width, and the sticky note built on it. Pure, no DOM: measuring is passed in.
+import { readCornerRadius } from './look.ts';
 import { DEFAULT_FONT_SIZE, DEFAULT_STYLE, LINE_HEIGHT, newElement } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
 import { normalizeHex } from './color.ts';
@@ -251,7 +252,7 @@ export function datedNow<T extends DrawElement>(el: T, now: number): T {
 }
 
 /** The next note's style, kept apart from the shapes' next style. */
-export type NoteStyle = Pick<ElementStyle, 'strokeColor' | 'backgroundColor' | 'roughness' | 'rounded' | 'opacity'> & { fontFamily: string };
+export type NoteStyle = Pick<ElementStyle, 'strokeColor' | 'backgroundColor' | 'roughness' | 'rounded' | 'cornerRadius' | 'opacity'> & { fontFamily: string };
 
 export const DEFAULT_NOTE_STYLE: Readonly<NoteStyle> = Object.freeze({
   strokeColor: DEFAULT_STYLE.strokeColor,
@@ -272,12 +273,16 @@ const isFields = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 export function readNoteStyle(raw: unknown, fallback: Readonly<NoteStyle> = DEFAULT_NOTE_STYLE): NoteStyle {
   const r = isFields(raw) ? raw : {};
   const { strokeColor, backgroundColor, fontFamily, roughness, rounded, opacity } = r;
+  const round = typeof rounded === 'boolean' ? rounded : fallback.rounded;
+  const radius = 'cornerRadius' in r ? readCornerRadius(r.cornerRadius) : fallback.cornerRadius;
   return {
     strokeColor: typeof strokeColor === 'string' && strokeColor !== '' ? strokeColor : fallback.strokeColor,
     backgroundColor: (typeof backgroundColor === 'string' ? normalizeHex(backgroundColor) : null) ?? fallback.backgroundColor,
     fontFamily: isFontId(fontFamily) ? fontFamily : fallback.fontFamily,
     roughness: roughness === 0 || roughness === 1 || roughness === 2 ? roughness : fallback.roughness,
-    rounded: typeof rounded === 'boolean' ? rounded : fallback.rounded,
+    rounded: round,
+    // The corner's radius, of round corners only (none: as a note's corners always were).
+    ...(round && radius !== undefined ? { cornerRadius: radius } : {}),
     opacity: typeof opacity === 'number' && opacity >= 0 && opacity <= 100 ? opacity : fallback.opacity,
   };
 }

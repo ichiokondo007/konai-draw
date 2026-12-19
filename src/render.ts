@@ -17,6 +17,7 @@ import { arrowheadPoints } from './core/arrowheads.ts';
 import { canHoldLabels } from './core/labels.ts';
 import type { ImageSource } from './imageStore.ts';
 import { ACCENT, cache, roundedRectPath } from './render/shared.ts';
+import { cornerRadiusOf } from './core/look.ts';
 import { drawCellRange, drawTable, drawTableTabs } from './render/table.ts';
 import type { CellRange } from './core/table.ts';
 import { drawBlur, drawBlurOutlines, forgetBlurScratch } from './render/blur.ts';
@@ -116,7 +117,7 @@ function buildDrawables(rc: RoughCanvas, el: ShapeElement | BlockArrowElement | 
     case 'rectangle':
       // Drawn as another shape (see core/shapes.ts): its parts as paths; a part that closes nothing takes no background.
       if (el.shape) return shapeParts(el.shape, { x, y, width: w, height: h }).map((part) => g.path(part.d, part.fill ? o : { ...o, fill: undefined }));
-      return [el.rounded ? g.path(roundedRectPath(x, y, w, h), o) : g.rectangle(x, y, w, h, o)];
+      return [cornerRadiusOf(el) > 0 ? g.path(roundedRectPath(x, y, w, h, cornerRadiusOf(el)), o) : g.rectangle(x, y, w, h, o)];
     case 'diamond':
       return [g.polygon([[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]], o)];
     case 'ellipse':

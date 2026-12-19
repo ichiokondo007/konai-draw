@@ -5237,6 +5237,80 @@ module.exports = async (ctx) => {
     await js(`(() => { const s = window.__konaiDebug.state; s.theme = null; s.background = '#ffffff'; })()`);
   }
 
+  // ---- corners, pencil fills, the paper: the corner's radius ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_CORNER_SHOTS;
+    const shot = async (name) => { if (shotDir) { await sleep(350); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
+    const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+    const apply = (ops) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(ops)}); window.dispatchEvent(new Event('resize')); return JSON.parse(JSON.stringify(r)); })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    const sel = (...keys) => js(`(() => { const d = window.__konaiDebug; d.select(d.state.elements.filter((e) => ${JSON.stringify(keys)}.includes(e.key)).map((e) => e.id)); })()`);
+    const slide = async (id, value, done = true) => { await js(`(() => { const r = document.getElementById(${JSON.stringify(id)}); r.value = ${JSON.stringify(String(value))}; r.dispatchEvent(new Event('input', { bubbles: true })); ${done ? "r.dispatchEvent(new Event('change', { bubbles: true }));" : ''} })()`); await sleep(200); };
+    const text = (id) => js(`document.getElementById(${JSON.stringify(id)}).textContent`);
+    const shown = (section) => js(`!document.querySelector('#style-panel section[data-section="${section}"]').hidden && !document.getElementById('style-panel').hidden`);
+    const press = async (prop, value) => { await click(`#style-panel [data-prop="${prop}"] [data-value="${value}"]`); await sleep(200); };
+    await js(`(() => { const s = window.__konaiDebug.state; Object.assign(s.currentStyle, { strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: true, opacity: 100 }); delete s.currentStyle.cornerRadius; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+
+    const rect = (k, x, label, style) => ({ op: 'create', element: { type: 'rectangle', key: k, x, y: 170, width: 220, height: 150, labels: { center: label }, style: { backgroundColor: 'skyBlue.1', ...style } } });
+    const made = await apply([
+      rect('r0', 60, '丸さ 0', { cornerRadius: 0 }), rect('r16', 320, '丸さ 16', { cornerRadius: 16 }), rect('r64', 580, '丸さ 64', { cornerRadius: 64 }), rect('auto', 840, '自動（今までの丸さ）', {}),
+      { op: 'create', element: { type: 'note', key: 'memo', x: 60, y: 380, text: '付箋：丸さ 20', style: { cornerRadius: 20 } } },
+      { op: 'create', element: { type: 'table', key: 'tbl', x: 320, y: 400, rows: [['表', '丸さ 20'], ['a', 'b']], style: { cornerRadius: 20 } } },
+      { op: 'create', element: { type: 'ellipse', key: 'oval', x: 700, y: 400, width: 160, height: 100, labels: { center: '楕円' } } },
+      { op: 'create', element: { type: 'text', key: 'title', x: 60, y: 100, text: '角の丸さ：0・16・64、書かなければ自動', fontSize: 28 } },
+    ]);
+    const corner = async (k) => { const e = await by(k); return [e.rounded, e.cornerRadius ?? null]; };
+    check('corner radius: written in a style it is kept on rectangles, notes and tables; 0 is a sharp corner; none written is round as before', made.ok && JSON.stringify([await corner('r0'), await corner('r16'), await corner('r64'), await corner('auto'), await corner('memo'), await corner('tbl')]) === '[[false,null],[true,16],[true,64],[true,null],[true,20],[true,20]]'
+      && !('cornerRadius' in await by('oval')), JSON.stringify(made).slice(0, 300));
+    await shot('1-corner-radius-0-16-64.png');
+    const file = await sceneFile();
+    check('corner radius: saved with the drawing', file.elements.find((e) => e.key === 'r64').cornerRadius === 64 && !('cornerRadius' in file.elements.find((e) => e.key === 'auto')));
+    // The style panel: とがり / まる and the slider.
+    await sel('auto'); await sleep(200);
+    check('the 角 row has a slider; with no radius written it says 自動 and stands at the roundness drawn', await shown('rounded') && await text('corner-radius-value') === '自動' && await js(`document.getElementById('corner-radius').value`) === '32');
+    await slide('corner-radius', 10, false); await slide('corner-radius', 24);
+    check('the slider sets the radius, as one undo step', JSON.stringify(await corner('auto')) === '[true,24]' && await text('corner-radius-value') === '24');
+    await shot('1-corner-slider.png');
+    await key('z', ['control']); await sleep(250);
+    check('undo takes the whole slide back', JSON.stringify(await corner('auto')) === '[true,null]');
+    await sel('auto'); await slide('corner-radius', 24);
+    await press('rounded', 'false');
+    check('とがり is a sharp corner: no radius is kept', JSON.stringify(await corner('auto')) === '[false,null]' && await text('corner-radius-value') === '0' && !('cornerRadius' in await by('auto')));
+    await press('rounded', 'true');
+    check('まる is round as the size gives it', JSON.stringify(await corner('auto')) === '[true,null]' && await text('corner-radius-value') === '自動');
+    await slide('corner-radius', 0);
+    check('the slider at 0 is a sharp corner', JSON.stringify(await corner('auto')) === '[false,null]');
+    await press('rounded', 'true');
+    await sel('r64'); await sleep(200);
+    check('a radius of 64 shows at the slider\'s end', await js(`document.getElementById('corner-radius').value`) === '64' && await text('corner-radius-value') === '64');
+    await sel('memo', 'tbl'); await slide('corner-radius', 6);
+    check('notes and tables take the radius from the slider too', JSON.stringify([await corner('memo'), await corner('tbl')]) === '[[true,6],[true,6]]');
+    await sel('oval'); await sleep(200);
+    check('a shape without corners to round has no 角 row', !(await shown('rounded')));
+    await sel('oval', 'r16'); await slide('corner-radius', 30);
+    check('in a mixed selection only what has corners takes the radius', JSON.stringify(await corner('r16')) === '[true,30]' && !('cornerRadius' in await by('oval')));
+    // The next rectangle: drawn with the radius the slider was left at.
+    await js(`window.__konaiDebug.select([])`); await key('2'); await sleep(200);
+    await slide('corner-radius', 40);
+    check('with nothing selected the slider sets the next rectangle\'s radius', await S('s.currentStyle.cornerRadius') === 40 && await S('s.currentStyle.rounded') === true);
+    const before = (await els()).length;
+    await drag([[900, 420], [1000, 480], [1100, 560]]);
+    const drawn = (await els()).at(-1);
+    check('a rectangle drawn then has that radius', (await els()).length === before + 1 && drawn.type === 'rectangle' && drawn.cornerRadius === 40 && drawn.rounded === true, JSON.stringify(drawn).slice(0, 200));
+    await key('Escape'); await js(`window.__konaiDebug.select([])`); await key('2'); await sleep(150);
+    await press('rounded', 'true');
+    check('まる for the next rectangle takes the radius away again', await S(`!('cornerRadius' in s.currentStyle) && s.currentStyle.rounded === true`));
+    await key('1'); await key('Escape');
+    // A line tied to a place on a much rounded side stays on the straight part of the side.
+    const tied = await apply([{ op: 'create', element: { type: 'rectangle', key: 'p', x: 60, y: 620, width: 200, height: 100, style: { cornerRadius: 40 } } }, { op: 'create', element: { type: 'rectangle', key: 'q', x: 500, y: 620, width: 100, height: 60 } }, { op: 'connect', key: 'pq', from: 'p', to: 'q', fromSide: 'top', fromAt: 0, kind: 'line' }]);
+    const line = await by('pq');
+    check('a line tied near a corner of a much rounded side leaves from the straight part', tied.ok && Math.abs(line.x + line.points[0][0] - 100) <= 1, JSON.stringify([line.x, line.points[0]]));
+    wc.send('menu', 'new'); await sleep(400);
+  }
+
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
   {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');

@@ -30,7 +30,7 @@ export const SAMPLE_FILES: Files = { [FILE_ID]: { mimeType: 'image/png', dataURL
  * Every field of an element type, optional ones included, except `groupIds` and `key`: most elements are in no
  * group, have no key and are no special shape, and a file leaves the fields out then. They are filled on some elements (see the entries).
  */
-type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape' | 'ports'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape; ports?: Port[] }, 'groupIds' | 'key' | 'shape' | 'ports'>;
+type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape' | 'ports' | 'cornerRadius'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape; ports?: Port[]; cornerRadius?: number }, 'groupIds' | 'key' | 'shape' | 'ports' | 'cornerRadius'>;
 
 /**
  * One element of each kind with every field filled, optional ones included. Each entry is typed as

@@ -2,6 +2,7 @@
 // Only the line or arrow knows what it is bound to (`startBinding` / `endBinding`); what it is bound to carries
 // nothing (but a shape's connection points, see ports.ts).
 import { bounds } from './elements.ts';
+import { cornerRadiusOf } from './look.ts';
 import { distToPolyline } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { canHoldPorts, portPlace, portPlaces } from './ports.ts';
@@ -176,7 +177,9 @@ export function sidePoint(target: BindableElement, side: Side, at: number, gap: 
   const upright = side === 'top' || side === 'bottom';
   const sign = side === 'top' || side === 'left' ? -1 : 1;
   // How far out from the middle the outline is, across the side, at this place along it (t from −1 to 1).
-  const t = 2 * at - 1;
+  // On a rectangle whose corners' radius is written, a place stays on the straight part of the side.
+  const inset = target.type === 'rectangle' && !target.shape && target.cornerRadius !== undefined ? cornerRadiusOf(target) / ((upright ? b.width : b.height) || 1) : 0;
+  const t = 2 * Math.min(1 - inset, Math.max(inset, at)) - 1;
   const outline = outlineOf(target);
   if (outline) {
     // A shape with an outline of its own: where the line across the side at this place leaves the outline.

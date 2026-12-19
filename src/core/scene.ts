@@ -22,6 +22,7 @@ import { isEffectKind } from './effects.ts';
 import { isBoxShape } from './shapes.ts';
 import { readTable } from './table.ts';
 import { isThemeId } from './theme.ts';
+import { hasCorners, readCornerRadius } from './look.ts';
 import { isPortId, readPorts } from './ports.ts';
 import type { AppState, Binding, DrawElement, ElementType, FillStyle, Files, FlowDirection, Point, Roughness, StrokeStyle, TextAlign, LineRoute } from './types.ts';
 
@@ -147,6 +148,8 @@ function cleanElementBody(raw: unknown): DrawElement | null {
   const seed = num(raw.seed, 0);
   const strokeWidth = num(raw.strokeWidth, 0);
   const opacity = num(raw.opacity, -1);
+  const rounded = typeof raw.rounded === 'boolean' ? raw.rounded : DEFAULT_STYLE.rounded;
+  const radius = rounded && hasCorners(type) ? readCornerRadius(raw.cornerRadius) : undefined;
   const el = {
     id: str(raw.id, randomId()),
     type,
@@ -162,7 +165,9 @@ function cleanElementBody(raw: unknown): DrawElement | null {
     strokeWidth: strokeWidth > 0 ? Math.min(strokeWidth, 64) : DEFAULT_STYLE.strokeWidth,
     strokeStyle: isOneOf(STROKE_STYLES, raw.strokeStyle) ? raw.strokeStyle : DEFAULT_STYLE.strokeStyle,
     roughness: isOneOf(ROUGHNESS, raw.roughness) ? raw.roughness : DEFAULT_STYLE.roughness,
-    rounded: typeof raw.rounded === 'boolean' ? raw.rounded : DEFAULT_STYLE.rounded,
+    rounded,
+    // A radius only where there are round corners; left out, the corners are as they always were.
+    ...(radius === undefined ? {} : { cornerRadius: radius }),
     opacity: opacity >= 0 && opacity <= 100 ? opacity : DEFAULT_STYLE.opacity,
   };
   if (type === 'freeshape') {

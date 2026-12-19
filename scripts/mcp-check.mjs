@@ -137,6 +137,16 @@ async function run(label, cmd, args, { full = true } = {}) {
     const drawnLine = whole?.elements.find((e) => e.key === 'drawn');
     check(`${label}: warnings (a text too small, with what to do) and hints (lines that cross) come apart, from apply_ops and from describe; a line made by its points is tied where its ends lie`, !!faultyData && faultyData.warnings.length === 1 && faultyData.warnings[0].startsWith('text too small:') && faultyData.warnings[0].includes('fontSize')
       && faultyData.hints?.length === 1 && faultyData.hints[0].startsWith('lines cross:') && whole?.warnings?.length === 1 && whole?.hints?.length === 1 && !!drawnLine?.from && !!drawnLine?.to && drawnLine.fromSide === 'bottom', JSON.stringify([faultyData, whole?.warnings, whole?.hints, drawnLine]).slice(0, 500));
+    // The corner's radius: in a style, kept in the file, said by describe.
+    const cornersMade = await s.call('apply_ops', { file: 'corners.konai', ops: [
+      { op: 'diagram', nodes: [{ key: 'soft', label: 'Soft', style: { cornerRadius: 24 } }, { key: 'sharp', label: 'Sharp', style: { cornerRadius: 0 } }, { key: 'usual', label: 'Usual' }], groups: [{ key: 'frame', members: ['soft', 'sharp'], style: { rounded: 40 } }] },
+    ] });
+    const cornerScene = await s.call('describe', { file: 'corners.konai' });
+    const cornerEls = cornerScene && !cornerScene.isError ? JSON.parse(cornerScene.content[0].text).elements : [];
+    const radiusOf = (k) => cornerEls.find((e) => e.key === k)?.cornerRadius;
+    const tooRound = await s.call('apply_ops', { file: 'corners.konai', ops: [{ op: 'update', id: 'soft', set: { cornerRadius: 999 } }] });
+    check(`${label}: a corner's radius is written in a style, kept and described; one out of range is refused with the range`, !!cornersMade && !cornersMade.isError && radiusOf('soft') === 24 && radiusOf('sharp') === undefined && radiusOf('usual') === undefined && radiusOf('frame') === 40
+      && tooRound?.isError === true && /0 to 200/.test(tooRound.content[0].text), JSON.stringify([cornersMade, tooRound]).slice(0, 400));
     const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
     check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
     const rendered = await s.call('render', { file: 'check.konai' }, 60000);

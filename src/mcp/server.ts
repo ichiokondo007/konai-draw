@@ -128,7 +128,8 @@ Operations:
   curve is not: make such a line straight). x, y: the top-left of the whole (where it was when left out).
 
 Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch", strokeStyle?: "solid"|"dashed"|"dotted",
-strokeWidth?, roughness?: 0|1|2, opacity?, preset?, color?}. A style may also be just "dashed", "dotted" or "solid"
+strokeWidth?, roughness?: 0|1|2, opacity?, cornerRadius?, preset?, color?}. cornerRadius: the radius in px of the corners of a
+rectangle, a frame, a note or a table (0: sharp; left out: a roundness that fits the size). A style may also be just "dashed", "dotted" or "solid"
 (a dashed or dotted line or outline: strokeStyle; dashed:true and dotted:true are taken too).
 To stress one thing (the request says 強調, highlight, emphasize) write style:"accent" — in create, on a diagram node or
 edge, or {op:"update", id, set:{style:"accent"}} for a thing that is there — and no colour of your own: it is the
