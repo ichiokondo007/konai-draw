@@ -115,9 +115,9 @@ test('style as one word: solid, dashed or dotted, wherever a style is read; anot
 
 test('update: a line\'s or arrow\'s points anew — its ends let go, the rest of it stays', () => {
   const start = run([], START);
-  const moved = by(run(start, [{ op: 'update', id: 'ab', set: { points: [[100, 200], [300, 200], [300, 400]] } }]), 'ab'), was = by(start, 'ab');
+  const moved = by(run(start, [{ op: 'update', id: 'ab', set: { points: [[100, 200], [250, 200], [250, 260]] } }]), 'ab'), was = by(start, 'ab');
   assert.ok(moved.type === 'arrow' && was.type === 'arrow');
-  assert.deepEqual([moved.x, moved.y, moved.points], [100, 200, [[0, 0], [200, 0], [200, 200]]]);
+  assert.deepEqual([moved.x, moved.y, moved.points], [100, 200, [[0, 0], [150, 0], [150, 60]]]);
   assert.deepEqual([moved.startBinding, moved.endBinding, moved.route], [null, null, 'straight']);
   assert.deepEqual([moved.id, moved.label, moved.strokeColor, moved.endArrowhead, moved.key], [was.id, 'push', was.strokeColor, was.endArrowhead, 'ab']);
   // A loose arrow: the same as one created with those points.
@@ -128,6 +128,9 @@ test('update: a line\'s or arrow\'s points anew — its ends let go, the rest of
   // The shapes it was tied to no longer carry it: moving one leaves the line where its points put it.
   const after = run(run(start, [{ op: 'update', id: 'ab', set: { points: [[100, 200], [300, 200]] } }]), [{ op: 'move', ids: ['a'], dx: 500, dy: 500 }]);
   assert.deepEqual([by(after, 'ab').x, by(after, 'ab').y], [100, 200]);
+  // An end put on a shape is tied to it there, as when a person lets it go there (here: the note's left edge).
+  const onNote = by(run(start, [{ op: 'update', id: 'ab', set: { points: [[100, 200], [300, 400]] } }]), 'ab');
+  assert.ok(onNote.type === 'arrow' && onNote.startBinding === null && onNote.endBinding?.elementId === by(start, 'n').id && onNote.endBinding.side === 'left');
   assert.match(refused(start, [{ op: 'update', id: 'ab', set: { points: [[0, 0]] } }]), /points must be 2 to 100 points/);
   assert.match(refused(start, [{ op: 'update', id: 'ab', set: { points: [[0, 0], [1, 'x']] } }]), /points\[1\]/);
   assert.match(refused(start, [{ op: 'update', id: 'a', set: { points: [[0, 0], [1, 1]] } }]), /points: not a field of rectangle that can be set/);

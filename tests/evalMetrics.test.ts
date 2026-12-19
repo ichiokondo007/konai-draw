@@ -238,10 +238,12 @@ test('wires from pin to pin: by ports, by little boxes on a part, by the text at
   const wrong = measureDrawing(scene([...parts, { op: 'connect', from: 'mcu.GND', to: 'sensor.DATA', kind: 'line' }]), { expect });
   assert.deepEqual(wrong.pinLinks.missing, ['mcu.GPIO4>sensor.DATA', 'mcu.GND>sensor.GND', 'mcu.GND>led.-']);
   assert.ok(!wrong.pass && wrong.passBefore, 'the rule before did not look at pins');
-  // A wire made by coordinates is tied to nothing: no wire from pin to pin, and loose.
-  const loose = measureDrawing(scene([...parts, { op: 'create', element: { type: 'line', points: [[164, 80], [396, 40]] } }]), { expect });
+  // A wire that stops short of the parts is tied to nothing: no wire from pin to pin, and loose.
+  const loose = measureDrawing(scene([...parts, { op: 'create', element: { type: 'line', points: [[200, 80], [360, 40]] } }]), { expect });
   assert.deepEqual([loose.pinLinks.found, loose.looseLines, loose.pass], [0, 1, false]);
-  assert.ok(loose.warnings.looseEnd >= 1);
+  // One made by coordinates from port to port is tied to those ports.
+  const drawn = measureDrawing(scene([...parts, { op: 'create', element: { type: 'line', points: [[160, 80], [400, 40]] } }]), { expect });
+  assert.deepEqual([drawn.pinLinks.missing, drawn.looseLines], [['mcu.GND>sensor.GND', 'mcu.GND>led.-'], 0]);
   // Pins as texts beside sides and places (the way before ports): the text nearest each end names the pin.
   const byTexts = scene([
     { op: 'create', ref: 'mcu', element: { type: 'rectangle', x: 0, y: 0, width: 160, height: 240, labels: { top: 'MCU' } } },

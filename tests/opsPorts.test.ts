@@ -136,18 +136,43 @@ test('a copy keeps its ports, and copied lines stay on the copies\' ports', () =
   assert.deepEqual(lineOf(r[5]).startBinding, { elementId: r[3].id, port: 'GPIO4' });
 });
 
-test('warning: a line made by coordinates that ends on a shape is loose', () => {
+test('a line made by coordinates is tied where its ends lie: an outline (the place kept), a port, a line, inside a small shape', () => {
   const r = ok(applyOps([], [
-    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60, ports: { bottom: ['P'] } } },
     { op: 'create', ref: 'b', element: { type: 'rectangle', x: 300, y: 0, width: 100, height: 60 } },
-    { op: 'create', ref: 'l', element: { type: 'line', points: [[102, 30], [298, 30]] } },
-    { op: 'create', ref: 'far', element: { type: 'line', points: [[102, 200], [298, 200]] } },
+    { op: 'create', ref: 'l', element: { type: 'line', points: [[102, 20], [298, 20]] } },
+    { op: 'create', ref: 'rail', element: { type: 'line', points: [[0, 200], [400, 200]] } },
+    { op: 'create', ref: 'drop', element: { type: 'line', points: [[50, 61], [50, 199]] } },
+    { op: 'create', ref: 'inside', element: { type: 'arrow', points: [[50, 30], [350, 30]] } },
+    { op: 'create', ref: 'far', element: { type: 'line', points: [[102, 300], [298, 300]] } },
+    // Across one shape from side to side: a divider, left as it is.
+    { op: 'create', ref: 'bar', element: { type: 'line', points: [[300, 40], [400, 40]] } },
   ], ctx()));
+  const el = (ref: string) => lineOf(r.elements.find((e) => e.id === r.refs[ref]));
+  assert.deepEqual([el('l').startBinding, el('l').endBinding], [{ elementId: r.refs.a, side: 'right', at: 0.333 }, { elementId: r.refs.b, side: 'left', at: 0.333 }]);
+  assert.deepEqual([el('drop').startBinding, el('drop').endBinding], [{ elementId: r.refs.a, port: 'P' }, { elementId: r.refs.rail, at: 0.125 }]);
+  assert.deepEqual([el('inside').startBinding, el('inside').endBinding], [{ elementId: r.refs.a }, { elementId: r.refs.b }]);
+  assert.deepEqual([el('far').startBinding, el('far').endBinding, el('bar').startBinding, el('bar').endBinding], [null, null, null, null]);
+  // The ends stay where they were put (the outline's gap apart), and nothing is said.
+  assert.ok(Math.abs(ends(el('l'))[0][1] - 20) < 0.1 && Math.abs(ends(el('drop'))[1][1] - 200) < 1e-6);
+  assert.deepEqual(r.warnings.filter((w) => w.startsWith('loose end:')), []);
+  // Tied, it follows its shapes.
+  const moved = ok(applyOps(r.elements, [{ op: 'move', ids: [r.refs.b], dx: 0, dy: 100 }], ctx()));
+  assert.ok(Math.abs(ends(lineOf(moved.elements.find((e) => e.id === r.refs.l)))[1][1] - 120) < 0.1);
+});
+
+test('warning: a line moved so that a loose end lies on a shape', () => {
+  const base = ok(applyOps([], [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', key: 'a', x: 0, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', key: 'b', x: 300, y: 0, width: 100, height: 60 } },
+    { op: 'create', ref: 'l', element: { type: 'line', key: 'l', points: [[102, 330], [298, 330]] } },
+  ], ctx()));
+  const r = ok(applyOps(base.elements, [{ op: 'move', ids: ['l'], dx: 0, dy: -300 }], ctx()));
   const loose = r.warnings.filter((w) => w.startsWith('loose end:'));
   assert.equal(loose.length, 2, r.warnings.join('\n'));
-  assert.match(loose[0], new RegExp(`${r.refs.l}.*${r.refs.a}.*reconnect`));
+  assert.match(loose[0], /"id":"l","from":"a".*ties it/);
   // Tied, nothing is said.
-  const tied = ok(applyOps(r.elements, [{ op: 'reconnect', id: r.refs.l, from: r.refs.a, to: r.refs.b }], ctx()));
+  const tied = ok(applyOps(r.elements, [{ op: 'reconnect', id: 'l', from: 'a', to: 'b' }], ctx()));
   assert.deepEqual(tied.warnings.filter((w) => w.startsWith('loose end:')), []);
 });
 

@@ -8,8 +8,8 @@ import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import { EFFECT_KINDS, EFFECT_SIZES, FILLABLE_EFFECTS, createEffect, isEffectKind } from './effects.ts';
 import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
-import { endPoints, isBindable, isLinear, portPoint, remapBindings, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
-import { MAX_PORTS, MAX_PORT_NAME, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
+import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt, placeOnOutline, portAt, portPoint, remapBindings, shareOnLine, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
+import { MAX_PORTS, MAX_PORT_NAME, PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
 import { withPortsSet } from './portEdits.ts';
 import { capped, nameOf, notesFor } from './warnings.ts';
 export { sceneNotes, sceneWarnings } from './warnings.ts';
@@ -587,6 +587,30 @@ function same(a: unknown, b: unknown): boolean {
   return false;
 }
 
+/**
+ * A line placed by its points with its loose ends tied where they lie, as when a person draws it there: on a
+ * shape's port, on a place of its outline (kept: the end stays where it was put), on another line (at that place
+ * along it), or inside a small shape (to the shape as a whole). A line with both ends on one same shape divides
+ * it and is left as it is.
+ */
+function tiedWhereItLies(line: LinearElement, els: readonly DrawElement[]): LinearElement {
+  const tieAt = (p: Point): Binding | null => {
+    const shape = bindableAt(els, p, BIND_TOLERANCE);
+    const port = shape ? portAt(shape, p, BIND_TOLERANCE + PORT_DOT) : null;
+    if (shape && port) return { elementId: shape.id, port: port.id };
+    const place = shape ? placeOnOutline(shape, p, BIND_TOLERANCE) : null;
+    if (shape && place) return { elementId: shape.id, ...place };
+    const on = lineTargetAt(els, p, BIND_TOLERANCE / 2, line.id);
+    if (on) return { elementId: on.id, at: shareOnLine(on, p) };
+    return shape ? { elementId: shape.id } : null;
+  };
+  const [first, last] = endPoints(line);
+  const start = line.startBinding ?? tieAt(first), end = line.endBinding ?? tieAt(last);
+  if ((!start && !end) || (start && end && start.elementId === end.elementId)) return line;
+  if (start === (line.startBinding ?? null) && end === (line.endBinding ?? null)) return line;
+  return { ...line, startBinding: start, endBinding: end };
+}
+
 /** Apply the operations to `elements`: all or nothing. Lines connected to moved shapes follow; ends of removed ones come loose. */
 export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: OpsContext): OpsResult {
   if (!Array.isArray(ops)) return { ok: false, error: 'ops must be a list', index: -1 };
@@ -725,6 +749,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     refs.set(ref, id);
   };
   const made = () => { if (ids.length > MAX_IDS) throw new OpError(`at most ${MAX_IDS} new elements at once`); };
+  // The lines and arrows this list placed by their points (create, or update's points): at the end their loose
+  // ends are tied where they lie (see tiedWhereItLies).
+  const placed = new Set<string>();
   // The keys a diagram named (their ids go into the result's refs), and the direction it laid out in.
   const diagramKeys = new Set<string>();
   /** What a mermaid operation read and left out: said first among the warnings. */
@@ -740,6 +767,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const key = isFields(op.element) && op.element.key !== undefined ? newKey(op.element.key, null) : undefined;
           const fresh = create(raw, ctx, files);
           const el = key === undefined ? fresh : { ...fresh, key };
+          if (isLinear(el)) placed.add(el.id);
           named(op.ref, el.id);
           if (members) framed.set(el.id, new Set(members.map((m) => m.id)));
           // A frame goes just below the lowest of what it holds (so a frame made inside another stays above it).
@@ -754,6 +782,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           if (!isFields(op.set)) throw new OpError('set must be an object');
           // Its key and its kind of shape are not fields of a kind of element: taken here, the rest by update.
           const { key, shape, ports, ...rest } = op.set;
+          if (rest.points !== undefined) placed.add(id);
           const keyTo = key === undefined || key === null ? key : newKey(key, id);
           if (shape !== undefined && !isShapeName(shape)) throw new OpError(`shape must be one of ${SHAPE_NAMES.join(', ')}`);
           els = els.map((el) => {
@@ -1080,6 +1109,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
       throw e;
     }
   }
+  if (placed.size) els = els.map((el) => (isLinear(el) && placed.has(el.id) ? tiedWhereItLies(el, els) : el));
   els = updateBoundArrows(unbindMissing(els));
   // Every element made or changed must read back from a file as it is: no value the file would change or drop.
   const before = new Set(elements);

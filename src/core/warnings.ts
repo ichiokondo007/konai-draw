@@ -61,7 +61,8 @@ function crosses(b: Box, a: Point, c: Point): boolean {
 /** How an element is named in a warning: its id, and its first text when it has one. */
 export function nameOf(el: DrawElement): string {
   const t = el.type === 'text' || el.type === 'note' ? el.text : canHoldLabels(el) ? Object.values(el.labels ?? {}).find((v) => !!v) : isLinear(el) ? el.label : undefined;
-  return t ? `${el.id} "${t.split('\n')[0].slice(0, 30)}"` : el.id;
+  const first = t?.split('\n').find((l) => l.trim() !== '');
+  return first ? `${el.id} "${first.trim().slice(0, 30)}"` : el.id;
 }
 
 
@@ -265,8 +266,11 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     if (!changed.has(line)) continue;
     // An end tied to nothing that lies where a person's line would have been tied: on a shape, or on a line.
     const drawn = endPoints(line);
+    // A line from one side of a shape to another of the same shape divides it (a class box's compartments): left as it is.
+    const onBoth = !line.startBinding && !line.endBinding ? bindableAt(els, drawn[0], BIND_TOLERANCE) : null;
+    const divides = !!onBoth && onBoth === bindableAt(els, drawn[1], BIND_TOLERANCE);
     (['start', 'end'] as const).forEach((end, i) => {
-      if (end === 'start' ? line.startBinding : line.endBinding) return;
+      if (divides || (end === 'start' ? line.startBinding : line.endBinding)) return;
       const how = `{"op":"reconnect","id":"${line.key ?? line.id}","${end === 'start' ? 'from' : 'to'}":`;
       const at = bindableAt(els, drawn[i], BIND_TOLERANCE);
       if (at && !tied.has(at.id)) {

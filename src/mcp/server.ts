@@ -71,8 +71,8 @@ Operations:
   again gets a numbered id (GND, GND#2). A wiring sketch is: the parts with their ports, then one connect per wire:
   {op:"create", ref:"mcu", element:{type:"rectangle", x:300, y:0, labels:{top:"MCU"}, ports:{left:["VIN","GND"], right:["GPIO4"]}}},
   {op:"connect", from:"mcu", fromPort:"GPIO4", to:"sensor", toPort:"DATA", kind:"line", route:"elbow"}
-- connect ties a line or arrow to two shapes, so it follows them when they move — use it for every line between things. A
-  line made with create is tied to nothing (the answer then warns of its loose ends).
+- connect ties a line or arrow to two shapes, so it follows them when they move — use it for every line between things. (A
+  line or arrow made with create and points is tied only where an end lies on a shape's outline, a port or another line.)
   {op:"connect", ref?, key?, from, to, kind?:"arrow"|"line", fromPort?, toPort?, fromSide?, fromAt?, toSide?, toAt?,
   route?:"straight"|"elbow"|"curve", via?:[[x,y],…], label?, style?:"dashed"|"dotted"|{…}, startArrowhead?, endArrowhead?,
   arrowheadSize?}. via: points the line is led through, in order (to keep it clear of other things): it then runs straight
@@ -94,7 +94,8 @@ Operations:
   ports? (its ports anew, as in create; null: none — a line on a port that is gone keeps its place on that side),
   labels?:{center:"new text", top:…} (a shape's texts: the places written are set, null removes one, the others stay),
   text? (a text's or note's words; on a shape its centre text, on a line its label),
-  points? (a line's or arrow's points anew, as in create: its ends let go of their shapes — reconnect ties them again)}}
+  points? (a line's or arrow's points anew, as in create: its ends let go of their shapes, and are tied again only
+  where they now lie on a shape, a port or a line — reconnect ties an end anywhere)}}
   Style fields go in set itself; set:{style:{…}} is read the same.
 - move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot?, text} (slot left out: a shape's center, a line's own), reorder {ids, to:"front"|"back"|"forward"|"backward"},
   tableInsert / tableDelete (see table).

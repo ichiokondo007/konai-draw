@@ -128,13 +128,15 @@ async function run(label, cmd, args, { full = true } = {}) {
     const faulty = await s.call('apply_ops', { file: 'faulty.konai', ops: [
       ...['a', 'b', 'c', 'd'].map((k, i) => ({ op: 'create', ref: k, element: { type: 'rectangle', key: k, x: (i % 2) * 400, y: Math.floor(i / 2) * 300, width: 120, height: 60, labels: { center: k } } })),
       { op: 'connect', from: 'a', to: 'd' }, { op: 'connect', from: 'b', to: 'c' },
-      { op: 'create', element: { type: 'line', points: [[60, 62], [60, 298]] } },
+      { op: 'create', element: { type: 'line', key: 'drawn', points: [[60, 62], [60, 298]] } },
+      { op: 'create', element: { type: 'text', x: 200, y: 500, text: 'fine print', fontSize: 8 } },
     ] });
     const faultyData = faulty && !faulty.isError ? JSON.parse(faulty.content[0].text) : null;
     const faultyScene = await s.call('describe', { file: 'faulty.konai' });
     const whole = faultyScene && !faultyScene.isError ? JSON.parse(faultyScene.content[0].text) : null;
-    check(`${label}: warnings (a loose end, with how to tie it) and hints (lines that cross) come apart, from apply_ops and from describe`, !!faultyData && faultyData.warnings.length === 2 && faultyData.warnings.every((w) => w.startsWith('loose end:') && w.includes('reconnect'))
-      && faultyData.hints?.length === 1 && faultyData.hints[0].startsWith('lines cross:') && whole?.warnings?.length === 2 && whole?.hints?.length === 1, JSON.stringify([faultyData, whole?.warnings, whole?.hints]).slice(0, 500));
+    const drawnLine = whole?.elements.find((e) => e.key === 'drawn');
+    check(`${label}: warnings (a text too small, with what to do) and hints (lines that cross) come apart, from apply_ops and from describe; a line made by its points is tied where its ends lie`, !!faultyData && faultyData.warnings.length === 1 && faultyData.warnings[0].startsWith('text too small:') && faultyData.warnings[0].includes('fontSize')
+      && faultyData.hints?.length === 1 && faultyData.hints[0].startsWith('lines cross:') && whole?.warnings?.length === 1 && whole?.hints?.length === 1 && !!drawnLine?.from && !!drawnLine?.to && drawnLine.fromSide === 'bottom', JSON.stringify([faultyData, whole?.warnings, whole?.hints, drawnLine]).slice(0, 500));
     const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
     check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
     const rendered = await s.call('render', { file: 'check.konai' }, 60000);

@@ -89,13 +89,15 @@ test('hints: lines that cross, but not lines of one box nor a wire on a rail', (
 });
 
 test('hints: a loose end on a line; a crowded side', () => {
-  const r = run([
-    { op: 'create', ref: 'rail', element: { type: 'line', points: [[0, 200], [600, 200]] } },
-    { op: 'create', ref: 'w', element: { type: 'line', points: [[100, 0], [100, 199]] } },
+  // A line made on a line is tied to it; one moved onto it is loose there.
+  const made = run([
+    { op: 'create', ref: 'rail', element: { type: 'line', key: 'rail', points: [[0, 200], [600, 200]] } },
+    { op: 'create', ref: 'w', element: { type: 'line', key: 'w', points: [[100, 300], [100, 499]] } },
   ]);
+  const r = run([{ op: 'move', ids: ['w'], dx: 0, dy: -300 }], made.elements);
   const loose = of(r.hints, 'loose end on a line');
   assert.equal(loose.length, 1, r.hints.join('\n'));
-  assert.match(loose[0], new RegExp(`${r.refs.w}.*${r.refs.rail}.*reconnect`));
+  assert.match(loose[0], new RegExp(`${made.refs.w}.*${made.refs.rail}.*reconnect`));
   assert.deepEqual(r.warnings, []);
   const crowd = run([
     { op: 'create', ref: 'hub', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 40 } },

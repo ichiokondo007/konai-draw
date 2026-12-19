@@ -4815,7 +4815,10 @@ module.exports = async (ctx) => {
       { op: 'create', element: { type: 'text', x: 985, y: 260, text: 'ちいさい字', fontSize: 8 } },
     ]);
     const kinds = (list) => [...new Set((list ?? []).map((w) => w.slice(0, w.indexOf(':'))))].sort().join(',');
-    check('notes: an answer says warnings (to mend) and hints (may be better mended) apart', faulty.ok && kinds(faulty.warnings) === 'line over text,loose end,text too small' && kinds(faulty.hints).includes('lines cross'), JSON.stringify([faulty.error, faulty.warnings, faulty.hints]).slice(0, 600));
+    check('notes: an answer says warnings (to mend) and hints (may be better mended) apart', faulty.ok && kinds(faulty.warnings) === 'line over text,text too small' && kinds(faulty.hints).includes('lines cross'), JSON.stringify([faulty.error, faulty.warnings, faulty.hints]).slice(0, 600));
+    // The line made by its points from X's bottom edge to Q's top edge is tied to both, where it was put.
+    const drawnLine = (await els()).find((e) => e.type === 'line' && e.startBinding?.elementId === faulty.refs?.x);
+    check('notes: a line made by its points is tied where its ends lie', !!drawnLine && drawnLine.startBinding.side === 'bottom' && drawnLine.endBinding?.elementId === faulty.refs?.q && drawnLine.endBinding.side === 'top', JSON.stringify(drawnLine && [drawnLine.startBinding, drawnLine.endBinding]));
     if (shotDir) fs.writeFileSync(path.join(shotDir, '9-warnings-and-hints.json'), JSON.stringify({ warnings: faulty.warnings, hints: faulty.hints }, null, 2));
     await shot('9-drawing-with-faults.png');
     // The file keeps ports and ties to lines, and reads them back.
