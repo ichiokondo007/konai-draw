@@ -8,6 +8,9 @@ import { DEFAULT_LABEL_SIZE, LABEL_POSITIONS, labelArea, labelColor, lineLabelLa
 import type { LabelLayout, LabeledElement } from '../core/labels.ts';
 import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from '../core/wrap.ts';
 import { cache, roundedRectPath } from './shared.ts';
+import { portDots } from '../core/bindings.ts';
+import type { BindableElement } from '../core/bindings.ts';
+import { PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, portName } from '../core/ports.ts';
 
 export function fontFor(fontSize: number, fontId: string = DEFAULT_FONT): string {
   return cssFont(fontSize, fontId);
@@ -141,6 +144,37 @@ export function drawLineLabel(ctx: CanvasRenderingContext2D, el: LinearElement, 
       ctx.fillRect(l.x - w / 2, l.y, w, h);
     }
     fillLabel(ctx, l, labelColor(el));
+  }
+  ctx.restore();
+}
+
+/**
+ * A shape's connection points (see core/ports.ts): a dot on the outline at each and its name just inside it, in
+ * the shape's line colour and its labels' font. Drawn in the shape's own frame (render.ts turns it).
+ */
+export function drawPorts(ctx: CanvasRenderingContext2D, el: BindableElement) {
+  const dots = portDots(el);
+  if (!dots.length) return;
+  const color = labelColor(el);
+  const font = 'labelFont' in el && el.labelFont ? el.labelFont : DEFAULT_FONT;
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.font = fontFor(PORT_NAME_SIZE, font);
+  for (const { port, side, point: [x, y] } of dots) {
+    ctx.beginPath();
+    ctx.arc(x, y, PORT_DOT, 0, Math.PI * 2);
+    ctx.fill();
+    const name = portName(port);
+    if (!name) continue;
+    if (side === 'left' || side === 'right') {
+      ctx.textAlign = side === 'left' ? 'left' : 'right';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(name, x + (side === 'left' ? PORT_NAME_GAP : -PORT_NAME_GAP), y);
+    } else {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = side === 'top' ? 'top' : 'bottom';
+      ctx.fillText(name, x, y + (side === 'top' ? PORT_NAME_GAP : -PORT_NAME_GAP));
+    }
   }
   ctx.restore();
 }

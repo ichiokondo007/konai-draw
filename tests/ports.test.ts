@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createElement, sizeFromDrag } from '../src/core/elements.ts';
 import { portPoint, updateBoundArrows, unbindMissing, placeOnOutline } from '../src/core/bindings.ts';
 import { freshPortId, portPlace, portPlaces, portsNamed, readPorts } from '../src/core/ports.ts';
+import { addedPort, renamedPort, withoutPort } from '../src/core/portEdits.ts';
 import { parse, serialize } from '../src/core/scene.ts';
 import type { Binding, DrawElement, LinearElement, Point, Port, ShapeElement, ShapeType } from '../src/core/types.ts';
 
@@ -160,4 +161,36 @@ test('a binding whose port is not there falls back to the shape; a file keeps po
   // A file from before has neither: read as it was.
   const old = parse(serialize([shape('rectangle', 'x', 0, 0, 10, 10)], {}));
   assert.ok(old.ok && !('ports' in old.elements[0]));
+});
+
+test('a port added, renamed and taken away by hand: the lines on it follow', () => {
+  const a = shape('rectangle', 'a', 0, 0, 100, 100, { ports: [{ id: 'P1', side: 'left' }] });
+  const b = shape('rectangle', 'b', 300, 0, 100, 100);
+  const added = addedPort([a, b], 'a', 'right', 0.25);
+  assert.ok(added);
+  if (!added) return;
+  assert.equal(added.portId, 'P2');
+  assert.ok(added.elements[0].type === 'rectangle');
+  assert.deepEqual(added.elements[0].ports, [{ id: 'P1', side: 'left' }, { id: 'P2', side: 'right', at: 0.25 }]);
+  assert.equal(added.elements[1], b);
+  const l = line('l', [[0, 0], [1, 1]], { startBinding: { elementId: 'a', port: 'P2' }, endBinding: { elementId: 'b' } });
+  const named = renamedPort([...added.elements, l], 'a', 'P2', 'TX');
+  assert.ok(named[0].type === 'rectangle' && named[2].type === 'line');
+  assert.deepEqual(named[0].ports, [{ id: 'P1', side: 'left' }, { id: 'TX', side: 'right', at: 0.25 }]);
+  assert.deepEqual(named[2].startBinding, { elementId: 'a', port: 'TX' });
+  // A name another port has: a numbered id, the name shown.
+  const twice = renamedPort(named, 'a', 'P1', 'TX');
+  assert.ok(twice[0].type === 'rectangle');
+  assert.deepEqual(twice[0].ports?.[0], { id: 'TX#2', name: 'TX', side: 'left' });
+  // No name: nothing shown, the id kept.
+  const bare = renamedPort(named, 'a', 'TX', '');
+  assert.ok(bare[0].type === 'rectangle' && bare[2].type === 'line');
+  assert.deepEqual(bare[0].ports?.[1], { id: 'TX', name: '', side: 'right', at: 0.25 });
+  assert.deepEqual(bare[2].startBinding, { elementId: 'a', port: 'TX' });
+  // Taken away: the line stays on that side at that place.
+  const gone = withoutPort(named, 'a', 'TX');
+  assert.ok(gone[0].type === 'rectangle' && gone[2].type === 'line');
+  assert.deepEqual(gone[0].ports, [{ id: 'P1', side: 'left' }]);
+  assert.deepEqual(gone[2].startBinding, { elementId: 'a', side: 'right', at: 0.25 });
+  assert.equal(addedPort([b, { ...createElement('text', 0, 0), id: 't' }], 't', 'left', 0.5), null);
 });

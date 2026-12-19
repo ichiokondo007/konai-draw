@@ -4,11 +4,11 @@
 import { bounds } from './elements.ts';
 import { distToPolyline } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
-import { canHoldPorts, portPlace } from './ports.ts';
+import { canHoldPorts, portPlace, portPlaces } from './ports.ts';
 import { SIDES, STUB, facingSides, lineOutline, outward, routePoints, wayOf } from './route.ts';
 import { boxShapeOf, shapeOutline } from './shapes.ts';
 import type { RouteEnd } from './route.ts';
-import type { BlockArrowElement, Binding, Box, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, TableElement, ShapeElement, Side } from './types.ts';
+import type { BlockArrowElement, Binding, Box, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, Port, TableElement, ShapeElement, Side } from './types.ts';
 
 /** Scene units between a bound end and its shape's outline. */
 export const BIND_GAP = 4;
@@ -240,6 +240,27 @@ function placeOf(target: BindableElement, b: Binding, share: number | undefined)
 export function portPoint(target: BindableElement, id: string, gap: number): Point | null {
   const p = canHoldPorts(target) ? portPlace(target.ports, id) : null;
   return p ? sidePoint(target, p.side, p.at, gap) : null;
+}
+
+/** Each port of the shape with where it is on the outline in the shape's own (unturned) frame: for drawing it, turned with the shape. */
+export function portDots(el: BindableElement): { port: Port; side: Side; point: Point }[] {
+  if (!canHoldPorts(el) || !el.ports?.length) return [];
+  const flat = normalizeAngle(el.angle) ? { ...el, angle: 0 } : el;
+  return portPlaces(el.ports).map((p) => ({ port: p.port, side: p.side, point: sidePoint(flat, p.side, p.at, 0) }));
+}
+
+/**
+ * The port of the shape drawn within `tolerance` of `point` (the nearest of them), or null: the one an end let
+ * go there is tied to.
+ */
+export function portAt(el: BindableElement, point: Point, tolerance: number): Port | null {
+  const [x, y] = unturn(el, point);
+  let best: Port | null = null, bestDist = tolerance;
+  for (const d of portDots(el)) {
+    const dist = Math.hypot(d.point[0] - x, d.point[1] - y);
+    if (dist <= bestDist) { best = d.port; bestDist = dist; }
+  }
+  return best;
 }
 
 /**
@@ -736,6 +757,11 @@ export function moveEnd(el: LinearElement, end: End, p: Point): LinearElement {
 /** The line with one end bound to the shape `targetId`, or loose when it is null. */
 export function bindEnd(el: LinearElement, end: End, targetId: string | null): LinearElement {
   const binding = targetId === null ? null : { elementId: targetId };
+  return end === 'start' ? { ...el, startBinding: binding } : { ...el, endBinding: binding };
+}
+
+/** The line with one end tied as `binding` says (a shape, with its side or port; or another line), or loose when it is null. */
+export function bindEndTo(el: LinearElement, end: End, binding: Binding | null): LinearElement {
   return end === 'start' ? { ...el, startBinding: binding } : { ...el, endBinding: binding };
 }
 

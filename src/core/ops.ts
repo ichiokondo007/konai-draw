@@ -9,7 +9,8 @@ import { EFFECT_KINDS, EFFECT_SIZES, FILLABLE_EFFECTS, createEffect, isEffectKin
 import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
 import { endPoints, isBindable, isLinear, portPoint, remapBindings, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
-import { MAX_PORTS, MAX_PORT_NAME, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portPlace, portsNamed, withPorts } from './ports.ts';
+import { MAX_PORTS, MAX_PORT_NAME, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
+import { withPortsSet } from './portEdits.ts';
 import { nameOf, warningsFor } from './warnings.ts';
 export { sceneWarnings } from './warnings.ts';
 import { DEFAULT_NODESEP, DEFAULT_RANKSEP, FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_EDGES, autoLayout, layoutTree, titleRoom } from './autoLayout.ts';
@@ -750,19 +751,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             // Its connection points anew (null: none). A line on a port that is gone keeps its place as a side and a share of it.
             const el = lookup(id);
             if (!el || !canHoldPorts(el)) throw new OpError(`ports: a ${el?.type ?? 'thing'} ${NO_PORTS}`);
-            const next = ports === null ? [] : portsFrom(ports);
-            const was = el.ports;
-            const kept = (b: Binding | null | undefined): Binding | null | undefined => {
-              if (!b || b.elementId !== id || b.port === undefined || next.some((p) => p.id === b.port)) return b;
-              const place = portPlace(was, b.port);
-              return place ? { elementId: id, side: place.side, at: place.at } : { elementId: id };
-            };
-            els = els.map((e) => {
-              if (e.id === id) return canHoldPorts(e) ? withPorts(e, next) : e;
-              if (!isLinear(e)) return e;
-              const start = kept(e.startBinding), end = kept(e.endBinding);
-              return start === e.startBinding && end === e.endBinding ? e : { ...e, startBinding: start, endBinding: end };
-            });
+            els = withPortsSet(els, id, ports === null ? [] : portsFrom(ports));
           }
           break;
         }

@@ -5,6 +5,8 @@ import { handlePositions, ROTATION_GAP } from '../core/hit.ts';
 import { centerOf, frameBox, normalizeAngle, rotatePoint } from '../core/rotate.ts';
 import type { Box, DrawElement, Point, View } from '../core/types.ts';
 import { ACCENT } from './shared.ts';
+import { isBindable, isLinear, portDots } from '../core/bindings.ts';
+import { lineOutline } from '../core/route.ts';
 
 /** The frame drawn round the selection: a box turned by `angle` round its centre. */
 export interface SelectionFrame {
@@ -37,8 +39,30 @@ export function framePath(ctx: CanvasRenderingContext2D, box: Box, angle: number
 const BIND_TARGET_PAD = 4;
 
 /** The highlight round the shape a line end would connect to, following its outline and its angle. */
-export function drawBindTarget(ctx: CanvasRenderingContext2D, view: View, el: DrawElement, dpr: number) {
+export function drawBindTarget(ctx: CanvasRenderingContext2D, view: View, el: DrawElement, dpr: number, port: string | null = null) {
   const scale = view.zoom * dpr;
+  if (isLinear(el)) {
+    // A line an end would be tied to: a soft band along it.
+    const pts = lineOutline(el);
+    const [lx, ly] = centerOf(el);
+    ctx.save();
+    ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
+    const turn = normalizeAngle(el.angle);
+    if (turn) {
+      ctx.translate(lx, ly);
+      ctx.rotate(turn);
+      ctx.translate(-lx, -ly);
+    }
+    ctx.beginPath();
+    pts.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+    ctx.strokeStyle = 'rgba(15, 118, 110, 0.35)';
+    ctx.lineWidth = el.strokeWidth + 8 / view.zoom;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   const b = bounds(el);
   const p = BIND_TARGET_PAD / view.zoom;
   const x = b.x - p, y = b.y - p, w = b.width + 2 * p, h = b.height + 2 * p;
@@ -72,6 +96,16 @@ export function drawBindTarget(ctx: CanvasRenderingContext2D, view: View, el: Dr
   ctx.strokeStyle = ACCENT;
   ctx.lineWidth = 2 / view.zoom;
   ctx.stroke();
+  // Its connection points: a ring at each, the one the end would take filled.
+  if (isBindable(el)) {
+    for (const dot of portDots(el)) {
+      ctx.beginPath();
+      ctx.arc(dot.point[0], dot.point[1], 6 / view.zoom, 0, 2 * Math.PI);
+      ctx.fillStyle = dot.port.id === port ? ACCENT : '#ffffff';
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
   ctx.restore();
 }
 

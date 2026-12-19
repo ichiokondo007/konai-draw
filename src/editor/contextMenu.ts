@@ -12,6 +12,7 @@ import type { Editor } from './editor.ts';
 import { selectedUnits } from '../core/groups.ts';
 import { MAX_COLUMNS, MAX_ROWS, cellAt, rangeOf } from '../core/table.ts';
 import type { CellRange, TableCommand } from '../core/table.ts';
+import { createPortTools } from './ports.ts';
 
 /** True when the clipboard holds shapes of ours or a picture; true as well when it cannot be read. */
 async function canPaste() {
@@ -32,6 +33,7 @@ export function installContextMenu(editor: Editor): void {
   let menuRequest = 0;
 
   const contextMenu = createContextMenu($('context-menu'), { onClose: () => canvas.focus() });
+  const ports = createPortTools(editor);
 
   // Copy, cut and paste always go through the page's clipboard events (see images.ts).
   const copySelected = () => api?.editCommand('copy');
@@ -56,6 +58,7 @@ export function installContextMenu(editor: Editor): void {
     const units = selectedUnits(state.elements, state.selectedIds, state.editingGroupId);
     return [
       ...tableItems(hit, at),
+      ...ports.items(hit, at),
       item('cut', '切り取り', 'Ctrl+X', true, cutSelected),
       item('copy', 'コピー', 'Ctrl+C', true, copySelected),
       paste,
