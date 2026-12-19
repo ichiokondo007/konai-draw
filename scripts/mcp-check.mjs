@@ -137,6 +137,38 @@ async function run(label, cmd, args, { full = true } = {}) {
     const drawnLine = whole?.elements.find((e) => e.key === 'drawn');
     check(`${label}: warnings (a text too small, with what to do) and hints (lines that cross) come apart, from apply_ops and from describe; a line made by its points is tied where its ends lie`, !!faultyData && faultyData.warnings.length === 1 && faultyData.warnings[0].startsWith('text too small:') && faultyData.warnings[0].includes('fontSize')
       && faultyData.hints?.length === 1 && faultyData.hints[0].startsWith('lines cross:') && whole?.warnings?.length === 1 && whole?.hints?.length === 1 && !!drawnLine?.from && !!drawnLine?.to && drawnLine.fromSide === 'bottom', JSON.stringify([faultyData, whole?.warnings, whole?.hints, drawnLine]).slice(0, 500));
+    // The corner's radius: in a style, kept in the file, said by describe.
+    const cornersMade = await s.call('apply_ops', { file: 'corners.konai', ops: [
+      { op: 'diagram', nodes: [{ key: 'soft', label: 'Soft', style: { cornerRadius: 24 } }, { key: 'sharp', label: 'Sharp', style: { cornerRadius: 0 } }, { key: 'usual', label: 'Usual' }], groups: [{ key: 'frame', members: ['soft', 'sharp'], style: { rounded: 40 } }] },
+    ] });
+    const cornerScene = await s.call('describe', { file: 'corners.konai' });
+    const cornerEls = cornerScene && !cornerScene.isError ? JSON.parse(cornerScene.content[0].text).elements : [];
+    const radiusOf = (k) => cornerEls.find((e) => e.key === k)?.cornerRadius;
+    const tooRound = await s.call('apply_ops', { file: 'corners.konai', ops: [{ op: 'update', id: 'soft', set: { cornerRadius: 999 } }] });
+    check(`${label}: a corner's radius is written in a style, kept and described; one out of range is refused with the range`, !!cornersMade && !cornersMade.isError && radiusOf('soft') === 24 && radiusOf('sharp') === undefined && radiusOf('usual') === undefined && radiusOf('frame') === 40
+      && tooRound?.isError === true && /0 to 200/.test(tooRound.content[0].text), JSON.stringify([cornersMade, tooRound]).slice(0, 400));
+    // Pencil fills: the fill, its density, the preset that colours an area in behind things, the 色鉛筆 theme.
+    const pencilMade = await s.call('apply_ops', { file: 'pencil.konai', ops: [
+      { op: 'diagram', theme: '色鉛筆', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B', style: { backgroundColor: 'green', fillStyle: 'hachure', fillDensity: 4 } }, { key: 'c', label: 'C' }], edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }] },
+      { op: 'create', element: { type: 'rectangle', key: 'mark', contains: ['a', 'b'], style: { preset: 'pencil', color: 'yellow' } } },
+    ] });
+    const pencilData = pencilMade && !pencilMade.isError ? JSON.parse(pencilMade.content[0].text) : null;
+    const pencilScene = await s.call('describe', { file: 'pencil.konai' });
+    const pencilAll = pencilScene && !pencilScene.isError ? JSON.parse(pencilScene.content[0].text) : null;
+    const pen = (k) => pencilAll?.elements.find((e) => e.key === k);
+    const badFill = await s.call('apply_ops', { file: 'pencil.konai', ops: [{ op: 'update', id: 'a', set: { fillStyle: 'crayon' } }] });
+    check(`${label}: pencil fills — the 色鉛筆 theme, a density, the preset pencil behind what it marks with no warning; describe says the fill; an unknown fill is refused with the ones there are`,
+      pencilData?.theme === 'pencil' && pencilData.warnings.length === 0 && pen('a')?.fillStyle === 'pencil' && pen('a')?.cornerRadius === 16 && pen('b')?.fillStyle === 'hachure' && pen('b')?.fillDensity === 4
+      && pen('mark')?.strokeColor === 'transparent' && pen('mark')?.fillStyle === 'pencil' && pencilAll.elements.indexOf(pen('mark')) < pencilAll.elements.indexOf(pen('a')) && !pencilAll.warnings
+      && badFill?.isError === true && /solid, hachure, cross-hatch, pencil/.test(badFill.content[0].text), JSON.stringify([pencilData, badFill]).slice(0, 500));
+    // The paper's colour and a fill's direction.
+    const papered = await s.call('apply_ops', { file: 'paper.konai', ops: [{ op: 'paper', color: 'cream' }, { op: 'create', element: { type: 'rectangle', key: 'a', x: 0, y: 0, style: { backgroundColor: 'green', fillStyle: 'hachure', fillAngle: 45 } } }] });
+    const paperData = papered && !papered.isError ? JSON.parse(papered.content[0].text) : null;
+    const paperScene = await s.call('describe', { file: 'paper.konai' });
+    const paperAll = paperScene && !paperScene.isError ? JSON.parse(paperScene.content[0].text) : null;
+    const badPaper = await s.call('apply_ops', { file: 'paper.konai', ops: [{ op: 'paper', color: 'sand' }] });
+    check(`${label}: the paper operation sets the drawing's paper, kept and described; a fill's direction is kept; an unknown paper is refused`, paperData?.paper === '#fbf6e9' && paperAll?.paper === '#fbf6e9' && paperAll.elements[0].fillAngle === 45
+      && badPaper?.isError === true && /white, cream, gray, blue or #rrggbb/.test(badPaper.content[0].text), JSON.stringify([paperData, badPaper]).slice(0, 400));
     const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
     check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
     const rendered = await s.call('render', { file: 'check.konai' }, 60000);
@@ -182,7 +214,7 @@ async function runSettings(label, cmd, args) {
     const init = await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mcp-check', version: '1' } });
     const said = init.result?.instructions ?? '';
     check(`${label}: the instructions list the themes (built in and the user's), the default, the fonts and both files' own words`,
-      ['- standard (標準)', '- pop (ポップ)', '- team (チーム): our colours', 'a new drawing is in mono', 'runs LR', 'klee-one (', 'Titles on every frame.', 'Labels in English.'].every((t) => said.includes(t)), said.slice(-900));
+      ['- standard (標準)', '- pop (ポップ)', '- pencil (色鉛筆)', '- team (チーム): our colours', 'a new drawing is in mono', 'runs LR', 'klee-one (', 'Titles on every frame.', 'Labels in English.'].every((t) => said.includes(t)), said.slice(-900));
     s.notify('notifications/initialized', {});
     const two = { op: 'diagram', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B', style: 'accent' }], edges: [{ from: 'a', to: 'b' }] };
     const usual = json(await s.call('apply_ops', { file: 'usual.konai', ops: [two] }));

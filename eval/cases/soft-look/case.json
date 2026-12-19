@@ -1,0 +1,72 @@
+{
+  "id": "soft-look",
+  "order": 20,
+  "title": "色鉛筆のやわらかい構成図",
+  "kind": "構成図",
+  "features": [
+    "色鉛筆塗り（fillStyle pencil、テーマ）",
+    "角の丸さ（cornerRadius）"
+  ],
+  "prompt": "色鉛筆で塗ったような、やわらかい感じの構成図を描いてください。箱の角は大きく丸めてください。内容は、スマホアプリ → API ゲートウェイ → 注文サービス → データベース。注文サービスは通知サービスにもつながります。",
+  "expect": {
+    "boxes": [
+      {
+        "name": "app",
+        "text": [
+          "スマホアプリ",
+          "アプリ"
+        ]
+      },
+      {
+        "name": "gateway",
+        "text": [
+          "API ゲートウェイ",
+          "ゲートウェイ",
+          "Gateway"
+        ]
+      },
+      {
+        "name": "order",
+        "text": [
+          "注文サービス",
+          "注文"
+        ]
+      },
+      {
+        "name": "db",
+        "text": [
+          "データベース",
+          "DB"
+        ]
+      },
+      {
+        "name": "notify",
+        "text": [
+          "通知サービス",
+          "通知"
+        ]
+      }
+    ],
+    "links": [
+      [
+        "app",
+        "gateway"
+      ],
+      [
+        "gateway",
+        "order"
+      ],
+      [
+        "order",
+        "db"
+      ],
+      [
+        "order",
+        "notify"
+      ]
+    ],
+    "soft": {
+      "radius": 12
+    }
+  }
+}

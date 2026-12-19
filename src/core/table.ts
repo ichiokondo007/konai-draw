@@ -564,7 +564,9 @@ export function headerRanges(el: TableElement): CellRange[] {
 export function tableScheme(el: TableElement, mode: PaletteMode, hue: string, level: number, measure: MeasureFn): TableElement | null {
   const patch = paletteStyle(mode, hue, level, true);
   if (!patch.backgroundColor && !patch.strokeColor) return null;
-  let out: TableElement = { ...el, ...(patch.strokeColor ? { strokeColor: patch.strokeColor } : {}), ...(patch.fillStyle ? { fillStyle: patch.fillStyle } : {}) };
+  // A table keeps its lines (the pencil way has none): only a colour that can be seen goes to them.
+  const line = patch.strokeColor && patch.strokeColor !== 'transparent' ? { strokeColor: patch.strokeColor } : {};
+  let out: TableElement = { ...el, ...line, ...(patch.fillStyle ? { fillStyle: patch.fillStyle } : {}), ...(patch.fillDensity ? { fillDensity: patch.fillDensity } : {}) };
   const bg = patch.backgroundColor;
   if (bg) {
     const heads = headerRanges(el);
@@ -581,7 +583,7 @@ export function tableScheme(el: TableElement, mode: PaletteMode, hue: string, le
 export function cellsScheme(el: TableElement, range: CellRange, mode: PaletteMode, hue: string, level: number, measure: MeasureFn): TableElement | null {
   const patch = paletteStyle(mode, hue, level, true);
   if (patch.backgroundColor) return updateCells({ ...el, ...(patch.fillStyle ? { fillStyle: patch.fillStyle } : {}) }, range, { fill: patch.backgroundColor }, measure);
-  return patch.strokeColor ? { ...el, strokeColor: patch.strokeColor } : null;
+  return patch.strokeColor && patch.strokeColor !== 'transparent' ? { ...el, strokeColor: patch.strokeColor } : null;
 }
 
 /** The row and column tabs' depth and their gap from the table, in screen pixels. */

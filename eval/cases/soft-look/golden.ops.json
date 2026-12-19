@@ -1,0 +1,48 @@
+[
+ {
+  "op": "diagram",
+  "theme": "色鉛筆",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "app",
+    "label": "スマホアプリ"
+   },
+   {
+    "key": "gateway",
+    "label": "API ゲートウェイ"
+   },
+   {
+    "key": "order",
+    "label": "注文サービス"
+   },
+   {
+    "key": "db",
+    "label": "データベース",
+    "shape": "cylinder"
+   },
+   {
+    "key": "notify",
+    "label": "通知サービス"
+   }
+  ],
+  "edges": [
+   {
+    "from": "app",
+    "to": "gateway"
+   },
+   {
+    "from": "gateway",
+    "to": "order"
+   },
+   {
+    "from": "order",
+    "to": "db"
+   },
+   {
+    "from": "order",
+    "to": "notify"
+   }
+  ]
+ }
+]

@@ -69,7 +69,14 @@
     <div class="row swatches" data-prop="backgroundColor" data-palette="note" hidden></div>
     <span class="sep"></span><button type="button" class="current-color" data-picker="backgroundColor" data-tip="色を選ぶ" aria-label="色を選ぶ" aria-haspopup="dialog" aria-expanded="false"><span class="cp-chip"></span></button></div></section>
   <section data-section="fillStyle"><h3>塗り方</h3><div class="row" data-prop="fillStyle">
-    <button data-value="hachure">斜線</button><button data-value="cross-hatch">網掛け</button><button data-value="solid">ベタ</button></div></section>
+    <button data-value="hachure">斜線</button><button data-value="cross-hatch">網掛け</button><button data-value="pencil">色鉛筆</button><button data-value="solid">ベタ</button></div>
+    <div id="fill-lines">
+    <h3 class="sub"><label for="fill-density">塗りの濃さ</label> <output id="fill-density-value" for="fill-density">ふつう</output></h3>
+    <input id="fill-density" type="range" min="1" max="5" step="1" data-tip="塗りの線の詰まり方（1 うすい 〜 5 こい）">
+    <h3 class="sub">線の向き</h3>
+    <div class="row" id="fill-angle" role="group" aria-label="塗りの線の向き">
+      <button type="button" data-angle="45" aria-label="右上がり" data-tip="右上がり">／</button><button type="button" data-angle="-45" aria-label="右下がり" data-tip="右下がり">＼</button><button type="button" data-angle="0" aria-label="横" data-tip="横">―</button><button type="button" data-angle="90" aria-label="縦" data-tip="縦">｜</button></div>
+    </div></section>
   <section data-section="strokeWidth"><h3 data-highlight-label="太さ">線の太さ</h3><div class="row" data-prop="strokeWidth" data-type="number" data-palette="shape note">
     <button data-value="1">細い</button><button data-value="2">ふつう</button><button data-value="4">太い</button></div>
     <div class="row" data-prop="strokeWidth" data-type="number" data-palette="highlight" hidden>
@@ -79,7 +86,9 @@
   <section data-section="roughness"><h3>手書きの粗さ</h3><div class="row" data-prop="roughness" data-type="number">
     <button data-value="0">きっちり</button><button data-value="1">ふつう</button><button data-value="2">ラフ</button></div></section>
   <section data-section="rounded"><h3>角</h3><div class="row" data-prop="rounded" data-type="boolean">
-    <button data-value="false">とがり</button><button data-value="true">まる</button></div></section>
+    <button data-value="false">とがり</button><button data-value="true">まる</button></div>
+    <h3 class="sub"><label for="corner-radius">角の丸さ</label> <output id="corner-radius-value" for="corner-radius">自動</output></h3>
+    <input id="corner-radius" type="range" min="0" max="64" step="2" data-tip="角の丸さ（px）。「まる」は大きさに合わせた自動の丸さ"></section>
   <section data-section="double"><h3>向き</h3><div class="row" data-prop="double" data-type="boolean">
     <button data-value="false">片方向 ⇨</button><button data-value="true">両方向 ⇔</button></div></section>
   <section data-section="form"><h3>形</h3><div class="row" data-prop="form">
@@ -223,6 +232,15 @@
     <span class="td-keys">flowchart / graph の文を貼り付け ／ 直した文をもう一度取り込むと、違うところだけ直ります ／ Esc 閉じる ／ Ctrl+Enter 取り込む</span>
     <button type="button" id="mermaid-import-run" class="primary">取り込む</button>
   </footer>
+</section>
+<!-- 紙の色 (src/editor/paper.ts): the drawing's paper colour. -->
+<section id="paper" class="island lib-dialog" role="dialog" aria-labelledby="paper-title" hidden>
+  <h3 id="paper-title">紙の色</h3>
+  <p>この図の背景の色です。図のファイルに保存され、PNG にもこの色で書き出されます。</p>
+  <div id="paper-colors" role="group" aria-label="紙の色を選ぶ"></div>
+  <label for="paper-custom">ほかの色</label>
+  <input id="paper-custom" type="color">
+  <div class="lib-buttons"><button id="paper-close" class="lib-primary" type="button">閉じる</button></div>
 </section>
 <!-- The 設定 window (src/editor/settingsWindow.ts): its panes are built by the script. -->
 <div id="settings-backdrop" hidden></div>

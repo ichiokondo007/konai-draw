@@ -22,7 +22,7 @@ test('note constants', () => {
   assert.equal(NOTE_SIZE, 200);
   assert.deepEqual([...NOTE_COLORS], ['#ffd43b', '#fcc2d7', '#b2f2bb', '#a5d8ff', '#ffd8a8']);
   assert.ok(ELEMENT_TYPES.includes('note'));
-  assert.deepEqual(STYLE_SECTIONS.note, ['strokeColor', 'backgroundColor', 'fontFamily', 'roughness', 'rounded', 'opacity']);
+  assert.deepEqual(STYLE_SECTIONS.note, ['strokeColor', 'backgroundColor', 'fontFamily', 'roughness', 'rounded', 'cornerRadius', 'opacity']);
 });
 
 test('createNote: a 200x200 yellow note with no text, dated now', () => {

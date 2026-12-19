@@ -1,0 +1,3422 @@
+{
+ "meta": {
+  "name": "2026-12-20-light-sonnet-9",
+  "date": "2026-12-19T19:07:41.778Z",
+  "kind": "llm",
+  "model": "sonnet",
+  "cli": "2.1.332 (Claude Code)",
+  "commit": "e445a67",
+  "server": "18d76998e3e1",
+  "runs": 1,
+  "budgetUsd": 0.6,
+  "timeoutSeconds": 300
+ },
+ "summary": {
+  "cases": 21,
+  "passed": 18,
+  "warnings": 0,
+  "crossings": 0,
+  "applyOps": 2,
+  "refused": 10,
+  "costUsd": 2.0073,
+  "seconds": 517.7,
+  "sessions": 29,
+  "unfinished": 0,
+  "passedBefore": 19,
+  "hints": 10,
+  "looseLines": 0
+ },
+ "cases": [
+  {
+   "id": "web3tier",
+   "title": "3 層の Web 構成",
+   "kind": "構成図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 6,
+       "total": 6,
+       "missing": []
+      },
+      "links": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "texts": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "shapes": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "groups": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 1,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 1
+      },
+      "crossings": 1,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 14,
+       "byType": {
+        "person": 1,
+        "rectangle": 4,
+        "cylinder": 2,
+        "arrow": 7
+       }
+      },
+      "size": {
+       "width": 878,
+       "height": 274
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "diagram": 1
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 3,
+      "seconds": 5.8,
+      "costUsd": 0.044073,
+      "tokens": {
+       "input": 4,
+       "output": 740,
+       "cacheRead": 6594,
+       "cacheWrite": 8941
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "compose",
+   "title": "コンテナの構成",
+   "kind": "構成図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "links": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "texts": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "shapes": {
+       "found": 2,
+       "total": 2,
+       "missing": []
+      },
+      "groups": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 17,
+       "byType": {
+        "cloud": 1,
+        "rectangle": 5,
+        "cylinder": 3,
+        "arrow": 8
+       }
+      },
+      "size": {
+       "width": 944,
+       "height": 447
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "diagram": 1
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 3,
+      "seconds": 6.4,
+      "costUsd": 0.038131200000000004,
+      "tokens": {
+       "input": 4,
+       "output": 817,
+       "cacheRead": 9037,
+       "cacheWrite": 7226
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "microservices",
+   "title": "マイクロサービスとキュー",
+   "kind": "構成図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 9,
+       "total": 9,
+       "missing": []
+      },
+      "links": {
+       "found": 8,
+       "total": 8,
+       "missing": []
+      },
+      "texts": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "shapes": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 17,
+       "byType": {
+        "rectangle": 6,
+        "cylinder": 3,
+        "arrow": 8
+       }
+      },
+      "size": {
+       "width": 804,
+       "height": 538
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "diagram": 1
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 3,
+      "seconds": 6.2,
+      "costUsd": 0.0403769,
+      "tokens": {
+       "input": 4,
+       "output": 752,
+       "cacheRead": 9077,
+       "cacheWrite": 7949
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "network",
+   "title": "区画のあるネットワーク",
+   "kind": "構成図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 6,
+       "total": 6,
+       "missing": []
+      },
+      "links": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "texts": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "shapes": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "groups": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 14,
+       "byType": {
+        "cloud": 1,
+        "rectangle": 8,
+        "arrow": 5
+       }
+      },
+      "size": {
+       "width": 1336,
+       "height": 348
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "diagram": 1
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 3,
+      "seconds": 5.2,
+      "costUsd": 0.034389100000000006,
+      "tokens": {
+       "input": 4,
+       "output": 742,
+       "cacheRead": 9082,
+       "cacheWrite": 6476
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "cicd",
+   "title": "CI/CD の流れ",
+   "kind": "流れ図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 8,
+       "total": 8,
+       "missing": []
+      },
+      "links": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "texts": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 1,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 1
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 17,
+       "byType": {
+        "person": 1,
+        "rectangle": 5,
+        "diamond": 1,
+        "trapezoid": 1,
+        "parallelogram": 1,
+        "arrow": 8
+       }
+      },
+      "size": {
+       "width": 1904,
+       "height": 200
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "diagram": 1
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 3,
+      "seconds": 6.1,
+      "costUsd": 0.0336009,
+      "tokens": {
+       "input": 4,
+       "output": 790,
+       "cacheRead": 9042,
+       "cacheWrite": 6127
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "approval",
+   "title": "注文の承認フロー",
+   "kind": "フローチャート",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 8,
+       "total": 8,
+       "missing": []
+      },
+      "links": {
+       "found": 8,
+       "total": 8,
+       "missing": []
+      },
+      "texts": {
+       "found": 2,
+       "total": 2,
+       "missing": []
+      },
+      "shapes": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 18,
+       "byType": {
+        "pill": 3,
+        "rectangle": 5,
+        "diamond": 1,
+        "arrow": 9
+       }
+      },
+      "size": {
+       "width": 401,
+       "height": 803
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "diagram": 1
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 3,
+      "seconds": 6.1,
+      "costUsd": 0.0389085,
+      "tokens": {
+       "input": 4,
+       "output": 803,
+       "cacheRead": 9023,
+       "cacheWrite": 7456
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "login",
+   "title": "ログインの流れ",
+   "kind": "フローチャート",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "links": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "texts": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 17,
+       "byType": {
+        "pill": 2,
+        "parallelogram": 1,
+        "diamond": 2,
+        "rectangle": 3,
+        "arrow": 9
+       }
+      },
+      "size": {
+       "width": 445,
+       "height": 981
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "diagram": 1
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 3,
+      "seconds": 5.8,
+      "costUsd": 0.0370413,
+      "tokens": {
+       "input": 4,
+       "output": 729,
+       "cacheRead": 8999,
+       "cacheWrite": 7176
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "sequence",
+   "title": "4 者のやり取り",
+   "kind": "シーケンス風",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "texts": {
+       "found": 6,
+       "total": 6,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 4,
+      "looseLines": 0,
+      "elements": {
+       "total": 14,
+       "byType": {
+        "rectangle": 4,
+        "line": 4,
+        "arrow": 6
+       }
+      },
+      "size": {
+       "width": 910,
+       "height": 480
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 3,
+      "refused": 1,
+      "ops": 22,
+      "opKinds": {
+       "create": 20,
+       "delete": 2
+      },
+      "warningsSeen": 0,
+      "render": 3,
+      "renderIds": 0,
+      "describe": 1,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 8,
+      "seconds": 19.5,
+      "costUsd": 0.09068670000000001,
+      "tokens": {
+       "input": 12,
+       "output": 2600,
+       "cacheRead": 53805,
+       "cacheWrite": 14783
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "er",
+   "title": "ネットショップの ER 図",
+   "kind": "ER 風",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 4,
+       "missing": [
+        "item",
+        "order",
+        "customer",
+        "product"
+       ]
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 7,
+       "byType": {
+        "rectangle": 4,
+        "line": 3
+       }
+      },
+      "size": {
+       "width": 719,
+       "height": 386
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "diagram": 1
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 3,
+      "seconds": 8.2,
+      "costUsd": 0.0390375,
+      "tokens": {
+       "input": 4,
+       "output": 995,
+       "cacheRead": 9079,
+       "cacheWrite": 6983
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "wiring",
+   "title": "マイコンの配線図",
+   "kind": "配線図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "links": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "texts": {
+       "found": 6,
+       "total": 6,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 8,
+       "total": 8,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 13,
+       "byType": {
+        "rectangle": 5,
+        "arrow": 8
+       }
+      },
+      "size": {
+       "width": 940,
+       "height": 480
+      },
+      "keyShare": 0.38,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 5,
+      "refused": 0,
+      "ops": 21,
+      "opKinds": {
+       "create": 7,
+       "connect": 11,
+       "delete": 2,
+       "update": 1
+      },
+      "warningsSeen": 4,
+      "render": 3,
+      "renderIds": 0,
+      "describe": 1,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 10,
+      "seconds": 26.3,
+      "costUsd": 0.0943327,
+      "tokens": {
+       "input": 16,
+       "output": 3373,
+       "cacheRead": 64495,
+       "cacheWrite": 13493
+      }
+     },
+     "rendered": true
+    },
+    {
+     "n": 2,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "links": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "texts": {
+       "found": 6,
+       "total": 6,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 8,
+       "total": 8,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 13,
+       "byType": {
+        "rectangle": 5,
+        "arrow": 8
+       }
+      },
+      "size": {
+       "width": 920,
+       "height": 450
+      },
+      "keyShare": 0.38,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 5,
+      "refused": 0,
+      "ops": 15,
+      "opKinds": {
+       "create": 5,
+       "connect": 8,
+       "update": 2
+      },
+      "warningsSeen": 1,
+      "render": 2,
+      "renderIds": 0,
+      "describe": 1,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 9,
+      "seconds": 21.2,
+      "costUsd": 0.07400179999999999,
+      "tokens": {
+       "input": 14,
+       "output": 2662,
+       "cacheRead": 50766,
+       "cacheWrite": 10532
+      }
+     },
+     "rendered": true
+    },
+    {
+     "n": 3,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "links": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "texts": {
+       "found": 6,
+       "total": 6,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 8,
+       "total": 8,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 13,
+       "byType": {
+        "rectangle": 5,
+        "arrow": 8
+       }
+      },
+      "size": {
+       "width": 930,
+       "height": 380
+      },
+      "keyShare": 0.38,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 3,
+      "refused": 0,
+      "ops": 14,
+      "opKinds": {
+       "create": 5,
+       "update": 1,
+       "connect": 8
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 1,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 6,
+      "seconds": 17.3,
+      "costUsd": 0.060799299999999994,
+      "tokens": {
+       "input": 10,
+       "output": 2346,
+       "cacheRead": 32461,
+       "cacheWrite": 8481
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "from-mermaid",
+   "title": "Mermaid からの取り込み",
+   "kind": "取り込み",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 10,
+       "total": 10,
+       "missing": []
+      },
+      "links": {
+       "found": 10,
+       "total": 10,
+       "missing": []
+      },
+      "texts": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "shapes": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "groups": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 1,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 1
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 21,
+       "byType": {
+        "pill": 1,
+        "diamond": 2,
+        "rectangle": 6,
+        "cylinder": 1,
+        "parallelogram": 1,
+        "arrow": 10
+       }
+      },
+      "size": {
+       "width": 640,
+       "height": 933
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": false,
+      "passBefore": false
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "mermaid": 1
+      },
+      "warningsSeen": 1,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 3,
+      "seconds": 6.3,
+      "costUsd": 0.04062400000000001,
+      "tokens": {
+       "input": 4,
+       "output": 699,
+       "cacheRead": 9133,
+       "cacheWrite": 8096
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": false
+  },
+  {
+   "id": "edit-keyed",
+   "title": "名前の付いた図の修正",
+   "kind": "修正",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 8,
+       "total": 8,
+       "missing": []
+      },
+      "links": {
+       "found": 10,
+       "total": 10,
+       "missing": []
+      },
+      "texts": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "shapes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "groups": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 3,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 3
+      },
+      "crossings": 3,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 19,
+       "byType": {
+        "person": 1,
+        "rectangle": 4,
+        "cylinder": 4,
+        "arrow": 10
+       }
+      },
+      "size": {
+       "width": 1124,
+       "height": 360
+      },
+      "keyShare": 1,
+      "edit": {
+       "boxIdsKept": {
+        "found": 7,
+        "total": 7,
+        "missing": []
+       },
+       "targetChanged": null,
+       "othersUnchanged": null
+      },
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 5,
+      "opKinds": {
+       "update": 2,
+       "create": 2,
+       "diagram": 1
+      },
+      "warningsSeen": 0,
+      "render": 2,
+      "renderIds": 0,
+      "describe": 1,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 5,
+      "seconds": 11.3,
+      "costUsd": 0.0545165,
+      "tokens": {
+       "input": 6,
+       "output": 1351,
+       "cacheRead": 18823,
+       "cacheWrite": 9741
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "edit-unkeyed",
+   "title": "名前の無い図の修正",
+   "kind": "修正",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 8,
+       "byType": {
+        "text": 1,
+        "rectangle": 2,
+        "diamond": 1,
+        "cylinder": 1,
+        "arrow": 3
+       }
+      },
+      "size": {
+       "width": 580,
+       "height": 360
+      },
+      "keyShare": 0,
+      "edit": {
+       "boxIdsKept": {
+        "found": 5,
+        "total": 5,
+        "missing": []
+       },
+       "targetChanged": true,
+       "othersUnchanged": {
+        "found": 6,
+        "total": 6,
+        "missing": []
+       }
+      },
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "update": 1
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 1,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 4,
+      "seconds": 6.1,
+      "costUsd": 0.0345278,
+      "tokens": {
+       "input": 8,
+       "output": 512,
+       "cacheRead": 24285,
+       "cacheWrite": 6671
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "large",
+   "title": "社内システムの全体図",
+   "kind": "構成図（大きめ）",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 25,
+       "total": 25,
+       "missing": []
+      },
+      "links": {
+       "found": 30,
+       "total": 30,
+       "missing": []
+      },
+      "texts": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 9,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 9
+      },
+      "hints": {
+       "cross": 2,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 2
+      },
+      "crossings": 2,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 59,
+       "byType": {
+        "rectangle": 29,
+        "arrow": 30
+       }
+      },
+      "size": {
+       "width": 3036,
+       "height": 887
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": false,
+      "passBefore": false
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 2,
+      "refused": 1,
+      "ops": 2,
+      "opKinds": {
+       "diagram": 2
+      },
+      "warningsSeen": 9,
+      "render": 2,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 5,
+      "seconds": 11.9,
+      "costUsd": 0.06609109999999999,
+      "tokens": {
+       "input": 6,
+       "output": 1788,
+       "cacheRead": 21945,
+       "cacheWrite": 11457
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": false
+  },
+  {
+   "id": "annotated",
+   "title": "表と付箋のある説明図",
+   "kind": "説明図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "shapes": {
+       "found": 2,
+       "total": 2,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 10,
+       "byType": {
+        "rectangle": 4,
+        "text": 1,
+        "table": 1,
+        "note": 1,
+        "line": 3
+       }
+      },
+      "size": {
+       "width": 1210,
+       "height": 530
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 4,
+      "refused": 0,
+      "ops": 12,
+      "opKinds": {
+       "diagram": 3,
+       "create": 3,
+       "update": 5,
+       "delete": 1
+      },
+      "warningsSeen": 0,
+      "render": 4,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 9,
+      "seconds": 20.9,
+      "costUsd": 0.08086360000000001,
+      "tokens": {
+       "input": 12,
+       "output": 2184,
+       "cacheRead": 50981,
+       "cacheWrite": 13437
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "icons",
+   "title": "アイコンを使った構成図",
+   "kind": "構成図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 11,
+       "byType": {
+        "rectangle": 4,
+        "image": 4,
+        "arrow": 3
+       }
+      },
+      "size": {
+       "width": 614,
+       "height": 228
+      },
+      "keyShare": 0.64,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "diagram": 1
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 1,
+      "otherTools": 0,
+      "turns": 4,
+      "seconds": 7.3,
+      "costUsd": 0.0341483,
+      "tokens": {
+       "input": 6,
+       "output": 754,
+       "cacheRead": 15797,
+       "cacheWrite": 6162
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "wiring-bus",
+   "title": "共通の線（バス線）のある配線図",
+   "kind": "配線図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 9,
+       "total": 9,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 19,
+       "byType": {
+        "rectangle": 6,
+        "text": 2,
+        "line": 11
+       }
+      },
+      "size": {
+       "width": 868,
+       "height": 890
+      },
+      "keyShare": 0.42,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 11,
+      "refused": 1,
+      "ops": 57,
+      "opKinds": {
+       "create": 14,
+       "connect": 33,
+       "update": 8,
+       "delete": 2
+      },
+      "warningsSeen": 9,
+      "render": 5,
+      "renderIds": 0,
+      "describe": 2,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 19,
+      "seconds": 99.1,
+      "costUsd": 0.2892546,
+      "tokens": {
+       "input": 28,
+       "output": 13162,
+       "cacheRead": 220421,
+       "cacheWrite": 33845
+      }
+     },
+     "rendered": true
+    },
+    {
+     "n": 2,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 9,
+       "total": 9,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 19,
+       "byType": {
+        "rectangle": 6,
+        "text": 2,
+        "line": 11
+       }
+      },
+      "size": {
+       "width": 848,
+       "height": 580
+      },
+      "keyShare": 0.42,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 7,
+      "refused": 0,
+      "ops": 43,
+      "opKinds": {
+       "create": 11,
+       "delete": 2,
+       "update": 8,
+       "connect": 22
+      },
+      "warningsSeen": 5,
+      "render": 3,
+      "renderIds": 0,
+      "describe": 1,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 12,
+      "seconds": 62.5,
+      "costUsd": 0.18040420000000004,
+      "tokens": {
+       "input": 20,
+       "output": 8485,
+       "cacheRead": 109097,
+       "cacheWrite": 21112
+      }
+     },
+     "rendered": true
+    },
+    {
+     "n": 3,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 9,
+       "total": 9,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 19,
+       "byType": {
+        "rectangle": 6,
+        "line": 11,
+        "text": 2
+       }
+      },
+      "size": {
+       "width": 1118,
+       "height": 518
+      },
+      "keyShare": 0.32,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 5,
+      "refused": 0,
+      "ops": 35,
+      "opKinds": {
+       "create": 11,
+       "delete": 2,
+       "connect": 22
+      },
+      "warningsSeen": 1,
+      "render": 2,
+      "renderIds": 0,
+      "describe": 2,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 10,
+      "seconds": 51.6,
+      "costUsd": 0.1472775,
+      "tokens": {
+       "input": 16,
+       "output": 6592,
+       "cacheRead": 79330,
+       "cacheWrite": 18309
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "themed",
+   "title": "テーマを指定した構成図",
+   "kind": "構成図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "shapes": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "theme": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 7,
+       "byType": {
+        "rectangle": 2,
+        "cylinder": 1,
+        "cloud": 1,
+        "arrow": 3
+       }
+      },
+      "size": {
+       "width": 636,
+       "height": 250
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 3,
+      "refused": 1,
+      "ops": 3,
+      "opKinds": {
+       "diagram": 3
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 1,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 6,
+      "seconds": 10.2,
+      "costUsd": 0.0449076,
+      "tokens": {
+       "input": 10,
+       "output": 1083,
+       "cacheRead": 33566,
+       "cacheWrite": 7614
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "icons-ja",
+   "title": "日本語の言い回しでアイコンを探す構成図",
+   "kind": "構成図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 6,
+       "total": 6,
+       "missing": []
+      },
+      "links": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "texts": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 6,
+       "total": 6,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "icons": {
+       "found": 6,
+       "total": 6,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 17,
+       "byType": {
+        "rectangle": 6,
+        "image": 6,
+        "arrow": 5
+       }
+      },
+      "size": {
+       "width": 1096,
+       "height": 228
+      },
+      "keyShare": 0.65,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "diagram": 1
+      },
+      "warningsSeen": 0,
+      "render": 1,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 1,
+      "otherTools": 0,
+      "turns": 4,
+      "seconds": 7.7,
+      "costUsd": 0.039364399999999994,
+      "tokens": {
+       "input": 6,
+       "output": 921,
+       "cacheRead": 16425,
+       "cacheWrite": 7057
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  },
+  {
+   "id": "soft-look",
+   "title": "色鉛筆のやわらかい構成図",
+   "kind": "構成図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "links": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "texts": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "soft": {
+       "found": 1,
+       "total": 2,
+       "missing": [
+        "pencil fills 0/5"
+       ]
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 9,
+       "byType": {
+        "rectangle": 4,
+        "cylinder": 1,
+        "arrow": 4
+       }
+      },
+      "size": {
+       "width": 900,
+       "height": 220
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": false,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 4,
+      "refused": 2,
+      "ops": 12,
+      "opKinds": {
+       "diagram": 2,
+       "update": 10
+      },
+      "warningsSeen": 0,
+      "render": 4,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 9,
+      "seconds": 18.4,
+      "costUsd": 0.06822879999999999,
+      "tokens": {
+       "input": 10,
+       "output": 2253,
+       "cacheRead": 38303,
+       "cacheWrite": 10401
+      }
+     },
+     "rendered": true
+    },
+    {
+     "n": 2,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "links": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "texts": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "soft": {
+       "found": 1,
+       "total": 2,
+       "missing": [
+        "pencil fills 0/5"
+       ]
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 9,
+       "byType": {
+        "rectangle": 4,
+        "cylinder": 1,
+        "arrow": 4
+       }
+      },
+      "size": {
+       "width": 900,
+       "height": 220
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": false,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 4,
+      "refused": 2,
+      "ops": 12,
+      "opKinds": {
+       "diagram": 2,
+       "update": 10
+      },
+      "warningsSeen": 0,
+      "render": 3,
+      "renderIds": 0,
+      "describe": 0,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 8,
+      "seconds": 17.6,
+      "costUsd": 0.0673986,
+      "tokens": {
+       "input": 10,
+       "output": 2250,
+       "cacheRead": 37806,
+       "cacheWrite": 10240
+      }
+     },
+     "rendered": true
+    },
+    {
+     "n": 3,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 5,
+       "total": 5,
+       "missing": []
+      },
+      "links": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "texts": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "soft": {
+       "found": 1,
+       "total": 2,
+       "missing": [
+        "pencil fills 0/5"
+       ]
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 9,
+       "byType": {
+        "rectangle": 4,
+        "cylinder": 1,
+        "arrow": 4
+       }
+      },
+      "size": {
+       "width": 888,
+       "height": 220
+      },
+      "keyShare": 1,
+      "edit": null,
+      "pass": false,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 5,
+      "refused": 2,
+      "ops": 17,
+      "opKinds": {
+       "diagram": 1,
+       "update": 16
+      },
+      "warningsSeen": 0,
+      "render": 2,
+      "renderIds": 0,
+      "describe": 1,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 9,
+      "seconds": 18.9,
+      "costUsd": 0.07078200000000001,
+      "tokens": {
+       "input": 14,
+       "output": 2377,
+       "cacheRead": 56795,
+       "cacheWrite": 10252
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": false
+  },
+  {
+   "id": "highlight-area",
+   "title": "範囲を塗って目立たせる修正",
+   "kind": "修正",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 6,
+       "total": 6,
+       "missing": []
+      },
+      "links": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "texts": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "shapes": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "groups": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "mark": {
+       "found": 2,
+       "total": 2,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 1,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 1
+      },
+      "crossings": 1,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 15,
+       "byType": {
+        "person": 1,
+        "rectangle": 5,
+        "cylinder": 2,
+        "arrow": 7
+       }
+      },
+      "size": {
+       "width": 902,
+       "height": 288
+      },
+      "keyShare": 1,
+      "edit": {
+       "boxIdsKept": {
+        "found": 7,
+        "total": 7,
+        "missing": []
+       },
+       "targetChanged": null,
+       "othersUnchanged": {
+        "found": 14,
+        "total": 14,
+        "missing": []
+       }
+      },
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 2,
+      "refused": 0,
+      "ops": 3,
+      "opKinds": {
+       "create": 1,
+       "delete": 1,
+       "diagram": 1
+      },
+      "warningsSeen": 0,
+      "render": 3,
+      "renderIds": 0,
+      "describe": 1,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 7,
+      "seconds": 12.3,
+      "costUsd": 0.0577164,
+      "tokens": {
+       "input": 8,
+       "output": 1179,
+       "cacheRead": 30075,
+       "cacheWrite": 10650
+      }
+     },
+     "rendered": true
+    },
+    {
+     "n": 2,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 6,
+       "total": 6,
+       "missing": []
+      },
+      "links": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "texts": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "shapes": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "groups": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "mark": {
+       "found": 2,
+       "total": 2,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 1,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 1
+      },
+      "crossings": 1,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 15,
+       "byType": {
+        "person": 1,
+        "rectangle": 5,
+        "cylinder": 2,
+        "arrow": 7
+       }
+      },
+      "size": {
+       "width": 898,
+       "height": 280
+      },
+      "keyShare": 1,
+      "edit": {
+       "boxIdsKept": {
+        "found": 7,
+        "total": 7,
+        "missing": []
+       },
+       "targetChanged": null,
+       "othersUnchanged": {
+        "found": 14,
+        "total": 14,
+        "missing": []
+       }
+      },
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 1,
+      "refused": 0,
+      "ops": 1,
+      "opKinds": {
+       "create": 1
+      },
+      "warningsSeen": 0,
+      "render": 2,
+      "renderIds": 0,
+      "describe": 1,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 5,
+      "seconds": 9.4,
+      "costUsd": 0.0458764,
+      "tokens": {
+       "input": 6,
+       "output": 820,
+       "cacheRead": 18655,
+       "cacheWrite": 8915
+      }
+     },
+     "rendered": true
+    },
+    {
+     "n": 3,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 6,
+       "total": 6,
+       "missing": []
+      },
+      "links": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "texts": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "shapes": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "groups": {
+       "found": 1,
+       "total": 1,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "mark": {
+       "found": 2,
+       "total": 2,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 1,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 1
+      },
+      "crossings": 1,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 15,
+       "byType": {
+        "rectangle": 5,
+        "person": 1,
+        "cylinder": 2,
+        "arrow": 7
+       }
+      },
+      "size": {
+       "width": 892,
+       "height": 279
+      },
+      "keyShare": 1,
+      "edit": {
+       "boxIdsKept": {
+        "found": 7,
+        "total": 7,
+        "missing": []
+       },
+       "targetChanged": null,
+       "othersUnchanged": {
+        "found": 14,
+        "total": 14,
+        "missing": []
+       }
+      },
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 2,
+      "refused": 0,
+      "ops": 2,
+      "opKinds": {
+       "create": 1,
+       "reorder": 1
+      },
+      "warningsSeen": 0,
+      "render": 3,
+      "renderIds": 1,
+      "describe": 1,
+      "undo": 0,
+      "listIcons": 0,
+      "otherTools": 0,
+      "turns": 7,
+      "seconds": 12.1,
+      "costUsd": 0.0599099,
+      "tokens": {
+       "input": 12,
+       "output": 1101,
+       "cacheRead": 53430,
+       "cacheWrite": 10848
+      }
+     },
+     "rendered": true
+    }
+   ],
+   "pass": true
+  }
+ ]
+}

@@ -24,6 +24,7 @@ export function installMoreMenu(editor: Editor): void {
     { id: 'fill', label: '塗りつぶし', keys: 'G', enabled: true, run: () => { editor.setTool('fill'); } },
     { id: 'tableData', label: 'データから表を作成…', keys: '', enabled: true, run: () => { editor.openTableData(null); } },
     { id: 'mermaid', label: 'Mermaid を取り込む…', keys: '', enabled: true, run: () => { editor.openMermaidImport(); } },
+    { id: 'paper', label: '紙の色…', keys: '', enabled: true, run: () => { editor.openPaper(); } },
     { id: 'settings', label: '設定…', keys: '', enabled: true, run: () => { editor.openSettings(); } },
     { id: 'effects', label: editor.state.effectsOpen ? '効果線を閉じる' : '効果線を開く', keys: 'K', enabled: true, run: () => { editor.toggleEffects(); } },
   ];

@@ -6,6 +6,7 @@ import { isBindable, isLinear } from './bindings.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
 import { canHoldLabels } from './labels.ts';
 import { PALETTE } from './palette.ts';
+import { hasCorners, hasFill, readCornerRadius, readFillAngle, readFillDensity } from './look.ts';
 import { outerBounds } from './rotate.ts';
 import type { ArrowheadSize, DrawElement, ElementStyle, FillStyle, LineRoute, Roughness, StrokeStyle } from './types.ts';
 
@@ -24,7 +25,7 @@ export function roleNamed(v: unknown): ThemeRole | null {
 export const DEFAULT_ACCENT: Readonly<RoleStyle> = Object.freeze({ strokeColor: '#cb103d', strokeWidth: 4 });
 
 /** What a role says: style fields, and for lines how they run and how big their heads are. */
-export type RoleStyle = Partial<Pick<ElementStyle, 'strokeColor' | 'backgroundColor' | 'fillStyle' | 'strokeWidth' | 'strokeStyle' | 'rounded'>> & { route?: LineRoute; arrowheadSize?: ArrowheadSize };
+export type RoleStyle = Partial<Pick<ElementStyle, 'strokeColor' | 'backgroundColor' | 'fillStyle' | 'strokeWidth' | 'strokeStyle' | 'rounded' | 'cornerRadius' | 'fillDensity' | 'fillAngle'>> & { route?: LineRoute; arrowheadSize?: ArrowheadSize };
 
 export interface Theme {
   /** Its lasting name: lower-case letters, digits and "-". */
@@ -56,7 +57,7 @@ function colorOf(v: unknown): string | null {
   return (m && PALETTE.hues.find((h) => h.id === m[1])?.levels[Number(m[2]) - 1]) || null;
 }
 
-const FILLS: readonly FillStyle[] = ['hachure', 'cross-hatch', 'solid'];
+const FILLS: readonly FillStyle[] = ['hachure', 'cross-hatch', 'solid', 'pencil'];
 const STROKES: readonly StrokeStyle[] = ['solid', 'dashed', 'dotted'];
 const ROUTES: readonly LineRoute[] = ['straight', 'elbow', 'curve'];
 const HEADS: readonly ArrowheadSize[] = ['small', 'medium', 'large'];
@@ -74,6 +75,12 @@ function readRole(raw: unknown): RoleStyle {
   if (line) out.strokeStyle = line;
   if (typeof raw.strokeWidth === 'number' && raw.strokeWidth > 0 && raw.strokeWidth <= 16) out.strokeWidth = raw.strokeWidth;
   if (typeof raw.rounded === 'boolean') out.rounded = raw.rounded;
+  const density = readFillDensity(raw.fillDensity), angle = readFillAngle(raw.fillAngle);
+  if (density !== undefined) out.fillDensity = density;
+  if (angle !== undefined) out.fillAngle = angle;
+  // A corner's radius: 0 is a sharp corner.
+  if (raw.cornerRadius === 0) out.rounded = false;
+  else { const r = readCornerRadius(raw.cornerRadius); if (r !== undefined) out.cornerRadius = r; }
   const route = ROUTES.find((r) => r === raw.route), head = HEADS.find((h) => h === raw.arrowheadSize);
   if (route) out.route = route;
   if (head) out.arrowheadSize = head;
@@ -84,7 +91,14 @@ function readRole(raw: unknown): RoleStyle {
 export function readTheme(raw: unknown): Theme | null {
   if (!isObject(raw) || !isThemeId(raw.id) || typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > MAX_NAME) return null;
   const roles: Theme['roles'] = {};
-  if (isObject(raw.roles)) for (const role of THEME_ROLES) { const r = readRole(raw.roles[role]); if (Object.keys(r).length) roles[role] = r; }
+  if (isObject(raw.roles)) for (const role of THEME_ROLES) {
+    const r = readRole(raw.roles[role]);
+    // Lines and texts have no corners.
+    if (role === 'line' || role === 'text') { delete r.cornerRadius; delete r.rounded; }
+    // Only boxes, frames and what is stressed are filled in a way one can pick.
+    if (role === 'line' || role === 'text' || role === 'note') { delete r.fillDensity; delete r.fillAngle; }
+    if (Object.keys(r).length) roles[role] = r;
+  }
   const background = colorOf(raw.background);
   const colors = Array.isArray(raw.colors) ? raw.colors.filter((c): c is string => typeof c === 'string' && PALETTE.hues.some((h) => h.id === c)).slice(0, 8) : [];
   return {
@@ -138,6 +152,18 @@ export const BUILTIN_THEMES: readonly Theme[] = Object.freeze([
       accent: { strokeColor: '#cb103d', backgroundColor: '#feb8c0', fillStyle: 'solid', strokeWidth: 4 },
     },
     colors: ['skyBlue', 'green', 'orange', 'purple', 'red'],
+  },
+  {
+    id: 'pencil', name: '色鉛筆', description: 'クリーム色の紙に、色鉛筆で塗ったような箱。角は大きめに丸く、囲み枠は線だけ', background: '#fbf6e9', roughness: 1,
+    roles: {
+      box: { strokeColor: '#4b5563', backgroundColor: '#78c5ed', fillStyle: 'pencil', fillDensity: 3, strokeWidth: 2, cornerRadius: 16 },
+      frame: { strokeColor: '#6b7280', backgroundColor: 'transparent', strokeStyle: 'dashed', strokeWidth: 2, cornerRadius: 24 },
+      line: { strokeColor: '#4b5563', strokeWidth: 2 },
+      text: { strokeColor: '#1c212d' },
+      note: { strokeColor: '#1c212d', backgroundColor: '#fde8a6' },
+      accent: { strokeColor: '#86152c', backgroundColor: '#fe939e', fillStyle: 'pencil', fillDensity: 4, strokeWidth: 2, cornerRadius: 16 },
+    },
+    colors: ['skyBlue', 'green', 'yellow', 'orange', 'purple'],
   },
 ]);
 
@@ -203,12 +229,19 @@ export function restyled(elements: readonly DrawElement[], theme: Theme): DrawEl
     let patch: Record<string, unknown> = roleStyle(theme, role);
     if (el.type === 'table') { const { backgroundColor: _b, fillStyle: _f, ...rest } = patch; patch = rest; }
     if (el.type === 'note') { const { fillStyle: _f, strokeStyle: _s, strokeWidth: _w, ...rest } = patch; patch = rest; }
+    // A fill's density and direction only on what is filled.
+    if (!hasFill(el.type)) { delete patch.fillDensity; delete patch.fillAngle; }
+    // A radius only where there are corners to round; with one, the corners are round.
+    if (patch.cornerRadius !== undefined) { if (hasCorners(el.type)) patch.rounded = true; else delete patch.cornerRadius; }
+    else if (patch.rounded === false && el.cornerRadius !== undefined) patch.cornerRadius = undefined;
     if (font) {
       if (el.type === 'text' || el.type === 'note') patch.fontFamily = font;
       else if (canHoldLabels(el) ? !!el.labels : isLinear(el) ? !!el.label : el.type === 'table') patch.labelFont = font;
     }
     const changed = Object.entries(patch).some(([k, v]) => (el as unknown as Record<string, unknown>)[k] !== v);
-    return changed ? { ...el, ...patch } as DrawElement : el;
+    if (!changed) return el;
+    // A field set to nothing (a radius taken away) is left out.
+    return Object.fromEntries(Object.entries({ ...el, ...patch }).filter(([, v]) => v !== undefined)) as unknown as DrawElement;
   });
 }
 
@@ -254,11 +287,21 @@ export function themeFromDrawing(elements: readonly DrawElement[], id: string, n
     if (role === 'box' || role === 'frame') {
       const fill = most(of.map((el) => el.fillStyle));
       if (fill) look.fillStyle = fill;
+      // A fill made of lines: its density, when most of them write one.
+      const density = most(of.map((el) => el.fillDensity));
+      if (fill && fill !== 'solid' && density !== undefined) look.fillDensity = density;
     }
     if (role !== 'text' && role !== 'note') {
       const width = most(of.map((el) => el.strokeWidth)), line = most(of.map((el) => el.strokeStyle));
       if (width) look.strokeWidth = width;
       if (line) look.strokeStyle = line;
+    }
+    if (role !== 'text' && role !== 'line') {
+      // The corners: sharp when most are, a radius when most write one.
+      const corners = of.filter((el) => hasCorners(el.type) && !(el.type === 'rectangle' && el.shape));
+      const sharp = most(corners.map((el) => el.rounded)), radius = most(corners.map((el) => el.cornerRadius));
+      if (sharp === false) look.rounded = false;
+      else if (radius !== undefined) look.cornerRadius = radius;
     }
     if (role === 'line') {
       const route = most(of.filter(isLinear).map((el) => el.route ?? 'straight'));

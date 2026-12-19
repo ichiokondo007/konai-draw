@@ -15,6 +15,7 @@ import type { Box, DrawElement, LinearElement, Point } from '../../src/core/type
 import { approxMeasure } from '../../src/mcp/measure.ts';
 import { namedColor } from '../../src/core/ops.ts';
 import { allThemes, roleOf, themeNamed } from '../../src/core/theme.ts';
+import { cornerRadiusOf } from '../../src/core/look.ts';
 
 /** A box the request asks for: found when an element's text has one of these wordings; `shape` lists the kinds that suit it. */
 export interface ExpectBox { name: string; text: string[]; shape?: string[] }
@@ -44,6 +45,13 @@ export interface Expect {
   theme?: string;
   /** These boxes (by name) are to be stressed the theme's way. */
   accent?: string[];
+  /**
+   * The drawing is to look soft: at least half of the boxes asked for are coloured in with pencil, and at least half
+   * of those that are plain rectangles (one at least) have corners of this radius or more.
+   */
+  soft?: { radius: number };
+  /** An area is to be coloured in to mark these boxes: a filled shape under each of them (or see-through over it). */
+  mark?: string[];
   /** The picture each of these boxes is to carry: [box, icon id] (the icon that suits its role, of the case's library). */
   icons?: [string, string][];
 }
@@ -79,6 +87,10 @@ export interface Metrics {
   boxes: Found; links: Found; texts: Found; shapes: Found; groups: Found; images: Found;
   /** The wires from pin to pin that were asked for (see Expect.pinLinks). */
   pinLinks: Found;
+  /** With a soft look asked for (see Expect.soft): pencil fills and round corners, each found or missing. Left out otherwise. */
+  soft?: Found;
+  /** With an area to colour in asked for (see Expect.mark): the boxes it marks. Left out otherwise. */
+  mark?: Found;
   /** With pictures asked for by role (see Expect.icons): the boxes that carry the one that suits them. Left out otherwise. */
   icons?: Found;
   /** With a theme asked for (see Expect.theme): the elements in the theme's colours, and the boxes stressed its way. Left out otherwise. */
@@ -363,6 +375,28 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     themed = tally(off, counted);
   }
 
+  // A soft look: pencil fills on half the boxes or more, round corners on half the plain rectangles or more.
+  let soft: Found | undefined;
+  if (expect.soft) {
+    const asked = [...found.values()], plain = asked.filter((el) => el.type === 'rectangle' && !el.shape);
+    const pencil = asked.filter((el) => el.fillStyle === 'pencil' && el.backgroundColor !== 'transparent').length;
+    const round = plain.filter((el) => cornerRadiusOf(el) >= (expect.soft?.radius ?? 0) && el.cornerRadius !== undefined).length;
+    const missing = [...(asked.length && pencil * 2 >= asked.length ? [] : [`pencil fills ${pencil}/${asked.length}`]), ...(plain.length && round * 2 >= plain.length ? [] : [`round corners ${round}/${plain.length}`])];
+    soft = tally(missing, 2);
+  }
+  // An area coloured in: a filled shape that covers the middle of each box named and lies behind it (or, see-through, over it).
+  let mark: Found | undefined;
+  if (expect.mark) {
+    const areas = els.filter((el) => el.backgroundColor !== 'transparent' && (el.type === 'rectangle' || el.type === 'ellipse' || el.type === 'freeshape' || el.type === 'diamond'));
+    const marked = (name: string): boolean => {
+      const box = found.get(name);
+      if (!box) return false;
+      const b = outerBounds(box), cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+      return areas.some((a) => { const ab = outerBounds(a); return a !== box && cx >= ab.x && cx <= ab.x + ab.width && cy >= ab.y && cy <= ab.y + ab.height && (els.indexOf(a) < els.indexOf(box) || a.opacity < 50); });
+    };
+    mark = tally(expect.mark.filter((name) => !marked(name)), expect.mark.length);
+  }
+
   // A picture asked for by role: the box is that picture, or a picture of it lies in the box.
   let pictured: Found | undefined;
   if (expect.icons) {
@@ -419,11 +453,11 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const looseLines = lines.filter((l) => (!l.startBinding || !l.endBinding) && !rails.has(l.id)).length;
   const asked = complete && all(boxes) && all(links) && all(texts) && all(images)
     && (!edit || (all(edit.boxIdsKept) && edit.targetChanged !== false && (!edit.othersUnchanged || all(edit.othersUnchanged))));
-  const pass = asked && (!themed || all(themed)) && (!pictured || all(pictured)) && all(pinLinks) && (expect.tied !== true || looseLines === 0) && rails.size >= (expect.minRails ?? 0) && warnings.total === 0;
+  const pass = asked && (!themed || all(themed)) && (!pictured || all(pictured)) && (!soft || all(soft)) && (!mark || all(mark)) && all(pinLinks) && (expect.tied !== true || looseLines === 0) && rails.size >= (expect.minRails ?? 0) && warnings.total === 0;
   // By the rule there was at first (pins drawn as boxes were so many overlaps then).
   const passBefore = asked && warnings.overlap + warnings.label + warnings.lineAcross + warnings.pins === 0;
   return {
-    complete, boxes, links, texts, shapes, groups, images, pinLinks, ...(pictured ? { icons: pictured } : {}), ...(themed ? { theme: themed } : {}), warnings, hints,
+    complete, boxes, links, texts, shapes, groups, images, pinLinks, ...(soft ? { soft } : {}), ...(mark ? { mark } : {}), ...(pictured ? { icons: pictured } : {}), ...(themed ? { theme: themed } : {}), warnings, hints,
     crossings: crossingPairs(lines).length, rails: rails.size, looseLines,
     elements: { total: els.length, byType },
     size: bounds ? { width: Math.round(bounds.width), height: Math.round(bounds.height) } : null,

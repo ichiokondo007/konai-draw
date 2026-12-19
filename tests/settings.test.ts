@@ -50,13 +50,13 @@ test('written back, a settings file keeps what this version does not know', () =
   assert.deepEqual(readSettings(back), s);
 });
 
-test('themes: four built in, found by id or name; a built-in is never replaced; standard says nothing', () => {
-  assert.deepEqual(BUILTIN_THEMES.map((t) => t.id), ['standard', 'mono', 'spec', 'pop']);
+test('themes: five built in, found by id or name; a built-in is never replaced; standard says nothing', () => {
+  assert.deepEqual(BUILTIN_THEMES.map((t) => t.id), ['standard', 'mono', 'spec', 'pop', 'pencil']);
   for (const t of BUILTIN_THEMES) assert.deepEqual(readTheme(JSON.parse(JSON.stringify(t))), t, `${t.id} reads back from a file as it is`);
   const own = readTheme({ id: 'team', name: 'チームの青', roles: { box: { backgroundColor: '#d6edfc' } } });
   assert.ok(own);
   const all = allThemes([own, { ...own, id: 'mono', name: 'not mine' }]);
-  assert.deepEqual(all.map((t) => t.id), ['standard', 'mono', 'spec', 'pop', 'team']);
+  assert.deepEqual(all.map((t) => t.id), ['standard', 'mono', 'spec', 'pop', 'pencil', 'team']);
   assert.equal(themeNamed(all, 'mono')?.name, 'モノクロ');
   assert.equal(themeNamed(all, '仕様書向け')?.id, 'spec');
   assert.equal(themeNamed(all, 'ＭＯＮＯ')?.id, 'mono');

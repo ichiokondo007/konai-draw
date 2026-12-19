@@ -10,6 +10,7 @@ import type { MeasureFn } from './elements.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels, labelBoxes, labelColor, labelsFit } from './labels.ts';
 import { canHoldPorts, portPlace } from './ports.ts';
 import { outerBounds } from './rotate.ts';
+import { fillCoverage } from './look.ts';
 import { lineOutline } from './route.ts';
 import type { Box, DrawElement, LinearElement, Point, Side } from './types.ts';
 
@@ -33,6 +34,8 @@ const SMALL_TEXT = 10;
 const TEXT_SLACK = 2;
 /** A text whose colour is this little apart from what is under it (contrast ratio) is hard to read. */
 const LOW_CONTRAST = 3;
+/** A filled shape less opaque than this (%) lets what is under it show: it may lie over things. */
+const SEE_THROUGH = 50;
 /** Ends on one side closer together than this (px) are crowded. */
 const CROWDED = 10;
 /** A drawing this many times wider than tall (or taller than wide), with at least MANY things, is very wide (tall). */
@@ -129,8 +132,17 @@ function halfway(a: string, b: string): string {
   const mix = (i: number) => Math.round((parseInt(pa[1].slice(i, i + 2), 16) + parseInt(pb[1].slice(i, i + 2), 16)) / 2).toString(16).padStart(2, '0');
   return `#${mix(0)}${mix(2)}${mix(4)}`;
 }
+/** Two #rrggbb colours mixed, `share` of the first (a fill's lines over the paper), or the first when one is not #rrggbb. */
+function mixed(a: string, b: string, share: number): string {
+  const pa = /^#([0-9a-f]{6})$/i.exec(a), pb = /^#([0-9a-f]{6})$/i.exec(b);
+  if (!pa || !pb) return a;
+  const mix = (i: number) => Math.round(parseInt(pa[1].slice(i, i + 2), 16) * share + parseInt(pb[1].slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, '0');
+  return `#${mix(0)}${mix(2)}${mix(4)}`;
+}
 /** What a text on this element is read against: its fill (hatched: half the paper), or the paper when it has none. */
-const groundOf = (el: DrawElement, paper: string): string => (el.backgroundColor === 'transparent' ? paper : el.fillStyle === 'solid' || el.type === 'note' ? el.backgroundColor : halfway(el.backgroundColor, paper));
+const groundOf = (el: DrawElement, paper: string): string => (el.backgroundColor === 'transparent' ? paper : el.fillStyle === 'solid' || el.type === 'note' ? el.backgroundColor
+  // A pencil fill: the fill mixed with the paper by how much of it the lines cover. (A hatch stays at half, as it was counted before.)
+  : el.fillStyle === 'pencil' ? mixed(el.backgroundColor, paper, fillCoverage(el)) : halfway(el.backgroundColor, paper));
 
 /** One kind's lines, at most MAX_OF_A_KIND of them and then how many more: what an answer says (a count takes them all). */
 export function capped(lines: readonly string[]): string[] {
@@ -190,9 +202,14 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
   }
   const near = (b: Box): Set<BindableElement> => new Set([...wide, ...(many(b) ? solid : cells(b).flatMap((k) => grid.get(k) ?? []))]);
   // Pictures are often put over shapes or each other on purpose (a database sign on a box), so not them.
+  // An area coloured in to mark something — a filled shape with no line — lies under what it marks on purpose:
+  // behind the other it is no overlap (in front of it, it is: it hides the other).
+  const place = new Map<DrawElement, number>(els.map((el, i) => [el, i]));
+  const isMark = (el: BindableElement): boolean => el.strokeColor === 'transparent' && el.backgroundColor !== 'transparent' && el.type !== 'image' && el.type !== 'note' && el.type !== 'table';
+  const marks = (a: BindableElement, b: BindableElement): boolean => isMark(a) && (place.get(a) ?? 0) < (place.get(b) ?? 0);
   const overlapping = (a: BindableElement, b: BindableElement): boolean => {
     const ba = boxOf.get(a), bb = boxOf.get(b);
-    return !!ba && !!bb && a.type !== 'image' && b.type !== 'image' && overlaps(ba, bb) && !holds(ba, bb) && !holds(bb, ba);
+    return !!ba && !!bb && a.type !== 'image' && b.type !== 'image' && overlaps(ba, bb) && !holds(ba, bb) && !holds(bb, ba) && !marks(a, b) && !marks(b, a);
   };
   // A frame: a shape that holds another whole.
   const frames = new Map<BindableElement, BindableElement[]>();
@@ -225,13 +242,21 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
       const under = heldBy(a).find((o) => { const bo = boxOf.get(o); return !!bo && o.type !== 'image' && (changed.has(a) || changed.has(o)) && titles.some((t) => t.width > 0 && overlaps(t, bo)); });
       if (under) out.push(`title covered: the text of ${nameOf(a)} is under ${nameOf(under)} — make room for it (a frame made with contains keeps a line free for its title), or move the text to another place of the frame`);
     }
+    // A filled shape drawn over things it holds hides them (an area coloured in, or a frame, made after them):
+    // said when it or one of them changed. See-through, it is let be.
+    if (a.backgroundColor !== 'transparent' && a.type !== 'image' && a.type !== 'note' && a.type !== 'table' && a.opacity >= SEE_THROUGH && heldBy(a).length) {
+      const under = heldBy(a).filter((o) => o.type !== 'image' && (place.get(o) ?? 0) < (place.get(a) ?? 0));
+      if (under.length && (changed.has(a) || under.some((o) => changed.has(o)))) {
+        out.push(`covered: ${nameOf(a)} is filled and drawn over ${under.length === 1 ? nameOf(under[0]) : `${under.length} things it holds`} — send it behind them: {"op":"reorder","ids":["${a.key ?? a.id}"],"to":"back"} (a frame made with contains goes behind by itself)`);
+      }
+    }
     if (!changed.has(a)) continue;
     for (const b of near(ba)) {
       if (b === a || (changed.has(b) && b.id < a.id) || isPin(a, b)) continue;
       if (!overlapping(a, b)) continue;
       // Half out of a frame is said as that: what to do is then plain.
       const [inner, frame] = heldBy(b).length && !heldBy(a).length ? [a, b] : heldBy(a).length && !heldBy(b).length ? [b, a] : [null, null];
-      out.push(inner && frame ? `outside its frame: ${nameOf(inner)} sticks out of ${nameOf(frame)} — move it inside, or make the frame bigger` : `overlap: ${nameOf(a)} and ${nameOf(b)}`);
+      out.push(inner && frame ? `outside its frame: ${nameOf(inner)} sticks out of ${nameOf(frame)} — move it inside, or make the frame bigger` : `overlap: ${nameOf(a)} and ${nameOf(b)}${isMark(a) || isMark(b) ? ` — an area coloured in to mark things goes behind them: {"op":"reorder","ids":["${(isMark(a) ? a : b).key ?? (isMark(a) ? a : b).id}"],"to":"back"}` : ''}`);
     }
     if (canHoldLabels(a) && !labelsFit(a, measure)) out.push(`label too big for its shape: ${nameOf(a)}`);
   }

@@ -306,7 +306,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   background-color: #fff;
 }
 #opacity, #text-size { width: 100%; accent-color: var(--accent); }
-#text-size-value { float: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+#text-size-value, #corner-radius-value, #fill-density-value { float: right; font-variant-numeric: tabular-nums; color: var(--ink); }
 
 /* The font: one button showing the font in use; its list shows each font's own sample. */
 .font-button { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 8px; background: var(--hover); text-align: left; }
@@ -652,7 +652,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #settings-backdrop[hidden], #settings[hidden], #settings-project[hidden], #settings-message[hidden] { display: none; }
 #settings {
   position: fixed; z-index: 21; left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: min(860px, calc(100vw - 32px)); height: min(640px, calc(100vh - 48px));
+  width: min(1000px, calc(100vw - 32px)); height: min(640px, calc(100vh - 48px));
   display: flex; flex-direction: column; padding: 0;
 }
 #settings-close { width: 28px; height: 28px; border-radius: 6px; font-size: 18px; color: var(--muted); }
@@ -711,3 +711,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .st-detail { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .st-count { color: var(--muted); }
 .st-plan { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: #fafcfd; }
+#style-panel h3.sub { margin-top: 8px; }
+#corner-radius, #fill-density { width: 100%; accent-color: var(--accent); }
+#paper-colors { display: flex; gap: 6px; flex-wrap: wrap; }
+#paper-colors button { height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line); font-size: 12px; color: #1c212d; }
+#paper-colors button[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent); }
+#paper-custom { width: 56px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+#fill-lines[hidden] { display: none; }

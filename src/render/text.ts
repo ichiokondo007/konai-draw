@@ -8,6 +8,7 @@ import { DEFAULT_LABEL_SIZE, LABEL_POSITIONS, labelArea, labelColor, lineLabelLa
 import type { LabelLayout, LabeledElement } from '../core/labels.ts';
 import { NOTE_DATE_LINE, NOTE_DATE_SIZE, NOTE_PADDING, noteDate, noteLines } from '../core/wrap.ts';
 import { cache, roundedRectPath } from './shared.ts';
+import { cornerRadiusOf } from '../core/look.ts';
 import { portDots } from '../core/bindings.ts';
 import type { BindableElement } from '../core/bindings.ts';
 import { PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, portName } from '../core/ports.ts';
@@ -30,8 +31,6 @@ export function drawText(ctx: CanvasRenderingContext2D, el: TextElement) {
   ctx.restore();
 }
 
-/** A note's corner radius when its corners are round: smaller than a rectangle's, like paper. */
-const noteRadius = (w: number, h: number) => Math.min(10, Math.min(w, h) * 0.2);
 /** The paper's edge, a little darker than any paper, so a note shows on a background of its own colour. */
 const NOTE_EDGE = 'rgba(0, 0, 0, 0.2)';
 /** The shadow under a note, in scene units: how far down it falls and how soft it is. */
@@ -44,7 +43,9 @@ function noteDrawables(rc: RoughCanvas, el: NoteElement): Drawable[] {
     seed: el.seed, roughness: el.roughness, stroke: NOTE_EDGE, strokeWidth: 1, fill: el.backgroundColor, fillStyle: 'solid', preserveVertices: true,
   };
   const { x, y, width: w, height: h } = el;
-  return [el.rounded ? g.path(roundedRectPath(x, y, w, h, noteRadius(w, h)), o) : g.rectangle(x, y, w, h, o)];
+  // Round corners: smaller than a rectangle's, like paper, unless a radius is written (see cornerRadiusOf).
+  const r = cornerRadiusOf(el);
+  return [r > 0 ? g.path(roundedRectPath(x, y, w, h, r), o) : g.rectangle(x, y, w, h, o)];
 }
 
 /** A note: a soft shadow, the rough paper, the wrapped text (unless `hideText`) and the day it was made, bottom right. */
@@ -61,7 +62,7 @@ export function drawNote(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Not
   ctx.shadowOffsetY = NOTE_SHADOW.offsetY * k;
   ctx.fillStyle = el.backgroundColor;
   ctx.beginPath();
-  if (el.rounded) ctx.roundRect(x + 2, y + 2, w - 4, h - 4, noteRadius(w, h));
+  if (cornerRadiusOf(el) > 0) ctx.roundRect(x + 2, y + 2, w - 4, h - 4, Math.max(0, cornerRadiusOf(el) - 2));
   else ctx.rect(x + 2, y + 2, w - 4, h - 4);
   ctx.fill();
   ctx.restore();

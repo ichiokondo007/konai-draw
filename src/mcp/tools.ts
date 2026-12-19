@@ -291,7 +291,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       // What looks wrong in the drawing as it stands (see core/warnings.ts): said when there is something to say.
       const said = sceneNotes(d.elements, approxMeasure, d.appState.viewBackgroundColor);
       const warnings = capped(said.warnings), hints = capped(said.hints);
-      return { ok: true, data: { revision: d.revision, ...(d.appState.theme ? { theme: d.appState.theme } : {}), bounds: box, elements: scene.elements, ...(warnings.length ? { warnings } : {}), ...(hints.length ? { hints } : {}) } };
+      return { ok: true, data: { revision: d.revision, ...(d.appState.theme ? { theme: d.appState.theme } : {}), ...(d.appState.viewBackgroundColor.toLowerCase() !== '#ffffff' ? { paper: d.appState.viewBackgroundColor } : {}), bounds: box, elements: scene.elements, ...(warnings.length ? { warnings } : {}), ...(hints.length ? { hints } : {}) } };
     },
 
     async applyOps(file, ops, expectedRevision) {
@@ -324,10 +324,9 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       // Kept in the file: a diagram's direction, for the next diagram that names none; the theme (named by an
       // operation, or the default a new drawing took) and its paper colour.
       const theme = r.theme ?? drawingTheme;
-      const named = r.theme ? themeNamed(themes, r.theme) : null;
       const appState: AppState = {
         ...d.appState,
-        viewBackgroundColor: named?.background ?? paper,
+        viewBackgroundColor: r.paper ?? paper,
         ...(r.direction ? { diagramDirection: r.direction } : {}),
         ...(theme ? { theme } : {}),
       };
@@ -342,7 +341,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       // Warnings that stand elsewhere in the drawing (not of what this call made or changed): their number, so the
       // agent does not take an empty list for a clean drawing. describe lists them.
       const otherWarnings = warningsLeft(sceneNotes(r.elements, approxMeasure, appState.viewBackgroundColor).warnings, r.warnings);
-      return { ok: true, data: { revision: revisionOf(text), ...(r.theme ? { theme: r.theme } : {}), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(otherWarnings ? { otherWarnings } : {}), ...(r.hints.length ? { hints: r.hints } : {}), ...(Object.keys(loaded.named).length ? { icons: loaded.named } : {}) } };
+      return { ok: true, data: { revision: revisionOf(text), ...(r.theme ? { theme: r.theme } : {}), ...(r.paper ? { paper: r.paper } : {}), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(otherWarnings ? { otherWarnings } : {}), ...(r.hints.length ? { hints: r.hints } : {}), ...(Object.keys(loaded.named).length ? { icons: loaded.named } : {}) } };
     },
 
     async idTable(file, region) {

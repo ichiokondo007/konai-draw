@@ -2,6 +2,7 @@
 import { DEFAULT_STYLE, canDropStroke, measureText, STYLE_SECTIONS, styleFor } from '../core/elements.ts';
 import { DEFAULT_FONT, FONTS, fontStack } from '../core/fonts.ts';
 import { listedFonts } from '../core/settings.ts';
+import { CORNER_SLIDER_MAX, cornerPatch, cornerRadiusOf, hasCorners, hasFill, readFillAngle, readFillDensity, withCorner, USUAL_FILL_ANGLE } from '../core/look.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
 import { createContextMenu } from '../contextMenu.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
@@ -18,7 +19,7 @@ import { HIGHLIGHT_COLORS, readHighlightStyle } from '../core/highlight.ts';
 import { FILL_COLORS, readFillToolStyle } from '../core/fill.ts';
 import { isShapeTool } from '../core/tools.ts';
 import type { ShapeTool } from '../core/tools.ts';
-import type { DrawElement, ElementStyle, ElementType, StyleProp, StylePatch, TableCell, TableElement } from '../core/types.ts';
+import type { DrawElement, ElementStyle, ElementType, FillDensity, StyleProp, StylePatch, TableCell, TableElement } from '../core/types.ts';
 import { TABLE_FONT_SIZE, cellFont, fitTable, rangeOf, tableBackground, tableBackgroundShown, updateCells } from '../core/table.ts';
 import { $ } from './editor.ts';
 import type { ColorProp, Editor } from './editor.ts';
@@ -298,6 +299,8 @@ export function installPanel(editor: Editor): void {
       }
     }
     if (context.style.opacity !== undefined) $<HTMLInputElement>('opacity').value = String(context.style.opacity);
+    showCorner();
+    showFillLines();
     // The current-colour buttons show the colour the panel shows.
     for (const btn of allIn(panel, 'button[data-picker]')) {
       const prop = btn.dataset.picker;
@@ -361,7 +364,92 @@ export function installPanel(editor: Editor): void {
     updateUi();
   }
 
+  // ---- the corner's radius: とがり (sharp), まる (round as the size gives it), or a radius from the slider ----
+  const cornerSlider = $<HTMLInputElement>('corner-radius');
+  const cornerValue = $('corner-radius-value');
+  /** The selected things whose corners can be rounded: plain rectangles, notes, tables. */
+  const cornered = () => editor.selected().filter((el) => hasCorners(el.type) && !(el.type === 'rectangle' && el.shape));
+  /** `radius`: a number (0: sharp), or undefined for round as it always was. On the selection, and the next shape's (or note's). */
+  function applyCorner(radius: number | undefined, record: boolean) {
+    const corner = cornerPatch(radius);
+    if (forNotes()) state.currentNoteStyle = readNoteStyle({ ...state.currentNoteStyle, ...corner }, state.currentNoteStyle);
+    else state.currentStyle = withCorner(state.currentStyle, corner);
+    editor.savePrefs();
+    const ids = new Set(cornered().map((el) => el.id));
+    if (ids.size) {
+      const next = state.elements.map((el) => (ids.has(el.id) && (el.rounded !== corner.rounded || el.cornerRadius !== corner.cornerRadius) ? withCorner(el, corner) : el));
+      if (next.some((el, i) => el !== state.elements[i])) {
+        editor.setElements(next);
+        if (record) editor.commit();
+        else editor.requestDraw();
+      } else if (record) editor.commit();
+    }
+    updateUi();
+  }
+  /** The slider and its number as the selection (else the next style) has them. */
+  function showCorner() {
+    const first: { type: DrawElement['type']; width: number; height: number; rounded: boolean; cornerRadius?: number } = cornered()[0]
+      ?? { type: forNotes() ? 'note' : 'rectangle', width: 160, height: 80, ...(forNotes() ? state.currentNoteStyle : state.currentStyle) };
+    const drawn = Math.round(cornerRadiusOf(first.cornerRadius === undefined ? first : { ...first, width: 4000, height: 4000 }));
+    if (document.activeElement !== cornerSlider) cornerSlider.value = String(Math.min(CORNER_SLIDER_MAX, drawn));
+    cornerValue.textContent = !first.rounded ? '0' : first.cornerRadius === undefined ? '自動' : String(first.cornerRadius);
+  }
+  cornerSlider.addEventListener('input', () => applyCorner(Number(cornerSlider.value), false));
+  cornerSlider.addEventListener('change', () => {
+    applyCorner(Number(cornerSlider.value), true);
+    canvas.focus();
+  });
+
+  // ---- a hatched or pencil fill's lines: how close they lie ----
+  const fillLines = $('fill-lines');
+  const densitySlider = $<HTMLInputElement>('fill-density');
+  const densityValue = $('fill-density-value');
+  const fillAngle = $('fill-angle');
+  const DENSITY_NAMES = ['うすい', 'ややうすい', 'ふつう', 'ややこい', 'こい'];
+  const field = (obj: object, key: string): unknown => Object.entries(obj).find(([k]) => k === key)?.[1];
+  /** The selected things that are filled in a way one can pick. */
+  const filled = () => editor.selected().filter((el) => hasFill(el.type));
+  /** A fill's density (or, later, its direction) on the selection and the next shape. */
+  function applyFillLines(patch: { fillDensity?: FillDensity; fillAngle?: number }, record: boolean) {
+    state.currentStyle = { ...state.currentStyle, ...patch };
+    editor.savePrefs();
+    const ids = new Set(filled().map((el) => el.id));
+    if (ids.size) {
+      const next = state.elements.map((el) => (ids.has(el.id) && Object.entries(patch).some(([k, v]) => field(el, k) !== v) ? { ...el, ...patch } : el));
+      if (next.some((el, i) => el !== state.elements[i])) editor.setElements(next);
+      if (record) editor.commit();
+      else editor.requestDraw();
+    }
+    updateUi();
+  }
+  /** The density row as the selection (else the next style) has it: shown for fills that are made of lines. */
+  function showFillLines() {
+    const first: Pick<ElementStyle, 'fillStyle' | 'fillDensity' | 'fillAngle'> = filled()[0] ?? state.currentStyle;
+    fillLines.hidden = first.fillStyle === 'solid';
+    const density = first.fillDensity ?? (first.fillStyle === 'pencil' ? 3 : 2);
+    if (document.activeElement !== densitySlider) densitySlider.value = String(density);
+    densityValue.textContent = DENSITY_NAMES[density - 1];
+    // The direction: the button nearest the lines' angle (none written: the usual slant, ／).
+    const angle = first.fillAngle ?? USUAL_FILL_ANGLE;
+    const nearest = [-45, 45, 0, 90].reduce((a, b) => (Math.abs(b - angle) < Math.abs(a - angle) ? b : a));
+    for (const b of fillAngle.querySelectorAll('button')) b.setAttribute('aria-pressed', String(Number(b.dataset.angle) === nearest));
+  }
+  fillAngle.addEventListener('click', (e) => {
+    const b = e.target instanceof Element ? e.target.closest('button') : null;
+    const angle = b instanceof HTMLElement ? readFillAngle(Number(b.dataset.angle)) : undefined;
+    if (angle !== undefined) applyFillLines({ fillAngle: angle }, true);
+    canvas.focus();
+  });
+  densitySlider.addEventListener('input', () => { const d = readFillDensity(Number(densitySlider.value)); if (d) applyFillLines({ fillDensity: d }, false); });
+  densitySlider.addEventListener('change', () => {
+    const d = readFillDensity(Number(densitySlider.value));
+    if (d) applyFillLines({ fillDensity: d }, true);
+    canvas.focus();
+  });
+
   function applyStyle(prop: StyleProp, value: string | number | boolean, { record = true } = {}) {
+    // とがり / まる: sharp, or round as the size gives it (a radius set before is gone).
+    if (prop === 'rounded') return applyCorner(value === true ? undefined : 0, record);
     if (prop === 'fontFamily') {
       // The font row's values are font ids, never numbers or true / false.
       if (typeof value === 'string') applyFont(value);
@@ -538,6 +626,9 @@ export function installPanel(editor: Editor): void {
       applyStyle(prop, value, { record: false });
       any = true;
     }
+    // A fill's density comes with a way to colour (the palette's 色鉛筆).
+    const density = readFillDensity(patch.fillDensity);
+    if (density !== undefined) { applyFillLines({ fillDensity: density }, false); any = true; }
     if (any && state.selectedIds.size) editor.commit();
   };
   editor.panelColor = panelColor;

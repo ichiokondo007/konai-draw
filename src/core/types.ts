@@ -16,7 +16,9 @@ export type Arrowhead = 'arrow' | 'triangle';
 export type ArrowheadSize = 'small' | 'medium' | 'large';
 export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur' | 'effect' | 'table';
 
-export type FillStyle = 'hachure' | 'cross-hatch' | 'solid';
+export type FillStyle = 'hachure' | 'cross-hatch' | 'solid' | 'pencil';
+/** How close a hatched or pencil fill's lines lie: 1 (light) to 5 (dense). */
+export type FillDensity = 1 | 2 | 3 | 4 | 5;
 export type StrokeStyle = 'solid' | 'dashed' | 'dotted';
 export type Roughness = 0 | 1 | 2;
 export type TextAlign = 'left' | 'center' | 'right';
@@ -30,6 +32,11 @@ export interface ElementStyle {
   strokeStyle: StrokeStyle;
   roughness: Roughness;
   rounded: boolean;
+  /** The radius (px) of round corners; left out: worked out from the size, as it always was (see look.ts). Only with `rounded`. */
+  cornerRadius?: number;
+  /** A hatched or pencil fill's density and direction (degrees); left out: as they always were (see look.ts). */
+  fillDensity?: FillDensity;
+  fillAngle?: number;
   opacity: number;
 }
 

@@ -11,6 +11,7 @@ import { createBrace } from './brace.ts';
 import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt, placeOnOutline, portAt, portPoint, remapBindings, shareOnLine, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
 import { MAX_PORTS, MAX_PORT_NAME, PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
 import { withPortsSet } from './portEdits.ts';
+import { MAX_CORNER_RADIUS, PAPER_COLORS, paperColor, cornerPatch, hasCorners, hasFill, readFillAngle, readFillDensity, withCorner } from './look.ts';
 import { THEME_ROLES, allThemes, lineLook, restyled, roleNamed, roleStyle, themeFont, themeNamed } from './theme.ts';
 import type { Theme, ThemeRole } from './theme.ts';
 import { capped, nameOf, notesFor } from './warnings.ts';
@@ -32,7 +33,7 @@ import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts
 import { centerOf, keepTurnedCorner, outerBounds } from './rotate.ts';
 import { isKey, parse, serialize, withoutKey } from './scene.ts';
 import { SHAPE_CATALOG, SHAPE_NAMES, isBoxShape, isShapeName, shapeOf } from './shapes.ts';
-import type { Binding, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FlowDirection, LineRoute, LinearElement, Point, Port, Side, StrokeStyle } from './types.ts';
+import type { Binding, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FillDensity, FillStyle, FlowDirection, LineRoute, LinearElement, Point, Port, Side, StrokeStyle } from './types.ts';
 import { SIDES } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
 import { MAX_CELL_TEXT, MAX_COLUMNS, MAX_ROWS, MIN_COLUMN, createTable, deleteColumn, deleteRow, fitTable, insertColumn, insertRow, scaleColumns, scaleTable, setRowHeight, tableTexts, updateCells } from './table.ts';
@@ -77,7 +78,9 @@ export type OpsResult =
       /** The direction a diagram operation laid the drawing out in: the caller keeps it with the drawing. */
       direction?: FlowDirection;
       /** The theme an operation gave the drawing (its id): the caller keeps it with the drawing, and takes its paper colour. */
-      theme?: string }
+      theme?: string;
+      /** The paper colour an operation gave the drawing (the paper operation, or a theme with a paper of its own): the caller keeps it with the drawing. */
+      paper?: string }
   | { ok: false; error: string; index: number };
 
 /** A refusal of one operation, with why. */
@@ -149,7 +152,41 @@ function routeOf(v: unknown): LineRoute {
 }
 
 /** The style fields an operation may give, checked for their kind of value (their values are checked at the end). */
-const STYLE_FIELDS: readonly (keyof ElementStyle)[] = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'opacity'];
+const STYLE_FIELDS: readonly (keyof ElementStyle)[] = ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'cornerRadius', 'fillDensity', 'fillAngle', 'opacity'];
+/** Other words a style's fields are written in (as a drawing program or a stylesheet names them). */
+const STYLE_WORDS: Readonly<Record<string, string>> = { fill: 'backgroundColor', stroke: 'strokeColor', roundness: 'cornerRadius', radius: 'cornerRadius', borderRadius: 'cornerRadius' };
+/** Fields with those words put as the fields they mean; a word beside its own field is refused (one thing said twice). */
+function plainWords(raw: Fields, where = ''): Fields {
+  if (!Object.keys(raw).some((k) => Object.hasOwn(STYLE_WORDS, k))) return raw;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    const field = Object.hasOwn(STYLE_WORDS, k) ? STYLE_WORDS[k] : k;
+    if (field !== k && raw[field] !== undefined) throw new OpError(`${where}${k} and ${field} say the same thing: write ${field} only`);
+    out[field] = v;
+  }
+  return out;
+}
+const FILL_WORDS: readonly FillStyle[] = ['solid', 'hachure', 'cross-hatch', 'pencil'];
+function fillStyleFrom(v: unknown): FillStyle {
+  const fill = FILL_WORDS.find((f) => f === v);
+  if (!fill) throw new OpError(`fillStyle must be one of ${FILL_WORDS.join(', ')} (pencil: coloured in as with a coloured pencil)`);
+  return fill;
+}
+function densityFrom(v: unknown): FillDensity {
+  const d = readFillDensity(v);
+  if (d === undefined) throw new OpError('fillDensity must be a whole number from 1 (light) to 5 (dense): how close the lines of a hachure, cross-hatch or pencil fill lie');
+  return d;
+}
+function angleFrom(v: unknown): number {
+  const a = readFillAngle(v);
+  if (a === undefined) throw new OpError('fillAngle must be a number of degrees from -90 to 90: the direction of the lines of a hachure, cross-hatch or pencil fill');
+  return a;
+}
+/** A corner's radius as an operation writes it: 0 (sharp) to 200 px. */
+function cornerFrom(v: unknown): { rounded: boolean; cornerRadius: number | undefined } {
+  if (typeof v !== 'number' || !Number.isFinite(v) || v < 0 || v > MAX_CORNER_RADIUS) throw new OpError(`cornerRadius must be a number from 0 to ${MAX_CORNER_RADIUS} (px; 0 is a sharp corner)`);
+  return cornerPatch(v);
+}
 function styleFrom(raw: unknown, hasBackground = true, theme: Theme | null = null): Partial<ElementStyle> {
   if (raw === undefined) return {};
   // One word for how the line is drawn is a style too (an LLM writes style: "dashed").
@@ -171,21 +208,26 @@ function styleFrom(raw: unknown, hasBackground = true, theme: Theme | null = nul
     const hue = PALETTE.hues.find((h) => h.id === raw.color);
     if (!hue) throw new OpError(`style.color must be one of ${PALETTE.hues.map((h) => h.id).join(', ')}`);
     // 'single' is one colour: the background's level when there is one, else the line's; a set picks its own levels.
-    Object.assign(out, paletteStyle(mode, hue.id, mode === 'single' && hasBackground ? 2 : 4, hasBackground));
+    // The pencil way fills with the colour's light step (an area marked, not a thing stressed).
+    Object.assign(out, paletteStyle(mode, hue.id, mode === 'pencil' ? 2 : mode === 'single' && hasBackground ? 2 : 4, hasBackground));
     // A shape's text is drawn in its line colour, so the sets whose line would hide it are made readable: a
     // container gets its colour's dark line, a badge a white line and text on its strong fill.
     if (hasBackground && mode === 'container') out.strokeColor = hue.levels[3];
     if (hasBackground && mode === 'badge') out.strokeColor = '#ffffff';
   }
-  for (const [k, v] of Object.entries(raw)) {
+  for (const [k, v] of Object.entries(plainWords(raw, 'style.'))) {
     if (k === 'preset' || k === 'color' || k === 'role') continue;
     if (k === 'strokeColor') out.strokeColor = color(v, k);
     else if (k === 'backgroundColor') out.backgroundColor = color(v, k);
     else if (k === 'strokeWidth') out.strokeWidth = num(v, k, 0.1, 64);
     else if (k === 'opacity') out.opacity = num(v, k, 0, 100);
     else if (k === 'roughness' && (v === 0 || v === 1 || v === 2)) out.roughness = v;
-    else if (k === 'rounded' && typeof v === 'boolean') out.rounded = v;
-    else if (k === 'fillStyle' && (v === 'hachure' || v === 'cross-hatch' || v === 'solid')) out.fillStyle = v;
+    else if (k === 'rounded' && typeof v === 'boolean') { out.rounded = v; if (!v) out.cornerRadius = undefined; }
+    // The corner's radius in px (rounded: 16 says the same); 0 is a sharp corner.
+    else if (k === 'cornerRadius' || (k === 'rounded' && typeof v === 'number')) Object.assign(out, cornerFrom(v));
+    else if (k === 'fillStyle') out.fillStyle = fillStyleFrom(v);
+    else if (k === 'fillDensity') out.fillDensity = densityFrom(v);
+    else if (k === 'fillAngle') out.fillAngle = angleFrom(v);
     else if (k === 'strokeStyle' && (v === 'solid' || v === 'dashed' || v === 'dotted')) out.strokeStyle = v;
     else if (isDashWord(k)) out.strokeStyle = dashOf(k, v);
     else throw new OpError(`style.${k}: ${STYLE_FIELDS.some((f) => f === k) ? 'not a value it takes' : `not a style field (the fields: ${STYLE_FIELDS.join(', ')}, preset, color; a dotted line is strokeStyle: "dotted", a dashed one "dashed"; to stress a thing write style: "accent")`}`);
@@ -482,8 +524,8 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn, theme: Theme 
   }
   const { role: _role, ...styleFields } = isFields(styleRaw) ? styleRaw : {};
   if (styleRaw !== undefined && typeof styleRaw !== 'string' && !isFields(styleRaw)) throw new OpError('style must be an object of the fields to set (or write them in set itself)');
-  for (const k of Object.keys(styleFields)) if (!STYLE_FIELDS.some((f) => f === k) && !isDashWord(k) && k !== 'preset' && k !== 'color' && !(STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) throw new OpError(`style.${k}: not a style field (the fields: ${STYLE_FIELDS.join(', ')}; to stress a thing write style: "accent")`);
-  const written = { ...fromRole, ...styleFields, ...beside };
+  for (const k of Object.keys(plainWords(styleFields, 'style.'))) if (!STYLE_FIELDS.some((f) => f === k) && !isDashWord(k) && k !== 'preset' && k !== 'color' && !(STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) throw new OpError(`style.${k}: not a style field (the fields: ${STYLE_FIELDS.join(', ')}; to stress a thing write style: "accent")`);
+  const written = plainWords({ ...fromRole, ...plainWords(styleFields, 'style.'), ...plainWords(beside) });
   // dashed: true and the like are the line's strokeStyle (see dashOf).
   const fields = Object.fromEntries(Object.entries(written).map(([k, v]): [string, unknown] => (isDashWord(k) ? ['strokeStyle', dashOf(k, v)] : k === 'route' && isLinear(el) ? [k, routeOf(v)] : [k, v])));
   let out = el;
@@ -518,6 +560,17 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn, theme: Theme 
     } else if (k === 'labelFont' && (canHoldLabels(out) || isLinear(out) || out.type === 'table')) {
       if (!isFontId(v)) throw new OpError('labelFont must be a font id');
       out = { ...out, labelFont: v };
+    } else if ((k === 'fillDensity' || k === 'fillAngle') && hasFill(out.type)) {
+      // A fill's density and direction: a value, or null for what they always were.
+      const { [k]: _was, ...rest } = out;
+      out = (v === null ? rest : { ...rest, [k]: k === 'fillDensity' ? densityFrom(v) : angleFrom(v) }) as typeof out;
+    } else if (k === 'fillStyle' && hasFill(out.type)) {
+      out = { ...out, fillStyle: fillStyleFrom(v) };
+    } else if ((k === 'cornerRadius' || (k === 'rounded' && typeof v === 'number')) && hasCorners(out.type)) {
+      out = withCorner(out, cornerFrom(v));
+    } else if (k === 'rounded' && typeof v === 'boolean' && hasCorners(out.type)) {
+      // Round as it always was, or sharp: a radius written before is gone.
+      out = withCorner(out, { rounded: v, cornerRadius: undefined });
     } else if ((STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) {
       const value = k === 'strokeColor' || k === 'backgroundColor' ? color(v, k) : v;
       if (k === 'fontFamily' && !isFontId(value)) throw new OpError('fontFamily must be a font id');
@@ -834,12 +887,16 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   const themes = ctx.themes ?? allThemes();
   let theme: Theme | null = ctx.theme ? themeNamed(themes, ctx.theme) : null;
   let themeSet: string | undefined;
+  /** The paper's colour, once an operation gave one (the paper operation, or a theme with a paper of its own): the last one stands. */
+  let paper: string | undefined;
   const setTheme = (name: unknown, restyle: unknown): void => {
     const found = themeNamed(themes, name);
     if (!found) throw new OpError(`theme: no theme ${typeof name === 'string' ? name : JSON.stringify(name)}: there are ${themes.map((t) => `${t.id} (${t.name})`).join(', ')}`);
     if (restyle !== undefined && typeof restyle !== 'boolean') throw new OpError('restyle must be true or false');
     theme = found;
     themeSet = found.id;
+    // A theme that has a paper of its own brings it.
+    if (found.background) paper = found.background;
     if (restyle === true) els = restyled(els, found);
   };
   /** A new element's texts in the theme's font, when it has texts and names no font of its own. */
@@ -1203,6 +1260,15 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           setTheme(op.name, op.restyle);
           break;
         }
+        case 'paper': {
+          // The drawing's paper colour: the caller keeps it with the drawing.
+          const extra = Object.keys(op).find((k) => k !== 'op' && k !== 'color');
+          if (extra !== undefined) throw new OpError(`${extra}: not a field of paper (color)`);
+          const c = paperColor(op.color);
+          if (!c) throw new OpError(`paper: color must be ${PAPER_COLORS.map((p) => p.id).join(', ')} or #rrggbb`);
+          paper = c;
+          break;
+        }
         case 'label': {
           const id = resolve(op.id, 'id');
           els = els.map((el) => (el.id === id ? setLabel(el, op.slot, op.text) : el));
@@ -1217,7 +1283,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, theme, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, theme, paper, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
       }
   };
   for (let index = 0; index < list.length; index++) {
@@ -1261,8 +1327,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     const el = keyed(key);
     if (el && names[key] === undefined) names[key] = el.id;
   }
-  const said = notesFor(els, new Set(changed), ctx.measure, ctx.background);
-  return { ok: true, elements: els, ids, refs: names, files, warnings: [...notes, ...capped(said.warnings)], hints: capped(said.hints), ...(direction ? { direction } : {}), ...(themeSet ? { theme: themeSet } : {}) };
+  const said = notesFor(els, new Set(changed), ctx.measure, paper ?? ctx.background);
+  return { ok: true, elements: els, ids, refs: names, files, warnings: [...notes, ...capped(said.warnings)], hints: capped(said.hints), ...(direction ? { direction } : {}), ...(themeSet ? { theme: themeSet } : {}), ...(paper ? { paper } : {}) };
 }
 
 /** One element as an agent reads it. */
@@ -1275,6 +1341,12 @@ export interface SceneElement {
   x: number;
   y: number;
   width: number;
+  /** The radius of its round corners, when one is written (else worked out from its size). */
+  cornerRadius?: number;
+  /** Its fill when it is not solid, and the density (1–5) and direction (degrees) of the fill's lines when written. */
+  fillStyle?: FillStyle;
+  fillDensity?: number;
+  fillAngle?: number;
   height: number;
   angle?: number;
   strokeColor: string;
@@ -1319,6 +1391,13 @@ export function describeScene(elements: readonly DrawElement[], revision: number
     revision,
     elements: elements.map((el): SceneElement => {
       const out: SceneElement = { id: el.id, type: shapeOf(el) ?? el.type, x: round(el.x), y: round(el.y), width: round(el.width), height: round(el.height), strokeColor: el.strokeColor, backgroundColor: el.backgroundColor };
+      if (el.cornerRadius !== undefined) out.cornerRadius = el.cornerRadius;
+      // How it is filled, when not solid (hatched, cross-hatched, pencil), with what is written of its lines.
+      if (hasFill(el.type) && el.backgroundColor !== 'transparent' && el.fillStyle !== 'solid') {
+        out.fillStyle = el.fillStyle;
+        if (el.fillDensity !== undefined) out.fillDensity = el.fillDensity;
+        if (el.fillAngle !== undefined) out.fillAngle = el.fillAngle;
+      }
       if (el.key !== undefined) out.key = el.key;
       if (el.angle) out.angle = round(el.angle * 1000) / 1000;
       if (el.groupIds?.length) out.groupIds = [...el.groupIds];

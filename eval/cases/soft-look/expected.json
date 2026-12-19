@@ -1,0 +1,79 @@
+{
+ "complete": true,
+ "boxes": {
+  "found": 5,
+  "total": 5,
+  "missing": []
+ },
+ "links": {
+  "found": 4,
+  "total": 4,
+  "missing": []
+ },
+ "texts": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "shapes": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "groups": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "images": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "pinLinks": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "soft": {
+  "found": 2,
+  "total": 2,
+  "missing": []
+ },
+ "warnings": {
+  "overlap": 0,
+  "label": 0,
+  "lineAcross": 0,
+  "looseEnd": 0,
+  "pins": 0,
+  "text": 0,
+  "total": 0
+ },
+ "hints": {
+  "cross": 0,
+  "contrast": 0,
+  "shape": 0,
+  "crowded": 0,
+  "looseOnLine": 0,
+  "total": 0
+ },
+ "crossings": 0,
+ "rails": 0,
+ "looseLines": 0,
+ "elements": {
+  "total": 9,
+  "byType": {
+   "rectangle": 4,
+   "cylinder": 1,
+   "arrow": 4
+  }
+ },
+ "size": {
+  "width": 900,
+  "height": 220
+ },
+ "keyShare": 1,
+ "edit": null,
+ "pass": true,
+ "passBefore": true
+}

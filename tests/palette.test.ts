@@ -10,7 +10,7 @@ test('Infographic Pastel: eight colours of five steps, light to dark, as given',
   assert.equal(PALETTE.hues[1].name, 'Sky Blue');
   assert.equal(PALETTE.hues[1].label, '水色');
   assert.equal(PALETTE.neutralText, '#1c212d');
-  assert.deepEqual([...PALETTE_MODES], ['single', 'container', 'card', 'badge', 'icon']);
+  assert.deepEqual([...PALETTE_MODES], ['single', 'container', 'card', 'badge', 'icon', 'pencil']);
 });
 
 test('one colour: steps 1–3 the background, 4–5 the line; with nothing that has a background, always the line', () => {

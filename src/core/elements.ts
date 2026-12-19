@@ -1,5 +1,6 @@
 // Element model. Pure functions, no DOM.
 import { DEFAULT_FONT } from './fonts.ts';
+import { lookFor } from './look.ts';
 import type {
   BlurElement, Box, DrawElement, ElementStyle, ElementType, FreedrawElement, FreeshapeElement, ImageElement, LinearElement, LinearType, Point,
   PointsElement, ShapeElement, ShapeType, Size, StyleProp, TextElement,
@@ -25,18 +26,18 @@ const everyTypeListed: [Exclude<ElementType, (typeof ELEMENT_TYPES)[number]>] ex
 void everyTypeListed;
 /** Which style-panel fields make sense for which element types. */
 export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>> = Object.freeze({
-  rectangle: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'labelSize', 'opacity'],
-  diamond: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'labelSize', 'opacity'],
-  ellipse: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'labelSize', 'opacity'],
+  rectangle: ['strokeColor', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'cornerRadius', 'labelSize', 'opacity'],
+  diamond: ['strokeColor', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'strokeStyle', 'roughness', 'labelSize', 'opacity'],
+  ellipse: ['strokeColor', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'strokeStyle', 'roughness', 'labelSize', 'opacity'],
   // A rectangle's rows without the corners (always sharp), and its direction.
-  blockArrow: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'double', 'labelSize', 'opacity'],
+  blockArrow: ['strokeColor', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'strokeStyle', 'roughness', 'double', 'labelSize', 'opacity'],
   // A line's rows, and where its point faces.
   brace: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'direction', 'opacity'],
   // A shape's rows without corners (the background only for kinds with closed marks; see panel.ts).
-  effect: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
+  effect: ['strokeColor', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'strokeStyle', 'roughness', 'opacity'],
   // A rectangle's rows without its corners; its form (by hand, straight, level and upright, ellipse) and its own
   // corners (shown for straight and level-and-upright only).
-  freeshape: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'roundCorners', 'labelSize', 'opacity'],
+  freeshape: ['strokeColor', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'strokeStyle', 'roughness', 'form', 'roundCorners', 'labelSize', 'opacity'],
   // A line's look, its route and turns (round only for an elbow), and its two ends' arrowheads.
   arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'arrowheadSize', 'labelSize', 'labelSide', 'opacity'],
   line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'arrowheadSize', 'labelSize', 'labelSide', 'opacity'],
@@ -45,11 +46,11 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   highlight: ['strokeColor', 'strokeWidth', 'opacity'],
   text: ['strokeColor', 'fontFamily', 'opacity'],
   image: ['labelSize', 'opacity'],
-  note: ['strokeColor', 'backgroundColor', 'fontFamily', 'roughness', 'rounded', 'opacity'],
+  note: ['strokeColor', 'backgroundColor', 'fontFamily', 'roughness', 'rounded', 'cornerRadius', 'opacity'],
   // Never see-through: a blur that let the original show would hide nothing.
   blur: ['mode', 'strength'],
   // A rectangle's rows (round = the outer corners), and its text's size and font.
-  table: ['strokeColor', 'backgroundColor', 'fillStyle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'tableHeader', 'labelSize', 'fontFamily', 'cellAlign', 'cellBold', 'cellItalic', 'opacity'],
+  table: ['strokeColor', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'cornerRadius', 'tableHeader', 'labelSize', 'fontFamily', 'cellAlign', 'cellBold', 'cellItalic', 'opacity'],
 });
 export const LINE_HEIGHT = 1.25;
 export const DEFAULT_FONT_SIZE = 20;
@@ -91,6 +92,8 @@ export function styleFor<S extends Partial<ElementStyle>>(type: ElementType, sty
 
 export function newElement<T extends ElementType>(type: T, x: number, y: number, style: Partial<ElementStyle>, rng: Rng) {
   const line = styleFor(type, style).strokeColor === style.strokeColor ? {} : { strokeColor: DEFAULT_STYLE.strokeColor };
+  // What the kind has no use for (a radius without corners) is not carried.
+  const own = lookFor(type, { ...DEFAULT_STYLE, ...style });
   return {
     id: randomId(rng),
     type,
@@ -100,8 +103,7 @@ export function newElement<T extends ElementType>(type: T, x: number, y: number,
     height: 0,
     angle: 0,
     seed: randomSeed(rng),
-    ...DEFAULT_STYLE,
-    ...style,
+    ...own,
     ...line,
   };
 }
