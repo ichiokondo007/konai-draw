@@ -43,7 +43,7 @@ Two whole rounds and one check of one case. **Cost: 2.01 (`-9`) + 1.97 (`-10`) +
 | the 19 old cases | 18/19 | 17/19 | 17/19 | — |
 | `soft-look` (new) | — | failed 0/3 | failed 0/3 | **passed 3/3** |
 | `highlight-area` (new) | — | passed 3/3 (failed 0/3 as counted then) | passed 3/3 | — |
-| apply_ops refused, all sessions | 3 (27 sessions) | 11 (29) | 7 (29) | 1 (3) |
+| apply_ops refused, all sessions | 3 (27 sessions) | 10 (29) | 7 (29) | 1 (3) |
 | warnings per drawing (median), loose lines | 0, 0 | 0, 0 | 0, 0 | 0, 0 |
 | `wiring` | 3/3 | 3/3 | 3/3 | — |
 | `wiring-bus` | 3/3 | 3/3 | 2/3 | — |
@@ -54,7 +54,7 @@ Two whole rounds and one check of one case. **Cost: 2.01 (`-9`) + 1.97 (`-10`) +
 - **`wiring-bus` failed once in `-10`** (run 2: 18 warnings — joint circles drawn on thin bar rails, and wires across the bars). The same drawing gets the same 18 warnings from main's code: it is the bar-rails variant known since `-6`, not this work. Steps and cost are where they were in `-8` (apply_ops 7 (5–11) and 7 (5–7) against 7 (6–10); 0.18 and 0.17 USD against 0.17).
 - **`soft-look`** (色鉛筆で塗ったような、やわらかい … 箱の角は大きく丸めて): in `-9` and `-10` (six runs) the model rounded the corners (`cornerRadius` 32–40, after trying `roundness`) but coloured the boxes with `fillStyle:"hachure"` in pastel colours of its own — never `pencil`, never the theme — though the instructions named both. Two changes did not move it (the aliases; a sentence in the Style paragraph saying "pencil, not hachure"). The third did: one sentence in the **`apply_ops` tool description**. In `-10b`: 3/3, `theme:"pencil"` with `fillStyle:"pencil"` on the diagram in the first call, 1–2 apply_ops against 4–5, 0.03–0.04 USD against 0.05–0.07. **This last sentence was tried on `soft-look` only**: the other 20 cases were last drawn without it (`-10`).
 - **`highlight-area`** (データベースとキャッシュのあたりを、黄色で薄く塗って): the model never used the preset. It made a yellow filled rectangle with a yellow outline over the two boxes — as a frame behind them (a `diagram` group, or `contains`), or see-through (opacity 40) over them. Both read as what was asked. The measure first demanded "no line", which was this work's idea of an area, not the request's: it now asks for a filled shape under the boxes (or see-through over them), and `-9` was counted again with it (3/3). All six runs kept every box and line of the start drawing as it was.
-- **What the first round showed and was mended:** `style.fill`, `roundness`, (4 refusals in `-9`) are taken as `backgroundColor`, `cornerRadius`; an opaque filled rectangle made over boxes hides them and nothing said so (the `covered` warning, with the reorder that mends it).
+- **What the first round showed and was mended:** `style.fill` and `roundness` (3 refusals in `-9`) are taken as `backgroundColor`, `cornerRadius`; an opaque filled rectangle made over boxes hides them and nothing said so (the `covered` warning, with the reorder that mends it).
 - **Refusals in `-10` (7):** a line with one point (`er`, `sequence`), `labels` on `connect` (`er`), `roundness` beside `cornerRadius` (`soft-look` ×2: the alias refuses the two together — it could let them pass when they say the same number), an arrowhead word and a broken JSON (`wiring-bus`).
 
 ## Rulings
