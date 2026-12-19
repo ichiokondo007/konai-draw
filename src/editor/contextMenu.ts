@@ -73,6 +73,8 @@ export function installContextMenu(editor: Editor): void {
       item('copyStyle', 'スタイルをコピー', 'Ctrl+Alt+C', true, () => editor.copyStyle(hit)),
       item('pasteStyle', 'スタイルを貼り付け', 'Ctrl+Alt+V', !!state.copiedStyle, editor.pasteStyle),
       'separator',
+      // A shape's connection points, where its outline or one of them was clicked (see ports.ts).
+      ...editor.portItems(hit, at),
       item('copyPng', 'PNG としてコピー', '', true, () => { editor.copySelectionPng(); }),
       item('savePng', 'PNG として保存…', '', true, () => { editor.saveSelectionPng(); }),
     ];

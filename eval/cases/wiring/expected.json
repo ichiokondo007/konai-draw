@@ -30,27 +30,44 @@
   "total": 0,
   "missing": []
  },
+ "pinLinks": {
+  "found": 8,
+  "total": 8,
+  "missing": []
+ },
  "warnings": {
   "overlap": 0,
   "label": 0,
   "lineAcross": 0,
+  "looseEnd": 0,
+  "pins": 0,
+  "text": 0,
+  "total": 0
+ },
+ "hints": {
+  "cross": 0,
+  "contrast": 0,
+  "shape": 0,
+  "crowded": 0,
+  "looseOnLine": 0,
   "total": 0
  },
  "crossings": 0,
+ "rails": 0,
  "looseLines": 0,
  "elements": {
-  "total": 27,
+  "total": 13,
   "byType": {
    "rectangle": 5,
-   "text": 14,
    "line": 8
   }
  },
  "size": {
-  "width": 1120,
-  "height": 420
+  "width": 960,
+  "height": 450
  },
- "keyShare": 0.19,
+ "keyShare": 0.38,
  "edit": null,
- "pass": true
+ "pass": true,
+ "passBefore": true
 }

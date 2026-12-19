@@ -6,7 +6,8 @@ import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, ro
 import { toolCursor, ROTATE } from '../core/cursors.ts';
 import { returnsToSelection } from '../core/tools.ts';
 import { zoomAt, pan } from '../core/view.ts';
-import { BIND_TOLERANCE, bindableAt, unbindUnmoved, moveEnd, bindEnd, bindingOf, endPoints, isLinear, insertWaypoint, moveWaypoint, removeWaypoint, waypointHandles } from '../core/bindings.ts';
+import { BIND_TOLERANCE, bindableAt, unbindUnmoved, moveEnd, bindEndTo, bindingOf, endPoints, isLinear, insertWaypoint, lineTargetAt, moveWaypoint, placeOnOutline, portAt, removeWaypoint, shareOnLine, waypointHandles } from '../core/bindings.ts';
+import { PORT_DOT } from '../core/ports.ts';
 import type { WaypointHandle } from '../core/bindings.ts';
 import type { End } from '../core/bindings.ts';
 import type { Handle } from '../core/hit.ts';
@@ -20,7 +21,7 @@ import { createEffect, effectFromDrag, effectIsClick, placedEffect } from '../co
 import { bendAt, bendHandle } from '../core/route.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
-import type { DrawElement, NoteElement, Point, TableElement } from '../core/types.ts';
+import type { Binding, DrawElement, NoteElement, Point, TableElement } from '../core/types.ts';
 import { cellAt, columnBorderAt, keepCorner, nearTableEdge, resizedTable, rowBorderAt, scaleTable, setColumnWidth, setRowHeight, tabAt, tableFont, tableFontSize } from '../core/table.ts';
 import { $, WAYPOINT_GAP, drawnElement, labelTarget } from './editor.ts';
 import type { EditTarget, Editor, EraseAction } from './editor.ts';
@@ -141,13 +142,24 @@ export function installPointer(editor: Editor): void {
   }
 
   /**
-   * The shape a line end let go of here would connect to; never `except` (the other end's shape).
+   * How a line end let go of here would be tied; never to `except` (what the other end is tied to), nor to the
+   * line `self` whose end it is. In order: a connection point of the shape under it; a place on that shape's
+   * outline (kept as a side and a share of it when `keepPlace`: an end moved there by hand stays there); a line
+   * under it, at that place along it; the shape as a whole. Null when nothing is there.
    * Holding Alt never connects: the way out when a shape would catch an end meant to stay free.
    */
-  function bindTargetAt(x: number, y: number, except: string | null, alt: boolean): string | null {
+  function tieAt(x: number, y: number, except: string | null, alt: boolean, self: string | null, keepPlace: boolean): Binding | null {
     if (alt) return null;
-    const target = bindableAt(state.elements, [x, y], BIND_TOLERANCE / state.view.zoom);
-    return target && target.id !== except ? target.id : null;
+    const reach = BIND_TOLERANCE / state.view.zoom;
+    const found = bindableAt(state.elements, [x, y], reach);
+    const shape = found && found.id !== except ? found : null;
+    const port = shape ? portAt(shape, [x, y], reach + PORT_DOT) : null;
+    if (shape && port) return { elementId: shape.id, port: port.id };
+    const place = shape ? placeOnOutline(shape, [x, y], reach) : null;
+    if (shape && place) return keepPlace ? { elementId: shape.id, ...place } : { elementId: shape.id };
+    const line = lineTargetAt(state.elements, [x, y], reach, self);
+    if (line && line.id !== except) return { elementId: line.id, at: shareOnLine(line, [x, y]) };
+    return shape ? { elementId: shape.id } : null;
   }
 
   /** What to edit to type a note's text; `fresh` for a note placed just now. */
@@ -352,7 +364,8 @@ export function installPointer(editor: Editor): void {
       // A line or arrow takes the next route and corners, and the arrowhead size when it is not the usual one.
       const { arrowheadSize, ...lineStyle } = state.currentLineStyle;
       const el = isLinear(made) ? { ...made, ...lineStyle, ...(arrowheadSize === 'medium' ? {} : { arrowheadSize }) } : made;
-      editor.action = { mode: 'draw', startX: x, startY: y, el, start: isLinear(el) ? bindTargetAt(x, y, null, e.altKey) : null, candidate: null };
+      const startTie = isLinear(el) ? tieAt(x, y, null, e.altKey, null, false) : null;
+      editor.action = { mode: 'draw', startX: x, startY: y, el, start: startTie?.elementId ?? null, candidate: null, startTie };
     }
     canvas.setPointerCapture(e.pointerId);
     editor.requestDraw();
@@ -405,7 +418,10 @@ export function installPointer(editor: Editor): void {
         else if (action.el.type === 'effect') action.el = effectFromDrag(action.el, action.startX, action.startY, x, y, e.shiftKey);
         else action.el = sizeFromDrag(action.el, action.startX, action.startY, x, y);
         // Both ends never connect to the same shape.
-        if (isLinear(action.el)) action.candidate = bindTargetAt(x, y, action.start, e.altKey);
+        if (isLinear(action.el)) {
+          action.tie = tieAt(x, y, action.start, e.altKey, null, false);
+          action.candidate = action.tie?.elementId ?? null;
+        }
         break;
       case 'move': {
         const dx = x - action.startX, dy = y - action.startY;
@@ -421,8 +437,10 @@ export function installPointer(editor: Editor): void {
         const line = action.originals.find((el) => el.id === id);
         if (!line || !isLinear(line)) break;
         const other = bindingOf(line, end === 'start' ? 'end' : 'start');
-        action.candidate = bindTargetAt(x, y, other?.elementId ?? null, e.altKey);
-        const dragged = bindEnd(moveEnd(line, end, [x, y]), end, action.candidate);
+        // An end moved by hand stays where it is let go on an outline (see tieAt).
+        action.tie = tieAt(x, y, other?.elementId ?? null, e.altKey, id, true);
+        action.candidate = action.tie?.elementId ?? null;
+        const dragged = bindEndTo(moveEnd(line, end, [x, y]), end, action.tie);
         editor.setElements(action.originals.map((el) => (el.id === id ? dragged : el)));
         break;
       }
@@ -591,7 +609,7 @@ export function installPointer(editor: Editor): void {
         } else {
           // Alt held when letting go: the new line connects to nothing. Shift held then (or last seen, with no
           // event): a highlight is straight.
-          const made = drawnElement({ ...done, ...(e?.altKey ? { start: null, candidate: null } : {}), straight: e ? e.shiftKey : done.straight });
+          const made = drawnElement({ ...done, ...(e?.altKey ? { start: null, candidate: null, startTie: null, tie: null } : {}), straight: e ? e.shiftKey : done.straight });
           // A line is measured as drawn, before its ends go onto shapes; a highlight as it is made.
           if (drawnIsClick(done.el.type === 'highlight' ? made : done.el)) break;
           editor.setElements([...state.elements, made]);

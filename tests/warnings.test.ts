@@ -1,0 +1,153 @@
+// The warnings and hints of core/warnings.ts beyond the first three (those are in tests/ops.test.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyOps } from '../src/core/ops.ts';
+import type { OpsContext } from '../src/core/ops.ts';
+import { DEFAULT_STYLE } from '../src/core/elements.ts';
+import { capped, contrast, countKind, MAX_OF_A_KIND, sceneNotes } from '../src/core/warnings.ts';
+import type { DrawElement } from '../src/core/types.ts';
+
+let n = 0;
+const measure: OpsContext['measure'] = (t, size) => t.length * size / 2;
+const ctx = (background?: string): OpsContext => ({ measure, now: Date.UTC(2026, 11, 19), style: { ...DEFAULT_STYLE }, font: 'konai-font', rng: () => ((n = (n * 9301 + 49297) % 233280) / 233280), ...(background ? { background } : {}) });
+const run = (ops: unknown[], els: readonly DrawElement[] = [], background?: string) => { const r = applyOps(els, ops, ctx(background)); if (!r.ok) throw new Error(`${r.index}: ${r.error}`); return r; };
+const of = (list: readonly string[], kind: string) => list.filter((w) => w.startsWith(`${kind}:`));
+const box = (ref: string, x: number, y: number, more: Record<string, unknown> = {}) => ({ op: 'create', ref, element: { type: 'rectangle', key: ref, x, y, width: 120, height: 60, ...more } });
+
+test('half out of a frame is said as that, with what to do; two plain boxes on each other are an overlap', () => {
+  const r = run([
+    box('a', 0, 0), box('b', 200, 0),
+    { op: 'create', ref: 'f', element: { type: 'rectangle', contains: ['a', 'b'], labels: { topLeft: 'ZONE' } } },
+    box('c', 280, 20),
+    box('d', 600, 0), box('e', 660, 30),
+  ]);
+  const out = of(r.warnings, 'outside its frame');
+  assert.equal(out.length, 1, r.warnings.join('\n'));
+  assert.match(out[0], new RegExp(`${r.refs.c}.*sticks out of ${r.refs.f}.*move it inside`));
+  // c is on b too, and d on e: overlaps as before.
+  assert.equal(of(r.warnings, 'overlap').length, 2);
+});
+
+test('a frame\'s title under what it holds', () => {
+  const r = run([
+    box('a', 0, 0),
+    { op: 'create', ref: 'f', element: { type: 'rectangle', x: -20, y: -10, width: 300, height: 120, labels: { topLeft: 'ZONE' } } },
+  ]);
+  assert.equal(of(r.warnings, 'title covered').length, 1, r.warnings.join('\n'));
+  // A frame made with contains keeps a line for its title.
+  const good = run([box('a', 0, 0), { op: 'create', element: { type: 'rectangle', contains: ['a'], labels: { topLeft: 'ZONE' } } }]);
+  assert.deepEqual(of(good.warnings, 'title covered'), []);
+});
+
+test('a line over a text, over another line\'s label, and texts on each other', () => {
+  const r = run([
+    box('a', 0, 0), box('b', 400, 0), box('c', 0, 200), box('d', 400, 200),
+    { op: 'create', ref: 't', element: { type: 'text', x: 230, y: 20, text: 'note', fontSize: 16 } },
+    { op: 'connect', ref: 'l', from: 'a', to: 'b' },
+    { op: 'create', ref: 'u', element: { type: 'text', x: 232, y: 24, text: 'more', fontSize: 16 } },
+    { op: 'create', ref: 'far', element: { type: 'text', x: 230, y: 120, text: 'fine', fontSize: 16 } },
+  ]);
+  const over = of(r.warnings, 'line over text');
+  assert.equal(over.length, 2, r.warnings.join('\n'));
+  assert.match(over[0], /"note"/);
+  assert.equal(of(r.warnings, 'text over text').length, 1);
+  // A line's own label is not what it runs over; nor a text clear of it.
+  const own = run([box('a', 0, 0), box('b', 400, 0), { op: 'connect', from: 'a', to: 'b', label: 'calls' }]);
+  assert.deepEqual(own.warnings, []);
+});
+
+test('a text too small, by its kind', () => {
+  const r = run([
+    { op: 'create', ref: 't', element: { type: 'text', x: 0, y: 300, text: 'tiny', fontSize: 8 } },
+    box('a', 0, 0, { labels: { center: 'A' }, labelSize: 9 }),
+    box('b', 300, 0, { width: 200, height: 100, labels: { center: 'B', topLeft: 'side' }, labelSize: 13 }),
+    box('c', 600, 0, { labels: { center: 'C' }, labelSize: 12 }),
+  ]);
+  const small = of(r.warnings, 'text too small');
+  assert.equal(small.length, 3, r.warnings.join('\n'));
+  assert.match(small[0], /8 px.*fontSize/);
+  // A side text is 0.7 of the size: 13 gives 9.1.
+  assert.match(small[2], /9\.1 px.*labelSize/);
+});
+
+test('hints: lines that cross, but not lines of one box nor a wire on a rail', () => {
+  const r = run([
+    box('a', 0, 0), box('b', 400, 300), box('c', 400, 0), box('d', 0, 300),
+    { op: 'connect', ref: 'x', from: 'a', to: 'b' }, { op: 'connect', ref: 'y', from: 'c', to: 'd' },
+    { op: 'connect', from: 'a', to: 'c' },
+  ]);
+  assert.deepEqual(r.warnings, []);
+  const cross = of(r.hints, 'lines cross');
+  assert.equal(cross.length, 1, r.hints.join('\n'));
+  assert.match(cross[0], new RegExp(`${r.refs.x}.*${r.refs.y}`));
+  const rail = run([
+    box('a', 0, 0), box('b', 400, 0),
+    { op: 'create', ref: 'gnd', element: { type: 'line', points: [[0, 200], [600, 200]] } },
+    { op: 'connect', from: 'a', to: 'gnd', kind: 'line' }, { op: 'connect', from: 'b', to: 'gnd', kind: 'line' },
+  ]);
+  assert.deepEqual([rail.warnings, rail.hints], [[], []]);
+});
+
+test('hints: a loose end on a line; a crowded side', () => {
+  // A line made on a line is tied to it; one moved onto it is loose there.
+  const made = run([
+    { op: 'create', ref: 'rail', element: { type: 'line', key: 'rail', points: [[0, 200], [600, 200]] } },
+    { op: 'create', ref: 'w', element: { type: 'line', key: 'w', points: [[100, 300], [100, 499]] } },
+  ]);
+  const r = run([{ op: 'move', ids: ['w'], dx: 0, dy: -300 }], made.elements);
+  const loose = of(r.hints, 'loose end on a line');
+  assert.equal(loose.length, 1, r.hints.join('\n'));
+  assert.match(loose[0], new RegExp(`${made.refs.w}.*${made.refs.rail}.*reconnect`));
+  assert.deepEqual(r.warnings, []);
+  const crowd = run([
+    { op: 'create', ref: 'hub', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 40 } },
+    ...[0, 1, 2, 3, 4].flatMap((i) => [box(`t${i}`, 300, i * 100 - 200), { op: 'connect', from: 'hub', to: `t${i}`, fromSide: 'right' }]),
+  ]);
+  assert.match(of(crowd.hints, 'crowded side')[0] ?? '', /5 lines on the right/);
+});
+
+test('hints: a text hard to read against its ground — a fill, a hatched fill, the paper', () => {
+  assert.equal(contrast('#000000', '#ffffff'), 21);
+  assert.equal(contrast('red', '#ffffff'), null);
+  const r = run([
+    box('a', 0, 0, { labels: { center: 'pale' }, style: { strokeColor: '#ffec99', backgroundColor: '#ffffff', fillStyle: 'solid' } }),
+    box('b', 300, 0, { labels: { center: 'fine' }, style: { strokeColor: '#1e1e1e', backgroundColor: '#ffec99', fillStyle: 'solid' } }),
+    { op: 'create', element: { type: 'text', x: 0, y: 200, text: 'ghost', style: { strokeColor: '#e9ecef' } } },
+  ]);
+  const hard = of(r.hints, 'hard to read');
+  assert.equal(hard.length, 2, r.hints.join('\n'));
+  assert.match(hard[0], /"pale".*contrast 1\.\d/);
+  // On a dark canvas the pale text reads well, and dark text does not.
+  const dark = run([{ op: 'create', element: { type: 'text', x: 0, y: 0, text: 'ghost', style: { strokeColor: '#e9ecef' } } }, { op: 'create', element: { type: 'text', x: 0, y: 100, text: 'ink' } }], [], '#1e1e1e');
+  assert.equal(of(dark.hints, 'hard to read').length, 1);
+  assert.match(dark.hints[0], /"ink"/);
+});
+
+test('hints of the whole drawing: very wide, far apart, one-sided', () => {
+  const row = run(Array.from({ length: 8 }, (_, i) => box(`n${i}`, i * 200, 0)));
+  assert.equal(of(row.hints, 'very wide').length, 1, row.hints.join('\n'));
+  assert.match(row.hints[0], /1520×60 px/);
+  const stray = run([...Array.from({ length: 6 }, (_, i) => box(`n${i}`, (i % 3) * 160, Math.floor(i / 3) * 100)), box('lost', 2000, 1500)]);
+  assert.equal(of(stray.hints, 'far apart').length, 1, stray.hints.join('\n'));
+  assert.match(stray.hints.join('\n'), new RegExp(`far apart: ${stray.refs.lost}`));
+  assert.equal(of(stray.hints, 'one-sided').length, 1);
+  // Joined by a line, it is part of the drawing: far, but not lost.
+  const joined = run([{ op: 'connect', from: 'n0', to: 'lost' }], stray.elements);
+  assert.deepEqual(of(joined.hints, 'far apart'), []);
+  // A tidy grid says nothing.
+  const grid = run(Array.from({ length: 9 }, (_, i) => box(`n${i}`, (i % 3) * 200, Math.floor(i / 3) * 120)));
+  assert.deepEqual([grid.warnings, grid.hints], [[], []]);
+});
+
+test('at most eight of a kind are said one by one; a count takes them all', () => {
+  const many = Array.from({ length: 11 }, (_, i) => `overlap: a${i} and b${i}`);
+  const said = capped([...many, 'label too big for its shape: x']);
+  assert.equal(said.length, MAX_OF_A_KIND + 2);
+  assert.equal(said[MAX_OF_A_KIND], 'overlap: … and 3 more');
+  assert.equal(countKind(said, 'overlap'), 11);
+  assert.equal(countKind(said, 'label too big for its shape'), 1);
+  // Through apply_ops: twelve small texts, eight said and the rest counted; the whole drawing's count has all twelve.
+  const r = run(Array.from({ length: 12 }, (_, i) => ({ op: 'create', element: { type: 'text', x: 0, y: i * 40, text: `t${i}`, fontSize: 8 } })));
+  assert.equal(of(r.warnings, 'text too small').length, MAX_OF_A_KIND + 1);
+  assert.equal(of(sceneNotes(r.elements, measure).warnings, 'text too small').length, 12);
+});

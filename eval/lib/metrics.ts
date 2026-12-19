@@ -2,10 +2,11 @@
 // shapes, frames, texts), how many warnings does the whole drawing have, how many lines cross — and, for an
 // edit, whether what was there kept its ids and stayed as it was. Pure: elements in, numbers out. The same
 // count is used for a model answer replayed without an LLM and for what an LLM drew.
-import { isBindable, isLinear } from '../../src/core/bindings.ts';
+import { endPoints, isBindable, isLinear } from '../../src/core/bindings.ts';
+import { canHoldPorts, portName } from '../../src/core/ports.ts';
 import { canHoldLabels } from '../../src/core/labels.ts';
 import { sceneBounds } from '../../src/core/navigation.ts';
-import { sceneWarnings } from '../../src/core/ops.ts';
+import { countKind, crossingPairs, sceneNotes } from '../../src/core/warnings.ts';
 import { outerBounds } from '../../src/core/rotate.ts';
 import { lineOutline } from '../../src/core/route.ts';
 import { shapeOf } from '../../src/core/shapes.ts';
@@ -28,6 +29,15 @@ export interface Expect {
   groups?: ExpectGroup[];
   /** At least this many pictures (icons) are in the drawing. */
   minImages?: number;
+  /**
+   * Wires from pin to pin: [box, pin, box, pin], each pin by its wordings (`a|b`: either; `*`: any place on the
+   * box). Found when lines lead from the one pin to the other, at once or over lines they are tied to (a rail).
+   */
+  pinLinks?: [string, string, string, string][];
+  /** No line may have an end tied to nothing (but a line others are tied to: a rail). */
+  tied?: boolean;
+  /** At least this many lines have other lines tied to them (shared rails). */
+  minRails?: number;
 }
 /** What an edit must leave and change. */
 export interface EditRule {
@@ -59,10 +69,21 @@ export interface Metrics {
   /** There is a drawing with something in it. */
   complete: boolean;
   boxes: Found; links: Found; texts: Found; shapes: Found; groups: Found; images: Found;
-  warnings: { overlap: number; label: number; lineAcross: number; total: number };
+  /** The wires from pin to pin that were asked for (see Expect.pinLinks). */
+  pinLinks: Found;
+  /**
+   * What is to be mended (see core/warnings.ts), by kind: `overlap` (a thing half out of its frame too), `label`,
+   * `lineAcross` — the three there were at first — and `looseEnd`, `pins` (pins drawn as boxes: once per part),
+   * `text` (a line over a text, texts on each other, a frame's title covered, a text too small).
+   */
+  warnings: { overlap: number; label: number; lineAcross: number; looseEnd: number; pins: number; text: number; total: number };
+  /** What may be better mended, by kind; never part of passing. `shape`: very wide or tall, far apart, one-sided. */
+  hints: { cross: number; contrast: number; shape: number; crowded: number; looseOnLine: number; total: number };
   /** Pairs of lines that cross (lines from or to one same box are not counted). */
   crossings: number;
-  /** Lines and arrows with an end tied to nothing. */
+  /** Lines that other lines are tied to (shared rails, lifelines). */
+  rails: number;
+  /** Lines and arrows with an end tied to nothing (a line others are tied to is a rail, and not counted). */
   looseLines: number;
   elements: { total: number; byType: Record<string, number> };
   size: { width: number; height: number } | null;
@@ -70,6 +91,8 @@ export interface Metrics {
   keyShare: number;
   edit: { boxIdsKept: Found; targetChanged: boolean | null; othersUnchanged: Found | null } | null;
   pass: boolean;
+  /** Whether it would have passed by the rule before 2026-12-19: the first three kinds of warnings only, no pins, loose ends allowed. */
+  passBefore: boolean;
 }
 
 const norm = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
@@ -78,15 +101,23 @@ function textsOf(el: DrawElement): string[] {
   if (el.type === 'text' || el.type === 'note') return [el.text];
   if (el.type === 'table') return tableTexts(el).flat();
   if (isLinear(el)) return el.label ? [el.label] : [];
-  if (canHoldLabels(el)) return Object.values(el.labels ?? {}).filter((v): v is string => !!v);
-  return [];
+  // A shape's texts, and the names of its connection points (a part's pins).
+  const pins = canHoldPorts(el) ? (el.ports ?? []).map(portName).filter((v) => !!v) : [];
+  if (canHoldLabels(el)) return [...Object.values(el.labels ?? {}).filter((v): v is string => !!v), ...pins];
+  return pins;
 }
 const says = (el: DrawElement, wordings: readonly string[]): boolean => {
   const texts = textsOf(el).map(norm), all = texts.join('');
   return wordings.some((w) => all.includes(norm(w)));
 };
+/** What an element is called: its texts without its pins' names (a part is not found by a pin of another part). */
+const ownTexts = (el: DrawElement): string[] => (canHoldLabels(el) ? Object.values(el.labels ?? {}).filter((v): v is string => !!v) : textsOf(el));
+const named = (el: DrawElement, wordings: readonly string[]): boolean => {
+  const all = ownTexts(el).map(norm).join('');
+  return wordings.some((w) => all.includes(norm(w)));
+};
 const saysExactly = (el: DrawElement, wordings: readonly string[]): boolean => {
-  const texts = textsOf(el).map(norm);
+  const texts = ownTexts(el).map(norm);
   return wordings.some((w) => texts.includes(norm(w)));
 };
 const area = (b: Box): number => b.width * b.height;
@@ -99,7 +130,7 @@ function findBoxes(elements: readonly DrawElement[], boxes: readonly ExpectBox[]
   const taken = new Set<string>(), out = new Map<string, DrawElement>();
   const solid = elements.filter((el) => !isLinear(el));
   for (const box of boxes) {
-    const match = solid.filter((el) => !taken.has(el.id) && says(el, box.text))
+    const match = solid.filter((el) => !taken.has(el.id) && named(el, box.text))
       .sort((a, b) => Number(!isBindable(a)) - Number(!isBindable(b)) || Number(!saysExactly(a, box.text)) - Number(!saysExactly(b, box.text)) || area(outerBounds(a)) - area(outerBounds(b)))[0];
     if (!match) continue;
     taken.add(match.id);
@@ -108,6 +139,8 @@ function findBoxes(elements: readonly DrawElement[], boxes: readonly ExpectBox[]
   return out;
 }
 
+/** How far from a wire's end the text naming its pin may stand, in px. */
+const PIN_TEXT_GAP = 40;
 /** How far from its shape a name written beside it may stand, in px. */
 const NAME_GAP = 48;
 const gap = (a: Box, b: Box): number => Math.hypot(Math.max(0, a.x - (b.x + b.width), b.x - (a.x + a.width)), Math.max(0, a.y - (b.y + b.height), b.y - (a.y + a.height)));
@@ -123,7 +156,7 @@ function idsOf(el: DrawElement, elements: readonly DrawElement[], taken: Readonl
   let body: DrawElement | undefined = isBindable(el) ? el : undefined;
   if (!body && !isLinear(el)) {
     const mine = outerBounds(el);
-    const near = elements.filter((o) => isBindable(o) && o.type !== 'image' && !taken.has(o.id) && textsOf(o).length === 0 && gap(outerBounds(o), mine) <= NAME_GAP)
+    const near = elements.filter((o) => isBindable(o) && o.type !== 'image' && !taken.has(o.id) && ownTexts(o).length === 0 && gap(outerBounds(o), mine) <= NAME_GAP)
       .sort((a, b) => gap(outerBounds(a), mine) - gap(outerBounds(b), mine) || area(outerBounds(a)) - area(outerBounds(b)))[0];
     if (near) {
       body = near;
@@ -137,26 +170,6 @@ function idsOf(el: DrawElement, elements: readonly DrawElement[], taken: Readonl
     for (const o of elements) if (o.id !== body.id && !isLinear(o) && !taken.has(o.id) && holds(box, outerBounds(o))) out.add(o.id);
   }
   return out;
-}
-
-const cross = (a: Point, b: Point, c: Point): number => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
-/** Whether two stretches cross at a point inside both. */
-const segmentsCross = (p: Point, q: Point, r: Point, s: Point): boolean => {
-  const d1 = cross(r, s, p), d2 = cross(r, s, q), d3 = cross(p, q, r), d4 = cross(p, q, s);
-  return ((d1 > 0 && d2 < 0) || (d1 < 0 && d2 > 0)) && ((d3 > 0 && d4 < 0) || (d3 < 0 && d4 > 0));
-};
-function countCrossings(lines: readonly LinearElement[]): number {
-  const shown = lines.map((l) => ({ pts: lineOutline(l), ends: [l.startBinding?.elementId, l.endBinding?.elementId].filter((v): v is string => !!v) }));
-  let n = 0;
-  for (let i = 0; i < shown.length; i++) {
-    for (let j = i + 1; j < shown.length; j++) {
-      const a = shown[i], b = shown[j];
-      // Lines leaving or reaching one same box meet there on purpose.
-      if (a.ends.some((id) => b.ends.includes(id))) continue;
-      if (a.pts.some((p, k) => k > 0 && b.pts.some((r, m) => m > 0 && segmentsCross(a.pts[k - 1], p, b.pts[m - 1], r)))) n += 1;
-    }
-  }
-  return n;
 }
 
 /** The one element of the start drawing an edit is to change (see EditRule.target), if the rule names one and it is there. */
@@ -191,7 +204,7 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   for (const box of expect.boxes) {
     const el = found.get(box.name);
     if (!el) continue;
-    const alike = els.filter((o) => !isLinear(o) && !assigned.has(o.id) && isBindable(o) && says(o, box.text));
+    const alike = els.filter((o) => !isLinear(o) && !assigned.has(o.id) && isBindable(o) && named(o, box.text));
     const others = new Set([...assigned].filter((id) => id !== el.id));
     reach.set(box.name, new Set([el, ...alike].flatMap((o) => [...idsOf(o, els, others)])));
   }
@@ -204,6 +217,16 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     if (s === undefined || e === undefined || s === e) continue;
     steps.set(s, [...(steps.get(s) ?? []), e]);
     if (expect.undirected === true || l.type === 'line' || !!l.startArrowhead) steps.set(e, [...(steps.get(e) ?? []), s]);
+  }
+  // A line that others are tied to (a rail, a lifeline) is a joint on the way: what it is itself tied to leads onto it and off it.
+  const rails = new Set(lines.flatMap((l) => [l.startBinding?.elementId, l.endBinding?.elementId]).filter((id): id is string => !!id && lines.some((o) => o.id === id)));
+  for (const l of lines) {
+    if (!rails.has(l.id)) continue;
+    for (const id of [l.startBinding?.elementId, l.endBinding?.elementId]) {
+      if (id === undefined) continue;
+      steps.set(id, [...(steps.get(id) ?? []), l.id]);
+      steps.set(l.id, [...(steps.get(l.id) ?? []), id]);
+    }
   }
   /** Whether lines lead from one of `a` to one of `b`: at once, or through elements of the drawing's own (a decision, a joint) — never through another box that was asked for. */
   const joined = (a: ReadonlySet<string>, b: ReadonlySet<string>): boolean => {
@@ -237,13 +260,79 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     return !els.some((f) => isBindable(f) && f.type !== 'image' && !inside.includes(f) && (!g.text || says(f, g.text)) && inside.every((el) => holds(outerBounds(f), outerBounds(el))));
   }).map((g) => g.holds.join('+')), expect.groups?.length ?? 0);
 
+  // Wires from pin to pin. Each line is a joint between what its two ends are on; an end on a box is on one of
+  // its pins: the connection point it is tied to, else the little box (in or on the part) it is tied to, else the
+  // text nearest the end. A way from pin to pin goes over lines (rails) and things no box owns, never through
+  // another pin.
+  const boxOfId = new Map<string, string>();
+  for (const [name, set] of reach) for (const id of set) if (!boxOfId.has(id)) boxOfId.set(id, name);
+  const byId = new Map(els.map((el) => [el.id, el]));
+  const lineIds = new Set(lines.map((l) => l.id));
+  const worded = els.filter((el) => !isLinear(el) && ownTexts(el).length > 0);
+  /** What an end of a line is on: a box and the pin's wording there ('' when none can be told), a line, or another element. */
+  const terminal = (l: LinearElement, end: 0 | 1): { node: string; box?: string; pin?: string } | null => {
+    const b = end === 0 ? l.startBinding : l.endBinding;
+    if (!b) return null;
+    if (lineIds.has(b.elementId)) return { node: `line:${b.elementId}` };
+    const box = boxOfId.get(b.elementId), at = byId.get(b.elementId), body = box === undefined ? undefined : found.get(box);
+    if (box === undefined || !at) return { node: `el:${b.elementId}` };
+    let pin = '';
+    if (b.port !== undefined && canHoldPorts(at)) pin = portName((at.ports ?? []).find((p) => p.id === b.port) ?? { id: b.port, side: 'left' });
+    else if (body && at.id !== body.id && ownTexts(at).length) pin = ownTexts(at).join(' ');
+    else {
+      const p = endPoints(l)[end];
+      const dot = { x: p[0], y: p[1], width: 0, height: 0 };
+      const nearest = worded.filter((o) => o.id !== body?.id && gap(outerBounds(o), dot) <= PIN_TEXT_GAP).sort((x, y) => gap(outerBounds(x), dot) - gap(outerBounds(y), dot))[0];
+      if (nearest) pin = ownTexts(nearest).join(' ');
+    }
+    return { node: `box:${box}:${norm(pin)}`, box, pin: norm(pin) };
+  };
+  const wires = new Map<string, Set<string>>();
+  const pinsAt: { node: string; box: string; pin: string }[] = [];
+  const wire = (a: string, b: string) => { wires.set(a, (wires.get(a) ?? new Set()).add(b)); wires.set(b, (wires.get(b) ?? new Set()).add(a)); };
+  for (const l of lines) {
+    for (const end of [0, 1] as const) {
+      const t = terminal(l, end);
+      if (!t) continue;
+      wire(`line:${l.id}`, t.node);
+      if (t.box !== undefined) pinsAt.push({ node: t.node, box: t.box, pin: t.pin ?? '' });
+    }
+  }
+  // A pin is named by one of its wordings: the very word, or (a wording of two letters or more) a text that has it in it (GND2, GPIO4/SDA).
+  const isPin = (said: string, wording: string): boolean => { const w = norm(wording); return said === w || (w.length >= 2 && said.includes(w)); };
+  const pinNodes = (box: string, pin: string): Set<string> => new Set(pinsAt.filter((t) => t.box === box && (pin === '*' || pin.split('|').some((w) => isPin(t.pin, w)))).map((t) => t.node));
+  const wired = (from: ReadonlySet<string>, to: ReadonlySet<string>): boolean => {
+    const seen = new Set(from);
+    let front = [...from];
+    while (front.length) {
+      const next: string[] = [];
+      for (const node of front) {
+        for (const other of wires.get(node) ?? []) {
+          if (to.has(other)) return true;
+          if (seen.has(other) || other.startsWith('box:')) continue;
+          seen.add(other);
+          next.push(other);
+        }
+      }
+      front = next;
+    }
+    return false;
+  };
+  const pinLinks = tally((expect.pinLinks ?? []).filter(([a, pa, b, pb]) => !wired(pinNodes(a, pa), pinNodes(b, pb))).map(([a, pa, b, pb]) => `${a}.${pa.split('|')[0]}>${b}.${pb.split('|')[0]}`), expect.pinLinks?.length ?? 0);
+
   const pictures = els.filter((el) => el.type === 'image').length, wanted = expect.minImages ?? 0;
   const images: Found = { found: Math.min(pictures, wanted), total: wanted, missing: pictures < wanted ? [`${wanted - pictures} more`] : [] };
 
-  const said = sceneWarnings(els, approxMeasure);
+  const said = sceneNotes(els, approxMeasure);
+  const of = (kind: string): number => countKind(said.warnings, kind), hint = (kind: string): number => countKind(said.hints, kind);
   const warnings = {
-    overlap: said.filter((w) => w.startsWith('overlap:')).length, label: said.filter((w) => w.startsWith('label too big')).length,
-    lineAcross: said.filter((w) => w.startsWith('line across a shape')).length, total: said.length,
+    overlap: of('overlap') + of('outside its frame'), label: of('label too big for its shape'), lineAcross: of('line across a shape'),
+    looseEnd: of('loose end'), pins: of('pins drawn as boxes'), text: of('line over text') + of('text over text') + of('title covered') + of('text too small'),
+    total: said.warnings.length,
+  };
+  const hints = {
+    cross: hint('lines cross'), contrast: hint('hard to read'), shape: hint('very wide') + hint('very tall') + hint('far apart') + hint('one-sided'),
+    crowded: hint('crowded side'), looseOnLine: hint('loose end on a line'), total: said.hints.length,
   };
   const byType: Record<string, number> = {};
   for (const el of els) byType[kindOf(el)] = (byType[kindOf(el)] ?? 0) + 1;
@@ -272,14 +361,18 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   }
 
   const all = (f: Found): boolean => f.found === f.total;
-  const pass = complete && all(boxes) && all(links) && all(texts) && all(images) && warnings.total === 0
+  const looseLines = lines.filter((l) => (!l.startBinding || !l.endBinding) && !rails.has(l.id)).length;
+  const asked = complete && all(boxes) && all(links) && all(texts) && all(images)
     && (!edit || (all(edit.boxIdsKept) && edit.targetChanged !== false && (!edit.othersUnchanged || all(edit.othersUnchanged))));
+  const pass = asked && all(pinLinks) && (expect.tied !== true || looseLines === 0) && rails.size >= (expect.minRails ?? 0) && warnings.total === 0;
+  // By the rule there was at first (pins drawn as boxes were so many overlaps then).
+  const passBefore = asked && warnings.overlap + warnings.label + warnings.lineAcross + warnings.pins === 0;
   return {
-    complete, boxes, links, texts, shapes, groups, images, warnings,
-    crossings: countCrossings(lines), looseLines: lines.filter((l) => !l.startBinding || !l.endBinding).length,
+    complete, boxes, links, texts, shapes, groups, images, pinLinks, warnings, hints,
+    crossings: crossingPairs(lines).length, rails: rails.size, looseLines,
     elements: { total: els.length, byType },
     size: bounds ? { width: Math.round(bounds.width), height: Math.round(bounds.height) } : null,
     keyShare: els.length ? Math.round(els.filter((el) => el.key !== undefined).length / els.length * 100) / 100 : 0,
-    edit, pass,
+    edit, pass, passBefore,
   };
 }

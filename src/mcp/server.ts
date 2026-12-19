@@ -22,7 +22,7 @@ themselves to their labels (rectangle 160×80 at least).
 
 The easy way for boxes and arrows is one diagram operation, with no coordinates:
 {op:"diagram", layout?:"TB"|"LR"|"BT"|"RL"|"keep", nodes:[{key, label?, shape?, style?, icon?}],
- edges:[{from, to, label?, style?, kind?:"arrow"|"line", route?, key?}], groups:[{key, label?, members:[keys], style?}]}
+ edges:[{from, to, label?, style?:"dashed"|"dotted"|{…}, kind?:"arrow"|"line", route?, key?}], groups:[{key, label?, members:[keys], style?}]}
 ${SHAPE_HELP}
 Say each thing's role by its shape, the same role always the same shape; when unsure, rectangle. (An icon goes only in a rectangle.)
 key: a lasting name you choose (1–64 characters, no space; no ">" in a node's or group's). describe shows it, and every
@@ -34,7 +34,7 @@ deleted — use delete with keys. An edge's key is "from>to" unless you give one
 same two). Unless layout is "keep", every keyed box is laid out again: in the direction you write, else the one this
 drawing was last given (it is saved with the file; TB at first). layout:"keep" moves nothing: new boxes go under what
 they are joined to. nodesep, ranksep, x, y as in layout. Texts, notes and tables are made with create (give them a key
-to connect them). For pin-by-pin wiring sketches use create, connect and layout with sides:"keep" instead.
+to connect them). A wiring sketch (parts with pins) is made with create and connect instead: see ports below.
 
 A flowchart you have as Mermaid text goes in as it is, as the same diagram:
 {op:"mermaid", text:"flowchart LR\n  web[Web] --> db[(Orders)]", layout?, nodesep?, ranksep?, x?, y?}
@@ -65,18 +65,37 @@ Operations:
   labels (shapes): {center|top|bottom|left|right|topLeft|topRight|bottomLeft|bottomRight: "text"}; "\\n" breaks lines.
   A frame round other elements: {type:"rectangle", contains:[ids or refs], labels:{topLeft:"APP"}} (no x/y/size;
   dashed light gray by default; sent to the back).
-- connect ties a line or arrow to two shapes, so it follows them when they move — use it for every line between things (a wire
-  between two parts too: fromSide/fromAt and toSide/toAt put its ends at the pins). A line made with create is tied to nothing.
-  {op:"connect", ref?, key?, from, to, kind?:"arrow"|"line", fromSide?, fromAt?, toSide?, toAt?, route?:"straight"|"elbow"|"curve",
-  label?, style?, startArrowhead?, endArrowhead?, arrowheadSize?}. Arrowheads: "arrow" (open), "triangle" (filled) or null;
+  ports — a part's pins: a box shape or a picture takes ports:{left:["VIN","GND"], right:["3V3","GPIO4","GND"]} (names by
+  side: top, right, bottom, left; spread evenly along it, each drawn as a dot with its name inside; the box is sized
+  to hold them). Never draw pins as little boxes or texts. One by one: ports:[{id?, name, side, at?:0..1}]. A name used
+  again gets a numbered id (GND, GND#2). A wiring sketch is: the parts with their ports, then one connect per wire:
+  {op:"create", ref:"mcu", element:{type:"rectangle", x:300, y:0, labels:{top:"MCU"}, ports:{left:["VIN","GND"], right:["GPIO4"]}}},
+  {op:"connect", from:"mcu", fromPort:"GPIO4", to:"sensor", toPort:"DATA", kind:"line", route:"elbow"}
+- connect ties a line or arrow to two shapes, so it follows them when they move — use it for every line between things. (A
+  line or arrow made with create and points is tied only where an end lies on a shape's outline, a port or another line.)
+  {op:"connect", ref?, key?, from, to, kind?:"arrow"|"line", fromPort?, toPort?, fromSide?, fromAt?, toSide?, toAt?,
+  route?:"straight"|"elbow"|"curve", via?:[[x,y],…], label?, style?:"dashed"|"dotted"|{…}, startArrowhead?, endArrowhead?,
+  arrowheadSize?}. via: points the line is led through, in order (to keep it clear of other things): it then runs straight
+  from point to point, still tied at both ends — never draw a tied line with create and points.
+  fromPort / toPort: the end sits on that port of the shape (by its id or name; "mcu.GPIO4" in from / to says the same; of
+  several ports with one name, the free one nearest the other end is taken).
+  A shared rail (common ground, a power line; a lifeline of a sequence): make one line with create and give it a key, then
+  connect to it — from or to may be a line or arrow: {op:"connect", from:"mcu", fromPort:"GND", to:"gnd", kind:"line", route:"elbow"}.
+  The end drops onto the rail at its nearest point (toAt: 0..1 puts it at that share of the way along the rail) and is
+  drawn with a joint dot; it follows the rail and the part. A sequence diagram: each lifeline is a line made with create
+  and tied to its box ({op:"reconnect", id:"life-web", from:"web", fromSide:"bottom"}); each message is a connect from one
+  lifeline to another with the same fromAt and toAt (0..1 down the lifelines). Arrowheads: "arrow" (open), "triangle" (filled) or null;
   arrowheadSize: "small"|"medium"|"large" (both ends; line/arrow create and update take them too). Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
   side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
-- reconnect: {op:"reconnect", id, from?, to?, fromSide?, fromAt?, toSide?, toAt?} ("auto" removes a side).
+- reconnect: {op:"reconnect", id, from?, to?, fromPort?, toPort?, fromSide?, fromAt?, toSide?, toAt?} ("auto" removes a
+  side or a port). It also ties a loose end: {op:"reconnect", id:"line", to:"box"}.
 - update: {op:"update", id, set:{x?, y?, width?, height?, angle?, strokeColor?, backgroundColor?, fillStyle?, strokeStyle?, strokeWidth?, ...,
   key? (a key, or null for none), shape? (any box shape: the element made that shape in place, its id, text and lines kept),
+  ports? (its ports anew, as in create; null: none — a line on a port that is gone keeps its place on that side),
   labels?:{center:"new text", top:…} (a shape's texts: the places written are set, null removes one, the others stay),
   text? (a text's or note's words; on a shape its centre text, on a line its label),
-  points? (a line's or arrow's points anew, as in create: its ends let go of their shapes — reconnect ties them again)}}
+  points? (a line's or arrow's points anew, as in create: its ends let go of their shapes, and are tied again only
+  where they now lie on a shape, a port or a line — reconnect ties an end anywhere)}}
   Style fields go in set itself; set:{style:{…}} is read the same.
 - move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot?, text} (slot left out: a shape's center, a line's own), reorder {ids, to:"front"|"back"|"forward"|"backward"},
   tableInsert / tableDelete (see table).
@@ -101,13 +120,20 @@ Operations:
   curve is not: make such a line straight). x, y: the top-left of the whole (where it was when left out).
 
 Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch", strokeStyle?: "solid"|"dashed"|"dotted",
-strokeWidth?, roughness?: 0|1|2, opacity?, preset?, color?}. A style may also be just "dashed", "dotted" or "solid".
+strokeWidth?, roughness?: 0|1|2, opacity?, preset?, color?}. A style may also be just "dashed", "dotted" or "solid"
+(a dashed or dotted line or outline: strokeStyle; dashed:true and dotted:true are taken too).
 Colours: #rrggbb, transparent, black, white, or red, skyBlue, yellow, green, purple, orange, indigo, gray with an optional
 level .1 (lightest) … .5 (darkest); a bare name is level 4 for lines and text, 2 for backgrounds.
 Presets with a colour: {preset:"card", color:"skyBlue"}; presets: single, container (very light), card (light fill,
 dark line), badge (strong fill), icon. Fields beside a preset go over it.
 
-The result lists warnings (shapes on top of each other, labels too big, lines across shapes): fix them, then render.
+The result lists warnings — what looks wrong and can be mended in one step, each with how: shapes on top of each other,
+a thing half out of its frame, a label too big, a line across a shape or over a text, texts on each other, a text too
+small, a line's loose end lying on a shape, pins drawn as boxes. Fix every one of them (each says the operation that
+mends it) before you render or finish: a drawing with warnings left is not done. It may also list hints — lines
+that cross, a text hard to read on its ground, a crowded side, a very wide or lopsided drawing: mend what can be
+mended without harm (some crossings cannot be avoided), and do not go round in circles over them. describe lists both
+for the whole drawing.
 Not sure which element in the picture is which? render with showIds:true: each element gets a tag. A tag that is a key
 can be written in operations as it is; a tag that is the start of an id cannot — take the whole id from the table that
 comes with the picture (its "use" column).
@@ -137,12 +163,12 @@ export async function startServer(): Promise<void> {
   const file = z.string().describe('Path of the .konai file, inside the working folder');
 
   server.registerTool('describe', {
-    description: 'The drawing in a .konai file: revision, bounds, and each element (id, key, type — a box is named by its shape: rectangle, cylinder, cloud… —, place, size, colours, texts, connections).',
+    description: 'The drawing in a .konai file: revision, bounds, and each element (id, key, type — a box is named by its shape: rectangle, cylinder, cloud… —, place, size, colours, texts, ports, connections), and what looks wrong in it (warnings, hints).',
     inputSchema: z.object({ file }),
   }, async ({ file }) => reply(await tools.describe(file)));
 
   server.registerTool('apply_ops', {
-    description: 'Apply a list of drawing operations to a .konai file, all or nothing (see the server instructions for the operations). Returns the new revision, ids, refs and warnings.',
+    description: 'Apply a list of drawing operations to a .konai file, all or nothing (see the server instructions for the operations). Returns the new revision, ids, refs, warnings (to mend) and hints (may be better mended).',
     inputSchema: z.object({
       file,
       ops: z.array(z.record(z.string(), z.unknown())).describe('Operations, e.g. {"op":"create","ref":"api","element":{"type":"rectangle","x":0,"y":0,"labels":{"center":"API"}}}'),

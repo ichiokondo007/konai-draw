@@ -669,6 +669,26 @@ sequenceDiagram
 - **ミニマップの操作**：枠の外のクリックは `centredView`（その場所を画面の中心に。倍率はそのまま）。枠のドラッグは `setPointerCapture` で捕まえ、押したときの表示と変換を覚えて `draggedView`（動いた分 ÷ 覚えた縮尺）。**ドラッグ中は変換を固定**し、離したとき・`pointercancel`・`lostpointercapture`・ウィンドウの大きさが変わったときに終わって計算し直す。ミニマップは別の要素なので、操作は図に届かない。
 - **テスト**：計算は `tests/navigation.test.ts`、画面は画面テスト（`nav:`・`map:` で始まる検査）。仕様書の受け入れテスト T-01〜T-20 との対応は台帳（`docs/superpowers/2026-12-18-canvas-navigation-ledger.md`）。
 
+### 5.24 接続点（ports）・1 つの辺に複数の線・線を線につなぐ
+
+設計：`docs/superpowers/specs/2026-12-19-ports-and-bus-design.md`。つなぎ（`Binding`）は今までどおり線だけが持つ。足したのは、図形の `ports`、つなぎの `port`、つなぎの相手が線であること。版は 2 のまま（どれも省ける）。
+
+- **端の場所の決まり方**（`core/bindings.ts` の `placeOf`・`follow`）：`port` があればその接続点 → `side` と `at` があればその比率 → `side` だけならその辺で自動の等分 → 何も無ければ相手に向かう点。接続点の場所も `side` と `at`（`core/ports.ts` の `portPlace`。`at` の無い接続点は辺の中で順に等分）で、`sidePoint` で外形の上に出すので、大きさ・回転に付いてくる。接続点につないだ端は外形に触れる（すき間 0）。
+- **自動の等分**（`sharedPlaces`・`spread`）：辺の上の決まっている場所（`at` つきの端、接続点につないだ端）で辺を区切り、`at` なしの端は等分で入る区間の中で等分し直す（決まっている場所が無ければ前と同じ）。同じ 2 つの図形を結び辺を名乗らない線が複数あるとき、直線（2 点）は中心どうしの線から 12px ずつずらして平行に（`exitPoint`：外形との交点を二分法で出す）、直交・曲線は出入りする辺（`route.ts` の `facingSides`）の等分に入る。1 つの辺から別々の箱へ出る直交の線（木の形）は、前と同じく最初の区間を共有する。
+- **線を線につなぐ**：つなぎ先が線・矢印のとき `{ elementId, at? }`（`side`・`port` は持たない）。`at` は相手の描かれた道筋（`lineOutline`）の長さに対する割合、無ければ「手前の点」からいちばん近い点（`onLine`）。直交・曲線は、相手の区間が水平・垂直ならその向きの辺として扱い、接続点から 20px 出た所の真下・真横に下ろす。`updateBoundArrows` は、線につないだ線を相手のあとに置き直す（再帰。輪は読むとき・操作のときに外す：`unbindMissing`・`wouldLoop`）。接合点の丸は `jointDots`（保存しない。矢じりのある端・相手の端点ちょうどには描かない）を `drawJoints` が要素のあとに描く。
+- **操作**（`core/ops.ts`）：`create` の `ports`（辺ごとの名前の並び、または 1 つずつ。大きさを省けば収まるように決める）、`connect`・`reconnect` の `fromPort`・`toPort` と `"部品.ピン"`、相手が線のときの `toAt`、`update` の `set.ports`（消えた接続点の線は辺 + 位置に直す：`core/portEdits.ts`）、`describe` の `ports`・`fromPort`・`toPort`。`layout` は接続点つきの端の辺を変えない。`connect` の `via`（通す点）。`create`・`update` の `points` で置いた線は、並びの最後に、端のある場所（接続点・外形の近く・線の上・小さい図形の内側）でつなぐ（`tiedWhereItLies`。画面で線を引いたときと同じ決まり）。新しい要素が呼び出し側の次のスタイルから受け取るのはスタイルの項目だけ（`nextStyle`）。
+- **画面**：線の端を動かしている間、相手の図形の接続点を丸で出し（`drawBindTarget`）、近くで離すとその接続点に、外形の近くならその場所（`placeOnOutline`：辺と割合。端のドラッグのときだけ）に、線の上ならその線（`lineTargetAt`・`shareOnLine`）につなぐ（`pointer.ts` の `tieAt`）。右クリックのメニューの接続点の項目と、名前を打つ小さな枠（`#port-name`）は `editor/ports.ts`。描画は `render/text.ts` の `drawPorts`（丸と名前。図形と一緒に回る）。
+- **undo**：接続点は図形の項目、つなぎは線の項目なので、今の履歴のまま。接続点を足して名前を付けるのは 1 手。
+
+### 5.25 注意（warnings）と手がかり（hints）
+
+設計：`docs/superpowers/specs/2026-12-19-more-warnings-design.md`。`core/warnings.ts` の `notesFor(els, changed, measure, paper)` が、その回に作った・変えた要素について 2 種類の文の並びを返す（`sceneNotes` は図全体）。図のデータは変えない。
+
+- **warnings**（直すもの。評価セットの合格条件）：`overlap`、`outside its frame`（重なりの相手が囲み枠＝ほかの図形をすっぽり含む図形のとき）、`pins drawn as boxes`（1 つの図形の辺に小さな箱が 3 つ以上またがる。その小箱ぶんの重なりは言わない）、`label too big for its shape`、`line across a shape`、`loose end`（つながっていない端が、手で落とせばつながる場所にある：`bindableAt`）、`title covered`、`line over text`（文字の要素・ほかの線のラベル・端が中にある枠の文字）、`text over text`、`text too small`（10px 未満）。
+- **hints**（数えるだけ）：`lines cross`（評価セットの交差と同じ `crossingPairs`。同じ箱の線・つないだ線どうしは数えない）、`loose end on a line`、`crowded side`、`hard to read`（文字の色と下の色のコントラスト比が 3 未満。下の色は図形の塗り、斜線は紙の色との半々、無ければ紙の色）、図全体の `very wide`・`very tall`・`far apart`・`one-sided`。
+- どの文も「種類: 相手 — 直し方」。`apply_ops` と `describe` の返事では 1 種類 8 行までで、残りは `… and N more`（`capped`。数えるときは `countKind`）。
+- 文字の箱は概算なので 2px 縮めて比べる。近い図形だけを見る升目（200px）は前と同じ。線どうし・文字どうしは左端で並べて、重なりうる相手だけを比べる。
+
 ## 6. セキュリティ
 
 | 対策 | 内容 |
@@ -705,12 +725,14 @@ sequenceDiagram
 | 題材 | `eval/cases/<題材>/case.json` | 日本語の依頼文、期待する箱・線・文字・形・枠（言い回しの候補つき）、修正の題材は「直す相手」と「変えてはいけないもの」 |
 | お手本 | `golden.ops.json`（修正の題材の始めの図は `start.ops.json` か、別の題材のお手本） | 人が書いた「こう描くのがよい」操作列 |
 | お手本の数値 | `expected.json` | お手本を流して数えた値。`npm run eval:expected`（見る）、`-- --write`（書き直す） |
-| 数える | `eval/lib/metrics.ts`（図）・`eval/lib/transcript.ts`（LLM の手数） | 依頼の充足、最後の図全体の注意（`core/ops.ts` の `sceneWarnings`）、線の交差、浮いた線、要素数、修正で ID が保たれたか。`apply_ops` の回数と断られた回数、操作の種類、`render` の回数、往復、時間、費用 |
+| 数える | `eval/lib/metrics.ts`（図）・`eval/lib/transcript.ts`（LLM の手数） | 依頼の充足、最後の図全体の注意と手がかり（`core/warnings.ts` の `sceneNotes`、種類ごと）、線の交差、浮いた線、ピンどうしの線、要素数、修正で ID が保たれたか。`apply_ops` の回数と断られた回数、操作の種類、`render` の回数、往復、時間、費用 |
 | 実行 | `eval/run.ts` | 題材ごとに使い捨ての作業フォルダと設定フォルダを作り、Claude Code を画面なしで起動する（MCP は konai-draw だけ、道具は 5 つだけ、モデル固定、1 回ごとの費用と時間の上限）。`--golden` は LLM なしでお手本を流す（絵を作るため） |
 | 採点 | `eval/score.ts` | 図を数え、konai-draw で絵にし、`eval/results/<名前>.json` に書く。手で作った図のフォルダも同じに数えられる |
 | 報告 | `eval/report.ts` | `eval/results/<名前>.md`（3 つの数字と題材ごとの表、`--base` で前回との比較）と、絵を並べた `.superpowers/eval-runs/<名前>/summary.html` |
 
-- 合格＝図があり、依頼した箱・線・文字がそろい、最後の図の注意が 0（修正は、今ある箱の ID が保たれ、直す相手が合い、ほかが変わっていないこと）。形・枠は表に出すが、合格の条件には入れていない。
+- 合格＝図があり、依頼した箱・線・文字がそろい、最後の図の注意（warnings）が 0（修正は、今ある箱の ID が保たれ、直す相手が合い、ほかが変わっていないこと）。形・枠・手がかり（hints）は表に出すが、合格の条件には入れていない。
+- 配線図の題材（`wiring`・`wiring-bus`）は、ピンどうしの線（`expect.pinLinks`：端が、その名前の接続点・部品の中や辺の上のその名前の箱・端のいちばん近い文字、のどれかに付いていること。共通の線を通ってもよい）がそろい、浮いた線が無いこと（`tied`）も条件（`minRails` で「ほかの線がつながれている線の数」を条件にもできるが、今の題材では使っていない：共通の線を細い箱で描いた図も、ピンどうしがつながっていれば依頼どおりなので）。ほかの線につながれている線（共通の線・生存線）は継ぎ目として通れ、浮いた線に数えない。
+- 2026-12-19 に注意の種類と配線図の条件を足したので、数値には「前の基準での合格」（`passBefore`：注意は初めの 3 種類だけ、ピンと浮いた線は見ない）も持ち、報告に並べる。前の回と比べるのはこの数。
 - 数値（`eval/results/`）は Git に入れ、絵・図・LLM の記録（`.superpowers/eval-runs/`）は入れない。
 - 比べるのは同じモデルの回どうし。繰り返しの幅に収まる変化には印を付けない。
 

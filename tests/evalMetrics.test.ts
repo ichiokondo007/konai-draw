@@ -35,7 +35,8 @@ test('a drawing that has everything asked for: all found, no warnings, it passes
   // A line from anywhere to a box (a way back in a flowchart), and pictures asked for that are not there.
   const more = measureDrawing(scene([WEB]), { expect: { boxes: EXPECT.boxes, links: [['*', 'db'], ['*', 'user']], minImages: 2 } });
   assert.deepEqual([more.links, more.images, more.pass], [{ found: 1, total: 2, missing: ['*>user'] }, { found: 0, total: 2, missing: ['2 more'] }, false]);
-  assert.deepEqual(m.warnings, { overlap: 0, label: 0, lineAcross: 0, total: 0 });
+  assert.deepEqual(m.warnings, { overlap: 0, label: 0, lineAcross: 0, looseEnd: 0, pins: 0, text: 0, total: 0 });
+  assert.ok(m.passBefore);
   assert.deepEqual([m.crossings, m.looseLines, m.keyShare], [0, 0, 1]);
   assert.deepEqual(m.elements, { total: 11, byType: { person: 1, rectangle: 4, cylinder: 1, arrow: 5 } });
   assert.ok(m.size && m.size.width > m.size.height && m.size.height > 100);
@@ -117,7 +118,7 @@ test('warnings are counted over the whole finished drawing, by kind', () => {
   // A later change elsewhere: apply_ops would say nothing of the old faults; the count still has them.
   const later = scene([{ op: 'create', element: { type: 'text', x: 0, y: 900, text: 'later' } }], els);
   assert.equal(sceneWarnings(later, approxMeasure).length, 3);
-  assert.deepEqual(measureDrawing(later, { expect: { boxes: [] } }).warnings, { overlap: 1, label: 1, lineAcross: 1, total: 3 });
+  assert.deepEqual(measureDrawing(later, { expect: { boxes: [] } }).warnings, { overlap: 1, label: 1, lineAcross: 1, looseEnd: 0, pins: 0, text: 0, total: 3 });
   assert.ok(!measureDrawing(later, { expect: { boxes: [] } }).pass);
 });
 
@@ -208,4 +209,61 @@ test('a record is kept without its pictures', () => {
   assert.ok(kept.length < 400 && kept.includes('"data":"(5000 characters left out)"') && JSON.parse(kept).message.content[0].content[0].type === 'image');
   assert.equal(withoutPictures(RECORD[1]), RECORD[1]);
   assert.equal(withoutPictures('not json at all'), 'not json at all');
+});
+
+test('wires from pin to pin: by ports, by little boxes on a part, by the text at a wire\'s end, and over a rail', () => {
+  const expect = {
+    boxes: [{ name: 'mcu', text: ['MCU'] }, { name: 'sensor', text: ['Sensor'] }, { name: 'led', text: ['LED'] }],
+    pinLinks: [['mcu', 'GPIO4', 'sensor', 'DATA'], ['mcu', 'GND', 'sensor', 'GND'], ['mcu', 'GND', 'led', '-|K']] as [string, string, string, string][],
+    tied: true,
+  };
+  const parts = [
+    { op: 'create', ref: 'mcu', element: { type: 'rectangle', key: 'mcu', x: 0, y: 0, width: 160, height: 240, labels: { top: 'MCU' }, ports: { right: ['GPIO4', 'GND'] } } },
+    { op: 'create', ref: 'sensor', element: { type: 'rectangle', key: 'sensor', x: 400, y: 0, width: 160, height: 120, labels: { top: 'Sensor' }, ports: { left: ['DATA', 'GND'] } } },
+    { op: 'create', ref: 'led', element: { type: 'rectangle', key: 'led', x: 400, y: 300, width: 100, height: 80, labels: { top: 'LED' }, ports: { left: ['+', '-'] } } },
+  ];
+  // By ports, the grounds joined on a rail.
+  const byPorts = scene([...parts,
+    { op: 'connect', from: 'mcu.GPIO4', to: 'sensor.DATA', kind: 'line' },
+    { op: 'create', ref: 'gnd', element: { type: 'line', points: [[200, 450], [700, 450]] } },
+    { op: 'connect', from: 'mcu.GND', to: 'gnd', kind: 'line', route: 'elbow' },
+    { op: 'connect', from: 'sensor.GND', to: 'gnd', kind: 'line', toAt: 0.9 },
+    { op: 'connect', from: 'led.-', to: 'gnd', kind: 'line', route: 'elbow' },
+  ]);
+  const m = measureDrawing(byPorts, { expect });
+  assert.deepEqual(m.pinLinks, { found: 3, total: 3, missing: [] });
+  // The rail has free ends and is no loose line; the wires on it do not cross each other.
+  assert.deepEqual([m.looseLines, m.pass], [0, true]);
+  // The wrong pin: named.
+  const wrong = measureDrawing(scene([...parts, { op: 'connect', from: 'mcu.GND', to: 'sensor.DATA', kind: 'line' }]), { expect });
+  assert.deepEqual(wrong.pinLinks.missing, ['mcu.GPIO4>sensor.DATA', 'mcu.GND>sensor.GND', 'mcu.GND>led.-']);
+  assert.ok(!wrong.pass && wrong.passBefore, 'the rule before did not look at pins');
+  // A wire that stops short of the parts is tied to nothing: no wire from pin to pin, and loose.
+  const loose = measureDrawing(scene([...parts, { op: 'create', element: { type: 'line', points: [[200, 80], [360, 40]] } }]), { expect });
+  assert.deepEqual([loose.pinLinks.found, loose.looseLines, loose.pass], [0, 1, false]);
+  // One made by coordinates from port to port is tied to those ports.
+  const drawn = measureDrawing(scene([...parts, { op: 'create', element: { type: 'line', points: [[160, 80], [400, 40]] } }]), { expect });
+  assert.deepEqual([drawn.pinLinks.missing, drawn.looseLines], [['mcu.GND>sensor.GND', 'mcu.GND>led.-'], 0]);
+  // Pins as texts beside sides and places (the way before ports): the text nearest each end names the pin.
+  const byTexts = scene([
+    { op: 'create', ref: 'mcu', element: { type: 'rectangle', x: 0, y: 0, width: 160, height: 240, labels: { top: 'MCU' } } },
+    { op: 'create', ref: 'sensor', element: { type: 'rectangle', x: 400, y: 0, width: 160, height: 120, labels: { top: 'Sensor' } } },
+    { op: 'create', element: { type: 'text', x: 100, y: 110, text: 'GPIO4', fontSize: 14 } },
+    { op: 'create', element: { type: 'text', x: 410, y: 50, text: 'DATA', fontSize: 14 } },
+    { op: 'connect', from: 'mcu', to: 'sensor', kind: 'line', fromSide: 'right', fromAt: 0.5, toSide: 'left', toAt: 0.5 },
+  ]);
+  assert.deepEqual(measureDrawing(byTexts, { expect }).pinLinks.missing, ['mcu.GND>sensor.GND', 'mcu.GND>led.-']);
+});
+
+test('hints are counted by kind and never fail a drawing; the rule before is kept beside the new one', () => {
+  const els = scene([
+    ...['a', 'b', 'c', 'd'].map((k, i) => ({ op: 'create', ref: k, element: { type: 'rectangle', x: (i % 2) * 400, y: Math.floor(i / 2) * 300, width: 120, height: 60, labels: { center: k.toUpperCase() } } })),
+    { op: 'connect', from: 'a', to: 'd' }, { op: 'connect', from: 'b', to: 'c' },
+  ]);
+  const m = measureDrawing(els, { expect: { boxes: [{ name: 'a', text: ['A'] }] } });
+  assert.deepEqual(m.hints, { cross: 1, contrast: 0, shape: 0, crowded: 0, looseOnLine: 0, total: 1 });
+  assert.deepEqual([m.crossings, m.warnings.total, m.pass, m.passBefore], [1, 0, true, true]);
+  // A text too small is a warning of the new kinds: it fails now, and would not have before.
+  const small = measureDrawing(scene([{ op: 'create', element: { type: 'text', x: 0, y: 700, text: 'fine print', fontSize: 8 } }], els), { expect: { boxes: [{ name: 'a', text: ['A'] }] } });
+  assert.deepEqual([small.warnings.text, small.pass, small.passBefore], [1, false, true]);
 });

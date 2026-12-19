@@ -273,7 +273,8 @@ test('unbindMissing: drops ends whose target is gone or cannot be bound', () => 
   assert.equal(out[0], a);
   assert.equal(out[2], keep);
   const ends = out.slice(3).map((el) => (el.type === 'arrow' ? [el.startBinding, el.endBinding] : []));
-  assert.deepEqual(ends, [[null, bind('a')], [null, null], [bind('a'), null]]);
+  // A text takes no end; another line does (a wire on a rail, see tests/bus.test.ts).
+  assert.deepEqual(ends, [[null, bind('a')], [null, bind('keep')], [bind('a'), null]]);
 });
 
 test('remapBindings: copies bind to the copied targets, other ends come loose', () => {
@@ -398,9 +399,13 @@ test('ends on the same side with no place given spread along it, in the order of
   const pinned = arrow('kp', [[50, 60], [330, 20]], { startBinding: { elementId: 'h', side: 'right', at: 0.9 } });
   const out = updateBoundArrows([hub, ...targets, ...lines, pinned]);
   const startY = (id: string) => { const el = out.find((e) => e.id === id); assert.ok(el); return absPoints(el)[0][1]; };
-  // t2 is highest, so k2 leaves at the top quarter; k0 (lowest target) at the bottom quarter.
-  assert.ok(near(startY('k2'), 30) && near(startY('k1'), 60) && near(startY('k0'), 90), [startY('k2'), startY('k1'), startY('k0')].join());
+  // t2 is highest, so k2 leaves first; k0 (lowest target) last. They share out the stretch above the end with a
+  // place of its own (0.9), so none comes to lie on it.
+  assert.ok(near(startY('k2'), 27) && near(startY('k1'), 54) && near(startY('k0'), 81), [startY('k2'), startY('k1'), startY('k0')].join());
   assert.ok(near(startY('kp'), 108));
+  // Without it, the quarters of the whole side.
+  const plain = updateBoundArrows([hub, ...targets, ...lines]);
+  assert.deepEqual(['k2', 'k1', 'k0'].map((id) => { const el = plain.find((e) => e.id === id); assert.ok(el); return Math.round(absPoints(el)[0][1]); }), [30, 60, 90]);
 });
 
 test('copies keep the side and place of their connections', () => {

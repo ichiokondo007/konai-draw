@@ -133,7 +133,11 @@ test('the two reference diagrams build through the tools with no warnings', asyn
     const counts: Record<string, Record<string, number>> = {};
     for (const name of SAMPLES) {
       const r = data(await tools.applyOps(`${name}.konai`, sampleOps(name)));
-      assert.deepEqual(r.warnings, [], name);
+      // The docker figure's one labelled line of three leaving a side has its label across its two neighbours:
+      // said since lines over texts are looked for (the figure is the owner's reference and is left as it is).
+      const said: string[] = Array.isArray(r.warnings) ? r.warnings.map(String) : [];
+      if (name === 'docker') assert.deepEqual(said.map((w) => w.replace(/^(line over text): \S+ (runs over "[^"]*").*$/, '$1 $2')), ['line over text runs over "Scaling (動的)"', 'line over text runs over "Scaling (動的)"']);
+      else assert.deepEqual(said, [], name);
       const read = parse(readFileSync(join(ws.work, `${name}.konai`), 'utf8'));
       assert.ok(read.ok);
       counts[name] = {};
@@ -146,7 +150,7 @@ test('the two reference diagrams build through the tools with no warnings', asyn
         assert.equal(Object.keys(read.files).length, 4);
       }
     }
-    assert.deepEqual(counts.wiring, { text: 13, rectangle: 6, arrow: 5, line: 5 });
+    assert.deepEqual(counts.wiring, { text: 14, rectangle: 6, arrow: 5, line: 5 });
     assert.ok(counts.docker.arrow === 17 && counts.docker.image === 9 && counts.docker.rectangle === 4 && counts.docker.ellipse === 15, JSON.stringify(counts.docker));
   } finally {
     ws.done();

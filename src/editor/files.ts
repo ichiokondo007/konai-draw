@@ -6,7 +6,7 @@ import { labelBoxes } from '../core/labels.ts';
 import { sceneBounds } from '../core/navigation.ts';
 import { TAG_MARGIN, placeTags, tagSize, tagTexts, taggedElements } from '../core/idTags.ts';
 import type { IdTag } from '../core/idTags.ts';
-import { drawElement, drawIdTags, measureIdTag } from '../render.ts';
+import { drawElement, drawIdTags, drawJoints, measureIdTag } from '../render.ts';
 import { context2d } from './editor.ts';
 import type { Editor, SceneData } from './editor.ts';
 import type { Box, DrawElement } from '../core/types.ts';
@@ -110,6 +110,7 @@ export function installFiles(editor: Editor): void {
     await editor.loadTextFonts(elements);
     await images.whenLoaded(elements.filter((el) => el.type === 'image').map((el) => el.fileId));
     for (const el of elements) drawElement(octx, orc, el, images, false, false, state.background);
+    drawJoints(octx, elements);
     if (ids) {
       // Over the finished picture, in its pixels: a tag at every element (of the region, when there is one).
       const tagged = taggedElements(elements, ids.region);

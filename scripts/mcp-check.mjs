@@ -109,6 +109,34 @@ async function run(label, cmd, args, { full = true } = {}) {
     check(`${label}: the flowchart given again, edited, changes only the differences`, !reread?.isError && after.length === 8 && ['user', 'api', 'db', 'data', 'user>api', 'api>db'].every((k, i) => afterOf(k)?.id === idsBefore[i]) && JSON.stringify(afterOf('api')).includes('Orders API') && afterOf('cache')?.type === 'cylinder', JSON.stringify(reread).slice(0, 300));
     const notFlow = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: 'sequenceDiagram\n  A->>B: hi' }] });
     check(`${label}: another kind of Mermaid diagram is refused`, notFlow?.isError === true && JSON.stringify(notFlow).includes('only flowchart / graph is read'), JSON.stringify(notFlow).slice(0, 300));
+    // A wiring sketch: parts with ports, wires from port to port, grounds on one shared rail.
+    const wired = await s.call('apply_ops', { file: 'wiring.konai', ops: [
+      { op: 'create', ref: 'mcu', element: { type: 'rectangle', key: 'mcu', x: 0, y: 0, labels: { top: 'MCU' }, ports: { right: ['GPIO4', 'GND'] } } },
+      { op: 'create', ref: 'sensor', element: { type: 'rectangle', key: 'sensor', x: 400, y: 0, labels: { top: 'Sensor' }, ports: { left: ['DATA', 'GND'] } } },
+      { op: 'connect', from: 'mcu.GPIO4', to: 'sensor.DATA', kind: 'line' },
+      { op: 'create', element: { type: 'line', key: 'gnd', points: [[150, 300], [600, 300]] } },
+      { op: 'connect', from: 'mcu', fromPort: 'GND', to: 'gnd', kind: 'line', route: 'elbow' },
+      { op: 'connect', from: 'sensor', fromPort: 'GND', to: 'gnd', kind: 'line', toAt: 0.9 },
+    ] });
+    const wiredData = wired && !wired.isError ? JSON.parse(wired.content[0].text) : null;
+    const wiredScene = await s.call('describe', { file: 'wiring.konai' });
+    const wires = wiredScene && !wiredScene.isError ? JSON.parse(wiredScene.content[0].text).elements : [];
+    const rail = wires.find((e) => e.key === 'gnd');
+    check(`${label}: ports and a shared rail: wires from port to port and onto the rail, with no warnings; describe shows them`, !!wiredData && wiredData.warnings.length === 0 && !wiredData.hints
+      && JSON.stringify(wires.find((e) => e.key === 'mcu')?.ports) === '{"right":["GPIO4","GND"]}' && wires.some((e) => e.fromPort === 'GPIO4' && e.toPort === 'DATA') && wires.filter((e) => e.to === rail?.id).length === 2 && wires.some((e) => e.toAt === 0.9), JSON.stringify(wired).slice(0, 400));
+    // Faults: warnings say what to mend, hints what may be better mended; describe says both for the whole drawing.
+    const faulty = await s.call('apply_ops', { file: 'faulty.konai', ops: [
+      ...['a', 'b', 'c', 'd'].map((k, i) => ({ op: 'create', ref: k, element: { type: 'rectangle', key: k, x: (i % 2) * 400, y: Math.floor(i / 2) * 300, width: 120, height: 60, labels: { center: k } } })),
+      { op: 'connect', from: 'a', to: 'd' }, { op: 'connect', from: 'b', to: 'c' },
+      { op: 'create', element: { type: 'line', key: 'drawn', points: [[60, 62], [60, 298]] } },
+      { op: 'create', element: { type: 'text', x: 200, y: 500, text: 'fine print', fontSize: 8 } },
+    ] });
+    const faultyData = faulty && !faulty.isError ? JSON.parse(faulty.content[0].text) : null;
+    const faultyScene = await s.call('describe', { file: 'faulty.konai' });
+    const whole = faultyScene && !faultyScene.isError ? JSON.parse(faultyScene.content[0].text) : null;
+    const drawnLine = whole?.elements.find((e) => e.key === 'drawn');
+    check(`${label}: warnings (a text too small, with what to do) and hints (lines that cross) come apart, from apply_ops and from describe; a line made by its points is tied where its ends lie`, !!faultyData && faultyData.warnings.length === 1 && faultyData.warnings[0].startsWith('text too small:') && faultyData.warnings[0].includes('fontSize')
+      && faultyData.hints?.length === 1 && faultyData.hints[0].startsWith('lines cross:') && whole?.warnings?.length === 1 && whole?.hints?.length === 1 && !!drawnLine?.from && !!drawnLine?.to && drawnLine.fromSide === 'bottom', JSON.stringify([faultyData, whole?.warnings, whole?.hints, drawnLine]).slice(0, 500));
     const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
     check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
     const rendered = await s.call('render', { file: 'check.konai' }, 60000);

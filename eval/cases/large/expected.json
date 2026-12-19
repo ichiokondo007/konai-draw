@@ -30,13 +30,30 @@
   "total": 0,
   "missing": []
  },
+ "pinLinks": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
  "warnings": {
   "overlap": 0,
   "label": 0,
   "lineAcross": 9,
+  "looseEnd": 0,
+  "pins": 0,
+  "text": 0,
   "total": 9
  },
+ "hints": {
+  "cross": 4,
+  "contrast": 0,
+  "shape": 0,
+  "crowded": 0,
+  "looseOnLine": 0,
+  "total": 4
+ },
  "crossings": 4,
+ "rails": 0,
  "looseLines": 0,
  "elements": {
   "total": 59,
@@ -51,5 +68,6 @@
  },
  "keyShare": 1,
  "edit": null,
- "pass": false
+ "pass": false,
+ "passBefore": false
 }

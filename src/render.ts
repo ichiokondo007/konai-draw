@@ -20,7 +20,9 @@ import { ACCENT, cache, roundedRectPath } from './render/shared.ts';
 import { drawCellRange, drawTable, drawTableTabs } from './render/table.ts';
 import type { CellRange } from './core/table.ts';
 import { drawBlur, drawBlurOutlines, forgetBlurScratch } from './render/blur.ts';
-import { drawLineLabel, drawNote, drawShapeLabels, drawText, fontFor } from './render/text.ts';
+import { drawLineLabel, drawNote, drawPorts, drawShapeLabels, drawText, fontFor } from './render/text.ts';
+import { isBindable, jointDots } from './core/bindings.ts';
+import { canHoldPorts } from './core/ports.ts';
 import { drawBindTarget, drawGroupFrame, drawSelection } from './render/overlay.ts';
 import type { EndHandle, SelectionFrame } from './render/overlay.ts';
 
@@ -40,6 +42,8 @@ export interface SceneOptions {
   waypoints?: readonly { point: Point; virtual: boolean }[] | null;
   /** The shape a line end being drawn or dragged would connect to: outlined. */
   bindTarget?: DrawElement | null;
+  /** The connection point of `bindTarget` the end would be tied to (shown filled; its other ports as rings). */
+  bindPort?: string | null;
   /** The rubber band, in scene coordinates. */
   selectionBox?: Box | null;
   /** The box round the entered group: a light dashed frame, so it is plain the group is open. */
@@ -411,9 +415,28 @@ export function drawElement(
   if (!plain && canHoldFills(el) && !(el.type === 'image' && images?.get(el.fileId) === 'loading')) drawFills(ctx, el);
   // A shape's texts, turned with it; never in the fill tool's picture (they are no edges).
   if (!plain && canHoldLabels(el)) drawShapeLabels(ctx, el);
+  // Its connection points: a dot and a name each, turned with it.
+  if (!plain && canHoldPorts(el) && isBindable(el) && el.ports?.length) drawPorts(ctx, el);
   ctx.restore();
   // A line's label stays level, at the line's middle as drawn (its angle is in where that is).
   if (!plain && (el.type === 'line' || el.type === 'arrow') && el.label) drawLineLabel(ctx, el, background);
+}
+
+/**
+ * The joints of lines tied to lines (a wire on a rail), each a dot in its line's colour: drawn over the
+ * elements, in the transform they were drawn in.
+ */
+export function drawJoints(ctx: CanvasRenderingContext2D, elements: readonly DrawElement[], skipId: string | null = null) {
+  for (const dot of jointDots(elements)) {
+    if (dot.line.id === skipId || dot.line.strokeColor === 'transparent') continue;
+    ctx.save();
+    ctx.globalAlpha = Math.max(0, Math.min(1, dot.line.opacity / 100));
+    ctx.fillStyle = dot.line.strokeColor;
+    ctx.beginPath();
+    ctx.arc(dot.point[0], dot.point[1], dot.radius, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
 }
 
 /**
@@ -435,10 +458,11 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   for (const el of elements) {
     if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images, el.id === opts.bareId, opts.plain ?? false, opts.background ?? '#ffffff');
   }
+  if (!opts.plain) drawJoints(ctx, elements, opts.skipId ?? null);
 
   const selectedIds = new Set((opts.selected ?? []).map((el) => el.id));
   drawBlurOutlines(ctx, view, elements, opts.blurOutlines ?? false, selectedIds, dpr);
-  if (opts.bindTarget) drawBindTarget(ctx, view, opts.bindTarget, dpr);
+  if (opts.bindTarget) drawBindTarget(ctx, view, opts.bindTarget, dpr, opts.bindPort ?? null);
   if (opts.groupFrame) drawGroupFrame(ctx, view, opts.groupFrame, dpr);
   // The tabs under the selection frame, so its rotation handle shows over them.
   if (opts.tableTabs) drawTableTabs(ctx, opts.tableTabs.table, opts.tableTabs.chosen, view, dpr);

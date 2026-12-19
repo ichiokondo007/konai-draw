@@ -6,6 +6,7 @@ import type { MeasureFn } from './elements.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { boxShapeOf, shapeTextBox } from './shapes.ts';
 import { wrapText } from './wrap.ts';
+import { PORT_NAME_GAP, PORT_NAME_SIZE, canHoldPorts, portName } from './ports.ts';
 import type { BlockArrowElement, Box, DrawElement, FreeshapeElement, ImageElement, LabelPos, LinearElement, Point, ShapeElement } from './types.ts';
 
 export const LABEL_POSITIONS: readonly LabelPos[] = ['center', 'top', 'bottom', 'left', 'right', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'];
@@ -213,8 +214,8 @@ export function labelBoxes(el: DrawElement, measure: MeasureFn): Box[] {
   for (const pos of LABEL_POSITIONS) {
     const text = el.labels[pos];
     if (!text) continue;
-    const shape = boxShapeOf(el);
-    const b = layoutBox(shapeLabelLayout(shape && pos === 'center' ? shapeTextBox(shape, box) : box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure));
+    // The middle text goes where the shape has room for it (its own form, its ports' names).
+    const b = layoutBox(shapeLabelLayout(pos === 'center' && el.type !== 'freeshape' ? labelArea(el, pos, measure) : box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure));
     if (!angle) { out.push(b); continue; }
     const corners: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]].map((p): Point => rotatePoint([p[0], p[1]], c, angle));
     const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
@@ -224,12 +225,24 @@ export function labelBoxes(el: DrawElement, measure: MeasureFn): Box[] {
 }
 
 /**
- * The box a label of `el` at `pos` is laid out in: its own box, but for the middle text of a rectangle drawn as
- * another shape, which goes where that shape has room for it (see shapeTextBox).
+ * The box a label of `el` at `pos` is laid out in: its own box, but for the middle text — of a rectangle drawn as
+ * another shape, which goes where that shape has room for it (see shapeTextBox); and of a shape with connection
+ * points, which keeps clear of the names written inside its left and right sides (when `measure` is given).
  */
-export function labelArea(el: DrawElement, pos: LabelPos): Box {
+export function labelArea(el: DrawElement, pos: LabelPos, measure?: MeasureFn): Box {
   const shape = boxShapeOf(el);
-  return shape && pos === 'center' ? shapeTextBox(shape, bounds(el)) : bounds(el);
+  const box = shape && pos === 'center' ? shapeTextBox(shape, bounds(el)) : bounds(el);
+  if (pos !== 'center' || !measure || !canHoldPorts(el) || !el.ports?.length) return box;
+  const font = el.labelFont ?? DEFAULT_FONT;
+  const room = (side: 'left' | 'right'): number => {
+    const names = (el.ports ?? []).filter((p) => p.side === side).map(portName).filter((n) => n !== '');
+    return names.length ? Math.max(...names.map((n) => measure(n, PORT_NAME_SIZE, font))) + PORT_NAME_GAP : 0;
+  };
+  const left = room('left'), right = room('right');
+  // Never squeezed to nothing: a shape too narrow for both keeps a third of its width for its text.
+  const width = Math.max(box.width / 3, box.width - left - right);
+  const x = Math.min(Math.max(box.x + left, box.x), box.x + box.width - width);
+  return { ...box, x, width };
 }
 
 /**

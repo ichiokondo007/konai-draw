@@ -103,7 +103,25 @@ export interface LabelHolder {
   labelFont?: string;
 }
 
-export interface ShapeElement extends ElementBase, FillHolder, LabelHolder {
+/**
+ * A connection point on a side of a shape (a part's pin): lines are tied to it by its `id` (see ports.ts). It
+ * sits `at` along its side (0..1, left to right or top to bottom in the shape's own frame); without `at`, the
+ * ports of one side that have none share it out evenly, in their order.
+ */
+export interface Port {
+  /** Its name among the shape's ports: 1 to 64 characters, one of each. */
+  id: string;
+  /** The text drawn beside it; the id when left out, nothing when "". */
+  name?: string;
+  side: Side;
+  at?: number;
+}
+/** The fields of an element that can have connection points (rectangles and their shapes, diamonds, ellipses, pictures). */
+export interface PortHolder {
+  /** Left out when none. */
+  ports?: Port[];
+}
+export interface ShapeElement extends ElementBase, FillHolder, LabelHolder, PortHolder {
   type: ShapeType;
   /**
    * A rectangle only: the shape it is drawn as (a cylinder, a cloud…; see shapes.ts). Left out for a plain
@@ -127,7 +145,6 @@ export interface BlockArrowElement extends ElementBase, FillHolder, LabelHolder 
   double: boolean;
 }
 
-/** A line or arrow end connected to a shape (see bindings.ts). */
 /** A line's route: straight through its points, an elbow (level and upright sections) or a curve. */
 export type LineRoute = 'straight' | 'elbow' | 'curve';
 /** A line's turns: sharp, rounded, or smooth (a curve pulled toward each turn). */
@@ -139,12 +156,16 @@ export type Side = 'top' | 'right' | 'bottom' | 'left';
 /**
  * Which shape an end of a line is connected to. With a `side`, the end sits on that side, at `at` along it
  * (0..1, left to right or top to bottom; when left out, ends on the same side share it out evenly); without
- * one, the end goes where the line meets the outline.
+ * one, the end goes where the line meets the outline. With a `port`, the end sits on that connection point of
+ * the shape (and has no side or place of its own).
+ * An end may also be tied to another line or arrow (a shared rail): then there is no side, and `at` is the share
+ * of the way along that line (0..1, from its start); left out, the end goes to the nearest point of it.
  */
 export interface Binding {
   elementId: string;
   side?: Side;
   at?: number;
+  port?: string;
 }
 
 export interface LinearElement extends ElementBase {
@@ -232,7 +253,7 @@ export interface TextElement extends ElementBase {
   fontFamily: string;
 }
 
-export interface ImageElement extends ElementBase, FillHolder, LabelHolder {
+export interface ImageElement extends ElementBase, FillHolder, LabelHolder, PortHolder {
   type: 'image';
   /** Key into the file store. */
   fileId: string;

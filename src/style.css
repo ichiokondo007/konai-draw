@@ -498,6 +498,22 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 }
 #angle-label[hidden] { display: none; }
 
+/* The box a connection point's name is typed in (src/editor/ports.ts): over the canvas, at the port. */
+#port-name {
+  position: fixed;
+  z-index: 10;
+  width: 120px;
+  height: 28px;
+  padding: 2px 8px;
+  border: 2px solid var(--accent, #0f766e);
+  border-radius: 6px;
+  background: #fff;
+  color: #1e1e1e;
+  font-size: 13px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+#port-name[hidden] { display: none; }
+
 /* The asset library drawer: over the right edge of the canvas, which is not dimmed (src/editor/library.ts). */
 #library {
   position: fixed;

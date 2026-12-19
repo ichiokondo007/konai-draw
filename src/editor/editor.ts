@@ -36,7 +36,7 @@ import { expandToUnits, groupExists, unitMembers } from '../core/groups.ts';
 import { DEFAULT_LAYOUT_GAP } from '../core/layout.ts';
 import type { Direction } from '../core/layout.ts';
 import { createHistory } from '../core/history.ts';
-import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEnd, waypointHandles } from '../core/bindings.ts';
+import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEndTo, waypointHandles } from '../core/bindings.ts';
 import type { End } from '../core/bindings.ts';
 import type { History } from '../core/history.ts';
 import { toolCursor } from '../core/cursors.ts';
@@ -52,9 +52,10 @@ import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
 import type { IdTag } from '../core/idTags.ts';
+import type { MenuEntry } from '../contextMenu.ts';
 import type { ShapeName } from '../core/shapes.ts';
 import type {
-  AppState, BlockArrowElement, Box, DrawElement, TableCell, TableElement, EffectKind, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View, FlowDirection,
+  AppState, Binding, BlockArrowElement, Box, DrawElement, TableCell, TableElement, EffectKind, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View, FlowDirection,
 } from '../core/types.ts';
 
 /** Screen pixels a straight line's section must be for a faint dot (add a turn) on its middle. */
@@ -123,9 +124,13 @@ export type Action =
    * `straight`: Shift is held, so a highlight is one straight segment from its start to the pointer; `el` keeps
    * the whole trail, so letting go of Shift gives the drawn shape back.
    */
-  | { mode: 'draw'; startX: number; startY: number; el: DrawElement; start: string | null; candidate: string | null; straight?: boolean; anchor?: number | null }
+  | { mode: 'draw'; startX: number; startY: number; el: DrawElement; start: string | null; candidate: string | null; straight?: boolean; anchor?: number | null;
+      /** How the two ends are tied when it is more than "to that shape": on a port, or on a line at a place (`start` and `candidate` name the same elements). */
+      startTie?: Binding | null; tie?: Binding | null }
   /** Dragging one end of the lone selected line or arrow; `candidate` is the shape it binds to if let go now. */
-  | { mode: 'endpoint'; id: string; end: End; startX: number; startY: number; originals: DrawElement[]; candidate: string | null; moved: boolean }
+  | { mode: 'endpoint'; id: string; end: End; startX: number; startY: number; originals: DrawElement[]; candidate: string | null; moved: boolean;
+      /** How the end would be tied to `candidate`: on a port, at a place on its outline, at a place on a line. */
+      tie?: Binding | null }
   /** `cellClick`: a press on a cell of the table that was already alone selected; let go unmoved, that cell is chosen. */
   | { mode: 'move'; startX: number; startY: number; originals: DrawElement[]; moved: boolean; cellClick?: { id: string; cell: CellRef } }
   /** Dragging over the cells of the lone selected table: the chosen cells run from where it began to the pointer. */
@@ -391,6 +396,8 @@ export interface Editor {
   tableCommand(command: TableCommand, table: TableElement, range: CellRange): void;
   /** tableData.ts: the データから作成 window, for a new table (null) or to edit table `id`. */
   openTableData(id: string | null): void;
+  /** ports.ts: the right-click menu's items for the connection points of the lone selected shape `hit`, right-clicked at scene point `at`. */
+  portItems(hit: DrawElement | null, at: Point): MenuEntry[];
   /** mermaidImport.ts: the Mermaid を取り込む window. */
   openMermaidImport(): void;
   /** navigator.ts: show the whole drawing (with `onlyIfOutside`, only when some of it is out of sight); false when the view stayed. */
@@ -414,8 +421,12 @@ export function labelTarget(el: DrawElement, slot: LabelSlot): EditTarget {
   return { id: el.id, label: slot, x: el.x, y: el.y, fontSize: size, fontFamily: font, style: el };
 }
 
-export function drawnElement({ el, start, candidate, straight }: Extract<Action, { mode: 'draw' }>): DrawElement {
-  if (isLinear(el)) return bindEnd(bindEnd(el, 'start', start), 'end', candidate);
+export function drawnElement({ el, start, candidate, straight, startTie, tie }: Extract<Action, { mode: 'draw' }>): DrawElement {
+  if (isLinear(el)) {
+    const first = start === null ? null : startTie?.elementId === start ? startTie : { elementId: start };
+    const last = candidate === null ? null : tie?.elementId === candidate ? tie : { elementId: candidate };
+    return bindEndTo(bindEndTo(el, 'start', first), 'end', last);
+  }
   if (el.type === 'highlight' && straight) return straightHighlight(el);
   return el;
 }
@@ -546,6 +557,7 @@ export function createEditor(): Editor {
       // A lone block arrow's yellow handles; a lone elbow's one, on the section its turn moves.
       shapeHandles: blockArrow ? Object.values(blockArrowHandlesAt(blockArrow, state.view.zoom)) : bendOf(line),
       bindTarget: candidate === null ? null : state.elements.find((el) => el.id === candidate) ?? null,
+      bindPort: (action?.mode === 'draw' || action?.mode === 'endpoint') && action.tie?.elementId === candidate ? action.tie?.port ?? null : null,
       selectionBox: action?.mode === 'box' ? action.box : null,
       groupFrame: enteredGroupBox(),
       // A text being typed is the text box's; a label being typed is drawn as it is typed, with its shape.
@@ -658,7 +670,7 @@ export function createEditor(): Editor {
     if (opts.expectedRevision !== undefined && opts.expectedRevision !== state.revision) {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
     }
-    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection });
+    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection, background: state.background });
     if (!r.ok) return { ...r, revision: state.revision };
     // A diagram's direction is kept with the drawing (saved in its file), for the next diagram that names none.
     if (r.direction) state.diagramDirection = r.direction;
@@ -816,6 +828,7 @@ export function createEditor(): Editor {
     placeTable: notInstalled('placeTable'),
     openTableGrid: notInstalled('openTableGrid'),
     openTableData: notInstalled('openTableData'),
+    portItems: notInstalled('portItems'),
     openMermaidImport: notInstalled('openMermaidImport'),
     fitToScene: notInstalled('fitToScene'),
     drawNavigator: () => {},

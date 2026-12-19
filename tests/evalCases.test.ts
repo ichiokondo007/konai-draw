@@ -7,8 +7,8 @@ import { caseOps, expectedOf, loadCases, replay, startOpsOf } from '../eval/lib/
 
 const cases = loadCases();
 
-test('the evaluation set: sixteen cases, each with a request, something to expect and a model answer', () => {
-  assert.equal(cases.length, 16);
+test('the evaluation set: seventeen cases, each with a request, something to expect and a model answer', () => {
+  assert.equal(cases.length, 17);
   assert.deepEqual(cases.map((c) => c.order), cases.map((_, i) => i + 1));
   assert.equal(new Set(cases.map((c) => c.id)).size, cases.length);
   for (const c of cases) {
@@ -41,5 +41,8 @@ test('the model answers pass their own cases, but for the two that show what the
   const failing = cases.filter((c) => !expectedOf(c.id)?.pass).map((c) => c.id);
   // from-mermaid: one line of the text's own flow runs over the frame; large: lines between four frames.
   assert.deepEqual(failing, ['from-mermaid', 'large']);
-  assert.deepEqual([expectedOf('from-mermaid')?.warnings, expectedOf('large')?.warnings], [{ overlap: 0, label: 0, lineAcross: 1, total: 1 }, { overlap: 0, label: 0, lineAcross: 9, total: 9 }]);
+  const none = { looseEnd: 0, pins: 0, text: 0 };
+  assert.deepEqual([expectedOf('from-mermaid')?.warnings, expectedOf('large')?.warnings], [{ overlap: 0, label: 0, lineAcross: 1, ...none, total: 1 }, { overlap: 0, label: 0, lineAcross: 9, ...none, total: 9 }]);
+  // The model answers have no warning of the kinds added on 2026-12-19: each passes or fails as it did by the rule before.
+  for (const c of cases) assert.equal(expectedOf(c.id)?.pass, expectedOf(c.id)?.passBefore, c.id);
 });

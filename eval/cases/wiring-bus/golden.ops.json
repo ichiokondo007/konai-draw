@@ -1,0 +1,266 @@
+[
+ {
+  "op": "create",
+  "ref": "mcu",
+  "element": {
+   "type": "rectangle",
+   "key": "mcu",
+   "x": 0,
+   "y": 180,
+   "width": 180,
+   "height": 300,
+   "labels": {
+    "center": "マイコン"
+   },
+   "ports": {
+    "top": [
+     "3V3"
+    ],
+    "right": [
+     "A0",
+     "A1",
+     "A2"
+    ],
+    "bottom": [
+     "GND"
+    ]
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "temp",
+  "element": {
+   "type": "rectangle",
+   "key": "temp",
+   "x": 420,
+   "y": 120,
+   "width": 160,
+   "height": 120,
+   "labels": {
+    "center": "温度センサー"
+   },
+   "labelSize": 16,
+   "ports": {
+    "left": [
+     "OUT"
+    ],
+    "right": [
+     "VCC",
+     "GND"
+    ]
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "humid",
+  "element": {
+   "type": "rectangle",
+   "key": "humid",
+   "x": 420,
+   "y": 300,
+   "width": 160,
+   "height": 120,
+   "labels": {
+    "center": "湿度センサー"
+   },
+   "labelSize": 16,
+   "ports": {
+    "left": [
+     "OUT"
+    ],
+    "right": [
+     "VCC",
+     "GND"
+    ]
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "light",
+  "element": {
+   "type": "rectangle",
+   "key": "light",
+   "x": 420,
+   "y": 480,
+   "width": 160,
+   "height": 120,
+   "labels": {
+    "center": "明るさセンサー"
+   },
+   "labelSize": 16,
+   "ports": {
+    "left": [
+     "OUT"
+    ],
+    "right": [
+     "VCC",
+     "GND"
+    ]
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "vcc",
+  "element": {
+   "type": "line",
+   "key": "vcc",
+   "points": [
+    [
+     40,
+     0
+    ],
+    [
+     700,
+     0
+    ],
+    [
+     700,
+     640
+    ]
+   ],
+   "label": "3V3",
+   "style": {
+    "strokeColor": "red",
+    "strokeWidth": 3
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "gnd",
+  "element": {
+   "type": "line",
+   "key": "gnd",
+   "points": [
+    [
+     40,
+     800
+    ],
+    [
+     780,
+     800
+    ],
+    [
+     780,
+     100
+    ]
+   ],
+   "label": "GND",
+   "style": {
+    "strokeColor": "gray",
+    "strokeWidth": 3
+   }
+  }
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "fromPort": "3V3",
+  "to": "vcc",
+  "kind": "line",
+  "style": {
+   "strokeColor": "red"
+  }
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "fromPort": "GND",
+  "to": "gnd",
+  "kind": "line",
+  "style": {
+   "strokeColor": "gray"
+  }
+ },
+ {
+  "op": "connect",
+  "from": "temp",
+  "fromPort": "OUT",
+  "to": "mcu",
+  "toPort": "A0",
+  "kind": "line",
+  "route": "elbow"
+ },
+ {
+  "op": "connect",
+  "from": "temp",
+  "fromPort": "VCC",
+  "to": "vcc",
+  "kind": "line",
+  "style": {
+   "strokeColor": "red"
+  }
+ },
+ {
+  "op": "connect",
+  "from": "temp",
+  "fromPort": "GND",
+  "to": "gnd",
+  "kind": "line",
+  "style": {
+   "strokeColor": "gray"
+  }
+ },
+ {
+  "op": "connect",
+  "from": "humid",
+  "fromPort": "OUT",
+  "to": "mcu",
+  "toPort": "A1",
+  "kind": "line",
+  "route": "elbow"
+ },
+ {
+  "op": "connect",
+  "from": "humid",
+  "fromPort": "VCC",
+  "to": "vcc",
+  "kind": "line",
+  "style": {
+   "strokeColor": "red"
+  }
+ },
+ {
+  "op": "connect",
+  "from": "humid",
+  "fromPort": "GND",
+  "to": "gnd",
+  "kind": "line",
+  "style": {
+   "strokeColor": "gray"
+  }
+ },
+ {
+  "op": "connect",
+  "from": "light",
+  "fromPort": "OUT",
+  "to": "mcu",
+  "toPort": "A2",
+  "kind": "line",
+  "route": "elbow"
+ },
+ {
+  "op": "connect",
+  "from": "light",
+  "fromPort": "VCC",
+  "to": "vcc",
+  "kind": "line",
+  "style": {
+   "strokeColor": "red"
+  }
+ },
+ {
+  "op": "connect",
+  "from": "light",
+  "fromPort": "GND",
+  "to": "gnd",
+  "kind": "line",
+  "style": {
+   "strokeColor": "gray"
+  }
+ }
+]

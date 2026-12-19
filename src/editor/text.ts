@@ -192,7 +192,7 @@ export function installText(editor: Editor): void {
     const text = textArea.value || ' ';
     const layout = slot === 'line'
       ? (el.type === 'line' || el.type === 'arrow' ? lineLabelLayout({ ...el, label: text }, editor.measure) : null)
-      : canHoldLabels(el) ? shapeLabelLayout(labelArea(el, slot), slot, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, editor.measure) : null;
+      : canHoldLabels(el) ? shapeLabelLayout(labelArea(el, slot, editor.measure), slot, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, editor.measure) : null;
     if (!layout) return;
     const left = layout.align === 'left' ? layout.x : layout.align === 'right' ? layout.x - layout.width : layout.x - layout.width / 2;
     const r = canvas.getBoundingClientRect();

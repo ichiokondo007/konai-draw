@@ -57,11 +57,11 @@ export function wayOf(points: readonly Point[]): Way | null {
 export type RouteEnd = { point: Point; box: Box | null; side?: Side; port?: Point };
 
 /** How far a route runs straight out of a side before it may turn back past it. */
-const STUB = 20;
+export const STUB = 20;
 
 const isUpright = (side: Side): boolean => side === 'top' || side === 'bottom';
 /** The way out of a side, as a unit step. */
-const outward = (side: Side): Point => (side === 'top' ? [0, -1] : side === 'bottom' ? [0, 1] : side === 'left' ? [-1, 0] : [1, 0]);
+export const outward = (side: Side): Point => (side === 'top' ? [0, -1] : side === 'bottom' ? [0, 1] : side === 'left' ? [-1, 0] : [1, 0]);
 
 /**
  * The side an end with none faces the other end from, running the same way (upright or level) as the other's
@@ -158,6 +158,21 @@ function tidy(points: readonly Point[]): Point[] {
   return out;
 }
 
+/** Whether a route between two boxes runs level (see routePoints). */
+function runsLevel(a: Box, b: Box): boolean {
+  const ca = centre(a), cb = centre(b);
+  const dx = cb[0] - ca[0], dy = cb[1] - ca[1];
+  const gx = Math.abs(dx) - (a.width + b.width) / 2, gy = Math.abs(dy) - (a.height + b.height) / 2;
+  return gx > 0 || gy > 0 ? gx >= gy : Math.abs(dx) >= Math.abs(dy);
+}
+
+/** The sides a route between two boxes leaves the first by and enters the second by, when neither end names one. */
+export function facingSides(a: Box, b: Box): [Side, Side] {
+  const ca = centre(a), cb = centre(b);
+  if (runsLevel(a, b)) return cb[0] - ca[0] >= 0 ? ['right', 'left'] : ['left', 'right'];
+  return cb[1] - ca[1] >= 0 ? ['bottom', 'top'] : ['top', 'bottom'];
+}
+
 /**
  * The route between two ends. Level when the boxes stand further apart side to side than up and down (by the
  * gap between them; when they overlap both ways, by their centres), else upright. A bound end leaves from the
@@ -172,8 +187,7 @@ export function routePoints(route: 'elbow' | 'curve', start: RouteEnd, end: Rout
   const a = boxOf(start), b = boxOf(end);
   const ca = centre(a), cb = centre(b);
   const dx = cb[0] - ca[0], dy = cb[1] - ca[1];
-  const gx = Math.abs(dx) - (a.width + b.width) / 2, gy = Math.abs(dy) - (a.height + b.height) / 2;
-  const level = way ? way === 'level' : gx > 0 || gy > 0 ? gx >= gy : Math.abs(dx) >= Math.abs(dy);
+  const level = way ? way === 'level' : runsLevel(a, b);
   const sx = dx >= 0 ? 1 : -1, sy = dy >= 0 ? 1 : -1;
   // Where each end leaves: the facing side's middle, `gap` out; a free end, its point.
   const port = (end: RouteEnd, bx: Box, out: number): Point => {
