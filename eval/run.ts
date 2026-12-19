@@ -1,6 +1,7 @@
 // Layer 2 of the evaluation set: lets a model draw every case over MCP, one headless Claude Code session each,
 // and keeps what it did. Nothing is counted here (see score.ts).
-//   node eval/run.ts --name 2026-12-19-light [--model sonnet] [--runs 1] [--cases web3tier,er] [--budget 0.6] [--timeout 300] [--total 12]
+//   node eval/run.ts --name 2026-12-19-light [--model sonnet] [--runs 1] [--repeat wiring=3,wiring-bus=3] [--cases web3tier,er] [--budget 0.6] [--timeout 300] [--total 12]
+//   (--repeat: these cases are drawn that many times instead of --runs: the ones whose result varies most from run to run)
 //   node eval/run.ts --name golden --golden        (no model: the model answers, for their pictures)
 // Each session gets an empty working folder and settings folder of its own, only the konai-draw MCP server and
 // only its five tools. Build first (npm run build): the server run is out/mcp.cjs.
@@ -26,6 +27,9 @@ if (!/^[A-Za-z0-9._-]+$/.test(name)) throw new Error('give the run a name: --nam
 const golden = flag('golden');
 const model = option('model', 'sonnet'), runs = Number(option('runs', '1')), budget = Number(option('budget', '0.6')), timeout = Number(option('timeout', '300')), total = Number(option('total', '12'));
 const only = option('cases', '').split(',').filter(Boolean);
+/** Cases drawn another number of times than `runs` (name=times, …). */
+const repeats = new Map(option('repeat', '').split(',').filter(Boolean).map((pair): [string, number] => { const [id, times] = pair.split('='); return [id, Number(times)]; }));
+for (const [id, times] of repeats) if (!Number.isInteger(times) || times < 1) throw new Error(`--repeat ${id}=…: give a whole number of times`);
 const server = join(ROOT, 'out', 'mcp.cjs');
 if (!existsSync(server)) throw new Error('out/mcp.cjs is not there: npm run build first');
 
@@ -76,7 +80,7 @@ function drawingIn(work: string, id: string): string | null {
 let spent = 0;
 for (const kase of loadCases()) {
   if (only.length && !only.includes(kase.id)) continue;
-  for (let n = 1; n <= meta.runs; n++) {
+  for (let n = 1; n <= (golden ? 1 : repeats.get(kase.id) ?? meta.runs); n++) {
     const dir = join(runDir, kase.id, String(n));
     rmSync(dir, { recursive: true, force: true });
     mkdirSync(dir, { recursive: true });

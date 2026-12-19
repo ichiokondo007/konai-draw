@@ -300,7 +300,7 @@ test('render with ids: the command says so only when asked', async () => {
 test('render with ids: the table says what to write for each tag', sandbox(async (dir, userData) => {
   mkdirSync(dir);
   const tools = createTools({ cwd: dir, userDataDir: userData });
-  const made = data(await tools.applyOps('d.konai', [DIAGRAM, { op: 'create', ref: 't', element: { type: 'text', x: 2000, y: 0, text: 'far away' } }]));
+  const made = data(await tools.applyOps('d.konai', [DIAGRAM, { op: 'create', ref: 'far text', element: { type: 'text', x: 2000, y: 0, text: 'far away' } }]));
   const table = await tools.idTable('d.konai', null);
   assert.ok(typeof table === 'string');
   const rows = String(table).split('\n').map((r) => r.split('\t'));
@@ -308,7 +308,7 @@ test('render with ids: the table says what to write for each tag', sandbox(async
   assert.equal(rows.length, 1 + 10);
   const web = rows.find((r) => r[0] === 'web');
   assert.deepEqual(web, ['web', 'web', 'rectangle', 'Web', '']);
-  const textId = (made.refs as Record<string, string>).t;
+  const textId = (made.refs as Record<string, string>)['far text'];
   const far = rows.find((r) => r[1] === textId);
   assert.ok(far && far[0] === textId.slice(0, far[0].length) && far[0].length >= 4 && far[0].length < 16 && far[2] === 'text' && far[3] === 'far away');
   // A region lists only what is in it; a file that is not there, or not a drawing, says why.
@@ -316,4 +316,20 @@ test('render with ids: the table says what to write for each tag', sandbox(async
   assert.equal(part.length, 2);
   const none = await tools.idTable('../x.konai', null);
   assert.ok(typeof none !== 'string' && /outside/.test(none.error));
+}));
+
+test('apply_ops says how many warnings stand elsewhere in the drawing, beside those of what it changed', sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  const first = data(await tools.applyOps('w.konai', [
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 200, height: 100 } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 150, y: 50, width: 200, height: 100 } },
+  ]));
+  assert.deepEqual([(first.warnings as string[]).length, first.otherWarnings], [1, undefined]);
+  // A change elsewhere: nothing of its own to say, one warning left in the drawing.
+  const next = data(await tools.applyOps('w.konai', [{ op: 'create', element: { type: 'text', x: 0, y: 600, text: 'later' } }]));
+  assert.deepEqual([next.warnings, next.otherWarnings], [[], 1]);
+  // Mended: the count is gone.
+  const mended = data(await tools.applyOps('w.konai', [{ op: 'move', ids: ['b'], dx: 300, dy: 0 }]));
+  assert.deepEqual([mended.warnings, mended.otherWarnings], [[], undefined]);
 }));

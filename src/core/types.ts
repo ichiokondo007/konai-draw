@@ -157,7 +157,7 @@ export type Side = 'top' | 'right' | 'bottom' | 'left';
  * Which shape an end of a line is connected to. With a `side`, the end sits on that side, at `at` along it
  * (0..1, left to right or top to bottom; when left out, ends on the same side share it out evenly); without
  * one, the end goes where the line meets the outline. With a `port`, the end sits on that connection point of
- * the shape (and has no side or place of its own).
+ * the shape (and has no side or place of its own). With an `anchor`, on that very point of the shape.
  * An end may also be tied to another line or arrow (a shared rail): then there is no side, and `at` is the share
  * of the way along that line (0..1, from its start); left out, the end goes to the nearest point of it.
  */
@@ -166,6 +166,11 @@ export interface Binding {
   side?: Side;
   at?: number;
   port?: string;
+  /**
+   * The end fixed on one point of its shape: shares of the shape's width and height (0..1 each, in its own
+   * unturned frame), on its outline or inside it. Then there is no side, place or port. Never on a line.
+   */
+  anchor?: Point;
 }
 
 export interface LinearElement extends ElementBase {

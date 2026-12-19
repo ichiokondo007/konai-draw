@@ -151,3 +151,34 @@ test('at most eight of a kind are said one by one; a count takes them all', () =
   assert.equal(of(r.warnings, 'text too small').length, MAX_OF_A_KIND + 1);
   assert.equal(of(sceneNotes(r.elements, measure).warnings, 'text too small').length, 12);
 });
+
+test('a thin bar wires are tied to is a rail: a wire across it is no warning, and crossing a rail is no hint', () => {
+  // Two rails as lines: the ground wires cross the 3V3 rail, which is said nowhere.
+  const lines = run([
+    box('a', 0, 0), box('b', 0, 200),
+    { op: 'create', element: { type: 'line', key: 'v33', points: [[300, -40], [300, 400]] } },
+    { op: 'create', element: { type: 'line', key: 'gnd', points: [[400, -40], [400, 400]] } },
+    { op: 'connect', from: 'a', to: 'v33', kind: 'line', fromSide: 'right', fromAt: 0.3 }, { op: 'connect', from: 'b', to: 'v33', kind: 'line', fromSide: 'right', fromAt: 0.3 },
+    { op: 'connect', from: 'a', to: 'gnd', kind: 'line', fromSide: 'right', fromAt: 0.7 }, { op: 'connect', from: 'b', to: 'gnd', kind: 'line', fromSide: 'right', fromAt: 0.7 },
+  ]);
+  assert.deepEqual([lines.warnings, lines.hints], [[], []]);
+  // The same with the rails drawn as thin filled boxes.
+  const bars = run([
+    box('a', 0, 0), box('b', 0, 200),
+    { op: 'create', element: { type: 'rectangle', key: 'v33', x: 292, y: -40, width: 16, height: 440, style: { backgroundColor: 'red', fillStyle: 'solid' } } },
+    { op: 'create', element: { type: 'rectangle', key: 'gnd', x: 392, y: -40, width: 16, height: 440, style: { backgroundColor: 'gray', fillStyle: 'solid' } } },
+    { op: 'connect', from: 'a', to: 'v33', kind: 'line', fromSide: 'right', fromAt: 0.3, toSide: 'left', toAt: 0.13 }, { op: 'connect', from: 'b', to: 'v33', kind: 'line', fromSide: 'right', fromAt: 0.3, toSide: 'left', toAt: 0.59 },
+    { op: 'connect', from: 'a', to: 'gnd', kind: 'line', fromSide: 'right', fromAt: 0.7, toSide: 'left', toAt: 0.19 }, { op: 'connect', from: 'b', to: 'gnd', kind: 'line', fromSide: 'right', fromAt: 0.7, toSide: 'left', toAt: 0.64 },
+  ]);
+  assert.deepEqual([bars.warnings, bars.hints], [[], []]);
+  // A thin box nothing is tied to, a box that is not thin, a bar with a text: a line across it is said as before.
+  const plain = run([
+    box('a', 0, 0), box('b', 600, 0),
+    { op: 'create', element: { type: 'rectangle', key: 'bar', x: 292, y: -40, width: 16, height: 440 } },
+    { op: 'connect', from: 'a', to: 'b' },
+  ]);
+  assert.equal(of(plain.warnings, 'line across a shape').length, 1);
+  // Two ordinary lines that cross are a hint as before.
+  const cross = run([box('a', 0, 0), box('b', 400, 300), box('c', 400, 0), box('d', 0, 300), { op: 'connect', from: 'a', to: 'b' }, { op: 'connect', from: 'c', to: 'd' }]);
+  assert.equal(of(cross.hints, 'lines cross').length, 1);
+});

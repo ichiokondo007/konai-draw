@@ -44,6 +44,8 @@ export interface SceneOptions {
   bindTarget?: DrawElement | null;
   /** The connection point of `bindTarget` the end would be tied to (shown filled; its other ports as rings). */
   bindPort?: string | null;
+  /** The anchor on `bindTarget` the end would be fixed on (Alt held): shares of its box, shown as a mark. */
+  bindAnchor?: Point | null;
   /** The rubber band, in scene coordinates. */
   selectionBox?: Box | null;
   /** The box round the entered group: a light dashed frame, so it is plain the group is open. */
@@ -462,7 +464,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
 
   const selectedIds = new Set((opts.selected ?? []).map((el) => el.id));
   drawBlurOutlines(ctx, view, elements, opts.blurOutlines ?? false, selectedIds, dpr);
-  if (opts.bindTarget) drawBindTarget(ctx, view, opts.bindTarget, dpr, opts.bindPort ?? null);
+  if (opts.bindTarget) drawBindTarget(ctx, view, opts.bindTarget, dpr, opts.bindPort ?? null, opts.bindAnchor ?? null);
   if (opts.groupFrame) drawGroupFrame(ctx, view, opts.groupFrame, dpr);
   // The tabs under the selection frame, so its rotation handle shows over them.
   if (opts.tableTabs) drawTableTabs(ctx, opts.tableTabs.table, opts.tableTabs.chosen, view, dpr);

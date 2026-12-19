@@ -39,7 +39,7 @@ export function framePath(ctx: CanvasRenderingContext2D, box: Box, angle: number
 const BIND_TARGET_PAD = 4;
 
 /** The highlight round the shape a line end would connect to, following its outline and its angle. */
-export function drawBindTarget(ctx: CanvasRenderingContext2D, view: View, el: DrawElement, dpr: number, port: string | null = null) {
+export function drawBindTarget(ctx: CanvasRenderingContext2D, view: View, el: DrawElement, dpr: number, port: string | null = null, anchor: Point | null = null) {
   const scale = view.zoom * dpr;
   if (isLinear(el)) {
     // A line an end would be tied to: a soft band along it.
@@ -105,6 +105,25 @@ export function drawBindTarget(ctx: CanvasRenderingContext2D, view: View, el: Dr
       ctx.fill();
       ctx.stroke();
     }
+  }
+  // The anchor the end would be fixed on: a diamond round that point of the shape (in its own frame, turned with
+  // it), wide enough to show round the end's own dot.
+  if (anchor) {
+    const ax = b.x + anchor[0] * b.width, ay = b.y + anchor[1] * b.height, r = 12 / view.zoom;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay - r);
+    ctx.lineTo(ax + r, ay);
+    ctx.lineTo(ax, ay + r);
+    ctx.lineTo(ax - r, ay);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 5 / view.zoom;
+    ctx.stroke();
+    ctx.strokeStyle = ACCENT;
+    ctx.lineWidth = 2.5 / view.zoom;
+    ctx.stroke();
   }
   ctx.restore();
 }

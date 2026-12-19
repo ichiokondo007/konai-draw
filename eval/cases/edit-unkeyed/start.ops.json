@@ -11,7 +11,7 @@
  },
  {
   "op": "create",
-  "ref": "a",
+  "ref": "box a",
   "element": {
    "type": "rectangle",
    "x": 0,
@@ -27,7 +27,7 @@
  },
  {
   "op": "create",
-  "ref": "b",
+  "ref": "box b",
   "element": {
    "type": "rectangle",
    "x": 280,
@@ -43,7 +43,7 @@
  },
  {
   "op": "create",
-  "ref": "q",
+  "ref": "box q",
   "element": {
    "type": "diamond",
    "x": 150,
@@ -55,7 +55,7 @@
  },
  {
   "op": "create",
-  "ref": "s",
+  "ref": "box s",
   "element": {
    "type": "cylinder",
    "x": 440,
@@ -67,18 +67,18 @@
  },
  {
   "op": "connect",
-  "from": "a",
-  "to": "q",
+  "from": "box a",
+  "to": "box q",
   "label": "push"
  },
  {
   "op": "connect",
-  "from": "b",
-  "to": "q"
+  "from": "box b",
+  "to": "box q"
  },
  {
   "op": "connect",
-  "from": "q",
-  "to": "s"
+  "from": "box q",
+  "to": "box s"
  }
 ]

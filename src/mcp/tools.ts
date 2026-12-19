@@ -5,7 +5,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { applyOps, describeScene, sceneNotes } from '../core/ops.ts';
-import { capped } from '../core/warnings.ts';
+import { capped, warningsLeft } from '../core/warnings.ts';
 import type { OpsContext } from '../core/ops.ts';
 import { DEFAULT_STYLE, bounds } from '../core/elements.ts';
 import { DEFAULT_FONT } from '../core/fonts.ts';
@@ -224,7 +224,10 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       }
       const h = history.get(full);
       history.set(full, { before: [...(h && h.wrote === d.text ? h.before : []), d.text].slice(-MAX_UNDO), wrote: text });
-      return { ok: true, data: { revision: revisionOf(text), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(r.hints.length ? { hints: r.hints } : {}) } };
+      // Warnings that stand elsewhere in the drawing (not of what this call made or changed): their number, so the
+      // agent does not take an empty list for a clean drawing. describe lists them.
+      const otherWarnings = warningsLeft(sceneNotes(r.elements, approxMeasure, d.appState.viewBackgroundColor).warnings, r.warnings);
+      return { ok: true, data: { revision: revisionOf(text), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(otherWarnings ? { otherWarnings } : {}), ...(r.hints.length ? { hints: r.hints } : {}) } };
     },
 
     async idTable(file, region) {

@@ -189,6 +189,8 @@ interface KonaiDebug {
   arrowHandlesOnScreen: () => { head: Point; shaft: Point } | null;
   /** The shape the line end being drawn or dragged would connect to, or null. */
   bindCandidate: () => string | null;
+  /** The gesture going on (a drag, a line being drawn), or null: for the smoke test. */
+  action: () => unknown;
   /** Change the selection the way the editor does. */
   select: (ids: Iterable<string>) => void;
   /** Drop the blur's scratch canvases, so the next blur makes new ones. */
@@ -241,6 +243,7 @@ function arrowHandlesOnScreen(): { head: Point; shaft: Point } | null {
 window.__konaiDebug = {
   state, history, images, sceneText: editor.sceneText, frameOnScreen, endsOnScreen, arrowHandlesOnScreen,
   bindCandidate: editor.bindCandidate,
+  action: () => editor.action,
   select: (ids) => { editor.select(ids); editor.updateUi(); editor.requestDraw(); },
   forgetBlurScratch,
   applyOps: (ops, opts) => editor.applyOps(ops, opts),

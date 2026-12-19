@@ -45,12 +45,12 @@
   "total": 0
  },
  "hints": {
-  "cross": 3,
+  "cross": 0,
   "contrast": 0,
   "shape": 0,
   "crowded": 0,
   "looseOnLine": 0,
-  "total": 3
+  "total": 0
  },
  "crossings": 3,
  "rails": 2,

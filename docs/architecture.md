@@ -677,8 +677,18 @@ sequenceDiagram
 - **自動の等分**（`sharedPlaces`・`spread`）：辺の上の決まっている場所（`at` つきの端、接続点につないだ端）で辺を区切り、`at` なしの端は等分で入る区間の中で等分し直す（決まっている場所が無ければ前と同じ）。同じ 2 つの図形を結び辺を名乗らない線が複数あるとき、直線（2 点）は中心どうしの線から 12px ずつずらして平行に（`exitPoint`：外形との交点を二分法で出す）、直交・曲線は出入りする辺（`route.ts` の `facingSides`）の等分に入る。1 つの辺から別々の箱へ出る直交の線（木の形）は、前と同じく最初の区間を共有する。
 - **線を線につなぐ**：つなぎ先が線・矢印のとき `{ elementId, at? }`（`side`・`port` は持たない）。`at` は相手の描かれた道筋（`lineOutline`）の長さに対する割合、無ければ「手前の点」からいちばん近い点（`onLine`）。直交・曲線は、相手の区間が水平・垂直ならその向きの辺として扱い、接続点から 20px 出た所の真下・真横に下ろす。`updateBoundArrows` は、線につないだ線を相手のあとに置き直す（再帰。輪は読むとき・操作のときに外す：`unbindMissing`・`wouldLoop`）。接合点の丸は `jointDots`（保存しない。矢じりのある端・相手の端点ちょうどには描かない）を `drawJoints` が要素のあとに描く。
 - **操作**（`core/ops.ts`）：`create` の `ports`（辺ごとの名前の並び、または 1 つずつ。大きさを省けば収まるように決める）、`connect`・`reconnect` の `fromPort`・`toPort` と `"部品.ピン"`、相手が線のときの `toAt`、`update` の `set.ports`（消えた接続点の線は辺 + 位置に直す：`core/portEdits.ts`）、`describe` の `ports`・`fromPort`・`toPort`。`layout` は接続点つきの端の辺を変えない。`connect` の `via`（通す点）。`create`・`update` の `points` で置いた線は、並びの最後に、端のある場所（接続点・外形の近く・線の上・小さい図形の内側）でつなぐ（`tiedWhereItLies`。画面で線を引いたときと同じ決まり）。新しい要素が呼び出し側の次のスタイルから受け取るのはスタイルの項目だけ（`nextStyle`）。
-- **画面**：線の端を動かしている間、相手の図形の接続点を丸で出し（`drawBindTarget`）、近くで離すとその接続点に、外形の近くならその場所（`placeOnOutline`：辺と割合。端のドラッグのときだけ）に、線の上ならその線（`lineTargetAt`・`shareOnLine`）につなぐ（`pointer.ts` の `tieAt`）。右クリックのメニューの接続点の項目と、名前を打つ小さな枠（`#port-name`）は `editor/ports.ts`。描画は `render/text.ts` の `drawPorts`（丸と名前。図形と一緒に回る）。
+- **画面**：線の端を動かしている間、相手の図形の接続点を丸で出し（`drawBindTarget`）、近くで離すとその接続点に、線の上ならその線（`lineTargetAt`・`shareOnLine`）につなぐ（`pointer.ts` の `tieAt`。場所を決めるのは Alt のアンカー：5.24.1）。右クリックのメニューの接続点の項目と、名前を打つ小さな枠（`#port-name`）は `editor/ports.ts`。描画は `render/text.ts` の `drawPorts`（丸と名前。図形と一緒に回る）。
 - **undo**：接続点は図形の項目、つなぎは線の項目なので、今の履歴のまま。接続点を足して名前を付けるのは 1 手。
+
+### 5.24.1 アンカー・残る名前・共通の線の扱い（2026-12-19 追加）
+
+設計：`docs/superpowers/specs/2026-12-19-bus-rails-and-refs-design.md`。
+
+- **アンカー**：`Binding.anchor`（図形の箱に対する比率 `[x, y]`、0〜1）。端はその点そのものに付く（`anchorPoint`。すき間なし、図形と一緒に回る）。辺の近く（8px 以内）のアンカーは、その辺の「決まっている場所」として自動の等分がよけ、直交・曲線はその辺から直角に出る（`anchorEdge`・`spotOf`）。内側のアンカーは点から相手へ向かう。線が相手のときは持てない（`at`）。
+- **画面**（`pointer.ts` の `tieAt`・`retie`）：何も押さなければ「接続点 → 線 → 図形全体」。Alt はアンカー（`anchorTargetAt`：箱が点を含むいちばん小さい図形。大きい図形の内側も）で、吸着より先。Ctrl／⌘ はどこにもつながない。描くときも端のドラッグも同じ決まり。Alt・Ctrl を押した・離したとき（`keydown`・`keyup`）と、ボタンを離したときに、その時のキーで決め直す。印は `drawBindTarget` のひし形。右クリックの「つなぐ位置を自動に戻す」は `editor/ports.ts`。
+- **残る名前**：`create`・`connect` で `key` を書かずに `ref` を付けると、その `ref` が `key` になる（`key` にできる名前で、まだ使われていないとき）。「無い要素」の断りは `ref` の決まりを言う。`connect` は知らない項目を断る。
+- **共通の線**（`core/warnings.ts` の `rails`）：線が 2 本以上つながっている線、または文字の無い細い箱（短い辺 24px 以下、長い辺がその 8 倍以上）。横切る線は `line across a shape` にも `lines cross` にも入らない（評価の `crossings` は数える）。
+- **`otherWarnings`**（`mcp/tools.ts`）：`apply_ops` の返事に、図全体の注意の数からその回に言った数を引いたもの（`warningsLeft`）を、あるときだけ足す。
 
 ### 5.25 注意（warnings）と手がかり（hints）
 

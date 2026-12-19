@@ -408,9 +408,10 @@ test("a group's members are what is written; an unnamed group's are read from wh
 
 test('things without a key, and keyed things not named, stay', () => {
   const made = service();
-  const noted = run(made.elements, [{ op: 'create', ref: 'n', element: { type: 'note', x: 900, y: 40, text: 'by hand' } }, { op: 'create', ref: 'free', element: { type: 'rectangle', x: 1200, y: 40 } }]);
+  const noted = run(made.elements, [{ op: 'create', ref: 'a note', element: { type: 'note', x: 900, y: 40, text: 'by hand' } }, { op: 'create', ref: 'free box', element: { type: 'rectangle', x: 1200, y: 40 } }]);
   const r = diagram(noted.elements, { nodes: [{ key: 'cache' }], edges: [{ from: 'lb', to: 'cache' }], layout: 'LR' });
-  for (const ref of ['n', 'free']) {
+  // (Refs with a space in them: no keys, so these two have none.)
+  for (const ref of ['a note', 'free box']) {
     const [was, now] = [noted.elements.find((el) => el.id === noted.refs[ref]), r.elements.find((el) => el.id === noted.refs[ref])];
     assert.equal(now, was, `${ref} did not move`);
   }

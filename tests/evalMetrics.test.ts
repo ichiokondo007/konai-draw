@@ -131,7 +131,8 @@ test('line crossings: two lines that cross count once; lines from one box do not
   ]);
   const m = measureDrawing(els, { expect: { boxes: [] } });
   assert.deepEqual([m.crossings, m.looseLines], [2, 2]);
-  assert.equal(m.keyShare, 0);
+  // The four boxes took their refs as keys.
+  assert.equal(m.keyShare, 0.4);
 });
 
 test('an empty or missing drawing is not complete, and nothing divides by zero', () => {

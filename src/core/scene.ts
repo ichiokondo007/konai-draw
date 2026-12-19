@@ -86,6 +86,13 @@ function cleanBinding(v: unknown): Binding | null {
   if (!isRecord(v) || typeof v.elementId !== 'string') return null;
   // On a connection point of its shape: nothing else says where (whether the port exists is checked with the shape).
   if (isPortId(v.port)) return { elementId: v.elementId, port: v.port };
+  // On one point of its shape: two shares of its box.
+  const share = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0 && n <= 1;
+  if (Array.isArray(v.anchor)) {
+    const a: readonly unknown[] = v.anchor;
+    if (a.length === 2 && share(a[0]) && share(a[1])) return { elementId: v.elementId, anchor: [a[0], a[1]] };
+    return { elementId: v.elementId };
+  }
   const at = typeof v.at === 'number' && Number.isFinite(v.at) && v.at >= 0 && v.at <= 1 ? v.at : undefined;
   const side = SIDES.find((s) => s === v.side);
   // No side: the end goes where its line meets the shape — or, tied to a line, to its place along it (`at`).

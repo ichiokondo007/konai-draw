@@ -570,7 +570,12 @@ function rowOrColumn(op: Fields, el: TableElement, inserting: boolean): { row: n
 }
 
 /** A connection to shape `id`: on `side` ('auto' or left out: none) at `at` (0..1, or left out: shared out). */
-function binding(id: string, side: unknown, at: unknown, name: string): Binding {
+function binding(id: string, side: unknown, at: unknown, name: string, anchor?: unknown): Binding {
+  if (anchor !== undefined) {
+    if ((side !== undefined && side !== 'auto') || at !== undefined) throw new OpError(`${name}Anchor and ${name}Side / ${name}At cannot both be given: an anchor is a place of its own`);
+    if (!Array.isArray(anchor) || anchor.length !== 2) throw new OpError(`${name}Anchor must be [x, y]: shares of the shape's width and height, each 0 to 1`);
+    return { elementId: id, anchor: [num(anchor[0], `${name}Anchor[0]`, 0, 1), num(anchor[1], `${name}Anchor[1]`, 0, 1)] };
+  }
   if (side === undefined || side === 'auto') {
     if (at !== undefined) throw new OpError(`${name}At needs ${name}Side`);
     return { elementId: id };
@@ -580,8 +585,15 @@ function binding(id: string, side: unknown, at: unknown, name: string): Binding 
   return at === undefined ? { elementId: id, side: s } : { elementId: id, side: s, at: num(at, `${name}At`, 0, 1) };
 }
 
+/** What connect takes: a field it does not know is refused (dropped without a word, a line would not be what was asked for). */
+const CONNECT_FIELDS = ['op', 'ref', 'key', 'from', 'to', 'kind', 'fromPort', 'toPort', 'fromSide', 'fromAt', 'toSide', 'toAt', 'fromAnchor', 'toAnchor', 'route', 'via', 'waypoints', 'corners',
+  'label', 'labelSide', 'labelSize', 'labelFont', 'style', 'startArrowhead', 'endArrowhead', 'arrowheadSize'];
+/** Said after "no element X": the commonest reason is a ref of an earlier call. */
+const NO_SUCH_NAME = ' (a ref names an element only in its own list of operations, unless it became its key: name elements by key, or by the id the call returned)';
+
 /** A connection to the line or arrow `id` (a shared rail): at `at` of the way along it (0..1), or left out: at its nearest point. */
-function lineBinding(id: string, side: unknown, at: unknown, port: unknown, name: string): Binding {
+function lineBinding(id: string, side: unknown, at: unknown, port: unknown, name: string, anchor?: unknown): Binding {
+  if (anchor !== undefined) throw new OpError(`${name}Anchor: a line has no inside: ${name}At (0..1) says where along it the end sits`);
   if (side !== undefined && side !== 'auto') throw new OpError(`${name}Side: a line has no sides: ${name}At (0..1) says where along it the end sits (left out: at its nearest point)`);
   if (port !== undefined) throw new OpError(`${name}Port: a line has no ports: ${name}At (0..1) says where along it the end sits`);
   return at === undefined ? { elementId: id } : { elementId: id, at: num(at, `${name}At`, 0, 1) };
@@ -673,7 +685,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   const resolve = (v: unknown, name: string): string => {
     if (typeof v !== 'string') throw new OpError(`${name} must be an id`);
     const id = refs.get(v) ?? (lookup(v) ? v : keyed(v)?.id ?? v);
-    if (!lookup(id)) throw new OpError(`${name}: no element ${v}`);
+    if (!lookup(id)) throw new OpError(`${name}: no element ${v}${NO_SUCH_NAME}`);
     return id;
   };
   /** The id a name stands for (a ref, an id, a key), or undefined when it names nothing. */
@@ -686,6 +698,12 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
    * way "part.port" ("part:port") — read so only when the whole is no element's name and it can be read one way.
    */
   const endNamed = (v: unknown, port: unknown, name: 'from' | 'to'): { el: DrawElement; port?: string } => {
+    // The end written as one object: {id (or key, or ref), port}.
+    if (isFields(v)) {
+      const who = v.id ?? v.key ?? v.ref;
+      if (typeof who !== 'string' || (port !== undefined && v.port !== undefined)) throw new OpError(`${name} must be an id (or {id, port}); a port is written once: "${name}Port"`);
+      return endNamed(who, v.port ?? port, name);
+    }
     if (typeof v !== 'string') throw new OpError(`${name} must be an id`);
     if (port !== undefined && typeof port !== 'string') throw new OpError(`${name}Port must be a port's name`);
     const id = idNamed(v);
@@ -697,7 +715,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
       const left = idNamed(v.slice(0, i)), el = left === undefined ? undefined : lookup(left);
       if (el && canHoldPorts(el) && portsNamed(el.ports, v.slice(i + 1)).length) ways.push({ el, port: v.slice(i + 1) });
     }
-    if (!ways.length) throw new OpError(`${name}: no element ${v}`);
+    if (!ways.length) throw new OpError(`${name}: no element ${v}${NO_SUCH_NAME}`);
     if (ways.length > 1) throw new OpError(`${name}: ${v} can be read more than one way: write ${name} and ${name}Port apart`);
     if (port !== undefined) throw new OpError(`${name}Port is said twice: in ${name} ("${v}") and as ${name}Port`);
     return ways[0];
@@ -756,9 +774,17 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   // A ref names a new element for the later operations; it may not hide an element that is there.
   const named = (ref: unknown, id: string) => {
     if (ref === undefined) return;
-    if (typeof ref !== 'string' || !ref || refs.has(ref) || lookup(ref) || keyed(ref)) throw new OpError('ref must be a new name, not one already used nor an element\'s id or key');
+    const holder = typeof ref === 'string' ? keyed(ref) : undefined;
+    if (holder) throw new OpError(`ref ${String(ref)} is already the name (key) of ${nameOf(holder)}: give the new element another name, or name that one in this operation`);
+    if (typeof ref !== 'string' || !ref || refs.has(ref) || lookup(ref)) throw new OpError('ref must be a new name, not one already used nor an element\'s id or key');
     refs.set(ref, id);
   };
+  /**
+   * The lasting name a new element takes from its ref when it is given no key: the ref itself, when it can be a
+   * key and no element is called so — the next call then names the element as this one did. (A ref that cannot
+   * be a key names its element in this list only.)
+   */
+  const lasting = (ref: unknown): string | undefined => (typeof ref === 'string' && isKey(ref) && !ref.includes('>') && !keyed(ref) && !lookup(ref) ? ref : undefined);
   const made = () => { if (ids.length > MAX_IDS) throw new OpError(`at most ${MAX_IDS} new elements at once`); };
   // The lines and arrows this list placed by their points (create, or update's points): at the end their loose
   // ends are tied where they lie (see tiedWhereItLies).
@@ -775,7 +801,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           // A frame (contains) is placed round its members and sent to the very back.
           const members = isFields(op.element) && op.element.contains !== undefined ? [...resolveAll(op.element.contains, 'contains')].map((id) => lookup(id)).filter((el): el is DrawElement => !!el) : null;
           const raw = members && isFields(op.element) ? frameAround(op.element, members) : op.element;
-          const key = isFields(op.element) && op.element.key !== undefined ? newKey(op.element.key, null) : undefined;
+          const key = isFields(op.element) && op.element.key !== undefined ? newKey(op.element.key, null) : lasting(op.ref);
           const fresh = create(raw, ctx, files);
           const el = key === undefined ? fresh : { ...fresh, key };
           if (isLinear(el)) placed.add(el.id);
@@ -830,6 +856,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         case 'connect': {
+          const unknown = Object.keys(op).find((k) => !CONNECT_FIELDS.includes(k));
+          if (unknown !== undefined) throw new OpError(`${unknown}: not a field of connect (${CONNECT_FIELDS.filter((k) => k !== 'op' && k !== 'waypoints').join(', ')})`);
           const fromEnd = endNamed(op.from, op.fromPort, 'from'), toEnd = endNamed(op.to, op.toPort, 'to');
           const from = fromEnd.el, to = toEnd.el;
           if (from.id === to.id) throw new OpError('from and to must be two different shapes, not the same one itself');
@@ -837,19 +865,20 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const kind = op.kind ?? 'arrow';
           if (kind !== 'arrow' && kind !== 'line') throw new OpError('kind must be arrow or line');
           const [a, b] = [centerOf(from), centerOf(to)];
-          const startBinding = isLinear(from) ? lineBinding(from.id, op.fromSide, op.fromAt, fromEnd.port, 'from')
-            : fromEnd.port === undefined ? binding(from.id, op.fromSide, op.fromAt, 'from') : portBinding(from, fromEnd.port, op.fromSide, op.fromAt, 'from', b);
+          for (const end of ['from', 'to']) if (op[`${end}Anchor`] !== undefined && (end === 'from' ? fromEnd : toEnd).port !== undefined) throw new OpError(`${end}Anchor and ${end}Port cannot both be given`);
+          const startBinding = isLinear(from) ? lineBinding(from.id, op.fromSide, op.fromAt, fromEnd.port, 'from', op.fromAnchor)
+            : fromEnd.port === undefined ? binding(from.id, op.fromSide, op.fromAt, 'from', op.fromAnchor) : portBinding(from, fromEnd.port, op.fromSide, op.fromAt, 'from', b);
           const startAt = startBinding.port === undefined || !isBindable(from) ? null : portPoint(from, startBinding.port, 0);
-          const endBinding = isLinear(to) ? lineBinding(to.id, op.toSide, op.toAt, toEnd.port, 'to')
-            : toEnd.port === undefined ? binding(to.id, op.toSide, op.toAt, 'to') : portBinding(to, toEnd.port, op.toSide, op.toAt, 'to', startAt ?? a);
+          const endBinding = isLinear(to) ? lineBinding(to.id, op.toSide, op.toAt, toEnd.port, 'to', op.toAnchor)
+            : toEnd.port === undefined ? binding(to.id, op.toSide, op.toAt, 'to', op.toAnchor) : portBinding(to, toEnd.port, op.toSide, op.toAt, 'to', startAt ?? a);
           const line: LinearElement = {
             ...createElement(kind, a[0], a[1], { ...nextStyle(ctx.style), ...styleFrom(op.style, false) }, ctx.rng),
             points: [[0, 0], [b[0] - a[0], b[1] - a[1]]],
             startBinding, endBinding,
           };
           const raw: Record<string, unknown> = {};
-          for (const k of ['route', 'corners', 'label', 'labelSide', 'labelSize', 'startArrowhead', 'endArrowhead', 'arrowheadSize']) if (op[k] !== undefined) raw[k] = op[k];
-          const key = op.key === undefined ? undefined : newKey(op.key, null);
+          for (const k of ['route', 'corners', 'label', 'labelSide', 'labelSize', 'labelFont', 'startArrowhead', 'endArrowhead', 'arrowheadSize']) if (op[k] !== undefined) raw[k] = op[k];
+          const key = op.key === undefined ? lasting(op.ref) : newKey(op.key, null);
           // via: the points the line is led through, in order — then it runs straight from point to point (its
           // turns where they are said), tied at both ends all the same.
           const through = op.via ?? op.waypoints;
@@ -873,31 +902,33 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const line = lookup(resolve(op.id, 'id'));
           if (!line || !isLinear(line)) throw new OpError('id must be a line or an arrow');
           const [first, last] = endPoints(line);
-          const again = (b: Binding | null | undefined, target: unknown, side: unknown, at: unknown, port: unknown, name: 'from' | 'to'): Binding | null => {
+          const again = (b: Binding | null | undefined, target: unknown, side: unknown, at: unknown, port: unknown, name: 'from' | 'to', anchor: unknown): Binding | null => {
             const said = target === undefined ? null : endNamed(target, port, name);
             const el = said ? said.el : b ? lookup(b.elementId) : undefined;
             const onPort = said ? said.port : typeof port === 'string' ? port : port === undefined ? undefined : (() => { throw new OpError(`${name}Port must be a port's name`); })();
             if (!el) {
-              if (side !== undefined || at !== undefined || onPort !== undefined) throw new OpError(`${name}: this end is not connected; give ${name}`);
+              if (side !== undefined || at !== undefined || onPort !== undefined || anchor !== undefined) throw new OpError(`${name}: this end is not connected; give ${name}`);
               return null;
             }
             if (isLinear(el)) {
               // Onto another line (a rail): never itself, never a line that hangs on this one.
               if (el.id === line.id) throw new OpError(`${name}: a line cannot be tied to itself`);
               if (wouldLoop(els, line.id, el.id)) throw new OpError(`${name}: ${nameOf(el)} is tied to this line already: that would tie them in a ring`);
-              if (!said && side === undefined && at === undefined && onPort === undefined) return b ?? null;
-              return lineBinding(el.id, side, at !== undefined ? at : said ? undefined : b?.at, onPort, name);
+              if (!said && side === undefined && at === undefined && onPort === undefined && anchor === undefined) return b ?? null;
+              return lineBinding(el.id, side, at !== undefined ? at : said ? undefined : b?.at, onPort, name, anchor);
             }
             if (!isBindable(el)) throw new OpError(`${name} must be a shape (or a line) a line can connect to`);
+            if (onPort !== undefined && anchor !== undefined) throw new OpError(`${name}Anchor and ${name}Port cannot both be given`);
             if (onPort !== undefined) return portBinding(el, onPort, side, at, name, name === 'from' ? last : first);
-            // Nothing said of this end: as it is (on its port too).
+            if (anchor !== undefined) return binding(el.id, side, at, name, anchor);
+            // Nothing said of this end: as it is (on its port or anchor too).
             if (!said && side === undefined && at === undefined) return b ?? null;
             const keptSide = side === undefined ? b?.side : side;
             const keptAt = at !== undefined ? at : side === undefined ? b?.at : undefined;
             return binding(el.id, keptSide, keptAt, name);
           };
-          const startBinding = again(line.startBinding, op.from, op.fromSide, op.fromAt, op.fromPort, 'from');
-          const endBinding = again(line.endBinding, op.to, op.toSide, op.toAt, op.toPort, 'to');
+          const startBinding = again(line.startBinding, op.from, op.fromSide, op.fromAt, op.fromPort, 'from', op.fromAnchor);
+          const endBinding = again(line.endBinding, op.to, op.toSide, op.toAt, op.toPort, 'to', op.toAnchor);
           if (startBinding && endBinding && startBinding.elementId === endBinding.elementId) throw new OpError('from and to must be two different shapes');
           els = els.map((el) => (el.id === line.id ? { ...line, startBinding, endBinding } : el));
           break;
@@ -1191,6 +1222,9 @@ export interface SceneElement {
   /** The connection point of `from` the line starts on. */
   fromPort?: string;
   toPort?: string;
+  /** The point of `from` (of `to`) an end is fixed on: shares of the shape's width and height. */
+  fromAnchor?: Point;
+  toAnchor?: Point;
   /** A shape's connection points by side: each its id, or {id, name?, at?} when its name or place is its own. */
   ports?: Partial<Record<Side, (string | { id: string; name?: string; at?: number })[]>>;
   to?: string;
@@ -1236,12 +1270,14 @@ export function describeScene(elements: readonly DrawElement[], revision: number
         if (el.startBinding) {
           out.from = el.startBinding.elementId;
           if (el.startBinding.port !== undefined) out.fromPort = el.startBinding.port;
+          if (el.startBinding.anchor) out.fromAnchor = [...el.startBinding.anchor];
           if (el.startBinding.side) out.fromSide = el.startBinding.side;
           if (el.startBinding.at !== undefined) out.fromAt = el.startBinding.at;
         }
         if (el.endBinding) {
           out.to = el.endBinding.elementId;
           if (el.endBinding.port !== undefined) out.toPort = el.endBinding.port;
+          if (el.endBinding.anchor) out.toAnchor = [...el.endBinding.anchor];
           if (el.endBinding.side) out.toSide = el.endBinding.side;
           if (el.endBinding.at !== undefined) out.toAt = el.endBinding.at;
         }

@@ -21,6 +21,10 @@ const MAX_CELLS = 1000;
 const PIN_BOX = 40;
 /** This many small boxes on one shape's edge are taken for its pins. */
 const PIN_COUNT = 3;
+/** A thing this many lines are tied to is a rail when it is a line, or a bar: a box at most BAR_WIDTH wide and BAR_LONG times as long. */
+const RAIL_WIRES = 2;
+const BAR_WIDTH = 24;
+const BAR_LONG = 8;
 /** At most this many of one kind are said one by one; the rest are counted in one line. */
 export const MAX_OF_A_KIND = 8;
 /** A text smaller than this (px) is too small to read. */
@@ -237,6 +241,16 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     if (el.type === 'text') texts.push({ el, box: shrunk(outerBounds(el), TEXT_SLACK), words: el.text });
     else if (isLinear(el) && el.label) for (const b of labelBoxes(el, measure)) texts.push({ el, box: shrunk(b, TEXT_SLACK), words: el.label });
   }
+  // Rails: what two or more lines are tied to and wires may cross — a line, or a thin bar drawn for one (a box
+  // with no text, much longer than wide). A joint has a dot; a crossing without one reads as not joined.
+  const tiedCount = new Map<string, number>();
+  for (const l of els) if (isLinear(l)) for (const b of [l.startBinding, l.endBinding]) if (b) tiedCount.set(b.elementId, (tiedCount.get(b.elementId) ?? 0) + 1);
+  const rails = new Set<string>();
+  for (const el of els) {
+    if ((tiedCount.get(el.id) ?? 0) < RAIL_WIRES) continue;
+    if (isLinear(el)) rails.add(el.id);
+    else if ((el.type === 'rectangle' || el.type === 'ellipse') && !(canHoldLabels(el) && el.labels) && Math.min(el.width, el.height) <= BAR_WIDTH && Math.max(el.width, el.height) >= BAR_LONG * Math.min(el.width, el.height)) rails.add(el.id);
+  }
   const quote = (t: string): string => `"${t.split('\n')[0].slice(0, 30)}"`;
   const lines = els.filter(isLinear);
   for (const line of lines) {
@@ -255,7 +269,7 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     for (const el of near(span)) {
       const b = boxOf.get(el);
       // A line made or changed is looked at against every shape; a line left as it was, against the shapes that changed (one moved into its way).
-      if (!b || tied.has(el.id) || el.type === 'image' || (!changed.has(line) && !changed.has(el))) continue;
+      if (!b || tied.has(el.id) || el.type === 'image' || rails.has(el.id) || (!changed.has(line) && !changed.has(el))) continue;
       // A shape round either end (a frame the line starts or ends in) is crossed on purpose: but not its texts.
       if (ends.some((p) => within(b, p))) {
         if (canHoldLabels(el) && el.labels && labelBoxes(el, measure).some((t) => over(shrunk(t, TEXT_SLACK)))) out.push(`line over text: ${nameOf(line)} runs over the text of ${nameOf(el)} — lead the line another way, or move the text to another place of the frame`);
@@ -319,7 +333,8 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
   }
   // Lines that cross (the pairs with a line made or changed).
   for (const [a, b] of crossingPairs(lines)) {
-    if (changed.has(a) || changed.has(b)) hints.push(`lines cross: ${nameOf(a)} and ${nameOf(b)}`);
+    // A wire across a rail cannot be helped when two rails run on one side, and reads as not joined: not said.
+    if ((changed.has(a) || changed.has(b)) && !rails.has(a.id) && !rails.has(b.id)) hints.push(`lines cross: ${nameOf(a)} and ${nameOf(b)}`);
   }
   // A side with more ends than it has room for.
   const sides = new Map<string, { shape: BindableElement; side: Side; n: number; fresh: boolean }>();
@@ -395,4 +410,19 @@ export function sceneNotes(els: readonly DrawElement[], measure: MeasureFn, pape
 }
 export function sceneWarnings(els: readonly DrawElement[], measure: MeasureFn): string[] {
   return sceneNotes(els, measure).warnings;
+}
+
+/**
+ * How many warnings a drawing has beyond those an answer says: `all` are the whole drawing's, `said` what the
+ * answer lists (of what the call made or changed; capped, see `capped`). For telling an agent that something
+ * elsewhere is still to mend.
+ */
+export function warningsLeft(all: readonly string[], said: readonly string[]): number {
+  let count = 0;
+  for (const line of said) {
+    if (line.startsWith('mermaid:')) continue;
+    const more = /^[^:]+: … and (\d+) more$/.exec(line);
+    count += more ? Number(more[1]) : 1;
+  }
+  return Math.max(0, all.length - count);
 }
