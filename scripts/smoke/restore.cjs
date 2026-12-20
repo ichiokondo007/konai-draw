@@ -6492,7 +6492,9 @@ module.exports = async (ctx) => {
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'far3', label: '遠く 3' }, { key: 'far4', label: '遠く 4' }], edges: [{ from: 'far2', to: 'far3' }, { from: 'far3', to: 'far4' }] }]);
     const go2 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo])'));
     await film('3-4-following', 88000, 300 + (JSON.parse(await D('JSON.stringify(live.motion)'))?.total ?? 300));
-    check('polish: 追いかける stays on when the person moves the view — the next change is followed again', !sameView(vWheeled, vEnd) && go2[0] === 'pinned' && !!go2[1] && sameView(await viewNow(), go2[1]) && (await readPrefs()).live.pinned === true, JSON.stringify([vWheeled, go2]));
+    // (The pictures are taken only when asked for: the clock is put past the slide either way.)
+    await clock(89900); await sleep(100);
+    check('polish: 追いかける stays on when the person moves the view — the next change is followed again', !sameView(vWheeled, vEnd) && go2[0] === 'pinned' && !!go2[1] && sameView(await viewNow(), go2[1]) && (await readPrefs()).live.pinned === true, JSON.stringify([vWheeled, go2, await viewNow()]));
     // The next change while the view slides: it turns to the new place from where it is.
     await clock(90000); await sleep(100);
     await sleep(3100);
