@@ -36,6 +36,8 @@ import type { Theme } from '../core/theme.ts';
 import type { KindRecord } from '../core/kinds.ts';
 import { templateNamed } from '../core/templates.ts';
 import type { Template } from '../core/templates.ts';
+import type { LiveState } from './liveSync.ts';
+import type { LiveChange } from '../konai-api.ts';
 import { emptySettings } from '../core/settings.ts';
 import type { Settings } from '../core/settings.ts';
 import { selectionFrame, normalizeAngle, outerBounds } from '../core/rotate.ts';
@@ -178,6 +180,8 @@ export interface EditorState {
   theme: string | null;
   /** The diagram kinds the drawing holds (kept in the file; see core/kinds.ts). */
   kinds: KindRecord[];
+  /** Live sync (liveSync.ts): how the open drawing follows its file; null until it is installed. */
+  live: LiveState | null;
   /** The templates there are (the open drawing's folder's, the user's, konai-draw's own), as last read (see templateWindow.ts). */
   templates: Template[];
   /** The themes of the settings (the user's and the folder's; the built-in ones are not in this list). */
@@ -433,6 +437,15 @@ export interface Editor {
   /** kindWindow.ts: the 型から作る window. */
   openKinds(): void;
   /**
+   * liveSync.ts: follow the file of the drawing just opened or saved (`text`: what the file holds; null: none);
+   * take a change of the file into the drawing; before saving, take in what the file holds that was not seen yet;
+   * draw what the last change brought, lit.
+   */
+  liveArm(text: string | null): void;
+  liveTake(change: LiveChange): Promise<void>;
+  liveSettle(): Promise<void>;
+  drawLive(ctx: CanvasRenderingContext2D): void;
+  /**
    * templateWindow.ts: the テンプレートから作る window (opened on `id` when given) and the テンプレートに保存 one; the
    * templates read again; the settings window's テンプレート pane (it says what happened through `say`, and asks to be drawn again through `again`).
    */
@@ -507,6 +520,7 @@ export function createEditor(): Editor {
     theme: null,
     kinds: [],
     templates: [],
+    live: null,
     ownThemes: [],
     settings: emptySettings(),
     settingsLayer: emptySettings(),
@@ -622,6 +636,8 @@ export function createEditor(): Editor {
       blurOutlines: state.tool === 'blur',
       images,
     });
+    // What a change of the file brought, lit for a moment (liveSync.ts).
+    editor.drawLive(ctx);
     $('hint').hidden = drawing.length > 0 || editing !== null;
     editor.drawNavigator();
   }
@@ -907,6 +923,10 @@ export function createEditor(): Editor {
     reloadLibrary: notInstalled('reloadLibrary'),
     openPaper: notInstalled('openPaper'),
     openKinds: notInstalled('openKinds'),
+    liveArm: () => undefined,
+    liveTake: async () => undefined,
+    liveSettle: async () => undefined,
+    drawLive: () => undefined,
     fitToScene: notInstalled('fitToScene'),
     drawNavigator: () => {},
     navigatorInfo: () => null,

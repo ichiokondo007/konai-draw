@@ -12,6 +12,8 @@ import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
 import { pngSize } from '../core/pngMeta.ts';
 import { carriedDrawing, exportBytes } from './pngExport.ts';
+import { createLiveWatch } from './liveWatch.ts';
+import type { LiveChange } from './liveWatch.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
 
 const APP_NAME = 'konai-draw';
@@ -227,6 +229,16 @@ ipcMain.handle('open-images', async (): Promise<PickedImages | null> => {
   return { items, tooLarge };
 });
 
+// Live sync (liveWatch.ts): the open drawing's file is watched; a change from outside is handed to the page, which
+// takes it into the drawing it has open. Only a file the user opened or saved through a dialog can be watched.
+const live = createLiveWatch({ onChange: (change) => { if (win && !win.isDestroyed()) win.webContents.send('live-change', change); } });
+ipcMain.handle('live-watch', async (_e, file: unknown, text: unknown): Promise<boolean> => {
+  const ok = typeof file === 'string' && approvedPaths.has(file) && typeof text === 'string';
+  await live.watch(ok ? file : null, ok ? text : null);
+  return ok;
+});
+ipcMain.handle('live-check', async (): Promise<LiveChange | null> => live.look());
+
 ipcMain.handle('save-file', async (_e, text: unknown, file: unknown): Promise<string | null> => {
   if (typeof text !== 'string') return null;
   let target = typeof file === 'string' && approvedPaths.has(file) ? file : null;
@@ -235,6 +247,8 @@ ipcMain.handle('save-file', async (_e, text: unknown, file: unknown): Promise<st
     if (res.canceled || !res.filePath) return null;
     target = withExtension(res.filePath, 'konai');
   }
+  // What the app writes itself is not a change from outside (see liveWatch.ts).
+  live.wrote(target, text);
   if (!(await writeFileSafe(target, text))) return null;
   approvedPaths.add(target);
   return target;

@@ -764,3 +764,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .tpl-row-text strong { margin-right: 6px; }
 .tpl-row-buttons { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 280px; }
 .tpl-row-buttons button { height: 26px; padding: 0 10px; border-radius: 6px; background: var(--hover); font-size: 12px; }
+
+/* Live sync (src/editor/liveSync.ts): the line that says what a change of the file brought; the pointer to it. */
+#live-notice { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 9; display: flex; align-items: center; gap: 10px; max-width: min(760px, calc(100vw - 32px)); padding: 8px 10px 8px 14px; font-size: 13px; line-height: 1.5; border-left: 4px solid #f59e0b; }
+#live-notice[hidden], #live-pointer[hidden], #live-show[hidden] { display: none; }
+#live-notice button { flex: none; height: 26px; padding: 0 10px; border-radius: 6px; background: var(--hover); font-size: 12px; }
+#live-notice #live-close { width: 26px; padding: 0; background: none; color: var(--muted); font-size: 16px; }
+#live-pointer { position: fixed; z-index: 8; height: 32px; padding: 0 12px; border-radius: 16px; background: #f59e0b; color: #1f2937; font-size: 12px; font-weight: 600; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }

@@ -1,0 +1,98 @@
+// The watch on an open drawing's file: a change from outside is handed on once, with the file's new text; what
+// the app wrote itself is not; another file in the folder is nobody's business; a file gone is said.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createLiveWatch, revisionOfText } from '../src/main/liveWatch.ts';
+import type { LiveChange } from '../src/main/liveWatch.ts';
+import { revisionOf } from '../src/mcp/tools.ts';
+
+const drawing = (label: string): string => JSON.stringify({ type: 'konai-draw', version: 2, elements: [{ id: 'aaaaaaaaaaaaaaaa', type: 'rectangle', x: 0, y: 0, width: 100, height: 60, labels: { center: label } }] });
+/** Written as the MCP server writes: a temporary file, then a rename over the drawing. */
+const writeOver = (file: string, text: string) => { writeFileSync(`${file}.tmp`, text); renameSync(`${file}.tmp`, file); };
+const until = async (ok: () => boolean, ms = 4000) => { const end = Date.now() + ms; while (!ok() && Date.now() < end) await new Promise((r) => setTimeout(r, 20)); return ok(); };
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function sandbox(run: (dir: string, got: LiveChange[], watch: ReturnType<typeof createLiveWatch>) => Promise<void>) {
+  return async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'konai-live-'));
+    const got: LiveChange[] = [];
+    const watch = createLiveWatch({ onChange: (c) => { got.push(c); }, pollMs: 150 });
+    try { await run(dir, got, watch); } finally { watch.stop(); rmSync(dir, { recursive: true, force: true }); }
+  };
+}
+
+test('the revision of a text is the one the MCP server gives', () => {
+  assert.equal(revisionOfText(drawing('A')), revisionOf(drawing('A')));
+});
+
+test('a change from outside is handed on once, with the new text; the same text written again is not', sandbox(async (dir, got, watch) => {
+  const file = join(dir, 'a.konai');
+  writeFileSync(file, drawing('A'));
+  await watch.watch(file, drawing('A'));
+  writeOver(file, drawing('B'));
+  assert.ok(await until(() => got.length === 1), 'the change arrives');
+  assert.deepEqual({ file: got[0].file, text: got[0].text, revision: got[0].revision, gone: got[0].gone }, { file, text: drawing('B'), revision: revisionOfText(drawing('B')), gone: false });
+  writeOver(file, drawing('B'));
+  await pause(500);
+  assert.equal(got.length, 1, 'nothing new, nothing said');
+  writeOver(file, drawing('C'));
+  assert.ok(await until(() => got.length === 2));
+  assert.equal(got[1].text, drawing('C'));
+}));
+
+test('what the app wrote itself is not handed back to it; a look on demand finds what is there', sandbox(async (dir, got, watch) => {
+  const file = join(dir, 'a.konai');
+  writeFileSync(file, drawing('A'));
+  await watch.watch(file, drawing('A'));
+  watch.wrote(file, drawing('mine'));
+  writeOver(file, drawing('mine'));
+  await pause(500);
+  assert.equal(got.length, 0);
+  // Asked at once (before saving): the change is the answer, and it is not said a second time.
+  writeFileSync(file, drawing('theirs'));
+  const found = await watch.look();
+  assert.equal(found?.text, drawing('theirs'));
+  await pause(500);
+  assert.equal(got.length, 0);
+  assert.equal(await watch.look(), null);
+}));
+
+test('another file of the folder, a file half written, and a drawing no longer watched say nothing', sandbox(async (dir, got, watch) => {
+  const file = join(dir, 'a.konai'), other = join(dir, 'b.konai');
+  writeFileSync(file, drawing('A'));
+  writeFileSync(other, drawing('B'));
+  await watch.watch(file, drawing('A'));
+  writeOver(other, drawing('B2'));
+  writeFileSync(file, '{"type":"konai-draw","elements":[');
+  await pause(500);
+  assert.equal(got.length, 0, 'not a drawing yet: not handed on');
+  writeOver(file, drawing('A2'));
+  assert.ok(await until(() => got.length === 1));
+  // Another drawing is opened: the first is watched no more.
+  await watch.watch(other, drawing('B2'));
+  writeOver(file, drawing('A3'));
+  await pause(500);
+  assert.equal(got.length, 1);
+  writeOver(other, drawing('B3'));
+  assert.ok(await until(() => got.length === 2));
+  assert.equal(got[1].file, other);
+  await watch.watch(null, null);
+  writeOver(other, drawing('B4'));
+  await pause(500);
+  assert.equal(got.length, 2);
+}));
+
+test('a file that is gone is said once, and the watch ends', sandbox(async (dir, got, watch) => {
+  const file = join(dir, 'a.konai');
+  writeFileSync(file, drawing('A'));
+  await watch.watch(file, drawing('A'));
+  rmSync(file);
+  assert.ok(await until(() => got.length === 1));
+  assert.equal(got[0].gone, true);
+  writeFileSync(file, drawing('back'));
+  await pause(500);
+  assert.equal(got.length, 1);
+}));

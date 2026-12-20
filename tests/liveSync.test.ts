@@ -1,0 +1,103 @@
+// Live sync's merge: the file changed outside while the drawing is open. What the file changed is taken, what
+// the person changed is kept, and what both changed stays the person's and is counted.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyOps } from '../src/core/ops.ts';
+import { DEFAULT_STYLE } from '../src/core/elements.ts';
+import { changesBetween, mergeLive, printOf, printsOf } from '../src/core/liveSync.ts';
+import { parse, serialize } from '../src/core/scene.ts';
+import { approxMeasure } from '../src/mcp/measure.ts';
+import type { DrawElement } from '../src/core/types.ts';
+
+const ctx = { measure: approxMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font' };
+const run = (els: readonly DrawElement[], ops: unknown[]): DrawElement[] => { const r = applyOps(els, ops, ctx); if (!r.ok) throw new Error(r.error); return r.elements; };
+/** A drawing as it comes from a file: every element a new object. */
+const fromFile = (els: readonly DrawElement[]): DrawElement[] => { const r = parse(serialize(els, {})); assert.ok(r.ok); return r.ok ? r.elements : []; };
+const key = (els: readonly DrawElement[], k: string): DrawElement => { const el = els.find((e) => e.key === k); assert.ok(el, `no ${k}`); return el; };
+const keys = (els: readonly DrawElement[], ids: readonly string[]): string[] => ids.map((id) => els.find((e) => e.id === id)?.key ?? id).sort();
+
+const START = run([], [{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]);
+
+test('the file changed, the person did nothing: what changed is taken, what did not is the very object that was there', () => {
+  const mine = fromFile(START), base = printsOf(mine);
+  const theirs = fromFile(run(START, [{ op: 'diagram', layout: 'keep', nodes: [{ key: 'cache', label: 'Cache' }], edges: [{ from: 'api', to: 'cache' }] }, { op: 'update', id: 'db', set: { label: 'PostgreSQL' } }]));
+  const m = mergeLive(base, mine, theirs);
+  assert.deepEqual(keys(m.elements, m.added), ['api>cache', 'cache']);
+  assert.deepEqual(keys(m.elements, m.changed), ['db']);
+  assert.deepEqual([m.removed, m.conflicts], [[], []]);
+  assert.equal(key(m.elements, 'web'), key(mine, 'web'), 'the same object');
+  assert.equal(key(m.elements, 'web>api'), key(mine, 'web>api'));
+  assert.equal(key(m.elements, 'db'), key(theirs, 'db'));
+  assert.deepEqual(m.elements.map((e) => e.id), theirs.map((e) => e.id), 'in the file\'s order');
+  // Nothing changed at all: nothing to do, every object as it was.
+  const same = mergeLive(base, mine, fromFile(START));
+  assert.deepEqual([same.added, same.changed, same.removed, same.conflicts], [[], [], [], []]);
+  assert.ok(same.elements.every((e, i) => e === mine[i]));
+  // The file took something away.
+  const less = mergeLive(base, mine, fromFile(run(START, [{ op: 'delete', ids: ['db'] }])));
+  assert.deepEqual(keys(mine, less.removed), ['db']);
+  assert.deepEqual(keys(less.elements, less.changed), ['api>db'], 'the line that was tied to it came loose');
+  assert.equal(less.elements.some((e) => e.key === 'db'), false);
+});
+
+test('a box the file moved takes its lines along without counting them; text the app measured anew is no change of the person\'s', () => {
+  const mine = fromFile(START), base = printsOf(mine);
+  // The app has measured a label again and led a tied line again (what it does to every file it opens).
+  const led = mine.map((e) => (e.key === 'web>api' ? { ...e, x: e.x + 3, width: e.width - 3 } as DrawElement : e));
+  const theirs = fromFile(run(START, [{ op: 'move', ids: ['db'], dx: 0, dy: 200 }]));
+  const m = mergeLive(base, led, theirs);
+  assert.deepEqual(keys(m.elements, m.changed), ['db']);
+  assert.deepEqual(m.conflicts, []);
+  assert.equal(key(m.elements, 'web>api'), key(led, 'web>api'), 'the app\'s own line stays');
+  // The same element with its fields in another order (as the app holds what a file names otherwise) is the same.
+  const api = key(mine, 'api');
+  assert.equal(printOf(api), printOf(Object.fromEntries(Object.entries(api).reverse()) as unknown as DrawElement));
+  assert.equal(printOf(api), printOf({ ...api, nothing: undefined } as unknown as DrawElement));
+  const text = fromFile(run([], [{ op: 'create', element: { type: 'text', key: 't', x: 0, y: 0, text: '日本語の文字' } }]));
+  assert.equal(printOf(text[0]), printOf({ ...text[0], width: text[0].width + 12, height: text[0].height + 2 } as DrawElement));
+  assert.notEqual(printOf(text[0]), printOf({ ...text[0], x: 5 } as DrawElement));
+});
+
+test('the person changed things that are not saved yet: both sides\' changes stand side by side', () => {
+  const opened = fromFile(START), base = printsOf(opened);
+  // The person moved web and drew a note; the file gained a cache and renamed db.
+  const mine = run(opened, [{ op: 'move', ids: ['web'], dx: -80, dy: 0 }, { op: 'create', element: { type: 'note', key: 'memo', x: 0, y: 300, text: 'あとで確認' } }]);
+  const theirs = fromFile(run(START, [{ op: 'diagram', layout: 'keep', nodes: [{ key: 'cache', label: 'Cache' }], edges: [{ from: 'api', to: 'cache' }] }, { op: 'update', id: 'db', set: { label: 'PostgreSQL' } }]));
+  const m = mergeLive(base, mine, theirs);
+  assert.equal(key(m.elements, 'web').x, key(mine, 'web').x, 'the person\'s move is kept');
+  assert.ok(key(m.elements, 'memo'), 'the person\'s note is kept');
+  assert.ok(key(m.elements, 'cache') && key(m.elements, 'api>cache'));
+  assert.equal((key(m.elements, 'db') as { labels?: { center?: string } }).labels?.center, 'PostgreSQL');
+  assert.deepEqual(m.conflicts, []);
+  assert.equal(m.elements.at(-1)?.key, 'memo', 'what the person added lies on top');
+});
+
+test('both changed one thing: the person\'s stays and it is counted; taken away on one side and changed on the other, the person\'s wish stands', () => {
+  const opened = fromFile(START), base = printsOf(opened);
+  const mine = run(opened, [{ op: 'update', id: 'api', set: { label: '注文 API' } }, { op: 'delete', ids: ['db'] }]);
+  const theirs = fromFile(run(START, [{ op: 'update', id: 'api', set: { label: 'Gateway' } }, { op: 'update', id: 'db', set: { label: 'MySQL' } }, { op: 'delete', ids: ['web'] }]));
+  const m = mergeLive(base, mine, theirs);
+  assert.equal((key(m.elements, 'api') as { labels?: { center?: string } }).labels?.center, '注文 API');
+  assert.equal(m.elements.some((e) => e.key === 'db'), false, 'what the person took away stays away');
+  assert.equal(m.elements.some((e) => e.key === 'web'), false, 'what the file took away and the person left alone is gone');
+  assert.deepEqual(m.conflicts.map((c) => c.key ?? c.id).sort(), ['api', 'db']);
+  // The person changed a thing the file took away: it stays.
+  const kept = mergeLive(base, run(opened, [{ op: 'update', id: 'web', set: { label: '画面' } }]), fromFile(run(START, [{ op: 'delete', ids: ['web'] }])));
+  assert.equal((key(kept.elements, 'web') as { labels?: { center?: string } }).labels?.center, '画面');
+  assert.deepEqual(kept.conflicts.map((c) => c.key), ['web']);
+  // Both made the same change: no conflict.
+  const agreed = mergeLive(base, run(opened, [{ op: 'update', id: 'api', set: { label: 'Gateway' } }]), fromFile(run(START, [{ op: 'update', id: 'api', set: { label: 'Gateway' } }])));
+  assert.deepEqual(agreed.conflicts, []);
+  // A conflict given to the file's side.
+  assert.equal((m.conflicts.find((c) => c.key === 'api')?.theirs as { labels?: { center?: string } }).labels?.center, 'Gateway');
+  assert.equal(m.conflicts.find((c) => c.key === 'db')?.theirs?.key, 'db');
+});
+
+test('what changed between two drawings, by the names an agent uses', () => {
+  const after = run(START, [{ op: 'update', id: 'api', set: { label: 'Gateway' } }, { op: 'delete', ids: ['db'] }, { op: 'create', element: { type: 'note', x: 0, y: 300, text: 'memo' } }]);
+  const c = changesBetween(START, after);
+  assert.deepEqual([c.changed.sort(), c.removed], [['api', 'api>db'], ['db']]);
+  assert.equal(c.added.length, 1);
+  assert.equal(c.added[0], after.at(-1)?.id, 'one without a key is named by its id');
+  assert.deepEqual(changesBetween(START, fromFile(START)), { added: [], changed: [], removed: [] });
+});
