@@ -38,6 +38,9 @@ const withExtension = (file: string, ext: string): string => (path.extname(file)
 const approvedPaths = new Set<string>();
 let win: BrowserWindow | null = null;
 
+// KONAI_APP_DATA: the app's data folder put elsewhere (the checks of a package use it, so that the owner's own
+// settings and autosave are never touched — on every system; XDG_CONFIG_HOME does this on Linux only).
+if (process.env.KONAI_APP_DATA) app.setPath('userData', process.env.KONAI_APP_DATA);
 const userFile = (name: string): string => path.join(app.getPath('userData'), name);
 
 /** A non-null object (arrays too), whose fields can be read and checked one by one. */

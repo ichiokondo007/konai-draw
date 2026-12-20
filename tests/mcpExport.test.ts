@@ -71,12 +71,14 @@ test('export refuses a place outside the working folder (by a path or by a link)
   assert.match(refused(await tools.exportTo('a.konai', '../out.png')), /outside the working folder/);
   assert.match(refused(await tools.exportTo('a.konai', join(top, 'out.png'))), /outside the working folder/);
   mkdirSync(join(top, 'elsewhere'));
-  symlinkSync(join(top, 'elsewhere'), join(dir, 'link'));
-  assert.match(refused(await tools.exportTo('a.konai', 'link/out.png')), /outside the working folder/);
-  assert.match(refused(await tools.exportTo('a.konai', 'link/deeper/out.png')), /outside the working folder/);
-  symlinkSync(join(top, 'elsewhere', 'x.png'), join(dir, 'ln.png'));
+  // (Links: where the system lets none be made — Windows without its developer mode — this part is passed over.)
+  const linked = (target: string, at: string, kind: 'dir' | 'file'): boolean => { try { symlinkSync(target, at, kind); return true; } catch { return false; } };
+  if (linked(join(top, 'elsewhere'), join(dir, 'link'), 'dir')) {
+    assert.match(refused(await tools.exportTo('a.konai', 'link/out.png')), /outside the working folder/);
+    assert.match(refused(await tools.exportTo('a.konai', 'link/deeper/out.png')), /outside the working folder/);
+  }
   writeFileSync(join(top, 'elsewhere', 'x.png'), withMark(PLAIN));
-  assert.match(refused(await tools.exportTo('a.konai', 'ln.png')), /not a regular file/);
+  if (linked(join(top, 'elsewhere', 'x.png'), join(dir, 'ln.png'), 'file')) assert.match(refused(await tools.exportTo('a.konai', 'ln.png')), /not a regular file/);
   assert.match(refused(await tools.exportTo('a.konai', 'a.svg')), /must end in \.png/);
   assert.match(refused(await tools.exportTo('a.konai', 'a.konai')), /the drawing itself is the \.konai file/);
   assert.match(refused(await tools.exportTo('a.konai', 'README.md')), /must end in \.png/);

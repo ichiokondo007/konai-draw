@@ -1,15 +1,17 @@
-// Checks the packaged Linux app in dist/: what went into it, and that it starts with its fonts.
-// The app runs headless with a throwaway config folder, so it never appears on the desktop
-// and never touches the owner's ~/.config/konai-draw.
+// Checks the packaged app in dist/ (Linux: linux-unpacked, Windows: win-unpacked): what went into it, and that
+// it starts with its fonts and answers as an MCP server. The app runs with a throwaway data folder
+// (KONAI_APP_DATA), so it never touches the owner's own; on Linux it runs headless and never appears on the desktop.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = new URL('..', import.meta.url).pathname;
-const UNPACKED = join(ROOT, 'dist', 'linux-unpacked');
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const WINDOWS = process.platform === 'win32';
+const UNPACKED = join(ROOT, 'dist', WINDOWS ? 'win-unpacked' : 'linux-unpacked');
 const ASAR = join(UNPACKED, 'resources', 'app.asar');
-const BINARY = join(UNPACKED, 'konai-draw');
+const BINARY = join(UNPACKED, WINDOWS ? 'konai-draw.exe' : 'konai-draw');
 const TIMEOUT = 30000;
 const FONTS = [['klee-one', 'Klee One'], ['yusei-magic', 'Yusei Magic'], ['yomogi', 'Yomogi'], ['zen-kurenaido', 'Zen Kurenaido']];
 /** Excalifont and Xiaolai (konai-font) are bundled from src/assets, not packages: [folder, css, woff2 files]. */
@@ -22,7 +24,7 @@ const check = (name, ok, detail = '') => {
 };
 
 if (!existsSync(ASAR) || !existsSync(BINARY)) {
-  console.log('FAIL dist/linux-unpacked がありません。先に npm run dist を実行してください');
+  console.log(`FAIL ${UNPACKED} がありません。先に npm run dist を実行してください`);
   process.exit(1);
 }
 
@@ -81,7 +83,7 @@ check('package leaves out TypeScript sources, tests, scripts and docs', extra.le
 // ---- the packaged app, started headless ----
 /** Names and times of the owner's own konai-draw files; must be the same after the run. */
 function ownerSnapshot() {
-  const dir = join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'konai-draw');
+  const dir = WINDOWS ? join(process.env.APPDATA ?? homedir(), 'konai-draw') : join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'konai-draw');
   const out = [];
   for (const name of ['autosave.konai', 'prefs.json']) {
     const file = join(dir, name);
@@ -95,7 +97,7 @@ function ownerSnapshot() {
 const before = ownerSnapshot();
 const config = mkdtempSync(join(tmpdir(), 'konai-package-'));
 const child = spawn(BINARY, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', '--remote-debugging-port=0'], {
-  env: { ...process.env, XDG_CONFIG_HOME: config },
+  env: { ...process.env, XDG_CONFIG_HOME: config, KONAI_APP_DATA: join(config, 'konai-draw') },
   stdio: ['ignore', 'ignore', 'pipe'],
 });
 const timer = setTimeout(() => { console.log('FAIL 30 秒以内に確認が終わりませんでした'); child.kill('SIGKILL'); process.exit(1); }, TIMEOUT);
@@ -184,7 +186,7 @@ try {
 // ---- konai-draw --mcp: the MCP server from the package, drawing a file and rendering it (no window) ----
 {
   const work = mkdtempSync(join(tmpdir(), 'konai-package-mcp-'));
-  const mcp = spawn(BINARY, ['--ozone-platform=headless', '--mcp'], { cwd: work, env: { ...process.env, XDG_CONFIG_HOME: config }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const mcp = spawn(BINARY, ['--ozone-platform=headless', '--mcp'], { cwd: work, env: { ...process.env, XDG_CONFIG_HOME: config, KONAI_APP_DATA: join(config, 'konai-draw') }, stdio: ['pipe', 'pipe', 'pipe'] });
   let buf = '', next = 1;
   const waiting = new Map();
   mcp.stdout.on('data', (d) => {

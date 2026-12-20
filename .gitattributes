@@ -1,0 +1,8 @@
+# Text is kept with LF line ends on every system (the tests compare files byte by byte, and a drawing's
+# revision is the hash of its bytes); pictures and fonts are not text.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary
+*.konai text eol=lf
