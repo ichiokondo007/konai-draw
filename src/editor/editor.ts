@@ -36,7 +36,7 @@ import type { Theme } from '../core/theme.ts';
 import type { KindRecord } from '../core/kinds.ts';
 import { templateNamed } from '../core/templates.ts';
 import type { Template } from '../core/templates.ts';
-import type { LiveState } from './liveSync.ts';
+import type { LiveConflict } from '../core/liveSync.ts';
 import type { LiveChange } from '../konai-api.ts';
 import { emptySettings } from '../core/settings.ts';
 import type { Settings } from '../core/settings.ts';
@@ -164,6 +164,23 @@ export type Action =
     startPointerAngle: number; baseAngle: number;
   };
 export type EraseAction = Extract<Action, { mode: 'erase' }>;
+
+/** The state of live sync (liveSync.ts), for the page's other parts and for the tests. */
+export interface LiveState {
+  /** The file's elements when the drawing and the file last agreed, as prints by id; null: no file is followed. */
+  base: Map<string, string> | null;
+  /** The file's paper, theme and direction at that time. */
+  baseLook: { paper: string; theme: string | null; direction: string | null };
+  /** A change that waits until the person lets go. */
+  waiting: LiveChange | null;
+  /** What the last change brought: ids lit, the boxes of what went, when. */
+  lit: { ids: Set<string>; ghosts: Box[]; at: number } | null;
+  /** How many changes were taken in, and the last one's counts. */
+  taken: number;
+  last: { added: number; changed: number; removed: number; conflicts: number; ms: number } | null;
+  /** What both sides changed in the last change (left as the person has it). */
+  conflicts: LiveConflict[];
+}
 
 /** A picture made for handing on: its PNG (a data URL), the scale it was drawn at (lowered when it would be too long), how many elements it shows, and the drawing for it to carry (null: not carried). */
 export interface ExportedDrawing { png: string; scale: number; lowered: boolean; elements: number; drawing: string | null; notCarried?: 'blur' }

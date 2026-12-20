@@ -5,14 +5,13 @@
 // What came in is one step of the history, lit for a moment, and said in a line. Nothing about watching files
 // is here (main/liveWatch.ts), nor about merging (core).
 import { mergeLive, printOf, printsOf } from '../core/liveSync.ts';
-import type { LiveConflict } from '../core/liveSync.ts';
 import { parse } from '../core/scene.ts';
 import { outerBounds, unionOuterBounds } from '../core/rotate.ts';
 import { toScreen } from '../core/view.ts';
 import type { Box, DrawElement } from '../core/types.ts';
 import type { LiveChange } from '../konai-api.ts';
 import { $ } from './editor.ts';
-import type { Editor } from './editor.ts';
+import type { Editor, LiveState } from './editor.ts';
 
 /** What came in stays lit this long (ms), fading; what went leaves its outline this long. */
 const LIT_MS = 2500;
@@ -22,23 +21,6 @@ const LIT_EACH = 50;
 /** A change that came while the person was dragging or typing is tried again this often (ms). */
 const RETRY_MS = 200;
 const LIT_COLOR = '#f59e0b';
-
-/** The state of live sync, for the page's other parts and for the tests. */
-export interface LiveState {
-  /** The file's elements when the drawing and the file last agreed, as prints by id; null: no file is followed. */
-  base: Map<string, string> | null;
-  /** The file's paper, theme and direction at that time. */
-  baseLook: { paper: string; theme: string | null; direction: string | null };
-  /** A change that waits until the person lets go. */
-  waiting: LiveChange | null;
-  /** What the last change brought: ids lit, the boxes of what went, when. */
-  lit: { ids: Set<string>; ghosts: Box[]; at: number } | null;
-  /** How many changes were taken in, and the last one's counts. */
-  taken: number;
-  last: { added: number; changed: number; removed: number; conflicts: number; ms: number } | null;
-  /** What both sides changed in the last change (left as the person has it). */
-  conflicts: LiveConflict[];
-}
 
 /** A short mark of a drawing as far as people meant it: for knowing a step of the history again. */
 function markOf(elements: readonly DrawElement[]): string {
