@@ -1,6 +1,9 @@
 // The konai-draw MCP server: stdio, for Claude Code and other MCP clients. It edits .konai files in the folder
 // it was started in (see tools.ts) and renders them to PNG with konai-draw itself (see render.ts).
 // Run: node out/mcp.cjs, or konai-draw --mcp. stdout carries MCP messages only; anything else goes to stderr.
+import { existsSync } from 'node:fs';
+import { chooseWorkDir } from './workDir.ts';
+import { sweepScratch } from './scratch.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { McpServer } from '@modelcontextprotocol/server';
@@ -188,7 +191,15 @@ function defaultUserData(): string {
 }
 
 export async function startServer(): Promise<void> {
-  const tools = createTools({ cwd: process.cwd(), userDataDir: defaultUserData() });
+  // The folder to work in: said at the start, the client's project folder, or where this was started (workDir.ts).
+  const chosen = chooseWorkDir({ argv: process.argv, env: process.env, cwd: process.cwd(), execPath: process.execPath, platform: process.platform });
+  const missing = 'dir' in chosen && !existsSync(chosen.dir) ? `the working folder ${chosen.dir} (${chosen.from}) does not exist` : null;
+  const noFolder = 'error' in chosen ? chosen.error : missing;
+  if (noFolder) process.stderr.write(`konai-draw MCP server: ${noFolder}\n`);
+  // (With no folder, nothing is read from where the server happens to stand either.)
+  const tools = createTools({ cwd: 'dir' in chosen && !missing ? chosen.dir : path.join(os.tmpdir(), 'konai-draw-no-working-folder'), userDataDir: defaultUserData(), ...(noFolder ? { noFolder } : {}) });
+  // Scratch folders a killed server or render left behind (a day old or more) are taken away.
+  void sweepScratch(os.tmpdir(), Date.now());
   // The settings as they are when the server starts go into the instructions (themes, defaults, fonts, the user's
   // own words); the tools read them again at every call.
   const atStart = await tools.settings();

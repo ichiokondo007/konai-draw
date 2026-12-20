@@ -281,7 +281,8 @@ function cleanElementBody(raw: unknown): DrawElement | null {
 export function parse(text: string): ParseResult {
   let data: unknown;
   try {
-    data = JSON.parse(text);
+    // (An editor of Windows may put a byte order mark first: passed over.)
+    data = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
   } catch {
     return { ok: false, error: 'JSON として読めません' };
   }

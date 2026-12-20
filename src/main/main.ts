@@ -238,7 +238,7 @@ ipcMain.handle('open-images', async (): Promise<PickedImages | null> => {
 const live = createLiveWatch({
   onChange: (change) => {
     // Whose change: the MCP server notes the revisions it writes (liveState.ts).
-    void agentWrote(app.getPath('userData'), change.file, change.revision).then((agent) => {
+    void agentWrote(app.getPath('userData'), live.real() ?? change.file, change.revision).then((agent) => {
       if (win && !win.isDestroyed()) win.webContents.send('live-change', { ...change, by: agent ? 'agent' : 'other' });
     });
   },
@@ -247,7 +247,7 @@ const live = createLiveWatch({
 // grown old is of an app that is gone), taken away when no file is followed and when the app quits.
 let liveLine: { selected: string[]; dirty: boolean } | null = null;
 const tellLive = (): void => {
-  const file = live.watched();
+  const file = live.real();
   void writeLiveState(app.getPath('userData'), file && liveLine ? { file, revision: live.known(), selected: liveLine.selected, dirty: liveLine.dirty, at: Date.now() } : null);
 };
 if (!process.argv.includes('--konai-render') && !process.argv.includes('--mcp')) {

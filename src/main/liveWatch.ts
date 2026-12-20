@@ -3,6 +3,7 @@
 // has open — by its folder (a writer that renames a new file over the old one would be lost by a watch on the
 // file itself) and by a look every second (some places tell nothing: network folders, folders shared between
 // systems). A tell-tale only says "look": what changed is found by reading. Node only, no Electron.
+import { samePath } from './liveState.ts';
 import { createHash } from 'node:crypto';
 import { watch as fsWatch } from 'node:fs';
 import type { FSWatcher } from 'node:fs';
@@ -28,12 +29,17 @@ export interface LiveWatch {
   look(): Promise<LiveChange | null>;
   /** The file watched, or null; and the revision the app last saw of it. */
   watched(): string | null;
+  /** The watched file's real path (links followed; on Windows written as the folder writes it): what is told to the MCP server, which knows files by their real paths. */
+  real(): string | null;
   known(): string;
   stop(): void;
 }
 
 export function createLiveWatch(opts: { onChange(change: LiveChange): void; pollMs?: number }): LiveWatch {
   let file: string | null = null;
+  /** The file's name as the folder has it (its real path's): what the watcher's tell-tales are compared with. */
+  let realName = '';
+  let realFile: string | null = null;
   /** The revision the app last saw (read or wrote), and the file's size and time when it was last looked at. */
   let known = '';
   let stamp = '';
@@ -52,6 +58,7 @@ export function createLiveWatch(opts: { onChange(change: LiveChange): void; poll
     timer = null;
     settle = null;
     file = null;
+    realFile = null;
   }
 
   /** The change there is to the watched file, or null. `force`: read even when its size and time are as before. */
@@ -102,11 +109,19 @@ export function createLiveWatch(opts: { onChange(change: LiveChange): void; poll
       file = next;
       known = revisionOfText(text ?? '');
       stamp = '';
-      const dir = path.dirname(next), name = path.basename(next);
+      // The real path: a link in the way is followed, and on Windows the name comes as the folder writes it.
+      const real = await fs.realpath(next).catch(() => next);
+      if (file !== next) return;
+      const dir = path.dirname(real), name = path.basename(real);
+      realName = name;
+      realFile = real;
+      // Where the system has no case in its names (Windows, macOS), none is looked at.
+      const caseless = process.platform === 'win32' || process.platform === 'darwin';
+      const named = (a: string, b: string): boolean => (caseless ? a.toLowerCase() === b.toLowerCase() : a === b);
       try {
         watcher = fsWatch(dir, (_event, changed) => {
           // Some systems name no file: then look anyway.
-          if (changed && path.basename(String(changed)) !== name && path.basename(String(changed)) !== `${name}.tmp`) return;
+          if (changed && !named(path.basename(String(changed)), name) && !named(path.basename(String(changed)), `${name}.tmp`)) return;
           if (settle) clearTimeout(settle);
           settle = setTimeout(lookAndTell, SETTLE_MS);
         });
@@ -118,13 +133,14 @@ export function createLiveWatch(opts: { onChange(change: LiveChange): void; poll
       timer.unref?.();
     },
     wrote(target, text) {
-      if (file && path.resolve(target) === path.resolve(file)) {
+      if (file && (samePath(target, file) || samePath(path.basename(target), realName))) {
         known = revisionOfText(text);
         stamp = '';
       }
     },
     look: () => queued(true),
     watched: () => file,
+    real: () => (file ? realFile ?? file : null),
     known: () => known,
     stop() {
       end();

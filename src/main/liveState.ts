@@ -21,7 +21,15 @@ const MAX_AGENT_WRITES = 8;
 export interface LiveEntry { file: string; revision: string; selected: string[]; dirty: boolean; at: number }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const same = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b);
+/**
+ * Whether two paths are one file, as far as their writing tells: resolved by the system's rules, and without
+ * regard to case where the system has none (Windows, macOS). (Both sides write real paths — see liveWatch.ts.)
+ */
+export function samePath(a: string, b: string, p: path.PlatformPath = path, caseless: boolean = process.platform === 'win32' || process.platform === 'darwin'): boolean {
+  const x = p.resolve(a), y = p.resolve(b);
+  return caseless ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+const same = (a: string, b: string): boolean => samePath(a, b);
 
 async function readJson(file: string): Promise<unknown> {
   try {
