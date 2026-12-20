@@ -1,0 +1,63 @@
+{
+ "id": "tight-boxes",
+ "order": 35,
+ "title": "決まった大きさの箱に長い名前を入れる",
+ "kind": "修正",
+ "features": [
+  "B-4 文字幅（はみ出しの注意）"
+ ],
+ "prompt": "この図の箱の名前を、次のとおりに書き換えてください。Web は「Web サーバー (nginx)」、API は「注文 API v2 (REST)」、DB は「PostgreSQL 15 primary」、Queue は「Kafka: order-events」、Mail は「通知メール送信 Worker」です。箱の大きさと場所は変えないでください。字が箱からはみ出すときは、改行するか字を小さくして、箱の中に収めてください。",
+ "expect": {
+  "boxes": [
+   {
+    "name": "web",
+    "text": [
+     "nginx"
+    ]
+   },
+   {
+    "name": "api",
+    "text": [
+     "注文 API"
+    ]
+   },
+   {
+    "name": "db",
+    "text": [
+     "PostgreSQL 15"
+    ]
+   },
+   {
+    "name": "queue",
+    "text": [
+     "Kafka"
+    ]
+   },
+   {
+    "name": "mail",
+    "text": [
+     "通知メール"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "web",
+    "api"
+   ],
+   [
+    "api",
+    "db"
+   ],
+   [
+    "api",
+    "queue"
+   ],
+   [
+    "queue",
+    "mail"
+   ]
+  ]
+ },
+ "edit": {}
+}

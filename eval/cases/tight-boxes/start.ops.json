@@ -1,0 +1,92 @@
+[
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "key": "web",
+   "x": 0,
+   "y": 0,
+   "width": 150,
+   "height": 70,
+   "labels": {
+    "center": "Web"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "key": "api",
+   "x": 260,
+   "y": 0,
+   "width": 150,
+   "height": 70,
+   "labels": {
+    "center": "API"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "key": "db",
+   "x": 520,
+   "y": 0,
+   "width": 150,
+   "height": 70,
+   "labels": {
+    "center": "DB"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "key": "queue",
+   "x": 260,
+   "y": 180,
+   "width": 150,
+   "height": 70,
+   "labels": {
+    "center": "Queue"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "key": "mail",
+   "x": 520,
+   "y": 180,
+   "width": 150,
+   "height": 70,
+   "labels": {
+    "center": "Mail"
+   }
+  }
+ },
+ {
+  "op": "connect",
+  "from": "web",
+  "to": "api"
+ },
+ {
+  "op": "connect",
+  "from": "api",
+  "to": "db"
+ },
+ {
+  "op": "connect",
+  "from": "api",
+  "to": "queue"
+ },
+ {
+  "op": "connect",
+  "from": "queue",
+  "to": "mail"
+ }
+]

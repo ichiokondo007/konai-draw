@@ -1,0 +1,111 @@
+{
+ "id": "english",
+ "order": 34,
+ "title": "英語のラベルの構成図",
+ "kind": "構成図",
+ "features": [
+  "B-4 文字幅（英数字）"
+ ],
+ "prompt": "海外のチーム向けの資料に載せるので、ラベルを全部英語にして構成図を描いてください。箱は Browser、CDN、API GATEWAY、AUTH SERVICE、ORDER SERVICE、PostgreSQL（円柱）、MESSAGE QUEUE、WORKER です。Browser → CDN → API GATEWAY とつなぎ、API GATEWAY から AUTH SERVICE と ORDER SERVICE へつなぎます。ORDER SERVICE は PostgreSQL と MESSAGE QUEUE につなぎ、MESSAGE QUEUE から WORKER へつなぎます。API GATEWAY から AUTH SERVICE への線には「verify JWT」、ORDER SERVICE から MESSAGE QUEUE への線には「publish order event」と書いてください。図の上に、題名「SYSTEM OVERVIEW」を置いてください。",
+ "expect": {
+  "boxes": [
+   {
+    "name": "browser",
+    "text": [
+     "Browser"
+    ]
+   },
+   {
+    "name": "cdn",
+    "text": [
+     "CDN"
+    ]
+   },
+   {
+    "name": "gw",
+    "text": [
+     "API GATEWAY",
+     "Gateway"
+    ]
+   },
+   {
+    "name": "auth",
+    "text": [
+     "AUTH SERVICE",
+     "Auth"
+    ]
+   },
+   {
+    "name": "order",
+    "text": [
+     "ORDER SERVICE",
+     "Order"
+    ]
+   },
+   {
+    "name": "db",
+    "text": [
+     "PostgreSQL"
+    ],
+    "shape": [
+     "cylinder"
+    ]
+   },
+   {
+    "name": "mq",
+    "text": [
+     "MESSAGE QUEUE",
+     "Queue"
+    ]
+   },
+   {
+    "name": "worker",
+    "text": [
+     "WORKER",
+     "Worker"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "browser",
+    "cdn"
+   ],
+   [
+    "cdn",
+    "gw"
+   ],
+   [
+    "gw",
+    "auth"
+   ],
+   [
+    "gw",
+    "order"
+   ],
+   [
+    "order",
+    "db"
+   ],
+   [
+    "order",
+    "mq"
+   ],
+   [
+    "mq",
+    "worker"
+   ]
+  ],
+  "texts": [
+   [
+    "SYSTEM OVERVIEW"
+   ],
+   [
+    "verify JWT"
+   ],
+   [
+    "publish order event"
+   ]
+  ]
+ }
+}

@@ -1,0 +1,84 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "browser",
+    "label": "Browser"
+   },
+   {
+    "key": "cdn",
+    "label": "CDN"
+   },
+   {
+    "key": "gw",
+    "label": "API GATEWAY"
+   },
+   {
+    "key": "auth",
+    "label": "AUTH SERVICE"
+   },
+   {
+    "key": "order",
+    "label": "ORDER SERVICE"
+   },
+   {
+    "key": "db",
+    "label": "PostgreSQL",
+    "shape": "cylinder"
+   },
+   {
+    "key": "mq",
+    "label": "MESSAGE QUEUE"
+   },
+   {
+    "key": "worker",
+    "label": "WORKER"
+   }
+  ],
+  "edges": [
+   {
+    "from": "browser",
+    "to": "cdn"
+   },
+   {
+    "from": "cdn",
+    "to": "gw"
+   },
+   {
+    "from": "gw",
+    "to": "auth",
+    "label": "verify JWT"
+   },
+   {
+    "from": "gw",
+    "to": "order"
+   },
+   {
+    "from": "order",
+    "to": "db"
+   },
+   {
+    "from": "order",
+    "to": "mq",
+    "label": "publish order event"
+   },
+   {
+    "from": "mq",
+    "to": "worker"
+   }
+  ]
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "key": "title",
+   "x": 0,
+   "y": -90,
+   "text": "SYSTEM OVERVIEW",
+   "fontSize": 28
+  }
+ }
+]
