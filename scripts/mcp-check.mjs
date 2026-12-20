@@ -1,5 +1,7 @@
 // Checks the MCP server end to end over stdio, as Claude Code would talk to it: node out/mcp.cjs, and
 // konai-draw --mcp (the repository's electron). Build first (npm run build). Prints ok / FAIL lines.
+import { fileURLToPath } from 'node:url';
+import { realpathSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
@@ -7,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
-const ROOT = new URL('..', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const failures = [];
 const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
@@ -15,6 +17,16 @@ const check = (name, ok, detail = '') => {
 };
 
 /** A JSON-RPC session with a server process: send a request, wait for its answer. */
+/** A server ended as a client ends it: its input closed (it then ends by itself — on Windows the server is a child of the program started, and only this reaches it), stopped if it has not ended shortly after. */
+const ended = (child) => new Promise((done) => {
+  if (child.exitCode !== null) return done();
+  const t = setTimeout(() => { child.kill(); done(); }, 5000);
+  child.once('exit', () => { clearTimeout(t); done(); });
+  child.stdin.end();
+});
+/** A scratch folder taken away; on Windows a program that just ended may hold it for a moment — tried again, and no failure of the check. */
+const cleared = (dir) => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }); } catch { /* left to the system's cleaning */ } };
+
 function session(cmd, args, cwd, env) {
   const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
   let buf = '', stderr = '', next = 1;
@@ -41,16 +53,18 @@ function session(cmd, args, cwd, env) {
   });
   const notify = (method, params) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
   const call = async (name, args, timeout) => (await request('tools/call', { name, arguments: args }, timeout)).result;
-  return { request, notify, call, close: () => child.kill(), stderr: () => stderr };
+  return { request, notify, call, close: () => ended(child), stderr: () => stderr };
 }
 
 async function run(label, cmd, args, { full = true } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'konai-mcp-check-'));
   // A throwaway user data folder with no library: the owner's settings are never read.
-  const s = session(cmd, args, work, { KONAI_USER_DATA: join(work, '.userdata') });
+  // (KONAI_MCP_DEBUG: on Windows the app notes what its standard input and output are, for when it does not answer.)
+  const note = join(work, '.mcp-debug.txt');
+  const s = session(cmd, args, work, { KONAI_USER_DATA: join(work, '.userdata'), KONAI_MCP_DEBUG: note });
   try {
     const init = await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mcp-check', version: '1' } });
-    check(`${label}: initialize`, init.result?.serverInfo?.name === 'konai-draw', JSON.stringify(init.error ?? '') + s.stderr().slice(0, 300));
+    check(`${label}: initialize`, init.result?.serverInfo?.name === 'konai-draw', JSON.stringify(init.error ?? '') + s.stderr().slice(0, 300) + (existsSync(note) ? ` [${readFileSync(note, 'utf8').trim()}]` : ''));
     s.notify('notifications/initialized', {});
     const list = await s.request('tools/list', {});
     const names = (list.result?.tools ?? []).map((t) => t.name).sort();
@@ -257,8 +271,8 @@ async function run(label, cmd, args, { full = true } = {}) {
       over?.isError === true && /did not export it.*photo-diagram\.png/.test(over.content[0].text) && out?.isError === true && /outside the working folder/.test(out.content[0].text)
       && none?.isError === true && /draw it first/.test(none.content[0].text) && !existsSync(join(work, '..', 'out.png')), JSON.stringify([over, out, none]).slice(0, 400));
   } finally {
-    s.close();
-    rmSync(work, { recursive: true, force: true });
+    await s.close();
+    cleared(work);
   }
 }
 
@@ -311,7 +325,7 @@ async function runSettings(label, cmd, args) {
     writeFileSync(join(work, 'live.konai'), JSON.stringify(liveDoc));
     const liveChanged = json(await s.call('describe', { file: 'live.konai' }));
     const liveNext = json(await s.call('apply_ops', { file: 'live.konai', ops: [{ op: 'update', id: 'api', set: { label: 'Gateway' } }] }));
-    const agentNoted = JSON.parse(readFileSync(join(userData, 'live-agent.json'), 'utf8')).writes.some((w) => w.file === join(work, 'live.konai') && w.revision === liveNext?.revision);
+    const agentNoted = JSON.parse(readFileSync(join(userData, 'live-agent.json'), 'utf8')).writes.some((w) => w.file === realpathSync.native(join(work, 'live.konai')) && w.revision === liveNext?.revision);
     check(`${label}: describe says the drawing is open in konai-draw and what is selected there; what the person changed since is said by describe and with the next change; the server notes what it wrote`,
       liveSeen?.open === true && JSON.stringify(liveSeen.selected) === '["api"]' && liveSeen.userChanges === undefined && JSON.stringify(liveChanged?.userChanges) === '{"added":[],"changed":["web"],"removed":[]}'
       && /the user changed the drawing since your last change — changed: web/.test(liveNext?.notes?.[0] ?? '') && agentNoted, JSON.stringify([liveSeen?.open, liveSeen?.selected, liveChanged?.userChanges, liveNext?.notes]).slice(0, 400));
@@ -342,8 +356,8 @@ async function runSettings(label, cmd, args) {
     const side = png ? Math.max(png.readUInt32BE(16), png.readUInt32BE(20)) : 0;
     check(`${label}: render keeps to the settings' size`, side > 0 && side <= 500, `long side ${side}`);
   } finally {
-    s.close();
-    rmSync(work, { recursive: true, force: true });
+    await s.close();
+    cleared(work);
   }
 }
 

@@ -1,6 +1,7 @@
 // What the MCP server's tools do, apart from MCP itself: read a .konai file, change it through the operations
 // entry point (core/ops.ts) and write it back; describe it; step back through what this server wrote; find
 // icons in the konai-draw library. Node only (files), no Electron. See docs/superpowers/specs/2026-12-07-mcp-server-design.md.
+import { replaceFile } from '../main/replaceFile.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -30,6 +31,7 @@ import { readExportOptions } from '../core/exportOptions.ts';
 import { isExportOfOurs } from '../core/pngMeta.ts';
 import { changesBetween } from '../core/liveSync.ts';
 import { noteAgentWrite, readLiveState } from '../main/liveState.ts';
+import { unusableName } from './workDir.ts';
 
 export type ToolResult = { ok: true; data: unknown } | { ok: false; error: string };
 
@@ -105,13 +107,22 @@ function svgSize(text: string): { width: number; height: number } | null {
 /** What draws a file's picture for an export (konai-draw itself, started headless; another in tests). */
 export type ExportDrawer = (file: string, options: unknown) => Promise<{ png: Uint8Array; info: ExportInfo } | string>;
 
-export function createTools(opts: { cwd: string; userDataDir: string | null; exportDrawer?: ExportDrawer }): Tools {
+/**
+ * `cwd`: the working folder. `noFolder`: there is none (the server was started where nothing is to be drawn
+ * and was told no folder — see workDir.ts): why, said to whoever names a file. `platform`: the system whose
+ * rules for file names hold (left out: this one).
+ */
+export function createTools(opts: { cwd: string; userDataDir: string | null; exportDrawer?: ExportDrawer; noFolder?: string; platform?: string }): Tools {
+  const platform = opts.platform ?? process.platform;
   /** Per file: the texts before each change this server made (oldest first), and the text it wrote last. */
   const history = new Map<string, { before: string[]; wrote: string }>();
 
   async function filePath(file: unknown): Promise<string | { error: string }> {
     if (typeof file !== 'string' || !file) return { error: 'file must be the path of a .konai file' };
     if (path.extname(file).toLowerCase() !== '.konai') return { error: 'file must end in .konai' };
+    if (opts.noFolder) return { error: opts.noFolder };
+    const unusable = unusableName(path.basename(file), platform);
+    if (unusable) return { error: `${path.basename(file)}: ${unusable}` };
     let cwd: string, parent: string;
     try {
       cwd = await fs.realpath(opts.cwd);
@@ -139,6 +150,9 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
     if (typeof to !== 'string' || !to.trim()) return { error: 'path must be where to write the picture: a .png inside the working folder, e.g. "docs/images/architecture.png"' };
     const ext = path.extname(to).toLowerCase();
     if (ext !== '.png') return { error: `path must end in .png (PNG is the format there is)${ext === '.konai' ? ': the drawing itself is the .konai file' : ''}` };
+    if (opts.noFolder) return { error: opts.noFolder };
+    const unusable = unusableName(path.basename(to), platform);
+    if (unusable) return { error: `${path.basename(to)}: ${unusable}` };
     let cwd: string;
     try {
       cwd = await fs.realpath(opts.cwd);
@@ -198,7 +212,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
     const tmp = path.join(path.dirname(full), `.${path.basename(full)}.${randomBytes(6).toString('hex')}.tmp`);
     try {
       await fs.writeFile(tmp, text);
-      await fs.rename(tmp, full);
+      await replaceFile(tmp, full);
     } catch (err) {
       await fs.rm(tmp, { force: true });
       throw err;

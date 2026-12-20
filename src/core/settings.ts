@@ -87,7 +87,8 @@ export function readSettings(raw: unknown): Settings {
 export function parseSettingsText(text: string): { ok: true; raw: Record<string, unknown> } | { ok: false; error: string } {
   let data: unknown;
   try {
-    data = JSON.parse(text);
+    // (An editor of Windows may put a byte order mark first: passed over.)
+    data = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }

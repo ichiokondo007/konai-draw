@@ -1,0 +1,46 @@
+# The smoke test (the real app, driven) on Linux and Windows. On Windows its windows are real ones and checks
+# that lean on time may fail there: it runs, its log is kept, and it does not fail the whole (until it is steady).
+# See docs/superpowers/specs/2026-12-21-windows-design.md §3.1.
+name: smoke
+on:
+  push:
+    branches: [main, feat/windows]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  smoke:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The test drives a window 1280 px wide; the runner's screen is 1024 × 768 as it comes.
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: smoke test
+        continue-on-error: ${{ runner.os == 'Windows' }}
+        shell: bash
+        run: set -o pipefail; npm run smoke 2>&1 | tee smoke.log
+      - name: keep the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-${{ matrix.os }}
+          path: smoke.log
+          if-no-files-found: ignore

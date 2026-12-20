@@ -5,6 +5,7 @@
 // - live-agent.json, written by the server: the revisions it wrote last. The app reads it to say "the AI
 //   changed" rather than "the file changed" for those.
 // Paths and ids only, no drawing's content. Node only, no Electron.
+import { replaceFile } from './replaceFile.ts';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -21,7 +22,24 @@ const MAX_AGENT_WRITES = 8;
 export interface LiveEntry { file: string; revision: string; selected: string[]; dirty: boolean; at: number }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-const same = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b);
+/**
+ * Whether two paths are one file, as far as their writing tells: resolved by the system's rules, and without
+ * regard to case where the system has none (Windows, macOS). (Both sides write real paths — see liveWatch.ts.)
+ */
+export function samePath(a: string, b: string, p: path.PlatformPath = path, caseless: boolean = process.platform === 'win32' || process.platform === 'darwin'): boolean {
+  const x = p.resolve(a), y = p.resolve(b);
+  return caseless ? x.toLowerCase() === y.toLowerCase() : x === y;
+}
+const same = (a: string, b: string): boolean => samePath(a, b);
+/** One file, though written two ways (through a link, by Windows' short name): by their writing, else by where they really are. */
+async function sameFile(a: string, b: string): Promise<boolean> {
+  if (same(a, b)) return true;
+  try {
+    return same(await fs.realpath(a), await fs.realpath(b));
+  } catch {
+    return false;
+  }
+}
 
 async function readJson(file: string): Promise<unknown> {
   try {
@@ -35,7 +53,7 @@ async function writeJson(file: string, value: unknown): Promise<void> {
   const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
   try {
     await fs.writeFile(tmp, JSON.stringify(value));
-    await fs.rename(tmp, file);
+    await replaceFile(tmp, file);
   } catch {
     await fs.rm(tmp, { force: true }).catch(() => undefined);
   }
@@ -52,7 +70,7 @@ export async function readLiveState(userData: string | null, file: string, now: 
   const data = await readJson(path.join(userData, LIVE_STATE_FILE));
   const list: readonly unknown[] = isRecord(data) && Array.isArray(data.drawings) ? data.drawings : [];
   for (const v of list) {
-    if (!isRecord(v) || typeof v.file !== 'string' || !same(v.file, file) || typeof v.at !== 'number' || now - v.at > LIVE_STATE_FRESH_MS || now < v.at - LIVE_STATE_FRESH_MS) continue;
+    if (!isRecord(v) || typeof v.file !== 'string' || typeof v.at !== 'number' || now - v.at > LIVE_STATE_FRESH_MS || now < v.at - LIVE_STATE_FRESH_MS || !(await sameFile(v.file, file))) continue;
     const selected: readonly unknown[] = Array.isArray(v.selected) ? v.selected : [];
     return { revision: typeof v.revision === 'string' ? v.revision : '', selected: selected.filter((s): s is string => typeof s === 'string' && s !== '').slice(0, MAX_SELECTED), dirty: v.dirty === true };
   }
@@ -73,5 +91,6 @@ export async function agentWrote(userData: string | null, file: string, revision
   if (!userData) return false;
   const data = await readJson(path.join(userData, AGENT_WRITES_FILE));
   const list: readonly unknown[] = isRecord(data) && Array.isArray(data.writes) ? data.writes : [];
-  return list.some((w) => isRecord(w) && typeof w.file === 'string' && same(w.file, file) && w.revision === revision);
+  for (const w of list) if (isRecord(w) && typeof w.file === 'string' && w.revision === revision && await sameFile(w.file, file)) return true;
+  return false;
 }

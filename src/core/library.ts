@@ -58,7 +58,8 @@ export function emptyLibraryMeta(): LibraryMeta {
 export function parseLibraryMeta(text: string): ParsedLibraryMeta {
   let data: unknown;
   try {
-    data = JSON.parse(text);
+    // (An editor of Windows may put a byte order mark first: passed over.)
+    data = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }

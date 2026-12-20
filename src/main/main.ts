@@ -1,10 +1,12 @@
 // Electron main process: window, menu and file IPC.
 // Bundled by esbuild into out/main.cjs, so __dirname is out/ at run time.
+import { replaceFile } from './replaceFile.ts';
 import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, nativeImage, shell } from 'electron';
 import type { MenuItemConstructorOptions, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { fstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import os from 'node:os';
 import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../konai-api.ts';
 import { registerLibraryIpc } from './library.ts';
@@ -38,6 +40,9 @@ const withExtension = (file: string, ext: string): string => (path.extname(file)
 const approvedPaths = new Set<string>();
 let win: BrowserWindow | null = null;
 
+// KONAI_APP_DATA: the app's data folder put elsewhere (the checks of a package use it, so that the owner's own
+// settings and autosave are never touched — on every system; XDG_CONFIG_HOME does this on Linux only).
+if (process.env.KONAI_APP_DATA) app.setPath('userData', process.env.KONAI_APP_DATA);
 const userFile = (name: string): string => path.join(app.getPath('userData'), name);
 
 /** A non-null object (arrays too), whose fields can be read and checked one by one. */
@@ -235,7 +240,7 @@ ipcMain.handle('open-images', async (): Promise<PickedImages | null> => {
 const live = createLiveWatch({
   onChange: (change) => {
     // Whose change: the MCP server notes the revisions it writes (liveState.ts).
-    void agentWrote(app.getPath('userData'), change.file, change.revision).then((agent) => {
+    void agentWrote(app.getPath('userData'), live.real() ?? change.file, change.revision).then((agent) => {
       if (win && !win.isDestroyed()) win.webContents.send('live-change', { ...change, by: agent ? 'agent' : 'other' });
     });
   },
@@ -244,7 +249,7 @@ const live = createLiveWatch({
 // grown old is of an app that is gone), taken away when no file is followed and when the app quits.
 let liveLine: { selected: string[]; dirty: boolean } | null = null;
 const tellLive = (): void => {
-  const file = live.watched();
+  const file = live.real();
   void writeLiveState(app.getPath('userData'), file && liveLine ? { file, revision: live.known(), selected: liveLine.selected, dirty: liveLine.dirty, at: Date.now() } : null);
 };
 if (!process.argv.includes('--konai-render') && !process.argv.includes('--mcp')) {
@@ -319,7 +324,7 @@ ipcMain.handle('autosave', async (_e, text: unknown): Promise<void> => {
     await fs.mkdir(app.getPath('userData'), { recursive: true });
     const tmp = userFile('autosave.konai.tmp');
     await fs.writeFile(tmp, text);
-    await fs.rename(tmp, userFile('autosave.konai'));
+    await replaceFile(tmp, userFile('autosave.konai'));
   } catch {
     // Autosave is best effort; an explicit save reports errors.
   }
@@ -339,7 +344,7 @@ ipcMain.handle('autosave-image', async (_e, fileId: unknown, entry: unknown): Pr
   try {
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(`${file}.tmp`, JSON.stringify({ mimeType: entry.mimeType, dataURL: entry.dataURL }));
-    await fs.rename(`${file}.tmp`, file);
+    await replaceFile(`${file}.tmp`, file);
   } catch {
     // Best effort, like the drawing's autosave.
   }
@@ -399,7 +404,7 @@ ipcMain.handle('save-prefs', async (_e, obj: unknown): Promise<void> => {
       // Written beside and put in place: a reader never sees half a file.
       const file = userFile('prefs.json');
       await fs.writeFile(`${file}.tmp`, text);
-      await fs.rename(`${file}.tmp`, file);
+      await replaceFile(`${file}.tmp`, file);
     } catch {
       // Preferences are best effort.
     }
@@ -445,8 +450,21 @@ if (MCP_MODE) {
   process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   // render starts this app again with --konai-render: from the repository, the app's folder goes with it.
   process.env.KONAI_APP_DIR = app.isPackaged ? '' : app.getAppPath();
-  process.stdin.on('end', () => app.quit());
-  require(path.join(__dirname, 'mcp.cjs'));
+  if (process.platform === 'win32') {
+    // Windows: an app with windows cannot talk over its standard input and output from here (the CI showed it:
+    // no answer to the first message). The server runs as this same program started as plain Node.js, which
+    // can, with this process's input and output handed on as they are; this process waits for it and ends with it.
+    if (process.env.KONAI_MCP_DEBUG) {
+      const fds = [0, 1, 2].map((fd) => { try { const st = fstatSync(fd); return st.isFIFO() ? 'pipe' : st.isFile() ? 'file' : st.isCharacterDevice() ? 'char' : 'other'; } catch (err) { return err instanceof Error ? err.message.slice(0, 40) : 'error'; } });
+      try { writeFileSync(process.env.KONAI_MCP_DEBUG, `fds ${fds.join(' | ')}\n`); } catch { /* only a note */ }
+    }
+    const server = spawn(process.execPath, [path.join(__dirname, 'mcp.cjs'), ...process.argv.slice(1)], { stdio: 'inherit', windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+    server.on('error', (err) => { process.stderr.write(`konai-draw MCP server: could not start (${err.message})\n`); app.exit(1); });
+    server.on('exit', (code) => app.exit(code ?? 0));
+  } else {
+    process.stdin.on('end', () => app.quit());
+    require(path.join(__dirname, 'mcp.cjs'));
+  }
 }
 
 /**
@@ -462,6 +480,10 @@ const givenProfile = process.argv.find((a) => a.startsWith('--konai-profile='))?
 const renderProfile = RENDER_MODE ? givenProfile || mkdtempSync(path.join(os.tmpdir(), 'konai-render-')) : null;
 if (renderProfile) app.setPath('userData', renderProfile);
 if (renderProfile && !givenProfile) process.on('exit', () => rmSync(renderProfile, { recursive: true, force: true }));
+
+// macOS: a server without a window, and a render that is over in a moment, have no place in the Dock (an
+// icon would come up and bounce at every picture).
+if (process.platform === 'darwin' && (MCP_MODE || RENDER_MODE)) app.dock?.hide();
 
 async function renderAndQuit(): Promise<void> {
   const done = (status: number, why = ''): void => {

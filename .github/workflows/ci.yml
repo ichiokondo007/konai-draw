@@ -1,0 +1,46 @@
+# Checks konai-draw on Windows, Linux and macOS: the unit tests and the MCP server (with render and export)
+# everywhere; on Windows also the package (the installed konai-draw.exe --mcp). Each check runs though one before
+# it failed. The smoke test is a workflow of its own (smoke.yml): it takes long. See docs/superpowers/specs/2026-12-21-windows-design.md §3.1.
+name: ci
+on:
+  push:
+    branches: [main, feat/windows]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Ubuntu 24.04 does not let Electron's sandbox start without this.
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: unit tests
+        run: npm test
+      - name: MCP server (node and electron --mcp; render, export)
+        if: ${{ !cancelled() && runner.os != 'Linux' }}
+        run: npm run mcp-check
+      - name: MCP server (node and electron --mcp; render, export)
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        run: xvfb-run -a npm run mcp-check
+      - name: package (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: npm run dist
+      - name: the packaged app and its --mcp (Windows)
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: npm run check-package

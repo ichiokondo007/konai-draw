@@ -2,6 +2,7 @@
 // folder of the open drawing's working folder read (looked for upward, as a folder's settings are), templates
 // taken in from files the user picks and written out into a folder the user picks. The page names no paths:
 // a template is named by its id (its file's name), which is checked to be a plain file name.
+import { replaceFile } from './replaceFile.ts';
 import { ipcMain } from 'electron';
 import type { OpenDialogOptions, OpenDialogReturnValue } from 'electron';
 import fs from 'node:fs/promises';
@@ -70,7 +71,7 @@ async function writeSafe(file: string, text: string): Promise<void> {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const tmp = `${file}.tmp`;
   await fs.writeFile(tmp, text);
-  await fs.rename(tmp, file);
+  await replaceFile(tmp, file);
 }
 
 export function registerTemplatesIpc(deps: Deps): void {

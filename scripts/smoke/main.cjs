@@ -37,9 +37,20 @@ app.whenReady().then(async () => {
   await sleep(1500);
   const win = BrowserWindow.getAllWindows()[0];
   const wc = win.webContents;
+  // The page is 1280 × 772 whatever the system puts round a window: the checks are written for that size (a
+  // window of 1280 × 800 with a menu bar of 28 px, as on the machine they were written on). Elsewhere the
+  // menu bar may be away or lower (775, 800 high). Not on Windows: there the test does not run to its end yet
+  // either way, and went less far with the page set (see the Windows design, §8.5).
+  const sizeWas = win.getContentSize();
+  if (process.platform !== 'win32') win.setContentSize(1280, 772);
+  await sleep(300);
+  console.log(`ok   the page is 1280 × 772 — was ${sizeWas.join(' × ')}, is ${win.getContentSize().join(' × ')}`);
   const problems = [];
   wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message} @ ${String(e.sourceId ?? '').split('/').pop()}:${e.lineNumber ?? '?'}`); });
   const js = (code) => wc.executeJavaScript(code);
+  // A slow machine (the CI's) may not have the page up after the wait above: waited for until it is there.
+  for (let i = 0; i < 120 && !(await js('!!window.__konaiDebug').catch(() => false)); i++) await sleep(250);
+  await sleep(500);
   const key = async (k, modifiers = []) => {
     wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers });
     if (!modifiers.length && k.length === 1) wc.sendInputEvent({ type: 'char', keyCode: k });

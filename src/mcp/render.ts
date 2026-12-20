@@ -1,7 +1,8 @@
 // Drawing a .konai file to PNG with konai-draw itself: it is started headless with --konai-render (see
 // src/main/main.ts), so the picture is what the app's PNG export draws, fonts and all.
 import { spawn } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tidy } from './scratch.ts';
 import os from 'node:os';
 import path from 'node:path';
 import { RENDER_SIDE } from '../core/settings.ts';
@@ -55,7 +56,8 @@ export async function exportFile(file: string, options: unknown): Promise<{ png:
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    // (Never at the cost of the picture: on Windows the app that just ended may still hold a file here.)
+    await tidy(dir);
   }
 }
 
@@ -123,6 +125,7 @@ export async function renderFile(file: string, region: Box | null, ids = false, 
   } catch (err) {
     return err instanceof Error ? err.message : String(err);
   } finally {
-    await rm(dir, { recursive: true, force: true });
+    // (Never at the cost of the picture: on Windows the app that just ended may still hold a file here.)
+    await tidy(dir);
   }
 }

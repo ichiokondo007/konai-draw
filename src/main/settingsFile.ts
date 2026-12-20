@@ -1,6 +1,7 @@
 // The settings file on disk (see core/settings.ts), without Electron: read with what is wrong passed over, and
 // written whole by a temporary file and a rename, keeping what this version does not know. Used by the main
 // process (the library's list, the settings window).
+import { replaceFile } from './replaceFile.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -38,7 +39,7 @@ export async function writeSettingsFile(file: string, settings: Settings): Promi
   const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
   try {
     await fs.writeFile(tmp, settingsText(now.raw, settings));
-    await fs.rename(tmp, file);
+    await replaceFile(tmp, file);
   } catch (err) {
     await fs.rm(tmp, { force: true }).catch(() => undefined);
     throw err;

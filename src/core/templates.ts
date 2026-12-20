@@ -78,7 +78,7 @@ export function readTemplate(text: string, id: string, source: TemplateSource): 
   if (!r.ok || !r.elements.length) return null;
   let raw: unknown = null;
   try {
-    const data: unknown = JSON.parse(text);
+    const data: unknown = JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
     raw = isRecord(data) ? data.template : null;
   } catch {
     return null;

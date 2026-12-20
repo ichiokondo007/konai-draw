@@ -1,0 +1,161 @@
+{
+ "meta": {
+  "name": "cmp-main-2",
+  "date": "2026-12-20T23:21:16.737Z",
+  "kind": "llm",
+  "model": "sonnet",
+  "cli": "2.1.332 (Claude Code)",
+  "commit": "55336e5",
+  "server": "253bffd72f17",
+  "runs": 1,
+  "budgetUsd": 0.6,
+  "timeoutSeconds": 300
+ },
+ "summary": {
+  "cases": 1,
+  "passed": 0,
+  "warnings": 10,
+  "crossings": 0,
+  "applyOps": 7,
+  "refused": 1,
+  "costUsd": 0.166,
+  "seconds": 56.7,
+  "sessions": 1,
+  "unfinished": 0,
+  "passedBefore": 0,
+  "hints": 0,
+  "looseLines": 0
+ },
+ "cases": [
+  {
+   "id": "wiring-bus",
+   "title": "共通の線（バス線）のある配線図",
+   "kind": "配線図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 3,
+       "total": 9,
+       "missing": [
+        "mcu.3V3>temp.VCC",
+        "mcu.3V3>humid.VCC",
+        "mcu.3V3>light.VCC",
+        "mcu.GND>temp.GND",
+        "mcu.GND>humid.GND",
+        "mcu.GND>light.GND"
+       ]
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 10,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 10
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 27,
+       "byType": {
+        "rectangle": 6,
+        "text": 2,
+        "ellipse": 8,
+        "line": 11
+       }
+      },
+      "size": {
+       "width": 1560,
+       "height": 430
+      },
+      "keyShare": 0.59,
+      "edit": null,
+      "pass": false,
+      "passBefore": false
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 7,
+      "refused": 1,
+      "ops": 49,
+      "opKinds": {
+       "create": 16,
+       "update": 10,
+       "connect": 22,
+       "delete": 1
+      },
+      "warningsSeen": 23,
+      "render": 4,
+      "renderIds": 0,
+      "describe": 2,
+      "undo": 0,
+      "listIcons": 0,
+      "listTemplates": 0,
+      "selectedSaid": 0,
+      "userChangesSaid": 0,
+      "exports": 0,
+      "exportsRefused": 0,
+      "otherTools": 0,
+      "turns": 14,
+      "seconds": 56.7,
+      "costUsd": 0.16604880000000002,
+      "tokens": {
+       "input": 18,
+       "output": 7571,
+       "cacheRead": 102153,
+       "cacheWrite": 19945
+      }
+     },
+     "rendered": false
+    }
+   ],
+   "pass": false
+  }
+ ]
+}

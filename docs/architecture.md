@@ -793,6 +793,19 @@ sequenceDiagram
 - **状態ファイル**（`main/liveState.ts`）：アプリが `userData/live.json` に、開いている図のパス・版・選んでいる要素（`key`、無ければ id。20 個まで）・未保存かどうか・時刻を書く（選択が変わったら書き直す。20 秒ごとに更新。60 秒より古い行は無いものとして扱う）。MCP サーバーは `userData/live-agent.json` に、自分が書いた版を残す（アプリが「AI が」と「ファイルが」を言い分けるため）。どちらもパスと id だけで、図の中身は入れない。
 - **MCP**（`mcp/tools.ts`）：`describe` は `open`・`selected`（状態ファイルから）と `userChanges`（サーバーが最後に書いた中身と今のファイルを `changesBetween` で比べたもの）を返す。`apply_ops` は、人の変更を**まだ伝えていない**とき（その版で `describe` も呼ばれておらず、`expectedRevision` も今の版でない）、1 回だけ何も当てずに断って、人が変えた所を伝える。次の呼び出しは通り、返事の `notes` にもう一度入る。説明文は足していない。
 
+### 5.30 Windows・macOS で気をつけている所
+
+設計：`docs/superpowers/specs/2026-12-21-windows-design.md`。CI（`.github/workflows/ci.yml`・`smoke.yml`）が Windows・Linux・macOS で確かめる。
+
+- **作業フォルダ**（`mcp/workDir.ts` の `chooseWorkDir`。純粋）：`--workdir` → `KONAI_WORKDIR` → `CLAUDE_PROJECT_DIR`（Claude Code が渡す）→ 起動した場所。起動した場所がシステムやプログラムのフォルダ（ドライブの根、`C:\Windows`、Program Files、AppData、アプリ自身のフォルダ、macOS の `/Applications` など）なら、作業フォルダ無しとして、どのファイルも「`--workdir` で指定してください」と断る。
+- **`--mcp` の起動**（`main/main.ts`）：Windows では、画面のアプリの主プロセスは標準入出力で話せない（CI で確かめた）。`--mcp` は、同じ exe を Node として（`ELECTRON_RUN_AS_NODE=1`）`out/mcp.cjs` で起動し直し、標準入出力をそのまま渡して、子の終了で終わる。Linux・macOS は主プロセスの中でそのまま動かす。macOS では `--mcp` と `--konai-render` のとき Dock に出さない。
+- **同じファイルか**（`main/liveState.ts` の `samePath`）：OS のパスの決まりで比べ、Windows と macOS では大文字・小文字を見ない。それでも違えば、実際の場所（`fs.realpath`）で比べる（リンク経由、Windows の短い名前）。アプリは、見張っているファイルを実際のパスで `live.json` に書く（`liveWatch.real()`）。見張りの知らせのファイル名も同じ比べ方。
+- **名前の変更による置き換え**（`main/replaceFile.ts`）：`EPERM`・`EBUSY`・`EACCES`（ほかのプログラムがファイルを開いている）は、20・50・100・200・400 ミリ秒待ってやり直す。それでもだめなら、一時ファイルを消して「ほかのプログラムが開いています」と断る。名前の変更で書く 10 か所が使う。
+- **一時フォルダ**（`mcp/scratch.ts`）：render・export の片付け（`tidy`）は失敗しても結果を捨てない。サーバーの起動のとき、1 日より古い `konai-mcp-*`・`konai-render-*` などを消す（`sweepScratch`）。
+- **ファイルの中身と名前**：先頭の BOM は読み飛ばす（図・設定・テンプレート・素材のメモ）。Windows で作れない名前（`con`、`:` や `?` の入った名前、末尾の点や空白）は、書く前に断る（`unusableName`）。
+- **アプリのデータの場所**：`KONAI_APP_DATA` で差し替えられる（パッケージの確認が使う。どの OS でも）。
+- 改行は `.gitattributes` で LF に固定（テストがファイルをバイトで比べ、図の版は中身のハッシュなので）。
+
 ## 6. セキュリティ
 
 | 対策 | 内容 |
