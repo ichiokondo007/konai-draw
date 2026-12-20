@@ -294,7 +294,7 @@ npm run dist
 
 ## AI に描かせる（MCP サーバー）
 
-Claude Code などの AI から、konai-draw の図（`.konai`）を描かせることができます。AI は MCP サーバーを通して図形・線・文字・アイコンを置き、描いた図を画像で確かめて直します。できあがったファイルを konai-draw で開いて見てください（描いている間の様子は見えません）。今は Linux で動きます。
+Claude Code などの AI から、konai-draw の図（`.konai`）を描かせることができます。AI は MCP サーバーを通して図形・線・文字・アイコンを置き、描いた図を画像で確かめて直します。konai-draw で図のファイルを開いておくと、描かれていく様子がそのまま見えます。Linux と Windows で動きます（どちらも、変更のたびに自動のテストで MCP サーバー・画像の描き出し・書き出しを確かめています。macOS は、パッケージは作っていませんが、リポジトリから使う形は同じテストを通しています）。
 
 ### 登録
 
@@ -309,6 +309,46 @@ claude mcp add konai-draw -- /path/to/konai-draw-0.9.0.AppImage --mcp
 ```
 claude mcp add konai-draw -- node /path/to/konai-draw/out/mcp.cjs
 ```
+
+Windows の場合（**インストーラーで入れた konai-draw** を使います。ポータブル版は、起動のたびに自分を展開するので遅くなります）：
+
+```
+claude mcp add konai-draw -- "C:\Users\<名前>\AppData\Local\Programs\konai-draw\konai-draw.exe" --mcp
+```
+
+`<名前>` は Windows のユーザー名です。インストール先を変えたときは、その場所の `konai-draw.exe` を書いてください。
+
+### 作業フォルダ
+
+AI が読み書きできるのは、**作業フォルダの中**の図だけです。作業フォルダは、次の順で決まります。
+
+1. 起動のときの `--workdir <フォルダ>`
+2. 環境変数 `KONAI_WORKDIR`
+3. Claude Code が渡すプロジェクトのフォルダ（何も書かなくてよい）
+4. サーバーが起動された場所
+
+Claude Code は 3 で決まるので、何も書かなくて動きます。**プロジェクトを持たないクライアント（Claude Desktop など）は、`--workdir` を書いてください。** 書かないと、システムのフォルダで起動されるので、konai-draw は「作業フォルダを指定してください」と断ります。
+
+Claude Desktop の設定（Windows は `%APPDATA%\Claude\claude_desktop_config.json`。JSON の中では `\` を 2 つ重ねます）：
+
+```json
+{
+  "mcpServers": {
+    "konai-draw": {
+      "command": "C:\\Users\\<名前>\\AppData\\Local\\Programs\\konai-draw\\konai-draw.exe",
+      "args": ["--mcp", "--workdir", "C:\\Users\\<名前>\\Documents\\figures"]
+    }
+  }
+}
+```
+
+Linux の AppImage でも同じです（`"command": "/path/to/konai-draw-0.9.0.AppImage", "args": ["--mcp", "--workdir", "/home/<名前>/figures"]`）。
+
+Windows で気をつけること：
+
+- 図や書き出した PNG を、ほかのプログラム（画像を見るアプリ、同期のソフト）が開いている間は、書き込めないことがあります。konai-draw は 1 秒弱やり直し、それでもだめなら「ほかのプログラムが開いています」と知らせます。閉じてから、もう一度頼んでください。
+- `con`・`nul` などの名前や、`: ? * < > |` の入った名前のファイルは、Windows では作れません（そう断ります）。
+- メモ帳などが先頭に印（BOM）を付けて保存した図や設定も読めます。
 
 ### 頼み方の例
 

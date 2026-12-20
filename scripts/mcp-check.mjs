@@ -17,6 +17,16 @@ const check = (name, ok, detail = '') => {
 };
 
 /** A JSON-RPC session with a server process: send a request, wait for its answer. */
+/** A server ended as a client ends it: its input closed (it then ends by itself — on Windows the server is a child of the program started, and only this reaches it), stopped if it has not ended shortly after. */
+const ended = (child) => new Promise((done) => {
+  if (child.exitCode !== null) return done();
+  const t = setTimeout(() => { child.kill(); done(); }, 5000);
+  child.once('exit', () => { clearTimeout(t); done(); });
+  child.stdin.end();
+});
+/** A scratch folder taken away; on Windows a program that just ended may hold it for a moment — tried again, and no failure of the check. */
+const cleared = (dir) => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }); } catch { /* left to the system's cleaning */ } };
+
 function session(cmd, args, cwd, env) {
   const child = spawn(cmd, args, { cwd, env: { ...process.env, ...env }, stdio: ['pipe', 'pipe', 'pipe'] });
   let buf = '', stderr = '', next = 1;
@@ -43,7 +53,7 @@ function session(cmd, args, cwd, env) {
   });
   const notify = (method, params) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
   const call = async (name, args, timeout) => (await request('tools/call', { name, arguments: args }, timeout)).result;
-  return { request, notify, call, close: () => child.kill(), stderr: () => stderr };
+  return { request, notify, call, close: () => ended(child), stderr: () => stderr };
 }
 
 async function run(label, cmd, args, { full = true } = {}) {
@@ -261,8 +271,8 @@ async function run(label, cmd, args, { full = true } = {}) {
       over?.isError === true && /did not export it.*photo-diagram\.png/.test(over.content[0].text) && out?.isError === true && /outside the working folder/.test(out.content[0].text)
       && none?.isError === true && /draw it first/.test(none.content[0].text) && !existsSync(join(work, '..', 'out.png')), JSON.stringify([over, out, none]).slice(0, 400));
   } finally {
-    s.close();
-    rmSync(work, { recursive: true, force: true });
+    await s.close();
+    cleared(work);
   }
 }
 
@@ -346,8 +356,8 @@ async function runSettings(label, cmd, args) {
     const side = png ? Math.max(png.readUInt32BE(16), png.readUInt32BE(20)) : 0;
     check(`${label}: render keeps to the settings' size`, side > 0 && side <= 500, `long side ${side}`);
   } finally {
-    s.close();
-    rmSync(work, { recursive: true, force: true });
+    await s.close();
+    cleared(work);
   }
 }
 

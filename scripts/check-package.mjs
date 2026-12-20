@@ -185,6 +185,16 @@ try {
   await new Promise((r) => child.exitCode !== null ? r() : child.once('exit', r));
 }
 
+/** A server ended as a client ends it: its input closed (it then ends by itself — on Windows the server is a child of the program started, and only this reaches it), stopped if it has not ended shortly after. */
+const ended = (child) => new Promise((done) => {
+  if (child.exitCode !== null) return done();
+  const t = setTimeout(() => { child.kill(); done(); }, 5000);
+  child.once('exit', () => { clearTimeout(t); done(); });
+  child.stdin.end();
+});
+/** A scratch folder taken away; on Windows a program that just ended may hold it for a moment — tried again, and no failure of the check. */
+const cleared = (dir) => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }); } catch { /* left to the system's cleaning */ } };
+
 // ---- konai-draw --mcp: the MCP server from the package, drawing a file and rendering it (no window) ----
 {
   const work = mkdtempSync(join(tmpdir(), 'konai-package-mcp-'));
@@ -209,7 +219,7 @@ try {
     await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'check-package', version: '1' } });
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await request('tools/list', {});
-    check('konai-draw --mcp answers with its tools', (list.result?.tools ?? []).length === 5, JSON.stringify(list.error ?? ''));
+    check('konai-draw --mcp answers with its tools', (list.result?.tools ?? []).length === 7, JSON.stringify(list.error ?? (list.result?.tools ?? []).map((t) => t.name)));
     const made = await request('tools/call', { name: 'apply_ops', arguments: { file: 'p.konai', ops: [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'MCP' }, style: { preset: 'card', color: 'green' } } }] } });
     const shot = await request('tools/call', { name: 'render', arguments: { file: 'p.konai' } });
     const img = shot.result?.content?.find((c) => c.type === 'image');
@@ -232,12 +242,12 @@ try {
     check('konai-draw --mcp renders with id tags and their table', !!taggedImg && Buffer.from(taggedImg.data, 'base64').subarray(1, 4).toString() === 'PNG' && tagTable.includes('tag\tuse\ttype') && tagTable.includes('a>b\ta>b\tarrow'), JSON.stringify(tagged).slice(0, 300));
     check('konai-draw --mcp draws and renders a file', !made.result?.isError && !!img && Buffer.from(img.data, 'base64').subarray(1, 4).toString() === 'PNG', JSON.stringify(shot).slice(0, 300));
   } finally {
-    mcp.kill();
-    rmSync(work, { recursive: true, force: true });
+    await ended(mcp);
+    cleared(work);
   }
 }
 
 check('user data goes to the given folder', existsSync(join(config, 'konai-draw')));
 check("owner's user data untouched", ownerSnapshot() === before);
-rmSync(config, { recursive: true, force: true });
+cleared(config);
 process.exit(failures.length ? 1 : 0);
