@@ -264,6 +264,8 @@ export interface KonaiApi {
   /** Look at the watched file now (before saving): the change there is, or null. It is then not told a second time. */
   liveCheck(): Promise<LiveChange | null>;
   onLiveChange(callback: (change: LiveChange) => void): void;
+  /** Tell an agent's server (through the state file, main/liveState.ts) what is selected in the open drawing and whether it has unsaved changes. */
+  liveState(state: { selected: string[]; dirty: boolean }): Promise<void>;
   /** The templates (core/templates.ts): the user's, and those of the folder `drawing` lies in (or a folder above it). */
   templatesLoad(drawing?: string | null): Promise<TemplatesLoaded>;
   /** Write one of the user's templates: `id` is its file's name without the extension, `text` a drawing's text with its `template`. */
@@ -282,7 +284,7 @@ export interface TemplatesLoaded { files: TemplateFile[]; projectDir: string | n
 export interface TemplateFailure { ok: false; error: string }
 
 /** The open drawing's file as it now is, when that is not what the app last saw of it (main/liveWatch.ts). `gone`: the file is no longer there. */
-export interface LiveChange { file: string; text: string; revision: string; gone: boolean }
+export interface LiveChange { file: string; text: string; revision: string; gone: boolean; /** Who wrote it: an agent through the MCP server (it notes what it writes), or something else. */ by?: 'agent' | 'other' }
 
 declare global {
   interface Window {

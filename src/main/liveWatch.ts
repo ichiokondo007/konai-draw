@@ -26,8 +26,9 @@ export interface LiveWatch {
   wrote(file: string, text: string): void;
   /** Look now: the change there is (it is then not handed to onChange too), or null. */
   look(): Promise<LiveChange | null>;
-  /** The file watched, or null. */
+  /** The file watched, or null; and the revision the app last saw of it. */
   watched(): string | null;
+  known(): string;
   stop(): void;
 }
 
@@ -124,6 +125,7 @@ export function createLiveWatch(opts: { onChange(change: LiveChange): void; poll
     },
     look: () => queued(true),
     watched: () => file,
+    known: () => known,
     stop() {
       end();
       generation++;

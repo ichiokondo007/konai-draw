@@ -8,6 +8,7 @@ import { mergeLive, printOf, printsOf } from '../core/liveSync.ts';
 import { parse } from '../core/scene.ts';
 import { outerBounds, unionOuterBounds } from '../core/rotate.ts';
 import { toScreen } from '../core/view.ts';
+import { wordsOf } from '../core/templates.ts';
 import type { Box, DrawElement } from '../core/types.ts';
 import type { LiveChange } from '../konai-api.ts';
 import { $ } from './editor.ts';
@@ -35,10 +36,13 @@ function markOf(elements: readonly DrawElement[]): string {
 export function installLiveSync(editor: Editor): void {
   const { state, api, images, history } = editor;
   const notice = $('live-notice'), words = $('live-words'), show = $<HTMLButtonElement>('live-show'), pointer = $<HTMLButtonElement>('live-pointer');
-  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, lit: null, taken: 0, last: null, conflicts: [] };
+  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0 };
+  const indicator = $<HTMLButtonElement>('live-indicator'), menu = $('live-menu'), theirsButton = $<HTMLButtonElement>('live-theirs'), autosaveButton = $<HTMLButtonElement>('live-autosave');
   state.live = live;
   /** The steps of the history that came from the file: the drawing's mark before and after each. */
-  const fileSteps: { before: string; after: string }[] = [];
+  const fileSteps: { before: string; after: string; agent: boolean }[] = [];
+  /** Whether the linking was said already (once a session). */
+  let saidLinked = false;
   let noticeTimer: number | undefined;
   let retry: number | undefined;
   /** The view as live sync last set it to show the whole drawing (as JSON); null once the person moved it. */
@@ -48,18 +52,25 @@ export function installLiveSync(editor: Editor): void {
 
   const busy = (): boolean => !!editor.action || !!editor.editing || document.getElementById('table-colors')?.hidden === false;
 
-  /** Follow the file of the drawing just opened or saved (`text`: what the file holds), or none. */
-  function arm(text: string | null) {
+  /**
+   * Follow the file of the drawing just opened or saved (`text`: what the file holds), or none. `saved`: the
+   * same drawing, just written by the app — what the last change brought stays lit and said.
+   */
+  function arm(text: string | null, saved = false) {
     live.waiting = null;
-    live.lit = null;
-    live.conflicts = [];
-    shownWhole = null;
-    hideNotice();
-    pointer.hidden = true;
+    if (!saved) {
+      live.lit = null;
+      live.conflicts = [];
+      shownWhole = null;
+      hideNotice();
+      pointer.hidden = true;
+      link(false);
+    }
     if (!api) return;
     const r = text !== null && state.filePath ? parse(text) : null;
     if (!r || !r.ok || !state.filePath) {
       live.base = null;
+      link(false);
       void api.liveWatch(null, null);
       return;
     }
@@ -68,11 +79,22 @@ export function installLiveSync(editor: Editor): void {
     void api.liveWatch(state.filePath, text);
   }
 
+  /** Linked: the file changed outside at least once since the drawing was opened — from then on the person's changes are saved by themselves (unless they turn that off), so that the other side sees them. */
+  function link(on: boolean) {
+    live.linked = on;
+    indicator.hidden = !on;
+    menu.hidden = true;
+    indicator.setAttribute('aria-expanded', 'false');
+    autosaveButton.textContent = live.autosave ? '自動保存を止める' : '自動で保存する';
+    indicator.textContent = live.autosave ? '● つながっています' : '● つながっています（自動保存なし）';
+  }
+
   function hideNotice() {
     notice.hidden = true;
     clearTimeout(noticeTimer);
   }
   function say(text: string, box: Box | null, stay = false) {
+    theirsButton.hidden = !live.conflicts.length;
     words.textContent = text;
     lastBox = box;
     show.hidden = !box;
@@ -112,6 +134,7 @@ export function installLiveSync(editor: Editor): void {
     if (!state.filePath || !live.base) return;
     if (change.gone) {
       live.base = null;
+      link(false);
       say('ファイルが見つかりません。ファイルとのつながりを切りました（図はこのまま残ります）', null, true);
       return;
     }
@@ -150,7 +173,8 @@ export function installLiveSync(editor: Editor): void {
     state.kinds = r.appState.kinds ?? [];
     editor.setElements(m.elements);
     editor.commit();
-    fileSteps.push({ before: mark, after: markOf(state.elements) });
+    const agent = change.by === 'agent';
+    fileSteps.push({ before: mark, after: markOf(state.elements), agent });
     if (fileSteps.length > 200) fileSteps.shift();
     state.revision++;
     // Saved when the drawing is the file's again; not when the person's own changes are still in it.
@@ -175,9 +199,18 @@ export function installLiveSync(editor: Editor): void {
       if (box && !inSight(box)) pointTo(box);
     }
     const parts = [m.added.length ? `${m.added.length} 個を足し` : '', m.changed.length ? `${m.changed.length} 個を直し` : '', m.removed.length ? `${m.removed.length} 個を消し` : ''].filter(Boolean);
-    const what = parts.length ? `${parts.join('、')}ました` : '見た目が変わりました';
-    if (m.conflicts.length) say(`ファイルが更新されました：${what}。うち ${m.conflicts.length} 個は、あなたが直した要素だったので取り込んでいません`, unionOuterBounds(m.conflicts.map((c) => c.mine ?? c.theirs).filter((el): el is DrawElement => !!el)), true);
-    else say(`ファイルが更新されました：${what}`, box);
+    // Who changed it: an agent through the MCP server (it notes what it writes), or something else.
+    const took = parts.length ? `${parts.join('、')}ました` : lookChanged ? '見た目を変えました' : '';
+    const who = agent ? 'AI が ' : 'ファイルが更新されました：';
+    theirsButton.textContent = agent ? 'AI の変更にする' : 'ファイルの変更にする';
+    const kept = m.conflicts.length ? `${agent ? 'AI の' : 'ファイルの'}変更${took ? 'のうち' : ''} ${m.conflicts.length} 個は、あなたが直した要素だったので取り込んでいません` : '';
+    if (kept) say(took ? `${who}${took}。${kept}` : kept, unionOuterBounds(m.conflicts.map((c) => c.mine ?? c.theirs).filter((el): el is DrawElement => !!el)), true);
+    else say(`${who}${took}`, box);
+    if (!live.linked) {
+      link(true);
+      if (!saidLinked && live.autosave) editor.toast('この図はファイルとつながりました：ファイルの変更を取り込み、あなたの変更も自動で保存します（右上の印から止められます）');
+      saidLinked = true;
+    }
     live.last = { added: m.added.length, changed: m.changed.length, removed: m.removed.length, conflicts: m.conflicts.length, ms: Math.round((performance.now() - started) * 10) / 10 };
     editor.afterChange();
     editor.requestDraw();
@@ -230,17 +263,62 @@ export function installLiveSync(editor: Editor): void {
   // A step of the history that came from the file says so when it is undone or done again.
   const undo = editor.undo, redo = editor.redo;
   const stepSaid = (was: string, now: string): void => {
-    if (fileSteps.some((s) => s.before === now && s.after === was)) editor.toast('ファイルからの変更を取り消しました');
-    else if (fileSteps.some((s) => s.before === was && s.after === now)) editor.toast('ファイルからの変更をやり直しました');
+    const undone = fileSteps.find((s) => s.before === now && s.after === was), redone = fileSteps.find((s) => s.before === was && s.after === now);
+    if (undone) editor.toast(undone.agent ? 'AI の変更を取り消しました' : 'ファイルからの変更を取り消しました');
+    else if (redone) editor.toast(redone.agent ? 'AI の変更をやり直しました' : 'ファイルからの変更をやり直しました');
   };
   editor.undo = () => { const was = markOf(state.elements), could = history.canUndo(); undo(); if (could) stepSaid(was, markOf(state.elements)); };
   editor.redo = () => { const was = markOf(state.elements), could = history.canRedo(); redo(); if (could) stepSaid(was, markOf(state.elements)); };
 
+  /** What both sides changed in the last change, given to the file's side after all (one step; it can be undone). */
+  function takeTheirs() {
+    if (!live.conflicts.length || busy()) return;
+    const gone = new Set(live.conflicts.filter((c) => !c.theirs).map((c) => c.id));
+    const theirs = new Map(live.conflicts.filter((c) => c.theirs).map((c) => [c.id, c.theirs]));
+    const next = state.elements.filter((el) => !gone.has(el.id)).map((el) => theirs.get(el.id) ?? el);
+    // What the person had taken away and the file changed comes back as the file has it.
+    for (const c of live.conflicts) if (!c.mine && c.theirs) next.push(c.theirs);
+    live.conflicts = [];
+    editor.setElements(next);
+    editor.commit();
+    state.dirty = true;
+    hideNotice();
+    editor.afterChange();
+  }
+
+  /** The selected elements' names as an agent writes them — key (else id), with their words — on the clipboard: to paste into a request. */
+  function copyNames() {
+    const names = editor.selected().map((el) => { const w = wordsOf(el).split('\n')[0].slice(0, 30); return `${el.key ?? el.id}${w ? `（${w}）` : ''}`; });
+    if (!names.length) return;
+    void navigator.clipboard.writeText(names.join(', ')).then(() => editor.toast(`AI に渡す名前をコピーしました：${names.join(', ').slice(0, 80)}`), () => editor.toast('コピーできませんでした'));
+  }
+
+  // While linked: the person's changes are written to the file a moment after they stop (so the other side sees
+  // them), and the app's line of the state file says what is selected. Looked at a few times a second.
+  let quiet = 0, saving = false, told = '';
+  window.setInterval(() => {
+    if (api && state.filePath && live.base) {
+      const selected = editor.selected().slice(0, 20).map((el) => el.key ?? el.id);
+      const now = JSON.stringify([state.filePath, selected, state.dirty]);
+      if (now !== told) { told = now; void api.liveState({ selected, dirty: state.dirty }); }
+    } else told = '';
+    if (!live.linked || !live.autosave || !state.filePath || !state.dirty || busy() || saving) { quiet = 0; return; }
+    if (++quiet < 3) return;
+    quiet = 0;
+    saving = true;
+    void editor.saveFile(false).then(() => { live.saves++; }).finally(() => { saving = false; });
+  }, 350);
+
+  indicator.addEventListener('click', () => { menu.hidden = !menu.hidden; indicator.setAttribute('aria-expanded', String(!menu.hidden)); });
+  autosaveButton.addEventListener('click', () => { live.autosave = !live.autosave; link(true); });
+  $('live-cut').addEventListener('click', () => { live.base = null; link(false); void api?.liveWatch(null, null); editor.toast('ファイルとのつながりを切りました（保存し直すと、またつながります）'); });
+  theirsButton.addEventListener('click', takeTheirs);
   show.addEventListener('click', () => { goTo(lastBox); hideNotice(); });
   pointer.addEventListener('click', () => goTo(lastBox));
   $('live-close').addEventListener('click', hideNotice);
   api?.onLiveChange((change) => { if (change.file === state.filePath) void take(change); });
 
+  editor.copyNames = copyNames;
   editor.liveArm = arm;
   editor.liveTake = take;
   editor.liveSettle = settle;

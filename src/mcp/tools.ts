@@ -28,6 +28,8 @@ import { exportFile } from './render.ts';
 import type { ExportInfo } from './render.ts';
 import { readExportOptions } from '../core/exportOptions.ts';
 import { isExportOfOurs } from '../core/pngMeta.ts';
+import { changesBetween } from '../core/liveSync.ts';
+import { noteAgentWrite, readLiveState } from '../main/liveState.ts';
 
 export type ToolResult = { ok: true; data: unknown } | { ok: false; error: string };
 
@@ -277,6 +279,24 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
   }
   const names = (list: readonly Template[]): string => list.map((t) => (t.name === t.id ? t.id : `${t.id} (${t.name})`)).join(', ');
 
+  /** At most this many names of a kind are said of what a person changed; the rest are counted. */
+  const MAX_CHANGED = 8;
+  /**
+   * What a person (the app, anything but this server) changed in the file since this server last wrote it: the
+   * elements added, changed and taken away, by their keys (else ids). Null when this server has not written the
+   * file, or nothing changed since.
+   */
+  function userChangesOf(full: string, d: Drawing): { added: string[]; changed: string[]; removed: string[]; more?: number } | null {
+    const h = history.get(full);
+    if (!h || h.wrote === d.text) return null;
+    const was = parse(h.wrote);
+    if (!was.ok) return null;
+    const c = changesBetween(was.elements, d.elements);
+    const more = Math.max(0, c.added.length - MAX_CHANGED) + Math.max(0, c.changed.length - MAX_CHANGED) + Math.max(0, c.removed.length - MAX_CHANGED);
+    if (!c.added.length && !c.changed.length && !c.removed.length) return null;
+    return { added: c.added.slice(0, MAX_CHANGED), changed: c.changed.slice(0, MAX_CHANGED), removed: c.removed.slice(0, MAX_CHANGED), ...(more ? { more } : {}) };
+  }
+
   const NO_LIBRARY = 'the konai-draw library is not set up: choose its folder in konai-draw (素材 → フォルダ)';
 
   /** Every picture of the libraries, in their order, each with its id; only what the settings let an agent take. */
@@ -393,9 +413,14 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       // What looks wrong in the drawing as it stands (see core/warnings.ts): said when there is something to say.
       const said = sceneNotes(d.elements, approxMeasure, d.appState.viewBackgroundColor);
       const warnings = capped(said.warnings), hints = capped(said.hints);
+      // Live sync: whether a person has the drawing open in konai-draw (they then see every change at once), what
+      // they have selected there, and what they changed since this server last wrote.
+      const live = await readLiveState(opts.userDataDir, full, Date.now());
+      const userChanges = userChangesOf(full, d);
+      const liveSaid = { ...(live ? { open: true, ...(live.selected.length ? { selected: live.selected } : {}) } : {}), ...(userChanges ? { userChanges } : {}) };
       return { ok: true, data: { revision: d.revision, ...(d.appState.theme ? { theme: d.appState.theme } : {}), ...(d.appState.viewBackgroundColor.toLowerCase() !== '#ffffff' ? { paper: d.appState.viewBackgroundColor } : {}),
         // The kinds the drawing was made with: each is changed by giving its operation again (with its key).
-        ...(d.appState.kinds?.length ? { kinds: d.appState.kinds.map((k) => ({ key: k.key, kind: k.kind })) } : {}), bounds: box, elements: scene.elements, ...(warnings.length ? { warnings } : {}), ...(hints.length ? { hints } : {}) } };
+        ...(d.appState.kinds?.length ? { kinds: d.appState.kinds.map((k) => ({ key: k.key, kind: k.kind })) } : {}), ...liveSaid, bounds: box, elements: scene.elements, ...(warnings.length ? { warnings } : {}), ...(hints.length ? { hints } : {}) } };
     },
 
     async applyOps(file, ops, expectedRevision) {
@@ -408,6 +433,8 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       }
       const loaded = await iconsFor(ops);
       if ('error' in loaded) return fail(loaded.error);
+      // What a person changed since this server last wrote: said with this change's answer.
+      const userChanged = userChangesOf(full, d);
       const icons = loaded.icons;
       const set = (await settings()).settings;
       const themes = allThemes(set.themes);
@@ -451,6 +478,9 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       }
       const h = history.get(full);
       history.set(full, { before: [...(h && h.wrote === d.text ? h.before : []), d.text].slice(-MAX_UNDO), wrote: text });
+      await noteAgentWrite(opts.userDataDir, full, revisionOf(text));
+      const list = (name: string, keys: readonly string[]) => (keys.length ? `${name}: ${keys.join(', ')}` : '');
+      const userNote = userChanged ? [`the user changed the drawing since your last change — ${[list('added', userChanged.added), list('changed', userChanged.changed), list('removed', userChanged.removed)].filter(Boolean).join('; ')}${userChanged.more ? ` (and ${userChanged.more} more)` : ''} (keep their changes; describe shows the drawing as it is)`] : [];
       // Warnings that stand elsewhere in the drawing (not of what this call made or changed): their number, so the
       // agent does not take an empty list for a clean drawing. describe lists them.
       const otherWarnings = warningsLeft(sceneNotes(r.elements, approxMeasure, appState.viewBackgroundColor).warnings, r.warnings);
@@ -458,7 +488,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       // (Of the templates people put there: konai-draw's own are not pressed on anyone.)
       const own = known.filter((t) => t.source !== 'builtin');
       const hints = !d.elements.length && !wantsTemplate && own.length ? [...r.hints, `templates: this setup has ${own.length} (${names(own.slice(0, 6))}${own.length > 6 ? '…' : ''}): when one fits, {"op":"template","id":…,"fill":{…}} starts from it (list_templates shows their slots)`] : r.hints;
-      return { ok: true, data: { revision: revisionOf(text), ...(r.theme ? { theme: r.theme } : {}), ...(r.paper ? { paper: r.paper } : {}), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(otherWarnings ? { otherWarnings } : {}), ...(hints.length ? { hints } : {}), ...(Object.keys(loaded.named).length ? { icons: loaded.named } : {}) } };
+      return { ok: true, data: { revision: revisionOf(text), ...(r.theme ? { theme: r.theme } : {}), ...(r.paper ? { paper: r.paper } : {}), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(otherWarnings ? { otherWarnings } : {}), ...(hints.length ? { hints } : {}), ...(Object.keys(loaded.named).length ? { icons: loaded.named } : {}), ...(userNote.length ? { notes: userNote } : {}) } };
     },
 
     async exportTo(file, to, options) {
@@ -518,6 +548,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
         return fail(`could not write ${path.basename(full)}: ${err instanceof Error ? err.message : String(err)}`);
       }
       history.set(full, { before: h.before.slice(0, -1), wrote: text });
+      await noteAgentWrite(opts.userDataDir, full, revisionOf(text));
       return { ok: true, data: { revision: revisionOf(text) } };
     },
 

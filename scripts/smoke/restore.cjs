@@ -5920,6 +5920,8 @@ module.exports = async (ctx) => {
     // The drawing in the middle of the window (not under the toolbar).
     await js(`(() => { const d = window.__konaiDebug; d.state.view = { zoom: 1, scrollX: 320, scrollY: 300 }; window.dispatchEvent(new Event('resize')); })()`);
     await sleep(200);
+    // This block looks at taking changes in; saving by itself (stage 2) is turned off for it, as a person may.
+    await js(`window.__konaiDebug.state.live.autosave = false`);
     check('live: a drawing saved to a file follows that file from then on', await D('!!live.base && live.base.size === 5 && s.filePath') === file && await D('s.dirty') === false);
 
     // The file gains a box and a line and a box is renamed: taken in as it stands.
@@ -5978,7 +5980,7 @@ module.exports = async (ctx) => {
     const both = await outside((d2) => { d2.elements.find((e) => e.key === 'db').labels.center = 'MySQL'; d2.elements.find((e) => e.key === 'cache').labels.center = 'Redis'; });
     await sleep(150);
     check('live: what both changed stays the person\'s; the rest of the file\'s change comes in; the line says what was not taken', both.took && (await by('db')).labels.center === '注文 DB' && (await by('cache')).labels.center === 'Redis'
-      && (await noticeNow()).includes('うち 1 個は、あなたが直した要素だったので取り込んでいません') && await D('live.conflicts.length') === 1 && await D('s.dirty') === true, await noticeNow());
+      && (await noticeNow()).includes('ファイルの変更のうち 1 個は、あなたが直した要素だったので取り込んでいません') && await D('live.conflicts.length') === 1 && await D('s.dirty') === true, await noticeNow());
     if (shotDir) { await sleep(120); fs.writeFileSync(path.join(shotDir, '1-conflict-kept.png'), (await wc.capturePage()).toPNG()); }
     wc.send('menu', 'save'); await sleep(500);
 
@@ -6105,6 +6107,111 @@ module.exports = async (ctx) => {
       const allIn = await js(`(() => { const d = window.__konaiDebug, v = d.state.view, c = document.getElementById('canvas'); return d.state.elements.every((e) => (e.x + v.scrollX) * v.zoom >= 0 && (e.x + e.width + v.scrollX) * v.zoom <= c.clientWidth && (e.y + v.scrollY) * v.zoom >= 0 && (e.y + e.height + v.scrollY) * v.zoom <= c.clientHeight); })()`);
       check('live: a drawing drawn in five steps from outside is on screen at the end, each step kept as pictures; while the person only watches, the whole of it stays in view', (await els()).length === doc2.elements.length && frame === 21 && allIn, `${frame} frames`);
     }
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+  }
+
+  // ---- live sync, stage 2: taking turns — linked, saved by itself, what is selected told, an agent's change named ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_LIVE_SHOTS;
+    const crypto = require('node:crypto');
+    const D = (expr) => js(`(() => { const d = window.__konaiDebug, s = d.state, live = s.live; return ${expr}; })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    const noticeNow = () => js(`(() => { const n = document.getElementById('live-notice'); return n.hidden ? '' : document.getElementById('live-words').textContent; })()`);
+    const toastNow = () => js(`(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; })()`);
+    const dir = path.join(profile, 'live2');
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir);
+    const file = path.join(dir, 'turns.konai');
+    const stateFile = path.join(profile, 'live.json'), agentFile = path.join(profile, 'live-agent.json');
+    const onDisk = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+    const lineOf = () => { try { return JSON.parse(fs.readFileSync(stateFile, 'utf8')).drawings[0] ?? null; } catch { return null; } };
+    /** The file changed as an agent's server changes it: written by a rename, its revision noted for the app. */
+    const agent = async (change, wait = 3000) => {
+      const doc = onDisk();
+      change(doc);
+      const text = JSON.stringify(doc, null, 2);
+      fs.writeFileSync(agentFile, JSON.stringify({ version: 1, writes: [{ file, revision: crypto.createHash('sha256').update(text).digest('hex').slice(0, 12) }] }));
+      const taken = await D('live.taken');
+      fs.writeFileSync(`${file}.tmp`, text); fs.renameSync(`${file}.tmp`, file);
+      const t0 = Date.now();
+      while (Date.now() - t0 < wait && await D('live.taken') === taken) await sleep(15);
+      await sleep(150);
+      return await D('live.taken') !== taken;
+    };
+    const boxLike = (doc, k, key, dx, dy, label) => { const src = doc.elements.find((e) => e.key === k); doc.elements.push({ ...src, id: `${key}-id-0000000000`.slice(0, 16), key, x: src.x + dx, y: src.y + dy, labels: { center: label } }); };
+    await js(`(() => { const d = window.__konaiDebug; d.state.live.autosave = true; d.state.view = { zoom: 1, scrollX: 320, scrollY: 300 }; window.dispatchEvent(new Event('resize')); })()`);
+    const made = await js(`(() => { const r = window.__konaiDebug.applyOps([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]); return JSON.parse(JSON.stringify(r)); })()`);
+    if (!made.ok) throw new Error(`the drawing for live sync was refused: ${made.error}`);
+    stub.nextSave = { canceled: false, filePath: file };
+    wc.send('menu', 'saveAs');
+    for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(50);
+    await sleep(700);
+    stub.nextSave = null;
+    check('live: the app tells which drawing it has open; it is not linked until the file changes outside', lineOf()?.file === file && lineOf().selected.length === 0 && await D('live.linked') === false && await js(`document.getElementById('live-indicator').hidden`), JSON.stringify(lineOf()));
+
+    // An agent's change: named as the AI's, and from then on the drawing is linked.
+    const first = await agent((doc) => { boxLike(doc, 'db', 'cache', 0, 160, 'Cache'); });
+    check('live: a change an agent\'s server wrote is said to be the AI\'s; the drawing is linked from then on', first && (await noticeNow()) === 'AI が 1 個を足しました' && await D('live.linked') === true
+      && await js(`!document.getElementById('live-indicator').hidden && document.getElementById('live-indicator').textContent`) === '● つながっています', `${await noticeNow()} | ${await toastNow()}`);
+    if (shotDir) { await sleep(120); fs.writeFileSync(path.join(shotDir, '2-linked-ai-change.png'), (await wc.capturePage()).toPNG()); }
+    await key('z', ['control']); await sleep(300);
+    check('live: undoing it says it was the AI\'s change', (await els()).length === 5 && (await toastNow()) === 'AI の変更を取り消しました', await toastNow());
+    await key('y', ['control']); await sleep(300);
+
+    // The person's change goes to the file by itself, a moment after they stop.
+    const savesBefore = await D('live.saves');
+    await js(`window.__konaiDebug.applyOps([{ op: 'update', id: 'web', set: { label: '画面' } }])`);
+    await js(`(() => { const d = window.__konaiDebug; d.state.dirty = true; })()`);
+    for (let i = 0; i < 100 && await D('live.saves') === savesBefore; i++) await sleep(50);
+    await sleep(200);
+    check('live: while linked, the person\'s change is saved to the file by itself', await D('live.saves') === savesBefore + 1 && onDisk().elements.find((e) => e.key === 'web').labels.center === '画面' && onDisk().elements.some((e) => e.key === 'cache') && await D('s.dirty') === false);
+
+    // What is selected is told through the state file.
+    await js(`(() => { const d = window.__konaiDebug; d.select(d.state.elements.filter((e) => e.key === 'api' || e.key === 'api>db').map((e) => e.id)); })()`);
+    for (let i = 0; i < 60 && (lineOf()?.selected ?? []).length !== 2; i++) await sleep(50);
+    check('live: what the person has selected is told to an agent\'s server, by key', JSON.stringify(lineOf()?.selected) === '["api","api>db"]' && lineOf().file === file && Date.now() - lineOf().at < 5000, JSON.stringify(lineOf()));
+
+    // 右クリック → AI に渡す名前をコピー.
+    clipboard.writeText('');
+    const api = await by('api');
+    const at = await js(`(() => { const v = window.__konaiDebug.state.view; return [(${api.x + api.width / 2} + v.scrollX) * v.zoom, (${api.y + 1} + v.scrollY) * v.zoom]; })()`);
+    wc.sendInputEvent({ type: 'mouseDown', x: Math.round(at[0]), y: Math.round(at[1]), button: 'right', clickCount: 1 });
+    wc.sendInputEvent({ type: 'mouseUp', x: Math.round(at[0]), y: Math.round(at[1]), button: 'right', clickCount: 1 });
+    await sleep(300);
+    const offered = await js(`!!document.querySelector('[data-item="copyNames"]')`);
+    if (offered) await click('[data-item="copyNames"]');
+    for (let i = 0; i < 40 && !(await clipboard.readText()); i++) await sleep(50);
+    check('live: AI に渡す名前をコピー puts the selected elements\' names and words on the clipboard', offered && (await clipboard.readText()) === 'api（API）, api>db' && (await toastNow()).includes('AI に渡す名前をコピーしました'), `${offered} ${await clipboard.readText()}`);
+    await key('Escape');
+
+    // Both changed one thing: the person's stays; AI の変更にする gives it to the file's side, as one step.
+    await click('#live-indicator'); await sleep(150);
+    await click('#live-autosave'); await sleep(150);
+    check('live: 自動保存を止める turns the saving off, and the mark says so', await D('live.autosave') === false && await js(`document.getElementById('live-indicator').textContent`) === '● つながっています（自動保存なし）');
+    await js(`window.__konaiDebug.applyOps([{ op: 'update', id: 'db', set: { label: '注文 DB' } }])`);
+    await js(`window.__konaiDebug.state.dirty = true`);
+    await sleep(1600);
+    check('live: with the saving off, the person\'s change stays in the app', onDisk().elements.find((e) => e.key === 'db').labels.center === 'DB' && await D('s.dirty') === true);
+    const both = await agent((doc) => { doc.elements.find((e) => e.key === 'db').labels.center = 'MySQL'; });
+    check('live: what both changed stays the person\'s, and the line offers to take the AI\'s', both && (await by('db')).labels.center === '注文 DB' && (await noticeNow()) === 'AI の変更 1 個は、あなたが直した要素だったので取り込んでいません'
+      && await js(`!document.getElementById('live-theirs').hidden && document.getElementById('live-theirs').textContent`) === 'AI の変更にする', await noticeNow());
+    if (shotDir) { await sleep(120); fs.writeFileSync(path.join(shotDir, '2-conflict-offer.png'), (await wc.capturePage()).toPNG()); }
+    await click('#live-theirs'); await sleep(300);
+    check('live: AI の変更にする takes the AI\'s for it; undo brings the person\'s back', (await by('db')).labels.center === 'MySQL' && await js(`document.getElementById('live-notice').hidden`) && await D('live.conflicts.length') === 0);
+    await key('z', ['control']); await sleep(300);
+    check('live: …and that too is one step', (await by('db')).labels.center === '注文 DB');
+    await key('y', ['control']); await sleep(300);
+
+    // つながりを切る: the file is followed no more, and the app says nothing is open.
+    await click('#live-indicator'); await sleep(150);
+    await click('#live-cut'); await sleep(400);
+    const countCut = (await els()).length;
+    const after = await agent((doc) => { boxLike(doc, 'db', 'late', 0, -160, 'Late'); }, 800);
+    check('live: つながりを切る ends it: a later change of the file is not taken, and the app\'s line is gone', !after && (await els()).length === countCut && await D('live.linked') === false && await js(`document.getElementById('live-indicator').hidden`) && lineOf() === null, JSON.stringify(lineOf()));
     stub.msgResponse = 1;
     wc.send('menu', 'new'); await sleep(500);
   }

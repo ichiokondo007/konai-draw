@@ -180,6 +180,10 @@ export interface LiveState {
   last: { added: number; changed: number; removed: number; conflicts: number; ms: number } | null;
   /** What both sides changed in the last change (left as the person has it). */
   conflicts: LiveConflict[];
+  /** Linked: the file changed outside since the drawing was opened; while linked (and `autosave`), the person's changes are saved by themselves. `saves`: how often that was done. */
+  linked: boolean;
+  autosave: boolean;
+  saves: number;
 }
 
 /** A picture made for handing on: its PNG (a data URL), the scale it was drawn at (lowered when it would be too long), how many elements it shows, and the drawing for it to carry (null: not carried). */
@@ -458,7 +462,9 @@ export interface Editor {
    * take a change of the file into the drawing; before saving, take in what the file holds that was not seen yet;
    * draw what the last change brought, lit.
    */
-  liveArm(text: string | null): void;
+  liveArm(text: string | null, saved?: boolean): void;
+  /** liveSync.ts: the selected elements' names (as an agent writes them) onto the clipboard. */
+  copyNames(): void;
   liveTake(change: LiveChange): Promise<void>;
   liveSettle(): Promise<void>;
   drawLive(ctx: CanvasRenderingContext2D): void;
@@ -941,6 +947,7 @@ export function createEditor(): Editor {
     openPaper: notInstalled('openPaper'),
     openKinds: notInstalled('openKinds'),
     liveArm: () => undefined,
+    copyNames: () => undefined,
     liveTake: async () => undefined,
     liveSettle: async () => undefined,
     drawLive: () => undefined,

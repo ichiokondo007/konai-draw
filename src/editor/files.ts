@@ -109,7 +109,7 @@ export function installFiles(editor: Editor): void {
     const moved = path !== state.filePath;
     state.filePath = path;
     state.dirty = false;
-    editor.liveArm(text);
+    editor.liveArm(text, !moved);
     editor.updateTitle();
     if (moved) await editor.loadSettings().catch(() => undefined);
   }

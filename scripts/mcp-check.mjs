@@ -301,6 +301,20 @@ async function runSettings(label, cmd, args) {
     check(`${label}: list_templates gives a template with its slots; the template operation places it with the slots written over, and again under a prefix; a slot that is none is refused with the ones there are`,
       templates?.templates?.[0]?.id === 'one-box' && templates.templates[0].slots?.[0]?.now === '名前' && placed?.warnings?.length === 0 && at(tplScene, 'box')?.labels?.center === '受付'
       && at(tplScene, 'b.box')?.labels?.center === '名前' && at(tplScene, 'b.box')?.x > at(tplScene, 'box')?.x && noSlot?.isError === true && /no slot other; its slots: box/.test(noSlot.content?.[0]?.text ?? ''), JSON.stringify([templates, placed, tplScene, noSlot]).slice(0, 700));
+    // Live sync: the app's line of the state file says the drawing is open and what is selected; what a person
+    // changed in the file since this server wrote it is said by describe and with the next change.
+    const liveMade = json(await s.call('apply_ops', { file: 'live.konai', ops: [{ op: 'diagram', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }], edges: [{ from: 'web', to: 'api' }] }] }));
+    writeFileSync(join(userData, 'live.json'), JSON.stringify({ version: 1, drawings: [{ file: join(work, 'live.konai'), revision: liveMade?.revision, selected: ['api'], dirty: false, at: Date.now() }] }));
+    const liveSeen = json(await s.call('describe', { file: 'live.konai' }));
+    const liveDoc = JSON.parse(readFileSync(join(work, 'live.konai'), 'utf8'));
+    liveDoc.elements.find((e) => e.key === 'web').labels.center = '画面';
+    writeFileSync(join(work, 'live.konai'), JSON.stringify(liveDoc));
+    const liveChanged = json(await s.call('describe', { file: 'live.konai' }));
+    const liveNext = json(await s.call('apply_ops', { file: 'live.konai', ops: [{ op: 'update', id: 'api', set: { label: 'Gateway' } }] }));
+    const agentNoted = JSON.parse(readFileSync(join(userData, 'live-agent.json'), 'utf8')).writes.some((w) => w.file === join(work, 'live.konai') && w.revision === liveNext?.revision);
+    check(`${label}: describe says the drawing is open in konai-draw and what is selected there; what the person changed since is said by describe and with the next change; the server notes what it wrote`,
+      liveSeen?.open === true && JSON.stringify(liveSeen.selected) === '["api"]' && liveSeen.userChanges === undefined && JSON.stringify(liveChanged?.userChanges) === '{"added":[],"changed":["web"],"removed":[]}'
+      && /the user changed the drawing since your last change — changed: web/.test(liveNext?.notes?.[0] ?? '') && agentNoted, JSON.stringify([liveSeen?.open, liveSeen?.selected, liveChanged?.userChanges, liveNext?.notes]).slice(0, 400));
     const two = { op: 'diagram', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B', style: 'accent' }], edges: [{ from: 'a', to: 'b' }] };
     const usual = json(await s.call('apply_ops', { file: 'usual.konai', ops: [two] }));
     const usualScene = json(await s.call('describe', { file: 'usual.konai' }));

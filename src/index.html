@@ -313,8 +313,13 @@
 <div id="hint" aria-hidden="true">ツールを選んで、ドラッグして描きます</div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <!-- Live sync (src/editor/liveSync.ts): what a change of the file brought, and a pointer to it when it is out of sight. -->
-<div id="live-notice" class="island" role="status" aria-live="polite" hidden><span id="live-words"></span><button type="button" id="live-show">見る</button><button type="button" id="live-close" aria-label="閉じる">×</button></div>
+<div id="live-notice" class="island" role="status" aria-live="polite" hidden><span id="live-words"></span><button type="button" id="live-show">見る</button><button type="button" id="live-theirs" hidden>AI の変更にする</button><button type="button" id="live-close" aria-label="閉じる">×</button></div>
 <button type="button" id="live-pointer" hidden></button>
+<button type="button" id="live-indicator" class="island" aria-haspopup="true" aria-expanded="false" data-tip="この図は、ファイルとつながっています" hidden>● つながっています</button>
+<div id="live-menu" class="island" hidden>
+  <p>この図は、ファイルが変わると自動で取り込みます。あなたの変更も、少し待ってから自動でファイルに保存します（AI が、いつも今の図を見られるように）。</p>
+  <div><button type="button" id="live-autosave">自動保存を止める</button><button type="button" id="live-cut">つながりを切る</button></div>
+</div>
 <div id="tooltip" role="tooltip" aria-hidden="true" hidden></div>
 <div id="angle-label" aria-hidden="true" hidden></div>
 <script type="module" src="../out/app.js"></script>

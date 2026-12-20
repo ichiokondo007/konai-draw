@@ -52,6 +52,7 @@ const api: KonaiApi = {
   settingsImport: () => ipcRenderer.invoke('settings-import'),
   liveWatch: (file, text) => ipcRenderer.invoke('live-watch', file, text),
   liveCheck: () => ipcRenderer.invoke('live-check'),
+  liveState: (state) => ipcRenderer.invoke('live-state', state),
   onLiveChange: (callback) => ipcRenderer.on('live-change', (_e, change: LiveChange) => callback(change)),
   templatesLoad: (drawing) => ipcRenderer.invoke('templates-load', drawing ?? null),
   templatesSave: (id, text) => ipcRenderer.invoke('templates-save', id, text),

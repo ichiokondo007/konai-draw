@@ -77,6 +77,8 @@ export function installContextMenu(editor: Editor): void {
       ...editor.portItems(hit, at),
       item('copyPng', 'PNG としてコピー', '', true, () => { editor.copySelectionPng(); }),
       item('savePng', 'PNG として保存…', '', true, () => { editor.saveSelectionPng(); }),
+      // The names an agent knows the selected elements by, to paste into a request ("make this one red").
+      item('copyNames', 'AI に渡す名前をコピー', '', true, () => { editor.copyNames(); }),
     ];
   }
 
