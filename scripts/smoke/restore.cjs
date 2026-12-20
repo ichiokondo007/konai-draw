@@ -6484,8 +6484,9 @@ module.exports = async (ctx) => {
     await agentOps([farBox('far2', -4000, -2000, '遠く 2')]);
     check('polish: within 3 s of the person\'s touch the view is left alone — the change is pointed at', sameView(await viewNow(), vEnd) && await D('live.viewTo') === null && await pointerShown());
     // The person moves the view: 追いかける stays on; the next change is followed again. The film of it.
-    wc.sendInputEvent({ type: 'mouseWheel', x: 700, y: 500, deltaX: 0, deltaY: -240, canScroll: true }); await sleep(300);
-    const vWheeled = await viewNow();
+    /** The person turns the wheel: waited for until the view has moved (a busy machine takes its time). */
+    const wheelAway = async () => { const was = await viewNow(); wc.sendInputEvent({ type: 'mouseWheel', x: 700, y: 500, deltaX: 0, deltaY: -240, canScroll: true }); for (let i = 0; i < 60 && sameView(await viewNow(), was); i++) await sleep(50); await sleep(300); return viewNow(); };
+    const vWheeled = await wheelAway();
     await sleep(3100);
     await clock(88000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'far3', label: '遠く 3' }, { key: 'far4', label: '遠く 4' }], edges: [{ from: 'far2', to: 'far3' }, { from: 'far3', to: 'far4' }] }]);
@@ -6565,8 +6566,7 @@ module.exports = async (ctx) => {
     const cAt = await onScreen('c'), aAt = await onScreen('a');
     check('polish: while the person only watches, the view slides to keep the whole drawing in sight', emptied === 0 && watch1[0] === 'watching' && !!watch1[1] && watch1[2] === 100300 && sameView(vWhole, watch1[1]) && watch2[0] === 'watching' && !!watch2[1]
       && cAt[0] > 0 && cAt[0] < 1 && cAt[1] > 0 && cAt[1] < 1 && aAt[0] > 0 && aAt[0] < 1, JSON.stringify([watch1, watch2, cAt, aAt]));
-    wc.sendInputEvent({ type: 'mouseWheel', x: 700, y: 500, deltaX: 0, deltaY: -240, canScroll: true }); await sleep(300);
-    const vMoved = await viewNow();
+    const vMoved = await wheelAway();
     await clock(104000);
     await agentOps([farBox('e', -6000, -4000, 'もっとはなれて')]);
     check('polish: once the person moved the view it is left alone', sameView(await viewNow(), vMoved) && await D('live.follow') === 'off' && await D('live.viewTo') === null && await pointerShown());
