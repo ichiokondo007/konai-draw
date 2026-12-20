@@ -26,7 +26,7 @@ import type { History } from './core/history.ts';
 import type { Box, DrawElement, ElementStyle, Point } from './core/types.ts';
 import { forgetBlurScratch } from './render.ts';
 import { createEditor } from './editor/editor.ts';
-import type { EditorState } from './editor/editor.ts';
+import type { Editor, EditorState } from './editor/editor.ts';
 import { installText } from './editor/text.ts';
 import { installPanel, buildSwatches, STYLE_KEYS } from './editor/panel.ts';
 import { installPointer } from './editor/pointer.ts';
