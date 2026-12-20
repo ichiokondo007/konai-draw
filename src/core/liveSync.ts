@@ -111,3 +111,93 @@ export function changesBetween(before: readonly DrawElement[], after: readonly D
     removed: before.filter((el) => !now.has(el.id)).map(name),
   };
 }
+
+// ---- How a change is shown (stage 3): what merely moved, and the order in which what was added appears ----
+
+/** A move seen: less is put right on the spot. */
+export const MOVE_SEEN = 4;
+/** One element's appearing (ms), the time between two, a line after its ends, the whole at most; more elements than REVEAL_MANY come all at once, in REVEAL_AT_ONCE ms. */
+export const REVEAL = { each: 120, gap: 60, lineAfter: 40, max: 1200, many: 150, atOnce: 200, least: 8 } as const;
+
+/** Where and how big an element stands. */
+export interface Place { x: number; y: number; width: number; height: number }
+export interface Move { id: string; from: Place; to: Place }
+
+const placeOf = (el: DrawElement): Place => ({ x: el.x, y: el.y, width: el.width, height: el.height });
+/** An element's print without its place: equal for the same thing standing elsewhere. */
+function printUnplaced(el: DrawElement, sized: boolean): string {
+  const { x: _x, y: _y, ...rest } = el;
+  if (sized) return printOf({ ...rest, x: 0, y: 0 } as DrawElement);
+  const { width: _w, height: _h, ...unsized } = rest;
+  return printOf({ ...unsized, x: 0, y: 0, width: 0, height: 0 } as DrawElement);
+}
+const within = (a: DrawElement, b: DrawElement): boolean => a !== b && a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height;
+
+/**
+ * Of the elements a change changed (`ids`), those that merely stand elsewhere than before — nothing else of
+ * them differs; a shape that holds others (a frame) may have another size too. `moved`: by MOVE_SEEN px and
+ * more (or with another size); `still`: by less — not worth showing as a move, nor as a change.
+ */
+export function movedOnly(before: readonly DrawElement[], after: readonly DrawElement[], ids: readonly string[]): { moved: Move[]; still: string[] } {
+  const was = new Map(before.map((el) => [el.id, el])), now = new Map(after.map((el) => [el.id, el]));
+  const moved: Move[] = [], still: string[] = [];
+  for (const id of ids) {
+    const b = was.get(id), a = now.get(id);
+    if (!b || !a) continue;
+    // (A text's size is the app's own measure: it says nothing.)
+    const sameSize = a.type === 'text' || a.type === 'note' || (a.width === b.width && a.height === b.height);
+    // Another size counts as a move only for a shape that holds things (a frame grows round what moved in it).
+    const frame = !sameSize && !isLinear(a) && after.some((el) => within(el, a));
+    if (!sameSize && !frame) continue;
+    if (printUnplaced(a, sameSize) !== printUnplaced(b, sameSize)) continue;
+    if (sameSize && Math.hypot(a.x - b.x, a.y - b.y) < MOVE_SEEN) still.push(id);
+    else moved.push({ id, from: placeOf(b), to: placeOf(a) });
+  }
+  return { moved, still };
+}
+
+/**
+ * When each element a change added appears, in ms from the start: the boxes (and loose lines and texts) one
+ * after another along the drawing's flow (`direction`: left to right for LR / RL, else top down), a line tied
+ * to boxes a little after both its ends, a shape that holds added things with the first of them. `each`: how
+ * long one takes to appear; `total`: when all are there — never more than REVEAL.max (the times are drawn
+ * together), and more than REVEAL.many elements come all at once.
+ */
+export function revealPlan(added: readonly DrawElement[], all: readonly DrawElement[], direction: string | null): { at: Map<string, number>; each: number; total: number } {
+  const at = new Map<string, number>();
+  if (!added.length) return { at, each: REVEAL.each, total: 0 };
+  if (added.length > REVEAL.many) {
+    for (const el of added) at.set(el.id, 0);
+    return { at, each: REVEAL.atOnce, total: REVEAL.atOnce };
+  }
+  const across = direction === 'LR' || direction === 'RL';
+  const tied = (el: DrawElement) => isLinear(el) && (!!el.startBinding || !!el.endBinding);
+  // Frames: shapes that hold other added things. They come with the first thing in them.
+  const holds = new Map<string, DrawElement[]>();
+  for (const el of added) {
+    if (isLinear(el) || el.type === 'text' || el.type === 'note') continue;
+    const inside = added.filter((o) => !tied(o) && within(o, el));
+    if (inside.length) holds.set(el.id, inside);
+  }
+  const first = added.filter((el) => !tied(el) && !holds.has(el.id))
+    .sort((a, b) => (across ? a.x - b.x || a.y - b.y : a.y - b.y || a.x - b.x));
+  first.forEach((el, i) => at.set(el.id, i * REVEAL.gap));
+  // A frame inside a frame waits for the inner one's first thing: the outermost are settled last.
+  for (const [id, inside] of [...holds].sort((a, b) => a[1].length - b[1].length)) at.set(id, Math.min(...inside.map((o) => at.get(o.id) ?? 0)));
+  const addedIds = new Set(added.map((el) => el.id));
+  for (const el of added) {
+    if (!tied(el) || !isLinear(el)) continue;
+    const ends = [el.startBinding?.elementId, el.endBinding?.elementId].filter((id): id is string => id !== undefined && addedIds.has(id));
+    at.set(el.id, ends.length ? Math.max(...ends.map((id) => at.get(id) ?? 0)) + REVEAL.lineAfter : 0);
+  }
+  for (const el of added) if (!at.has(el.id)) at.set(el.id, 0);
+  void all;
+  const last = Math.max(...at.values());
+  if (last + REVEAL.each > REVEAL.max) {
+    // Drawn together: the same order, all there by REVEAL.max.
+    const scale = (REVEAL.max - REVEAL.each) / last;
+    for (const [id, t] of at) at.set(id, Math.round(t * scale));
+    return { at, each: REVEAL.each, total: REVEAL.max };
+  }
+  return { at, each: REVEAL.each, total: last + REVEAL.each };
+}

@@ -4,7 +4,7 @@
 // flickers and the selection and the view stay; what the person has changed and not yet saved stays theirs.
 // What came in is one step of the history, lit for a moment, and said in a line. Nothing about watching files
 // is here (main/liveWatch.ts), nor about merging (core).
-import { mergeLive, printOf, printsOf } from '../core/liveSync.ts';
+import { mergeLive, movedOnly, printOf, printsOf } from '../core/liveSync.ts';
 import { parse } from '../core/scene.ts';
 import { outerBounds, unionOuterBounds } from '../core/rotate.ts';
 import { toScreen } from '../core/view.ts';
@@ -21,6 +21,9 @@ const GHOST_MS = 800;
 const LIT_EACH = 50;
 /** A change that came while the person was dragging or typing is tried again this often (ms). */
 const RETRY_MS = 200;
+/** A change that has waited this long (ms) is said to wait; this long, and it can be taken in at a press. */
+const WAIT_SAID_MS = 1500;
+const WAIT_NOW_MS = 10000;
 const LIT_COLOR = '#f59e0b';
 
 /** A short mark of a drawing as far as people meant it: for knowing a step of the history again. */
@@ -36,7 +39,8 @@ function markOf(elements: readonly DrawElement[]): string {
 export function installLiveSync(editor: Editor): void {
   const { state, api, images, history } = editor;
   const notice = $('live-notice'), words = $('live-words'), show = $<HTMLButtonElement>('live-show'), pointer = $<HTMLButtonElement>('live-pointer');
-  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0 };
+  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, clock: null, waitSaid: false };
+  const nowButton = $<HTMLButtonElement>('live-now');
   const indicator = $<HTMLButtonElement>('live-indicator'), menu = $('live-menu'), theirsButton = $<HTMLButtonElement>('live-theirs'), autosaveButton = $<HTMLButtonElement>('live-autosave');
   state.live = live;
   /** The steps of the history that came from the file: the drawing's mark before and after each. */
@@ -129,6 +133,43 @@ export function installLiveSync(editor: Editor): void {
     editor.requestDraw();
   }
 
+  /** The time live sync goes by: the tests' clock when they set one (`live.clock`), else the real one. */
+  const now = (): number => live.clock ?? performance.now();
+  /** Since when a change waits (by `now`); null: none waits. */
+  let waitingSince: number | null = null;
+  function endWait() {
+    waitingSince = null;
+    live.waitSaid = false;
+    nowButton.hidden = true;
+    if (retry !== undefined) { clearInterval(retry); retry = undefined; }
+    if (live.linked) link(true);
+  }
+  /** Looked at while a change waits: taken in as soon as the person lets go; said when it has waited a while. */
+  function waitOn() {
+    const c = live.waiting;
+    if (!c) { endWait(); return; }
+    if (!busy()) {
+      live.waiting = null;
+      void take(c);
+      return;
+    }
+    const waitedFor = now() - (waitingSince ?? now());
+    if (waitedFor >= WAIT_SAID_MS && !live.waitSaid) {
+      live.waitSaid = true;
+      // Said below, nowhere near what the person is typing; nothing takes the focus.
+      say(`${c.by === 'agent' ? 'AI の' : 'ファイルの'}変更が待っています（操作を終えると取り込みます）`, null, true);
+      if (live.linked) indicator.textContent = `${indicator.textContent ?? ''}（待ち）`;
+    }
+    // A long wait (a long text being typed): it can be taken in at a press — the text typed so far is kept.
+    if (waitedFor >= WAIT_NOW_MS && live.waitSaid && !editor.action) nowButton.hidden = false;
+  }
+  function takeNow() {
+    if (!live.waiting || editor.action) return;
+    if (editor.editing) editor.finishEditing();
+    editor.cancelTableColors();
+    waitOn();
+  }
+
   /** The file changed outside: take the change into the drawing — now, or when the person lets go. */
   async function take(change: LiveChange): Promise<void> {
     if (!state.filePath || !live.base) return;
@@ -140,10 +181,14 @@ export function installLiveSync(editor: Editor): void {
     }
     if (busy()) {
       // The person is dragging or typing: the newest change waits (an older one waiting is overtaken by it).
+      if (!live.waiting) waitingSince = now();
       live.waiting = change;
-      if (retry === undefined) retry = window.setInterval(() => { if (!busy() && live.waiting) { const c = live.waiting; live.waiting = null; void take(c); } if (!live.waiting) { clearInterval(retry); retry = undefined; } }, RETRY_MS);
+      if (retry === undefined) retry = window.setInterval(waitOn, RETRY_MS);
       return;
     }
+    // A change that had to wait comes in at once, without show: the person goes on with what they were doing.
+    const waited = waitingSince !== null;
+    endWait();
     const started = performance.now();
     const r = parse(change.text);
     if (!r.ok) return;
@@ -180,13 +225,19 @@ export function installLiveSync(editor: Editor): void {
     // Saved when the drawing is the file's again; not when the person's own changes are still in it.
     const their = live.base;
     state.dirty = m.conflicts.length > 0 || state.elements.length !== r.elements.length || state.elements.some((el) => their.get(el.id) !== printOf(el));
-    const came = new Set([...m.added, ...m.changed]);
-    live.lit = { ids: came, ghosts, at: performance.now() };
+    // What merely stands elsewhere (a diagram laid out again moves every box) is not a change to point at: it is
+    // neither lit nor counted — unless moving is all that happened.
+    const places = movedOnly(before, state.elements, m.changed);
+    const quiet = new Set([...places.moved.map((v) => v.id), ...places.still]);
+    const reworked = m.changed.filter((id) => !quiet.has(id));
+    const came = new Set([...m.added, ...reworked]);
+    live.lit = { ids: came, ghosts, at: now() };
     live.conflicts = m.conflicts;
     live.taken++;
     // Texts written elsewhere were measured by guess: measured again in their fonts, as on opening.
     void editor.refitText(state.elements.filter((el) => came.has(el.id)));
-    const box = unionOuterBounds(state.elements.filter((el) => came.has(el.id)));
+    const movedIds = new Set(places.moved.map((v) => v.id));
+    const box = unionOuterBounds(state.elements.filter((el) => (came.size ? came.has(el.id) : movedIds.has(el.id))));
     pointer.hidden = true;
     // An empty drawing's first elements are brought into view. While the person has not moved the view since — they
     // are watching it being drawn — it goes on showing the whole drawing; once they have, it is left alone.
@@ -198,20 +249,23 @@ export function installLiveSync(editor: Editor): void {
       shownWhole = null;
       if (box && !inSight(box)) pointTo(box);
     }
-    const parts = [m.added.length ? `${m.added.length} 個を足し` : '', m.changed.length ? `${m.changed.length} 個を直し` : '', m.removed.length ? `${m.removed.length} 個を消し` : ''].filter(Boolean);
+    const counted = [m.added.length ? `${m.added.length} 個を足し` : '', reworked.length ? `${reworked.length} 個を直し` : '', m.removed.length ? `${m.removed.length} 個を消し` : ''].filter(Boolean);
+    const parts = counted.length || !places.moved.length ? counted : [`${places.moved.length} 個を動かし`];
     // Who changed it: an agent through the MCP server (it notes what it writes), or something else.
     const took = parts.length ? `${parts.join('、')}ました` : lookChanged ? '見た目を変えました' : '';
     const who = agent ? 'AI が ' : 'ファイルが更新されました：';
     theirsButton.textContent = agent ? 'AI の変更にする' : 'ファイルの変更にする';
     const kept = m.conflicts.length ? `${agent ? 'AI の' : 'ファイルの'}変更${took ? 'のうち' : ''} ${m.conflicts.length} 個は、あなたが直した要素だったので取り込んでいません` : '';
     if (kept) say(took ? `${who}${took}。${kept}` : kept, unionOuterBounds(m.conflicts.map((c) => c.mine ?? c.theirs).filter((el): el is DrawElement => !!el)), true);
-    else say(`${who}${took}`, box);
+    else if (took) say(`${who}${took}`, box);
+    // (A change too small to see — a box a pixel aside — is taken in and not spoken of.)
+    else hideNotice();
     if (!live.linked) {
       link(true);
       if (!saidLinked && live.autosave) editor.toast('この図はファイルとつながりました：ファイルの変更を取り込み、あなたの変更も自動で保存します（右上の印から止められます）');
       saidLinked = true;
     }
-    live.last = { added: m.added.length, changed: m.changed.length, removed: m.removed.length, conflicts: m.conflicts.length, ms: Math.round((performance.now() - started) * 10) / 10 };
+    live.last = { added: m.added.length, changed: reworked.length, moved: places.moved.length, removed: m.removed.length, conflicts: m.conflicts.length, waited, ms: Math.round((performance.now() - started) * 10) / 10 };
     editor.afterChange();
     editor.requestDraw();
   }
@@ -220,7 +274,7 @@ export function installLiveSync(editor: Editor): void {
   function drawLive(ctx: CanvasRenderingContext2D) {
     const lit = live.lit;
     if (!lit) return;
-    const age = performance.now() - lit.at;
+    const age = now() - lit.at;
     if (age > LIT_MS) { live.lit = null; return; }
     const dpr = window.devicePixelRatio || 1, scale = state.view.zoom * dpr;
     ctx.save();
@@ -313,6 +367,7 @@ export function installLiveSync(editor: Editor): void {
   autosaveButton.addEventListener('click', () => { live.autosave = !live.autosave; link(true); });
   $('live-cut').addEventListener('click', () => { live.base = null; link(false); void api?.liveWatch(null, null); editor.toast('ファイルとのつながりを切りました（保存し直すと、またつながります）'); });
   theirsButton.addEventListener('click', takeTheirs);
+  nowButton.addEventListener('click', takeNow);
   show.addEventListener('click', () => { goTo(lastBox); hideNotice(); });
   pointer.addEventListener('click', () => goTo(lastBox));
   $('live-close').addEventListener('click', hideNotice);

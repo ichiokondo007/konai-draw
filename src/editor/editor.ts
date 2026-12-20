@@ -177,13 +177,17 @@ export interface LiveState {
   lit: { ids: Set<string>; ghosts: Box[]; at: number } | null;
   /** How many changes were taken in, and the last one's counts. */
   taken: number;
-  last: { added: number; changed: number; removed: number; conflicts: number; ms: number } | null;
+  last: { added: number; changed: number; moved: number; removed: number; conflicts: number; waited: boolean; ms: number } | null;
   /** What both sides changed in the last change (left as the person has it). */
   conflicts: LiveConflict[];
   /** Linked: the file changed outside since the drawing was opened; while linked (and `autosave`), the person's changes are saved by themselves. `saves`: how often that was done. */
   linked: boolean;
   autosave: boolean;
   saves: number;
+  /** A clock the tests set (ms) for live sync to go by, so that what is shown at a time can be looked at; null: the real one. */
+  clock: number | null;
+  /** A change waits for the person to let go, and that has been said. */
+  waitSaid: boolean;
 }
 
 /** A picture made for handing on: its PNG (a data URL), the scale it was drawn at (lowered when it would be too long), how many elements it shows, and the drawing for it to carry (null: not carried). */

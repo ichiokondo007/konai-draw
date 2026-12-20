@@ -6216,6 +6216,85 @@ module.exports = async (ctx) => {
     wc.send('menu', 'new'); await sleep(500);
   }
 
+  // ---- live sync, stage 3: how it feels — what merely moved, the wait said, appearing in turn, sliding, following ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_POLISH_SHOTS;
+    const crypto = require('node:crypto');
+    const D = (expr) => js(`(() => { const d = window.__konaiDebug, s = d.state, live = s.live; return ${expr}; })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    const noticeNow = () => js(`(() => { const n = document.getElementById('live-notice'); return n.hidden ? '' : document.getElementById('live-words').textContent; })()`);
+    const dir = path.join(profile, 'live3');
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir);
+    const file = path.join(dir, 'feel.konai');
+    const agentFile = path.join(profile, 'live-agent.json');
+    const onDisk = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+    /** The file changed as an agent's server changes it; resolves when the app has taken it in (or not, after `wait` ms). */
+    const agent = async (change, wait = 3000) => {
+      const doc = typeof change === 'string' ? JSON.parse(change) : onDisk();
+      if (typeof change !== 'string') change(doc);
+      const text = JSON.stringify(doc, null, 2);
+      fs.writeFileSync(agentFile, JSON.stringify({ version: 1, writes: [{ file, revision: crypto.createHash('sha256').update(text).digest('hex').slice(0, 12) }] }));
+      const taken = await D('live.taken');
+      fs.writeFileSync(`${file}.tmp`, text); fs.renameSync(`${file}.tmp`, file);
+      const t0 = Date.now();
+      while (Date.now() - t0 < wait && await D('live.taken') === taken) await sleep(15);
+      await sleep(120);
+      return await D('live.taken') !== taken;
+    };
+    /** The file's next state worked out by operations on what the file holds (as a server would), then written. */
+    const agentOps = async (ops, wait = 3000) => {
+      const next = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(file, 'utf8'))}, ${JSON.stringify(ops)})`);
+      if (!next) throw new Error('the agent\'s operations were refused');
+      return agent(next, wait);
+    };
+    const boxLike = (doc, k, key, dx, dy, label) => { const src = doc.elements.find((e) => e.key === k); doc.elements.push({ ...src, id: `${key}-id-0000000000`.slice(0, 16), key, x: src.x + dx, y: src.y + dy, labels: { center: label } }); };
+    // The tests' clock: what is shown at a time can be looked at, whatever the machine's pace.
+    const clock = (ms) => js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`);
+    await js(`(() => { const d = window.__konaiDebug; d.state.live.autosave = false; d.state.live.clock = 0; d.state.view = { zoom: 1, scrollX: 320, scrollY: 300 }; window.dispatchEvent(new Event('resize')); })()`);
+    const made = await js(`(() => { const r = window.__konaiDebug.applyOps([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]); return JSON.parse(JSON.stringify(r)); })()`);
+    if (!made.ok) throw new Error(`the drawing for live sync was refused: ${made.error}`);
+    stub.nextSave = { canceled: false, filePath: file };
+    wc.send('menu', 'saveAs');
+    for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(50);
+    await sleep(600);
+    stub.nextSave = null;
+
+    // 3-1: what merely moved is neither lit nor counted.
+    await agent((doc) => { doc.elements.find((e) => e.key === 'web').x -= 120; boxLike(doc, 'db', 'cache', 0, 160, 'Cache'); });
+    check('polish: a box that merely moved is not lit and not counted — the line names what was added', (await noticeNow()) === 'AI が 1 個を足しました' && await D('live.lit.ids.size') === 1 && await D('live.last.moved') === 1 && await D('live.last.changed') === 0, await noticeNow());
+    await agent((doc) => { doc.elements.find((e) => e.key === 'api').y += 90; doc.elements.find((e) => e.key === 'db').y += 90; });
+    check('polish: a change that only moves things says so, and lights nothing', (await noticeNow()) === 'AI が 2 個を動かしました' && await D('live.lit.ids.size') === 0, await noticeNow());
+    await click('#live-close'); await sleep(100);
+    await agent((doc) => { doc.elements.find((e) => e.key === 'api').x += 2; });
+    check('polish: a move too small to see is taken in and not spoken of', (await noticeNow()) === '' && await D('live.last.moved') === 0 && await D('live.lit.ids.size') === 0, await noticeNow());
+
+    // 3-1: a change that waits while the person types is said after a while, and can be taken in at a press.
+    await key('t'); await sleep(150);
+    await clickAt(700, 620); await sleep(150);
+    await js(`(() => { const t = document.getElementById('text-editor'); t.value = '書きかけ'; t.dispatchEvent(new Event('input')); })()`); await sleep(200);
+    await clock(1000);
+    const waiting = await agent((doc) => { doc.elements.find((e) => e.key === 'web').labels.center = '画面'; }, 600);
+    check('polish: while the person types, a change waits, and nothing is said at first', !waiting && await D('!!live.waiting') && (await noticeNow()) === '' && (await by('web')).labels.center === 'Web');
+    await clock(2600); await sleep(450);
+    check('polish: after a second and a half the wait is said (below, away from what is typed), and the mark says it waits', (await noticeNow()) === 'AI の変更が待っています（操作を終えると取り込みます）' && await js(`document.getElementById('live-indicator').textContent`) === '● つながっています（自動保存なし）（待ち）'
+      && await js(`document.getElementById('live-now').hidden`) && await D('!!d.state.live.waiting'), `${await noticeNow()} | ${await js(`document.getElementById('live-indicator').textContent`)}`);
+    if (shotDir) { await sleep(150); fs.writeFileSync(path.join(shotDir, '3-1-change-waits.png'), (await wc.capturePage()).toPNG()); }
+    await clock(11200); await sleep(450);
+    check('polish: after ten seconds 今すぐ取り込む is offered', await js(`!document.getElementById('live-now').hidden`));
+    await click('#live-now'); await sleep(500);
+    check('polish: 今すぐ取り込む keeps what was typed, takes the change in at once, and the mark is as before', (await els()).some((e) => e.type === 'text' && e.text === '書きかけ') && (await by('web')).labels.center === '画面' && await D('live.last.waited') === true
+      && await js(`document.getElementById('live-indicator').textContent`) === '● つながっています（自動保存なし）' && await js(`document.getElementById('live-now').hidden`), JSON.stringify(await D('JSON.stringify(live.last)')));
+    await key('v'); await key('Escape');
+    //POLISH-MORE
+    await js(`window.__konaiDebug.state.live.clock = null`);
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+  }
+
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
   {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');
