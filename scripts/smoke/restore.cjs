@@ -331,7 +331,7 @@ module.exports = async (ctx) => {
   const menuItems = () => js(`[...document.querySelectorAll('#context-menu [data-item]')].map((b) => b.dataset.item)`);
   const disabled = (id) => js(`document.querySelector('#context-menu [data-item=${id}]')?.getAttribute('aria-disabled') === 'true'`);
   const pick = async (id) => { await click(`#context-menu [data-item=${id}]`); await sleep(300); };
-  const OBJECT_ITEMS = 'cut,copy,paste,duplicate,delete,group,ungroup,front,forward,backward,back,copyStyle,pasteStyle,copyPng,savePng';
+  const OBJECT_ITEMS = 'cut,copy,paste,duplicate,delete,group,ungroup,front,forward,backward,back,copyStyle,pasteStyle,copyPng,savePng,copyNames';
   wc.send('menu', 'new'); await sleep(400);
   await js(`window.__konaiDebug.state.copiedStyle = null`);
   // P (red) then Q (black) side by side; Q is on top.
