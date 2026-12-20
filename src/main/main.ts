@@ -10,6 +10,8 @@ import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../ko
 import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
+import { deflateSync } from 'node:zlib';
+import { pngSize, withCarried, withMark } from '../core/pngMeta.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
 
 const APP_NAME = 'konai-draw';
@@ -377,7 +379,7 @@ if (MCP_MODE) {
 }
 
 /**
- * konai-draw --konai-render <in.konai> <out.png> [--konai-region=x,y,w,h] [--konai-max=px] [--konai-ids]: open the drawing in a
+ * konai-draw --konai-render <in.konai> <out.png> [--konai-region=x,y,w,h] [--konai-max=px] [--konai-ids] [--konai-export=…]: open the drawing in a
  * hidden window, write it as the PNG export draws it, and quit (status 1 and the reason on stderr when it cannot).
  * It runs with a throwaway user data folder, so no settings, autosave or library of the owner are touched.
  */
@@ -408,6 +410,25 @@ async function renderAndQuit(): Promise<void> {
       webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, backgroundThrottling: false },
     });
     await hidden.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
+    // --konai-export=<options as base64 JSON>: a picture to hand on (the MCP server's export): the options say its
+    // scale, room, ground and part; the file gets the mark of a konai-draw export and, when it may, carries its drawing.
+    const exportOptions = option('konai-export');
+    if (exportOptions !== undefined) {
+      const got: unknown = await hidden.webContents.executeJavaScript(`(async () => {
+        for (let i = 0; i < 400 && !window.__konaiDebug; i++) await new Promise((r) => setTimeout(r, 25));
+        return window.__konaiDebug.exportDrawing(${JSON.stringify(text)}, JSON.parse(${JSON.stringify(Buffer.from(exportOptions, 'base64').toString('utf8'))}));
+      })()`);
+      if (!isRecord(got)) return done(1, 'the picture could not be drawn');
+      if (typeof got.error === 'string') return done(1, got.error);
+      if (!isPngDataUrl(got.png)) return done(1, 'the picture could not be drawn');
+      let bytes: Uint8Array = withMark(new Uint8Array(Buffer.from(got.png.slice(PNG_PREFIX.length), 'base64')));
+      const carried = typeof got.drawing === 'string';
+      if (typeof got.drawing === 'string') bytes = withCarried(bytes, new Uint8Array(deflateSync(Buffer.from(got.drawing, 'utf8'))));
+      await fs.writeFile(output, bytes);
+      // What the picture is, for the server to answer with.
+      await fs.writeFile(`${output}.json`, JSON.stringify({ ...pngSize(bytes), bytes: bytes.length, scale: got.scale, lowered: got.lowered === true, elements: got.elements, carried, ...(got.notCarried === 'blur' ? { notCarried: 'blur' } : {}) }));
+      return done(0);
+    }
     const url: unknown = await hidden.webContents.executeJavaScript(`(async () => {
       for (let i = 0; i < 400 && !window.__konaiDebug; i++) await new Promise((r) => setTimeout(r, 25));
       return window.__konaiDebug.renderDrawing(${JSON.stringify(text)}, ${JSON.stringify(region)}, ${Number.isFinite(maxSide) && maxSide > 0 ? maxSide : 8000}, ${process.argv.includes('--konai-ids')});

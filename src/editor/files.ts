@@ -1,6 +1,7 @@
 // Files: new, open, save, export as PNG (all, or the selection to a file or the clipboard), and loading a scene.
 import rough from 'roughjs';
-import { parse, DEFAULT_APP_STATE } from '../core/scene.ts';
+import { parse, serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
+import { EXPORT_MAX_SIDE, exportPart, exportScale, readExportOptions } from '../core/exportOptions.ts';
 import { withBlursOver } from '../core/blur.ts';
 import { labelBoxes } from '../core/labels.ts';
 import { sceneBounds } from '../core/navigation.ts';
@@ -112,11 +113,13 @@ export function installFiles(editor: Editor): void {
    * 10px padding, at twice the size (less when that would pass 8000px), on the canvas background.
    * Null when there is nothing.
    */
-  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements), maxSide = 8000, ids: { margin: number; region: Box | null } | null = null, paper: string = state.background): Promise<string | null> {
+  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements), maxSide = 8000, ids: { margin: number; region: Box | null } | null = null, paper: string = state.background, look: { padding: number; scale: number } | null = null): Promise<string | null> {
     if (!box || !elements.length) return null;
-    const width = box.width + EXPORT_PADDING * 2, height = box.height + EXPORT_PADDING * 2;
+    // The room round the drawing and the pixels to a px: the usual ones, or those an export names.
+    const pad = look?.padding ?? EXPORT_PADDING;
+    const width = box.width + pad * 2, height = box.height + pad * 2;
     // Keep the bitmap within what a canvas can hold (or the size asked for).
-    const scale = Math.min(2, Math.min(8000, maxSide) / Math.max(width, height));
+    const scale = look ? look.scale : Math.min(2, Math.min(8000, maxSide) / Math.max(width, height));
     const out = document.createElement('canvas');
     // Id tags (for an agent's render) get room round the picture, in its own pixels, so none is cut at an edge.
     const margin = ids?.margin ?? 0;
@@ -124,9 +127,12 @@ export function installFiles(editor: Editor): void {
     out.height = Math.max(1, Math.ceil(height * scale)) + 2 * margin;
     const octx = context2d(out);
     const orc = rough.canvas(out);
-    octx.fillStyle = paper;
-    octx.fillRect(0, 0, out.width, out.height);
-    octx.setTransform(scale, 0, 0, scale, (EXPORT_PADDING - box.x) * scale + margin, (EXPORT_PADDING - box.y) * scale + margin);
+    // A picture with no ground keeps its pixels clear.
+    if (paper !== 'transparent') {
+      octx.fillStyle = paper;
+      octx.fillRect(0, 0, out.width, out.height);
+    }
+    octx.setTransform(scale, 0, 0, scale, (pad - box.x) * scale + margin, (pad - box.y) * scale + margin);
     // Pictures of a file that was just opened may still be loading.
     await editor.loadTextFonts(elements);
     await images.whenLoaded(elements.filter((el) => el.type === 'image').map((el) => el.fileId));
@@ -135,7 +141,7 @@ export function installFiles(editor: Editor): void {
     if (ids) {
       // Over the finished picture, in its pixels: a tag at every element (of the region, when there is one).
       const tagged = taggedElements(elements, ids.region);
-      lastIdTags = placeTags(tagged, tagTexts(elements), { origin: [box.x - EXPORT_PADDING - margin / scale, box.y - EXPORT_PADDING - margin / scale], scale, width: out.width, height: out.height },
+      lastIdTags = placeTags(tagged, tagTexts(elements), { origin: [box.x - pad - margin / scale, box.y - pad - margin / scale], scale, width: out.width, height: out.height },
         (t) => measureIdTag(octx, t, tagSize(scale)), elements.flatMap((el) => labelBoxes(el, editor.measure)), tagSize(scale));
       drawIdTags(octx, lastIdTags);
     }
@@ -201,6 +207,37 @@ export function installFiles(editor: Editor): void {
     return renderPng(state.elements, region ?? exportBounds(state.elements), maxSide, showIds ? { margin: region ? 0 : TAG_MARGIN, region } : null);
   };
   editor.idTags = () => lastIdTags;
+  // A drawing's text as a picture to hand on (the MCP server's export): the whole of it or the part named, at the
+  // scale, with the room and on the ground the options say. No tags. With the text of what was drawn, for the
+  // picture to carry.
+  editor.exportDrawing = async (text, raw) => {
+    const r = parse(text);
+    if (!r.ok) return { error: 'the file is not a drawing' };
+    const opts = readExportOptions(raw);
+    if (typeof opts === 'string') return { error: opts };
+    loadScene(r, null);
+    await editor.refitText(state.elements);
+    let drawn: readonly DrawElement[] = state.elements;
+    if (opts.only) {
+      const part = exportPart(state.elements, opts.only);
+      if (typeof part === 'string') return { error: part };
+      const box = exportBounds(part);
+      // The blurs over the part go with it, so that nothing hidden on screen shows in the picture.
+      drawn = box ? withBlursOver(state.elements, new Set(part.map((el) => el.id)), { x: box.x - opts.padding, y: box.y - opts.padding, width: box.width + opts.padding * 2, height: box.height + opts.padding * 2 }) : part;
+    }
+    const box = exportBounds(drawn);
+    if (!box || !drawn.length) return { error: 'the drawing is empty: draw it first' };
+    const scale = exportScale(box, opts.scale, opts.padding);
+    const png = await renderPng(drawn, box, EXPORT_MAX_SIDE, null, opts.background ?? state.background, { padding: opts.padding, scale });
+    if (!png) return { error: 'the picture could not be drawn' };
+    const blurred = state.elements.some((el) => el.type === 'blur');
+    return {
+      png, scale, lowered: scale < opts.scale, elements: drawn.length,
+      // A drawing with a blur is not handed on inside its picture: what the blur hides would go with it.
+      drawing: opts.embed && !blurred ? serialize(drawn, { viewBackgroundColor: state.background, ...(state.theme ? { theme: state.theme } : {}), ...(!opts.only && state.kinds.length ? { kinds: state.kinds } : {}) }, images.files()) : null,
+      ...(opts.embed && blurred ? { notCarried: 'blur' } : {}),
+    };
+  };
   // A small picture of elements that are not the drawing's (a template's), on their own paper.
   editor.pictureOf = (elements, paper, maxSide) => renderPng(elements, exportBounds(elements), maxSide, null, paper);
   // A drawing's text opened as a new drawing with no file (a template opened to be changed).

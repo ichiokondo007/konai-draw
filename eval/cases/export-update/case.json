@@ -1,0 +1,107 @@
+{
+ "id": "export-update",
+ "order": 29,
+ "title": "図を直して、前に書き出した画像も新しくする",
+ "kind": "書き出し",
+ "features": [
+  "export",
+  "上書き"
+ ],
+ "uses": "export",
+ "tools": "files",
+ "startExport": "docs/architecture.png",
+ "prompt": "この図（Web サービスの構成）を直してください。アプリ A とアプリ B の両方からつながる「キャッシュ」を足します。docs/architecture.png はこの図を前に書き出した画像なので、画像も新しい図にしてください。今ある箱は作り直さないでください。",
+ "expect": {
+  "boxes": [
+   {
+    "name": "user",
+    "text": [
+     "利用者",
+     "ユーザー",
+     "User"
+    ]
+   },
+   {
+    "name": "lb",
+    "text": [
+     "ロードバランサー",
+     "LB",
+     "Load Balancer"
+    ]
+   },
+   {
+    "name": "app1",
+    "text": [
+     "アプリ A",
+     "App A"
+    ]
+   },
+   {
+    "name": "app2",
+    "text": [
+     "アプリ B",
+     "App B"
+    ]
+   },
+   {
+    "name": "db",
+    "text": [
+     "データベース",
+     "DB",
+     "PostgreSQL"
+    ]
+   },
+   {
+    "name": "cache",
+    "text": [
+     "キャッシュ",
+     "Cache",
+     "Redis"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "user",
+    "lb"
+   ],
+   [
+    "lb",
+    "app1"
+   ],
+   [
+    "lb",
+    "app2"
+   ],
+   [
+    "app1",
+    "db"
+   ],
+   [
+    "app2",
+    "db"
+   ],
+   [
+    "app1",
+    "cache"
+   ],
+   [
+    "app2",
+    "cache"
+   ]
+  ],
+  "exports": {
+   "path": "docs/architecture.png",
+   "single": true,
+   "holds": [
+    "user",
+    "lb",
+    "app1",
+    "app2",
+    "db",
+    "cache"
+   ]
+  }
+ },
+ "edit": {}
+}

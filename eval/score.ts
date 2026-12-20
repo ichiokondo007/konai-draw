@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { parse } from '../src/core/scene.ts';
 import { EVAL_DIR, iconFilesOf, loadCases, readDrawing } from './lib/cases.ts';
 import { measureDrawing } from './lib/metrics.ts';
+import { checkExports } from './lib/exports.ts';
 import { RESULTS_DIR, RUNS_DIR, mostPass, repeatsOf, summarize } from './lib/runs.ts';
 import type { CaseResult, Results, RunMeta } from './lib/runs.ts';
 import { stepsOf } from './lib/transcript.ts';
@@ -64,11 +65,18 @@ for (const kase of loadCases()) {
       if (why) console.log(`  ${kase.id} #${n}: no picture (${why})`);
     }
     // Whether the drawing was made with what fits the case: the kind is among the kinds the drawing holds; a template was laid.
-    const used = kase.uses === undefined ? undefined : kase.uses === 'template' ? (steps?.opKinds.template ?? 0) > 0 && !!elements?.length : kindsOf(drawing).includes(kase.uses);
+    // A case that asks for a picture to hand on passes only with that picture as asked.
+    const exported = checkExports(kase, dir);
+    if (exported) {
+      metrics.exports = exported;
+      if (!exported.ok) metrics.pass = false;
+    }
+    const used = kase.uses === undefined ? undefined : kase.uses === 'export' ? (steps?.exports ?? 0) > 0 : kase.uses === 'template' ? (steps?.opKinds.template ?? 0) > 0 && !!elements?.length : kindsOf(drawing).includes(kase.uses);
     writeFileSync(join(dir, 'metrics.json'), `${JSON.stringify({ metrics, steps, ...(used === undefined ? {} : { used }) }, null, 1)}\n`);
     result.runs.push({ n, metrics, steps, rendered, ...(used === undefined ? {} : { used }) });
     const m = metrics;
     console.log(`${m.pass ? 'pass' : 'FAIL'} ${kase.id.padEnd(14)} #${n}  boxes ${m.boxes.found}/${m.boxes.total} links ${m.links.found}/${m.links.total}  warnings ${m.warnings.total}  crossings ${m.crossings}${steps ? `  apply_ops ${steps.applyOps} (${steps.refused} refused)  ${steps.seconds ?? '?'} s  ${steps.costUsd?.toFixed(3) ?? '?'} USD` : ''}`);
+    if (m.exports) console.log(`     export: ${m.exports.ok ? `${m.exports.path ?? ''} ${m.exports.width ?? '?'}×${m.exports.height ?? '?'}` : m.exports.why.join('; ')}${steps ? `  (export called ${steps.exports}, refused ${steps.exportsRefused})` : ''}`);
   }
   result.pass = mostPass(result.runs);
   cases.push(result);
@@ -77,5 +85,5 @@ const results: Results = { meta, summary: summarize(cases), cases };
 writeFileSync(join(RESULTS_DIR, `${name}.json`), `${JSON.stringify(results, null, 1)}\n`);
 console.log(`\n${results.summary.passed}/${results.summary.cases} cases passed; warnings per drawing ${results.summary.warnings}; apply_ops per session ${results.summary.applyOps ?? '—'}; ${results.summary.costUsd ?? '—'} USD, ${results.summary.seconds ?? '—'} s`);
 const fitting = cases.flatMap((c) => c.runs).filter((r) => r.used !== undefined);
-if (fitting.length) console.log(`kinds and templates used where they fit: ${fitting.filter((r) => r.used).length}/${fitting.length} runs (${cases.filter((c) => c.runs.some((r) => r.used !== undefined)).map((c) => `${c.id} ${c.runs.filter((r) => r.used).length}/${c.runs.length}`).join(', ')})`);
+if (fitting.length) console.log(`kinds, templates and export used where they fit: ${fitting.filter((r) => r.used).length}/${fitting.length} runs (${cases.filter((c) => c.runs.some((r) => r.used !== undefined)).map((c) => `${c.id} ${c.runs.filter((r) => r.used).length}/${c.runs.length}`).join(', ')})`);
 console.log(`numbers: eval/results/${name}.json`);

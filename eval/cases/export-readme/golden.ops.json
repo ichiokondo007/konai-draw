@@ -1,0 +1,52 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "user",
+    "label": "利用者",
+    "shape": "person"
+   },
+   {
+    "key": "gw",
+    "label": "API ゲートウェイ"
+   },
+   {
+    "key": "order",
+    "label": "注文 API"
+   },
+   {
+    "key": "stock",
+    "label": "在庫 API"
+   },
+   {
+    "key": "db",
+    "label": "データベース",
+    "shape": "cylinder"
+   }
+  ],
+  "edges": [
+   {
+    "from": "user",
+    "to": "gw"
+   },
+   {
+    "from": "gw",
+    "to": "order"
+   },
+   {
+    "from": "gw",
+    "to": "stock"
+   },
+   {
+    "from": "order",
+    "to": "db"
+   },
+   {
+    "from": "stock",
+    "to": "db"
+   }
+  ]
+ }
+]

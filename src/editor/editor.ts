@@ -163,6 +163,9 @@ export type Action =
   };
 export type EraseAction = Extract<Action, { mode: 'erase' }>;
 
+/** A picture made for handing on: its PNG (a data URL), the scale it was drawn at (lowered when it would be too long), how many elements it shows, and the drawing for it to carry (null: not carried). */
+export interface ExportedDrawing { png: string; scale: number; lowered: boolean; elements: number; drawing: string | null; notCarried?: 'blur' }
+
 export interface EditorState {
   elements: DrawElement[];
   selectedIds: Set<string>;
@@ -364,6 +367,8 @@ export interface Editor {
    * empty. For konai-draw --konai-render (the MCP server's render).
    */
   renderDrawing(text: string, region: Box | null, maxSide: number, showIds?: boolean): Promise<string | null>;
+  /** files.ts: a drawing's text as a picture to hand on (see core/exportOptions.ts for `options`), with the text of what was drawn; or why not. */
+  exportDrawing(text: string, options: unknown): Promise<ExportedDrawing | { error: string }>;
   /** The id tags the last renderDrawing with showIds drew (none otherwise). */
   idTags(): readonly IdTag[];
   /** Put the selected elements on the clipboard as a PNG and say so. */
@@ -870,6 +875,7 @@ export function createEditor(): Editor {
     saveFile: notInstalled('saveFile'),
     exportPng: notInstalled('exportPng'),
     renderDrawing: notInstalled('renderDrawing'),
+    exportDrawing: notInstalled('exportDrawing'),
     pictureOf: notInstalled('pictureOf'),
     openText: notInstalled('openText'),
     openTemplates: notInstalled('openTemplates'),

@@ -25,6 +25,9 @@ export interface Steps {
   listIcons: number;
   /** list_templates calls. */
   listTemplates: number;
+  /** export calls, and those of them that were refused. */
+  exports: number;
+  exportsRefused: number;
   otherTools: number;
   turns: number | null;
   seconds: number | null;
@@ -54,7 +57,7 @@ const blocks = (msg: Json): Json[] => {
 export function stepsOf(lines: readonly string[]): Steps {
   const out: Steps = {
     finished: false, stop: null, model: null, cli: null, applyOps: 0, refused: 0, ops: 0, opKinds: {}, warningsSeen: 0,
-    render: 0, renderIds: 0, describe: 0, undo: 0, listIcons: 0, listTemplates: 0, otherTools: 0, turns: null, seconds: null, costUsd: null, tokens: null,
+    render: 0, renderIds: 0, describe: 0, undo: 0, listIcons: 0, listTemplates: 0, exports: 0, exportsRefused: 0, otherTools: 0, turns: null, seconds: null, costUsd: null, tokens: null,
   };
   /** Which tool each call was, to read its answer by. */
   const calls = new Map<string, string>();
@@ -84,10 +87,12 @@ export function stepsOf(lines: readonly string[]): Steps {
         else if (tool === 'undo') out.undo += 1;
         else if (tool === 'list_icons') out.listIcons += 1;
         else if (tool === 'list_templates') out.listTemplates += 1;
+        else if (tool === 'export') out.exports += 1;
         else out.otherTools += 1;
       }
     } else if (msg.type === 'user') {
       for (const block of blocks(msg)) {
+        if (block.type === 'tool_result' && typeof block.tool_use_id === 'string' && calls.get(block.tool_use_id) === 'export' && block.is_error === true) out.exportsRefused += 1;
         if (block.type !== 'tool_result' || typeof block.tool_use_id !== 'string' || calls.get(block.tool_use_id) !== 'apply_ops') continue;
         if (block.is_error === true) {
           out.refused += 1;

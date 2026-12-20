@@ -15,7 +15,7 @@ import { settingsGuide, templatesGuide } from './guide.ts';
 const INSTRUCTIONS = `konai-draw makes hand-drawn diagrams (.konai files) for documents: rough architecture sketches,
 wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a flowchart text;
 sequence, er, swimlane, mindmap for those diagrams), then look with
-render and fix what looks wrong.
+render and fix what looks wrong; export writes the finished picture to a PNG file.
 
 Files: a path to a .konai file inside the working folder (made if missing).
 apply_ops takes a list of operations applied all or nothing. Give every element you will name again a key (a lasting
@@ -238,6 +238,18 @@ export async function startServer(): Promise<void> {
     const how = 'Tags in the picture, and what to write for each in operations ("use": a key as it is, or the whole id — the short start of an id shown in a tag is not accepted). Columns are tab-separated.';
     return { content: [picture, { type: 'text', text: `${how}\n${table}` }] };
   });
+
+  server.registerTool('export', {
+    description: 'Write the drawing to a PNG file to hand on: for a README, a document, a slide. render is for you to look; export is the finished picture, drawn as konai-draw draws it. '
+      + 'Answers with the path and size, no image. Writing it again after a change replaces it.',
+    inputSchema: z.object({
+      file,
+      path: z.string().describe('Where to write it: a .png inside the working folder, e.g. "docs/images/architecture.png" (folders are made)'),
+      scale: z.number().optional().describe('Pixels per px, 1 to 4 (2)'),
+      padding: z.number().optional().describe('Room round the drawing in px (16)'),
+      background: z.string().optional().describe('"transparent", or a colour; left out: the drawing\'s paper'),
+    }),
+  }, async ({ file, path: to, scale, padding, background }) => reply(await tools.exportTo(file, to, { scale, padding, background })));
 
   server.registerTool('list_icons', {
     description: 'Find pictures in the konai-draw asset libraries (their folders are chosen in the app) by name, description or tag — in Japanese or English, as they were tagged. '

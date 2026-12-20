@@ -33,6 +33,50 @@ export function renderCommand(env: RenderEnv, input: string, output: string, reg
   return { cmd, args };
 }
 
+/** What an exported picture is (written beside it by konai-draw, see main.ts). */
+export interface ExportInfo { width: number; height: number; bytes: number; scale: number; lowered: boolean; elements: number; carried: boolean; notCarried?: 'blur' }
+
+/**
+ * The drawing in `file` (or the part the options name) as a PNG to hand on, at `output`'s place: drawn by
+ * konai-draw itself as its PNG export draws, marked as its export and carrying the drawing when it may. The
+ * picture's bytes and what it is, or why it could not be made. `options`: see core/exportOptions.ts.
+ */
+export async function exportFile(file: string, options: unknown): Promise<{ png: Buffer; info: ExportInfo } | string> {
+  const env = currentEnv();
+  if (!env.inElectron && !env.electronPath) return 'export needs konai-draw: run this server as konai-draw --mcp, or from the repository with its packages installed';
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'konai-mcp-export-'));
+  const output = path.join(dir, 'drawing.png');
+  try {
+    const { cmd, args } = renderCommand(env, file, output, null, 8000, path.join(dir, 'profile'));
+    const why = await run(cmd, [...args, `--konai-export=${Buffer.from(JSON.stringify(options ?? {}), 'utf8').toString('base64')}`], 'export');
+    if (why) return why;
+    const info: unknown = JSON.parse(await readFile(`${output}.json`, 'utf8'));
+    return { png: await readFile(output), info: info as ExportInfo };
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** konai-draw started for one picture: null when it made it, else why not. */
+function run(cmd: string, args: string[], what: 'render' | 'export'): Promise<string | null> {
+  const childEnv = { ...process.env };
+  delete childEnv.ELECTRON_RUN_AS_NODE;
+  return new Promise<string | null>((resolve) => {
+    const child = spawn(cmd, args, { env: childEnv, stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (d) => { stderr += String(d); });
+    const timer = setTimeout(() => { child.kill('SIGKILL'); resolve(`${what} took longer than ${RENDER_TIMEOUT / 1000} s and was stopped`); }, RENDER_TIMEOUT);
+    child.on('error', (err) => { clearTimeout(timer); resolve(`could not start konai-draw: ${err.message}`); });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      const said = stderr.split('\n').filter((l) => l.startsWith('konai-draw render:')).map((l) => l.slice('konai-draw render:'.length).trim()).join(' ');
+      resolve(code === 0 ? null : said || `konai-draw stopped with status ${String(code)}`);
+    });
+  });
+}
+
 /** This process's render environment. */
 function currentEnv(): RenderEnv {
   const inElectron = !!process.versions.electron;
