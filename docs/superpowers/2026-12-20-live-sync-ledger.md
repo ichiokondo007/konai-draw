@@ -93,3 +93,12 @@ Sonnet (claude-sonnet-5-5) through the Claude Code CLI; numbers in `eval/results
 - The app's line of the state file carries the selection, not the view.
 - The person's part in the evaluation is a script that writes the file, not the app.
 - The kinds a drawing holds are taken from the file as they are (a kind the person changed in the app and the agent changed in the file at once is the file's).
+
+## wiring-bus again (2026-12-20, by the owner's word)
+
+`2026-12-20-live-bus`, on this branch as it stood (d62db00), cap 1.5 USD: five runs made, **5/5 passed** (apply_ops 8, 7, 5, 10, 11; no warning left in any; 0.30, 0.27, 0.21, 0.35, 0.31 USD). The sixth was not run: the five had cost 1.43 USD and a sixth (0.2–0.35) would have passed the cap.
+
+- With the six before: **9 of 11 passed** (4/6, then 5/5).
+- The two that failed (both in the first six) each left one kind of warning: `line over text: <wire> runs over the text of <bar> "3V3 共通線"` (two of them in run 3) and the same over `"GND 共通線"` (one, in run 4) — a wire crossing a shared-line bar where its title is written. Nothing else was left in either.
+- That warning is main's: it was written with the rule that takes a titled bar for a shared line (commit b32c01d, merged into main before this branch began), and `core/warnings.ts`, `core/ops.ts`, `mcp/server.ts` and `mcp/guide.ts` are the same in this branch as in main. On main the same case had the same kind of failure before (`trim-2-bus` run 2, re-read by the rule as it now stands: one `line over text` on "GND 共通線").
+- Evaluation cost of the whole work: 2.98 + 1.43 = **4.41 USD** of 6.
