@@ -5,7 +5,8 @@ import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, na
 import type { MenuItemConstructorOptions, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { fstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import os from 'node:os';
 import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../konai-api.ts';
 import { registerLibraryIpc } from './library.ts';
@@ -449,8 +450,21 @@ if (MCP_MODE) {
   process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   // render starts this app again with --konai-render: from the repository, the app's folder goes with it.
   process.env.KONAI_APP_DIR = app.isPackaged ? '' : app.getAppPath();
-  process.stdin.on('end', () => app.quit());
-  require(path.join(__dirname, 'mcp.cjs'));
+  if (process.platform === 'win32') {
+    // Windows: an app with windows cannot talk over its standard input and output from here (the CI showed it:
+    // no answer to the first message). The server runs as this same program started as plain Node.js, which
+    // can, with this process's input and output handed on as they are; this process waits for it and ends with it.
+    if (process.env.KONAI_MCP_DEBUG) {
+      const fds = [0, 1, 2].map((fd) => { try { const st = fstatSync(fd); return st.isFIFO() ? 'pipe' : st.isFile() ? 'file' : st.isCharacterDevice() ? 'char' : 'other'; } catch (err) { return err instanceof Error ? err.message.slice(0, 40) : 'error'; } });
+      try { writeFileSync(process.env.KONAI_MCP_DEBUG, `fds ${fds.join(' | ')}\n`); } catch { /* only a note */ }
+    }
+    const server = spawn(process.execPath, [path.join(__dirname, 'mcp.cjs'), ...process.argv.slice(1)], { stdio: 'inherit', windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
+    server.on('error', (err) => { process.stderr.write(`konai-draw MCP server: could not start (${err.message})\n`); app.exit(1); });
+    server.on('exit', (code) => app.exit(code ?? 0));
+  } else {
+    process.stdin.on('end', () => app.quit());
+    require(path.join(__dirname, 'mcp.cjs'));
+  }
 }
 
 /**

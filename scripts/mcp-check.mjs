@@ -49,10 +49,12 @@ function session(cmd, args, cwd, env) {
 async function run(label, cmd, args, { full = true } = {}) {
   const work = mkdtempSync(join(tmpdir(), 'konai-mcp-check-'));
   // A throwaway user data folder with no library: the owner's settings are never read.
-  const s = session(cmd, args, work, { KONAI_USER_DATA: join(work, '.userdata') });
+  // (KONAI_MCP_DEBUG: on Windows the app notes what its standard input and output are, for when it does not answer.)
+  const note = join(work, '.mcp-debug.txt');
+  const s = session(cmd, args, work, { KONAI_USER_DATA: join(work, '.userdata'), KONAI_MCP_DEBUG: note });
   try {
     const init = await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mcp-check', version: '1' } });
-    check(`${label}: initialize`, init.result?.serverInfo?.name === 'konai-draw', JSON.stringify(init.error ?? '') + s.stderr().slice(0, 300));
+    check(`${label}: initialize`, init.result?.serverInfo?.name === 'konai-draw', JSON.stringify(init.error ?? '') + s.stderr().slice(0, 300) + (existsSync(note) ? ` [${readFileSync(note, 'utf8').trim()}]` : ''));
     s.notify('notifications/initialized', {});
     const list = await s.request('tools/list', {});
     const names = (list.result?.tools ?? []).map((t) => t.name).sort();
