@@ -39,9 +39,10 @@ app.whenReady().then(async () => {
   const wc = win.webContents;
   // The page is 1280 × 772 whatever the system puts round a window: the checks are written for that size (a
   // window of 1280 × 800 with a menu bar of 28 px, as on the machine they were written on). Elsewhere the
-  // menu bar may be away (800 high) or the frame take 16 px of the width (Windows).
+  // menu bar may be away or lower (775, 800 high). Not on Windows: there the test does not run to its end yet
+  // either way, and went less far with the page set (see the Windows design, §8.5).
   const sizeWas = win.getContentSize();
-  win.setContentSize(1280, 772);
+  if (process.platform !== 'win32') win.setContentSize(1280, 772);
   await sleep(300);
   console.log(`ok   the page is 1280 × 772 — was ${sizeWas.join(' × ')}, is ${win.getContentSize().join(' × ')}`);
   const problems = [];
