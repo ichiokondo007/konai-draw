@@ -306,7 +306,15 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
   // entities is another word for tables.
   const { entities, ...rest } = given;
   if (entities !== undefined && given.tables !== undefined) throw new KindError('entities and tables say the same thing: write tables only');
-  const raw: Fields = entities === undefined ? given : { ...rest, tables: entities };
+  const named: Fields = entities === undefined ? given : { ...rest, tables: entities };
+  // A table's label is its name, its attributes its columns; a column's key may be written PK / FK.
+  const raw: Fields = !Array.isArray(named.tables) ? named : { ...named, tables: named.tables.map((t: unknown) => {
+    if (!isFields(t)) return t;
+    const { label, attributes, ...plain } = t;
+    const out: Record<string, unknown> = { ...plain, ...(label !== undefined ? { [plain.name === undefined ? 'name' : 'label']: label } : {}), ...(attributes !== undefined ? { [plain.columns === undefined ? 'columns' : 'attributes']: attributes } : {}) };
+    if (Array.isArray(out.columns)) out.columns = out.columns.map((c: unknown) => (isFields(c) && typeof c.key === 'string' && /^(pk|fk)$/i.test(c.key) ? { ...c, key: c.key.toLowerCase() } : c));
+    return out;
+  }) };
   const extra = Object.keys(raw).find((k) => !ER_FIELDS.includes(k));
   if (extra !== undefined) throw new KindError(`${extra}: not a field of er (${ER_FIELDS.filter((k) => k !== 'op').join(', ')})`);
   const written = entries(raw, 'tables', TABLE_FIELDS, 'a table');
@@ -469,7 +477,10 @@ const SWIMLANE_EXAMPLE = '{op:"swimlane", lanes:[{key:"sales", label:"Sales"}, {
 /** A lane's title room and the room round its steps; between steps along the flow, and across it. */
 const LANE = { title: 34, pad: 28, along: 90, across: 28 } as const;
 
-function applySwimlane(raw: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+function applySwimlane(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+  // nodes is another word for steps.
+  const { nodes, ...unnamed } = given;
+  const raw: Fields = nodes === undefined || given.steps !== undefined ? given : { ...unnamed, steps: nodes };
   const extra = Object.keys(raw).find((k) => !SWIMLANE_FIELDS.includes(k));
   if (extra !== undefined) throw new KindError(`${extra}: not a field of swimlane (${SWIMLANE_FIELDS.filter((k) => k !== 'op').join(', ')})`);
   const lanes = entries(raw, 'lanes', LANE_FIELDS, 'a lane').map((l, i) => ({ key: aKey(l.key, `lanes[${i}].key`), label: text(l.label, `lanes[${i}].label`) ?? String(l.key), style: l.style }));
@@ -617,7 +628,11 @@ const MINDMAP_EXAMPLE = '{op:"mindmap", root:{label:"Plan", children:[{label:"Ma
 const MIND = { out: 70, apart: 14, depth: 8, nodes: 300 } as const;
 interface MindNode { key: string; label: string; style?: unknown; children: MindNode[]; depth: number; branch: number }
 
-function applyMindmap(raw: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+function applyMindmap(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+  // The root written flat — root: "Plan" (or label) with children beside it — is the root with those children.
+  const { label: flatLabel, children: flatChildren, ...flatRest } = given;
+  const flat = typeof given.root === 'string' ? given.root : given.root === undefined && typeof flatLabel === 'string' ? flatLabel : null;
+  const raw: Fields = flat === null ? given : { ...flatRest, root: { label: flat, ...(flatChildren === undefined ? {} : { children: flatChildren }) } };
   const extra = Object.keys(raw).find((k) => !MINDMAP_FIELDS.includes(k));
   if (extra !== undefined) throw new KindError(`${extra}: not a field of mindmap (${MINDMAP_FIELDS.filter((k) => k !== 'op').join(', ')})`);
   if (!isFields(raw.root)) throw new KindError(`mindmap needs a root: ${MINDMAP_EXAMPLE}`);

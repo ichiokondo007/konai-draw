@@ -7,7 +7,9 @@
 import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt } from './bindings.ts';
 import type { BindableElement } from './bindings.ts';
 import type { MeasureFn } from './elements.ts';
-import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels, labelBoxes, labelColor, labelsFit } from './labels.ts';
+import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, LABEL_POSITIONS, canHoldLabels, labelBoxes, labelColor, labelsFit } from './labels.ts';
+import type { LabeledElement } from './labels.ts';
+import { DEFAULT_FONT } from './fonts.ts';
 import { canHoldPorts, portPlace } from './ports.ts';
 import { outerBounds } from './rotate.ts';
 import { fillCoverage } from './look.ts';
@@ -22,10 +24,16 @@ const MAX_CELLS = 1000;
 const PIN_BOX = 40;
 /** This many small boxes on one shape's edge are taken for its pins. */
 const PIN_COUNT = 3;
-/** A thing this many lines are tied to is a rail when it is a line, or a bar: a box at most BAR_WIDTH wide and BAR_LONG times as long. */
+/**
+ * A thing this many lines are tied to is a rail when it is a line, or a bar: a box at most BAR_WIDTH wide and
+ * BAR_LONG times as long — or, when it carries a title ("3V3", "GND 共通線"), at most TITLED_BAR_WIDTH wide and
+ * TITLED_BAR_LONG times as long (a box with words is more often a thing than a rail).
+ */
 const RAIL_WIRES = 2;
-const BAR_WIDTH = 24;
+const BAR_WIDTH = 40;
 const BAR_LONG = 8;
+const TITLED_BAR_WIDTH = 32;
+const TITLED_BAR_LONG = 12;
 /** At most this many of one kind are said one by one; the rest are counted in one line. */
 export const MAX_OF_A_KIND = 8;
 /** A text smaller than this (px) is too small to read. */
@@ -52,6 +60,22 @@ export interface Notes { warnings: string[]; hints: string[] }
 
 const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
+/**
+ * Where the words of a bar's texts are: as labelBoxes, but the middle text is taken as wide as its words (its
+ * box there is the whole width it may wrap in, which on a long bar is the whole bar).
+ */
+function titleBoxes(el: LabeledElement, measure: MeasureFn): Box[] {
+  const boxes = labelBoxes(el, measure);
+  const at = LABEL_POSITIONS.filter((pos) => !!el.labels?.[pos]);
+  return boxes.map((b, i) => {
+    const words = at[i] === 'center' ? el.labels?.center : undefined;
+    if (!words || el.angle) return b;
+    const size = el.labelSize ?? DEFAULT_LABEL_SIZE, font = el.labelFont ?? DEFAULT_FONT;
+    const w = Math.min(b.width, Math.max(...words.split('\n').map((l) => measure(l, size, font))));
+    return { ...b, x: b.x + (b.width - w) / 2, width: w };
+  });
+}
+
 const within = (b: Box, [x, y]: Point): boolean => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height;
 /** Whether the segment a–b runs through the box (Liang–Barsky). */
 function crosses(b: Box, a: Point, c: Point): boolean {
@@ -267,14 +291,17 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     else if (isLinear(el) && el.label) for (const b of labelBoxes(el, measure)) texts.push({ el, box: shrunk(b, TEXT_SLACK), words: el.label });
   }
   // Rails: what two or more lines are tied to and wires may cross — a line, or a thin bar drawn for one (a box
-  // with no text, much longer than wide). A joint has a dot; a crossing without one reads as not joined.
+  // much longer than wide; with a title, thinner and longer still). A joint has a dot; a crossing without one reads as not joined.
   const tiedCount = new Map<string, number>();
   for (const l of els) if (isLinear(l)) for (const b of [l.startBinding, l.endBinding]) if (b) tiedCount.set(b.elementId, (tiedCount.get(b.elementId) ?? 0) + 1);
   const rails = new Set<string>();
   for (const el of els) {
     if ((tiedCount.get(el.id) ?? 0) < RAIL_WIRES) continue;
     if (isLinear(el)) rails.add(el.id);
-    else if ((el.type === 'rectangle' || el.type === 'ellipse') && !(canHoldLabels(el) && el.labels) && Math.min(el.width, el.height) <= BAR_WIDTH && Math.max(el.width, el.height) >= BAR_LONG * Math.min(el.width, el.height)) rails.add(el.id);
+    else if (el.type === 'rectangle' || el.type === 'ellipse') {
+      const titled = canHoldLabels(el) && !!el.labels, thin = Math.min(el.width, el.height), long = Math.max(el.width, el.height);
+      if (thin <= (titled ? TITLED_BAR_WIDTH : BAR_WIDTH) && long >= (titled ? TITLED_BAR_LONG : BAR_LONG) * thin) rails.add(el.id);
+    }
   }
   // Lanes: unfilled rectangles side by side that share a whole edge (the bands of a swimlane). A line crosses a
   // lane on its way from one lane to another, as it crosses a rail.
@@ -311,7 +338,12 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     for (const el of near(span)) {
       const b = boxOf.get(el);
       // A line made or changed is looked at against every shape; a line left as it was, against the shapes that changed (one moved into its way).
-      if (!b || tied.has(el.id) || el.type === 'image' || rails.has(el.id) || lanes.has(el.id) || (!changed.has(line) && !changed.has(el))) continue;
+      if (!b || tied.has(el.id) || el.type === 'image' || lanes.has(el.id) || (!changed.has(line) && !changed.has(el))) continue;
+      // A rail is crossed by the wires that pass it — but not where its title is written.
+      if (rails.has(el.id)) {
+        if (canHoldLabels(el) && el.labels && titleBoxes(el, measure).some((t) => over(shrunk(t, TEXT_SLACK)))) out.push(`line over text: ${nameOf(line)} runs over the text of ${nameOf(el)} — lead the line another way, or move the text to another place of the bar`);
+        continue;
+      }
       // A shape round either end (a frame the line starts or ends in) is crossed on purpose: but not its texts.
       if (ends.some((p) => within(b, p))) {
         if (canHoldLabels(el) && el.labels && labelBoxes(el, measure).some((t) => over(shrunk(t, TEXT_SLACK)))) out.push(`line over text: ${nameOf(line)} runs over the text of ${nameOf(el)} — lead the line another way, or move the text to another place of the frame`);

@@ -315,3 +315,17 @@ test('mindmap: to the right only; given again with a branch more, the same nodes
   assert.match(refused([], [{ op: 'mindmap' }]), /mindmap needs a root.*\{op:"mindmap"/);
   assert.match(refused([], [{ op: 'mindmap', root: { label: 'a', children: [{ text: 'b' }] } }]), /root\.children\[0\]\.text: not a field of a node/);
 });
+
+test('more of the words a model writes: a table\'s label and attributes, PK / FK, a swimlane\'s nodes, a mind map\'s root written flat', () => {
+  const er = run([], [{ op: 'er', entities: [{ key: 'customer', label: '顧客', attributes: [{ name: '顧客ID', key: 'PK' }, { name: '名前' }] }, { key: 'order', label: '注文', attributes: [{ name: '注文ID', key: 'PK' }, { name: '顧客ID', key: 'FK' }] }],
+    relations: [{ from: 'customer', to: 'order', fromCard: '1', toCard: 'N' }] }]);
+  assert.deepEqual(er.warnings, []);
+  assert.equal(table(er.elements, 'customer').cells[0][0].text, '顧客');
+  assert.equal(table(er.elements, 'order').cells.length, 3);
+  const lanes = run([], [{ op: 'swimlane', lanes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], nodes: [{ key: 's1', lane: 'a', label: 'one' }, { key: 's2', lane: 'b', label: 'two' }], edges: [{ from: 's1', to: 's2' }] }]);
+  assert.ok(key(lanes.elements, 's2'));
+  const map = run([], [{ op: 'mindmap', root: '勉強会', children: [{ label: 'テーマ', children: [{ label: 'AI' }] }, { label: '準備' }] }]);
+  assert.ok(key(map.elements, 'mindmap.1.1'));
+  const flat = run([], [{ op: 'mindmap', label: '勉強会', children: [{ label: 'テーマ' }] }]);
+  assert.ok(key(flat.elements, 'mindmap.1'));
+});

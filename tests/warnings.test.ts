@@ -178,6 +178,19 @@ test('a thin bar wires are tied to is a rail: a wire across it is no warning, an
     { op: 'connect', from: 'a', to: 'b' },
   ]);
   assert.equal(of(plain.warnings, 'line across a shape').length, 1);
+  // A bar with its title (the rail's name) is a rail too, when it is thin and long enough: a wire across it is no
+  // warning — but a wire over the title is said; a shorter box with words is a thing, as before.
+  const titled = (bar: Record<string, unknown>, wireX: number) => run([
+    box('a', 0, -200), box('b', 400, -200), box('c', wireX - 60, -200), box('d', wireX - 60, 300),
+    { op: 'create', element: { type: 'rectangle', key: 'rail', x: 0, y: 100, ...bar } },
+    { op: 'connect', from: 'a', to: 'rail', kind: 'line' }, { op: 'connect', from: 'b', to: 'rail', kind: 'line' },
+    { op: 'connect', from: 'c', to: 'd', kind: 'line', fromSide: 'bottom', toSide: 'top' },
+  ]);
+  assert.deepEqual(titled({ width: 900, height: 16, labels: { left: 'GND 共通線' } }, 700).warnings, []);
+  assert.deepEqual(titled({ width: 900, height: 32, labels: { center: '3V3 共通線' } }, 700).warnings, []);
+  assert.equal(of(titled({ width: 900, height: 32, labels: { center: '3V3 共通線' } }, 450).warnings, 'line over text').length, 1);
+  assert.equal(of(titled({ width: 300, height: 32, labels: { center: 'API' } }, 200).warnings, 'line across a shape').length, 1);
+  assert.deepEqual(titled({ width: 720, height: 32 }, 620).warnings, []);
   // Two ordinary lines that cross are a hint as before.
   const cross = run([box('a', 0, 0), box('b', 400, 300), box('c', 400, 0), box('d', 0, 300), { op: 'connect', from: 'a', to: 'b' }, { op: 'connect', from: 'c', to: 'd' }]);
   assert.equal(of(cross.hints, 'lines cross').length, 1);
