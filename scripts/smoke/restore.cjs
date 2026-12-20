@@ -6456,8 +6456,8 @@ module.exports = async (ctx) => {
     // 追いかける: switched on in the mark's menu; an eye beside the mark; kept in the preferences.
     await click('#live-indicator'); await sleep(250);
     await click('#live-follow'); await sleep(500);
-    check('polish: 追いかける is switched on in the mark\'s menu — an eye beside the mark, kept in the preferences', (await readPrefs()).live.pinned === true
-      && await js(`(() => { const e = document.getElementById('live-eye'), i = document.getElementById('live-indicator'); const a = e.getBoundingClientRect(), b = i.getBoundingClientRect(); return !e.hidden && a.right <= b.left && b.left - a.right < 12 && document.getElementById('live-follow').textContent === '追いかけるのを止める'; })()`), JSON.stringify((await readPrefs()).live));
+    check('polish: 追いかける is switched on in the mark\'s menu — an eye in the mark (in the dot\'s place), kept in the preferences', (await readPrefs()).live.pinned === true
+      && await js(`(() => { const e = document.getElementById('live-eye'), i = document.getElementById('live-indicator'); const a = e.getBoundingClientRect(), b = i.getBoundingClientRect(); return !e.hidden && a.left >= b.left && a.right <= b.left + 34 && !i.textContent.startsWith('●') && i.textContent.startsWith('つながっています') && document.getElementById('live-follow').textContent === '追いかけるのを止める'; })()`), JSON.stringify((await readPrefs()).live));
     if (shotDir) { await click('#live-indicator'); await sleep(250); fs.writeFileSync(path.join(shotDir, '3-4-following-menu.png'), (await wc.capturePage()).toPNG()); await click('#live-indicator'); await sleep(200); }
     await sleep(3100);
     await clock(82000);
@@ -6544,7 +6544,7 @@ module.exports = async (ctx) => {
     await sleep(3100);
     const vOff = await viewNow();
     await agentOps([farBox('far10', 8000, 8000, '遠く 10')]);
-    check('polish: 追いかける switched off in the menu — the view stays, the eye is gone, the preferences know', sameView(await viewNow(), vOff) && await D('live.follow') === 'off' && (await readPrefs()).live.pinned === false && await js(`document.getElementById('live-eye').hidden`));
+    check('polish: 追いかける switched off in the menu — the view stays, the eye is gone, the preferences know', sameView(await viewNow(), vOff) && await D('live.follow') === 'off' && (await readPrefs()).live.pinned === false && await js(`document.getElementById('live-eye').hidden && document.getElementById('live-indicator').textContent.startsWith('● ')`));
     // Watching: an empty drawing's first elements bring the whole into view, sliding; it stays on the whole until the person moves the view.
     const textWas = fs.readFileSync(file, 'utf8');
     await agent((doc) => { doc.elements = []; });

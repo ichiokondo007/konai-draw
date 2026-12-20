@@ -98,9 +98,10 @@ export function installLiveSync(editor: Editor): void {
     indicator.setAttribute('aria-expanded', 'false');
     autosaveButton.textContent = live.autosave ? '自動保存を止める' : '自動で保存する';
     indicator.textContent = live.autosave ? '● つながっています' : '● つながっています（自動保存なし）';
+    indicator.classList.remove('following');
     followUi();
   }
-  /** 追いかける: the menu's switch, and the eye beside the mark while it is on. */
+  /** 追いかける: the menu's switch, and the eye in the mark (in the dot's place — no wider, nothing more is covered) while it is on. */
   function followUi() {
     const may = state.livePrefs.follow, on = may && state.livePrefs.pinned;
     if (followButton.hidden !== !may) followButton.hidden = !may;
@@ -108,7 +109,12 @@ export function installLiveSync(editor: Editor): void {
     if (followButton.textContent !== words) followButton.textContent = words;
     const shown = on && live.linked;
     if (eye.hidden === shown) eye.hidden = !shown;
-    if (shown) { const right = `${16 + indicator.offsetWidth + 6}px`; if (eye.style.right !== right) eye.style.right = right; }
+    if (indicator.classList.contains('following') !== shown) {
+      indicator.classList.toggle('following', shown);
+      const text = indicator.textContent ?? '';
+      indicator.textContent = shown ? text.replace(/^● /, '') : text.startsWith('● ') ? text : `● ${text}`;
+    }
+    if (shown) { const right = `${16 + indicator.offsetWidth - 30}px`; if (eye.style.right !== right) eye.style.right = right; }
   }
 
   function hideNotice() {
