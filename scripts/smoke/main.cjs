@@ -40,6 +40,9 @@ app.whenReady().then(async () => {
   const problems = [];
   wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message} @ ${String(e.sourceId ?? '').split('/').pop()}:${e.lineNumber ?? '?'}`); });
   const js = (code) => wc.executeJavaScript(code);
+  // A slow machine (the CI's) may not have the page up after the wait above: waited for until it is there.
+  for (let i = 0; i < 120 && !(await js('!!window.__konaiDebug').catch(() => false)); i++) await sleep(250);
+  await sleep(500);
   const key = async (k, modifiers = []) => {
     wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers });
     if (!modifiers.length && k.length === 1) wc.sendInputEvent({ type: 'char', keyCode: k });
