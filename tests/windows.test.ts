@@ -127,7 +127,7 @@ test('a watched file is told of by its real path, whatever way it was opened', a
     try { symlinkSync(path.join(top, 'real'), path.join(top, 'link'), 'dir'); via = path.join(top, 'link', 'a.konai'); } catch { /* no links here */ }
     await watch.watch(via, text);
     assert.equal(watch.watched(), via);
-    assert.equal(watch.real(), realpathSync(path.join(top, 'real', 'a.konai')));
+    assert.equal(watch.real(), realpathSync.native(path.join(top, 'real', 'a.konai')));
     watch.stop();
     assert.equal(watch.real(), null);
   } finally {
@@ -181,7 +181,7 @@ test('the app\'s line and the server\'s notes are found though one side wrote th
     writeFileSync(path.join(top, 'real', 'a.konai'), serialize([], {}));
     let via: string;
     try { symlinkSync(path.join(top, 'real'), path.join(top, 'link'), 'dir'); via = path.join(top, 'link', 'a.konai'); } catch { return; }
-    const real = realpathSync(path.join(top, 'real', 'a.konai')), userData = path.join(top, 'data');
+    const real = realpathSync.native(path.join(top, 'real', 'a.konai')), userData = path.join(top, 'data');
     await writeLiveState(userData, { file: via, revision: 'r1', selected: ['api'], dirty: false, at: Date.now() });
     assert.deepEqual(await readLiveState(userData, real, Date.now()), { revision: 'r1', selected: ['api'], dirty: false });
     await noteAgentWrite(userData, real, 'r2');

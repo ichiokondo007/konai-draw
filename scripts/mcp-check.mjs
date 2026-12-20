@@ -1,5 +1,7 @@
 // Checks the MCP server end to end over stdio, as Claude Code would talk to it: node out/mcp.cjs, and
 // konai-draw --mcp (the repository's electron). Build first (npm run build). Prints ok / FAIL lines.
+import { fileURLToPath } from 'node:url';
+import { realpathSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
@@ -7,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
 
-const ROOT = new URL('..', import.meta.url).pathname;
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const failures = [];
 const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
@@ -311,7 +313,7 @@ async function runSettings(label, cmd, args) {
     writeFileSync(join(work, 'live.konai'), JSON.stringify(liveDoc));
     const liveChanged = json(await s.call('describe', { file: 'live.konai' }));
     const liveNext = json(await s.call('apply_ops', { file: 'live.konai', ops: [{ op: 'update', id: 'api', set: { label: 'Gateway' } }] }));
-    const agentNoted = JSON.parse(readFileSync(join(userData, 'live-agent.json'), 'utf8')).writes.some((w) => w.file === join(work, 'live.konai') && w.revision === liveNext?.revision);
+    const agentNoted = JSON.parse(readFileSync(join(userData, 'live-agent.json'), 'utf8')).writes.some((w) => w.file === realpathSync.native(join(work, 'live.konai')) && w.revision === liveNext?.revision);
     check(`${label}: describe says the drawing is open in konai-draw and what is selected there; what the person changed since is said by describe and with the next change; the server notes what it wrote`,
       liveSeen?.open === true && JSON.stringify(liveSeen.selected) === '["api"]' && liveSeen.userChanges === undefined && JSON.stringify(liveChanged?.userChanges) === '{"added":[],"changed":["web"],"removed":[]}'
       && /the user changed the drawing since your last change — changed: web/.test(liveNext?.notes?.[0] ?? '') && agentNoted, JSON.stringify([liveSeen?.open, liveSeen?.selected, liveChanged?.userChanges, liveNext?.notes]).slice(0, 400));

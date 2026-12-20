@@ -4,7 +4,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -38,13 +38,15 @@ if (built.status !== 0) {
 }
 const { listPackage, extractFile, statFile } = await import('@electron/asar');
 const entries = listPackage(ASAR).map((p) => p.replaceAll('\\', '/'));
+/** A listed path as the archive is asked for it: without the first slash, with the system's separators. */
+const inArchive = (p) => p.slice(1).split('/').join(sep);
 
 // A package built from older sources would pass every other check, so compare the app's own
 // files (out/ and the page's files in src/) with the working tree first. (package.json is rewritten by the builder.)
-const own = entries.filter((p) => !p.startsWith('/node_modules') && p !== '/package.json' && !statFile(ASAR, p.slice(1)).files);
+const own = entries.filter((p) => !p.startsWith('/node_modules') && p !== '/package.json' && !statFile(ASAR, inArchive(p)).files);
 const stale = own.filter((p) => {
   const local = join(ROOT, p.slice(1));
-  return !existsSync(local) || !readFileSync(local).equals(extractFile(ASAR, p.slice(1)));
+  return !existsSync(local) || !readFileSync(local).equals(extractFile(ASAR, inArchive(p)));
 });
 if (stale.length) {
   console.log(`FAIL dist が古いです。npm run dist を実行してください（違うファイル：${stale.slice(0, 5).join(', ')}）`);

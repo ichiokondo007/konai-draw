@@ -467,6 +467,10 @@ const renderProfile = RENDER_MODE ? givenProfile || mkdtempSync(path.join(os.tmp
 if (renderProfile) app.setPath('userData', renderProfile);
 if (renderProfile && !givenProfile) process.on('exit', () => rmSync(renderProfile, { recursive: true, force: true }));
 
+// macOS: a server without a window, and a render that is over in a moment, have no place in the Dock (an
+// icon would come up and bounce at every picture).
+if (process.platform === 'darwin' && (MCP_MODE || RENDER_MODE)) app.dock?.hide();
+
 async function renderAndQuit(): Promise<void> {
   const done = (status: number, why = ''): void => {
     if (why) process.stderr.write(`konai-draw render: ${why}\n`);
