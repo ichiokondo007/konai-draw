@@ -25,10 +25,10 @@ Measured in the smoke test, on this machine (often busy with other work), over t
 | drawing | written → on screen | the page held |
 |---|---|---|
 | small (8 elements) | 95–98 ms | 2–4 ms |
-| large (2,050 boxes; 10 added) | 139–195 ms | 18–66 ms |
+| large (2,050 boxes; 10 added) | 139–195 ms | 18–70 ms |
 | 200 boxes and 20 pictures (10 MB file; one label changed) | 212–217 ms | 13–18 ms |
 
-- The aim of the design was 300 ms to the screen and 50 ms held: the first is met in all three; the second in the small drawing and the one with pictures, and in the large one at its best (18 ms) but not at its worst (66 ms).
+- The aim of the design was 300 ms to the screen and 50 ms held: the first is met in all three; the second in the small drawing and the one with pictures, and in the large one at its best (18 ms) but not at its worst (70 ms).
 - No flicker: what did not change is the very object that was there (checked by identity in the smoke test), so nothing is prepared or drawn anew but what changed. The selection and the view are checked equal before and after.
 
 ## The rounds
@@ -77,7 +77,7 @@ Sonnet (claude-sonnet-5-5) through the Claude Code CLI; numbers in `eval/results
    - **Fewer frames when much changes**: a `diagram` given again lays every box out anew, so a step that adds one box lights five ("4 個を足し、5 個を直しました"). Light only what was added or reworded, and let what merely moved slide to its place (a short move instead of a jump). This is the largest gap between what happened and what is shown.
    - **The wait made visible**: when a change waits because the person is typing, say so after a few seconds (the design had it; not built).
    - **Following, as a choice**: the view already follows until the person moves it; a switch to turn following back on.
-   - **The large drawing's worst case** (66 ms held with 2,050 boxes): take the fingerprints of unchanged elements from the last merge instead of computing all of them each time.
+   - **The large drawing's worst case** (70 ms held with 2,050 boxes): take the fingerprints of unchanged elements from the last merge instead of computing all of them each time.
    - Not for stage 3: the direct channel between the app and the server. Nothing in these rounds needed it — the file and the two small state files carried everything, at 0.1–0.2 s.
 
 ## Final review
