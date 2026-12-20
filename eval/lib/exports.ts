@@ -1,0 +1,113 @@
+// The files a session leaves beside its drawing — pictures exported, Markdown written — kept with the run, and
+// whether they are what the case asked for: a picture at the place named (or any exported one), linked from a
+// Markdown file, the only picture there, showing these boxes and not those (read from the drawing it carries).
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { dirname, join, posix } from 'node:path';
+import { crc32, deflateSync, inflateSync } from 'node:zlib';
+import { isExportOfOurs, pngSize, readCarried, withMark } from '../../src/core/pngMeta.ts';
+import { parse } from '../../src/core/scene.ts';
+import { PROJECT_TEMPLATES_DIR } from '../../src/core/templates.ts';
+import type { DrawElement } from '../../src/core/types.ts';
+import { measureDrawing } from './metrics.ts';
+import type { Case } from './metrics.ts';
+
+/** The folder of a run that holds what the session left in its working folder. */
+export const KEPT = 'files';
+
+/** A tiny PNG marked as a konai-draw export: what stands in a case's folder for a picture exported before. */
+export function oldExport(): Buffer {
+  const chunk = (type: string, data: Buffer): Buffer => {
+    const typed = Buffer.concat([Buffer.from(type, 'latin1'), data]), len = Buffer.alloc(4), crc = Buffer.alloc(4);
+    len.writeUInt32BE(data.length);
+    crc.writeUInt32BE(crc32(typed));
+    return Buffer.concat([len, typed, crc]);
+  };
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.from('00000001000000010806000000', 'hex')), chunk('IDAT', deflateSync(Buffer.alloc(5))), chunk('IEND', Buffer.alloc(0))]);
+  return Buffer.from(withMark(new Uint8Array(png)));
+}
+
+/** Every file under `root` (relative, with /), folders that begin with a dot and the templates' folder left out. */
+function walk(root: string, at = ''): string[] {
+  const out: string[] = [];
+  for (const name of readdirSync(join(root, at)).sort()) {
+    if (name.startsWith('.') || name === PROJECT_TEMPLATES_DIR || name === 'node_modules') continue;
+    const rel = at ? `${at}/${name}` : name;
+    if (statSync(join(root, rel)).isDirectory()) out.push(...walk(root, rel));
+    else out.push(rel);
+  }
+  return out;
+}
+
+/** The pictures and the Markdown of a working folder copied into the run's folder. */
+export function keepFiles(work: string, dir: string): void {
+  for (const rel of walk(work)) {
+    if (!/\.(png|svg|md)$/i.test(rel)) continue;
+    const to = join(dir, KEPT, ...rel.split('/'));
+    mkdirSync(dirname(to), { recursive: true });
+    copyFileSync(join(work, ...rel.split('/')), to);
+  }
+}
+
+/** The files a case puts into its working folder before the session: its texts, and a picture exported before. */
+export function placeFiles(kase: Pick<Case, 'files' | 'startExport'>, work: string): void {
+  const put = (rel: string, data: string | Buffer) => {
+    const to = join(work, ...rel.split('/'));
+    mkdirSync(dirname(to), { recursive: true });
+    writeFileSync(to, data);
+  };
+  for (const [rel, text] of Object.entries(kase.files ?? {})) put(rel, text);
+  if (kase.startExport) put(kase.startExport, oldExport());
+}
+
+export interface ExportCheck { ok: boolean; path: string | null; why: string[]; width?: number; height?: number }
+
+/** The drawing a picture carries, or null. */
+function carried(bytes: Uint8Array): DrawElement[] | null {
+  const packed = readCarried(bytes);
+  if (!packed) return null;
+  try {
+    const r = parse(inflateSync(packed).toString('utf8'));
+    return r.ok ? r.elements : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether what the session left is what `kase.expect.exports` asks for. `dir`: the run's folder. */
+export function checkExports(kase: Case, dir: string): ExportCheck | null {
+  const want = kase.expect.exports;
+  if (!want) return null;
+  const root = join(dir, KEPT);
+  const files = existsSync(root) ? walk(root) : [];
+  const pngs = files.filter((f) => /\.png$/i.test(f));
+  // A picture that is more than the stand-in of a start: a real export of konai-draw.
+  const real = (rel: string): Uint8Array | null => {
+    const bytes = new Uint8Array(readFileSync(join(root, ...rel.split('/'))));
+    const size = pngSize(bytes);
+    return isExportOfOurs(bytes) && size && size.width > 40 && size.height > 40 ? bytes : null;
+  };
+  const why: string[] = [];
+  const path = want.path ? (pngs.includes(want.path) ? want.path : null) : pngs.find((p) => real(p)) ?? null;
+  if (!path) return { ok: false, path: null, why: [want.path ? `no picture at ${want.path}${pngs.length ? ` (there: ${pngs.join(', ')})` : ''}` : 'no exported picture'] };
+  const bytes = real(path);
+  if (!bytes) return { ok: false, path, why: [`${path} is not a picture konai-draw exported (or it is the one that was there)`] };
+  const size = pngSize(bytes);
+  if (want.single && pngs.length !== 1) why.push(`more pictures than the one: ${pngs.join(', ')}`);
+  if (want.linkedFrom) {
+    const md = join(root, ...want.linkedFrom.split('/'));
+    const text = existsSync(md) ? readFileSync(md, 'utf8') : '';
+    // An image written as Markdown or as HTML whose place, read from the Markdown's folder, is the picture.
+    const targets = [...text.matchAll(/!\[[^\]]*\]\(\s*<?([^)\s>]+)>?[^)]*\)/g), ...text.matchAll(/<img[^>]*\ssrc\s*=\s*["']([^"']+)["']/gi)].map((m) => posix.normalize(posix.join(posix.dirname(want.linkedFrom ?? ''), decodeURI(m[1].replace(/^\.\//, '')))));
+    if (!targets.includes(path)) why.push(`${want.linkedFrom} has no image that points to ${path}${targets.length ? ` (it points to ${targets.join(', ')})` : ''}`);
+  }
+  if (want.holds || want.lacks) {
+    const els = carried(bytes);
+    if (!els) why.push('the picture carries no drawing to read');
+    else {
+      const missing = new Set(measureDrawing(els, kase, null, {}).boxes.missing);
+      for (const name of want.holds ?? []) if (missing.has(name)) why.push(`the picture does not show ${name}`);
+      for (const name of want.lacks ?? []) if (!missing.has(name)) why.push(`the picture shows ${name}, which it should not`);
+    }
+  }
+  return { ok: why.length === 0, path, why, ...(size ?? {}) };
+}

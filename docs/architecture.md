@@ -757,6 +757,19 @@ sequenceDiagram
 - **アプリ**（`editor/templateWindow.ts`、`main/templates.ts`）：「テンプレートから作る…」「テンプレートに保存…」の窓と、設定の「テンプレート」。見本の絵は、一覧を出すときに画面の描き方（`pictureOf`）でその場で描く（長辺 480px。ファイルには入れず、ディスクにも置かない）。置くのは窓口の `template` 操作（undo 1 手）。既定のテンプレート（`settings.json` の `defaults.template`）があると、新しい図はその写しで始まる（アプリだけ。MCP の新しいファイルは空のまま）。
 - 版が上がったとき：テンプレートは図と同じ読み方（`parse`）なので、足りない項目は既定、知らない項目は読み飛ばす。`slots` の `key` が図に無ければ、その差し替え場所は無いものとして扱う。
 
+### 5.28 画像に書き出す（MCP の `export`）
+
+設計：`docs/superpowers/specs/2026-12-20-mcp-export-design.md`。`render` は LLM が確かめるための画像（返事の中だけ）、`export` は渡すための PNG ファイル。
+
+- **流れ**：`mcp/tools.ts` の `exportTo(file, path, options)` → 書く場所の検査（`exportPath`）→ `mcp/render.ts` の `exportFile` が konai-draw を画面なしで起動（`--konai-render 入力 出力 --konai-export=<オプションの JSON を base64>`）→ `main/main.ts` の `renderAndQuit` が隠し窓で `editor.exportDrawing(text, options)`（`editor/files.ts`）を呼ぶ → 返ってきた PNG に印と図を入れて書き、絵の大きさなどを `出力.json` に書く → サーバーが一時ファイルから読んで、検査済みの場所に rename で置く。描き方は `renderPng`（アプリの PNG 書き出しと同じ関数）。
+- **オプション**（`core/exportOptions.ts`）：`scale` 1〜4（既定 2）、`padding` 0〜200（既定 16）、`background`（省くと紙の色。`transparent`・色）、`only`（名前の並び）、`embed`（既定 true）。長辺が 8000px を超えるときは `exportScale` が倍率を下げる。`exportPart` は、名前の要素・グループの全員・名前の図形にすっぽり入っている要素・両端がその中につながった線を、図の順で返す。上にかかるぼかしは一緒に描く（`withBlursOver`）。
+- **透明の背景**：紙を塗らない。線のラベルの下地は、紙の色で塗る代わりに、その部分の線を消す（`render/text.ts` の `drawLineLabel`、`destination-out`）。
+- **書く場所**：作業フォルダの中の `.png` だけ。いちばん近い実在のフォルダの実パスが作業フォルダの中にあること（リンクで外へ出るものは断る）。途中のフォルダは作る。すでにファイルがあるときは、ふつうのファイルで、**konai-draw の印がある PNG だけ**上書きする。違えば断って、空いている別名を言う。
+- **PNG の中身**（`core/pngMeta.ts`。依存なし、CRC32 は自前）：`tEXt` チャンク `Software: konai-draw`（印）、`iTXt` チャンク `konai-draw`（書き出した範囲の図を zlib で圧縮したもの）。ぼかしのある図と `embed: false` のときは図を入れない。圧縮・展開は Node.js の zlib（メインプロセスと MCP）。
+- **アプリで開く**：「開く」で `.png` を選ぶと、メインプロセスが `iTXt` の図を取り出して返す（`path: null`。新しい図として開く）。図が入っていなければ断る。ドロップ・貼り付けした PNG は、今までどおり画像として入る。
+- **返事**：`{path, format, width, height, bytes, scale, replaced?, carriesDrawing?, notes?}`。`notes` は、倍率を下げた・図を入れなかった（ぼかし）・図に注意が残っている、のとき。
+- **説明文**：ツールの説明 254 文字、固定の説明文に 1 句（+50 文字）。手がかりは足していない。
+
 ## 6. セキュリティ
 
 | 対策 | 内容 |

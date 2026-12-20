@@ -1,0 +1,22 @@
+[
+ {
+  "op": "diagram",
+  "nodes": [
+   {
+    "key": "cache",
+    "label": "キャッシュ",
+    "shape": "cylinder"
+   }
+  ],
+  "edges": [
+   {
+    "from": "app1",
+    "to": "cache"
+   },
+   {
+    "from": "app2",
+    "to": "cache"
+   }
+  ]
+ }
+]

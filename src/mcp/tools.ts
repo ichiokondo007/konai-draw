@@ -24,6 +24,10 @@ import { builtinTemplates } from '../core/builtinTemplates.ts';
 import type { AppState, Box, DrawElement, FileEntry, Files } from '../core/types.ts';
 import { MAX_IMAGE_BYTES, ROOT_FILE, isInside, savedLibraryRoot, walkLibrary } from '../main/libraryWalk.ts';
 import { approxMeasure } from './measure.ts';
+import { exportFile } from './render.ts';
+import type { ExportInfo } from './render.ts';
+import { readExportOptions } from '../core/exportOptions.ts';
+import { isExportOfOurs } from '../core/pngMeta.ts';
 
 export type ToolResult = { ok: true; data: unknown } | { ok: false; error: string };
 
@@ -46,6 +50,11 @@ export interface Tools {
   settings(): Promise<{ settings: Settings; problems: string[]; libraries: Library[] }>;
   /** Every template there is now (the working folder's, then the user's, then konai-draw's own), with its drawing. */
   templates(): Promise<Template[]>;
+  /**
+   * The drawing in `file` written as a picture at `to` (a .png inside the working folder; its folders are made),
+   * for handing on: see core/exportOptions.ts for `options`. Only a picture konai-draw exported is written over.
+   */
+  exportTo(file: unknown, to: unknown, options?: unknown): Promise<ToolResult>;
   /** The checked absolute path of a .konai file (for render), or why it cannot be used. */
   filePath(file: unknown): Promise<string | { error: string }>;
 }
@@ -91,7 +100,10 @@ function svgSize(text: string): { width: number; height: number } | null {
   return vb && Number(vb[1]) > 0 && Number(vb[2]) > 0 ? { width: Number(vb[1]), height: Number(vb[2]) } : null;
 }
 
-export function createTools(opts: { cwd: string; userDataDir: string | null }): Tools {
+/** What draws a file's picture for an export (konai-draw itself, started headless; another in tests). */
+export type ExportDrawer = (file: string, options: unknown) => Promise<{ png: Uint8Array; info: ExportInfo } | string>;
+
+export function createTools(opts: { cwd: string; userDataDir: string | null; exportDrawer?: ExportDrawer }): Tools {
   /** Per file: the texts before each change this server made (oldest first), and the text it wrote last. */
   const history = new Map<string, { before: string[]; wrote: string }>();
 
@@ -116,6 +128,57 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
     return full;
   }
 
+  /**
+   * Where an export may be written: a .png inside the working folder (its folders need not be there yet), on
+   * no link and no folder; a file already there must be a picture konai-draw exported. The absolute path and
+   * whether a file is replaced, or why not.
+   */
+  async function exportPath(to: unknown): Promise<{ full: string; replaced: boolean } | { error: string }> {
+    if (typeof to !== 'string' || !to.trim()) return { error: 'path must be where to write the picture: a .png inside the working folder, e.g. "docs/images/architecture.png"' };
+    const ext = path.extname(to).toLowerCase();
+    if (ext !== '.png') return { error: `path must end in .png (PNG is the format there is)${ext === '.konai' ? ': the drawing itself is the .konai file' : ''}` };
+    let cwd: string;
+    try {
+      cwd = await fs.realpath(opts.cwd);
+    } catch {
+      return { error: 'the working folder does not exist' };
+    }
+    const full = path.resolve(cwd, to);
+    const outside = { error: `${to} is outside the working folder: write a path inside it, e.g. "${path.basename(to)}" or "docs/${path.basename(to)}"` };
+    if (!isInside(cwd, full)) return outside;
+    // The nearest folder above it that is there, by its real path: a link out of the working folder is refused.
+    let dir = path.dirname(full);
+    for (;;) {
+      try {
+        const real = await fs.realpath(dir);
+        if (real !== cwd && !isInside(cwd, real)) return outside;
+        if (!(await fs.stat(real)).isDirectory()) return { error: `${path.relative(cwd, dir)} is a file, not a folder` };
+        break;
+      } catch {
+        const up = path.dirname(dir);
+        if (up === dir) return outside;
+        dir = up;
+      }
+    }
+    try {
+      const st = await fs.lstat(full);
+      if (!st.isFile()) return { error: `${to} is not a regular file` };
+      const ours = isExportOfOurs(new Uint8Array(await fs.readFile(full)));
+      if (!ours) {
+        // Another name beside it that is free.
+        const stem = path.join(path.dirname(to), path.basename(to, path.extname(to)));
+        let other = `${stem}-diagram.png`;
+        for (let n = 2; n < 100; n++) {
+          try { await fs.lstat(path.resolve(cwd, other)); other = `${stem}-diagram-${n}.png`; } catch { break; }
+        }
+        return { error: `${to} is there already and konai-draw did not export it (only its own exports are written over): choose another name, e.g. "${other.split(path.sep).join('/')}"` };
+      }
+      return { full, replaced: true };
+    } catch {
+      return { full, replaced: false };
+    }
+  }
+
   async function read(full: string): Promise<Drawing | { error: string }> {
     let text = '';
     try {
@@ -129,7 +192,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
   }
 
   /** Write by a temporary file and a rename, so a reader never sees half a file. */
-  async function write(full: string, text: string): Promise<void> {
+  async function write(full: string, text: string | Uint8Array): Promise<void> {
     const tmp = path.join(path.dirname(full), `.${path.basename(full)}.${randomBytes(6).toString('hex')}.tmp`);
     try {
       await fs.writeFile(tmp, text);
@@ -396,6 +459,37 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       const own = known.filter((t) => t.source !== 'builtin');
       const hints = !d.elements.length && !wantsTemplate && own.length ? [...r.hints, `templates: this setup has ${own.length} (${names(own.slice(0, 6))}${own.length > 6 ? '…' : ''}): when one fits, {"op":"template","id":…,"fill":{…}} starts from it (list_templates shows their slots)`] : r.hints;
       return { ok: true, data: { revision: revisionOf(text), ...(r.theme ? { theme: r.theme } : {}), ...(r.paper ? { paper: r.paper } : {}), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(otherWarnings ? { otherWarnings } : {}), ...(hints.length ? { hints } : {}), ...(Object.keys(loaded.named).length ? { icons: loaded.named } : {}) } };
+    },
+
+    async exportTo(file, to, options) {
+      const full = await filePath(file);
+      if (typeof full !== 'string') return fail(full.error);
+      const d = await read(full);
+      if ('error' in d) return fail(d.error);
+      if (!d.elements.length) return fail(`${String(file)} has nothing in it yet: draw it first (apply_ops), then export`);
+      const checked = readExportOptions(options);
+      if (typeof checked === 'string') return fail(checked);
+      const target = await exportPath(to);
+      if ('error' in target) return fail(target.error);
+      const made = await (opts.exportDrawer ?? exportFile)(full, checked);
+      if (typeof made === 'string') return fail(made);
+      try {
+        await fs.mkdir(path.dirname(target.full), { recursive: true });
+        await write(target.full, made.png);
+      } catch (err) {
+        return fail(`could not write ${String(to)}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      const i = made.info;
+      const left = sceneNotes(d.elements, approxMeasure, d.appState.viewBackgroundColor).warnings.length;
+      const notes = [
+        ...(i.lowered ? [`drawn at scale ${i.scale}, not ${checked.scale}: a picture's long side is at most 8000 px`] : []),
+        ...(i.notCarried === 'blur' ? ['the picture does not carry its drawing: the drawing has a blur, and what it hides would go with it'] : []),
+        ...(left ? [`the drawing still has ${left} warning${left === 1 ? '' : 's'} (describe lists them)`] : []),
+      ];
+      return { ok: true, data: {
+        path: path.relative(await fs.realpath(opts.cwd), target.full).split(path.sep).join('/'), format: 'png', width: i.width, height: i.height, bytes: i.bytes, scale: i.scale,
+        ...(target.replaced ? { replaced: true } : {}), ...(i.carried ? { carriesDrawing: true } : {}), ...(notes.length ? { notes } : {}),
+      } };
     },
 
     async idTable(file, region) {

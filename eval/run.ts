@@ -11,6 +11,7 @@ import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, r
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { writeEvalTemplates } from './lib/templates.ts';
+import { keepFiles, placeFiles } from './lib/exports.ts';
 import { EVAL_DIR, loadCases, makeStart, replay, workspace } from './lib/cases.ts';
 import type { Case } from './lib/metrics.ts';
 import { RUNS_DIR } from './lib/runs.ts';
@@ -18,7 +19,9 @@ import type { RunMeta } from './lib/runs.ts';
 import { stepsOf, withoutPictures } from './lib/transcript.ts';
 
 const ROOT = join(EVAL_DIR, '..');
-const TOOLS = ['describe', 'apply_ops', 'undo', 'render', 'list_icons', 'list_templates'].map((t) => `mcp__konai-draw__${t}`);
+const TOOLS = ['describe', 'apply_ops', 'undo', 'render', 'export', 'list_icons', 'list_templates'].map((t) => `mcp__konai-draw__${t}`);
+/** The tools of Claude Code itself a case may also be given: reading and writing files of its working folder. */
+const FILE_TOOLS = ['Read', 'Edit', 'Write'];
 
 const argv = process.argv.slice(2);
 const flag = (name: string): boolean => argv.includes(`--${name}`);
@@ -49,9 +52,9 @@ const meta: RunMeta = {
 writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(meta, null, 1)}\n`);
 
 /** One headless session in `work`; its record goes to `record` line by line, pictures left out. */
-function session(prompt: string, work: string, userData: string, record: string, errors: string): Promise<{ lines: string[]; timedOut: boolean }> {
+function session(prompt: string, work: string, userData: string, record: string, errors: string, files = false): Promise<{ lines: string[]; timedOut: boolean }> {
   const config = JSON.stringify({ mcpServers: { 'konai-draw': { command: process.execPath, args: [server], env: { KONAI_USER_DATA: userData } } } });
-  const args = ['-p', prompt, '--model', model, '--mcp-config', config, '--strict-mcp-config', '--tools', '', '--allowedTools', TOOLS.join(','),
+  const args = ['-p', prompt, '--model', model, '--mcp-config', config, '--strict-mcp-config', '--tools', files ? FILE_TOOLS.join(',') : '', '--allowedTools', [...TOOLS, ...(files ? FILE_TOOLS : [])].join(','),
     '--setting-sources', 'project', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose', '--max-budget-usd', String(budget), '--no-session-persistence'];
   return new Promise((resolve) => {
     const child = spawn('claude', args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -100,8 +103,10 @@ for (const kase of loadCases()) {
     const ws = workspace(kase.library ?? false);
     try {
       if (kase.templates) writeEvalTemplates(ws.work);
+      placeFiles(kase, ws.work);
       if (await makeStart(kase, ws.work, ws.userData)) copyFileSync(join(ws.work, `${kase.id}.konai`), join(dir, 'start.konai'));
-      const { lines, timedOut } = await session(promptOf(kase), ws.work, ws.userData, join(dir, 'transcript.jsonl'), join(dir, 'stderr.txt'));
+      const { lines, timedOut } = await session(promptOf(kase), ws.work, ws.userData, join(dir, 'transcript.jsonl'), join(dir, 'stderr.txt'), kase.tools === 'files');
+      keepFiles(ws.work, dir);
       const made = drawingIn(ws.work, kase.id);
       if (made) copyFileSync(made, join(dir, 'drawing.konai'));
       const steps = stepsOf(lines);

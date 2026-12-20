@@ -26,7 +26,7 @@ import type { History } from './core/history.ts';
 import type { Box, DrawElement, ElementStyle, Point } from './core/types.ts';
 import { forgetBlurScratch } from './render.ts';
 import { createEditor } from './editor/editor.ts';
-import type { EditorState } from './editor/editor.ts';
+import type { Editor, EditorState } from './editor/editor.ts';
 import { installText } from './editor/text.ts';
 import { installPanel, buildSwatches, STYLE_KEYS } from './editor/panel.ts';
 import { installPointer } from './editor/pointer.ts';
@@ -214,6 +214,8 @@ interface KonaiDebug {
   describeScene: () => unknown;
   /** Open a drawing's text and draw it to a PNG data URL (konai-draw --konai-render). */
   renderDrawing: (text: string, region: Box | null, maxSide: number, showIds?: boolean) => Promise<string | null>;
+  /** A drawing's text as a picture to hand on (the MCP server's export). */
+  exportDrawing: Editor['exportDrawing'];
   /** The id tags the last renderDrawing with showIds drew, in that picture's pixels. */
   idTags: () => unknown;
   /** The small map: whether it is open, what it last showed, how often it drew. */
@@ -263,6 +265,7 @@ window.__konaiDebug = {
   applyOps: (ops, opts) => editor.applyOps(ops, opts),
   describeScene: () => describeScene(state.elements, state.revision),
   renderDrawing: (text, region, maxSide, showIds) => editor.renderDrawing(text, region, maxSide, showIds),
+  exportDrawing: (text, options) => editor.exportDrawing(text, options),
   idTags: () => editor.idTags(),
   navigator: () => editor.navigatorInfo(),
 };

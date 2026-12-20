@@ -1,7 +1,8 @@
 // Checks the MCP server end to end over stdio, as Claude Code would talk to it: node out/mcp.cjs, and
 // konai-draw --mcp (the repository's electron). Build first (npm run build). Prints ok / FAIL lines.
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -53,7 +54,7 @@ async function run(label, cmd, args, { full = true } = {}) {
     s.notify('notifications/initialized', {});
     const list = await s.request('tools/list', {});
     const names = (list.result?.tools ?? []).map((t) => t.name).sort();
-    check(`${label}: tools/list has the six tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'list_icons', 'list_templates', 'render', 'undo']), JSON.stringify(names));
+    check(`${label}: tools/list has the seven tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'export', 'list_icons', 'list_templates', 'render', 'undo']), JSON.stringify(names));
     if (!full) return;
     const applied = await s.call('apply_ops', { file: 'check.konai', ops: [
       { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'API' }, style: { preset: 'card', color: 'skyBlue' } } },
@@ -216,6 +217,45 @@ async function run(label, cmd, args, { full = true } = {}) {
     const taggedPng = taggedImg ? Buffer.from(taggedImg.data, 'base64') : null;
     check(`${label}: render with showIds returns the picture and the table of tags`, plainParts === 1 && !!taggedPng && taggedPng.subarray(1, 4).toString() === 'PNG' && rows[0]?.join() === 'tag,use,type,text,group' && rows.length === 12 && rows.some((r) => r[0] === 'cache' && r[1] === 'cache') && rows.some((r) => r[0] === 'api1>cache'), JSON.stringify(tagged).slice(0, 300));
     if (taggedPng && process.env.KONAI_IDS_SHOT) writeFileSync(process.env.KONAI_IDS_SHOT, taggedPng);
+    // export: the finished picture written to a file inside the working folder; the answer is words, no image.
+    const shots = process.env.KONAI_EXPORT_SHOTS;
+    const pxSize = (b) => ({ width: b.readUInt32BE(16), height: b.readUInt32BE(20) });
+    const exScene = JSON.parse((await s.call('describe', { file: 'diagram.konai' })).content[0].text);
+    const exported = await s.call('export', { file: 'diagram.konai', path: 'docs/images/diagram.png' }, 60000);
+    const exInfo = exported && !exported.isError ? JSON.parse(exported.content[0].text) : null;
+    const exFile = join(work, 'docs', 'images', 'diagram.png');
+    const exBytes = existsSync(exFile) ? readFileSync(exFile) : null;
+    check(`${label}: export writes the drawing as a PNG where it is told (folders made), at twice its size with room round it, and answers in words`,
+      !!exInfo && exported.content.length === 1 && exInfo.path === 'docs/images/diagram.png' && !!exBytes && exBytes.subarray(1, 4).toString() === 'PNG' && pxSize(exBytes).width === exInfo.width && exInfo.bytes === exBytes.length && exInfo.scale === 2
+      && Math.abs(exInfo.width - (exScene.bounds.width + 32) * 2) < 80 && exBytes.includes(Buffer.from('Software\0konai-draw', 'latin1')) && exBytes[25] === 6, JSON.stringify([exported, exScene.bounds]).slice(0, 400));
+    if (exBytes && shots) writeFileSync(join(shots, `1-export-${label.includes('electron') ? 'electron' : 'node'}.png`), exBytes);
+    const again = await s.call('export', { file: 'diagram.konai', path: 'docs/images/diagram.png', scale: 1, padding: 0, background: 'transparent' }, 60000);
+    const info2 = again && !again.isError ? JSON.parse(again.content[0].text) : null;
+    const bytes2 = existsSync(exFile) ? readFileSync(exFile) : null;
+    // The first pixel of a picture with no ground is clear: the first scanline's first pixel is four zero bytes.
+    const idat = bytes2 ? (() => { const parts = []; let at = 8; while (at < bytes2.length) { const n = bytes2.readUInt32BE(at); if (bytes2.subarray(at + 4, at + 8).toString() === 'IDAT') parts.push(bytes2.subarray(at + 8, at + 8 + n)); at += 12 + n; } return inflateSync(Buffer.concat(parts)); })() : null;
+    check(`${label}: exported again it replaces its own picture; scale 1 with no room and no ground is the drawing's own size, its corner clear`,
+      info2?.replaced === true && info2.scale === 1 && info2.width < exInfo.width / 1.9 && !!idat && idat[1] === 0 && idat[2] === 0 && idat[3] === 0 && idat[4] === 0, JSON.stringify(again).slice(0, 300));
+    if (bytes2 && shots) writeFileSync(join(shots, `1-export-transparent-${label.includes('electron') ? 'electron' : 'node'}.png`), bytes2);
+    // A part: the frame named and what it holds; the picture carries that part's drawing (compressed, in an iTXt chunk).
+    const partMade = await s.call('export', { file: 'diagram.konai', path: 'docs/images/app.png', only: ['app'] }, 60000);
+    const partInfo = partMade && !partMade.isError ? JSON.parse(partMade.content[0].text) : null;
+    const partBytes = existsSync(join(work, 'docs', 'images', 'app.png')) ? readFileSync(join(work, 'docs', 'images', 'app.png')) : null;
+    const carriedAt = partBytes ? partBytes.indexOf(Buffer.from('iTXtkonai-draw\0\x01\0\0\0', 'latin1')) : -1;
+    const carriedKeys = carriedAt > 0 ? JSON.parse(inflateSync(partBytes.subarray(carriedAt + 19, carriedAt + 4 + partBytes.readUInt32BE(carriedAt - 4))).toString('utf8')).elements.map((e) => e.key).filter(Boolean).sort().join() : '';
+    const noPart = await s.call('export', { file: 'diagram.konai', path: 'docs/images/none.png', only: ['nothing'] }, 60000);
+    const bare = await s.call('export', { file: 'diagram.konai', path: 'docs/images/bare.png', embed: false }, 60000);
+    check(`${label}: export of a part — the frame named with what it holds — is smaller, and carries that part's drawing; a name that is none's is refused; embed:false carries nothing`,
+      !!partInfo && partInfo.width < exInfo.width && partInfo.carriesDrawing === true && carriedKeys === 'api1,api2,app' && noPart?.isError === true && /no element nothing/.test(noPart.content[0].text)
+      && !bare?.isError && JSON.parse(bare.content[0].text).carriesDrawing === undefined && !readFileSync(join(work, 'docs', 'images', 'bare.png')).includes(Buffer.from('iTXt')), JSON.stringify([partMade, carriedKeys, noPart, bare]).slice(0, 500));
+    if (partBytes && shots) writeFileSync(join(shots, `2-export-part-${label.includes('electron') ? 'electron' : 'node'}.png`), partBytes);
+    writeFileSync(join(work, 'photo.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
+    const over = await s.call('export', { file: 'diagram.konai', path: 'photo.png' }, 60000);
+    const out = await s.call('export', { file: 'diagram.konai', path: '../out.png' }, 60000);
+    const none = await s.call('export', { file: 'nothing-here.konai', path: 'x.png' }, 60000);
+    check(`${label}: export does not write over a file that is not its own, outside the working folder, or an empty drawing — and says what to do`,
+      over?.isError === true && /did not export it.*photo-diagram\.png/.test(over.content[0].text) && out?.isError === true && /outside the working folder/.test(out.content[0].text)
+      && none?.isError === true && /draw it first/.test(none.content[0].text) && !existsSync(join(work, '..', 'out.png')), JSON.stringify([over, out, none]).slice(0, 400));
   } finally {
     s.close();
     rmSync(work, { recursive: true, force: true });

@@ -194,7 +194,7 @@ test('the steps of a session, read from its record', () => {
   assert.deepEqual(stepsOf(RECORD), {
     finished: true, stop: 'success', model: 'claude-sonnet-5-5', cli: '2.1.332',
     applyOps: 2, refused: 1, ops: 4, opKinds: { diagram: 2, create: 1, connect: 1 }, warningsSeen: 2,
-    render: 2, renderIds: 1, describe: 1, undo: 1, listIcons: 1, listTemplates: 0, otherTools: 0,
+    render: 2, renderIds: 1, describe: 1, undo: 1, listIcons: 1, listTemplates: 0, exports: 0, exportsRefused: 0, otherTools: 0,
     turns: 4, seconds: 12.5, costUsd: 0.0425, tokens: { input: 10, output: 700, cacheRead: 9000, cacheWrite: 800 },
   });
   // A session cut short (over its cap, or killed): what was done is still counted.

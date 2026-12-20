@@ -141,8 +141,18 @@ export function drawLineLabel(ctx: CanvasRenderingContext2D, el: LinearElement, 
   if (l) {
     if (el.labelSide === 'on') {
       const w = l.width + l.fontSize * 0.5, h = l.lines.length * l.lineHeight;
-      ctx.fillStyle = background;
-      ctx.fillRect(l.x - w / 2, l.y, w, h);
+      if (background === 'transparent') {
+        // No ground to paint with (a picture exported without one): the line is taken away behind the words.
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(l.x - w / 2, l.y, w, h);
+        ctx.restore();
+      } else {
+        ctx.fillStyle = background;
+        ctx.fillRect(l.x - w / 2, l.y, w, h);
+      }
     }
     fillLabel(ctx, l, labelColor(el));
   }

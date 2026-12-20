@@ -56,6 +56,12 @@ export interface Expect {
   order?: string[][];
   /** The picture each of these boxes is to carry: [box, icon id] (the icon that suits its role, of the case's library). */
   icons?: [string, string][];
+  /**
+   * A picture exported to hand on (see eval/lib/exports.ts): at `path` (else any exported picture in the working
+   * folder); `linkedFrom`: a Markdown file there with an image pointing to it; `single`: no other picture beside
+   * it; `holds` / `lacks`: boxes (by name) the picture is to show and not to show, read from the drawing it carries.
+   */
+  exports?: { path?: string; linkedFrom?: string; single?: boolean; holds?: string[]; lacks?: string[] };
 }
 /** What an edit must leave and change. */
 export interface EditRule {
@@ -77,12 +83,18 @@ export interface Case {
   order: number;
   /** An edit starts from this case's model answer (or, without this, from the case's own start.ops.json). */
   start?: string;
-  /** What fits this case: a diagram kind (sequence, er, swimlane, mindmap) or "template" — whether a run used it is counted. */
+  /** What fits this case: a diagram kind (sequence, er, swimlane, mindmap), "template" or "export" — whether a run used it is counted. */
   uses?: string;
   /** The case needs the evaluation's little library of icons; "ja": its two libraries tagged in Japanese and English. */
   library?: boolean | 'ja';
   /** The case's working folder holds the evaluation's three templates (see eval/lib/templates.ts). */
   templates?: boolean;
+  /** Text files put into the working folder before the session (a README to write the picture into). */
+  files?: Record<string, string>;
+  /** A picture exported before stands at this place (a stand-in marked as konai-draw's export): the session is to renew it. */
+  startExport?: string;
+  /** "files": the session may also read and write files of its working folder (Read, Edit, Write). */
+  tools?: 'files';
   edit?: EditRule;
 }
 
@@ -109,6 +121,8 @@ export interface Metrics {
    * `text` (a line over a text, texts on each other, a frame's title covered, a text too small).
    */
   warnings: { overlap: number; label: number; lineAcross: number; looseEnd: number; pins: number; text: number; total: number };
+  /** For a case that asks for a picture to hand on: whether it is there as asked, where, and what is wrong with it (set by the scorer; see eval/lib/exports.ts). */
+  exports?: { ok: boolean; path: string | null; why: string[]; width?: number; height?: number };
   /** What may be better mended, by kind; never part of passing. `shape`: very wide or tall, far apart, one-sided. */
   hints: { cross: number; contrast: number; shape: number; crowded: number; looseOnLine: number; total: number };
   /** Pairs of lines that cross (lines from or to one same box are not counted). */

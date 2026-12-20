@@ -5747,6 +5747,85 @@ module.exports = async (ctx) => {
     wc.send('menu', 'new'); await sleep(500);
   }
 
+  // ---- export: a picture to hand on (the MCP server's export draws through this), and a PNG that carries its drawing ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_EXPORT_SHOTS;
+    const zlib = require('node:zlib');
+    const apply = (ops) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(ops)}); return JSON.parse(JSON.stringify(r)); })()`);
+    const drawn = await apply([
+      { op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }, { key: 'cache', label: 'Cache', shape: 'cylinder' }],
+        edges: [{ from: 'api', to: 'db' }, { from: 'api', to: 'cache' }], groups: [{ key: 'data', label: 'データ層', members: ['db', 'cache'] }] },
+      { op: 'connect', key: 'web>api', from: 'web', to: 'api', label: 'https', labelSide: 'on' },
+    ]);
+    if (!drawn.ok) throw new Error(`the drawing for the export checks was refused: ${drawn.error}`);
+    await sleep(300);
+    const text = await js(`window.__konaiDebug.sceneText()`);
+    const bounds = await js(`(() => { const d = window.__konaiDebug; let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const e of d.state.elements) { x0 = Math.min(x0, e.x); y0 = Math.min(y0, e.y); x1 = Math.max(x1, e.x + e.width); y1 = Math.max(y1, e.y + e.height); } return { width: x1 - x0, height: y1 - y0 }; })()`);
+    const exp = (options) => js(`window.__konaiDebug.exportDrawing(${JSON.stringify(text)}, ${JSON.stringify(options)})`);
+    const png = (r) => { if (!r || !r.png) throw new Error(`no picture: ${JSON.stringify(r)}`); return Buffer.from(r.png.slice('data:image/png;base64,'.length), 'base64'); };
+    const dims = (b) => [b.readUInt32BE(16), b.readUInt32BE(20)];
+    // The pixels of a picture, read in the page: [r, g, b, a] at a point, and the longest clear run along a row.
+    const pixels = (r, expr) => js(`new Promise((ok) => { const i = new Image(); i.onload = () => { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0); const at = (px, py) => [...x.getImageData(px, py, 1, 1).data]; ok(${expr}); }; i.src = ${JSON.stringify(r.png)}; })`);
+
+    const usual = await exp({});
+    const [uw, uh] = dims(png(usual));
+    check('export: with nothing said the picture is the drawing at twice its size with 16 px of room, on its paper, and its drawing goes with it', usual.scale === 2 && usual.lowered === false
+      && Math.abs(uw - (bounds.width + 32) * 2) < 60 && Math.abs(uh - (bounds.height + 32) * 2) < 60 && (await pixels(usual, 'at(2, 2)')).join() === '255,255,255,255'
+      && typeof usual.drawing === 'string' && JSON.parse(usual.drawing).elements.length === usual.elements, JSON.stringify([uw, uh, bounds]));
+    if (shotDir) fs.writeFileSync(path.join(shotDir, '1-export-whole.png'), png(usual));
+    const bare = await exp({ scale: 1, padding: 0, background: 'transparent' });
+    const [bw, bh] = dims(png(bare));
+    // The line web→api carries its label on it: behind the words the line is taken away, and nothing is painted there.
+    const row = await pixels(bare, `(() => { let best = 0, run = 0, opaque = 0; const y = Math.round(c.height / 2); const rows = []; for (let yy = 0; yy < c.height; yy++) { let o = 0; for (let xx = 0; xx < c.width; xx += 4) if (at(xx, yy)[3] > 0) o++; rows.push(o); } return { corner: at(0, 0), painted: rows.filter((o) => o > 0).length, whiteOpaque: (() => { let n = 0; for (let yy = 0; yy < c.height; yy += 3) for (let xx = 0; xx < c.width; xx += 3) { const p = at(xx, yy); if (p[3] === 255 && p[0] > 250 && p[1] > 250 && p[2] > 250) n++; } return n; })() }; })()`);
+    check('export: scale 1 with no room and no ground is the drawing\'s own size; the ground is clear, and no white patch is painted behind a line\'s label', bare.scale === 1 && Math.abs(bw - bounds.width) < 40 && Math.abs(bh - bounds.height) < 40
+      && bw < uw / 1.9 && row.corner[3] === 0 && row.painted > 20 && row.whiteOpaque < 30, JSON.stringify([bw, bh, row]));
+    if (shotDir) fs.writeFileSync(path.join(shotDir, '1-export-transparent.png'), png(bare));
+    const cream = await exp({ background: 'cream', padding: 40 });
+    check('export: a ground named is painted, the room asked for is left', (await pixels(cream, 'at(3, 3)')).slice(0, 3).join() !== '255,255,255' && Math.abs(dims(png(cream))[0] - (bounds.width + 80) * 2) < 60);
+
+    // A part: the frame named brings what it holds, and nothing else.
+    const part = await exp({ only: ['data'] });
+    const held = JSON.parse(part.drawing).elements.map((e) => e.key).sort().join();
+    const [pw2] = dims(png(part));
+    check('export: only a part — a frame named brings what it holds; the picture is that part\'s size and carries only that part', held === 'cache,data,db' && pw2 < uw * 0.6 && part.elements === 3, JSON.stringify([held, pw2, uw]));
+    if (shotDir) fs.writeFileSync(path.join(shotDir, '2-export-part.png'), png(part));
+    const two = await exp({ only: ['web', 'api'] });
+    check('export: two things named bring the line between them, not the lines that leave the part', JSON.parse(two.drawing).elements.map((e) => e.key).sort().join() === 'api,web,web>api');
+    check('export: a name that is none\'s, a scale that cannot be, and an empty drawing are refused with words', /no element nothing/.test((await exp({ only: ['nothing'] })).error) && /scale must be/.test((await exp({ scale: 9 })).error)
+      && /empty/.test((await js(`window.__konaiDebug.exportDrawing(JSON.stringify({ type: 'konai-draw', version: 2, elements: [] }), {})`)).error));
+    const big = await js(`window.__konaiDebug.exportDrawing(JSON.stringify({ type: 'konai-draw', version: 2, elements: [{ id: 'bigbox0000000001', type: 'rectangle', x: 0, y: 0, width: 6000, height: 200 }] }), { scale: 4 })`);
+    check('export: a picture that would be longer than 8000 px is drawn at a lower scale, and says so', big.lowered === true && big.scale < 4 && Math.max(...dims(png(big))) <= 8000, JSON.stringify([big.scale, dims(png(big))]));
+
+    // A drawing with a blur does not go with its picture.
+    const withBlur = JSON.parse(text);
+    withBlur.elements.push({ ...withBlur.elements[0], id: 'blurblurblurblur', key: undefined, type: 'blur', x: 0, y: 0, width: 60, height: 40, labels: undefined });
+    const hidden = await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(JSON.stringify(withBlur))}, {})`);
+    check('export: a drawing with a blur is not carried in its picture', hidden.drawing === null && hidden.notCarried === 'blur' && (await exp({ embed: false })).drawing === null);
+
+    // The app opens a picture that carries its drawing — as a new drawing with no file — and says what it did.
+    const carrying = path.join(profile, 'carrying.png'), plainPng = path.join(profile, 'plain-export.png');
+    // The chunk is put in here by hand (as main.ts does when it exports): iTXt "konai-draw", compressed.
+    const chunk = (type, data) => { const t = Buffer.concat([Buffer.from(type, 'latin1'), data]), len = Buffer.alloc(4), crc = Buffer.alloc(4); len.writeUInt32BE(data.length); crc.writeUInt32BE(zlib.crc32(t)); return Buffer.concat([len, t, crc]); };
+    const base = png(part);
+    const carriedChunk = chunk('iTXt', Buffer.concat([Buffer.from('konai-draw\0\x01\0\0\0', 'latin1'), zlib.deflateSync(Buffer.from(part.drawing, 'utf8'))]));
+    fs.writeFileSync(carrying, Buffer.concat([base.subarray(0, base.length - 12), carriedChunk, base.subarray(base.length - 12)]));
+    fs.writeFileSync(plainPng, base);
+    wc.send('menu', 'new'); await sleep(500);
+    stub.nextOpen = { canceled: false, filePaths: [carrying] };
+    wc.send('menu', 'open'); await sleep(900);
+    check('a PNG that carries its drawing opens as that drawing, with no file of its own', (await els()).map((e) => e.key).sort().join() === 'cache,data,db' && await js(`window.__konaiDebug.state.filePath`) === null);
+    if (shotDir) { await sleep(400); fs.writeFileSync(path.join(shotDir, '2-png-opened-in-app.png'), (await wc.capturePage()).toPNG()); }
+    wc.send('menu', 'new'); await sleep(500);
+    stub.nextOpen = { canceled: false, filePaths: [plainPng] };
+    wc.send('menu', 'open'); await sleep(700);
+    check('a PNG that carries none is not opened, and the app says why', (await els()).length === 0 && /図が入っていません/.test(stub.lastErrorBox || ''), String(stub.lastErrorBox));
+    stub.nextOpen = null;
+    wc.send('menu', 'new'); await sleep(500);
+  }
+
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
   {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');
