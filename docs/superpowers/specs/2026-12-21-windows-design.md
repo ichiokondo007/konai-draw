@@ -91,7 +91,7 @@
 |---|---|---|
 | H1 | パッケージは、インストーラー（nsis）とポータブル版の 2 つを作る設定がすでにある。オーナーの Windows 機でのビルドは、まだ確かめられていない（2026-11-29 のメモ）。 | 確かめた（`package.json`、台帳） |
 | H2 | `npm test` は Windows でも動くはず（Node が自分でファイルの並びを探す）。ただし、**リンクを作るテスト**（`mcpExport.test.ts`）は、Windows の「開発者モード」が無いと失敗する。 | 確かめた（コード）＋ 推測 |
-| H3 | **`mcp-check` は、設定の場所を `XDG_CONFIG_HOME` で差し替えている。** Windows のサーバーは `APPDATA` を見るので差し替わらず、**本物の設定を読んでしまう**。 | 確かめた |
+| H3 | `mcp-check` は、設定の場所を `KONAI_USER_DATA` で差し替えるので、Windows でもそのまま使える。**`check-package` は `XDG_CONFIG_HOME` で差し替えている**（Linux だけの名前）。Windows でそのまま使うと差し替わらず、**本物の設定を読んでしまう**。 | 確かめた |
 | H4 | `check-package` は Linux のパッケージ（`dist/linux-unpacked`）だけを見る。 | 確かめた |
 | H5 | スモークテストは `--ozone-platform=headless` で起動する。Windows では本物のウィンドウが出る（CI の機械なら問題ない）。 | 確かめた＋推測 |
 | H6 | **改行。** `.gitattributes` が無い。Windows の Git の既定（改行を CRLF に直す）で clone すると、テストが比べる見本のファイルが CRLF になり、落ちるテストが出るかもしれない。 | 確かめた（無い）＋ 推測 |
@@ -159,7 +159,7 @@
 - BOM つきの `.konai`・設定ファイルを読めるようにする（先頭の BOM を取る）（G4）。
 - Windows で使えない名前（装置の名前、`:` の入った名前）を、分かる言葉で断る（C3）。
 - `.gitattributes`：テキストは LF、PNG とフォントはバイナリ（H6）。
-- `mcp-check`・`check-package`：設定の場所を `KONAI_USER_DATA` で差し替える。パッケージの場所を OS ごとに選ぶ（H3・H4）。
+- `check-package`：設定の場所を `KONAI_USER_DATA` で差し替える。パッケージの場所を OS ごとに選ぶ（H3・H4）。
 - リンクを作るテストは、作れなければ飛ばす（H2）。
 
 ### 手を入れないもの
@@ -253,7 +253,7 @@ CI が通ったあとに 1 回。`dist` の exe は CI の成果物から取る�
 
 | 段 | 中身 | 確かめ |
 |---|---|---|
-| 0 | CI を入れる（Windows・Linux。今のコードのまま流して、何が落ちるかを見る）。`.gitattributes`、`mcp-check` と `check-package` を Windows でも動くようにする（W7 の一部） | CI の結果そのもの |
+| 0 | CI を入れる（Windows・Linux。今のコードのまま流して、何が落ちるかを見る）。`.gitattributes`、`check-package` を Windows でも動くようにする（W7 の一部） | CI の結果そのもの |
 | 1 | W1 作業フォルダ、W2 同じファイルか、W4 片付け、W7 の残り（BOM・使えない名前） | ユニットテスト（`path.win32`）、CI |
 | 2 | W3 名前の変更のやり直し（11 か所） | ユニットテスト（失敗するふりをする置き換え）、CI |
 | 3 | W5（段 0 の CI で `--mcp` がだめだったときだけ）、W6 README | CI、オーナーの確認（3.3） |
