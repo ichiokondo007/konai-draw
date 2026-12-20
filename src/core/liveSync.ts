@@ -3,7 +3,7 @@
 // into the open drawing without loading it anew — element by element, three ways: what the file held when the
 // two last agreed (`base`), what the app holds now (`mine`), what the file holds now (`theirs`).
 // Pure, no DOM. See docs/superpowers/specs/2026-12-20-live-sync-design.md §3.3, §3.4.
-import { isLinear } from './bindings.ts';
+import { isLinear, updateBoundArrows } from './bindings.ts';
 import type { DrawElement } from './types.ts';
 
 /**
@@ -123,7 +123,7 @@ export const REVEAL = { each: 120, gap: 60, lineAfter: 40, max: 1200, many: 150,
 export interface Place { x: number; y: number; width: number; height: number }
 export interface Move { id: string; from: Place; to: Place }
 
-const placeOf = (el: DrawElement): Place => ({ x: el.x, y: el.y, width: el.width, height: el.height });
+export const placeOf = (el: DrawElement): Place => ({ x: el.x, y: el.y, width: el.width, height: el.height });
 /** An element's print without its place: equal for the same thing standing elsewhere. */
 function printUnplaced(el: DrawElement, sized: boolean): string {
   const { x: _x, y: _y, ...rest } = el;
@@ -200,6 +200,40 @@ export function revealPlan(added: readonly DrawElement[], all: readonly DrawElem
     return { at, each: REVEAL.each, total: REVEAL.max };
   }
   return { at, each: REVEAL.each, total: last + REVEAL.each };
+}
+
+/** A slide: how long what merely moved takes to its place (ms), and how many may slide (more stand there at once). */
+export const SLIDE = { ms: 240, most: 200 } as const;
+/** Fast first, then slower: how far along (0..1) something is at `p` (0..1) of its time. */
+export const easeOut = (p: number): number => 1 - (1 - Math.max(0, Math.min(1, p))) ** 3;
+
+/**
+ * The drawing as it is shown `p` (0..1) of the way through a slide: each moved element between where it stood
+ * and where it stands, the lines tied to them led to where they are just now. Everything else is the same
+ * object; with nothing to move, or at the end, the list itself.
+ */
+export function slideFrame(elements: readonly DrawElement[], moves: readonly Move[], p: number): readonly DrawElement[] {
+  if (!moves.length || p >= 1) return elements;
+  const e = easeOut(p), mix = (a: number, b: number) => a + (b - a) * e;
+  const going = new Map(moves.map((v) => [v.id, v]));
+  const shown = new Map<string, DrawElement>();
+  const ends = new Set<string>(), tied: DrawElement[] = [];
+  for (const el of elements) {
+    const v = going.get(el.id);
+    if (v) shown.set(el.id, { ...el, x: mix(v.from.x, v.to.x), y: mix(v.from.y, v.to.y), width: mix(v.from.width, v.to.width), height: mix(v.from.height, v.to.height) } as DrawElement);
+    if (!isLinear(el)) continue;
+    const a = el.startBinding?.elementId, b = el.endBinding?.elementId;
+    if ((a === undefined || !going.has(a)) && (b === undefined || !going.has(b))) continue;
+    tied.push(el);
+    if (a !== undefined) ends.add(a);
+    if (b !== undefined) ends.add(b);
+  }
+  if (tied.length) {
+    // Only these lines and the shapes at their ends are worked out again — not the whole drawing, every frame.
+    const part = [...elements.filter((el) => ends.has(el.id)).map((el) => shown.get(el.id) ?? el), ...tied];
+    for (const el of updateBoundArrows(part)) if (isLinear(el)) shown.set(el.id, el);
+  }
+  return elements.map((el) => shown.get(el.id) ?? el);
 }
 
 /**

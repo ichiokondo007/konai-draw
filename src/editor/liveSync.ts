@@ -4,7 +4,8 @@
 // flickers and the selection and the view stay; what the person has changed and not yet saved stays theirs.
 // What came in is one step of the history, lit for a moment, and said in a line. Nothing about watching files
 // is here (main/liveWatch.ts), nor about merging (core).
-import { mergeLive, movedOnly, printOf, printsOf, revealPlan } from '../core/liveSync.ts';
+import { SLIDE, easeOut, mergeLive, movedOnly, placeOf, printOf, printsOf, revealPlan, slideFrame } from '../core/liveSync.ts';
+import type { Move, Place } from '../core/liveSync.ts';
 import { parse } from '../core/scene.ts';
 import { outerBounds, unionOuterBounds } from '../core/rotate.ts';
 import { toScreen } from '../core/view.ts';
@@ -139,6 +140,9 @@ export function installLiveSync(editor: Editor): void {
   /** When each added element begins to appear (ms from the show's start). */
   let appearAt = new Map<string, number>();
   let appearEach = 0;
+  /** What merely moved and is sliding to its place, and how long the slide takes (ms; 0: none). The slide comes first, then what was added appears. */
+  let moves: Move[] = [];
+  let slideMs = 0;
   /** When the person last touched the app (real time, ms). */
   let lastTouch = -1e9;
   /** Frames of the show that took too long, one after another (real time): after three the show is given up. */
@@ -148,17 +152,47 @@ export function installLiveSync(editor: Editor): void {
     if (!live.motion) return;
     live.motion = null;
     appearAt = new Map();
+    moves = [];
+    slideMs = 0;
     editor.requestDraw();
   }
-  /** The show of a change just taken in: what was added appears in turn. `brisk`: the person was at work a moment ago — half as long. */
-  function startShow(added: readonly DrawElement[], brisk: boolean) {
+  /** Where each sliding element is shown just now (nothing when no slide is under way). */
+  function midSlide(): Map<string, Place> {
+    const out = new Map<string, Place>();
+    const m = live.motion;
+    if (!m || !moves.length) return out;
+    const t = now() - m.at;
+    if (t >= slideMs) return out;
+    const e = easeOut(t / slideMs), mix = (a: number, b: number) => a + (b - a) * e;
+    for (const v of moves) out.set(v.id, { x: mix(v.from.x, v.to.x), y: mix(v.from.y, v.to.y), width: mix(v.from.width, v.to.width), height: mix(v.from.height, v.to.height) });
+    return out;
+  }
+  /**
+   * The show of a change just taken in: what merely moved slides to its place, then what was added appears in
+   * turn. `brisk`: the person was at work a moment ago — half as long. What was still sliding from the change
+   * before goes on from where it is shown.
+   */
+  function startShow(added: readonly DrawElement[], moved: readonly Move[], brisk: boolean) {
+    const under = midSlide();
     endShow();
-    if (lessMotion() || !state.livePrefs.reveal || !added.length) return;
-    const plan = revealPlan(added, state.elements, state.diagramDirection);
+    if (lessMotion() || !state.livePrefs.reveal) return;
     const pace = brisk ? 0.5 : 1;
-    appearAt = new Map([...plan.at].map(([id, t]) => [id, t * pace]));
+    let going: Move[] = [];
+    // More than a slide can carry (a big drawing laid out again): they stand in their places at once.
+    if (moved.length <= SLIDE.most) {
+      going = moved.map((v) => { const from = under.get(v.id); return from ? { ...v, from } : v; });
+      const named = new Set(going.map((v) => v.id));
+      for (const el of state.elements) { const from = under.get(el.id); if (from && !named.has(el.id)) going.push({ id: el.id, from, to: placeOf(el) }); }
+      // What is out of sight at both ends has nothing to show; nor has what is as good as there.
+      going = going.filter((v) => (inSight(v.from) || inSight(v.to)) && (Math.hypot(v.to.x - v.from.x, v.to.y - v.from.y) >= 1 || Math.abs(v.to.width - v.from.width) + Math.abs(v.to.height - v.from.height) >= 1));
+    }
+    if (!going.length && !added.length) return;
+    const plan = revealPlan(added, state.elements, state.diagramDirection);
+    moves = going;
+    slideMs = going.length ? SLIDE.ms * pace : 0;
+    appearAt = new Map([...plan.at].map(([id, t]) => [id, slideMs + t * pace]));
     appearEach = plan.each * pace;
-    live.motion = { at: now(), total: plan.total * pace, appearing: added.length, moving: 0 };
+    live.motion = { at: now(), total: slideMs + plan.total * pace, appearing: added.length, moving: going.length };
     slowFrames = 0;
     lastFrame = 0;
   }
@@ -179,13 +213,15 @@ export function installLiveSync(editor: Editor): void {
       lastFrame = real;
       if (slowFrames >= 3) { endShow(); return elements; }
     }
+    const placed = moves.length && t < slideMs ? slideFrame(elements, moves, t / slideMs) : elements;
+    requestAnimationFrame(() => editor.requestDraw());
+    if (!appearAt.size) return placed;
     const out: DrawElement[] = [];
-    for (const el of elements) {
+    for (const el of placed) {
       const a = appeared(el.id, t);
       if (a <= 0) continue;
       out.push(a < 1 ? { ...el, opacity: el.opacity * a } : el);
     }
-    requestAnimationFrame(() => editor.requestDraw());
     return out;
   }
   for (const type of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(type, () => { lastTouch = performance.now(); endShow(); }, true);
@@ -289,10 +325,10 @@ export function installLiveSync(editor: Editor): void {
     const reworked = m.changed.filter((id) => !quiet.has(id));
     const came = new Set([...m.added, ...reworked]);
     live.lit = { ids: came, ghosts, at: now() };
-    // What was added appears in turn — unless the change had to wait for the person (it then comes in at once).
+    // What merely moved slides to its place and what was added appears in turn — unless the change had to wait for the person (it then comes in at once).
     const addedIds = new Set(m.added);
     if (waited) endShow();
-    else startShow(state.elements.filter((el) => addedIds.has(el.id)), performance.now() - lastTouch < 2000);
+    else startShow(state.elements.filter((el) => addedIds.has(el.id)), places.moved, performance.now() - lastTouch < 2000);
     live.conflicts = m.conflicts;
     live.taken++;
     // Texts written elsewhere were measured by guess: measured again in their fonts, as on opening.

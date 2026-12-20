@@ -161,3 +161,39 @@ test('how the person wants changes shown, as kept in the preferences: what is go
   assert.deepEqual(readLivePrefs({ live: { motion: 'fast', reveal: 'yes', pinned: 1 } }), { motion: 'auto', reveal: true, follow: true, pinned: false });
   assert.deepEqual(readLivePrefs({ live: 'x' }), { motion: 'auto', reveal: true, follow: true, pinned: false });
 });
+
+// ---- stage 3-3: what merely moved slides to its place ----
+import { SLIDE, easeOut, slideFrame } from '../src/core/liveSync.ts';
+import { isLinear } from '../src/core/bindings.ts';
+
+test('a slide: moved elements on their way (fast first, then slower), the lines tied to them led to where they stand; the rest untouched', () => {
+  const before = fromFile(run([], [{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]));
+  const after = fromFile(run(before, [{ op: 'move', ids: ['web'], dx: 0, dy: 300 }]));
+  const web = key(after, 'web'), was = key(before, 'web');
+  const moves = movedOnly(before, after, [web.id]).moved;
+  assert.equal(moves.length, 1);
+  assert.deepEqual([SLIDE.ms, SLIDE.most], [240, 200]);
+  assert.deepEqual([easeOut(-1), easeOut(0), easeOut(1), easeOut(2)], [0, 0, 1, 1]);
+  assert.ok(easeOut(0.5) > 0.8, 'most of the way in the first half');
+  // At the start it stands where it stood; its line starts where it started.
+  const first = slideFrame(after, moves, 0);
+  assert.equal(key(first, 'web').y, was.y);
+  const lineOf = (els: readonly DrawElement[]) => els.find((el) => isLinear(el) && el.startBinding?.elementId === web.id);
+  const lineWas = before.find((el) => isLinear(el) && el.startBinding?.elementId === was.id);
+  assert.ok(lineWas && lineOf(first));
+  assert.ok(Math.abs((lineOf(first)?.y ?? 0) - lineWas.y) < 2 && Math.abs((lineOf(first)?.x ?? 0) - lineWas.x) < 2, 'the tied line starts where it started');
+  // Half-way through the time it is most of the way there, and its line has come with it.
+  const mid = slideFrame(after, moves, 0.5);
+  const y = key(mid, 'web').y;
+  assert.ok(y > was.y + 150 && y < web.y, `on its way (${y})`);
+  const midLine = lineOf(mid), endLine = lineOf(after);
+  assert.ok(midLine && endLine && isLinear(midLine) && isLinear(endLine));
+  const startY = (el: DrawElement) => (isLinear(el) ? el.y + el.points[0][1] : 0);
+  assert.ok(startY(midLine) > startY(lineWas) + 100 && startY(midLine) < startY(endLine) + 1, 'the line follows the box');
+  // What does not move, and no line of which moves, is the very same object; at the end the list itself comes back.
+  assert.equal(key(mid, 'db'), key(after, 'db'));
+  const other = after.find((el) => isLinear(el) && el.startBinding?.elementId === key(after, 'api').id);
+  assert.equal(mid.find((el) => el.id === other?.id), other);
+  assert.equal(slideFrame(after, moves, 1), after);
+  assert.equal(slideFrame(after, [], 0.3), after);
+});

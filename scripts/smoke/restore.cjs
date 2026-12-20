@@ -6370,6 +6370,74 @@ module.exports = async (ctx) => {
     await js(`(() => { const s = document.getElementById('settings-motion'); s.value = 'auto'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('settings-live-reveal').click(); })()`);
     await sleep(300);
     await click('#settings-close'); await sleep(300);
+    // ---- 3-3: what merely moved slides to its place ----
+    const near = (a, b, by = 1.5) => Math.abs(a - b) <= by;
+    const placeNow = async (k) => { const e = await seen(k); return e ? { x: e.x, y: e.y } : null; };
+    const webLine = await D(`(() => { const w = s.elements.find((e) => e.key === 'web'); return s.elements.find((e) => e.startBinding?.elementId === w.id || e.endBinding?.elementId === w.id)?.id ?? null; })()`);
+    const lineNow = async () => (await shown()).find((e) => e.id === webLine);
+    await sleep(2200);
+    await clock(60000);
+    const web0 = await by('web'), line0 = await lineNow();
+    await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 200 }]);
+    const slide = JSON.parse(await D('JSON.stringify(live.motion)'));
+    const atStart = await placeNow('web');
+    await clock(60080); await sleep(60);
+    const onWay = await placeNow('web'), lineOnWay = await lineNow();
+    check('polish: a box that merely moved slides — it starts where it stood, is most of the way after a third of 240 ms, and its line comes with it',
+      slide?.moving === 1 && slide?.appearing === 0 && slide?.total === 240 && near(atStart.y, web0.y) && onWay.y > web0.y + 100 && onWay.y < web0.y + 199
+      && !!webLine && !!line0 && !!lineOnWay && (Math.abs(lineOnWay.y - line0.y) > 20 || Math.abs(lineOnWay.height - line0.height) > 20) && (await by('web')).y === web0.y + 200,
+      JSON.stringify([slide, web0.y, atStart, onWay, line0, lineOnWay]));
+    check('polish: a move is said as a move and is not lit', (await noticeNow()) === 'AI が 1 個を動かしました' && await D('live.lit.ids.size') === 0, await noticeNow());
+    await clock(60250); await sleep(60);
+    check('polish: after 240 ms the box stands in its place and the show is over', await D('live.motion') === null && near((await placeNow('web')).y, web0.y + 200, 0.01));
+    // The next change while one slides: the box goes on from where it is shown — whether the next change moves it again or not.
+    await sleep(2200);
+    await clock(62000);
+    await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: -200 }]);
+    await film('3-3-sliding', 62000, 240);
+    await clock(64000); await sleep(100);
+    await sleep(2200);
+    await clock(64100);
+    await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 200 }]);
+    await clock(64180); await sleep(60);
+    const mid1 = await placeNow('web');
+    await agentOps([{ op: 'move', ids: ['web'], dx: 300, dy: 0 }]);
+    const mid2 = await placeNow('web'), again = JSON.parse(await D('JSON.stringify(live.motion)'));
+    check('polish: moved again while it slides, the box goes on from where it is shown', again?.moving === 1 && near(mid2.x, mid1.x) && near(mid2.y, mid1.y) && mid1.y > web0.y + 50 && (await by('web')).x === web0.x + 300, JSON.stringify([mid1, mid2, again]));
+    await clock(64260); await sleep(60);
+    const mid3 = await placeNow('web');
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 's1', label: '滑る間に' }], edges: [{ from: 'q3', to: 's1' }] }]);
+    const mid4 = await placeNow('web'), both = JSON.parse(await D('JSON.stringify(live.motion)'));
+    check('polish: a change of something else while it slides does not make it jump; the slide comes first, then what was added appears', both?.moving === 1 && both?.appearing === 2 && near(mid4.x, mid3.x) && near(mid4.y, mid3.y)
+      && mid3.x > web0.x + 150 && mid3.x < web0.x + 299.5 && both.total >= 240 + 120 && !(await seen('s1')), JSON.stringify([mid3, mid4, both]));
+    await clock(64260 + 230); await sleep(60);
+    const before240 = !(await seen('s1'));
+    await clock(64260 + 300); await sleep(60);
+    const s1in = await seen('s1');
+    check('polish: what was added waits for the slide (240 ms), then appears', before240 && !!s1in && s1in.opacity > 0 && s1in.opacity < 100 && near((await placeNow('web')).x, web0.x + 300, 0.01), JSON.stringify([before240, s1in]));
+    // A touch ends a slide too.
+    await clock(66000); await sleep(100);
+    await sleep(2200);
+    await agentOps([{ op: 'move', ids: ['web'], dx: -300, dy: -200 }]);
+    const sliding = (await D('live.motion.moving')) === 1;
+    await wc.sendInputEvent({ type: 'mouseDown', x: 1180, y: 150, button: 'left', clickCount: 1 }); await wc.sendInputEvent({ type: 'mouseUp', x: 1180, y: 150, button: 'left', clickCount: 1 }); await sleep(150);
+    const stood = await placeNow('web');
+    check('polish: a press ends the slide — the box stands in its place', sliding && await D('live.motion') === null && near(stood.x, web0.x, 0.01) && near(stood.y, web0.y, 0.01), JSON.stringify([sliding, stood, web0.x, web0.y]));
+    await key('Escape'); await sleep(100);
+    // No slide: with less motion, out of sight at both ends, and a move one would not see.
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; })()`);
+    await sleep(2200);
+    await clock(68000);
+    await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 120 }]);
+    check('polish: with 動き off a moved box stands in its place at once', await D('live.motion') === null && near((await placeNow('web')).y, web0.y + 120, 0.01) && (await noticeNow()) === 'AI が 1 個を動かしました', await noticeNow());
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'auto' }; })()`);
+    const viewWas = await D('JSON.stringify(s.view)');
+    await js(`(() => { const d = window.__konaiDebug; d.state.view = { ...d.state.view, scrollX: d.state.view.scrollX - 30000 }; d.requestDraw?.(); window.dispatchEvent(new Event('resize')); })()`);
+    await clock(70000);
+    await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: -120 }]);
+    check('polish: what moved out of sight is not slid (nothing would be seen)', await D('live.motion') === null && await D('live.last.moved') === 1, await D('JSON.stringify([live.motion, live.last])'));
+    await js(`(() => { const d = window.__konaiDebug; d.state.view = ${viewWas}; window.dispatchEvent(new Event('resize')); })()`);
+    await sleep(200);
     //POLISH-MORE
     // How it runs by the real clock: the frames while a change is shown — in this drawing, and in one of 2,000 boxes.
     const part = process.env.KONAI_POLISH_PART ?? 'x';
@@ -6403,7 +6471,16 @@ module.exports = async (ctx) => {
     await js(`(() => { const s = window.__konaiDebug.state; s.livePrefs = { ...s.livePrefs, motion: 'off' }; })()`);
     const bigStill = await timed(bigFile, [{ op: 'diagram', layout: 'keep', nodes: Array.from({ length: 10 }, (_, i) => ({ key: `still${i}`, label: `静か ${i}` })), edges: [{ from: 'n1', to: 'still0' }] }]);
     await js(`(() => { const s = window.__konaiDebug.state; s.livePrefs = { ...s.livePrefs, motion: 'auto' }; })()`);
-    const polishTimes = { part, small: smallTimes, large: bigTimes, largeMotionOff: bigStill };
+    // A slide in the big drawing: 150 boxes at once (timed), and more than 200 (they stand there at once).
+    const bigSlide = await timed(bigFile, [{ op: 'move', ids: Array.from({ length: 150 }, (_, i) => `n${i}`), dx: 0, dy: 30 }]);
+    const slidMany = await D('live.last.moved');
+    await sleep(2200);
+    const lastBefore = await D('live.taken');
+    const moved300 = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(bigFile, 'utf8'))}, ${JSON.stringify([{ op: 'move', ids: Array.from({ length: 300 }, (_, i) => `n${i}`), dx: 0, dy: -30 }])})`);
+    fs.writeFileSync(`${bigFile}.tmp`, moved300); fs.renameSync(`${bigFile}.tmp`, bigFile);
+    for (let i = 0; i < 300 && await D('live.taken') === lastBefore; i++) await sleep(15);
+    check('polish: up to 200 moved boxes slide; more stand in their places at once', slidMany === 150 && await D('live.last.moved') === 300 && await D('live.motion') === null, JSON.stringify([slidMany, await D('JSON.stringify([live.last, live.motion])')]));
+    const polishTimes = { part, small: smallTimes, large: bigTimes, largeMotionOff: bigStill, largeSlide150: bigSlide };
     console.log(`POLISH-TIMES ${JSON.stringify(polishTimes)}`);
     if (shotDir) fs.writeFileSync(path.join(shotDir, `times-${part}.json`), `${JSON.stringify(polishTimes, null, 1)}\n`);
     // Wide limits (the machine is often busy): the numbers themselves are kept with the samples.
