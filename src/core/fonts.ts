@@ -29,6 +29,25 @@ export function isFontId(value: unknown): value is FontId {
   return FONTS.some((f) => f.id === value);
 }
 
+/** A name as it is compared: one width of letters, lower case, without spaces, hyphens and underscores. */
+const plain = (name: string): string => name.normalize('NFKC').toLowerCase().replace(/[\s\-_]/g, '');
+
+/**
+ * The font someone names: by its id, by the name the app shows for it (筆ペン), or by a family it is drawn
+ * with (Zen Kurenaido) — however it is cased and spaced. Null when it is none of the fonts.
+ */
+export function fontNamed(value: unknown): FontId | null {
+  if (typeof value !== 'string') return null;
+  const word = plain(value);
+  if (!word) return null;
+  return FONTS.find((f) => plain(f.id) === word || plain(f.label) === word || f.families.some((family) => plain(family) === word))?.id ?? null;
+}
+
+/** The fonts there are, for saying to someone who named none of them: each id, with the app's name for it. */
+export function fontsSaid(): string {
+  return FONTS.map((f) => (f.label === f.id ? f.id : `${f.id} (${f.label})`)).join(', ');
+}
+
 /** The CSS font families for a font, Yusei Magic last before sans-serif (it covers what the others lack). */
 export function fontStack(id: string): string {
   const families = (FONTS.find((f) => f.id === id) ?? YUSEI_MAGIC).families;

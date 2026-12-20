@@ -45,7 +45,7 @@ test('all or nothing: one bad op and nothing changes, with the index and why', (
     [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: -5, height: 10 } }, /width/],
     [{ op: 'create', element: { type: 'rectangle', x: Infinity, y: 0, width: 5, height: 10 } }, /x/],
     [{ op: 'update', id: 'a', set: { strokeColor: 'reddish' } }, /strokeColor/],
-    [{ op: 'update', id: 'a', set: { fontFamily: 'konai-font' } }, /fontFamily/],
+    [{ op: 'update', id: 'a', set: { fontFamily: 'no-such-font' } }, /fontFamily: no font no-such-font/],
     [{ op: 'update', id: 'a', set: { fillStyle: 'polka' } }, /fillStyle/],
     [{ op: 'label', id: 'a', slot: 'middle', text: 'x' }, /slot/],
     [{ op: 'connect', from: 'a', to: 'a' }, /itself|same/],

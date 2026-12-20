@@ -23,7 +23,8 @@ import { applyStyleTo } from './clipboard.ts';
 import { DiagramError, applyDiagram } from './diagram.ts';
 import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
-import { isFontId } from './fonts.ts';
+import { fontNamed, fontsSaid } from './fonts.ts';
+import type { FontId } from './fonts.ts';
 import { move } from './hit.ts';
 import { ALIGN_TO, DIRECTIONS, alignMoves, distributeMoves, layoutTargets, spaceMoves } from './layout.ts';
 import { MAX_GROUP_DEPTH, expandToUnits, groupElements, remapGroupIds, selectedUnits, wholeGroups, withoutGroups } from './groups.ts';
@@ -372,6 +373,26 @@ const SHAPES: readonly ShapeKind[] = ['rectangle', 'diamond', 'ellipse', 'blockA
 const isShapeKind = (v: unknown): v is ShapeKind => SHAPES.some((s) => s === v);
 
 /** The fields of a new element after its own: labels, a line's label and ends, written through the same checks as an update. */
+/** The font named by `v` (see fontNamed), or a refusal that says which fonts there are. */
+function fontIn(v: unknown, field: string): FontId {
+  const id = fontNamed(v);
+  if (!id) throw new OpError(`${field}: no font ${typeof v === 'string' ? v : JSON.stringify(v)}: there are ${fontsSaid()}`);
+  return id;
+}
+/** Whether a font is named in these fields, by any of the words for it. */
+const fontGiven = (raw: Fields): boolean => raw.fontFamily !== undefined || raw.labelFont !== undefined || raw.font !== undefined;
+/**
+ * The font among these fields put right: named by id, by the app's name or by family; and under the word the
+ * element has for it — a text's or note's is fontFamily, the font of a shape's, line's or table's texts is
+ * labelFont. Either word, or plain font, is taken for the one that fits.
+ */
+function fontFields(raw: Fields, textual: boolean): Fields {
+  const said = ['fontFamily', 'labelFont', 'font'].find((k) => raw[k] !== undefined);
+  if (!said) return raw;
+  const { fontFamily: _f, labelFont: _l, font: _n, ...rest } = raw;
+  return { ...rest, [textual ? 'fontFamily' : 'labelFont']: fontIn(raw[said], said) };
+}
+
 function finishCreate(el: DrawElement, raw: Fields, measure: MeasureFn): DrawElement {
   let out = el;
   if (raw.labels !== undefined) {
@@ -392,7 +413,7 @@ function create(given: unknown, ctx: OpsContext, files: Files, theme: Theme | nu
   const type = given.type;
   // The one text of a thing, written the way a shape's is: a text's or note's words as label or labels.center, a
   // line's label as labels.center.
-  let raw = given;
+  let raw = fontFields(given, type === 'text' || type === 'note');
   const centre = isFields(given.labels) && Object.keys(given.labels).length === 1 && typeof given.labels.center === 'string' ? given.labels.center : undefined;
   if ((type === 'text' || type === 'note') && given.text === undefined) {
     const words = typeof given.label === 'string' ? given.label : centre;
@@ -452,7 +473,7 @@ function create(given: unknown, ctx: OpsContext, files: Files, theme: Theme | nu
       });
     });
     if (raw.header !== undefined && typeof raw.header !== 'boolean') throw new OpError('header must be true or false');
-    const tableFont = raw.labelFont === undefined ? themeFont(theme) ?? undefined : isFontId(raw.labelFont) ? raw.labelFont : (() => { throw new OpError('labelFont must be a font id'); })();
+    const tableFont = raw.labelFont === undefined ? themeFont(theme) ?? undefined : fontIn(raw.labelFont, 'labelFont');
     const el = createTable(num(raw.x, 'x'), num(raw.y, 'y'), rows, raw.header !== false, style, ctx.measure, tableFont, rng);
     const set: Record<string, unknown> = {};
     for (const k of ['labelSize', 'headerColumn', 'headerTextColor', 'rowMinHeights']) if (raw[k] !== undefined) set[k] = raw[k];
@@ -468,7 +489,7 @@ function create(given: unknown, ctx: OpsContext, files: Files, theme: Theme | nu
   }
   if (type === 'note') {
     const paper = roleStyle(theme, 'note');
-    const note = createNote(num(raw.x, 'x'), num(raw.y, 'y'), { ...(paper.strokeColor ? { strokeColor: paper.strokeColor } : {}), ...(paper.backgroundColor ? { backgroundColor: paper.backgroundColor } : {}), ...styleFrom(raw.style, true, theme), fontFamily: font }, ctx.now, rng);
+    const note = createNote(num(raw.x, 'x'), num(raw.y, 'y'), { ...(paper.strokeColor ? { strokeColor: paper.strokeColor } : {}), ...(paper.backgroundColor ? { backgroundColor: paper.backgroundColor } : {}), ...styleFrom(raw.style, true, theme), fontFamily: typeof raw.fontFamily === 'string' ? raw.fontFamily : font }, ctx.now, rng);
     const width = raw.width === undefined ? note.width : num(raw.width, 'width', 20);
     const height = raw.height === undefined ? note.height : num(raw.height, 'height', 20);
     return fitNote({ ...note, width, height, minHeight: height, text: raw.text === undefined ? '' : text(raw.text, 'text') }, ctx.measure);
@@ -548,8 +569,10 @@ function textHint(k: string, el: DrawElement): string {
 
 
 /** The element with fields set: its place, size and angle, and the style rows its kind shows. */
-function update(el: DrawElement, raw: unknown, measure: MeasureFn, theme: Theme | null = null): DrawElement {
-  if (!isFields(raw)) throw new OpError('set must be an object');
+function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Theme | null = null): DrawElement {
+  if (!isFields(given)) throw new OpError('set must be an object');
+  // (A font by any of its names, under the word this element has for it.)
+  const raw = fontFields(given, el.type === 'text' || el.type === 'note');
   // style: {…} as create writes it is its fields written here (what stands beside it goes over it).
   const { style: styleRaw, role: roleBeside, ...beside } = raw;
   // A role of the theme — style: "accent", style: {role: "accent"}, or role beside the fields — is that role's
@@ -598,8 +621,7 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn, theme: Theme 
       const [ox, oy] = pts[0];
       out = { ...out, x: ox, y: oy, points: pts.map(([x, y]): Point => [x - ox, y - oy]), startBinding: null, endBinding: null, route: 'straight' };
     } else if (k === 'labelFont' && (canHoldLabels(out) || isLinear(out) || out.type === 'table')) {
-      if (!isFontId(v)) throw new OpError('labelFont must be a font id');
-      out = { ...out, labelFont: v };
+      out = { ...out, labelFont: fontIn(v, 'labelFont') };
     } else if ((k === 'fillDensity' || k === 'fillAngle') && hasFill(out.type)) {
       // A fill's density and direction: a value, or null for what they always were.
       const { [k]: _was, ...rest } = out;
@@ -612,8 +634,7 @@ function update(el: DrawElement, raw: unknown, measure: MeasureFn, theme: Theme 
       // Round as it always was, or sharp: a radius written before is gone.
       out = withCorner(out, { rounded: v, cornerRadius: undefined });
     } else if ((STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) {
-      const value = k === 'strokeColor' || k === 'backgroundColor' ? color(v, k) : v;
-      if (k === 'fontFamily' && !isFontId(value)) throw new OpError('fontFamily must be a font id');
+      const value = k === 'strokeColor' || k === 'backgroundColor' ? color(v, k) : k === 'fontFamily' ? fontIn(v, k) : v;
       if ((k === 'startArrowhead' || k === 'endArrowhead') && value !== null && !isArrowhead(value)) throw new OpError(`${k} must be arrow, triangle or null`);
       if (k === 'arrowheadSize' && !isArrowheadSize(value)) throw new OpError('arrowheadSize must be small, medium or large');
       // Through the panel's own rules (a route made straight keeps its ends, a form remade from the hand points).
@@ -964,7 +985,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const members = isFields(op.element) && op.element.contains !== undefined ? [...resolveAll(op.element.contains, 'contains')].map((id) => lookup(id)).filter((el): el is DrawElement => !!el) : null;
           const raw = members && isFields(op.element) ? frameAround(op.element, members, theme) : op.element;
           const key = isFields(op.element) && op.element.key !== undefined ? newKey(op.element.key, null) : lasting(op.ref);
-          const fresh = fonted(create(raw, ctx, files, theme, !!members), isFields(op.element) ? op.element.labelFont : undefined);
+          const fresh = fonted(create(raw, ctx, files, theme, !!members), isFields(op.element) && fontGiven(op.element) ? true : undefined);
           const el = key === undefined ? fresh : { ...fresh, key };
           if (isLinear(el)) placed.add(el.id);
           named(op.ref, el.id);
