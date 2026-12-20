@@ -1,11 +1,15 @@
 // The files a session leaves beside its drawing — pictures exported, Markdown written — kept with the run, and
 // whether they are what the case asked for: a picture at the place named (or any exported one), linked from a
 // Markdown file, the only picture there, showing these boxes and not those (read from the drawing it carries).
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { isExportOfOurs, pngSize, readCarried, withMark } from '../../src/core/pngMeta.ts';
 import { parse } from '../../src/core/scene.ts';
+import { exportBytes } from '../../src/main/pngExport.ts';
 import { PROJECT_TEMPLATES_DIR } from '../../src/core/templates.ts';
 import type { DrawElement } from '../../src/core/types.ts';
 import { measureDrawing } from './metrics.ts';
@@ -24,6 +28,33 @@ export function oldExport(): Buffer {
   };
   const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), chunk('IHDR', Buffer.from('00000001000000010806000000', 'hex')), chunk('IDAT', deflateSync(Buffer.alloc(5))), chunk('IEND', Buffer.alloc(0))]);
   return Buffer.from(withMark(new Uint8Array(png)));
+}
+
+/**
+ * The picture of a drawing as the app's PNG で書き出し writes it — drawn by konai-draw itself without a window
+ * (as its PNG export draws: twice the size, its usual room), then marked and given its drawing by the function
+ * the app uses (main/pngExport.ts) — put at `target`. For a case that starts from a picture a person exported.
+ * Null when it is made, else why not.
+ */
+export function appExport(root: string, drawing: string, target: string): Promise<string | null> {
+  const electron: unknown = createRequire(import.meta.url)('electron');
+  if (typeof electron !== 'string') return Promise.resolve('electron is not installed');
+  const dir = mkdtempSync(join(tmpdir(), 'konai-eval-app-export-'));
+  const plain = join(dir, 'plain.png');
+  const env = { ...process.env };
+  delete env.ELECTRON_RUN_AS_NODE;
+  return new Promise((resolve) => {
+    const child = spawn(electron, [root, '--ozone-platform=headless', '--konai-render', drawing, plain, `--konai-profile=${join(dir, 'profile')}`], { env, stdio: 'ignore' });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 30000);
+    const done = (why: string | null) => { clearTimeout(timer); rmSync(dir, { recursive: true, force: true }); resolve(why); };
+    child.on('error', (e) => done(e.message));
+    child.on('exit', (code) => {
+      if (code !== 0 || !existsSync(plain)) return done(`konai-draw stopped with status ${String(code)}`);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, exportBytes(new Uint8Array(readFileSync(plain)), readFileSync(drawing, 'utf8')));
+      done(null);
+    });
+  });
 }
 
 /** Every file under `root` (relative, with /), folders that begin with a dot and the templates' folder left out. */
@@ -56,6 +87,7 @@ export function placeFiles(kase: Pick<Case, 'files' | 'startExport'>, work: stri
     writeFileSync(to, data);
   };
   for (const [rel, text] of Object.entries(kase.files ?? {})) put(rel, text);
+  // (The runner puts the picture a person exported there instead, drawn from the start drawing: see appExport.)
   if (kase.startExport) put(kase.startExport, oldExport());
 }
 

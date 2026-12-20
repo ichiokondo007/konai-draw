@@ -10,14 +10,16 @@ import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../ko
 import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
-import { deflateSync, inflateSync } from 'node:zlib';
-import { pngSize, readCarried, withCarried, withMark } from '../core/pngMeta.ts';
+import { pngSize } from '../core/pngMeta.ts';
+import { carriedDrawing, exportBytes } from './pngExport.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
 
 const APP_NAME = 'konai-draw';
 const APP_ICON = path.join(__dirname, '..', 'src', 'assets', 'kd-draw.png');
 const FILTERS = [{ name: 'konai-draw の絵', extensions: ['konai', 'json'] }];
 const ALL_FILES = { name: 'すべてのファイル', extensions: ['*'] };
+/** A drawing put into a picture is at most this long (as a drawing's file may be). */
+const MAX_CARRIED = 200 * 1024 * 1024;
 const CARRYING_PNG = { name: '図の入った PNG（konai-draw が書き出したもの）', extensions: ['png'] };
 // NOTE(types): looked up with a plain index, so an inherited key ("x.constructor", "x.toString") yields a
 // function instead of undefined; only reachable if the dialog returns such a name despite its filter.
@@ -182,12 +184,12 @@ ipcMain.handle('open-file', async (): Promise<OpenedFile | null> => {
   // it never writes over the picture).
   if (path.extname(file).toLowerCase() === '.png') {
     try {
-      const packed = readCarried(new Uint8Array(await fs.readFile(file)));
-      if (!packed) {
+      const drawing = carriedDrawing(new Uint8Array(await fs.readFile(file)));
+      if (drawing === null) {
         dialog.showErrorBox('開けませんでした', `この PNG には図が入っていません。\n（konai-draw の MCP が書き出した PNG には、元の図が入っています）\n${file}`);
         return null;
       }
-      return { path: null, text: inflateSync(packed).toString('utf8'), from: path.basename(file) };
+      return { path: null, text: drawing, from: path.basename(file) };
     } catch {
       dialog.showErrorBox('開けませんでした', file);
       return null;
@@ -244,12 +246,15 @@ const isPngDataUrl = (v: unknown): v is string => typeof v === 'string' && v.sta
 const pngName = (v: unknown): string => (
   typeof v === 'string' && v.length <= 100 && /^[^\\/:*?"<>|\0-\x1f]+\.png$/i.test(v) ? v : '無題.png');
 
-ipcMain.handle('export-png', async (_e, dataUrl: unknown, name: unknown): Promise<string | null> => {
+// The picture written where the user says, as every export of konai-draw's: marked, and carrying `drawing` (the
+// text of what the picture shows) when the page gives one — so the MCP server may write over it and 開く opens it.
+ipcMain.handle('export-png', async (_e, dataUrl: unknown, name: unknown, drawing: unknown): Promise<string | null> => {
   if (!isPngDataUrl(dataUrl)) return null;
+  if (drawing !== null && drawing !== undefined && (typeof drawing !== 'string' || drawing.length > MAX_CARRIED)) return null;
   const res = await showSaveDialog({ defaultPath: pngName(name), filters: [{ name: 'PNG 画像', extensions: ['png'] }] });
   if (res.canceled || !res.filePath) return null;
   const target = withExtension(res.filePath, 'png');
-  const ok = await writeFileSafe(target, Buffer.from(dataUrl.slice(PNG_PREFIX.length), 'base64'));
+  const ok = await writeFileSafe(target, Buffer.from(exportBytes(new Uint8Array(Buffer.from(dataUrl.slice(PNG_PREFIX.length), 'base64')), typeof drawing === 'string' ? drawing : null)));
   return ok ? target : null;
 });
 
@@ -437,9 +442,8 @@ async function renderAndQuit(): Promise<void> {
       if (!isRecord(got)) return done(1, 'the picture could not be drawn');
       if (typeof got.error === 'string') return done(1, got.error);
       if (!isPngDataUrl(got.png)) return done(1, 'the picture could not be drawn');
-      let bytes: Uint8Array = withMark(new Uint8Array(Buffer.from(got.png.slice(PNG_PREFIX.length), 'base64')));
       const carried = typeof got.drawing === 'string';
-      if (typeof got.drawing === 'string') bytes = withCarried(bytes, new Uint8Array(deflateSync(Buffer.from(got.drawing, 'utf8'))));
+      const bytes = exportBytes(new Uint8Array(Buffer.from(got.png.slice(PNG_PREFIX.length), 'base64')), typeof got.drawing === 'string' ? got.drawing : null);
       await fs.writeFile(output, bytes);
       // What the picture is, for the server to answer with.
       await fs.writeFile(`${output}.json`, JSON.stringify({ ...pngSize(bytes), bytes: bytes.length, scale: got.scale, lowered: got.lowered === true, elements: got.elements, carried, ...(got.notCarried === 'blur' ? { notCarried: 'blur' } : {}) }));
