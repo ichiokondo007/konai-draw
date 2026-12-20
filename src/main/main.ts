@@ -12,6 +12,9 @@ import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
 import { pngSize } from '../core/pngMeta.ts';
 import { carriedDrawing, exportBytes } from './pngExport.ts';
+import { createLiveWatch } from './liveWatch.ts';
+import type { LiveChange } from './liveWatch.ts';
+import { MAX_SELECTED, agentWrote, writeLiveState } from './liveState.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
 
 const APP_NAME = 'konai-draw';
@@ -227,6 +230,42 @@ ipcMain.handle('open-images', async (): Promise<PickedImages | null> => {
   return { items, tooLarge };
 });
 
+// Live sync (liveWatch.ts): the open drawing's file is watched; a change from outside is handed to the page, which
+// takes it into the drawing it has open. Only a file the user opened or saved through a dialog can be watched.
+const live = createLiveWatch({
+  onChange: (change) => {
+    // Whose change: the MCP server notes the revisions it writes (liveState.ts).
+    void agentWrote(app.getPath('userData'), change.file, change.revision).then((agent) => {
+      if (win && !win.isDestroyed()) win.webContents.send('live-change', { ...change, by: agent ? 'agent' : 'other' });
+    });
+  },
+});
+// The app's line of the state file: the drawing open, what is selected in it. Renewed while it is open (a line
+// grown old is of an app that is gone), taken away when no file is followed and when the app quits.
+let liveLine: { selected: string[]; dirty: boolean } | null = null;
+const tellLive = (): void => {
+  const file = live.watched();
+  void writeLiveState(app.getPath('userData'), file && liveLine ? { file, revision: live.known(), selected: liveLine.selected, dirty: liveLine.dirty, at: Date.now() } : null);
+};
+if (!process.argv.includes('--konai-render') && !process.argv.includes('--mcp')) {
+  setInterval(() => { if (live.watched() && liveLine) tellLive(); }, 20000).unref();
+  app.on('before-quit', () => { liveLine = null; tellLive(); });
+}
+ipcMain.handle('live-state', async (_e, said: unknown): Promise<void> => {
+  if (!isRecord(said) || !Array.isArray(said.selected)) return;
+  const names: readonly unknown[] = said.selected;
+  liveLine = { selected: names.filter((s): s is string => typeof s === 'string' && s.length <= 100).slice(0, MAX_SELECTED), dirty: said.dirty === true };
+  tellLive();
+});
+ipcMain.handle('live-watch', async (_e, file: unknown, text: unknown): Promise<boolean> => {
+  const ok = typeof file === 'string' && approvedPaths.has(file) && typeof text === 'string';
+  await live.watch(ok ? file : null, ok ? text : null);
+  if (!ok) liveLine = null;
+  tellLive();
+  return ok;
+});
+ipcMain.handle('live-check', async (): Promise<LiveChange | null> => live.look());
+
 ipcMain.handle('save-file', async (_e, text: unknown, file: unknown): Promise<string | null> => {
   if (typeof text !== 'string') return null;
   let target = typeof file === 'string' && approvedPaths.has(file) ? file : null;
@@ -235,6 +274,8 @@ ipcMain.handle('save-file', async (_e, text: unknown, file: unknown): Promise<st
     if (res.canceled || !res.filePath) return null;
     target = withExtension(res.filePath, 'konai');
   }
+  // What the app writes itself is not a change from outside (see liveWatch.ts).
+  live.wrote(target, text);
   if (!(await writeFileSafe(target, text))) return null;
   approvedPaths.add(target);
   return target;

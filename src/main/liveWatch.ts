@@ -1,0 +1,134 @@
+// Live sync in the main process: the watch on the open drawing's file (see core/liveSync.ts and
+// docs/superpowers/specs/2026-12-20-live-sync-design.md §3.2, §3.8). One file is watched — the one the window
+// has open — by its folder (a writer that renames a new file over the old one would be lost by a watch on the
+// file itself) and by a look every second (some places tell nothing: network folders, folders shared between
+// systems). A tell-tale only says "look": what changed is found by reading. Node only, no Electron.
+import { createHash } from 'node:crypto';
+import { watch as fsWatch } from 'node:fs';
+import type { FSWatcher } from 'node:fs';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { parse } from '../core/scene.ts';
+
+/** A drawing's file as it now is, when that is not what the app last saw of it. `gone`: the file is no longer there. */
+export interface LiveChange { file: string; text: string; revision: string; gone: boolean }
+
+/** A short name for a file's exact content (as the MCP server's revision: mcp/tools.ts revisionOf). */
+export const revisionOfText = (text: string): string => (text ? createHash('sha256').update(text).digest('hex').slice(0, 12) : '');
+
+/** Tell-tales that come within this time are one look. */
+const SETTLE_MS = 80;
+
+export interface LiveWatch {
+  /** Watch `file`, whose content the app holds as `text`; null: watch nothing. An earlier watch ends. */
+  watch(file: string | null, text: string | null): Promise<void>;
+  /** The app wrote `text` to `file` itself: that is not a change from outside. */
+  wrote(file: string, text: string): void;
+  /** Look now: the change there is (it is then not handed to onChange too), or null. */
+  look(): Promise<LiveChange | null>;
+  /** The file watched, or null; and the revision the app last saw of it. */
+  watched(): string | null;
+  known(): string;
+  stop(): void;
+}
+
+export function createLiveWatch(opts: { onChange(change: LiveChange): void; pollMs?: number }): LiveWatch {
+  let file: string | null = null;
+  /** The revision the app last saw (read or wrote), and the file's size and time when it was last looked at. */
+  let known = '';
+  let stamp = '';
+  let watcher: FSWatcher | null = null;
+  let timer: ReturnType<typeof setInterval> | null = null;
+  let settle: ReturnType<typeof setTimeout> | null = null;
+  /** Counts the watches: a look begun for an earlier one is thrown away. */
+  let generation = 0;
+  let busy: Promise<unknown> = Promise.resolve();
+
+  function end() {
+    watcher?.close();
+    watcher = null;
+    if (timer) clearInterval(timer);
+    if (settle) clearTimeout(settle);
+    timer = null;
+    settle = null;
+    file = null;
+  }
+
+  /** The change there is to the watched file, or null. `force`: read even when its size and time are as before. */
+  async function find(force: boolean): Promise<LiveChange | null> {
+    const at = file, gen = generation;
+    if (!at) return null;
+    let text: string;
+    try {
+      const st = await fs.stat(at);
+      const now = `${st.size}:${st.mtimeMs}`;
+      if (!force && now === stamp) return null;
+      text = await fs.readFile(at, 'utf8');
+      if (gen !== generation) return null;
+      stamp = now;
+    } catch {
+      if (gen !== generation) return null;
+      // Between a writer's two steps the file may be away for a moment: gone only when it is still away shortly after.
+      await new Promise((r) => setTimeout(r, SETTLE_MS));
+      if (gen !== generation) return null;
+      try {
+        await fs.stat(at);
+        return null;
+      } catch {
+        end();
+        return { file: at, text: '', revision: '', gone: true };
+      }
+    }
+    const revision = revisionOfText(text);
+    if (revision === known) return null;
+    // Half written, or no drawing: not taken; the next tell-tale looks again.
+    if (!parse(text).ok) { stamp = ''; return null; }
+    known = revision;
+    return { file: at, text, revision, gone: false };
+  }
+  /** One look after another. */
+  const queued = (force: boolean): Promise<LiveChange | null> => {
+    const next = busy.then(() => find(force), () => find(force));
+    busy = next.catch(() => null);
+    return next;
+  };
+  const lookAndTell = () => { void queued(false).then((c) => { if (c) opts.onChange(c); }, () => undefined); };
+
+  return {
+    async watch(next, text) {
+      end();
+      generation++;
+      if (!next) return;
+      file = next;
+      known = revisionOfText(text ?? '');
+      stamp = '';
+      const dir = path.dirname(next), name = path.basename(next);
+      try {
+        watcher = fsWatch(dir, (_event, changed) => {
+          // Some systems name no file: then look anyway.
+          if (changed && path.basename(String(changed)) !== name && path.basename(String(changed)) !== `${name}.tmp`) return;
+          if (settle) clearTimeout(settle);
+          settle = setTimeout(lookAndTell, SETTLE_MS);
+        });
+        watcher.on('error', () => { watcher?.close(); watcher = null; });
+      } catch {
+        watcher = null;
+      }
+      timer = setInterval(lookAndTell, opts.pollMs ?? 1000);
+      timer.unref?.();
+    },
+    wrote(target, text) {
+      if (file && path.resolve(target) === path.resolve(file)) {
+        known = revisionOfText(text);
+        stamp = '';
+      }
+    },
+    look: () => queued(true),
+    watched: () => file,
+    known: () => known,
+    stop() {
+      end();
+      generation++;
+    },
+  };
+}

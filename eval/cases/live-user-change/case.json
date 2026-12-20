@@ -1,0 +1,90 @@
+{
+ "id": "live-user-change",
+ "order": 32,
+ "title": "人が箱を消して動かしたあとで、続きを頼む",
+ "kind": "即時反映",
+ "features": [
+  "userChanges",
+  "人の変更を残す"
+ ],
+ "uses": "userChanges",
+ "prompt": "Web サービスの構成図を描いてください。利用者 → Web → API → データベース。API はキャッシュも使います。",
+ "second": {
+  "person": [
+   {
+    "remove": [
+     "キャッシュ",
+     "Cache",
+     "Redis"
+    ]
+   },
+   {
+    "move": {
+     "text": [
+      "データベース",
+      "DB"
+     ],
+     "dx": 0,
+     "dy": 240
+    }
+   }
+  ],
+  "prompt": "続けて、API が使う「検索エンジン」を足してください。"
+ },
+ "expect": {
+  "boxes": [
+   {
+    "name": "user",
+    "text": [
+     "利用者",
+     "ユーザー",
+     "User"
+    ]
+   },
+   {
+    "name": "web",
+    "text": [
+     "Web"
+    ]
+   },
+   {
+    "name": "api",
+    "text": [
+     "API"
+    ]
+   },
+   {
+    "name": "db",
+    "text": [
+     "データベース",
+     "DB"
+    ]
+   },
+   {
+    "name": "search",
+    "text": [
+     "検索エンジン",
+     "検索"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "user",
+    "web"
+   ],
+   [
+    "web",
+    "api"
+   ],
+   [
+    "api",
+    "db"
+   ],
+   [
+    "api",
+    "search"
+   ]
+  ]
+ }
+}

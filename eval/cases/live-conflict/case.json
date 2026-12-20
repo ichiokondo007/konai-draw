@@ -1,0 +1,78 @@
+{
+ "id": "live-conflict",
+ "order": 33,
+ "title": "人が箱の名前を変えたあとで、全体に手を入れる",
+ "kind": "即時反映",
+ "features": [
+  "userChanges",
+  "人の変更を残す"
+ ],
+ "uses": "userChanges",
+ "prompt": "注文サービスの構成図を描いてください。利用者 → Web → API → データベース。",
+ "second": {
+  "person": [
+   {
+    "rename": {
+     "text": [
+      "API"
+     ],
+     "to": "注文 API"
+    }
+   },
+   {
+    "rename": {
+     "text": [
+      "データベース",
+      "DB"
+     ],
+     "to": "注文 DB"
+    }
+   }
+  ],
+  "prompt": "箱の色を、全部うすい青にそろえてください。"
+ },
+ "expect": {
+  "boxes": [
+   {
+    "name": "user",
+    "text": [
+     "利用者",
+     "ユーザー",
+     "User"
+    ]
+   },
+   {
+    "name": "web",
+    "text": [
+     "Web"
+    ]
+   },
+   {
+    "name": "api",
+    "text": [
+     "注文 API"
+    ]
+   },
+   {
+    "name": "db",
+    "text": [
+     "注文 DB"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "user",
+    "web"
+   ],
+   [
+    "web",
+    "api"
+   ],
+   [
+    "api",
+    "db"
+   ]
+  ]
+ }
+}

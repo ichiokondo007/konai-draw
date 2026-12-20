@@ -1,0 +1,326 @@
+// Live sync in the page: the drawing open in the app follows its file. When the file is changed from outside —
+// an agent drawing through the MCP server, a sync, a checkout — the change is taken into the drawing as it
+// stands (core/liveSync.ts merges element by element): what did not change stays the same object, so nothing
+// flickers and the selection and the view stay; what the person has changed and not yet saved stays theirs.
+// What came in is one step of the history, lit for a moment, and said in a line. Nothing about watching files
+// is here (main/liveWatch.ts), nor about merging (core).
+import { mergeLive, printOf, printsOf } from '../core/liveSync.ts';
+import { parse } from '../core/scene.ts';
+import { outerBounds, unionOuterBounds } from '../core/rotate.ts';
+import { toScreen } from '../core/view.ts';
+import { wordsOf } from '../core/templates.ts';
+import type { Box, DrawElement } from '../core/types.ts';
+import type { LiveChange } from '../konai-api.ts';
+import { $ } from './editor.ts';
+import type { Editor, LiveState } from './editor.ts';
+
+/** What came in stays lit this long (ms), fading; what went leaves its outline this long. */
+const LIT_MS = 2500;
+const GHOST_MS = 800;
+/** More things than this are lit as one frame round them all. */
+const LIT_EACH = 50;
+/** A change that came while the person was dragging or typing is tried again this often (ms). */
+const RETRY_MS = 200;
+const LIT_COLOR = '#f59e0b';
+
+/** A short mark of a drawing as far as people meant it: for knowing a step of the history again. */
+function markOf(elements: readonly DrawElement[]): string {
+  let h = 2166136261;
+  for (const el of elements) {
+    const p = printOf(el);
+    for (let i = 0; i < p.length; i++) h = Math.imul(h ^ p.charCodeAt(i), 16777619);
+  }
+  return `${elements.length}:${h >>> 0}`;
+}
+
+export function installLiveSync(editor: Editor): void {
+  const { state, api, images, history } = editor;
+  const notice = $('live-notice'), words = $('live-words'), show = $<HTMLButtonElement>('live-show'), pointer = $<HTMLButtonElement>('live-pointer');
+  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0 };
+  const indicator = $<HTMLButtonElement>('live-indicator'), menu = $('live-menu'), theirsButton = $<HTMLButtonElement>('live-theirs'), autosaveButton = $<HTMLButtonElement>('live-autosave');
+  state.live = live;
+  /** The steps of the history that came from the file: the drawing's mark before and after each. */
+  const fileSteps: { before: string; after: string; agent: boolean }[] = [];
+  /** Whether the linking was said already (once a session). */
+  let saidLinked = false;
+  let noticeTimer: number | undefined;
+  let retry: number | undefined;
+  /** The view as live sync last set it to show the whole drawing (as JSON); null once the person moved it. */
+  let shownWhole: string | null = null;
+  /** Where 見る goes: the box of what the last change brought. */
+  let lastBox: Box | null = null;
+
+  const busy = (): boolean => !!editor.action || !!editor.editing || document.getElementById('table-colors')?.hidden === false;
+
+  /**
+   * Follow the file of the drawing just opened or saved (`text`: what the file holds), or none. `saved`: the
+   * same drawing, just written by the app — what the last change brought stays lit and said.
+   */
+  function arm(text: string | null, saved = false) {
+    live.waiting = null;
+    if (!saved) {
+      live.lit = null;
+      live.conflicts = [];
+      shownWhole = null;
+      hideNotice();
+      pointer.hidden = true;
+      link(false);
+    }
+    if (!api) return;
+    const r = text !== null && state.filePath ? parse(text) : null;
+    if (!r || !r.ok || !state.filePath) {
+      live.base = null;
+      link(false);
+      void api.liveWatch(null, null);
+      return;
+    }
+    live.base = printsOf(r.elements);
+    live.baseLook = { paper: r.appState.viewBackgroundColor, theme: r.appState.theme ?? null, direction: r.appState.diagramDirection ?? null };
+    void api.liveWatch(state.filePath, text);
+  }
+
+  /** Linked: the file changed outside at least once since the drawing was opened — from then on the person's changes are saved by themselves (unless they turn that off), so that the other side sees them. */
+  function link(on: boolean) {
+    live.linked = on;
+    indicator.hidden = !on;
+    menu.hidden = true;
+    indicator.setAttribute('aria-expanded', 'false');
+    autosaveButton.textContent = live.autosave ? '自動保存を止める' : '自動で保存する';
+    indicator.textContent = live.autosave ? '● つながっています' : '● つながっています（自動保存なし）';
+  }
+
+  function hideNotice() {
+    notice.hidden = true;
+    clearTimeout(noticeTimer);
+  }
+  function say(text: string, box: Box | null, stay = false) {
+    theirsButton.hidden = !live.conflicts.length;
+    words.textContent = text;
+    lastBox = box;
+    show.hidden = !box;
+    notice.hidden = false;
+    clearTimeout(noticeTimer);
+    if (!stay) noticeTimer = window.setTimeout(hideNotice, 4000);
+  }
+
+  /** Whether any of `box` is in sight. */
+  function inSight(box: Box): boolean {
+    const [x0, y0] = toScreen(state.view, box.x, box.y), [x1, y1] = toScreen(state.view, box.x + box.width, box.y + box.height);
+    return x1 > 0 && y1 > 0 && x0 < editor.canvas.clientWidth && y0 < editor.canvas.clientHeight;
+  }
+  /** A pointer at the edge of the view toward `box` (what changed out of sight). */
+  function pointTo(box: Box) {
+    const w = editor.canvas.clientWidth, h = editor.canvas.clientHeight;
+    const [cx, cy] = toScreen(state.view, box.x + box.width / 2, box.y + box.height / 2);
+    const x = Math.min(w - 150, Math.max(12, cx - 70)), y = Math.min(h - 48, Math.max(64, cy - 16));
+    pointer.style.left = `${x}px`;
+    pointer.style.top = `${y}px`;
+    pointer.textContent = `${cy < 0 ? '↑' : cy > h ? '↓' : cx < 0 ? '←' : '→'} ここが変わりました`;
+    pointer.hidden = false;
+  }
+  function goTo(box: Box | null) {
+    if (!box) return;
+    pointer.hidden = true;
+    const w = editor.canvas.clientWidth, h = editor.canvas.clientHeight;
+    // Into the middle of the view, at the zoom there is (zoomed out only when it would not fit).
+    const zoom = Math.min(state.view.zoom, Math.max(0.1, Math.min((w - 160) / Math.max(1, box.width), (h - 200) / Math.max(1, box.height))));
+    state.view = { zoom, scrollX: w / 2 / zoom - (box.x + box.width / 2), scrollY: h / 2 / zoom - (box.y + box.height / 2) };
+    editor.updateUi();
+    editor.requestDraw();
+  }
+
+  /** The file changed outside: take the change into the drawing — now, or when the person lets go. */
+  async function take(change: LiveChange): Promise<void> {
+    if (!state.filePath || !live.base) return;
+    if (change.gone) {
+      live.base = null;
+      link(false);
+      say('ファイルが見つかりません。ファイルとのつながりを切りました（図はこのまま残ります）', null, true);
+      return;
+    }
+    if (busy()) {
+      // The person is dragging or typing: the newest change waits (an older one waiting is overtaken by it).
+      live.waiting = change;
+      if (retry === undefined) retry = window.setInterval(() => { if (!busy() && live.waiting) { const c = live.waiting; live.waiting = null; void take(c); } if (!live.waiting) { clearInterval(retry); retry = undefined; } }, RETRY_MS);
+      return;
+    }
+    const started = performance.now();
+    const r = parse(change.text);
+    if (!r.ok) return;
+    const before = state.elements;
+    const m = mergeLive(live.base, before, r.elements);
+    const look = { paper: r.appState.viewBackgroundColor, theme: r.appState.theme ?? null, direction: r.appState.diagramDirection ?? null };
+    // The paper, the theme and the direction: the file's, where the person left them as they were.
+    const paperTo = state.background === live.baseLook.paper ? look.paper : state.background;
+    const themeTo = state.theme === live.baseLook.theme ? look.theme : state.theme;
+    const directionTo = state.diagramDirection === live.baseLook.direction ? r.appState.diagramDirection ?? null : state.diagramDirection;
+    const lookChanged = paperTo !== state.background || themeTo !== state.theme;
+    live.base = printsOf(r.elements);
+    live.baseLook = look;
+    const nothing = !m.added.length && !m.changed.length && !m.removed.length;
+    if (nothing && !lookChanged && !m.conflicts.length) {
+      // Nothing to show (the file was written again as it was, or with what the person already has).
+      if (r.appState.kinds) state.kinds = r.appState.kinds;
+      return;
+    }
+    const wasEmpty = before.length === 0;
+    const ghosts = before.filter((el) => m.removed.includes(el.id)).map((el) => outerBounds(el));
+    const mark = markOf(before);
+    for (const [id, entry] of Object.entries(r.files)) images.add(id, entry);
+    state.background = paperTo;
+    state.theme = themeTo;
+    state.diagramDirection = directionTo;
+    state.kinds = r.appState.kinds ?? [];
+    editor.setElements(m.elements);
+    editor.commit();
+    const agent = change.by === 'agent';
+    fileSteps.push({ before: mark, after: markOf(state.elements), agent });
+    if (fileSteps.length > 200) fileSteps.shift();
+    state.revision++;
+    // Saved when the drawing is the file's again; not when the person's own changes are still in it.
+    const their = live.base;
+    state.dirty = m.conflicts.length > 0 || state.elements.length !== r.elements.length || state.elements.some((el) => their.get(el.id) !== printOf(el));
+    const came = new Set([...m.added, ...m.changed]);
+    live.lit = { ids: came, ghosts, at: performance.now() };
+    live.conflicts = m.conflicts;
+    live.taken++;
+    // Texts written elsewhere were measured by guess: measured again in their fonts, as on opening.
+    void editor.refitText(state.elements.filter((el) => came.has(el.id)));
+    const box = unionOuterBounds(state.elements.filter((el) => came.has(el.id)));
+    pointer.hidden = true;
+    // An empty drawing's first elements are brought into view. While the person has not moved the view since — they
+    // are watching it being drawn — it goes on showing the whole drawing; once they have, it is left alone.
+    const watching = shownWhole !== null && JSON.stringify(state.view) === shownWhole;
+    if (wasEmpty || watching) {
+      editor.fitToScene(!wasEmpty);
+      shownWhole = JSON.stringify(state.view);
+    } else {
+      shownWhole = null;
+      if (box && !inSight(box)) pointTo(box);
+    }
+    const parts = [m.added.length ? `${m.added.length} 個を足し` : '', m.changed.length ? `${m.changed.length} 個を直し` : '', m.removed.length ? `${m.removed.length} 個を消し` : ''].filter(Boolean);
+    // Who changed it: an agent through the MCP server (it notes what it writes), or something else.
+    const took = parts.length ? `${parts.join('、')}ました` : lookChanged ? '見た目を変えました' : '';
+    const who = agent ? 'AI が ' : 'ファイルが更新されました：';
+    theirsButton.textContent = agent ? 'AI の変更にする' : 'ファイルの変更にする';
+    const kept = m.conflicts.length ? `${agent ? 'AI の' : 'ファイルの'}変更${took ? 'のうち' : ''} ${m.conflicts.length} 個は、あなたが直した要素だったので取り込んでいません` : '';
+    if (kept) say(took ? `${who}${took}。${kept}` : kept, unionOuterBounds(m.conflicts.map((c) => c.mine ?? c.theirs).filter((el): el is DrawElement => !!el)), true);
+    else say(`${who}${took}`, box);
+    if (!live.linked) {
+      link(true);
+      if (!saidLinked && live.autosave) editor.toast('この図はファイルとつながりました：ファイルの変更を取り込み、あなたの変更も自動で保存します（右上の印から止められます）');
+      saidLinked = true;
+    }
+    live.last = { added: m.added.length, changed: m.changed.length, removed: m.removed.length, conflicts: m.conflicts.length, ms: Math.round((performance.now() - started) * 10) / 10 };
+    editor.afterChange();
+    editor.requestDraw();
+  }
+
+  /** What the last change brought, lit over the drawing; called at the end of every draw. */
+  function drawLive(ctx: CanvasRenderingContext2D) {
+    const lit = live.lit;
+    if (!lit) return;
+    const age = performance.now() - lit.at;
+    if (age > LIT_MS) { live.lit = null; return; }
+    const dpr = window.devicePixelRatio || 1, scale = state.view.zoom * dpr;
+    ctx.save();
+    ctx.setTransform(scale, 0, 0, scale, state.view.scrollX * scale, state.view.scrollY * scale);
+    const frame = (b: Box, alpha: number, dashed: boolean) => {
+      const pad = 6 / state.view.zoom;
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = LIT_COLOR;
+      ctx.lineWidth = 3 / state.view.zoom;
+      ctx.setLineDash(dashed ? [6 / state.view.zoom, 5 / state.view.zoom] : []);
+      ctx.beginPath();
+      ctx.roundRect(b.x - pad, b.y - pad, b.width + pad * 2, b.height + pad * 2, 8 / state.view.zoom);
+      ctx.stroke();
+      if (!dashed) {
+        ctx.globalAlpha = alpha * 0.12;
+        ctx.fillStyle = LIT_COLOR;
+        ctx.fill();
+      }
+    };
+    const fade = Math.max(0, 1 - age / LIT_MS);
+    const shown = state.elements.filter((el) => lit.ids.has(el.id));
+    if (shown.length > LIT_EACH) {
+      const all = unionOuterBounds(shown);
+      if (all) frame(all, fade, false);
+    } else for (const el of shown) frame(outerBounds(el), fade, false);
+    if (age < GHOST_MS) for (const g of lit.ghosts) frame(g, 1 - age / GHOST_MS, true);
+    ctx.restore();
+    // Fading: drawn again until it is gone.
+    requestAnimationFrame(() => editor.requestDraw());
+  }
+
+  /** Before the drawing is written to its file: what the file holds that the app has not seen is taken in first. */
+  async function settle(): Promise<void> {
+    if (!api || !state.filePath || !live.base) return;
+    const change = live.waiting ?? await api.liveCheck();
+    live.waiting = null;
+    if (change) await take(change);
+  }
+
+  // A step of the history that came from the file says so when it is undone or done again.
+  const undo = editor.undo, redo = editor.redo;
+  const stepSaid = (was: string, now: string): void => {
+    const undone = fileSteps.find((s) => s.before === now && s.after === was), redone = fileSteps.find((s) => s.before === was && s.after === now);
+    if (undone) editor.toast(undone.agent ? 'AI の変更を取り消しました' : 'ファイルからの変更を取り消しました');
+    else if (redone) editor.toast(redone.agent ? 'AI の変更をやり直しました' : 'ファイルからの変更をやり直しました');
+  };
+  editor.undo = () => { const was = markOf(state.elements), could = history.canUndo(); undo(); if (could) stepSaid(was, markOf(state.elements)); };
+  editor.redo = () => { const was = markOf(state.elements), could = history.canRedo(); redo(); if (could) stepSaid(was, markOf(state.elements)); };
+
+  /** What both sides changed in the last change, given to the file's side after all (one step; it can be undone). */
+  function takeTheirs() {
+    if (!live.conflicts.length || busy()) return;
+    const gone = new Set(live.conflicts.filter((c) => !c.theirs).map((c) => c.id));
+    const theirs = new Map(live.conflicts.filter((c) => c.theirs).map((c) => [c.id, c.theirs]));
+    const next = state.elements.filter((el) => !gone.has(el.id)).map((el) => theirs.get(el.id) ?? el);
+    // What the person had taken away and the file changed comes back as the file has it.
+    for (const c of live.conflicts) if (!c.mine && c.theirs) next.push(c.theirs);
+    live.conflicts = [];
+    editor.setElements(next);
+    editor.commit();
+    state.dirty = true;
+    hideNotice();
+    editor.afterChange();
+  }
+
+  /** The selected elements' names as an agent writes them — key (else id), with their words — on the clipboard: to paste into a request. */
+  function copyNames() {
+    const names = editor.selected().map((el) => { const w = wordsOf(el).split('\n')[0].slice(0, 30); return `${el.key ?? el.id}${w ? `（${w}）` : ''}`; });
+    if (!names.length) return;
+    void navigator.clipboard.writeText(names.join(', ')).then(() => editor.toast(`AI に渡す名前をコピーしました：${names.join(', ').slice(0, 80)}`), () => editor.toast('コピーできませんでした'));
+  }
+
+  // While linked: the person's changes are written to the file a moment after they stop (so the other side sees
+  // them), and the app's line of the state file says what is selected. Looked at a few times a second.
+  let quiet = 0, saving = false, told = '';
+  window.setInterval(() => {
+    if (api && state.filePath && live.base) {
+      const selected = editor.selected().slice(0, 20).map((el) => el.key ?? el.id);
+      const now = JSON.stringify([state.filePath, selected, state.dirty]);
+      if (now !== told) { told = now; void api.liveState({ selected, dirty: state.dirty }); }
+    } else told = '';
+    if (!live.linked || !live.autosave || !state.filePath || !state.dirty || busy() || saving) { quiet = 0; return; }
+    if (++quiet < 3) return;
+    quiet = 0;
+    saving = true;
+    void editor.saveFile(false).then(() => { live.saves++; }).finally(() => { saving = false; });
+  }, 350);
+
+  indicator.addEventListener('click', () => { menu.hidden = !menu.hidden; indicator.setAttribute('aria-expanded', String(!menu.hidden)); });
+  autosaveButton.addEventListener('click', () => { live.autosave = !live.autosave; link(true); });
+  $('live-cut').addEventListener('click', () => { live.base = null; link(false); void api?.liveWatch(null, null); editor.toast('ファイルとのつながりを切りました（保存し直すと、またつながります）'); });
+  theirsButton.addEventListener('click', takeTheirs);
+  show.addEventListener('click', () => { goTo(lastBox); hideNotice(); });
+  pointer.addEventListener('click', () => goTo(lastBox));
+  $('live-close').addEventListener('click', hideNotice);
+  api?.onLiveChange((change) => { if (change.file === state.filePath) void take(change); });
+
+  editor.copyNames = copyNames;
+  editor.liveArm = arm;
+  editor.liveTake = take;
+  editor.liveSettle = settle;
+  editor.drawLive = drawLive;
+}

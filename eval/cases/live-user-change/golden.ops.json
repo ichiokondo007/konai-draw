@@ -1,0 +1,48 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "user",
+    "label": "利用者",
+    "shape": "person"
+   },
+   {
+    "key": "web",
+    "label": "Web"
+   },
+   {
+    "key": "api",
+    "label": "API"
+   },
+   {
+    "key": "db",
+    "label": "データベース",
+    "shape": "cylinder"
+   },
+   {
+    "key": "search",
+    "label": "検索エンジン"
+   }
+  ],
+  "edges": [
+   {
+    "from": "user",
+    "to": "web"
+   },
+   {
+    "from": "web",
+    "to": "api"
+   },
+   {
+    "from": "api",
+    "to": "db"
+   },
+   {
+    "from": "api",
+    "to": "search"
+   }
+  ]
+ }
+]

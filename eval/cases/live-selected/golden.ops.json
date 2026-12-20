@@ -1,0 +1,9 @@
+[
+ {
+  "op": "update",
+  "id": "api",
+  "set": {
+   "style": "accent"
+  }
+ }
+]

@@ -36,6 +36,8 @@ import type { Theme } from '../core/theme.ts';
 import type { KindRecord } from '../core/kinds.ts';
 import { templateNamed } from '../core/templates.ts';
 import type { Template } from '../core/templates.ts';
+import type { LiveConflict } from '../core/liveSync.ts';
+import type { LiveChange } from '../konai-api.ts';
 import { emptySettings } from '../core/settings.ts';
 import type { Settings } from '../core/settings.ts';
 import { selectionFrame, normalizeAngle, outerBounds } from '../core/rotate.ts';
@@ -163,6 +165,27 @@ export type Action =
   };
 export type EraseAction = Extract<Action, { mode: 'erase' }>;
 
+/** The state of live sync (liveSync.ts), for the page's other parts and for the tests. */
+export interface LiveState {
+  /** The file's elements when the drawing and the file last agreed, as prints by id; null: no file is followed. */
+  base: Map<string, string> | null;
+  /** The file's paper, theme and direction at that time. */
+  baseLook: { paper: string; theme: string | null; direction: string | null };
+  /** A change that waits until the person lets go. */
+  waiting: LiveChange | null;
+  /** What the last change brought: ids lit, the boxes of what went, when. */
+  lit: { ids: Set<string>; ghosts: Box[]; at: number } | null;
+  /** How many changes were taken in, and the last one's counts. */
+  taken: number;
+  last: { added: number; changed: number; removed: number; conflicts: number; ms: number } | null;
+  /** What both sides changed in the last change (left as the person has it). */
+  conflicts: LiveConflict[];
+  /** Linked: the file changed outside since the drawing was opened; while linked (and `autosave`), the person's changes are saved by themselves. `saves`: how often that was done. */
+  linked: boolean;
+  autosave: boolean;
+  saves: number;
+}
+
 /** A picture made for handing on: its PNG (a data URL), the scale it was drawn at (lowered when it would be too long), how many elements it shows, and the drawing for it to carry (null: not carried). */
 export interface ExportedDrawing { png: string; scale: number; lowered: boolean; elements: number; drawing: string | null; notCarried?: 'blur' }
 
@@ -178,6 +201,8 @@ export interface EditorState {
   theme: string | null;
   /** The diagram kinds the drawing holds (kept in the file; see core/kinds.ts). */
   kinds: KindRecord[];
+  /** Live sync (liveSync.ts): how the open drawing follows its file; null until it is installed. */
+  live: LiveState | null;
   /** The templates there are (the open drawing's folder's, the user's, konai-draw's own), as last read (see templateWindow.ts). */
   templates: Template[];
   /** The themes of the settings (the user's and the folder's; the built-in ones are not in this list). */
@@ -433,6 +458,17 @@ export interface Editor {
   /** kindWindow.ts: the 型から作る window. */
   openKinds(): void;
   /**
+   * liveSync.ts: follow the file of the drawing just opened or saved (`text`: what the file holds; null: none);
+   * take a change of the file into the drawing; before saving, take in what the file holds that was not seen yet;
+   * draw what the last change brought, lit.
+   */
+  liveArm(text: string | null, saved?: boolean): void;
+  /** liveSync.ts: the selected elements' names (as an agent writes them) onto the clipboard. */
+  copyNames(): void;
+  liveTake(change: LiveChange): Promise<void>;
+  liveSettle(): Promise<void>;
+  drawLive(ctx: CanvasRenderingContext2D): void;
+  /**
    * templateWindow.ts: the テンプレートから作る window (opened on `id` when given) and the テンプレートに保存 one; the
    * templates read again; the settings window's テンプレート pane (it says what happened through `say`, and asks to be drawn again through `again`).
    */
@@ -507,6 +543,7 @@ export function createEditor(): Editor {
     theme: null,
     kinds: [],
     templates: [],
+    live: null,
     ownThemes: [],
     settings: emptySettings(),
     settingsLayer: emptySettings(),
@@ -622,6 +659,8 @@ export function createEditor(): Editor {
       blurOutlines: state.tool === 'blur',
       images,
     });
+    // What a change of the file brought, lit for a moment (liveSync.ts).
+    editor.drawLive(ctx);
     $('hint').hidden = drawing.length > 0 || editing !== null;
     editor.drawNavigator();
   }
@@ -907,6 +946,11 @@ export function createEditor(): Editor {
     reloadLibrary: notInstalled('reloadLibrary'),
     openPaper: notInstalled('openPaper'),
     openKinds: notInstalled('openKinds'),
+    liveArm: () => undefined,
+    copyNames: () => undefined,
+    liveTake: async () => undefined,
+    liveSettle: async () => undefined,
+    drawLive: () => undefined,
     fitToScene: notInstalled('fitToScene'),
     drawNavigator: () => {},
     navigatorInfo: () => null,

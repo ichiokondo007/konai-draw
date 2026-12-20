@@ -1,7 +1,7 @@
 // Bridge between the page and the main process. The page gets only these functions.
 // Bundled by esbuild into out/preload.cjs. Typed against KonaiApi, the page's view of `window.konai`.
 import { contextBridge, ipcRenderer } from 'electron';
-import type { KonaiApi } from '../konai-api.ts';
+import type { KonaiApi, LiveChange } from '../konai-api.ts';
 
 const api: KonaiApi = {
   openFile: () => ipcRenderer.invoke('open-file'),
@@ -50,6 +50,10 @@ const api: KonaiApi = {
   settingsExport: (content) => ipcRenderer.invoke('settings-export', content),
   settingsExportFolder: (content) => ipcRenderer.invoke('settings-export-folder', content),
   settingsImport: () => ipcRenderer.invoke('settings-import'),
+  liveWatch: (file, text) => ipcRenderer.invoke('live-watch', file, text),
+  liveCheck: () => ipcRenderer.invoke('live-check'),
+  liveState: (state) => ipcRenderer.invoke('live-state', state),
+  onLiveChange: (callback) => ipcRenderer.on('live-change', (_e, change: LiveChange) => callback(change)),
   templatesLoad: (drawing) => ipcRenderer.invoke('templates-load', drawing ?? null),
   templatesSave: (id, text) => ipcRenderer.invoke('templates-save', id, text),
   templatesDelete: (id) => ipcRenderer.invoke('templates-delete', id),

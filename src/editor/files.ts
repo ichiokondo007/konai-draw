@@ -35,6 +35,8 @@ export function installFiles(editor: Editor): void {
     state.view = { zoom: result.appState.zoom, scrollX: result.appState.scrollX, scrollY: result.appState.scrollY };
     state.filePath = filePath;
     state.dirty = false;
+    // The file of the drawing before is followed no more (the one that opens a file follows it: see openFile).
+    editor.liveArm(null);
     history.reset(state.elements);
     // Another drawing: an agent's look at the one before is out of date.
     state.revision++;
@@ -89,6 +91,8 @@ export function installFiles(editor: Editor): void {
       return;
     }
     loadScene(result, file.path);
+    // The file is followed from here on: what changes in it outside comes into the drawing (liveSync.ts).
+    if (file.path) editor.liveArm(file.text);
     if (file.from) editor.toast(`${file.from} に入っていた図を開きました（保存すると、新しい .konai になります）`);
     // The folder it lies in may have settings of its own.
     await editor.loadSettings().catch(() => undefined);
@@ -97,11 +101,15 @@ export function installFiles(editor: Editor): void {
   async function saveFile(saveAs: boolean) {
     if (!api) return;
     if (editor.editing) editor.finishEditing();
-    const path = await api.saveFile(editor.sceneText(), saveAs ? null : state.filePath);
+    // What the file holds that was not seen yet is taken in first: saving never writes over a change made outside.
+    if (!saveAs) await editor.liveSettle();
+    const text = editor.sceneText();
+    const path = await api.saveFile(text, saveAs ? null : state.filePath);
     if (!path) return;
     const moved = path !== state.filePath;
     state.filePath = path;
     state.dirty = false;
+    editor.liveArm(text, !moved);
     editor.updateTitle();
     if (moved) await editor.loadSettings().catch(() => undefined);
   }

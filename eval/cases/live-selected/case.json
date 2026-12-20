@@ -1,0 +1,79 @@
+{
+ "id": "live-selected",
+ "order": 31,
+ "title": "人が選んでいる箱を直す（どの箱かは言わない）",
+ "kind": "即時反映",
+ "features": [
+  "describe の selected"
+ ],
+ "uses": "selected",
+ "selected": [
+  "api"
+ ],
+ "prompt": "この図で、いまアプリで選んでいる箱を目立たせてください（色を変える、線を太くするなど）。ほかの箱はそのままにしてください。",
+ "expect": {
+  "boxes": [
+   {
+    "name": "user",
+    "text": [
+     "利用者",
+     "ユーザー",
+     "User"
+    ]
+   },
+   {
+    "name": "web",
+    "text": [
+     "Web"
+    ]
+   },
+   {
+    "name": "api",
+    "text": [
+     "API"
+    ]
+   },
+   {
+    "name": "db",
+    "text": [
+     "データベース",
+     "DB"
+    ]
+   },
+   {
+    "name": "cache",
+    "text": [
+     "キャッシュ",
+     "Cache"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "user",
+    "web"
+   ],
+   [
+    "web",
+    "api"
+   ],
+   [
+    "api",
+    "db"
+   ],
+   [
+    "api",
+    "cache"
+   ]
+  ]
+ },
+ "edit": {
+  "target": {
+   "text": [
+    "API"
+   ],
+   "restyled": true
+  },
+  "othersFixed": true
+ }
+}

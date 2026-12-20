@@ -1,5 +1,7 @@
 // The page's entry: creates the editor, installs its modules, starts up, and exposes the smoke test's hook.
-import { createElement } from './core/elements.ts';
+import { DEFAULT_STYLE, createElement } from './core/elements.ts';
+import { applyOps as applyOpsToScene } from './core/ops.ts';
+import { parse as parseScene, serialize as serializeScene } from './core/scene.ts';
 import { DEFAULT_FONT, introducesKonaiFont, readCurrentFont } from './core/fonts.ts';
 import { readLastShape, readToolLocked } from './core/tools.ts';
 import { readNoteStyle } from './core/wrap.ts';
@@ -50,6 +52,7 @@ import { installSettingsWindow } from './editor/settingsWindow.ts';
 import { installPaper } from './editor/paper.ts';
 import { installKindWindow } from './editor/kindWindow.ts';
 import { installTemplateWindow } from './editor/templateWindow.ts';
+import { installLiveSync } from './editor/liveSync.ts';
 import { installNavigator } from './editor/navigator.ts';
 import { readNavigatorPrefs } from './core/navigation.ts';
 import { installFloating } from './editor/floating.ts';
@@ -103,6 +106,8 @@ installKeyboard(editor);
 installTooltips();
 window.addEventListener('resize', editor.resizeCanvas);
 installKeyboardBlur(editor);
+// Last: it goes round undo and redo as the others installed them.
+installLiveSync(editor);
 
 const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
   new: editor.newFile, open: editor.openFile, save: () => editor.saveFile(false), saveAs: () => editor.saveFile(true),
@@ -211,6 +216,8 @@ interface KonaiDebug {
   forgetBlurScratch: () => void;
   /** The operations entry point and the scene as an agent reads it (for the tests and the coming MCP bridge). */
   applyOps: (ops: unknown, opts?: { expectedRevision?: number }) => unknown;
+  /** Operations applied to a drawing's text — not to the open drawing — and the text that results (null when refused): what an agent's server would write to the file. For the tests of live sync. */
+  applyOpsTo: (text: string, ops: unknown) => string | null;
   describeScene: () => unknown;
   /** Open a drawing's text and draw it to a PNG data URL (konai-draw --konai-render). */
   renderDrawing: (text: string, region: Box | null, maxSide: number, showIds?: boolean) => Promise<string | null>;
@@ -263,6 +270,12 @@ window.__konaiDebug = {
   select: (ids) => { editor.select(ids); editor.updateUi(); editor.requestDraw(); },
   forgetBlurScratch,
   applyOps: (ops, opts) => editor.applyOps(ops, opts),
+  applyOpsTo: (text, ops) => {
+    const d = parseScene(text);
+    if (!d.ok) return null;
+    const r = applyOpsToScene(d.elements, ops, { measure: editor.measure, now: Date.now(), style: { ...DEFAULT_STYLE }, font: DEFAULT_FONT, kinds: d.appState.kinds ?? [], theme: d.appState.theme ?? null, direction: d.appState.diagramDirection ?? null });
+    return r.ok ? serializeScene(r.elements, { ...d.appState, ...(r.kinds ? { kinds: r.kinds } : {}), ...(r.theme ? { theme: r.theme } : {}), ...(r.direction ? { diagramDirection: r.direction } : {}) }, { ...d.files, ...r.files }) : null;
+  },
   describeScene: () => describeScene(state.elements, state.revision),
   renderDrawing: (text, region, maxSide, showIds) => editor.renderDrawing(text, region, maxSide, showIds),
   exportDrawing: (text, options) => editor.exportDrawing(text, options),
