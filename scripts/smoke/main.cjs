@@ -37,6 +37,12 @@ app.whenReady().then(async () => {
   await sleep(1500);
   const win = BrowserWindow.getAllWindows()[0];
   const wc = win.webContents;
+  // The page is 1280 × 800 whatever the system puts round a window (Windows' frame takes 16 px of the width;
+  // a machine without a desktop may give less height): the checks are written for that size.
+  const sizeWas = win.getContentSize();
+  win.setContentSize(1280, 800);
+  await sleep(300);
+  console.log(`ok   the page is 1280 × 800 — was ${sizeWas.join(' × ')}, is ${win.getContentSize().join(' × ')}`);
   const problems = [];
   wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message} @ ${String(e.sourceId ?? '').split('/').pop()}:${e.lineNumber ?? '?'}`); });
   const js = (code) => wc.executeJavaScript(code);

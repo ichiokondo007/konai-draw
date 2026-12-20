@@ -192,48 +192,52 @@ Linux の開発機に Windows の仮想マシンを作れば、手で触れる�
 
 ### 3.3 オーナーの手での確認（Windows 機で 15〜20 分）
 
-CI が通ったあとに 1 回。`dist` の exe は CI の成果物から取るか、Windows 機で `npm run dist`。
+（2026-12-21：できあがったものに合わせて直した。コマンド・出る言葉は実物のとおり。）
+
+CI が通ったあとに 1 回。exe は、Windows 機で `npm run dist` して作る（`dist\konai-draw Setup x.y.z.exe`）。
 
 **用意**
 
-1. インストーラー（`konai-draw Setup x.y.z.exe`）で入れる。初回の「Windows によって PC が保護されました」は「詳細情報」→「実行」。
+1. インストーラー（`konai-draw Setup x.y.z.exe`）で入れる。初回の「Windows によって PC が保護されました」は「詳細情報」→「実行」。インストール先は、変えなければ `C:\Users\<名前>\AppData\Local\Programs\konai-draw`。
 2. 試すフォルダを 2 つ作る：`C:\konai-try`（普通の場所）と、`ドキュメント\konai-try`（OneDrive の下なら、なおよい）。
 
 **1. Claude Code から描く**
 
-3. PowerShell で `C:\konai-try` へ行き、README のとおりに `claude mcp add …` で登録して、Claude Code を起動する。
+3. PowerShell で `C:\konai-try` へ行き、登録して、Claude Code を起動する：
+   `claude mcp add konai-draw -- "C:\Users\<名前>\AppData\Local\Programs\konai-draw\konai-draw.exe" --mcp`
+   - **見る所**：`/mcp` で konai-draw が「connected」と出るか（出なければ、`--mcp` の起動がだめ。CI では通っている所）。
 4. 「`try.konai` に、Web・API・DB の構成図を描いて」と頼む。
-   - **見る所**：断られずに描けるか。途中で絵（render）を見て直しているか。`try.konai` ができているか。
+   - **見る所**：断られずに描けるか。途中で絵（render）を見て直しているか。`C:\konai-try\try.konai` ができているか（別の場所にできていたら、作業フォルダの決め方がだめ）。
 
 **2. 即時反映**
 
 5. konai-draw で `try.konai` を開く。Claude Code に「キャッシュを足して」と頼む。
-   - **見る所**：開き直さずに、足された箱が順に現れるか。下に「**AI が** …」と出るか（「ファイルが更新されました」なら C1 が直っていない）。右上に「● つながっています」が出るか。
+   - **見る所**：開き直さずに、足された箱が順に現れるか。下に「**AI が** 2 個を足しました」のように出るか（「ファイルが更新されました：…」と出たら、「同じファイルか」の比べ方がだめ）。右上に「● つながっています」が出るか。
 6. 箱を 1 つ選んで、Claude Code に「いま選んでいる箱を目立つ色にして」と頼む。
-   - **見る所**：選んだ箱だけが変わるか。
+   - **見る所**：選んだ箱だけが変わるか（違う箱が変わる・「どれですか」と聞かれるなら、選択が伝わっていない）。
 7. 箱を 1 つ動かして、1 秒待つ。Claude Code に「検索を足して」と頼む。
    - **見る所**：動かした箱がそのままか。保存の失敗が出ないか。
 
-**3. 同期フォルダ（D1・D2）**
+**3. 同期フォルダ**
 
-8. 同じことを `ドキュメント\konai-try` で、5 回ほど続けて頼む（「箱を 1 つ足して」を 5 回）。
-   - **見る所**：「could not write」や、保存の失敗が 1 回も出ないか。
+8. `ドキュメント\konai-try` で Claude Code を起動し直して、konai-draw でその図を開いたまま、「箱を 1 つ足して」を 5 回続けて頼む。
+   - **見る所**：5 回とも入るか。Claude Code の側に「could not write … is held by another program」が出ないか（出ても、もう一度頼めば入るか）。
 
 **4. 書き出し**
 
 9. 「`try.konai` を `docs\try.png` に書き出して」と頼む。できた PNG を「フォト」で開いたまま、もう一度「書き出し直して」と頼む。
-   - **見る所**：1 回目ができるか。2 回目が通るか、分かる言葉で断るか。
+   - **見る所**：1 回目ができるか。2 回目が通るか、または「try.png is held by another program … close it there, or wait a moment, and try again」という意味の説明が返るか（わけの分からない失敗でなければよい）。
 
 **5. Claude Desktop**（使っていれば）
 
-10. README のとおりに設定ファイルを書き、Claude Desktop を起動し直して、同じ図を頼む。
-    - **見る所**：`--workdir` のフォルダに描けるか。`--workdir` を消すと、分かる言葉で断るか。
+10. `%APPDATA%\Claude\claude_desktop_config.json` に、README の「作業フォルダ」のとおりに書き（`"args": ["--mcp", "--workdir", "C:\\konai-try"]`）、Claude Desktop を起動し直して、同じ図を頼む。
+    - **見る所**：`C:\konai-try` に描けるか。`--workdir` の 2 つを消して起動し直すと、「konai-draw was started in …, which is no folder to draw in: … --workdir <folder>」という意味の説明で断るか（どこか変な場所に描いてしまわないか）。
 
 **6. 片付け**
 
-11. Claude Code を終わらせて、`%TEMP%` に `konai-mcp-` で始まるフォルダが残っていないか（残っていても、次の起動で古いものは消える）。
+11. Claude Code と Claude Desktop を終わらせて、タスクマネージャーに `konai-draw.exe` が残っていないか。`%TEMP%` に `konai-mcp-` で始まるフォルダが残っていても、1 日より古いものは次の起動で消える。
 
-**書き留めること**：それぞれ「できた／だめ」と、出た言葉。
+**書き留めること**：それぞれ「できた／だめ」と、出た言葉。とくに 3・5・8・10。
 
 ---
 
