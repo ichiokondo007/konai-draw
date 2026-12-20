@@ -7,14 +7,14 @@ import { DEFAULT_STYLE } from '../src/core/elements.ts';
 
 test('settings read from a file: good items kept, bad ones fall back, each id once', () => {
   const s = readSettings({
-    defaults: { theme: 'spec', direction: 'LR' },
+    defaults: { theme: 'spec', direction: 'LR', template: 'three-tier' },
     themes: [{ id: 'team', name: 'チーム', roles: { box: { strokeColor: 'skyBlue.4', backgroundColor: '#ABCDEF', fillStyle: 'solid', strokeWidth: 99 }, line: { route: 'elbow' }, nope: {} }, font: 'klee-one', roughness: 0 },
       { id: 'team', name: 'twice' }, { id: 'Bad Id', name: 'x' }, { id: 'noname' }],
     libraries: [{ id: 'aws', name: ' AWS ', path: '/icons/aws' }, { id: 'aws', path: '/again' }, { id: 'x', path: '' }],
     fonts: { order: ['klee-one', 'no-such-font', 'klee-one'], hidden: ['yomogi'] },
     mcp: { renderMaxSide: 99999, iconFolders: ['aws', 7, ''], instructions: 'ラベルは日本語で' },
   });
-  assert.deepEqual(s.defaults, { theme: 'spec', direction: 'LR' });
+  assert.deepEqual(s.defaults, { theme: 'spec', direction: 'LR', template: 'three-tier' });
   assert.deepEqual(s.themes, [{ id: 'team', name: 'チーム', font: 'klee-one', roughness: 0, roles: { box: { strokeColor: '#1153bf', backgroundColor: '#abcdef', fillStyle: 'solid' }, line: { route: 'elbow' } } }]);
   assert.deepEqual(s.libraries, [{ id: 'aws', name: 'AWS', path: '/icons/aws' }]);
   assert.deepEqual(s.fonts, { order: ['klee-one'], hidden: ['yomogi'] });
@@ -31,7 +31,7 @@ test('a folder\'s settings laid over the user\'s: its items win, themes and libr
   const user = readSettings({ defaults: { theme: 'mono', direction: 'LR' }, themes: [{ id: 'mine', name: 'M' }, { id: 'team', name: 'old' }], libraries: [{ id: 'home', path: '/h' }], mcp: { renderMaxSide: 800, instructions: 'user says' } });
   const project = readSettings({ defaults: { theme: 'team' }, themes: [{ id: 'team', name: 'Team' }], libraries: [{ id: 'repo', path: 'docs/icons' }], mcp: { instructions: 'repo says', iconFolders: ['repo'] } });
   const s = layeredSettings(user, project);
-  assert.deepEqual(s.defaults, { theme: 'team', direction: 'LR' });
+  assert.deepEqual(s.defaults, { theme: 'team', direction: 'LR', template: null });
   assert.deepEqual(s.themes.map((t) => [t.id, t.name]), [['team', 'Team'], ['mine', 'M']]);
   assert.deepEqual(s.libraries.map((l) => l.id), ['repo', 'home']);
   assert.deepEqual(s.mcp, { renderMaxSide: 800, iconFolders: ['repo'], instructions: 'repo says\nuser says' });

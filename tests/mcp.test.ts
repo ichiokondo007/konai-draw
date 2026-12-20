@@ -232,7 +232,7 @@ test('apply_ops with mermaid: a flowchart text makes the file, its ids the keys;
   // What is no flowchart is refused, and the file is as it was.
   const now = readFileSync(join(dir, 'm.konai'), 'utf8');
   const refused = await tools.applyOps('m.konai', [{ op: 'mermaid', text: 'pie title Pets\n  "Dogs" : 3' }]);
-  assert.ok(!refused.ok && /mermaid: only flowchart \/ graph is read \(this is a pie\)/.test(refused.error), JSON.stringify(refused));
+  assert.ok(!refused.ok && /mermaid: only flowchart \/ graph, sequenceDiagram, erDiagram and mindmap are read \(this is a pie\)/.test(refused.error), JSON.stringify(refused));
   assert.equal(readFileSync(join(dir, 'm.konai'), 'utf8'), now);
   data(await tools.undo('m.konai'));
   assert.equal(readFileSync(join(dir, 'm.konai'), 'utf8'), same);
@@ -249,7 +249,7 @@ test('apply_ops takes a text changed the way describe shows it, and a style as o
   const file = parse(readFileSync(join(dir, 'w.konai'), 'utf8'));
   assert.equal(file.ok && file.elements.find((el) => el.key === 'a>b')?.strokeStyle, 'dashed');
   const refused = await tools.applyOps('w.konai', [{ op: 'setLabel', id: 'a', text: 'x' }]);
-  assert.ok(!refused.ok && /mermaid, theme, paper, label, reorder/.test(refused.error), JSON.stringify(refused));
+  assert.ok(!refused.ok && /mermaid, sequence, er, swimlane, mindmap, template, theme, paper, label, reorder/.test(refused.error), JSON.stringify(refused));
 }));
 
 test("a diagram's direction is saved in the file and used by the next diagram without one", sandbox(async (dir, userData) => {

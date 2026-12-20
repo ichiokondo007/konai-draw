@@ -53,7 +53,7 @@ async function run(label, cmd, args, { full = true } = {}) {
     s.notify('notifications/initialized', {});
     const list = await s.request('tools/list', {});
     const names = (list.result?.tools ?? []).map((t) => t.name).sort();
-    check(`${label}: tools/list has the five tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'list_icons', 'render', 'undo']), JSON.stringify(names));
+    check(`${label}: tools/list has the six tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'list_icons', 'list_templates', 'render', 'undo']), JSON.stringify(names));
     if (!full) return;
     const applied = await s.call('apply_ops', { file: 'check.konai', ops: [
       { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'API' }, style: { preset: 'card', color: 'skyBlue' } } },
@@ -107,8 +107,8 @@ async function run(label, cmd, args, { full = true } = {}) {
     const after = rereadScene && !rereadScene.isError ? JSON.parse(rereadScene.content[0].text).elements : [];
     const afterOf = (key) => after.find((e) => e.key === key);
     check(`${label}: the flowchart given again, edited, changes only the differences`, !reread?.isError && after.length === 8 && ['user', 'api', 'db', 'data', 'user>api', 'api>db'].every((k, i) => afterOf(k)?.id === idsBefore[i]) && JSON.stringify(afterOf('api')).includes('Orders API') && afterOf('cache')?.type === 'cylinder', JSON.stringify(reread).slice(0, 300));
-    const notFlow = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: 'sequenceDiagram\n  A->>B: hi' }] });
-    check(`${label}: another kind of Mermaid diagram is refused`, notFlow?.isError === true && JSON.stringify(notFlow).includes('only flowchart / graph is read'), JSON.stringify(notFlow).slice(0, 300));
+    const notFlow = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: 'gantt\n  title x' }] });
+    check(`${label}: another kind of Mermaid diagram is refused`, notFlow?.isError === true && JSON.stringify(notFlow).includes('are read (this is a gantt)'), JSON.stringify(notFlow).slice(0, 300));
     // A wiring sketch: parts with ports, wires from port to port, grounds on one shared rail.
     const wired = await s.call('apply_ops', { file: 'wiring.konai', ops: [
       { op: 'create', ref: 'mcu', element: { type: 'rectangle', key: 'mcu', x: 0, y: 0, labels: { top: 'MCU' }, ports: { right: ['GPIO4', 'GND'] } } },
@@ -169,6 +169,37 @@ async function run(label, cmd, args, { full = true } = {}) {
     const badPaper = await s.call('apply_ops', { file: 'paper.konai', ops: [{ op: 'paper', color: 'sand' }] });
     check(`${label}: the paper operation sets the drawing's paper, kept and described; a fill's direction is kept; an unknown paper is refused`, paperData?.paper === '#fbf6e9' && paperAll?.paper === '#fbf6e9' && paperAll.elements[0].fillAngle === 45
       && badPaper?.isError === true && /white, cream, gray, blue or #rrggbb/.test(badPaper.content[0].text), JSON.stringify([paperData, badPaper]).slice(0, 400));
+    // The diagram kinds: a sequence diagram and an ER diagram in one operation each; describe says the kinds; given again, only what differs changes.
+    const seqOp = { op: 'sequence', actors: [{ key: 'user', label: 'User', shape: 'person' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }],
+      messages: [{ from: 'user', to: 'api', label: 'log in' }, { from: 'api', to: 'db', label: 'find user' }, { from: 'db', to: 'api', label: 'user', kind: 'reply' }, { from: 'api', to: 'user', label: 'token', kind: 'reply', key: 'token' }] };
+    const seqMade = await s.call('apply_ops', { file: 'seq.konai', ops: [seqOp] });
+    const seqData = seqMade && !seqMade.isError ? JSON.parse(seqMade.content[0].text) : null;
+    const seqMore = await s.call('apply_ops', { file: 'seq.konai', ops: [{ ...seqOp, messages: [...seqOp.messages.slice(0, 1), { from: 'api', to: 'api', label: 'check', key: 'check' }, ...seqOp.messages.slice(1)] }] });
+    const seqScene = await s.call('describe', { file: 'seq.konai' });
+    const seqAll = seqScene && !seqScene.isError ? JSON.parse(seqScene.content[0].text) : null;
+    const seqKey = (k) => seqAll?.elements.find((e) => e.key === k);
+    const noActor = await s.call('apply_ops', { file: 'seq.konai', ops: [{ op: 'sequence', actors: [{ key: 'a' }], messages: [{ from: 'a', to: 'b' }] }] });
+    check(`${label}: a sequence diagram in one operation, with no warning; given again with a message more, the same elements stay; describe says the kind; an unknown actor is refused with the actors`,
+      seqData?.warnings.length === 0 && seqData.refs.user && seqData.refs.token && !!seqMore && !seqMore.isError && JSON.parse(seqMore.content[0].text).warnings.length === 0
+      && JSON.stringify(seqAll?.kinds) === '[{"key":"sequence","kind":"sequence"}]' && seqKey('token')?.id === seqData.refs.token && !!seqKey('check') && seqKey('m2')?.label === 'find user' && seqKey('user.life')?.from === seqKey('user')?.id
+      && noActor?.isError === true && /no actor b \(the actors: a\)/.test(noActor.content[0].text), JSON.stringify([seqData, seqAll?.kinds, noActor]).slice(0, 500));
+    const erMade = await s.call('apply_ops', { file: 'er.konai', ops: [{ op: 'er', tables: [
+      { key: 'customer', name: 'Customer', columns: [{ name: 'id', pk: true }, { name: 'name' }] },
+      { key: 'order', name: 'Order', columns: [{ name: 'id', pk: true }, { name: 'customer_id', fk: 'customer.id' }, { name: 'date', type: 'date' }] }] }] });
+    const erData = erMade && !erMade.isError ? JSON.parse(erMade.content[0].text) : null;
+    const erScene = await s.call('describe', { file: 'er.konai' });
+    const erAll = erScene && !erScene.isError ? JSON.parse(erScene.content[0].text) : null;
+    const erKey = (k) => erAll?.elements.find((e) => e.key === k);
+    check(`${label}: an ER diagram in one operation: tables with their columns, the relation an fk makes tied to both, no warning`, erData?.warnings.length === 0 && erKey('order')?.type === 'table' && erKey('order')?.rows === 4 && erKey('order')?.columns === 2
+      && erKey('order>customer')?.from === erKey('order')?.id && erKey('order>customer')?.to === erKey('customer')?.id && Array.isArray(erKey('order>customer')?.fromAnchor) && erAll.kinds[0].kind === 'er', JSON.stringify([erData, erKey('order>customer')]).slice(0, 500));
+    const laneMade = await s.call('apply_ops', { file: 'kinds2.konai', ops: [
+      { op: 'swimlane', lanes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], steps: [{ key: 's1', lane: 'a', label: 'One' }, { key: 's2', lane: 'b', label: 'Two?', shape: 'diamond' }, { key: 's3', lane: 'a', label: 'Three' }], edges: [{ from: 's1', to: 's2' }, { from: 's2', to: 's3', label: 'yes' }] },
+      { op: 'mindmap', root: { label: 'Root', children: [{ label: 'One', children: [{ label: 'Leaf' }] }, { label: 'Two' }] } }] });
+    const laneData = laneMade && !laneMade.isError ? JSON.parse(laneMade.content[0].text) : null;
+    const laneScene = await s.call('describe', { file: 'kinds2.konai' });
+    const laneAll = laneScene && !laneScene.isError ? JSON.parse(laneScene.content[0].text) : null;
+    check(`${label}: swimlanes and a mind map in one operation each, side by side, with no warning; describe says both kinds`, laneData?.warnings.length === 0 && JSON.stringify(laneAll?.kinds) === '[{"key":"swimlane","kind":"swimlane"},{"key":"mindmap","kind":"mindmap"}]'
+      && laneAll.elements.find((e) => e.key === 's2')?.type === 'diamond' && !!laneAll.elements.find((e) => e.key === 'mindmap.1.1') && !laneAll.warnings, JSON.stringify([laneData, laneAll?.kinds]).slice(0, 400));
     const refused = await s.call('apply_ops', { file: '../outside.konai', ops: [] });
     check(`${label}: a file outside the working folder is refused`, refused?.isError === true, JSON.stringify(refused));
     const rendered = await s.call('render', { file: 'check.konai' }, 60000);
@@ -208,6 +239,11 @@ async function runSettings(label, cmd, args) {
     libraries: [{ id: 'main', name: '手元', path: main }, { id: 'team', name: 'チーム', path: team }],
     themes: [{ id: 'team', name: 'チーム', description: 'our colours', roles: { box: { strokeColor: '#112233', backgroundColor: '#ddeeff', fillStyle: 'solid' } } }] }));
   writeFileSync(join(work, 'konai-draw.settings.json'), JSON.stringify({ mcp: { instructions: 'Titles on every frame.' } }));
+  // A template in the working folder's own folder: a drawing that says what it is and which of its words are to be written over.
+  mkdirSync(join(work, 'konai-draw.templates'));
+  writeFileSync(join(work, 'konai-draw.templates', 'one-box.konai'), JSON.stringify({ type: 'konai-draw', version: 2,
+    elements: [{ id: 'tplbox0000000001', type: 'rectangle', x: 0, y: 0, width: 200, height: 80, key: 'box', labels: { center: '名前' } }],
+    template: { name: '箱ひとつ', description: 'one box, to try templates with', tags: ['箱'], slots: [{ key: 'box', hint: 'the name in the box' }] } }));
   const s = session(cmd, args, work, { KONAI_USER_DATA: userData });
   const json = (r) => (r && !r.isError ? JSON.parse(r.content[0].text) : null);
   try {
@@ -216,10 +252,18 @@ async function runSettings(label, cmd, args) {
     check(`${label}: the instructions list the themes (built in and the user's), the default, the fonts and both files' own words`,
       ['- standard (標準)', '- pop (ポップ)', '- pencil (色鉛筆)', '- team (チーム): our colours', 'a new drawing is in mono', 'runs LR', 'klee-one (', 'Titles on every frame.', 'Labels in English.'].every((t) => said.includes(t)), said.slice(-900));
     s.notify('notifications/initialized', {});
+    const at = (scene, key) => scene?.elements.find((e) => e.key === key);
+    check(`${label}: the instructions name the templates there are and how to place one`, said.includes('{op:"template", id, fill?') && said.includes('- one-box (箱ひとつ): one box, to try templates with — slots: box'), said.slice(-600));
+    const templates = json(await s.call('list_templates', { query: '箱' }));
+    const placed = json(await s.call('apply_ops', { file: 'tpl.konai', ops: [{ op: 'template', id: '箱ひとつ', fill: { box: '受付' } }, { op: 'template', id: 'one-box', prefix: 'b' }] }));
+    const tplScene = json(await s.call('describe', { file: 'tpl.konai' }));
+    const noSlot = await s.call('apply_ops', { file: 'tpl2.konai', ops: [{ op: 'template', id: 'one-box', fill: { other: 'x' } }] });
+    check(`${label}: list_templates gives a template with its slots; the template operation places it with the slots written over, and again under a prefix; a slot that is none is refused with the ones there are`,
+      templates?.templates?.[0]?.id === 'one-box' && templates.templates[0].slots?.[0]?.now === '名前' && placed?.warnings?.length === 0 && at(tplScene, 'box')?.labels?.center === '受付'
+      && at(tplScene, 'b.box')?.labels?.center === '名前' && at(tplScene, 'b.box')?.x > at(tplScene, 'box')?.x && noSlot?.isError === true && /no slot other; its slots: box/.test(noSlot.content?.[0]?.text ?? ''), JSON.stringify([templates, placed, tplScene, noSlot]).slice(0, 700));
     const two = { op: 'diagram', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B', style: 'accent' }], edges: [{ from: 'a', to: 'b' }] };
     const usual = json(await s.call('apply_ops', { file: 'usual.konai', ops: [two] }));
     const usualScene = json(await s.call('describe', { file: 'usual.konai' }));
-    const at = (scene, key) => scene?.elements.find((e) => e.key === key);
     check(`${label}: a new drawing takes the default theme and direction; style "accent" is the theme's stress`, !!usual && usualScene?.theme === 'mono'
       && at(usualScene, 'a')?.backgroundColor === '#ffffff' && at(usualScene, 'b')?.backgroundColor === '#9ca3af' && at(usualScene, 'b')?.x > at(usualScene, 'a')?.x && at(usualScene, 'b')?.y === at(usualScene, 'a')?.y, JSON.stringify(usualScene).slice(0, 400));
     const named = json(await s.call('apply_ops', { file: 'named.konai', ops: [{ ...two, theme: 'チーム' }] }));

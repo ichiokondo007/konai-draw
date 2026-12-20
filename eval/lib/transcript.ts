@@ -23,6 +23,8 @@ export interface Steps {
   describe: number;
   undo: number;
   listIcons: number;
+  /** list_templates calls. */
+  listTemplates: number;
   otherTools: number;
   turns: number | null;
   seconds: number | null;
@@ -52,7 +54,7 @@ const blocks = (msg: Json): Json[] => {
 export function stepsOf(lines: readonly string[]): Steps {
   const out: Steps = {
     finished: false, stop: null, model: null, cli: null, applyOps: 0, refused: 0, ops: 0, opKinds: {}, warningsSeen: 0,
-    render: 0, renderIds: 0, describe: 0, undo: 0, listIcons: 0, otherTools: 0, turns: null, seconds: null, costUsd: null, tokens: null,
+    render: 0, renderIds: 0, describe: 0, undo: 0, listIcons: 0, listTemplates: 0, otherTools: 0, turns: null, seconds: null, costUsd: null, tokens: null,
   };
   /** Which tool each call was, to read its answer by. */
   const calls = new Map<string, string>();
@@ -81,6 +83,7 @@ export function stepsOf(lines: readonly string[]): Steps {
         } else if (tool === 'describe') out.describe += 1;
         else if (tool === 'undo') out.undo += 1;
         else if (tool === 'list_icons') out.listIcons += 1;
+        else if (tool === 'list_templates') out.listTemplates += 1;
         else out.otherTools += 1;
       }
     } else if (msg.type === 'user') {

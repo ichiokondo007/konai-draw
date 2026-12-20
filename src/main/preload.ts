@@ -50,6 +50,11 @@ const api: KonaiApi = {
   settingsExport: (content) => ipcRenderer.invoke('settings-export', content),
   settingsExportFolder: (content) => ipcRenderer.invoke('settings-export-folder', content),
   settingsImport: () => ipcRenderer.invoke('settings-import'),
+  templatesLoad: (drawing) => ipcRenderer.invoke('templates-load', drawing ?? null),
+  templatesSave: (id, text) => ipcRenderer.invoke('templates-save', id, text),
+  templatesDelete: (id) => ipcRenderer.invoke('templates-delete', id),
+  templatesImport: () => ipcRenderer.invoke('templates-import'),
+  templatesExportFolder: (ids) => ipcRenderer.invoke('templates-export-folder', ids),
 };
 
 contextBridge.exposeInMainWorld('konai', api);

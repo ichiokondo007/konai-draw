@@ -30,6 +30,7 @@ export function installFiles(editor: Editor): void {
     state.background = result.appState.viewBackgroundColor;
     state.diagramDirection = result.appState.diagramDirection ?? null;
     state.theme = result.appState.theme ?? null;
+    state.kinds = result.appState.kinds ?? [];
     state.view = { zoom: result.appState.zoom, scrollX: result.appState.scrollX, scrollY: result.appState.scrollY };
     state.filePath = filePath;
     state.dirty = false;
@@ -62,6 +63,17 @@ export function installFiles(editor: Editor): void {
     await editor.loadSettings().catch(() => undefined);
     const usual = state.settingsLayer.defaults.theme;
     if (usual) editor.useTheme(usual, true);
+    // The settings' default template: the new drawing is a copy of it (not a change to be saved, nor a step to undo).
+    const start = state.settingsLayer.defaults.template;
+    if (start) {
+      await editor.loadTemplates().catch(() => undefined);
+      if (editor.applyOps([{ op: 'template', id: start }]).ok) {
+        history.reset(state.elements);
+        state.dirty = false;
+        editor.fitToScene(true);
+        editor.afterChange();
+      }
+    }
   }
 
   async function openFile() {
@@ -100,7 +112,7 @@ export function installFiles(editor: Editor): void {
    * 10px padding, at twice the size (less when that would pass 8000px), on the canvas background.
    * Null when there is nothing.
    */
-  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements), maxSide = 8000, ids: { margin: number; region: Box | null } | null = null): Promise<string | null> {
+  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements), maxSide = 8000, ids: { margin: number; region: Box | null } | null = null, paper: string = state.background): Promise<string | null> {
     if (!box || !elements.length) return null;
     const width = box.width + EXPORT_PADDING * 2, height = box.height + EXPORT_PADDING * 2;
     // Keep the bitmap within what a canvas can hold (or the size asked for).
@@ -112,13 +124,13 @@ export function installFiles(editor: Editor): void {
     out.height = Math.max(1, Math.ceil(height * scale)) + 2 * margin;
     const octx = context2d(out);
     const orc = rough.canvas(out);
-    octx.fillStyle = state.background;
+    octx.fillStyle = paper;
     octx.fillRect(0, 0, out.width, out.height);
     octx.setTransform(scale, 0, 0, scale, (EXPORT_PADDING - box.x) * scale + margin, (EXPORT_PADDING - box.y) * scale + margin);
     // Pictures of a file that was just opened may still be loading.
     await editor.loadTextFonts(elements);
     await images.whenLoaded(elements.filter((el) => el.type === 'image').map((el) => el.fileId));
-    for (const el of elements) drawElement(octx, orc, el, images, false, false, state.background);
+    for (const el of elements) drawElement(octx, orc, el, images, false, false, paper);
     drawJoints(octx, elements);
     if (ids) {
       // Over the finished picture, in its pixels: a tag at every element (of the region, when there is one).
@@ -189,6 +201,18 @@ export function installFiles(editor: Editor): void {
     return renderPng(state.elements, region ?? exportBounds(state.elements), maxSide, showIds ? { margin: region ? 0 : TAG_MARGIN, region } : null);
   };
   editor.idTags = () => lastIdTags;
+  // A small picture of elements that are not the drawing's (a template's), on their own paper.
+  editor.pictureOf = (elements, paper, maxSide) => renderPng(elements, exportBounds(elements), maxSide, null, paper);
+  // A drawing's text opened as a new drawing with no file (a template opened to be changed).
+  editor.openText = async (text) => {
+    if (editor.action) return false;
+    if (editor.editing) editor.finishEditing();
+    const result = parse(text);
+    if (!result.ok || !(await okToReplace())) return false;
+    loadScene(result, null);
+    await editor.loadSettings().catch(() => undefined);
+    return true;
+  };
   editor.copySelectionPng = copySelectionPng;
   editor.saveSelectionPng = saveSelectionPng;
 }

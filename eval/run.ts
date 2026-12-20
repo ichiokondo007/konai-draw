@@ -10,6 +10,7 @@ import { createHash } from 'node:crypto';
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { writeEvalTemplates } from './lib/templates.ts';
 import { EVAL_DIR, loadCases, makeStart, replay, workspace } from './lib/cases.ts';
 import type { Case } from './lib/metrics.ts';
 import { RUNS_DIR } from './lib/runs.ts';
@@ -17,7 +18,7 @@ import type { RunMeta } from './lib/runs.ts';
 import { stepsOf, withoutPictures } from './lib/transcript.ts';
 
 const ROOT = join(EVAL_DIR, '..');
-const TOOLS = ['describe', 'apply_ops', 'undo', 'render', 'list_icons'].map((t) => `mcp__konai-draw__${t}`);
+const TOOLS = ['describe', 'apply_ops', 'undo', 'render', 'list_icons', 'list_templates'].map((t) => `mcp__konai-draw__${t}`);
 
 const argv = process.argv.slice(2);
 const flag = (name: string): boolean => argv.includes(`--${name}`);
@@ -98,6 +99,7 @@ for (const kase of loadCases()) {
     }
     const ws = workspace(kase.library ?? false);
     try {
+      if (kase.templates) writeEvalTemplates(ws.work);
       if (await makeStart(kase, ws.work, ws.userData)) copyFileSync(join(ws.work, `${kase.id}.konai`), join(dir, 'start.konai'));
       const { lines, timedOut } = await session(promptOf(kase), ws.work, ws.userData, join(dir, 'transcript.jsonl'), join(dir, 'stderr.txt'));
       const made = drawingIn(ws.work, kase.id);

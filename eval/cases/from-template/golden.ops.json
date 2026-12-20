@@ -1,0 +1,12 @@
+[
+ {
+  "op": "template",
+  "id": "three-tier",
+  "fill": {
+   "lb": "API ゲートウェイ",
+   "app1": "注文 API",
+   "app2": "在庫 API",
+   "db": "MySQL"
+  }
+ }
+]

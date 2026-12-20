@@ -279,9 +279,9 @@ flowchart LR
 });
 
 test('what cannot be read is refused, with the line', () => {
-  assert.match(refused('sequenceDiagram\n  Alice->>Bob: Hi'), /^only flowchart \/ graph is read \(this is a sequenceDiagram\)/);
-  for (const kind of ['classDiagram', 'stateDiagram-v2', 'erDiagram', 'gantt', 'pie title Pets', 'mindmap', 'journey', 'gitGraph', 'timeline']) {
-    assert.match(refused(`${kind}\n  x`), /^only flowchart \/ graph is read/, kind);
+  assert.match(refused('classDiagram\n  Alice <|-- Bob'), /^only flowchart \/ graph, sequenceDiagram, erDiagram and mindmap are read \(this is a classDiagram\)/);
+  for (const kind of ['classDiagram', 'stateDiagram-v2', 'gantt', 'pie title Pets', 'journey', 'gitGraph', 'timeline']) {
+    assert.match(refused(`${kind}\n  x`), /^only flowchart \/ graph, sequenceDiagram, erDiagram and mindmap are read/, kind);
   }
   assert.match(refused('A --> B'), /^line 1: a flowchart starts with "flowchart" or "graph"/);
   assert.match(refused(''), /nothing to read/);

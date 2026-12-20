@@ -1,0 +1,11 @@
+[
+ {
+  "op": "template",
+  "id": "approval-flow",
+  "fill": {
+   "applicant": "社員",
+   "approver": "上長",
+   "handler": "経理"
+  }
+ }
+]

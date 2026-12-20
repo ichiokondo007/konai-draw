@@ -19,9 +19,9 @@ import { readFillDensity } from '../core/look.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
 
-type Tab = 'themes' | 'defaults' | 'libraries' | 'fonts' | 'ai' | 'handon';
+type Tab = 'themes' | 'templates' | 'defaults' | 'libraries' | 'fonts' | 'ai' | 'handon';
 const TABS: readonly { id: Tab; label: string }[] = [
-  { id: 'themes', label: 'テーマ' }, { id: 'defaults', label: '既定' }, { id: 'libraries', label: '素材ライブラリ' },
+  { id: 'themes', label: 'テーマ' }, { id: 'templates', label: 'テンプレート' }, { id: 'defaults', label: '既定' }, { id: 'libraries', label: '素材ライブラリ' },
   { id: 'fonts', label: 'フォント' }, { id: 'ai', label: 'AI（MCP）' }, { id: 'handon', label: '書き出し・読み込み' },
 ];
 const ROLE_LABELS: Readonly<Record<ThemeRole, string>> = { box: '箱', frame: '囲み枠', line: '線・矢印', text: '文字', note: '付箋', accent: '強調' };
@@ -204,7 +204,7 @@ export function installSettingsWindow(editor: Editor): void {
       return b;
     }));
     pane.dataset.tab = tab;
-    const kids = tab === 'themes' ? (editing ? themeForm(editing.theme) : themeList()) : tab === 'defaults' ? defaultsPane() : tab === 'libraries' ? librariesPane()
+    const kids = tab === 'themes' ? (editing ? themeForm(editing.theme) : themeList()) : tab === 'templates' ? editor.templatesPane(say, render) : tab === 'defaults' ? defaultsPane() : tab === 'libraries' ? librariesPane()
       : tab === 'fonts' ? fontsPane() : tab === 'ai' ? aiPane() : handOnPane();
     pane.replaceChildren(...kids.filter((k) => k !== null && k !== undefined && k !== false));
   }
@@ -525,6 +525,8 @@ export function installSettingsWindow(editor: Editor): void {
 
   editor.openSettings = () => { void open(); };
   editor.loadSettings = loadSettings;
+  editor.closeSettings = close;
+  editor.setDefaultTemplate = async (id) => { await save({ ...state.settings, defaults: { ...state.settings.defaults, template: id } }, id ? '既定のテンプレートにしました' : '既定のテンプレートをやめました'); };
   editor.useTheme = useTheme;
   // Until the file is read the settings are empty: as konai-draw was before there were any.
   state.settings = emptySettings();

@@ -1,0 +1,75 @@
+[
+ {
+  "op": "sequence",
+  "actors": [
+   {
+    "key": "user",
+    "label": "利用者"
+   },
+   {
+    "key": "web",
+    "label": "Web"
+   },
+   {
+    "key": "api",
+    "label": "API"
+   },
+   {
+    "key": "cache",
+    "label": "キャッシュ"
+   },
+   {
+    "key": "db",
+    "label": "DB"
+   }
+  ],
+  "messages": [
+   {
+    "from": "user",
+    "to": "web",
+    "label": "1. ログイン画面を開く"
+   },
+   {
+    "from": "web",
+    "to": "api",
+    "label": "2. 認証を依頼"
+   },
+   {
+    "from": "api",
+    "to": "cache",
+    "label": "セッションを確認",
+    "key": "peek"
+   },
+   {
+    "from": "cache",
+    "to": "api",
+    "label": "セッションなし",
+    "kind": "reply",
+    "key": "miss"
+   },
+   {
+    "from": "api",
+    "to": "db",
+    "label": "3. 利用者を検索"
+   },
+   {
+    "from": "db",
+    "to": "api",
+    "label": "4. 利用者の情報",
+    "kind": "reply"
+   },
+   {
+    "from": "api",
+    "to": "web",
+    "label": "5. トークン",
+    "kind": "reply"
+   },
+   {
+    "from": "web",
+    "to": "user",
+    "label": "6. ホーム画面を表示",
+    "kind": "reply"
+   }
+  ]
+ }
+]

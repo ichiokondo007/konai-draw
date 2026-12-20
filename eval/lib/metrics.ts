@@ -52,6 +52,8 @@ export interface Expect {
   soft?: { radius: number };
   /** An area is to be coloured in to mark these boxes: a filled shape under each of them (or see-through over it). */
   mark?: string[];
+  /** Words that are to come from the top down in this order (a sequence diagram's messages): each entry its wordings; those on lines are to be level. */
+  order?: string[][];
   /** The picture each of these boxes is to carry: [box, icon id] (the icon that suits its role, of the case's library). */
   icons?: [string, string][];
 }
@@ -75,8 +77,12 @@ export interface Case {
   order: number;
   /** An edit starts from this case's model answer (or, without this, from the case's own start.ops.json). */
   start?: string;
+  /** What fits this case: a diagram kind (sequence, er, swimlane, mindmap) or "template" — whether a run used it is counted. */
+  uses?: string;
   /** The case needs the evaluation's little library of icons; "ja": its two libraries tagged in Japanese and English. */
   library?: boolean | 'ja';
+  /** The case's working folder holds the evaluation's three templates (see eval/lib/templates.ts). */
+  templates?: boolean;
   edit?: EditRule;
 }
 
@@ -91,6 +97,8 @@ export interface Metrics {
   soft?: Found;
   /** With an area to colour in asked for (see Expect.mark): the boxes it marks. Left out otherwise. */
   mark?: Found;
+  /** With an order asked for (see Expect.order): the words found in their order from the top (and level, on a line). Left out otherwise. */
+  order?: Found;
   /** With pictures asked for by role (see Expect.icons): the boxes that carry the one that suits them. Left out otherwise. */
   icons?: Found;
   /** With a theme asked for (see Expect.theme): the elements in the theme's colours, and the boxes stressed its way. Left out otherwise. */
@@ -397,6 +405,24 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     mark = tally(expect.mark.filter((name) => !marked(name)), expect.mark.length);
   }
 
+  // An order from the top: each wording on an element below the one before; a line that says it runs level.
+  let ordered: Found | undefined;
+  if (expect.order) {
+    const off: string[] = [];
+    let last = -Infinity;
+    for (const wordings of expect.order) {
+      const el = els.find((e) => (isLinear(e) || e.type === 'text') && says(e, wordings));
+      if (!el) { off.push(`${wordings[0]} is not there`); continue; }
+      const [a, b] = isLinear(el) ? endPoints(el) : [[el.x, el.y + el.height / 2], [el.x, el.y + el.height / 2]];
+      const y = (a[1] + b[1]) / 2;
+      // A message to itself turns back: it is not level, and need not be.
+      if (isLinear(el) && el.points.length === 2 && Math.abs(a[1] - b[1]) > 3) off.push(`${wordings[0]} is not level`);
+      else if (y <= last) off.push(`${wordings[0]} is not below the one before`);
+      last = Math.max(last, y);
+    }
+    ordered = tally(off, expect.order.length);
+  }
+
   // A picture asked for by role: the box is that picture, or a picture of it lies in the box.
   let pictured: Found | undefined;
   if (expect.icons) {
@@ -453,11 +479,11 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const looseLines = lines.filter((l) => (!l.startBinding || !l.endBinding) && !rails.has(l.id)).length;
   const asked = complete && all(boxes) && all(links) && all(texts) && all(images)
     && (!edit || (all(edit.boxIdsKept) && edit.targetChanged !== false && (!edit.othersUnchanged || all(edit.othersUnchanged))));
-  const pass = asked && (!themed || all(themed)) && (!pictured || all(pictured)) && (!soft || all(soft)) && (!mark || all(mark)) && all(pinLinks) && (expect.tied !== true || looseLines === 0) && rails.size >= (expect.minRails ?? 0) && warnings.total === 0;
+  const pass = asked && (!themed || all(themed)) && (!pictured || all(pictured)) && (!soft || all(soft)) && (!mark || all(mark)) && (!ordered || all(ordered)) && all(pinLinks) && (expect.tied !== true || looseLines === 0) && rails.size >= (expect.minRails ?? 0) && warnings.total === 0;
   // By the rule there was at first (pins drawn as boxes were so many overlaps then).
   const passBefore = asked && warnings.overlap + warnings.label + warnings.lineAcross + warnings.pins === 0;
   return {
-    complete, boxes, links, texts, shapes, groups, images, pinLinks, ...(soft ? { soft } : {}), ...(mark ? { mark } : {}), ...(pictured ? { icons: pictured } : {}), ...(themed ? { theme: themed } : {}), warnings, hints,
+    complete, boxes, links, texts, shapes, groups, images, pinLinks, ...(ordered ? { order: ordered } : {}), ...(soft ? { soft } : {}), ...(mark ? { mark } : {}), ...(pictured ? { icons: pictured } : {}), ...(themed ? { theme: themed } : {}), warnings, hints,
     crossings: crossingPairs(lines).length, rails: rails.size, looseLines,
     elements: { total: els.length, byType },
     size: bounds ? { width: Math.round(bounds.width), height: Math.round(bounds.height) } : null,

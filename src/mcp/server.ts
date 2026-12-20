@@ -10,10 +10,11 @@ import { SHAPE_HELP } from '../core/shapes.ts';
 import { createTools } from './tools.ts';
 import type { ToolResult } from './tools.ts';
 import { renderFile } from './render.ts';
-import { settingsGuide } from './guide.ts';
+import { settingsGuide, templatesGuide } from './guide.ts';
 
 const INSTRUCTIONS = `konai-draw makes hand-drawn diagrams (.konai files) for documents: rough architecture sketches,
-wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a flowchart text), then look with
+wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a flowchart text;
+sequence, er, swimlane, mindmap for those diagrams), then look with
 render and fix what looks wrong.
 
 Files: a path to a .konai file inside the working folder (made if missing).
@@ -46,9 +47,17 @@ A flowchart you have as Mermaid text goes in as it is, as the same diagram:
   Later operations name them by these keys.
 - Give the text again after editing it and only the differences are changed: known ids keep their elements, new ids
   are added. Nothing is deleted — use delete with keys for what you took out of the text.
-- Only flowchart / graph is read; any other kind of diagram, or a line that cannot be read, is refused with its line
+- flowchart / graph is read (a sequenceDiagram, erDiagram or mindmap text is drawn by its kind); any other diagram, or a line that cannot be read, is refused with its line
   number and nothing is made. What has no counterpart here (click, linkStyle, styles other than fill and stroke, a few
   shapes, a link from a box to itself) is left out and listed in warnings as "mermaid: line N: …". layout says the direction over the text's.
+
+A sequence diagram, an ER diagram, swimlanes and a mind map are one operation each — not boxes and lines made one by one.
+Given again, only what differs changes; describe lists the kinds a drawing holds.
+{op:"sequence", actors?:[{key, label?, shape?, after?}], messages:[{from, to, label?, kind?:"reply"|"async", key?, before?, after?}]}
+- messages run from the top (keys m1, m2… unless given); with before / after (a message's or an actor's key) it adds to what is drawn.
+{op:"er", tables:[{key, name?, columns:[{name, type?, pk?, fk?:"table.column"}]}], relations?:[{from:"table.column", to:"table.column", kind?:"1-n", label?}]}
+{op:"swimlane", lanes:[{key, label}], steps:[{key, lane, label, shape?}], edges:[{from, to, label?}], direction?:"LR"|"TB"}
+{op:"mindmap", root:{label, children:[{label, key?, children?}]}, sides?:"both"|"right"}
 
 Operations:
 - create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, key?, ...}}
@@ -90,9 +99,7 @@ Operations:
   several ports with one name, the free one nearest the other end is taken).
   from or to may be a line or arrow (a rail, see ports): the end drops onto it at its nearest point (toAt: 0..1 puts it at
   that share of the way along the line) and follows the line and the part. fromAnchor / toAnchor:[0..1, 0..1] puts an end
-  on that point of a shape (a share of its width and height; inside it too). A sequence diagram: each lifeline is a line made with create
-  and tied to its box ({op:"reconnect", id:"life-web", from:"web", fromSide:"bottom"}); each message is a connect from one
-  lifeline to another with the same fromAt and toAt (0..1 down the lifelines). Arrowheads: "arrow" (open), "triangle" (filled) or null;
+  on that point of a shape (a share of its width and height; inside it too). Arrowheads: "arrow" (open), "triangle" (filled) or null;
   arrowheadSize: "small"|"medium"|"large" (both ends; line/arrow create and update take them too). Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
   side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
 - reconnect: {op:"reconnect", id, from?, to?, fromPort?, toPort?, fromSide?, fromAt?, toSide?, toAt?, fromAnchor?, toAnchor?}
@@ -186,7 +193,7 @@ export async function startServer(): Promise<void> {
   // own words); the tools read them again at every call.
   const atStart = await tools.settings();
   for (const p of atStart.problems) process.stderr.write(`konai-draw MCP server: ${p}\n`);
-  const server = new McpServer({ name: 'konai-draw', version: '1' }, { instructions: `${INSTRUCTIONS}\n${settingsGuide(atStart.settings)}` });
+  const server = new McpServer({ name: 'konai-draw', version: '1' }, { instructions: `${INSTRUCTIONS}\n${settingsGuide(atStart.settings)}${templatesGuide(await tools.templates())}` });
   const file = z.string().describe('Path of the .konai file, inside the working folder');
 
   server.registerTool('describe', {
@@ -196,7 +203,7 @@ export async function startServer(): Promise<void> {
 
   server.registerTool('apply_ops', {
     description: 'Apply a list of drawing operations to a .konai file, all or nothing (see the server instructions for the operations). Returns the new revision, ids, refs, warnings (to mend) and hints (may be better mended). '
-      + 'Looks by name: theme on a diagram (the instructions list the themes) — for a coloured-pencil look (色鉛筆) theme:"pencil", or fillStyle:"pencil" on each box (pencil, not hachure: hachure is plain hatching).',
+      + 'One operation each, not boxes and lines one by one: {op:"sequence", actors:[{key, label}], messages:[{from, to, label, kind?:"reply"}]}; {op:"er", tables:[{key, name, columns:[{name, pk?, fk?:"table.column"}]}]}; {op:"swimlane", lanes:[{key, label}], steps:[{key, lane, label}], edges:[{from, to}]}; {op:"mindmap", root:{label, children:[{label, children?}]}}. Looks by name: theme on a diagram (the instructions list the themes) — for a coloured-pencil look (色鉛筆) theme:"pencil", or fillStyle:"pencil" on each box (pencil, not hachure: hachure is plain hatching).',
     inputSchema: z.object({
       file,
       ops: z.array(z.record(z.string(), z.unknown())).describe('Operations, e.g. {"op":"create","element":{"type":"rectangle","key":"api","x":0,"y":0,"labels":{"center":"API"}}}'),
@@ -242,6 +249,16 @@ export async function startServer(): Promise<void> {
       library: z.string().optional().describe('Only this library (its id or name); all libraries when left out'),
     }),
   }, async ({ query, tag, library }) => reply(await tools.listIcons(query, tag, library)));
+
+  server.registerTool('list_templates', {
+    description: 'The templates of this setup: drawings kept to start from (the working folder\'s konai-draw.templates/, the user\'s, and a few that come with konai-draw), found by name, description or tag. '
+      + 'Each comes with its slots — the places meant to be written over: key, hint, present text. Place one with apply_ops: {op:"template", id, fill:{slotKey:"new text"}}. No pictures are returned: render after placing.',
+    inputSchema: z.object({
+      query: z.string().describe('Words to look for; empty for all (with the tags there are)'),
+      tag: z.string().optional().describe('Only templates with exactly this tag'),
+      kind: z.string().optional().describe('Only templates made with this diagram kind: sequence, er, swimlane, mindmap'),
+    }),
+  }, async ({ query, tag, kind }) => reply(await tools.listTemplates(query, tag, kind)));
 
   await server.connect(new StdioServerTransport());
 }

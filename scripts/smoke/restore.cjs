@@ -176,7 +176,7 @@ module.exports = async (ctx) => {
     const moreOpen = () => js(`!document.getElementById('more-menu').hidden`);
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
-    check('the … button opens its menu with eight items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,mermaid,paper,settings,effects');
+    check('the … button opens its menu with eleven items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,mermaid,paper,settings,kinds,templates,saveTemplate,effects');
     check('the later item is grey with a tooltip, 塗りつぶし is not', await js(`(() => { const b = document.querySelector('#more-menu [data-item=toShapes]'), f = document.querySelector('#more-menu [data-item=fill]'); return b.getAttribute('aria-disabled') === 'true' && b.dataset.tip === '次のフェーズで追加します' && f.getAttribute('aria-disabled') !== 'true'; })()`));
     const snapshot = JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]);
     await clickAt(...(await centreOf('#more-menu [data-item=toShapes]')));
@@ -3888,8 +3888,8 @@ module.exports = async (ctx) => {
     check('mermaid: … > Mermaid を取り込む… opens the window, empty, its button off', await shown() && await js(`document.getElementById('mermaid-import-text').value === '' && document.getElementById('mermaid-import-run').disabled && document.activeElement === document.getElementById('mermaid-import-text')`));
     if (process.env.KONAI_MERMAID_SHOT) { await type(FLOW); await sleep(150); require('node:fs').writeFileSync(process.env.KONAI_MERMAID_SHOT, (await wc.capturePage()).toPNG()); await type(''); }
     // What cannot be read is said in the window, with its line; nothing is made and the window stays.
-    await type('sequenceDiagram\n  A->>B: hi'); await click('#mermaid-import-run'); await sleep(200);
-    check('mermaid: another kind of diagram is refused in the window, nothing made', await shown() && (await said()).includes('only flowchart / graph is read') && (await els()).length === 0, await said());
+    await type('gantt\n  title x'); await click('#mermaid-import-run'); await sleep(200);
+    check('mermaid: another kind of diagram is refused in the window, nothing made', await shown() && (await said()).includes('are read (this is a gantt)') && (await els()).length === 0, await said());
     await type('flowchart LR\n  a --> b\n  a ->> c'); await click('#mermaid-import-run'); await sleep(200);
     check('mermaid: a line that cannot be read is said with its number', await shown() && (await said()).includes('line 3') && (await els()).length === 0, await said());
     // Keys in the window stay in it: letters are text, not tools; a paste goes into the box.
@@ -5483,6 +5483,268 @@ module.exports = async (ctx) => {
     check('the paper operation sets the paper; an unknown colour is refused with the ones there are', op.ok && op.paper === '#fbf6e9' && await S('s.background') === '#fbf6e9' && (await apply([{ op: 'paper', color: 'sand' }])).error?.includes('white, cream, gray, blue'));
     await js(`(() => { const s = window.__konaiDebug.state; s.background = '#ffffff'; s.theme = null; })()`);
     wc.send('menu', 'new'); await sleep(400);
+  }
+
+  // ---- diagram kinds: a sequence diagram and an ER diagram in one operation ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_KINDS_SHOTS;
+    const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
+    const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+    const apply = (ops) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(ops)}); window.dispatchEvent(new Event('resize')); return JSON.parse(JSON.stringify(r)); })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    await js(`(() => { const s = window.__konaiDebug.state; Object.assign(s.currentStyle, { strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: true, opacity: 100 }); for (const k of ['cornerRadius', 'fillDensity', 'fillAngle']) delete s.currentStyle[k]; s.currentFont = 'konai-font'; s.theme = null; s.background = '#ffffff'; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    const tips = (e) => [[e.x + e.points[0][0], e.y + e.points[0][1]], [e.x + e.points.at(-1)[0], e.y + e.points.at(-1)[1]]];
+
+    const SEQ = { op: 'sequence', x: 150, y: 120,
+      actors: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }],
+      messages: [{ from: 'user', to: 'web', label: 'ログイン画面を開く' }, { from: 'web', to: 'api', label: '認証を依頼' }, { from: 'api', to: 'db', label: '利用者を検索' },
+        { from: 'db', to: 'api', label: '利用者の情報', kind: 'reply' }, { from: 'api', to: 'api', label: 'トークンを作る' }, { from: 'api', to: 'web', label: 'トークン', kind: 'reply', key: 'token' }, { from: 'web', to: 'user', label: 'ホーム画面', kind: 'reply' }] };
+    const made = await apply([SEQ]);
+    const level = async (k) => { const [a, b] = tips(await by(k)); return Math.abs(a[1] - b[1]) < 1 ? a[1] : null; };
+    const ys = [await level('m1'), await level('m2'), await level('m3'), await level('m4'), await level('token'), await level('m6')];
+    check('sequence: one operation draws the actors in a row, a dashed lifeline under each and the messages level, in order from the top, with no warning', made.ok && made.warnings.length === 0 && ys.every((y, i) => y !== null && (i === 0 || y > ys[i - 1]))
+      && (await by('user.life')).strokeStyle === 'dashed' && (await by('user.life')).startBinding.elementId === (await by('user')).id && (await by('m4')).strokeStyle === 'dashed' && (await by('m5')).points.length === 4, JSON.stringify([made.warnings, ys]));
+    check('sequence: the drawing remembers the kind, and its file keeps it', JSON.stringify((await S('s.kinds')).map((k) => [k.key, k.kind])) === '[["sequence","sequence"]]' && (await sceneFile()).appState.kinds[0].spec.messages.length === 7);
+    await shot('1-sequence.png');
+    const ids = Object.fromEntries(await Promise.all(['user', 'db', 'token', 'm3', 'web.life'].map(async (k) => [k, (await by(k)).id])));
+    const count = (await els()).length;
+    const more = await apply([{ ...SEQ, actors: [...SEQ.actors.slice(0, 3), { key: 'cache', label: 'キャッシュ' }, SEQ.actors[3]],
+      messages: [...SEQ.messages.slice(0, 2), { from: 'api', to: 'cache', label: 'セッションを確認', key: 'peek' }, { from: 'cache', to: 'api', label: 'なし', kind: 'reply', key: 'miss' }, ...SEQ.messages.slice(2)] }]);
+    const same = (await Promise.all(Object.entries(ids).map(async ([k, id]) => (await by(k)).id === id))).every(Boolean);
+    check('sequence given again with an actor and two messages more: what was there is the same elements, the new ones stand in their places', more.ok && more.warnings.length === 0 && same && (await els()).length === count + 4
+      && (await by('cache')).x > (await by('api')).x && (await by('db')).x > (await by('cache')).x && (await level('m2')) < (await level('peek')) && (await level('miss')) < (await level('m3')), JSON.stringify(more.warnings));
+    await shot('1-sequence-given-again.png');
+    await key('z', ['control']); await sleep(300);
+    check('sequence given again is one undo step', (await els()).length === count && !(await by('cache')));
+    // By hand afterwards: an actor moved takes its lifeline and its messages' ends with it.
+    const before = tips(await by('m3'));
+    // An actor and its lifeline are one group (a click on either chooses both): moved, the lifeline stays upright.
+    const group = (await by('db')).groupIds?.[0];
+    await apply([{ op: 'move', ids: [group], dx: 60, dy: 0 }]);
+    const after = tips(await by('m3')), life = tips(await by('db.life'));
+    check('what a kind made is ordinary: an actor is one group with its lifeline; moved, the lifeline stays upright and the message ends go with it', !!group && (await by('db.life')).groupIds?.[0] === group
+      && Math.abs(after[1][0] - before[1][0] - 60) < 2 && Math.abs(after[0][0] - before[0][0]) < 2 && Math.abs(life[0][0] - life[1][0]) < 1, JSON.stringify([before, after, life]));
+
+    wc.send('menu', 'new'); await sleep(500);
+    const ER = { op: 'er', layout: 'LR', x: 120, y: 150, tables: [
+      { key: 'customer', name: '顧客', columns: [{ name: '顧客ID', pk: true }, { name: '名前' }, { name: 'メール' }] },
+      { key: 'order', name: '注文', columns: [{ name: '注文ID', pk: true }, { name: '顧客ID', fk: 'customer.顧客ID' }, { name: '注文日', type: 'date' }] },
+      { key: 'item', name: '注文明細', columns: [{ name: '明細ID', pk: true }, { name: '注文ID', fk: 'order.注文ID' }, { name: '商品ID', fk: 'product.商品ID' }, { name: '数量', type: 'int' }] },
+      { key: 'product', name: '商品', columns: [{ name: '商品ID', pk: true }, { name: '商品名' }, { name: '価格', type: 'int' }] }] };
+    const er = await apply([ER]);
+    const rowY = (t, r) => t.y + t.rowHeights.slice(0, r).reduce((a, b) => a + b, 0) + t.rowHeights[r] / 2;
+    const rel = await by('order>customer'), order = await by('order'), customer = await by('customer');
+    const [from, to] = tips(rel);
+    check('er: one operation draws the tables with their columns, laid out, each relation a line tied at its columns\' rows, with no warning', er.ok && er.warnings.length === 0 && order.type === 'table' && order.cells.length === 4 && order.cells[2][0].italic === true && order.cells[1][0].bold === true
+      && Math.abs(from[1] - rowY(order, 2)) < 2 && Math.abs(to[1] - rowY(customer, 1)) < 2 && (await els()).filter((e) => e.type === 'line').length === 3 && (await S('s.kinds'))[0].kind === 'er', JSON.stringify([er.warnings, from, rowY(order, 2)]));
+    await shot('1-er.png');
+    const orderId = order.id;
+    const again = await apply([{ ...ER, tables: ER.tables.map((t) => (t.key === 'order' ? { ...t, columns: [t.columns[0], { name: '状態' }, ...t.columns.slice(1)] } : t)) }]);
+    const order2 = await by('order');
+    check('er given again with a column more: the same table has a row more, and the relation is at its column\'s row again', again.ok && again.warnings.length === 0 && order2.id === orderId && order2.cells.length === 5 && Math.abs(tips(await by('order>customer'))[0][1] - rowY(order2, 3)) < 2);
+    await shot('1-er-given-again.png');
+    wc.send('menu', 'new'); await sleep(400);
+  }
+
+  // ---- diagram kinds: swimlanes and a mind map; the 型から作る window ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_KINDS_SHOTS;
+    const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
+    const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+    const apply = (ops) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(ops)}); window.dispatchEvent(new Event('resize')); return JSON.parse(JSON.stringify(r)); })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    const reset = () => js(`(() => { const s = window.__konaiDebug.state; Object.assign(s.currentStyle, { strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: true, opacity: 100 }); for (const k of ['cornerRadius', 'fillDensity', 'fillAngle']) delete s.currentStyle[k]; s.currentFont = 'konai-font'; s.theme = null; s.background = '#ffffff'; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    await reset();
+    const inside = (a, b) => a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width && a.y + a.height <= b.y + b.height;
+
+    const LANES = { op: 'swimlane', x: 110, y: 100,
+      lanes: [{ key: 'sales', label: '営業' }, { key: 'boss', label: '上長' }, { key: 'acct', label: '経理' }],
+      steps: [{ key: 'quote', lane: 'sales', label: '見積を作る' }, { key: 'ok', lane: 'boss', label: '承認する？', shape: 'diamond' }, { key: 'bill', lane: 'acct', label: '請求書を出す' },
+        { key: 'send', lane: 'sales', label: '顧客に送る' }, { key: 'paid', lane: 'acct', label: '入金を確認する' }, { key: 'fix', lane: 'sales', label: '見積を直す' }],
+      edges: [{ from: 'quote', to: 'ok' }, { from: 'ok', to: 'bill', label: 'はい' }, { from: 'bill', to: 'send' }, { from: 'send', to: 'paid' }, { from: 'ok', to: 'fix', label: 'いいえ' }, { from: 'fix', to: 'ok' }] };
+    const lanes = await apply([LANES]);
+    const [sales, boss, acct] = [await by('sales'), await by('boss'), await by('acct')];
+    check('swimlane: one operation draws the lanes as bands and each step in its lane along the flow, with no warning', lanes.ok && lanes.warnings.length === 0 && Math.abs(boss.y - (sales.y + sales.height)) < 1 && Math.abs(acct.y - (boss.y + boss.height)) < 1 && sales.width === acct.width
+      && inside(await by('quote'), sales) && inside(await by('ok'), boss) && inside(await by('paid'), acct) && inside(await by('fix'), sales) && (await by('ok')).type === 'diamond' && (await by('quote')).x < (await by('ok')).x
+      && (await S('s.kinds'))[0].kind === 'swimlane', JSON.stringify(lanes.warnings));
+    await shot('2-swimlane.png');
+
+    wc.send('menu', 'new'); await sleep(500);
+    const MAP = { op: 'mindmap', x: 120, y: 110, theme: 'pop', root: { label: '社内勉強会', children: [
+      { label: 'テーマ', children: [{ label: 'AI の使い方' }, { label: 'セキュリティ' }, { label: '図の描き方' }] },
+      { label: '進め方', children: [{ label: '月 1 回' }, { label: '30 分' }] },
+      { label: '準備', children: [{ label: '会議室' }, { label: '告知' }] },
+      { label: '振り返り', children: [{ label: 'アンケート' }] }] } };
+    const map = await apply([MAP]);
+    const root = await by('mindmap'), rootX = root.x + root.width / 2;
+    const branches = await Promise.all(['mindmap.1', 'mindmap.2', 'mindmap.3', 'mindmap.4'].map(by));
+    check('mindmap: one operation spreads the branches to both sides of the root, each in a colour of the theme, with no warning', map.ok && map.warnings.length === 0 && branches.some((b) => b.x > rootX) && branches.some((b) => b.x + b.width < rootX)
+      && new Set(branches.map((b) => b.backgroundColor)).size === 4 && (await by('mindmap>mindmap.1')).route === 'curve' && (await by('mindmap.1.1')).strokeColor === 'transparent', JSON.stringify([map.warnings, branches.map((b) => b.backgroundColor)]));
+    await shot('2-mindmap.png');
+    await reset();
+
+    // The window: a kind written line by line.
+    wc.send('menu', 'new'); await sleep(500);
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="kinds"]'); await sleep(400);
+    const tabs = () => js(`[...document.querySelectorAll('#kind-tabs button')].map((b) => b.textContent + (b.getAttribute('aria-selected') === 'true' ? '*' : '')).join()`);
+    const setText = (t) => js(`(() => { const e = document.getElementById('kind-text'); e.value = ${JSON.stringify(t)}; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const said = () => js(`(() => { const m = document.getElementById('kind-message'); return m.hidden ? '' : m.textContent; })()`);
+    check('型から作る… opens the window with the four kinds, the first chosen, a sample shown as a hint', await js(`!document.getElementById('kind-window').hidden`) && await tabs() === 'シーケンス図*,ER 図,スイムレーン,マインドマップ'
+      && (await js(`document.getElementById('kind-text').placeholder`)).includes('->') && await js(`document.getElementById('kind-text').value`) === '');
+    await setText('利用者 -> Web: ログイン画面を開く\nWeb -> API: 認証を依頼\nこれは読めない行');
+    await shot('2-kind-window.png');
+    await click('#kind-run'); await sleep(300);
+    check('a line that cannot be read is said with its number, and nothing is made', (await said()).includes('3 行目') && (await els()).length === 0 && await js(`!document.getElementById('kind-window').hidden`));
+    await setText('利用者 -> Web: ログイン画面を開く\nWeb -> API: 認証を依頼\nAPI --> Web: 結果\nWeb --> 利用者: ホーム画面');
+    await click('#kind-run'); await sleep(600);
+    const web = await by('Web');
+    check('作る makes the sequence diagram from the text and closes the window', await js(`document.getElementById('kind-window').hidden`) && !!web && (await by('m3')).strokeStyle === 'dashed' && (await els()).filter((e) => e.type === 'arrow').length === 4 && (await S('s.kinds'))[0].kind === 'sequence');
+    await shot('2-kind-window-made.png');
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="kinds"]'); await sleep(400);
+    check('opened again, the window shows what the drawing holds, marked, and offers 作り直す', await tabs() === 'シーケンス図 ●*,ER 図,スイムレーン,マインドマップ' && (await js(`document.getElementById('kind-text').value`)).split('\n')[2] === 'API --> Web: 結果' && await js(`document.getElementById('kind-run').textContent`) === '作り直す');
+    await setText('利用者 -> Web: ログイン画面を開く\nWeb -> API: 認証を依頼\nAPI -> DB: 利用者を検索\nDB --> API: 利用者の情報\nAPI --> Web: 結果\nWeb --> 利用者: ホーム画面');
+    const count = (await els()).length;
+    await click('#kind-run'); await sleep(600);
+    check('作り直す changes only what differs: the same boxes, an actor and two messages more, one undo step', (await by('Web')).id === web.id && !!(await by('DB')) && (await els()).filter((e) => e.type === 'arrow').length === 6 && (await els()).length > count);
+    await key('z', ['control']); await sleep(300);
+    check('and undo takes it back in one step', (await els()).length === count && !(await by('DB')));
+    // Another kind from the window: an empty box takes the sample.
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="kinds"]'); await sleep(400);
+    await click('#kind-tabs [data-kind="mindmap"]'); await sleep(250);
+    check('another kind is chosen by its tab', await tabs() === 'シーケンス図 ●,ER 図,スイムレーン,マインドマップ*' && (await js(`document.getElementById('kind-how').textContent`)).includes('字下げ'));
+    await click('#kind-run'); await sleep(600);
+    check('an empty box makes the sample of the kind, beside what is there', !!(await by('mindmap')) && (await by('mindmap')).x > (await by('Web')).x && (await S('s.kinds')).map((k) => k.kind).join() === 'sequence,mindmap');
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="kinds"]'); await sleep(400);
+    await key('Escape'); await sleep(250);
+    check('Escape closes the window', await js(`document.getElementById('kind-window').hidden && document.getElementById('kind-backdrop').hidden`));
+    await reset();
+    wc.send('menu', 'new'); await sleep(400);
+  }
+
+  // ---- templates: テンプレートから作る, テンプレートに保存, the settings' テンプレート ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_KINDS_SHOTS;
+    const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
+    const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+    const apply = (ops) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(ops)}); window.dispatchEvent(new Event('resize')); return JSON.parse(JSON.stringify(r)); })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    const more = async (item) => { await click('#more-button'); await sleep(250); await click(`#more-menu [data-item="${item}"]`); await sleep(500); };
+    const cards = () => js(`[...document.querySelectorAll('#template-list .tpl-card')].map((b) => b.dataset.template + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join()`);
+    const said = () => js(`(() => { const m = document.getElementById('template-message'); return m.hidden ? '' : m.textContent; })()`);
+    const setValue = (sel, v) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const userTemplates = path.join(profile, 'templates');
+    fs.rmSync(userTemplates, { recursive: true, force: true });
+
+    // The window: the templates that come with konai-draw, each with a picture; one picked shows its slots.
+    await more('templates');
+    check('テンプレートから作る… opens the window with the templates that come with konai-draw', await js(`!document.getElementById('template-window').hidden`)
+      && await cards() === 'three-tier,approval-flow,request-reply,before-after,idea-map' && await js(`document.getElementById('template-run').disabled`), await cards());
+    await sleep(900);
+    check('each template has its picture', await js(`[...document.querySelectorAll('#template-list .tpl-thumb')].every((i) => i.src.startsWith('data:image/png'))`));
+    await setValue('#template-query', '承認'); await sleep(200);
+    check('the search narrows the list by name, description and tag', await cards() === 'approval-flow', await cards());
+    await setValue('#template-query', ''); await sleep(200);
+    await click('#template-list [data-template="three-tier"]'); await sleep(300);
+    check('a template picked shows what it is and a box for each of its slots, the present words as a hint', await cards() === 'three-tier*,approval-flow,request-reply,before-after,idea-map'
+      && await js(`[...document.querySelectorAll('#template-detail input[data-slot]')].map((i) => i.dataset.slot + ':' + i.placeholder).join()`) === 'lb:ロードバランサー,app1:アプリ 1,app2:アプリ 2,db:データベース'
+      && await js(`document.getElementById('template-run').textContent`) === 'この図にする');
+    await setValue('#template-detail input[data-slot="lb"]', 'API ゲートウェイ');
+    await setValue('#template-detail input[data-slot="db"]', 'MySQL');
+    await shot('3-template-window.png');
+    await click('#template-run'); await sleep(700);
+    check('この図にする makes the empty drawing the template, the slots written over, as one undo step', await js(`document.getElementById('template-window').hidden`) && (await by('lb')).labels.center === 'API ゲートウェイ'
+      && (await by('db')).labels.center === 'MySQL' && (await by('app1')).labels.center === 'アプリ 1' && (await els()).filter((e) => e.type === 'arrow').length === 5);
+    await shot('3-template-placed.png');
+    await key('z', ['control']); await sleep(300);
+    check('undo takes the template away again', (await els()).length === 0);
+    await key('y', ['control']); await sleep(300);
+
+    // Placed again in a drawing that holds things: beside the view's middle, its keys under a prefix, selected.
+    await more('templates');
+    await click('#template-list [data-template="three-tier"]'); await sleep(300);
+    check('in a drawing that holds things the button says 置く', await js(`document.getElementById('template-run').textContent`) === '置く');
+    await click('#template-run'); await sleep(700);
+    check('placed again, the copy has its keys under a prefix and is selected', !!(await by('t2.lb')) && (await by('t2.lb')).labels.center === 'ロードバランサー' && (await by('lb')).labels.center === 'API ゲートウェイ'
+      && (await S('s.selectedIds.size')) === 10 && (await said()) === '');
+
+    // Kept as a template: a name, when to use it, tags, and which words are slots.
+    wc.send('menu', 'new'); await sleep(500);
+    await apply([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'in', label: '受付' }, { key: 'mid', label: '審査' }, { key: 'out', label: '通知' }], edges: [{ from: 'in', to: 'mid' }, { from: 'mid', to: 'out' }] },
+      { op: 'create', element: { type: 'rectangle', x: 0, y: 260, width: 200, height: 70, labels: { center: '補足' } } }]);
+    await more('saveTemplate');
+    check('この図をテンプレートに保存… opens the window with the drawing\'s words to tick as slots', await js(`document.getElementById('template-title').textContent`) === 'この図をテンプレートに保存'
+      && await js(`[...document.querySelectorAll('#template-slots .tpl-slot-row label span')].map((s) => s.textContent).join()`) === '受付,審査,通知,補足');
+    await click('#template-run'); await sleep(200);
+    check('a template needs a name', (await said()).includes('名前'));
+    await setValue('#template-name', '受付から通知まで');
+    await setValue('#template-description', '受付 → 審査 → 通知 の 3 つの手順。問い合わせの流れを説明するときに。');
+    await setValue('#template-tags', '業務フロー, 受付');
+    await js(`(() => { const rows = [...document.querySelectorAll('#template-slots .tpl-slot-row')]; for (const i of [0, 3]) { rows[i].querySelector('input[type=checkbox]').click(); } rows[3].querySelector('input[type=text]').value = '補足の文'; })()`);
+    await shot('3-template-save.png');
+    await click('#template-run'); await sleep(700);
+    const savedFile = path.join(userTemplates, '受付から通知まで.konai');
+    const saved = fs.existsSync(savedFile) ? JSON.parse(fs.readFileSync(savedFile, 'utf8')) : null;
+    check('保存 writes the drawing into the user\'s templates with its name, description, tags and slots (a slot\'s element is given a key)', !!saved && saved.template.name === '受付から通知まで'
+      && saved.template.tags.join() === '業務フロー,受付' && saved.template.slots.length === 2 && saved.template.slots[0].key === 'in' && saved.template.slots[1].hint === '補足の文'
+      && saved.elements.some((e) => e.key === saved.template.slots[1].key && e.labels && e.labels.center === '補足') && saved.elements.length === 6, JSON.stringify(saved && saved.template));
+    wc.send('menu', 'new'); await sleep(500);
+    await more('templates');
+    check('the user\'s template is listed before those that come with konai-draw', (await cards()).startsWith('受付から通知まで,three-tier'), await cards());
+    await click('#template-list [data-template="受付から通知まで"]'); await sleep(300);
+    await setValue('#template-detail input[data-slot="in"]', '窓口');
+    await click('#template-run'); await sleep(700);
+    check('the user\'s template placed with a slot written over', (await by('in')).labels.center === '窓口' && (await by('out')).labels.center === '通知');
+
+    // The settings' テンプレート: the list, the default of a new drawing, taking one away.
+    await more('settings');
+    await click('#settings-tabs [data-tab="templates"]'); await sleep(900);
+    const rows = () => js(`[...document.querySelectorAll('#settings-pane .tpl-row')].map((r) => r.dataset.templateRow + (r.querySelector('[data-template-delete]') ? '-' : '')).join()`);
+    check('設定 → テンプレート lists them with their pictures; only the user\'s can be taken away', await rows() === '受付から通知まで-,three-tier,approval-flow,request-reply,before-after,idea-map'
+      && await js(`[...document.querySelectorAll('#settings-pane .tpl-thumb')].every((i) => i.src.startsWith('data:image/png'))`), await rows());
+    await shot('3-template-settings.png');
+    await click('#settings-pane [data-template-default="受付から通知まで"]'); await sleep(500);
+    check('既定にする keeps the template as the start of a new drawing', JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === '受付から通知まで'
+      && await js(`document.querySelector('#settings-pane [data-template-default="受付から通知まで"]').textContent`) === '既定をやめる');
+    await click('#settings-close'); await sleep(300);
+    wc.send('menu', 'new'); await sleep(900);
+    check('a new drawing starts as a copy of the default template, with nothing to save or undo', (await els()).length === 6 && (await by('in')).labels.center === '受付' && (await S('s.dirty')) === false);
+    await more('settings');
+    await click('#settings-tabs [data-tab="templates"]'); await sleep(600);
+    await click('#settings-pane [data-template-default="受付から通知まで"]'); await sleep(400);
+    await click('#settings-pane [data-template-delete="受付から通知まで"]'); await sleep(600);
+    check('消す takes the user\'s template away', !fs.existsSync(savedFile) && await rows() === 'three-tier,approval-flow,request-reply,before-after,idea-map'
+      && JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === undefined, await rows());
+    await click('#settings-close'); await sleep(300);
+    wc.send('menu', 'new'); await sleep(500);
+
+    // Mermaid texts of the kinds, through the Mermaid を取り込む window: drawn by the kind, what is left out said.
+    const paste = async (text) => { await more('mermaid'); await js(`(() => { const e = document.getElementById('mermaid-import-text'); e.value = ${JSON.stringify(text)}; e.dispatchEvent(new Event('input', { bubbles: true })); })()`); await click('#mermaid-import-run'); await sleep(700); };
+    await paste('sequenceDiagram\n  actor U as 利用者\n  participant W as Web\n  U->>W: 開く\n  Note right of W: メモ\n  W-->>U: 画面');
+    check('a Mermaid sequenceDiagram pasted into the window is drawn as a sequence diagram (the kind kept with the drawing)', await js(`document.getElementById('mermaid-import').hidden`) && (await S('s.kinds'))[0].kind === 'sequence'
+      && (await by('U')).labels.center === '利用者' && (await els()).filter((e) => e.type === 'arrow').length === 2 && (await by('m2')).strokeStyle === 'dashed');
+    await shot('4-mermaid-sequence.png');
+    wc.send('menu', 'new'); await sleep(500);
+    await paste('erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  CUSTOMER {\n    int id PK\n    string name\n  }\n  ORDER {\n    int id PK\n    int customer_id FK\n  }');
+    check('a Mermaid erDiagram is drawn as tables and a relation', (await S('s.kinds'))[0].kind === 'er' && (await els()).filter((e) => e.type === 'table').length === 2 && (await els()).filter((e) => e.type === 'line' || e.type === 'arrow').length === 1);
+    await shot('4-mermaid-er.png');
+    wc.send('menu', 'new'); await sleep(500);
+    await paste('mindmap\n  root((新サービス))\n    市場\n      競合\n    機能\n      検索\n      通知\n    費用');
+    check('a Mermaid mindmap is drawn as a mind map', (await S('s.kinds'))[0].kind === 'mindmap' && (await by('mindmap')).labels.center === '新サービス' && (await els()).filter((e) => e.type !== 'line' && e.type !== 'arrow').length === 7);
+    await shot('4-mermaid-mindmap.png');
+    wc.send('menu', 'new'); await sleep(500);
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.

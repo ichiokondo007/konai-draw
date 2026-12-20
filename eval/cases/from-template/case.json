@@ -1,0 +1,70 @@
+{
+ "id": "from-template",
+ "order": 25,
+ "title": "テンプレートを名前で使い、差し替え場所を書き換える",
+ "kind": "テンプレート",
+ "features": [
+  "op template",
+  "fill"
+ ],
+ "uses": "template",
+ "templates": true,
+ "prompt": "「3 層の構成図」のテンプレートを使って、うちの注文サービスの構成図を作ってください。入口は「API ゲートウェイ」、アプリは「注文 API」と「在庫 API」、データベースは「MySQL」です。",
+ "expect": {
+  "boxes": [
+   {
+    "name": "user",
+    "text": [
+     "利用者",
+     "ユーザー"
+    ]
+   },
+   {
+    "name": "gw",
+    "text": [
+     "API ゲートウェイ"
+    ]
+   },
+   {
+    "name": "order",
+    "text": [
+     "注文 API"
+    ]
+   },
+   {
+    "name": "stock",
+    "text": [
+     "在庫 API"
+    ]
+   },
+   {
+    "name": "db",
+    "text": [
+     "MySQL"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "user",
+    "gw"
+   ],
+   [
+    "gw",
+    "order"
+   ],
+   [
+    "gw",
+    "stock"
+   ],
+   [
+    "order",
+    "db"
+   ],
+   [
+    "stock",
+    "db"
+   ]
+  ]
+ }
+}

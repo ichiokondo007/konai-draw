@@ -1,0 +1,667 @@
+{
+ "meta": {
+  "name": "2026-12-20-trim-2-bus",
+  "date": "2026-12-20T08:50:28.356Z",
+  "kind": "llm",
+  "model": "sonnet",
+  "cli": "2.1.332 (Claude Code)",
+  "commit": "b32c01d",
+  "server": "e88ea0f9d7b7",
+  "runs": 1,
+  "budgetUsd": 0.6,
+  "timeoutSeconds": 300
+ },
+ "summary": {
+  "cases": 1,
+  "passed": 0,
+  "warnings": 0,
+  "crossings": 0,
+  "applyOps": 9,
+  "refused": 7,
+  "costUsd": 0.7962,
+  "seconds": 266.8,
+  "sessions": 3,
+  "unfinished": 0,
+  "passedBefore": 0,
+  "hints": 0,
+  "looseLines": 0
+ },
+ "cases": [
+  {
+   "id": "wiring-bus",
+   "title": "共通の線（バス線）のある配線図",
+   "kind": "配線図",
+   "runs": [
+    {
+     "n": 1,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 9,
+       "total": 9,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 19,
+       "byType": {
+        "text": 2,
+        "rectangle": 6,
+        "line": 11
+       }
+      },
+      "size": {
+       "width": 1045,
+       "height": 630
+      },
+      "keyShare": 0.42,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 12,
+      "refused": 3,
+      "ops": 74,
+      "opKinds": {
+       "create": 17,
+       "delete": 4,
+       "update": 8,
+       "connect": 45
+      },
+      "warningsSeen": 17,
+      "render": 5,
+      "renderIds": 0,
+      "describe": 4,
+      "undo": 0,
+      "listIcons": 0,
+      "listTemplates": 0,
+      "otherTools": 0,
+      "turns": 22,
+      "seconds": 117.5,
+      "costUsd": 0.3410904,
+      "tokens": {
+       "input": 30,
+       "output": 15603,
+       "cacheRead": 259204,
+       "cacheWrite": 39701
+      }
+     },
+     "rendered": true
+    },
+    {
+     "n": 2,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 9,
+       "total": 9,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 4,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 4
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 17,
+       "byType": {
+        "rectangle": 6,
+        "line": 8,
+        "arrow": 3
+       }
+      },
+      "size": {
+       "width": 960,
+       "height": 580
+      },
+      "keyShare": 0.35,
+      "edit": null,
+      "pass": false,
+      "passBefore": false
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 9,
+      "refused": 2,
+      "ops": 52,
+      "opKinds": {
+       "create": 20,
+       "delete": 5,
+       "connect": 23,
+       "update": 4
+      },
+      "warningsSeen": 31,
+      "render": 3,
+      "renderIds": 0,
+      "describe": 2,
+      "undo": 0,
+      "listIcons": 0,
+      "listTemplates": 0,
+      "otherTools": 0,
+      "turns": 15,
+      "seconds": 77.5,
+      "costUsd": 0.2290716,
+      "tokens": {
+       "input": 22,
+       "output": 10961,
+       "cacheRead": 131171,
+       "cacheWrite": 26536
+      }
+     },
+     "rendered": true
+    },
+    {
+     "n": 3,
+     "metrics": {
+      "complete": true,
+      "boxes": {
+       "found": 4,
+       "total": 4,
+       "missing": []
+      },
+      "links": {
+       "found": 3,
+       "total": 3,
+       "missing": []
+      },
+      "texts": {
+       "found": 7,
+       "total": 7,
+       "missing": []
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 9,
+       "total": 9,
+       "missing": []
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 19,
+       "byType": {
+        "text": 2,
+        "rectangle": 6,
+        "line": 8,
+        "arrow": 3
+       }
+      },
+      "size": {
+       "width": 806,
+       "height": 604
+      },
+      "keyShare": 0.42,
+      "edit": null,
+      "pass": true,
+      "passBefore": true
+     },
+     "steps": {
+      "finished": true,
+      "stop": "success",
+      "model": "claude-sonnet-5-5",
+      "cli": "2.1.332",
+      "applyOps": 8,
+      "refused": 2,
+      "ops": 52,
+      "opKinds": {
+       "create": 14,
+       "delete": 3,
+       "update": 2,
+       "connect": 33
+      },
+      "warningsSeen": 2,
+      "render": 3,
+      "renderIds": 0,
+      "describe": 3,
+      "undo": 0,
+      "listIcons": 0,
+      "listTemplates": 0,
+      "otherTools": 0,
+      "turns": 15,
+      "seconds": 71.8,
+      "costUsd": 0.22602190000000005,
+      "tokens": {
+       "input": 24,
+       "output": 9896,
+       "cacheRead": 159579,
+       "cacheWrite": 27704
+      }
+     },
+     "rendered": true
+    },
+    {
+     "n": 4,
+     "metrics": {
+      "complete": false,
+      "boxes": {
+       "found": 0,
+       "total": 4,
+       "missing": [
+        "temp",
+        "humid",
+        "light",
+        "mcu"
+       ]
+      },
+      "links": {
+       "found": 0,
+       "total": 3,
+       "missing": [
+        "mcu>temp",
+        "mcu>humid",
+        "mcu>light"
+       ]
+      },
+      "texts": {
+       "found": 0,
+       "total": 7,
+       "missing": [
+        "A0",
+        "A1",
+        "A2",
+        "VCC",
+        "GND",
+        "OUT",
+        "3V3"
+       ]
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 9,
+       "missing": [
+        "temp.OUT>mcu.A0",
+        "humid.OUT>mcu.A1",
+        "light.OUT>mcu.A2",
+        "mcu.3V3>temp.VCC",
+        "mcu.3V3>humid.VCC",
+        "mcu.3V3>light.VCC",
+        "mcu.GND>temp.GND",
+        "mcu.GND>humid.GND",
+        "mcu.GND>light.GND"
+       ]
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 0,
+       "byType": {}
+      },
+      "size": null,
+      "keyShare": 0,
+      "edit": null,
+      "pass": false,
+      "passBefore": false
+     },
+     "steps": null,
+     "rendered": false
+    },
+    {
+     "n": 5,
+     "metrics": {
+      "complete": false,
+      "boxes": {
+       "found": 0,
+       "total": 4,
+       "missing": [
+        "temp",
+        "humid",
+        "light",
+        "mcu"
+       ]
+      },
+      "links": {
+       "found": 0,
+       "total": 3,
+       "missing": [
+        "mcu>temp",
+        "mcu>humid",
+        "mcu>light"
+       ]
+      },
+      "texts": {
+       "found": 0,
+       "total": 7,
+       "missing": [
+        "A0",
+        "A1",
+        "A2",
+        "VCC",
+        "GND",
+        "OUT",
+        "3V3"
+       ]
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 9,
+       "missing": [
+        "temp.OUT>mcu.A0",
+        "humid.OUT>mcu.A1",
+        "light.OUT>mcu.A2",
+        "mcu.3V3>temp.VCC",
+        "mcu.3V3>humid.VCC",
+        "mcu.3V3>light.VCC",
+        "mcu.GND>temp.GND",
+        "mcu.GND>humid.GND",
+        "mcu.GND>light.GND"
+       ]
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 0,
+       "byType": {}
+      },
+      "size": null,
+      "keyShare": 0,
+      "edit": null,
+      "pass": false,
+      "passBefore": false
+     },
+     "steps": null,
+     "rendered": false
+    },
+    {
+     "n": 6,
+     "metrics": {
+      "complete": false,
+      "boxes": {
+       "found": 0,
+       "total": 4,
+       "missing": [
+        "temp",
+        "humid",
+        "light",
+        "mcu"
+       ]
+      },
+      "links": {
+       "found": 0,
+       "total": 3,
+       "missing": [
+        "mcu>temp",
+        "mcu>humid",
+        "mcu>light"
+       ]
+      },
+      "texts": {
+       "found": 0,
+       "total": 7,
+       "missing": [
+        "A0",
+        "A1",
+        "A2",
+        "VCC",
+        "GND",
+        "OUT",
+        "3V3"
+       ]
+      },
+      "shapes": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "groups": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "images": {
+       "found": 0,
+       "total": 0,
+       "missing": []
+      },
+      "pinLinks": {
+       "found": 0,
+       "total": 9,
+       "missing": [
+        "temp.OUT>mcu.A0",
+        "humid.OUT>mcu.A1",
+        "light.OUT>mcu.A2",
+        "mcu.3V3>temp.VCC",
+        "mcu.3V3>humid.VCC",
+        "mcu.3V3>light.VCC",
+        "mcu.GND>temp.GND",
+        "mcu.GND>humid.GND",
+        "mcu.GND>light.GND"
+       ]
+      },
+      "warnings": {
+       "overlap": 0,
+       "label": 0,
+       "lineAcross": 0,
+       "looseEnd": 0,
+       "pins": 0,
+       "text": 0,
+       "total": 0
+      },
+      "hints": {
+       "cross": 0,
+       "contrast": 0,
+       "shape": 0,
+       "crowded": 0,
+       "looseOnLine": 0,
+       "total": 0
+      },
+      "crossings": 0,
+      "rails": 0,
+      "looseLines": 0,
+      "elements": {
+       "total": 0,
+       "byType": {}
+      },
+      "size": null,
+      "keyShare": 0,
+      "edit": null,
+      "pass": false,
+      "passBefore": false
+     },
+     "steps": null,
+     "rendered": false
+    }
+   ],
+   "pass": false
+  }
+ ]
+}

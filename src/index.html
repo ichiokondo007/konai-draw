@@ -229,8 +229,32 @@
   <textarea id="mermaid-import-text" spellcheck="false" aria-label="flowchart の文" placeholder="flowchart LR&#10;  web[Web] --> api[API]&#10;  api --> db[(DB)]"></textarea>
   <p id="mermaid-import-message" role="status" hidden></p>
   <footer class="td-foot">
-    <span class="td-keys">flowchart / graph の文を貼り付け ／ 直した文をもう一度取り込むと、違うところだけ直ります ／ Esc 閉じる ／ Ctrl+Enter 取り込む</span>
+    <span class="td-keys">flowchart / graph（sequenceDiagram・erDiagram・mindmap も）の文を貼り付け ／ 直した文をもう一度取り込むと、違うところだけ直ります ／ Esc 閉じる ／ Ctrl+Enter 取り込む</span>
     <button type="button" id="mermaid-import-run" class="primary">取り込む</button>
+  </footer>
+</section>
+<!-- 型から作る (src/editor/kindWindow.ts): a diagram kind written line by line. -->
+<div id="kind-backdrop" hidden></div>
+<section id="kind-window" class="island" role="dialog" aria-modal="true" aria-labelledby="kind-title" hidden>
+  <header class="td-head"><h2 id="kind-title">型から作る</h2><button id="kind-close" type="button" aria-label="閉じる">×</button></header>
+  <div id="kind-tabs" role="tablist" aria-label="図の型"></div>
+  <textarea id="kind-text" spellcheck="false" aria-label="型の中身"></textarea>
+  <p id="kind-how"></p>
+  <p id="kind-message" role="status" hidden></p>
+  <footer class="td-foot">
+    <span class="td-keys">直した文をもう一度「作る」と、違うところだけ直ります ／ Esc 閉じる ／ Ctrl+Enter 作る</span>
+    <button type="button" id="kind-run" class="primary">作る</button>
+  </footer>
+</section>
+<!-- テンプレート (src/editor/templateWindow.ts): a template picked and placed, or the drawing kept as one. -->
+<div id="template-backdrop" hidden></div>
+<section id="template-window" class="island" role="dialog" aria-modal="true" aria-labelledby="template-title" hidden>
+  <header class="td-head"><h2 id="template-title">テンプレートから作る</h2><button id="template-close" type="button" aria-label="閉じる">×</button></header>
+  <div id="template-body"></div>
+  <p id="template-message" role="status" hidden></p>
+  <footer class="td-foot">
+    <span class="td-keys" id="template-keys"></span>
+    <button type="button" id="template-run" class="primary">置く</button>
   </footer>
 </section>
 <!-- 紙の色 (src/editor/paper.ts): the drawing's paper colour. -->

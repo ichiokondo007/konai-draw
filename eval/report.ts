@@ -52,6 +52,7 @@ const missingOf = (c: CaseResult): string => {
     for (const x of m.theme?.missing ?? []) all.add(`テーマ外 ${x}`);
     for (const x of m.icons?.missing ?? []) all.add(`合わないアイコン ${x}`);
     for (const x of m.soft?.missing ?? []) all.add(`やわらかさ ${x}`);
+    for (const x of m.order?.missing ?? []) all.add(`順番 ${x}`);
     for (const x of m.mark?.missing ?? []) all.add(`塗られていない ${x}`);
     if (kaseOf(c.id)?.expect.tied && m.looseLines) all.add(`浮いた線 ${m.looseLines}`);
     if ((kaseOf(c.id)?.expect.minRails ?? 0) > (m.rails ?? 0)) all.add('共通の線がない');
@@ -80,6 +81,7 @@ const lines: string[] = [
   `| 手がかり（hints）の数／浮いた線の数（全図の合計） | ${s.hints ?? '—'} ／ ${s.looseLines ?? '—'} |` + (b ? ` ${b.hints ?? '—'} ／ ${b.looseLines ?? base?.cases.reduce((a, c) => a + c.runs.reduce((t, r) => t + r.metrics.looseLines, 0), 0) ?? '—'} |` : ''),
   `| **手数**：apply_ops の回数（中央値）／断られた回数（合計） | ${s.applyOps ?? '—'} ／ ${s.refused ?? '—'} |` + (b ? ` ${b.applyOps ?? '—'} ／ ${b.refused ?? '—'} |` : ''),
   `| 費用（USD）／時間（秒）／未完了 | ${s.costUsd ?? '—'} ／ ${s.seconds === null ? '—' : Math.round(s.seconds)} ／ ${s.unfinished}/${s.sessions} |` + (b ? ` ${b.costUsd ?? '—'} ／ ${b.seconds === null ? '—' : Math.round(b.seconds)} ／ ${b.unfinished}/${b.sessions} |` : ''),
+  ...(run.cases.some((c) => c.runs.some((r) => r.used !== undefined)) ? [`| **型・テンプレートを使った回**（合う題材だけ） | ${run.cases.flatMap((c) => c.runs).filter((r) => r.used).length}/${run.cases.flatMap((c) => c.runs).filter((r) => r.used !== undefined).length}（${run.cases.filter((c) => c.runs.some((r) => r.used !== undefined)).map((c) => `${c.id} ${c.runs.filter((r) => r.used).length}/${c.runs.length}`).join('、')}） |` + (base ? ' — |' : '')] : []),
   '',
   '合格＝図があり、依頼した箱・線・文字（配線図はピンどうしの線も）がそろい、最後の図の注意（warnings）が 0（修正の題材は、今ある箱を作り直さず、直す相手が合っていること。配線図は浮いた線が無いこと）。手がかり（hints：線の交差・読みにくい色・偏りなど）は数えるだけ。↑↓ は、前回の繰り返しの幅を超えた変化だけ。',
   '',

@@ -1,0 +1,124 @@
+{
+  "id": "mindmap",
+  "order": 24,
+  "title": "中心から広がるマインドマップ",
+  "kind": "マインドマップ",
+  "features": [
+    "型 mindmap"
+  ],
+  "uses": "mindmap",
+  "prompt": "新しい社内勉強会の企画を、マインドマップにしてください。中心は「社内勉強会」。枝は 3 本：「テーマ」（その先に「AI の使い方」「セキュリティ」「図の描き方」）、「進め方」（その先に「月 1 回」「30 分」）、「準備」（その先に「会議室」「告知」）。",
+  "expect": {
+    "boxes": [
+      {
+        "name": "root",
+        "text": [
+          "社内勉強会"
+        ]
+      },
+      {
+        "name": "theme",
+        "text": [
+          "テーマ"
+        ]
+      },
+      {
+        "name": "how",
+        "text": [
+          "進め方"
+        ]
+      },
+      {
+        "name": "prep",
+        "text": [
+          "準備"
+        ]
+      },
+      {
+        "name": "ai",
+        "text": [
+          "AI の使い方"
+        ]
+      },
+      {
+        "name": "sec",
+        "text": [
+          "セキュリティ"
+        ]
+      },
+      {
+        "name": "draw",
+        "text": [
+          "図の描き方"
+        ]
+      },
+      {
+        "name": "monthly",
+        "text": [
+          "月 1 回"
+        ]
+      },
+      {
+        "name": "half",
+        "text": [
+          "30 分"
+        ]
+      },
+      {
+        "name": "room",
+        "text": [
+          "会議室"
+        ]
+      },
+      {
+        "name": "notice",
+        "text": [
+          "告知"
+        ]
+      }
+    ],
+    "links": [
+      [
+        "root",
+        "theme"
+      ],
+      [
+        "root",
+        "how"
+      ],
+      [
+        "root",
+        "prep"
+      ],
+      [
+        "theme",
+        "ai"
+      ],
+      [
+        "theme",
+        "sec"
+      ],
+      [
+        "theme",
+        "draw"
+      ],
+      [
+        "how",
+        "monthly"
+      ],
+      [
+        "how",
+        "half"
+      ],
+      [
+        "prep",
+        "room"
+      ],
+      [
+        "prep",
+        "notice"
+      ]
+    ],
+    "undirected": true
+  }
+}

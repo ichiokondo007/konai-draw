@@ -13,6 +13,7 @@ import type { FillToolStyle } from './core/fill.ts';
 import type { ShapeTool } from './core/tools.ts';
 import type { ItemChange, LibraryImage, LibraryItemMeta, LibraryMime } from './core/library.ts';
 import type { Settings } from './core/settings.ts';
+import type { TemplateSource } from './core/templates.ts';
 
 /** A drawing file the user picked. */
 export interface OpenedFile {
@@ -252,7 +253,22 @@ export interface KonaiApi {
   /** Read a settings file the user picks (null: cancelled). */
   settingsImport(): Promise<ImportedSettings | SettingsFailure | null>;
   libraryChangeMeta(items: { library?: string; folder: string; name: string }[], change: ItemChange): Promise<{ ok: true; changed: number } | LibraryFailure>;
+  /** The templates (core/templates.ts): the user's, and those of the folder `drawing` lies in (or a folder above it). */
+  templatesLoad(drawing?: string | null): Promise<TemplatesLoaded>;
+  /** Write one of the user's templates: `id` is its file's name without the extension, `text` a drawing's text with its `template`. */
+  templatesSave(id: string, text: string): Promise<{ ok: true } | TemplateFailure>;
+  templatesDelete(id: string): Promise<{ ok: true } | TemplateFailure>;
+  /** Take drawings the user picks in as templates (null: cancelled). */
+  templatesImport(): Promise<{ ok: true; added: string[] } | TemplateFailure | null>;
+  /** Write the user's templates named into a folder the user picks, as that folder's own (konai-draw.templates/). */
+  templatesExportFolder(ids: string[]): Promise<{ ok: true; path: string; count: number } | TemplateFailure | null>;
 }
+
+/** A template's file as the main process read it: its id (the file's name), where it lies, and its text. */
+export interface TemplateFile { id: string; source: TemplateSource; text: string }
+/** The template files there are: the folder's of the open drawing first, then the user's; and that folder, when there is one. */
+export interface TemplatesLoaded { files: TemplateFile[]; projectDir: string | null }
+export interface TemplateFailure { ok: false; error: string }
 
 declare global {
   interface Window {
