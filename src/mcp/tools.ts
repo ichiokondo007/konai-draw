@@ -23,7 +23,7 @@ import type { Template, TemplateSource } from '../core/templates.ts';
 import { builtinTemplates } from '../core/builtinTemplates.ts';
 import type { AppState, Box, DrawElement, FileEntry, Files } from '../core/types.ts';
 import { MAX_IMAGE_BYTES, ROOT_FILE, isInside, savedLibraryRoot, walkLibrary } from '../main/libraryWalk.ts';
-import { approxMeasure } from './measure.ts';
+import { tableMeasure } from './measure.ts';
 import { exportFile } from './render.ts';
 import type { ExportInfo } from './render.ts';
 import { readExportOptions } from '../core/exportOptions.ts';
@@ -413,7 +413,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       } : null;
       const scene = describeScene(d.elements, 0);
       // What looks wrong in the drawing as it stands (see core/warnings.ts): said when there is something to say.
-      const said = sceneNotes(d.elements, approxMeasure, d.appState.viewBackgroundColor);
+      const said = sceneNotes(d.elements, tableMeasure, d.appState.viewBackgroundColor);
       const warnings = capped(said.warnings), hints = capped(said.hints);
       // Live sync: whether a person has the drawing open in konai-draw (they then see every change at once), what
       // they have selected there, and what they changed since this server last wrote.
@@ -457,7 +457,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const drawingTheme = d.appState.theme ?? usual?.id ?? null;
       const paper = usual?.background ?? d.appState.viewBackgroundColor;
       const ctx: OpsContext = {
-        measure: approxMeasure, now: Date.now(), style: { ...DEFAULT_STYLE }, font: DEFAULT_FONT,
+        measure: tableMeasure, now: Date.now(), style: { ...DEFAULT_STYLE }, font: DEFAULT_FONT,
         image: (icon) => icons.get(icon) ?? `no icon ${icon}`,
         direction: d.appState.diagramDirection ?? set.defaults.direction,
         background: paper,
@@ -493,7 +493,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const userNote = userChanged ? [`the user changed the drawing since your last change — ${theirs} (their changes are kept unless your operations wrote over them)`] : [];
       // Warnings that stand elsewhere in the drawing (not of what this call made or changed): their number, so the
       // agent does not take an empty list for a clean drawing. describe lists them.
-      const otherWarnings = warningsLeft(sceneNotes(r.elements, approxMeasure, appState.viewBackgroundColor).warnings, r.warnings);
+      const otherWarnings = warningsLeft(sceneNotes(r.elements, tableMeasure, appState.viewBackgroundColor).warnings, r.warnings);
       // A drawing begun from nothing where there are templates: said once, so the next one may start from one.
       // (Of the templates people put there: konai-draw's own are not pressed on anyone.)
       const own = known.filter((t) => t.source !== 'builtin');
@@ -520,7 +520,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
         return fail(`could not write ${String(to)}: ${err instanceof Error ? err.message : String(err)}`);
       }
       const i = made.info;
-      const left = sceneNotes(d.elements, approxMeasure, d.appState.viewBackgroundColor).warnings.length;
+      const left = sceneNotes(d.elements, tableMeasure, d.appState.viewBackgroundColor).warnings.length;
       const notes = [
         ...(i.lowered ? [`drawn at scale ${i.scale}, not ${checked.scale}: a picture's long side is at most 8000 px`] : []),
         ...(i.notCarried === 'blur' ? ['the picture does not carry its drawing: the drawing has a blur, and what it hides would go with it'] : []),
