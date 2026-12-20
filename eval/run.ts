@@ -11,7 +11,7 @@ import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, r
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { writeEvalTemplates } from './lib/templates.ts';
-import { keepFiles, placeFiles } from './lib/exports.ts';
+import { appExport, keepFiles, placeFiles } from './lib/exports.ts';
 import { EVAL_DIR, loadCases, makeStart, replay, workspace } from './lib/cases.ts';
 import type { Case } from './lib/metrics.ts';
 import { RUNS_DIR } from './lib/runs.ts';
@@ -105,6 +105,13 @@ for (const kase of loadCases()) {
       if (kase.templates) writeEvalTemplates(ws.work);
       placeFiles(kase, ws.work);
       if (await makeStart(kase, ws.work, ws.userData)) copyFileSync(join(ws.work, `${kase.id}.konai`), join(dir, 'start.konai'));
+      // A picture exported before: the start drawing as the app's PNG で書き出し writes it (marked, carrying its drawing).
+      if (kase.startExport && existsSync(join(ws.work, `${kase.id}.konai`))) {
+        const why = await appExport(ROOT, join(ws.work, `${kase.id}.konai`), join(ws.work, ...kase.startExport.split('/')));
+        if (why) throw new Error(`${kase.id}: the picture to start from could not be made: ${why}`);
+        mkdirSync(join(dir, 'start-files'), { recursive: true });
+        copyFileSync(join(ws.work, ...kase.startExport.split('/')), join(dir, 'start-files', kase.startExport.split('/').join('_')));
+      }
       const { lines, timedOut } = await session(promptOf(kase), ws.work, ws.userData, join(dir, 'transcript.jsonl'), join(dir, 'stderr.txt'), kase.tools === 'files');
       keepFiles(ws.work, dir);
       const made = drawingIn(ws.work, kase.id);

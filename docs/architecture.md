@@ -766,6 +766,7 @@ sequenceDiagram
 - **透明の背景**：紙を塗らない。線のラベルの下地は、紙の色で塗る代わりに、その部分の線を消す（`render/text.ts` の `drawLineLabel`、`destination-out`）。
 - **書く場所**：作業フォルダの中の `.png` だけ。いちばん近い実在のフォルダの実パスが作業フォルダの中にあること（リンクで外へ出るものは断る）。途中のフォルダは作る。すでにファイルがあるときは、ふつうのファイルで、**konai-draw の印がある PNG だけ**上書きする。違えば断って、空いている別名を言う。
 - **PNG の中身**（`core/pngMeta.ts`。依存なし、CRC32 は自前）：`tEXt` チャンク `Software: konai-draw`（印）、`iTXt` チャンク `konai-draw`（書き出した範囲の図を zlib で圧縮したもの）。ぼかしのある図と `embed: false` のときは図を入れない。圧縮・展開は Node.js の zlib（メインプロセスと MCP）。
+- **アプリの書き出しも同じ**：印と図を入れるのは `main/pngExport.ts` の `exportBytes(png, drawing)` 1 つで、MCP の書き出し（`renderAndQuit`）とアプリの `export-png`（「PNG で書き出し…」、選択範囲の PNG 保存）の両方が使う。画面側は `editor/files.ts` の `carried(drawn, whole)` で入れる図を作って `api.exportPng(png, name, drawing)` に渡す（ぼかしのある図は `null`。そのときトーストで知らせる）。クリップボードへのコピーは変えていない。取り出すのは `carriedDrawing`。
 - **アプリで開く**：「開く」で `.png` を選ぶと、メインプロセスが `iTXt` の図を取り出して返す（`path: null`。新しい図として開く）。図が入っていなければ断る。ドロップ・貼り付けした PNG は、今までどおり画像として入る。
 - **返事**：`{path, format, width, height, bytes, scale, replaced?, carriesDrawing?, notes?}`。`notes` は、倍率を下げた・図を入れなかった（ぼかし）・図に注意が残っている、のとき。
 - **説明文**：ツールの説明 254 文字、固定の説明文に 1 句（+50 文字）。手がかりは足していない。

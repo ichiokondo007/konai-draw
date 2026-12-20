@@ -475,6 +475,10 @@ module.exports = async (ctx) => {
     const saved = fs.existsSync(selPng) ? nativeImage.createFromPath(selPng) : null;
     check('save as PNG offers 選択範囲.png', stub.lastSaveOptions?.defaultPath === '選択範囲.png', String(stub.lastSaveOptions?.defaultPath));
     check('save as PNG writes the selection only', !!saved && !saved.isEmpty() && saved.getSize().width === wantW && saved.getSize().height === wantH && same(rgbAt(saved, ...cAt), hex(bg)), JSON.stringify(saved && saved.getSize()));
+    // The file carries the mark of a konai-draw export and the drawing of what was selected — and no more.
+    const carriedIn = (file) => { const b = fs.readFileSync(file); const at = b.indexOf(Buffer.from('iTXtkonai-draw\0\x01\0\0\0', 'latin1')); return at < 0 ? null : JSON.parse(require('node:zlib').inflateSync(b.subarray(at + 19, at + 4 + b.readUInt32BE(at - 4))).toString('utf8')); };
+    const markedAs = (file) => fs.readFileSync(file).includes(Buffer.from('tEXtSoftware\0konai-draw', 'latin1'));
+    check('the selection saved as PNG is marked as konai-draw\'s export and carries the selected elements only', fs.existsSync(selPng) && markedAs(selPng) && carriedIn(selPng)?.elements.length === (await selIds()).length, JSON.stringify(fs.existsSync(selPng) && carriedIn(selPng)?.elements.length));
     // The whole export still has everything, C included, and offers its old name.
     const allPng = path.join(profile, 'all.png');
     stub.nextSave = { canceled: false, filePath: allPng };
@@ -5823,6 +5827,56 @@ module.exports = async (ctx) => {
     wc.send('menu', 'open'); await sleep(700);
     check('a PNG that carries none is not opened, and the app says why', (await els()).length === 0 && /図が入っていません/.test(stub.lastErrorBox || ''), String(stub.lastErrorBox));
     stub.nextOpen = null;
+    wc.send('menu', 'new'); await sleep(500);
+  }
+
+  // ---- the app's own PNG export: marked and carrying its drawing, as the MCP server's export is ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_APP_PNG_SHOTS;
+    const zlib = require('node:zlib');
+    const carriedIn = (file) => { const b = fs.readFileSync(file); const at = b.indexOf(Buffer.from('iTXtkonai-draw\0\x01\0\0\0', 'latin1')); return at < 0 ? null : JSON.parse(zlib.inflateSync(b.subarray(at + 19, at + 4 + b.readUInt32BE(at - 4))).toString('utf8')); };
+    const markedAs = (file) => fs.readFileSync(file).includes(Buffer.from('tEXtSoftware\0konai-draw', 'latin1'));
+    const toastNow = () => js(`(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; })()`);
+    const exportTo = async (file) => { fs.rmSync(file, { force: true }); stub.nextSave = { canceled: false, filePath: file }; wc.send('menu', 'exportPng'); for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(50); await sleep(300); stub.nextSave = null; };
+    const drawn = await js(`(() => { const r = window.__konaiDebug.applyOps([{ op: 'sequence', theme: 'pop', actors: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'web', label: 'Web' }, { key: 'api', label: 'API' }], messages: [{ from: 'user', to: 'web', label: '開く' }, { from: 'web', to: 'api', label: '認証' }, { from: 'api', to: 'web', label: '結果', kind: 'reply' }] }]); return JSON.parse(JSON.stringify(r)); })()`);
+    if (!drawn.ok) throw new Error(`the drawing for the app's PNG checks was refused: ${drawn.error}`);
+    await sleep(300);
+    const count = (await els()).length;
+    const appPng = path.join(profile, 'app-export.png');
+    await exportTo(appPng);
+    const inside = fs.existsSync(appPng) ? carriedIn(appPng) : null;
+    const pic = fs.existsSync(appPng) ? nativeImage.createFromPath(appPng) : null;
+    check('PNG で書き出し… writes a picture that still opens as a picture, marked as konai-draw\'s export', !!pic && !pic.isEmpty() && pic.getSize().width > 200 && markedAs(appPng), JSON.stringify(pic && pic.getSize()));
+    check('the picture carries its drawing: every element, the paper, the theme and the kind it was made with', !!inside && inside.elements.length === count && inside.appState.theme === 'pop' && inside.appState.kinds?.[0]?.kind === 'sequence', JSON.stringify(inside && [inside.elements.length, count, inside.appState.theme]));
+    check('nothing is said after an ordinary export', !(await toastNow()).includes('図を入れていません'));
+    if (shotDir) fs.copyFileSync(appPng, path.join(shotDir, 'app-export.png'));
+
+    // Opened again in the app: the drawing, as a new one with no file; given again, the kind goes on from it.
+    wc.send('menu', 'new'); await sleep(500);
+    stub.nextOpen = { canceled: false, filePaths: [appPng] };
+    wc.send('menu', 'open'); await sleep(900);
+    stub.nextOpen = null;
+    check('開く with that picture opens its drawing again, with no file of its own', (await els()).length === count && await js(`window.__konaiDebug.state.filePath`) === null && await js(`window.__konaiDebug.state.kinds[0].kind`) === 'sequence'
+      && (await toastNow()).includes('app-export.png に入っていた図を開きました'), await toastNow());
+    if (shotDir) { await sleep(400); fs.writeFileSync(path.join(shotDir, 'app-export-opened-again.png'), (await wc.capturePage()).toPNG()); }
+
+    // A drawing with a blur: the picture is marked (it may be written over) but carries no drawing, and the app says so.
+    await js(`(() => { const d = window.__konaiDebug; d.select([]); })()`);
+    const withBlur = JSON.parse(await js(`window.__konaiDebug.sceneText()`));
+    withBlur.elements.push({ ...withBlur.elements[0], id: 'blurblurblurblur', key: undefined, type: 'blur', x: 0, y: 0, width: 60, height: 40, labels: undefined, groupIds: undefined });
+    const blurFile = path.join(profile, 'with-blur.konai');
+    fs.writeFileSync(blurFile, JSON.stringify(withBlur));
+    stub.nextOpen = { canceled: false, filePaths: [blurFile] };
+    wc.send('menu', 'open'); await sleep(900);
+    stub.nextOpen = null;
+    const blurPng = path.join(profile, 'app-export-blur.png');
+    await exportTo(blurPng);
+    check('a drawing with a blur is exported marked but without its drawing, and the app says why', (await els()).some((e) => e.type === 'blur') && fs.existsSync(blurPng) && markedAs(blurPng) && carriedIn(blurPng) === null
+      && (await toastNow()).includes('ぼかしがあるので、この PNG には図を入れていません'), await toastNow());
+    if (shotDir) fs.copyFileSync(blurPng, path.join(shotDir, 'app-export-with-blur.png'));
     wc.send('menu', 'new'); await sleep(500);
   }
 

@@ -149,6 +149,17 @@ export function installFiles(editor: Editor): void {
     return out.toDataURL('image/png');
   }
 
+  /**
+   * The text of a drawing for its picture to carry (so that konai-draw can open the picture and change it): what
+   * is drawn, on the drawing's paper and in its theme, with its kinds when it is the whole drawing. Null for a
+   * drawing with a blur in it: what the blur hides would go with the picture.
+   */
+  function carried(drawn: readonly DrawElement[], whole: boolean): string | null {
+    if (state.elements.some((el) => el.type === 'blur')) return null;
+    return serialize(drawn.filter((el) => el.type !== 'blur'), { viewBackgroundColor: state.background, ...(state.theme ? { theme: state.theme } : {}), ...(whole && state.kinds.length ? { kinds: state.kinds } : {}) }, images.files());
+  }
+  const NOT_CARRIED = 'ぼかしがあるので、この PNG には図を入れていません（画像としては使えます）';
+
   async function exportPng() {
     if (!api) return;
     if (editor.editing) editor.finishEditing();
@@ -157,7 +168,8 @@ export function installFiles(editor: Editor): void {
       editor.toast('書き出す絵がありません');
       return;
     }
-    await api.exportPng(png);
+    const drawing = carried(state.elements, true);
+    if (await api.exportPng(png, undefined, drawing) && drawing === null) editor.toast(NOT_CARRIED);
   }
 
   /**
@@ -189,7 +201,10 @@ export function installFiles(editor: Editor): void {
   async function saveSelectionPng() {
     if (!api) return;
     const png = await selectionPng();
-    if (png) await api.exportPng(png, SELECTION_FILE_NAME);
+    if (!png) return;
+    // The picture carries what was selected (not the blurs drawn over it).
+    const drawing = carried(editor.selected(), false);
+    if (await api.exportPng(png, SELECTION_FILE_NAME, drawing) && drawing === null) editor.toast(NOT_CARRIED);
   }
 
   editor.loadScene = loadScene;
@@ -234,8 +249,7 @@ export function installFiles(editor: Editor): void {
     const blurred = state.elements.some((el) => el.type === 'blur');
     return {
       png, scale, lowered: scale < opts.scale, elements: drawn.length,
-      // A drawing with a blur is not handed on inside its picture: what the blur hides would go with it.
-      drawing: opts.embed && !blurred ? serialize(drawn, { viewBackgroundColor: state.background, ...(state.theme ? { theme: state.theme } : {}), ...(!opts.only && state.kinds.length ? { kinds: state.kinds } : {}) }, images.files()) : null,
+      drawing: opts.embed ? carried(drawn, !opts.only) : null,
       ...(opts.embed && blurred ? { notCarried: 'blur' } : {}),
     };
   };
