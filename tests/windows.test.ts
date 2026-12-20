@@ -135,3 +135,59 @@ test('a watched file is told of by its real path, whatever way it was opened', a
     rmSync(top, { recursive: true, force: true });
   }
 });
+
+import { replaceFile } from '../src/main/replaceFile.ts';
+import { readFileSync, readdirSync } from 'node:fs';
+
+test('a file is put in place by a rename that is tried again while another program holds it (Windows), and refused in plain words when it stays held', async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'konai-win-replace-'));
+  const held = (code: string) => Object.assign(new Error(`${code}: operation not permitted, rename`), { code });
+  try {
+    const file = path.join(dir, 'a.konai'), tmp = path.join(dir, 'a.konai.tmp');
+    // As it is everywhere: the new text in the old one's place, the temporary file gone.
+    writeFileSync(file, 'old'); writeFileSync(tmp, 'new');
+    await replaceFile(tmp, file);
+    assert.deepEqual([readFileSync(file, 'utf8'), readdirSync(dir)], ['new', ['a.konai']]);
+    // Held twice, then let go: it goes through, having waited in between.
+    writeFileSync(tmp, 'newer');
+    let tries = 0;
+    const waited: number[] = [];
+    const { rename } = await import('node:fs/promises');
+    await replaceFile(tmp, file, { rename: async (a, b) => { if (tries++ < 2) throw held(tries === 1 ? 'EPERM' : 'EBUSY'); await rename(a, b); }, wait: async (ms) => { waited.push(ms); } });
+    assert.deepEqual([readFileSync(file, 'utf8'), tries, waited.length], ['newer', 3, 2]);
+    assert.ok(waited.every((ms) => ms > 0 && ms <= 500));
+    // Held for good: said so, the file as it was, no temporary file left.
+    writeFileSync(tmp, 'never');
+    let asked = 0;
+    await assert.rejects(replaceFile(tmp, file, { rename: async () => { asked++; throw held('EACCES'); }, wait: async () => undefined }), /a\.konai is held by another program \(EACCES\): close it there, or wait a moment, and try again/);
+    assert.ok(asked >= 4 && asked <= 8, String(asked));
+    assert.deepEqual([readFileSync(file, 'utf8'), readdirSync(dir)], ['newer', ['a.konai']]);
+    // Anything else is not waited for.
+    asked = 0;
+    await assert.rejects(replaceFile(path.join(dir, 'gone.tmp'), file, { rename: async () => { asked++; throw held('ENOENT'); }, wait: async () => undefined }), /ENOENT/);
+    assert.equal(asked, 1);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+import { readLiveState, writeLiveState, noteAgentWrite, agentWrote } from '../src/main/liveState.ts';
+
+test('the app\'s line and the server\'s notes are found though one side wrote the file by another way to it (a link, a short name)', async () => {
+  const top = mkdtempSync(path.join(tmpdir(), 'konai-win-live-'));
+  try {
+    mkdirSync(path.join(top, 'real'));
+    mkdirSync(path.join(top, 'data'));
+    writeFileSync(path.join(top, 'real', 'a.konai'), serialize([], {}));
+    let via: string;
+    try { symlinkSync(path.join(top, 'real'), path.join(top, 'link'), 'dir'); via = path.join(top, 'link', 'a.konai'); } catch { return; }
+    const real = realpathSync(path.join(top, 'real', 'a.konai')), userData = path.join(top, 'data');
+    await writeLiveState(userData, { file: via, revision: 'r1', selected: ['api'], dirty: false, at: Date.now() });
+    assert.deepEqual(await readLiveState(userData, real, Date.now()), { revision: 'r1', selected: ['api'], dirty: false });
+    await noteAgentWrite(userData, real, 'r2');
+    assert.equal(await agentWrote(userData, via, 'r2'), true);
+    assert.equal(await agentWrote(userData, path.join(top, 'real', 'b.konai'), 'r2'), false);
+  } finally {
+    rmSync(top, { recursive: true, force: true });
+  }
+});

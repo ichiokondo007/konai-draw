@@ -1,5 +1,6 @@
 // Electron main process: window, menu and file IPC.
 // Bundled by esbuild into out/main.cjs, so __dirname is out/ at run time.
+import { replaceFile } from './replaceFile.ts';
 import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, nativeImage, shell } from 'electron';
 import type { MenuItemConstructorOptions, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from 'electron';
 import path from 'node:path';
@@ -322,7 +323,7 @@ ipcMain.handle('autosave', async (_e, text: unknown): Promise<void> => {
     await fs.mkdir(app.getPath('userData'), { recursive: true });
     const tmp = userFile('autosave.konai.tmp');
     await fs.writeFile(tmp, text);
-    await fs.rename(tmp, userFile('autosave.konai'));
+    await replaceFile(tmp, userFile('autosave.konai'));
   } catch {
     // Autosave is best effort; an explicit save reports errors.
   }
@@ -342,7 +343,7 @@ ipcMain.handle('autosave-image', async (_e, fileId: unknown, entry: unknown): Pr
   try {
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(`${file}.tmp`, JSON.stringify({ mimeType: entry.mimeType, dataURL: entry.dataURL }));
-    await fs.rename(`${file}.tmp`, file);
+    await replaceFile(`${file}.tmp`, file);
   } catch {
     // Best effort, like the drawing's autosave.
   }
@@ -402,7 +403,7 @@ ipcMain.handle('save-prefs', async (_e, obj: unknown): Promise<void> => {
       // Written beside and put in place: a reader never sees half a file.
       const file = userFile('prefs.json');
       await fs.writeFile(`${file}.tmp`, text);
-      await fs.rename(`${file}.tmp`, file);
+      await replaceFile(`${file}.tmp`, file);
     } catch {
       // Preferences are best effort.
     }

@@ -6,6 +6,7 @@
 // The page names files only by paths relative to a library's root, and the library by its id. A root is set only
 // from a folder dialog, and only this process writes the list. Every request is checked twice: the path must be a plain
 // relative one (src/core/library.ts), and its real path (symlinks resolved) must lie inside the root's real path.
+import { replaceFile } from './replaceFile.ts';
 import { ipcMain, nativeImage } from 'electron';
 import type { OpenDialogOptions, OpenDialogReturnValue } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
@@ -61,7 +62,7 @@ export function registerLibraryIpc(deps: Deps): void {
     await writeSettingsFile(settingsFile, { ...now.settings, libraries: [...list] });
     const tmp = `${rootFile}.tmp`;
     await fs.writeFile(tmp, JSON.stringify(list.length ? { root: list[0].path } : {}));
-    await fs.rename(tmp, rootFile);
+    await replaceFile(tmp, rootFile);
     tagCache.clear();
   }
 
@@ -353,7 +354,7 @@ export function registerLibraryIpc(deps: Deps): void {
       await fs.mkdir(thumbDir, { recursive: true });
       const tmp = `${cacheFile}.${randomBytes(6).toString('hex')}.tmp`;
       await fs.writeFile(tmp, bytes);
-      await fs.rename(tmp, cacheFile);
+      await replaceFile(tmp, cacheFile);
     } catch {
       // The cache is best effort; the thumbnail is still shown.
     }
@@ -419,7 +420,7 @@ export function registerLibraryIpc(deps: Deps): void {
     const tmp = path.join(dir.real, `.${LIBRARY_META_FILE}.${randomBytes(6).toString('hex')}.tmp`);
     try {
       await fs.writeFile(tmp, text, { flag: 'wx' });
-      await fs.rename(tmp, file);
+      await replaceFile(tmp, file);
       tagCache.clear();
       return { ok: true };
     } catch {

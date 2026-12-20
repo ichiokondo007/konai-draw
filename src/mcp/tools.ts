@@ -1,6 +1,7 @@
 // What the MCP server's tools do, apart from MCP itself: read a .konai file, change it through the operations
 // entry point (core/ops.ts) and write it back; describe it; step back through what this server wrote; find
 // icons in the konai-draw library. Node only (files), no Electron. See docs/superpowers/specs/2026-12-07-mcp-server-design.md.
+import { replaceFile } from '../main/replaceFile.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -211,7 +212,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
     const tmp = path.join(path.dirname(full), `.${path.basename(full)}.${randomBytes(6).toString('hex')}.tmp`);
     try {
       await fs.writeFile(tmp, text);
-      await fs.rename(tmp, full);
+      await replaceFile(tmp, full);
     } catch (err) {
       await fs.rm(tmp, { force: true });
       throw err;

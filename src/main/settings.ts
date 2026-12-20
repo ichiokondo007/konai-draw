@@ -1,6 +1,7 @@
 // The settings in the main process (see core/settings.ts): the user's file read and written for the settings
 // window, the settings of the folder a drawing lies in (read only), and handing settings on — written out to a
 // file or into a folder the user picks in a dialog, read from a file the user picks. The page names no paths.
+import { replaceFile } from './replaceFile.ts';
 import { ipcMain } from 'electron';
 import type { OpenDialogOptions, OpenDialogReturnValue, SaveDialogOptions, SaveDialogReturnValue } from 'electron';
 import fs from 'node:fs/promises';
@@ -105,7 +106,7 @@ export function registerSettingsIpc(deps: Deps): void {
       if (there.error) return fail(`${target} を読めないため、書き込みません: ${there.error}`);
       const tmp = `${target}.tmp`;
       await fs.writeFile(tmp, `${JSON.stringify({ ...(there.raw ?? {}), ...clean }, null, 2)}\n`);
-      await fs.rename(tmp, target);
+      await replaceFile(tmp, target);
       return { ok: true, path: target };
     } catch (err) {
       return fail(err instanceof Error ? err.message : String(err));
