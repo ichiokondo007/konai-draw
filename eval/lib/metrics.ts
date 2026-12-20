@@ -83,7 +83,7 @@ export interface Case {
   order: number;
   /** An edit starts from this case's model answer (or, without this, from the case's own start.ops.json). */
   start?: string;
-  /** What fits this case: a diagram kind (sequence, er, swimlane, mindmap), "template" or "export" — whether a run used it is counted. */
+  /** What fits this case: a diagram kind (sequence, er, swimlane, mindmap), "template", "export", or for live sync "selected" / "userChanges" (the server said it to the agent) — whether a run used it is counted. */
   uses?: string;
   /** The case needs the evaluation's little library of icons; "ja": its two libraries tagged in Japanese and English. */
   library?: boolean | 'ja';
@@ -95,6 +95,13 @@ export interface Case {
   startExport?: string;
   /** "files": the session may also read and write files of its working folder (Read, Edit, Write). */
   tools?: 'files';
+  /** Live sync: the app has the case's drawing open with these elements (keys of the start drawing) selected (eval/lib/live.ts). */
+  selected?: string[];
+  /**
+   * A second request in the same conversation, after a person changed the drawing between the two (eval/lib/live.ts):
+   * what the person does, and what is then asked. The finished drawing must leave the person's work standing.
+   */
+  second?: { person: { remove?: string[]; move?: { text: string[]; dx: number; dy: number }; rename?: { text: string[]; to: string } }[]; prompt: string };
   edit?: EditRule;
 }
 
@@ -121,6 +128,8 @@ export interface Metrics {
    * `text` (a line over a text, texts on each other, a frame's title covered, a text too small).
    */
   warnings: { overlap: number; label: number; lineAcross: number; looseEnd: number; pins: number; text: number; total: number };
+  /** For a case with a person's changes between two requests: whether they stand in the finished drawing, and what does not (set by the scorer; see eval/lib/live.ts). */
+  person?: { ok: boolean; why: string[] };
   /** For a case that asks for a picture to hand on: whether it is there as asked, where, and what is wrong with it (set by the scorer; see eval/lib/exports.ts). */
   exports?: { ok: boolean; path: string | null; why: string[]; width?: number; height?: number };
   /** What may be better mended, by kind; never part of passing. `shape`: very wide or tall, far apart, one-sided. */

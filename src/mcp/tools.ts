@@ -279,6 +279,8 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
   }
   const names = (list: readonly Template[]): string => list.map((t) => (t.name === t.id ? t.id : `${t.id} (${t.name})`)).join(', ');
 
+  /** Per file: the revision at which a person's changes were last said to the agent (by describe, or by a change held back). */
+  const shown = new Map<string, string>();
   /** At most this many names of a kind are said of what a person changed; the rest are counted. */
   const MAX_CHANGED = 8;
   /**
@@ -417,6 +419,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       // they have selected there, and what they changed since this server last wrote.
       const live = await readLiveState(opts.userDataDir, full, Date.now());
       const userChanges = userChangesOf(full, d);
+      if (userChanges) shown.set(full, d.revision);
       const liveSaid = { ...(live ? { open: true, ...(live.selected.length ? { selected: live.selected } : {}) } : {}), ...(userChanges ? { userChanges } : {}) };
       return { ok: true, data: { revision: d.revision, ...(d.appState.theme ? { theme: d.appState.theme } : {}), ...(d.appState.viewBackgroundColor.toLowerCase() !== '#ffffff' ? { paper: d.appState.viewBackgroundColor } : {}),
         // The kinds the drawing was made with: each is changed by giving its operation again (with its key).
@@ -433,8 +436,16 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       }
       const loaded = await iconsFor(ops);
       if ('error' in loaded) return fail(loaded.error);
-      // What a person changed since this server last wrote: said with this change's answer.
+      // What a person changed since this server last wrote. A change written without having seen theirs is held
+      // back once — nothing applied, their changes said — so that an agent looks before it writes over a person's
+      // work; given again (or with the drawing's revision, which says it was looked at), it is applied.
       const userChanged = userChangesOf(full, d);
+      const list = (name: string, keys: readonly string[]) => (keys.length ? `${name}: ${keys.join(', ')}` : '');
+      const theirs = userChanged ? `${[list('added', userChanged.added), list('changed', userChanged.changed), list('removed', userChanged.removed)].filter(Boolean).join('; ')}${userChanged.more ? ` (and ${userChanged.more} more)` : ''}` : '';
+      if (userChanged && expectedRevision !== d.revision && shown.get(full) !== d.revision) {
+        shown.set(full, d.revision);
+        return fail(`the user changed the drawing since your last change — ${theirs}. Nothing was applied: keep their changes (describe shows the drawing as it is now; in a diagram, layout:"keep" leaves what they placed where it is), then give your operations again`);
+      }
       const icons = loaded.icons;
       const set = (await settings()).settings;
       const themes = allThemes(set.themes);
@@ -479,8 +490,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const h = history.get(full);
       history.set(full, { before: [...(h && h.wrote === d.text ? h.before : []), d.text].slice(-MAX_UNDO), wrote: text });
       await noteAgentWrite(opts.userDataDir, full, revisionOf(text));
-      const list = (name: string, keys: readonly string[]) => (keys.length ? `${name}: ${keys.join(', ')}` : '');
-      const userNote = userChanged ? [`the user changed the drawing since your last change — ${[list('added', userChanged.added), list('changed', userChanged.changed), list('removed', userChanged.removed)].filter(Boolean).join('; ')}${userChanged.more ? ` (and ${userChanged.more} more)` : ''} (keep their changes; describe shows the drawing as it is)`] : [];
+      const userNote = userChanged ? [`the user changed the drawing since your last change — ${theirs} (their changes are kept unless your operations wrote over them)`] : [];
       // Warnings that stand elsewhere in the drawing (not of what this call made or changed): their number, so the
       // agent does not take an empty list for a clean drawing. describe lists them.
       const otherWarnings = warningsLeft(sceneNotes(r.elements, approxMeasure, appState.viewBackgroundColor).warnings, r.warnings);

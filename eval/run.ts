@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { writeEvalTemplates } from './lib/templates.ts';
 import { appExport, keepFiles, placeFiles } from './lib/exports.ts';
+import { personEdits, tellSelected } from './lib/live.ts';
 import { EVAL_DIR, loadCases, makeStart, replay, workspace } from './lib/cases.ts';
 import type { Case } from './lib/metrics.ts';
 import { RUNS_DIR } from './lib/runs.ts';
@@ -52,12 +53,20 @@ const meta: RunMeta = {
 writeFileSync(join(runDir, 'run.json'), `${JSON.stringify(meta, null, 1)}\n`);
 
 /** One headless session in `work`; its record goes to `record` line by line, pictures left out. */
-function session(prompt: string, work: string, userData: string, record: string, errors: string, files = false): Promise<{ lines: string[]; timedOut: boolean }> {
+/**
+ * `second`: a second request in the same conversation — the first is answered, `between` runs (a person changes
+ * the drawing), then the second is asked. One process and one MCP server for both, as in a person's session.
+ */
+function session(prompt: string, work: string, userData: string, record: string, errors: string, files = false, second: { prompt: string; between: () => Promise<void> } | null = null): Promise<{ lines: string[]; timedOut: boolean }> {
   const config = JSON.stringify({ mcpServers: { 'konai-draw': { command: process.execPath, args: [server], env: { KONAI_USER_DATA: userData } } } });
-  const args = ['-p', prompt, '--model', model, '--mcp-config', config, '--strict-mcp-config', '--tools', files ? FILE_TOOLS.join(',') : '', '--allowedTools', [...TOOLS, ...(files ? FILE_TOOLS : [])].join(','),
+  const said = (text: string): string => `${JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } })}\n`;
+  const args = [...(second ? ['-p', '--input-format', 'stream-json'] : ['-p', prompt]), '--model', model, '--mcp-config', config, '--strict-mcp-config', '--tools', files ? FILE_TOOLS.join(',') : '', '--allowedTools', [...TOOLS, ...(files ? FILE_TOOLS : [])].join(','),
     '--setting-sources', 'project', '--disable-slash-commands', '--output-format', 'stream-json', '--verbose', '--max-budget-usd', String(budget), '--no-session-persistence'];
   return new Promise((resolve) => {
-    const child = spawn('claude', args, { cwd: work, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('claude', args, { cwd: work, stdio: ['pipe', 'pipe', 'pipe'] });
+    if (second) child.stdin.write(said(prompt));
+    else child.stdin.end();
+    let answered = 0;
     const out = createWriteStream(record), err = createWriteStream(errors);
     const lines: string[] = [];
     let timedOut = false;
@@ -66,6 +75,12 @@ function session(prompt: string, work: string, userData: string, record: string,
       const kept = withoutPictures(line);
       lines.push(kept);
       out.write(`${kept}\n`);
+      // The first request is answered: the person makes their change, then the second is asked; after its answer the conversation ends.
+      if (second && line.includes('"type":"result"') && (() => { try { return (JSON.parse(line) as { type?: string }).type === 'result'; } catch { return false; } })()) {
+        answered += 1;
+        if (answered === 1) void second.between().then(() => { child.stdin.write(said(second.prompt)); }, (e: unknown) => { err.write(`the person's change failed: ${e instanceof Error ? e.message : String(e)}\n`); child.stdin.end(); });
+        else child.stdin.end();
+      }
     });
     child.stderr.pipe(err);
     child.on('error', (e) => { err.write(`could not start claude: ${e.message}\n`); });
@@ -112,7 +127,18 @@ for (const kase of loadCases()) {
         mkdirSync(join(dir, 'start-files'), { recursive: true });
         copyFileSync(join(ws.work, ...kase.startExport.split('/')), join(dir, 'start-files', kase.startExport.split('/').join('_')));
       }
-      const { lines, timedOut } = await session(promptOf(kase), ws.work, ws.userData, join(dir, 'transcript.jsonl'), join(dir, 'stderr.txt'), kase.tools === 'files');
+      // Live sync: the app's line says the drawing is open and what is selected in it (renewed while the session runs).
+      const telling = kase.selected ? setInterval(() => tellSelected(ws.userData, ws.work, `${kase.id}.konai`, kase.selected ?? []), 15000) : null;
+      if (kase.selected) tellSelected(ws.userData, ws.work, `${kase.id}.konai`, kase.selected);
+      const second = kase.second ? { prompt: kase.second.prompt, between: async () => {
+        // The person's part, between the two requests (eval/lib/live.ts); what they did is kept for the scorer.
+        const did = await personEdits(ws.work, `${kase.id}.konai`, kase.second?.person ?? []);
+        writeFileSync(join(dir, 'person.json'), `${JSON.stringify(did, null, 1)}\n`);
+        copyFileSync(join(ws.work, `${kase.id}.konai`), join(dir, 'after-person.konai'));
+      } } : null;
+      if (second) writeFileSync(join(dir, 'prompt.txt'), `${promptOf(kase)}\n\n--- after the person's changes ---\n\n${second.prompt}\n`);
+      const { lines, timedOut } = await session(promptOf(kase), ws.work, ws.userData, join(dir, 'transcript.jsonl'), join(dir, 'stderr.txt'), kase.tools === 'files', second);
+      if (telling) clearInterval(telling);
       keepFiles(ws.work, dir);
       const made = drawingIn(ws.work, kase.id);
       if (made) copyFileSync(made, join(dir, 'drawing.konai'));

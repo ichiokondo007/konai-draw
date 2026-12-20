@@ -70,15 +70,29 @@ test('what a person changed since the server last wrote is said: by describe, an
   data(await tools.applyOps('a.konai', DIAGRAM));
   assert.equal(data(await tools.describe('a.konai')).userChanges, undefined, 'nothing changed since');
   // The person (the app, another tool) changes the file: db is renamed, web taken away, a note added.
-  const person = createTools({ cwd: dir, userDataDir: null });
+  // (A new one each time: a server that wrote the file before would itself be told of the other's changes.)
+  const person = { applyOps: (f: string, ops: unknown) => createTools({ cwd: dir, userDataDir: null }).applyOps(f, ops), describe: (f: string) => createTools({ cwd: dir, userDataDir: null }).describe(f) };
   data(await person.applyOps('a.konai', [{ op: 'update', id: 'db', set: { label: 'PostgreSQL' } }, { op: 'delete', ids: ['web', 'web>api'] }, { op: 'create', element: { type: 'note', key: 'memo', x: 0, y: 300, text: 'あとで' } }]));
+  // A change written without having looked is held back once, with what the person changed; nothing is applied.
+  const held = await tools.applyOps('a.konai', [{ op: 'update', id: 'api', set: { label: 'Gateway' } }]);
+  assert.ok(!held.ok && /^the user changed the drawing since your last change — added: memo; changed: db; removed: web, web>api\. Nothing was applied/.test(held.error), held.ok ? '' : held.error);
   const d = data(await tools.describe('a.konai'));
   assert.deepEqual(d.userChanges, { added: ['memo'], changed: ['db'], removed: ['web', 'web>api'] });
+  assert.equal((d.elements as { key?: string; labels?: { center?: string } }[]).find((e) => e.key === 'api')?.labels?.center, 'API', 'nothing was applied');
+  // Given again it is applied, and the answer says once more what the person had changed.
   const r = data(await tools.applyOps('a.konai', [{ op: 'update', id: 'api', set: { label: 'Gateway' } }]));
-  assert.deepEqual(r.notes, ['the user changed the drawing since your last change — added: memo; changed: db; removed: web, web>api (keep their changes; describe shows the drawing as it is)']);
+  assert.deepEqual(r.notes, ['the user changed the drawing since your last change — added: memo; changed: db; removed: web, web>api (their changes are kept unless your operations wrote over them)']);
   // Said once: after the server wrote again, the two agree.
   assert.equal(data(await tools.describe('a.konai')).userChanges, undefined);
   assert.equal(data(await tools.applyOps('a.konai', [{ op: 'update', id: 'api', set: { label: 'API' } }])).notes, undefined);
+  // Having looked first (describe), or naming the revision it saw, an agent's change goes through at once.
+  data(await person.applyOps('a.konai', [{ op: 'update', id: 'db', set: { label: 'MySQL' } }]));
+  const looked = data(await tools.describe('a.konai'));
+  assert.ok(looked.userChanges);
+  assert.ok((await tools.applyOps('a.konai', [{ op: 'update', id: 'api', set: { label: 'A' } }])).ok);
+  data(await person.applyOps('a.konai', [{ op: 'update', id: 'db', set: { label: 'DB' } }]));
+  const rev = String(data(await person.describe('a.konai')).revision);
+  assert.ok((await tools.applyOps('a.konai', [{ op: 'update', id: 'api', set: { label: 'B' } }], rev)).ok);
   // Many changes are counted past the first eight of a kind.
   data(await person.applyOps('a.konai', [{ op: 'diagram', layout: 'keep', nodes: Array.from({ length: 11 }, (_, i) => ({ key: `n${i}`, label: `N${i}` })) }]));
   const many = data(await tools.describe('a.konai')).userChanges as { added: string[]; more?: number };

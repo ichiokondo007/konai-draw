@@ -1,0 +1,52 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "user",
+    "label": "利用者",
+    "shape": "person",
+    "style": {
+     "backgroundColor": "skyBlue.1"
+    }
+   },
+   {
+    "key": "web",
+    "label": "Web",
+    "style": {
+     "backgroundColor": "skyBlue.1"
+    }
+   },
+   {
+    "key": "api",
+    "label": "注文 API",
+    "style": {
+     "backgroundColor": "skyBlue.1"
+    }
+   },
+   {
+    "key": "db",
+    "label": "注文 DB",
+    "shape": "cylinder",
+    "style": {
+     "backgroundColor": "skyBlue.1"
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "user",
+    "to": "web"
+   },
+   {
+    "from": "web",
+    "to": "api"
+   },
+   {
+    "from": "api",
+    "to": "db"
+   }
+  ]
+ }
+]

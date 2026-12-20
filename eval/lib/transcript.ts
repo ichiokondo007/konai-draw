@@ -25,6 +25,9 @@ export interface Steps {
   listIcons: number;
   /** list_templates calls. */
   listTemplates: number;
+  /** Live sync: how often the server told the agent what the person has selected, and what the person changed (in a describe's answer, a change's note, or a change held back). */
+  selectedSaid: number;
+  userChangesSaid: number;
   /** export calls, and those of them that were refused. */
   exports: number;
   exportsRefused: number;
@@ -57,7 +60,7 @@ const blocks = (msg: Json): Json[] => {
 export function stepsOf(lines: readonly string[]): Steps {
   const out: Steps = {
     finished: false, stop: null, model: null, cli: null, applyOps: 0, refused: 0, ops: 0, opKinds: {}, warningsSeen: 0,
-    render: 0, renderIds: 0, describe: 0, undo: 0, listIcons: 0, listTemplates: 0, exports: 0, exportsRefused: 0, otherTools: 0, turns: null, seconds: null, costUsd: null, tokens: null,
+    render: 0, renderIds: 0, describe: 0, undo: 0, listIcons: 0, listTemplates: 0, selectedSaid: 0, userChangesSaid: 0, exports: 0, exportsRefused: 0, otherTools: 0, turns: null, seconds: null, costUsd: null, tokens: null,
   };
   /** Which tool each call was, to read its answer by. */
   const calls = new Map<string, string>();
@@ -93,6 +96,11 @@ export function stepsOf(lines: readonly string[]): Steps {
     } else if (msg.type === 'user') {
       for (const block of blocks(msg)) {
         if (block.type === 'tool_result' && typeof block.tool_use_id === 'string' && calls.get(block.tool_use_id) === 'export' && block.is_error === true) out.exportsRefused += 1;
+        if (block.type === 'tool_result') {
+          const said = Array.isArray(block.content) ? block.content.filter(isObject).map((p) => str(p.text) ?? '').join('') : typeof block.content === 'string' ? block.content : '';
+          if (/"selected":\[/.test(said)) out.selectedSaid += 1;
+          if (/"userChanges":\{|the user changed the drawing since your last change/.test(said)) out.userChangesSaid += 1;
+        }
         if (block.type !== 'tool_result' || typeof block.tool_use_id !== 'string' || calls.get(block.tool_use_id) !== 'apply_ops') continue;
         if (block.is_error === true) {
           out.refused += 1;
