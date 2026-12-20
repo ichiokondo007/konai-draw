@@ -6216,6 +6216,421 @@ module.exports = async (ctx) => {
     wc.send('menu', 'new'); await sleep(500);
   }
 
+  // ---- live sync, stage 3: how it feels — what merely moved, the wait said, appearing in turn, sliding, following ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_POLISH_SHOTS;
+    const crypto = require('node:crypto');
+    const D = (expr) => js(`(() => { const d = window.__konaiDebug, s = d.state, live = s.live; return ${expr}; })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    const noticeNow = () => js(`(() => { const n = document.getElementById('live-notice'); return n.hidden ? '' : document.getElementById('live-words').textContent; })()`);
+    const dir = path.join(profile, 'live3');
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.mkdirSync(dir);
+    const file = path.join(dir, 'feel.konai');
+    const agentFile = path.join(profile, 'live-agent.json');
+    const onDisk = () => JSON.parse(fs.readFileSync(file, 'utf8'));
+    /** The file changed as an agent's server changes it; resolves when the app has taken it in (or not, after `wait` ms). */
+    const agent = async (change, wait = 3000) => {
+      const doc = typeof change === 'string' ? JSON.parse(change) : onDisk();
+      if (typeof change !== 'string') change(doc);
+      const text = JSON.stringify(doc, null, 2);
+      fs.writeFileSync(agentFile, JSON.stringify({ version: 1, writes: [{ file, revision: crypto.createHash('sha256').update(text).digest('hex').slice(0, 12) }] }));
+      const taken = await D('live.taken');
+      fs.writeFileSync(`${file}.tmp`, text); fs.renameSync(`${file}.tmp`, file);
+      const t0 = Date.now();
+      while (Date.now() - t0 < wait && await D('live.taken') === taken) await sleep(15);
+      await sleep(120);
+      return await D('live.taken') !== taken;
+    };
+    /** The file's next state worked out by operations on what the file holds (as a server would), then written. */
+    const agentOps = async (ops, wait = 3000) => {
+      const next = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(file, 'utf8'))}, ${JSON.stringify(ops)})`);
+      if (!next) throw new Error('the agent\'s operations were refused');
+      return agent(next, wait);
+    };
+    const boxLike = (doc, k, key, dx, dy, label) => { const src = doc.elements.find((e) => e.key === k); doc.elements.push({ ...src, id: `${key}-id-0000000000`.slice(0, 16), key, x: src.x + dx, y: src.y + dy, labels: { center: label } }); };
+    // The tests' clock: what is shown at a time can be looked at, whatever the machine's pace.
+    const clock = (ms) => js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`);
+    await js(`(() => { const d = window.__konaiDebug; d.state.live.autosave = false; d.state.live.clock = 0; d.state.live.osReduced = false; d.state.livePrefs = { motion: 'auto', reveal: true, follow: true, pinned: false }; d.state.view = { zoom: 1, scrollX: 320, scrollY: 300 }; window.dispatchEvent(new Event('resize')); })()`);
+    const made = await js(`(() => { const r = window.__konaiDebug.applyOps([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]); return JSON.parse(JSON.stringify(r)); })()`);
+    if (!made.ok) throw new Error(`the drawing for live sync was refused: ${made.error}`);
+    stub.nextSave = { canceled: false, filePath: file };
+    wc.send('menu', 'saveAs');
+    for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(50);
+    await sleep(600);
+    stub.nextSave = null;
+
+    // 3-1: what merely moved is neither lit nor counted.
+    await agent((doc) => { doc.elements.find((e) => e.key === 'web').x -= 120; boxLike(doc, 'db', 'cache', 0, 160, 'Cache'); });
+    check('polish: a box that merely moved is not lit and not counted — the line names what was added', (await noticeNow()) === 'AI が 1 個を足しました' && await D('live.lit.ids.size') === 1 && await D('live.last.moved') === 1 && await D('live.last.changed') === 0, await noticeNow());
+    await agent((doc) => { doc.elements.find((e) => e.key === 'api').y += 90; doc.elements.find((e) => e.key === 'db').y += 90; });
+    check('polish: a change that only moves things says so, and lights nothing', (await noticeNow()) === 'AI が 2 個を動かしました' && await D('live.lit.ids.size') === 0, await noticeNow());
+    await click('#live-close'); await sleep(100);
+    await agent((doc) => { doc.elements.find((e) => e.key === 'api').x += 2; });
+    check('polish: a move too small to see is taken in and not spoken of', (await noticeNow()) === '' && await D('live.last.moved') === 0 && await D('live.lit.ids.size') === 0, await noticeNow());
+
+    // 3-1: a change that waits while the person types is said after a while, and can be taken in at a press.
+    await key('t'); await sleep(150);
+    await clickAt(700, 620); await sleep(150);
+    await js(`(() => { const t = document.getElementById('text-editor'); t.value = '書きかけ'; t.dispatchEvent(new Event('input')); })()`); await sleep(200);
+    await clock(1000);
+    const waiting = await agent((doc) => { doc.elements.find((e) => e.key === 'web').labels.center = '画面'; }, 600);
+    check('polish: while the person types, a change waits, and nothing is said at first', !waiting && await D('!!live.waiting') && (await noticeNow()) === '' && (await by('web')).labels.center === 'Web');
+    await clock(2600); await sleep(450);
+    check('polish: after a second and a half the wait is said (below, away from what is typed), and the mark says it waits', (await noticeNow()) === 'AI の変更が待っています（操作を終えると取り込みます）' && await js(`document.getElementById('live-indicator').textContent`) === '● つながっています（自動保存なし）（待ち）'
+      && await js(`document.getElementById('live-now').hidden`) && await D('!!d.state.live.waiting'), `${await noticeNow()} | ${await js(`document.getElementById('live-indicator').textContent`)}`);
+    if (shotDir) { await sleep(150); fs.writeFileSync(path.join(shotDir, '3-1-change-waits.png'), (await wc.capturePage()).toPNG()); }
+    await clock(11200); await sleep(450);
+    check('polish: after ten seconds 今すぐ取り込む is offered', await js(`!document.getElementById('live-now').hidden`));
+    await click('#live-now'); await sleep(500);
+    check('polish: 今すぐ取り込む keeps what was typed, takes the change in at once, and the mark is as before', (await els()).some((e) => e.type === 'text' && e.text === '書きかけ') && (await by('web')).labels.center === '画面' && await D('live.last.waited') === true
+      && await js(`document.getElementById('live-indicator').textContent`) === '● つながっています（自動保存なし）' && await js(`document.getElementById('live-now').hidden`), JSON.stringify(await D('JSON.stringify(live.last)')));
+    await key('v'); await key('Escape');
+    // 3-2: what was added appears in turn — a show over the drawing, never in it.
+    const shown = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.presented()))`);
+    const seen = async (k) => (await shown()).find((e) => e.key === k);
+    const countBefore = (await els()).length;
+    // (The person has not touched anything for a while: the show takes its full time.)
+    await sleep(2200);
+    await clock(20000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'mail', label: 'メール' }, { key: 'queue', label: 'キュー' }], edges: [{ from: 'api', to: 'queue' }, { from: 'queue', to: 'mail' }] }]);
+    const motion = JSON.parse(await D('JSON.stringify(live.motion)'));
+    const drawingText = await js(`window.__konaiDebug.sceneText()`);
+    check('polish: a change with added elements starts a show; the drawing itself holds all of it from the start', !!motion && motion.appearing === 4 && motion.total > 150 && motion.total <= 1200 && (await els()).length === countBefore + 4
+      && JSON.parse(drawingText).elements.length === countBefore + 4 && (await shown()).length === countBefore, JSON.stringify([motion, (await shown()).length, countBefore]));
+    const order = [];
+    for (let t = 0; t <= motion.total + 20; t += 20) { await clock(20000 + t); const now = await shown(); order.push({ t, n: now.length, faint: now.filter((e) => e.opacity < 100).map((e) => e.key) }); }
+    const firstAt = (k) => order.find((o) => o.faint.includes(k))?.t ?? -1;
+    check('polish: they appear one after another, each growing from faint to full — boxes along the flow, a line after both its ends; all are there within the time said', order[0].n === countBefore && order.at(-1).n === countBefore + 4 && order.at(-1).faint.length === 0
+      && order.every((o, i) => i === 0 || o.n >= order[i - 1].n) && firstAt('queue') !== firstAt('mail') && Math.min(firstAt('queue'), firstAt('mail')) <= 20 && firstAt('api>queue') > firstAt('queue') && firstAt('queue>mail') > Math.max(firstAt('mail'), firstAt('queue')), JSON.stringify(order.map((o) => [o.t, o.n, o.faint.join('+')])));
+    check('polish: the show over, nothing more is in motion and every element is drawn as it is', await D('live.motion') === null && (await shown()).every((e) => e.opacity === 100));
+    /** A show kept as pictures: the screen at every 50 ms of the clock from `from`, as `<name>-NN.png`. */
+    const film = async (name, from, total) => {
+      if (!shotDir) return;
+      for (let t = 0, n = 0; t <= total + 50; t += 50, n++) { await clock(from + t); await sleep(60); fs.writeFileSync(path.join(shotDir, `${name}-${String(n).padStart(2, '0')}.png`), (await wc.capturePage()).toPNG()); }
+    };
+    await sleep(2200);
+    await clock(24000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'f1', label: '検索' }, { key: 'f2', label: '索引' }, { key: 'f3', label: '集計' }], edges: [{ from: 'api', to: 'f1' }, { from: 'f1', to: 'f2' }, { from: 'f2', to: 'f3' }] }]);
+    await film('3-2-appearing', 24000, JSON.parse(await D('JSON.stringify(live.motion)'))?.total ?? 600);
+    await clock(26000); await sleep(100);
+    // The person's touch ends the show at once; what they then take hold of is where it will be.
+    await clock(30000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'log', label: 'ログ' }], edges: [{ from: 'api', to: 'log' }] }]);
+    await clock(30010);
+    const midShow = (await shown()).length, allNow = (await els()).length;
+    mouse('mouseMove', 1100, 700); mouse('mouseDown', 1100, 700); mouse('mouseUp', 1100, 700); await sleep(200);
+    check('polish: a press of the person ends the show at once', midShow < allNow && await D('live.motion') === null && (await shown()).length === allNow, `${midShow} ${allNow}`);
+    // The next change ends the show before it and begins its own.
+    await sleep(2100);
+    await clock(40000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'm1', label: '監視' }], edges: [{ from: 'log', to: 'm1' }] }]);
+    await clock(40010);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'm2', label: '通知' }], edges: [{ from: 'm1', to: 'm2' }] }]);
+    check('polish: the next change ends the show before it: what that one added is there, and the new one\'s show begins', !!(await seen('m1')) && (await seen('m1')).opacity === 100 && !(await seen('m2')) && await D('live.motion.appearing') === 2, JSON.stringify(await D('JSON.stringify(live.motion)')));
+    await clock(42000); await sleep(100);
+    // A change that had to wait comes in at once, without show.
+    await key('t'); await sleep(150);
+    await clickAt(1180, 150); await sleep(200);
+    await js(`(() => { const t = document.getElementById('text-editor'); t.value = 'x'; t.dispatchEvent(new Event('input')); })()`);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'w1', label: '待った' }], edges: [{ from: 'm2', to: 'w1' }] }], 500);
+    await key('Escape'); await sleep(600);
+    check('polish: a change that waited for the person comes in at once, without show', !!(await by('w1')) && await D('live.motion') === null && await D('live.last.waited') === true, JSON.stringify([!!(await by('w1')), await D('JSON.stringify(live.motion)'), await D('JSON.stringify(live.last)'), await D('!!live.waiting'), await D('!!d.state.live.waiting')]));
+    await key('v');
+    // Less motion: by the app's own setting, and by the system's wish.
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; })()`);
+    await sleep(2100);
+    await clock(50000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'q1', label: '静か' }], edges: [{ from: 'w1', to: 'q1' }] }]);
+    check('polish: with 動き off the change is there at once — still lit and said', await D('live.motion') === null && !!(await seen('q1')) && await D('live.lit.ids.size') === 2 && (await noticeNow()) === 'AI が 2 個を足しました', await noticeNow());
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'auto' }; d.state.live.osReduced = true; })()`);
+    await clock(52000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'q2', label: 'OS' }], edges: [{ from: 'q1', to: 'q2' }] }]);
+    check('polish: with 動き on 自動 the system\'s wish for less motion is followed', await D('live.motion') === null && !!(await seen('q2')));
+    await js(`(() => { const d = window.__konaiDebug; d.state.live.osReduced = false; d.state.livePrefs = { ...d.state.livePrefs, reveal: false }; })()`);
+    await clock(54000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'q3', label: '一度に' }], edges: [{ from: 'q2', to: 'q3' }] }]);
+    check('polish: with 変更を順に見せる off the change is there at once', await D('live.motion') === null && !!(await seen('q3')));
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, reveal: true }; })()`);
+    // The settings: 既定 → 動き, kept in the preferences.
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="settings"]'); await sleep(500);
+    await click('#settings-tabs [data-tab="defaults"]'); await sleep(300);
+    await js(`(() => { const s = document.getElementById('settings-motion'); s.value = 'off'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('settings-live-reveal').click(); })()`);
+    await sleep(500);
+    // The file may be mid-write when it is read: read again until it parses.
+    const readPrefs = async () => { for (let i = 0; ; i++) { try { return JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')); } catch (err) { if (i > 20) throw err; await sleep(50); } } };
+    const kept = (await readPrefs()).live;
+    check('polish: 設定 → 既定 has 動き, 変更を順に見せる and 変更を追って視点を動かす; what is chosen is kept in the preferences', JSON.stringify(kept) === '{"motion":"off","reveal":false,"follow":true,"pinned":false}' && await D('s.livePrefs.motion') === 'off'
+      && await js(`!!document.getElementById('settings-live-follow')`), JSON.stringify(kept));
+    if (shotDir) { await sleep(200); fs.writeFileSync(path.join(shotDir, '3-2-settings-motion.png'), (await wc.capturePage()).toPNG()); }
+    await js(`(() => { const s = document.getElementById('settings-motion'); s.value = 'auto'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('settings-live-reveal').click(); })()`);
+    await sleep(300);
+    await click('#settings-close'); await sleep(300);
+    // ---- 3-3: what merely moved slides to its place ----
+    const near = (a, b, by = 1.5) => Math.abs(a - b) <= by;
+    const placeNow = async (k) => { const e = await seen(k); return e ? { x: e.x, y: e.y } : null; };
+    const webLine = await D(`(() => { const w = s.elements.find((e) => e.key === 'web'); return s.elements.find((e) => e.startBinding?.elementId === w.id || e.endBinding?.elementId === w.id)?.id ?? null; })()`);
+    const lineNow = async () => (await shown()).find((e) => e.id === webLine);
+    await sleep(2200);
+    await clock(60000);
+    const web0 = await by('web'), line0 = await lineNow();
+    await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 200 }]);
+    const slide = JSON.parse(await D('JSON.stringify(live.motion)'));
+    const atStart = await placeNow('web');
+    await clock(60080); await sleep(60);
+    const onWay = await placeNow('web'), lineOnWay = await lineNow();
+    check('polish: a box that merely moved slides — it starts where it stood, is most of the way after a third of 240 ms, and its line comes with it',
+      slide?.moving === 1 && slide?.appearing === 0 && slide?.total === 240 && near(atStart.y, web0.y) && onWay.y > web0.y + 100 && onWay.y < web0.y + 199
+      && !!webLine && !!line0 && !!lineOnWay && (Math.abs(lineOnWay.y - line0.y) > 20 || Math.abs(lineOnWay.height - line0.height) > 20) && (await by('web')).y === web0.y + 200,
+      JSON.stringify([slide, web0.y, atStart, onWay, line0, lineOnWay]));
+    check('polish: a move is said as a move and is not lit', (await noticeNow()) === 'AI が 1 個を動かしました' && await D('live.lit.ids.size') === 0, await noticeNow());
+    await clock(60250); await sleep(60);
+    check('polish: after 240 ms the box stands in its place and the show is over', await D('live.motion') === null && near((await placeNow('web')).y, web0.y + 200, 0.01));
+    // The next change while one slides: the box goes on from where it is shown — whether the next change moves it again or not.
+    await sleep(2200);
+    await clock(62000);
+    await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: -200 }]);
+    await film('3-3-sliding', 62000, 240);
+    await clock(64000); await sleep(100);
+    await sleep(2200);
+    await clock(64100);
+    await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 200 }]);
+    await clock(64180); await sleep(60);
+    const mid1 = await placeNow('web');
+    await agentOps([{ op: 'move', ids: ['web'], dx: 300, dy: 0 }]);
+    const mid2 = await placeNow('web'), again = JSON.parse(await D('JSON.stringify(live.motion)'));
+    check('polish: moved again while it slides, the box goes on from where it is shown', again?.moving === 1 && near(mid2.x, mid1.x) && near(mid2.y, mid1.y) && mid1.y > web0.y + 50 && (await by('web')).x === web0.x + 300, JSON.stringify([mid1, mid2, again]));
+    await clock(64260); await sleep(60);
+    const mid3 = await placeNow('web');
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 's1', label: '滑る間に' }], edges: [{ from: 'q3', to: 's1' }] }]);
+    const mid4 = await placeNow('web'), both = JSON.parse(await D('JSON.stringify(live.motion)'));
+    check('polish: a change of something else while it slides does not make it jump; the slide comes first, then what was added appears', both?.moving === 1 && both?.appearing === 2 && near(mid4.x, mid3.x) && near(mid4.y, mid3.y)
+      && mid3.x > web0.x + 150 && mid3.x < web0.x + 299.5 && both.total >= 240 + 120 && !(await seen('s1')), JSON.stringify([mid3, mid4, both]));
+    await clock(64260 + 230); await sleep(60);
+    const before240 = !(await seen('s1'));
+    await clock(64260 + 300); await sleep(60);
+    const s1in = await seen('s1');
+    check('polish: what was added waits for the slide (240 ms), then appears', before240 && !!s1in && s1in.opacity > 0 && s1in.opacity < 100 && near((await placeNow('web')).x, web0.x + 300, 0.01), JSON.stringify([before240, s1in]));
+    // A touch ends a slide too.
+    await clock(66000); await sleep(100);
+    await sleep(2200);
+    await agentOps([{ op: 'move', ids: ['web'], dx: -300, dy: -200 }]);
+    const sliding = (await D('live.motion.moving')) === 1;
+    await wc.sendInputEvent({ type: 'mouseDown', x: 1180, y: 150, button: 'left', clickCount: 1 }); await wc.sendInputEvent({ type: 'mouseUp', x: 1180, y: 150, button: 'left', clickCount: 1 }); await sleep(150);
+    const stood = await placeNow('web');
+    check('polish: a press ends the slide — the box stands in its place', sliding && await D('live.motion') === null && near(stood.x, web0.x, 0.01) && near(stood.y, web0.y, 0.01), JSON.stringify([sliding, stood, web0.x, web0.y]));
+    await key('Escape'); await sleep(100);
+    // No slide: with less motion, out of sight at both ends, and a move one would not see.
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; })()`);
+    await sleep(2200);
+    await clock(68000);
+    await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 120 }]);
+    check('polish: with 動き off a moved box stands in its place at once', await D('live.motion') === null && near((await placeNow('web')).y, web0.y + 120, 0.01) && (await noticeNow()) === 'AI が 1 個を動かしました', await noticeNow());
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'auto' }; })()`);
+    const viewWas = await D('JSON.stringify(s.view)');
+    await js(`(() => { const d = window.__konaiDebug; d.state.view = { ...d.state.view, scrollX: d.state.view.scrollX - 30000 }; d.requestDraw?.(); window.dispatchEvent(new Event('resize')); })()`);
+    await clock(70000);
+    await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: -120 }]);
+    check('polish: what moved out of sight is not slid (nothing would be seen)', await D('live.motion') === null && await D('live.last.moved') === 1, await D('JSON.stringify([live.motion, live.last])'));
+    await js(`(() => { const d = window.__konaiDebug; d.state.view = ${viewWas}; window.dispatchEvent(new Event('resize')); })()`);
+    await sleep(200);
+    // ---- 3-4: the view after a change — watching, 追いかける, off ----
+    const viewNow = async () => JSON.parse(await D('JSON.stringify(s.view)'));
+    const sameView = (a, b) => near(a.zoom, b.zoom, 1e-6) && near(a.scrollX, b.scrollX, 0.01) && near(a.scrollY, b.scrollY, 0.01);
+    /** Where the middle of an element is on the screen, as a share of the window (0.5, 0.5: the middle). */
+    const onScreen = async (k) => { const e = await by(k), v = await viewNow(); const size = await js(`[window.innerWidth, window.innerHeight]`); return [(e.x + e.width / 2 + v.scrollX) * v.zoom / size[0], (e.y + e.height / 2 + v.scrollY) * v.zoom / size[1]]; };
+    const inMiddle = (p) => near(p[0], 0.5, 0.06) && near(p[1], 0.5, 0.08);
+    const pointerShown = () => js(`!document.getElementById('live-pointer').hidden`);
+    const farBox = (k, x, y, label) => ({ op: 'create', element: { type: 'rectangle', key: k, x, y, width: 160, height: 80, labels: { center: label } } });
+    // Off (the person moved the view long ago): a change out of sight is pointed at, the view stays.
+    await sleep(3100);
+    await clock(80000);
+    const v0 = await viewNow();
+    await agentOps([farBox('far0', 6000, 200, '遠く 0')]);
+    check('polish: without 追いかける the view stays and a change out of sight is pointed at', sameView(await viewNow(), v0) && await D('live.follow') === 'off' && await D('live.viewTo') === null && await pointerShown()
+      && await js(`document.getElementById('live-eye').hidden && document.getElementById('live-follow').textContent === '変更を追いかける'`), await D('JSON.stringify([live.follow, live.viewTo])'));
+    // 追いかける: switched on in the mark's menu; an eye beside the mark; kept in the preferences.
+    await click('#live-indicator'); await sleep(250);
+    await click('#live-follow'); await sleep(500);
+    check('polish: 追いかける is switched on in the mark\'s menu — an eye in the mark (in the dot\'s place), kept in the preferences', (await readPrefs()).live.pinned === true
+      && await js(`(() => { const e = document.getElementById('live-eye'), i = document.getElementById('live-indicator'); const a = e.getBoundingClientRect(), b = i.getBoundingClientRect(); return !e.hidden && a.left >= b.left && a.right <= b.left + 34 && !i.textContent.startsWith('●') && i.textContent.startsWith('つながっています') && document.getElementById('live-follow').textContent === '追いかけるのを止める'; })()`), JSON.stringify((await readPrefs()).live));
+    if (shotDir) { await click('#live-indicator'); await sleep(250); fs.writeFileSync(path.join(shotDir, '3-4-following-menu.png'), (await wc.capturePage()).toPNG()); await click('#live-indicator'); await sleep(200); }
+    await sleep(3100);
+    await clock(82000);
+    const v1 = await viewNow();
+    await agentOps([farBox('far1', 5000, 3000, '遠く 1')]);
+    const go = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo, live.motion])'));
+    const vStart = await viewNow(), hiddenYet = !(await seen('far1'));
+    await clock(82100); await sleep(60);
+    const vMid = await viewNow(), stillHidden = !(await seen('far1'));
+    await clock(82310); await sleep(60);
+    const vEnd = await viewNow(), far1 = await seen('far1');
+    check('polish: with 追いかける the view slides (300 ms) to a change out of sight — its middle to the middle, the zoom as it was — and only then the change is shown',
+      go[0] === 'pinned' && !!go[1] && go[2]?.at === 82300 && sameView(vStart, v1) && hiddenYet && stillHidden && !sameView(vMid, v1) && !sameView(vMid, go[1]) && sameView(vEnd, go[1]) && vEnd.zoom === v1.zoom
+      && inMiddle(await onScreen('far1')) && !!far1 && far1.opacity > 0 && far1.opacity < 100 && !(await pointerShown()) && await D('live.viewTo') === null,
+      JSON.stringify([go, v1, vMid, vEnd, await onScreen('far1'), far1]));
+    await clock(84000); await sleep(100);
+    // What is all in sight already does not move the view.
+    await sleep(3100);
+    await agentOps([{ op: 'update', id: 'far1', set: { labels: { center: 'ここ' } } }]);
+    check('polish: a change that is all in sight does not move the view', sameView(await viewNow(), vEnd) && await D('live.viewTo') === null && await D('live.follow') === 'pinned');
+    // Right after the person touched the app the view is left alone (3 s): the change is pointed at.
+    await key('v'); await sleep(100);
+    await clock(86000);
+    await agentOps([farBox('far2', -4000, -2000, '遠く 2')]);
+    check('polish: within 3 s of the person\'s touch the view is left alone — the change is pointed at', sameView(await viewNow(), vEnd) && await D('live.viewTo') === null && await pointerShown());
+    // The person moves the view: 追いかける stays on; the next change is followed again. The film of it.
+    /** The person turns the wheel: waited for until the view has moved (a busy machine takes its time). */
+    const wheelAway = async () => { const was = await viewNow(); wc.sendInputEvent({ type: 'mouseWheel', x: 700, y: 500, deltaX: 0, deltaY: -240, canScroll: true }); for (let i = 0; i < 60 && sameView(await viewNow(), was); i++) await sleep(50); await sleep(300); return viewNow(); };
+    const vWheeled = await wheelAway();
+    await sleep(3100);
+    await clock(88000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'far3', label: '遠く 3' }, { key: 'far4', label: '遠く 4' }], edges: [{ from: 'far2', to: 'far3' }, { from: 'far3', to: 'far4' }] }]);
+    const go2 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo])'));
+    await film('3-4-following', 88000, 300 + (JSON.parse(await D('JSON.stringify(live.motion)'))?.total ?? 300));
+    check('polish: 追いかける stays on when the person moves the view — the next change is followed again', !sameView(vWheeled, vEnd) && go2[0] === 'pinned' && !!go2[1] && sameView(await viewNow(), go2[1]) && (await readPrefs()).live.pinned === true, JSON.stringify([vWheeled, go2]));
+    // The next change while the view slides: it turns to the new place from where it is.
+    await clock(90000); await sleep(100);
+    await sleep(3100);
+    await agentOps([farBox('far5', 9000, -3000, '遠く 5')]);
+    const to5 = JSON.parse(await D('JSON.stringify(live.viewTo)'));
+    await clock(90120); await sleep(60);
+    const vOnWay = await viewNow();
+    await agentOps([farBox('far6', -7000, 5000, '遠く 6')]);
+    const to6 = JSON.parse(await D('JSON.stringify(live.viewTo)')), vTurn = await viewNow();
+    await clock(90120 + 310); await sleep(60);
+    check('polish: a change while the view slides turns it to the new place from where it is', !!to5 && !!to6 && !sameView(to5, to6) && sameView(vTurn, vOnWay) && !sameView(vOnWay, to5) && sameView(await viewNow(), to6) && inMiddle(await onScreen('far6')), JSON.stringify([to5, to6, vOnWay, vTurn]));
+    // A touch while the view slides: it stays where it has come to.
+    await clock(92000); await sleep(100);
+    await sleep(3100);
+    await agentOps([farBox('far7', 3000, 9000, '遠く 7')]);
+    const to7 = JSON.parse(await D('JSON.stringify(live.viewTo)'));
+    await clock(92100); await sleep(60);
+    const vHeld = await viewNow();
+    await key('v'); await sleep(100);
+    await clock(92400); await sleep(60);
+    check('polish: a touch while the view slides leaves it where it has come to', !!to7 && sameView(await viewNow(), vHeld) && !sameView(vHeld, to7) && await D('live.viewTo') === null && !!(await seen('far7')), JSON.stringify([to7, vHeld]));
+    // Changes all over a big drawing (more than three screens apart): the whole drawing.
+    await js(`(() => { const d = window.__konaiDebug; d.state.view = { ...d.state.view, zoom: 1 }; window.dispatchEvent(new Event('resize')); })()`);
+    await sleep(3100);
+    await clock(94000);
+    const zoomWas = (await viewNow()).zoom;
+    await agentOps([farBox('wide1', -3000, 0, '左の端'), farBox('wide2', 3000, 0, '右の端')]);
+    await clock(94310); await sleep(60);
+    const wideView = await viewNow(), w1 = await onScreen('wide1'), w2 = await onScreen('wide2');
+    check('polish: changes more than three screens apart show the whole drawing', wideView.zoom < zoomWas && w1[0] > 0 && w1[0] < 1 && w2[0] > 0 && w2[0] < 1 && w1[1] > 0 && w1[1] < 1, JSON.stringify([zoomWas, wideView, w1, w2]));
+    await clock(96000); await sleep(100);
+    // Less motion: the view is there at once.
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; d.state.view = { ...d.state.view, zoom: 1 }; })()`);
+    await sleep(3100);
+    await agentOps([farBox('far8', 2000, -6000, '遠く 8')]);
+    check('polish: with 動き off the view is on the change at once', await D('live.viewTo') === null && inMiddle(await onScreen('far8')) && await D('live.motion') === null, JSON.stringify(await onScreen('far8')));
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'auto' }; })()`);
+    // 変更を追って視点を動かす off (the settings): the view never moves; the menu has no 追いかける, no eye.
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, follow: false }; window.dispatchEvent(new Event('resize')); })()`);
+    await sleep(3100);
+    const vFixed = await viewNow();
+    await agentOps([farBox('far9', -3000, 7000, '遠く 9')]);
+    check('polish: with 変更を追って視点を動かす off the view never moves — the change is pointed at; no 追いかける in the menu, no eye', sameView(await viewNow(), vFixed) && await D('live.follow') === 'off' && await pointerShown()
+      && await js(`document.getElementById('live-eye').hidden && document.getElementById('live-follow').hidden`));
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, follow: true }; window.dispatchEvent(new Event('resize')); })()`);
+    await sleep(200);
+    // Switched off in the menu: the view stays again.
+    await click('#live-indicator'); await sleep(250);
+    await click('#live-follow'); await sleep(500);
+    await sleep(3100);
+    const vOff = await viewNow();
+    await agentOps([farBox('far10', 8000, 8000, '遠く 10')]);
+    check('polish: 追いかける switched off in the menu — the view stays, the eye is gone, the preferences know', sameView(await viewNow(), vOff) && await D('live.follow') === 'off' && (await readPrefs()).live.pinned === false && await js(`document.getElementById('live-eye').hidden && document.getElementById('live-indicator').textContent.startsWith('● ')`));
+    // Watching: an empty drawing's first elements bring the whole into view, sliding; it stays on the whole until the person moves the view.
+    const textWas = fs.readFileSync(file, 'utf8');
+    await agent((doc) => { doc.elements = []; });
+    await sleep(300);
+    // (What the person drew themselves is theirs and stays: taken away by hand.)
+    await key('a', ['control']); await sleep(150);
+    await key('Delete'); await sleep(300);
+    const emptied = await D('s.elements.length');
+    await clock(100000);
+    await agentOps([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'a', label: 'はじめ' }, { key: 'b', label: 'つぎ' }], edges: [{ from: 'a', to: 'b' }] }]);
+    const watch1 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo, live.motion?.at])'));
+    await clock(100310); await sleep(60);
+    const vWhole = await viewNow();
+    await clock(102000); await sleep(100);
+    await agentOps([farBox('c', 4000, 2500, 'はなれて')]);
+    const watch2 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo])'));
+    await clock(102310); await sleep(60);
+    const cAt = await onScreen('c'), aAt = await onScreen('a');
+    check('polish: while the person only watches, the view slides to keep the whole drawing in sight', emptied === 0 && watch1[0] === 'watching' && !!watch1[1] && watch1[2] === 100300 && sameView(vWhole, watch1[1]) && watch2[0] === 'watching' && !!watch2[1]
+      && cAt[0] > 0 && cAt[0] < 1 && cAt[1] > 0 && cAt[1] < 1 && aAt[0] > 0 && aAt[0] < 1, JSON.stringify([watch1, watch2, cAt, aAt]));
+    const vMoved = await wheelAway();
+    await clock(104000);
+    await agentOps([farBox('e', -6000, -4000, 'もっとはなれて')]);
+    check('polish: once the person moved the view it is left alone', sameView(await viewNow(), vMoved) && await D('live.follow') === 'off' && await D('live.viewTo') === null && await pointerShown());
+    await agent(textWas);
+    await sleep(300);
+    await clock(106000); await sleep(100);
+    //POLISH-MORE
+    // How it runs by the real clock: the frames while a change is shown — in this drawing, and in one of 2,000 boxes.
+    const part = process.env.KONAI_POLISH_PART ?? 'x';
+    /** A change written by the real clock; the time to the first sight of it, and the frames (ms apart) while it is shown. */
+    const timed = async (target, ops) => {
+      await js(`window.__konaiDebug.state.live.clock = null`);
+      await sleep(3100);
+      const next = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(target, 'utf8'))}, ${JSON.stringify(ops)})`);
+      if (!next) throw new Error('the timed change was refused');
+      fs.writeFileSync(agentFile, JSON.stringify({ version: 1, writes: [{ file: target, revision: crypto.createHash('sha256').update(next).digest('hex').slice(0, 12) }] }));
+      const taken = await D('live.taken');
+      // The frames are counted in the page from the moment of writing.
+      const frames = js(`new Promise((ok) => { const out = []; let last = performance.now(); const end = last + 1700; const tick = (t) => { out.push(Math.round((t - last) * 10) / 10); last = t; if (t < end) requestAnimationFrame(tick); else ok(out); }; requestAnimationFrame(tick); })`);
+      const w0 = Date.now();
+      fs.writeFileSync(`${target}.tmp`, next); fs.renameSync(`${target}.tmp`, target);
+      while (Date.now() - w0 < 4000 && await D('live.taken') === taken) await sleep(10);
+      const toScreen = Date.now() - w0;
+      const gaps = (await frames).slice(1).sort((a, b) => a - b);
+      return { toScreenMs: toScreen, mergeMs: await D('live.last.ms'), frames: gaps.length, frameMedianMs: gaps[Math.floor(gaps.length / 2)], frame95Ms: gaps[Math.floor(gaps.length * 0.95)], frameWorstMs: gaps.at(-1) };
+    };
+    const smallTimes = await timed(file, [{ op: 'diagram', layout: 'keep', nodes: [{ key: 't1', label: '計測 1' }, { key: 't2', label: '計測 2' }], edges: [{ from: 'api', to: 't1' }, { from: 't1', to: 't2' }] }]);
+    const bigFile = path.join(dir, 'big.konai');
+    const one = onDisk().elements.find((e) => e.key === 'api');
+    fs.writeFileSync(bigFile, JSON.stringify({ type: 'konai-draw', version: 2, elements: Array.from({ length: 2000 }, (_, i) => ({ ...one, id: `big${String(i).padStart(13, '0')}`, key: `n${i}`, x: (i % 50) * 220, y: Math.floor(i / 50) * 110, labels: { center: `箱 ${i}` } })), appState: {} }));
+    stub.nextOpen = { canceled: false, filePaths: [bigFile] };
+    wc.send('menu', 'open'); await sleep(1800);
+    stub.nextOpen = null;
+    await js(`window.__konaiDebug.state.live.autosave = false`);
+    const bigTimes = await timed(bigFile, [{ op: 'diagram', layout: 'keep', nodes: Array.from({ length: 10 }, (_, i) => ({ key: `add${i}`, label: `追加 ${i}` })), edges: [{ from: 'n0', to: 'add0' }] }]);
+    // The same again with the motion off: what the show itself costs is the difference.
+    await js(`(() => { const s = window.__konaiDebug.state; s.livePrefs = { ...s.livePrefs, motion: 'off' }; })()`);
+    const bigStill = await timed(bigFile, [{ op: 'diagram', layout: 'keep', nodes: Array.from({ length: 10 }, (_, i) => ({ key: `still${i}`, label: `静か ${i}` })), edges: [{ from: 'n1', to: 'still0' }] }]);
+    await js(`(() => { const s = window.__konaiDebug.state; s.livePrefs = { ...s.livePrefs, motion: 'auto' }; })()`);
+    // A slide in the big drawing: 150 boxes at once (timed), and more than 200 (they stand there at once).
+    const bigSlide = await timed(bigFile, [{ op: 'move', ids: Array.from({ length: 150 }, (_, i) => `n${i}`), dx: 0, dy: 30 }]);
+    const slidMany = await D('live.last.moved');
+    await sleep(2200);
+    const lastBefore = await D('live.taken');
+    const moved300 = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(bigFile, 'utf8'))}, ${JSON.stringify([{ op: 'move', ids: Array.from({ length: 300 }, (_, i) => `n${i}`), dx: 0, dy: -30 }])})`);
+    fs.writeFileSync(`${bigFile}.tmp`, moved300); fs.renameSync(`${bigFile}.tmp`, bigFile);
+    for (let i = 0; i < 300 && await D('live.taken') === lastBefore; i++) await sleep(15);
+    check('polish: up to 200 moved boxes slide; more stand in their places at once', slidMany === 150 && await D('live.last.moved') === 300 && await D('live.motion') === null, JSON.stringify([slidMany, await D('JSON.stringify([live.last, live.motion])')]));
+    // 追いかける in the big drawing: the view slides across 2,000 boxes to a change far away.
+    await js(`(() => { const s = window.__konaiDebug.state; s.livePrefs = { ...s.livePrefs, pinned: true }; })()`);
+    const bigFollow = await timed(bigFile, [{ op: 'create', element: { type: 'rectangle', key: 'faraway', x: 9000, y: 3800, width: 160, height: 80, labels: { center: '遠く' } } }]);
+    const followed = await D('live.follow');
+    await js(`(() => { const s = window.__konaiDebug.state; s.livePrefs = { ...s.livePrefs, pinned: false }; })()`);
+    check('polish: the view follows in the big drawing too', followed === 'pinned', String(followed));
+    const polishTimes = { part, small: smallTimes, large: bigTimes, largeMotionOff: bigStill, largeSlide150: bigSlide, largeFollow: bigFollow };
+    console.log(`POLISH-TIMES ${JSON.stringify(polishTimes)}`);
+    if (shotDir) fs.writeFileSync(path.join(shotDir, `times-${part}.json`), `${JSON.stringify(polishTimes, null, 1)}\n`);
+    // Wide limits (the machine is often busy): the numbers themselves are kept with the samples.
+    check('polish: with the show, a change is still on screen as fast — a small drawing and 2,000 boxes — and the page keeps drawing', smallTimes.toScreenMs < 1000 && bigTimes.toScreenMs < 1500 && smallTimes.frameMedianMs < 40, JSON.stringify(polishTimes));
+    await js(`window.__konaiDebug.state.live.clock = null`);
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+  }
+
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
   {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');

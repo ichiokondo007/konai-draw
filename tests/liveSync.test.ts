@@ -101,3 +101,99 @@ test('what changed between two drawings, by the names an agent uses', () => {
   assert.equal(c.added[0], after.at(-1)?.id, 'one without a key is named by its id');
   assert.deepEqual(changesBetween(START, fromFile(START)), { added: [], changed: [], removed: [] });
 });
+
+// ---- stage 3: what merely moved, and the order in which what was added appears ----
+import { movedOnly, revealPlan } from '../src/core/liveSync.ts';
+
+test('what merely moved: the same thing standing elsewhere — not what was reworded, not a move of less than 4 px; a frame may change its size with it', () => {
+  const before = fromFile(run([], [{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }], groups: [{ key: 'back', label: '裏側', members: ['api', 'db'] }] },
+    { op: 'create', element: { type: 'text', key: 'title', x: 0, y: -120, text: '構成' } }]));
+  const after = fromFile(run(before, [{ op: 'move', ids: ['web'], dx: -90, dy: 0 }, { op: 'move', ids: ['api'], dx: 2, dy: 1 }, { op: 'move', ids: ['title'], dx: 0, dy: 40 },
+    { op: 'update', id: 'db', set: { label: 'PostgreSQL', x: key(before, 'db').x + 200 } }, { op: 'update', id: 'back', set: { x: key(before, 'back').x - 10, width: key(before, 'back').width + 230 } }]));
+  const ids = after.filter((el, i) => printOf(el) !== printOf(before[i])).map((el) => el.id);
+  const m = movedOnly(before, after, ids);
+  assert.deepEqual(keys(after, m.moved.map((v) => v.id)), ['back', 'title', 'web']);
+  assert.deepEqual(keys(after, m.still), ['api'], 'a move one would not see');
+  const web = m.moved.find((v) => v.id === key(after, 'web').id);
+  assert.deepEqual([web?.from.x, web?.to.x], [key(before, 'web').x, key(before, 'web').x - 90]);
+  const back = m.moved.find((v) => v.id === key(after, 'back').id);
+  assert.equal((back?.to.width ?? 0) - (back?.from.width ?? 0), 230, 'a frame that holds things may grow as it moves');
+  assert.equal(m.moved.some((v) => v.id === key(after, 'db').id), false, 'reworded: a change, not a move');
+  // A box that changed its size (and holds nothing) is changed, not moved.
+  const grown = fromFile(run(before, [{ op: 'update', id: 'web', set: { width: 300 } }]));
+  assert.deepEqual(movedOnly(before, grown, [key(grown, 'web').id]), { moved: [], still: [] });
+});
+
+test('the order in which what was added appears: boxes along the flow, a line after both its ends, a frame with the first thing it holds; never longer than 1.2 s', () => {
+  const all = fromFile(run([], [{ op: 'diagram', layout: 'LR', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }, { key: 'c', label: 'C' }], edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }], groups: [{ key: 'g', label: '枠', members: ['b', 'c'] }] }]));
+  const p = revealPlan(all, all, 'LR');
+  const at = (k: string) => p.at.get(key(all, k).id) ?? -1;
+  assert.deepEqual([at('a'), at('b'), at('c')], [0, 60, 120], 'left to right, 60 ms apart');
+  assert.equal(at('g'), at('b'), 'the frame comes with the first thing in it');
+  assert.equal(at('a>b'), at('b') + 40, 'a line after both its ends');
+  assert.equal(at('b>c'), at('c') + 40);
+  assert.equal(p.each, 120);
+  assert.equal(p.total, at('b>c') + 120);
+  // A line to a box that was there before waits only for the new end.
+  const more = fromFile(run(all, [{ op: 'diagram', layout: 'keep', nodes: [{ key: 'd', label: 'D' }], edges: [{ from: 'a', to: 'd' }] }]));
+  const added = more.filter((el) => !all.some((o) => o.id === el.id));
+  const q = revealPlan(added, more, 'LR');
+  assert.deepEqual([q.at.get(key(more, 'd').id), q.at.get(key(more, 'a>d').id)], [0, 40]);
+  // Top to bottom when the drawing runs so.
+  const tb = fromFile(run([], [{ op: 'diagram', layout: 'TB', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], edges: [{ from: 'a', to: 'b' }] }]));
+  assert.ok((revealPlan(tb, tb, 'TB').at.get(key(tb, 'a').id) ?? 9) < (revealPlan(tb, tb, 'TB').at.get(key(tb, 'b').id) ?? 0));
+  // Many: the times are drawn together so that all is there by 1.2 s; very many come all at once.
+  const many = fromFile(run([], [{ op: 'diagram', layout: 'LR', nodes: Array.from({ length: 60 }, (_, i) => ({ key: `n${i}`, label: `N${i}` })) }]));
+  const r = revealPlan(many, many, 'LR');
+  assert.ok(r.total <= 1200 && r.total > 1000, String(r.total));
+  assert.ok(Math.max(...r.at.values()) + r.each <= 1200);
+  const crowd = fromFile(run([], [{ op: 'diagram', layout: 'LR', nodes: Array.from({ length: 160 }, (_, i) => ({ key: `n${i}`, label: `N${i}` })) }]));
+  const s = revealPlan(crowd, crowd, 'LR');
+  assert.deepEqual([new Set(s.at.values()).size, s.each, s.total], [1, 200, 200]);
+  assert.deepEqual(revealPlan([], all, 'LR'), { at: new Map(), each: 120, total: 0 });
+});
+
+import { readLivePrefs } from '../src/core/liveSync.ts';
+
+test('how the person wants changes shown, as kept in the preferences: what is good is taken, the rest is the usual', () => {
+  assert.deepEqual(readLivePrefs({}), { motion: 'auto', reveal: true, follow: true, pinned: false });
+  assert.deepEqual(readLivePrefs({ live: { motion: 'off', reveal: false, follow: false, pinned: true } }), { motion: 'off', reveal: false, follow: false, pinned: true });
+  assert.deepEqual(readLivePrefs({ live: { motion: 'fast', reveal: 'yes', pinned: 1 } }), { motion: 'auto', reveal: true, follow: true, pinned: false });
+  assert.deepEqual(readLivePrefs({ live: 'x' }), { motion: 'auto', reveal: true, follow: true, pinned: false });
+});
+
+// ---- stage 3-3: what merely moved slides to its place ----
+import { SLIDE, easeOut, slideFrame } from '../src/core/liveSync.ts';
+import { isLinear } from '../src/core/bindings.ts';
+
+test('a slide: moved elements on their way (fast first, then slower), the lines tied to them led to where they stand; the rest untouched', () => {
+  const before = fromFile(run([], [{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]));
+  const after = fromFile(run(before, [{ op: 'move', ids: ['web'], dx: 0, dy: 300 }]));
+  const web = key(after, 'web'), was = key(before, 'web');
+  const moves = movedOnly(before, after, [web.id]).moved;
+  assert.equal(moves.length, 1);
+  assert.deepEqual([SLIDE.ms, SLIDE.most], [240, 200]);
+  assert.deepEqual([easeOut(-1), easeOut(0), easeOut(1), easeOut(2)], [0, 0, 1, 1]);
+  assert.ok(easeOut(0.5) > 0.8, 'most of the way in the first half');
+  // At the start it stands where it stood; its line starts where it started.
+  const first = slideFrame(after, moves, 0);
+  assert.equal(key(first, 'web').y, was.y);
+  const lineOf = (els: readonly DrawElement[]) => els.find((el) => isLinear(el) && el.startBinding?.elementId === web.id);
+  const lineWas = before.find((el) => isLinear(el) && el.startBinding?.elementId === was.id);
+  assert.ok(lineWas && lineOf(first));
+  assert.ok(Math.abs((lineOf(first)?.y ?? 0) - lineWas.y) < 2 && Math.abs((lineOf(first)?.x ?? 0) - lineWas.x) < 2, 'the tied line starts where it started');
+  // Half-way through the time it is most of the way there, and its line has come with it.
+  const mid = slideFrame(after, moves, 0.5);
+  const y = key(mid, 'web').y;
+  assert.ok(y > was.y + 150 && y < web.y, `on its way (${y})`);
+  const midLine = lineOf(mid), endLine = lineOf(after);
+  assert.ok(midLine && endLine && isLinear(midLine) && isLinear(endLine));
+  const startY = (el: DrawElement) => (isLinear(el) ? el.y + el.points[0][1] : 0);
+  assert.ok(startY(midLine) > startY(lineWas) + 100 && startY(midLine) < startY(endLine) + 1, 'the line follows the box');
+  // What does not move, and no line of which moves, is the very same object; at the end the list itself comes back.
+  assert.equal(key(mid, 'db'), key(after, 'db'));
+  const other = after.find((el) => isLinear(el) && el.startBinding?.elementId === key(after, 'api').id);
+  assert.equal(mid.find((el) => el.id === other?.id), other);
+  assert.equal(slideFrame(after, moves, 1), after);
+  assert.equal(slideFrame(after, [], 0.3), after);
+});

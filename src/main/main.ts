@@ -389,13 +389,22 @@ ipcMain.handle('load-prefs', async (): Promise<Record<string, unknown>> => {
     return {};
   }
 });
+/** The saves of the preferences, one after another: two written at once could leave a file of both, unreadable. */
+let prefsSaved: Promise<void> = Promise.resolve();
 ipcMain.handle('save-prefs', async (_e, obj: unknown): Promise<void> => {
-  try {
-    await fs.mkdir(app.getPath('userData'), { recursive: true });
-    await fs.writeFile(userFile('prefs.json'), JSON.stringify(obj ?? {}));
-  } catch {
-    // Preferences are best effort.
-  }
+  const text = JSON.stringify(obj ?? {});
+  prefsSaved = prefsSaved.then(async () => {
+    try {
+      await fs.mkdir(app.getPath('userData'), { recursive: true });
+      // Written beside and put in place: a reader never sees half a file.
+      const file = userFile('prefs.json');
+      await fs.writeFile(`${file}.tmp`, text);
+      await fs.rename(`${file}.tmp`, file);
+    } catch {
+      // Preferences are best effort.
+    }
+  });
+  await prefsSaved;
 });
 ipcMain.handle('confirm-discard', async (): Promise<DiscardChoice> => {
   const res = await showMessageBox({
