@@ -34,6 +34,7 @@ import type { LabelSlot } from './labels.ts';
 import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts';
 import { centerOf, keepTurnedCorner, outerBounds, unionOuterBounds } from './rotate.ts';
 import { besidePlace, prefixedKey, templateCopy } from './templates.ts';
+import { parseMermaidKind } from './mermaidKinds.ts';
 import type { Template } from './templates.ts';
 import { isKey, parse, serialize, withoutKey } from './scene.ts';
 import { SHAPE_CATALOG, SHAPE_NAMES, isBoxShape, isShapeName, shapeOf } from './shapes.ts';
@@ -1187,6 +1188,14 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid`);
             if (typeof op.text !== 'string') throw new OpError('mermaid: text must be the flowchart as a text');
             if (op.text.length > MAX_MERMAID_TEXT) throw new OpError(`mermaid: the text is at most ${MAX_MERMAID_TEXT} characters`);
+            // A sequenceDiagram, an erDiagram or a mindmap is drawn by its kind (mermaidKinds.ts reads it into the kind's operation).
+            const kind = parseMermaidKind(op.text);
+            if (kind) {
+              if (!kind.ok) throw new OpError(`mermaid: ${kind.error}`);
+              notes.push(...kind.notes);
+              runOp({ ...kind.op, ...(op.x === undefined ? {} : { x: op.x }), ...(op.y === undefined ? {} : { y: op.y }) });
+              break;
+            }
             const got = parseMermaid(op.text);
             if (!got.ok) throw new OpError(`mermaid: ${got.error}`);
             notes.push(...got.notes);

@@ -48,7 +48,7 @@ A flowchart you have as Mermaid text goes in as it is, as the same diagram:
   Later operations name them by these keys.
 - Give the text again after editing it and only the differences are changed: known ids keep their elements, new ids
   are added. Nothing is deleted — use delete with keys for what you took out of the text.
-- Only flowchart / graph is read; any other kind of diagram, or a line that cannot be read, is refused with its line
+- flowchart / graph is read (a sequenceDiagram, erDiagram or mindmap text is drawn by its kind); any other diagram, or a line that cannot be read, is refused with its line
   number and nothing is made. What has no counterpart here (click, linkStyle, styles other than fill and stroke, a few
   shapes, a link from a box to itself) is left out and listed in warnings as "mermaid: line N: …". layout says the direction over the text's.
 

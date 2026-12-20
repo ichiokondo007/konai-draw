@@ -3888,8 +3888,8 @@ module.exports = async (ctx) => {
     check('mermaid: … > Mermaid を取り込む… opens the window, empty, its button off', await shown() && await js(`document.getElementById('mermaid-import-text').value === '' && document.getElementById('mermaid-import-run').disabled && document.activeElement === document.getElementById('mermaid-import-text')`));
     if (process.env.KONAI_MERMAID_SHOT) { await type(FLOW); await sleep(150); require('node:fs').writeFileSync(process.env.KONAI_MERMAID_SHOT, (await wc.capturePage()).toPNG()); await type(''); }
     // What cannot be read is said in the window, with its line; nothing is made and the window stays.
-    await type('sequenceDiagram\n  A->>B: hi'); await click('#mermaid-import-run'); await sleep(200);
-    check('mermaid: another kind of diagram is refused in the window, nothing made', await shown() && (await said()).includes('only flowchart / graph is read') && (await els()).length === 0, await said());
+    await type('gantt\n  title x'); await click('#mermaid-import-run'); await sleep(200);
+    check('mermaid: another kind of diagram is refused in the window, nothing made', await shown() && (await said()).includes('are read (this is a gantt)') && (await els()).length === 0, await said());
     await type('flowchart LR\n  a --> b\n  a ->> c'); await click('#mermaid-import-run'); await sleep(200);
     check('mermaid: a line that cannot be read is said with its number', await shown() && (await said()).includes('line 3') && (await els()).length === 0, await said());
     // Keys in the window stay in it: letters are text, not tools; a paste goes into the box.
@@ -5728,6 +5728,22 @@ module.exports = async (ctx) => {
     check('消す takes the user\'s template away', !fs.existsSync(savedFile) && await rows() === 'three-tier,approval-flow,request-reply,before-after,idea-map'
       && JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === undefined, await rows());
     await click('#settings-close'); await sleep(300);
+    wc.send('menu', 'new'); await sleep(500);
+
+    // Mermaid texts of the kinds, through the Mermaid を取り込む window: drawn by the kind, what is left out said.
+    const paste = async (text) => { await more('mermaid'); await js(`(() => { const e = document.getElementById('mermaid-import-text'); e.value = ${JSON.stringify(text)}; e.dispatchEvent(new Event('input', { bubbles: true })); })()`); await click('#mermaid-import-run'); await sleep(700); };
+    await paste('sequenceDiagram\n  actor U as 利用者\n  participant W as Web\n  U->>W: 開く\n  Note right of W: メモ\n  W-->>U: 画面');
+    check('a Mermaid sequenceDiagram pasted into the window is drawn as a sequence diagram (the kind kept with the drawing)', await js(`document.getElementById('mermaid-import').hidden`) && (await S('s.kinds'))[0].kind === 'sequence'
+      && (await by('U')).labels.center === '利用者' && (await els()).filter((e) => e.type === 'arrow').length === 2 && (await by('m2')).strokeStyle === 'dashed');
+    await shot('4-mermaid-sequence.png');
+    wc.send('menu', 'new'); await sleep(500);
+    await paste('erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  CUSTOMER {\n    int id PK\n    string name\n  }\n  ORDER {\n    int id PK\n    int customer_id FK\n  }');
+    check('a Mermaid erDiagram is drawn as tables and a relation', (await S('s.kinds'))[0].kind === 'er' && (await els()).filter((e) => e.type === 'table').length === 2 && (await els()).filter((e) => e.type === 'line' || e.type === 'arrow').length === 1);
+    await shot('4-mermaid-er.png');
+    wc.send('menu', 'new'); await sleep(500);
+    await paste('mindmap\n  root((新サービス))\n    市場\n      競合\n    機能\n      検索\n      通知\n    費用');
+    check('a Mermaid mindmap is drawn as a mind map', (await S('s.kinds'))[0].kind === 'mindmap' && (await by('mindmap')).labels.center === '新サービス' && (await els()).filter((e) => e.type !== 'line' && e.type !== 'arrow').length === 7);
+    await shot('4-mermaid-mindmap.png');
     wc.send('menu', 'new'); await sleep(500);
   }
 

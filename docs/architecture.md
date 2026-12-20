@@ -103,6 +103,7 @@ flowchart LR
 |---|---|---|---|
 | Main | `src/main/main.ts` | `out/main.cjs`（CommonJS） | ウィンドウ生成、メニュー、ファイル・画像のダイアログ、ファイルの読み書き、自動保存、閉じる前の保存 |
 | Main | `src/main/library.ts` | `out/main.cjs` に含む | 素材ライブラリの IPC（`library-*`）。ルートの選択と保存、フォルダの一覧、ルート全体の検索、サムネイルとそのキャッシュ、画像の読み込み、`konai-library.json` の保存。パスはどれも `normalizeRelPath` と `fs.realpath` でルートの中か確かめる |
+| Main | `src/main/templates.ts` | `out/main.cjs` に含む | テンプレートの IPC（`templates-*`）。自分のフォルダの読み書き、開いている図のフォルダの `konai-draw.templates/` を読む、読み込み、フォルダへの書き出し。id はファイル名として確かめる |
 | Preload | `src/main/preload.ts` | `out/preload.cjs`（CommonJS） | `contextBridge` で `window.konai` API を公開する |
 | 型（IPC） | `src/konai-api.ts` | —（型だけ） | `window.konai` の型。画面側と preload の両方で使う |
 | UI | `src/app.ts` | `out/app.js`（ES Module） | 入口。エディタを作り、各モジュールを決まった順に `install` し、起動処理（設定と自動保存の読み込み）をする。スモークテスト用の `window.__konaiDebug` を公開する |
@@ -320,6 +321,8 @@ version 1（`files` なし）もそのまま読めます。後から足した項
 | 自動保存の画像 | `userData/autosave-images/` | 画像1つにつき1ファイル、一度だけ書く。使わなくなったものは読み込み時に消す |
 | 設定 | `userData/prefs.json` | うまくいかなくても無視する |
 | 設定（テーマ・既定・ライブラリの一覧・フォントの並び・AI 向けの項目） | `userData/settings.json` | メインプロセスだけが書く（`main/settingsFile.ts`：書く直前に読み直し、知らない項目を残して、一時ファイル → rename。読めないファイルには書かない）。MCP サーバーは読むだけ |
+| テンプレート（自分） | `userData/templates/*.konai` | メインプロセスだけが書く（`main/templates.ts`：保存の窓・読み込む…。一時ファイル → rename）。MCP サーバーは読むだけ |
+| テンプレート（フォルダ） | 図のあるフォルダ（か、その上のフォルダ）の `konai-draw.templates/*.konai` | アプリは読むだけ。書くのは設定の「フォルダに書き出す…」（フォルダはダイアログで選ぶ）。MCP サーバーは起動したフォルダのものを読む |
 | フォルダごとの設定 | 図のあるフォルダ（か、その上のフォルダ）の `konai-draw.settings.json` | アプリは読むだけ（開いている図のフォルダから上へ 16 段まで探す）。書くのは設定画面の「フォルダの設定として書き出す…」（フォルダはダイアログで選ぶ。前からある項目は残す）。MCP サーバーは起動したフォルダのものを読む |
 | 素材ライブラリのルート | `userData/library.json` | 1 つ目のライブラリのフォルダ（複数のライブラリになる前の形。古い版が読めるように書き続ける。`settings.json` にライブラリが無いときは、これが 1 つ目のライブラリ `main` になる）。メインプロセスだけが書く |
 | サムネイルのキャッシュ | `userData/library-thumbnails/` | PNG・JPEG を長辺 256px に縮めたもの。元のパス・更新日時・大きさで見分け、変われば作り直す |
@@ -727,6 +730,32 @@ sequenceDiagram
 - **hints**（数えるだけ）：`lines cross`（評価セットの交差と同じ `crossingPairs`。同じ箱の線・つないだ線どうしは数えない）、`loose end on a line`、`crowded side`、`hard to read`（文字の色と下の色のコントラスト比が 3 未満。下の色は図形の塗り、斜線は紙の色との半々、無ければ紙の色）、図全体の `very wide`・`very tall`・`far apart`・`one-sided`。
 - どの文も「種類: 相手 — 直し方」。`apply_ops` と `describe` の返事では 1 種類 8 行までで、残りは `… and N more`（`capped`。数えるときは `countKind`）。
 - 文字の箱は概算なので 2px 縮めて比べる。近い図形だけを見る升目（200px）は前と同じ。線どうし・文字どうしは左端で並べて、重なりうる相手だけを比べる。
+
+### 5.26 図の型（`sequence`・`er`・`swimlane`・`mindmap`）
+
+設計：`docs/superpowers/specs/2026-12-20-diagram-kinds-and-templates-design.md`。`core/kinds.ts` の `applyKind(raw, host, kinds)` が、型の操作を**ふつうの操作**（`create`・`connect`・`reconnect`・`update`・`move`・`delete`・`layout`・`reorder`・`group`）に直して、窓口（`ops.ts` の `runOp`）に 1 つずつ渡す。型だけの描き方・保存形式は無い。
+
+- 要素はどれも `key` を持つ（登場者の `key`、生存線 `<登場者>.life`、名前の無いやり取り `m1`…、表の `key`、関係 `from>to`、帯と手順の `key`、マインドマップは場所 `mindmap.2.1`）。同じ型をもう一度渡すと、`key` で今ある要素を探し、違う所だけ直し、無くなったものは消す（型が作ったものの `key` は `made` に覚えている）。
+- 図は型を覚える：`appState.kinds`（`KindRecord {key, kind, spec, made}`。20 個まで）。`OpsContext.kinds` で受け取り、`OpsResult.kinds` で返す。呼び出し側（アプリ・MCP）がファイルに保存する。`describe` は `kinds: [{key, kind}]` を返す。
+- シーケンス図：登場者は横一列、生存線は登場者の下から伸びる破線（登場者とグループ）、やり取りは生存線から生存線への水平な矢印（返事は破線、自分へは 4 点の矢印）。`before`・`after` を書くと、覚えている中身に足す形になる。
+- ER 図：表は表の要素。関係の線は、列の行の高さにアンカーで付く。並べ方は `layout` 操作（関係を辺として渡す）。`fk` から関係を作る。同じ関係を逆向きに書いても 2 本にならない。
+- スイムレーン：帯は塗りの無い四角（辺を共有して並び、いちばん後ろ）。手順は流れの向きに段、帯の向きに帯の位置。戻る線は、間の手順を通らない側から入る。帯を横切る線は注意にならない（`warnings.ts`）。
+- マインドマップ：木。枝は左右（`sides`）に広がり、枝の色はテーマの `colors`。葉は線の無い箱。
+- 受け取る書き方の幅（`participants`、名前だけの登場者、`entities`、`key: "pk"`、`1:N` など）は、評価で LLM が実際に書いた形から足した。
+- 手がかり：箱と線を 1 つずつ描いた図が型で描けそうなとき、`kindFor` が `kind: …` を 1 行返す（図が型を持っていないときだけ）。
+- 「型から作る…」の窓（`editor/kindWindow.ts`）は、`core/kindText.ts` で行の文を型の操作に直して窓口に渡すだけ。Mermaid の `sequenceDiagram`・`erDiagram`・`mindmap` は、`core/mermaidKinds.ts` が型の操作に直し、`mermaid` 操作がそれを渡す。
+- 型の中身（`state.kinds`）は undo の履歴に入らない（要素は戻る）。戻したあとに型を渡し直すと、覚えている中身と図が違うことがあるが、`key` で今の要素を見るので、足りないものは作り直される。
+
+### 5.27 テンプレート
+
+`core/templates.ts`。テンプレートは、ふつうの `.konai` に `template`（`name`・`description`・`tags`・`slots: [{key, hint, what?}]`）を足したもの。図として開ける。`template` の無い `.konai` をフォルダに置くと、ファイル名が名前になる。
+
+- **場所**：作業フォルダの `konai-draw.templates/*.konai`（MCP は起動したフォルダ、アプリは開いている図のフォルダから上へ探す）、`userData/templates/*.konai`（自分。アプリの保存の窓が書く）、同梱（`core/builtinTemplates.ts`：操作の並びで持ち、起動のたびに作る。ファイルは無い）。同じ id（ファイル名）は フォルダ → 自分 → 同梱 の順で先のもの（`layeredTemplates`）。
+- **置く**：`{op:"template", id, x?, y?, prefix?, fill?, theme?}`（`ops.ts`）。`OpsContext.template(id)` が呼び出し側の読んだテンプレートを返す。`templateCopy` が、新しい id・つなぎ直した線・新しいグループで写しを作る（`key` はそのまま、`prefix` があれば `prefix.key`）。空の図ならテンプレートがその図になる（テーマ・紙の色・型も）。要素があれば右隣か `x`・`y`（テーマは図に無いときだけ、紙の色は変えない）。同じ `key` があると断り、`prefix` を案内する。
+- **差し替え**（`fill`）：`slots` にある `key` だけ。型で作ったテンプレート（`prefix` なし）では、型の中身（`spec`）の文字を書き換えて型を渡し直す（並び直される）。それ以外は、その要素の文字（文字の要素は `text`、図形は今ある 1 つのラベル、線はラベル）を `update` で書く。表は `{cells}`。
+- **MCP**：`list_templates({query, tag?, kind?})`（絵は返さない。`slots` に今の文字 `now`）。説明文には、**フォルダか自分のテンプレートがあるときだけ**、使い方と一覧（id・名前・説明・差し替え場所）が入る（`mcp/guide.ts` の `templatesGuide`）。無ければ 1 文字も増えない。同梱のものは説明文に入れない（`list_templates` で見つかる）。空の図にテンプレートを使わずに描いたとき、フォルダか自分のテンプレートがあれば、手がかりで 1 回知らせる。
+- **アプリ**（`editor/templateWindow.ts`、`main/templates.ts`）：「テンプレートから作る…」「テンプレートに保存…」の窓と、設定の「テンプレート」。見本の絵は、一覧を出すときに画面の描き方（`pictureOf`）でその場で描く（長辺 480px。ファイルには入れず、ディスクにも置かない）。置くのは窓口の `template` 操作（undo 1 手）。既定のテンプレート（`settings.json` の `defaults.template`）があると、新しい図はその写しで始まる（アプリだけ。MCP の新しいファイルは空のまま）。
+- 版が上がったとき：テンプレートは図と同じ読み方（`parse`）なので、足りない項目は既定、知らない項目は読み飛ばす。`slots` の `key` が図に無ければ、その差し替え場所は無いものとして扱う。
 
 ## 6. セキュリティ
 

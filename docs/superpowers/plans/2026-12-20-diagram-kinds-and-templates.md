@@ -6,31 +6,31 @@ The owner's condition: these must not be features one can do without. Each stage
 
 ## Stage 1: the ground, sequence, ER
 
-- [ ] `core/kinds.ts`: kinds remembered with the drawing (`appState.kinds`: key, kind, spec); describe says them.
-- [ ] `{op:"sequence"}`: actors, messages (call / reply / async / to itself), notes; given again, only what differs changes.
-- [ ] `{op:"er"}`: tables, relations tied at their column's row, laid out; given again, columns follow.
-- [ ] MCP: short instructions, the tool description, a hint that names the kind when a drawing made by hand is one; refusals with an example.
-- [ ] Eval: `sequence`, `er` (their model answers by the kinds), `sequence-edit`; usage counted; the round.
+- [x] `core/kinds.ts`: kinds remembered with the drawing (`appState.kinds`: key, kind, spec); describe says them.
+- [x] `{op:"sequence"}`: actors, messages (call / reply / async / to itself), notes; given again, only what differs changes.
+- [x] `{op:"er"}`: tables, relations tied at their column's row, laid out; given again, columns follow.
+- [x] MCP: short instructions, the tool description, a hint that names the kind when a drawing made by hand is one; refusals with an example.
+- [x] Eval: `sequence`, `er` (their model answers by the kinds), `sequence-edit`; usage counted; the round.
 
 ## Stage 2: swimlane, mindmap, the window
 
-- [ ] `{op:"swimlane"}`, `{op:"mindmap"}` (a theme's colours by branch).
-- [ ] 型から作る… (… menu): four kinds written line by line; opens again with what was written.
-- [ ] Eval: `swimlane`, `mindmap`; the round.
+- [x] `{op:"swimlane"}`, `{op:"mindmap"}` (a theme's colours by branch).
+- [x] 型から作る… (… menu): four kinds written line by line; opens again with what was written.
+- [x] Eval: `swimlane`, `mindmap`; the round.
 
 ## Stage 3: templates
 
-- [ ] `template` in a `.konai`; the folders (user, working folder); thumbnails.
-- [ ] `list_templates`; `{op:"template", id, x?, y?, prefix?, fill?, theme?}`.
-- [ ] The settings window's テンプレート; テンプレートから作る…; テンプレートに保存… (slots ticked, keys given).
-- [ ] Eval: `from-template`, `template-pick`; the round.
+- [x] `template` in a `.konai`; the folders (user, working folder); thumbnails.
+- [x] `list_templates`; `{op:"template", id, x?, y?, prefix?, fill?, theme?}`.
+- [x] The settings window's テンプレート; テンプレートから作る…; テンプレートに保存… (slots ticked, keys given).
+- [x] Eval: `from-template`, `template-pick`; the round.
 
 ## Stage 4: Mermaid's other diagrams, templates that come with konai-draw
 
-- [ ] `sequenceDiagram`, `erDiagram`, `mindmap` texts through the kinds.
-- [ ] Built-in templates; `defaults.template`.
-- [ ] The whole round: the five new cases, the old ones, the wiring cases three times; compared with `light-sonnet-10`.
+- [x] `sequenceDiagram`, `erDiagram`, `mindmap` texts through the kinds.
+- [x] Built-in templates; `defaults.template`.
+- [x] The whole round: the five new cases, the old ones, the wiring cases three times; compared with `light-sonnet-10`.
 
 ## Each stage's end
 
-- [ ] npm test, build, mcp-check, smoke; sample pictures in `.superpowers/diagram-kinds-shots/`; the light round. Evaluation cost: 8 USD in all.
+- [x] npm test, build, mcp-check, smoke; sample pictures in `.superpowers/diagram-kinds-shots/`; the light round. Evaluation cost: 8 USD in all.

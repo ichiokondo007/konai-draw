@@ -232,7 +232,7 @@ test('apply_ops with mermaid: a flowchart text makes the file, its ids the keys;
   // What is no flowchart is refused, and the file is as it was.
   const now = readFileSync(join(dir, 'm.konai'), 'utf8');
   const refused = await tools.applyOps('m.konai', [{ op: 'mermaid', text: 'pie title Pets\n  "Dogs" : 3' }]);
-  assert.ok(!refused.ok && /mermaid: only flowchart \/ graph is read \(this is a pie\)/.test(refused.error), JSON.stringify(refused));
+  assert.ok(!refused.ok && /mermaid: only flowchart \/ graph, sequenceDiagram, erDiagram and mindmap are read \(this is a pie\)/.test(refused.error), JSON.stringify(refused));
   assert.equal(readFileSync(join(dir, 'm.konai'), 'utf8'), now);
   data(await tools.undo('m.konai'));
   assert.equal(readFileSync(join(dir, 'm.konai'), 'utf8'), same);

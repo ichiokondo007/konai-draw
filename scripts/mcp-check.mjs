@@ -107,8 +107,8 @@ async function run(label, cmd, args, { full = true } = {}) {
     const after = rereadScene && !rereadScene.isError ? JSON.parse(rereadScene.content[0].text).elements : [];
     const afterOf = (key) => after.find((e) => e.key === key);
     check(`${label}: the flowchart given again, edited, changes only the differences`, !reread?.isError && after.length === 8 && ['user', 'api', 'db', 'data', 'user>api', 'api>db'].every((k, i) => afterOf(k)?.id === idsBefore[i]) && JSON.stringify(afterOf('api')).includes('Orders API') && afterOf('cache')?.type === 'cylinder', JSON.stringify(reread).slice(0, 300));
-    const notFlow = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: 'sequenceDiagram\n  A->>B: hi' }] });
-    check(`${label}: another kind of Mermaid diagram is refused`, notFlow?.isError === true && JSON.stringify(notFlow).includes('only flowchart / graph is read'), JSON.stringify(notFlow).slice(0, 300));
+    const notFlow = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: 'gantt\n  title x' }] });
+    check(`${label}: another kind of Mermaid diagram is refused`, notFlow?.isError === true && JSON.stringify(notFlow).includes('are read (this is a gantt)'), JSON.stringify(notFlow).slice(0, 300));
     // A wiring sketch: parts with ports, wires from port to port, grounds on one shared rail.
     const wired = await s.call('apply_ops', { file: 'wiring.konai', ops: [
       { op: 'create', ref: 'mcu', element: { type: 'rectangle', key: 'mcu', x: 0, y: 0, labels: { top: 'MCU' }, ports: { right: ['GPIO4', 'GND'] } } },

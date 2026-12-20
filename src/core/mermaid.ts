@@ -22,7 +22,7 @@ const entry = <T>(table: Readonly<Record<string, T>>, name: string): T | undefin
 
 const DIRECTIONS: Readonly<Record<string, FlowDirection>> = { TB: 'TB', TD: 'TB', BT: 'BT', LR: 'LR', RL: 'RL' };
 /** The other kinds of diagram the notation has: known, and not read. */
-const OTHER_KINDS = /^(sequenceDiagram|classDiagram|stateDiagram|erDiagram|gantt|pie|mindmap|journey|gitGraph|timeline|quadrantChart|requirementDiagram|C4\w*|sankey|xychart|block|packet|kanban|architecture|zenuml|radar|treemap)(-[\w-]+)?(?=\s|$)/;
+const OTHER_KINDS = /^(classDiagram|stateDiagram|gantt|pie|journey|gitGraph|timeline|quadrantChart|requirementDiagram|C4\w*|sankey|xychart|block|packet|kanban|architecture|zenuml|radar|treemap)(-[\w-]+)?(?=\s|$)/;
 
 type Shape = { shape?: string; rounded?: true; note?: string };
 /** Brackets around a node's text, longest first: what opens, what may close, and the shape each closing gives. */
@@ -334,7 +334,7 @@ function read(text: string): MermaidResult {
         const head = /^(flowchart|graph)(?:\s+(\S+))?$/.exec(s);
         if (!head) {
           const other = OTHER_KINDS.exec(s);
-          if (other) refuse(0, `only flowchart / graph is read (this is a ${other[0]})`);
+          if (other) refuse(0, `only flowchart / graph, sequenceDiagram, erDiagram and mindmap are read (this is a ${other[0]})`);
           refuse(lineNo, 'a flowchart starts with "flowchart" or "graph"');
         }
         const direction: FlowDirection | undefined = head[2] === undefined ? 'TB' : entry(DIRECTIONS, head[2]);

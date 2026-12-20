@@ -161,7 +161,7 @@ test('refused whole, with why: nothing is made', () => {
     assert.equal(!r.ok && r.index, 1);
     return r.ok ? '' : r.error;
   };
-  assert.equal(refused({ text: 'sequenceDiagram\n  A->>B: hi' }), 'mermaid: only flowchart / graph is read (this is a sequenceDiagram)');
+  assert.equal(refused({ text: 'classDiagram\n  A <|-- B' }), 'mermaid: only flowchart / graph, sequenceDiagram, erDiagram and mindmap are read (this is a classDiagram)');
   assert.match(refused({ text: 'flowchart LR\n  a --> b\n  a ->> c' }), /^mermaid: line 3: cannot read/);
   assert.match(refused({}), /^mermaid: text must be/);
   assert.match(refused({ text: 5 }), /^mermaid: text must be/);
