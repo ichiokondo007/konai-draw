@@ -3,7 +3,7 @@ import { DEFAULT_STYLE, createElement } from './core/elements.ts';
 import { applyOps as applyOpsToScene } from './core/ops.ts';
 import { parse as parseScene, serialize as serializeScene } from './core/scene.ts';
 import { DEFAULT_FONT, FONTS, fontStack, introducesKonaiFont, readCurrentFont } from './core/fonts.ts';
-import { tableMeasure } from './core/textWidth.ts';
+import { estimateMeasure, tableMeasure } from './core/textWidth.ts';
 import { readLastShape, readToolLocked } from './core/tools.ts';
 import { readNoteStyle } from './core/wrap.ts';
 import { readBlurStyle } from './core/blur.ts';
@@ -224,8 +224,8 @@ interface KonaiDebug {
   /** The elements as they are drawn just now (see Editor.presentLive): for the tests of how a change is shown. */
   /** The fonts and the CSS families each is drawn with (for scripts/font-widths.cjs, which measures them). */
   fontStacks: () => [string, string][];
-  /** A line of text as the canvas measures it, and as the table of widths has it (core/textWidth.ts): the tests hold the two together. */
-  widthsOf: (text: string, size: number, font: string) => [number, number];
+  /** A line of text as the canvas measures it, as the table of widths has it, and as the estimate without the table (core/textWidth.ts): the tests hold the first two together. */
+  widthsOf: (text: string, size: number, font: string) => [number, number, number];
   presented: () => { id: string; key: string | null; x: number; y: number; width: number; height: number; opacity: number }[];
   describeScene: () => unknown;
   /** Open a drawing's text and draw it to a PNG data URL (konai-draw --konai-render). */
@@ -280,7 +280,7 @@ window.__konaiDebug = {
   forgetBlurScratch,
   applyOps: (ops, opts) => editor.applyOps(ops, opts),
   fontStacks: () => FONTS.map((f) => [f.id, fontStack(f.id)]),
-  widthsOf: (text, size, font) => [editor.measure(text, size, font), tableMeasure(text, size, font)],
+  widthsOf: (text, size, font) => [editor.measure(text, size, font), tableMeasure(text, size, font), estimateMeasure(text, size, font)],
   presented: () => editor.presentLive(state.elements).map((el) => ({ id: el.id, key: el.key ?? null, x: el.x, y: el.y, width: el.width, height: el.height, opacity: el.opacity })),
   applyOpsTo: (text, ops) => {
     const d = parseScene(text);

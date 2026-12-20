@@ -135,7 +135,7 @@ flowchart LR
 | 描画 | `src/render/table.ts` | `out/app.js` に含む | 表（背景とセルの色を丸い角で切り抜き、内側の線・見出しの線・外枠、セルの文字）と、選んだセルの枠（`drawCellRange`） |
 | 描画 | `src/render/blur.ts` | `out/app.js` に含む | ぼかし（`drawBlur`）とその作業用キャンバス、ぼかしの点線の枠 |
 | 描画 | `src/render/overlay.ts` | `out/app.js` に含む | 選択枠、ハンドル、矢印の端の丸、ブロック矢印の黄色い操作点、つながる候補の枠 |
-| MCP | `src/mcp/server.ts` ほか | `out/mcp.cjs`（CommonJS、MCP SDK・zod を同梱） | MCP サーバー（stdio）。`tools.ts`：`.konai` の読み書き・`applyOps`・`describe`・`undo`・アイコン。`render.ts`：konai-draw を `--konai-render` で画面なしに起動して PNG。`measure.ts`：文字幅の見積もり。5.14 参照 |
+| MCP | `src/mcp/server.ts` ほか | `out/mcp.cjs`（CommonJS、MCP SDK・zod を同梱） | MCP サーバー（stdio）。`tools.ts`：`.konai` の読み書き・`applyOps`・`describe`・`undo`・アイコン。`render.ts`：konai-draw を `--konai-render` で画面なしに起動して PNG。`measure.ts`：文字幅（`core/textWidth.ts` の文字幅表）。5.14 参照 |
 | Main | `src/main/settings.ts`・`src/main/settingsFile.ts` | `out/main.cjs` に含む | 設定の IPC（`settings-*`）と、設定ファイルの読み書き（Electron を使わない部分） |
 | UI | `src/editor/settingsWindow.ts` | `out/app.js` に含む | 設定の画面 |
 | コア | `src/core/settings.ts`・`theme.ts`・`settingsExchange.ts` | `out/app.js`・`out/main.cjs`・`out/mcp.cjs` に含む | 設定ファイルの形と検査・重ね合わせ、テーマ、設定の書き出し・読み込み |
@@ -552,7 +552,7 @@ sequenceDiagram
 - ツール：`describe`・`apply_ops`・`undo`・`render`・`list_icons`。ファイルは作業フォルダ（起動したフォルダ）の中の `.konai` だけ（実パスで確かめる）。書き込みは一時ファイル → rename。
 - `revision`：ファイルの中身の SHA-256 の先頭 12 桁。`expectedRevision` が違えば断る（人が保存した後の古い図への変更を防ぐ）。
 - `undo`：サーバーが書く前の中身を、ファイルごとにセッション中だけ覚える。最後に書いた中身とファイルが違えば断る。新しく作ったファイルは空の図に戻す（消さない）。
-- 操作は `core/ops.ts`（5.13）をそのまま使う。スタイルの既定は `DEFAULT_STYLE` と konai-font（利用者の「次のスタイル」には左右されない）。文字幅は `measure.ts` の見積もり（全角＝大きさ、半角＝0.6 倍）で、アプリで開くと測り直す（文字・付箋の箱の大きさだけ変わりうる）。
+- 操作は `core/ops.ts`（5.13）をそのまま使う。スタイルの既定は `DEFAULT_STYLE` と konai-font（利用者の「次のスタイル」には左右されない）。文字幅は `core/textWidth.ts` の `tableMeasure`：同梱の 5 フォントの 1 文字ずつの幅と、ASCII の 2 文字の組の詰めを、**アプリのキャンバスで測って**書いた表（`core/fontWidths.ts`。`scripts/font-widths.cjs`＝`npm run font-widths` が作る。大きさの 1/10000 が単位。見積もりと違う文字だけ、同梱フォントが持つ文字だけを入れる）。表に無い文字（OS のフォントで描かれる文字）は見積もり（全角＝大きさ、絵文字＝1.25 倍、ほか＝0.6 倍）。知らないフォント名は Yusei Magic（アプリの描き方と同じ）。アプリはキャンバスで測り続ける。スモークテストが、表とキャンバスが 0.5% 以内で合うこと、MCP が作った図の文字がアプリで開いても大きさを変えないこと、箱がアプリ自身の作る箱と同じことを確かめる。設計：`docs/superpowers/specs/2026-12-21-text-width-design.md`。
 - 窓口に足したもの：色の名前（パレットの色と濃さ `red.1`〜`.5`、`black`・`white`）、プリセット（パレットの付け方。図形では文字が読めるよう `container` は濃い線、`badge` は白い線・文字）、大きさの既定（ラベルに合わせる）、つながる辺と位置（`Binding.side`・`at`。`sidePoint`、同じ辺の端は等間隔、直交・曲線は辺から垂直に出る）、`reconnect`、囲み枠（`contains`）、アイコン（`type: 'image'`、`ctx.image` が読み込んだ画像）、注意（重なり・収まらない文字・図形の上を通る線。格子で近くの図形だけ調べる）。
 - `render`：konai-draw を `--ozone-platform=headless --konai-render <in> <out>` で起動（Electron の中で動いていれば自分自身、Node.js ならリポジトリの electron と app のフォルダ）。`main.ts` は使い捨てのユーザーデータで隠しウィンドウを開き、`__konaiDebug.renderDrawing` が図を開いて文字を測り直し、PNG 書き出しと同じ描き方で長い辺 1600px 以内に描く。30 秒で打ち切る。
 - `render` の `showIds`（設計：`docs/superpowers/specs/2026-12-15-render-ids-design.md`）：LLM が画像の要素を取り違えずに指すための名札。`--konai-ids` を付けて起動すると、`renderDrawing(text, region, maxSide, true)` が図を描き終えた画像の上に、縮小をかけずに名札を重ねる（文字 12px、2 倍近くで描く小さな図では 15px。濃い地に白い等幅文字）。全体を描くときは周りに 20px の余白を足し、`region` のときは大きさを変えない。文字と位置は `core/idTags.ts`（箱は左上の角の外・上、線は道のりの半分の点の横。置いた名札・ラベル・ほかの箱と重ならない候補を順に選ぶ）。名札は要素ではなく、ファイル・undo・`describe`・画面・人の PNG 書き出しには出ない。MCP サーバーは画像に加えて対応表（`tools.idTable`：`tag`・`use`（`key` か完全な ID）・`type`・`text`・`group`）を文字で返す。名札が `key` ならそのまま操作に書け、ID の先頭は書けない（表の `use` を使う）ことをツールの説明に書いてある。
@@ -730,7 +730,7 @@ sequenceDiagram
 - **warnings**（直すもの。評価セットの合格条件）：`overlap`、`outside its frame`（重なりの相手が囲み枠＝ほかの図形をすっぽり含む図形のとき）、`pins drawn as boxes`（1 つの図形の辺に小さな箱が 3 つ以上またがる。その小箱ぶんの重なりは言わない）、`label too big for its shape`、`line across a shape`、`loose end`（つながっていない端が、手で落とせばつながる場所にある：`bindableAt`）、`title covered`、`line over text`（文字の要素・ほかの線のラベル・端が中にある枠の文字）、`text over text`、`text too small`（10px 未満）。
 - **hints**（数えるだけ）：`lines cross`（評価セットの交差と同じ `crossingPairs`。同じ箱の線・つないだ線どうしは数えない）、`loose end on a line`、`crowded side`、`hard to read`（文字の色と下の色のコントラスト比が 3 未満。下の色は図形の塗り、斜線は紙の色との半々、無ければ紙の色）、図全体の `very wide`・`very tall`・`far apart`・`one-sided`。
 - どの文も「種類: 相手 — 直し方」。`apply_ops` と `describe` の返事では 1 種類 8 行までで、残りは `… and N more`（`capped`。数えるときは `countKind`）。
-- 文字の箱は概算なので 2px 縮めて比べる。近い図形だけを見る升目（200px）は前と同じ。線どうし・文字どうしは左端で並べて、重なりうる相手だけを比べる。
+- 文字の箱は 2px 縮めて比べる（OS のフォントで描かれる文字は幅が見積もりなので）。近い図形だけを見る升目（200px）は前と同じ。線どうし・文字どうしは左端で並べて、重なりうる相手だけを比べる。
 
 ### 5.26 図の型（`sequence`・`er`・`swimlane`・`mindmap`）
 

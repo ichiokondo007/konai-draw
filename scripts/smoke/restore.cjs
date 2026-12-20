@@ -6631,6 +6631,73 @@ module.exports = async (ctx) => {
     wc.send('menu', 'new'); await sleep(500);
   }
 
+  // ---- text width: the MCP server's table of widths against the app's canvas ----
+  {
+    const D = window_ => js(window_);
+    const SAMPLES = ['認証サーバー', '注文を受け付ける', 'お問い合わせ窓口', 'API Gateway', 'PostgreSQL', 'Load Balancer', 'user_id: int', 'HTTP/2 200 OK', 'WWW', 'illicit', '1234567890', 'GET /api/v1/orders', 'MAMMOTH', 'created_at TIMESTAMP',
+      '注文 API', 'Redis キャッシュ', 'S3 バケット (prod)', 'Web サーバー x 3', 'DB（PostgreSQL）', '認証（OAuth 2.0）', 'ステップ 1: 受付', 'CI/CD パイプライン', '→ ① ■ ※ … —'];
+    const stacks = await D(`window.__konaiDebug.fontStacks()`);
+    await D(`(async () => { for (const [, stack] of ${JSON.stringify(stacks)}) await document.fonts.load('20px ' + stack, ${JSON.stringify(SAMPLES.join(''))}); await document.fonts.ready; })()`);
+    const widths = await D(`(() => { const out = []; for (const [id] of ${JSON.stringify(stacks)}) for (const t of ${JSON.stringify(SAMPLES)}) for (const size of [12, 20, 72]) { const [canvas, table] = window.__konaiDebug.widthsOf(t, size, id); out.push([id, t, size, canvas, table]); } return out; })()`);
+    const off = widths.map(([id, t, size, canvas, table]) => ({ id, t, size, by: Math.abs(table - canvas) / canvas })).sort((a, b) => b.by - a.by);
+    // (A font replaced without the table written again — npm run font-widths — shows here.)
+    check('text width: the table of widths has every sample line as wide as the canvas measures it — five fonts, three sizes, within 0.5 %', stacks.length === 5 && off[0].by <= 0.005, JSON.stringify(off.slice(0, 3)));
+    // A drawing as the MCP server writes it, opened in the app: its texts keep their size, and its boxes are as wide as the app itself makes them from the same operations.
+    const { spawnSync } = require('node:child_process');
+    const made = (flag) => JSON.parse(spawnSync('node', [path.join(root, 'scripts', 'smoke', 'mcp-drawing.ts'), ...(flag ? [flag] : [])], { encoding: 'utf8', maxBuffer: 1e8 }).stdout);
+    const shotDir = process.env.KONAI_WIDTH_SHOTS;
+    if (shotDir) fs.mkdirSync(shotDir, { recursive: true });
+    const dir = path.join(profile, 'width');
+    fs.mkdirSync(dir, { recursive: true });
+    /** The drawing opened in the app: how many of its texts the app sized anew, and how far its boxes are from the app's own. */
+    const opened = async (name, flag) => {
+      const m = made(flag), file = path.join(dir, `${name}.konai`);
+      fs.writeFileSync(file, m.file);
+      stub.msgResponse = 1;
+      stub.nextOpen = { canceled: false, filePaths: [file] };
+      wc.send('menu', 'open'); await sleep(1500);
+      stub.nextOpen = null;
+      const inFile = JSON.parse(m.file).elements;
+      const inApp = await D(`window.__konaiDebug.state.elements.map((e) => ({ key: e.key ?? null, type: e.type, x: e.x, width: e.width, height: e.height }))`);
+      const own = JSON.parse(await D(`window.__konaiDebug.applyOpsTo(${JSON.stringify(JSON.stringify({ type: 'konai-draw', version: 2, elements: [], appState: {} }))}, ${JSON.stringify(m.ops)})`)).elements;
+      const texts = inFile.filter((e) => e.type === 'text').map((e) => { const now = inApp.find((o) => o.key === e.key); return { key: e.key, file: Math.round(e.width * 10) / 10, app: Math.round(now.width * 10) / 10 }; });
+      const boxes = inFile.filter((e) => e.key && e.type !== 'text' && e.type !== 'arrow' && e.type !== 'line').map((e) => { const o = own.find((x) => x.key === e.key); return { key: e.key, mcp: Math.round(e.width), app: Math.round(o.width), xBy: Math.round(e.x - o.x) }; });
+      const span = (els) => Math.round(Math.max(...els.map((e) => e.x + e.width)) - Math.min(...els.map((e) => e.x)));
+      const res = { name, textsResized: texts.filter((t) => Math.abs(t.file - t.app) >= 0.5).length, texts, boxesOff: boxes.filter((b) => Math.abs(b.mcp - b.app) >= 1).length, boxWidthOffMax: Math.max(...boxes.map((b) => Math.abs(b.mcp - b.app))), boxPlaceOffMax: Math.max(...boxes.map((b) => Math.abs(b.xBy))), boxes, drawingWidth: { mcp: span(inFile), app: span(own) } };
+      if (shotDir) {
+        await D(`document.getElementById('fit-view')?.click()`); await sleep(500);
+        fs.writeFileSync(path.join(shotDir, `${name}.png`), (await wc.capturePage()).toPNG());
+        fs.writeFileSync(path.join(shotDir, `${name}.json`), `${JSON.stringify(res, null, 1)}\n`);
+      }
+      return res;
+    };
+    const after = await opened('after-table');
+    check('text width: a drawing the MCP server made keeps its texts\' sizes when the app opens it, and its boxes are those the app makes itself', after.texts.length === 5 && after.textsResized === 0 && after.boxes.length === 8 && after.boxesOff === 0 && after.boxPlaceOffMax <= 1, JSON.stringify({ ...after, boxes: after.boxes.filter((b) => b.mcp !== b.app) }));
+    if (shotDir && process.env.KONAI_WIDTH_LINES) {
+      // For the samples only: lines people's drawings really hold (and English ones), each as the estimate, the table and the canvas have it.
+      const sets = JSON.parse(fs.readFileSync(process.env.KONAI_WIDTH_LINES, 'utf8'));
+      const allLines = Object.values(sets).flat();
+      await D(`(async () => { for (const [, stack] of ${JSON.stringify(stacks)}) await document.fonts.load('20px ' + stack, ${JSON.stringify(allLines.join(''))}); await document.fonts.ready; })()`);
+      const q = (a, p) => [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * p)];
+      const pc = (x) => Math.round(x * 1000) / 10;
+      const stat = (e) => ({ medianPct: pc(q(e, 0.5)), p5Pct: pc(q(e, 0.05)), p95Pct: pc(q(e, 0.95)), worstPct: [pc(q(e, 0)), pc(q(e, 1))], within2Pct: Math.round(e.filter((x) => Math.abs(x) <= 0.02).length / e.length * 100) });
+      const lines = {};
+      for (const [set, texts] of Object.entries(sets)) for (const [id] of stacks) {
+        const m = await D(`${JSON.stringify(texts)}.map((t) => window.__konaiDebug.widthsOf(t, 20, ${JSON.stringify(id)}))`);
+        const ok = m.filter(([canvas]) => canvas > 0);
+        lines[`${set} / ${id}`] = { lines: ok.length, estimate: stat(ok.map(([canvas, , est]) => est / canvas - 1)), table: stat(ok.map(([canvas, table]) => table / canvas - 1)), tableWorst: texts.map((t, i) => [t, m[i][0], m[i][1]]).filter((r) => r[1] > 0).sort((x, y) => Math.abs(y[2] / y[1] - 1) - Math.abs(x[2] / x[1] - 1)).slice(0, 2) };
+      }
+      fs.writeFileSync(path.join(shotDir, 'lines.json'), `${JSON.stringify(lines, null, 1)}\n`);
+    }
+    if (shotDir) {
+      // For the samples only: the same drawing as the server measured it before (the estimate).
+      const before = await opened('before-estimate', '--estimate');
+      fs.writeFileSync(path.join(shotDir, 'summary.json'), `${JSON.stringify({ before: { textsResized: before.textsResized, of: before.texts.length, boxesOff: before.boxesOff, of2: before.boxes.length, boxWidthOffMax: before.boxWidthOffMax, boxPlaceOffMax: before.boxPlaceOffMax, drawingWidth: before.drawingWidth }, after: { textsResized: after.textsResized, boxesOff: after.boxesOff, boxWidthOffMax: after.boxWidthOffMax, boxPlaceOffMax: after.boxPlaceOffMax, drawingWidth: after.drawingWidth }, worstSampleLine: off[0] }, null, 1)}\n`);
+    }
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+  }
+
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
   {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');

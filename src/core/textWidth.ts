@@ -1,6 +1,6 @@
 // The width of a line of text without a canvas (for the MCP server, which has none): each character by the
 // width the app's own canvas measured for it in that font (core/fontWidths.ts, written by scripts/font-widths.cjs),
-// pairs of ASCII characters by how much closer or further the font sets them. What the table does not hold —
+// pairs of ASCII characters by how much closer or further the font sets them, three letters drawn as one (ffi) likewise. What the table does not hold —
 // a character no bundled font has, drawn by a font of the system, different on every machine — is estimated,
 // wide rather than narrow. Pure, no DOM. See docs/superpowers/specs/2026-12-21-text-width-design.md.
 import { FONT_WIDTHS } from './fontWidths.ts';
@@ -8,6 +8,8 @@ import { OLDER_FONT } from './fonts.ts';
 
 /** Share of the font size a narrow (Latin, digit, punctuation) character is taken to be when nothing is known of it. */
 const PROPORTIONAL = 0.6;
+/** The table's widths are in this many parts of the font size. */
+const UNIT = 10000;
 /** An emoji, as the system's fonts draw it. */
 const EMOJI = 1.25;
 
@@ -30,17 +32,18 @@ export function estimateMeasure(text: string, size: number, _font: string): numb
   return w;
 }
 
-interface Table { widths: Map<string, number>; pairs: Map<string, number> }
+interface Table { widths: Map<string, number>; pairs: Map<string, number>; threes: Map<string, number> }
 const tables = new Map<string, Table>();
 /** A font's table, unpacked on its first use. */
 function tableOf(font: string): Table {
   const id = FONT_WIDTHS[font] ? font : OLDER_FONT;
   let t = tables.get(id);
   if (!t) {
-    t = { widths: new Map(), pairs: new Map() };
+    t = { widths: new Map(), pairs: new Map(), threes: new Map() };
     const packed = FONT_WIDTHS[id];
     for (const [value, chars] of Object.entries(packed.w)) for (const ch of chars) t.widths.set(ch, Number(value));
     for (const [value, pairs] of Object.entries(packed.k)) for (let i = 0; i + 1 < pairs.length; i += 2) t.pairs.set(pairs.slice(i, i + 2), Number(value));
+    for (const [value, threes] of Object.entries(packed.t)) for (let i = 0; i + 2 < threes.length; i += 3) t.threes.set(threes.slice(i, i + 3), Number(value));
     tables.set(id, t);
   }
   return t;
@@ -52,9 +55,15 @@ function tableOf(font: string): Table {
  */
 export function tableMeasure(text: string, size: number, font: string): number {
   const t = tableOf(font);
-  let w = 0;
+  let w = 0, before = '', two = '';
   for (const ch of text) {
-    w += t.widths.get(ch) ?? estimateChar(ch.codePointAt(0) ?? 0) * 1000;
+    w += t.widths.get(ch) ?? estimateChar(ch.codePointAt(0) ?? 0) * UNIT;
+    // Two ASCII characters side by side: closer or further apart, as the font sets the pair.
+    if (before) w += t.pairs.get(before + ch) ?? 0;
+    // Three letters the font draws as one (ffi).
+    if (two && t.threes.size) w += t.threes.get(two + ch) ?? 0;
+    two = before && ch.length === 1 ? before + ch : '';
+    before = ch.length === 1 ? ch : '';
   }
-  return (w * size) / 1000;
+  return (w * size) / UNIT;
 }

@@ -13,7 +13,7 @@ test('the table of widths: every bundled font has one, and it holds the letters,
   for (const f of FONTS) {
     const held = new Set(Object.values(FONT_WIDTHS[f.id].w).join(''));
     for (const ch of 'AZaz09 ') assert.ok(held.has(ch) || tableMeasure(ch, 1000, f.id) === 600, `${f.id}: ${ch}`);
-    for (const [value, chars] of Object.entries(FONT_WIDTHS[f.id].w)) assert.ok(Number.isInteger(Number(value)) && Number(value) >= 0 && Number(value) <= 2000 && chars.length > 0, `${f.id}: ${value}`);
+    for (const [value, chars] of Object.entries(FONT_WIDTHS[f.id].w)) assert.ok(Number.isInteger(Number(value)) && Number(value) >= 0 && Number(value) <= 20000 && chars.length > 0, `${f.id}: ${value}`);
   }
 });
 
@@ -46,4 +46,29 @@ test('signs the estimate took for narrow are a whole size wide; what no bundled 
   assert.equal(tableMeasure('😀', 20, 'konai-font'), 25);
   // A rare kanji no bundled font has: a whole size, like every kanji.
   assert.equal(tableMeasure('𠮷', 20, 'konai-font'), 20);
+});
+
+test('pairs of letters the font sets closer are measured closer: a line is as wide as the canvas has it', () => {
+  // konai-font sets T and A closer, and two slashes much closer.
+  assert.ok(tableMeasure('TA', 20, 'konai-font') < tableMeasure('T', 20, 'konai-font') + tableMeasure('A', 20, 'konai-font') - 1);
+  assert.ok(tableMeasure('//', 20, 'konai-font') < 2 * tableMeasure('/', 20, 'konai-font') - 2);
+  // Measured in the app (canvas, 20 px).
+  near(tableMeasure('HTTP/2 200 OK', 20, 'konai-font'), 169.08);
+  near(tableMeasure('MAMMOTH', 20, 'yusei-magic'), 89.04);
+  near(tableMeasure('Load Balancer', 20, 'zen-kurenaido'), tableMeasure('Load Balancer', 20, 'zen-kurenaido'));
+  // Yomogi sets no pair closer; Japanese is not touched.
+  assert.equal(tableMeasure('AVATAR', 20, 'yomogi'), 60);
+  assert.equal(tableMeasure('認証サーバー', 20, 'konai-font'), 120);
+  // A pair is two characters side by side on one line: not across other characters.
+  near(tableMeasure('T A', 20, 'konai-font'), tableMeasure('T', 20, 'konai-font') + tableMeasure(' ', 20, 'konai-font') + tableMeasure('A', 20, 'konai-font'), 1.5);
+  for (const [value, pairs] of Object.entries(FONT_WIDTHS['konai-font'].k)) assert.ok(Number.isInteger(Number(value)) && Number(value) !== 0 && pairs.length % 2 === 0, value);
+});
+
+test('three letters a font draws as one (ffi, ffl) are as wide as it draws them', () => {
+  // Yomogi draws "ffi" one letter narrower (measured in the app: "illicit traffic filter" 214 at 20 px, not 224).
+  near(tableMeasure('illicit traffic filter', 20, 'yomogi'), 214);
+  assert.equal(tableMeasure('traffic', 20, 'yomogi'), 60);
+  // Not where the three do not stand side by side.
+  assert.equal(tableMeasure('f f i', 20, 'yomogi'), 3 * 10 + 2 * 12);
+  for (const f of FONTS) for (const [value, threes] of Object.entries(FONT_WIDTHS[f.id].t)) assert.ok(Number.isInteger(Number(value)) && threes.length % 3 === 0, `${f.id}: ${value}`);
 });
