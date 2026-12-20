@@ -91,3 +91,30 @@ The runs that fail are those where the model draws the shared lines as bars (som
 - A step given again with longer words keeps its size (the words wrap); made anew it would be wider.
 - The settings' テンプレート has no form to change a template's name, description, tags or slots in place (open it, save it again under the same name).
 - The test "a big list on a big drawing stays quick" (5 s) and the fill timing check fail now and then on a loaded machine; both passed in the final runs.
+
+## After the report: wiring-bus (2026-12-20, second task)
+
+The owner's decision: mend wiring-bus before merging; merge only with wiring-bus at 5/6 or better, the kinds and templates as they were, wiring 3/3. Evaluation cap 3 USD; spent **2.80**. **Not merged: the first condition is not shown** (see the end).
+
+**What was done**
+
+1. **The wording cut.** The fixed instructions 17,674 → **16,498** characters (−1,176: the kinds' three paragraphs are now seven lines — two of words, the four signatures, one on adding to a sequence); the `apply_ops` description 900 → **772** (−128). A first cut took the signatures out of the tool description altogether (528): the kinds were still used, but three of them at a refused first try (er 5 apply_ops with 2 refused, swimlane 2 with 1, mindmap 2 with 1) — the model writes a kind from what the tool description says, not from the instructions. So the signatures went back in, shorter, and what the model had written is now taken too (a table's `label` and `attributes`, `key: "PK"`, a swimlane's `nodes`, a mind map's root written flat): er, swimlane and mindmap were then 1 apply_ops with no refusal again.
+2. **The cause looked for, and found elsewhere than in the length.** In every failing wiring-bus run looked at (this task's and the earlier ones) the model draws the shared lines as long thin bars with the wires tied to them — against the instructions' "a LINE made with create, never a box" — and often writes the rail's name on the bar. The warnings took such a bar for a rail only when it carried no text and was at most 24 px wide; a bar 650 × 32, or 900 × 16 with "GND 共通線" on it, was a shape, every wire across it was `line across a shape`, and nothing the model could do took the warning away (the signal wires have to cross the ground rail that lies between the sensors and the controller). `core/warnings.ts` now takes for a rail a bar with two or more wires tied to it that is at most 40 px wide and 8 times as long, or — with a title — 12 times as long; a wire that runs over the title itself is still said (`line over text`). A box with words that is not that long is a thing, as before.
+
+**The rounds**
+
+| round | code | what | result | cost |
+|---|---|---|---|---|
+| `trim-1` | wording cut (signatures out of the tool description), the old rail rule | wiring-bus ×6 | **4/6** (apply_ops 7, 7, 10, 10, 7, 5); both failures: wires across a bar drawn as the rail | 1.89 |
+| | | wiring ×3 | 3/3 (apply_ops 4, 2, 4) | |
+| | | the seven kind and template cases ×1 | 7/7 passed, used 7/7; but er 5 apply_ops (2 refused), swimlane 2 (1), mindmap 2 (1) | |
+| `trim-2` | signatures back (short), the model's words taken, the rail rule mended (titled bars to 32 px) | er, swimlane, mindmap ×1 | 3/3 passed, used 3/3, 1 apply_ops each, none refused | 0.11 |
+| `trim-2-bus` | the same | wiring-bus ×3 (the budget ended there) | **2/3** (apply_ops 12, 9, 8); the failure: a titled bar 960 × 36 — over the 32 px then allowed | 0.80 |
+
+- Afterwards a titled bar may be as wide as an untitled one (40 px). The nine drawings kept from these rounds, read again by the rule as it now stands: eight have no warning; the ninth has one, a wire over the bar's title (true, and mendable). That is a reading of drawings made under other warnings, not a fresh round.
+- So: with the wording cut alone, 4/6. With the rule mended, 2 of 3 fresh runs, and the third failed on a size the rule now covers. **5/6 on fresh runs is not shown**, and there is no budget left to show it (one wiring-bus run costs 0.23–0.34 USD; 0.20 is left).
+- The other two conditions hold as far as they were run: wiring 3/3; the kinds and templates used and passing in every run, at 1 apply_ops once the signatures were back (sequence, sequence-edit, from-template, template-pick were run on the first cut only, where they were 1 apply_ops with no refusal; their wording did not change after).
+
+**Next, if the owner gives the budget (about 1.5–2 USD):** wiring-bus six times on this code (the rule as it stands), then the merge if it is 5/6 or better. If it is not: say in the instructions' ports paragraph, in one line, that a bar drawn for a rail is taken as one — or make the bus a thing of its own (`{op:"create", element:{type:"line", …, label}}` with the name beside it), so that the model has a way to write a rail's name that is not a box.
+
+End of this task: npm test 908/908, build ok, mcp-check 53/53. Branch not pushed, not merged.

@@ -32,7 +32,7 @@ const PIN_COUNT = 3;
 const RAIL_WIRES = 2;
 const BAR_WIDTH = 40;
 const BAR_LONG = 8;
-const TITLED_BAR_WIDTH = 32;
+const TITLED_BAR_WIDTH = 40;
 const TITLED_BAR_LONG = 12;
 /** At most this many of one kind are said one by one; the rest are counted in one line. */
 export const MAX_OF_A_KIND = 8;

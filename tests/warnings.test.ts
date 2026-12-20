@@ -188,8 +188,9 @@ test('a thin bar wires are tied to is a rail: a wire across it is no warning, an
   ]);
   assert.deepEqual(titled({ width: 900, height: 16, labels: { left: 'GND 共通線' } }, 700).warnings, []);
   assert.deepEqual(titled({ width: 900, height: 32, labels: { center: '3V3 共通線' } }, 700).warnings, []);
+  assert.deepEqual(titled({ width: 960, height: 36, labels: { center: 'GND 共通線' } }, 700).warnings, []);
   assert.equal(of(titled({ width: 900, height: 32, labels: { center: '3V3 共通線' } }, 450).warnings, 'line over text').length, 1);
-  assert.equal(of(titled({ width: 300, height: 32, labels: { center: 'API' } }, 200).warnings, 'line across a shape').length, 1);
+  assert.equal(of(titled({ width: 300, height: 36, labels: { center: 'API' } }, 200).warnings, 'line across a shape').length, 1);
   assert.deepEqual(titled({ width: 720, height: 32 }, 620).warnings, []);
   // Two ordinary lines that cross are a hint as before.
   const cross = run([box('a', 0, 0), box('b', 400, 300), box('c', 400, 0), box('d', 0, 300), { op: 'connect', from: 'a', to: 'b' }, { op: 'connect', from: 'c', to: 'd' }]);
