@@ -193,6 +193,10 @@ export interface LiveState {
   osReduced: boolean | null;
   /** The change being shown: when it began (by the clock), how long it takes, how many elements appear and move in it; null when nothing is in motion. */
   motion: { at: number; total: number; appearing: number; moving: number } | null;
+  /** How the view went with the last change: 'watching' — it shows the whole drawing until the person moves it —, 'pinned' — it follows what changes (追いかける) —, 'off'. */
+  follow: 'watching' | 'off' | 'pinned';
+  /** Where the view is sliding to after a change; null when it stands. */
+  viewTo: View | null;
 }
 
 /** A picture made for handing on: its PNG (a data URL), the scale it was drawn at (lowered when it would be too long), how many elements it shows, and the drawing for it to carry (null: not carried). */

@@ -6438,13 +6438,148 @@ module.exports = async (ctx) => {
     check('polish: what moved out of sight is not slid (nothing would be seen)', await D('live.motion') === null && await D('live.last.moved') === 1, await D('JSON.stringify([live.motion, live.last])'));
     await js(`(() => { const d = window.__konaiDebug; d.state.view = ${viewWas}; window.dispatchEvent(new Event('resize')); })()`);
     await sleep(200);
+    // ---- 3-4: the view after a change — watching, 追いかける, off ----
+    const viewNow = async () => JSON.parse(await D('JSON.stringify(s.view)'));
+    const sameView = (a, b) => near(a.zoom, b.zoom, 1e-6) && near(a.scrollX, b.scrollX, 0.01) && near(a.scrollY, b.scrollY, 0.01);
+    /** Where the middle of an element is on the screen, as a share of the window (0.5, 0.5: the middle). */
+    const onScreen = async (k) => { const e = await by(k), v = await viewNow(); const size = await js(`[window.innerWidth, window.innerHeight]`); return [(e.x + e.width / 2 + v.scrollX) * v.zoom / size[0], (e.y + e.height / 2 + v.scrollY) * v.zoom / size[1]]; };
+    const inMiddle = (p) => near(p[0], 0.5, 0.06) && near(p[1], 0.5, 0.08);
+    const pointerShown = () => js(`!document.getElementById('live-pointer').hidden`);
+    const farBox = (k, x, y, label) => ({ op: 'create', element: { type: 'rectangle', key: k, x, y, width: 160, height: 80, labels: { center: label } } });
+    // Off (the person moved the view long ago): a change out of sight is pointed at, the view stays.
+    await sleep(3100);
+    await clock(80000);
+    const v0 = await viewNow();
+    await agentOps([farBox('far0', 6000, 200, '遠く 0')]);
+    check('polish: without 追いかける the view stays and a change out of sight is pointed at', sameView(await viewNow(), v0) && await D('live.follow') === 'off' && await D('live.viewTo') === null && await pointerShown()
+      && await js(`document.getElementById('live-eye').hidden && document.getElementById('live-follow').textContent === '変更を追いかける'`), await D('JSON.stringify([live.follow, live.viewTo])'));
+    // 追いかける: switched on in the mark's menu; an eye beside the mark; kept in the preferences.
+    await click('#live-indicator'); await sleep(250);
+    await click('#live-follow'); await sleep(500);
+    check('polish: 追いかける is switched on in the mark\'s menu — an eye beside the mark, kept in the preferences', (await readPrefs()).live.pinned === true
+      && await js(`(() => { const e = document.getElementById('live-eye'), i = document.getElementById('live-indicator'); const a = e.getBoundingClientRect(), b = i.getBoundingClientRect(); return !e.hidden && a.right <= b.left && b.left - a.right < 12 && document.getElementById('live-follow').textContent === '追いかけるのを止める'; })()`), JSON.stringify((await readPrefs()).live));
+    if (shotDir) { await click('#live-indicator'); await sleep(250); fs.writeFileSync(path.join(shotDir, '3-4-following-menu.png'), (await wc.capturePage()).toPNG()); await click('#live-indicator'); await sleep(200); }
+    await sleep(3100);
+    await clock(82000);
+    const v1 = await viewNow();
+    await agentOps([farBox('far1', 5000, 3000, '遠く 1')]);
+    const go = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo, live.motion])'));
+    const vStart = await viewNow(), hiddenYet = !(await seen('far1'));
+    await clock(82100); await sleep(60);
+    const vMid = await viewNow(), stillHidden = !(await seen('far1'));
+    await clock(82310); await sleep(60);
+    const vEnd = await viewNow(), far1 = await seen('far1');
+    check('polish: with 追いかける the view slides (300 ms) to a change out of sight — its middle to the middle, the zoom as it was — and only then the change is shown',
+      go[0] === 'pinned' && !!go[1] && go[2]?.at === 82300 && sameView(vStart, v1) && hiddenYet && stillHidden && !sameView(vMid, v1) && !sameView(vMid, go[1]) && sameView(vEnd, go[1]) && vEnd.zoom === v1.zoom
+      && inMiddle(await onScreen('far1')) && !!far1 && far1.opacity > 0 && far1.opacity < 100 && !(await pointerShown()) && await D('live.viewTo') === null,
+      JSON.stringify([go, v1, vMid, vEnd, await onScreen('far1'), far1]));
+    await clock(84000); await sleep(100);
+    // What is all in sight already does not move the view.
+    await sleep(3100);
+    await agentOps([{ op: 'update', id: 'far1', set: { labels: { center: 'ここ' } } }]);
+    check('polish: a change that is all in sight does not move the view', sameView(await viewNow(), vEnd) && await D('live.viewTo') === null && await D('live.follow') === 'pinned');
+    // Right after the person touched the app the view is left alone (3 s): the change is pointed at.
+    await key('v'); await sleep(100);
+    await clock(86000);
+    await agentOps([farBox('far2', -4000, -2000, '遠く 2')]);
+    check('polish: within 3 s of the person\'s touch the view is left alone — the change is pointed at', sameView(await viewNow(), vEnd) && await D('live.viewTo') === null && await pointerShown());
+    // The person moves the view: 追いかける stays on; the next change is followed again. The film of it.
+    wc.sendInputEvent({ type: 'mouseWheel', x: 700, y: 500, deltaX: 0, deltaY: -240, canScroll: true }); await sleep(300);
+    const vWheeled = await viewNow();
+    await sleep(3100);
+    await clock(88000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'far3', label: '遠く 3' }, { key: 'far4', label: '遠く 4' }], edges: [{ from: 'far2', to: 'far3' }, { from: 'far3', to: 'far4' }] }]);
+    const go2 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo])'));
+    await film('3-4-following', 88000, 300 + (JSON.parse(await D('JSON.stringify(live.motion)'))?.total ?? 300));
+    check('polish: 追いかける stays on when the person moves the view — the next change is followed again', !sameView(vWheeled, vEnd) && go2[0] === 'pinned' && !!go2[1] && sameView(await viewNow(), go2[1]) && (await readPrefs()).live.pinned === true, JSON.stringify([vWheeled, go2]));
+    // The next change while the view slides: it turns to the new place from where it is.
+    await clock(90000); await sleep(100);
+    await sleep(3100);
+    await agentOps([farBox('far5', 9000, -3000, '遠く 5')]);
+    const to5 = JSON.parse(await D('JSON.stringify(live.viewTo)'));
+    await clock(90120); await sleep(60);
+    const vOnWay = await viewNow();
+    await agentOps([farBox('far6', -7000, 5000, '遠く 6')]);
+    const to6 = JSON.parse(await D('JSON.stringify(live.viewTo)')), vTurn = await viewNow();
+    await clock(90120 + 310); await sleep(60);
+    check('polish: a change while the view slides turns it to the new place from where it is', !!to5 && !!to6 && !sameView(to5, to6) && sameView(vTurn, vOnWay) && !sameView(vOnWay, to5) && sameView(await viewNow(), to6) && inMiddle(await onScreen('far6')), JSON.stringify([to5, to6, vOnWay, vTurn]));
+    // A touch while the view slides: it stays where it has come to.
+    await clock(92000); await sleep(100);
+    await sleep(3100);
+    await agentOps([farBox('far7', 3000, 9000, '遠く 7')]);
+    const to7 = JSON.parse(await D('JSON.stringify(live.viewTo)'));
+    await clock(92100); await sleep(60);
+    const vHeld = await viewNow();
+    await key('v'); await sleep(100);
+    await clock(92400); await sleep(60);
+    check('polish: a touch while the view slides leaves it where it has come to', !!to7 && sameView(await viewNow(), vHeld) && !sameView(vHeld, to7) && await D('live.viewTo') === null && !!(await seen('far7')), JSON.stringify([to7, vHeld]));
+    // Changes all over a big drawing (more than three screens apart): the whole drawing.
+    await js(`(() => { const d = window.__konaiDebug; d.state.view = { ...d.state.view, zoom: 1 }; window.dispatchEvent(new Event('resize')); })()`);
+    await sleep(3100);
+    await clock(94000);
+    const zoomWas = (await viewNow()).zoom;
+    await agentOps([farBox('wide1', -3000, 0, '左の端'), farBox('wide2', 3000, 0, '右の端')]);
+    await clock(94310); await sleep(60);
+    const wideView = await viewNow(), w1 = await onScreen('wide1'), w2 = await onScreen('wide2');
+    check('polish: changes more than three screens apart show the whole drawing', wideView.zoom < zoomWas && w1[0] > 0 && w1[0] < 1 && w2[0] > 0 && w2[0] < 1 && w1[1] > 0 && w1[1] < 1, JSON.stringify([zoomWas, wideView, w1, w2]));
+    await clock(96000); await sleep(100);
+    // Less motion: the view is there at once.
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; d.state.view = { ...d.state.view, zoom: 1 }; })()`);
+    await sleep(3100);
+    await agentOps([farBox('far8', 2000, -6000, '遠く 8')]);
+    check('polish: with 動き off the view is on the change at once', await D('live.viewTo') === null && inMiddle(await onScreen('far8')) && await D('live.motion') === null, JSON.stringify(await onScreen('far8')));
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'auto' }; })()`);
+    // 変更を追って視点を動かす off (the settings): the view never moves; the menu has no 追いかける, no eye.
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, follow: false }; window.dispatchEvent(new Event('resize')); })()`);
+    await sleep(3100);
+    const vFixed = await viewNow();
+    await agentOps([farBox('far9', -3000, 7000, '遠く 9')]);
+    check('polish: with 変更を追って視点を動かす off the view never moves — the change is pointed at; no 追いかける in the menu, no eye', sameView(await viewNow(), vFixed) && await D('live.follow') === 'off' && await pointerShown()
+      && await js(`document.getElementById('live-eye').hidden && document.getElementById('live-follow').hidden`));
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, follow: true }; window.dispatchEvent(new Event('resize')); })()`);
+    await sleep(200);
+    // Switched off in the menu: the view stays again.
+    await click('#live-indicator'); await sleep(250);
+    await click('#live-follow'); await sleep(500);
+    await sleep(3100);
+    const vOff = await viewNow();
+    await agentOps([farBox('far10', 8000, 8000, '遠く 10')]);
+    check('polish: 追いかける switched off in the menu — the view stays, the eye is gone, the preferences know', sameView(await viewNow(), vOff) && await D('live.follow') === 'off' && (await readPrefs()).live.pinned === false && await js(`document.getElementById('live-eye').hidden`));
+    // Watching: an empty drawing's first elements bring the whole into view, sliding; it stays on the whole until the person moves the view.
+    const textWas = fs.readFileSync(file, 'utf8');
+    await agent((doc) => { doc.elements = []; });
+    await sleep(300);
+    // (What the person drew themselves is theirs and stays: taken away by hand.)
+    await key('a', ['control']); await sleep(150);
+    await key('Delete'); await sleep(300);
+    const emptied = await D('s.elements.length');
+    await clock(100000);
+    await agentOps([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'a', label: 'はじめ' }, { key: 'b', label: 'つぎ' }], edges: [{ from: 'a', to: 'b' }] }]);
+    const watch1 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo, live.motion?.at])'));
+    await clock(100310); await sleep(60);
+    const vWhole = await viewNow();
+    await clock(102000); await sleep(100);
+    await agentOps([farBox('c', 4000, 2500, 'はなれて')]);
+    const watch2 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo])'));
+    await clock(102310); await sleep(60);
+    const cAt = await onScreen('c'), aAt = await onScreen('a');
+    check('polish: while the person only watches, the view slides to keep the whole drawing in sight', emptied === 0 && watch1[0] === 'watching' && !!watch1[1] && watch1[2] === 100300 && sameView(vWhole, watch1[1]) && watch2[0] === 'watching' && !!watch2[1]
+      && cAt[0] > 0 && cAt[0] < 1 && cAt[1] > 0 && cAt[1] < 1 && aAt[0] > 0 && aAt[0] < 1, JSON.stringify([watch1, watch2, cAt, aAt]));
+    wc.sendInputEvent({ type: 'mouseWheel', x: 700, y: 500, deltaX: 0, deltaY: -240, canScroll: true }); await sleep(300);
+    const vMoved = await viewNow();
+    await clock(104000);
+    await agentOps([farBox('e', -6000, -4000, 'もっとはなれて')]);
+    check('polish: once the person moved the view it is left alone', sameView(await viewNow(), vMoved) && await D('live.follow') === 'off' && await D('live.viewTo') === null && await pointerShown());
+    await agent(textWas);
+    await sleep(300);
+    await clock(106000); await sleep(100);
     //POLISH-MORE
     // How it runs by the real clock: the frames while a change is shown — in this drawing, and in one of 2,000 boxes.
     const part = process.env.KONAI_POLISH_PART ?? 'x';
     /** A change written by the real clock; the time to the first sight of it, and the frames (ms apart) while it is shown. */
     const timed = async (target, ops) => {
       await js(`window.__konaiDebug.state.live.clock = null`);
-      await sleep(2200);
+      await sleep(3100);
       const next = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(target, 'utf8'))}, ${JSON.stringify(ops)})`);
       if (!next) throw new Error('the timed change was refused');
       fs.writeFileSync(agentFile, JSON.stringify({ version: 1, writes: [{ file: target, revision: crypto.createHash('sha256').update(next).digest('hex').slice(0, 12) }] }));
@@ -6480,7 +6615,13 @@ module.exports = async (ctx) => {
     fs.writeFileSync(`${bigFile}.tmp`, moved300); fs.renameSync(`${bigFile}.tmp`, bigFile);
     for (let i = 0; i < 300 && await D('live.taken') === lastBefore; i++) await sleep(15);
     check('polish: up to 200 moved boxes slide; more stand in their places at once', slidMany === 150 && await D('live.last.moved') === 300 && await D('live.motion') === null, JSON.stringify([slidMany, await D('JSON.stringify([live.last, live.motion])')]));
-    const polishTimes = { part, small: smallTimes, large: bigTimes, largeMotionOff: bigStill, largeSlide150: bigSlide };
+    // 追いかける in the big drawing: the view slides across 2,000 boxes to a change far away.
+    await js(`(() => { const s = window.__konaiDebug.state; s.livePrefs = { ...s.livePrefs, pinned: true }; })()`);
+    const bigFollow = await timed(bigFile, [{ op: 'create', element: { type: 'rectangle', key: 'faraway', x: 9000, y: 3800, width: 160, height: 80, labels: { center: '遠く' } } }]);
+    const followed = await D('live.follow');
+    await js(`(() => { const s = window.__konaiDebug.state; s.livePrefs = { ...s.livePrefs, pinned: false }; })()`);
+    check('polish: the view follows in the big drawing too', followed === 'pinned', String(followed));
+    const polishTimes = { part, small: smallTimes, large: bigTimes, largeMotionOff: bigStill, largeSlide150: bigSlide, largeFollow: bigFollow };
     console.log(`POLISH-TIMES ${JSON.stringify(polishTimes)}`);
     if (shotDir) fs.writeFileSync(path.join(shotDir, `times-${part}.json`), `${JSON.stringify(polishTimes, null, 1)}\n`);
     // Wide limits (the machine is often busy): the numbers themselves are kept with the samples.

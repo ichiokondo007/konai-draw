@@ -10,7 +10,7 @@ import { parse } from '../core/scene.ts';
 import { outerBounds, unionOuterBounds } from '../core/rotate.ts';
 import { toScreen } from '../core/view.ts';
 import { wordsOf } from '../core/templates.ts';
-import type { Box, DrawElement } from '../core/types.ts';
+import type { Box, DrawElement, View } from '../core/types.ts';
 import type { LiveChange } from '../konai-api.ts';
 import { $ } from './editor.ts';
 import type { Editor, LiveState } from './editor.ts';
@@ -26,6 +26,11 @@ const RETRY_MS = 200;
 const WAIT_SAID_MS = 1500;
 const WAIT_NOW_MS = 10000;
 const LIT_COLOR = '#f59e0b';
+/** The view slides to what changed this long (ms); it does not go after a change this soon (ms) after the person touched the app. */
+const VIEW_MS = 300;
+const FOLLOW_QUIET_MS = 3000;
+/** A changed area more than this many screens wide or high: the whole drawing is shown instead. */
+const FOLLOW_WIDE = 3;
 
 /** A short mark of a drawing as far as people meant it: for knowing a step of the history again. */
 function markOf(elements: readonly DrawElement[]): string {
@@ -40,9 +45,10 @@ function markOf(elements: readonly DrawElement[]): string {
 export function installLiveSync(editor: Editor): void {
   const { state, api, images, history } = editor;
   const notice = $('live-notice'), words = $('live-words'), show = $<HTMLButtonElement>('live-show'), pointer = $<HTMLButtonElement>('live-pointer');
-  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, clock: null, waitSaid: false, osReduced: null, motion: null };
+  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, clock: null, waitSaid: false, osReduced: null, motion: null, follow: 'off', viewTo: null };
   const nowButton = $<HTMLButtonElement>('live-now');
   const indicator = $<HTMLButtonElement>('live-indicator'), menu = $('live-menu'), theirsButton = $<HTMLButtonElement>('live-theirs'), autosaveButton = $<HTMLButtonElement>('live-autosave');
+  const followButton = $<HTMLButtonElement>('live-follow'), eye = $('live-eye');
   state.live = live;
   /** The steps of the history that came from the file: the drawing's mark before and after each. */
   const fileSteps: { before: string; after: string; agent: boolean }[] = [];
@@ -92,6 +98,17 @@ export function installLiveSync(editor: Editor): void {
     indicator.setAttribute('aria-expanded', 'false');
     autosaveButton.textContent = live.autosave ? '自動保存を止める' : '自動で保存する';
     indicator.textContent = live.autosave ? '● つながっています' : '● つながっています（自動保存なし）';
+    followUi();
+  }
+  /** 追いかける: the menu's switch, and the eye beside the mark while it is on. */
+  function followUi() {
+    const may = state.livePrefs.follow, on = may && state.livePrefs.pinned;
+    if (followButton.hidden !== !may) followButton.hidden = !may;
+    const words = on ? '追いかけるのを止める' : '変更を追いかける';
+    if (followButton.textContent !== words) followButton.textContent = words;
+    const shown = on && live.linked;
+    if (eye.hidden === shown) eye.hidden = !shown;
+    if (shown) { const right = `${16 + indicator.offsetWidth + 6}px`; if (eye.style.right !== right) eye.style.right = right; }
   }
 
   function hideNotice() {
@@ -109,9 +126,20 @@ export function installLiveSync(editor: Editor): void {
   }
 
   /** Whether any of `box` is in sight. */
-  function inSight(box: Box): boolean {
-    const [x0, y0] = toScreen(state.view, box.x, box.y), [x1, y1] = toScreen(state.view, box.x + box.width, box.y + box.height);
+  function inSight(box: Box, view: View = state.view): boolean {
+    const [x0, y0] = toScreen(view, box.x, box.y), [x1, y1] = toScreen(view, box.x + box.width, box.y + box.height);
     return x1 > 0 && y1 > 0 && x0 < editor.canvas.clientWidth && y0 < editor.canvas.clientHeight;
+  }
+  /** Whether all of `box` is in sight. */
+  function allInSight(box: Box, view: View = state.view): boolean {
+    const [x0, y0] = toScreen(view, box.x, box.y), [x1, y1] = toScreen(view, box.x + box.width, box.y + box.height);
+    return x0 >= 0 && y0 >= 0 && x1 <= editor.canvas.clientWidth && y1 <= editor.canvas.clientHeight;
+  }
+  /** The view with `box` in its middle, at the zoom there is (zoomed out only when it would not fit). */
+  function viewOn(box: Box): View {
+    const w = editor.canvas.clientWidth, h = editor.canvas.clientHeight;
+    const zoom = Math.min(state.view.zoom, Math.max(0.1, Math.min((w - 160) / Math.max(1, box.width), (h - 200) / Math.max(1, box.height))));
+    return { zoom, scrollX: w / 2 / zoom - (box.x + box.width / 2), scrollY: h / 2 / zoom - (box.y + box.height / 2) };
   }
   /** A pointer at the edge of the view toward `box` (what changed out of sight). */
   function pointTo(box: Box) {
@@ -126,12 +154,87 @@ export function installLiveSync(editor: Editor): void {
   function goTo(box: Box | null) {
     if (!box) return;
     pointer.hidden = true;
-    const w = editor.canvas.clientWidth, h = editor.canvas.clientHeight;
-    // Into the middle of the view, at the zoom there is (zoomed out only when it would not fit).
-    const zoom = Math.min(state.view.zoom, Math.max(0.1, Math.min((w - 160) / Math.max(1, box.width), (h - 200) / Math.max(1, box.height))));
-    state.view = { zoom, scrollX: w / 2 / zoom - (box.x + box.width / 2), scrollY: h / 2 / zoom - (box.y + box.height / 2) };
+    stopView();
+    state.view = viewOn(box);
     editor.updateUi();
     editor.requestDraw();
+  }
+
+  // ---- the view after a change: on the whole drawing, on what changed (追いかける), or left alone ----
+  /** The view on its way to where a change is (it slides there before the change is shown). */
+  let viewMove: { from: View; to: View; at: number } | null = null;
+  /** The view as far as it has slid by now; called at the start of every draw. */
+  function stepView() {
+    const v = viewMove;
+    if (!v) return;
+    const p = (now() - v.at) / VIEW_MS;
+    if (p >= 1) {
+      viewMove = null;
+      live.viewTo = null;
+      state.view = v.to;
+      editor.updateUi();
+      return;
+    }
+    const e = easeOut(p), w = editor.canvas.clientWidth, h = editor.canvas.clientHeight;
+    // The middle of the view and the zoom go across; the scroll follows from them.
+    const mid = (view: View): [number, number] => [w / 2 / view.zoom - view.scrollX, h / 2 / view.zoom - view.scrollY];
+    const [ax, ay] = mid(v.from), [bx, by] = mid(v.to);
+    const zoom = v.from.zoom + (v.to.zoom - v.from.zoom) * e;
+    state.view = { zoom, scrollX: w / 2 / zoom - (ax + (bx - ax) * e), scrollY: h / 2 / zoom - (ay + (by - ay) * e) };
+    requestAnimationFrame(() => editor.requestDraw());
+  }
+  /** The person took the view (or the app) in hand: it stays where it has come to. */
+  function stopView() {
+    if (!viewMove) return;
+    stepView();
+    viewMove = null;
+    live.viewTo = null;
+    editor.updateUi();
+  }
+  /**
+   * Where the view goes with a change (`box`: what changed): kept on the whole drawing while the person only
+   * watches, to what changed while 追いかける is on, else nowhere — then a pointer shows the way to what is out
+   * of sight. Returns how long the view takes to get there (ms): the change is shown after that.
+   */
+  function follow(box: Box | null, wasEmpty: boolean): number {
+    stepView();
+    const from = state.view;
+    const watching = shownWhole !== null && (viewMove !== null || JSON.stringify(from) === shownWhole);
+    viewMove = null;
+    live.viewTo = null;
+    const may = state.livePrefs.follow;
+    live.follow = !may ? 'off' : state.livePrefs.pinned ? 'pinned' : wasEmpty || watching ? 'watching' : 'off';
+    let to: View | null = null;
+    if (live.follow === 'watching') {
+      if (editor.fitToScene(!wasEmpty)) to = state.view;
+      shownWhole = JSON.stringify(state.view);
+    } else {
+      shownWhole = null;
+      if (live.follow === 'pinned' && box) {
+        const w = editor.canvas.clientWidth, h = editor.canvas.clientHeight;
+        // Not right after the person touched the app (they are looking at something); not when it is all in sight.
+        const quiet = performance.now() - lastTouch < FOLLOW_QUIET_MS;
+        if (wasEmpty) { if (editor.fitToScene(false)) to = state.view; }
+        else if (!quiet && !allInSight(box)) {
+          // Changes all over a big drawing: the whole of it rather than a view from far away on a part.
+          if (box.width * from.zoom > FOLLOW_WIDE * w || box.height * from.zoom > FOLLOW_WIDE * h) { if (editor.fitToScene(false)) to = state.view; }
+          else to = viewOn(box);
+        }
+      }
+    }
+    state.view = from;
+    if (!to || (to.zoom === from.zoom && to.scrollX === from.scrollX && to.scrollY === from.scrollY)) {
+      if (box && !inSight(box)) pointTo(box);
+      return 0;
+    }
+    if (lessMotion()) {
+      state.view = to;
+      editor.updateUi();
+      return 0;
+    }
+    viewMove = { from, to, at: now() };
+    live.viewTo = to;
+    return VIEW_MS;
   }
 
   // ---- how a change is shown: a show over the drawing, never in it ----
@@ -161,7 +264,7 @@ export function installLiveSync(editor: Editor): void {
     const out = new Map<string, Place>();
     const m = live.motion;
     if (!m || !moves.length) return out;
-    const t = now() - m.at;
+    const t = Math.max(0, now() - m.at);
     if (t >= slideMs) return out;
     const e = easeOut(t / slideMs), mix = (a: number, b: number) => a + (b - a) * e;
     for (const v of moves) out.set(v.id, { x: mix(v.from.x, v.to.x), y: mix(v.from.y, v.to.y), width: mix(v.from.width, v.to.width), height: mix(v.from.height, v.to.height) });
@@ -172,7 +275,7 @@ export function installLiveSync(editor: Editor): void {
    * turn. `brisk`: the person was at work a moment ago — half as long. What was still sliding from the change
    * before goes on from where it is shown.
    */
-  function startShow(added: readonly DrawElement[], moved: readonly Move[], brisk: boolean) {
+  function startShow(added: readonly DrawElement[], moved: readonly Move[], brisk: boolean, after = 0) {
     const under = midSlide();
     endShow();
     if (lessMotion() || !state.livePrefs.reveal) return;
@@ -184,7 +287,8 @@ export function installLiveSync(editor: Editor): void {
       const named = new Set(going.map((v) => v.id));
       for (const el of state.elements) { const from = under.get(el.id); if (from && !named.has(el.id)) going.push({ id: el.id, from, to: placeOf(el) }); }
       // What is out of sight at both ends has nothing to show; nor has what is as good as there.
-      going = going.filter((v) => (inSight(v.from) || inSight(v.to)) && (Math.hypot(v.to.x - v.from.x, v.to.y - v.from.y) >= 1 || Math.abs(v.to.width - v.from.width) + Math.abs(v.to.height - v.from.height) >= 1));
+      const view = viewMove?.to ?? state.view;
+      going = going.filter((v) => (inSight(v.from, view) || inSight(v.to, view)) && (Math.hypot(v.to.x - v.from.x, v.to.y - v.from.y) >= 1 || Math.abs(v.to.width - v.from.width) + Math.abs(v.to.height - v.from.height) >= 1));
     }
     if (!going.length && !added.length) return;
     const plan = revealPlan(added, state.elements, state.diagramDirection);
@@ -192,7 +296,7 @@ export function installLiveSync(editor: Editor): void {
     slideMs = going.length ? SLIDE.ms * pace : 0;
     appearAt = new Map([...plan.at].map(([id, t]) => [id, slideMs + t * pace]));
     appearEach = plan.each * pace;
-    live.motion = { at: now(), total: slideMs + plan.total * pace, appearing: added.length, moving: going.length };
+    live.motion = { at: now() + after, total: slideMs + plan.total * pace, appearing: added.length, moving: going.length };
     slowFrames = 0;
     lastFrame = 0;
   }
@@ -202,9 +306,12 @@ export function installLiveSync(editor: Editor): void {
     return from === undefined ? 1 : Math.max(0, Math.min(1, (t - from) / appearEach));
   };
   function presentLive(elements: readonly DrawElement[]): readonly DrawElement[] {
+    stepView();
+    followUi();
     const m = live.motion;
     if (!m) return elements;
-    const t = now() - m.at;
+    // (Before its time — the view is still on its way — the show stands at its beginning.)
+    const t = Math.max(0, now() - m.at);
     if (t >= m.total) { endShow(); return elements; }
     // A machine that cannot keep up gives the show up rather than stutter (not looked at under the tests' clock).
     if (live.clock === null) {
@@ -224,7 +331,7 @@ export function installLiveSync(editor: Editor): void {
     }
     return out;
   }
-  for (const type of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(type, () => { lastTouch = performance.now(); endShow(); }, true);
+  for (const type of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(type, () => { lastTouch = performance.now(); endShow(); stopView(); }, true);
 
   /** The time live sync goes by: the tests' clock when they set one (`live.clock`), else the real one. */
   const now = (): number => live.clock ?? performance.now();
@@ -324,28 +431,20 @@ export function installLiveSync(editor: Editor): void {
     const quiet = new Set([...places.moved.map((v) => v.id), ...places.still]);
     const reworked = m.changed.filter((id) => !quiet.has(id));
     const came = new Set([...m.added, ...reworked]);
-    live.lit = { ids: came, ghosts, at: now() };
+    const movedIds = new Set(places.moved.map((v) => v.id));
+    const box = unionOuterBounds(state.elements.filter((el) => (came.size ? came.has(el.id) : movedIds.has(el.id))));
+    pointer.hidden = true;
+    // The view first (to what changed, or kept on the whole drawing), then the change: an eye cannot follow both.
+    const viewMs = follow(box, wasEmpty);
+    live.lit = { ids: came, ghosts, at: now() + viewMs };
     // What merely moved slides to its place and what was added appears in turn — unless the change had to wait for the person (it then comes in at once).
     const addedIds = new Set(m.added);
     if (waited) endShow();
-    else startShow(state.elements.filter((el) => addedIds.has(el.id)), places.moved, performance.now() - lastTouch < 2000);
+    else startShow(state.elements.filter((el) => addedIds.has(el.id)), places.moved, performance.now() - lastTouch < 2000, viewMs);
     live.conflicts = m.conflicts;
     live.taken++;
     // Texts written elsewhere were measured by guess: measured again in their fonts, as on opening.
     void editor.refitText(state.elements.filter((el) => came.has(el.id)));
-    const movedIds = new Set(places.moved.map((v) => v.id));
-    const box = unionOuterBounds(state.elements.filter((el) => (came.size ? came.has(el.id) : movedIds.has(el.id))));
-    pointer.hidden = true;
-    // An empty drawing's first elements are brought into view. While the person has not moved the view since — they
-    // are watching it being drawn — it goes on showing the whole drawing; once they have, it is left alone.
-    const watching = shownWhole !== null && JSON.stringify(state.view) === shownWhole;
-    if (wasEmpty || watching) {
-      editor.fitToScene(!wasEmpty);
-      shownWhole = JSON.stringify(state.view);
-    } else {
-      shownWhole = null;
-      if (box && !inSight(box)) pointTo(box);
-    }
     const counted = [m.added.length ? `${m.added.length} 個を足し` : '', reworked.length ? `${reworked.length} 個を直し` : '', m.removed.length ? `${m.removed.length} 個を消し` : ''].filter(Boolean);
     const parts = counted.length || !places.moved.length ? counted : [`${places.moved.length} 個を動かし`];
     // Who changed it: an agent through the MCP server (it notes what it writes), or something else.
@@ -371,7 +470,7 @@ export function installLiveSync(editor: Editor): void {
   function drawLive(ctx: CanvasRenderingContext2D) {
     const lit = live.lit;
     if (!lit) return;
-    const age = now() - lit.at;
+    const age = Math.max(0, now() - lit.at);
     if (age > LIT_MS) { live.lit = null; return; }
     const dpr = window.devicePixelRatio || 1, scale = state.view.zoom * dpr;
     ctx.save();
@@ -393,7 +492,7 @@ export function installLiveSync(editor: Editor): void {
     };
     const fade = Math.max(0, 1 - age / LIT_MS);
     // What has not appeared yet is not lit yet; each is lit from the moment it appears.
-    const t = live.motion ? now() - live.motion.at : Infinity;
+    const t = live.motion ? Math.max(0, now() - live.motion.at) : Infinity;
     const shown = state.elements.filter((el) => lit.ids.has(el.id) && appeared(el.id, t) > 0);
     if (shown.length > LIT_EACH) {
       const all = unionOuterBounds(shown);
@@ -464,6 +563,14 @@ export function installLiveSync(editor: Editor): void {
 
   indicator.addEventListener('click', () => { menu.hidden = !menu.hidden; indicator.setAttribute('aria-expanded', String(!menu.hidden)); });
   autosaveButton.addEventListener('click', () => { live.autosave = !live.autosave; link(true); });
+  followButton.addEventListener('click', () => {
+    // 追いかける: on until the person turns it off — moving the view does not end it. Kept for the next time.
+    state.livePrefs = { ...state.livePrefs, pinned: !state.livePrefs.pinned };
+    shownWhole = null;
+    editor.savePrefs();
+    link(true);
+    editor.toast(state.livePrefs.pinned ? '変更を追いかけます（視点を動かしても、次の変更でまた追いかけます）' : '追いかけるのを止めました');
+  });
   $('live-cut').addEventListener('click', () => { live.base = null; link(false); void api?.liveWatch(null, null); editor.toast('ファイルとのつながりを切りました（保存し直すと、またつながります）'); });
   theirsButton.addEventListener('click', takeTheirs);
   nowButton.addEventListener('click', takeNow);

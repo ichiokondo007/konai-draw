@@ -773,6 +773,9 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #live-pointer { position: fixed; z-index: 8; height: 32px; padding: 0 12px; border-radius: 16px; background: #f59e0b; color: #1f2937; font-size: 12px; font-weight: 600; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18); }
 #live-indicator { position: fixed; top: 22px; right: 16px; z-index: 6; height: 30px; padding: 0 12px; font-size: 12px; color: #92400e; }
 #live-indicator[hidden], #live-menu[hidden], #live-theirs[hidden] { display: none; }
+#live-eye { position: fixed; top: 22px; right: 200px; z-index: 6; display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; color: #92400e; }
+#live-eye[hidden], #live-follow[hidden] { display: none; }
+#live-menu div { flex-wrap: wrap; }
 #live-menu { position: fixed; top: 60px; right: 16px; z-index: 7; width: 320px; padding: 12px 14px; font-size: 12px; line-height: 1.6; }
 #live-menu p { margin: 0 0 10px; }
 #live-menu div { display: flex; gap: 8px; }
