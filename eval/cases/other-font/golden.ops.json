@@ -1,0 +1,94 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "form",
+    "label": "Web フォーム"
+   },
+   {
+    "key": "val",
+    "label": "Validation API"
+   },
+   {
+    "key": "db",
+    "label": "Order DB",
+    "shape": "cylinder"
+   },
+   {
+    "key": "batch",
+    "label": "Batch Export"
+   },
+   {
+    "key": "bi",
+    "label": "BI Dashboard"
+   }
+  ],
+  "edges": [
+   {
+    "from": "form",
+    "to": "val"
+   },
+   {
+    "from": "val",
+    "to": "db"
+   },
+   {
+    "from": "db",
+    "to": "batch"
+   },
+   {
+    "from": "batch",
+    "to": "bi"
+   }
+  ]
+ },
+ {
+  "op": "update",
+  "id": "form",
+  "set": {
+   "labelFont": "zen-kurenaido"
+  }
+ },
+ {
+  "op": "update",
+  "id": "val",
+  "set": {
+   "labelFont": "zen-kurenaido"
+  }
+ },
+ {
+  "op": "update",
+  "id": "db",
+  "set": {
+   "labelFont": "zen-kurenaido"
+  }
+ },
+ {
+  "op": "update",
+  "id": "batch",
+  "set": {
+   "labelFont": "zen-kurenaido"
+  }
+ },
+ {
+  "op": "update",
+  "id": "bi",
+  "set": {
+   "labelFont": "zen-kurenaido"
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "key": "title",
+   "x": 300,
+   "y": -90,
+   "text": "Order data pipeline（注文データの流れ）",
+   "fontSize": 28,
+   "fontFamily": "zen-kurenaido"
+  }
+ }
+]

@@ -12,7 +12,7 @@ import { lineOutline } from '../../src/core/route.ts';
 import { shapeOf } from '../../src/core/shapes.ts';
 import { tableTexts } from '../../src/core/table.ts';
 import type { Box, DrawElement, LinearElement, Point } from '../../src/core/types.ts';
-import { approxMeasure } from '../../src/mcp/measure.ts';
+import { tableMeasure } from '../../src/mcp/measure.ts';
 import { namedColor } from '../../src/core/ops.ts';
 import { allThemes, roleOf, themeNamed } from '../../src/core/theme.ts';
 import { cornerRadiusOf } from '../../src/core/look.ts';
@@ -461,7 +461,7 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     pictured = tally(expect.icons.filter(([name, icon]) => { const box = found.get(name); return !box || !iconFiles[icon] || !carries(box, iconFiles[icon]); }).map(([name, icon]) => `${name}: ${icon}`), expect.icons.length);
   }
 
-  const said = sceneNotes(els, approxMeasure);
+  const said = sceneNotes(els, tableMeasure);
   const of = (kind: string): number => countKind(said.warnings, kind), hint = (kind: string): number => countKind(said.hints, kind);
   const warnings = {
     overlap: of('overlap') + of('outside its frame'), label: of('label too big for its shape'), lineAcross: of('line across a shape'),
@@ -474,7 +474,7 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   };
   const byType: Record<string, number> = {};
   for (const el of els) byType[kindOf(el)] = (byType[kindOf(el)] ?? 0) + 1;
-  const bounds = complete ? sceneBounds(els, approxMeasure) : null;
+  const bounds = complete ? sceneBounds(els, tableMeasure) : null;
 
   let edit: Metrics['edit'] = null;
   if (kase.edit && start) {

@@ -1,0 +1,73 @@
+{
+ "id": "other-font",
+ "order": 36,
+ "title": "フォントを指定した図と、真ん中の題名",
+ "kind": "構成図",
+ "features": [
+  "B-4 文字幅（既定以外のフォント）"
+ ],
+ "prompt": "字を全部「筆ペン」のフォントにして、データの流れの図を描いてください。箱は左から、Web フォーム、Validation API、Order DB（円柱）、Batch Export、BI Dashboard で、この順に矢印でつなぎます。図の上に、題名「Order data pipeline（注文データの流れ）」を、図の左右の真ん中に来るように置いてください。題名も筆ペンのフォントです。",
+ "expect": {
+  "boxes": [
+   {
+    "name": "form",
+    "text": [
+     "Web フォーム",
+     "フォーム"
+    ]
+   },
+   {
+    "name": "val",
+    "text": [
+     "Validation"
+    ]
+   },
+   {
+    "name": "db",
+    "text": [
+     "Order DB"
+    ],
+    "shape": [
+     "cylinder"
+    ]
+   },
+   {
+    "name": "batch",
+    "text": [
+     "Batch Export",
+     "Batch"
+    ]
+   },
+   {
+    "name": "bi",
+    "text": [
+     "BI Dashboard",
+     "Dashboard"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "form",
+    "val"
+   ],
+   [
+    "val",
+    "db"
+   ],
+   [
+    "db",
+    "batch"
+   ],
+   [
+    "batch",
+    "bi"
+   ]
+  ],
+  "texts": [
+   [
+    "Order data pipeline"
+   ]
+  ]
+ }
+}

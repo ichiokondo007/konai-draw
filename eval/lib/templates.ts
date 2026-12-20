@@ -6,7 +6,7 @@ import { DEFAULT_STYLE } from '../../src/core/elements.ts';
 import { applyOps } from '../../src/core/ops.ts';
 import { PROJECT_TEMPLATES_DIR, templateText } from '../../src/core/templates.ts';
 import type { TemplateMeta } from '../../src/core/templates.ts';
-import { approxMeasure } from '../../src/mcp/measure.ts';
+import { tableMeasure } from '../../src/mcp/measure.ts';
 
 interface Source { id: string; meta: TemplateMeta; ops: unknown[] }
 
@@ -52,7 +52,7 @@ export const EVAL_TEMPLATES: readonly Source[] = [
 
 /** The text of one of the evaluation's templates (a .konai file with its `template`). */
 export function evalTemplateText(t: Source): string {
-  const r = applyOps([], t.ops, { measure: approxMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font' });
+  const r = applyOps([], t.ops, { measure: tableMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font' });
   if (!r.ok) throw new Error(`template ${t.id}: ${r.error}`);
   return templateText(r.elements, { ...(r.kinds ? { kinds: r.kinds } : {}), ...(r.direction ? { diagramDirection: r.direction } : {}) }, r.files, t.meta);
 }

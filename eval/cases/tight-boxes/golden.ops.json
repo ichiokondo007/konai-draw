@@ -1,0 +1,52 @@
+[
+ {
+  "op": "update",
+  "id": "web",
+  "set": {
+   "labels": {
+    "center": "Web サーバー\n(nginx)"
+   },
+   "labelSize": 16
+  }
+ },
+ {
+  "op": "update",
+  "id": "api",
+  "set": {
+   "labels": {
+    "center": "注文 API v2\n(REST)"
+   },
+   "labelSize": 16
+  }
+ },
+ {
+  "op": "update",
+  "id": "db",
+  "set": {
+   "labels": {
+    "center": "PostgreSQL 15\nprimary"
+   },
+   "labelSize": 16
+  }
+ },
+ {
+  "op": "update",
+  "id": "queue",
+  "set": {
+   "labels": {
+    "center": "Kafka:\norder-events"
+   },
+   "labelSize": 16
+  }
+ },
+ {
+  "op": "update",
+  "id": "mail",
+  "set": {
+   "labels": {
+    "center": "通知メール送信\nWorker"
+   },
+   "labelSize": 16
+  }
+ }
+]
