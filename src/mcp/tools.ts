@@ -18,6 +18,8 @@ import { DEFAULT_APP_STATE, parse, serialize } from '../core/scene.ts';
 import { PROJECT_SETTINGS_FILE, SETTINGS_FILE, effectiveLibraries, layeredSettings, parseSettingsText, readSettings } from '../core/settings.ts';
 import type { Settings } from '../core/settings.ts';
 import { allThemes, themeNamed } from '../core/theme.ts';
+import { MAX_LISTED_TEMPLATES, MAX_TEMPLATES, PROJECT_TEMPLATES_DIR, TEMPLATE_EXTENSION, USER_TEMPLATES_DIR, layeredTemplates, rankTemplates, readTemplate, templateListing, templateNamed, templateTags, templatesNear } from '../core/templates.ts';
+import type { Template, TemplateSource } from '../core/templates.ts';
 import type { AppState, Box, DrawElement, FileEntry, Files } from '../core/types.ts';
 import { MAX_IMAGE_BYTES, ROOT_FILE, isInside, savedLibraryRoot, walkLibrary } from '../main/libraryWalk.ts';
 import { approxMeasure } from './measure.ts';
@@ -29,6 +31,8 @@ export interface Tools {
   applyOps(file: unknown, ops: unknown, expectedRevision?: unknown): Promise<ToolResult>;
   undo(file: unknown): Promise<ToolResult>;
   listIcons(query: unknown, tag?: unknown, library?: unknown): Promise<ToolResult>;
+  /** The templates there are (the working folder's, then the user's): those that match, without their drawings. */
+  listTemplates(query: unknown, tag?: unknown, kind?: unknown): Promise<ToolResult>;
   /**
    * The table that goes with a render with id tags: for each element drawn (of `region`, when given) its tag and
    * what to write for it in operations (see tagTable in core/idTags.ts); or why the file cannot be read.
@@ -39,6 +43,8 @@ export interface Tools {
    * over it (read at every call, so a change is taken at once), and what could not be read of them.
    */
   settings(): Promise<{ settings: Settings; problems: string[]; libraries: Library[] }>;
+  /** Every template there is now (the working folder's, then the user's), with its drawing. */
+  templates(): Promise<Template[]>;
   /** The checked absolute path of a .konai file (for render), or why it cannot be used. */
   filePath(file: unknown): Promise<string | { error: string }>;
 }
@@ -56,6 +62,8 @@ const MAX_UNDO = 50;
 const MAX_ICONS = 50;
 /** An icon whose size cannot be read (SVG without one, GIF, WebP) is taken as this square. */
 const UNKNOWN_ICON_SIZE = 64;
+/** A template file larger than this is passed over. */
+const MAX_TEMPLATE_BYTES = 20 * 1024 * 1024;
 
 const fail = (error: string): ToolResult => ({ ok: false, error });
 
@@ -176,6 +184,35 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
     return { settings: layered, problems, libraries };
   }
 
+  /** The templates of one folder, by name; a file that is no drawing is passed over. */
+  async function templatesIn(dir: string | null, source: TemplateSource): Promise<Template[]> {
+    if (!dir) return [];
+    let names: string[];
+    try {
+      names = (await fs.readdir(dir)).filter((n) => path.extname(n).toLowerCase() === `.${TEMPLATE_EXTENSION}` && !n.startsWith('.')).sort((a, b) => a.localeCompare(b));
+    } catch {
+      return [];
+    }
+    const out: Template[] = [];
+    for (const name of names.slice(0, MAX_TEMPLATES)) {
+      try {
+        const full = path.join(dir, name);
+        const st = await fs.stat(full);
+        if (!st.isFile() || st.size > MAX_TEMPLATE_BYTES) continue;
+        const t = readTemplate(await fs.readFile(full, 'utf8'), path.basename(name, path.extname(name)), source);
+        if (t) out.push(t);
+      } catch {
+        // Unreadable: passed over.
+      }
+    }
+    return out;
+  }
+  /** Every template: the working folder's (konai-draw.templates), then the user's; of two with one id the first. Read at every call. */
+  async function templates(): Promise<Template[]> {
+    return layeredTemplates(await templatesIn(path.join(opts.cwd, PROJECT_TEMPLATES_DIR), 'project'), await templatesIn(opts.userDataDir ? path.join(opts.userDataDir, USER_TEMPLATES_DIR) : null, 'user'));
+  }
+  const names = (list: readonly Template[]): string => list.map((t) => (t.name === t.id ? t.id : `${t.id} (${t.name})`)).join(', ');
+
   const NO_LIBRARY = 'the konai-draw library is not set up: choose its folder in konai-draw (素材 → フォルダ)';
 
   /** Every picture of the libraries, in their order, each with its id; only what the settings let an agent take. */
@@ -275,6 +312,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
   return {
     filePath,
     settings,
+    templates,
 
     async describe(file) {
       const full = await filePath(file);
@@ -309,6 +347,9 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       const icons = loaded.icons;
       const set = (await settings()).settings;
       const themes = allThemes(set.themes);
+      // The templates, read when an operation names one — or when the drawing is empty (to say that there are some).
+      const wantsTemplate = Array.isArray(ops) && ops.some((op: unknown) => !!op && typeof op === 'object' && 'op' in op && op.op === 'template');
+      const known = wantsTemplate || !d.elements.length ? await templates() : [];
       // The drawing's theme: the one kept with it; a drawing with nothing in it yet takes the settings' default.
       const usual = d.elements.length || d.appState.theme ? null : themeNamed(themes, set.defaults.theme);
       const drawingTheme = d.appState.theme ?? usual?.id ?? null;
@@ -321,6 +362,9 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
         themes,
         theme: drawingTheme,
         kinds: d.appState.kinds ?? [],
+        template: (id) => templateNamed(known, id) ?? (known.length
+          ? `no template ${id}: ${templatesNear(known, id).length ? `near it: ${names(templatesNear(known, id))}` : `there are ${names(known.slice(0, 8))}`} (list_templates shows them all)`
+          : `no template ${id}: there are no templates here (${PROJECT_TEMPLATES_DIR}/ in the working folder holds them)`),
       };
       const r = applyOps(d.elements, ops, ctx);
       if (!r.ok) return fail(r.index >= 0 ? `operation ${r.index}: ${r.error}` : r.error);
@@ -346,7 +390,9 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       // Warnings that stand elsewhere in the drawing (not of what this call made or changed): their number, so the
       // agent does not take an empty list for a clean drawing. describe lists them.
       const otherWarnings = warningsLeft(sceneNotes(r.elements, approxMeasure, appState.viewBackgroundColor).warnings, r.warnings);
-      return { ok: true, data: { revision: revisionOf(text), ...(r.theme ? { theme: r.theme } : {}), ...(r.paper ? { paper: r.paper } : {}), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(otherWarnings ? { otherWarnings } : {}), ...(r.hints.length ? { hints: r.hints } : {}), ...(Object.keys(loaded.named).length ? { icons: loaded.named } : {}) } };
+      // A drawing begun from nothing where there are templates: said once, so the next one may start from one.
+      const hints = !d.elements.length && !wantsTemplate && known.length ? [...r.hints, `templates: this setup has ${known.length} (${names(known.slice(0, 6))}${known.length > 6 ? '…' : ''}): when one fits, {"op":"template","id":…,"fill":{…}} starts from it (list_templates shows their slots)`] : r.hints;
+      return { ok: true, data: { revision: revisionOf(text), ...(r.theme ? { theme: r.theme } : {}), ...(r.paper ? { paper: r.paper } : {}), ids: r.ids, refs: r.refs, warnings: r.warnings, ...(otherWarnings ? { otherWarnings } : {}), ...(hints.length ? { hints } : {}), ...(Object.keys(loaded.named).length ? { icons: loaded.named } : {}) } };
     },
 
     async idTable(file, region) {
@@ -376,6 +422,21 @@ export function createTools(opts: { cwd: string; userDataDir: string | null }): 
       }
       history.set(full, { before: h.before.slice(0, -1), wrote: text });
       return { ok: true, data: { revision: revisionOf(text) } };
+    },
+
+    async listTemplates(query, tag, kind) {
+      const all = await templates();
+      const asked = typeof query === 'string' ? query : '', tagged = typeof tag === 'string' && tag ? tag : null, ofKind = typeof kind === 'string' && kind ? kind : null;
+      const found = rankTemplates(all, asked, tagged, ofKind);
+      return {
+        ok: true,
+        data: {
+          templates: found.slice(0, MAX_LISTED_TEMPLATES).map(templateListing),
+          more: found.length > MAX_LISTED_TEMPLATES,
+          ...(!asked.trim() && !tagged && !ofKind ? { tags: templateTags(all) } : {}),
+          ...(!all.length ? { note: `there are no templates here: ${PROJECT_TEMPLATES_DIR}/ in the working folder holds them (.konai files; konai-draw saves them)` } : !found.length ? { note: `nothing matches; there are ${names(all.slice(0, 8))}` } : {}),
+        },
+      };
     },
 
     async listIcons(query, tag, library) {

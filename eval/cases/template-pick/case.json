@@ -1,0 +1,106 @@
+{
+ "id": "template-pick",
+ "order": 26,
+ "title": "内容に合うテンプレートを自分で選んで使う",
+ "kind": "テンプレート",
+ "features": [
+  "list_templates",
+  "op template",
+  "fill"
+ ],
+ "uses": "template",
+ "templates": true,
+ "prompt": "経費精算の承認の流れを図にしてください。担当は「社員」「上長」「経理」です。手順は、うちでいつも使っている承認の流れの形のままでかまいません。",
+ "expect": {
+  "boxes": [
+   {
+    "name": "apply",
+    "text": [
+     "申請する",
+     "申請を出す"
+    ]
+   },
+   {
+    "name": "check",
+    "text": [
+     "確認"
+    ]
+   },
+   {
+    "name": "ok",
+    "text": [
+     "承認"
+    ],
+    "shape": [
+     "diamond"
+    ]
+   },
+   {
+    "name": "pay",
+    "text": [
+     "処理",
+     "精算",
+     "振り込",
+     "支払"
+    ]
+   },
+   {
+    "name": "fix",
+    "text": [
+     "直す",
+     "修正"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "apply",
+    "check"
+   ],
+   [
+    "check",
+    "ok"
+   ],
+   [
+    "ok",
+    "pay"
+   ],
+   [
+    "ok",
+    "fix"
+   ],
+   [
+    "fix",
+    "check"
+   ]
+  ],
+  "groups": [
+   {
+    "text": [
+     "社員"
+    ],
+    "holds": [
+     "apply",
+     "fix"
+    ]
+   },
+   {
+    "text": [
+     "上長"
+    ],
+    "holds": [
+     "check",
+     "ok"
+    ]
+   },
+   {
+    "text": [
+     "経理"
+    ],
+    "holds": [
+     "pay"
+    ]
+   }
+  ]
+ }
+}

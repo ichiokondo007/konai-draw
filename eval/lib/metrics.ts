@@ -81,6 +81,8 @@ export interface Case {
   uses?: string;
   /** The case needs the evaluation's little library of icons; "ja": its two libraries tagged in Japanese and English. */
   library?: boolean | 'ja';
+  /** The case's working folder holds the evaluation's three templates (see eval/lib/templates.ts). */
+  templates?: boolean;
   edit?: EditRule;
 }
 

@@ -587,8 +587,13 @@ function applySwimlane(raw: Fields, host: KindHost, before: KindRecord | undefin
     const forward = (rank.get(e.to) ?? 0) > (rank.get(e.from) ?? 0);
     const sameRank = (rank.get(e.to) ?? 0) === (rank.get(e.from) ?? 0);
     const below = laneAt(e.to) > laneAt(e.from), above = laneAt(e.to) < laneAt(e.from);
+    // One that leads back past other steps to another lane runs back along its own lane (when that is free there) and
+    // comes in from the side that faces it — not through the steps that stand between in the lane it goes to.
+    const rf = rank.get(e.from) ?? 0, rt = rank.get(e.to) ?? 0;
+    const clear = (below || above) && rf - rt >= 2 && !steps.some((st) => st.key !== e.from && laneAt(st.key) === laneAt(e.from) && (rank.get(st.key) ?? 0) >= rt && (rank.get(st.key) ?? 0) < rf);
     const sides = forward ? { fromSide: far, toSide: near }
       : sameRank ? { fromSide: below ? high : low, toSide: below ? low : high }
+      : clear ? { fromSide: near, toSide: below ? low : high }
       : { fromSide: below ? high : low, toSide: below || above ? far : low };
     const was = host.keyed(key);
     if (was && !isLinear(was)) throw new KindError(`${path}: ${key} is a ${was.type}, not a line`);

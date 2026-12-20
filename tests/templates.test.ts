@@ -1,0 +1,137 @@
+// Templates: what a file says of itself as one, finding one, and the template operation — the drawing it makes
+// of an empty one, the copy it puts beside what is there, the slots written over, what it refuses.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { applyOps } from '../src/core/ops.ts';
+import type { OpsContext } from '../src/core/ops.ts';
+import { DEFAULT_STYLE } from '../src/core/elements.ts';
+import { serialize } from '../src/core/scene.ts';
+import { layeredTemplates, rankTemplates, readTemplate, templateIdFrom, templateListing, templateNamed, templateText, templatesNear } from '../src/core/templates.ts';
+import type { Template } from '../src/core/templates.ts';
+import { approxMeasure } from '../src/mcp/measure.ts';
+import type { DrawElement } from '../src/core/types.ts';
+
+const base = (more: Partial<OpsContext> = {}): OpsContext => ({ measure: approxMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', ...more });
+const made = (ops: unknown[], c: OpsContext = base()) => { const r = applyOps([], ops, c); if (!r.ok) throw new Error(`${r.index}: ${r.error}`); return r; };
+
+/** A three-tier drawing: user → lb → app → db, with a title. */
+const tiers = made([
+  { op: 'create', element: { type: 'text', key: 'title', x: 0, y: -60, text: '3 層の構成図' } },
+  { op: 'diagram', layout: 'LR', nodes: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'lb', label: 'ロードバランサー' }, { key: 'app', label: 'アプリ' }, { key: 'db', label: 'データベース', shape: 'cylinder' }],
+    edges: [{ from: 'user', to: 'lb' }, { from: 'lb', to: 'app', label: 'HTTP' }, { from: 'app', to: 'db' }] },
+]);
+const META = { name: '3 層の構成図', description: '利用者 → 入口 → アプリ → データベース。Web の構成を説明するときに。', tags: ['構成図', 'web'],
+  slots: [{ key: 'lb', hint: '入口の名前' }, { key: 'app', hint: 'アプリの名前' }, { key: 'db', hint: 'データベースの名前' }, { key: 'gone', hint: 'not there' }] };
+const tiersText = templateText(tiers.elements, { theme: 'spec' }, {}, META);
+const TIERS = readTemplate(tiersText, 'three-tier', 'user') as Template;
+const seq = made([{ op: 'sequence', actors: ['利用者', 'Web'], messages: [{ from: '利用者', to: 'Web', label: '開く' }] }]);
+const SEQ = readTemplate(templateText(seq.elements, { kinds: seq.kinds }, {}, { name: 'やり取りの型', description: '2 者のやり取り', tags: ['シーケンス'], slots: [] }), 'talk', 'project') as Template;
+const all = [TIERS, SEQ];
+const ctx = (more: Partial<OpsContext> = {}): OpsContext => base({ template: (id) => templateNamed(all, id) ?? `no template ${id}`, ...more });
+const run = (els: readonly DrawElement[], ops: unknown[], c: OpsContext = ctx()) => { const r = applyOps(els, ops, c); if (!r.ok) throw new Error(`${r.index}: ${r.error}`); return r; };
+const refused = (els: readonly DrawElement[], ops: unknown[]): string => { const r = applyOps(els, ops, ctx()); assert.equal(r.ok, false); return r.ok ? '' : r.error; };
+const key = (els: readonly DrawElement[], k: string): DrawElement => { const el = els.find((e) => e.key === k); assert.ok(el, `no ${k}`); return el; };
+const label = (el: DrawElement): string => ('labels' in el ? el.labels?.center ?? '' : '');
+
+test('a template is a drawing that says what it is: name, description, tags, slots (one whose element is gone is dropped)', () => {
+  assert.equal(TIERS.name, '3 層の構成図');
+  assert.deepEqual(TIERS.tags, ['構成図', 'web']);
+  assert.deepEqual(TIERS.slots.map((s) => s.key), ['lb', 'app', 'db']);
+  assert.equal(TIERS.appState.theme, 'spec');
+  assert.equal(TIERS.elements.length, tiers.elements.length);
+  // An ordinary drawing in the folder is a template called by its file's name, with no slots.
+  const plain = readTemplate(serialize(tiers.elements, {}), 'my-drawing', 'user');
+  assert.equal(plain?.name, 'my-drawing');
+  assert.deepEqual(plain?.slots, []);
+  assert.equal(readTemplate('{"type":"konai-draw","elements":[]}', 'empty', 'user'), null);
+  assert.equal(readTemplate('not json', 'x', 'user'), null);
+});
+
+test('finding one: by id or name; ranked by tag, then name, then description; near names for one that is not there', () => {
+  assert.equal(templateNamed(all, 'three-tier'), TIERS);
+  assert.equal(templateNamed(all, '3 層の構成図'), TIERS);
+  assert.equal(templateNamed(all, '３ 層の構成図'), TIERS);
+  assert.equal(templateNamed(all, 'nothing'), null);
+  assert.deepEqual(rankTemplates(all, '').map((t) => t.id), ['three-tier', 'talk']);
+  assert.deepEqual(rankTemplates(all, 'web').map((t) => t.id), ['three-tier']);
+  assert.deepEqual(rankTemplates(all, 'やり取り').map((t) => t.id), ['talk']);
+  assert.deepEqual(rankTemplates(all, '', null, 'sequence').map((t) => t.id), ['talk']);
+  assert.deepEqual(rankTemplates(all, '', '構成図').map((t) => t.id), ['three-tier']);
+  assert.deepEqual(templatesNear(all, '3層の図').map((t) => t.id), ['three-tier']);
+  const listed = templateListing(TIERS);
+  assert.deepEqual((listed.slots as { key: string; now: string }[]).map((s) => [s.key, s.now]), [['lb', 'ロードバランサー'], ['app', 'アプリ'], ['db', 'データベース']]);
+  assert.equal(templateListing(SEQ).kind, 'sequence');
+  // The working folder's goes before the user's of the same id.
+  const mine = { ...TIERS, name: 'mine', source: 'project' as const };
+  assert.equal(layeredTemplates([mine], [TIERS, SEQ]).length, 2);
+  assert.equal(layeredTemplates([mine], [TIERS, SEQ])[0].name, 'mine');
+  assert.equal(templateIdFrom('3 層の構成図', []), '3-層の構成図');
+  assert.equal(templateIdFrom('a/b:c', ['a-b-c']), 'a-b-c-2');
+});
+
+test('template on an empty drawing: the template is the drawing — its places, keys, theme; slots written over; the rest as it was', () => {
+  const r = run([], [{ op: 'template', id: '3 層の構成図', fill: { lb: 'API ゲートウェイ', db: 'MySQL' } }]);
+  assert.deepEqual(r.warnings, []);
+  assert.equal(r.elements.length, TIERS.elements.length);
+  assert.equal(label(key(r.elements, 'lb')), 'API ゲートウェイ');
+  assert.equal(label(key(r.elements, 'db')), 'MySQL');
+  assert.equal(label(key(r.elements, 'app')), 'アプリ');
+  assert.equal(r.theme, 'spec');
+  const was = key(TIERS.elements, 'user'), now = key(r.elements, 'user');
+  assert.equal(now.x, was.x);
+  assert.notEqual(now.id, was.id);
+  // The lines are tied to the copies.
+  const ids = new Set(r.elements.map((e) => e.id));
+  for (const el of r.elements) if (el.type === 'arrow') assert.ok(el.startBinding && ids.has(el.startBinding.elementId) && el.endBinding && ids.has(el.endBinding.elementId));
+  assert.ok(r.refs.lb, 'the placed elements can be named by their keys');
+  // Later operations of the same list name what was placed.
+  const more = run([], [{ op: 'template', id: 'three-tier' }, { op: 'update', id: 'app', set: { label: '注文 API' } }]);
+  assert.equal(label(key(more.elements, 'app')), '注文 API');
+});
+
+test('template in a drawing that holds things: beside them (or at x, y); the same one again needs a prefix; the theme stays the drawing\'s', () => {
+  const first = run([], [{ op: 'create', element: { type: 'rectangle', key: 'mine', x: 0, y: 0, width: 100, height: 60 } }, { op: 'template', id: 'three-tier' }]);
+  const box = key(first.elements, 'mine');
+  for (const el of first.elements) if (el !== box) assert.ok(el.x >= box.x + box.width + 100, `${el.key ?? el.type} is beside what was there`);
+  assert.match(refused(first.elements, [{ op: 'template', id: 'three-tier' }]), /already has an element called .*prefix/);
+  const second = run(first.elements, [{ op: 'template', id: 'three-tier', prefix: 'b', x: 0, y: 600, fill: { lb: 'B の入口' } }]);
+  assert.equal(label(key(second.elements, 'b.lb')), 'B の入口');
+  assert.equal(label(key(second.elements, 'lb')), 'ロードバランサー');
+  assert.equal(Math.min(...second.elements.filter((e) => e.key?.startsWith('b.')).map((e) => e.y)) >= 590, true);
+  // A drawing with a theme keeps it.
+  const themed = run(first.elements, [{ op: 'template', id: 'three-tier', prefix: 'c' }], ctx({ theme: 'standard' }));
+  assert.equal(themed.theme, undefined);
+});
+
+test('a template made with a kind brings the kind: the kind\'s operation goes on from it', () => {
+  const r = run([], [{ op: 'template', id: 'talk' }]);
+  assert.equal(r.kinds?.[0]?.kind, 'sequence');
+  const more = run(r.elements, [{ op: 'sequence', actors: ['利用者', 'Web'], messages: [{ from: '利用者', to: 'Web', label: '開く' }, { from: 'Web', to: '利用者', label: '画面', kind: 'reply' }] }], ctx({ kinds: r.kinds }));
+  assert.equal(key(more.elements, '利用者').id, key(r.elements, '利用者').id, 'the actor is the one the template placed');
+  assert.deepEqual(more.warnings, []);
+});
+
+test('template refusals say what there is', () => {
+  assert.match(refused([], [{ op: 'template', id: 'nothing' }]), /no template nothing/);
+  assert.match(refused([], [{ op: 'template', id: 'three-tier', fill: { user: 'x' } }]), /no slot user; its slots: lb \(入口の名前\), app/);
+  assert.match(refused([], [{ op: 'template', id: 'three-tier', colour: 1 }]), /colour: not a field of template/);
+  assert.match(refused([], [{ op: 'template', id: 'three-tier', fill: { lb: 3 } }]), /fill\.lb must be a text/);
+  assert.match(refused([], [{ op: 'template', id: 'three-tier', theme: 'nope' }]), /no theme nope/);
+  const r = applyOps([], [{ op: 'template', id: 'three-tier' }], base());
+  assert.ok(!r.ok && /not available/.test(r.error));
+});
+
+test('a slot of a template made with a kind is written through the kind: the kind knows the new words, and nothing is covered', () => {
+  const lanes = made([{ op: 'swimlane', lanes: [{ key: 'a', label: '申請者' }, { key: 'b', label: '承認者' }],
+    steps: [{ key: 'apply', lane: 'a', label: '申請する' }, { key: 'check', lane: 'b', label: '確認する' }, { key: 'ok', lane: 'b', label: '承認？', shape: 'diamond' }, { key: 'fix', lane: 'a', label: '直す' }],
+    edges: [{ from: 'apply', to: 'check' }, { from: 'check', to: 'ok' }, { from: 'ok', to: 'fix', label: 'いいえ' }, { from: 'fix', to: 'check' }] }]);
+  assert.deepEqual(lanes.warnings, [], 'a line that leads back past a step does not run through it');
+  const FLOW = readTemplate(templateText(lanes.elements, { kinds: lanes.kinds }, {}, { name: '流れ', description: '', tags: [], slots: [{ key: 'a', hint: '' }, { key: 'apply', hint: '' }] }), 'flow', 'user') as Template;
+  const c = base({ template: () => FLOW });
+  const r = run([], [{ op: 'template', id: 'flow', fill: { a: '社員', apply: '経費をまとめて申請する（領収書つき）' } }], c);
+  assert.deepEqual(r.warnings, []);
+  const band = key(r.elements, 'a');
+  assert.deepEqual(Object.values('labels' in band ? band.labels ?? {} : {}), ['社員'], 'the band has its one title, written over');
+  assert.equal(label(key(r.elements, 'apply')), '経費をまとめて申請する（領収書つき）');
+  assert.equal(JSON.stringify(r.kinds?.[0]?.spec).includes('社員'), true, 'the kind remembers the new words');
+});

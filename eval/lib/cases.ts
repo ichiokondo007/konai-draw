@@ -11,6 +11,7 @@ import { parse } from '../../src/core/scene.ts';
 import type { DrawElement } from '../../src/core/types.ts';
 import { createTools } from '../../src/mcp/tools.ts';
 import { editTarget, measureDrawing } from './metrics.ts';
+import { writeEvalTemplates } from './templates.ts';
 import type { Case, Metrics } from './metrics.ts';
 
 export const EVAL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -157,6 +158,7 @@ export async function replay(kase: Case): Promise<{ metrics: Metrics; warnings: 
   if (!golden) throw new Error(`${kase.id}: no golden.ops.json`);
   const ws = workspace(kase.library ?? false);
   try {
+    if (kase.templates) writeEvalTemplates(ws.work);
     const start = await makeStart(kase, ws.work, ws.userData);
     const file = join(ws.work, `${kase.id}.konai`);
     const startText = start ? readFileSync(file, 'utf8') : null;

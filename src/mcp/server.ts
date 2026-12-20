@@ -10,7 +10,7 @@ import { SHAPE_HELP } from '../core/shapes.ts';
 import { createTools } from './tools.ts';
 import type { ToolResult } from './tools.ts';
 import { renderFile } from './render.ts';
-import { settingsGuide } from './guide.ts';
+import { settingsGuide, templatesGuide } from './guide.ts';
 
 const INSTRUCTIONS = `konai-draw makes hand-drawn diagrams (.konai files) for documents: rough architecture sketches,
 wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a flowchart text;
@@ -205,7 +205,7 @@ export async function startServer(): Promise<void> {
   // own words); the tools read them again at every call.
   const atStart = await tools.settings();
   for (const p of atStart.problems) process.stderr.write(`konai-draw MCP server: ${p}\n`);
-  const server = new McpServer({ name: 'konai-draw', version: '1' }, { instructions: `${INSTRUCTIONS}\n${settingsGuide(atStart.settings)}` });
+  const server = new McpServer({ name: 'konai-draw', version: '1' }, { instructions: `${INSTRUCTIONS}\n${settingsGuide(atStart.settings)}${templatesGuide(await tools.templates())}` });
   const file = z.string().describe('Path of the .konai file, inside the working folder');
 
   server.registerTool('describe', {
@@ -261,6 +261,16 @@ export async function startServer(): Promise<void> {
       library: z.string().optional().describe('Only this library (its id or name); all libraries when left out'),
     }),
   }, async ({ query, tag, library }) => reply(await tools.listIcons(query, tag, library)));
+
+  server.registerTool('list_templates', {
+    description: 'The templates of this setup: drawings kept to start from (the working folder\'s konai-draw.templates/, and the user\'s), found by name, description or tag. '
+      + 'Each comes with its slots — the places meant to be written over: key, hint, present text. Place one with apply_ops: {op:"template", id, fill:{slotKey:"new text"}}. No pictures are returned: render after placing.',
+    inputSchema: z.object({
+      query: z.string().describe('Words to look for; empty for all (with the tags there are)'),
+      tag: z.string().optional().describe('Only templates with exactly this tag'),
+      kind: z.string().optional().describe('Only templates made with this diagram kind: sequence, er, swimlane, mindmap'),
+    }),
+  }, async ({ query, tag, kind }) => reply(await tools.listTemplates(query, tag, kind)));
 
   await server.connect(new StdioServerTransport());
 }

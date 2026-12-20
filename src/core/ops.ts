@@ -32,7 +32,9 @@ import { MAX_MERMAID_TEXT, parseMermaid } from './mermaid.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
 import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts';
-import { centerOf, keepTurnedCorner, outerBounds } from './rotate.ts';
+import { centerOf, keepTurnedCorner, outerBounds, unionOuterBounds } from './rotate.ts';
+import { besidePlace, prefixedKey, templateCopy } from './templates.ts';
+import type { Template } from './templates.ts';
 import { isKey, parse, serialize, withoutKey } from './scene.ts';
 import { SHAPE_CATALOG, SHAPE_NAMES, isBoxShape, isShapeName, shapeOf } from './shapes.ts';
 import type { Binding, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FillDensity, FillStyle, FlowDirection, LineRoute, LinearElement, Point, Port, Side, StrokeStyle } from './types.ts';
@@ -49,6 +51,8 @@ const MAX_COORD = 100000;
 const MAX_IDS = 10000;
 /** What a mermaid operation takes: the text, and where and how the diagram is laid out (as diagram). */
 const MERMAID_FIELDS = ['op', 'text', 'layout', 'nodesep', 'ranksep', 'x', 'y', 'theme', 'restyle'];
+/** What a template operation takes. */
+const TEMPLATE_FIELDS = ['op', 'id', 'name', 'x', 'y', 'prefix', 'fill', 'theme'];
 /** A text, a note's text or a label is at most this long. */
 const MAX_TEXT = 2000;
 
@@ -73,6 +77,8 @@ export interface OpsContext {
   theme?: string | null;
   /** The diagram kinds the drawing holds (kept with the drawing by the caller; see kinds.ts): what a kind given again is compared with. */
   kinds?: readonly KindRecord[];
+  /** A template by its id or name (see templates.ts), or why there is none such. Without it, no templates. */
+  template?: (id: string) => Template | string;
 }
 
 export type OpsResult =
@@ -88,6 +94,27 @@ export type OpsResult =
       /** The diagram kinds the drawing holds after a kind operation (sequence, er…): the caller keeps them with the drawing. */
       kinds?: KindRecord[] }
   | { ok: false; error: string; index: number };
+
+/**
+ * What a kind was told (its spec) with the words of the thing called `key` written anew — its label, or a table's
+ * name; null when the spec names no such thing.
+ */
+function relabeled(spec: Readonly<Record<string, unknown>>, key: string, words: string): Record<string, unknown> | null {
+  let found = false;
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (!v || typeof v !== 'object') return v;
+    const out: Record<string, unknown> = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    if (out.key === key && !found) {
+      found = true;
+      if ('name' in out && !('label' in out)) out.name = words;
+      else out.label = words;
+    }
+    return out;
+  };
+  const out = walk(spec);
+  return found && out && typeof out === 'object' && !Array.isArray(out) ? Object.fromEntries(Object.entries(out)) : null;
+}
 
 /** A refusal of one operation, with why. */
 class OpError extends Error {}
@@ -1238,6 +1265,82 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           });
           break;
         }
+        case 'template': {
+          // A template (templates.ts): a copy of its drawing put in — as the drawing itself when there is nothing
+          // yet (its theme, paper and kinds with it), else beside what is there — and its slots written over.
+          const extra = Object.keys(op).find((k) => !TEMPLATE_FIELDS.includes(k));
+          if (extra !== undefined) throw new OpError(`${extra}: not a field of template (${TEMPLATE_FIELDS.slice(1).join(', ')})`);
+          if (!ctx.template) throw new OpError('templates are not available here');
+          const got = ctx.template(text(op.id ?? op.name, 'id'));
+          if (typeof got === 'string') throw new OpError(got);
+          if (op.prefix !== undefined && (!isKey(op.prefix) || op.prefix.includes('>'))) throw new OpError('prefix must be 1 to 64 characters with no space');
+          const prefix = typeof op.prefix === 'string' ? op.prefix : null;
+          const slotList = got.slots.length ? got.slots.map((s) => `${s.key}${s.hint ? ` (${s.hint})` : ''}`).join(', ') : 'none';
+          if (op.fill !== undefined && !isFields(op.fill)) throw new OpError(`fill must be an object of the template's slots, each with its new text: {"key": "text"}; ${got.id}'s slots: ${slotList}`);
+          const fill = isFields(op.fill) ? op.fill : {};
+          for (const k of Object.keys(fill)) if (!got.slots.some((s) => s.key === k)) throw new OpError(`fill.${k}: ${got.id} has no slot ${k}; its slots: ${slotList} (anything else is changed after placing, by update)`);
+          const empty = els.length === 0;
+          const box = unionOuterBounds(got.elements);
+          const beside = empty ? { dx: 0, dy: 0 } : besidePlace(unionOuterBounds(els), box);
+          const dx = op.x === undefined ? beside.dx : num(op.x, 'x') - (box?.x ?? 0), dy = op.y === undefined ? beside.dy : num(op.y, 'y') - (box?.y ?? 0);
+          let copies = templateCopy(got, { dx, dy, prefix, ...(ctx.rng ? { rng: ctx.rng } : {}), now: ctx.now });
+          const lost = got.elements.find((el) => el.key !== undefined && prefixedKey(el.key, prefix) === null);
+          if (lost) throw new OpError(`prefix: ${prefix ?? ''}.${lost.key ?? ''} is too long for a key: give a shorter prefix`);
+          const clash = copies.find((c) => c.key !== undefined && keyed(c.key));
+          if (clash) throw new OpError(`the drawing already has an element called ${clash.key ?? ''}: to place ${got.id} beside it give a prefix ("prefix": "b" — its elements are then b.${got.elements.find((el) => el.key !== undefined)?.key ?? 'key'}…)`);
+          // The look: a theme named here is laid on the copy; else the template's own theme comes with it when the drawing has none.
+          const carried = op.theme !== undefined ? themeNamed(themes, op.theme) : empty || !theme ? themeNamed(themes, got.appState.theme) : null;
+          if (op.theme !== undefined && !carried) throw new OpError(`theme: no theme ${typeof op.theme === 'string' ? op.theme : JSON.stringify(op.theme)}: there are ${themes.map((t) => `${t.id} (${t.name})`).join(', ')}`);
+          if (carried && op.theme !== undefined) copies = restyled(copies, carried);
+          if (carried && (empty || !theme)) {
+            theme = carried;
+            themeSet = carried.id;
+          }
+          if (empty) {
+            const tone = carried && op.theme !== undefined && carried.background ? carried.background : got.appState.viewBackgroundColor;
+            if (tone.toLowerCase() !== '#ffffff' || (ctx.background ?? '#ffffff').toLowerCase() !== '#ffffff') paper = tone;
+          }
+          // The kinds it was made with come along (so the kind's operation goes on from it) when the keys are as they were.
+          if (!prefix && got.appState.kinds?.length) {
+            const held = kinds ?? [...(ctx.kinds ?? [])];
+            kinds = [...held, ...got.appState.kinds.filter((k) => !held.some((h) => h.key === k.key))].slice(-MAX_KINDS);
+          }
+          els = [...els, ...copies];
+          for (const c of copies) {
+            if (c.type === 'image' && got.files[c.fileId]) files[c.fileId] = got.files[c.fileId];
+            if (c.key !== undefined) diagramKeys.add(c.key);
+          }
+          ids.push(...copies.map((c) => c.id));
+          made();
+          // A slot of a template made with a kind is written into what the kind was told, and the kind given again:
+          // the diagram is then laid out for the new words. Any other slot is the element's own words written over.
+          const carriedKinds = prefix ? [] : (got.appState.kinds ?? []).filter((k) => kinds?.some((h) => h.key === k.key && h.spec === k.spec));
+          const respec = new Map<string, { kind: string; spec: Record<string, unknown> }>();
+          for (const [k, v] of Object.entries(fill)) {
+            const slot = got.slots.find((s) => s.key === k);
+            if (typeof v === 'string') {
+              const rec = carriedKinds.find((c) => relabeled(respec.get(c.key)?.spec ?? c.spec, k, v) !== null);
+              if (rec) {
+                respec.set(rec.key, { kind: rec.kind, spec: relabeled(respec.get(rec.key)?.spec ?? rec.spec, k, v) ?? rec.spec });
+                continue;
+              }
+            }
+            // The words go where the element has its words: a shape's one label wherever it stands (a band's title), else its middle.
+            const target = keyed(prefixedKey(k, prefix) ?? k);
+            const at = target && canHoldLabels(target) ? Object.entries(target.labels ?? {}).filter(([, t]) => !!t).map(([pos]) => pos) : [];
+            const set = typeof v === 'string' ? (slot?.what === 'cells' ? null : at.length === 1 && at[0] !== 'center' ? { labels: { [at[0]]: v } } : { text: v })
+              : isFields(v) && Object.keys(v).length && Object.keys(v).every((f) => f === 'label' || f === 'text' || f === 'cells') ? v : null;
+            if (!set) throw new OpError(`fill.${k} must be ${slot?.what === 'cells' ? 'the table\'s cells: {"cells": [["a", "b"], ["c", "d"]]}' : 'a text (or {"cells": [[…]]} for a table)'}`);
+            try {
+              runOp({ op: 'update', id: prefixedKey(k, prefix) ?? k, set });
+            } catch (e) {
+              if (e instanceof OpError) throw new OpError(`fill.${k}: ${e.message}`);
+              throw e;
+            }
+          }
+          for (const [key, r] of respec) runOp({ ...r.spec, op: r.kind, key });
+          break;
+        }
         case 'group': {
           // Grouped where they all are: inside the deepest group they share (as inside an entered group in the
           // app), else outermost; each thing taken whole (a group is never split).
@@ -1333,7 +1436,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, sequence, er, swimlane, mindmap, theme, paper, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, sequence, er, swimlane, mindmap, template, theme, paper, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
       }
   };
   for (let index = 0; index < list.length; index++) {

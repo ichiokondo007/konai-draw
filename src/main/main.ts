@@ -9,6 +9,7 @@ import os from 'node:os';
 import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../konai-api.ts';
 import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
+import { registerTemplatesIpc } from './templates.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
 
 const APP_NAME = 'konai-draw';
@@ -351,6 +352,7 @@ ipcMain.on('edit-command', (e, name: unknown) => {
 });
 registerLibraryIpc({ userFile, showOpenDialog });
 registerSettingsIpc({ userFile, showOpenDialog, showSaveDialog });
+registerTemplatesIpc({ userFile, showOpenDialog });
 ipcMain.on('set-title', (_e, text: unknown) => {
   if (win && !win.isDestroyed() && typeof text === 'string') win.setTitle(text.slice(0, 200));
 });

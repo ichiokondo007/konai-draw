@@ -53,7 +53,7 @@ async function run(label, cmd, args, { full = true } = {}) {
     s.notify('notifications/initialized', {});
     const list = await s.request('tools/list', {});
     const names = (list.result?.tools ?? []).map((t) => t.name).sort();
-    check(`${label}: tools/list has the five tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'list_icons', 'render', 'undo']), JSON.stringify(names));
+    check(`${label}: tools/list has the six tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'list_icons', 'list_templates', 'render', 'undo']), JSON.stringify(names));
     if (!full) return;
     const applied = await s.call('apply_ops', { file: 'check.konai', ops: [
       { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'API' }, style: { preset: 'card', color: 'skyBlue' } } },
@@ -239,6 +239,11 @@ async function runSettings(label, cmd, args) {
     libraries: [{ id: 'main', name: '手元', path: main }, { id: 'team', name: 'チーム', path: team }],
     themes: [{ id: 'team', name: 'チーム', description: 'our colours', roles: { box: { strokeColor: '#112233', backgroundColor: '#ddeeff', fillStyle: 'solid' } } }] }));
   writeFileSync(join(work, 'konai-draw.settings.json'), JSON.stringify({ mcp: { instructions: 'Titles on every frame.' } }));
+  // A template in the working folder's own folder: a drawing that says what it is and which of its words are to be written over.
+  mkdirSync(join(work, 'konai-draw.templates'));
+  writeFileSync(join(work, 'konai-draw.templates', 'one-box.konai'), JSON.stringify({ type: 'konai-draw', version: 2,
+    elements: [{ id: 'tplbox0000000001', type: 'rectangle', x: 0, y: 0, width: 200, height: 80, key: 'box', labels: { center: '名前' } }],
+    template: { name: '箱ひとつ', description: 'one box, to try templates with', tags: ['箱'], slots: [{ key: 'box', hint: 'the name in the box' }] } }));
   const s = session(cmd, args, work, { KONAI_USER_DATA: userData });
   const json = (r) => (r && !r.isError ? JSON.parse(r.content[0].text) : null);
   try {
@@ -247,10 +252,18 @@ async function runSettings(label, cmd, args) {
     check(`${label}: the instructions list the themes (built in and the user's), the default, the fonts and both files' own words`,
       ['- standard (標準)', '- pop (ポップ)', '- pencil (色鉛筆)', '- team (チーム): our colours', 'a new drawing is in mono', 'runs LR', 'klee-one (', 'Titles on every frame.', 'Labels in English.'].every((t) => said.includes(t)), said.slice(-900));
     s.notify('notifications/initialized', {});
+    const at = (scene, key) => scene?.elements.find((e) => e.key === key);
+    check(`${label}: the instructions name the templates there are and how to place one`, said.includes('{op:"template", id, fill?') && said.includes('- one-box (箱ひとつ): one box, to try templates with — slots: box'), said.slice(-600));
+    const templates = json(await s.call('list_templates', { query: '箱' }));
+    const placed = json(await s.call('apply_ops', { file: 'tpl.konai', ops: [{ op: 'template', id: '箱ひとつ', fill: { box: '受付' } }, { op: 'template', id: 'one-box', prefix: 'b' }] }));
+    const tplScene = json(await s.call('describe', { file: 'tpl.konai' }));
+    const noSlot = await s.call('apply_ops', { file: 'tpl2.konai', ops: [{ op: 'template', id: 'one-box', fill: { other: 'x' } }] });
+    check(`${label}: list_templates gives a template with its slots; the template operation places it with the slots written over, and again under a prefix; a slot that is none is refused with the ones there are`,
+      templates?.templates?.[0]?.id === 'one-box' && templates.templates[0].slots?.[0]?.now === '名前' && placed?.warnings?.length === 0 && at(tplScene, 'box')?.labels?.center === '受付'
+      && at(tplScene, 'b.box')?.labels?.center === '名前' && at(tplScene, 'b.box')?.x > at(tplScene, 'box')?.x && noSlot?.isError === true && /no slot other; its slots: box/.test(noSlot.content?.[0]?.text ?? ''), JSON.stringify([templates, placed, tplScene, noSlot]).slice(0, 700));
     const two = { op: 'diagram', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B', style: 'accent' }], edges: [{ from: 'a', to: 'b' }] };
     const usual = json(await s.call('apply_ops', { file: 'usual.konai', ops: [two] }));
     const usualScene = json(await s.call('describe', { file: 'usual.konai' }));
-    const at = (scene, key) => scene?.elements.find((e) => e.key === key);
     check(`${label}: a new drawing takes the default theme and direction; style "accent" is the theme's stress`, !!usual && usualScene?.theme === 'mono'
       && at(usualScene, 'a')?.backgroundColor === '#ffffff' && at(usualScene, 'b')?.backgroundColor === '#9ca3af' && at(usualScene, 'b')?.x > at(usualScene, 'a')?.x && at(usualScene, 'b')?.y === at(usualScene, 'a')?.y, JSON.stringify(usualScene).slice(0, 400));
     const named = json(await s.call('apply_ops', { file: 'named.konai', ops: [{ ...two, theme: 'チーム' }] }));

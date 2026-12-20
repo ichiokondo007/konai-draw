@@ -1,0 +1,217 @@
+// Templates: a drawing kept to start other drawings from. A template is an ordinary .konai file that also says,
+// under `template`, what it is called, when to use it, its tags and its slots — the keyed elements whose words
+// are meant to be written over. Here: reading and writing that, finding one among several, and the copy of a
+// template's elements that goes into a drawing (new ids, the ends and groups carried over, the keys kept or
+// given a prefix). Putting the copy into a drawing is the template operation's (ops.ts).
+// Pure, no DOM. See docs/superpowers/specs/2026-12-20-diagram-kinds-and-templates-design.md §3.5–3.11.
+import { remapBindings } from './bindings.ts';
+import { randomId, randomSeed } from './elements.ts';
+import type { Rng } from './elements.ts';
+import { remapGroupIds } from './groups.ts';
+import { move } from './hit.ts';
+import { isLinear } from './bindings.ts';
+import { labelOf, canHoldLabels } from './labels.ts';
+import { unionOuterBounds } from './rotate.ts';
+import { isKey, isRecord, parse, serialize, MAX_KEY } from './scene.ts';
+import type { AppState, Box, DrawElement, Files } from './types.ts';
+import type { KindName } from './kinds.ts';
+import { datedNow } from './wrap.ts';
+
+/** The folder of a working folder's templates, and of the user's (inside the app's data folder). */
+export const PROJECT_TEMPLATES_DIR = 'konai-draw.templates';
+export const USER_TEMPLATES_DIR = 'templates';
+export const TEMPLATE_EXTENSION = 'konai';
+export const MAX_TEMPLATE_NAME = 64;
+export const MAX_TEMPLATE_DESCRIPTION = 500;
+export const MAX_TEMPLATE_TAGS = 20;
+export const MAX_SLOTS = 100;
+export const MAX_SLOT_HINT = 200;
+/** At most this many templates are read from one folder, and listed for one search. */
+export const MAX_TEMPLATES = 200;
+export const MAX_LISTED_TEMPLATES = 20;
+
+export type SlotWhat = 'label' | 'cells';
+/** A place of a template meant to be written over: the element's key, what goes there, and what of it is replaced. */
+export interface TemplateSlot { key: string; hint: string; what?: SlotWhat }
+/** What a template says of itself. */
+export interface TemplateMeta { name: string; description: string; tags: string[]; slots: TemplateSlot[] }
+/** Where a template comes from: the working folder, the user's own, or konai-draw itself. */
+export type TemplateSource = 'project' | 'user' | 'builtin';
+/** A template read: its id (the file's name without the extension), what it says of itself, and the drawing. */
+export interface Template extends TemplateMeta {
+  id: string;
+  source: TemplateSource;
+  elements: DrawElement[];
+  appState: AppState;
+  files: Files;
+}
+
+const fold = (s: string): string => s.normalize('NFKC').toLowerCase();
+const clip = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+
+/** What a file says under `template`, each item that is good; a slot whose element is not there is dropped. */
+export function readTemplateMeta(raw: unknown, fallbackName: string, elements: readonly DrawElement[]): TemplateMeta {
+  const t = isRecord(raw) && !Array.isArray(raw) ? raw : {};
+  const keys = new Set(elements.map((el) => el.key).filter((k) => k !== undefined));
+  const tags: string[] = [];
+  if (Array.isArray(t.tags)) {
+    const list: readonly unknown[] = t.tags;
+    for (const v of list) {
+      const tag = clip(v, 100);
+      if (tag && !tags.includes(tag) && tags.length < MAX_TEMPLATE_TAGS) tags.push(tag);
+    }
+  }
+  const slots: TemplateSlot[] = [];
+  if (Array.isArray(t.slots)) {
+    const list: readonly unknown[] = t.slots;
+    for (const v of list) {
+      if (!isRecord(v) || !isKey(v.key) || !keys.has(v.key) || slots.some((s) => s.key === v.key) || slots.length >= MAX_SLOTS) continue;
+      slots.push({ key: v.key, hint: clip(v.hint, MAX_SLOT_HINT), ...(v.what === 'label' || v.what === 'cells' ? { what: v.what } : {}) });
+    }
+  }
+  return { name: clip(t.name, MAX_TEMPLATE_NAME) || fallbackName.slice(0, MAX_TEMPLATE_NAME), description: clip(t.description, MAX_TEMPLATE_DESCRIPTION), tags, slots };
+}
+
+/** A template from a file's text; `id` is the file's name without its extension. Null when it is no drawing, or an empty one. */
+export function readTemplate(text: string, id: string, source: TemplateSource): Template | null {
+  const r = parse(text);
+  if (!r.ok || !r.elements.length) return null;
+  let raw: unknown = null;
+  try {
+    const data: unknown = JSON.parse(text);
+    raw = isRecord(data) ? data.template : null;
+  } catch {
+    return null;
+  }
+  return { id, source, ...readTemplateMeta(raw, id, r.elements), elements: r.elements, appState: r.appState, files: r.files };
+}
+
+/** A template's file: the drawing as any other, with what it says of itself. The view is not kept (a template opens whole). */
+export function templateText(elements: readonly DrawElement[], appState: Partial<AppState>, files: Files, meta: TemplateMeta): string {
+  const drawing: unknown = JSON.parse(serialize(elements, { ...appState, zoom: 1, scrollX: 0, scrollY: 0 }, files));
+  const clean = readTemplateMeta(meta, meta.name, elements);
+  return JSON.stringify({ ...(isRecord(drawing) ? drawing : {}), template: clean }, null, 2);
+}
+
+/** A file name (without extension) for a template called `name`: its letters kept, what a file name cannot hold taken out; numbered when taken. */
+export function templateIdFrom(name: string, taken: readonly string[]): string {
+  const base = name.normalize('NFKC').trim().replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, '-').replace(/^[-.]+|[-.]+$/g, '').slice(0, 48) || 'template';
+  const has = (id: string) => taken.some((t) => fold(t) === fold(id));
+  if (!has(base)) return base;
+  for (let n = 2; ; n++) if (!has(`${base}-${n}`)) return `${base}-${n}`;
+}
+
+/** The kind a template's drawing was made with (its first), if any. */
+export const templateKind = (t: Pick<Template, 'appState'>): KindName | undefined => t.appState.kinds?.[0]?.kind;
+
+/** The words an element shows now, in one line: a text's, a shape's middle, a line's own, a table's first row. */
+export function wordsOf(el: DrawElement): string {
+  if (el.type === 'text' || el.type === 'note') return el.text;
+  if (el.type === 'table') return el.cells[0]?.map((c) => c.text).join(' | ') ?? '';
+  if (isLinear(el)) return labelOf(el, 'line');
+  return canHoldLabels(el) ? labelOf(el, 'center') : '';
+}
+
+/** Several templates with one id (a folder's, the user's, konai-draw's, in that order): the first stands. */
+export function layeredTemplates(...lists: readonly (readonly Template[])[]): Template[] {
+  const out: Template[] = [];
+  for (const list of lists) for (const t of list) if (!out.some((o) => fold(o.id) === fold(t.id))) out.push(t);
+  return out;
+}
+
+/** The template called `name`: by its id, else by its name (width and case folded). Null for none, or for a name several have. */
+export function templateNamed(templates: readonly Template[], name: unknown): Template | null {
+  if (typeof name !== 'string' || !name.trim()) return null;
+  const w = fold(name.trim());
+  const byId = templates.find((t) => fold(t.id) === w);
+  if (byId) return byId;
+  const byName = templates.filter((t) => fold(t.name) === w);
+  return byName.length === 1 ? byName[0] : null;
+}
+
+/**
+ * The templates that match, best first: one with a tag that is a word asked for, then one whose name has a
+ * word, then one whose description has it; within each as they came. Every word must be somewhere in the
+ * template (name, description, tags, id, the words of its slots). `tag` and `kind` narrow the list.
+ */
+export function rankTemplates<T extends Template>(templates: readonly T[], query: string, tag?: string | null, kind?: string | null): T[] {
+  const words = fold(query).split(/[\s,、，]+/).filter(Boolean);
+  const scored: { t: T; rank: number; at: number }[] = [];
+  templates.forEach((t, at) => {
+    if (tag && !t.tags.some((x) => fold(x) === fold(tag))) return;
+    if (kind && templateKind(t) !== kind) return;
+    const tags = t.tags.map(fold), name = fold(t.name), id = fold(t.id);
+    const rest = [fold(t.description), ...t.slots.map((s) => fold(s.hint))];
+    if (!words.every((w) => tags.some((x) => x.includes(w)) || name.includes(w) || id.includes(w) || rest.some((f) => f.includes(w)))) return;
+    const rank = words.some((w) => tags.includes(w)) ? 0 : words.some((w) => name.includes(w) || id.includes(w)) ? 1 : 2;
+    scored.push({ t, rank: words.length ? rank : 0, at });
+  });
+  return scored.sort((a, b) => a.rank - b.rank || a.at - b.at).map((s) => s.t);
+}
+
+/** Templates near a name that is none's: those sharing a word or a run of letters with it (at most five). */
+export function templatesNear(templates: readonly Template[], name: string): Template[] {
+  const w = fold(name.trim());
+  if (!w) return templates.slice(0, 5);
+  const grams = new Set<string>();
+  for (let i = 0; i < w.length - 1; i++) grams.add(w.slice(i, i + 2));
+  const score = (t: Template): number => {
+    const text = `${fold(t.id)} ${fold(t.name)} ${t.tags.map(fold).join(' ')}`;
+    let n = 0;
+    for (const g of grams) if (text.includes(g)) n++;
+    return n;
+  };
+  return templates.map((t) => ({ t, n: score(t) })).filter((s) => s.n > 0).sort((a, b) => b.n - a.n).slice(0, 5).map((s) => s.t);
+}
+
+/** A template as a list shows it to an agent: no picture, the slots with the words they hold now. */
+export function templateListing(t: Template): Record<string, unknown> {
+  const box = unionOuterBounds(t.elements);
+  const byKey = new Map(t.elements.filter((el) => el.key !== undefined).map((el) => [el.key, el]));
+  const kind = templateKind(t);
+  return {
+    id: t.id, name: t.name, ...(t.description ? { description: t.description } : {}), ...(t.tags.length ? { tags: t.tags } : {}),
+    ...(kind ? { kind } : {}), ...(t.appState.theme ? { theme: t.appState.theme } : {}),
+    size: { width: Math.round(box?.width ?? 0), height: Math.round(box?.height ?? 0) }, elements: t.elements.length,
+    slots: t.slots.map((s) => {
+      const el = byKey.get(s.key);
+      return { key: s.key, ...(s.hint ? { hint: s.hint } : {}), ...(s.what === 'cells' ? { what: 'cells' } : {}), now: el ? wordsOf(el) : '' };
+    }),
+  };
+}
+
+/** The tags templates carry, the most used first. */
+export function templateTags(templates: readonly Template[]): string[] {
+  const count = new Map<string, number>();
+  for (const t of templates) for (const tag of t.tags) count.set(tag, (count.get(tag) ?? 0) + 1);
+  return [...count.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([tag]) => tag);
+}
+
+/** `key` as a copy carries it under `prefix` ("shop" → "shop.lb"); null when that is no key (too long). */
+export function prefixedKey(key: string, prefix: string | null): string | null {
+  if (!prefix) return key;
+  const k = `${prefix}.${key}`;
+  return k.length <= MAX_KEY && isKey(k) ? k : null;
+}
+
+/**
+ * A copy of a template's elements for a drawing: each with a new id and seed, its ends tied to the copies, its
+ * groups new groups, moved by (dx, dy), its key kept (under `prefix`, when one is given). Notes are dated `now`.
+ */
+export function templateCopy(t: Pick<Template, 'elements'>, opts: { dx: number; dy: number; prefix: string | null; rng?: Rng; now: number }): DrawElement[] {
+  const idMap = new Map(t.elements.map((el) => [el.id, randomId(opts.rng)]));
+  const groups = new Set(t.elements.flatMap((el) => el.groupIds ?? []));
+  const moved = t.elements.map((el): DrawElement => {
+    const key = el.key === undefined ? undefined : prefixedKey(el.key, opts.prefix);
+    const { key: _key, ...plain } = el;
+    const copy: DrawElement = { ...move(plain, opts.dx, opts.dy), id: idMap.get(el.id) ?? randomId(opts.rng), seed: randomSeed(opts.rng), ...(key ? { key } : {}) };
+    return datedNow(copy, opts.now);
+  });
+  return remapGroupIds(remapBindings(moved, idMap), groups, [], () => randomId(opts.rng));
+}
+
+/** Where a template goes in a drawing that holds things, when no place is given: to the right of them, their tops level. */
+export function besidePlace(existing: Box | null, template: Box | null, gap = 120): { dx: number; dy: number } {
+  if (!existing || !template) return { dx: 0, dy: 0 };
+  return { dx: Math.round(existing.x + existing.width + gap - template.x), dy: Math.round(existing.y - template.y) };
+}

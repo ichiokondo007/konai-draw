@@ -3,6 +3,8 @@
 import { listedFonts } from '../core/settings.ts';
 import type { Settings } from '../core/settings.ts';
 import { allThemes } from '../core/theme.ts';
+import { templateKind } from '../core/templates.ts';
+import type { Template } from '../core/templates.ts';
 
 export function settingsGuide(settings: Settings): string {
   const themes = allThemes(settings.themes);
@@ -23,4 +25,31 @@ export function settingsGuide(settings: Settings): string {
     ...(settings.mcp.instructions.trim() ? ['', 'The user of this setup asks (follow it unless the request says otherwise):', settings.mcp.instructions.trim()] : []),
   ];
   return lines.join('\n');
+}
+
+/** At most this many templates are named in the instructions; list_templates has them all. */
+const MAX_GUIDE_TEMPLATES = 12;
+
+/**
+ * The part of the instructions that comes from the templates there are when the server starts: nothing when
+ * there are none (so a setup without templates reads no word of them), else how to use one and which there are.
+ */
+export function templatesGuide(templates: readonly Template[]): string {
+  if (!templates.length) return '';
+  const line = (t: Template): string => {
+    const kind = templateKind(t);
+    return `- ${t.id}${t.name !== t.id ? ` (${t.name})` : ''}${t.description ? `: ${t.description}` : ''}${kind ? ` [${kind}]` : ''}${t.slots.length ? ` — slots: ${t.slots.map((s) => s.key).join(', ')}` : ''}`;
+  };
+  return [
+    '',
+    'Templates: this setup has drawings kept to start from — the shapes its people agreed on. When the request fits one',
+    '(it names it, asks for what one describes, or for "the usual form"), start from it rather than drawing the same anew:',
+    '{op:"template", id, fill?:{slotKey:"new text"}, x?, y?, prefix?, theme?}',
+    '- fill writes over its slots (the places meant to be changed; list_templates({query}) gives each slot\'s hint and present',
+    '  text). The rest stays as the template has it; afterwards it is an ordinary drawing: update, delete, connect by its keys.',
+    '- in a drawing that holds things it goes beside them (or at x, y); to place one twice give a prefix (keys become prefix.key).',
+    '- The shape comes from the template, the look from the theme.',
+    ...templates.slice(0, MAX_GUIDE_TEMPLATES).map(line),
+    ...(templates.length > MAX_GUIDE_TEMPLATES ? [`- … and ${templates.length - MAX_GUIDE_TEMPLATES} more: list_templates`] : []),
+  ].join('\n');
 }
