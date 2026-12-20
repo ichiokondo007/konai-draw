@@ -152,3 +152,12 @@ test('the order in which what was added appears: boxes along the flow, a line af
   assert.deepEqual([new Set(s.at.values()).size, s.each, s.total], [1, 200, 200]);
   assert.deepEqual(revealPlan([], all, 'LR'), { at: new Map(), each: 120, total: 0 });
 });
+
+import { readLivePrefs } from '../src/core/liveSync.ts';
+
+test('how the person wants changes shown, as kept in the preferences: what is good is taken, the rest is the usual', () => {
+  assert.deepEqual(readLivePrefs({}), { motion: 'auto', reveal: true, follow: true, pinned: false });
+  assert.deepEqual(readLivePrefs({ live: { motion: 'off', reveal: false, follow: false, pinned: true } }), { motion: 'off', reveal: false, follow: false, pinned: true });
+  assert.deepEqual(readLivePrefs({ live: { motion: 'fast', reveal: 'yes', pinned: 1 } }), { motion: 'auto', reveal: true, follow: true, pinned: false });
+  assert.deepEqual(readLivePrefs({ live: 'x' }), { motion: 'auto', reveal: true, follow: true, pinned: false });
+});

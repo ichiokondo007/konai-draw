@@ -359,12 +359,27 @@ export function installSettingsWindow(editor: Editor): void {
     theme.addEventListener('change', () => { void save({ ...state.settings, defaults: { ...state.settings.defaults, theme: theme.value || null } }, '既定のテーマを変えました'); });
     const direction = select([{ value: '', label: 'なし（上から下）' }, ...DIRECTIONS.map((x) => ({ value: x.id, label: `${x.label}（${x.id}）` }))], d.direction ?? '', { id: 'settings-default-direction' });
     direction.addEventListener('change', () => { void save({ ...state.settings, defaults: { ...state.settings.defaults, direction: DIRECTIONS.find((x) => x.id === direction.value)?.id ?? null } }, '既定の向きを変えました'); });
+    // 動き: how a change of the file is shown in the open drawing (kept in the preferences, not in the settings file).
+    const prefs = state.livePrefs;
+    const keep = (next: Partial<typeof prefs>, said: string) => { state.livePrefs = { ...state.livePrefs, ...next }; void editor.savePrefs(); say(said); };
+    const motion = select([{ value: 'auto', label: '自動（OS の「動きを減らす」に従う）' }, { value: 'on', label: '入' }, { value: 'off', label: '切' }], prefs.motion, { id: 'settings-motion' });
+    motion.addEventListener('change', () => keep({ motion: motion.value === 'on' || motion.value === 'off' ? motion.value : 'auto' }, '動きの設定を変えました'));
+    const tick = (id: string, label: string, on: boolean, change: (v: boolean) => void) => {
+      const box = h('input', { type: 'checkbox', id, checked: on });
+      box.checked = on;
+      box.addEventListener('change', () => change(box.checked));
+      return h('label', { class: 'st-tick' }, box, label);
+    };
     return [
       h('label', { class: 'st-field', for: 'settings-default-theme' }, h('span', { text: '新しい図のテーマ' }), theme),
       h('p', { class: 'st-help', text: '新しい図（ファイル → 新規）を、このテーマで始めます。AI が新しい .konai を作るときも、テーマを指定しなければこれになります。' }),
       h('label', { class: 'st-field', for: 'settings-default-direction' }, h('span', { text: '自動レイアウトの向き' }), direction),
       h('p', { class: 'st-help', text: 'diagram（箱と矢印の自動レイアウト）が向きを書かず、図にも向きが残っていないときに使います。' }),
       over && (over.theme !== d.theme || over.direction !== d.direction) && h('p', { class: 'st-help st-over', text: `いまはフォルダの設定が優先されています：テーマ ${over.theme ?? 'なし'}、向き ${over.direction ?? 'なし'}` }),
+      h('label', { class: 'st-field', for: 'settings-motion' }, h('span', { text: '動き' }), motion),
+      h('p', { class: 'st-help', text: '開いている図のファイルが外で変わったとき（AI が描いたとき）の見せ方です。「切」にすると、変更はいっぺんに出て、視点は一瞬で移ります（光る縁と、下の知らせは出ます）。' }),
+      tick('settings-live-reveal', '変更を順に見せる（足された要素が順に現れ、動いた要素は滑る）', prefs.reveal, (v) => keep({ reveal: v }, v ? '変更を順に見せます' : '変更をいっぺんに出します')),
+      tick('settings-live-follow', '変更を追って視点を動かす', prefs.follow, (v) => keep({ follow: v }, v ? '変更を追って視点を動かします' : '視点は動かしません')),
     ];
   }
 

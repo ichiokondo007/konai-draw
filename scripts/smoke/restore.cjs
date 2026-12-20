@@ -6254,7 +6254,7 @@ module.exports = async (ctx) => {
     const boxLike = (doc, k, key, dx, dy, label) => { const src = doc.elements.find((e) => e.key === k); doc.elements.push({ ...src, id: `${key}-id-0000000000`.slice(0, 16), key, x: src.x + dx, y: src.y + dy, labels: { center: label } }); };
     // The tests' clock: what is shown at a time can be looked at, whatever the machine's pace.
     const clock = (ms) => js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`);
-    await js(`(() => { const d = window.__konaiDebug; d.state.live.autosave = false; d.state.live.clock = 0; d.state.view = { zoom: 1, scrollX: 320, scrollY: 300 }; window.dispatchEvent(new Event('resize')); })()`);
+    await js(`(() => { const d = window.__konaiDebug; d.state.live.autosave = false; d.state.live.clock = 0; d.state.live.osReduced = false; d.state.livePrefs = { motion: 'auto', reveal: true, follow: true, pinned: false }; d.state.view = { zoom: 1, scrollX: 320, scrollY: 300 }; window.dispatchEvent(new Event('resize')); })()`);
     const made = await js(`(() => { const r = window.__konaiDebug.applyOps([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]); return JSON.parse(JSON.stringify(r)); })()`);
     if (!made.ok) throw new Error(`the drawing for live sync was refused: ${made.error}`);
     stub.nextSave = { canceled: false, filePath: file };
@@ -6289,7 +6289,125 @@ module.exports = async (ctx) => {
     check('polish: 今すぐ取り込む keeps what was typed, takes the change in at once, and the mark is as before', (await els()).some((e) => e.type === 'text' && e.text === '書きかけ') && (await by('web')).labels.center === '画面' && await D('live.last.waited') === true
       && await js(`document.getElementById('live-indicator').textContent`) === '● つながっています（自動保存なし）' && await js(`document.getElementById('live-now').hidden`), JSON.stringify(await D('JSON.stringify(live.last)')));
     await key('v'); await key('Escape');
+    // 3-2: what was added appears in turn — a show over the drawing, never in it.
+    const shown = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.presented()))`);
+    const seen = async (k) => (await shown()).find((e) => e.key === k);
+    const countBefore = (await els()).length;
+    // (The person has not touched anything for a while: the show takes its full time.)
+    await sleep(2200);
+    await clock(20000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'mail', label: 'メール' }, { key: 'queue', label: 'キュー' }], edges: [{ from: 'api', to: 'queue' }, { from: 'queue', to: 'mail' }] }]);
+    const motion = JSON.parse(await D('JSON.stringify(live.motion)'));
+    const drawingText = await js(`window.__konaiDebug.sceneText()`);
+    check('polish: a change with added elements starts a show; the drawing itself holds all of it from the start', !!motion && motion.appearing === 4 && motion.total > 150 && motion.total <= 1200 && (await els()).length === countBefore + 4
+      && JSON.parse(drawingText).elements.length === countBefore + 4 && (await shown()).length === countBefore, JSON.stringify([motion, (await shown()).length, countBefore]));
+    const order = [];
+    for (let t = 0; t <= motion.total + 20; t += 20) { await clock(20000 + t); const now = await shown(); order.push({ t, n: now.length, faint: now.filter((e) => e.opacity < 100).map((e) => e.key) }); }
+    const firstAt = (k) => order.find((o) => o.faint.includes(k))?.t ?? -1;
+    check('polish: they appear one after another, each growing from faint to full — boxes along the flow, a line after both its ends; all are there within the time said', order[0].n === countBefore && order.at(-1).n === countBefore + 4 && order.at(-1).faint.length === 0
+      && order.every((o, i) => i === 0 || o.n >= order[i - 1].n) && firstAt('queue') !== firstAt('mail') && Math.min(firstAt('queue'), firstAt('mail')) <= 20 && firstAt('api>queue') > firstAt('queue') && firstAt('queue>mail') > Math.max(firstAt('mail'), firstAt('queue')), JSON.stringify(order.map((o) => [o.t, o.n, o.faint.join('+')])));
+    check('polish: the show over, nothing more is in motion and every element is drawn as it is', await D('live.motion') === null && (await shown()).every((e) => e.opacity === 100));
+    /** A show kept as pictures: the screen at every 50 ms of the clock from `from`, as `<name>-NN.png`. */
+    const film = async (name, from, total) => {
+      if (!shotDir) return;
+      for (let t = 0, n = 0; t <= total + 50; t += 50, n++) { await clock(from + t); await sleep(60); fs.writeFileSync(path.join(shotDir, `${name}-${String(n).padStart(2, '0')}.png`), (await wc.capturePage()).toPNG()); }
+    };
+    await sleep(2200);
+    await clock(24000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'f1', label: '検索' }, { key: 'f2', label: '索引' }, { key: 'f3', label: '集計' }], edges: [{ from: 'api', to: 'f1' }, { from: 'f1', to: 'f2' }, { from: 'f2', to: 'f3' }] }]);
+    await film('3-2-appearing', 24000, JSON.parse(await D('JSON.stringify(live.motion)'))?.total ?? 600);
+    await clock(26000); await sleep(100);
+    // The person's touch ends the show at once; what they then take hold of is where it will be.
+    await clock(30000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'log', label: 'ログ' }], edges: [{ from: 'api', to: 'log' }] }]);
+    await clock(30010);
+    const midShow = (await shown()).length, allNow = (await els()).length;
+    mouse('mouseMove', 1100, 700); mouse('mouseDown', 1100, 700); mouse('mouseUp', 1100, 700); await sleep(200);
+    check('polish: a press of the person ends the show at once', midShow < allNow && await D('live.motion') === null && (await shown()).length === allNow, `${midShow} ${allNow}`);
+    // The next change ends the show before it and begins its own.
+    await sleep(2100);
+    await clock(40000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'm1', label: '監視' }], edges: [{ from: 'log', to: 'm1' }] }]);
+    await clock(40010);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'm2', label: '通知' }], edges: [{ from: 'm1', to: 'm2' }] }]);
+    check('polish: the next change ends the show before it: what that one added is there, and the new one\'s show begins', !!(await seen('m1')) && (await seen('m1')).opacity === 100 && !(await seen('m2')) && await D('live.motion.appearing') === 2, JSON.stringify(await D('JSON.stringify(live.motion)')));
+    await clock(42000); await sleep(100);
+    // A change that had to wait comes in at once, without show.
+    await key('t'); await sleep(150);
+    await clickAt(1180, 150); await sleep(200);
+    await js(`(() => { const t = document.getElementById('text-editor'); t.value = 'x'; t.dispatchEvent(new Event('input')); })()`);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'w1', label: '待った' }], edges: [{ from: 'm2', to: 'w1' }] }], 500);
+    await key('Escape'); await sleep(600);
+    check('polish: a change that waited for the person comes in at once, without show', !!(await by('w1')) && await D('live.motion') === null && await D('live.last.waited') === true, JSON.stringify([!!(await by('w1')), await D('JSON.stringify(live.motion)'), await D('JSON.stringify(live.last)'), await D('!!live.waiting'), await D('!!d.state.live.waiting')]));
+    await key('v');
+    // Less motion: by the app's own setting, and by the system's wish.
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; })()`);
+    await sleep(2100);
+    await clock(50000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'q1', label: '静か' }], edges: [{ from: 'w1', to: 'q1' }] }]);
+    check('polish: with 動き off the change is there at once — still lit and said', await D('live.motion') === null && !!(await seen('q1')) && await D('live.lit.ids.size') === 2 && (await noticeNow()) === 'AI が 2 個を足しました', await noticeNow());
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'auto' }; d.state.live.osReduced = true; })()`);
+    await clock(52000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'q2', label: 'OS' }], edges: [{ from: 'q1', to: 'q2' }] }]);
+    check('polish: with 動き on 自動 the system\'s wish for less motion is followed', await D('live.motion') === null && !!(await seen('q2')));
+    await js(`(() => { const d = window.__konaiDebug; d.state.live.osReduced = false; d.state.livePrefs = { ...d.state.livePrefs, reveal: false }; })()`);
+    await clock(54000);
+    await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'q3', label: '一度に' }], edges: [{ from: 'q2', to: 'q3' }] }]);
+    check('polish: with 変更を順に見せる off the change is there at once', await D('live.motion') === null && !!(await seen('q3')));
+    await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, reveal: true }; })()`);
+    // The settings: 既定 → 動き, kept in the preferences.
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="settings"]'); await sleep(500);
+    await click('#settings-tabs [data-tab="defaults"]'); await sleep(300);
+    await js(`(() => { const s = document.getElementById('settings-motion'); s.value = 'off'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('settings-live-reveal').click(); })()`);
+    await sleep(500);
+    // The file may be mid-write when it is read: read again until it parses.
+    const readPrefs = async () => { for (let i = 0; ; i++) { try { return JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')); } catch (err) { if (i > 20) throw err; await sleep(50); } } };
+    const kept = (await readPrefs()).live;
+    check('polish: 設定 → 既定 has 動き, 変更を順に見せる and 変更を追って視点を動かす; what is chosen is kept in the preferences', JSON.stringify(kept) === '{"motion":"off","reveal":false,"follow":true,"pinned":false}' && await D('s.livePrefs.motion') === 'off'
+      && await js(`!!document.getElementById('settings-live-follow')`), JSON.stringify(kept));
+    if (shotDir) { await sleep(200); fs.writeFileSync(path.join(shotDir, '3-2-settings-motion.png'), (await wc.capturePage()).toPNG()); }
+    await js(`(() => { const s = document.getElementById('settings-motion'); s.value = 'auto'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('settings-live-reveal').click(); })()`);
+    await sleep(300);
+    await click('#settings-close'); await sleep(300);
     //POLISH-MORE
+    // How it runs by the real clock: the frames while a change is shown — in this drawing, and in one of 2,000 boxes.
+    const part = process.env.KONAI_POLISH_PART ?? 'x';
+    /** A change written by the real clock; the time to the first sight of it, and the frames (ms apart) while it is shown. */
+    const timed = async (target, ops) => {
+      await js(`window.__konaiDebug.state.live.clock = null`);
+      await sleep(2200);
+      const next = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(target, 'utf8'))}, ${JSON.stringify(ops)})`);
+      if (!next) throw new Error('the timed change was refused');
+      fs.writeFileSync(agentFile, JSON.stringify({ version: 1, writes: [{ file: target, revision: crypto.createHash('sha256').update(next).digest('hex').slice(0, 12) }] }));
+      const taken = await D('live.taken');
+      // The frames are counted in the page from the moment of writing.
+      const frames = js(`new Promise((ok) => { const out = []; let last = performance.now(); const end = last + 1700; const tick = (t) => { out.push(Math.round((t - last) * 10) / 10); last = t; if (t < end) requestAnimationFrame(tick); else ok(out); }; requestAnimationFrame(tick); })`);
+      const w0 = Date.now();
+      fs.writeFileSync(`${target}.tmp`, next); fs.renameSync(`${target}.tmp`, target);
+      while (Date.now() - w0 < 4000 && await D('live.taken') === taken) await sleep(10);
+      const toScreen = Date.now() - w0;
+      const gaps = (await frames).slice(1).sort((a, b) => a - b);
+      return { toScreenMs: toScreen, mergeMs: await D('live.last.ms'), frames: gaps.length, frameMedianMs: gaps[Math.floor(gaps.length / 2)], frame95Ms: gaps[Math.floor(gaps.length * 0.95)], frameWorstMs: gaps.at(-1) };
+    };
+    const smallTimes = await timed(file, [{ op: 'diagram', layout: 'keep', nodes: [{ key: 't1', label: '計測 1' }, { key: 't2', label: '計測 2' }], edges: [{ from: 'api', to: 't1' }, { from: 't1', to: 't2' }] }]);
+    const bigFile = path.join(dir, 'big.konai');
+    const one = onDisk().elements.find((e) => e.key === 'api');
+    fs.writeFileSync(bigFile, JSON.stringify({ type: 'konai-draw', version: 2, elements: Array.from({ length: 2000 }, (_, i) => ({ ...one, id: `big${String(i).padStart(13, '0')}`, key: `n${i}`, x: (i % 50) * 220, y: Math.floor(i / 50) * 110, labels: { center: `箱 ${i}` } })), appState: {} }));
+    stub.nextOpen = { canceled: false, filePaths: [bigFile] };
+    wc.send('menu', 'open'); await sleep(1800);
+    stub.nextOpen = null;
+    await js(`window.__konaiDebug.state.live.autosave = false`);
+    const bigTimes = await timed(bigFile, [{ op: 'diagram', layout: 'keep', nodes: Array.from({ length: 10 }, (_, i) => ({ key: `add${i}`, label: `追加 ${i}` })), edges: [{ from: 'n0', to: 'add0' }] }]);
+    // The same again with the motion off: what the show itself costs is the difference.
+    await js(`(() => { const s = window.__konaiDebug.state; s.livePrefs = { ...s.livePrefs, motion: 'off' }; })()`);
+    const bigStill = await timed(bigFile, [{ op: 'diagram', layout: 'keep', nodes: Array.from({ length: 10 }, (_, i) => ({ key: `still${i}`, label: `静か ${i}` })), edges: [{ from: 'n1', to: 'still0' }] }]);
+    await js(`(() => { const s = window.__konaiDebug.state; s.livePrefs = { ...s.livePrefs, motion: 'auto' }; })()`);
+    const polishTimes = { part, small: smallTimes, large: bigTimes, largeMotionOff: bigStill };
+    console.log(`POLISH-TIMES ${JSON.stringify(polishTimes)}`);
+    if (shotDir) fs.writeFileSync(path.join(shotDir, `times-${part}.json`), `${JSON.stringify(polishTimes, null, 1)}\n`);
+    // Wide limits (the machine is often busy): the numbers themselves are kept with the samples.
+    check('polish: with the show, a change is still on screen as fast — a small drawing and 2,000 boxes — and the page keeps drawing', smallTimes.toScreenMs < 1000 && bigTimes.toScreenMs < 1500 && smallTimes.frameMedianMs < 40, JSON.stringify(polishTimes));
     await js(`window.__konaiDebug.state.live.clock = null`);
     stub.msgResponse = 1;
     wc.send('menu', 'new'); await sleep(500);

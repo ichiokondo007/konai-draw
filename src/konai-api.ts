@@ -14,6 +14,7 @@ import type { ShapeTool } from './core/tools.ts';
 import type { ItemChange, LibraryImage, LibraryItemMeta, LibraryMime } from './core/library.ts';
 import type { Settings } from './core/settings.ts';
 import type { TemplateSource } from './core/templates.ts';
+import type { LivePrefs } from './core/liveSync.ts';
 
 /** A drawing file the user picked. */
 export interface OpenedFile {
@@ -66,6 +67,8 @@ export interface SavedPrefs {
   currentFillStyle: FillToolStyle;
   /** The tool lock (see EditorState.toolLocked). */
   toolLocked: boolean;
+  /** How a change to the open file is shown: motion, appearing in turn, following (see EditorState.livePrefs). */
+  live: LivePrefs;
   /** The shape the shapes button shows (see EditorState.lastShape). */
   lastShape: ShapeTool;
   /** The asset library drawer is open (see EditorState.libraryOpen). */

@@ -53,6 +53,7 @@ import { installPaper } from './editor/paper.ts';
 import { installKindWindow } from './editor/kindWindow.ts';
 import { installTemplateWindow } from './editor/templateWindow.ts';
 import { installLiveSync } from './editor/liveSync.ts';
+import { readLivePrefs } from './core/liveSync.ts';
 import { installNavigator } from './editor/navigator.ts';
 import { readNavigatorPrefs } from './core/navigation.ts';
 import { installFloating } from './editor/floating.ts';
@@ -152,6 +153,7 @@ async function start() {
     state.currentBraceStyle = readBraceStyle(prefs.currentBraceStyle);
     state.currentLineStyle = readLineStyle(prefs.currentLineStyle);
     state.currentFillStyle = readFillToolStyle(prefs.currentFillStyle);
+    state.livePrefs = readLivePrefs(prefs);
     state.toolLocked = readToolLocked(prefs);
     state.lastShape = readLastShape(prefs);
     ({ libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize } = readLibraryPrefs(prefs));
@@ -218,6 +220,8 @@ interface KonaiDebug {
   applyOps: (ops: unknown, opts?: { expectedRevision?: number }) => unknown;
   /** Operations applied to a drawing's text — not to the open drawing — and the text that results (null when refused): what an agent's server would write to the file. For the tests of live sync. */
   applyOpsTo: (text: string, ops: unknown) => string | null;
+  /** The elements as they are drawn just now (see Editor.presentLive): for the tests of how a change is shown. */
+  presented: () => { id: string; key: string | null; x: number; y: number; width: number; height: number; opacity: number }[];
   describeScene: () => unknown;
   /** Open a drawing's text and draw it to a PNG data URL (konai-draw --konai-render). */
   renderDrawing: (text: string, region: Box | null, maxSide: number, showIds?: boolean) => Promise<string | null>;
@@ -270,6 +274,7 @@ window.__konaiDebug = {
   select: (ids) => { editor.select(ids); editor.updateUi(); editor.requestDraw(); },
   forgetBlurScratch,
   applyOps: (ops, opts) => editor.applyOps(ops, opts),
+  presented: () => editor.presentLive(state.elements).map((el) => ({ id: el.id, key: el.key ?? null, x: el.x, y: el.y, width: el.width, height: el.height, opacity: el.opacity })),
   applyOpsTo: (text, ops) => {
     const d = parseScene(text);
     if (!d.ok) return null;

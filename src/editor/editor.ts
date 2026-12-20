@@ -36,7 +36,8 @@ import type { Theme } from '../core/theme.ts';
 import type { KindRecord } from '../core/kinds.ts';
 import { templateNamed } from '../core/templates.ts';
 import type { Template } from '../core/templates.ts';
-import type { LiveConflict } from '../core/liveSync.ts';
+import { DEFAULT_LIVE_PREFS } from '../core/liveSync.ts';
+import type { LiveConflict, LivePrefs } from '../core/liveSync.ts';
 import type { LiveChange } from '../konai-api.ts';
 import { emptySettings } from '../core/settings.ts';
 import type { Settings } from '../core/settings.ts';
@@ -188,6 +189,10 @@ export interface LiveState {
   clock: number | null;
   /** A change waits for the person to let go, and that has been said. */
   waitSaid: boolean;
+  /** The system's wish for less motion, when the tests say it (null: asked of the system). */
+  osReduced: boolean | null;
+  /** The change being shown: when it began (by the clock), how long it takes, how many elements appear and move in it; null when nothing is in motion. */
+  motion: { at: number; total: number; appearing: number; moving: number } | null;
 }
 
 /** A picture made for handing on: its PNG (a data URL), the scale it was drawn at (lowered when it would be too long), how many elements it shows, and the drawing for it to carry (null: not carried). */
@@ -205,6 +210,8 @@ export interface EditorState {
   theme: string | null;
   /** The diagram kinds the drawing holds (kept in the file; see core/kinds.ts). */
   kinds: KindRecord[];
+  /** How the person wants changes of the file shown (kept in the preferences; see core/liveSync.ts). */
+  livePrefs: LivePrefs;
   /** Live sync (liveSync.ts): how the open drawing follows its file; null until it is installed. */
   live: LiveState | null;
   /** The templates there are (the open drawing's folder's, the user's, konai-draw's own), as last read (see templateWindow.ts). */
@@ -472,6 +479,8 @@ export interface Editor {
   liveTake(change: LiveChange): Promise<void>;
   liveSettle(): Promise<void>;
   drawLive(ctx: CanvasRenderingContext2D): void;
+  /** liveSync.ts: the elements as they are shown just now — while a change of the file is still appearing, what has not come yet is left out, what is coming is faint, what moves is on its way. The list itself when nothing is in motion. */
+  presentLive(elements: readonly DrawElement[]): readonly DrawElement[];
   /**
    * templateWindow.ts: the テンプレートから作る window (opened on `id` when given) and the テンプレートに保存 one; the
    * templates read again; the settings window's テンプレート pane (it says what happened through `say`, and asks to be drawn again through `again`).
@@ -548,6 +557,7 @@ export function createEditor(): Editor {
     kinds: [],
     templates: [],
     live: null,
+    livePrefs: { ...DEFAULT_LIVE_PREFS },
     ownThemes: [],
     settings: emptySettings(),
     settingsLayer: emptySettings(),
@@ -637,7 +647,8 @@ export function createEditor(): Editor {
     const sel = selected();
     const { action, editing } = editor;
     // A line being drawn is shown with its ends already on the shapes they will bind to.
-    const drawing = action?.mode === 'draw' ? updateBoundArrows([...state.elements, shownWhileDrawn(action)]) : state.elements;
+    // (A change of the file that is still being shown — added elements appearing, moved ones sliding — is drawn as far as it has come: liveSync.ts.)
+    const drawing = action?.mode === 'draw' ? updateBoundArrows([...state.elements, shownWhileDrawn(action)]) : editor.presentLive(state.elements);
     const line = editing ? null : selectedLine();
     const blockArrow = editing ? null : selectedBlockArrow();
     const candidate = bindCandidate();
@@ -872,6 +883,7 @@ export function createEditor(): Editor {
     currentBraceStyle: state.currentBraceStyle,
     currentLineStyle: state.currentLineStyle,
     currentFillStyle: state.currentFillStyle, toolLocked: state.toolLocked,
+    live: state.livePrefs,
     lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
     paletteOpen: state.paletteOpen, paletteMode: state.paletteMode,
     recentColors: state.recentColors,
@@ -955,6 +967,7 @@ export function createEditor(): Editor {
     liveTake: async () => undefined,
     liveSettle: async () => undefined,
     drawLive: () => undefined,
+    presentLive: (elements) => elements,
     fitToScene: notInstalled('fitToScene'),
     drawNavigator: () => {},
     navigatorInfo: () => null,

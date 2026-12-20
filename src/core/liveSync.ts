@@ -201,3 +201,23 @@ export function revealPlan(added: readonly DrawElement[], all: readonly DrawElem
   }
   return { at, each: REVEAL.each, total: last + REVEAL.each };
 }
+
+/**
+ * How a person wants changes shown (kept in the app's preferences, not in a drawing): `motion` — auto follows
+ * the system's wish for less motion —, `reveal`: added elements appear in turn and moved ones slide, `follow`:
+ * the view may move to what changed, `pinned`: it goes on following even after the person moved the view.
+ */
+export interface LivePrefs { motion: 'auto' | 'on' | 'off'; reveal: boolean; follow: boolean; pinned: boolean }
+export const DEFAULT_LIVE_PREFS: Readonly<LivePrefs> = Object.freeze({ motion: 'auto', reveal: true, follow: true, pinned: false });
+
+/** The preferences' `live`, each item that is good. */
+export function readLivePrefs(prefs: Readonly<Record<string, unknown>>): LivePrefs {
+  const v = prefs.live;
+  const o: Readonly<Record<string, unknown>> = v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
+  return {
+    motion: o.motion === 'on' || o.motion === 'off' ? o.motion : 'auto',
+    reveal: typeof o.reveal === 'boolean' ? o.reveal : DEFAULT_LIVE_PREFS.reveal,
+    follow: typeof o.follow === 'boolean' ? o.follow : DEFAULT_LIVE_PREFS.follow,
+    pinned: typeof o.pinned === 'boolean' ? o.pinned : DEFAULT_LIVE_PREFS.pinned,
+  };
+}

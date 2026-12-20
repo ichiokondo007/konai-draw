@@ -4,7 +4,7 @@
 // flickers and the selection and the view stay; what the person has changed and not yet saved stays theirs.
 // What came in is one step of the history, lit for a moment, and said in a line. Nothing about watching files
 // is here (main/liveWatch.ts), nor about merging (core).
-import { mergeLive, movedOnly, printOf, printsOf } from '../core/liveSync.ts';
+import { mergeLive, movedOnly, printOf, printsOf, revealPlan } from '../core/liveSync.ts';
 import { parse } from '../core/scene.ts';
 import { outerBounds, unionOuterBounds } from '../core/rotate.ts';
 import { toScreen } from '../core/view.ts';
@@ -39,7 +39,7 @@ function markOf(elements: readonly DrawElement[]): string {
 export function installLiveSync(editor: Editor): void {
   const { state, api, images, history } = editor;
   const notice = $('live-notice'), words = $('live-words'), show = $<HTMLButtonElement>('live-show'), pointer = $<HTMLButtonElement>('live-pointer');
-  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, clock: null, waitSaid: false };
+  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, clock: null, waitSaid: false, osReduced: null, motion: null };
   const nowButton = $<HTMLButtonElement>('live-now');
   const indicator = $<HTMLButtonElement>('live-indicator'), menu = $('live-menu'), theirsButton = $<HTMLButtonElement>('live-theirs'), autosaveButton = $<HTMLButtonElement>('live-autosave');
   state.live = live;
@@ -132,6 +132,63 @@ export function installLiveSync(editor: Editor): void {
     editor.updateUi();
     editor.requestDraw();
   }
+
+  // ---- how a change is shown: a show over the drawing, never in it ----
+  // The drawing holds the change whole from the moment it is taken in; for a moment it is only *drawn* as far as
+  // the show has come. Any touch of the person ends the show at once; so does the next change.
+  /** When each added element begins to appear (ms from the show's start). */
+  let appearAt = new Map<string, number>();
+  let appearEach = 0;
+  /** When the person last touched the app (real time, ms). */
+  let lastTouch = -1e9;
+  /** Frames of the show that took too long, one after another (real time): after three the show is given up. */
+  let slowFrames = 0, lastFrame = 0;
+  const lessMotion = (): boolean => (state.livePrefs.motion === 'off' ? true : state.livePrefs.motion === 'on' ? false : live.osReduced ?? window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  function endShow() {
+    if (!live.motion) return;
+    live.motion = null;
+    appearAt = new Map();
+    editor.requestDraw();
+  }
+  /** The show of a change just taken in: what was added appears in turn. `brisk`: the person was at work a moment ago — half as long. */
+  function startShow(added: readonly DrawElement[], brisk: boolean) {
+    endShow();
+    if (lessMotion() || !state.livePrefs.reveal || !added.length) return;
+    const plan = revealPlan(added, state.elements, state.diagramDirection);
+    const pace = brisk ? 0.5 : 1;
+    appearAt = new Map([...plan.at].map(([id, t]) => [id, t * pace]));
+    appearEach = plan.each * pace;
+    live.motion = { at: now(), total: plan.total * pace, appearing: added.length, moving: 0 };
+    slowFrames = 0;
+    lastFrame = 0;
+  }
+  /** How far an added element has appeared: 0 not yet, 1 there. */
+  const appeared = (id: string, t: number): number => {
+    const from = appearAt.get(id);
+    return from === undefined ? 1 : Math.max(0, Math.min(1, (t - from) / appearEach));
+  };
+  function presentLive(elements: readonly DrawElement[]): readonly DrawElement[] {
+    const m = live.motion;
+    if (!m) return elements;
+    const t = now() - m.at;
+    if (t >= m.total) { endShow(); return elements; }
+    // A machine that cannot keep up gives the show up rather than stutter (not looked at under the tests' clock).
+    if (live.clock === null) {
+      const real = performance.now();
+      slowFrames = lastFrame && real - lastFrame > 30 ? slowFrames + 1 : 0;
+      lastFrame = real;
+      if (slowFrames >= 3) { endShow(); return elements; }
+    }
+    const out: DrawElement[] = [];
+    for (const el of elements) {
+      const a = appeared(el.id, t);
+      if (a <= 0) continue;
+      out.push(a < 1 ? { ...el, opacity: el.opacity * a } : el);
+    }
+    requestAnimationFrame(() => editor.requestDraw());
+    return out;
+  }
+  for (const type of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(type, () => { lastTouch = performance.now(); endShow(); }, true);
 
   /** The time live sync goes by: the tests' clock when they set one (`live.clock`), else the real one. */
   const now = (): number => live.clock ?? performance.now();
@@ -232,6 +289,10 @@ export function installLiveSync(editor: Editor): void {
     const reworked = m.changed.filter((id) => !quiet.has(id));
     const came = new Set([...m.added, ...reworked]);
     live.lit = { ids: came, ghosts, at: now() };
+    // What was added appears in turn — unless the change had to wait for the person (it then comes in at once).
+    const addedIds = new Set(m.added);
+    if (waited) endShow();
+    else startShow(state.elements.filter((el) => addedIds.has(el.id)), performance.now() - lastTouch < 2000);
     live.conflicts = m.conflicts;
     live.taken++;
     // Texts written elsewhere were measured by guess: measured again in their fonts, as on opening.
@@ -295,11 +356,13 @@ export function installLiveSync(editor: Editor): void {
       }
     };
     const fade = Math.max(0, 1 - age / LIT_MS);
-    const shown = state.elements.filter((el) => lit.ids.has(el.id));
+    // What has not appeared yet is not lit yet; each is lit from the moment it appears.
+    const t = live.motion ? now() - live.motion.at : Infinity;
+    const shown = state.elements.filter((el) => lit.ids.has(el.id) && appeared(el.id, t) > 0);
     if (shown.length > LIT_EACH) {
       const all = unionOuterBounds(shown);
       if (all) frame(all, fade, false);
-    } else for (const el of shown) frame(outerBounds(el), fade, false);
+    } else for (const el of shown) frame(outerBounds(el), fade * appeared(el.id, t), false);
     if (age < GHOST_MS) for (const g of lit.ghosts) frame(g, 1 - age / GHOST_MS, true);
     ctx.restore();
     // Fading: drawn again until it is gone.
@@ -378,4 +441,5 @@ export function installLiveSync(editor: Editor): void {
   editor.liveTake = take;
   editor.liveSettle = settle;
   editor.drawLive = drawLive;
+  editor.presentLive = presentLive;
 }
