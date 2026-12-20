@@ -248,8 +248,10 @@ export async function startServer(): Promise<void> {
       scale: z.number().optional().describe('Pixels per px, 1 to 4 (2)'),
       padding: z.number().optional().describe('Room round the drawing in px (16)'),
       background: z.string().optional().describe('"transparent", or a colour; left out: the drawing\'s paper'),
+      only: z.array(z.string()).optional().describe('Keys of the part to export; a frame brings what it holds. Left out: the whole drawing'),
+      embed: z.boolean().optional().describe('false: the PNG does not carry its drawing (it does unless told, so konai-draw can open it again)'),
     }),
-  }, async ({ file, path: to, scale, padding, background }) => reply(await tools.exportTo(file, to, { scale, padding, background })));
+  }, async ({ file, path: to, scale, padding, background, only, embed }) => reply(await tools.exportTo(file, to, { scale, padding, background, only, embed })));
 
   server.registerTool('list_icons', {
     description: 'Find pictures in the konai-draw asset libraries (their folders are chosen in the app) by name, description or tag — in Japanese or English, as they were tagged. '

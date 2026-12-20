@@ -89,6 +89,7 @@ export function installFiles(editor: Editor): void {
       return;
     }
     loadScene(result, file.path);
+    if (file.from) editor.toast(`${file.from} に入っていた図を開きました（保存すると、新しい .konai になります）`);
     // The folder it lies in may have settings of its own.
     await editor.loadSettings().catch(() => undefined);
   }

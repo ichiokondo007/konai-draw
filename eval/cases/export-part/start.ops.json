@@ -1,0 +1,78 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "web",
+    "label": "Web 画面"
+   },
+   {
+    "key": "mobile",
+    "label": "モバイルアプリ"
+   },
+   {
+    "key": "api",
+    "label": "API"
+   },
+   {
+    "key": "worker",
+    "label": "ワーカー"
+   },
+   {
+    "key": "db",
+    "label": "データベース",
+    "shape": "cylinder"
+   },
+   {
+    "key": "cache",
+    "label": "キャッシュ",
+    "shape": "cylinder"
+   }
+  ],
+  "edges": [
+   {
+    "from": "web",
+    "to": "api"
+   },
+   {
+    "from": "mobile",
+    "to": "worker"
+   },
+   {
+    "from": "api",
+    "to": "db"
+   },
+   {
+    "from": "worker",
+    "to": "cache"
+   }
+  ],
+  "groups": [
+   {
+    "key": "front",
+    "label": "フロント層",
+    "members": [
+     "web",
+     "mobile"
+    ]
+   },
+   {
+    "key": "app",
+    "label": "アプリ層",
+    "members": [
+     "api",
+     "worker"
+    ]
+   },
+   {
+    "key": "data",
+    "label": "データ層",
+    "members": [
+     "db",
+     "cache"
+    ]
+   }
+  ]
+ }
+]

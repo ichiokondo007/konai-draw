@@ -237,6 +237,18 @@ async function run(label, cmd, args, { full = true } = {}) {
     check(`${label}: exported again it replaces its own picture; scale 1 with no room and no ground is the drawing's own size, its corner clear`,
       info2?.replaced === true && info2.scale === 1 && info2.width < exInfo.width / 1.9 && !!idat && idat[1] === 0 && idat[2] === 0 && idat[3] === 0 && idat[4] === 0, JSON.stringify(again).slice(0, 300));
     if (bytes2 && shots) writeFileSync(join(shots, `1-export-transparent-${label.includes('electron') ? 'electron' : 'node'}.png`), bytes2);
+    // A part: the frame named and what it holds; the picture carries that part's drawing (compressed, in an iTXt chunk).
+    const partMade = await s.call('export', { file: 'diagram.konai', path: 'docs/images/app.png', only: ['app'] }, 60000);
+    const partInfo = partMade && !partMade.isError ? JSON.parse(partMade.content[0].text) : null;
+    const partBytes = existsSync(join(work, 'docs', 'images', 'app.png')) ? readFileSync(join(work, 'docs', 'images', 'app.png')) : null;
+    const carriedAt = partBytes ? partBytes.indexOf(Buffer.from('iTXtkonai-draw\0\x01\0\0\0', 'latin1')) : -1;
+    const carriedKeys = carriedAt > 0 ? JSON.parse(inflateSync(partBytes.subarray(carriedAt + 19, carriedAt + 4 + partBytes.readUInt32BE(carriedAt - 4))).toString('utf8')).elements.map((e) => e.key).filter(Boolean).sort().join() : '';
+    const noPart = await s.call('export', { file: 'diagram.konai', path: 'docs/images/none.png', only: ['nothing'] }, 60000);
+    const bare = await s.call('export', { file: 'diagram.konai', path: 'docs/images/bare.png', embed: false }, 60000);
+    check(`${label}: export of a part — the frame named with what it holds — is smaller, and carries that part's drawing; a name that is none's is refused; embed:false carries nothing`,
+      !!partInfo && partInfo.width < exInfo.width && partInfo.carriesDrawing === true && carriedKeys === 'api1,api2,app' && noPart?.isError === true && /no element nothing/.test(noPart.content[0].text)
+      && !bare?.isError && JSON.parse(bare.content[0].text).carriesDrawing === undefined && !readFileSync(join(work, 'docs', 'images', 'bare.png')).includes(Buffer.from('iTXt')), JSON.stringify([partMade, carriedKeys, noPart, bare]).slice(0, 500));
+    if (partBytes && shots) writeFileSync(join(shots, `2-export-part-${label.includes('electron') ? 'electron' : 'node'}.png`), partBytes);
     writeFileSync(join(work, 'photo.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
     const over = await s.call('export', { file: 'diagram.konai', path: 'photo.png' }, 60000);
     const out = await s.call('export', { file: 'diagram.konai', path: '../out.png' }, 60000);

@@ -17,8 +17,10 @@ import type { TemplateSource } from './core/templates.ts';
 
 /** A drawing file the user picked. */
 export interface OpenedFile {
-  path: string;
+  /** The file opened; null for a drawing taken out of a picture that carried it (`from`: that picture's name). */
+  path: string | null;
   text: string;
+  from?: string;
 }
 
 /** One picture file the user picked. */

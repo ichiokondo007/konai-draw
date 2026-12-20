@@ -1,0 +1,87 @@
+{
+ "id": "export-part",
+ "order": 30,
+ "title": "図の一部（枠 1 つ）だけを画像にする",
+ "kind": "書き出し",
+ "features": [
+  "export",
+  "only"
+ ],
+ "uses": "export",
+ "tools": "files",
+ "prompt": "この図（3 つの層に分かれた構成図）の「データ層」の枠だけを、docs/data-tier.png に画像として書き出してください。図そのものは変えないでください。",
+ "expect": {
+  "boxes": [
+   {
+    "name": "web",
+    "text": [
+     "Web 画面"
+    ]
+   },
+   {
+    "name": "mobile",
+    "text": [
+     "モバイルアプリ"
+    ]
+   },
+   {
+    "name": "api",
+    "text": [
+     "API"
+    ]
+   },
+   {
+    "name": "worker",
+    "text": [
+     "ワーカー"
+    ]
+   },
+   {
+    "name": "db",
+    "text": [
+     "データベース"
+    ]
+   },
+   {
+    "name": "cache",
+    "text": [
+     "キャッシュ"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "web",
+    "api"
+   ],
+   [
+    "mobile",
+    "worker"
+   ],
+   [
+    "api",
+    "db"
+   ],
+   [
+    "worker",
+    "cache"
+   ]
+  ],
+  "exports": {
+   "path": "docs/data-tier.png",
+   "holds": [
+    "db",
+    "cache"
+   ],
+   "lacks": [
+    "web",
+    "mobile",
+    "api",
+    "worker"
+   ]
+  }
+ },
+ "edit": {
+  "othersFixed": true
+ }
+}

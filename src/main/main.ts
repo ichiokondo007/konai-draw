@@ -10,14 +10,15 @@ import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../ko
 import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
-import { deflateSync } from 'node:zlib';
-import { pngSize, withCarried, withMark } from '../core/pngMeta.ts';
+import { deflateSync, inflateSync } from 'node:zlib';
+import { pngSize, readCarried, withCarried, withMark } from '../core/pngMeta.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
 
 const APP_NAME = 'konai-draw';
 const APP_ICON = path.join(__dirname, '..', 'src', 'assets', 'kd-draw.png');
 const FILTERS = [{ name: 'konai-draw の絵', extensions: ['konai', 'json'] }];
 const ALL_FILES = { name: 'すべてのファイル', extensions: ['*'] };
+const CARRYING_PNG = { name: '図の入った PNG（konai-draw が書き出したもの）', extensions: ['png'] };
 // NOTE(types): looked up with a plain index, so an inherited key ("x.constructor", "x.toString") yields a
 // function instead of undefined; only reachable if the dialog returns such a name despite its filter.
 const IMAGE_TYPES: Readonly<Record<string, string>> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', svg: 'image/svg+xml', gif: 'image/gif', webp: 'image/webp' };
@@ -174,9 +175,24 @@ function createWindow(): void {
 }
 
 ipcMain.handle('open-file', async (): Promise<OpenedFile | null> => {
-  const res = await showOpenDialog({ properties: ['openFile'], filters: [...FILTERS, ALL_FILES] });
+  const res = await showOpenDialog({ properties: ['openFile'], filters: [...FILTERS, CARRYING_PNG, ALL_FILES] });
   if (res.canceled || !res.filePaths[0]) return null;
   const file = res.filePaths[0];
+  // A picture konai-draw exported carries its drawing: that drawing is opened, as a new one with no file (saving
+  // it never writes over the picture).
+  if (path.extname(file).toLowerCase() === '.png') {
+    try {
+      const packed = readCarried(new Uint8Array(await fs.readFile(file)));
+      if (!packed) {
+        dialog.showErrorBox('開けませんでした', `この PNG には図が入っていません。\n（konai-draw の MCP が書き出した PNG には、元の図が入っています）\n${file}`);
+        return null;
+      }
+      return { path: null, text: inflateSync(packed).toString('utf8'), from: path.basename(file) };
+    } catch {
+      dialog.showErrorBox('開けませんでした', file);
+      return null;
+    }
+  }
   const text = await readText(file);
   if (text === null) {
     dialog.showErrorBox('開けませんでした', file);
