@@ -118,3 +118,7 @@ The owner's decision: mend wiring-bus before merging; merge only with wiring-bus
 **Next, if the owner gives the budget (about 1.5–2 USD):** wiring-bus six times on this code (the rule as it stands), then the merge if it is 5/6 or better. If it is not: say in the instructions' ports paragraph, in one line, that a bar drawn for a rail is taken as one — or make the bus a thing of its own (`{op:"create", element:{type:"line", …, label}}` with the name beside it), so that the model has a way to write a rail's name that is not a box.
 
 End of this task: npm test 908/908, build ok, mcp-check 53/53. Branch not pushed, not merged.
+
+## The check that decided the merge (2026-12-20, third task)
+
+The owner gave 2 USD more for it. On the code as it stood (1ac75a1), wiring-bus six times, fresh (`2026-12-20-bus-check`, 1.18 USD): **5/6 passed** — apply_ops 6, 9, 7, 9, 5, 8; the one failure (#3) left 17 warnings. The condition (5/6 or better) is met, with wiring 3/3 and the kinds and templates used and passing as recorded above: merged into main with `--no-ff`. The line on writing a rail's name as the line's label was not needed and is not added.
