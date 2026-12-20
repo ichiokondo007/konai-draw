@@ -16,6 +16,10 @@ Branch `feat/text-width`, from main eefd0a3. Not pushed, not merged.
   - False alarms about text: 2 before (tight-boxes, both runs: "label too big … Kafka:" — it fits), 0 after. Texts sized anew on opening: 14 of 15 before, 0 of 14 after. The title off the middle (other-font): 4 and −22 px before, 0 after.
 - Smoke: the first full run ran beside the evaluation (its renders start the app): 1083 ok, 1 FAIL — "polish: 追いかける stays on when the person moves the view" (the turn of the wheel was not taken within 3 s); the two new checks passed. Run again alone: the same FAIL. Not the machine: the check passes only when the pictures of stage 3 are taken (KONAI_POLISH_SHOTS) — the clock was put past the view's slide inside the picture loop only. **A plain `npm run smoke` on main fails this one check since stage 3 was merged**; every full run of stage 3 had the pictures on. Mended in the test (the clock is put on either way); the app's code is not touched by it.
 - At the end: npm test 958/958, build, mcp-check 62/62, smoke 1084 ok, 0 FAIL (a plain run with the width samples on; two new checks; the one check that only runs with stage 1's pictures is not in the count).
+- Fonts by name (owner: "mend the font names too, then merge"): `fontNamed` — id, the app's name (筆ペン), a family (Zen Kurenaido); labelFont / fontFamily / font taken for the word the element has; a refusal names the fonts there are; a new note takes its font. Tests first (tests/opsFonts.test.ts, 5). npm test 963/963, build, mcp-check 62/62; the MCP's descriptions unchanged.
+  - other-font ×4 (`text-width-font-names`, 0.36 USD): 4/4; refusals 2, 2, 1, 2 (before: 8, 13 on main's measuring; 7, 7, 20, 10 after the table).
+  - Smoke after it: 1084 ok, 0 FAIL.
+  - wiring-bus (`text-width-final-bus`, 1.18 USD): 5 of 5 run passed; the sixth was not run — the cap was reached (1.54 USD in all against 1.5: the fifth run went over it).
 
 ## Numbers of the width itself (`.superpowers/text-width-shots/`)
 
