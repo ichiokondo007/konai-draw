@@ -176,7 +176,7 @@ module.exports = async (ctx) => {
     const moreOpen = () => js(`!document.getElementById('more-menu').hidden`);
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
-    check('the … button opens its menu with nine items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,mermaid,paper,settings,kinds,effects');
+    check('the … button opens its menu with eleven items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,mermaid,paper,settings,kinds,templates,saveTemplate,effects');
     check('the later item is grey with a tooltip, 塗りつぶし is not', await js(`(() => { const b = document.querySelector('#more-menu [data-item=toShapes]'), f = document.querySelector('#more-menu [data-item=fill]'); return b.getAttribute('aria-disabled') === 'true' && b.dataset.tip === '次のフェーズで追加します' && f.getAttribute('aria-disabled') !== 'true'; })()`));
     const snapshot = JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]);
     await clickAt(...(await centreOf('#more-menu [data-item=toShapes]')));
@@ -5629,6 +5629,106 @@ module.exports = async (ctx) => {
     check('Escape closes the window', await js(`document.getElementById('kind-window').hidden && document.getElementById('kind-backdrop').hidden`));
     await reset();
     wc.send('menu', 'new'); await sleep(400);
+  }
+
+  // ---- templates: テンプレートから作る, テンプレートに保存, the settings' テンプレート ----
+  {
+    stub.msgResponse = 1;
+    wc.send('menu', 'new'); await sleep(500);
+    await key('Escape');
+    const shotDir = process.env.KONAI_KINDS_SHOTS;
+    const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
+    const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+    const apply = (ops) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(ops)}); window.dispatchEvent(new Event('resize')); return JSON.parse(JSON.stringify(r)); })()`);
+    const by = async (k) => (await els()).find((e) => e.key === k);
+    const more = async (item) => { await click('#more-button'); await sleep(250); await click(`#more-menu [data-item="${item}"]`); await sleep(500); };
+    const cards = () => js(`[...document.querySelectorAll('#template-list .tpl-card')].map((b) => b.dataset.template + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join()`);
+    const said = () => js(`(() => { const m = document.getElementById('template-message'); return m.hidden ? '' : m.textContent; })()`);
+    const setValue = (sel, v) => js(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); e.value = ${JSON.stringify(v)}; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const userTemplates = path.join(profile, 'templates');
+    fs.rmSync(userTemplates, { recursive: true, force: true });
+
+    // The window: the templates that come with konai-draw, each with a picture; one picked shows its slots.
+    await more('templates');
+    check('テンプレートから作る… opens the window with the templates that come with konai-draw', await js(`!document.getElementById('template-window').hidden`)
+      && await cards() === 'three-tier,approval-flow,request-reply,before-after,idea-map' && await js(`document.getElementById('template-run').disabled`), await cards());
+    await sleep(900);
+    check('each template has its picture', await js(`[...document.querySelectorAll('#template-list .tpl-thumb')].every((i) => i.src.startsWith('data:image/png'))`));
+    await setValue('#template-query', '承認'); await sleep(200);
+    check('the search narrows the list by name, description and tag', await cards() === 'approval-flow', await cards());
+    await setValue('#template-query', ''); await sleep(200);
+    await click('#template-list [data-template="three-tier"]'); await sleep(300);
+    check('a template picked shows what it is and a box for each of its slots, the present words as a hint', await cards() === 'three-tier*,approval-flow,request-reply,before-after,idea-map'
+      && await js(`[...document.querySelectorAll('#template-detail input[data-slot]')].map((i) => i.dataset.slot + ':' + i.placeholder).join()`) === 'lb:ロードバランサー,app1:アプリ 1,app2:アプリ 2,db:データベース'
+      && await js(`document.getElementById('template-run').textContent`) === 'この図にする');
+    await setValue('#template-detail input[data-slot="lb"]', 'API ゲートウェイ');
+    await setValue('#template-detail input[data-slot="db"]', 'MySQL');
+    await shot('3-template-window.png');
+    await click('#template-run'); await sleep(700);
+    check('この図にする makes the empty drawing the template, the slots written over, as one undo step', await js(`document.getElementById('template-window').hidden`) && (await by('lb')).labels.center === 'API ゲートウェイ'
+      && (await by('db')).labels.center === 'MySQL' && (await by('app1')).labels.center === 'アプリ 1' && (await els()).filter((e) => e.type === 'arrow').length === 5);
+    await shot('3-template-placed.png');
+    await key('z', ['control']); await sleep(300);
+    check('undo takes the template away again', (await els()).length === 0);
+    await key('y', ['control']); await sleep(300);
+
+    // Placed again in a drawing that holds things: beside the view's middle, its keys under a prefix, selected.
+    await more('templates');
+    await click('#template-list [data-template="three-tier"]'); await sleep(300);
+    check('in a drawing that holds things the button says 置く', await js(`document.getElementById('template-run').textContent`) === '置く');
+    await click('#template-run'); await sleep(700);
+    check('placed again, the copy has its keys under a prefix and is selected', !!(await by('t2.lb')) && (await by('t2.lb')).labels.center === 'ロードバランサー' && (await by('lb')).labels.center === 'API ゲートウェイ'
+      && (await S('s.selectedIds.size')) === 10 && (await said()) === '');
+
+    // Kept as a template: a name, when to use it, tags, and which words are slots.
+    wc.send('menu', 'new'); await sleep(500);
+    await apply([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'in', label: '受付' }, { key: 'mid', label: '審査' }, { key: 'out', label: '通知' }], edges: [{ from: 'in', to: 'mid' }, { from: 'mid', to: 'out' }] },
+      { op: 'create', element: { type: 'rectangle', x: 0, y: 260, width: 200, height: 70, labels: { center: '補足' } } }]);
+    await more('saveTemplate');
+    check('この図をテンプレートに保存… opens the window with the drawing\'s words to tick as slots', await js(`document.getElementById('template-title').textContent`) === 'この図をテンプレートに保存'
+      && await js(`[...document.querySelectorAll('#template-slots .tpl-slot-row label span')].map((s) => s.textContent).join()`) === '受付,審査,通知,補足');
+    await click('#template-run'); await sleep(200);
+    check('a template needs a name', (await said()).includes('名前'));
+    await setValue('#template-name', '受付から通知まで');
+    await setValue('#template-description', '受付 → 審査 → 通知 の 3 つの手順。問い合わせの流れを説明するときに。');
+    await setValue('#template-tags', '業務フロー, 受付');
+    await js(`(() => { const rows = [...document.querySelectorAll('#template-slots .tpl-slot-row')]; for (const i of [0, 3]) { rows[i].querySelector('input[type=checkbox]').click(); } rows[3].querySelector('input[type=text]').value = '補足の文'; })()`);
+    await shot('3-template-save.png');
+    await click('#template-run'); await sleep(700);
+    const savedFile = path.join(userTemplates, '受付から通知まで.konai');
+    const saved = fs.existsSync(savedFile) ? JSON.parse(fs.readFileSync(savedFile, 'utf8')) : null;
+    check('保存 writes the drawing into the user\'s templates with its name, description, tags and slots (a slot\'s element is given a key)', !!saved && saved.template.name === '受付から通知まで'
+      && saved.template.tags.join() === '業務フロー,受付' && saved.template.slots.length === 2 && saved.template.slots[0].key === 'in' && saved.template.slots[1].hint === '補足の文'
+      && saved.elements.some((e) => e.key === saved.template.slots[1].key && e.labels && e.labels.center === '補足') && saved.elements.length === 6, JSON.stringify(saved && saved.template));
+    wc.send('menu', 'new'); await sleep(500);
+    await more('templates');
+    check('the user\'s template is listed before those that come with konai-draw', (await cards()).startsWith('受付から通知まで,three-tier'), await cards());
+    await click('#template-list [data-template="受付から通知まで"]'); await sleep(300);
+    await setValue('#template-detail input[data-slot="in"]', '窓口');
+    await click('#template-run'); await sleep(700);
+    check('the user\'s template placed with a slot written over', (await by('in')).labels.center === '窓口' && (await by('out')).labels.center === '通知');
+
+    // The settings' テンプレート: the list, the default of a new drawing, taking one away.
+    await more('settings');
+    await click('#settings-tabs [data-tab="templates"]'); await sleep(900);
+    const rows = () => js(`[...document.querySelectorAll('#settings-pane .tpl-row')].map((r) => r.dataset.templateRow + (r.querySelector('[data-template-delete]') ? '-' : '')).join()`);
+    check('設定 → テンプレート lists them with their pictures; only the user\'s can be taken away', await rows() === '受付から通知まで-,three-tier,approval-flow,request-reply,before-after,idea-map'
+      && await js(`[...document.querySelectorAll('#settings-pane .tpl-thumb')].every((i) => i.src.startsWith('data:image/png'))`), await rows());
+    await shot('3-template-settings.png');
+    await click('#settings-pane [data-template-default="受付から通知まで"]'); await sleep(500);
+    check('既定にする keeps the template as the start of a new drawing', JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === '受付から通知まで'
+      && await js(`document.querySelector('#settings-pane [data-template-default="受付から通知まで"]').textContent`) === '既定をやめる');
+    await click('#settings-close'); await sleep(300);
+    wc.send('menu', 'new'); await sleep(900);
+    check('a new drawing starts as a copy of the default template, with nothing to save or undo', (await els()).length === 6 && (await by('in')).labels.center === '受付' && (await S('s.dirty')) === false);
+    await more('settings');
+    await click('#settings-tabs [data-tab="templates"]'); await sleep(600);
+    await click('#settings-pane [data-template-default="受付から通知まで"]'); await sleep(400);
+    await click('#settings-pane [data-template-delete="受付から通知まで"]'); await sleep(600);
+    check('消す takes the user\'s template away', !fs.existsSync(savedFile) && await rows() === 'three-tier,approval-flow,request-reply,before-after,idea-map'
+      && JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === undefined, await rows());
+    await click('#settings-close'); await sleep(300);
+    wc.send('menu', 'new'); await sleep(500);
   }
 
   // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.

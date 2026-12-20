@@ -18,7 +18,7 @@ export function exportContent(settings: Settings, picks: ExportPicks): Record<st
   const d = settings.defaults;
   return {
     type: SETTINGS_TYPE, version: SETTINGS_VERSION,
-    ...(picks.defaults ? { defaults: { ...(d.theme ? { theme: d.theme } : {}), ...(d.direction ? { direction: d.direction } : {}) } } : {}),
+    ...(picks.defaults ? { defaults: { ...(d.theme ? { theme: d.theme } : {}), ...(d.direction ? { direction: d.direction } : {}), ...(d.template ? { template: d.template } : {}) } } : {}),
     ...(themes.length ? { themes } : {}),
     ...(picks.fonts ? { fonts: settings.fonts } : {}),
     ...(picks.mcp ? { mcp: settings.mcp } : {}),
@@ -74,7 +74,7 @@ export function applyImport(current: Settings, raw: unknown, choices: ImportChoi
     }
   }
   return {
-    defaults: choices.defaults ? { theme: incoming.defaults.theme ?? current.defaults.theme, direction: incoming.defaults.direction ?? current.defaults.direction } : current.defaults,
+    defaults: choices.defaults ? { theme: incoming.defaults.theme ?? current.defaults.theme, direction: incoming.defaults.direction ?? current.defaults.direction, template: incoming.defaults.template ?? current.defaults.template } : current.defaults,
     themes,
     libraries: current.libraries,
     fonts: choices.fonts ? incoming.fonts : current.fonts,

@@ -263,7 +263,7 @@ export async function startServer(): Promise<void> {
   }, async ({ query, tag, library }) => reply(await tools.listIcons(query, tag, library)));
 
   server.registerTool('list_templates', {
-    description: 'The templates of this setup: drawings kept to start from (the working folder\'s konai-draw.templates/, and the user\'s), found by name, description or tag. '
+    description: 'The templates of this setup: drawings kept to start from (the working folder\'s konai-draw.templates/, the user\'s, and a few that come with konai-draw), found by name, description or tag. '
       + 'Each comes with its slots — the places meant to be written over: key, hint, present text. Place one with apply_ops: {op:"template", id, fill:{slotKey:"new text"}}. No pictures are returned: render after placing.',
     inputSchema: z.object({
       query: z.string().describe('Words to look for; empty for all (with the tags there are)'),

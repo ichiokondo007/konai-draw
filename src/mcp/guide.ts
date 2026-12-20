@@ -32,9 +32,11 @@ const MAX_GUIDE_TEMPLATES = 12;
 
 /**
  * The part of the instructions that comes from the templates there are when the server starts: nothing when
- * there are none (so a setup without templates reads no word of them), else how to use one and which there are.
+ * the setup has none of its own (so it reads no word of them), else how to use one and which there are.
  */
-export function templatesGuide(templates: readonly Template[]): string {
+export function templatesGuide(all: readonly Template[]): string {
+  // Those people put there (a folder's, the user's); konai-draw's own are found with list_templates.
+  const templates = all.filter((t) => t.source !== 'builtin');
   if (!templates.length) return '';
   const line = (t: Template): string => {
     const kind = templateKind(t);

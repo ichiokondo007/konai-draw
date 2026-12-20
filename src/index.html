@@ -246,6 +246,17 @@
     <button type="button" id="kind-run" class="primary">作る</button>
   </footer>
 </section>
+<!-- テンプレート (src/editor/templateWindow.ts): a template picked and placed, or the drawing kept as one. -->
+<div id="template-backdrop" hidden></div>
+<section id="template-window" class="island" role="dialog" aria-modal="true" aria-labelledby="template-title" hidden>
+  <header class="td-head"><h2 id="template-title">テンプレートから作る</h2><button id="template-close" type="button" aria-label="閉じる">×</button></header>
+  <div id="template-body"></div>
+  <p id="template-message" role="status" hidden></p>
+  <footer class="td-foot">
+    <span class="td-keys" id="template-keys"></span>
+    <button type="button" id="template-run" class="primary">置く</button>
+  </footer>
+</section>
 <!-- 紙の色 (src/editor/paper.ts): the drawing's paper colour. -->
 <section id="paper" class="island lib-dialog" role="dialog" aria-labelledby="paper-title" hidden>
   <h3 id="paper-title">紙の色</h3>

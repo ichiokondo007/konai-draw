@@ -99,7 +99,7 @@ export type OpsResult =
  * What a kind was told (its spec) with the words of the thing called `key` written anew — its label, or a table's
  * name; null when the spec names no such thing.
  */
-function relabeled(spec: Readonly<Record<string, unknown>>, key: string, words: string): Record<string, unknown> | null {
+function relabeled(spec: Readonly<Record<string, unknown>>, key: string, words: string, kindKey: string): Record<string, unknown> | null {
   let found = false;
   const walk = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(walk);
@@ -112,8 +112,14 @@ function relabeled(spec: Readonly<Record<string, unknown>>, key: string, words: 
     }
     return out;
   };
-  const out = walk(spec);
-  return found && out && typeof out === 'object' && !Array.isArray(out) ? Object.fromEntries(Object.entries(out)) : null;
+  // The things it names lie inside what it was told (its own key is the kind's, not a thing's).
+  const out: Record<string, unknown> = Object.fromEntries(Object.entries(spec).map(([k, v]) => [k, walk(v)]));
+  // A mind map's middle is called as the mind map is.
+  if (!found && key === kindKey && isFields(out.root)) {
+    found = true;
+    out.root = { ...out.root, label: words };
+  }
+  return found ? out : null;
 }
 
 /** A refusal of one operation, with why. */
@@ -1319,9 +1325,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           for (const [k, v] of Object.entries(fill)) {
             const slot = got.slots.find((s) => s.key === k);
             if (typeof v === 'string') {
-              const rec = carriedKinds.find((c) => relabeled(respec.get(c.key)?.spec ?? c.spec, k, v) !== null);
+              const rec = carriedKinds.find((c) => relabeled(respec.get(c.key)?.spec ?? c.spec, k, v, c.key) !== null);
               if (rec) {
-                respec.set(rec.key, { kind: rec.kind, spec: relabeled(respec.get(rec.key)?.spec ?? rec.spec, k, v) ?? rec.spec });
+                respec.set(rec.key, { kind: rec.kind, spec: relabeled(respec.get(rec.key)?.spec ?? rec.spec, k, v, rec.key) ?? rec.spec });
                 continue;
               }
             }

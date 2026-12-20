@@ -44,7 +44,7 @@ test('taking in by choice: a theme replaced, added under another name, or passed
     defaults: { theme: 'fresh', direction: 'TB' }, fonts: { order: ['klee-one'], hidden: [] }, mcp: { renderMaxSide: 1200, iconFolders: ['x'], instructions: 'English labels' } };
   const s = applyImport(mine(), incoming, { themes: { team: 'add', fresh: 'replace', mono2: 'skip' }, defaults: true, fonts: false, renderMaxSide: true, iconFolders: false, instructions: false });
   assert.deepEqual(s.themes.map((t) => [t.id, t.name]), [['team', 'チーム'], ['mono2', '白黒'], ['team-2', 'Team v2 (2)'], ['fresh', '新しい']]);
-  assert.deepEqual(s.defaults, { theme: 'fresh', direction: 'TB' });
+  assert.deepEqual(s.defaults, { theme: 'fresh', direction: 'TB', template: null });
   assert.deepEqual(s.fonts, { order: ['yomogi'], hidden: ['klee-one'] });
   assert.deepEqual(s.mcp, { renderMaxSide: 1200, iconFolders: ['aws'], instructions: 'ラベルは日本語で' });
   assert.deepEqual(s.libraries, mine().libraries);

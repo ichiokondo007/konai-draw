@@ -29,7 +29,8 @@ const MAX_ICON_FOLDERS = 50;
 export interface LibraryEntry { id: string; name: string; path: string }
 
 export interface Settings {
-  defaults: { theme: string | null; direction: FlowDirection | null };
+  /** A new drawing's theme and a diagram's direction; `template`: the template (its id) a new drawing in the app starts as a copy of. */
+  defaults: { theme: string | null; direction: FlowDirection | null; template: string | null };
   /** The user's own themes (the built-in ones are not kept here). */
   themes: Theme[];
   libraries: LibraryEntry[];
@@ -42,7 +43,7 @@ const DIRECTIONS: readonly FlowDirection[] = ['TB', 'LR', 'BT', 'RL'];
 export const isLibraryId = (v: unknown): v is string => typeof v === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(v);
 
 export function emptySettings(): Settings {
-  return { defaults: { theme: null, direction: null }, themes: [], libraries: [], fonts: { order: [], hidden: [] }, mcp: { renderMaxSide: RENDER_SIDE.usual, iconFolders: [], instructions: '' } };
+  return { defaults: { theme: null, direction: null, template: null }, themes: [], libraries: [], fonts: { order: [], hidden: [] }, mcp: { renderMaxSide: RENDER_SIDE.usual, iconFolders: [], instructions: '' } };
 }
 
 /** Settings from a parsed file: each item that is good, the default for each that is not. */
@@ -52,6 +53,7 @@ export function readSettings(raw: unknown): Settings {
   if (isObject(raw.defaults)) {
     if (isThemeId(raw.defaults.theme)) out.defaults.theme = raw.defaults.theme;
     out.defaults.direction = DIRECTIONS.find((d) => isObject(raw.defaults) && d === raw.defaults.direction) ?? null;
+    if (typeof raw.defaults.template === 'string' && raw.defaults.template.trim() && raw.defaults.template.length <= 80) out.defaults.template = raw.defaults.template;
   }
   if (Array.isArray(raw.themes)) {
     const list: readonly unknown[] = raw.themes;
@@ -122,7 +124,7 @@ export function layeredSettings(user: Settings | null, project: Settings | null)
   const p = project;
   const both = <T extends { id: string }>(first: readonly T[], then: readonly T[]): T[] => [...first, ...then.filter((t) => !first.some((f) => f.id === t.id))];
   return {
-    defaults: { theme: p.defaults.theme ?? u.defaults.theme, direction: p.defaults.direction ?? u.defaults.direction },
+    defaults: { theme: p.defaults.theme ?? u.defaults.theme, direction: p.defaults.direction ?? u.defaults.direction, template: p.defaults.template ?? u.defaults.template },
     themes: both(p.themes, u.themes).slice(0, MAX_THEMES),
     libraries: both(p.libraries, u.libraries).slice(0, MAX_LIBRARIES),
     fonts: p.fonts.order.length || p.fonts.hidden.length ? p.fonts : u.fonts,
@@ -142,7 +144,7 @@ export function settingsText(raw: Readonly<Record<string, unknown>> | null, sett
   const d = settings.defaults;
   return `${JSON.stringify({
     ...(raw ?? {}), type: SETTINGS_TYPE, version: SETTINGS_VERSION,
-    defaults: { ...(isObject(raw?.defaults) ? raw.defaults : {}), theme: d.theme ?? undefined, direction: d.direction ?? undefined },
+    defaults: { ...(isObject(raw?.defaults) ? raw.defaults : {}), theme: d.theme ?? undefined, direction: d.direction ?? undefined, template: d.template ?? undefined },
     themes: settings.themes, libraries: settings.libraries, fonts: settings.fonts,
     mcp: { ...(isObject(raw?.mcp) ? raw.mcp : {}), ...settings.mcp },
   }, null, 2)}\n`;

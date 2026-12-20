@@ -104,12 +104,13 @@ export function templateIdFrom(name: string, taken: readonly string[]): string {
 /** The kind a template's drawing was made with (its first), if any. */
 export const templateKind = (t: Pick<Template, 'appState'>): KindName | undefined => t.appState.kinds?.[0]?.kind;
 
-/** The words an element shows now, in one line: a text's, a shape's middle, a line's own, a table's first row. */
+/** The words an element shows now: a text's, a shape's (its middle, else where it has some), a line's own, a table's first row. */
 export function wordsOf(el: DrawElement): string {
   if (el.type === 'text' || el.type === 'note') return el.text;
   if (el.type === 'table') return el.cells[0]?.map((c) => c.text).join(' | ') ?? '';
   if (isLinear(el)) return labelOf(el, 'line');
-  return canHoldLabels(el) ? labelOf(el, 'center') : '';
+  // A shape's middle; one with words elsewhere only (a band's title), those.
+  return canHoldLabels(el) ? labelOf(el, 'center') || Object.values(el.labels ?? {}).find((t) => !!t) || '' : '';
 }
 
 /** Several templates with one id (a folder's, the user's, konai-draw's, in that order): the first stands. */

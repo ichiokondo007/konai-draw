@@ -732,3 +732,35 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #kind-text:focus { outline: 2px solid var(--accent); outline-offset: -1px; background: #fff; }
 #kind-how { margin: 0 14px 8px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 #kind-message { margin: 0 14px 10px; color: #b42318; font-size: 13px; overflow-wrap: anywhere; }
+
+/* テンプレート: the pick-and-place window, the save window, and the list in the settings (src/editor/templateWindow.ts). */
+#template-backdrop { position: fixed; inset: 0; z-index: 22; background: rgba(17, 24, 39, 0.18); }
+#template-backdrop[hidden], #template-window[hidden], #template-message[hidden] { display: none; }
+#template-window { position: fixed; z-index: 23; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+#template-close { width: 28px; height: 28px; border-radius: 6px; font-size: 18px; color: var(--muted); }
+#template-close:hover { background: var(--hover); }
+#template-body { padding: 0 14px 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 120px; }
+#template-query { height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; font-size: 13px; }
+#template-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.tpl-card { display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px; border: 1.5px solid var(--line); border-radius: 10px; background: #fff; text-align: left; }
+.tpl-card:hover { background: var(--hover); }
+.tpl-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.tpl-thumb { width: 100%; height: 96px; object-fit: contain; background: #fff; border-radius: 6px; border: 1px solid var(--line); }
+.tpl-name { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-source { font-size: 11px; color: var(--muted); }
+.tpl-none, .tpl-how { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+#template-detail { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.tpl-about { margin: 0; font-size: 13px; line-height: 1.5; }
+.tpl-slot, .tpl-field { display: grid; grid-template-columns: 220px 1fr; align-items: center; gap: 8px; font-size: 13px; }
+.tpl-slot input, .tpl-field input, .tpl-field textarea, .tpl-slot-row input[type="text"] { min-height: 30px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 13px; }
+.tpl-field textarea { resize: vertical; }
+#template-slots { display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto; }
+.tpl-slot-row { display: grid; grid-template-columns: 240px 1fr; align-items: center; gap: 8px; font-size: 13px; }
+.tpl-slot-row label { display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+#template-message { margin: 0 14px 10px; color: #b42318; font-size: 13px; overflow-wrap: anywhere; }
+.tpl-row { display: grid; grid-template-columns: 120px 1fr auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.tpl-row .tpl-thumb { height: 72px; }
+.tpl-row-text p { margin: 2px 0 0; color: var(--muted); font-size: 12px; line-height: 1.4; }
+.tpl-row-text strong { margin-right: 6px; }
+.tpl-row-buttons { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; max-width: 280px; }
+.tpl-row-buttons button { height: 26px; padding: 0 10px; border-radius: 6px; background: var(--hover); font-size: 12px; }

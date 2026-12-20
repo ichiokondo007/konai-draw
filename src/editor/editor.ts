@@ -34,6 +34,8 @@ import type { OpsResult } from '../core/ops.ts';
 import { allThemes } from '../core/theme.ts';
 import type { Theme } from '../core/theme.ts';
 import type { KindRecord } from '../core/kinds.ts';
+import { templateNamed } from '../core/templates.ts';
+import type { Template } from '../core/templates.ts';
 import { emptySettings } from '../core/settings.ts';
 import type { Settings } from '../core/settings.ts';
 import { selectionFrame, normalizeAngle, outerBounds } from '../core/rotate.ts';
@@ -173,6 +175,8 @@ export interface EditorState {
   theme: string | null;
   /** The diagram kinds the drawing holds (kept in the file; see core/kinds.ts). */
   kinds: KindRecord[];
+  /** The templates there are (the open drawing's folder's, the user's, konai-draw's own), as last read (see templateWindow.ts). */
+  templates: Template[];
   /** The themes of the settings (the user's and the folder's; the built-in ones are not in this list). */
   ownThemes: Theme[];
   /** The user's settings (what the 設定 window changes), and those in force: the folder's of the open drawing laid over them. */
@@ -416,10 +420,24 @@ export interface Editor {
   openMermaidImport(): void;
   /** settingsWindow.ts: the 設定 window; the settings read again (the user's, and the folder's of the open drawing); a theme's look for what is drawn next. */
   openSettings(): void;
+  closeSettings(): void;
   loadSettings(): Promise<void>;
+  /** The template (its id; null: none) a new drawing starts as a copy of: written to the user's settings. */
+  setDefaultTemplate(id: string | null): Promise<void>;
   useTheme(id: string, quiet?: boolean): void;
   /** kindWindow.ts: the 型から作る window. */
   openKinds(): void;
+  /**
+   * templateWindow.ts: the テンプレートから作る window (opened on `id` when given) and the テンプレートに保存 one; the
+   * templates read again; the settings window's テンプレート pane (it says what happened through `say`, and asks to be drawn again through `again`).
+   */
+  openTemplates(id?: string): void;
+  openSaveTemplate(): void;
+  loadTemplates(): Promise<void>;
+  templatesPane(say: (words: string, bad?: boolean) => void, again: () => void): Node[];
+  /** files.ts: a PNG data URL of elements that are not the drawing's, on `paper` (null when there is nothing); a drawing's text opened as a new drawing. */
+  pictureOf(elements: readonly DrawElement[], paper: string, maxSide: number): Promise<string | null>;
+  openText(text: string): Promise<boolean>;
   /** paper.ts: the 紙の色 window. */
   openPaper(): void;
   /** library.ts: the drawer reads its libraries again, when it is open. */
@@ -483,6 +501,7 @@ export function createEditor(): Editor {
     diagramDirection: null,
     theme: null,
     kinds: [],
+    templates: [],
     ownThemes: [],
     settings: emptySettings(),
     settingsLayer: emptySettings(),
@@ -700,11 +719,14 @@ export function createEditor(): Editor {
     if (opts.expectedRevision !== undefined && opts.expectedRevision !== state.revision) {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
     }
-    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection ?? state.settingsLayer.defaults.direction, background: state.background, themes: allThemes(state.ownThemes), theme: state.theme, kinds: state.kinds });
+    const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection ?? state.settingsLayer.defaults.direction, background: state.background, themes: allThemes(state.ownThemes), theme: state.theme, kinds: state.kinds,
+      template: (id) => templateNamed(state.templates, id) ?? `no template ${id}` });
     if (!r.ok) return { ...r, revision: state.revision };
     // A theme an operation named is the drawing's from here on (saved in its file), with its paper colour.
     if (r.theme) state.theme = r.theme;
     if (r.kinds) state.kinds = r.kinds;
+    // The pictures a template brought.
+    for (const [id, entry] of Object.entries(r.files)) images.add(id, entry);
     // The paper an operation gave (the paper operation, or a theme with a paper of its own).
     if (r.paper) state.background = r.paper;
     // A diagram's direction is kept with the drawing (saved in its file), for the next diagram that names none.
@@ -848,6 +870,12 @@ export function createEditor(): Editor {
     saveFile: notInstalled('saveFile'),
     exportPng: notInstalled('exportPng'),
     renderDrawing: notInstalled('renderDrawing'),
+    pictureOf: notInstalled('pictureOf'),
+    openText: notInstalled('openText'),
+    openTemplates: notInstalled('openTemplates'),
+    openSaveTemplate: notInstalled('openSaveTemplate'),
+    loadTemplates: notInstalled('loadTemplates'),
+    templatesPane: notInstalled('templatesPane'),
     idTags: notInstalled('idTags'),
     copySelectionPng: notInstalled('copySelectionPng'),
     saveSelectionPng: notInstalled('saveSelectionPng'),
@@ -867,6 +895,8 @@ export function createEditor(): Editor {
     openMermaidImport: notInstalled('openMermaidImport'),
     openSettings: notInstalled('openSettings'),
     loadSettings: notInstalled('loadSettings'),
+    closeSettings: notInstalled('closeSettings'),
+    setDefaultTemplate: notInstalled('setDefaultTemplate'),
     useTheme: notInstalled('useTheme'),
     reloadLibrary: notInstalled('reloadLibrary'),
     openPaper: notInstalled('openPaper'),

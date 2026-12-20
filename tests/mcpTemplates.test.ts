@@ -31,9 +31,11 @@ function sandbox(run: (dir: string, userData: string) => Promise<void>) {
 
 test('list_templates: the working folder\'s templates, then the user\'s; found by words, tag and kind; each with its slots', sandbox(async (dir, userData) => {
   const tools = createTools({ cwd: dir, userDataDir: userData });
-  const none = data(await tools.listTemplates(''));
-  assert.deepEqual(none.templates, []);
-  assert.match(String(none.note), /no templates here/);
+  // Where people put none: the few that come with konai-draw.
+  const own = listed(data(await tools.listTemplates('')));
+  assert.deepEqual(own.map((t) => t.id), ['three-tier', 'approval-flow', 'request-reply', 'before-after', 'idea-map']);
+  assert.deepEqual([own[1].kind, own[2].kind, own[4].kind], ['swimlane', 'sequence', 'mindmap']);
+  assert.match(String(data(await tools.listTemplates('zzz')).note), /nothing matches/);
   writeEvalTemplates(dir);
   // The user's own: one more, and one with an id the folder has too (the folder's stands).
   mkdirSync(join(userData, 'templates'));
@@ -41,11 +43,12 @@ test('list_templates: the working folder\'s templates, then the user\'s; found b
   writeFileSync(join(userData, 'templates', 'three-tier.konai'), evalTemplateText({ ...EVAL_TEMPLATES[0], meta: { ...EVAL_TEMPLATES[0].meta, name: 'user copy' } }));
   writeFileSync(join(dir, 'konai-draw.templates', 'broken.konai'), 'not a drawing');
   const all = data(await tools.listTemplates(''));
-  assert.deepEqual(listed(all).map((t) => t.id), ['approval-flow', 'before-after', 'three-tier', 'mine']);
+  assert.deepEqual(listed(all).map((t) => t.id), ['approval-flow', 'before-after', 'three-tier', 'mine', 'request-reply', 'idea-map']);
   assert.equal(listed(all).find((t) => t.id === 'three-tier')?.name, '3 層の構成図');
   assert.ok(Array.isArray(all.tags) && all.tags.includes('構成図'));
   assert.deepEqual(listed(data(await tools.listTemplates('承認'))).map((t) => t.id), ['approval-flow']);
   assert.deepEqual(listed(data(await tools.listTemplates('', undefined, 'swimlane'))).map((t) => t.id), ['approval-flow']);
+  assert.deepEqual(listed(data(await tools.listTemplates('', undefined, 'sequence'))).map((t) => t.id), ['request-reply']);
   assert.deepEqual(listed(data(await tools.listTemplates('', 'web'))).map((t) => t.id), ['three-tier']);
   const tier = listed(data(await tools.listTemplates('構成図')))[0];
   assert.deepEqual(tier.slots.map((s) => [s.key, s.now]), [['lb', 'ロードバランサー'], ['app1', 'アプリ 1'], ['app2', 'アプリ 2'], ['db', 'データベース']]);
@@ -90,4 +93,19 @@ test('the instructions name the templates there are when the server starts — a
   assert.match(guide, /- three-tier \(3 層の構成図\): 利用者 → 入口 .* — slots: lb, app1, app2, db/);
   assert.match(guide, /- approval-flow \(承認の流れ\).*\[swimlane\]/);
   assert.ok(guide.length < 1800, String(guide.length));
+}));
+
+test('the templates that come with konai-draw: each is placed with no warning, and each of its slots can be written over', sandbox(async (dir, userData) => {
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  for (const t of listed(data(await tools.listTemplates('')))) {
+    const fill = Object.fromEntries(t.slots.map((s, i) => [s.key, `文字 ${i + 1}`]));
+    const r = data(await tools.applyOps(`${t.id}.konai`, [{ op: 'template', id: t.id, fill }]));
+    assert.deepEqual(r.warnings, [], t.id);
+    const text = readFileSync(join(dir, `${t.id}.konai`), 'utf8');
+    for (const words of Object.values(fill)) assert.ok(text.includes(words), `${t.id}: ${words}`);
+    for (const s of t.slots) assert.ok(s.now && !text.includes(`"${s.now}"`), `${t.id}: ${s.key} no longer says ${s.now}`);
+  }
+  // konai-draw's own are not named in the instructions, nor pressed on a new drawing.
+  assert.equal(templatesGuide(await tools.templates()), '');
+  assert.equal(data(await tools.applyOps('new.konai', [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 100, height: 60 } }])).hints, undefined);
 }));
