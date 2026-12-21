@@ -1042,7 +1042,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         case 'update': {
-          const id = resolve(op.id, 'id');
+          // (Its element is named by id; one that says key or target instead means the same.)
+          const id = resolve(op.id ?? op.key ?? op.target, 'id');
           if (!isFields(op.set)) throw new OpError('set must be an object');
           // Its key and its kind of shape are not fields of a kind of element: taken here, the rest by update.
           const { key, shape, ports, icon, ...rest } = op.set;

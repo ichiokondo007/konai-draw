@@ -18,7 +18,7 @@ import { settingsGuide, templatesGuide } from './guide.ts';
 const INSTRUCTIONS = `konai-draw makes hand-drawn diagrams (.konai files) for documents: rough architecture sketches,
 wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a flowchart text;
 sequence, er, swimlane, mindmap, fishbone, json, wireframe, manual for those), then look with
-render and fix what looks wrong; export writes the finished picture to a PNG file.
+render and fix what looks wrong; export writes the finished picture to a PNG or SVG.
 
 Files: a path to a .konai file inside the working folder (made if missing).
 apply_ops takes a list of operations applied all or nothing. Give every element you will name again a key (a lasting
@@ -254,11 +254,11 @@ export async function startServer(): Promise<void> {
   });
 
   server.registerTool('export', {
-    description: 'Write the drawing to a PNG file to hand on: for a README, a document, a slide. render is for you to look; export is the finished picture, drawn as konai-draw draws it. '
+    description: 'Write the drawing to a PNG or SVG file: for a README, a document, a slide. render is for you to look; export is the finished picture, drawn as konai-draw draws it. '
       + 'Answers with the path and size, no image. Writing it again after a change replaces it.',
     inputSchema: z.object({
       file,
-      path: z.string().describe('Where to write it: a .png inside the working folder, e.g. "docs/images/architecture.png" (folders are made)'),
+      path: z.string().describe('Where to write it: a .png or .svg inside the working folder, e.g. "docs/arch.png" (folders are made)'),
       scale: z.number().optional().describe('Pixels per px, 1 to 4 (2)'),
       padding: z.number().optional().describe('Room round the drawing in px (16)'),
       background: z.string().optional().describe('"transparent", or a colour; left out: the drawing\'s paper'),

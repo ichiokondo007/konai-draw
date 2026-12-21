@@ -160,3 +160,37 @@ export async function walkLibrary(root: string, current: () => boolean = () => t
   }
   return current() ? { images, truncated, metaErrors } : null;
 }
+
+/** A library as listed: one of a folder's settings is marked (it is read, never changed from the app). */
+export interface ListedLibrary { id: string; name: string; path: string; folder?: true }
+
+/**
+ * The libraries the settings file of a folder names (`entries`), each by its folder's real path: folders inside
+ * that folder only — a path written absolute, one that leaves the folder (by .. or by a link), a file, and
+ * what is not there are passed over, as the MCP server passes them over. An id listed twice is the first.
+ */
+export async function folderLibraries(settingsFile: string, entries: readonly { id: string; name: string; path: string }[]): Promise<ListedLibrary[]> {
+  const out: ListedLibrary[] = [];
+  let within: string;
+  try {
+    within = await fs.realpath(path.dirname(settingsFile));
+  } catch {
+    return out;
+  }
+  for (const l of entries) {
+    if (path.isAbsolute(l.path) || out.some((o) => o.id === l.id)) continue;
+    try {
+      const root = await fs.realpath(path.resolve(within, l.path));
+      if (root !== within && !isInside(within, root)) continue;
+      if ((await fs.stat(root)).isDirectory()) out.push({ id: l.id, name: l.name, path: root });
+    } catch {
+      // Not there: passed over.
+    }
+  }
+  return out;
+}
+
+/** The libraries there are: the folder's first (marked), then the user's; an id both have is the folder's. */
+export function withFolderLibraries(folder: readonly ListedLibrary[], user: readonly ListedLibrary[]): ListedLibrary[] {
+  return [...folder.map((l): ListedLibrary => ({ id: l.id, name: l.name, path: l.path, folder: true })), ...user.filter((u) => !folder.some((f) => f.id === u.id))];
+}

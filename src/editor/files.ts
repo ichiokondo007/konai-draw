@@ -3,6 +3,7 @@ import rough from 'roughjs';
 import { parse, serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { EXPORT_MAX_SIDE, exportPart, exportScale, readExportOptions } from '../core/exportOptions.ts';
 import { withBlursOver } from '../core/blur.ts';
+import { createSvgContext } from '../core/svgContext.ts';
 import { labelBoxes } from '../core/labels.ts';
 import { sceneBounds } from '../core/navigation.ts';
 import { TAG_MARGIN, placeTags, tagSize, tagTexts, taggedElements } from '../core/idTags.ts';
@@ -158,6 +159,55 @@ export function installFiles(editor: Editor): void {
   }
 
   /**
+   * `elements` as an SVG: drawn as the PNG is, on a context that writes down what is drawn (core/svgContext.ts),
+   * at one unit a px with `pad` round `box`, on `paper`. Words stay words (in the fonts' names, their widths
+   * held), pictures go in whole. Null when there is nothing; never asked for a drawing with a blur in it (a blur
+   * reads the pixels under it: there are none).
+   */
+  async function renderSvg(elements: readonly DrawElement[], box: Box | null = exportBounds(elements), paper: string = state.background, pad: number = EXPORT_PADDING): Promise<{ svg: string; width: number; height: number } | null> {
+    if (!box || !elements.length) return null;
+    const width = Math.ceil(box.width + pad * 2), height = Math.ceil(box.height + pad * 2);
+    await editor.loadTextFonts(elements);
+    await images.whenLoaded(elements.filter((el) => el.type === 'image').map((el) => el.fileId));
+    // Words are measured on a real canvas: their width, and where their writing line lies for the baseline asked.
+    const ruler = context2d(document.createElement('canvas'));
+    const sctx = createSvgContext((text, font, baseline) => {
+      ruler.font = font;
+      ruler.textBaseline = 'alphabetic';
+      const plain = ruler.measureText(text);
+      ruler.textBaseline = baseline as CanvasTextBaseline;
+      return { width: plain.width, drop: plain.actualBoundingBoxAscent - ruler.measureText(text).actualBoundingBoxAscent };
+    });
+    // The drawing code is handed the recorder where it expects a canvas's context (it has what that code calls).
+    const octx = sctx as unknown as CanvasRenderingContext2D;
+    const orc = rough.canvas({ getContext: () => octx } as unknown as HTMLCanvasElement);
+    if (paper !== 'transparent') {
+      octx.fillStyle = paper;
+      octx.fillRect(0, 0, width, height);
+    }
+    octx.setTransform(1, 0, 0, 1, pad - box.x, pad - box.y);
+    for (const el of elements) drawElement(octx, orc, el, images, false, false, paper);
+    drawJoints(octx, elements);
+    return { svg: sctx.svg(width, height), width, height };
+  }
+  const NO_SVG_BLUR = 'ぼかしのある図は SVG にできません（PNG で書き出してください）';
+
+  async function exportSvg() {
+    if (!api) return;
+    if (editor.editing) editor.finishEditing();
+    if (state.elements.some((el) => el.type === 'blur')) {
+      editor.toast(NO_SVG_BLUR);
+      return;
+    }
+    const made = await renderSvg(state.elements);
+    if (!made) {
+      editor.toast('書き出す絵がありません');
+      return;
+    }
+    if (await api.exportSvg(made.svg)) editor.toast('SVG を書き出しました（文字は、開く側にあるフォントで出ます）');
+  }
+
+  /**
    * The text of a drawing for its picture to carry (so that konai-draw can open the picture and change it): what
    * is drawn, on the drawing's paper and in its theme, with its kinds when it is the whole drawing. Null for a
    * drawing with a blur in it: what the blur hides would go with the picture.
@@ -220,6 +270,7 @@ export function installFiles(editor: Editor): void {
   editor.openFile = openFile;
   editor.saveFile = saveFile;
   editor.exportPng = exportPng;
+  editor.exportSvg = exportSvg;
   editor.renderDrawing = async (text, region, maxSide, showIds = false) => {
     const r = parse(text);
     if (!r.ok) return null;
@@ -251,6 +302,12 @@ export function installFiles(editor: Editor): void {
     }
     const box = exportBounds(drawn);
     if (!box || !drawn.length) return { error: 'the drawing is empty: draw it first' };
+    if (opts.format === 'svg') {
+      // (The whole drawing's blurs: one outside the part hides nothing of it, and is not drawn.)
+      if (drawn.some((el) => el.type === 'blur')) return { error: 'a drawing with a blur cannot be an SVG (a blur is made of pixels): export a .png' };
+      const made = await renderSvg(drawn, box, opts.background ?? state.background, opts.padding);
+      return made ? { ...made, elements: drawn.length } : { error: 'the picture could not be drawn' };
+    }
     const scale = exportScale(box, opts.scale, opts.padding);
     const png = await renderPng(drawn, box, EXPORT_MAX_SIDE, null, opts.background ?? state.background, { padding: opts.padding, scale });
     if (!png) return { error: 'the picture could not be drawn' };

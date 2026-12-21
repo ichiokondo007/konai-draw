@@ -181,7 +181,7 @@ export function installLibrary(editor: Editor): void {
     add.setAttribute('aria-label', 'ライブラリを足す');
     add.addEventListener('click', addLibrary);
     switchEl.replaceChildren(
-      ...libs.map((l) => chip(l.name, l.id, `${l.name} — ${l.path}（右クリックで名前・フォルダ・一覧から外す）`)),
+      ...libs.map((l) => chip(l.name, l.id, l.folder ? `${l.name} — ${l.path}（この図のフォルダの設定にあるライブラリです。一覧はそのフォルダの konai-draw.settings.json で変えます）` : `${l.name} — ${l.path}（右クリックで名前・フォルダ・一覧から外す）`)),
       ...(libs.length > 1 ? [chip('すべて', ALL_LIBRARIES, 'すべてのライブラリから探す')] : []),
       add,
     );
@@ -584,7 +584,8 @@ export function installLibrary(editor: Editor): void {
     e.preventDefault();
     const b = e.target instanceof Element ? e.target.closest('button') : null;
     const lib = libs.find((l) => l.id === b?.dataset.library);
-    if (!lib || !api) return;
+    // (One of a folder's settings is that folder's to change.)
+    if (!lib || !api || lib.folder) return;
     menu.open([
       { id: 'renameLibrary', label: '名前を変える…', keys: '', enabled: true, run: () => openRename(lib) },
       { id: 'folderOfLibrary', label: 'フォルダを変更…', keys: '', enabled: true, run: () => chooseFolder(lib.id) },

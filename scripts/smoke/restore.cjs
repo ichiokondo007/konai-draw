@@ -3470,10 +3470,15 @@ module.exports = async (ctx) => {
     const scene = await js(`window.__konaiDebug.describeScene()`);
     check('ops: two shapes with texts and an elbow arrow between them in one call', r.ok && after.length === 3 && after[2].type === 'arrow' && after[2].startBinding?.elementId === r.refs.api && after[0].labels?.center === 'API Server' && scene.revision === rev0 + 1 && scene.elements[2].from === r.refs.api, JSON.stringify(r.ok ? r.refs : r));
     {
-      const img = await wc.capturePage(); await sleep(100);
-      const m = { w: img.getSize().width, b: img.toBitmap() };
-      const px = (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
-      const blue = px(520, 215);
+      // (Looked at again when the page had not drawn yet: a slow machine may take a moment.)
+      let blue = [255, 255, 255];
+      for (let i = 0; i < 5 && !(blue[2] > 220 && blue[0] < 200); i++) {
+        await sleep(i ? 300 : 100);
+        const img = await wc.capturePage();
+        const m = { w: img.getSize().width, b: img.toBitmap() };
+        const i4 = (215 * m.w + 520) * 4;
+        blue = [m.b[i4 + 2], m.b[i4 + 1], m.b[i4]];
+      }
       check('ops: they are drawn (the solid pale blue box)', blue[2] > 220 && blue[0] < 200, JSON.stringify(blue));
     }
     const bad = await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, width: 10, height: 10 } }, { op: 'move', ids: ['nobody'], dx: 1, dy: 1 }])`);
@@ -5243,7 +5248,12 @@ module.exports = async (ctx) => {
     await key('Escape'); await key('Escape'); await key('v');
     // A drawing in a folder with settings of its own: they go over the user's, and the window says so.
     const drawing = path.join(repo, 'in-repo.konai');
-    fs.writeFileSync(path.join(repo, 'konai-draw.settings.json'), JSON.stringify({ defaults: { direction: 'BT' }, themes: [{ id: 'repo-theme', name: 'リポジトリの色', roles: { box: { strokeColor: '#7c2d12', backgroundColor: '#ffedd5', fillStyle: 'solid' } } }] }));
+    // (With asset libraries of its own: a folder inside it, and one written outside it, which is passed over.)
+    fs.mkdirSync(path.join(repo, 'icons'), { recursive: true });
+    fs.writeFileSync(path.join(repo, 'icons', 'gateway.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==', 'base64'));
+    const libsBefore = (await libCall('k.libraryLibraries()')).map((l) => l.id).join();
+    fs.writeFileSync(path.join(repo, 'konai-draw.settings.json'), JSON.stringify({ defaults: { direction: 'BT' }, themes: [{ id: 'repo-theme', name: 'リポジトリの色', roles: { box: { strokeColor: '#7c2d12', backgroundColor: '#ffedd5', fillStyle: 'solid' } } }],
+      libraries: [{ id: 'repo', name: 'リポジトリの絵', path: 'icons' }, { id: 'away', name: 'よそ', path: path.dirname(repo) }, { id: 'up', name: '上', path: '..' }] }));
     fs.writeFileSync(drawing, JSON.stringify({ type: 'konai-draw', version: 1, elements: [], appState: {}, files: {} }));
     stub.nextOpen = { canceled: false, filePaths: [drawing] };
     wc.send('menu', 'open'); await sleep(900);
@@ -5255,8 +5265,21 @@ module.exports = async (ctx) => {
     check('設定 says that the folder\'s settings are in force, and shows its theme as the folder\'s', (await text('#settings-project')).includes(path.join(repo, 'konai-draw.settings.json')) && (await text('#settings-pane .st-theme[data-theme="repo-theme"] .st-badge')) === 'フォルダの設定'
       && (await themeIds()).find((t) => t.startsWith('repo-theme')) === 'repo-theme:use/apply/copy/default');
     await shot('5-settings-folder-settings.png');
+    // The folder's asset libraries are listed with the user's — first, marked, and not to be changed from here.
+    const libsIn = await libCall('k.libraryLibraries()');
+    const found = await libCall(`k.librarySearch('gateway', null, 'repo')`);
+    const renamed = await libCall(`k.libraryRename('repo', 'x')`), removed = await libCall(`k.libraryRemove('repo')`);
+    await tab('libraries');
+    const folderRow = await js(`(() => { const rows = [...document.querySelectorAll('#settings-pane [data-library]')]; const r = rows[0]; return r ? { id: r.dataset.library, folder: r.dataset.folder, badge: r.querySelector('.st-badge')?.textContent, buttons: r.querySelectorAll('button').length, rows: rows.length } : null; })()`);
+    check('leftovers: the asset libraries of the drawing\'s folder are listed first (those inside the folder only), found in, marked in 設定, and not renamed or taken off from the app',
+      libsIn[0]?.id === 'repo' && libsIn[0].folder === true && libsIn[0].name === 'リポジトリの絵' && !libsIn.some((l) => l.id === 'away' || l.id === 'up') && libsIn.slice(1).map((l) => l.id).join() === libsBefore
+      && found.images?.length === 1 && found.images[0].name === 'gateway.png' && renamed.ok === false && removed.ok === false && (await libCall('k.libraryLibraries()'))[0].name === 'リポジトリの絵'
+      && folderRow?.id === 'repo' && folderRow.folder === 'true' && folderRow.badge === 'フォルダの設定' && folderRow.buttons === 0, JSON.stringify([libsIn, found, renamed, folderRow]).slice(0, 600));
+    await shot('5-settings-folder-libraries.png');
     await key('Escape'); await sleep(300);
     check('Escape closes the window', await js(`document.getElementById('settings').hidden`));
+    wc.send('menu', 'new'); await sleep(600);
+    check('leftovers: with another drawing (none of that folder) its libraries are no longer listed', !(await libCall('k.libraryLibraries()')).some((l) => l.id === 'repo'));
     // Left as it was found: no themes, no defaults, no libraries of these steps.
     for (const l of await libCall('k.libraryLibraries()')) await libCall(`k.libraryRemove(${JSON.stringify(l.id)})`);
     fs.writeFileSync(settingsFile, JSON.stringify({}));
@@ -5834,17 +5857,17 @@ module.exports = async (ctx) => {
     }
 
     // Mermaid texts of the kinds, through the Mermaid を取り込む window: drawn by the kind, what is left out said.
-    const paste = async (text) => { await more('mermaid'); await js(`(() => { const e = document.getElementById('mermaid-import-text'); e.value = ${JSON.stringify(text)}; e.dispatchEvent(new Event('input', { bubbles: true })); })()`); await click('#mermaid-import-run'); await sleep(700); };
-    await paste('sequenceDiagram\n  actor U as 利用者\n  participant W as Web\n  U->>W: 開く\n  Note right of W: メモ\n  W-->>U: 画面');
+    const pasteText = async (text) => { await more('mermaid'); await js(`(() => { const e = document.getElementById('mermaid-import-text'); e.value = ${JSON.stringify(text)}; e.dispatchEvent(new Event('input', { bubbles: true })); })()`); await click('#mermaid-import-run'); await sleep(700); };
+    await pasteText('sequenceDiagram\n  actor U as 利用者\n  participant W as Web\n  U->>W: 開く\n  Note right of W: メモ\n  W-->>U: 画面');
     check('a Mermaid sequenceDiagram pasted into the window is drawn as a sequence diagram (the kind kept with the drawing)', await js(`document.getElementById('mermaid-import').hidden`) && (await S('s.kinds'))[0].kind === 'sequence'
       && (await by('U')).labels.center === '利用者' && (await els()).filter((e) => e.type === 'arrow').length === 2 && (await by('m2')).strokeStyle === 'dashed');
     await shot('4-mermaid-sequence.png');
     wc.send('menu', 'new'); await sleep(500);
-    await paste('erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  CUSTOMER {\n    int id PK\n    string name\n  }\n  ORDER {\n    int id PK\n    int customer_id FK\n  }');
+    await pasteText('erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  CUSTOMER {\n    int id PK\n    string name\n  }\n  ORDER {\n    int id PK\n    int customer_id FK\n  }');
     check('a Mermaid erDiagram is drawn as tables and a relation', (await S('s.kinds'))[0].kind === 'er' && (await els()).filter((e) => e.type === 'table').length === 2 && (await els()).filter((e) => e.type === 'line' || e.type === 'arrow').length === 1);
     await shot('4-mermaid-er.png');
     wc.send('menu', 'new'); await sleep(500);
-    await paste('mindmap\n  root((新サービス))\n    市場\n      競合\n    機能\n      検索\n      通知\n    費用');
+    await pasteText('mindmap\n  root((新サービス))\n    市場\n      競合\n    機能\n      検索\n      通知\n    費用');
     check('a Mermaid mindmap is drawn as a mind map', (await S('s.kinds'))[0].kind === 'mindmap' && (await by('mindmap')).labels.center === '新サービス' && (await els()).filter((e) => e.type !== 'line' && e.type !== 'arrow').length === 7);
     await shot('4-mermaid-mindmap.png');
     wc.send('menu', 'new'); await sleep(500);
@@ -5907,6 +5930,60 @@ module.exports = async (ctx) => {
     withBlur.elements.push({ ...withBlur.elements[0], id: 'blurblurblurblur', key: undefined, type: 'blur', x: 0, y: 0, width: 60, height: 40, labels: undefined });
     const hidden = await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(JSON.stringify(withBlur))}, {})`);
     check('export: a drawing with a blur is not carried in its picture', hidden.drawing === null && hidden.notCarried === 'blur' && (await exp({ embed: false })).drawing === null);
+
+    // ---- leftovers: the same drawing as an SVG (drawn by the same code, on a context that writes it down) ----
+    {
+      const svgOf = (t, options) => js(`window.__konaiDebug.exportDrawing(${JSON.stringify(t)}, ${JSON.stringify({ ...options, format: 'svg' })})`);
+      // An SVG read back in the page: whether it parses, what it holds, and its dark pixels when shown as a picture.
+      const readSvg = (svg) => js(`(async () => { const doc = new DOMParser().parseFromString(${JSON.stringify(svg)}, 'image/svg+xml'); const count = (q) => doc.querySelectorAll(q).length;
+        const img = new Image(); const shown = await new Promise((ok) => { img.onload = () => ok(true); img.onerror = () => ok(false); img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(${JSON.stringify(svg)}); });
+        let dark = 0, blue = 0; if (shown) { const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data; for (let i = 0; i < d.length; i += 4) { if (d[i + 3] > 128 && d[i] + d[i + 1] + d[i + 2] < 300) dark++; if (d[i + 3] > 128 && d[i + 2] > 200 && d[i] < 215 && d[i + 2] - d[i] > 40) blue++; } }
+        return { bad: count('parsererror'), paths: count('path'), texts: [...doc.querySelectorAll('text')].map((t) => t.textContent), held: count('text[textLength]'), images: count('image'), clips: count('clipPath'), filters: count('filter'), masks: count('mask'), blends: [...doc.querySelectorAll('[style]')].filter((e) => /multiply/.test(e.getAttribute('style'))).length, shown, dark, blue, width: img.naturalWidth, height: img.naturalHeight }; })()`);
+      const made = await svgOf(text, {});
+      const got = await readSvg(made.svg);
+      const flat = await exp({ scale: 1 });
+      const darkPng = await pixels(flat, `(() => { const d = x.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 300) n++; return n; })()`);
+      check('leftovers: export as SVG — the drawing\'s own size with its room, paths for the lines, the words as texts held to their widths, konai-draw\'s mark; shown, it is the picture the PNG is',
+        typeof made.svg === 'string' && made.svg.includes('<!-- konai-draw export -->') && got.bad === 0 && got.shown && Math.abs(made.width - (bounds.width + 32)) < 30 && got.width === made.width && got.height === made.height
+        && got.paths > 10 && ['Web', 'API', 'DB', 'Cache', 'データ層', 'https'].every((w) => got.texts.includes(w)) && got.held >= 5 && got.dark > darkPng * 0.6 && got.dark < darkPng * 1.6 && made.elements === usual.elements,
+        JSON.stringify([{ ...got }, darkPng, made.width, bounds]));
+      if (shotDir) fs.writeFileSync(path.join(shotDir, '3-export.svg'), made.svg);
+      // More kinds of things: a note (its shadow), a hatched shape drawn by hand (cut to its outline), a highlighter
+      // (multiplied), a picture (inside the file), and with no ground a label on its line (the line cut behind it).
+      const rich = JSON.parse(text);
+      const like = rich.elements.find((e) => e.key === 'web');
+      const plainEl = { ...like, key: undefined, labels: undefined, shape: undefined, ports: undefined, boundElements: undefined };
+      rich.files = { pic: { mimeType: 'image/png', dataURL: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==' } };
+      rich.elements.push(
+        { ...plainEl, id: 'svgnote000000001', type: 'note', x: like.x, y: like.y + 300, width: 180, height: 120, text: '付箋のことば', fontSize: 18, fontFamily: 'hand', backgroundColor: '#fff3bf', createdAt: 0 },
+        { ...plainEl, id: 'svghand000000001', type: 'freeshape', form: 'hand', roundCorners: false, x: like.x + 240, y: like.y + 300, width: 120, height: 90, points: [[0, 0], [120, 10], [100, 90], [10, 80]], backgroundColor: '#a5d8ff', fillStyle: 'hachure' },
+        { ...plainEl, id: 'svgmark000000001', type: 'highlight', x: like.x, y: like.y + 20, width: 120, height: 10, points: [[0, 0], [60, 4], [120, 0]], strokeColor: '#ffe066', strokeWidth: 16, opacity: 60 },
+        { ...plainEl, id: 'svgpic0000000001', type: 'image', fileId: 'pic', x: like.x + 420, y: like.y + 300, width: 64, height: 64 },
+      );
+      const richMade = await svgOf(JSON.stringify(rich), { background: 'transparent', padding: 0 });
+      const richGot = richMade.svg ? await readSvg(richMade.svg) : null;
+      // (The hatching's pale blue is as much as in the PNG: it is cut to the outline where the outline is, not elsewhere.)
+      const richPng = await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(JSON.stringify(rich))}, { scale: 1, background: 'transparent', padding: 0 })`);
+      const bluePng = await pixels(richPng, `(() => { const d = x.getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 128 && d[i + 2] > 200 && d[i] < 215 && d[i + 2] - d[i] > 40) n++; return n; })()`);
+      check('leftovers: an SVG holds a note with its shadow, a hand-drawn shape\'s hatching cut to its outline, a highlighter multiplied, a picture inside it, and — with no ground — a line cut behind its label',
+        !!richGot && richGot.bad === 0 && richGot.shown && richGot.filters === 1 && richGot.clips >= 1 && richGot.blends >= 1 && richGot.images === 1 && richGot.masks === 1 && richGot.texts.includes('付箋のことば') && bluePng > 200 && richGot.blue > bluePng * 0.7 && richGot.blue < bluePng * 1.4
+        && !/<path d="M0 0H[\d.]+V[\d.]+H0Z" fill="#ffffff"\/>/.test(richMade.svg.slice(0, 300)), JSON.stringify([richGot, bluePng, richMade.error]).slice(0, 600));
+      if (shotDir && richMade.svg) fs.writeFileSync(path.join(shotDir, '3-export-rich.svg'), richMade.svg);
+      const part2 = await svgOf(text, { only: ['data'] });
+      const blurred = await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(JSON.stringify(withBlur))}, { format: 'svg' })`);
+      check('leftovers: an SVG of a part is that part; a drawing with a blur is refused in words (a blur is pixels), and so is a format there is not',
+        part2.elements === 3 && part2.width < made.width * 0.7 && /blur.*\.png/.test(blurred.error ?? '') && /format must be png or svg/.test((await exp({ format: 'pdf' })).error ?? ''), JSON.stringify([part2.width, made.width, blurred.error]));
+      // The app's own menu: a file with the mark is written where the user says.
+      const svgOut = path.join(profile, 'menu-export.svg');
+      const savedBefore = stub.nextSave;
+      stub.nextSave = { canceled: false, filePath: svgOut };
+      await exp({});
+      wc.send('menu', 'exportSvg');
+      for (let i = 0; i < 40 && !fs.existsSync(svgOut); i++) await sleep(100);
+      const menuSvg = fs.existsSync(svgOut) ? fs.readFileSync(svgOut, 'utf8') : '';
+      stub.nextSave = savedBefore;
+      check('leftovers: ファイル › SVG で書き出し writes the drawing on screen as an SVG where the user says', menuSvg.startsWith('<svg ') && menuSvg.includes('<!-- konai-draw export -->') && menuSvg.includes('>Web</text>'), menuSvg.slice(0, 200));
+    }
 
     // The app opens a picture that carries its drawing — as a new drawing with no file — and says what it did.
     const carrying = path.join(profile, 'carrying.png'), plainPng = path.join(profile, 'plain-export.png');
@@ -6091,6 +6168,8 @@ module.exports = async (ctx) => {
     if (shotDir) { await sleep(120); fs.writeFileSync(path.join(shotDir, '1-out-of-sight-pointer.png'), (await wc.capturePage()).toPNG()); }
     // (The view slides there: by the tests' clock, a third of the way through it is between the two views.)
     const liveClock = (ms) => js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`);
+    // (A machine that asks for less motion — a Windows server does — would jump: the wish is set aside here.)
+    await js(`window.__konaiDebug.state.live.osReduced = false`);
     await liveClock(1000);
     await click('#live-pointer'); await sleep(60);
     await liveClock(1100); await sleep(60);
@@ -6098,6 +6177,7 @@ module.exports = async (ctx) => {
     await liveClock(1400); await sleep(80);
     const farEl = await by('far'), v2 = await view();
     await liveClock(null); await sleep(60);
+    await js(`window.__konaiDebug.state.live.osReduced = null`);
     check('leftovers: the pointer (and 見る) slides the view there rather than jumping', vMid.scrollX < viewStill.scrollX - 100 && vMid.scrollX > v2.scrollX + 1 && await js(`window.__konaiDebug.state.live.viewTo`) === null, JSON.stringify([viewStill, vMid, v2]));
     check('live: the pointer brings it into view', (farEl.x + v2.scrollX) * v2.zoom > 0 && (farEl.x + v2.scrollX) * v2.zoom < 1280 && await js(`document.getElementById('live-pointer').hidden`));
 
@@ -6236,6 +6316,8 @@ module.exports = async (ctx) => {
     const stateFile = path.join(profile, 'live.json'), agentFile = path.join(profile, 'live-agent.json');
     const onDisk = () => JSON.parse(fs.readFileSync(file, 'utf8'));
     const lineOf = () => { try { return JSON.parse(fs.readFileSync(stateFile, 'utf8')).drawings[0] ?? null; } catch { return null; } };
+    // The same file, whichever way each names it (on Windows the temporary folder may be named by its short name).
+    const sameFile = (a, b) => { if (a === b) return true; try { return !!a && !!b && fs.realpathSync.native(a) === fs.realpathSync.native(b); } catch { return false; } };
     /** The file changed as an agent's server changes it: written by a rename, its revision noted for the app. */
     const agent = async (change, wait = 3000) => {
       const doc = onDisk();
@@ -6258,7 +6340,7 @@ module.exports = async (ctx) => {
     for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(50);
     await sleep(700);
     stub.nextSave = null;
-    check('live: the app tells which drawing it has open; it is not linked until the file changes outside', lineOf()?.file === file && lineOf().selected.length === 0 && await D('live.linked') === false && await js(`document.getElementById('live-indicator').hidden`), JSON.stringify(lineOf()));
+    check('live: the app tells which drawing it has open; it is not linked until the file changes outside', sameFile(lineOf()?.file, file) && lineOf().selected.length === 0 && await D('live.linked') === false && await js(`document.getElementById('live-indicator').hidden`), JSON.stringify(lineOf()));
 
     // An agent's change: named as the AI's, and from then on the drawing is linked.
     const first = await agent((doc) => { boxLike(doc, 'db', 'cache', 0, 160, 'Cache'); });
@@ -6280,7 +6362,7 @@ module.exports = async (ctx) => {
     // What is selected is told through the state file.
     await js(`(() => { const d = window.__konaiDebug; d.select(d.state.elements.filter((e) => e.key === 'api' || e.key === 'api>db').map((e) => e.id)); })()`);
     for (let i = 0; i < 60 && (lineOf()?.selected ?? []).length !== 2; i++) await sleep(50);
-    check('live: what the person has selected is told to an agent\'s server, by key', JSON.stringify(lineOf()?.selected) === '["api","api>db"]' && lineOf().file === file && Date.now() - lineOf().at < 5000, JSON.stringify(lineOf()));
+    check('live: what the person has selected is told to an agent\'s server, by key', JSON.stringify(lineOf()?.selected) === '["api","api>db"]' && sameFile(lineOf().file, file) && Date.now() - lineOf().at < 5000, JSON.stringify(lineOf()));
 
     // 右クリック → AI に渡す名前をコピー.
     clipboard.writeText('');

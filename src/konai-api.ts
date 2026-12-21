@@ -129,6 +129,8 @@ export interface LibraryInfo {
   id: string;
   name: string;
   path: string;
+  /** One the settings of the open drawing's folder name: looked in like the others, never changed from the app. */
+  folder?: true;
 }
 
 /** A subfolder of the library. `path` is relative to the root, with '/'. */
@@ -194,6 +196,8 @@ export interface KonaiApi {
   /** Ask where to save the PNG, offering `name` (else 無題.png). Resolves to the path written, or null. */
   /** `drawing`: the text of what the picture shows, to go into the file with it (see main/pngExport.ts); null: none. */
   exportPng(dataUrl: string, name?: string, drawing?: string | null): Promise<string | null>;
+  /** An SVG konai-draw made, written where the user says: the path, or null. */
+  exportSvg(svg: string): Promise<string | null>;
   /** Put the PNG on the system clipboard. Resolves to false when it could not. */
   copyPng(dataUrl: string): Promise<boolean>;
   autosave(text: string): Promise<void>;

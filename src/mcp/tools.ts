@@ -29,6 +29,7 @@ import { exportFile } from './render.ts';
 import type { ExportInfo } from './render.ts';
 import { readExportOptions } from '../core/exportOptions.ts';
 import { isExportOfOurs } from '../core/pngMeta.ts';
+import { isSvgOfOurs } from '../core/svgContext.ts';
 import { changesBetween } from '../core/liveSync.ts';
 import { noteAgentWrite, readLiveState } from '../main/liveState.ts';
 import { unusableName } from './workDir.ts';
@@ -147,9 +148,9 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
    * whether a file is replaced, or why not.
    */
   async function exportPath(to: unknown): Promise<{ full: string; replaced: boolean } | { error: string }> {
-    if (typeof to !== 'string' || !to.trim()) return { error: 'path must be where to write the picture: a .png inside the working folder, e.g. "docs/images/architecture.png"' };
+    if (typeof to !== 'string' || !to.trim()) return { error: 'path must be where to write the picture: a .png or .svg inside the working folder, e.g. "docs/images/architecture.png"' };
     const ext = path.extname(to).toLowerCase();
-    if (ext !== '.png') return { error: `path must end in .png (PNG is the format there is)${ext === '.konai' ? ': the drawing itself is the .konai file' : ''}` };
+    if (ext !== '.png' && ext !== '.svg') return { error: `path must end in .png or .svg (the formats there are)${ext === '.konai' ? ': the drawing itself is the .konai file' : ''}` };
     if (opts.noFolder) return { error: opts.noFolder };
     const unusable = unusableName(path.basename(to), platform);
     if (unusable) return { error: `${path.basename(to)}: ${unusable}` };
@@ -179,13 +180,14 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
     try {
       const st = await fs.lstat(full);
       if (!st.isFile()) return { error: `${to} is not a regular file` };
-      const ours = isExportOfOurs(new Uint8Array(await fs.readFile(full)));
+      const there = await fs.readFile(full);
+      const ours = ext === '.svg' ? isSvgOfOurs(there.subarray(0, 2000).toString('utf8')) : isExportOfOurs(new Uint8Array(there));
       if (!ours) {
         // Another name beside it that is free.
         const stem = path.join(path.dirname(to), path.basename(to, path.extname(to)));
-        let other = `${stem}-diagram.png`;
+        let other = `${stem}-diagram${ext}`;
         for (let n = 2; n < 100; n++) {
-          try { await fs.lstat(path.resolve(cwd, other)); other = `${stem}-diagram-${n}.png`; } catch { break; }
+          try { await fs.lstat(path.resolve(cwd, other)); other = `${stem}-diagram-${n}${ext}`; } catch { break; }
         }
         return { error: `${to} is there already and konai-draw did not export it (only its own exports are written over): choose another name, e.g. "${other.split(path.sep).join('/')}"` };
       }
@@ -521,10 +523,12 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const d = await read(full);
       if ('error' in d) return fail(d.error);
       if (!d.elements.length) return fail(`${String(file)} has nothing in it yet: draw it first (apply_ops), then export`);
-      const checked = readExportOptions(options);
-      if (typeof checked === 'string') return fail(checked);
       const target = await exportPath(to);
       if ('error' in target) return fail(target.error);
+      // The path's ending says what is written.
+      const svg = target.full.toLowerCase().endsWith('.svg');
+      const checked = readExportOptions({ ...(options && typeof options === 'object' ? options : {}), format: svg ? 'svg' : 'png' });
+      if (typeof checked === 'string') return fail(checked);
       const made = await (opts.exportDrawer ?? exportFile)(full, checked);
       if (typeof made === 'string') return fail(made);
       try {
@@ -536,12 +540,13 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const i = made.info;
       const left = sceneNotes(d.elements, tableMeasure, d.appState.viewBackgroundColor).warnings.length;
       const notes = [
+        ...(svg ? ['an SVG has no scale (it is sharp at any size); its words are drawn in the fonts of where it is shown, held to their widths'] : []),
         ...(i.lowered ? [`drawn at scale ${i.scale}, not ${checked.scale}: a picture's long side is at most 8000 px`] : []),
         ...(i.notCarried === 'blur' ? ['the picture does not carry its drawing: the drawing has a blur, and what it hides would go with it'] : []),
         ...(left ? [`the drawing still has ${left} warning${left === 1 ? '' : 's'} (describe lists them)`] : []),
       ];
       return { ok: true, data: {
-        path: path.relative(await fs.realpath(opts.cwd), target.full).split(path.sep).join('/'), format: 'png', width: i.width, height: i.height, bytes: i.bytes, scale: i.scale,
+        path: path.relative(await fs.realpath(opts.cwd), target.full).split(path.sep).join('/'), format: svg ? 'svg' : 'png', width: i.width, height: i.height, bytes: i.bytes, ...(svg ? {} : { scale: i.scale }),
         ...(target.replaced ? { replaced: true } : {}), ...(i.carried ? { carriesDrawing: true } : {}), ...(notes.length ? { notes } : {}),
       } };
     },

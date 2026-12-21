@@ -114,7 +114,7 @@ installLiveSync(editor);
 
 const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
   new: editor.newFile, open: editor.openFile, save: () => editor.saveFile(false), saveAs: () => editor.saveFile(true),
-  exportPng: editor.exportPng, undo: editor.undo, redo: editor.redo, insertImage: editor.insertImage,
+  exportPng: editor.exportPng, exportSvg: editor.exportSvg, undo: editor.undo, redo: editor.redo, insertImage: editor.insertImage,
 };
 
 async function start() {

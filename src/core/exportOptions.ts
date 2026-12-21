@@ -24,6 +24,8 @@ export interface ExportOptions {
   only: string[] | null;
   /** Whether the picture carries its drawing (so that konai-draw can open the picture and change it). */
   embed: boolean;
+  /** What is written: a PNG, or an SVG (lines and words as they are, sharp at any size; no scale, carries no drawing). */
+  format: 'png' | 'svg';
 }
 
 const isFields = (v: unknown): v is Readonly<Record<string, unknown>> => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -50,7 +52,8 @@ export function readExportOptions(raw: unknown): ExportOptions | string {
     only = o.only.map(String);
   }
   if (o.embed !== undefined && typeof o.embed !== 'boolean') return 'embed must be true or false';
-  return { scale, padding, background, only, embed: o.embed !== false };
+  if (o.format !== undefined && o.format !== 'png' && o.format !== 'svg') return 'format must be png or svg';
+  return { scale, padding, background, only, embed: o.embed !== false, format: o.format === 'svg' ? 'svg' : 'png' };
 }
 
 /** The scale a picture of `box` with `padding` round it is drawn at: the one asked for, lowered when its long side would pass EXPORT_MAX_SIDE. */

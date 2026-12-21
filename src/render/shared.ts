@@ -37,3 +37,22 @@ export function roundedRectPath(x: number, y: number, w: number, h: number, r: n
     + `Q ${x + w} ${y + h} ${x + w - r} ${y + h} L ${x + r} ${y + h} Q ${x} ${y + h} ${x} ${y + h - r} `
     + `L ${x} ${y + r} Q ${x} ${y} ${x + r} ${y} Z`;
 }
+
+/**
+ * A path made apart from a context that also keeps what it is as SVG path text (`svgPath`), so the export to
+ * SVG can write it down (a Path2D does not say what is in it; see core/svgContext.ts). Only what the drawing
+ * code calls is recorded: a path text given at the start, moveTo, lineTo, quadraticCurveTo, closePath.
+ */
+export class TracedPath extends Path2D {
+  private readonly parts: string[] = [];
+  constructor(d?: string) {
+    super(d);
+    if (d) this.parts.push(d);
+  }
+  get svgPath(): string { return this.parts.join(' '); }
+  override moveTo(x: number, y: number): void { super.moveTo(x, y); this.parts.push(`M${r2(x)} ${r2(y)}`); }
+  override lineTo(x: number, y: number): void { super.lineTo(x, y); this.parts.push(`L${r2(x)} ${r2(y)}`); }
+  override quadraticCurveTo(cx: number, cy: number, x: number, y: number): void { super.quadraticCurveTo(cx, cy, x, y); this.parts.push(`Q${r2(cx)} ${r2(cy)} ${r2(x)} ${r2(y)}`); }
+  override closePath(): void { super.closePath(); this.parts.push('Z'); }
+}
+const r2 = (v: number): number => Math.round(v * 100) / 100;

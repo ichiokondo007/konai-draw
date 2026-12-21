@@ -112,7 +112,7 @@ flowchart LR
 | UI | `src/editor/text.ts` | `out/app.js` に含む | 文字と付箋の入力欄、フォントの読み込みと文字枠・付箋の高さの測り直し |
 | UI | `src/editor/pointer.ts` | `out/app.js` に含む | ポインタ操作（描く（自由図形を閉じる判定とトーストも）・選ぶ・動かす・大きさ・回転・矢印の端の丸・ブロック矢印の黄色い操作点・消しゴム・パン・ホイール・ダブルクリック） |
 | UI | `src/editor/commands.ts` | `out/app.js` に含む | 元に戻す・やり直し、削除、複製、全選択、重なり順、スタイルのコピー・貼り付け、矢印キー、ズーム。ツールバー・ズーム・元に戻すのボタン |
-| UI | `src/editor/files.ts` | `out/app.js` に含む | 新規・開く・保存・PNG 書き出し・シーンの読み込み |
+| UI | `src/editor/files.ts` | `out/app.js` に含む | 新規・開く・保存・PNG／SVG 書き出し・シーンの読み込み。SVG は、描画の手順（`render.ts`）に canvas の代わりに `core/svgContext.ts` の「書き取る ctx」を渡して作る（描き方は 1 つ） |
 | UI | `src/editor/images.ts` | `out/app.js` に含む | 画像の取り込み（貼り付け・ドロップ・メニュー）と、図形のコピー・切り取り・貼り付け |
 | UI | `src/editor/contextMenu.ts` | `out/app.js` に含む | 右クリックメニューの項目と配線（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/editor/keyboard.ts` | `out/app.js` に含む | キー操作（ショートカット、ツールのキー、スペースでのパン、矢印キー） |
@@ -798,6 +798,12 @@ sequenceDiagram
 - **アプリで開く**：「開く」で `.png` を選ぶと、メインプロセスが `iTXt` の図を取り出して返す（`path: null`。新しい図として開く）。図が入っていなければ断る。ドロップ・貼り付けした PNG は、今までどおり画像として入る。
 - **返事**：`{path, format, width, height, bytes, scale, replaced?, carriesDrawing?, notes?}`。`notes` は、倍率を下げた・図を入れなかった（ぼかし）・図に注意が残っている、のとき。
 - **説明文**：ツールの説明 254 文字、固定の説明文に 1 句（+50 文字）。手がかりは足していない。
+- **SVG**（設計：`docs/superpowers/specs/2026-12-22-leftovers-design.md` §9）：パスが `.svg` で終わると SVG を書く（`format: 'svg'` は `exportTo` がパスから決めてオプションに入れる）。
+  - 作り方：描き方は 1 つのまま。`editor/files.ts` の `renderSvg` が、`drawElement`・`drawJoints`（`render.ts`）と rough.js に、canvas の ctx の代わりに `core/svgContext.ts` の `createSvgContext`（描かれたものを SVG の要素として書き取る ctx。DOM なし）を渡す。rough.js には `{ getContext: () => ctx }` を canvas として渡す。
+  - 書き取るもの：パス（`<path>`。変形は `transform="matrix(…)"`）、文字（`<text>`。フォント名はそのまま、幅は `textLength` で実測に合わせる。書く線の高さは実 canvas で測って決める：ベースラインの指定は読む側で差があるので使わない）、画像（`<image href="data:…">`）、切り抜き（`<clipPath>`）、乗算（`mix-blend-mode`）、付箋の影（`<filter>` のぼかし）、`destination-out`（それまでに描いたもの全体に `<mask>`）。
+  - `Path2D` は中身を読めないので、描画側は `render/shared.ts` の `TracedPath`（`Path2D` を継いで、SVG のパス文字列も覚える）を使う。
+  - ぼかしのある図は断る（ぼかしは下の画素を読む）。倍率は無い。図は持ち運ばない。印は先頭のコメント `<!-- konai-draw export -->`（`isSvgOfOurs`）で、上書きの決まりは PNG と同じ。
+  - アプリ：「ファイル」→「SVG で書き出し…」（`export-svg`。印のある SVG だけ書く）。
 
 ### 5.29 開いているアプリへの即時反映（live sync）
 

@@ -202,6 +202,8 @@ export interface LiveState {
 
 /** A picture made for handing on: its PNG (a data URL), the scale it was drawn at (lowered when it would be too long), how many elements it shows, and the drawing for it to carry (null: not carried). */
 export interface ExportedDrawing { png: string; scale: number; lowered: boolean; elements: number; drawing: string | null; notCarried?: 'blur' }
+/** A drawing as an SVG (see core/svgContext.ts), its size in px. */
+export interface ExportedSvg { svg: string; width: number; height: number; elements: number }
 
 export interface EditorState {
   elements: DrawElement[];
@@ -403,6 +405,8 @@ export interface Editor {
   openFile(): Promise<void>;
   saveFile(saveAs: boolean): Promise<void>;
   exportPng(): Promise<void>;
+  /** The drawing as an SVG file, where the user says. */
+  exportSvg(): Promise<void>;
   /**
    * A drawing given as file text, opened and drawn to a PNG data URL as the PNG export does (its texts measured in
    * their fonts first): all of it, or `region`; the long side at most `maxSide`. Null when it cannot be read or is
@@ -410,7 +414,7 @@ export interface Editor {
    */
   renderDrawing(text: string, region: Box | null, maxSide: number, showIds?: boolean): Promise<string | null>;
   /** files.ts: a drawing's text as a picture to hand on (see core/exportOptions.ts for `options`), with the text of what was drawn; or why not. */
-  exportDrawing(text: string, options: unknown): Promise<ExportedDrawing | { error: string }>;
+  exportDrawing(text: string, options: unknown): Promise<ExportedDrawing | ExportedSvg | { error: string }>;
   /** The id tags the last renderDrawing with showIds drew (none otherwise). */
   idTags(): readonly IdTag[];
   /** Put the selected elements on the clipboard as a PNG and say so. */
@@ -954,6 +958,7 @@ export function createEditor(): Editor {
     openFile: notInstalled('openFile'),
     saveFile: notInstalled('saveFile'),
     exportPng: notInstalled('exportPng'),
+    exportSvg: notInstalled('exportSvg'),
     renderDrawing: notInstalled('renderDrawing'),
     exportDrawing: notInstalled('exportDrawing'),
     pictureOf: notInstalled('pictureOf'),

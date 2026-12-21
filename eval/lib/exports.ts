@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, posix } from 'node:path';
 import { crc32, deflateSync, inflateSync } from 'node:zlib';
 import { isExportOfOurs, pngSize, readCarried, withMark } from '../../src/core/pngMeta.ts';
+import { isSvgOfOurs } from '../../src/core/svgContext.ts';
 import { parse } from '../../src/core/scene.ts';
 import { exportBytes } from '../../src/main/pngExport.ts';
 import { PROJECT_TEMPLATES_DIR } from '../../src/core/templates.ts';
@@ -118,6 +119,17 @@ export function checkExports(kase: Case, dir: string): ExportCheck | null {
     const size = pngSize(bytes);
     return isExportOfOurs(bytes) && size && size.width > 40 && size.height > 40 ? bytes : null;
   };
+  // An SVG asked for by its path: konai-draw's own (its mark), of a size, with the words of what it is to show.
+  if (want.path && /\.svg$/i.test(want.path)) {
+    if (!files.includes(want.path)) return { ok: false, path: null, why: [`no picture at ${want.path}${files.length ? ` (there: ${files.join(', ')})` : ''}`] };
+    const text = readFileSync(join(root, ...want.path.split('/')), 'utf8');
+    const size = /^<svg [^>]*width="([\d.]+)" height="([\d.]+)"/.exec(text);
+    if (!isSvgOfOurs(text) || !size || Number(size[1]) <= 40 || Number(size[2]) <= 40) return { ok: false, path: want.path, why: [`${want.path} is not an SVG konai-draw exported`] };
+    const words = [...text.matchAll(/<text [^>]*>([^<]*)<\/text>/g)].map((m) => m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+    const shown = (name: string): boolean => (kase.expect.boxes ?? []).find((b) => b.name === name)?.text.some((t) => words.some((w) => w.includes(t))) ?? false;
+    const whySvg = [...(want.holds ?? []).filter((n) => !shown(n)).map((n) => `the picture does not show ${n}`), ...(want.lacks ?? []).filter((n) => shown(n)).map((n) => `the picture shows ${n}, which it should not`)];
+    return { ok: whySvg.length === 0, path: want.path, why: whySvg, width: Number(size[1]), height: Number(size[2]) };
+  }
   const why: string[] = [];
   const path = want.path ? (pngs.includes(want.path) ? want.path : null) : pngs.find((p) => real(p)) ?? null;
   if (!path) return { ok: false, path: null, why: [want.path ? `no picture at ${want.path}${pngs.length ? ` (there: ${pngs.join(', ')})` : ''}` : 'no exported picture'] };
