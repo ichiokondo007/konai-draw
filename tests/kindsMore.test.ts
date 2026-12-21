@@ -180,7 +180,9 @@ test('wireframe given again: the same elements, a part changed in place, a part 
   const submit = key(second.elements, 'login.submit');
   assert.equal(submit.type === 'rectangle' ? submit.labels?.center : '', 'サインイン');
   assert.ok(!second.elements.some((e) => e.key === 'login.p4' || e.key === 'login.p4.label' || e.key === 'login.p5'), 'the checkbox and the link are gone');
-  assert.ok(key(second.elements, 'login').height < key(first.elements, 'login').height, 'the frame fits what is left');
+  // Screens of one device are as tall as the tallest of them.
+  assert.deepEqual([key(second.elements, 'login').height, key(first.elements, 'login').height], [key(second.elements, 'home').height, key(first.elements, 'home').height]);
+  assert.notEqual(key(second.elements, 'detail').height, key(second.elements, 'home').height);
   // An arrow is drawn anew, in the look it was given.
   const red = run(second.elements, [{ op: 'update', id: 'login>home', set: { strokeColor: '#e03131', strokeStyle: 'dashed' } }], ctx({ kinds: second.kinds }));
   const third = run(red.elements, [SHOP], ctx({ kinds: red.kinds ?? second.kinds }));

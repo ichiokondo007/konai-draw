@@ -320,6 +320,13 @@ export function applyWireframe(given: Fields, host: KindHost, before: KindRecord
     x += s.width + apart;
     return got;
   });
+  // Screens of one width (one device) are as tall as the tallest of them: they stand as the same thing side by side.
+  drawn.forEach((d, i) => {
+    const tall = Math.max(...drawn.filter((_, j) => screens[j].width === screens[i].width).map((o) => o.box.height));
+    if (d.box.height >= tall) return;
+    host.run({ op: 'update', id: screens[i].key, set: { height: tall } }, `screens[${i}]`);
+    d.box = { ...d.box, height: tall };
+  });
   // The arrows from screen to screen: to the next one straight across the room between; to any other over the
   // top (back: under the bottom).
   const screenOf = (said: string): number => screens.findIndex((s) => s.key === said || s.title === said);
