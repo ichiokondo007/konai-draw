@@ -104,6 +104,11 @@ flowchart LR
 | Main | `src/main/main.ts` | `out/main.cjs`（CommonJS） | ウィンドウ生成、メニュー、ファイル・画像のダイアログ、ファイルの読み書き、自動保存、閉じる前の保存 |
 | Main | `src/main/library.ts` | `out/main.cjs` に含む | 素材ライブラリの IPC（`library-*`）。ルートの選択と保存、フォルダの一覧、ルート全体の検索、サムネイルとそのキャッシュ、画像の読み込み、`konai-library.json` の保存。パスはどれも `normalizeRelPath` と `fs.realpath` でルートの中か確かめる |
 | Main | `src/main/templates.ts` | `out/main.cjs` に含む | テンプレートの IPC（`templates-*`）。自分のフォルダの読み書き、開いている図のフォルダの `konai-draw.templates/` を読む、読み込み、フォルダへの書き出し。id はファイル名として確かめる |
+| Main | `src/main/chat.ts` | `out/main.cjs` に含む | AI チャットの IPC（`chat-*`）。利用者の Claude Code を探す、図の作業フォルダを決める、`userData/chat/` に MCP の設定と追加の指示を書く、会話を 1 つ持つ（フォルダが変われば始め直す）。話せるのは、ダイアログで開いた・保存した図だけ |
+| Main | `src/main/chatSession.ts` | `out/main.cjs` に含む | Claude Code との 1 つの会話。画面なしで起動して持ち続け、頼みごと・確認への答え・止める合図を行ごとの JSON で書き、返ってきた行を `core/chat.ts` で読み替えて渡す。止まらなければ終わらせる。途中で死んだら理由を伝え、次の頼みごとで `--resume` して続ける。Electron を使わない |
+| Main | `src/main/chatPaths.ts` | `out/main.cjs` に含む | AI チャットの場所の決まり（純粋）：`claude` のありそうな場所、作業フォルダ（図の上の一番近い `.git` のあるフォルダ、無ければ図のフォルダ）、MCP の設定の JSON、起動のしかた（スクリプト・`.cmd`・そのまま） |
+| UI | `src/editor/chat.ts` | `out/app.js` に含む | AI チャットのドロワー（会話の並び、道具の行、確認のカード、止める、新しい会話、Claude Code が無いときの案内、頼み方の例）、送る前の保存、`Ctrl+J` と右下の「AI」ボタン。素材ライブラリのドロワーと同じ場所で、どちらか一方だけ開く |
+| コア | `src/core/chat.ts` | `out/app.js`・`out/main.cjs` に含む | AI チャットの言葉（純粋）：Claude Code の引数、追加の指示、書く行（頼みごと・確認への答え・止める）、読む行の読み替え（`createReader`：`ready`・`text`・`tool`・`toolDone`・`ask`・`done`）、道具の一言、確認の問い、答えの文の分け方（`chatBlocks`）、設定の検査（`readChatPrefs`）。Claude Code の行の形を知っているのはここだけ |
 | Preload | `src/main/preload.ts` | `out/preload.cjs`（CommonJS） | `contextBridge` で `window.konai` API を公開する |
 | 型（IPC） | `src/konai-api.ts` | —（型だけ） | `window.konai` の型。画面側と preload の両方で使う |
 | UI | `src/app.ts` | `out/app.js`（ES Module） | 入口。エディタを作り、各モジュールを決まった順に `install` し、起動処理（設定と自動保存の読み込み）をする。スモークテスト用の `window.__konaiDebug` を公開する |
@@ -281,6 +286,7 @@ flowchart TD
 | `currentFillStyle` | 次の塗りの色と許容差（16・32・64）。ほかの次のスタイルとは別に持ち、設定に保存する（読むときは `readFillToolStyle` で検査） |
 | `currentBlockArrowStyle` | 次に描くブロック矢印の向き（`double`）。色や線は `currentStyle` を使う。設定に保存する（読むときは `readBlockArrowStyle` で検査） |
 | `libraryOpen` | 素材ライブラリのドロワーが開いているか。設定に保存する（読むときは `readLibraryPrefs` で検査） |
+| `chatOpen` | AI チャットのドロワーが開いているか（素材ライブラリと同時には開かない）。設定に保存する（読むときは `readChatPrefs` で検査） |
 | `libraryCardSize` | ドロワーのカードの大きさ（70〜200px）。設定に保存する（`clampCardSize` で範囲に収める） |
 | `recentColors` | 色の画面の最近使った色（新しい順、5つまで、15色以外）。設定に保存する（読むときは `readRecentColors` で検査し、壊れた値・重複・15色は捨てる） |
 | `lastShape` | 図形ボタンに出す・押すと選ぶ図形（直前に選んだ図形）。`setTool` で図形を選ぶたびに変わり、設定に保存する（読むときは `readLastShape` で検査、だめなら四角） |
@@ -322,6 +328,7 @@ version 1（`files` なし）もそのまま読めます。後から足した項
 | 設定 | `userData/prefs.json` | うまくいかなくても無視する |
 | 設定（テーマ・既定・ライブラリの一覧・フォントの並び・AI 向けの項目） | `userData/settings.json` | メインプロセスだけが書く（`main/settingsFile.ts`：書く直前に読み直し、知らない項目を残して、一時ファイル → rename。読めないファイルには書かない）。MCP サーバーは読むだけ |
 | 即時反映の状態 | `userData/live.json`（アプリが書く：開いている図・選択）、`userData/live-agent.json`（MCP サーバーが書く：自分が書いた版） | 一時ファイル → rename。図の中身は入れない。アプリの終了時に `live.json` を空にする |
+| AI チャットの起動の材料 | `userData/chat/mcp.json`（Claude Code に渡す MCP サーバー：konai-draw だけ）、`userData/chat/prompt.txt`（追加の指示） | 頼みごとのたびにメインプロセスが書く。会話の中身は入れない（会話の記録は Claude Code が自分の場所に持つ） |
 | テンプレート（自分） | `userData/templates/*.konai` | メインプロセスだけが書く（`main/templates.ts`：保存の窓・読み込む…。一時ファイル → rename）。MCP サーバーは読むだけ |
 | テンプレート（フォルダ） | 図のあるフォルダ（か、その上のフォルダ）の `konai-draw.templates/*.konai` | アプリは読むだけ。書くのは設定の「フォルダに書き出す…」（フォルダはダイアログで選ぶ）。MCP サーバーは起動したフォルダのものを読む |
 | フォルダごとの設定 | 図のあるフォルダ（か、その上のフォルダ）の `konai-draw.settings.json` | アプリは読むだけ（開いている図のフォルダから上へ 16 段まで探す）。書くのは設定画面の「フォルダの設定として書き出す…」（フォルダはダイアログで選ぶ。前からある項目は残す）。MCP サーバーは起動したフォルダのものを読む |
@@ -465,6 +472,9 @@ sequenceDiagram
 | `library-change-meta` | Renderer → Main | invoke | 複数の画像に、タグを足す・外す、よく使う印を付ける・外す（それぞれの説明とほかのタグは残す） |
 | `settings-load` / `settings-save` | Renderer → Main | invoke | 設定を読む（自分の `settings.json` と、開いている図のフォルダの設定）／自分の設定を書く（項目ごとに検査。ライブラリの一覧は `library-*` だけが変える） |
 | `settings-export` / `settings-export-folder` / `settings-import` | Renderer → Main | invoke | 設定を `.konai-settings` に書き出す（保存ダイアログ）／選んだフォルダの `konai-draw.settings.json` に書く／ダイアログで選んだ設定ファイルを読んで中身を返す（何を取り込むかは画面で選ぶ） |
+| `chat-status` / `chat-send` | Renderer → Main | invoke | Claude Code があるか／開いている図（`approvedPaths` にあるパス）について頼む（20,000 文字まで）。答えは `ok` か、送らなかった理由（`no-claude`・`not-saved`・`busy`・`failed`） |
+| `chat-answer` / `chat-stop` / `chat-reset` / `chat-help` | Renderer → Main | send | 確認への答え（許可・許可しない）／答えを止める／会話を終える／Claude Code の入れ方のページを開く |
+| `chat-event` | Main → Renderer | send | 会話の知らせ（`ChatNote`：`text`・`tool`・`toolDone`・`ask`・`done`・`error`・`restarted` など） |
 | `menu` | Main → Renderer | send | メニューで選んだ操作を伝える |
 | `flush` / `flushed` | Main ⇄ Renderer | send | 閉じる前の保存の依頼と完了通知 |
 
@@ -820,6 +830,19 @@ sequenceDiagram
 - **状態ファイル**（`main/liveState.ts`）：アプリが `userData/live.json` に、開いている図のパス・版・選んでいる要素（`key`、無ければ id。20 個まで）・未保存かどうか・時刻を書く（選択が変わったら書き直す。20 秒ごとに更新。60 秒より古い行は無いものとして扱う）。MCP サーバーは `userData/live-agent.json` に、自分が書いた版を残す（アプリが「AI が」と「ファイルが」を言い分けるため）。どちらもパスと id だけで、図の中身は入れない。
 - **MCP**（`mcp/tools.ts`）：`describe` は `open`・`selected`（状態ファイルから）と `userChanges`（サーバーが最後に書いた中身と今のファイルを `changesBetween` で比べたもの）を返す。`apply_ops` は、人の変更を**まだ伝えていない**とき（その版で `describe` も呼ばれておらず、`expectedRevision` も今の版でない）、1 回だけ何も当てずに断って、人が変えた所を伝える。次の呼び出しは通り、返事の `notes` にもう一度入る。説明文は足していない。
 
+### 5.29.1 アプリの中の AI チャット（2026-12-22 追加）
+
+設計：`docs/superpowers/specs/2026-12-22-chat-design.md`。開いている図について言葉で頼むと、**利用者自身の Claude Code** が図のファイルを編集し、その変更は 5.29 の即時反映で画面に出る。konai-draw は AI の SDK もキーも持たない。
+
+- **起動**（`main/chat.ts`・`chatSession.ts`）：`claude -p --output-format stream-json --input-format stream-json --verbose --include-partial-messages --permission-prompt-tool stdio --strict-mcp-config --mcp-config <userData/chat/mcp.json> --setting-sources "" --tools Read,Glob,Grep,Bash,Edit,Write,WebSearch,WebFetch --allowedTools Read,Glob,Grep,mcp__konai-draw --append-system-prompt-file <userData/chat/prompt.txt>`。最初の頼みごとで起動し、会話の間は同じプロセスに行を書く。`--setting-sources ""` で利用者のフック・プラグイン・ほかの MCP サーバーは使わない（サインインは使える）。`KONAI_CHAT_MODEL` があれば `--model`、`KONAI_CLAUDE` があればその場所の `claude`。
+- **MCP サーバー**：アプリ自身の実行ファイルを素の Node.js として（`ELECTRON_RUN_AS_NODE=1`）`out/mcp.cjs --workdir <作業フォルダ>` で動かす（`konai-draw --mcp` の Windows の形と同じ。画面につながない）。`KONAI_USER_DATA` でアプリの設定と `live.json`（選んでいる要素）を読むので、「これ」が通じる。
+- **作業フォルダ**（`chatPaths.ts` の `workRoot`）：図の上の一番近い `.git` のあるフォルダ、無ければ図のフォルダ。ここが Claude Code の `cwd` で、聞かずに読める範囲。図が別の作業フォルダに移ったら会話を始め直す（`restarted`）。同じフォルダの中で図が変わったら、頼みごとの頭に今の図の名前を足す。
+- **読み替え**（`core/chat.ts` の `createReader`）：`system/init` → `ready`、`stream_event` の `text_delta` → `text`（あとから来る `assistant` の同じ文は出さない）、`assistant` の `tool_use` → `tool`（一言に直す。`ToolSearch` は出さない）、`user` の `tool_result` → `toolDone`、`control_request`（`can_use_tool`）→ `ask`、`result` → `done`（`ok`・`stopped`・`failed`）。
+- **確認**：`ask` はカードになり、答えは `control_response`（許可なら元の入力をそのまま返す）。止めるときは、開いている確認に「不許可」を返してから `interrupt` を書き、3 秒で終わらなければプロセスを終わらせる。
+- **画面**（`editor/chat.ts`）：送る前に、文字の入力を終え、無題・未保存なら保存する（取り消したら送らない）。AI が動いている間もキャンバスは止めない（両方が変えた要素は 5.29 の決まりで人のものが残る）。答えの文は `chatBlocks` で段落・箇条書き・コードに分け、要素を `textContent` で作る（HTML としては入れない）。変換中の Enter（`isComposing`・keyCode 229）は送らない。
+- **終わり**：`before-quit` と「新しい会話」で会話を終える（入力を閉じる → 1.5 秒で終わらなければ止める）。
+- **確かめ**：`tests/chat.test.ts`（実物の行の見本 `tests/fixtures/chat-lines.jsonl`）、`tests/chatSession.test.ts`（にせの Claude Code `tests/fixtures/fake-claude.mjs`）、`npm run chat-check`（実際のアプリをヘッドレスで。にせ、または `--real` で本物）。
+
 ### 5.30 Windows・macOS で気をつけている所
 
 設計：`docs/superpowers/specs/2026-12-21-windows-design.md`。CI（`.github/workflows/ci.yml`・`smoke.yml`）が Windows・Linux・macOS で確かめる。
@@ -843,6 +866,7 @@ sequenceDiagram
 | 画面遷移 | `will-navigate` を止め、`setWindowOpenHandler` は常に deny |
 | 書き込み先の制限 | 上書きできるのは、ユーザーがダイアログで選んだパス（`approvedPaths`）だけ |
 | 素材ライブラリ | ルートはフォルダ選択のダイアログで選ばれたものだけで、メインプロセスだけが保存する。画面側はルートからの相対パスでしか頼めず、`..`・絶対パス・ドライブ名・シンボリックリンクでルートの外に出る要求は拒む（`invalid`／`outside-root`）。SVG は `<img>` で出すのでスクリプトは動かない |
+| AI チャット | 起動するのは利用者自身の Claude Code だけ。話せる図は `approvedPaths` にあるものだけで、作業フォルダはその図から決まる。聞かずにできるのは、作業フォルダを読むことと図の編集（konai-draw の MCP サーバー）。ファイルの書き換え・コマンド・Web は、そのたびに画面で聞く。引数はファイルで渡す（文字列を組み立てない）。答えの文は要素の `textContent` にだけ入れる。頼んだ内容と AI が読んだものは、Claude Code を通して Anthropic に送られる（ドロワーの下に書いてある） |
 | 入力の確認 | IPC の引数は `unknown` で受けて型を確認する。PNG は `data:image/png;base64,` で始まるものだけ受け付ける |
 | 読み込むデータ | ファイル、自動保存、設定、クリップボードはどれも検査を通し、不正な値を捨てる |
 
@@ -853,6 +877,7 @@ sequenceDiagram
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
 | ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（301 件、`tests/*.test.ts` の26ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke/main.cjs` を「draw」「restore」の2段階でヘッドレス実行する（`main.cjs` が準備と共通の道具、各段階は `draw.cjs`・`restore.cjs`）。描いた内容が自動保存から戻るかなどを確かめる。1段階が 480 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
+| AI チャットの確認 | 実際のアプリの中のチャット | `npm run chat-check`：ビルドしてから、使い捨てのプロファイルとフォルダでヘッドレス起動し、にせの Claude Code（`tests/fixtures/fake-claude.mjs`）に頼む。開閉と設定、無題の図、変換中の Enter、返事、作業フォルダ、図の変更が画面に出ること、確認のカードの両方の答え、止める、途中で死ぬ、新しい会話、別のフォルダ、Claude Code が無いときの案内、終了後にエージェントが残らないこと。`-- --real` は、このパソコンの Claude Code に 1 回頼む |
 | MCP の確認 | `out/mcp.cjs` と `electron . --mcp` | `npm run mcp-check`：stdio で `initialize`・`tools/list`・`apply_ops`・`describe`・`layout`（座標 0 で作った箱を並べて注意が出ない）・`diagram`（1 回で作る、2 回目で足す、`describe` に `key`）・`mermaid`（flowchart の文を読む、直した文で差分だけ直る、ほかの図を断る）・作業フォルダの外を断る・`render`（PNG）を確かめる |
 | 評価セット（層 1） | `eval/cases/` の 16 題材のお手本の操作列 | `tests/evalCases.test.ts`（`npm test` の中）。お手本を MCP の道具に流し、数えた値が `expected.json` と同じかを見る。図の描き方が変わるとここで分かる。7.1 参照 |
 | 評価セット（層 2） | LLM が MCP で描いた図 | `npm run eval:run`・`eval:score`・`eval:report`。人が節目で回す（費用がかかる）。7.1 参照 |

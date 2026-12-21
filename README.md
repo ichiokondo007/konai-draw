@@ -94,6 +94,7 @@ npm run dist
 | 画像を挿入 | Ctrl+I（ツールバー右端の「…」メニュー、貼り付け Ctrl+V、ドラッグ＆ドロップでも可） |
 | バージョン情報 | メニューの「ヘルプ」→「konai-draw について」（「GitHub を開く」でリポジトリのページへ） |
 | 素材ライブラリを開く / 閉じる | Ctrl+L（ツールバーの「素材」ボタンでも。文字の入力中は効きません） |
+| AI チャットを開く / 閉じる | Ctrl+J（右下の「AI」ボタンでも） |
 | 効果線の窓を開く / 閉じる | K（ツールバー右端の「…」メニューでも） |
 
 - **全体を表示**：左下の倍率（−・100%・＋）の右のボタンか Shift+1 で、図の全体が画面に入るように表示の位置と倍率が変わります（100% より大きくはしません。10% でも入りきらない大きな図は、10% で図の中心を表示してそう知らせます）。図・選択・元に戻すの履歴は変わりません。
@@ -292,6 +293,21 @@ npm run dist
 }
 ```
 
+## アプリの中で AI に頼む（AI チャット）
+
+右下の「**AI**」ボタン（または Ctrl+J）で、画面の右にチャットが開きます。開いている図について言葉で頼むと、AI が図を読んで直し、変わった所がその場で図に現れます。図の画像を作るのではなく、**同じ図のファイルを人と AI が一緒に編集します**（AI が描いたものも、あとから手で動かしたり直したりできます）。
+
+- **使うもの**：あなたのパソコンに入っている [Claude Code](https://claude.com/claude-code)（サインイン済みのもの）。konai-draw はそれを画面なしで起動して、やりとりをチャットの形で見せます。Claude Code が無いときは、チャットに入れ方の案内が出ます。API キーの設定は要りません。料金や利用枠は、あなたの Claude Code のものです。
+- **頼み方**：「この図を説明して」「選んだものを赤くして」（選んでいる図形を「これ」で指せます）「ログインの流れをシーケンス図にして」「`src/` を読んで、構成図にして」。Enter で送信、Shift+Enter で改行です。
+- **図は保存してから**：AI は図のファイルを編集します。まだ保存していない図は、送るときに保存の窓が出ます（保存しないと送りません）。
+- **AI が動いている間も、図は触れます**。同じ図形を両方が変えたときは、あなたの変更が残ります（ファイルの変更を取り込むときと同じ決まり）。AI の 1 回の変更は、元に戻す（Ctrl+Z）1 回で戻せます。
+- **AI にできること**：図を読む・編集する、図のあるフォルダ（Git のリポジトリの中なら、そのリポジトリ）のファイルを読む —— ここまでは聞かずに行います。ファイルの書き換え・コマンドの実行・Web の検索は、そのたびに「許可／許可しない」を聞きます。
+- **止める・やり直す**：答えの途中は「止める」。「新しい会話」で、それまでのやりとりを忘れて始め直します。アプリを閉じると会話は終わります。
+- **送られるもの**：頼んだ内容と、AI が読んだ図・ファイルの中身は、Claude Code を通して Anthropic に送られます（Claude Code をターミナルで使うときと同じです）。あなたの Claude Code の設定（フック・プラグイン・ほかの MCP サーバー）は、このチャットでは使いません。
+- 確かめ：`npm run chat-check`（にせの Claude Code で、アプリの中のチャットを通しで確かめます）。`npm run chat-check -- --real` は、このパソコンの Claude Code に 1 回だけ頼みます。
+
+ターミナルの Claude Code などから描かせたいときは、次の「AI に描かせる」を見てください（チャットも、中では同じ MCP サーバーを使っています）。
+
 ## AI に描かせる（MCP サーバー）
 
 Claude Code などの AI から、konai-draw の図（`.konai`）を描かせることができます。AI は MCP サーバーを通して図形・線・文字・アイコンを置き、描いた図を画像で確かめて直します。konai-draw で図のファイルを開いておくと、描かれていく様子がそのまま見えます。Linux と Windows で動きます（どちらも、変更のたびに自動のテストで MCP サーバー・画像の描き出し・書き出しを確かめています。macOS は、パッケージは作っていませんが、リポジトリから使う形は同じテストを通しています）。
@@ -471,10 +487,10 @@ Windows で気をつけること：
 - `src/core/*.ts` 画面に依存しないロジック（要素、当たり判定、回転、接続線、重なり順、履歴、ファイル形式、表示変換、画像、クリップボード、フォント、文字の折り返しと付箋、ぼかし、ブロック矢印、自由図形、蛍光ペン、塗りつぶし、操作の窓口（`ops.ts`）、素材ライブラリのメタデータ・パス・絞り込み・並び順、設定（`settings.ts`）、テーマ（`theme.ts`）、設定の受け渡し（`settingsExchange.ts`）、図の型（`kinds.ts`・`kindBase.ts`・`kindFishbone.ts`・`kindJson.ts`・`kindScreens.ts`・`kindText.ts`・`mermaidKinds.ts`）、テンプレート（`templates.ts`・`builtinTemplates.ts`））と型（`src/core/types.ts`）。`tests/` で検証します。
 - `src/render.ts`、`src/render/*.ts` rough.js を使った描画（文字・ぼかし・選択枠などを `src/render/` に分けています）。
 - `src/app.ts` 入口。エディタを作り、各モジュールを組み込み、起動処理をします。
-- `src/editor/*.ts` エディタ本体。`src/editor/editor.ts` が状態と共通の操作を持ち、ほかのモジュール（`panel.ts`、`text.ts`、`pointer.ts`、`commands.ts`、`files.ts`、`images.ts`、`contextMenu.ts`、`keyboard.ts`、`tooltips.ts`、`library.ts` など）がスタイルパネル、文字と付箋の入力、ポインタ、コマンド、ファイル、画像とクリップボード、右クリックメニュー、キー操作、ツールチップ、素材ライブラリのドロワーを受け持ちます。
+- `src/editor/*.ts` エディタ本体。`src/editor/editor.ts` が状態と共通の操作を持ち、ほかのモジュール（`panel.ts`、`text.ts`、`pointer.ts`、`commands.ts`、`files.ts`、`images.ts`、`contextMenu.ts`、`keyboard.ts`、`tooltips.ts`、`library.ts`、`chat.ts` など）がスタイルパネル、文字と付箋の入力、ポインタ、コマンド、ファイル、画像とクリップボード、右クリックメニュー、キー操作、ツールチップ、素材ライブラリのドロワー、AI チャットのドロワーを受け持ちます。
 - `src/contextMenu.ts`, `src/imageStore.ts`, `src/importImage.ts` 右クリックメニュー、画像データの保持、画像の取り込み。
 - `src/konai-api.ts` 画面に渡す `window.konai` の型。
-- `src/main/main.ts`, `src/main/preload.ts` Electron のウィンドウ、メニュー、ファイル操作。`src/main/library.ts` 素材ライブラリのファイル操作（ライブラリの一覧と足し引き、フォルダの選択、一覧、検索、サムネイル、読み込み、メタデータの保存。どれもライブラリのフォルダの外には出ません）。`src/main/settings.ts`・`settingsFile.ts` 設定ファイルの読み書きと書き出し・読み込み。`src/main/templates.ts` テンプレートのフォルダの読み書き。
+- `src/main/main.ts`, `src/main/preload.ts` Electron のウィンドウ、メニュー、ファイル操作。`src/main/library.ts` 素材ライブラリのファイル操作（ライブラリの一覧と足し引き、フォルダの選択、一覧、検索、サムネイル、読み込み、メタデータの保存。どれもライブラリのフォルダの外には出ません）。`src/main/settings.ts`・`settingsFile.ts` 設定ファイルの読み書きと書き出し・読み込み。`src/main/templates.ts` テンプレートのフォルダの読み書き。`src/main/chat.ts`・`chatSession.ts`・`chatPaths.ts` AI チャット（利用者の Claude Code を起動して、行ごとの JSON でやりとりする。行の読み替えは `src/core/chat.ts`）。
 - `src/index.html`, `src/style.css` 画面。
 - `src/mcp/*.ts` MCP サーバー（`server.ts` が入口、`tools.ts` がファイルの読み書きと操作、`render.ts` が PNG、`measure.ts` が文字幅（`src/core/textWidth.ts` の文字幅表。同梱フォントの文字の幅を、アプリのキャンバスで測って `src/core/fontWidths.ts` に書いたもの。フォントを入れ替えたら `npm run font-widths` で作り直します）、`guide.ts` が設定から作る説明文）。`out/mcp.cjs` にまとめます。`src/main/libraryWalk.ts` は素材ライブラリの読み取り（アプリと MCP サーバーで共有）。
 - `scripts/build.mjs` ビルド。`out/app.js`、`out/main.cjs`、`out/preload.cjs`、`out/mcp.cjs` を作ります。

@@ -73,9 +73,10 @@ app.whenReady().then(async () => {
   await key('j', ['control']); await sleep(300);
 
   // ---- a drawing with no file ----
-  await js(`window.__konaiDebug.applyOps([{ op: 'create', type: 'rectangle', x: 100, y: 200, width: 160, height: 80, text: 'はじめ' }])`);
+  await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240, y: 300, width: 160, height: 80, text: 'はじめ' } }])`);
   await sleep(200);
   const before = await S('s.elements.length');
+  check('a box is drawn by hand first', before >= 1 && await S('s.dirty') === true, String(before));
   stub.nextSave = null;
   await ask('こんにちは'); await sleep(600);
   check('a drawing with no file: the save is asked for; cancelled, nothing is sent and the request stays', (await rows('.chat-user')).length === 0 && await js(`document.getElementById('chat-input').value`) === 'こんにちは' && /図を保存すると、AI に頼めます/.test(await js(`document.getElementById('toast').textContent`)) && await S('s.filePath') === null);
