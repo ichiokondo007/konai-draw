@@ -114,7 +114,7 @@ export function installLiveSync(editor: Editor): void {
       const text = indicator.textContent ?? '';
       indicator.textContent = shown ? text.replace(/^● /, '') : text.startsWith('● ') ? text : `● ${text}`;
     }
-    if (shown) { const right = `${16 + indicator.offsetWidth - 30}px`; if (eye.style.right !== right) eye.style.right = right; }
+    if (shown) { const right = `calc(${16 + indicator.offsetWidth - 30}px + var(--drawer-width))`; if (eye.style.right !== right) eye.style.right = right; }
   }
 
   function hideNotice() {

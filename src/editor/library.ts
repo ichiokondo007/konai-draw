@@ -47,6 +47,8 @@ export function installLibrary(editor: Editor): void {
   const { state, canvas, api, textArea } = editor;
   const root = document.documentElement;
   const drawer = $('library');
+  /** The chat's drawer (chat.ts): in this one's place when it is open, so the room taken and its top are set here for both. */
+  const chatDrawer = $('chat');
   const button = $('library-button');
   const topbar = $('topbar');
   const rootName = $('library-root-name');
@@ -114,12 +116,16 @@ export function installLibrary(editor: Editor): void {
     const open = state.libraryOpen;
     drawer.hidden = !open;
     button.setAttribute('aria-pressed', String(open));
-    const width = open ? `${LIBRARY_DRAWER_WIDTH}px` : '0px';
+    // The room is taken by whichever drawer is open: this one or the chat's.
+    const any = open || state.chatOpen;
+    const width = any ? `${LIBRARY_DRAWER_WIDTH}px` : '0px';
     root.style.setProperty('--drawer-width', width);
+    // The mark of the file's tie (liveSync.ts) stands left of the drawer, under the top bars that reach as far (and under the toast's place below them).
+    root.style.setProperty('--live-top', any ? '114px' : '22px');
     // Too narrow for the bars beside the drawer: they stay centred over the window and the drawer starts below them.
-    const below = open && topbar.offsetWidth > window.innerWidth - LIBRARY_DRAWER_WIDTH - 2 * BAR_GAP;
+    const below = any && topbar.offsetWidth > window.innerWidth - LIBRARY_DRAWER_WIDTH - 2 * BAR_GAP;
     topbar.style.left = below ? '50%' : '';
-    drawer.style.top = below ? `${Math.ceil(topbar.getBoundingClientRect().bottom) + 8}px` : '';
+    drawer.style.top = chatDrawer.style.top = below ? `${Math.ceil(topbar.getBoundingClientRect().bottom) + 8}px` : '';
   }
 
   function showLibrary() {
@@ -134,6 +140,8 @@ export function installLibrary(editor: Editor): void {
 
   function toggle() {
     state.libraryOpen = !state.libraryOpen;
+    // One drawer at a time.
+    if (state.libraryOpen) editor.closeChat();
     if (!state.libraryOpen) {
       // Opened again, it reads the root and the folder afresh.
       loaded = false;
@@ -741,5 +749,6 @@ export function installLibrary(editor: Editor): void {
   window.addEventListener('resize', layout);
 
   editor.showLibrary = showLibrary;
+  editor.closeLibrary = () => { if (state.libraryOpen) toggle(); };
   editor.reloadLibrary = () => { if (state.libraryOpen) { thumbs.clear(); void load(true); } };
 }

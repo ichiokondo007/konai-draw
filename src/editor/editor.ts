@@ -254,6 +254,8 @@ export interface EditorState {
   lastShape: ShapeTool;
   /** The asset library drawer is open (it covers the right edge of the canvas). Saved in the preferences. */
   libraryOpen: boolean;
+  /** The chat drawer is open (in the library drawer's place: one of the two at a time). Saved in the preferences. */
+  chatOpen: boolean;
   /** The size of the drawer's cards, 70–200px. Saved in the preferences. */
   libraryCardSize: number;
   /** The colour palette is open (beside the style panel). Saved in the preferences. */
@@ -425,6 +427,12 @@ export interface Editor {
   importImages(items: readonly { bytes: Uint8Array<ArrayBuffer>; mimeType: string }[], center: Point | null): Promise<void>;
   /** library.ts: show the drawer open or closed as state.libraryOpen says (at start-up; not saved). */
   showLibrary(): void;
+  /** library.ts: close the drawer when it is open (the chat opens in its place). */
+  closeLibrary(): void;
+  /** chat.ts: show the chat drawer open or closed as state.chatOpen says (at start-up). */
+  showChat(): void;
+  /** chat.ts: close the chat drawer when it is open (the library opens in its place). */
+  closeChat(): void;
   /** palette.ts: show the colour palette open or closed as state.paletteOpen says (at start-up). */
   showPalette(): void;
   /** effects.ts: show the 効果線 window open or closed, its kind pressed, as the state says. */
@@ -590,6 +598,7 @@ export function createEditor(): Editor {
     currentFillStyle: { ...DEFAULT_FILL_STYLE },
     lastShape: DEFAULT_SHAPE,
     libraryOpen: false,
+    chatOpen: false,
     paletteOpen: false,
     paletteMode: 'single',
     libraryCardSize: DEFAULT_CARD_SIZE,
@@ -640,7 +649,7 @@ export function createEditor(): Editor {
     const r = canvas.getBoundingClientRect();
     return toScene(state.view, e.clientX - r.left, e.clientY - r.top);
   };
-  const visibleSize = (): Size => canvasArea({ width: window.innerWidth, height: window.innerHeight }, state.libraryOpen);
+  const visibleSize = (): Size => canvasArea({ width: window.innerWidth, height: window.innerHeight }, state.libraryOpen || state.chatOpen);
   const screenCenter = (): Point => {
     const { width, height } = visibleSize();
     return [width / 2, height / 2];
@@ -901,6 +910,7 @@ export function createEditor(): Editor {
     recentColors: state.recentColors,
     effectsOpen: state.effectsOpen, currentEffectKind: state.currentEffectKind, windowPositions: state.windowPositions,
     layoutGap: state.layoutGap, layoutDirection: state.layoutDirection, minimapOpen: state.minimapOpen,
+    chatOpen: state.chatOpen,
   });
 
   const editor: Editor = {
@@ -956,6 +966,9 @@ export function createEditor(): Editor {
     insertImage: notInstalled('insertImage'),
     importImages: notInstalled('importImages'),
     showLibrary: notInstalled('showLibrary'),
+    closeLibrary: notInstalled('closeLibrary'),
+    showChat: notInstalled('showChat'),
+    closeChat: notInstalled('closeChat'),
     showPalette: notInstalled('showPalette'),
     showEffects: notInstalled('showEffects'),
     toggleEffects: notInstalled('toggleEffects'),

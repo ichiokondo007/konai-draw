@@ -15,6 +15,7 @@ import type { ItemChange, LibraryImage, LibraryItemMeta, LibraryMime } from './c
 import type { Settings } from './core/settings.ts';
 import type { TemplateSource } from './core/templates.ts';
 import type { LivePrefs } from './core/liveSync.ts';
+import type { ChatNote } from './core/chat.ts';
 
 /** A drawing file the user picked. */
 export interface OpenedFile {
@@ -90,7 +91,15 @@ export interface SavedPrefs {
   layoutDirection: 'horizontal' | 'vertical';
   /** The small map is open (see EditorState.minimapOpen). */
   minimapOpen: boolean;
+  /** The chat drawer is open (see EditorState.chatOpen). */
+  chatOpen: boolean;
 }
+
+/**
+ * What became of a request to the chat: sent; or not — Claude Code is not on this computer, the drawing has no
+ * file yet (the agent works on the file), an answer is still coming, or it could not be handed on.
+ */
+export type ChatSent = { ok: true } | { ok: false; error: 'no-claude' | 'not-saved' | 'busy' | 'failed' };
 
 /**
  * Why the asset library refused a request: no root chosen yet; a malformed argument (including '..', an absolute
@@ -278,6 +287,19 @@ export interface KonaiApi {
   templatesImport(): Promise<{ ok: true; added: string[] } | TemplateFailure | null>;
   /** Write the user's templates named into a folder the user picks, as that folder's own (konai-draw.templates/). */
   templatesExportFolder(ids: string[]): Promise<{ ok: true; path: string; count: number } | TemplateFailure | null>;
+  /** The chat (main/chat.ts): whether the person's Claude Code is on this computer. */
+  chatStatus(): Promise<{ claude: boolean }>;
+  /** A request about the drawing in `drawing` (a path the user opened or saved). What the agent says comes through onChatEvent. */
+  chatSend(text: string, drawing: string): Promise<ChatSent>;
+  /** Yes or no to a question the agent put (an 'ask' note's requestId). */
+  chatAnswer(requestId: string, allow: boolean): void;
+  /** Stop the answer under way. */
+  chatStop(): void;
+  /** End the conversation: the next request begins a new one. */
+  chatReset(): void;
+  /** Open the page that says how to get Claude Code. */
+  chatHelp(): void;
+  onChatEvent(callback: (note: ChatNote) => void): void;
 }
 
 /** A template's file as the main process read it: its id (the file's name), where it lies, and its text. */
