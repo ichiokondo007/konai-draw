@@ -139,6 +139,26 @@ async function run(label, cmd, args, { full = true } = {}) {
     const rail = wires.find((e) => e.key === 'gnd');
     check(`${label}: ports and a shared rail: wires from port to port and onto the rail, with no warnings; describe shows them`, !!wiredData && wiredData.warnings.length === 0 && !wiredData.hints
       && JSON.stringify(wires.find((e) => e.key === 'mcu')?.ports) === '{"right":["GPIO4","GND"]}' && wires.some((e) => e.fromPort === 'GPIO4' && e.toPort === 'DATA') && wires.filter((e) => e.to === rail?.id).length === 2 && wires.some((e) => e.toAt === 0.9), JSON.stringify(wired).slice(0, 400));
+    // Rails drawn as bars: a wire tied to a bar drops straight onto it; a dot on a bar is a joint; a name too big for a bar is said with how to mend it.
+    const barred = await s.call('apply_ops', { file: 'bars.konai', ops: [
+      { op: 'create', element: { type: 'rectangle', key: 't', x: 100, y: 0, labels: { top: 'Temp' }, ports: { bottom: ['VCC', 'GND'] } } },
+      { op: 'create', element: { type: 'rectangle', key: 'h', x: 500, y: 0, labels: { top: 'Humid' }, ports: { bottom: ['VCC', 'GND'] } } },
+      { op: 'create', element: { type: 'rectangle', key: 'v33', x: 0, y: 300, width: 900, height: 10 } },
+      { op: 'create', element: { type: 'rectangle', key: 'gnd', x: 0, y: 360, width: 900, height: 10 } },
+      { op: 'connect', key: 'w1', from: 't.VCC', to: 'v33', kind: 'line' }, { op: 'connect', key: 'w2', from: 'h.VCC', to: 'v33', kind: 'line' },
+      { op: 'create', element: { type: 'ellipse', key: 'j1', x: 700, y: 357, width: 12, height: 12 } }, { op: 'create', element: { type: 'ellipse', key: 'j2', x: 800, y: 357, width: 12, height: 12 } },
+      { op: 'connect', key: 'w3', from: 't.GND', to: 'j1', kind: 'line', route: 'elbow' }, { op: 'connect', key: 'w4', from: 'h.GND', to: 'j2', kind: 'line', route: 'elbow' },
+    ] });
+    const barredData = barred && !barred.isError ? JSON.parse(barred.content[0].text) : null;
+    const barScene = await s.call('describe', { file: 'bars.konai' });
+    const barEls = barScene && !barScene.isError ? JSON.parse(barScene.content[0].text).elements : [];
+    const drop = barEls.find((e) => e.key === 'w1');
+    check(`${label}: rails drawn as bars: a wire drops straight onto a bar, a dot on a bar is a joint — no warnings`, !!barredData && barredData.warnings.length === 0 && drop?.toSide === 'top' && typeof drop?.toAt === 'number', JSON.stringify(barred).slice(0, 400));
+    const named = await s.call('apply_ops', { file: 'bars.konai', ops: [{ op: 'update', id: 'v33', set: { labels: { left: '3V3 の共通の線' }, height: 8 } }] });
+    const namedData = named && !named.isError ? JSON.parse(named.content[0].text) : null;
+    const mend = /(\{"op".*\})$/.exec(namedData?.warnings?.[0] ?? '')?.[1];
+    const mended = mend ? await s.call('apply_ops', { file: 'bars.konai', ops: [JSON.parse(mend)] }) : null;
+    check(`${label}: a name too big for a bar is said with the operation that takes it off, and that operation clears it`, !!mend && !!mended && !mended.isError && JSON.parse(mended.content[0].text).warnings.length === 0, JSON.stringify(named).slice(0, 400));
     // Faults: warnings say what to mend, hints what may be better mended; describe says both for the whole drawing.
     const faulty = await s.call('apply_ops', { file: 'faulty.konai', ops: [
       ...['a', 'b', 'c', 'd'].map((k, i) => ({ op: 'create', ref: k, element: { type: 'rectangle', key: k, x: (i % 2) * 400, y: Math.floor(i / 2) * 300, width: 120, height: 60, labels: { center: k } } })),

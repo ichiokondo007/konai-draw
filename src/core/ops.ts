@@ -8,7 +8,7 @@ import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import { EFFECT_KINDS, EFFECT_SIZES, FILLABLE_EFFECTS, createEffect, isEffectKind } from './effects.ts';
 import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
-import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt, placeOnOutline, portAt, portPoint, remapBindings, shareOnLine, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
+import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt, placeOnOutline, portAt, portPoint, remapBindings, shareOnLine, sidePoint, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
 import { MAX_PORTS, MAX_PORT_NAME, PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
 import { withPortsSet } from './portEdits.ts';
 import { KindError, MAX_KINDS, applyKind, kindFor } from './kinds.ts';
@@ -16,7 +16,7 @@ import type { KindRecord } from './kinds.ts';
 import { MAX_CORNER_RADIUS, PAPER_COLORS, paperColor, cornerPatch, hasCorners, hasFill, readFillAngle, readFillDensity, withCorner } from './look.ts';
 import { THEME_ROLES, allThemes, lineLook, restyled, roleNamed, roleStyle, themeFont, themeNamed } from './theme.ts';
 import type { Theme, ThemeRole } from './theme.ts';
-import { capped, nameOf, notesFor } from './warnings.ts';
+import { capped, isBar, nameOf, notesFor } from './warnings.ts';
 export { sceneNotes, sceneWarnings } from './warnings.ts';
 import { DEFAULT_NODESEP, DEFAULT_RANKSEP, FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_EDGES, autoLayout, layoutTree, titleRoom } from './autoLayout.ts';
 import { applyStyleTo } from './clipboard.ts';
@@ -750,6 +750,26 @@ const CONNECT_FIELDS = ['op', 'ref', 'key', 'from', 'to', 'kind', 'fromPort', 't
 const NO_SUCH_NAME = ' (a ref names an element only in its own list of operations, unless it became its key: name elements by key, or by the id the call returned)';
 
 /** A connection to the line or arrow `id` (a shared rail): at `at` of the way along it (0..1), or left out: at its nearest point. */
+/**
+ * An end on a bar (a rail drawn as a thin box) with no place said: straight across from the line's other end,
+ * on the side that end is on — as an end drops onto a rail that is a line. Null when the shape is no bar.
+ */
+function barDrop(el: DrawElement, other: Point): Binding | null {
+  if (!isBar(el) || el.angle) return null;
+  const share = (v: number, from: number, size: number): number => Math.round(Math.min(1, Math.max(0, (v - from) / size)) * 10000) / 10000;
+  return el.width >= el.height
+    ? { elementId: el.id, side: other[1] < el.y + el.height / 2 ? 'top' : 'bottom', at: share(other[0], el.x, el.width) }
+    : { elementId: el.id, side: other[0] < el.x + el.width / 2 ? 'left' : 'right', at: share(other[1], el.y, el.height) };
+}
+
+/** Where an end tied like this sits on its shape, near enough to aim the other end at: its port, anchor or side, else the middle. */
+function aimOf(el: DrawElement, b: Binding | null | undefined): Point {
+  if (!b || !isBindable(el)) return centerOf(el);
+  if (b.port !== undefined) return portPoint(el, b.port, 0) ?? centerOf(el);
+  if (b.anchor) return [el.x + b.anchor[0] * el.width, el.y + b.anchor[1] * el.height];
+  return b.side ? sidePoint(el, b.side, b.at ?? 0.5, 0) : centerOf(el);
+}
+
 function lineBinding(id: string, side: unknown, at: unknown, port: unknown, name: string, anchor?: unknown): Binding {
   if (anchor !== undefined) throw new OpError(`${name}Anchor: a line has no inside: ${name}At (0..1) says where along it the end sits`);
   if (side !== undefined && side !== 'auto') throw new OpError(`${name}Side: a line has no sides: ${name}At (0..1) says where along it the end sits (left out: at its nearest point)`);
@@ -1049,11 +1069,15 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           if (kind !== 'arrow' && kind !== 'line') throw new OpError('kind must be arrow or line');
           const [a, b] = [centerOf(from), centerOf(to)];
           for (const end of ['from', 'to']) if (op[`${end}Anchor`] !== undefined && (end === 'from' ? fromEnd : toEnd).port !== undefined) throw new OpError(`${end}Anchor and ${end}Port cannot both be given`);
-          const startBinding = isLinear(from) ? lineBinding(from.id, op.fromSide, op.fromAt, fromEnd.port, 'from', op.fromAnchor)
+          let startBinding = isLinear(from) ? lineBinding(from.id, op.fromSide, op.fromAt, fromEnd.port, 'from', op.fromAnchor)
             : fromEnd.port === undefined ? binding(from.id, op.fromSide, op.fromAt, 'from', op.fromAnchor) : portBinding(from, fromEnd.port, op.fromSide, op.fromAt, 'from', b);
           const startAt = startBinding.port === undefined || !isBindable(from) ? null : portPoint(from, startBinding.port, 0);
-          const endBinding = isLinear(to) ? lineBinding(to.id, op.toSide, op.toAt, toEnd.port, 'to', op.toAnchor)
+          let endBinding = isLinear(to) ? lineBinding(to.id, op.toSide, op.toAt, toEnd.port, 'to', op.toAnchor)
             : toEnd.port === undefined ? binding(to.id, op.toSide, op.toAt, 'to', op.toAnchor) : portBinding(to, toEnd.port, op.toSide, op.toAt, 'to', startAt ?? a);
+          // An end on a bar with no place said drops straight onto it, across from the other end (its port, else its middle).
+          const placed = (end: 'from' | 'to', port: unknown): boolean => port !== undefined || op[`${end}Side`] !== undefined || op[`${end}At`] !== undefined || op[`${end}Anchor`] !== undefined;
+          if (!placed('to', toEnd.port)) endBinding = barDrop(to, aimOf(from, startBinding)) ?? endBinding;
+          if (!placed('from', fromEnd.port)) startBinding = barDrop(from, aimOf(to, endBinding)) ?? startBinding;
           const line: LinearElement = {
             ...createElement(kind, a[0], a[1], { ...nextStyle(ctx.style), ...roleStyle(theme, 'line'), ...styleFrom(op.style, false, theme) }, ctx.rng),
             points: [[0, 0], [b[0] - a[0], b[1] - a[1]]],
@@ -1089,6 +1113,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const line = lookup(resolve(op.id, 'id'));
           if (!line || !isLinear(line)) throw new OpError('id must be a line or an arrow');
           const [first, last] = endPoints(line);
+          /** Where the line's other end is: on its shape as it is tied, else where it lies. */
+          const aim = (other: Binding | null | undefined, lies: Point): Point => { const on = other ? lookup(other.elementId) : undefined; return on && isBindable(on) ? aimOf(on, other) : lies; };
           const again = (b: Binding | null | undefined, target: unknown, side: unknown, at: unknown, port: unknown, name: 'from' | 'to', anchor: unknown): Binding | null => {
             const said = target === undefined ? null : endNamed(target, port, name);
             const el = said ? said.el : b ? lookup(b.elementId) : undefined;
@@ -1110,6 +1136,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             if (anchor !== undefined) return binding(el.id, side, at, name, anchor);
             // Nothing said of this end: as it is (on its port or anchor too).
             if (!said && side === undefined && at === undefined) return b ?? null;
+            // Onto a bar with no place said: straight across from the line's other end.
+            const drop = said && side === undefined && at === undefined ? barDrop(el, aim(name === 'from' ? line.endBinding : line.startBinding, name === 'from' ? last : first)) : null;
+            if (drop) return drop;
             const keptSide = side === undefined ? b?.side : side;
             const keptAt = at !== undefined ? at : side === undefined ? b?.at : undefined;
             return binding(el.id, keptSide, keptAt, name);

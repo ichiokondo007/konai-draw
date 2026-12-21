@@ -34,6 +34,8 @@ const BAR_WIDTH = 40;
 const BAR_LONG = 8;
 const TITLED_BAR_WIDTH = 40;
 const TITLED_BAR_LONG = 12;
+/** A dot or little square this big at most, with no words, lying on a bar is a joint: where a wire joins the rail. */
+const JOINT = 24;
 /** At most this many of one kind are said one by one; the rest are counted in one line. */
 export const MAX_OF_A_KIND = 8;
 /** A text smaller than this (px) is too small to read. */
@@ -55,10 +57,37 @@ const FAR_TIMES = 3;
 /** The middle of the things this far (a share of the drawing's width or height) off the drawing's middle is one-sided. */
 const ONE_SIDED = 0.25;
 
+/**
+ * Whether the element has the form of a bar: a rectangle or ellipse much longer than wide (see BAR_WIDTH). A bar
+ * that wires are tied to is a rail; a wire tied to a bar with no place said drops straight onto it (ops.ts).
+ */
+export function isBar(el: DrawElement): boolean {
+  if (el.type !== 'rectangle' && el.type !== 'ellipse') return false;
+  const titled = canHoldLabels(el) && !!el.labels, thin = Math.min(el.width, el.height), long = Math.max(el.width, el.height);
+  return thin <= (titled ? TITLED_BAR_WIDTH : BAR_WIDTH) && long >= (titled ? TITLED_BAR_LONG : BAR_LONG) * thin;
+}
+
+const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+/**
+ * The joints of a drawing: each dot or little square (JOINT px at most, no words) that lies on a bar, with the
+ * bar's id. A wire tied to a joint is tied to its bar.
+ */
+export function jointsOf(els: readonly DrawElement[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const bars = els.filter((el) => isBindable(el) && isBar(el)).map((el) => ({ el, box: outerBounds(el) }));
+  if (!bars.length) return out;
+  for (const d of els) {
+    if ((d.type !== 'ellipse' && d.type !== 'rectangle') || Math.max(d.width, d.height) > JOINT || (canHoldLabels(d) && d.labels)) continue;
+    const bd = outerBounds(d);
+    const bar = bars.find((b) => b.el !== d && overlaps(bd, b.box));
+    if (bar) out.set(d.id, bar.el.id);
+  }
+  return out;
+}
+
 /** What is said of a drawing: what to mend, and what may be better mended. */
 export interface Notes { warnings: string[]; hints: string[] }
 
-const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
 /**
  * Where the words of a bar's texts are: as labelBoxes, but the middle text is taken as wide as its words (its
@@ -245,6 +274,50 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     frames.set(el, list);
     return list;
   };
+  // Rails: what two or more lines are tied to and wires may cross — a line, or a thin bar drawn for one (a box
+  // much longer than wide; with a title, thinner and longer still). A joint has a dot; a crossing without one reads as not joined.
+  // A dot drawn on a bar for a joint (small, no words) stands for the bar: a wire tied to it is tied to the bar.
+  const jointOf = jointsOf(els);
+  const tiedCount = new Map<string, number>();
+  for (const l of els) {
+    if (!isLinear(l)) continue;
+    for (const b of [l.startBinding, l.endBinding]) {
+      if (!b) continue;
+      tiedCount.set(b.elementId, (tiedCount.get(b.elementId) ?? 0) + 1);
+      const bar = jointOf.get(b.elementId);
+      if (bar) tiedCount.set(bar, (tiedCount.get(bar) ?? 0) + 1);
+    }
+  }
+  const rails = new Set<string>();
+  for (const el of els) {
+    if ((tiedCount.get(el.id) ?? 0) < RAIL_WIRES) continue;
+    if (isLinear(el) || isBar(el)) rails.add(el.id);
+  }
+  /** A joint and the rail it lies on: laid on each other on purpose. */
+  const isJoint = (a: BindableElement, b: BindableElement): boolean => (jointOf.get(a.id) === b.id && rails.has(b.id)) || (jointOf.get(b.id) === a.id && rails.has(a.id));
+  const lines = els.filter(isLinear);
+  let outlines: Point[][] | null = null;
+  /** Whether any line of the drawing runs through the box. */
+  const anyLineOver = (b: Box): boolean => (outlines ??= lines.map((l) => lineOutline(l))).some((pts) => pts.some((p, i) => i > 0 && crosses(b, pts[i - 1], p)));
+  const named = (el: DrawElement): string => JSON.stringify(el.key ?? el.id);
+  /**
+   * How to mend a wire over a bar's name: the name moved to an end of the bar that no line runs over and that
+   * holds it; with no such end, the name taken off (to be written beside the bar).
+   */
+  const titleElsewhere = (el: LabeledElement, crossed: (b: Box) => boolean): string => {
+    const at = LABEL_POSITIONS.filter((pos) => !!el.labels?.[pos]);
+    const boxes = titleBoxes(el, measure);
+    const slot = at.find((_, i) => crossed(shrunk(boxes[i], TEXT_SLACK))) ?? at[0];
+    const words = el.labels?.[slot] ?? '';
+    const free = (el.width >= el.height ? ['left', 'right'] as const : ['top', 'bottom'] as const).find((pos) => {
+      if (el.labels?.[pos]) return false;
+      const moved: LabeledElement = { ...el, labels: { ...Object.fromEntries(Object.entries(el.labels ?? {}).filter(([k]) => k !== slot)), [pos]: words } };
+      const b = titleBoxes(moved, measure)[LABEL_POSITIONS.filter((q) => !!moved.labels?.[q]).indexOf(pos)];
+      return !!b && labelsFit(moved, measure) && !anyLineOver(shrunk(b, TEXT_SLACK));
+    });
+    return free ? `move the text to a free end of the bar: {"op":"update","id":${named(el)},"set":{"labels":{${JSON.stringify(slot)}:null,${JSON.stringify(free)}:${JSON.stringify(words)}}}}`
+      : `write it beside the bar as a text, and take it off the bar: {"op":"update","id":${named(el)},"set":{"labels":{${JSON.stringify(slot)}:null}}}`;
+  };
   // Pins drawn as boxes: the small boxes that sit on the edge of a shape that is not small, when there are several.
   const small = (el: BindableElement): boolean => { const b = boxOf.get(el); return !!b && Math.min(b.width, b.height) <= PIN_BOX; };
   const pins = new Map<BindableElement, BindableElement[]>();
@@ -276,32 +349,23 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     }
     if (!changed.has(a)) continue;
     for (const b of near(ba)) {
-      if (b === a || (changed.has(b) && b.id < a.id) || isPin(a, b)) continue;
+      if (b === a || (changed.has(b) && b.id < a.id) || isPin(a, b) || isJoint(a, b)) continue;
       if (!overlapping(a, b)) continue;
       // Half out of a frame is said as that: what to do is then plain.
       const [inner, frame] = heldBy(b).length && !heldBy(a).length ? [a, b] : heldBy(a).length && !heldBy(b).length ? [b, a] : [null, null];
       out.push(inner && frame ? `outside its frame: ${nameOf(inner)} sticks out of ${nameOf(frame)} — move it inside, or make the frame bigger` : `overlap: ${nameOf(a)} and ${nameOf(b)}${isMark(a) || isMark(b) ? ` — an area coloured in to mark things goes behind them: {"op":"reorder","ids":["${(isMark(a) ? a : b).key ?? (isMark(a) ? a : b).id}"],"to":"back"}` : ''}`);
     }
-    if (canHoldLabels(a) && !labelsFit(a, measure)) out.push(`label too big for its shape: ${nameOf(a)}`);
+    if (canHoldLabels(a) && !labelsFit(a, measure)) {
+      out.push(`label too big for its shape: ${nameOf(a)} — ${isBar(a)
+        ? `a bar is too thin for a name: write it beside the bar as a text, and take it off the bar: {"op":"update","id":${named(a)},"set":{"labels":{${Object.keys(a.labels ?? {}).map((k) => `${JSON.stringify(k)}:null`).join(',')}}}}`
+        : 'make the shape bigger, or the text shorter or smaller (labelSize)'}`);
+    }
   }
   // The texts that stand by themselves: text elements and lines' labels, each with its box.
   const texts: { el: DrawElement; box: Box; words: string }[] = [];
   for (const el of els) {
     if (el.type === 'text') texts.push({ el, box: shrunk(outerBounds(el), TEXT_SLACK), words: el.text });
     else if (isLinear(el) && el.label) for (const b of labelBoxes(el, measure)) texts.push({ el, box: shrunk(b, TEXT_SLACK), words: el.label });
-  }
-  // Rails: what two or more lines are tied to and wires may cross — a line, or a thin bar drawn for one (a box
-  // much longer than wide; with a title, thinner and longer still). A joint has a dot; a crossing without one reads as not joined.
-  const tiedCount = new Map<string, number>();
-  for (const l of els) if (isLinear(l)) for (const b of [l.startBinding, l.endBinding]) if (b) tiedCount.set(b.elementId, (tiedCount.get(b.elementId) ?? 0) + 1);
-  const rails = new Set<string>();
-  for (const el of els) {
-    if ((tiedCount.get(el.id) ?? 0) < RAIL_WIRES) continue;
-    if (isLinear(el)) rails.add(el.id);
-    else if (el.type === 'rectangle' || el.type === 'ellipse') {
-      const titled = canHoldLabels(el) && !!el.labels, thin = Math.min(el.width, el.height), long = Math.max(el.width, el.height);
-      if (thin <= (titled ? TITLED_BAR_WIDTH : BAR_WIDTH) && long >= (titled ? TITLED_BAR_LONG : BAR_LONG) * thin) rails.add(el.id);
-    }
   }
   // Lanes: unfilled rectangles side by side that share a whole edge (the bands of a swimlane). A line crosses a
   // lane on its way from one lane to another, as it crosses a rail.
@@ -319,10 +383,10 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     if (b && b !== a) { lanes.add(a.id); lanes.add(b.id); }
   }
   const quote = (t: string): string => `"${t.split('\n')[0].slice(0, 30)}"`;
-  const lines = els.filter(isLinear);
   for (const line of lines) {
     const pts = lineOutline(line);
-    const tied = new Set([line.startBinding?.elementId, line.endBinding?.elementId]);
+    // Tied to a joint, the line is tied to the joint's bar as well.
+    const tied = new Set([line.startBinding, line.endBinding].flatMap((b) => (b ? [b.elementId, jointOf.get(b.elementId)] : [])));
     const ends = [pts[0], pts[pts.length - 1]];
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
     const span = { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
@@ -341,7 +405,7 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
       if (!b || tied.has(el.id) || el.type === 'image' || lanes.has(el.id) || (!changed.has(line) && !changed.has(el))) continue;
       // A rail is crossed by the wires that pass it — but not where its title is written.
       if (rails.has(el.id)) {
-        if (canHoldLabels(el) && el.labels && titleBoxes(el, measure).some((t) => over(shrunk(t, TEXT_SLACK)))) out.push(`line over text: ${nameOf(line)} runs over the text of ${nameOf(el)} — lead the line another way, or move the text to another place of the bar`);
+        if (canHoldLabels(el) && el.labels && titleBoxes(el, measure).some((t) => over(shrunk(t, TEXT_SLACK)))) out.push(`line over text: ${nameOf(line)} runs over the text of ${nameOf(el)} — ${titleElsewhere(el, over)}`);
         continue;
       }
       // A shape round either end (a frame the line starts or ends in) is crossed on purpose: but not its texts.
