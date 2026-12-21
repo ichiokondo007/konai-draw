@@ -5768,7 +5768,7 @@ module.exports = async (ctx) => {
     await more('settings');
     await click('#settings-tabs [data-tab="templates"]'); await sleep(900);
     const rows = () => js(`[...document.querySelectorAll('#settings-pane .tpl-row')].map((r) => r.dataset.templateRow + (r.querySelector('[data-template-delete]') ? '-' : '')).join()`);
-    check('設定 → テンプレート lists them with their pictures; only the user\'s can be taken away', await rows() === '受付から通知まで-,three-tier,approval-flow,request-reply,before-after,idea-map'
+    check('設定 → テンプレート lists them with their pictures; only the user\'s can be taken away', await rows() === '受付から通知まで-,three-tier,approval-flow,request-reply,before-after,idea-map,fishbone,json-structure,er-overview,manual,wireframe'
       && await js(`[...document.querySelectorAll('#settings-pane .tpl-thumb')].every((i) => i.src.startsWith('data:image/png'))`), await rows());
     await shot('3-template-settings.png');
     await click('#settings-pane [data-template-default="受付から通知まで"]'); await sleep(500);
@@ -5781,7 +5781,7 @@ module.exports = async (ctx) => {
     await click('#settings-tabs [data-tab="templates"]'); await sleep(600);
     await click('#settings-pane [data-template-default="受付から通知まで"]'); await sleep(400);
     await click('#settings-pane [data-template-delete="受付から通知まで"]'); await sleep(600);
-    check('消す takes the user\'s template away', !fs.existsSync(savedFile) && await rows() === 'three-tier,approval-flow,request-reply,before-after,idea-map'
+    check('消す takes the user\'s template away', !fs.existsSync(savedFile) && await rows() === 'three-tier,approval-flow,request-reply,before-after,idea-map,fishbone,json-structure,er-overview,manual,wireframe'
       && JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === undefined, await rows());
     await click('#settings-close'); await sleep(300);
     wc.send('menu', 'new'); await sleep(500);
