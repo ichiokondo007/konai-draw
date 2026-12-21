@@ -233,6 +233,18 @@ test('wires from pin to pin: by ports, by little boxes on a part, by the text at
   ]);
   const m = measureDrawing(byPorts, { expect });
   assert.deepEqual(m.pinLinks, { found: 3, total: 3, missing: [] });
+  // The rail drawn as a bar with a dot where each wire joins it: the dots are joints of the bar. Without the bar, three dots join nothing.
+  const dotted = (bar: unknown[]) => scene([...parts,
+    { op: 'connect', from: 'mcu.GPIO4', to: 'sensor.DATA', kind: 'line' },
+    ...bar,
+    ...[['j1', 250], ['j2', 620], ['j3', 330]].map(([key, x]) => ({ op: 'create', element: { type: 'ellipse', key, x, y: 449, width: 12, height: 12 } })),
+    { op: 'connect', from: 'mcu.GND', to: 'j1', kind: 'line', route: 'elbow' },
+    { op: 'connect', from: 'sensor.GND', to: 'j2', kind: 'line', route: 'elbow' },
+    { op: 'connect', from: 'led.-', to: 'j3', kind: 'line', route: 'elbow' },
+  ]);
+  const joined = measureDrawing(dotted([{ op: 'create', element: { type: 'rectangle', key: 'gnd', x: 200, y: 450, width: 500, height: 10 } }]), { expect });
+  assert.deepEqual([joined.pinLinks, joined.looseLines], [{ found: 3, total: 3, missing: [] }, 0]);
+  assert.deepEqual(measureDrawing(dotted([]), { expect }).pinLinks.missing, ['mcu.GND>sensor.GND', 'mcu.GND>led.-']);
   // The rail has free ends and is no loose line; the wires on it do not cross each other.
   assert.deepEqual([m.looseLines, m.pass], [0, true]);
   // The wrong pin: named.

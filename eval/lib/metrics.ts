@@ -6,7 +6,7 @@ import { endPoints, isBindable, isLinear } from '../../src/core/bindings.ts';
 import { canHoldPorts, portName } from '../../src/core/ports.ts';
 import { canHoldLabels } from '../../src/core/labels.ts';
 import { sceneBounds } from '../../src/core/navigation.ts';
-import { countKind, crossingPairs, sceneNotes } from '../../src/core/warnings.ts';
+import { countKind, crossingPairs, jointsOf, sceneNotes } from '../../src/core/warnings.ts';
 import { outerBounds } from '../../src/core/rotate.ts';
 import { lineOutline } from '../../src/core/route.ts';
 import { shapeOf } from '../../src/core/shapes.ts';
@@ -346,6 +346,8 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const wires = new Map<string, Set<string>>();
   const pinsAt: { node: string; box: string; pin: string }[] = [];
   const wire = (a: string, b: string) => { wires.set(a, (wires.get(a) ?? new Set()).add(b)); wires.set(b, (wires.get(b) ?? new Set()).add(a)); };
+  // A dot drawn on a bar where a wire joins it is a joint of that bar (as the warnings take it).
+  for (const [dot, bar] of jointsOf(els)) wire(`el:${dot}`, `el:${bar}`);
   for (const l of lines) {
     for (const end of [0, 1] as const) {
       const t = terminal(l, end);

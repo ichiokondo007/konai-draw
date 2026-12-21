@@ -67,10 +67,27 @@ export function isBar(el: DrawElement): boolean {
   return thin <= (titled ? TITLED_BAR_WIDTH : BAR_WIDTH) && long >= (titled ? TITLED_BAR_LONG : BAR_LONG) * thin;
 }
 
+const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+/**
+ * The joints of a drawing: each dot or little square (JOINT px at most, no words) that lies on a bar, with the
+ * bar's id. A wire tied to a joint is tied to its bar.
+ */
+export function jointsOf(els: readonly DrawElement[]): Map<string, string> {
+  const out = new Map<string, string>();
+  const bars = els.filter((el) => isBindable(el) && isBar(el)).map((el) => ({ el, box: outerBounds(el) }));
+  if (!bars.length) return out;
+  for (const d of els) {
+    if ((d.type !== 'ellipse' && d.type !== 'rectangle') || Math.max(d.width, d.height) > JOINT || (canHoldLabels(d) && d.labels)) continue;
+    const bd = outerBounds(d);
+    const bar = bars.find((b) => b.el !== d && overlaps(bd, b.box));
+    if (bar) out.set(d.id, bar.el.id);
+  }
+  return out;
+}
+
 /** What is said of a drawing: what to mend, and what may be better mended. */
 export interface Notes { warnings: string[]; hints: string[] }
 
-const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
 /**
  * Where the words of a bar's texts are: as labelBoxes, but the middle text is taken as wide as its words (its
@@ -260,16 +277,7 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
   // Rails: what two or more lines are tied to and wires may cross — a line, or a thin bar drawn for one (a box
   // much longer than wide; with a title, thinner and longer still). A joint has a dot; a crossing without one reads as not joined.
   // A dot drawn on a bar for a joint (small, no words) stands for the bar: a wire tied to it is tied to the bar.
-  const jointOf = new Map<string, string>();
-  const bars = solid.filter(isBar);
-  if (bars.length) {
-    for (const d of solid) {
-      if ((d.type !== 'ellipse' && d.type !== 'rectangle') || Math.max(d.width, d.height) > JOINT || (canHoldLabels(d) && d.labels)) continue;
-      const bd = boxOf.get(d);
-      const bar = bd ? [...near(bd)].find((o) => { const bo = boxOf.get(o); return o !== d && bars.includes(o) && !!bo && overlaps(bd, bo); }) : undefined;
-      if (bar) jointOf.set(d.id, bar.id);
-    }
-  }
+  const jointOf = jointsOf(els);
   const tiedCount = new Map<string, number>();
   for (const l of els) {
     if (!isLinear(l)) continue;
