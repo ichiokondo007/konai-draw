@@ -196,3 +196,82 @@ test('a thin bar wires are tied to is a rail: a wire across it is no warning, an
   const cross = run([box('a', 0, 0), box('b', 400, 300), box('c', 400, 0), box('d', 0, 300), { op: 'connect', from: 'a', to: 'b' }, { op: 'connect', from: 'c', to: 'd' }]);
   assert.equal(of(cross.hints, 'lines cross').length, 1);
 });
+
+// A rail drawn as a bar with dots where the wires join it (2026-12-21, wiring-bus).
+const BUS = [
+  box('a', 0, -200), box('b', 400, -200), box('c', 0, 300), box('d', 400, 300),
+  { op: 'create', element: { type: 'rectangle', key: 'v33', x: -100, y: 100, width: 800, height: 10 } },
+  { op: 'create', element: { type: 'rectangle', key: 'gnd', x: -100, y: 150, width: 800, height: 10 } },
+];
+// A dot sits on its bar a little proud of it (wholly inside, the bar would hold it as a frame holds a thing).
+const dot = (key: string, x: number, bar: 'v33' | 'gnd', more: Record<string, unknown> = {}) => ({ op: 'create', element: { type: 'ellipse', key, x: x - 5, y: bar === 'v33' ? 97 : 147, width: 10, height: 10, ...more } });
+const wire = (from: string, at: number, to: string) => ({ op: 'connect', from, to, kind: 'line', fromSide: from === 'a' || from === 'b' ? 'bottom' : 'top', fromAt: at });
+const JOINED = [
+  wire('a', 0.5, 'j1'), wire('b', 0.5, 'j2'), wire('c', 0.5, 'j3'), wire('d', 0.5, 'j4'),
+  // Across the other bar on the way: the ground of a, the 3V3 of c.
+  wire('a', 0.8, 'j5'), wire('c', 0.2, 'j6'),
+];
+const dots = (more: Record<string, unknown> = {}) => [dot('j1', 60, 'v33', more), dot('j2', 460, 'v33', more), dot('j3', 60, 'gnd', more), dot('j4', 460, 'gnd', more), dot('j5', 96, 'gnd', more), dot('j6', 24, 'v33', more)];
+
+test('a dot on a bar is a joint: a wire tied to it is tied to the bar, which is then a rail', () => {
+  assert.deepEqual(run([...BUS, ...dots(), ...JOINED]).warnings, []);
+  // Little squares for dots: the same.
+  assert.deepEqual(run([...BUS, ...dots({ type: 'rectangle' }), ...JOINED]).warnings, []);
+  // The whole drawing counted again: the same.
+  assert.deepEqual(sceneNotes(run([...BUS, ...dots(), ...JOINED]).elements, measure).warnings, []);
+});
+
+test('a joint is small and has no words; a bar with one wire is no rail; a wire over a joint it is not tied to is said', () => {
+  // 25 px: a thing of its own, on the bar.
+  const big = run([...BUS, ...dots({ width: 25, height: 25 }), ...JOINED]);
+  assert.ok(of(big.warnings, 'overlap').length > 0 && of(big.warnings, 'line across a shape').length > 0, big.warnings.join('\n'));
+  const worded = run([...BUS, ...dots({ labels: { center: 'x' }, labelSize: 4 }), ...JOINED]);
+  assert.ok(of(worded.warnings, 'overlap').length > 0, worded.warnings.join('\n'));
+  // One wire on each bar: not rails, so the dot lies on a box and the wire of c runs across one.
+  const one = run([...BUS, dot('j1', 60, 'v33'), dot('j6', 24, 'v33'), dot('j3', 60, 'gnd'), wire('a', 0.5, 'j1'), wire('c', 0.2, 'j6'), wire('c', 0.5, 'j3')]);
+  assert.deepEqual(of(one.warnings, 'line across a shape').length, 1, one.warnings.join('\n'));
+  assert.equal(of(one.warnings, 'overlap').length, 1, one.warnings.join('\n'));
+  // A wire that runs over a joint of another wire reads as joined there: said.
+  const over = run([...BUS, ...dots(), ...JOINED, box('e', 200, -200), box('f', 200, 300), dot('j9', 260, 'v33'), { op: 'connect', from: 'e', to: 'f', kind: 'line', fromSide: 'bottom', toSide: 'top' }]);
+  const across = of(over.warnings, 'line across a shape');
+  assert.equal(across.length, 1, over.warnings.join('\n'));
+  assert.match(across[0], new RegExp(`runs over ${over.elements.find((el) => el.key === 'j9')?.id}`));
+});
+
+const opIn = (warning: string): unknown => JSON.parse(/(\{"op".*\})$/.exec(warning)?.[1] ?? 'null');
+
+test('label too big says how: off a bar and beside it, or a bigger shape', () => {
+  const r = run([{ op: 'create', element: { type: 'rectangle', key: 'bus', x: 0, y: 0, width: 14, height: 560, labels: { top: '3V3' } } }]);
+  const [said] = of(r.warnings, 'label too big for its shape');
+  assert.match(said, /beside the bar as a text/);
+  assert.deepEqual(opIn(said), { op: 'update', id: 'bus', set: { labels: { top: null } } });
+  assert.deepEqual(run([opIn(said)], r.elements).warnings, []);
+  const boxed = run([box('a', 0, 0, { width: 40, height: 30, labels: { center: 'a long name for a small box' } })]);
+  assert.match(of(boxed.warnings, 'label too big for its shape')[0], / — make the shape bigger, or the text shorter or smaller \(labelSize\)$/);
+});
+
+test('a wire over a bar\'s name says the end of the bar that is free, and the operation that moves the name there', () => {
+  const titled = (wires: number[], labels: Record<string, string> = { center: '3V3 共通線' }) => run([
+    box('a', 0, -200), box('b', 760, -200),
+    { op: 'create', element: { type: 'rectangle', key: 'rail', x: 0, y: 100, width: 900, height: 32, labels } },
+    { op: 'connect', from: 'a', to: 'rail', kind: 'line', toSide: 'top', toAt: 0.3 }, { op: 'connect', from: 'b', to: 'rail', kind: 'line', toSide: 'top', toAt: 0.7 },
+    ...wires.flatMap((x, i) => [box(`c${i}`, x - 60, -400), box(`d${i}`, x - 60, 300), { op: 'connect', from: `c${i}`, to: `d${i}`, kind: 'line', fromSide: 'bottom', toSide: 'top' }]),
+  ]);
+  const mid = titled([450]);
+  const [said] = of(mid.warnings, 'line over text');
+  assert.deepEqual(opIn(said), { op: 'update', id: 'rail', set: { labels: { center: null, left: '3V3 共通線' } } });
+  assert.deepEqual(run([opIn(said)], mid.elements).warnings, []);
+  assert.deepEqual(sceneNotes(run([opIn(said)], mid.elements).elements, measure).warnings, []);
+  // A wire over the left end too: the right end.
+  const left = titled([450, 30]);
+  assert.deepEqual(opIn(of(left.warnings, 'line over text')[0]), { op: 'update', id: 'rail', set: { labels: { center: null, right: '3V3 共通線' } } });
+  // An end that has a text of its own is not free.
+  const taken = titled([450], { center: '3V3 共通線', left: '+' });
+  assert.deepEqual(opIn(of(taken.warnings, 'line over text')[0]), { op: 'update', id: 'rail', set: { labels: { center: null, right: '3V3 共通線' } } });
+  // No end free: the name goes beside the bar.
+  const none = titled([450, 30, 870]);
+  const [off] = of(none.warnings, 'line over text');
+  assert.match(off, /beside the bar as a text/);
+  assert.deepEqual(opIn(off), { op: 'update', id: 'rail', set: { labels: { center: null } } });
+  assert.deepEqual(of(run([opIn(off)], none.elements).warnings, 'line over text'), []);
+});

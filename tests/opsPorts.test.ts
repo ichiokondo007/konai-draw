@@ -260,3 +260,77 @@ test('the caller\'s next style gives a new element its style fields only (the ed
   ], { ...ctx(), style }));
   assert.ok(r.elements.every((el) => el.strokeColor === '#e03131' && !('labelSize' in el)));
 });
+
+// A rail drawn as a thin bar (2026-12-21, wiring-bus): a wire tied to it with no place said drops straight onto it.
+const BAR_PARTS = [
+  { op: 'create', element: { type: 'rectangle', key: 'sensor', x: 100, y: 0, labels: { top: 'Sensor' }, ports: { bottom: ['VCC', 'GND'] } } },
+  { op: 'create', element: { type: 'rectangle', key: 'p', x: 500, y: 0, width: 120, height: 60 } },
+  { op: 'create', element: { type: 'rectangle', key: 'q', x: 300, y: 500, width: 120, height: 60 } },
+  { op: 'create', element: { type: 'rectangle', key: 'rail', x: 0, y: 300, width: 800, height: 10 } },
+  { op: 'create', element: { type: 'rectangle', key: 'post', x: 900, y: -100, width: 10, height: 600 } },
+];
+const keyed = (els: readonly DrawElement[], key: string) => els.find((el) => el.key === key);
+const wireOf = (els: readonly DrawElement[], key: string) => lineOf(keyed(els, key));
+
+test('a wire tied to a bar with no place said drops straight onto it, on the side it comes from', () => {
+  const r = ok(applyOps([], [
+    ...BAR_PARTS,
+    { op: 'connect', key: 'w1', from: 'sensor.VCC', to: 'rail', kind: 'line' },
+    { op: 'connect', key: 'w2', from: 'p', to: 'rail', kind: 'line' },
+    { op: 'connect', key: 'w3', from: 'q', to: 'rail', kind: 'line' },
+    { op: 'connect', key: 'w4', from: 'rail', to: 'sensor.GND', kind: 'line' },
+    { op: 'connect', key: 'w5', from: 'p', to: 'post', kind: 'line' },
+  ], ctx()));
+  const rail = keyed(r.elements, 'rail'), post = keyed(r.elements, 'post');
+  for (const key of ['w1', 'w2', 'w3', 'w4']) {
+    const [a, b] = ends(wireOf(r.elements, key));
+    assert.ok(Math.abs(a[0] - b[0]) < 0.1, `${key} is upright: ${a} ${b}`);
+  }
+  assert.equal(wireOf(r.elements, 'w1').endBinding?.side, 'top');
+  assert.equal(wireOf(r.elements, 'w2').endBinding?.side, 'top');
+  assert.ok(Math.abs(ends(wireOf(r.elements, 'w2'))[1][0] - 560) < 0.1);
+  assert.equal(wireOf(r.elements, 'w3').endBinding?.side, 'bottom');
+  assert.deepEqual([wireOf(r.elements, 'w4').startBinding?.elementId, wireOf(r.elements, 'w4').startBinding?.side], [rail?.id, 'top']);
+  // An upright bar: level, onto its left.
+  const [a, b] = ends(wireOf(r.elements, 'w5'));
+  assert.ok(Math.abs(a[1] - b[1]) < 0.1 && Math.abs(a[1] - 30) < 0.1, `${a} ${b}`);
+  assert.deepEqual([wireOf(r.elements, 'w5').endBinding?.elementId, wireOf(r.elements, 'w5').endBinding?.side], [post?.id, 'left']);
+  // No warning, and the bars are rails.
+  assert.deepEqual(r.warnings, []);
+});
+
+test('a place said on a bar is kept; a box that is no bar is as before; past the bar\'s end the wire stops at the end', () => {
+  const r = ok(applyOps([], [
+    ...BAR_PARTS,
+    { op: 'create', element: { type: 'rectangle', key: 'far', x: 1200, y: 0, width: 120, height: 60 } },
+    { op: 'create', element: { type: 'rectangle', key: 'ported', x: 0, y: 700, width: 800, height: 10, ports: [{ id: 'n1', name: '', side: 'top', at: 0.25 }] } },
+    { op: 'connect', key: 's', from: 'p', to: 'rail', toSide: 'top' },
+    { op: 'connect', key: 'sa', from: 'p', to: 'rail', toSide: 'top', toAt: 0.1 },
+    { op: 'connect', key: 'an', from: 'p', to: 'rail', toAnchor: [0.5, 0.5] },
+    { op: 'connect', key: 'po', from: 'q', to: 'ported', toPort: 'n1' },
+    { op: 'connect', key: 'box', from: 'p', to: 'q' },
+    { op: 'connect', key: 'end', from: 'far', to: 'rail' },
+  ], ctx()));
+  const id = (key: string) => keyed(r.elements, key)?.id;
+  assert.deepEqual(wireOf(r.elements, 's').endBinding, { elementId: id('rail'), side: 'top' });
+  assert.deepEqual(wireOf(r.elements, 'sa').endBinding, { elementId: id('rail'), side: 'top', at: 0.1 });
+  assert.deepEqual(wireOf(r.elements, 'an').endBinding, { elementId: id('rail'), anchor: [0.5, 0.5] });
+  assert.deepEqual(wireOf(r.elements, 'po').endBinding, { elementId: id('ported'), port: 'n1' });
+  assert.deepEqual(wireOf(r.elements, 'box').endBinding, { elementId: id('q') });
+  assert.deepEqual(wireOf(r.elements, 'end').endBinding, { elementId: id('rail'), side: 'top', at: 1 });
+});
+
+test('reconnect onto a bar drops straight too; an end left as it is stays', () => {
+  const made = ok(applyOps([], [...BAR_PARTS, { op: 'connect', key: 'w', from: 'p', to: 'q', kind: 'line' }], ctx()));
+  const r = ok(applyOps(made.elements, [{ op: 'reconnect', id: 'w', to: 'rail' }], ctx()));
+  const w = wireOf(r.elements, 'w');
+  assert.deepEqual(w.endBinding, { elementId: keyed(r.elements, 'rail')?.id, side: 'top', at: 0.7 });
+  const [a, b] = ends(w);
+  assert.ok(Math.abs(a[0] - b[0]) < 0.1, `${a} ${b}`);
+  // A side said: as before.
+  const sided = ok(applyOps(made.elements, [{ op: 'reconnect', id: 'w', to: 'rail', toSide: 'bottom' }], ctx()));
+  assert.deepEqual(wireOf(sided.elements, 'w').endBinding, { elementId: keyed(sided.elements, 'rail')?.id, side: 'bottom' });
+  // Nothing said of the end on the bar: it stays where it is.
+  const again = ok(applyOps(r.elements, [{ op: 'reconnect', id: 'w', from: 'sensor' }], ctx()));
+  assert.deepEqual(wireOf(again.elements, 'w').endBinding, w.endBinding);
+});
