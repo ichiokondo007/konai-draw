@@ -199,7 +199,7 @@ function applySequence(given: Fields, host: KindHost, before: KindRecord | undef
 
 // ---- ER ----
 
-const ER_FIELDS = ['op', 'key', 'tables', 'relations', 'layout', 'x', 'y'];
+const ER_FIELDS = ['op', 'key', 'tables', 'relations', 'layout', 'nodesep', 'ranksep', 'x', 'y'];
 const TABLE_FIELDS = ['key', 'name', 'columns'];
 const COLUMN_FIELDS = ['name', 'type', 'pk', 'fk', 'key'];
 const RELATION_FIELDS = ['from', 'to', 'kind', 'label', 'key', 'fromCard', 'toCard'];
@@ -241,7 +241,9 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
   if (raw.layout !== undefined && !keep && !DIRECTIONS.includes(String(raw.layout))) throw new KindError('layout must be TB, LR, BT, RL or keep');
   const tables = written.map((t, i) => {
     const key = aKey(t.key, `tables[${i}].key`);
-    const columns = entries(t, 'columns', COLUMN_FIELDS, 'a column').map((c, j) => {
+    // (A column written as its name alone is that column.)
+    const named: Fields = Array.isArray(t.columns) ? { ...t, columns: t.columns.map((c: unknown) => (typeof c === 'string' ? { name: c } : c)) } : t;
+    const columns = entries(named, 'columns', COLUMN_FIELDS, 'a column').map((c, j) => {
       // key: "pk" / "fk" say the same as pk: true / fk: true; fk may name what it refers to (table.column, or a table for its key).
       if (c.key !== undefined && c.key !== 'pk' && c.key !== 'fk') throw new KindError(`tables[${i}].columns[${j}].key must be pk or fk (or write pk: true, fk: "table.column")`);
       if (c.fk !== undefined && typeof c.fk !== 'string' && typeof c.fk !== 'boolean') throw new KindError(`tables[${i}].columns[${j}].fk must be true, or what it refers to: "table.column"`);
@@ -353,7 +355,7 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
   const pairs = relations.filter((r) => r.from.table !== r.to.table).map((r) => [r.from.table, r.to.table]);
   if (!keep && tables.length >= 2) {
     const at = x0 !== undefined || y0 !== undefined || anyBefore ? {} : origin;
-    host.run({ op: 'layout', ids: tables.map((t) => t.key), direction: raw.layout ?? 'LR', edges: pairs, nodesep: 60, ranksep: 120, ...at, ...(x0 === undefined ? {} : { x: x0 }), ...(y0 === undefined ? {} : { y: y0 }) }, 'er');
+    host.run({ op: 'layout', ids: tables.map((t) => t.key), direction: raw.layout ?? 'LR', edges: pairs, nodesep: number(raw.nodesep, 'nodesep') ?? 60, ranksep: number(raw.ranksep, 'ranksep') ?? 120, ...at, ...(x0 === undefined ? {} : { x: x0 }), ...(y0 === undefined ? {} : { y: y0 }) }, 'er');
   } else {
     let x = x0 ?? origin.x;
     for (const key of fresh) {
@@ -375,7 +377,13 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
     // Each end on its column's row (it follows the row when rows come and go). A table drawn by its name alone has
     // no rows to tell apart: an end is on its side, and several there are spread along it.
     const fromRowed = from.cells.length > 1, toRowed = to.cells.length > 1;
-    const ends = { from: r.from.table, to: r.to.table, ...(fromRowed ? { fromRow: Math.min(r.from.row, from.cells.length - 1) } : {}), ...(toRowed ? { toRow: Math.min(r.to.row, to.cells.length - 1) } : {}), fromSide: fromRight ? 'right' : 'left', toSide: apart && fromRight ? 'left' : 'right' };
+    // An end on a table of its name alone may be on its top or bottom too: where the tables stand one over the
+    // other (or run from the top down and are apart that way), the sides that face each other up and down.
+    const gapX = Math.max(to.x - (from.x + from.width), from.x - (to.x + to.width)), gapY = Math.max(to.y - (from.y + from.height), from.y - (to.y + to.height));
+    const upDown = gapY > 0 && (gapX <= 0 || raw.layout === 'TB' || raw.layout === 'BT'), above = from.y < to.y;
+    const ends = { from: r.from.table, to: r.to.table,
+      ...(fromRowed ? { fromRow: Math.min(r.from.row, from.cells.length - 1), fromSide: fromRight ? 'right' : 'left' } : { fromSide: upDown ? (above ? 'bottom' : 'top') : fromRight ? 'right' : 'left' }),
+      ...(toRowed ? { toRow: Math.min(r.to.row, to.cells.length - 1), toSide: apart && fromRight ? 'left' : 'right' } : { toSide: upDown ? (above ? 'top' : 'bottom') : apart && fromRight ? 'left' : 'right' }) };
     let was = host.keyed(key);
     if (was && !isLinear(was)) throw new KindError(`${path}: ${key} is a ${was.type}, not a line`);
     // (A line whose table got its first column, or lost its last, is drawn anew.)

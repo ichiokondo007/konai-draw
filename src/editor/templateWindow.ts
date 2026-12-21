@@ -3,7 +3,7 @@
 // template with its name, when to use it, tags, and which of its words are slots —; and the list of them in the
 // settings. Nothing about what a template is lives here: reading, finding and writing one is core/templates.ts,
 // and placing one is the template operation (core/ops.ts), as an agent places it.
-import { layeredTemplates, rankTemplates, readTemplate, templateIdFrom, templateText, wordsOf } from '../core/templates.ts';
+import { layeredTemplates, rankTemplates, readTemplate, templateIdFrom, templateText, slotWords, wordsOf } from '../core/templates.ts';
 import type { Template, TemplateSlot } from '../core/templates.ts';
 import { builtinTemplates } from '../core/builtinTemplates.ts';
 import { isKey } from '../core/scene.ts';
@@ -113,8 +113,8 @@ export function installTemplateWindow(editor: Editor): void {
       h('p', { class: 'tpl-about' }, h('strong', { text: picked.name }), picked.description ? `　${picked.description}` : '', picked.tags.length ? `　［${picked.tags.join('、')}］` : ''),
       ...(picked.slots.length ? [h('p', { class: 'tpl-how', text: '差し替える文字（空のままなら、テンプレートの文字のままです）' })] : []),
       ...picked.slots.filter((s) => s.what !== 'cells' && s.what !== 'icon').map((s) => {
-        const el = picked.elements.find((e) => e.key === s.key);
-        return h('label', { class: 'tpl-slot' }, h('span', { text: s.hint || (el ? wordsOf(el) : s.key) }), h('input', { type: 'text', 'data-slot': s.key, placeholder: el ? wordsOf(el) : '' }));
+        const now = slotWords(picked, s.key);
+        return h('label', { class: 'tpl-slot' }, h('span', { text: s.hint || now || s.key }), h('input', { type: 'text', 'data-slot': s.key, placeholder: now }));
       })) : null;
     body.replaceChildren(search, list, ...(none ? [h('p', { class: 'tpl-none', text: none })] : []), ...(detail ? [detail] : []));
   }

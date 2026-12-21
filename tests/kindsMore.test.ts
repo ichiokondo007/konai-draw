@@ -217,7 +217,7 @@ test('manual: a title, the steps numbered from the top with their words, a cauti
   assert.deepEqual(numbers.map((n) => (n.type === 'rectangle' ? n.labels?.center : '')), ['1', '2', '3', '4']);
   assert.ok(numbers.every((n, i) => (i ? n.y > numbers[i - 1].y + numbers[i - 1].height : n.y > title.y + title.height)), 'from the top down');
   const words = (k: string): string => { const el = key(els, k); return el.type === 'text' ? el.text : el.type === 'rectangle' ? el.labels?.center ?? '' : ''; };
-  assert.deepEqual([words('manual.1.title'), words('manual.2.text'), words('manual.2.caution'), words('manual.3.note'), words('manual.4.title')], ['申請画面を開く', '写真を選びます。', '注意：金額が読めない写真は差し戻されます。', '補足：承認は 3 営業日以内です。', '結果のメールを待つ']);
+  assert.deepEqual([words('manual.1.title'), words('manual.2.text'), words('manual.2.caution'), words('manual.3.note'), words('manual.4.title')], ['申請画面を開く', '写真を選びます。', '注意：金額が読めない写\n真は差し戻されます。', '補足：承認は 3 営業日以内です。', '結果のメールを待つ']);
   assert.ok(key(els, 'manual.1.title').x > numbers[0].x + numbers[0].width && Math.abs(key(els, 'manual.1.title').y - numbers[0].y) < 20, 'the words beside the number');
   // The screen of the first step: beside its words, its parts inside.
   const screen = key(els, 'manual.1.screen');
@@ -374,4 +374,25 @@ test('the writing line by line keeps what a kind was told: an er of names alone 
     { key: 'a', title: 'A', parts: [{ type: 'input', label: '名前', placeholder: '山田' }, { type: 'checkbox', label: '同意する', checked: true, key: 'agree' }, { type: 'button', label: '次へ', key: 'next' }] },
     { key: 'b', title: 'B', parts: [{ type: 'text', label: 'x' }, { type: 'nav', label: '店', items: ['買う', '売る'] }, { type: 'table', label: '在庫', columns: ['品', '数'], rows: [['りんご', '2'], ['みかん', '1']] }] }],
     links: [{ from: 'a.next', to: 'b', label: '進む' }] });
+});
+
+test('what is to be changed may be said another way: key for id, keys for ids; a column by its name alone; a JSON\'s name for its title; a line\'s end is changed with reconnect', () => {
+  const first = run([], [{ op: 'diagram', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }, { key: 'c', label: 'C' }], edges: [{ from: 'a', to: 'b' }] }]);
+  const second = run(first.elements, [{ op: 'update', key: 'a', set: { label: 'Alpha' } }, { op: 'delete', keys: ['c'] }, { op: 'move', key: 'b', dx: 10, dy: 0 }, { op: 'reconnect', key: 'a>b', toSide: 'top' }]);
+  const a = key(second.elements, 'a');
+  assert.deepEqual([a.type === 'rectangle' && a.labels?.center, second.elements.some((e) => e.key === 'c'), key(second.elements, 'b').x - key(first.elements, 'b').x, line(second.elements, 'a>b').endBinding?.side], ['Alpha', false, 10, 'top']);
+  assert.match(refused(first.elements, [{ op: 'update', id: 'a>b', set: { toSide: 'top' } }]), /toSide: not a field of arrow that can be set \(a line's ends are changed with reconnect: \{op:"reconnect", id, toSide: …\}\)/);
+  const er = run([], [{ op: 'er', nodesep: 80, ranksep: 140, tables: [{ key: 'customer', name: '顧客', columns: ['顧客ID', '名前'] }, { key: 'order', name: '注文', columns: ['注文ID', '顧客ID'] }], relations: [{ from: 'customer', to: 'order', kind: '1-n' }] }]);
+  assert.deepEqual(er.warnings, []);
+  assert.deepEqual(table(er.elements, 'order').cells.map((r) => r[0].text), ['注文', '注文ID', '顧客ID']);
+  assert.equal(key(er.elements, 'order').x - (key(er.elements, 'customer').x + key(er.elements, 'customer').width), 140);
+  const json = run([], [{ op: 'json', name: '注文', value: { id: 1 } }]);
+  assert.equal(table(json.elements, 'json').cells[0][0].text, '注文');
+});
+
+test('er overview from the top down: the relations leave by the bottom and arrive at the top', () => {
+  const r = run([], [{ op: 'er', layout: 'TB', tables: [{ key: 'a', name: '部署' }, { key: 'b', name: '社員' }, { key: 'c', name: '作業' }], relations: [{ from: 'a', to: 'b', kind: '1-n' }, { from: 'b', to: 'c', kind: '1-n' }] }]);
+  assert.deepEqual(r.warnings, []);
+  assert.deepEqual([line(r.elements, 'a>b').startBinding?.side, line(r.elements, 'a>b').endBinding?.side], ['bottom', 'top']);
+  assert.ok(key(r.elements, 'a').y < key(r.elements, 'b').y && key(r.elements, 'b').y < key(r.elements, 'c').y);
 });

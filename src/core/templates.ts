@@ -168,18 +168,24 @@ export function templatesNear(templates: readonly Template[], name: string): Tem
   return templates.map((t) => ({ t, n: score(t) })).filter((s) => s.n > 0).sort((a, b) => b.n - a.n).slice(0, 5).map((s) => s.t);
 }
 
+/** The words a slot holds now: what the kind that made the template was told of it (a step's title, a screen's name), else the element's own. */
+export function slotWords(t: Pick<Template, 'elements' | 'appState'>, key: string): string {
+  const told = (t.appState.kinds ?? []).map((k) => wordsIn(k.spec, key, k.key)).find((w) => w !== null);
+  if (told !== undefined && told !== null) return told;
+  const el = t.elements.find((e) => e.key === key);
+  return el ? wordsOf(el) : '';
+}
+
 /** A template as a list shows it to an agent: no picture, the slots with the words they hold now. */
 export function templateListing(t: Template): Record<string, unknown> {
   const box = unionOuterBounds(t.elements);
-  const byKey = new Map(t.elements.filter((el) => el.key !== undefined).map((el) => [el.key, el]));
-  const kind = templateKind(t), kinds = t.appState.kinds ?? [];
+  const kind = templateKind(t);
   return {
     id: t.id, name: t.name, ...(t.description ? { description: t.description } : {}), ...(t.tags.length ? { tags: t.tags } : {}),
     ...(kind ? { kind } : {}), ...(t.appState.theme ? { theme: t.appState.theme } : {}),
     size: { width: Math.round(box?.width ?? 0), height: Math.round(box?.height ?? 0) }, elements: t.elements.length,
     slots: t.slots.map((s) => {
-      const el = byKey.get(s.key);
-      return { key: s.key, ...(s.hint ? { hint: s.hint } : {}), ...(s.what === 'cells' || s.what === 'icon' ? { what: s.what } : {}), now: kinds.map((k) => wordsIn(k.spec, s.key, k.key)).find((w) => w !== null) ?? (el ? wordsOf(el) : '') };
+      return { key: s.key, ...(s.hint ? { hint: s.hint } : {}), ...(s.what === 'cells' || s.what === 'icon' ? { what: s.what } : {}), now: slotWords(t, s.key) };
     }),
     ...(t.how ? { how: t.how } : {}),
   };

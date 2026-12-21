@@ -37,6 +37,18 @@ interface Part { type: PartType; key?: string; label: string; raw: Fields; path:
 interface Laid { host: KindHost; made: string[]; screen: string; count: number; named: Map<string, { key: string; box: Box }>; boxes: Box[]; japanese: boolean; seen: Set<string>; narrow?: boolean }
 
 const wrapped = (host: KindHost, words: string, size: number, width: number): string => wrapText(words, Math.max(40, width), (l) => host.measure(l, size)).join('\n');
+/** Words broken into as few lines as `width` takes, the lines about as long as each other (no line of a letter or two at the end). */
+function balanced(host: KindHost, words: string, size: number, width: number): string {
+  let best = wrapped(host, words, size, width);
+  const lines = best.split('\n').length;
+  if (lines < 2) return best;
+  for (let w = width * 0.95; w > width * 0.45; w -= width * 0.05) {
+    const narrower = wrapped(host, words, size, w);
+    if (narrower.split('\n').length !== lines) break;
+    best = narrower;
+  }
+  return best;
+}
 const strings = (v: unknown, path: string): string[] => {
   if (v === undefined) return [];
   if (!Array.isArray(v)) throw new KindError(`${path} must be a list of texts`);
@@ -442,7 +454,7 @@ export function applyManual(given: Fields, host: KindHost, before: KindRecord | 
     const say = (part: string, words: string, size: number): void => {
       const k = piece(s.key, part, s.path);
       clear(host, k, ['text'], s.path);
-      at += putText(host, k, s.path, { x: wordsLeft, y: Math.round(at), text: wrapped(host, words, size, HOW.words), fontSize: size }).height + 10;
+      at += putText(host, k, s.path, { x: wordsLeft, y: Math.round(at), text: balanced(host, words, size, HOW.words), fontSize: size }).height + 10;
       made.push(k);
     };
     say('title', s.title, HOW.step);
@@ -451,7 +463,8 @@ export function applyManual(given: Fields, host: KindHost, before: KindRecord | 
     for (const [part, words, colour, lead] of [['caution', s.caution, 'red', japanese ? '注意：' : 'Caution: '], ['note', s.note, 'skyBlue', japanese ? '補足：' : 'Note: ']] as const) {
       if (!words) continue;
       const k = piece(s.key, part, s.path);
-      const label = wrapped(host, `${lead}${words}`, 15, HOW.words - 36);
+      // (Broken a little short of the box's room: the letters as drawn may be wider than as measured here.)
+      const label = balanced(host, `${lead}${words}`, 15, (HOW.words - 36) * 0.9);
       const height = label.split('\n').length * 21 + 22;
       clear(host, k, ['rectangle'], s.path);
       putBox(host, k, s.path, { x: wordsLeft, y: Math.round(at + 2), width: HOW.words, height, label, labelSize: 15, cornerRadius: 6, style: { preset: 'card', color: colour } });

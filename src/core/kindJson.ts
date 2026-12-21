@@ -3,8 +3,9 @@
 // what it holds, to the right of it. The value itself is what is written — konai-draw reads the types, the
 // lengths of lists and the nesting. Done through the ordinary operations by lasting keys, as every kind.
 // Pure, no DOM. See docs/superpowers/specs/2026-12-22-examples-design.md §2.2.
-import { KindError, aKey, dropStale, freeOrigin, joinedKey, number, placeAt, putLine, putTable, text } from './kindBase.ts';
+import { KindError, aKey, dropStale, freeOrigin, joinedKey, number, placeAt, putLine, putTable, text, widthOf } from './kindBase.ts';
 import type { Fields, KindHost, KindRecord } from './kindBase.ts';
+import { NEW_COLUMN_MAX, TABLE_FONT_SIZE, TABLE_PAD_X } from './table.ts';
 
 const JSON_FIELDS = ['op', 'key', 'value', 'text', 'title', 'items', 'depth', 'x', 'y'];
 export const JSON_EXAMPLE = '{op:"json", title:"order", value:{id:1024, customer:{name:"Sato", vip:true}, items:[{sku:"A-1", qty:2}]}}';
@@ -28,7 +29,10 @@ function plain(v: unknown): string {
 export function applyJson(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
   // data is another word for value; a text given as the value is read as the JSON it holds.
   const { data, json, ...others } = given;
-  const raw: Fields = given.value === undefined && given.text === undefined && (data !== undefined || json !== undefined) ? { ...others, [typeof (data ?? json) === 'string' ? 'text' : 'value']: data ?? json } : given;
+  const valued: Fields = given.value === undefined && given.text === undefined && (data !== undefined || json !== undefined) ? { ...others, [typeof (data ?? json) === 'string' ? 'text' : 'value']: data ?? json } : given;
+  // name and label are other words for title.
+  const { name: called, label, ...unnamed } = valued;
+  const raw: Fields = valued.title === undefined && (called !== undefined || label !== undefined) ? { ...unnamed, title: called ?? label } : valued;
   const extra = Object.keys(raw).find((k) => !JSON_FIELDS.includes(k));
   if (extra !== undefined) throw new KindError(`${extra}: not a field of json (${JSON_FIELDS.filter((k) => k !== 'op').join(', ')})`);
   const name = raw.key === undefined ? 'json' : aKey(raw.key, 'key');
@@ -94,7 +98,14 @@ export function applyJson(given: Fields, host: KindHost, before: KindRecord | un
   const made: string[] = [];
   const rootWas = host.keyed(root.key);
   for (const n of all) {
-    putTable(host, n.key, n.key, [[n.title, n.mark], ...n.rows.map((r) => [r.name, r.value])]);
+    const rows = [[n.title, n.mark], ...n.rows.map((r) => [r.name, r.value])];
+    putTable(host, n.key, n.key, rows);
+    // A column has a little room to spare: a value is one line, though its letters be drawn wider than measured here.
+    const drawn = host.keyed(n.key);
+    if (drawn?.type === 'table') {
+      const wide = drawn.columnWidths.map((w, c) => Math.max(w, Math.min(NEW_COLUMN_MAX, Math.round(Math.max(...rows.map((r) => widthOf(host, r[c] ?? '', drawn.labelSize ?? TABLE_FONT_SIZE))) * 1.12 + TABLE_PAD_X * 2 + 4))));
+      if (wide.some((w, c) => w > drawn.columnWidths[c])) host.run({ op: 'update', id: n.key, set: { columnWidths: wide } }, n.key);
+    }
     made.push(n.key);
   }
   // Laid out: each table right of the one that holds it, those of one table one under the other, a table level

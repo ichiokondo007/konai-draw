@@ -534,6 +534,8 @@ function setLabel(el: DrawElement, given: unknown, value: unknown): DrawElement 
 
 /** What to write instead, for a field of set that is no field of this element but plainly means its text. */
 function textHint(k: string, el: DrawElement): string {
+  // A line's ends are not fields of the line.
+  if (isLinear(el) && /^(from|to)(Side|At|Port|Row|Anchor)?$/.test(k)) return ` (a line's ends are changed with reconnect: {op:"reconnect", id, ${k}: …})`;
   if (!/^(labels?|texts?)\b/.test(k)) return '';
   if (el.type === 'table') return ' (a table\'s texts: cells: [{row, col, text}])';
   if (el.type === 'text' || el.type === 'note') return ' (its words: text: "…")';
@@ -991,7 +993,15 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   /** The kinds the drawing holds, once a kind operation changed them. */
   let kinds: KindRecord[] | undefined;
   /** One operation applied to `els`; a refusal is thrown. */
-  const runOp = (op: Fields): void => {
+  const runOp = (given: Fields): void => {
+      // What is to be changed, said another way: key for id (update, reconnect, label), keys / key / id for ids (delete, move, duplicate, reorder).
+      let op = given;
+      if (op.id === undefined && typeof op.key === 'string' && (op.op === 'update' || op.op === 'reconnect' || op.op === 'label')) { const { key: said, ...rest } = op; op = { ...rest, id: said }; }
+      if (op.ids === undefined && (op.op === 'delete' || op.op === 'move' || op.op === 'duplicate' || op.op === 'reorder')) {
+        const { keys, key: one, id, ...rest } = op;
+        const said = Array.isArray(keys) ? keys : typeof one === 'string' ? [one] : typeof id === 'string' ? [id] : undefined;
+        if (said) op = { ...rest, ids: said };
+      }
       switch (op.op) {
         case 'create': {
           // A frame (contains) is placed round its members and sent to the very back.

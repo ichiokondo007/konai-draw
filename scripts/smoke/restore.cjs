@@ -4789,6 +4789,28 @@ module.exports = async (ctx) => {
     check('ports: an end let go inside a shape is tied to the shape as a whole', JSON.stringify(w2.endBinding) === JSON.stringify({ elementId: sensor.id }), JSON.stringify(w2.endBinding));
     await key('Escape');
 
+    // A table's rows: an end let go by the table's left edge takes the row there, and follows it when a row is put in above.
+    const tabled = await apply([
+      { op: 'create', ref: 't', element: { type: 'table', key: 'rows', x: 900, y: 420, rows: [['注文', ''], ['id', 'int'], ['顧客ID', 'int'], ['日付', 'date']] } },
+      { op: 'connect', ref: 'r', key: 'rowline', from: 'sensor', to: 'rows', kind: 'line' },
+    ]);
+    let rowsT = await get(tabled.refs?.t), rowLine = await get(tabled.refs?.r);
+    const rowY = (t, r) => t.y + t.rowHeights.slice(0, r).reduce((a, h) => a + h, 0) + t.rowHeights[r] / 2;
+    await key('Escape'); await sel(rowLine.id); await sleep(200);
+    const tieSeen = await dragEnd(1, [rowsT.x + 2, rowY(rowsT, 2) + 3], tie);
+    rowLine = await get(rowLine.id);
+    check('rows: an end let go by a table\'s left edge is tied to the row there', JSON.stringify(rowLine.endBinding) === JSON.stringify({ elementId: rowsT.id, side: 'left', row: 2 }) && Math.abs(tips(rowLine)[1][1] - rowY(rowsT, 2)) < 1.5 && tieSeen?.row === 2, JSON.stringify([rowLine.endBinding, tips(rowLine)[1], rowY(rowsT, 2), tieSeen]));
+    await shot('3b-end-on-a-table-row.png');
+    await apply([{ op: 'tableInsert', id: 'rows', row: 1 }]);
+    rowsT = await get(rowsT.id); rowLine = await get(rowLine.id);
+    check('rows: a row put in above, the end is on its row still (one further down)', rowLine.endBinding.row === 3 && rowsT.cells[3][0].text === '顧客ID' && Math.abs(tips(rowLine)[1][1] - rowY(rowsT, 3)) < 1.5, JSON.stringify([rowLine.endBinding, tips(rowLine)[1]]));
+    await key('Escape'); await sel(rowLine.id); await sleep(200);
+    await dragEnd(1, [rowsT.x + rowsT.width / 2, rowsT.y + rowsT.height / 2]);
+    rowLine = await get(rowLine.id);
+    check('rows: an end let go in the middle of a table is tied to the table as a whole', JSON.stringify(rowLine.endBinding) === JSON.stringify({ elementId: rowsT.id }), JSON.stringify(rowLine.endBinding));
+    await key('Escape');
+    await apply([{ op: 'delete', ids: ['rowline', 'rows'] }]);
+
     // The right-click menu on the outline: a port added there, named in the little box, one undo step.
     await rightClick([350, 390]);
     const edgeItems = await menuItems();
@@ -5600,7 +5622,7 @@ module.exports = async (ctx) => {
     const tabs = () => js(`[...document.querySelectorAll('#kind-tabs button')].map((b) => b.textContent + (b.getAttribute('aria-selected') === 'true' ? '*' : '')).join()`);
     const setText = (t) => js(`(() => { const e = document.getElementById('kind-text'); e.value = ${JSON.stringify(t)}; e.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     const said = () => js(`(() => { const m = document.getElementById('kind-message'); return m.hidden ? '' : m.textContent; })()`);
-    check('型から作る… opens the window with the four kinds, the first chosen, a sample shown as a hint', await js(`!document.getElementById('kind-window').hidden`) && await tabs() === 'シーケンス図*,ER 図,スイムレーン,マインドマップ'
+    check('型から作る… opens the window with the eight kinds, the first chosen, a sample shown as a hint', await js(`!document.getElementById('kind-window').hidden`) && await tabs() === 'シーケンス図*,ER 図,スイムレーン,マインドマップ,石川図,JSON,画面設計,手順書'
       && (await js(`document.getElementById('kind-text').placeholder`)).includes('->') && await js(`document.getElementById('kind-text').value`) === '');
     await setText('利用者 -> Web: ログイン画面を開く\nWeb -> API: 認証を依頼\nこれは読めない行');
     await shot('2-kind-window.png');
@@ -5613,7 +5635,7 @@ module.exports = async (ctx) => {
     await shot('2-kind-window-made.png');
     await click('#more-button'); await sleep(250);
     await click('#more-menu [data-item="kinds"]'); await sleep(400);
-    check('opened again, the window shows what the drawing holds, marked, and offers 作り直す', await tabs() === 'シーケンス図 ●*,ER 図,スイムレーン,マインドマップ' && (await js(`document.getElementById('kind-text').value`)).split('\n')[2] === 'API --> Web: 結果' && await js(`document.getElementById('kind-run').textContent`) === '作り直す');
+    check('opened again, the window shows what the drawing holds, marked, and offers 作り直す', await tabs() === 'シーケンス図 ●*,ER 図,スイムレーン,マインドマップ,石川図,JSON,画面設計,手順書' && (await js(`document.getElementById('kind-text').value`)).split('\n')[2] === 'API --> Web: 結果' && await js(`document.getElementById('kind-run').textContent`) === '作り直す');
     await setText('利用者 -> Web: ログイン画面を開く\nWeb -> API: 認証を依頼\nAPI -> DB: 利用者を検索\nDB --> API: 利用者の情報\nAPI --> Web: 結果\nWeb --> 利用者: ホーム画面');
     const count = (await els()).length;
     await click('#kind-run'); await sleep(600);
@@ -5624,9 +5646,36 @@ module.exports = async (ctx) => {
     await click('#more-button'); await sleep(250);
     await click('#more-menu [data-item="kinds"]'); await sleep(400);
     await click('#kind-tabs [data-kind="mindmap"]'); await sleep(250);
-    check('another kind is chosen by its tab', await tabs() === 'シーケンス図 ●,ER 図,スイムレーン,マインドマップ*' && (await js(`document.getElementById('kind-how').textContent`)).includes('字下げ'));
+    check('another kind is chosen by its tab', await tabs() === 'シーケンス図 ●,ER 図,スイムレーン,マインドマップ*,石川図,JSON,画面設計,手順書' && (await js(`document.getElementById('kind-how').textContent`)).includes('字下げ'));
     await click('#kind-run'); await sleep(600);
     check('an empty box makes the sample of the kind, beside what is there', !!(await by('mindmap')) && (await by('mindmap')).x > (await by('Web')).x && (await S('s.kinds')).map((k) => k.kind).join() === 'sequence,mindmap');
+    // The kinds of the examples: each made from its sample with no warning; a wireframe written line by line and shown again as written.
+    for (const [kind, made] of [['fishbone', 'fishbone.effect'], ['json', 'json'], ['manual', 'manual.title']]) {
+      wc.send('menu', 'new'); await sleep(400);
+      await click('#more-button'); await sleep(250);
+      await click('#more-menu [data-item="kinds"]'); await sleep(400);
+      await click(`#kind-tabs [data-kind="${kind}"]`); await sleep(250);
+      await click('#kind-run'); await sleep(700);
+      const notes = await js(`window.__konaiDebug.applyOps([]).warnings`);
+      check(`${kind}: its sample is made from the window, with no warning`, !!(await by(made)) && (await S('s.kinds')).map((k) => k.kind).join() === kind && Array.isArray(notes) && notes.length === 0, JSON.stringify([notes, (await els()).length]));
+      await shot(`2-kind-${kind}.png`);
+    }
+    wc.send('menu', 'new'); await sleep(400);
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="kinds"]'); await sleep(400);
+    await click('#kind-tabs [data-kind="wireframe"]'); await sleep(250);
+    const screensText = '# ログイン (phone)\n見出し: ログイン\n入力: メール\n主ボタン: 入る ->[成功] ホーム\n# ホーム (phone)\nメニュー(店): 買う, 売る\n表: 品, 数 / りんご, 2';
+    await setText(screensText);
+    await click('#kind-run'); await sleep(700);
+    const frame = await by('ログイン'), go = (await els()).find((e) => e.type === 'arrow' && e.label === '成功');
+    check('wireframe: screens written line by line are frames with their parts inside, an arrow from the button to the next screen', !!frame && !!(await by('ホーム')) && (await by('ホーム')).height === frame.height && !!go && go.endBinding?.elementId === (await by('ホーム')).id
+      && (await els()).filter((e) => e.groupIds?.[0] === frame.groupIds?.[0]).length >= 6, JSON.stringify([(await els()).length, go?.endBinding]));
+    await shot('2-kind-wireframe.png');
+    await click('#more-button'); await sleep(250);
+    await click('#more-menu [data-item="kinds"]'); await sleep(400);
+    check('wireframe: opened again, the window shows the screens as they were written', await js(`document.getElementById('kind-text').value`) === screensText && (await tabs()).includes('画面設計 ●*'), await js(`document.getElementById('kind-text').value`));
+    await key('Escape'); await sleep(250);
+    wc.send('menu', 'new'); await sleep(400);
     await click('#more-button'); await sleep(250);
     await click('#more-menu [data-item="kinds"]'); await sleep(400);
     await key('Escape'); await sleep(250);
@@ -5655,14 +5704,17 @@ module.exports = async (ctx) => {
     // The window: the templates that come with konai-draw, each with a picture; one picked shows its slots.
     await more('templates');
     check('テンプレートから作る… opens the window with the templates that come with konai-draw', await js(`!document.getElementById('template-window').hidden`)
-      && await cards() === 'three-tier,approval-flow,request-reply,before-after,idea-map' && await js(`document.getElementById('template-run').disabled`), await cards());
+      && await cards() === 'three-tier,approval-flow,request-reply,before-after,idea-map,fishbone,json-structure,er-overview,manual,wireframe' && await js(`document.getElementById('template-run').disabled`), await cards());
     await sleep(900);
     check('each template has its picture', await js(`[...document.querySelectorAll('#template-list .tpl-thumb')].every((i) => i.src.startsWith('data:image/png'))`));
     await setValue('#template-query', '承認'); await sleep(200);
     check('the search narrows the list by name, description and tag', await cards() === 'approval-flow', await cards());
     await setValue('#template-query', ''); await sleep(200);
+    // An example made by a kind: its slots show the words the kind was told (a step's title, not its number).
+    await click('#template-list [data-template="manual"]'); await sleep(300);
+    check('an example made by a kind shows its slots with the words it holds', await js(`[...document.querySelectorAll('#template-detail input[data-slot]')].map((i) => i.dataset.slot + ':' + i.placeholder).join()`) === 'manual.title:経費を申請する,open:申請の画面を開く,fill:金額と領収書を入れる,send:申請する');
     await click('#template-list [data-template="three-tier"]'); await sleep(300);
-    check('a template picked shows what it is and a box for each of its slots, the present words as a hint', await cards() === 'three-tier*,approval-flow,request-reply,before-after,idea-map'
+    check('a template picked shows what it is and a box for each of its slots, the present words as a hint', await cards() === 'three-tier*,approval-flow,request-reply,before-after,idea-map,fishbone,json-structure,er-overview,manual,wireframe'
       && await js(`[...document.querySelectorAll('#template-detail input[data-slot]')].map((i) => i.dataset.slot + ':' + i.placeholder).join()`) === 'lb:ロードバランサー,app1:アプリ 1,app2:アプリ 2,db:データベース'
       && await js(`document.getElementById('template-run').textContent`) === 'この図にする');
     await setValue('#template-detail input[data-slot="lb"]', 'API ゲートウェイ');
