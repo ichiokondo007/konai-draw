@@ -1,5 +1,6 @@
 // Tables in the editor: placing a new one (from the size grid, pasted data or the data window) and the
 // rows × columns grid opened from the shapes button's 表.
+import { shiftRows } from '../core/bindings.ts';
 import { styleFor } from '../core/elements.ts';
 import { createTable, withData, deleteColumn, deleteRow, insertColumn, insertRow, pasteTexts, rangeOf, tableFont, tableFontSize, toTsv, updateCells } from '../core/table.ts';
 import type { CellRange, CellRef, TableCommand } from '../core/table.ts';
@@ -231,7 +232,15 @@ export function installTable(editor: Editor): void {
     else if (command === 'rowAbove') pick({ row: range.r0, col: range.c0 });
     else if (command === 'rowBelow') pick({ row: range.r1 + 1, col: range.c0 });
     else pick({ row: Math.min(range.r0, next.cells.length - 1), col: Math.min(range.c0, next.columnWidths.length - 1) });
-    replaceTable(next);
+    // The line ends on its rows follow their rows (bindings.ts shiftRows) — in the same undo step.
+    let els = state.elements.map((el) => (el.id === next.id ? next : el));
+    if (command === 'rowAbove') els = [...shiftRows(els, table.id, range.r0, 1)];
+    else if (command === 'rowBelow') els = [...shiftRows(els, table.id, range.r1 + 1, 1)];
+    else if (command === 'deleteRow') for (let r = range.r1, left = table.cells.length; r >= range.r0 && left > 1; r--, left--) els = [...shiftRows(els, table.id, r, -1)];
+    editor.setElements(els);
+    editor.commit();
+    editor.updateUi();
+    editor.requestDraw();
   }
 
   // After every panel update, the chosen cell's waiting text box follows (placed, focused, or put away).

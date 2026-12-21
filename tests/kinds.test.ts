@@ -125,8 +125,32 @@ test('er: each table a table element with its name and columns, laid out apart; 
   const [s, e] = endPoints(fk);
   assert.ok(Math.abs(s[1] - rowY(order, 2)) < 1.5, `at the row of 顧客ID of 注文: ${s[1]} against ${rowY(order, 2)}`);
   assert.ok(Math.abs(e[1] - rowY(customer, 1)) < 1.5, 'at the row of 顧客ID of 顧客');
-  assert.ok(Math.abs(s[0] - order.x) < 1.5 || Math.abs(s[0] - (order.x + order.width)) < 1.5, 'on a side edge');
+  assert.ok(Math.abs(s[0] - order.x) < 5 || Math.abs(s[0] - (order.x + order.width)) < 5, 'by a side edge');
+  // Tied on the rows themselves: a row put in above by hand, and the end is still on its column.
+  assert.deepEqual([fk.startBinding?.row, fk.endBinding?.row], [2, 1]);
+  const more = run(els, [{ op: 'tableInsert', id: 'order', row: 1 }]).elements;
+  assert.ok(Math.abs(endPoints(line(more, 'order>customer'))[0][1] - rowY(table(more, 'order'), 3)) < 1.5, 'follows its row');
   assert.deepEqual((r.kinds as KindRecord[]).map((k) => [k.key, k.kind]), [['er', 'er']]);
+});
+
+test('er overview: tables with no columns are their names alone, the relations from table to table; columns given later make it a detailed one', () => {
+  const overview = { op: 'er', tables: [{ key: 'customer', name: '顧客' }, { key: 'order', name: '注文' }, { key: 'item', name: '注文明細', columns: [] }],
+    relations: [{ from: 'customer', to: 'order', kind: '1-n', label: '注文する' }, { from: 'order', to: 'item', kind: '1-n' }] };
+  const r = run([], [overview]);
+  assert.deepEqual(r.warnings, []);
+  const order = table(r.elements, 'order');
+  assert.deepEqual(order.cells.map((row) => row.map((c) => c.text)), [['注文']]);
+  const rel = line(r.elements, 'customer>order');
+  assert.deepEqual([rel.label, rel.startBinding?.row, rel.endBinding?.row], ['注文する（1 : 多）', 0, 0]);
+  // The same tables with their columns: the same elements, now with rows, the relation on its column's row.
+  const detailed = { op: 'er', tables: [{ key: 'customer', name: '顧客', columns: [{ name: '顧客ID', pk: true }, { name: '名前' }] }, { key: 'order', name: '注文', columns: [{ name: '注文ID', pk: true }, { name: '顧客ID', fk: 'customer.顧客ID' }] }, { key: 'item', name: '注文明細' }],
+    relations: [{ from: 'order', to: 'item', kind: '1-n' }] };
+  const second = run(r.elements, [detailed], ctx({ kinds: r.kinds }));
+  assert.deepEqual(second.warnings, []);
+  assert.equal(table(second.elements, 'order').id, order.id);
+  assert.deepEqual(table(second.elements, 'order').cells.map((row) => row[0].text), ['注文', '注文ID', '顧客ID']);
+  const fk = line(second.elements, 'order>customer');
+  assert.deepEqual([fk.startBinding?.row, fk.endBinding?.row], [2, 1]);
 });
 
 test('er given again: a column added is a row more in the same table, and the relations are at their rows again; types make a second column', () => {

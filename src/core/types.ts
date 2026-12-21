@@ -180,6 +180,11 @@ export interface Binding {
    * unturned frame), on its outline or inside it. Then there is no side, place or port. Never on a line.
    */
   anchor?: Point;
+  /**
+   * The end on a row of a table: at the middle of that row (0 the first), on `side` (left or right). It follows
+   * the row as rows are put in, taken out or grow. Then there is no place, port or anchor. Only on a table.
+   */
+  row?: number;
 }
 
 export interface LinearElement extends ElementBase {

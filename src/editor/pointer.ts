@@ -6,7 +6,7 @@ import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, ro
 import { toolCursor, ROTATE } from '../core/cursors.ts';
 import { returnsToSelection } from '../core/tools.ts';
 import { zoomAt, pan } from '../core/view.ts';
-import { BIND_TOLERANCE, anchorAt, anchorTargetAt, bindableAt, unbindUnmoved, moveEnd, bindEndTo, bindingOf, endPoints, isLinear, insertWaypoint, lineTargetAt, moveWaypoint, placeOnOutline, portAt, removeWaypoint, shareOnLine, waypointHandles } from '../core/bindings.ts';
+import { BIND_TOLERANCE, anchorAt, anchorTargetAt, bindableAt, unbindUnmoved, moveEnd, bindEndTo, bindingOf, endPoints, isLinear, insertWaypoint, lineTargetAt, moveWaypoint, placeOnOutline, portAt, rowAt, removeWaypoint, shareOnLine, waypointHandles } from '../core/bindings.ts';
 import { PORT_DOT } from '../core/ports.ts';
 import type { WaypointHandle } from '../core/bindings.ts';
 import type { End } from '../core/bindings.ts';
@@ -170,6 +170,9 @@ export function installPointer(editor: Editor): void {
     const shape = found && found.id !== except ? found : null;
     const port = shape ? portAt(shape, [x, y], reach + PORT_DOT) : null;
     if (shape && port) return { elementId: shape.id, port: port.id };
+    // By a table's left or right edge: the row at that height.
+    const row = shape ? rowAt(shape, [x, y], reach) : null;
+    if (shape && row) return { elementId: shape.id, ...row };
     // Deep inside a shape the shape has it; on its outline or off it, a line there does.
     if (shape && !placeOnOutline(shape, [x, y], reach)) return { elementId: shape.id };
     return onLine() ?? (shape ? { elementId: shape.id } : null);

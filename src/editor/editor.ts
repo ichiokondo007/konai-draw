@@ -46,7 +46,7 @@ import { expandToUnits, groupExists, unitMembers } from '../core/groups.ts';
 import { DEFAULT_LAYOUT_GAP } from '../core/layout.ts';
 import type { Direction } from '../core/layout.ts';
 import { createHistory } from '../core/history.ts';
-import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEndTo, waypointHandles } from '../core/bindings.ts';
+import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEndTo, rowShare, waypointHandles } from '../core/bindings.ts';
 import type { End } from '../core/bindings.ts';
 import type { History } from '../core/history.ts';
 import { toolCursor } from '../core/cursors.ts';
@@ -538,6 +538,14 @@ function shownWhileDrawn(action: Extract<Action, { mode: 'draw' }>): DrawElement
 }
 
 /** Stands in for an operation until the module that owns it is installed. */
+/** Where an end tied to a table's row would sit, as shares of the table's box (shown with the anchor's mark); null for any other tie. */
+function rowMark(elements: readonly DrawElement[], tie: Binding | null | undefined): Point | null {
+  if (!tie || tie.row === undefined) return null;
+  const table = elements.find((el) => el.id === tie.elementId);
+  const share = table ? rowShare(table, tie.row) : null;
+  return share === null ? null : [tie.side === 'left' ? 0 : 1, share];
+}
+
 const notInstalled = (name: string) => (): never => {
   throw new Error(`editor: ${name} is not installed`);
 };
@@ -667,7 +675,7 @@ export function createEditor(): Editor {
       shapeHandles: blockArrow ? Object.values(blockArrowHandlesAt(blockArrow, state.view.zoom)) : bendOf(line),
       bindTarget: candidate === null ? null : state.elements.find((el) => el.id === candidate) ?? null,
       bindPort: (action?.mode === 'draw' || action?.mode === 'endpoint') && action.tie?.elementId === candidate ? action.tie?.port ?? null : null,
-      bindAnchor: (action?.mode === 'draw' || action?.mode === 'endpoint') && action.tie?.elementId === candidate && action.tie?.anchor ? action.tie.anchor : null,
+      bindAnchor: (action?.mode === 'draw' || action?.mode === 'endpoint') && action.tie?.elementId === candidate ? action.tie?.anchor ?? rowMark(state.elements, action.tie) : null,
       selectionBox: action?.mode === 'box' ? action.box : null,
       groupFrame: enteredGroupBox(),
       // A text being typed is the text box's; a label being typed is drawn as it is typed, with its shape.

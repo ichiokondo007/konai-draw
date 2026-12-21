@@ -11,7 +11,7 @@ import { DEFAULT_LINE_LABEL_SIZE, canHoldLabels } from './labels.ts';
 import { outerBounds } from './rotate.ts';
 import { isKey } from './scene.ts';
 import { isShapeName } from './shapes.ts';
-import type { DrawElement, TableElement } from './types.ts';
+import type { DrawElement } from './types.ts';
 
 export type KindName = 'sequence' | 'er' | 'swimlane' | 'mindmap';
 export const KIND_NAMES: readonly KindName[] = ['sequence', 'er', 'swimlane', 'mindmap'];
@@ -333,7 +333,6 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
         pk: c.pk === true || c.key === 'pk', fk: typeof c.fk === 'string' ? c.fk : undefined, refers: c.fk === true || c.key === 'fk' || typeof c.fk === 'string',
       };
     });
-    if (!columns.length) throw new KindError(`tables[${i}] needs columns: [{name:"id", pk:true}, {name:"name"}]`);
     return { key, name: text(t.name, `tables[${i}].name`) ?? key, columns };
   });
   if (new Set(tables.map((t) => t.key)).size !== tables.length) throw new KindError('tables: a key is written twice');
@@ -354,7 +353,8 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
     const theirKey = theirs.find((c) => c.pk)?.name;
     const shared = mine.findIndex((c) => !c.pk && c.name === theirKey);
     const own = mine.findIndex((c) => c.pk);
-    return { table: key, row: (shared >= 0 ? shared : Math.max(0, own)) + 1 };
+    // A table drawn by its name alone (an overview): its one row.
+    return { table: key, row: mine.length ? (shared >= 0 ? shared : Math.max(0, own)) + 1 : 0 };
   };
   const tableOnly = (v: unknown): string | undefined => (typeof v === 'string' && !v.includes('.') && columnsOf(v) ? v : undefined);
   const column = (v: unknown, path: string, other?: unknown): { table: string; row: number } => {
@@ -438,9 +438,8 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
       x += (host.keyed(key)?.width ?? 0) + 120;
     }
   }
-  // The relations: a line from row to row, tied at the height of each column's row on the side that faces the other table.
+  // The relations: a line from row to row, tied on each column's row by the side that faces the other table.
   const made: string[] = [];
-  const middleOf = (t: TableElement, row: number): number => (t.rowHeights.slice(0, row).reduce((a, b) => a + b, 0) + t.rowHeights[row] / 2) / (t.height || 1);
   for (const [i, r] of relations.entries()) {
     const path = `relations[${i}]`;
     const from = host.keyed(r.from.table), to = host.keyed(r.to.table);
@@ -450,8 +449,8 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
     // Side by side: the sides that face each other; one over the other: both on the right, round the outside.
     const apart = from.x + from.width <= to.x || to.x + to.width <= from.x;
     const fromRight = !apart || from.x < to.x;
-    const round4 = (v: number): number => Math.round(v * 10000) / 10000;
-    const ends = { from: r.from.table, to: r.to.table, fromAnchor: [fromRight ? 1 : 0, round4(middleOf(from, r.from.row))], toAnchor: [apart && fromRight ? 0 : 1, round4(middleOf(to, r.to.row))] };
+    // Each end on its column's row (it follows the row when rows come and go).
+    const ends = { from: r.from.table, to: r.to.table, fromRow: Math.min(r.from.row, from.cells.length - 1), toRow: Math.min(r.to.row, to.cells.length - 1), fromSide: fromRight ? 'right' : 'left', toSide: apart && fromRight ? 'left' : 'right' };
     const was = host.keyed(key);
     if (was && !isLinear(was)) throw new KindError(`${path}: ${key} is a ${was.type}, not a line`);
     if (was) host.run({ op: 'reconnect', id: key, ...ends }, path);
