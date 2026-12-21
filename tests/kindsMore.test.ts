@@ -13,6 +13,9 @@ import { KIND_NAMES } from '../src/core/kinds.ts';
 import type { KindRecord } from '../src/core/kinds.ts';
 import { approxMeasure } from '../src/mcp/measure.ts';
 import type { DrawElement, LinearElement, TableElement } from '../src/core/types.ts';
+import { readTemplateMeta, templateListing } from '../src/core/templates.ts';
+import type { Template } from '../src/core/templates.ts';
+import { DEFAULT_APP_STATE } from '../src/core/scene.ts';
 
 const ctx = (more: Partial<OpsContext> = {}): OpsContext => ({ measure: approxMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', ...more });
 const run = (els: readonly DrawElement[], ops: unknown[], c: OpsContext = ctx()) => { const r = applyOps(els, ops, c); if (!r.ok) throw new Error(`${r.index}: ${r.error}`); return r; };
@@ -271,4 +274,63 @@ test('the writing line by line of the new kinds: what is read, and what cannot b
     { title: '開く', text: 'メニューから開きます。\n2 行目の説明', caution: '遅いです', screen: { parts: [{ type: 'button', label: '開く' }, { type: 'input', label: '名前' }], title: '入口' } },
     { title: '閉じる', note: 'いつでも' }] });
   assert.equal(parseKindText('manual', '題だけ').ok, false);
+});
+
+// ---- a picture changed for another (update set.icon), and a template's slot for a picture ----
+
+/** A library of pictures named by their id: wide.png 200×100, tall.png 50×100, any other 64×64; `none` is not there. */
+const pictures: OpsContext['image'] = (icon) => (icon === 'none' ? 'no icon none'
+  : { fileId: `file-${icon}`, entry: { mimeType: 'image/png', dataURL: 'data:image/png;base64,AA==' }, width: icon === 'wide.png' ? 200 : icon === 'tall.png' ? 50 : 64, height: icon === 'wide.png' || icon === 'tall.png' ? 100 : 64 });
+
+test('update set.icon: a picture is changed for another where it stood — the same middle, the same long side, its own proportions', () => {
+  const c = ctx({ image: pictures });
+  const first = run([], [{ op: 'create', element: { type: 'image', key: 'logo', icon: 'wide.png', x: 100, y: 100, width: 120 } }], c);
+  const was = key(first.elements, 'logo');
+  assert.deepEqual([was.width, was.height], [120, 60]);
+  const second = run(first.elements, [{ op: 'update', id: 'logo', set: { icon: 'tall.png' } }], c);
+  const now = key(second.elements, 'logo');
+  assert.deepEqual([now.id, now.type === 'image' && now.fileId, now.width, now.height], [was.id, 'file-tall.png', 60, 120]);
+  assert.deepEqual([now.x + now.width / 2, now.y + now.height / 2], [was.x + was.width / 2, was.y + was.height / 2]);
+  assert.ok(second.files['file-tall.png'], 'the new picture is kept with the drawing');
+  assert.match(refused(first.elements, [{ op: 'update', id: 'logo', set: { icon: 'x.png' } }]), /icons are not available here/);
+  const none = applyOps(first.elements, [{ op: 'update', id: 'logo', set: { icon: 'none' } }], c);
+  assert.ok(!none.ok && /icon: no icon none/.test(none.error));
+});
+
+test('update set.icon on a box that holds a picture changes the box\'s picture; a thing that takes none says so', () => {
+  const c = ctx({ image: pictures });
+  const first = run([], [{ op: 'diagram', nodes: [{ key: 'db', label: 'DB', icon: 'a.png' }, { key: 'api', label: 'API' }], edges: [{ from: 'api', to: 'db' }] }, { op: 'create', element: { type: 'ellipse', key: 'round', x: 600, y: 0 } }, { op: 'create', ref: 'bare', element: { type: 'rectangle', x: 900, y: 0 } }], c);
+  const second = run(first.elements, [{ op: 'update', id: 'db', set: { icon: 'b.png' } }, { op: 'update', id: 'api', set: { icon: 'a.png' } }], c);
+  const db = key(second.elements, 'db'), api = key(second.elements, 'api');
+  const inGroup = (box: DrawElement) => second.elements.filter((e) => e.type === 'image' && e.groupIds?.[0] === box.groupIds?.[0]).map((e) => (e.type === 'image' ? e.fileId : ''));
+  assert.deepEqual([inGroup(db), inGroup(api)], [['file-b.png'], ['file-a.png']]);
+  assert.equal(db.id, idOf(first.elements, 'db'));
+  assert.equal(api.type === 'rectangle' ? api.labels?.bottom : '', 'API', 'its words go under the picture');
+  assert.deepEqual(second.warnings, []);
+  const round = applyOps(first.elements, [{ op: 'update', id: 'round', set: { icon: 'a.png' } }], c);
+  assert.ok(!round.ok && /only a picture \(an image\) or a rectangle with a key takes a picture/.test(round.error));
+  // A box drawn by hand has no key.
+  const byHand = first.elements.map((e) => { if (e.key !== 'bare') return e; const { key: _key, ...plain } = e; return plain as DrawElement; });
+  const bare = applyOps(byHand, [{ op: 'update', id: idOf(first.elements, 'bare'), set: { icon: 'a.png' } }], c);
+  assert.ok(!bare.ok && /give the box a key first/.test(bare.error), bare.ok ? '' : bare.error);
+});
+
+test('a template\'s slot for a picture: fill names another picture; a box with words and a picture takes both', () => {
+  const c = ctx({ image: pictures });
+  const made = run([], [{ op: 'create', element: { type: 'image', key: 'logo', icon: 'wide.png', x: 0, y: 0 } }, { op: 'diagram', layout: 'keep', nodes: [{ key: 'db', label: 'DB', icon: 'a.png' }] }], c);
+  const meta = readTemplateMeta({ name: 'with pictures', slots: [{ key: 'logo', hint: 'the logo', what: 'icon' }, { key: 'db', hint: 'the store' }, { key: 'gone', what: 'icon' }] }, 't', made.elements);
+  assert.deepEqual(meta.slots, [{ key: 'logo', hint: 'the logo', what: 'icon' }, { key: 'db', hint: 'the store' }]);
+  const t: Template = { id: 't', source: 'project', ...meta, elements: made.elements, appState: { ...DEFAULT_APP_STATE }, files: made.files };
+  assert.deepEqual((templateListing(t).slots as unknown[])[0], { key: 'logo', hint: 'the logo', what: 'icon', now: '' });
+  const withT = ctx({ image: pictures, template: () => t });
+  const r = run([], [{ op: 'template', id: 't', fill: { logo: 'tall.png', db: { label: 'MySQL', icon: 'b.png' } } }], withT);
+  const logo = key(r.elements, 'logo'), db = key(r.elements, 'db');
+  assert.equal(logo.type === 'image' && logo.fileId, 'file-tall.png');
+  assert.equal(db.type === 'rectangle' ? db.labels?.bottom : '', 'MySQL');
+  assert.ok(r.elements.some((e) => e.type === 'image' && e.fileId === 'file-b.png' && e.groupIds?.[0] === db.groupIds?.[0]));
+  assert.ok(r.files['file-tall.png'] && r.files['file-b.png']);
+  const bad = applyOps([], [{ op: 'template', id: 't', fill: { logo: { cells: [] } } }], withT);
+  assert.ok(!bad.ok && /fill\.logo/.test(bad.error));
+  const none = applyOps([], [{ op: 'template', id: 't', fill: { logo: 'none' } }], withT);
+  assert.ok(!none.ok && /fill\.logo: icon: no icon none/.test(none.error), none.ok ? '' : none.error);
 });

@@ -112,7 +112,7 @@ export function installTemplateWindow(editor: Editor): void {
     const detail = picked ? h('div', { id: 'template-detail' },
       h('p', { class: 'tpl-about' }, h('strong', { text: picked.name }), picked.description ? `　${picked.description}` : '', picked.tags.length ? `　［${picked.tags.join('、')}］` : ''),
       ...(picked.slots.length ? [h('p', { class: 'tpl-how', text: '差し替える文字（空のままなら、テンプレートの文字のままです）' })] : []),
-      ...picked.slots.filter((s) => s.what !== 'cells').map((s) => {
+      ...picked.slots.filter((s) => s.what !== 'cells' && s.what !== 'icon').map((s) => {
         const el = picked.elements.find((e) => e.key === s.key);
         return h('label', { class: 'tpl-slot' }, h('span', { text: s.hint || (el ? wordsOf(el) : s.key) }), h('input', { type: 'text', 'data-slot': s.key, placeholder: el ? wordsOf(el) : '' }));
       })) : null;
@@ -158,14 +158,15 @@ export function installTemplateWindow(editor: Editor): void {
     keys.textContent = '自分のテンプレートに保存します ／ Esc 閉じる ／ Ctrl+Enter 保存';
     run.textContent = '保存';
     run.disabled = false;
-    const worded = kept().filter((el) => el.type !== 'table' && wordsOf(el).trim() !== '');
+    // What can be written over: the things with words, and the pictures (a picture's slot is for an agent: it names another picture).
+    const worded = kept().filter((el) => el.type === 'image' || (el.type !== 'table' && wordsOf(el).trim() !== ''));
     body.replaceChildren(
       h('label', { class: 'tpl-field' }, h('span', { text: '名前' }), h('input', { type: 'text', id: 'template-name', maxlength: '64', placeholder: '3 層の構成図' })),
       h('label', { class: 'tpl-field' }, h('span', { text: '説明（いつ使うか）' }), h('textarea', { id: 'template-description', maxlength: '500', rows: '2', placeholder: '利用者 → 入口 → アプリ → データベース。Web の構成を説明するときに。' })),
       h('label', { class: 'tpl-field' }, h('span', { text: 'タグ（カンマ区切り）' }), h('input', { type: 'text', id: 'template-tags', placeholder: '構成図, web' })),
-      h('p', { class: 'tpl-how', text: worded.length ? '差し替えてよい文字にチェックを入れます。右の欄には、そこに何を書くかを書けます（AI への手がかりにもなります）。' : '文字のある要素がありません（差し替える場所なしで保存します）。' }),
+      h('p', { class: 'tpl-how', text: worded.length ? '差し替えてよい文字や絵にチェックを入れます。右の欄には、そこに何を書くかを書けます（AI への手がかりにもなります）。絵の差し替えは AI（MCP）からできます。' : '文字や絵のある要素がありません（差し替える場所なしで保存します）。' }),
       h('div', { id: 'template-slots' }, ...worded.map((el) => h('div', { class: 'tpl-slot-row' },
-        h('label', {}, h('input', { type: 'checkbox', 'data-slot-of': el.id }), h('span', { text: wordsOf(el).replace(/\s+/g, ' ').slice(0, 40) })),
+        h('label', {}, h('input', { type: 'checkbox', 'data-slot-of': el.id }), h('span', { text: el.type === 'image' ? `絵（${el.key ?? 'アイコン'}）` : wordsOf(el).replace(/\s+/g, ' ').slice(0, 40) })),
         h('input', { type: 'text', 'data-hint-of': el.id, maxlength: '200', placeholder: 'ここに書くもの（例：データベースの名前）' })))),
     );
     $<HTMLInputElement>('template-name').focus();
@@ -195,7 +196,7 @@ export function installTemplateWindow(editor: Editor): void {
         given.set(el.id, key);
       }
       const hint = body.querySelector<HTMLInputElement>(`input[data-hint-of="${el.id}"]`)?.value.trim() ?? '';
-      slots.push({ key, hint });
+      slots.push({ key, hint, ...(el.type === 'image' ? { what: 'icon' as const } : {}) });
     }
     const whole = !state.selectedIds.size;
     const text = templateText(elements.map((el) => (given.has(el.id) ? { ...el, key: given.get(el.id) } : el)),

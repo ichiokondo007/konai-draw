@@ -31,7 +31,7 @@ export const MAX_SLOT_HINT = 200;
 export const MAX_TEMPLATES = 200;
 export const MAX_LISTED_TEMPLATES = 20;
 
-export type SlotWhat = 'label' | 'cells';
+export type SlotWhat = 'label' | 'cells' | 'icon';
 /** A place of a template meant to be written over: the element's key, what goes there, and what of it is replaced. */
 export interface TemplateSlot { key: string; hint: string; what?: SlotWhat }
 /** What a template says of itself. */
@@ -69,7 +69,7 @@ export function readTemplateMeta(raw: unknown, fallbackName: string, elements: r
     const list: readonly unknown[] = t.slots;
     for (const v of list) {
       if (!isRecord(v) || !isKey(v.key) || !keys.has(v.key) || slots.some((s) => s.key === v.key) || slots.length >= MAX_SLOTS) continue;
-      slots.push({ key: v.key, hint: clip(v.hint, MAX_SLOT_HINT), ...(v.what === 'label' || v.what === 'cells' ? { what: v.what } : {}) });
+      slots.push({ key: v.key, hint: clip(v.hint, MAX_SLOT_HINT), ...(v.what === 'label' || v.what === 'cells' || v.what === 'icon' ? { what: v.what } : {}) });
     }
   }
   return { name: clip(t.name, MAX_TEMPLATE_NAME) || fallbackName.slice(0, MAX_TEMPLATE_NAME), description: clip(t.description, MAX_TEMPLATE_DESCRIPTION), tags, slots };
@@ -179,7 +179,7 @@ export function templateListing(t: Template): Record<string, unknown> {
     size: { width: Math.round(box?.width ?? 0), height: Math.round(box?.height ?? 0) }, elements: t.elements.length,
     slots: t.slots.map((s) => {
       const el = byKey.get(s.key);
-      return { key: s.key, ...(s.hint ? { hint: s.hint } : {}), ...(s.what === 'cells' ? { what: 'cells' } : {}), now: kinds.map((k) => wordsIn(k.spec, s.key, k.key)).find((w) => w !== null) ?? (el ? wordsOf(el) : '') };
+      return { key: s.key, ...(s.hint ? { hint: s.hint } : {}), ...(s.what === 'cells' || s.what === 'icon' ? { what: s.what } : {}), now: kinds.map((k) => wordsIn(k.spec, s.key, k.key)).find((w) => w !== null) ?? (el ? wordsOf(el) : '') };
     }),
     ...(t.how ? { how: t.how } : {}),
   };

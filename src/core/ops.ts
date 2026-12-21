@@ -1014,7 +1014,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const id = resolve(op.id, 'id');
           if (!isFields(op.set)) throw new OpError('set must be an object');
           // Its key and its kind of shape are not fields of a kind of element: taken here, the rest by update.
-          const { key, shape, ports, ...rest } = op.set;
+          const { key, shape, ports, icon, ...rest } = op.set;
           if (rest.points !== undefined) placed.add(id);
           const keyTo = key === undefined || key === null ? key : newKey(key, id);
           if (shape !== undefined && !isShapeName(shape)) throw new OpError(`shape must be one of ${SHAPE_NAMES.join(', ')}`);
@@ -1031,6 +1031,24 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             else if (keyTo !== undefined && keyTo !== out.key) out = { ...out, key: keyTo };
             return out;
           });
+          if (icon !== undefined) {
+            // Its picture anew. A picture: the new one where the old one stood — the same middle, the same long side,
+            // its own proportions. A box that holds one (a diagram's node): the box's picture, as a diagram changes it.
+            const el = lookup(id);
+            if (el?.type === 'image') {
+              if (!ctx.image) throw new OpError('icons are not available here');
+              const got = ctx.image(text(icon, 'icon'));
+              if (typeof got === 'string') throw new OpError(`icon: ${got}`);
+              const long = Math.max(el.width, el.height), ratio = got.width / got.height;
+              const width = ratio >= 1 ? long : long * ratio, height = width / ratio;
+              files[got.fileId] = got.entry;
+              els = els.map((e) => (e.id === id && e.type === 'image' ? { ...e, fileId: got.fileId, x: e.x + (e.width - width) / 2, y: e.y + (e.height - height) / 2, width, height } : e));
+            } else if (el && el.key !== undefined && el.type === 'rectangle' && shapeOf(el) === 'rectangle') {
+              runOp({ op: 'diagram', layout: 'keep', nodes: [{ key: el.key, icon }] });
+            } else {
+              throw new OpError(`icon: only a picture (an image) or a rectangle with a key takes a picture${el && el.key === undefined && el.type === 'rectangle' ? ': give the box a key first (set: {key: "name"})' : ''}`);
+            }
+          }
           if (ports !== undefined) {
             // Its connection points anew (null: none). A line on a port that is gone keeps its place as a side and a share of it.
             const el = lookup(id);
@@ -1400,9 +1418,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             // The words go where the element has its words: a shape's one label wherever it stands (a band's title), else its middle.
             const target = keyed(prefixedKey(k, prefix) ?? k);
             const at = target && canHoldLabels(target) ? Object.entries(target.labels ?? {}).filter(([, t]) => !!t).map(([pos]) => pos) : [];
-            const set = typeof v === 'string' ? (slot?.what === 'cells' ? null : at.length === 1 && at[0] !== 'center' ? { labels: { [at[0]]: v } } : { text: v })
-              : isFields(v) && Object.keys(v).length && Object.keys(v).every((f) => f === 'label' || f === 'text' || f === 'cells') ? v : null;
-            if (!set) throw new OpError(`fill.${k} must be ${slot?.what === 'cells' ? 'the table\'s cells: {"cells": [["a", "b"], ["c", "d"]]}' : 'a text (or {"cells": [[…]]} for a table)'}`);
+            const set = typeof v === 'string' ? (slot?.what === 'cells' ? null : slot?.what === 'icon' ? { icon: v } : at.length === 1 && at[0] !== 'center' ? { labels: { [at[0]]: v } } : { text: v })
+              : isFields(v) && Object.keys(v).length && Object.keys(v).every((f) => f === 'label' || f === 'text' || f === 'cells' || f === 'icon') ? v : null;
+            if (!set) throw new OpError(`fill.${k} must be ${slot?.what === 'cells' ? 'the table\'s cells: {"cells": [["a", "b"], ["c", "d"]]}' : slot?.what === 'icon' ? 'a picture: an id or a word from list_icons' : 'a text (or {"cells": [[…]]} for a table, {"icon": "…"} for a picture)'}`);
             try {
               runOp({ op: 'update', id: prefixedKey(k, prefix) ?? k, set });
             } catch (e) {
