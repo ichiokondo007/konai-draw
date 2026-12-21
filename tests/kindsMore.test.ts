@@ -183,7 +183,14 @@ test('wireframe given again: the same elements, a part changed in place, a part 
   // Screens of one device are as tall as the tallest of them.
   assert.deepEqual([key(second.elements, 'login').height, key(first.elements, 'login').height], [key(second.elements, 'home').height, key(first.elements, 'home').height]);
   assert.notEqual(key(second.elements, 'detail').height, key(second.elements, 'home').height);
-  // An arrow is drawn anew, in the look it was given.
+  // The arrows are the same elements too (leftovers, 2026-12-22), led as a drawing made at once leads them.
+  const atOnce = run([], [{ ...SHOP, screens: [login, ...SHOP.screens.slice(1)] }]);
+  for (const k of ['login>home', 'home>detail', 'detail>login', 'login>detail']) {
+    assert.equal(idOf(second.elements, k), idOf(first.elements, k), k);
+    const now = line(second.elements, k), fresh = line(atOnce.elements, k);
+    assert.deepEqual(now.points.map(([x, y]) => [Math.round(now.x + x), Math.round(now.y + y)]), fresh.points.map(([x, y]) => [Math.round(fresh.x + x), Math.round(fresh.y + y)]), k);
+  }
+  // An arrow keeps the look it was given.
   const red = run(second.elements, [{ op: 'update', id: 'login>home', set: { strokeColor: '#e03131', strokeStyle: 'dashed' } }], ctx({ kinds: second.kinds }));
   const third = run(red.elements, [SHOP], ctx({ kinds: red.kinds ?? second.kinds }));
   const arrow = line(third.elements, 'login>home');
@@ -395,4 +402,39 @@ test('er overview from the top down: the relations leave by the bottom and arriv
   assert.deepEqual(r.warnings, []);
   assert.deepEqual([line(r.elements, 'a>b').startBinding?.side, line(r.elements, 'a>b').endBinding?.side], ['bottom', 'top']);
   assert.ok(key(r.elements, 'a').y < key(r.elements, 'b').y && key(r.elements, 'b').y < key(r.elements, 'c').y);
+});
+
+test('er overview from the top down: a relation that skips a rank goes round the table between, not over it', () => {
+  const company = { op: 'er', layout: 'TB', tables: [{ key: 'staff', name: '社員' }, { key: 'dept', name: '部署' }, { key: 'project', name: 'プロジェクト' }, { key: 'task', name: '作業' }, { key: 'customer', name: '顧客' }, { key: 'invoice', name: '請求' }],
+    relations: [{ from: 'dept', to: 'staff', kind: '1-n' }, { from: 'staff', to: 'task', kind: '1-n' }, { from: 'project', to: 'task', kind: '1-n' }, { from: 'customer', to: 'project', kind: '1-n' }, { from: 'customer', to: 'invoice', kind: '1-n' }, { from: 'project', to: 'invoice', kind: '1-n' }] };
+  const r = run([], [company]);
+  assert.deepEqual(r.warnings, []);
+  const skip = line(r.elements, 'customer>invoice');
+  assert.deepEqual([skip.startBinding?.side, skip.endBinding?.side], ['left', 'left'], 'round the outside');
+  // The others as before: bottom to top.
+  assert.deepEqual([line(r.elements, 'customer>project').startBinding?.side, line(r.elements, 'customer>project').endBinding?.side], ['bottom', 'top']);
+  // Given again: the same lines, the same way.
+  const again = run(r.elements, [company], ctx({ kinds: r.kinds }));
+  assert.deepEqual(again.warnings, []);
+  assert.equal(idOf(again.elements, 'customer>invoice'), idOf(r.elements, 'customer>invoice'));
+  assert.deepEqual([line(again.elements, 'customer>invoice').startBinding?.side, line(again.elements, 'customer>invoice').endBinding?.side], ['left', 'left']);
+});
+
+// ---- leftovers (2026-12-22): a line led another way, keeping its id ----
+test('reconnect takes via: the line is led through the points, tied at both ends all the same; via: [] takes them away', () => {
+  const first = run([], [
+    { op: 'create', element: { type: 'rectangle', key: 'a', x: 0, y: 0, width: 120, height: 60 } }, { op: 'create', element: { type: 'rectangle', key: 'b', x: 400, y: 0, width: 120, height: 60 } },
+    { op: 'connect', key: 'w', from: 'a', to: 'b', label: 'data' },
+  ]);
+  const led = run(first.elements, [{ op: 'reconnect', id: 'w', via: [[200, -100], [320, -100]] }]);
+  const w = line(led.elements, 'w'), was = line(first.elements, 'w');
+  assert.deepEqual([w.id, w.label, w.startBinding?.elementId, w.endBinding?.elementId], [was.id, 'data', idOf(led.elements, 'a'), idOf(led.elements, 'b')]);
+  assert.deepEqual(w.points.slice(1, -1).map(([x, y]) => [Math.round(w.x + x), Math.round(w.y + y)]), [[200, -100], [320, -100]]);
+  // With another end in the same operation.
+  const more = run(led.elements, [{ op: 'create', element: { type: 'rectangle', key: 'c', x: 400, y: 300, width: 120, height: 60 } }, { op: 'reconnect', id: 'w', to: 'c', via: [[60, 330]] }]);
+  const w2 = line(more.elements, 'w');
+  assert.deepEqual([w2.id, w2.endBinding?.elementId, w2.points.length], [was.id, idOf(more.elements, 'c'), 3]);
+  const plain = run(more.elements, [{ op: 'reconnect', id: 'w', via: [] }]);
+  assert.equal(line(plain.elements, 'w').points.length, 2);
+  assert.match(refused(first.elements, [{ op: 'reconnect', id: 'w', via: 'up' }]), /via must be/);
 });

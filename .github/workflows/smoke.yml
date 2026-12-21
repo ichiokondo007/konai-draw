@@ -33,24 +33,6 @@ jobs:
       - if: runner.os == 'Windows'
         shell: pwsh
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
-      - name: probe A (page set)
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        shell: bash
-        env: { KONAI_WIN_PAGE: set, KONAI_PROBE: '1', KONAI_STEPS: draw }
-        run: npm run smoke 2>&1 | cut -c1-1500 | tee probe-a.log
-      - name: probe B (page set, focus)
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        shell: bash
-        env: { KONAI_WIN_PAGE: set-focus, KONAI_PROBE: '1', KONAI_STEPS: draw }
-        run: npm run smoke 2>&1 | cut -c1-1500 | tee probe-b.log
-      - name: probe C (page as it comes)
-        if: runner.os == 'Windows'
-        continue-on-error: true
-        shell: bash
-        env: { KONAI_PROBE: '1', KONAI_STEPS: draw }
-        run: npm run smoke 2>&1 | cut -c1-1500 | tee probe-c.log
       - name: smoke test
         continue-on-error: ${{ runner.os == 'Windows' }}
         shell: bash
@@ -60,5 +42,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: smoke-${{ matrix.os }}
-          path: '*.log'
+          path: smoke.log
           if-no-files-found: ignore

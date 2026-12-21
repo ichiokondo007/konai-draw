@@ -275,7 +275,9 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     if (expect.undirected === true || l.type === 'line' || !!l.startArrowhead) steps.set(e, [...(steps.get(e) ?? []), s]);
   }
   // A line that others are tied to (a rail, a lifeline) is a joint on the way: what it is itself tied to leads onto it and off it.
-  const rails = new Set(lines.flatMap((l) => [l.startBinding?.elementId, l.endBinding?.elementId]).filter((id): id is string => !!id && lines.some((o) => o.id === id)));
+  // (So is a line that runs through the dots wires are tied to: see jointsOf.)
+  const joints = jointsOf(els);
+  const rails = new Set([...lines.flatMap((l) => [l.startBinding?.elementId, l.endBinding?.elementId]), ...lines.flatMap((l) => [l.startBinding?.elementId, l.endBinding?.elementId]).map((id) => (id === undefined ? undefined : joints.get(id)))].filter((id): id is string => !!id && lines.some((o) => o.id === id)));
   for (const l of lines) {
     if (!rails.has(l.id)) continue;
     for (const id of [l.startBinding?.elementId, l.endBinding?.elementId]) {
@@ -347,7 +349,8 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const pinsAt: { node: string; box: string; pin: string }[] = [];
   const wire = (a: string, b: string) => { wires.set(a, (wires.get(a) ?? new Set()).add(b)); wires.set(b, (wires.get(b) ?? new Set()).add(a)); };
   // A dot drawn on a bar where a wire joins it is a joint of that bar (as the warnings take it).
-  for (const [dot, bar] of jointsOf(els)) wire(`el:${dot}`, `el:${bar}`);
+  // (A rail drawn as a line has its joints too: the dots it runs through.)
+  for (const [dot, rail] of joints) wire(`el:${dot}`, lineIds.has(rail) ? `line:${rail}` : `el:${rail}`);
   for (const l of lines) {
     for (const end of [0, 1] as const) {
       const t = terminal(l, end);

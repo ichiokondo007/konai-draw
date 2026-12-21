@@ -157,6 +157,26 @@ export function movedOnly(before: readonly DrawElement[], after: readonly DrawEl
 }
 
 /**
+ * Of the elements a change changed (`ids`), those that were reworked and stand elsewhere too (by MOVE_SEEN px and
+ * more) — a box reworded by a diagram that was then laid out again. Each is carried to its place as its new
+ * self: from where it stood, its middle on the old middle, in its new size all the way. Not lines (a tied line
+ * is led by its shapes), and not what merely moved (see movedOnly).
+ */
+export function carriedMoves(before: readonly DrawElement[], after: readonly DrawElement[], ids: readonly string[]): Move[] {
+  const was = new Map(before.map((el) => [el.id, el])), now = new Map(after.map((el) => [el.id, el]));
+  const merely = movedOnly(before, after, ids);
+  const quiet = new Set([...merely.moved.map((v) => v.id), ...merely.still]);
+  const out: Move[] = [];
+  for (const id of ids) {
+    const b = was.get(id), a = now.get(id);
+    if (!b || !a || quiet.has(id) || isLinear(a) || isLinear(b)) continue;
+    if (Math.hypot(a.x - b.x, a.y - b.y) < MOVE_SEEN) continue;
+    out.push({ id, from: { x: b.x + (b.width - a.width) / 2, y: b.y + (b.height - a.height) / 2, width: a.width, height: a.height }, to: placeOf(a) });
+  }
+  return out;
+}
+
+/**
  * When each element a change added appears, in ms from the start: the boxes (and loose lines and texts) one
  * after another along the drawing's flow (`direction`: left to right for LR / RL, else top down), a line tied
  * to boxes a little after both its ends, a shape that holds added things with the first of them. `each`: how

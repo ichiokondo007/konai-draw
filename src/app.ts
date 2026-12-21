@@ -26,6 +26,7 @@ import { toScreen } from './core/view.ts';
 import { endPoints } from './core/bindings.ts';
 import type { ImageStore } from './imageStore.ts';
 import type { History } from './core/history.ts';
+import type { KindRecord } from './core/kinds.ts';
 import type { Box, DrawElement, ElementStyle, Point } from './core/types.ts';
 import { forgetBlurScratch } from './render.ts';
 import { createEditor } from './editor/editor.ts';
@@ -200,7 +201,7 @@ interface FrameOnScreen {
 /** What the smoke test reads from the page. */
 interface KonaiDebug {
   state: EditorState;
-  history: History<DrawElement>;
+  history: History<DrawElement, KindRecord[]>;
   images: ImageStore;
   sceneText: () => string;
   /** The selection frame; null for a lone line or arrow, which shows its end dots instead. */
@@ -227,6 +228,8 @@ interface KonaiDebug {
   /** A line of text as the canvas measures it, as the table of widths has it, and as the estimate without the table (core/textWidth.ts): the tests hold the first two together. */
   widthsOf: (text: string, size: number, font: string) => [number, number, number];
   presented: () => { id: string; key: string | null; x: number; y: number; width: number; height: number; opacity: number }[];
+  /** The selection frame's box as it was last drawn (null: none). */
+  frameShown: () => { x: number; y: number; width: number; height: number } | null;
   describeScene: () => unknown;
   /** Open a drawing's text and draw it to a PNG data URL (konai-draw --konai-render). */
   renderDrawing: (text: string, region: Box | null, maxSide: number, showIds?: boolean) => Promise<string | null>;
@@ -281,6 +284,7 @@ window.__konaiDebug = {
   applyOps: (ops, opts) => editor.applyOps(ops, opts),
   fontStacks: () => FONTS.map((f) => [f.id, fontStack(f.id)]),
   widthsOf: (text, size, font) => [editor.measure(text, size, font), tableMeasure(text, size, font), estimateMeasure(text, size, font)],
+  frameShown: () => editor.frameShown?.box ?? null,
   presented: () => editor.presentLive(state.elements).map((el) => ({ id: el.id, key: el.key ?? null, x: el.x, y: el.y, width: el.width, height: el.height, opacity: el.opacity })),
   applyOpsTo: (text, ops) => {
     const d = parseScene(text);

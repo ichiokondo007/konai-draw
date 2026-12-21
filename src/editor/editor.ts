@@ -303,7 +303,7 @@ export interface Editor {
   readonly panel: HTMLElement;
   readonly api: KonaiApi | null;
   readonly state: EditorState;
-  readonly history: History<DrawElement>;
+  readonly history: History<DrawElement, KindRecord[]>;
   /** Picture data for image elements. Kept outside the undo history: entries are only ever added. */
   readonly images: ImageStore;
   /** The gesture in progress, or null. */
@@ -483,6 +483,8 @@ export interface Editor {
   liveTake(change: LiveChange): Promise<void>;
   liveSettle(): Promise<void>;
   drawLive(ctx: CanvasRenderingContext2D): void;
+  /** The selection frame as it was last drawn (while a change slides: where the element is shown): for the tests. */
+  frameShown: SelectionFrame | null;
   /** liveSync.ts: the elements as they are shown just now — while a change of the file is still appearing, what has not come yet is left out, what is coming is faint, what moves is on its way. The list itself when nothing is in motion. */
   presentLive(elements: readonly DrawElement[]): readonly DrawElement[];
   /**
@@ -606,7 +608,8 @@ export function createEditor(): Editor {
     copiedStyleFrom: null,
     cellSelection: null,
   };
-  const history = createHistory<DrawElement>([]);
+  // (A step carries what the drawing remembers of its kinds: undone with it.)
+  const history = createHistory<DrawElement, KindRecord[]>([], 200, []);
   const images = createImageStore(() => requestDraw());
   let autosaveTimer: number | undefined;
   let framePending = false;
@@ -661,14 +664,21 @@ export function createEditor(): Editor {
     // A line being drawn is shown with its ends already on the shapes they will bind to.
     // (A change of the file that is still being shown — added elements appearing, moved ones sliding — is drawn as far as it has come: liveSync.ts.)
     const drawing = action?.mode === 'draw' ? updateBoundArrows([...state.elements, shownWhileDrawn(action)]) : editor.presentLive(state.elements);
-    const line = editing ? null : selectedLine();
+    // While a change is shown, a selected element's frame and handles stand where it is shown (on its way), not where it will be.
+    const onWay = drawing === state.elements || action?.mode === 'draw' || !sel.length ? null : new Map(drawing.map((el) => [el.id, el]));
+    const shownSel = onWay ? sel.map((el) => onWay.get(el.id) ?? el) : sel;
+    const lineNow = editing ? null : selectedLine();
+    const lineShown = lineNow && onWay ? onWay.get(lineNow.id) : lineNow;
+    const line = lineShown && isLinear(lineShown) ? lineShown : lineNow;
     const blockArrow = editing ? null : selectedBlockArrow();
     const candidate = bindCandidate();
+    const frame = editing || line ? null : currentFrame(shownSel);
+    editor.frameShown = frame;
     drawScene(ctx, rc, drawing, state.view, {
       background: state.background,
       dpr: window.devicePixelRatio || 1,
-      selected: sel,
-      selectionFrame: editing || line ? null : currentFrame(sel),
+      selected: shownSel,
+      selectionFrame: frame,
       endHandles: line ? endHandles(line) : null,
       waypoints: line ? waypointHandles(line, WAYPOINT_GAP / state.view.zoom) : null,
       // A lone block arrow's yellow handles; a lone elbow's one, on the section its turn moves.
@@ -771,7 +781,7 @@ export function createEditor(): Editor {
   const sceneText = () => serialize(state.elements, appStateNow(), images.files());
 
   function commit() {
-    history.commit(state.elements);
+    history.commit(state.elements, state.kinds);
     state.revision++;
     state.dirty = true;
     afterChange();
@@ -979,6 +989,7 @@ export function createEditor(): Editor {
     liveTake: async () => undefined,
     liveSettle: async () => undefined,
     drawLive: () => undefined,
+    frameShown: null,
     presentLive: (elements) => elements,
     fitToScene: notInstalled('fitToScene'),
     drawNavigator: () => {},

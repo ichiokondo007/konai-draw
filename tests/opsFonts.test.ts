@@ -69,3 +69,30 @@ test('what is no font is refused with the fonts there are', () => {
   assert.equal(refused([], [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'x' }, labelFont: 'brush' } }]), `labelFont: no font brush: ${THERE_ARE}`);
   assert.equal(refused([], [{ op: 'create', element: { type: 'table', x: 0, y: 0, rows: [['a']], labelFont: 'brush' } }]), `labelFont: no font brush: ${THERE_ARE}`);
 });
+
+// ---- leftovers (2026-12-22): a text's size by either word ----
+test('fontSize on a shape, a line or a table is the size of its texts (labelSize); labelSize on a text or note is its fontSize', () => {
+  const r = run([], [
+    { op: 'create', element: { type: 'rectangle', key: 'box', x: 0, y: 0, labels: { center: 'API' }, fontSize: 28 } },
+    { op: 'create', element: { type: 'text', key: 'title', x: 0, y: 200, text: 'Title', labelSize: 32 } },
+    { op: 'create', element: { type: 'note', key: 'memo', x: 300, y: 200, text: 'memo', labelSize: 18 } },
+    { op: 'create', element: { type: 'rectangle', key: 'b2', x: 400, y: 0 } },
+    { op: 'connect', key: 'wire', from: 'box', to: 'b2', label: 'calls', fontSize: 12 },
+    { op: 'create', element: { type: 'table', key: 'tbl', x: 0, y: 400, rows: [['a', 'b']], fontSize: 20 } },
+  ]);
+  const of = (k: string) => r.find((el) => el.key === k) as unknown as Record<string, unknown>;
+  assert.deepEqual([of('box').labelSize, of('title').fontSize, of('memo').fontSize, of('wire').labelSize, of('tbl').labelSize], [28, 32, 18, 12, 20]);
+  // update: the same; the element's own word wins when both are written.
+  const u = run(r, [
+    { op: 'update', id: 'box', set: { fontSize: 14 } },
+    { op: 'update', id: 'title', set: { labelSize: 40 } },
+    { op: 'update', id: 'wire', set: { fontSize: 10, labelSize: 16 } },
+    { op: 'update', id: 'tbl', set: { style: { fontSize: 12 } } },
+  ]);
+  const now = (k: string) => u.find((el) => el.key === k) as unknown as Record<string, unknown>;
+  assert.deepEqual([now('box').labelSize, now('title').fontSize, now('wire').labelSize, now('tbl').labelSize], [14, 40, 16, 12]);
+  // In a diagram: on a node, or in its style.
+  const d = run([], [{ op: 'diagram', nodes: [{ key: 'n1', label: 'One', fontSize: 30 }, { key: 'n2', label: 'Two', style: { fontSize: 26 } }], edges: [{ from: 'n1', to: 'n2', label: 'x', fontSize: 11 }] }]);
+  const node = (k: string) => d.find((el) => el.key === k) as unknown as Record<string, unknown>;
+  assert.deepEqual([node('n1').labelSize, node('n2').labelSize, node('n1>n2').labelSize], [30, 26, 11]);
+});

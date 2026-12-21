@@ -197,3 +197,33 @@ test('a slide: moved elements on their way (fast first, then slower), the lines 
   assert.equal(slideFrame(after, moves, 1), after);
   assert.equal(slideFrame(after, [], 0.3), after);
 });
+
+// ---- leftovers (2026-12-22): what moved and was reworked slides too ----
+import { carriedMoves } from '../src/core/liveSync.ts';
+import { canHoldLabels } from '../src/core/labels.ts';
+
+test('what moved and was reworked is carried to its place: its new self from where it stood, middle on middle; not a line, not what stands where it stood', () => {
+  const before = fromFile(run([], [{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]));
+  const after = fromFile(run(before, [
+    { op: 'update', id: 'db', set: { label: 'PostgreSQL 16 (primary)', x: key(before, 'db').x + 200, width: 260 } },
+    { op: 'update', id: 'web', set: { label: 'Web 画面' } },
+    { op: 'update', id: 'api', set: { label: 'API v2', x: key(before, 'api').x + 2 } },
+    { op: 'update', id: 'api>db', set: { label: 'SQL' } },
+  ]));
+  const ids = after.filter((el, i) => printOf(el) !== printOf(before[i])).map((el) => el.id);
+  // None of them merely moved.
+  assert.deepEqual(movedOnly(before, after, ids).moved, []);
+  const carried = carriedMoves(before, after, ids);
+  assert.deepEqual(keys(after, carried.map((v) => v.id)), ['db'], 'the reworded box that stands elsewhere; not the one reworded in its place, not the one 2 px aside, not the line');
+  const was = key(before, 'db'), db = key(after, 'db');
+  // Its new size all the way; at the start its middle is where the old middle was.
+  assert.deepEqual([carried[0].from.width, carried[0].from.height], [db.width, db.height]);
+  assert.equal(carried[0].from.x + db.width / 2, was.x + was.width / 2);
+  assert.equal(carried[0].from.y + db.height / 2, was.y + was.height / 2);
+  assert.deepEqual(carried[0].to, { x: db.x, y: db.y, width: db.width, height: db.height });
+  // Shown on its way with its new words, its line led to where it is.
+  const mid = slideFrame(after, carried, 0.2);
+  const shown = key(mid, 'db');
+  assert.ok(shown.x > carried[0].from.x && shown.x < db.x);
+  assert.equal(canHoldLabels(shown) ? shown.labels?.center : '', 'PostgreSQL 16 (primary)');
+});

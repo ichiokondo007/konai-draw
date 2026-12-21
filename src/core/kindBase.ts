@@ -152,7 +152,7 @@ export function putTable(host: KindHost, key: string, path: string, rows: readon
   if (cells.length) host.run({ op: 'update', id: key, set: { cells } }, path);
 }
 
-/** A line or arrow called `key` between two things: made with connect, or its ends tied anew (its look left as it is). `ends`: from, to and the places on them, as connect takes them. */
+/** A line or arrow called `key` between two things: made with connect, or its ends tied anew (its look left as it is). `ends`: from, to and the places on them, as connect takes them — and `via`, the points it is led through ([] for none). */
 export function putLine(host: KindHost, key: string, path: string, ends: Record<string, unknown>, look: Record<string, unknown> = {}): void {
   const was = host.keyed(key);
   if (was && (was.type === 'line' || was.type === 'arrow') && was.type === (look.kind ?? 'arrow')) {
@@ -162,7 +162,9 @@ export function putLine(host: KindHost, key: string, path: string, ends: Record<
     return;
   }
   if (was) host.run({ op: 'delete', ids: [key] }, path);
-  host.run({ op: 'connect', key, ...ends, ...look }, path);
+  // (No points to lead it through is said to connect by leaving via out.)
+  const { via, ...plain } = ends;
+  host.run({ op: 'connect', key, ...(Array.isArray(via) && via.length ? ends : plain), ...look }, path);
 }
 
 /** A key made of parts joined by dots; null when it would be no key (too long, a space in it). */

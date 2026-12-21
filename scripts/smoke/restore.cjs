@@ -4798,7 +4798,8 @@ module.exports = async (ctx) => {
     const rowY = (t, r) => t.y + t.rowHeights.slice(0, r).reduce((a, h) => a + h, 0) + t.rowHeights[r] / 2;
     await key('Escape'); await sel(rowLine.id); await sleep(200);
     const tieSeen = await dragEnd(1, [rowsT.x + 2, rowY(rowsT, 2) + 3], tie);
-    rowLine = await get(rowLine.id);
+    // (The table as it stands now: its rows may have been measured anew in the page's fonts since it was made.)
+    rowLine = await get(rowLine.id); rowsT = await get(rowsT.id);
     check('rows: an end let go by a table\'s left edge is tied to the row there', JSON.stringify(rowLine.endBinding) === JSON.stringify({ elementId: rowsT.id, side: 'left', row: 2 }) && Math.abs(tips(rowLine)[1][1] - rowY(rowsT, 2)) < 1.5 && tieSeen?.row === 2, JSON.stringify([rowLine.endBinding, tips(rowLine)[1], rowY(rowsT, 2), tieSeen]));
     await shot('3b-end-on-a-table-row.png');
     await apply([{ op: 'tableInsert', id: 'rows', row: 1 }]);
@@ -5528,7 +5529,14 @@ module.exports = async (ctx) => {
       actors: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }],
       messages: [{ from: 'user', to: 'web', label: 'ログイン画面を開く' }, { from: 'web', to: 'api', label: '認証を依頼' }, { from: 'api', to: 'db', label: '利用者を検索' },
         { from: 'db', to: 'api', label: '利用者の情報', kind: 'reply' }, { from: 'api', to: 'api', label: 'トークンを作る' }, { from: 'api', to: 'web', label: 'トークン', kind: 'reply', key: 'token' }, { from: 'web', to: 'user', label: 'ホーム画面', kind: 'reply' }] };
+    const kindsBefore = await S('s.kinds.length');
     const made = await apply([SEQ]);
+    // (leftovers) What the drawing remembers of its kinds is part of the step: undone and done again with it.
+    const kindsMade = await S('s.kinds.length');
+    await key('z', ['control']); await sleep(200);
+    const kindsUndone = await S('s.kinds.length'), goneToo = !(await by('user'));
+    await key('z', ['control', 'shift']); await sleep(200);
+    check('leftovers: undo takes a kind\'s memory back with its elements, redo brings both again', kindsMade === kindsBefore + 1 && kindsUndone === kindsBefore && goneToo && await S('s.kinds.length') === kindsMade && !!(await by('user')), JSON.stringify([kindsBefore, kindsMade, kindsUndone, goneToo]));
     const level = async (k) => { const [a, b] = tips(await by(k)); return Math.abs(a[1] - b[1]) < 1 ? a[1] : null; };
     const ys = [await level('m1'), await level('m2'), await level('m3'), await level('m4'), await level('token'), await level('m6')];
     check('sequence: one operation draws the actors in a row, a dashed lifeline under each and the messages level, in order from the top, with no warning', made.ok && made.warnings.length === 0 && ys.every((y, i) => y !== null && (i === 0 || y > ys[i - 1]))
@@ -6042,8 +6050,16 @@ module.exports = async (ctx) => {
     await sleep(150);
     check('live: a change out of sight does not move the view; a pointer shows where', far.took && JSON.stringify(await view()) === JSON.stringify(viewStill) && await js(`!document.getElementById('live-pointer').hidden`));
     if (shotDir) { await sleep(120); fs.writeFileSync(path.join(shotDir, '1-out-of-sight-pointer.png'), (await wc.capturePage()).toPNG()); }
-    await click('#live-pointer'); await sleep(300);
+    // (The view slides there: by the tests' clock, a third of the way through it is between the two views.)
+    const liveClock = (ms) => js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`);
+    await liveClock(1000);
+    await click('#live-pointer'); await sleep(60);
+    await liveClock(1100); await sleep(60);
+    const vMid = await view();
+    await liveClock(1400); await sleep(80);
     const farEl = await by('far'), v2 = await view();
+    await liveClock(null); await sleep(60);
+    check('leftovers: the pointer (and 見る) slides the view there rather than jumping', vMid.scrollX < viewStill.scrollX - 100 && vMid.scrollX > v2.scrollX + 1 && await js(`window.__konaiDebug.state.live.viewTo`) === null, JSON.stringify([viewStill, vMid, v2]));
     check('live: the pointer brings it into view', (farEl.x + v2.scrollX) * v2.zoom > 0 && (farEl.x + v2.scrollX) * v2.zoom < 1280 && await js(`document.getElementById('live-pointer').hidden`));
 
     // Another file of the folder is nobody's business.
@@ -6490,6 +6506,34 @@ module.exports = async (ctx) => {
     check('polish: what moved out of sight is not slid (nothing would be seen)', await D('live.motion') === null && await D('live.last.moved') === 1, await D('JSON.stringify([live.motion, live.last])'));
     await js(`(() => { const d = window.__konaiDebug; d.state.view = ${viewWas}; window.dispatchEvent(new Event('resize')); })()`);
     await sleep(200);
+    // ---- leftovers: the frame of a selected element slides with it; what moved and was reworded slides too ----
+    await sleep(2200);
+    await clock(71000); await sleep(60);
+    const webS = await by('web');
+    await js(`window.__konaiDebug.select([${JSON.stringify(webS.id)}])`); await sleep(100);
+    const frame0 = await js(`window.__konaiDebug.frameShown()`);
+    await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 160 }]);
+    await clock(71060); await sleep(60);
+    const frameMid = await js(`window.__konaiDebug.frameShown()`), webMid = await placeNow('web');
+    check('leftovers: while a selected box slides its selection frame is where the box is shown, not where it will stand',
+      !!frame0 && !!frameMid && near(frameMid.y - frame0.y, webMid.y - webS.y, 1) && webMid.y > webS.y + 40 && webMid.y < webS.y + 159, JSON.stringify([frame0, frameMid, webS.y, webMid]));
+    await clock(71300); await sleep(80);
+    const frameEnd = await js(`window.__konaiDebug.frameShown()`);
+    check('leftovers: after the slide the frame stands round the box in its place', near(frameEnd.y - frame0.y, 160, 0.5) && await D('live.motion') === null, JSON.stringify(frameEnd));
+    await key('Escape'); await sleep(100);
+    await sleep(2200);
+    await clock(72000); await sleep(60);
+    await agentOps([{ op: 'update', id: 'web', set: { label: 'Web（新しい名前）', y: webS.y } }]);
+    const carriedShow = JSON.parse(await D('JSON.stringify(live.motion)')), carried0 = await placeNow('web');
+    await clock(72080); await sleep(60);
+    const carriedMid = await placeNow('web');
+    check('leftovers: a box that moved and was reworded slides to its place too — said and lit as reworked',
+      carriedShow?.moving === 1 && near(carried0.y, webS.y + 160, 2) && carriedMid.y < webS.y + 60 && carriedMid.y > webS.y + 0.5 && (await noticeNow()) === 'AI が 1 個を直しました' && await D('live.lit.ids.size') === 1,
+      JSON.stringify([carriedShow, carried0, carriedMid, await noticeNow()]));
+    await clock(72300); await sleep(80);
+    check('leftovers: it stands in its place when the slide is over', await D('live.motion') === null && near((await placeNow('web')).y, webS.y, 0.01));
+    await agentOps([{ op: 'update', id: 'web', set: { label: 'Web' } }]);
+    await sleep(300);
     // ---- 3-4: the view after a change — watching, 追いかける, off ----
     const viewNow = async () => JSON.parse(await D('JSON.stringify(s.view)'));
     const sameView = (a, b) => near(a.zoom, b.zoom, 1e-6) && near(a.scrollX, b.scrollX, 0.01) && near(a.scrollY, b.scrollY, 0.01);

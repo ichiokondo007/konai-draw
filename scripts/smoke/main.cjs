@@ -39,12 +39,9 @@ app.whenReady().then(async () => {
   const wc = win.webContents;
   // The page is 1280 × 772 whatever the system puts round a window: the checks are written for that size (a
   // window of 1280 × 800 with a menu bar of 28 px, as on the machine they were written on). Elsewhere the
-  // menu bar may be away or lower (775, 800 high). Not on Windows: there the test does not run to its end yet
-  // either way, and went less far with the page set (see the Windows design, §8.5).
+  // menu bar may be away or lower (775, 800 high); on Windows the frame takes 16 × 65 (1264 × 735).
   const sizeWas = win.getContentSize();
-  const winPage = process.env.KONAI_WIN_PAGE || '';
-  if (process.platform !== 'win32' || winPage.includes('set')) win.setContentSize(1280, 772);
-  if (winPage.includes('focus')) { win.show(); win.focus(); wc.focus(); }
+  win.setContentSize(1280, 772);
   await sleep(300);
   console.log(`ok   the page is 1280 × 772 — was ${sizeWas.join(' × ')}, is ${win.getContentSize().join(' × ')}`);
   const problems = [];
@@ -75,10 +72,8 @@ app.whenReady().then(async () => {
   const view = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.view))`);
   const typeText = async (x, y, text) => {
     await key('t');
-    if (process.env.KONAI_PROBE) await js(`(() => { const t = document.getElementById('text-editor'); if (t && !t.__probe) { t.__probe = []; for (const n of ['focus', 'blur']) t.addEventListener(n, () => t.__probe.push([n, document.hasFocus(), Math.round(performance.now())])); window.addEventListener('resize', () => t.__probe.push(['resize', innerWidth, innerHeight, Math.round(performance.now())])); window.addEventListener('blur', () => t.__probe.push(['winblur', Math.round(performance.now())])); } })()`);
     await clickAt(x, y);
     await sleep(150);
-    if (process.env.KONAI_PROBE) console.log(`ok   probe: ${JSON.stringify({ focused: win.isFocused(), visible: win.isVisible(), bounds: win.getBounds(), content: win.getContentSize() })} ${await js(`(() => { const t = document.getElementById('text-editor'); const r = t ? t.getBoundingClientRect() : null; return JSON.stringify({ hasFocus: document.hasFocus(), active: document.activeElement && (document.activeElement.id || document.activeElement.tagName), tool: window.__konaiDebug.state.tool, inner: [innerWidth, innerHeight], dpr: devicePixelRatio, editor: r && [t.hidden, Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)], events: t && t.__probe, now: Math.round(performance.now()), n: window.__konaiDebug.state.elements.length }); })()`)}`);
     await js(`(() => { const t = document.getElementById('text-editor'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); })()`);
     await key('Escape');
   };

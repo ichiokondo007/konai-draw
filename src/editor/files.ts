@@ -37,7 +37,7 @@ export function installFiles(editor: Editor): void {
     state.dirty = false;
     // The file of the drawing before is followed no more (the one that opens a file follows it: see openFile).
     editor.liveArm(null);
-    history.reset(state.elements);
+    history.reset(state.elements, state.kinds);
     // Another drawing: an agent's look at the one before is out of date.
     state.revision++;
     // Boxes in older files were measured in another font.
@@ -71,7 +71,7 @@ export function installFiles(editor: Editor): void {
     if (start) {
       await editor.loadTemplates().catch(() => undefined);
       if (editor.applyOps([{ op: 'template', id: start }]).ok) {
-        history.reset(state.elements);
+        history.reset(state.elements, state.kinds);
         state.dirty = false;
         editor.fitToScene(true);
         editor.afterChange();

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { applyOps } from '../src/core/ops.ts';
 import type { OpsContext } from '../src/core/ops.ts';
 import { DEFAULT_STYLE } from '../src/core/elements.ts';
-import { capped, contrast, countKind, MAX_OF_A_KIND, sceneNotes } from '../src/core/warnings.ts';
+import { capped, contrast, countKind, jointsOf, MAX_OF_A_KIND, sceneNotes } from '../src/core/warnings.ts';
 import type { DrawElement } from '../src/core/types.ts';
 
 let n = 0;
@@ -236,6 +236,64 @@ test('a joint is small and has no words; a bar with one wire is no rail; a wire 
   const across = of(over.warnings, 'line across a shape');
   assert.equal(across.length, 1, over.warnings.join('\n'));
   assert.match(across[0], new RegExp(`runs over ${over.elements.find((el) => el.key === 'j9')?.id}`));
+});
+
+// A rail drawn as a line with dots where the wires join it (leftovers, 2026-12-22).
+const LINE_BUS = [
+  box('a', 0, -200), box('b', 400, -200), box('c', 0, 300), box('d', 400, 300),
+  { op: 'create', element: { type: 'line', key: 'v33', points: [[-100, 102], [700, 102]] } },
+  { op: 'create', element: { type: 'line', key: 'gnd', points: [[-100, 152], [700, 152]] } },
+];
+test('a dot on a rail drawn as a line is a joint too: a wire tied to it is tied to the line, and the line runs over its own joints', () => {
+  const r = run([...LINE_BUS, ...dots(), ...JOINED]);
+  assert.deepEqual([r.warnings, r.hints], [[], []]);
+  assert.deepEqual(sceneNotes(r.elements, measure).warnings, []);
+  // The dots made first and the rails after: the same.
+  assert.deepEqual(run([...LINE_BUS.slice(0, 4), ...dots(), ...LINE_BUS.slice(4), ...JOINED]).warnings, []);
+  // A wire that runs over a joint of another wire reads as joined there: said, as on a bar.
+  const over = run([...LINE_BUS, ...dots(), ...JOINED, box('e', 200, -200), box('f', 200, 300), dot('j9', 260, 'v33'), { op: 'connect', from: 'e', to: 'f', kind: 'line', fromSide: 'bottom', toSide: 'top' }]);
+  const across = of(over.warnings, 'line across a shape');
+  assert.equal(across.length, 1, over.warnings.join('\n'));
+  assert.match(across[0], new RegExp(`runs over ${over.elements.find((el) => el.key === 'j9')?.id}`));
+  // A dot a line merely ends on is not that line's joint (a line drawn onto a shape is tied to it: a wire).
+  const stops = run([box('a', 0, -200), dot('j1', 460, 'v33'), { op: 'create', element: { type: 'line', key: 'stub', points: [[260, 40], [460, 100]] } }, wire('a', 0.5, 'j1')]);
+  assert.equal(jointsOf(stops.elements).size, 0);
+  const id = (k: string) => r.elements.find((el) => el.key === k)?.id;
+  assert.equal(jointsOf(r.elements).get(id('j1') ?? ''), id('v33'));
+  assert.equal(jointsOf(r.elements).get(id('j5') ?? ''), id('gnd'));
+  // A big dot, or one with words, is a thing of its own on the line.
+  const big = run([...LINE_BUS, ...dots({ width: 25, height: 25 }), ...JOINED]);
+  assert.ok(of(big.warnings, 'line across a shape').length > 0, big.warnings.join('\n'));
+});
+
+test('a line over a text says where the text can go, as an operation', () => {
+  const r = run([
+    box('a', 0, 0), box('b', 600, 0),
+    { op: 'create', element: { type: 'text', key: 'note', x: 300, y: 20, text: 'GND 共通線' } },
+    { op: 'connect', from: 'a', to: 'b', kind: 'line' },
+  ]);
+  const [said] = of(r.warnings, 'line over text');
+  assert.match(said, /move the text clear of it: \{"op":"move","ids":\["note"\],"dx":-?\d+,"dy":-?\d+\}$/, said);
+  const op = opIn(said);
+  const after = run([op], r.elements);
+  assert.deepEqual(after.warnings, [], after.warnings.join('\n'));
+  assert.deepEqual(sceneNotes(after.elements, measure).warnings, []);
+  // The nearest free place: straight up or down, not far.
+  const { dx, dy } = op as { dx: number; dy: number };
+  assert.ok(dx === 0 && Math.abs(dy) <= 60, JSON.stringify(op));
+  // A place taken by a box or by another text is passed over.
+  const tight = run([
+    box('a', 0, 0), box('b', 600, 0), box('up', 280, -70, { width: 160, height: 60 }),
+    { op: 'create', element: { type: 'text', key: 'note', x: 300, y: 20, text: 'GND 共通線' } },
+    { op: 'connect', from: 'a', to: 'b', kind: 'line' },
+  ]);
+  const moved = run([opIn(of(tight.warnings, 'line over text')[0])], tight.elements);
+  assert.deepEqual(moved.warnings, [], moved.warnings.join('\n'));
+  assert.ok((opIn(of(tight.warnings, 'line over text')[0]) as { dy: number }).dy > 0, 'under the line: above stands a box');
+  // The label of another line cannot be moved by an operation: the words as before.
+  const labels = run([box('a', 0, 0), box('b', 600, 0), box('c', 300, -300), box('d', 300, 300), { op: 'connect', from: 'a', to: 'b', kind: 'line', label: 'data' }, { op: 'connect', from: 'c', to: 'd', kind: 'line' }]);
+  assert.ok(of(labels.warnings, 'line over text').length >= 1, labels.warnings.join('\n'));
+  for (const w of of(labels.warnings, 'line over text')) assert.match(w, / — move the text, or lead the line another way$/);
 });
 
 const opIn = (warning: string): unknown => JSON.parse(/(\{"op".*\})$/.exec(warning)?.[1] ?? 'null');

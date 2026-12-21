@@ -367,6 +367,24 @@ function fontFields(raw: Fields, textual: boolean): Fields {
   return { ...rest, [textual ? 'fontFamily' : 'labelFont']: fontIn(raw[said], said) };
 }
 
+/**
+ * The size of an element's texts among these fields put right: a text's or note's is fontSize, that of a
+ * shape's, line's or table's texts is labelSize. Either word is taken for the one that fits (the element's own
+ * word wins when both are written) — beside the fields or in style.
+ */
+function sizeFields(raw: Fields, textual: boolean): Fields {
+  let out = raw;
+  if (isFields(raw.style) && (raw.style.fontSize !== undefined || raw.style.labelSize !== undefined)) {
+    const { fontSize, labelSize, ...style } = raw.style;
+    const beside = raw.fontSize !== undefined || raw.labelSize !== undefined;
+    out = { ...raw, style, ...(beside || fontSize === undefined ? {} : { fontSize }), ...(beside || labelSize === undefined ? {} : { labelSize }) };
+  }
+  const own = textual ? 'fontSize' : 'labelSize', other = textual ? 'labelSize' : 'fontSize';
+  if (out[other] === undefined) return out;
+  const { [other]: v, ...rest } = out;
+  return rest[own] === undefined ? { ...rest, [own]: v } : rest;
+}
+
 function finishCreate(el: DrawElement, raw: Fields, measure: MeasureFn): DrawElement {
   let out = el;
   if (raw.labels !== undefined) {
@@ -382,12 +400,14 @@ function finishCreate(el: DrawElement, raw: Fields, measure: MeasureFn): DrawEle
 }
 
 /** A new element from its description (absolute coordinates). */
-function create(given: unknown, ctx: OpsContext, files: Files, theme: Theme | null = null, frame = false): DrawElement {
-  if (!isFields(given)) throw new OpError('element must be an object');
+function create(element: unknown, ctx: OpsContext, files: Files, theme: Theme | null = null, frame = false): DrawElement {
+  if (!isFields(element)) throw new OpError('element must be an object');
+  let given: Fields = element;
   const type = given.type;
   // The one text of a thing, written the way a shape's is: a text's or note's words as label or labels.center, a
   // line's label as labels.center.
-  let raw = fontFields(given, type === 'text' || type === 'note');
+  let raw = sizeFields(fontFields(given, type === 'text' || type === 'note'), type === 'text' || type === 'note');
+  given = raw;
   const centre = isFields(given.labels) && Object.keys(given.labels).length === 1 && typeof given.labels.center === 'string' ? given.labels.center : undefined;
   if ((type === 'text' || type === 'note') && given.text === undefined) {
     const words = typeof given.label === 'string' ? given.label : centre;
@@ -466,7 +486,8 @@ function create(given: unknown, ctx: OpsContext, files: Files, theme: Theme | nu
     const note = createNote(num(raw.x, 'x'), num(raw.y, 'y'), { ...(paper.strokeColor ? { strokeColor: paper.strokeColor } : {}), ...(paper.backgroundColor ? { backgroundColor: paper.backgroundColor } : {}), ...styleFrom(raw.style, true, theme), fontFamily: typeof raw.fontFamily === 'string' ? raw.fontFamily : font }, ctx.now, rng);
     const width = raw.width === undefined ? note.width : num(raw.width, 'width', 20);
     const height = raw.height === undefined ? note.height : num(raw.height, 'height', 20);
-    return fitNote({ ...note, width, height, minHeight: height, text: raw.text === undefined ? '' : text(raw.text, 'text') }, ctx.measure);
+    const fontSize = raw.fontSize === undefined ? note.fontSize : num(raw.fontSize, 'fontSize', 4, 400);
+    return fitNote({ ...note, fontSize, width, height, minHeight: height, text: raw.text === undefined ? '' : text(raw.text, 'text') }, ctx.measure);
   }
   if (type === 'line' || type === 'arrow') {
     const pts = pointsFrom(raw.points);
@@ -548,7 +569,7 @@ function textHint(k: string, el: DrawElement): string {
 function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Theme | null = null): DrawElement {
   if (!isFields(given)) throw new OpError('set must be an object');
   // (A font by any of its names, under the word this element has for it.)
-  const raw = fontFields(given, el.type === 'text' || el.type === 'note');
+  const raw = sizeFields(fontFields(given, el.type === 'text' || el.type === 'note'), el.type === 'text' || el.type === 'note');
   // style: {…} as create writes it is its fields written here (what stands beside it goes over it).
   const { style: styleRaw, role: roleBeside, ...beside } = raw;
   // A role of the theme — style: "accent", style: {role: "accent"}, or role beside the fields — is that role's
@@ -1080,6 +1101,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         case 'connect': {
+          // (A label's size written fontSize is its labelSize.)
+          op = sizeFields(op, false);
           const unknown = Object.keys(op).find((k) => !CONNECT_FIELDS.includes(k));
           if (unknown !== undefined) throw new OpError(`${unknown}: not a field of connect (${CONNECT_FIELDS.filter((k) => k !== 'op' && k !== 'waypoints').join(', ')})`);
           const fromEnd = endNamed(op.from, op.fromPort, 'from'), toEnd = endNamed(op.to, op.toPort, 'to');
@@ -1177,7 +1200,17 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const startBinding = again(line.startBinding, op.from, op.fromSide, op.fromAt, op.fromPort, 'from', op.fromAnchor, op.fromRow);
           const endBinding = again(line.endBinding, op.to, op.toSide, op.toAt, op.toPort, 'to', op.toAnchor, op.toRow);
           if (startBinding && endBinding && startBinding.elementId === endBinding.elementId) throw new OpError('from and to must be two different shapes');
-          els = els.map((el) => (el.id === line.id ? { ...line, startBinding, endBinding } : el));
+          let next: LinearElement = { ...line, startBinding, endBinding };
+          // via: the points the line is led through from here on (as connect takes them); none: straight from end to end again.
+          const through = op.via ?? op.waypoints;
+          if (through !== undefined) {
+            if (!Array.isArray(through) || through.length > 98) throw new OpError('via must be up to 98 points [[x, y], …] the line is led through ([] for none)');
+            const via = through.length ? pointsFrom([first, ...through]).slice(1) : [];
+            if (via.length && (next.route ?? 'straight') !== 'straight') { const made = update(next, { route: 'straight' }, ctx.measure); if (isLinear(made)) next = made; }
+            const [ox, oy] = first;
+            next = { ...next, x: ox, y: oy, points: [[0, 0], ...via.map(([x, y]): Point => [x - ox, y - oy]), [last[0] - ox, last[1] - oy]] };
+          }
+          els = els.map((el) => (el.id === line.id ? next : el));
           break;
         }
         case 'align':

@@ -68,19 +68,30 @@ export function isBar(el: DrawElement): boolean {
 }
 
 const overlaps = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+/** Whether a line, as it is drawn, runs through the box. */
+export function runsOver(line: LinearElement, box: Box): boolean {
+  const pts = lineOutline(line);
+  return pts.some((p, i) => i > 0 && crosses(box, pts[i - 1], p));
+}
 /**
- * The joints of a drawing: each dot or little square (JOINT px at most, no words) that lies on a bar, with the
- * bar's id. A wire tied to a joint is tied to its bar.
+ * The joints of a drawing: each dot or little square (JOINT px at most, no words) that lies on a rail, with the
+ * rail's id — a bar it lies on, else a line that runs through it (both the line's ends outside the dot, and not
+ * tied to it: a wire that ends on a dot is no rail of it). A wire tied to a joint is tied to its rail.
  */
 export function jointsOf(els: readonly DrawElement[]): Map<string, string> {
   const out = new Map<string, string>();
+  const dots = els.filter((d) => (d.type === 'ellipse' || d.type === 'rectangle') && Math.max(d.width, d.height) <= JOINT && !(canHoldLabels(d) && d.labels));
+  if (!dots.length) return out;
   const bars = els.filter((el) => isBindable(el) && isBar(el)).map((el) => ({ el, box: outerBounds(el) }));
-  if (!bars.length) return out;
-  for (const d of els) {
-    if ((d.type !== 'ellipse' && d.type !== 'rectangle') || Math.max(d.width, d.height) > JOINT || (canHoldLabels(d) && d.labels)) continue;
+  let lines: { el: LinearElement; pts: Point[] }[] | null = null;
+  for (const d of dots) {
     const bd = outerBounds(d);
     const bar = bars.find((b) => b.el !== d && overlaps(bd, b.box));
-    if (bar) out.set(d.id, bar.el.id);
+    if (bar) { out.set(d.id, bar.el.id); continue; }
+    lines ??= els.filter(isLinear).map((el) => ({ el, pts: lineOutline(el) }));
+    const rail = lines.find(({ el, pts }) => el.startBinding?.elementId !== d.id && el.endBinding?.elementId !== d.id
+      && !within(bd, pts[0]) && !within(bd, pts[pts.length - 1]) && pts.some((p, i) => i > 0 && crosses(bd, pts[i - 1], p)));
+    if (rail) out.set(d.id, rail.el.id);
   }
   return out;
 }
@@ -318,6 +329,34 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     return free ? `move the text to a free end of the bar: {"op":"update","id":${named(el)},"set":{"labels":{${JSON.stringify(slot)}:null,${JSON.stringify(free)}:${JSON.stringify(words)}}}}`
       : `write it beside the bar as a text, and take it off the bar: {"op":"update","id":${named(el)},"set":{"labels":{${JSON.stringify(slot)}:null}}}`;
   };
+  /**
+   * Where a text a line runs over can go: the nearest place — up, down, to a side, by its own size and a little,
+   * up to three steps — that no line runs over, that lies on no other text, and that is in the same shapes (and
+   * no others) as the text is now. As the operation that moves it there; null when there is none near.
+   */
+  let placesSaid = 0;
+  const clearPlace = (t: DrawElement, texts: readonly { el: DrawElement; box: Box }[]): string | null => {
+    if (placesSaid >= MAX_OF_A_KIND) return null;
+    const b = outerBounds(t), stepX = b.width + 8, stepY = b.height + 8;
+    const holders = (box: Box): string => [...near(box)].filter((o) => { const bo = boxOf.get(o); return !!bo && o.type !== 'image' && holds(bo, box); }).map((o) => o.id).sort().join();
+    const home = holders(b);
+    const tries: [number, number][] = [];
+    for (let k = 1; k <= 3; k++) tries.push([0, -k * stepY], [0, k * stepY], [-k * stepX, 0], [k * stepX, 0], [-k * stepX, -stepY], [k * stepX, -stepY], [-k * stepX, stepY], [k * stepX, stepY]);
+    tries.sort((p, q) => Math.hypot(p[0], p[1]) - Math.hypot(q[0], q[1]));
+    for (const [dx, dy] of tries) {
+      const box = { x: b.x + dx, y: b.y + dy, width: b.width, height: b.height };
+      const roomy = { x: box.x - 4, y: box.y - 4, width: box.width + 8, height: box.height + 8 };
+      if (anyLineOver(roomy)) continue;
+      if (texts.some((o) => o.el !== t && overlaps(o.box, roomy))) continue;
+      // On no shape it is not wholly in; in the shapes it was in, and no others; on no title of theirs.
+      if ([...near(roomy)].some((o) => { const bo = boxOf.get(o); return !!bo && o.type !== 'image' && overlaps(bo, roomy) && !holds(bo, box); })) continue;
+      if (holders(box) !== home) continue;
+      if ([...near(roomy)].some((o) => canHoldLabels(o) && !!o.labels && labelBoxes(o, measure).some((l) => l.width > 0 && overlaps(l, roomy)))) continue;
+      placesSaid++;
+      return `{"op":"move","ids":[${named(t)}],"dx":${Math.round(dx)},"dy":${Math.round(dy)}}`;
+    }
+    return null;
+  };
   // Pins drawn as boxes: the small boxes that sit on the edge of a shape that is not small, when there are several.
   const small = (el: BindableElement): boolean => { const b = boxOf.get(el); return !!b && Math.min(b.width, b.height) <= PIN_BOX; };
   const pins = new Map<BindableElement, BindableElement[]>();
@@ -397,12 +436,16 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
       if (t.el === line || (!changed.has(line) && !changed.has(t.el)) || !overlaps(grownSpan, t.box)) continue;
       // A line that others are tied to (a lifeline, a bus) is crossed by the lines that pass it; the label of such a line may lie on it too.
       if ((tiedCount.get(line.id) ?? 0) >= 1 && isLinear(t.el)) continue;
-      if (over(t.box)) out.push(`line over text: ${nameOf(line)} runs over ${quote(t.words)}${t.el.type === 'text' ? ` (${t.el.id})` : ''} — move the text, or lead the line another way`);
+      if (!over(t.box)) continue;
+      const to = t.el.type === 'text' ? clearPlace(t.el, texts) : null;
+      out.push(`line over text: ${nameOf(line)} runs over ${quote(t.words)}${t.el.type === 'text' ? ` (${t.el.id})` : ''} — ${to ? `move the text clear of it: ${to}` : 'move the text, or lead the line another way'}`);
     }
     for (const el of near(span)) {
       const b = boxOf.get(el);
       // A line made or changed is looked at against every shape; a line left as it was, against the shapes that changed (one moved into its way).
       if (!b || tied.has(el.id) || el.type === 'image' || lanes.has(el.id) || (!changed.has(line) && !changed.has(el))) continue;
+      // A rail drawn as a line runs through its own joints.
+      if (jointOf.get(el.id) === line.id && rails.has(line.id)) continue;
       // A rail is crossed by the wires that pass it — but not where its title is written.
       if (rails.has(el.id)) {
         if (canHoldLabels(el) && el.labels && titleBoxes(el, measure).some((t) => over(shrunk(t, TEXT_SLACK)))) out.push(`line over text: ${nameOf(line)} runs over the text of ${nameOf(el)} — ${titleElsewhere(el, over)}`);
