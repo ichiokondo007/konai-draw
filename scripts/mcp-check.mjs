@@ -225,8 +225,8 @@ async function run(label, cmd, args, { full = true } = {}) {
     const erScene = await s.call('describe', { file: 'er.konai' });
     const erAll = erScene && !erScene.isError ? JSON.parse(erScene.content[0].text) : null;
     const erKey = (k) => erAll?.elements.find((e) => e.key === k);
-    check(`${label}: an ER diagram in one operation: tables with their columns, the relation an fk makes tied to both, no warning`, erData?.warnings.length === 0 && erKey('order')?.type === 'table' && erKey('order')?.rows === 4 && erKey('order')?.columns === 2
-      && erKey('order>customer')?.from === erKey('order')?.id && erKey('order>customer')?.to === erKey('customer')?.id && Array.isArray(erKey('order>customer')?.fromAnchor) && erAll.kinds[0].kind === 'er', JSON.stringify([erData, erKey('order>customer')]).slice(0, 500));
+    check(`${label}: an ER diagram in one operation: tables with their columns, the relation an fk makes tied to both columns' rows, no warning`, erData?.warnings.length === 0 && erKey('order')?.type === 'table' && erKey('order')?.rows === 4 && erKey('order')?.columns === 2
+      && erKey('order>customer')?.from === erKey('order')?.id && erKey('order>customer')?.to === erKey('customer')?.id && erKey('order>customer')?.fromRow === 2 && erKey('order>customer')?.toRow === 1 && erAll.kinds[0].kind === 'er', JSON.stringify([erData, erKey('order>customer')]).slice(0, 500));
     const laneMade = await s.call('apply_ops', { file: 'kinds2.konai', ops: [
       { op: 'swimlane', lanes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], steps: [{ key: 's1', lane: 'a', label: 'One' }, { key: 's2', lane: 'b', label: 'Two?', shape: 'diamond' }, { key: 's3', lane: 'a', label: 'Three' }], edges: [{ from: 's1', to: 's2' }, { from: 's2', to: 's3', label: 'yes' }] },
       { op: 'mindmap', root: { label: 'Root', children: [{ label: 'One', children: [{ label: 'Leaf' }] }, { label: 'Two' }] } }] });

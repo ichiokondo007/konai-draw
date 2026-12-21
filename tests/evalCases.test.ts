@@ -8,7 +8,7 @@ import { caseOps, expectedOf, loadCases, replay, startOpsOf } from '../eval/lib/
 const cases = loadCases();
 
 test('the evaluation set: seventeen cases, each with a request, something to expect and a model answer', () => {
-  assert.equal(cases.length, 36);
+  assert.equal(cases.length, 41);
   assert.deepEqual(cases.map((c) => c.order), cases.map((_, i) => i + 1));
   assert.equal(new Set(cases.map((c) => c.id)).size, cases.length);
   for (const c of cases) {

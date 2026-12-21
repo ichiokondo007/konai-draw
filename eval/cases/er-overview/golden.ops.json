@@ -1,0 +1,63 @@
+[
+ {
+  "op": "er",
+  "tables": [
+   {
+    "key": "staff",
+    "name": "社員"
+   },
+   {
+    "key": "dept",
+    "name": "部署"
+   },
+   {
+    "key": "project",
+    "name": "プロジェクト"
+   },
+   {
+    "key": "task",
+    "name": "作業"
+   },
+   {
+    "key": "client",
+    "name": "顧客"
+   },
+   {
+    "key": "invoice",
+    "name": "請求"
+   }
+  ],
+  "relations": [
+   {
+    "from": "dept",
+    "to": "staff",
+    "kind": "1-n"
+   },
+   {
+    "from": "staff",
+    "to": "task",
+    "kind": "1-n"
+   },
+   {
+    "from": "project",
+    "to": "task",
+    "kind": "1-n"
+   },
+   {
+    "from": "client",
+    "to": "project",
+    "kind": "1-n"
+   },
+   {
+    "from": "client",
+    "to": "invoice",
+    "kind": "1-n"
+   },
+   {
+    "from": "project",
+    "to": "invoice",
+    "kind": "1-n"
+   }
+  ]
+ }
+]

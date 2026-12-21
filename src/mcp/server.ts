@@ -17,7 +17,7 @@ import { settingsGuide, templatesGuide } from './guide.ts';
 
 const INSTRUCTIONS = `konai-draw makes hand-drawn diagrams (.konai files) for documents: rough architecture sketches,
 wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a flowchart text;
-sequence, er, swimlane, mindmap for those diagrams), then look with
+sequence, er, swimlane, mindmap, fishbone, json, wireframe, manual for those), then look with
 render and fix what looks wrong; export writes the finished picture to a PNG file.
 
 Files: a path to a .konai file inside the working folder (made if missing).
@@ -31,11 +31,11 @@ The easy way for boxes and arrows is one diagram operation, with no coordinates:
  edges:[{from, to, label?, style?:"dashed"|"dotted"|{…}, kind?:"arrow"|"line", route?, key?}], groups:[{key, label?, members:[keys], style?}]}
 ${SHAPE_HELP}
 Say each thing's role by its shape, the same role always the same shape; when unsure, rectangle. (An icon goes only in a rectangle.)
-key: a lasting name you choose (1–64 characters, no space; no ">" in a node's or group's). describe shows it, and every
-operation takes a key where it takes an id: {op:"update", id:"api", set:{...}}, {op:"delete", ids:["old"]}. groups are
+key: 1–64 characters, no space (no ">" in a node's or group's); describe shows it, and every operation takes a key
+where it takes an id. groups are
 frames drawn round their members (a group may hold groups). icon: an id from list_icons, drawn in the node's box (a word
-that is a picture's tag or name is taken too — "database", "データベース" — when it names one picture, or one starred among
-several: the result's icons says which id it was taken for; when it names several, the refusal lists their ids).
+that is a picture's tag or name is taken too — "database", "データベース" — when it names one picture, or one starred:
+the result's icons says which; else the refusal lists the ids).
 A later diagram changes only what it names: a new key is made; a known key is changed in what you write (label, style,
 shape, icon; an edge is connected elsewhere; a group's members are those you list); everything else stays. Nothing is
 deleted — use delete with keys. An edge's key is "from>to" unless you give one (give one for a second line between the
@@ -46,26 +46,32 @@ to connect them). A wiring sketch (parts with pins) is made with create and conn
 
 A flowchart you have as Mermaid text goes in as it is, as the same diagram:
 {op:"mermaid", text:"flowchart LR\n  web[Web] --> db[(Orders)]", layout?, theme?, nodesep?, ranksep?, x?, y?}
-- Each Mermaid id is the key of its box ("web", "db"); a subgraph's id is its frame's key; a link's key is "from>to".
-  Later operations name them by these keys.
-- Give the text again after editing it and only the differences are changed: known ids keep their elements, new ids
-  are added. Nothing is deleted — use delete with keys for what you took out of the text.
-- flowchart / graph is read (a sequenceDiagram, erDiagram or mindmap text is drawn by its kind); any other diagram, or a line that cannot be read, is refused with its line
-  number and nothing is made. What has no counterpart here (click, linkStyle, styles other than fill and stroke, a few
-  shapes, a link from a box to itself) is left out and listed in warnings as "mermaid: line N: …". layout says the direction over the text's.
+- A Mermaid id is its box's key ("web", "db"), a subgraph's id its frame's, a link's key "from>to".
+- Given again after editing, only the differences change (nothing is deleted — delete by key).
+- flowchart / graph is read (a sequenceDiagram, erDiagram or mindmap text is drawn by its kind); another diagram, or a
+  line that cannot be read, is refused with its line number. What has no counterpart here (click, linkStyle, a few
+  shapes) is left out and listed in warnings. layout says the direction over the text's.
 
-A sequence diagram, an ER diagram, swimlanes and a mind map are one operation each — not boxes and lines made one by one.
-Given again, only what differs changes; describe lists the kinds a drawing holds.
+These are one operation each — not boxes and lines made one by one: a sequence diagram, an ER diagram, swimlanes, a mind
+map, a fishbone (cause and effect), the structure of a JSON, screens (wireframes), a manual (numbered steps).
+Given again, only what differs changes; describe lists the kinds a drawing holds. list_templates has a worked example
+of each (its "how": write your own contents into it).
 {op:"sequence", actors?:[{key, label?, shape?, after?}], messages:[{from, to, label?, kind?:"reply"|"async", key?, before?, after?}]}
 - messages run from the top (keys m1, m2… unless given); with before / after (a message's or an actor's key) it adds to what is drawn.
-{op:"er", tables:[{key, name?, columns:[{name, type?, pk?, fk?:"table.column"}]}], relations?:[{from:"table.column", to:"table.column", kind?:"1-n", label?}]}
+{op:"er", tables:[{key, name?, columns?:[{name, type?, pk?, fk?:"table.column"}]}], relations?:[{from:"table.column", to:"table.column", kind?:"1-n", label?}]}
+- no columns: an overview, tables by name (relations from:"table", to:"table").
 {op:"swimlane", lanes:[{key, label}], steps:[{key, lane, label, shape?}], edges:[{from, to, label?}], direction?:"LR"|"TB"}
 {op:"mindmap", root:{label, children:[{label, key?, children?}]}, sides?:"both"|"right"}
+{op:"fishbone", effect, causes:[{label, causes:["cause", …]}]}: the effect at the right, a bone for each kind of cause.
+{op:"json", value (or text: the JSON as text), title?}: each object a table of keys and values, a line from a row to what it holds.
+{op:"wireframe", screens:[{key, title, device?:"phone"|"tablet"|"desktop", parts:[{type, label?, items?, key?, primary?}]}], links?:[{from:"screen.partKey", to:"screen", label?}]}
+- parts, from the top: heading, text, input, textarea, select, checkbox, radio, button, link, image, list, table, tabs, nav,
+  card {parts}, row {parts} (side by side), divider.
+{op:"manual", title?, steps:[{title, text?, caution?, note?, screen?:{title?, parts}}]}: numbered steps, a screen beside its step.
 
 Operations:
 - create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, key?, ...}}
-  types: the box shapes rectangle, ellipse, diamond, cylinder, cloud, person, document, hexagon, parallelogram, trapezoid, pill
-  (what each stands for: see shape above); blockArrow, brace, text {text, fontSize?}, note {text}, line/arrow {points:[[x,y],...]},
+  types: the box shapes (see shape above); blockArrow, brace, text {text, fontSize?}, note {text}, line/arrow {points:[[x,y],...]},
   image {icon, x, y} (icon id from list_icons),
   effect {kind, x, y, width?, height?}: a hand-drawn mark to point at something — exclaim (!! speech bubble), sparkle,
   burst (focus lines round a box: give it the box's size plus a margin), accent (three little strokes), bars (three
@@ -77,7 +83,7 @@ Operations:
   update set: {cells:[{row, col, text?, fill?, align?:"left"|"center"|"right", bold?, italic?}], header?, headerColumn?, headerTextColor?, columnWidths?:[...],
   rowMinHeights?:[...] (a row's least height, 0 = as its text needs), width?, height?}
   (fill: a colour or null; colour a header row by filling its cells). tableInsert/tableDelete: {op, id, row} or {op, id, col}
-  (insert before that row/col; the count adds at the end). describe gives rows, columns, header and texts.
+  (insert before that row/col; the count adds at the end).
   labels (shapes): {center|top|bottom|left|right|topLeft|topRight|bottomLeft|bottomRight: "text"}; "\\n" breaks lines.
   A frame round other elements: {type:"rectangle", contains:[ids or refs], labels:{topLeft:"APP"}} (no x/y/size;
   dashed light gray by default; sent to the back).
@@ -100,15 +106,17 @@ Operations:
   from point to point, still tied at both ends — never draw a tied line with create and points.
   fromPort / toPort: the end sits on that port of the shape (by its id or name; "mcu.GPIO4" in from / to says the same; of
   several ports with one name, the free one nearest the other end is taken).
+  fromRow / toRow: the end sits on that row of a table (its number from 0, or its first cell's words; "order.customer_id"
+  in from / to says the same) and stays on it.
   from or to may be a line or arrow (a rail, see ports): the end drops onto it at its nearest point (toAt: 0..1 puts it at
   that share of the way along the line) and follows the line and the part. fromAnchor / toAnchor:[0..1, 0..1] puts an end
   on that point of a shape (a share of its width and height; inside it too). Arrowheads: "arrow" (open), "triangle" (filled) or null;
   arrowheadSize: "small"|"medium"|"large" (both ends; line/arrow create and update take them too). Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
   side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
-- reconnect: {op:"reconnect", id, from?, to?, fromPort?, toPort?, fromSide?, fromAt?, toSide?, toAt?, fromAnchor?, toAnchor?}
+- reconnect: {op:"reconnect", id, from?, to?, fromPort?, toPort?, fromRow?, toRow?, fromSide?, fromAt?, toSide?, toAt?, fromAnchor?, toAnchor?}
   ("auto" removes a side, a port or an anchor). It also ties a loose end: {op:"reconnect", id:"line", to:"box"}.
 - update: {op:"update", id, set:{x?, y?, width?, height?, angle?, strokeColor?, backgroundColor?, fillStyle?, strokeStyle?, strokeWidth?, ...,
-  key? (a key, or null for none), shape? (any box shape: the element made that shape in place, its id, text and lines kept),
+  key? (a key, or null for none), icon? (a picture's, or an icon box's, picture anew), shape? (any box shape: the element made that shape in place, its id, text and lines kept),
   ports? (its ports anew, as in create; null: none — a line on a port that is gone keeps its place on that side),
   labels?:{center:"new text", top:…} (a shape's texts: the places written are set, null removes one, the others stay),
   text? (a text's or note's words; on a shape its centre text, on a line its label),
@@ -117,15 +125,14 @@ Operations:
   Style fields go in set itself; set:{style:{…}} is read the same.
 - move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot?, text} (slot left out: a shape's center, a line's own), reorder {ids, to:"front"|"back"|"forward"|"backward"},
   tableInsert / tableDelete (see table).
-- paper: {op:"paper", color:"white"|"cream"|"gray"|"blue"|"#rrggbb"} the drawing's paper colour (kept with the file; a theme
-  with a paper of its own sets it too — the one written last stands). describe says it when it is not white.
-- group: {op:"group", ref?, ids} makes the things one group (moved, selected and copied together; a group inside a group is
-  fine; things all inside one group are grouped inside it). ungroup: {op:"ungroup", ids} takes a group apart (name the group, or any member for its outermost group).
-  A group's id (or its ref) can stand in any "ids" list for all its members, e.g. {op:"move", ids:["pico"], dx:0, dy:40}.
+- paper: {op:"paper", color:"white"|"cream"|"gray"|"blue"|"#rrggbb"} the drawing's paper colour (kept with the file; a
+  theme's own paper sets it too — the one written last stands).
+- group: {op:"group", ref?, ids} makes the things one group (moved, selected and copied together; a group may hold groups). ungroup: {op:"ungroup", ids} takes a group apart (name the group, or any member for its outermost group).
+  A group's id (or its ref) can stand in any "ids" list for all its members.
 - align: {op:"align", ids, to:"left"|"center"|"right"|"top"|"middle"|"bottom"} lines things up on the box round them all.
   distribute: {op:"distribute", ids, direction:"horizontal"|"vertical"} equal gaps, the ends kept (3+ things).
   space: {op:"space", ids, direction, gap} one after another gap px apart from the first. Groups move whole; lines
-  connected to shapes follow them. Handy after a rough placement: create, then align and space; for boxes and arrows, use layout.
+  connected to shapes follow them. For boxes and arrows, use layout.
 - layout: {op:"layout", ids, direction?:"TB"|"LR"|"BT"|"RL", nodesep?, ranksep?, x?, y?, edges?:[[from,to],...],
   frames?, sides?:"flow"|"keep"} places things in ranks from the lines that connect them (edges: relations to use
   instead). The easy way to draw: create everything at x:0, y:0, connect, then one layout as the last operation of
@@ -144,7 +151,7 @@ strokeWidth?, roughness?: 0|1|2, opacity?, cornerRadius?, preset?, color?}. corn
 rectangle, a frame, a note or a table (0: sharp; left out: a roundness that fits the size). fillStyle "pencil": coloured in as
 with a coloured pencil (soft, a little uneven); fillDensity: how close the lines of a hachure, cross-hatch or pencil fill
 lie (1 light … 5 dense); fillAngle: the way they run, in degrees (-90..90; 0 level, 90 upright, 45 rising to the right). A style may also be just "dashed", "dotted" or "solid"
-(a dashed or dotted line or outline: strokeStyle; dashed:true and dotted:true are taken too).
+(dashed:true and dotted:true are taken too).
 A soft, hand-coloured look (the request says 色鉛筆, coloured pencil, やわらかい): theme:"pencil" on the diagram — or
 fillStyle:"pencil" with a backgroundColor on each box — not hachure. To colour an area in so that it stands out
 (この辺を塗って目立たせる): {op:"create", element:{type:"rectangle", contains:[keys of the things], style:{preset:"pencil", color:"yellow"}}}:
@@ -155,21 +162,17 @@ drawing's theme's way of stressing (see Themes below).
 Colours: #rrggbb, transparent, black, white, or red, skyBlue, yellow, green, purple, orange, indigo, gray with an optional
 level .1 (lightest) … .5 (darkest); a bare name is level 4 for lines and text, 2 for backgrounds.
 Presets with a colour: {preset:"card", color:"skyBlue"}; presets: single, container (very light), card (light fill,
-dark line), badge (strong fill), icon, pencil (no line, a pencil fill: an area coloured in to mark something —
-{type:"rectangle", contains:[keys], style:{preset:"pencil", color:"yellow"}} lays it behind those things; with x, y,
-width, height instead, send it behind with reorder to:"back"). Fields beside a preset go over it.
+dark line), badge (strong fill), icon, pencil (no line, a pencil fill: the area coloured in, above; with x, y, width,
+height instead of contains, send it behind with reorder to:"back"). Fields beside a preset go over it.
 
 The result lists warnings — what looks wrong and can be mended in one step, each with how: shapes on top of each other,
 a thing half out of its frame, a label too big, a line across a shape or over a text, texts on each other, a text too
-small, a line's loose end lying on a shape, pins drawn as boxes, a filled shape drawn over the things it holds. Fix every one of them (each says the operation that
-mends it) before you render or finish: a drawing with warnings left is not done. otherWarnings: N says that N more
+small, a line's loose end lying on a shape, pins drawn as boxes, a filled shape drawn over the things it holds. Fix every one of them before you render or finish: a drawing with warnings left is not done. otherWarnings: N says that N more
 stand elsewhere in the drawing (in what this call did not touch): describe lists them — mend those too. It may also list hints — lines
 that cross, a text hard to read on its ground, a crowded side, a very wide or lopsided drawing: mend what can be
 mended without harm (some crossings cannot be avoided), and do not go round in circles over them. describe lists both
 for the whole drawing.
-Not sure which element in the picture is which? render with showIds:true: each element gets a tag. A tag that is a key
-can be written in operations as it is; a tag that is the start of an id cannot — take the whole id from the table that
-comes with the picture (its "use" column).
+Not sure which element in the picture is which? render with showIds:true (each element gets a tag: see render).
 Pass expectedRevision (from describe or the last apply_ops) to refuse changes when the file changed meanwhile.`;
 
 /** What a tool answers: text and pictures, and whether it is an error. */
@@ -214,11 +217,11 @@ export async function startServer(): Promise<void> {
 
   server.registerTool('apply_ops', {
     description: 'Apply a list of drawing operations to a .konai file, all or nothing (see the server instructions for the operations). Returns the new revision, ids, refs, warnings (to mend) and hints (may be better mended). '
-      + 'One operation each, not boxes and lines one by one: {op:"sequence", actors:[{key, label}], messages:[{from, to, label, kind?:"reply"}]}; {op:"er", tables:[{key, name, columns:[{name, pk?, fk?:"table.column"}]}]}; {op:"swimlane", lanes:[{key, label}], steps:[{key, lane, label}], edges:[{from, to}]}; {op:"mindmap", root:{label, children:[{label, children?}]}}. Looks by name: theme on a diagram (the instructions list the themes) — for a coloured-pencil look (色鉛筆) theme:"pencil", or fillStyle:"pencil" on each box (pencil, not hachure: hachure is plain hatching).',
+      + 'One operation each, not boxes and lines one by one (forms: the instructions; worked examples: list_templates): sequence, er, swimlane, mindmap, fishbone, json, wireframe (screens), manual (numbered steps). Looks by name: theme on a diagram (the instructions list the themes) — for a coloured-pencil look (色鉛筆) theme:"pencil", or fillStyle:"pencil" on each box (pencil, not hachure: hachure is plain hatching).',
     inputSchema: z.object({
       file,
       ops: z.array(z.record(z.string(), z.unknown())).describe('Operations, e.g. {"op":"create","element":{"type":"rectangle","key":"api","x":0,"y":0,"labels":{"center":"API"}}}'),
-      expectedRevision: z.string().optional().describe('Refuse if the file is no longer at this revision'),
+      expectedRevision: z.string().optional(),
     }),
   }, async ({ file, ops, expectedRevision }) => reply(await tools.applyOps(file, ops, expectedRevision)));
 
@@ -235,7 +238,7 @@ export async function startServer(): Promise<void> {
     inputSchema: z.object({
       file,
       region: z.object({ x: z.number(), y: z.number(), width: z.number().positive(), height: z.number().positive() }).optional(),
-      showIds: z.boolean().optional().describe('Draw a tag at every element (its key, else the start of its id) and return the table of what to write in operations for each tag'),
+      showIds: z.boolean().optional().describe('Tag every element, and return the table'),
     }),
   }, async ({ file, region, showIds }): Promise<Reply> => {
     const full = await tools.filePath(file);
@@ -277,11 +280,11 @@ export async function startServer(): Promise<void> {
 
   server.registerTool('list_templates', {
     description: 'The templates of this setup: drawings kept to start from (the working folder\'s konai-draw.templates/, the user\'s, and a few that come with konai-draw), found by name, description or tag. '
-      + 'Each comes with its slots — the places meant to be written over: key, hint, present text. Place one with apply_ops: {op:"template", id, fill:{slotKey:"new text"}}. No pictures are returned: render after placing.',
+      + 'Each comes with its slots — the places meant to be written over: key, hint, present text. Place one with apply_ops: {op:"template", id, fill:{slotKey:"new text"}}. One made by a diagram kind has how, the operation that made it: for other contents (more steps, your JSON) give apply_ops that operation rewritten, not the template. No pictures are returned: render after placing.',
     inputSchema: z.object({
       query: z.string().describe('Words to look for; empty for all (with the tags there are)'),
       tag: z.string().optional().describe('Only templates with exactly this tag'),
-      kind: z.string().optional().describe('Only templates made with this diagram kind: sequence, er, swimlane, mindmap'),
+      kind: z.string().optional().describe('Only templates made with this diagram kind: sequence, er, swimlane, mindmap, fishbone, json, wireframe, manual'),
     }),
   }, async ({ query, tag, kind }) => reply(await tools.listTemplates(query, tag, kind)));
 

@@ -6,102 +6,19 @@
 // written, the keys it made), so that it can be given again, opened again in a window, or carried by a template.
 // Pure, no DOM. See docs/superpowers/specs/2026-12-20-diagram-kinds-and-templates-design.md.
 import { endPoints, isLinear } from './bindings.ts';
-import type { DiagramHost } from './diagram.ts';
 import { DEFAULT_LINE_LABEL_SIZE, canHoldLabels } from './labels.ts';
-import { outerBounds } from './rotate.ts';
 import { isKey } from './scene.ts';
 import { isShapeName } from './shapes.ts';
-import type { DrawElement, TableElement } from './types.ts';
+import type { DrawElement } from './types.ts';
 
-export type KindName = 'sequence' | 'er' | 'swimlane' | 'mindmap';
-export const KIND_NAMES: readonly KindName[] = ['sequence', 'er', 'swimlane', 'mindmap'];
-export const isKindName = (v: unknown): v is KindName => KIND_NAMES.some((k) => k === v);
+import { KindError, aKey, dropStale, entries, freeOrigin, isFields, isKindName, number, placeAt, text, widthOf } from './kindBase.ts';
+import type { Fields, KindHost, KindRecord } from './kindBase.ts';
+import { applyFishbone } from './kindFishbone.ts';
+import { applyJson } from './kindJson.ts';
+import { applyManual, applyWireframe } from './kindScreens.ts';
 
-/** A kind a drawing holds: its key, which kind, what was written (to give it again), and the keys of what it made besides its boxes. */
-export interface KindRecord {
-  key: string;
-  kind: KindName;
-  spec: Record<string, unknown>;
-  made: string[];
-}
-
-/** At most this many kinds are remembered with a drawing, and a kind's written form at most this long (JSON). */
-export const MAX_KINDS = 20;
-const MAX_SPEC = 60000;
-
-/** The kinds of a file's appState: each one that is whole; the rest dropped. */
-export function readKinds(raw: unknown): KindRecord[] {
-  if (!Array.isArray(raw)) return [];
-  const list: readonly unknown[] = raw;
-  const out: KindRecord[] = [];
-  for (const v of list) {
-    if (!isFields(v) || !isKey(v.key) || !isKindName(v.kind) || !isFields(v.spec) || out.some((o) => o.key === v.key) || out.length >= MAX_KINDS) continue;
-    if (JSON.stringify(v.spec).length > MAX_SPEC) continue;
-    const made = Array.isArray(v.made) ? v.made.filter((k): k is string => isKey(k)) : [];
-    out.push({ key: v.key, kind: v.kind, spec: { ...v.spec }, made });
-  }
-  return out;
-}
-
-/** A kind that cannot be: the message says where and why. */
-export class KindError extends Error {}
-
-/** What a kind needs from the operations entry point: the diagram's, and the width of a text. */
-export interface KindHost extends DiagramHost {
-  measure(text: string, size: number): number;
-  /** The drawing's theme's colours for telling things apart (palette colour names); none: an empty list. */
-  colors: readonly string[];
-}
-
-type Fields = Readonly<Record<string, unknown>>;
-const isFields = (v: unknown): v is Fields => !!v && typeof v === 'object' && !Array.isArray(v);
-
-/** The entries of a list field, each an object with only the fields its kind takes. */
-function entries(raw: Fields, name: string, allowed: readonly string[], what: string): Fields[] {
-  const v = raw[name];
-  if (v === undefined) return [];
-  if (!Array.isArray(v)) throw new KindError(`${name} must be a list`);
-  const list: readonly unknown[] = v;
-  return list.map((entry, i) => {
-    if (!isFields(entry)) throw new KindError(`${name}[${i}] must be an object`);
-    const extra = Object.keys(entry).find((k) => !allowed.includes(k));
-    if (extra !== undefined) throw new KindError(`${name}[${i}].${extra}: not a field of ${what} (${allowed.join(', ')})`);
-    return entry;
-  });
-}
-const text = (v: unknown, path: string, must = false): string | undefined => {
-  if (v === undefined && !must) return undefined;
-  if (typeof v !== 'string' || (must && !v)) throw new KindError(`${path} must be a text`);
-  return v;
-};
-const aKey = (v: unknown, path: string): string => {
-  if (!isKey(v) || v.includes('>')) throw new KindError(`${path} must be a name of 1 to 64 characters with no space and no >`);
-  return v;
-};
-const number = (v: unknown, path: string): number | undefined => {
-  if (v === undefined) return undefined;
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new KindError(`${path} must be a number`);
-  return v;
-};
-
-/** Where a kind's first things go when no place is written: at 0, 0 on an empty drawing, else right of everything, level with its top. */
-function freeOrigin(host: KindHost): { x: number; y: number } {
-  const boxes = host.all().map((el) => outerBounds(el));
-  if (!boxes.length) return { x: 0, y: 0 };
-  return { x: Math.round(Math.max(...boxes.map((b) => b.x + b.width)) + 160), y: Math.round(Math.min(...boxes.map((b) => b.y))) };
-}
-/** Move the element of a key so that its top left is at x, y. */
-function placeAt(host: KindHost, key: string, x: number, y: number, path: string): void {
-  const el = host.keyed(key);
-  if (!el) return;
-  const dx = Math.round(x - el.x), dy = Math.round(y - el.y);
-  if (dx || dy) host.run({ op: 'move', ids: [key], dx, dy }, path);
-}
-/** Take away what a kind made before and makes no more. */
-function dropStale(host: KindHost, before: KindRecord | undefined, made: readonly string[], path: string): void {
-  const gone = (before?.made ?? []).filter((k) => !made.includes(k) && host.keyed(k));
-  if (gone.length) host.run({ op: 'delete', ids: gone }, path);
-}
+export { KIND_NAMES, KindError, MAX_KINDS, isKindName, readKinds } from './kindBase.ts';
+export type { KindHost, KindName, KindRecord } from './kindBase.ts';
 
 // ---- sequence ----
 
@@ -282,7 +199,7 @@ function applySequence(given: Fields, host: KindHost, before: KindRecord | undef
 
 // ---- ER ----
 
-const ER_FIELDS = ['op', 'key', 'tables', 'relations', 'layout', 'x', 'y'];
+const ER_FIELDS = ['op', 'key', 'tables', 'relations', 'layout', 'nodesep', 'ranksep', 'x', 'y'];
 const TABLE_FIELDS = ['key', 'name', 'columns'];
 const COLUMN_FIELDS = ['name', 'type', 'pk', 'fk', 'key'];
 const RELATION_FIELDS = ['from', 'to', 'kind', 'label', 'key', 'fromCard', 'toCard'];
@@ -324,7 +241,9 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
   if (raw.layout !== undefined && !keep && !DIRECTIONS.includes(String(raw.layout))) throw new KindError('layout must be TB, LR, BT, RL or keep');
   const tables = written.map((t, i) => {
     const key = aKey(t.key, `tables[${i}].key`);
-    const columns = entries(t, 'columns', COLUMN_FIELDS, 'a column').map((c, j) => {
+    // (A column written as its name alone is that column.)
+    const named: Fields = Array.isArray(t.columns) ? { ...t, columns: t.columns.map((c: unknown) => (typeof c === 'string' ? { name: c } : c)) } : t;
+    const columns = entries(named, 'columns', COLUMN_FIELDS, 'a column').map((c, j) => {
       // key: "pk" / "fk" say the same as pk: true / fk: true; fk may name what it refers to (table.column, or a table for its key).
       if (c.key !== undefined && c.key !== 'pk' && c.key !== 'fk') throw new KindError(`tables[${i}].columns[${j}].key must be pk or fk (or write pk: true, fk: "table.column")`);
       if (c.fk !== undefined && typeof c.fk !== 'string' && typeof c.fk !== 'boolean') throw new KindError(`tables[${i}].columns[${j}].fk must be true, or what it refers to: "table.column"`);
@@ -333,7 +252,6 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
         pk: c.pk === true || c.key === 'pk', fk: typeof c.fk === 'string' ? c.fk : undefined, refers: c.fk === true || c.key === 'fk' || typeof c.fk === 'string',
       };
     });
-    if (!columns.length) throw new KindError(`tables[${i}] needs columns: [{name:"id", pk:true}, {name:"name"}]`);
     return { key, name: text(t.name, `tables[${i}].name`) ?? key, columns };
   });
   if (new Set(tables.map((t) => t.key)).size !== tables.length) throw new KindError('tables: a key is written twice');
@@ -354,7 +272,8 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
     const theirKey = theirs.find((c) => c.pk)?.name;
     const shared = mine.findIndex((c) => !c.pk && c.name === theirKey);
     const own = mine.findIndex((c) => c.pk);
-    return { table: key, row: (shared >= 0 ? shared : Math.max(0, own)) + 1 };
+    // A table drawn by its name alone (an overview): its one row.
+    return { table: key, row: mine.length ? (shared >= 0 ? shared : Math.max(0, own)) + 1 : 0 };
   };
   const tableOnly = (v: unknown): string | undefined => (typeof v === 'string' && !v.includes('.') && columnsOf(v) ? v : undefined);
   const column = (v: unknown, path: string, other?: unknown): { table: string; row: number } => {
@@ -425,12 +344,18 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
       }));
     }
     if (cells.length) host.run({ op: 'update', id: t.key, set: { cells } }, path);
+    // A table drawn by its name alone (an overview): a box wide enough for the name on one line, whatever the font.
+    const alone = host.keyed(t.key);
+    if (!t.columns.length && alone?.type === 'table') {
+      const wide = Math.max(150, Math.round(widthOf(host, t.name, alone.labelSize ?? 16) * 1.3 + 56));
+      if (alone.columnWidths[0] < wide) host.run({ op: 'update', id: t.key, set: { columnWidths: [wide], rowMinHeights: [Math.max(52, alone.rowMinHeights?.[0] ?? 0)] } }, path);
+    }
   }
   // Laid out by what refers to what (the tables as boxes); with keep, only the new ones are placed, beside the rest.
   const pairs = relations.filter((r) => r.from.table !== r.to.table).map((r) => [r.from.table, r.to.table]);
   if (!keep && tables.length >= 2) {
     const at = x0 !== undefined || y0 !== undefined || anyBefore ? {} : origin;
-    host.run({ op: 'layout', ids: tables.map((t) => t.key), direction: raw.layout ?? 'LR', edges: pairs, nodesep: 60, ranksep: 120, ...at, ...(x0 === undefined ? {} : { x: x0 }), ...(y0 === undefined ? {} : { y: y0 }) }, 'er');
+    host.run({ op: 'layout', ids: tables.map((t) => t.key), direction: raw.layout ?? 'LR', edges: pairs, nodesep: number(raw.nodesep, 'nodesep') ?? 60, ranksep: number(raw.ranksep, 'ranksep') ?? 120, ...at, ...(x0 === undefined ? {} : { x: x0 }), ...(y0 === undefined ? {} : { y: y0 }) }, 'er');
   } else {
     let x = x0 ?? origin.x;
     for (const key of fresh) {
@@ -438,9 +363,8 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
       x += (host.keyed(key)?.width ?? 0) + 120;
     }
   }
-  // The relations: a line from row to row, tied at the height of each column's row on the side that faces the other table.
+  // The relations: a line from row to row, tied on each column's row by the side that faces the other table.
   const made: string[] = [];
-  const middleOf = (t: TableElement, row: number): number => (t.rowHeights.slice(0, row).reduce((a, b) => a + b, 0) + t.rowHeights[row] / 2) / (t.height || 1);
   for (const [i, r] of relations.entries()) {
     const path = `relations[${i}]`;
     const from = host.keyed(r.from.table), to = host.keyed(r.to.table);
@@ -450,10 +374,23 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
     // Side by side: the sides that face each other; one over the other: both on the right, round the outside.
     const apart = from.x + from.width <= to.x || to.x + to.width <= from.x;
     const fromRight = !apart || from.x < to.x;
-    const round4 = (v: number): number => Math.round(v * 10000) / 10000;
-    const ends = { from: r.from.table, to: r.to.table, fromAnchor: [fromRight ? 1 : 0, round4(middleOf(from, r.from.row))], toAnchor: [apart && fromRight ? 0 : 1, round4(middleOf(to, r.to.row))] };
-    const was = host.keyed(key);
+    // Each end on its column's row (it follows the row when rows come and go). A table drawn by its name alone has
+    // no rows to tell apart: an end is on its side, and several there are spread along it.
+    const fromRowed = from.cells.length > 1, toRowed = to.cells.length > 1;
+    // An end on a table of its name alone may be on its top or bottom too: where the tables stand one over the
+    // other (or run from the top down and are apart that way), the sides that face each other up and down.
+    const gapX = Math.max(to.x - (from.x + from.width), from.x - (to.x + to.width)), gapY = Math.max(to.y - (from.y + from.height), from.y - (to.y + to.height));
+    const upDown = gapY > 0 && (gapX <= 0 || raw.layout === 'TB' || raw.layout === 'BT'), above = from.y < to.y;
+    const ends = { from: r.from.table, to: r.to.table,
+      ...(fromRowed ? { fromRow: Math.min(r.from.row, from.cells.length - 1), fromSide: fromRight ? 'right' : 'left' } : { fromSide: upDown ? (above ? 'bottom' : 'top') : fromRight ? 'right' : 'left' }),
+      ...(toRowed ? { toRow: Math.min(r.to.row, to.cells.length - 1), toSide: apart && fromRight ? 'left' : 'right' } : { toSide: upDown ? (above ? 'top' : 'bottom') : apart && fromRight ? 'left' : 'right' }) };
+    let was = host.keyed(key);
     if (was && !isLinear(was)) throw new KindError(`${path}: ${key} is a ${was.type}, not a line`);
+    // (A line whose table got its first column, or lost its last, is drawn anew.)
+    if (was && isLinear(was) && ((was.startBinding?.row !== undefined) !== fromRowed || (was.endBinding?.row !== undefined) !== toRowed)) {
+      host.run({ op: 'delete', ids: [key] }, path);
+      was = undefined;
+    }
     if (was) host.run({ op: 'reconnect', id: key, ...ends }, path);
     else host.run({ op: 'connect', key, ...ends, kind: 'line', route: 'elbow' }, path);
     const count = r.kind === undefined ? '' : CARDINALITY[r.kind];
@@ -752,7 +689,9 @@ export function applyKind(raw: Fields, host: KindHost, kinds: readonly KindRecor
   const other = kinds.find((k) => k.key === name && k.kind !== kind);
   if (other) throw new KindError(`key ${String(name)} is the ${other.kind} of this drawing: give this ${kind} another key`);
   try {
-    const record = kind === 'sequence' ? applySequence(raw, host, before) : kind === 'er' ? applyEr(raw, host, before) : kind === 'swimlane' ? applySwimlane(raw, host, before) : applyMindmap(raw, host, before);
+    const record = kind === 'sequence' ? applySequence(raw, host, before) : kind === 'er' ? applyEr(raw, host, before) : kind === 'swimlane' ? applySwimlane(raw, host, before)
+      : kind === 'mindmap' ? applyMindmap(raw, host, before) : kind === 'fishbone' ? applyFishbone(raw, host, before) : kind === 'json' ? applyJson(raw, host, before)
+      : kind === 'wireframe' ? applyWireframe(raw, host, before) : applyManual(raw, host, before);
     const boxes = kind === 'sequence' ? record.made.filter((k) => k.endsWith('.life')).map((k) => k.slice(0, -5)) : record.made;
     return { record, keys: [...new Set([...boxes, ...record.made])] };
   } catch (e) {

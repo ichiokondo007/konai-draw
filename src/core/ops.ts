@@ -8,11 +8,12 @@ import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import { EFFECT_KINDS, EFFECT_SIZES, FILLABLE_EFFECTS, createEffect, isEffectKind } from './effects.ts';
 import { createBlockArrow } from './blockArrow.ts';
 import { createBrace } from './brace.ts';
-import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt, placeOnOutline, portAt, portPoint, remapBindings, shareOnLine, sidePoint, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
+import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt, placeOnOutline, portAt, portPoint, remapBindings, rowShare, shareOnLine, shiftRows, sidePoint, unbindMissing, unbindUnmoved, updateBoundArrows, wouldLoop } from './bindings.ts';
 import { MAX_PORTS, MAX_PORT_NAME, PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, PORT_PITCH, canHoldPorts, freshPortId, isPortId, makePort, portName, portsNamed, withPorts } from './ports.ts';
 import { withPortsSet } from './portEdits.ts';
 import { KindError, MAX_KINDS, applyKind, kindFor } from './kinds.ts';
 import type { KindRecord } from './kinds.ts';
+import { relabeled } from './kindBase.ts';
 import { MAX_CORNER_RADIUS, PAPER_COLORS, paperColor, cornerPatch, hasCorners, hasFill, readFillAngle, readFillDensity, withCorner } from './look.ts';
 import { THEME_ROLES, allThemes, lineLook, restyled, roleNamed, roleStyle, themeFont, themeNamed } from './theme.ts';
 import type { Theme, ThemeRole } from './theme.ts';
@@ -96,33 +97,6 @@ export type OpsResult =
       /** The diagram kinds the drawing holds after a kind operation (sequence, er…): the caller keeps them with the drawing. */
       kinds?: KindRecord[] }
   | { ok: false; error: string; index: number };
-
-/**
- * What a kind was told (its spec) with the words of the thing called `key` written anew — its label, or a table's
- * name; null when the spec names no such thing.
- */
-function relabeled(spec: Readonly<Record<string, unknown>>, key: string, words: string, kindKey: string): Record<string, unknown> | null {
-  let found = false;
-  const walk = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(walk);
-    if (!v || typeof v !== 'object') return v;
-    const out: Record<string, unknown> = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
-    if (out.key === key && !found) {
-      found = true;
-      if ('name' in out && !('label' in out)) out.name = words;
-      else out.label = words;
-    }
-    return out;
-  };
-  // The things it names lie inside what it was told (its own key is the kind's, not a thing's).
-  const out: Record<string, unknown> = Object.fromEntries(Object.entries(spec).map(([k, v]) => [k, walk(v)]));
-  // A mind map's middle is called as the mind map is.
-  if (!found && key === kindKey && isFields(out.root)) {
-    found = true;
-    out.root = { ...out.root, label: words };
-  }
-  return found ? out : null;
-}
 
 /** A refusal of one operation, with why. */
 class OpError extends Error {}
@@ -560,6 +534,8 @@ function setLabel(el: DrawElement, given: unknown, value: unknown): DrawElement 
 
 /** What to write instead, for a field of set that is no field of this element but plainly means its text. */
 function textHint(k: string, el: DrawElement): string {
+  // A line's ends are not fields of the line.
+  if (isLinear(el) && /^(from|to)(Side|At|Port|Row|Anchor)?$/.test(k)) return ` (a line's ends are changed with reconnect: {op:"reconnect", id, ${k}: …})`;
   if (!/^(labels?|texts?)\b/.test(k)) return '';
   if (el.type === 'table') return ' (a table\'s texts: cells: [{row, col, text}])';
   if (el.type === 'text' || el.type === 'note') return ' (its words: text: "…")';
@@ -744,7 +720,7 @@ function binding(id: string, side: unknown, at: unknown, name: string, anchor?: 
 }
 
 /** What connect takes: a field it does not know is refused (dropped without a word, a line would not be what was asked for). */
-const CONNECT_FIELDS = ['op', 'ref', 'key', 'from', 'to', 'kind', 'fromPort', 'toPort', 'fromSide', 'fromAt', 'toSide', 'toAt', 'fromAnchor', 'toAnchor', 'route', 'via', 'waypoints', 'corners',
+const CONNECT_FIELDS = ['op', 'ref', 'key', 'from', 'to', 'kind', 'fromPort', 'toPort', 'fromSide', 'fromAt', 'toSide', 'toAt', 'fromAnchor', 'toAnchor', 'fromRow', 'toRow', 'route', 'via', 'waypoints', 'corners',
   'label', 'labelSide', 'labelSize', 'labelFont', 'style', 'startArrowhead', 'endArrowhead', 'arrowheadSize'];
 /** Said after "no element X": the commonest reason is a ref of an earlier call. */
 const NO_SUCH_NAME = ' (a ref names an element only in its own list of operations, unless it became its key: name elements by key, or by the id the call returned)';
@@ -767,6 +743,8 @@ function aimOf(el: DrawElement, b: Binding | null | undefined): Point {
   if (!b || !isBindable(el)) return centerOf(el);
   if (b.port !== undefined) return portPoint(el, b.port, 0) ?? centerOf(el);
   if (b.anchor) return [el.x + b.anchor[0] * el.width, el.y + b.anchor[1] * el.height];
+  const row = b.row === undefined ? null : rowShare(el, b.row);
+  if (row !== null) return sidePoint(el, b.side === 'left' ? 'left' : 'right', row, 0);
   return b.side ? sidePoint(el, b.side, b.at ?? 0.5, 0) : centerOf(el);
 }
 
@@ -875,7 +853,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
    * An end as connect and reconnect name it: an element, with the port said beside it (`port`) or in the short
    * way "part.port" ("part:port") — read so only when the whole is no element's name and it can be read one way.
    */
-  const endNamed = (v: unknown, port: unknown, name: 'from' | 'to'): { el: DrawElement; port?: string } => {
+  const endNamed = (v: unknown, port: unknown, name: 'from' | 'to'): { el: DrawElement; port?: string; row?: number } => {
     // The end written as one object: {id (or key, or ref), port}.
     if (isFields(v)) {
       const who = v.id ?? v.key ?? v.ref;
@@ -887,16 +865,33 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     const id = idNamed(v);
     const whole = id === undefined ? undefined : lookup(id);
     if (whole) return { el: whole, ...(port === undefined ? {} : { port }) };
-    const ways: { el: DrawElement; port: string }[] = [];
+    const ways: { el: DrawElement; port?: string; row?: number }[] = [];
     for (let i = 1; i < v.length - 1; i++) {
       if (v[i] !== '.' && v[i] !== ':') continue;
       const left = idNamed(v.slice(0, i)), el = left === undefined ? undefined : lookup(left);
       if (el && canHoldPorts(el) && portsNamed(el.ports, v.slice(i + 1)).length) ways.push({ el, port: v.slice(i + 1) });
+      // A table's row by the words of its first cell ("order.customer_id"), as a part's pin by its name.
+      const row = el?.type === 'table' ? el.cells.findIndex((r) => (r[0]?.text ?? '').trim() === v.slice(i + 1).trim()) : -1;
+      if (el && row >= 0) ways.push({ el, row });
     }
     if (!ways.length) throw new OpError(`${name}: no element ${v}${NO_SUCH_NAME}`);
     if (ways.length > 1) throw new OpError(`${name}: ${v} can be read more than one way: write ${name} and ${name}Port apart`);
     if (port !== undefined) throw new OpError(`${name}Port is said twice: in ${name} ("${v}") and as ${name}Port`);
     return ways[0];
+  };
+  /**
+   * A connection to a row of the table `el`: the row by its number (0 the first) or the words of its first cell;
+   * on the side written (left or right), else the side that faces `toward`.
+   */
+  const rowBinding = (el: DrawElement, said: unknown, side: unknown, at: unknown, name: 'from' | 'to', toward: Point): Binding => {
+    if (el.type !== 'table') throw new OpError(`${name}Row: ${nameOf(el)} is a ${el.type}, not a table: only a table has rows`);
+    if (at !== undefined) throw new OpError(`${name}Row and ${name}At cannot both be given: a row has its own place`);
+    const firsts = el.cells.map((r) => (r[0]?.text ?? '').trim());
+    const row = typeof said === 'number' ? said : typeof said === 'string' ? firsts.indexOf(said.trim()) : NaN;
+    if (typeof said === 'string' && row < 0) throw new OpError(`${name}Row: ${nameOf(el)} has no row "${said}": its rows are ${firsts.map((t, i) => `${i} ${JSON.stringify(t)}`).join(', ')}`);
+    if (!Number.isInteger(row) || row < 0 || row >= el.cells.length) throw new OpError(`${name}Row must be a row of ${nameOf(el)}: 0 to ${el.cells.length - 1}, or the words of its first cell`);
+    if (side !== undefined && side !== 'auto' && side !== 'left' && side !== 'right') throw new OpError(`${name}Side: a row is tied by the table's left or right side`);
+    return { elementId: el.id, side: side === 'left' || side === 'right' ? side : toward[0] < centerOf(el)[0] ? 'left' : 'right', row };
   };
   /**
    * A connection to the port `said` of `el`. A name several ports have (a part's GNDs) means the one of them with
@@ -998,7 +993,15 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   /** The kinds the drawing holds, once a kind operation changed them. */
   let kinds: KindRecord[] | undefined;
   /** One operation applied to `els`; a refusal is thrown. */
-  const runOp = (op: Fields): void => {
+  const runOp = (given: Fields): void => {
+      // What is to be changed, said another way: key for id (update, reconnect, label), keys / key / id for ids (delete, move, duplicate, reorder).
+      let op = given;
+      if (op.id === undefined && typeof op.key === 'string' && (op.op === 'update' || op.op === 'reconnect' || op.op === 'label')) { const { key: said, ...rest } = op; op = { ...rest, id: said }; }
+      if (op.ids === undefined && (op.op === 'delete' || op.op === 'move' || op.op === 'duplicate' || op.op === 'reorder')) {
+        const { keys, key: one, id, ...rest } = op;
+        const said = Array.isArray(keys) ? keys : typeof one === 'string' ? [one] : typeof id === 'string' ? [id] : undefined;
+        if (said) op = { ...rest, ids: said };
+      }
       switch (op.op) {
         case 'create': {
           // A frame (contains) is placed round its members and sent to the very back.
@@ -1021,7 +1024,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const id = resolve(op.id, 'id');
           if (!isFields(op.set)) throw new OpError('set must be an object');
           // Its key and its kind of shape are not fields of a kind of element: taken here, the rest by update.
-          const { key, shape, ports, ...rest } = op.set;
+          const { key, shape, ports, icon, ...rest } = op.set;
           if (rest.points !== undefined) placed.add(id);
           const keyTo = key === undefined || key === null ? key : newKey(key, id);
           if (shape !== undefined && !isShapeName(shape)) throw new OpError(`shape must be one of ${SHAPE_NAMES.join(', ')}`);
@@ -1038,6 +1041,24 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             else if (keyTo !== undefined && keyTo !== out.key) out = { ...out, key: keyTo };
             return out;
           });
+          if (icon !== undefined) {
+            // Its picture anew. A picture: the new one where the old one stood — the same middle, the same long side,
+            // its own proportions. A box that holds one (a diagram's node): the box's picture, as a diagram changes it.
+            const el = lookup(id);
+            if (el?.type === 'image') {
+              if (!ctx.image) throw new OpError('icons are not available here');
+              const got = ctx.image(text(icon, 'icon'));
+              if (typeof got === 'string') throw new OpError(`icon: ${got}`);
+              const long = Math.max(el.width, el.height), ratio = got.width / got.height;
+              const width = ratio >= 1 ? long : long * ratio, height = width / ratio;
+              files[got.fileId] = got.entry;
+              els = els.map((e) => (e.id === id && e.type === 'image' ? { ...e, fileId: got.fileId, x: e.x + (e.width - width) / 2, y: e.y + (e.height - height) / 2, width, height } : e));
+            } else if (el && el.key !== undefined && el.type === 'rectangle' && shapeOf(el) === 'rectangle') {
+              runOp({ op: 'diagram', layout: 'keep', nodes: [{ key: el.key, icon }] });
+            } else {
+              throw new OpError(`icon: only a picture (an image) or a rectangle with a key takes a picture${el && el.key === undefined && el.type === 'rectangle' ? ': give the box a key first (set: {key: "name"})' : ''}`);
+            }
+          }
           if (ports !== undefined) {
             // Its connection points anew (null: none). A line on a port that is gone keeps its place as a side and a share of it.
             const el = lookup(id);
@@ -1069,13 +1090,16 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           if (kind !== 'arrow' && kind !== 'line') throw new OpError('kind must be arrow or line');
           const [a, b] = [centerOf(from), centerOf(to)];
           for (const end of ['from', 'to']) if (op[`${end}Anchor`] !== undefined && (end === 'from' ? fromEnd : toEnd).port !== undefined) throw new OpError(`${end}Anchor and ${end}Port cannot both be given`);
-          let startBinding = isLinear(from) ? lineBinding(from.id, op.fromSide, op.fromAt, fromEnd.port, 'from', op.fromAnchor)
+          // A row of a table: said as fromRow / toRow, or in the name ("order.customer_id").
+          const fromRow = op.fromRow ?? fromEnd.row, toRow = op.toRow ?? toEnd.row;
+          for (const [end, row, said] of [['from', fromRow, fromEnd], ['to', toRow, toEnd]] as const) if (row !== undefined && (said.port !== undefined || op[`${end}Anchor`] !== undefined)) throw new OpError(`${end}Row cannot go with ${end}Port or ${end}Anchor`);
+          let startBinding = fromRow !== undefined ? rowBinding(from, fromRow, op.fromSide, op.fromAt, 'from', b) : isLinear(from) ? lineBinding(from.id, op.fromSide, op.fromAt, fromEnd.port, 'from', op.fromAnchor)
             : fromEnd.port === undefined ? binding(from.id, op.fromSide, op.fromAt, 'from', op.fromAnchor) : portBinding(from, fromEnd.port, op.fromSide, op.fromAt, 'from', b);
           const startAt = startBinding.port === undefined || !isBindable(from) ? null : portPoint(from, startBinding.port, 0);
-          let endBinding = isLinear(to) ? lineBinding(to.id, op.toSide, op.toAt, toEnd.port, 'to', op.toAnchor)
+          let endBinding = toRow !== undefined ? rowBinding(to, toRow, op.toSide, op.toAt, 'to', a) : isLinear(to) ? lineBinding(to.id, op.toSide, op.toAt, toEnd.port, 'to', op.toAnchor)
             : toEnd.port === undefined ? binding(to.id, op.toSide, op.toAt, 'to', op.toAnchor) : portBinding(to, toEnd.port, op.toSide, op.toAt, 'to', startAt ?? a);
           // An end on a bar with no place said drops straight onto it, across from the other end (its port, else its middle).
-          const placed = (end: 'from' | 'to', port: unknown): boolean => port !== undefined || op[`${end}Side`] !== undefined || op[`${end}At`] !== undefined || op[`${end}Anchor`] !== undefined;
+          const placed = (end: 'from' | 'to', port: unknown): boolean => port !== undefined || (end === 'from' ? fromRow : toRow) !== undefined || op[`${end}Side`] !== undefined || op[`${end}At`] !== undefined || op[`${end}Anchor`] !== undefined;
           if (!placed('to', toEnd.port)) endBinding = barDrop(to, aimOf(from, startBinding)) ?? endBinding;
           if (!placed('from', fromEnd.port)) startBinding = barDrop(from, aimOf(to, endBinding)) ?? startBinding;
           const line: LinearElement = {
@@ -1115,14 +1139,21 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const [first, last] = endPoints(line);
           /** Where the line's other end is: on its shape as it is tied, else where it lies. */
           const aim = (other: Binding | null | undefined, lies: Point): Point => { const on = other ? lookup(other.elementId) : undefined; return on && isBindable(on) ? aimOf(on, other) : lies; };
-          const again = (b: Binding | null | undefined, target: unknown, side: unknown, at: unknown, port: unknown, name: 'from' | 'to', anchor: unknown): Binding | null => {
+          const again = (b: Binding | null | undefined, target: unknown, side: unknown, at: unknown, port: unknown, name: 'from' | 'to', anchor: unknown, rowSaid: unknown): Binding | null => {
             const said = target === undefined ? null : endNamed(target, port, name);
+            const row = rowSaid ?? said?.row;
             const el = said ? said.el : b ? lookup(b.elementId) : undefined;
             const onPort = said ? said.port : typeof port === 'string' ? port : port === undefined ? undefined : (() => { throw new OpError(`${name}Port must be a port's name`); })();
             if (!el) {
-              if (side !== undefined || at !== undefined || onPort !== undefined || anchor !== undefined) throw new OpError(`${name}: this end is not connected; give ${name}`);
+              if (side !== undefined || at !== undefined || onPort !== undefined || anchor !== undefined || row !== undefined) throw new OpError(`${name}: this end is not connected; give ${name}`);
               return null;
             }
+            if (row !== undefined) {
+              if (onPort !== undefined || anchor !== undefined) throw new OpError(`${name}Row cannot go with ${name}Port or ${name}Anchor`);
+              return rowBinding(el, row, side, at, name, aim(name === 'from' ? line.endBinding : line.startBinding, name === 'from' ? last : first));
+            }
+            // An end on a row told only another side: the same row, by that side.
+            if (!said && b?.row !== undefined && at === undefined && onPort === undefined && anchor === undefined && (side === 'left' || side === 'right')) return { ...b, side };
             if (isLinear(el)) {
               // Onto another line (a rail): never itself, never a line that hangs on this one.
               if (el.id === line.id) throw new OpError(`${name}: a line cannot be tied to itself`);
@@ -1143,8 +1174,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             const keptAt = at !== undefined ? at : side === undefined ? b?.at : undefined;
             return binding(el.id, keptSide, keptAt, name);
           };
-          const startBinding = again(line.startBinding, op.from, op.fromSide, op.fromAt, op.fromPort, 'from', op.fromAnchor);
-          const endBinding = again(line.endBinding, op.to, op.toSide, op.toAt, op.toPort, 'to', op.toAnchor);
+          const startBinding = again(line.startBinding, op.from, op.fromSide, op.fromAt, op.fromPort, 'from', op.fromAnchor, op.fromRow);
+          const endBinding = again(line.endBinding, op.to, op.toSide, op.toAt, op.toPort, 'to', op.toAnchor, op.toRow);
           if (startBinding && endBinding && startBinding.elementId === endBinding.elementId) throw new OpError('from and to must be two different shapes');
           els = els.map((el) => (el.id === line.id ? { ...line, startBinding, endBinding } : el));
           break;
@@ -1291,7 +1322,11 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
         case 'sequence':
         case 'er':
         case 'swimlane':
-        case 'mindmap': {
+        case 'mindmap':
+        case 'fishbone':
+        case 'json':
+        case 'wireframe':
+        case 'manual': {
           // A diagram kind (kinds.ts): said in one piece, turned into the operations above and handed back here
           // one by one. A theme named on it is the drawing's from here on, as on a diagram.
           if (op.theme !== undefined) setTheme(op.theme, op.restyle);
@@ -1393,9 +1428,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             // The words go where the element has its words: a shape's one label wherever it stands (a band's title), else its middle.
             const target = keyed(prefixedKey(k, prefix) ?? k);
             const at = target && canHoldLabels(target) ? Object.entries(target.labels ?? {}).filter(([, t]) => !!t).map(([pos]) => pos) : [];
-            const set = typeof v === 'string' ? (slot?.what === 'cells' ? null : at.length === 1 && at[0] !== 'center' ? { labels: { [at[0]]: v } } : { text: v })
-              : isFields(v) && Object.keys(v).length && Object.keys(v).every((f) => f === 'label' || f === 'text' || f === 'cells') ? v : null;
-            if (!set) throw new OpError(`fill.${k} must be ${slot?.what === 'cells' ? 'the table\'s cells: {"cells": [["a", "b"], ["c", "d"]]}' : 'a text (or {"cells": [[…]]} for a table)'}`);
+            const set = typeof v === 'string' ? (slot?.what === 'cells' ? null : slot?.what === 'icon' ? { icon: v } : at.length === 1 && at[0] !== 'center' ? { labels: { [at[0]]: v } } : { text: v })
+              : isFields(v) && Object.keys(v).length && Object.keys(v).every((f) => f === 'label' || f === 'text' || f === 'cells' || f === 'icon') ? v : null;
+            if (!set) throw new OpError(`fill.${k} must be ${slot?.what === 'cells' ? 'the table\'s cells: {"cells": [["a", "b"], ["c", "d"]]}' : slot?.what === 'icon' ? 'a picture: an id or a word from list_icons' : 'a text (or {"cells": [[…]]} for a table, {"icon": "…"} for a picture)'}`);
             try {
               runOp({ op: 'update', id: prefixedKey(k, prefix) ?? k, set });
             } catch (e) {
@@ -1468,6 +1503,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             if (next === el) throw new OpError('a table keeps at least one row and one column');
           }
           els = els.map((e) => (e.id === el.id ? next : e));
+          // The ends on its rows follow their rows.
+          if ('row' in at) els = [...shiftRows(els, el.id, at.row, op.op === 'tableInsert' ? 1 : -1)];
           break;
         }
         case 'theme': {
@@ -1501,7 +1538,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           break;
         }
         default:
-          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, sequence, er, swimlane, mindmap, template, theme, paper, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
+          throw new OpError(`op must be create, update, move, delete, duplicate, connect, reconnect, group, ungroup, align, distribute, space, layout, diagram, mermaid, sequence, er, swimlane, mindmap, fishbone, json, wireframe, manual, template, theme, paper, label, reorder, tableInsert or tableDelete, not ${String(op.op)}`);
       }
   };
   for (let index = 0; index < list.length; index++) {
@@ -1597,6 +1634,9 @@ export interface SceneElement {
   /** The point of `from` (of `to`) an end is fixed on: shares of the shape's width and height. */
   fromAnchor?: Point;
   toAnchor?: Point;
+  /** The row of the table `from` (`to`) an end is on (0 the first). */
+  fromRow?: number;
+  toRow?: number;
   /** A shape's connection points by side: each its id, or {id, name?, at?} when its name or place is its own. */
   ports?: Partial<Record<Side, (string | { id: string; name?: string; at?: number })[]>>;
   to?: string;
@@ -1650,6 +1690,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
           out.from = el.startBinding.elementId;
           if (el.startBinding.port !== undefined) out.fromPort = el.startBinding.port;
           if (el.startBinding.anchor) out.fromAnchor = [...el.startBinding.anchor];
+          if (el.startBinding.row !== undefined) out.fromRow = el.startBinding.row;
           if (el.startBinding.side) out.fromSide = el.startBinding.side;
           if (el.startBinding.at !== undefined) out.fromAt = el.startBinding.at;
         }
@@ -1657,6 +1698,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
           out.to = el.endBinding.elementId;
           if (el.endBinding.port !== undefined) out.toPort = el.endBinding.port;
           if (el.endBinding.anchor) out.toAnchor = [...el.endBinding.anchor];
+          if (el.endBinding.row !== undefined) out.toRow = el.endBinding.row;
           if (el.endBinding.side) out.toSide = el.endBinding.side;
           if (el.endBinding.at !== undefined) out.toAt = el.endBinding.at;
         }

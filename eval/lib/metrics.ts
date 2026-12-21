@@ -436,7 +436,8 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     const off: string[] = [];
     let last = -Infinity;
     for (const wordings of expect.order) {
-      const el = els.find((e) => (isLinear(e) || e.type === 'text') && says(e, wordings));
+      // On a line or a text; else on a box that says it (a step drawn as a box).
+      const el = els.find((e) => (isLinear(e) || e.type === 'text') && says(e, wordings)) ?? els.find((e) => !isLinear(e) && named(e, wordings));
       if (!el) { off.push(`${wordings[0]} is not there`); continue; }
       const [a, b] = isLinear(el) ? endPoints(el) : [[el.x, el.y + el.height / 2], [el.x, el.y + el.height / 2]];
       const y = (a[1] + b[1]) / 2;

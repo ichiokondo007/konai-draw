@@ -15,6 +15,7 @@ import { unionOuterBounds } from './rotate.ts';
 import { isKey, isRecord, parse, serialize, MAX_KEY } from './scene.ts';
 import type { AppState, Box, DrawElement, Files } from './types.ts';
 import type { KindName } from './kinds.ts';
+import { wordsIn } from './kindBase.ts';
 import { datedNow } from './wrap.ts';
 
 /** The folder of a working folder's templates, and of the user's (inside the app's data folder). */
@@ -30,7 +31,7 @@ export const MAX_SLOT_HINT = 200;
 export const MAX_TEMPLATES = 200;
 export const MAX_LISTED_TEMPLATES = 20;
 
-export type SlotWhat = 'label' | 'cells';
+export type SlotWhat = 'label' | 'cells' | 'icon';
 /** A place of a template meant to be written over: the element's key, what goes there, and what of it is replaced. */
 export interface TemplateSlot { key: string; hint: string; what?: SlotWhat }
 /** What a template says of itself. */
@@ -44,6 +45,8 @@ export interface Template extends TemplateMeta {
   elements: DrawElement[];
   appState: AppState;
   files: Files;
+  /** The one operation that made it (JSON), for one of konai-draw's own made by a kind: an agent writes it over. */
+  how?: string;
 }
 
 const fold = (s: string): string => s.normalize('NFKC').toLowerCase();
@@ -66,7 +69,7 @@ export function readTemplateMeta(raw: unknown, fallbackName: string, elements: r
     const list: readonly unknown[] = t.slots;
     for (const v of list) {
       if (!isRecord(v) || !isKey(v.key) || !keys.has(v.key) || slots.some((s) => s.key === v.key) || slots.length >= MAX_SLOTS) continue;
-      slots.push({ key: v.key, hint: clip(v.hint, MAX_SLOT_HINT), ...(v.what === 'label' || v.what === 'cells' ? { what: v.what } : {}) });
+      slots.push({ key: v.key, hint: clip(v.hint, MAX_SLOT_HINT), ...(v.what === 'label' || v.what === 'cells' || v.what === 'icon' ? { what: v.what } : {}) });
     }
   }
   return { name: clip(t.name, MAX_TEMPLATE_NAME) || fallbackName.slice(0, MAX_TEMPLATE_NAME), description: clip(t.description, MAX_TEMPLATE_DESCRIPTION), tags, slots };
@@ -165,19 +168,26 @@ export function templatesNear(templates: readonly Template[], name: string): Tem
   return templates.map((t) => ({ t, n: score(t) })).filter((s) => s.n > 0).sort((a, b) => b.n - a.n).slice(0, 5).map((s) => s.t);
 }
 
+/** The words a slot holds now: what the kind that made the template was told of it (a step's title, a screen's name), else the element's own. */
+export function slotWords(t: Pick<Template, 'elements' | 'appState'>, key: string): string {
+  const told = (t.appState.kinds ?? []).map((k) => wordsIn(k.spec, key, k.key)).find((w) => w !== null);
+  if (told !== undefined && told !== null) return told;
+  const el = t.elements.find((e) => e.key === key);
+  return el ? wordsOf(el) : '';
+}
+
 /** A template as a list shows it to an agent: no picture, the slots with the words they hold now. */
 export function templateListing(t: Template): Record<string, unknown> {
   const box = unionOuterBounds(t.elements);
-  const byKey = new Map(t.elements.filter((el) => el.key !== undefined).map((el) => [el.key, el]));
   const kind = templateKind(t);
   return {
     id: t.id, name: t.name, ...(t.description ? { description: t.description } : {}), ...(t.tags.length ? { tags: t.tags } : {}),
     ...(kind ? { kind } : {}), ...(t.appState.theme ? { theme: t.appState.theme } : {}),
     size: { width: Math.round(box?.width ?? 0), height: Math.round(box?.height ?? 0) }, elements: t.elements.length,
     slots: t.slots.map((s) => {
-      const el = byKey.get(s.key);
-      return { key: s.key, ...(s.hint ? { hint: s.hint } : {}), ...(s.what === 'cells' ? { what: 'cells' } : {}), now: el ? wordsOf(el) : '' };
+      return { key: s.key, ...(s.hint ? { hint: s.hint } : {}), ...(s.what === 'cells' || s.what === 'icon' ? { what: s.what } : {}), now: slotWords(t, s.key) };
     }),
+    ...(t.how ? { how: t.how } : {}),
   };
 }
 

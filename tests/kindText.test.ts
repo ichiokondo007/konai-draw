@@ -25,7 +25,8 @@ test('er: a table a line (name: columns, * the key), a relation a line (table.co
   assert.deepEqual(op('er', '顧客: 顧客ID*, 名前\n注文: 注文ID*, 顧客ID, 注文日 date\n注文.顧客ID > 顧客.顧客ID'), { op: 'er',
     tables: [{ key: '顧客', name: '顧客', columns: [{ name: '顧客ID', pk: true }, { name: '名前' }] }, { key: '注文', name: '注文', columns: [{ name: '注文ID', pk: true }, { name: '顧客ID' }, { name: '注文日', type: 'date' }] }],
     relations: [{ from: '注文.顧客ID', to: '顧客.顧客ID', kind: 'n-1' }] });
-  assert.match(bad('er', '顧客'), /1 行目/);
+  // A name alone: a table drawn by its name (an overview).
+  assert.deepEqual(op('er', '顧客'), { op: 'er', tables: [{ key: '顧客', name: '顧客' }] });
 });
 
 test('swimlane: steps joined by > , each with its lane before a colon; a ? makes a decision; [words] on the arrow', () => {

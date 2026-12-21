@@ -1,0 +1,79 @@
+{
+ "id": "er-overview",
+ "order": 39,
+ "title": "表の名前だけの ER 図（概要）",
+ "kind": "ER（概要）",
+ "features": [
+  "型 er（列なし）",
+  "見本 er-overview"
+ ],
+ "uses": "er",
+ "prompt": "社内システムのデータの全体を、ER 図の概要として 1 枚に描いてください。表の名前と、表どうしの関係だけを描きます（列は書きません）。表は 6 つ：「社員」「部署」「プロジェクト」「作業」「顧客」「請求」。関係は、部署 1 つに社員が複数、社員 1 人に作業が複数、プロジェクト 1 つに作業が複数、顧客 1 社にプロジェクトが複数、顧客 1 社に請求が複数、プロジェクト 1 つに請求が複数です。",
+ "expect": {
+  "boxes": [
+   {
+    "name": "staff",
+    "text": [
+     "社員"
+    ]
+   },
+   {
+    "name": "dept",
+    "text": [
+     "部署"
+    ]
+   },
+   {
+    "name": "project",
+    "text": [
+     "プロジェクト"
+    ]
+   },
+   {
+    "name": "task",
+    "text": [
+     "作業"
+    ]
+   },
+   {
+    "name": "client",
+    "text": [
+     "顧客"
+    ]
+   },
+   {
+    "name": "invoice",
+    "text": [
+     "請求"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "dept",
+    "staff"
+   ],
+   [
+    "staff",
+    "task"
+   ],
+   [
+    "project",
+    "task"
+   ],
+   [
+    "client",
+    "project"
+   ],
+   [
+    "client",
+    "invoice"
+   ],
+   [
+    "project",
+    "invoice"
+   ]
+  ],
+  "undirected": true
+ }
+}

@@ -1,0 +1,82 @@
+{
+ "id": "json",
+ "order": 38,
+ "title": "JSON の構造の図",
+ "kind": "JSON 解析図",
+ "features": [
+  "型 json",
+  "見本 json-structure",
+  "表の行からの線"
+ ],
+ "uses": "json",
+ "prompt": "次の JSON の構造を図にしてください。オブジェクトごとに表（キーと値の 2 列）を作り、入れ子のオブジェクトと配列は、親の表のその行から子の表へ線でつなぎます。いちばん上の表の名前は「注文」にしてください。\n\n{\n  \"orderId\": 1024,\n  \"status\": \"shipped\",\n  \"customer\": {\n    \"name\": \"佐藤\",\n    \"email\": \"sato@example.com\",\n    \"address\": {\n      \"zip\": \"100-0001\",\n      \"city\": \"東京\"\n    }\n  },\n  \"items\": [\n    {\n      \"sku\": \"A-1\",\n      \"qty\": 2\n    },\n    {\n      \"sku\": \"B-7\",\n      \"qty\": 1\n    }\n  ],\n  \"total\": 3380\n}",
+ "expect": {
+  "boxes": [
+   {
+    "name": "root",
+    "text": [
+     "注文"
+    ]
+   },
+   {
+    "name": "customer",
+    "text": [
+     "customer"
+    ]
+   },
+   {
+    "name": "address",
+    "text": [
+     "address"
+    ]
+   },
+   {
+    "name": "items",
+    "text": [
+     "items"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "root",
+    "customer"
+   ],
+   [
+    "customer",
+    "address"
+   ],
+   [
+    "root",
+    "items"
+   ]
+  ],
+  "undirected": true,
+  "texts": [
+   [
+    "orderId"
+   ],
+   [
+    "status"
+   ],
+   [
+    "email"
+   ],
+   [
+    "zip"
+   ],
+   [
+    "city"
+   ],
+   [
+    "sku"
+   ],
+   [
+    "qty"
+   ],
+   [
+    "total"
+   ]
+  ]
+ }
+}

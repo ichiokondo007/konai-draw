@@ -481,7 +481,7 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
     for (const b of [line.startBinding, line.endBinding]) {
       const shape = b ? byId.get(b.elementId) : undefined;
       const side = !b || !shape ? undefined : b.port !== undefined && canHoldPorts(shape) ? portPlace(shape.ports, b.port)?.side : b.side;
-      if (!b || !shape || !side || b.port !== undefined || b.at !== undefined) continue;
+      if (!b || !shape || !side || b.port !== undefined || b.at !== undefined || b.row !== undefined) continue;
       const k = `${shape.id}\n${side}`;
       const had = sides.get(k) ?? { shape, side, n: 0, fresh: false };
       sides.set(k, { ...had, n: had.n + 1, fresh: had.fresh || changed.has(line) });

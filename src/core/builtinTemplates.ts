@@ -62,6 +62,47 @@ const SOURCES: readonly Source[] = [
       { key: 'b', label: '方法', children: [{ label: '案 1' }, { label: '案 2' }] },
       { key: 'c', label: '課題', children: [{ label: '心配なこと' }, { label: '次にやること' }] }] } }],
   },
+  {
+    id: 'fishbone',
+    meta: { name: '石川図（特性要因図）', description: '右に結果（困っていること）、背骨から分類ごとの骨、その先に要因。原因を洗い出すときに。分類や要因の数は how を書き替えて決める。', tags: ['石川図', 'フィッシュボーン', '原因'],
+      slots: [{ key: 'fishbone.effect', hint: '結果（困っていること）' }, { key: 'people', hint: '1 つ目の分類' }, { key: 'method', hint: '2 つ目の分類' }, { key: 'machine', hint: '3 つ目の分類' }, { key: 'material', hint: '4 つ目の分類' }] },
+    ops: [{ op: 'fishbone', effect: '不良が増えた', causes: [
+      { key: 'people', label: '人', causes: ['経験が浅い', '手順を知らない'] },
+      { key: 'method', label: '方法', causes: ['手順書が古い', '確認が 1 回だけ'] },
+      { key: 'machine', label: '設備', causes: ['点検の間が長い', '調整がずれる'] },
+      { key: 'material', label: '材料', causes: ['仕入れ先が変わった', '保管が悪い'] }] }],
+  },
+  {
+    id: 'json-structure',
+    meta: { name: 'JSON の構造', description: 'JSON を、オブジェクトごとの表（キーと値）と、親の行から子の表への線にする。データの形を説明するときに。how の value を自分の JSON に替える。', tags: ['JSON', 'データ', '構造'], slots: [] },
+    ops: [{ op: 'json', title: '注文', value: { id: 1024, status: 'shipped', customer: { name: '佐藤 花子', vip: true }, items: [{ sku: 'A-1', qty: 2 }, { sku: 'B-7', qty: 1 }], tags: ['急ぎ', '贈答'] } }],
+  },
+  {
+    id: 'er-overview',
+    meta: { name: 'ER 図（概要）', description: '表の名前と、表どうしの関係だけ（列は書かない）。データの全体を 1 枚で見せるときに。列まで描くなら tables に columns を書く。', tags: ['ER', 'データベース', '概要'],
+      slots: [{ key: 'customer', hint: '表の名前' }, { key: 'order', hint: '表の名前' }, { key: 'item', hint: '表の名前' }, { key: 'product', hint: '表の名前' }, { key: 'category', hint: '表の名前' }] },
+    ops: [{ op: 'er', tables: [{ key: 'customer', name: '顧客' }, { key: 'order', name: '注文' }, { key: 'item', name: '注文明細' }, { key: 'product', name: '商品' }, { key: 'category', name: 'カテゴリ' }],
+      relations: [{ from: 'customer', to: 'order', kind: '1-n' }, { from: 'order', to: 'item', kind: '1-n' }, { from: 'product', to: 'item', kind: '1-n' }, { from: 'category', to: 'product', kind: '1-n' }] }],
+  },
+  {
+    id: 'manual',
+    meta: { name: '手順書（マニュアル）', description: '題、番号つきの手順（題と説明）、注意と補足の囲み、手順の横に画面の絵。操作の手引きを作るときに。手順の数や画面の部品は how を書き替えて決める。', tags: ['マニュアル', '手順書', '操作'],
+      slots: [{ key: 'manual.title', hint: '手順書の題' }, { key: 'open', hint: '1 つ目の手順の題' }, { key: 'fill', hint: '2 つ目の手順の題' }, { key: 'send', hint: '3 つ目の手順の題' }] },
+    ops: [{ op: 'manual', title: '経費を申請する', steps: [
+      { key: 'open', title: '申請の画面を開く', text: 'メニューの「経費」から「新規申請」を押します。', screen: { title: 'メニュー', parts: [{ type: 'nav', label: '社内ポータル', items: ['ホーム', '経費'] }, { type: 'button', label: '新規申請', primary: true }] } },
+      { key: 'fill', title: '金額と領収書を入れる', text: '日付・金額を書き、領収書の写真を付けます。', caution: '金額が読めない写真は差し戻されます。', screen: { title: '申請', parts: [{ type: 'input', label: '日付' }, { type: 'input', label: '金額' }, { type: 'button', label: '領収書を付ける' }] } },
+      { key: 'send', title: '申請する', text: '「申請」を押すと、上長に届きます。', note: '承認は 3 営業日以内です。' }] }],
+  },
+  {
+    id: 'wireframe',
+    meta: { name: '画面設計（ワイヤーフレーム）', description: '画面ごとの枠に、見出し・入力・ボタンなどの部品を上から並べ、押した先の画面へ矢印。画面の作りと遷移を相談するときに。画面と部品は how を書き替えて決める。', tags: ['画面設計', 'ワイヤーフレーム', 'UI'],
+      slots: [{ key: 'login', hint: '1 つ目の画面の名前' }, { key: 'list', hint: '2 つ目の画面の名前' }, { key: 'detail', hint: '3 つ目の画面の名前' }] },
+    ops: [{ op: 'wireframe', screens: [
+      { key: 'login', title: 'ログイン画面', device: 'phone', parts: [{ type: 'heading', label: 'ログイン' }, { type: 'input', label: 'メールアドレス' }, { type: 'input', label: 'パスワード' }, { type: 'button', key: 'go', label: 'ログイン', primary: true }, { type: 'link', label: 'パスワードを忘れた' }] },
+      { key: 'list', title: '一覧画面', device: 'phone', parts: [{ type: 'nav', label: '注文', items: ['検索'] }, { type: 'tabs', items: ['すべて', '未発送'] }, { type: 'list', key: 'rows', items: ['注文 1024', '注文 1023', '注文 1022'] }] },
+      { key: 'detail', title: '詳細画面', device: 'phone', parts: [{ type: 'heading', label: '注文 1024' }, { type: 'table', columns: ['品名', '数'], rows: [['りんご', '2'], ['みかん', '1']] }, { type: 'row', parts: [{ type: 'button', key: 'back', label: '戻る' }, { type: 'button', label: '発送する', primary: true }] }] }],
+      links: [{ from: 'login.go', to: 'list', label: '成功' }, { from: 'list.rows', to: 'detail' }, { from: 'detail.back', to: 'list' }] }],
+  },
 ];
 
 /** Text widths without a canvas: wide characters as wide as they are tall, the others a little over half (as the MCP server measures). */
@@ -91,7 +132,9 @@ export function builtinTemplates(): Template[] {
   SOURCES.forEach((src, i) => {
     const r = applyOps([], src.ops, { measure: roughMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: DEFAULT_FONT, rng: steady(i + 1) });
     if (!r.ok) return;
-    out.push({ id: src.id, source: 'builtin', ...readTemplateMeta(src.meta, src.id, r.elements), elements: r.elements,
+    // One made by a kind says how: the operation that made it, to be written over where the number of things differs.
+    const how = src.ops.length === 1 && r.kinds?.length === 1 ? JSON.stringify(src.ops[0]) : undefined;
+    out.push({ id: src.id, source: 'builtin', ...readTemplateMeta(src.meta, src.id, r.elements), ...(how ? { how } : {}), elements: r.elements,
       appState: { ...DEFAULT_APP_STATE, ...(r.kinds ? { kinds: r.kinds } : {}), ...(r.direction ? { diagramDirection: r.direction } : {}) }, files: {} });
   });
   made = out;

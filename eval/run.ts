@@ -2,6 +2,7 @@
 // and keeps what it did. Nothing is counted here (see score.ts).
 //   node eval/run.ts --name 2026-12-19-light [--model sonnet] [--runs 1] [--repeat wiring=3,wiring-bus=3] [--cases web3tier,er] [--budget 0.6] [--timeout 300] [--total 12]
 //   (--repeat: these cases are drawn that many times instead of --runs: the ones whose result varies most from run to run)
+//   (--server /path/to/out/mcp.cjs: the sessions talk to that build's server — the main branch's, to compare with)
 //   node eval/run.ts --name golden --golden        (no model: the model answers, for their pictures)
 // Each session gets an empty working folder and settings folder of its own, only the konai-draw MCP server and
 // only its five tools. Build first (npm run build): the server run is out/mcp.cjs.
@@ -35,8 +36,9 @@ const only = option('cases', '').split(',').filter(Boolean);
 /** Cases drawn another number of times than `runs` (name=times, …). */
 const repeats = new Map(option('repeat', '').split(',').filter(Boolean).map((pair): [string, number] => { const [id, times] = pair.split('='); return [id, Number(times)]; }));
 for (const [id, times] of repeats) if (!Number.isInteger(times) || times < 1) throw new Error(`--repeat ${id}=…: give a whole number of times`);
-const server = join(ROOT, 'out', 'mcp.cjs');
-if (!existsSync(server)) throw new Error('out/mcp.cjs is not there: npm run build first');
+// --server: another build's MCP server (the main branch's, to compare with: its out/mcp.cjs); else this one's.
+const server = option('server', join(ROOT, 'out', 'mcp.cjs'));
+if (!existsSync(server)) throw new Error(`${server} is not there: npm run build first`);
 
 /** The request as the model gets it: one line naming the file, then the case's own words. */
 const promptOf = (kase: Case): string => `${kase.edit ? `konai-draw で \`${kase.id}.konai\` の図を直してください。` : `konai-draw で \`${kase.id}.konai\` に描いてください。`}\n\n${kase.prompt}`;
@@ -46,7 +48,7 @@ const runDir = join(RUNS_DIR, name);
 mkdirSync(runDir, { recursive: true });
 const meta: RunMeta = {
   name, date: new Date().toISOString(), kind: golden ? 'golden' : 'llm', model: golden ? null : model, cli: golden ? null : spawnSync('claude', ['--version'], { encoding: 'utf8' }).stdout.trim() || null,
-  commit: `${git('rev-parse', '--short', 'HEAD')}${git('status', '--porcelain', '--', 'src') ? '+changes' : ''}`,
+  commit: argv.includes('--server') ? `server: ${server}` : `${git('rev-parse', '--short', 'HEAD')}${git('status', '--porcelain', '--', 'src') ? '+changes' : ''}`,
   server: createHash('sha256').update(readFileSync(server)).digest('hex').slice(0, 12),
   runs: golden ? 1 : runs, budgetUsd: golden ? null : budget, timeoutSeconds: golden ? null : timeout,
 };

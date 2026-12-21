@@ -1,0 +1,65 @@
+[
+ {
+  "op": "wireframe",
+  "screens": [
+   {
+    "key": "login",
+    "title": "ログイン",
+    "device": "phone",
+    "parts": [
+     {
+      "type": "heading",
+      "label": "ログイン"
+     },
+     {
+      "type": "input",
+      "label": "メールアドレス"
+     },
+     {
+      "type": "input",
+      "label": "パスワード"
+     },
+     {
+      "type": "button",
+      "key": "go",
+      "label": "ログインする",
+      "primary": true
+     },
+     {
+      "type": "link",
+      "label": "パスワードを忘れた方"
+     }
+    ]
+   },
+   {
+    "key": "home",
+    "title": "ホーム",
+    "device": "phone",
+    "parts": [
+     {
+      "type": "heading",
+      "label": "お知らせ"
+     },
+     {
+      "type": "list",
+      "items": [
+       "メンテナンスの予定",
+       "新機能の紹介",
+       "アンケートのお願い"
+      ]
+     },
+     {
+      "type": "button",
+      "label": "もっと見る"
+     }
+    ]
+   }
+  ],
+  "links": [
+   {
+    "from": "login.go",
+    "to": "home"
+   }
+  ]
+ }
+]

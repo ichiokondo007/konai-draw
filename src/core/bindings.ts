@@ -232,11 +232,59 @@ export function turnedSide(side: Side, angle: number): Side {
  * the outline). An end on a port touches the outline; any other stands `gap` off it.
  */
 function placeOf(target: BindableElement, b: Binding, share: number | undefined): { side: Side; at: number; port: boolean } | null {
+  if (b.row !== undefined) {
+    const at = rowShare(target, b.row);
+    if (at !== null) return { side: b.side === 'left' ? 'left' : 'right', at, port: false };
+  }
   if (b.port !== undefined && canHoldPorts(target)) {
     const p = portPlace(target.ports, b.port);
     if (p) return { ...p, port: true };
   }
   return b.side ? { side: b.side, at: b.at ?? share ?? 0.5, port: false } : null;
+}
+
+/** How far down a table's side the middle of its row `row` is (0..1); null for no table, or a row it has not. */
+export function rowShare(target: DrawElement, row: number): number | null {
+  if (target.type !== 'table' || !Number.isInteger(row) || row < 0 || row >= target.rowHeights.length || !(target.height > 0)) return null;
+  return (target.rowHeights.slice(0, row).reduce((a, b) => a + b, 0) + target.rowHeights[row] / 2) / target.height;
+}
+
+/** The row of a table a point is on, by its left or right edge (within `tolerance` of it, at a row's height); null elsewhere. */
+export function rowAt(target: DrawElement, point: Point, tolerance: number): { side: 'left' | 'right'; row: number } | null {
+  if (target.type !== 'table') return null;
+  const [x, y] = unturn(target, point);
+  if (y < target.y || y > target.y + target.height) return null;
+  const side = Math.abs(x - target.x) <= tolerance ? 'left' : Math.abs(x - (target.x + target.width)) <= tolerance ? 'right' : null;
+  if (!side) return null;
+  let top = target.y;
+  for (let row = 0; row < target.rowHeights.length; row++) {
+    if (y <= top + target.rowHeights[row]) return { side, row };
+    top += target.rowHeights[row];
+  }
+  return { side, row: target.rowHeights.length - 1 };
+}
+
+/**
+ * The ends on rows of the table `tableId` after a row was put in before row `at` (`delta` 1) or row `at` was taken
+ * out (`delta` -1): those on later rows follow; one on the row taken out stays on the table as a whole.
+ * Unchanged elements are the same objects (the same list when nothing changed).
+ */
+export function shiftRows(elements: readonly DrawElement[], tableId: string, at: number, delta: 1 | -1): readonly DrawElement[] {
+  const moved = (b: Binding | null | undefined): Binding | null | undefined => {
+    if (!b || b.elementId !== tableId || b.row === undefined) return b;
+    if (delta > 0) return b.row >= at ? { ...b, row: b.row + 1 } : b;
+    if (b.row === at) return { elementId: b.elementId, ...(b.side ? { side: b.side } : {}) };
+    return b.row > at ? { ...b, row: b.row - 1 } : b;
+  };
+  let changed = false;
+  const out = elements.map((el) => {
+    if (!isLinear(el)) return el;
+    const start = moved(el.startBinding), end = moved(el.endBinding);
+    if (start === el.startBinding && end === el.endBinding) return el;
+    changed = true;
+    return { ...el, startBinding: start ?? null, endBinding: end ?? null };
+  });
+  return changed ? out : elements;
 }
 
 /** Where an anchor of the shape is drawn: that share of its box, turned with the shape. */
@@ -567,7 +615,7 @@ function sharedPlaces(elements: readonly DrawElement[], targets: ReadonlyMap<str
         if (edge) group(`${b.elementId}\n${edge.side}`).fixed.push(edge.at);
         continue;
       }
-      const place = b.port !== undefined || b.at !== undefined ? placeOf(target, b, undefined) : null;
+      const place = b.port !== undefined || b.at !== undefined || b.row !== undefined ? placeOf(target, b, undefined) : null;
       if (place) { group(`${b.elementId}\n${place.side}`).fixed.push(place.at); continue; }
       const side = b.side ?? (auto ? auto[end === 'start' ? 0 : 1] : undefined);
       if (!side) continue;
@@ -759,9 +807,14 @@ export function unbindMissing(elements: readonly DrawElement[]): DrawElement[] {
     const target = shapes.get(b.elementId);
     if (!target) {
       if (!lines.has(b.elementId) || b.elementId === self) return null;
-      return b.side === undefined && b.port === undefined && b.anchor === undefined ? b : b.at === undefined ? { elementId: b.elementId } : { elementId: b.elementId, at: b.at };
+      return b.side === undefined && b.port === undefined && b.anchor === undefined && b.row === undefined ? b : b.at === undefined ? { elementId: b.elementId } : { elementId: b.elementId, at: b.at };
     }
     if (b.anchor !== undefined) return b;
+    // On a row: of a table that has it, by its left or right side; else on the shape as it is without the row.
+    if (b.row !== undefined) {
+      if (rowShare(target, b.row) !== null && (b.side === 'left' || b.side === 'right')) return b.at === undefined && b.port === undefined ? b : { elementId: b.elementId, side: b.side, row: b.row };
+      return b.side ? { elementId: b.elementId, side: b.side } : { elementId: b.elementId };
+    }
     // On a shape, a place along it needs a side.
     if (b.port === undefined) return b.at !== undefined && b.side === undefined ? { elementId: b.elementId } : b;
     if (canHoldPorts(target) && portPlace(target.ports, b.port)) return b;

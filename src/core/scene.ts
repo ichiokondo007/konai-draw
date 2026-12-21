@@ -98,6 +98,8 @@ function cleanBinding(v: unknown): Binding | null {
   }
   const at = typeof v.at === 'number' && Number.isFinite(v.at) && v.at >= 0 && v.at <= 1 ? v.at : undefined;
   const side = SIDES.find((s) => s === v.side);
+  // On a row of a table, by its left or right side (whether the table has that row is checked with the table).
+  if (typeof v.row === 'number' && Number.isInteger(v.row) && v.row >= 0 && v.row < 100000 && (side === 'left' || side === 'right')) return { elementId: v.elementId, side, row: v.row };
   // No side: the end goes where its line meets the shape — or, tied to a line, to its place along it (`at`).
   if (!side) return at === undefined ? { elementId: v.elementId } : { elementId: v.elementId, at };
   return at === undefined ? { elementId: v.elementId, side } : { elementId: v.elementId, side, at };

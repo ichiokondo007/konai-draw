@@ -306,6 +306,8 @@ function onSide(binding: Binding, shape: DrawElement, screen: Side): Binding {
   // An end on a connection point stays on it: where a part's pin is does not follow the flow.
   if (binding.port !== undefined || binding.anchor !== undefined) return binding;
   const side = SIDES.find((s) => turnedSide(s, shape.angle) === screen) ?? screen;
+  // An end on a table's row stays on its row: it takes the left or right side the flow says, and no other.
+  if (binding.row !== undefined) return side === binding.side || (side !== 'left' && side !== 'right') ? binding : { ...binding, side };
   return binding.side === side && binding.at === undefined ? binding : { elementId: binding.elementId, side };
 }
 

@@ -107,8 +107,7 @@ function er(lines: readonly Line[], notes: string[]): Op {
     refuse(l.n, `not a table ("NAME {"), a column or a relation ("A ||--o{ B : text"): ${l.text.slice(0, 60)}`);
   }
   if (!tables.length) refuse(0, 'the erDiagram has no tables');
-  // A table written with no columns still shows as one: its name over one row.
-  for (const t of tables) if (!t.columns.length) t.columns.push({ name: 'id', pk: true });
+  // A table written with no columns is drawn by its name alone (er: an overview).
   if (fks) notes.push('mermaid: FK marks say no table: the relations written apart are drawn');
   return { op: 'er', tables, ...(relations.length ? { relations } : {}) };
 }
