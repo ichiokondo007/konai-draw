@@ -6,102 +6,19 @@
 // written, the keys it made), so that it can be given again, opened again in a window, or carried by a template.
 // Pure, no DOM. See docs/superpowers/specs/2026-12-20-diagram-kinds-and-templates-design.md.
 import { endPoints, isLinear } from './bindings.ts';
-import type { DiagramHost } from './diagram.ts';
 import { DEFAULT_LINE_LABEL_SIZE, canHoldLabels } from './labels.ts';
-import { outerBounds } from './rotate.ts';
 import { isKey } from './scene.ts';
 import { isShapeName } from './shapes.ts';
 import type { DrawElement } from './types.ts';
 
-export type KindName = 'sequence' | 'er' | 'swimlane' | 'mindmap';
-export const KIND_NAMES: readonly KindName[] = ['sequence', 'er', 'swimlane', 'mindmap'];
-export const isKindName = (v: unknown): v is KindName => KIND_NAMES.some((k) => k === v);
+import { KindError, aKey, dropStale, entries, freeOrigin, isFields, isKindName, number, placeAt, text } from './kindBase.ts';
+import type { Fields, KindHost, KindRecord } from './kindBase.ts';
+import { applyFishbone } from './kindFishbone.ts';
+import { applyJson } from './kindJson.ts';
+import { applyManual, applyWireframe } from './kindScreens.ts';
 
-/** A kind a drawing holds: its key, which kind, what was written (to give it again), and the keys of what it made besides its boxes. */
-export interface KindRecord {
-  key: string;
-  kind: KindName;
-  spec: Record<string, unknown>;
-  made: string[];
-}
-
-/** At most this many kinds are remembered with a drawing, and a kind's written form at most this long (JSON). */
-export const MAX_KINDS = 20;
-const MAX_SPEC = 60000;
-
-/** The kinds of a file's appState: each one that is whole; the rest dropped. */
-export function readKinds(raw: unknown): KindRecord[] {
-  if (!Array.isArray(raw)) return [];
-  const list: readonly unknown[] = raw;
-  const out: KindRecord[] = [];
-  for (const v of list) {
-    if (!isFields(v) || !isKey(v.key) || !isKindName(v.kind) || !isFields(v.spec) || out.some((o) => o.key === v.key) || out.length >= MAX_KINDS) continue;
-    if (JSON.stringify(v.spec).length > MAX_SPEC) continue;
-    const made = Array.isArray(v.made) ? v.made.filter((k): k is string => isKey(k)) : [];
-    out.push({ key: v.key, kind: v.kind, spec: { ...v.spec }, made });
-  }
-  return out;
-}
-
-/** A kind that cannot be: the message says where and why. */
-export class KindError extends Error {}
-
-/** What a kind needs from the operations entry point: the diagram's, and the width of a text. */
-export interface KindHost extends DiagramHost {
-  measure(text: string, size: number): number;
-  /** The drawing's theme's colours for telling things apart (palette colour names); none: an empty list. */
-  colors: readonly string[];
-}
-
-type Fields = Readonly<Record<string, unknown>>;
-const isFields = (v: unknown): v is Fields => !!v && typeof v === 'object' && !Array.isArray(v);
-
-/** The entries of a list field, each an object with only the fields its kind takes. */
-function entries(raw: Fields, name: string, allowed: readonly string[], what: string): Fields[] {
-  const v = raw[name];
-  if (v === undefined) return [];
-  if (!Array.isArray(v)) throw new KindError(`${name} must be a list`);
-  const list: readonly unknown[] = v;
-  return list.map((entry, i) => {
-    if (!isFields(entry)) throw new KindError(`${name}[${i}] must be an object`);
-    const extra = Object.keys(entry).find((k) => !allowed.includes(k));
-    if (extra !== undefined) throw new KindError(`${name}[${i}].${extra}: not a field of ${what} (${allowed.join(', ')})`);
-    return entry;
-  });
-}
-const text = (v: unknown, path: string, must = false): string | undefined => {
-  if (v === undefined && !must) return undefined;
-  if (typeof v !== 'string' || (must && !v)) throw new KindError(`${path} must be a text`);
-  return v;
-};
-const aKey = (v: unknown, path: string): string => {
-  if (!isKey(v) || v.includes('>')) throw new KindError(`${path} must be a name of 1 to 64 characters with no space and no >`);
-  return v;
-};
-const number = (v: unknown, path: string): number | undefined => {
-  if (v === undefined) return undefined;
-  if (typeof v !== 'number' || !Number.isFinite(v)) throw new KindError(`${path} must be a number`);
-  return v;
-};
-
-/** Where a kind's first things go when no place is written: at 0, 0 on an empty drawing, else right of everything, level with its top. */
-function freeOrigin(host: KindHost): { x: number; y: number } {
-  const boxes = host.all().map((el) => outerBounds(el));
-  if (!boxes.length) return { x: 0, y: 0 };
-  return { x: Math.round(Math.max(...boxes.map((b) => b.x + b.width)) + 160), y: Math.round(Math.min(...boxes.map((b) => b.y))) };
-}
-/** Move the element of a key so that its top left is at x, y. */
-function placeAt(host: KindHost, key: string, x: number, y: number, path: string): void {
-  const el = host.keyed(key);
-  if (!el) return;
-  const dx = Math.round(x - el.x), dy = Math.round(y - el.y);
-  if (dx || dy) host.run({ op: 'move', ids: [key], dx, dy }, path);
-}
-/** Take away what a kind made before and makes no more. */
-function dropStale(host: KindHost, before: KindRecord | undefined, made: readonly string[], path: string): void {
-  const gone = (before?.made ?? []).filter((k) => !made.includes(k) && host.keyed(k));
-  if (gone.length) host.run({ op: 'delete', ids: gone }, path);
-}
+export { KIND_NAMES, KindError, MAX_KINDS, isKindName, readKinds } from './kindBase.ts';
+export type { KindHost, KindName, KindRecord } from './kindBase.ts';
 
 // ---- sequence ----
 
@@ -751,7 +668,9 @@ export function applyKind(raw: Fields, host: KindHost, kinds: readonly KindRecor
   const other = kinds.find((k) => k.key === name && k.kind !== kind);
   if (other) throw new KindError(`key ${String(name)} is the ${other.kind} of this drawing: give this ${kind} another key`);
   try {
-    const record = kind === 'sequence' ? applySequence(raw, host, before) : kind === 'er' ? applyEr(raw, host, before) : kind === 'swimlane' ? applySwimlane(raw, host, before) : applyMindmap(raw, host, before);
+    const record = kind === 'sequence' ? applySequence(raw, host, before) : kind === 'er' ? applyEr(raw, host, before) : kind === 'swimlane' ? applySwimlane(raw, host, before)
+      : kind === 'mindmap' ? applyMindmap(raw, host, before) : kind === 'fishbone' ? applyFishbone(raw, host, before) : kind === 'json' ? applyJson(raw, host, before)
+      : kind === 'wireframe' ? applyWireframe(raw, host, before) : applyManual(raw, host, before);
     const boxes = kind === 'sequence' ? record.made.filter((k) => k.endsWith('.life')).map((k) => k.slice(0, -5)) : record.made;
     return { record, keys: [...new Set([...boxes, ...record.made])] };
   } catch (e) {

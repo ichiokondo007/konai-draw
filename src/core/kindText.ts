@@ -14,7 +14,51 @@ export const KIND_TEXTS: Readonly<Record<KindName, { label: string; how: string;
   er: { label: 'ER 図', how: '1 行に 1 つの表：「表: 列, 列, …」（* は主キー、列のあとに型も書ける）。関係は「表.列 > 表.列」', sample: '顧客: 顧客ID*, 名前, メール\n注文: 注文ID*, 顧客ID, 注文日 date\n注文.顧客ID > 顧客.顧客ID' },
   swimlane: { label: 'スイムレーン', how: '手順を「>」でつなぐ：「担当: 手順 > 担当: 手順」。？で終わる手順は判断。矢印の文字は「>[はい]」', sample: '営業: 見積を作る > 上長: 承認する？ >[はい] 経理: 請求書を出す\n上長: 承認する？ >[いいえ] 営業: 見積を直す > 上長: 承認する？' },
   mindmap: { label: 'マインドマップ', how: '字下げした箇条書き（2 文字で 1 段）。1 行目が中心', sample: '新サービス\n  市場\n    競合\n    利用者の声\n  機能\n    検索\n    通知\n  費用' },
+  fishbone: { label: '石川図', how: '字下げした箇条書き（2 文字で 1 段）。1 行目が結果、1 段目が分類、2 段目が要因', sample: '納期が遅れる\n  人\n    経験不足\n    引き継ぎがない\n  方法\n    レビューが遅い\n  道具\n    テスト環境が 1 つ\n  環境\n    仕様の変更が多い' },
+  json: { label: 'JSON', how: 'JSON をそのまま貼る。1 行目に「title: 名前」を書くと、いちばん上の表の名前になる', sample: 'title: 注文\n{\n  "id": 1024,\n  "customer": { "name": "佐藤", "vip": true },\n  "items": [ { "sku": "A-1", "qty": 2 } ],\n  "tags": ["急ぎ", "贈答"]\n}' },
+  wireframe: { label: '画面設計', how: '「# 画面名 (phone)」で画面、あとは 1 行に 1 部品：見出し・文・入力・選択・チェック・ボタン・主ボタン・リンク・画像・リスト・表・タブ・メニュー・カード（中身は字下げ）・線。横に並べるときは「|」で区切る。「-> 画面名」で遷移', sample: '# ログイン (phone)\n見出し: ログイン\n入力: メールアドレス\n入力: パスワード\n主ボタン: ログイン -> ホーム\nリンク: パスワードを忘れた\n# ホーム (phone)\nタブ: 新着, お気に入り\nリスト: 記事 1, 記事 2, 記事 3' },
+  manual: { label: '手順書', how: '1 行目が題。「1. 手順の題」、その下の行が説明。「注意: …」「補足: …」、画面の絵は「画面: 部品 | 部品」（部品の書き方は画面設計と同じ）', sample: '経費を申請する\n1. 申請画面を開く\n   メニューの「経費」から「新規申請」を押します。\n   画面: メニュー: ホーム, 経費, 勤怠 | 主ボタン: 新規申請\n2. 領収書を付ける\n   写真を選びます。\n   注意: 金額が読めない写真は差し戻されます。\n3. 申請する\n   補足: 承認は 3 営業日以内です。' },
 };
+
+/** The words a part of a screen is called by in a text, and the part each makes ("主ボタン" a button that stands out). */
+const PART_WORDS: readonly [string[], string][] = [
+  [['見出し', 'heading'], 'heading'], [['文', '文字', 'テキスト', 'text'], 'text'], [['入力', 'input'], 'input'], [['複数行', 'textarea'], 'textarea'], [['選択', 'select'], 'select'],
+  [['チェック', 'checkbox'], 'checkbox'], [['ラジオ', 'radio'], 'radio'], [['主ボタン', 'primary'], 'primary'], [['ボタン', 'button'], 'button'], [['リンク', 'link'], 'link'], [['画像', 'image'], 'image'],
+  [['リスト', 'list'], 'list'], [['表', 'table'], 'table'], [['タブ', 'tabs'], 'tabs'], [['メニュー', 'ナビ', 'nav'], 'nav'], [['カード', 'card'], 'card'], [['線', 'divider', '---'], 'divider'],
+];
+const DEVICE_WORDS: Readonly<Record<string, string>> = { phone: 'phone', 'スマホ': 'phone', mobile: 'phone', tablet: 'tablet', 'タブレット': 'tablet', desktop: 'desktop', pc: 'desktop' };
+const commas = (t: string): string[] => t.split(/[,、，]/).map((x) => x.trim()).filter(Boolean);
+
+/** One part written on a line ("ボタン: 保存 -> ホーム"; words alone are a text): the part, and the screen an arrow leads to from it. */
+function readPartLine(line: string): { part: Record<string, unknown>; to?: string } {
+  const arrow = /^(.*?)\s*(?:->|→)\s*(.+)$/.exec(line.trim());
+  const body = (arrow ? arrow[1] : line).trim(), to = arrow ? arrow[2].trim() : undefined;
+  const m = /^([^:：]+?)\s*[:：]\s*(.*)$/.exec(body);
+  const said = m ? m[1].trim().toLowerCase() : body.toLowerCase();
+  const word = PART_WORDS.find(([names]) => names.includes(said));
+  if (!word) return { part: { type: 'text', label: body }, ...(to ? { to } : {}) };
+  const rest = m ? m[2].trim() : '';
+  const type = word[1];
+  const part: Record<string, unknown> = type === 'primary' ? { type: 'button', label: rest, primary: true }
+    : type === 'list' || type === 'tabs' || type === 'nav' ? { type, items: commas(rest) }
+    : type === 'table' ? { type, columns: commas(rest) }
+    : type === 'divider' ? { type } : { type, ...(rest ? { label: rest } : {}) };
+  return { part, ...(to ? { to } : {}) };
+}
+/** A part as its line (see readPartLine); `to`: the screen an arrow leads to from it. */
+function partLine(p: unknown, to?: string): string {
+  const part = typeof p === 'string' ? { type: 'text', label: p } : isFields(p) ? p : {};
+  const type = str(part.type) || 'text', label = str(part.label ?? part.text ?? part.title);
+  const name = (t: string): string => PART_WORDS.find(([, made]) => made === t)?.[0][0] ?? t;
+  const items = (v: unknown): string => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : isFields(x) ? str(x.label) : String(x))).join(', ') : '');
+  const line = type === 'button' && part.primary === true ? `${name('primary')}: ${label}`
+    : type === 'list' || type === 'tabs' || type === 'nav' ? `${name(type)}: ${items(part.items)}`
+    : type === 'table' ? `${name(type)}: ${items(part.columns)}`
+    : type === 'divider' ? name(type) : type === 'text' && !/^[^:：]+[:：]/.test(label) && !label.includes('|') ? label : `${name(type)}: ${label}`;
+  return to ? `${line} -> ${to}` : line;
+}
+/** Parts written side by side on one line, parted by |. */
+const readParts = (line: string): { part: Record<string, unknown>; to?: string }[] => line.split(/\s*[|｜]\s*/).filter((x) => x.trim()).map(readPartLine);
 
 /** A name as a key: itself when it can be one, else its spaces closed up. */
 const keyOf = (name: string): string => name.trim().replace(/[\s>]+/g, '_').slice(0, 64) || 'x';
@@ -106,7 +150,100 @@ export function parseKindText(kind: KindName, text: string, before?: unknown): P
     }
     return { ok: true, op: { op: 'swimlane', ...(typeof was.key === 'string' ? { key: was.key } : {}), ...(was.direction === 'TB' ? { direction: 'TB' } : {}), lanes, steps, edges } };
   }
-  // A mind map: an outline. Two spaces (or a tab) a level.
+  if (kind === 'json') {
+    // The JSON as it is; a first line "title: name" names the first table.
+    const first = /^\s*title\s*[:：]\s*(.+)$/i.exec(lines[0].raw);
+    const body = (first ? lines.slice(1) : lines).map((l) => l.raw).join('\n');
+    let value: unknown;
+    try {
+      value = JSON.parse(body);
+    } catch (e) {
+      return { ok: false, error: `JSON として読めません：${e instanceof Error ? e.message : String(e)}` };
+    }
+    if (value === null || typeof value !== 'object') return { ok: false, error: 'オブジェクト（{ … }）か配列（[ … ]）を書いてください' };
+    const title = first ? first[1].trim() : str(was.title);
+    return { ok: true, op: { op: 'json', ...(typeof was.key === 'string' ? { key: was.key } : {}), ...(title ? { title } : {}), value } };
+  }
+  if (kind === 'wireframe') {
+    interface Screen { key: string; title: string; device?: string; parts: Record<string, unknown>[] }
+    const screens: Screen[] = [], links: Record<string, unknown>[] = [], arrows: { screen: Screen; part: Record<string, unknown>; to: string; n: number }[] = [];
+    let card: Record<string, unknown> | null = null;
+    for (const l of lines) {
+      const head = /^\s*#+\s*(.+?)\s*(?:[(（]\s*([^)）]+?)\s*[)）])?\s*$/.exec(l.raw);
+      if (head) {
+        const device = head[2] ? DEVICE_WORDS[head[2].toLowerCase()] : undefined;
+        if (head[2] && !device) return at(l.n, '画面の種類は phone・tablet・desktop のどれかです');
+        let key = known('screens', head[1], 'title');
+        for (let n = 2; screens.some((x) => x.key === key); n++) key = `${keyOf(head[1])}-${n}`;
+        screens.push({ key, title: head[1], ...(device ? { device } : {}), parts: [] });
+        card = null;
+        continue;
+      }
+      if (!screens.length) screens.push({ key: known('screens', '画面', 'title'), title: '画面', parts: [] });
+      const screen = screens[screens.length - 1];
+      const inside = /^[ \t　]{2,}/.test(l.raw) && card !== null;
+      const read = readParts(l.raw);
+      const made = read.map((r) => {
+        if (r.to) arrows.push({ screen, part: r.part, to: r.to, n: l.n });
+        return r.part;
+      });
+      const part = made.length === 1 ? made[0] : { type: 'row', parts: made };
+      if (inside && card) (card.parts as Record<string, unknown>[]).push(part);
+      else {
+        screen.parts.push(part);
+        card = part.type === 'card' ? part : null;
+        if (card) card.parts = [];
+      }
+    }
+    for (const s of screens) for (const p of s.parts) if (p.type === 'card' && Array.isArray(p.parts) && !p.parts.length) p.parts = [{ type: 'text', label: ' ' }];
+    const empty = screens.find((s) => !s.parts.length);
+    if (empty) return { ok: false, error: `画面「${empty.title}」に部品がありません。${KIND_TEXTS.wireframe.how}` };
+    // An arrow: its part is given a key of its own, and the screen it leads to is found by its name.
+    let n = 0;
+    for (const a of arrows) {
+      const to = screens.find((x) => x.title === a.to || x.key === a.to);
+      if (!to) return at(a.n, `「-> ${a.to}」の画面がありません（画面：${screens.map((x) => x.title).join('、')}）`);
+      if (to === a.screen) return at(a.n, '同じ画面への矢印は描けません');
+      a.part.key = `k${++n}`;
+      links.push({ from: `${a.screen.key}.k${n}`, to: to.key });
+    }
+    return { ok: true, op: { op: 'wireframe', ...(typeof was.key === 'string' ? { key: was.key } : {}), screens, ...(links.length ? { links } : {}) } };
+  }
+  if (kind === 'manual') {
+    const steps: Record<string, unknown>[] = [];
+    let title = '';
+    for (const l of lines) {
+      const step = /^\s*(?:\d+\s*[.．、)）]|[-・*])\s*(.+)$/.exec(l.raw);
+      if (step) { steps.push({ title: step[1].trim() }); continue; }
+      const words = l.raw.trim();
+      const last = steps[steps.length - 1];
+      if (!last) {
+        if (title) return at(l.n, '題は 1 行です。手順は「1. 手順の題」の形で書いてください');
+        title = words;
+        continue;
+      }
+      const m = /^(注意|caution|警告|補足|note|メモ|画面|screen)\s*(?:[(（]\s*([^)）]*?)\s*[)）])?\s*[:：]\s*(.*)$/i.exec(words);
+      const tag = m ? m[1].toLowerCase() : '';
+      if (m && (tag === '注意' || tag === 'caution' || tag === '警告')) last.caution = last.caution ? `${str(last.caution)}\n${m[3]}` : m[3];
+      else if (m && (tag === '補足' || tag === 'note' || tag === 'メモ')) last.note = last.note ? `${str(last.note)}\n${m[3]}` : m[3];
+      else if (m) {
+        const screen = isFields(last.screen) ? last.screen as { parts: unknown[]; title?: string } : { parts: [] as unknown[] };
+        if (m[2]) screen.title = m[2];
+        screen.parts.push(...readParts(m[3]).map((r) => r.part));
+        if (!screen.parts.length) return at(l.n, '画面の部品がありません（「画面: ボタン: 保存 | 入力: 金額」）');
+        last.screen = screen;
+      } else last.text = last.text ? `${str(last.text)}\n${words}` : words;
+    }
+    if (!steps.length) return { ok: false, error: `手順がありません。${KIND_TEXTS.manual.how}` };
+    // A step keeps the key it had when one with the same title was written before.
+    const old = list(was.steps);
+    for (const st of steps) {
+      const same = old.find((o) => str(o.title) === st.title && typeof o.key === 'string' && !steps.some((x) => x.key === o.key));
+      if (same) st.key = same.key;
+    }
+    return { ok: true, op: { op: 'manual', ...(typeof was.key === 'string' ? { key: was.key } : {}), ...(title ? { title } : {}), steps } };
+  }
+  // A mind map, and a fishbone: an outline. Two spaces (or a tab) a level.
   interface Node { label: string; children?: Node[]; key?: string }
   const depthOf = (raw: string): number => { const lead = /^[ \t　]*/.exec(raw)?.[0] ?? ''; return Math.floor(lead.replace(/\t/g, '  ').replace(/　/g, '  ').length / 2); };
   if (depthOf(lines[0].raw) !== 0) return at(lines[0].n, '1 行目（中心）は字下げしないでください');
@@ -129,6 +266,15 @@ export function parseKindText(kind: KindName, text: string, before?: unknown): P
     const kids = isFields(old) ? list(old.children) : [];
     node.children?.forEach((c, i) => keep(c, kids[i]));
   };
+  if (kind === 'fishbone') {
+    // The first line the effect, under it the kinds of causes, under those the causes.
+    if (!root.children?.length) return at(lines[0].n, '要因がありません。結果の下に、字下げして分類と要因を書いてください');
+    const bone = (node: Node, old: unknown): Record<string, unknown> => {
+      const before = isFields(old) ? old : {}, kids = list(before.causes);
+      return { label: node.label, ...(typeof before.key === 'string' && before.label === node.label ? { key: before.key } : {}), ...(node.children?.length ? { causes: node.children.map((c, i) => bone(c, kids[i])) } : {}) };
+    };
+    return { ok: true, op: { op: 'fishbone', ...(typeof was.key === 'string' ? { key: was.key } : {}), effect: root.label, causes: root.children.map((c, i) => bone(c, list(was.causes)[i])) } };
+  }
   keep(root, was.root);
   return { ok: true, op: { op: 'mindmap', ...(typeof was.key === 'string' ? { key: was.key } : {}), ...(was.sides === 'right' ? { sides: 'right' } : {}), root } };
 }
@@ -164,6 +310,57 @@ export function kindText(kind: KindName, spec: unknown): string {
       if (line) { line.text += `${arrow}${say(e.to)}`; line.last = e.to; } else out.push({ last: e.to, text: `${say(e.from)}${arrow}${say(e.to)}` });
     }
     return out.map((o) => o.text).join('\n');
+  }
+  if (kind === 'fishbone') {
+    const out: string[] = [str(s.effect)];
+    const walk = (v: unknown, depth: number): void => {
+      if (typeof v === 'string') { out.push(`${'  '.repeat(depth)}${v}`); return; }
+      if (!isFields(v)) return;
+      out.push(`${'  '.repeat(depth)}${str(v.label)}`);
+      if (Array.isArray(v.causes)) v.causes.forEach((c: unknown) => walk(c, depth + 1));
+    };
+    if (Array.isArray(s.causes)) s.causes.forEach((c: unknown) => walk(c, 1));
+    return out.join('\n');
+  }
+  if (kind === 'json') {
+    let value: unknown = s.value;
+    if (value === undefined && typeof s.text === 'string') { try { value = JSON.parse(s.text); } catch { return s.text; } }
+    return `${str(s.title) ? `title: ${str(s.title)}\n` : ''}${JSON.stringify(value, null, 2) ?? ''}`;
+  }
+  if (kind === 'wireframe') {
+    const screens = Array.isArray(s.screens) ? list(s.screens) : [{ title: s.title, device: s.device, parts: s.parts, key: 'screen' }];
+    const out: string[] = [];
+    for (const sc of screens) {
+      const title = str(sc.title) || str(sc.key);
+      out.push(`# ${title}${str(sc.device) && sc.device !== 'desktop' ? ` (${str(sc.device)})` : ''}`);
+      /** The screen an arrow leads to from this part. */
+      const leads = (p: unknown): string | undefined => {
+        const key = isFields(p) ? str(p.key) : '';
+        const link = key ? list(s.links).find((l) => l.from === `${str(sc.key)}.${key}` || l.from === key) : undefined;
+        const to = link ? screens.find((x) => x.key === link.to || x.title === link.to) : undefined;
+        return to ? str(to.title) || str(to.key) : undefined;
+      };
+      const write = (p: unknown, indent: string): void => {
+        if (isFields(p) && p.type === 'row' && Array.isArray(p.parts)) { out.push(`${indent}${p.parts.map((x: unknown) => partLine(x, leads(x))).join(' | ')}`); return; }
+        out.push(`${indent}${partLine(p, leads(p))}`);
+        if (isFields(p) && p.type === 'card' && Array.isArray(p.parts)) p.parts.forEach((x: unknown) => write(x, `${indent}  `));
+      };
+      if (Array.isArray(sc.parts)) sc.parts.forEach((p: unknown) => write(p, ''));
+    }
+    return out.join('\n');
+  }
+  if (kind === 'manual') {
+    const out: string[] = str(s.title) ? [str(s.title)] : [];
+    (Array.isArray(s.steps) ? s.steps : []).forEach((v: unknown, i: number) => {
+      const st = typeof v === 'string' ? { title: v } : isFields(v) ? v : {};
+      out.push(`${i + 1}. ${str(st.title)}`);
+      for (const line of str(st.text).split('\n')) if (line) out.push(`   ${line}`);
+      for (const line of str(st.caution).split('\n')) if (line) out.push(`   注意: ${line}`);
+      for (const line of str(st.note).split('\n')) if (line) out.push(`   補足: ${line}`);
+      const screen = Array.isArray(st.screen) ? { parts: st.screen } : isFields(st.screen) ? st.screen : null;
+      if (screen && Array.isArray(screen.parts)) out.push(`   画面${str(screen.title) ? `(${str(screen.title)})` : ''}: ${screen.parts.map((p: unknown) => partLine(p)).join(' | ')}`);
+    });
+    return out.join('\n');
   }
   const lines: string[] = [];
   const walk = (node: unknown, depth: number): void => {
