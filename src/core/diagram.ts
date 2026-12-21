@@ -40,22 +40,24 @@ export interface DiagramHost {
   style(raw: unknown, filled: boolean, path: string): Partial<ElementStyle>;
 }
 
-const NODE_FIELDS = ['key', 'label', 'shape', 'style', 'icon', 'width', 'height', 'labelSize', 'fontSize'];
-const EDGE_FIELDS = ['from', 'to', 'key', 'label', 'style', 'kind', 'route', 'startArrowhead', 'endArrowhead', 'labelSize', 'fontSize'];
+const NODE_FIELDS = ['key', 'label', 'shape', 'style', 'icon', 'width', 'height', 'labelSize', 'fontSize', 'labelFont', 'fontFamily', 'font'];
+const EDGE_FIELDS = ['from', 'to', 'key', 'label', 'style', 'kind', 'route', 'startArrowhead', 'endArrowhead', 'labelSize', 'fontSize', 'labelFont', 'fontFamily', 'font'];
 const GROUP_FIELDS = ['key', 'label', 'members', 'style'];
 const DIAGRAM_FIELDS = ['op', 'nodes', 'edges', 'groups', 'layout', 'nodesep', 'ranksep', 'x', 'y'];
 
 /**
- * The size of a node's or an edge's text — labelSize, or fontSize, beside its fields or in its style — as the
- * field an operation takes, and its style without it.
+ * The size and the font of a node's or an edge's text — labelSize or fontSize; labelFont, fontFamily or font —
+ * beside its fields or in its style, as the fields an operation takes, and its style without them.
  */
 function textSizeOf(entry: Fields): { textSize: Record<string, unknown>; style: unknown } {
   const st = entry.style;
   const inStyle = isFields(st) ? st.labelSize ?? st.fontSize : undefined;
+  const fontInStyle = isFields(st) ? st.labelFont ?? st.fontFamily ?? st.font : undefined;
   const said = entry.labelSize ?? entry.fontSize ?? inStyle;
+  const font = entry.labelFont ?? entry.fontFamily ?? entry.font ?? fontInStyle;
   let style: unknown = st;
-  if (isFields(st) && inStyle !== undefined) { const { labelSize: _l, fontSize: _f, ...rest } = st; style = Object.keys(rest).length ? rest : undefined; }
-  return { textSize: said === undefined ? {} : { labelSize: said }, style };
+  if (isFields(st) && (inStyle !== undefined || fontInStyle !== undefined)) { const { labelSize: _l, fontSize: _f, labelFont: _lf, fontFamily: _ff, font: _n, ...rest } = st; style = Object.keys(rest).length ? rest : undefined; }
+  return { textSize: { ...(said === undefined ? {} : { labelSize: said }), ...(font === undefined ? {} : { labelFont: font }) }, style };
 }
 
 /** The entries of a list field, each an object with only the fields its kind takes. */

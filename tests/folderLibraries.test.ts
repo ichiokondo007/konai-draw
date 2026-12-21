@@ -7,7 +7,8 @@ import { join } from 'node:path';
 import { folderLibraries, withFolderLibraries } from '../src/main/libraryWalk.ts';
 
 test('a folder\'s libraries: folders inside it by their real paths; absolute paths, folders outside (a link out too), files and what is not there are passed over', async () => {
-  const top = realpathSync(mkdtempSync(join(tmpdir(), 'konai-folder-libs-')));
+  // (The real path as the system says it: on Windows the temporary folder may be named by its short name.)
+  const top = realpathSync.native(mkdtempSync(join(tmpdir(), 'konai-folder-libs-')));
   try {
     const work = join(top, 'work');
     mkdirSync(join(work, 'assets', 'icons'), { recursive: true });

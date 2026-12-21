@@ -1044,9 +1044,12 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
         case 'update': {
           // (Its element is named by id; one that says key or target instead means the same.)
           const id = resolve(op.id ?? op.key ?? op.target, 'id');
-          if (!isFields(op.set)) throw new OpError('set must be an object');
+          // What to change is in set; written beside op instead (no set at all), it is taken as set.
+          const { op: _o, id: _i, key: _k, target: _t, set: saidSet, ...beside } = op;
+          const given: unknown = saidSet === undefined && Object.keys(beside).length ? beside : saidSet;
+          if (!isFields(given)) throw new OpError('set must be an object');
           // Its key and its kind of shape are not fields of a kind of element: taken here, the rest by update.
-          const { key, shape, ports, icon, ...rest } = op.set;
+          const { key, shape, ports, icon, ...rest } = given;
           if (rest.points !== undefined) placed.add(id);
           const keyTo = key === undefined || key === null ? key : newKey(key, id);
           if (shape !== undefined && !isShapeName(shape)) throw new OpError(`shape must be one of ${SHAPE_NAMES.join(', ')}`);

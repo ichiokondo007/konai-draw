@@ -116,3 +116,24 @@ test('leftovers: update names its element by id; key or target is taken for it w
   assert.match(refused(els, [{ op: 'update', set: { labelSize: 16 } }]), /id must be an id/);
   assert.match(refused(els, [{ op: 'update', target: 'nobody', set: { labelSize: 16 } }]), /nobody/);
 });
+
+test('leftovers: a diagram\'s node or edge says its font beside its fields or in its style — font, fontFamily or labelFont; a later diagram changes it', () => {
+  const d = run([], [{ op: 'diagram', nodes: [{ key: 'n1', label: 'One', style: { font: '筆ペン' } }, { key: 'n2', label: 'Two', fontFamily: 'klee-one' }, { key: 'n3', label: 'Three' }],
+    edges: [{ from: 'n1', to: 'n2', label: 'x', style: { labelFont: 'yomogi', strokeStyle: 'dashed' } }] }]);
+  assert.equal(fontOf(key(d, 'n1')), 'zen-kurenaido');
+  assert.equal(fontOf(key(d, 'n2')), 'klee-one');
+  assert.equal(fontOf(key(d, 'n1>n2')), 'yomogi');
+  assert.equal(key(d, 'n1>n2').strokeStyle, 'dashed');
+  const again = run(d, [{ op: 'diagram', layout: 'keep', nodes: [{ key: 'n3', font: 'marker' }] }]);
+  assert.equal(fontOf(key(again, 'n3')), 'yusei-magic');
+  assert.match(refused([], [{ op: 'diagram', nodes: [{ key: 'a', label: 'A', style: { font: 'gothic' } }] }]), /no font gothic/);
+});
+
+test('leftovers: an update that writes its fields beside op (no set) is taken as if they were in set', () => {
+  const els = run([], [{ op: 'create', element: { type: 'rectangle', key: 'db', x: 0, y: 0, labels: { center: 'DB' } } }]);
+  const out = key(run(els, [{ op: 'update', key: 'db', labels: { center: 'PostgreSQL' }, labelSize: 14 }]), 'db');
+  assert.equal('labels' in out ? out.labels?.center : '', 'PostgreSQL');
+  assert.equal(sizeOf(out), 14);
+  assert.match(refused(els, [{ op: 'update', id: 'db' }]), /set must be an object/);
+  assert.match(refused(els, [{ op: 'update', id: 'db', set: 3 }]), /set must be an object/);
+});

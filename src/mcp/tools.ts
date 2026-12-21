@@ -359,7 +359,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
    * An icon is named by its id (`path`, or `library:path`), or by a word that is a picture's tag or name; `named`
    * says which id each such word was taken for.
    */
-  async function iconsFor(ops: unknown): Promise<{ icons: Map<string, Awaited<ReturnType<typeof loadIcon>>>; named: Record<string, string> } | { error: string }> {
+  async function iconsFor(ops: unknown, known: readonly Template[] = []): Promise<{ icons: Map<string, Awaited<ReturnType<typeof loadIcon>>>; named: Record<string, string> } | { error: string }> {
     const ids = new Set<string>();
     if (Array.isArray(ops)) {
       const list: readonly unknown[] = ops;
@@ -369,6 +369,16 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
         if ('nodes' in op && Array.isArray(op.nodes)) {
           const nodes: readonly unknown[] = op.nodes;
           for (const node of nodes) if (node && typeof node === 'object' && 'icon' in node && typeof node.icon === 'string') ids.add(node.icon);
+        }
+        // An update that changes a picture: its icon in set (or beside op, when there is no set).
+        if ('op' in op && op.op === 'update') {
+          const set: unknown = 'set' in op && op.set !== undefined ? op.set : op;
+          if (set && typeof set === 'object' && 'icon' in set && typeof set.icon === 'string') ids.add(set.icon);
+        }
+        // A template's picture slots: what fill writes for them.
+        if ('op' in op && op.op === 'template' && 'fill' in op && op.fill && typeof op.fill === 'object') {
+          const slots = templateNamed(known, 'id' in op ? op.id : undefined)?.slots ?? [];
+          for (const [k, v] of Object.entries(op.fill)) if (typeof v === 'string' && slots.some((sl) => sl.key === k && sl.what === 'icon')) ids.add(v);
         }
         if (!('element' in op)) continue;
         const el = op.element;
@@ -450,7 +460,10 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       if (expectedRevision !== undefined && expectedRevision !== d.revision) {
         return fail(`the drawing changed since revision ${String(expectedRevision)} (it is now ${d.revision || 'empty'}): describe it again`);
       }
-      const loaded = await iconsFor(ops);
+      // The templates, read when an operation names one — or when the drawing is empty (to say that there are some).
+      const wantsTemplate = Array.isArray(ops) && ops.some((op: unknown) => !!op && typeof op === 'object' && 'op' in op && op.op === 'template');
+      const known = wantsTemplate || !d.elements.length ? await templates() : [];
+      const loaded = await iconsFor(ops, known);
       if ('error' in loaded) return fail(loaded.error);
       // What a person changed since this server last wrote. A change written without having seen theirs is held
       // back once — nothing applied, their changes said — so that an agent looks before it writes over a person's
@@ -465,9 +478,6 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const icons = loaded.icons;
       const set = (await settings()).settings;
       const themes = allThemes(set.themes);
-      // The templates, read when an operation names one — or when the drawing is empty (to say that there are some).
-      const wantsTemplate = Array.isArray(ops) && ops.some((op: unknown) => !!op && typeof op === 'object' && 'op' in op && op.op === 'template');
-      const known = wantsTemplate || !d.elements.length ? await templates() : [];
       // The drawing's theme: the one kept with it; a drawing with nothing in it yet takes the settings' default.
       const usual = d.elements.length || d.appState.theme ? null : themeNamed(themes, set.defaults.theme);
       const drawingTheme = d.appState.theme ?? usual?.id ?? null;

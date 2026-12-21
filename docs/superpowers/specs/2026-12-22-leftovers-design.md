@@ -196,5 +196,12 @@
   - 透明の背景で線のラベルが線の上にあるとき、線を消す所は `<mask>` で出す。
   - MCP の説明文：`export` の説明と固定の説明文で「PNG」を「PNG or SVG」に替え、例のパスを短くして、全体は main より短い
     （24,215 → 24,206 文字）。
+- **評価で見つけて直したもの**（どれも、Sonnet が毎回のように 1 回断られていた書き方。説明文は増やしていない）：
+  - `update` で要素を `key` や `target` で指す（`id` の代わり）、変える項目を `set` に入れずに横に書く → 受ける。
+  - フォントを英語で言う（`brushpen`・`marker`・`pen`・`penmanship`。依頼の「筆ペン」を訳して書いてくる）→ 受ける。
+  - `diagram` の node・edge にフォントを書く（`font`・`fontFamily`・`labelFont`。横でも `style` の中でも）→ 受ける。
+- **MCP から絵を替えられなかった（main からあった不具合）**：`update` の `set.icon` と、テンプレートの絵の差し込み口（`fill`）は、
+  アプリの中では動くが、MCP サーバーは絵を先に読み込む所でこの 2 つを見ておらず、`no icon …` で断っていた。読み込む所
+  （`mcp/tools.ts` の `iconsFor`）がこの 2 つも拾うようにした（`tests/mcpIconChange.test.ts`）。
 - **ついでに直したもの**：smoke の「表の左の辺で放した線」の検査が、表を測り直す前の行の位置を見ていた（Ubuntu の CI で 1 件）
   → 引いたあとの位置を読む。`package-lock.json` の版が `package.json`（0.9.1）と違っていたのを合わせた。
