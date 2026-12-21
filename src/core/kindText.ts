@@ -11,12 +11,12 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 /** What each kind is called, how it is written (shown under the box), and a sample to start from. */
 export const KIND_TEXTS: Readonly<Record<KindName, { label: string; how: string; sample: string }>> = {
   sequence: { label: 'シーケンス図', how: '1 行に 1 つのやり取り：「A -> B: 文」。返事は「-->」。登場する順を決めたいときは、1 行目に「actors: A, B, C」', sample: '利用者 -> Web: ログイン画面を開く\nWeb -> API: 認証を依頼\nAPI --> Web: 結果\nWeb --> 利用者: ホーム画面' },
-  er: { label: 'ER 図', how: '1 行に 1 つの表：「表: 列, 列, …」（* は主キー、列のあとに型も書ける）。関係は「表.列 > 表.列」', sample: '顧客: 顧客ID*, 名前, メール\n注文: 注文ID*, 顧客ID, 注文日 date\n注文.顧客ID > 顧客.顧客ID' },
+  er: { label: 'ER 図', how: '1 行に 1 つの表：「表: 列, 列, …」（* は主キー、列のあとに型も書ける）。関係は「表.列 > 表.列」。表の名前だけの行は、列なしの表（概要）：関係は「表 >[1-n] 表」', sample: '顧客: 顧客ID*, 名前, メール\n注文: 注文ID*, 顧客ID, 注文日 date\n注文.顧客ID > 顧客.顧客ID' },
   swimlane: { label: 'スイムレーン', how: '手順を「>」でつなぐ：「担当: 手順 > 担当: 手順」。？で終わる手順は判断。矢印の文字は「>[はい]」', sample: '営業: 見積を作る > 上長: 承認する？ >[はい] 経理: 請求書を出す\n上長: 承認する？ >[いいえ] 営業: 見積を直す > 上長: 承認する？' },
   mindmap: { label: 'マインドマップ', how: '字下げした箇条書き（2 文字で 1 段）。1 行目が中心', sample: '新サービス\n  市場\n    競合\n    利用者の声\n  機能\n    検索\n    通知\n  費用' },
   fishbone: { label: '石川図', how: '字下げした箇条書き（2 文字で 1 段）。1 行目が結果、1 段目が分類、2 段目が要因', sample: '納期が遅れる\n  人\n    経験不足\n    引き継ぎがない\n  方法\n    レビューが遅い\n  道具\n    テスト環境が 1 つ\n  環境\n    仕様の変更が多い' },
   json: { label: 'JSON', how: 'JSON をそのまま貼る。1 行目に「title: 名前」を書くと、いちばん上の表の名前になる', sample: 'title: 注文\n{\n  "id": 1024,\n  "customer": { "name": "佐藤", "vip": true },\n  "items": [ { "sku": "A-1", "qty": 2 } ],\n  "tags": ["急ぎ", "贈答"]\n}' },
-  wireframe: { label: '画面設計', how: '「# 画面名 (phone)」で画面、あとは 1 行に 1 部品：見出し・文・入力・選択・チェック・ボタン・主ボタン・リンク・画像・リスト・表・タブ・メニュー・カード（中身は字下げ）・線。横に並べるときは「|」で区切る。「-> 画面名」で遷移', sample: '# ログイン (phone)\n見出し: ログイン\n入力: メールアドレス\n入力: パスワード\n主ボタン: ログイン -> ホーム\nリンク: パスワードを忘れた\n# ホーム (phone)\nタブ: 新着, お気に入り\nリスト: 記事 1, 記事 2, 記事 3' },
+  wireframe: { label: '画面設計', how: '「# 画面名 (phone)」で画面、あとは 1 行に 1 部品：見出し・文・入力・選択・チェック・ボタン・主ボタン・リンク・画像・リスト・表・タブ・メニュー・カード（中身は字下げ）・線。横に並べるときは「|」で区切る。「-> 画面名」で遷移（矢印の文字は「->[文字] 画面名」）。表の行は「表: 列, 列 / 値, 値」', sample: '# ログイン (phone)\n見出し: ログイン\n入力: メールアドレス\n入力: パスワード\n主ボタン: ログイン -> ホーム\nリンク: パスワードを忘れた\n# ホーム (phone)\nタブ: 新着, お気に入り\nリスト: 記事 1, 記事 2, 記事 3' },
   manual: { label: '手順書', how: '1 行目が題。「1. 手順の題」、その下の行が説明。「注意: …」「補足: …」、画面の絵は「画面: 部品 | 部品」（部品の書き方は画面設計と同じ）', sample: '経費を申請する\n1. 申請画面を開く\n   メニューの「経費」から「新規申請」を押します。\n   画面: メニュー: ホーム, 経費, 勤怠 | 主ボタン: 新規申請\n2. 領収書を付ける\n   写真を選びます。\n   注意: 金額が読めない写真は差し戻されます。\n3. 申請する\n   補足: 承認は 3 営業日以内です。' },
 };
 
@@ -30,35 +30,60 @@ const DEVICE_WORDS: Readonly<Record<string, string>> = { phone: 'phone', 'スマ
 const commas = (t: string): string[] => t.split(/[,、，]/).map((x) => x.trim()).filter(Boolean);
 
 /** One part written on a line ("ボタン: 保存 -> ホーム"; words alone are a text): the part, and the screen an arrow leads to from it. */
-function readPartLine(line: string): { part: Record<string, unknown>; to?: string } {
-  const arrow = /^(.*?)\s*(?:->|→)\s*(.+)$/.exec(line.trim());
-  const body = (arrow ? arrow[1] : line).trim(), to = arrow ? arrow[2].trim() : undefined;
-  const m = /^([^:：]+?)\s*[:：]\s*(.*)$/.exec(body);
+function readPartLine(line: string): { part: Record<string, unknown>; to?: string; says?: string } {
+  const arrow = /^(.*?)\s*(?:->|→)\s*(?:\[\s*(.*?)\s*\]\s*)?(.+)$/.exec(line.trim());
+  const body = (arrow ? arrow[1] : line).trim(), to = arrow ? arrow[3].trim() : undefined;
+  const led = to ? { to, ...(arrow?.[2] ? { says: arrow[2] } : {}) } : {};
+  // "メニュー(社内ポータル): ホーム, 経費": the name in brackets is the part's own words beside its items.
+  const m = /^([^:：(（]+?)\s*(?:[(（]\s*(.*?)\s*[)）])?\s*[:：]\s*(.*)$/.exec(body);
   const said = m ? m[1].trim().toLowerCase() : body.toLowerCase();
   const word = PART_WORDS.find(([names]) => names.includes(said));
-  if (!word) return { part: { type: 'text', label: body }, ...(to ? { to } : {}) };
-  const rest = m ? m[2].trim() : '';
+  if (!word) return { part: { type: 'text', label: body }, ...led };
+  const rest = m ? m[3].trim() : '', named = m?.[2] ? { label: m[2] } : {};
   const type = word[1];
+  // A table: its columns, then its rows, parted by " / ".
+  const [columns, ...rows] = rest.split(/\s+[/／]\s+/).map(commas);
   const part: Record<string, unknown> = type === 'primary' ? { type: 'button', label: rest, primary: true }
-    : type === 'list' || type === 'tabs' || type === 'nav' ? { type, items: commas(rest) }
-    : type === 'table' ? { type, columns: commas(rest) }
+    : type === 'list' || type === 'tabs' || type === 'nav' ? { type, ...named, items: commas(rest) }
+    : type === 'table' ? { type, ...named, columns, ...(rows.length ? { rows } : {}) }
     : type === 'divider' ? { type } : { type, ...(rest ? { label: rest } : {}) };
-  return { part, ...(to ? { to } : {}) };
+  return { part, ...led };
 }
 /** A part as its line (see readPartLine); `to`: the screen an arrow leads to from it. */
-function partLine(p: unknown, to?: string): string {
+function partLine(p: unknown, to?: string, says?: string): string {
   const part = typeof p === 'string' ? { type: 'text', label: p } : isFields(p) ? p : {};
   const type = str(part.type) || 'text', label = str(part.label ?? part.text ?? part.title);
   const name = (t: string): string => PART_WORDS.find(([, made]) => made === t)?.[0][0] ?? t;
   const items = (v: unknown): string => (Array.isArray(v) ? v.map((x) => (typeof x === 'string' ? x : isFields(x) ? str(x.label) : String(x))).join(', ') : '');
   const line = type === 'button' && part.primary === true ? `${name('primary')}: ${label}`
-    : type === 'list' || type === 'tabs' || type === 'nav' ? `${name(type)}: ${items(part.items)}`
-    : type === 'table' ? `${name(type)}: ${items(part.columns)}`
+    : type === 'list' || type === 'tabs' || type === 'nav' ? `${name(type)}${label ? `(${label})` : ''}: ${items(part.items)}`
+    : type === 'table' ? `${name(type)}${label ? `(${label})` : ''}: ${[part.columns, ...(Array.isArray(part.rows) ? part.rows : [])].map(items).join(' / ')}`
     : type === 'divider' ? name(type) : type === 'text' && !/^[^:：]+[:：]/.test(label) && !label.includes('|') ? label : `${name(type)}: ${label}`;
-  return to ? `${line} -> ${to}` : line;
+  return to ? `${line} ->${says ? `[${says}]` : ''} ${to}` : line;
+}
+
+/** What a part's line does not say (a placeholder, a value, whether it is checked, its height, its key…). */
+const UNWRITTEN = ['key', 'placeholder', 'value', 'checked', 'active', 'height', 'align', 'accent'];
+/**
+ * Parts read from a text beside those the drawing was told before: a part that reads the same as one before (its
+ * type, its words, its items) keeps what its line does not say; so a text shown and given back changes nothing.
+ */
+function carried(parts: readonly unknown[], before: unknown): void {
+  const old = Array.isArray(before) ? before.filter(isFields) : [];
+  const face = (p: Fields): string => JSON.stringify([p.type, p.label ?? '', p.items ?? '', p.columns ?? '', p.primary === true]);
+  const used = new Set<Fields>();
+  for (const p of parts) {
+    if (!isFields(p)) continue;
+    const same = old.find((o) => !used.has(o) && face(o) === face(p));
+    if (!same) continue;
+    used.add(same);
+    const part = p as Record<string, unknown>;
+    for (const k of UNWRITTEN) if (same[k] !== undefined && part[k] === undefined) part[k] = same[k];
+    if (Array.isArray(part.parts)) carried(part.parts, same.parts);
+  }
 }
 /** Parts written side by side on one line, parted by |. */
-const readParts = (line: string): { part: Record<string, unknown>; to?: string }[] => line.split(/\s*[|｜]\s*/).filter((x) => x.trim()).map(readPartLine);
+const readParts = (line: string): { part: Record<string, unknown>; to?: string; says?: string }[] => line.split(/\s*[|｜]\s*/).filter((x) => x.trim()).map(readPartLine);
 
 /** A name as a key: itself when it can be one, else its spaces closed up. */
 const keyOf = (name: string): string => name.trim().replace(/[\s>]+/g, '_').slice(0, 64) || 'x';
@@ -106,17 +131,21 @@ export function parseKindText(kind: KindName, text: string, before?: unknown): P
     const tables: Record<string, unknown>[] = [], relations: Record<string, unknown>[] = [];
     const tableKey = (name: string): string => str(tables.find((t) => t.name === name)?.key) || known('tables', name, 'name');
     for (const l of lines) {
-      const rel = /^\s*(.+?)\.(.+?)\s*(>|→|-)\s*(.+?)\.(.+?)\s*$/.exec(l.raw);
-      if (rel && !/[:：]/.test(l.raw)) { relations.push({ from: `${tableKey(rel[1].trim())}.${rel[2].trim()}`, to: `${tableKey(rel[4].trim())}.${rel[5].trim()}`, kind: 'n-1' }); continue; }
-      const t = /^\s*(.+?)\s*[:：]\s*(.+)$/.exec(l.raw);
-      if (!t) return at(l.n, '「表: 列, 列」か「表.列 > 表.列」の形で書いてください');
+      // A relation: "table.column > table.column", or "table > table"; its kind in brackets (">[1-n]"), many to one when none is written.
+      const rel = /^\s*(.+?)\s*(?:>|→|\s-)\s*(?:\[\s*(.+?)\s*\]\s*)?(.+?)\s*$/.exec(l.raw);
+      if (rel && !/[:：]/.test(l.raw)) {
+        const end = (v: string): string => { const dot = v.indexOf('.'); return dot > 0 ? `${tableKey(v.slice(0, dot).trim())}.${v.slice(dot + 1).trim()}` : tableKey(v.trim()); };
+        relations.push({ from: end(rel[1]), to: end(rel[3]), kind: rel[2] ?? 'n-1' });
+        continue;
+      }
+      const t = /^\s*(.+?)\s*[:：]\s*(.*)$/.exec(l.raw) ?? [l.raw, l.raw.trim(), ''];
       const columns = t[2].split(/[,、，]/).map((c) => c.trim()).filter(Boolean).map((c) => {
         const pk = c.includes('*');
         const [name, ...type] = c.replace(/\*/g, '').trim().split(/\s+/);
         return { name, ...(pk ? { pk: true } : {}), ...(type.length ? { type: type.join(' ') } : {}) };
       });
-      if (!columns.length) return at(l.n, '列がありません');
-      tables.push({ key: known('tables', t[1].trim(), 'name'), name: t[1].trim(), columns });
+      // A table with no columns is drawn by its name alone (an overview).
+      tables.push({ key: known('tables', t[1].trim(), 'name'), name: t[1].trim(), ...(columns.length ? { columns } : {}) });
     }
     if (!tables.length) return at(lines[0].n, '表がありません（「表: 列, 列」）');
     return { ok: true, op: { op: 'er', ...(typeof was.key === 'string' ? { key: was.key } : {}), tables, ...(relations.length ? { relations } : {}) } };
@@ -166,7 +195,7 @@ export function parseKindText(kind: KindName, text: string, before?: unknown): P
   }
   if (kind === 'wireframe') {
     interface Screen { key: string; title: string; device?: string; parts: Record<string, unknown>[] }
-    const screens: Screen[] = [], links: Record<string, unknown>[] = [], arrows: { screen: Screen; part: Record<string, unknown>; to: string; n: number }[] = [];
+    const screens: Screen[] = [], links: Record<string, unknown>[] = [], arrows: { screen: Screen; part: Record<string, unknown>; to: string; says?: string; n: number }[] = [];
     let card: Record<string, unknown> | null = null;
     for (const l of lines) {
       const head = /^\s*#+\s*(.+?)\s*(?:[(（]\s*([^)）]+?)\s*[)）])?\s*$/.exec(l.raw);
@@ -184,7 +213,7 @@ export function parseKindText(kind: KindName, text: string, before?: unknown): P
       const inside = /^[ \t　]{2,}/.test(l.raw) && card !== null;
       const read = readParts(l.raw);
       const made = read.map((r) => {
-        if (r.to) arrows.push({ screen, part: r.part, to: r.to, n: l.n });
+        if (r.to) arrows.push({ screen, part: r.part, to: r.to, ...(r.says ? { says: r.says } : {}), n: l.n });
         return r.part;
       });
       const part = made.length === 1 ? made[0] : { type: 'row', parts: made };
@@ -198,14 +227,24 @@ export function parseKindText(kind: KindName, text: string, before?: unknown): P
     for (const s of screens) for (const p of s.parts) if (p.type === 'card' && Array.isArray(p.parts) && !p.parts.length) p.parts = [{ type: 'text', label: ' ' }];
     const empty = screens.find((s) => !s.parts.length);
     if (empty) return { ok: false, error: `画面「${empty.title}」に部品がありません。${KIND_TEXTS.wireframe.how}` };
-    // An arrow: its part is given a key of its own, and the screen it leads to is found by its name.
+    // What the lines do not say is as it was (a part's key, a placeholder…).
+    const wasScreens = Array.isArray(was.screens) ? list(was.screens) : [{ key: 'screen', parts: was.parts }];
+    for (const sc of screens) carried(sc.parts, wasScreens.find((o) => o.key === sc.key)?.parts);
+    // An arrow: its part has a key (its own, else one made here), and the screen it leads to is found by its name.
+    const taken = new Set<string>();
+    const note = (parts: readonly unknown[]): void => { for (const p of parts) if (isFields(p)) { if (typeof p.key === 'string') taken.add(p.key); if (Array.isArray(p.parts)) note(p.parts); } };
+    for (const sc of screens) note(sc.parts);
     let n = 0;
     for (const a of arrows) {
       const to = screens.find((x) => x.title === a.to || x.key === a.to);
       if (!to) return at(a.n, `「-> ${a.to}」の画面がありません（画面：${screens.map((x) => x.title).join('、')}）`);
       if (to === a.screen) return at(a.n, '同じ画面への矢印は描けません');
-      a.part.key = `k${++n}`;
-      links.push({ from: `${a.screen.key}.k${n}`, to: to.key });
+      if (typeof a.part.key !== 'string') {
+        do n++; while (taken.has(`k${n}`));
+        a.part.key = `k${n}`;
+        taken.add(`k${n}`);
+      }
+      links.push({ from: `${a.screen.key}.${str(a.part.key)}`, to: to.key, ...(a.says ? { label: a.says } : {}) });
     }
     return { ok: true, op: { op: 'wireframe', ...(typeof was.key === 'string' ? { key: was.key } : {}), screens, ...(links.length ? { links } : {}) } };
   }
@@ -238,8 +277,9 @@ export function parseKindText(kind: KindName, text: string, before?: unknown): P
     // A step keeps the key it had when one with the same title was written before.
     const old = list(was.steps);
     for (const st of steps) {
-      const same = old.find((o) => str(o.title) === st.title && typeof o.key === 'string' && !steps.some((x) => x.key === o.key));
-      if (same) st.key = same.key;
+      const same = old.find((o) => str(o.title) === st.title && !steps.some((x) => x !== st && x.key !== undefined && x.key === o.key));
+      if (same && typeof same.key === 'string') st.key = same.key;
+      if (same && isFields(st.screen) && Array.isArray(st.screen.parts)) carried(st.screen.parts, isFields(same.screen) ? same.screen.parts : same.screen);
     }
     return { ok: true, op: { op: 'manual', ...(typeof was.key === 'string' ? { key: was.key } : {}), ...(title ? { title } : {}), steps } };
   }
@@ -294,10 +334,10 @@ export function kindText(kind: KindName, spec: unknown): string {
   }
   if (kind === 'er') {
     const tables = list(s.tables), name = (key: string): string => str(tables.find((t) => t.key === key)?.name) || key;
-    const rows = tables.map((t) => `${str(t.name) || str(t.key)}: ${list(t.columns).map((c) => `${str(c.name)}${c.pk === true || c.key === 'pk' ? '*' : ''}${str(c.type) ? ` ${str(c.type)}` : ''}`).join(', ')}`);
+    const rows = tables.map((t) => (!list(t.columns).length ? str(t.name) || str(t.key) : `${str(t.name) || str(t.key)}: ${list(t.columns).map((c) => `${str(c.name)}${c.pk === true || c.key === 'pk' ? '*' : ''}${str(c.type) ? ` ${str(c.type)}` : ''}`).join(', ')}`));
     const end = (v: unknown): string => { const [t, ...c] = str(v).split('.'); return c.length ? `${name(t)}.${c.join('.')}` : name(t); };
     const fks = tables.flatMap((t) => list(t.columns).filter((c) => typeof c.fk === 'string').map((c) => `${str(t.name) || str(t.key)}.${str(c.name)} > ${end(c.fk)}`));
-    return [...rows, ...list(s.relations).map((r) => `${end(r.from)} > ${end(r.to)}`), ...fks].join('\n');
+    return [...rows, ...list(s.relations).map((r) => `${end(r.from)} >${str(r.kind) && r.kind !== 'n-1' ? `[${str(r.kind)}]` : ''} ${end(r.to)}`), ...fks].join('\n');
   }
   if (kind === 'swimlane') {
     const lanes = list(s.lanes), steps = list(s.steps);
@@ -334,15 +374,15 @@ export function kindText(kind: KindName, spec: unknown): string {
       const title = str(sc.title) || str(sc.key);
       out.push(`# ${title}${str(sc.device) && sc.device !== 'desktop' ? ` (${str(sc.device)})` : ''}`);
       /** The screen an arrow leads to from this part. */
-      const leads = (p: unknown): string | undefined => {
+      const leads = (p: unknown): [string | undefined, string | undefined] => {
         const key = isFields(p) ? str(p.key) : '';
         const link = key ? list(s.links).find((l) => l.from === `${str(sc.key)}.${key}` || l.from === key) : undefined;
         const to = link ? screens.find((x) => x.key === link.to || x.title === link.to) : undefined;
-        return to ? str(to.title) || str(to.key) : undefined;
+        return to ? [str(to.title) || str(to.key), str(link?.label) || undefined] : [undefined, undefined];
       };
       const write = (p: unknown, indent: string): void => {
-        if (isFields(p) && p.type === 'row' && Array.isArray(p.parts)) { out.push(`${indent}${p.parts.map((x: unknown) => partLine(x, leads(x))).join(' | ')}`); return; }
-        out.push(`${indent}${partLine(p, leads(p))}`);
+        if (isFields(p) && p.type === 'row' && Array.isArray(p.parts)) { out.push(`${indent}${p.parts.map((x: unknown) => partLine(x, ...leads(x))).join(' | ')}`); return; }
+        out.push(`${indent}${partLine(p, ...leads(p))}`);
         if (isFields(p) && p.type === 'card' && Array.isArray(p.parts)) p.parts.forEach((x: unknown) => write(x, `${indent}  `));
       };
       if (Array.isArray(sc.parts)) sc.parts.forEach((p: unknown) => write(p, ''));

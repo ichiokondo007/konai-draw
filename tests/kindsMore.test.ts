@@ -16,6 +16,7 @@ import type { DrawElement, LinearElement, TableElement } from '../src/core/types
 import { readTemplateMeta, templateListing } from '../src/core/templates.ts';
 import type { Template } from '../src/core/templates.ts';
 import { DEFAULT_APP_STATE } from '../src/core/scene.ts';
+import { builtinTemplates } from '../src/core/builtinTemplates.ts';
 
 const ctx = (more: Partial<OpsContext> = {}): OpsContext => ({ measure: approxMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', ...more });
 const run = (els: readonly DrawElement[], ops: unknown[], c: OpsContext = ctx()) => { const r = applyOps(els, ops, c); if (!r.ok) throw new Error(`${r.index}: ${r.error}`); return r; };
@@ -180,6 +181,11 @@ test('wireframe given again: the same elements, a part changed in place, a part 
   assert.equal(submit.type === 'rectangle' ? submit.labels?.center : '', 'サインイン');
   assert.ok(!second.elements.some((e) => e.key === 'login.p4' || e.key === 'login.p4.label' || e.key === 'login.p5'), 'the checkbox and the link are gone');
   assert.ok(key(second.elements, 'login').height < key(first.elements, 'login').height, 'the frame fits what is left');
+  // An arrow is drawn anew, in the look it was given.
+  const red = run(second.elements, [{ op: 'update', id: 'login>home', set: { strokeColor: '#e03131', strokeStyle: 'dashed' } }], ctx({ kinds: second.kinds }));
+  const third = run(red.elements, [SHOP], ctx({ kinds: red.kinds ?? second.kinds }));
+  const arrow = line(third.elements, 'login>home');
+  assert.deepEqual([arrow.strokeColor, arrow.strokeStyle, arrow.label, arrow.type], ['#e03131', 'dashed', '成功', 'arrow']);
   const flat = run([], [{ op: 'wireframe', title: '設定', parts: [{ type: 'heading', label: '設定' }, { type: 'toggle', label: '通知' }, { type: 'btn', label: '保存' }] }]);
   assert.deepEqual(flat.warnings, []);
   assert.ok(flat.elements.some((e) => e.key === 'screen') && flat.elements.some((e) => e.type === 'rectangle' && e.labels?.center === '保存'));
@@ -333,4 +339,37 @@ test('a template\'s slot for a picture: fill names another picture; a box with w
   assert.ok(!bad.ok && /fill\.logo/.test(bad.error));
   const none = applyOps([], [{ op: 'template', id: 't', fill: { logo: 'none' } }], withT);
   assert.ok(!none.ok && /fill\.logo: icon: no icon none/.test(none.error), none.ok ? '' : none.error);
+});
+
+test('an example placed, shown as its text and given back as it is: nothing changes (no element made, moved, or taken away, no words lost)', () => {
+  const all = builtinTemplates();
+  for (const t of all) {
+    const record = t.appState.kinds?.[0];
+    if (!record) continue;
+    const placed = run([], [{ op: 'template', id: t.id }], ctx({ template: () => t }));
+    const shown = kindText(record.kind, record.spec);
+    const read = parseKindText(record.kind, shown, record.spec);
+    assert.ok(read.ok, `${t.id}: ${read.ok ? '' : read.error}\n${shown}`);
+    if (!read.ok) continue;
+    // (Measured here as these tests measure: the kind given once more as it was told is what to compare with.)
+    const told = run(placed.elements, [{ ...record.spec, op: record.kind, key: record.key }], ctx({ kinds: placed.kinds }));
+    const again = run(told.elements, [{ ...read.op, key: record.key }], ctx({ kinds: told.kinds }));
+    const face = (els: readonly DrawElement[]) => els.map((e) => JSON.stringify([e.key?.includes('>') ? '' : e.id, e.key, e.type, Math.round(e.x), Math.round(e.y), Math.round(e.width), Math.round(e.height), 'labels' in e ? e.labels : '', e.type === 'text' ? e.text : '', e.type === 'table' ? e.cells.map((r) => r.map((c) => c.text)) : '', e.type === 'line' || e.type === 'arrow' ? e.label : ''])).sort();
+    assert.deepEqual(face(again.elements), face(told.elements), `${t.id}\n${shown}`);
+    assert.deepEqual(again.warnings, [], t.id);
+  }
+});
+
+test('the writing line by line keeps what a kind was told: an er of names alone and the kind of a relation, a menu\'s name, a table\'s rows, an arrow\'s words, what a line does not say', () => {
+  const er = parseKindText('er', '顧客\n注文: id*, 顧客ID\n顧客 >[1-n] 注文\n注文.顧客ID > 顧客');
+  assert.deepEqual(er.ok && er.op, { op: 'er', tables: [{ key: '顧客', name: '顧客' }, { key: '注文', name: '注文', columns: [{ name: 'id', pk: true }, { name: '顧客ID' }] }], relations: [{ from: '顧客', to: '注文', kind: '1-n' }, { from: '注文.顧客ID', to: '顧客', kind: 'n-1' }] });
+  assert.deepEqual(run([], [er.ok ? er.op : {}]).warnings, []);
+  const before = { screens: [{ key: 'a', title: 'A', parts: [{ type: 'input', label: '名前', placeholder: '山田' }, { type: 'checkbox', label: '同意する', checked: true, key: 'agree' }, { type: 'button', label: '次へ', key: 'next' }] }, { key: 'b', title: 'B', parts: ['x'] }], links: [{ from: 'a.next', to: 'b', label: '進む' }] };
+  const shown = kindText('wireframe', before);
+  assert.equal(shown, '# A\n入力: 名前\nチェック: 同意する\nボタン: 次へ ->[進む] B\n# B\nx');
+  const back = parseKindText('wireframe', `${shown}\nメニュー(店): 買う, 売る\n表(在庫): 品, 数 / りんご, 2 / みかん, 1`, before);
+  assert.deepEqual(back.ok && back.op, { op: 'wireframe', screens: [
+    { key: 'a', title: 'A', parts: [{ type: 'input', label: '名前', placeholder: '山田' }, { type: 'checkbox', label: '同意する', checked: true, key: 'agree' }, { type: 'button', label: '次へ', key: 'next' }] },
+    { key: 'b', title: 'B', parts: [{ type: 'text', label: 'x' }, { type: 'nav', label: '店', items: ['買う', '売る'] }, { type: 'table', label: '在庫', columns: ['品', '数'], rows: [['りんご', '2'], ['みかん', '1']] }] }],
+    links: [{ from: 'a.next', to: 'b', label: '進む' }] });
 });

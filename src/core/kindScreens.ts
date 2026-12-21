@@ -347,7 +347,10 @@ export function applyWireframe(given: Fields, host: KindHost, before: KindRecord
     const A = drawn[a].box, B = drawn[b].box;
     const look = { kind: 'arrow', ...(l.label ? { label: l.label } : {}) };
     const share = (v: number, from: number, size: number): number => Math.round(Math.min(0.96, Math.max(0.04, (v - from) / size)) * 1000) / 1000;
+    // The arrow is drawn anew (its way is led by the screens as they now stand), in the look it was given.
     const was = host.keyed(key);
+    const kept = was && (was.type === 'arrow' || was.type === 'line')
+      ? { strokeColor: was.strokeColor, strokeStyle: was.strokeStyle, strokeWidth: was.strokeWidth, opacity: was.opacity, startArrowhead: was.startArrowhead ?? null, endArrowhead: was.endArrowhead ?? null } : null;
     if (was) host.run({ op: 'delete', ids: [key] }, l.path);
     if (b === a + 1) {
       // From the part itself when nothing of its screen stands between it and the edge; else from the frame at the part's height.
@@ -363,6 +366,7 @@ export function applyWireframe(given: Fields, host: KindHost, before: KindRecord
       const ax = A.x + A.width * (forward ? 0.7 : 0.3), bx = B.x + B.width * (forward ? 0.3 : 0.7);
       host.run({ op: 'connect', key, from: screens[a].key, fromSide: side, fromAt: forward ? 0.7 : 0.3, to: screens[b].key, toSide: side, toAt: forward ? 0.3 : 0.7, via: [[Math.round(ax), level], [Math.round(bx), level]], ...look }, l.path);
     }
+    if (kept) host.run({ op: 'update', id: key, set: kept }, l.path);
     made.push(key);
   });
   dropStale(host, before, made, 'wireframe');
