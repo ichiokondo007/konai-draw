@@ -34,6 +34,7 @@ import type { OpsResult } from '../core/ops.ts';
 import { allThemes } from '../core/theme.ts';
 import type { Theme } from '../core/theme.ts';
 import type { KindRecord } from '../core/kinds.ts';
+import type { DecodedImage } from '../importImage.ts';
 import { templateNamed } from '../core/templates.ts';
 import type { Template } from '../core/templates.ts';
 import { DEFAULT_LIVE_PREFS } from '../core/liveSync.ts';
@@ -340,7 +341,8 @@ export interface Editor {
   /** Record the current elements as an undo step and mark the file as changed. */
   commit(): void;
   /** Apply a list of operations as one undo step, all or nothing (see core/ops.ts and applyOpsNow). */
-  applyOps(ops: unknown, opts?: { expectedRevision?: number }): OpsResult & { revision: number };
+  /** `icons`: pictures already read, by the names the operations call them (a template's picture slot filled in the pick window). */
+  applyOps(ops: unknown, opts?: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>> }): OpsResult & { revision: number };
   afterChange(): void;
   /** The one way to change the elements; unbinds gone shapes, puts bound ends back on their shapes, drops gone ids from the selection. No undo step. */
   setElements(elements: DrawElement[]): void;
@@ -792,7 +794,7 @@ export function createEditor(): Editor {
    * is going on, or when `expectedRevision` is given and the drawing has changed since (an agent working from an
    * old look of it). A text being typed is finished first.
    */
-  function applyOpsNow(ops: unknown, opts: { expectedRevision?: number } = {}): OpsResult & { revision: number } {
+  function applyOpsNow(ops: unknown, opts: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>> } = {}): OpsResult & { revision: number } {
     if (editor.action) return { ok: false, error: 'busy: a drag or drawing is going on', index: -1, revision: state.revision };
     // The 表の色 window shows colours not yet kept: an agent waits until it is closed.
     if (document.getElementById('table-colors')?.hidden === false) return { ok: false, error: 'busy: the table colours window is open', index: -1, revision: state.revision };
@@ -801,7 +803,8 @@ export function createEditor(): Editor {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
     }
     const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection ?? state.settingsLayer.defaults.direction, background: state.background, themes: allThemes(state.ownThemes), theme: state.theme, kinds: state.kinds,
-      template: (id) => templateNamed(state.templates, id) ?? `no template ${id}` });
+      template: (id) => templateNamed(state.templates, id) ?? `no template ${id}`,
+      ...(opts.icons ? { image: (id: string) => opts.icons?.[id] ?? `no icon ${id}` } : {}) });
     if (!r.ok) return { ...r, revision: state.revision };
     // A theme an operation named is the drawing's from here on (saved in its file), with its paper colour.
     if (r.theme) state.theme = r.theme;

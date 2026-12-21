@@ -5794,6 +5794,45 @@ module.exports = async (ctx) => {
     await click('#settings-close'); await sleep(300);
     wc.send('menu', 'new'); await sleep(500);
 
+    // (leftovers) A picture's slot in the pick window: another picture is looked for in the asset libraries and put in its place.
+    {
+      const slotLib = path.join(profile, 'slot-library');
+      fs.rmSync(slotLib, { recursive: true, force: true }); fs.mkdirSync(slotLib, { recursive: true });
+      const png = await js(`(() => { const c = document.createElement('canvas'); c.width = 80; c.height = 40; const g = c.getContext('2d'); g.fillStyle = '#e03131'; g.fillRect(0, 0, 80, 40); return c.toDataURL('image/png').split(',')[1]; })()`);
+      fs.writeFileSync(path.join(slotLib, 'gearwheel.png'), Buffer.from(png, 'base64'));
+      stub.nextOpen = { canceled: false, filePaths: [slotLib] };
+      const added = await js(`window.konai.libraryAdd()`);
+      stub.nextOpen = null;
+      await paste(pngFile(60, 60, 'mark.png')); await sleep(500);
+      await apply([{ op: 'create', element: { type: 'rectangle', key: 'cap', x: 0, y: 200, width: 200, height: 70, labels: { center: '説明' } } }]);
+      const picWas = (await els()).find((e) => e.type === 'image');
+      await more('saveTemplate');
+      await setValue('#template-name', '絵つき');
+      await js(`(() => { const row = [...document.querySelectorAll('#template-slots .tpl-slot-row')].find((r) => r.textContent.includes('絵（')); row.querySelector('input[type=checkbox]').click(); })()`);
+      await click('#template-run'); await sleep(700);
+      const withPic = path.join(userTemplates, '絵つき.konai');
+      const kept = fs.existsSync(withPic) ? JSON.parse(fs.readFileSync(withPic, 'utf8')) : null;
+      const slotKey = kept?.template.slots.find((x) => x.what === 'icon')?.key;
+      wc.send('menu', 'new'); await sleep(500);
+      await more('templates');
+      await click('#template-list [data-template="絵つき"]'); await sleep(300);
+      const hasRow = await js(`!!document.querySelector('#template-detail input[data-icon-slot]')`);
+      await setValue('#template-detail input[data-icon-slot]', 'gearwheel'); await sleep(900);
+      const foundIcons = await js(`[...document.querySelectorAll('#template-detail .tpl-icon')].map((b) => b.dataset.icon).join()`);
+      await click('#template-detail .tpl-icon'); await sleep(150);
+      const pressed = await js(`document.querySelector('#template-detail .tpl-icon').getAttribute('aria-selected')`);
+      await shot('leftovers-picture-slot.png');
+      await click('#template-run'); await sleep(900);
+      const picNow = (await els()).find((e) => e.type === 'image');
+      check('leftovers: a picture slot in the pick window finds pictures in the asset libraries, and the one chosen stands where the template\'s picture stood',
+        !!added && !!slotKey && hasRow && foundIcons === 'gearwheel.png' && pressed === 'true' && !!picNow && !!picWas && picNow.fileId !== picWas.fileId && picNow.key === slotKey
+        && Math.abs(picNow.width / picNow.height - 2) < 0.01 && Math.abs(picNow.x + picNow.width / 2 - (picWas.x + picWas.width / 2)) < 1 && await js(`document.getElementById('template-window').hidden`),
+        JSON.stringify([!!added, slotKey, hasRow, foundIcons, pressed, picNow && [picNow.fileId === picWas?.fileId, picNow.key, picNow.width, picNow.height], await said()]));
+      fs.rmSync(withPic, { force: true });
+      if (added) await js(`window.konai.libraryRemove(${JSON.stringify(added.id)})`);
+      wc.send('menu', 'new'); await sleep(500);
+    }
+
     // Mermaid texts of the kinds, through the Mermaid を取り込む window: drawn by the kind, what is left out said.
     const paste = async (text) => { await more('mermaid'); await js(`(() => { const e = document.getElementById('mermaid-import-text'); e.value = ${JSON.stringify(text)}; e.dispatchEvent(new Event('input', { bubbles: true })); })()`); await click('#mermaid-import-run'); await sleep(700); };
     await paste('sequenceDiagram\n  actor U as 利用者\n  participant W as Web\n  U->>W: 開く\n  Note right of W: メモ\n  W-->>U: 画面');

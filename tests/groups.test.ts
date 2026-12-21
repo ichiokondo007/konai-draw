@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { quick } from './fixtures/cpu.ts';
 import { createElement } from '../src/core/elements.ts';
 import {
   readGroupIds, unitOf, unitMembers, expandToUnits, unitsFullyIn, selectedUnits, groupElements, ungroupElements,
@@ -82,10 +83,10 @@ test('group ids read from a file: strings only, no repeats, at most 20', () => {
 test('choosing in a big drawing stays quick, with or without groups', () => {
   const many = Array.from({ length: 10000 }, (_, i) => el(`e${i}`, i % 3 === 0 ? [`g${Math.floor(i / 30)}`] : undefined));
   const plain = Array.from({ length: 10000 }, (_, i) => el(`p${i}`));
-  const t0 = performance.now();
-  expandToUnits(many, many.map((e) => e.id), null);
-  unitsFullyIn(many, new Set(many.map((e) => e.id)), null);
-  expandToUnits(plain, plain.map((e) => e.id), null);
-  unitsFullyIn(plain, new Set(plain.map((e) => e.id)), null);
-  assert.ok(performance.now() - t0 < 2000, `${Math.round(performance.now() - t0)} ms`);
+  quick(() => {
+    expandToUnits(many, many.map((e) => e.id), null);
+    unitsFullyIn(many, new Set(many.map((e) => e.id)), null);
+    expandToUnits(plain, plain.map((e) => e.id), null);
+    unitsFullyIn(plain, new Set(plain.map((e) => e.id)), null);
+  }, 2000);
 });

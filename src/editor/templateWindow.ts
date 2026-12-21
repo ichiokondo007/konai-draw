@@ -3,6 +3,10 @@
 // template with its name, when to use it, tags, and which of its words are slots —; and the list of them in the
 // settings. Nothing about what a template is lives here: reading, finding and writing one is core/templates.ts,
 // and placing one is the template operation (core/ops.ts), as an agent places it.
+import { ALL_LIBRARIES } from '../core/library.ts';
+import type { LibraryImage } from '../core/library.ts';
+import { decodeImage } from '../importImage.ts';
+import type { DecodedImage } from '../importImage.ts';
 import { layeredTemplates, rankTemplates, readTemplate, templateIdFrom, templateText, slotWords, wordsOf } from '../core/templates.ts';
 import type { Template, TemplateSlot } from '../core/templates.ts';
 import { builtinTemplates } from '../core/builtinTemplates.ts';
@@ -43,6 +47,9 @@ export function installTemplateWindow(editor: Editor): void {
   let mode: 'pick' | 'save' = 'pick';
   let chosen: string | null = null;
   let query = '';
+  /** The pick window's picture slots: what was typed to look for a picture, and the picture chosen (by the slot's key). */
+  const iconQuery = new Map<string, string>(), iconPick = new Map<string, LibraryImage>();
+  let iconTimer: number | undefined;
   /** The pictures of templates, by id and the length of their file (made once; made again when the template changes). */
   const thumbnails = new Map<string, Promise<string | null>>();
 
@@ -103,8 +110,8 @@ export function installTemplateWindow(editor: Editor): void {
     });
     const list = h('div', { id: 'template-list' }, ...found.map((t) => {
       const c = card(t, t.id === chosen);
-      c.addEventListener('click', () => { chosen = t.id; say(''); showPick(); });
-      c.addEventListener('dblclick', () => { chosen = t.id; place(); });
+      c.addEventListener('click', () => { if (chosen !== t.id) { iconQuery.clear(); iconPick.clear(); } chosen = t.id; say(''); showPick(); });
+      c.addEventListener('dblclick', () => { chosen = t.id; void place(); });
       return c;
     }));
     const none = !state.templates.length ? 'テンプレートがまだありません。「…」→「この図をテンプレートに保存…」で作れます。'
@@ -115,8 +122,40 @@ export function installTemplateWindow(editor: Editor): void {
       ...picked.slots.filter((s) => s.what !== 'cells' && s.what !== 'icon').map((s) => {
         const now = slotWords(picked, s.key);
         return h('label', { class: 'tpl-slot' }, h('span', { text: s.hint || now || s.key }), h('input', { type: 'text', 'data-slot': s.key, placeholder: now }));
-      })) : null;
+      }),
+      // A picture's slot: another picture from the asset libraries, looked for by a word (empty: the template's own).
+      ...(api ? picked.slots.filter((s) => s.what === 'icon').map((s) => iconRow(s.key, s.hint)) : [])) : null;
     body.replaceChildren(search, list, ...(none ? [h('p', { class: 'tpl-none', text: none })] : []), ...(detail ? [detail] : []));
+  }
+
+  /** A picture slot's row: a box to look for a picture in the asset libraries, and what was found — one of them is chosen with a press. */
+  function iconRow(key: string, hint: string): HTMLElement {
+    const found = h('div', { class: 'tpl-icons', 'data-icons-of': key, role: 'listbox', 'aria-label': '見つかった絵' });
+    const input = h('input', { type: 'search', 'data-icon-slot': key, placeholder: '素材からさがす（空のままなら、テンプレートの絵のままです）', value: iconQuery.get(key) ?? '', 'aria-label': `絵（${key}）を素材からさがす` });
+    const look = async () => {
+      const words = input.value.trim();
+      iconQuery.set(key, input.value);
+      if (!api || !words) { iconPick.delete(key); found.replaceChildren(); return; }
+      const res = await api.librarySearch(words, null, ALL_LIBRARIES);
+      if (input.value.trim() !== words) return;
+      if (!res.ok) { found.replaceChildren(h('span', { class: 'tpl-none', text: res.error === 'no-root' ? '素材ライブラリがまだありません（素材 → フォルダを変更…）' : '素材を読めませんでした' })); return; }
+      const now = iconPick.get(key);
+      const cards = res.images.slice(0, 8).map((image) => {
+        const img = h('img', { alt: '' });
+        void api.libraryThumbnail(image.path, image.library).then((t) => { if (t.ok) img.src = t.dataUrl; }, () => undefined);
+        const chosenNow = !!now && now.path === image.path && now.library === image.library;
+        const b = h('button', { type: 'button', class: 'tpl-icon', role: 'option', 'aria-selected': String(chosenNow), 'data-icon': image.path, 'data-tip': image.description || image.name }, img, h('span', { text: image.name.replace(/\.[^.]+$/, '') }));
+        b.addEventListener('click', () => {
+          if (iconPick.get(key) === image) iconPick.delete(key); else iconPick.set(key, image);
+          for (const o of found.querySelectorAll('.tpl-icon')) o.setAttribute('aria-selected', String(o === b && iconPick.get(key) === image));
+        });
+        return b;
+      });
+      found.replaceChildren(...(cards.length ? cards : [h('span', { class: 'tpl-none', text: '合う絵がありません' })]));
+    };
+    input.addEventListener('input', () => { clearTimeout(iconTimer); iconTimer = window.setTimeout(() => void look(), 200); });
+    if (input.value.trim()) void look();
+    return h('div', { class: 'tpl-slot tpl-icon-slot' }, h('span', { text: hint || `絵（${key}）` }), h('div', { class: 'tpl-icon-pick' }, input, found));
   }
 
   /** A prefix no key of the drawing begins with: the template's keys then clash with nothing. */
@@ -126,18 +165,31 @@ export function installTemplateWindow(editor: Editor): void {
     for (let n = 2; ; n++) if (![...have].some((k) => k.startsWith(`t${n}.`))) return `t${n}`;
   }
 
-  function place() {
+  async function place() {
     const t = state.templates.find((x) => x.id === chosen);
     if (!t) return;
     const fill: Record<string, string> = {};
     for (const input of body.querySelectorAll<HTMLInputElement>('input[data-slot]')) if (input.value.trim() && input.dataset.slot) fill[input.dataset.slot] = input.value;
+    // The pictures chosen for picture slots: read first, then named in fill as the operation takes a picture.
+    const icons: Record<string, DecodedImage> = {};
+    for (const [key, image] of iconPick) {
+      if (!api || !t.slots.some((s) => s.key === key && s.what === 'icon')) continue;
+      const res = await api.libraryRead(image.path, image.library);
+      if (!res.ok) return say(`絵「${image.name}」を読めませんでした`);
+      try {
+        icons[`picked:${key}`] = await decodeImage(res.bytes, res.mimeType);
+      } catch (err) {
+        return say(err instanceof Error ? err.message : String(err));
+      }
+      fill[key] = `picked:${key}`;
+    }
     const empty = !state.elements.length;
     // In a drawing that holds things it goes where the person is looking: its middle on the middle of the view.
     const box = unionOuterBounds(t.elements);
     const [cx, cy] = toScene(state.view, canvas.clientWidth / 2, canvas.clientHeight / 2);
     const prefix = empty ? null : freePrefix(t);
     const at = empty || !box ? {} : { x: Math.round(cx - box.width / 2), y: Math.round(cy - box.height / 2) };
-    const r = editor.applyOps([{ op: 'template', id: t.id, ...at, ...(prefix ? { prefix } : {}), ...(Object.keys(fill).length ? { fill } : {}) }]);
+    const r = editor.applyOps([{ op: 'template', id: t.id, ...at, ...(prefix ? { prefix } : {}), ...(Object.keys(fill).length ? { fill } : {}) }], Object.keys(icons).length ? { icons } : {});
     if (!r.ok) return say(`置けませんでした: ${r.error}`);
     close();
     if (empty) editor.fitToScene(true);
@@ -256,7 +308,7 @@ export function installTemplateWindow(editor: Editor): void {
     editor.updateUi();
   }
 
-  const submit = () => (mode === 'pick' ? place() : void save());
+  const submit = () => void (mode === 'pick' ? place() : save());
   root.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
