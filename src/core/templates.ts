@@ -15,6 +15,7 @@ import { unionOuterBounds } from './rotate.ts';
 import { isKey, isRecord, parse, serialize, MAX_KEY } from './scene.ts';
 import type { AppState, Box, DrawElement, Files } from './types.ts';
 import type { KindName } from './kinds.ts';
+import { wordsIn } from './kindBase.ts';
 import { datedNow } from './wrap.ts';
 
 /** The folder of a working folder's templates, and of the user's (inside the app's data folder). */
@@ -44,6 +45,8 @@ export interface Template extends TemplateMeta {
   elements: DrawElement[];
   appState: AppState;
   files: Files;
+  /** The one operation that made it (JSON), for one of konai-draw's own made by a kind: an agent writes it over. */
+  how?: string;
 }
 
 const fold = (s: string): string => s.normalize('NFKC').toLowerCase();
@@ -169,15 +172,16 @@ export function templatesNear(templates: readonly Template[], name: string): Tem
 export function templateListing(t: Template): Record<string, unknown> {
   const box = unionOuterBounds(t.elements);
   const byKey = new Map(t.elements.filter((el) => el.key !== undefined).map((el) => [el.key, el]));
-  const kind = templateKind(t);
+  const kind = templateKind(t), kinds = t.appState.kinds ?? [];
   return {
     id: t.id, name: t.name, ...(t.description ? { description: t.description } : {}), ...(t.tags.length ? { tags: t.tags } : {}),
     ...(kind ? { kind } : {}), ...(t.appState.theme ? { theme: t.appState.theme } : {}),
     size: { width: Math.round(box?.width ?? 0), height: Math.round(box?.height ?? 0) }, elements: t.elements.length,
     slots: t.slots.map((s) => {
       const el = byKey.get(s.key);
-      return { key: s.key, ...(s.hint ? { hint: s.hint } : {}), ...(s.what === 'cells' ? { what: 'cells' } : {}), now: el ? wordsOf(el) : '' };
+      return { key: s.key, ...(s.hint ? { hint: s.hint } : {}), ...(s.what === 'cells' ? { what: 'cells' } : {}), now: kinds.map((k) => wordsIn(k.spec, s.key, k.key)).find((w) => w !== null) ?? (el ? wordsOf(el) : '') };
     }),
+    ...(t.how ? { how: t.how } : {}),
   };
 }
 

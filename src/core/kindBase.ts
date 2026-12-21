@@ -170,3 +170,58 @@ export const joinedKey = (...parts: string[]): string | null => {
   const k = parts.join('.');
   return isKey(k) && !k.includes('>') ? k : null;
 };
+
+
+// ---- the words of a thing in what a kind was told ----
+
+/**
+ * What a kind was told (its spec) with the words of the thing called `key` written anew — its label, or a table's
+ * name; null when the spec names no such thing.
+ */
+export function relabeled(spec: Readonly<Record<string, unknown>>, key: string, words: string, kindKey: string): Record<string, unknown> | null {
+  let found = false;
+  const walk = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(walk);
+    if (!v || typeof v !== 'object') return v;
+    const out: Record<string, unknown> = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
+    if (out.key === key && !found) {
+      found = true;
+      if ('label' in out) out.label = words;
+      else if ('name' in out) out.name = words;
+      else if ('title' in out) out.title = words;
+      else out.label = words;
+    }
+    return out;
+  };
+  // The things it names lie inside what it was told (its own key is the kind's, not a thing's).
+  const out: Record<string, unknown> = Object.fromEntries(Object.entries(spec).map(([k, v]) => [k, walk(v)]));
+  // A mind map's middle is called as the mind map is.
+  if (!found && key === kindKey && isFields(out.root)) {
+    found = true;
+    out.root = { ...out.root, label: words };
+  }
+  // A fishbone's effect and a manual's title are the kind's own words.
+  for (const own of ['effect', 'title']) {
+    if (!found && key === `${kindKey}.${own}` && typeof out[own] === 'string') {
+      found = true;
+      out[own] = words;
+    }
+  }
+  return found ? out : null;
+}
+
+/** The words `relabeled` would write over: what a kind was told of the thing called `key`; null when it names no such thing. */
+export function wordsIn(spec: Readonly<Record<string, unknown>>, key: string, kindKey: string): string | null {
+  const mark = '\u0000words\u0000';
+  const out = relabeled(spec, key, mark, kindKey);
+  if (!out) return null;
+  let was: string | null = null;
+  const walk = (now: unknown, then: unknown): void => {
+    if (was !== null) return;
+    if (now === mark) was = typeof then === 'string' ? then : '';
+    else if (Array.isArray(now) && Array.isArray(then)) now.forEach((v, i) => walk(v, then[i]));
+    else if (isFields(now)) for (const [k, v] of Object.entries(now)) walk(v, isFields(then) ? then[k] : undefined);
+  };
+  walk(out, spec);
+  return was;
+}

@@ -11,7 +11,7 @@ import { isKey } from './scene.ts';
 import { isShapeName } from './shapes.ts';
 import type { DrawElement } from './types.ts';
 
-import { KindError, aKey, dropStale, entries, freeOrigin, isFields, isKindName, number, placeAt, text } from './kindBase.ts';
+import { KindError, aKey, dropStale, entries, freeOrigin, isFields, isKindName, number, placeAt, text, widthOf } from './kindBase.ts';
 import type { Fields, KindHost, KindRecord } from './kindBase.ts';
 import { applyFishbone } from './kindFishbone.ts';
 import { applyJson } from './kindJson.ts';
@@ -342,6 +342,12 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
       }));
     }
     if (cells.length) host.run({ op: 'update', id: t.key, set: { cells } }, path);
+    // A table drawn by its name alone (an overview): a box wide enough for the name on one line, whatever the font.
+    const alone = host.keyed(t.key);
+    if (!t.columns.length && alone?.type === 'table') {
+      const wide = Math.max(150, Math.round(widthOf(host, t.name, alone.labelSize ?? 16) * 1.3 + 56));
+      if (alone.columnWidths[0] < wide) host.run({ op: 'update', id: t.key, set: { columnWidths: [wide], rowMinHeights: [Math.max(52, alone.rowMinHeights?.[0] ?? 0)] } }, path);
+    }
   }
   // Laid out by what refers to what (the tables as boxes); with keep, only the new ones are placed, beside the rest.
   const pairs = relations.filter((r) => r.from.table !== r.to.table).map((r) => [r.from.table, r.to.table]);

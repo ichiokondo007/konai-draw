@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { createTools } from '../src/mcp/tools.ts';
 import type { ToolResult } from '../src/mcp/tools.ts';
 import { templatesGuide } from '../src/mcp/guide.ts';
-import { parse } from '../src/core/scene.ts';
+import { isRecord, parse } from '../src/core/scene.ts';
 import { EVAL_TEMPLATES, evalTemplateText, writeEvalTemplates } from '../eval/lib/templates.ts';
 
 const data = (r: ToolResult): Record<string, unknown> => {
@@ -17,7 +17,7 @@ const data = (r: ToolResult): Record<string, unknown> => {
   assert.ok(d && typeof d === 'object');
   return { ...d };
 };
-interface Listed { id: string; name: string; kind?: string; slots: { key: string; hint?: string; now: string }[] }
+interface Listed { id: string; name: string; kind?: string; how?: string; elements: number; slots: { key: string; hint?: string; now: string }[] }
 const listed = (d: Record<string, unknown>): Listed[] => d.templates as Listed[];
 
 function sandbox(run: (dir: string, userData: string) => Promise<void>) {
@@ -33,8 +33,19 @@ test('list_templates: the working folder\'s templates, then the user\'s; found b
   const tools = createTools({ cwd: dir, userDataDir: userData });
   // Where people put none: the few that come with konai-draw.
   const own = listed(data(await tools.listTemplates('')));
-  assert.deepEqual(own.map((t) => t.id), ['three-tier', 'approval-flow', 'request-reply', 'before-after', 'idea-map']);
-  assert.deepEqual([own[1].kind, own[2].kind, own[4].kind], ['swimlane', 'sequence', 'mindmap']);
+  assert.deepEqual(own.map((t) => t.id), ['three-tier', 'approval-flow', 'request-reply', 'before-after', 'idea-map', 'fishbone', 'json-structure', 'er-overview', 'manual', 'wireframe']);
+  assert.deepEqual(own.map((t) => t.kind), [undefined, 'swimlane', 'sequence', undefined, 'mindmap', 'fishbone', 'json', 'er', 'manual', 'wireframe']);
+  // One made by a kind says how: the operation that made it, which makes the same drawing when given as it is.
+  for (const t of own) {
+    assert.equal(typeof t.how, t.kind ? 'string' : 'undefined', t.id);
+    if (!t.how) continue;
+    const op: unknown = JSON.parse(t.how);
+    assert.equal(isRecord(op) && op.op, t.kind, t.id);
+    const made = data(await tools.applyOps(`how-${t.id}.konai`, [op]));
+    const file = parse(readFileSync(join(dir, `how-${t.id}.konai`), 'utf8'));
+    assert.deepEqual([made.warnings, file.ok && file.elements.length], [[], t.elements], t.id);
+  }
+  assert.ok(JSON.stringify(own).length < 9500, `the list stays short: ${JSON.stringify(own).length}`);
   assert.match(String(data(await tools.listTemplates('zzz')).note), /nothing matches/);
   writeEvalTemplates(dir);
   // The user's own: one more, and one with an id the folder has too (the folder's stands).
@@ -43,7 +54,7 @@ test('list_templates: the working folder\'s templates, then the user\'s; found b
   writeFileSync(join(userData, 'templates', 'three-tier.konai'), evalTemplateText({ ...EVAL_TEMPLATES[0], meta: { ...EVAL_TEMPLATES[0].meta, name: 'user copy' } }));
   writeFileSync(join(dir, 'konai-draw.templates', 'broken.konai'), 'not a drawing');
   const all = data(await tools.listTemplates(''));
-  assert.deepEqual(listed(all).map((t) => t.id), ['approval-flow', 'before-after', 'three-tier', 'mine', 'request-reply', 'idea-map']);
+  assert.deepEqual(listed(all).map((t) => t.id), ['approval-flow', 'before-after', 'three-tier', 'mine', 'request-reply', 'idea-map', 'fishbone', 'json-structure', 'er-overview', 'manual', 'wireframe']);
   assert.equal(listed(all).find((t) => t.id === 'three-tier')?.name, '3 層の構成図');
   assert.ok(Array.isArray(all.tags) && all.tags.includes('構成図'));
   assert.deepEqual(listed(data(await tools.listTemplates('承認'))).map((t) => t.id), ['approval-flow']);

@@ -13,6 +13,7 @@ import { MAX_PORTS, MAX_PORT_NAME, PORT_DOT, PORT_NAME_GAP, PORT_NAME_SIZE, PORT
 import { withPortsSet } from './portEdits.ts';
 import { KindError, MAX_KINDS, applyKind, kindFor } from './kinds.ts';
 import type { KindRecord } from './kinds.ts';
+import { relabeled } from './kindBase.ts';
 import { MAX_CORNER_RADIUS, PAPER_COLORS, paperColor, cornerPatch, hasCorners, hasFill, readFillAngle, readFillDensity, withCorner } from './look.ts';
 import { THEME_ROLES, allThemes, lineLook, restyled, roleNamed, roleStyle, themeFont, themeNamed } from './theme.ts';
 import type { Theme, ThemeRole } from './theme.ts';
@@ -96,33 +97,6 @@ export type OpsResult =
       /** The diagram kinds the drawing holds after a kind operation (sequence, er…): the caller keeps them with the drawing. */
       kinds?: KindRecord[] }
   | { ok: false; error: string; index: number };
-
-/**
- * What a kind was told (its spec) with the words of the thing called `key` written anew — its label, or a table's
- * name; null when the spec names no such thing.
- */
-function relabeled(spec: Readonly<Record<string, unknown>>, key: string, words: string, kindKey: string): Record<string, unknown> | null {
-  let found = false;
-  const walk = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(walk);
-    if (!v || typeof v !== 'object') return v;
-    const out: Record<string, unknown> = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x)]));
-    if (out.key === key && !found) {
-      found = true;
-      if ('name' in out && !('label' in out)) out.name = words;
-      else out.label = words;
-    }
-    return out;
-  };
-  // The things it names lie inside what it was told (its own key is the kind's, not a thing's).
-  const out: Record<string, unknown> = Object.fromEntries(Object.entries(spec).map(([k, v]) => [k, walk(v)]));
-  // A mind map's middle is called as the mind map is.
-  if (!found && key === kindKey && isFields(out.root)) {
-    found = true;
-    out.root = { ...out.root, label: words };
-  }
-  return found ? out : null;
-}
 
 /** A refusal of one operation, with why. */
 class OpError extends Error {}
