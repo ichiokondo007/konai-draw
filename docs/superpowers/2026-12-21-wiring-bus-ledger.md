@@ -20,6 +20,7 @@ Branch `fix/wiring-bus`, from main 724ae9f. Not pushed, not merged.
 - The other cases on the branch (`fix-others`, 0.47 USD): wiring 3/3; sequence, sequence-edit, er, swimlane, mindmap, from-template, template-pick 1/1 each.
 - Found while reading the failures: the evaluation's counting did not follow a wire over a joint (pins 3/9 for a drawing with no warning). Mended with a test first (`jointsOf` shared by the warnings and `eval/lib/metrics.ts`). After it the server says the same of all 590 stored drawings as the server that was evaluated (so the 24 runs stand); npm test 980/980, mcp-check 66/66.
 - Stored drawings counted as the evaluation counts (`passAll.ts`; the 543 there before this evaluation, every case): 465 pass by main's counting, 473 by the branch's; none that passed fails. wiring-bus 76 → 84 of 99.
+- At the end, on the last code (06d3d86): npm test 980/980, build, mcp-check 66/66, smoke 1086 ok / 0 FAIL.
 - Evaluation in all: 5.61 USD of 7.
 - Docs: the rule in two steps and 0.6 USD a run (architecture 7.1); joints, wires onto bars, warnings that say how (architecture 5.24.1, README); one paragraph in the Windows spec §8.6; the spec's §8 and §9.
 
