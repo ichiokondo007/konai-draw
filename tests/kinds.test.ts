@@ -141,7 +141,8 @@ test('er overview: tables with no columns are their names alone, the relations f
   const order = table(r.elements, 'order');
   assert.deepEqual(order.cells.map((row) => row.map((c) => c.text)), [['注文']]);
   const rel = line(r.elements, 'customer>order');
-  assert.deepEqual([rel.label, rel.startBinding?.row, rel.endBinding?.row], ['注文する（1 : 多）', 0, 0]);
+  // A table of its name alone has no rows to tell apart: the line is on its side (several there are spread along it).
+  assert.deepEqual([rel.label, rel.startBinding, rel.endBinding], ['注文する（1 : 多）', { elementId: table(r.elements, 'customer').id, side: 'right' }, { elementId: order.id, side: 'left' }]);
   // The same tables with their columns: the same elements, now with rows, the relation on its column's row.
   const detailed = { op: 'er', tables: [{ key: 'customer', name: '顧客', columns: [{ name: '顧客ID', pk: true }, { name: '名前' }] }, { key: 'order', name: '注文', columns: [{ name: '注文ID', pk: true }, { name: '顧客ID', fk: 'customer.顧客ID' }] }, { key: 'item', name: '注文明細' }],
     relations: [{ from: 'order', to: 'item', kind: '1-n' }] };
@@ -151,6 +152,9 @@ test('er overview: tables with no columns are their names alone, the relations f
   assert.deepEqual(table(second.elements, 'order').cells.map((row) => row[0].text), ['注文', '注文ID', '顧客ID']);
   const fk = line(second.elements, 'order>customer');
   assert.deepEqual([fk.startBinding?.row, fk.endBinding?.row], [2, 1]);
+  // A relation of a table that got its columns to one that has none: on the row at the one end, on the side at the other.
+  const mixed = line(second.elements, 'order>item');
+  assert.deepEqual([mixed.startBinding?.row, mixed.endBinding?.row], [1, undefined]);
 });
 
 test('er given again: a column added is a row more in the same table, and the relations are at their rows again; types make a second column', () => {

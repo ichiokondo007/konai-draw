@@ -372,10 +372,17 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
     // Side by side: the sides that face each other; one over the other: both on the right, round the outside.
     const apart = from.x + from.width <= to.x || to.x + to.width <= from.x;
     const fromRight = !apart || from.x < to.x;
-    // Each end on its column's row (it follows the row when rows come and go).
-    const ends = { from: r.from.table, to: r.to.table, fromRow: Math.min(r.from.row, from.cells.length - 1), toRow: Math.min(r.to.row, to.cells.length - 1), fromSide: fromRight ? 'right' : 'left', toSide: apart && fromRight ? 'left' : 'right' };
-    const was = host.keyed(key);
+    // Each end on its column's row (it follows the row when rows come and go). A table drawn by its name alone has
+    // no rows to tell apart: an end is on its side, and several there are spread along it.
+    const fromRowed = from.cells.length > 1, toRowed = to.cells.length > 1;
+    const ends = { from: r.from.table, to: r.to.table, ...(fromRowed ? { fromRow: Math.min(r.from.row, from.cells.length - 1) } : {}), ...(toRowed ? { toRow: Math.min(r.to.row, to.cells.length - 1) } : {}), fromSide: fromRight ? 'right' : 'left', toSide: apart && fromRight ? 'left' : 'right' };
+    let was = host.keyed(key);
     if (was && !isLinear(was)) throw new KindError(`${path}: ${key} is a ${was.type}, not a line`);
+    // (A line whose table got its first column, or lost its last, is drawn anew.)
+    if (was && isLinear(was) && ((was.startBinding?.row !== undefined) !== fromRowed || (was.endBinding?.row !== undefined) !== toRowed)) {
+      host.run({ op: 'delete', ids: [key] }, path);
+      was = undefined;
+    }
     if (was) host.run({ op: 'reconnect', id: key, ...ends }, path);
     else host.run({ op: 'connect', key, ...ends, kind: 'line', route: 'elbow' }, path);
     const count = r.kind === undefined ? '' : CARDINALITY[r.kind];

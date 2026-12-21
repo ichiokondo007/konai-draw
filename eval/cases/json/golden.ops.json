@@ -1,0 +1,29 @@
+[
+ {
+  "op": "json",
+  "title": "注文",
+  "value": {
+   "orderId": 1024,
+   "status": "shipped",
+   "customer": {
+    "name": "佐藤",
+    "email": "sato@example.com",
+    "address": {
+     "zip": "100-0001",
+     "city": "東京"
+    }
+   },
+   "items": [
+    {
+     "sku": "A-1",
+     "qty": 2
+    },
+    {
+     "sku": "B-7",
+     "qty": 1
+    }
+   ],
+   "total": 3380
+  }
+ }
+]

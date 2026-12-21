@@ -361,8 +361,8 @@ test('an example placed, shown as its text and given back as it is: nothing chan
 });
 
 test('the writing line by line keeps what a kind was told: an er of names alone and the kind of a relation, a menu\'s name, a table\'s rows, an arrow\'s words, what a line does not say', () => {
-  const er = parseKindText('er', '顧客\n注文: id*, 顧客ID\n顧客 >[1-n] 注文\n注文.顧客ID > 顧客');
-  assert.deepEqual(er.ok && er.op, { op: 'er', tables: [{ key: '顧客', name: '顧客' }, { key: '注文', name: '注文', columns: [{ name: 'id', pk: true }, { name: '顧客ID' }] }], relations: [{ from: '顧客', to: '注文', kind: '1-n' }, { from: '注文.顧客ID', to: '顧客', kind: 'n-1' }] });
+  const er = parseKindText('er', '顧客\n店\n注文: id*, 顧客ID\n店 >[1-n] 注文\n注文.顧客ID > 顧客');
+  assert.deepEqual(er.ok && er.op, { op: 'er', tables: [{ key: '顧客', name: '顧客' }, { key: '店', name: '店' }, { key: '注文', name: '注文', columns: [{ name: 'id', pk: true }, { name: '顧客ID' }] }], relations: [{ from: '店', to: '注文', kind: '1-n' }, { from: '注文.顧客ID', to: '顧客', kind: 'n-1' }] });
   assert.deepEqual(run([], [er.ok ? er.op : {}]).warnings, []);
   const before = { screens: [{ key: 'a', title: 'A', parts: [{ type: 'input', label: '名前', placeholder: '山田' }, { type: 'checkbox', label: '同意する', checked: true, key: 'agree' }, { type: 'button', label: '次へ', key: 'next' }] }, { key: 'b', title: 'B', parts: ['x'] }], links: [{ from: 'a.next', to: 'b', label: '進む' }] };
   const shown = kindText('wireframe', before);
