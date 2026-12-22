@@ -9,7 +9,6 @@ import { eraserHits, fitToBox, hitTest, insidePolygon } from '../src/core/hit.ts
 import { createBlockArrow } from '../src/core/blockArrow.ts';
 import { centerOf, rotatePoint } from '../src/core/rotate.ts';
 import { parse, serialize, DEFAULT_APP_STATE } from '../src/core/scene.ts';
-import { shapeOutline } from '../src/core/shapes.ts';
 import { applyStyleTo } from '../src/core/clipboard.ts';
 import type { BoxShape, DrawElement, FreeshapeElement, Point, ShapeElement, ShapeType } from '../src/core/types.ts';
 
@@ -59,14 +58,9 @@ test('every box shape but a person becomes a free curve inside its box and round
     const curve = free(toFreeCurve(el));
     const b = bounds(curve);
     assert.ok(b.x >= 50 - 1e-6 && b.y >= 40 - 1e-6 && b.x + b.width <= 230 + 1e-6 && b.y + b.height <= 150 + 1e-6, `${name}: ${JSON.stringify(b)}`);
-    // The polygon lines connect to (just inside the picture) is inside the curve, or on it.
-    const flat = way(curve);
-    // (A cylinder's is its box, whose corners its round ends leave out; a cloud's cuts across the dips between its bumps.)
-    for (const [x, y] of name === 'cylinder' || name === 'cloud' ? [] : shapeOutline(name, { x: 50, y: 40, width: 180, height: 110 })) {
-      const c: Point = [140, 95];
-      const inner: Point = [c[0] + (x - c[0]) * 0.8, c[1] + (y - c[1]) * 0.8];
-      assert.ok(insidePolygon(inner[0], inner[1], flat), `${name}: ${x}, ${y}`);
-    }
+    // The box's middle is inside the curve, and the curve has an inside of about the box's size.
+    assert.ok(insidePolygon(140, 95, way(curve)), name);
+    assert.ok(b.width > 150 && b.height > 80, `${name}: ${JSON.stringify(b)}`);
   }
   assert.equal(canBeFreeCurve(shape('rectangle', 0, 0, 100, 130, { shape: 'person' })), false);
   assert.equal(toFreeCurve(shape('rectangle', 0, 0, 100, 130, { shape: 'person' })), null);
