@@ -1,7 +1,7 @@
 // Text inside a shape (at nine positions: the middle, the sides, the corners) and a line's label: where it goes
 // and how it is laid out. Pure, no DOM: measuring is passed in. Drawing is in render.ts, editing in text.ts.
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
-import { LINE_HEIGHT, bounds } from './elements.ts';
+import { LINE_HEIGHT, bounds, drawnPoints as wayOf } from './elements.ts';
 import type { MeasureFn } from './elements.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { boxShapeOf, shapeTextBox } from './shapes.ts';
@@ -85,7 +85,7 @@ export function shapeLabelLayout(box: Box, pos: LabelPos, text: string, size: nu
 function drawnPoints(el: LinearElement): Point[] {
   const angle = normalizeAngle(el.angle);
   const c = centerOf(el);
-  return el.points.map(([px, py]): Point => (angle ? rotatePoint([el.x + px, el.y + py], c, angle) : [el.x + px, el.y + py]));
+  return wayOf(el).map(([px, py]): Point => (angle ? rotatePoint([el.x + px, el.y + py], c, angle) : [el.x + px, el.y + py]));
 }
 
 /** The middle of a line and the way its stretch there runs: an elbow's middle section, else half its length. */
@@ -215,7 +215,7 @@ export function labelBoxes(el: DrawElement, measure: MeasureFn): Box[] {
     const text = el.labels[pos];
     if (!text) continue;
     // The middle text goes where the shape has room for it (its own form, its ports' names).
-    const b = layoutBox(shapeLabelLayout(pos === 'center' && el.type !== 'freeshape' ? labelArea(el, pos, measure) : box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure));
+    const b = layoutBox(shapeLabelLayout(pos === 'center' ? labelArea(el, pos, measure) : box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure));
     if (!angle) { out.push(b); continue; }
     const corners: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]].map((p): Point => rotatePoint([p[0], p[1]], c, angle));
     const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
@@ -231,7 +231,7 @@ export function labelBoxes(el: DrawElement, measure: MeasureFn): Box[] {
  */
 export function labelArea(el: DrawElement, pos: LabelPos, measure?: MeasureFn): Box {
   const shape = boxShapeOf(el);
-  const box = shape && pos === 'center' ? shapeTextBox(shape, bounds(el)) : bounds(el);
+  const box = shape && pos === 'center' ? shapeTextBox(shape, bounds(el)) : el.type === 'freeshape' ? freeshapeBox(el) : bounds(el);
   if (pos !== 'center' || !measure || !canHoldPorts(el) || !el.ports?.length) return box;
   const font = el.labelFont ?? DEFAULT_FONT;
   const room = (side: 'left' | 'right'): number => {
@@ -261,8 +261,13 @@ export function labelsFit(el: DrawElement, measure: MeasureFn): boolean {
   return holds(grown(area), layoutBox(shapeLabelLayout(area, 'center', text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure)));
 }
 
-/** A freeshape's unturned box (its points' extent). */
+/**
+ * The box a freeshape's texts are laid out in, unturned: its extent — a curve's: the extent of its points, which
+ * the outline runs through (a cloud's bumps bulge out past them, so a text at the top stays inside the cloud).
+ */
 function freeshapeBox(el: FreeshapeElement): Box {
-  const xs = el.points.map((p) => el.x + p[0]), ys = el.points.map((p) => el.y + p[1]);
-  return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  if (el.form !== 'curve' || !el.handles) return bounds(el);
+  const xs = el.points.map((p) => p[0]), ys = el.points.map((p) => p[1]);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { x: el.x + x, y: el.y + y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }

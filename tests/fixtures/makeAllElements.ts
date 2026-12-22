@@ -15,7 +15,7 @@ import { createBrace } from '../../src/core/brace.ts';
 import { createEffect } from '../../src/core/effects.ts';
 import { createTable, updateCells } from '../../src/core/table.ts';
 import { createHighlight } from '../../src/core/highlight.ts';
-import type { AppState, BoxShape, FillDensity, Port, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import type { AppState, BoxShape, CurveHandle, FillDensity, Port, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -30,7 +30,7 @@ export const SAMPLE_FILES: Files = { [FILE_ID]: { mimeType: 'image/png', dataURL
  * Every field of an element type, optional ones included, except `groupIds` and `key`: most elements are in no
  * group, have no key and are no special shape, and a file leaves the fields out then. They are filled on some elements (see the entries).
  */
-type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape' | 'ports' | 'cornerRadius' | 'fillDensity' | 'fillAngle'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape; ports?: Port[]; cornerRadius?: number; fillDensity?: FillDensity; fillAngle?: number }, 'groupIds' | 'key' | 'shape' | 'ports' | 'cornerRadius' | 'fillDensity' | 'fillAngle'>;
+type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape' | 'ports' | 'cornerRadius' | 'fillDensity' | 'fillAngle' | 'handles'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape; ports?: Port[]; cornerRadius?: number; fillDensity?: FillDensity; fillAngle?: number; handles?: (CurveHandle | null)[] }, 'groupIds' | 'key' | 'shape' | 'ports' | 'cornerRadius' | 'fillDensity' | 'fillAngle' | 'handles'>;
 
 /**
  * One element of each kind with every field filled, optional ones included. Each entry is typed as
@@ -79,6 +79,10 @@ export interface FullElements {
   effect: Full<EffectElement>;
   /** A header row in colour, a cell on two lines, round corners, another font. */
   table: Full<TableElement>;
+  /** A curve shaped by its points and handles: a smooth point between a corner end and an end with one handle. */
+  curve: Full<LinearElement>;
+  /** An outline that is a curve: smooth points and one corner, filled, with texts (it keeps no hand points: its points are its own). */
+  freeshapeCurve: Omit<Full<FreeshapeElement>, 'handPoints'>;
 }
 
 /** createElement draws ids and seeds from this; every element then gets a fixed id and seed anyway. */
@@ -236,6 +240,19 @@ export function fullElements(): FullElements {
           (t, size) => t.length * size * 0.55, 'klee-one', noRandom),
         { r0: 0, c0: 0, r1: 0, c1: 2 }, { fill: '#a5d8ff' }, (t, size) => t.length * size * 0.55),
       id: 'table-1', seed: 124, labelSize: 16, labelFont: 'klee-one', headerColumn: true, headerTextColor: '#1864ab', rowMinHeights: [0, 0, 70],
+    },
+    curve: {
+      ...createElement('arrow', 40, 700, { strokeColor: '#e8590c', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),
+      id: 'curve-1', seed: 125, width: 200, height: 60, points: [[0, 0], [90, -60], [200, 0]], endArrowhead: 'arrow',
+      startArrowhead: null, arrowheadSize: 'medium', route: 'curve', corners: 'sharp', bend: 0.5, startBinding: null, endBinding: null,
+      handles: [null, [-40, 0, 40, 0], [-30, -40, 0, 0]],
+      ...LINE_LABEL,
+    },
+    freeshapeCurve: {
+      ...createElement('freeshape', 320, 680, { strokeColor: '#1971c2', backgroundColor: '#d0ebff', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: false, opacity: 100 }, noRandom),
+      id: 'freeshape-3', seed: 126, width: 200, height: 120, points: [[0, 0], [100, -20], [200, 0], [180, 90], [20, 90]], form: 'curve', roundCorners: false,
+      handles: [[-10, 30, 20, -30], [-30, 0, 30, 0], [-20, -30, 10, 30], null, [30, 10, -20, -30]], fills: [],
+      ...SHAPE_LABELS,
     },
   };
 }

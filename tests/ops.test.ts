@@ -816,9 +816,12 @@ test('shapes: a line ends on a shape’s outline; a label too big for its shape 
   assert.deepEqual(end.map(Math.round), [-4, 50], 'on the hexagon’s left point, 4 px out');
   const tight = ok(applyOps([], [{ op: 'create', element: { type: 'cloud', x: 0, y: 0, width: 120, height: 70, labels: { center: 'far too many words for a small cloud to hold' } } }], ctx()));
   assert.ok(tight.ok && tight.warnings.some((w) => w.startsWith('label too big for its shape')));
-  // Only a rectangle or an ellipse is put round others; a layout reading frames from places does not take a cloud for one.
-  const frame = applyOps(r.elements, [{ op: 'create', element: { type: 'cloud', contains: [r.refs.hex] } }], ctx());
+  // Only a rectangle or an ellipse is put round others (a cloud with contains is the cloud drawn round them: see curveOps.test.ts);
+  // a layout reading frames from places does not take a cloud shape for one.
+  const frame = applyOps(r.elements, [{ op: 'create', element: { type: 'hexagon', contains: [r.refs.hex] } }], ctx());
   assert.ok(!frame.ok && /only a rectangle or an ellipse can be a frame/.test(frame.error));
+  const round = ok(applyOps(r.elements, [{ op: 'create', element: { type: 'cloud', key: 'round', contains: [r.refs.hex] } }], ctx()));
+  assert.ok(round.ok && round.elements.find((el) => el.key === 'round')?.type === 'freeshape');
   const big = ok(applyOps([], [
     { op: 'create', ref: 'c', element: { type: 'cloud', x: 0, y: 0, width: 600, height: 400 } }, { op: 'create', ref: 'in1', element: { type: 'rectangle', x: 150, y: 150, width: 100, height: 60 } },
     { op: 'create', ref: 'in2', element: { type: 'rectangle', x: 300, y: 150, width: 100, height: 60 } },

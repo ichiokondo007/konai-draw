@@ -4,7 +4,7 @@
 // function here takes one and gives one back. Nothing is drawn and no element is changed.
 import { arrowheadCorners } from './arrowheads.ts';
 import { isLinear } from './bindings.ts';
-import { hasPoints } from './elements.ts';
+import { drawnPoints, hasPoints } from './elements.ts';
 import type { MeasureFn } from './elements.ts';
 import { unionDrawnBounds } from './fill.ts';
 import { labelBoxes } from './labels.ts';
@@ -140,12 +140,14 @@ export function mapShapes(elements: readonly DrawElement[]): MapShape[] {
     const angle = normalizeAngle(el.angle);
     if (hasPoints(el) && el.points?.length) {
       const b = outerBounds(el);
-      const step = Math.max(1, Math.ceil(el.points.length / MAP_STROKE_POINTS));
-      const kept = el.points.filter((_, i) => i % step === 0 || i === el.points.length - 1);
+      // (A shaped curve as it is drawn.)
+      const way = drawnPoints(el);
+      const step = Math.max(1, Math.ceil(way.length / MAP_STROKE_POINTS));
+      const kept = way.filter((_, i) => i % step === 0 || i === way.length - 1);
       let points = kept.map(([px, py]): Point => [el.x + px, el.y + py]);
       if (angle !== 0) {
         // Round the middle of its unturned box, as it is drawn.
-        const xs = el.points.map((p) => p[0]), ys = el.points.map((p) => p[1]);
+        const xs = way.map((p) => p[0]), ys = way.map((p) => p[1]);
         const c: Point = [el.x + (Math.min(...xs) + Math.max(...xs)) / 2, el.y + (Math.min(...ys) + Math.max(...ys)) / 2];
         points = points.map((p) => rotatePoint(p, c, angle));
       }

@@ -135,6 +135,8 @@ export function drawSelection(
   ctx: CanvasRenderingContext2D, view: View, selected: readonly DrawElement[], frame: SelectionFrame | null | undefined,
   endHandles: readonly EndHandle[] | null | undefined, shapeHandles: readonly Point[] | null | undefined, dpr: number,
   waypoints: readonly { point: Point; virtual: boolean }[] | null | undefined = null,
+  curveHandles: readonly { tip: Point; from: Point }[] | null | undefined = null,
+  activePoint: Point | null | undefined = null,
 ) {
   const scale = view.zoom * dpr;
   const toPx = (x: number, y: number): Point => [(x + view.scrollX) * scale, (y + view.scrollY) * scale];
@@ -193,6 +195,26 @@ export function drawSelection(
     ctx.fill();
     if (!virtual) ctx.stroke();
     ctx.restore();
+  }
+  // The chosen point of a curve: lit, and its handles — a thin arm from the point to a small square at its tip.
+  if (activePoint) {
+    const [px, py] = toPx(...activePoint);
+    ctx.fillStyle = ACCENT;
+    ctx.beginPath();
+    ctx.arc(px, py, 4 * dpr, 0, 2 * Math.PI);
+    ctx.fill();
+    ctx.stroke();
+  }
+  for (const { tip, from } of curveHandles ?? []) {
+    const [fx, fy] = toPx(...from), [tx, ty] = toPx(...tip);
+    ctx.beginPath();
+    ctx.moveTo(fx, fy);
+    ctx.lineTo(tx, ty);
+    ctx.stroke();
+    const half = 3.5 * dpr;
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(tx - half, ty - half, half * 2, half * 2);
+    ctx.strokeRect(tx - half, ty - half, half * 2, half * 2);
   }
   // A lone line or arrow: a dot on each end, filled when that end is connected.
   for (const { point, bound } of endHandles ?? []) {

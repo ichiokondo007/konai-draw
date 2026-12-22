@@ -154,6 +154,12 @@ export interface BlockArrowElement extends ElementBase, FillHolder, LabelHolder 
   double: boolean;
 }
 
+/**
+ * A point's two handles on a curve shaped by its points (see bezier.ts): where the curve comes in from and where
+ * it goes out to, as offsets from the point — [in dx, in dy, out dx, out dy].
+ */
+export type CurveHandle = [number, number, number, number];
+
 /** A line's route: straight through its points, an elbow (level and upright sections) or a curve. */
 export type LineRoute = 'straight' | 'elbow' | 'curve';
 /** A line's turns: sharp, rounded, or smooth (a curve pulled toward each turn). */
@@ -203,6 +209,11 @@ export interface LinearElement extends ElementBase {
   corners: LineCorners;
   /** Where an elbow turns: a share of the way from start to end (0..1). */
   bend: number;
+  /**
+   * A curve only, once it is shaped by hand: its points are then the points it runs through, and these their
+   * handles (as many as the points; null: a corner). Left out, a curve is worked out from its ends.
+   */
+  handles?: (CurveHandle | null)[];
   /** The shape the first point is connected to, or null. */
   startBinding?: Binding | null;
   /** The shape the last point is connected to, or null (never the start's shape). */
@@ -237,6 +248,8 @@ export interface FreeshapeElement extends ElementBase, FillHolder, LabelHolder {
   roundCorners: boolean;
   /** The points as drawn by hand, relative to x, y; kept while the form is not 'hand', to go back to. */
   handPoints?: Point[];
+  /** The form 'curve' only: its points' handles (as many as the points; null: a corner). Left out: all corners. */
+  handles?: (CurveHandle | null)[];
 }
 
 /** Where a brace's point faces: ｛ left, ｝ right, ︷ up, ︸ down. */
@@ -251,7 +264,8 @@ export interface BraceElement extends ElementBase {
   direction: BraceDirection;
 }
 
-export type FreeshapeForm = 'hand' | 'straight' | 'orthogonal' | 'ellipse';
+/** 'curve': an outline shaped by its points and their handles (see bezier.ts). */
+export type FreeshapeForm = 'hand' | 'straight' | 'orthogonal' | 'ellipse' | 'curve';
 
 /**
  * A highlighter stroke: a smooth band drawn once with multiply, so what is under it shows through

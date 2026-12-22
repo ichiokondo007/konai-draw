@@ -1,0 +1,46 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "accept",
+    "label": "受付"
+   },
+   {
+    "key": "review",
+    "label": "審査"
+   },
+   {
+    "key": "approve",
+    "label": "承認"
+   }
+  ],
+  "edges": [
+   {
+    "from": "accept",
+    "to": "review"
+   },
+   {
+    "from": "review",
+    "to": "approve"
+   }
+  ]
+ },
+ {
+  "op": "connect",
+  "key": "back",
+  "from": "approve",
+  "to": "accept",
+  "fromSide": "top",
+  "toSide": "top",
+  "route": "curve",
+  "via": [
+   [
+    300,
+    -90
+   ]
+  ],
+  "label": "差し戻し"
+ }
+]

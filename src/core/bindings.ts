@@ -1,15 +1,16 @@
 // Connectors: line and arrow ends bound to shapes — or to another line (a wire on a shared rail). Pure, no DOM.
 // Only the line or arrow knows what it is bound to (`startBinding` / `endBinding`); what it is bound to carries
 // nothing (but a shape's connection points, see ports.ts).
+import { hasTip, smoothHandle, splitStretch, stretch, cubicAt, stretchCount, turnedHandles, withHandleMoved, withoutPoint } from './bezier.ts';
 import { bounds } from './elements.ts';
 import { cornerRadiusOf } from './look.ts';
 import { distToPolyline } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { canHoldPorts, portPlace, portPlaces } from './ports.ts';
-import { SIDES, STUB, facingSides, lineOutline, outward, routePoints, wayOf } from './route.ts';
+import { SIDES, STUB, facingSides, isLaidOut, isShaped, lineOutline, outward, routePoints, shaped, wayOf } from './route.ts';
 import { boxShapeOf, shapeOutline } from './shapes.ts';
 import type { RouteEnd } from './route.ts';
-import type { BlockArrowElement, Binding, Box, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, Port, TableElement, ShapeElement, Side } from './types.ts';
+import type { BlockArrowElement, Binding, Box, CurveHandle, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, Port, TableElement, ShapeElement, Side } from './types.ts';
 
 /** Scene units between a bound end and its shape's outline. */
 export const BIND_GAP = 4;
@@ -594,7 +595,7 @@ function sharedPlaces(elements: readonly DrawElement[], targets: ReadonlyMap<str
   // How many elbows and curves join each two shapes with no side named: two or more share the sides they take.
   const bent = new Map<string, number>();
   for (const el of elements) {
-    const bare = isLinear(el) && el.route !== 'straight' ? bareEnds(el) : null;
+    const bare = isLinear(el) && isLaidOut(el) ? bareEnds(el) : null;
     if (bare) bent.set(bare.pair, (bent.get(bare.pair) ?? 0) + 1);
   }
   for (const el of elements) {
@@ -603,7 +604,7 @@ function sharedPlaces(elements: readonly DrawElement[], targets: ReadonlyMap<str
     const from = el.startBinding ? targets.get(el.startBinding.elementId) : undefined, to = el.endBinding ? targets.get(el.endBinding.elementId) : undefined;
     const bare = bareEnds(el);
     // The sides such a route leaves and enters by (unturned shapes only: a turned one's sides are its own).
-    const auto = bare && el.route !== 'straight' && (bent.get(bare.pair) ?? 0) >= 2 && !normalizeAngle(bare.from.angle) && !normalizeAngle(bare.to.angle) ? facingSides(outerBounds(bare.from), outerBounds(bare.to)) : null;
+    const auto = bare && isLaidOut(el) && (bent.get(bare.pair) ?? 0) >= 2 && !normalizeAngle(bare.from.angle) && !normalizeAngle(bare.to.angle) ? facingSides(outerBounds(bare.from), outerBounds(bare.to)) : null;
     if (bare && el.route === 'straight' && el.points.length === 2) pairs.set(bare.pair, [...(pairs.get(bare.pair) ?? []), el]);
     for (const end of ENDS) {
       const b = end === 'start' ? el.startBinding : el.endBinding;
@@ -663,7 +664,12 @@ function screenPoints(el: LinearElement): Point[] {
 /** The line drawn through these points (where they are drawn), unturned. */
 export function throughPoints(el: LinearElement, pts: readonly Point[]): LinearElement {
   const [ox, oy] = pts[0];
-  const next: LinearElement = { ...el, x: ox, y: oy, angle: 0, points: pts.map(([x, y]): Point => [x - ox, y - oy]) };
+  const { handles, ...bare } = el;
+  // A shaped curve's handles turn with its points when its angle is folded in; with other points than it had
+  // (its ends alone, say) it is a curve worked out from its ends again.
+  const angle = normalizeAngle(el.angle);
+  const kept = handles && handles.length === pts.length ? { handles: angle ? turnedHandles(handles, angle) : handles } : {};
+  const next: LinearElement = { ...bare, ...kept, x: ox, y: oy, angle: 0, points: pts.map(([x, y]): Point => [x - ox, y - oy]) };
   const b = bounds(next);
   return { ...next, width: b.width, height: b.height };
 }
@@ -706,15 +712,51 @@ function relayout(el: LinearElement, route: 'elbow' | 'curve', start: BindableEl
   return same ? el : throughPoints(el, pts);
 }
 
+/**
+ * Where a shaped curve's ends head for (where they are drawn): the tip of the end's own handle, else of the next
+ * point's handle towards it; null when the stretch is straight (the end then heads for the next point).
+ */
+function curveAims(el: LinearElement): [Point | null, Point | null] {
+  const hs = el.handles;
+  if (!hs) return [null, null];
+  const n = el.points.length;
+  const at = (i: number, dx: number, dy: number): Point => [el.x + el.points[i][0] + dx, el.y + el.points[i][1] + dy];
+  const h0 = hs[0], h1 = hs[1], hn = hs[n - 1], hm = hs[n - 2];
+  const start = h0 && hasTip(h0, 'out') ? at(0, h0[2], h0[3]) : h1 && hasTip(h1, 'in') ? at(1, h1[0], h1[1]) : null;
+  const end = hn && hasTip(hn, 'in') ? at(n - 1, hn[0], hn[1]) : hm && hasTip(hm, 'out') ? at(n - 2, hm[2], hm[3]) : null;
+  return [start, end];
+}
+
+/**
+ * A shaped curve drawn through `pts` (its ends moved onto their shapes): the tips of its ends' handles stay
+ * where they were, so the curve keeps heading the way it did and its ends are found at the same place again.
+ */
+function throughCurve(el: LinearElement, pts: readonly Point[]): LinearElement {
+  const hs = el.handles;
+  const n = pts.length;
+  if (!hs || hs.length !== n) return throughPoints(el, pts);
+  const next = [...hs];
+  const moved = (i: number): Point => [pts[i][0] - (el.x + el.points[i][0]), pts[i][1] - (el.y + el.points[i][1])];
+  const h0 = hs[0], hn = hs[n - 1];
+  if (h0 && hasTip(h0, 'out')) { const [dx, dy] = moved(0); next[0] = [h0[0], h0[1], h0[2] - dx, h0[3] - dy]; }
+  if (hn && hasTip(hn, 'in')) { const [dx, dy] = moved(n - 1); next[n - 1] = [hn[0] - dx, hn[1] - dy, hn[2], hn[3]]; }
+  return throughPoints({ ...el, handles: next }, pts);
+}
+
 /** One line or arrow with its bound ends put back on their shapes' outlines; an elbow or curve laid out again. */
-function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>, gap: number, place: Shared = {}, lineOf: (id: string) => LinearElement | undefined = () => undefined): LinearElement {
-  const start = el.startBinding ? targets.get(el.startBinding.elementId) : undefined;
-  const end = el.endBinding ? targets.get(el.endBinding.elementId) : undefined;
+function follow(line: LinearElement, targets: ReadonlyMap<string, BindableElement>, gap: number, place: Shared = {}, lineOf: (id: string) => LinearElement | undefined = () => undefined): LinearElement {
+  const start = line.startBinding ? targets.get(line.startBinding.elementId) : undefined;
+  const end = line.endBinding ? targets.get(line.endBinding.elementId) : undefined;
+  // A turned shaped curve whose ends are to be placed: its angle folded in first (its handles turn with it).
+  const el = line.handles && normalizeAngle(line.angle) && (line.startBinding || line.endBinding) ? throughPoints(line, screenPoints(line)) : line;
+  // A shaped curve's ends head for their handles' tips, which stay where they are.
+  const [startAim, endAim] = curveAims(el);
+  const through = (pts: readonly Point[]): LinearElement => (el.handles ? throughCurve(el, pts) : throughPoints(el, pts));
   // An end tied to another line (never to a shape of the same id: ids are one of a kind).
   const startLine = el.startBinding && !start ? lineOf(el.startBinding.elementId) : undefined;
   const endLine = el.endBinding && !end ? lineOf(el.endBinding.elementId) : undefined;
   const n = el.points.length;
-  if (el.route !== 'straight' && n >= 2) return relayout(el, el.route, start, end, gap, place, startLine, endLine);
+  if (el.route !== 'straight' && !el.handles && n >= 2) return relayout(el, el.route, start, end, gap, place, startLine, endLine);
   // An end connected to a side or a port sits at its place on it.
   const onSide = (target: BindableElement | undefined, b: Binding | null | undefined, share: number | undefined): Point | null => (target && b ? spotOf(target, b, share, gap)?.point ?? null : null);
   const startSide = onSide(start, el.startBinding, place.start), endSide = onSide(end, el.endBinding, place.end);
@@ -724,7 +766,7 @@ function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>
   const before = screenPoints(el);
   const pts = [...before];
   // One of several lines between the same two shapes: beside the line from middle to middle, not on it.
-  const aside = place.shift && start && end && n === 2 && !startSide && !endSide ? place.shift : null;
+  const aside = place.shift && start && end && n === 2 && !startSide && !endSide && !el.handles ? place.shift : null;
   if (aside && start && end) {
     const a = centerOf(start), b = centerOf(end);
     const from: Point = [a[0] + aside[0], a[1] + aside[1]], to: Point = [b[0] + aside[0], b[1] + aside[1]];
@@ -733,26 +775,26 @@ function follow(el: LinearElement, targets: ReadonlyMap<string, BindableElement>
       if (moved(p, before[0])) pts[0] = p;
       if (moved(q, before[1])) pts[1] = q;
       if (!angle && pts[0] === before[0] && pts[1] === before[1]) return el;
-      return throughPoints(el, pts);
+      return through(pts);
     }
   }
   // Where an end tied to a line sits: at its place, or nearest what the line comes from (its next point; for a
   // two-point line the other end: its place on its shape, its shape's middle, or where it is).
-  const startOn = startLine && el.startBinding ? onLine(startLine, el.startBinding, n > 2 ? before[1] : endSide ?? (end ? centerOf(end) : before[1])).point : null;
-  const endOn = endLine && el.endBinding ? onLine(endLine, el.endBinding, n > 2 ? before[n - 2] : startSide ?? startOn ?? (start ? centerOf(start) : before[0])).point : null;
+  const startOn = startLine && el.startBinding ? onLine(startLine, el.startBinding, startAim ?? (n > 2 ? before[1] : endSide ?? (end ? centerOf(end) : before[1]))).point : null;
+  const endOn = endLine && el.endBinding ? onLine(endLine, el.endBinding, endAim ?? (n > 2 ? before[n - 2] : startSide ?? startOn ?? (start ? centerOf(start) : before[0]))).point : null;
   if (startOn && moved(startOn, before[0])) pts[0] = startOn;
   if (endOn && moved(endOn, before[n - 1])) pts[n - 1] = endOn;
   // A straight two-point line bound at both ends runs centre to centre; otherwise each end aims at its neighbour.
   if (start) {
-    const p = startSide ?? edgePoint(start, n === 2 ? endSide ?? endOn ?? (end ? centerOf(end) : before[1]) : before[1], gap);
+    const p = startSide ?? edgePoint(start, startAim ?? (n === 2 ? endSide ?? endOn ?? (end ? centerOf(end) : before[1]) : before[1]), gap);
     if (p && moved(p, before[0])) pts[0] = p;
   }
   if (end) {
-    const p = endSide ?? edgePoint(end, n === 2 ? startSide ?? startOn ?? (start ? centerOf(start) : before[n - 2]) : before[n - 2], gap);
+    const p = endSide ?? edgePoint(end, endAim ?? (n === 2 ? startSide ?? startOn ?? (start ? centerOf(start) : before[n - 2]) : before[n - 2]), gap);
     if (p && moved(p, before[n - 1])) pts[n - 1] = p;
   }
   if (!angle && pts[0] === before[0] && pts[n - 1] === before[n - 1]) return el;
-  return throughPoints(el, pts);
+  return through(pts);
 }
 
 /**
@@ -905,18 +947,35 @@ export function unbindUnmoved(elements: readonly DrawElement[], ids: ReadonlySet
   });
 }
 
-/** One waypoint dot of a straight line: a turn, or (virtual) a section's middle where a turn can be added. */
+/** One waypoint dot of a line: a turn (or a curve's point), or (virtual) a section's middle where one can be added. */
 export type WaypointHandle = { point: Point; index: number; virtual: boolean };
 
+/** A point of the line as it is drawn: the scene point turned with the line. */
+function drawnAt(el: LinearElement, p: Point): Point {
+  const angle = normalizeAngle(el.angle);
+  return angle ? rotatePoint(p, centerOf(el), angle) : p;
+}
+
 /**
- * A straight line's waypoint dots (where they are drawn): each turn (`virtual` false) and, faint, the middle
- * of each section at least `minGap` long (`virtual`: dragging it adds a turn at `index`). None for an elbow or
- * a curve, whose shape is worked out from their ends.
+ * A line's waypoint dots (where they are drawn): each turn (`virtual` false) and, faint, the middle of each
+ * section at least `minGap` long (`virtual`: dragging it adds a turn at `index`). A straight line's turns; a
+ * shaped curve's points and the middles of its stretches; a curve worked out from its ends has its middle alone
+ * (pulling it shapes the curve). None for an elbow, whose shape is worked out from its ends.
  */
 export function waypointHandles(el: LinearElement, minGap: number): WaypointHandle[] {
-  if (el.route !== 'straight') return [];
-  const pts = screenPoints(el);
+  if (el.route === 'elbow') return [];
   const out: WaypointHandle[] = [];
+  if (el.route === 'curve') {
+    const curve = shaped(el);
+    const pts = curve.points.map(([px, py]): Point => [curve.x + px, curve.y + py]);
+    for (let i = 0; i < stretchCount(pts, false); i++) {
+      const s = stretch(pts, curve.handles, i);
+      if (Math.hypot(s[3][0] - s[0][0], s[3][1] - s[0][1]) >= minGap) out.push({ point: drawnAt(el, cubicAt(s, 0.5)), index: i + 1, virtual: true });
+      if (i + 1 < pts.length - 1) out.push({ point: drawnAt(el, s[3]), index: i + 1, virtual: false });
+    }
+    return out;
+  }
+  const pts = screenPoints(el);
   for (let i = 0; i < pts.length - 1; i++) {
     const a = pts[i], b = pts[i + 1];
     if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= minGap) out.push({ point: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], index: i + 1, virtual: true });
@@ -925,11 +984,33 @@ export function waypointHandles(el: LinearElement, minGap: number): WaypointHand
   return out;
 }
 
-/** The line with a turn added at `index` (1 .. points − 1), at `p` where it is drawn; its angle folded in. */
-export function insertWaypoint(el: LinearElement, index: number, p: Point): LinearElement {
+/** A curve as one shaped by hand with its angle folded in: what its points and handles are changed on. */
+function shapedFlat(el: LinearElement): LinearElement {
+  const curve = shaped(el);
+  return normalizeAngle(curve.angle) ? throughPoints(curve, screenPoints(curve)) : curve;
+}
+
+/** A shaped curve with these points (relative to its x, y) and handles, based on its first point again. */
+function curveWith(el: LinearElement, points: readonly Point[], handles: (CurveHandle | null)[]): LinearElement {
+  return throughPoints({ ...el, handles }, points.map(([px, py]): Point => [el.x + px, el.y + py]));
+}
+
+/**
+ * The line with a turn added at `index` (1 .. points − 1), at `p` where it is drawn; its angle folded in. A
+ * curve is cut in two there, its shape kept (see splitStretch), and the new point then put at `p`; a curve
+ * worked out from its ends becomes a shaped one.
+ */
+export function insertWaypoint(el: LinearElement, index: number, p: Point | null): LinearElement {
+  if (el.route === 'curve') {
+    const curve = shapedFlat(el);
+    if (index < 1 || index > curve.points.length - 1) return el;
+    const cut = splitStretch(curve.points, curve.handles, index - 1, 0.5);
+    if (p) cut.points[index] = [p[0] - curve.x, p[1] - curve.y];
+    return curveWith(curve, cut.points, cut.handles);
+  }
   const pts = screenPoints(el);
   if (index < 1 || index > pts.length - 1) return el;
-  pts.splice(index, 0, p);
+  pts.splice(index, 0, p ?? [(pts[index - 1][0] + pts[index][0]) / 2, (pts[index - 1][1] + pts[index][1]) / 2]);
   return throughPoints(el, pts);
 }
 
@@ -943,8 +1024,52 @@ export function moveWaypoint(el: LinearElement, index: number, p: Point): Linear
 
 /** The line without its turn `index` (an end stays); its angle folded in. */
 export function removeWaypoint(el: LinearElement, index: number): LinearElement {
+  if (isShaped(el)) {
+    const curve = shapedFlat(el);
+    if (index < 1 || index > curve.points.length - 2) return el;
+    const less = withoutPoint(curve.points, curve.handles, index);
+    return curveWith(curve, less.points, less.handles);
+  }
   const pts = screenPoints(el);
   if (index < 1 || index > pts.length - 2) return el;
   pts.splice(index, 1);
   return throughPoints(el, pts);
+}
+
+/** One handle dot of a curve's point: its tip, the point it belongs to (both where they are drawn), and which side. */
+export type CurveDot = { tip: Point; from: Point; index: number; which: 'in' | 'out' };
+
+/** The handle dots of a shaped curve's point `index` (an end has the one that faces the curve); none for other lines. */
+export function curveDots(el: LinearElement, index: number): CurveDot[] {
+  const h = isShaped(el) ? el.handles?.[index] : null;
+  const p = el.points[index];
+  if (!h || !p) return [];
+  const from: Point = [el.x + p[0], el.y + p[1]];
+  const dot = (which: 'in' | 'out', dx: number, dy: number): CurveDot => ({ tip: drawnAt(el, [from[0] + dx, from[1] + dy]), from: drawnAt(el, from), index, which });
+  const last = el.points.length - 1;
+  return [...(index > 0 && hasTip(h, 'in') ? [dot('in', h[0], h[1])] : []), ...(index < last && hasTip(h, 'out') ? [dot('out', h[2], h[3])] : [])];
+}
+
+/**
+ * The shaped curve with one handle's tip of point `index` put at `p` (where it is drawn); its angle folded in.
+ * `mirror`: the handle on the other side turns with it, so the point stays smooth.
+ */
+export function moveCurveHandle(el: LinearElement, index: number, which: 'in' | 'out', p: Point, mirror: boolean): LinearElement {
+  if (!isShaped(el)) return el;
+  const curve = shapedFlat(el);
+  const at = curve.points[index];
+  if (!at || !curve.handles) return el;
+  const handles = withHandleMoved(curve.handles, index, which, [p[0] - curve.x - at[0], p[1] - curve.y - at[1]], mirror);
+  return curveWith(curve, curve.points, handles);
+}
+
+/** The shaped curve with point `index` made a corner (no handles) when it is smooth, or smooth when it is a corner. */
+export function toggleCurvePoint(el: LinearElement, index: number): LinearElement {
+  if (!isShaped(el) || !el.handles || !el.points[index]) return el;
+  const handles = [...el.handles];
+  const n = el.points.length;
+  handles[index] = handles[index] ? null : smoothHandle(index > 0 ? el.points[index - 1] : null, el.points[index], index < n - 1 ? el.points[index + 1] : null);
+  const next = { ...el, handles };
+  const b = bounds(next);
+  return { ...next, width: b.width, height: b.height };
 }

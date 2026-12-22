@@ -1,4 +1,5 @@
 // Element model. Pure functions, no DOM.
+import { flattenCurve } from './bezier.ts';
 import { DEFAULT_FONT } from './fonts.ts';
 import { lookFor } from './look.ts';
 import type {
@@ -187,9 +188,24 @@ export function isTooSmall(el: DrawElement): boolean {
   return el.width < MIN_SIZE && el.height < MIN_SIZE;
 }
 
+/** The flattened ways of elements shaped by handles, kept per element (elements are never changed in place). */
+const drawnWays = new WeakMap<DrawElement, Point[]>();
+
+/**
+ * An element's points as it is drawn, relative to its x, y: a curve shaped by handles (a line's, or a freeshape's
+ * outline; see bezier.ts) cut into small steps, anything else its own points.
+ */
+export function drawnPoints(el: PointsElement): readonly Point[] {
+  if ((el.type !== 'line' && el.type !== 'arrow' && el.type !== 'freeshape') || !el.handles) return el.points;
+  let way = drawnWays.get(el);
+  if (!way) drawnWays.set(el, way = flattenCurve(el.points, el.handles, el.type === 'freeshape'));
+  return way;
+}
+
 export function bounds(el: DrawElement): Box {
   if (hasPoints(el) && el.points && el.points.length) {
-    const e = pointsExtent(el.points);
+    // A shaped curve bulges past its points: its box is that of the curve.
+    const e = pointsExtent(drawnPoints(el));
     return { x: el.x + e.minX, y: el.y + e.minY, width: e.maxX - e.minX, height: e.maxY - e.minY };
   }
   return { x: el.x, y: el.y, width: el.width, height: el.height };

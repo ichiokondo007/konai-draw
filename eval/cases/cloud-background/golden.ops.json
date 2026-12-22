@@ -1,0 +1,56 @@
+[
+ {
+  "op": "diagram",
+  "layout": "LR",
+  "nodes": [
+   {
+    "key": "user",
+    "label": "利用者",
+    "shape": "person"
+   },
+   {
+    "key": "web",
+    "label": "Web サーバー"
+   },
+   {
+    "key": "app",
+    "label": "アプリサーバー"
+   },
+   {
+    "key": "db",
+    "label": "データベース",
+    "shape": "cylinder"
+   }
+  ],
+  "edges": [
+   {
+    "from": "user",
+    "to": "web"
+   },
+   {
+    "from": "web",
+    "to": "app"
+   },
+   {
+    "from": "app",
+    "to": "db"
+   }
+  ],
+  "groups": [
+   {
+    "key": "cloud",
+    "label": "社内クラウド",
+    "members": [
+     "web",
+     "app",
+     "db"
+    ],
+    "shape": "cloud",
+    "style": {
+     "preset": "container",
+     "color": "skyBlue"
+    }
+   }
+  ]
+ }
+]

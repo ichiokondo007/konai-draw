@@ -343,7 +343,7 @@ module.exports = async (ctx) => {
   const [P, Q] = await els();
   await rightClick(400, 230);
   // The click is on P's left edge: its menu also offers a connection point there (see the ports checks).
-  check('right-click on an unselected shape selects it and opens the object menu', await menuOpen() && (await menuItems()).join(',') === OBJECT_ITEMS.replace('pasteStyle,', 'pasteStyle,addPort,') && JSON.stringify(await selIds()) === JSON.stringify([P.id]), (await menuItems()).join(','));
+  check('right-click on an unselected shape selects it and opens the object menu', await menuOpen() && (await menuItems()).join(',') === OBJECT_ITEMS.replace('pasteStyle,', 'pasteStyle,freeCurve,addPort,') && JSON.stringify(await selIds()) === JSON.stringify([P.id]), (await menuItems()).join(','));
   check('the bottom shape cannot be lowered and no style is copied yet', await disabled('back') && await disabled('backward') && await disabled('pasteStyle') && !(await disabled('front')));
   check('menu shows the keys', (await js(`document.querySelector('#context-menu [data-item=front] kbd').textContent`)) === 'Ctrl+Shift+↑');
   await key('Escape');
@@ -448,7 +448,7 @@ module.exports = async (ctx) => {
     const cAt = [(550 - A.x + 10) * 2, (230 - A.y + 10) * 2];
     await sel(A.id, B.id);
     await rightClick(550, 204);
-    check('right-click on empty space inside the selection frame keeps the selection and opens its menu', await menuOpen() && (await selIds()).length === 2 && (await menuItems()).join(',') === OBJECT_ITEMS, JSON.stringify([await selIds(), await menuItems()]));
+    check('right-click on empty space inside the selection frame keeps the selection and opens its menu', await menuOpen() && (await selIds()).length === 2 && (await menuItems()).join(',') === OBJECT_ITEMS.replace('pasteStyle,', 'pasteStyle,freeCurve,'), JSON.stringify([await selIds(), await menuItems()]));
     check('the menu has a separator before the PNG items', await js(`(() => { const p = document.querySelector('#context-menu [data-item=copyPng]').previousElementSibling; return !!p && !p.dataset.item; })()`));
     // Over a filled shape that is not selected but lies inside the frame (a screenshot under annotations),
     // the selection still stays: the PNG must be of what was selected.

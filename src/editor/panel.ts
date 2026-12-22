@@ -12,7 +12,7 @@ import { readBlurStyle } from '../core/blur.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
 import { formToast, isFreeshapeForm, readFreeshapeStyle } from '../core/freeshapeForm.ts';
 import { readBraceStyle } from '../core/brace.ts';
-import { readLineStyle } from '../core/route.ts';
+import { isShaped, readLineStyle, unshaped } from '../core/route.ts';
 import { isArrowhead } from '../core/arrowheads.ts';
 import { FILLABLE_EFFECTS } from '../core/effects.ts';
 import { HIGHLIGHT_COLORS, readHighlightStyle } from '../core/highlight.ts';
@@ -250,6 +250,10 @@ export function installPanel(editor: Editor): void {
     const selected = editor.selected();
     const hasCorners = selected.length ? selected.some((el) => el.type === 'freeshape' && cornered(el.form)) : cornered(context.style.form);
     if (!hasCorners) visible.delete('roundCorners');
+    // How a curve's points are changed, said while one is selected alone.
+    const lone = selected.length === 1 ? selected[0] : null;
+    $('outline-hint').hidden = !(lone?.type === 'freeshape' && lone.form === 'curve');
+    $('curve-hint').hidden = !((lone?.type === 'line' || lone?.type === 'arrow') && lone.route === 'curve');
     // A line's corners: an elbow's, or a straight line's with waypoints; for the next line, unless a curve.
     // Arrowheads are a drawn line's own (not a next style).
     const turns = selected.length
@@ -523,6 +527,8 @@ export function installPanel(editor: Editor): void {
       // see-through, a highlight's width is one of its three; see applyStyleTo); a blur's way and strength go to
       // blurs only, a direction to block arrows only.
       const styled = (el: DrawElement): DrawElement => {
+        // 曲線 picked again on a curve shaped by hand: worked out from its ends again.
+        if (prop === 'route' && value === 'curve' && (el.type === 'line' || el.type === 'arrow') && isShaped(el)) return unshaped(el);
         // A table's rows follow a new text size.
         if (el.type === 'table' && labelProp) return fitTable(applyStyleTo(el, patch), editor.measure);
         if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction || formProp || braceProp || lineProp || labelProp) return applyStyleTo(el, patch);

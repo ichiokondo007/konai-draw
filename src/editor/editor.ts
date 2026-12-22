@@ -20,7 +20,7 @@ import { DEFAULT_FREESHAPE_STYLE } from '../core/freeshapeForm.ts';
 import type { FreeshapeStyle } from '../core/freeshapeForm.ts';
 import { DEFAULT_BRACE_STYLE } from '../core/brace.ts';
 import type { BraceStyle } from '../core/brace.ts';
-import { DEFAULT_LINE_STYLE, bendHandle } from '../core/route.ts';
+import { DEFAULT_LINE_STYLE, bendHandle, isShaped } from '../core/route.ts';
 import type { LineStyle } from '../core/route.ts';
 import type { PaletteMode } from '../core/palette.ts';
 import type { WindowPositions } from '../core/windows.ts';
@@ -42,12 +42,13 @@ import type { LiveConflict, LivePrefs } from '../core/liveSync.ts';
 import type { LiveChange } from '../konai-api.ts';
 import { emptySettings } from '../core/settings.ts';
 import type { Settings } from '../core/settings.ts';
-import { selectionFrame, normalizeAngle, outerBounds } from '../core/rotate.ts';
+import { centerOf, selectionFrame, normalizeAngle, outerBounds, rotatePoint } from '../core/rotate.ts';
 import { expandToUnits, groupExists, unitMembers } from '../core/groups.ts';
 import { DEFAULT_LAYOUT_GAP } from '../core/layout.ts';
 import type { Direction } from '../core/layout.ts';
 import { createHistory } from '../core/history.ts';
-import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEndTo, rowShare, waypointHandles } from '../core/bindings.ts';
+import { updateBoundArrows, unbindMissing, isLinear, endPoints, bindingOf, bindEndTo, curveDots, rowShare, waypointHandles } from '../core/bindings.ts';
+import { outlineDots, outlineHandleDots } from '../core/curveShape.ts';
 import type { End } from '../core/bindings.ts';
 import type { History } from '../core/history.ts';
 import { toolCursor } from '../core/cursors.ts';
@@ -67,6 +68,7 @@ import type { MenuEntry } from '../contextMenu.ts';
 import type { ShapeName } from '../core/shapes.ts';
 import type {
   AppState, Binding, BlockArrowElement, Box, DrawElement, TableCell, TableElement, EffectKind, ElementStyle, ElementType, Files, LinearElement, Point, Size, StylePatch, StyleProp, View, FlowDirection,
+  FreeshapeElement,
 } from '../core/types.ts';
 
 /** Screen pixels a straight line's section must be for a faint dot (add a turn) on its middle. */
@@ -151,6 +153,10 @@ export type Action =
   /** Dragging a turn, or a section's middle (`insert`), of the lone selected straight line. */
   | { mode: 'waypoint'; id: string; index: number; insert: boolean; startX: number; startY: number; original: LinearElement; originals: DrawElement[]; moved: boolean }
   /** Dragging the yellow handle that moves the lone selected elbow's turn. */
+  /** A handle of a curve's point being dragged (a line's, or a curve freeshape's). */
+  | { mode: 'curveHandle'; id: string; index: number; which: 'in' | 'out'; startX: number; startY: number; original: LinearElement | FreeshapeElement; originals: DrawElement[]; moved: boolean }
+  /** A point of a curve freeshape's outline being dragged; `insert`: a stretch's middle, where a point is put in. */
+  | { mode: 'outlinePoint'; id: string; index: number; insert: boolean; startX: number; startY: number; original: FreeshapeElement; originals: DrawElement[]; moved: boolean }
   | { mode: 'bend'; id: string; original: LinearElement; originals: DrawElement[]; moved: boolean }
   /** Dragging a yellow handle of the lone selected block arrow (`original` is it as the drag began). */
   | { mode: 'adjust'; id: string; handle: BlockArrowHandle; startX: number; startY: number; original: BlockArrowElement; originals: DrawElement[]; moved: boolean }
@@ -208,6 +214,8 @@ export interface ExportedSvg { svg: string; width: number; height: number; eleme
 export interface EditorState {
   elements: DrawElement[];
   selectedIds: Set<string>;
+  /** The point of the lone selected curve (a line's, or a freeshape's outline) whose handles are shown; null: none. */
+  activePoint: { id: string; index: number } | null;
   /** The fixed spacing's gap (px) and direction in the 配置 section; saved in the preferences. */
   layoutGap: number;
   layoutDirection: Direction;
@@ -322,6 +330,8 @@ export interface Editor {
   selected(): DrawElement[];
   /** The selection when it is one line or arrow (shown with its two end dots, not a frame), else null. */
   selectedLine(): LinearElement | null;
+  /** The selection when it is one freeshape whose outline is a curve (shown with its points too), else null. */
+  selectedCurveShape(): FreeshapeElement | null;
   /** The selection when it is one block arrow (shown with its two yellow handles too), else null. */
   selectedBlockArrow(): BlockArrowElement | null;
   /** The shape the line end being drawn or dragged would bind to if let go now, or null. */
@@ -569,6 +579,7 @@ export function createEditor(): Editor {
   const state: EditorState = {
     elements: [],
     selectedIds: new Set(),
+    activePoint: null,
     editingGroupId: null,
     layoutGap: DEFAULT_LAYOUT_GAP,
     layoutDirection: 'vertical',
@@ -628,6 +639,10 @@ export function createEditor(): Editor {
     const sel = state.selectedIds.size === 1 ? selected() : [];
     return sel.length === 1 && isLinear(sel[0]) ? sel[0] : null;
   };
+  const selectedCurveShape = (): FreeshapeElement | null => {
+    const sel = state.selectedIds.size === 1 ? selected() : [];
+    return sel.length === 1 && sel[0].type === 'freeshape' && sel[0].form === 'curve' ? sel[0] : null;
+  };
   const selectedBlockArrow = (): BlockArrowElement | null => {
     const sel = state.selectedIds.size === 1 ? selected() : [];
     return sel.length === 1 && sel[0].type === 'blockArrow' ? sel[0] : null;
@@ -677,6 +692,13 @@ export function createEditor(): Editor {
     const lineShown = lineNow && onWay ? onWay.get(lineNow.id) : lineNow;
     const line = lineShown && isLinear(lineShown) ? lineShown : lineNow;
     const blockArrow = editing ? null : selectedBlockArrow();
+    const curveNow = editing ? null : selectedCurveShape();
+    const curveShown = curveNow && onWay ? onWay.get(curveNow.id) : curveNow;
+    const curveShape = curveShown?.type === 'freeshape' ? curveShown : curveNow;
+    // The chosen point of the lone selected curve: its handles, and the point lit.
+    const active = state.activePoint;
+    const handleDots = !active ? [] : line && line.id === active.id ? curveDots(line, active.index) : curveShape && curveShape.id === active.id ? outlineHandleDots(curveShape, active.index) : [];
+    const activeAt = !active ? null : line && line.id === active.id && isShaped(line) ? linePointAt(line, active.index) : curveShape && curveShape.id === active.id ? outlineDots(curveShape, Infinity).find((d) => d.index === active.index)?.point ?? null : null;
     const candidate = bindCandidate();
     const frame = editing || line ? null : currentFrame(shownSel);
     editor.frameShown = frame;
@@ -686,7 +708,9 @@ export function createEditor(): Editor {
       selected: shownSel,
       selectionFrame: frame,
       endHandles: line ? endHandles(line) : null,
-      waypoints: line ? waypointHandles(line, WAYPOINT_GAP / state.view.zoom) : null,
+      waypoints: line ? waypointHandles(line, WAYPOINT_GAP / state.view.zoom) : curveShape ? outlineDots(curveShape, WAYPOINT_GAP / state.view.zoom) : null,
+      curveHandles: handleDots,
+      activePoint: activeAt,
       // A lone block arrow's yellow handles; a lone elbow's one, on the section its turn moves.
       shapeHandles: blockArrow ? Object.values(blockArrowHandlesAt(blockArrow, state.view.zoom)) : bendOf(line),
       bindTarget: candidate === null ? null : state.elements.find((el) => el.id === candidate) ?? null,
@@ -725,6 +749,15 @@ export function createEditor(): Editor {
     const cells = state.cellSelection;
     return { table, chosen: cells?.id === table.id ? rangeOf(cells.anchor, cells.focus) : null };
   }
+
+  /** Where point `index` of a line is drawn (its angle folded in), or null when it has none. */
+  const linePointAt = (line: LinearElement, index: number): Point | null => {
+    const p = line.points[index];
+    if (!p) return null;
+    const at: Point = [line.x + p[0], line.y + p[1]];
+    const angle = normalizeAngle(line.angle);
+    return angle ? rotatePoint(at, centerOf(line), angle) : at;
+  };
 
   /** The end dots of the lone selected line; a bound end is filled. */
   const endHandles = (line: LinearElement): EndHandle[] => endPoints(line).map((point, i) => ({ point, bound: !!bindingOf(line, i ? 'end' : 'start') }));
@@ -851,6 +884,8 @@ export function createEditor(): Editor {
 
   function select(ids: Iterable<string>) {
     state.selectedIds = expandToUnits(state.elements, ids, state.editingGroupId);
+    // A curve's chosen point stays only while that curve alone is selected.
+    if (state.activePoint && !(state.selectedIds.size === 1 && state.selectedIds.has(state.activePoint.id))) state.activePoint = null;
     // Chosen cells stay only while their table alone is selected, inside its rows and columns as they are now.
     const cells = state.cellSelection;
     if (!cells) return;
@@ -927,7 +962,7 @@ export function createEditor(): Editor {
     spaceDown: false,
     nudging: false,
     pointerScreen: null,
-    selected, selectedLine, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
+    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
     sceneText, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),

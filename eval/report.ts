@@ -54,6 +54,8 @@ const missingOf = (c: CaseResult): string => {
     for (const x of m.soft?.missing ?? []) all.add(`やわらかさ ${x}`);
     for (const x of m.order?.missing ?? []) all.add(`順番 ${x}`);
     for (const x of m.mark?.missing ?? []) all.add(`塗られていない ${x}`);
+    for (const x of m.cloud?.missing ?? []) all.add(`雲に入っていない ${x}`);
+    for (const x of m.curved?.missing ?? []) all.add(`曲線でない ${x}`);
     if (kaseOf(c.id)?.expect.tied && m.looseLines) all.add(`浮いた線 ${m.looseLines}`);
     if ((kaseOf(c.id)?.expect.minRails ?? 0) > (m.rails ?? 0)) all.add('共通の線がない');
     if (m.edit) {

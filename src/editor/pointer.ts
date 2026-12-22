@@ -6,7 +6,9 @@ import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, ro
 import { toolCursor, ROTATE } from '../core/cursors.ts';
 import { returnsToSelection } from '../core/tools.ts';
 import { zoomAt, pan } from '../core/view.ts';
-import { BIND_TOLERANCE, anchorAt, anchorTargetAt, bindableAt, unbindUnmoved, moveEnd, bindEndTo, bindingOf, endPoints, isLinear, insertWaypoint, lineTargetAt, moveWaypoint, placeOnOutline, portAt, rowAt, removeWaypoint, shareOnLine, waypointHandles } from '../core/bindings.ts';
+import { BIND_TOLERANCE, anchorAt, anchorTargetAt, bindableAt, unbindUnmoved, moveEnd, bindEndTo, bindingOf, curveDots, endPoints, isLinear, insertWaypoint, lineTargetAt, moveCurveHandle, moveWaypoint, placeOnOutline, portAt, rowAt, removeWaypoint, shareOnLine, toggleCurvePoint, waypointHandles } from '../core/bindings.ts';
+import { insertOutlinePoint, moveOutlineHandle, moveOutlinePoint, outlineDots, outlineHandleDots, removeOutlinePoint, toggleOutlinePoint } from '../core/curveShape.ts';
+import type { OutlineDot } from '../core/curveShape.ts';
 import { PORT_DOT } from '../core/ports.ts';
 import type { WaypointHandle } from '../core/bindings.ts';
 import type { End } from '../core/bindings.ts';
@@ -18,7 +20,7 @@ import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrow
 import type { BlockArrowHandle } from '../core/blockArrow.ts';
 import { createBrace } from '../core/brace.ts';
 import { createEffect, effectFromDrag, effectIsClick, placedEffect } from '../core/effects.ts';
-import { bendAt, bendHandle } from '../core/route.ts';
+import { bendAt, bendHandle, isShaped } from '../core/route.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
 import type { Binding, DrawElement, NoteElement, Point, TableElement } from '../core/types.ts';
@@ -100,6 +102,34 @@ export function installPointer(editor: Editor): void {
     const reach = 7 / state.view.zoom;
     const near = waypointHandles(line, WAYPOINT_GAP / state.view.zoom).filter((h) => Math.hypot(x - h.point[0], y - h.point[1]) <= reach);
     return near.find((h) => !h.virtual) ?? near[0] ?? null;
+  }
+
+  /** The dot of the lone selected curve freeshape under the scene point, a point before a stretch's middle; or null. */
+  function outlineDotUnder(x: number, y: number): OutlineDot | null {
+    const shape = editor.selectedCurveShape();
+    if (!shape) return null;
+    const reach = 7 / state.view.zoom;
+    const near = outlineDots(shape, WAYPOINT_GAP / state.view.zoom).filter((d) => Math.hypot(x - d.point[0], y - d.point[1]) <= reach);
+    return near.find((d) => !d.virtual) ?? near[0] ?? null;
+  }
+
+  /** The handle (of the chosen point of the lone selected curve) whose tip is under the scene point; or null. */
+  function curveHandleUnder(x: number, y: number): { index: number; which: 'in' | 'out' } | null {
+    const active = state.activePoint;
+    if (!active) return null;
+    const line = editor.selectedLine(), shape = editor.selectedCurveShape();
+    const dots = line && line.id === active.id ? curveDots(line, active.index) : shape && shape.id === active.id ? outlineHandleDots(shape, active.index) : [];
+    const reach = 7 / state.view.zoom;
+    const hit = dots.find((d) => Math.hypot(x - d.tip[0], y - d.tip[1]) <= reach);
+    return hit ? { index: hit.index, which: hit.which } : null;
+  }
+
+  /** One element changed in place: one undo step (nothing when it is the same). */
+  function changeOne(id: string, change: (el: DrawElement) => DrawElement) {
+    const next = state.elements.map((el) => (el.id === id ? change(el) : el));
+    if (next.every((el, i) => el === state.elements[i])) return;
+    editor.setElements(next);
+    editor.commit();
   }
 
   /** The smallest shape that carries texts whose (turned) box holds the scene point (a block inside a frame), or null. */
@@ -249,7 +279,7 @@ export function installPointer(editor: Editor): void {
   canvas.addEventListener('pointerdown', (e) => {
     // The lone selected line before each of the last two presses: a double click takes a turn away only from a
     // line that was already selected before it began (its first press may be what selected it).
-    selectedBefore.push(editor.selectedLine()?.id ?? null);
+    selectedBefore.push(editor.selectedLine()?.id ?? editor.selectedCurveShape()?.id ?? null);
     if (selectedBefore.length > 2) selectedBefore.shift();
     if (editor.editing) {
       const typed = editor.editing.cell ? state.elements.find((el) => el.id === editor.editing?.id) : undefined;
@@ -298,8 +328,20 @@ export function installPointer(editor: Editor): void {
       // An end dot first, then a turn or a section's middle.
       // (Shift+click still adds to or takes from the selection.)
       const way = line && !end && !e.shiftKey ? waypointUnder(x, y) : null;
+      // A curve's chosen point's handles come first of all; then a curve freeshape's points (before its frame's handles).
+      const curveHandle = e.shiftKey ? null : curveHandleUnder(x, y);
+      const curveShape = editor.selectedCurveShape();
+      const outlineDot = curveShape && !e.shiftKey ? outlineDotUnder(x, y) : null;
+      const curved = line ?? curveShape;
+      if (curved && curveHandle) {
+        editor.action = { mode: 'curveHandle', id: curved.id, ...curveHandle, startX: x, startY: y, original: curved, originals: state.elements, moved: false };
+      } else if (curveShape && outlineDot) {
+        // A point pressed is the chosen one: its handles show. (A stretch's middle becomes a point once dragged.)
+        if (!outlineDot.virtual) state.activePoint = { id: curveShape.id, index: outlineDot.index };
+        editor.action = { mode: 'outlinePoint', id: curveShape.id, index: outlineDot.index, insert: outlineDot.virtual, startX: x, startY: y, original: curveShape, originals: state.elements, moved: false };
       // An end dot comes first where they meet (a short elbow).
-      if (line && way) {
+      } else if (line && way) {
+        if (!way.virtual && isShaped(line)) state.activePoint = { id: line.id, index: way.index };
         editor.action = { mode: 'waypoint', id: line.id, index: way.index, insert: way.virtual, startX: x, startY: y, original: line, originals: state.elements, moved: false };
       } else if (line && !end && bendPoint && Math.hypot(x - bendPoint[0], y - bendPoint[1]) <= BEND_REACH / state.view.zoom) {
         editor.action = { mode: 'bend', id: line.id, original: line, originals: state.elements, moved: false };
@@ -307,6 +349,8 @@ export function installPointer(editor: Editor): void {
         editor.action = { mode: 'adjust', id: blockArrow.id, handle: shapeHandle, startX: x, startY: y, original: blockArrow, originals: state.elements, moved: false };
       // An end dot is only ever found on the lone selected line, so `line` is there whenever `end` is.
       } else if (line && end) {
+        // A shaped curve's end pressed is its chosen point (its handle shows).
+        if (isShaped(line)) state.activePoint = { id: line.id, index: end === 'start' ? 0 : line.points.length - 1 };
         editor.action = { mode: 'endpoint', id: line.id, end, startX: x, startY: y, originals: state.elements, candidate: null, moved: false };
       // A column border of the lone selected table (its right edge too, before the frame's side handle there).
       // The lone selected table's tabs: a tab chooses its column or row (Shift: on to it; a drag: on along them);
@@ -496,6 +540,26 @@ export function installPointer(editor: Editor): void {
         const p: Point = [x, y];
         const turned = action.insert ? insertWaypoint(action.original, action.index, p) : moveWaypoint(action.original, action.index, p);
         editor.setElements(action.originals.map((el) => (el.id === action.id ? turned : el)));
+        // A point put into a curve is its chosen point from then on.
+        if (action.insert && action.original.route === 'curve') state.activePoint = { id: action.id, index: action.index };
+        break;
+      }
+      case 'outlinePoint': {
+        if (!action.moved && Math.hypot(x - action.startX, y - action.startY) * state.view.zoom < 3) break;
+        action.moved = true;
+        const p: Point = [x, y];
+        const shaped = action.insert ? insertOutlinePoint(action.original, action.index, p) : moveOutlinePoint(action.original, action.index, p);
+        editor.setElements(action.originals.map((el) => (el.id === action.id ? shaped : el)));
+        if (action.insert) state.activePoint = { id: action.id, index: action.index };
+        break;
+      }
+      case 'curveHandle': {
+        // The handle's tip follows the pointer; the other side turns with it unless Alt is held (a corner).
+        if (!action.moved && Math.hypot(x - action.startX, y - action.startY) * state.view.zoom < 2) break;
+        action.moved = true;
+        const o = action.original;
+        const bent = isLinear(o) ? moveCurveHandle(o, action.index, action.which, [x, y], !e.altKey) : moveOutlineHandle(o, action.index, action.which, [x, y], !e.altKey);
+        editor.setElements(action.originals.map((el) => (el.id === action.id ? bent : el)));
         break;
       }
       case 'bend': {
@@ -669,6 +733,18 @@ export function installPointer(editor: Editor): void {
         }
         break;
       case 'waypoint':
+      case 'outlinePoint':
+        // Alt held on a point pressed and let go where it was: a corner becomes smooth, a smooth point a corner.
+        if (!done.moved && !done.insert && e?.altKey) {
+          editor.setElements(done.originals);
+          const { index } = done;
+          changeOne(done.id, (el) => (isLinear(el) ? toggleCurvePoint(el, index) : el.type === 'freeshape' ? toggleOutlinePoint(el, index) : el));
+          break;
+        }
+        if (done.moved && state.elements.some((el, i) => el !== done.originals[i])) editor.commit();
+        else editor.setElements(done.originals);
+        break;
+      case 'curveHandle':
       case 'bend':
       case 'adjust':
       case 'column':
@@ -689,6 +765,8 @@ export function installPointer(editor: Editor): void {
       case 'endpoint':
         if (done.moved && e) retie(tieKeys(e));
         if (done.moved) editor.commit();
+        // Alt held on a shaped curve's end pressed and let go where it was: its handle comes and goes.
+        else if (e?.altKey) changeOne(done.id, (el) => (isLinear(el) && isShaped(el) ? toggleCurvePoint(el, done.end === 'start' ? 0 : el.points.length - 1) : el));
         break;
       case 'resize':
         editor.commit();
@@ -722,8 +800,21 @@ export function installPointer(editor: Editor): void {
     const way = waypointUnder(x, y);
     const line = editor.selectedLine();
     if (way && !way.virtual && line && selectedBefore[0] === line.id) {
-      editor.setElements(state.elements.map((el) => (el.id === line.id ? removeWaypoint(line, way.index) : el)));
-      editor.commit();
+      state.activePoint = null;
+      changeOne(line.id, () => removeWaypoint(line, way.index));
+      editor.updateUi();
+      editor.requestDraw();
+      return;
+    }
+    // The same on a point of the lone selected curve freeshape (three points are the fewest).
+    const dot = outlineDotUnder(x, y);
+    const curveShape = editor.selectedCurveShape();
+    if (dot && !dot.virtual && curveShape && selectedBefore[0] === curveShape.id) {
+      state.activePoint = null;
+      if (curveShape.points.length <= 3) editor.toast('点は 3 つより減らせません');
+      changeOne(curveShape.id, () => removeOutlinePoint(curveShape, dot.index));
+      editor.updateUi();
+      editor.requestDraw();
       return;
     }
     const hit = topElementAt(state.elements, x, y, 6 / state.view.zoom);

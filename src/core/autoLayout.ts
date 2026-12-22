@@ -3,16 +3,17 @@
 // frame fitted round them — and then stands as one box outside. Only places change: sizes, angles and styles
 // stay, but for a frame fitted round its insides. Pure, no DOM; the same input gives the same result.
 // See docs/superpowers/specs/2026-12-14-auto-layout-design.md.
+import { CLOUD_ROOM, cloudAround, cloudRoomOf, withOutline } from './curveShape.ts';
 import { Graph, layout } from '@dagrejs/dagre';
 import { endPoints, isLinear, throughPoints, turnedSide, updateBoundArrows } from './bindings.ts';
 import { LINE_HEIGHT } from './elements.ts';
 import type { MeasureFn } from './elements.ts';
 import { DEFAULT_FONT } from './fonts.ts';
-import { move } from './hit.ts';
+import { fitToBox, move } from './hit.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, LABEL_PADDING, canHoldLabels } from './labels.ts';
 import type { LayoutTarget } from './layout.ts';
 import { centerOf, normalizeAngle, outerBounds } from './rotate.ts';
-import { SIDES } from './route.ts';
+import { SIDES, unshaped } from './route.ts';
 import { boxShapeOf } from './shapes.ts';
 import type { Binding, Box, DrawElement, FlowDirection, LinearElement, Point, Side } from './types.ts';
 
@@ -132,6 +133,9 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
     return { exact, whole: Math.ceil(exact) };
   };
 
+  /** The room between a frame and what it holds: a cloud's is wider (its bumps are part of it). */
+  const padOf = (node: LayoutNode): number => (node.frame !== undefined && byId.get(node.frame)?.type === 'freeshape' ? CLOUD_ROOM : FRAME_PADDING);
+
   /** One level's boxes placed by Dagre; frames among them are laid out inside first. */
   const levelOf = (nodes: readonly LayoutNode[], parent: LayoutNode | null): Level => {
     const g = new Graph({ multigraph: true });
@@ -139,7 +143,7 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
     const sized = nodes.map((node) => {
       if (!isFrame(node)) return { node, width: node.box.width, height: node.box.height, inner: null };
       const inner = levelOf(node.children, node);
-      return { node, width: inner.width + 2 * FRAME_PADDING, height: inner.height + 2 * FRAME_PADDING + titleOf(node).whole, inner };
+      return { node, width: inner.width + 2 * padOf(node), height: inner.height + 2 * padOf(node) + titleOf(node).whole, inner };
     });
     const key = new Map(nodes.map((node, i) => [node, String(i)]));
     sized.forEach((s, i) => g.setNode(String(i), { width: s.width, height: s.height }));
@@ -201,12 +205,20 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
       const title = titleOf(node), spare = title.whole - title.exact;
       frames.set(frame.id, { x, y: y + spare, width, height: height - spare });
       // What rides with the frame without being laid out inside it moves as the frame does.
-      for (const id of node.ids) if (id !== frame.id) moves.set(id, [x - frame.x, y + spare - frame.y]);
-      place(inner, [x + FRAME_PADDING, y + FRAME_PADDING + title.whole]);
+      // (A cloud's x, y are its first point's: where it stands is its box.)
+      const [fx, fy] = frame.type === 'freeshape' ? [node.box.x, node.box.y] : [frame.x, frame.y];
+      for (const id of node.ids) if (id !== frame.id) moves.set(id, [x - fx, y + spare - fy]);
+      place(inner, [x + padOf(node), y + padOf(node) + title.whole]);
     }
   };
   // A frame's box as a level has it: its top a whole px above what it holds (see titleOf).
-  const startOf = (node: LayoutNode): Point => (isFrame(node) ? [node.box.x, node.box.y - (titleOf(node).whole - titleOf(node).exact)] : [node.box.x, node.box.y]);
+  const startOf = (node: LayoutNode): Point => {
+    if (!isFrame(node)) return [node.box.x, node.box.y];
+    const title = titleOf(node);
+    // A cloud's own box ends where its bumps end, a little inside the room kept for it: its room is told from what it holds.
+    if (padOf(node) === CLOUD_ROOM) return [Math.min(...node.children.map((c) => startOf(c)[0])) - CLOUD_ROOM, Math.min(...node.children.map((c) => startOf(c)[1])) - CLOUD_ROOM - title.whole];
+    return [node.box.x, node.box.y - (title.whole - title.exact)];
+  };
   place(top, opts.origin ?? [Math.min(...roots.map((n) => startOf(n)[0])), Math.min(...roots.map((n) => startOf(n)[1]))]);
   const upright = opts.direction === 'TB' || opts.direction === 'BT';
 
@@ -263,6 +275,13 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
 
   const placed = elements.map((el) => {
     const box = frames.get(el.id);
+    if (box && el.type === 'freeshape') {
+      // An outline a person shaped keeps its shape: it is made to fill the room kept for it.
+      if (!cloudRoomOf(el)) return fitToBox(el, outerBounds(el), box);
+      // A cloud as it was made: drawn anew round the room it was given (its bumps reach into the room kept for them).
+      const cloud = withOutline(el, cloudAround({ x: box.x + CLOUD_ROOM, y: box.y + CLOUD_ROOM, width: box.width - 2 * CLOUD_ROOM, height: box.height - 2 * CLOUD_ROOM }));
+      return cloud.x === el.x && cloud.y === el.y && JSON.stringify([cloud.points, cloud.handles]) === JSON.stringify([el.points, el.handles]) ? el : cloud;
+    }
     if (box) {
       const same = Math.abs(box.x - el.x) < SAME && Math.abs(box.y - el.y) < SAME && Math.abs(box.width - el.width) < SAME && Math.abs(box.height - el.height) < SAME;
       return same ? el : { ...el, ...box };
@@ -277,7 +296,8 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
     if (!isLinear(el) || !joining.has(el.id)) return el;
     const from = el.startBinding ? now.get(el.startBinding.elementId) : undefined, to = el.endBinding ? now.get(el.endBinding.elementId) : undefined;
     if (!from || !to || !el.startBinding || !el.endBinding) return el;
-    let line = el;
+    // A curve shaped by hand is worked out from its ends again: its old shape says nothing once the boxes moved.
+    let line = unshaped(el);
     if (line.route === 'straight') {
       const way = ways.get(line.id);
       // The ends are put on their shapes below; until then they stand at the shapes' middles.
@@ -341,6 +361,9 @@ function sameData(a: unknown, b: unknown): boolean {
   return ea.length === eb.size && ea.every(([k, v]) => eb.has(k) && sameData(v, eb.get(k)));
 }
 
+/** A freeshape whose outline is a curve (a cloud drawn round things): a frame too, put round what it holds as a cloud. */
+export const isCloud = (el: DrawElement): boolean => el.type === 'freeshape' && el.form === 'curve' && !!el.handles;
+
 /** A frame to lay out inside: it names its frame element and has children. */
 function isFrame(node: LayoutNode): node is LayoutNode & { frame: string; children: LayoutNode[] } {
   return node.frame !== undefined && !!node.children?.length;
@@ -382,7 +405,7 @@ export function layoutTree(elements: readonly DrawElement[], targets: readonly L
   const canFrame = targets.map((t) => {
     const el = t.ids.length === 1 ? byId.get(t.ids[0]) : undefined;
     // Not a rectangle drawn as another shape (a cylinder, a cloud…): those are boxes, never frames.
-    return !!el && (el.type === 'rectangle' || el.type === 'ellipse') && !boxShapeOf(el) && !normalizeAngle(el.angle);
+    return !!el && (((el.type === 'rectangle' || el.type === 'ellipse') && !boxShapeOf(el)) || isCloud(el)) && !normalizeAngle(el.angle);
   });
   /** The smallest of the targets `can` allows, or -1. */
   const smallest = (can: (i: number) => boolean): number => {
