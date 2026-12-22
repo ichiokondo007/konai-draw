@@ -92,13 +92,15 @@
   <section data-section="double"><h3>向き</h3><div class="row" data-prop="double" data-type="boolean">
     <button data-value="false">片方向 ⇨</button><button data-value="true">両方向 ⇔</button></div></section>
   <section data-section="form"><h3>形</h3><div class="row" data-prop="form">
-    <button data-value="hand">手描き</button><button data-value="straight">直線</button><button data-value="orthogonal">直交</button><button data-value="ellipse">楕円</button></div></section>
+    <button data-value="hand">手描き</button><button data-value="straight">直線</button><button data-value="orthogonal">直交</button><button data-value="ellipse">楕円</button><button data-value="curve" data-tip="点とハンドルで形を変えられる曲線">曲線</button></div>
+    <p class="panel-hint" id="outline-hint" hidden>点を引く：動かす／クリック：ハンドル<br>Alt+クリック：角⇔なめらか／ダブルクリック：消す</p></section>
   <section data-section="roundCorners"><h3>角</h3><div class="row" data-prop="roundCorners" data-type="boolean">
     <button data-value="false">とがり</button><button data-value="true">まる</button></div></section>
   <section data-section="direction"><h3>向き</h3><div class="row" data-prop="direction">
     <button data-value="left" aria-label="左向き">｛</button><button data-value="right" aria-label="右向き">｝</button><button data-value="up" aria-label="上向き">︷</button><button data-value="down" aria-label="下向き">︸</button></div></section>
   <section data-section="route"><h3>ルート</h3><div class="row" data-prop="route">
-    <button data-value="straight">直線</button><button data-value="elbow">直交</button><button data-value="curve">曲線</button></div></section>
+    <button data-value="straight">直線</button><button data-value="elbow">直交</button><button data-value="curve" data-tip="なめらかな曲線。線の途中の点を引くと、その点を通る形になる（もう一度押すと自動に戻る）">曲線</button></div>
+    <p class="panel-hint" id="curve-hint" hidden>点を引く：曲げる／クリック：ハンドル<br>Alt+クリック：角⇔なめらか／ダブルクリック：消す</p></section>
   <section data-section="corners"><h3>角</h3><div class="row" data-prop="corners">
     <button data-value="sharp">とがり</button><button data-value="round">まる</button><button data-value="smooth">なめらか</button></div></section>
   <section data-section="startArrowhead"><h3>始点</h3><div class="row" data-prop="startArrowhead">

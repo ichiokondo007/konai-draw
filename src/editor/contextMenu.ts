@@ -1,4 +1,5 @@
 // The right-click menu's items and wiring (the menu itself is src/contextMenu.ts).
+import { canBeFreeCurve, toFreeCurve } from '../core/curveShape.ts';
 import { isImageMime } from '../core/images.ts';
 import { topElementAt } from '../core/hit.ts';
 import { canRaise, canLower } from '../core/order.ts';
@@ -44,6 +45,14 @@ export function installContextMenu(editor: Editor): void {
     return !!frame && insideFrame(frame, at);
   }
 
+  /** The selected shapes that can be (see toFreeCurve) made free curves in place: one undo step. */
+  function toFreeCurves() {
+    editor.setElements(state.elements.map((el) => (state.selectedIds.has(el.id) ? toFreeCurve(el) ?? el : el)));
+    editor.commit();
+    editor.updateUi();
+    editor.requestDraw();
+  }
+
   /**
    * Items for the menu opened at scene point `at`: on `hit` or inside the selection frame (`onSelection`)
    * the selection's menu, else the empty canvas's.
@@ -73,6 +82,8 @@ export function installContextMenu(editor: Editor): void {
       item('copyStyle', 'スタイルをコピー', 'Ctrl+Alt+C', true, () => editor.copyStyle(hit)),
       item('pasteStyle', 'スタイルを貼り付け', 'Ctrl+Alt+V', !!state.copiedStyle, editor.pasteStyle),
       'separator',
+      // Box shapes made freeshapes whose outlines are curves: the same pictures, their points free to move.
+      ...(editor.selected().some(canBeFreeCurve) ? [item('freeCurve', '自由な曲線に変える', '', true, toFreeCurves), 'separator' as const] : []),
       // A shape's connection points, where its outline or one of them was clicked (see ports.ts).
       ...editor.portItems(hit, at),
       item('copyPng', 'PNG としてコピー', '', true, () => { editor.copySelectionPng(); }),
