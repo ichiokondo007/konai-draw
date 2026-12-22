@@ -455,7 +455,8 @@ sequenceDiagram
 - ルートの切り替え（`withRoute`）：途中の点がある直線 ⇄ 曲線は点を保つ（曲線にすると `smoothHandles`）。腕のある曲線でもう一度「曲線」は `unshaped`。自動の曲線の真ん中を引くと `shaped` で 2 点＋腕にしてから点を足す（見た目は同じまま）。
 - 画面：`state.activePoint`（選んだ点）。重ね描き（`overlay.ts`）は点・区間の真ん中の薄い点・選んだ点の腕（四角いつまみ）。操作は `waypoint`（線の点）・`outlinePoint`（輪郭の点）・`curveHandle`（腕。Alt で片側だけ）。Alt＋クリックで角／なめらか、ダブルクリックで点を消す。押す所は 腕 → 輪郭の点 → 線の点 の順。右クリックの「自由な曲線に変える」は `toFreeCurve`（id・key・文字・色・塗り・つないだ線を保つ）。
 - 文字の箱：曲線の自由図形の文字は、点の広がりの箱に置く（`freeshapeBox`。雲のこぶは点の外へふくらむので、上の題が雲の中に入る）。
-- 窓口（`ops.ts`）：`connect`・`reconnect` の `via` と `route: "curve"` で点を通る曲線、`create` の `freeshape` は `points`（閉じたなめらかな輪郭）か `contains`（`cloudAround` の雲。中身の下に入れる。同じリストの中で中身が動けば `refitClouds` で囲み直す。レイアウトの枠にはしない）。`describe` は線の `via`、曲線の自由図形の `form`・`points`。
+- 窓口（`ops.ts`）：`connect`・`reconnect` の `via` と `route: "curve"` で点を通る曲線、`create` の `freeshape` は `points`（閉じたなめらかな輪郭）か `contains`（`cloudAround` の雲。中身の下に入れる。`type: "cloud"` に `contains` も同じ。同じリストの中で中身が動けば `refitClouds` で囲み直す。`update` の `set.contains` で囲み直せる）。`diagram` のグループは `shape: "cloud"`。線・矢印の `create` に `from`・`to` があれば `connect` として通す（評価で、モデルがそう書いて断られていたため）。
+- 雲はレイアウトの枠（`autoLayout.ts`）：`isCloud`（曲線の自由図形）は `layoutTree` の枠になれる。枠の余白は `CLOUD_ROOM`（80px。こぶの出っ張りまで）で、並べたあと `cloudAround` で描き直す。作ったままの雲かどうかは `cloudRoomOf`（同じ箱から同じ雲ができるか）で見分け、人が形を付けた輪郭は雲に作り直さず `fitToBox` で大きさを合わせる。雲の置き場所の基準は中身の箱から決める（雲の箱はこぶの先までで、取っておいた余白より少し小さいため。繰り返してもずれない）。`describe` は線の `via`、曲線の自由図形の `form`・`points`。
 
 ### 5.7 ファイル操作（IPC）
 
