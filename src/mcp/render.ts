@@ -48,6 +48,7 @@ export async function exportFile(file: string, options: unknown): Promise<{ png:
   const dir = await mkdtemp(path.join(os.tmpdir(), 'konai-mcp-export-'));
   const output = path.join(dir, 'drawing.png');
   try {
+    // (The file's name says nothing: an SVG is written there too, when the options ask for one.)
     const { cmd, args } = renderCommand(env, file, output, null, 8000, path.join(dir, 'profile'));
     const why = await run(cmd, [...args, `--konai-export=${Buffer.from(JSON.stringify(options ?? {}), 'utf8').toString('base64')}`], 'export');
     if (why) return why;

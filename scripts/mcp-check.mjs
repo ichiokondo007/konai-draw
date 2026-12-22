@@ -283,6 +283,21 @@ async function run(label, cmd, args, { full = true } = {}) {
       !!partInfo && partInfo.width < exInfo.width && partInfo.carriesDrawing === true && carriedKeys === 'api1,api2,app' && noPart?.isError === true && /no element nothing/.test(noPart.content[0].text)
       && !bare?.isError && JSON.parse(bare.content[0].text).carriesDrawing === undefined && !readFileSync(join(work, 'docs', 'images', 'bare.png')).includes(Buffer.from('iTXt')), JSON.stringify([partMade, carriedKeys, noPart, bare]).slice(0, 500));
     if (partBytes && shots) writeFileSync(join(shots, `2-export-part-${label.includes('electron') ? 'electron' : 'node'}.png`), partBytes);
+    // The same drawing as an SVG: the path's ending says so. Lines are paths, words are texts held to their widths.
+    const svgMade = await s.call('export', { file: 'diagram.konai', path: 'docs/images/diagram.svg' }, 60000);
+    const svgInfo = svgMade && !svgMade.isError ? JSON.parse(svgMade.content[0].text) : null;
+    const svgFile = join(work, 'docs', 'images', 'diagram.svg');
+    const svgText = existsSync(svgFile) ? readFileSync(svgFile, 'utf8') : '';
+    const svgAgain = await s.call('export', { file: 'diagram.konai', path: 'docs/images/diagram.svg', only: ['app'] }, 60000);
+    writeFileSync(join(work, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+    const svgOver = await s.call('export', { file: 'diagram.konai', path: 'logo.svg' }, 60000);
+    check(`${label}: export to a .svg writes an SVG of the drawing's own size — paths and texts, konai-draw's mark — replaces its own, and not another's`,
+      !!svgInfo && svgInfo.format === 'svg' && svgInfo.scale === undefined && Math.abs(svgInfo.width - (exScene.bounds.width + 32)) < 40 && svgInfo.bytes === Buffer.byteLength(svgText)
+      && svgText.startsWith('<svg xmlns="http://www.w3.org/2000/svg"') && svgText.includes('<!-- konai-draw export -->') && (svgText.match(/<path /g) ?? []).length > 10
+      && /<text [^>]*textLength="[\d.]+"[^>]*>[^<]+<\/text>/.test(svgText) && svgText.trimEnd().endsWith('</svg>')
+      && !svgAgain?.isError && JSON.parse(svgAgain.content[0].text).replaced === true && JSON.parse(svgAgain.content[0].text).width < svgInfo.width
+      && svgOver?.isError === true && /did not export it.*logo-diagram\.svg/.test(svgOver.content[0].text), JSON.stringify([svgMade, svgAgain, svgOver, svgText.slice(0, 300)]).slice(0, 700));
+    if (svgText && shots) writeFileSync(join(shots, `3-export-${label.includes('electron') ? 'electron' : 'node'}.svg`), svgText);
     writeFileSync(join(work, 'photo.png'), Buffer.from('89504e470d0a1a0a', 'hex'));
     const over = await s.call('export', { file: 'diagram.konai', path: 'photo.png' }, 60000);
     const out = await s.call('export', { file: 'diagram.konai', path: '../out.png' }, 60000);

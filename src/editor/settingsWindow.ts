@@ -116,7 +116,10 @@ export function installSettingsWindow(editor: Editor): void {
     state.settings = r.user;
     state.settingsLayer = layeredSettings(r.user, r.project?.settings ?? null);
     state.ownThemes = state.settingsLayer.themes;
+    // Another folder's settings: its asset libraries are other ones (the main process lists them: see library.ts).
+    const libsChanged = (r.project?.file ?? null) !== projectFile;
     projectFile = r.project?.file ?? null;
+    if (libsChanged) editor.reloadLibrary();
     projectThemes = r.project?.settings.themes ?? [];
     if (!root.hidden) {
       const errors = [r.userError ? `settings.json を読めません（${r.userError}）。直すまで、この画面からは書き込みません。` : '', r.projectError ? `フォルダの設定を読めません（${r.projectError}）` : ''].filter(Boolean);
@@ -386,9 +389,11 @@ export function installSettingsWindow(editor: Editor): void {
   // ---- the libraries ----
 
   function librariesPane(): Child[] {
+    // The user's own are put in order here; those of the folder's settings come first as they are written there.
+    const own = libraries.filter((l) => !l.folder);
     const move = async (i: number, by: number) => {
       if (!api) return;
-      const ids = libraries.map((l) => l.id);
+      const ids = own.map((l) => l.id);
       [ids[i], ids[i + by]] = [ids[i + by], ids[i]];
       const res = await api.libraryOrder(ids);
       if (!Array.isArray(res)) return say('並べ替えられませんでした', true);
@@ -397,16 +402,20 @@ export function installSettingsWindow(editor: Editor): void {
       say('並びを変えました');
       render();
     };
-    const rows = libraries.map((l, i) => {
-      const up = button('↑', { 'data-act': 'up', 'aria-label': '上へ', disabled: i === 0 }), down = button('↓', { 'data-act': 'down', 'aria-label': '下へ', disabled: i === libraries.length - 1 });
+    const rows = libraries.map((l, at) => {
+      const words = h('span', { class: 'st-grow' }, h('strong', { text: l.name }), h('code', { text: at === 0 ? `${l.id}（1 つ目）` : l.id }), h('span', { class: 'st-path', text: l.path }));
+      if (l.folder) return h('div', { class: 'st-line', 'data-library': l.id, 'data-folder': 'true', role: 'listitem' }, words, h('span', { class: 'st-badge', text: 'フォルダの設定' }));
+      const i = own.indexOf(l);
+      const up = button('↑', { 'data-act': 'up', 'aria-label': '上へ', disabled: i === 0 }), down = button('↓', { 'data-act': 'down', 'aria-label': '下へ', disabled: i === own.length - 1 });
       up.addEventListener('click', () => { void move(i, -1); });
       down.addEventListener('click', () => { void move(i, 1); });
-      return h('div', { class: 'st-line', 'data-library': l.id, role: 'listitem' }, h('span', { class: 'st-grow' }, h('strong', { text: l.name }), h('code', { text: i === 0 ? `${l.id}（1 つ目）` : l.id }), h('span', { class: 'st-path', text: l.path })), up, down);
+      return h('div', { class: 'st-line', 'data-library': l.id, role: 'listitem' }, words, up, down);
     });
     return [
       h('p', { class: 'st-help', text: '素材ライブラリ（アイコンのフォルダ）の並びです。1 つ目のライブラリのアイコンは、AI からは id にライブラリ名を付けずに呼べます（ほかは「id:パス」）。' }),
       rows.length ? h('div', { class: 'st-list', role: 'list' }, ...rows) : h('p', { class: 'st-help', text: 'まだライブラリがありません。素材の窓（Ctrl+L）でフォルダを選んでください。' }),
       h('p', { class: 'st-help', text: '足す・名前を変える・フォルダを変える・一覧から外すは、素材の窓（Ctrl+L）の上の並びからできます（名前を右クリック、＋ で追加）。' }),
+      ...(libraries.some((l) => l.folder) ? [h('p', { class: 'st-help', text: '「フォルダの設定」の印のものは、開いている図のフォルダの konai-draw.settings.json にあるライブラリです（AI と同じ並びで、先に探します）。ここからは変えられません。' })] : []),
     ];
   }
 

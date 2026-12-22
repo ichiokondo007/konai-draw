@@ -366,11 +366,7 @@ export function applyWireframe(given: Fields, host: KindHost, before: KindRecord
     const A = drawn[a].box, B = drawn[b].box;
     const look = { kind: 'arrow', ...(l.label ? { label: l.label } : {}) };
     const share = (v: number, from: number, size: number): number => Math.round(Math.min(0.96, Math.max(0.04, (v - from) / size)) * 1000) / 1000;
-    // The arrow is drawn anew (its way is led by the screens as they now stand), in the look it was given.
-    const was = host.keyed(key);
-    const kept = was && (was.type === 'arrow' || was.type === 'line')
-      ? { strokeColor: was.strokeColor, strokeStyle: was.strokeStyle, strokeWidth: was.strokeWidth, opacity: was.opacity, startArrowhead: was.startArrowhead ?? null, endArrowhead: was.endArrowhead ?? null } : null;
-    if (was) host.run({ op: 'delete', ids: [key] }, l.path);
+    // The arrow stays the element it is (its id, its look): only its ends and its way are told anew, by the screens as they now stand.
     if (b === a + 1) {
       // From the part itself when nothing of its screen stands between it and the edge; else from the frame at the part's height.
       const py = part ? part.box.y + part.box.height / 2 : A.y + Math.min(A.height, B.height) / 2;
@@ -378,14 +374,13 @@ export function applyWireframe(given: Fields, host: KindHost, before: KindRecord
       const by = Math.min(B.y + B.height - 24, Math.max(B.y + 24, py));
       const mid = Math.round(A.x + A.width + apart / 2 + (n % 3 - 1) * 14);
       const from = part && clearWay ? { from: part.key, fromSide: 'right' } : { from: screens[a].key, fromSide: 'right', fromAt: share(py, A.y, A.height) };
-      host.run({ op: 'connect', key, ...from, to: screens[b].key, toSide: 'left', toAt: share(by, B.y, B.height), ...(Math.abs(by - py) > 2 ? { via: [[mid, Math.round(py)], [mid, Math.round(by)]] } : {}), ...look }, l.path);
+      putLine(host, key, l.path, { ...from, to: screens[b].key, toSide: 'left', toAt: share(by, B.y, B.height), via: Math.abs(by - py) > 2 ? [[mid, Math.round(py)], [mid, Math.round(by)]] : [] }, look);
     } else {
       const forward = b > a, side = forward ? 'top' : 'bottom';
       const level = Math.round(forward ? A.y - 34 - (n % 4) * 16 : low + 34 + (n % 4) * 16);
       const ax = A.x + A.width * (forward ? 0.7 : 0.3), bx = B.x + B.width * (forward ? 0.3 : 0.7);
-      host.run({ op: 'connect', key, from: screens[a].key, fromSide: side, fromAt: forward ? 0.7 : 0.3, to: screens[b].key, toSide: side, toAt: forward ? 0.3 : 0.7, via: [[Math.round(ax), level], [Math.round(bx), level]], ...look }, l.path);
+      putLine(host, key, l.path, { from: screens[a].key, fromSide: side, fromAt: forward ? 0.7 : 0.3, to: screens[b].key, toSide: side, toAt: forward ? 0.3 : 0.7, via: [[Math.round(ax), level], [Math.round(bx), level]] }, look);
     }
-    if (kept) host.run({ op: 'update', id: key, set: kept }, l.path);
     made.push(key);
   });
   dropStale(host, before, made, 'wireframe');

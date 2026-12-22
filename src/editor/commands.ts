@@ -27,6 +27,7 @@ export function installCommands(editor: Editor): void {
     if (editor.editing) editor.finishEditing();
     if (!history.canUndo()) return;
     editor.setElements(history.undo());
+    state.kinds = history.meta() ?? state.kinds;
     state.revision++;
     state.dirty = true;
     editor.afterChange();
@@ -38,6 +39,7 @@ export function installCommands(editor: Editor): void {
     if (editor.editing) editor.finishEditing();
     if (!history.canRedo()) return;
     editor.setElements(history.redo());
+    state.kinds = history.meta() ?? state.kinds;
     state.revision++;
     state.dirty = true;
     editor.afterChange();

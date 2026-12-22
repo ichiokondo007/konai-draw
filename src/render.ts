@@ -16,7 +16,7 @@ import { linePath } from './core/route.ts';
 import { arrowheadPoints } from './core/arrowheads.ts';
 import { canHoldLabels } from './core/labels.ts';
 import type { ImageSource } from './imageStore.ts';
-import { ACCENT, cache, fillOptions, roundedRectPath } from './render/shared.ts';
+import { ACCENT, TracedPath, cache, fillOptions, roundedRectPath } from './render/shared.ts';
 import { cornerRadiusOf, fillLayers, hasFill } from './core/look.ts';
 import { drawCellRange, drawTable, drawTableTabs } from './render/table.ts';
 import type { CellRange } from './core/table.ts';
@@ -269,7 +269,7 @@ function drawFreeshape(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Frees
   }
   let outline = outlineCache.get(el);
   if (!outline) {
-    outline = new Path2D();
+    outline = new TracedPath();
     smoothPoints(outline, scenePoints(el), true);
     outlineCache.set(el, outline);
   }
@@ -354,7 +354,7 @@ function drawFills(ctx: CanvasRenderingContext2D, el: FillOwner) {
   let paths = fillCache.get(el);
   if (!paths) {
     paths = fills.map((f) => {
-      const path = new Path2D();
+      const path = new TracedPath();
       for (const ring of fromRatio(el, f.rings, false)) addSmoothRing(path, ring);
       return { color: f.color, path };
     });

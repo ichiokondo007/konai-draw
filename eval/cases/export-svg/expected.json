@@ -1,0 +1,75 @@
+{
+ "complete": true,
+ "boxes": {
+  "found": 5,
+  "total": 5,
+  "missing": []
+ },
+ "links": {
+  "found": 5,
+  "total": 5,
+  "missing": []
+ },
+ "texts": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "shapes": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "groups": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "images": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "pinLinks": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "warnings": {
+  "overlap": 0,
+  "label": 0,
+  "lineAcross": 0,
+  "looseEnd": 0,
+  "pins": 0,
+  "text": 0,
+  "total": 0
+ },
+ "hints": {
+  "cross": 0,
+  "contrast": 0,
+  "shape": 0,
+  "crowded": 0,
+  "looseOnLine": 0,
+  "total": 0
+ },
+ "crossings": 0,
+ "rails": 0,
+ "looseLines": 0,
+ "elements": {
+  "total": 10,
+  "byType": {
+   "person": 1,
+   "rectangle": 3,
+   "cylinder": 1,
+   "arrow": 5
+  }
+ },
+ "size": {
+  "width": 788,
+  "height": 200
+ },
+ "keyShare": 1,
+ "edit": null,
+ "pass": true,
+ "passBefore": true
+}

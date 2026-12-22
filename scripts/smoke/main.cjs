@@ -39,10 +39,9 @@ app.whenReady().then(async () => {
   const wc = win.webContents;
   // The page is 1280 × 772 whatever the system puts round a window: the checks are written for that size (a
   // window of 1280 × 800 with a menu bar of 28 px, as on the machine they were written on). Elsewhere the
-  // menu bar may be away or lower (775, 800 high). Not on Windows: there the test does not run to its end yet
-  // either way, and went less far with the page set (see the Windows design, §8.5).
+  // menu bar may be away or lower (775, 800 high); on Windows the frame takes 16 × 65 (1264 × 735).
   const sizeWas = win.getContentSize();
-  if (process.platform !== 'win32') win.setContentSize(1280, 772);
+  win.setContentSize(1280, 772);
   await sleep(300);
   console.log(`ok   the page is 1280 × 772 — was ${sizeWas.join(' × ')}, is ${win.getContentSize().join(' × ')}`);
   const problems = [];
@@ -92,6 +91,6 @@ app.whenReady().then(async () => {
   app.exit(failures.length ? 1 : 0);
 }).catch((err) => {
   // A check that throws must fail the run, not leave it to time out (a killed Electron exits 0).
-  console.log(`FAIL smoke script crashed — ${err && err.stack ? err.stack.split('\n')[0] : err}`);
+  console.log(`FAIL smoke script crashed — ${err && err.stack ? err.stack.split('\n').slice(0, 4).map((l) => l.trim()).join(' | ') : err}`);
   app.exit(1);
 });

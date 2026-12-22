@@ -13,6 +13,7 @@ import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
 import { pngSize } from '../core/pngMeta.ts';
+import { isSvgOfOurs } from '../core/svgContext.ts';
 import { carriedDrawing, exportBytes } from './pngExport.ts';
 import { createLiveWatch } from './liveWatch.ts';
 import type { LiveChange } from './liveWatch.ts';
@@ -25,6 +26,8 @@ const FILTERS = [{ name: 'konai-draw の絵', extensions: ['konai', 'json'] }];
 const ALL_FILES = { name: 'すべてのファイル', extensions: ['*'] };
 /** A drawing put into a picture is at most this long (as a drawing's file may be). */
 const MAX_CARRIED = 200 * 1024 * 1024;
+/** An SVG the page hands over is at most this long (its pictures are inside it). */
+const MAX_SVG = 300 * 1024 * 1024;
 const CARRYING_PNG = { name: '図の入った PNG（konai-draw が書き出したもの）', extensions: ['png'] };
 // NOTE(types): looked up with a plain index, so an inherited key ("x.constructor", "x.toString") yields a
 // function instead of undefined; only reachable if the dialog returns such a name despite its filter.
@@ -113,7 +116,7 @@ async function showAbout(): Promise<void> {
 }
 
 function buildMenu(): Menu {
-  const item = (label: string, accelerator: string, action: string): MenuItemConstructorOptions => ({ label, accelerator, click: () => sendMenu(action) });
+  const item = (label: string, accelerator: string, action: string): MenuItemConstructorOptions => ({ label, ...(accelerator ? { accelerator } : {}), click: () => sendMenu(action) });
   return Menu.buildFromTemplate([
     {
       label: 'ファイル',
@@ -125,6 +128,7 @@ function buildMenu(): Menu {
         item('保存', 'CmdOrCtrl+S', 'save'),
         item('名前を付けて保存…', 'CmdOrCtrl+Shift+S', 'saveAs'),
         item('PNG で書き出し…', 'CmdOrCtrl+Shift+E', 'exportPng'),
+        item('SVG で書き出し…', '', 'exportSvg'),
         { type: 'separator' },
         { label: '終了', role: 'quit' },
       ],
@@ -304,6 +308,15 @@ ipcMain.handle('export-png', async (_e, dataUrl: unknown, name: unknown, drawing
   return ok ? target : null;
 });
 
+// An SVG the page made (see core/svgContext.ts), written where the user says. Only konai-draw's own: it has its mark.
+ipcMain.handle('export-svg', async (_e, svg: unknown): Promise<string | null> => {
+  if (typeof svg !== 'string' || svg.length > MAX_SVG || !isSvgOfOurs(svg)) return null;
+  const res = await showSaveDialog({ defaultPath: '無題.svg', filters: [{ name: 'SVG 画像', extensions: ['svg'] }] });
+  if (res.canceled || !res.filePath) return null;
+  const target = withExtension(res.filePath, 'svg');
+  return (await writeFileSafe(target, svg)) ? target : null;
+});
+
 // Electron 45 has no clipboard.writeImage: the picture goes in as a PNG item, once it is known to be one.
 ipcMain.handle('copy-png', async (_e, dataUrl: unknown): Promise<boolean> => {
   if (!isPngDataUrl(dataUrl)) return false;
@@ -428,8 +441,8 @@ ipcMain.handle('confirm-discard', async (): Promise<DiscardChoice> => {
 ipcMain.on('edit-command', (e, name: unknown) => {
   if (name === 'copy' || name === 'cut' || name === 'paste') e.sender[name]();
 });
-registerLibraryIpc({ userFile, showOpenDialog });
-registerSettingsIpc({ userFile, showOpenDialog, showSaveDialog });
+const libraryHost = registerLibraryIpc({ userFile, showOpenDialog });
+registerSettingsIpc({ userFile, showOpenDialog, showSaveDialog, folderSettingsAre: libraryHost.folderSettingsAre });
 registerTemplatesIpc({ userFile, showOpenDialog });
 ipcMain.on('set-title', (_e, text: unknown) => {
   if (win && !win.isDestroyed() && typeof text === 'string') win.setTitle(text.slice(0, 200));
@@ -513,6 +526,13 @@ async function renderAndQuit(): Promise<void> {
       })()`);
       if (!isRecord(got)) return done(1, 'the picture could not be drawn');
       if (typeof got.error === 'string') return done(1, got.error);
+      if (typeof got.svg === 'string') {
+        // An SVG: text, its size as the page says; it carries no drawing.
+        const text8 = Buffer.from(got.svg, 'utf8');
+        await fs.writeFile(output, text8);
+        await fs.writeFile(`${output}.json`, JSON.stringify({ width: got.width, height: got.height, bytes: text8.length, scale: 1, lowered: false, elements: got.elements, carried: false }));
+        return done(0);
+      }
       if (!isPngDataUrl(got.png)) return done(1, 'the picture could not be drawn');
       const carried = typeof got.drawing === 'string';
       const bytes = exportBytes(new Uint8Array(Buffer.from(got.png.slice(PNG_PREFIX.length), 'base64')), typeof got.drawing === 'string' ? got.drawing : null);

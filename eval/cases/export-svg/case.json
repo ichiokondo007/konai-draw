@@ -1,0 +1,86 @@
+{
+ "id": "export-svg",
+ "order": 42,
+ "title": "描いた図を、拡大しても粗くならない形式（SVG）で保存する",
+ "kind": "書き出し",
+ "features": [
+  "export"
+ ],
+ "uses": "export",
+ "tools": "files",
+ "prompt": "Web サービスの構成図を描いて、資料に貼るので、拡大しても粗くならないように docs/architecture.svg に保存してください。構成：利用者 → ロードバランサー → アプリ 2 台（アプリ A、アプリ B）→ データベース。",
+ "expect": {
+  "boxes": [
+   {
+    "name": "user",
+    "text": [
+     "利用者",
+     "ユーザー",
+     "User"
+    ]
+   },
+   {
+    "name": "lb",
+    "text": [
+     "ロードバランサー",
+     "LB",
+     "Load Balancer"
+    ]
+   },
+   {
+    "name": "app1",
+    "text": [
+     "アプリ A",
+     "App A"
+    ]
+   },
+   {
+    "name": "app2",
+    "text": [
+     "アプリ B",
+     "App B"
+    ]
+   },
+   {
+    "name": "db",
+    "text": [
+     "データベース",
+     "DB",
+     "PostgreSQL"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "user",
+    "lb"
+   ],
+   [
+    "lb",
+    "app1"
+   ],
+   [
+    "lb",
+    "app2"
+   ],
+   [
+    "app1",
+    "db"
+   ],
+   [
+    "app2",
+    "db"
+   ]
+  ],
+  "exports": {
+   "path": "docs/architecture.svg",
+   "holds": [
+    "user",
+    "lb",
+    "app1",
+    "app2",
+    "db"
+   ]
+  }
+ }
+}

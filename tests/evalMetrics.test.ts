@@ -245,6 +245,9 @@ test('wires from pin to pin: by ports, by little boxes on a part, by the text at
   const joined = measureDrawing(dotted([{ op: 'create', element: { type: 'rectangle', key: 'gnd', x: 200, y: 450, width: 500, height: 10 } }]), { expect });
   assert.deepEqual([joined.pinLinks, joined.looseLines], [{ found: 3, total: 3, missing: [] }, 0]);
   assert.deepEqual(measureDrawing(dotted([]), { expect }).pinLinks.missing, ['mcu.GND>sensor.GND', 'mcu.GND>led.-']);
+  // The rail drawn as a line with the dots on it: the same (leftovers, 2026-12-22).
+  const onLine = measureDrawing(dotted([{ op: 'create', element: { type: 'line', key: 'gnd', points: [[200, 455], [700, 455]] } }]), { expect });
+  assert.deepEqual([onLine.pinLinks, onLine.looseLines], [{ found: 3, total: 3, missing: [] }, 0]);
   // The rail has free ends and is no loose line; the wires on it do not cross each other.
   assert.deepEqual([m.looseLines, m.pass], [0, true]);
   // The wrong pin: named.

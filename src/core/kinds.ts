@@ -5,7 +5,9 @@
 // kind given again changes only what differs. The drawing remembers each kind it holds (key, kind, what was
 // written, the keys it made), so that it can be given again, opened again in a window, or carried by a template.
 // Pure, no DOM. See docs/superpowers/specs/2026-12-20-diagram-kinds-and-templates-design.md.
-import { endPoints, isLinear } from './bindings.ts';
+import { endPoints, isLinear, updateBoundArrows } from './bindings.ts';
+import { outerBounds } from './rotate.ts';
+import { runsOver } from './warnings.ts';
 import { DEFAULT_LINE_LABEL_SIZE, canHoldLabels } from './labels.ts';
 import { isKey } from './scene.ts';
 import { isShapeName } from './shapes.ts';
@@ -393,6 +395,21 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
     }
     if (was) host.run({ op: 'reconnect', id: key, ...ends }, path);
     else host.run({ op: 'connect', key, ...ends, kind: 'line', route: 'elbow' }, path);
+    // Between tables of their names alone: a line that would run over another table (a relation that skips a
+    // rank) goes round the outside instead — by the left sides, else the right ones (side by side: the tops, the bottoms).
+    if (!fromRowed && !toRowed) {
+      const over = (): boolean => {
+        const l = host.keyed(key), a = host.keyed(r.from.table), b = host.keyed(r.to.table);
+        if (!l || !isLinear(l) || !a || !b) return false;
+        const led = updateBoundArrows([a, b, l]).find((el) => el.id === l.id);
+        return !!led && isLinear(led) && tables.some((t) => { const el = t.key === r.from.table || t.key === r.to.table ? undefined : host.keyed(t.key); return !!el && runsOver(led, outerBounds(el)); });
+      };
+      if (over()) {
+        const round = upDown ? ['left', 'right'] : ['top', 'bottom'];
+        const clear = round.find((side) => { host.run({ op: 'reconnect', id: key, fromSide: side, toSide: side }, path); return !over(); });
+        if (!clear) host.run({ op: 'reconnect', id: key, fromSide: ends.fromSide, toSide: ends.toSide }, path);
+      }
+    }
     const count = r.kind === undefined ? '' : CARDINALITY[r.kind];
     const words = r.label ? (count ? `${r.label}（${count}）` : r.label) : count;
     const now = host.keyed(key);

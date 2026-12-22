@@ -7,7 +7,7 @@ import type { CellRange, CellRef } from '../core/table.ts';
 import { centerOf, normalizeAngle } from '../core/rotate.ts';
 import { ACCENT } from './shared.ts';
 import type { TableElement, View } from '../core/types.ts';
-import { fillOptions, roundedRectPath } from './shared.ts';
+import { TracedPath, fillOptions, roundedRectPath } from './shared.ts';
 import { cornerRadiusOf } from '../core/look.ts';
 import { measureOn } from './text.ts';
 
@@ -107,7 +107,7 @@ export function drawTable(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Ta
   }
   if (d.fills.length) {
     ctx.save();
-    if (tableRadius(el) > 0) ctx.clip(new Path2D(tableOutlinePath(el)));
+    if (tableRadius(el) > 0) ctx.clip(new TracedPath(tableOutlinePath(el)));
     for (const f of d.fills) rc.draw(f);
     ctx.restore();
   }

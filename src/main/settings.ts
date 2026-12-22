@@ -15,6 +15,8 @@ interface Deps {
   userFile(name: string): string;
   showOpenDialog(options: OpenDialogOptions): Promise<OpenDialogReturnValue>;
   showSaveDialog(options: SaveDialogOptions): Promise<SaveDialogReturnValue>;
+  /** Told the settings file of the open drawing's folder each time the page reads its settings (null for none). */
+  folderSettingsAre?(file: string | null): void;
 }
 
 /** A folder's settings are looked for in the drawing's folder and this many folders above it. */
@@ -57,6 +59,8 @@ export function registerSettingsIpc(deps: Deps): void {
     const user = await readSettingsFile(file);
     const at = await projectFile(drawing);
     const project = at ? await readSettingsFile(at) : null;
+    // The asset libraries that folder names are listed with the user's (see library.ts).
+    deps.folderSettingsAre?.(at);
     return {
       user: user.settings, userError: user.error,
       project: at && project && !project.error ? { file: at, settings: project.settings } : null,

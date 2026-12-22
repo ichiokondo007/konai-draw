@@ -29,6 +29,7 @@ import { exportFile } from './render.ts';
 import type { ExportInfo } from './render.ts';
 import { readExportOptions } from '../core/exportOptions.ts';
 import { isExportOfOurs } from '../core/pngMeta.ts';
+import { isSvgOfOurs } from '../core/svgContext.ts';
 import { changesBetween } from '../core/liveSync.ts';
 import { noteAgentWrite, readLiveState } from '../main/liveState.ts';
 import { unusableName } from './workDir.ts';
@@ -147,9 +148,9 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
    * whether a file is replaced, or why not.
    */
   async function exportPath(to: unknown): Promise<{ full: string; replaced: boolean } | { error: string }> {
-    if (typeof to !== 'string' || !to.trim()) return { error: 'path must be where to write the picture: a .png inside the working folder, e.g. "docs/images/architecture.png"' };
+    if (typeof to !== 'string' || !to.trim()) return { error: 'path must be where to write the picture: a .png or .svg inside the working folder, e.g. "docs/images/architecture.png"' };
     const ext = path.extname(to).toLowerCase();
-    if (ext !== '.png') return { error: `path must end in .png (PNG is the format there is)${ext === '.konai' ? ': the drawing itself is the .konai file' : ''}` };
+    if (ext !== '.png' && ext !== '.svg') return { error: `path must end in .png or .svg (the formats there are)${ext === '.konai' ? ': the drawing itself is the .konai file' : ''}` };
     if (opts.noFolder) return { error: opts.noFolder };
     const unusable = unusableName(path.basename(to), platform);
     if (unusable) return { error: `${path.basename(to)}: ${unusable}` };
@@ -179,13 +180,14 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
     try {
       const st = await fs.lstat(full);
       if (!st.isFile()) return { error: `${to} is not a regular file` };
-      const ours = isExportOfOurs(new Uint8Array(await fs.readFile(full)));
+      const there = await fs.readFile(full);
+      const ours = ext === '.svg' ? isSvgOfOurs(there.subarray(0, 2000).toString('utf8')) : isExportOfOurs(new Uint8Array(there));
       if (!ours) {
         // Another name beside it that is free.
         const stem = path.join(path.dirname(to), path.basename(to, path.extname(to)));
-        let other = `${stem}-diagram.png`;
+        let other = `${stem}-diagram${ext}`;
         for (let n = 2; n < 100; n++) {
-          try { await fs.lstat(path.resolve(cwd, other)); other = `${stem}-diagram-${n}.png`; } catch { break; }
+          try { await fs.lstat(path.resolve(cwd, other)); other = `${stem}-diagram-${n}${ext}`; } catch { break; }
         }
         return { error: `${to} is there already and konai-draw did not export it (only its own exports are written over): choose another name, e.g. "${other.split(path.sep).join('/')}"` };
       }
@@ -357,7 +359,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
    * An icon is named by its id (`path`, or `library:path`), or by a word that is a picture's tag or name; `named`
    * says which id each such word was taken for.
    */
-  async function iconsFor(ops: unknown): Promise<{ icons: Map<string, Awaited<ReturnType<typeof loadIcon>>>; named: Record<string, string> } | { error: string }> {
+  async function iconsFor(ops: unknown, known: readonly Template[] = []): Promise<{ icons: Map<string, Awaited<ReturnType<typeof loadIcon>>>; named: Record<string, string> } | { error: string }> {
     const ids = new Set<string>();
     if (Array.isArray(ops)) {
       const list: readonly unknown[] = ops;
@@ -367,6 +369,16 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
         if ('nodes' in op && Array.isArray(op.nodes)) {
           const nodes: readonly unknown[] = op.nodes;
           for (const node of nodes) if (node && typeof node === 'object' && 'icon' in node && typeof node.icon === 'string') ids.add(node.icon);
+        }
+        // An update that changes a picture: its icon in set (or beside op, when there is no set).
+        if ('op' in op && op.op === 'update') {
+          const set: unknown = 'set' in op && op.set !== undefined ? op.set : op;
+          if (set && typeof set === 'object' && 'icon' in set && typeof set.icon === 'string') ids.add(set.icon);
+        }
+        // A template's picture slots: what fill writes for them.
+        if ('op' in op && op.op === 'template' && 'fill' in op && op.fill && typeof op.fill === 'object') {
+          const slots = templateNamed(known, 'id' in op ? op.id : undefined)?.slots ?? [];
+          for (const [k, v] of Object.entries(op.fill)) if (typeof v === 'string' && slots.some((sl) => sl.key === k && sl.what === 'icon')) ids.add(v);
         }
         if (!('element' in op)) continue;
         const el = op.element;
@@ -448,7 +460,10 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       if (expectedRevision !== undefined && expectedRevision !== d.revision) {
         return fail(`the drawing changed since revision ${String(expectedRevision)} (it is now ${d.revision || 'empty'}): describe it again`);
       }
-      const loaded = await iconsFor(ops);
+      // The templates, read when an operation names one — or when the drawing is empty (to say that there are some).
+      const wantsTemplate = Array.isArray(ops) && ops.some((op: unknown) => !!op && typeof op === 'object' && 'op' in op && op.op === 'template');
+      const known = wantsTemplate || !d.elements.length ? await templates() : [];
+      const loaded = await iconsFor(ops, known);
       if ('error' in loaded) return fail(loaded.error);
       // What a person changed since this server last wrote. A change written without having seen theirs is held
       // back once — nothing applied, their changes said — so that an agent looks before it writes over a person's
@@ -463,9 +478,6 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const icons = loaded.icons;
       const set = (await settings()).settings;
       const themes = allThemes(set.themes);
-      // The templates, read when an operation names one — or when the drawing is empty (to say that there are some).
-      const wantsTemplate = Array.isArray(ops) && ops.some((op: unknown) => !!op && typeof op === 'object' && 'op' in op && op.op === 'template');
-      const known = wantsTemplate || !d.elements.length ? await templates() : [];
       // The drawing's theme: the one kept with it; a drawing with nothing in it yet takes the settings' default.
       const usual = d.elements.length || d.appState.theme ? null : themeNamed(themes, set.defaults.theme);
       const drawingTheme = d.appState.theme ?? usual?.id ?? null;
@@ -521,10 +533,12 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const d = await read(full);
       if ('error' in d) return fail(d.error);
       if (!d.elements.length) return fail(`${String(file)} has nothing in it yet: draw it first (apply_ops), then export`);
-      const checked = readExportOptions(options);
-      if (typeof checked === 'string') return fail(checked);
       const target = await exportPath(to);
       if ('error' in target) return fail(target.error);
+      // The path's ending says what is written.
+      const svg = target.full.toLowerCase().endsWith('.svg');
+      const checked = readExportOptions({ ...(options && typeof options === 'object' ? options : {}), format: svg ? 'svg' : 'png' });
+      if (typeof checked === 'string') return fail(checked);
       const made = await (opts.exportDrawer ?? exportFile)(full, checked);
       if (typeof made === 'string') return fail(made);
       try {
@@ -536,12 +550,13 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       const i = made.info;
       const left = sceneNotes(d.elements, tableMeasure, d.appState.viewBackgroundColor).warnings.length;
       const notes = [
+        ...(svg ? ['an SVG has no scale (it is sharp at any size); its words are drawn in the fonts of where it is shown, held to their widths'] : []),
         ...(i.lowered ? [`drawn at scale ${i.scale}, not ${checked.scale}: a picture's long side is at most 8000 px`] : []),
         ...(i.notCarried === 'blur' ? ['the picture does not carry its drawing: the drawing has a blur, and what it hides would go with it'] : []),
         ...(left ? [`the drawing still has ${left} warning${left === 1 ? '' : 's'} (describe lists them)`] : []),
       ];
       return { ok: true, data: {
-        path: path.relative(await fs.realpath(opts.cwd), target.full).split(path.sep).join('/'), format: 'png', width: i.width, height: i.height, bytes: i.bytes, scale: i.scale,
+        path: path.relative(await fs.realpath(opts.cwd), target.full).split(path.sep).join('/'), format: svg ? 'svg' : 'png', width: i.width, height: i.height, bytes: i.bytes, ...(svg ? {} : { scale: i.scale }),
         ...(target.replaced ? { replaced: true } : {}), ...(i.carried ? { carriesDrawing: true } : {}), ...(notes.length ? { notes } : {}),
       } };
     },

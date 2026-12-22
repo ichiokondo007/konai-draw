@@ -35,3 +35,32 @@ test('amend replaces the present without adding an undo step', () => {
   assert.equal(h.canUndo(), false);
   assert.deepEqual(h.redo(), [{ id: 'a', w: 3 }]);
 });
+
+// ---- leftovers (2026-12-22): what goes with a step (a drawing's kinds) comes back with it ----
+test('a step may carry something beside the elements: undo and redo bring it back with them', () => {
+  const h = createHistory<{ id: string }, string[]>([], 200, []);
+  assert.deepEqual(h.meta(), []);
+  h.commit([{ id: 'a' }], ['er']);
+  h.commit([{ id: 'a' }, { id: 'b' }], ['er', 'wireframe']);
+  assert.deepEqual(h.meta(), ['er', 'wireframe']);
+  h.undo();
+  assert.deepEqual(h.meta(), ['er']);
+  h.undo();
+  assert.deepEqual(h.meta(), []);
+  h.redo(); h.redo();
+  assert.deepEqual(h.meta(), ['er', 'wireframe']);
+  // The same elements with something else beside them: no new step, the present one is told anew.
+  h.commit([{ id: 'a' }, { id: 'b' }], ['er']);
+  assert.deepEqual(h.meta(), ['er']);
+  h.undo();
+  assert.deepEqual(h.meta(), ['er']);
+  // amend keeps what goes with the step unless told; reset starts anew.
+  h.amend([{ id: 'a2' }]);
+  assert.deepEqual(h.meta(), ['er']);
+  h.reset([{ id: 'z' }], ['json']);
+  assert.deepEqual([h.meta(), h.canUndo()], [['json'], false]);
+  // A history that carries nothing works as before.
+  const plain = createHistory<{ id: string }>([]);
+  plain.commit([{ id: 'a' }]);
+  assert.equal(plain.meta(), undefined);
+});

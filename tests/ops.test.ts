@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { cpuMs, quick } from './fixtures/cpu.ts';
 import { applyOps, describeScene, MAX_OPS, namedColor } from '../src/core/ops.ts';
 import type { OpsContext } from '../src/core/ops.ts';
 import { createElement, DEFAULT_STYLE } from '../src/core/elements.ts';
@@ -171,11 +172,11 @@ test('nothing may be moved or copied outside the drawing area', () => {
 
 test('a big list on a big drawing stays quick', () => {
   const shapes: DrawElement[] = Array.from({ length: 3000 }, (_, i) => ({ ...createElement('rectangle', (i % 60) * 100, Math.floor(i / 60) * 100), id: `s${i}`, width: 50, height: 50 }));
-  const t0 = performance.now();
-  ok(applyOps(shapes, Array.from({ length: MAX_OPS }, (_, i) => ({ op: 'connect', from: `s${i}`, to: `s${i + 1}` })), ctx()));
-  ok(applyOps(shapes, Array.from({ length: 3 }, () => ({ op: 'duplicate', ids: shapes.map((s) => s.id) })), ctx()));
-  const ms = performance.now() - t0;
-  assert.ok(ms < 5000, `${Math.round(ms)} ms`);
+  // (Processor time, the best of three: a busy machine does not fail it — tests/fixtures/cpu.ts.)
+  quick(() => {
+    ok(applyOps(shapes, Array.from({ length: MAX_OPS }, (_, i) => ({ op: 'connect', from: `s${i}`, to: `s${i + 1}` })), ctx()));
+    ok(applyOps(shapes, Array.from({ length: 3 }, () => ({ op: 'duplicate', ids: shapes.map((s) => s.id) })), ctx()));
+  }, 5000);
 });
 
 test('colour names and levels', () => {
@@ -344,9 +345,7 @@ test('presets keep a shape\'s text readable; pictures may overlap; a line turnin
 });
 
 test('huge shapes do not slow the warnings down; describe shows the sides of connections', () => {
-  const t0 = performance.now();
-  ok(applyOps([], Array.from({ length: 60 }, (_, i) => ({ op: 'create', element: { type: 'rectangle', x: -50000 + i, y: -50000, width: 100000, height: 100000 } })), ctx()));
-  assert.ok(performance.now() - t0 < 3000, `${Math.round(performance.now() - t0)} ms`);
+  quick(() => { ok(applyOps([], Array.from({ length: 60 }, (_, i) => ({ op: 'create', element: { type: 'rectangle', x: -50000 + i, y: -50000, width: 100000, height: 100000 } })), ctx())); }, 3000);
   const r = ok(applyOps([], [
     { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0 } },
     { op: 'create', ref: 'b', element: { type: 'rectangle', x: 0, y: 300 } },
@@ -839,4 +838,24 @@ test('shapes: what cannot be is refused', () => {
     const r = applyOps(made.elements, [op], ctx());
     assert.ok(!r.ok && why.test(r.error), r.ok ? 'ok' : r.error);
   }
+});
+
+test('the measure of the timing tests: processor time, the best of up to three goes; what is over the limit fails', () => {
+  // A processor clock of the test's own (the real one's steps differ from system to system): work "uses" what it says.
+  let now = 0, goes = 0;
+  const used = () => now;
+  // Slow once, then quick: done again, the quick go counts.
+  const best = cpuMs(() => { now += goes++ === 0 ? 60 : 1; }, 30, used);
+  assert.ok(goes === 2 && best === 1, `${goes} goes, ${best} ms`);
+  // Under the limit at once: one go.
+  goes = 0;
+  cpuMs(() => { goes++; now += 5; }, 30, used);
+  assert.equal(goes, 1);
+  // Always over: three goes, and quick refuses it.
+  goes = 0;
+  assert.throws(() => quick(() => { goes++; now += 20; }, 10, used), /processor time/);
+  assert.equal(goes, 3);
+  // Waiting is not work: a pause on the clock uses (next to) no processor time — by the real measure.
+  const idle = cpuMs(() => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); }, 150);
+  assert.ok(idle < 150, `${idle} ms`);
 });

@@ -34,6 +34,7 @@ import type { OpsResult } from '../core/ops.ts';
 import { allThemes } from '../core/theme.ts';
 import type { Theme } from '../core/theme.ts';
 import type { KindRecord } from '../core/kinds.ts';
+import type { DecodedImage } from '../importImage.ts';
 import { templateNamed } from '../core/templates.ts';
 import type { Template } from '../core/templates.ts';
 import { DEFAULT_LIVE_PREFS } from '../core/liveSync.ts';
@@ -201,6 +202,8 @@ export interface LiveState {
 
 /** A picture made for handing on: its PNG (a data URL), the scale it was drawn at (lowered when it would be too long), how many elements it shows, and the drawing for it to carry (null: not carried). */
 export interface ExportedDrawing { png: string; scale: number; lowered: boolean; elements: number; drawing: string | null; notCarried?: 'blur' }
+/** A drawing as an SVG (see core/svgContext.ts), its size in px. */
+export interface ExportedSvg { svg: string; width: number; height: number; elements: number }
 
 export interface EditorState {
   elements: DrawElement[];
@@ -303,7 +306,7 @@ export interface Editor {
   readonly panel: HTMLElement;
   readonly api: KonaiApi | null;
   readonly state: EditorState;
-  readonly history: History<DrawElement>;
+  readonly history: History<DrawElement, KindRecord[]>;
   /** Picture data for image elements. Kept outside the undo history: entries are only ever added. */
   readonly images: ImageStore;
   /** The gesture in progress, or null. */
@@ -340,7 +343,8 @@ export interface Editor {
   /** Record the current elements as an undo step and mark the file as changed. */
   commit(): void;
   /** Apply a list of operations as one undo step, all or nothing (see core/ops.ts and applyOpsNow). */
-  applyOps(ops: unknown, opts?: { expectedRevision?: number }): OpsResult & { revision: number };
+  /** `icons`: pictures already read, by the names the operations call them (a template's picture slot filled in the pick window). */
+  applyOps(ops: unknown, opts?: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>> }): OpsResult & { revision: number };
   afterChange(): void;
   /** The one way to change the elements; unbinds gone shapes, puts bound ends back on their shapes, drops gone ids from the selection. No undo step. */
   setElements(elements: DrawElement[]): void;
@@ -401,6 +405,8 @@ export interface Editor {
   openFile(): Promise<void>;
   saveFile(saveAs: boolean): Promise<void>;
   exportPng(): Promise<void>;
+  /** The drawing as an SVG file, where the user says. */
+  exportSvg(): Promise<void>;
   /**
    * A drawing given as file text, opened and drawn to a PNG data URL as the PNG export does (its texts measured in
    * their fonts first): all of it, or `region`; the long side at most `maxSide`. Null when it cannot be read or is
@@ -408,7 +414,7 @@ export interface Editor {
    */
   renderDrawing(text: string, region: Box | null, maxSide: number, showIds?: boolean): Promise<string | null>;
   /** files.ts: a drawing's text as a picture to hand on (see core/exportOptions.ts for `options`), with the text of what was drawn; or why not. */
-  exportDrawing(text: string, options: unknown): Promise<ExportedDrawing | { error: string }>;
+  exportDrawing(text: string, options: unknown): Promise<ExportedDrawing | ExportedSvg | { error: string }>;
   /** The id tags the last renderDrawing with showIds drew (none otherwise). */
   idTags(): readonly IdTag[];
   /** Put the selected elements on the clipboard as a PNG and say so. */
@@ -483,6 +489,8 @@ export interface Editor {
   liveTake(change: LiveChange): Promise<void>;
   liveSettle(): Promise<void>;
   drawLive(ctx: CanvasRenderingContext2D): void;
+  /** The selection frame as it was last drawn (while a change slides: where the element is shown): for the tests. */
+  frameShown: SelectionFrame | null;
   /** liveSync.ts: the elements as they are shown just now — while a change of the file is still appearing, what has not come yet is left out, what is coming is faint, what moves is on its way. The list itself when nothing is in motion. */
   presentLive(elements: readonly DrawElement[]): readonly DrawElement[];
   /**
@@ -606,7 +614,8 @@ export function createEditor(): Editor {
     copiedStyleFrom: null,
     cellSelection: null,
   };
-  const history = createHistory<DrawElement>([]);
+  // (A step carries what the drawing remembers of its kinds: undone with it.)
+  const history = createHistory<DrawElement, KindRecord[]>([], 200, []);
   const images = createImageStore(() => requestDraw());
   let autosaveTimer: number | undefined;
   let framePending = false;
@@ -661,14 +670,21 @@ export function createEditor(): Editor {
     // A line being drawn is shown with its ends already on the shapes they will bind to.
     // (A change of the file that is still being shown — added elements appearing, moved ones sliding — is drawn as far as it has come: liveSync.ts.)
     const drawing = action?.mode === 'draw' ? updateBoundArrows([...state.elements, shownWhileDrawn(action)]) : editor.presentLive(state.elements);
-    const line = editing ? null : selectedLine();
+    // While a change is shown, a selected element's frame and handles stand where it is shown (on its way), not where it will be.
+    const onWay = drawing === state.elements || action?.mode === 'draw' || !sel.length ? null : new Map(drawing.map((el) => [el.id, el]));
+    const shownSel = onWay ? sel.map((el) => onWay.get(el.id) ?? el) : sel;
+    const lineNow = editing ? null : selectedLine();
+    const lineShown = lineNow && onWay ? onWay.get(lineNow.id) : lineNow;
+    const line = lineShown && isLinear(lineShown) ? lineShown : lineNow;
     const blockArrow = editing ? null : selectedBlockArrow();
     const candidate = bindCandidate();
+    const frame = editing || line ? null : currentFrame(shownSel);
+    editor.frameShown = frame;
     drawScene(ctx, rc, drawing, state.view, {
       background: state.background,
       dpr: window.devicePixelRatio || 1,
-      selected: sel,
-      selectionFrame: editing || line ? null : currentFrame(sel),
+      selected: shownSel,
+      selectionFrame: frame,
       endHandles: line ? endHandles(line) : null,
       waypoints: line ? waypointHandles(line, WAYPOINT_GAP / state.view.zoom) : null,
       // A lone block arrow's yellow handles; a lone elbow's one, on the section its turn moves.
@@ -771,7 +787,7 @@ export function createEditor(): Editor {
   const sceneText = () => serialize(state.elements, appStateNow(), images.files());
 
   function commit() {
-    history.commit(state.elements);
+    history.commit(state.elements, state.kinds);
     state.revision++;
     state.dirty = true;
     afterChange();
@@ -782,7 +798,7 @@ export function createEditor(): Editor {
    * is going on, or when `expectedRevision` is given and the drawing has changed since (an agent working from an
    * old look of it). A text being typed is finished first.
    */
-  function applyOpsNow(ops: unknown, opts: { expectedRevision?: number } = {}): OpsResult & { revision: number } {
+  function applyOpsNow(ops: unknown, opts: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>> } = {}): OpsResult & { revision: number } {
     if (editor.action) return { ok: false, error: 'busy: a drag or drawing is going on', index: -1, revision: state.revision };
     // The 表の色 window shows colours not yet kept: an agent waits until it is closed.
     if (document.getElementById('table-colors')?.hidden === false) return { ok: false, error: 'busy: the table colours window is open', index: -1, revision: state.revision };
@@ -791,7 +807,8 @@ export function createEditor(): Editor {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
     }
     const r = applyOps(state.elements, ops, { measure, now: Date.now(), style: state.currentStyle, font: state.currentFont, direction: state.diagramDirection ?? state.settingsLayer.defaults.direction, background: state.background, themes: allThemes(state.ownThemes), theme: state.theme, kinds: state.kinds,
-      template: (id) => templateNamed(state.templates, id) ?? `no template ${id}` });
+      template: (id) => templateNamed(state.templates, id) ?? `no template ${id}`,
+      ...(opts.icons ? { image: (id: string) => opts.icons?.[id] ?? `no icon ${id}` } : {}) });
     if (!r.ok) return { ...r, revision: state.revision };
     // A theme an operation named is the drawing's from here on (saved in its file), with its paper colour.
     if (r.theme) state.theme = r.theme;
@@ -941,6 +958,7 @@ export function createEditor(): Editor {
     openFile: notInstalled('openFile'),
     saveFile: notInstalled('saveFile'),
     exportPng: notInstalled('exportPng'),
+    exportSvg: notInstalled('exportSvg'),
     renderDrawing: notInstalled('renderDrawing'),
     exportDrawing: notInstalled('exportDrawing'),
     pictureOf: notInstalled('pictureOf'),
@@ -979,6 +997,7 @@ export function createEditor(): Editor {
     liveTake: async () => undefined,
     liveSettle: async () => undefined,
     drawLive: () => undefined,
+    frameShown: null,
     presentLive: (elements) => elements,
     fitToScene: notInstalled('fitToScene'),
     drawNavigator: () => {},

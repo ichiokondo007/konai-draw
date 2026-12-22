@@ -40,10 +40,25 @@ export interface DiagramHost {
   style(raw: unknown, filled: boolean, path: string): Partial<ElementStyle>;
 }
 
-const NODE_FIELDS = ['key', 'label', 'shape', 'style', 'icon', 'width', 'height'];
-const EDGE_FIELDS = ['from', 'to', 'key', 'label', 'style', 'kind', 'route', 'startArrowhead', 'endArrowhead'];
+const NODE_FIELDS = ['key', 'label', 'shape', 'style', 'icon', 'width', 'height', 'labelSize', 'fontSize', 'labelFont', 'fontFamily', 'font'];
+const EDGE_FIELDS = ['from', 'to', 'key', 'label', 'style', 'kind', 'route', 'startArrowhead', 'endArrowhead', 'labelSize', 'fontSize', 'labelFont', 'fontFamily', 'font'];
 const GROUP_FIELDS = ['key', 'label', 'members', 'style'];
 const DIAGRAM_FIELDS = ['op', 'nodes', 'edges', 'groups', 'layout', 'nodesep', 'ranksep', 'x', 'y'];
+
+/**
+ * The size and the font of a node's or an edge's text — labelSize or fontSize; labelFont, fontFamily or font —
+ * beside its fields or in its style, as the fields an operation takes, and its style without them.
+ */
+function textSizeOf(entry: Fields): { textSize: Record<string, unknown>; style: unknown } {
+  const st = entry.style;
+  const inStyle = isFields(st) ? st.labelSize ?? st.fontSize : undefined;
+  const fontInStyle = isFields(st) ? st.labelFont ?? st.fontFamily ?? st.font : undefined;
+  const said = entry.labelSize ?? entry.fontSize ?? inStyle;
+  const font = entry.labelFont ?? entry.fontFamily ?? entry.font ?? fontInStyle;
+  let style: unknown = st;
+  if (isFields(st) && (inStyle !== undefined || fontInStyle !== undefined)) { const { labelSize: _l, fontSize: _f, labelFont: _lf, fontFamily: _ff, font: _n, ...rest } = st; style = Object.keys(rest).length ? rest : undefined; }
+  return { textSize: { ...(said === undefined ? {} : { labelSize: said }), ...(font === undefined ? {} : { labelFont: font }) }, style };
+}
 
 /** The entries of a list field, each an object with only the fields its kind takes. */
 function entries(raw: Fields, name: string, allowed: readonly string[], kind: string): Fields[] {
@@ -140,6 +155,7 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
     if (node.shape !== undefined && !isShapeName(node.shape)) throw new DiagramError(`${path}.shape must be one of ${SHAPE_NAMES.join(', ')}`);
     if (node.icon !== undefined && node.icon !== null && (typeof node.icon !== 'string' || !node.icon)) throw new DiagramError(`${path}.icon must be an icon id, or null for none`);
     const icon = typeof node.icon === 'string' ? node.icon : undefined;
+    const { textSize, style: nodeStyle } = textSizeOf(node);
     const size: Record<string, unknown> = {};
     if (node.width !== undefined) size.width = node.width;
     if (node.height !== undefined) size.height = node.height;
@@ -147,7 +163,7 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
     if (!there) {
       if (icon !== undefined && node.shape !== undefined && node.shape !== 'rectangle') throw new DiagramError(`${path}: a node with an icon is a rectangle`);
       const labels = label ? { labels: { [icon === undefined ? 'center' : 'bottom']: label } } : {};
-      host.run({ op: 'create', element: { type: node.shape ?? 'rectangle', x: 0, y: 0, key, ...labels, ...(node.style === undefined ? {} : { style: node.style }), ...size } }, node.style === undefined ? path : `${path}.style`);
+      host.run({ op: 'create', element: { type: node.shape ?? 'rectangle', x: 0, y: 0, key, ...labels, ...(nodeStyle === undefined ? {} : { style: nodeStyle }), ...size, ...textSize } }, nodeStyle === undefined ? path : `${path}.style`);
       if (icon !== undefined) addPicture(host, key, icon, path, size);
       madeNodes.push(key);
       return;
@@ -156,7 +172,7 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
     const shape = there.type === 'rectangle' || there.type === 'ellipse' || there.type === 'diamond';
     if (!shape && (label !== undefined || node.shape !== undefined || node.icon !== undefined)) throw new DiagramError(`${path}: ${key} is a ${there.type}; only its style, its lines and its place are a diagram's`);
     if (node.shape !== undefined && node.shape !== shapeOf(there)) host.run({ op: 'update', id: there.id, set: { shape: node.shape } }, `${path}.shape`);
-    const set: Record<string, unknown> = { ...(node.style === undefined ? {} : host.style(node.style, true, `${path}.style`)), ...size };
+    const set: Record<string, unknown> = { ...(nodeStyle === undefined ? {} : host.style(nodeStyle, true, `${path}.style`)), ...size, ...textSize };
     if (Object.keys(set).length) host.run({ op: 'update', id: there.id, set }, path);
     // Its picture: put in, changed for another, or taken away; its text sits under a picture, else in the middle.
     const picture = pictureOf(there, host.all());
@@ -246,15 +262,17 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
     const label = text(edge.label, `${path}.label`);
     const looks: Record<string, unknown> = {};
     for (const k of ['route', 'startArrowhead', 'endArrowhead']) if (edge[k] !== undefined) looks[k] = edge[k];
+    const { textSize, style: edgeStyle } = textSizeOf(edge);
+    Object.assign(looks, textSize);
     const there = host.keyed(key);
     if (!there) {
-      host.run({ op: 'connect', from: from.id, to: to.id, key, ...(edge.kind === undefined ? {} : { kind: edge.kind }), ...(label ? { label } : {}), ...(edge.style === undefined ? {} : { style: edge.style }), ...looks }, path);
+      host.run({ op: 'connect', from: from.id, to: to.id, key, ...(edge.kind === undefined ? {} : { kind: edge.kind }), ...(label ? { label } : {}), ...(edgeStyle === undefined ? {} : { style: edgeStyle }), ...looks }, path);
       return;
     }
     if (!isLinear(there)) throw new DiagramError(`${path}: key ${key} names a ${there.type}, not a line`);
     if (edge.kind !== undefined && edge.kind !== there.type) throw new DiagramError(`${path}.kind: a ${there.type} stays a ${there.type}; delete it and write the edge again`);
     if (there.startBinding?.elementId !== from.id || there.endBinding?.elementId !== to.id) host.run({ op: 'reconnect', id: there.id, from: from.id, to: to.id }, path);
-    const set = { ...(edge.style === undefined ? {} : host.style(edge.style, false, `${path}.style`)), ...looks };
+    const set = { ...(edgeStyle === undefined ? {} : host.style(edgeStyle, false, `${path}.style`)), ...looks };
     if (Object.keys(set).length) host.run({ op: 'update', id: there.id, set }, path);
     if (label !== undefined && label !== (there.label ?? '')) host.run({ op: 'label', id: there.id, slot: 'line', text: label }, `${path}.label`);
   });

@@ -40,8 +40,10 @@ export function fontNamed(value: unknown): FontId | null {
   if (typeof value !== 'string') return null;
   const word = plain(value);
   if (!word) return null;
-  return FONTS.find((f) => plain(f.id) === word || plain(f.label) === word || f.families.some((family) => plain(family) === word))?.id ?? null;
+  return FONTS.find((f) => plain(f.id) === word || plain(f.label) === word || f.families.some((family) => plain(family) === word))?.id ?? IN_ENGLISH[word] ?? null;
 }
+/** The app's names for the fonts as they are said in English (a request in Japanese says 筆ペン; a model may write brushpen). */
+const IN_ENGLISH: Readonly<Record<string, FontId>> = { brushpen: 'zen-kurenaido', brush: 'zen-kurenaido', marker: 'yusei-magic', pen: 'yomogi', penmanship: 'klee-one' };
 
 /** The fonts there are, for saying to someone who named none of them: each id, with the app's name for it. */
 export function fontsSaid(): string {

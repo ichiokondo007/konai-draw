@@ -11,7 +11,17 @@ import { revisionOf } from '../src/mcp/tools.ts';
 
 const drawing = (label: string): string => JSON.stringify({ type: 'konai-draw', version: 2, elements: [{ id: 'aaaaaaaaaaaaaaaa', type: 'rectangle', x: 0, y: 0, width: 100, height: 60, labels: { center: label } }] });
 /** Written as the MCP server writes: a temporary file, then a rename over the drawing. */
-const writeOver = (file: string, text: string) => { writeFileSync(`${file}.tmp`, text); renameSync(`${file}.tmp`, file); };
+const writeOver = async (file: string, text: string): Promise<void> => {
+  writeFileSync(`${file}.tmp`, text);
+  // (On Windows a file that is being read — by the watch under test, in this very process — cannot be renamed
+  // over until the read is done: tried again after a pause that lets it finish, as the server itself tries again.)
+  for (let go = 0; ; go++) {
+    try { renameSync(`${file}.tmp`, file); return; } catch (err) {
+      if (go >= 80 || !(err instanceof Error && 'code' in err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES'))) throw err;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+  }
+};
 const until = async (ok: () => boolean, ms = 4000) => { const end = Date.now() + ms; while (!ok() && Date.now() < end) await new Promise((r) => setTimeout(r, 20)); return ok(); };
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -32,13 +42,13 @@ test('a change from outside is handed on once, with the new text; the same text 
   const file = join(dir, 'a.konai');
   writeFileSync(file, drawing('A'));
   await watch.watch(file, drawing('A'));
-  writeOver(file, drawing('B'));
+  await writeOver(file, drawing('B'));
   assert.ok(await until(() => got.length === 1), 'the change arrives');
   assert.deepEqual({ file: got[0].file, text: got[0].text, revision: got[0].revision, gone: got[0].gone }, { file, text: drawing('B'), revision: revisionOfText(drawing('B')), gone: false });
-  writeOver(file, drawing('B'));
+  await writeOver(file, drawing('B'));
   await pause(500);
   assert.equal(got.length, 1, 'nothing new, nothing said');
-  writeOver(file, drawing('C'));
+  await writeOver(file, drawing('C'));
   assert.ok(await until(() => got.length === 2));
   assert.equal(got[1].text, drawing('C'));
 }));
@@ -48,7 +58,7 @@ test('what the app wrote itself is not handed back to it; a look on demand finds
   writeFileSync(file, drawing('A'));
   await watch.watch(file, drawing('A'));
   watch.wrote(file, drawing('mine'));
-  writeOver(file, drawing('mine'));
+  await writeOver(file, drawing('mine'));
   await pause(500);
   assert.equal(got.length, 0);
   // Asked at once (before saving): the change is the answer, and it is not said a second time.
@@ -65,22 +75,22 @@ test('another file of the folder, a file half written, and a drawing no longer w
   writeFileSync(file, drawing('A'));
   writeFileSync(other, drawing('B'));
   await watch.watch(file, drawing('A'));
-  writeOver(other, drawing('B2'));
+  await writeOver(other, drawing('B2'));
   writeFileSync(file, '{"type":"konai-draw","elements":[');
   await pause(500);
   assert.equal(got.length, 0, 'not a drawing yet: not handed on');
-  writeOver(file, drawing('A2'));
+  await writeOver(file, drawing('A2'));
   assert.ok(await until(() => got.length === 1));
   // Another drawing is opened: the first is watched no more.
   await watch.watch(other, drawing('B2'));
-  writeOver(file, drawing('A3'));
+  await writeOver(file, drawing('A3'));
   await pause(500);
   assert.equal(got.length, 1);
-  writeOver(other, drawing('B3'));
+  await writeOver(other, drawing('B3'));
   assert.ok(await until(() => got.length === 2));
   assert.equal(got[1].file, other);
   await watch.watch(null, null);
-  writeOver(other, drawing('B4'));
+  await writeOver(other, drawing('B4'));
   await pause(500);
   assert.equal(got.length, 2);
 }));

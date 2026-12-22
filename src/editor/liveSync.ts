@@ -4,7 +4,7 @@
 // flickers and the selection and the view stay; what the person has changed and not yet saved stays theirs.
 // What came in is one step of the history, lit for a moment, and said in a line. Nothing about watching files
 // is here (main/liveWatch.ts), nor about merging (core).
-import { SLIDE, easeOut, mergeLive, movedOnly, placeOf, printOf, printsOf, revealPlan, slideFrame } from '../core/liveSync.ts';
+import { SLIDE, carriedMoves, easeOut, mergeLive, movedOnly, placeOf, printOf, printsOf, revealPlan, slideFrame } from '../core/liveSync.ts';
 import type { Move, Place } from '../core/liveSync.ts';
 import { parse } from '../core/scene.ts';
 import { outerBounds, unionOuterBounds } from '../core/rotate.ts';
@@ -157,12 +157,19 @@ export function installLiveSync(editor: Editor): void {
     pointer.textContent = `${cy < 0 ? '↑' : cy > h ? '↓' : cx < 0 ? '←' : '→'} ここが変わりました`;
     pointer.hidden = false;
   }
+  /** 見る, and the pointer: the view goes to `box` — sliding there as it does after a change (at once with less motion). */
   function goTo(box: Box | null) {
     if (!box) return;
     pointer.hidden = true;
     stopView();
-    state.view = viewOn(box);
-    editor.updateUi();
+    const from = state.view, to = viewOn(box);
+    if (lessMotion() || (to.zoom === from.zoom && to.scrollX === from.scrollX && to.scrollY === from.scrollY)) {
+      state.view = to;
+      editor.updateUi();
+    } else {
+      viewMove = { from, to, at: now() };
+      live.viewTo = to;
+    }
     editor.requestDraw();
   }
 
@@ -438,6 +445,8 @@ export function installLiveSync(editor: Editor): void {
     const reworked = m.changed.filter((id) => !quiet.has(id));
     const came = new Set([...m.added, ...reworked]);
     const movedIds = new Set(places.moved.map((v) => v.id));
+    // What was reworked and stands elsewhere too is carried there as its new self (lit and counted as reworked all the same).
+    const carried = carriedMoves(before, state.elements, reworked);
     const box = unionOuterBounds(state.elements.filter((el) => (came.size ? came.has(el.id) : movedIds.has(el.id))));
     pointer.hidden = true;
     // The view first (to what changed, or kept on the whole drawing), then the change: an eye cannot follow both.
@@ -446,7 +455,7 @@ export function installLiveSync(editor: Editor): void {
     // What merely moved slides to its place and what was added appears in turn — unless the change had to wait for the person (it then comes in at once).
     const addedIds = new Set(m.added);
     if (waited) endShow();
-    else startShow(state.elements.filter((el) => addedIds.has(el.id)), places.moved, performance.now() - lastTouch < 2000, viewMs);
+    else startShow(state.elements.filter((el) => addedIds.has(el.id)), [...places.moved, ...carried], performance.now() - lastTouch < 2000, viewMs);
     live.conflicts = m.conflicts;
     live.taken++;
     // Texts written elsewhere were measured by guess: measured again in their fonts, as on opening.
@@ -503,7 +512,11 @@ export function installLiveSync(editor: Editor): void {
     if (shown.length > LIT_EACH) {
       const all = unionOuterBounds(shown);
       if (all) frame(all, fade, false);
-    } else for (const el of shown) frame(outerBounds(el), fade * appeared(el.id, t), false);
+    } else {
+      // What is still sliding is lit where it is shown just now.
+      const sliding = midSlide();
+      for (const el of shown) { const at = sliding.get(el.id); frame(outerBounds(at ? { ...el, ...at } as DrawElement : el), fade * appeared(el.id, t), false); }
+    }
     if (age < GHOST_MS) for (const g of lit.ghosts) frame(g, 1 - age / GHOST_MS, true);
     ctx.restore();
     // Fading: drawn again until it is gone.

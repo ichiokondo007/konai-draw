@@ -1,6 +1,7 @@
-# The smoke test (the real app, driven) on Linux and Windows. On Windows its windows are real ones and checks
-# that lean on time may fail there: it runs, its log is kept, and it does not fail the whole (until it is steady).
-# See docs/superpowers/specs/2026-12-21-windows-design.md §3.1.
+# The smoke test (the real app, driven) on Linux and Windows; its log is kept. On Windows its windows are real
+# ones: the test sets the page's size itself (scripts/smoke/main.cjs), so both run the same checks and a failure on
+# either fails the whole. See docs/superpowers/specs/2026-12-21-windows-design.md §3.1 and
+# docs/superpowers/specs/2026-12-22-leftovers-design.md §4.
 name: smoke
 on:
   push:
@@ -34,7 +35,6 @@ jobs:
         shell: pwsh
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - name: smoke test
-        continue-on-error: ${{ runner.os == 'Windows' }}
         shell: bash
         run: set -o pipefail; npm run smoke 2>&1 | tee smoke.log
       - name: keep the log

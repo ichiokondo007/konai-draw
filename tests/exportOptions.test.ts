@@ -13,9 +13,9 @@ const good = (raw: unknown) => { const r = readExportOptions(raw); assert.ok(typ
 const bad = (raw: unknown): string => { const r = readExportOptions(raw); assert.ok(typeof r === 'string'); return r; };
 
 test('the options as they are when nothing is said, and as written', () => {
-  assert.deepEqual(good({}), { scale: 2, padding: 16, background: null, only: null, embed: true });
+  assert.deepEqual(good({}), { scale: 2, padding: 16, background: null, only: null, embed: true, format: 'png' });
   assert.deepEqual(EXPORT_DEFAULTS, { scale: 2, padding: 16 });
-  assert.deepEqual(good({ scale: 3, padding: 0, background: 'transparent', only: ['a', 'b'], embed: false }), { scale: 3, padding: 0, background: 'transparent', only: ['a', 'b'], embed: false });
+  assert.deepEqual(good({ scale: 3, padding: 0, background: 'transparent', only: ['a', 'b'], embed: false }), { scale: 3, padding: 0, background: 'transparent', only: ['a', 'b'], embed: false, format: 'png' });
   assert.equal(good({ background: 'white' }).background, '#ffffff');
   assert.equal(good({ background: '#FFEEDD' }).background, '#ffeedd');
   assert.equal(good({ background: 'cream' }).background?.startsWith('#'), true);
@@ -28,6 +28,8 @@ test('what cannot be is refused, with what can', () => {
   assert.match(bad({ only: [] }), /only must be a list of keys/);
   assert.match(bad({ only: 'a' }), /only must be a list of keys/);
   assert.match(bad({ embed: 'yes' }), /embed must be true or false/);
+  assert.match(bad({ format: 'jpg' }), /format must be png or svg/);
+  assert.equal(good({ format: 'svg' }).format, 'svg');
 });
 
 test('the scale is lowered when the picture would be longer than 8000 px', () => {
