@@ -52,6 +52,10 @@ export interface Expect {
   soft?: { radius: number };
   /** An area is to be coloured in to mark these boxes: a filled shape under each of them (or see-through over it). */
   mark?: string[];
+  /** A cloud is to be drawn round these boxes as their background: one filled wavy outline (a freeshape whose outline is a curve, or a cloud shape) that holds each of them and lies behind it. */
+  cloud?: string[];
+  /** These lines (from, to: boxes by name) are to be drawn as curves. */
+  curved?: [string, string][];
   /** Words that are to come from the top down in this order (a sequence diagram's messages): each entry its wordings; those on lines are to be level. */
   order?: string[][];
   /** The picture each of these boxes is to carry: [box, icon id] (the icon that suits its role, of the case's library). */
@@ -116,6 +120,10 @@ export interface Metrics {
   soft?: Found;
   /** With an area to colour in asked for (see Expect.mark): the boxes it marks. Left out otherwise. */
   mark?: Found;
+  /** With a cloud asked for (see Expect.cloud): the boxes it is drawn round. Left out otherwise. */
+  cloud?: Found;
+  /** With curved lines asked for (see Expect.curved): those drawn as curves. Left out otherwise. */
+  curved?: Found;
   /** With an order asked for (see Expect.order): the words found in their order from the top (and level, on a line). Left out otherwise. */
   order?: Found;
   /** With pictures asked for by role (see Expect.icons): the boxes that carry the one that suits them. Left out otherwise. */
@@ -433,6 +441,21 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     mark = tally(expect.mark.filter((name) => !marked(name)), expect.mark.length);
   }
 
+  // A cloud as a background: one filled wavy outline holding each box named, behind it.
+  let cloud: Found | undefined;
+  if (expect.cloud) {
+    const clouds = els.filter((el) => el.backgroundColor !== 'transparent' && ((el.type === 'freeshape' && el.form === 'curve' && el.points.length >= 6) || shapeOf(el) === 'cloud'));
+    const boxes = expect.cloud.map((name) => found.get(name));
+    const one = clouds.find((c) => boxes.every((box) => !!box && box !== c && holds(outerBounds(c), outerBounds(box)) && els.indexOf(c) < els.indexOf(box)));
+    cloud = tally(one ? [] : expect.cloud.filter((name) => { const box = found.get(name); return !box || !clouds.some((c) => box !== c && holds(outerBounds(c), outerBounds(box)) && els.indexOf(c) < els.indexOf(box)); }).concat(clouds.length ? [] : ['no cloud']).slice(0, expect.cloud.length), expect.cloud.length);
+    if (!one && cloud.found === cloud.total) cloud = tally(['not one cloud round them all'], expect.cloud.length);
+  }
+  // Lines drawn as curves: a line from the one box to the other whose route is a curve.
+  let curved: Found | undefined;
+  if (expect.curved) {
+    curved = tally(expect.curved.filter(([from, to]) => { const a = ids(from), b = ids(to); return !lines.some((l) => l.route === 'curve' && !!l.startBinding && !!l.endBinding && a.has(l.startBinding.elementId) && b.has(l.endBinding.elementId)); }).map(([from, to]) => `${from}>${to}`), expect.curved.length);
+  }
+
   // An order from the top: each wording on an element below the one before; a line that says it runs level.
   let ordered: Found | undefined;
   if (expect.order) {
@@ -508,11 +531,11 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const looseLines = lines.filter((l) => (!l.startBinding || !l.endBinding) && !rails.has(l.id)).length;
   const asked = complete && all(boxes) && all(links) && all(texts) && all(images)
     && (!edit || (all(edit.boxIdsKept) && edit.targetChanged !== false && (!edit.othersUnchanged || all(edit.othersUnchanged))));
-  const pass = asked && (!themed || all(themed)) && (!pictured || all(pictured)) && (!soft || all(soft)) && (!mark || all(mark)) && (!ordered || all(ordered)) && all(pinLinks) && (expect.tied !== true || looseLines === 0) && rails.size >= (expect.minRails ?? 0) && warnings.total === 0;
+  const pass = asked && (!themed || all(themed)) && (!pictured || all(pictured)) && (!soft || all(soft)) && (!mark || all(mark)) && (!cloud || all(cloud)) && (!curved || all(curved)) && (!ordered || all(ordered)) && all(pinLinks) && (expect.tied !== true || looseLines === 0) && rails.size >= (expect.minRails ?? 0) && warnings.total === 0;
   // By the rule there was at first (pins drawn as boxes were so many overlaps then).
   const passBefore = asked && warnings.overlap + warnings.label + warnings.lineAcross + warnings.pins === 0;
   return {
-    complete, boxes, links, texts, shapes, groups, images, pinLinks, ...(ordered ? { order: ordered } : {}), ...(soft ? { soft } : {}), ...(mark ? { mark } : {}), ...(pictured ? { icons: pictured } : {}), ...(themed ? { theme: themed } : {}), warnings, hints,
+    complete, boxes, links, texts, shapes, groups, images, pinLinks, ...(ordered ? { order: ordered } : {}), ...(soft ? { soft } : {}), ...(mark ? { mark } : {}), ...(cloud ? { cloud } : {}), ...(curved ? { curved } : {}), ...(pictured ? { icons: pictured } : {}), ...(themed ? { theme: themed } : {}), warnings, hints,
     crossings: crossingPairs(lines).length, rails: rails.size, looseLines,
     elements: { total: els.length, byType },
     size: bounds ? { width: Math.round(bounds.width), height: Math.round(bounds.height) } : null,
