@@ -5,19 +5,20 @@
 import assert from 'node:assert/strict';
 
 /** The processor time `work` takes (ms): the shortest of up to three goes, the later ones only when one was over `limit`. */
-export function cpuMs(work: () => void, limit: number): number {
+export function cpuMs(work: () => void, limit: number, usedMs: () => number = processorMs): number {
   let best = Infinity;
   for (let go = 0; go < 3 && best >= limit; go++) {
-    const from = process.cpuUsage();
+    const from = usedMs();
     work();
-    const used = process.cpuUsage(from);
-    best = Math.min(best, (used.user + used.system) / 1000);
+    best = Math.min(best, usedMs() - from);
   }
   return best;
 }
+/** The processor time this process has used so far (ms). (Its steps are coarse on Windows — about 16 ms: the limits are far above that.) */
+const processorMs = (): number => { const u = process.cpuUsage(); return (u.user + u.system) / 1000; };
 
 /** `work` takes less than `limit` ms of processor time (see cpuMs). */
-export function quick(work: () => void, limit: number): void {
-  const ms = cpuMs(work, limit);
+export function quick(work: () => void, limit: number, usedMs?: () => number): void {
+  const ms = cpuMs(work, limit, usedMs);
   assert.ok(ms < limit, `${Math.round(ms)} ms of processor time (the limit: ${limit})`);
 }

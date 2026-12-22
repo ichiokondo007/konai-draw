@@ -841,20 +841,21 @@ test('shapes: what cannot be is refused', () => {
 });
 
 test('the measure of the timing tests: processor time, the best of up to three goes; what is over the limit fails', () => {
-  let goes = 0;
-  const spin = (ms: number) => { const until = process.cpuUsage().user / 1000 + ms; while (process.cpuUsage().user / 1000 < until) Math.sqrt(goes); };
+  // A processor clock of the test's own (the real one's steps differ from system to system): work "uses" what it says.
+  let now = 0, goes = 0;
+  const used = () => now;
   // Slow once, then quick: done again, the quick go counts.
-  const best = cpuMs(() => { spin(goes++ === 0 ? 60 : 1); }, 30);
-  assert.ok(goes === 2 && best < 30, `${goes} goes, ${best} ms`);
+  const best = cpuMs(() => { now += goes++ === 0 ? 60 : 1; }, 30, used);
+  assert.ok(goes === 2 && best === 1, `${goes} goes, ${best} ms`);
   // Under the limit at once: one go.
   goes = 0;
-  cpuMs(() => { goes++; }, 30);
+  cpuMs(() => { goes++; now += 5; }, 30, used);
   assert.equal(goes, 1);
   // Always over: three goes, and quick refuses it.
   goes = 0;
-  assert.throws(() => quick(() => { goes++; spin(20); }, 10), /processor time/);
+  assert.throws(() => quick(() => { goes++; now += 20; }, 10, used), /processor time/);
   assert.equal(goes, 3);
-  // Waiting is not work: a pause on the clock uses no processor time.
-  const idle = cpuMs(() => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 120); }, 60);
-  assert.ok(idle < 60, `${idle} ms`);
+  // Waiting is not work: a pause on the clock uses (next to) no processor time — by the real measure.
+  const idle = cpuMs(() => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300); }, 150);
+  assert.ok(idle < 150, `${idle} ms`);
 });

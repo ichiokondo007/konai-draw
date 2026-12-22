@@ -11,7 +11,17 @@ import { revisionOf } from '../src/mcp/tools.ts';
 
 const drawing = (label: string): string => JSON.stringify({ type: 'konai-draw', version: 2, elements: [{ id: 'aaaaaaaaaaaaaaaa', type: 'rectangle', x: 0, y: 0, width: 100, height: 60, labels: { center: label } }] });
 /** Written as the MCP server writes: a temporary file, then a rename over the drawing. */
-const writeOver = (file: string, text: string) => { writeFileSync(`${file}.tmp`, text); renameSync(`${file}.tmp`, file); };
+const writeOver = (file: string, text: string) => {
+  writeFileSync(`${file}.tmp`, text);
+  // (On Windows a file that is being read — by the watch under test — cannot be renamed over for a moment: tried
+  // again, as the server itself tries again.)
+  for (let go = 0; ; go++) {
+    try { renameSync(`${file}.tmp`, file); return; } catch (err) {
+      if (go >= 40 || !(err instanceof Error && 'code' in err && (err.code === 'EPERM' || err.code === 'EBUSY' || err.code === 'EACCES'))) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25);
+    }
+  }
+};
 const until = async (ok: () => boolean, ms = 4000) => { const end = Date.now() + ms; while (!ok() && Date.now() < end) await new Promise((r) => setTimeout(r, 20)); return ok(); };
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
