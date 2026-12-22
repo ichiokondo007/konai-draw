@@ -3137,6 +3137,8 @@ module.exports = async (ctx) => {
     await click('[data-prop="endArrowhead"] [data-value="triangle"]');
     check('arrowheads: ▶ makes a filled triangle at the end', (await get(Ln.id)).endArrowhead === 'triangle' && await js(`document.querySelector('[data-prop="endArrowhead"] [data-value="triangle"]').getAttribute('aria-pressed')`) === 'true');
     await click('[data-prop="arrowheadSize"] [data-value="large"]');
+    // (The preferences are written a moment after: waited for, not raced — a slow disk lost the race once on Windows.)
+    for (let i = 0; i < 60 && prefsFile().currentLineStyle?.arrowheadSize !== 'large'; i++) await sleep(50);
     check('arrowheads: 大 goes on the line, is the next line\'s size, and is saved', (await get(Ln.id)).arrowheadSize === 'large' && await js(`window.__konaiDebug.state.currentLineStyle.arrowheadSize`) === 'large' && prefsFile().currentLineStyle?.arrowheadSize === 'large', JSON.stringify(prefsFile().currentLineStyle));
     await js(`document.getElementById('canvas').focus()`);
     await key('z', ['control']); await sleep(200);
