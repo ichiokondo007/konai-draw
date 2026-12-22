@@ -1,6 +1,7 @@
 // File format: { type: "konai-draw", version: 2, elements, appState, files }. Pure, no DOM.
 // Version 1 had no `files`; it reads the same way. Fields added since (groups, keys, the diagram's direction)
 // are optional, so the version stays 2 and a file without them reads as before.
+import { readHandles } from './bezier.ts';
 import { DEFAULT_STYLE, ELEMENT_TYPES, DEFAULT_FONT_SIZE, randomId, randomSeed } from './elements.ts';
 import { clampZoom } from './view.ts';
 import { isImageMime, pruneFiles } from './images.ts';
@@ -189,6 +190,11 @@ function cleanElementBody(raw: unknown): DrawElement | null {
     const form = isOneOf(FREESHAPE_FORMS, raw.form) ? raw.form : 'hand';
     const roundCorners = raw.roundCorners === true;
     if (form === 'hand') return { ...el, type, points, form, roundCorners, ...fillsField(raw), ...readLabelFields(raw) };
+    // A curve: its points with their handles (bad or missing ones: all corners); it keeps no hand points.
+    if (form === 'curve') {
+      const handles = readHandles(raw.handles, points.length);
+      return { ...el, type, points, form, roundCorners, ...(handles ? { handles } : {}), ...fillsField(raw), ...readLabelFields(raw) };
+    }
     const rawHand: readonly unknown[] = Array.isArray(raw.handPoints) ? raw.handPoints : [];
     const hand = withoutClosingRepeats(rawHand.filter(isPointLike).map((p): Point => [p[0], p[1]]));
     return { ...el, type, points, form, roundCorners, handPoints: hand.length >= 3 ? hand : points.map((p): Point => [p[0], p[1]]), ...fillsField(raw), ...readLabelFields(raw) };
@@ -206,6 +212,8 @@ function cleanElementBody(raw: unknown): DrawElement | null {
     // only where it says so.
     const route: LineRoute = isLineRoute(raw.route) ? raw.route : 'straight';
     const startArrowhead = isArrowhead(raw.startArrowhead) ? raw.startArrowhead : null;
+    // A curve shaped by hand: its points' handles (see bezier.ts); on any other line, or damaged, they are dropped.
+    const handles = route === 'curve' ? readHandles(raw.handles, points.length) : undefined;
     // In the order an element is made in (see createElement), so a file read and written again is the same.
     const ends = {
       startArrowhead,
@@ -215,6 +223,7 @@ function cleanElementBody(raw: unknown): DrawElement | null {
       startBinding: cleanBinding(raw.startBinding), endBinding: cleanBinding(raw.endBinding),
       // Added after the rest when a size is picked (a new line takes the next line style last).
       ...(isArrowheadSize(raw.arrowheadSize) ? { arrowheadSize: raw.arrowheadSize } : {}),
+      ...(handles ? { handles } : {}),
     };
     if (type === 'arrow') return { ...el, type, points, endArrowhead: raw.endArrowhead === null ? null : isArrowhead(raw.endArrowhead) ? raw.endArrowhead : 'arrow', ...ends, ...readLineLabelFields(raw) };
     return { ...el, type, points, endArrowhead: isArrowhead(raw.endArrowhead) ? raw.endArrowhead : null, ...ends, ...readLineLabelFields(raw) };

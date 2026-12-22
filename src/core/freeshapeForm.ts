@@ -1,10 +1,11 @@
 // A freeshape's form: as drawn by hand, its corners joined by straight sides, or every side level or upright
 // (a rectangle, an L, a U, a T, stairs). The hand points are kept so it can go back. Pure, no DOM.
-import { pointsExtent } from './elements.ts';
+import { curvePath, flattenCurve, smoothHandles } from './bezier.ts';
+import { drawnPoints, pointsExtent } from './elements.ts';
 import { rotatePoint } from './rotate.ts';
-import type { FreeshapeElement, FreeshapeForm, Point } from './types.ts';
+import type { CurveHandle, FreeshapeElement, FreeshapeForm, Point } from './types.ts';
 
-export const FREESHAPE_FORMS: readonly FreeshapeForm[] = ['hand', 'straight', 'orthogonal', 'ellipse'];
+export const FREESHAPE_FORMS: readonly FreeshapeForm[] = ['hand', 'straight', 'orthogonal', 'ellipse', 'curve'];
 
 /** Sides within this many degrees of level or upright are made so. */
 const ANGLE_TOLERANCE = 20;
@@ -294,6 +295,8 @@ export function freeshapePath(el: FreeshapeElement): string | null {
   const pts = el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
   const n = pts.length;
   if (n < 3) return null;
+  // A curve: a cubic from point to point through their handles (a stretch between two corners is straight).
+  if (el.form === 'curve') return curvePath(el.points, el.handles, true, el.x, el.y);
   if (el.form === 'ellipse') {
     const mid = (i: number): Point => { const a = pts[i % n], b = pts[(i + 1) % n]; return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; };
     const start = mid(n - 1);
@@ -316,7 +319,54 @@ export function freeshapePath(el: FreeshapeElement): string | null {
   return `${parts.join(' ')} Z`;
 }
 
+/** How finely a curve is cut when it is taken as a hand line again. */
+const HAND_STEPS = 8;
+
+/**
+ * The outline as a curve's points and handles, looking as it does now: a hand line's or an ellipse's corners
+ * (found as for straight sides, with a finer measure) joined smoothly; straight or level and upright sides as
+ * corners.
+ */
+function curveOf(el: FreeshapeElement): { points: Point[]; handles: (CurveHandle | null)[] } {
+  if (el.form === 'straight' || el.form === 'orthogonal') return { points: el.points.map((p): Point => [p[0], p[1]]), handles: el.points.map(() => null) };
+  const e = pointsExtent(el.points);
+  const eps = Math.min(8, Math.max(1.5, Math.hypot(e.maxX - e.minX, e.maxY - e.minY) * 0.012));
+  const kept = simplifyClosed(el.points, eps);
+  const points = (kept.length >= 3 ? kept.map((i) => el.points[i]) : el.points).map((p): Point => [p[0], p[1]]);
+  return { points, handles: smoothHandles(points, true) };
+}
+
 export function reform(el: FreeshapeElement, form: FreeshapeForm): { el: FreeshapeElement; form: FreeshapeForm } {
+  if (form === el.form) return { el, form };
+  if (form === 'curve') {
+    const { handPoints: _hand, ...rest } = el;
+    const curve = curveOf(el);
+    const [ox, oy] = curve.points[0];
+    const based: FreeshapeElement = { ...rest, form: 'curve', x: el.x + ox, y: el.y + oy, points: curve.points.map(([px, py]): Point => [px - ox, py - oy]), handles: curve.handles };
+    return { el: settled(el, based), form: 'curve' };
+  }
+  // A curve taken as a hand line: the line it draws, cut finely.
+  const { handles: _handles, ...plain } = el;
+  const from: FreeshapeElement = el.form === 'curve' ? { ...plain, form: 'hand', points: flattenCurve(el.points, el.handles, true, HAND_STEPS) } : el;
+  return reformed(from, form);
+}
+
+/**
+ * `next` (the same freeshape with other points) with its size, moved so that, turned, its points are seen where
+ * they should be: a turned shape turns round its box's centre, which moves with the new box.
+ */
+export function settled(before: FreeshapeElement, next: FreeshapeElement): FreeshapeElement {
+  const b = pointsExtent(drawnPoints(next));
+  const sized = { ...next, width: b.maxX - b.minX, height: b.maxY - b.minY };
+  if (!before.angle) return sized;
+  const old = pointsExtent(drawnPoints(before));
+  // (R − I)(c1 − c0): the centre's move, turned, less itself.
+  const cx = next.x + (b.minX + b.maxX) / 2 - (before.x + (old.minX + old.maxX) / 2), cy = next.y + (b.minY + b.maxY) / 2 - (before.y + (old.minY + old.maxY) / 2);
+  const [rx, ry] = rotatePoint([cx, cy], [0, 0], before.angle);
+  return { ...sized, x: sized.x + rx - cx, y: sized.y + ry - cy };
+}
+
+function reformed(el: FreeshapeElement, form: FreeshapeForm): { el: FreeshapeElement; form: FreeshapeForm } {
   const hand = el.handPoints ?? el.points;
   let got: FreeshapeForm = 'hand';
   let shape: Point[] | null = null;

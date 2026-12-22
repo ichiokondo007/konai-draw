@@ -1,4 +1,5 @@
 // Arrowheads: their kinds (open ＜, filled ▲) and sizes, and how long one is drawn on a line. Pure, no DOM.
+import { drawnPoints } from './elements.ts';
 import type { Arrowhead, ArrowheadSize, LinearElement, Point } from './types.ts';
 
 /** How long an arrowhead is for each size (px), before a short line makes it smaller. */
@@ -10,9 +11,10 @@ export const isArrowhead = (v: unknown): v is Arrowhead => KINDS.some((k) => k =
 export const isArrowheadSize = (v: unknown): v is ArrowheadSize => SIZES.some((s) => s === v);
 
 /** The arrowheads' length on this line: its size, at most half the line's whole length. */
-export function arrowheadLength(el: Pick<LinearElement, 'points' | 'arrowheadSize'>): number {
+export function arrowheadLength(el: LinearElement): number {
   let whole = 0;
-  for (let i = 1; i < el.points.length; i++) whole += Math.hypot(el.points[i][0] - el.points[i - 1][0], el.points[i][1] - el.points[i - 1][1]);
+  const pts = drawnPoints(el);
+  for (let i = 1; i < pts.length; i++) whole += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
   return Math.min(ARROWHEAD_SIZES[el.arrowheadSize ?? 'medium'], whole / 2);
 }
 
@@ -21,7 +23,9 @@ export function arrowheadLength(el: Pick<LinearElement, 'points' | 'arrowheadSiz
  * its direction there), as long as the line's arrowhead length (see arrowheadLength). Null when there is no way.
  */
 export function arrowheadPoints(el: LinearElement, end: 'start' | 'end'): [Point, Point, Point] | null {
-  const pts = end === 'end' ? el.points : [...el.points].reverse();
+  // (A shaped curve's last small step is its direction at the end.)
+  const way = drawnPoints(el);
+  const pts = end === 'end' ? way : [...way].reverse();
   if (pts.length < 2) return null;
   const [tx, ty] = pts[pts.length - 1];
   let k = pts.length - 2;

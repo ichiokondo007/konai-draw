@@ -1,6 +1,7 @@
 // Hit testing, move and resize. Pure functions, no DOM.
 import { shapeOutline } from './shapes.ts';
-import { bounds, hasPoints } from './elements.ts';
+import { scaledHandles } from './bezier.ts';
+import { bounds, drawnPoints, hasPoints } from './elements.ts';
 import { rotatePoint, centerOf, outerBounds, normalizeAngle, framePadding, frameBox } from './rotate.ts';
 import { blockArrowPoints } from './blockArrow.ts';
 import { braceOutline } from './brace.ts';
@@ -56,7 +57,7 @@ export function insidePolygon(px: number, py: number, pts: readonly Point[]): bo
 }
 
 /** A freeshape's points in the scene (unturned). */
-const freeshapePoints = (el: FreeshapeElement): Point[] => el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
+const freeshapePoints = (el: FreeshapeElement): Point[] => drawnPoints(el).map(([px, py]): Point => [el.x + px, el.y + py]);
 
 /** The unturned point (x, y) is near a freeshape's outline, the side from its last point back to its first too. */
 const nearFreeshapeOutline = (el: FreeshapeElement, x: number, y: number, tolerance: number): boolean =>
@@ -289,9 +290,12 @@ export function fitToBox<T extends DrawElement>(el: T, from: Box, to: Box): T {
     const hand = el.type === 'freeshape' && el.handPoints
       ? { handPoints: el.handPoints.map(([px, py]): Point => [to.x + (el.x + px - from.x) * sx - ox, to.y + (el.y + py - from.y) * sy - oy]) }
       : {};
+    // A curve's handles are stretched with its points.
+    const handles = (el.type === 'line' || el.type === 'arrow' || el.type === 'freeshape') && el.handles ? { handles: scaledHandles(el.handles, sx, sy) } : {};
     return {
       ...el,
       ...hand,
+      ...handles,
       x: ox,
       y: oy,
       points: abs.map(([px, py]): Point => [px - ox, py - oy]),

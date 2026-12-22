@@ -1,5 +1,5 @@
 // Rotation geometry. Pure, no DOM. Angles are radians, clockwise on screen (y points down).
-import { bounds, hasPoints } from './elements.ts';
+import { bounds, drawnPoints, hasPoints } from './elements.ts';
 import type { Box, DrawElement, Point } from './types.ts';
 
 const TAU = 2 * Math.PI;
@@ -61,7 +61,7 @@ function turnedBounds(el: DrawElement): Box {
     return { x: c[0] - hx, y: c[1] - hy, width: hx * 2, height: hy * 2 };
   }
   let pts: Point[];
-  if (hasPoints(el) && el.points?.length) pts = el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
+  if (hasPoints(el) && el.points?.length) pts = drawnPoints(el).map(([px, py]): Point => [el.x + px, el.y + py]);
   else if (el.type === 'diamond') pts = [[c[0], b.y], [b.x + b.width, c[1]], [c[0], b.y + b.height], [b.x, c[1]]];
   else pts = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];
   return boxOf(pts.map((p) => rotatePoint(p, c, angle)));

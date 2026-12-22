@@ -1,7 +1,7 @@
 // Text inside a shape (at nine positions: the middle, the sides, the corners) and a line's label: where it goes
 // and how it is laid out. Pure, no DOM: measuring is passed in. Drawing is in render.ts, editing in text.ts.
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
-import { LINE_HEIGHT, bounds } from './elements.ts';
+import { LINE_HEIGHT, bounds, drawnPoints as wayOf } from './elements.ts';
 import type { MeasureFn } from './elements.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { boxShapeOf, shapeTextBox } from './shapes.ts';
@@ -85,7 +85,7 @@ export function shapeLabelLayout(box: Box, pos: LabelPos, text: string, size: nu
 function drawnPoints(el: LinearElement): Point[] {
   const angle = normalizeAngle(el.angle);
   const c = centerOf(el);
-  return el.points.map(([px, py]): Point => (angle ? rotatePoint([el.x + px, el.y + py], c, angle) : [el.x + px, el.y + py]));
+  return wayOf(el).map(([px, py]): Point => (angle ? rotatePoint([el.x + px, el.y + py], c, angle) : [el.x + px, el.y + py]));
 }
 
 /** The middle of a line and the way its stretch there runs: an elbow's middle section, else half its length. */
@@ -263,6 +263,5 @@ export function labelsFit(el: DrawElement, measure: MeasureFn): boolean {
 
 /** A freeshape's unturned box (its points' extent). */
 function freeshapeBox(el: FreeshapeElement): Box {
-  const xs = el.points.map((p) => el.x + p[0]), ys = el.points.map((p) => el.y + p[1]);
-  return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+  return bounds(el);
 }

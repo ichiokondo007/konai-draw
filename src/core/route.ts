@@ -3,6 +3,8 @@
 // or the end's point — and, for an elbow, where along the way it turns (`bend`). Its points are always the
 // route as drawn, so clicks, boxes and exports use them as for any line. Pure, no DOM.
 import { isArrowheadSize } from './arrowheads.ts';
+import { cubicFromSamples, curvePath, smoothHandles } from './bezier.ts';
+import { bounds, drawnPoints } from './elements.ts';
 import type { ArrowheadSize, Box, LineCorners, LineRoute, LinearElement, Point, Side } from './types.ts';
 
 export const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
@@ -211,6 +213,16 @@ export function routePoints(route: 'elbow' | 'curve', start: RouteEnd, end: Rout
   return bezier(s, c1, c2, e);
 }
 
+/**
+ * A curve shaped by hand: its points are the points it runs through, each with its handles (see bezier.ts). It
+ * keeps that shape — only its tied ends follow their shapes, as a straight line's do — where a curve without
+ * handles is worked out again from its ends.
+ */
+export const isShaped = (el: LinearElement): boolean => el.route === 'curve' && !!el.handles;
+
+/** A route worked out from the line's ends (an elbow, or a curve not shaped by hand): its points are not the user's. */
+export const isLaidOut = (el: LinearElement): boolean => el.route === 'elbow' || (el.route === 'curve' && !el.handles);
+
 /** The line's points in the scene (unturned: elbows and curves are kept at angle 0). */
 const scenePoints = (el: LinearElement): Point[] => el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
 
@@ -258,6 +270,8 @@ const dist = (a: Point, b: Point): number => Math.hypot(b[0] - a[0], b[1] - a[1]
  *   last on to the end) — one turn makes one curve from start to end, inside the corner.
  */
 export function linePath(el: LinearElement): string | null {
+  // A curve shaped by hand: a cubic from point to point through their handles.
+  if (isShaped(el)) return curvePath(el.points, el.handles, false, el.x, el.y);
   const pts = scenePoints(el);
   const n = pts.length;
   if (n < 3 || (el.route !== 'curve' && el.corners === 'sharp')) return null;
@@ -297,6 +311,7 @@ const OUTLINE_STEPS = 12;
  * click follows what is drawn; any other line its own points (round turns stay within a few units of them).
  */
 export function lineOutline(el: LinearElement): Point[] {
+  if (isShaped(el)) return drawnPoints(el).map(([px, py]): Point => [el.x + px, el.y + py]);
   const pts = scenePoints(el);
   const n = pts.length;
   if (n < 3 || el.route === 'curve' || el.corners !== 'smooth') return pts;
@@ -317,10 +332,42 @@ export function lineOutline(el: LinearElement): Point[] {
 /**
  * The line given another route: made straight, only its two ends are kept (an elbow's turns would otherwise
  * stay as a bent straight line); an elbow or a curve is laid out from its ends when the elements next change.
+ * Between a straight line with waypoints and a curve the points stay: the curve runs smoothly through the
+ * waypoints (shaped), and a shaped curve made straight keeps its points as waypoints.
  */
 export function withRoute(el: LinearElement, route: LineRoute): LinearElement {
   if (route === el.route) return el;
+  const { handles: _handles, ...bare } = el;
+  const sized = (line: LinearElement): LinearElement => { const b = bounds(line); return { ...line, width: b.width, height: b.height }; };
+  if (isShaped(el)) {
+    if (route === 'straight') return sized({ ...bare, route });
+    return { ...bare, route };
+  }
+  if (route === 'curve' && el.route === 'straight' && el.points.length > 2) return sized({ ...el, route, handles: smoothHandles(el.points, false) });
   if (route !== 'straight' || el.points.length <= 2) return { ...el, route };
   const first = el.points[0], last = el.points[el.points.length - 1];
   return { ...el, route, points: [first, last], width: Math.abs(last[0] - first[0]), height: Math.abs(last[1] - first[1]) };
+}
+
+/** A shaped curve made automatic again: its two ends alone, laid out from them when the elements next change. */
+export function unshaped(el: LinearElement): LinearElement {
+  if (!isShaped(el)) return el;
+  const { handles: _handles, ...bare } = el;
+  const first = el.points[0], last = el.points[el.points.length - 1];
+  return { ...bare, points: [first, last], width: Math.abs(last[0] - first[0]), height: Math.abs(last[1] - first[1]) };
+}
+
+/**
+ * A curve worked out from its ends as one shaped by hand, looking the same: its two ends, with the handles the
+ * automatic curve was drawn with (found again from its points). Any other line as it is.
+ */
+export function shaped(el: LinearElement): LinearElement {
+  if (el.route !== 'curve' || el.handles) return el;
+  const n = el.points.length;
+  const a = el.points[0], b = el.points[n - 1];
+  const tips = cubicFromSamples(el.points);
+  // (A curve not yet laid out — two points — leaves and enters a third of the way along.)
+  const c1: Point = tips ? tips[0] : [a[0] + (b[0] - a[0]) / 3, a[1] + (b[1] - a[1]) / 3];
+  const c2: Point = tips ? tips[1] : [b[0] + (a[0] - b[0]) / 3, b[1] + (a[1] - b[1]) / 3];
+  return { ...el, points: [a, b], handles: [[0, 0, c1[0] - a[0], c1[1] - a[1]], [c2[0] - b[0], c2[1] - b[1], 0, 0]] };
 }

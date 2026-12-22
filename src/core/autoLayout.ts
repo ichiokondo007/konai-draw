@@ -12,7 +12,7 @@ import { move } from './hit.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, LABEL_PADDING, canHoldLabels } from './labels.ts';
 import type { LayoutTarget } from './layout.ts';
 import { centerOf, normalizeAngle, outerBounds } from './rotate.ts';
-import { SIDES } from './route.ts';
+import { SIDES, unshaped } from './route.ts';
 import { boxShapeOf } from './shapes.ts';
 import type { Binding, Box, DrawElement, FlowDirection, LinearElement, Point, Side } from './types.ts';
 
@@ -277,7 +277,8 @@ export function autoLayout(elements: readonly DrawElement[], roots: readonly Lay
     if (!isLinear(el) || !joining.has(el.id)) return el;
     const from = el.startBinding ? now.get(el.startBinding.elementId) : undefined, to = el.endBinding ? now.get(el.endBinding.elementId) : undefined;
     if (!from || !to || !el.startBinding || !el.endBinding) return el;
-    let line = el;
+    // A curve shaped by hand is worked out from its ends again: its old shape says nothing once the boxes moved.
+    let line = unshaped(el);
     if (line.route === 'straight') {
       const way = ways.get(line.id);
       // The ends are put on their shapes below; until then they stand at the shapes' middles.
