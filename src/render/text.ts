@@ -128,7 +128,7 @@ export function drawShapeLabels(ctx: CanvasRenderingContext2D, el: LabeledElemen
     const text = labels[pos];
     if (!text) continue;
     // The middle text of a rectangle drawn as another shape goes where that shape has room (labelArea).
-    fillLabel(ctx, shapeLabelLayout(pos === 'center' ? labelArea(el, pos, measure) : box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure), color);
+    fillLabel(ctx, shapeLabelLayout(pos === 'center' || el.type === 'freeshape' ? labelArea(el, pos, measure) : box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure), color);
   }
   ctx.restore();
 }

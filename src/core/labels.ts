@@ -215,7 +215,7 @@ export function labelBoxes(el: DrawElement, measure: MeasureFn): Box[] {
     const text = el.labels[pos];
     if (!text) continue;
     // The middle text goes where the shape has room for it (its own form, its ports' names).
-    const b = layoutBox(shapeLabelLayout(pos === 'center' && el.type !== 'freeshape' ? labelArea(el, pos, measure) : box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure));
+    const b = layoutBox(shapeLabelLayout(pos === 'center' ? labelArea(el, pos, measure) : box, pos, text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure));
     if (!angle) { out.push(b); continue; }
     const corners: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]].map((p): Point => rotatePoint([p[0], p[1]], c, angle));
     const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
@@ -231,7 +231,7 @@ export function labelBoxes(el: DrawElement, measure: MeasureFn): Box[] {
  */
 export function labelArea(el: DrawElement, pos: LabelPos, measure?: MeasureFn): Box {
   const shape = boxShapeOf(el);
-  const box = shape && pos === 'center' ? shapeTextBox(shape, bounds(el)) : bounds(el);
+  const box = shape && pos === 'center' ? shapeTextBox(shape, bounds(el)) : el.type === 'freeshape' ? freeshapeBox(el) : bounds(el);
   if (pos !== 'center' || !measure || !canHoldPorts(el) || !el.ports?.length) return box;
   const font = el.labelFont ?? DEFAULT_FONT;
   const room = (side: 'left' | 'right'): number => {
@@ -261,7 +261,13 @@ export function labelsFit(el: DrawElement, measure: MeasureFn): boolean {
   return holds(grown(area), layoutBox(shapeLabelLayout(area, 'center', text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure)));
 }
 
-/** A freeshape's unturned box (its points' extent). */
+/**
+ * The box a freeshape's texts are laid out in, unturned: its extent — a curve's: the extent of its points, which
+ * the outline runs through (a cloud's bumps bulge out past them, so a text at the top stays inside the cloud).
+ */
 function freeshapeBox(el: FreeshapeElement): Box {
-  return bounds(el);
+  if (el.form !== 'curve' || !el.handles) return bounds(el);
+  const xs = el.points.map((p) => p[0]), ys = el.points.map((p) => p[1]);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { x: el.x + x, y: el.y + y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 }

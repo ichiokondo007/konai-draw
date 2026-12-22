@@ -111,7 +111,7 @@ export function smoothHandles(points: readonly Point[], closed: boolean): (Curve
   });
 }
 
-type Curve = { points: Point[]; handles: (CurveHandle | null)[] };
+export type Curve = { points: Point[]; handles: (CurveHandle | null)[] };
 const filled = (points: readonly Point[], handles: Handles | undefined): (CurveHandle | null)[] => points.map((_, i) => handles?.[i] ?? null);
 
 /**

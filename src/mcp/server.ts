@@ -72,10 +72,11 @@ of each (its "how": write your own contents into it).
 Operations:
 - create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, key?, ...}}
   types: the box shapes (see shape above); blockArrow, brace, text {text, fontSize?}, note {text}, line/arrow {points:[[x,y],...]},
+  freeshape {points} (a smooth closed outline through them),
   image {icon, x, y} (icon id from list_icons),
   effect {kind, x, y, width?, height?}: a hand-drawn mark to point at something — exclaim (!! speech bubble), sparkle,
   burst (focus lines round a box: give it the box's size plus a margin), accent (three little strokes), bars (three
-  bars), heart, check, swoosh (curling arrow), scribble (ring scribbled round a thing), puff. Usual sizes 56–200 px.
+  bars), heart, check, swoosh (curling arrow), scribble (ring scribbled round a thing), puff.
   table {x, y, rows:[["Destination","Next Hop"],["10.0.0.0/16","eth1"]], header?:true, labelSize?, labelFont?}: a
   hand-drawn table; columns fit their text (long text wraps at 280 px), the first row is a bold header unless header:false.
   headerColumn?:true makes the first column a header too (bold, thick line on its right). headerTextColor?: the header
@@ -86,7 +87,7 @@ Operations:
   (insert before that row/col; the count adds at the end).
   labels (shapes): {center|top|bottom|left|right|topLeft|topRight|bottomLeft|bottomRight: "text"}; "\\n" breaks lines.
   A frame round other elements: {type:"rectangle", contains:[ids or refs], labels:{topLeft:"APP"}} (no x/y/size;
-  dashed light gray by default; sent to the back).
+  dashed light gray by default; sent to the back). type:"freeshape" there draws a cloud round them (a soft background).
   ports — a part's pins: a box shape or a picture takes ports:{left:["VIN","GND"], right:["3V3","GPIO4","GND"]} (names by
   side: top, right, bottom, left; spread evenly along it, each drawn as a dot with its name inside; the box is sized
   to hold them). Never draw pins as little boxes or texts. One by one: ports:[{id?, name, side, at?:0..1}]. A name used
@@ -102,8 +103,8 @@ Operations:
   line or arrow made with create and points is tied only where an end lies on a shape's outline, a port or another line.)
   {op:"connect", ref?, key?, from, to, kind?:"arrow"|"line", fromPort?, toPort?, fromSide?, fromAt?, toSide?, toAt?,
   route?:"straight"|"elbow"|"curve", via?:[[x,y],…], label?, style?:"dashed"|"dotted"|{…}, startArrowhead?, endArrowhead?,
-  arrowheadSize?}. via: points the line is led through, in order (to keep it clear of other things): it then runs straight
-  from point to point, still tied at both ends — never draw a tied line with create and points.
+  arrowheadSize?}. via: points the line is led through, in order (to keep it clear of other things), still tied at both ends:
+  straight from point to point, or with route:"curve" one smooth curve through them — never draw a tied line with create and points.
   fromPort / toPort: the end sits on that port of the shape (by its id or name; "mcu.GPIO4" in from / to says the same; of
   several ports with one name, the free one nearest the other end is taken).
   fromRow / toRow: the end sits on that row of a table (its number from 0, or its first cell's words; "order.customer_id"
@@ -126,10 +127,10 @@ Operations:
 - move {ids, dx, dy}, delete {ids}, duplicate {ids, dx?, dy?}, label {id, slot?, text} (slot left out: a shape's center, a line's own), reorder {ids, to:"front"|"back"|"forward"|"backward"},
   tableInsert / tableDelete (see table).
 - paper: {op:"paper", color:"white"|"cream"|"gray"|"blue"|"#rrggbb"} the drawing's paper colour (kept with the file; a
-  theme's own paper sets it too — the one written last stands).
-- group: {op:"group", ref?, ids} makes the things one group (moved, selected and copied together; a group may hold groups). ungroup: {op:"ungroup", ids} takes a group apart (name the group, or any member for its outermost group).
+  theme's own paper sets it too).
+- group: {op:"group", ref?, ids} makes the things one group (moved and copied together; a group may hold groups). ungroup: {op:"ungroup", ids} takes a group apart (name the group, or any member for its outermost group).
   A group's id (or its ref) can stand in any "ids" list for all its members.
-- align: {op:"align", ids, to:"left"|"center"|"right"|"top"|"middle"|"bottom"} lines things up on the box round them all.
+- align: {op:"align", ids, to:"left"|"center"|"right"|"top"|"middle"|"bottom"} lines things up.
   distribute: {op:"distribute", ids, direction:"horizontal"|"vertical"} equal gaps, the ends kept (3+ things).
   space: {op:"space", ids, direction, gap} one after another gap px apart from the first. Groups move whole; lines
   connected to shapes follow them. For boxes and arrows, use layout.
@@ -149,9 +150,8 @@ Operations:
 Style: {strokeColor?, backgroundColor?, fillStyle?: "solid"|"hachure"|"cross-hatch"|"pencil", fillDensity?: 1..5, fillAngle?, strokeStyle?: "solid"|"dashed"|"dotted",
 strokeWidth?, roughness?: 0|1|2, opacity?, cornerRadius?, preset?, color?}. cornerRadius: the radius in px of the corners of a
 rectangle, a frame, a note or a table (0: sharp; left out: a roundness that fits the size). fillStyle "pencil": coloured in as
-with a coloured pencil (soft, a little uneven); fillDensity: how close the lines of a hachure, cross-hatch or pencil fill
-lie (1 light … 5 dense); fillAngle: the way they run, in degrees (-90..90; 0 level, 90 upright, 45 rising to the right). A style may also be just "dashed", "dotted" or "solid"
-(dashed:true and dotted:true are taken too).
+with a coloured pencil; fillDensity: how close the lines of a hachure, cross-hatch or pencil fill
+lie (1 light … 5 dense); fillAngle: the way they run, in degrees (-90..90; 0 level, 90 upright). A style may also be just "dashed", "dotted" or "solid".
 A soft, hand-coloured look (the request says 色鉛筆, coloured pencil, やわらかい): theme:"pencil" on the diagram — or
 fillStyle:"pencil" with a backgroundColor on each box — not hachure. To colour an area in so that it stands out
 (この辺を塗って目立たせる): {op:"create", element:{type:"rectangle", contains:[keys of the things], style:{preset:"pencil", color:"yellow"}}}:

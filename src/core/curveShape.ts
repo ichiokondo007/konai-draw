@@ -10,7 +10,7 @@ import { centerOf, normalizeAngle, rotatePoint } from './rotate.ts';
 import { shapeParts } from './shapes.ts';
 import type { Box, CurveHandle, DrawElement, Fill, FreeshapeElement, Point } from './types.ts';
 
-type Curve = { points: Point[]; handles: (CurveHandle | null)[] };
+import type { Curve } from './bezier.ts';
 
 /** Points lying on each other (a pill's round ends meeting) made one, each keeping the handle that leaves the pair. */
 function merged(curve: Curve): Curve {

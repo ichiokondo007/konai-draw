@@ -41,6 +41,10 @@ export interface SceneOptions {
   shapeHandles?: readonly Point[] | null;
   /** A lone selected straight line: its turns and, faint, its sections' middles, in scene coordinates. */
   waypoints?: readonly { point: Point; virtual: boolean }[] | null;
+  /** The chosen point of a lone selected curve: its handles, each from the point to its tip, in scene coordinates. */
+  curveHandles?: readonly { tip: Point; from: Point }[] | null;
+  /** That point itself: its dot is lit. */
+  activePoint?: Point | null;
   /** The shape a line end being drawn or dragged would connect to: outlined. */
   bindTarget?: DrawElement | null;
   /** The connection point of `bindTarget` the end would be tied to (shown filled; its other ports as rings). */
@@ -261,7 +265,9 @@ function drawFreeshape(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Frees
       const o = plain ? probeOptions(el) : roughOptions(el);
       // An ellipse, or round corners: a path; sharp corners: a polygon.
       const d = freeshapePath(el);
-      drawables = [d ? rc.generator.path(d, o) : rc.generator.polygon(scenePoints(el), o)];
+      const drawn = (with_: Options): Drawable => (d ? rc.generator.path(d, with_) : rc.generator.polygon(scenePoints(el), with_));
+      // A pencil fill: coloured in layer by layer, then its outline over them (as the box shapes are).
+      drawables = !plain && pencilled(el) ? [...fillOptions(el, el.backgroundColor).map(drawn), drawn(o)] : [drawn(o)];
       store.set(el, drawables);
     }
     for (const d of drawables) rc.draw(d);
@@ -487,7 +493,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   if (opts.groupFrame) drawGroupFrame(ctx, view, opts.groupFrame, dpr);
   // The tabs under the selection frame, so its rotation handle shows over them.
   if (opts.tableTabs) drawTableTabs(ctx, opts.tableTabs.table, opts.tableTabs.chosen, view, dpr);
-  if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, opts.endHandles, opts.shapeHandles, dpr, opts.waypoints);
+  if (opts.selected?.length) drawSelection(ctx, view, opts.selected, opts.selectionFrame, opts.endHandles, opts.shapeHandles, dpr, opts.waypoints, opts.curveHandles, opts.activePoint);
   if (opts.cellRange) drawCellRange(ctx, opts.cellRange.table, opts.cellRange.range, view, dpr);
 
   if (opts.selectionBox) {

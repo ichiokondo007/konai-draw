@@ -90,6 +90,20 @@ async function run(label, cmd, args, { full = true } = {}) {
     ] });
     const laid = laidOut && !laidOut.isError ? JSON.parse(laidOut.content[0].text) : null;
     check(`${label}: apply_ops with layout places boxes made at 0, 0 with no warnings`, !!laid && laid.warnings.length === 0, JSON.stringify(laidOut).slice(0, 400));
+    // Curves: an arrow bent round a box between, and a cloud drawn round things; rendered twice, the same picture.
+    const curved = await s.call('apply_ops', { file: 'curves.konai', ops: [
+      { op: 'create', element: { type: 'rectangle', key: 'a', x: 0, y: 0, labels: { center: 'A' } } }, { op: 'create', element: { type: 'rectangle', key: 'm', x: 260, y: 0, labels: { center: 'M' } } },
+      { op: 'create', element: { type: 'rectangle', key: 'b', x: 520, y: 0, labels: { center: 'B' } } },
+      { op: 'connect', key: 'bent', from: 'a', to: 'b', route: 'curve', via: [[340, -90]] },
+      { op: 'create', element: { type: 'freeshape', key: 'sky', contains: ['a', 'm', 'b', 'bent'], labels: { top: 'Cloud' } } },
+    ] });
+    const curvedData = curved && !curved.isError ? JSON.parse(curved.content[0].text) : null;
+    const curvedScene = JSON.parse((await s.call('describe', { file: 'curves.konai' })).content[0].text).elements;
+    const bent = curvedScene.find((e) => e.key === 'bent'), sky = curvedScene.find((e) => e.key === 'sky');
+    const pictureOf = async () => (await s.call('render', { file: 'curves.konai' })).content.find((c) => c.type === 'image')?.data;
+    const [once, twice] = [await pictureOf(), await pictureOf()];
+    check(`${label}: a curve led through a point and a cloud round things: no warnings, describe shows via and the outline, drawn the same twice`, !!curvedData && curvedData.warnings.length === 0
+      && bent?.route === 'curve' && JSON.stringify(bent?.via) === '[[340,-90]]' && sky?.form === 'curve' && sky?.points.length >= 6 && curvedScene[0].key === 'sky' && !!once && once === twice, JSON.stringify(curved).slice(0, 400));
     // One diagram, no coordinates; a second one adds to it by key.
     const drawn = await s.call('apply_ops', { file: 'diagram.konai', ops: [{ op: 'diagram', layout: 'LR',
       nodes: [{ key: 'web', label: 'Web' }, { key: 'api1', label: 'API 1' }, { key: 'api2', label: 'API 2' }, { key: 'db', label: 'DB', shape: 'ellipse' }],

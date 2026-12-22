@@ -22,7 +22,10 @@ export { sceneNotes, sceneWarnings } from './warnings.ts';
 import { DEFAULT_NODESEP, DEFAULT_RANKSEP, FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_EDGES, autoLayout, layoutTree, titleRoom } from './autoLayout.ts';
 import { applyStyleTo } from './clipboard.ts';
 import { DiagramError, applyDiagram } from './diagram.ts';
-import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
+import { smoothHandles } from './bezier.ts';
+import type { Curve } from './bezier.ts';
+import { cloudAround } from './curveShape.ts';
+import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, bounds, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
 import { fontNamed, fontsSaid } from './fonts.ts';
 import type { FontId } from './fonts.ts';
@@ -40,8 +43,8 @@ import { parseMermaidKind } from './mermaidKinds.ts';
 import type { Template } from './templates.ts';
 import { isKey, parse, serialize, withoutKey } from './scene.ts';
 import { SHAPE_CATALOG, SHAPE_NAMES, isBoxShape, isShapeName, shapeOf } from './shapes.ts';
-import type { Binding, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FillDensity, FillStyle, FlowDirection, LineRoute, LinearElement, Point, Port, Side, StrokeStyle } from './types.ts';
-import { SIDES } from './route.ts';
+import type { Binding, Box, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FillDensity, FillStyle, FlowDirection, FreeshapeElement, LineRoute, LinearElement, Point, Port, Side, StrokeStyle } from './types.ts';
+import { SIDES, isLaidOut, unshaped } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
 import { MAX_CELL_TEXT, MAX_COLUMNS, MAX_ROWS, MIN_COLUMN, createTable, deleteColumn, deleteRow, fitTable, insertColumn, insertRow, scaleColumns, scaleTable, setRowHeight, tableTexts, updateCells } from './table.ts';
 import type { TableCell, TableElement } from './types.ts';
@@ -400,7 +403,7 @@ function finishCreate(el: DrawElement, raw: Fields, measure: MeasureFn): DrawEle
 }
 
 /** A new element from its description (absolute coordinates). */
-function create(element: unknown, ctx: OpsContext, files: Files, theme: Theme | null = null, frame = false): DrawElement {
+function create(element: unknown, ctx: OpsContext, files: Files, theme: Theme | null = null, frame = false, around: Box | null = null): DrawElement {
   if (!isFields(element)) throw new OpError('element must be an object');
   let given: Fields = element;
   const type = given.type;
@@ -417,7 +420,7 @@ function create(element: unknown, ctx: OpsContext, files: Files, theme: Theme | 
     raw = { ...rest, label: centre };
   }
   // A preset fills what has a background: shapes, and effects with closed marks.
-  const filled = isShapeKind(type) || isBoxShape(type) || type === 'table' || (type === 'effect' && isEffectKind(raw.kind) && FILLABLE_EFFECTS.has(raw.kind));
+  const filled = isShapeKind(type) || isBoxShape(type) || type === 'table' || type === 'freeshape' || (type === 'effect' && isEffectKind(raw.kind) && FILLABLE_EFFECTS.has(raw.kind));
   // What is not written is the theme's for the role the element plays, else the caller's next style.
   const role: ThemeRole = frame ? 'frame' : type === 'line' || type === 'arrow' || type === 'brace' ? 'line' : type === 'text' ? 'text' : type === 'note' ? 'note' : 'box';
   const style = { ...nextStyle(ctx.style), ...roleStyle(theme, role), ...styleFrom(raw.style, filled, theme) };
@@ -495,6 +498,11 @@ function create(element: unknown, ctx: OpsContext, files: Files, theme: Theme | 
     const el = createElement(type, ox, oy, style, rng);
     return finishCreate({ ...el, points: pts.map(([x, y]): Point => [x - ox, y - oy]) }, raw, ctx.measure);
   }
+  if (type === 'freeshape') {
+    // A free outline: a smooth closed curve through the points said, or a cloud round the things it contains.
+    if ((raw.points === undefined) === !around) throw new OpError('a freeshape takes points (3 to 100 [x, y]: its outline runs smoothly through them) or contains (the things a cloud is drawn round), one of the two');
+    return finishCreate(freeCurve(createElement('freeshape', 0, 0, style, rng), around ? cloudAround(around) : outlineFrom(raw.points)), raw, ctx.measure);
+  }
   if (type === 'image') {
     if (!ctx.image) throw new OpError('icons are not available here');
     const got = ctx.image(text(raw.icon, 'icon'));
@@ -506,7 +514,30 @@ function create(element: unknown, ctx: OpsContext, files: Files, theme: Theme | 
     files[got.fileId] = got.entry;
     return pinned(createImageElement(got.fileId, num(raw.x, 'x'), num(raw.y, 'y'), w, h, ctx.rng));
   }
-  throw new OpError(`type ${String(type)} cannot be made here (rectangle, diamond, ellipse, cylinder, cloud, person, document, hexagon, parallelogram, trapezoid, pill, blockArrow, brace, text, note, line, arrow, image, effect, table)`);
+  throw new OpError(`type ${String(type)} cannot be made here (rectangle, diamond, ellipse, cylinder, cloud, person, document, hexagon, parallelogram, trapezoid, pill, blockArrow, brace, freeshape, text, note, line, arrow, image, effect, table)`);
+}
+
+/** A free outline as an operation writes it: 3 to 100 points [x, y] in the scene, the curve smooth through each. */
+function outlineFrom(raw: unknown): Curve {
+  if (!Array.isArray(raw) || raw.length < 3) throw new OpError('points must be 3 to 100 points [x, y] of the outline');
+  const points = pointsFrom(raw);
+  return { points, handles: smoothHandles(points, true) };
+}
+
+/** The freeshape with this curve (in the scene) as its outline: its form 'curve', its box the curve's. */
+function freeCurve(el: FreeshapeElement, curve: Curve): FreeshapeElement {
+  const [ox, oy] = curve.points[0];
+  const made: FreeshapeElement = { ...el, x: ox, y: oy, form: 'curve', points: curve.points.map(([x, y]): Point => [x - ox, y - oy]), handles: [...curve.handles] };
+  const box = bounds(made);
+  return { ...made, width: box.width, height: box.height };
+}
+
+/** The box a cloud is drawn round: what it holds, with a line free above for its title when it has a top text. */
+function cloudRoom(raw: Fields, members: readonly DrawElement[]): Box {
+  const box = unionOuterBounds(members);
+  if (!box) throw new OpError('contains: name the things the cloud is drawn round');
+  const title = titleRoom(isFields(raw.labels) ? Object.keys(raw.labels) : [], typeof raw.labelSize === 'number' ? raw.labelSize : undefined);
+  return { x: box.x, y: box.y - title, width: box.width, height: box.height + title };
 }
 
 /** An icon's long side when no size is given. */
@@ -617,6 +648,9 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
       const pts = pointsFrom(v);
       const [ox, oy] = pts[0];
       out = { ...out, x: ox, y: oy, points: pts.map(([x, y]): Point => [x - ox, y - oy]), startBinding: null, endBinding: null, route: 'straight' };
+    } else if (k === 'points' && out.type === 'freeshape' && out.form === 'curve') {
+      // A free outline's points set again: the curve runs smoothly through the new ones.
+      out = freeCurve(out, outlineFrom(v));
     } else if (k === 'labelFont' && (canHoldLabels(out) || isLinear(out) || out.type === 'table')) {
       out = { ...out, labelFont: fontIn(v, 'labelFont') };
     } else if ((k === 'fillDensity' || k === 'fillAngle') && hasFill(out.type)) {
@@ -823,6 +857,19 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   // The frames made in this list with `contains`, each with what it was put round: a layout later in the list
   // lays those out inside it (where things stand cannot say: they are often all made at 0, 0).
   const framed = new Map<string, Set<string>>();
+  // The clouds made in this list round things (a freeshape with `contains`): put round them again when they move.
+  const clouds = new Map<string, { raw: Fields; held: string[]; room: Box }>();
+  const refitClouds = (): void => {
+    for (const [id, c] of clouds) {
+      const cloud = lookup(id), members = c.held.map((m) => lookup(m)).filter((m): m is DrawElement => !!m);
+      if (!cloud || cloud.type !== 'freeshape' || !members.length) { clouds.delete(id); continue; }
+      const room = cloudRoom(c.raw, members);
+      if (room.x === c.room.x && room.y === c.room.y && room.width === c.room.width && room.height === c.room.height) continue;
+      c.room = room;
+      const next = freeCurve(cloud, cloudAround(room));
+      els = els.map((el) => (el.id === id ? next : el));
+    }
+  };
   // The elements by id, made again only after an operation changed the list (each lookup is then quick).
   let byId = new Map<string, DrawElement>();
   let byKey = new Map<string, DrawElement>();
@@ -1027,13 +1074,16 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
         case 'create': {
           // A frame (contains) is placed round its members and sent to the very back.
           const members = isFields(op.element) && op.element.contains !== undefined ? [...resolveAll(op.element.contains, 'contains')].map((id) => lookup(id)).filter((el): el is DrawElement => !!el) : null;
-          const raw = members && isFields(op.element) ? frameAround(op.element, members, theme) : op.element;
+          const cloud = members && isFields(op.element) && op.element.type === 'freeshape' ? op.element : null;
+          // (A cloud's look where nothing says it: the light gray of a frame, its line whole.)
+          const raw = cloud ? (theme?.roles.frame || cloud.style !== undefined ? cloud : { ...cloud, style: { preset: 'container', color: 'gray' } }) : members && isFields(op.element) ? frameAround(op.element, members, theme) : op.element;
           const key = isFields(op.element) && op.element.key !== undefined ? newKey(op.element.key, null) : lasting(op.ref);
-          const fresh = fonted(create(raw, ctx, files, theme, !!members), isFields(op.element) && fontGiven(op.element) ? true : undefined);
+          const fresh = fonted(create(raw, ctx, files, theme, !!members, cloud && members ? cloudRoom(cloud, members) : null), isFields(op.element) && fontGiven(op.element) ? true : undefined);
           const el = key === undefined ? fresh : { ...fresh, key };
           if (isLinear(el)) placed.add(el.id);
           named(op.ref, el.id);
-          if (members) framed.set(el.id, new Set(members.map((m) => m.id)));
+          if (members && cloud) clouds.set(el.id, { raw: cloud, held: members.map((m) => m.id), room: cloudRoom(cloud, members) });
+          else if (members) framed.set(el.id, new Set(members.map((m) => m.id)));
           // A frame goes just below the lowest of what it holds (so a frame made inside another stays above it).
           const lowest = members ? Math.min(...members.map((m) => els.indexOf(m))) : -1;
           els = members ? [...els.slice(0, lowest), el, ...els.slice(lowest)] : [...els, el];
@@ -1144,7 +1194,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             if (!Array.isArray(through) || !through.length || through.length > 98) throw new OpError('via must be 1 to 98 points [[x, y], …] the line is led through');
             const via = pointsFrom([a, ...through]).slice(1);
             line.points = [[0, 0], ...via.map(([x, y]): Point => [x - a[0], y - a[1]]), [b[0] - a[0], b[1] - a[1]]];
-            raw.route = 'straight';
+            // With route curve the line runs smoothly through them (the straight line's points kept: see withRoute).
+            raw.route = op.route !== undefined && routeOf(op.route) === 'curve' ? 'curve' : 'straight';
           }
           // How the theme's lines run and how big their heads are, where the operation does not say.
           const look = lineLook(theme);
@@ -1210,9 +1261,14 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           if (through !== undefined) {
             if (!Array.isArray(through) || through.length > 98) throw new OpError('via must be up to 98 points [[x, y], …] the line is led through ([] for none)');
             const via = through.length ? pointsFrom([first, ...through]).slice(1) : [];
-            if (via.length && (next.route ?? 'straight') !== 'straight') { const made = update(next, { route: 'straight' }, ctx.measure); if (isLinear(made)) next = made; }
+            // A curve stays one, smooth through the new points (none: worked out from its ends again); another line runs straight through them.
+            const curve = next.route === 'curve';
+            if (via.length && !curve && (next.route ?? 'straight') !== 'straight') { const made = update(next, { route: 'straight' }, ctx.measure); if (isLinear(made)) next = made; }
             const [ox, oy] = first;
-            next = { ...next, x: ox, y: oy, points: [[0, 0], ...via.map(([x, y]): Point => [x - ox, y - oy]), [last[0] - ox, last[1] - oy]] };
+            const points: Point[] = [[0, 0], ...via.map(([x, y]): Point => [x - ox, y - oy]), [last[0] - ox, last[1] - oy]];
+            if (!curve) next = { ...next, x: ox, y: oy, points };
+            else if (via.length) next = { ...next, x: ox, y: oy, points, handles: smoothHandles(points, false) };
+            else next = unshaped(next);
           }
           els = els.map((el) => (el.id === line.id ? next : el));
           break;
@@ -1583,6 +1639,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     try {
       if (!isFields(op)) throw new OpError('op must be an object with an op name');
       runOp(op);
+      if (clouds.size) refitClouds();
     } catch (e) {
       if (e instanceof OpError) return { ok: false, error: e.message, index };
       throw e;
@@ -1659,6 +1716,11 @@ export interface SceneElement {
   texts?: string[][];
   groupIds?: string[];
   route?: string;
+  /** The points a line is led through between its ends (a curve shaped by them, or a straight line's turns). */
+  via?: Point[];
+  /** A freeshape whose outline is a curve: 'curve', and the points it runs through. */
+  form?: string;
+  points?: Point[];
   startArrowhead?: string | null;
   endArrowhead?: string | null;
   arrowheadSize?: string;
@@ -1709,6 +1771,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
         if (el.headerTextColor) out.headerTextColor = el.headerTextColor;
         out.texts = tableTexts(el);
       }
+      if (el.type === 'freeshape' && el.form === 'curve') { out.form = el.form; out.points = el.points.map(([x, y]): Point => [round(el.x + x), round(el.y + y)]); }
       if (canHoldLabels(el) && el.labels) out.labels = { ...el.labels };
       if (canHoldPorts(el) && el.ports?.length) {
         const ports: NonNullable<SceneElement['ports']> = {};
@@ -1718,6 +1781,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
       if (isLinear(el)) {
         if (el.label) out.label = el.label;
         if (el.route !== 'straight') out.route = el.route;
+        if (!isLaidOut(el) && el.points.length > 2) out.via = el.points.slice(1, -1).map(([x, y]): Point => [round(el.x + x), round(el.y + y)]);
         // Arrowheads where they differ from the kind's own (an arrow ends with ＜; a line has none).
         if (el.startArrowhead) out.startArrowhead = el.startArrowhead;
         const end = el.endArrowhead ?? null;
