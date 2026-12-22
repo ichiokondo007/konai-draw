@@ -1039,6 +1039,142 @@
         0,
         70
       ]
+    },
+    {
+      "id": "curve-1",
+      "type": "arrow",
+      "x": 40,
+      "y": 700,
+      "width": 200,
+      "height": 60,
+      "angle": 0,
+      "seed": 125,
+      "strokeColor": "#e8590c",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          90,
+          -60
+        ],
+        [
+          200,
+          0
+        ]
+      ],
+      "endArrowhead": "arrow",
+      "startArrowhead": null,
+      "route": "curve",
+      "corners": "sharp",
+      "bend": 0.5,
+      "startBinding": null,
+      "endBinding": null,
+      "arrowheadSize": "medium",
+      "handles": [
+        null,
+        [
+          -40,
+          0,
+          40,
+          0
+        ],
+        [
+          -30,
+          -40,
+          0,
+          0
+        ]
+      ],
+      "label": "+12V→VIN",
+      "labelSide": "on",
+      "labelSize": 14,
+      "labelFont": "yomogi"
+    },
+    {
+      "id": "freeshape-3",
+      "type": "freeshape",
+      "x": 320,
+      "y": 680,
+      "width": 200,
+      "height": 120,
+      "angle": 0,
+      "seed": 126,
+      "strokeColor": "#1971c2",
+      "backgroundColor": "#d0ebff",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": false,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          100,
+          -20
+        ],
+        [
+          200,
+          0
+        ],
+        [
+          180,
+          90
+        ],
+        [
+          20,
+          90
+        ]
+      ],
+      "form": "curve",
+      "roundCorners": false,
+      "handles": [
+        [
+          -10,
+          30,
+          20,
+          -30
+        ],
+        [
+          -30,
+          0,
+          30,
+          0
+        ],
+        [
+          -20,
+          -30,
+          10,
+          30
+        ],
+        null,
+        [
+          30,
+          10,
+          -20,
+          -30
+        ]
+      ],
+      "fills": [],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font"
     }
   ],
   "appState": {
