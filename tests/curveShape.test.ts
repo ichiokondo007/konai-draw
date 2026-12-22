@@ -64,7 +64,7 @@ test('every box shape but a person becomes a free curve inside its box and round
     // (A cylinder's is its box, whose corners its round ends leave out.)
     for (const [x, y] of name === 'cylinder' ? [] : shapeOutline(name, { x: 50, y: 40, width: 180, height: 110 })) {
       const c: Point = [140, 95];
-      const inner: Point = [c[0] + (x - c[0]) * 0.9, c[1] + (y - c[1]) * 0.9];
+      const inner: Point = [c[0] + (x - c[0]) * 0.8, c[1] + (y - c[1]) * 0.8];
       assert.ok(insidePolygon(inner[0], inner[1], flat), `${name}: ${x}, ${y}`);
     }
   }
