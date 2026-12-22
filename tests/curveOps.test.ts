@@ -108,3 +108,36 @@ test('create a freeshape with contains: a cloud round the things, behind them, n
   const again = run([], [...boxes, { op: 'connect', from: 'a', to: 'mid' }, { op: 'create', element: { type: 'freeshape', key: 'sky', contains: ['a', 'mid', 'b'], labels: { top: 'Cloud' } } }]);
   assert.deepEqual(free(again.elements, 'sky').points, sky.points);
 });
+
+// ---- live sync: a curve tied to shapes ----
+import { changesBetween, mergeLive, movedOnly, printOf, printsOf } from '../src/core/liveSync.ts';
+import { parse, serialize } from '../src/core/scene.ts';
+
+const fromFile = (els: readonly DrawElement[]): DrawElement[] => { const r = parse(serialize(els, {})); assert.ok(r.ok); return r.ok ? r.elements : []; };
+
+test('live sync: a shaped curve tied to a box that moved is not counted as changed; its points or handles changed is', () => {
+  const before = fromFile(run([], [...boxes, { op: 'connect', key: 'w', from: 'a', to: 'b', route: 'curve', via: [[260, -80]] }]).elements);
+  // The file moved a box: the curve's end follows (its numbers differ), but nobody reshaped it.
+  const moved = fromFile(run(before, [{ op: 'move', ids: ['b'], dx: 40, dy: 120 }]).elements);
+  const [w0, w1] = [line(before, 'w'), line(moved, 'w')];
+  assert.notDeepEqual(w1.points.at(-1), w0.points.at(-1));
+  assert.deepEqual(mids(w1), [[260, -80]]);
+  assert.equal(printOf(w1), printOf(w0));
+  assert.deepEqual(changesBetween(before, moved).changed, ['b']);
+  const merged = mergeLive(printsOf(before), before, moved);
+  assert.equal(merged.conflicts.length, 0);
+  // An end with a handle of its own: the handle's tip stays where the person put it, so the curve is still not changed.
+  const tipped = before.map((el) => (el.id === w0.id ? { ...w0, handles: (w0.handles ?? []).map((h, i) => (i === 2 ? ([-60, -40, 0, 0] as [number, number, number, number]) : h)) } : el));
+  const tippedMoved = fromFile(run(tipped, [{ op: 'move', ids: ['b'], dx: 40, dy: 120 }]).elements);
+  assert.notDeepEqual(line(tippedMoved, 'w').handles?.[2], [-60, -40, 0, 0]);
+  assert.equal(printOf(line(tippedMoved, 'w')), printOf(line(tipped, 'w')));
+  // Led through another point, or a point made a corner: a change.
+  const led = fromFile(run(before, [{ op: 'reconnect', id: 'w', via: [[260, 160]] }]).elements);
+  assert.notEqual(printOf(line(led, 'w')), printOf(w0));
+  const corner: LinearElement = { ...w0, handles: (w0.handles ?? []).map((h, i) => (i === 1 ? null : h)) };
+  assert.notEqual(printOf(corner), printOf(w0));
+  // A free curve (tied to nothing) that merely stands elsewhere has moved, no more.
+  const free0 = fromFile(run([], [{ op: 'create', element: { type: 'arrow', key: 'c', points: [[0, 0], [100, 80], [200, 0]], route: 'curve' } }]).elements);
+  const free1 = fromFile(run(free0, [{ op: 'move', ids: ['c'], dx: 50, dy: 30 }]).elements);
+  assert.deepEqual(movedOnly(free0, free1, [free0[0].id]).moved.map((m) => m.id), [free0[0].id]);
+});

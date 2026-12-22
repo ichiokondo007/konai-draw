@@ -8,7 +8,7 @@ import type { DrawElement } from './types.ts';
 
 /**
  * An element as far as someone meant it: its JSON without what the app works out for itself — a text's or a
- * note's measured size, and where a line tied to shapes runs (it follows them). Two elements with one print
+ * note's measured size, and where a line tied to shapes runs (it follows them; a curve shaped by hand keeps its points and handles). Two elements with one print
  * are the same to a person, though the app measured a font or led a line since the file was written.
  */
 export function printOf(el: DrawElement): string {
@@ -17,8 +17,19 @@ export function printOf(el: DrawElement): string {
     return canonical(rest);
   }
   if (isLinear(el) && (el.startBinding || el.endBinding)) {
-    const { x: _x, y: _y, width: _w, height: _h, points: _p, ...rest } = el;
-    return canonical(rest);
+    const { x, y, width: _w, height: _h, points, handles, ...rest } = el;
+    if (!handles) return canonical(rest);
+    // A curve shaped by hand: its points between the ends and its handles are a person's; an end follows its
+    // shape, and its handle's tip stays where it was put — so the tip is told as a place, not as far from the end.
+    const near = (v: number) => Math.round(v * 100) / 100;
+    const last = points.length - 1;
+    const shape = points.map(([px, py], i) => {
+      const h = handles[i] ?? null;
+      if (i > 0 && i < last) return [near(x + px), near(y + py), h];
+      const [dx, dy] = !h ? [0, 0] : i === 0 ? [h[2], h[3]] : [h[0], h[1]];
+      return dx || dy ? [near(x + px + dx), near(y + py + dy)] : null;
+    });
+    return canonical({ ...rest, shape });
   }
   return canonical(el);
 }
