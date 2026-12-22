@@ -11,13 +11,19 @@ import type { FlowDirection } from './types.ts';
 
 type Op = Record<string, unknown>;
 /** What the text and the drawing said when they were last made alike. */
-export interface SyncBase { text: FlowModel; drawing: FlowModel }
+export interface SyncBase {
+  text: FlowModel; drawing: FlowModel;
+  /** The names the text was seen to do without (what was listed as not in the text): coming back into the drawing (an undo), they are listed again, not written. */
+  aside?: readonly string[];
+}
 /** Something of the drawing the text does not name: a box, a frame, or a line between two boxes the text names. */
 export interface Leftover { kind: 'node' | 'group' | 'edge'; name: string; label: string; id: string }
 
 export interface SyncOptions {
-  /** Lay the boxes out again (else nothing moves: new boxes go under what they are joined to). */
+  /** When the text's change makes or changes something, lay the boxes out again (else nothing moves: new boxes go under what they are joined to). */
   arrange?: boolean;
+  /** Lay the boxes out again now, whatever changed. */
+  relayout?: boolean;
   /** Where a drawing's first flowchart goes. */
   origin?: { x: number; y: number } | null;
 }
@@ -28,6 +34,8 @@ export type SyncOutcome =
     ok: true; text: string; base: SyncBase;
     /** Made and changed in the drawing from the text; whether the text was changed from the drawing, and whether it had to be written anew. */
     added: number; changed: number; applied: boolean; wrote: boolean; rewritten: boolean;
+    /** The boxes were laid out again. */
+    arranged: boolean;
     leftovers: Leftover[];
     /** Boxes that stand in another frame in the drawing than the text says (nothing was moved). */
     misplaced: string[];
@@ -59,7 +67,7 @@ function renameOf(base: FlowModel, now: FlowModel, d: FlowDiff, drawing: Drawing
   return before.length === after.length && before.every((p, i) => p === after[i]) ? [from, to.key] : null;
 }
 
-interface Plan { ops: Op[]; added: number; changed: number; base: SyncBase; drawDiff: FlowDiff }
+interface Plan { ops: Op[]; added: number; changed: number; base: SyncBase; drawDiff: FlowDiff; arranged: boolean }
 
 /** The operations that take what the text changed (from `base.text` to `now`) into the drawing, and what the drawing changed that goes into the text. */
 function plan(given: SyncBase, now: FlowModel, drawing: DrawingFlow, options: SyncOptions): Plan {
@@ -105,6 +113,13 @@ function plan(given: SyncBase, now: FlowModel, drawing: DrawingFlow, options: Sy
   drawDiff.changedNodes = drawDiff.changedNodes.filter((c) => !touchedNodes.has(c.key));
   drawDiff.changedEdges = drawDiff.changedEdges.filter((e) => !touchedEdges.has(edgeName(e)));
   drawDiff.changedGroups = drawDiff.changedGroups.filter((c) => !touchedGroups.has(c.key));
+  // What the text did without stays out of it, however it came back into the drawing.
+  const aside = new Set(given.aside ?? []);
+  if (aside.size) {
+    drawDiff.addedNodes = drawDiff.addedNodes.filter((n) => !aside.has(n.key));
+    drawDiff.addedGroups = drawDiff.addedGroups.filter((g) => !aside.has(g.key));
+    drawDiff.addedEdges = drawDiff.addedEdges.filter((e) => !aside.has(edgeName(e)) && !aside.has(e.from) && !aside.has(e.to));
+  }
   // A direction the text wrote stands; the drawing's own (the last layout's) is not the text's to follow.
   delete drawDiff.direction;
 
@@ -200,18 +215,19 @@ function plan(given: SyncBase, now: FlowModel, drawing: DrawingFlow, options: Sy
 
   // ---- As one list ----
   const first = !D.nodes.length && !D.groups.length;
-  const again = options.arrange === true || textDiff.direction !== undefined || first;
   const any = nodes.length || edges.length || groups.length;
-  if (!any && again && !first && (options.arrange === true || textDiff.direction !== undefined) && D.nodes.length) nodes.push({ key: D.nodes[0].key });
+  const asked = options.relayout === true || textDiff.direction !== undefined;
+  const again = asked || first || (options.arrange === true && !!any);
+  if (!any && asked && D.nodes.length) nodes.push({ key: D.nodes[0].key });
   if (nodes.length || edges.length || groups.length) {
     ops.push({ op: 'diagram', layout: again ? now.direction : 'keep', ...(nodes.length ? { nodes } : {}), ...(edges.length ? { edges } : {}), ...(groups.length ? { groups } : {}), ...(first && options.origin ? { x: options.origin.x, y: options.origin.y } : {}) });
   }
   if (before.length || ops.length) {
     // What has no key yet is given its name first: the operations name elements by key.
     const keys = [...drawing.unkeyed].filter(([, id]) => !keyed.has(id)).map(([name, id]): Op => ({ op: 'update', id, set: { key: name } }));
-    return { ops: [...keys, ...before, ...ops], added, changed, base, drawDiff };
+    return { ops: [...keys, ...before, ...ops], added, changed, base, drawDiff, arranged: again && ops.length > 0 };
   }
-  return { ops: [], added, changed, base, drawDiff };
+  return { ops: [], added, changed, base, drawDiff, arranged: false };
 }
 
 /** What the drawing holds that the text does not name, and the boxes that stand in another frame than the text says. */
@@ -253,7 +269,9 @@ export function syncFlow(base: SyncBase, text: string, drawing: () => DrawingFlo
   const after = drawing();
   let next = text, rewritten = false, nextFlow = read.flow;
   if (!isEmptyDiff(p.drawDiff)) {
-    const target = applyDiff(read.flow, p.drawDiff);
+    let target = applyDiff(read.flow, p.drawDiff);
+    // The first lines drawn by hand in a drawing never laid out: the text's direction is the way they run.
+    if (!after.told && !read.flow.edges.length && p.drawDiff.addedEdges.length) target = { ...target, direction: after.flow.direction };
     // A blank text is begun from the drawing.
     const done = reconcileText(text.trim() === '' ? `flowchart ${after.flow.direction}\n` : text, text.trim() === '' ? { ...target, direction: after.flow.direction } : target);
     next = done.text;
@@ -261,9 +279,12 @@ export function syncFlow(base: SyncBase, text: string, drawing: () => DrawingFlo
     const again = flowOfText(next);
     nextFlow = again.ok ? again.flow : target;
   }
+  const found = compare(nextFlow, after);
+  const inText = new Set([...nextFlow.nodes.map((n) => n.key), ...nextFlow.groups.map((g) => g.key), ...nextFlow.edges.map(edgeName)]);
+  const aside = [...new Set([...(base.aside ?? []), ...found.leftovers.map((l) => l.name)])].filter((name) => !inText.has(name));
   return {
-    ok: true, text: next, base: { text: nextFlow, drawing: after.flow }, added: p.added, changed: p.changed, applied: p.ops.length > 0, wrote: next !== text, rewritten,
-    ...compare(nextFlow, after), notes: read.notes,
+    ok: true, text: next, base: { text: nextFlow, drawing: after.flow, ...(aside.length ? { aside } : {}) }, added: p.added, changed: p.changed, applied: p.ops.length > 0, arranged: p.arranged, wrote: next !== text, rewritten,
+    ...found, notes: read.notes,
   };
 }
 

@@ -12,7 +12,7 @@ if (built.status !== 0) process.exit(1);
 const electron = createRequire(import.meta.url)('electron');
 const profile = mkdtempSync(join(tmpdir(), 'konai-smoke-'));
 let failed = false;
-for (const step of (process.env.KONAI_STEPS || 'draw,restore,curves').split(',')) {
+for (const step of (process.env.KONAI_STEPS || 'draw,restore,curves,mermaid').split(',')) {
   console.log(`--- ${step} ---`);
 // Headless, with a fixed screen: no window appears on the desktop, the real mouse and
   // window manager cannot disturb the synthetic input, and the window is always 1280x800.

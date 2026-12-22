@@ -34,7 +34,7 @@ class Bench {
     assert.ok(r.ok, r.ok ? '' : r.error);
     this.els = r.elements;
   }
-  sync(arrange = false): SyncOutcome {
+  sync(relayout = false, arrange = false): SyncOutcome {
     const r = syncFlow(this.base, this.text, () => this.read(), (ops) => {
       const done = applyOps(this.els, ops, this.ctx());
       if (!done.ok) return done.error;
@@ -42,14 +42,14 @@ class Bench {
       if (done.direction) this.direction = done.direction;
       this.steps++;
       return null;
-    }, { arrange });
+    }, { relayout, arrange });
     if (r.ok) { this.text = r.text; this.base = r.base; this.last = r; }
     return r;
   }
   /** The person writes the text; it is taken into the drawing. */
   write(text: string, arrange = false): Extract<SyncOutcome, { ok: true }> {
     this.text = text;
-    const r = this.sync(arrange);
+    const r = this.sync(false, arrange);
     assert.ok(r.ok, r.ok ? '' : r.error);
     return r;
   }
@@ -285,9 +285,16 @@ test('the direction written anew lays the drawing out again; else nothing moves 
   b.settle();
   const before = b.el('d').x;
   const r = b.sync(true);
-  assert.ok(r.ok && r.applied);
+  assert.ok(r.ok && r.applied && r.arranged);
   assert.notEqual(b.el('d').x, before);
   b.alike();
+  // Laid out as it is written (the pane's 書くたびに並べ直す): only when the text changes something, never for a change of the drawing.
+  b.draw([{ op: 'move', ids: ['d'], dx: 500, dy: 0 }]);
+  const far = b.el('d').x;
+  const quiet = b.sync(false, true);
+  assert.ok(quiet.ok && !quiet.applied && b.el('d').x === far);
+  const typed = b.write(`${b.text.trimEnd()}\n  d --> e\n`, true);
+  assert.ok(typed.arranged && b.el('d').x !== far);
 });
 
 test('both changed at once: each change goes to the other side; the same thing changed twice is the text\'s', () => {
@@ -338,5 +345,37 @@ test('a drawing that already has a flowchart: opened, the pane shows it; the two
   assert.equal(b.text, 'flowchart LR\n  user([User])\n  api[API]\n  subgraph data [Data]\n    db[(DB)]\n  end\n  user --> api\n  api -->|reads| db\n  api -.-> data\n');
   const t = flowOfText(b.text);
   assert.ok(t.ok && sameFlow(t.flow, b.read().flow));
+  b.alike();
+});
+
+test('what the text did without, deleted from the drawing and brought back (an undo), is listed again, not written', () => {
+  const b = new Bench();
+  b.write('flowchart LR\n  a --> b\n  b --> c\n');
+  const kept = b.els;
+  const r = b.write('flowchart LR\n  a --> b\n');
+  assert.deepEqual(r.leftovers.map((l) => l.name), ['c']);
+  b.draw([{ op: 'delete', ids: ['c'] }]);
+  assert.deepEqual(b.settle().leftovers, []);
+  b.els = kept; // the undo
+  const back = b.settle();
+  assert.equal(back.text, 'flowchart LR\n  a --> b\n');
+  assert.deepEqual(back.leftovers.map((l) => l.name), ['c']);
+  // Written again in the text, it is the text's once more: deleted and brought back, it is written.
+  b.write('flowchart LR\n  a --> b\n  b --> c\n');
+  assert.deepEqual(b.last?.leftovers, []);
+  const all = b.els;
+  b.draw([{ op: 'delete', ids: ['c'] }]);
+  assert.equal(b.settle().text, 'flowchart LR\n  a --> b\n');
+  b.els = all;
+  assert.ok(b.settle().text.includes('b --> c'));
+});
+
+test('the first line drawn by hand in a drawing never laid out gives the text its direction', () => {
+  const b = new Bench();
+  b.direction = null;
+  b.draw([{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, key: 'a' } }, { op: 'create', element: { type: 'rectangle', x: 400, y: 0, key: 'b' } }]);
+  assert.equal(b.settle().text, 'flowchart TB\n  a\n  b\n');
+  b.draw([{ op: 'connect', from: 'a', to: 'b' }]);
+  assert.equal(b.settle().text, 'flowchart LR\n  a\n  b\n  a --> b\n');
   b.alike();
 });

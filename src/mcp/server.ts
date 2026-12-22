@@ -44,13 +44,14 @@ drawing was last given (it is saved with the file; TB at first). layout:"keep" m
 they are joined to. nodesep, ranksep, x, y as in layout. Texts, notes and tables are made with create (give them a key
 to connect them). A wiring sketch (parts with pins) is made with create and connect instead: see ports below.
 
-A flowchart you have as Mermaid text goes in as it is, as the same diagram:
+A flowchart as Mermaid text goes in as it is:
 {op:"mermaid", text:"flowchart LR\n  web[Web] --> db[(Orders)]", layout?, theme?, nodesep?, ranksep?, x?, y?}
-- A Mermaid id is its box's key ("web", "db"), a subgraph's id its frame's, a link's key "from>to".
-- Given again after editing, only the differences change (nothing is deleted — delete by key).
-- flowchart / graph is read (a sequenceDiagram, erDiagram or mindmap text is drawn by its kind); another diagram, or a
-  line that cannot be read, is refused with its line number. What has no counterpart here (click, linkStyle, a few
-  shapes) is left out and listed in warnings. layout says the direction over the text's.
+- A Mermaid id is its box's key, a subgraph's id its frame's, a link's key "from>to".
+- To edit a flowchart: describe {mermaid:true} gives its text; change it and give it back — only the differences
+  change (nothing is deleted — delete by key).
+- flowchart / graph is read (a sequenceDiagram, erDiagram or mindmap text is drawn by its kind); anything else, or a
+  line that cannot be read, is refused with its line number. What has no counterpart (click, linkStyle…) is
+  left out, listed in warnings. layout says the direction over the text's.
 
 These are one operation each — not boxes and lines made one by one: a sequence diagram, an ER diagram, swimlanes, a mind
 map, a fishbone (cause and effect), the structure of a JSON, screens (wireframes), a manual (numbered steps).
@@ -212,8 +213,8 @@ export async function startServer(): Promise<void> {
 
   server.registerTool('describe', {
     description: 'The drawing in a .konai file: revision, bounds, and each element (id, key, type — a box is named by its shape: rectangle, cylinder, cloud… —, place, size, colours, texts, ports, connections), and what looks wrong in it (warnings, hints).',
-    inputSchema: z.object({ file }),
-  }, async ({ file }) => reply(await tools.describe(file)));
+    inputSchema: z.object({ file, mermaid: z.boolean().optional().describe('true: only the revision and the flowchart as Mermaid text (notInText: the elements it does not say)') }),
+  }, async ({ file, mermaid }) => reply(await tools.describe(file, mermaid)));
 
   server.registerTool('apply_ops', {
     description: 'Apply a list of drawing operations to a .konai file, all or nothing (see the server instructions for the operations). Returns the new revision, ids, refs, warnings (to mend) and hints (may be better mended). '

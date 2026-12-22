@@ -1,8 +1,8 @@
-// The floating windows (the colour palette, the 効果線 window): where each sits, kept so that its bar can always
+// The floating windows (the colour palette, the 効果線 window, the Mermaid で編集 pane): where each sits, kept so that its bar can always
 // be grabbed. Pure, no DOM (see editor/floating.ts).
 
-export type WindowName = 'palette' | 'effects';
-export const WINDOW_NAMES: readonly WindowName[] = ['palette', 'effects'];
+export type WindowName = 'palette' | 'effects' | 'mermaid-pane';
+export const WINDOW_NAMES: readonly WindowName[] = ['palette', 'effects', 'mermaid-pane'];
 export interface WindowPos { x: number; y: number }
 export type WindowPositions = Partial<Record<WindowName, WindowPos>>;
 

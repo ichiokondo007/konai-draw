@@ -90,6 +90,8 @@ export interface DrawingFlow {
   unkeyed: Map<string, string>;
   /** Boxes whose key a flowchart text cannot write: they are left out of the text. */
   unwritable: number;
+  /** The direction was given (the drawing was laid out in it), not told from how the lines run. */
+  told: boolean;
 }
 
 export interface DrawingFlowOptions {
@@ -206,6 +208,7 @@ export function flowOfDrawing(elements: readonly DrawElement[], options: Drawing
 
   // The direction: the one given; else across when most lines run more across than down.
   let direction = options.direction ?? null;
+  const told = direction !== null;
   if (!direction) {
     let across = 0, down = 0;
     for (const el of tied) {
@@ -215,7 +218,7 @@ export function flowOfDrawing(elements: readonly DrawElement[], options: Drawing
     direction = across > down ? 'LR' : 'TB';
   }
   flow.direction = direction;
-  return { flow, ids, lines, lineKeys, clouds, unkeyed, unwritable };
+  return { flow, ids, lines, lineKeys, clouds, unkeyed, unwritable, told };
 }
 
 // ---- As a text ----

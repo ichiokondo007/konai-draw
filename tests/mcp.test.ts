@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createTools } from '../src/mcp/tools.ts';
 import type { ToolResult } from '../src/mcp/tools.ts';
 import { approxMeasure } from '../src/mcp/measure.ts';
-import { parse } from '../src/core/scene.ts';
+import { parse, serialize } from '../src/core/scene.ts';
 
 const data = (r: ToolResult): Record<string, unknown> => {
   assert.ok(r.ok, r.ok ? '' : r.error);
@@ -332,4 +332,35 @@ test('apply_ops says how many warnings stand elsewhere in the drawing, beside th
   // Mended: the count is gone.
   const mended = data(await tools.applyOps('w.konai', [{ op: 'move', ids: ['b'], dx: 300, dy: 0 }]));
   assert.deepEqual([mended.warnings, mended.otherWarnings], [[], undefined]);
+}));
+
+test('describe with mermaid: the drawing\'s flowchart as a text; edited and given back, nothing is made twice — boxes with no key too', sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  assert.deepEqual(data(await tools.describe('none.konai', true)), { revision: '', mermaid: '' });
+  data(await tools.applyOps('m.konai', [{ op: 'mermaid', text: 'flowchart LR\n  user([User]) --> api[API]\n  subgraph data [Data]\n    db[(Orders)]\n  end\n  api -->|reads| db' },
+    { op: 'create', element: { type: 'text', x: 0, y: -80, text: 'a title' } }]));
+  const got = data(await tools.describe('m.konai', true));
+  assert.deepEqual(Object.keys(got), ['revision', 'mermaid', 'notInText']);
+  assert.equal(got.mermaid, 'flowchart LR\n  user([User])\n  api[API]\n  subgraph data [Data]\n    db[(Orders)]\n  end\n  user --> api\n  api -->|reads| db\n');
+  assert.equal(got.notInText, 1);
+  const before = data(await tools.describe('m.konai')).elements as Described[];
+  data(await tools.applyOps('m.konai', [{ op: 'mermaid', text: (got.mermaid as string).replace('api[API]', 'api[Orders API]') + '  api --> cache[(Cache)]\n', layout: 'keep' }]));
+  const after = data(await tools.describe('m.konai')).elements as Described[];
+  assert.equal(after.length, before.length + 2);
+  for (const el of before) assert.equal(after.find((a) => a.id === el.id)?.key, el.key);
+  // Drawn by hand (no keys): written by their ids, which become their keys when the text is given back.
+  data(await tools.applyOps('h.konai', [{ op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, labels: { center: '受付' } } }, { op: 'create', ref: 'b', element: { type: 'diamond', x: 300, y: 0, labels: { center: 'OK?' } } }, { op: 'connect', from: 'a', to: 'b' }]));
+  const saved = parse(readFileSync(join(dir, 'h.konai'), 'utf8'));
+  assert.ok(saved.ok);
+  const bare = saved.elements.map(({ key: _key, ...el }) => el);
+  writeFileSync(join(dir, 'h.konai'), serialize(bare as never, saved.appState, saved.files));
+  const hand = data(await tools.describe('h.konai', true)).mermaid as string;
+  const [a, b] = bare;
+  assert.equal(hand, `flowchart LR\n  ${a.id}[受付]\n  ${b.id}{OK?}\n  ${a.id} --> ${b.id}\n`);
+  data(await tools.applyOps('h.konai', [{ op: 'mermaid', text: hand.replace('受付', '窓口'), layout: 'keep' }]));
+  const again = data(await tools.describe('h.konai')).elements as Described[];
+  assert.equal(again.length, 3);
+  assert.equal(again.find((el) => el.id === a.id)?.key, a.id);
+  assert.ok(JSON.stringify(again.find((el) => el.id === a.id)).includes('窓口'));
 }));
