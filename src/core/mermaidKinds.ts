@@ -85,11 +85,13 @@ function er(lines: readonly Line[], notes: string[]): Op {
     if (open) {
       if (l.text === '}') { open = null; continue; }
       // A column: its type, its name, then PK / FK / UK and a comment.
-      const c = /^(\S+)\s+(\S+)(?:\s+(.*))?$/.exec(l.text);
+      // (A name alone, with no type, is a column too: what a table drawn without types is written as.)
+      const lone = /^(\S+)((?:\s+(?:PK|FK|UK)\b,?)*)(?:\s+"[^"]*")?$/.exec(l.text);
+      const c = lone ? [l.text, '', lone[1], lone[2]] : /^(\S+)\s+(\S+)(?:\s+(.*))?$/.exec(l.text);
       if (!c) { refuse(l.n, `not a column ("type name PK"): ${l.text.slice(0, 60)}`); continue; }
       const marks = (c[3] ?? '').replace(/"[^"]*"/g, '');
       if (/\bFK\b/.test(marks)) fks++;
-      open.columns.push({ name: c[2], type: c[1], ...(/\bPK\b/.test(marks) ? { pk: true } : {}) });
+      open.columns.push({ name: c[2], ...(c[1] ? { type: c[1] } : {}), ...(/\bPK\b/.test(marks) ? { pk: true } : {}) });
       continue;
     }
     const rel = /^("[^"]+"|[^\s"]+)\s+([|}][|o])(--|\.\.)([|o][|{])\s+("[^"]+"|[^\s"]+)\s*(?::\s*(.*))?$/.exec(l.text);

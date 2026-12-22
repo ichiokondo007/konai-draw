@@ -148,6 +148,14 @@ async function run(label, cmd, args, { full = true } = {}) {
     const after = rereadScene && !rereadScene.isError ? JSON.parse(rereadScene.content[0].text).elements : [];
     const afterOf = (key) => after.find((e) => e.key === key);
     check(`${label}: the flowchart given again, edited, changes only the differences`, !reread?.isError && after.length === 8 && ['user', 'api', 'db', 'data', 'user>api', 'api>db'].every((k, i) => afterOf(k)?.id === idsBefore[i]) && JSON.stringify(afterOf('api')).includes('Orders API') && afterOf('cache')?.type === 'cylinder', JSON.stringify(reread).slice(0, 300));
+    // The drawing's flowchart taken out as a text, changed and given back: nothing is made twice.
+    const taken = await s.call('describe', { file: 'mermaid.konai', mermaid: true });
+    const takenData = taken && !taken.isError ? JSON.parse(taken.content[0].text) : null;
+    const back = takenData ? await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', layout: 'keep', text: `${takenData.mermaid.replace('user([User])', 'user([Customer])')}  api --> log[Log]\n` }] }) : null;
+    const backScene = await s.call('describe', { file: 'mermaid.konai' });
+    const backEls = backScene && !backScene.isError ? JSON.parse(backScene.content[0].text).elements : [];
+    check(`${label}: describe with mermaid gives the flowchart as a text; changed and given back, only the differences change`, !!takenData && takenData.elements === undefined && takenData.mermaid.startsWith('flowchart LR\n  user([User])\n  api[Orders API]') && !back?.isError
+      && backEls.length === 10 && ['user', 'api', 'db', 'data', 'user>api', 'api>db'].every((k, i) => backEls.find((e) => e.key === k)?.id === idsBefore[i]) && JSON.stringify(backEls.find((e) => e.key === 'user')).includes('Customer'), JSON.stringify(taken).slice(0, 400));
     const notFlow = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: 'gantt\n  title x' }] });
     check(`${label}: another kind of Mermaid diagram is refused`, notFlow?.isError === true && JSON.stringify(notFlow).includes('are read (this is a gantt)'), JSON.stringify(notFlow).slice(0, 300));
     // A wiring sketch: parts with ports, wires from port to port, grounds on one shared rail.

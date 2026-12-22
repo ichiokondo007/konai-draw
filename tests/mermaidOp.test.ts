@@ -173,3 +173,28 @@ test('refused whole, with why: nothing is made', () => {
   const clash = applyOps(tabled.elements, [{ op: 'mermaid', text: 'flowchart LR\n  t[Table] --> c' }], ctx());
   assert.ok(!clash.ok && /^mermaid: nodes\[0\]: t is a table/.test(clash.error), JSON.stringify(clash.ok ? clash.warnings : clash.error));
 });
+
+test('a text taken out of a drawing and given again names what is there: an id becomes a key, a line already there is that line', () => {
+  let els = run([], [
+    { op: 'create', ref: 'r1', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'Web' } } },
+    { op: 'create', ref: 'r2', element: { type: 'rectangle', x: 300, y: 0, labels: { center: 'API' } } },
+    { op: 'connect', ref: 'r3', from: 'r1', to: 'r2' },
+    { op: 'connect', key: 'sync', from: 'r2', to: 'r1', label: 'back' },
+  ]).elements.map((el) => (el.key === 'sync' ? el : (() => { const { key: _k, ...rest } = el; return rest as DrawElement; })()));
+  const [web, api, line] = els;
+  const text = `flowchart LR\n  ${web.id}[Web]\n  ${api.id}[Gateway]\n  ${web.id} -->|calls| ${api.id}\n  ${api.id} -->|back| ${web.id}\n  ${api.id} --> db[(DB)]`;
+  els = run(els, [{ op: 'mermaid', text, layout: 'keep' }]).elements;
+  assert.equal(els.length, 6, 'only the new box and its line are made');
+  const at = (id: string) => els.find((e) => e.id === id);
+  assert.equal(at(web.id)?.key, web.id);
+  assert.equal(at(api.id)?.key, api.id);
+  const gateway = at(api.id);
+  assert.equal(gateway && 'labels' in gateway && gateway.labels?.center, 'Gateway');
+  const first = at(line.id);
+  assert.ok(first && first.type === 'arrow' && first.label === 'calls' && first.key === `${web.id}>${api.id}`);
+  assert.equal(by(els, 'sync').type, 'arrow');
+  // Given again, nothing more is made.
+  assert.equal(run(els, [{ op: 'mermaid', text, layout: 'keep' }]).elements.length, 6);
+  // A second link between the same two is a second line.
+  assert.equal(run(els, [{ op: 'mermaid', text: `${text}\n  ${web.id} --> ${api.id}`, layout: 'keep' }]).elements.length, 7);
+});

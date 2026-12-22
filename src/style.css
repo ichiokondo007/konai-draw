@@ -245,6 +245,31 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .float-bar h3 { flex: 1; margin: 0; font-size: 11px; font-weight: 500; color: var(--muted); }
 .float-close { width: 22px; height: 22px; padding: 0; font-size: 14px; line-height: 1; background: transparent; color: var(--muted); }
 .float-close:hover { background: var(--line); }
+/* The Mermaid で編集 pane (src/editor/mermaidPane.ts): a floating window at the right, the text with its line numbers in the middle. */
+#mermaid-pane { top: 76px; right: calc(14px + var(--drawer-width)); width: 380px; height: min(540px, calc(100vh - 190px)); min-height: 260px; padding: 10px 12px 10px; display: flex; flex-direction: column; }
+#mermaid-pane[hidden], #mermaid-pane-left[hidden] { display: none; }
+#mermaid-pane .float-bar { flex: none; }
+#mermaid-pane-kind { height: 22px; font-size: 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); }
+#mermaid-pane-way { margin: 0 0 6px; font-size: 11px; line-height: 1.5; color: var(--muted); }
+#mermaid-pane-edit { flex: 1; min-height: 80px; display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #f6fafe; }
+#mermaid-pane-edit:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; background: #fff; }
+#mermaid-pane-lines { flex: none; margin: 0; padding: 8px 4px 8px 6px; min-width: 22px; overflow: hidden; text-align: right; font: 12px/1.6 ui-monospace, monospace; color: var(--muted); user-select: none; }
+#mermaid-pane-lines span { display: block; padding: 0 3px; border-radius: 4px; }
+#mermaid-pane-lines span.bad { background: #d92d20; color: #fff; }
+#mermaid-pane-text { flex: 1; min-width: 0; margin: 0; padding: 8px 8px 8px 4px; border: 0; outline: 0; resize: none; background: transparent; font: 12px/1.6 ui-monospace, monospace; white-space: pre; tab-size: 2; user-select: text; color: var(--ink); }
+#mermaid-pane-status { margin: 6px 0 0; min-height: 17px; font-size: 11px; line-height: 1.5; color: var(--muted); overflow-wrap: anywhere; }
+#mermaid-pane-status.bad { color: #b42318; }
+#mermaid-pane-left { margin-top: 6px; padding: 6px 8px; max-height: 110px; overflow-y: auto; border: 1px dashed var(--line); border-radius: 8px; font-size: 11px; }
+#mermaid-pane-left h4 { margin: 0 0 4px; display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; }
+#mermaid-pane-left h4 span { flex: 1; }
+#mermaid-pane-left ul { margin: 0; padding: 0; list-style: none; }
+#mermaid-pane-left li { display: flex; align-items: center; gap: 4px; padding: 1px 0; }
+#mermaid-pane-left li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#mermaid-pane-left button, #mermaid-pane-foot button { height: 22px; padding: 0 8px; border-radius: 6px; font-size: 11px; background: var(--hover); }
+#mermaid-pane-left button:hover, #mermaid-pane-foot button:hover { background: var(--line); }
+#mermaid-pane-foot { flex: none; display: flex; align-items: center; gap: 10px; margin-top: 8px; font-size: 11px; color: var(--muted); }
+#mermaid-pane-foot label { display: flex; align-items: center; gap: 4px; }
+#mermaid-pane-foot[data-oneway] > * { visibility: hidden; }
 #effects {
   top: 76px;
   left: 506px;

@@ -1389,7 +1389,30 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             if (!got.ok) throw new OpError(`mermaid: ${got.error}`);
             notes.push(...got.notes);
             const { text: _text, ...placing } = plain;
-            said = { ...got.diagram, ...placing, op: 'diagram' };
+            // A text taken out of a drawing (describe's mermaid) and given again names what is there: an id written
+            // for a box with no key becomes its key, and a link between two boxes already joined is that line.
+            for (const entry of [...got.diagram.nodes, ...got.diagram.groups]) {
+              const name = entry.key;
+              if (typeof name !== 'string' || keyed(name)) continue;
+              const there = lookup(name);
+              if (there && there.key === undefined) runOp({ op: 'update', id: there.id, set: { key: name } });
+            }
+            const named = new Set(got.diagram.edges.map((e) => e.key));
+            const used = new Set<string>();
+            const edges = got.diagram.edges.map((e) => {
+              if (typeof e.key !== 'string' || typeof e.from !== 'string' || typeof e.to !== 'string') return e;
+              const own = keyed(e.key);
+              if (own) { used.add(own.id); return e; }
+              const from = keyed(e.from)?.id, to = keyed(e.to)?.id;
+              const line = from === undefined || to === undefined ? undefined : els.find((el) => isLinear(el) && el.type === (e.kind === 'line' ? 'line' : 'arrow') && el.startBinding?.elementId === from && el.endBinding?.elementId === to
+                && !used.has(el.id) && !(el.key !== undefined && named.has(el.key)));
+              if (!line) return e;
+              used.add(line.id);
+              if (line.key !== undefined) return { ...e, key: line.key };
+              runOp({ op: 'update', id: line.id, set: { key: e.key } });
+              return e;
+            });
+            said = { ...got.diagram, edges, ...placing, op: 'diagram' };
           }
           const old = new Map(els.map((el) => [el.id, el]));
           try {

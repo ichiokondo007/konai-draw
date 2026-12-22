@@ -5,6 +5,7 @@ import { replaceFile } from '../main/replaceFile.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { flowOfDrawing, writeFlow } from '../core/mermaidFlow.ts';
 import { applyOps, describeScene, sceneNotes } from '../core/ops.ts';
 import { capped, warningsLeft } from '../core/warnings.ts';
 import type { OpsContext } from '../core/ops.ts';
@@ -37,7 +38,8 @@ import { unusableName } from './workDir.ts';
 export type ToolResult = { ok: true; data: unknown } | { ok: false; error: string };
 
 export interface Tools {
-  describe(file: unknown): Promise<ToolResult>;
+  /** `mermaid`: the drawing's flowchart as a Mermaid text, in place of the elements. */
+  describe(file: unknown, mermaid?: boolean): Promise<ToolResult>;
   applyOps(file: unknown, ops: unknown, expectedRevision?: unknown): Promise<ToolResult>;
   undo(file: unknown): Promise<ToolResult>;
   listIcons(query: unknown, tag?: unknown, library?: unknown): Promise<ToolResult>;
@@ -426,11 +428,21 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
     settings,
     templates,
 
-    async describe(file) {
+    async describe(file, mermaid) {
       const full = await filePath(file);
       if (typeof full !== 'string') return fail(full.error);
       const d = await read(full);
       if ('error' in d) return fail(d.error);
+      if (mermaid) {
+        // The flowchart the drawing holds, as a text: edited and given back with the mermaid operation, only the
+        // differences change (a box with no key is written by its id, and takes that as its key then).
+        const f = flowOfDrawing(d.elements, { made: new Set((d.appState.kinds ?? []).flatMap((k) => k.made)), direction: d.appState.diagramDirection ?? null, byId: true });
+        const notInText = d.elements.length - f.ids.size - f.lines.size;
+        // What a person changed since this server last wrote is said here too (and counts as seen).
+        const theirs = userChangesOf(full, d);
+        if (theirs) shown.set(full, d.revision);
+        return { ok: true, data: { revision: d.revision, mermaid: f.flow.nodes.length || f.flow.groups.length ? writeFlow(f.flow) : '', ...(notInText > 0 ? { notInText } : {}), ...(theirs ? { userChanges: theirs } : {}) } };
+      }
       const boxes = d.elements.map((el): Box => bounds(el));
       const box = boxes.length ? {
         x: Math.min(...boxes.map((b) => b.x)), y: Math.min(...boxes.map((b) => b.y)),

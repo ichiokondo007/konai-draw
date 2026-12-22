@@ -68,6 +68,13 @@ export interface LiveMerge {
  * changed differently stays the person's and is listed. The order is the file's, with what the person added —
  * or kept though the file took it away — on top.
  */
+/** An element that differs from its print of before only in having been given a key. */
+function keyOnly(el: DrawElement, was: string): boolean {
+  if (el.key === undefined) return false;
+  const { key: _key, ...rest } = el;
+  return printOf(rest as DrawElement) === was;
+}
+
 export function mergeLive(base: ReadonlyMap<string, string>, mine: readonly DrawElement[], theirs: readonly DrawElement[]): LiveMerge {
   const mineById = new Map(mine.map((el) => [el.id, el]));
   const theirIds = new Set(theirs.map((el) => el.id));
@@ -97,6 +104,12 @@ export function mergeLive(base: ReadonlyMap<string, string>, mine: readonly Draw
       changed.push(their.id);
       continue;
     }
+    // The person's only change is a key given to it (the Mermaid pane names what it writes about): the file's change is taken, the key stays.
+    if (keyOnly(my, was) && their.key === undefined) {
+      out.push({ ...their, key: my.key });
+      changed.push(their.id);
+      continue;
+    }
     out.push(my);
     conflicts.push({ id: their.id, ...named(my), mine: my, theirs: their });
   }
@@ -105,7 +118,7 @@ export function mergeLive(base: ReadonlyMap<string, string>, mine: readonly Draw
     if (theirIds.has(my.id)) continue;
     const was = base.get(my.id);
     if (was === undefined) { out.push(my); continue; }
-    if (printOf(my) === was) { removed.push(my.id); continue; }
+    if (printOf(my) === was || keyOnly(my, was)) { removed.push(my.id); continue; }
     out.push(my);
     conflicts.push({ id: my.id, ...named(my), mine: my, theirs: null });
   }

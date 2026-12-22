@@ -479,6 +479,14 @@ export interface Editor {
   portItems(hit: DrawElement | null, at: Point): MenuEntry[];
   /** mermaidImport.ts: the Mermaid を取り込む window. */
   openMermaidImport(): void;
+  /**
+   * mermaidPane.ts: the Mermaid で編集 pane, opened or closed; whether it is open; its look at the drawing after
+   * every draw (what changed there goes into its text); told when another drawing was loaded.
+   */
+  toggleMermaidPane(): void;
+  mermaidPaneOpen(): boolean;
+  paneTick(): void;
+  sceneLoaded(): void;
   /** settingsWindow.ts: the 設定 window; the settings read again (the user's, and the folder's of the open drawing); a theme's look for what is drawn next. */
   openSettings(): void;
   closeSettings(): void;
@@ -730,6 +738,7 @@ export function createEditor(): Editor {
     editor.drawLive(ctx);
     $('hint').hidden = drawing.length > 0 || editing !== null;
     editor.drawNavigator();
+    editor.paneTick();
   }
 
   /** The chosen cells' box, framed over their table; none while a cell is typed in (the text box shows where). */
@@ -1019,6 +1028,10 @@ export function createEditor(): Editor {
     openTableData: notInstalled('openTableData'),
     portItems: notInstalled('portItems'),
     openMermaidImport: notInstalled('openMermaidImport'),
+    toggleMermaidPane: notInstalled('toggleMermaidPane'),
+    mermaidPaneOpen: () => false,
+    paneTick: () => undefined,
+    sceneLoaded: () => undefined,
     openSettings: notInstalled('openSettings'),
     loadSettings: notInstalled('loadSettings'),
     closeSettings: notInstalled('closeSettings'),

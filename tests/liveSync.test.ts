@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps } from '../src/core/ops.ts';
-import { DEFAULT_STYLE } from '../src/core/elements.ts';
+import { DEFAULT_STYLE, createElement } from '../src/core/elements.ts';
 import { changesBetween, mergeLive, printOf, printsOf } from '../src/core/liveSync.ts';
 import { parse, serialize } from '../src/core/scene.ts';
 import { approxMeasure } from '../src/mcp/measure.ts';
@@ -226,4 +226,17 @@ test('what moved and was reworked is carried to its place: its new self from whe
   const shown = key(mid, 'db');
   assert.ok(shown.x > carried[0].from.x && shown.x < db.x);
   assert.equal(canHoldLabels(shown) ? shown.labels?.center : '', 'PostgreSQL 16 (primary)');
+});
+
+test('a key given to an element is no change of the person\'s: the file\'s change is taken and the key stays', () => {
+  const a = { ...createElement('rectangle', 0, 0), id: 'a', width: 100, height: 60 }, b = { ...createElement('rectangle', 200, 0), id: 'b', width: 100, height: 60 };
+  const base = printsOf([a, b]);
+  // The person's pane named both; the file moved a and took b away.
+  const merged = mergeLive(base, [{ ...a, key: 'n1' }, { ...b, key: 'n2' }], [{ ...a, x: 50 }]);
+  assert.deepEqual(merged.conflicts, []);
+  assert.deepEqual(merged.elements.map((el) => [el.id, el.key, el.x]), [['a', 'n1', 50]]);
+  assert.deepEqual([merged.changed, merged.removed], [['a'], ['b']]);
+  // A key and something else changed is the person's change still.
+  const both = mergeLive(base, [{ ...a, key: 'n1', x: 9 }, b], [{ ...a, x: 50 }, b]);
+  assert.equal(both.conflicts.length, 1);
 });

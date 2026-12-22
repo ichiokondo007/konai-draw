@@ -43,6 +43,7 @@ export function installFiles(editor: Editor): void {
     state.revision++;
     // Boxes in older files were measured in another font.
     editor.refitText(state.elements);
+    editor.sceneLoaded();
     editor.afterChange();
   }
 

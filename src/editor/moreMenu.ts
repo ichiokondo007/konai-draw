@@ -24,6 +24,7 @@ export function installMoreMenu(editor: Editor): void {
     { id: 'fill', label: '塗りつぶし', keys: 'G', enabled: true, run: () => { editor.setTool('fill'); } },
     { id: 'tableData', label: 'データから表を作成…', keys: '', enabled: true, run: () => { editor.openTableData(null); } },
     { id: 'mermaid', label: 'Mermaid を取り込む…', keys: '', enabled: true, run: () => { editor.openMermaidImport(); } },
+    { id: 'mermaidEdit', label: editor.mermaidPaneOpen() ? 'Mermaid で編集を閉じる' : 'Mermaid で編集', keys: '', enabled: true, run: () => { editor.toggleMermaidPane(); } },
     { id: 'paper', label: '紙の色…', keys: '', enabled: true, run: () => { editor.openPaper(); } },
     { id: 'settings', label: '設定…', keys: '', enabled: true, run: () => { editor.openSettings(); } },
     { id: 'kinds', label: '型から作る…', keys: '', enabled: true, run: () => { editor.openKinds(); } },

@@ -3,7 +3,8 @@
 //   KONAI_STEP=draw     draw one of everything, then close right after the last edit
 //   KONAI_STEP=restore  check the drawing came back, then exercise editing
 //   KONAI_STEP=curves   curves shaped by their points: a line's, and a freeshape's outline
-// The steps live in draw.cjs, restore.cjs and curves.cjs; both get the helpers below as one object.
+//   KONAI_STEP=mermaid  the Mermaid で編集 pane: a flowchart's text and the drawing, each following the other
+// The steps live in draw.cjs, restore.cjs, curves.cjs and mermaid.cjs; both get the helpers below as one object.
 const { app, BrowserWindow, Menu, clipboard, dialog, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -87,7 +88,7 @@ app.whenReady().then(async () => {
   const ctx = { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile };
   // The draw step ends by closing the window; it reports from the quit itself (see draw.cjs).
   if (step === 'draw') return require('./draw.cjs')(ctx);
-  await require(step === 'curves' ? './curves.cjs' : './restore.cjs')(ctx);
+  await require(step === 'curves' ? './curves.cjs' : step === 'mermaid' ? './mermaid.cjs' : './restore.cjs')(ctx);
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
   app.exit(failures.length ? 1 : 0);
 }).catch((err) => {

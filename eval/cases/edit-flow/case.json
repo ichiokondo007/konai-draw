@@ -1,0 +1,225 @@
+{
+ "id": "edit-flow",
+ "order": 45,
+ "title": "枠のある流れ図の修正（箱 14 個）",
+ "kind": "修正",
+ "features": [
+  "describe の mermaid（文を取り出して直す）",
+  "mermaid の差分更新",
+  "今ある箱を作り直さない"
+ ],
+ "prompt": "この図（注文の流れ。受付・処理・在庫の 3 つの枠があります）を直してください。①「決済」と「ピッキング」の間に、ひし形の「不正チェック」を処理の枠の中に入れて、決済 → 不正チェック → ピッキング の順にします（決済からピッキングへじかに行く矢印はなくします）。②「梱包」の名前を「梱包・検品」に変えます。③ 処理の枠の中、「出荷通知メール」のあとに「配達状況の追跡」という箱を足して、出荷通知メール → 配達状況の追跡 → 完了 の順にします（出荷通知メールから完了へじかに行く矢印はなくします）。④ 在庫の枠の中に「入荷のお知らせ」という箱を足して、入荷の検品 → 入荷のお知らせ とつなぎます。⑤ 在庫あり? から入荷待ちへの矢印の「いいえ」を「在庫なし」に書き換えます。今ある箱は作り直さず、そのまま使ってください。",
+ "edit": {},
+ "expect": {
+  "boxes": [
+   {
+    "name": "cust",
+    "text": [
+     "顧客"
+    ]
+   },
+   {
+    "name": "form",
+    "text": [
+     "注文フォーム"
+    ]
+   },
+   {
+    "name": "check",
+    "text": [
+     "在庫あり"
+    ]
+   },
+   {
+    "name": "pay",
+    "text": [
+     "決済"
+    ]
+   },
+   {
+    "name": "fraud",
+    "text": [
+     "不正チェック"
+    ],
+    "shape": [
+     "diamond"
+    ]
+   },
+   {
+    "name": "pick",
+    "text": [
+     "ピッキング"
+    ]
+   },
+   {
+    "name": "pack",
+    "text": [
+     "梱包・検品"
+    ]
+   },
+   {
+    "name": "ship",
+    "text": [
+     "出荷"
+    ]
+   },
+   {
+    "name": "notice",
+    "text": [
+     "出荷通知"
+    ]
+   },
+   {
+    "name": "track",
+    "text": [
+     "配達状況の追跡"
+    ]
+   },
+   {
+    "name": "wait",
+    "text": [
+     "入荷待ち"
+    ]
+   },
+   {
+    "name": "supplier",
+    "text": [
+     "仕入先"
+    ]
+   },
+   {
+    "name": "inv",
+    "text": [
+     "在庫DB",
+     "在庫 DB"
+    ]
+   },
+   {
+    "name": "arrive",
+    "text": [
+     "入荷の検品"
+    ]
+   },
+   {
+    "name": "restock",
+    "text": [
+     "入荷のお知らせ"
+    ]
+   },
+   {
+    "name": "done",
+    "text": [
+     "完了"
+    ]
+   },
+   {
+    "name": "review",
+    "text": [
+     "レビュー依頼"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "cust",
+    "form"
+   ],
+   [
+    "form",
+    "check"
+   ],
+   [
+    "check",
+    "pay"
+   ],
+   [
+    "check",
+    "wait"
+   ],
+   [
+    "pay",
+    "fraud"
+   ],
+   [
+    "fraud",
+    "pick"
+   ],
+   [
+    "pick",
+    "pack"
+   ],
+   [
+    "pack",
+    "ship"
+   ],
+   [
+    "ship",
+    "notice"
+   ],
+   [
+    "notice",
+    "track"
+   ],
+   [
+    "track",
+    "done"
+   ],
+   [
+    "done",
+    "review"
+   ],
+   [
+    "wait",
+    "supplier"
+   ],
+   [
+    "supplier",
+    "inv"
+   ],
+   [
+    "inv",
+    "arrive"
+   ],
+   [
+    "arrive",
+    "restock"
+   ]
+  ],
+  "texts": [
+   [
+    "はい"
+   ],
+   [
+    "在庫なし"
+   ]
+  ],
+  "groups": [
+   {
+    "holds": [
+     "pay",
+     "fraud",
+     "pick",
+     "pack",
+     "ship",
+     "notice",
+     "track"
+    ]
+   },
+   {
+    "holds": [
+     "wait",
+     "supplier",
+     "inv",
+     "arrive",
+     "restock"
+    ]
+   },
+   {
+    "holds": [
+     "form",
+     "check"
+    ]
+   }
+  ]
+ }
+}
