@@ -12,6 +12,7 @@ import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../ko
 import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
+import { registerChatIpc } from './chat.ts';
 import { pngSize } from '../core/pngMeta.ts';
 import { isSvgOfOurs } from '../core/svgContext.ts';
 import { carriedDrawing, exportBytes } from './pngExport.ts';
@@ -444,6 +445,18 @@ ipcMain.on('edit-command', (e, name: unknown) => {
 const libraryHost = registerLibraryIpc({ userFile, showOpenDialog });
 registerSettingsIpc({ userFile, showOpenDialog, showSaveDialog, folderSettingsAre: libraryHost.folderSettingsAre });
 registerTemplatesIpc({ userFile, showOpenDialog });
+// The chat: the person's own Claude Code, given this app's MCP server (out/mcp.cjs beside this script) and the
+// folder of the open drawing. The app's folder is one above out/ when it runs from the repository.
+const chat = registerChatIpc({
+  userFile,
+  userData: () => app.getPath('userData'),
+  appDir: () => (app.isPackaged ? '' : path.dirname(__dirname)),
+  script: path.join(__dirname, 'mcp.cjs'),
+  approved: (file) => approvedPaths.has(file),
+  send: (note) => { if (win && !win.isDestroyed()) win.webContents.send('chat-event', note); },
+  openExternal: (url) => { void shell.openExternal(url); },
+});
+app.on('before-quit', () => { chat.end(); });
 ipcMain.on('set-title', (_e, text: unknown) => {
   if (win && !win.isDestroyed() && typeof text === 'string') win.setTitle(text.slice(0, 200));
 });

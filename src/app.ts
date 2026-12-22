@@ -56,6 +56,8 @@ import { installPaper } from './editor/paper.ts';
 import { installKindWindow } from './editor/kindWindow.ts';
 import { installTemplateWindow } from './editor/templateWindow.ts';
 import { installLiveSync } from './editor/liveSync.ts';
+import { installChat } from './editor/chat.ts';
+import { readChatPrefs } from './core/chat.ts';
 import { readLivePrefs } from './core/liveSync.ts';
 import { installNavigator } from './editor/navigator.ts';
 import { readNavigatorPrefs } from './core/navigation.ts';
@@ -113,6 +115,7 @@ window.addEventListener('resize', editor.resizeCanvas);
 installKeyboardBlur(editor);
 // Last: it goes round undo and redo as the others installed them.
 installLiveSync(editor);
+installChat(editor);
 
 const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
   new: editor.newFile, open: editor.openFile, save: () => editor.saveFile(false), saveAs: () => editor.saveFile(true),
@@ -167,6 +170,8 @@ async function start() {
     state.windowPositions = readWindowPositions(prefs);
     ({ layoutGap: state.layoutGap, layoutDirection: state.layoutDirection } = readLayoutPrefs(prefs));
     ({ minimapOpen: state.minimapOpen } = readNavigatorPrefs(prefs));
+    // One drawer at a time: the library's when both were left open.
+    state.chatOpen = readChatPrefs(prefs).chatOpen && !state.libraryOpen;
     const saved = await api.loadAutosave();
     const result = saved ? parse(saved) : null;
     if (result?.ok) {
@@ -178,6 +183,7 @@ async function start() {
   // The settings (themes, defaults, the fonts' order): the user's file; nothing of them is needed to draw.
   await editor.loadSettings().catch(() => undefined);
   editor.showLibrary();
+  editor.showChat();
   editor.showPalette();
   editor.showEffects();
   editor.placeWindows();

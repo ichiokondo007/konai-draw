@@ -1,0 +1,196 @@
+// The chat's check (scripts/chat-check.mjs): starts the real app with a throwaway profile, asks through the chat
+// drawer and looks at what comes. The agent is a stand-in (tests/fixtures/fake-claude.mjs: the first word of a
+// request says what it does), or — KONAI_CHAT_REAL — the Claude Code of this computer.
+const { app, BrowserWindow, dialog, shell } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const profile = process.env.KONAI_PROFILE, work = process.env.KONAI_CHAT_WORK;
+if (!profile || !work) throw new Error('KONAI_PROFILE and KONAI_CHAT_WORK are required');
+const real = !!process.env.KONAI_CHAT_REAL;
+app.setPath('userData', profile);
+const stub = { nextSave: null, openedUrl: null };
+dialog.showMessageBox = async () => ({ response: 2 });
+dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+dialog.showSaveDialog = async () => stub.nextSave ?? { canceled: true };
+dialog.showErrorBox = () => undefined;
+shell.openExternal = async (url) => { stub.openedUrl = url; };
+require('../../out/main.cjs');
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const failures = [];
+const check = (name, ok, detail = '') => {
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
+  if (!ok) failures.push(name);
+};
+
+app.whenReady().then(async () => {
+  await sleep(1500);
+  const win = BrowserWindow.getAllWindows()[0];
+  const wc = win.webContents;
+  if (process.platform !== 'win32') win.setContentSize(1280, 772);
+  const problems = [];
+  wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message}`); });
+  const js = (code) => wc.executeJavaScript(code);
+  for (let i = 0; i < 120 && !(await js('!!window.__konaiDebug').catch(() => false)); i++) await sleep(250);
+  await sleep(500);
+  const until = async (code, ms = 10000) => { const end = Date.now() + ms; for (;;) { if (await js(code).catch(() => false)) return true; if (Date.now() > end) return false; await sleep(80); } };
+  const key = async (k, modifiers = []) => { wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode: k, modifiers }); await sleep(120); };
+  const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
+  const prefs = () => JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8'));
+  const type = (text) => js(`(() => { const t = document.getElementById('chat-input'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); })()`);
+  const enter = (init = {}) => js(`document.getElementById('chat-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...${JSON.stringify(init)} }))`);
+  const ask = async (text) => { await type(text); await enter(); };
+  const idle = (ms = 10000) => until(`document.getElementById('chat-stop').hidden && !document.getElementById('chat-send').hidden && !document.querySelector('#chat-log .chat-wait')`, ms);
+  const rows = (selector) => js(`[...document.querySelectorAll('#chat-log ${selector}')].map((n) => n.textContent)`);
+  const last = async (selector) => (await rows(selector)).at(-1) ?? '';
+  const box = (id) => js(`(() => { const n = document.getElementById(${JSON.stringify(id)}), r = n.getBoundingClientRect(); return { hidden: n.hidden, left: r.left, right: r.right, width: r.width }; })()`);
+  const drawing = path.join(work, 'repo', 'docs', 'a.konai');
+  const starts = () => (fs.existsSync(process.env.FAKE_CLAUDE_LOG) ? fs.readFileSync(process.env.FAKE_CLAUDE_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
+
+  // ---- the drawer ----
+  let b = await box('chat-button');
+  const map = await box('minimap-open');
+  check('the チャット button sits at the bottom right, left of the small map\'s button', !b.hidden && b.right <= map.left - 6 && b.right >= map.left - 12 && await js(`document.getElementById('chat-button').dataset.tip.includes('Ctrl+J')`), JSON.stringify([b, map]));
+  await js(`document.getElementById('minimap-open').click()`); await sleep(200);
+  b = await box('chat-button');
+  const open = await box('minimap');
+  check('with the small map open the button is left of it', !open.hidden && b.right <= open.left - 6, JSON.stringify([b, open]));
+  await js(`document.getElementById('minimap-close').click()`); await sleep(200);
+  check('the drawer is closed at first', (await box('chat')).hidden && await S('s.chatOpen') === false);
+  await key('j', ['control']); await sleep(300);
+  b = await box('chat');
+  check('Ctrl+J opens the chat drawer, 340px wide at the right, and the request box has the keys', !b.hidden && b.width === 340 && b.right === 1280 && await S('s.chatOpen') === true && await js(`document.activeElement.id === 'chat-input' && document.getElementById('chat-button').getAttribute('aria-pressed') === 'true'`), JSON.stringify(b));
+  check('the open drawer is saved in the preferences', prefs().chatOpen === true);
+  check('the top bars are centred over the canvas left of the drawer', Math.abs(await js(`(() => { const r = document.getElementById('topbar').getBoundingClientRect(); return (r.left + r.right) / 2; })()`) - 470) <= 1);
+  check('nothing said yet: what may be asked is offered', (await rows('.chat-intro button')).length === 3);
+  await js(`document.getElementById('library-button').click()`); await sleep(300);
+  check('opening the library closes the chat (one drawer at a time)', (await box('chat')).hidden && !(await box('library')).hidden && await S('s.chatOpen === false && s.libraryOpen === true') && prefs().chatOpen === false && prefs().libraryOpen === true);
+  await js(`document.getElementById('chat-button').click()`); await sleep(300);
+  check('opening the chat closes the library', !(await box('chat')).hidden && (await box('library')).hidden && await S('s.chatOpen === true && s.libraryOpen === false') && prefs().libraryOpen === false && await js(`getComputedStyle(document.documentElement).getPropertyValue('--drawer-width').trim()`) === '340px');
+  await key('j', ['control']); await sleep(300);
+  check('Ctrl+J from the request box closes the drawer; the bars go back to the middle', (await box('chat')).hidden && prefs().chatOpen === false && await js(`getComputedStyle(document.documentElement).getPropertyValue('--drawer-width').trim()`) === '0px');
+  await key('j', ['control']); await sleep(300);
+
+  // ---- a drawing with no file ----
+  await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240, y: 300, width: 160, height: 80, text: 'はじめ' } }])`);
+  await sleep(200);
+  const before = await S('s.elements.length');
+  check('a box is drawn by hand first', before >= 1 && await S('s.dirty') === true, String(before));
+  stub.nextSave = null;
+  await ask('こんにちは'); await sleep(600);
+  check('a drawing with no file: the save is asked for; cancelled, nothing is sent and the request stays', (await rows('.chat-user')).length === 0 && await js(`document.getElementById('chat-input').value`) === 'こんにちは' && /図を保存すると、AI に頼めます/.test(await js(`document.getElementById('toast').textContent`)) && await S('s.filePath') === null);
+
+  if (real) {
+    // ---- the Claude Code of this computer: one small request ----
+    stub.nextSave = { canceled: false, filePath: drawing };
+    await ask('「はじめ」の右に「おわり」という四角を描いて、「はじめ」から矢印でつないでください。');
+    check('the request is sent once the drawing is saved', await until(`document.querySelectorAll('#chat-log .chat-user').length === 1`) && fs.existsSync(drawing));
+    const done = await idle(240000);
+    await sleep(1500);
+    const n = await S('s.elements.length');
+    check('Claude Code answered and the drawing on the canvas changed', done && n > before && (await rows('.chat-ai')).length >= 1 && (await rows('.chat-error')).length === 0, `elements ${before} → ${n}; tools: ${(await rows('.chat-tool')).join(' / ')}; answer: ${(await last('.chat-ai')).slice(0, 200)}; errors: ${(await rows('.chat-error')).join(' / ').slice(0, 300)}`);
+    check('the tools it used are told in a few words', (await rows('.chat-tool')).some((t) => t === '図を編集しています'));
+    if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
+    if (problems.length) console.log(`PROBLEMS ${problems.join(' | ')}`);
+    app.quit(); await sleep(3000);
+    app.exit(failures.length ? 1 : 0);
+    return;
+  }
+
+  // ---- a request and its answer ----
+  stub.nextSave = { canceled: false, filePath: drawing };
+  await enter({ isComposing: true }); await sleep(300);
+  check('the Enter that ends a conversion (日本語入力) does not send', (await rows('.chat-user')).length === 0 && await S('s.filePath') === null);
+  await enter({ shiftKey: true }); await sleep(200);
+  check('Shift+Enter does not send', (await rows('.chat-user')).length === 0);
+  await enter();
+  check('Enter saves the drawing and sends: the request is shown and the box is empty', await until(`document.querySelectorAll('#chat-log .chat-user').length === 1`) && await js(`document.getElementById('chat-input').value === ''`) && fs.existsSync(drawing) && await S('s.filePath') === drawing && await S('s.dirty') === false);
+  check('the answer comes into the log, and the 送信 button is back', await idle() && await last('.chat-ai') === '「こんにちは」と聞きました。', await last('.chat-ai'));
+  check('the offers are gone once something was said', (await rows('.chat-intro')).length === 0);
+  await ask('cwd'); await idle();
+  check('the agent works in the repository the drawing lies in', fs.realpathSync(await last('.chat-ai')) === fs.realpathSync(path.join(work, 'repo')), await last('.chat-ai'));
+  const first = starts()[0] ?? [];
+  const mcp = JSON.parse(fs.readFileSync(first[first.indexOf('--mcp-config') + 1], 'utf8')).mcpServers['konai-draw'];
+  check('it was given konai-draw\'s MCP server alone, in that folder, and the drawing\'s name from there', starts().length === 1 && mcp.args[1] === '--workdir' && fs.realpathSync(mcp.args[2]) === fs.realpathSync(path.join(work, 'repo')) && mcp.env.KONAI_USER_DATA === profile && fs.existsSync(mcp.args[0]) && fs.readFileSync(first[first.indexOf('--append-system-prompt-file') + 1], 'utf8').includes('"docs/a.konai"') && first.includes('--strict-mcp-config'), JSON.stringify(mcp));
+
+  // ---- the agent draws: the change shows on the canvas ----
+  await ask('draw docs/a.konai');
+  check('what the agent draws in the file appears on the canvas', await until(`window.__konaiDebug.state.elements.length === ${before + 1}`) && await idle());
+  check('its tool is told in a few words, and marked done', JSON.stringify(await js(`[...document.querySelectorAll('#chat-log .chat-tool')].map((n) => [n.textContent, n.className])`)) === '[["図を編集しています","chat-tool done"]]');
+  await sleep(400);
+  b = await box('live-indicator');
+  const bars = await box('topbar');
+  check('the mark of the file\'s tie is left of the drawer and under the top bars, over neither', !b.hidden && b.right <= 1280 - 340 - 8 && await js(`document.getElementById('live-indicator').getBoundingClientRect().top >= document.getElementById('topbar').getBoundingClientRect().bottom`), JSON.stringify([b, bars]));
+  check('the canvas is not held: the person may draw while the chat is open', await js(`(() => { const e = document.elementFromPoint(400, 400); return e && e.id === 'canvas'; })()`));
+
+  // ---- a question of permission ----
+  await ask('ask');
+  check('a question is put as a card with what would be done', await until(`!!document.querySelector('#chat-log .chat-ask .chat-buttons')`) && await js(`(() => { const c = document.querySelector('#chat-log .chat-ask'); return c.querySelector('.chat-question').textContent === 'このコマンドを実行してよいですか？' && c.querySelector('pre').textContent === 'echo hi' && [...c.querySelectorAll('button')].map((n) => n.textContent).join() === '許可,許可しない'; })()`));
+  if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
+  await js(`document.querySelector('#chat-log .chat-ask .chat-primary').click()`);
+  check('許可: the agent goes on with what it asked for', await idle() && (await last('.chat-ai')).startsWith('許可されました') && await js(`document.querySelector('#chat-log .chat-ask .chat-answer').textContent === '許可しました' && !document.querySelector('#chat-log .chat-ask button')`), await last('.chat-ai'));
+  await ask('ask'); await until(`document.querySelectorAll('#chat-log .chat-ask').length === 2 && !!document.querySelector('#chat-log .chat-ask:last-of-type .chat-buttons')`);
+  await js(`[...document.querySelectorAll('#chat-log .chat-ask')].at(-1).querySelectorAll('button')[1].click()`);
+  check('許可しない: the agent is told no', await idle() && await last('.chat-ai') === '断られました' && await last('.chat-ask .chat-answer') === '許可しませんでした', await last('.chat-ai'));
+
+  // ---- stopping ----
+  await ask('slow');
+  check('while an answer comes, 止める is offered in 送信\'s place', await until(`!document.getElementById('chat-stop').hidden && document.getElementById('chat-send').hidden && document.querySelectorAll('#chat-log .chat-ai').length >= 1`));
+  await type('二つ目'); await enter(); await sleep(300);
+  check('a second request is not sent while an answer comes', (await last('.chat-user')) === 'slow' && await js(`document.getElementById('chat-input').value === '二つ目'`));
+  await type('');
+  await js(`document.getElementById('chat-stop').click()`);
+  check('止める ends the answer and says so', await idle() && await last('.chat-note') === '止めました');
+  await ask('あとで'); await idle();
+  check('the conversation goes on with the same agent after a stop', await last('.chat-ai') === '「あとで」と聞きました。' && starts().length === 1);
+
+  // ---- the agent dies ----
+  await ask('crash');
+  check('an agent that dies: why is said, and the chat can be used again', await until(`!!document.querySelector('#chat-log .chat-error')`) && await idle() && /途中で終了しました/.test(await last('.chat-error')), await last('.chat-error'));
+  await ask('もう一度'); await idle();
+  let all = starts();
+  check('the next request starts it again, going on with the conversation', await last('.chat-ai') === '「もう一度」と聞きました。' && all.length === 2 && all[1][all[1].indexOf('--resume') + 1] === 'fake-session-1', String(all.length));
+
+  // ---- a new conversation ----
+  await ask('ask'); await until(`!!document.querySelector('#chat-log .chat-ask .chat-buttons')`);
+  await js(`document.getElementById('chat-new').click()`); await sleep(400);
+  check('新しい会話 with a question open: the log is empty, the offers are back, 送信 is back', (await rows('.chat-user')).length === 0 && (await rows('.chat-ask')).length === 0 && (await rows('.chat-intro button')).length === 3 && await idle(1000));
+  await ask('はじめまして'); await idle();
+  all = starts();
+  check('the next request begins a new conversation with a new agent', await last('.chat-ai') === '「はじめまして」と聞きました。' && all.length === 3 && !all[2].includes('--resume'), String(all.length));
+
+  // ---- the drawing saved in another folder ----
+  const other = path.join(work, 'elsewhere.konai');
+  stub.nextSave = { canceled: false, filePath: other };
+  wc.send('menu', 'saveAs'); await until(`window.__konaiDebug.state.filePath === ${JSON.stringify(other)}`);
+  await ask('cwd'); await idle();
+  check('a drawing in another folder: a new conversation there, and it is said', fs.realpathSync(await last('.chat-ai')) === fs.realpathSync(work) && (await rows('.chat-note')).includes('図のフォルダが変わったので、新しい会話を始めました') && starts().length === 4, await last('.chat-ai'));
+
+  // ---- Claude Code is not on this computer ----
+  process.env.KONAI_CLAUDE = path.join(work, 'no-such-claude');
+  process.env.PATH = path.join(work, 'empty-home');
+  process.env.HOME = process.env.USERPROFILE = path.join(work, 'empty-home');
+  if (process.platform !== 'win32' && fs.existsSync('/usr/local/bin/claude') || fs.existsSync('/opt/homebrew/bin/claude')) {
+    console.log('ok   (Claude Code is in a system folder here: the check without it is left out)');
+  } else {
+    await js(`document.getElementById('chat-new').click()`);
+    check('without Claude Code the drawer says how to get it', await until(`!!document.querySelector('#chat-log .chat-setup')`) && /Claude Code を使います。まだ入っていないようです/.test(await last('.chat-setup p')));
+    await ask('いますか'); await idle();
+    check('a request then is not sent and is not lost', (await rows('.chat-ai')).length === 0 && await js(`document.getElementById('chat-input').value === 'いますか'`) && (await rows('.chat-setup')).length === 1);
+    await js(`document.querySelector('#chat-log .chat-setup .chat-primary').click()`); await sleep(200);
+    check('入れ方を見る opens Claude Code\'s page', stub.openedUrl === 'https://claude.com/claude-code', String(stub.openedUrl));
+    process.env.KONAI_CLAUDE = require('node:path').join(__dirname, '..', '..', 'tests', 'fixtures', 'fake-claude.mjs');
+    await js(`[...document.querySelectorAll('#chat-log .chat-setup button')].at(-1).click()`);
+    check('もう一度確かめる finds it once it is there', await until(`!document.querySelector('#chat-log .chat-setup')`) && await last('.chat-note') === 'Claude Code が見つかりました。');
+  }
+
+  check('the page reported no errors or warnings', problems.length === 0, problems.join(' | '));
+  if (problems.length) console.log(`PROBLEMS ${problems.join(' | ')}`);
+  // The app quits as a person would quit it: the agents it started end with it (the runner looks).
+  app.quit(); await sleep(2500);
+  app.exit(failures.length ? 1 : 0);
+}).catch((err) => {
+  console.log(`FAIL the chat check crashed — ${err && err.stack ? err.stack.split('\n').slice(0, 2).join(' ') : err}`);
+  app.exit(1);
+});

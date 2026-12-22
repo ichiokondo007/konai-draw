@@ -2,6 +2,7 @@
 // Bundled by esbuild into out/preload.cjs. Typed against KonaiApi, the page's view of `window.konai`.
 import { contextBridge, ipcRenderer } from 'electron';
 import type { KonaiApi, LiveChange } from '../konai-api.ts';
+import type { ChatNote } from '../core/chat.ts';
 
 const api: KonaiApi = {
   openFile: () => ipcRenderer.invoke('open-file'),
@@ -60,6 +61,13 @@ const api: KonaiApi = {
   templatesDelete: (id) => ipcRenderer.invoke('templates-delete', id),
   templatesImport: () => ipcRenderer.invoke('templates-import'),
   templatesExportFolder: (ids) => ipcRenderer.invoke('templates-export-folder', ids),
+  chatStatus: () => ipcRenderer.invoke('chat-status'),
+  chatSend: (text, drawing) => ipcRenderer.invoke('chat-send', text, drawing),
+  chatAnswer: (requestId, allow) => ipcRenderer.send('chat-answer', requestId, allow),
+  chatStop: () => ipcRenderer.send('chat-stop'),
+  chatReset: () => ipcRenderer.send('chat-reset'),
+  chatHelp: () => ipcRenderer.send('chat-help'),
+  onChatEvent: (callback) => ipcRenderer.on('chat-event', (_e, note: ChatNote) => callback(note)),
 };
 
 contextBridge.exposeInMainWorld('konai', api);

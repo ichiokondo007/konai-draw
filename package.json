@@ -25,6 +25,7 @@
     "dist": "npm run build && electron-builder --publish never",
     "check-package": "node scripts/check-package.mjs",
     "mcp-check": "npm run build && node scripts/mcp-check.mjs",
+    "chat-check": "npm run build && node scripts/chat-check.mjs",
     "font-widths": "node scripts/build.mjs && electron --ozone-platform=headless scripts/font-widths.cjs",
     "eval:run": "npm run build && node eval/run.ts",
     "eval:score": "node eval/score.ts",
