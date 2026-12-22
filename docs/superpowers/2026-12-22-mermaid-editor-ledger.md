@@ -1,6 +1,6 @@
 # Mermaid で編集 (the text and the drawing, back and forth) — ledger
 
-Plan: docs/superpowers/plans/2026-12-22-mermaid-editor.md · Spec: docs/superpowers/specs/2026-12-22-mermaid-editor-design.md. Branch `feat/mermaid-editor` from main 52a57ee (not pushed).
+Plan: docs/superpowers/plans/2026-12-22-mermaid-editor.md · Spec: docs/superpowers/specs/2026-12-22-mermaid-editor-design.md. Branch `feat/mermaid-editor` from main 52a57ee. Pushed for the CI; main not pushed.
 
 | When | What | Result |
 |---|---|---|
@@ -13,3 +13,4 @@ Plan: docs/superpowers/plans/2026-12-22-mermaid-editor.md · Spec: docs/superpow
 | 2026-12-22 | Evaluation (sonnet, 3 runs a case, 0.6 USD a run — not raised). Before = main's server (52a57ee, built apart), after = this branch | before: 3/4 cases pass, 0.74 USD, 164 s · after: 3/4 cases pass, 0.77 USD, 155 s. edit-flow (new: 14 boxes in 3 frames, five changes): before 3/3 pass, apply_ops 2.0, 19.3 s, 0.073 USD a run · after 3/3 pass, apply_ops 2.3, 15.3 s, 0.069 USD. edit-keyed 3/3 → 3/3 (apply_ops 4.0 → 3.0), edit-unkeyed 3/3 → 3/3. from-mermaid fails both before and after on one warning (2 of 3 runs after; 3 of 3 before): not this branch's |
 | 2026-12-22 | Does "take the text out and change it" save round trips? | Left to itself the model never asked for the text (0 of 12 sessions used describe {mermaid:true}; describe + diagram did the edits as well as before). Told to (edit-flow-text, the same edit with one sentence added to the request): 3/3 pass, 1 apply_ops and 4 turns every time, 9.8 s, 0.046 USD a run — against 2.3 apply_ops, 15.3 s, 0.069 USD: about a third less time and cost, and no refusals. So the way is worth having and steadier, but it is used only when the request (or a person's note) says so; describe's own words were not made to push it, because for a drawing that is no flowchart it would cost a call more. edit-flow-text was a probe only (a request that names the tool's own words is not a case of the set: the set's own rule), its numbers are in eval/results/2026-12-22-mermaid-editor-text.json |
 | 2026-12-22 | Evaluation cost in all | 1.65 USD (0.74 + 0.77 + 0.14) |
+| 2026-12-22 | At the end, this branch (7ddda98) | npm test 1129 pass; build; mcp-check 74 ok / 0 FAIL; smoke 1170 ok / 0 FAIL (local); CI started by hand (the workflows run on pushes to main only): ci success (5 m 34 s), smoke success (Ubuntu and Windows, 13 m 0 s) |
