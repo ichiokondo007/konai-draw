@@ -179,6 +179,8 @@ flowchart LR
 | コア | `src/core/arrowheads.ts` | `out/app.js` に含む | 矢じりの種類（`arrow`＝＜・`triangle`＝▲）と大きさ（`ARROWHEAD_SIZES` 15・30・45）の検査、線の上の矢じりの長さ `arrowheadLength` |
 | コア | `src/core/brace.ts` | `out/app.js` に含む | 括弧（作成 `createBrace`、向きの検査 `readBraceStyle`、箱いっぱいの形 `bracePath`（rough.js 用の SVG パス）と `braceOutline`（クリック・消しゴム用の折れ線）） |
 | コア | `src/core/freeshapeForm.ts` | `out/app.js` に含む | 自由図形の形（直線 `straighten`・直交 `orthogonalize`・楕円 `fitEllipse`・作り直し `reform`、丸い角と楕円の輪郭 `freeshapePath`、次の形の検査 `readFreeshapeStyle`、知らせ `formToast`） |
+| コア | `src/core/bezier.ts` | `out/app.js` に含む | 点と腕で決まる曲線（腕の検査 `readHandles`、区間の 4 点 `stretch`、折れ線にした道筋 `flattenCurve`、SVG パス `curvePath`、なめらかな腕 `smoothHandles`、区間を割る `splitStretch`、点を外す `withoutPoint`、腕を動かす `withHandleMoved`、大きさ・回転 `scaledHandles`・`turnedHandles`、パスから読む `curveFromPath`） |
+| コア | `src/core/curveShape.ts` | `out/app.js` に含む | 曲線の輪郭を持つ自由図形（図形をその場で変える `toFreeCurve`、囲む雲 `cloudAround`、点と腕の操作 `outlineDots`・`insertOutlinePoint`・`moveOutlinePoint`・`removeOutlinePoint`・`outlineHandleDots`・`moveOutlineHandle`・`toggleOutlinePoint`） |
 | コア | `src/core/tools.ts` | `out/app.js` に含む | ツールの一覧、図形ボタンの図形（`SHAPE_TOOLS`）、鍵、直前の図形の検査 `readLastShape` |
 | コア | `src/core/fonts.ts` | `out/app.js` に含む | 同梱フォントの一覧（各フォントのファミリーの並び）、CSS のフォント指定 `cssFont`／`fontStack`（最後に Yusei Magic）、新しい既定 konai-font と、ファイルでフォントが無いときの `OLDER_FONT`（Yusei Magic）、設定で一度だけ konai-font にする `readCurrentFont`／`introducesKonaiFont` |
 | コア | `src/core/cursors.ts` | `out/app.js` に含む | ツールごとのキャンバスのカーソル |
@@ -441,6 +443,19 @@ sequenceDiagram
 - 曲がる位置：直交の線を1本選ぶと、真ん中の区間の中点に黄色い操作点（`shapeHandles`）。`bend` 操作で `bendAt` が縦の区間なら左右、横の区間なら上下の位置を比率（0〜1）にする。undo 1手。
 - パネル：「ルート」「角」（とがり／まる／なめらか。直交か途中の点がある直線のとき、何も選んでいなければ曲線以外）「始点」「終点」（選んだ線だけ）「矢じりの大きさ」（矢じりのある線を選んだとき、何も選ばず矢印ツールのとき。次の線にも使う `currentLineStyle.arrowheadSize`、設定に保存）。
 - 途中の点（直線ルート）：1本だけ選んだ直線は `waypointHandles` の白い点（角）と薄い点（画面で 24px 以上の区間の中点）を出す。押す所は端の点が先、次に角、次に区間の中点。`waypoint` 操作で、3画面 px 動いてから中点なら `insertWaypoint`、角なら `moveWaypoint`（動かさずに離せば何もしない）。角のダブルクリックで `removeWaypoint`。どれも回転を点に畳み込む（`moveEnd` と同じ）。つないだ端は今どおり隣の点に向けて縁に置く。ルートと角は次の直線・矢印の既定 `currentLineStyle`（設定に保存、直線ツールと矢印ツールで共通）。矢じりは要素ごと。
+
+
+### 5.6.4 点と腕で決まる曲線（線と自由図形の輪郭）
+
+設計：`docs/superpowers/specs/2026-12-22-bezier-design.md`。
+
+- データ：線・矢印（`route: 'curve'`）と自由図形（`form: 'curve'`）は `handles?: (CurveHandle | null)[]` を持てる。`points` と同じ数で、`CurveHandle = [inDx, inDy, outDx, outDy]`（点からのずれ）、`null` は角。隣り合う 2 点の間は 3 次ベジェ（`stretch`）。`handles` の無い曲線の線はこれまでどおり両端から作る S 字（25 点）で、`isShaped`（腕あり）・`isLaidOut`（直交か腕なしの曲線＝作り直す線）で分ける。ファイルの版は 2 のまま（`readHandles` が数と値を検査し、曲線でない線・曲線でない自由図形の `handles` は捨てる）。
+- 形を使う所は 1 つの道筋：`drawnPoints(el)`（`elements.ts`。区間ごとに 16 等分した折れ線、要素ごとに WeakMap でキャッシュ）と `lineOutline`。箱（`bounds`）・クリックの当たり・矢じり・ラベルの位置・注意（線が箱を横切る）・ミニマップ・回転後の箱がこれを使う。描画は `curvePath` の SVG パスを rough.js の `path` に渡す（`seed` が同じなら同じ揺れ。自由図形は色鉛筆の塗りも重ねる）。
+- つないだ端：`follow` は腕のある曲線を作り直さない。端は腕の先（無ければ隣の点）を向いて図形の縁に付き、端が動いても腕の先は元の場所に残す（`throughCurve`）ので、図形を動かすたびに形が変わらない。`autoLayout` は `unshaped` で自動の曲線に戻してから並べる。
+- ルートの切り替え（`withRoute`）：途中の点がある直線 ⇄ 曲線は点を保つ（曲線にすると `smoothHandles`）。腕のある曲線でもう一度「曲線」は `unshaped`。自動の曲線の真ん中を引くと `shaped` で 2 点＋腕にしてから点を足す（見た目は同じまま）。
+- 画面：`state.activePoint`（選んだ点）。重ね描き（`overlay.ts`）は点・区間の真ん中の薄い点・選んだ点の腕（四角いつまみ）。操作は `waypoint`（線の点）・`outlinePoint`（輪郭の点）・`curveHandle`（腕。Alt で片側だけ）。Alt＋クリックで角／なめらか、ダブルクリックで点を消す。押す所は 腕 → 輪郭の点 → 線の点 の順。右クリックの「自由な曲線に変える」は `toFreeCurve`（id・key・文字・色・塗り・つないだ線を保つ）。
+- 文字の箱：曲線の自由図形の文字は、点の広がりの箱に置く（`freeshapeBox`。雲のこぶは点の外へふくらむので、上の題が雲の中に入る）。
+- 窓口（`ops.ts`）：`connect`・`reconnect` の `via` と `route: "curve"` で点を通る曲線、`create` の `freeshape` は `points`（閉じたなめらかな輪郭）か `contains`（`cloudAround` の雲。中身の下に入れる。同じリストの中で中身が動けば `refitClouds` で囲み直す。レイアウトの枠にはしない）。`describe` は線の `via`、曲線の自由図形の `form`・`points`。
 
 ### 5.7 ファイル操作（IPC）
 
