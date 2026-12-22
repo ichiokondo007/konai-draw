@@ -9,6 +9,7 @@ import { isShaped } from '../src/core/route.ts';
 import { outerBounds } from '../src/core/rotate.ts';
 import { sceneWarnings } from '../src/core/warnings.ts';
 import { labelBoxes } from '../src/core/labels.ts';
+import { cloudRoomOf } from '../src/core/curveShape.ts';
 import type { DrawElement, FreeshapeElement, LinearElement } from '../src/core/types.ts';
 
 const ctx = (more: Partial<OpsContext> = {}): OpsContext => ({ measure: approxMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', ...more });
@@ -140,4 +141,76 @@ test('live sync: a shaped curve tied to a box that moved is not counted as chang
   const free0 = fromFile(run([], [{ op: 'create', element: { type: 'arrow', key: 'c', points: [[0, 0], [100, 80], [200, 0]], route: 'curve' } }]).elements);
   const free1 = fromFile(run(free0, [{ op: 'move', ids: ['c'], dx: 50, dy: 30 }]).elements);
   assert.deepEqual(movedOnly(free0, free1, [free0[0].id]).moved.map((m) => m.id), [free0[0].id]);
+});
+
+// ---- What a model writes by itself (seen in the evaluation): taken as it is meant ----
+test('a line or arrow created with from and to is a connect: tied at both ends, its sides, route, label and via taken', () => {
+  const r = run([], [...boxes, { op: 'create', element: { type: 'arrow', key: 'back', from: 'b', to: 'a', fromSide: 'top', toSide: 'top', route: 'curve', label: '差し戻し' } }]);
+  const back = line(r.elements, 'back');
+  assert.deepEqual([back.type, back.route, back.label, back.startBinding?.elementId, back.endBinding?.elementId, back.startBinding?.side], ['arrow', 'curve', '差し戻し', key(r.elements, 'b').id, key(r.elements, 'a').id, 'top']);
+  assert.deepEqual(r.warnings, []);
+  // With via, or with points between the ends (from x, y when the first is [0, 0]): led through them.
+  const led = line(run([], [...boxes, { op: 'create', element: { type: 'arrow', key: 'back', from: 'b', to: 'a', route: 'curve', via: [[260, -90]], labels: { center: '戻り' } } }]).elements, 'back');
+  assert.deepEqual([isShaped(led), mids(led), led.label], [true, [[260, -90]], '戻り']);
+  const rel = line(run([], [...boxes, { op: 'create', element: { type: 'arrow', key: 'back', x: 460, y: 0, points: [[0, 0], [-200, -90], [-400, 0]], from: 'b', to: 'a', route: 'curve' } }]).elements, 'back');
+  assert.deepEqual([isShaped(rel), mids(rel), !!rel.startBinding, !!rel.endBinding], [true, [[260, -90]], true, true]);
+  // A free line with x, y and points from [0, 0]: the points are from there.
+  const freeLine = line(run([], [{ op: 'create', element: { type: 'line', key: 'l', x: 100, y: 50, points: [[0, 0], [80, 0]] } }]).elements, 'l');
+  assert.deepEqual([freeLine.x, freeLine.y, freeLine.points], [100, 50, [[0, 0], [80, 0]]]);
+  assert.match(refused([], [{ op: 'create', element: { type: 'arrow', key: 'x' } }]), /points.*from and to/);
+});
+
+test('a cloud is a frame: made as a diagram group (shape cloud) it is laid out round its members, clear of the rest; given again it follows them', () => {
+  const said = { op: 'diagram', layout: 'LR', nodes: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'web', label: 'Web' }, { key: 'app', label: 'App' }, { key: 'db', label: 'DB', shape: 'cylinder' }],
+    edges: [{ from: 'user', to: 'web' }, { from: 'web', to: 'app' }, { from: 'app', to: 'db' }], groups: [{ key: 'inside', label: '社内クラウド', members: ['web', 'app', 'db'], shape: 'cloud' }] };
+  const r = run([], [said]);
+  const cloud = free(r.elements, 'inside');
+  assert.deepEqual([cloud.form, cloud.labels?.top], ['curve', '社内クラウド']);
+  for (const k of ['web', 'app', 'db']) assert.ok(holds(cloud, key(r.elements, k)), k);
+  const user = outerBounds(key(r.elements, 'user')), sky = outerBounds(cloud);
+  assert.ok(user.x + user.width < sky.x, 'the one outside stands clear of the cloud');
+  assert.ok(r.elements.indexOf(cloud) < r.elements.indexOf(key(r.elements, 'web')));
+  assert.deepEqual(r.warnings, []);
+  // The same diagram again changes nothing; with one more member the cloud goes round it too, the same element.
+  const again = run(r.elements, [said]);
+  assert.deepEqual(free(again.elements, 'inside').points, cloud.points);
+  const more = run(r.elements, [{ ...said, nodes: [...said.nodes, { key: 'cache', label: 'Cache' }], edges: [...said.edges, { from: 'app', to: 'cache' }], groups: [{ key: 'inside', members: ['web', 'app', 'db', 'cache'] }] }]);
+  assert.equal(free(more.elements, 'inside').id, cloud.id);
+  for (const k of ['web', 'app', 'db', 'cache']) assert.ok(holds(free(more.elements, 'inside'), key(more.elements, k)), k);
+  assert.deepEqual(more.warnings, []);
+  assert.match(refused([], [{ ...said, groups: [{ key: 'inside', members: ['web'], shape: 'star' }] }]), /shape.*cloud/);
+});
+
+test('type cloud with contains is the cloud drawn round things; update contains puts it round them again after they moved', () => {
+  const r = run([], [...boxes, { op: 'create', element: { type: 'cloud', key: 'sky', contains: ['a', 'mid', 'b'], labels: { top: 'Cloud' } } }]);
+  const sky = free(r.elements, 'sky');
+  assert.equal(sky.form, 'curve');
+  assert.ok(cloudRoomOf(sky), 'known again as the cloud it was made');
+  const moved = run(r.elements, [{ op: 'move', ids: ['b'], dx: 0, dy: 400 }]);
+  assert.equal(holds(free(moved.elements, 'sky'), key(moved.elements, 'b')), false);
+  const fitted = run(moved.elements, [{ op: 'update', id: 'sky', set: { contains: ['a', 'mid', 'b'] } }]);
+  assert.equal(free(fitted.elements, 'sky').id, sky.id);
+  for (const k of ['a', 'mid', 'b']) assert.ok(holds(free(fitted.elements, 'sky'), key(fitted.elements, k)), k);
+  assert.match(refused(r.elements, [{ op: 'update', id: 'a', set: { contains: ['b'] } }]), /contains/);
+  // An outline a person shaped (not the cloud as it was made) keeps its shape when a layout fits it: it is not made a cloud.
+  const shapedByHand = run([], [...boxes, { op: 'create', element: { type: 'freeshape', key: 'area', points: [[-60, -60], [260, -100], [580, -60], [600, 120], [260, 160], [-80, 120]] } }]);
+  const fittedArea = run(shapedByHand.elements, [{ op: 'layout', ids: ['area', 'a', 'mid', 'b'], direction: 'TB', frames: 'auto', edges: [['a', 'mid'], ['mid', 'b']] }]);
+  const area = free(fittedArea.elements, 'area');
+  assert.equal(area.points.length, 6);
+  for (const k of ['a', 'mid', 'b']) assert.ok(holds(area, key(fittedArea.elements, k)), k);
+  // A layout that names the cloud with what it holds lays its insides out and puts it round them.
+  const laid = run(r.elements, [{ op: 'layout', ids: ['sky', 'a', 'mid', 'b'], direction: 'TB', frames: 'auto', edges: [['a', 'mid'], ['mid', 'b']] }]);
+  for (const k of ['a', 'mid', 'b']) assert.ok(holds(free(laid.elements, 'sky'), key(laid.elements, k)), k);
+  assert.ok(key(laid.elements, 'b').y > key(laid.elements, 'a').y + 100);
+});
+
+test('a diagram edge takes via where the boxes stay (layout keep); laid out again it is refused with the way out', () => {
+  const first = run([], [{ op: 'diagram', layout: 'LR', nodes: [{ key: 'a', label: 'A' }, { key: 'm', label: 'M' }, { key: 'b', label: 'B' }], edges: [{ from: 'a', to: 'm' }, { from: 'm', to: 'b' }] }]);
+  const top = Math.min(...first.elements.map((e) => outerBounds(e).y));
+  const mx = outerBounds(key(first.elements, 'm')).x + 80;
+  const r = run(first.elements, [{ op: 'diagram', layout: 'keep', edges: [{ from: 'b', to: 'a', key: 'back', route: 'curve', via: [[mx, top - 90]], label: '戻り' }] }]);
+  const back = line(r.elements, 'back');
+  assert.deepEqual([isShaped(back), mids(back)], [true, [[Math.round(mx), Math.round(top - 90)]]]);
+  assert.deepEqual(r.warnings, []);
+  assert.match(refused(first.elements, [{ op: 'diagram', edges: [{ from: 'b', to: 'a', key: 'back', route: 'curve', via: [[mx, top - 90]] }] }]), /via.*layout:"keep"/);
 });

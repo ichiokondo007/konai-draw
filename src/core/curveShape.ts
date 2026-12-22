@@ -111,6 +111,8 @@ const sizeOf = (el: FreeshapeElement): { width: number; height: number } => { co
 
 /** Room between the things a cloud is drawn round and the cloud's inner edge. */
 export const CLOUD_PADDING = 28;
+/** The room a cloud takes round the box it is drawn round, its bumps included (they reach a little under this far). */
+export const CLOUD_ROOM = 80;
 /** About how long one bump of a cloud is along its edge. */
 const CLOUD_BUMP = 96;
 
@@ -158,6 +160,30 @@ export function cloudAround(box: Box, pad: number = CLOUD_PADDING): Curve {
     handles[j][0] = -vx * 0.1 + nx * out; handles[j][1] = -vy * 0.1 + ny * out;
   });
   return { points, handles };
+}
+
+/**
+ * The box a cloud was drawn round, when the freeshape is such a cloud still as it was made (not reshaped, resized
+ * or turned since): the same cloud comes out for that box again. Null for any other outline.
+ */
+export function cloudRoomOf(el: FreeshapeElement): Box | null {
+  if (el.form !== 'curve' || !el.handles || normalizeAngle(el.angle)) return null;
+  const xs = el.points.map((p) => el.x + p[0]), ys = el.points.map((p) => el.y + p[1]);
+  const room = { x: Math.min(...xs) + CLOUD_PADDING, y: Math.min(...ys) + CLOUD_PADDING, width: Math.max(...xs) - Math.min(...xs) - 2 * CLOUD_PADDING, height: Math.max(...ys) - Math.min(...ys) - 2 * CLOUD_PADDING };
+  if (room.width <= 0 || room.height <= 0) return null;
+  const made = cloudAround(room);
+  if (made.points.length !== el.points.length) return null;
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
+  const same = made.points.every(([x, y], i) => near(x, xs[i]) && near(y, ys[i]) && (el.handles?.[i] ?? []).length === 4 && made.handles[i]?.every((v, k) => near(v, el.handles?.[i]?.[k] ?? NaN)));
+  return same ? room : null;
+}
+
+/** The freeshape with this curve (in the scene) as its outline: its form 'curve', its box the curve's. */
+export function withOutline(el: FreeshapeElement, curve: Curve): FreeshapeElement {
+  const [ox, oy] = curve.points[0];
+  const { handPoints: _hand, ...bare } = el;
+  const made: FreeshapeElement = { ...bare, x: ox, y: oy, form: 'curve', points: curve.points.map(([x, y]): Point => [x - ox, y - oy]), handles: [...curve.handles] };
+  return { ...made, ...sizeOf(made) };
 }
 
 // ---- A curve freeshape's points, changed by hand ----

@@ -104,6 +104,18 @@ async function run(label, cmd, args, { full = true } = {}) {
     const [once, twice] = [await pictureOf(), await pictureOf()];
     check(`${label}: a curve led through a point and a cloud round things: no warnings, describe shows via and the outline, drawn the same twice`, !!curvedData && curvedData.warnings.length === 0
       && bent?.route === 'curve' && JSON.stringify(bent?.via) === '[[340,-90]]' && sky?.form === 'curve' && sky?.points.length >= 6 && curvedScene[0].key === 'sky' && !!once && once === twice, JSON.stringify(curved).slice(0, 400));
+    // A cloud as a diagram's group: laid out round its members, the one outside clear of it; given again, nothing moves.
+    const cloudy = { op: 'diagram', layout: 'LR', nodes: [{ key: 'user', label: 'User', shape: 'person' }, { key: 'web', label: 'Web' }, { key: 'db', label: 'DB', shape: 'cylinder' }],
+      edges: [{ from: 'user', to: 'web' }, { from: 'web', to: 'db' }], groups: [{ key: 'inside', label: 'Cloud', members: ['web', 'db'], shape: 'cloud' }] };
+    const clouded = await s.call('apply_ops', { file: 'cloud.konai', ops: [cloudy] });
+    const cloudedData = clouded && !clouded.isError ? JSON.parse(clouded.content[0].text) : null;
+    const cloudScene = async () => JSON.parse((await s.call('describe', { file: 'cloud.konai' })).content[0].text).elements;
+    const sceneOnce = await cloudScene();
+    await s.call('apply_ops', { file: 'cloud.konai', ops: [cloudy] });
+    const sceneTwice = await cloudScene();
+    const inside = sceneOnce.find((e) => e.key === 'inside'), userBox = sceneOnce.find((e) => e.key === 'user');
+    check(`${label}: a diagram group with shape cloud is a cloud round its members, behind them, the rest clear of it; given again nothing moves`, !!cloudedData && cloudedData.warnings.length === 0 && inside?.form === 'curve'
+      && sceneOnce.indexOf(inside) < sceneOnce.findIndex((e) => e.key === 'web') && userBox.x + userBox.width < Math.min(...inside.points.map((p) => p[0])) && JSON.stringify(sceneOnce) === JSON.stringify(sceneTwice), JSON.stringify(clouded).slice(0, 400));
     // One diagram, no coordinates; a second one adds to it by key.
     const drawn = await s.call('apply_ops', { file: 'diagram.konai', ops: [{ op: 'diagram', layout: 'LR',
       nodes: [{ key: 'web', label: 'Web' }, { key: 'api1', label: 'API 1' }, { key: 'api2', label: 'API 2' }, { key: 'db', label: 'DB', shape: 'ellipse' }],

@@ -19,12 +19,12 @@ import { THEME_ROLES, allThemes, lineLook, restyled, roleNamed, roleStyle, theme
 import type { Theme, ThemeRole } from './theme.ts';
 import { capped, isBar, nameOf, notesFor } from './warnings.ts';
 export { sceneNotes, sceneWarnings } from './warnings.ts';
-import { DEFAULT_NODESEP, DEFAULT_RANKSEP, FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_EDGES, autoLayout, layoutTree, titleRoom } from './autoLayout.ts';
+import { DEFAULT_NODESEP, DEFAULT_RANKSEP, FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_EDGES, autoLayout, isCloud, layoutTree, titleRoom } from './autoLayout.ts';
 import { applyStyleTo } from './clipboard.ts';
 import { DiagramError, applyDiagram } from './diagram.ts';
 import { smoothHandles } from './bezier.ts';
 import type { Curve } from './bezier.ts';
-import { cloudAround } from './curveShape.ts';
+import { cloudAround, withOutline } from './curveShape.ts';
 import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, bounds, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
 import { fontNamed, fontsSaid } from './fonts.ts';
@@ -493,7 +493,8 @@ function create(element: unknown, ctx: OpsContext, files: Files, theme: Theme | 
     return fitNote({ ...note, fontSize, width, height, minHeight: height, text: raw.text === undefined ? '' : text(raw.text, 'text') }, ctx.measure);
   }
   if (type === 'line' || type === 'arrow') {
-    const pts = pointsFrom(raw.points);
+    if (raw.points === undefined) throw new OpError(`a ${type} takes points:[[x, y], …] (2 to 100) — or from and to, the things it connects`);
+    const pts = linePoints(raw);
     const [ox, oy] = pts[0];
     const el = createElement(type, ox, oy, style, rng);
     return finishCreate({ ...el, points: pts.map(([x, y]): Point => [x - ox, y - oy]) }, raw, ctx.measure);
@@ -501,7 +502,7 @@ function create(element: unknown, ctx: OpsContext, files: Files, theme: Theme | 
   if (type === 'freeshape') {
     // A free outline: a smooth closed curve through the points said, or a cloud round the things it contains.
     if ((raw.points === undefined) === !around) throw new OpError('a freeshape takes points (3 to 100 [x, y]: its outline runs smoothly through them) or contains (the things a cloud is drawn round), one of the two');
-    return finishCreate(freeCurve(createElement('freeshape', 0, 0, style, rng), around ? cloudAround(around) : outlineFrom(raw.points)), raw, ctx.measure);
+    return finishCreate(withOutline(createElement('freeshape', 0, 0, style, rng), around ? cloudAround(around) : outlineFrom(raw.points)), raw, ctx.measure);
   }
   if (type === 'image') {
     if (!ctx.image) throw new OpError('icons are not available here');
@@ -524,14 +525,6 @@ function outlineFrom(raw: unknown): Curve {
   return { points, handles: smoothHandles(points, true) };
 }
 
-/** The freeshape with this curve (in the scene) as its outline: its form 'curve', its box the curve's. */
-function freeCurve(el: FreeshapeElement, curve: Curve): FreeshapeElement {
-  const [ox, oy] = curve.points[0];
-  const made: FreeshapeElement = { ...el, x: ox, y: oy, form: 'curve', points: curve.points.map(([x, y]): Point => [x - ox, y - oy]), handles: [...curve.handles] };
-  const box = bounds(made);
-  return { ...made, width: box.width, height: box.height };
-}
-
 /** The box a cloud is drawn round: what it holds, with a line free above for its title when it has a top text. */
 function cloudRoom(raw: Fields, members: readonly DrawElement[]): Box {
   const box = unionOuterBounds(members);
@@ -548,7 +541,7 @@ const ICON_SIZE = 64;
  * line above them when it has a top label), dashed with the gray container colours unless its style says else.
  */
 function frameAround(raw: Fields, members: readonly DrawElement[], theme: Theme | null = null): Fields {
-  if (raw.type !== 'rectangle' && raw.type !== 'ellipse') throw new OpError('contains: only a rectangle or an ellipse can be a frame');
+  if (raw.type !== 'rectangle' && raw.type !== 'ellipse') throw new OpError('contains: only a rectangle or an ellipse can be a frame (type "cloud": a cloud drawn round the things)');
   if (raw.x !== undefined || raw.y !== undefined || raw.width !== undefined || raw.height !== undefined) throw new OpError('contains: a frame takes its place and size from what it holds; leave out x, y, width and height');
   const boxes = members.map((el) => outerBounds(el));
   const left = Math.min(...boxes.map((b) => b.x)), top = Math.min(...boxes.map((b) => b.y));
@@ -573,6 +566,13 @@ function pointsFrom(raw: unknown): Point[] {
     if (!Array.isArray(p) || p.length !== 2) throw new OpError(`points[${i}] must be [x, y]`);
     return [num(p[0], `points[${i}].x`), num(p[1], `points[${i}].y`)];
   });
+}
+
+/** A line's points as create writes them: in the scene — or, with x and y given and the first point [0, 0], from there. */
+function linePoints(raw: Fields): Point[] {
+  const pts = pointsFrom(raw.points);
+  const from = typeof raw.x === 'number' && typeof raw.y === 'number' && pts[0][0] === 0 && pts[0][1] === 0 ? [raw.x, raw.y] : null;
+  return from ? pts.map(([x, y]): Point => [x + from[0], y + from[1]]) : pts;
 }
 
 /** The element with one label set (a shape's position or a line's 'line'); left out, the slot is a shape's middle or the line's own. */
@@ -650,7 +650,7 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
       out = { ...out, x: ox, y: oy, points: pts.map(([x, y]): Point => [x - ox, y - oy]), startBinding: null, endBinding: null, route: 'straight' };
     } else if (k === 'points' && out.type === 'freeshape' && out.form === 'curve') {
       // A free outline's points set again: the curve runs smoothly through the new ones.
-      out = freeCurve(out, outlineFrom(v));
+      out = withOutline(out, outlineFrom(v));
     } else if (k === 'labelFont' && (canHoldLabels(out) || isLinear(out) || out.type === 'table')) {
       out = { ...out, labelFont: fontIn(v, 'labelFont') };
     } else if ((k === 'fillDensity' || k === 'fillAngle') && hasFill(out.type)) {
@@ -866,7 +866,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
       const room = cloudRoom(c.raw, members);
       if (room.x === c.room.x && room.y === c.room.y && room.width === c.room.width && room.height === c.room.height) continue;
       c.room = room;
-      const next = freeCurve(cloud, cloudAround(room));
+      const next = withOutline(cloud, cloudAround(room));
       els = els.map((el) => (el.id === id ? next : el));
     }
   };
@@ -1072,9 +1072,18 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
       }
       switch (op.op) {
         case 'create': {
+          // A line or arrow written with from and to is a connect (its points between the ends, if any, are its via).
+          if (isFields(op.element) && (op.element.type === 'line' || op.element.type === 'arrow') && op.element.from !== undefined && op.element.to !== undefined) {
+            const { type, x: _x, y: _y, width: _w, height: _h, points, labels, ...rest } = op.element;
+            const centre = isFields(labels) && typeof labels.center === 'string' ? labels.center : undefined;
+            const between = rest.via === undefined && rest.waypoints === undefined && Array.isArray(points) && points.length > 2 ? linePoints(op.element).slice(1, -1) : undefined;
+            runOp({ ...rest, op: 'connect', kind: type, ...(op.ref === undefined ? {} : { ref: op.ref }), ...(centre !== undefined && rest.label === undefined ? { label: centre } : {}), ...(between ? { via: between } : {}) });
+            break;
+          }
           // A frame (contains) is placed round its members and sent to the very back.
           const members = isFields(op.element) && op.element.contains !== undefined ? [...resolveAll(op.element.contains, 'contains')].map((id) => lookup(id)).filter((el): el is DrawElement => !!el) : null;
-          const cloud = members && isFields(op.element) && op.element.type === 'freeshape' ? op.element : null;
+          // (type "cloud" with contains means the same as "freeshape" with it: a cloud drawn round the things.)
+          const cloud = members && isFields(op.element) && (op.element.type === 'freeshape' || op.element.type === 'cloud') ? ({ ...op.element, type: 'freeshape' } as Fields) : null;
           // (A cloud's look where nothing says it: the light gray of a frame, its line whole.)
           const raw = cloud ? (theme?.roles.frame || cloud.style !== undefined ? cloud : { ...cloud, style: { preset: 'container', color: 'gray' } }) : members && isFields(op.element) ? frameAround(op.element, members, theme) : op.element;
           const key = isFields(op.element) && op.element.key !== undefined ? newKey(op.element.key, null) : lasting(op.ref);
@@ -1083,7 +1092,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           if (isLinear(el)) placed.add(el.id);
           named(op.ref, el.id);
           if (members && cloud) clouds.set(el.id, { raw: cloud, held: members.map((m) => m.id), room: cloudRoom(cloud, members) });
-          else if (members) framed.set(el.id, new Set(members.map((m) => m.id)));
+          if (members) framed.set(el.id, new Set(members.map((m) => m.id)));
           // A frame goes just below the lowest of what it holds (so a frame made inside another stays above it).
           const lowest = members ? Math.min(...members.map((m) => els.indexOf(m))) : -1;
           els = members ? [...els.slice(0, lowest), el, ...els.slice(lowest)] : [...els, el];
@@ -1099,13 +1108,19 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const given: unknown = saidSet === undefined && Object.keys(beside).length ? beside : saidSet;
           if (!isFields(given)) throw new OpError('set must be an object');
           // Its key and its kind of shape are not fields of a kind of element: taken here, the rest by update.
-          const { key, shape, ports, icon, ...rest } = given;
+          const { key, shape, ports, icon, contains, ...rest } = given;
+          const heldNow = contains === undefined ? null : [...resolveAll(contains, 'contains')].map((m) => lookup(m)).filter((m): m is DrawElement => !!m);
           if (rest.points !== undefined) placed.add(id);
           const keyTo = key === undefined || key === null ? key : newKey(key, id);
           if (shape !== undefined && !isShapeName(shape)) throw new OpError(`shape must be one of ${SHAPE_NAMES.join(', ')}`);
           els = els.map((el) => {
             if (el.id !== id) return el;
             let out = Object.keys(rest).length ? update(el, rest, ctx.measure, theme) : el;
+            if (heldNow) {
+              // A cloud put round these things again (after they moved, or round others).
+              if (out.type !== 'freeshape' || !isCloud(out)) throw new OpError('contains: only a cloud drawn round things (a freeshape made with contains) is put round them again');
+              out = withOutline(out, cloudAround(cloudRoom({ labels: out.labels ?? {}, labelSize: out.labelSize }, heldNow)));
+            }
             if (isShapeName(shape) && shape !== shapeOf(out)) {
               if (out.type !== 'rectangle' && out.type !== 'ellipse' && out.type !== 'diamond') throw new OpError('shape: only a box shape can change its shape (a rectangle, an ellipse, a diamond, a cylinder…)');
               // An older shape is an element type of its own; the others are rectangles carrying the shape.

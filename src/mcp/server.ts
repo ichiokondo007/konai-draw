@@ -28,12 +28,12 @@ themselves to their labels (rectangle 160×80 at least).
 
 The easy way for boxes and arrows is one diagram operation, with no coordinates:
 {op:"diagram", layout?:"TB"|"LR"|"BT"|"RL"|"keep", theme?, nodes:[{key, label?, shape?, style?, icon?}],
- edges:[{from, to, label?, style?:"dashed"|"dotted"|{…}, kind?:"arrow"|"line", route?, key?}], groups:[{key, label?, members:[keys], style?}]}
+ edges:[{from, to, label?, style?:"dashed"|"dotted"|{…}, kind?:"arrow"|"line", route?, key?}], groups:[{key, label?, members:[keys], style?, shape?:"cloud"}]}
 ${SHAPE_HELP}
 Say each thing's role by its shape, the same role always the same shape; when unsure, rectangle. (An icon goes only in a rectangle.)
 key: 1–64 characters, no space (no ">" in a node's or group's); describe shows it, and every operation takes a key
 where it takes an id. groups are
-frames drawn round their members (a group may hold groups). icon: an id from list_icons, drawn in the node's box (a word
+frames drawn round their members (a group may hold groups; shape:"cloud": a cloud round them, as a soft background). icon: an id from list_icons, drawn in the node's box (a word
 that is a picture's tag or name is taken too — "database", "データベース" — when it names one picture, or one starred:
 the result's icons says which; else the refusal lists the ids).
 A later diagram changes only what it names: a new key is made; a known key is changed in what you write (label, style,
@@ -72,7 +72,7 @@ of each (its "how": write your own contents into it).
 Operations:
 - create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, key?, ...}}
   types: the box shapes (see shape above); blockArrow, brace, text {text, fontSize?}, note {text}, line/arrow {points:[[x,y],...]},
-  freeshape {points} (a smooth closed outline through them),
+  freeshape {points} (a smooth closed outline),
   image {icon, x, y} (icon id from list_icons),
   effect {kind, x, y, width?, height?}: a hand-drawn mark to point at something — exclaim (!! speech bubble), sparkle,
   burst (focus lines round a box: give it the box's size plus a margin), accent (three little strokes), bars (three
@@ -87,7 +87,8 @@ Operations:
   (insert before that row/col; the count adds at the end).
   labels (shapes): {center|top|bottom|left|right|topLeft|topRight|bottomLeft|bottomRight: "text"}; "\\n" breaks lines.
   A frame round other elements: {type:"rectangle", contains:[ids or refs], labels:{topLeft:"APP"}} (no x/y/size;
-  dashed light gray by default; sent to the back). type:"freeshape" there draws a cloud round them (a soft background).
+  dashed light gray by default; sent to the back). type:"cloud" there draws a cloud round them
+  (update set:{contains} puts it round them again).
   ports — a part's pins: a box shape or a picture takes ports:{left:["VIN","GND"], right:["3V3","GPIO4","GND"]} (names by
   side: top, right, bottom, left; spread evenly along it, each drawn as a dot with its name inside; the box is sized
   to hold them). Never draw pins as little boxes or texts. One by one: ports:[{id?, name, side, at?:0..1}]. A name used
@@ -113,7 +114,7 @@ Operations:
   that share of the way along the line) and follows the line and the part. fromAnchor / toAnchor:[0..1, 0..1] puts an end
   on that point of a shape (a share of its width and height; inside it too). Arrowheads: "arrow" (open), "triangle" (filled) or null;
   arrowheadSize: "small"|"medium"|"large" (both ends; line/arrow create and update take them too). Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
-  side (left→right / top→bottom). Several lines on one side without "at" are spread evenly.
+  side (left→right / top→bottom).
 - reconnect: {op:"reconnect", id, from?, to?, fromPort?, toPort?, fromRow?, toRow?, fromSide?, fromAt?, toSide?, toAt?, fromAnchor?, toAnchor?}
   ("auto" removes a side, a port or an anchor). It also ties a loose end: {op:"reconnect", id:"line", to:"box"}.
 - update: {op:"update", id, set:{x?, y?, width?, height?, angle?, strokeColor?, backgroundColor?, fillStyle?, strokeStyle?, strokeWidth?, ...,
@@ -132,8 +133,7 @@ Operations:
   A group's id (or its ref) can stand in any "ids" list for all its members.
 - align: {op:"align", ids, to:"left"|"center"|"right"|"top"|"middle"|"bottom"} lines things up.
   distribute: {op:"distribute", ids, direction:"horizontal"|"vertical"} equal gaps, the ends kept (3+ things).
-  space: {op:"space", ids, direction, gap} one after another gap px apart from the first. Groups move whole; lines
-  connected to shapes follow them. For boxes and arrows, use layout.
+  space: {op:"space", ids, direction, gap} one after another gap px apart from the first. For boxes and arrows, use layout.
 - layout: {op:"layout", ids, direction?:"TB"|"LR"|"BT"|"RL", nodesep?, ranksep?, x?, y?, edges?:[[from,to],...],
   frames?, sides?:"flow"|"keep"} places things in ranks from the lines that connect them (edges: relations to use
   instead). The easy way to draw: create everything at x:0, y:0, connect, then one layout as the last operation of

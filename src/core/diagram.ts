@@ -4,7 +4,7 @@
 // connect, reconnect, group, ungroup, delete, move, layout), handed to the operations entry point one by one,
 // so a drawing made here is the same as one made by hand. Pure, no DOM.
 // See docs/superpowers/specs/2026-12-15-diagram-op-design.md.
-import { FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_BOXES, MAX_LAYOUT_EDGES, frameTitleRoom } from './autoLayout.ts';
+import { FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_BOXES, MAX_LAYOUT_EDGES, frameTitleRoom, isCloud } from './autoLayout.ts';
 import { isBindable, isLinear } from './bindings.ts';
 import { LINE_HEIGHT } from './elements.ts';
 import { DEFAULT_LABEL_SIZE, LABEL_PADDING } from './labels.ts';
@@ -41,8 +41,8 @@ export interface DiagramHost {
 }
 
 const NODE_FIELDS = ['key', 'label', 'shape', 'style', 'icon', 'width', 'height', 'labelSize', 'fontSize', 'labelFont', 'fontFamily', 'font'];
-const EDGE_FIELDS = ['from', 'to', 'key', 'label', 'style', 'kind', 'route', 'startArrowhead', 'endArrowhead', 'labelSize', 'fontSize', 'labelFont', 'fontFamily', 'font'];
-const GROUP_FIELDS = ['key', 'label', 'members', 'style'];
+const EDGE_FIELDS = ['from', 'to', 'key', 'label', 'style', 'kind', 'route', 'startArrowhead', 'endArrowhead', 'labelSize', 'fontSize', 'labelFont', 'fontFamily', 'font', 'via'];
+const GROUP_FIELDS = ['key', 'label', 'members', 'style', 'shape'];
 const DIAGRAM_FIELDS = ['op', 'nodes', 'edges', 'groups', 'layout', 'nodesep', 'ranksep', 'x', 'y'];
 
 /**
@@ -235,8 +235,17 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
     const label = text(group.label, `${path}.label`);
     const ids = members[i].map((m) => named(m, path).id);
     const there = host.keyed(key);
+    // shape "cloud": the frame is a cloud drawn round its members (its label at the top's middle).
+    if (group.shape !== undefined && group.shape !== 'cloud' && group.shape !== 'rectangle') throw new DiagramError(`${path}.shape: a group is a rectangle (left out) or "cloud" (a cloud drawn round its members)`);
+    const cloudy = there ? isCloud(there) : group.shape === 'cloud';
+    const slot = cloudy ? 'top' : 'topLeft';
     if (!there) {
-      host.run({ op: 'create', element: { type: 'rectangle', key, contains: ids, ...(label ? { labels: { topLeft: label } } : {}), ...(group.style === undefined ? {} : { style: group.style }) } }, group.style === undefined ? path : `${path}.style`);
+      host.run({ op: 'create', element: { type: cloudy ? 'freeshape' : 'rectangle', key, contains: ids, ...(label ? { labels: { [slot]: label } } : {}), ...(group.style === undefined ? {} : { style: group.style }) } }, group.style === undefined ? path : `${path}.style`);
+    } else if (cloudy) {
+      if (group.style !== undefined) host.run({ op: 'update', id: there.id, set: host.style(group.style, true, `${path}.style`) }, path);
+      if (label !== undefined && label !== ('labels' in there ? there.labels?.top : undefined)) host.run({ op: 'label', id: there.id, slot, text: label }, `${path}.label`);
+      // Moving nothing else, the cloud still goes round what it now holds.
+      if (keep) host.run({ op: 'update', id: there.id, set: { contains: ids } }, path);
     } else {
       if ((there.type !== 'rectangle' && there.type !== 'ellipse') || boxShapeOf(there) || normalizeAngle(there.angle)) throw new DiagramError(`${path}: key ${key} names a ${shapeOf(there) ?? there.type} that cannot be a frame`);
       if (group.style !== undefined) host.run({ op: 'update', id: there.id, set: host.style(group.style, true, `${path}.style`) }, path);
@@ -262,11 +271,13 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
     const label = text(edge.label, `${path}.label`);
     const looks: Record<string, unknown> = {};
     for (const k of ['route', 'startArrowhead', 'endArrowhead']) if (edge[k] !== undefined) looks[k] = edge[k];
+    // via: the points a line is led through — only where the boxes stay (laid out again, the points would not fit).
+    if (edge.via !== undefined && !keep) throw new DiagramError(`${path}.via: the boxes are laid out again, so points written now would not fit — give layout:"keep", or lead the line with reconnect afterwards`);
     const { textSize, style: edgeStyle } = textSizeOf(edge);
     Object.assign(looks, textSize);
     const there = host.keyed(key);
     if (!there) {
-      host.run({ op: 'connect', from: from.id, to: to.id, key, ...(edge.kind === undefined ? {} : { kind: edge.kind }), ...(label ? { label } : {}), ...(edgeStyle === undefined ? {} : { style: edgeStyle }), ...looks }, path);
+      host.run({ op: 'connect', from: from.id, to: to.id, key, ...(edge.kind === undefined ? {} : { kind: edge.kind }), ...(label ? { label } : {}), ...(edgeStyle === undefined ? {} : { style: edgeStyle }), ...looks, ...(edge.via === undefined ? {} : { via: edge.via }) }, path);
       return;
     }
     if (!isLinear(there)) throw new DiagramError(`${path}: key ${key} names a ${there.type}, not a line`);
@@ -275,6 +286,7 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
     const set = { ...(edgeStyle === undefined ? {} : host.style(edgeStyle, false, `${path}.style`)), ...looks };
     if (Object.keys(set).length) host.run({ op: 'update', id: there.id, set }, path);
     if (label !== undefined && label !== (there.label ?? '')) host.run({ op: 'label', id: there.id, slot: 'line', text: label }, `${path}.label`);
+    if (edge.via !== undefined) host.run({ op: 'reconnect', id: there.id, via: edge.via }, `${path}.via`);
   });
 
   const keys = [...nodeKeys, ...groupKeys, ...edgeKeys];
@@ -292,7 +304,7 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
   }
   const placed = new Set([...framed.values()].flat());
   const standing = boxes.filter((el) => before.has(el.id));
-  const canHold = standing.filter((el) => (el.type === 'rectangle' || el.type === 'ellipse') && !boxShapeOf(el) && !normalizeAngle(el.angle) && frames[el.id] === undefined);
+  const canHold = standing.filter((el) => (((el.type === 'rectangle' || el.type === 'ellipse') && !boxShapeOf(el)) || isCloud(el)) && !normalizeAngle(el.angle) && frames[el.id] === undefined);
   for (const el of standing) {
     if (placed.has(el.id)) continue;
     const mine = outerBounds(el);

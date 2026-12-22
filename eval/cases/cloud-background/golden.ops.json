@@ -36,25 +36,21 @@
     "to": "db"
    }
   ],
-  "ranksep": 110
- },
- {
-  "op": "create",
-  "element": {
-   "type": "freeshape",
-   "key": "cloud",
-   "contains": [
-    "web",
-    "app",
-    "db"
-   ],
-   "labels": {
-    "top": "社内クラウド"
-   },
-   "style": {
-    "preset": "container",
-    "color": "skyBlue"
+  "groups": [
+   {
+    "key": "cloud",
+    "label": "社内クラウド",
+    "members": [
+     "web",
+     "app",
+     "db"
+    ],
+    "shape": "cloud",
+    "style": {
+     "preset": "container",
+     "color": "skyBlue"
+    }
    }
-  }
+  ]
  }
 ]
