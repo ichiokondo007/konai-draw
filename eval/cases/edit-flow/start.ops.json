@@ -1,0 +1,6 @@
+[
+ {
+  "op": "mermaid",
+  "text": "flowchart LR\n  cust([顧客]) --> form[注文フォーム]\n  subgraph front [受付]\n    form --> check{在庫あり?}\n  end\n  subgraph back [処理]\n    pay[決済] --> pick[ピッキング]\n    pick --> pack[梱包]\n    pack --> ship[出荷]\n    ship --> notice[出荷通知メール]\n  end\n  subgraph stock [在庫]\n    wait[入荷待ち] --> supplier[仕入先に発注]\n    supplier --> inv[(在庫DB)]\n    inv --> arrive[入荷の検品]\n  end\n  check -->|はい| pay\n  check -->|いいえ| wait\n  notice --> done([完了])\n  done --> review[レビュー依頼]\n"
+ }
+]

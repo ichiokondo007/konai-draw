@@ -149,6 +149,8 @@ flowchart LR
 | コア | `src/core/navigation.ts` | `out/app.js` に含む | 表示（カメラ）の計算。図全体の範囲 `sceneBounds`（描いた範囲・塗り・ラベル・矢じり。PNG の書き出しと共用）、全体表示の `fitView`、今見えている範囲 `viewBox`、ミニマップの変換（`mapTransform`・`toMap`・`fromMap`・`mapBox`・`frameOnMap`）、クリック・ドラッグ後の表示（`centredView`・`draggedView`）、簡易な形 `mapShapes`。どれも `View` を受け取り `View` を返すだけで、DOM なし。5.23 参照 |
 | UI | `src/editor/navigator.ts` | `out/app.js` に含む | 「全体を表示」のボタンと Shift+1、右下のミニマップ（開閉、Canvas 2D の描画、クリック移動、枠のドラッグ）。計算は `core/navigation.ts` を呼ぶだけ |
 | UI | `src/editor/mermaidImport.ts` | `out/app.js` に含む | 「Mermaid を取り込む」の窓：文を貼る箱と「取り込む」だけ。中身は持たず、`mermaid` 操作を窓口に 1 回渡して結果（断った理由・読み飛ばした件数）を出す |
+| コア | `src/core/mermaidFlow.ts`・`mermaidPatch.ts`・`mermaidSync.ts`・`mermaidKindText.ts` | `out/app.js`・`out/mcp.cjs` に含む | 「Mermaid で編集」の中身。フローチャートの内容（箱・線・枠・向き）を文からも図からも同じ形（`FlowModel`）で取り出す（`flowOfText`・`flowOfDrawing`）、その差（`diffFlow`）、文を「変わる行だけ」直す（`reconcileText`）、三方向の 1 歩（`syncFlow`）、図にある型を Mermaid の文にする（`kindMermaid`）。画面も Electron も知らない |
+| UI | `src/editor/mermaidPane.ts` | `out/app.js` に含む | 「Mermaid で編集」の欄（浮く窓）。文の箱・読めない行の印・「文にない要素」の一覧・並べ直し。中身は持たず、`syncFlow` に今の文と図を渡し、返ってきた操作を窓口（`editor.applyOps`）に 1 回で渡す |
 | UI | `src/editor/shapePicker.ts` | `out/app.js` に含む | スタイルパネルの「形」の行。ボタンとアイコンを `SHAPE_CATALOG`・`shapeParts` から作り、押すと選択中の箱に `update`（`set.shape`）を 1 回で当てる |
 | UI | `src/editor/layoutTools.ts` | `out/app.js` に含む | スタイルパネルの「配置」（整列 6・均等 2・間隔の向きと値と適用、自動 2）。操作の窓口の `align` / `distribute` / `space` / `layout` を通す |
 | コア | `src/core/groups.ts` | `out/app.js` に含む | グループ（要素の `groupIds`、内側 → 外側）。中に入っているグループから選ぶ単位を決める規則、範囲選択の広げ方、グループ化・解除、複製・貼り付けでの ID の付け替え。DOM なし。5.15 参照 |
@@ -717,6 +719,20 @@ sequenceDiagram
 - **ミニマップ**：`#minimap`（右下、240×160、初めは閉じていて `#minimap-open` のボタンだけ。開閉は設定の `minimapOpen`）。`draw()` の最後に `editor.drawNavigator()` が呼ばれ、閉じている間は何も描かない。範囲は図と今の表示を合わせた箱（`mapBox`）。要素の簡易な形は別のキャンバスに描いておき、図か変換が変わったときだけ描き直す（表示が動くだけなら枠だけ）。
 - **ミニマップの操作**：枠の外のクリックは `centredView`（その場所を画面の中心に。倍率はそのまま）。枠のドラッグは `setPointerCapture` で捕まえ、押したときの表示と変換を覚えて `draggedView`（動いた分 ÷ 覚えた縮尺）。**ドラッグ中は変換を固定**し、離したとき・`pointercancel`・`lostpointercapture`・ウィンドウの大きさが変わったときに終わって計算し直す。ミニマップは別の要素なので、操作は図に届かない。
 - **テスト**：計算は `tests/navigation.test.ts`、画面は画面テスト（`nav:`・`map:` で始まる検査）。仕様書の受け入れテスト T-01〜T-20 との対応は台帳（`docs/superpowers/2026-12-18-canvas-navigation-ledger.md`）。
+
+### 5.22.1 Mermaid で編集（文と図の行き来。2026-12-22 追加）
+
+設計：`docs/superpowers/specs/2026-12-22-mermaid-editor-design.md`。図の横の欄に Mermaid の文を書き、文と図のどちらを変えても、もう一方の「違うところだけ」が直る。
+
+- **同じ形で比べる**：`core/mermaidFlow.ts` の `FlowModel`（箱：名前・文字・形、線：両端・文字・線の種類、枠：名前・題名・中身、向き）。`flowOfText` は `parseMermaid` の結果から、`flowOfDrawing` は要素から作る（箱は形のある図形、枠は箱をすっかり含む素の四角・楕円・雲、線は両端が箱か枠につながっている線。型が作った要素は入れない）。名前は `key`。`key` のない要素には、欄を開いている間だけの仮の名前（文字から作る、なければ `n1`…、枠は `g1`…）を付ける。
+- **三方向**（`core/mermaidSync.ts` の `syncFlow`）：前に揃えたときの文と図（`SyncBase`）を覚えておき、文の側の差（base の文 → 今の文）を操作にして図に、図の側の差（base の図 → 今の図）を文に入れる。同じ所を両方が変えたら文が勝つ。図に入れるのは 1 回の `applyOps`（＝ undo 1 回）で、仮の名前を `key` にする `update` と、1 つの `diagram` 操作（既定は `layout: "keep"`）、文から消した線の扱いだけ。文に入れるのは `core/mermaidPatch.ts` の `reconcileText`：行と行の中の部品の地図（`parseMermaid` の第 2 引数 `SourceLine[]`）を使い、変わる行だけを書き換える（鎖 `a --> b --> c` は必要なときだけ分ける）。直した文が目当ての内容にならなければ、全体を書き直す（`writeFlow`）。
+- **消さない**：文から消えた箱・線・枠は図から消さない。`compare` が「文にない要素」（`leftovers`）として返し、欄に並ぶ（文に戻す＝`writeBack`、図から消す＝`delete`）。文が持たないと分かった名前は `SyncBase.aside` に覚え、undo などで図に戻っても文には書かず、また一覧に出す。1 つ消えて 1 つ増え、文字・形・線が同じなら名前の打ち直し（`update set key`）。
+- **並べ方**：既定は動かさない。何もない図に書き始めたとき、向きを書き換えたとき、「並べ直す」を押したとき、「書くたびに並べ直す」が入っていて文が何かを変えたときだけ並べ直す（図の側の変更では並べ直さない）。手で箱を動かすと「書くたびに並べ直す」は切れる。
+- **`mermaid` 操作の側**（`core/ops.ts`）：文の id が `key` のない要素の id なら、その要素に `key` を付けて使う。2 つの箱の間にすでにある線（`key` なし、または別の `key`）は、その線を使う（二重に引かない）。
+- **型**：`sequenceDiagram`・`erDiagram`・`mindmap` は文 → 図だけ（型の操作に直して渡す）。図にある型は `core/mermaidKindText.ts` の `kindMermaid` が文にして欄に出す（文にできない所は数えて言う）。
+- **undo・即時反映**：欄は `draw()` のたびの `paneTick` と、図を読み込んだときの `sceneLoaded` で今の図を見る（操作の途中は待つ）。undo・redo・外からの変更（live sync）は「図の側の変更」として文に入る。live sync の `mergeLive` は、`key` だけが違う要素を「変えていない」ものとして扱う（欄が付けた `key` と、MCP が同じ要素に書いた変更がぶつからない）。
+- **MCP**：`describe` に `mermaid: true`。`{ revision, mermaid, notInText? }` だけを返す（`flowOfDrawing` の `byId`：`key` のない箱は要素の id で書く）。
+- **保存**：文はファイルに入れない（開くたびに図から作る）。欄の位置は、ほかの浮く窓と同じ所に覚える（`core/windows.ts` の `mermaid-pane`）。
 
 ### 5.24 接続点（ports）・1 つの辺に複数の線・線を線につなぐ
 

@@ -1,0 +1,83 @@
+[
+ {
+  "op": "delete",
+  "ids": [
+   "pay>pick",
+   "notice>done"
+  ]
+ },
+ {
+  "op": "diagram",
+  "nodes": [
+   {
+    "key": "fraud",
+    "label": "不正チェック",
+    "shape": "diamond"
+   },
+   {
+    "key": "pack",
+    "label": "梱包・検品"
+   },
+   {
+    "key": "track",
+    "label": "配達状況の追跡"
+   },
+   {
+    "key": "restock",
+    "label": "入荷のお知らせ"
+   }
+  ],
+  "edges": [
+   {
+    "from": "pay",
+    "to": "fraud"
+   },
+   {
+    "from": "fraud",
+    "to": "pick"
+   },
+   {
+    "from": "notice",
+    "to": "track"
+   },
+   {
+    "from": "track",
+    "to": "done"
+   },
+   {
+    "from": "arrive",
+    "to": "restock"
+   },
+   {
+    "key": "check>wait",
+    "from": "check",
+    "to": "wait",
+    "label": "在庫なし"
+   }
+  ],
+  "groups": [
+   {
+    "key": "back",
+    "members": [
+     "pay",
+     "fraud",
+     "pick",
+     "pack",
+     "ship",
+     "notice",
+     "track"
+    ]
+   },
+   {
+    "key": "stock",
+    "members": [
+     "wait",
+     "supplier",
+     "inv",
+     "arrive",
+     "restock"
+    ]
+   }
+  ]
+ }
+]
