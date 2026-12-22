@@ -35,6 +35,6 @@ Spec: docs/superpowers/specs/2026-12-22-leftovers-design.md. Ledger: docs/superp
 
 ## At the end
 
-- [ ] npm test, build, mcp-check, smoke. The MCP texts' length against main.
-- [ ] Evaluation, sonnet, before / after: wiring-bus, wiring, other-font / tight-boxes (fontSize), er-overview, wireframe, export cases, the live cases.
-- [ ] Docs (architecture, README), ledger, merge into the local main, tests again there.
+- [x] npm test, build, mcp-check, smoke. The MCP texts' length against main.
+- [x] Evaluation, sonnet, before / after: wiring-bus, wiring, other-font / tight-boxes (fontSize), er-overview, wireframe, export cases, the live cases.
+- [x] Docs (architecture, README), ledger, merge into the local main, tests again there.

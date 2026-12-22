@@ -12,6 +12,8 @@ Plan: docs/superpowers/plans/2026-12-22-leftovers.md · Spec: docs/superpowers/s
 | 2026-12-22 | Found on the way: an SVG's clip was moved twice (a hand-drawn shape's hatching was cut away) — seen by looking at the SVG in Chromium beside the PNG; mended, and the smoke test now counts the hatching's colour in both | — |
 | 2026-12-22 | Found by the evaluation: `update` by key / target / without set, a font's English name, a font on a diagram's node; found by trying it: through the MCP server `update`'s icon and a template's picture slot were refused (`no icon`) since main | npm test 1041 pass; mcp-check 68 ok / 0 FAIL |
 | 2026-12-22 | The MCP texts (instructions + tools), main → this branch | 24,215 → 24,206 characters |
+| 2026-12-22 | CI with a Windows smoke failure failing the whole (`continue-on-error` off), five pushes | smoke: d21aa58 Windows 1108 ok / 0 FAIL, Ubuntu 1108 / 0; 9fe18e0 Windows 1107 / 1 (the preferences file read before it was written: the check now waits), Ubuntu 1108 / 0; 0d3f00f and e6dd9a0 both 1108 / 0 on both (84ff6bd's run was cancelled by the next push). ci (unit tests, mcp-check, the package) on e6dd9a0: green on Windows, Linux, macOS — after two unit tests that failed on Windows only were mended (the timing measure's own test leaned on the processor clock's step; a rename over a file the watch was reading) |
+| 2026-12-22 | At the end, this branch | npm test 1041 pass; build; mcp-check 68 ok / 0 FAIL; smoke 1108 ok / 0 FAIL (local, and on the CI on Windows and Ubuntu) |
 
 ## The evaluation (sonnet), before and after
 

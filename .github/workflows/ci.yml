@@ -4,7 +4,7 @@
 name: ci
 on:
   push:
-    branches: [main, feat/windows, fix/leftovers]
+    branches: [main, feat/windows]
   workflow_dispatch:
 permissions:
   contents: read
