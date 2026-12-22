@@ -83,6 +83,9 @@ export interface DrawingFlow {
   /** The element of each box and frame (by its name), and of each line (by edgeName). */
   ids: Map<string, string>;
   lines: Map<string, string>;
+  /** The key each line is (or will be) called by, by edgeName; the frames that are clouds. */
+  lineKeys: Map<string, string>;
+  clouds: Set<string>;
   /** The names (of boxes, frames and lines) that are not yet the element's key: `names` has them by element id. */
   unkeyed: Map<string, string>;
   /** Boxes whose key a flowchart text cannot write: they are left out of the text. */
@@ -172,7 +175,8 @@ export function flowOfDrawing(elements: readonly DrawElement[], options: Drawing
   }
 
   // Lines: tied at both ends to two different boxes of the flowchart.
-  const lines = new Map<string, string>();
+  const lines = new Map<string, string>(), lineKeys = new Map<string, string>();
+  const clouds = new Set(kept.filter((el) => isCloudFrame(el)).map((el) => nameOf.get(el.id) ?? ''));
   const count2 = new Map<string, number>();
   const tied: LinearElement[] = [];
   for (const el of elements) {
@@ -196,7 +200,8 @@ export function flowOfDrawing(elements: readonly DrawElement[], options: Drawing
         names.set(el.id, name);
       }
       unkeyed.set(name, el.id);
-    }
+      lineKeys.set(edgeName(edge), name);
+    } else lineKeys.set(edgeName(edge), el.key);
   }
 
   // The direction: the one given; else across when most lines run more across than down.
@@ -210,7 +215,7 @@ export function flowOfDrawing(elements: readonly DrawElement[], options: Drawing
     direction = across > down ? 'LR' : 'TB';
   }
   flow.direction = direction;
-  return { flow, ids, lines, unkeyed, unwritable };
+  return { flow, ids, lines, lineKeys, clouds, unkeyed, unwritable };
 }
 
 // ---- As a text ----
