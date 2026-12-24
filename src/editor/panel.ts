@@ -4,6 +4,7 @@ import { DEFAULT_FONT, FONTS, fontStack } from '../core/fonts.ts';
 import { listedFonts } from '../core/settings.ts';
 import { CORNER_SLIDER_MAX, cornerPatch, cornerRadiusOf, hasCorners, hasFill, readFillAngle, readFillDensity, withCorner, USUAL_FILL_ANGLE } from '../core/look.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels } from '../core/labels.ts';
+import type { LabeledElement } from '../core/labels.ts';
 import { createContextMenu } from '../contextMenu.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
 import { applyStyleTo } from '../core/clipboard.ts';
@@ -19,7 +20,7 @@ import { HIGHLIGHT_COLORS, readHighlightStyle } from '../core/highlight.ts';
 import { FILL_COLORS, readFillToolStyle } from '../core/fill.ts';
 import { isShapeTool } from '../core/tools.ts';
 import type { ShapeTool } from '../core/tools.ts';
-import type { DrawElement, ElementStyle, ElementType, FillDensity, StyleProp, StylePatch, TableCell, TableElement } from '../core/types.ts';
+import type { DrawElement, ElementStyle, ElementType, FillDensity, LinearElement, StyleProp, StylePatch, TableCell, TableElement } from '../core/types.ts';
 import { TABLE_FONT_SIZE, cellFont, fitTable, rangeOf, tableBackground, tableBackgroundShown, updateCells } from '../core/table.ts';
 import { $ } from './editor.ts';
 import type { ColorProp, Editor } from './editor.ts';
@@ -157,6 +158,35 @@ export function installPanel(editor: Editor): void {
   }
   const forNotes = (): boolean => palette() === 'note';
 
+  /** The element whose text (a shape's or line's) is being typed now, or null. */
+  const typedIn = (): DrawElement | null => {
+    const id = editor.editing?.label ? editor.editing.id : null;
+    return id === null ? null : state.elements.find((el) => el.id === id) ?? null;
+  };
+  /** A shape or line, which can have a text of its own. */
+  const holdsLabel = (el: DrawElement): el is LabeledElement | LinearElement => canHoldLabels(el) || el.type === 'line' || el.type === 'arrow';
+  /** Whether `el` has a shape's or line's text the font and size go to: written, or being typed now. */
+  const takesLabelStyle = (el: DrawElement): boolean => {
+    if (typedIn()?.id === el.id) return holdsLabel(el);
+    return (canHoldLabels(el) && !!el.labels) || ((el.type === 'line' || el.type === 'arrow') && !!el.label);
+  };
+  /** The elements the font and size go to: the one whose text is being typed, else the selection. */
+  const textTargets = (): ReadonlySet<string> => {
+    const typed = typedIn();
+    return typed ? new Set([typed.id]) : state.selectedIds;
+  };
+  /** After the font or size changed: while a text is typed, its box follows and nothing is recorded yet. */
+  const afterTextStyle = (changed: readonly DrawElement[], record: boolean) => {
+    if (editor.resumeTyping(record)) {
+      editor.requestDraw();
+      return;
+    }
+    if (record && changed.length) {
+      editor.commit();
+      editor.refitText(changed);
+    }
+  };
+
   // The font: one button showing the font in use in its own letters; its list shows each font's sample, so fonts
   // that differ only in their Latin letters (konai-font) can be told apart.
   const fontButton = $('font-button');
@@ -164,7 +194,8 @@ export function installPanel(editor: Editor): void {
   const fontMenu = createContextMenu(fontMenuRoot, {
     onClose: () => {
       fontButton.setAttribute('aria-expanded', 'false');
-      canvas.focus();
+      // Back to the text being typed, if one is.
+      if (!editor.resumeTyping(true)) canvas.focus();
     },
   });
   const fontSample = (id: string, text: string): HTMLElement => {
@@ -176,9 +207,10 @@ export function installPanel(editor: Editor): void {
   };
   /** The font the panel shows: the first selected text's, note's or label's, else the next text's or note's. */
   const shownFont = (): string => {
-    for (const el of editor.selected()) {
+    const typed = typedIn();
+    for (const el of typed ? [typed] : editor.selected()) {
       if (el.type === 'text' || el.type === 'note') return el.fontFamily;
-      if ((canHoldLabels(el) && el.labels) || ((el.type === 'line' || el.type === 'arrow') && el.label) || el.type === 'table') return el.labelFont ?? DEFAULT_FONT;
+      if ((holdsLabel(el) && takesLabelStyle(el)) || el.type === 'table') return el.labelFont ?? DEFAULT_FONT;
     }
     if (!state.selectedIds.size && state.tool === 'note') return state.currentNoteStyle.fontFamily;
     return state.currentFont;
@@ -227,8 +259,9 @@ export function installPanel(editor: Editor): void {
     }
     // The fill pattern only matters when there is a background colour.
     if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
-    // A label's size, place and font: only for a selection with text in it.
-    const labelled = editor.selected().filter((el) => (canHoldLabels(el) && el.labels) || ((el.type === 'line' || el.type === 'arrow') && el.label));
+    // A label's size, place and font: for a selection with text in it, and while a shape's or line's text is typed.
+    const typed = typedIn();
+    const labelled = [...editor.selected(), ...(typed && !state.selectedIds.has(typed.id) ? [typed] : [])].filter(takesLabelStyle);
     const tables = editor.selected().some((el) => el.type === 'table');
     if (!labelled.length && !tables) { visible.delete('labelSize'); visible.delete('labelSide'); }
     else if (!labelled.length) visible.delete('labelSide');
@@ -340,15 +373,16 @@ export function installPanel(editor: Editor): void {
     else state.currentFont = fontId;
     editor.savePrefs();
     const changed: DrawElement[] = [];
+    const targets = textTargets();
     const next = state.elements.map((el) => {
-      if (!state.selectedIds.has(el.id)) return el;
+      if (!targets.has(el.id)) return el;
       let sized: DrawElement;
       if (el.type === 'text') {
         const withFont = { ...el, fontFamily: fontId };
         sized = keepTurnedCorner(el, { ...withFont, ...measureText(withFont, editor.measure) });
       } else if (el.type === 'note') {
         sized = fitNote({ ...el, fontFamily: fontId }, editor.measure);
-      } else if ((canHoldLabels(el) && el.labels) || ((el.type === 'line' || el.type === 'arrow') && el.label)) {
+      } else if (holdsLabel(el) && takesLabelStyle(el)) {
         // A shape's texts and a line's label take the font too.
         sized = { ...el, labelFont: fontId };
       } else if (el.type === 'table') {
@@ -360,11 +394,8 @@ export function installPanel(editor: Editor): void {
       changed.push(sized);
       return sized;
     });
-    if (changed.length) {
-      editor.setElements(next);
-      editor.commit();
-      editor.refitText(changed);
-    }
+    if (changed.length) editor.setElements(next);
+    afterTextStyle(changed, true);
     updateUi();
   }
 
@@ -579,11 +610,12 @@ export function installPanel(editor: Editor): void {
 
   /** The size the slider shows: the first selected element's text size (a text's or note's, a label's, a table's). */
   function shownTextSize(): number | null {
-    for (const el of editor.selected()) {
+    const typed = typedIn();
+    for (const el of typed ? [typed] : editor.selected()) {
       if (el.type === 'text' || el.type === 'note') return el.fontSize;
       if (el.type === 'table') return el.labelSize ?? TABLE_FONT_SIZE;
-      if (el.type === 'line' || el.type === 'arrow') { if (el.label) return el.labelSize ?? DEFAULT_LINE_LABEL_SIZE; continue; }
-      if (canHoldLabels(el) && el.labels) return el.labelSize ?? DEFAULT_LABEL_SIZE;
+      if (!holdsLabel(el) || !takesLabelStyle(el)) continue;
+      return el.labelSize ?? (el.type === 'line' || el.type === 'arrow' ? DEFAULT_LINE_LABEL_SIZE : DEFAULT_LABEL_SIZE);
     }
     return null;
   }
@@ -595,30 +627,42 @@ export function installPanel(editor: Editor): void {
   function applyTextSize(size: number, record: boolean) {
     const v = Math.max(8, Math.min(72, Math.round(size)));
     const changed: DrawElement[] = [];
+    const targets = textTargets();
     const next = state.elements.map((el) => {
-      if (!state.selectedIds.has(el.id)) return el;
+      if (!targets.has(el.id)) return el;
       let out: DrawElement = el;
       if (el.type === 'text') out = el.fontSize === v ? el : keepTurnedCorner(el, { ...el, fontSize: v, ...measureText({ ...el, fontSize: v }, editor.measure) });
       else if (el.type === 'note') out = el.fontSize === v ? el : fitNote({ ...el, fontSize: v }, editor.measure);
       else if (el.type === 'table') out = el.labelSize === v ? el : fitTable({ ...el, labelSize: v }, editor.measure);
-      else if ((canHoldLabels(el) && el.labels) || ((el.type === 'line' || el.type === 'arrow') && el.label)) out = el.labelSize === v ? el : { ...el, labelSize: v };
+      else if (holdsLabel(el) && takesLabelStyle(el)) out = el.labelSize === v ? el : { ...el, labelSize: v };
       if (out !== el) changed.push(out);
       return out;
     });
     textSizeValue.textContent = String(v);
     if (changed.length) editor.setElements(next);
-    if (record && next.some((el, i) => el !== history.current()[i])) editor.commit();
+    if (editor.resumeTyping(record)) editor.requestDraw();
+    else if (record && next.some((el, i) => el !== history.current()[i])) editor.commit();
     else editor.requestDraw();
     if (record) {
-      editor.refitText(changed);
+      if (!editor.editing) editor.refitText(changed);
       updateUi();
     }
   }
   // Dragging the slider previews; letting go records one undo step.
   textSize.addEventListener('input', () => applyTextSize(Number(textSize.value), false));
+  // Let go without a change (no change event): the caret still goes back to the text being typed.
+  textSize.addEventListener('pointerup', () => editor.resumeTyping(true));
+  textSize.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && editor.editing?.label) {
+      e.preventDefault();
+      editor.finishEditing();
+      canvas.focus();
+    }
+  });
   textSize.addEventListener('change', () => {
     applyTextSize(Number(textSize.value), true);
-    canvas.focus();
+    // The caret goes back to the text being typed, if one is.
+    if (!editor.editing) canvas.focus();
   });
 
   editor.updateUi = updateUi;

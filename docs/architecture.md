@@ -442,7 +442,7 @@ sequenceDiagram
 - データ：文字を持てる要素（`canHoldLabels`：四角・ひし形・楕円・自由図形・ブロック矢印・画像）は `labels`（位置ごとの文字）・`labelSize`・`labelFont`、直線・矢印は `label`・`labelSide`・`labelSize`・`labelFont`。要素の項目なので、移動・大きさ変更・回転・複製・貼り付け・undo・保存は何もしなくてもついてくる（AI から「中央にこれ、右上に VOUT」と1回で作れる形。フェーズ2の MCP 向け）。
 - 描画（`render.ts`）：図形の文字は `drawElement` の回転の中で、持ち主と塗りのあと（`drawShapeLabels`）。線のラベルは回転の外で、線の真ん中に水平に（`drawLineLabel`。線上なら背景色で線を切る）。塗りつぶしの探す絵には描かない。フォントは `loadTextFonts` がラベルの文字も読み込む（canvas は自分では文字の分のフォントを求めない）。
 - 編集（`text.ts`）：`EditTarget.label`（位置または `'line'`）。入力欄はラベルの描かれる所に重ね（`layoutLabelEditor`、図形と一緒に回す）、文字そのものは透明でキャレットと選択だけ見せ、打つたびに `withLabel` で要素を描き直す（記録しない）。確定で変わっていれば undo 1手。ダブルクリック（`pointer.ts`、背景なしの図形でも箱の中なら `labelHolderAt`）と Enter（`keyboard.ts`）で `labelTarget`（`editor.ts`）を開く。
-- パネル：文字のある要素を選んだときだけ「フォント」（`labelFont` に付く）・「文字の大きさ」（14・20・28）・「ラベルの位置」（線だけ）。
+- パネル：文字のある要素を選んだとき、と図形・線の文字を打っている間（`editor.editing.label`。空でも）に「フォント」（`labelFont` に付く）・「文字の大きさ」（フォントのすぐ下）・「ラベルの位置」（線だけ）。打っている間はフォントの欄・文字の大きさの欄・フォントの一覧へカーソルが移っても打ち終えず（`text.ts` の `TYPING_CONTROLS`）、変更は打っている要素だけに当て、記録せずに `editor.resumeTyping` で文字の箱を並べ直してカーソルを戻す。打ち終えたとき（`finishLabel`）、文字が同じでも要素が記録と違えば 1 手を記録する（設計：`docs/superpowers/specs/2026-12-25-label-size-while-typing-design.md`）。
 
 ### 5.6.3 線のルート（直線・直交・曲線）と矢じり
 

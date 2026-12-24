@@ -395,6 +395,11 @@ export interface Editor {
   /** text.ts */
   startEditing(target: EditTarget): void;
   finishEditing(): void;
+  /**
+   * While a shape's or line's text is typed: its box laid out again (after its size or font changed), and, when
+   * `focus`, the caret given back to it. False when no such text is being typed.
+   */
+  resumeTyping(focus: boolean): boolean;
   loadTextFonts(elements: readonly DrawElement[]): Promise<void>;
   fixTextSizes(): void;
   refitText(elements: readonly DrawElement[]): Promise<void>;
@@ -989,6 +994,7 @@ export function createEditor(): Editor {
     panelColor: notInstalled('panelColor'),
     startEditing: notInstalled('startEditing'),
     finishEditing: notInstalled('finishEditing'),
+    resumeTyping: notInstalled('resumeTyping'),
     loadTextFonts: notInstalled('loadTextFonts'),
     fixTextSizes: notInstalled('fixTextSizes'),
     refitText: notInstalled('refitText'),
