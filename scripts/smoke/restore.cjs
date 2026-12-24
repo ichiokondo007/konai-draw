@@ -176,11 +176,9 @@ module.exports = async (ctx) => {
     const moreOpen = () => js(`!document.getElementById('more-menu').hidden`);
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
-    check('the … button opens its menu with twelve items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,toShapes,fill,tableData,mermaid,mermaidEdit,paper,settings,kinds,templates,saveTemplate,effects');
-    check('the later item is grey with a tooltip, 塗りつぶし is not', await js(`(() => { const b = document.querySelector('#more-menu [data-item=toShapes]'), f = document.querySelector('#more-menu [data-item=fill]'); return b.getAttribute('aria-disabled') === 'true' && b.dataset.tip === '次のフェーズで追加します' && f.getAttribute('aria-disabled') !== 'true'; })()`));
-    const snapshot = JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]);
-    await clickAt(...(await centreOf('#more-menu [data-item=toShapes]')));
-    check('pressing a grey item changes nothing', JSON.stringify([await els(), await js(`[window.__konaiDebug.state.tool, window.__konaiDebug.state.selectedIds.size, window.__konaiDebug.history.canRedo()]`)]) === snapshot && await moreOpen());
+    // (What is not built yet is not shown: every item can be pressed, or is grey for a reason of the moment.)
+    check('the … button opens its menu with eleven items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,fill,tableData,mermaid,mermaidEdit,paper,settings,kinds,templates,saveTemplate,effects');
+    check('no item of the … menu is one that can never be pressed', await js(`[...document.querySelectorAll('#more-menu [data-item]')].every((b) => b.getAttribute('aria-disabled') !== 'true' || b.dataset.item === 'saveTemplate')`));
     await key('Escape');
     check('Escape closes the … menu', !(await moreOpen()));
     await clickAt(...moreAt);
