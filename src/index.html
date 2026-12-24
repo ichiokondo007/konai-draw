@@ -82,6 +82,8 @@
     <div class="row swatches" data-prop="strokeColor" data-palette="fill" hidden></div>
     <span class="sep"></span><button type="button" class="current-color" data-picker="strokeColor" data-tip="色を選ぶ" aria-label="色を選ぶ" aria-haspopup="dialog" aria-expanded="false"><span class="cp-chip"></span></button></div></section>
   <section data-section="fontFamily"><h3>フォント</h3><button type="button" id="font-button" class="font-button" aria-haspopup="menu" aria-expanded="false" aria-controls="font-menu"><span class="font-sample">Aa あ</span><span class="font-name"></span><span class="font-chevron" aria-hidden="true">▾</span></button></section>
+  <section data-section="labelSize"><h3><label for="text-size">文字の大きさ</label> <output id="text-size-value" for="text-size">20</output></h3>
+    <input id="text-size" type="range" min="8" max="72" step="1"></section>
   <section data-section="backgroundColor"><h3>背景</h3><div class="color-row"><div class="row swatches" data-prop="backgroundColor" data-palette="shape"></div>
     <div class="row swatches" data-prop="backgroundColor" data-palette="note" hidden></div>
     <span class="sep"></span><button type="button" class="current-color" data-picker="backgroundColor" data-tip="色を選ぶ" aria-label="色を選ぶ" aria-haspopup="dialog" aria-expanded="false"><span class="cp-chip"></span></button></div></section>
@@ -126,8 +128,6 @@
     <button data-value="none">なし</button><button data-value="arrow" aria-label="矢印">→</button><button data-value="triangle" aria-label="三角の矢印">▶</button></div></section>
   <section data-section="arrowheadSize"><h3>矢じりの大きさ</h3><div class="row" data-prop="arrowheadSize">
     <button data-value="small">小</button><button data-value="medium">中</button><button data-value="large">大</button></div></section>
-  <section data-section="labelSize"><h3><label for="text-size">文字の大きさ</label> <output id="text-size-value" for="text-size">20</output></h3>
-    <input id="text-size" type="range" min="8" max="72" step="1"></section>
   <section data-section="tableHeader"><h3>見出し</h3><div class="row" data-prop="tableHeader">
     <button data-value="none">なし</button><button data-value="row">上の行</button><button data-value="column">左の列</button><button data-value="both">両方</button></div>
     <button id="table-colors-open" type="button" class="wide">表の色…</button></section>

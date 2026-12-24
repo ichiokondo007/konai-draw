@@ -14,6 +14,15 @@ import type { DrawElement, NoteElement, TableElement, TextElement } from '../cor
 import type { Editor, EditTarget } from './editor.ts';
 import { $, tableWindowOpen } from './editor.ts';
 
+/** Whether two plain values (an element and its record) are the same, whatever the order of their fields. */
+function sameValue(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => sameValue(v, b[i]));
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  const ka = Object.keys(a).filter((k) => Reflect.get(a, k) !== undefined), kb = Object.keys(b).filter((k) => Reflect.get(b, k) !== undefined);
+  return ka.length === kb.length && ka.every((k) => sameValue(Reflect.get(a, k), Reflect.get(b, k)));
+}
+
 export function installText(editor: Editor): void {
   const { state, canvas, textArea, history } = editor;
 
@@ -61,6 +70,8 @@ export function installText(editor: Editor): void {
     // A font that arrived without changing any box (a Japanese text measures the same in its fallback) is
     // still drawn now, not at the next redraw.
     editor.requestDraw();
+    // The text being typed: its box measured again in the font that came.
+    layoutEditor();
     if (!shown) return;
     editor.setElements(shown);
     editor.scheduleAutosave();
@@ -293,9 +304,12 @@ export function installText(editor: Editor): void {
     const trimmed = (s: string) => s.replace(/\s+$/, '');
     if (!recorded || trimmed(labelOf(recorded, slot)) !== trimmed(labelOf(done, slot))) editor.commit();
     else {
-      // Unchanged: exactly as recorded, so the screen and the history agree.
-      editor.setElements(state.elements.map((e) => (e.id === el.id ? withLabel(e, slot, labelOf(recorded, slot)) : e)));
-      editor.requestDraw();
+      // The text unchanged: exactly as recorded, so the screen and the history agree; recorded still when its
+      // size or font was changed while it was typed.
+      const kept = withLabel(done, slot, labelOf(recorded, slot));
+      editor.setElements(state.elements.map((e) => (e.id === el.id ? kept : e)));
+      if (!sameValue(kept, recorded)) editor.commit();
+      else editor.requestDraw();
     }
     refitText([done]);
   }
@@ -443,7 +457,29 @@ export function installText(editor: Editor): void {
     previewCell();
     layoutEditor();
   });
-  textArea.addEventListener('blur', () => finishEditing());
+  // A shape's or line's text being typed keeps going while its font or size is set in the style panel: the
+  // typing ends only when the caret goes anywhere else.
+  const TYPING_CONTROLS = '#style-panel [data-section="fontFamily"], #style-panel [data-section="labelSize"], #font-menu';
+  const keepsTyping = (to: EventTarget | null) =>
+    !!editor.editing?.label && (to === textArea || (to instanceof Element && to.closest(TYPING_CONTROLS) !== null));
+  textArea.addEventListener('blur', (e) => {
+    if (!keepsTyping(e.relatedTarget)) finishEditing();
+  });
+  document.addEventListener('focusout', (e) => {
+    const from = e.target;
+    if (!editor.editing?.label || !(from instanceof Element) || !from.closest(TYPING_CONTROLS)) return;
+    // Decided once the focus has settled: the font list takes its chosen item away as it closes (the focus going
+    // nowhere for a moment) and gives the caret back to the text straight after.
+    queueMicrotask(() => {
+      if (editor.editing?.label && !keepsTyping(document.activeElement)) finishEditing();
+    });
+  });
+  editor.resumeTyping = (focus) => {
+    if (!editor.editing?.label) return false;
+    layoutEditor();
+    if (focus) textArea.focus();
+    return true;
+  };
 
   /**
    * Keys that move between cells while one is typed in: Tab right (on to the next row; past the last cell a new

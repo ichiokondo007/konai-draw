@@ -939,7 +939,7 @@ module.exports = async (ctx) => {
 
     // The panel: note sections, the paper colours, and next styles kept apart from the shapes'.
     await sel(N1.id); await sleep(60);
-    check('a selected note shows text colour, paper, font, roughness, corners, text size and opacity', await js(`(() => { const p = document.getElementById('style-panel'); const shown = [...p.querySelectorAll('section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join(); return shown === 'strokeColor,fontFamily,backgroundColor,roughness,rounded,labelSize,opacity' && !p.querySelector('[data-palette=note]').hidden && p.querySelector('[data-palette=shape]').hidden && p.querySelector('[data-section=strokeColor] h3').textContent === '文字の色'; })()`));
+    check('a selected note shows text colour, paper, font, roughness, corners, text size and opacity', await js(`(() => { const p = document.getElementById('style-panel'); const shown = [...p.querySelectorAll('section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join(); return shown === 'strokeColor,fontFamily,labelSize,backgroundColor,roughness,rounded,opacity' && !p.querySelector('[data-palette=note]').hidden && p.querySelector('[data-palette=shape]').hidden && p.querySelector('[data-section=strokeColor] h3').textContent === '文字の色'; })()`));
     await click('[data-palette="note"] [data-value="#fcc2d7"]'); await sleep(60);
     let st = await S();
     check('a paper colour colours the note and the next note, not the next shape', (await get(N1.id)).backgroundColor === '#fcc2d7' && st.note.backgroundColor === '#fcc2d7' && st.shape.backgroundColor === style0.shape.backgroundColor, JSON.stringify(st));
@@ -4556,6 +4556,62 @@ module.exports = async (ctx) => {
     const plainRect = (await els()).at(-1);
     await js(`window.__konaiDebug.select([${JSON.stringify(plainRect.id)}])`); await sleep(100);
     check('size: no slider for a rectangle without text', !(await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).includes('labelSize')`)));
+
+    // ---- typing in a shape: フォント and 文字の大きさ show, and using them keeps the typing going ----
+    {
+      const wcIn = (type, x, y, n = 1) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: n });
+      const press = async (x, y) => { wcIn('mouseDown', x, y); wcIn('mouseUp', x, y); await sleep(250); };
+      const dbl = async (x, y) => { for (const n of [1, 2]) { wcIn('mouseDown', x, y, n); wcIn('mouseUp', x, y, n); await sleep(40); } await sleep(300); };
+      const sections = () => js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section)`);
+      const inBox = () => js(`document.activeElement?.id ?? ''`);
+      await key('Escape'); await sleep(50);
+      await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 900, y: 420, width: 200, height: 100 } }])`); await sleep(150);
+      const TR = (await els()).at(-1);
+      await dbl(TR.x + 100, TR.y + 50);
+      const typingOpen = await typing();
+      const rows = await sections();
+      check('typing: an empty shape being typed in shows フォント and 文字の大きさ, the size under the font', typingOpen && rows.includes('fontFamily') && rows.indexOf('labelSize') === rows.indexOf('fontFamily') + 1 && !rows.includes('labelSide'), JSON.stringify([typingOpen, rows]));
+      await typeIn('大きく'); await sleep(150);
+      const r = await js(`(() => { const b = document.getElementById('text-size').getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; })()`);
+      await press(r[0] + r[2] * 0.75, r[1] + r[3] / 2);
+      const T1 = await byId(TR.id);
+      const after1 = [await typing(), await inBox()];
+      check('typing: the size slider changes the text being typed, and the typing goes on', after1[0] === true && after1[1] === 'text-editor' && T1.labelSize > 40 && T1.labels?.center === '大きく', JSON.stringify([after1, T1.labelSize, T1.labels]));
+      await click('#font-button'); await sleep(200);
+      const stillTyping = await typing();
+      const fontId = await js(`(() => { const b = [...document.querySelectorAll('#font-menu [data-item]')].find((x) => !x.textContent.startsWith('✓')); return b ? b.dataset.item : null; })()`);
+      await click(`#font-menu [data-item="${fontId}"]`); await sleep(200);
+      const T2 = await byId(TR.id);
+      const after2 = [stillTyping, await typing(), await inBox()];
+      check('typing: a font picked from the list goes to the text being typed, and the typing goes on', after2.every((v) => v === true || v === 'text-editor') && T2.labelFont === fontId, JSON.stringify([after2, fontId, T2.labelFont]));
+      await typeIn('大きく書く'); await sleep(100);
+      await press(TR.x + 400, TR.y + 300);
+      const T3 = await byId(TR.id);
+      check('typing: a click elsewhere ends the typing, the text kept with its size and font', !(await typing()) && T3.labels?.center === '大きく書く' && T3.labelSize === T1.labelSize && T3.labelFont === fontId, JSON.stringify([T3.labels, T3.labelSize, T3.labelFont]));
+      await key('z', ['control']); await sleep(150);
+      const T4 = await byId(TR.id);
+      check('typing: one undo takes back the text, its size and its font together', !T4.labels && T4.labelSize === undefined && T4.labelFont === undefined, JSON.stringify([T4.labels, T4.labelSize, T4.labelFont]));
+      // A shape with text: the size changed after typing again, and nothing else typed, is still one undo step.
+      await js(`window.__konaiDebug.applyOps([{ op: 'update', id: ${JSON.stringify(TR.id)}, set: { labels: { center: 'そのまま' } } }])`); await sleep(150);
+      await dbl(TR.x + 100, TR.y + 50);
+      const r2 = await js(`(() => { const b = document.getElementById('text-size').getBoundingClientRect(); return [b.x, b.y, b.width, b.height]; })()`);
+      await press(r2[0] + r2[2] * 0.08, r2[1] + r2[3] / 2);
+      await key('Escape'); await sleep(150);
+      const T5 = await byId(TR.id);
+      await key('z', ['control']); await sleep(150);
+      const T6 = await byId(TR.id);
+      check('typing: only the size changed while typing is kept, and one undo takes it back', T5.labels?.center === 'そのまま' && T5.labelSize !== undefined && T6.labelSize === undefined && T6.labels?.center === 'そのまま', JSON.stringify([T5.labelSize, T6.labelSize, T6.labels]));
+      // The slider let go without a change gives the caret back; Esc on the slider ends the typing.
+      await dbl(TR.x + 100, TR.y + 50);
+      await js(`document.getElementById('text-size').focus()`); await sleep(100);
+      const held = [await typing(), await inBox()];
+      await js(`document.getElementById('text-size').dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))`); await sleep(100);
+      const back = await inBox();
+      await js(`document.getElementById('text-size').focus()`); await sleep(100);
+      await key('Escape'); await sleep(150);
+      check('typing: the slider let go unchanged gives the caret back, and Esc there ends the typing', held[0] === true && held[1] === 'text-size' && back === 'text-editor' && !(await typing()), JSON.stringify([held, back]));
+      await key('Escape'); await sleep(50);
+    }
 
     // ---- 表の色: the window of the table's four colours ----
     await key('Escape'); await sleep(50);
