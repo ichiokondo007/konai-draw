@@ -25,7 +25,12 @@ function sandbox(run: (box: Box) => Promise<void>, env: Record<string, string> =
     const log = path.join(dir, 'args.log');
     const session = createChatSession({ claude, execPath: process.execPath, env: { ...process.env, FAKE_CLAUDE_LOG: log, ...env }, onEvent: (e) => { events.push(e); }, onError: (t) => { errors.push(t); }, stopGraceMs: 400 });
     const start: ChatStart = { cwd: dir, mcpConfig: path.join(dir, 'mcp.json'), promptFile: path.join(dir, 'prompt.txt'), model: null };
-    try { await run({ dir, events, errors, session, start, log }); } finally { session.end(); await pause(60); rmSync(dir, { recursive: true, force: true }); }
+    try { await run({ dir, events, errors, session, start, log }); } finally {
+      session.end();
+      await pause(60);
+      // (Tried again for a second: on Windows the folder is busy until the agent that ran in it is gone.)
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+    }
   };
 }
 const starts = (log: string): string[][] => readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as string[]);
