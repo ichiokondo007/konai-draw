@@ -58,6 +58,8 @@ import { serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { toScene } from '../core/view.ts';
 import { canvasArea, DEFAULT_CARD_SIZE } from '../core/library.ts';
 import { drawScene, fontFor } from '../render.ts';
+import { createFillBitmaps } from '../render/fillBitmaps.ts';
+import type { PencilBitmaps } from '../render/shared.ts';
 import type { EndHandle, SelectionFrame } from '../render.ts';
 import { createImageStore } from '../imageStore.ts';
 import type { ImageStore } from '../imageStore.ts';
@@ -543,6 +545,8 @@ export interface Editor {
   fitToScene(onlyIfOutside?: boolean): boolean;
   /** navigator.ts: the small map drawn as things are now (the end of every draw). */
   drawNavigator(): void;
+  /** The screen's pencil fills kept as bitmaps (render/fillBitmaps.ts). */
+  fillBitmaps: PencilBitmaps;
   /** navigator.ts: what the map last showed, for the tests. */
   navigatorInfo(): unknown;
   /** tableColors.ts: the 表の色 window for table `id`. */
@@ -593,6 +597,19 @@ export function createEditor(): Editor {
   const canvas = $<HTMLCanvasElement>('canvas');
   const ctx = context2d(canvas);
   const rc = rough.canvas(canvas);
+  // The screen's pencil fills, kept as bitmaps between frames (render/fillBitmaps.ts).
+  const fillBitmaps = createFillBitmaps({
+    createSurface(width, height) {
+      // A canvas of the page's, as the screen's is: an OffscreenCanvas cuts a clip's edge otherwise (not
+      // softened), and a table's round corners would not be the screen's, pixel for pixel.
+      const tile = document.createElement('canvas');
+      tile.width = width;
+      tile.height = height;
+      const tileCtx = tile.getContext('2d');
+      if (!tileCtx) return null;
+      return { ctx: tileCtx, rc: rough.canvas(tile), finish: () => ({ image: tile, release: () => { tile.width = 0; tile.height = 0; } }) };
+    },
+  });
   const textArea = $<HTMLTextAreaElement>('text-editor');
   const panel = $('style-panel');
   const api: KonaiApi | null = window.konai ?? null;
@@ -692,6 +709,12 @@ export function createEditor(): Editor {
     return [width / 2, height / 2];
   };
 
+  /** How long nothing must be drawn after a frame whose pencil fills changed or moved, before the frame that makes their bitmaps. */
+  const FILL_SETTLE_MS = 150;
+  let fillSettle: ReturnType<typeof setTimeout> | undefined;
+  /** The next frame is that one. */
+  let fillsStill = false;
+
   function requestDraw() {
     if (framePending) return;
     framePending = true;
@@ -724,7 +747,11 @@ export function createEditor(): Editor {
     const candidate = bindCandidate();
     const frame = editing || line ? null : currentFrame(shownSel);
     editor.frameShown = frame;
+    // The frame after things held still makes the moved pencil fills' bitmaps again; not while a gesture goes on.
+    fillBitmaps.beginFrame(canvas.width, canvas.height, { remake: fillsStill && !action });
+    fillsStill = false;
     drawScene(ctx, rc, drawing, state.view, {
+      fillBitmaps,
       background: state.background,
       dpr: window.devicePixelRatio || 1,
       selected: shownSel,
@@ -748,6 +775,11 @@ export function createEditor(): Editor {
       blurOutlines: state.tool === 'blur',
       images,
     });
+    // A pencil fill that changed was drawn line by line (a zoom, a new size), one that moved from the bitmap of
+    // where it was: once things hold still, one more frame makes their bitmaps, so the next pan or drag starts
+    // with them ready. That frame's picture is what the lines give.
+    clearTimeout(fillSettle);
+    if (fillBitmaps.unmade || (fillBitmaps.moved && !editor.action)) fillSettle = setTimeout(() => { fillsStill = true; requestDraw(); }, FILL_SETTLE_MS);
     // What a change of the file brought, lit for a moment (liveSync.ts).
     editor.drawLive(ctx);
     $('hint').hidden = drawing.length > 0 || editing !== null;
@@ -1068,6 +1100,7 @@ export function createEditor(): Editor {
     presentLive: (elements) => elements,
     fitToScene: notInstalled('fitToScene'),
     drawNavigator: () => {},
+    fillBitmaps,
     navigatorInfo: () => null,
     openTableColors: notInstalled('openTableColors'),
     cancelTableColors: () => {},

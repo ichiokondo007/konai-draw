@@ -16,7 +16,8 @@ import { linePath } from './core/route.ts';
 import { arrowheadPoints } from './core/arrowheads.ts';
 import { canHoldLabels } from './core/labels.ts';
 import type { ImageSource } from './imageStore.ts';
-import { ACCENT, TracedPath, cache, fillOptions, roundedRectPath } from './render/shared.ts';
+import { ACCENT, TracedPath, cache, drawFillBitmap, fillOptions, roundedRectPath } from './render/shared.ts';
+import type { PencilBitmaps } from './render/shared.ts';
 import { cornerRadiusOf, fillLayers, hasFill } from './core/look.ts';
 import { drawCellRange, drawTable, drawTableTabs } from './render/table.ts';
 import type { CellRange } from './core/table.ts';
@@ -73,6 +74,11 @@ export interface SceneOptions {
    * solid (no dashes or dots), so their gaps do not leak. Everything else as usual.
    */
   plain?: boolean;
+  /**
+   * Where pencil fills are kept as bitmaps (see render/fillBitmaps.ts): the screen's, so that a frame puts them
+   * down instead of drawing their lines again. Left out (an export, the tools' own pictures): every line is drawn.
+   */
+  fillBitmaps?: PencilBitmaps;
 }
 
 
@@ -82,6 +88,8 @@ const plainCache = new WeakMap<DrawElement, Drawable[]>();
 const outlineCache = new WeakMap<DrawElement, Path2D>();
 /** Each fill of an owner as a path in the owner's unturned scene coordinates, cached like the drawables. */
 const fillCache = new WeakMap<DrawElement, { color: string; path: Path2D }[]>();
+/** How many of an element's cached drawables, from the first, are its pencil fill (the rest: its outline). */
+const pencilCounts = new WeakMap<DrawElement, number>();
 
 function roughOptions(el: DrawElement): Options {
   // A hatched fill's lines (their width, gap and direction): as written, else as they always were (see fillLayers).
@@ -126,7 +134,9 @@ function buildDrawables(rc: RoughCanvas, el: Built, outlineOnly = false): Drawab
   const outline = shapeDrawables(rc, el, roughOptions(el), false);
   // A pencil fill: the shape coloured in layer by layer (no outline), then its outline over them.
   if (!pencilled(el)) return outline;
-  return [...fillOptions(el, el.backgroundColor).flatMap((o) => shapeDrawables(rc, el, o, false, true)), ...outline];
+  const fill = fillOptions(el, el.backgroundColor).flatMap((o) => shapeDrawables(rc, el, o, false, true));
+  pencilCounts.set(el, fill.length);
+  return [...fill, ...outline];
 }
 
 /** The element's shape drawn with `o`. `fillOnly`: a pass that only colours in (parts that close nothing, and the marks drawn in the line's colour, are left out). */
@@ -254,7 +264,7 @@ function drawFreedraw(ctx: CanvasRenderingContext2D, el: FreedrawElement, solid 
  * by rough.js (with the shape's roughness) over the points and clipped to the outline, so it never strays
  * outside, a dent or a crossing included. `plain` (the fill tool's picture): the outline alone, solid.
  */
-function drawFreeshape(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: FreeshapeElement, plain: boolean) {
+function drawFreeshape(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: FreeshapeElement, plain: boolean, bitmaps?: PencilBitmaps) {
   // A damaged one with fewer than three points has no inside and draws nothing (files never keep one).
   if (el.points.length < 3) return;
   if (el.form !== 'hand') {
@@ -269,8 +279,9 @@ function drawFreeshape(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Frees
       // A pencil fill: coloured in layer by layer, then its outline over them (as the box shapes are).
       drawables = !plain && pencilled(el) ? [...fillOptions(el, el.backgroundColor).map(drawn), drawn(o)] : [drawn(o)];
       store.set(el, drawables);
+      if (drawables.length > 1) pencilCounts.set(el, drawables.length - 1);
     }
-    for (const d of drawables) rc.draw(d);
+    drawWithFill(ctx, rc, el, drawables, plain, bitmaps);
     return;
   }
   let outline = outlineCache.get(el);
@@ -292,15 +303,28 @@ function drawFreeshape(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Frees
           : [rc.generator.polygon(scenePoints(el), { ...roughOptions(el), stroke: 'none', strokeLineDash: undefined })];
         cache.set(el, drawables);
       }
-      ctx.save();
-      ctx.clip(outline, 'evenodd');
-      for (const d of drawables) rc.draw(d);
-      ctx.restore();
+      const inside = (c: CanvasRenderingContext2D) => c.clip(outline, 'evenodd');
+      if (!(el.fillStyle === 'pencil' && drawFillBitmap(bitmaps, ctx, el, drawables, inside))) {
+        ctx.save();
+        inside(ctx);
+        for (const d of drawables) rc.draw(d);
+        ctx.restore();
+      }
     }
   }
   penLine(ctx, el, plain);
   ctx.stroke(outline);
   ctx.restore();
+}
+
+/**
+ * An element's cached drawables: its pencil fill (the first of them, when it has one) from its bitmap where there
+ * is one, else line by line; then the rest (its outline), always line by line.
+ */
+function drawWithFill(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: DrawElement, drawables: readonly Drawable[], plain: boolean, bitmaps: PencilBitmaps | undefined) {
+  const fill = plain || !bitmaps ? 0 : pencilCounts.get(el) ?? 0;
+  const from = fill && drawFillBitmap(bitmaps, ctx, el, drawables.slice(0, fill)) ? fill : 0;
+  for (let i = from; i < drawables.length; i++) rc.draw(drawables[i]);
 }
 
 /**
@@ -398,10 +422,12 @@ function drawImage(ctx: CanvasRenderingContext2D, el: ImageElement, images: Imag
 /**
  * `images` resolves an image element's fileId: { get(fileId) → HTMLImageElement | 'loading' | 'missing' }.
  * `hideText`: a note is drawn without its text (it is being typed). `plain`: as for the fill tool's picture
- * (no fills, shapes without their backgrounds, outlines solid; see SceneOptions.plain).
+ * (no fills, shapes without their backgrounds, outlines solid; see SceneOptions.plain). `bitmaps`: where pencil
+ * fills are kept as bitmaps (see SceneOptions.fillBitmaps); without it every line is drawn.
  */
 export function drawElement(
   ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: DrawElement, images?: ImageSource, hideText = false, plain = false, background = '#ffffff',
+  bitmaps?: PencilBitmaps,
 ) {
   ctx.save();
   // A blur is never see-through: the original would show through it.
@@ -418,7 +444,7 @@ export function drawElement(
   } else if (el.type === 'freedraw') {
     drawFreedraw(ctx, el, plain);
   } else if (el.type === 'freeshape') {
-    drawFreeshape(ctx, rc, el, plain);
+    drawFreeshape(ctx, rc, el, plain, bitmaps);
   } else if (el.type === 'highlight') {
     drawHighlight(ctx, el);
   } else if (el.type === 'text') {
@@ -428,7 +454,7 @@ export function drawElement(
   } else if (el.type === 'blur') {
     drawBlur(ctx, el);
   } else if (el.type === 'table') {
-    drawTable(ctx, rc, el, plain);
+    drawTable(ctx, rc, el, plain, null, bitmaps);
   } else {
     const store = plain ? plainCache : cache;
     let drawables = store.get(el);
@@ -436,7 +462,7 @@ export function drawElement(
       drawables = buildDrawables(rc, el, plain);
       store.set(el, drawables);
     }
-    for (const d of drawables) rc.draw(d);
+    drawWithFill(ctx, rc, el, drawables, plain, bitmaps);
   }
   // A picture still loading shows nothing yet, nor do its fills.
   if (!plain && canHoldFills(el) && !(el.type === 'image' && images?.get(el.fileId) === 'loading')) drawFills(ctx, el);
@@ -483,7 +509,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   const scale = view.zoom * dpr;
   ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
   for (const el of elements) {
-    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images, el.id === opts.bareId, opts.plain ?? false, opts.background ?? '#ffffff');
+    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images, el.id === opts.bareId, opts.plain ?? false, opts.background ?? '#ffffff', opts.fillBitmaps);
   }
   if (!opts.plain) drawJoints(ctx, elements, opts.skipId ?? null);
 

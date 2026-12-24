@@ -7,7 +7,8 @@ import type { CellRange, CellRef } from '../core/table.ts';
 import { centerOf, normalizeAngle } from '../core/rotate.ts';
 import { ACCENT } from './shared.ts';
 import type { TableElement, View } from '../core/types.ts';
-import { TracedPath, fillOptions, roundedRectPath } from './shared.ts';
+import { TracedPath, drawFillBitmap, fillOptions, roundedRectPath } from './shared.ts';
+import type { PencilBitmaps } from './shared.ts';
 import { cornerRadiusOf } from '../core/look.ts';
 import { measureOn } from './text.ts';
 
@@ -95,9 +96,9 @@ function drawCellTexts(ctx: CanvasRenderingContext2D, el: TableElement, hide: Ce
 
 /**
  * A table: its colours (clipped to its round corners), its lines, then its texts. The fill tool's picture
- * (`plain`) has its lines only.
+ * (`plain`) has its lines only. `bitmaps`: where pencil colours are kept as bitmaps (see fillBitmaps.ts).
  */
-export function drawTable(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: TableElement, plain: boolean, hideCell: CellRef | null = null) {
+export function drawTable(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: TableElement, plain: boolean, hideCell: CellRef | null = null, bitmaps?: PencilBitmaps) {
   if (el.width < 1 || el.height < 1) return;
   const store = plain ? plainCache : fillCache;
   let d = store.get(el);
@@ -106,10 +107,13 @@ export function drawTable(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Ta
     store.set(el, d);
   }
   if (d.fills.length) {
-    ctx.save();
-    if (tableRadius(el) > 0) ctx.clip(new TracedPath(tableOutlinePath(el)));
-    for (const f of d.fills) rc.draw(f);
-    ctx.restore();
+    const corners = tableRadius(el) > 0 ? (c: CanvasRenderingContext2D) => c.clip(new TracedPath(tableOutlinePath(el))) : undefined;
+    if (!(el.fillStyle === 'pencil' && drawFillBitmap(bitmaps, ctx, el, d.fills, corners))) {
+      ctx.save();
+      corners?.(ctx);
+      for (const f of d.fills) rc.draw(f);
+      ctx.restore();
+    }
   }
   for (const l of d.lines) rc.draw(l);
   if (!plain) {

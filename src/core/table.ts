@@ -62,13 +62,42 @@ export function cellFont(el: TableElement, row: number, col: number): { size: nu
   };
 }
 
-/** A text's lines wrapped to a column of `width`. */
-function linesIn(text: string, width: number, size: number, family: string, measure: MeasureFn): string[] {
-  return wrapText(text, Math.max(1, width - TABLE_PAD_X * 2), (line) => measure(line, size, family));
+/**
+ * The wrapped lines already worked out, by what measured them: a text is measured again only when it, its
+ * column's width, its size or its font is another. Tables are drawn at every frame and fitted at every change,
+ * and wrapping a cell measures it many times over.
+ */
+let wrapped = new WeakMap<MeasureFn, Map<string, readonly string[]>>();
+/** The most wrapped texts kept for one measure. */
+const WRAPPED_MOST = 4000;
+
+/** Forget the wrapped lines: what measures texts measures them differently now (a font has come). */
+export function forgetCellLines(): void {
+  wrapped = new WeakMap();
 }
 
+/** A text's lines wrapped to a column of `width`. The list is shared (see `wrapped`): never changed. */
+function linesIn(text: string, width: number, size: number, family: string, measure: MeasureFn): readonly string[] {
+  // One line that holds nothing to wrap at: nothing to measure, nothing to keep.
+  if (text === '') return NO_TEXT;
+  let known = wrapped.get(measure);
+  if (!known) {
+    known = new Map();
+    wrapped.set(measure, known);
+  }
+  const key = `${size}\n${family}\n${width}\n${text}`;
+  let lines = known.get(key);
+  if (!lines) {
+    lines = Object.freeze(wrapText(text, Math.max(1, width - TABLE_PAD_X * 2), (line) => measure(line, size, family)));
+    if (known.size >= WRAPPED_MOST) known.clear();
+    known.set(key, lines);
+  }
+  return lines;
+}
+const NO_TEXT: readonly string[] = Object.freeze(['']);
+
 /** A cell's text as it is drawn: wrapped to its column. */
-export function cellLines(el: TableElement, row: number, col: number, measure: MeasureFn): string[] {
+export function cellLines(el: TableElement, row: number, col: number, measure: MeasureFn): readonly string[] {
   return linesIn(el.cells[row]?.[col]?.text ?? '', el.columnWidths[col] ?? NEW_COLUMN_MIN, tableFontSize(el), tableFont(el), measure);
 }
 
