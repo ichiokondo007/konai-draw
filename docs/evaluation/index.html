@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>konai-draw 0.9.0 ｜ 公開前の機能評価</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#e9efef;color:#182e40;font:14px/1.75 "Noto Sans CJK JP","Yu Gothic",sans-serif;font-feature-settings:"palt";letter-spacing:.015em}
+section{position:relative;margin:28px auto;padding:44px 52px 74px;max-width:794px;min-height:1120px;background:white}
+header,footer{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#466170;letter-spacing:.09em}
+header{padding-bottom:15px;border-bottom:2px solid #154638}
+header b{font-size:16px;color:#154638}
+footer{position:absolute;bottom:28px;left:52px;right:52px;border-top:1px solid #adbfbe;padding-top:10px}
+h1,h2,h3,p,figure{margin:0}
+h1{font-size:30px;letter-spacing:.01em;line-height:1.45;margin:10px 0 16px}
+h2{font-size:18px;line-height:1.5;margin:23px 0 7px}
+h3{font-size:15px;line-height:1.5;margin:10px 0 4px}
+p+p{margin-top:9px}
+a{color:#006c66;text-decoration:underline;text-underline-offset:3px}
+.tag{color:#09776b;font-size:13px;font-weight:bold;letter-spacing:.1em;margin-top:26px}
+.lead{font-size:16px;line-height:1.8}
+.call{background:#edf7f3;border-left:4px solid #218574;padding:14px 18px;margin:18px 0}
+.call b{color:#145848}
+.amber{background:#fff6e6;border-color:#d69628}
+small,figcaption,.sub{display:block;color:#526775;font-size:12px;line-height:1.75}
+figcaption{margin-top:6px}
+table{border-collapse:collapse;width:100%;font-size:13.5px;margin:10px 0 15px;line-height:1.7}
+th,td{border-bottom:1px solid #d3dfdf;text-align:left;vertical-align:top;padding:10px 9px}
+th{background:#edf2f3;font-size:12px;letter-spacing:.04em}
+td:first-child{font-weight:bold;color:#165949;width:21%}
+.compare td:nth-child(2){width:37%}
+.split{display:grid;grid-template-columns:1.4fr 1fr;gap:22px;align-items:center;margin:24px 0}
+.split img{display:block;width:100%}
+.split h3:first-child{margin-top:0}
+.flow{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.flow>div{border-top:2px solid #569985;margin-top:12px}
+code{font:13px monospace;background:#eef3f4;padding:1px 4px}
+@page{size:A4;margin:0}
+@media print{body{background:white;print-color-adjust:exact;-webkit-print-color-adjust:exact}section{width:210mm;height:296.8mm;margin:0;break-after:page}section:last-of-type{break-after:auto}}
+@media screen and (max-width:650px){section{margin:8px 0;padding:20px 16px 24px;min-height:0}header,footer{letter-spacing:0;font-size:10px}footer{position:static;margin-top:28px}h1{font-size:24px}.split,.flow{grid-template-columns:1fr}.split img{max-width:400px;margin:auto}th,td{padding:7px 3px;font-size:12px;overflow-wrap:anywhere}}
+.wire{grid-template-columns:1.65fr 1fr}
+@media print{section{padding:40px 48px 64px}footer{left:48px;right:48px}h2{margin:17px 0 5px}h1{font-size:28px;margin:7px 0 12px}.split{margin:17px 0}.tag{margin-top:19px}.call{margin:14px 0;padding:11px 16px}td,th{padding:8px 8px}section:first-of-type .split img{max-height:265px;object-fit:contain}section:nth-of-type(3),section:nth-of-type(4){font-size:13px;line-height:1.6}section:nth-of-type(3) table,section:nth-of-type(4) table{font-size:13px;line-height:1.55}section:nth-of-type(4) .sub{line-height:1.55}section:nth-of-type(3) .flow>div{margin-top:6px}section:nth-of-type(3) p+p{margin-top:6px}section:nth-of-type(3) .lead{font-size:15px;line-height:1.6}section:nth-of-type(3) td{padding:7px 8px}section:nth-of-type(4) table{line-height:1.65}}
+@media screen and (max-width:650px){.wire{grid-template-columns:1fr}}
+</style>
+<section>
+<header><b>konai-draw</b> 0.9.0　／　公開前の機能評価</header>
+<div class="tag">01　総合評価　　2026.12.20</div>
+<h1>構成図と表を、日本語で説明できる一枚に。</h1>
+<p class="lead">小〜中規模の技術資料を自分で作る人には、現状でも試す価値がある。LPの主な読者として、設計レビューや引き継ぎのたびに構成図と補足資料を作り直している開発者を想定した。</p>
+<div class="split"><figure><img src="examples/order.png" alt="注文画面から注文APIを経て、メール配信と注文DBへ分岐する図。下に処理一覧と注意点を配置"><figcaption>作例 1　Mermaidから作った注文フローに、処理一覧と問い合わせ対応のメモを追加。実アプリの描画結果。</figcaption></figure>
+<div><h3>一番伝わる使い方</h3><p>注文の流れは矢印で、処理の内容は表で、困ったときの行動は付箋で伝える。説明する相手に応じて必要な範囲だけをPNGでコピーできる。</p>
+<h3>更新するときの利点</h3><p>箱や線、表のセルは後から個別に編集できる。元の図を <code>.konai</code> で残せば、次のレビューに再利用できる。</p></div></div>
+<h2>どんな人に薦めるか</h2>
+<table><tr><th>適性</th><th>利用者と、選ぶ理由</th></tr>
+<tr><td>第一候補</td><td><b>開発者・社内SE</b>　Mermaidのフロー図や外部AIで作った下図に、手元のアイコン、表、日本語の注釈を足して設計の意図を説明したい。</td></tr>
+<tr><td>第二候補</td><td><b>手順書や教材を作る人</b>　スクリーンショットに蛍光ペンや効果線を重ね、操作箇所だけを切り出したい。AIの設定は不要。</td></tr>
+<tr><td>専門的な用途</td><td><b>電子工作の解説者</b>　端子名や共通線を保ったまま部品を動かしたい。回路検証や基板設計には専用ツールが必要。</td></tr>
+<tr><td>ほかも検討</td><td>ブラウザでの同時編集が必須のチーム、印刷用のベクター出力が必要な人、Mermaidのコードを唯一の原本として管理する人。</td></tr></table>
+<div class="call"><b>判定　　作例を軸にした先行公開を推奨。</b><br>ダウンロードを促す前に配布物と初回起動を確認する。AI連携を前面に出す場合は、同じファイルの上書き防止を最優先にする。</div>
+<footer><span>対象　e9f9457　／　想定読者は利用者調査前の仮説</span><b>01 / 04</b></footer>
+</section>
+<section>
+<header><b>konai-draw</b> 0.9.0　／　他製品との比較</header>
+<div class="tag">02　競合と使い分け</div>
+<h1>選ぶ理由は、下図をどう仕上げられるか。</h1>
+<p>手書き風、オフライン、Mermaid、AI連携は他製品と重なる。比較では、手元の素材と日本語の表をどう組み合わせ、後日の変更にどう対応するかを実例で見せたい。</p>
+<table class="compare"><tr><th>比較対象</th><th>他製品を選ぶ理由と共通点</th><th>konai-drawを試してほしい場面</th></tr>
+<tr><td>Excalidraw</td><td><a href="https://github.com/excalidraw/excalidraw">手書き風・共同編集・SVG出力</a>に対応。<a href="https://plus.excalidraw.com/docs/mermaid-to-excalidraw">複数種のMermaid図を編集可能な要素に変換</a>でき、<a href="https://github.com/excalidraw/cli">AI用の公式CLI</a>もある。</td><td>手書き風の図に日本語の書体を選び、表計算から貼った表のセルを直し、プロジェクト別の素材を加えて手元で仕上げる。</td></tr>
+<tr><td>draw.io<br>Desktop</td><td><a href="https://www.drawio.com/docs/security/desktop-secure-diagrams/">オフライン作図とMermaid変換</a>、<a href="https://www.drawio.com/docs/manual/styles/rough-style/">手書き風</a>、<a href="https://www.drawio.com/docs/manual/generate/drawio-mcp-server/">MCP連携・SVG／PDF出力</a>を備える。技術図の有力な比較対象。</td><td>AIと人が同じテーマや素材を使い、AIが図の重なりや読みづらい配色の指摘を受けて修正する過程を見せたい。</td></tr>
+<tr><td>Miro</td><td><a href="https://help.miro.com/hc/en-us/articles/360017731233-Ways-to-add-content">表計算からの貼り付け</a>に対応し、<a href="https://help.miro.com/hc/en-us/articles/22760922335506-Tables">ボード間で表を同期</a>できる。</td><td>個人でアカウント登録なしに作図し、相手には既存のチャットや文書で完成画像を渡す。</td></tr>
+<tr><td>Mermaid</td><td><a href="https://mermaid.js.org/intro/">テキストから図を生成し、Markdown内で管理</a>したいときに向く。</td><td>手元のflowchartを出発点に、箱の形や位置を直接変え、補足の表や付箋を足す。編集後の図からコードへの書き戻しはない。</td></tr></table>
+<small>各リンクは公式資料。2026年12月20日に確認。比較先の機能は各製品・関連ツールの提供範囲を含む。速度や操作時間の比較、他社に同機能がないことの証明は行っていない。</small>
+<div class="split wire">
+<div><h2>もう一つの見せ場は、配線図の修正</h2><p>部品の辺に名前付きの接続点を置き、線の先を別の線にもつなげる。部品を動かして、信号線と電源線が追従する様子を見せると用途が伝わる。</p>
+<h3>作例で見つかった改善の機会</h3><p>緑のカードを使った初稿に対し、MCPの <code>describe</code> が3つのラベルでコントラスト比2.9と指摘。文字を濃く、背景を薄くすると指摘が消えた。同じチェックを画面上でも使えると、AIを使わない人にも役立つ。</p></div>
+<figure><img style="max-height:260px;object-fit:contain" src="examples/pins.png" alt="3つのセンサーをマイコンと共通の電源線につないだ説明図"><figcaption>作例 2　名前付き端子と共通線。<br>接続の表現を示す模式図。</figcaption></figure></div>
+<footer><span>出典　製品公式資料と対象版の実装</span><b>02 / 04</b></footer>
+</section>
+<section>
+<header><b>konai-draw</b> 0.9.0　／　LPの提案</header>
+<div class="tag">03　ファーストビューと実演案</div>
+<h1>Mermaidの下図に、表とひとことを。</h1>
+<p class="lead">箱や矢印を直接編集。Excelの表と付箋を添えて、必要な部分だけ資料に貼り付けられます。konai-drawは登録不要のデスクトップ作図アプリです。</p>
+<div class="call"><b>主ボタン　「Windows版をダウンロード」「Linux版をダウンロード」</b><br>副ボタン　「完成例を見る」「サンプルをダウンロード」<br><small>配布物の確認が済むまでは、作例とGitHubへのリンクを優先。サンプルには開き方を添える。</small></div>
+<h2>最初の30秒で、同じ一枚を仕上げる</h2>
+<table><tr><th>時間の目安</th><th>画面に映す操作と、読み手に伝えたいこと</th></tr>
+<tr><td>0–5 秒</td><td>注文フローの完成例を先に見せる。「確認メールが届かない。最初にどこを見る？」と問いかける。</td></tr>
+<tr><td>5–12 秒</td><td>「…」からMermaidを取り込み、注文APIの箱を動かす。矢印が追従し、貼った後にも編集できることが分かる。</td></tr>
+<tr><td>12–23 秒</td><td>表計算から2列の処理一覧を貼り、セルを1つ直す。「まず注文履歴を確認」と付箋を置く。テーマ「ポップ」の色を見せる。</td></tr>
+<tr><td>23–30 秒</td><td>必要な要素を囲み、右クリックで「PNG としてコピー」。資料に貼ったところで終える。編集元は .konai で保存できると添える。</td></tr></table>
+<small>秒数は映像編集の目安。完成例はMCPで作成し、画面でも取り込み・表の貼り付け・付箋追加・PNG出力を確認した。</small>
+<h2>用途別のデモをもう2本</h2>
+<div class="flow"><div><h3>外部AIと同じ素材を使う</h3><p>「注文APIの隣にキャッシュを追加して」と依頼。AIがファイルを更新し終えてから開き、手元で注釈を加える。テーマ・素材・図のチェックを一緒に見せる。</p></div>
+<div><h3>画面キャプチャから手順書へ</h3><p>架空データの画面を貼り、押すボタンを蛍光ペンと効果線で示す。図形を重ねたまま、手順ごとに必要な部分をPNGでコピーする。</p></div></div>
+<h2>よくある質問で明記する範囲</h2>
+<p><b>AIは必要？</b>　通常の作図はローカルで完結。AI連携にはMCP対応の外部ツールと設定が必要。費用や送信範囲は接続先による。</p>
+<p><b>何を読み書きできる？</b>　Mermaidはflowchart／graphの一部。Excelはタブ区切りの値を貼り付ける。保存は .konai、出力はPNG。</p>
+<p><b>ぼかした画像を共有できる？</b>　.konai には元画像が残る。公開例には架空データを使い、機密情報を含む画像は取り込み前に該当部分を除去する。</p>
+<footer><span>LPの文案　／　配布先・配布条件の確定後に掲載</span><b>03 / 04</b></footer>
+</section>
+<section>
+<header><b>konai-draw</b> 0.9.0　／　改善の優先順位</header>
+<div class="tag">04　公開判断と検証結果</div>
+<h1>保存時の上書きを防ぎ、作例を見つけやすく。</h1>
+<div class="call amber"><b>再現した問題　　開いたままの図に、外部の変更が反映されない。</b><br>注文図のコピーを開き、MCPから「注文 API」を「外部更新」に変更。ディスク上の変更を確認後、アプリで四角を追加して保存すると、確認ダイアログなしで「注文 API」に戻った。MCP側には版指定による保護があるが、画面からの保存にも対策が要る。</div>
+<table><tr><th>時期・優先度</th><th>対応と、完了を判断する目安</th></tr>
+<tr><td>配布開始前</td><td><b>ダウンロードから初回起動まで通す。</b>　確認時点で <a href="https://github.com/ichiokondo007/konai-draw/releases">GitHub Releases</a>は空。対象OSとバージョン、Windowsのインストーラー／ポータブルの違い、署名状況、Linuxの実行方法を掲載。別環境で取得し、作例を開いて保存・再読込する。</td></tr>
+<tr><td>AI連携の告知前</td><td><b>保存時に変更を検知する。</b>　読み込み時の版と比較し、「別名保存」「再読込」「キャンセル」を提示。再読込前に未保存分も保護する。当面はAIの完了後にファイルを開き直すよう案内。</td></tr>
+<tr><td>公開時</td><td><b>初回画面から作例に誘導する。</b>　今は白紙と描き方の短い案内が中心。表、Mermaid、設定、効果線は「…」の中にある。「作例を開く」「Mermaidを貼る」「表を貼る」を白紙に表示。未実装の「手描きを図形に変換」は一旦隠す。</td></tr>
+<tr><td>次の更新</td><td><b>Mermaidの追加と更新を分ける。</b>　同じIDの A→B を「申請→承認」から「見積→発注」に変えると以前の箱が更新された。文から外した注文DBと線は残った。取り込み前に変更、残留、再配置の候補を示し、別図として追加する選択肢を設ける。</td></tr>
+<tr><td>次の更新</td><td><b>図のチェックを画面にも表示。</b>　文字のはみ出し、線の横切り、色の読みづらさを一覧から選択し、該当要素に移動できるようにする。大きな図には検索と要素の位置固定も有効。</td></tr>
+<tr><td>需要を確認</td><td><b>資料向けの出力を拡張。</b>　まず透過PNG・余白・倍率。拡大や印刷の要望が多ければSVG／PDFを追加。共同編集やWeb版への投資は、初期利用者の要望を見て決める。</td></tr></table>
+<h2>評価範囲と、次に確かめたいこと</h2>
+<p class="sub">Linuxで型検査と837件のテスト、MCPの39項目、パッケージの17項目が通過。AppImageから作例のPNG出力を確認。画面テストの再実行は908項目中907項目が通過。画素比3の塗りつぶしで目標時間を超過。開領域への操作を拒否する処理は266 ms（目標150 ms未満）。追加5回中3回も超過した。Windows実機、利用者調査、競合との操作時間比較は未実施。</p>
+<p class="sub">リポジトリ内の既存評価記録（61c8f55、Sonnet）では19題材中18題材が所定の条件を満たした。25箱・30線の例は要素が揃っても警告9件。一般的な成功率や見栄えの保証には使えない。</p>
+<p class="sub"><b>公開後の検証案</b>　初見の開発者5人に、作例のラベル修正から表の追加、PNGの貼り付けまでを依頼。どこで迷ったか、何分かかったか、次回も使う場面があるかを記録する。</p>
+<footer><span>評価対象　Linux x64　／　2026.12.20</span><b>04 / 04</b></footer>
+</section>
+</html>

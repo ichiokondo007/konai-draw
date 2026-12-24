@@ -1,0 +1,337 @@
+{
+  "type": "konai-draw",
+  "version": 2,
+  "elements": [
+    {
+      "id": "CMIrYgtsxyE2Jp4O",
+      "type": "rectangle",
+      "x": 80,
+      "y": 240,
+      "width": 160,
+      "height": 80,
+      "angle": 0,
+      "seed": 1274375748,
+      "strokeColor": "#1153bf",
+      "backgroundColor": "#b3e3fc",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 2,
+      "rounded": true,
+      "opacity": 100,
+      "labels": {
+        "center": "注文画面"
+      },
+      "labelFont": "yusei-magic",
+      "key": "web"
+    },
+    {
+      "id": "Do4WfTu748ng96BF",
+      "type": "rectangle",
+      "x": 300,
+      "y": 240,
+      "width": 160,
+      "height": 80,
+      "angle": 0,
+      "seed": 2016376547,
+      "strokeColor": "#1153bf",
+      "backgroundColor": "#b3e3fc",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 2,
+      "rounded": true,
+      "opacity": 100,
+      "labels": {
+        "center": "注文 API"
+      },
+      "labelFont": "yusei-magic",
+      "key": "api"
+    },
+    {
+      "id": "C4qA0RieRXmAWtoC",
+      "type": "rectangle",
+      "x": 530,
+      "y": 295,
+      "width": 140,
+      "height": 100,
+      "angle": 0,
+      "seed": 86402986,
+      "strokeColor": "#106044",
+      "backgroundColor": "#c8f4de",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 2,
+      "rounded": true,
+      "opacity": 100,
+      "shape": "cylinder",
+      "labels": {
+        "center": "注文 DB"
+      },
+      "labelFont": "yusei-magic",
+      "key": "db"
+    },
+    {
+      "id": "cjVRQAc6BpLgWHin",
+      "type": "rectangle",
+      "x": 520,
+      "y": 175,
+      "width": 160,
+      "height": 80,
+      "angle": 0,
+      "seed": 1493588614,
+      "strokeColor": "#874505",
+      "backgroundColor": "#ffebbd",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 2,
+      "rounded": true,
+      "opacity": 100,
+      "labels": {
+        "center": "メール配信"
+      },
+      "labelFont": "yusei-magic",
+      "key": "mail"
+    },
+    {
+      "id": "VQyXD6c6FIgjztqO",
+      "type": "arrow",
+      "x": 244,
+      "y": 280,
+      "width": 52,
+      "height": 0,
+      "angle": 0,
+      "seed": 1645331023,
+      "strokeColor": "#19396c",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 2,
+      "rounded": true,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          52,
+          0
+        ]
+      ],
+      "endArrowhead": "arrow",
+      "startArrowhead": null,
+      "route": "straight",
+      "corners": "sharp",
+      "bend": 0.5,
+      "startBinding": {
+        "elementId": "CMIrYgtsxyE2Jp4O",
+        "side": "right"
+      },
+      "endBinding": {
+        "elementId": "Do4WfTu748ng96BF",
+        "side": "left"
+      },
+      "key": "web>api"
+    },
+    {
+      "id": "Y3PsSCoBY8ch5s03",
+      "type": "arrow",
+      "x": 464,
+      "y": 293.3333333333333,
+      "width": 62,
+      "height": 51.666666666666686,
+      "angle": 0,
+      "seed": 912617555,
+      "strokeColor": "#19396c",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 2,
+      "rounded": true,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          62,
+          51.666666666666686
+        ]
+      ],
+      "endArrowhead": "arrow",
+      "startArrowhead": null,
+      "route": "straight",
+      "corners": "sharp",
+      "bend": 0.5,
+      "startBinding": {
+        "elementId": "Do4WfTu748ng96BF",
+        "side": "right"
+      },
+      "endBinding": {
+        "elementId": "C4qA0RieRXmAWtoC",
+        "side": "left"
+      },
+      "key": "api>db"
+    },
+    {
+      "id": "vyv4O2OlHiZEUTfL",
+      "type": "arrow",
+      "x": 464,
+      "y": 266.6666666666667,
+      "width": 52,
+      "height": 51.666666666666686,
+      "angle": 0,
+      "seed": 315784329,
+      "strokeColor": "#19396c",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 2,
+      "rounded": true,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          52,
+          -51.666666666666686
+        ]
+      ],
+      "endArrowhead": "arrow",
+      "startArrowhead": null,
+      "route": "straight",
+      "corners": "sharp",
+      "bend": 0.5,
+      "startBinding": {
+        "elementId": "Do4WfTu748ng96BF",
+        "side": "right"
+      },
+      "endBinding": {
+        "elementId": "cjVRQAc6BpLgWHin",
+        "side": "left"
+      },
+      "key": "api>mail"
+    },
+    {
+      "id": "SVZuLJCT9nGPyZCq",
+      "type": "text",
+      "x": 80,
+      "y": 83,
+      "width": 480,
+      "height": 40,
+      "angle": 0,
+      "seed": 957353161,
+      "strokeColor": "#19396c",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 2,
+      "rounded": true,
+      "opacity": 100,
+      "text": "注文すると、どこに情報が届く？",
+      "fontSize": 32,
+      "textAlign": "left",
+      "fontFamily": "yusei-magic",
+      "key": "title"
+    },
+    {
+      "id": "IzYi0vNJjxG1ps1D",
+      "type": "table",
+      "x": 80,
+      "y": 442,
+      "width": 372,
+      "height": 96,
+      "angle": 0,
+      "seed": 11690708,
+      "strokeColor": "#1153bf",
+      "backgroundColor": "#dceeff",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 2,
+      "rounded": true,
+      "opacity": 100,
+      "columnWidths": [
+        153,
+        219
+      ],
+      "rowHeights": [
+        32,
+        32,
+        32
+      ],
+      "cells": [
+        [
+          {
+            "text": "処理"
+          },
+          {
+            "text": "内容"
+          }
+        ],
+        [
+          {
+            "text": "注文 DB"
+          },
+          {
+            "text": "注文内容を保存"
+          }
+        ],
+        [
+          {
+            "text": "メール配信"
+          },
+          {
+            "text": "確認メールを送信"
+          }
+        ]
+      ],
+      "header": true,
+      "labelFont": "yusei-magic",
+      "key": "list"
+    },
+    {
+      "id": "QsNevx9BQ6QVZfEJ",
+      "type": "note",
+      "x": 510,
+      "y": 445,
+      "width": 250,
+      "height": 134,
+      "angle": 0,
+      "seed": 1020543562,
+      "strokeColor": "#77500a",
+      "backgroundColor": "#fde8a6",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "text": "メールが届かないときは\nまず注文履歴を確認！",
+      "fontSize": 20,
+      "fontFamily": "yusei-magic",
+      "createdAt": 1797705274249,
+      "minHeight": 134,
+      "key": "memo"
+    }
+  ],
+  "appState": {
+    "viewBackgroundColor": "#ffffff",
+    "zoom": 1,
+    "scrollX": 145,
+    "scrollY": 40,
+    "diagramDirection": "LR",
+    "theme": "pop"
+  },
+  "files": {}
+}
