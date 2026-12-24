@@ -1,5 +1,5 @@
-# Checks konai-draw on Windows, Linux and macOS: the unit tests and the MCP server (with render and export)
-# everywhere; on Windows also the package (the installed konai-draw.exe --mcp). Each check runs though one before
+# Checks konai-draw on Windows, Linux and macOS: the unit tests, the MCP server (with render and export) and the
+# chat in the real app (with a stand-in for Claude Code: no AI is called) everywhere; on Windows also the package (the installed konai-draw.exe --mcp). Each check runs though one before
 # it failed. The smoke test is a workflow of its own (smoke.yml): it takes long. See docs/superpowers/specs/2026-12-21-windows-design.md §3.1.
 name: ci
 on:
@@ -21,8 +21,8 @@ jobs:
       matrix:
         os: [windows-latest, ubuntu-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -38,6 +38,10 @@ jobs:
       - name: MCP server (node and electron --mcp; render, export)
         if: ${{ !cancelled() && runner.os == 'Linux' }}
         run: xvfb-run -a npm run mcp-check
+      # The real app's chat, driven, with tests/fixtures/fake-claude.mjs for Claude Code (headless on Linux, as the smoke test).
+      - name: chat (the real app, a stand-in for Claude Code)
+        if: ${{ !cancelled() }}
+        run: npm run chat-check
       - name: package (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: npm run dist
