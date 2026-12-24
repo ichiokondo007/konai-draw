@@ -388,7 +388,8 @@ test('what is to be changed may be said another way: key for id, keys for ids; a
   const second = run(first.elements, [{ op: 'update', key: 'a', set: { label: 'Alpha' } }, { op: 'delete', keys: ['c'] }, { op: 'move', key: 'b', dx: 10, dy: 0 }, { op: 'reconnect', key: 'a>b', toSide: 'top' }]);
   const a = key(second.elements, 'a');
   assert.deepEqual([a.type === 'rectangle' && a.labels?.center, second.elements.some((e) => e.key === 'c'), key(second.elements, 'b').x - key(first.elements, 'b').x, line(second.elements, 'a>b').endBinding?.side], ['Alpha', false, 10, 'top']);
-  assert.match(refused(first.elements, [{ op: 'update', id: 'a>b', set: { toSide: 'top' } }]), /toSide: not a field of arrow that can be set \(a line's ends are changed with reconnect: \{op:"reconnect", id, toSide: …\}\)/);
+  // (update with the end in set means the same: tests/opsLineEnds.test.ts.)
+  assert.equal(line(run(first.elements, [{ op: 'update', id: 'a>b', set: { toSide: 'top' } }]).elements, 'a>b').endBinding?.side, 'top');
   const er = run([], [{ op: 'er', nodesep: 80, ranksep: 140, tables: [{ key: 'customer', name: '顧客', columns: ['顧客ID', '名前'] }, { key: 'order', name: '注文', columns: ['注文ID', '顧客ID'] }], relations: [{ from: 'customer', to: 'order', kind: '1-n' }] }]);
   assert.deepEqual(er.warnings, []);
   assert.deepEqual(table(er.elements, 'order').cells.map((r) => r[0].text), ['注文', '注文ID', '顧客ID']);

@@ -586,8 +586,6 @@ function setLabel(el: DrawElement, given: unknown, value: unknown): DrawElement 
 
 /** What to write instead, for a field of set that is no field of this element but plainly means its text. */
 function textHint(k: string, el: DrawElement): string {
-  // A line's ends are not fields of the line.
-  if (isLinear(el) && /^(from|to)(Side|At|Port|Row|Anchor)?$/.test(k)) return ` (a line's ends are changed with reconnect: {op:"reconnect", id, ${k}: …})`;
   if (!/^(labels?|texts?)\b/.test(k)) return '';
   if (el.type === 'table') return ' (a table\'s texts: cells: [{row, col, text}])';
   if (el.type === 'text' || el.type === 'note') return ' (its words: text: "…")';
@@ -775,6 +773,8 @@ function binding(id: string, side: unknown, at: unknown, name: string, anchor?: 
 }
 
 /** What connect takes: a field it does not know is refused (dropped without a word, a line would not be what was asked for). */
+/** The fields of update's set that say a line's ends: taken as a reconnect. */
+const LINE_END_FIELDS = /^((from|to)(Side|At|Port|Row|Anchor)?|via|waypoints)$/;
 const CONNECT_FIELDS = ['op', 'ref', 'key', 'from', 'to', 'kind', 'fromPort', 'toPort', 'fromSide', 'fromAt', 'toSide', 'toAt', 'fromAnchor', 'toAnchor', 'fromRow', 'toRow', 'route', 'via', 'waypoints', 'corners',
   'label', 'labelSide', 'labelSize', 'labelFont', 'style', 'startArrowhead', 'endArrowhead', 'arrowheadSize'];
 /** Said after "no element X": the commonest reason is a ref of an earlier call. */
@@ -1108,7 +1108,11 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const given: unknown = saidSet === undefined && Object.keys(beside).length ? beside : saidSet;
           if (!isFields(given)) throw new OpError('set must be an object');
           // Its key and its kind of shape are not fields of a kind of element: taken here, the rest by update.
-          const { key, shape, ports, icon, contains, ...rest } = given;
+          const { key, shape, ports, icon, contains, ...fields } = given;
+          // A line's ends written in set (from, to, their sides and places, via) are a reconnect of that line: done after the rest.
+          const ends: Record<string, unknown> = {}, rest: Record<string, unknown> = {};
+          const target = lookup(id);
+          for (const [k, v] of Object.entries(fields)) (target && isLinear(target) && LINE_END_FIELDS.test(k) ? ends : rest)[k] = v;
           const heldNow = contains === undefined ? null : [...resolveAll(contains, 'contains')].map((m) => lookup(m)).filter((m): m is DrawElement => !!m);
           if (rest.points !== undefined) placed.add(id);
           const keyTo = key === undefined || key === null ? key : newKey(key, id);
@@ -1131,6 +1135,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             else if (keyTo !== undefined && keyTo !== out.key) out = { ...out, key: keyTo };
             return out;
           });
+          if (Object.keys(ends).length) runOp({ ...ends, op: 'reconnect', id });
           if (icon !== undefined) {
             // Its picture anew. A picture: the new one where the old one stood — the same middle, the same long side,
             // its own proportions. A box that holds one (a diagram's node): the box's picture, as a diagram changes it.
@@ -1201,7 +1206,12 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           };
           const raw: Record<string, unknown> = {};
           for (const k of ['route', 'corners', 'label', 'labelSide', 'labelSize', 'labelFont', 'startArrowhead', 'endArrowhead', 'arrowheadSize']) if (op[k] !== undefined) raw[k] = op[k];
-          const key = op.key === undefined ? lasting(op.ref) : newKey(op.key, null);
+          // Its name: the key given, else its ref, else from>to as a diagram's edge is called — when both ends
+          // have keys and nothing is called so (an end on a port or a row said by words: key.port).
+          const endName = (end: { el: DrawElement; port?: string }, row: unknown): string | undefined => (end.el.key === undefined ? undefined : `${end.el.key}${end.port !== undefined ? `.${end.port}` : typeof row === 'string' ? `.${row.trim()}` : ''}`);
+          const [fromName, toName] = [endName(fromEnd, op.fromRow), endName(toEnd, op.toRow)];
+          const between = fromName === undefined || toName === undefined ? undefined : `${fromName}>${toName}`;
+          const key = op.key !== undefined ? newKey(op.key, null) : lasting(op.ref) ?? (between !== undefined && isKey(between) && !keyed(between) && !lookup(between) && !refs.has(between) ? between : undefined);
           // via: the points the line is led through, in order — then it runs straight from point to point (its
           // turns where they are said), tied at both ends all the same.
           const through = op.via ?? op.waypoints;

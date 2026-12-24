@@ -63,7 +63,7 @@ rough.js が内部で使うパッケージは hachure-fill、path-data-parser、
 | スモークテスト（E2E） | Electron をヘッドレスで実行（`--ozone-platform=headless`） | `npm run smoke` |
 | パッケージ確認 | `dist/linux-unpacked` の中身と、ヘッドレスでの起動・フォントの読み込み | `npm run check-package` |
 
-Lint、フォーマッタ、CI はまだ用意していません。
+Lint とフォーマッタはまだ用意していません。CI（GitHub Actions）は 5.30 を参照（ユニットテスト・MCP の確認・AI チャットの確認を Windows・Linux・macOS で、スモークテストを Windows・Linux で）。
 
 ## 3. システム構成
 
@@ -561,7 +561,7 @@ sequenceDiagram
 
 図を言葉で変える入口。今は削除・複製・重なり順のコマンドが使い、次の MCP サーバー・アプリ内の AI もここを通す。
 
-- `core/ops.ts` の `applyOps(elements, ops, ctx)` は、操作の並び（最大 500）を前から順に検査して当て、新しい要素の配列を返す。操作は `create`（四角・ひし形・楕円・ブロック矢印・括弧・文字・付箋・線・矢印）、`update`（位置・角度・大きさ・文字の大きさ・スタイル）、`move`、`delete`、`duplicate`、`connect`（2つの図形を中心どうしの線・矢印でつなぐ）、`label`（図形の 9 か所・線のラベル）、`reorder`（`front`・`back`・`forward`・`backward`）。後から足したもの：`reconnect`、`group`・`ungroup`（5.15）、`align`・`distribute`・`space`（5.16）、表（5.18）、`layout`（5.19）、`diagram`（5.20）、`mermaid`（5.22）。箱の形（5.21）は `create` の `type`・`update` の `set.shape` に書ける。名前は `ref` → ID → `key`（5.20）の順に探す。LLM がふつうに書く書き方も受け付ける（評価セットの最初の回で断っていたもの。設計：`docs/superpowers/specs/2026-12-19-eval-weaknesses-design.md`）：`update` の `set` の `labels`（形の文字を場所ごとに）・`text` / `label`（形の中央、線のラベル、文字・付箋の文字）・`style: {…}`（中の項目を直接書いたのと同じ）・`points`（線・矢印の点の置き直し。両端は箱から離れる）、`slot` を省いた `label`（形は中央、線は線）、`style` の 1 語（`solid`・`dashed`・`dotted`）。知らない操作を断る文の一覧は `applyOps` の `case` と同じであることをテストで確かめている。
+- `core/ops.ts` の `applyOps(elements, ops, ctx)` は、操作の並び（最大 500）を前から順に検査して当て、新しい要素の配列を返す。操作は `create`（四角・ひし形・楕円・ブロック矢印・括弧・文字・付箋・線・矢印）、`update`（位置・角度・大きさ・文字の大きさ・スタイル）、`move`、`delete`、`duplicate`、`connect`（2つの図形を中心どうしの線・矢印でつなぐ。`key` も `ref` も無く、両端に `key` があれば、線の `key` は `diagram` の線と同じ `from>to`（ポート・行を言葉で書いた端は `key.ポート`）。その名前が使われていれば付けない。2026-12-25）、`label`（図形の 9 か所・線のラベル）、`reorder`（`front`・`back`・`forward`・`backward`）。後から足したもの：`reconnect`、`group`・`ungroup`（5.15）、`align`・`distribute`・`space`（5.16）、表（5.18）、`layout`（5.19）、`diagram`（5.20）、`mermaid`（5.22）。箱の形（5.21）は `create` の `type`・`update` の `set.shape` に書ける。名前は `ref` → ID → `key`（5.20）の順に探す。LLM がふつうに書く書き方も受け付ける（評価セットの最初の回で断っていたもの。設計：`docs/superpowers/specs/2026-12-19-eval-weaknesses-design.md`）：`update` の `set` の `labels`（形の文字を場所ごとに）・`text` / `label`（形の中央、線のラベル、文字・付箋の文字）・`style: {…}`（中の項目を直接書いたのと同じ）・`points`（線・矢印の点の置き直し。両端は箱から離れる）、線・矢印の `from`・`to`・`fromSide`・`toSide`・`fromAt`・`toAt`・`fromPort`・`toPort`・`fromAnchor`・`toAnchor`・`fromRow`・`toRow`・`via`（その線の `reconnect` として、ほかの項目のあとに当てる。2026-12-25）、`slot` を省いた `label`（形は中央、線は線）、`style` の 1 語（`solid`・`dashed`・`dotted`）。知らない操作を断る文の一覧は `applyOps` の `case` と同じであることをテストで確かめている。
 - 1つでもだめなら何も変えず、`{ ok: false, error, index }`（何番目の操作が、なぜだめか）を返す。数・色（`#rrggbb` か `transparent`）・文字の長さ（2000 字まで）・ID を確かめ、最後に `parse(serialize(…))` で読み直して、変えた要素が保存形式で同じに戻ることを確かめる。
 - 同じ呼び出しの中では、`create`・`connect` に付けた `ref` の名前で、前に作った要素を後の操作から指せる（`refs` で ID を返す）。`ref` には、使った名前・今ある要素の ID は付けられない。
 - 1つの操作が名指せる要素、1回で作れる要素はそれぞれ 10000 まで。変えた要素が描ける範囲（±100000）の外に出るなら断る。
@@ -915,7 +915,7 @@ sequenceDiagram
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
 | ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（301 件、`tests/*.test.ts` の26ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke/main.cjs` を「draw」「restore」の2段階でヘッドレス実行する（`main.cjs` が準備と共通の道具、各段階は `draw.cjs`・`restore.cjs`）。描いた内容が自動保存から戻るかなどを確かめる。1段階が 480 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
-| AI チャットの確認 | 実際のアプリの中のチャット | `npm run chat-check`：ビルドしてから、使い捨てのプロファイルとフォルダでヘッドレス起動し、にせの Claude Code（`tests/fixtures/fake-claude.mjs`）に頼む。開閉と設定、無題の図、変換中の Enter、返事、作業フォルダ、図の変更が画面に出ること、確認のカードの両方の答え、止める、途中で死ぬ、新しい会話、別のフォルダ、Claude Code が無いときの案内、終了後にエージェントが残らないこと。`-- --real` は、このパソコンの Claude Code に 1 回頼む |
+| AI チャットの確認 | 実際のアプリの中のチャット | `npm run chat-check`：ビルドしてから、使い捨てのプロファイルとフォルダでヘッドレス起動し、にせの Claude Code（`tests/fixtures/fake-claude.mjs`）に頼む。開閉と設定、無題の図、変換中の Enter、返事、作業フォルダ、図の変更が画面に出ること、確認のカードの両方の答え、止める、途中で死ぬ、新しい会話、別のフォルダ、Claude Code が無いときの案内、終了後にエージェントが残らないこと。`-- --real` は、このパソコンの Claude Code に 1 回頼む。CI（`ci.yml`）でも 3 つの OS で動かす（にせの Claude Code だけ。外の AI は呼ばない） |
 | MCP の確認 | `out/mcp.cjs` と `electron . --mcp` | `npm run mcp-check`：stdio で `initialize`・`tools/list`・`apply_ops`・`describe`・`layout`（座標 0 で作った箱を並べて注意が出ない）・`diagram`（1 回で作る、2 回目で足す、`describe` に `key`）・`mermaid`（flowchart の文を読む、直した文で差分だけ直る、ほかの図を断る）・作業フォルダの外を断る・`render`（PNG）を確かめる |
 | 評価セット（層 1） | `eval/cases/` の 16 題材のお手本の操作列 | `tests/evalCases.test.ts`（`npm test` の中）。お手本を MCP の道具に流し、数えた値が `expected.json` と同じかを見る。図の描き方が変わるとここで分かる。7.1 参照 |
 | 評価セット（層 2） | LLM が MCP で描いた図 | `npm run eval:run`・`eval:score`・`eval:report`。人が節目で回す（費用がかかる）。7.1 参照 |
@@ -952,7 +952,7 @@ sequenceDiagram
 
 - 履歴は配列全体のスナップショットなので、要素が増えるほどメモリと JSON 化の時間が増える。
 - UI は `src/editor/` のモジュールに分けてある（`editor.ts` が 600 行強、`library.ts` が 500 行前後）。新しい機能は、近いモジュールに足すか、`installXxx(editor)` を持つ新しいモジュールにする。エディタに登録する呼び出し口が増えすぎたら、まとまりごとに分けることを考える。
-- Lint、フォーマッタ、CI がない。
+- Lint、フォーマッタがない。
 - パッケージ（electron-builder）は使う OS の上でだけ作る。Linux は AppImage、Windows はインストーラーとポータブル版。
 
 ## 9. 規模（2026-11-29 時点）

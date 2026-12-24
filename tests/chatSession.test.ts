@@ -2,7 +2,7 @@
 // agent here is a stand-in that speaks the same lines (tests/fixtures/fake-claude.mjs), started as the real one is.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -50,7 +50,8 @@ test('a request is answered: ready, the words, done — and the agent runs in th
   events.length = 0;
   session.send('cwd', start);
   assert.ok(await until(() => dones(events).length === 1));
-  assert.equal(path.resolve(textOf(events)), path.resolve(dir));
+  // (By their real paths: a temporary folder is behind a link on macOS — /var is /private/var.)
+  assert.equal(realpathSync.native(textOf(events)), realpathSync.native(dir));
 }));
 
 test('a second request goes to the same agent, not to a new one', sandbox(async ({ events, session, start, log }) => {
