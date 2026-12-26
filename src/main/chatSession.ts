@@ -26,8 +26,10 @@ export interface ChatSession {
   /** Stop what is being done: every open question is answered no, the agent is told to stop, and is ended when it does not. */
   stop(): void;
   /**
-   * The conversation is over: the agent is ended, nothing more is told. Settled once the agent is gone (at once
-   * when there is none): until then its working folder is in use — Windows does not let it be removed.
+   * The conversation is over: the agent is ended, nothing more is told. Settled once the process that was started
+   * has ended (at once when there is none): until then its working folder is in use — Windows does not let it be
+   * removed. (Started through a .cmd, that process is cmd.exe: Claude Code under it may end a moment later.) One
+   * that does not end is told to, then killed; one that is there even then is waited for no more (END_GRACE_MS).
    */
   end(): Promise<void>;
   /** A request is under way. */
@@ -38,6 +40,12 @@ export interface ChatSession {
 
 /** An agent told to stop that has not ended the request after this long (ms) is ended. */
 const STOP_GRACE_MS = 3000;
+/**
+ * An agent whose input was closed and that has not ended after this long (ms) is told to end; after as long again
+ * it is killed (one that does not hear the first: on Windows the first is a kill already); after as long again the
+ * end is settled though it is still there.
+ */
+const END_GRACE_MS = 1500;
 /** How much of what the agent wrote to stderr is kept, to say why it died. */
 const STDERR_KEPT = 2000;
 
@@ -51,6 +59,7 @@ export function createChatSession(o: {
   /** The agent could not be started, or died in the middle of a request: why. The request is over. */
   onError: (text: string) => void;
   stopGraceMs?: number;
+  endGraceMs?: number;
 }): ChatSession {
   let child: ChildProcessWithoutNullStreams | null = null;
   let read = createReader();
@@ -137,15 +146,23 @@ export function createChatSession(o: {
     return true;
   }
 
-  /** The agent is ended; settled once it is gone. */
+  /** The agent is ended; settled once its process has ended, or was waited for as long as is waited (END_GRACE_MS). */
   function kill(): Promise<void> {
     const going = child;
     if (!going || going.exitCode !== null || going.signalCode !== null) return Promise.resolve();
     return new Promise((resolve) => {
-      // With its input closed Claude Code ends by itself (and its MCP server with it); if it does not, it is ended.
-      const timer = setTimeout(() => { if (going.exitCode === null && going.signalCode === null) going.kill(); }, 1500);
-      timer.unref();
-      const done = (): void => { clearTimeout(timer); resolve(); };
+      const grace = o.endGraceMs ?? END_GRACE_MS;
+      const there = (): boolean => going.exitCode === null && going.signalCode === null;
+      const done = (): void => { for (const timer of timers) clearTimeout(timer); resolve(); };
+      // With its input closed Claude Code ends by itself (and its MCP server with it); if it does not, it is told
+      // to end; one that does not hear that is killed; and one still there is left: nobody waits for ever.
+      const timers = [
+        setTimeout(() => { if (there()) going.kill(); }, grace),
+        setTimeout(() => { if (there()) going.kill('SIGKILL'); }, 2 * grace),
+        setTimeout(done, 3 * grace),
+      ];
+      // (The app does not wait for these to quit.)
+      for (const timer of timers) timer.unref();
       going.once('exit', done);
       // One that could not be started has no exit.
       going.once('error', done);

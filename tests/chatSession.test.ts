@@ -169,7 +169,8 @@ test('the end: nothing more is told, a question left open is no one\'s, and the 
   assert.ok(!session.running());
 }));
 
-test('the end is settled once the agent is gone — its folder can be removed then (Windows keeps a folder a program runs in)', sandbox(async ({ events, session, start }) => {
+// (With a time limit, these: an end that is never settled is a failure here, not a run that stands until the job's.)
+test('the end is settled once the agent is gone — its folder can be removed then (Windows keeps a folder a program runs in)', { timeout: 30000 }, sandbox(async ({ events, session, start }) => {
   session.send('pid', start);
   assert.ok(await until(() => dones(events).length === 1));
   const pid = Number(textOf(events));
@@ -182,12 +183,40 @@ test('the end is settled once the agent is gone — its folder can be removed th
   assert.ok(!alive());
 }));
 
-test('the end of a conversation with no agent, or whose agent has died, is settled at once', sandbox(async ({ errors, session, start }) => {
-  await createChatSession({ claude: FAKE, execPath: process.execPath, env: process.env, onEvent: () => undefined, onError: () => undefined }).end();
+test('the end of a conversation with no agent, or whose agent has died, is settled at once', { timeout: 30000 }, sandbox(async ({ errors, session, start }) => {
+  // At once: well before an agent would be told to end (1.5 s).
+  const atOnce = (end: Promise<void>) => Promise.race([end.then(() => 'settled'), pause(500).then(() => 'not settled')]);
+  assert.equal(await atOnce(createChatSession({ claude: FAKE, execPath: process.execPath, env: process.env, onEvent: () => undefined, onError: () => undefined }).end()), 'settled');
   session.send('crash', start);
   assert.ok(await until(() => errors.length === 1));
-  await session.end();
+  assert.equal(await atOnce(session.end()), 'settled');
 }));
+
+test('an agent that does not end — not with its input closed, not when told to — is killed, and the end is settled', { timeout: 30000 }, async () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'konai-chat-'));
+  const events: ChatEvent[] = [];
+  const session = createChatSession({ claude: FAKE, execPath: process.execPath, env: { ...process.env, FAKE_CLAUDE_STUBBORN: '1' }, onEvent: (e) => { events.push(e); }, onError: () => undefined, endGraceMs: 300 });
+  let pid = 0;
+  const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  try {
+    session.send('pid', { cwd: dir, mcpConfig: path.join(dir, 'mcp.json'), promptFile: path.join(dir, 'prompt.txt'), model: null });
+    assert.ok(await until(() => dones(events).length === 1));
+    pid = Number(textOf(events));
+    assert.ok(pid > 0 && alive());
+    const from = Date.now();
+    await session.end();
+    const took = Date.now() - from;
+    assert.ok(!alive());
+    // Not when its input was closed (it would be gone at once), and before the wait is given up (900 ms): at the
+    // first telling on Windows (a kill there: 300 ms), at the kill elsewhere (600 ms).
+    assert.ok(took >= 250 && took < 900 + 2000, String(took));
+    if (process.platform !== 'win32') assert.ok(took >= 550, String(took));
+  } finally {
+    if (pid && alive()) process.kill(pid, 'SIGKILL');
+    await session.end();
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
 
 test('a program that is not there: why is said and the request is over', sandbox(async ({ events, errors, session, start }) => {
   session.send('hello', start);
