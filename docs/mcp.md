@@ -9,7 +9,7 @@ Claude Code などの AI から、konai-draw の図（`.konai`）を描かせる
 インストールした konai-draw（AppImage）を使う場合：
 
 ```
-claude mcp add konai-draw -- /path/to/konai-draw-0.9.3-linux-x86_64.AppImage --mcp
+claude mcp add konai-draw -- /path/to/konai-draw-0.9.4-linux-x86_64.AppImage --mcp
 ```
 
 このリポジトリから使う場合（先に `npm install` と `npm run build`）：
@@ -50,7 +50,7 @@ Claude Desktop の設定（Windows は `%APPDATA%\Claude\claude_desktop_config.j
 }
 ```
 
-Linux の AppImage でも同じです（`"command": "/path/to/konai-draw-0.9.3-linux-x86_64.AppImage", "args": ["--mcp", "--workdir", "/home/<名前>/figures"]`）。
+Linux の AppImage でも同じです（`"command": "/path/to/konai-draw-0.9.4-linux-x86_64.AppImage", "args": ["--mcp", "--workdir", "/home/<名前>/figures"]`）。
 
 Windows で気をつけること：
 
