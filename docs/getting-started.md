@@ -33,7 +33,7 @@ npm run dist
 
 - **Windows 側の** PowerShell で、Windows のフォルダ（例 `C:\dev`）に clone してください。WSL の中で `npm run dist` すると、Linux 用ができます。
 - Windows 用の Node.js 22.18 以上と、Git for Windows が必要です。
-- PowerShell で `npm` のスクリプト実行が無効と表示されたら、`npm.cmd ci`、`npm.cmd start`、`npm.cmd run dist` を使えます。
+- PowerShell で `npm` のスクリプト実行が無効と表示されたら、`npm.cmd ci`、`npm.cmd start`、`npm.cmd run dist` を使えます。`npm` のまま使いたい場合は、一度だけ `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` を実行してください。
 - ビルドの途中で「Cannot create symbolic link」と出て止まるときは、Windows の設定で「開発者モード」をオンにするか、PowerShell を管理者として開いてやり直してください。
 - できるもの：
   - `dist\konai-draw Setup 0.9.3.exe` … インストーラー（インストール先を選べます）
