@@ -58,14 +58,23 @@ const check = (name, ok, detail = '') => {
 const A = path.join(work, 'a.konai'), B = path.join(work, 'b.konai'), C = path.join(work, 'c.konai'), D = path.join(work, 'd.konai');
 const noted = () => { try { return JSON.parse(fs.readFileSync(NOTE, 'utf8')); } catch { return null; } };
 const texts = (file) => JSON.parse(fs.readFileSync(file, 'utf8')).elements.map((el) => el.labels?.center).filter(Boolean).sort().join(',');
+/** secondary: how far the start got, for the step that started it to say when nothing comes back. */
+const mark = (what) => { if (step === 'secondary') console.log(`SECOND:${what}`); };
+mark(`lock ${app.hasSingleInstanceLock()}`);
 app.whenReady().then(async () => {
+  mark('ready');
   await sleep(1500);
   const win = BrowserWindow.getAllWindows()[0];
+  mark(`windows ${BrowserWindow.getAllWindows().length}`);
   const wc = win.webContents;
+  wc.on('did-finish-load', () => mark('loaded'));
+  wc.on('did-fail-load', (_e, code, desc) => mark(`load failed ${code} ${desc}`));
+  wc.on('render-process-gone', (_e, d) => mark(`renderer gone ${d.reason}`));
   const problems = [];
   wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message}`); });
   const js = (code) => wc.executeJavaScript(code);
   for (let i = 0; i < 120 && !(await js('!!window.__konaiDebug').catch(() => false)); i++) await sleep(250);
+  mark(`page ${await js('!!window.__konaiDebug').catch((e) => String(e))} title ${await js('document.title').catch((e) => String(e))}`);
   const until = async (code, ms = 10000) => { const end = Date.now() + ms; for (;;) { if (await js(code).catch(() => false)) return true; if (Date.now() > end) return false; await sleep(80); } };
   // The start is over when the title is set as the drawing is (the last thing it does but for the focus): a
   // slow machine (the CI's) is waited for, not slept through. (held: the start is not over while the step runs.)
@@ -189,14 +198,16 @@ app.whenReady().then(async () => {
     // A second konai-draw over the same data, while this one runs.
     const second = await new Promise((done) => {
       const child = spawn(process.execPath, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', __filename], { env: { ...process.env, KONAI_STEP: 'secondary' } });
-      let out = '';
+      let out = '', err = '';
       child.stdout.on('data', (d) => { out += d; });
+      child.stderr.on('data', (d) => { err += d; });
       const timer = setTimeout(() => child.kill(), 60000);
-      child.on('exit', () => { clearTimeout(timer); done(out); });
+      // When it says nothing of what came back: how far it got, and what it complained of.
+      child.on('exit', (code, signal) => { clearTimeout(timer); done(out.includes('SECOND {') ? out : `${out.split('\n').filter((l) => l.startsWith('SECOND')).join(' / ')} — exit ${code ?? signal}; ${err.trim().split('\n').slice(-4).join(' | ').slice(-600)}`); });
     });
-    const line = second.split('\n').find((l) => l.startsWith('SECOND '));
+    const line = second.split('\n').find((l) => l.startsWith('SECOND {'));
     const other = line ? JSON.parse(line.slice(7)) : null;
-    check('a second konai-draw started meanwhile gets the drawing with no file, unsaved (the first has the file)', !!other && other.file === null && other.dirty === true && other.texts === 'alone,more', line ?? second.slice(-300));
+    check('a second konai-draw started meanwhile gets the drawing with no file, unsaved (the first has the file)', !!other && other.file === null && other.dirty === true && other.texts === 'alone,more', line ?? second.slice(-900));
     check('the first still has its file', (await now()).file === D);
   } else if (step === 'secondary') {
     console.log(`SECOND ${said}`);
