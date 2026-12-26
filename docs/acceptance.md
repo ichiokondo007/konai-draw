@@ -181,6 +181,12 @@ C10 の `sample.konai` を開いたまま始めます（閉じていたら `Ctrl
 
 - [ ] **L3 Gear Lever への登録（任意）** — 操作：ふだん使う版を入れ替えるときだけ行う。AppImage を Gear Lever で開いてアプリのメニューに登録し、アプリの一覧から起動する。
   OK：一覧に konai-draw の名前とアイコンが出て、起動する。C2 の方法で見た版が、確かめる版になっている。（ここで出るのは、ふだんの設定と描きかけの図です。Gear Lever から起動したときは `--no-sandbox` が付きます。今の版で分かっている動きです。）
+- [ ] **L4 登録済みのランチャーに `--no-sandbox` が残っていないか（任意）** — 操作：L3 で新しい AppImage を登録し直したあとに、一度だけ行う。前の版を登録したときのランチャーは、前の版の `--no-sandbox` を持ったままのことがあります（0.9.3 までの AppImage は、中の `.desktop` に `--no-sandbox` が入っていました）。Gear Lever が作るランチャーは `~/.local/share/applications/` の `.desktop` ファイルです（例：`konaidraw.desktop`。AppImage は `~/AppImages/` に置かれます）。下のコマンドで `Exec` の行を見ます。
+  OK：konai-draw の `Exec` の行に `--no-sandbox` が無い（例：`Exec=env DESKTOPINTEGRATION=1 /home/<名前>/AppImages/konaidraw.appimage %U`）。残っていたら、Gear Lever でその登録を消してから、新しい AppImage を登録し直して、もう一度見る。
+
+  ```bash
+  grep -H '^Exec=' ~/.local/share/applications/*.desktop | grep -i konai
+  ```
 
 
 ### Windows
