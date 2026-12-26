@@ -60,7 +60,6 @@ const noted = () => { try { return JSON.parse(fs.readFileSync(NOTE, 'utf8')); } 
 const texts = (file) => JSON.parse(fs.readFileSync(file, 'utf8')).elements.map((el) => el.labels?.center).filter(Boolean).sort().join(',');
 /** secondary: how far the start got, for the step that started it to say when nothing comes back. */
 const mark = (what) => { if (step === 'secondary') console.log(`SECOND:${what}`); };
-mark(`lock ${app.hasSingleInstanceLock()}`);
 app.whenReady().then(async () => {
   mark('ready');
   await sleep(1500);

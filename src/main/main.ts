@@ -20,6 +20,7 @@ import { isSvgOfOurs } from '../core/svgContext.ts';
 import { carriedDrawing, exportBytes } from './pngExport.ts';
 import { createLiveWatch, revisionOfText } from './liveWatch.ts';
 import { noteAutosaveFile, reopenedFile } from './reopen.ts';
+import { claimInstance } from './instance.ts';
 import { parse as parseScene } from '../core/scene.ts';
 import type { LiveChange } from './liveWatch.ts';
 import { MAX_SELECTED, agentWrote, writeLiveState } from './liveState.ts';
@@ -55,11 +56,14 @@ let win: BrowserWindow | null = null;
 // settings and autosave are never touched — on every system; XDG_CONFIG_HOME does this on Linux only).
 if (process.env.KONAI_APP_DATA) app.setPath('userData', process.env.KONAI_APP_DATA);
 const userFile = (name: string): string => path.join(app.getPath('userData'), name);
-// Whether this is the only konai-draw (with a window) over this data folder. A second one is not turned away —
-// two drawings can be open side by side that way — but it does not take the autosaved drawing's file (see
-// 'reopened-file'): two apps would hold the same file as theirs. Asked after the data folder is set (the lock
-// lies in it), and not by the MCP server or a render, which are no apps with a drawing of their own.
-const FIRST_INSTANCE = !process.argv.includes('--mcp') && !process.argv.includes('--konai-render') && app.requestSingleInstanceLock();
+// Whether this is the first konai-draw (with a window) over this data folder (main/instance.ts). A second one is
+// not turned away — two drawings can be open side by side that way — but it does not take the autosaved drawing's
+// file (see 'reopened-file'): two apps would hold the same file as theirs. Asked after the data folder is set, and
+// not by the MCP server or a render, which are no apps with a drawing of their own.
+const instance = process.argv.includes('--mcp') || process.argv.includes('--konai-render') ? null : claimInstance(app.getPath('userData'));
+const FIRST_INSTANCE = instance?.first ?? false;
+// However the app ends (quit, or exit at once), short of being killed.
+if (instance) process.on('exit', instance.release);
 
 /** A non-null object (arrays too), whose fields can be read and checked one by one. */
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
