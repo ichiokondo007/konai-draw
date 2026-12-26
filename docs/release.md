@@ -45,8 +45,9 @@
 
 ```bash
 gh workflow run release.yml --ref <ブランチ>
-gh run watch                       # 終わるまで待つ
-gh run download <run の番号>        # 配布物を手元に落とす
+gh run list --workflow release.yml --limit 1   # run の番号を見る
+gh run watch <run の番号>                       # 終わるまで待つ
+gh run download <run の番号>                    # 配布物を手元に落とす
 ```
 
 `release.yml`・`scripts/check-package.mjs`・`package.json`・`package-lock.json` を変える PR では、同じものが自動で動きます。
@@ -55,7 +56,7 @@ gh run download <run の番号>        # 配布物を手元に落とす
 
 - **Windows** — `…-setup.exe` でインストールして起動する。`…-portable.exe` をそのまま起動する。未署名なので、初回に Windows の警告（SmartScreen）が出ます。「詳細情報」→「実行」で進めます。
 - **Linux** — `chmod +x konai-draw-<版>-linux-x86_64.AppImage` のあと起動する。起動しないときは fuse 2 を入れます（[起動とパッケージ作成](getting-started.md)）。
-- ダウンロードが壊れていないかは `sha256sum -c SHA256SUMS.txt`（Windows は `Get-FileHash <ファイル>`）で確かめられます。
+- ダウンロードが壊れていないかは `sha256sum -c --ignore-missing SHA256SUMS.txt`（落としたファイルだけを確かめます）（Windows は `Get-FileHash <ファイル>`）で確かめられます。
 
 ## やり直すとき
 

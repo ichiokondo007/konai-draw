@@ -51,4 +51,4 @@ npm run dist
   ```
 
 - 起動しないときは fuse 2 を入れてください（Fedora：`sudo dnf install fuse fuse-libs`、Ubuntu：`sudo apt install libfuse2`）。
-- 開発者向け：`npm run check-package` で、できたパッケージの中身と、画面を出さずに起動してフォントが読めることを確かめられます。 `npm run check-package -- --appimage` は、AppImage のファイルそのものを確かめます。
+- 開発者向け：`npm run check-package` で、できたパッケージの中身と、画面を出さずに起動してフォントが読めることを確かめられます。`npm run check-package -- --appimage` は、AppImage のファイルそのものを確かめます。
