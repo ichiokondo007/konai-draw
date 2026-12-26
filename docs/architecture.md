@@ -900,6 +900,7 @@ sequenceDiagram
 | 対策 | 内容 |
 |---|---|
 | プロセスの分離 | `contextIsolation: true`、`nodeIntegration: false`、`sandbox: true` |
+| Linux のサンドボックス | AppImage の `.desktop` の `Exec` に `--no-sandbox` を入れない（`appImage.executableArgs: []`）。使えない所（Ubuntu 24.04 以降の既定）でだけ、AppRun が起動時に `--no-sandbox` を付ける |
 | 公開する API | preload で決めた関数だけを `window.konai` として公開する |
 | CSP | `default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:` |
 | 画面遷移 | `will-navigate` を止め、`setWindowOpenHandler` は常に deny |
