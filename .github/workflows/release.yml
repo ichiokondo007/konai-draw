@@ -1,0 +1,163 @@
+# Builds what people download — Windows: the NSIS installer and the portable exe, Linux: the AppImage — checks that
+# each package starts (check-package), and keeps the files.
+#   a v* tag pushed    → the files go onto a DRAFT GitHub Release (a prerelease below 1.0.0). Nothing is published:
+#                        the owner publishes the draft after trying the files on both systems.
+#   run by hand, or a pull request that touches the packaging → no release: the files stay as artifacts of the run.
+# The steps of a release are in docs/release.md. Signing and auto update are not done here.
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/release.yml
+      - scripts/check-package.mjs
+      - package.json
+      - package-lock.json
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  # The tag and package.json must name the same version, and a tagged commit must be on main.
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      prerelease: ${{ steps.read.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: read
+        shell: bash
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          # No leading zeros (as semver), so the first number below is read as a decimal one.
+          if ! [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "::error::package.json の version（$version）が x.y.z の形ではありません"; exit 1
+          fi
+          if [[ "$EVENT" == push ]]; then
+            if [[ "$REF_TYPE" != tag || "$REF_NAME" != "v$version" ]]; then
+              echo "::error::タグ $REF_NAME と package.json の version（$version）が合いません。タグは v$version にしてください"; exit 1
+            fi
+            git fetch --no-tags origin main
+            if ! git merge-base --is-ancestor "$GITHUB_SHA" FETCH_HEAD; then
+              echo "::error::タグ $REF_NAME のコミットが main に入っていません。main にマージしたコミットにタグを打ってください"; exit 1
+            fi
+          fi
+          # Everything below 1.0.0, and any x.y.z-something, is a prerelease.
+          if [[ "${version%%.*}" -lt 1 || "$version" == *-* ]]; then prerelease=true; else prerelease=false; fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+          echo "version $version (prerelease: $prerelease, event: $EVENT)" >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: version
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Ubuntu 24.04 does not let Electron's sandbox start without this.
+      - if: runner.os == 'Linux'
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - name: package
+        run: npm run dist
+      # Windows: what is in win-unpacked, and that it starts and answers as an MCP server.
+      - name: the packaged app starts (Windows)
+        if: runner.os == 'Windows'
+        run: npm run check-package
+      # Linux: the same checks on the AppImage file itself.
+      - name: the AppImage starts (Linux)
+        if: runner.os == 'Linux'
+        run: npm run check-package -- --appimage
+      - name: the files to hand out
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            files=("dist/konai-draw-$VERSION-windows-x64-setup.exe" "dist/konai-draw-$VERSION-windows-x64-portable.exe")
+          else
+            files=("dist/konai-draw-$VERSION-linux-x86_64.AppImage")
+          fi
+          mkdir upload
+          for f in "${files[@]}"; do
+            if [[ ! -f "$f" ]]; then echo "::error::$f ができていません"; ls -la dist; exit 1; fi
+            cp "$f" upload/
+          done
+          ls -la upload
+      - uses: actions/upload-artifact@v7
+        with:
+          name: konai-draw-${{ needs.version.outputs.version }}-${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+          path: upload/*
+          if-no-files-found: error
+          # A re-run of the same run uploads under the same name again.
+          overwrite: true
+          compression-level: 0
+          retention-days: 14
+
+  # Only for a tag: the files and their SHA-256 sums go onto a draft release. Publishing is the owner's step.
+  draft-release:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      VERSION: ${{ needs.version.outputs.version }}
+      PRERELEASE: ${{ needs.version.outputs.prerelease }}
+    steps:
+      - name: fetch the built files
+        run: |
+          gh run download "$GITHUB_RUN_ID" --dir artifacts
+          mkdir files
+          find artifacts -type f -exec mv {} files/ \;
+          cd files
+          sha256sum konai-draw-* > SHA256SUMS.txt
+          ls -la
+          cat SHA256SUMS.txt
+      - name: draft release
+        shell: bash
+        run: |
+          # A release for this tag may be there from an earlier run: a draft gets its files replaced, a published one is never touched.
+          # Only "release not found" means there is none: any other failure (network, API) stops here, so a second draft is never made by mistake.
+          if state=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>view.err); then
+            if [[ "$state" != true ]]; then
+              echo "::error::$TAG のリリースはもう公開されています。公開済みのリリースは書き換えません"; exit 1
+            fi
+            gh release upload "$TAG" files/* --clobber
+          elif ! grep -qi 'release not found' view.err; then
+            cat view.err >&2
+            echo "::error::$TAG のリリースがあるかを確かめられませんでした（上のエラー）。少し待って、この実行をやり直してください"; exit 1
+          else
+            flags=(--draft --verify-tag --title "konai-draw $VERSION" --generate-notes)
+            if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease); fi
+            gh release create "$TAG" files/* "${flags[@]}"
+          fi
+          echo "下書き: $(gh release view "$TAG" --json url --jq .url)" >> "$GITHUB_STEP_SUMMARY"
