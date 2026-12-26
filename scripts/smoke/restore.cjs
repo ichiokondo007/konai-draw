@@ -6985,7 +6985,7 @@ module.exports = async (ctx) => {
     wc.send('menu', 'new'); await sleep(500);
   }
 
-  // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
+  // ヘルプ > konai-draw について: a box with the name, version and build, licence; one button copies the version, the GitHub button opens the repository.
   {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');
     const about = help?.submenu?.items.find((m) => m.label === 'konai-draw について');
@@ -6994,8 +6994,12 @@ module.exports = async (ctx) => {
     const saved = stub.msgResponse;
     stub.msgResponse = 0; stub.lastBox = null; stub.openedUrl = null;
     about?.click(); await sleep(300);
-    check('about shows the name, version and licence', !!stub.lastBox && stub.lastBox.message === `konai-draw\nバージョン ${version}` && /MIT License © 2026 KD/.test(stub.lastBox.detail) && /Electron /.test(stub.lastBox.detail) && !!stub.lastBox.icon && stub.openedUrl === null, JSON.stringify(stub.lastBox && { message: stub.lastBox.message, detail: stub.lastBox.detail }));
-    stub.msgResponse = 1; stub.openedUrl = null;
+    check('about shows the name, version with its build, and licence', !!stub.lastBox && stub.lastBox.message.startsWith(`konai-draw\nバージョン ${version} (`) && /\(([0-9a-f]{7}(-dirty)?, )?\d{4}-\d{2}-\d{2}\)$/.test(stub.lastBox.message) && /MIT License © 2026 KD/.test(stub.lastBox.detail) && /Electron /.test(stub.lastBox.detail) && !!stub.lastBox.icon && stub.openedUrl === null, JSON.stringify(stub.lastBox && { message: stub.lastBox.message, detail: stub.lastBox.detail }));
+    stub.msgResponse = 1; stub.openedUrl = null; clipboard.clear();
+    about?.click(); await sleep(300);
+    const aboutCopied = await clipboard.readText();
+    check('its バージョンをコピー button copies the version and build as one line', stub.lastBox?.buttons?.[1] === 'バージョンをコピー' && aboutCopied.startsWith(`konai-draw ${version} (`) && /Z\)$/.test(aboutCopied) && stub.openedUrl === null, aboutCopied);
+    stub.msgResponse = 2; stub.openedUrl = null;
     about?.click(); await sleep(300);
     check('its GitHub button opens the repository', stub.openedUrl === 'https://github.com/ichiokondo007/konai-draw', String(stub.openedUrl));
     stub.msgResponse = saved;

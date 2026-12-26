@@ -67,8 +67,8 @@ async function run(label, cmd, args, { full = true } = {}) {
     const init = await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mcp-check', version: '1' } });
     check(`${label}: initialize`, init.result?.serverInfo?.name === 'konai-draw', JSON.stringify(init.error ?? '') + s.stderr().slice(0, 300) + (existsSync(note) ? ` [${readFileSync(note, 'utf8').trim()}]` : ''));
     // The version it names is this build's: package.json's, with the commit when git knows one.
-    const named = init.result?.serverInfo?.version ?? '';
-    check(`${label}: names its version and build`, (named === PKG_VERSION || named.startsWith(`${PKG_VERSION}+`)) && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9a-f]{7}(\.dirty)?)?$/.test(named), named);
+    const toldVersion = init.result?.serverInfo?.version ?? '';
+    check(`${label}: names its version and build`, (toldVersion === PKG_VERSION || toldVersion.startsWith(`${PKG_VERSION}+`)) && /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9a-f]{7}(\.dirty)?)?$/.test(toldVersion), toldVersion);
     s.notify('notifications/initialized', {});
     const list = await s.request('tools/list', {});
     const names = (list.result?.tools ?? []).map((t) => t.name).sort();

@@ -251,12 +251,14 @@ const ended = (child) => new Promise((done) => {
     for (let i; (i = buf.indexOf('\n')) >= 0;) {
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
-      try { const m = JSON.parse(line); waiting.get(m.id)?.(m); } catch { /* not a message */ }
+      // (An AppImage that unpacks itself writes the names of its files to the same output, and the first answer
+      // may come on the end of such a line: the message is read from where it starts.)
+      try { const m = JSON.parse(line.slice(Math.max(0, line.indexOf('{"')))); waiting.get(m.id)?.(m); } catch { /* not a message */ }
     }
   });
-  const request = (method, params) => new Promise((resolve) => {
+  const request = (method, params, ms = 40000) => new Promise((resolve) => {
     const id = next++;
-    const t = setTimeout(() => resolve({ error: { message: `no answer to ${method}` } }), 40000);
+    const t = setTimeout(() => resolve({ error: { message: `no answer to ${method}` } }), ms);
     waiting.set(id, (m) => { clearTimeout(t); resolve(m); });
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
   });
