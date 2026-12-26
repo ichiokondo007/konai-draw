@@ -9,6 +9,7 @@ import { fstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../konai-api.ts';
+import { reopenPlan } from '../core/reopen.ts';
 import type { ReopenedFile } from '../core/reopen.ts';
 import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
@@ -19,6 +20,7 @@ import { isSvgOfOurs } from '../core/svgContext.ts';
 import { carriedDrawing, exportBytes } from './pngExport.ts';
 import { createLiveWatch, revisionOfText } from './liveWatch.ts';
 import { noteAutosaveFile, reopenedFile } from './reopen.ts';
+import { parse as parseScene } from '../core/scene.ts';
 import type { LiveChange } from './liveWatch.ts';
 import { MAX_SELECTED, agentWrote, writeLiveState } from './liveState.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
@@ -53,6 +55,11 @@ let win: BrowserWindow | null = null;
 // settings and autosave are never touched — on every system; XDG_CONFIG_HOME does this on Linux only).
 if (process.env.KONAI_APP_DATA) app.setPath('userData', process.env.KONAI_APP_DATA);
 const userFile = (name: string): string => path.join(app.getPath('userData'), name);
+// Whether this is the only konai-draw (with a window) over this data folder. A second one is not turned away —
+// two drawings can be open side by side that way — but it does not take the autosaved drawing's file (see
+// 'reopened-file'): two apps would hold the same file as theirs. Asked after the data folder is set (the lock
+// lies in it), and not by the MCP server or a render, which are no apps with a drawing of their own.
+const FIRST_INSTANCE = !process.argv.includes('--mcp') && !process.argv.includes('--konai-render') && app.requestSingleInstanceLock();
 
 /** A non-null object (arrays too), whose fields can be read and checked one by one. */
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
@@ -206,7 +213,8 @@ ipcMain.handle('open-file', async (): Promise<OpenedFile | null> => {
     return null;
   }
   approvedPaths.add(file);
-  handedRevisions.set(file, revisionOfText(text));
+  // (A file that is no drawing is refused by the page, which keeps the drawing it has: that drawing — maybe this very file's, as it was — is not in step with what was read here.)
+  if (parseScene(text).ok) handedRevisions.set(file, revisionOfText(text));
   return { path: file, text };
 });
 
@@ -352,14 +360,16 @@ ipcMain.handle('autosave', async (_e, text: unknown, of: unknown): Promise<void>
 });
 /**
  * The file the autosaved drawing was saved to, as it is now (core/reopen.ts says what is done with it). The user
- * chose that path in a session before: it may be written again when the drawing comes back as that file's — the
- * file unchanged, or changed with nothing unsaved (the page then shows the file).
+ * chose that path in a session before: it may be written again when — and only when — the drawing comes back as
+ * that file's: the file unchanged, or changed into another drawing with nothing unsaved (the page then shows the file).
+ * A second konai-draw over the same data gets none: the first has the file, the second the drawing with no file.
  */
 ipcMain.handle('reopened-file', async (): Promise<ReopenedFile | null> => {
+  if (!FIRST_INSTANCE) return null;
   const text = await readText(userFile('autosave.konai'));
   if (text === null) return null;
   const found = await reopenedFile(app.getPath('userData'), text).catch(() => null);
-  if (found && found.text !== null && (found.found === 'same' || !found.dirty)) {
+  if (found && found.text !== null && reopenPlan(found, parseScene(found.text).ok).file === found.file) {
     approvedPaths.add(found.file);
     handedRevisions.set(found.file, revisionOfText(found.text));
   }

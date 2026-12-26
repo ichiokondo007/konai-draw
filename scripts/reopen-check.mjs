@@ -3,7 +3,7 @@
 // profile, as the smoke test is. Each start is one step of scripts/reopen/main.cjs; between the starts the
 // file is changed or taken away, as another program would. `npm run reopen-check`.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -12,7 +12,7 @@ const electron = createRequire(import.meta.url)('electron');
 const dir = mkdtempSync(join(tmpdir(), 'konai-reopen-check-'));
 mkdirSync(join(dir, 'profile'));
 mkdirSync(join(dir, 'work'));
-const A = join(dir, 'work', 'a.konai'), B = join(dir, 'work', 'b.konai');
+const A = join(dir, 'work', 'a.konai'), B = join(dir, 'work', 'b.konai'), D = join(dir, 'work', 'd.konai');
 /** What another program does while the app is closed: the drawing in `file` gets one more box. */
 const changeOutside = (file, word) => {
   const d = JSON.parse(readFileSync(file, 'utf8'));
@@ -20,10 +20,18 @@ const changeOutside = (file, word) => {
   d.elements.push({ ...box, id: `outside-${word}`, y: box.y + 400, labels: { center: word } });
   writeFileSync(file, JSON.stringify(d));
 };
-const AFTER = { unsaved: () => changeOutside(A, 'three'), taken: () => changeOutside(A, 'six'), both: () => rmSync(B) };
+// A file that does not answer, as one in a folder on a network that is away: a pipe nobody writes to (not on Windows).
+const PIPES = process.platform !== 'win32';
+const AFTER = {
+  unsaved: () => changeOutside(A, 'three'), taken: () => changeOutside(A, 'six'), both: () => rmSync(B),
+  held: () => { if (PIPES) { renameSync(D, `${D}.aside`); const made = spawnSync('mkfifo', [D]); if (made.status !== 0) throw new Error('mkfifo failed'); } },
+  stuck: () => { rmSync(D); renameSync(`${D}.aside`, D); },
+  crashed: () => writeFileSync(D, 'no drawing'),
+};
 let failed = false;
-for (const step of (process.env.KONAI_STEPS || 'save,saved,unsaved,outside,taken,both,gone,untitled').split(',')) {
+for (const step of (process.env.KONAI_STEPS || `save,saved,unsaved,outside,taken,both,gone,untitled,resave,held,${PIPES ? 'stuck,' : ''}crash,crashed,junk`).split(',')) {
   console.log(`--- ${step} ---`);
+  // (crash ends without closing its window: nothing is to be written then.)
   const res = spawnSync(electron, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/reopen/main.cjs'], {
     env: { ...process.env, KONAI_STEP: step, KONAI_PROFILE: join(dir, 'profile'), KONAI_REOPEN_WORK: join(dir, 'work') },
     encoding: 'utf8',

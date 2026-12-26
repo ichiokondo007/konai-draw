@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { REOPEN_FILE, noteAutosaveFile, reopenedFile } from '../src/main/reopen.ts';
 import { revisionOfText } from '../src/main/liveWatch.ts';
@@ -31,9 +32,35 @@ test('the note: the file is found as it was, changed, or gone', sandbox(async (d
   assert.deepEqual(await reopenedFile(userData, AUTOSAVE), { file, dirty: true, found: 'changed', text: `${SAVED} ` });
   rmSync(file);
   assert.deepEqual(await reopenedFile(userData, AUTOSAVE), { file, dirty: true, found: 'gone', text: null });
-  // A folder where the file was is no file to read either.
-  mkdirSync(file);
+  // Its folder gone too (a drive taken off, a folder moved).
+  await noteAutosaveFile(userData, AUTOSAVE, { file: join(dir, 'away', 'a.konai'), revision: revisionOfText(SAVED), dirty: false });
   assert.equal((await reopenedFile(userData, AUTOSAVE))?.found, 'gone');
+}));
+
+test('a file that is there and cannot be read: no plain file, too long, or no answer in time', sandbox(async (dir, userData) => {
+  const file = join(dir, 'a.konai'), note = { file, revision: revisionOfText(SAVED), dirty: true };
+  await noteAutosaveFile(userData, AUTOSAVE, note);
+  // A folder where the file was.
+  mkdirSync(file);
+  assert.deepEqual(await reopenedFile(userData, AUTOSAVE), { file, dirty: true, found: 'unreadable', text: null });
+  rmSync(file, { recursive: true });
+  // Longer than a drawing may be: not read at all.
+  writeFileSync(file, SAVED);
+  assert.equal((await reopenedFile(userData, AUTOSAVE, { maxBytes: SAVED.length }))?.found, 'same');
+  assert.deepEqual(await reopenedFile(userData, AUTOSAVE, { maxBytes: SAVED.length - 1 }), { file, dirty: true, found: 'unreadable', text: null });
+  // A file that does not answer (a folder on a network that is away): given up after the time allowed.
+  const from = Date.now();
+  assert.deepEqual(await reopenedFile(userData, AUTOSAVE, { timeoutMs: 60, stat: () => new Promise(() => undefined) }), { file, dirty: true, found: 'unreadable', text: null });
+  assert.ok(Date.now() - from < 2000, 'not waited for');
+  // No access.
+  assert.equal((await reopenedFile(userData, AUTOSAVE, { stat: () => Promise.reject(Object.assign(new Error('no'), { code: 'EACCES' })) }))?.found, 'unreadable');
+  // A pipe nobody writes to is not opened (reading it would wait for ever).
+  if (process.platform !== 'win32' && spawnSync('mkfifo', [join(dir, 'pipe.konai')]).status === 0) {
+    await noteAutosaveFile(userData, AUTOSAVE, { ...note, file: join(dir, 'pipe.konai') });
+    const t0 = Date.now();
+    assert.equal((await reopenedFile(userData, AUTOSAVE))?.found, 'unreadable');
+    assert.ok(Date.now() - t0 < 1000, 'the pipe is not waited for');
+  }
 }));
 
 test('the note is believed only for the autosave it was written with', sandbox(async (dir, userData) => {
@@ -84,6 +111,10 @@ test('what comes back: the autosave with its file, the newer file, or the autosa
     const gone = reopenPlan({ file, dirty, found: 'gone', text: null }, false);
     assert.deepEqual({ ...gone, say: null }, { show: 'autosave', file: null, dirty: true, say: null });
     assert.match(gone.say ?? '', /図\.konai が見つからない/);
+    // There, and not to be read (no access, no answer in time…): the same, said as it is.
+    const unreadable = reopenPlan({ file, dirty, found: 'unreadable', text: null }, false);
+    assert.deepEqual({ ...unreadable, say: null }, { show: 'autosave', file: null, dirty: true, say: null });
+    assert.match(unreadable.say ?? '', /図\.konai を読めない/);
   }
   // A Windows path's name.
   assert.match(reopenPlan({ file: 'C:\\Users\\k\\図 2.konai', dirty: true, found: 'gone', text: null }, false).say ?? '', /^図 2\.konai が/);

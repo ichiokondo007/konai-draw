@@ -188,6 +188,10 @@ async function start() {
       if (plan.file && link) editor.liveArm(link.text);
       if (plan.say) editor.toast(plan.say);
     }
+    // What comes back is decided (the drawing of the time before, or nothing): from here the autosave is written.
+    // Not before — a window closed, or something drawn, while the start waits would write over that drawing —
+    // and not at all when the start fails before this line (the autosave of the time before is then kept).
+    editor.startAutosave();
   }
   // The settings (themes, defaults, the fonts' order): the user's file; nothing of them is needed to draw.
   await editor.loadSettings().catch(() => undefined);

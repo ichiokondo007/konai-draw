@@ -11,29 +11,52 @@
 //   both      unsaved changes and a file changed outside: the person's drawing comes back, with no file (so
 //             that nothing is written over); it is saved as b.konai, and b.konai is taken away
 //   gone      the file is no more: the drawing comes back with no file, unsaved. Then a new drawing, not saved
-//   untitled  a drawing that never had a file comes back with none
-const { app, BrowserWindow, dialog } = require('electron');
+//   untitled  a drawing that never had a file comes back with none; a path not opened or saved in this start is
+//             not noted as the autosave's file, whatever the page says
+//   resave    saved as c.konai, then as d.konai: the autosave notes it at once (not a second later); then a
+//             change, not saved
+//   held      a start that is held up before the drawing is back (the preferences come 6 s late): what is drawn
+//             and the closing of the window meanwhile write no autosave — the one of the start before is kept
+//   stuck     (not on Windows) d.konai does not answer — it is a pipe nobody writes to, as a folder on a network
+//             that is away: the start goes on within seconds, with the person's drawing and no file
+//   crash     saved to d.konai and the app is gone at once, without closing
+//   crashed   it comes back as d.konai, saved. A second konai-draw started meanwhile gets the drawing with no
+//             file (the first has the file). Then d.konai is made into something that is no drawing
+//   junk      the drawing comes back with no file; the path is not one the page may write
+//   secondary (started by crashed) says what came back and is gone
+const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const step = process.env.KONAI_STEP, profile = process.env.KONAI_PROFILE, work = process.env.KONAI_REOPEN_WORK;
 if (!step || !profile || !work) throw new Error('KONAI_STEP, KONAI_PROFILE and KONAI_REOPEN_WORK are required');
 app.setPath('userData', profile);
-const stub = { nextSave: null, saveAsked: 0, asked: 0 };
+const stub = { nextSave: null, nextOpen: null, saveAsked: 0, asked: 0 };
 // "Unsaved changes": cancelled, and counted.
 dialog.showMessageBox = async () => { stub.asked++; return { response: 2 }; };
-dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+dialog.showOpenDialog = async () => stub.nextOpen ?? { canceled: true, filePaths: [] };
 dialog.showSaveDialog = async () => { stub.saveAsked++; return stub.nextSave ?? { canceled: true }; };
 dialog.showErrorBox = () => undefined;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// held: the start is held up before the drawing is back — the preferences, the first thing it asks for, come late.
+const HELD_MS = 6000;
+if (step === 'held') {
+  const handle = ipcMain.handle.bind(ipcMain);
+  ipcMain.handle = (channel, fn) => handle(channel, channel === 'load-prefs' ? async (...args) => { await sleep(HELD_MS); return fn(...args); } : fn);
+}
+const NOTE = path.join(profile, 'autosave-file.json'), AUTOSAVE = path.join(profile, 'autosave.konai');
+const bytes = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const before = { autosave: bytes(AUTOSAVE), note: bytes(NOTE) };
 require('../../out/main.cjs');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const failures = [];
 const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
   if (!ok) failures.push(name);
 };
-const A = path.join(work, 'a.konai'), B = path.join(work, 'b.konai');
+const A = path.join(work, 'a.konai'), B = path.join(work, 'b.konai'), C = path.join(work, 'c.konai'), D = path.join(work, 'd.konai');
+const noted = () => { try { return JSON.parse(fs.readFileSync(NOTE, 'utf8')); } catch { return null; } };
 const texts = (file) => JSON.parse(fs.readFileSync(file, 'utf8')).elements.map((el) => el.labels?.center).filter(Boolean).sort().join(',');
 app.whenReady().then(async () => {
   await sleep(1500);
@@ -45,9 +68,13 @@ app.whenReady().then(async () => {
   for (let i = 0; i < 120 && !(await js('!!window.__konaiDebug').catch(() => false)); i++) await sleep(250);
   const until = async (code, ms = 10000) => { const end = Date.now() + ms; for (;;) { if (await js(code).catch(() => false)) return true; if (Date.now() > end) return false; await sleep(80); } };
   // The start is over when the title is set as the drawing is (the last thing it does but for the focus): a
-  // slow machine (the CI's) is waited for, not slept through.
-  await until(`document.title.endsWith(' — konai-draw') && document.title.startsWith('● ') === window.__konaiDebug.state.dirty`, 30000);
+  // slow machine (the CI's) is waited for, not slept through. (held: the start is not over while the step runs.)
+  const started = Date.now();
+  if (step !== 'held') await until(`document.title.endsWith(' — konai-draw') && document.title.startsWith('● ') === window.__konaiDebug.state.dirty`, 30000);
+  const startMs = Date.now() - started;
   await sleep(500);
+  /** The autosave's timer (1 s) kept from running: what is written then is written by a save or a closing alone. */
+  const noTimer = () => js(`(() => { const st = window.setTimeout; window.__st = st; window.setTimeout = (f, ms, ...a) => (ms === 1000 ? 0 : st(f, ms, ...a)); })()`);
   const now = () => js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }; })()`);
   const draw = async (word, x) => { await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: ${x}, y: 300, width: 160, height: 80, labels: { center: ${JSON.stringify(word)} } } }])`); await sleep(150); };
   const menu = async (name) => { wc.send('menu', name); await sleep(1000); };
@@ -63,14 +90,23 @@ app.whenReady().then(async () => {
     const t = await now();
     check('the drawing is saved to a.konai', t.file === A && t.dirty === false && fs.existsSync(A) && texts(A) === 'one', JSON.stringify(t));
     // Not only at closing: an app that is killed must find its saved drawing saved too.
-    const note = path.join(profile, 'autosave-file.json');
-    const noted = () => { try { return JSON.parse(fs.readFileSync(note, 'utf8')); } catch { return null; } };
     for (let i = 0; i < 60 && noted()?.dirty !== false; i++) await sleep(100);
     check('the autosave notes the file and that the drawing is saved there, soon after saving', noted()?.file === A && noted()?.dirty === false, JSON.stringify(noted()));
   } else if (step === 'saved') {
     check('a saved drawing comes back with its file, as saved', s.file === A && s.dirty === false && s.texts === 'one' && s.title === 'a.konai — konai-draw', said);
     await menu('open');
     check('opening another drawing then does not ask about unsaved changes', stub.asked === 0, String(stub.asked));
+    // The file, made into something that is no drawing for a moment, is opened again: it is refused, and is not
+    // what the drawing is in step with — put back as it was, it comes back as it is here (the next step).
+    const good = fs.readFileSync(A, 'utf8');
+    fs.writeFileSync(A, 'no drawing');
+    stub.nextOpen = { canceled: false, filePaths: [A] };
+    await menu('open');
+    stub.nextOpen = null;
+    const refused = await now();
+    check('a file that is no drawing is not opened; the drawing stays', refused.file === A && refused.texts === 'one' && refused.toast.includes('開けませんでした'), JSON.stringify(refused));
+    fs.writeFileSync(A, good);
+    await sleep(1500);
     await draw('two', 440);
     check('a change after that is unsaved', (await now()).dirty === true);
   } else if (step === 'unsaved') {
@@ -111,13 +147,77 @@ app.whenReady().then(async () => {
   } else if (step === 'untitled') {
     check('a drawing that had no file comes back with none, unsaved', s.file === null && s.dirty === true && s.texts === 'alone' && s.title === '● 無題 — konai-draw' && s.toast === '', said);
     check('the file saved before it is untouched', texts(B) === 'five,four,one,three,two');
+    // A path the user neither opened nor saved in this start is not noted, whatever the page says of it.
+    await js(`window.konai.autosave(window.__konaiDebug.sceneText(), { file: ${JSON.stringify(B)}, dirty: false, seen: null })`);
+    check('the autosave notes no file the user did not open or save in this start', noted() === null && bytes(AUTOSAVE) !== null, JSON.stringify(noted()));
+  } else if (step === 'resave') {
+    await noTimer();
+    stub.nextSave = { canceled: false, filePath: C };
+    await save();
+    for (let i = 0; i < 100 && noted()?.file !== C; i++) await sleep(100);
+    check('saving notes the file with the autosave at once (the autosave\'s timer is off)', noted()?.file === C && noted()?.dirty === false, JSON.stringify(noted()));
+    stub.nextSave = { canceled: false, filePath: D };
+    wc.send('menu', 'saveAs');
+    for (let i = 0; i < 100 && noted()?.file !== D; i++) await sleep(100);
+    const t = await now();
+    check('saved under another name: the new file is noted at once', noted()?.file === D && noted()?.dirty === false && t.file === D && texts(D) === 'alone', JSON.stringify([noted(), t]));
+    await js(`(() => { window.setTimeout = window.__st; })()`);
+    await draw('more', 440);
+    check('a change after that is unsaved', (await now()).dirty === true && texts(D) === 'alone');
+  } else if (step === 'held') {
+    // The start waits for its preferences: what is drawn meanwhile, and the closing of the window, write nothing.
+    await draw('early', 640);
+    await sleep(1600);
+    check('the start is still held up: the drawing of the start before is not back yet', Date.now() - started < HELD_MS - 1500 && (await now()).texts === 'early', String(Date.now() - started));
+    check('nothing is autosaved before the drawing of the start before is back', bytes(AUTOSAVE) === before.autosave && bytes(NOTE) === before.note && before.autosave !== null && before.note !== null);
+  } else if (step === 'stuck') {
+    check('a file that does not answer: the start goes on within seconds', startMs < 10000, `${startMs} ms`);
+    check('the person\'s drawing comes back with no file, unsaved, and that is said', s.file === null && s.dirty === true && s.texts === 'alone,more' && s.title === '● 無題 — konai-draw' && s.toast.includes('d.konai') && s.toast.includes('読めない'), said);
+  } else if (step === 'crash') {
+    // Whatever came back (d.konai on Windows, where the step before is left out; no file elsewhere): saved to d.konai.
+    await noTimer();
+    stub.nextSave = { canceled: false, filePath: D };
+    await save();
+    for (let i = 0; i < 100 && !(noted()?.file === D && noted()?.dirty === false); i++) await sleep(100);
+    check('saved to d.konai, and noted', noted()?.file === D && noted()?.dirty === false && texts(D) === 'alone,more', JSON.stringify(noted()));
+    console.log(`END ${failures.length} failed`);
+    // Gone at once, as an app that is killed: nothing is written at closing.
+    app.exit(failures.length ? 1 : 0);
+    return;
+  } else if (step === 'crashed') {
+    check('after a save and a crash the drawing comes back with its file, as saved', s.file === D && s.dirty === false && s.texts === 'alone,more' && s.toast === '', said);
+    // A second konai-draw over the same data, while this one runs.
+    const second = await new Promise((done) => {
+      const child = spawn(process.execPath, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', __filename], { env: { ...process.env, KONAI_STEP: 'secondary' } });
+      let out = '';
+      child.stdout.on('data', (d) => { out += d; });
+      const timer = setTimeout(() => child.kill(), 60000);
+      child.on('exit', () => { clearTimeout(timer); done(out); });
+    });
+    const line = second.split('\n').find((l) => l.startsWith('SECOND '));
+    const other = line ? JSON.parse(line.slice(7)) : null;
+    check('a second konai-draw started meanwhile gets the drawing with no file, unsaved (the first has the file)', !!other && other.file === null && other.dirty === true && other.texts === 'alone,more', line ?? second.slice(-300));
+    check('the first still has its file', (await now()).file === D);
+  } else if (step === 'secondary') {
+    console.log(`SECOND ${said}`);
+    app.exit(0);
+    return;
+  } else if (step === 'junk') {
+    check('a file that is no drawing any more: the drawing comes back with no file, unsaved, and that is said', s.file === null && s.dirty === true && s.texts === 'alone,more' && s.toast.includes('d.konai') && s.toast.includes('図として読めない'), said);
+    check('its path is not one the page may write or follow', await js(`window.konai.liveWatch(${JSON.stringify(D)}, 'x')`) === false && fs.readFileSync(D, 'utf8') === 'no drawing');
   } else check(`a step named ${step}`, false);
 
   check('the page reported no errors or warnings', problems.length === 0, problems.join(' | '));
   if (problems.length) console.log(`PROBLEMS ${problems.join(' | ')}`);
   console.log(`END ${failures.length} failed`);
   // Closed as a person closes it: the page writes its autosave, then the window goes and the app quits.
-  app.on('will-quit', (e) => { e.preventDefault(); app.exit(failures.length ? 1 : 0); });
+  app.on('will-quit', (e) => {
+    e.preventDefault();
+    // held: the closing wrote nothing either.
+    if (step === 'held' && (bytes(AUTOSAVE) !== before.autosave || bytes(NOTE) !== before.note)) { console.log('FAIL closing the window before the drawing is back writes no autosave'); failures.push('held'); }
+    else if (step === 'held') console.log('ok   closing the window before the drawing is back writes no autosave');
+    app.exit(failures.length ? 1 : 0);
+  });
   win.close();
   await sleep(8000);
   console.log('FAIL the window did not close');

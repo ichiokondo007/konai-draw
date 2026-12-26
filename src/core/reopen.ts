@@ -8,9 +8,9 @@ export interface ReopenedFile {
   file: string;
   /** The autosaved drawing had changes not yet saved to the file. */
   dirty: boolean;
-  /** The file now: as the app last saw it, changed since, or not to be read (gone, moved, no access). */
-  found: 'same' | 'changed' | 'gone';
-  /** The file's content now; null when it is not to be read. */
+  /** The file now: as the app last saw it, changed since, no longer there (gone, moved), or not to be read (no access, no answer in time, no plain file, too long). */
+  found: 'same' | 'changed' | 'gone' | 'unreadable';
+  /** The file's content now; null when it is not there or not to be read. */
   text: string | null;
 }
 
@@ -41,5 +41,6 @@ export function reopenPlan(link: ReopenedFile | null, fileIsDrawing: boolean): R
     return { show: 'autosave', file: null, dirty: true, say: `${name} は、閉じている間に変わっていました。保存していない変更を残すため、無題の図として戻しました（保存すると、保存先を選べます）` };
   }
   if (link.found === 'changed') return { show: 'autosave', file: null, dirty: true, say: `${name} を図として読めないので、無題の図として戻しました` };
-  return { show: 'autosave', file: null, dirty: true, say: `${name} が見つからないので、無題の図として戻しました` };
+  if (link.found === 'gone') return { show: 'autosave', file: null, dirty: true, say: `${name} が見つからないので、無題の図として戻しました` };
+  return { show: 'autosave', file: null, dirty: true, say: `${name} を読めないので、無題の図として戻しました` };
 }
