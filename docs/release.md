@@ -1,6 +1,6 @@
 # リリースの手順
 
-[konai-draw](../README.md) · [開発ガイド](development.md) · [起動とパッケージ作成](getting-started.md)
+[konai-draw](../README.md) · [開発ガイド](development.md) · [起動とパッケージ作成](getting-started.md) · [受け入れ確認の手順](acceptance.md)
 
 配布物（Windows のインストーラーとポータブル版、Linux の AppImage）は、GitHub Actions の `release` ワークフロー（`.github/workflows/release.yml`）が作ります。手元でコンパイルする必要はありません。
 
@@ -20,7 +20,7 @@
    ```
 
 5. **CI が下書きを作る** — タグの push で `release` ワークフローが動き、GitHub Release の**下書き**に配布物を付けます。1.0.0 より前は Pre-release の印が付きます。下書きは公開されず、リポジトリに書き込める人にだけ見えます。
-6. **両 OS で受け入れ確認をする** — [Releases](https://github.com/ichiokondo007/konai-draw/releases) の下書きから、Windows と Linux でファイルをダウンロードして確かめます（下の「受け入れ確認」）。
+6. **両 OS で受け入れ確認をする** — [Releases](https://github.com/ichiokondo007/konai-draw/releases) の下書きから、Windows と Linux でファイルをダウンロードして、[受け入れ確認の手順](acceptance.md) を上から順に通します（Linux 20〜25 分、Windows 25〜30 分）。
 7. **公開する** — 問題がなければ、下書きの「Edit」から説明を整えて「Publish release」を押します。公開は人が行います。CI は公開しません。
 
 ## できるファイル
@@ -54,9 +54,10 @@ gh run download <run の番号>                    # 配布物を手元に落と
 
 ## 受け入れ確認
 
-- **Windows** — `…-setup.exe` でインストールして起動する。`…-portable.exe` をそのまま起動する。未署名なので、初回に Windows の警告（SmartScreen）が出ます。「詳細情報」→「実行」で進めます。
-- **Linux** — `chmod +x konai-draw-<版>-linux-x86_64.AppImage` のあと起動する。起動しないときは fuse 2 を入れます（[起動とパッケージ作成](getting-started.md)）。
-- ダウンロードが壊れていないかは `sha256sum -c --ignore-missing SHA256SUMS.txt`（落としたファイルだけを確かめます）（Windows は `Get-FileHash <ファイル>`）で確かめられます。
+手順は [受け入れ確認の手順](acceptance.md) にあります。準備（ダウンロードとチェックサム）、共通の確認、OS ごとの確認、AI 連携の決まったシナリオ、公開してよい条件と、だめだったときの伝え方を、チェックボックスで並べています。
+
+- 配布物を落とす所は、下書き（タグを打ったとき）か、実行結果の Artifacts（上の「リリースを作らずに通しで試す」）です。Artifacts には `SHA256SUMS.txt` が無いので、手順の P2 は飛ばします。`gh run download` は Artifact の名前のフォルダ（`konai-draw-<版>-linux/` など）の中にファイルを置くので、`konai-acceptance` の直下に移してから始めます。`gh` で落とした exe では、Windows の警告（手順の W1・W4）が出ないことがあります。
+- 未署名なので、Windows では初回に警告（SmartScreen）が出ます。Linux で起動しないときは fuse 2 を入れます（[起動とパッケージ作成](getting-started.md)）。
 
 ## やり直すとき
 

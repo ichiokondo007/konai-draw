@@ -39,7 +39,7 @@
 - `tests/*.test.ts` ユニットテスト。Node.js が `.ts` をそのまま実行します。
 - `scripts/smoke/` 実際のアプリを起動して操作を確かめる確認テスト（`npm run smoke`。入口は `main.cjs`、段階ごとに `draw.cjs`・`restore.cjs`）。
 - `scripts/check-package.mjs` できたパッケージの確認（`npm run check-package`。Linux では `npm run check-package -- --appimage` で AppImage のファイルそのものを確かめます）。
-- `.github/workflows/release.yml` 配布物を作るワークフロー。手順は [リリースの手順](release.md)。
+- `.github/workflows/release.yml` 配布物を作るワークフロー。手順は [リリースの手順](release.md)、公開前に人が確かめる項目は [受け入れ確認の手順](acceptance.md)。
 
 ## 図の質を測る（評価セット）
 
