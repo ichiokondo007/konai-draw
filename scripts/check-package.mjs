@@ -1,15 +1,46 @@
 // Checks the packaged app in dist/ (Linux: linux-unpacked, Windows: win-unpacked): what went into it, and that
 // it starts with its fonts and answers as an MCP server. The app runs with a throwaway data folder
 // (KONAI_APP_DATA), so it never touches the owner's own; on Linux it runs headless and never appears on the desktop.
+// With --appimage (Linux) the file people download is checked in place of linux-unpacked: dist/*.AppImage is
+// unpacked into a scratch folder, its contents are checked and started, and the MCP server is the AppImage itself.
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WINDOWS = process.platform === 'win32';
-const UNPACKED = join(ROOT, 'dist', WINDOWS ? 'win-unpacked' : 'linux-unpacked');
+const APPIMAGE_MODE = process.argv.includes('--appimage');
+/** A scratch folder taken away; on Windows a program that just ended may hold it for a moment — tried again, and no failure of the check. */
+const cleared = (dir) => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }); } catch { /* left to the system's cleaning */ } };
+
+/** With --appimage: the one AppImage in dist/ and the scratch folder it is unpacked into (taken away when this ends). */
+let appImage = null, appImageDir = null;
+if (APPIMAGE_MODE) {
+  if (process.platform !== 'linux') {
+    console.log('FAIL --appimage は Linux でだけ使えます');
+    process.exit(1);
+  }
+  const dist = join(ROOT, 'dist');
+  const found = existsSync(dist) ? readdirSync(dist).filter((f) => f.endsWith('.AppImage')) : [];
+  if (found.length !== 1) {
+    console.log(`FAIL dist に AppImage が 1 つだけある必要があります（${found.length} 個：${found.join(', ')}）。dist を消してから npm run dist を実行してください`);
+    process.exit(1);
+  }
+  appImage = join(dist, found[0]);
+  chmodSync(appImage, 0o755);
+  appImageDir = mkdtempSync(join(tmpdir(), 'konai-appimage-'));
+  process.on('exit', () => cleared(appImageDir));
+  // The AppImage unpacks itself (no FUSE needed) into ./squashfs-root.
+  const unpacked = spawnSync(appImage, ['--appimage-extract'], { cwd: appImageDir, stdio: ['ignore', 'ignore', 'pipe'] });
+  if (unpacked.status !== 0) {
+    console.log(`FAIL ${found[0]} を展開できませんでした（${unpacked.status ?? unpacked.error?.message}）\n${String(unpacked.stderr ?? '').slice(-500)}`);
+    process.exit(1);
+  }
+  console.log(`checking ${found[0]}`);
+}
+const UNPACKED = APPIMAGE_MODE ? join(appImageDir, 'squashfs-root') : join(ROOT, 'dist', WINDOWS ? 'win-unpacked' : 'linux-unpacked');
 const ASAR = join(UNPACKED, 'resources', 'app.asar');
 const BINARY = join(UNPACKED, WINDOWS ? 'konai-draw.exe' : 'konai-draw');
 const TIMEOUT = 30000;
@@ -192,13 +223,12 @@ const ended = (child) => new Promise((done) => {
   child.once('exit', () => { clearTimeout(t); done(); });
   child.stdin.end();
 });
-/** A scratch folder taken away; on Windows a program that just ended may hold it for a moment — tried again, and no failure of the check. */
-const cleared = (dir) => { try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 150 }); } catch { /* left to the system's cleaning */ } };
-
 // ---- konai-draw --mcp: the MCP server from the package, drawing a file and rendering it (no window) ----
 {
   const work = mkdtempSync(join(tmpdir(), 'konai-package-mcp-'));
-  const mcp = spawn(BINARY, ['--ozone-platform=headless', '--mcp'], { cwd: work, env: { ...process.env, XDG_CONFIG_HOME: config, KONAI_APP_DATA: join(config, 'konai-draw') }, stdio: ['pipe', 'pipe', 'pipe'] });
+  // With --appimage the server is the AppImage file itself, started as a downloaded one is (it unpacks itself
+  // and runs: APPIMAGE_EXTRACT_AND_RUN, so no FUSE is needed).
+  const mcp = spawn(appImage ?? BINARY, ['--ozone-platform=headless', '--mcp'], { cwd: work, env: { ...process.env, XDG_CONFIG_HOME: config, KONAI_APP_DATA: join(config, 'konai-draw'), ...(appImage ? { APPIMAGE_EXTRACT_AND_RUN: '1' } : {}) }, stdio: ['pipe', 'pipe', 'pipe'] });
   let buf = '', next = 1;
   const waiting = new Map();
   mcp.stdout.on('data', (d) => {

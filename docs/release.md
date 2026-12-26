@@ -1,0 +1,76 @@
+# リリースの手順
+
+[konai-draw](../README.md) · [開発ガイド](development.md) · [起動とパッケージ作成](getting-started.md)
+
+配布物（Windows のインストーラーとポータブル版、Linux の AppImage）は、GitHub Actions の `release` ワークフロー（`.github/workflows/release.yml`）が作ります。手元でコンパイルする必要はありません。
+
+1.0.0 より前の版はすべてベータ（GitHub では Pre-release）です。版は 0.9.x で進め、公開時に 1.0.0 にします。
+
+## 流れ
+
+1. **版を上げる** — 作業ブランチで `npm version <新しい版> --no-git-tag-version`（例 `npm version 0.9.4 --no-git-tag-version`）。`package.json` と `package-lock.json` の版が変わります。タグはまだ打ちません。
+2. **PR を作る** — main 向けの PR にします。`package.json` が変わるので、PR の上でも `release` ワークフローが動き、両 OS で配布物ができて起動することを確かめます（リリースは作りません）。
+3. **マージする** — PR のチェックが通ったら main にマージします。
+4. **タグを打つ** — マージ後の main のコミットに `v<版>` のタグを打って push します。
+
+   ```bash
+   git switch main && git pull
+   git tag v0.9.4
+   git push origin v0.9.4
+   ```
+
+5. **CI が下書きを作る** — タグの push で `release` ワークフローが動き、GitHub Release の**下書き**に配布物を付けます。1.0.0 より前は Pre-release の印が付きます。下書きは公開されず、リポジトリに書き込める人にだけ見えます。
+6. **両 OS で受け入れ確認をする** — [Releases](https://github.com/ichiokondo007/konai-draw/releases) の下書きから、Windows と Linux でファイルをダウンロードして確かめます（下の「受け入れ確認」）。
+7. **公開する** — 問題がなければ、下書きの「Edit」から説明を整えて「Publish release」を押します。公開は人が行います。CI は公開しません。
+
+## できるファイル
+
+| ファイル | 中身 |
+| --- | --- |
+| `konai-draw-<版>-windows-x64-setup.exe` | Windows のインストーラー（インストール先を選べます） |
+| `konai-draw-<版>-windows-x64-portable.exe` | Windows のポータブル版（インストール不要） |
+| `konai-draw-<版>-linux-x86_64.AppImage` | Linux の AppImage |
+| `SHA256SUMS.txt` | 上の 3 つの SHA-256（下書きにだけ付きます） |
+
+## ワークフローが確かめること
+
+- タグ（`v0.9.4`）と `package.json` の版（`0.9.4`）が同じこと。違えば失敗し、何も作りません。
+- タグのコミットが main に入っていること。
+- 配布物が起動すること（`npm run check-package`）。Windows は `dist\win-unpacked` を、Linux は AppImage そのもの（`npm run check-package -- --appimage`）を、画面を出さずに起動して、同梱物・フォント・MCP サーバーを確かめます。
+- 同じタグの下書きがもうあれば、ファイルを置き換えます。公開済みのリリースは書き換えません（失敗します）。
+
+## リリースを作らずに通しで試す
+
+タグを打たずに、ブランチの上で配布物だけ作れます。リリースは作られず、ファイルは実行結果の Artifacts に 14 日間残ります。
+
+```bash
+gh workflow run release.yml --ref <ブランチ>
+gh run watch                       # 終わるまで待つ
+gh run download <run の番号>        # 配布物を手元に落とす
+```
+
+`release.yml`・`scripts/check-package.mjs`・`package.json`・`package-lock.json` を変える PR では、同じものが自動で動きます。
+
+## 受け入れ確認
+
+- **Windows** — `…-setup.exe` でインストールして起動する。`…-portable.exe` をそのまま起動する。未署名なので、初回に Windows の警告（SmartScreen）が出ます。「詳細情報」→「実行」で進めます。
+- **Linux** — `chmod +x konai-draw-<版>-linux-x86_64.AppImage` のあと起動する。起動しないときは fuse 2 を入れます（[起動とパッケージ作成](getting-started.md)）。
+- ダウンロードが壊れていないかは `sha256sum -c SHA256SUMS.txt`（Windows は `Get-FileHash <ファイル>`）で確かめられます。
+
+## やり直すとき
+
+- **下書きの中身を作り直す**（同じコミットのまま）— Actions の該当の実行で「Re-run all jobs」。下書きのファイルが置き換わります。
+- **直しが要る** — 下書きとタグを消し、直しを PR で main に入れてから、タグを打ち直します。公開前なら同じ版のままで構いません。
+
+  ```bash
+  gh release delete v0.9.4 --yes          # 下書きを消す
+  git push origin --delete v0.9.4         # リモートのタグを消す
+  git tag -d v0.9.4                       # 手元のタグを消す
+  ```
+
+- **公開したあと**に直すときは、版を上げて最初からやります。公開済みのタグは動かしません。
+
+## まだやっていないこと
+
+- **コード署名** — していません。Windows では SmartScreen の警告が出ます。
+- **自動更新** — ありません。新しい版は Releases から入れ直します。

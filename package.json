@@ -74,7 +74,14 @@
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "${name}-${version}-windows-${arch}-setup.${ext}"
+    },
+    "portable": {
+      "artifactName": "${name}-${version}-windows-${arch}-portable.${ext}"
+    },
+    "appImage": {
+      "artifactName": "${name}-${version}-linux-${arch}.${ext}"
     },
     "linux": {
       "target": [
