@@ -247,6 +247,8 @@ interface KonaiDebug {
   idTags: () => unknown;
   /** The small map: whether it is open, what it last showed, how often it drew. */
   navigator: () => unknown;
+  /** The pencil fills kept as bitmaps: how many, how big; with `on`, turned on or off first (off: every line drawn, as an export draws). For the checks that hold the two pictures together. */
+  fillBitmaps: (on?: boolean) => unknown;
 }
 
 declare global {
@@ -305,4 +307,8 @@ window.__konaiDebug = {
   exportDrawing: (text, options) => editor.exportDrawing(text, options),
   idTags: () => editor.idTags(),
   navigator: () => editor.navigatorInfo(),
+  fillBitmaps: (on) => {
+    if (on !== undefined) { editor.fillBitmaps.enabled = on; editor.fillBitmaps.clear(); editor.requestDraw(); }
+    return editor.fillBitmaps.stats();
+  },
 };

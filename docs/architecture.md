@@ -135,7 +135,8 @@ flowchart LR
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
 | UI | `src/importImage.ts` | `out/app.js` に含む | 画像のバイト列を検査し、大きすぎれば縮め、内容から ID を付けて取り込む |
 | 描画 | `src/render.ts` | `out/app.js` に含む | シーン（付箋の紙・影・折り返した文字・日付、ぼかし、持ち主の直後に乗算で描く塗りを含む。塗りつぶしの探す絵 `plain` も）の描画の入口（`drawElement`・`drawScene`）と、図形・ペン・自由図形・蛍光ペン・塗り・画像。アプリの状態は持たない。下の `src/render/` の名前も出し直す |
-| 描画 | `src/render/shared.ts` | `out/app.js` に含む | 描画の部品どうしで使う物（強調色 `ACCENT`、rough.js の描き物のキャッシュ、角の丸い四角のパス） |
+| 描画 | `src/render/shared.ts` | `out/app.js` に含む | 描画の部品どうしで使う物（強調色 `ACCENT`、rough.js の描き物のキャッシュ、角の丸い四角のパス、えんぴつ塗りをビットマップから描く `drawFillBitmap`） |
+| 描画 | `src/render/fillBitmaps.ts` | `out/app.js` に含む | 画面のえんぴつ塗りをビットマップ（画面の画素そのままのタイル、1 辺 512px まで）で取っておく仕組み。作り直すのは、塗りの見た目（形・大きさ・色・塗りの設定・seed）、倍率・DPR・回転・不透明度が変わったとき。変わった最初のフレームは線で描き、同じ見た目が 2 フレーム続いたら作る（ズーム中・サイズ変更中は作らない）。パンとドラッグでは作り直さず、動かした要素のぶんだけ止まってから（150ms 後、操作が終わっていれば）その位置で作り直す。上限は「2,400 万画素」と「画面の 6 倍」の大きいほうで、古いタイルから捨てる。書き出し・塗りつぶしツール・スポイトの絵は使わない（線で描く）。canvas は呼び出し側（`editor.ts`）が渡すので DOM なしでテストできる |
 | 描画 | `src/render/text.ts` | `out/app.js` に含む | 文字・付箋（紙・影・折り返し・日付）、図形の中の文字（`drawShapeLabels`）、線のラベル（`drawLineLabel`）、フォント名（`fontFor`） |
 | 描画 | `src/render/table.ts` | `out/app.js` に含む | 表（背景とセルの色を丸い角で切り抜き、内側の線・見出しの線・外枠、セルの文字）と、選んだセルの枠（`drawCellRange`） |
 | 描画 | `src/render/blur.ts` | `out/app.js` に含む | ぼかし（`drawBlur`）とその作業用キャンバス、ぼかしの点線の枠 |

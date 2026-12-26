@@ -101,10 +101,20 @@ export function drawNote(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: Not
 }
 
 
-/** Measuring text in a font on this context (its font is changed and not put back). */
-export const measureOn = (ctx: CanvasRenderingContext2D) => (text: string, size: number, font: string): number => {
-  ctx.font = fontFor(size, font);
-  return ctx.measureText(text).width;
+/** A context's measure, made once: what was measured with it is kept by it (see cellLines in core/table.ts). */
+const measures = new WeakMap<CanvasRenderingContext2D, (text: string, size: number, font: string) => number>();
+
+/** Measuring text in a font on this context (its font is changed and not put back). One function per context. */
+export const measureOn = (ctx: CanvasRenderingContext2D) => {
+  let measure = measures.get(ctx);
+  if (!measure) {
+    measure = (text: string, size: number, font: string): number => {
+      ctx.font = fontFor(size, font);
+      return ctx.measureText(text).width;
+    };
+    measures.set(ctx, measure);
+  }
+  return measure;
 };
 
 /** A laid-out label's lines, in the colour given, from the top of the first. */

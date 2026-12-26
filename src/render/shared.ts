@@ -1,7 +1,10 @@
 // What the drawing modules share: the accent colour, and the drawables cached per element object.
+import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
 import { fillLayers } from '../core/look.ts';
-import type { DrawElement } from '../core/types.ts';
+import type { Box, DrawElement } from '../core/types.ts';
+import { drawablesBounds, fillKey } from './fillBitmaps.ts';
+import type { FillBitmaps } from './fillBitmaps.ts';
 
 export const ACCENT = '#0f766e';
 
@@ -56,3 +59,31 @@ export class TracedPath extends Path2D {
   override closePath(): void { super.closePath(); this.parts.push('Z'); }
 }
 const r2 = (v: number): number => Math.round(v * 100) / 100;
+
+/** The screen's pencil fills kept as bitmaps (see fillBitmaps.ts), drawn by rough.js. */
+export type PencilBitmaps = FillBitmaps<RoughCanvas>;
+
+/** What is worked out once for an element's fill (elements are replaced, never changed; their drawables are kept per element). */
+const known = new WeakMap<DrawElement, { key: string; bounds: Box }>();
+
+/**
+ * The element's pencil fill — `drawables`, inside `clip` when one is given — put on `ctx` from its bitmap. False
+ * when it was not drawn (no bitmaps here, as in an export; or see FillBitmaps.draw): the caller draws it itself.
+ */
+export function drawFillBitmap(
+  bitmaps: PencilBitmaps | undefined, ctx: CanvasRenderingContext2D, el: DrawElement, drawables: readonly Drawable[], clip?: (ctx: CanvasRenderingContext2D) => void,
+): boolean {
+  if (!bitmaps?.enabled || !drawables.length) return false;
+  let k = known.get(el);
+  if (!k) {
+    k = { key: fillKey(el), bounds: drawablesBounds(drawables) };
+    known.set(el, k);
+  }
+  return bitmaps.draw(ctx, {
+    id: el.id, key: k.key, anchor: [el.x, el.y], bounds: k.bounds,
+    paint: (c, rc) => {
+      clip?.(c);
+      for (const d of drawables) rc.draw(d);
+    },
+  });
+}

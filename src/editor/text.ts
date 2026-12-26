@@ -8,7 +8,7 @@ import { returnsToSelection } from '../core/tools.ts';
 import { toScreen } from '../core/view.ts';
 import { NOTE_DATE_SIZE, NOTE_PADDING, fitNote, noteDate, noteLines, refitNotes } from '../core/wrap.ts';
 import { fontFor } from '../render.ts';
-import { TABLE_PAD_X, cellBox, cellFont, cellLines, insertRow, refitTables, tableFont, tableFontSize, tableLineHeight, updateCells } from '../core/table.ts';
+import { TABLE_PAD_X, cellBox, cellFont, cellLines, forgetCellLines, insertRow, refitTables, tableFont, tableFontSize, tableLineHeight, updateCells } from '../core/table.ts';
 import type { CellRef } from '../core/table.ts';
 import type { DrawElement, NoteElement, TableElement, TextElement } from '../core/types.ts';
 import type { Editor, EditTarget } from './editor.ts';
@@ -449,7 +449,11 @@ export function installText(editor: Editor): void {
   editor.startEditing = startEditing;
   editor.finishEditing = finishEditing;
 
-  document.fonts.addEventListener('loadingdone', fixTextSizes);
+  // A font that came measures its texts differently: the tables' wrapped lines are worked out again, first.
+  document.fonts.addEventListener('loadingdone', () => {
+    forgetCellLines();
+    fixTextSizes();
+  });
   textArea.addEventListener('input', () => {
     if (standby) promoteStandby();
     growNote();
