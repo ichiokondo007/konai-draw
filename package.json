@@ -82,7 +82,8 @@
       "artifactName": "${name}-${version}-windows-${arch}-portable.${ext}"
     },
     "appImage": {
-      "artifactName": "${name}-${version}-linux-${arch}.${ext}"
+      "artifactName": "${name}-${version}-linux-${arch}.${ext}",
+      "executableArgs": []
     },
     "linux": {
       "target": [

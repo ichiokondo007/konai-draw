@@ -28,7 +28,12 @@ app.whenReady().then(async () => {
   await sleep(1500);
   const win = BrowserWindow.getAllWindows()[0];
   const wc = win.webContents;
-  if (process.platform !== 'win32') win.setContentSize(1280, 772);
+  // The page is 1280 wide, as the checks of where things are suppose (see scripts/smoke/main.cjs). On Windows the
+  // window is a real one and no wider than the screen: a screen too small (the CI's is 1024 wide as it comes; ci.yml
+  // makes it larger) is said here, and not left to the checks of the drawer's place to fail without a reason.
+  win.setContentSize(1280, 772);
+  await sleep(300);
+  check('the page is 1280 wide', win.getContentSize()[0] === 1280, `${win.getContentSize().join(' × ')} — a window is no wider than the screen`);
   const problems = [];
   wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message}`); });
   const js = (code) => wc.executeJavaScript(code);
@@ -93,6 +98,7 @@ app.whenReady().then(async () => {
     check('the tools it used are told in a few words', (await rows('.chat-tool')).some((t) => t === '図を編集しています'));
     if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
     if (problems.length) console.log(`PROBLEMS ${problems.join(' | ')}`);
+    console.log(`END ${failures.length} failed`);
     app.quit(); await sleep(3000);
     app.exit(failures.length ? 1 : 0);
     return;
@@ -187,7 +193,10 @@ app.whenReady().then(async () => {
 
   check('the page reported no errors or warnings', problems.length === 0, problems.join(' | '));
   if (problems.length) console.log(`PROBLEMS ${problems.join(' | ')}`);
-  // The app quits as a person would quit it: the agents it started end with it (the runner looks).
+  // The app quits as a person would quit it: the agents it started end with it (the runner looks). It is gone
+  // with status 0 before the line after is reached, whatever failed: the runner counts the FAIL lines, and takes a
+  // run without the line below as one that did not reach its end.
+  console.log(`END ${failures.length} failed`);
   app.quit(); await sleep(2500);
   app.exit(failures.length ? 1 : 0);
 }).catch((err) => {

@@ -5510,8 +5510,11 @@ module.exports = async (ctx) => {
     const web = await by('web'), app = await by('app'), pay = await by('pay');
     check('the 色鉛筆 theme: cream paper, boxes in pencil with round corners, a frame of a line only, the stressed one in another pencil colour', themed.ok && themed.theme === 'pencil' && await S('s.background') === '#fbf6e9'
       && web.fillStyle === 'pencil' && web.cornerRadius === 16 && app.backgroundColor === 'transparent' && app.cornerRadius === 24 && pay.fillStyle === 'pencil' && pay.backgroundColor === '#fe939e' && themed.warnings.length === 0, JSON.stringify([themed.ok, themed.warnings, web.fillStyle]).slice(0, 300));
-    const paper = await pixel(700, 620);
-    check('the paper is drawn cream', JSON.stringify(paper) === '[251,246,233]', JSON.stringify(paper));
+    // The page draws in a frame after the operation, and the picture is of what the window shows: looked at until
+    // the paper is there (taken at once it was, now and then, the white of before — on the CI's Linux).
+    let paper = await pixel(700, 620), looks = 1;
+    for (const end = Date.now() + 5000; JSON.stringify(paper) !== '[251,246,233]' && Date.now() < end; looks++) paper = await pixel(700, 620);
+    check('the paper is drawn cream', JSON.stringify(paper) === '[251,246,233]', `${JSON.stringify(paper)} at look ${looks}`);
     await shot('5-theme-pencil.png');
     // Written out as a PNG: the same picture (paper, pencil, corners).
     const out = path.join(profile, 'pencil-export.png');
