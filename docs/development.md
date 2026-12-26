@@ -12,6 +12,14 @@
 
 - 確かめ：`npm run chat-check`（にせの Claude Code で、アプリの中のチャットを通しで確かめます）。`npm run chat-check -- --real` は、このパソコンの Claude Code に 1 回だけ頼みます。
 
+## 変更の取り込み方
+
+- 1 つの作業は 1 つのブランチ、1 つのプルリクエスト（PR）にします。ブランチは最新の `main` から切ります。
+- `main` へは直接 push しません。変更はすべて `main` 向けの PR で取り込みます。
+- PR を作る（または PR に push する）と、CI が動きます：`ci`（ユニットテスト、MCP サーバー、チャット、Windows のパッケージ。Windows・Linux・macOS）と `smoke`（実際のアプリを操作する確認テスト。Windows・Linux、約 12 分）。同じ PR に続けて push すると、前の実行は取り消されます。
+- CI がすべて緑で、レビューが済んでいればマージします。マージすると、`main` の上でも同じ CI がもう一度動きます。
+- 手元では、push の前に `npm test` を通します。
+
 ## 構成
 
 ソースは TypeScript です。`npm run build` で esbuild がまとめ、`out/` に出力します（Git には入れません）。型の検査は `tsc` で行います（`npm run typecheck`）。

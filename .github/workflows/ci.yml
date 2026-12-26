@@ -2,18 +2,24 @@
 # chat in the real app (with a stand-in for Claude Code: no AI is called) everywhere; on Windows also the package (the installed konai-draw.exe --mcp). Each check runs though one before
 # it failed. The smoke test is a workflow of its own (smoke.yml): it takes long. See docs/superpowers/specs/2026-12-21-windows-design.md §3.1.
 name: ci
+# Runs for every pull request to main, and again on main once it is merged. A branch's own pushes do not start it
+# (only its pull request does), so nothing runs twice. A newer push to the same pull request cancels the run before
+# it; runs on main are never cancelled, so every merge has its own result.
 on:
   push:
-    branches: [main, feat/windows]
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   check:
-    name: ${{ matrix.os }}
+    # The name is what a branch protection rule asks for: it differs from the other workflow's.
+    name: check (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
