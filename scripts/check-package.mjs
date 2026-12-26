@@ -4,7 +4,7 @@
 // With --appimage (Linux) the file people download is checked in place of linux-unpacked: dist/*.AppImage is
 // unpacked into a scratch folder, its contents are checked and started, and the MCP server is the AppImage itself.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -112,6 +112,32 @@ check('package contains the licences of the bundled libraries', licenceGaps.leng
 const extra = entries.filter((p) => ['/tests/', '/scripts/', '/docs/', '/eval/', '/.superpowers/'].some((d) => p === d.slice(0, -1) || p.startsWith(d))
   || (p.endsWith('.ts') && !p.startsWith('/node_modules/')));
 check('package leaves out TypeScript sources, tests, scripts and docs', extra.length === 0, extra.slice(0, 5).join(', '));
+
+// ---- the AppImage's launcher: the sandbox stays on where the system allows it ----
+// A launcher made from the AppImage (Gear Lever, AppImageLauncher) copies the arguments of Exec= in the .desktop
+// file inside it. electron-builder's old default put --no-sandbox there, so the app started from the menu ran
+// without Chromium's sandbox everywhere. Whether --no-sandbox is needed is decided by AppRun when the app starts
+// (it asks `unshare -Ur true`: Ubuntu 24.04 and later refuse it, and the app cannot start there with the sandbox).
+if (APPIMAGE_MODE) {
+  const desktops = readdirSync(UNPACKED).filter((f) => f.endsWith('.desktop'));
+  const execLine = desktops.length === 1 ? readFileSync(join(UNPACKED, desktops[0]), 'utf8').split('\n').find((l) => l.startsWith('Exec=')) : undefined;
+  /** Exec= as a launcher runs it: the program, then its arguments without the field codes (%U). */
+  const [program, ...launcherArgs] = (execLine ?? '').slice('Exec='.length).trim().split(/\s+/).filter((a) => !/^%[a-zA-Z]$/.test(a));
+  check('.desktop Exec starts AppRun without --no-sandbox', program === 'AppRun' && !launcherArgs.includes('--no-sandbox'), execLine ?? `${desktops.length} .desktop files`);
+  // AppRun is run with a stand-in for the app (it prints its arguments) and a stand-in for `unshare` (it answers
+  // what the test says), so both kinds of system are tried on any machine and no app is started.
+  const stand = mkdtempSync(join(tmpdir(), 'konai-apprun-'));
+  writeFileSync(join(stand, 'konai-draw'), '#!/bin/sh\nfor a in "$@"; do echo "$a"; done\n', { mode: 0o755 });
+  writeFileSync(join(stand, 'unshare'), '#!/bin/sh\nexit "$KONAI_FAKE_UNSHARE"\n', { mode: 0o755 });
+  const started = (unshareStatus) => {
+    const run = spawnSync(join(UNPACKED, 'AppRun'), launcherArgs, { env: { ...process.env, APPDIR: stand, APPIMAGE: '', KONAI_FAKE_UNSHARE: String(unshareStatus) }, encoding: 'utf8' });
+    return run.status === 0 ? run.stdout.split('\n').filter(Boolean) : null;
+  };
+  const allowed = started(0), refused = started(1);
+  check('from the launcher the sandbox is on where user namespaces work', !!allowed && !allowed.includes('--no-sandbox'), JSON.stringify(allowed));
+  check('AppRun adds --no-sandbox where user namespaces are refused (Ubuntu 24.04 and later)', !!refused && refused.includes('--no-sandbox'), JSON.stringify(refused));
+  cleared(stand);
+}
 
 // ---- the packaged app, started headless ----
 /** Names and times of the owner's own konai-draw files; must be the same after the run. */
