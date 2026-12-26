@@ -12,6 +12,7 @@ const api: KonaiApi = {
   exportPng: (dataUrl, name, drawing) => ipcRenderer.invoke('export-png', dataUrl, name ?? null, drawing ?? null),
   exportSvg: (svg) => ipcRenderer.invoke('export-svg', svg),
   copyPng: (dataUrl) => ipcRenderer.invoke('copy-png', dataUrl),
+  copyText: (text) => ipcRenderer.invoke('copy-text', text),
   autosave: (text, of) => ipcRenderer.invoke('autosave', text, of ?? null),
   /** Store one picture for the autosave; written once per fileId. */
   autosaveImage: (fileId, entry) => ipcRenderer.invoke('autosave-image', fileId, entry),

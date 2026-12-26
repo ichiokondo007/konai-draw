@@ -10,6 +10,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { StdioServerTransport } from '@modelcontextprotocol/server/stdio';
 import * as z from 'zod';
 import { SHAPE_HELP } from '../core/shapes.ts';
+import { BUILD, buildVersion } from '../core/buildInfo.ts';
 import { createTools } from './tools.ts';
 import type { ToolResult } from './tools.ts';
 import { renderFile } from './render.ts';
@@ -208,7 +209,7 @@ export async function startServer(): Promise<void> {
   // own words); the tools read them again at every call.
   const atStart = await tools.settings();
   for (const p of atStart.problems) process.stderr.write(`konai-draw MCP server: ${p}\n`);
-  const server = new McpServer({ name: 'konai-draw', version: '1' }, { instructions: `${INSTRUCTIONS}\n${settingsGuide(atStart.settings)}${templatesGuide(await tools.templates())}` });
+  const server = new McpServer({ name: 'konai-draw', version: buildVersion(BUILD) }, { instructions: `${INSTRUCTIONS}\n${settingsGuide(atStart.settings)}${templatesGuide(await tools.templates())}` });
   const file = z.string().describe('Path of the .konai file, inside the working folder');
 
   server.registerTool('describe', {

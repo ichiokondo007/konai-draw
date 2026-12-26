@@ -177,7 +177,23 @@ module.exports = async (ctx) => {
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
     // (What is not built yet is not shown: every item can be pressed, or is grey for a reason of the moment.)
-    check('the … button opens its menu with eleven items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,fill,tableData,mermaid,mermaidEdit,paper,settings,kinds,templates,saveTemplate,effects');
+    check('the … button opens its menu with eleven items and the version', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,fill,tableData,mermaid,mermaidEdit,paper,settings,kinds,templates,saveTemplate,effects,build');
+    // The last item says which build this is: package.json's version, the commit when git knows one (with -dirty for
+    // changes in no commit) and the day; pressing it copies the same as one line.
+    const buildWords = await js(`document.querySelector('#more-menu [data-item=build] span').textContent`);
+    const pkgVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+    // The version as it is written (0.9.4-beta.1, 1.0.0-rc.1 too). On GitHub Actions and in a repository (.git is
+    // there) the commit must be there: a build that lost it would else pass.
+    const versionRe = pkgVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const commitRe = `([0-9a-f]{7}(-dirty)?, )${process.env.GITHUB_SHA || fs.existsSync(path.join(root, '.git')) ? '' : '?'}`;
+    check('the … menu ends with the version and build, after a separator', new RegExp(`^バージョン ${versionRe} \\(${commitRe}\\d{4}-\\d{2}-\\d{2}\\)$`).test(buildWords) && await js(`(() => { const p = document.querySelector('#more-menu [data-item=build]').previousElementSibling; return !!p && !p.dataset.item; })()`), buildWords);
+    if (process.env.KONAI_BUILD_SHOT) fs.writeFileSync(process.env.KONAI_BUILD_SHOT, (await wc.capturePage()).toPNG());
+    clipboard.clear();
+    await clickAt(...(await centreOf('#more-menu [data-item=build]'))); await sleep(400);
+    const buildCopied = await clipboard.readText();
+    check('pressing it copies the version and build as one line, and says so', new RegExp(`^konai-draw ${versionRe} \\(${commitRe}\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z\\)$`).test(buildCopied) && !(await moreOpen()) && await js(`document.getElementById('toast').textContent`) === `バージョンをコピーしました：${buildCopied}`, buildCopied);
+    await js(`document.getElementById('toast').hidden = true`);
+    await clickAt(...moreAt);
     check('no item of the … menu is one that can never be pressed', await js(`[...document.querySelectorAll('#more-menu [data-item]')].every((b) => b.getAttribute('aria-disabled') !== 'true' || b.dataset.item === 'saveTemplate')`));
     await key('Escape');
     check('Escape closes the … menu', !(await moreOpen()));
@@ -6976,7 +6992,7 @@ module.exports = async (ctx) => {
     wc.send('menu', 'new'); await sleep(500);
   }
 
-  // ヘルプ > konai-draw について: a box with the name, version, licence; its GitHub button opens the repository.
+  // ヘルプ > konai-draw について: a box with the name, version and build, licence; one button copies the version, the GitHub button opens the repository.
   {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');
     const about = help?.submenu?.items.find((m) => m.label === 'konai-draw について');
@@ -6985,8 +7001,12 @@ module.exports = async (ctx) => {
     const saved = stub.msgResponse;
     stub.msgResponse = 0; stub.lastBox = null; stub.openedUrl = null;
     about?.click(); await sleep(300);
-    check('about shows the name, version and licence', !!stub.lastBox && stub.lastBox.message === `konai-draw\nバージョン ${version}` && /MIT License © 2026 KD/.test(stub.lastBox.detail) && /Electron /.test(stub.lastBox.detail) && !!stub.lastBox.icon && stub.openedUrl === null, JSON.stringify(stub.lastBox && { message: stub.lastBox.message, detail: stub.lastBox.detail }));
-    stub.msgResponse = 1; stub.openedUrl = null;
+    check('about shows the name, version with its build, and licence', !!stub.lastBox && stub.lastBox.message.startsWith(`konai-draw\nバージョン ${version} (`) && /\(([0-9a-f]{7}(-dirty)?, )?\d{4}-\d{2}-\d{2}\)$/.test(stub.lastBox.message) && /MIT License © 2026 KD/.test(stub.lastBox.detail) && /Electron /.test(stub.lastBox.detail) && !!stub.lastBox.icon && stub.openedUrl === null, JSON.stringify(stub.lastBox && { message: stub.lastBox.message, detail: stub.lastBox.detail }));
+    stub.msgResponse = 1; stub.openedUrl = null; clipboard.clear();
+    about?.click(); await sleep(300);
+    const aboutCopied = await clipboard.readText();
+    check('its バージョンをコピー button copies the version and build as one line', stub.lastBox?.buttons?.[1] === 'バージョンをコピー' && aboutCopied.startsWith(`konai-draw ${version} (`) && /Z\)$/.test(aboutCopied) && stub.openedUrl === null, aboutCopied);
+    stub.msgResponse = 2; stub.openedUrl = null;
     about?.click(); await sleep(300);
     check('its GitHub button opens the repository', stub.openedUrl === 'https://github.com/ichiokondo007/konai-draw', String(stub.openedUrl));
     stub.msgResponse = saved;

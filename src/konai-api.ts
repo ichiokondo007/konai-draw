@@ -210,6 +210,8 @@ export interface KonaiApi {
   exportSvg(svg: string): Promise<string | null>;
   /** Put the PNG on the system clipboard. Resolves to false when it could not. */
   copyPng(dataUrl: string): Promise<boolean>;
+  /** Put a short text on the system clipboard. Resolves to false when it could not. */
+  copyText(text: string): Promise<boolean>;
   /**
    * Autosave the drawing. `of`: its file (a path the user opened or saved), whether it has unsaved changes, and
    * the revision of the file last taken in from outside (null: none since it was opened or saved) — kept with

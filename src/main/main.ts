@@ -5,7 +5,7 @@ import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, na
 import type { MenuItemConstructorOptions, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { fstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { fstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../konai-api.ts';
@@ -22,6 +22,7 @@ import { noteAutosaveFile, reopenedFile } from './reopen.ts';
 import type { LiveChange } from './liveWatch.ts';
 import { MAX_SELECTED, agentWrote, writeLiveState } from './liveState.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
+import { BUILD, buildLabel, buildReport } from '../core/buildInfo.ts';
 
 const APP_NAME = 'konai-draw';
 const APP_ICON = path.join(__dirname, '..', 'src', 'assets', 'kd-draw.png');
@@ -84,24 +85,10 @@ function sendMenu(action: string): void {
   if (win && !win.isDestroyed()) win.webContents.send('menu', action);
 }
 
-/** ヘルプ > konai-draw について: name, version, licence; one button opens the repository. */
-/**
- * The app's own version from its package.json (next to out/, also inside the packaged app).
- * app.getVersion() can report Electron's version when the app is started through another script.
- */
-function appVersion(): string {
-  try {
-    const data: unknown = JSON.parse(readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8'));
-    if (data && typeof data === 'object' && 'version' in data && typeof data.version === 'string') return data.version;
-  } catch {
-    // Fall back below.
-  }
-  return app.getVersion();
-}
-
+/** ヘルプ > konai-draw について: name, version and build, licence; one button copies the version, one opens the repository. */
 async function showAbout(): Promise<void> {
   const box = aboutBox({
-    version: appVersion(),
+    version: buildLabel(BUILD),
     electron: process.versions.electron ?? '',
     chrome: process.versions.chrome ?? '',
     node: process.versions.node,
@@ -117,6 +104,7 @@ async function showAbout(): Promise<void> {
     noLink: true,
     icon: nativeImage.createFromPath(APP_ICON).resize({ width: 64, height: 64 }),
   });
+  if (response === box.copyVersion) await clipboard.writeText(buildReport(BUILD)).catch(() => {});
   if (response === box.openRepository) await shell.openExternal(REPOSITORY_URL);
 }
 
@@ -471,6 +459,16 @@ ipcMain.handle('confirm-discard', async (): Promise<DiscardChoice> => {
   });
   const choices: readonly DiscardChoice[] = ['save', 'discard', 'cancel'];
   return choices[res.response] ?? 'cancel';
+});
+// A short text (the version and build, from the … menu) put on the system clipboard: false when it could not be.
+ipcMain.handle('copy-text', async (_e, text: unknown): Promise<boolean> => {
+  if (typeof text !== 'string' || !text || text.length > 2000) return false;
+  try {
+    await clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
 });
 // The right-click menu copies and pastes through the page's clipboard events, like the keys do.
 ipcMain.on('edit-command', (e, name: unknown) => {
