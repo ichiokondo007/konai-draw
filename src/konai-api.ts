@@ -209,6 +209,8 @@ export interface KonaiApi {
   exportSvg(svg: string): Promise<string | null>;
   /** Put the PNG on the system clipboard. Resolves to false when it could not. */
   copyPng(dataUrl: string): Promise<boolean>;
+  /** Put a short text on the system clipboard. Resolves to false when it could not. */
+  copyText(text: string): Promise<boolean>;
   autosave(text: string): Promise<void>;
   /** Store one picture for the autosave; written once per fileId. */
   autosaveImage(fileId: string, entry: FileEntry): Promise<void>;

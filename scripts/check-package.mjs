@@ -62,12 +62,18 @@ if (!existsSync(ASAR) || !existsSync(BINARY)) {
 // ---- what is in the package ----
 // The package is compared with the working tree below, and out/ is part of it: build out/ from the
 // current sources first, so a package made before a source change cannot match a stale out/.
-const built = spawnSync(process.execPath, [join(ROOT, 'scripts', 'build.mjs')], { cwd: ROOT, stdio: 'inherit' });
+const { listPackage, extractFile, statFile } = await import('@electron/asar');
+// Which build the package says it is (out/build-info.json, written by scripts/build.mjs). The time of a build is
+// written into out/, so the build below is given the package's own time: the same sources then give the same bytes.
+let packaged = null;
+try {
+  packaged = JSON.parse(extractFile(ASAR, join('out', 'build-info.json')).toString('utf8'));
+} catch { /* checked below */ }
+const built = spawnSync(process.execPath, [join(ROOT, 'scripts', 'build.mjs')], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, KONAI_BUILT_AT: typeof packaged?.builtAt === 'string' ? packaged.builtAt : '' } });
 if (built.status !== 0) {
   console.log('FAIL npm run build が失敗しました');
   process.exit(1);
 }
-const { listPackage, extractFile, statFile } = await import('@electron/asar');
 const entries = listPackage(ASAR).map((p) => p.replaceAll('\\', '/'));
 /** A listed path as the archive is asked for it: without the first slash, with the system's separators. */
 const inArchive = (p) => p.slice(1).split('/').join(sep);
@@ -84,6 +90,10 @@ if (stale.length) {
   process.exit(1);
 }
 check('package is built from the current sources', own.length > 0, `${own.length} files compared`);
+// The version is package.json's; the commit is there when git (or the CI) knows one; the time is always there.
+const PKG_VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
+const mark = packaged?.commit ? `${packaged.commit}${packaged.dirty ? '-dirty' : ''}` : '';
+check('package says which build it is', packaged?.version === PKG_VERSION && /^([0-9a-f]{7})?$/.test(packaged?.commit ?? 'none') && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(packaged?.builtAt ?? ''), JSON.stringify(packaged));
 const has = (p) => entries.includes(p);
 const required = [
   '/out/main.cjs', '/out/preload.cjs', '/out/app.js', '/out/mcp.cjs',
@@ -205,6 +215,11 @@ try {
   })()`);
   // The blank canvas proves the pixel test can say no.
   check('rough.js draws from the package', drawing?.drawn === true && drawing?.blank === false, JSON.stringify(drawing));
+  // The … menu's last item shows the build the package says it is (the day by this machine's clock, as the app shows it).
+  const at = new Date(packaged?.builtAt ?? NaN);
+  const day = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+  const shown = await evaluate(`(() => { document.getElementById('more-button').click(); const b = document.querySelector('#more-menu [data-item=build] span'); const words = b ? b.textContent : null; window.dispatchEvent(new Event('resize')); return words; })()`);
+  check('the … menu shows the version and build', shown === `バージョン ${PKG_VERSION} (${[mark, day].filter(Boolean).join(', ')})`, String(shown));
   await new Promise((r) => setTimeout(r, 300));
   check('no console errors', problems.length === 0, problems.join(' | '));
   ws.close();
@@ -246,7 +261,8 @@ const ended = (child) => new Promise((done) => {
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
   });
   try {
-    await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'check-package', version: '1' } });
+    const init = await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'check-package', version: '1' } });
+    check('konai-draw --mcp names the same version and build', init.result?.serverInfo?.version === `${PKG_VERSION}${packaged?.commit ? `+${packaged.commit}${packaged.dirty ? '.dirty' : ''}` : ''}`, JSON.stringify(init.result?.serverInfo ?? init.error));
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await request('tools/list', {});
     check('konai-draw --mcp answers with its tools', (list.result?.tools ?? []).length === 7, JSON.stringify(list.error ?? (list.result?.tools ?? []).map((t) => t.name)));

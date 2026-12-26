@@ -3,6 +3,7 @@
 export const REPOSITORY_URL = 'https://github.com/ichiokondo007/konai-draw';
 
 export interface AboutVersions {
+  /** The version with its build: "0.9.3 (a3b2a9b, 2026-12-27)" (core/buildInfo.ts). */
   version: string;
   electron: string;
   chrome: string;
@@ -16,6 +17,8 @@ export interface AboutBox {
   buttons: string[];
   defaultId: number;
   cancelId: number;
+  /** The button that copies the version and build (for a report). */
+  copyVersion: number;
   /** The button that opens the repository page. */
   openRepository: number;
 }
@@ -31,9 +34,10 @@ export function aboutBox(v: AboutVersions): AboutBox {
       'MIT License © 2026 KD',
       REPOSITORY_URL,
     ].join('\n'),
-    buttons: ['OK', 'GitHub を開く'],
+    buttons: ['OK', 'バージョンをコピー', 'GitHub を開く'],
     defaultId: 0,
     cancelId: 0,
-    openRepository: 1,
+    copyVersion: 1,
+    openRepository: 2,
   };
 }

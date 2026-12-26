@@ -177,7 +177,19 @@ module.exports = async (ctx) => {
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
     // (What is not built yet is not shown: every item can be pressed, or is grey for a reason of the moment.)
-    check('the … button opens its menu with eleven items', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,fill,tableData,mermaid,mermaidEdit,paper,settings,kinds,templates,saveTemplate,effects');
+    check('the … button opens its menu with eleven items and the version', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,fill,tableData,mermaid,mermaidEdit,paper,settings,kinds,templates,saveTemplate,effects,build');
+    // The last item says which build this is: package.json's version, the commit when git knows one (with -dirty for
+    // changes in no commit) and the day; pressing it copies the same as one line.
+    const buildWords = await js(`document.querySelector('#more-menu [data-item=build] span').textContent`);
+    const pkgVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+    check('the … menu ends with the version and build, after a separator', buildWords.startsWith(`バージョン ${pkgVersion} (`) && /^バージョン \d+\.\d+\.\d+ \(([0-9a-f]{7}(-dirty)?, )?\d{4}-\d{2}-\d{2}\)$/.test(buildWords) && await js(`(() => { const p = document.querySelector('#more-menu [data-item=build]').previousElementSibling; return !!p && !p.dataset.item; })()`), buildWords);
+    if (process.env.KONAI_BUILD_SHOT) fs.writeFileSync(process.env.KONAI_BUILD_SHOT, (await wc.capturePage()).toPNG());
+    clipboard.clear();
+    await clickAt(...(await centreOf('#more-menu [data-item=build]'))); await sleep(400);
+    const buildCopied = await clipboard.readText();
+    check('pressing it copies the version and build as one line, and says so', new RegExp(`^konai-draw ${pkgVersion.replaceAll('.', '\\.')} \\(([0-9a-f]{7}(-dirty)?, )?\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z\\)$`).test(buildCopied) && !(await moreOpen()) && await js(`document.getElementById('toast').textContent`) === `バージョンをコピーしました：${buildCopied}`, buildCopied);
+    await js(`document.getElementById('toast').hidden = true`);
+    await clickAt(...moreAt);
     check('no item of the … menu is one that can never be pressed', await js(`[...document.querySelectorAll('#more-menu [data-item]')].every((b) => b.getAttribute('aria-disabled') !== 'true' || b.dataset.item === 'saveTemplate')`));
     await key('Escape');
     check('Escape closes the … menu', !(await moreOpen()));
