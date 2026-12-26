@@ -5,7 +5,9 @@
 name: smoke
 # Runs for every pull request to main, and again on main once it is merged. A branch's own pushes do not start it
 # (only its pull request does), so nothing runs twice. A newer push to the same pull request cancels the run before
-# it; runs on main are never cancelled, so every merge has its own result.
+# it. A run on main, or one started by hand, is in a group of its own (its run id): it waits for no other and is
+# never cancelled, so every merge has its own result. (A shared group holds one running and one waiting run only: a
+# third would cancel the one waiting.)
 on:
   push:
     branches: [main]
@@ -15,7 +17,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: smoke-${{ github.event.pull_request.number || github.ref }}
+  group: smoke-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   smoke:
