@@ -34,7 +34,7 @@
 - `src/main/main.ts`, `src/main/preload.ts` Electron のウィンドウ、メニュー、ファイル操作。`src/main/library.ts` 素材ライブラリのファイル操作（ライブラリの一覧と足し引き、フォルダの選択、一覧、検索、サムネイル、読み込み、メタデータの保存。どれもライブラリのフォルダの外には出ません）。`src/main/settings.ts`・`settingsFile.ts` 設定ファイルの読み書きと書き出し・読み込み。`src/main/templates.ts` テンプレートのフォルダの読み書き。`src/main/chat.ts`・`chatSession.ts`・`chatPaths.ts` AI チャット（利用者の Claude Code を起動して、行ごとの JSON でやりとりする。行の読み替えは `src/core/chat.ts`）。
 - `src/index.html`, `src/style.css` 画面。
 - `src/mcp/*.ts` MCP サーバー（`server.ts` が入口、`tools.ts` がファイルの読み書きと操作、`render.ts` が PNG（と書き出しの起動）、`measure.ts` が文字幅（`src/core/textWidth.ts` の文字幅表。同梱フォントの文字の幅を、アプリのキャンバスで測って `src/core/fontWidths.ts` に書いたもの。フォントを入れ替えたら `npm run font-widths` で作り直します）、`guide.ts` が設定から作る説明文）。`out/mcp.cjs` にまとめます。`src/main/libraryWalk.ts` は素材ライブラリの読み取り（アプリと MCP サーバーで共有）。
-- `scripts/build.mjs` ビルド。`out/app.js`、`out/main.cjs`、`out/preload.cjs`、`out/mcp.cjs` を作ります。
+- `scripts/build.mjs` ビルド。`out/app.js`、`out/main.cjs`、`out/preload.cjs`、`out/mcp.cjs` を作ります。版（`package.json`）・コミットの短い ID・ビルドの時刻を各ファイルに書き込みます（`scripts/buildInfo.ts` が集め、`src/core/buildInfo.ts` が読みます。同じ内容を `out/build-info.json` にも書きます）。コミットは CI では `GITHUB_SHA`（PR ではブランチの最後のコミット）、手元では git から取り、git が無いときは空のままビルドします。
 - `scripts/mcp-check.mjs` MCP サーバーを stdio で動かして確かめる（`npm run mcp-check`）。
 - `tests/*.test.ts` ユニットテスト。Node.js が `.ts` をそのまま実行します。
 - `scripts/smoke/` 実際のアプリを起動して操作を確かめる確認テスト（`npm run smoke`。入口は `main.cjs`、段階ごとに `draw.cjs`・`restore.cjs`）。

@@ -62,12 +62,18 @@ if (!existsSync(ASAR) || !existsSync(BINARY)) {
 // ---- what is in the package ----
 // The package is compared with the working tree below, and out/ is part of it: build out/ from the
 // current sources first, so a package made before a source change cannot match a stale out/.
-const built = spawnSync(process.execPath, [join(ROOT, 'scripts', 'build.mjs')], { cwd: ROOT, stdio: 'inherit' });
+const { listPackage, extractFile, statFile } = await import('@electron/asar');
+// Which build the package says it is (out/build-info.json, written by scripts/build.mjs). The time of a build is
+// written into out/, so the build below is given the package's own time: the same sources then give the same bytes.
+let packaged = null;
+try {
+  packaged = JSON.parse(extractFile(ASAR, join('out', 'build-info.json')).toString('utf8'));
+} catch { /* checked below */ }
+const built = spawnSync(process.execPath, [join(ROOT, 'scripts', 'build.mjs')], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, KONAI_BUILT_AT: typeof packaged?.builtAt === 'string' ? packaged.builtAt : '' } });
 if (built.status !== 0) {
   console.log('FAIL npm run build が失敗しました');
   process.exit(1);
 }
-const { listPackage, extractFile, statFile } = await import('@electron/asar');
 const entries = listPackage(ASAR).map((p) => p.replaceAll('\\', '/'));
 /** A listed path as the archive is asked for it: without the first slash, with the system's separators. */
 const inArchive = (p) => p.slice(1).split('/').join(sep);
@@ -84,6 +90,12 @@ if (stale.length) {
   process.exit(1);
 }
 check('package is built from the current sources', own.length > 0, `${own.length} files compared`);
+// The version is package.json's; the commit is there when git (or the CI) knows one; the time is always there.
+const PKG_VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
+const mark = packaged?.commit ? `${packaged.commit}${packaged.dirty ? '-dirty' : ''}` : '';
+// (On GitHub Actions and in a repository the commit must be there: a build that lost it would else pass.)
+const commitNeeded = !!process.env.GITHUB_SHA || existsSync(join(ROOT, '.git'));
+check('package says which build it is', packaged?.version === PKG_VERSION && (commitNeeded ? /^[0-9a-f]{7}$/ : /^([0-9a-f]{7})?$/).test(packaged?.commit ?? 'none') && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(packaged?.builtAt ?? ''), JSON.stringify(packaged));
 const has = (p) => entries.includes(p);
 const required = [
   '/out/main.cjs', '/out/preload.cjs', '/out/app.js', '/out/mcp.cjs',
@@ -231,6 +243,11 @@ try {
   })()`);
   // The blank canvas proves the pixel test can say no.
   check('rough.js draws from the package', drawing?.drawn === true && drawing?.blank === false, JSON.stringify(drawing));
+  // The … menu's last item shows the build the package says it is (the day by this machine's clock, as the app shows it).
+  const at = new Date(packaged?.builtAt ?? NaN);
+  const day = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+  const shown = await evaluate(`(() => { document.getElementById('more-button').click(); const b = document.querySelector('#more-menu [data-item=build] span'); const words = b ? b.textContent : null; window.dispatchEvent(new Event('resize')); return words; })()`);
+  check('the … menu shows the version and build', shown === `バージョン ${PKG_VERSION} (${[mark, day].filter(Boolean).join(', ')})`, String(shown));
   await new Promise((r) => setTimeout(r, 300));
   check('no console errors', problems.length === 0, problems.join(' | '));
   ws.close();
@@ -255,24 +272,49 @@ const ended = (child) => new Promise((done) => {
   // With --appimage the server is the AppImage file itself, started as a downloaded one is (it unpacks itself
   // and runs: APPIMAGE_EXTRACT_AND_RUN, so no FUSE is needed).
   const mcp = spawn(appImage ?? BINARY, ['--ozone-platform=headless', '--mcp'], { cwd: work, env: { ...process.env, XDG_CONFIG_HOME: config, KONAI_APP_DATA: join(config, 'konai-draw'), ...(appImage ? { APPIMAGE_EXTRACT_AND_RUN: '1' } : {}) }, stdio: ['pipe', 'pipe', 'pipe'] });
-  let buf = '', next = 1;
+  let buf = '', next = 1, answers = 0, tail = false;
   const waiting = new Map();
+  /** Lines on the server's output that are no messages: a client reads that output line by line, so there must be none. */
+  const stray = [];
+  // An AppImage that unpacks itself (APPIMAGE_EXTRACT_AND_RUN) writes the names of its files to the same output
+  // (its runtime does, not the app): 4096 bytes of them, then — in the middle of a name — the first answer, then
+  // the rest. Only that is let through, and only for an AppImage: whole lines that are file names, the first
+  // answer after the start of a name, and the one cut name after it. Anything else that is no message is kept
+  // in `stray` and fails the check; Windows and every later line are read strictly.
+  const fileName = (text) => /^[^{}"]*$/.test(text);
   mcp.stdout.on('data', (d) => {
     buf += d;
     for (let i; (i = buf.indexOf('\n')) >= 0;) {
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
-      try { const m = JSON.parse(line); waiting.get(m.id)?.(m); } catch { /* not a message */ }
+      if (!line) continue;
+      let text = line;
+      const at = line.indexOf('{"');
+      if (appImage && answers === 0 && at > 0 && line.startsWith('/') && fileName(line.slice(0, at))) {
+        text = line.slice(at);
+        tail = true;
+      }
+      let m;
+      try { m = JSON.parse(text); } catch { m = null; }
+      if (m && typeof m === 'object') {
+        answers++;
+        waiting.get(m.id)?.(m);
+      } else if (appImage && fileName(line) && (line.includes('appimage_extracted_') || tail)) {
+        tail = false;
+      } else {
+        stray.push(line.slice(0, 200));
+      }
     }
   });
-  const request = (method, params) => new Promise((resolve) => {
+  const request = (method, params, ms = 40000) => new Promise((resolve) => {
     const id = next++;
-    const t = setTimeout(() => resolve({ error: { message: `no answer to ${method}` } }), 40000);
+    const t = setTimeout(() => resolve({ error: { message: `no answer to ${method}` } }), ms);
     waiting.set(id, (m) => { clearTimeout(t); resolve(m); });
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
   });
   try {
-    await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'check-package', version: '1' } });
+    const init = await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'check-package', version: '1' } });
+    check('konai-draw --mcp names the same version and build', init.result?.serverInfo?.version === `${PKG_VERSION}${packaged?.commit ? `+${packaged.commit}${packaged.dirty ? '.dirty' : ''}` : ''}`, JSON.stringify(init.result?.serverInfo ?? init.error));
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await request('tools/list', {});
     check('konai-draw --mcp answers with its tools', (list.result?.tools ?? []).length === 7, JSON.stringify(list.error ?? (list.result?.tools ?? []).map((t) => t.name)));
@@ -297,6 +339,7 @@ const ended = (child) => new Promise((done) => {
     const tagTable = tagged.result?.content?.find((c) => c.type === 'text')?.text ?? '';
     check('konai-draw --mcp renders with id tags and their table', !!taggedImg && Buffer.from(taggedImg.data, 'base64').subarray(1, 4).toString() === 'PNG' && tagTable.includes('tag\tuse\ttype') && tagTable.includes('a>b\ta>b\tarrow'), JSON.stringify(tagged).slice(0, 300));
     check('konai-draw --mcp draws and renders a file', !made.result?.isError && !!img && Buffer.from(img.data, 'base64').subarray(1, 4).toString() === 'PNG', JSON.stringify(shot).slice(0, 300));
+    check('konai-draw --mcp writes only messages to its output', stray.length === 0 && buf.trim() === '', JSON.stringify(stray.slice(0, 5)) + buf.slice(0, 200));
   } finally {
     await ended(mcp);
     cleared(work);
