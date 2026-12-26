@@ -30,6 +30,7 @@ const root = path.join(__dirname, '..', '..');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const failures = [];
+const focusLog = [];
 const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ' — ' + detail : ''}`);
   if (!ok) failures.push(name);
@@ -47,6 +48,10 @@ app.whenReady().then(async () => {
   await sleep(300);
   console.log(`ok   the page is 1280 × 772 — was ${sizeWas.join(' × ')}, is ${win.getContentSize().join(' × ')}`);
   const problems = [];
+  // When the window lost and got the focus (ms from here), kept for focusState.
+  const focusFrom = Date.now();
+  win.on('blur', () => { if (focusLog.length < 20) focusLog.push([Date.now() - focusFrom, 'lost']); });
+  win.on('focus', () => { if (focusLog.length < 20) focusLog.push([Date.now() - focusFrom, 'got']); });
   wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message} @ ${String(e.sourceId ?? '').split('/').pop()}:${e.lineNumber ?? '?'}`); });
   const js = (code) => wc.executeJavaScript(code);
   // A slow machine (the CI's) may not have the page up after the wait above: waited for until it is there.
@@ -72,12 +77,29 @@ app.whenReady().then(async () => {
   const click = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const els = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.elements))`);
   const view = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.view))`);
+  // What the window and the page had of the focus, for a check that fails: a text box closes when the window
+  // loses it (on Windows the window is a real one, and anything on the screen may take the focus).
+  const focusState = async () => JSON.stringify({
+    window: { focused: win.isFocused(), lost: focusLog },
+    page: await js(`(() => { const a = document.activeElement; return { hasFocus: document.hasFocus(), active: a ? a.id || a.tagName : null, tool: window.__konaiDebug.state.tool, textBoxHidden: document.getElementById('text-editor').hidden }; })()`).catch((err) => String(err)),
+  });
+  /** Waited for, not slept through: a slow machine (the CI's) may hold the page up longer than any wait written here. */
+  const until = async (what, code, ms = 20000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (await js(code)) return;
+    throw new Error(`${what} — ${await focusState()}`);
+  };
+  const TEXT_BOX_OPEN = `(() => { const t = document.getElementById('text-editor'); return !t.hidden && document.activeElement === t && !t.classList.contains('standby'); })()`;
+  // The page opens the text box a moment after the click (in a task of its own): the text is typed once the box
+  // is there. Typed before that (a page held up for half a second did it, the waits being 450 ms), the text
+  // went nowhere and the box opened empty after it — no text was made, and every check after that failed.
   const typeText = async (x, y, text) => {
     await key('t');
     await clickAt(x, y);
-    await sleep(150);
-    await js(`(() => { const t = document.getElementById('text-editor'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); })()`);
+    await until('the text box did not open after a click with the text tool', TEXT_BOX_OPEN);
+    const typed = await js(`(() => { const t = document.getElementById('text-editor'); if (t.hidden || document.activeElement !== t) return false; t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); return true; })()`);
+    if (!typed) throw new Error(`the text box closed before ${JSON.stringify(text)} was typed — ${await focusState()}`);
     await key('Escape');
+    await until('the text box did not close at Escape', `document.getElementById('text-editor').hidden`);
   };
 
   // A pasted or dropped image, made in the page: a w×h PNG, or raw bytes with a given type.
