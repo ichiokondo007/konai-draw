@@ -7,14 +7,21 @@
 //   draw <f>   adds a box to the drawing <f> (written as the MCP server writes), as a konai-draw tool's use
 //   cwd, args, pid  answers with where it runs, with what it was started with, with its process id
 //   anything else: says it heard it
-// FAKE_CLAUDE_LOG: a file its arguments are added to, a line a start. FAKE_CLAUDE_DRIBBLE: what it says comes
-// three bytes at a time.
+// FAKE_CLAUDE_LOG: a file its arguments are added to, a line a start. FAKE_CLAUDE_PIDS: a file its process id is
+// added to, a line a start. FAKE_CLAUDE_DRIBBLE: what it says comes three bytes at a time. FAKE_CLAUDE_STUBBORN: it
+// does not end when its input is closed, nor when told to (SIGTERM): it has to be killed.
 import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 
 const argv = process.argv.slice(2);
 if (process.env.FAKE_CLAUDE_LOG) appendFileSync(process.env.FAKE_CLAUDE_LOG, `${JSON.stringify(argv)}\n`);
+if (process.env.FAKE_CLAUDE_PIDS) appendFileSync(process.env.FAKE_CLAUDE_PIDS, `${process.pid}\n`);
+const stubborn = !!process.env.FAKE_CLAUDE_STUBBORN;
+if (stubborn) {
+  process.on('SIGTERM', () => undefined);
+  setInterval(() => undefined, 1000);
+}
 const resume = argv.includes('--resume') ? argv[argv.indexOf('--resume') + 1] : null;
 const sessionId = resume ?? 'fake-session-1';
 
@@ -121,4 +128,4 @@ process.stdin.on('data', (chunk) => {
     }
   }
 });
-process.stdin.on('end', () => { void chain.then(() => process.exit(0)); if (waiting) process.exit(0); });
+process.stdin.on('end', () => { if (stubborn) return; void chain.then(() => process.exit(0)); if (waiting) process.exit(0); });

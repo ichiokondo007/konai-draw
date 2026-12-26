@@ -4,7 +4,7 @@
 // it installed and signed in). `npm run chat-check`, `npm run chat-check -- --real`.
 // KONAI_SHOT=<file.png>: a picture of the window with a conversation in it.
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -27,6 +27,7 @@ if (real) {
 } else {
   env.KONAI_CLAUDE = fake;
   env.FAKE_CLAUDE_LOG = join(dir, 'starts.log');
+  env.FAKE_CLAUDE_PIDS = join(dir, 'pids.log');
 }
 const res = spawnSync(electron, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/chat/main.cjs'], { env, encoding: 'utf8', timeout: real ? 300000 : 180000 });
 let failed = res.status !== 0;
@@ -35,13 +36,36 @@ if (res.error || res.signal) {
   console.log(`FAIL the check did not finish — ${res.error?.message ?? res.signal}`);
   failed = true;
 }
-process.stdout.write((res.stdout ?? '').split('\n').filter((l) => /^(ok|FAIL|PROBLEMS)/.test(l)).join('\n') + '\n');
-if (!real && process.platform !== 'win32') {
-  // The app is gone: so is every agent it started.
-  await new Promise((r) => setTimeout(r, 2500));
-  const left = spawnSync('pgrep', ['-f', fake], { encoding: 'utf8' }).stdout.trim();
-  console.log(`${left ? 'FAIL' : 'ok  '} no agent is left running when the app is gone${left ? ` — ${left.split('\n').join(' ')}` : ''}`);
-  if (left) { failed = true; spawnSync('pkill', ['-f', fake]); }
+const lines = (res.stdout ?? '').split('\n');
+process.stdout.write(lines.filter((l) => /^(ok|FAIL|PROBLEMS)/.test(l)).join('\n') + '\n');
+// The app that quits as a person quits it is gone with status 0 whatever failed (scripts/chat/main.cjs): a FAIL
+// line fails the check, and so does a run that did not reach its last line.
+if (lines.some((l) => l.startsWith('FAIL'))) failed = true;
+if (!lines.some((l) => l.startsWith('END ')) && !res.error && !res.signal) {
+  console.log(`FAIL the check did not reach its end — status ${res.status}${res.stderr ? `: ${res.stderr.trim().split('\n').slice(-3).join(' | ')}` : ''}`);
+  failed = true;
 }
-rmSync(dir, { recursive: true, force: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (err) { return err.code === 'EPERM'; } };
+if (!real) {
+  // The app is gone: so is every agent it started, within a moment (each wrote its process id when it started).
+  // They are waited for, not slept through: the folder they ran in cannot be removed on Windows while one is there.
+  const pids = existsSync(env.FAKE_CLAUDE_PIDS) ? readFileSync(env.FAKE_CLAUDE_PIDS, 'utf8').trim().split('\n').map(Number).filter((n) => n > 0) : [];
+  let left = pids.filter(alive);
+  for (const end = Date.now() + 10000; left.length && Date.now() < end; left = left.filter(alive)) await sleep(50);
+  console.log(`${left.length ? 'FAIL' : 'ok  '} no agent is left running when the app is gone — ${left.length ? `still there after 10 s: ${left.join(' ')}` : `${pids.length} started`}`);
+  if (left.length) {
+    failed = true;
+    for (const pid of left) { try { process.kill(pid, 'SIGKILL'); } catch { /* gone meanwhile */ } }
+    for (const end = Date.now() + 5000; left.some(alive) && Date.now() < end;) await sleep(50);
+  }
+}
+// What else may hold the folder a moment more (the app's own helpers; with --real, Claude Code's) is waited for
+// too: rmSync does not try again a folder that is in use (EBUSY). One that cannot be removed is said, and fails nothing.
+for (const end = Date.now() + 10000; ;) {
+  try { rmSync(dir, { recursive: true, force: true }); break; } catch (err) {
+    if (Date.now() > end) { console.log(`     (the folder of the check could not be removed: ${err.message})`); break; }
+    await sleep(200);
+  }
+}
 process.exit(failed ? 1 : 0);
