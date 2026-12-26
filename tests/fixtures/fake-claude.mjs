@@ -5,7 +5,7 @@
 //   deaf       the same, and does not hear a stop
 //   crash      says a word and dies with status 3
 //   draw <f>   adds a box to the drawing <f> (written as the MCP server writes), as a konai-draw tool's use
-//   cwd, args  answers with where it runs, with what it was started with
+//   cwd, args, pid  answers with where it runs, with what it was started with, with its process id
 //   anything else: says it heard it
 // FAKE_CLAUDE_LOG: a file its arguments are added to, a line a start. FAKE_CLAUDE_DRIBBLE: what it says comes
 // three bytes at a time.
@@ -93,7 +93,7 @@ async function turn(text) {
     say(failed ? '描けませんでした。' : '箱を 1 つ足しました。');
     return finish('');
   }
-  const said = word === 'cwd' ? process.cwd() : word === 'args' ? JSON.stringify(argv) : `「${text}」と聞きました。`;
+  const said = word === 'cwd' ? process.cwd() : word === 'args' ? JSON.stringify(argv) : word === 'pid' ? String(process.pid) : `「${text}」と聞きました。`;
   say(said);
   return finish(said);
 }

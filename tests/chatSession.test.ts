@@ -26,9 +26,9 @@ function sandbox(run: (box: Box) => Promise<void>, env: Record<string, string> =
     const session = createChatSession({ claude, execPath: process.execPath, env: { ...process.env, FAKE_CLAUDE_LOG: log, ...env }, onEvent: (e) => { events.push(e); }, onError: (t) => { errors.push(t); }, stopGraceMs: 400 });
     const start: ChatStart = { cwd: dir, mcpConfig: path.join(dir, 'mcp.json'), promptFile: path.join(dir, 'prompt.txt'), model: null };
     try { await run({ dir, events, errors, session, start, log }); } finally {
-      session.end();
-      await pause(60);
-      // (Tried again for a second: on Windows the folder is busy until the agent that ran in it is gone.)
+      // The folder is removed once the agent that ran in it is gone: on Windows a folder a program still runs in
+      // cannot be removed (EBUSY), and rmSync does not try that again (it does for a folder not yet empty only).
+      await session.end();
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   };
@@ -160,13 +160,33 @@ test('the end: nothing more is told, a question left open is no one\'s, and the 
   session.send('ask', start);
   assert.ok(await until(() => events.some((e) => e.kind === 'ask')));
   const told = events.length;
-  session.end();
+  void session.end();
   session.answer('req-1', true);
   session.send('まだいますか', start);
   await pause(400);
   assert.equal(events.length, told);
   assert.deepEqual(errors, []);
   assert.ok(!session.running());
+}));
+
+test('the end is settled once the agent is gone — its folder can be removed then (Windows keeps a folder a program runs in)', sandbox(async ({ events, session, start }) => {
+  session.send('pid', start);
+  assert.ok(await until(() => dones(events).length === 1));
+  const pid = Number(textOf(events));
+  const alive = (): boolean => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  assert.ok(pid > 0 && alive());
+  const first = session.end();
+  // Asked again (as the app does when it quits after a conversation was ended): the same going, not one already over.
+  assert.equal(session.end(), first);
+  await first;
+  assert.ok(!alive());
+}));
+
+test('the end of a conversation with no agent, or whose agent has died, is settled at once', sandbox(async ({ errors, session, start }) => {
+  await createChatSession({ claude: FAKE, execPath: process.execPath, env: process.env, onEvent: () => undefined, onError: () => undefined }).end();
+  session.send('crash', start);
+  assert.ok(await until(() => errors.length === 1));
+  await session.end();
 }));
 
 test('a program that is not there: why is said and the request is over', sandbox(async ({ events, errors, session, start }) => {
