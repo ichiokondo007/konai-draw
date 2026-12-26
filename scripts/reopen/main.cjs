@@ -115,6 +115,7 @@ app.whenReady().then(async () => {
 
   check('the page reported no errors or warnings', problems.length === 0, problems.join(' | '));
   if (problems.length) console.log(`PROBLEMS ${problems.join(' | ')}`);
+  console.log(`END ${failures.length} failed`);
   // Closed as a person closes it: the page writes its autosave, then the window goes and the app quits.
   app.on('will-quit', (e) => { e.preventDefault(); app.exit(failures.length ? 1 : 0); });
   win.close();

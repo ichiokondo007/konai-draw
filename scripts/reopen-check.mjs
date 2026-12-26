@@ -34,9 +34,17 @@ for (const step of (process.env.KONAI_STEPS || 'save,saved,unsaved,outside,taken
     console.log(`FAIL ${step} step did not finish — ${res.error?.message ?? res.signal}`);
     failed = true;
   }
-  process.stdout.write((res.stdout ?? '').split('\n').filter((l) => /^(ok|FAIL|PROBLEMS)/.test(l)).join('\n') + '\n');
-  if (res.status !== 0) failed = true;
+  const lines = (res.stdout ?? '').split('\n');
+  process.stdout.write(lines.filter((l) => /^(ok|FAIL|PROBLEMS)/.test(l)).join('\n') + '\n');
+  // The app is closed as a person closes it: its status is not relied on. A FAIL line fails the check, and so
+  // does a step that did not reach its last line.
+  if (res.status !== 0 || lines.some((l) => l.startsWith('FAIL'))) failed = true;
+  if (!lines.some((l) => l.startsWith('END ')) && !res.error && !res.signal) {
+    console.log(`FAIL ${step} step did not reach its end — status ${res.status}${res.stderr ? `: ${res.stderr.trim().split('\n').slice(-3).join(' | ')}` : ''}`);
+    failed = true;
+  }
   try { AFTER[step]?.(); } catch (err) { console.log(`FAIL the file could not be changed after ${step} — ${err.message}`); failed = true; }
 }
-rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+// What may hold the folder a moment more (the app's own helpers) is waited for: one that cannot be removed is said, and fails nothing.
+try { rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }); } catch (err) { console.log(`     (the folder of the check could not be removed: ${err.message})`); }
 process.exit(failed ? 1 : 0);
