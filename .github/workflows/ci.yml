@@ -38,6 +38,10 @@ jobs:
       # Ubuntu 24.04 does not let Electron's sandbox start without this.
       - if: runner.os == 'Linux'
         run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      # The chat's check drives a window 1280 px wide; the runner's screen is 1024 × 768 as it comes.
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
       - name: unit tests
         run: npm test
       - name: MCP server (node and electron --mcp; render, export)

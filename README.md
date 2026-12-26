@@ -60,7 +60,7 @@ npm start
 
 - [起動・パッケージ作成](docs/getting-started.md) · [操作ガイド](docs/user-guide.md) · [ショートカット一覧](docs/shortcuts.md)
 - [AI チャット](docs/ai-chat.md) · [MCP 連携](docs/mcp.md)
-- [開発ガイド](docs/development.md) · [アーキテクチャ](docs/architecture.md)
+- [開発ガイド](docs/development.md) · [アーキテクチャ](docs/architecture.md) · [リリースの手順](docs/release.md) · [受け入れ確認の手順](docs/acceptance.md)
 
 ## License
 

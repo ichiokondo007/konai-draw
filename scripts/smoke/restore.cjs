@@ -182,12 +182,16 @@ module.exports = async (ctx) => {
     // changes in no commit) and the day; pressing it copies the same as one line.
     const buildWords = await js(`document.querySelector('#more-menu [data-item=build] span').textContent`);
     const pkgVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
-    check('the … menu ends with the version and build, after a separator', buildWords.startsWith(`バージョン ${pkgVersion} (`) && /^バージョン \d+\.\d+\.\d+ \(([0-9a-f]{7}(-dirty)?, )?\d{4}-\d{2}-\d{2}\)$/.test(buildWords) && await js(`(() => { const p = document.querySelector('#more-menu [data-item=build]').previousElementSibling; return !!p && !p.dataset.item; })()`), buildWords);
+    // The version as it is written (0.9.4-beta.1, 1.0.0-rc.1 too). On GitHub Actions and in a repository (.git is
+    // there) the commit must be there: a build that lost it would else pass.
+    const versionRe = pkgVersion.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const commitRe = `([0-9a-f]{7}(-dirty)?, )${process.env.GITHUB_SHA || fs.existsSync(path.join(root, '.git')) ? '' : '?'}`;
+    check('the … menu ends with the version and build, after a separator', new RegExp(`^バージョン ${versionRe} \\(${commitRe}\\d{4}-\\d{2}-\\d{2}\\)$`).test(buildWords) && await js(`(() => { const p = document.querySelector('#more-menu [data-item=build]').previousElementSibling; return !!p && !p.dataset.item; })()`), buildWords);
     if (process.env.KONAI_BUILD_SHOT) fs.writeFileSync(process.env.KONAI_BUILD_SHOT, (await wc.capturePage()).toPNG());
     clipboard.clear();
     await clickAt(...(await centreOf('#more-menu [data-item=build]'))); await sleep(400);
     const buildCopied = await clipboard.readText();
-    check('pressing it copies the version and build as one line, and says so', new RegExp(`^konai-draw ${pkgVersion.replaceAll('.', '\\.')} \\(([0-9a-f]{7}(-dirty)?, )?\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z\\)$`).test(buildCopied) && !(await moreOpen()) && await js(`document.getElementById('toast').textContent`) === `バージョンをコピーしました：${buildCopied}`, buildCopied);
+    check('pressing it copies the version and build as one line, and says so', new RegExp(`^konai-draw ${versionRe} \\(${commitRe}\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z\\)$`).test(buildCopied) && !(await moreOpen()) && await js(`document.getElementById('toast').textContent`) === `バージョンをコピーしました：${buildCopied}`, buildCopied);
     await js(`document.getElementById('toast').hidden = true`);
     await clickAt(...moreAt);
     check('no item of the … menu is one that can never be pressed', await js(`[...document.querySelectorAll('#more-menu [data-item]')].every((b) => b.getAttribute('aria-disabled') !== 'true' || b.dataset.item === 'saveTemplate')`));
@@ -5522,8 +5526,11 @@ module.exports = async (ctx) => {
     const web = await by('web'), app = await by('app'), pay = await by('pay');
     check('the 色鉛筆 theme: cream paper, boxes in pencil with round corners, a frame of a line only, the stressed one in another pencil colour', themed.ok && themed.theme === 'pencil' && await S('s.background') === '#fbf6e9'
       && web.fillStyle === 'pencil' && web.cornerRadius === 16 && app.backgroundColor === 'transparent' && app.cornerRadius === 24 && pay.fillStyle === 'pencil' && pay.backgroundColor === '#fe939e' && themed.warnings.length === 0, JSON.stringify([themed.ok, themed.warnings, web.fillStyle]).slice(0, 300));
-    const paper = await pixel(700, 620);
-    check('the paper is drawn cream', JSON.stringify(paper) === '[251,246,233]', JSON.stringify(paper));
+    // The page draws in a frame after the operation, and the picture is of what the window shows: looked at until
+    // the paper is there (taken at once it was, now and then, the white of before — on the CI's Linux).
+    let paper = await pixel(700, 620), looks = 1;
+    for (const end = Date.now() + 5000; JSON.stringify(paper) !== '[251,246,233]' && Date.now() < end; looks++) paper = await pixel(700, 620);
+    check('the paper is drawn cream', JSON.stringify(paper) === '[251,246,233]', `${JSON.stringify(paper)} at look ${looks}`);
     await shot('5-theme-pencil.png');
     // Written out as a PNG: the same picture (paper, pencil, corners).
     const out = path.join(profile, 'pencil-export.png');

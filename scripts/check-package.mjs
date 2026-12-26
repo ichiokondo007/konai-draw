@@ -93,7 +93,9 @@ check('package is built from the current sources', own.length > 0, `${own.length
 // The version is package.json's; the commit is there when git (or the CI) knows one; the time is always there.
 const PKG_VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version;
 const mark = packaged?.commit ? `${packaged.commit}${packaged.dirty ? '-dirty' : ''}` : '';
-check('package says which build it is', packaged?.version === PKG_VERSION && /^([0-9a-f]{7})?$/.test(packaged?.commit ?? 'none') && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(packaged?.builtAt ?? ''), JSON.stringify(packaged));
+// (On GitHub Actions and in a repository the commit must be there: a build that lost it would else pass.)
+const commitNeeded = !!process.env.GITHUB_SHA || existsSync(join(ROOT, '.git'));
+check('package says which build it is', packaged?.version === PKG_VERSION && (commitNeeded ? /^[0-9a-f]{7}$/ : /^([0-9a-f]{7})?$/).test(packaged?.commit ?? 'none') && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(packaged?.builtAt ?? ''), JSON.stringify(packaged));
 const has = (p) => entries.includes(p);
 const required = [
   '/out/main.cjs', '/out/preload.cjs', '/out/app.js', '/out/mcp.cjs',
@@ -244,16 +246,38 @@ const ended = (child) => new Promise((done) => {
   // With --appimage the server is the AppImage file itself, started as a downloaded one is (it unpacks itself
   // and runs: APPIMAGE_EXTRACT_AND_RUN, so no FUSE is needed).
   const mcp = spawn(appImage ?? BINARY, ['--ozone-platform=headless', '--mcp'], { cwd: work, env: { ...process.env, XDG_CONFIG_HOME: config, KONAI_APP_DATA: join(config, 'konai-draw'), ...(appImage ? { APPIMAGE_EXTRACT_AND_RUN: '1' } : {}) }, stdio: ['pipe', 'pipe', 'pipe'] });
-  let buf = '', next = 1;
+  let buf = '', next = 1, answers = 0, tail = false;
   const waiting = new Map();
+  /** Lines on the server's output that are no messages: a client reads that output line by line, so there must be none. */
+  const stray = [];
+  // An AppImage that unpacks itself (APPIMAGE_EXTRACT_AND_RUN) writes the names of its files to the same output
+  // (its runtime does, not the app): 4096 bytes of them, then — in the middle of a name — the first answer, then
+  // the rest. Only that is let through, and only for an AppImage: whole lines that are file names, the first
+  // answer after the start of a name, and the one cut name after it. Anything else that is no message is kept
+  // in `stray` and fails the check; Windows and every later line are read strictly.
+  const fileName = (text) => /^[^{}"]*$/.test(text);
   mcp.stdout.on('data', (d) => {
     buf += d;
     for (let i; (i = buf.indexOf('\n')) >= 0;) {
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
-      // (An AppImage that unpacks itself writes the names of its files to the same output, and the first answer
-      // may come on the end of such a line: the message is read from where it starts.)
-      try { const m = JSON.parse(line.slice(Math.max(0, line.indexOf('{"')))); waiting.get(m.id)?.(m); } catch { /* not a message */ }
+      if (!line) continue;
+      let text = line;
+      const at = line.indexOf('{"');
+      if (appImage && answers === 0 && at > 0 && line.startsWith('/') && fileName(line.slice(0, at))) {
+        text = line.slice(at);
+        tail = true;
+      }
+      let m;
+      try { m = JSON.parse(text); } catch { m = null; }
+      if (m && typeof m === 'object') {
+        answers++;
+        waiting.get(m.id)?.(m);
+      } else if (appImage && fileName(line) && (line.includes('appimage_extracted_') || tail)) {
+        tail = false;
+      } else {
+        stray.push(line.slice(0, 200));
+      }
     }
   });
   const request = (method, params, ms = 40000) => new Promise((resolve) => {
@@ -289,6 +313,7 @@ const ended = (child) => new Promise((done) => {
     const tagTable = tagged.result?.content?.find((c) => c.type === 'text')?.text ?? '';
     check('konai-draw --mcp renders with id tags and their table', !!taggedImg && Buffer.from(taggedImg.data, 'base64').subarray(1, 4).toString() === 'PNG' && tagTable.includes('tag\tuse\ttype') && tagTable.includes('a>b\ta>b\tarrow'), JSON.stringify(tagged).slice(0, 300));
     check('konai-draw --mcp draws and renders a file', !made.result?.isError && !!img && Buffer.from(img.data, 'base64').subarray(1, 4).toString() === 'PNG', JSON.stringify(shot).slice(0, 300));
+    check('konai-draw --mcp writes only messages to its output', stray.length === 0 && buf.trim() === '', JSON.stringify(stray.slice(0, 5)) + buf.slice(0, 200));
   } finally {
     await ended(mcp);
     cleared(work);

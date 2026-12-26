@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BUILD, NO_BUILD, buildLabel, buildReport, buildVersion, commitMark, readBuildInfo } from '../src/core/buildInfo.ts';
-import { buildSource, collectBuildInfo } from '../scripts/buildInfo.ts';
+import { buildSource, collectBuildInfo, commitExpected } from '../scripts/buildInfo.ts';
 import type { BuildSource } from '../scripts/buildInfo.ts';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -20,7 +20,7 @@ const source = (over: Partial<BuildSource> = {}): BuildSource => ({
   ...over,
 });
 /** A git that answers `rev-parse` with `head` and `status` with `status`. */
-const git = (head: string, status = '') => (args: readonly string[]): string | null => (args[0] === 'rev-parse' ? head : args[0] === 'status' ? status : null);
+const git = (head: string, status = '', cdup = '\n') => (args: readonly string[]): string | null => (args.includes('--show-cdup') ? cdup : args[0] === 'rev-parse' ? head : args[0] === 'status' ? status : null);
 
 test('the build is shown as version (commit, day)', () => {
   const info = { version: '0.9.3', commit: 'a3b2a9b', dirty: false, builtAt: '2026-12-27T03:14:15Z' };
@@ -70,7 +70,31 @@ test('changes in no commit mark the build', () => {
   assert.equal(collectBuildInfo(source({ git: git('a3b2a9b\n', ' M src/app.ts\n') })).dirty, true);
   assert.equal(collectBuildInfo(source({ git: git('a3b2a9b\n', '?? new.ts\n') })).dirty, true);
   // git answered for the commit but not for the changes: not marked.
-  assert.equal(collectBuildInfo(source({ git: (args) => (args[0] === 'rev-parse' ? 'a3b2a9b\n' : null) })).dirty, false);
+  assert.equal(collectBuildInfo(source({ git: (args) => (args.includes('--show-cdup') ? '\n' : args[0] === 'rev-parse' ? 'a3b2a9b\n' : null) })).dirty, false);
+});
+
+test('sources unpacked inside another repository do not take that one\'s commit', () => {
+  // git climbs to the repository above (--show-cdup says how far): its commit and its changes are not this build's.
+  assert.deepEqual(collectBuildInfo(source({ git: git('bbbbbbb\n', ' M other.txt\n', '../\n') })), { version: '0.9.3', commit: '', dirty: false, builtAt: '2026-12-27T03:14:15Z' });
+  assert.equal(collectBuildInfo(source({ git: git('bbbbbbb\n', '', '../../\n') })).commit, '');
+});
+
+test('a version with a suffix (0.9.4-beta.1, 1.0.0-rc.1) is said whole', () => {
+  for (const version of ['0.9.4-beta.1', '1.0.0-rc.1']) {
+    const info = collectBuildInfo(source({ git: git('a3b2a9b\n'), read: () => JSON.stringify({ version }) }));
+    assert.equal(info.version, version);
+    assert.equal(buildLabel(info, true), `${version} (a3b2a9b, 2026-12-27)`);
+    assert.equal(buildReport(info), `konai-draw ${version} (a3b2a9b, 2026-12-27T03:14:15Z)`);
+    assert.equal(buildVersion(info), `${version}+a3b2a9b`);
+  }
+});
+
+test('a commit is expected on GitHub Actions and at the top of a repository, not elsewhere', () => {
+  assert.equal(commitExpected(source()), false);
+  assert.equal(commitExpected(source({ env: { GITHUB_SHA: '1111111111111111111111111111111111111111' } })), true);
+  assert.equal(commitExpected(source({ read: (file) => (file === join('/repo', '.git', 'HEAD') ? 'ref: refs/heads/main\n' : null) })), true);
+  // A worktree: .git is a file.
+  assert.equal(commitExpected(source({ read: (file) => (file === join('/repo', '.git') ? 'gitdir: /elsewhere\n' : null) })), true);
 });
 
 test('with no git, or outside a repository, the build goes on without a commit', () => {

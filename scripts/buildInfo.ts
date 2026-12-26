@@ -47,11 +47,19 @@ function ciCommit(src: BuildSource): string {
   return env.GITHUB_SHA;
 }
 
+/** Whether a build here ought to find a commit: on GitHub Actions, or in a folder that is a repository's top. The checks ask for one then. */
+export function commitExpected(src: BuildSource): boolean {
+  return !!src.env.GITHUB_SHA || src.read(join(src.root, '.git', 'HEAD')) !== null || src.read(join(src.root, '.git')) !== null;
+}
+
 export function collectBuildInfo(src: BuildSource): BuildInfo {
   const pkg = json(src.read(join(src.root, 'package.json')));
   const version = pkg && typeof pkg === 'object' && 'version' in pkg ? pkg.version : undefined;
   const fromCi = ciCommit(src).trim().toLowerCase();
-  const commit = fromCi || (src.git(['rev-parse', '--short=7', 'HEAD']) ?? '').trim().toLowerCase();
+  // git is asked only when this folder is the top of its own repository (--show-cdup: nothing to climb). Sources
+  // unpacked inside some other repository would else be given that one's commit.
+  const own = !fromCi && (src.git(['rev-parse', '--show-cdup']) ?? 'no').trim() === '';
+  const commit = fromCi || (own ? (src.git(['rev-parse', '--short=7', 'HEAD']) ?? '').trim().toLowerCase() : '');
   // A CI checkout is the commit as it is. Elsewhere: any change git sees (files it does not know included).
   const dirty = !fromCi && commit !== '' && (src.git(['status', '--porcelain']) ?? '').trim() !== '';
   // KONAI_BUILT_AT: the time to write in place of the clock's. check-package builds out/ again to compare it with
