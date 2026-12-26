@@ -45,7 +45,7 @@ function markOf(elements: readonly DrawElement[]): string {
 export function installLiveSync(editor: Editor): void {
   const { state, api, images, history } = editor;
   const notice = $('live-notice'), words = $('live-words'), show = $<HTMLButtonElement>('live-show'), pointer = $<HTMLButtonElement>('live-pointer');
-  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, clock: null, waitSaid: false, osReduced: null, motion: null, follow: 'off', viewTo: null };
+  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, seen: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, clock: null, waitSaid: false, osReduced: null, motion: null, follow: 'off', viewTo: null };
   const nowButton = $<HTMLButtonElement>('live-now');
   const indicator = $<HTMLButtonElement>('live-indicator'), menu = $('live-menu'), theirsButton = $<HTMLButtonElement>('live-theirs'), autosaveButton = $<HTMLButtonElement>('live-autosave');
   const followButton = $<HTMLButtonElement>('live-follow'), eye = $('live-eye');
@@ -69,6 +69,8 @@ export function installLiveSync(editor: Editor): void {
    */
   function arm(text: string | null, saved = false) {
     live.waiting = null;
+    // The file as just opened or saved is what the drawing is in step with (the main process knows its revision).
+    live.seen = null;
     if (!saved) {
       live.lit = null;
       live.conflicts = [];
@@ -415,6 +417,8 @@ export function installLiveSync(editor: Editor): void {
     const lookChanged = paperTo !== state.background || themeTo !== state.theme;
     live.base = printsOf(r.elements);
     live.baseLook = look;
+    // From here the drawing is in step with this revision of the file (kept with the autosave: main/reopen.ts).
+    live.seen = change.revision;
     const nothing = !m.added.length && !m.changed.length && !m.removed.length;
     if (nothing && !lookChanged && !m.conflicts.length) {
       // Nothing to show (the file was written again as it was, or with what the person already has).

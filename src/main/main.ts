@@ -9,6 +9,7 @@ import { fstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { spawn } from 'node:child_process';
 import os from 'node:os';
 import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../konai-api.ts';
+import type { ReopenedFile } from '../core/reopen.ts';
 import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
@@ -16,7 +17,8 @@ import { registerChatIpc } from './chat.ts';
 import { pngSize } from '../core/pngMeta.ts';
 import { isSvgOfOurs } from '../core/svgContext.ts';
 import { carriedDrawing, exportBytes } from './pngExport.ts';
-import { createLiveWatch } from './liveWatch.ts';
+import { createLiveWatch, revisionOfText } from './liveWatch.ts';
+import { noteAutosaveFile, reopenedFile } from './reopen.ts';
 import type { LiveChange } from './liveWatch.ts';
 import { MAX_SELECTED, agentWrote, writeLiveState } from './liveState.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
@@ -42,6 +44,8 @@ const FLUSH_TIMEOUT = 2000;
 const withExtension = (file: string, ext: string): string => (path.extname(file) ? file : `${file}.${ext}`);
 /** Paths the user picked in a dialog. The renderer may only overwrite these. */
 const approvedPaths = new Set<string>();
+/** The revision of each of those files as the page was last handed it or wrote it (opened, saved, reopened): what the autosave's note says the drawing is in step with (main/reopen.ts), unless the page took in a later one. */
+const handedRevisions = new Map<string, string>();
 let win: BrowserWindow | null = null;
 
 // KONAI_APP_DATA: the app's data folder put elsewhere (the checks of a package use it, so that the owner's own
@@ -214,6 +218,7 @@ ipcMain.handle('open-file', async (): Promise<OpenedFile | null> => {
     return null;
   }
   approvedPaths.add(file);
+  handedRevisions.set(file, revisionOfText(text));
   return { path: file, text };
 });
 
@@ -288,6 +293,7 @@ ipcMain.handle('save-file', async (_e, text: unknown, file: unknown): Promise<st
   live.wrote(target, text);
   if (!(await writeFileSafe(target, text))) return null;
   approvedPaths.add(target);
+  handedRevisions.set(target, revisionOfText(text));
   return target;
 });
 
@@ -332,16 +338,44 @@ ipcMain.handle('copy-png', async (_e, dataUrl: unknown): Promise<boolean> => {
   }
 });
 
-ipcMain.handle('autosave', async (_e, text: unknown): Promise<void> => {
+/** The autosaves, one after another: two written at once (the timer's and the one at closing) could leave one's drawing with the other's note. */
+let autosaved: Promise<void> = Promise.resolve();
+// `of`: the drawing's file — a path the user opened or saved —, whether the drawing has unsaved changes, and the
+// revision of the file the page last took in from outside (null: none since it was opened or saved). Noted
+// beside the autosave, so that the drawing comes back with its file (main/reopen.ts).
+ipcMain.handle('autosave', async (_e, text: unknown, of: unknown): Promise<void> => {
   if (typeof text !== 'string') return;
-  try {
-    await fs.mkdir(app.getPath('userData'), { recursive: true });
-    const tmp = userFile('autosave.konai.tmp');
-    await fs.writeFile(tmp, text);
-    await replaceFile(tmp, userFile('autosave.konai'));
-  } catch {
-    // Autosave is best effort; an explicit save reports errors.
+  const file = isRecord(of) && typeof of.file === 'string' && approvedPaths.has(of.file) ? of.file : null;
+  const seen = isRecord(of) && typeof of.seen === 'string' && /^[0-9a-f]{1,64}$/.test(of.seen) ? of.seen : null;
+  const revision = file ? seen ?? handedRevisions.get(file) ?? null : null;
+  const link = file && revision !== null ? { file, revision, dirty: !isRecord(of) || of.dirty !== false } : null;
+  autosaved = autosaved.then(async () => {
+    try {
+      await fs.mkdir(app.getPath('userData'), { recursive: true });
+      const tmp = userFile('autosave.konai.tmp');
+      await fs.writeFile(tmp, text);
+      await replaceFile(tmp, userFile('autosave.konai'));
+      await noteAutosaveFile(app.getPath('userData'), text, link);
+    } catch {
+      // Autosave is best effort; an explicit save reports errors.
+    }
+  });
+  await autosaved;
+});
+/**
+ * The file the autosaved drawing was saved to, as it is now (core/reopen.ts says what is done with it). The user
+ * chose that path in a session before: it may be written again when the drawing comes back as that file's — the
+ * file unchanged, or changed with nothing unsaved (the page then shows the file).
+ */
+ipcMain.handle('reopened-file', async (): Promise<ReopenedFile | null> => {
+  const text = await readText(userFile('autosave.konai'));
+  if (text === null) return null;
+  const found = await reopenedFile(app.getPath('userData'), text).catch(() => null);
+  if (found && found.text !== null && (found.found === 'same' || !found.dirty)) {
+    approvedPaths.add(found.file);
+    handedRevisions.set(found.file, revisionOfText(found.text));
   }
+  return found;
 });
 // Autosaved pictures live one per file, written once, so the frequent autosave of the drawing stays small.
 const autosaveImageFile = (fileId: string): string => path.join(userFile('autosave-images'), `${Buffer.from(fileId, 'utf8').toString('hex').slice(0, 200)}.json`);

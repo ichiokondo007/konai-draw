@@ -183,6 +183,8 @@ export interface LiveState {
   baseLook: { paper: string; theme: string | null; direction: string | null };
   /** A change that waits until the person lets go. */
   waiting: LiveChange | null;
+  /** The revision of the file last taken in from outside; null: none since the file was opened or saved. Kept with the autosave (main/reopen.ts). */
+  seen: string | null;
   /** What the last change brought: ids lit, the boxes of what went, when. */
   lit: { ids: Set<string>; ghosts: Box[]; at: number } | null;
   /** How many changes were taken in, and the last one's counts. */
@@ -864,7 +866,8 @@ export function createEditor(): Editor {
       autosavedImages.add(el.fileId);
       await api.autosaveImage(el.fileId, files[el.fileId]);
     }
-    await api.autosave(serialize(state.elements, appStateNow()));
+    // With its file, and whether it is saved there: the drawing comes back with its file (core/reopen.ts).
+    await api.autosave(serialize(state.elements, appStateNow()), state.filePath ? { file: state.filePath, dirty: state.dirty, seen: state.live?.seen ?? null } : null);
   }
 
   function flushAutosave() {

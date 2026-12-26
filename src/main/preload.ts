@@ -12,10 +12,11 @@ const api: KonaiApi = {
   exportPng: (dataUrl, name, drawing) => ipcRenderer.invoke('export-png', dataUrl, name ?? null, drawing ?? null),
   exportSvg: (svg) => ipcRenderer.invoke('export-svg', svg),
   copyPng: (dataUrl) => ipcRenderer.invoke('copy-png', dataUrl),
-  autosave: (text) => ipcRenderer.invoke('autosave', text),
+  autosave: (text, of) => ipcRenderer.invoke('autosave', text, of ?? null),
   /** Store one picture for the autosave; written once per fileId. */
   autosaveImage: (fileId, entry) => ipcRenderer.invoke('autosave-image', fileId, entry),
   loadAutosave: () => ipcRenderer.invoke('load-autosave'),
+  reopenedFile: () => ipcRenderer.invoke('reopened-file'),
   loadPrefs: () => ipcRenderer.invoke('load-prefs'),
   savePrefs: (obj) => ipcRenderer.invoke('save-prefs', obj),
   /** Raise the page's own copy, cut or paste event, as the keyboard would. */
