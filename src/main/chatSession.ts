@@ -25,8 +25,11 @@ export interface ChatSession {
   answer(requestId: string, allow: boolean): void;
   /** Stop what is being done: every open question is answered no, the agent is told to stop, and is ended when it does not. */
   stop(): void;
-  /** The conversation is over: the agent is ended, nothing more is told. */
-  end(): void;
+  /**
+   * The conversation is over: the agent is ended, nothing more is told. Settled once the agent is gone (at once
+   * when there is none): until then its working folder is in use — Windows does not let it be removed.
+   */
+  end(): Promise<void>;
   /** A request is under way. */
   running(): boolean;
   /** The conversation's id, once the agent said it. */
@@ -54,6 +57,8 @@ export function createChatSession(o: {
   let busy = false;
   let session: string | null = null;
   let ended = false;
+  /** The agent's going, once the conversation is over. */
+  let leaving: Promise<void> | null = null;
   /** The request under way was stopped by the person. */
   let stopping = false;
   let stopTimer: NodeJS.Timeout | undefined;
@@ -132,14 +137,20 @@ export function createChatSession(o: {
     return true;
   }
 
-  function kill(): void {
+  /** The agent is ended; settled once it is gone. */
+  function kill(): Promise<void> {
     const going = child;
-    if (!going) return;
-    // With its input closed Claude Code ends by itself (and its MCP server with it); if it does not, it is ended.
-    going.stdin.end();
-    const timer = setTimeout(() => { if (going.exitCode === null && going.signalCode === null) going.kill(); }, 1500);
-    timer.unref();
-    going.once('exit', () => clearTimeout(timer));
+    if (!going || going.exitCode !== null || going.signalCode !== null) return Promise.resolve();
+    return new Promise((resolve) => {
+      // With its input closed Claude Code ends by itself (and its MCP server with it); if it does not, it is ended.
+      const timer = setTimeout(() => { if (going.exitCode === null && going.signalCode === null) going.kill(); }, 1500);
+      timer.unref();
+      const done = (): void => { clearTimeout(timer); resolve(); };
+      going.once('exit', done);
+      // One that could not be started has no exit.
+      going.once('error', done);
+      going.stdin.end();
+    });
   }
 
   return {
@@ -166,8 +177,10 @@ export function createChatSession(o: {
     end() {
       ended = true;
       over();
-      kill();
+      // (Asked a second time: the same going.)
+      leaving ??= kill();
       child = null;
+      return leaving;
     },
     running: () => busy,
     sessionId: () => session,

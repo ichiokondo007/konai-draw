@@ -56,7 +56,7 @@ export function registerChatIpc(deps: Deps): { end: () => void } {
 
   const findClaude = (): Promise<string | null> => firstThere(claudeCandidates({ platform: process.platform, env: process.env, home: os.homedir() }));
   const end = (): void => {
-    session?.end();
+    void session?.end();
     session = null;
     root = '';
     told = '';
