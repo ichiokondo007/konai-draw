@@ -95,7 +95,11 @@ app.whenReady().then(async () => {
   const typeText = async (x, y, text) => {
     await key('t');
     await clickAt(x, y);
-    await until('the text box did not open after a click with the text tool', TEXT_BOX_OPEN);
+    // Within five seconds (measured on the CI's Windows: 0.2 s at most, after a click that itself takes 0.3 s): a
+    // page that takes longer to open it fails here; one that takes over a second is told in the log.
+    const from = Date.now();
+    await until('the text box did not open within 5 s of a click with the text tool', TEXT_BOX_OPEN, 5000);
+    if (Date.now() - from > 1000) console.log(`ok   (slow: the text box opened ${Date.now() - from} ms after the click was done, for ${JSON.stringify(text)})`);
     const typed = await js(`(() => { const t = document.getElementById('text-editor'); if (t.hidden || document.activeElement !== t) return false; t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); return true; })()`);
     if (!typed) throw new Error(`the text box closed before ${JSON.stringify(text)} was typed — ${await focusState()}`);
     await key('Escape');
