@@ -1,6 +1,7 @@
 // What the preload script gives the page as `window.konai`. Types only, no code; shared by the page and the preload.
 import type { EffectKind, ElementStyle, FileEntry } from './core/types.ts';
 import type { WindowPositions } from './core/windows.ts';
+import type { ReopenedFile } from './core/reopen.ts';
 import type { NoteStyle } from './core/wrap.ts';
 import type { BlurStyle } from './core/blur.ts';
 import type { BlockArrowStyle } from './core/blockArrow.ts';
@@ -211,11 +212,18 @@ export interface KonaiApi {
   copyPng(dataUrl: string): Promise<boolean>;
   /** Put a short text on the system clipboard. Resolves to false when it could not. */
   copyText(text: string): Promise<boolean>;
-  autosave(text: string): Promise<void>;
+  /**
+   * Autosave the drawing. `of`: its file (a path the user opened or saved), whether it has unsaved changes, and
+   * the revision of the file last taken in from outside (null: none since it was opened or saved) — kept with
+   * the autosave, so that the drawing comes back with its file. Null: the drawing has no file.
+   */
+  autosave(text: string, of?: { file: string; dirty: boolean; seen: string | null } | null): Promise<void>;
   /** Store one picture for the autosave; written once per fileId. */
   autosaveImage(fileId: string, entry: FileEntry): Promise<void>;
   /** The autosaved drawing, or null when there is none. */
   loadAutosave(): Promise<string | null>;
+  /** The file the autosaved drawing was saved to, as it is now (see core/reopen.ts); null when it had none. */
+  reopenedFile(): Promise<ReopenedFile | null>;
   /** Whatever the preferences file holds (an empty object when it is missing or damaged); check before use. */
   loadPrefs(): Promise<Record<string, unknown>>;
   savePrefs(prefs: SavedPrefs): Promise<void>;

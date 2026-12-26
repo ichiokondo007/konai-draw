@@ -54,6 +54,10 @@ jobs:
       - name: chat (the real app, a stand-in for Claude Code)
         if: ${{ !cancelled() }}
         run: npm run chat-check
+      # A drawing saved to a file comes back with its file: the real app, started again and again (headless, as the smoke test).
+      - name: reopen (the real app started again; a saved drawing comes back with its file)
+        if: ${{ !cancelled() }}
+        run: npm run reopen-check
       - name: package (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: npm run dist

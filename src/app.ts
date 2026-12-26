@@ -18,6 +18,7 @@ import { readPalettePrefs } from './core/palette.ts';
 import { readEffectPrefs } from './core/effects.ts';
 import { readWindowPositions } from './core/windows.ts';
 import { readLayoutPrefs } from './core/layout.ts';
+import { reopenPlan } from './core/reopen.ts';
 import { describeScene } from './core/ops.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
@@ -175,10 +176,22 @@ async function start() {
     const saved = await api.loadAutosave();
     const result = saved ? parse(saved) : null;
     if (result?.ok) {
-      editor.loadScene(result, null);
-      // Restored work has not been saved to a file of the user's choosing.
-      state.dirty = result.elements.length > 0;
+      // The drawing comes back with the file it was saved to, when that is safe (core/reopen.ts): the file as
+      // the app left it, or changed outside with nothing unsaved here (then the file is what is shown).
+      const link = await api.reopenedFile().catch(() => null);
+      const inFile = link && link.text !== null ? parse(link.text) : null;
+      const plan = reopenPlan(link, !!inFile?.ok);
+      editor.loadScene(plan.show === 'file' && inFile?.ok ? inFile : result, plan.file);
+      // Work that comes back with no file has not been saved to a file of the user's choosing.
+      state.dirty = plan.dirty === 'ifAny' ? result.elements.length > 0 : plan.dirty;
+      // The file is followed from here on, as when it is opened (liveSync.ts).
+      if (plan.file && link) editor.liveArm(link.text);
+      if (plan.say) editor.toast(plan.say);
     }
+    // What comes back is decided (the drawing of the time before, or nothing): from here the autosave is written.
+    // Not before — a window closed, or something drawn, while the start waits would write over that drawing —
+    // and not at all when the start fails before this line (the autosave of the time before is then kept).
+    editor.startAutosave();
   }
   // The settings (themes, defaults, the fonts' order): the user's file; nothing of them is needed to draw.
   await editor.loadSettings().catch(() => undefined);

@@ -113,6 +113,9 @@ export function installFiles(editor: Editor): void {
     state.dirty = false;
     editor.liveArm(text, !moved);
     editor.updateTitle();
+    // The autosave says which file the drawing is saved to: said anew at once (an app that is gone a moment
+    // after saving must find its drawing saved, in the file just named), not when the timer runs out.
+    await editor.flushAutosave();
     if (moved) await editor.loadSettings().catch(() => undefined);
   }
 

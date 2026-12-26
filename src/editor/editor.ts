@@ -183,6 +183,8 @@ export interface LiveState {
   baseLook: { paper: string; theme: string | null; direction: string | null };
   /** A change that waits until the person lets go. */
   waiting: LiveChange | null;
+  /** The revision of the file last taken in from outside; null: none since the file was opened or saved. Kept with the autosave (main/reopen.ts). */
+  seen: string | null;
   /** What the last change brought: ids lit, the boxes of what went, when. */
   lit: { ids: Set<string>; ghosts: Box[]; at: number } | null;
   /** How many changes were taken in, and the last one's counts. */
@@ -351,6 +353,8 @@ export interface Editor {
   toast(message: string): void;
   updateTitle(): void;
   scheduleAutosave(): void;
+  /** From here on the autosave is written: called once what the start brings back is decided (app.ts). Before that nothing is written, so that the autosave of the start before is never written over by a drawing that is not back yet. */
+  startAutosave(): void;
   /** Write the autosave now instead of when the timer runs out. */
   flushAutosave(): Promise<void>;
   sceneText(): string;
@@ -668,6 +672,7 @@ export function createEditor(): Editor {
   const history = createHistory<DrawElement, KindRecord[]>([], 200, []);
   const images = createImageStore(() => requestDraw());
   let autosaveTimer: number | undefined;
+  let autosaveStarted = false;
   let framePending = false;
   let toastTimer: number | undefined;
   /** Pictures already handed to the autosave in this session. */
@@ -856,15 +861,22 @@ export function createEditor(): Editor {
   /** The drawing's own settings as a file has them: background, view, and the diagram's direction when it has one. */
   const appStateNow = () => ({ viewBackgroundColor: state.background, ...state.view, ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}), ...(state.theme ? { theme: state.theme } : {}), ...(state.kinds.length ? { kinds: state.kinds } : {}) });
   async function writeAutosave() {
-    // Only called with the preload there (see scheduleAutosave and start).
-    if (!api) return;
+    // Only called with the preload there (see scheduleAutosave and start). Not before the start has brought back
+    // the drawing of the time before: this would write an empty drawing, or one just begun, over it.
+    if (!api || !autosaveStarted) return;
     const files = images.files();
     for (const el of state.elements) {
       if (el.type !== 'image' || autosavedImages.has(el.fileId) || !files[el.fileId]) continue;
       autosavedImages.add(el.fileId);
       await api.autosaveImage(el.fileId, files[el.fileId]);
     }
-    await api.autosave(serialize(state.elements, appStateNow()));
+    // With its file, and whether it is saved there: the drawing comes back with its file (core/reopen.ts).
+    await api.autosave(serialize(state.elements, appStateNow()), state.filePath ? { file: state.filePath, dirty: state.dirty, seen: state.live?.seen ?? null } : null);
+  }
+
+  function startAutosave() {
+    autosaveStarted = true;
+    scheduleAutosave();
   }
 
   function flushAutosave() {
@@ -1018,7 +1030,7 @@ export function createEditor(): Editor {
     spaceDown: false,
     nudging: false,
     pointerScreen: null,
-    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, flushAutosave,
+    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave,
     sceneText, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),
