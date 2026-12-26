@@ -137,3 +137,14 @@ Windows で気をつけること：
 - AI が描いている間も、同じファイルを konai-draw で開いていてかまいません（変更はすぐ画面に出て、保存しても AI の変更は消えません。上の「即時反映」）。
 - アイコンは、konai-draw で選んだ素材ライブラリのフォルダ（複数可）と、起動したフォルダの `konai-draw.settings.json` に書いたそのフォルダの中のライブラリから読みます。設定の「AI が使ってよいアイコンの範囲」に書くと、その外のアイコンは一覧にも出ず、置けません。
 - `render` は konai-draw を画面なしで起動して描きます（数秒かかります）。
+- **AppImage を展開実行（extract-and-run）で MCP サーバーにしない** — AppImage を `APPIMAGE_EXTRACT_AND_RUN=1`（または `--appimage-extract-and-run`）で起動すると、AppImage の実行部分が、展開したファイルの名前を標準出力に書きます。標準出力は MCP のメッセージの通り道なので、そこにメッセージでない行が混ざります。0.9.4 の AppImage（Fedora）で確かめた結果：
+  - ふつうの起動（`konai-draw-0.9.4-linux-x86_64.AppImage --mcp`）では、標準出力はメッセージだけでした。
+  - 展開実行では、ファイル名が 93 行混ざりました。最初の返事（`initialize`）はファイル名の途中に続けて書かれ、残りのファイル名はそのあとに出ました。サーバー自体は動いていて、あとの返事（ツールの一覧、`apply_ops`、`render`）は 1 行ずつ正しく出ました。起動のたびに展開し、終わると消します。
+  - 展開実行が要る環境（FUSE が使えない所など）では、先に一度だけ展開して、中の `AppRun` を登録してください。この形では、標準出力はメッセージだけでした。
+
+    ```
+    ./konai-draw-0.9.4-linux-x86_64.AppImage --appimage-extract      # squashfs-root/ ができます
+    claude mcp add konai-draw -- /path/to/squashfs-root/AppRun --mcp
+    ```
+
+  - 余分な行で、クライアント（Claude Code など）がどうなるかは、まだ確かめていません。
