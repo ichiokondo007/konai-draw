@@ -3,7 +3,7 @@
 // See docs/superpowers/specs/2026-12-22-bezier-design.md.
 module.exports = async function curves(ctx) {
   const { stub, sleep, check, wc, problems, js, key, drag, clickAt, click, els } = ctx;
-  const { menu, picture } = require('./wait.cjs')(ctx);
+  const { menu, picture, until } = require('./wait.cjs')(ctx);
   stub.msgResponse = 1;
   await menu('new'); await key('Escape');
   await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -120,7 +120,8 @@ module.exports = async function curves(ctx) {
   const sky = (await els()).find((e) => e.key === 'sky'), card = (await els()).find((e) => e.key === 'card');
   await key('Escape');
   const before = await shot();
-  const rightClick = async (x, y) => { wc.sendInputEvent({ type: 'mouseMove', x, y }); wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'right', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'right', clickCount: 1 }); await sleep(300); };
+  // (The menu is waited for: it opens when the page gets to the click.)
+  const rightClick = async (x, y) => { wc.sendInputEvent({ type: 'mouseMove', x, y }); wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'right', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'right', clickCount: 1 }); await until('the right-click menu to open', `!document.getElementById('context-menu').hidden`); };
   await rightClick(1020, 240);
   const items = await js(`[...document.querySelectorAll('#context-menu [data-item]')].map((b) => b.dataset.item)`);
   await click('#context-menu [data-item=freeCurve]'); await sleep(300);

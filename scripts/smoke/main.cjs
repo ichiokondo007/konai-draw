@@ -5,7 +5,8 @@
 //   KONAI_STEP=curves   curves shaped by their points: a line's, and a freeshape's outline
 //   KONAI_STEP=mermaid  the Mermaid で編集 pane: a flowchart's text and the drawing, each following the other
 //   KONAI_STEP=view     a diagram just taken in, made from a template or opened is in sight (no toolbar or panel over it)
-// The steps live in draw.cjs, restore.cjs, curves.cjs, mermaid.cjs and view.cjs; both get the helpers below as one object.
+//   KONAI_STEP=usability  small things of use: what a press picks (a box's side where an arrow arrives, a box's words), Ctrl+Enter in the template window
+// The steps live in draw.cjs, restore.cjs, curves.cjs, mermaid.cjs, view.cjs and usability.cjs; both get the helpers below as one object.
 const { app, BrowserWindow, Menu, clipboard, dialog, nativeImage } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -33,7 +34,7 @@ const root = path.join(__dirname, '..', '..');
 // ones that lean on a wait being long enough (they would fail on a machine four times as busy). A way to find
 // them, not a way to run the test: left out, every wait is as long as written.
 const pace = Number(process.env.KONAI_PACE) > 0 ? Number(process.env.KONAI_PACE) : 1;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms * pace));
+const rest = (ms) => new Promise((r) => setTimeout(r, ms * pace));
 const failures = [];
 const focusLog = [];
 const check = (name, ok, detail = '') => {
@@ -42,6 +43,8 @@ const check = (name, ok, detail = '') => {
 };
 
 app.whenReady().then(async () => {
+  // The steps' wait. Once the page is up it begins when the page has seen the keys and buttons sent so far (below).
+  let sleep = rest;
   await sleep(1500);
   const win = BrowserWindow.getAllWindows()[0];
   const wc = win.webContents;
@@ -60,65 +63,49 @@ app.whenReady().then(async () => {
   wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message} @ ${String(e.sourceId ?? '').split('/').pop()}:${e.lineNumber ?? '?'}`); });
   const js = (code) => wc.executeJavaScript(code);
   // A slow machine (the CI's) may not have the page up after the wait above: waited for until it is there.
-  for (let i = 0; i < 120 && !(await js('!!window.__konaiDebug').catch(() => false)); i++) await sleep(250);
+  // Up means started: the drawing of the time before is back (the start reads it from the main process, and a step
+  // that began before it had come back had its own first drawing replaced by it).
+  for (let i = 0; i < 120 && !(await js('!!window.__konaiDebug?.started()').catch(() => false)); i++) await sleep(250);
   await sleep(500);
-  // What the page was told of the keys and the pointer, counted by the page itself (from the first use on): how
-  // many keys and buttons it saw let go, and where it was last told the pointer is (in the coordinates the events
-  // are sent in: the page's own times its zoom).
-  const inputSeen = () => js(`(window.__smokeInput ??= (() => { const seen = { keyup: 0, pointerup: 0, at: null }; window.addEventListener('keyup', () => { seen.keyup++; }, true); window.addEventListener('pointerup', () => { seen.pointerup++; }, true); window.addEventListener('pointermove', (e) => { seen.at = [e.clientX, e.clientY]; }, true); return seen; })())`);
   // A key or a click is sent, and the page handles it when it gets to it: a moment later, or — the machine busy —
-  // a second later. The pause written after each (60 ms after a key, 300 ms after a click) was all the time the
-  // page had, and what was looked at after it was not there yet. So the pause begins once the page has seen the
-  // key or the button let go (its handlers have run by then). One it does not see within two seconds is said in
-  // the log and the step goes on as it did before: the checks after it tell whether that mattered.
-  const handled = async (what, count, before) => {
-    for (const from = Date.now(); ; await sleep(2)) {
-      if ((await inputSeen())[count] > before) return;
-      if (Date.now() - from > 2000) { console.log(`ok   (not seen by the page within 2 s: ${what})`); return; }
-    }
-  };
+  // a second later. The wait written after it (60 ms after a key, 300 ms after a click) was all the time the page
+  // had, and what was looked at after it was not there yet. So every wait of the steps begins once the page has
+  // seen let go every key and button sent so far (its handlers have run by then). The keys and buttons sent are
+  // counted here, whoever sends them; the ones seen are counted by the page (see allSeen in wait.cjs).
+  const sent = wc.smokeSent = { keyup: 0, pointerup: 0 };
+  const send = wc.sendInputEvent.bind(wc);
+  wc.sendInputEvent = (event) => { if (event.type === 'keyUp') sent.keyup++; else if (event.type === 'mouseUp') sent.pointerup++; return send(event); };
+  const { inputSeen, allSeen, pointerAt } = require('./wait.cjs')({ js, check, wc, app });
+  await inputSeen();
+  sleep = async (ms) => { await allSeen(); await rest(ms); };
   const key = async (k, modifiers = []) => {
-    const before = (await inputSeen()).keyup;
     wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers });
     if (!modifiers.length && k.length === 1) wc.sendInputEvent({ type: 'char', keyCode: k });
     wc.sendInputEvent({ type: 'keyUp', keyCode: k, modifiers });
-    await handled(`the key ${[...modifiers, k].join('+')}`, 'keyup', before);
     await sleep(60);
   };
   const mouse = (type, x, y) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 });
   const drag = async (points, modifiers = []) => {
     const at = (type, x, y) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers });
-    const before = (await inputSeen()).pointerup;
     at('mouseMove', ...points[0]);
     at('mouseDown', ...points[0]);
     // Real drags report the held button on every move; the app relies on that.
     // Each move is waited for: the page is told where the pointer is once a frame at most and folds the moves sent
     // meanwhile into the last, so on a busy machine a stroke sent at a fixed pace lost points (a pen line came out
-    // another shape, an eraser missed its line). A point where the pointer already is makes no move to wait for.
-    const zoom = wc.getZoomFactor();
-    let [lx, ly] = points[0].map(Math.round);
-    for (const [x, y] of points.slice(1)) {
-      const [rx, ry] = [Math.round(x), Math.round(y)];
-      wc.sendInputEvent({ type: 'mouseMove', x: rx, y: ry, button: 'left', modifiers: ['leftButtonDown', ...modifiers] });
-      if (rx === lx && ry === ly) { await sleep(15); continue; }
-      [lx, ly] = [rx, ry];
-      for (const from = Date.now(); ; await sleep(2)) {
-        const seen = (await inputSeen()).at;
-        if (seen && Math.abs(seen[0] * zoom - rx) <= 1 && Math.abs(seen[1] * zoom - ry) <= 1) break;
-        if (Date.now() - from > 5000) throw new Error(`the page was not told of a move to ${rx},${ry} within 5 s (a drag of ${points.length} points; last told ${JSON.stringify(seen)}, zoom ${zoom}) — ${await focusState()}`);
-      }
-    }
+    // another shape, an eraser missed its line).
+    for (const [x, y] of points.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown', ...modifiers] }); await pointerAt(x, y, `a drag of ${points.length} points`); }
     at('mouseUp', ...points[points.length - 1]);
-    await handled(`the end of a drag at ${points[points.length - 1].map(Math.round).join()}`, 'pointerup', before);
     await sleep(120);
   };
-  const clickAt = async (x, y) => {
-    const before = (await inputSeen()).pointerup;
-    mouse('mouseDown', x, y); mouse('mouseUp', x, y);
-    await handled(`a click at ${Math.round(x)},${Math.round(y)}`, 'pointerup', before);
-    await sleep(300);
+  const clickAt = async (x, y) => { mouse('mouseDown', x, y); mouse('mouseUp', x, y); await sleep(300); };
+  // The element is waited for (it may be drawn a moment after what made it: a list filled by an answer from the
+  // main process). A click on one not there yet threw, and the step ended there without a word of which.
+  const click = async (selector) => {
+    for (const from = Date.now(); ; await rest(20)) {
+      if (await js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return false; e.click(); return true; })()`)) return;
+      if (Date.now() - from > 5000) throw new Error(`nothing to click at ${selector} within 5 s`);
+    }
   };
-  const click = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const els = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.elements))`);
   const view = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.view))`);
   // What the window and the page had of the focus, for a check that fails: a text box closes when the window
@@ -158,7 +145,7 @@ app.whenReady().then(async () => {
   const ctx = { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile };
   // The draw step ends by closing the window; it reports from the quit itself (see draw.cjs).
   if (step === 'draw') return require('./draw.cjs')(ctx);
-  await require(step === 'curves' ? './curves.cjs' : step === 'mermaid' ? './mermaid.cjs' : step === 'view' ? './view.cjs' : './restore.cjs')(ctx);
+  await require(step === 'curves' ? './curves.cjs' : step === 'mermaid' ? './mermaid.cjs' : step === 'view' ? './view.cjs' : step === 'usability' ? './usability.cjs' : './restore.cjs')(ctx);
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
   app.exit(failures.length ? 1 : 0);
 }).catch((err) => {

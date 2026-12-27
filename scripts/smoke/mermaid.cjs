@@ -4,7 +4,7 @@
 // See docs/superpowers/specs/2026-12-22-mermaid-editor-design.md.
 module.exports = async function mermaid(ctx) {
   const { stub, sleep, check, wc, problems, js, key, drag, click, els } = ctx;
-  const { menu } = require('./wait.cjs')(ctx);
+  const { menu, pageWait } = require('./wait.cjs')(ctx);
   stub.msgResponse = 1;
   const fresh = async () => { await menu('new'); await key('Escape'); await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`); };
   await fresh();
@@ -15,15 +15,20 @@ module.exports = async function mermaid(ctx) {
   const status = () => js(`(() => { const s = document.getElementById('mermaid-pane-status'); return (s.classList.contains('bad') ? '!' : '') + s.textContent; })()`);
   const badLines = () => js(`[...document.querySelectorAll('#mermaid-pane-lines span.bad')].map((s) => s.textContent).join()`);
   const left = () => js(`[...document.querySelectorAll('#mermaid-pane-left li')].map((li) => li.dataset.name).join()`);
-  /** The text typed whole (as a person's typing ends): taken into the drawing after the pane's wait. */
+  /**
+   * The text typed whole (as a person's typing ends): taken into the drawing after the pane's wait (half a second
+   * after the last letter, by a timer of the page). The wait here is kept by the page too, so the pane's timer has
+   * run when it ends however busy the machine is.
+   */
   const write = async (text, wait = 900) => {
     await js(`(() => { const t = document.getElementById('mermaid-pane-text'); t.focus(); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await sleep(wait);
+    await pageWait(wait);
   };
   const keyed = async (k) => (await els()).find((e) => e.key === k);
   const keys = async () => (await els()).map((e) => e.key ?? '?').sort().join();
   const ops = (list) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(list)}); return r.ok ? '' : r.error; })()`);
-  const settle = () => sleep(350);
+  // (The pane follows the drawing a moment after a change, by a timer of the page: waited for in the page's own time.)
+  const settle = () => pageWait(350);
   const undo = async () => { await js(`document.getElementById('canvas').focus()`); await key('z', ['control']); await sleep(400); };
   const canUndo = () => js(`window.__konaiDebug.history.canUndo()`);
 

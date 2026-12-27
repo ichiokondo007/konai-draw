@@ -1,7 +1,7 @@
 // Smoke test, the restore step (see main.cjs). Pure move from the former scripts/smoke.cjs.
 module.exports = async (ctx) => {
   const { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile } = ctx;
-  const { until, soon, menu: menuCmd, picture, pageCpu, heldUp, cpuTold: cpuIsTold } = require('./wait.cjs')(ctx);
+  const { until, soon, menu: menuCmd, frames, pointerAt, picture, pageCpu, heldUp, cpuTold: cpuIsTold } = require('./wait.cjs')(ctx);
   /** Whether the PNG at `p` is there to its last chunk (a file is there, empty, from the moment it is made). */
   /** Waits for a picture pasted, dropped or inserted to be in the drawing with its data read (the file is read and decoded first: it comes in a moment after). `before`: how many elements there were. */
   const pictureIn = (before) => until('a picture to come into the drawing with its data', `(() => { const d = window.__konaiDebug, el = d.state.elements.at(-1); return d.state.elements.length > ${before} && !!el && el.type === 'image' && d.images.get(el.fileId) instanceof HTMLImageElement && d.images.get(el.fileId).complete; })()`);
@@ -279,7 +279,7 @@ module.exports = async (ctx) => {
   const pic = (await els())[0];
   await sel(pic.id); await key('c', ['control']);
   await menuCmd('new');
-  mouse('mouseMove', 640, 400); await sleep(50);
+  mouse('mouseMove', 640, 400); await pointerAt(640, 400); await sleep(50);
   await key('v', ['control']); await sleep(400);
   list = await els();
   check('pasted image survives a new drawing', list.length === 1 && list[0].type === 'image' && list[0].id !== pic.id && await js(`window.__konaiDebug.images.get(${JSON.stringify(pic.fileId)}) instanceof HTMLImageElement`), `${list.length} ${list[0]?.type}`);
@@ -298,7 +298,7 @@ module.exports = async (ctx) => {
   const base = [A, B, C, E, T].map((e) => e.id).join(',');
   check('five shapes for the clipboard checks', !!T && T.type === 'text' && A.strokeColor === '#e03131' && B.strokeColor === '#1e1e1e', await order());
   await sel(A.id); await key('c', ['control']);
-  mouse('mouseMove', 700, 650); await sleep(50);
+  mouse('mouseMove', 700, 650); await pointerAt(700, 650); await sleep(50);
   await key('v', ['control']); await sleep(300);
   list = await els(); let pasted = list.at(-1);
   check('copy then paste adds a copy under the mouse', list.length === 6 && pasted.id !== A.id && pasted.strokeColor === '#e03131' && Math.abs(centre(pasted)[0] - 700) <= 1 && Math.abs(centre(pasted)[1] - 650) <= 1 && JSON.stringify(await selIds()) === JSON.stringify([pasted.id]), `${list.length} ${centre(pasted)}`);
@@ -452,7 +452,7 @@ module.exports = async (ctx) => {
   await js(`delete navigator.clipboard.read`);
   // Ctrl+V goes under the mouse even after the view moved without the mouse moving.
   await sel(P.id); await key('c', ['control']);
-  mouse('mouseMove', 700, 500); await sleep(50);
+  mouse('mouseMove', 700, 500); await pointerAt(700, 500); await sleep(50);
   await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, scrollX: s.view.scrollX - 100, scrollY: s.view.scrollY - 50 }; })()`);
   const vp = await view();
   await key('v', ['control']); await sleep(300);
@@ -550,9 +550,9 @@ module.exports = async (ctx) => {
   await key('r'); await drag([[400, 200], [450, 220], [500, 240]]);
   const S = (await els()).at(-1);
   const f0 = await frame();
-  mouse('mouseMove', ...f0.rotation); await sleep(60);
+  mouse('mouseMove', ...f0.rotation); await pointerAt(...f0.rotation); await sleep(60);
   check('rotation cursor over the handle', (await js(`document.getElementById('canvas').style.cursor`)).includes('grab'));
-  mouse('mouseMove', 900, 600); await sleep(60);
+  mouse('mouseMove', 900, 600); await pointerAt(900, 600); await sleep(60);
   check('cursor goes back away from the handle', (await js(`document.getElementById('canvas').style.cursor`)) === 'default');
   await turn(90);
   let s1 = await get(S.id);
@@ -561,7 +561,7 @@ module.exports = async (ctx) => {
   {
     const f = await frame(); const pts = arc(f.center, f.rotation, 30, 6);
     mouse('mouseMove', ...pts[0]); mouse('mouseDown', ...pts[0]);
-    for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(15); }
+    for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await pointerAt(x, y); }
     const label = await js(`(() => { const l = document.getElementById('angle-label'); return { hidden: l.hidden, text: l.textContent }; })()`);
     mouse('mouseUp', ...pts.at(-1)); await sleep(120);
     check('angle label shows while turning', !label.hidden && /^\d+°$/.test(label.text), JSON.stringify(label));
@@ -748,7 +748,7 @@ module.exports = async (ctx) => {
   const hold = async (scenePts, during) => {
     const pts = scenePts.map(ks);
     mouse('mouseMove', ...pts[0]); mouse('mouseDown', ...pts[0]);
-    for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(15); }
+    for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await pointerAt(x, y); }
     await sleep(60);
     const seen = await during();
     mouse('mouseUp', ...pts.at(-1)); await sleep(150);
@@ -838,7 +838,7 @@ module.exports = async (ctx) => {
   check('a duplicated arrow on its own is loose', lone.type === 'arrow' && lone.id !== K2.id && bound(lone, 'start') === null && bound(lone, 'end') === null);
   await key('z', ['control']); await sleep(150);
   await sel(KA.id, KB.id, K2.id); await key('c', ['control']);
-  mouse('mouseMove', ...ks([900, 600])); await sleep(50);
+  mouse('mouseMove', ...ks([900, 600])); await pointerAt(...ks([900, 600])); await sleep(50);
   await key('v', ['control']); await sleep(400);
   copies = (await els()).slice(-3);
   cArrow = copies.find((e) => e.type === 'arrow'); cA = copies.find((e) => e.type === 'rectangle'); cB = copies.find((e) => e.type === 'ellipse');
@@ -1041,7 +1041,7 @@ module.exports = async (ctx) => {
     check('a duplicated note is dated now', dup.type === 'note' && dup.id !== NA.id && Math.abs(dup.createdAt - Date.now()) < 120000 && (await get(NA.id)).createdAt === OLD, String(dup.createdAt));
     await key('z', ['control']); await sleep(150);
     await setField(NA.id, 'createdAt', OLD);
-    await sel(NA.id); await key('c', ['control']); mouse('mouseMove', 640, 650); await sleep(50);
+    await sel(NA.id); await key('c', ['control']); mouse('mouseMove', 640, 650); await pointerAt(640, 650); await sleep(50);
     await key('v', ['control']); await sleep(400);
     const pst = (await els()).at(-1);
     check('a pasted note is dated now', pst.type === 'note' && pst.id !== NA.id && Math.abs(pst.createdAt - Date.now()) < 120000, String(pst.createdAt));
@@ -1143,7 +1143,7 @@ module.exports = async (ctx) => {
     };
     // A screenshot with something to hide: 4px squares of many colours and red text, 240x120 at (500, 300).
     const secret = `await new Promise((ok) => { const c = document.createElement('canvas'); c.width = 240; c.height = 120; const g = c.getContext('2d'); for (let y = 0; y < 120; y += 4) for (let x = 0; x < 240; x += 4) { g.fillStyle = 'hsl(' + ((x * 37 + y * 91) % 360) + ', 70%, 50%)'; g.fillRect(x, y, 4, 4); } g.fillStyle = '#e03131'; g.font = 'bold 28px sans-serif'; g.fillText('PASS 1234', 20, 48); c.toBlob((b) => ok(new File([b], 'secret.png', { type: 'image/png' }))); })`;
-    mouse('mouseMove', 620, 360); await sleep(50);
+    mouse('mouseMove', 620, 360); await pointerAt(620, 360); await sleep(50);
     await pasteIn(secret);
     const pic = (await els()).at(-1);
     await setEl(pic.id, { x: 500, y: 300 });
@@ -1692,12 +1692,14 @@ module.exports = async (ctx) => {
     fs.mkdirSync(path.join(libDir, 'empty'));
     const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
     const prefsNow = () => JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8'));
-    const mid = (selector) => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    // (Waited for: a card is listed a moment after what lists it — a folder read, a search, a filter taken off.)
+    const mid = (selector) => until(`${selector} to be shown`, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`, 5000);
     const cards = () => js(`[...document.querySelectorAll('#library-grid .lib-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.lib-name').textContent + (c.querySelector('.lib-folder') ? '@' + c.querySelector('.lib-folder').textContent : ''))`);
     const crumbs = () => js(`[...document.querySelectorAll('#library-crumbs [data-path]')].map((b) => b.textContent)`);
     const card = (name) => `#library-grid .lib-card[data-name=${JSON.stringify(name)}]`;
     const toastText = () => js(`(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; })()`);
     const hideToast = () => js(`document.getElementById('toast').hidden = true`);
+    // (A search is made a moment after the last letter, and its answer comes from the main process: the checks after one wait for what it is to show.)
     const search = async (text) => { await js(`(() => { const i = document.getElementById('library-search'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(500); };
     const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     const boxes = () => js(`(() => { const f = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; }; return { topbar: f('topbar'), drawer: f('library'), width: window.innerWidth }; })()`);
@@ -1730,16 +1732,19 @@ module.exports = async (ctx) => {
     await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
     // Search: the whole root, cards showing their folder; empty → the current folder again.
     await search('赤い');
-    check('search by description finds the image', (await cards()).join() === 'image:red.png@ルート', (await cards()).join());
+    await soon('search by description finds the image', async () => (await cards()).join() === 'image:red.png@ルート', async () => (await cards()).join());
     await search('deep');
-    check('search goes through the subfolders and shows the folder', (await cards()).join() === 'image:deep.svg@sub/deep', (await cards()).join());
+    await soon('search goes through the subfolders and shows the folder', async () => (await cards()).join() === 'image:deep.svg@sub/deep', async () => (await cards()).join());
     await search('');
-    check('an empty search shows the current folder again', (await cards()).length === 8);
+    await soon('an empty search shows the current folder again', async () => (await cards()).length === 8);
     // Two searches in quick succession: only the latest one's result is shown.
     await hideToast();
     await js(`(() => { const i = document.getElementById('library-search'); i.value = 'deep'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    // (The first search is on its way when the second is written: 210 ms is past the 200 the drawer waits after a letter.)
     await sleep(210);
     await search('赤い');
+    await until('the second search\'s result to be shown', async () => (await cards()).join() === 'image:red.png@ルート');
+    // Nothing more is to come (the first search's answer is not to be shown over it): the time an answer takes is given.
     await sleep(300);
     check('two quick searches show only the latest result', (await cards()).join() === 'image:red.png@ルート' && (await toastText()) === '', (await cards()).join() + ' ' + await toastText());
     await search('');
@@ -1750,7 +1755,8 @@ module.exports = async (ctx) => {
     await clickAt(...await mid('#library-tags [data-tag="aws"]')); await sleep(500);
     check('pressing the tag again lets it go', (await cards()).length === 8 && await js(`document.querySelector('#library-tags [data-tag="aws"]').getAttribute('aria-pressed')`) === 'false');
     // The tooltip: the description and the tags.
-    mouse('mouseMove', ...await mid(card('red.png'))); await sleep(900);
+    // (The tooltip comes half a second after the pointer rests: waited for.)
+    mouse('mouseMove', ...await mid(card('red.png'))); await until('the card\'s tooltip to show', `!document.getElementById('tooltip').hidden`);
     const tipText = await js(`(() => { const t = document.getElementById('tooltip'); return t.hidden ? '' : t.textContent; })()`);
     check('a card\'s tooltip shows its description and tags', tipText.includes('赤い四角') && tipText.includes('color, shape'), tipText);
     const tipBox = await js(`(() => { const r = document.getElementById('tooltip').getBoundingClientRect(); return r.right <= window.innerWidth && r.left >= 0; })()`);
@@ -1758,7 +1764,8 @@ module.exports = async (ctx) => {
     // Click: centred on the canvas left of the drawer.
     const midY = await js(`window.innerHeight / 2`);
     let n = (await els()).length;
-    await clickAt(...await mid(card('red.png'))); await sleep(800);
+    // (A picture of the library is read by the main process, then decoded: it is in the drawing a moment after the click.)
+    await clickAt(...await mid(card('red.png'))); await pictureIn(n);
     let list = await els(); let im = list.at(-1);
     check('clicking a card places the image centred on the canvas left of the drawer', list.length === n + 1 && im.type === 'image' && im.width === 600 && im.height === 300 && near1(im.x + im.width / 2, 470) && near1(im.y + im.height / 2, midY) && JSON.stringify(await S('[...s.selectedIds]')) === JSON.stringify([im.id]), JSON.stringify(im && [im.type, im.x, im.y, im.width, im.height]));
     check('the drawer stays open after placing', await S('s.libraryOpen') === true && await js(`!document.getElementById('library').hidden`));
@@ -1776,7 +1783,7 @@ module.exports = async (ctx) => {
     check('a drag let go on the drawer places nothing', (await els()).length === n);
     // Paste with the mouse away from the canvas: centred left of the drawer too.
     await js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
-    mouse('mouseMove', 1100, 700); await sleep(100);
+    mouse('mouseMove', 1100, 700); await pointerAt(1100, 700); await sleep(100);
     n = (await els()).length;
     await pasteIn(pngFile(120, 60));
     im = (await els()).at(-1);
@@ -1785,7 +1792,7 @@ module.exports = async (ctx) => {
     await hideToast();
     fs.renameSync(path.join(libDir, 'small.png'), path.join(libDir, 'small.moved'));
     n = (await els()).length;
-    await clickAt(...await mid(card('small.png'))); await sleep(500);
+    await clickAt(...await mid(card('small.png'))); await toastShown();
     check('a card whose file is gone places nothing and says so in Japanese', (await els()).length === n && (await toastText()).includes('見つかりません'), await toastText());
     const tb = await js(`(() => { const r = document.getElementById('toast').getBoundingClientRect(); return (r.left + r.right) / 2; })()`);
     check('the toast is centred left of the drawer', Math.abs(tb - 470) <= 1, String(tb));
@@ -1823,41 +1830,41 @@ module.exports = async (ctx) => {
     await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
     // Pictures too large for a thumbnail show a placeholder card, and can still be placed by clicking.
     await hideToast();
-    await clickAt(...await mid(card('big'))); await sleep(1200);
+    await clickAt(...await mid(card('big'))); await until('the folder of large pictures to be listed', `document.querySelectorAll('#library-grid .lib-card.lib-unreadable').length === 3`);
     const unreadable = await js(`[...document.querySelectorAll('#library-grid .lib-card.lib-unreadable')].map((c) => c.dataset.name + ':' + c.querySelector('.lib-thumb').textContent).sort()`);
     check('pictures too large for a thumbnail show a placeholder card', unreadable.join() === 'bomb.png:大きすぎて表示できません,huge.png:大きすぎて表示できません,large.svg:大きすぎて表示できません', unreadable.join());
     n = (await els()).length;
-    await clickAt(...await mid(card('large.svg'))); await sleep(1000);
+    await clickAt(...await mid(card('large.svg'))); await pictureIn(n);
     im = (await els()).at(-1);
     check('clicking a placeholder card still places the picture', (await els()).length === n + 1 && im.type === 'image' && near1(im.width, 30) && near1(im.height, 20), JSON.stringify(im && [im.type, im.width, im.height]) + ' ' + await toastText());
     await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
     // The card size: 70–200, saved.
-    await js(`(() => { const r = document.getElementById('library-size'); r.value = '150'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(300);
-    check('the size slider sets the card size and saves it', await js(`document.querySelector('#library-grid .lib-card').getBoundingClientRect().width`) === 150 && prefsNow().libraryCardSize === 150 && await js(`[document.getElementById('library-size').min, document.getElementById('library-size').max].join()`) === '70,200');
+    await js(`(() => { const r = document.getElementById('library-size'); r.value = '150'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await soon('the size slider sets the card size and saves it', async () => await js(`document.querySelector('#library-grid .lib-card').getBoundingClientRect().width`) === 150 && prefsNow().libraryCardSize === 150 && await js(`[document.getElementById('library-size').min, document.getElementById('library-size').max].join()`) === '70,200');
     // 「フォルダを変更…」 asks for a folder; cancelling keeps the root.
-    await click('#library-choose'); await sleep(400);
-    check('cancelling 「フォルダを変更…」 keeps the folder', (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root' && (await cards()).length === 8);
+    await click('#library-choose'); await sleep(400); // nothing changes on a cancel: there is no state to wait for
+    await soon('cancelling 「フォルダを変更…」 keeps the folder', async () => (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root' && (await cards()).length === 8);
     stub.nextOpen = { canceled: false, filePaths: [path.join(libDir, 'sub')] };
-    await click('#library-choose'); await sleep(800);
+    await click('#library-choose');
+    await soon('「フォルダを変更…」 makes the chosen folder the root', async () => (await js(`document.getElementById('library-root-name').textContent`)) === 'sub' && (await cards()).join() === 'folder:deep,image:blue.png' && (await crumbs()).join('/') === 'sub');
     stub.nextOpen = null;
-    check('「フォルダを変更…」 makes the chosen folder the root', (await js(`document.getElementById('library-root-name').textContent`)) === 'sub' && (await cards()).join() === 'folder:deep,image:blue.png' && (await crumbs()).join('/') === 'sub');
     stub.nextOpen = { canceled: false, filePaths: [libDir] };
-    await click('#library-choose'); await sleep(800);
+    await click('#library-choose'); await until('the library back at its first folder', async () => (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root' && (await cards()).length === 8);
     stub.nextOpen = null;
     // 更新 reads the folder again.
     fs.writeFileSync(path.join(libDir, 'new.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
-    await click('#library-refresh'); await sleep(800);
-    check('更新 reads the folder again', (await cards()).includes('image:new.svg'));
+    await click('#library-refresh');
+    await soon('更新 reads the folder again', async () => (await cards()).includes('image:new.svg'));
     check('a folder shown in full says nothing about items left out', await js(`document.getElementById('library-message').hidden`));
     // A folder with more images than are shown says so.
     stub.nextOpen = { canceled: false, filePaths: [path.join(profile, 'library-big', 'files')] };
-    await click('#library-choose'); await sleep(2500);
+    await click('#library-choose');
+    await soon('a folder with more items than are shown says 「表示しきれない項目があります」', async () => (await js(`document.getElementById('library-message').textContent`)) === '表示しきれない項目があります' && await js(`document.getElementById('library-message').getClientRects().length > 0`) && (await js(`document.querySelectorAll('#library-grid .lib-card').length`)) === 5000);
     stub.nextOpen = null;
-    check('a folder with more items than are shown says 「表示しきれない項目があります」', (await js(`document.getElementById('library-message').textContent`)) === '表示しきれない項目があります' && await js(`document.getElementById('library-message').getClientRects().length > 0`) && (await js(`document.querySelectorAll('#library-grid .lib-card').length`)) === 5000);
     stub.nextOpen = { canceled: false, filePaths: [libDir] };
-    await click('#library-choose'); await sleep(800);
+    await click('#library-choose');
+    await soon('back at the first root the message is gone', async () => await js(`document.getElementById('library-message').hidden`) && (await cards()).includes('image:new.svg'));
     stub.nextOpen = null;
-    check('back at the first root the message is gone', await js(`document.getElementById('library-message').hidden`) && (await cards()).includes('image:new.svg'));
     // A narrow window: the drawer and the top bars still do not overlap.
     const [ww, wh] = win.getContentSize();
     win.setContentSize(700, wh); await sleep(500);
@@ -1966,7 +1973,7 @@ module.exports = async (ctx) => {
     await startDropper('strokeColor');
     check('the eyedropper closes the picker and shows its cursor', await dropperOn() && await js(`document.getElementById('color-picker').hidden && getComputedStyle(document.getElementById('canvas')).cursor.includes('crosshair')`));
     const green = [ix + 50, iy + 8];
-    mouse('mouseMove', ...green); await sleep(150);
+    mouse('mouseMove', ...green); await pointerAt(...green); await sleep(150);
     const label = await js(`(() => { const l = document.getElementById('eyedropper-label'); return { hidden: l.hidden, text: l.textContent.trim(), left: l.getBoundingClientRect().left }; })()`);
     check('the eyedropper shows the colour under the pointer next to it', !label.hidden && label.text === '#2b8a3e' && label.left > green[0], JSON.stringify(label));
     await clickAt(...green);
@@ -1985,7 +1992,7 @@ module.exports = async (ctx) => {
     // At 200% and scrolled: the pink half.
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 2, scrollX: ${320 - (ix + 150)}, scrollY: ${200 - (iy + 50)} }; })()`); await sleep(150);
     await startDropper('strokeColor');
-    mouse('mouseMove', 640, 400); await sleep(100);
+    mouse('mouseMove', 640, 400); await pointerAt(640, 400); await sleep(100);
     await clickAt(640, 400);
     check('at 200% the eyedropper picks the colour under the pointer', (await R()).strokeColor === '#c2255c', (await R()).strokeColor);
     await key('z', ['control']); await sleep(150);
@@ -1993,7 +2000,7 @@ module.exports = async (ctx) => {
     // Esc and a right press stop it with nothing changed.
     const n3 = await steps();
     await startDropper('strokeColor');
-    mouse('mouseMove', ...green); await sleep(100);
+    mouse('mouseMove', ...green); await pointerAt(...green); await sleep(100);
     await key('Escape');
     check('Esc stops the eyedropper and changes nothing', !(await dropperOn()) && (await R()).strokeColor === before && await steps() === n3 && await js(`document.getElementById('eyedropper-label').hidden`));
     // A move and Esc in the same frame: the next eyedropper still shows its label.
@@ -2002,7 +2009,7 @@ module.exports = async (ctx) => {
     await sleep(100);
     check('a move then Esc in one frame stops the eyedropper', !(await dropperOn()));
     await startDropper('strokeColor');
-    mouse('mouseMove', green[0] + 5, green[1]); await sleep(150);
+    mouse('mouseMove', green[0] + 5, green[1]); await pointerAt(green[0] + 5, green[1]); await sleep(150);
     {
       const l = await js(`(() => { const l = document.getElementById('eyedropper-label'); return { hidden: l.hidden, text: l.textContent.trim() }; })()`);
       check('after that the next eyedropper still shows the colour under the pointer', !l.hidden && l.text === '#2b8a3e', JSON.stringify(l));
@@ -2062,7 +2069,7 @@ module.exports = async (ctx) => {
       const [[x0, y0, s0]] = points;
       wc.sendInputEvent({ type: 'mouseMove', x: x0, y: y0, modifiers: mods(s0) });
       wc.sendInputEvent({ type: 'mouseDown', x: x0, y: y0, button: 'left', clickCount: 1, modifiers: mods(s0) });
-      for (const [x, y, sh] of points.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x, y, button: 'left', modifiers: ['leftButtonDown', ...mods(sh)] }); await sleep(15); }
+      for (const [x, y, sh] of points.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x, y, button: 'left', modifiers: ['leftButtonDown', ...mods(sh)] }); await pointerAt(x, y); }
       const [xe, ye, se] = points.at(-1);
       wc.sendInputEvent({ type: 'mouseUp', x: xe, y: ye, button: 'left', clickCount: 1, modifiers: mods(se) });
       await sleep(150);
@@ -2126,7 +2133,7 @@ module.exports = async (ctx) => {
     await key('v');
     await js(`window.__konaiDebug.select([${JSON.stringify(hl.id)}])`); await sleep(100);
     await click('[data-picker="strokeColor"]'); await sleep(150); await click('#color-eyedropper'); await sleep(150);
-    mouse('mouseMove', 390, 300); await sleep(200);
+    mouse('mouseMove', 390, 300); await pointerAt(390, 300); await sleep(200);
     const dropped = await js(`document.querySelector('#eyedropper-label .cp-hex').textContent`);
     await key('Escape'); await sleep(100); await key('Escape');
     check('the eyedropper sees the highlight on paper as its yellow', dropped === '#ffd43b', dropped);
@@ -2296,6 +2303,9 @@ module.exports = async (ctx) => {
     console.log(`ok   (fill: times are ${cpuTold ? 'the processor time of the page\'s process' : 'the time that passed: this system does not tell the processor time of the page\'s process'})`);
     /** A click with the fill tool sent straight to the canvas, handled before this returns; how long the page took over it: `ms` is what the limits are for, `said` both times for the log. */
     const timedBucket = async (x, y) => {
+      // What was changed before is drawn first: a fill reads the canvas, and one begun with a redraw still to come
+      // (of the fill before, at three device pixels) was timed with that redraw in it.
+      await frames();
       const from = pageCpu();
       const passed = await js(`(() => { const c = document.getElementById('canvas'); const t = performance.now(); c.dispatchEvent(new PointerEvent('pointerdown', { clientX: ${x}, clientY: ${y}, button: 0, buttons: 1, pointerId: 1, bubbles: true })); const ms = performance.now() - t; c.dispatchEvent(new PointerEvent('pointerup', { clientX: ${x}, clientY: ${y}, button: 0, pointerId: 1, bubbles: true })); return ms; })()`);
       const cpu = pageCpu() - from;
@@ -2493,7 +2503,7 @@ module.exports = async (ctx) => {
     // The eyedropper reads the fill as the screen shows it.
     await key('g');
     await click('[data-picker="strokeColor"]'); await sleep(150); await click('#color-eyedropper'); await sleep(150);
-    mouse('mouseMove', ix + 115, iy + 60); await sleep(250);
+    mouse('mouseMove', ix + 115, iy + 60); await pointerAt(ix + 115, iy + 60); await sleep(250);
     {
       const dropped = await js(`document.querySelector('#eyedropper-label .cp-hex').textContent`);
       await key('Escape'); await sleep(100);
@@ -2845,7 +2855,7 @@ module.exports = async (ctx) => {
       const ev = (type, x, y, mods) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers: mods });
       ev('mouseMove', pts[0][0], pts[0][1], []);
       ev('mouseDown', pts[0][0], pts[0][1], []);
-      for (const [x, y, sh] of pts.slice(1)) { ev('mouseMove', x, y, ['leftButtonDown', ...(sh ? ['shift'] : [])]); await sleep(15); }
+      for (const [x, y, sh] of pts.slice(1)) { ev('mouseMove', x, y, ['leftButtonDown', ...(sh ? ['shift'] : [])]); await pointerAt(x, y); }
       const [lx, ly, ls] = pts.at(-1);
       ev('mouseUp', lx, ly, ls ? ['shift'] : []);
       await sleep(120);
@@ -4330,7 +4340,7 @@ module.exports = async (ctx) => {
     check('table: a corner resize scales every column and the rows', R.columnWidths.every((w, i) => Math.abs(w - T.columnWidths[i] * 2) <= 1) && Math.abs(R.height - (T.height + 30)) <= 1 && R.x === T.x && R.y === T.y, JSON.stringify([T.columnWidths, R.columnWidths, R.height, T.height]));
     // Rows copied from a spreadsheet, pasted on the canvas, become a table at the mouse; a plain word does not.
     const count = (await els()).length;
-    mouse('mouseMove', 600, 500); await sleep(80);
+    mouse('mouseMove', 600, 500); await pointerAt(600, 500); await sleep(80);
     const pasteText = (text) => js(`(() => { const dt = new DataTransfer(); dt.setData('text/plain', ${JSON.stringify(text)}); document.getElementById('canvas').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
     await pasteText('Name\tPort\r\nweb\t80\r\n'); await sleep(250);
     const P = await lastTable();
@@ -4477,7 +4487,7 @@ module.exports = async (ctx) => {
     check('table: a pasted style with a bigger text size makes its rows taller', big.labelSize === 28 && big.rowHeights[0] > two.rowHeights[0] && !('fontFamily' in big), JSON.stringify([two.rowHeights, big.rowHeights, big.labelSize]));
     // ---- tabs, colours from the palette, headers, row heights, line breaks ----
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
-    mouse('mouseMove', 500, 420); await sleep(60);
+    mouse('mouseMove', 500, 420); await pointerAt(500, 420); await sleep(60);
     await pasteText('Key\tPayload\tNote\n1234\t{...}\tx\n4567\t{...}\ty'); await sleep(250);
     const K = await lastTable();
     const w = K.columnWidths;
@@ -4744,7 +4754,7 @@ module.exports = async (ctx) => {
       const pts = scenePts.map(px);
       const at = (type, [x, y], modifiers) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers });
       at('mouseMove', pts[0], downMods); at('mouseDown', pts[0], downMods);
-      for (const p of pts.slice(1)) { at('mouseMove', p, ['leftButtonDown', ...mods]); await sleep(15); }
+      for (const p of pts.slice(1)) { at('mouseMove', p, ['leftButtonDown', ...mods]); await pointerAt(p[0], p[1]); }
       await sleep(80);
       const seen = during ? await during() : null;
       at('mouseUp', pts.at(-1), mods); await sleep(200);
@@ -5039,7 +5049,8 @@ module.exports = async (ctx) => {
 
     // The star and tags for several at once, through the main process.
     const many = await lib(`k.libraryChangeMeta([{ folder: '', name: 'server.svg' }, { folder: '', name: 'user.svg' }, { library: 'lib-team', folder: 'network', name: 'router.svg' }], { addTags: ['構成図', 'サーバー'], removeTags: ['server'], favorite: true })`);
-    const metaOf = (dir, rel) => JSON.parse(fs.readFileSync(path.join(dir, rel, 'konai-library.json'), 'utf8')).items;
+    // (Nothing when the file is not there yet: the main process writes it a moment after what was done in the drawer, and the checks of it wait.)
+    const metaOf = (dir, rel) => { try { return JSON.parse(fs.readFileSync(path.join(dir, rel, 'konai-library.json'), 'utf8')).items; } catch { return {}; } };
     check('star and tags for several: each keeps its own tags and description; written in each folder\'s file', many.ok && many.changed === 3
       && JSON.stringify(metaOf(mine, '')['server.svg']) === JSON.stringify({ favorite: true, tags: ['サーバー', '構成図'] }) && JSON.stringify(metaOf(mine, '')['user.svg']) === JSON.stringify({ favorite: true, tags: ['構成図', 'サーバー'] })
       && JSON.stringify(metaOf(team, 'network')['router.svg']) === JSON.stringify({ favorite: true, tags: ['ネットワーク', '構成図', 'サーバー'] }) && JSON.stringify(metaOf(mine, '')['database.svg']) === JSON.stringify({ tags: ['データベース'] }), JSON.stringify([many, metaOf(mine, ''), metaOf(team, 'network')]));
@@ -5055,7 +5066,8 @@ module.exports = async (ctx) => {
     await click('#library-button'); await sleep(900);
     // Small cards, so that all of them are in sight whatever the steps before left.
     await js(`(() => { const r = document.getElementById('library-size'); r.value = '96'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(300);
-    const mid = (selector) => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    // (Waited for: a card is listed a moment after what lists it — a folder read, a search, a filter taken off.)
+    const mid = (selector) => until(`${selector} to be shown`, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`, 5000);
     const cards = () => js(`[...document.querySelectorAll('#library-grid .lib-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.lib-name').textContent + (c.querySelector('.lib-star') ? '★' : '') + (c.querySelector('.lib-folder') ? '@' + c.querySelector('.lib-folder').textContent : ''))`);
     const chips = () => js(`[...document.querySelectorAll('#library-switch button')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''))`);
     const card = (name) => `#library-grid .lib-card[data-name=${JSON.stringify(name)}]`;
@@ -5077,20 +5089,20 @@ module.exports = async (ctx) => {
     await shot('3-libraries-all.png');
     const search = async (t) => { await js(`(() => { const i = document.getElementById('library-search'); i.value = ${JSON.stringify(t)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(600); };
     await search('サーバー');
-    check('すべて: a search looks in every library', (await cards()).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network' && (await text('library-count')).includes('すべてのライブラリ'), (await cards()).join());
+    await soon('すべて: a search looks in every library', async () => (await cards()).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network' && (await text('library-count')).includes('すべてのライブラリ'), async () => (await cards()).join());
     await search('');
     await clickAt(...await mid('#library-starred')); await sleep(600);
     check('★ よく使う shows only the starred', (await cards()).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network', (await cards()).join());
     await clickAt(...await mid('#library-starred')); await sleep(600);
     // A picture of another library is placed from すべて.
     const before = (await els()).length;
-    await clickAt(...await mid(card('switch.svg'))); await sleep(700);
+    await clickAt(...await mid(card('switch.svg'))); await pictureIn(before);
     check('すべて: a click places a picture of any library', (await els()).length === before + 1 && (await els()).at(-1).type === 'image');
     // The star from the card's menu.
     await rightClick(...await mid(card('switch.svg')));
     check('a card\'s menu: its description and tags, and the star', (await menuItems()).join() === 'editMeta=説明とタグを編集…,star=よく使う印を付ける', (await menuItems()).join());
     await pickItem('star');
-    check('the star is put on from the menu and kept in the folder\'s file', (await cards()).slice(0, 3).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network,image:switch.svg★@チーム / network' && metaOf(team, 'network')['switch.svg'].favorite === true, (await cards()).join());
+    await soon('the star is put on from the menu and kept in the folder\'s file', async () => (await cards()).slice(0, 3).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network,image:switch.svg★@チーム / network' && metaOf(team, 'network')['switch.svg'].favorite === true, async () => (await cards()).join());
     // Several chosen with Ctrl + click, tags for all of them.
     const count = (await els()).length;
     await modClick(card('database.svg'), ['control']); await modClick(card('user.svg'), ['control']); await modClick(card('queue.svg'), ['shift']);
@@ -5104,8 +5116,8 @@ module.exports = async (ctx) => {
     await js(`(() => { document.getElementById('library-bulk-add').value = '構成図, AWS'; document.getElementById('library-bulk-remove').value = 'データベース'; })()`);
     await shot('4-tags-for-several.png');
     await click('#library-bulk-save'); await sleep(900);
-    check('the tags are added to and taken from each chosen picture', JSON.stringify(metaOf(mine, '')['database.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] }) && JSON.stringify(metaOf(mine, '')['user.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] }) && JSON.stringify(metaOf(mine, 'cloud')['queue.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] })
-      && await js(`document.getElementById('library-bulk').hidden`) && (await js(`[...document.querySelectorAll('#library-tags [data-tag]')].map((t) => t.dataset.tag).join()`)) === 'AWS,サーバー,ネットワーク,構成図', JSON.stringify([metaOf(mine, ''), metaOf(mine, 'cloud')]));
+    await soon('the tags are added to and taken from each chosen picture', async () => JSON.stringify(metaOf(mine, '')['database.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] }) && JSON.stringify(metaOf(mine, '')['user.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] }) && JSON.stringify(metaOf(mine, 'cloud')['queue.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] })
+      && await js(`document.getElementById('library-bulk').hidden`) && (await js(`[...document.querySelectorAll('#library-tags [data-tag]')].map((t) => t.dataset.tag).join()`)) === 'AWS,サーバー,ネットワーク,構成図', async () => JSON.stringify([metaOf(mine, ''), metaOf(mine, 'cloud')]));
     await shot('4-after-tags-for-several.png');
     // A library's name and taking it off the list, from its name's menu.
     await rightClick(...await mid('#library-switch [data-library="lib-team"]'));
@@ -5925,7 +5937,8 @@ module.exports = async (ctx) => {
       await more('templates');
       await click('#template-list [data-template="絵つき"]'); await sleep(300);
       const hasRow = await js(`!!document.querySelector('#template-detail input[data-icon-slot]')`);
-      await setValue('#template-detail input[data-icon-slot]', 'gearwheel'); await sleep(900);
+      // (The pictures are looked for in the libraries by the main process, a moment after the last letter.)
+      await setValue('#template-detail input[data-icon-slot]', 'gearwheel'); await until('the pictures found for the slot to be listed', `!!document.querySelector('#template-detail .tpl-icon')`);
       const foundIcons = await js(`[...document.querySelectorAll('#template-detail .tpl-icon')].map((b) => b.dataset.icon).join()`);
       await click('#template-detail .tpl-icon'); await sleep(150);
       const pressed = await js(`document.querySelector('#template-detail .tpl-icon').getAttribute('aria-selected')`);
@@ -6193,8 +6206,7 @@ module.exports = async (ctx) => {
     check('live: what came in is lit and said in a line; the drawing is as saved as its file', await D('live.lit && live.lit.ids.size') === 2 && (await noticeNow()) === 'ファイルが更新されました：1 個を足し、1 個を直しました' && await D('s.dirty') === false
       && await D('JSON.stringify(live.last)').then((t) => { const l = JSON.parse(t); return l.added === 1 && l.changed === 1 && l.removed === 0 && l.conflicts === 0; }), await noticeNow());
     if (shotDir) { await sleep(120); fs.writeFileSync(path.join(shotDir, '1-change-lit.png'), (await wc.capturePage()).toPNG()); }
-    await sleep(2700);
-    check('live: the light goes out by itself', await D('live.lit') === null);
+    await soon('live: the light goes out by itself', async () => await D('live.lit') === null);
 
     // One step of the history: undone and done again, and said.
     await key('z', ['control']); await sleep(300);
@@ -6249,16 +6261,17 @@ module.exports = async (ctx) => {
     check('live: a change out of sight does not move the view; a pointer shows where', far.took && JSON.stringify(await view()) === JSON.stringify(viewStill) && await js(`!document.getElementById('live-pointer').hidden`));
     if (shotDir) { await sleep(120); fs.writeFileSync(path.join(shotDir, '1-out-of-sight-pointer.png'), (await wc.capturePage()).toPNG()); }
     // (The view slides there: by the tests' clock, a third of the way through it is between the two views.)
-    const liveClock = (ms) => js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`);
+    // (What is shown at a time is drawn in the frame after the clock is set: waited for.)
+    const liveClock = async (ms) => { await js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`); await frames(); };
     // (A machine that asks for less motion — a Windows server does — would jump: the wish is set aside here.)
     await js(`window.__konaiDebug.state.live.osReduced = false`);
     await liveClock(1000);
     await click('#live-pointer'); await sleep(60);
-    await liveClock(1100); await sleep(60);
+    await liveClock(1100);
     const vMid = await view();
-    await liveClock(1400); await sleep(80);
+    await liveClock(1400);
     const farEl = await by('far'), v2 = await view();
-    await liveClock(null); await sleep(60);
+    await liveClock(null);
     await js(`window.__konaiDebug.state.live.osReduced = null`);
     check('leftovers: the pointer (and 見る) slides the view there rather than jumping', vMid.scrollX < viewStill.scrollX - 100 && vMid.scrollX > v2.scrollX + 1 && await js(`window.__konaiDebug.state.live.viewTo`) === null, JSON.stringify([viewStill, vMid, v2]));
     check('live: the pointer brings it into view', (farEl.x + v2.scrollX) * v2.zoom > 0 && (farEl.x + v2.scrollX) * v2.zoom < 1280 && await js(`document.getElementById('live-pointer').hidden`));
@@ -6341,10 +6354,9 @@ module.exports = async (ctx) => {
     stub.nextOpen = null;
     const takenEmpty = await D('live.taken');
     writeOver(emptyFile, JSON.stringify({ type: 'konai-draw', version: 2, elements: [{ ...one, id: 'first00000000001', key: 'first', x: 9000, y: 7000, labels: { center: 'はじめ' } }], appState: {} }));
-    for (let i = 0; i < 150 && await D('live.taken') === takenEmpty; i++) await sleep(20);
-    await sleep(200);
-    const v3 = await view(), firstEl = await by('first');
-    check('live: the first elements drawn into an empty drawing are brought into view', !!firstEl && (firstEl.x + v3.scrollX) * v3.zoom > 0 && (firstEl.x + v3.scrollX) * v3.zoom < 1280 && (firstEl.y + v3.scrollY) * v3.zoom > 0 && (firstEl.y + v3.scrollY) * v3.zoom < 800, JSON.stringify(v3));
+    await until('the change of the empty drawing\'s file to be taken in', async () => await D('live.taken') !== takenEmpty);
+    // (The view goes there a moment after the change is taken in.)
+    await soon('live: the first elements drawn into an empty drawing are brought into view', async () => { const v3 = await view(), firstEl = await by('first'); return !!firstEl && (firstEl.x + v3.scrollX) * v3.zoom > 0 && (firstEl.x + v3.scrollX) * v3.zoom < 1280 && (firstEl.y + v3.scrollY) * v3.zoom > 0 && (firstEl.y + v3.scrollY) * v3.zoom < 800; }, async () => JSON.stringify(await view()));
     fs.rmSync(emptyFile);
     for (let i = 0; i < 150 && !(await noticeNow()).includes('ファイルが見つかりません'); i++) await sleep(20);
     check('live: the file gone is said, the drawing stays, and it is followed no more', (await noticeNow()).includes('ファイルが見つかりません') && (await els()).length === 1 && await D('live.base') === null, await noticeNow());
@@ -6440,14 +6452,14 @@ module.exports = async (ctx) => {
     const savesBefore = await D('live.saves');
     await js(`window.__konaiDebug.applyOps([{ op: 'update', id: 'web', set: { label: '画面' } }])`);
     await js(`(() => { const d = window.__konaiDebug; d.state.dirty = true; })()`);
-    for (let i = 0; i < 100 && await D('live.saves') === savesBefore; i++) await sleep(50);
-    await sleep(200);
-    check('live: while linked, the person\'s change is saved to the file by itself', await D('live.saves') === savesBefore + 1 && onDisk().elements.find((e) => e.key === 'web').labels.center === '画面' && onDisk().elements.some((e) => e.key === 'cache') && await D('s.dirty') === false);
+    await until('the person\'s change to be saved by itself', async () => await D('live.saves') !== savesBefore);
+    // (The save is counted when it begins; the file is whole and the drawing is no longer changed a moment after.)
+    await soon('live: while linked, the person\'s change is saved to the file by itself', async () => await D('live.saves') === savesBefore + 1 && onDisk().elements.find((e) => e.key === 'web').labels.center === '画面' && onDisk().elements.some((e) => e.key === 'cache') && await D('s.dirty') === false);
 
     // What is selected is told through the state file.
     await js(`(() => { const d = window.__konaiDebug; d.select(d.state.elements.filter((e) => e.key === 'api' || e.key === 'api>db').map((e) => e.id)); })()`);
     for (let i = 0; i < 60 && (lineOf()?.selected ?? []).length !== 2; i++) await sleep(50);
-    check('live: what the person has selected is told to an agent\'s server, by key', JSON.stringify(lineOf()?.selected) === '["api","api>db"]' && sameFile(lineOf().file, file) && Date.now() - lineOf().at < 5000, JSON.stringify(lineOf()));
+    await soon('live: what the person has selected is told to an agent\'s server, by key', async () => JSON.stringify(lineOf()?.selected) === '["api","api>db"]' && sameFile(lineOf().file, file) && Date.now() - lineOf().at < 5000, async () => JSON.stringify(lineOf()));
 
     // 右クリック → AI に渡す名前をコピー.
     clipboard.writeText('');
@@ -6532,7 +6544,8 @@ module.exports = async (ctx) => {
     };
     const boxLike = (doc, k, key, dx, dy, label) => { const src = doc.elements.find((e) => e.key === k); doc.elements.push({ ...src, id: `${key}-id-0000000000`.slice(0, 16), key, x: src.x + dx, y: src.y + dy, labels: { center: label } }); };
     // The tests' clock: what is shown at a time can be looked at, whatever the machine's pace.
-    const clock = (ms) => js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`);
+    // What is shown at a time is drawn in the frame after the clock is set: waited for (two frames of the page).
+    const clock = async (ms) => { await js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`); await frames(); };
     await js(`(() => { const d = window.__konaiDebug; d.state.live.autosave = false; d.state.live.clock = 0; d.state.live.osReduced = false; d.state.livePrefs = { motion: 'auto', reveal: true, follow: true, pinned: false }; d.state.view = { zoom: 1, scrollX: 320, scrollY: 300 }; window.dispatchEvent(new Event('resize')); })()`);
     const made = await js(`(() => { const r = window.__konaiDebug.applyOps([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]); return JSON.parse(JSON.stringify(r)); })()`);
     if (!made.ok) throw new Error(`the drawing for live sync was refused: ${made.error}`);
@@ -6556,12 +6569,13 @@ module.exports = async (ctx) => {
     await clock(1000);
     const waiting = await agent((doc) => { doc.elements.find((e) => e.key === 'web').labels.center = '画面'; }, 600);
     check('polish: while the person types, a change waits, and nothing is said at first', !waiting && await D('!!live.waiting') && (await noticeNow()) === '' && (await by('web')).labels.center === 'Web');
-    await clock(2600); await sleep(450);
-    check('polish: after a second and a half the wait is said (below, away from what is typed), and the mark says it waits', (await noticeNow()) === 'AI の変更が待っています（操作を終えると取り込みます）' && await js(`document.getElementById('live-indicator').textContent`) === '● つながっています（自動保存なし）（待ち）'
-      && await js(`document.getElementById('live-now').hidden`) && await D('!!d.state.live.waiting'), `${await noticeNow()} | ${await js(`document.getElementById('live-indicator').textContent`)}`);
+    // (The page looks at its clock a few times a second: what it says then is waited for.)
+    await clock(2600);
+    await soon('polish: after a second and a half the wait is said (below, away from what is typed), and the mark says it waits', async () => (await noticeNow()) === 'AI の変更が待っています（操作を終えると取り込みます）' && await js(`document.getElementById('live-indicator').textContent`) === '● つながっています（自動保存なし）（待ち）'
+      && await js(`document.getElementById('live-now').hidden`) && await D('!!d.state.live.waiting'), async () => `${await noticeNow()} | ${await js(`document.getElementById('live-indicator').textContent`)}`);
     if (shotDir) { await sleep(150); fs.writeFileSync(path.join(shotDir, '3-1-change-waits.png'), (await wc.capturePage()).toPNG()); }
-    await clock(11200); await sleep(450);
-    check('polish: after ten seconds 今すぐ取り込む is offered', await js(`!document.getElementById('live-now').hidden`));
+    await clock(11200);
+    await soon('polish: after ten seconds 今すぐ取り込む is offered', async () => await js(`!document.getElementById('live-now').hidden`));
     await click('#live-now'); await sleep(500);
     check('polish: 今すぐ取り込む keeps what was typed, takes the change in at once, and the mark is as before', (await els()).some((e) => e.type === 'text' && e.text === '書きかけ') && (await by('web')).labels.center === '画面' && await D('live.last.waited') === true
       && await js(`document.getElementById('live-indicator').textContent`) === '● つながっています（自動保存なし）' && await js(`document.getElementById('live-now').hidden`), JSON.stringify(await D('JSON.stringify(live.last)')));
@@ -6593,7 +6607,7 @@ module.exports = async (ctx) => {
     await clock(24000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'f1', label: '検索' }, { key: 'f2', label: '索引' }, { key: 'f3', label: '集計' }], edges: [{ from: 'api', to: 'f1' }, { from: 'f1', to: 'f2' }, { from: 'f2', to: 'f3' }] }]);
     await film('3-2-appearing', 24000, JSON.parse(await D('JSON.stringify(live.motion)'))?.total ?? 600);
-    await clock(26000); await sleep(100);
+    await clock(26000);
     // The person's touch ends the show at once; what they then take hold of is where it will be.
     await clock(30000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'log', label: 'ログ' }], edges: [{ from: 'api', to: 'log' }] }]);
@@ -6608,14 +6622,16 @@ module.exports = async (ctx) => {
     await clock(40010);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'm2', label: '通知' }], edges: [{ from: 'm1', to: 'm2' }] }]);
     check('polish: the next change ends the show before it: what that one added is there, and the new one\'s show begins', !!(await seen('m1')) && (await seen('m1')).opacity === 100 && !(await seen('m2')) && await D('live.motion.appearing') === 2, JSON.stringify(await D('JSON.stringify(live.motion)')));
-    await clock(42000); await sleep(100);
+    await clock(42000);
     // A change that had to wait comes in at once, without show.
     await key('t'); await sleep(150);
-    await clickAt(1180, 150); await sleep(200);
+    await clickAt(1180, 150);
+    // (The text box opens a moment after the click, in a task of its own: typed into before that, the letter went nowhere.)
+    await until('the text box to open', `(() => { const t = document.getElementById('text-editor'); return !t.hidden && document.activeElement === t && !t.classList.contains('standby'); })()`);
     await js(`(() => { const t = document.getElementById('text-editor'); t.value = 'x'; t.dispatchEvent(new Event('input')); })()`);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'w1', label: '待った' }], edges: [{ from: 'm2', to: 'w1' }] }], 500);
-    await key('Escape'); await sleep(600);
-    check('polish: a change that waited for the person comes in at once, without show', !!(await by('w1')) && await D('live.motion') === null && await D('live.last.waited') === true, JSON.stringify([!!(await by('w1')), await D('JSON.stringify(live.motion)'), await D('JSON.stringify(live.last)'), await D('!!live.waiting'), await D('!!d.state.live.waiting')]));
+    await key('Escape');
+    await soon('polish: a change that waited for the person comes in at once, without show', async () => !!(await by('w1')) && await D('live.motion') === null && await D('live.last.waited') === true, async () => JSON.stringify([!!(await by('w1')), await D('JSON.stringify(live.motion)'), await D('JSON.stringify(live.last)'), await D('!!live.waiting'), await D('!!d.state.live.waiting')]));
     await key('v');
     // Less motion: by the app's own setting, and by the system's wish.
     await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; })()`);
@@ -6658,30 +6674,30 @@ module.exports = async (ctx) => {
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 200 }]);
     const slide = JSON.parse(await D('JSON.stringify(live.motion)'));
     const atStart = await placeNow('web');
-    await clock(60080); await sleep(60);
+    await clock(60080);
     const onWay = await placeNow('web'), lineOnWay = await lineNow();
     check('polish: a box that merely moved slides — it starts where it stood, is most of the way after a third of 240 ms, and its line comes with it',
       slide?.moving === 1 && slide?.appearing === 0 && slide?.total === 240 && near(atStart.y, web0.y) && onWay.y > web0.y + 100 && onWay.y < web0.y + 199
       && !!webLine && !!line0 && !!lineOnWay && (Math.abs(lineOnWay.y - line0.y) > 20 || Math.abs(lineOnWay.height - line0.height) > 20) && (await by('web')).y === web0.y + 200,
       JSON.stringify([slide, web0.y, atStart, onWay, line0, lineOnWay]));
     check('polish: a move is said as a move and is not lit', (await noticeNow()) === 'AI が 1 個を動かしました' && await D('live.lit.ids.size') === 0, await noticeNow());
-    await clock(60250); await sleep(60);
+    await clock(60250);
     check('polish: after 240 ms the box stands in its place and the show is over', await D('live.motion') === null && near((await placeNow('web')).y, web0.y + 200, 0.01));
     // The next change while one slides: the box goes on from where it is shown — whether the next change moves it again or not.
     await longUntouched();
     await clock(62000);
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: -200 }]);
     await film('3-3-sliding', 62000, 240);
-    await clock(64000); await sleep(100);
+    await clock(64000);
     await longUntouched();
     await clock(64100);
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 200 }]);
-    await clock(64180); await sleep(60);
+    await clock(64180);
     const mid1 = await placeNow('web');
     await agentOps([{ op: 'move', ids: ['web'], dx: 300, dy: 0 }]);
     const mid2 = await placeNow('web'), again = JSON.parse(await D('JSON.stringify(live.motion)'));
     check('polish: moved again while it slides, the box goes on from where it is shown', again?.moving === 1 && near(mid2.x, mid1.x) && near(mid2.y, mid1.y) && mid1.y > web0.y + 50 && (await by('web')).x === web0.x + 300, JSON.stringify([mid1, mid2, again]));
-    await clock(64260); await sleep(60);
+    await clock(64260);
     const mid3 = await placeNow('web');
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 's1', label: '滑る間に' }], edges: [{ from: 'q3', to: 's1' }] }]);
     const mid4 = await placeNow('web'), both = JSON.parse(await D('JSON.stringify(live.motion)'));
@@ -6693,7 +6709,7 @@ module.exports = async (ctx) => {
     const s1in = await seen('s1');
     check('polish: what was added waits for the slide (240 ms), then appears', before240 && !!s1in && s1in.opacity > 0 && s1in.opacity < 100 && near((await placeNow('web')).x, web0.x + 300, 0.01), JSON.stringify([before240, s1in]));
     // A touch ends a slide too.
-    await clock(66000); await sleep(100);
+    await clock(66000);
     await longUntouched();
     await agentOps([{ op: 'move', ids: ['web'], dx: -300, dy: -200 }]);
     const sliding = (await D('live.motion.moving')) === 1;
@@ -6717,29 +6733,30 @@ module.exports = async (ctx) => {
     await sleep(200);
     // ---- leftovers: the frame of a selected element slides with it; what moved and was reworded slides too ----
     await longUntouched();
-    await clock(71000); await sleep(60);
+    await clock(71000);
     const webS = await by('web');
-    await js(`window.__konaiDebug.select([${JSON.stringify(webS.id)}])`); await sleep(100);
+    // (The frame shown is kept when the page draws: looked at after it has.)
+    await js(`window.__konaiDebug.select([${JSON.stringify(webS.id)}])`); await frames();
     const frame0 = await js(`window.__konaiDebug.frameShown()`);
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 160 }]);
-    await clock(71060); await sleep(60);
+    await clock(71060);
     const frameMid = await js(`window.__konaiDebug.frameShown()`), webMid = await placeNow('web');
     check('leftovers: while a selected box slides its selection frame is where the box is shown, not where it will stand',
       !!frame0 && !!frameMid && near(frameMid.y - frame0.y, webMid.y - webS.y, 1) && webMid.y > webS.y + 40 && webMid.y < webS.y + 159, JSON.stringify([frame0, frameMid, webS.y, webMid]));
-    await clock(71300); await sleep(80);
+    await clock(71300);
     const frameEnd = await js(`window.__konaiDebug.frameShown()`);
     check('leftovers: after the slide the frame stands round the box in its place', near(frameEnd.y - frame0.y, 160, 0.5) && await D('live.motion') === null, JSON.stringify(frameEnd));
     await key('Escape'); await sleep(100);
     await longUntouched();
-    await clock(72000); await sleep(60);
+    await clock(72000);
     await agentOps([{ op: 'update', id: 'web', set: { label: 'Web（新しい名前）', y: webS.y } }]);
     const carriedShow = JSON.parse(await D('JSON.stringify(live.motion)')), carried0 = await placeNow('web');
-    await clock(72080); await sleep(60);
+    await clock(72080);
     const carriedMid = await placeNow('web');
     check('leftovers: a box that moved and was reworded slides to its place too — said and lit as reworked',
       carriedShow?.moving === 1 && near(carried0.y, webS.y + 160, 2) && carriedMid.y < webS.y + 60 && carriedMid.y > webS.y + 0.5 && (await noticeNow()) === 'AI が 1 個を直しました' && await D('live.lit.ids.size') === 1,
       JSON.stringify([carriedShow, carried0, carriedMid, await noticeNow()]));
-    await clock(72300); await sleep(80);
+    await clock(72300);
     check('leftovers: it stands in its place when the slide is over', await D('live.motion') === null && near((await placeNow('web')).y, webS.y, 0.01));
     await agentOps([{ op: 'update', id: 'web', set: { label: 'Web' } }]);
     await sleep(300);
@@ -6770,15 +6787,15 @@ module.exports = async (ctx) => {
     await agentOps([farBox('far1', 5000, 3000, '遠く 1')]);
     const go = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo, live.motion])'));
     const vStart = await viewNow(), hiddenYet = !(await seen('far1'));
-    await clock(82100); await sleep(60);
+    await clock(82100);
     const vMid = await viewNow(), stillHidden = !(await seen('far1'));
-    await clock(82310); await sleep(60);
+    await clock(82310);
     const vEnd = await viewNow(), far1 = await seen('far1');
     check('polish: with 追いかける the view slides (300 ms) to a change out of sight — its middle to the middle, the zoom as it was — and only then the change is shown',
       go[0] === 'pinned' && !!go[1] && go[2]?.at === 82300 && sameView(vStart, v1) && hiddenYet && stillHidden && !sameView(vMid, v1) && !sameView(vMid, go[1]) && sameView(vEnd, go[1]) && vEnd.zoom === v1.zoom
       && inMiddle(await onScreen('far1')) && !!far1 && far1.opacity > 0 && far1.opacity < 100 && !(await pointerShown()) && await D('live.viewTo') === null,
       JSON.stringify([go, v1, vMid, vEnd, await onScreen('far1'), far1]));
-    await clock(84000); await sleep(100);
+    await clock(84000);
     // What is all in sight already does not move the view.
     await longUntouched();
     await agentOps([{ op: 'update', id: 'far1', set: { labels: { center: 'ここ' } } }]);
@@ -6798,28 +6815,28 @@ module.exports = async (ctx) => {
     const go2 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo])'));
     await film('3-4-following', 88000, 300 + (JSON.parse(await D('JSON.stringify(live.motion)'))?.total ?? 300));
     // (The pictures are taken only when asked for: the clock is put past the slide either way.)
-    await clock(89900); await sleep(100);
+    await clock(89900);
     check('polish: 追いかける stays on when the person moves the view — the next change is followed again', !sameView(vWheeled, vEnd) && go2[0] === 'pinned' && !!go2[1] && sameView(await viewNow(), go2[1]) && (await readPrefs()).live.pinned === true, JSON.stringify([vWheeled, go2, await viewNow()]));
     // The next change while the view slides: it turns to the new place from where it is.
-    await clock(90000); await sleep(100);
+    await clock(90000);
     await longUntouched();
     await agentOps([farBox('far5', 9000, -3000, '遠く 5')]);
     const to5 = JSON.parse(await D('JSON.stringify(live.viewTo)'));
-    await clock(90120); await sleep(60);
+    await clock(90120);
     const vOnWay = await viewNow();
     await agentOps([farBox('far6', -7000, 5000, '遠く 6')]);
     const to6 = JSON.parse(await D('JSON.stringify(live.viewTo)')), vTurn = await viewNow();
     await clock(90120 + 310); await sleep(60);
     check('polish: a change while the view slides turns it to the new place from where it is', !!to5 && !!to6 && !sameView(to5, to6) && sameView(vTurn, vOnWay) && !sameView(vOnWay, to5) && sameView(await viewNow(), to6) && inMiddle(await onScreen('far6')), JSON.stringify([to5, to6, vOnWay, vTurn]));
     // A touch while the view slides: it stays where it has come to.
-    await clock(92000); await sleep(100);
+    await clock(92000);
     await longUntouched();
     await agentOps([farBox('far7', 3000, 9000, '遠く 7')]);
     const to7 = JSON.parse(await D('JSON.stringify(live.viewTo)'));
-    await clock(92100); await sleep(60);
+    await clock(92100);
     const vHeld = await viewNow();
     await key('v'); await sleep(100);
-    await clock(92400); await sleep(60);
+    await clock(92400);
     check('polish: a touch while the view slides leaves it where it has come to', !!to7 && sameView(await viewNow(), vHeld) && !sameView(vHeld, to7) && await D('live.viewTo') === null && !!(await seen('far7')), JSON.stringify([to7, vHeld]));
     // Changes all over a big drawing (more than three screens apart): the whole drawing.
     await js(`(() => { const d = window.__konaiDebug; d.state.view = { ...d.state.view, zoom: 1 }; window.dispatchEvent(new Event('resize')); })()`);
@@ -6827,10 +6844,10 @@ module.exports = async (ctx) => {
     await clock(94000);
     const zoomWas = (await viewNow()).zoom;
     await agentOps([farBox('wide1', -3000, 0, '左の端'), farBox('wide2', 3000, 0, '右の端')]);
-    await clock(94310); await sleep(60);
+    await clock(94310);
     const wideView = await viewNow(), w1 = await onScreen('wide1'), w2 = await onScreen('wide2');
     check('polish: changes more than three screens apart show the whole drawing', wideView.zoom < zoomWas && w1[0] > 0 && w1[0] < 1 && w2[0] > 0 && w2[0] < 1 && w1[1] > 0 && w1[1] < 1, JSON.stringify([zoomWas, wideView, w1, w2]));
-    await clock(96000); await sleep(100);
+    await clock(96000);
     // Less motion: the view is there at once.
     await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; d.state.view = { ...d.state.view, zoom: 1 }; })()`);
     await longUntouched();
@@ -6864,12 +6881,12 @@ module.exports = async (ctx) => {
     await clock(100000);
     await agentOps([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'a', label: 'はじめ' }, { key: 'b', label: 'つぎ' }], edges: [{ from: 'a', to: 'b' }] }]);
     const watch1 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo, live.motion?.at])'));
-    await clock(100310); await sleep(60);
+    await clock(100310);
     const vWhole = await viewNow();
-    await clock(102000); await sleep(100);
+    await clock(102000);
     await agentOps([farBox('c', 4000, 2500, 'はなれて')]);
     const watch2 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo])'));
-    await clock(102310); await sleep(60);
+    await clock(102310);
     const cAt = await onScreen('c'), aAt = await onScreen('a');
     check('polish: while the person only watches, the view slides to keep the whole drawing in sight', emptied === 0 && watch1[0] === 'watching' && !!watch1[1] && watch1[2] === 100300 && sameView(vWhole, watch1[1]) && watch2[0] === 'watching' && !!watch2[1]
       && cAt[0] > 0 && cAt[0] < 1 && cAt[1] > 0 && cAt[1] < 1 && aAt[0] > 0 && aAt[0] < 1, JSON.stringify([watch1, watch2, cAt, aAt]));
@@ -6879,7 +6896,7 @@ module.exports = async (ctx) => {
     check('polish: once the person moved the view it is left alone', sameView(await viewNow(), vMoved) && await D('live.follow') === 'off' && await D('live.viewTo') === null && await pointerShown());
     await agent(textWas);
     await sleep(300);
-    await clock(106000); await sleep(100);
+    await clock(106000);
     //POLISH-MORE
     // How it runs by the real clock: the frames while a change is shown — in this drawing, and in one of 2,000 boxes.
     const part = process.env.KONAI_POLISH_PART ?? 'x';

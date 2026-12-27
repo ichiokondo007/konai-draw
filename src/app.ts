@@ -120,6 +120,8 @@ installChat(editor);
 
 /** How many menu commands have run to their end: a command may wait for a dialog or a file, and the smoke test waits for the one it sent. */
 let menuDone = 0;
+/** For the smoke test: the start is over (the drawing of the time before is back, the windows are placed). */
+let started = false;
 const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
   new: editor.newFile, open: editor.openFile, save: () => editor.saveFile(false), saveAs: () => editor.saveFile(true),
   exportPng: editor.exportPng, exportSvg: editor.exportSvg, undo: editor.undo, redo: editor.redo, insertImage: editor.insertImage,
@@ -228,6 +230,7 @@ async function start() {
   canvas.focus();
   // Last, and staying: what is drawn from here on is kept only by saving it to a file.
   if (startFailed) editor.toast(START_FAILED, true);
+  started = true;
 }
 
 start();
@@ -288,6 +291,8 @@ interface KonaiDebug {
   fillBitmaps: (on?: boolean) => unknown;
   /** How many menu commands (new, open, save, export…) have run to their end. */
   menuDone: () => number;
+  /** Whether the start is over: the drawing of the time before is back. */
+  started: () => boolean;
 }
 
 declare global {
@@ -347,6 +352,7 @@ window.__konaiDebug = {
   idTags: () => editor.idTags(),
   navigator: () => editor.navigatorInfo(),
   menuDone: () => menuDone,
+  started: () => started,
   fillBitmaps: (on) => {
     if (on !== undefined) { editor.fillBitmaps.enabled = on; editor.fillBitmaps.clear(); editor.requestDraw(); }
     return editor.fillBitmaps.stats();

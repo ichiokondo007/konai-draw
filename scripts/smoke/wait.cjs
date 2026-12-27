@@ -5,20 +5,26 @@
 //   soon(name, cond, detail) a check of what comes a moment after something was done: ok as soon as it holds.
 //   menu(name)               a menu command sent to the page, and waited for until it has run to its end (a command
 //                            may ask the main process for a dialog or a file, and goes on when the answer is back).
+//   frames()                 waits until the page has drawn (two frames of its own): what a change shows is there.
+//   pageWait(ms)             a wait the page itself keeps: its own timers due before then have run when it ends.
+//   allSeen()                waits until the page has seen let go every key and button sent to it so far.
+//   pointerAt(x, y)          waits until the page has been told the pointer is at (x, y), after a move sent to it.
 //   picture()                a picture of the window that shows what the page has drawn by now.
 //   pageCpu()                the processor time the page's process has used, in ms (NaN where the system does not tell).
 //   heldUp()                 how many times longer than its own work the page takes just now, the machine being busy.
 // cond: page code (a string, run in the page) or a function (may be async). A check of something that must NOT
 // happen cannot be waited for this way: there a fixed wait stays, with the reason written beside it.
-module.exports = ({ js, sleep, check, wc, app }) => {
+module.exports = ({ js, check, wc, app }) => {
   const BOUND = 10000;
+  // The waits in here are by their own timer: the steps' `sleep` itself waits for the page to have seen the input sent (allSeen below).
+  const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   const look = (cond) => (typeof cond === 'string' ? js(cond) : cond());
   const wait = async (cond, ms) => {
     let value, error;
     for (const end = Date.now() + ms; ;) {
       try { value = await look(cond); error = undefined; } catch (err) { value = undefined; error = err; }
       if (value || Date.now() >= end) return { value, error };
-      await sleep(15);
+      await tick(15);
     }
   };
   const until = async (what, cond, ms = BOUND) => {
@@ -38,16 +44,69 @@ module.exports = ({ js, sleep, check, wc, app }) => {
     await until(`the menu command ${name} to run to its end`, `window.__konaiDebug.menuDone() > ${before}`);
   };
   /**
+   * Waits until the page has drawn: a change is drawn in the frame after it, and what is shown is looked at only
+   * then. Two frames of the page's own — on a busy machine they come late, and a wait of so many milliseconds
+   * kept here ended before them.
+   */
+  const frames = () => js(`new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(true))))`);
+
+  /**
+   * A wait the page itself keeps, for what the page does a moment later by a timer of its own (a pane that follows
+   * the text half a second after the last letter). Its timers due before then have run when this ends, however
+   * long the machine kept the page waiting: a wait kept here could end before the page had got to them.
+   */
+  const pageWait = (ms) => js(`new Promise((ok) => setTimeout(() => ok(true), ${ms}))`);
+
+  // ---- keys and the pointer ----
+  // What the page was told of the keys and the pointer, kept by the page itself (from the first use on): how many
+  // keys and buttons it saw let go, and where it was last told the pointer is.
+  const inputSeen = () => js(`(window.__smokeInput ??= (() => { const seen = { keyup: 0, pointerup: 0, at: null }; window.addEventListener('keyup', () => { seen.keyup++; }, true); window.addEventListener('pointerup', () => { seen.pointerup++; }, true); window.addEventListener('pointermove', (e) => { seen.at = [e.clientX, e.clientY]; }, true); return seen; })())`);
+  /**
+   * Waits until the page has seen let go every key and button sent to it so far (main.cjs counts the ones sent):
+   * their handlers have run by then. What it does not see within two seconds is said in the log, counted as
+   * seen, and the step goes on as it did before these waits: the checks after it tell whether that mattered.
+   */
+  const allSeen = async () => {
+    const sent = wc.smokeSent;
+    if (!sent || wc.isDestroyed()) return;
+    sent.offset ??= { keyup: 0, pointerup: 0 };
+    for (const from = Date.now(); ; await tick(2)) {
+      // (A page that is gone or going — the window closing at the end of a step — has nothing more to see.)
+      const seen = await inputSeen().catch(() => null);
+      if (!seen) return;
+      const missing = { keyup: sent.keyup - sent.offset.keyup - seen.keyup, pointerup: sent.pointerup - sent.offset.pointerup - seen.pointerup };
+      if (missing.keyup <= 0 && missing.pointerup <= 0) return;
+      if (Date.now() - from > 2000) {
+        console.log(`ok   (not seen by the page within 2 s: ${missing.keyup > 0 ? `${missing.keyup} key(s) let go ` : ''}${missing.pointerup > 0 ? `${missing.pointerup} button(s) let go` : ''})`);
+        sent.offset = { keyup: sent.keyup - seen.keyup, pointerup: sent.pointerup - seen.pointerup };
+        return;
+      }
+    }
+  };
+  /**
+   * Waits until the page has been told the pointer is at (x, y) (the coordinates a move was sent with: the page's
+   * own times its zoom). For the moves of a drag: sent at a fixed pace they are folded into one on a busy machine.
+   */
+  const pointerAt = async (x, y, what = 'a move') => {
+    const [rx, ry] = [Math.round(x), Math.round(y)], zoom = wc.getZoomFactor();
+    for (const from = Date.now(); ; await tick(2)) {
+      const at = (await inputSeen()).at;
+      if (at && Math.abs(at[0] * zoom - rx) <= 1 && Math.abs(at[1] * zoom - ry) <= 1) return;
+      if (Date.now() - from > 5000) throw new Error(`the page was not told of the pointer at ${rx},${ry} within 5 s (${what}; last told ${JSON.stringify(at)}, zoom ${zoom})`);
+    }
+  };
+
+  /**
    * A picture of the window with what the page has drawn by now. A change is drawn in the frame after it, and the
    * window shows a frame a moment after the page drew it: a picture taken a fixed time after a change was, on a
    * busy machine, of the frame before. So two frames are waited for in the page, and the picture is taken again
    * until two in a row are the same (for at most three seconds: something that keeps moving gives the last).
    */
   const picture = async () => {
-    await js(`new Promise((ok) => requestAnimationFrame(() => requestAnimationFrame(() => ok(true))))`);
+    await frames();
     let img = await wc.capturePage(), bits = img.toBitmap();
     for (const end = Date.now() + 3000; Date.now() < end;) {
-      await sleep(30);
+      await tick(30);
       const next = await wc.capturePage(), nextBits = next.toBitmap();
       if (nextBits.equals(bits)) return next;
       [img, bits] = [next, nextBits];
@@ -83,5 +142,5 @@ module.exports = ({ js, sleep, check, wc, app }) => {
     const passed = a.passed + b.passed, cpu = a.cpu + b.cpu;
     return cpu >= 30 ? Math.max(1, passed / cpu) : 1;
   };
-  return { until, soon, menu, picture, pageCpu, heldUp, cpuTold };
+  return { until, soon, menu, frames, pageWait, inputSeen, allSeen, pointerAt, picture, pageCpu, heldUp, cpuTold };
 };
