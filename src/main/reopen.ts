@@ -40,7 +40,7 @@ function within<T>(work: Promise<T>, ms: number): Promise<T | 'late'> {
 // The file is read by a program of its own (this same program, run as plain Node.js), not in the app: a read that
 // never answers cannot be taken back, and one left behind in the app keeps the app from ending when its window
 // is closed (the process waits for its reads at the very end). The other program can be stopped: when the time
-// is over it is killed, and nothing is left. It says "ok", "gone" or "unreadable" in a first line; after "ok"
+// is over it is killed, and nothing is left (so it is when the app ends first). It says "ok", "gone" or "unreadable" in a first line; after "ok"
 // come the file's bytes. `look`: it looks at the file before it reads (a plain file, not too long).
 const READER = `const fs = require('fs');
 const [file, max, look] = process.argv.slice(-3);
@@ -76,9 +76,16 @@ function readOutside(file: string, maxBytes: number, look: boolean, ms: number, 
       done('late');
       child.kill('SIGKILL');
     }, ms);
+    // The app ends while the file is still being read (its window closed in those first seconds): the program is
+    // stopped with it. Left to itself it would stay for as long as the file does not answer — and with it, for an
+    // AppImage, the mount it runs from.
+    const stop = (): void => { child.kill('SIGKILL'); };
+    const ended = (): void => { process.removeListener('exit', stop); };
+    process.once('exit', stop);
     child.stdout?.on('data', (chunk: Buffer) => { chunks.push(chunk); });
-    child.on('error', () => done('failed'));
+    child.on('error', () => { ended(); done('failed'); });
     child.on('close', (code) => {
+      ended();
       const all = Buffer.concat(chunks), end = all.indexOf(10);
       const head = end < 0 ? '' : all.subarray(0, end).toString('latin1');
       if (code !== 0 || !['ok', 'gone', 'unreadable'].includes(head)) done('failed');

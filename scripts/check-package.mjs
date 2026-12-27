@@ -167,6 +167,26 @@ function ownerSnapshot() {
 
 const before = ownerSnapshot();
 const config = mkdtempSync(join(tmpdir(), 'konai-package-'));
+// ---- the program can be run as plain Node.js (Electron's RunAsNode fuse) ----
+// The app runs its own program as plain Node.js (ELECTRON_RUN_AS_NODE): to read the autosaved drawing's file at
+// the start (main/reopen.ts), and as the MCP server of the AI chat and of --mcp on Windows. With the fuse off the
+// variable is not heeded and a whole app would start each time, so the fuse is read from the program first (the
+// fuse wire: a fixed text, the wire's version and length, then one byte for each fuse — '1' is on; RunAsNode is
+// the first), and the program is run that way only where it says yes: no app can come up from this check.
+{
+  const SENTINEL = Buffer.from('dL7pKGdnNz796PbbjQWNKmHXBZaB9tsX');
+  const program = readFileSync(BINARY), at = program.indexOf(SENTINEL);
+  const wire = at < 0 ? null : program.subarray(at + SENTINEL.length + 2, at + SENTINEL.length + 2 + program[at + SENTINEL.length + 1]);
+  const fuseOn = !!wire && program[at + SENTINEL.length] === 1 && wire[0] === 0x31;
+  check('the RunAsNode fuse is on', fuseOn, wire ? `fuse wire v${program[at + SENTINEL.length]}: ${wire.toString('latin1')}` : 'no fuse wire in the program');
+  // As the app runs it (main/reopen.ts): the lines to run and what they are given, after "-e".
+  const ran = fuseOn ? spawnSync(BINARY, ['-e', "process.stdout.write('node ' + process.argv.slice(-2).join(' '))", '--', 'a b', '図'], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', XDG_CONFIG_HOME: config, KONAI_APP_DATA: join(config, 'konai-draw') },
+    encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL', windowsHide: true,
+  }) : null;
+  check('the program runs as plain Node.js (ELECTRON_RUN_AS_NODE)', ran?.status === 0 && ran.stdout === 'node a b 図', ran ? JSON.stringify({ status: ran.status, signal: ran.signal, out: String(ran.stdout).slice(0, 100), err: String(ran.stderr || ran.error?.message || '').slice(-200) }) : 'not run: the fuse is off');
+}
+
 const child = spawn(BINARY, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', '--remote-debugging-port=0'], {
   env: { ...process.env, XDG_CONFIG_HOME: config, KONAI_APP_DATA: join(config, 'konai-draw') },
   stdio: ['ignore', 'ignore', 'pipe'],
