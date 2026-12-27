@@ -162,7 +162,7 @@ export type Action =
   | { mode: 'bend'; id: string; original: LinearElement; originals: DrawElement[]; moved: boolean }
   /** Dragging a yellow handle of the lone selected block arrow (`original` is it as the drag began). */
   | { mode: 'adjust'; id: string; handle: BlockArrowHandle; startX: number; startY: number; original: BlockArrowElement; originals: DrawElement[]; moved: boolean }
-  | { mode: 'erase'; erased: boolean }
+  | { mode: 'erase'; erased: boolean; /** Where the eraser was last (scene). */ last: Point }
   /** Dragging a column border of the lone selected table (`original` is it as the drag began). */
   | { mode: 'column'; id: string; col: number; startX: number; startY: number; original: TableElement; originals: DrawElement[]; moved: boolean }
   /** Dragging a row border of the lone selected table (its lower line, or its tab's lower edge). */

@@ -177,6 +177,24 @@ export function eraserHits(el: DrawElement, px: number, py: number, tolerance = 
   return distToPolyline(x, y, pts, true) <= tolerance;
 }
 
+/**
+ * Where an eraser dragged from `from` to `to` is taken to have been: the way between the two in steps of at
+ * most `tolerance`, `to` included and `from` not (it was tried when the pointer was there). The page is told
+ * where the pointer is once a frame at most, so a fast stroke comes as points far apart: tried at those points
+ * only, a thin line lying between two of them was passed over and stayed. A step of `tolerance` leaves nothing
+ * the stroke crosses further than half of it from a point tried.
+ */
+export function eraserPath(from: Point, to: Point, tolerance: number): Point[] {
+  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  if (!(tolerance > 0) || !Number.isFinite(length)) return [to];
+  // No stroke on a screen is this long: a bound on the work whatever is asked.
+  const steps = Math.min(4096, Math.max(1, Math.ceil(length / tolerance)));
+  const path: Point[] = [];
+  for (let i = 1; i < steps; i++) path.push([from[0] + (to[0] - from[0]) * i / steps, from[1] + (to[1] - from[1]) * i / steps]);
+  path.push(to);
+  return path;
+}
+
 export function topElementAt<T extends DrawElement>(elements: readonly T[], x: number, y: number, tolerance = 6): T | null {
   for (let i = elements.length - 1; i >= 0; i--) {
     if (hitTest(elements[i], x, y, tolerance)) return elements[i];

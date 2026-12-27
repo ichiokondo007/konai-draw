@@ -156,7 +156,16 @@ module.exports = async (ctx) => {
   await key('e');
   await drag([[line.x + 60, line.y + 10], [line.x + 80, line.y + 35], [line.x + 100, line.y + 60]]);
   check('eraser removes the line', !(await els()).some((e) => e.type === 'line'));
+  // A fast stroke: the page is told where the pointer is once a frame at most (the moves between are folded into
+  // the last), so a thin line lies between two points it is told of. Here the stroke has two points only, 16 px
+  // either side of the line: no wait decides this one. (The stroke above failed now and then for the same reason:
+  // on a busy machine its middle point, the only one on the line, was folded into the last.)
+  await key('z', ['control']);
+  check('undo brings the erased line back', (await els()).some((e) => e.id === line.id));
+  await drag([[line.x + 60, line.y + 10], [line.x + 100, line.y + 60]]);
+  check('a fast eraser stroke removes a line it passes over between two points', !(await els()).some((e) => e.type === 'line'), JSON.stringify([line.x, line.y, line.points, await view()]));
   await key('v');
+  if (process.env.KONAI_STOP === 'eraser') return;
 
   // Native dialogs, stubbed: insert pictures from the menu, then open a saved file and export at once.
   const iconPath = path.join(profile, 'menu-icon.png'), bigPath = path.join(profile, 'big.png');

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement, createImageElement, sizeFromDrag, bounds } from '../src/core/elements.ts';
-import { hitTest, eraserHits, topElementAt, elementsInBox, handleAt, pickHandle, resize, resizeBox, resizeBoxKeepAspect, move, HANDLES } from '../src/core/hit.ts';
+import { hitTest, eraserHits, eraserPath, topElementAt, elementsInBox, handleAt, pickHandle, resize, resizeBox, resizeBoxKeepAspect, move, HANDLES } from '../src/core/hit.ts';
 
 const rect = (o = {}) => ({ ...sizeFromDrag(createElement('rectangle', 0, 0), 100, 100, 200, 160), ...o });
 test('transparent rectangle hits on the edge only', () => {
@@ -168,4 +168,24 @@ test('group scaling keeps a rotated element square-cornered', () => {
   assert.deepEqual(scaleInGroup(plain, f2, t2), fitToBox(plain, b, {
     x: t2.x + (b.x - f2.x) * sx, y: t2.y + (b.y - f2.y) * sy, width: Math.max(1, b.width * sx), height: Math.max(1, b.height * sy),
   }));
+});
+
+test('an eraser stroke is tried all the way between two points, in steps of the tolerance at most', () => {
+  const path = eraserPath([0, 0], [100, 0], 8);
+  assert.deepEqual(path.at(-1), [100, 0]);
+  assert.ok(path.every((p, i) => Math.hypot(p[0] - (path[i - 1]?.[0] ?? 0), p[1] - (path[i - 1]?.[1] ?? 0)) <= 8 + 1e-9));
+  assert.ok(!path.some((p) => p[0] === 0), 'the point it came from was tried before');
+  // A line 16 px either side of the two points: neither point is on it, the way between them is.
+  const line = { ...createElement('line', 540, 400), points: [[0, 0], [160, 70]] as [number, number][], width: 160, height: 70 };
+  const [from, to]: [number, number][] = [[600, 410], [640, 460]];
+  assert.ok(!eraserHits(line, ...from, 8) && !eraserHits(line, ...to, 8));
+  assert.ok(eraserPath(from, to, 8).some(([x, y]) => eraserHits(line, x, y, 8)));
+  // A stroke that stays clear of the line takes nothing.
+  assert.ok(!eraserPath([600, 380], [640, 400], 8).some(([x, y]) => eraserHits(line, x, y, 8)));
+});
+test('an eraser that has not moved, or a tolerance that is no length, is tried where it is', () => {
+  assert.deepEqual(eraserPath([5, 5], [5, 5], 8), [[5, 5]]);
+  assert.deepEqual(eraserPath([0, 0], [100, 0], 0), [[100, 0]]);
+  assert.deepEqual(eraserPath([0, 0], [100, 0], NaN), [[100, 0]]);
+  assert.equal(eraserPath([0, 0], [1e9, 0], 1).length, 4096);
 });
