@@ -392,7 +392,8 @@ const ended = (child) => new Promise((done) => {
   check('it makes no data folder (no window)', !existsSync(data));
 
   // (The name as another app may give it: with a space and Japanese in it, from the folder it lies in.)
-  const app = spawn(program, [...HEADLESS, 'a 図.konai'], { cwd: work, env, stdio: 'ignore' });
+  // (In a group of its own where there are such: an AppImage that unpacks itself runs the app as its child, and stopping the one would leave the other.)
+  const app = spawn(program, [...HEADLESS, 'a 図.konai'], { cwd: work, env, stdio: 'ignore', detached: !WINDOWS });
   try {
     check('konai-draw <drawing> opens that drawing', await until(() => noted() === A, 60000), `${noted()} (wanted ${A})`);
     const png = run(['--ozone-platform=headless', '--konai-render', B, 'b.png']);
@@ -403,7 +404,7 @@ const ended = (child) => new Promise((done) => {
     check('started with another drawing, it hands it over and is gone', other.status === 0 && app.exitCode === null, said(other));
     check('the konai-draw that runs opens it in its window', await until(() => noted() === B, 30000), `${noted()} (wanted ${B})`);
   } finally {
-    app.kill();
+    try { if (WINDOWS) app.kill(); else process.kill(-app.pid, 'SIGKILL'); } catch { app.kill('SIGKILL'); }
     await new Promise((r) => (app.exitCode !== null || app.signalCode !== null ? r() : app.once('exit', r)));
     cleared(work);
   }
