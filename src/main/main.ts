@@ -23,7 +23,7 @@ import { noteAutosaveFile, reopenedFile } from './reopen.ts';
 import { createTurns } from './turns.ts';
 import { writeWhole } from './writeWhole.ts';
 import { claimInstance } from './instance.ts';
-import { createFolderProbe, exportStart } from './exportPath.ts';
+import { createFolderProbe, exportStart, saveAsStart } from './exportPath.ts';
 import { parse as parseScene } from '../core/scene.ts';
 import type { LiveChange } from './liveWatch.ts';
 import { MAX_SELECTED, agentWrote, writeLiveState } from './liveState.ts';
@@ -306,12 +306,17 @@ ipcMain.handle('live-check', async (): Promise<LiveChange | null> => live.look()
 
 // `quiet`: a failure is not told in a window — for a save by itself that the page tries again (editor/files.ts).
 // Only a save to the drawing's own file can be quiet: one that asks where to save is the person's own.
-ipcMain.handle('save-file', async (_e, text: unknown, file: unknown, quiet: unknown): Promise<string | null> => {
+// `of`: the file the page says its drawing is saved to — where the dialog starts when the save asks (名前を付けて
+// 保存 of a saved drawing: its folder, its name; main/exportPath.ts). Taken only when it is one the user chose, and
+// its folder only when it is there, as an export's (exportDialog below); the dialog asks before a file is written over.
+ipcMain.handle('save-file', async (_e, text: unknown, file: unknown, quiet: unknown, of: unknown): Promise<string | null> => {
   if (typeof text !== 'string') return null;
   let target = typeof file === 'string' && approvedPaths.has(file) ? file : null;
   const silent = quiet === true && target !== null;
   if (!target) {
-    const res = await showSaveDialog({ defaultPath: '無題.konai', filters: FILTERS });
+    const own = typeof of === 'string' && approvedPaths.has(of) ? of : null;
+    const there = own !== null && await folderThere(path.dirname(own));
+    const res = await showSaveDialog({ defaultPath: saveAsStart(own, there), filters: FILTERS, properties: ['showOverwriteConfirmation'] });
     if (res.canceled || !res.filePath) return null;
     target = withExtension(res.filePath, 'konai');
   }

@@ -194,7 +194,7 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
   await key('Escape');
   await until('Esc closes the template window', `document.getElementById('template-window').hidden`);
 
-  // Where an export's save dialog starts. The dialog is the stub's (main.cjs): what it was asked is read, and it
+  // Where an export's save dialog starts, and 名前を付けて保存's. The dialog is the stub's (main.cjs): what it was asked is read, and it
   // answers Cancel unless a file is set.
   {
     const dir = path.join(profile, 'export-start'), konai = path.join(dir, 'hand.konai'), png = path.join(dir, 'hand.png');
@@ -232,11 +232,17 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     check('export: the dialog is told to ask before writing over a file', whole?.properties?.includes('showOverwriteConfirmation') === true, JSON.stringify(whole?.properties));
     const svg = await asked(menu('exportSvg'));
     check('export: a saved drawing\'s SVG is offered in the drawing\'s folder, under the drawing\'s name', svg?.defaultPath === path.join(dir, 'hand.svg'), String(svg?.defaultPath));
+    // 名前を付けて保存 starts there too, offering the drawing's own file (保存 asks nothing: the file is known).
+    const named = await asked(menu('saveAs'));
+    check('save as: a saved drawing is offered in its folder, under its own name', named?.defaultPath === konai, String(named?.defaultPath));
+    check('save as: the dialog is told to ask before writing over a file', named?.properties?.includes('showOverwriteConfirmation') === true, JSON.stringify(named?.properties));
     const part = await asked(selectionPng);
     check('export: the selection\'s PNG keeps its name (選択範囲.png), in the drawing\'s folder', part?.defaultPath === path.join(dir, '選択範囲.png'), String(part?.defaultPath));
     // A path the page says, which the user never chose: not taken (a tiny stand-in picture; the dialog is cancelled).
     const lied = await asked(() => js(`void window.konai.exportPng('data:image/png;base64,AAAA', undefined, null, ${JSON.stringify(path.join(profile, 'never-chosen', 'x.konai'))})`));
     check('export: a file the user never chose does not decide where the dialog starts', lied?.defaultPath === '無題.png', String(lied?.defaultPath));
+    const liedSave = await asked(() => js(`void window.konai.saveFile('{}', null, false, ${JSON.stringify(path.join(profile, 'never-chosen', 'x.konai'))})`));
+    check('save as: a file the user never chose does not decide where the dialog starts', liedSave?.defaultPath === '無題.konai', String(liedSave?.defaultPath));
     // The picture written, carrying its drawing; opened, it is a drawing with no file: 無題 again, not the picture's
     // own path (so the picture is not offered to be written over).
     stub.nextSave = { canceled: false, filePath: png };
@@ -246,6 +252,8 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     await open(png, false);
     const carried = await asked(menu('exportPng'));
     check('export: a drawing opened from a PNG that carries it has no file: 無題.png, not the PNG\'s own path', fs.existsSync(png) && carried?.defaultPath === '無題.png', String(carried?.defaultPath));
+    const carriedSave = await asked(menu('saveAs'));
+    check('save as: a drawing opened from a PNG that carries it has no file: 無題.konai', carriedSave?.defaultPath === '無題.konai', String(carriedSave?.defaultPath));
     // The drawing's folder gone: the name alone (the dialog starts where the system says). The app watches the
     // folder of the drawing it shows, and on Windows a watched folder stays until the watch ends: another saved
     // drawing is opened first (the watch moves to its folder), and the export is asked for the first one's file —
@@ -259,6 +267,8 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     for (const end = Date.now() + 20000; Date.now() < end && fs.existsSync(dir); await sleep(100)) try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* tried again */ }
     const gone = await asked(() => js(`void window.konai.exportPng('data:image/png;base64,AAAA', undefined, null, ${JSON.stringify(konai)})`));
     check('export: with the drawing\'s folder gone, the name alone is offered', !fs.existsSync(dir) && gone?.defaultPath === 'hand.png', `${fs.existsSync(dir) ? 'the folder is still there, ' : ''}${gone?.defaultPath}`);
+    const goneSave = await asked(() => js(`void window.konai.saveFile('{}', null, false, ${JSON.stringify(konai)})`));
+    check('save as: with the drawing\'s folder gone, the name alone is offered', !fs.existsSync(dir) && goneSave?.defaultPath === 'hand.konai', `${fs.existsSync(dir) ? 'the folder is still there, ' : ''}${goneSave?.defaultPath}`);
     // The drawing's folder gives no answer (a network folder gone quiet): the dialog opens all the same, with the
     // name alone, and however often the export is asked for, the folder is asked once — a question that never
     // answers holds a thread of the app's file work for good, and three of them stopped the autosave. The folder's
@@ -284,5 +294,7 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     await until('a box is drawn', `${count} === 1`);
     const unsaved = [await asked(menu('exportPng')), await asked(menu('exportSvg'))];
     check('export: a drawing never saved is offered as 無題.png and 無題.svg, with no folder', unsaved[0]?.defaultPath === '無題.png' && unsaved[1]?.defaultPath === '無題.svg', JSON.stringify(unsaved.map((o) => o?.defaultPath)));
+    const unsavedSaves = [await asked(menu('saveAs')), await asked(menu('save'))];
+    check('save as: a drawing never saved is offered as 無題.konai, with no folder (保存 and 名前を付けて保存)', unsavedSaves[0]?.defaultPath === '無題.konai' && unsavedSaves[1]?.defaultPath === '無題.konai', JSON.stringify(unsavedSaves.map((o) => o?.defaultPath)));
   }
 };
