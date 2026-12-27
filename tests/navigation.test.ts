@@ -4,7 +4,7 @@ import { applyOps } from '../src/core/ops.ts';
 import { DEFAULT_STYLE } from '../src/core/elements.ts';
 import { toScene, toScreen } from '../src/core/view.ts';
 import {
-  FIT_INSETS, boxInRoom, boxInView, centredView, draggedView, fitView, frameOnMap, fromMap, mapBox, mapShapes, mapTransform,
+  FIT_INSETS, boxInRoom, boxInSight, boxInView, centredView, draggedView, fitView, frameOnMap, fromMap, mapBox, mapShapes, mapTransform,
   readNavigatorPrefs, revealView, sceneBounds, toMap, viewBox,
 } from '../src/core/navigation.ts';
 import type { Box, DrawElement, View } from '../src/core/types.ts';
@@ -78,31 +78,64 @@ test('fitView: tall and wide drawings keep their proportions inside the usual in
   assert.deepEqual(FIT_INSETS, { top: 84, right: 48, bottom: 64, left: 48 });
 });
 
-test('boxInRoom: on the canvas is not enough — under the toolbar or behind the zoom buttons is out of sight', () => {
+test('boxInSight: near an edge is in sight; under the toolbar, behind a panel or off the canvas is not', () => {
   const size = { width: 1280, height: 772 }, start: View = { zoom: 1, scrollX: 0, scrollY: 0 };
+  const bar = { top: 70, right: 0, bottom: 0, left: 0 };
   // A drawing made from the origin (a file written outside the app) is on the canvas, and under the toolbar.
   const fromOrigin = { x: 0, y: 0, width: 800, height: 100 };
-  assert.ok(boxInView(fromOrigin, start, size) && !boxInRoom(fromOrigin, start, size));
-  // Each side of the room, to the pixel (insets: top 84, right 48, bottom 64, left 48).
+  assert.ok(boxInView(fromOrigin, start, size) && !boxInSight(fromOrigin, start, size, bar));
+  // Taken in 80 px from the corner: under the toolbar's lower edge, inside the margin a drawing shown whole gets — in sight, not in the room.
+  const takenIn = { x: 80, y: 80, width: 800, height: 100 };
+  assert.ok(boxInSight(takenIn, start, size, bar) && !boxInRoom(takenIn, start, size, FIT_INSETS, bar));
+  // To the pixel, at every side.
+  assert.ok(boxInSight({ x: 0, y: 70, width: 1280, height: 702 }, start, size, bar));
+  for (const out of [{ x: -1, y: 70, width: 10, height: 10 }, { x: 0, y: 69, width: 10, height: 10 }, { x: 1271, y: 70, width: 10, height: 10 }, { x: 0, y: 763, width: 10, height: 10 }]) assert.ok(!boxInSight(out, start, size, bar), JSON.stringify(out));
+  // A panel open at the right (its left edge at 886): what reaches under it is hidden.
+  const pane = { ...bar, right: 394 };
+  assert.ok(boxInSight(takenIn, start, size, pane) && !boxInSight({ ...takenIn, width: 807 }, start, size, pane));
+  // Bad numbers: not in sight.
+  assert.ok(!boxInSight(takenIn, { zoom: NaN, scrollX: 0, scrollY: 0 }, size, bar) && !boxInSight({ ...takenIn, width: NaN }, start, size, bar) && !boxInSight(takenIn, start, { width: 0, height: 772 }, bar) && !boxInSight(takenIn, start, size, { ...bar, top: NaN }));
+});
+
+test('fitView and boxInRoom with what lies over the canvas: beside the panel, under the toolbar however high it is', () => {
+  const size = { width: 1280, height: 772 };
+  const box = { x: 0, y: 0, width: 800, height: 100 };
+  // The usual toolbar (70 px) gives the usual room: nothing changes.
+  assert.deepEqual(fitView(box, size, FIT_INSETS, { top: 70, right: 0, bottom: 0, left: 0 }), fitView(box, size));
+  // A drawer 340 px wide: the room ends 48 px left of it, as on a canvas that much narrower.
+  assert.deepEqual(fitView(box, size, FIT_INSETS, { top: 70, right: 340, bottom: 0, left: 0 }), fitView(box, { width: 940, height: 772 }));
+  // Mermaid で編集 (from x = 886): all of the drawing is left of it, made smaller to fit.
+  const pane = { top: 70, right: 394, bottom: 0, left: 0 };
+  const beside = fitView(box, size, FIT_INSETS, pane);
+  assert.ok(beside && beside.fits && beside.view.zoom < 1 && boxInRoom(box, beside.view, size, FIT_INSETS, pane) && boxInSight(box, beside.view, size, pane));
+  const s = onScreen(beside.view, box);
+  assert.ok(near(s.x, 48) && near(s.x + s.width, 886 - 48));
+  // A toolbar on two lines (130 px): the drawing starts 14 px under it.
+  const high = { top: 130, right: 0, bottom: 0, left: 0 };
+  const tall = { x: 0, y: 0, width: 100, height: 3000 };
+  const under = fitView(tall, size, FIT_INSETS, high);
+  assert.ok(under && near(onScreen(under.view, tall).y, 144));
+  // What lies over nearly all of the canvas is not counted: there is no room beside it.
+  assert.deepEqual(fitView(box, size, FIT_INSETS, { top: 70, right: 1100, bottom: 0, left: 0 }), fitView(box, size));
+  assert.equal(fitView(box, size, FIT_INSETS, { top: NaN, right: 0, bottom: 0, left: 0 }), null);
+});
+
+test('boxInRoom: the room a drawing shown whole is put in, to the pixel', () => {
+  const size = { width: 1280, height: 772 }, start: View = { zoom: 1, scrollX: 0, scrollY: 0 };
   assert.ok(boxInRoom({ x: 48, y: 84, width: 1184, height: 624 }, start, size));
   for (const out of [{ x: 47, y: 84, width: 10, height: 10 }, { x: 48, y: 83, width: 10, height: 10 }, { x: 1223, y: 84, width: 10, height: 10 }, { x: 48, y: 699, width: 10, height: 10 }]) assert.ok(!boxInRoom(out, start, size), JSON.stringify(out));
-  // What fitView shows is in the room, whatever the zoom; a narrower canvas (a panel open at the right) has a narrower room.
-  for (const box of [fromOrigin, { x: -3000, y: 50, width: 200, height: 5000 }, { x: 5, y: 7, width: 0, height: 0 }]) {
+  for (const box of [{ x: 0, y: 0, width: 800, height: 100 }, { x: -3000, y: 50, width: 200, height: 5000 }, { x: 5, y: 7, width: 0, height: 0 }]) {
     const fit = fitView(box, size);
     assert.ok(fit && boxInRoom(box, fit.view, size), JSON.stringify(box));
   }
-  const wide = { x: 100, y: 100, width: 1000, height: 100 };
-  assert.ok(boxInRoom(wide, start, size) && !boxInRoom(wide, start, { width: 940, height: 772 }));
-  assert.ok(!boxInRoom(wide, { zoom: NaN, scrollX: 0, scrollY: 0 }, size) && !boxInRoom({ ...wide, width: NaN }, start, size) && !boxInRoom(wide, start, { width: 0, height: 772 }));
 });
 
 test('revealView: what is in sight leaves the view alone; else the least move at the same zoom; zoomed out only when too big', () => {
   const size = { width: 1280, height: 772 };
-  // What hides a thing: the toolbar (72 px); the room it is brought into is the one a drawing shown whole gets.
-  const bar = { top: 72, right: 0, bottom: 0, left: 0 };
+  const bar = { top: 70, right: 0, bottom: 0, left: 0 };
   const view: View = { zoom: 2, scrollX: -500, scrollY: -300 };
   // Clear of the toolbar, on the canvas: the very same view — also right at the edges, inside the room's margins.
-  for (const seen of [{ x: 600, y: 400, width: 100, height: 50 }, { x: 500, y: 336, width: 100, height: 50 }, { x: 1090, y: 661, width: 50, height: 25 }]) assert.equal(revealView(seen, view, size, bar)?.view, view, JSON.stringify(seen));
+  for (const seen of [{ x: 600, y: 400, width: 100, height: 50 }, { x: 500, y: 335, width: 100, height: 50 }, { x: 1090, y: 661, width: 50, height: 25 }]) assert.equal(revealView(seen, view, size, bar)?.view, view, JSON.stringify(seen));
   // Under the toolbar: down by just what brings its top into the room; nothing sideways (though it is left of the room's margin); the zoom kept.
   const under = { x: 505, y: 310, width: 100, height: 50 };
   const down = revealView(under, view, size, bar);
@@ -114,6 +147,11 @@ test('revealView: what is in sight leaves the view alone; else the least move at
   assert.ok(over && over.view.zoom === 2 && boxInRoom(off, over.view, size));
   const s = onScreen(over.view, off);
   assert.ok(near(s.x + s.width, size.width - FIT_INSETS.right) && near(s.y + s.height, size.height - FIT_INSETS.bottom));
+  // Behind a panel at the right: left by just what brings it beside the panel.
+  const pane = { ...bar, right: 394 };
+  const behind = { x: 900, y: 400, width: 100, height: 50 };
+  const beside = revealView(behind, view, size, pane);
+  assert.ok(beside && beside.view.zoom === 2 && beside.view.scrollY === view.scrollY && near(onScreen(beside.view, behind).x + 200, 886 - 48));
   // Too big for the room at this zoom: shown whole as fitView does (never over 100 %).
   const big = { x: 0, y: 0, width: 900, height: 300 };
   assert.deepEqual(revealView(big, view, size, bar), fitView(big, size));

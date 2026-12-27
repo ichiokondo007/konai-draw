@@ -186,7 +186,8 @@ export function installTemplateWindow(editor: Editor): void {
     const empty = !state.elements.length;
     // In a drawing that holds things it goes where the person is looking: its middle on the middle of the view.
     const box = unionOuterBounds(t.elements);
-    const [cx, cy] = toScene(state.view, canvas.clientWidth / 2, canvas.clientHeight / 2);
+    // (Left to right, the middle of what no panel lies over: so the view need not move to show it.)
+    const [cx, cy] = toScene(state.view, box ? editor.freeMiddle(box.width * state.view.zoom) : canvas.clientWidth / 2, canvas.clientHeight / 2);
     const prefix = empty ? null : freePrefix(t);
     const at = empty || !box ? {} : { x: Math.round(cx - box.width / 2), y: Math.round(cy - box.height / 2) };
     const r = editor.applyOps([{ op: 'template', id: t.id, ...at, ...(prefix ? { prefix } : {}), ...(Object.keys(fill).length ? { fill } : {}) }], Object.keys(icons).length ? { icons } : {});
@@ -195,7 +196,7 @@ export function installTemplateWindow(editor: Editor): void {
     if (empty) editor.fitToScene(true);
     else {
       editor.select(r.ids.filter((id) => state.elements.some((el) => el.id === id)));
-      // Put in the middle of the canvas, it may lie partly under the toolbar or behind an open panel: the least move shows it.
+      // Too big for the room beside the panels, or the view too far in: the least move shows it.
       editor.reveal(r.ids);
     }
     editor.toast(`テンプレート「${t.name}」を置きました`);

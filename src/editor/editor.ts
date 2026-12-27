@@ -549,6 +549,10 @@ export interface Editor {
   fitToScene(onlyIfOutside?: boolean): boolean;
   /** Shows what was added to a drawing that holds things, by the least move (see navigator.ts). */
   reveal(ids: readonly string[]): boolean;
+  /** The screen x a thing `width` px wide is put round: the middle of what no panel lies over (see navigator.ts). */
+  freeMiddle(width: number): number;
+  /** A drawing just opened with no view of its own (100 % from the origin) is shown whole when part of it cannot be seen (see files.ts). */
+  showUnseen(view: { zoom: number; scrollX: number; scrollY: number }): void;
   /** navigator.ts: the small map drawn as things are now (the end of every draw). */
   drawNavigator(): void;
   /** The screen's pencil fills kept as bitmaps (render/fillBitmaps.ts). */
@@ -1115,6 +1119,8 @@ export function createEditor(): Editor {
     presentLive: (elements) => elements,
     fitToScene: notInstalled('fitToScene'),
     reveal: notInstalled('reveal'),
+    freeMiddle: notInstalled('freeMiddle'),
+    showUnseen: notInstalled('showUnseen'),
     drawNavigator: () => {},
     fillBitmaps,
     navigatorInfo: () => null,

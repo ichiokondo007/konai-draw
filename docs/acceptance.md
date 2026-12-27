@@ -236,7 +236,7 @@ PR と main で毎回動きます。ここに入っているものは、手で�
 | `npm test` | Windows・Linux・macOS | 型の検査と、画面に依存しないロジック（図形・線・表・Mermaid・テンプレート・図の型・ファイル形式・MCP の操作と書き出し） |
 | `npm run mcp-check` | Windows・Linux・macOS | MCP サーバーを実際に動かす：7 つのツール、レイアウト、Mermaid、図の型、テーマ、アイコン、`render`、PNG・SVG の `export`、作業フォルダの外を断ること |
 | `npm run chat-check` | Windows・Linux・macOS | アプリ内のチャットを**にせの Claude Code** で通す：開閉、保存してから送る、図への反映、許可の問い、止める、新しい会話、Claude Code が無いときの案内 |
-| `npm run smoke` | Windows・Linux | 実際のアプリを画面なしで操作する約 1,190 項目：描く・選ぶ・動かす・文字・表・接続線・保存と自動保存の復元・書き出し・Mermaid で編集・素材ライブラリ・設定・取り込んだ直後や開いた直後に図がツールバーやパネルに隠れないこと |
+| `npm run smoke` | Windows・Linux | 実際のアプリを画面なしで操作する約 1,200 項目：描く・選ぶ・動かす・文字・表・接続線・保存と自動保存の復元・書き出し・Mermaid で編集・素材ライブラリ・設定・取り込んだ直後や開いた直後に図がツールバーやパネルに隠れないこと |
 | `npm run reopen-check` | Windows・Linux・macOS | 実際のアプリを起動し直す：保存した図が保存先つき・保存済みで戻る、未保存の変更が保存先つきで戻る、閉じている間に外で変わった・無くなった・読めないファイルの扱い、二重起動 |
 | `npm run check-package` | Windows（PR ごと）。リリースのときは Windows と Linux の AppImage | 配布物の中身（フォント・ライセンス・余計なものが無いこと）、画面なしで起動すること、フォントが読めること、`--mcp` が答えること。配布物の中の記録・「…」メニューの行・MCP サーバーが、`package.json` と同じ版と同じビルドを言うこと。AppImage では、中の `.desktop` の `Exec` に `--no-sandbox` が無いことと、AppRun が要る所でだけ付けること |
 
