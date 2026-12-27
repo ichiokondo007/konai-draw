@@ -1,6 +1,12 @@
 // Smoke test, the restore step (see main.cjs). Pure move from the former scripts/smoke.cjs.
 module.exports = async (ctx) => {
   const { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile } = ctx;
+  const { until, soon, menu: menuCmd, frames, pointerAt, picture, pageCpu, heldUp, cpuTold: cpuIsTold } = require('./wait.cjs')(ctx);
+  /** Whether the PNG at `p` is there to its last chunk (a file is there, empty, from the moment it is made). */
+  /** Waits for a picture pasted, dropped or inserted to be in the drawing with its data read (the file is read and decoded first: it comes in a moment after). `before`: how many elements there were. */
+  const pictureIn = (before) => until('a picture to come into the drawing with its data', `(() => { const d = window.__konaiDebug, el = d.state.elements.at(-1); return d.state.elements.length > ${before} && !!el && el.type === 'image' && d.images.get(el.fileId) instanceof HTMLImageElement && d.images.get(el.fileId).complete; })()`);
+  const toastShown = () => until('a message to be shown', `!document.getElementById('toast').hidden`);
+  const wholePng = (p) => { try { const b = fs.readFileSync(p); return b.length > 20 && b.subarray(-8).toString('hex') === '49454e44ae426082'; } catch { return false; } };
   // ---- restore ----
   const near1 = (a, b) => Math.abs(a - b) <= 1;
   let list = await els();
@@ -60,10 +66,11 @@ module.exports = async (ctx) => {
   // Images: paste while typing, a broken file, delete and undo.
   const before = (await els()).length;
   await key('t'); await clickAt(600, 700); await sleep(150);
+  // Nothing is to come in: there is no state to wait for, so the time a picture takes to come in is given.
   await paste(pngFile(10, 10)); await sleep(300);
   check('paste while typing does not add an image', (await els()).filter((e) => e.type === 'image').length === 1);
   await key('Escape');
-  await paste(`new File([new TextEncoder().encode('not an image')], 'fake.png', { type: 'image/png' })`); await sleep(300);
+  await paste(`new File([new TextEncoder().encode('not an image')], 'fake.png', { type: 'image/png' })`); await toastShown();
   check('a broken image is refused with a message', (await els()).length === before && !(await js(`document.getElementById('toast').hidden`)));
   await key('v');
   const imgEl = (await els()).find((e) => e.type === 'image');
@@ -75,17 +82,19 @@ module.exports = async (ctx) => {
   check('undo brings the image back with its data', Object.keys((await sceneFile()).files).length === 1);
 
   // Dropping files, copies sharing one picture, aspect-keeping resize.
+  const pasteIn = async (fileExpr) => { const n = (await els()).length; await paste(fileExpr); await pictureIn(n); };
+  const dropIn = async (fileExpr, x, y) => { const n = (await els()).length; await drop(fileExpr, x, y); await pictureIn(n); };
   const drop = (fileExpr, x, y) => js(`(async () => { const dt = new DataTransfer(); dt.items.add(${fileExpr}); const c = document.getElementById('canvas'); c.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y} })); c.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y} })); })()`);
   const v0 = await view();
-  await drop(pngFile(40, 20, 'icon.png'), 300, 300); await sleep(400);
+  await dropIn(pngFile(40, 20, 'icon.png'), 300, 300);
   const dropped = (await els()).at(-1);
   check('dropped image is centred on the drop point', dropped.type === 'image' && dropped.x === 280 - v0.scrollX && dropped.y === 290 - v0.scrollY, `${dropped.x},${dropped.y}`);
   const svg = `new File(['<svg xmlns="http://www.w3.org/2000/svg" width="64" height="32"><rect width="64" height="32" fill="red"/></svg>'], 'a.svg', { type: 'image/svg+xml' })`;
-  await drop(svg, 500, 300); await sleep(400);
+  await dropIn(svg, 500, 300);
   check('SVG can be dropped', (await els()).at(-1).type === 'image' && (await els()).at(-1).width === 64);
   const count = (await els()).length;
   await js(`document.getElementById('toast').hidden = true`);
-  await drop(`new File(['{}'], 'x.konai', { type: '' })`, 500, 300); await sleep(300);
+  await drop(`new File(['{}'], 'x.konai', { type: '' })`, 500, 300); await toastShown();
   check('dropping a non-image is ignored with a message', (await els()).length === count && !(await js(`document.getElementById('toast').hidden`)));
   await key('Escape');
   await clickAt(dropped.x + 5 + v0.scrollX, dropped.y + 5 + v0.scrollY);
@@ -156,6 +165,22 @@ module.exports = async (ctx) => {
   await key('e');
   await drag([[line.x + 60, line.y + 10], [line.x + 80, line.y + 35], [line.x + 100, line.y + 60]]);
   check('eraser removes the line', !(await els()).some((e) => e.type === 'line'));
+  // A fast stroke: the page is told where the pointer is once a frame at most (the moves between are folded into
+  // the last), so a thin line lies between two points it is told of. Here the stroke has two points only, 16 px
+  // either side of the line: no wait decides this one. (The stroke above failed now and then for the same reason:
+  // on a busy machine its middle point, the only one on the line, was folded into the last.)
+  await key('z', ['control']);
+  check('undo brings the erased line back', (await els()).some((e) => e.id === line.id));
+  await drag([[line.x + 60, line.y + 10], [line.x + 100, line.y + 60]]);
+  check('a fast eraser stroke removes a line it passes over between two points', !(await els()).some((e) => e.type === 'line'), JSON.stringify([line.x, line.y, line.points, await view()]));
+  // Only what the stroke comes near is tried along its way (hit.ts, eraserNear), and near is told in the line's
+  // own frame: the same line turned a quarter and drawn 24 px wide, crossed near its upper end — 35 px above
+  // the box it had before it was turned — goes too. Each end of the stroke is 36 px from it.
+  await key('z', ['control']);
+  await js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(line.id)} ? { ...e, angle: Math.PI / 2, strokeWidth: 24 } : e); })()`);
+  const turnedBack = (await els()).some((e) => e.id === line.id);
+  await drag([[line.x + 80 + 31 - 40, line.y + 35 - 70], [line.x + 80 + 31 + 40, line.y + 35 - 70]]);
+  check('a fast eraser stroke removes a turned, wide line it passes over outside the box the line had unturned', turnedBack && !(await els()).some((e) => e.type === 'line'), JSON.stringify([turnedBack, line.x, line.y, line.points]));
   await key('v');
 
   // Native dialogs, stubbed: insert pictures from the menu, then open a saved file and export at once.
@@ -166,7 +191,7 @@ module.exports = async (ctx) => {
   stub.nextOpen = { canceled: false, filePaths: [iconPath, bigPath] };
   await js(`document.getElementById('toast').hidden = true`);
   const n0 = (await els()).length;
-  wc.send('menu', 'insertImage'); await sleep(1000);
+  await menuCmd('insertImage');
   const added = (await els()).slice(n0);
   check('menu insert places the picked picture', added.length === 1 && added[0].type === 'image' && added[0].width === 30, `${added.length} added`);
   check('menu insert names pictures over 20MB', (await js(`document.getElementById('toast').textContent`)).includes('big.png'));
@@ -218,11 +243,13 @@ module.exports = async (ctx) => {
   stub.nextOpen = { canceled: false, filePaths: [konaiPath] };
   stub.nextSave = { canceled: false, filePath: pngPath };
   stub.msgResponse = 1; // "don't save" when asked about the current drawing
+  // The export is sent as soon as the drawing is there (the picture in it may not be read yet): both commands are
+  // then waited for until they have run to their end.
+  const menusBefore = await js(`window.__konaiDebug.menuDone()`);
   wc.send('menu', 'open');
   for (let i = 0; i < 100 && (await els()).length !== 1; i++) await sleep(5);
   wc.send('menu', 'exportPng');
-  for (let i = 0; i < 100 && !fs.existsSync(pngPath); i++) await sleep(50);
-  await sleep(200);
+  await until('the open and the export sent right after it to run to their end', `window.__konaiDebug.menuDone() >= ${menusBefore} + 2`);
   const out = fs.existsSync(pngPath) ? nativeImage.createFromPath(pngPath) : null;
   const pixel = (() => {
     if (!out || out.isEmpty()) return null;
@@ -237,9 +264,11 @@ module.exports = async (ctx) => {
   const oldPath = path.join(profile, 'old.konai');
   fs.writeFileSync(oldPath, JSON.stringify({ type: 'konai-draw', version: 1, elements: [{ id: 'old1', type: 'text', x: 10, y: 10, width: 5, height: 25, text: '旧ファイルの文字', fontSize: 20 }], appState: {} }));
   stub.nextOpen = { canceled: false, filePaths: [oldPath] };
-  wc.send('menu', 'open'); await sleep(1500);
-  const old = (await els()).find((e) => e.id === 'old1');
-  check('old text is re-measured in the new font', !!old && old.fontFamily === 'yusei-magic' && old.width > 50, old && String(old.width));
+  await menuCmd('open');
+  // (Measured once its font is loaded, a moment after the file is open.)
+  const oldText = async () => (await els()).find((e) => e.id === 'old1');
+  await soon('old text is re-measured in the new font', async () => { const old = await oldText(); return !!old && old.fontFamily === 'yusei-magic' && old.width > 50; }, async () => String((await oldText())?.width));
+  const old = await oldText();
   check('opening an old file does not count as an unsaved change', !(await js(`window.__konaiDebug.state.dirty`)) && !(await js(`window.__konaiDebug.history.canUndo()`)));
 
   // A font finishing its load must not write unrecorded changes (a preview, a nudge) into the undo history.
@@ -254,17 +283,17 @@ module.exports = async (ctx) => {
   const order = async () => (await els()).map((e) => e.id).join(',');
   const centre = (e) => [e.x + e.width / 2, e.y + e.height / 2];
   stub.msgResponse = 1;
-  wc.send('menu', 'new'); await sleep(400);
+  await menuCmd('new');
   // A picture copied, then a new drawing: pasting brings the picture data along.
-  await paste(pngFile(30, 20)); await sleep(400);
+  await pasteIn(pngFile(30, 20));
   const pic = (await els())[0];
   await sel(pic.id); await key('c', ['control']);
-  wc.send('menu', 'new'); await sleep(400);
-  mouse('mouseMove', 640, 400); await sleep(50);
+  await menuCmd('new');
+  mouse('mouseMove', 640, 400); await pointerAt(640, 400); await sleep(50);
   await key('v', ['control']); await sleep(400);
   list = await els();
   check('pasted image survives a new drawing', list.length === 1 && list[0].type === 'image' && list[0].id !== pic.id && await js(`window.__konaiDebug.images.get(${JSON.stringify(pic.fileId)}) instanceof HTMLImageElement`), `${list.length} ${list[0]?.type}`);
-  wc.send('menu', 'new'); await sleep(400);
+  await menuCmd('new');
   // A (red, thick), B, C overlapping rectangles, an ellipse E and a text T, in that order.
   await key('r'); await drag([[400, 200], [450, 240], [500, 260]]);
   await click('[data-prop="strokeColor"] [data-value="#e03131"]'); await click('[data-prop="strokeWidth"] [data-value="4"]');
@@ -279,7 +308,7 @@ module.exports = async (ctx) => {
   const base = [A, B, C, E, T].map((e) => e.id).join(',');
   check('five shapes for the clipboard checks', !!T && T.type === 'text' && A.strokeColor === '#e03131' && B.strokeColor === '#1e1e1e', await order());
   await sel(A.id); await key('c', ['control']);
-  mouse('mouseMove', 700, 650); await sleep(50);
+  mouse('mouseMove', 700, 650); await pointerAt(700, 650); await sleep(50);
   await key('v', ['control']); await sleep(300);
   list = await els(); let pasted = list.at(-1);
   check('copy then paste adds a copy under the mouse', list.length === 6 && pasted.id !== A.id && pasted.strokeColor === '#e03131' && Math.abs(centre(pasted)[0] - 700) <= 1 && Math.abs(centre(pasted)[1] - 650) <= 1 && JSON.stringify(await selIds()) === JSON.stringify([pasted.id]), `${list.length} ${centre(pasted)}`);
@@ -346,7 +375,7 @@ module.exports = async (ctx) => {
   const disabled = (id) => js(`document.querySelector('#context-menu [data-item=${id}]')?.getAttribute('aria-disabled') === 'true'`);
   const pick = async (id) => { await click(`#context-menu [data-item=${id}]`); await sleep(300); };
   const OBJECT_ITEMS = 'cut,copy,paste,duplicate,delete,group,ungroup,front,forward,backward,back,copyStyle,pasteStyle,copyPng,savePng,copyNames';
-  wc.send('menu', 'new'); await sleep(400);
+  await menuCmd('new');
   await js(`window.__konaiDebug.state.copiedStyle = null`);
   // P (red) then Q (black) side by side; Q is on top.
   await key('Escape'); await click('[data-prop="strokeColor"] [data-value="#e03131"]');
@@ -433,7 +462,7 @@ module.exports = async (ctx) => {
   await js(`delete navigator.clipboard.read`);
   // Ctrl+V goes under the mouse even after the view moved without the mouse moving.
   await sel(P.id); await key('c', ['control']);
-  mouse('mouseMove', 700, 500); await sleep(50);
+  mouse('mouseMove', 700, 500); await pointerAt(700, 500); await sleep(50);
   await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, scrollX: s.view.scrollX - 100, scrollY: s.view.scrollY - 50 }; })()`);
   const vp = await view();
   await key('v', ['control']); await sleep(300);
@@ -444,7 +473,7 @@ module.exports = async (ctx) => {
 
   // ---- the selection as PNG ----
   {
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     // A and B side by side; C, not selected, lies over both and fills the gap between them.
     await key('r'); await drag([[400, 200], [450, 230], [500, 260]]);
     await key('r'); await drag([[600, 200], [650, 230], [700, 260]]);
@@ -484,8 +513,7 @@ module.exports = async (ctx) => {
     const selPng = path.join(profile, 'selection.png');
     stub.nextSave = { canceled: false, filePath: selPng };
     await rightClick(550, 204); await pick('savePng');
-    for (let i = 0; i < 100 && !fs.existsSync(selPng); i++) await sleep(50);
-    await sleep(200);
+    await until('the selection\'s PNG to be written whole', () => wholePng(selPng));
     const saved = fs.existsSync(selPng) ? nativeImage.createFromPath(selPng) : null;
     check('save as PNG offers 選択範囲.png', stub.lastSaveOptions?.defaultPath === '選択範囲.png', String(stub.lastSaveOptions?.defaultPath));
     check('save as PNG writes the selection only', !!saved && !saved.isEmpty() && saved.getSize().width === wantW && saved.getSize().height === wantH && same(rgbAt(saved, ...cAt), hex(bg)), JSON.stringify(saved && saved.getSize()));
@@ -496,9 +524,7 @@ module.exports = async (ctx) => {
     // The whole export still has everything, C included, and offers its old name.
     const allPng = path.join(profile, 'all.png');
     stub.nextSave = { canceled: false, filePath: allPng };
-    wc.send('menu', 'exportPng');
-    for (let i = 0; i < 100 && !fs.existsSync(allPng); i++) await sleep(50);
-    await sleep(200);
+    await menuCmd('exportPng');
     const all = fs.existsSync(allPng) ? nativeImage.createFromPath(allPng) : null;
     check('the whole export is unchanged and shows the unselected shape', !!all && !all.isEmpty() && stub.lastSaveOptions?.defaultPath === '無題.png' && all.getSize().width === wantW && all.getSize().height === wantH && same(rgbAt(all, ...cAt), hex('#1971c2')), JSON.stringify(all && [all.getSize(), rgbAt(all, ...cAt)]));
     // Outside the frame, empty canvas clears the selection as before.
@@ -516,7 +542,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- rotation ----
-  wc.send('menu', 'new'); await sleep(400);
+  await menuCmd('new');
   await key('Escape');
   // Frame of the selection on screen: its centre, the rotation handle and the eight handles.
   const frame = () => js(`window.__konaiDebug.frameOnScreen()`);
@@ -534,9 +560,9 @@ module.exports = async (ctx) => {
   await key('r'); await drag([[400, 200], [450, 220], [500, 240]]);
   const S = (await els()).at(-1);
   const f0 = await frame();
-  mouse('mouseMove', ...f0.rotation); await sleep(60);
+  mouse('mouseMove', ...f0.rotation); await pointerAt(...f0.rotation); await sleep(60);
   check('rotation cursor over the handle', (await js(`document.getElementById('canvas').style.cursor`)).includes('grab'));
-  mouse('mouseMove', 900, 600); await sleep(60);
+  mouse('mouseMove', 900, 600); await pointerAt(900, 600); await sleep(60);
   check('cursor goes back away from the handle', (await js(`document.getElementById('canvas').style.cursor`)) === 'default');
   await turn(90);
   let s1 = await get(S.id);
@@ -545,7 +571,7 @@ module.exports = async (ctx) => {
   {
     const f = await frame(); const pts = arc(f.center, f.rotation, 30, 6);
     mouse('mouseMove', ...pts[0]); mouse('mouseDown', ...pts[0]);
-    for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(15); }
+    for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await pointerAt(x, y); }
     const label = await js(`(() => { const l = document.getElementById('angle-label'); return { hidden: l.hidden, text: l.textContent }; })()`);
     mouse('mouseUp', ...pts.at(-1)); await sleep(120);
     check('angle label shows while turning', !label.hidden && /^\d+°$/.test(label.text), JSON.stringify(label));
@@ -619,7 +645,7 @@ module.exports = async (ctx) => {
   await key('p'); const wave2 = []; for (let i = 0; i <= 20; i++) wave2.push([800 + i * 5, 550 + Math.sin(i / 3) * 20]); await drag(wave2);
   const Pn = (await els()).at(-1);
   await key('v'); await sel(Pn.id); await sleep(60); await turn(45);
-  mouse('mouseMove', 1000, 650); await paste(pngFile(80, 40)); await sleep(600);
+  mouse('mouseMove', 1000, 650); await pasteIn(pngFile(80, 40));
   const Im = (await els()).at(-1);
   await sel(Im.id); await sleep(60); await turn(45);
   const kinds = await Promise.all([Tr, Pn, Im].map((e) => get(e.id)));
@@ -628,7 +654,7 @@ module.exports = async (ctx) => {
 
   // ---- rotated shapes: resize, export, text editing, copies, saving ----
   const setAngle = (id, a) => js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(id)} ? { ...e, angle: ${a} } : e); })()`);
-  wc.send('menu', 'new'); await sleep(400); await key('Escape');
+  await menuCmd('new'); await key('Escape');
   await key('r'); await drag([[400, 200], [450, 220], [500, 240]]);
   const R0 = (await els()).at(-1);
   await setAngle(R0.id, Math.PI / 6); await sel(R0.id); await sleep(60);
@@ -659,12 +685,10 @@ module.exports = async (ctx) => {
   // Saving and opening keeps the angle.
   const rotPath = path.join(profile, 'rotated.konai');
   stub.nextSave = { canceled: false, filePath: rotPath };
-  wc.send('menu', 'saveAs');
-  for (let i = 0; i < 100 && !fs.existsSync(rotPath); i++) await sleep(50);
-  await sleep(200);
-  wc.send('menu', 'new'); await sleep(400);
+  await menuCmd('saveAs');
+  await menuCmd('new');
   stub.nextOpen = { canceled: false, filePaths: [rotPath] };
-  wc.send('menu', 'open'); await sleep(800);
+  await menuCmd('open');
   check('rotated shape saves and opens', near((await get(R0.id))?.angle ?? -1, Math.PI / 6, 1e-9));
   // Editing a turned text: the editor turns with it and the angle stays.
   await typeText(800, 300, 'かたむき');
@@ -701,21 +725,19 @@ module.exports = async (ctx) => {
   check('a turned text stays put when it grows', TT2.width > TT.width + 5 && Math.hypot(corner(TT2)[0] - corner(TTb)[0], corner(TT2)[1] - corner(TTb)[1]) <= 1, `${corner(TTb)} → ${corner(TT2)}`);
   check('editing a rotated text keeps its angle', !!tf && tf.includes('rotate(') && TT2.text === 'かたむき！' && near(TT2.angle, Math.PI / 6, 1e-9), `${tf} ${TT2.text} ${TT2.angle}`);
   // PNG export covers the turned corners.
-  wc.send('menu', 'new'); await sleep(400); await key('Escape');
+  await menuCmd('new'); await key('Escape');
   await key('r'); await drag([[400, 300], [500, 310], [600, 320]]);
   const X = (await els()).at(-1);
   await setAngle(X.id, Math.PI / 4); await sleep(60);
   const outPath = path.join(profile, 'rotated.png');
   stub.nextSave = { canceled: false, filePath: outPath };
-  wc.send('menu', 'exportPng');
-  for (let i = 0; i < 100 && !fs.existsSync(outPath); i++) await sleep(50);
-  await sleep(200);
+  await menuCmd('exportPng');
   const size = fs.existsSync(outPath) ? nativeImage.createFromPath(outPath).getSize() : null;
   const side = ((X.width + X.height) / Math.SQRT2 + 20) * 2;
   check('export covers the rotated corners', !!size && near(size.width, side, 4) && near(size.height, side, 4), `${JSON.stringify(size)} want ${side}`);
 
   // ---- connectors ----
-  wc.send('menu', 'new'); await sleep(400); await key('Escape');
+  await menuCmd('new'); await key('Escape');
   const vk = await view();
   const ks = ([x, y]) => [(x + vk.scrollX) * vk.zoom, (y + vk.scrollY) * vk.zoom];
   const kdrag = (pts, modifiers = []) => drag(pts.map(ks), modifiers);
@@ -736,7 +758,7 @@ module.exports = async (ctx) => {
   const hold = async (scenePts, during) => {
     const pts = scenePts.map(ks);
     mouse('mouseMove', ...pts[0]); mouse('mouseDown', ...pts[0]);
-    for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(15); }
+    for (const [x, y] of pts.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown'] }); await pointerAt(x, y); }
     await sleep(60);
     const seen = await during();
     mouse('mouseUp', ...pts.at(-1)); await sleep(150);
@@ -826,7 +848,7 @@ module.exports = async (ctx) => {
   check('a duplicated arrow on its own is loose', lone.type === 'arrow' && lone.id !== K2.id && bound(lone, 'start') === null && bound(lone, 'end') === null);
   await key('z', ['control']); await sleep(150);
   await sel(KA.id, KB.id, K2.id); await key('c', ['control']);
-  mouse('mouseMove', ...ks([900, 600])); await sleep(50);
+  mouse('mouseMove', ...ks([900, 600])); await pointerAt(...ks([900, 600])); await sleep(50);
   await key('v', ['control']); await sleep(400);
   copies = (await els()).slice(-3);
   cArrow = copies.find((e) => e.type === 'arrow'); cA = copies.find((e) => e.type === 'rectangle'); cB = copies.find((e) => e.type === 'ellipse');
@@ -855,24 +877,22 @@ module.exports = async (ctx) => {
   // Saving and opening keeps the connections; ends saved off their shapes are put back without a change to save.
   const conPath = path.join(profile, 'connectors.konai');
   stub.nextSave = { canceled: false, filePath: conPath };
-  wc.send('menu', 'saveAs');
-  for (let i = 0; i < 100 && !fs.existsSync(conPath); i++) await sleep(50);
-  await sleep(200);
+  await menuCmd('saveAs');
   const staleText = await js(`(() => { const d = JSON.parse(window.__konaiDebug.sceneText()); d.elements = d.elements.map((e) => (e.id === ${JSON.stringify(K2.id)} ? { ...e, x: 0, y: 0, points: [[0, 0], [10, 10]] } : e)); return JSON.stringify(d); })()`);
-  wc.send('menu', 'new'); await sleep(400);
+  await menuCmd('new');
   stub.nextOpen = { canceled: false, filePaths: [conPath] };
-  wc.send('menu', 'open'); await sleep(800);
+  await menuCmd('open');
   const reopened = await get(K2.id), reK3 = await get(K3.id);
   check('connections survive saving and opening', bound(reopened, 'start') === KA.id && bound(reopened, 'end') === KB.id && bound(reK3, 'end') === KS.id, JSON.stringify([bound(reopened, 'start'), bound(reopened, 'end')]));
   const stalePath = path.join(profile, 'stale.konai');
   fs.writeFileSync(stalePath, staleText);
   stub.nextOpen = { canceled: false, filePaths: [stalePath] };
-  wc.send('menu', 'open'); await sleep(800);
+  await menuCmd('open');
   const fixed = await get(K2.id);
   check('opening puts connected ends back on their shapes, silently', !!fixed && onEdge(await get(KA.id), tips(fixed)[0]) && onEdge(await get(KB.id), tips(fixed)[1]) && !(await js(`window.__konaiDebug.state.dirty`)) && !(await js(`window.__konaiDebug.history.canUndo()`)), JSON.stringify(fixed && tips(fixed)));
 
   // ---- sticky notes ----
-  wc.send('menu', 'new'); await sleep(400); await key('Escape');
+  await menuCmd('new'); await key('Escape');
   {
     const vn = await view();
     const ns = ([x, y]) => [(x + vn.scrollX) * vn.zoom, (y + vn.scrollY) * vn.zoom];
@@ -1007,7 +1027,7 @@ module.exports = async (ctx) => {
     await key('Escape');
 
     // Arrows between notes follow a note as it grows.
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await key('n'); await clickAt(...ns([300, 200])); await sleep(200); await key('Escape');
     await key('n'); await clickAt(...ns([800, 200])); await sleep(200); await key('Escape');
     const [NA, NB] = await els();
@@ -1031,7 +1051,7 @@ module.exports = async (ctx) => {
     check('a duplicated note is dated now', dup.type === 'note' && dup.id !== NA.id && Math.abs(dup.createdAt - Date.now()) < 120000 && (await get(NA.id)).createdAt === OLD, String(dup.createdAt));
     await key('z', ['control']); await sleep(150);
     await setField(NA.id, 'createdAt', OLD);
-    await sel(NA.id); await key('c', ['control']); mouse('mouseMove', 640, 650); await sleep(50);
+    await sel(NA.id); await key('c', ['control']); mouse('mouseMove', 640, 650); await pointerAt(640, 650); await sleep(50);
     await key('v', ['control']); await sleep(400);
     const pst = (await els()).at(-1);
     check('a pasted note is dated now', pst.type === 'note' && pst.id !== NA.id && Math.abs(pst.createdAt - Date.now()) < 120000, String(pst.createdAt));
@@ -1064,18 +1084,16 @@ module.exports = async (ctx) => {
     const before = (await els()).filter((e) => e.type === 'note');
     const notePath = path.join(profile, 'notes.konai');
     stub.nextSave = { canceled: false, filePath: notePath };
-    wc.send('menu', 'saveAs');
-    for (let i = 0; i < 100 && !fs.existsSync(notePath); i++) await sleep(50);
-    await sleep(200);
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('saveAs');
+    await menuCmd('new');
     stub.nextOpen = { canceled: false, filePaths: [notePath] };
-    wc.send('menu', 'open'); await sleep(800);
+    await menuCmd('open');
     const after = (await els()).filter((e) => e.type === 'note');
     const keyOf = (e) => JSON.stringify([e.id, e.text, e.createdAt, e.minHeight, Math.round(e.height), e.width, e.backgroundColor, e.fontFamily]);
     check('notes save and open with their text, size and date', after.length === 2 && after.map(keyOf).join() === before.map(keyOf).join() && after[0].createdAt === OLD, after.map(keyOf).join(' '));
 
     // PNG export shows the paper.
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     // At 50%, a tap that moves 2 screen pixels is still a click: a full-size note.
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, zoom: 0.5 }; })()`); await sleep(100);
     await key('n'); await drag([[400, 300], [401, 301], [402, 300]]); await sleep(200);
@@ -1087,9 +1105,7 @@ module.exports = async (ctx) => {
     await key('n'); await clickAt(...ns([400, 300])); await sleep(200); await key('Escape');
     const nPng = path.join(profile, 'note.png');
     stub.nextSave = { canceled: false, filePath: nPng };
-    wc.send('menu', 'exportPng');
-    for (let i = 0; i < 100 && !fs.existsSync(nPng); i++) await sleep(50);
-    await sleep(200);
+    await menuCmd('exportPng');
     const nimg = fs.existsSync(nPng) ? nativeImage.createFromPath(nPng) : null;
     const npx = (() => {
       if (!nimg || nimg.isEmpty()) return null;
@@ -1107,7 +1123,7 @@ module.exports = async (ctx) => {
   // ---- blur ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     const BS = () => js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`);
     const getB = async (id) => (await els()).find((e) => e.id === id);
     const setEl = (id, patch) => js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(id)} ? { ...e, ...${JSON.stringify(patch)} } : e); })()`);
@@ -1128,9 +1144,7 @@ module.exports = async (ctx) => {
     const exportTo = async (name) => {
       const p = path.join(profile, name);
       stub.nextSave = { canceled: false, filePath: p };
-      wc.send('menu', 'exportPng');
-      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
-      await sleep(200);
+      await menuCmd('exportPng');
       return fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
     };
     const readClip = async () => {
@@ -1139,8 +1153,8 @@ module.exports = async (ctx) => {
     };
     // A screenshot with something to hide: 4px squares of many colours and red text, 240x120 at (500, 300).
     const secret = `await new Promise((ok) => { const c = document.createElement('canvas'); c.width = 240; c.height = 120; const g = c.getContext('2d'); for (let y = 0; y < 120; y += 4) for (let x = 0; x < 240; x += 4) { g.fillStyle = 'hsl(' + ((x * 37 + y * 91) % 360) + ', 70%, 50%)'; g.fillRect(x, y, 4, 4); } g.fillStyle = '#e03131'; g.font = 'bold 28px sans-serif'; g.fillText('PASS 1234', 20, 48); c.toBlob((b) => ok(new File([b], 'secret.png', { type: 'image/png' }))); })`;
-    mouse('mouseMove', 620, 360); await sleep(50);
-    await paste(secret); await sleep(500);
+    mouse('mouseMove', 620, 360); await pointerAt(620, 360); await sleep(50);
+    await pasteIn(secret);
     const pic = (await els()).at(-1);
     await setEl(pic.id, { x: 500, y: 300 });
     await key('Escape');
@@ -1202,6 +1216,11 @@ module.exports = async (ctx) => {
     await key('a'); await click('[data-prop="strokeColor"] [data-value="#1e1e1e"]');
     await js(`(() => { const o = document.getElementById('opacity'); o.value = '100'; o.dispatchEvent(new Event('change')); })()`);
     await drag([[530, 360], [620, 360], [710, 360]], ['control']); await key('Escape');
+    // The arrow's wobble is drawn from a seed taken at random, new each run. Under the mosaic (below) the arrow's
+    // row of cells is the picture mixed with a third of ink, and how near to ink that comes depends on the wobble:
+    // 44 to 77 over sixty seeds, against the 40 that counts as ink — a seed now and then came under it (the
+    // failure on the CI's Linux). The seed is set to one with room (77 and 68), so every run draws the same arrow.
+    await setEl((await els()).at(-1).id, { seed: 341517 });
     const arrow = (await els()).at(-1);
     const ink = [1, 3, 5].map((i) => parseInt(arrow.strokeColor.slice(i, i + 2), 16));
     const darkAt = (m, x) => { for (let y = E(354, 300); y <= E(366, 300); y++) if (dist(at(m, E(x, 500), y), ink) <= 40) return true; return false; };
@@ -1214,7 +1233,9 @@ module.exports = async (ctx) => {
     check('sent to the back, the blur hides nothing', (await els())[0].id === bl.id && !!back && changedWhere(ref, back, noArrow) === 0, String(back && changedWhere(ref, back, noArrow)));
     await sel(bl.id); await key('Up', ['control', 'shift']); await key('Escape');
     const front = await exportTo('blur-front.png');
-    check('brought to the front, it blurs the arrow too', (await els()).at(-1).id === bl.id && !!front && !darkAt(front, 600) && !darkAt(front, 640) && changedWhere(ref, front, noArrow) > 0.5);
+    // What each part found is said when it fails (it failed once on the CI's Linux, with nothing to tell which part).
+    check('brought to the front, it blurs the arrow too', (await els()).at(-1).id === bl.id && !!front && !darkAt(front, 600) && !darkAt(front, 640) && changedWhere(ref, front, noArrow) > 0.5,
+      JSON.stringify({ blurIsLast: (await els()).at(-1).id === bl.id, order: (await els()).map((e) => e.type).join(), picture: front && [front.w, front.h], darkAt600: !!front && darkAt(front, 600), darkAt640: !!front && darkAt(front, 640), changed: front && changedWhere(ref, front, noArrow), arrow: [arrow.strokeWidth, arrow.roughness, arrow.seed] }));
 
     // A turned blur hides the turned box, and nothing round it.
     await setEl(bl.id, { mode: 'blur', angle: Math.PI / 6 });
@@ -1237,8 +1258,7 @@ module.exports = async (ctx) => {
       const p = path.join(profile, name);
       stub.nextSave = { canceled: false, filePath: p };
       await rightClick(720, 410); await pick('savePng');
-      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
-      await sleep(200);
+      await until('the selection\'s PNG to be written whole', () => wholePng(p));
       return fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
     };
     const hidden = (m) => !!m && m.w === 520 && m.h === 280 && changedWhere(ref, m, inBlur) > 0.5 && changedWhere(ref, m, outBlur) === 0;
@@ -1349,7 +1369,7 @@ module.exports = async (ctx) => {
   // ---- block arrows and the shapes button ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await sel();
     const S = () => js(`(() => { const s = window.__konaiDebug.state; return { tool: s.tool, lastShape: s.lastShape }; })()`);
@@ -1488,16 +1508,14 @@ module.exports = async (ctx) => {
     K = await get(K.id);
     check('moving the block arrow brings the connected arrow along', near(R2.y, 80, 0.5) && K.endBinding?.elementId === R.id && boxEdge(R2, tipOf(K)), JSON.stringify([R2.y, tipOf(K)]));
     // PNG export: the arrow is drawn filled, and the corners of its box beside the head stay background.
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await clickAt(...await centre('#shape-button'));
     await drag([[300, 300], [400, 330], [500, 360]]);
     const P = (await els()).at(-1);
     await key('Escape');
     const pngPath = path.join(profile, 'block-arrow.png');
     stub.nextSave = { canceled: false, filePath: pngPath };
-    wc.send('menu', 'exportPng');
-    for (let i = 0; i < 100 && !fs.existsSync(pngPath); i++) await sleep(50);
-    await sleep(200);
+    await menuCmd('exportPng');
     const img = fs.existsSync(pngPath) ? nativeImage.createFromPath(pngPath) : null;
     const px = (x, y) => { const s = img.getSize(), b = img.toBitmap(), i = ((Math.round((y - P.y + 10) * 2)) * s.width + Math.round((x - P.x + 10) * 2)) * 4; return [b[i + 2], b[i + 1], b[i]]; };
     const like = (a, b) => Math.max(...a.map((v, i) => Math.abs(v - b[i]))) <= 24;
@@ -1684,16 +1702,18 @@ module.exports = async (ctx) => {
     fs.mkdirSync(path.join(libDir, 'empty'));
     const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
     const prefsNow = () => JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8'));
-    const mid = (selector) => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    // (Waited for: a card is listed a moment after what lists it — a folder read, a search, a filter taken off.)
+    const mid = (selector) => until(`${selector} to be shown`, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`, 5000);
     const cards = () => js(`[...document.querySelectorAll('#library-grid .lib-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.lib-name').textContent + (c.querySelector('.lib-folder') ? '@' + c.querySelector('.lib-folder').textContent : ''))`);
     const crumbs = () => js(`[...document.querySelectorAll('#library-crumbs [data-path]')].map((b) => b.textContent)`);
     const card = (name) => `#library-grid .lib-card[data-name=${JSON.stringify(name)}]`;
     const toastText = () => js(`(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; })()`);
     const hideToast = () => js(`document.getElementById('toast').hidden = true`);
+    // (A search is made a moment after the last letter, and its answer comes from the main process: the checks after one wait for what it is to show.)
     const search = async (text) => { await js(`(() => { const i = document.getElementById('library-search'); i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(500); };
     const overlap = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     const boxes = () => js(`(() => { const f = (id) => { const r = document.getElementById(id).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; }; return { topbar: f('topbar'), drawer: f('library'), width: window.innerWidth }; })()`);
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
 
     await click('#library-button'); await sleep(800);
@@ -1722,16 +1742,19 @@ module.exports = async (ctx) => {
     await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
     // Search: the whole root, cards showing their folder; empty → the current folder again.
     await search('赤い');
-    check('search by description finds the image', (await cards()).join() === 'image:red.png@ルート', (await cards()).join());
+    await soon('search by description finds the image', async () => (await cards()).join() === 'image:red.png@ルート', async () => (await cards()).join());
     await search('deep');
-    check('search goes through the subfolders and shows the folder', (await cards()).join() === 'image:deep.svg@sub/deep', (await cards()).join());
+    await soon('search goes through the subfolders and shows the folder', async () => (await cards()).join() === 'image:deep.svg@sub/deep', async () => (await cards()).join());
     await search('');
-    check('an empty search shows the current folder again', (await cards()).length === 8);
+    await soon('an empty search shows the current folder again', async () => (await cards()).length === 8);
     // Two searches in quick succession: only the latest one's result is shown.
     await hideToast();
     await js(`(() => { const i = document.getElementById('library-search'); i.value = 'deep'; i.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    // (The first search is on its way when the second is written: 210 ms is past the 200 the drawer waits after a letter.)
     await sleep(210);
     await search('赤い');
+    await until('the second search\'s result to be shown', async () => (await cards()).join() === 'image:red.png@ルート');
+    // Nothing more is to come (the first search's answer is not to be shown over it): the time an answer takes is given.
     await sleep(300);
     check('two quick searches show only the latest result', (await cards()).join() === 'image:red.png@ルート' && (await toastText()) === '', (await cards()).join() + ' ' + await toastText());
     await search('');
@@ -1742,7 +1765,8 @@ module.exports = async (ctx) => {
     await clickAt(...await mid('#library-tags [data-tag="aws"]')); await sleep(500);
     check('pressing the tag again lets it go', (await cards()).length === 8 && await js(`document.querySelector('#library-tags [data-tag="aws"]').getAttribute('aria-pressed')`) === 'false');
     // The tooltip: the description and the tags.
-    mouse('mouseMove', ...await mid(card('red.png'))); await sleep(900);
+    // (The tooltip comes half a second after the pointer rests: waited for.)
+    mouse('mouseMove', ...await mid(card('red.png'))); await until('the card\'s tooltip to show', `!document.getElementById('tooltip').hidden`);
     const tipText = await js(`(() => { const t = document.getElementById('tooltip'); return t.hidden ? '' : t.textContent; })()`);
     check('a card\'s tooltip shows its description and tags', tipText.includes('赤い四角') && tipText.includes('color, shape'), tipText);
     const tipBox = await js(`(() => { const r = document.getElementById('tooltip').getBoundingClientRect(); return r.right <= window.innerWidth && r.left >= 0; })()`);
@@ -1750,7 +1774,8 @@ module.exports = async (ctx) => {
     // Click: centred on the canvas left of the drawer.
     const midY = await js(`window.innerHeight / 2`);
     let n = (await els()).length;
-    await clickAt(...await mid(card('red.png'))); await sleep(800);
+    // (A picture of the library is read by the main process, then decoded: it is in the drawing a moment after the click.)
+    await clickAt(...await mid(card('red.png'))); await pictureIn(n);
     let list = await els(); let im = list.at(-1);
     check('clicking a card places the image centred on the canvas left of the drawer', list.length === n + 1 && im.type === 'image' && im.width === 600 && im.height === 300 && near1(im.x + im.width / 2, 470) && near1(im.y + im.height / 2, midY) && JSON.stringify(await S('[...s.selectedIds]')) === JSON.stringify([im.id]), JSON.stringify(im && [im.type, im.x, im.y, im.width, im.height]));
     check('the drawer stays open after placing', await S('s.libraryOpen') === true && await js(`!document.getElementById('library').hidden`));
@@ -1768,16 +1793,16 @@ module.exports = async (ctx) => {
     check('a drag let go on the drawer places nothing', (await els()).length === n);
     // Paste with the mouse away from the canvas: centred left of the drawer too.
     await js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
-    mouse('mouseMove', 1100, 700); await sleep(100);
+    mouse('mouseMove', 1100, 700); await pointerAt(1100, 700); await sleep(100);
     n = (await els()).length;
-    await paste(pngFile(120, 60)); await sleep(500);
+    await pasteIn(pngFile(120, 60));
     im = (await els()).at(-1);
     check('a paste with the mouse off the canvas is centred left of the drawer', (await els()).length === n + 1 && near1(im.x + 60, 470) && near1(im.y + 30, midY), JSON.stringify(im && [im.x, im.y]));
     // Errors: a file gone since the list was made.
     await hideToast();
     fs.renameSync(path.join(libDir, 'small.png'), path.join(libDir, 'small.moved'));
     n = (await els()).length;
-    await clickAt(...await mid(card('small.png'))); await sleep(500);
+    await clickAt(...await mid(card('small.png'))); await toastShown();
     check('a card whose file is gone places nothing and says so in Japanese', (await els()).length === n && (await toastText()).includes('見つかりません'), await toastText());
     const tb = await js(`(() => { const r = document.getElementById('toast').getBoundingClientRect(); return (r.left + r.right) / 2; })()`);
     check('the toast is centred left of the drawer', Math.abs(tb - 470) <= 1, String(tb));
@@ -1815,41 +1840,41 @@ module.exports = async (ctx) => {
     await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
     // Pictures too large for a thumbnail show a placeholder card, and can still be placed by clicking.
     await hideToast();
-    await clickAt(...await mid(card('big'))); await sleep(1200);
+    await clickAt(...await mid(card('big'))); await until('the folder of large pictures to be listed', `document.querySelectorAll('#library-grid .lib-card.lib-unreadable').length === 3`);
     const unreadable = await js(`[...document.querySelectorAll('#library-grid .lib-card.lib-unreadable')].map((c) => c.dataset.name + ':' + c.querySelector('.lib-thumb').textContent).sort()`);
     check('pictures too large for a thumbnail show a placeholder card', unreadable.join() === 'bomb.png:大きすぎて表示できません,huge.png:大きすぎて表示できません,large.svg:大きすぎて表示できません', unreadable.join());
     n = (await els()).length;
-    await clickAt(...await mid(card('large.svg'))); await sleep(1000);
+    await clickAt(...await mid(card('large.svg'))); await pictureIn(n);
     im = (await els()).at(-1);
     check('clicking a placeholder card still places the picture', (await els()).length === n + 1 && im.type === 'image' && near1(im.width, 30) && near1(im.height, 20), JSON.stringify(im && [im.type, im.width, im.height]) + ' ' + await toastText());
     await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
     // The card size: 70–200, saved.
-    await js(`(() => { const r = document.getElementById('library-size'); r.value = '150'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(300);
-    check('the size slider sets the card size and saves it', await js(`document.querySelector('#library-grid .lib-card').getBoundingClientRect().width`) === 150 && prefsNow().libraryCardSize === 150 && await js(`[document.getElementById('library-size').min, document.getElementById('library-size').max].join()`) === '70,200');
+    await js(`(() => { const r = document.getElementById('library-size'); r.value = '150'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await soon('the size slider sets the card size and saves it', async () => await js(`document.querySelector('#library-grid .lib-card').getBoundingClientRect().width`) === 150 && prefsNow().libraryCardSize === 150 && await js(`[document.getElementById('library-size').min, document.getElementById('library-size').max].join()`) === '70,200');
     // 「フォルダを変更…」 asks for a folder; cancelling keeps the root.
-    await click('#library-choose'); await sleep(400);
-    check('cancelling 「フォルダを変更…」 keeps the folder', (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root' && (await cards()).length === 8);
+    await click('#library-choose'); await sleep(400); // nothing changes on a cancel: there is no state to wait for
+    await soon('cancelling 「フォルダを変更…」 keeps the folder', async () => (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root' && (await cards()).length === 8);
     stub.nextOpen = { canceled: false, filePaths: [path.join(libDir, 'sub')] };
-    await click('#library-choose'); await sleep(800);
+    await click('#library-choose');
+    await soon('「フォルダを変更…」 makes the chosen folder the root', async () => (await js(`document.getElementById('library-root-name').textContent`)) === 'sub' && (await cards()).join() === 'folder:deep,image:blue.png' && (await crumbs()).join('/') === 'sub');
     stub.nextOpen = null;
-    check('「フォルダを変更…」 makes the chosen folder the root', (await js(`document.getElementById('library-root-name').textContent`)) === 'sub' && (await cards()).join() === 'folder:deep,image:blue.png' && (await crumbs()).join('/') === 'sub');
     stub.nextOpen = { canceled: false, filePaths: [libDir] };
-    await click('#library-choose'); await sleep(800);
+    await click('#library-choose'); await until('the library back at its first folder', async () => (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root' && (await cards()).length === 8);
     stub.nextOpen = null;
     // 更新 reads the folder again.
     fs.writeFileSync(path.join(libDir, 'new.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"/>');
-    await click('#library-refresh'); await sleep(800);
-    check('更新 reads the folder again', (await cards()).includes('image:new.svg'));
+    await click('#library-refresh');
+    await soon('更新 reads the folder again', async () => (await cards()).includes('image:new.svg'));
     check('a folder shown in full says nothing about items left out', await js(`document.getElementById('library-message').hidden`));
     // A folder with more images than are shown says so.
     stub.nextOpen = { canceled: false, filePaths: [path.join(profile, 'library-big', 'files')] };
-    await click('#library-choose'); await sleep(2500);
+    await click('#library-choose');
+    await soon('a folder with more items than are shown says 「表示しきれない項目があります」', async () => (await js(`document.getElementById('library-message').textContent`)) === '表示しきれない項目があります' && await js(`document.getElementById('library-message').getClientRects().length > 0`) && (await js(`document.querySelectorAll('#library-grid .lib-card').length`)) === 5000);
     stub.nextOpen = null;
-    check('a folder with more items than are shown says 「表示しきれない項目があります」', (await js(`document.getElementById('library-message').textContent`)) === '表示しきれない項目があります' && await js(`document.getElementById('library-message').getClientRects().length > 0`) && (await js(`document.querySelectorAll('#library-grid .lib-card').length`)) === 5000);
     stub.nextOpen = { canceled: false, filePaths: [libDir] };
-    await click('#library-choose'); await sleep(800);
+    await click('#library-choose');
+    await soon('back at the first root the message is gone', async () => await js(`document.getElementById('library-message').hidden`) && (await cards()).includes('image:new.svg'));
     stub.nextOpen = null;
-    check('back at the first root the message is gone', await js(`document.getElementById('library-message').hidden`) && (await cards()).includes('image:new.svg'));
     // A narrow window: the drawer and the top bars still do not overlap.
     const [ww, wh] = win.getContentSize();
     win.setContentSize(700, wh); await sleep(500);
@@ -1872,11 +1897,11 @@ module.exports = async (ctx) => {
   {
     const prefsNow = () => JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8'));
     check('recent colours survive a restart', await js(`JSON.stringify(window.__konaiDebug.state.recentColors)`) === '["#5c940d"]' && JSON.stringify(prefsNow().recentColors) === '["#5c940d"]');
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     // A picture of two colours: green on the left half, pink on the right.
     const twoTone = `await new Promise((ok) => { const c = document.createElement('canvas'); c.width = 200; c.height = 100; const g = c.getContext('2d'); g.fillStyle = '#2b8a3e'; g.fillRect(0, 0, 100, 100); g.fillStyle = '#c2255c'; g.fillRect(100, 0, 100, 100); c.toBlob((b) => ok(new File([b], 'two.png', { type: 'image/png' }))); })`;
-    await paste(twoTone); await sleep(500);
+    await pasteIn(twoTone);
     const img = (await els()).at(-1);
     check('colour checks: the two-colour picture is pasted', img?.type === 'image' && img.width === 200, JSON.stringify(img && [img.type, img.x, img.y]));
     await key('Escape');
@@ -1958,7 +1983,7 @@ module.exports = async (ctx) => {
     await startDropper('strokeColor');
     check('the eyedropper closes the picker and shows its cursor', await dropperOn() && await js(`document.getElementById('color-picker').hidden && getComputedStyle(document.getElementById('canvas')).cursor.includes('crosshair')`));
     const green = [ix + 50, iy + 8];
-    mouse('mouseMove', ...green); await sleep(150);
+    mouse('mouseMove', ...green); await pointerAt(...green); await sleep(150);
     const label = await js(`(() => { const l = document.getElementById('eyedropper-label'); return { hidden: l.hidden, text: l.textContent.trim(), left: l.getBoundingClientRect().left }; })()`);
     check('the eyedropper shows the colour under the pointer next to it', !label.hidden && label.text === '#2b8a3e' && label.left > green[0], JSON.stringify(label));
     await clickAt(...green);
@@ -1977,7 +2002,7 @@ module.exports = async (ctx) => {
     // At 200% and scrolled: the pink half.
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 2, scrollX: ${320 - (ix + 150)}, scrollY: ${200 - (iy + 50)} }; })()`); await sleep(150);
     await startDropper('strokeColor');
-    mouse('mouseMove', 640, 400); await sleep(100);
+    mouse('mouseMove', 640, 400); await pointerAt(640, 400); await sleep(100);
     await clickAt(640, 400);
     check('at 200% the eyedropper picks the colour under the pointer', (await R()).strokeColor === '#c2255c', (await R()).strokeColor);
     await key('z', ['control']); await sleep(150);
@@ -1985,7 +2010,7 @@ module.exports = async (ctx) => {
     // Esc and a right press stop it with nothing changed.
     const n3 = await steps();
     await startDropper('strokeColor');
-    mouse('mouseMove', ...green); await sleep(100);
+    mouse('mouseMove', ...green); await pointerAt(...green); await sleep(100);
     await key('Escape');
     check('Esc stops the eyedropper and changes nothing', !(await dropperOn()) && (await R()).strokeColor === before && await steps() === n3 && await js(`document.getElementById('eyedropper-label').hidden`));
     // A move and Esc in the same frame: the next eyedropper still shows its label.
@@ -1994,7 +2019,7 @@ module.exports = async (ctx) => {
     await sleep(100);
     check('a move then Esc in one frame stops the eyedropper', !(await dropperOn()));
     await startDropper('strokeColor');
-    mouse('mouseMove', green[0] + 5, green[1]); await sleep(150);
+    mouse('mouseMove', green[0] + 5, green[1]); await pointerAt(green[0] + 5, green[1]); await sleep(150);
     {
       const l = await js(`(() => { const l = document.getElementById('eyedropper-label'); return { hidden: l.hidden, text: l.textContent.trim() }; })()`);
       check('after that the next eyedropper still shows the colour under the pointer', !l.hidden && l.text === '#2b8a3e', JSON.stringify(l));
@@ -2018,7 +2043,7 @@ module.exports = async (ctx) => {
   // ---- highlighter ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
     const setEl = (id, patch) => js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(id)} ? { ...e, ...${JSON.stringify(patch)} } : e); })()`);
@@ -2028,9 +2053,7 @@ module.exports = async (ctx) => {
     const exportTo = async (name) => {
       const p = path.join(profile, name);
       stub.nextSave = { canceled: false, filePath: p };
-      wc.send('menu', 'exportPng');
-      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
-      await sleep(200);
+      await menuCmd('exportPng');
       return fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
     };
     /** The box a PNG of `list` shows (before its 10px padding): texts by their box, highlights by their band. */
@@ -2056,7 +2079,7 @@ module.exports = async (ctx) => {
       const [[x0, y0, s0]] = points;
       wc.sendInputEvent({ type: 'mouseMove', x: x0, y: y0, modifiers: mods(s0) });
       wc.sendInputEvent({ type: 'mouseDown', x: x0, y: y0, button: 'left', clickCount: 1, modifiers: mods(s0) });
-      for (const [x, y, sh] of points.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x, y, button: 'left', modifiers: ['leftButtonDown', ...mods(sh)] }); await sleep(15); }
+      for (const [x, y, sh] of points.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x, y, button: 'left', modifiers: ['leftButtonDown', ...mods(sh)] }); await pointerAt(x, y); }
       const [xe, ye, se] = points.at(-1);
       wc.sendInputEvent({ type: 'mouseUp', x: xe, y: ye, button: 'left', clickCount: 1, modifiers: mods(se) });
       await sleep(150);
@@ -2110,8 +2133,7 @@ module.exports = async (ctx) => {
       const p = path.join(profile, 'hl-sel.png');
       stub.nextSave = { canceled: false, filePath: p };
       await rightClick(...(await js(`window.__konaiDebug.frameOnScreen().center`))); await pick('savePng');
-      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
-      await sleep(200);
+      await until('the selection\'s PNG to be written whole', () => wholePng(p));
       const selPng = fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
       const same = !!selPng && !!marked && selPng.w === marked.w && selPng.h === marked.h && selPng.b.equals(marked.b);
       check('PNG of the selection shows the highlight the same way (multiply)', same, JSON.stringify(selPng && [selPng.w, selPng.h, marked && [marked.w, marked.h]]));
@@ -2121,7 +2143,7 @@ module.exports = async (ctx) => {
     await key('v');
     await js(`window.__konaiDebug.select([${JSON.stringify(hl.id)}])`); await sleep(100);
     await click('[data-picker="strokeColor"]'); await sleep(150); await click('#color-eyedropper'); await sleep(150);
-    mouse('mouseMove', 390, 300); await sleep(200);
+    mouse('mouseMove', 390, 300); await pointerAt(390, 300); await sleep(200);
     const dropped = await js(`document.querySelector('#eyedropper-label .cp-hex').textContent`);
     await key('Escape'); await sleep(100); await key('Escape');
     check('the eyedropper sees the highlight on paper as its yellow', dropped === '#ffd43b', dropped);
@@ -2137,7 +2159,7 @@ module.exports = async (ctx) => {
 
     // One stroke over itself is no darker where it crosses: drawn once, as one band.
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await key('m');
     const loop = []; for (let a = 0; a <= Math.PI * 4.4; a += 0.15) loop.push([600 + Math.cos(a) * (40 + a * 2), 400 + Math.sin(a) * (40 + a * 2)]);
@@ -2252,7 +2274,7 @@ module.exports = async (ctx) => {
   {
     const fresh = async () => {
       stub.msgResponse = 1;
-      wc.send('menu', 'new'); await sleep(400); await key('Escape');
+      await menuCmd('new'); await key('Escape');
       await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
       if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
     };
@@ -2263,13 +2285,11 @@ module.exports = async (ctx) => {
     const dist = (a, b) => Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1]), Math.abs(a[2] - b[2]));
     const rgb = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
     const WHITE = [255, 255, 255];
-    const shot = async () => { await sleep(150); return bmp(await wc.capturePage()); };
+    const shot = async () => bmp(await picture());
     const exportTo = async (name) => {
       const p = path.join(profile, name);
       stub.nextSave = { canceled: false, filePath: p };
-      wc.send('menu', 'exportPng');
-      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
-      await sleep(200);
+      await menuCmd('exportPng');
       return fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
     };
     const tool = () => js(`window.__konaiDebug.state.tool`);
@@ -2284,8 +2304,30 @@ module.exports = async (ctx) => {
       wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1, modifiers });
       await sleep(300);
     };
-    /** A click with the fill tool sent straight to the canvas; how long the page took to handle it, in ms. */
-    const timedBucket = (x, y) => js(`(() => { const c = document.getElementById('canvas'); const t = performance.now(); c.dispatchEvent(new PointerEvent('pointerdown', { clientX: ${x}, clientY: ${y}, button: 0, buttons: 1, pointerId: 1, bubbles: true })); const ms = performance.now() - t; c.dispatchEvent(new PointerEvent('pointerup', { clientX: ${x}, clientY: ${y}, button: 0, pointerId: 1, bubbles: true })); return ms; })()`);
+    // How long a fill takes is measured as the processor time the page's process used, not as the time that
+    // passed: on a busy machine the page is kept waiting (a fill of 56 ms was measured at 174 and 478 ms, over
+    // its limit of 150), while the work itself takes it no longer. The limits are the ones there were, so a
+    // fill grown slow is still found. Where the system does not tell the processor time (looked at once, with
+    // work whose length is known: see wait.cjs), the time that passed is taken as before.
+    const cpuTold = await cpuIsTold();
+    console.log(`ok   (fill: times are ${cpuTold ? 'the processor time of the page\'s process' : 'the time that passed: this system does not tell the processor time of the page\'s process'})`);
+    /** A click with the fill tool sent straight to the canvas, handled before this returns; how long the page took over it: `ms` is what the limits are for, `said` both times for the log. */
+    const timedBucket = async (x, y) => {
+      // What was changed before is drawn first: a fill reads the canvas, and one begun with a redraw still to come
+      // (of the fill before, at three device pixels) was timed with that redraw in it.
+      await frames();
+      const heldBefore = await heldUp();
+      const from = pageCpu();
+      const passed = await js(`(() => { const c = document.getElementById('canvas'); const t = performance.now(); c.dispatchEvent(new PointerEvent('pointerdown', { clientX: ${x}, clientY: ${y}, button: 0, buttons: 1, pointerId: 1, bubbles: true })); const ms = performance.now() - t; c.dispatchEvent(new PointerEvent('pointerup', { clientX: ${x}, clientY: ${y}, button: 0, pointerId: 1, bubbles: true })); return ms; })()`);
+      const cpu = pageCpu() - from;
+      // The processor time is counted in steps of 10 to 16 ms and for the whole process: never more than the time that passed is taken.
+      const took = cpuTold && Number.isFinite(cpu) ? Math.min(cpu, passed) : passed;
+      // On a busy machine the processor time grows too (a processor shared with others): the time is given for a
+      // quiet machine, by how many times slower the page is just now (1 on a quiet one. See heldUp in wait.cjs).
+      const held = Math.max(heldBefore, await heldUp());
+      const ms = took / held;
+      return { ms, said: `${Math.round(ms)} ms; ${Math.round(passed)} ms passed, ${Math.round(cpu)} ms of processor time, the page ${Math.round(held * 100) / 100} times as slow as on a quiet machine` };
+    };
     /** Points round an ellipse, from angle a0 to a1 (radians), the end point included. */
     const arc = (cx, cy, rx, ry, a0, a1) => { const p = []; for (let a = a0; a < a1; a += 0.08) p.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]); p.push([cx + Math.cos(a1) * rx, cy + Math.sin(a1) * ry]); return p; };
     const loopAt = (cx, cy, rx, ry) => arc(cx, cy, rx, ry, -Math.PI / 2, Math.PI * 1.5 + 0.3);
@@ -2315,10 +2357,10 @@ module.exports = async (ctx) => {
     const loop = (await els()).at(-1);
     await key('g');
     const undoBefore = await js(`window.__konaiDebug.history.canUndo()`);
-    const loopMs = await timedBucket(500, 350); await sleep(300);
+    const loopMs = await timedBucket(500, 350);
     let L = await get(loop.id);
     check('fill: a click inside a closed pen loop fills it, in the next colour', loop.type === 'freedraw' && L.fills?.length === 1 && L.fills[0].color === BLUE && L.fills[0].rings[0].length >= 8, JSON.stringify(L && L.fills && L.fills.map((f) => [f.color, f.rings.length, f.rings[0].length])));
-    check(`fill: one fill of a 1280×800 view takes well under a second (${Math.round(loopMs)} ms)`, loopMs < 1000, `${loopMs} ms`);
+    check(`fill: one fill of a 1280×800 view takes well under a second (${Math.round(loopMs.ms)} ms)`, loopMs.ms < 1000, loopMs.said);
     check('fill: without the lock the tool stays the fill, to fill on', await tool() === 'fill');
     await key('Escape');
     check('fill: Esc goes back to the selection tool', await tool() === 'selection');
@@ -2410,9 +2452,9 @@ module.exports = async (ctx) => {
       check('fill: a loop with a small gap fills without leaking', !!b && b.x0 > -0.05 && b.x1 < 1.05 && b.y0 > -0.05 && b.y1 < 1.05 && await toastText() === '', JSON.stringify(b));
     }
     await key('g'); await clearToast();
-    const openMs = await timedBucket(750, 350); await sleep(300);
+    const openMs = await timedBucket(750, 350);
     check('fill: a loop with a big gap is not filled and says why', await nFills(big.id) === 0 && await toastText() === '線で囲まれていないため塗れません' && await tool() === 'fill', await toastText());
-    check(`fill: a region running to the edge of the view is refused quickly (${Math.round(openMs)} ms)`, openMs < 1000, `${openMs} ms`);
+    check(`fill: a region running to the edge of the view is refused quickly (${Math.round(openMs.ms)} ms)`, openMs.ms < 1000, openMs.said);
     // Lines (no owner) closing a triangle: nothing to hold the fill.
     await clearToast();
     for (const [a, b] of [[[300, 560], [520, 560]], [[500, 575], [400, 420]], [[420, 420], [290, 575]]]) {
@@ -2426,7 +2468,7 @@ module.exports = async (ctx) => {
     // A PNG icon (black outline, white inside, transparent round it), parted in two by a black bar.
     await fresh();
     const iconPng = `await new Promise((ok) => { const c = document.createElement('canvas'); c.width = 160; c.height = 120; const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.strokeStyle = '#000000'; g.lineWidth = 6; g.beginPath(); g.roundRect(10, 10, 140, 100, 16); g.fill(); g.stroke(); g.beginPath(); g.moveTo(80, 10); g.lineTo(80, 110); g.stroke(); c.toBlob((b) => ok(new File([b], 'icon.png', { type: 'image/png' }))); })`;
-    await paste(iconPng); await sleep(600);
+    await pasteIn(iconPng);
     const icon = (await els()).at(-1);
     await key('Escape');
     const ix = icon.x, iy = icon.y;
@@ -2468,8 +2510,7 @@ module.exports = async (ctx) => {
       const p = path.join(profile, 'fill-sel.png');
       stub.nextSave = { canceled: false, filePath: p };
       await rightClick(ix + 45, iy + 60); await pick('savePng');
-      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
-      await sleep(200);
+      await until('the selection\'s PNG to be written whole', () => wholePng(p));
       const sel = fs.existsSync(p) ? bmp(nativeImage.createFromPath(p)) : null;
       check('fill: the selection\'s PNG is the same picture', !!sel && !!png && sel.w === png.w && sel.h === png.h && sel.b.equals(png.b));
       await key('Escape');
@@ -2477,7 +2518,7 @@ module.exports = async (ctx) => {
     // The eyedropper reads the fill as the screen shows it.
     await key('g');
     await click('[data-picker="strokeColor"]'); await sleep(150); await click('#color-eyedropper'); await sleep(150);
-    mouse('mouseMove', ix + 115, iy + 60); await sleep(250);
+    mouse('mouseMove', ix + 115, iy + 60); await pointerAt(ix + 115, iy + 60); await sleep(250);
     {
       const dropped = await js(`document.querySelector('#eyedropper-label .cp-hex').textContent`);
       await key('Escape'); await sleep(100);
@@ -2494,13 +2535,11 @@ module.exports = async (ctx) => {
       const before = JSON.stringify((await get(icon.id)).fills);
       const p = path.join(profile, 'fill.konai');
       stub.nextSave = { canceled: false, filePath: p };
-      wc.send('menu', 'saveAs');
-      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
-      await sleep(300);
+      await menuCmd('saveAs');
       const saved = JSON.parse(fs.readFileSync(p, 'utf8')).elements.find((e) => e.id === icon.id);
-      wc.send('menu', 'new'); await sleep(400);
+      await menuCmd('new');
       stub.nextOpen = { canceled: false, filePaths: [p] };
-      wc.send('menu', 'open'); await sleep(1000);
+      await menuCmd('open');
       const back = await get(icon.id);
       const m = await shot();
       check('fill: saved and opened again, the fills are the same', !!saved && JSON.stringify(saved.fills) === before && !!back && JSON.stringify(back.fills) === before && isColour(m, ix + 45 * 1.5, iy + 60 * 1.5, BLUE), JSON.stringify(back && back.fills && back.fills.length));
@@ -2508,7 +2547,7 @@ module.exports = async (ctx) => {
 
     // A loop drawn over a screenshot: the fill goes to the loop, not the picture.
     await fresh();
-    await paste(pngFile(1000, 600)); await sleep(600);
+    await pasteIn(pngFile(1000, 600));
     const shotEl = (await els()).at(-1);
     await key('Escape');
     await key('p');
@@ -2540,17 +2579,17 @@ module.exports = async (ctx) => {
     await js(`(() => { window.__konaiDpr = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio'); Object.defineProperty(window, 'devicePixelRatio', { configurable: true, get: () => 3 }); window.dispatchEvent(new Event('resize')); })()`);
     await sleep(200);
     await key('g'); await clearToast();
-    const sharpMs = await timedBucket(640, 400); await sleep(300);
+    const sharpMs = await timedBucket(640, 400);
     await key('g'); await clearToast();
-    const sharpOpenMs = await timedBucket(1000, 700); await sleep(300);
+    const sharpOpenMs = await timedBucket(1000, 700);
     const sharpToast = await toastText();
     await js(`(() => { const d = window.__konaiDpr; if (d) Object.defineProperty(window, 'devicePixelRatio', d); else delete window.devicePixelRatio; window.dispatchEvent(new Event('resize')); })()`);
     await sleep(200);
     {
       const g = await get(bigLoop.id);
       const b = g.fills?.[0] && ringBox(g.fills[0]);
-      check(`fill: at 3× device pixels a fill takes under 700 ms (${Math.round(sharpMs)} ms) and still reaches the line`, sharpMs < 700 && g.fills?.length === 1 && !!b && b.x0 < 0.05 && b.x1 > 0.95 && b.y0 < 0.05 && b.y1 > 0.95, `${sharpMs} ms ${JSON.stringify(b)}`);
-      check(`fill: at 3× device pixels an open region is refused in under 150 ms (${Math.round(sharpOpenMs)} ms)`, sharpOpenMs < 150 && sharpToast === '線で囲まれていないため塗れません', `${sharpOpenMs} ms ${sharpToast}`);
+      check(`fill: at 3× device pixels a fill takes under 700 ms (${Math.round(sharpMs.ms)} ms) and still reaches the line`, sharpMs.ms < 700 && g.fills?.length === 1 && !!b && b.x0 < 0.05 && b.x1 > 0.95 && b.y0 < 0.05 && b.y1 > 0.95, `${sharpMs.said} ${JSON.stringify(b)}`);
+      check(`fill: at 3× device pixels an open region is refused in under 150 ms (${Math.round(sharpOpenMs.ms)} ms)`, sharpOpenMs.ms < 150 && sharpToast === '線で囲まれていないため塗れません', `${sharpOpenMs.said} ${sharpToast}`);
     }
     await key('Escape');
 
@@ -2565,7 +2604,7 @@ module.exports = async (ctx) => {
 
     // A rough rectangle drawn on a screenshot: its wobble may poke the region past its box, yet the fill is its own.
     await fresh();
-    await paste(pngFile(1000, 600)); await sleep(600);
+    await pasteIn(pngFile(1000, 600));
     const under = (await els()).at(-1);
     await key('Escape');
     const SHOT = '#1971c2';
@@ -2621,13 +2660,13 @@ module.exports = async (ctx) => {
   {
     const fresh = async () => {
       stub.msgResponse = 1;
-      wc.send('menu', 'new'); await sleep(400); await key('Escape');
+      await menuCmd('new'); await key('Escape');
       await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
       if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
     };
     const bmp = (img) => (img && !img.isEmpty() ? { w: img.getSize().width, h: img.getSize().height, b: img.toBitmap() } : null);
     const at = (m, x, y) => { const i = (Math.round(y) * m.w + Math.round(x)) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
-    const shot = async () => { await sleep(150); return bmp(await wc.capturePage()); };
+    const shot = async () => bmp(await picture());
     const get = async (id) => (await els()).find((e) => e.id === id);
     const S = () => js(`(() => { const s = window.__konaiDebug.state; return { tool: s.tool, lastShape: s.lastShape }; })()`);
     const toastText = () => js(`document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent`);
@@ -2776,9 +2815,7 @@ module.exports = async (ctx) => {
     {
       const pngPath = path.join(profile, 'freeshape.png');
       stub.nextSave = { canceled: false, filePath: pngPath };
-      wc.send('menu', 'exportPng');
-      for (let i = 0; i < 100 && !fs.existsSync(pngPath); i++) await sleep(50);
-      await sleep(200);
+      await menuCmd('exportPng');
       const img = fs.existsSync(pngPath) ? bmp(nativeImage.createFromPath(pngPath)) : null;
       const b = boxOf(P);
       // The export is at 2x with 10 units of padding round the drawing's box.
@@ -2791,12 +2828,10 @@ module.exports = async (ctx) => {
     {
       const p = path.join(profile, 'freeshape.konai');
       stub.nextSave = { canceled: false, filePath: p };
-      wc.send('menu', 'saveAs');
-      for (let i = 0; i < 100 && !fs.existsSync(p); i++) await sleep(50);
-      await sleep(300);
-      wc.send('menu', 'new'); await sleep(400);
+      await menuCmd('saveAs');
+      await menuCmd('new');
       stub.nextOpen = { canceled: false, filePaths: [p] };
-      wc.send('menu', 'open'); await sleep(800);
+      await menuCmd('open');
       const back = await get(P.id);
       check('freeshape: saved and opened again, it is the same', !!back && JSON.stringify(back) === JSON.stringify(P) && JSON.parse(fs.readFileSync(p, 'utf8')).elements.some((e) => e.type === 'freeshape'));
     }
@@ -2835,7 +2870,7 @@ module.exports = async (ctx) => {
       const ev = (type, x, y, mods) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers: mods });
       ev('mouseMove', pts[0][0], pts[0][1], []);
       ev('mouseDown', pts[0][0], pts[0][1], []);
-      for (const [x, y, sh] of pts.slice(1)) { ev('mouseMove', x, y, ['leftButtonDown', ...(sh ? ['shift'] : [])]); await sleep(15); }
+      for (const [x, y, sh] of pts.slice(1)) { ev('mouseMove', x, y, ['leftButtonDown', ...(sh ? ['shift'] : [])]); await pointerAt(x, y); }
       const [lx, ly, ls] = pts.at(-1);
       ev('mouseUp', lx, ly, ls ? ['shift'] : []);
       await sleep(120);
@@ -2976,7 +3011,7 @@ module.exports = async (ctx) => {
   // Line なし: shapes only; drawn as background alone; the fill tool still stops at its edge.
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
     const noneShown = () => js(`(() => { const b = document.querySelector('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="transparent"]'); return !!b && !b.hidden && !b.closest('section').hidden; })()`);
@@ -2996,7 +3031,7 @@ module.exports = async (ctx) => {
     await drag([[700, 300], [800, 320], [900, 340]]);
     const A = (await els()).at(-1);
     await key('Escape');
-    const img = await wc.capturePage(); await sleep(100);
+    const img = await picture();
     const m = { w: img.getSize().width, b: img.toBitmap() };
     const px = (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
     const yellowish = ([r, g, b]) => r > 240 && g > 220 && b < 190;
@@ -3028,7 +3063,7 @@ module.exports = async (ctx) => {
   // The brace: picked from the shapes list, drawn in the dragged box, its point facing the 向き picked; arrows connect.
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
     await click('#shape-menu-button'); await sleep(200);
@@ -3041,7 +3076,7 @@ module.exports = async (ctx) => {
     const B = (await els()).at(-1);
     check('brace: drawn in the dragged box, facing left, the tool hands back', B?.type === 'brace' && B.direction === 'left' && B.x === 400 && B.y === 300 && B.width === 60 && B.height === 200 && await js(`window.__konaiDebug.state.tool`) === 'selection', JSON.stringify(B && [B.type, B.direction, B.x, B.y, B.width, B.height]));
     await key('Escape');
-    const img = await wc.capturePage(); await sleep(100);
+    const img = await picture();
     const m = { w: img.getSize().width, b: img.toBitmap() };
     const px = (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
     const darkNear = (x, y) => [-2, -1, 0, 1, 2].some((d) => px(x + d, y).every((v) => v < 140));
@@ -3073,7 +3108,7 @@ module.exports = async (ctx) => {
   // corners; a curve; a start arrowhead; a fan from one side.
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     if (await js(`window.__konaiDebug.state.toolLocked`)) await key('q');
     await js(`document.getElementById('canvas').focus()`);
@@ -3119,7 +3154,7 @@ module.exports = async (ctx) => {
     check('route: 角 まる and 始点 ← go on the selected arrow; まる is the next arrow\'s too', K4.corners === 'round' && K4.startArrowhead === 'arrow' && K4.endArrowhead === 'arrow' && await js(`window.__konaiDebug.state.currentLineStyle.corners`) === 'round' && prefsFile().currentLineStyle?.route === 'elbow', JSON.stringify([K4.corners, K4.startArrowhead, prefsFile().currentLineStyle]));
     {
       await key('Escape');
-      const img = await wc.capturePage(); await sleep(100);
+      const img = await picture();
       const m = { w: img.getSize().width, b: img.toBitmap() };
       const px = (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
       const dark = (x, y) => [-2, -1, 0, 1, 2].some((d) => px(x, y + d).every((v) => v < 140) || px(x + d, y).every((v) => v < 140));
@@ -3205,13 +3240,13 @@ module.exports = async (ctx) => {
   // takes a turn away; an L from a box's side into another's top.
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await js(`document.getElementById('canvas').focus()`);
     const get = async (id) => (await els()).find((e) => e.id === id);
     const seen = (el) => el.points.map(([x, y]) => [Math.round(el.x + x), Math.round(el.y + y)]);
     const dbl = (p) => js(`document.getElementById('canvas').dispatchEvent(new MouseEvent('dblclick', { clientX: ${p[0]}, clientY: ${p[1]}, bubbles: true }))`);
-    const shotPx = async () => { const img = await wc.capturePage(); await sleep(100); const m = { w: img.getSize().width, b: img.toBitmap() }; return (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; }; };
+    const shotPx = async () => { const img = await picture(); const m = { w: img.getSize().width, b: img.toBitmap() }; return (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; }; };
     await key('a');
     await click('[data-prop="route"] [data-value="straight"]');
     await click('[data-prop="corners"] [data-value="sharp"]');
@@ -3284,7 +3319,7 @@ module.exports = async (ctx) => {
   // the line or the background; to an arrow's line; the next style when nothing is selected.
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await js(`document.getElementById('canvas').focus()`);
     const before = await js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.currentStyle))`);
@@ -3367,7 +3402,7 @@ module.exports = async (ctx) => {
   // Labels: a rectangle's middle and corner texts by double click, Enter, undo; an arrow's label; the panel rows.
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await js(`document.getElementById('canvas').focus()`);
     const get = async (id) => (await els()).find((e) => e.id === id);
@@ -3393,7 +3428,7 @@ module.exports = async (ctx) => {
     await typeIn('VOUT');
     {
       // While typing, the shape, its other texts and the text typed so far all show.
-      const img = await wc.capturePage(); await sleep(100);
+      const img = await picture();
       const m = { w: img.getSize().width, b: img.toBitmap() };
       const reddish = (x, y) => { const i = (y * m.w + x) * 4; const [r, g, b] = [m.b[i + 2], m.b[i + 1], m.b[i]]; return r > 150 && g < 140 && b < 140; };
       let mid = 0, corner = 0;
@@ -3405,7 +3440,7 @@ module.exports = async (ctx) => {
     const L2 = await get(R.id);
     check('label: a double click near the top right corner writes there', L2.labels?.topRight === 'VOUT' && L2.labels.center === L1.labels.center, JSON.stringify(L2.labels));
     {
-      const img = await wc.capturePage(); await sleep(100);
+      const img = await picture();
       const m = { w: img.getSize().width, b: img.toBitmap() };
       const reddish = (x, y) => { const i = (y * m.w + x) * 4; const [r, g, b] = [m.b[i + 2], m.b[i + 1], m.b[i]]; return r > 150 && g < 140 && b < 140; };
       let mid = 0, corner = 0;
@@ -3473,7 +3508,7 @@ module.exports = async (ctx) => {
   // changes nothing; a stale revision is refused; the scene reads back for an agent.
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     const ops = [
       { op: 'create', ref: 'api', element: { type: 'rectangle', x: 500, y: 200, width: 180, height: 80, labels: { center: 'API Server' }, style: { backgroundColor: '#b3e3fc', fillStyle: 'solid' } } },
@@ -3512,7 +3547,7 @@ module.exports = async (ctx) => {
   // ---- groups: グループ化 from the menu, one click chooses all, double click enters, Escape leaves ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
     await js(`window.__konaiDebug.applyOps([
       { op: 'create', ref: 'a', element: { type: 'rectangle', x: 500, y: 200, width: 160, height: 80, labels: { center: 'A' } } },
       { op: 'create', ref: 'b', element: { type: 'rectangle', x: 700, y: 200, width: 160, height: 80 } },
@@ -3603,9 +3638,7 @@ module.exports = async (ctx) => {
     // Saved and opened again, the groups are there.
     const gfile = path.join(profile, 'groups.konai');
     stub.nextSave = { canceled: false, filePath: gfile };
-    wc.send('menu', 'saveAs');
-    for (let i = 0; i < 100 && !fs.existsSync(gfile); i++) await sleep(50);
-    await sleep(200);
+    await menuCmd('saveAs');
     const saved = JSON.parse(fs.readFileSync(gfile, 'utf8'));
     check('groups: saved in the file', saved.elements.filter((e) => e.groupIds?.length).length === 2, JSON.stringify(saved.elements.map((e) => e.groupIds)));
     // An element in no group still edits its text on a double click.
@@ -3619,7 +3652,7 @@ module.exports = async (ctx) => {
   // ---- 配置 (align, distribute, fixed spacing) in the style panel ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
     await js(`window.__konaiDebug.applyOps([
       { op: 'create', ref: 'a', element: { type: 'rectangle', x: 520, y: 200, width: 100, height: 60 } },
       { op: 'create', ref: 'b', element: { type: 'rectangle', x: 560, y: 300, width: 160, height: 50 } },
@@ -3685,7 +3718,7 @@ module.exports = async (ctx) => {
   // ---- 配置 → 自動 (auto layout by the lines that connect things) ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
     const made = await js(`window.__konaiDebug.applyOps([
       { op: 'create', ref: 'a', element: { type: 'rectangle', x: 600, y: 300, width: 120, height: 60 } },
       { op: 'create', ref: 'b', element: { type: 'rectangle', x: 610, y: 310, width: 120, height: 60 } },
@@ -3728,7 +3761,7 @@ module.exports = async (ctx) => {
       check('auto layout: → puts them in ranks from left to right', A.x < B.x && B.x < C.x && C.x < P.x && apart(A, B) && apart(B, C) && apart(C, P), JSON.stringify([A, B, C, P].map((e) => [e.x, e.y])));
     }
     // A frame drawn round two boxes: its insides are laid out and it is fitted round them (frames read from places).
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
     const framed = await js(`window.__konaiDebug.applyOps([
       { op: 'create', ref: 'f', element: { type: 'rectangle', x: 500, y: 200, width: 500, height: 300 } },
       { op: 'create', ref: 'a', element: { type: 'rectangle', x: 520, y: 380, width: 100, height: 60 } },
@@ -3750,7 +3783,7 @@ module.exports = async (ctx) => {
   // ---- diagram operation: keys, one undo step, copies without a key, the direction saved with the drawing ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
     const DIAGRAM = { op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'ellipse' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }], groups: [{ key: 'app', label: 'APP', members: ['api'] }] };
     const rev0 = await js(`window.__konaiDebug.state.revision`);
     const made = await js(`window.__konaiDebug.applyOps([${JSON.stringify(DIAGRAM)}])`);
@@ -3791,7 +3824,7 @@ module.exports = async (ctx) => {
   // ---- render with id tags (the MCP render's showIds): tags over the picture only, nothing kept ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
     await js(`window.__konaiDebug.applyOps([{ op: 'diagram', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'ellipse' }], edges: [{ from: 'web', to: 'api', label: 'https' }, { from: 'api', to: 'db' }], groups: [{ key: 'app', label: 'APP', members: ['api'] }] },
       { op: 'create', element: { type: 'text', x: 400, y: 40, text: 'no key' } }])`);
     await sleep(300);
@@ -3828,7 +3861,7 @@ module.exports = async (ctx) => {
   // ---- box shapes: drawn as themselves, and the 形 row of the style panel changes a box's shape ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     const EIGHT = ['cylinder', 'cloud', 'person', 'document', 'hexagon', 'parallelogram', 'trapezoid', 'pill'];
     const made = await js(`window.__konaiDebug.applyOps([
@@ -3876,9 +3909,10 @@ module.exports = async (ctx) => {
     await key('z', ['control']); await sleep(250);
     check('shapes: several boxes change together and come back with one undo', both.join() === 'diamond,diamond' && (await keyed('r')).type === 'rectangle' && (await keyed('e')).type === 'ellipse', JSON.stringify(both));
     // Drawn as themselves: ink inside each box, and a hexagon's corner left as the background.
-    await js(`window.__konaiDebug.select([])`); await sleep(300);
-    const shot = (await wc.capturePage()).toBitmap();
-    const size = (await wc.capturePage()).getSize();
+    await js(`window.__konaiDebug.select([])`);
+    const shotImg = await picture();
+    const shot = shotImg.toBitmap();
+    const size = shotImg.getSize();
     const zoomF = await js(`window.devicePixelRatio`);
     const rect0 = await js(`(() => { const r = document.getElementById('canvas').getBoundingClientRect(); return [r.left, r.top]; })()`);
     const pixel = (sx, sy) => { const px = Math.round((rect0[0] + sx) * zoomF), py = Math.round((rect0[1] + sy) * zoomF); const i = (py * size.width + px) * 4; return [shot[i + 2], shot[i + 1], shot[i]]; };
@@ -3901,7 +3935,7 @@ module.exports = async (ctx) => {
   // ---- Mermaid を取り込む: the window hands a flowchart text to the mermaid operation; one undo step ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     const FLOW = 'flowchart LR\n  user([User]) -->|HTTPS| api[API]\n  subgraph data [Data]\n    db[(Orders)]\n  end\n  api --> db\n  click api href "https://example.com"';
     const shown = () => js(`!document.getElementById('mermaid-import').hidden`);
@@ -3965,7 +3999,7 @@ module.exports = async (ctx) => {
   // ---- 全体を表示 and the small map: only the view changes (T-01 … T-20 of the owner's spec) ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     const nav = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.navigator()))`);
     const setView = async (v) => { await js(`(() => { const d = window.__konaiDebug; d.state.view = ${JSON.stringify(v)}; d.select([]); })()`); await sleep(150); };
     const ops = async (list) => { const r = await js(`window.__konaiDebug.applyOps(${JSON.stringify(list)})`); await sleep(200); return r; };
@@ -4204,7 +4238,7 @@ module.exports = async (ctx) => {
         && again.groundDraws > still.groundDraws && Math.abs(toMap(again.shown.transform, -9000, 0)[0] - ax) < 0.01 && prefsFile().minimapOpen === true, JSON.stringify([closed.draws, still.draws, again.shown.area]));
     }
     // An empty drawing: the map says so, and takes no clicks.
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     {
       const v = await view(); const [left, top] = await mapOrigin();
       await clickAt(left + 40, top + 40);
@@ -4236,7 +4270,7 @@ module.exports = async (ctx) => {
   // ---- 効果線: the window, placing by click and drag, the background row, undo; moving the windows ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await js(`document.getElementById('canvas').focus()`);
     const rowsNow = () => js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
@@ -4294,7 +4328,7 @@ module.exports = async (ctx) => {
   // ---- 表: the size grid, pasted rows, column borders, resizing ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(400); await key('Escape');
+    await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await js(`document.getElementById('canvas').focus()`);
     const centre = (sel) => js(`(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
@@ -4321,7 +4355,7 @@ module.exports = async (ctx) => {
     check('table: a corner resize scales every column and the rows', R.columnWidths.every((w, i) => Math.abs(w - T.columnWidths[i] * 2) <= 1) && Math.abs(R.height - (T.height + 30)) <= 1 && R.x === T.x && R.y === T.y, JSON.stringify([T.columnWidths, R.columnWidths, R.height, T.height]));
     // Rows copied from a spreadsheet, pasted on the canvas, become a table at the mouse; a plain word does not.
     const count = (await els()).length;
-    mouse('mouseMove', 600, 500); await sleep(80);
+    mouse('mouseMove', 600, 500); await pointerAt(600, 500); await sleep(80);
     const pasteText = (text) => js(`(() => { const dt = new DataTransfer(); dt.setData('text/plain', ${JSON.stringify(text)}); document.getElementById('canvas').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
     await pasteText('Name\tPort\r\nweb\t80\r\n'); await sleep(250);
     const P = await lastTable();
@@ -4468,7 +4502,7 @@ module.exports = async (ctx) => {
     check('table: a pasted style with a bigger text size makes its rows taller', big.labelSize === 28 && big.rowHeights[0] > two.rowHeights[0] && !('fontFamily' in big), JSON.stringify([two.rowHeights, big.rowHeights, big.labelSize]));
     // ---- tabs, colours from the palette, headers, row heights, line breaks ----
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
-    mouse('mouseMove', 500, 420); await sleep(60);
+    mouse('mouseMove', 500, 420); await pointerAt(500, 420); await sleep(60);
     await pasteText('Key\tPayload\tNote\n1234\t{...}\tx\n4567\t{...}\ty'); await sleep(250);
     const K = await lastTable();
     const w = K.columnWidths;
@@ -4681,7 +4715,7 @@ module.exports = async (ctx) => {
     const busy = await js(`window.__konaiDebug.applyOps([{ op: 'update', id: ${JSON.stringify(C0.id)}, set: { x: 0 } }])`);
     check('colors: keys on the window\'s buttons and agent operations leave the table alone', !!CK && CK.x === C1.x && CK.cells[1][1].text === C1.cells[1][1].text && await js(`window.__konaiDebug.state.tool`) === 'selection' && busy && busy.ok === false && /busy/.test(busy.error) && await js(`document.getElementById('text-editor').hidden`),
       JSON.stringify([CK && CK.x, C1.x, busy]));
-    wc.send('menu', 'undo'); await sleep(200);
+    await menuCmd('undo');
     check('colors: a menu command closes the window as 取り消し first', await js(`document.getElementById('table-colors').hidden`) && (await byId(C0.id)).backgroundColor !== '#fff2ce');
     await key('y', ['control']); await sleep(150);
     await js(`window.__konaiDebug.state.dirty = false`);
@@ -4704,14 +4738,10 @@ module.exports = async (ctx) => {
     fs.copyFileSync(sample, copy);
     stub.msgResponse = 1;
     stub.nextOpen = { canceled: false, filePaths: [copy] };
-    wc.send('menu', 'open');
-    for (let i = 0; i < 100 && (await els()).length !== made.elements.length; i++) await sleep(20);
-    await sleep(800);
+    await menuCmd('open');
     check('mcp: a drawing made by the MCP server opens whole', (await els()).length === made.elements.length, `${(await els()).length} of ${made.elements.length}`);
     stub.nextSave = { canceled: false, filePath: resaved };
-    wc.send('menu', 'saveAs');
-    for (let i = 0; i < 100 && !fs.existsSync(resaved); i++) await sleep(50);
-    await sleep(200);
+    await menuCmd('saveAs');
     const again = fs.existsSync(resaved) ? JSON.parse(fs.readFileSync(resaved, 'utf8')) : { elements: [] };
     const plain = (el) => (el.type === 'text' || el.type === 'note' ? { ...el, width: 0, height: 0, x: 0, y: 0 } : el);
     const same = JSON.stringify(made.elements.map(plain)) === JSON.stringify(again.elements.map(plain)) && JSON.stringify(made.files) === JSON.stringify(again.files);
@@ -4721,7 +4751,7 @@ module.exports = async (ctx) => {
 
   // ---- connection points (ports), several lines on one side, a line tied to a line (a rail) ----
   {
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_PORTS_SHOTS;
     const shot = async (name) => { if (shotDir) { await sleep(250); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
@@ -4739,7 +4769,7 @@ module.exports = async (ctx) => {
       const pts = scenePts.map(px);
       const at = (type, [x, y], modifiers) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers });
       at('mouseMove', pts[0], downMods); at('mouseDown', pts[0], downMods);
-      for (const p of pts.slice(1)) { at('mouseMove', p, ['leftButtonDown', ...mods]); await sleep(15); }
+      for (const p of pts.slice(1)) { at('mouseMove', p, ['leftButtonDown', ...mods]); await pointerAt(p[0], p[1]); }
       await sleep(80);
       const seen = during ? await during() : null;
       at('mouseUp', pts.at(-1), mods); await sleep(200);
@@ -4761,7 +4791,7 @@ module.exports = async (ctx) => {
     const pick = async (id) => { await click(`#context-menu [data-item=${id}]`); await sleep(300); };
     // Whether the window's picture is dark at a scene point (read from a capture: reading the canvas back would warn).
     const dark = async (p) => {
-      const img = await wc.capturePage(), size = img.getSize(), buf = img.toBitmap();
+      const img = await picture(), size = img.getSize(), buf = img.toBitmap();
       const k = Math.sqrt(buf.length / 4 / (size.width * size.height));
       const [x, y] = px(p);
       const i = (Math.round(y * k) * Math.round(size.width * k) + Math.round(x * k)) * 4;
@@ -4989,7 +5019,7 @@ module.exports = async (ctx) => {
 
   // ---- settings: several asset libraries, すべて, the star, tags for several pictures at once ----
   {
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_SETTINGS_SHOTS;
     const shot = async (name) => { if (shotDir) { await sleep(300); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
@@ -5034,7 +5064,8 @@ module.exports = async (ctx) => {
 
     // The star and tags for several at once, through the main process.
     const many = await lib(`k.libraryChangeMeta([{ folder: '', name: 'server.svg' }, { folder: '', name: 'user.svg' }, { library: 'lib-team', folder: 'network', name: 'router.svg' }], { addTags: ['構成図', 'サーバー'], removeTags: ['server'], favorite: true })`);
-    const metaOf = (dir, rel) => JSON.parse(fs.readFileSync(path.join(dir, rel, 'konai-library.json'), 'utf8')).items;
+    // (Nothing when the file is not there yet: the main process writes it a moment after what was done in the drawer, and the checks of it wait.)
+    const metaOf = (dir, rel) => { try { return JSON.parse(fs.readFileSync(path.join(dir, rel, 'konai-library.json'), 'utf8')).items; } catch { return {}; } };
     check('star and tags for several: each keeps its own tags and description; written in each folder\'s file', many.ok && many.changed === 3
       && JSON.stringify(metaOf(mine, '')['server.svg']) === JSON.stringify({ favorite: true, tags: ['サーバー', '構成図'] }) && JSON.stringify(metaOf(mine, '')['user.svg']) === JSON.stringify({ favorite: true, tags: ['構成図', 'サーバー'] })
       && JSON.stringify(metaOf(team, 'network')['router.svg']) === JSON.stringify({ favorite: true, tags: ['ネットワーク', '構成図', 'サーバー'] }) && JSON.stringify(metaOf(mine, '')['database.svg']) === JSON.stringify({ tags: ['データベース'] }), JSON.stringify([many, metaOf(mine, ''), metaOf(team, 'network')]));
@@ -5050,7 +5081,8 @@ module.exports = async (ctx) => {
     await click('#library-button'); await sleep(900);
     // Small cards, so that all of them are in sight whatever the steps before left.
     await js(`(() => { const r = document.getElementById('library-size'); r.value = '96'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(300);
-    const mid = (selector) => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })()`);
+    // (Waited for: a card is listed a moment after what lists it — a folder read, a search, a filter taken off.)
+    const mid = (selector) => until(`${selector} to be shown`, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`, 5000);
     const cards = () => js(`[...document.querySelectorAll('#library-grid .lib-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.lib-name').textContent + (c.querySelector('.lib-star') ? '★' : '') + (c.querySelector('.lib-folder') ? '@' + c.querySelector('.lib-folder').textContent : ''))`);
     const chips = () => js(`[...document.querySelectorAll('#library-switch button')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : ''))`);
     const card = (name) => `#library-grid .lib-card[data-name=${JSON.stringify(name)}]`;
@@ -5072,20 +5104,20 @@ module.exports = async (ctx) => {
     await shot('3-libraries-all.png');
     const search = async (t) => { await js(`(() => { const i = document.getElementById('library-search'); i.value = ${JSON.stringify(t)}; i.dispatchEvent(new Event('input', { bubbles: true })); })()`); await sleep(600); };
     await search('サーバー');
-    check('すべて: a search looks in every library', (await cards()).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network' && (await text('library-count')).includes('すべてのライブラリ'), (await cards()).join());
+    await soon('すべて: a search looks in every library', async () => (await cards()).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network' && (await text('library-count')).includes('すべてのライブラリ'), async () => (await cards()).join());
     await search('');
     await clickAt(...await mid('#library-starred')); await sleep(600);
     check('★ よく使う shows only the starred', (await cards()).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network', (await cards()).join());
     await clickAt(...await mid('#library-starred')); await sleep(600);
     // A picture of another library is placed from すべて.
     const before = (await els()).length;
-    await clickAt(...await mid(card('switch.svg'))); await sleep(700);
+    await clickAt(...await mid(card('switch.svg'))); await pictureIn(before);
     check('すべて: a click places a picture of any library', (await els()).length === before + 1 && (await els()).at(-1).type === 'image');
     // The star from the card's menu.
     await rightClick(...await mid(card('switch.svg')));
     check('a card\'s menu: its description and tags, and the star', (await menuItems()).join() === 'editMeta=説明とタグを編集…,star=よく使う印を付ける', (await menuItems()).join());
     await pickItem('star');
-    check('the star is put on from the menu and kept in the folder\'s file', (await cards()).slice(0, 3).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network,image:switch.svg★@チーム / network' && metaOf(team, 'network')['switch.svg'].favorite === true, (await cards()).join());
+    await soon('the star is put on from the menu and kept in the folder\'s file', async () => (await cards()).slice(0, 3).join() === 'image:server.svg★@lib-mine / ルート,image:router.svg★@チーム / network,image:switch.svg★@チーム / network' && metaOf(team, 'network')['switch.svg'].favorite === true, async () => (await cards()).join());
     // Several chosen with Ctrl + click, tags for all of them.
     const count = (await els()).length;
     await modClick(card('database.svg'), ['control']); await modClick(card('user.svg'), ['control']); await modClick(card('queue.svg'), ['shift']);
@@ -5099,8 +5131,8 @@ module.exports = async (ctx) => {
     await js(`(() => { document.getElementById('library-bulk-add').value = '構成図, AWS'; document.getElementById('library-bulk-remove').value = 'データベース'; })()`);
     await shot('4-tags-for-several.png');
     await click('#library-bulk-save'); await sleep(900);
-    check('the tags are added to and taken from each chosen picture', JSON.stringify(metaOf(mine, '')['database.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] }) && JSON.stringify(metaOf(mine, '')['user.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] }) && JSON.stringify(metaOf(mine, 'cloud')['queue.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] })
-      && await js(`document.getElementById('library-bulk').hidden`) && (await js(`[...document.querySelectorAll('#library-tags [data-tag]')].map((t) => t.dataset.tag).join()`)) === 'AWS,サーバー,ネットワーク,構成図', JSON.stringify([metaOf(mine, ''), metaOf(mine, 'cloud')]));
+    await soon('the tags are added to and taken from each chosen picture', async () => JSON.stringify(metaOf(mine, '')['database.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] }) && JSON.stringify(metaOf(mine, '')['user.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] }) && JSON.stringify(metaOf(mine, 'cloud')['queue.svg']) === JSON.stringify({ tags: ['構成図', 'AWS'] })
+      && await js(`document.getElementById('library-bulk').hidden`) && (await js(`[...document.querySelectorAll('#library-tags [data-tag]')].map((t) => t.dataset.tag).join()`)) === 'AWS,サーバー,ネットワーク,構成図', async () => JSON.stringify([metaOf(mine, ''), metaOf(mine, 'cloud')]));
     await shot('4-after-tags-for-several.png');
     // A library's name and taking it off the list, from its name's menu.
     await rightClick(...await mid('#library-switch [data-library="lib-team"]'));
@@ -5119,13 +5151,13 @@ module.exports = async (ctx) => {
     await rightClick(...await mid('#library-switch [data-library="lib-team"]')); await pickItem('removeLibrary');
     check('with one library left there is no すべて', (await chips()).join() === 'lib-mine*,＋' && (await cards()).join() === 'folder:cloud,image:database.svg,image:server.svg★,image:user.svg', (await chips()).join());
     await click('#library-button'); await sleep(300);
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
   }
 
   // ---- settings: themes through the operations, the 設定 window, handing settings on ----
   {
     stub.msgResponse = 1; // "don't save" when a new drawing replaces the one before
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_SETTINGS_SHOTS;
     const shot = async (name) => { if (shotDir) { await sleep(350); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
@@ -5152,7 +5184,7 @@ module.exports = async (ctx) => {
       groups: [{ key: 'app', label: 'アプリ', members: ['web', 'api'] }] };
     const looks = {};
     for (const id of ['standard', 'mono', 'spec', 'pop']) {
-      wc.send('menu', 'new'); await sleep(500);
+      await menuCmd('new');
       const r = await apply([{ ...DIAGRAM, theme: id }, { op: 'create', element: { type: 'text', key: 'title', x: 140, y: 110, text: `テーマ：${id}`, fontSize: 28 } }, { op: 'create', element: { type: 'note', key: 'memo', x: 140, y: 470, text: '付箋もテーマの色' } }]);
       const web = await by('web'), pay = await by('pay'), frame = await by('app'), line = await by('web>api'), title = await by('title');
       looks[id] = { ok: r.ok, theme: await S('s.theme'), paper: await S('s.background'), box: [web.strokeColor, web.backgroundColor, web.roughness], accent: [pay.strokeColor, pay.backgroundColor], frame: [frame.strokeColor, frame.strokeStyle], line: [line.strokeColor, line.route], font: [title.fontFamily, web.labelFont] };
@@ -5168,7 +5200,7 @@ module.exports = async (ctx) => {
     check('themes: an unknown theme is refused with the ones there are', (await apply([{ op: 'theme', name: 'neon' }])).error?.includes('standard (標準)'));
 
     // A theme laid on a drawing that is there: one undo step.
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await apply([DIAGRAM, { op: 'update', id: 'db', set: { backgroundColor: '#fde68a' } }, { op: 'create', element: { type: 'text', key: 'title', x: 140, y: 110, text: '今ある図（テーマなし）', fontSize: 28 } }]);
     await shot('2-restyle-before.png');
     const beforeDb = (await by('db')).backgroundColor;
@@ -5180,7 +5212,7 @@ module.exports = async (ctx) => {
     check('laying a theme on is one undo step', (await by('db')).backgroundColor === '#fde68a' && (await by('web')).strokeColor === '#1e1e1e');
 
     // The 設定 window.
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await apply([DIAGRAM]);
     await click('#more-button'); await sleep(250);
     check('the … menu has 設定…', await there('#more-menu [data-item="settings"]'));
@@ -5215,7 +5247,7 @@ module.exports = async (ctx) => {
     await key('z', ['control']); await sleep(300);
     check('この図に当てる is one undo step', (await by('web')).backgroundColor === 'transparent');
     // A new drawing starts in the default theme: what is drawn by hand next has its look.
-    wc.send('menu', 'new'); await sleep(700);
+    await menuCmd('new');
     check('a new drawing starts in the default theme, and the next shape takes its look', await S('s.theme') === 'pop-2' && await S('s.currentStyle.backgroundColor') === '#ffe4b5' && await S('s.currentStyle.strokeColor') === '#8b4513' && await S('s.currentFont') === 'yomogi');
     const made = await apply([{ op: 'diagram', nodes: [{ key: 'n1', label: 'one' }, { key: 'n2', label: 'two' }], edges: [{ from: 'n1', to: 'n2' }] }]);
     check('the operations draw in the default theme on a new drawing, lines as it routes them', made.ok && (await by('n1')).backgroundColor === '#ffe4b5' && (await by('n1>n2')).route === 'elbow');
@@ -5328,7 +5360,7 @@ module.exports = async (ctx) => {
       libraries: [{ id: 'repo', name: 'リポジトリの絵', path: 'icons' }, { id: 'away', name: 'よそ', path: path.dirname(repo) }, { id: 'up', name: '上', path: '..' }] }));
     fs.writeFileSync(drawing, JSON.stringify({ type: 'konai-draw', version: 1, elements: [], appState: {}, files: {} }));
     stub.nextOpen = { canceled: false, filePaths: [drawing] };
-    wc.send('menu', 'open'); await sleep(900);
+    await menuCmd('open');
     stub.nextOpen = null;
     const inFolder = await apply([{ op: 'diagram', theme: 'リポジトリの色', nodes: [{ key: 'p', label: 'P' }, { key: 'q', label: 'Q' }], edges: [{ from: 'p', to: 'q' }] }]);
     const P = await by('p'), Q = await by('q');
@@ -5350,19 +5382,19 @@ module.exports = async (ctx) => {
     await shot('5-settings-folder-libraries.png');
     await key('Escape'); await sleep(300);
     check('Escape closes the window', await js(`document.getElementById('settings').hidden`));
-    wc.send('menu', 'new'); await sleep(600);
+    await menuCmd('new');
     check('leftovers: with another drawing (none of that folder) its libraries are no longer listed', !(await libCall('k.libraryLibraries()')).some((l) => l.id === 'repo'));
     // Left as it was found: no themes, no defaults, no libraries of these steps.
     for (const l of await libCall('k.libraryLibraries()')) await libCall(`k.libraryRemove(${JSON.stringify(l.id)})`);
     fs.writeFileSync(settingsFile, JSON.stringify({}));
-    wc.send('menu', 'new'); await sleep(600);
+    await menuCmd('new');
     await js(`(() => { const s = window.__konaiDebug.state; s.theme = null; s.background = '#ffffff'; })()`);
   }
 
   // ---- corners, pencil fills, the paper: the corner's radius ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_CORNER_SHOTS;
     const shot = async (name) => { if (shotDir) { await sleep(350); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
@@ -5430,13 +5462,13 @@ module.exports = async (ctx) => {
     const tied = await apply([{ op: 'create', element: { type: 'rectangle', key: 'p', x: 60, y: 620, width: 200, height: 100, style: { cornerRadius: 40 } } }, { op: 'create', element: { type: 'rectangle', key: 'q', x: 500, y: 620, width: 100, height: 60 } }, { op: 'connect', key: 'pq', from: 'p', to: 'q', fromSide: 'top', fromAt: 0, kind: 'line' }]);
     const line = await by('pq');
     check('a line tied near a corner of a much rounded side leaves from the straight part', tied.ok && Math.abs(line.x + line.points[0][0] - 100) <= 1, JSON.stringify([line.x, line.points[0]]));
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
   }
 
   // ---- corners, pencil fills, the paper: pencil fills, a fill's density, an area coloured in, the 色鉛筆 theme ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_CORNER_SHOTS;
     const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
@@ -5450,8 +5482,8 @@ module.exports = async (ctx) => {
     const reset = () => js(`(() => { const s = window.__konaiDebug.state; Object.assign(s.currentStyle, { strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: true, opacity: 100 }); for (const k of ['cornerRadius', 'fillDensity', 'fillAngle']) delete s.currentStyle[k]; s.currentFont = 'konai-font'; s.theme = null; s.background = '#ffffff'; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     await reset();
     // Paint the picture before it is looked at.
-    const pixel = async (x, y) => { const img = await wc.capturePage(); await sleep(100); const w = img.getSize().width, b = img.toBitmap(); const i = (Math.round(y) * w + Math.round(x)) * 4; return [b[i + 2], b[i + 1], b[i]]; };
-    const inked = async (x0, y0, x1, y1) => { const img = await wc.capturePage(); await sleep(100); const w = img.getSize().width, b = img.toBitmap(); let n = 0, all = 0; for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) { const i = (y * w + x) * 4; all++; if (b[i] < 250 || b[i + 1] < 250 || b[i + 2] < 250) n++; } return n / all; };
+    const pixel = async (x, y) => { const img = await picture(); const w = img.getSize().width, b = img.toBitmap(); const i = (Math.round(y) * w + Math.round(x)) * 4; return [b[i + 2], b[i + 1], b[i]]; };
+    const inked = async (x0, y0, x1, y1) => { const img = await picture(); const w = img.getSize().width, b = img.toBitmap(); let n = 0, all = 0; for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) { const i = (y * w + x) * 4; all++; if (b[i] < 250 || b[i + 1] < 250 || b[i + 2] < 250) n++; } return n / all; };
 
     // The four ways to fill, and the five densities.
     const FILLS = [['hachure', '斜線'], ['cross-hatch', '網掛け'], ['pencil', '色鉛筆']];
@@ -5491,7 +5523,7 @@ module.exports = async (ctx) => {
     await js(`window.__konaiDebug.select([])`); await reset();
 
     // An area coloured in to mark things: behind them, no warning; the palette's 色鉛筆 way.
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     const flow = await apply([
       { op: 'diagram', layout: 'LR', x: 160, y: 240, nodes: [{ key: 'in', label: '受付' }, { key: 'check', label: '審査', shape: 'diamond' }, { key: 'pay', label: '支払い' }, { key: 'ship', label: '発送' }], edges: [{ from: 'in', to: 'check' }, { from: 'check', to: 'pay' }, { from: 'pay', to: 'ship' }] },
       { op: 'create', element: { type: 'rectangle', key: 'mark', contains: ['check', 'pay'], labels: { topLeft: 'ここを見直す' }, style: { preset: 'pencil', color: 'yellow' } } },
@@ -5517,7 +5549,7 @@ module.exports = async (ctx) => {
     await js(`window.__konaiDebug.select([])`);
 
     // The 色鉛筆 theme: the drawing of the theme samples, on cream paper.
-    wc.send('menu', 'new'); await sleep(500); await reset();
+    await menuCmd('new'); await reset();
     const DIAGRAM = { op: 'diagram', layout: 'LR', x: 140, y: 190, theme: '色鉛筆',
       nodes: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'web', label: 'Web サーバー' }, { key: 'api', label: 'API サーバー' }, { key: 'db', label: 'データベース', shape: 'cylinder' }, { key: 'pay', label: '決済サービス', shape: 'cloud', style: 'accent' }],
       edges: [{ from: 'user', to: 'web', label: 'HTTPS' }, { from: 'web', to: 'api' }, { from: 'api', to: 'db' }, { from: 'api', to: 'pay', style: 'dashed' }],
@@ -5535,7 +5567,7 @@ module.exports = async (ctx) => {
     // Written out as a PNG: the same picture (paper, pencil, corners).
     const out = path.join(profile, 'pencil-export.png');
     stub.nextSave = { canceled: false, filePath: out };
-    wc.send('menu', 'exportPng'); await sleep(1500);
+    await menuCmd('exportPng');
     stub.nextSave = null;
     const png = fs.existsSync(out) ? nativeImage.createFromPath(out) : null;
     const size = png ? png.getSize() : { width: 0, height: 0 };
@@ -5546,13 +5578,13 @@ module.exports = async (ctx) => {
     check('the PNG written out has the cream paper and the pencil fills', !!png && size.width > 400 && cream > 2000 && blue > 500, JSON.stringify([size, cream, blue]));
     if (shotDir && png) fs.copyFileSync(out, path.join(shotDir, '6-exported.png'));
     await reset();
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
   }
 
   // ---- corners, pencil fills, the paper: the paper's colour, a fill's direction ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_CORNER_SHOTS;
     const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
@@ -5560,7 +5592,7 @@ module.exports = async (ctx) => {
     const apply = (ops) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(ops)}); window.dispatchEvent(new Event('resize')); return JSON.parse(JSON.stringify(r)); })()`);
     const by = async (k) => (await els()).find((e) => e.key === k);
     const sel = (...keys) => js(`(() => { const d = window.__konaiDebug; d.select(d.state.elements.filter((e) => ${JSON.stringify(keys)}.includes(e.key)).map((e) => e.id)); })()`);
-    const pixel = async (x, y) => { const img = await wc.capturePage(); await sleep(100); const w = img.getSize().width, b = img.toBitmap(); const i = (Math.round(y) * w + Math.round(x)) * 4; return [b[i + 2], b[i + 1], b[i]]; };
+    const pixel = async (x, y) => { const img = await picture(); const w = img.getSize().width, b = img.toBitmap(); const i = (Math.round(y) * w + Math.round(x)) * 4; return [b[i + 2], b[i + 1], b[i]]; };
     await js(`(() => { const s = window.__konaiDebug.state; Object.assign(s.currentStyle, { strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: true, opacity: 100 }); for (const k of ['cornerRadius', 'fillDensity', 'fillAngle']) delete s.currentStyle[k]; s.theme = null; s.background = '#ffffff'; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
 
     // A fill's direction.
@@ -5591,10 +5623,15 @@ module.exports = async (ctx) => {
     check('紙の色… opens the window with the four colours, white marked', await js(`!document.getElementById('paper').hidden`) && await js(`[...document.querySelectorAll('#paper-colors button')].map((b) => b.textContent + (b.getAttribute('aria-pressed') === 'true' ? '*' : '')).join()`) === '白*,クリーム,うすい灰,うすい青');
     const PAPERS = [['#ffffff', 'white'], ['#fbf6e9', 'cream'], ['#f3f4f6', 'gray'], ['#eef6fb', 'blue']];
     const seen = [];
+    const hexOf = (p) => '#' + p.map((v) => v.toString(16).padStart(2, '0')).join('');
     for (const [color, name] of PAPERS) {
-      await click(`#paper-colors [data-color="${color}"]`); await sleep(300);
-      const p = await pixel(1100, 560);
-      seen.push([await S('s.background'), '#' + p.map((v) => v.toString(16).padStart(2, '0')).join('')]);
+      await click(`#paper-colors [data-color="${color}"]`);
+      // The page draws in a frame after the click, and the picture is of what the window shows: looked at until
+      // the paper is there (taken after a fixed wait, it was now and then the colour of before). What was seen
+      // last is kept: a paper that never comes fails the check below with its colour.
+      let p = await pixel(1100, 560);
+      for (const end = Date.now() + 5000; hexOf(p) !== color && Date.now() < end;) p = await pixel(1100, 560);
+      seen.push([await S('s.background'), hexOf(p)]);
       await apply([{ op: 'update', id: 'title', set: { text: `線の向き（斜線・色鉛筆）と、紙の色：${name}` } }]);
       await shot(`4-paper-${name}.png`);
     }
@@ -5607,13 +5644,13 @@ module.exports = async (ctx) => {
     const op = await apply([{ op: 'paper', color: 'cream' }]);
     check('the paper operation sets the paper; an unknown colour is refused with the ones there are', op.ok && op.paper === '#fbf6e9' && await S('s.background') === '#fbf6e9' && (await apply([{ op: 'paper', color: 'sand' }])).error?.includes('white, cream, gray, blue'));
     await js(`(() => { const s = window.__konaiDebug.state; s.background = '#ffffff'; s.theme = null; })()`);
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
   }
 
   // ---- diagram kinds: a sequence diagram and an ER diagram in one operation ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_KINDS_SHOTS;
     const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
@@ -5660,7 +5697,7 @@ module.exports = async (ctx) => {
     check('what a kind made is ordinary: an actor is one group with its lifeline; moved, the lifeline stays upright and the message ends go with it', !!group && (await by('db.life')).groupIds?.[0] === group
       && Math.abs(after[1][0] - before[1][0] - 60) < 2 && Math.abs(after[0][0] - before[0][0]) < 2 && Math.abs(life[0][0] - life[1][0]) < 1, JSON.stringify([before, after, life]));
 
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     const ER = { op: 'er', layout: 'LR', x: 120, y: 150, tables: [
       { key: 'customer', name: '顧客', columns: [{ name: '顧客ID', pk: true }, { name: '名前' }, { name: 'メール' }] },
       { key: 'order', name: '注文', columns: [{ name: '注文ID', pk: true }, { name: '顧客ID', fk: 'customer.顧客ID' }, { name: '注文日', type: 'date' }] },
@@ -5678,13 +5715,13 @@ module.exports = async (ctx) => {
     const order2 = await by('order');
     check('er given again with a column more: the same table has a row more, and the relation is at its column\'s row again', again.ok && again.warnings.length === 0 && order2.id === orderId && order2.cells.length === 5 && Math.abs(tips(await by('order>customer'))[0][1] - rowY(order2, 3)) < 2);
     await shot('1-er-given-again.png');
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
   }
 
   // ---- diagram kinds: swimlanes and a mind map; the 型から作る window ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_KINDS_SHOTS;
     const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
@@ -5707,7 +5744,7 @@ module.exports = async (ctx) => {
       && (await S('s.kinds'))[0].kind === 'swimlane', JSON.stringify(lanes.warnings));
     await shot('2-swimlane.png');
 
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     const MAP = { op: 'mindmap', x: 120, y: 110, theme: 'pop', root: { label: '社内勉強会', children: [
       { label: 'テーマ', children: [{ label: 'AI の使い方' }, { label: 'セキュリティ' }, { label: '図の描き方' }] },
       { label: '進め方', children: [{ label: '月 1 回' }, { label: '30 分' }] },
@@ -5722,7 +5759,7 @@ module.exports = async (ctx) => {
     await reset();
 
     // The window: a kind written line by line.
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await click('#more-button'); await sleep(250);
     await click('#more-menu [data-item="kinds"]'); await sleep(400);
     const tabs = () => js(`[...document.querySelectorAll('#kind-tabs button')].map((b) => b.textContent + (b.getAttribute('aria-selected') === 'true' ? '*' : '')).join()`);
@@ -5757,7 +5794,7 @@ module.exports = async (ctx) => {
     check('an empty box makes the sample of the kind, beside what is there', !!(await by('mindmap')) && (await by('mindmap')).x > (await by('Web')).x && (await S('s.kinds')).map((k) => k.kind).join() === 'sequence,mindmap');
     // The kinds of the examples: each made from its sample with no warning; a wireframe written line by line and shown again as written.
     for (const [kind, made] of [['fishbone', 'fishbone.effect'], ['json', 'json'], ['manual', 'manual.title']]) {
-      wc.send('menu', 'new'); await sleep(400);
+      await menuCmd('new');
       await click('#more-button'); await sleep(250);
       await click('#more-menu [data-item="kinds"]'); await sleep(400);
       await click(`#kind-tabs [data-kind="${kind}"]`); await sleep(250);
@@ -5766,7 +5803,7 @@ module.exports = async (ctx) => {
       check(`${kind}: its sample is made from the window, with no warning`, !!(await by(made)) && (await S('s.kinds')).map((k) => k.kind).join() === kind && Array.isArray(notes) && notes.length === 0, JSON.stringify([notes, (await els()).length]));
       await shot(`2-kind-${kind}.png`);
     }
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
     await click('#more-button'); await sleep(250);
     await click('#more-menu [data-item="kinds"]'); await sleep(400);
     await click('#kind-tabs [data-kind="wireframe"]'); await sleep(250);
@@ -5781,19 +5818,19 @@ module.exports = async (ctx) => {
     await click('#more-menu [data-item="kinds"]'); await sleep(400);
     check('wireframe: opened again, the window shows the screens as they were written', await js(`document.getElementById('kind-text').value`) === screensText && (await tabs()).includes('画面設計 ●*'), await js(`document.getElementById('kind-text').value`));
     await key('Escape'); await sleep(250);
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
     await click('#more-button'); await sleep(250);
     await click('#more-menu [data-item="kinds"]'); await sleep(400);
     await key('Escape'); await sleep(250);
     check('Escape closes the window', await js(`document.getElementById('kind-window').hidden && document.getElementById('kind-backdrop').hidden`));
     await reset();
-    wc.send('menu', 'new'); await sleep(400);
+    await menuCmd('new');
   }
 
   // ---- templates: テンプレートから作る, テンプレートに保存, the settings' テンプレート ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_KINDS_SHOTS;
     const shot = async (name) => { if (shotDir) { await sleep(450); fs.writeFileSync(path.join(shotDir, name), (await wc.capturePage()).toPNG()); } };
@@ -5843,7 +5880,7 @@ module.exports = async (ctx) => {
       && (await S('s.selectedIds.size')) === 10 && (await said()) === '');
 
     // Kept as a template: a name, when to use it, tags, and which words are slots.
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await apply([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'in', label: '受付' }, { key: 'mid', label: '審査' }, { key: 'out', label: '通知' }], edges: [{ from: 'in', to: 'mid' }, { from: 'mid', to: 'out' }] },
       { op: 'create', element: { type: 'rectangle', x: 0, y: 260, width: 200, height: 70, labels: { center: '補足' } } }]);
     await more('saveTemplate');
@@ -5862,7 +5899,7 @@ module.exports = async (ctx) => {
     check('保存 writes the drawing into the user\'s templates with its name, description, tags and slots (a slot\'s element is given a key)', !!saved && saved.template.name === '受付から通知まで'
       && saved.template.tags.join() === '業務フロー,受付' && saved.template.slots.length === 2 && saved.template.slots[0].key === 'in' && saved.template.slots[1].hint === '補足の文'
       && saved.elements.some((e) => e.key === saved.template.slots[1].key && e.labels && e.labels.center === '補足') && saved.elements.length === 6, JSON.stringify(saved && saved.template));
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await more('templates');
     check('the user\'s template is listed before those that come with konai-draw', (await cards()).startsWith('受付から通知まで,three-tier'), await cards());
     await click('#template-list [data-template="受付から通知まで"]'); await sleep(300);
@@ -5881,7 +5918,7 @@ module.exports = async (ctx) => {
     check('既定にする keeps the template as the start of a new drawing', JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === '受付から通知まで'
       && await js(`document.querySelector('#settings-pane [data-template-default="受付から通知まで"]').textContent`) === '既定をやめる');
     await click('#settings-close'); await sleep(300);
-    wc.send('menu', 'new'); await sleep(900);
+    await menuCmd('new');
     check('a new drawing starts as a copy of the default template, with nothing to save or undo', (await els()).length === 6 && (await by('in')).labels.center === '受付' && (await S('s.dirty')) === false);
     await more('settings');
     await click('#settings-tabs [data-tab="templates"]'); await sleep(600);
@@ -5890,7 +5927,7 @@ module.exports = async (ctx) => {
     check('消す takes the user\'s template away', !fs.existsSync(savedFile) && await rows() === 'three-tier,approval-flow,request-reply,before-after,idea-map,fishbone,json-structure,er-overview,manual,wireframe'
       && JSON.parse(fs.readFileSync(path.join(profile, 'settings.json'), 'utf8')).defaults.template === undefined, await rows());
     await click('#settings-close'); await sleep(300);
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
 
     // (leftovers) A picture's slot in the pick window: another picture is looked for in the asset libraries and put in its place.
     {
@@ -5901,7 +5938,7 @@ module.exports = async (ctx) => {
       stub.nextOpen = { canceled: false, filePaths: [slotLib] };
       const added = await js(`window.konai.libraryAdd()`);
       stub.nextOpen = null;
-      await paste(pngFile(60, 60, 'mark.png')); await sleep(500);
+      await pasteIn(pngFile(60, 60, 'mark.png'));
       await apply([{ op: 'create', element: { type: 'rectangle', key: 'cap', x: 0, y: 200, width: 200, height: 70, labels: { center: '説明' } } }]);
       const picWas = (await els()).find((e) => e.type === 'image');
       await more('saveTemplate');
@@ -5911,11 +5948,12 @@ module.exports = async (ctx) => {
       const withPic = path.join(userTemplates, '絵つき.konai');
       const kept = fs.existsSync(withPic) ? JSON.parse(fs.readFileSync(withPic, 'utf8')) : null;
       const slotKey = kept?.template.slots.find((x) => x.what === 'icon')?.key;
-      wc.send('menu', 'new'); await sleep(500);
+      await menuCmd('new');
       await more('templates');
       await click('#template-list [data-template="絵つき"]'); await sleep(300);
       const hasRow = await js(`!!document.querySelector('#template-detail input[data-icon-slot]')`);
-      await setValue('#template-detail input[data-icon-slot]', 'gearwheel'); await sleep(900);
+      // (The pictures are looked for in the libraries by the main process, a moment after the last letter.)
+      await setValue('#template-detail input[data-icon-slot]', 'gearwheel'); await until('the pictures found for the slot to be listed', `!!document.querySelector('#template-detail .tpl-icon')`);
       const foundIcons = await js(`[...document.querySelectorAll('#template-detail .tpl-icon')].map((b) => b.dataset.icon).join()`);
       await click('#template-detail .tpl-icon'); await sleep(150);
       const pressed = await js(`document.querySelector('#template-detail .tpl-icon').getAttribute('aria-selected')`);
@@ -5928,7 +5966,7 @@ module.exports = async (ctx) => {
         JSON.stringify([!!added, slotKey, hasRow, foundIcons, pressed, picNow && [picNow.fileId === picWas?.fileId, picNow.key, picNow.width, picNow.height], await said()]));
       fs.rmSync(withPic, { force: true });
       if (added) await js(`window.konai.libraryRemove(${JSON.stringify(added.id)})`);
-      wc.send('menu', 'new'); await sleep(500);
+      await menuCmd('new');
     }
 
     // Mermaid texts of the kinds, through the Mermaid を取り込む window: drawn by the kind, what is left out said.
@@ -5937,21 +5975,21 @@ module.exports = async (ctx) => {
     check('a Mermaid sequenceDiagram pasted into the window is drawn as a sequence diagram (the kind kept with the drawing)', await js(`document.getElementById('mermaid-import').hidden`) && (await S('s.kinds'))[0].kind === 'sequence'
       && (await by('U')).labels.center === '利用者' && (await els()).filter((e) => e.type === 'arrow').length === 2 && (await by('m2')).strokeStyle === 'dashed');
     await shot('4-mermaid-sequence.png');
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await pasteText('erDiagram\n  CUSTOMER ||--o{ ORDER : places\n  CUSTOMER {\n    int id PK\n    string name\n  }\n  ORDER {\n    int id PK\n    int customer_id FK\n  }');
     check('a Mermaid erDiagram is drawn as tables and a relation', (await S('s.kinds'))[0].kind === 'er' && (await els()).filter((e) => e.type === 'table').length === 2 && (await els()).filter((e) => e.type === 'line' || e.type === 'arrow').length === 1);
     await shot('4-mermaid-er.png');
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await pasteText('mindmap\n  root((新サービス))\n    市場\n      競合\n    機能\n      検索\n      通知\n    費用');
     check('a Mermaid mindmap is drawn as a mind map', (await S('s.kinds'))[0].kind === 'mindmap' && (await by('mindmap')).labels.center === '新サービス' && (await els()).filter((e) => e.type !== 'line' && e.type !== 'arrow').length === 7);
     await shot('4-mermaid-mindmap.png');
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
   }
 
   // ---- export: a picture to hand on (the MCP server's export draws through this), and a PNG that carries its drawing ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_EXPORT_SHOTS;
     const zlib = require('node:zlib');
@@ -6053,8 +6091,7 @@ module.exports = async (ctx) => {
       const savedBefore = stub.nextSave;
       stub.nextSave = { canceled: false, filePath: svgOut };
       await exp({});
-      wc.send('menu', 'exportSvg');
-      for (let i = 0; i < 40 && !fs.existsSync(svgOut); i++) await sleep(100);
+      await menuCmd('exportSvg');
       const menuSvg = fs.existsSync(svgOut) ? fs.readFileSync(svgOut, 'utf8') : '';
       stub.nextSave = savedBefore;
       check('leftovers: ファイル › SVG で書き出し writes the drawing on screen as an SVG where the user says', menuSvg.startsWith('<svg ') && menuSvg.includes('<!-- konai-draw export -->') && menuSvg.includes('>Web</text>'), menuSvg.slice(0, 200));
@@ -6068,30 +6105,30 @@ module.exports = async (ctx) => {
     const carriedChunk = chunk('iTXt', Buffer.concat([Buffer.from('konai-draw\0\x01\0\0\0', 'latin1'), zlib.deflateSync(Buffer.from(part.drawing, 'utf8'))]));
     fs.writeFileSync(carrying, Buffer.concat([base.subarray(0, base.length - 12), carriedChunk, base.subarray(base.length - 12)]));
     fs.writeFileSync(plainPng, base);
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     stub.nextOpen = { canceled: false, filePaths: [carrying] };
-    wc.send('menu', 'open'); await sleep(900);
+    await menuCmd('open');
     check('a PNG that carries its drawing opens as that drawing, with no file of its own', (await els()).map((e) => e.key).sort().join() === 'cache,data,db' && await js(`window.__konaiDebug.state.filePath`) === null);
     if (shotDir) { await sleep(400); fs.writeFileSync(path.join(shotDir, '2-png-opened-in-app.png'), (await wc.capturePage()).toPNG()); }
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     stub.nextOpen = { canceled: false, filePaths: [plainPng] };
-    wc.send('menu', 'open'); await sleep(700);
+    await menuCmd('open');
     check('a PNG that carries none is not opened, and the app says why', (await els()).length === 0 && /図が入っていません/.test(stub.lastErrorBox || ''), String(stub.lastErrorBox));
     stub.nextOpen = null;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
   }
 
   // ---- the app's own PNG export: marked and carrying its drawing, as the MCP server's export is ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_APP_PNG_SHOTS;
     const zlib = require('node:zlib');
     const carriedIn = (file) => { const b = fs.readFileSync(file); const at = b.indexOf(Buffer.from('iTXtkonai-draw\0\x01\0\0\0', 'latin1')); return at < 0 ? null : JSON.parse(zlib.inflateSync(b.subarray(at + 19, at + 4 + b.readUInt32BE(at - 4))).toString('utf8')); };
     const markedAs = (file) => fs.readFileSync(file).includes(Buffer.from('tEXtSoftware\0konai-draw', 'latin1'));
     const toastNow = () => js(`(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; })()`);
-    const exportTo = async (file) => { fs.rmSync(file, { force: true }); stub.nextSave = { canceled: false, filePath: file }; wc.send('menu', 'exportPng'); for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(50); await sleep(300); stub.nextSave = null; };
+    const exportTo = async (file) => { fs.rmSync(file, { force: true }); stub.nextSave = { canceled: false, filePath: file }; await menuCmd('exportPng'); stub.nextSave = null; };
     const drawn = await js(`(() => { const r = window.__konaiDebug.applyOps([{ op: 'sequence', theme: 'pop', actors: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'web', label: 'Web' }, { key: 'api', label: 'API' }], messages: [{ from: 'user', to: 'web', label: '開く' }, { from: 'web', to: 'api', label: '認証' }, { from: 'api', to: 'web', label: '結果', kind: 'reply' }] }]); return JSON.parse(JSON.stringify(r)); })()`);
     if (!drawn.ok) throw new Error(`the drawing for the app's PNG checks was refused: ${drawn.error}`);
     await sleep(300);
@@ -6106,9 +6143,9 @@ module.exports = async (ctx) => {
     if (shotDir) fs.copyFileSync(appPng, path.join(shotDir, 'app-export.png'));
 
     // Opened again in the app: the drawing, as a new one with no file; given again, the kind goes on from it.
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     stub.nextOpen = { canceled: false, filePaths: [appPng] };
-    wc.send('menu', 'open'); await sleep(900);
+    await menuCmd('open');
     stub.nextOpen = null;
     check('開く with that picture opens its drawing again, with no file of its own', (await els()).length === count && await js(`window.__konaiDebug.state.filePath`) === null && await js(`window.__konaiDebug.state.kinds[0].kind`) === 'sequence'
       && (await toastNow()).includes('app-export.png に入っていた図を開きました'), await toastNow());
@@ -6121,20 +6158,20 @@ module.exports = async (ctx) => {
     const blurFile = path.join(profile, 'with-blur.konai');
     fs.writeFileSync(blurFile, JSON.stringify(withBlur));
     stub.nextOpen = { canceled: false, filePaths: [blurFile] };
-    wc.send('menu', 'open'); await sleep(900);
+    await menuCmd('open');
     stub.nextOpen = null;
     const blurPng = path.join(profile, 'app-export-blur.png');
     await exportTo(blurPng);
     check('a drawing with a blur is exported marked but without its drawing, and the app says why', (await els()).some((e) => e.type === 'blur') && fs.existsSync(blurPng) && markedAs(blurPng) && carriedIn(blurPng) === null
       && (await toastNow()).includes('ぼかしがあるので、この PNG には図を入れていません'), await toastNow());
     if (shotDir) fs.copyFileSync(blurPng, path.join(shotDir, 'app-export-with-blur.png'));
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
   }
 
   // ---- live sync, stage 1: the open drawing follows its file (changed here from outside, as an agent's server writes) ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_LIVE_SHOTS;
     const D = (expr) => js(`(() => { const d = window.__konaiDebug, s = d.state, live = s.live; return ${expr}; })()`);
@@ -6164,9 +6201,7 @@ module.exports = async (ctx) => {
     const made = await js(`(() => { const r = window.__konaiDebug.applyOps([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]); return JSON.parse(JSON.stringify(r)); })()`);
     if (!made.ok) throw new Error(`the drawing for live sync was refused: ${made.error}`);
     stub.nextSave = { canceled: false, filePath: file };
-    wc.send('menu', 'saveAs');
-    for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(50);
-    await sleep(400);
+    await menuCmd('saveAs');
     stub.nextSave = null;
     // The drawing in the middle of the window (not under the toolbar).
     await js(`(() => { const d = window.__konaiDebug; d.state.view = { zoom: 1, scrollX: 320, scrollY: 300 }; window.dispatchEvent(new Event('resize')); })()`);
@@ -6185,16 +6220,21 @@ module.exports = async (ctx) => {
     check('live: the selection and the view stay as they were', await D('[...s.selectedIds].join()') === selBefore && JSON.stringify(await view()) === JSON.stringify(viewBefore), JSON.stringify([await view(), viewBefore]));
     check('live: what came in is lit and said in a line; the drawing is as saved as its file', await D('live.lit && live.lit.ids.size') === 2 && (await noticeNow()) === 'ファイルが更新されました：1 個を足し、1 個を直しました' && await D('s.dirty') === false
       && await D('JSON.stringify(live.last)').then((t) => { const l = JSON.parse(t); return l.added === 1 && l.changed === 1 && l.removed === 0 && l.conflicts === 0; }), await noticeNow());
+    const litAt = await D('live.lit ? live.lit.at : null');
     if (shotDir) { await sleep(120); fs.writeFileSync(path.join(shotDir, '1-change-lit.png'), (await wc.capturePage()).toPNG()); }
-    await sleep(2700);
-    check('live: the light goes out by itself', await D('live.lit') === null);
+    // How long the light stays is looked at by the page's own clock, from when it was lit to the first frame
+    // without it: two and a half seconds, and a frame or two. (Waited for with ten seconds to spare, a light that
+    // stays eight seconds went by unseen.) Three seconds on a busy machine too: the light goes by the clock, not by
+    // how much work the page gets done, and only its last frame comes late (some 35 ms, five runs at once).
+    const litFor = await js(`new Promise((ok) => { const live = window.__konaiDebug.state.live, at = ${JSON.stringify(litAt)}, end = performance.now() + 10000; const look = () => { if (live.lit === null) ok(performance.now() - at); else if (performance.now() > end) ok(null); else requestAnimationFrame(look); }; look(); })`);
+    check('live: the light goes out by itself', typeof litAt === 'number' && litFor !== null && litFor < 3000, JSON.stringify({ litForMs: litFor === null ? 'still lit after 10 s' : Math.round(litFor) }));
 
     // One step of the history: undone and done again, and said.
     await key('z', ['control']); await sleep(300);
     check('live: the change from the file is one step: undo takes it away, and says what it was', (await els()).length === 5 && (await by('db')).labels.center === 'DB' && (await toastNow()) === 'ファイルからの変更を取り消しました', await toastNow());
     await key('y', ['control']); await sleep(300);
     check('live: redo brings it back', (await els()).length === 6 && (await by('db')).labels.center === 'PostgreSQL' && (await toastNow()) === 'ファイルからの変更をやり直しました', await toastNow());
-    wc.send('menu', 'save'); await sleep(500);
+    await menuCmd('save');
 
     // While the person drags, the change waits; when they let go, both stand: their move and the file's change.
     // (Grabbed by its top edge: an unfilled box is taken by its outline.)
@@ -6222,7 +6262,7 @@ module.exports = async (ctx) => {
     const doc = onDisk();
     boxLike(doc, 'db', 'queue', 0, -160, 'Queue');
     writeOver(file, JSON.stringify(doc, null, 2));
-    wc.send('menu', 'save'); await sleep(700);
+    await menuCmd('save');
     const saved = onDisk();
     check('live: saving takes in what the file holds first, then writes both — the person\'s move and the file\'s new box', saved.elements.some((e) => e.key === 'queue') && Math.abs(saved.elements.find((e) => e.key === 'web').x - moved.x) < 1 && !!(await by('queue')) && await D('s.dirty') === false);
 
@@ -6233,7 +6273,7 @@ module.exports = async (ctx) => {
     check('live: what both changed stays the person\'s; the rest of the file\'s change comes in; the line says what was not taken', both.took && (await by('db')).labels.center === '注文 DB' && (await by('cache')).labels.center === 'Redis'
       && (await noticeNow()).includes('ファイルの変更のうち 1 個は、あなたが直した要素だったので取り込んでいません') && await D('live.conflicts.length') === 1 && await D('s.dirty') === true, await noticeNow());
     if (shotDir) { await sleep(120); fs.writeFileSync(path.join(shotDir, '1-conflict-kept.png'), (await wc.capturePage()).toPNG()); }
-    wc.send('menu', 'save'); await sleep(500);
+    await menuCmd('save');
 
     // Out of sight: the view does not move; a pointer leads there.
     const viewStill = await view();
@@ -6242,27 +6282,29 @@ module.exports = async (ctx) => {
     check('live: a change out of sight does not move the view; a pointer shows where', far.took && JSON.stringify(await view()) === JSON.stringify(viewStill) && await js(`!document.getElementById('live-pointer').hidden`));
     if (shotDir) { await sleep(120); fs.writeFileSync(path.join(shotDir, '1-out-of-sight-pointer.png'), (await wc.capturePage()).toPNG()); }
     // (The view slides there: by the tests' clock, a third of the way through it is between the two views.)
-    const liveClock = (ms) => js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`);
+    // (What is shown at a time is drawn in the frame after the clock is set: waited for.)
+    const liveClock = async (ms) => { await js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`); await frames(); };
     // (A machine that asks for less motion — a Windows server does — would jump: the wish is set aside here.)
     await js(`window.__konaiDebug.state.live.osReduced = false`);
     await liveClock(1000);
     await click('#live-pointer'); await sleep(60);
-    await liveClock(1100); await sleep(60);
+    await liveClock(1100);
     const vMid = await view();
-    await liveClock(1400); await sleep(80);
+    await liveClock(1400);
     const farEl = await by('far'), v2 = await view();
-    await liveClock(null); await sleep(60);
+    await liveClock(null);
     await js(`window.__konaiDebug.state.live.osReduced = null`);
     check('leftovers: the pointer (and 見る) slides the view there rather than jumping', vMid.scrollX < viewStill.scrollX - 100 && vMid.scrollX > v2.scrollX + 1 && await js(`window.__konaiDebug.state.live.viewTo`) === null, JSON.stringify([viewStill, vMid, v2]));
     check('live: the pointer brings it into view', (farEl.x + v2.scrollX) * v2.zoom > 0 && (farEl.x + v2.scrollX) * v2.zoom < 1280 && await js(`document.getElementById('live-pointer').hidden`));
 
-    // Another file of the folder is nobody's business.
+    // Another file of the folder is nobody's business. (Nothing is to happen: the time a change takes to come in is given.)
     const countNow = (await els()).length;
     writeOver(path.join(dir, 'other.konai'), JSON.stringify(onDisk()));
     await sleep(600);
     check('live: another file of the same folder changes nothing', (await els()).length === countNow && await D('live.taken') === await D('live.taken'));
 
     // How long it takes: a small drawing, and a large one (2,000 boxes; then 20 pictures of half a megabyte each).
+    const heldBefore1 = await heldUp();
     const times = [];
     for (let i = 0; i < 5; i++) { const t = await outside((d4) => { d4.elements.find((e) => e.key === 'api').labels.center = `API ${i}`; }); times.push(t.ms); await sleep(120); }
     const small = { toScreenMs: times.slice().sort((a, b) => a - b)[2], mergeMs: await D('live.last.ms'), elements: (await els()).length };
@@ -6271,9 +6313,12 @@ module.exports = async (ctx) => {
     const bigDoc = { type: 'konai-draw', version: 2, elements: Array.from({ length: 2000 }, (_, i) => ({ ...one, id: `big${String(i).padStart(13, '0')}`, key: `n${i}`, x: (i % 50) * 220, y: Math.floor(i / 50) * 110, labels: { center: `箱 ${i}` } })), appState: {} };
     fs.writeFileSync(bigFile, JSON.stringify(bigDoc));
     stub.nextOpen = { canceled: false, filePaths: [bigFile] };
-    wc.send('menu', 'open'); await sleep(1500);
+    await menuCmd('open');
     stub.nextOpen = null;
     const bigTimes = [];
+    // (How slow the page is just now is looked at before and after each of the five: what a busy machine does to
+    // one of them is seen beside that one, not seconds away.)
+    const heldBig = [await heldUp()];
     for (let i = 0; i < 5; i++) {
       const takenBig = await D('live.taken'), t0 = Date.now();
       const d5 = JSON.parse(fs.readFileSync(bigFile, 'utf8'));
@@ -6282,10 +6327,14 @@ module.exports = async (ctx) => {
       const w0 = Date.now();
       writeOver(bigFile, text);
       while (Date.now() - w0 < 5000 && await D('live.taken') === takenBig) await sleep(15);
-      bigTimes.push({ toScreen: Date.now() - w0, merge: await D('live.last.ms') });
+      const toScreen = Date.now() - w0, merge = await D('live.last.ms');
       await sleep(150);
+      heldBig.push(await heldUp());
+      bigTimes.push({ toScreen, merge, quietMerge: merge / Math.max(heldBig[i], heldBig[i + 1]) });
     }
-    const large = { toScreenMs: bigTimes.map((t) => t.toScreen).sort((a, b) => a - b)[2], mergeMs: bigTimes.map((t) => t.merge).sort((a, b) => a - b)[2], elements: (await els()).length };
+    const middle = (list) => list.slice().sort((a, b) => a - b)[2];
+    // quietMergeMs: the time on a quiet machine — each of the five over how slow the page was beside it (1 on a quiet one).
+    const large = { toScreenMs: middle(bigTimes.map((t) => t.toScreen)), mergeMs: middle(bigTimes.map((t) => t.merge)), quietMergeMs: Math.round(middle(bigTimes.map((t) => t.quietMerge)) * 10) / 10, elements: (await els()).length };
     // Pictures: 20 of them, half a megabyte each (their bytes are not looked at again when only a box changes).
     const picDoc = JSON.parse(fs.readFileSync(bigFile, 'utf8'));
     picDoc.elements = picDoc.elements.slice(0, 200);
@@ -6295,7 +6344,7 @@ module.exports = async (ctx) => {
     const picFile = path.join(dir, 'pictures.konai');
     fs.writeFileSync(picFile, JSON.stringify(picDoc));
     stub.nextOpen = { canceled: false, filePaths: [picFile] };
-    wc.send('menu', 'open'); await sleep(1500);
+    await menuCmd('open');
     stub.nextOpen = null;
     const picTimes = [];
     for (let i = 0; i < 3; i++) {
@@ -6313,8 +6362,12 @@ module.exports = async (ctx) => {
     console.log(`LIVE-TIMES ${JSON.stringify(timing)}`);
     if (shotDir) fs.writeFileSync(path.join(shotDir, 'times-stage1.json'), `${JSON.stringify(timing, null, 1)}\n`);
     // The limits are wide (this machine is often busy); the numbers themselves are kept with the samples.
-    check('live: a change is on screen within a second — a small drawing, 2,000 boxes, and 20 pictures', small.toScreenMs < 1000 && large.toScreenMs < 1500 && pictures.toScreenMs < 1500, JSON.stringify(timing));
-    check('live: taking a change into 2,000 boxes holds the page for less than a fifth of a second', large.mergeMs < 200, JSON.stringify(large));
+    // They are times by the clock: on a machine busy with something else they are given as many times over as
+    // the page is slower just now than on a quiet machine (1 on a quiet one: the limits as written. See heldUp
+    // in wait.cjs).
+    const held1 = Math.max(heldBefore1, await heldUp(), ...heldBig);
+    check('live: a change is on screen within a second — a small drawing, 2,000 boxes, and 20 pictures', small.toScreenMs < 1000 * held1 && large.toScreenMs < 1500 * held1 && pictures.toScreenMs < 1500 * held1, JSON.stringify({ ...timing, heldUp: Math.round(held1 * 100) / 100 }));
+    check('live: taking a change into 2,000 boxes holds the page for less than a fifth of a second', large.quietMergeMs < 200, JSON.stringify({ ...large, heldUp: heldBig.map((h) => Math.round(h * 100) / 100) }));
 
     // A drawing opened after it: the first one's file is followed no more.
     const keptCount = (await els()).length;
@@ -6326,14 +6379,13 @@ module.exports = async (ctx) => {
     const emptyFile = path.join(dir, 'empty.konai');
     fs.writeFileSync(emptyFile, JSON.stringify({ type: 'konai-draw', version: 2, elements: [], appState: {} }));
     stub.nextOpen = { canceled: false, filePaths: [emptyFile] };
-    wc.send('menu', 'open'); await sleep(900);
+    await menuCmd('open');
     stub.nextOpen = null;
     const takenEmpty = await D('live.taken');
     writeOver(emptyFile, JSON.stringify({ type: 'konai-draw', version: 2, elements: [{ ...one, id: 'first00000000001', key: 'first', x: 9000, y: 7000, labels: { center: 'はじめ' } }], appState: {} }));
-    for (let i = 0; i < 150 && await D('live.taken') === takenEmpty; i++) await sleep(20);
-    await sleep(200);
-    const v3 = await view(), firstEl = await by('first');
-    check('live: the first elements drawn into an empty drawing are brought into view', !!firstEl && (firstEl.x + v3.scrollX) * v3.zoom > 0 && (firstEl.x + v3.scrollX) * v3.zoom < 1280 && (firstEl.y + v3.scrollY) * v3.zoom > 0 && (firstEl.y + v3.scrollY) * v3.zoom < 800, JSON.stringify(v3));
+    await until('the change of the empty drawing\'s file to be taken in', async () => await D('live.taken') !== takenEmpty);
+    // (The view goes there a moment after the change is taken in.)
+    await soon('live: the first elements drawn into an empty drawing are brought into view', async () => { const v3 = await view(), firstEl = await by('first'); return !!firstEl && (firstEl.x + v3.scrollX) * v3.zoom > 0 && (firstEl.x + v3.scrollX) * v3.zoom < 1280 && (firstEl.y + v3.scrollY) * v3.zoom > 0 && (firstEl.y + v3.scrollY) * v3.zoom < 800; }, async () => JSON.stringify(await view()));
     fs.rmSync(emptyFile);
     for (let i = 0; i < 150 && !(await noticeNow()).includes('ファイルが見つかりません'); i++) await sleep(20);
     check('live: the file gone is said, the drawing stays, and it is followed no more', (await noticeNow()).includes('ファイルが見つかりません') && (await els()).length === 1 && await D('live.base') === null, await noticeNow());
@@ -6344,7 +6396,7 @@ module.exports = async (ctx) => {
       const drawFile = path.join(dir, 'drawn.konai');
       fs.writeFileSync(drawFile, JSON.stringify({ type: 'konai-draw', version: 2, elements: [], appState: {} }));
       stub.nextOpen = { canceled: false, filePaths: [drawFile] };
-      wc.send('menu', 'open'); await sleep(900);
+      await menuCmd('open');
       stub.nextOpen = null;
       const steps = [
         [{ op: 'diagram', layout: 'LR', nodes: [{ key: 'user', label: '利用者', shape: 'person' }, { key: 'lb', label: 'ロードバランサー' }], edges: [{ from: 'user', to: 'lb' }] }],
@@ -6370,13 +6422,13 @@ module.exports = async (ctx) => {
       check('live: a drawing drawn in five steps from outside is on screen at the end, each step kept as pictures; while the person only watches, the whole of it stays in view', (await els()).length === doc2.elements.length && frame === 21 && allIn, `${frame} frames`);
     }
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
   }
 
   // ---- live sync, stage 2: taking turns — linked, saved by itself, what is selected told, an agent's change named ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_LIVE_SHOTS;
     const crypto = require('node:crypto');
@@ -6411,10 +6463,13 @@ module.exports = async (ctx) => {
     const made = await js(`(() => { const r = window.__konaiDebug.applyOps([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]); return JSON.parse(JSON.stringify(r)); })()`);
     if (!made.ok) throw new Error(`the drawing for live sync was refused: ${made.error}`);
     stub.nextSave = { canceled: false, filePath: file };
-    wc.send('menu', 'saveAs');
-    for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(50);
-    await sleep(700);
+    await menuCmd('saveAs');
     stub.nextSave = null;
+    // (Told in a file the main process writes a moment after the save.)
+    await until('the app to tell which drawing it has open', () => sameFile(lineOf()?.file, file));
+    // Not linked is something that must not happen: there is nothing to wait for, so a fixed wait stays, and it is
+    // looked at once after it (a drawing linked by its own save 0.4 s later went by unseen when this was waited for).
+    await sleep(700);
     check('live: the app tells which drawing it has open; it is not linked until the file changes outside', sameFile(lineOf()?.file, file) && lineOf().selected.length === 0 && await D('live.linked') === false && await js(`document.getElementById('live-indicator').hidden`), JSON.stringify(lineOf()));
 
     // An agent's change: named as the AI's, and from then on the drawing is linked.
@@ -6427,17 +6482,28 @@ module.exports = async (ctx) => {
     await key('y', ['control']); await sleep(300);
 
     // The person's change goes to the file by itself, a moment after they stop.
+    // (What was undone and done again above is saved by itself too: that save is over before the change below is
+    // made. A change made while it was on its way — on a busy machine — was counted with it and, the drawing
+    // marked saved when that save ended, never written: see the note in the pull request.)
+    await until('the save of what was done before to be over', async () => await D('s.dirty === false && live.saving === false'));
+    // That save, too, is made once: one that follows it by itself must not happen, so a fixed wait stays, and the
+    // saves are counted from after it. (Counted from at once, a second save 0.1 s later took the change below with
+    // it, and the count came out right.)
+    await sleep(400);
     const savesBefore = await D('live.saves');
-    await js(`window.__konaiDebug.applyOps([{ op: 'update', id: 'web', set: { label: '画面' } }])`);
-    await js(`(() => { const d = window.__konaiDebug; d.state.dirty = true; })()`);
-    for (let i = 0; i < 100 && await D('live.saves') === savesBefore; i++) await sleep(50);
-    await sleep(200);
-    check('live: while linked, the person\'s change is saved to the file by itself', await D('live.saves') === savesBefore + 1 && onDisk().elements.find((e) => e.key === 'web').labels.center === '画面' && onDisk().elements.some((e) => e.key === 'cache') && await D('s.dirty') === false);
+    // (The change and its mark of unsaved in one go: the mark set a moment later — on a busy machine after the
+    // save had begun — made the drawing unsaved again, and it was saved a second time.)
+    await js(`(() => { const d = window.__konaiDebug; d.applyOps([{ op: 'update', id: 'web', set: { label: '画面' } }]); d.state.dirty = true; })()`);
+    await until('the person\'s change to be saved by itself', async () => await D('live.saves') !== savesBefore);
+    await until('the saved file to have the person\'s change', async () => onDisk().elements.find((e) => e.key === 'web').labels.center === '画面' && await D('s.dirty') === false);
+    // Saved once, not twice: a second save must not happen, so a fixed wait stays and the count is looked at after it.
+    await sleep(300);
+    check('live: while linked, the person\'s change is saved to the file by itself', await D('live.saves') === savesBefore + 1 && onDisk().elements.find((e) => e.key === 'web').labels.center === '画面' && onDisk().elements.some((e) => e.key === 'cache') && await D('s.dirty') === false, JSON.stringify({ saves: await D('live.saves'), before: savesBefore }));
 
     // What is selected is told through the state file.
     await js(`(() => { const d = window.__konaiDebug; d.select(d.state.elements.filter((e) => e.key === 'api' || e.key === 'api>db').map((e) => e.id)); })()`);
     for (let i = 0; i < 60 && (lineOf()?.selected ?? []).length !== 2; i++) await sleep(50);
-    check('live: what the person has selected is told to an agent\'s server, by key', JSON.stringify(lineOf()?.selected) === '["api","api>db"]' && sameFile(lineOf().file, file) && Date.now() - lineOf().at < 5000, JSON.stringify(lineOf()));
+    await soon('live: what the person has selected is told to an agent\'s server, by key', async () => JSON.stringify(lineOf()?.selected) === '["api","api>db"]' && sameFile(lineOf().file, file) && Date.now() - lineOf().at < 5000, async () => JSON.stringify(lineOf()));
 
     // 右クリック → AI に渡す名前をコピー.
     clipboard.writeText('');
@@ -6477,17 +6543,24 @@ module.exports = async (ctx) => {
     const after = await agent((doc) => { boxLike(doc, 'db', 'late', 0, -160, 'Late'); }, 800);
     check('live: つながりを切る ends it: a later change of the file is not taken, and the app\'s line is gone', !after && (await els()).length === countCut && await D('live.linked') === false && await js(`document.getElementById('live-indicator').hidden`) && lineOf() === null, JSON.stringify(lineOf()));
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
   }
 
   // ---- live sync, stage 3: how it feels — what merely moved, the wait said, appearing in turn, sliding, following ----
   {
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_POLISH_SHOTS;
     const crypto = require('node:crypto');
     const D = (expr) => js(`(() => { const d = window.__konaiDebug, s = d.state, live = s.live; return ${expr}; })()`);
+    // What a change looks like depends on how long ago the person touched the app (a change within two seconds of
+    // a touch is shown shorter; the view goes after one only three seconds after). The checks below are of a
+    // person who has not touched it for a while: that is said to the app here, in place of waiting those seconds
+    // by the clock each time (some forty seconds in all). Said as just over the limit — touched 2.2 s ago where
+    // two seconds is the limit, 3.1 s where three is — not as long ago: a limit grown longer (a show that stays
+    // short for a minute, a view that waits a minute to follow) then fails the checks, as it did when they waited.
+    const untouchedFor = (ms) => D(`(live.touched = performance.now() - ${ms}, true)`);
     const by = async (k) => (await els()).find((e) => e.key === k);
     const noticeNow = () => js(`(() => { const n = document.getElementById('live-notice'); return n.hidden ? '' : document.getElementById('live-words').textContent; })()`);
     const dir = path.join(profile, 'live3');
@@ -6517,14 +6590,13 @@ module.exports = async (ctx) => {
     };
     const boxLike = (doc, k, key, dx, dy, label) => { const src = doc.elements.find((e) => e.key === k); doc.elements.push({ ...src, id: `${key}-id-0000000000`.slice(0, 16), key, x: src.x + dx, y: src.y + dy, labels: { center: label } }); };
     // The tests' clock: what is shown at a time can be looked at, whatever the machine's pace.
-    const clock = (ms) => js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`);
+    // What is shown at a time is drawn in the frame after the clock is set: waited for (two frames of the page).
+    const clock = async (ms) => { await js(`(() => { const d = window.__konaiDebug; d.state.live.clock = ${ms}; window.dispatchEvent(new Event('resize')); })()`); await frames(); };
     await js(`(() => { const d = window.__konaiDebug; d.state.live.autosave = false; d.state.live.clock = 0; d.state.live.osReduced = false; d.state.livePrefs = { motion: 'auto', reveal: true, follow: true, pinned: false }; d.state.view = { zoom: 1, scrollX: 320, scrollY: 300 }; window.dispatchEvent(new Event('resize')); })()`);
     const made = await js(`(() => { const r = window.__konaiDebug.applyOps([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]); return JSON.parse(JSON.stringify(r)); })()`);
     if (!made.ok) throw new Error(`the drawing for live sync was refused: ${made.error}`);
     stub.nextSave = { canceled: false, filePath: file };
-    wc.send('menu', 'saveAs');
-    for (let i = 0; i < 100 && !fs.existsSync(file); i++) await sleep(50);
-    await sleep(600);
+    await menuCmd('saveAs');
     stub.nextSave = null;
 
     // 3-1: what merely moved is neither lit nor counted.
@@ -6543,12 +6615,13 @@ module.exports = async (ctx) => {
     await clock(1000);
     const waiting = await agent((doc) => { doc.elements.find((e) => e.key === 'web').labels.center = '画面'; }, 600);
     check('polish: while the person types, a change waits, and nothing is said at first', !waiting && await D('!!live.waiting') && (await noticeNow()) === '' && (await by('web')).labels.center === 'Web');
-    await clock(2600); await sleep(450);
-    check('polish: after a second and a half the wait is said (below, away from what is typed), and the mark says it waits', (await noticeNow()) === 'AI の変更が待っています（操作を終えると取り込みます）' && await js(`document.getElementById('live-indicator').textContent`) === '● つながっています（自動保存なし）（待ち）'
-      && await js(`document.getElementById('live-now').hidden`) && await D('!!d.state.live.waiting'), `${await noticeNow()} | ${await js(`document.getElementById('live-indicator').textContent`)}`);
+    // (The page looks at its clock a few times a second: what it says then is waited for.)
+    await clock(2600);
+    await soon('polish: after a second and a half the wait is said (below, away from what is typed), and the mark says it waits', async () => (await noticeNow()) === 'AI の変更が待っています（操作を終えると取り込みます）' && await js(`document.getElementById('live-indicator').textContent`) === '● つながっています（自動保存なし）（待ち）'
+      && await js(`document.getElementById('live-now').hidden`) && await D('!!d.state.live.waiting'), async () => `${await noticeNow()} | ${await js(`document.getElementById('live-indicator').textContent`)}`);
     if (shotDir) { await sleep(150); fs.writeFileSync(path.join(shotDir, '3-1-change-waits.png'), (await wc.capturePage()).toPNG()); }
-    await clock(11200); await sleep(450);
-    check('polish: after ten seconds 今すぐ取り込む is offered', await js(`!document.getElementById('live-now').hidden`));
+    await clock(11200);
+    await soon('polish: after ten seconds 今すぐ取り込む is offered', async () => await js(`!document.getElementById('live-now').hidden`));
     await click('#live-now'); await sleep(500);
     check('polish: 今すぐ取り込む keeps what was typed, takes the change in at once, and the mark is as before', (await els()).some((e) => e.type === 'text' && e.text === '書きかけ') && (await by('web')).labels.center === '画面' && await D('live.last.waited') === true
       && await js(`document.getElementById('live-indicator').textContent`) === '● つながっています（自動保存なし）' && await js(`document.getElementById('live-now').hidden`), JSON.stringify(await D('JSON.stringify(live.last)')));
@@ -6558,7 +6631,7 @@ module.exports = async (ctx) => {
     const seen = async (k) => (await shown()).find((e) => e.key === k);
     const countBefore = (await els()).length;
     // (The person has not touched anything for a while: the show takes its full time.)
-    await sleep(2200);
+    await untouchedFor(2200);
     await clock(20000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'mail', label: 'メール' }, { key: 'queue', label: 'キュー' }], edges: [{ from: 'api', to: 'queue' }, { from: 'queue', to: 'mail' }] }]);
     const motion = JSON.parse(await D('JSON.stringify(live.motion)'));
@@ -6576,11 +6649,11 @@ module.exports = async (ctx) => {
       if (!shotDir) return;
       for (let t = 0, n = 0; t <= total + 50; t += 50, n++) { await clock(from + t); await sleep(60); fs.writeFileSync(path.join(shotDir, `${name}-${String(n).padStart(2, '0')}.png`), (await wc.capturePage()).toPNG()); }
     };
-    await sleep(2200);
+    await untouchedFor(2200);
     await clock(24000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'f1', label: '検索' }, { key: 'f2', label: '索引' }, { key: 'f3', label: '集計' }], edges: [{ from: 'api', to: 'f1' }, { from: 'f1', to: 'f2' }, { from: 'f2', to: 'f3' }] }]);
     await film('3-2-appearing', 24000, JSON.parse(await D('JSON.stringify(live.motion)'))?.total ?? 600);
-    await clock(26000); await sleep(100);
+    await clock(26000);
     // The person's touch ends the show at once; what they then take hold of is where it will be.
     await clock(30000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'log', label: 'ログ' }], edges: [{ from: 'api', to: 'log' }] }]);
@@ -6589,24 +6662,26 @@ module.exports = async (ctx) => {
     mouse('mouseMove', 1100, 700); mouse('mouseDown', 1100, 700); mouse('mouseUp', 1100, 700); await sleep(200);
     check('polish: a press of the person ends the show at once', midShow < allNow && await D('live.motion') === null && (await shown()).length === allNow, `${midShow} ${allNow}`);
     // The next change ends the show before it and begins its own.
-    await sleep(2100);
+    await untouchedFor(2200);
     await clock(40000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'm1', label: '監視' }], edges: [{ from: 'log', to: 'm1' }] }]);
     await clock(40010);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'm2', label: '通知' }], edges: [{ from: 'm1', to: 'm2' }] }]);
     check('polish: the next change ends the show before it: what that one added is there, and the new one\'s show begins', !!(await seen('m1')) && (await seen('m1')).opacity === 100 && !(await seen('m2')) && await D('live.motion.appearing') === 2, JSON.stringify(await D('JSON.stringify(live.motion)')));
-    await clock(42000); await sleep(100);
+    await clock(42000);
     // A change that had to wait comes in at once, without show.
     await key('t'); await sleep(150);
-    await clickAt(1180, 150); await sleep(200);
+    await clickAt(1180, 150);
+    // (The text box opens a moment after the click, in a task of its own: typed into before that, the letter went nowhere.)
+    await until('the text box to open', `(() => { const t = document.getElementById('text-editor'); return !t.hidden && document.activeElement === t && !t.classList.contains('standby'); })()`);
     await js(`(() => { const t = document.getElementById('text-editor'); t.value = 'x'; t.dispatchEvent(new Event('input')); })()`);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'w1', label: '待った' }], edges: [{ from: 'm2', to: 'w1' }] }], 500);
-    await key('Escape'); await sleep(600);
-    check('polish: a change that waited for the person comes in at once, without show', !!(await by('w1')) && await D('live.motion') === null && await D('live.last.waited') === true, JSON.stringify([!!(await by('w1')), await D('JSON.stringify(live.motion)'), await D('JSON.stringify(live.last)'), await D('!!live.waiting'), await D('!!d.state.live.waiting')]));
+    await key('Escape');
+    await soon('polish: a change that waited for the person comes in at once, without show', async () => !!(await by('w1')) && await D('live.motion') === null && await D('live.last.waited') === true, async () => JSON.stringify([!!(await by('w1')), await D('JSON.stringify(live.motion)'), await D('JSON.stringify(live.last)'), await D('!!live.waiting'), await D('!!d.state.live.waiting')]));
     await key('v');
     // Less motion: by the app's own setting, and by the system's wish.
     await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; })()`);
-    await sleep(2100);
+    await untouchedFor(2200);
     await clock(50000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'q1', label: '静か' }], edges: [{ from: 'w1', to: 'q1' }] }]);
     check('polish: with 動き off the change is there at once — still lit and said', await D('live.motion') === null && !!(await seen('q1')) && await D('live.lit.ids.size') === 2 && (await noticeNow()) === 'AI が 2 個を足しました', await noticeNow());
@@ -6639,36 +6714,36 @@ module.exports = async (ctx) => {
     const placeNow = async (k) => { const e = await seen(k); return e ? { x: e.x, y: e.y } : null; };
     const webLine = await D(`(() => { const w = s.elements.find((e) => e.key === 'web'); return s.elements.find((e) => e.startBinding?.elementId === w.id || e.endBinding?.elementId === w.id)?.id ?? null; })()`);
     const lineNow = async () => (await shown()).find((e) => e.id === webLine);
-    await sleep(2200);
+    await untouchedFor(2200);
     await clock(60000);
     const web0 = await by('web'), line0 = await lineNow();
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 200 }]);
     const slide = JSON.parse(await D('JSON.stringify(live.motion)'));
     const atStart = await placeNow('web');
-    await clock(60080); await sleep(60);
+    await clock(60080);
     const onWay = await placeNow('web'), lineOnWay = await lineNow();
     check('polish: a box that merely moved slides — it starts where it stood, is most of the way after a third of 240 ms, and its line comes with it',
       slide?.moving === 1 && slide?.appearing === 0 && slide?.total === 240 && near(atStart.y, web0.y) && onWay.y > web0.y + 100 && onWay.y < web0.y + 199
       && !!webLine && !!line0 && !!lineOnWay && (Math.abs(lineOnWay.y - line0.y) > 20 || Math.abs(lineOnWay.height - line0.height) > 20) && (await by('web')).y === web0.y + 200,
       JSON.stringify([slide, web0.y, atStart, onWay, line0, lineOnWay]));
     check('polish: a move is said as a move and is not lit', (await noticeNow()) === 'AI が 1 個を動かしました' && await D('live.lit.ids.size') === 0, await noticeNow());
-    await clock(60250); await sleep(60);
+    await clock(60250);
     check('polish: after 240 ms the box stands in its place and the show is over', await D('live.motion') === null && near((await placeNow('web')).y, web0.y + 200, 0.01));
     // The next change while one slides: the box goes on from where it is shown — whether the next change moves it again or not.
-    await sleep(2200);
+    await untouchedFor(2200);
     await clock(62000);
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: -200 }]);
     await film('3-3-sliding', 62000, 240);
-    await clock(64000); await sleep(100);
-    await sleep(2200);
+    await clock(64000);
+    await untouchedFor(2200);
     await clock(64100);
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 200 }]);
-    await clock(64180); await sleep(60);
+    await clock(64180);
     const mid1 = await placeNow('web');
     await agentOps([{ op: 'move', ids: ['web'], dx: 300, dy: 0 }]);
     const mid2 = await placeNow('web'), again = JSON.parse(await D('JSON.stringify(live.motion)'));
     check('polish: moved again while it slides, the box goes on from where it is shown', again?.moving === 1 && near(mid2.x, mid1.x) && near(mid2.y, mid1.y) && mid1.y > web0.y + 50 && (await by('web')).x === web0.x + 300, JSON.stringify([mid1, mid2, again]));
-    await clock(64260); await sleep(60);
+    await clock(64260);
     const mid3 = await placeNow('web');
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 's1', label: '滑る間に' }], edges: [{ from: 'q3', to: 's1' }] }]);
     const mid4 = await placeNow('web'), both = JSON.parse(await D('JSON.stringify(live.motion)'));
@@ -6680,8 +6755,8 @@ module.exports = async (ctx) => {
     const s1in = await seen('s1');
     check('polish: what was added waits for the slide (240 ms), then appears', before240 && !!s1in && s1in.opacity > 0 && s1in.opacity < 100 && near((await placeNow('web')).x, web0.x + 300, 0.01), JSON.stringify([before240, s1in]));
     // A touch ends a slide too.
-    await clock(66000); await sleep(100);
-    await sleep(2200);
+    await clock(66000);
+    await untouchedFor(2200);
     await agentOps([{ op: 'move', ids: ['web'], dx: -300, dy: -200 }]);
     const sliding = (await D('live.motion.moving')) === 1;
     await wc.sendInputEvent({ type: 'mouseDown', x: 1180, y: 150, button: 'left', clickCount: 1 }); await wc.sendInputEvent({ type: 'mouseUp', x: 1180, y: 150, button: 'left', clickCount: 1 }); await sleep(150);
@@ -6690,7 +6765,7 @@ module.exports = async (ctx) => {
     await key('Escape'); await sleep(100);
     // No slide: with less motion, out of sight at both ends, and a move one would not see.
     await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; })()`);
-    await sleep(2200);
+    await untouchedFor(2200);
     await clock(68000);
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 120 }]);
     check('polish: with 動き off a moved box stands in its place at once', await D('live.motion') === null && near((await placeNow('web')).y, web0.y + 120, 0.01) && (await noticeNow()) === 'AI が 1 個を動かしました', await noticeNow());
@@ -6703,30 +6778,31 @@ module.exports = async (ctx) => {
     await js(`(() => { const d = window.__konaiDebug; d.state.view = ${viewWas}; window.dispatchEvent(new Event('resize')); })()`);
     await sleep(200);
     // ---- leftovers: the frame of a selected element slides with it; what moved and was reworded slides too ----
-    await sleep(2200);
-    await clock(71000); await sleep(60);
+    await untouchedFor(2200);
+    await clock(71000);
     const webS = await by('web');
-    await js(`window.__konaiDebug.select([${JSON.stringify(webS.id)}])`); await sleep(100);
+    // (The frame shown is kept when the page draws: looked at after it has.)
+    await js(`window.__konaiDebug.select([${JSON.stringify(webS.id)}])`); await frames();
     const frame0 = await js(`window.__konaiDebug.frameShown()`);
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 160 }]);
-    await clock(71060); await sleep(60);
+    await clock(71060);
     const frameMid = await js(`window.__konaiDebug.frameShown()`), webMid = await placeNow('web');
     check('leftovers: while a selected box slides its selection frame is where the box is shown, not where it will stand',
       !!frame0 && !!frameMid && near(frameMid.y - frame0.y, webMid.y - webS.y, 1) && webMid.y > webS.y + 40 && webMid.y < webS.y + 159, JSON.stringify([frame0, frameMid, webS.y, webMid]));
-    await clock(71300); await sleep(80);
+    await clock(71300);
     const frameEnd = await js(`window.__konaiDebug.frameShown()`);
     check('leftovers: after the slide the frame stands round the box in its place', near(frameEnd.y - frame0.y, 160, 0.5) && await D('live.motion') === null, JSON.stringify(frameEnd));
     await key('Escape'); await sleep(100);
-    await sleep(2200);
-    await clock(72000); await sleep(60);
+    await untouchedFor(2200);
+    await clock(72000);
     await agentOps([{ op: 'update', id: 'web', set: { label: 'Web（新しい名前）', y: webS.y } }]);
     const carriedShow = JSON.parse(await D('JSON.stringify(live.motion)')), carried0 = await placeNow('web');
-    await clock(72080); await sleep(60);
+    await clock(72080);
     const carriedMid = await placeNow('web');
     check('leftovers: a box that moved and was reworded slides to its place too — said and lit as reworked',
       carriedShow?.moving === 1 && near(carried0.y, webS.y + 160, 2) && carriedMid.y < webS.y + 60 && carriedMid.y > webS.y + 0.5 && (await noticeNow()) === 'AI が 1 個を直しました' && await D('live.lit.ids.size') === 1,
       JSON.stringify([carriedShow, carried0, carriedMid, await noticeNow()]));
-    await clock(72300); await sleep(80);
+    await clock(72300);
     check('leftovers: it stands in its place when the slide is over', await D('live.motion') === null && near((await placeNow('web')).y, webS.y, 0.01));
     await agentOps([{ op: 'update', id: 'web', set: { label: 'Web' } }]);
     await sleep(300);
@@ -6739,7 +6815,7 @@ module.exports = async (ctx) => {
     const pointerShown = () => js(`!document.getElementById('live-pointer').hidden`);
     const farBox = (k, x, y, label) => ({ op: 'create', element: { type: 'rectangle', key: k, x, y, width: 160, height: 80, labels: { center: label } } });
     // Off (the person moved the view long ago): a change out of sight is pointed at, the view stays.
-    await sleep(3100);
+    await untouchedFor(3100);
     await clock(80000);
     const v0 = await viewNow();
     await agentOps([farBox('far0', 6000, 200, '遠く 0')]);
@@ -6751,23 +6827,23 @@ module.exports = async (ctx) => {
     check('polish: 追いかける is switched on in the mark\'s menu — an eye in the mark (in the dot\'s place), kept in the preferences', (await readPrefs()).live.pinned === true
       && await js(`(() => { const e = document.getElementById('live-eye'), i = document.getElementById('live-indicator'); const a = e.getBoundingClientRect(), b = i.getBoundingClientRect(); return !e.hidden && a.left >= b.left && a.right <= b.left + 34 && !i.textContent.startsWith('●') && i.textContent.startsWith('つながっています') && document.getElementById('live-follow').textContent === '追いかけるのを止める'; })()`), JSON.stringify((await readPrefs()).live));
     if (shotDir) { await click('#live-indicator'); await sleep(250); fs.writeFileSync(path.join(shotDir, '3-4-following-menu.png'), (await wc.capturePage()).toPNG()); await click('#live-indicator'); await sleep(200); }
-    await sleep(3100);
+    await untouchedFor(3100);
     await clock(82000);
     const v1 = await viewNow();
     await agentOps([farBox('far1', 5000, 3000, '遠く 1')]);
     const go = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo, live.motion])'));
     const vStart = await viewNow(), hiddenYet = !(await seen('far1'));
-    await clock(82100); await sleep(60);
+    await clock(82100);
     const vMid = await viewNow(), stillHidden = !(await seen('far1'));
-    await clock(82310); await sleep(60);
+    await clock(82310);
     const vEnd = await viewNow(), far1 = await seen('far1');
     check('polish: with 追いかける the view slides (300 ms) to a change out of sight — its middle to the middle, the zoom as it was — and only then the change is shown',
       go[0] === 'pinned' && !!go[1] && go[2]?.at === 82300 && sameView(vStart, v1) && hiddenYet && stillHidden && !sameView(vMid, v1) && !sameView(vMid, go[1]) && sameView(vEnd, go[1]) && vEnd.zoom === v1.zoom
       && inMiddle(await onScreen('far1')) && !!far1 && far1.opacity > 0 && far1.opacity < 100 && !(await pointerShown()) && await D('live.viewTo') === null,
       JSON.stringify([go, v1, vMid, vEnd, await onScreen('far1'), far1]));
-    await clock(84000); await sleep(100);
+    await clock(84000);
     // What is all in sight already does not move the view.
-    await sleep(3100);
+    await untouchedFor(3100);
     await agentOps([{ op: 'update', id: 'far1', set: { labels: { center: 'ここ' } } }]);
     check('polish: a change that is all in sight does not move the view', sameView(await viewNow(), vEnd) && await D('live.viewTo') === null && await D('live.follow') === 'pinned');
     // Right after the person touched the app the view is left alone (3 s): the change is pointed at.
@@ -6779,54 +6855,54 @@ module.exports = async (ctx) => {
     /** The person turns the wheel: waited for until the view has moved (a busy machine takes its time). */
     const wheelAway = async () => { const was = await viewNow(); wc.sendInputEvent({ type: 'mouseWheel', x: 700, y: 500, deltaX: 0, deltaY: -240, canScroll: true }); for (let i = 0; i < 60 && sameView(await viewNow(), was); i++) await sleep(50); await sleep(300); return viewNow(); };
     const vWheeled = await wheelAway();
-    await sleep(3100);
+    await untouchedFor(3100);
     await clock(88000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'far3', label: '遠く 3' }, { key: 'far4', label: '遠く 4' }], edges: [{ from: 'far2', to: 'far3' }, { from: 'far3', to: 'far4' }] }]);
     const go2 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo])'));
     await film('3-4-following', 88000, 300 + (JSON.parse(await D('JSON.stringify(live.motion)'))?.total ?? 300));
     // (The pictures are taken only when asked for: the clock is put past the slide either way.)
-    await clock(89900); await sleep(100);
+    await clock(89900);
     check('polish: 追いかける stays on when the person moves the view — the next change is followed again', !sameView(vWheeled, vEnd) && go2[0] === 'pinned' && !!go2[1] && sameView(await viewNow(), go2[1]) && (await readPrefs()).live.pinned === true, JSON.stringify([vWheeled, go2, await viewNow()]));
     // The next change while the view slides: it turns to the new place from where it is.
-    await clock(90000); await sleep(100);
-    await sleep(3100);
+    await clock(90000);
+    await untouchedFor(3100);
     await agentOps([farBox('far5', 9000, -3000, '遠く 5')]);
     const to5 = JSON.parse(await D('JSON.stringify(live.viewTo)'));
-    await clock(90120); await sleep(60);
+    await clock(90120);
     const vOnWay = await viewNow();
     await agentOps([farBox('far6', -7000, 5000, '遠く 6')]);
     const to6 = JSON.parse(await D('JSON.stringify(live.viewTo)')), vTurn = await viewNow();
     await clock(90120 + 310); await sleep(60);
     check('polish: a change while the view slides turns it to the new place from where it is', !!to5 && !!to6 && !sameView(to5, to6) && sameView(vTurn, vOnWay) && !sameView(vOnWay, to5) && sameView(await viewNow(), to6) && inMiddle(await onScreen('far6')), JSON.stringify([to5, to6, vOnWay, vTurn]));
     // A touch while the view slides: it stays where it has come to.
-    await clock(92000); await sleep(100);
-    await sleep(3100);
+    await clock(92000);
+    await untouchedFor(3100);
     await agentOps([farBox('far7', 3000, 9000, '遠く 7')]);
     const to7 = JSON.parse(await D('JSON.stringify(live.viewTo)'));
-    await clock(92100); await sleep(60);
+    await clock(92100);
     const vHeld = await viewNow();
     await key('v'); await sleep(100);
-    await clock(92400); await sleep(60);
+    await clock(92400);
     check('polish: a touch while the view slides leaves it where it has come to', !!to7 && sameView(await viewNow(), vHeld) && !sameView(vHeld, to7) && await D('live.viewTo') === null && !!(await seen('far7')), JSON.stringify([to7, vHeld]));
     // Changes all over a big drawing (more than three screens apart): the whole drawing.
     await js(`(() => { const d = window.__konaiDebug; d.state.view = { ...d.state.view, zoom: 1 }; window.dispatchEvent(new Event('resize')); })()`);
-    await sleep(3100);
+    await untouchedFor(3100);
     await clock(94000);
     const zoomWas = (await viewNow()).zoom;
     await agentOps([farBox('wide1', -3000, 0, '左の端'), farBox('wide2', 3000, 0, '右の端')]);
-    await clock(94310); await sleep(60);
+    await clock(94310);
     const wideView = await viewNow(), w1 = await onScreen('wide1'), w2 = await onScreen('wide2');
     check('polish: changes more than three screens apart show the whole drawing', wideView.zoom < zoomWas && w1[0] > 0 && w1[0] < 1 && w2[0] > 0 && w2[0] < 1 && w1[1] > 0 && w1[1] < 1, JSON.stringify([zoomWas, wideView, w1, w2]));
-    await clock(96000); await sleep(100);
+    await clock(96000);
     // Less motion: the view is there at once.
     await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; d.state.view = { ...d.state.view, zoom: 1 }; })()`);
-    await sleep(3100);
+    await untouchedFor(3100);
     await agentOps([farBox('far8', 2000, -6000, '遠く 8')]);
     check('polish: with 動き off the view is on the change at once', await D('live.viewTo') === null && inMiddle(await onScreen('far8')) && await D('live.motion') === null, JSON.stringify(await onScreen('far8')));
     await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'auto' }; })()`);
     // 変更を追って視点を動かす off (the settings): the view never moves; the menu has no 追いかける, no eye.
     await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, follow: false }; window.dispatchEvent(new Event('resize')); })()`);
-    await sleep(3100);
+    await untouchedFor(3100);
     const vFixed = await viewNow();
     await agentOps([farBox('far9', -3000, 7000, '遠く 9')]);
     check('polish: with 変更を追って視点を動かす off the view never moves — the change is pointed at; no 追いかける in the menu, no eye', sameView(await viewNow(), vFixed) && await D('live.follow') === 'off' && await pointerShown()
@@ -6836,7 +6912,7 @@ module.exports = async (ctx) => {
     // Switched off in the menu: the view stays again.
     await click('#live-indicator'); await sleep(250);
     await click('#live-follow'); await sleep(500);
-    await sleep(3100);
+    await untouchedFor(3100);
     const vOff = await viewNow();
     await agentOps([farBox('far10', 8000, 8000, '遠く 10')]);
     check('polish: 追いかける switched off in the menu — the view stays, the eye is gone, the preferences know', sameView(await viewNow(), vOff) && await D('live.follow') === 'off' && (await readPrefs()).live.pinned === false && await js(`document.getElementById('live-eye').hidden && document.getElementById('live-indicator').textContent.startsWith('● ')`));
@@ -6851,12 +6927,12 @@ module.exports = async (ctx) => {
     await clock(100000);
     await agentOps([{ op: 'diagram', layout: 'LR', nodes: [{ key: 'a', label: 'はじめ' }, { key: 'b', label: 'つぎ' }], edges: [{ from: 'a', to: 'b' }] }]);
     const watch1 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo, live.motion?.at])'));
-    await clock(100310); await sleep(60);
+    await clock(100310);
     const vWhole = await viewNow();
-    await clock(102000); await sleep(100);
+    await clock(102000);
     await agentOps([farBox('c', 4000, 2500, 'はなれて')]);
     const watch2 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo])'));
-    await clock(102310); await sleep(60);
+    await clock(102310);
     const cAt = await onScreen('c'), aAt = await onScreen('a');
     check('polish: while the person only watches, the view slides to keep the whole drawing in sight', emptied === 0 && watch1[0] === 'watching' && !!watch1[1] && watch1[2] === 100300 && sameView(vWhole, watch1[1]) && watch2[0] === 'watching' && !!watch2[1]
       && cAt[0] > 0 && cAt[0] < 1 && cAt[1] > 0 && cAt[1] < 1 && aAt[0] > 0 && aAt[0] < 1, JSON.stringify([watch1, watch2, cAt, aAt]));
@@ -6866,14 +6942,16 @@ module.exports = async (ctx) => {
     check('polish: once the person moved the view it is left alone', sameView(await viewNow(), vMoved) && await D('live.follow') === 'off' && await D('live.viewTo') === null && await pointerShown());
     await agent(textWas);
     await sleep(300);
-    await clock(106000); await sleep(100);
+    await clock(106000);
     //POLISH-MORE
     // How it runs by the real clock: the frames while a change is shown — in this drawing, and in one of 2,000 boxes.
     const part = process.env.KONAI_POLISH_PART ?? 'x';
     /** A change written by the real clock; the time to the first sight of it, and the frames (ms apart) while it is shown. */
     const timed = async (target, ops) => {
       await js(`window.__konaiDebug.state.live.clock = null`);
-      await sleep(3100);
+      // By the real clock from here: what was being shown by the tests' clock is over at the next frame.
+      await untouchedFor(3100);
+      await until('the show before a timed change to be over', () => D('live.motion === null && live.viewTo === null'));
       const next = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(target, 'utf8'))}, ${JSON.stringify(ops)})`);
       if (!next) throw new Error('the timed change was refused');
       fs.writeFileSync(agentFile, JSON.stringify({ version: 1, writes: [{ file: target, revision: crypto.createHash('sha256').update(next).digest('hex').slice(0, 12) }] }));
@@ -6887,12 +6965,13 @@ module.exports = async (ctx) => {
       const gaps = (await frames).slice(1).sort((a, b) => a - b);
       return { toScreenMs: toScreen, mergeMs: await D('live.last.ms'), frames: gaps.length, frameMedianMs: gaps[Math.floor(gaps.length / 2)], frame95Ms: gaps[Math.floor(gaps.length * 0.95)], frameWorstMs: gaps.at(-1) };
     };
+    const heldBefore3 = await heldUp();
     const smallTimes = await timed(file, [{ op: 'diagram', layout: 'keep', nodes: [{ key: 't1', label: '計測 1' }, { key: 't2', label: '計測 2' }], edges: [{ from: 'api', to: 't1' }, { from: 't1', to: 't2' }] }]);
     const bigFile = path.join(dir, 'big.konai');
     const one = onDisk().elements.find((e) => e.key === 'api');
     fs.writeFileSync(bigFile, JSON.stringify({ type: 'konai-draw', version: 2, elements: Array.from({ length: 2000 }, (_, i) => ({ ...one, id: `big${String(i).padStart(13, '0')}`, key: `n${i}`, x: (i % 50) * 220, y: Math.floor(i / 50) * 110, labels: { center: `箱 ${i}` } })), appState: {} }));
     stub.nextOpen = { canceled: false, filePaths: [bigFile] };
-    wc.send('menu', 'open'); await sleep(1800);
+    await menuCmd('open');
     stub.nextOpen = null;
     await js(`window.__konaiDebug.state.live.autosave = false`);
     const bigTimes = await timed(bigFile, [{ op: 'diagram', layout: 'keep', nodes: Array.from({ length: 10 }, (_, i) => ({ key: `add${i}`, label: `追加 ${i}` })), edges: [{ from: 'n0', to: 'add0' }] }]);
@@ -6903,7 +6982,8 @@ module.exports = async (ctx) => {
     // A slide in the big drawing: 150 boxes at once (timed), and more than 200 (they stand there at once).
     const bigSlide = await timed(bigFile, [{ op: 'move', ids: Array.from({ length: 150 }, (_, i) => `n${i}`), dx: 0, dy: 30 }]);
     const slidMany = await D('live.last.moved');
-    await sleep(2200);
+    await untouchedFor(2200);
+    await until('the slide of 150 boxes to be over', () => D('live.motion === null'));
     const lastBefore = await D('live.taken');
     const moved300 = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(bigFile, 'utf8'))}, ${JSON.stringify([{ op: 'move', ids: Array.from({ length: 300 }, (_, i) => `n${i}`), dx: 0, dy: -30 }])})`);
     fs.writeFileSync(`${bigFile}.tmp`, moved300); fs.renameSync(`${bigFile}.tmp`, bigFile);
@@ -6918,11 +6998,13 @@ module.exports = async (ctx) => {
     const polishTimes = { part, small: smallTimes, large: bigTimes, largeMotionOff: bigStill, largeSlide150: bigSlide, largeFollow: bigFollow };
     console.log(`POLISH-TIMES ${JSON.stringify(polishTimes)}`);
     if (shotDir) fs.writeFileSync(path.join(shotDir, `times-${part}.json`), `${JSON.stringify(polishTimes, null, 1)}\n`);
-    // Wide limits (the machine is often busy): the numbers themselves are kept with the samples.
-    check('polish: with the show, a change is still on screen as fast — a small drawing and 2,000 boxes — and the page keeps drawing', smallTimes.toScreenMs < 1000 && bigTimes.toScreenMs < 1500 && smallTimes.frameMedianMs < 40, JSON.stringify(polishTimes));
+    // Wide limits (the machine is often busy): the numbers themselves are kept with the samples. Times by the
+    // clock, given as many times over as the page is slower just now than on a quiet machine (see heldUp in wait.cjs).
+    const held3 = Math.max(heldBefore3, await heldUp());
+    check('polish: with the show, a change is still on screen as fast — a small drawing and 2,000 boxes — and the page keeps drawing', smallTimes.toScreenMs < 1000 * held3 && bigTimes.toScreenMs < 1500 * held3 && smallTimes.frameMedianMs < 40 * held3, JSON.stringify({ ...polishTimes, heldUp: Math.round(held3 * 100) / 100 }));
     await js(`window.__konaiDebug.state.live.clock = null`);
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
   }
 
   // ---- text width: the MCP server's table of widths against the app's canvas ----
@@ -6949,7 +7031,7 @@ module.exports = async (ctx) => {
       fs.writeFileSync(file, m.file);
       stub.msgResponse = 1;
       stub.nextOpen = { canceled: false, filePaths: [file] };
-      wc.send('menu', 'open'); await sleep(1500);
+      await menuCmd('open');
       stub.nextOpen = null;
       const inFile = JSON.parse(m.file).elements;
       const inApp = await D(`window.__konaiDebug.state.elements.map((e) => ({ key: e.key ?? null, type: e.type, x: e.x, width: e.width, height: e.height }))`);
@@ -6989,7 +7071,7 @@ module.exports = async (ctx) => {
       fs.writeFileSync(path.join(shotDir, 'summary.json'), `${JSON.stringify({ before: { textsResized: before.textsResized, of: before.texts.length, boxesOff: before.boxesOff, of2: before.boxes.length, boxWidthOffMax: before.boxWidthOffMax, boxPlaceOffMax: before.boxPlaceOffMax, drawingWidth: before.drawingWidth }, after: { textsResized: after.textsResized, boxesOff: after.boxesOff, boxWidthOffMax: after.boxWidthOffMax, boxPlaceOffMax: after.boxPlaceOffMax, drawingWidth: after.drawingWidth }, worstSampleLine: off[0] }, null, 1)}\n`);
     }
     stub.msgResponse = 1;
-    wc.send('menu', 'new'); await sleep(500);
+    await menuCmd('new');
   }
 
   // ヘルプ > konai-draw について: a box with the name, version and build, licence; one button copies the version, the GitHub button opens the repository.

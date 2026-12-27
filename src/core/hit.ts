@@ -177,6 +177,41 @@ export function eraserHits(el: DrawElement, px: number, py: number, tolerance = 
   return distToPolyline(x, y, pts, true) <= tolerance;
 }
 
+/**
+ * Where an eraser dragged from `from` to `to` is taken to have been: the way between the two in steps of at
+ * most `tolerance`, `to` included and `from` not (it was tried when the pointer was there). The page is told
+ * where the pointer is once a frame at most, so a fast stroke comes as points far apart: tried at those points
+ * only, a thin line lying between two of them was passed over and stayed. A step of `tolerance` leaves nothing
+ * the stroke crosses further than half of it from a point tried.
+ */
+export function eraserPath(from: Point, to: Point, tolerance: number): Point[] {
+  const length = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  if (!(tolerance > 0) || !Number.isFinite(length)) return [to];
+  // No stroke on a screen is this long: a bound on the work whatever is asked.
+  const steps = Math.min(4096, Math.max(1, Math.ceil(length / tolerance)));
+  const path: Point[] = [];
+  for (let i = 1; i < steps; i++) path.push([from[0] + (to[0] - from[0]) * i / steps, from[1] + (to[1] - from[1]) * i / steps]);
+  path.push(to);
+  return path;
+}
+
+/**
+ * Whether an eraser dragged from `from` to `to` can take `el` at all: whether the box round the stroke reaches
+ * the element's box. Asked first, of every element, so that only the few near the stroke are tried at each step
+ * of `eraserPath` (tried all, a move across a large drawing of pen strokes took a second). Never false for an
+ * element `eraserHits` would take at a point of the way: what it takes lies within the element's own box (that
+ * of its curve, for a shaped line) widened by the tolerance and half its line's width — hitTest looks no
+ * further, whatever is drawn beyond (an arrowhead, a label) — and the stroke is turned into the element's own
+ * frame, as each point is, so a turned element is as near as it looks.
+ */
+export function eraserNear(el: DrawElement, from: Point, to: Point, tolerance: number): boolean {
+  const [ax, ay] = unturn(el, from[0], from[1]), [bx, by] = unturn(el, to[0], to[1]);
+  const b = bounds(el);
+  const reach = tolerance + (el.strokeWidth || 0) / 2;
+  // (Written as what is clear of the box: a number that is no number leaves the element to be tried.)
+  return !(Math.max(ax, bx) < b.x - reach || Math.min(ax, bx) > b.x + b.width + reach || Math.max(ay, by) < b.y - reach || Math.min(ay, by) > b.y + b.height + reach);
+}
+
 export function topElementAt<T extends DrawElement>(elements: readonly T[], x: number, y: number, tolerance = 6): T | null {
   for (let i = elements.length - 1; i >= 0; i--) {
     if (hitTest(elements[i], x, y, tolerance)) return elements[i];

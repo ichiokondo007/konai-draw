@@ -162,7 +162,7 @@ export type Action =
   | { mode: 'bend'; id: string; original: LinearElement; originals: DrawElement[]; moved: boolean }
   /** Dragging a yellow handle of the lone selected block arrow (`original` is it as the drag began). */
   | { mode: 'adjust'; id: string; handle: BlockArrowHandle; startX: number; startY: number; original: BlockArrowElement; originals: DrawElement[]; moved: boolean }
-  | { mode: 'erase'; erased: boolean }
+  | { mode: 'erase'; erased: boolean; /** Where the eraser was last (scene). */ last: Point }
   /** Dragging a column border of the lone selected table (`original` is it as the drag began). */
   | { mode: 'column'; id: string; col: number; startX: number; startY: number; original: TableElement; originals: DrawElement[]; moved: boolean }
   /** Dragging a row border of the lone selected table (its lower line, or its tab's lower edge). */
@@ -196,8 +196,12 @@ export interface LiveState {
   linked: boolean;
   autosave: boolean;
   saves: number;
+  /** Such a save is on its way (begun, not yet counted in `saves`): no other is begun meanwhile. */
+  saving: boolean;
   /** A clock the tests set (ms) for live sync to go by, so that what is shown at a time can be looked at; null: the real one. */
   clock: number | null;
+  /** When the person last touched the app (real time, ms): a change soon after is shown shorter and the view does not go after it. The tests set it to just over the limit ago (2.2 s, 3.1 s) in place of waiting. */
+  touched: number;
   /** A change waits for the person to let go, and that has been said. */
   waitSaid: boolean;
   /** The system's wish for less motion, when the tests say it (null: asked of the system). */

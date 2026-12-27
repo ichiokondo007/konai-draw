@@ -30,7 +30,11 @@ dialog.showSaveDialog = async (...args) => { stub.lastSaveOptions = args.at(-1);
 require('../../out/main.cjs');
 const root = path.join(__dirname, '..', '..');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// KONAI_PACE=0.25 runs every fixed wait of the steps at a quarter of its length: the checks that then fail are the
+// ones that lean on a wait being long enough (they would fail on a machine four times as busy). A way to find
+// them, not a way to run the test: left out, every wait is as long as written.
+const pace = Number(process.env.KONAI_PACE) > 0 ? Number(process.env.KONAI_PACE) : 1;
+const rest = (ms) => new Promise((r) => setTimeout(r, ms * pace));
 const failures = [];
 const focusLog = [];
 const check = (name, ok, detail = '') => {
@@ -39,6 +43,8 @@ const check = (name, ok, detail = '') => {
 };
 
 app.whenReady().then(async () => {
+  // The steps' wait. Once the page is up it begins when the page has seen the keys and buttons sent so far (below).
+  let sleep = rest;
   await sleep(1500);
   const win = BrowserWindow.getAllWindows()[0];
   const wc = win.webContents;
@@ -57,8 +63,26 @@ app.whenReady().then(async () => {
   wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message} @ ${String(e.sourceId ?? '').split('/').pop()}:${e.lineNumber ?? '?'}`); });
   const js = (code) => wc.executeJavaScript(code);
   // A slow machine (the CI's) may not have the page up after the wait above: waited for until it is there.
-  for (let i = 0; i < 120 && !(await js('!!window.__konaiDebug').catch(() => false)); i++) await sleep(250);
+  // Up means started: the drawing of the time before is back (the start reads it from the main process, and a step
+  // that began before it had come back had its own first drawing replaced by it).
+  const startFrom = Date.now();
+  let isUp = false;
+  while (!(isUp = await js('!!window.__konaiDebug?.started()').catch(() => false)) && Date.now() - startFrom < 30000) await new Promise((r) => setTimeout(r, 250));
+  // Not up after 30 s: said as a failure, not gone past in silence (the step then runs on a page that is not ready).
+  if (!isUp) check('the app is started within 30 s', false, `not started ${Date.now() - startFrom} ms after it was looked for`);
+  else if (Date.now() - startFrom > 1000) console.log(`ok   (slow: waited ${Date.now() - startFrom} ms for: the app to be started)`);
   await sleep(500);
+  // A key or a click is sent, and the page handles it when it gets to it: a moment later, or — the machine busy —
+  // a second later. The wait written after it (60 ms after a key, 300 ms after a click) was all the time the page
+  // had, and what was looked at after it was not there yet. So every wait of the steps begins once the page has
+  // seen let go every key and button sent so far (its handlers have run by then). The keys and buttons sent are
+  // counted here, whoever sends them; the ones seen are counted by the page (see allSeen in wait.cjs).
+  const sent = wc.smokeSent = { keyup: 0, pointerup: 0 };
+  const send = wc.sendInputEvent.bind(wc);
+  wc.sendInputEvent = (event) => { if (event.type === 'keyUp') sent.keyup++; else if (event.type === 'mouseUp') sent.pointerup++; return send(event); };
+  const { inputSeen, allSeen, pointerAt } = require('./wait.cjs')({ js, check, wc, app });
+  await inputSeen();
+  sleep = async (ms) => { await allSeen(); await rest(ms); };
   const key = async (k, modifiers = []) => {
     wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers });
     if (!modifiers.length && k.length === 1) wc.sendInputEvent({ type: 'char', keyCode: k });
@@ -71,12 +95,22 @@ app.whenReady().then(async () => {
     at('mouseMove', ...points[0]);
     at('mouseDown', ...points[0]);
     // Real drags report the held button on every move; the app relies on that.
-    for (const [x, y] of points.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown', ...modifiers] }); await sleep(15); }
+    // Each move is waited for: the page is told where the pointer is once a frame at most and folds the moves sent
+    // meanwhile into the last, so on a busy machine a stroke sent at a fixed pace lost points (a pen line came out
+    // another shape, an eraser missed its line).
+    for (const [x, y] of points.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown', ...modifiers] }); await pointerAt(x, y, `a drag of ${points.length} points`); }
     at('mouseUp', ...points[points.length - 1]);
     await sleep(120);
   };
   const clickAt = async (x, y) => { mouse('mouseDown', x, y); mouse('mouseUp', x, y); await sleep(300); };
-  const click = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
+  // The element is waited for (it may be drawn a moment after what made it: a list filled by an answer from the
+  // main process). A click on one not there yet threw, and the step ended there without a word of which.
+  const click = async (selector) => {
+    for (const from = Date.now(); ; await rest(20)) {
+      if (await js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return false; e.click(); return true; })()`)) return;
+      if (Date.now() - from > 5000) throw new Error(`nothing to click at ${selector} within 5 s`);
+    }
+  };
   const els = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.elements))`);
   const view = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.view))`);
   // What the window and the page had of the focus, for a check that fails: a text box closes when the window
