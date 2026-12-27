@@ -440,6 +440,8 @@ export interface Editor {
    * asked for by the person — left for later while they are at work on something.
    */
   saveFile(saveAs: boolean, byItself?: boolean): Promise<boolean>;
+  /** Open a drawing konai-draw was started with from outside (a whole path, as the main process gives it): see files.ts. */
+  openAsked(file: string): Promise<void>;
   /** Resolves when no save to the drawing's file is being written (one waiting for a dialog is not waited for). */
   savesOver(): Promise<void>;
   exportPng(): Promise<void>;
@@ -871,7 +873,7 @@ export function createEditor(): Editor {
     const name = state.filePath ? state.filePath.split(/[\\/]/).pop() : '無題';
     const title = `${state.dirty ? '● ' : ''}${name} — ${APP_NAME}`;
     document.title = title;
-    api?.setTitle(title);
+    api?.setTitle(title, state.filePath);
   }
 
   function scheduleAutosave() {
@@ -1092,7 +1094,7 @@ export function createEditor(): Editor {
     endNudge: notInstalled('endNudge'),
     loadScene: notInstalled('loadScene'),
     newFile: notInstalled('newFile'),
-    openFile: notInstalled('openFile'),
+    openFile: notInstalled('openFile'), openAsked: notInstalled('openAsked'),
     saveFile: notInstalled('saveFile'),
     savesOver: notInstalled('savesOver'),
     exportPng: notInstalled('exportPng'),

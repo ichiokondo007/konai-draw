@@ -23,6 +23,9 @@ import { noteAutosaveFile, reopenedFile } from './reopen.ts';
 import { createTurns } from './turns.ts';
 import { writeWhole } from './writeWhole.ts';
 import { claimInstance } from './instance.ts';
+import { knock, openDoor } from './door.ts';
+import type { DoorAnswer, Knock } from './door.ts';
+import { fileArgument } from '../core/startArgs.ts';
 import { createFolderProbe, exportStart } from './exportPath.ts';
 import { parse as parseScene } from '../core/scene.ts';
 import type { LiveChange } from './liveWatch.ts';
@@ -186,6 +189,7 @@ function createWindow(): void {
     },
   });
   win = created;
+  windowClosing = false;
   created.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
   // This app never navigates away from its own page or opens other windows.
   created.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -194,6 +198,7 @@ function createWindow(): void {
   // Give the page one chance to write the autosave before the window goes away.
   let flushed = false;
   created.on('close', (e) => {
+    windowClosing = true;
     if (flushed || created.webContents.isDestroyed() || created.webContents.isCrashed()) return;
     e.preventDefault();
     flushed = true;
@@ -207,13 +212,11 @@ function createWindow(): void {
     ipcMain.once('flushed', finish);
     closing.webContents.send('flush');
   });
-  created.on('closed', () => { win = null; });
+  created.on('closed', () => { win = null; pageReady = false; drawingFile = null; });
 }
 
-ipcMain.handle('open-file', async (): Promise<OpenedFile | null> => {
-  const res = await showOpenDialog({ properties: ['openFile'], filters: [...FILTERS, CARRYING_PNG, ALL_FILES] });
-  if (res.canceled || !res.filePaths[0]) return null;
-  const file = res.filePaths[0];
+/** The drawing in `file` — one the person chose in the dialog, or named when the app was started — for the page to open. */
+async function readOpened(file: string): Promise<OpenedFile | null> {
   // A picture konai-draw exported carries its drawing: that drawing is opened, as a new one with no file (saving
   // it never writes over the picture).
   if (path.extname(file).toLowerCase() === '.png') {
@@ -240,7 +243,97 @@ ipcMain.handle('open-file', async (): Promise<OpenedFile | null> => {
   // (A file that is no drawing is refused by the page, which keeps the drawing it has: that drawing — maybe this very file's, as it was — is not in step with what was read here.)
   if (parseScene(text).ok) handedRevisions.set(file, revisionOfText(text));
   return { path: file, text };
+}
+
+ipcMain.handle('open-file', async (): Promise<OpenedFile | null> => {
+  const res = await showOpenDialog({ properties: ['openFile'], filters: [...FILTERS, CARRYING_PNG, ALL_FILES] });
+  if (res.canceled || !res.filePaths[0]) return null;
+  return readOpened(res.filePaths[0]);
 });
+
+// ---- konai-draw <drawing>: a drawing named when the app is started (docs/architecture.md §5.31) ----
+// Another app (konai-note) starts konai-draw so. The drawing is opened in the window of the konai-draw that runs
+// — this app has one window and one autosave, so a drawing is opened in it as 開く opens one: the page asks before
+// unsaved work is replaced — or, with none running, in this one's. A drawing that is open already is not read
+// again: its window comes to the front, the drawing as it is. The one that was started hands the path over
+// through the running app's door (main/door.ts) and is gone.
+/** The drawing named on the command line (as written there); null: none, or this is the MCP server or a render. */
+const START_FILE = process.argv.includes('--mcp') || process.argv.includes('--konai-render') ? null : fileArgument(process.argv, !!process.defaultApp);
+/** The drawings asked for from outside (whole paths, links followed): the page may open these, and no other path it names. */
+const askedPaths = new Set<string>();
+/** Those not yet handed to the page (it is still starting). */
+let askedWaiting: string[] = [];
+let pageReady = false;
+/** The file of the drawing in the window, as the page says with its title (a path the person opened or saved); null: none. */
+let drawingFile: string | null = null;
+/** The window is being closed: it takes no drawing any more. */
+let windowClosing = false;
+const realOf = async (file: string): Promise<string> => fs.realpath(file).catch(() => path.resolve(file));
+/** Whether two paths name one file (links followed; on Windows, whatever the letters' case). */
+async function sameFile(a: string, b: string): Promise<boolean> {
+  const [ra, rb] = await Promise.all([realOf(a), realOf(b)]);
+  return process.platform === 'win32' ? ra.toLowerCase() === rb.toLowerCase() : ra === rb;
+}
+/** The window before the others, for the person to see what they asked for. */
+function front(): void {
+  if (!win || win.isDestroyed()) return;
+  if (win.isMinimized()) win.restore();
+  win.show();
+  if (process.platform === 'win32') {
+    // Windows lets no app in the background take the front by asking (the taskbar blinks instead): over the
+    // others for a moment, it is on top of them.
+    win.setAlwaysOnTop(true);
+    win.focus();
+    win.setAlwaysOnTop(false);
+  } else {
+    win.focus();
+  }
+  if (process.platform === 'darwin') app.focus({ steal: true });
+}
+/** `file` is handed to the page to open (when it is there). */
+function askToOpen(file: string): void {
+  askedPaths.add(file);
+  if (pageReady && win && !win.isDestroyed()) win.webContents.send('open-asked', file);
+  else askedWaiting.push(file);
+}
+/** A knock at the door: another konai-draw was started with `file`. */
+async function answerKnock({ file, take }: Knock): Promise<DoorAnswer> {
+  const first = (await instance?.first) === true;
+  if (!win || win.isDestroyed() || windowClosing) return { has: false, first, taken: false };
+  if (drawingFile !== null && await sameFile(drawingFile, file)) {
+    front();
+    return { has: true, first, taken: false };
+  }
+  if (!take) return { has: false, first, taken: false };
+  // (Whether it is the drawing open after all — the page was still starting — is asked by the page: 'asked-is-open'.)
+  askToOpen(file);
+  front();
+  return { has: false, first, taken: true };
+}
+/** Whether a konai-draw that runs took `file` (it shows it, or will): this one then has nothing to do. */
+async function handedOver(file: string): Promise<boolean> {
+  const userData = app.getPath('userData');
+  if (await knock(userData, file)) return true;
+  if (await instance?.first) return false;
+  // Another konai-draw holds the data folder and none answered: it may be starting just now, its door not yet open.
+  for (let i = 0; i < 12; i++) {
+    await new Promise((r) => { setTimeout(r, 250); });
+    if (await knock(userData, file)) return true;
+  }
+  return false;
+}
+/** The drawing this start was given, and whether a konai-draw that runs took it: asked at once, while Electron is still starting. */
+const handing = START_FILE === null ? null : realOf(path.resolve(START_FILE)).then(async (file) => ({ file, over: await handedOver(file).catch(() => false) }));
+// The page is there (its start is over): what was asked for meanwhile is handed to it, in order.
+ipcMain.on('open-asked-ready', (e) => {
+  if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
+  pageReady = true;
+  for (const file of askedWaiting.splice(0)) e.sender.send('open-asked', file);
+});
+// Whether the drawing asked for is the one open (`current`: its file, as the page has it).
+ipcMain.handle('asked-is-open', async (_e, file: unknown, current: unknown): Promise<boolean> => (
+  typeof file === 'string' && askedPaths.has(file) && typeof current === 'string' && approvedPaths.has(current) && sameFile(file, current)));
+ipcMain.handle('open-asked', async (_e, file: unknown): Promise<OpenedFile | null> => (typeof file === 'string' && askedPaths.has(file) ? readOpened(file) : null));
 
 ipcMain.handle('open-images', async (): Promise<PickedImages | null> => {
   const res = await showOpenDialog({
@@ -548,8 +641,10 @@ const chat = registerChatIpc({
   openExternal: (url) => { void shell.openExternal(url); },
 });
 app.on('before-quit', () => { chat.end(); });
-ipcMain.on('set-title', (_e, text: unknown) => {
+// With the title, the page says which file its drawing is (null: none): what a knock at the door is answered from.
+ipcMain.on('set-title', (_e, text: unknown, file: unknown) => {
   if (win && !win.isDestroyed() && typeof text === 'string') win.setTitle(text.slice(0, 200));
+  drawingFile = typeof file === 'string' && approvedPaths.has(file) ? file : null;
 });
 
 /**
@@ -587,7 +682,11 @@ if (MCP_MODE) {
 /**
  * konai-draw --konai-render <in.konai> <out.png> [--konai-region=x,y,w,h] [--konai-max=px] [--konai-ids] [--konai-export=…]: open the drawing in a
  * hidden window, write it as the PNG export draws it, and quit (status 1 and the reason on stderr when it cannot).
- * It runs with a throwaway user data folder, so no settings, autosave or library of the owner are touched.
+ * It runs with a throwaway user data folder, so no settings, autosave or library of the owner are touched — and
+ * beside a konai-draw that is open, which it neither asks nor disturbs.
+ * konai-draw --konai-render --konai-about <out.json>: what this konai-draw is and can do, for another app that
+ * would start it (konai-note): its name, version and build, and `opens` — started as `konai-draw <drawing>` it
+ * opens that drawing (a konai-draw before 0.9.6 does not know this, and writes nothing). No window.
  */
 const RENDER_AT = process.argv.indexOf('--konai-render');
 const RENDER_MODE = RENDER_AT >= 0;
@@ -608,6 +707,13 @@ async function renderAndQuit(): Promise<void> {
     app.exit(status);
   };
   try {
+    const aboutAt = process.argv.indexOf('--konai-about');
+    if (aboutAt >= 0) {
+      const to = process.argv[aboutAt + 1];
+      if (!to || to.startsWith('--')) return done(1, 'give the file to write (--konai-about <out.json>)');
+      await fs.writeFile(to, JSON.stringify({ name: APP_NAME, ...BUILD, opens: true }));
+      return done(0);
+    }
     const [input, output] = [process.argv[RENDER_AT + 1], process.argv[RENDER_AT + 2]];
     if (!input || !output) return done(1, 'give the drawing and the PNG to write');
     const option = (name: string): string | undefined => process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -657,12 +763,24 @@ async function renderAndQuit(): Promise<void> {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (MCP_MODE) return;
   if (RENDER_MODE) {
     void renderAndQuit();
     return;
   }
+  if (handing) {
+    // A konai-draw that runs shows the drawing (the one it has open, or this one in its window): nothing is left to do here.
+    const { file, over } = await handing;
+    if (over) {
+      app.exit(0);
+      return;
+    }
+    // None does: this is the app, and the drawing is opened once what the start brings back is there.
+    askToOpen(file);
+  }
+  // The door: a konai-draw started with a drawing from here on hands it to this one.
+  void openDoor(app.getPath('userData'), answerKnock).then((door) => { if (door) process.on('exit', door.close); });
   if (process.platform === 'darwin') app.dock?.setIcon(APP_ICON);
   Menu.setApplicationMenu(buildMenu());
   createWindow();

@@ -4,7 +4,7 @@
 // With --appimage (Linux) the file people download is checked in place of linux-unpacked: dist/*.AppImage is
 // unpacked into a scratch folder, its contents are checked and started, and the MCP server is the AppImage itself.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -362,6 +362,49 @@ const ended = (child) => new Promise((done) => {
     check('konai-draw --mcp writes only messages to its output', stray.length === 0 && buf.trim() === '', JSON.stringify(stray.slice(0, 5)) + buf.slice(0, 200));
   } finally {
     await ended(mcp);
+    cleared(work);
+  }
+}
+
+// ---- konai-draw <drawing>, as another app (konai-note) starts it: the package's own program, its arguments as the system hands them on ----
+// (docs/architecture.md §5.31; scripts/open-check.mjs checks what the app then does with its drawing, in the app
+// run from the repository.) What is open is read from outside: the note the app keeps beside its autosave.
+{
+  const work = mkdtempSync(join(tmpdir(), 'konai-package-open-'));
+  const data = join(work, 'data'), program = appImage ?? BINARY;
+  const env = { ...process.env, XDG_CONFIG_HOME: join(work, 'config'), KONAI_APP_DATA: data, ...(appImage ? { APPIMAGE_EXTRACT_AND_RUN: '1' } : {}) };
+  const HEADLESS = ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200'];
+  const drawingOf = (name, word) => {
+    writeFileSync(join(work, name), JSON.stringify({ type: 'konai-draw', version: 2, elements: [{ id: `box-${word}`, type: 'rectangle', x: 240, y: 300, width: 160, height: 80, angle: 0, seed: 7, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, labels: { center: word } }], appState: { viewBackgroundColor: '#ffffff' } }));
+    return realpathSync.native(join(work, name));
+  };
+  const A = drawingOf('a 図.konai', 'A'), B = drawingOf('b.konai', 'B');
+  const run = (args) => spawnSync(program, args, { cwd: work, env, encoding: 'utf8', timeout: 90000, killSignal: 'SIGKILL', windowsHide: true });
+  const said = (res) => JSON.stringify({ status: res.status, signal: res.signal, err: String(res.stderr || res.error?.message || '').trim().slice(-300) });
+  /** The file of the drawing open in the app, as it last noted it (null: none). */
+  const noted = () => { try { return JSON.parse(readFileSync(join(data, 'autosave-file.json'), 'utf8')).file; } catch { return null; } };
+  const until = async (is, ms) => { for (const end = Date.now() + ms; Date.now() < end;) { if (is()) return true; await new Promise((r) => setTimeout(r, 200)); } return is(); };
+
+  const about = run(['--ozone-platform=headless', '--konai-render', '--konai-about', 'about.json']);
+  let told = null;
+  try { told = JSON.parse(readFileSync(join(work, 'about.json'), 'utf8')); } catch { /* checked below */ }
+  check('konai-draw --konai-render --konai-about says its name, version and build, and that it opens drawings', about.status === 0 && told?.name === 'konai-draw' && told.version === PKG_VERSION && told.commit === (packaged?.commit ?? '') && told.opens === true, `${JSON.stringify(told)} ${said(about)}`);
+  check('it makes no data folder (no window)', !existsSync(data));
+
+  // (The name as another app may give it: with a space and Japanese in it, from the folder it lies in.)
+  const app = spawn(program, [...HEADLESS, 'a 図.konai'], { cwd: work, env, stdio: 'ignore' });
+  try {
+    check('konai-draw <drawing> opens that drawing', await until(() => noted() === A, 60000), `${noted()} (wanted ${A})`);
+    const png = run(['--ozone-platform=headless', '--konai-render', B, 'b.png']);
+    check('konai-draw --konai-render writes a picture while konai-draw is open', png.status === 0 && existsSync(join(work, 'b.png')) && readFileSync(join(work, 'b.png')).subarray(1, 4).toString() === 'PNG', said(png));
+    const again = run([...HEADLESS, A]);
+    check('started again with the drawing that is open, it hands it over and is gone', again.status === 0 && app.exitCode === null && noted() === A, said(again));
+    const other = run([...HEADLESS, 'b.konai']);
+    check('started with another drawing, it hands it over and is gone', other.status === 0 && app.exitCode === null, said(other));
+    check('the konai-draw that runs opens it in its window', await until(() => noted() === B, 30000), `${noted()} (wanted ${B})`);
+  } finally {
+    app.kill();
+    await new Promise((r) => (app.exitCode !== null || app.signalCode !== null ? r() : app.once('exit', r)));
     cleared(work);
   }
 }
