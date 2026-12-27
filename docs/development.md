@@ -16,7 +16,7 @@
 
 - 1 つの作業は 1 つのブランチ、1 つのプルリクエスト（PR）にします。ブランチは最新の `main` から切ります。
 - `main` へは直接 push しません。変更はすべて `main` 向けの PR で取り込みます。
-- PR を作る（または PR に push する）と、CI が動きます：`ci`（ユニットテスト、MCP サーバー、チャット、Windows のパッケージ。Windows・Linux・macOS）と `smoke`（実際のアプリを操作する確認テスト。Windows・Linux、約 12 分）。同じ PR に続けて push すると、前の実行は取り消されます。
+- PR を作る（または PR に push する）と、CI が動きます：`ci`（ユニットテスト、MCP サーバー、チャット、Windows のパッケージ。Windows・Linux・macOS）と `smoke`（実際のアプリを操作する確認テスト。Windows・Linux、約 11 分）。同じ PR に続けて push すると、前の実行は取り消されます。
 - CI がすべて緑で、レビューが済んでいればマージします。マージすると、`main` の上でも同じ CI がもう一度動きます。
 - PR が `main` と衝突していると、CI は動きません（チェックが付かないままになります）。`main` を取り込んで衝突を直すと動きます。
 - 手元では、push の前に `npm test` を通します。
@@ -38,7 +38,7 @@
 - `scripts/mcp-check.mjs` MCP サーバーを stdio で動かして確かめる（`npm run mcp-check`）。
 - `scripts/reopen-check.mjs`・`scripts/reopen/` 実際のアプリを起動し直して、保存した図が保存先とともに戻ることを確かめる（`npm run reopen-check`）。
 - `tests/*.test.ts` ユニットテスト。Node.js が `.ts` をそのまま実行します。
-- `scripts/smoke/` 実際のアプリを起動して操作を確かめる確認テスト（`npm run smoke`。入口は `main.cjs`、段階ごとに `draw.cjs`・`restore.cjs`・`curves.cjs`・`mermaid.cjs`・`view.cjs`・`usability.cjs`）。
+- `scripts/smoke/` 実際のアプリを起動して操作を確かめる確認テスト（`npm run smoke`。入口は `main.cjs`、段階ごとに `draw.cjs`・`restore.cjs`・`curves.cjs`・`mermaid.cjs`・`view.cjs`・`usability.cjs`・`saving.cjs`、状態を待つ道具は `wait.cjs`）。
 - `scripts/check-package.mjs` できたパッケージの確認（`npm run check-package`。Linux では `npm run check-package -- --appimage` で AppImage のファイルそのものを確かめます）。
 - `.github/workflows/release.yml` 配布物を作るワークフロー。手順は [リリースの手順](release.md)、公開前に人が確かめる項目は [受け入れ確認の手順](acceptance.md)。
 
