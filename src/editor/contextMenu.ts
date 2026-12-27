@@ -1,7 +1,7 @@
 // The right-click menu's items and wiring (the menu itself is src/contextMenu.ts).
 import { canBeFreeCurve, toFreeCurve } from '../core/curveShape.ts';
 import { isImageMime } from '../core/images.ts';
-import { topElementAt } from '../core/hit.ts';
+import { pickAt } from '../core/pick.ts';
 import { canRaise, canLower } from '../core/order.ts';
 import { readClipboard } from '../core/clipboard.ts';
 import { selectionFrame, insideFrame } from '../core/rotate.ts';
@@ -140,7 +140,7 @@ export function installContextMenu(editor: Editor): void {
     const request = ++menuRequest;
     const at = editor.scenePoint(e);
     // The hand tool never picks an element: its menu is the empty canvas's.
-    const hit = state.tool === 'hand' ? null : topElementAt(state.elements, at[0], at[1], 6 / state.view.zoom);
+    const hit = state.tool === 'hand' ? null : pickAt(state.elements, at[0], at[1], 6 / state.view.zoom, editor.measure);
     // Anywhere inside the selection's frame the whole selection stays, even over an element that is not
     // selected (a screenshot under the annotations picked): the menu then acts on what was selected.
     // Outside it, a shape becomes the selection and empty space clears it.
