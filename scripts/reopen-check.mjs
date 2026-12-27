@@ -18,6 +18,8 @@ const changeOutside = (file, word) => {
   const d = JSON.parse(readFileSync(file, 'utf8'));
   const box = d.elements.find((el) => el.labels?.center === 'one');
   d.elements.push({ ...box, id: `outside-${word}`, y: box.y + 400, labels: { center: word } });
+  // (The first time, one more with no word at the top of the drawing: under the toolbar in a view that starts at the origin.)
+  if (word === 'three') d.elements.push({ ...box, id: 'outside-under', y: 0, labels: {} });
   writeFileSync(file, JSON.stringify(d));
 };
 // A file that does not answer, as one in a folder on a network that is away: a pipe nobody writes to (not on Windows).

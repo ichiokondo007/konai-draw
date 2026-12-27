@@ -62,14 +62,17 @@ export function installMermaidImport(editor: Editor): void {
     // diagram operation lays its boxes out again from their own top left corner when no place is written).
     const first = !state.elements.some((el) => el.key !== undefined);
     const [x, y] = toScene(state.view, MARGIN, MARGIN).map(Math.round);
+    const empty = !state.elements.length;
     const r = editor.applyOps([{ op: 'mermaid', text: text.value, ...(first ? { x, y } : {}) }]);
     if (!r.ok) {
       say(`取り込めませんでした: ${r.error.replace(/^mermaid: /, '')}`);
       return;
     }
     close();
-    // A diagram bigger than the window (or partly outside it) is shown whole; one that is all in sight stays as it is.
-    editor.fitToScene(true);
+    // A diagram that is all in sight (under no toolbar) stays as it is. In an empty drawing, one that is not is shown
+    // whole; in a drawing that held things, the view goes only as far as shows the diagram (not to the rest).
+    if (empty) editor.fitToScene(true);
+    else editor.reveal([...r.ids, ...Object.values(r.refs)]);
     const left = r.warnings.filter((w) => w.startsWith('mermaid: ')).length;
     editor.toast(left ? `取り込みました（読み飛ばした書き方 ${left} 件）` : '取り込みました');
     editor.updateUi();

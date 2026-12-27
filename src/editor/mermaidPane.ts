@@ -175,8 +175,11 @@ export function installMermaidPane(editor: Editor): void {
     }
     const first = !before.flow.nodes.length && !before.flow.groups.length;
     const [x, y] = toScene(state.view, MARGIN, MARGIN).map(Math.round);
+    const empty = !state.elements.length;
+    const made: string[] = [];
     const r = syncFlow(flow.base, text.value, drawing, (ops) => {
       const done = editor.applyOps(ops);
+      if (done.ok) made.push(...done.ids, ...Object.values(done.refs));
       return done.ok ? null : done.error;
     }, { relayout: arrange, arrange: auto.checked, origin: first ? { x, y } : null });
     seen = state.elements;
@@ -195,7 +198,8 @@ export function installMermaidPane(editor: Editor): void {
     showLines();
     places = placesNow(drawing());
     showLeft(r.leftovers);
-    if (r.applied && first) editor.fitToScene(true);
+    // The first flowchart is shown: whole in an empty drawing; in one that held things, by the least move (the rest is not gone to).
+    if (r.applied && first) { if (empty) editor.fitToScene(true); else editor.reveal(made); }
     const told = [
       r.applied && (r.added || r.changed) ? `図に反映しました（追加 ${r.added}・変更 ${r.changed}）` : r.applied && r.arranged ? '並べ直しました' : '',
       r.rewritten ? '図に合わせて文を書き直しました' : r.wrote ? '図の変更を文に書きました' : '',
@@ -225,7 +229,8 @@ export function installMermaidPane(editor: Editor): void {
     }
     const r = record(mode);
     const [x, y] = toScene(state.view, MARGIN, MARGIN).map(Math.round);
-    const done = editor.applyOps([{ ...read.op, ...(typeof r?.spec.key === 'string' ? { key: r.spec.key } : {}), ...(!r && !state.elements.length ? { x, y } : {}) }]);
+    const empty = !state.elements.length;
+    const done = editor.applyOps([{ ...read.op, ...(typeof r?.spec.key === 'string' ? { key: r.spec.key } : {}), ...(!r && empty ? { x, y } : {}) }]);
     seen = state.elements;
     badLine = 0;
     showLines();
@@ -235,7 +240,7 @@ export function installMermaidPane(editor: Editor): void {
       return;
     }
     given.set(mode, text.value);
-    if (!r) editor.fitToScene(true);
+    if (!r) { if (empty) editor.fitToScene(true); else editor.reveal([...done.ids, ...Object.values(done.refs)]); }
     say(`図に反映しました${read.notes.length ? `（読み飛ばした書き方：${read.notes.map((n) => n.replace(/^mermaid: (left out: )?/, '')).join('、')}）` : ''}`);
     showMode();
     editor.updateUi();

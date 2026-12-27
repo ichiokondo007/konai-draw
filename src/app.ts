@@ -125,6 +125,8 @@ const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
 
 async function start() {
   let startFailed = false;
+  /** The view of a file opened at the start in place of the drawing of the time before (it changed while the app was closed). */
+  let openedView: { zoom: number; scrollX: number; scrollY: number } | null = null;
   buildSwatches(editor);
   if (api) {
     // A menu command (save, undo…) first closes the 表の色 window as 取り消し: its colours are not kept yet.
@@ -183,7 +185,10 @@ async function start() {
         const link = await api.reopenedFile().catch(() => null);
         const inFile = link && link.text !== null ? parse(link.text) : null;
         const plan = reopenPlan(link, !!inFile?.ok);
-        editor.loadScene(plan.show === 'file' && inFile?.ok ? inFile : result, plan.file);
+        const fromFile = plan.show === 'file' && inFile?.ok ? inFile : null;
+        editor.loadScene(fromFile ?? result, plan.file);
+        // The file as it is now, not the drawing of the time before: shown as one opened is (below, once the window is laid out).
+        if (fromFile) openedView = fromFile.appState;
         // Work that comes back with no file has not been saved to a file of the user's choosing.
         state.dirty = plan.dirty === 'ifAny' ? result.elements.length > 0 : plan.dirty;
         // The file is followed from here on, as when it is opened (liveSync.ts).
@@ -210,6 +215,9 @@ async function start() {
   editor.resizeCanvas();
   editor.updateTitle();
   editor.updateUi();
+  // A file that changed while the app was closed is opened as it is now: with no view of its own (the MCP server's),
+  // it is shown whole when part of it cannot be seen, as after 開く. Not a change: nothing is marked unsaved.
+  if (openedView) editor.showUnseen(openedView);
   canvas.focus();
   // Last, and staying: what is drawn from here on is kept only by saving it to a file.
   if (startFailed) editor.toast(START_FAILED, true);

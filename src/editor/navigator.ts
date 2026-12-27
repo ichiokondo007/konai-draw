@@ -4,9 +4,9 @@
 // rebuilt without touching it.
 import { unionDrawnBounds } from '../core/fill.ts';
 import {
-  boxInView, centredView, draggedView, fitView, frameOnMap, fromMap, mapBox, mapShapes, mapTransform, sceneBounds, toMap, viewBox,
+  FIT_INSETS, boxInSight, centredView, draggedView, fitView, frameOnMap, fromMap, mapBox, mapShapes, mapTransform, revealView, sceneBounds, toMap, viewBox,
 } from '../core/navigation.ts';
-import type { MapTransform } from '../core/navigation.ts';
+import type { Cover, MapTransform } from '../core/navigation.ts';
 import type { Box, DrawElement, Size, View } from '../core/types.ts';
 import { MIN_ZOOM } from '../core/view.ts';
 import { $, context2d } from './editor.ts';
@@ -16,10 +16,14 @@ import type { Editor } from './editor.ts';
 const MAP_SIZE: Size = { width: 240, height: 160 };
 /** The view's frame is drawn at least this big, and can be taken hold of a little outside it. */
 const FRAME_MIN = 6, FRAME_GRIP = 3;
+/** The room kept between a thing put on the canvas and the panels beside it. */
+const PLACE_GAP = 12;
 
 export function installNavigator(editor: Editor): void {
   const { state, canvas } = editor;
   const fitButton = $<HTMLButtonElement>('fit-view');
+  const topbar = document.getElementById('topbar'), stylePanel = document.getElementById('style-panel');
+  const rightPanels = ['chat', 'library', 'mermaid-pane'].map((id) => document.getElementById(id));
   const panel = $('minimap');
   const openButton = $<HTMLButtonElement>('minimap-open');
   const map = $<HTMLCanvasElement>('minimap-canvas');
@@ -49,21 +53,70 @@ export function installNavigator(editor: Editor): void {
     return drawn;
   }
 
+  /** The whole window: the canvas lies under the toolbar and the panels. */
+  const windowSize = (): Size => ({ width: window.innerWidth, height: window.innerHeight });
+
   /**
-   * Show the whole drawing (labels and arrowheads too): as big as fits, never over 100 %. With `onlyIfOutside`,
-   * only when some of it is out of sight. False when nothing was changed.
+   * What lies over the canvas now, measured where it is: the toolbar at the top (as high as it is in this
+   * window), and at the right the panel that reaches furthest in — the AI chat, the library, Mermaid で編集. (A
+   * drawer that is open but not laid out yet, at the start, is counted by its usual width: `visibleSize`.)
+   */
+  function covered(): Cover {
+    const { width } = windowSize();
+    const bar = topbar?.getBoundingClientRect().bottom ?? 0;
+    let free = Math.min(width, editor.visibleSize().width);
+    for (const panel of rightPanels) {
+      if (!panel || panel.hidden) continue;
+      const r = panel.getBoundingClientRect();
+      if (r.width > 0 && Number.isFinite(r.left)) free = Math.min(free, Math.max(0, r.left));
+    }
+    return { top: Number.isFinite(bar) && bar > 0 ? Math.ceil(bar) : 0, right: Math.max(0, width - Math.floor(free)), bottom: 0, left: 0 };
+  }
+
+  /**
+   * Show the whole drawing (labels and arrowheads too): as big as fits, never over 100 %, beside what lies over
+   * the canvas. With `onlyIfOutside`, only when some of it cannot be seen — off the canvas, under the toolbar,
+   * behind an open panel; a drawing that is merely near an edge stays where it is. False when nothing was changed.
    */
   function fitToScene(onlyIfOutside = false): boolean {
     if (editor.action) return false;
     if (editor.editing) editor.finishEditing();
     const box = sceneBounds(state.elements, editor.measure);
-    const size = editor.visibleSize();
-    if (!box || (onlyIfOutside && boxInView(box, state.view, size))) return false;
-    const fit = fitView(box, size);
+    const size = windowSize(), cover = covered();
+    if (!box || (onlyIfOutside && boxInSight(box, state.view, size, cover))) return false;
+    const fit = fitView(box, size, FIT_INSETS, cover);
     if (!fit) return false;
     setView(fit.view);
     if (!fit.fits) editor.toast(`図が大きいため、全体は表示できません（${Math.round(MIN_ZOOM * 100)}% が下限です）`);
     return true;
+  }
+
+  /**
+   * Show what was added to a drawing that held things already (`ids`: its elements), by the least move: nothing
+   * when all of it can be seen; else the view goes, at its zoom, only as far as shows it; zoomed out only when it
+   * is too big for that. The rest of the drawing is not gone to. False when nothing was changed.
+   */
+  function reveal(ids: readonly string[]): boolean {
+    if (editor.action) return false;
+    const which = new Set(ids);
+    const to = revealView(sceneBounds(state.elements.filter((el) => which.has(el.id)), editor.measure), state.view, windowSize(), covered());
+    if (!to || to.view === state.view) return false;
+    setView(to.view);
+    if (!to.fits) editor.toast(`図が大きいため、全体は表示できません（${Math.round(MIN_ZOOM * 100)}% が下限です）`);
+    return true;
+  }
+
+  /**
+   * Where a thing `width` wide (screen px) put on the canvas has its middle, left to right: the middle of what
+   * nothing lies over — right of the style panel (which opens at the left once the thing is selected) when it
+   * fits there, else the middle of all that is left of an open panel.
+   */
+  function freeMiddle(width: number): number {
+    const right = windowSize().width - covered().right;
+    const css = stylePanel ? getComputedStyle(stylePanel) : null;
+    const left = css ? (parseFloat(css.left) || 0) + (parseFloat(css.width) || 0) : 0;
+    const beside = left > 0 && left < right && width <= right - left - 2 * PLACE_GAP;
+    return beside ? (left + right) / 2 : right / 2;
   }
 
   fitButton.addEventListener('click', () => {
@@ -238,6 +291,8 @@ export function installNavigator(editor: Editor): void {
   map.addEventListener('pointerup', () => canvas.focus());
 
   editor.fitToScene = fitToScene;
+  editor.reveal = reveal;
+  editor.freeMiddle = freeMiddle;
   editor.drawNavigator = drawNavigator;
   editor.navigatorInfo = () => ({ open: state.minimapOpen, shown, dragging: drag !== null, draws, groundDraws });
 }
