@@ -52,4 +52,4 @@ npm run dist
 
 - 起動しないときは fuse 2 を入れてください（Fedora：`sudo dnf install fuse fuse-libs`、Ubuntu：`sudo apt install libfuse2`）。
 - サンドボックス：AppImage は起動のたびに、Chromium のサンドボックスが使えるかを確かめます。使える所（Fedora など）ではサンドボックス付きで動きます。Ubuntu 24.04 以降の既定の設定では使えないので（AppArmor が非特権のユーザー名前空間を止めています）、そこでは自動で `--no-sandbox` を付けて起動します。Gear Lever などでメニューに登録して起動しても同じです。
-- 開発者向け：`npm run check-package` で、できたパッケージの中身と、画面を出さずに起動してフォントが読めることを確かめられます。`npm run check-package -- --appimage` は、AppImage のファイルそのものを確かめます。AppImage の中の `.desktop` の `Exec` に `--no-sandbox` が入っていないことも、ここで確かめます。
+- 開発者向け：`npm run check-package` で、できたパッケージの中身と、画面を出さずに起動してフォントが読めることを確かめられます。`npm run check-package -- --appimage` は、AppImage のファイルそのものを確かめます。AppImage の中の `.desktop` の `Exec` に `--no-sandbox` が入っていないことも、ここで確かめます。実行ファイルを素の Node.js として動かせること（Electron の `RunAsNode` の fuse が有効なこと。保存先のファイルの読み込みと MCP サーバーが使います）も確かめます。

@@ -2,7 +2,7 @@
 // autosave (main/reopen.ts) and what is done with it (core/reopen.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, mkdtempSync, mkdirSync, openSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -74,6 +74,19 @@ test('a file that stops answering after it was looked at: given up in time, and 
   // And nobody is left reading the file.
   const looked = spawnSync(process.execPath, [stuck, join(dir, 'looked'), 'look'], { encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' });
   assert.deepEqual(looked.stdout.trim().split('\n'), ['found unreadable', 'no reader is left'], looked.stderr);
+}));
+
+test('the app ends while the file is still being read: the program that reads it ends with it', { skip: process.platform === 'win32' }, sandbox(async (dir) => {
+  const stuck = fileURLToPath(new URL('./fixtures/reopen-stuck.ts', import.meta.url));
+  const res = spawnSync(process.execPath, [stuck, join(dir, 'quit'), 'quit'], { encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' });
+  assert.equal(res.stdout.trim(), 'quit', res.stderr);
+  assert.equal(res.status, 0, res.stderr);
+  // Is somebody still reading the pipe? Opening it for writing, without waiting, is refused (ENXIO) only when
+  // nobody is. (A reader that was left is let go by this very look: nothing stays behind the test either way.)
+  await new Promise((r) => setTimeout(r, 500));
+  let reader = true;
+  try { closeSync(openSync(join(dir, 'quit', 'd.konai'), constants.O_WRONLY | constants.O_NONBLOCK)); } catch { reader = false; }
+  assert.equal(reader, false, 'the program that reads the file is left behind');
 }));
 
 test('the program that reads the file cannot be started: the file is read here, as before', sandbox(async (dir, userData) => {
