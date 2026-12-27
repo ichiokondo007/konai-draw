@@ -20,7 +20,7 @@ export function installPaper(editor: Editor): void {
     if (!color || color === state.background) return;
     state.background = color;
     // The drawing changed (its file holds the paper), though no element did.
-    state.dirty = true;
+    editor.markChanged();
     editor.scheduleAutosave();
     editor.updateTitle();
     editor.requestDraw();

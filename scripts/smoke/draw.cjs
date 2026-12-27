@@ -23,12 +23,12 @@ module.exports = async (ctx) => {
   check('no native title tooltips', (await js(`document.querySelectorAll('body [title]').length`)) === 0);
   const swatch = await js(`(() => { const r = document.querySelector('[data-prop="backgroundColor"] [data-value="#b2f2bb"]').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; })()`);
   mouse('mouseMove', ...swatch);
-  await sleep(900);
+  // The tooltip comes half a second after the pointer rests: waited for (a FAIL line says so when it never comes).
+  await require('./wait.cjs')(ctx).until('the colour\'s tooltip to show', `!document.getElementById('tooltip').hidden`);
   const tip = await js(`(() => { const t = document.getElementById('tooltip'); const r = t.getBoundingClientRect(); return { hidden: t.hidden, text: t.textContent, top: r.top }; })()`);
   check('hovering a colour shows its name below it', !tip.hidden && tip.text === 'うすい緑' && tip.top > swatch[1], JSON.stringify(tip));
   mouse('mouseMove', 700, 600);
-  await sleep(100);
-  check('the tooltip goes away on the canvas', await js(`document.getElementById('tooltip').hidden`));
+  await require('./wait.cjs')(ctx).soon('the tooltip goes away on the canvas', `document.getElementById('tooltip').hidden`);
   await key('o');
   // Drawing tools show the page-drawn cross, not the system crosshair (invisible on some Wayland desktops).
   const cursor = await js(`getComputedStyle(document.getElementById('canvas')).cursor`);

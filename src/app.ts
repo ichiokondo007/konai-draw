@@ -118,6 +118,10 @@ installKeyboardBlur(editor);
 installLiveSync(editor);
 installChat(editor);
 
+/** How many menu commands have run to their end: a command may wait for a dialog or a file, and the smoke test waits for the one it sent. */
+let menuDone = 0;
+/** For the smoke test: the start is over (the drawing of the time before is back, the windows are placed). */
+let started = false;
 const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
   new: editor.newFile, open: editor.openFile, save: () => editor.saveFile(false), saveAs: () => editor.saveFile(true),
   exportPng: editor.exportPng, exportSvg: editor.exportSvg, undo: editor.undo, redo: editor.redo, insertImage: editor.insertImage,
@@ -132,7 +136,12 @@ async function start() {
     // A menu command (save, undo…) first closes the 表の色 window as 取り消し: its colours are not kept yet.
     api.onMenu((name) => {
       editor.cancelTableColors();
-      MENU_ACTIONS[name]?.();
+      // Counted when it has run to its end, however it ends (what it throws goes on to where it went before).
+      const ended = () => { menuDone++; };
+      let result: unknown;
+      try { result = MENU_ACTIONS[name]?.(); } catch (err) { ended(); throw err; }
+      if (result instanceof Promise) void result.finally(ended);
+      else ended();
     });
     // The window is closing: finish any text being typed and write the autosave now.
     api.onFlush(async () => {
@@ -141,6 +150,8 @@ async function start() {
       editor.cancelTableColors();
       if (editor.editing) editor.finishEditing();
       await editor.flushAutosave();
+      // A save being written is let end (the window waits a little, not for ever): the autosave then says it is saved.
+      await editor.savesOver();
     });
     try {
       const prefs = await api.loadPrefs();
@@ -221,6 +232,7 @@ async function start() {
   canvas.focus();
   // Last, and staying: what is drawn from here on is kept only by saving it to a file.
   if (startFailed) editor.toast(START_FAILED, true);
+  started = true;
 }
 
 start();
@@ -279,6 +291,10 @@ interface KonaiDebug {
   navigator: () => unknown;
   /** The pencil fills kept as bitmaps: how many, how big; with `on`, turned on or off first (off: every line drawn, as an export draws). For the checks that hold the two pictures together. */
   fillBitmaps: (on?: boolean) => unknown;
+  /** How many menu commands (new, open, save, export…) have run to their end. */
+  menuDone: () => number;
+  /** Whether the start is over: the drawing of the time before is back. */
+  started: () => boolean;
 }
 
 declare global {
@@ -337,6 +353,8 @@ window.__konaiDebug = {
   exportDrawing: (text, options) => editor.exportDrawing(text, options),
   idTags: () => editor.idTags(),
   navigator: () => editor.navigatorInfo(),
+  menuDone: () => menuDone,
+  started: () => started,
   fillBitmaps: (on) => {
     if (on !== undefined) { editor.fillBitmaps.enabled = on; editor.fillBitmaps.clear(); editor.requestDraw(); }
     return editor.fillBitmaps.stats();

@@ -57,8 +57,7 @@ test('what the app wrote itself is not handed back to it; a look on demand finds
   const file = join(dir, 'a.konai');
   writeFileSync(file, drawing('A'));
   await watch.watch(file, drawing('A'));
-  watch.wrote(file, drawing('mine'));
-  await writeOver(file, drawing('mine'));
+  assert.equal(await watch.write(file, drawing('mine'), async () => { await writeOver(file, drawing('mine')); return true; }), true);
   await pause(500);
   assert.equal(got.length, 0);
   // Asked at once (before saving): the change is the answer, and it is not said a second time.
@@ -68,6 +67,39 @@ test('what the app wrote itself is not handed back to it; a look on demand finds
   await pause(500);
   assert.equal(got.length, 0);
   assert.equal(await watch.look(), null);
+}));
+
+test('while the app writes the file, however long it takes, the file as it was is not told as a change', sandbox(async (dir, got, watch) => {
+  const file = join(dir, 'a.konai');
+  writeFileSync(file, drawing('A'));
+  await watch.watch(file, drawing('A'));
+  let finish: () => void = () => undefined;
+  const slow = new Promise<void>((r) => { finish = r; });
+  const saved = watch.write(file, drawing('mine'), async () => { writeFileSync(`${file}.tmp`, 'x'); await slow; await writeOver(file, drawing('mine')); return true; });
+  await pause(500);
+  assert.equal(got.length, 0, 'the watch looked at nothing meanwhile');
+  assert.equal(watch.known(), revisionOfText(drawing('A')), 'not written yet: not what the file holds');
+  finish();
+  assert.equal(await saved, true);
+  assert.equal(watch.known(), revisionOfText(drawing('mine')));
+  await pause(500);
+  assert.equal(got.length, 0);
+  // What could not be written is not what the file holds.
+  assert.equal(await watch.write(file, drawing('never'), async () => false), false);
+  assert.equal(await watch.look(), null);
+  assert.equal(got.length, 0);
+}));
+
+test('a write that hangs does not hold up the watch on the next file', sandbox(async (dir, got, watch) => {
+  const file = join(dir, 'a.konai'), other = join(dir, 'b.konai');
+  writeFileSync(file, drawing('A'));
+  writeFileSync(other, drawing('B'));
+  await watch.watch(file, drawing('A'));
+  void watch.write(file, drawing('mine'), () => new Promise(() => undefined));
+  await watch.watch(other, drawing('B'));
+  await writeOver(other, drawing('B2'));
+  assert.ok(await until(() => got.length === 1));
+  assert.equal(got[0].text, drawing('B2'));
 }));
 
 test('another file of the folder, a file half written, and a drawing no longer watched say nothing', sandbox(async (dir, got, watch) => {

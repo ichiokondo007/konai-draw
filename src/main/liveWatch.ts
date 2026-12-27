@@ -23,8 +23,12 @@ const SETTLE_MS = 80;
 export interface LiveWatch {
   /** Watch `file`, whose content the app holds as `text`; null: watch nothing. An earlier watch ends. */
   watch(file: string | null, text: string | null): Promise<void>;
-  /** The app wrote `text` to `file` itself: that is not a change from outside. */
-  wrote(file: string, text: string): void;
+  /**
+   * The app writes `text` to `file` itself (`put` does it; whether it was written): that is not a change from
+   * outside. No look falls into the writing, however long it takes — it would find the file as it was before, or
+   * half written — and what the app last saw is `text` only once it is written.
+   */
+  write(file: string, text: string, put: () => Promise<boolean>): Promise<boolean>;
   /** Look now: the change there is (it is then not handed to onChange too), or null. */
   look(): Promise<LiveChange | null>;
   /** The file watched, or null; and the revision the app last saw of it. */
@@ -37,8 +41,6 @@ export interface LiveWatch {
 
 export function createLiveWatch(opts: { onChange(change: LiveChange): void; pollMs?: number }): LiveWatch {
   let file: string | null = null;
-  /** The file's name as the folder has it (its real path's): what the watcher's tell-tales are compared with. */
-  let realName = '';
   let realFile: string | null = null;
   /** The revision the app last saw (read or wrote), and the file's size and time when it was last looked at. */
   let known = '';
@@ -105,6 +107,8 @@ export function createLiveWatch(opts: { onChange(change: LiveChange): void; poll
     async watch(next, text) {
       end();
       generation++;
+      // A look or a write of the watch before that hangs (a network gone away) does not hold this one up.
+      busy = Promise.resolve();
       if (!next) return;
       file = next;
       known = revisionOfText(text ?? '');
@@ -113,7 +117,6 @@ export function createLiveWatch(opts: { onChange(change: LiveChange): void; poll
       const real = await fs.realpath(next).catch(() => next);
       if (file !== next) return;
       const dir = path.dirname(real), name = path.basename(real);
-      realName = name;
       realFile = real;
       // Where the system has no case in its names (Windows, macOS), none is looked at.
       const caseless = process.platform === 'win32' || process.platform === 'darwin';
@@ -132,11 +135,21 @@ export function createLiveWatch(opts: { onChange(change: LiveChange): void; poll
       timer = setInterval(lookAndTell, opts.pollMs ?? 1000);
       timer.unref?.();
     },
-    wrote(target, text) {
-      if (file && (samePath(target, file) || samePath(path.basename(target), realName))) {
-        known = revisionOfText(text);
-        stamp = '';
-      }
+    write(target, text, put) {
+      if (!file || !(samePath(target, file) || (realFile !== null && samePath(target, realFile)))) return put();
+      const gen = generation;
+      const run = async (): Promise<boolean> => {
+        const ok = await put();
+        // (Watched anew meanwhile: what the app holds of the file is what it was watched with.)
+        if (ok && gen === generation) {
+          known = revisionOfText(text);
+          stamp = '';
+        }
+        return ok;
+      };
+      const next = busy.then(run, run);
+      busy = next.catch(() => false);
+      return next;
     },
     look: () => queued(true),
     watched: () => file,

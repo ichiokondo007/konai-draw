@@ -45,13 +45,15 @@ function markOf(elements: readonly DrawElement[]): string {
 export function installLiveSync(editor: Editor): void {
   const { state, api, images, history } = editor;
   const notice = $('live-notice'), words = $('live-words'), show = $<HTMLButtonElement>('live-show'), pointer = $<HTMLButtonElement>('live-pointer');
-  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, seen: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, clock: null, waitSaid: false, osReduced: null, motion: null, follow: 'off', viewTo: null };
+  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, seen: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, saving: false, clock: null, touched: -1e9, waitSaid: false, osReduced: null, motion: null, follow: 'off', viewTo: null };
   const nowButton = $<HTMLButtonElement>('live-now');
   const indicator = $<HTMLButtonElement>('live-indicator'), menu = $('live-menu'), theirsButton = $<HTMLButtonElement>('live-theirs'), autosaveButton = $<HTMLButtonElement>('live-autosave');
   const followButton = $<HTMLButtonElement>('live-follow'), eye = $('live-eye');
   state.live = live;
   /** The steps of the history that came from the file: the drawing's mark before and after each. */
   const fileSteps: { before: string; after: string; agent: boolean }[] = [];
+  /** What the file holds, when a save was written while a change from outside waited: the file no longer holds that change, which is still to be merged as it was made (from `live.base`). */
+  let writtenOver: { base: Map<string, string>; baseLook: LiveState['baseLook'] } | null = null;
   /** Whether the linking was said already (once a session). */
   let saidLinked = false;
   let noticeTimer: number | undefined;
@@ -68,6 +70,17 @@ export function installLiveSync(editor: Editor): void {
    * same drawing, just written by the app — what the last change brought stays lit and said.
    */
   function arm(text: string | null, saved = false) {
+    // Saved to the file followed already: the watch goes on (the main process knows what it wrote).
+    const followed = saved && live.base !== null && !live.waiting?.gone;
+    writtenOver = null;
+    if (followed && live.waiting && text !== null) {
+      const r = parse(text);
+      if (r.ok) {
+        writtenOver = { base: printsOf(r.elements), baseLook: { paper: r.appState.viewBackgroundColor, theme: r.appState.theme ?? null, direction: r.appState.diagramDirection ?? null } };
+        live.seen = null;
+        return;
+      }
+    }
     live.waiting = null;
     // The file as just opened or saved is what the drawing is in step with (the main process knows its revision).
     live.seen = null;
@@ -89,7 +102,7 @@ export function installLiveSync(editor: Editor): void {
     }
     live.base = printsOf(r.elements);
     live.baseLook = { paper: r.appState.viewBackgroundColor, theme: r.appState.theme ?? null, direction: r.appState.diagramDirection ?? null };
-    void api.liveWatch(state.filePath, text);
+    if (!followed) void api.liveWatch(state.filePath, text);
   }
 
   /** Linked: the file changed outside at least once since the drawing was opened — from then on the person's changes are saved by themselves (unless they turn that off), so that the other side sees them. */
@@ -228,7 +241,7 @@ export function installLiveSync(editor: Editor): void {
       if (live.follow === 'pinned' && box) {
         const w = editor.canvas.clientWidth, h = editor.canvas.clientHeight;
         // Not right after the person touched the app (they are looking at something); not when it is all in sight.
-        const quiet = performance.now() - lastTouch < FOLLOW_QUIET_MS;
+        const quiet = performance.now() - live.touched < FOLLOW_QUIET_MS;
         if (wasEmpty) { if (editor.fitToScene(false)) to = state.view; }
         else if (!quiet && !allInSight(box)) {
           // Changes all over a big drawing: the whole of it rather than a view from far away on a part.
@@ -261,8 +274,6 @@ export function installLiveSync(editor: Editor): void {
   /** What merely moved and is sliding to its place, and how long the slide takes (ms; 0: none). The slide comes first, then what was added appears. */
   let moves: Move[] = [];
   let slideMs = 0;
-  /** When the person last touched the app (real time, ms). */
-  let lastTouch = -1e9;
   /** Frames of the show that took too long, one after another (real time): after three the show is given up. */
   let slowFrames = 0, lastFrame = 0;
   const lessMotion = (): boolean => (state.livePrefs.motion === 'off' ? true : state.livePrefs.motion === 'on' ? false : live.osReduced ?? window.matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -346,7 +357,7 @@ export function installLiveSync(editor: Editor): void {
     }
     return out;
   }
-  for (const type of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(type, () => { lastTouch = performance.now(); endShow(); stopView(); }, true);
+  for (const type of ['pointerdown', 'keydown', 'wheel'] as const) window.addEventListener(type, () => { live.touched = performance.now(); endShow(); stopView(); }, true);
 
   /** The time live sync goes by: the tests' clock when they set one (`live.clock`), else the real one. */
   const now = (): number => live.clock ?? performance.now();
@@ -388,7 +399,14 @@ export function installLiveSync(editor: Editor): void {
   /** The file changed outside: take the change into the drawing — now, or when the person lets go. */
   async function take(change: LiveChange): Promise<void> {
     if (!state.filePath || !live.base) return;
+    // A newer change than the one that waits: it was made to the file as it is now, not to the one before the save.
+    if (live.waiting && writtenOver) {
+      live.base = writtenOver.base;
+      live.baseLook = writtenOver.baseLook;
+      writtenOver = null;
+    }
     if (change.gone) {
+      live.waiting = null;
       live.base = null;
       link(false);
       say('ファイルが見つかりません。ファイルとのつながりを切りました（図はこのまま残ります）', null, true);
@@ -403,6 +421,8 @@ export function installLiveSync(editor: Editor): void {
     }
     // A change that had to wait comes in at once, without show: the person goes on with what they were doing.
     const waited = waitingSince !== null;
+    // (One still waiting is older than this one: overtaken.)
+    live.waiting = null;
     endWait();
     const started = performance.now();
     const r = parse(change.text);
@@ -415,10 +435,13 @@ export function installLiveSync(editor: Editor): void {
     const themeTo = state.theme === live.baseLook.theme ? look.theme : state.theme;
     const directionTo = state.diagramDirection === live.baseLook.direction ? r.appState.diagramDirection ?? null : state.diagramDirection;
     const lookChanged = paperTo !== state.background || themeTo !== state.theme;
-    live.base = printsOf(r.elements);
-    live.baseLook = look;
+    const over = writtenOver;
+    writtenOver = null;
+    const their = printsOf(r.elements);
+    live.base = over ? over.base : their;
+    live.baseLook = over ? over.baseLook : look;
     // From here the drawing is in step with this revision of the file (kept with the autosave: main/reopen.ts).
-    live.seen = change.revision;
+    live.seen = over ? null : change.revision;
     const nothing = !m.added.length && !m.changed.length && !m.removed.length;
     if (nothing && !lookChanged && !m.conflicts.length) {
       // Nothing to show (the file was written again as it was, or with what the person already has).
@@ -439,9 +462,10 @@ export function installLiveSync(editor: Editor): void {
     fileSteps.push({ before: mark, after: markOf(state.elements), agent });
     if (fileSteps.length > 200) fileSteps.shift();
     state.revision++;
-    // Saved when the drawing is the file's again; not when the person's own changes are still in it.
-    const their = live.base;
-    state.dirty = m.conflicts.length > 0 || state.elements.length !== r.elements.length || state.elements.some((el) => their.get(el.id) !== printOf(el));
+    // Saved when the drawing is the file's again; not when the person's own changes are still in it. (A save being
+    // written meanwhile holds none of this: it counts as a change.)
+    state.edits++;
+    state.dirty = over !== null || m.conflicts.length > 0 || state.elements.length !== r.elements.length || state.elements.some((el) => their.get(el.id) !== printOf(el));
     // What merely stands elsewhere (a diagram laid out again moves every box) is not a change to point at: it is
     // neither lit nor counted — unless moving is all that happened.
     const places = movedOnly(before, state.elements, m.changed);
@@ -459,7 +483,7 @@ export function installLiveSync(editor: Editor): void {
     // What merely moved slides to its place and what was added appears in turn — unless the change had to wait for the person (it then comes in at once).
     const addedIds = new Set(m.added);
     if (waited) endShow();
-    else startShow(state.elements.filter((el) => addedIds.has(el.id)), [...places.moved, ...carried], performance.now() - lastTouch < 2000, viewMs);
+    else startShow(state.elements.filter((el) => addedIds.has(el.id)), [...places.moved, ...carried], performance.now() - live.touched < 2000, viewMs);
     live.conflicts = m.conflicts;
     live.taken++;
     // Texts written elsewhere were measured by guess: measured again in their fonts, as on opening.
@@ -531,6 +555,8 @@ export function installLiveSync(editor: Editor): void {
   async function settle(): Promise<void> {
     if (!api || !state.filePath || !live.base) return;
     const change = live.waiting ?? await api.liveCheck();
+    // (Another drawing opened meanwhile: the change is not its file's.)
+    if (change && change.file !== state.filePath) return;
     live.waiting = null;
     if (change) await take(change);
   }
@@ -556,7 +582,6 @@ export function installLiveSync(editor: Editor): void {
     live.conflicts = [];
     editor.setElements(next);
     editor.commit();
-    state.dirty = true;
     hideNotice();
     editor.afterChange();
   }
@@ -570,18 +595,18 @@ export function installLiveSync(editor: Editor): void {
 
   // While linked: the person's changes are written to the file a moment after they stop (so the other side sees
   // them), and the app's line of the state file says what is selected. Looked at a few times a second.
-  let quiet = 0, saving = false, told = '';
+  let quiet = 0, told = '';
   window.setInterval(() => {
     if (api && state.filePath && live.base) {
       const selected = editor.selected().slice(0, 20).map((el) => el.key ?? el.id);
       const now = JSON.stringify([state.filePath, selected, state.dirty]);
       if (now !== told) { told = now; void api.liveState({ selected, dirty: state.dirty }); }
     } else told = '';
-    if (!live.linked || !live.autosave || !state.filePath || !state.dirty || busy() || saving) { quiet = 0; return; }
+    if (!live.linked || !live.autosave || !state.filePath || !state.dirty || busy() || live.saving) { quiet = 0; return; }
     if (++quiet < 3) return;
     quiet = 0;
-    saving = true;
-    void editor.saveFile(false).then(() => { live.saves++; }).finally(() => { saving = false; });
+    live.saving = true;
+    void editor.saveFile(false, true).then((saved) => { if (saved) live.saves++; }).finally(() => { live.saving = false; });
   }, 350);
 
   indicator.addEventListener('click', () => { menu.hidden = !menu.hidden; indicator.setAttribute('aria-expanded', String(!menu.hidden)); });
