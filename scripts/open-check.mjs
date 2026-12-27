@@ -3,7 +3,7 @@
 // replaced without the person being asked; `--konai-render` (a picture, and `--konai-about`) works beside an app
 // that is open (docs/architecture.md §5.31). Checked in the real app, started headless again and again over a
 // throwaway profile, as the reopen check is. `npm run open-check`.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -86,7 +86,15 @@ async function handsOver(profile, args, cwd) {
   return { ok: !!end && end.status === 0 && !s.out().includes('READY'), detail: JSON.stringify({ end, out: s.out().slice(0, 200), err: s.err().slice(-300) }) };
 }
 /** konai-draw itself, with no window (`--konai-render …`), over the data folder `profile`. */
-const render = (profile, args) => spawnSync(electron, [ROOT, '--ozone-platform=headless', '--konai-render', ...args], { env: { ...process.env, KONAI_APP_DATA: profile }, encoding: 'utf8', timeout: 90000, killSignal: 'SIGKILL', windowsHide: true });
+const render = (profile, args) => new Promise((done) => {
+  // Waited for by its end, not by its output being closed: on Windows a helper of the app that just ended may hold the output a while longer (the MCP server waits so too: mcp/render.ts).
+  const child = spawn(electron, [ROOT, '--ozone-platform=headless', '--konai-render', ...args], { env: { ...process.env, KONAI_APP_DATA: profile }, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  let stderr = '';
+  child.stderr.on('data', (d) => { stderr += d; });
+  const timer = setTimeout(() => child.kill('SIGKILL'), 90000);
+  child.on('error', (error) => { clearTimeout(timer); done({ status: null, signal: null, stderr, error }); });
+  child.on('exit', (status, signal) => { clearTimeout(timer); done({ status, signal, stderr }); });
+});
 const said = (res) => JSON.stringify({ status: res.status, signal: res.signal, err: String(res.stderr || res.error?.message || '').trim().slice(-300) });
 const isPng = (file) => existsSync(file) && readFileSync(file).subarray(1, 4).toString() === 'PNG';
 function aboutIs(file) {
@@ -105,11 +113,11 @@ try {
   console.log('--- about (no konai-draw running) ---');
   {
     const out = join(WORK, 'about 1.json');
-    const res = render(P, ['--konai-about', out]);
+    const res = await render(P, ['--konai-about', out]);
     const about = aboutIs(out);
     check('--konai-render --konai-about writes the name, the version and opens: true, and ends', res.status === 0 && about.ok, `${about.text} ${said(res)}`);
     check('it leaves nothing in the data folder (no window, no drawing of its own)', readdirSync(P).length === 0, readdirSync(P).join(' '));
-    const none = render(P, ['--konai-about']);
+    const none = await render(P, ['--konai-about']);
     check('with no file to write, it says so and fails', none.status === 1 && /konai-about/.test(none.stderr), said(none));
   }
 
@@ -137,9 +145,9 @@ try {
   {
     const png = join(WORK, 'a.png'), out = join(WORK, 'about 2.json');
     const before = await app.ask('state');
-    const res = render(P, [A, png]);
+    const res = await render(P, [A, png]);
     check('a picture of a drawing is written while konai-draw is open', res.status === 0 && isPng(png), said(res));
-    const res2 = render(P, ['--konai-about', out]);
+    const res2 = await render(P, ['--konai-about', out]);
     check('--konai-about answers while konai-draw is open', res2.status === 0 && aboutIs(out).ok, `${aboutIs(out).text} ${said(res2)}`);
     await sleep(500);
     s = await app.ask('state');

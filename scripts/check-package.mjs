@@ -379,13 +379,21 @@ const ended = (child) => new Promise((done) => {
     return realpathSync.native(join(work, name));
   };
   const A = drawingOf('a 図.konai', 'A'), B = drawingOf('b.konai', 'B');
-  const run = (args) => spawnSync(program, args, { cwd: work, env, encoding: 'utf8', timeout: 90000, killSignal: 'SIGKILL', windowsHide: true });
+  const run = (args) => new Promise((done) => {
+    // Waited for by its end, not by its output being closed: on Windows a helper of the app that just ended may hold the output a while longer (the MCP server waits so too: mcp/render.ts).
+    const child = spawn(program, args, { cwd: work, env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+    let stderr = '';
+    child.stderr.on('data', (d) => { stderr += d; });
+    const timer = setTimeout(() => child.kill('SIGKILL'), 90000);
+    child.on('error', (error) => { clearTimeout(timer); done({ status: null, signal: null, stderr, error }); });
+    child.on('exit', (status, signal) => { clearTimeout(timer); done({ status, signal, stderr }); });
+  });
   const said = (res) => JSON.stringify({ status: res.status, signal: res.signal, err: String(res.stderr || res.error?.message || '').trim().slice(-300) });
   /** The file of the drawing open in the app, as it last noted it (null: none). */
   const noted = () => { try { return JSON.parse(readFileSync(join(data, 'autosave-file.json'), 'utf8')).file; } catch { return null; } };
   const until = async (is, ms) => { for (const end = Date.now() + ms; Date.now() < end;) { if (is()) return true; await new Promise((r) => setTimeout(r, 200)); } return is(); };
 
-  const about = run(['--ozone-platform=headless', '--konai-render', '--konai-about', 'about.json']);
+  const about = await run(['--ozone-platform=headless', '--konai-render', '--konai-about', 'about.json']);
   let told = null;
   try { told = JSON.parse(readFileSync(join(work, 'about.json'), 'utf8')); } catch { /* checked below */ }
   check('konai-draw --konai-render --konai-about says its name, version and build, and that it opens drawings', about.status === 0 && told?.name === 'konai-draw' && told.version === PKG_VERSION && told.commit === (packaged?.commit ?? '') && told.opens === true, `${JSON.stringify(told)} ${said(about)}`);
@@ -396,11 +404,11 @@ const ended = (child) => new Promise((done) => {
   const app = spawn(program, [...HEADLESS, 'a 図.konai'], { cwd: work, env, stdio: 'ignore', detached: !WINDOWS });
   try {
     check('konai-draw <drawing> opens that drawing', await until(() => noted() === A, 60000), `${noted()} (wanted ${A})`);
-    const png = run(['--ozone-platform=headless', '--konai-render', B, 'b.png']);
+    const png = await run(['--ozone-platform=headless', '--konai-render', B, 'b.png']);
     check('konai-draw --konai-render writes a picture while konai-draw is open', png.status === 0 && existsSync(join(work, 'b.png')) && readFileSync(join(work, 'b.png')).subarray(1, 4).toString() === 'PNG', said(png));
-    const again = run([...HEADLESS, A]);
+    const again = await run([...HEADLESS, A]);
     check('started again with the drawing that is open, it hands it over and is gone', again.status === 0 && app.exitCode === null && noted() === A, said(again));
-    const other = run([...HEADLESS, 'b.konai']);
+    const other = await run([...HEADLESS, 'b.konai']);
     check('started with another drawing, it hands it over and is gone', other.status === 0 && app.exitCode === null, said(other));
     check('the konai-draw that runs opens it in its window', await until(() => noted() === B, 30000), `${noted()} (wanted ${B})`);
   } finally {
