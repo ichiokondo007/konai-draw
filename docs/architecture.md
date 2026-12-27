@@ -1,8 +1,8 @@
 # konai-draw アーキテクチャ設計書
 
-- 対象バージョン：0.9.4
-- 作成日：2026-11-27（2026-11-29 に TypeScript への移行と `app.ts` の分割に合わせて更新）
-- 対象ブランチ：`refactor/split-app`（2026-11-29 時点の構成）
+- 対象バージョン：0.9.5
+- 作成日：2026-11-27（機能を足すたびに更新。数字は 2026-12-27 に数え直し）
+- 対象ブランチ：`main`
 
 ## 1. 概要
 
@@ -109,6 +109,8 @@ flowchart LR
 | Main | `src/main/chatPaths.ts` | `out/main.cjs` に含む | AI チャットの場所の決まり（純粋）：`claude` のありそうな場所、作業フォルダ（図の上の一番近い `.git` のあるフォルダ、無ければ図のフォルダ）、MCP の設定の JSON、起動のしかた（スクリプト・`.cmd`・そのまま） |
 | UI | `src/editor/chat.ts` | `out/app.js` に含む | AI チャットのドロワー（会話の並び、道具の行、確認のカード、止める、新しい会話、Claude Code が無いときの案内、頼み方の例）、送る前の保存、`Ctrl+J` と右下の「AI」ボタン。素材ライブラリのドロワーと同じ場所で、どちらか一方だけ開く |
 | コア | `src/core/chat.ts` | `out/app.js`・`out/main.cjs` に含む | AI チャットの言葉（純粋）：Claude Code の引数、追加の指示、書く行（頼みごと・確認への答え・止める）、読む行の読み替え（`createReader`：`ready`・`text`・`tool`・`toolDone`・`ask`・`done`）、道具の一言、確認の問い、答えの文の分け方（`chatBlocks`）、設定の検査（`readChatPrefs`）。Claude Code の行の形を知っているのはここだけ |
+| Main | `src/main/turns.ts` | `out/main.cjs` に含む | 同じ名前（ファイル）への仕事を、頼まれた順に 1 つずつ行う（`createTurns` の `take`・`over`）。同じファイルへの保存が重なっても古い図が新しい図の上に書かれず、書いている途中のファイルを開くと書き終わってから読む。別のファイルどうしは待たない。Electron を使わない |
+| Main | `src/main/exportPath.ts` | `out/main.cjs` に含む | PNG・SVG の書き出しの保存の窓が始まる所（`exportStart`：保存済みの図ならその図のフォルダと図の名前、未保存なら「無題」、フォルダが無ければ名前だけ）と、フォルダがあるかの問い合わせ（`createFolderProbe`：0.7 秒で打ち切り、返っていない問い合わせがある間は新しく出さない）。Electron を使わない |
 | Preload | `src/main/preload.ts` | `out/preload.cjs`（CommonJS） | `contextBridge` で `window.konai` API を公開する |
 | 型（IPC） | `src/konai-api.ts` | —（型だけ） | `window.konai` の型。画面側と preload の両方で使う |
 | UI | `src/app.ts` | `out/app.js`（ES Module） | 入口。エディタを作り、各モジュールを決まった順に `install` し、起動処理（設定と自動保存の読み込み）をする。スモークテスト用の `window.__konaiDebug` を公開する |
@@ -163,7 +165,7 @@ flowchart LR
 | コア | `src/core/ops.ts` | `out/app.js` に含む | 操作の窓口（`applyOps`：作る・変える・動かす・消す・複製・つなぐ・文字・重なり順をまとめて検査して当てる。1つでもだめなら何も変えない）と、図の要約（`describeScene`）。DOM なし。5.13 参照 |
 | コア | `src/core/types.ts` | —（型だけ） | 要素（`type` で見分ける共用体）、スタイル、ファイル、`appState`、表示変換の型 |
 | コア | `src/core/elements.ts` | `out/app.js` に含む | 要素モデル（生成、ドラッグでのサイズ決定、外接矩形、文字の配置） |
-| コア | `src/core/hit.ts` | `out/app.js` に含む | 当たり判定、範囲選択、ハンドル、移動、リサイズ |
+| コア | `src/core/hit.ts` | `out/app.js` に含む | 当たり判定、範囲選択、ハンドル、移動、リサイズ、消しゴムの通り道（`eraserPath`・`eraserNear`） |
 | コア | `src/core/pick.ts` | `out/app.js` に含む | 選択ツールの押した所で選ぶ要素（`pickAt`）。`hit.ts` のいちばん上の要素に、図形の中の文字と、線のつながった端の決まりを足したもの。5.6.2.1 参照 |
 | コア | `src/core/bindings.ts` | `out/app.js` に含む | 接続線（矢印・直線の端を図形につなぐ）の計算。つながる図形の判定、図形の縁の点、追従、つながりの外し方・付け替え |
 | コア | `src/core/rotate.ts` | `out/app.js` に含む | 回転の幾何（回した外接矩形、角度のスナップ、まとめて回す） |
@@ -298,6 +300,7 @@ flowchart TD
 | `lastShape` | 図形ボタンに出す・押すと選ぶ図形（直前に選んだ図形）。`setTool` で図形を選ぶたびに変わり、設定に保存する（読むときは `readLastShape` で検査、だめなら四角） |
 | `filePath` | 開いているファイルのパス |
 | `dirty` | 保存していない変更があるか |
+| `edits` | 図を変えた回数。図を変える所はすべて `editor.markChanged()` を通り、ここを 1 つ増やして `dirty` を立てる。保存は「書いた時の数」と「返事が来た時の数」を比べて、書いている間に変更が入ったかを知る |
 | `copiedStyle` | 「スタイルのコピー」で取ったスタイル（その起動の間だけ） |
 
 画像のデータは状態とは別の `imageStore` に置き、履歴には入れません。
@@ -376,14 +379,15 @@ sequenceDiagram
   A->>A: requestDraw()
   U->>A: 操作を終える（pointerup など）
   A->>H: commit(elements)
-  A->>A: dirty = true、タイトル更新
+  A->>A: markChanged()（edits を 1 つ増やす、dirty = true）、タイトル更新
   A->>A: 1 秒のデバウンス
   A->>M: autosave(text)
   M->>M: tmp に書いて rename
 ```
 
 - 要素を変える経路（ドラッグ中のプレビュー、矢印キー、削除、消しゴム、貼り付け、undo/redo、読み込み、スタイルの変更）はすべて `setElements` を通ります。`setElements` は毎回 `unbindMissing` → `updateBoundArrows` を通すので、つながった矢印はドラッグ中もついてきます。選択から消えた ID は `select` で外します。`setElements` は履歴を記録しません。記録は操作の終わりの `commit` だけで、ドラッグ1回・端の丸のドラッグ1回が1手です。
-- 選択を変える経路はすべて `editor.select(ids)` を通ります（`tests/editorWrites.test.ts` が、`editor.ts` 以外での `selectedIds` と `state.elements` への代入が無いことを確かめます）。
+- 選択を変える経路はすべて `editor.select(ids)` を通ります（`tests/editorWrites.test.ts` が、`editor.ts` 以外での `selectedIds` と `state.elements` への代入が無いこと、未保存の印を付ける所が `editor.markChanged()` を通ることを確かめます）。
+- 消しゴムは、知らされた点の真下だけでなく、**前の点から今の点までの道のり**にあるものを消します（`pointer.ts` の `eraseAt`）。ページがポインタの位置を知らされるのは 1 フレームに 1 回までなので、速く動かすと点が離れ、その間にある細い線が残っていたためです。`core/hit.ts` の `eraserPath` が、道のりを消しゴムの許容（画面の 8px）以下の刻みの点にし、各点で `eraserHits` を見ます。先に `eraserNear`（道のりを囲む箱が要素の箱に届くか）で近くの要素だけに絞るので、ペンの線の多い図でも遅くなりません。
 - 選んだ要素を変形する操作（移動・大きさ・回転・矢印キー・まとめての拡大縮小）は、変形した結果に `unbindUnmoved(…, selectedIds)` をかけてから `setElements` に渡します。矢印だけを動かすとつながりが外れ、つながった図形と一緒なら残ります。
 - 線・矢印を描くとき、始点の下の図形（`bindableAt`）と、いま終点がある所の図形（候補）を操作に持ち、離したときにつなぎます。線・矢印を1本だけ選ぶと、枠と回転の操作点の代わりに両端の丸が出ます。丸のドラッグは `endpoint` 操作で、候補の図形に枠を出し、離した所に図形があればつなぎ、無ければ外します。
 - ファイルを開いたとき・自動保存から戻したとき（`loadScene`）は、`setElements` で付け直した結果を `history.reset` に渡し、未保存の印は付けません。
@@ -479,7 +483,7 @@ sequenceDiagram
 | チャネル | 方向 | 種類 | 内容 |
 |---|---|---|---|
 | `open-file` | Renderer → Main | invoke | 開くダイアログを出し、`{ path, text }` を返す |
-| `save-file` | Renderer → Main | invoke | 許可済みのパスなら上書きし、それ以外なら保存ダイアログを出す |
+| `save-file` | Renderer → Main | invoke | 許可済みのパスなら上書きし、それ以外なら保存ダイアログを出す。同じファイルへの書き込みは頼まれた順に 1 つずつ（`main/turns.ts`）。書く前に見つかっていた外からの変更は、返事より先にページに届く |
 | `export-png` | Renderer → Main | invoke | PNG の data URL を受け取り、デコードして保存する |
 | `open-images` | Renderer → Main | invoke | 画像を選ぶダイアログを出し、バイト列を返す（大きすぎるものは名前だけ返す） |
 | `autosave` / `load-autosave` | Renderer → Main | invoke | 自動保存の書き込み・読み込み（読み込み時に画像を戻す）。書き込みには、図の保存先・未保存かどうか・取り込んだ版を付ける |
@@ -894,7 +898,7 @@ sequenceDiagram
 
 設計：`docs/superpowers/specs/2026-12-20-live-sync-design.md`。**図のファイルが、人と LLM の共有の正本。** アプリは開いているファイルを見張り、外で変わったら差分で取り込む。人の変更も、つながっている間はファイルに書く。アプリと MCP サーバーは通信しない（間にあるのは、図のファイルと、`userData` の小さな 2 つのファイル）。
 
-- **見張り**（`main/liveWatch.ts`。Node だけ）：開いている 1 ファイルの**あるフォルダ**を `fs.watch` で見張り（rename で置き換える書き手を見失わないため）、保険に 1 秒ごとに大きさと更新時刻を見る。知らせは「見ろ」の合図としてだけ使い、何が変わったかは読んで確かめる（版＝中身の sha256 の先頭 12 文字。MCP の `revision` と同じ）。アプリが最後に見た・自分で書いた版と同じなら何もしない。図として読めない中身（書きかけ）は渡さない。ファイルが消えたら 1 回知らせて見張りをやめる。見張れるのは、人が開いた・保存したパス（`approvedPaths`）だけ。
+- **見張り**（`main/liveWatch.ts`。Node だけ）：開いている 1 ファイルの**あるフォルダ**を `fs.watch` で見張り（rename で置き換える書き手を見失わないため）、保険に 1 秒ごとに大きさと更新時刻を見る。知らせは「見ろ」の合図としてだけ使い、何が変わったかは読んで確かめる（版＝中身の sha256 の先頭 12 文字。MCP の `revision` と同じ）。アプリが最後に見た・自分で書いた版と同じなら何もしない。アプリが自分で書いている間は見に行かず（`write(file, text, put)`。遅い書き出しの途中で古い中身を読んで、外からの変更と取り違えないため）、「自分で書いた版」になるのは書き終わってから。図として読めない中身（書きかけ）は渡さない。ファイルが消えたら 1 回知らせて見張りをやめる。見張れるのは、人が開いた・保存したパス（`approvedPaths`）だけ。
 - **突き合わせ**（`core/liveSync.ts`。純粋）：`mergeLive(base, mine, theirs)`。`base` は「アプリとファイルが最後に一致したときのファイルの中身」を、要素ごとの**指紋**（`printOf`）で持つ。ファイルだけが変えた要素はファイルのもの、人だけが変えた（足した・消した）要素は人のもの、両方が違うように変えた要素は**人のものを残して** `conflicts` に入れる。変わっていない要素は、アプリの今のオブジェクトをそのまま返す（描き直しの下ごしらえをしない＝ちらつかない）。並びはファイルの順、人が足したものは上。
 - **指紋**：要素の JSON から、アプリが自分で決めるものを除いたもの（文字・付箋の測った幅と高さ、図形につながった線の通り道）。項目の順は固定する。アプリは開いたファイルの文字を実物のフォントで測り直し、つながった線を引き直すので、JSON をそのまま比べると全部が「人が変えた」に見える。
 - **取り込み**（`editor/liveSync.ts`）：`take(change)`。ドラッグ中・文字の入力中・表の色の窓が開いている間は待つ（新しい知らせが来たら古いものは捨てる）。`setElements` → `commit`（履歴の 1 手）。選択と視点は触らない。紙の色・テーマは、人が変えていなければファイルの値。取り込んだ要素は文字を測り直す。空の図への最初の要素は全体表示し、**人が視点を動かすまでは**取り込むたびに全体が見えるように保つ。そうでなければ視点は動かさず、変わった所が画面の外なら案内を出す。
@@ -907,6 +911,7 @@ sequenceDiagram
   - 設定（`prefs.json` の `live`：`motion` 自動／入／切、`reveal`、`follow`、`pinned`）。`motion` が自動なら `prefers-reduced-motion` に従う。
   - 時刻は `live.clock ?? performance.now()`。テストは `live.clock` を進めて、その時刻の見え方を確かめる。
 - **保存**：`saveFile` は書く前に `liveSettle`（今のファイルを見て、まだ見ていない変更を取り込む）。確かめずに上書きしない。
+- **保存の途中に入った変更**（`editor/files.ts`）：書き出しはメインプロセスが行い、遅いディスクでは時間がかかる。返事が来たとき、`state.edits` が書いた時と違えば**未保存のまま**にする（`state.dirty = state.edits !== edits`）。題名の ●、新規・開くの前の確認、自動保存、起動し直しのための書き留めがこれに従う。保存が重なったら、前の保存が終わってから、その時の図を 1 回だけ書く（書くものが無ければ書かない）。「名前を付けて保存」は前の保存を待たず、後から届いた古い返事は使わない。書いている間に別の図を開いた・新しい図にしたときは、前の保存の返事で今の図の印と保存先を変えない。ひとりでに行う保存（つながっている図）が失敗したら、同じ中身では繰り返さず、次の変更か `Ctrl+S` を待つ。書いている間に窓を閉じると、書き終わるのを待つ（`editor.savesOver()`、最大 2 秒）。PNG の書き出しは、絵を描き始める時の図を中に入れる（絵と中の図が食い違わない）。
 - **つながっている**（段 2）：外からの変更を 1 回取り込むと `live.linked`。その間、人の変更（`state.dirty`）は、操作が止まって約 1 秒後に `saveFile` で書く。右上の印（`#live-indicator`）から、自動保存を止める・つながりを切る。
 - **状態ファイル**（`main/liveState.ts`）：アプリが `userData/live.json` に、開いている図のパス・版・選んでいる要素（`key`、無ければ id。20 個まで）・未保存かどうか・時刻を書く（選択が変わったら書き直す。20 秒ごとに更新。60 秒より古い行は無いものとして扱う）。MCP サーバーは `userData/live-agent.json` に、自分が書いた版を残す（アプリが「AI が」と「ファイルが」を言い分けるため）。どちらもパスと id だけで、図の中身は入れない。
 - **MCP**（`mcp/tools.ts`）：`describe` は `open`・`selected`（状態ファイルから）と `userChanges`（サーバーが最後に書いた中身と今のファイルを `changesBetween` で比べたもの）を返す。`apply_ops` は、人の変更を**まだ伝えていない**とき（その版で `describe` も呼ばれておらず、`expectedRevision` も今の版でない）、1 回だけ何も当てずに断って、人が変えた所を伝える。次の呼び出しは通り、返事の `notes` にもう一度入る。説明文は足していない。
@@ -957,8 +962,8 @@ sequenceDiagram
 | 種類 | 対象 | 方法 |
 |---|---|---|
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
-| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（301 件、`tests/*.test.ts` の26ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
-| スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke/main.cjs` を「draw」「restore」の2段階でヘッドレス実行する（`main.cjs` が準備と共通の道具、各段階は `draw.cjs`・`restore.cjs`）。描いた内容が自動保存から戻るかなどを確かめる。1段階が 480 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
+| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（約 1,270 件、`tests/*.test.ts` の約 110 ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
+| スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke/main.cjs` を「draw」「restore」「curves」「mermaid」「view」「usability」「saving」の 7 段階でヘッドレス実行する（`main.cjs` が準備と共通の道具、各段階は `scripts/smoke/` の同じ名前の `.cjs`、状態を待つ道具は `wait.cjs`）。描いた内容が自動保存から戻るかなどを確かめる。「saving」は、書き出しを検査の側で止めて、保存の途中に入った変更が未保存のまま残ることを見る。待ちは、決まった時間ではなく状態（メニューの命令が終わった `__konaiDebug.menuDone`、起動が終わった `__konaiDebug.started`、要素が置かれた、など）で待ち、上限を超えたら何を待っていたかを出して落ちる。時間の限度は、同じ実行の中で測った「この機械は静かな機械の何倍遅いか」で割って見る（`wait.cjs` の `heldUp`。1 より小さくはしない）。`KONAI_PACE=0.1 npm run smoke` で、残っている決まった待ちを 1/10 にして、待ちに頼っている確認を探せる。1 段階が 900 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
 | 起動し直しの確認 | 実際のアプリを 18 段、起動し直す（Windows は 16 段） | `npm run reopen-check`：ビルドしてから、使い捨てのプロファイルとフォルダでヘッドレス起動を繰り返す（`scripts/reopen-check.mjs`、1 回の起動が `scripts/reopen/main.cjs` の 1 段）。保存した図が保存先つき・保存済みで戻る、未保存の変更が保存先つきで戻り保存がそのファイルに書く、閉じている間に外で変わったファイル（未保存なし：ファイルの図／未保存あり：無題で戻りファイルは触らない）、開いている間に取り込んだ変更、消えたファイル、無題の図、開けなかったファイル、認めていないパスを書き留めない、保存・名前を付けて保存の直後の書き留め、起動が止まっている間は自動保存を書かない、起動が途中で失敗したときの知らせ（自動保存は書かない）、応答しないファイル（パイプ。Windows 以外：`stat` で弾く場合と、読み始めてから 2.5 秒で打ち切る場合。後の方では、ウィンドウを閉じるとプロセスが終わることも見る）、保存直後に強制終了する（印が残る。前の作りの印に、動いている別のプログラムの番号が書いてあっても 1 つ目として戻る）、二重起動、残った印の上で 2 つを同時に起動する（保存先つきで戻るのは片方だけ）、図でなくなったファイル。CI（`ci.yml`）でも 3 つの OS で動かす |
 | AI チャットの確認 | 実際のアプリの中のチャット | `npm run chat-check`：ビルドしてから、使い捨てのプロファイルとフォルダでヘッドレス起動し、にせの Claude Code（`tests/fixtures/fake-claude.mjs`）に頼む。開閉と設定、無題の図、変換中の Enter、返事、作業フォルダ、図の変更が画面に出ること、確認のカードの両方の答え、止める、途中で死ぬ、新しい会話、別のフォルダ、Claude Code が無いときの案内、終了後にエージェントが残らないこと。`-- --real` は、このパソコンの Claude Code に 1 回頼む。CI（`ci.yml`）でも 3 つの OS で動かす（にせの Claude Code だけ。外の AI は呼ばない） |
 | MCP の確認 | `out/mcp.cjs` と `electron . --mcp` | `npm run mcp-check`：stdio で `initialize`・`tools/list`・`apply_ops`・`describe`・`layout`（座標 0 で作った箱を並べて注意が出ない）・`diagram`（1 回で作る、2 回目で足す、`describe` に `key`）・`mermaid`（flowchart の文を読む、直した文で差分だけ直る、ほかの図を断る）・作業フォルダの外を断る・`render`（PNG）を確かめる |
@@ -996,21 +1001,25 @@ sequenceDiagram
 ## 8. 課題と制約
 
 - 履歴は配列全体のスナップショットなので、要素が増えるほどメモリと JSON 化の時間が増える。
-- UI は `src/editor/` のモジュールに分けてある（`editor.ts` が 600 行強、`library.ts` が 500 行前後）。新しい機能は、近いモジュールに足すか、`installXxx(editor)` を持つ新しいモジュールにする。エディタに登録する呼び出し口が増えすぎたら、まとまりごとに分けることを考える。
+- UI は `src/editor/` のモジュールに分けてある（33 ファイル。`editor.ts` が 1,100 行強、`pointer.ts` が 900 行弱、`library.ts` が 750 行前後）。新しい機能は、近いモジュールに足すか、`installXxx(editor)` を持つ新しいモジュールにする。エディタに登録する呼び出し口が増えすぎたら、まとまりごとに分けることを考える。
 - Lint、フォーマッタがない。
 - パッケージ（electron-builder）は使う OS の上でだけ作る。Linux は AppImage、Windows はインストーラーとポータブル版。
 
-## 9. 規模（2026-11-29 時点）
+## 9. 規模（2026-12-27 時点、0.9.5）
+
+行数は `wc -l` の値です（空行とコメントを含む）。PR #17 までの main で数え、百の位で丸めています。
 
 | ファイル | 行数 |
 |---|---|
-| `src/app.ts` | 148 |
-| `src/editor/*.ts`（10ファイル、最大は `editor.ts` の 398） | 1,576 |
-| `src/render.ts` | 349 |
-| `src/contextMenu.ts` ＋ `src/imageStore.ts` ＋ `src/importImage.ts` ＋ `src/konai-api.ts` | 337 |
-| `src/core/*.ts` | 1,414 |
-| `src/main/main.ts` ＋ `src/main/preload.ts` | 337 |
-| `src/index.html` ＋ `src/style.css` | 279 |
-| `scripts/*` | 1,099 |
-| `tests/*.test.ts` | 1,160 |
-| 合計 | 約 6,700 |
+| `src/app.ts` | 約 360 |
+| `src/editor/*.ts`（33 ファイル、最大は `editor.ts` の約 1,160） | 約 10,000 |
+| `src/render.ts` ＋ `src/render/*.ts`（6 ファイル） | 約 1,800 |
+| `src/contextMenu.ts` ＋ `src/imageStore.ts` ＋ `src/importImage.ts` ＋ `src/konai-api.ts` | 約 600 |
+| `src/core/*.ts`（75 ファイル） | 約 19,400 |
+| `src/main/*.ts`（18 ファイル） | 約 2,900 |
+| `src/mcp/*.ts`（7 ファイル） | 約 1,200 |
+| `src/index.html` ＋ `src/style.css` | 約 1,300 |
+| `scripts/` の下（21 ファイル） | 約 10,700 |
+| `tests/*.test.ts`（約 110 ファイル） | 約 18,200 |
+| `tests/fixtures/` の下（16 ファイル） | 約 4,400 |
+| 合計 | 約 71,000 |
