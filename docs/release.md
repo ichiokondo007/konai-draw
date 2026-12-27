@@ -8,7 +8,7 @@
 
 ## 流れ
 
-1. **版を上げる** — 作業ブランチで `npm version <新しい版> --no-git-tag-version`（例 `npm version 0.9.4 --no-git-tag-version`）。`package.json` と `package-lock.json` の版が変わります。タグはまだ打ちません。
+1. **版を上げる** — 作業ブランチで `npm version <新しい版> --no-git-tag-version`（例 `npm version 0.9.4 --no-git-tag-version`）。`package.json` と `package-lock.json` の版が変わります。タグはまだ打ちません。文書に直書きしている版（配布物のファイル名の例、`docs/architecture.md` の「対象バージョン」）も同じ PR で直します。`git grep -n '<前の版>' -- README.md docs ':!docs/superpowers' ':!docs/evaluation'` で探せます（調査の記録など、その版のときの話は直しません。テストの中の版は見本の値なので、そのままです）。受け入れ確認の手順の「今の版で分かっている動き」も、この版に合わせます。
 2. **PR を作る** — main 向けの PR にします。`package.json` が変わるので、PR の上でも `release` ワークフローが動き、両 OS で配布物ができて起動することを確かめます（リリースは作りません）。
 3. **マージする** — PR のチェックが通ったら main にマージします。
 4. **タグを打つ** — マージ後の main のコミットに `v<版>` のタグを打って push します。
@@ -19,7 +19,7 @@
    git push origin v0.9.4
    ```
 
-5. **CI が下書きを作る** — タグの push で `release` ワークフローが動き、GitHub Release の**下書き**に配布物を付けます。1.0.0 より前は Pre-release の印が付きます。下書きは公開されず、リポジトリに書き込める人にだけ見えます。
+5. **CI が下書きを作る** — タグの push で `release` ワークフローが動き、GitHub Release の**下書き**に配布物を付けます。1.0.0 より前は Pre-release の印が付きます。説明文は GitHub が PR の題から自動で作ります（`--generate-notes`）。変更履歴のファイルは持っていません。下書きは公開されず、リポジトリに書き込める人にだけ見えます。
 6. **両 OS で受け入れ確認をする** — [Releases](https://github.com/ichiokondo007/konai-draw/releases) の下書きから、Windows と Linux でファイルをダウンロードして、[受け入れ確認の手順](acceptance.md) を上から順に通します（Linux 20〜25 分、Windows 25〜30 分）。
 7. **公開する** — 問題がなければ、下書きの「Edit」から説明を整えて「Publish release」を押します。公開は人が行います。CI は公開しません。
 
