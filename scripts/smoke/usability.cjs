@@ -103,6 +103,31 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
   await until('the box behind is selected', selectedIs('e'), 3000);
   check('pick: the empty inside of a box without a background picks nothing, and what lies behind it is picked through it', inside === '' && (await scene()).selected.join() === 'e', JSON.stringify([inside, (await scene()).selected]));
 
+  // A short arrow seen from far: on its line the arrow is picked, on the sides it is joined to the boxes — at
+  // every zoom (the press reaches 6 screen px, which is 60 px of the drawing at 10%: the boxes took the arrow whole).
+  const lookAt = (x, y, zoom) => js(`(() => { const d = window.__konaiDebug; d.state.view = { zoom: ${zoom}, scrollX: ${640 / zoom - x}, scrollY: ${400 / zoom - y} }; d.select([]); })()`);
+  for (const gap of [40, 24]) {
+    await fresh();
+    await js(`window.__konaiDebug.applyOps([
+      { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 160, height: 80, style: ${JSON.stringify(clear)} } },
+      { op: 'create', ref: 'b', element: { type: 'rectangle', x: ${160 + gap}, y: 0, width: 160, height: 80, style: ${JSON.stringify(clear)} } },
+      { op: 'connect', ref: 'ab', from: 'a', to: 'b', kind: 'arrow' },
+    ]).ok`);
+    await until('the two boxes and the arrow are there', `${count} === 3`);
+    for (const zoom of [0.1, 0.25, 0.5, 1]) {
+      const got = [];
+      // The middle of the arrow, the side of each box where it is joined (each brought under the same place of the screen).
+      for (const [x, want] of [[160 + gap / 2, 'ab'], [160, 'a'], [160 + gap, 'b']]) {
+        await lookAt(x, 40, zoom);
+        await until('nothing is selected', selectedIs());
+        await press(640, 400);
+        await until(`${want} is selected`, selectedIs(want), 3000);
+        got.push((await scene()).selected.join());
+      }
+      check(`pick: boxes ${gap} px apart at ${zoom * 100}%: the arrow on its line, each box on its side`, got.join() === 'ab,a,b', got.join());
+    }
+  }
+
   // ---- テンプレートから作る: Ctrl+Enter ----
   await fresh();
   const windowOpen = `!document.getElementById('template-window').hidden`;
@@ -143,11 +168,27 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     if (!ok) await key('Escape');
     await until('the template window is closed', `document.getElementById('template-window').hidden`);
   }
-  // Nothing chosen: Ctrl+Enter places nothing and the window stays.
+  // Nothing chosen: Ctrl+Enter places nothing and the window stays. Something placed late would be missed by one
+  // look: the page is watched for a while, and then made to answer once more (after anything it still had to do).
+  const stays = async (code, ms = 1500) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (!(await js(code))) return false;
+    await js(`new Promise((done) => requestAnimationFrame(() => setTimeout(done)))`);
+    return js(code);
+  };
   await fresh();
   await openPick();
   await key('Enter', ['control']);
-  check('templates: Ctrl+Enter with nothing chosen places nothing and leaves the window open', await js(`${windowOpen} && ${count} === 0`));
+  check('templates: Ctrl+Enter with nothing chosen places nothing and leaves the window open', await stays(`${windowOpen} && ${count} === 0`));
+  // Typing Japanese: the Enter that ends a conversion places nothing, even with Ctrl held and a template chosen.
+  await click('#template-list .tpl-card');
+  await until('a template is chosen', `document.querySelector('#template-list .tpl-card[aria-pressed="true"]') && !document.getElementById('template-run').disabled`);
+  const composing = (target) => js(`(() => { const t = ${target}; t.focus(); t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', ctrlKey: true, isComposing: true, bubbles: true, cancelable: true })); })()`);
+  await composing(`document.getElementById('template-query')`);
+  const inBox = await stays(`${windowOpen} && ${count} === 0`);
+  // (With the focus on the page, where the window's keys are heard too.)
+  await js(`document.activeElement?.blur()`);
+  await composing(`document.body`);
+  check('templates: an Enter that ends a conversion (isComposing) places nothing, in a box of the window or with the focus on the page', inBox && await stays(`${windowOpen} && ${count} === 0`), JSON.stringify([inBox, await js(count)]));
   await key('Escape');
   await until('Esc closes the template window', `document.getElementById('template-window').hidden`);
 };

@@ -275,6 +275,8 @@ export function installTemplateWindow(editor: Editor): void {
   // ---- the window ----
 
   const submit = () => void (mode === 'pick' ? place() : save());
+  /** Ctrl+Enter (⌘+Enter), but not the Enter that ends a conversion while typing Japanese. */
+  const isSubmitKey = (e: KeyboardEvent): boolean => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && e.keyCode !== 229;
 
   /** A key pressed with the focus outside the window (on the page, after a press on the window's own background): the window's keys are still heard, nothing else is. */
   function outsideKey(e: KeyboardEvent) {
@@ -282,7 +284,7 @@ export function installTemplateWindow(editor: Editor): void {
     e.preventDefault();
     e.stopPropagation();
     if (e.key === 'Escape') close();
-    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) submit();
+    else if (isSubmitKey(e)) submit();
   }
 
   function open(next: 'pick' | 'save', id?: string) {
@@ -325,7 +327,7 @@ export function installTemplateWindow(editor: Editor): void {
       e.preventDefault();
       e.stopPropagation();
       close();
-    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    } else if (isSubmitKey(e)) {
       e.preventDefault();
       submit();
     }
