@@ -1,6 +1,6 @@
-// Where the save dialog of an export (PNG, SVG) starts: for a drawing saved to a file, in that file's folder,
-// offering the drawing's name; for one never saved, wherever the system starts, offering 無題. And whether that
-// folder is there, asked with a limit on the wait. Node only.
+// Where the save dialog of an export (PNG, SVG) and of 名前を付けて保存 starts: for a drawing saved to a file, in
+// that file's folder, offering the drawing's name; for one never saved, wherever the system starts, offering 無題.
+// And whether that folder is there, asked with a limit on the wait. Node only.
 import path from 'node:path';
 
 /**
@@ -16,6 +16,16 @@ export function exportStart(file: string | null, folderThere: boolean, name: str
   // The drawing's file itself is never offered (a drawing saved as x.png: x.png.png) — where names have no case, either.
   if (offered.toLowerCase() === own.toLowerCase()) offered = `${own}.${ext}`;
   return folderThere ? path.join(path.dirname(file), offered) : offered;
+}
+
+/**
+ * The defaultPath of the dialog that asks where to save the drawing itself (名前を付けて保存, and 保存 of a drawing
+ * with no file). `file` and `folderThere` as exportStart's: the drawing's own file is offered — its folder, its
+ * name as it is — or, the folder gone, the name alone; with no file, 無題.konai.
+ */
+export function saveAsStart(file: string | null, folderThere: boolean): string {
+  if (file === null) return '無題.konai';
+  return folderThere ? file : path.basename(file);
 }
 
 /** How long a folder is given to say that it is there. */

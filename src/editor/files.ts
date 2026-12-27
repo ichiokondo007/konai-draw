@@ -213,7 +213,7 @@ export function installFiles(editor: Editor): void {
     const text = editor.sceneText(), edits = state.edits;
     // (A save by itself is tried again when it fails: its first failures are not told.)
     const quiet = byItself && !asks && quietFailures < TRY_AGAIN_AFTER.length;
-    const path = await api.saveFile(text, saveAs ? null : state.filePath, quiet);
+    const path = await api.saveFile(text, saveAs ? null : state.filePath, quiet, state.filePath);
     // The drawing was replaced meanwhile, or saved elsewhere by a save begun after this one: what is open is another's.
     if (of !== drawing || nth < answered) return false;
     if (!path) {

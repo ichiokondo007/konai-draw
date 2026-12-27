@@ -204,8 +204,10 @@ export interface KonaiApi {
   /**
    * Save to `path` when it is one the user chose before, else ask. Resolves to the path written, or null.
    * `quiet`: when the file cannot be written, no window says so (a save by itself that is tried again).
+   * `of`: the file the drawing is saved to (null: none) — when the save asks, the dialog starts in its folder,
+   * offering its name (with no file: 無題.konai).
    */
-  saveFile(text: string, path?: string | null, quiet?: boolean): Promise<string | null>;
+  saveFile(text: string, path?: string | null, quiet?: boolean, of?: string | null): Promise<string | null>;
   /**
    * Ask where to save the PNG. Resolves to the path written, or null. `of`: the file the drawing is saved to
    * (null: none) — the dialog starts in its folder, offering `name`, else the drawing's name (with no file: 無題.png).

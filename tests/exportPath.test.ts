@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { FOLDER_ANSWER_MS, createFolderProbe, exportStart } from '../src/main/exportPath.ts';
+import { FOLDER_ANSWER_MS, createFolderProbe, exportStart, saveAsStart } from '../src/main/exportPath.ts';
 
 const file = path.join(path.sep, 'work', 'figs', 'hand.konai');
 
@@ -38,6 +38,23 @@ test('the drawing\'s own file is never the name offered: a drawing saved as x.pn
   assert.equal(exportStart(path.join(path.sep, 'work', '選択範囲.png'), false, '選択範囲.png', 'png'), '選択範囲.png.png');
   // The other kind's name is another file: offered as it is.
   assert.equal(exportStart(path.join(path.sep, 'work', 'x.png'), true, null, 'svg'), path.join(path.sep, 'work', 'x.svg'));
+});
+
+// 名前を付けて保存 (saveAsStart): the same start, offering the drawing's own file.
+test('save as: a saved drawing is offered as its own file — its folder, its name', () => {
+  assert.equal(saveAsStart(file, true), file);
+  // The name is the file's as it is, whatever its extension (or none).
+  assert.equal(saveAsStart(path.join(path.sep, 'work', '設計.v2.konai'), true), path.join(path.sep, 'work', '設計.v2.konai'));
+  assert.equal(saveAsStart(path.join(path.sep, 'work', 'plain'), true), path.join(path.sep, 'work', 'plain'));
+});
+
+test('save as: a drawing never saved starts as before: 無題.konai, with no folder', () => {
+  assert.equal(saveAsStart(null, false), '無題.konai');
+  assert.equal(saveAsStart(null, true), '無題.konai');
+});
+
+test('save as: a folder that is gone is not offered: the drawing\'s name alone', () => {
+  assert.equal(saveAsStart(file, false), 'hand.konai');
 });
 
 // The folder asked whether it is there (createFolderProbe). `never` is a folder that gives no answer, ever.
