@@ -33,13 +33,23 @@ export function installFiles(editor: Editor): void {
   let writing: Promise<boolean> | null = null, naming: Promise<boolean> | null = null;
   /** The next save, waiting for those to end: one however often it is asked for — it writes the drawing as it is then. */
   let waiting: { byItself: boolean; done: Promise<boolean>; settle: (saved: boolean | Promise<boolean>) => void } | null = null;
-  /** `state.edits` when the file could not be written: the same is not tried again by itself (each try would tell the person of it). */
-  let failedAt: number | null = null;
+  /**
+   * The last save to the drawing's file, when it could not be written: `state.edits` then, when, and whether the
+   * person was told. A save by itself that fails says nothing at first and is tried again after a while (a file
+   * held for a moment by another program, a network folder away for a moment): twice, and the next failure is
+   * told. What the person was told of is not tried again by itself until the drawing changes (each try would
+   * tell them again).
+   */
+  let failed: { edits: number; at: number; told: boolean } | null = null;
+  /** The saves by themselves that failed without a word, one after another; and how long each is waited after (ms). */
+  let quietFailures = 0;
+  const TRY_AGAIN_AFTER = [1500, 4000];
 
   function forgetSaves() {
     drawing++;
     waiting?.settle(false);
-    writing = naming = waiting = failedAt = null;
+    writing = naming = waiting = failed = null;
+    quietFailures = 0;
   }
 
   function loadScene(result: SceneData, filePath: string | null) {
@@ -77,17 +87,19 @@ export function installFiles(editor: Editor): void {
     if (view.zoom === DEFAULT_APP_STATE.zoom && view.scrollX === DEFAULT_APP_STATE.scrollX && view.scrollY === DEFAULT_APP_STATE.scrollY) editor.fitToScene(true);
   }
 
-  /** True when it is fine to replace the drawing: nothing unsaved, or the user saved or chose to discard. */
-  async function okToReplace() {
-    if (!state.dirty || !api) return true;
+  /** Whether the drawing may be replaced: 'yes' — nothing unsaved, or the user chose to discard; 'saved' — they saved it; 'no'. */
+  async function mayReplace(): Promise<'yes' | 'saved' | 'no'> {
+    if (!state.dirty || !api) return 'yes';
     const choice = await api.confirmDiscard();
-    if (choice === 'discard') return true;
+    if (choice === 'discard') return 'yes';
     if (choice === 'save') {
       await saveFile(false);
-      return !state.dirty;
+      return state.dirty ? 'no' : 'saved';
     }
-    return false;
+    return 'no';
   }
+  /** True when it is fine to replace the drawing: nothing unsaved, or the user saved or chose to discard. */
+  const okToReplace = async (): Promise<boolean> => (await mayReplace()) !== 'no';
 
   async function newFile() {
     if (editor.action) return;
@@ -119,8 +131,22 @@ export function installFiles(editor: Editor): void {
     if (!api || editor.action) return;
     if (editor.editing) editor.finishEditing();
     if (!(await okToReplace())) return;
+    const opened = drawing, edits = state.edits;
     const file = await api.openFile();
     if (!file) return;
+    // The file may have been waited for (it was being written just then: main.ts), and nothing held the drawing
+    // meanwhile. What was drawn since the question above is asked about, as anything unsaved is.
+    if (editor.action) {
+      editor.toast('操作の途中だったので、ファイルを開くのをやめました（もう一度開いてください）');
+      return;
+    }
+    if (editor.editing) editor.finishEditing();
+    if (drawing !== opened || state.edits !== edits) {
+      const may = await mayReplace();
+      if (may === 'no') return;
+      // Saved just now into the very file that was read before: the drawing open is that file, as it now is.
+      if (may === 'saved' && state.filePath === file.path) return;
+    }
     const result = parse(file.text);
     if (!result.ok) {
       editor.toast(`このファイルは開けませんでした（${result.error}）`);
@@ -177,20 +203,29 @@ export function installFiles(editor: Editor): void {
   async function writeDrawing(saveAs: boolean, byItself: boolean, asks: boolean): Promise<boolean> {
     if (!api) return false;
     const of = drawing, nth = ++begun;
-    if (byItself && (atWork() || state.edits === failedAt)) return false;
+    if (byItself && atWork()) return false;
+    // What failed before, the drawing still as it was: not again once it was told, and not before a while has passed.
+    if (byItself && failed && failed.edits === state.edits && (failed.told || performance.now() - failed.at < TRY_AGAIN_AFTER[quietFailures - 1])) return false;
     if (editor.editing) editor.finishEditing();
     // What the file holds that was not seen yet is taken in first: saving never writes over a change made outside.
     if (!saveAs) await editor.liveSettle();
     if (of !== drawing || (byItself && atWork())) return false;
     const text = editor.sceneText(), edits = state.edits;
-    const path = await api.saveFile(text, saveAs ? null : state.filePath);
+    // (A save by itself is tried again when it fails: its first failures are not told.)
+    const quiet = byItself && !asks && quietFailures < TRY_AGAIN_AFTER.length;
+    const path = await api.saveFile(text, saveAs ? null : state.filePath, quiet);
     // The drawing was replaced meanwhile, or saved elsewhere by a save begun after this one: what is open is another's.
     if (of !== drawing || nth < answered) return false;
     if (!path) {
-      if (!asks) failedAt = edits;
+      if (!asks) {
+        if (quiet) quietFailures++;
+        failed = { edits, at: performance.now(), told: !quiet };
+      }
       return false;
     }
     answered = nth;
+    failed = null;
+    quietFailures = 0;
     const moved = path !== state.filePath;
     // (A save to the file before is not waited for any more.)
     if (moved) writing = null;

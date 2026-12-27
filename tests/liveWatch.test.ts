@@ -90,6 +90,46 @@ test('while the app writes the file, however long it takes, the file as it was i
   assert.equal(got.length, 0);
 }));
 
+test('what is changed outside before the app changes the file is handed on at the last look, not written over unseen', sandbox(async (dir, got, watch) => {
+  const file = join(dir, 'a.konai');
+  writeFileSync(file, drawing('A'));
+  await watch.watch(file, drawing('A'));
+  assert.equal(await watch.look(), null);
+  // The app's writing takes its time; meanwhile the file is changed outside. Then the app is ready to change the file.
+  let ready: () => void = () => undefined;
+  const slow = new Promise<void>((r) => { ready = r; });
+  const seenAtLastLook: number[] = [];
+  const saved = watch.write(file, drawing('mine'), async (justBefore) => {
+    await slow;
+    await justBefore();
+    seenAtLastLook.push(got.length);
+    await writeOver(file, drawing('mine'));
+    return true;
+  });
+  await pause(50);
+  await writeOver(file, drawing('theirs'));
+  await pause(400);
+  assert.equal(got.length, 0, 'no look falls into the writing');
+  ready();
+  assert.equal(await saved, true);
+  assert.deepEqual(seenAtLastLook, [1], 'handed on before the file is changed');
+  assert.equal(got[0].text, drawing('theirs'));
+  assert.equal(got[0].gone, false);
+  assert.equal(watch.known(), revisionOfText(drawing('mine')));
+  await pause(500);
+  assert.equal(got.length, 1, 'and the app\'s own writing after it is no change');
+  // Nothing changed outside: the last look hands nothing on. A file half written, or gone, is not handed on either.
+  assert.equal(await watch.write(file, drawing('mine2'), async (justBefore) => { await justBefore(); await writeOver(file, drawing('mine2')); return true; }), true);
+  assert.equal(await watch.write(file, drawing('mine3'), async (justBefore) => { writeFileSync(file, '{"type":"konai-dr'); await justBefore(); await writeOver(file, drawing('mine3')); return true; }), true);
+  assert.equal(await watch.write(file, drawing('mine4'), async (justBefore) => { rmSync(file); await justBefore(); writeFileSync(file, drawing('mine4')); return true; }), true);
+  await pause(500);
+  assert.equal(got.length, 1);
+  assert.equal(watch.watched(), file, 'the watch goes on');
+  // A file that is not the watched one is written without a look.
+  assert.equal(await watch.write(join(dir, 'other.konai'), drawing('x'), async (justBefore) => { await justBefore(); return true; }), true);
+  assert.equal(got.length, 1);
+}));
+
 test('a write that hangs does not hold up the watch on the next file', sandbox(async (dir, got, watch) => {
   const file = join(dir, 'a.konai'), other = join(dir, 'b.konai');
   writeFileSync(file, drawing('A'));

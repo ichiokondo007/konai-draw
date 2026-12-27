@@ -938,6 +938,7 @@ export function createEditor(): Editor {
       template: (id) => templateNamed(state.templates, id) ?? `no template ${id}`,
       ...(opts.icons ? { image: (id: string) => opts.icons?.[id] ?? `no icon ${id}` } : {}) });
     if (!r.ok) return { ...r, revision: state.revision };
+    const lookWas = JSON.stringify([state.theme, state.background, state.diagramDirection, state.kinds]);
     // A theme an operation named is the drawing's from here on (saved in its file), with its paper colour.
     if (r.theme) state.theme = r.theme;
     if (r.kinds) state.kinds = r.kinds;
@@ -955,6 +956,10 @@ export function createEditor(): Editor {
       if ([...state.selectedIds].some((id) => !alive.has(id))) select([...state.selectedIds].filter((id) => alive.has(id)));
       commit();
       editor.refitText(r.elements.filter((el) => r.ids.includes(el.id)));
+    } else if (JSON.stringify([state.theme, state.background, state.diagramDirection, state.kinds]) !== lookWas) {
+      // No element changed, but what the file holds beside them did (a theme, a paper colour given alone): a change to save.
+      markChanged();
+      afterChange();
     }
     return { ...r, revision: state.revision };
   }

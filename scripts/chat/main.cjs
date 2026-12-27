@@ -158,6 +158,40 @@ app.whenReady().then(async () => {
   await ask('あとで'); await idle();
   check('the conversation goes on with the same agent after a stop', await last('.chat-ai') === '「あとで」と聞きました。' && starts().length === 1);
 
+  // ---- the drawing is changed while it is saved for a request ----
+  // The agent works on the file: what is drawn has to be in it when the request goes out. The writing is held
+  // here (a slow disk), and something is drawn meanwhile: it is not in what was written, and is written once more.
+  {
+    const fsp = require('node:fs/promises');
+    const realWrite = fsp.writeFile;
+    let holding = true;
+    const held = [];
+    fsp.writeFile = async (file, ...rest) => {
+      if (holding && path.dirname(String(file)) === path.dirname(drawing)) await new Promise((go) => held.push(go));
+      return realWrite.call(fsp, file, ...rest);
+    };
+    try {
+      // (Not saved by itself meanwhile: the save looked at is the request's.)
+      await js(`window.__konaiDebug.state.live.autosave = false`);
+      const asked = (await rows('.chat-user')).length;
+      await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240, y: 500, width: 160, height: 80, labels: { center: '保存の前' } } }])`);
+      await ask('とちゅう');
+      const begun = await until(() => held.length === 1);
+      await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 480, y: 500, width: 160, height: 80, labels: { center: '保存の途中' } } }])`);
+      holding = false;
+      for (const go of held.splice(0)) go();
+      const sent = await until(`document.querySelectorAll('#chat-log .chat-user').length === ${asked + 1}`, 5000);
+      const inFile = fs.readFileSync(drawing, 'utf8').includes('保存の途中');
+      check('a drawing changed while it is saved for a request is saved once more: the request goes out with all of it in the file', begun && sent && inFile && await idle() && await last('.chat-ai') === '「とちゅう」と聞きました。' && await S('s.dirty') === false,
+        JSON.stringify({ begun, sent, inFile, dirty: await S('s.dirty'), answer: await last('.chat-ai'), toast: await js(`document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent`) }));
+    } finally {
+      holding = false;
+      for (const go of held.splice(0)) go();
+      fsp.writeFile = realWrite;
+      await js(`window.__konaiDebug.state.live.autosave = true`);
+    }
+  }
+
   // ---- the agent dies ----
   await ask('crash');
   check('an agent that dies: why is said, and the chat can be used again', await until(`!!document.querySelector('#chat-log .chat-error')`) && await idle() && /途中で終了しました/.test(await last('.chat-error')), await last('.chat-error'));
