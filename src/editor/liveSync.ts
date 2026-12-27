@@ -45,7 +45,7 @@ function markOf(elements: readonly DrawElement[]): string {
 export function installLiveSync(editor: Editor): void {
   const { state, api, images, history } = editor;
   const notice = $('live-notice'), words = $('live-words'), show = $<HTMLButtonElement>('live-show'), pointer = $<HTMLButtonElement>('live-pointer');
-  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, seen: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, clock: null, touched: -1e9, waitSaid: false, osReduced: null, motion: null, follow: 'off', viewTo: null };
+  const live: LiveState = { base: null, baseLook: { paper: '#ffffff', theme: null, direction: null }, waiting: null, seen: null, lit: null, taken: 0, last: null, conflicts: [], linked: false, autosave: true, saves: 0, saving: false, clock: null, touched: -1e9, waitSaid: false, osReduced: null, motion: null, follow: 'off', viewTo: null };
   const nowButton = $<HTMLButtonElement>('live-now');
   const indicator = $<HTMLButtonElement>('live-indicator'), menu = $('live-menu'), theirsButton = $<HTMLButtonElement>('live-theirs'), autosaveButton = $<HTMLButtonElement>('live-autosave');
   const followButton = $<HTMLButtonElement>('live-follow'), eye = $('live-eye');
@@ -568,18 +568,18 @@ export function installLiveSync(editor: Editor): void {
 
   // While linked: the person's changes are written to the file a moment after they stop (so the other side sees
   // them), and the app's line of the state file says what is selected. Looked at a few times a second.
-  let quiet = 0, saving = false, told = '';
+  let quiet = 0, told = '';
   window.setInterval(() => {
     if (api && state.filePath && live.base) {
       const selected = editor.selected().slice(0, 20).map((el) => el.key ?? el.id);
       const now = JSON.stringify([state.filePath, selected, state.dirty]);
       if (now !== told) { told = now; void api.liveState({ selected, dirty: state.dirty }); }
     } else told = '';
-    if (!live.linked || !live.autosave || !state.filePath || !state.dirty || busy() || saving) { quiet = 0; return; }
+    if (!live.linked || !live.autosave || !state.filePath || !state.dirty || busy() || live.saving) { quiet = 0; return; }
     if (++quiet < 3) return;
     quiet = 0;
-    saving = true;
-    void editor.saveFile(false).then(() => { live.saves++; }).finally(() => { saving = false; });
+    live.saving = true;
+    void editor.saveFile(false).then(() => { live.saves++; }).finally(() => { live.saving = false; });
   }, 350);
 
   indicator.addEventListener('click', () => { menu.hidden = !menu.hidden; indicator.setAttribute('aria-expanded', String(!menu.hidden)); });

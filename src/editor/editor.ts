@@ -196,6 +196,8 @@ export interface LiveState {
   linked: boolean;
   autosave: boolean;
   saves: number;
+  /** Such a save is on its way (begun, not yet counted in `saves`): no other is begun meanwhile. */
+  saving: boolean;
   /** A clock the tests set (ms) for live sync to go by, so that what is shown at a time can be looked at; null: the real one. */
   clock: number | null;
   /** When the person last touched the app (real time, ms): a change soon after is shown shorter and the view does not go after it. The tests set it far back in place of waiting. */

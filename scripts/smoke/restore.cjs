@@ -6483,6 +6483,10 @@ module.exports = async (ctx) => {
     await key('y', ['control']); await sleep(300);
 
     // The person's change goes to the file by itself, a moment after they stop.
+    // (What was undone and done again above is saved by itself too: that save is over before the change below is
+    // made. A change made while it was on its way — on a busy machine — was counted with it and, the drawing
+    // marked saved when that save ended, never written: see the note in the pull request.)
+    await until('the save of what was done before to be over', async () => await D('s.dirty === false && live.saving === false'));
     const savesBefore = await D('live.saves');
     // (The change and its mark of unsaved in one go: the mark set a moment later — on a busy machine after the
     // save had begun — made the drawing unsaved again, and it was saved a second time.)
