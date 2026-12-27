@@ -166,8 +166,11 @@ app.whenReady().then(async () => {
     const realWrite = fsp.writeFile;
     let holding = true;
     const held = [];
+    // (The file written is named by where the folder really is: a link followed, on Windows its long name.)
+    const folder = (f) => (process.platform === 'linux' ? f : f.toLowerCase());
+    const here = new Set([path.dirname(drawing), fs.realpathSync.native(path.dirname(drawing))].map(folder));
     fsp.writeFile = async (file, ...rest) => {
-      if (holding && path.dirname(String(file)) === path.dirname(drawing)) await new Promise((go) => held.push(go));
+      if (holding && here.has(folder(path.dirname(String(file))))) await new Promise((go) => held.push(go));
       return realWrite.call(fsp, file, ...rest);
     };
     try {

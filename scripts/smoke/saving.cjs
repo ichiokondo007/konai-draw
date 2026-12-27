@@ -22,11 +22,15 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
   // The app's main process writes with fs/promises (this very module): a write to a file of this step waits here
   // when `holding`, until it is let go. `text`: what it was asked to write.
   const real = fsp.writeFile;
-  // (A drawing is written to a file beside it, which is then put in its place: the write held is that file's.)
+  // (A drawing is written to a file beside it, which is then put in its place: the write held is that file's.
+  // That file is named by where the folder really is — on macOS the temporary folder is a link, on Windows it may
+  // be written by its short name — so the folder is known here by both its names, whatever the case of the letters.)
   let holding = false, failing = false, failNext = 0;
   const held = [], written = [];
+  const folder = (f) => (process.platform === 'linux' ? f : f.toLowerCase());
+  const here = new Set([dir, fs.realpathSync.native(dir)].map(folder));
   fsp.writeFile = async (file, data, ...rest) => {
-    if (path.dirname(String(file)) !== dir) return real.call(fsp, file, data, ...rest);
+    if (!here.has(folder(path.dirname(String(file))))) return real.call(fsp, file, data, ...rest);
     if (holding) await new Promise((go) => held.push({ file: String(file), text: String(data), go }));
     if (failing || failNext-- > 0) throw new Error('no room on the disk (the test)');
     await real.call(fsp, file, data, ...rest);
