@@ -25,6 +25,12 @@ export interface ReopenPlan {
   say: string | null;
 }
 
+/**
+ * Said when the start fails before the drawing of the time before is back: the autosave is then never begun (it
+ * would write over that drawing), so what is drawn this time is kept only by saving it to a file.
+ */
+export const START_FAILED = '起動の途中で問題が起きました。今回描いたものは自動では保存されません。残すには、ファイルに保存してください（前回の図は、次の起動で戻ります）';
+
 const nameOf = (file: string): string => file.split(/[\\/]/).pop() ?? file;
 
 /**

@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { REOPEN_FILE, noteAutosaveFile, reopenedFile } from '../src/main/reopen.ts';
 import { revisionOfText } from '../src/main/liveWatch.ts';
 import { reopenPlan } from '../src/core/reopen.ts';
@@ -61,6 +62,27 @@ test('a file that is there and cannot be read: no plain file, too long, or no an
     assert.equal((await reopenedFile(userData, AUTOSAVE))?.found, 'unreadable');
     assert.ok(Date.now() - t0 < 1000, 'the pipe is not waited for');
   }
+}));
+
+test('a file that stops answering after it was looked at: given up in time, and no read is left behind (the process ends)', { skip: process.platform === 'win32' }, sandbox(async (dir) => {
+  // In a process of its own: a read left behind would keep that process from ending.
+  const stuck = fileURLToPath(new URL('./fixtures/reopen-stuck.ts', import.meta.url));
+  const res = spawnSync(process.execPath, [stuck, join(dir, 'stuck')], { encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' });
+  assert.equal(res.signal, null, `the process did not end by itself: ${res.stdout}${res.stderr}`);
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(res.stdout.trim(), 'found unreadable');
+  // And nobody is left reading the file.
+  const looked = spawnSync(process.execPath, [stuck, join(dir, 'looked'), 'look'], { encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL' });
+  assert.deepEqual(looked.stdout.trim().split('\n'), ['found unreadable', 'no reader is left'], looked.stderr);
+}));
+
+test('the program that reads the file cannot be started: the file is read here, as before', sandbox(async (dir, userData) => {
+  const file = join(dir, 'a.konai');
+  writeFileSync(file, SAVED);
+  await noteAutosaveFile(userData, AUTOSAVE, { file, revision: revisionOfText(SAVED), dirty: false });
+  assert.deepEqual(await reopenedFile(userData, AUTOSAVE, { exec: join(dir, 'no-such-program') }), { file, dirty: false, found: 'same', text: SAVED });
+  rmSync(file);
+  assert.equal((await reopenedFile(userData, AUTOSAVE, { exec: join(dir, 'no-such-program') }))?.found, 'gone');
 }));
 
 test('the note is believed only for the autosave it was written with', sandbox(async (dir, userData) => {

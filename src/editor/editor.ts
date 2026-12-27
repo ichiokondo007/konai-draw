@@ -350,7 +350,7 @@ export interface Editor {
   screenCenter(): Point;
   requestDraw(): void;
   resizeCanvas(): void;
-  toast(message: string): void;
+  toast(message: string, stay?: boolean): void;
   updateTitle(): void;
   scheduleAutosave(): void;
   /** From here on the autosave is written: called once what the start brings back is decided (app.ts). Before that nothing is written, so that the autosave of the start before is never written over by a drawing that is not back yet. */
@@ -836,12 +836,13 @@ export function createEditor(): Editor {
     draw();
   }
 
-  function toast(message: string) {
+  /** `stay`: it does not go by itself after a few seconds (only the next message takes its place). */
+  function toast(message: string, stay = false) {
     const el = $('toast');
     el.textContent = message;
     el.hidden = false;
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
+    if (!stay) toastTimer = setTimeout(() => { el.hidden = true; }, 4000);
   }
 
   function updateTitle() {

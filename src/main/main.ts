@@ -61,8 +61,7 @@ const userFile = (name: string): string => path.join(app.getPath('userData'), na
 // file (see 'reopened-file'): two apps would hold the same file as theirs. Asked after the data folder is set, and
 // not by the MCP server or a render, which are no apps with a drawing of their own.
 const instance = process.argv.includes('--mcp') || process.argv.includes('--konai-render') ? null : claimInstance(app.getPath('userData'));
-const FIRST_INSTANCE = instance?.first ?? false;
-// However the app ends (quit, or exit at once), short of being killed.
+// However the app ends (quit, or exit at once), short of being killed (the mark left then is nobody's: instance.ts).
 if (instance) process.on('exit', instance.release);
 
 /** A non-null object (arrays too), whose fields can be read and checked one by one. */
@@ -369,7 +368,7 @@ ipcMain.handle('autosave', async (_e, text: unknown, of: unknown): Promise<void>
  * A second konai-draw over the same data gets none: the first has the file, the second the drawing with no file.
  */
 ipcMain.handle('reopened-file', async (): Promise<ReopenedFile | null> => {
-  if (!FIRST_INSTANCE) return null;
+  if (!(await instance?.first)) return null;
   const text = await readText(userFile('autosave.konai'));
   if (text === null) return null;
   const found = await reopenedFile(app.getPath('userData'), text).catch(() => null);

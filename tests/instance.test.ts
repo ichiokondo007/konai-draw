@@ -1,54 +1,123 @@
 // The first konai-draw over a data folder, and a second one beside it (main/instance.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import type { ChildProcess } from 'node:child_process';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { INSTANCE_FILE, claimInstance } from '../src/main/instance.ts';
+import { fileURLToPath } from 'node:url';
+import { claimInstance } from '../src/main/instance.ts';
 
-test('the first app holds the data folder; a second beside it does not; the next one after it has gone does', () => {
-  const top = mkdtempSync(join(tmpdir(), 'konai-instance-'));
-  try {
-    const userData = join(top, 'not', 'made', 'yet'), file = join(userData, INSTANCE_FILE);
-    const everyone = (): boolean => true, nobody = (): boolean => false;
-    const one = claimInstance(userData, 100, everyone);
-    assert.equal(one.first, true);
-    assert.equal(readFileSync(file, 'utf8'), '100');
-    const two = claimInstance(userData, 200, everyone);
-    assert.equal(two.first, false);
-    // The second one going leaves the first one's file.
-    two.release();
-    assert.equal(readFileSync(file, 'utf8'), '100');
-    assert.equal(claimInstance(userData, 300, everyone).first, false);
-    // The first gone as it should: the next is the first.
-    one.release();
-    assert.equal(existsSync(file), false);
-    const three = claimInstance(userData, 300, everyone);
-    assert.equal(three.first, true);
-    // Killed (its file is left, its process is gone): taken over.
-    const four = claimInstance(userData, 400, nobody);
-    assert.equal(four.first, true);
-    assert.equal(readFileSync(file, 'utf8'), '400');
-    // The one killed does not take the new holder's file away, should it still try.
-    three.release();
-    assert.equal(readFileSync(file, 'utf8'), '400');
-    // A file that holds no process id is taken over; this process's own id (the file left by itself) too.
-    writeFileSync(file, 'what');
-    assert.equal(claimInstance(userData, 500, everyone).first, true);
-    assert.equal(claimInstance(userData, 500, everyone).first, true);
-    // Really asked of the system: this process is running, and holds it against another.
-    writeFileSync(file, String(process.pid));
-    assert.equal(claimInstance(userData, process.pid + 1).first, false);
-  } finally { rmSync(top, { recursive: true, force: true }); }
-});
+const CLAIM = fileURLToPath(new URL('./fixtures/claim.ts', import.meta.url));
+/** A konai-draw of its own process over `userData` (asking at `at`): what it says it is, and the process. */
+function app(userData: string, at = 0): { child: ChildProcess; said: Promise<string>; gone: Promise<void> } {
+  const child = spawn(process.execPath, [CLAIM, userData, String(at)], { stdio: ['pipe', 'pipe', 'inherit'] });
+  let out = '';
+  const said = new Promise<string>((resolve) => {
+    child.stdout?.on('data', (d: Buffer) => { out += d.toString(); if (out.includes('\n')) resolve(out.trim()); });
+    child.on('exit', () => resolve(out.trim() || 'nothing'));
+  });
+  const gone = new Promise<void>((resolve) => { child.on('exit', () => resolve()); });
+  return { child, said, gone };
+}
+/** An app over `userData` that is killed while it holds the folder: its mark is left. */
+async function killedApp(userData: string): Promise<number> {
+  const one = app(userData);
+  assert.equal(await one.said, 'first');
+  one.child.kill('SIGKILL');
+  await one.gone;
+  return one.child.pid ?? 0;
+}
+function sandbox(run: (top: string) => Promise<void>) {
+  return async () => {
+    const top = mkdtempSync(join(tmpdir(), 'konai-instance-'));
+    try { await run(top); } finally { rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  };
+}
 
-test('a data folder that cannot be written: counted as the second', () => {
-  const top = mkdtempSync(join(tmpdir(), 'konai-instance-'));
-  try {
-    // A file where the folder should be.
-    writeFileSync(join(top, 'data'), '');
-    const got = claimInstance(join(top, 'data'), 100, () => true);
-    assert.equal(got.first, false);
-    got.release();
-  } finally { rmSync(top, { recursive: true, force: true }); }
-});
+test('the first app holds the data folder; a second beside it does not; the next one after it has gone does', sandbox(async (top) => {
+  const userData = join(top, 'not', 'made', 'yet');
+  const one = claimInstance(userData);
+  assert.equal(await one.first, true);
+  const two = claimInstance(userData);
+  assert.equal(await two.first, false);
+  // The second one going leaves the first one's mark.
+  two.release();
+  assert.equal(await claimInstance(userData).first, false);
+  // Another process sees the same.
+  const other = app(userData);
+  assert.equal(await other.said, 'second');
+  other.child.stdin?.end();
+  await other.gone;
+  // The first gone as it should: nothing of it is left, and the next is the first.
+  one.release();
+  assert.deepEqual(readdirSync(userData).filter((name) => name.startsWith('instance')), []);
+  const three = claimInstance(userData);
+  assert.equal(await three.first, true);
+  three.release();
+  // Released before it is known whether it is the first: nothing is held.
+  const hasty = claimInstance(userData);
+  hasty.release();
+  await hasty.first;
+  const four = claimInstance(userData);
+  assert.equal(await four.first, true);
+  four.release();
+}));
+
+test('an app that was killed leaves its mark: the next one is the first — also when the process id written there is another program\'s by now', sandbox(async (top) => {
+  const userData = join(top, 'data');
+  const dead = await killedApp(userData);
+  assert.ok(dead > 0);
+  // The id of the app that was killed has been given to another program meanwhile: one that runs (this test's
+  // own parent stands in for it), named by the mark as the older konai-draw wrote it.
+  writeFileSync(join(userData, 'instance.lock'), String(process.ppid));
+  for (let i = 0; i < 2; i++) {
+    const next = claimInstance(userData);
+    assert.equal(await next.first, true, `start ${i + 1} after the kill`);
+    next.release();
+  }
+  // And a mark that holds no sense at all.
+  writeFileSync(join(userData, 'instance.lock'), 'what');
+  writeFileSync(join(userData, 'instance.7.sock'), 'no socket');
+  const odd = claimInstance(userData);
+  assert.equal(await odd.first, true);
+  odd.release();
+}));
+
+test('several apps started in the same moment over a mark left behind: one of them is the first, and only one', sandbox(async (top) => {
+  for (let round = 0; round < 6; round++) {
+    const userData = join(top, `data-${round}`);
+    await killedApp(userData);
+    const at = Date.now() + 700;
+    const apps = Array.from({ length: 8 }, () => app(userData, at));
+    const said = await Promise.all(apps.map((a) => a.said));
+    for (const a of apps) a.child.stdin?.end();
+    await Promise.all(apps.map((a) => a.gone));
+    assert.equal(said.filter((s) => s === 'first').length, 1, `round ${round}: ${said.join(' ')}`);
+    assert.equal(said.filter((s) => s === 'second').length, 7, `round ${round}: ${said.join(' ')}`);
+  }
+}));
+
+test('a data folder with a long path (longer than a socket\'s may be): the same', sandbox(async (top) => {
+  const userData = join(top, 'a'.repeat(60), 'b'.repeat(60));
+  const one = claimInstance(userData);
+  assert.equal(await one.first, true);
+  const other = app(userData);
+  assert.equal(await other.said, 'second');
+  other.child.stdin?.end();
+  await other.gone;
+  one.release();
+  await killedApp(userData);
+  const next = claimInstance(userData);
+  assert.equal(await next.first, true);
+  next.release();
+}));
+
+test('a data folder that cannot be made: counted as the second', sandbox(async (top) => {
+  // A file where the folder should be.
+  writeFileSync(join(top, 'data'), '');
+  const got = claimInstance(join(top, 'data'));
+  assert.equal(await got.first, false);
+  got.release();
+}));

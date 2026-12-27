@@ -2,7 +2,7 @@
 // (docs/architecture.md §5.10): checked in the real app, started headless several times over one throwaway
 // profile, as the smoke test is. Each start is one step of scripts/reopen/main.cjs; between the starts the
 // file is changed or taken away, as another program would. `npm run reopen-check`.
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,31 +22,78 @@ const changeOutside = (file, word) => {
 };
 // A file that does not answer, as one in a folder on a network that is away: a pipe nobody writes to (not on Windows).
 const PIPES = process.platform !== 'win32';
+const PROFILE = join(dir, 'profile'), KEPT = ['autosave.konai', 'autosave-file.json'];
+/** The autosave and its note, as the start before "stuck" left them: put back for "late", which is to meet the same. */
+let kept = null;
 const AFTER = {
   unsaved: () => changeOutside(A, 'three'), taken: () => changeOutside(A, 'six'), both: () => rmSync(B),
-  held: () => { if (PIPES) { renameSync(D, `${D}.aside`); const made = spawnSync('mkfifo', [D]); if (made.status !== 0) throw new Error('mkfifo failed'); } },
-  stuck: () => { rmSync(D); renameSync(`${D}.aside`, D); },
-  crashed: () => writeFileSync(D, 'no drawing'),
+  broken: () => {
+    if (!PIPES) return;
+    kept = KEPT.map((name) => readFileSync(join(PROFILE, name)));
+    renameSync(D, `${D}.aside`);
+    if (spawnSync('mkfifo', [D]).status !== 0) throw new Error('mkfifo failed');
+  },
+  stuck: () => { KEPT.forEach((name, i) => writeFileSync(join(PROFILE, name), kept[i])); },
+  late: () => { rmSync(D); renameSync(`${D}.aside`, D); },
+  // The process id of the app that was killed is another program's by now, and that program runs (this one
+  // stands in for it): written as the mark an older konai-draw left (a file holding the id).
+  crash: () => writeFileSync(join(PROFILE, 'instance.lock'), String(process.pid)),
+  twins: () => writeFileSync(D, 'no drawing'),
 };
+const ARGS = ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/reopen/main.cjs'];
+const envOf = (step) => ({ ...process.env, KONAI_STEP: step, KONAI_PROFILE: PROFILE, KONAI_REOPEN_WORK: join(dir, 'work') });
+/** One app started beside others (not waited for one by one): what it wrote, when it is gone. */
+const startOne = (step) => new Promise((done) => {
+  const child = spawn(electron, ARGS, { env: envOf(step) });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.resume();
+  const timer = setTimeout(() => child.kill('SIGKILL'), 90000);
+  child.on('exit', () => { clearTimeout(timer); done(out); });
+});
+/** Steps that end by being killed: how they end says nothing. */
+const KILLED = new Set(['crash', 'killed']);
 let failed = false;
-for (const step of (process.env.KONAI_STEPS || `save,saved,unsaved,outside,taken,both,gone,untitled,resave,held,${PIPES ? 'stuck,' : ''}crash,crashed,junk`).split(',')) {
+for (const step of (process.env.KONAI_STEPS || `save,saved,unsaved,outside,taken,both,gone,untitled,resave,held,broken,${PIPES ? 'stuck,late,' : ''}crash,crashed,killed,twins,junk`).split(',')) {
   console.log(`--- ${step} ---`);
-  // (crash ends without closing its window: nothing is to be written then.)
-  const res = spawnSync(electron, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/reopen/main.cjs'], {
-    env: { ...process.env, KONAI_STEP: step, KONAI_PROFILE: join(dir, 'profile'), KONAI_REOPEN_WORK: join(dir, 'work') },
+  if (step === 'twins') {
+    // Two apps started in the same moment over the mark an app that was killed left: one of them is the first.
+    const got = (await Promise.all([startOne('twin'), startOne('twin')])).map((out) => {
+      const line = out.split('\n').find((l) => l.startsWith('SECOND {'));
+      return line ? JSON.parse(line.slice(7)) : { nothing: out.split('\n').filter((l) => l.startsWith('SECOND')).join(' / ') };
+    });
+    const withFile = got.filter((g) => g.file === D && g.dirty === false && g.texts === 'alone,more');
+    const without = got.filter((g) => g.file === null && g.dirty === true && g.texts === 'alone,more');
+    const ok = withFile.length === 1 && without.length === 1;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} two konai-draws started together over a mark left behind: one comes back with the file, the other with none — ${JSON.stringify(got)}`);
+    if (!ok) failed = true;
+    try { AFTER[step]?.(); } catch (err) { console.log(`FAIL the file could not be changed after ${step} — ${err.message}`); failed = true; }
+    continue;
+  }
+  const from = Date.now();
+  const res = spawnSync(electron, ARGS, {
+    env: envOf(step),
     encoding: 'utf8',
     timeout: 120000,
+    // An app that does not end is not asked to (it may be past answering): it is killed.
+    killSignal: 'SIGKILL',
   });
-  // A killed Electron exits 0: a step that ran out of time must still fail.
-  if (res.error || res.signal) {
+  // A step that ran out of time must fail. (A killed Electron may exit 0.)
+  if (res.error || (res.signal && !KILLED.has(step))) {
     console.log(`FAIL ${step} step did not finish — ${res.error?.message ?? res.signal}`);
     failed = true;
   }
   const lines = (res.stdout ?? '').split('\n');
   process.stdout.write(lines.filter((l) => /^(ok|FAIL|PROBLEMS)/.test(l)).join('\n') + '\n');
+  // late: with the window closed the app ends, though a file it asked for never answered.
+  if (step === 'late') {
+    const ended = !res.error && !res.signal && Date.now() - from < 60000;
+    console.log(`${ended ? 'ok  ' : 'FAIL'} the app ends when its window is closed, after a file that never answered — ${Date.now() - from} ms for the whole step`);
+    if (!ended) failed = true;
+  }
   // The app is closed as a person closes it: its status is not relied on. A FAIL line fails the check, and so
   // does a step that did not reach its last line.
-  if (res.status !== 0 || lines.some((l) => l.startsWith('FAIL'))) failed = true;
+  if ((res.status !== 0 && !KILLED.has(step)) || lines.some((l) => l.startsWith('FAIL'))) failed = true;
   if (!lines.some((l) => l.startsWith('END ')) && !res.error && !res.signal) {
     console.log(`FAIL ${step} step did not reach its end — status ${res.status}${res.stderr ? `: ${res.stderr.trim().split('\n').slice(-3).join(' | ')}` : ''}`);
     failed = true;
