@@ -28,11 +28,15 @@ const SOCKET = /^instance\.[0-9a-f]{12}\.sock$/;
 const FIRST = 'instance.first';
 /** Held (a folder) by the one app that takes a dead mark away. */
 const BREAKING = 'instance.breaking';
-/** A breaking held longer than this is of an app that was killed in that very moment. */
+/**
+ * A breaking held longer than this is of an app that was killed in that very moment. So is one whose time lies
+ * further than this in the future: the clock was set back since (one that stayed would make every start the
+ * second, for ever). One held by an app that runs is made and taken away within a moment, its time the present.
+ */
 const BREAKING_STALE_MS = 5000;
 /** A socket file nobody answers at is tidied away when it is this old (one just made may not listen yet). */
 const ORPHAN_MS = 60000;
-/** The mark of konai-draw 0.9.3's main branch (a file holding a process id): no longer believed, taken away. */
+/** The mark of konai-draw 0.9.4 (a file holding a process id): no longer believed, taken away. */
 const OLD_MARK = 'instance.lock';
 /** A socket's path is at most about this long (104 bytes with its end on macOS, 108 on Linux). */
 const MAX_SOCKET_PATH = 100;
@@ -73,7 +77,6 @@ function listen(at: string): Promise<net.Server | 'taken' | 'failed'> {
   });
 }
 
-/** `emptied`: a folder made for the mark alone, taken away with it. */
 /** `first`: the file naming this app's socket (null on Windows). `emptied`: a folder made for the mark alone, taken away with it. */
 interface Held { server: net.Server; first: string | null; name: string; emptied?: string }
 
@@ -143,7 +146,7 @@ async function claimIn(dir: string): Promise<Held | null | 'failed'> {
       try {
         fs.mkdirSync(breaking);
       } catch {
-        try { if (Date.now() - fs.statSync(breaking).mtimeMs > BREAKING_STALE_MS) fs.rmdirSync(breaking); } catch { /* gone meanwhile */ }
+        try { if (Math.abs(Date.now() - fs.statSync(breaking).mtimeMs) > BREAKING_STALE_MS) fs.rmdirSync(breaking); } catch { /* gone meanwhile */ }
         await sleep(10 + Math.random() * 20);
         continue;
       }

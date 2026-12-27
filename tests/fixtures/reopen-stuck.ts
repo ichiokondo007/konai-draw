@@ -12,6 +12,14 @@ const userData = join(top, 'userdata'), file = join(top, 'd.konai');
 mkdirSync(userData, { recursive: true });
 if (spawnSync('mkfifo', [file]).status !== 0) throw new Error('mkfifo failed');
 await noteAutosaveFile(userData, 'autosave', { file, revision: 'x', dirty: false });
+// "quit": the app ends while the file is still being read (the window closed in the first seconds): this process
+// exits with the read under way, and the test then looks whether the program that reads is left.
+if (process.argv[3] === 'quit') {
+  void reopenedFile(userData, 'autosave', { timeoutMs: 60000, stat: async () => ({ isFile: () => true, size: 0 }) });
+  await new Promise((r) => setTimeout(r, 1500));
+  console.log('quit');
+  process.exit(0);
+}
 const got = await reopenedFile(userData, 'autosave', { timeoutMs: 400, stat: async () => ({ isFile: () => true, size: 0 }) });
 console.log(`found ${got?.found}`);
 // "look": is somebody still reading the pipe? Opening it for writing, without waiting, is refused (ENXIO) only
