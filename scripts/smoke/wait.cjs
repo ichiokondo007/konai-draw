@@ -19,21 +19,25 @@ module.exports = ({ js, check, wc, app }) => {
   // The waits in here are by their own timer: the steps' `sleep` itself waits for the page to have seen the input sent (allSeen below).
   const tick = (ms) => new Promise((r) => setTimeout(r, ms));
   const look = (cond) => (typeof cond === 'string' ? js(cond) : cond());
-  const wait = async (cond, ms) => {
+  // A wait that took over a second is said in the log (an `ok` line: it is no failure): within its bound a wait
+  // passes however long it took, and an app grown slow at something would otherwise show nowhere.
+  const SLOW = 1000;
+  const slow = (from, what) => { const took = Date.now() - from; if (took > SLOW) console.log(`ok   (slow: waited ${took} ms for: ${what})`); };
+  const wait = async (cond, ms, what) => {
     let value, error;
-    for (const end = Date.now() + ms; ;) {
+    for (const from = Date.now(), end = from + ms; ;) {
       try { value = await look(cond); error = undefined; } catch (err) { value = undefined; error = err; }
-      if (value || Date.now() >= end) return { value, error };
+      if (value || Date.now() >= end) { if (value) slow(from, what); return { value, error }; }
       await tick(15);
     }
   };
   const until = async (what, cond, ms = BOUND) => {
-    const { value, error } = await wait(cond, ms);
+    const { value, error } = await wait(cond, ms, what);
     if (!value) check(`waited for: ${what}`, false, `not there within ${ms} ms${error ? ` (${error.message})` : ''}`);
     return value;
   };
   const soon = async (name, cond, detail = '', ms = BOUND) => {
-    const { value, error } = await wait(cond, ms);
+    const { value, error } = await wait(cond, ms, name);
     const told = typeof detail === 'function' ? await Promise.resolve().then(detail).catch((err) => String(err)) : detail;
     check(name, !!value, value ? told : [told, `not within ${ms} ms`, error ? error.message : ''].filter(Boolean).join(' — '));
     return !!value;
@@ -63,8 +67,9 @@ module.exports = ({ js, check, wc, app }) => {
   const inputSeen = () => js(`(window.__smokeInput ??= (() => { const seen = { keyup: 0, pointerup: 0, at: null }; window.addEventListener('keyup', () => { seen.keyup++; }, true); window.addEventListener('pointerup', () => { seen.pointerup++; }, true); window.addEventListener('pointermove', (e) => { seen.at = [e.clientX, e.clientY]; }, true); return seen; })())`);
   /**
    * Waits until the page has seen let go every key and button sent to it so far (main.cjs counts the ones sent):
-   * their handlers have run by then. What it does not see within two seconds is said in the log, counted as
-   * seen, and the step goes on as it did before these waits: the checks after it tell whether that mattered.
+   * their handlers have run by then. What it does not see within two seconds fails the test (a key or a button
+   * that never reaches the page is a fault of the app or of the test, whatever the checks after it say); it is
+   * then counted as seen, so that the step goes on and each one lost is told once.
    */
   const allSeen = async () => {
     const sent = wc.smokeSent;
@@ -75,9 +80,9 @@ module.exports = ({ js, check, wc, app }) => {
       const seen = await inputSeen().catch(() => null);
       if (!seen) return;
       const missing = { keyup: sent.keyup - sent.offset.keyup - seen.keyup, pointerup: sent.pointerup - sent.offset.pointerup - seen.pointerup };
-      if (missing.keyup <= 0 && missing.pointerup <= 0) return;
+      if (missing.keyup <= 0 && missing.pointerup <= 0) { slow(from, 'the page to see the keys and buttons sent to it'); return; }
       if (Date.now() - from > 2000) {
-        console.log(`ok   (not seen by the page within 2 s: ${missing.keyup > 0 ? `${missing.keyup} key(s) let go ` : ''}${missing.pointerup > 0 ? `${missing.pointerup} button(s) let go` : ''})`);
+        check('the page sees every key and button sent to it', false, `not seen by the page within 2 s: ${missing.keyup > 0 ? `${missing.keyup} key(s) let go ` : ''}${missing.pointerup > 0 ? `${missing.pointerup} button(s) let go` : ''}`);
         sent.offset = { keyup: sent.keyup - seen.keyup, pointerup: sent.pointerup - seen.pointerup };
         return;
       }
@@ -91,7 +96,7 @@ module.exports = ({ js, check, wc, app }) => {
     const [rx, ry] = [Math.round(x), Math.round(y)], zoom = wc.getZoomFactor();
     for (const from = Date.now(); ; await tick(2)) {
       const at = (await inputSeen()).at;
-      if (at && Math.abs(at[0] * zoom - rx) <= 1 && Math.abs(at[1] * zoom - ry) <= 1) return;
+      if (at && Math.abs(at[0] * zoom - rx) <= 1 && Math.abs(at[1] * zoom - ry) <= 1) { slow(from, `the page to be told of the pointer at ${rx},${ry} (${what})`); return; }
       if (Date.now() - from > 5000) throw new Error(`the page was not told of the pointer at ${rx},${ry} within 5 s (${what}; last told ${JSON.stringify(at)}, zoom ${zoom})`);
     }
   };

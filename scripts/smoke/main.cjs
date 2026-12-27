@@ -65,7 +65,12 @@ app.whenReady().then(async () => {
   // A slow machine (the CI's) may not have the page up after the wait above: waited for until it is there.
   // Up means started: the drawing of the time before is back (the start reads it from the main process, and a step
   // that began before it had come back had its own first drawing replaced by it).
-  for (let i = 0; i < 120 && !(await js('!!window.__konaiDebug?.started()').catch(() => false)); i++) await sleep(250);
+  const startFrom = Date.now();
+  let isUp = false;
+  while (!(isUp = await js('!!window.__konaiDebug?.started()').catch(() => false)) && Date.now() - startFrom < 30000) await new Promise((r) => setTimeout(r, 250));
+  // Not up after 30 s: said as a failure, not gone past in silence (the step then runs on a page that is not ready).
+  if (!isUp) check('the app is started within 30 s', false, `not started ${Date.now() - startFrom} ms after it was looked for`);
+  else if (Date.now() - startFrom > 1000) console.log(`ok   (slow: waited ${Date.now() - startFrom} ms for: the app to be started)`);
   await sleep(500);
   // A key or a click is sent, and the page handles it when it gets to it: a moment later, or — the machine busy —
   // a second later. The wait written after it (60 ms after a key, 300 ms after a click) was all the time the page

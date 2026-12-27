@@ -173,6 +173,14 @@ module.exports = async (ctx) => {
   check('undo brings the erased line back', (await els()).some((e) => e.id === line.id));
   await drag([[line.x + 60, line.y + 10], [line.x + 100, line.y + 60]]);
   check('a fast eraser stroke removes a line it passes over between two points', !(await els()).some((e) => e.type === 'line'), JSON.stringify([line.x, line.y, line.points, await view()]));
+  // Only what the stroke comes near is tried along its way (hit.ts, eraserNear), and near is told in the line's
+  // own frame: the same line turned a quarter and drawn 24 px wide, crossed near its upper end — 35 px above
+  // the box it had before it was turned — goes too. Each end of the stroke is 36 px from it.
+  await key('z', ['control']);
+  await js(`(() => { const s = window.__konaiDebug.state; s.elements = s.elements.map((e) => e.id === ${JSON.stringify(line.id)} ? { ...e, angle: Math.PI / 2, strokeWidth: 24 } : e); })()`);
+  const turnedBack = (await els()).some((e) => e.id === line.id);
+  await drag([[line.x + 80 + 31 - 40, line.y + 35 - 70], [line.x + 80 + 31 + 40, line.y + 35 - 70]]);
+  check('a fast eraser stroke removes a turned, wide line it passes over outside the box the line had unturned', turnedBack && !(await els()).some((e) => e.type === 'line'), JSON.stringify([turnedBack, line.x, line.y, line.points]));
   await key('v');
 
   // Native dialogs, stubbed: insert pictures from the menu, then open a saved file and export at once.
