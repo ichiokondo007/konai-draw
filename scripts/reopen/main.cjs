@@ -159,6 +159,12 @@ app.whenReady().then(async () => {
     check('saving writes the file without asking where', stub.saveAsked === 0 && t.dirty === false && texts(A) === 'one,two', JSON.stringify([stub.saveAsked, t]));
   } else if (step === 'outside') {
     check('a file changed outside while the app was closed (nothing unsaved): its new content comes back, as saved', s.file === A && s.dirty === false && s.texts === 'one,three,two', said);
+    // The file holds no view of its own (it was saved at 100 % from the origin) and now has a box at the top, where
+    // the toolbar is: it is shown as a file opened is — all of it in sight — and that is no change to be saved.
+    const seen = await js(`(() => { const d = window.__konaiDebug, v = d.state.view; const ys = d.state.elements.map((el) => [(el.y + v.scrollY) * v.zoom, (el.y + el.height + v.scrollY) * v.zoom]); const xs = d.state.elements.map((el) => [(el.x + v.scrollX) * v.zoom, (el.x + el.width + v.scrollX) * v.zoom]);
+      return { top: Math.round(Math.min(...ys.map((y) => y[0]))), bottom: Math.round(Math.max(...ys.map((y) => y[1]))), left: Math.round(Math.min(...xs.map((x) => x[0]))), right: Math.round(Math.max(...xs.map((x) => x[1]))), bar: Math.round(document.getElementById('topbar').getBoundingClientRect().bottom), width: window.innerWidth, height: window.innerHeight, zoom: v.zoom, under: d.state.elements.some((el) => el.id === 'outside-under') }; })()`);
+    check('… and, the file having no view of its own, all of it is in sight: under no toolbar, in the window, not made bigger', seen.under && seen.top >= seen.bar && seen.bottom <= seen.height && seen.left >= 0 && seen.right <= seen.width && seen.zoom <= 1, JSON.stringify(seen));
+    check('… which marks nothing unsaved', s.dirty === false && s.title === 'a.konai — konai-draw' && (await now()).dirty === false, JSON.stringify(await now()));
     // The file is followed again: a change to it now comes into the drawing.
     const d = JSON.parse(fs.readFileSync(A, 'utf8'));
     d.elements.push({ ...d.elements.find((el) => el.labels?.center === 'one'), id: 'outside-four', y: 500, labels: { center: 'four' } });

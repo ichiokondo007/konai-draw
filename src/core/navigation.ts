@@ -13,7 +13,7 @@ import type { Box, DrawElement, Point, Size, View } from './types.ts';
 import { MIN_ZOOM } from './view.ts';
 
 export interface Insets { top: number; right: number; bottom: number; left: number }
-/** The room kept free round a drawing shown whole: the toolbar above, the zoom buttons below. */
+/** The room kept free round a drawing shown whole: the toolbar above, the zoom buttons below (what lies over the canvas is given beside it: see `Cover`). */
 export const FIT_INSETS: Insets = { top: 84, right: 48, bottom: 64, left: 48 };
 /** A drawing shown whole is never made bigger than it is. */
 const FIT_MAX_ZOOM = 1;
@@ -62,18 +62,64 @@ export function boxInView(box: Box, view: View, size: Size): boolean {
   return box.x >= seen.x && box.y >= seen.y && box.x + box.width <= seen.x + seen.width && box.y + box.height <= seen.y + seen.height;
 }
 
+/** What lies over the canvas at each side, in px from that side: the toolbar's height at the top, an open panel's width at the right. */
+export type Cover = Insets;
+export const NO_COVER: Cover = Object.freeze({ top: 0, right: 0, bottom: 0, left: 0 });
+/** The room kept between what lies over the canvas and a drawing put beside it (the toolbar is 70 px high: 84 with this). */
+const COVER_GAP: Insets = { top: 14, right: 48, bottom: 14, left: 48 };
+
+const goodInsets = (i: Insets): boolean => finite(i.top, i.right, i.bottom, i.left);
+
 /**
- * The view that shows all of `box` on a canvas of `size`, its middle in the middle of the room the insets leave:
- * as big as fits, never over 100 %, never under the least zoom — `fits` says whether all of it is then inside.
- * Null when there is nothing to show or the numbers are no good (the caller keeps its view).
+ * The room a drawing is put in on a canvas of `size`, in screen px: inside the insets — a narrow window gives up
+ * its insets before the drawing (each at most a quarter of the size) — and clear, by a gap, of what lies over the
+ * canvas. Where what lies over it leaves less than a quarter of the size, it is not counted (there is no room
+ * beside it).
  */
-export function fitView(box: Box | null, size: Size, insets: Insets = FIT_INSETS): { view: View; fits: boolean } | null {
-  if (!box || !goodBox(box) || !goodSize(size) || !finite(insets.top, insets.right, insets.bottom, insets.left)) return null;
-  // A narrow window gives up its insets before the drawing: each at most a quarter of the size.
+function roomOf(size: Size, insets: Insets, cover: Cover = NO_COVER): { left: number; top: number; width: number; height: number } {
   const inset = (v: number, of: number): number => Math.min(Math.max(0, v), of / 4);
-  const left = inset(insets.left, size.width), right = inset(insets.right, size.width);
-  const top = inset(insets.top, size.height), bottom = inset(insets.bottom, size.height);
-  const roomW = size.width - left - right, roomH = size.height - top - bottom;
+  const axis = (from: number, to: number, of: number, coverFrom: number, coverTo: number, gapFrom: number, gapTo: number): [number, number] => {
+    const a = inset(from, of), b = inset(to, of);
+    const ca = Math.max(a, coverFrom > 0 ? coverFrom + gapFrom : 0), cb = Math.max(b, coverTo > 0 ? coverTo + gapTo : 0);
+    return of - ca - cb >= of / 4 ? [ca, of - ca - cb] : [a, of - a - b];
+  };
+  const [left, width] = axis(insets.left, insets.right, size.width, cover.left, cover.right, COVER_GAP.left, COVER_GAP.right);
+  const [top, height] = axis(insets.top, insets.bottom, size.height, cover.top, cover.bottom, COVER_GAP.top, COVER_GAP.bottom);
+  return { left, top, width, height };
+}
+
+/**
+ * Whether all of `box` is inside the room a drawing shown whole is put in (the insets, what lies over the canvas).
+ * `boxInSight` asks only whether it can be seen.
+ */
+export function boxInRoom(box: Box, view: View, size: Size, insets: Insets = FIT_INSETS, cover: Cover = NO_COVER): boolean {
+  if (!goodBox(box) || !goodView(view) || !goodSize(size) || !goodInsets(insets) || !goodInsets(cover)) return false;
+  const room = roomOf(size, insets, cover), eps = 1e-6;
+  const x = (box.x + view.scrollX) * view.zoom, y = (box.y + view.scrollY) * view.zoom;
+  return x >= room.left - eps && y >= room.top - eps && x + box.width * view.zoom <= room.left + room.width + eps && y + box.height * view.zoom <= room.top + room.height + eps;
+}
+
+/**
+ * Whether all of `box` can be seen: on the canvas, and under nothing that lies over it (`cover`: the toolbar, an
+ * open panel). Near an edge is in sight: a view is moved for what is hidden, not for a margin.
+ */
+export function boxInSight(box: Box, view: View, size: Size, cover: Cover = NO_COVER): boolean {
+  if (!goodBox(box) || !goodView(view) || !goodSize(size) || !goodInsets(cover)) return false;
+  const eps = 1e-6;
+  const x = (box.x + view.scrollX) * view.zoom, y = (box.y + view.scrollY) * view.zoom;
+  return x >= Math.max(0, cover.left) - eps && y >= Math.max(0, cover.top) - eps
+    && x + box.width * view.zoom <= size.width - Math.max(0, cover.right) + eps && y + box.height * view.zoom <= size.height - Math.max(0, cover.bottom) + eps;
+}
+
+/**
+ * The view that shows all of `box` on a canvas of `size`, its middle in the middle of the room the insets and
+ * what lies over the canvas leave: as big as fits, never over 100 %, never under the least zoom — `fits` says
+ * whether all of it is then inside. Null when there is nothing to show or the numbers are no good (the caller
+ * keeps its view).
+ */
+export function fitView(box: Box | null, size: Size, insets: Insets = FIT_INSETS, cover: Cover = NO_COVER): { view: View; fits: boolean } | null {
+  if (!box || !goodBox(box) || !goodSize(size) || !goodInsets(insets) || !goodInsets(cover)) return null;
+  const { left, top, width: roomW, height: roomH } = roomOf(size, insets, cover);
   // A point or a flat line counts as 1 px, so nothing is divided by 0.
   const raw = Math.min(roomW / Math.max(box.width, 1), roomH / Math.max(box.height, 1));
   const zoom = Math.max(MIN_ZOOM, Math.min(raw, FIT_MAX_ZOOM));
@@ -85,6 +131,31 @@ export function fitView(box: Box | null, size: Size, insets: Insets = FIT_INSETS
   if (!goodView(view)) return null;
   const eps = 1e-6;
   return { view, fits: box.width * zoom <= roomW + eps && box.height * zoom <= roomH + eps };
+}
+
+/**
+ * The view that brings `box` (something added to a drawing a person is looking at) into sight by the least move.
+ * All of it in sight (`boxInSight`), the view stays as it is. Else, at the same zoom, only the direction it is
+ * hidden in moves, and only as far as its near edge needs to come into the room a drawing shown whole is put in.
+ * Only when it is too big for that room at this zoom, the view that shows all of it (as `fitView`: never over
+ * 100 %, never under the least zoom). Null for bad numbers.
+ */
+export function revealView(box: Box | null, view: View, size: Size, cover: Cover = NO_COVER, insets: Insets = FIT_INSETS): { view: View; fits: boolean } | null {
+  if (!box || !goodBox(box) || !goodView(view) || !goodSize(size) || !goodInsets(cover) || !goodInsets(insets)) return null;
+  if (boxInSight(box, view, size, cover)) return { view, fits: true };
+  const room = roomOf(size, insets, cover), eps = 1e-6;
+  const w = box.width * view.zoom, h = box.height * view.zoom;
+  if (w > room.width + eps || h > room.height + eps) return fitView(box, size, insets, cover);
+  // Along one axis: nothing when it is in sight, else its near edge onto the room's.
+  const shift = (at: number, length: number, from: number, to: number, roomFrom: number, roomTo: number): number =>
+    (at < from - eps ? roomFrom - at : at + length > to + eps ? roomTo - at - length : 0);
+  const x = (box.x + view.scrollX) * view.zoom, y = (box.y + view.scrollY) * view.zoom;
+  const moved: View = {
+    ...view,
+    scrollX: view.scrollX + shift(x, w, Math.max(0, cover.left), size.width - Math.max(0, cover.right), room.left, room.left + room.width) / view.zoom,
+    scrollY: view.scrollY + shift(y, h, Math.max(0, cover.top), size.height - Math.max(0, cover.bottom), room.top, room.top + room.height) / view.zoom,
+  };
+  return goodView(moved) ? { view: moved, fits: true } : null;
 }
 
 /** From scene coordinates to the map's px: `scale` map px for a scene px, (x, y) drawn at (offsetX, offsetY). */
