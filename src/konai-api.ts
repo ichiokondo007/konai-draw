@@ -206,8 +206,8 @@ export interface KonaiApi {
   /**
    * Ask where to save the PNG. Resolves to the path written, or null. `of`: the file the drawing is saved to
    * (null: none) — the dialog starts in its folder, offering `name`, else the drawing's name (with no file: 無題.png).
+   * `drawing`: the text of what the picture shows, to go into the file with it (see main/pngExport.ts); null: none.
    */
-  /** `drawing`: the text of what the picture shows, to go into the file with it (see main/pngExport.ts); null: none. */
   exportPng(dataUrl: string, name?: string, drawing?: string | null, of?: string | null): Promise<string | null>;
   /** An SVG konai-draw made, written where the user says: the path, or null. `of`: as exportPng's. */
   exportSvg(svg: string, of?: string | null): Promise<string | null>;

@@ -1,5 +1,6 @@
 // Where the save dialog of an export (PNG, SVG) starts: for a drawing saved to a file, in that file's folder,
-// offering the drawing's name; for one never saved, wherever the system starts, offering 無題. Node only.
+// offering the drawing's name; for one never saved, wherever the system starts, offering 無題. And whether that
+// folder is there, asked with a limit on the wait. Node only.
 import path from 'node:path';
 
 /**
@@ -10,6 +11,37 @@ import path from 'node:path';
  */
 export function exportStart(file: string | null, folderThere: boolean, name: string | null, ext: 'png' | 'svg'): string {
   if (file === null) return name ?? `無題.${ext}`;
-  const offered = name ?? `${path.basename(file, path.extname(file))}.${ext}`;
+  const own = path.basename(file);
+  let offered = name ?? `${path.basename(own, path.extname(own))}.${ext}`;
+  // The drawing's file itself is never offered (a drawing saved as x.png: x.png.png) — where names have no case, either.
+  if (offered.toLowerCase() === own.toLowerCase()) offered = `${own}.${ext}`;
   return folderThere ? path.join(path.dirname(file), offered) : offered;
+}
+
+/** How long a folder is given to say that it is there. */
+export const FOLDER_ANSWER_MS = 700;
+
+/**
+ * Whether a folder is there, asked so that a folder that never answers (a network folder gone quiet) costs little:
+ * no answer within `ms` counts as not there, and while a question is unanswered no other is put — to that folder
+ * or any other (they count as not there, or share the wait when it is the same folder's). A question that never
+ * answers holds one of the few threads Node does its file work on, for good, and cannot be taken back: one more
+ * with every export would stop all file work, the autosave with it. So at most one is ever lost.
+ * `isFolder` puts the question (for the tests; main.ts gives fs.stat).
+ */
+export function createFolderProbe(isFolder: (dir: string) => Promise<boolean>, ms: number = FOLDER_ANSWER_MS): (dir: string) => Promise<boolean> {
+  let asked: { dir: string; answer: Promise<boolean> } | null = null;
+  return (dir) => {
+    if (asked && asked.dir !== dir) return Promise.resolve(false);
+    if (!asked) {
+      const mine = { dir, answer: isFolder(dir).catch(() => false) };
+      asked = mine;
+      void mine.answer.then(() => { if (asked === mine) asked = null; });
+    }
+    const { answer } = asked;
+    return new Promise((resolve) => {
+      const timer = setTimeout(() => resolve(false), ms);
+      void answer.then((there) => { clearTimeout(timer); resolve(there); });
+    });
+  };
 }

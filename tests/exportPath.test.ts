@@ -1,10 +1,10 @@
-// Where the save dialog of an export starts (main/exportPath.ts), and that the app asks it: a saved drawing's
-// PNG and SVG are offered in the drawing's folder under the drawing's name, not in the home folder as 無題.
+// Where the save dialog of an export starts (main/exportPath.ts): a saved drawing's PNG and SVG are offered in the
+// drawing's folder under the drawing's name, not in the home folder as 無題. (That the app asks it: the smoke's
+// usability step.)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { exportStart } from '../src/main/exportPath.ts';
+import { FOLDER_ANSWER_MS, createFolderProbe, exportStart } from '../src/main/exportPath.ts';
 
 const file = path.join(path.sep, 'work', 'figs', 'hand.konai');
 
@@ -31,16 +31,51 @@ test('a folder that is gone is not offered: the name alone, so the dialog still 
   assert.equal(exportStart(file, false, '選択範囲.png', 'png'), '選択範囲.png');
 });
 
-// The wiring, read from the source (main.ts runs only inside Electron; the smoke's usability step runs it).
-test('the app starts both exports from a file it approved, and the page says which file its drawing is', () => {
-  const main = readFileSync(new URL('../src/main/main.ts', import.meta.url), 'utf8');
-  const handler = (channel: string): string => main.slice(main.indexOf(`ipcMain.handle('${channel}'`)).split('\n});')[0]!;
-  for (const channel of ['export-png', 'export-svg']) assert.match(handler(channel), /await exportDialog\(of, /, channel);
-  const dialog = main.slice(main.indexOf('async function exportDialog('), main.indexOf("ipcMain.handle('export-png'"));
-  assert.match(dialog, /approvedPaths\.has\(of\) \? of : null/);
-  assert.match(dialog, /exportStart\(file, folderThere, name, ext\)/);
-  assert.match(dialog, /'showOverwriteConfirmation'/);
-  const page = readFileSync(new URL('../src/editor/files.ts', import.meta.url), 'utf8');
-  assert.equal(page.match(/api\.exportPng\([^)]*, state\.filePath\)/g)?.length, 2);
-  assert.equal(page.match(/api\.exportSvg\([^)]*, state\.filePath\)/g)?.length, 1);
+test('the drawing\'s own file is never the name offered: a drawing saved as x.png or x.svg', () => {
+  assert.equal(exportStart(path.join(path.sep, 'work', 'x.png'), true, null, 'png'), path.join(path.sep, 'work', 'x.png.png'));
+  assert.equal(exportStart(path.join(path.sep, 'work', 'X.PNG'), true, null, 'png'), path.join(path.sep, 'work', 'X.PNG.png'));
+  assert.equal(exportStart(path.join(path.sep, 'work', 'hand.svg'), true, null, 'svg'), path.join(path.sep, 'work', 'hand.svg.svg'));
+  assert.equal(exportStart(path.join(path.sep, 'work', '選択範囲.png'), false, '選択範囲.png', 'png'), '選択範囲.png.png');
+  // The other kind's name is another file: offered as it is.
+  assert.equal(exportStart(path.join(path.sep, 'work', 'x.png'), true, null, 'svg'), path.join(path.sep, 'work', 'x.svg'));
+});
+
+// The folder asked whether it is there (createFolderProbe). `never` is a folder that gives no answer, ever.
+const never = (): Promise<boolean> => new Promise(() => undefined);
+
+test('a folder that answers is taken at its word; one that cannot be looked at is not there', async () => {
+  const asked: string[] = [];
+  const probe = createFolderProbe(async (dir) => { asked.push(dir); if (dir === 'broken') throw new Error('EACCES'); return dir === 'there'; }, 200);
+  assert.equal(await probe('there'), true);
+  assert.equal(await probe('gone'), false);
+  assert.equal(await probe('broken'), false);
+  assert.equal(await probe('there'), true);
+  assert.deepEqual(asked, ['there', 'gone', 'broken', 'there']);
+});
+
+test('a folder that never answers counts as not there after the wait — the dialog is not held up', async () => {
+  const probe = createFolderProbe(never, 50);
+  const from = Date.now();
+  assert.equal(await probe('quiet'), false);
+  assert.ok(Date.now() - from < 1000, `${Date.now() - from} ms`);
+  assert.ok(FOLDER_ANSWER_MS <= 1000);
+});
+
+test('while one question is unanswered no other is put, however often and of whatever folder', async () => {
+  let questions = 0;
+  let answer: (there: boolean) => void = () => undefined;
+  const probe = createFolderProbe((dir) => { questions++; return dir === 'quiet' ? new Promise((done) => { answer = done; }) : Promise.resolve(true); }, 30);
+  for (let i = 0; i < 5; i++) assert.equal(await probe('quiet'), false);
+  // Another folder, a good one: not asked either (one thread lost at most), so not offered.
+  assert.equal(await probe('good'), false);
+  assert.equal(questions, 1);
+  // Two at once of the quiet folder share the one question.
+  assert.deepEqual(await Promise.all([probe('quiet'), probe('quiet')]), [false, false]);
+  assert.equal(questions, 1);
+  // The answer comes at last: questions are put again.
+  answer(true);
+  await new Promise((done) => setTimeout(done, 5));
+  assert.equal(await probe('good'), true);
+  assert.equal(await probe('quiet'), false);
+  assert.equal(questions, 3);
 });

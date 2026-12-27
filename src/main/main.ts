@@ -21,7 +21,7 @@ import { carriedDrawing, exportBytes } from './pngExport.ts';
 import { createLiveWatch, revisionOfText } from './liveWatch.ts';
 import { noteAutosaveFile, reopenedFile } from './reopen.ts';
 import { claimInstance } from './instance.ts';
-import { exportStart } from './exportPath.ts';
+import { createFolderProbe, exportStart } from './exportPath.ts';
 import { parse as parseScene } from '../core/scene.ts';
 import type { LiveChange } from './liveWatch.ts';
 import { MAX_SELECTED, agentWrote, writeLiveState } from './liveState.ts';
@@ -307,11 +307,13 @@ const pngName = (v: unknown): string | null => (
  * drawing's name. `of` is the file the page says its drawing is saved to: taken only when it is one the user chose
  * (approvedPaths) — the page cannot make the dialog start anywhere else. The dialog asks before a file is written
  * over — the PNG exported before is offered again by name — and is told to (showOverwriteConfirmation, read on Linux).
+ * A folder that is gone, or gives no answer in time, is not offered (the name alone): the dialog opens all the same.
  */
+const folderThere = createFolderProbe((dir) => fs.stat(dir).then((st) => st.isDirectory()));
 async function exportDialog(of: unknown, name: string | null, ext: 'png' | 'svg', filterName: string) {
   const file = typeof of === 'string' && approvedPaths.has(of) ? of : null;
-  const folderThere = file !== null && await fs.stat(path.dirname(file)).then((st) => st.isDirectory(), () => false);
-  return showSaveDialog({ defaultPath: exportStart(file, folderThere, name, ext), filters: [{ name: filterName, extensions: [ext] }], properties: ['showOverwriteConfirmation'] });
+  const there = file !== null && await folderThere(path.dirname(file));
+  return showSaveDialog({ defaultPath: exportStart(file, there, name, ext), filters: [{ name: filterName, extensions: [ext] }], properties: ['showOverwriteConfirmation'] });
 }
 
 // The picture written where the user says, as every export of konai-draw's: marked, and carrying `drawing` (the

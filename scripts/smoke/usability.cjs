@@ -259,6 +259,25 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     for (const end = Date.now() + 20000; Date.now() < end && fs.existsSync(dir); await sleep(100)) try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* tried again */ }
     const gone = await asked(() => js(`void window.konai.exportPng('data:image/png;base64,AAAA', undefined, null, ${JSON.stringify(konai)})`));
     check('export: with the drawing\'s folder gone, the name alone is offered', !fs.existsSync(dir) && gone?.defaultPath === 'hand.png', `${fs.existsSync(dir) ? 'the folder is still there, ' : ''}${gone?.defaultPath}`);
+    // The drawing's folder gives no answer (a network folder gone quiet): the dialog opens all the same, with the
+    // name alone, and however often the export is asked for, the folder is asked once — a question that never
+    // answers holds a thread of the app's file work for good, and three of them stopped the autosave. The folder's
+    // silence is made here: the app's question (fs.stat) about that one folder is never answered.
+    {
+      const fsp = require('node:fs/promises'), real = fsp.stat;
+      let questions = 0;
+      fsp.stat = (p, ...rest) => (p === elsewhere ? (questions++, new Promise(() => {})) : real(p, ...rest));
+      try {
+        const starts = [];
+        const from = Date.now();
+        for (let i = 0; i < 3; i++) starts.push((await asked(menu(i === 1 ? 'exportSvg' : 'exportPng')))?.defaultPath);
+        const took = Date.now() - from;
+        check('export: with the drawing\'s folder giving no answer, the dialog opens with the name alone, each time within a second or so', JSON.stringify(starts) === JSON.stringify(['other.png', 'other.svg', 'other.png']) && took < 6000, `${JSON.stringify(starts)} in ${took} ms`);
+        check('export: a folder that gives no answer is asked once, however often the export is asked for', questions === 1, `${questions} questions`);
+      } finally {
+        fsp.stat = real;
+      }
+    }
     // A drawing never saved: as before.
     await fresh();
     await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', key: 'u', x: 300, y: 200, width: 160, height: 80 } }])`);
