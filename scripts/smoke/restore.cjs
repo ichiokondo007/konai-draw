@@ -6300,6 +6300,9 @@ module.exports = async (ctx) => {
     await menuCmd('open');
     stub.nextOpen = null;
     const bigTimes = [];
+    // (How slow the page is just now is looked at before and after each of the five: what a busy machine does to
+    // one of them is seen beside that one, not seconds away.)
+    const heldBig = [await heldUp()];
     for (let i = 0; i < 5; i++) {
       const takenBig = await D('live.taken'), t0 = Date.now();
       const d5 = JSON.parse(fs.readFileSync(bigFile, 'utf8'));
@@ -6308,10 +6311,14 @@ module.exports = async (ctx) => {
       const w0 = Date.now();
       writeOver(bigFile, text);
       while (Date.now() - w0 < 5000 && await D('live.taken') === takenBig) await sleep(15);
-      bigTimes.push({ toScreen: Date.now() - w0, merge: await D('live.last.ms') });
+      const toScreen = Date.now() - w0, merge = await D('live.last.ms');
       await sleep(150);
+      heldBig.push(await heldUp());
+      bigTimes.push({ toScreen, merge, quietMerge: merge / Math.max(heldBig[i], heldBig[i + 1]) });
     }
-    const large = { toScreenMs: bigTimes.map((t) => t.toScreen).sort((a, b) => a - b)[2], mergeMs: bigTimes.map((t) => t.merge).sort((a, b) => a - b)[2], elements: (await els()).length };
+    const middle = (list) => list.slice().sort((a, b) => a - b)[2];
+    // quietMergeMs: the time on a quiet machine — each of the five over how slow the page was beside it (1 on a quiet one).
+    const large = { toScreenMs: middle(bigTimes.map((t) => t.toScreen)), mergeMs: middle(bigTimes.map((t) => t.merge)), quietMergeMs: Math.round(middle(bigTimes.map((t) => t.quietMerge)) * 10) / 10, elements: (await els()).length };
     // Pictures: 20 of them, half a megabyte each (their bytes are not looked at again when only a box changes).
     const picDoc = JSON.parse(fs.readFileSync(bigFile, 'utf8'));
     picDoc.elements = picDoc.elements.slice(0, 200);
@@ -6342,9 +6349,9 @@ module.exports = async (ctx) => {
     // They are times by the clock: on a machine busy with something else they are given as many times over as
     // the page is slower just now than on a quiet machine (1 on a quiet one: the limits as written. See heldUp
     // in wait.cjs).
-    const held1 = Math.max(heldBefore1, await heldUp());
+    const held1 = Math.max(heldBefore1, await heldUp(), ...heldBig);
     check('live: a change is on screen within a second — a small drawing, 2,000 boxes, and 20 pictures', small.toScreenMs < 1000 * held1 && large.toScreenMs < 1500 * held1 && pictures.toScreenMs < 1500 * held1, JSON.stringify({ ...timing, heldUp: Math.round(held1 * 100) / 100 }));
-    check('live: taking a change into 2,000 boxes holds the page for less than a fifth of a second', large.mergeMs < 200 * held1, JSON.stringify({ ...large, heldUp: Math.round(held1 * 100) / 100 }));
+    check('live: taking a change into 2,000 boxes holds the page for less than a fifth of a second', large.quietMergeMs < 200, JSON.stringify({ ...large, heldUp: heldBig.map((h) => Math.round(h * 100) / 100) }));
 
     // A drawing opened after it: the first one's file is followed no more.
     const keptCount = (await els()).length;
