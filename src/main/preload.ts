@@ -9,8 +9,8 @@ const api: KonaiApi = {
   /** Pick pictures. Resolves to null, or { items: [{ name, mimeType, bytes }], tooLarge: [name] }. */
   openImages: () => ipcRenderer.invoke('open-images'),
   saveFile: (text, path) => ipcRenderer.invoke('save-file', text, path ?? null),
-  exportPng: (dataUrl, name, drawing) => ipcRenderer.invoke('export-png', dataUrl, name ?? null, drawing ?? null),
-  exportSvg: (svg) => ipcRenderer.invoke('export-svg', svg),
+  exportPng: (dataUrl, name, drawing, of) => ipcRenderer.invoke('export-png', dataUrl, name ?? null, drawing ?? null, of ?? null),
+  exportSvg: (svg, of) => ipcRenderer.invoke('export-svg', svg, of ?? null),
   copyPng: (dataUrl) => ipcRenderer.invoke('copy-png', dataUrl),
   copyText: (text) => ipcRenderer.invoke('copy-text', text),
   autosave: (text, of) => ipcRenderer.invoke('autosave', text, of ?? null),
