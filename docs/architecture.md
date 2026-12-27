@@ -957,7 +957,7 @@ sequenceDiagram
 | 種類 | 対象 | 方法 |
 |---|---|---|
 | 型の検査 | すべての `.ts` | `npm run typecheck`。`npm test` はこれが通ってからユニットテストを動かす |
-| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（約 1,250 件、`tests/*.test.ts` の 107 ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
+| ユニットテスト | `core/` のモジュール、保存形式の見本、エディタのモジュールの import（約 1,260 件、`tests/*.test.ts` の約 110 ファイル） | `node --test tests/*.test.ts`。Node.js 22.18 以上が `.ts` をそのまま実行する。DOM は使わない |
 | スモークテスト | 実際のアプリ | `scripts/run-smoke.mjs` がビルドしてから使い捨てのプロファイルを作り、`scripts/smoke/main.cjs` を「draw」「restore」「curves」「mermaid」「view」「usability」の 6 段階でヘッドレス実行する（`main.cjs` が準備と共通の道具、各段階は `scripts/smoke/` の同じ名前の `.cjs`）。描いた内容が自動保存から戻るかなどを確かめる。1 段階が 900 秒で終わらなければ失敗にする（止められた Electron は 0 で終わるため） |
 | 起動し直しの確認 | 実際のアプリを 18 段、起動し直す（Windows は 16 段） | `npm run reopen-check`：ビルドしてから、使い捨てのプロファイルとフォルダでヘッドレス起動を繰り返す（`scripts/reopen-check.mjs`、1 回の起動が `scripts/reopen/main.cjs` の 1 段）。保存した図が保存先つき・保存済みで戻る、未保存の変更が保存先つきで戻り保存がそのファイルに書く、閉じている間に外で変わったファイル（未保存なし：ファイルの図／未保存あり：無題で戻りファイルは触らない）、開いている間に取り込んだ変更、消えたファイル、無題の図、開けなかったファイル、認めていないパスを書き留めない、保存・名前を付けて保存の直後の書き留め、起動が止まっている間は自動保存を書かない、起動が途中で失敗したときの知らせ（自動保存は書かない）、応答しないファイル（パイプ。Windows 以外：`stat` で弾く場合と、読み始めてから 2.5 秒で打ち切る場合。後の方では、ウィンドウを閉じるとプロセスが終わることも見る）、保存直後に強制終了する（印が残る。前の作りの印に、動いている別のプログラムの番号が書いてあっても 1 つ目として戻る）、二重起動、残った印の上で 2 つを同時に起動する（保存先つきで戻るのは片方だけ）、図でなくなったファイル。CI（`ci.yml`）でも 3 つの OS で動かす |
 | AI チャットの確認 | 実際のアプリの中のチャット | `npm run chat-check`：ビルドしてから、使い捨てのプロファイルとフォルダでヘッドレス起動し、にせの Claude Code（`tests/fixtures/fake-claude.mjs`）に頼む。開閉と設定、無題の図、変換中の Enter、返事、作業フォルダ、図の変更が画面に出ること、確認のカードの両方の答え、止める、途中で死ぬ、新しい会話、別のフォルダ、Claude Code が無いときの案内、終了後にエージェントが残らないこと。`-- --real` は、このパソコンの Claude Code に 1 回頼む。CI（`ci.yml`）でも 3 つの OS で動かす（にせの Claude Code だけ。外の AI は呼ばない） |
@@ -1002,19 +1002,19 @@ sequenceDiagram
 
 ## 9. 規模（2026-12-27 時点、0.9.5）
 
-行数は `wc -l` の値です（空行とコメントを含む）。
+行数は `wc -l` の値です（空行とコメントを含む）。PR #15 までの main で数え、百の位で丸めています。
 
 | ファイル | 行数 |
 |---|---|
-| `src/app.ts` | 344 |
-| `src/editor/*.ts`（33 ファイル、最大は `editor.ts` の 1,137） | 9,866 |
-| `src/render.ts` ＋ `src/render/*.ts`（6 ファイル） | 1,849 |
-| `src/contextMenu.ts` ＋ `src/imageStore.ts` ＋ `src/importImage.ts` ＋ `src/konai-api.ts` | 608 |
-| `src/core/*.ts`（75 ファイル） | 19,412 |
-| `src/main/*.ts`（16 ファイル） | 2,749 |
-| `src/mcp/*.ts`（7 ファイル） | 1,240 |
-| `src/index.html` ＋ `src/style.css` | 1,253 |
-| `scripts/` の下（19 ファイル） | 9,911 |
-| `tests/*.test.ts`（107 ファイル） | 17,937 |
-| `tests/fixtures/` の下（16 ファイル） | 4,445 |
-| 合計 | 約 69,600 |
+| `src/app.ts` | 約 340 |
+| `src/editor/*.ts`（33 ファイル、最大は `editor.ts` の約 1,140） | 約 9,900 |
+| `src/render.ts` ＋ `src/render/*.ts`（6 ファイル） | 約 1,800 |
+| `src/contextMenu.ts` ＋ `src/imageStore.ts` ＋ `src/importImage.ts` ＋ `src/konai-api.ts` | 約 600 |
+| `src/core/*.ts`（75 ファイル） | 約 19,400 |
+| `src/main/*.ts`（17 ファイル） | 約 2,800 |
+| `src/mcp/*.ts`（7 ファイル） | 約 1,200 |
+| `src/index.html` ＋ `src/style.css` | 約 1,300 |
+| `scripts/` の下（19 ファイル） | 約 10,000 |
+| `tests/*.test.ts`（約 110 ファイル） | 約 18,000 |
+| `tests/fixtures/` の下（16 ファイル） | 約 4,400 |
+| 合計 | 約 70,000 |
