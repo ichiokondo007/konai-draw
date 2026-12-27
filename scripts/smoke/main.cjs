@@ -29,7 +29,11 @@ dialog.showSaveDialog = async (...args) => { stub.lastSaveOptions = args.at(-1);
 require('../../out/main.cjs');
 const root = path.join(__dirname, '..', '..');
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// KONAI_PACE=0.25 runs every fixed wait of the steps at a quarter of its length: the checks that then fail are the
+// ones that lean on a wait being long enough (they would fail on a machine four times as busy). A way to find
+// them, not a way to run the test: left out, every wait is as long as written.
+const pace = Number(process.env.KONAI_PACE) > 0 ? Number(process.env.KONAI_PACE) : 1;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms * pace));
 const failures = [];
 const focusLog = [];
 const check = (name, ok, detail = '') => {
@@ -58,23 +62,62 @@ app.whenReady().then(async () => {
   // A slow machine (the CI's) may not have the page up after the wait above: waited for until it is there.
   for (let i = 0; i < 120 && !(await js('!!window.__konaiDebug').catch(() => false)); i++) await sleep(250);
   await sleep(500);
+  // What the page was told of the keys and the pointer, counted by the page itself (from the first use on): how
+  // many keys and buttons it saw let go, and where it was last told the pointer is (in the coordinates the events
+  // are sent in: the page's own times its zoom).
+  const inputSeen = () => js(`(window.__smokeInput ??= (() => { const seen = { keyup: 0, pointerup: 0, at: null }; window.addEventListener('keyup', () => { seen.keyup++; }, true); window.addEventListener('pointerup', () => { seen.pointerup++; }, true); window.addEventListener('pointermove', (e) => { seen.at = [e.clientX, e.clientY]; }, true); return seen; })())`);
+  // A key or a click is sent, and the page handles it when it gets to it: a moment later, or — the machine busy —
+  // a second later. The pause written after each (60 ms after a key, 300 ms after a click) was all the time the
+  // page had, and what was looked at after it was not there yet. So the pause begins once the page has seen the
+  // key or the button let go (its handlers have run by then). One it does not see within two seconds is said in
+  // the log and the step goes on as it did before: the checks after it tell whether that mattered.
+  const handled = async (what, count, before) => {
+    for (const from = Date.now(); ; await sleep(2)) {
+      if ((await inputSeen())[count] > before) return;
+      if (Date.now() - from > 2000) { console.log(`ok   (not seen by the page within 2 s: ${what})`); return; }
+    }
+  };
   const key = async (k, modifiers = []) => {
+    const before = (await inputSeen()).keyup;
     wc.sendInputEvent({ type: 'keyDown', keyCode: k, modifiers });
     if (!modifiers.length && k.length === 1) wc.sendInputEvent({ type: 'char', keyCode: k });
     wc.sendInputEvent({ type: 'keyUp', keyCode: k, modifiers });
+    await handled(`the key ${[...modifiers, k].join('+')}`, 'keyup', before);
     await sleep(60);
   };
   const mouse = (type, x, y) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1 });
   const drag = async (points, modifiers = []) => {
     const at = (type, x, y) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, modifiers });
+    const before = (await inputSeen()).pointerup;
     at('mouseMove', ...points[0]);
     at('mouseDown', ...points[0]);
     // Real drags report the held button on every move; the app relies on that.
-    for (const [x, y] of points.slice(1)) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x), y: Math.round(y), button: 'left', modifiers: ['leftButtonDown', ...modifiers] }); await sleep(15); }
+    // Each move is waited for: the page is told where the pointer is once a frame at most and folds the moves sent
+    // meanwhile into the last, so on a busy machine a stroke sent at a fixed pace lost points (a pen line came out
+    // another shape, an eraser missed its line). A point where the pointer already is makes no move to wait for.
+    const zoom = wc.getZoomFactor();
+    let [lx, ly] = points[0].map(Math.round);
+    for (const [x, y] of points.slice(1)) {
+      const [rx, ry] = [Math.round(x), Math.round(y)];
+      wc.sendInputEvent({ type: 'mouseMove', x: rx, y: ry, button: 'left', modifiers: ['leftButtonDown', ...modifiers] });
+      if (rx === lx && ry === ly) { await sleep(15); continue; }
+      [lx, ly] = [rx, ry];
+      for (const from = Date.now(); ; await sleep(2)) {
+        const seen = (await inputSeen()).at;
+        if (seen && Math.abs(seen[0] * zoom - rx) <= 1 && Math.abs(seen[1] * zoom - ry) <= 1) break;
+        if (Date.now() - from > 5000) throw new Error(`the page was not told of a move to ${rx},${ry} within 5 s (a drag of ${points.length} points; last told ${JSON.stringify(seen)}, zoom ${zoom}) — ${await focusState()}`);
+      }
+    }
     at('mouseUp', ...points[points.length - 1]);
+    await handled(`the end of a drag at ${points[points.length - 1].map(Math.round).join()}`, 'pointerup', before);
     await sleep(120);
   };
-  const clickAt = async (x, y) => { mouse('mouseDown', x, y); mouse('mouseUp', x, y); await sleep(300); };
+  const clickAt = async (x, y) => {
+    const before = (await inputSeen()).pointerup;
+    mouse('mouseDown', x, y); mouse('mouseUp', x, y);
+    await handled(`a click at ${Math.round(x)},${Math.round(y)}`, 'pointerup', before);
+    await sleep(300);
+  };
   const click = (selector) => js(`document.querySelector(${JSON.stringify(selector)}).click()`);
   const els = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.elements))`);
   const view = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.state.view))`);

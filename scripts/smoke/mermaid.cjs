@@ -2,9 +2,11 @@
 // goes to the drawing; made in the drawing (by hand, by undo), it goes into the text; what the text no longer
 // names is listed, not deleted; a kind (a sequence diagram) goes one way.
 // See docs/superpowers/specs/2026-12-22-mermaid-editor-design.md.
-module.exports = async function mermaid({ stub, sleep, check, wc, problems, js, key, drag, click, els }) {
+module.exports = async function mermaid(ctx) {
+  const { stub, sleep, check, wc, problems, js, key, drag, click, els } = ctx;
+  const { menu } = require('./wait.cjs')(ctx);
   stub.msgResponse = 1;
-  const fresh = async () => { wc.send('menu', 'new'); await sleep(500); await key('Escape'); await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`); };
+  const fresh = async () => { await menu('new'); await key('Escape'); await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`); };
   await fresh();
   const paneShown = () => js(`!document.getElementById('mermaid-pane').hidden`);
   const openMenu = async () => { await click('#more-button'); await sleep(150); };

@@ -118,6 +118,8 @@ installKeyboardBlur(editor);
 installLiveSync(editor);
 installChat(editor);
 
+/** How many menu commands have run to their end: a command may wait for a dialog or a file, and the smoke test waits for the one it sent. */
+let menuDone = 0;
 const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
   new: editor.newFile, open: editor.openFile, save: () => editor.saveFile(false), saveAs: () => editor.saveFile(true),
   exportPng: editor.exportPng, exportSvg: editor.exportSvg, undo: editor.undo, redo: editor.redo, insertImage: editor.insertImage,
@@ -132,7 +134,12 @@ async function start() {
     // A menu command (save, undo…) first closes the 表の色 window as 取り消し: its colours are not kept yet.
     api.onMenu((name) => {
       editor.cancelTableColors();
-      MENU_ACTIONS[name]?.();
+      // Counted when it has run to its end, however it ends (what it throws goes on to where it went before).
+      const ended = () => { menuDone++; };
+      let result: unknown;
+      try { result = MENU_ACTIONS[name]?.(); } catch (err) { ended(); throw err; }
+      if (result instanceof Promise) void result.finally(ended);
+      else ended();
     });
     // The window is closing: finish any text being typed and write the autosave now.
     api.onFlush(async () => {
@@ -279,6 +286,8 @@ interface KonaiDebug {
   navigator: () => unknown;
   /** The pencil fills kept as bitmaps: how many, how big; with `on`, turned on or off first (off: every line drawn, as an export draws). For the checks that hold the two pictures together. */
   fillBitmaps: (on?: boolean) => unknown;
+  /** How many menu commands (new, open, save, export…) have run to their end. */
+  menuDone: () => number;
 }
 
 declare global {
@@ -337,6 +346,7 @@ window.__konaiDebug = {
   exportDrawing: (text, options) => editor.exportDrawing(text, options),
   idTags: () => editor.idTags(),
   navigator: () => editor.navigatorInfo(),
+  menuDone: () => menuDone,
   fillBitmaps: (on) => {
     if (on !== undefined) { editor.fillBitmaps.enabled = on; editor.fillBitmaps.clear(); editor.requestDraw(); }
     return editor.fillBitmaps.stats();
