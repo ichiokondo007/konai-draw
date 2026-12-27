@@ -9,19 +9,29 @@
 // count as the second for ever, its saved drawing coming back with no file at every start).
 //   Windows: one pipe, named after the data folder. Only one process can make it, and it is gone with the
 //     process, however that ends: nothing is ever left behind.
-//   Elsewhere: a socket file in the data folder, instance.<n>.sock. An app that is killed leaves its file, which
-//     nobody answers at. It is not taken away to make room (two apps doing that at once would each take the
-//     other's): the next app makes the file with the next number, which only one of them can, then looks again
-//     at all the others — one that answers is another konai-draw, and this one is the second — and only then
-//     takes the dead ones away. Two apps started in the same moment are so never both the first.
+//   Elsewhere: every app listens on a socket file of its own, with a name no other has (instance.<random>.sock),
+//     and the first is the one whose socket's name stands in the file instance.first. That file is made only
+//     where there is none (which one app alone can do). One left by an app that was killed names a socket
+//     nobody answers at — and nobody ever will, the name being used once: it is taken away, by one app at a
+//     time (the folder instance.breaking is held meanwhile) and only while it still names that socket. Two apps
+//     started in the same moment over a mark left behind are so never both the first.
 // Node only, no Electron.
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 
-const MARK = /^instance\.(\d+)\.sock$/;
+/** The name of an app's own socket file. */
+const SOCKET = /^instance\.[0-9a-f]{12}\.sock$/;
+/** The file that names the first app's socket. */
+const FIRST = 'instance.first';
+/** Held (a folder) by the one app that takes a dead mark away. */
+const BREAKING = 'instance.breaking';
+/** A breaking held longer than this is of an app that was killed in that very moment. */
+const BREAKING_STALE_MS = 5000;
+/** A socket file nobody answers at is tidied away when it is this old (one just made may not listen yet). */
+const ORPHAN_MS = 60000;
 /** The mark of konai-draw 0.9.3's main branch (a file holding a process id): no longer believed, taken away. */
 const OLD_MARK = 'instance.lock';
 /** A socket's path is at most about this long (104 bytes with its end on macOS, 108 on Linux). */
@@ -64,50 +74,92 @@ function listen(at: string): Promise<net.Server | 'taken' | 'failed'> {
 }
 
 /** `emptied`: a folder made for the mark alone, taken away with it. */
-interface Held { server: net.Server; file: string | null; ino: number | null; emptied?: string }
+/** `first`: the file naming this app's socket (null on Windows). `emptied`: a folder made for the mark alone, taken away with it. */
+interface Held { server: net.Server; first: string | null; name: string; emptied?: string }
 
 /** Windows: the pipe is made by one process only, and is gone with it. */
 async function claimPipe(userData: string): Promise<Held | null> {
   const server = await listen(`\\\\.\\pipe\\konai-draw-instance-${tagOf(userData)}`);
-  return typeof server === 'string' ? null : { server, file: null, ino: null };
+  return typeof server === 'string' ? null : { server, first: null, name: '' };
 }
 
-/** The numbers of the marks in `dir`. */
-const marksIn = (dir: string): number[] => fs.readdirSync(dir).flatMap((name) => { const m = MARK.exec(name); return m ? [Number(m[1])] : []; });
+const readOr = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+
+/** Makes `file` with `text`, only where there is none: false when it is there. (All of it at once where the disk can, so that no reader finds it half written.) */
+function createOnly(file: string, text: string, tmp: string): boolean {
+  try {
+    fs.writeFileSync(tmp, text);
+    try {
+      fs.linkSync(tmp, file);
+      return true;
+    } catch (err) {
+      if (codeOf(err) === 'EEXIST') return false;
+    } finally {
+      fs.rmSync(tmp, { force: true });
+    }
+  } catch { /* no second name for a file on this disk: made the plain way */ }
+  try {
+    fs.writeFileSync(file, text, { flag: 'wx' });
+    return true;
+  } catch (err) {
+    if (codeOf(err) === 'EEXIST') return false;
+    throw err;
+  }
+}
 
 /** The socket files of `dir`: held (the first), null (another app answers: the second), or 'failed' (no socket can be made there). */
 async function claimIn(dir: string): Promise<Held | null | 'failed'> {
-  const at = (n: number): string => path.join(dir, `instance.${n}.sock`);
-  // (Again when another app made the same file in the same moment: it is there then, and answers.)
-  for (let round = 0; round < 8; round++) {
-    const seen = marksIn(dir);
-    for (const n of seen) if (await answers(at(n))) return null;
-    // Every mark seen is of an app that is gone. They stay where they are for now: the next number is made, which
-    // only one app can.
-    const mine = Math.max(-1, ...seen) + 1;
-    const server = await listen(at(mine));
-    if (server === 'taken') continue;
-    if (server === 'failed') return 'failed';
-    let ino: number | null = null;
-    try { ino = fs.statSync(at(mine)).ino; } catch { /* taken away already: nothing to tidy at the end */ }
-    // Looked at again, now that this app's mark is there for the others to see: an app that got another number
-    // (it saw other marks) answers at its own. Asked twice, a moment apart — a socket just made answers a moment later.
-    const others = marksIn(dir).filter((n) => n !== mine);
-    let beside = false;
-    for (const n of others) beside ||= await answers(at(n));
-    if (!beside && others.length) {
-      await sleep(25);
-      for (const n of others) beside ||= await answers(at(n));
+  const name = `instance.${randomBytes(6).toString('hex')}.sock`, mine = path.join(dir, name);
+  const first = path.join(dir, FIRST), breaking = path.join(dir, BREAKING);
+  // Listened on before its name is written anywhere: whoever reads the name is answered.
+  const server = await listen(mine);
+  if (typeof server === 'string') return 'failed';
+  const second = (): null => { server.close(); return null; };
+  try {
+    for (let round = 0; round < 60; round++) {
+      if (createOnly(first, name, `${mine}.tmp`)) {
+        // Socket files left by apps that were killed while they were the second: tidied away, once they are old.
+        for (const other of fs.readdirSync(dir)) {
+          if (!SOCKET.test(other) || other === name) continue;
+          try {
+            if (Date.now() - fs.statSync(path.join(dir, other)).mtimeMs > ORPHAN_MS && !(await answers(path.join(dir, other)))) fs.rmSync(path.join(dir, other), { force: true });
+          } catch { /* gone meanwhile */ }
+        }
+        return { server, first, name };
+      }
+      let holder = readOr(first);
+      // Gone meanwhile (its app ended): asked again.
+      if (holder === null) continue;
+      if (!SOCKET.test(holder)) {
+        // Maybe just being written (a disk where it cannot be made all at once): looked at again in a moment.
+        await sleep(30);
+        if (readOr(first) !== holder) continue;
+      } else if (await answers(path.join(dir, holder))) {
+        return second();
+      }
+      // Nobody answers at the socket named, and nobody will (its name is used once; no sense is no name at all):
+      // the mark is of an app that is gone. Taken away by one app at a time, and only while it is still that mark
+      // — another app may have taken it away and made its own by now.
+      try {
+        fs.mkdirSync(breaking);
+      } catch {
+        try { if (Date.now() - fs.statSync(breaking).mtimeMs > BREAKING_STALE_MS) fs.rmdirSync(breaking); } catch { /* gone meanwhile */ }
+        await sleep(10 + Math.random() * 20);
+        continue;
+      }
+      try {
+        if (readOr(first) === holder) {
+          fs.rmSync(first, { force: true });
+          if (SOCKET.test(holder)) fs.rmSync(path.join(dir, holder), { force: true });
+        }
+      } finally {
+        fs.rmdirSync(breaking);
+      }
     }
-    if (beside) {
-      server.close();
-      return null;
-    }
-    // Nobody answers at them, and nobody will: no app makes a file that is there.
-    for (const n of others) fs.rmSync(at(n), { force: true });
-    return { server, file: at(mine), ino };
+    return second();
+  } catch {
+    return second();
   }
-  return null;
 }
 
 async function claim(userData: string): Promise<Held | null> {
@@ -118,7 +170,8 @@ async function claim(userData: string): Promise<Held | null> {
     if (inData !== 'failed') return inData;
     // No socket can lie in the data folder (its path is too long for one, or its disk has none): in a folder of
     // this data folder's own, with the temporary files.
-    const beside = path.join(os.tmpdir(), `konai-draw-${tagOf(userData)}`);
+    // (Short names: the temporary folder's own path is long on macOS.)
+    const beside = path.join(os.tmpdir(), `konai-${tagOf(userData).slice(0, 12)}`);
     fs.mkdirSync(beside, { recursive: true, mode: 0o700 });
     const there = await claimIn(beside);
     return there === 'failed' || there === null ? null : { ...there, emptied: beside };
@@ -139,8 +192,9 @@ export function claimInstance(userData: string): { first: Promise<boolean>; rele
     held = null;
     if (!mine) return;
     try {
-      // The file is taken away only while it is this app's (closing the server takes the file of that name away).
-      if (mine.file === null || (mine.ino !== null && fs.statSync(mine.file).ino === mine.ino)) mine.server.close();
+      // The mark first (only while it names this app), then the socket it names: never a mark nobody answers at.
+      if (mine.first !== null && readOr(mine.first) === mine.name) fs.rmSync(mine.first, { force: true });
+      mine.server.close();
       if (mine.emptied) fs.rmdirSync(mine.emptied);
     } catch { /* left: nobody answers at it, and the next app takes it away */ }
   };

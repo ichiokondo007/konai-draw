@@ -77,16 +77,19 @@ test('an app that was killed leaves its mark: the next one is the first — also
     assert.equal(await next.first, true, `start ${i + 1} after the kill`);
     next.release();
   }
-  // And a mark that holds no sense at all.
+  // And marks that hold no sense at all, or name a socket that is not there, or one that is no socket.
   writeFileSync(join(userData, 'instance.lock'), 'what');
-  writeFileSync(join(userData, 'instance.7.sock'), 'no socket');
-  const odd = claimInstance(userData);
-  assert.equal(await odd.first, true);
-  odd.release();
+  for (const mark of ['what', '', 'instance.0123456789ab.sock', 'instance.ba9876543210.sock']) {
+    writeFileSync(join(userData, 'instance.first'), mark);
+    writeFileSync(join(userData, 'instance.ba9876543210.sock'), 'no socket');
+    const odd = claimInstance(userData);
+    assert.equal(await odd.first, true, `the mark ${JSON.stringify(mark)}`);
+    odd.release();
+  }
 }));
 
 test('several apps started in the same moment over a mark left behind: one of them is the first, and only one', sandbox(async (top) => {
-  for (let round = 0; round < 6; round++) {
+  for (let round = 0; round < 10; round++) {
     const userData = join(top, `data-${round}`);
     await killedApp(userData);
     const at = Date.now() + 700;
