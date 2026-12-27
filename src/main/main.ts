@@ -700,7 +700,10 @@ const RENDER_MODE = RENDER_AT >= 0;
 const givenProfile = process.argv.find((a) => a.startsWith('--konai-profile='))?.slice('--konai-profile='.length);
 const renderProfile = RENDER_MODE ? givenProfile || mkdtempSync(path.join(os.tmpdir(), 'konai-render-')) : null;
 if (renderProfile) app.setPath('userData', renderProfile);
-if (renderProfile && !givenProfile) process.on('exit', () => rmSync(renderProfile, { recursive: true, force: true }));
+// (Never at the cost of the ending: on Windows a helper of the app may still hold a file there, and what is thrown
+// at the very end keeps the process from ending — whoever started it would wait for ever. A folder left behind is
+// taken away later, with the other scratch folders: mcp/scratch.ts.)
+if (renderProfile && !givenProfile) process.on('exit', () => { try { rmSync(renderProfile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch { /* left */ } });
 
 // macOS: a server without a window, and a render that is over in a moment, have no place in the Dock (an
 // icon would come up and bounce at every picture).
