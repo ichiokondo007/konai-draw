@@ -110,7 +110,15 @@ export function installTemplateWindow(editor: Editor): void {
     });
     const list = h('div', { id: 'template-list' }, ...found.map((t) => {
       const c = card(t, t.id === chosen);
-      c.addEventListener('click', () => { if (chosen !== t.id) { iconQuery.clear(); iconPick.clear(); } chosen = t.id; say(''); showPick(); });
+      c.addEventListener('click', () => {
+        if (chosen !== t.id) { iconQuery.clear(); iconPick.clear(); }
+        chosen = t.id;
+        say('');
+        showPick();
+        // The list is drawn again, and the card pressed (which had the focus) is gone: the focus goes to the card
+        // drawn in its place, so the keys of the window (Ctrl+Enter, Tab to the words) go on from it.
+        body.querySelector<HTMLButtonElement>('.tpl-card[aria-pressed="true"]')?.focus();
+      });
       c.addEventListener('dblclick', () => { chosen = t.id; void place(); });
       return c;
     }));
@@ -271,11 +279,17 @@ export function installTemplateWindow(editor: Editor): void {
 
   // ---- the window ----
 
+  const submit = () => void (mode === 'pick' ? place() : save());
+  /** Ctrl+Enter (⌘+Enter), but not the Enter that ends a conversion while typing Japanese. */
+  const isSubmitKey = (e: KeyboardEvent): boolean => e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && e.keyCode !== 229;
+
+  /** A key pressed with the focus outside the window (on the page, after a press on the window's own background): the window's keys are still heard, nothing else is. */
   function outsideKey(e: KeyboardEvent) {
     if (e.target instanceof Node && root.contains(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.key === 'Escape') close();
+    else if (isSubmitKey(e)) submit();
   }
 
   function open(next: 'pick' | 'save', id?: string) {
@@ -313,13 +327,12 @@ export function installTemplateWindow(editor: Editor): void {
     editor.updateUi();
   }
 
-  const submit = () => void (mode === 'pick' ? place() : save());
   root.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       e.preventDefault();
       e.stopPropagation();
       close();
-    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+    } else if (isSubmitKey(e)) {
       e.preventDefault();
       submit();
     }

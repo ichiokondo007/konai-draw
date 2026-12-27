@@ -1,7 +1,8 @@
 // The pointer on the canvas: draw, select, move, resize, turn, erase and pan; the wheel; double-click.
 import { DEFAULT_FONT_SIZE, bounds, createElement, sizeFromDrag, addPoint, isTooSmall, placeText, styleFor } from '../core/elements.ts';
 import { canHoldLabels, labelBoxes, labelPosAt } from '../core/labels.ts';
-import { eraserHits, topElementAt, elementsInBox, pickHandle, resizeBox, move, ROTATION_GAP, resizeRotated, scaleInGroup } from '../core/hit.ts';
+import { eraserHits, elementsInBox, pickHandle, resizeBox, move, ROTATION_GAP, resizeRotated, scaleInGroup } from '../core/hit.ts';
+import { pickAt } from '../core/pick.ts';
 import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, rotatePoint } from '../core/rotate.ts';
 import { toolCursor, ROTATE } from '../core/cursors.ts';
 import { returnsToSelection } from '../core/tools.ts';
@@ -387,7 +388,7 @@ export function installPointer(editor: Editor): void {
       } else if (frame && handle && handle !== 'rotation') {
         editor.action = { mode: 'resize', handle, startX: x, startY: y, box: frame.box, originals: state.elements };
       } else {
-        const hit = topElementAt(state.elements, x, y, tolerance);
+        const hit = pickAt(state.elements, x, y, tolerance, editor.measure);
         // A click on something outside the entered group, or on empty space outside its frame, comes out of it
         // (empty space inside the frame does not, so a double click inside an unfilled shape there still works).
         if (state.editingGroupId !== null) {
@@ -817,7 +818,7 @@ export function installPointer(editor: Editor): void {
       editor.requestDraw();
       return;
     }
-    const hit = topElementAt(state.elements, x, y, 6 / state.view.zoom);
+    const hit = pickAt(state.elements, x, y, 6 / state.view.zoom, editor.measure);
     // A double click on a group goes into it and chooses the one clicked (or the inner group it is in); the
     // texts are edited by the next double click, once the clicked one is alone.
     const grouped = lineLabelAt(x, y) ?? hit ?? labelHolderAt(x, y);

@@ -1,0 +1,194 @@
+// Smoke step: small things found while going through the acceptance steps by hand.
+// - Picking with the selection tool: the side of a box where an arrow arrives moves the box (the arrow's end stops
+//   4 px short of the side, inside the pick's reach, and took the press); a box without a background is picked on
+//   its words; its empty inside still picks what lies behind it; a selected arrow's end dot is still dragged.
+// - テンプレートから作る: Ctrl+Enter places the chosen template right after it was chosen with a click (the
+//   click's card is drawn again, and the focus used to fall out of the window, where only Esc was heard).
+// Every wait is for a condition (see `until`), none for a time.
+module.exports = async function usability({ stub, sleep, check, wc, js, key, drag, click }) {
+  stub.msgResponse = 1; // "don't save" when asked about the drawing before
+  const until = async (what, code, ms = 20000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (await js(code)) return true;
+    check(`waited: ${what}`, false, 'not within the time');
+    return false;
+  };
+  const count = `window.__konaiDebug.state.elements.length`;
+  const fresh = async () => {
+    wc.send('menu', 'new');
+    await until('a new drawing is empty', `${count} === 0 && window.__konaiDebug.state.filePath === null`);
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; document.getElementById('canvas').focus(); })()`);
+    await key('v');
+    await until('the selection tool is on', `window.__konaiDebug.state.tool === 'selection'`);
+  };
+  /** The elements by key, with the points of a line where they are drawn; and the keys of what is selected. */
+  const scene = () => js(`(() => {
+    const s = window.__konaiDebug.state, out = { selected: s.elements.filter((el) => s.selectedIds.has(el.id)).map((el) => el.key).sort() };
+    for (const el of s.elements) out[el.key] = { x: Math.round(el.x), y: Math.round(el.y), background: el.backgroundColor, from: el.startBinding?.elementId ?? null, to: el.endBinding?.elementId ?? null, id: el.id, ends: el.points ? [el.points[0], el.points.at(-1)].map((p) => [Math.round(el.x + p[0]), Math.round(el.y + p[1])]) : null };
+    return out;
+  })()`);
+  const selectedIs = (...keys) => `(() => { const s = window.__konaiDebug.state; return JSON.stringify(s.elements.filter((el) => s.selectedIds.has(el.id)).map((el) => el.key).sort()) === ${JSON.stringify(JSON.stringify([...keys].sort()))}; })()`;
+  const idle = `!window.__konaiDebug.action()`;
+  /** A press and a release at one place, done when the gesture is over. */
+  const press = async (x, y) => {
+    wc.sendInputEvent({ type: 'mouseMove', x, y });
+    wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: 1 });
+    wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1 });
+    await until('the press is over', idle);
+  };
+  const pull = async (from, to) => {
+    await drag([from, [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], to]);
+    await until('the drag is over', idle);
+  };
+  const undo = async (code) => { await js(`document.getElementById('canvas').focus()`); await key('z', ['control']); await until('the undo is done', code); };
+
+  // ---- Picking ----
+  // Two boxes without a background, an arrow from a's right side to b's left; b has words. Behind the empty box
+  // d (drawn after it) lies the small filled box e.
+  await fresh();
+  const clear = { backgroundColor: 'transparent' };
+  const made = await js(`window.__konaiDebug.applyOps([
+    { op: 'create', ref: 'a', element: { type: 'rectangle', x: 300, y: 250, width: 160, height: 80, style: ${JSON.stringify(clear)} } },
+    { op: 'create', ref: 'b', element: { type: 'rectangle', x: 600, y: 250, width: 160, height: 80, labels: { center: 'DB' }, style: ${JSON.stringify(clear)} } },
+    { op: 'connect', ref: 'ab', from: 'a', to: 'b', kind: 'arrow' },
+    { op: 'create', ref: 'e', element: { type: 'rectangle', x: 340, y: 450, width: 60, height: 40, style: { backgroundColor: '#ffc9c9', fillStyle: 'solid' } } },
+    { op: 'create', ref: 'd', element: { type: 'rectangle', x: 300, y: 420, width: 200, height: 120, style: ${JSON.stringify(clear)} } },
+  ]).ok`);
+  await until('the boxes and the arrow are there', `${count} === 5`);
+  const s0 = await scene();
+  check('pick: the boxes have no background, the arrow is joined to both and its ends stop short of their sides',
+    made && s0.a.background === 'transparent' && s0.b.background === 'transparent' && s0.d.background === 'transparent' && s0.ab.from === s0.a.id && s0.ab.to === s0.b.id
+    && s0.ab.ends[0][1] === 290 && s0.ab.ends[0][0] > 460 && s0.ab.ends[0][0] <= 466 && s0.ab.ends[1][0] < 600 && s0.ab.ends[1][0] >= 594, JSON.stringify(s0));
+
+  // The middle of a's right side, where the arrow leaves: the box is taken and moves, the arrow's end with it.
+  await pull([460, 290], [460, 350]);
+  await until('the box is let go', selectedIs('a'), 3000);
+  const s1 = await scene();
+  check('pick: a press on the side of a box where an arrow leaves moves the box, and the arrow stays joined',
+    s1.selected.join() === 'a' && s1.a.y === 310 && s1.a.x === 300 && s1.ab.from === s1.a.id && s1.ab.to === s1.b.id && s1.ab.ends[0][1] > 300, JSON.stringify([s1.selected, s1.a, s1.ab]));
+  await undo(`window.__konaiDebug.state.elements.find((el) => el.key === 'a').y === 250`);
+  // Where the arrow arrives at b too.
+  await press(900, 650);
+  await until('nothing is selected', selectedIs());
+  await press(600, 290);
+  await until('the box the arrow arrives at is selected', selectedIs('b'), 3000);
+  check('pick: a press on the side of a box where an arrow arrives selects the box', (await scene()).selected.join() === 'b', JSON.stringify((await scene()).selected));
+
+  // The arrow is still picked along its line, and once selected its end dot is dragged (the box stays).
+  await press(530, 290);
+  await until('the arrow is selected', selectedIs('ab'), 3000);
+  check('pick: the arrow is picked along its line', (await scene()).selected.join() === 'ab', JSON.stringify((await scene()).selected));
+  await pull(s0.ab.ends[0], [480, 380]);
+  await until('the end is let go', `window.__konaiDebug.state.elements.find((el) => el.key === 'ab').startBinding === null`, 3000);
+  const s2 = await scene();
+  check('pick: the selected arrow\'s end dot is still dragged off its box (the box stays where it is)',
+    s2.ab.from === null && Math.abs(s2.ab.ends[0][0] - 480) <= 2 && Math.abs(s2.ab.ends[0][1] - 380) <= 2 && s2.a.x === 300 && s2.a.y === 250 && s2.selected.join() === 'ab', JSON.stringify([s2.selected, s2.a, s2.ab]));
+  await undo(`window.__konaiDebug.state.elements.find((el) => el.key === 'ab').startBinding !== null`);
+
+  // The words of a box without a background pick it, and it is dragged by them.
+  await press(900, 650);
+  await until('nothing is selected', selectedIs());
+  await pull([680, 290], [680, 350]);
+  await until('the box with words is let go', selectedIs('b'), 3000);
+  const s3 = await scene();
+  check('pick: a box without a background is picked and dragged by its words', s3.selected.join() === 'b' && s3.b.y === 310 && s3.b.x === 600, JSON.stringify([s3.selected, s3.b]));
+  await undo(`window.__konaiDebug.state.elements.find((el) => el.key === 'b').y === 250`);
+
+  // Its empty inside is not it: beside its words nothing is picked, and what lies behind an empty box is.
+  await press(900, 650);
+  await press(630, 270);
+  await until('nothing is selected', selectedIs());
+  await press(450, 500);
+  const inside = (await scene()).selected.join();
+  await press(370, 470);
+  await until('the box behind is selected', selectedIs('e'), 3000);
+  check('pick: the empty inside of a box without a background picks nothing, and what lies behind it is picked through it', inside === '' && (await scene()).selected.join() === 'e', JSON.stringify([inside, (await scene()).selected]));
+
+  // A short arrow seen from far: on its line the arrow is picked, on the sides it is joined to the boxes — at
+  // every zoom (the press reaches 6 screen px, which is 60 px of the drawing at 10%: the boxes took the arrow whole).
+  const lookAt = (x, y, zoom) => js(`(() => { const d = window.__konaiDebug; d.state.view = { zoom: ${zoom}, scrollX: ${640 / zoom - x}, scrollY: ${400 / zoom - y} }; d.select([]); })()`);
+  for (const gap of [40, 24]) {
+    await fresh();
+    await js(`window.__konaiDebug.applyOps([
+      { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, width: 160, height: 80, style: ${JSON.stringify(clear)} } },
+      { op: 'create', ref: 'b', element: { type: 'rectangle', x: ${160 + gap}, y: 0, width: 160, height: 80, style: ${JSON.stringify(clear)} } },
+      { op: 'connect', ref: 'ab', from: 'a', to: 'b', kind: 'arrow' },
+    ]).ok`);
+    await until('the two boxes and the arrow are there', `${count} === 3`);
+    for (const zoom of [0.1, 0.25, 0.5, 1]) {
+      const got = [];
+      // The middle of the arrow, the side of each box where it is joined (each brought under the same place of the screen).
+      for (const [x, want] of [[160 + gap / 2, 'ab'], [160, 'a'], [160 + gap, 'b']]) {
+        await lookAt(x, 40, zoom);
+        await until('nothing is selected', selectedIs());
+        await press(640, 400);
+        await until(`${want} is selected`, selectedIs(want), 3000);
+        got.push((await scene()).selected.join());
+      }
+      check(`pick: boxes ${gap} px apart at ${zoom * 100}%: the arrow on its line, each box on its side`, got.join() === 'ab,a,b', got.join());
+    }
+  }
+
+  // ---- テンプレートから作る: Ctrl+Enter ----
+  await fresh();
+  const windowOpen = `!document.getElementById('template-window').hidden`;
+  const focusIn = () => js(`(() => { const a = document.activeElement, w = document.getElementById('template-window'); return { inside: w.contains(a), on: a ? a.id || a.className || a.tagName : null }; })()`);
+  const openPick = async () => {
+    await click('#more-button');
+    await until('the … menu opens', `!!document.querySelector('#more-menu [data-item="templates"]')?.offsetParent`);
+    await click('#more-menu [data-item="templates"]');
+    // (The list is drawn again once the folders are read, and the search box then has the focus.)
+    await until('the template window is open with its list', `${windowOpen} && document.querySelectorAll('#template-list .tpl-card').length > 0 && document.activeElement?.id === 'template-query'`);
+  };
+  await openPick();
+  check('templates: the window says Ctrl+Enter places', (await js(`document.getElementById('template-keys').textContent`)).includes('Ctrl+Enter 置く'));
+  // A template chosen with a real click (the card takes the focus, and is drawn again as the chosen one).
+  const card = await js(`(() => { const r = document.querySelector('#template-list .tpl-card').getBoundingClientRect(); return [Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2)]; })()`);
+  wc.sendInputEvent({ type: 'mouseMove', x: card[0], y: card[1] });
+  wc.sendInputEvent({ type: 'mouseDown', x: card[0], y: card[1], button: 'left', clickCount: 1 });
+  wc.sendInputEvent({ type: 'mouseUp', x: card[0], y: card[1], button: 'left', clickCount: 1 });
+  await until('a template is chosen', `document.querySelector('#template-list .tpl-card[aria-pressed="true"]') && !document.getElementById('template-run').disabled`);
+  const after = await focusIn();
+  check('templates: after a template is chosen with a click, the focus is still in the window', after.inside, JSON.stringify(after));
+  await key('Enter', ['control']);
+  const placed = await until('Ctrl+Enter right after choosing a template places it', `document.getElementById('template-window').hidden && ${count} > 0`, 5000);
+  check('templates: Ctrl+Enter right after choosing a template with a click places it', placed, JSON.stringify(await focusIn()));
+  if (!placed) await key('Escape');
+  await until('the template window is closed', `document.getElementById('template-window').hidden`);
+
+  // With the focus anywhere else in the window: the search box, a word to write over.
+  for (const [where, focus] of [['the search box', `document.getElementById('template-query').focus()`], ['a word of the template', `(document.querySelector('#template-detail input[data-slot]') ?? document.getElementById('template-query')).focus()`]]) {
+    await fresh();
+    await openPick();
+    await click('#template-list .tpl-card');
+    await until('a template is chosen', `document.querySelector('#template-list .tpl-card[aria-pressed="true"]') && !document.getElementById('template-run').disabled`);
+    await js(focus);
+    await key('Enter', ['control']);
+    const ok = await until(`Ctrl+Enter in ${where} places the template`, `document.getElementById('template-window').hidden && ${count} > 0`, 5000);
+    check(`templates: Ctrl+Enter with the focus in ${where} places the chosen template`, ok, JSON.stringify(await focusIn()));
+    if (!ok) await key('Escape');
+    await until('the template window is closed', `document.getElementById('template-window').hidden`);
+  }
+  // Nothing chosen: Ctrl+Enter places nothing and the window stays. Something placed late would be missed by one
+  // look: the page is watched for a while, and then made to answer once more (after anything it still had to do).
+  const stays = async (code, ms = 1500) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (!(await js(code))) return false;
+    await js(`new Promise((done) => requestAnimationFrame(() => setTimeout(done)))`);
+    return js(code);
+  };
+  await fresh();
+  await openPick();
+  await key('Enter', ['control']);
+  check('templates: Ctrl+Enter with nothing chosen places nothing and leaves the window open', await stays(`${windowOpen} && ${count} === 0`));
+  // Typing Japanese: the Enter that ends a conversion places nothing, even with Ctrl held and a template chosen.
+  await click('#template-list .tpl-card');
+  await until('a template is chosen', `document.querySelector('#template-list .tpl-card[aria-pressed="true"]') && !document.getElementById('template-run').disabled`);
+  const composing = (target) => js(`(() => { const t = ${target}; t.focus(); t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', ctrlKey: true, isComposing: true, bubbles: true, cancelable: true })); })()`);
+  await composing(`document.getElementById('template-query')`);
+  const inBox = await stays(`${windowOpen} && ${count} === 0`);
+  // (With the focus on the page, where the window's keys are heard too.)
+  await js(`document.activeElement?.blur()`);
+  await composing(`document.body`);
+  check('templates: an Enter that ends a conversion (isComposing) places nothing, in a box of the window or with the focus on the page', inBox && await stays(`${windowOpen} && ${count} === 0`), JSON.stringify([inBox, await js(count)]));
+  await key('Escape');
+  await until('Esc closes the template window', `document.getElementById('template-window').hidden`);
+};
