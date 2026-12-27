@@ -92,6 +92,22 @@ test('a door left by an app that was killed is taken away, and the drawing goes 
   app.door.close();
 }));
 
+test('an app that starts takes away the doors left by apps that were killed, and no door of an app that runs', sandbox(async (top) => {
+  const where = process.platform === 'win32' ? 'pipe' : 'data';
+  writeFileSync(join(top, 'door.0123456789ab'), where);
+  if (where === 'data') writeFileSync(join(top, 'door.0123456789ab.sock'), '');
+  const one = await appOver(top, { first: true });
+  for (let i = 0; i < 50 && marks(top).length > 1; i++) await new Promise((r) => { setTimeout(r, 50); });
+  assert.equal(marks(top).length, 1);
+  assert.ok(!existsSync(join(top, 'door.0123456789ab.sock')));
+  const two = await appOver(top);
+  await new Promise((r) => { setTimeout(r, 300); });
+  assert.equal(marks(top).length, 2, 'the door of the app that runs is left');
+  assert.equal(await knock(top, FILE), 'taken');
+  one.door.close();
+  two.door.close();
+}));
+
 test('an app that lets the knock in and never answers does not hold the start up for ever', sandbox(async (top) => {
   const door = await openDoor(top, () => new Promise(() => undefined));
   assert.ok(door);

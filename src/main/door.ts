@@ -97,6 +97,8 @@ export async function openDoor(userData: string, answer: (knock: Knock) => Promi
     // Listened at before it is said: whoever reads the mark is let in.
     fs.writeFileSync(mark, where);
     const lay = where;
+    // Doors left by apps that were killed (nobody listens there, and nobody will): tidied away, so that they do not gather.
+    void sweep(userData, id).catch(() => undefined);
     let closed = false;
     return {
       close: () => {
@@ -115,6 +117,46 @@ export async function openDoor(userData: string, answer: (knock: Knock) => Promi
     server.close();
     return null;
   }
+}
+
+/** The doors marked in `userData`: each one's mark (the file's name), where it says it lies, and where it is listened at. */
+function doorsOf(userData: string): { name: string; id: string; where: string; at: string }[] {
+  let names: string[];
+  try { names = fs.readdirSync(userData); } catch { return []; }
+  const doors = [];
+  for (const name of names) {
+    const id = MARK.exec(name)?.[1];
+    if (!id) continue;
+    let where: string;
+    try { where = fs.readFileSync(path.join(userData, name), 'utf8').trim(); } catch { continue; }
+    const at = addressOf(userData, id, where);
+    if (at) doors.push({ name, id, where, at });
+  }
+  return doors;
+}
+
+/** The mark of a door nobody listens at is taken away, and its socket file. (The id is used once: nobody will listen there again.) */
+function forget(userData: string, door: { name: string; where: string; at: string }): void {
+  try {
+    fs.rmSync(path.join(userData, door.name), { force: true });
+    if (door.where !== 'pipe') fs.rmSync(door.at, { force: true });
+  } catch { /* left for the next */ }
+}
+
+/** Whether nobody listens at `at`. Not known (no answer either way): taken as somebody — the careful side. */
+function deserted(at: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect(at);
+    const done = (yes: boolean): void => { clearTimeout(timer); socket.destroy(); resolve(yes); };
+    const timer = setTimeout(() => done(false), 2000);
+    socket.once('connect', () => done(false));
+    socket.once('error', (err) => done(['ECONNREFUSED', 'ENOENT', 'ENOTSOCK'].includes(codeOf(err))));
+  });
+}
+
+/** The doors of `userData` nobody listens at are taken away (not `mine`). */
+async function sweep(userData: string, mine: string): Promise<void> {
+  for (const door of doorsOf(userData)) if (door.id !== mine && await deserted(door.at)) forget(userData, door);
 }
 
 /** One knock at `at`: the answer; 'nobody' — nobody listens there (the app is gone); 'silent' — no answer in time, or none that can be read. */
@@ -158,23 +200,13 @@ function ask(at: string, knock: Knock, ms: number): Promise<DoorAnswer | 'nobody
  * none answered): the one that asked is the app that opens it.
  */
 export async function knock(userData: string, file: string, ms = ANSWER_MS): Promise<'shown' | 'taken' | null> {
-  let names: string[];
-  try { names = fs.readdirSync(userData); } catch { return null; }
   const doors: { at: string; first: boolean }[] = [];
-  for (const name of names) {
-    const id = MARK.exec(name)?.[1];
-    if (!id) continue;
-    let where: string;
-    try { where = fs.readFileSync(path.join(userData, name), 'utf8').trim(); } catch { continue; }
-    const at = addressOf(userData, id, where);
-    if (!at) continue;
+  for (const door of doorsOf(userData)) {
+    const { at } = door;
     const a = await ask(at, { file, take: false }, ms);
     if (a === 'nobody') {
-      // Its app is gone (killed: it took nothing away). The id is used once: nobody will listen there again.
-      try {
-        fs.rmSync(path.join(userData, name), { force: true });
-        if (where !== 'pipe') fs.rmSync(at, { force: true });
-      } catch { /* left for the next */ }
+      // Its app is gone (killed: it took nothing away).
+      forget(userData, door);
       continue;
     }
     if (a === 'silent') continue;
