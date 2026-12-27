@@ -233,6 +233,8 @@ async function start() {
   // Last, and staying: what is drawn from here on is kept only by saving it to a file.
   if (startFailed) editor.toast(START_FAILED, true);
   started = true;
+  // From here the page takes the drawings konai-draw is started with from outside (this start's, and later ones').
+  api?.onOpenAsked((file) => { void editor.openAsked(file).catch(() => undefined); });
 }
 
 start();

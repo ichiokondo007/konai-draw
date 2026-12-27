@@ -58,6 +58,10 @@ jobs:
       - name: reopen (the real app started again; a saved drawing comes back with its file)
         if: ${{ !cancelled() }}
         run: npm run reopen-check
+      # konai-draw started by another app with a drawing (konai-note): the real app, started again and again (headless, as the smoke test).
+      - name: open (konai-draw <drawing>; handed to the app that runs; unsaved work is asked about; --konai-render beside it)
+        if: ${{ !cancelled() }}
+        run: npm run open-check
       - name: package (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: npm run dist

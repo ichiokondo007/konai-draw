@@ -239,7 +239,17 @@ export interface KonaiApi {
   editCommand(name: EditCommand): void;
   /** `action` is the name of a menu item (new, open, save, ...). */
   onMenu(callback: (action: string) => void): void;
-  setTitle(text: string): void;
+  /** The window's title; `file`: the file of the drawing open (null: none) — what another start of konai-draw is answered from. */
+  setTitle(text: string, file?: string | null): void;
+  /**
+   * `callback` is given every drawing konai-draw is started with from outside (`konai-draw <file>`, by this start
+   * or a later one handed over to this app): a whole path. Calling this says the page is there to take them.
+   */
+  onOpenAsked(callback: (file: string) => void): void;
+  /** Whether the drawing asked for (`file`, as onOpenAsked gave it) is the one open, in `current`. */
+  askedIsOpen(file: string, current: string): Promise<boolean>;
+  /** The drawing asked for (`file`, as onOpenAsked gave it), read: as openFile's. Null when it cannot be read (the person is told). */
+  openAsked(file: string): Promise<OpenedFile | null>;
   /** Ask what to do with unsaved work. */
   confirmDiscard(): Promise<DiscardChoice>;
   /** Register the function that saves everything before the window closes. */

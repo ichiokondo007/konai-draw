@@ -1,0 +1,164 @@
+// A konai-draw started with a drawing hands it to one that runs (main/door.ts).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
+import net from 'node:net';
+import { knock, openDoor } from '../src/main/door.ts';
+import type { Knock } from '../src/main/door.ts';
+
+const FILE = join(tmpdir(), 'a drawing 図.konai');
+function sandbox(run: (top: string) => Promise<void>) {
+  return async () => {
+    const top = mkdtempSync(join(tmpdir(), 'konai-door-'));
+    try { await run(top); } finally { rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  };
+}
+const marks = (dir: string): string[] => readdirSync(dir).filter((name) => /^door\.[0-9a-f]{12}$/.test(name));
+/** An app over `dir`: what was asked of it, and its door. `has`: it has that drawing open. */
+async function appOver(dir: string, o: { has?: string; first?: boolean } = {}) {
+  const asked: Knock[] = [];
+  const door = await openDoor(dir, async (k) => {
+    asked.push(k);
+    return { has: k.file === o.has, first: o.first === true, taken: k.take && k.file !== o.has };
+  });
+  assert.ok(door, 'a door could be made');
+  return { asked, door };
+}
+
+test('with no konai-draw running, nobody takes the drawing', sandbox(async (top) => {
+  assert.equal(await knock(top, FILE), null);
+  assert.equal(await knock(join(top, 'no such folder'), FILE), null);
+}));
+
+test('the app that runs is asked whether it has the drawing, then to take it — the path as it was given', sandbox(async (top) => {
+  const app = await appOver(top, { first: true });
+  assert.equal(marks(top).length, 1);
+  assert.equal(await knock(top, FILE), 'taken');
+  assert.deepEqual(app.asked, [{ file: FILE, take: false }, { file: FILE, take: true }]);
+  app.door.close();
+  assert.deepEqual(marks(top), []);
+  assert.equal(await knock(top, FILE), null);
+}));
+
+test('the app that has the drawing open is not asked to take it, and no other is', sandbox(async (top) => {
+  const first = await appOver(top, { first: true }), second = await appOver(top, { has: FILE });
+  assert.equal(await knock(top, FILE), 'shown');
+  assert.ok(!first.asked.some((k) => k.take) && !second.asked.some((k) => k.take));
+  assert.deepEqual(second.asked, [{ file: FILE, take: false }]);
+  first.door.close();
+  second.door.close();
+}));
+
+test('of two apps, the first over the data folder takes a drawing neither has', sandbox(async (top) => {
+  // (Whichever door is found first in the folder: tried a few times, the doors' names being random.)
+  for (let i = 0; i < 4; i++) {
+    const second = await appOver(top), first = await appOver(top, { first: true });
+    assert.equal(await knock(top, FILE), 'taken');
+    assert.ok(first.asked.some((k) => k.take), 'the first was asked to take it');
+    assert.ok(!second.asked.some((k) => k.take), 'the second was not');
+    first.door.close();
+    second.door.close();
+  }
+}));
+
+test('with the first gone, an app that still runs takes the drawing', sandbox(async (top) => {
+  const second = await appOver(top);
+  assert.equal(await knock(top, FILE), 'taken');
+  second.door.close();
+}));
+
+test('a door left by an app that was killed is taken away, and the drawing goes to the one that runs', sandbox(async (top) => {
+  // What a killed app leaves: its mark, and (where doors are socket files) the file nobody listens at.
+  const where = process.platform === 'win32' ? 'pipe' : 'data';
+  writeFileSync(join(top, 'door.0123456789ab'), where);
+  if (where === 'data') {
+    const dead = net.createServer();
+    await new Promise<void>((r) => { dead.listen(join(top, 'door.0123456789ab.sock'), r); });
+    // (Closed without the file being taken away, as a kill leaves it.)
+    dead.unref();
+    const file = join(top, 'door.0123456789ab.sock');
+    await new Promise<void>((r) => { dead.close(() => r()); });
+    writeFileSync(file, '');
+  }
+  assert.equal(await knock(top, FILE), null);
+  assert.deepEqual(marks(top), []);
+  assert.ok(!existsSync(join(top, 'door.0123456789ab.sock')));
+  writeFileSync(join(top, 'door.0123456789ab'), where);
+  const app = await appOver(top, { first: true });
+  assert.equal(await knock(top, FILE), 'taken');
+  assert.equal(marks(top).length, 1);
+  app.door.close();
+}));
+
+test('an app that starts takes away the doors left by apps that were killed, and no door of an app that runs', sandbox(async (top) => {
+  const where = process.platform === 'win32' ? 'pipe' : 'data';
+  writeFileSync(join(top, 'door.0123456789ab'), where);
+  if (where === 'data') writeFileSync(join(top, 'door.0123456789ab.sock'), '');
+  const one = await appOver(top, { first: true });
+  for (let i = 0; i < 50 && marks(top).length > 1; i++) await new Promise((r) => { setTimeout(r, 50); });
+  assert.equal(marks(top).length, 1);
+  assert.ok(!existsSync(join(top, 'door.0123456789ab.sock')));
+  const two = await appOver(top);
+  await new Promise((r) => { setTimeout(r, 300); });
+  assert.equal(marks(top).length, 2, 'the door of the app that runs is left');
+  assert.equal(await knock(top, FILE), 'taken');
+  one.door.close();
+  two.door.close();
+}));
+
+test('an app that lets the knock in and never answers does not hold the start up for ever', sandbox(async (top) => {
+  const door = await openDoor(top, () => new Promise(() => undefined));
+  assert.ok(door);
+  const from = Date.now();
+  assert.equal(await knock(top, FILE, 300), null);
+  assert.ok(Date.now() - from < 5000);
+  // Its mark stays: the app is there.
+  assert.equal(marks(top).length, 1);
+  door.close();
+}));
+
+test('what is no request is not answered; a mark that says nothing known is passed by', sandbox(async (top) => {
+  let asked = 0;
+  const door = await openDoor(top, async () => { asked++; return { has: false, first: true, taken: true }; });
+  assert.ok(door);
+  writeFileSync(join(top, 'door.ffffffffffff'), '/somewhere/else');
+  // A path that is not whole is no drawing to open.
+  assert.equal(await knock(top, 'relative.konai', 500), null);
+  assert.equal(asked, 0);
+  assert.equal(await knock(top, FILE), 'taken');
+  assert.ok(existsSync(join(top, 'door.ffffffffffff')), 'a mark that is not understood is left alone');
+  door.close();
+}));
+
+test('a line that never ends is cut off, and not answered', sandbox(async (top) => {
+  let asked = 0;
+  const door = await openDoor(top, async () => { asked++; return { has: false, first: true, taken: true }; });
+  assert.ok(door);
+  const id = /^door\.([0-9a-f]{12})$/.exec(marks(top)[0])?.[1] ?? '';
+  const tag = createHash('sha256').update(process.platform === 'win32' ? resolve(top).toLowerCase() : resolve(top)).digest('hex').slice(0, 16);
+  const at = process.platform === 'win32' ? `\\\\.\\pipe\\konai-draw-door-${tag}-${id}` : join(top, `door.${id}.sock`);
+  const cut = await new Promise<boolean>((done) => {
+    const socket = net.connect(at);
+    const timer = setTimeout(() => { socket.destroy(); done(false); }, 5000);
+    socket.on('error', () => undefined);
+    socket.on('close', () => { clearTimeout(timer); done(true); });
+    // (No end of line, and the connection is kept open: only the door can end it.)
+    socket.on('connect', () => { for (let i = 0; i < 4; i++) socket.write('x'.repeat(50000)); });
+  });
+  assert.ok(cut, 'the door ended the connection');
+  assert.equal(asked, 0);
+  assert.equal(await knock(top, FILE), 'taken');
+  door.close();
+}));
+
+test('a data folder whose path is too long for a socket: the door is made beside the temporary files', { skip: process.platform === 'win32' }, sandbox(async (top) => {
+  const deep = join(top, 'x'.repeat(60), 'y'.repeat(60));
+  mkdirSync(deep, { recursive: true });
+  const app = await appOver(deep, { first: true });
+  assert.equal(await knock(deep, FILE), 'taken');
+  app.door.close();
+  assert.deepEqual(readdirSync(deep), []);
+}));

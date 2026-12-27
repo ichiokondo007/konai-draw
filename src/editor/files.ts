@@ -12,6 +12,7 @@ import { drawElement, drawIdTags, drawJoints, measureIdTag } from '../render.ts'
 import { context2d } from './editor.ts';
 import type { Editor, SceneData } from './editor.ts';
 import type { Box, DrawElement } from '../core/types.ts';
+import type { OpenedFile } from '../konai-api.ts';
 
 const EXPORT_PADDING = 10;
 const SELECTION_FILE_NAME = '選択範囲.png';
@@ -129,10 +130,16 @@ export function installFiles(editor: Editor): void {
 
   async function openFile() {
     if (!api || editor.action) return;
+    const pick = api.openFile;
+    await openPicked(() => pick());
+  }
+
+  /** The drawing `pick` gives (null: none) is opened in place of the one open — asked about first, when that has unsaved changes. */
+  async function openPicked(pick: () => Promise<OpenedFile | null>) {
     if (editor.editing) editor.finishEditing();
     if (!(await okToReplace())) return;
     const opened = drawing, edits = state.edits;
-    const file = await api.openFile();
+    const file = await pick();
     if (!file) return;
     // The file may have been waited for (it was being written just then: main.ts), and nothing held the drawing
     // meanwhile. What was drawn since the question above is asked about, as anything unsaved is.
@@ -159,6 +166,29 @@ export function installFiles(editor: Editor): void {
     if (file.from) editor.toast(`${file.from} に入っていた図を開きました（保存すると、新しい .konai になります）`);
     // The folder it lies in may have settings of its own.
     await editor.loadSettings().catch(() => undefined);
+  }
+
+  /** The drawings asked for from outside, one after another (each may wait for the person's answer). */
+  let asked: Promise<void> = Promise.resolve();
+  /**
+   * A drawing konai-draw was started with from outside (`konai-draw <file>`: another app's — konai-note's —
+   * way to show a drawing; docs/architecture.md §5.31). The drawing that is open already stays as it is, with
+   * what is unsaved in it: nothing is read. Another is opened as 開く opens one — unsaved work is asked about first.
+   */
+  function openAsked(file: string): Promise<void> {
+    const run = asked.then(async () => {
+      if (!api) return;
+      const { askedIsOpen, openAsked: read } = api;
+      // What the person is in the middle of is ended as it is when the window is closed (not thrown away).
+      editor.endAction();
+      editor.endNudge();
+      editor.cancelTableColors();
+      if (editor.editing) editor.finishEditing();
+      if (state.filePath && await askedIsOpen(file, state.filePath)) return;
+      await openPicked(() => read(file));
+    });
+    asked = run.catch(() => undefined);
+    return run;
   }
 
   /** The person is at work on something: a save by itself is left for later (liveSync.ts comes back to it). */
@@ -401,6 +431,7 @@ export function installFiles(editor: Editor): void {
   editor.showUnseen = showUnseen;
   editor.newFile = newFile;
   editor.openFile = openFile;
+  editor.openAsked = openAsked;
   editor.saveFile = saveFile;
   editor.savesOver = savesOver;
   editor.exportPng = exportPng;

@@ -23,7 +23,14 @@ const api: KonaiApi = {
   /** Raise the page's own copy, cut or paste event, as the keyboard would. */
   editCommand: (name) => ipcRenderer.send('edit-command', name),
   onMenu: (callback) => ipcRenderer.on('menu', (_e, action: string) => callback(action)),
-  setTitle: (text) => ipcRenderer.send('set-title', text),
+  setTitle: (text, file) => ipcRenderer.send('set-title', text, file ?? null),
+  /** A drawing named when konai-draw was started (again): handed over once the page says it is there. */
+  onOpenAsked: (callback) => {
+    ipcRenderer.on('open-asked', (_e, file: string) => callback(file));
+    ipcRenderer.send('open-asked-ready');
+  },
+  askedIsOpen: (file, current) => ipcRenderer.invoke('asked-is-open', file, current),
+  openAsked: (file) => ipcRenderer.invoke('open-asked', file),
   /** Ask what to do with unsaved work. Resolves to 'save', 'discard' or 'cancel'. */
   confirmDiscard: () => ipcRenderer.invoke('confirm-discard'),
   /** Register the function that saves everything before the window closes. */
