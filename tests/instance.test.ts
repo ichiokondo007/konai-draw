@@ -5,7 +5,8 @@ import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { claimInstance } from '../src/main/instance.ts';
 
@@ -88,29 +89,44 @@ test('an app that was killed leaves its mark: the next one is the first — also
   }
 }));
 
+/** The folder the marks of `userData` lie in, once an app has left one: the data folder, or (its path too long for a socket: instance.ts) one of its own with the temporary files. */
+const marksOf = (userData: string): string => {
+  if (existsSync(join(userData, 'instance.first'))) return userData;
+  const beside = join(tmpdir(), `konai-${createHash('sha256').update(resolve(userData)).digest('hex').slice(0, 12)}`);
+  assert.ok(existsSync(join(beside, 'instance.first')), 'the mark of the app that was killed is found');
+  return beside;
+};
+
 test('a taking-away left half done by an app that was killed (instance.breaking): given up as old — also when its time lies in the future (the clock was set back since)', { skip: process.platform === 'win32' }, sandbox(async (top) => {
-  const userData = join(top, 'data'), breaking = join(userData, 'instance.breaking');
-  await killedApp(userData);
-  // In the future by more than a taking-away ever lasts, and by a lot; and long ago.
-  for (const ahead of [3600, 20, -3600]) {
-    mkdirSync(breaking);
-    const at = Date.now() / 1000 + ahead;
-    utimesSync(breaking, at, at);
-    for (let i = 0; i < 2; i++) {
-      const next = claimInstance(userData);
-      assert.equal(await next.first, true, `start ${i + 1}, instance.breaking ${ahead} s ahead`);
-      next.release();
-    }
-    assert.equal(existsSync(breaking), false, `instance.breaking ${ahead} s ahead is taken away`);
+  // A data folder the marks lie in, and one with a path too long for them (they lie with the temporary files).
+  for (const userData of [join(top, 'data'), join(top, 'a'.repeat(60), 'b'.repeat(60))]) {
     await killedApp(userData);
+    const marks = marksOf(userData), breaking = join(marks, 'instance.breaking');
+    try {
+      // In the future by more than a taking-away ever lasts, and by a lot; and long ago.
+      for (const ahead of [3600, 20, -3600]) {
+        mkdirSync(breaking);
+        const at = Date.now() / 1000 + ahead;
+        utimesSync(breaking, at, at);
+        for (let i = 0; i < 2; i++) {
+          const next = claimInstance(userData);
+          assert.equal(await next.first, true, `start ${i + 1}, instance.breaking ${ahead} s ahead`);
+          next.release();
+        }
+        assert.equal(existsSync(breaking), false, `instance.breaking ${ahead} s ahead is taken away`);
+        await killedApp(userData);
+      }
+      // One held right now is another app's that is taking the mark away in this moment: it is left alone, and
+      // this app is not the first beside it.
+      mkdirSync(breaking);
+      const beside = claimInstance(userData);
+      assert.equal(await beside.first, false);
+      beside.release();
+      assert.equal(existsSync(breaking), true, 'a taking-away under way is not broken into');
+    } finally {
+      if (marks !== userData) rmSync(marks, { recursive: true, force: true });
+    }
   }
-  // One held right now is another app's that is taking the mark away in this moment: it is left alone, and this
-  // app is not the first beside it.
-  mkdirSync(breaking);
-  const beside = claimInstance(userData);
-  assert.equal(await beside.first, false);
-  beside.release();
-  assert.equal(existsSync(breaking), true, 'a taking-away under way is not broken into');
 }));
 
 test('several apps started in the same moment over a mark left behind: one of them is the first, and only one', sandbox(async (top) => {
