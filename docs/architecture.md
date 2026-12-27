@@ -35,7 +35,7 @@ konai-draw は、手書き風の見た目で図やメモを描けるデスクト
 | 区分 | 技術 | バージョン | 用途 |
 |---|---|---|---|
 | ランタイム | Node.js | 22.18 以上（`engines`。開発環境は 22.21.1） | ビルド、型の検査、テストの実行。`.ts` をそのまま実行できる版が必要 |
-| デスクトップ基盤 | Electron | ^45.0.0（インストール済みは 45.5.0） | ウィンドウ、メニュー、ダイアログ、ファイル入出力 |
+| デスクトップ基盤 | Electron | ^45.8.2（インストール済みは 45.8.2） | ウィンドウ、メニュー、ダイアログ、ファイル入出力 |
 | 描画ライブラリ | rough.js | ^4.6.6 | 手書き風の線と塗り。`out/app.js` に含めてまとめる |
 | 自動レイアウト | @dagrejs/dagre（＋ @dagrejs/graphlib） | 3.1.4（版を固定。graphlib は 4.0.8） | 箱を段に並べる計算。`core/autoLayout.ts` だけが使い、`out/app.js` と `out/mcp.cjs` に含めてまとめる（`devDependencies`） |
 | フォント | @fontsource/yusei-magic、@fontsource/yomogi、@fontsource/zen-kurenaido | ^5.3.0、^5.3.0、^5.3.1 | 文字の手書き風フォント。`src/index.html` が `node_modules/@fontsource/…` の CSS を読む |
