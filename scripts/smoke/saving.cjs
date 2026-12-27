@@ -1,0 +1,415 @@
+// Smoke step: what happens while a save is being written. The file is written by the main process, and on a slow
+// disk that takes a while: the drawing can be changed, saved again, saved elsewhere or replaced meanwhile. Here the
+// writes to the drawings' files are held by the test and let go one by one, so that nothing depends on luck.
+// - What was changed while the file was written is not in the file: the drawing stays unsaved.
+// - An older content never ends up over a newer one, and nothing is written twice for one change.
+// - The answer to a save of a drawing that is no longer open says nothing about the one that is.
+// - What the app writes itself is never taken for a change from outside, however long the writing takes.
+// Every wait is for a condition (see `until`); the fixed ones are where something must NOT happen.
+const fsp = require('node:fs/promises');
+const crypto = require('node:crypto');
+const { ipcMain } = require('electron');
+
+module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, path, profile }) {
+  const dir = path.join(profile, 'saving');
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir);
+  const at = (name) => path.join(dir, name);
+
+  // ---- the writes, held ----
+  // The app's main process writes with fs/promises (this very module): a write to a file of this step waits here
+  // when `holding`, until it is let go. `text`: what it was asked to write.
+  const real = fsp.writeFile;
+  let holding = false, failing = false;
+  const held = [], written = [];
+  fsp.writeFile = async (file, data, ...rest) => {
+    if (path.dirname(String(file)) !== dir) return real.call(fsp, file, data, ...rest);
+    if (holding) await new Promise((go) => held.push({ file: String(file), text: String(data), go }));
+    if (failing) throw new Error('no room on the disk (the test)');
+    await real.call(fsp, file, data, ...rest);
+    written.push({ file: String(file), text: String(data) });
+  };
+  const waitFor = async (what, cond, ms = 5000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await sleep(15)) if (await cond()) return true;
+    check(`waited for: ${what}`, false, `not within ${ms} ms`);
+    return false;
+  };
+  const until = (what, code, ms) => waitFor(what, () => js(code), ms);
+  const heldIs = (n) => waitFor(`${n} write(s) held`, () => held.length === n);
+  const letGo = () => held.shift().go();
+  const D = (expr) => js(`(() => { const d = window.__konaiDebug, s = d.state, live = s.live; return ${expr}; })()`);
+  const labels = (text) => JSON.parse(text).elements.map((e) => e.labels?.center).filter(Boolean).sort().join();
+  const onDisk = (name) => labels(fs.readFileSync(at(name), 'utf8'));
+  const shown = () => js(`window.__konaiDebug.state.elements.map((e) => e.labels?.center).filter(Boolean).sort().join()`);
+  const title = () => js('document.title');
+  let place = 0;
+  const box = async (name) => {
+    const r = await js(`(() => { const r = window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', key: ${JSON.stringify(name)}, x: 200, y: ${100 + 90 * (place++ % 6)}, width: 120, height: 60, labels: { center: ${JSON.stringify(name)} } } }]); return r.ok ? '' : r.error; })()`);
+    if (r) throw new Error(`the box ${name} was refused: ${r}`);
+  };
+  const relabel = async (name, to) => {
+    if (!await js(`window.__konaiDebug.applyOps([{ op: 'update', id: ${JSON.stringify(name)}, set: { label: ${JSON.stringify(to)} } }]).ok`)) throw new Error(`the box ${name} could not be renamed`);
+  };
+  const menu = (name) => wc.send('menu', name);
+  const saveAsTo = (name) => { stub.nextSave = { canceled: false, filePath: at(name) }; menu('saveAs'); };
+  const idle = () => until('nothing is unsaved', `!window.__konaiDebug.state.dirty`);
+  /** A new drawing with the box `first`, saved as `name`. */
+  const drawingAt = async (name, first) => {
+    holding = false;
+    stub.msgResponse = 1; // "don't save" when asked about the drawing before
+    menu('new');
+    await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
+    await box(first);
+    saveAsTo(name);
+    await until(`the drawing is saved as ${name}`, `window.__konaiDebug.state.filePath === ${JSON.stringify(at(name))} && !window.__konaiDebug.state.dirty`);
+    stub.nextSave = null;
+    // (The tests' question is answered with Cancel from here: whether it was asked is what is looked at.)
+    stub.msgResponse = 2;
+    await sleep(150);
+    written.length = 0;
+  };
+  const autosaveNote = () => { try { return JSON.parse(fs.readFileSync(path.join(profile, 'autosave-file.json'), 'utf8')); } catch { return null; } };
+
+  /** One part of the step: what goes wrong in it is told, and the parts after it are looked at all the same. */
+  const part = async (name, run) => {
+    try { await run(); } catch (err) { check(`saving: the part "${name}" ran to its end`, false, String(err?.message ?? err)); }
+    holding = false;
+    failing = false;
+    for (const h of held.splice(0)) h.go();
+    if (await js(`!!window.__konaiDebug.action()`)) wc.sendInputEvent({ type: 'mouseUp', x: 5, y: 500, button: 'left', clickCount: 1 });
+    stub.nextOpen = null;
+    stub.nextSave = null;
+  };
+
+  try {
+    // ---- ⌘S: a change while the file is written ----
+    await part('a change meanwhile', async () => {
+      let kept = 0;
+      const rounds = 10;
+      await drawingAt('one.konai', 'A');
+      for (let i = 0; i < rounds; i++) {
+        await box(`p${i}`);
+        holding = true;
+        menu('save');
+        await heldIs(1);
+        await box(`q${i}`);
+        letGo();
+        await waitFor('the write is done', () => written.length === i * 2 + 1);
+        await sleep(200);
+        if (await D('s.dirty') && !onDisk('one.konai').includes(`q${i}`)) kept++;
+        holding = false;
+        menu('save');
+        await idle();
+        await waitFor('the second save is written', () => onDisk('one.konai').includes(`q${i}`));
+        // (Clean without a second write, when the first save called the drawing saved: said by `kept`.)
+        while (written.length < i * 2 + 2) written.push(null);
+      }
+      check('saving: a change made while the file is written leaves the drawing unsaved', kept === rounds, `${kept} of ${rounds}`);
+
+      await drawingAt('mark.konai', 'A');
+      await box('B');
+      holding = true;
+      menu('save');
+      await heldIs(1);
+      await box('C');
+      letGo();
+      await waitFor('the write is done', () => written.length === 1);
+      await sleep(300);
+      check('saving: then the title keeps its mark, and the file holds what was written', (await title()).startsWith('● ') && onDisk('mark.konai') === 'A,B' && await shown() === 'A,B,C', await title());
+      const asked = stub.asked;
+      menu('new');
+      await waitFor('the question about unsaved changes', () => stub.asked > asked, 1500);
+      check('saving: then a new drawing asks about the unsaved change first', stub.asked === asked + 1 && await shown() === 'A,B,C');
+      await waitFor('the autosave note', () => autosaveNote()?.file === at('mark.konai') && autosaveNote().dirty === true, 3000);
+      check('saving: then the autosave notes the drawing as unsaved (it comes back so)', autosaveNote()?.dirty === true);
+
+      // No change meanwhile: saved, as ever. A change taken back by undo is a change (as when nothing is being written).
+      holding = true;
+      menu('save');
+      await heldIs(1);
+      check('saving: until it is written, the drawing is not called saved', await D('s.dirty') === true);
+      await js(`(() => { const s = window.__konaiDebug.state; s.view = { ...s.view, scrollX: s.view.scrollX + 30 }; window.__konaiDebug.select([s.elements[0].id]); })()`);
+      letGo();
+      await idle();
+      check('saving: with nothing changed but the view and the selection, the drawing is saved', onDisk('mark.konai') === 'A,B,C' && !(await title()).startsWith('● '));
+
+      // The window closing (it asks the page to write the autosave first) while the file is written: the save is let end.
+      await box('C2');
+      holding = true;
+      menu('save');
+      await heldIs(1);
+      let flushed = false;
+      ipcMain.once('flushed', () => { flushed = true; });
+      wc.send('flush');
+      await sleep(400);
+      const early = flushed;
+      letGo();
+      await waitFor('the page is ready to close', () => flushed);
+      check('saving: a window closed while the file is written waits for it, and the autosave says the drawing is saved', !early && autosaveNote()?.dirty === false && autosaveNote().revision === crypto.createHash('sha256').update(fs.readFileSync(at('mark.konai'))).digest('hex').slice(0, 12), JSON.stringify([early, autosaveNote()]));
+
+      // The paper is no element, and is a change all the same.
+      await box('D');
+      holding = true;
+      menu('save');
+      await heldIs(1);
+      await js(`document.querySelector('#paper-colors button[aria-pressed="false"], #paper-colors button:last-child').click()`);
+      letGo();
+      await waitFor('the write is done', () => written.length === 4);
+      await sleep(200);
+      check('saving: the paper changed while the file is written leaves the drawing unsaved', await D('s.dirty') === true);
+    });
+
+    // ---- saves on top of each other ----
+    await part('saves on top of each other', async () => {
+      await drawingAt('twice.konai', 'A');
+      await box('B');
+      holding = true;
+      menu('save');
+      await heldIs(1);
+      await box('C');
+      menu('save');
+      menu('save');
+      await sleep(300);
+      check('saving: a second save waits for the first to be written', held.length === 1, `${held.length} at once`);
+      while (held.length > 1) held.pop().go(); // (Were they at once: the newer first, the older over it.)
+      await sleep(100);
+      letGo();
+      await waitFor('the first is written', () => written.length >= 1);
+      await sleep(200);
+      if (held.length) letGo();
+      await idle();
+      await sleep(300);
+      check('saving: the newest drawing is what the file holds in the end', onDisk('twice.konai') === 'A,B,C', onDisk('twice.konai'));
+      check('saving: three presses, two contents: two writes', written.length === 2 && held.length === 0, written.map((w) => labels(w.text)).join(' / '));
+      await box('D');
+      holding = true;
+      menu('save');
+      await heldIs(1);
+      menu('save');
+      letGo();
+      await idle();
+      await sleep(300);
+      check('saving: pressed again with nothing new, the file is written once', written.length === 3 && held.length === 0, `${written.length}, ${held.length}`);
+    });
+
+    // ---- 名前を付けて保存 ----
+    await part('saving as', async () => {
+      await drawingAt('from.konai', 'A');
+      await box('B');
+      holding = true;
+      saveAsTo('to.konai');
+      await heldIs(1);
+      await box('C');
+      letGo();
+      await until('the drawing is the new file\'s', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('to.konai'))}`);
+      await sleep(200);
+      check('saving as: a change made meanwhile leaves the drawing unsaved, in its new file', await D('s.dirty') === true && onDisk('to.konai') === 'A,B' && onDisk('from.konai') === 'A');
+      // A save that hangs (a folder on a network gone away) does not keep the drawing from being saved elsewhere;
+      // its answer, when it comes after all, does not take the drawing back to the old file.
+      menu('save');
+      await heldIs(1);
+      await box('D');
+      saveAsTo('else.konai');
+      await heldIs(2);
+      held.pop().go();
+      await until('the drawing is saved elsewhere', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('else.konai'))}`);
+      await idle();
+      letGo();
+      await waitFor('the old save is written', () => onDisk('to.konai') === 'A,B,C');
+      await sleep(300);
+      check('saving as: an older save that ends later changes nothing of it', await D('s.filePath') === at('else.konai') && await D('s.dirty') === false && onDisk('else.konai') === 'A,B,C,D', JSON.stringify([await D('s.filePath'), onDisk('else.konai')]));
+      holding = false;
+      await box('E');
+      menu('save');
+      await idle();
+      check('saving as: and the next save goes to the new file', onDisk('else.konai') === 'A,B,C,D,E' && onDisk('to.konai') === 'A,B,C');
+    });
+
+    // ---- another drawing meanwhile ----
+    await part('another drawing meanwhile', async () => {
+      await drawingAt('left.konai', 'A');
+      await box('B');
+      holding = true;
+      menu('save');
+      await heldIs(1);
+      stub.msgResponse = 1;
+      menu('new');
+      await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
+      await box('N');
+      letGo();
+      await waitFor('the write is done', () => written.length === 1);
+      await sleep(400);
+      check('saving: the answer about the drawing before does not name the new one\'s file, nor call it saved', await D('s.filePath') === null && await D('s.dirty') === true && await shown() === 'N' && onDisk('left.konai') === 'A,B', JSON.stringify([await D('s.filePath'), await D('s.dirty')]));
+
+      await drawingAt('b.konai', 'Bee');
+      await drawingAt('a.konai', 'A');
+      await box('A2');
+      holding = true;
+      menu('save');
+      await heldIs(1);
+      stub.msgResponse = 1;
+      stub.nextOpen = { canceled: false, filePaths: [at('b.konai')] };
+      menu('open');
+      await until('the other file is open', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('b.konai'))}`);
+      await box('Bee2');
+      // The one that is open is saved while the other's write still hangs.
+      menu('save');
+      await heldIs(2);
+      held.pop().go();
+      await idle();
+      await box('Bee3');
+      letGo();
+      await waitFor('both are written', () => written.length === 2);
+      await sleep(400);
+      check('saving: a file opened meanwhile stays the drawing\'s file, and its own change unsaved', await D('s.filePath') === at('b.konai') && await D('s.dirty') === true && await shown() === 'Bee,Bee2,Bee3' && onDisk('b.konai') === 'Bee,Bee2' && onDisk('a.konai') === 'A,A2', JSON.stringify([await D('s.filePath'), await D('s.dirty'), onDisk('a.konai'), onDisk('b.konai')]));
+      // The very file being written, opened again: what is read is what was written.
+      await drawingAt('again.konai', 'A');
+      await box('B');
+      holding = true;
+      menu('save');
+      await heldIs(1);
+      stub.msgResponse = 1;
+      stub.nextOpen = { canceled: false, filePaths: [at('again.konai')] };
+      menu('open');
+      await sleep(400);
+      letGo();
+      await until('the file is open as written', `window.__konaiDebug.state.elements.length === 2 && !window.__konaiDebug.state.dirty`, 5000);
+      await sleep(1500);
+      check('saving: the file being written, opened again, is read once it is written (no change from outside is seen)', await shown() === 'A,B' && await D('live.linked') === false && await D('s.dirty') === false);
+      stub.nextOpen = null;
+    });
+
+    // ---- the app's own writing is no change from outside ----
+    await part("the app's own writing, and saving by itself", async () => {
+      await drawingAt('own.konai', 'A');
+      await box('B');
+      const taken = await D('live.taken');
+      holding = true;
+      menu('save');
+      await heldIs(1);
+      await relabel('B', 'B2');
+      // The watch looks every second, and at any sign of life in the folder: at a file still as it was.
+      fs.writeFileSync(at('own.konai.tmp'), 'x');
+      fs.rmSync(at('own.konai.tmp'));
+      await sleep(1400);
+      letGo();
+      await waitFor('the write is done', () => written.length === 1);
+      await sleep(1600);
+      check('saving: however long the writing takes, it is not taken for a change from outside', await D('live.taken') === taken && await D('live.linked') === false && await D('live.conflicts.length') === 0 && await D('live.seen') === null && await shown() === 'A,B2' && await D('s.dirty') === true, JSON.stringify(await D('({ taken: live.taken, linked: live.linked, conflicts: live.conflicts.length, seen: live.seen })')));
+      // What live sync holds as the file's is what was written: a change from outside then meets the person's.
+      holding = false;
+      const doc = JSON.parse(fs.readFileSync(at('own.konai'), 'utf8'));
+      doc.elements.find((e) => e.labels.center === 'A').labels.center = 'A from outside';
+      fs.writeFileSync(at('own.konai'), JSON.stringify(doc, null, 2));
+      await until('the change from outside is taken in', `window.__konaiDebug.state.live.taken > ${taken}`);
+      check('saving: a change from outside after that comes in, and the unsaved change stays', await shown() === 'A from outside,B2' && await D('live.conflicts.length') === 0 && await D('live.linked') === true, await shown());
+
+      // ---- saved by itself (linked) ----
+      await waitFor('the unsaved change is saved by itself', () => onDisk('own.konai') === 'A from outside,B2');
+      await idle();
+      await sleep(300);
+      written.length = 0;
+      await box('C');
+      holding = true;
+      await heldIs(1);
+      await box('D');
+      letGo();
+      await waitFor('the first is written', () => written.length === 1);
+      await heldIs(1);
+      check('saving by itself: what was changed meanwhile is saved by the next', labels(held[0].text) === 'A from outside,B2,C,D' && await D('s.dirty') === true, labels(held[0].text));
+      // Pressed while it is written, with nothing new: not written again. And no save follows a save for ever.
+      menu('save');
+      letGo();
+      await idle();
+      holding = false;
+      await sleep(2500);
+      check('saving by itself: two contents, two writes, and then it is quiet', written.length === 2 && held.length === 0 && onDisk('own.konai') === 'A from outside,B2,C,D' && await D('s.dirty') === false, `${written.length} written`);
+
+      // A change from outside that comes in while the file is written: it is not in the file, and is written next.
+      await box('E');
+      holding = true;
+      await heldIs(1);
+      const change = JSON.parse(await js(`window.__konaiDebug.sceneText()`));
+      change.elements = change.elements.filter((e) => e.labels.center !== 'E');
+      change.elements.find((e) => e.labels.center === 'C').labels.center = 'C from outside';
+      wc.send('live-change', { file: at('own.konai'), text: JSON.stringify(change), revision: 'abc123', gone: false, by: 'agent' });
+      await until('the change is taken in', `window.__konaiDebug.state.elements.some((e) => e.labels?.center === 'C from outside')`);
+      letGo();
+      await waitFor('the write is done', () => written.length === 3);
+      holding = false;
+      await waitFor('both are in the file', () => onDisk('own.konai') === 'A from outside,B2,C from outside,D,E', 5000);
+      check('saving by itself: a change from outside taken in meanwhile is not lost', onDisk('own.konai') === 'A from outside,B2,C from outside,D,E', onDisk('own.konai'));
+      await idle();
+
+      // The same while the person is dragging: the change waits, and is not forgotten when the save ends.
+      await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; s.live.autosave = false; document.getElementById('canvas').focus(); })()`);
+      await key('v');
+      await box('F');
+      const f = await D(`(() => { const e = s.elements.find((e) => e.labels?.center === 'F'); return [e.x + e.width / 2, e.y]; })()`);
+      written.length = 0;
+      holding = true;
+      menu('save');
+      await heldIs(1);
+      const move = (type, x, y, more = {}) => wc.sendInputEvent({ type, x: Math.round(x), y: Math.round(y), button: 'left', clickCount: 1, ...more });
+      move('mouseMove', f[0], f[1]);
+      move('mouseDown', f[0], f[1]);
+      move('mouseMove', f[0] + 40, f[1] + 5, { modifiers: ['leftButtonDown'] });
+      move('mouseMove', f[0] + 80, f[1] + 10, { modifiers: ['leftButtonDown'] });
+      await until('something is being dragged', `!!window.__konaiDebug.action()`);
+      const late = JSON.parse(fs.readFileSync(at('own.konai'), 'utf8'));
+      late.elements.find((e) => e.labels.center === 'D').labels.center = 'D from outside';
+      wc.send('live-change', { file: at('own.konai'), text: JSON.stringify(late), revision: 'abc124', gone: false, by: 'agent' });
+      await until('the change waits', `!!window.__konaiDebug.state.live.waiting`);
+      letGo();
+      await waitFor('the write is done', () => written.length === 1);
+      await sleep(300);
+      move('mouseUp', f[0] + 80, f[1] + 10);
+      await until('the drag is over', `!window.__konaiDebug.action()`);
+      await until('the change that waited comes in', `window.__konaiDebug.state.elements.some((e) => e.labels?.center === 'D from outside')`, 3000);
+      check('saving: a change from outside that waits for a drag to end is not forgotten when a save ends', (await shown()).includes('D from outside') && (await shown()).includes('F') && await D('s.dirty') === true, await shown());
+      holding = false;
+      menu('save');
+      await idle();
+
+      // ---- a save that fails ----
+      await js(`window.__konaiDebug.state.live.autosave = true`);
+      failing = true;
+      stub.lastErrorBox = null;
+      let boxes = 0;
+      Object.defineProperty(stub, 'lastErrorBox', { configurable: true, get: () => null, set: (v) => { if (v) boxes++; } });
+      await box('G');
+      await waitFor('the failed save is told', () => boxes > 0);
+      await sleep(3500);
+      check('saving by itself: a save that fails is told once, not tried again and again; the drawing stays unsaved', boxes === 1 && await D('s.dirty') === true, `${boxes} told`);
+      failing = false;
+      await box('H');
+      await waitFor('the next change is saved by itself', () => onDisk('own.konai').includes('H'));
+      await idle();
+      check('saving by itself: the next change is saved again, with what failed before', onDisk('own.konai').includes('G') && onDisk('own.konai').includes('H'));
+    });
+    // ---- a picture that carries its drawing ----
+    await part('a picture that carries its drawing', async () => {
+      await drawingAt('picture.konai', 'A');
+      // The picture waits for its fonts, held here: what is changed meanwhile is neither in it nor in what it carries.
+      await js(`(() => { window.__fontsAsked = 0; const held = new Promise((go) => { window.__fontsGo = () => go([]); }); document.fonts.load = () => { window.__fontsAsked++; return held; }; })()`);
+      stub.nextSave = { canceled: false, filePath: at('picture.png') };
+      menu('exportPng');
+      await until('the picture waits for its fonts', `window.__fontsAsked > 0`);
+      await box('B');
+      await js(`delete document.fonts.load; window.__fontsGo()`);
+      await waitFor('the picture is written', () => written.length === 1);
+      stub.nextSave = null;
+      stub.msgResponse = 1;
+      stub.nextOpen = { canceled: false, filePaths: [at('picture.png')] };
+      menu('open');
+      await until('the picture is open', `window.__konaiDebug.state.filePath === null && window.__konaiDebug.state.elements.length > 0`);
+      check('export: a picture carries the drawing it shows, not what was changed while it was drawn', await shown() === 'A', await shown());
+    });
+  } finally {
+    holding = false;
+    failing = false;
+    for (const h of held.splice(0)) h.go();
+    fsp.writeFile = real;
+    delete stub.lastErrorBox;
+  }
+};

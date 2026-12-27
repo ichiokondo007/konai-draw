@@ -20,6 +20,7 @@ import { isSvgOfOurs } from '../core/svgContext.ts';
 import { carriedDrawing, exportBytes } from './pngExport.ts';
 import { createLiveWatch, revisionOfText } from './liveWatch.ts';
 import { noteAutosaveFile, reopenedFile } from './reopen.ts';
+import { createTurns } from './turns.ts';
 import { claimInstance } from './instance.ts';
 import { createFolderProbe, exportStart } from './exportPath.ts';
 import { parse as parseScene } from '../core/scene.ts';
@@ -51,6 +52,8 @@ const withExtension = (file: string, ext: string): string => (path.extname(file)
 const approvedPaths = new Set<string>();
 /** The revision of each of those files as the page was last handed it or wrote it (opened, saved, reopened): what the autosave's note says the drawing is in step with (main/reopen.ts), unless the page took in a later one. */
 const handedRevisions = new Map<string, string>();
+/** The saves, file by file (turns.ts): two to one file are written in the order they were asked for. */
+const saves = createTurns();
 let win: BrowserWindow | null = null;
 
 // KONAI_APP_DATA: the app's data folder put elsewhere (the checks of a package use it, so that the owner's own
@@ -211,6 +214,8 @@ ipcMain.handle('open-file', async (): Promise<OpenedFile | null> => {
       return null;
     }
   }
+  // (Being saved just now: read once it is written.)
+  await saves.over(file);
   const text = await readText(file);
   if (text === null) {
     dialog.showErrorBox('開けませんでした', file);
@@ -247,10 +252,13 @@ ipcMain.handle('open-images', async (): Promise<PickedImages | null> => {
 
 // Live sync (liveWatch.ts): the open drawing's file is watched; a change from outside is handed to the page, which
 // takes it into the drawing it has open. Only a file the user opened or saved through a dialog can be watched.
+/** The changes on their way to the page: handed on in their order, and before the answer to a save begun after them. */
+let told: Promise<void> = Promise.resolve();
 const live = createLiveWatch({
   onChange: (change) => {
     // Whose change: the MCP server notes the revisions it writes (liveState.ts).
-    void agentWrote(app.getPath('userData'), live.real() ?? change.file, change.revision).then((agent) => {
+    const whose = agentWrote(app.getPath('userData'), live.real() ?? change.file, change.revision).catch(() => false);
+    told = told.then(() => whose).then((agent) => {
       if (win && !win.isDestroyed()) win.webContents.send('live-change', { ...change, by: agent ? 'agent' : 'other' });
     });
   },
@@ -289,12 +297,17 @@ ipcMain.handle('save-file', async (_e, text: unknown, file: unknown): Promise<st
     if (res.canceled || !res.filePath) return null;
     target = withExtension(res.filePath, 'konai');
   }
-  // What the app writes itself is not a change from outside (see liveWatch.ts).
-  live.wrote(target, text);
-  if (!(await writeFileSafe(target, text))) return null;
-  approvedPaths.add(target);
-  handedRevisions.set(target, revisionOfText(text));
-  return target;
+  const to = target;
+  return saves.take(to, async () => {
+    // What the app writes itself is not a change from outside (see liveWatch.ts).
+    if (!(await live.write(to, text, () => writeFileSafe(to, text)))) return null;
+    approvedPaths.add(to);
+    handedRevisions.set(to, revisionOfText(text));
+    tellLive();
+    // A change found before the writing reaches the page before the answer: it is not in what was written.
+    await told;
+    return to;
+  });
 });
 
 const PNG_PREFIX = 'data:image/png;base64,';

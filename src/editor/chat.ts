@@ -234,7 +234,9 @@ export function installChat(editor: Editor): void {
     sending = true;
     try {
       // The agent works on the file: what is drawn has to be in it.
-      if (!state.filePath || state.dirty) await editor.saveFile(false);
+      const saved = (state.filePath !== null && !state.dirty) || await editor.saveFile(false);
+      // (Changed while the file was written — by hand, or by the file itself: written once more.)
+      if (saved && state.dirty) await editor.saveFile(false);
       const file = state.filePath;
       if (!file || state.dirty) { editor.toast('図を保存すると、AI に頼めます'); return; }
       add(el('div', 'chat-user', text), true);

@@ -20,6 +20,8 @@ function files(): string[] {
 const WRITES: readonly { what: string; pattern: RegExp }[] = [
   { what: 'assigns selectedIds', pattern: /\bselectedIds\s*=(?!=)/ },
   { what: 'assigns state.elements', pattern: /\bstate\.elements\s*=(?!=)/ },
+  // (Counted there too: a save being written tells by the count whether the drawing changed meanwhile.)
+  { what: 'marks the drawing changed without editor.markChanged()', pattern: /\bstate\.dirty\s*=\s*true/ },
   { what: 'changes selectedIds in place', pattern: /\.selectedIds\.(?:add|delete|clear)\s*\(/ },
 ];
 
@@ -28,7 +30,7 @@ test('the files to check are there', () => {
 });
 
 test('the scan finds a write when there is one', () => {
-  const samples = ['state.selectedIds = new Set()', 'state.elements = next', 'state.selectedIds.add(id)', 'state.selectedIds.delete(id)', 'state.selectedIds.clear()'];
+  const samples = ['state.selectedIds = new Set()', 'state.elements = next', 'state.selectedIds.add(id)', 'state.selectedIds.delete(id)', 'state.selectedIds.clear()', 'state.dirty = true'];
   for (const code of samples) assert.ok(WRITES.some((w) => w.pattern.test(code)), code);
   for (const code of ['state.selectedIds.has(id)', 'state.elements === next', 'editor.select([id])']) {
     assert.ok(!WRITES.some((w) => w.pattern.test(code)), code);
