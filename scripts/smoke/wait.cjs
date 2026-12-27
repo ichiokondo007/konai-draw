@@ -11,7 +11,7 @@
 //   pointerAt(x, y)          waits until the page has been told the pointer is at (x, y), after a move sent to it.
 //   picture()                a picture of the window that shows what the page has drawn by now.
 //   pageCpu()                the processor time the page's process has used, in ms (NaN where the system does not tell).
-//   heldUp()                 how many times longer than its own work the page takes just now, the machine being busy.
+//   heldUp()                 how many times slower than a quiet machine the page is just now, the machine being busy.
 // cond: page code (a string, run in the page) or a function (may be async). A check of something that must NOT
 // happen cannot be waited for this way: there a fixed wait stays, with the reason written beside it.
 module.exports = ({ js, check, wc, app }) => {
@@ -119,28 +119,32 @@ module.exports = ({ js, check, wc, app }) => {
   // machine busy with something else (the page kept waiting for a processor), and fails though nothing is slower.
   // Two ways round that, both leaving the limit as it is on a quiet machine:
   //   pageCpu: the processor time the page's process used over a piece of work (the waiting is not in it);
-  //   heldUp:  work of a known length done in the page now — how much longer it takes than it needs is how much
-  //            the machine holds the page up, and a limit on the clock is given that many times over.
+  //   heldUp:  work of a known length done in the page now — how much longer it takes than on the quiet machine
+  //            the limits were written on is how slow the page is just now, and a limit is given that many times
+  //            over. The app grown slow is still found: the work here is not the app's, and does not grow with it.
   const pageCpu = () => {
     const m = app.getAppMetrics().find((p) => p.pid === wc.getOSProcessId());
     return typeof m?.cpu?.cumulativeCPUUsage === 'number' ? m.cpu.cumulativeCPUUsage * 1000 : NaN;
   };
   // 16 million bytes read and written: some 100 ms of the processor on the machines this runs on, and never under
   // 15 (so a system that tells less than that for it does not tell the page's processor time: nothing is made of it).
-  const WORK = `(() => { const t = performance.now(); const a = new Uint8Array(4e6); let x = 0; for (let k = 0; k < 4; k++) for (let i = 0; i < a.length; i++) { a[i] = (a[i] + i) & 255; x += a[i]; } return performance.now() - t + (x < 0 ? 1 : 0); })()`;
-  const work = async () => { const from = pageCpu(); const passed = await js(WORK); return { passed, cpu: pageCpu() - from }; };
+  const BYTES = `(() => { const t = performance.now(); const a = new Uint8Array(4e6); let x = 0; for (let k = 0; k < 4; k++) for (let i = 0; i < a.length; i++) { a[i] = (a[i] + i) & 255; x += a[i]; } return performance.now() - t + (x < 0 ? 1 : 0); })()`;
   /** Whether the system tells the page's processor time (looked at with the work above). */
-  const cpuTold = async () => (await work()).cpu >= 15;
+  const cpuTold = async () => { const from = pageCpu(); await js(BYTES); return pageCpu() - from >= 15; };
+  // Work like the app's own (a list of 75,000 things made, written out, read back and sorted; 8 million bytes
+  // read and written), as long as what the limits are on. On the quiet machine the limits were written on it
+  // takes 100 to 125 ms in the app's page (77 to 98 ms in an empty one), and with six busy loops on its four
+  // processors 135 to 790 ms.
+  const WORK = `(() => { const t = performance.now(); const list = []; for (let i = 0; i < 75000; i++) list.push({ id: 'e' + i, x: (i * 37) % 1000, y: (i * 91) % 700, label: 'box ' + i, points: [[0, 0], [i % 50, i % 30]] }); const again = JSON.parse(JSON.stringify(list)); again.sort((a, b) => a.x - b.x || a.y - b.y); const a = new Uint8Array(8e6); let x = 0; for (let i = 0; i < a.length; i++) { a[i] = (a[i] + i) & 255; x += a[i]; } return performance.now() - t + (x < 0 || again.length < 0 ? 1 : 0); })()`;
+  const WORK_MS = 120;
   /**
-   * How many times longer than its own work the page takes just now: the time the work above took by the clock
-   * over the processor time it used. 1 on a quiet machine (and where the processor time is not told: the limits
-   * then stay as written); 3 when the page waits for a processor two thirds of the time. The processor time is
-   * counted in steps of 10 to 16 ms, so the work is done twice and the two are added.
+   * How many times slower than the quiet machine the limits were written on the page is just now: the time the
+   * work above takes (done twice, the quicker: one held up by chance is not the machine) over the 120 ms it is
+   * given there. Never under 1: on a quiet machine, and on a quicker one, the limits stay as written. On a busy
+   * machine it is the waiting for a processor and the processor shared with others; on a slower machine, the
+   * machine. (With five runs of this test at once and three busy loops on four processors it was 8 to 15, and
+   * what the limits are on took 8 to 9 times as long: a busy machine's limits are wider than they need be.)
    */
-  const heldUp = async () => {
-    const [a, b] = [await work(), await work()];
-    const passed = a.passed + b.passed, cpu = a.cpu + b.cpu;
-    return cpu >= 30 ? Math.max(1, passed / cpu) : 1;
-  };
+  const heldUp = async () => Math.max(1, Math.min(await js(WORK), await js(WORK)) / WORK_MS);
   return { until, soon, menu, frames, pageWait, inputSeen, allSeen, pointerAt, picture, pageCpu, heldUp, cpuTold };
 };

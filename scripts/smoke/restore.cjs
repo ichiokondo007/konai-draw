@@ -2306,12 +2306,17 @@ module.exports = async (ctx) => {
       // What was changed before is drawn first: a fill reads the canvas, and one begun with a redraw still to come
       // (of the fill before, at three device pixels) was timed with that redraw in it.
       await frames();
+      const heldBefore = await heldUp();
       const from = pageCpu();
       const passed = await js(`(() => { const c = document.getElementById('canvas'); const t = performance.now(); c.dispatchEvent(new PointerEvent('pointerdown', { clientX: ${x}, clientY: ${y}, button: 0, buttons: 1, pointerId: 1, bubbles: true })); const ms = performance.now() - t; c.dispatchEvent(new PointerEvent('pointerup', { clientX: ${x}, clientY: ${y}, button: 0, pointerId: 1, bubbles: true })); return ms; })()`);
       const cpu = pageCpu() - from;
       // The processor time is counted in steps of 10 to 16 ms and for the whole process: never more than the time that passed is taken.
-      const ms = cpuTold && Number.isFinite(cpu) ? Math.min(cpu, passed) : passed;
-      return { ms, said: `${Math.round(ms)} ms; ${Math.round(passed)} ms passed, ${Math.round(cpu)} ms of processor time` };
+      const took = cpuTold && Number.isFinite(cpu) ? Math.min(cpu, passed) : passed;
+      // On a busy machine the processor time grows too (a processor shared with others): the time is given for a
+      // quiet machine, by how many times slower the page is just now (1 on a quiet one. See heldUp in wait.cjs).
+      const held = Math.max(heldBefore, await heldUp());
+      const ms = took / held;
+      return { ms, said: `${Math.round(ms)} ms; ${Math.round(passed)} ms passed, ${Math.round(cpu)} ms of processor time, the page ${Math.round(held * 100) / 100} times as slow as on a quiet machine` };
     };
     /** Points round an ellipse, from angle a0 to a1 (radians), the end point included. */
     const arc = (cx, cy, rx, ry, a0, a1) => { const p = []; for (let a = a0; a < a1; a += 0.08) p.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]); p.push([cx + Math.cos(a1) * rx, cy + Math.sin(a1) * ry]); return p; };
@@ -6335,7 +6340,8 @@ module.exports = async (ctx) => {
     if (shotDir) fs.writeFileSync(path.join(shotDir, 'times-stage1.json'), `${JSON.stringify(timing, null, 1)}\n`);
     // The limits are wide (this machine is often busy); the numbers themselves are kept with the samples.
     // They are times by the clock: on a machine busy with something else they are given as many times over as
-    // the machine holds the page up just now (1 on a quiet one: the limits as written. See heldUp in wait.cjs).
+    // the page is slower just now than on a quiet machine (1 on a quiet one: the limits as written. See heldUp
+    // in wait.cjs).
     const held1 = Math.max(heldBefore1, await heldUp());
     check('live: a change is on screen within a second — a small drawing, 2,000 boxes, and 20 pictures', small.toScreenMs < 1000 * held1 && large.toScreenMs < 1500 * held1 && pictures.toScreenMs < 1500 * held1, JSON.stringify({ ...timing, heldUp: Math.round(held1 * 100) / 100 }));
     check('live: taking a change into 2,000 boxes holds the page for less than a fifth of a second', large.mergeMs < 200 * held1, JSON.stringify({ ...large, heldUp: Math.round(held1 * 100) / 100 }));
@@ -6953,7 +6959,7 @@ module.exports = async (ctx) => {
     console.log(`POLISH-TIMES ${JSON.stringify(polishTimes)}`);
     if (shotDir) fs.writeFileSync(path.join(shotDir, `times-${part}.json`), `${JSON.stringify(polishTimes, null, 1)}\n`);
     // Wide limits (the machine is often busy): the numbers themselves are kept with the samples. Times by the
-    // clock, given as many times over as the machine holds the page up just now (see heldUp in wait.cjs).
+    // clock, given as many times over as the page is slower just now than on a quiet machine (see heldUp in wait.cjs).
     const held3 = Math.max(heldBefore3, await heldUp());
     check('polish: with the show, a change is still on screen as fast — a small drawing and 2,000 boxes — and the page keeps drawing', smallTimes.toScreenMs < 1000 * held3 && bigTimes.toScreenMs < 1500 * held3 && smallTimes.frameMedianMs < 40 * held3, JSON.stringify({ ...polishTimes, heldUp: Math.round(held3 * 100) / 100 }));
     await js(`window.__konaiDebug.state.live.clock = null`);
