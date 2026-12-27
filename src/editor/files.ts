@@ -47,6 +47,16 @@ export function installFiles(editor: Editor): void {
     editor.afterChange();
   }
 
+  /**
+   * A file that holds no view of its own (one written outside the app — the MCP server's — or never moved in:
+   * 100 % from the origin) is shown whole when part of it would be out of sight, under the toolbar say. A view a
+   * person left in the file is theirs: it is kept as it is.
+   */
+  function showUnseen(result: SceneData) {
+    const { zoom, scrollX, scrollY } = result.appState;
+    if (zoom === DEFAULT_APP_STATE.zoom && scrollX === DEFAULT_APP_STATE.scrollX && scrollY === DEFAULT_APP_STATE.scrollY) editor.fitToScene(true);
+  }
+
   /** True when it is fine to replace the drawing: nothing unsaved, or the user saved or chose to discard. */
   async function okToReplace() {
     if (!state.dirty || !api) return true;
@@ -93,6 +103,7 @@ export function installFiles(editor: Editor): void {
       return;
     }
     loadScene(result, file.path);
+    showUnseen(result);
     // The file is followed from here on: what changes in it outside comes into the drawing (liveSync.ts).
     if (file.path) editor.liveArm(file.text);
     if (file.from) editor.toast(`${file.from} に入っていた図を開きました（保存すると、新しい .konai になります）`);

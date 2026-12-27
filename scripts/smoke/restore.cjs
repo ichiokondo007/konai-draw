@@ -4211,7 +4211,7 @@ module.exports = async (ctx) => {
       check('map: with nothing drawn it says so and a click does nothing (T-05)', await js(`!document.getElementById('minimap-empty').hidden`) && JSON.stringify(await view()) === JSON.stringify(v) && await fitDisabled());
     }
 
-    // A flowchart wider than the window, taken in through the window: shown whole by itself; a small one leaves the view.
+    // A flowchart wider than the window, taken in through the window: shown whole by itself; a small one too, not made bigger.
     {
       const wide = 'flowchart LR\n' + Array.from({ length: 13 }, (_, i) => `  s${i}[Step ${i + 1}] --> s${i + 1}[Step ${i + 2}]`).join('\n');
       const type = (text) => js(`(() => { const t = document.getElementById('mermaid-import-text'); t.focus(); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
@@ -4225,7 +4225,8 @@ module.exports = async (ctx) => {
       await setView({ zoom: 1, scrollX: 0, scrollY: 0 });
       await click('#more-button'); await sleep(150); await click('#more-menu [data-item=mermaid]'); await sleep(200);
       await type('flowchart LR\n  a[A] --> b[B]'); await click('#mermaid-import-run'); await sleep(600);
-      check('nav: a flowchart that is all in sight leaves the view as it is', (await els()).length === 3 && JSON.stringify(await view()) === JSON.stringify({ zoom: 1, scrollX: 0, scrollY: 0 }), JSON.stringify(await view()));
+      // (Put 80 px from the corner, it stood right under the toolbar, its top inside the room's margin: in an empty drawing it goes where Shift+1 puts it. A drawing that holds things keeps its view: see view.cjs.)
+      check('nav: a small flowchart taken into an empty drawing is shown whole at 100 %, clear of the toolbar', (await els()).length === 3 && (await view()).zoom === 1 && await allInside(), JSON.stringify(await view()));
       await hideToast();
     }
     // Left closed, as it starts, for what comes after.

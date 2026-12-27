@@ -4,9 +4,9 @@
 // rebuilt without touching it.
 import { unionDrawnBounds } from '../core/fill.ts';
 import {
-  boxInView, centredView, draggedView, fitView, frameOnMap, fromMap, mapBox, mapShapes, mapTransform, sceneBounds, toMap, viewBox,
+  boxInRoom, centredView, draggedView, fitView, frameOnMap, fromMap, mapBox, mapShapes, mapTransform, revealView, sceneBounds, toMap, viewBox,
 } from '../core/navigation.ts';
-import type { MapTransform } from '../core/navigation.ts';
+import type { Insets, MapTransform } from '../core/navigation.ts';
 import type { Box, DrawElement, Size, View } from '../core/types.ts';
 import { MIN_ZOOM } from '../core/view.ts';
 import { $, context2d } from './editor.ts';
@@ -16,10 +16,13 @@ import type { Editor } from './editor.ts';
 const MAP_SIZE: Size = { width: 240, height: 160 };
 /** The view's frame is drawn at least this big, and can be taken hold of a little outside it. */
 const FRAME_MIN = 6, FRAME_GRIP = 3;
+/** A thing counts as under the toolbar up to this far below it. */
+const TOOLBAR_GAP = 2;
 
 export function installNavigator(editor: Editor): void {
   const { state, canvas } = editor;
   const fitButton = $<HTMLButtonElement>('fit-view');
+  const topbar = document.getElementById('topbar');
   const panel = $('minimap');
   const openButton = $<HTMLButtonElement>('minimap-open');
   const map = $<HTMLCanvasElement>('minimap-canvas');
@@ -51,18 +54,44 @@ export function installNavigator(editor: Editor): void {
 
   /**
    * Show the whole drawing (labels and arrowheads too): as big as fits, never over 100 %. With `onlyIfOutside`,
-   * only when some of it is out of sight. False when nothing was changed.
+   * only when some of it is out of sight — off the canvas, or on it where the toolbar or the zoom buttons lie over
+   * it (outside the room `fitView` shows a drawing in). False when nothing was changed.
    */
   function fitToScene(onlyIfOutside = false): boolean {
     if (editor.action) return false;
     if (editor.editing) editor.finishEditing();
     const box = sceneBounds(state.elements, editor.measure);
     const size = editor.visibleSize();
-    if (!box || (onlyIfOutside && boxInView(box, state.view, size))) return false;
+    if (!box || (onlyIfOutside && boxInRoom(box, state.view, size))) return false;
     const fit = fitView(box, size);
     if (!fit) return false;
     setView(fit.view);
     if (!fit.fits) editor.toast(`図が大きいため、全体は表示できません（${Math.round(MIN_ZOOM * 100)}% が下限です）`);
+    return true;
+  }
+
+  /**
+   * What lies over the canvas where a thing just added may be: the toolbar, as high as it is now (and a little
+   * under it). The panels at the right are not here: `visibleSize` leaves them out already.
+   */
+  function covered(): Insets {
+    const bar = topbar?.getBoundingClientRect().bottom ?? 0;
+    return { top: Number.isFinite(bar) && bar > 0 ? Math.ceil(bar) + TOOLBAR_GAP : 0, right: 0, bottom: 0, left: 0 };
+  }
+
+  /**
+   * Show what was added to a drawing that held things already (`ids`: its elements), by the least move: nothing
+   * when none of it is under the toolbar or off the canvas; else the view goes, at its zoom, only as far as shows
+   * it; zoomed out only when it is too big for that. The rest of the drawing is not gone to. False when nothing
+   * was changed.
+   */
+  function reveal(ids: readonly string[]): boolean {
+    if (editor.action) return false;
+    const which = new Set(ids);
+    const to = revealView(sceneBounds(state.elements.filter((el) => which.has(el.id)), editor.measure), state.view, editor.visibleSize(), covered());
+    if (!to || to.view === state.view) return false;
+    setView(to.view);
+    if (!to.fits) editor.toast(`図が大きいため、全体は表示できません（${Math.round(MIN_ZOOM * 100)}% が下限です）`);
     return true;
   }
 
@@ -238,6 +267,7 @@ export function installNavigator(editor: Editor): void {
   map.addEventListener('pointerup', () => canvas.focus());
 
   editor.fitToScene = fitToScene;
+  editor.reveal = reveal;
   editor.drawNavigator = drawNavigator;
   editor.navigatorInfo = () => ({ open: state.minimapOpen, shown, dragging: drag !== null, draws, groundDraws });
 }

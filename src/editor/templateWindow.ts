@@ -193,7 +193,11 @@ export function installTemplateWindow(editor: Editor): void {
     if (!r.ok) return say(`置けませんでした: ${r.error}`);
     close();
     if (empty) editor.fitToScene(true);
-    else editor.select(r.ids.filter((id) => state.elements.some((el) => el.id === id)));
+    else {
+      editor.select(r.ids.filter((id) => state.elements.some((el) => el.id === id)));
+      // Put in the middle of the canvas, it may lie partly under the toolbar or behind an open panel: the least move shows it.
+      editor.reveal(r.ids);
+    }
     editor.toast(`テンプレート「${t.name}」を置きました`);
     editor.updateUi();
     editor.requestDraw();

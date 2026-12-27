@@ -547,6 +547,8 @@ export interface Editor {
   reloadLibrary(): void;
   /** navigator.ts: show the whole drawing (with `onlyIfOutside`, only when some of it is out of sight); false when the view stayed. */
   fitToScene(onlyIfOutside?: boolean): boolean;
+  /** Shows what was added to a drawing that holds things, by the least move (see navigator.ts). */
+  reveal(ids: readonly string[]): boolean;
   /** navigator.ts: the small map drawn as things are now (the end of every draw). */
   drawNavigator(): void;
   /** The screen's pencil fills kept as bitmaps (render/fillBitmaps.ts). */
@@ -1112,6 +1114,7 @@ export function createEditor(): Editor {
     frameShown: null,
     presentLive: (elements) => elements,
     fitToScene: notInstalled('fitToScene'),
+    reveal: notInstalled('reveal'),
     drawNavigator: () => {},
     fillBitmaps,
     navigatorInfo: () => null,
