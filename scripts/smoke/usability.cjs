@@ -246,11 +246,19 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     await open(png, false);
     const carried = await asked(menu('exportPng'));
     check('export: a drawing opened from a PNG that carries it has no file: 無題.png, not the PNG\'s own path', fs.existsSync(png) && carried?.defaultPath === '無題.png', String(carried?.defaultPath));
-    // The drawing's folder gone: the name alone (the dialog starts where the system says).
+    // The drawing's folder gone: the name alone (the dialog starts where the system says). The app watches the
+    // folder of the drawing it shows, and on Windows a watched folder stays until the watch ends: another saved
+    // drawing is opened first (the watch moves to its folder), and the export is asked for the first one's file —
+    // one the user chose, in a folder no longer there.
+    const elsewhere = path.join(profile, 'export-start-2'), other = path.join(elsewhere, 'other.konai');
+    fs.mkdirSync(elsewhere, { recursive: true });
+    fs.writeFileSync(other, fs.readFileSync(konai));
     await open(konai, true);
-    fs.rmSync(dir, { recursive: true, force: true });
-    const gone = await asked(menu('exportPng'));
-    check('export: with the drawing\'s folder gone, the name alone is offered', gone?.defaultPath === 'hand.png', String(gone?.defaultPath));
+    await open(other, true);
+    await until('the other drawing is the one open', `window.__konaiDebug.state.filePath === ${JSON.stringify(other)}`);
+    for (const end = Date.now() + 20000; Date.now() < end && fs.existsSync(dir); await sleep(100)) try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* tried again */ }
+    const gone = await asked(() => js(`void window.konai.exportPng('data:image/png;base64,AAAA', undefined, null, ${JSON.stringify(konai)})`));
+    check('export: with the drawing\'s folder gone, the name alone is offered', !fs.existsSync(dir) && gone?.defaultPath === 'hand.png', `${fs.existsSync(dir) ? 'the folder is still there, ' : ''}${gone?.defaultPath}`);
     // A drawing never saved: as before.
     await fresh();
     await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', key: 'u', x: 300, y: 200, width: 160, height: 80 } }])`);
