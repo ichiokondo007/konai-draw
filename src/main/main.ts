@@ -21,6 +21,7 @@ import { carriedDrawing, exportBytes } from './pngExport.ts';
 import { createLiveWatch, revisionOfText } from './liveWatch.ts';
 import { noteAutosaveFile, reopenedFile } from './reopen.ts';
 import { claimInstance } from './instance.ts';
+import { createFolderProbe, exportStart } from './exportPath.ts';
 import { parse as parseScene } from '../core/scene.ts';
 import type { LiveChange } from './liveWatch.ts';
 import { MAX_SELECTED, agentWrote, writeLiveState } from './liveState.ts';
@@ -298,16 +299,29 @@ ipcMain.handle('save-file', async (_e, text: unknown, file: unknown): Promise<st
 
 const PNG_PREFIX = 'data:image/png;base64,';
 const isPngDataUrl = (v: unknown): v is string => typeof v === 'string' && v.startsWith(PNG_PREFIX);
-/** A plain file name ending in .png that the page offers in the save dialog; anything else gives 無題.png. */
-const pngName = (v: unknown): string => (
-  typeof v === 'string' && v.length <= 100 && /^[^\\/:*?"<>|\0-\x1f]+\.png$/i.test(v) ? v : '無題.png');
+/** A plain file name ending in .png that the page offers in the save dialog; anything else: null (the drawing's own name, or 無題.png). */
+const pngName = (v: unknown): string | null => (
+  typeof v === 'string' && v.length <= 100 && /^[^\\/:*?"<>|\0-\x1f]+\.png$/i.test(v) ? v : null);
+/**
+ * Where an export's save dialog starts (main/exportPath.ts): in the folder of the drawing's file, under the
+ * drawing's name. `of` is the file the page says its drawing is saved to: taken only when it is one the user chose
+ * (approvedPaths) — the page cannot make the dialog start anywhere else. The dialog asks before a file is written
+ * over — the PNG exported before is offered again by name — and is told to (showOverwriteConfirmation, read on Linux).
+ * A folder that is gone, or gives no answer in time, is not offered (the name alone): the dialog opens all the same.
+ */
+const folderThere = createFolderProbe((dir) => fs.stat(dir).then((st) => st.isDirectory()));
+async function exportDialog(of: unknown, name: string | null, ext: 'png' | 'svg', filterName: string) {
+  const file = typeof of === 'string' && approvedPaths.has(of) ? of : null;
+  const there = file !== null && await folderThere(path.dirname(file));
+  return showSaveDialog({ defaultPath: exportStart(file, there, name, ext), filters: [{ name: filterName, extensions: [ext] }], properties: ['showOverwriteConfirmation'] });
+}
 
 // The picture written where the user says, as every export of konai-draw's: marked, and carrying `drawing` (the
 // text of what the picture shows) when the page gives one — so the MCP server may write over it and 開く opens it.
-ipcMain.handle('export-png', async (_e, dataUrl: unknown, name: unknown, drawing: unknown): Promise<string | null> => {
+ipcMain.handle('export-png', async (_e, dataUrl: unknown, name: unknown, drawing: unknown, of: unknown): Promise<string | null> => {
   if (!isPngDataUrl(dataUrl)) return null;
   if (drawing !== null && drawing !== undefined && (typeof drawing !== 'string' || drawing.length > MAX_CARRIED)) return null;
-  const res = await showSaveDialog({ defaultPath: pngName(name), filters: [{ name: 'PNG 画像', extensions: ['png'] }] });
+  const res = await exportDialog(of, pngName(name), 'png', 'PNG 画像');
   if (res.canceled || !res.filePath) return null;
   const target = withExtension(res.filePath, 'png');
   const ok = await writeFileSafe(target, Buffer.from(exportBytes(new Uint8Array(Buffer.from(dataUrl.slice(PNG_PREFIX.length), 'base64')), typeof drawing === 'string' ? drawing : null)));
@@ -315,9 +329,9 @@ ipcMain.handle('export-png', async (_e, dataUrl: unknown, name: unknown, drawing
 });
 
 // An SVG the page made (see core/svgContext.ts), written where the user says. Only konai-draw's own: it has its mark.
-ipcMain.handle('export-svg', async (_e, svg: unknown): Promise<string | null> => {
+ipcMain.handle('export-svg', async (_e, svg: unknown, of: unknown): Promise<string | null> => {
   if (typeof svg !== 'string' || svg.length > MAX_SVG || !isSvgOfOurs(svg)) return null;
-  const res = await showSaveDialog({ defaultPath: '無題.svg', filters: [{ name: 'SVG 画像', extensions: ['svg'] }] });
+  const res = await exportDialog(of, null, 'svg', 'SVG 画像');
   if (res.canceled || !res.filePath) return null;
   const target = withExtension(res.filePath, 'svg');
   return (await writeFileSafe(target, svg)) ? target : null;

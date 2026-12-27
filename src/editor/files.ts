@@ -218,7 +218,7 @@ export function installFiles(editor: Editor): void {
       editor.toast('書き出す絵がありません');
       return;
     }
-    if (await api.exportSvg(made.svg)) editor.toast('SVG を書き出しました（文字は、開く側にあるフォントで出ます）');
+    if (await api.exportSvg(made.svg, state.filePath)) editor.toast('SVG を書き出しました（文字は、開く側にあるフォントで出ます）');
   }
 
   /**
@@ -241,7 +241,7 @@ export function installFiles(editor: Editor): void {
       return;
     }
     const drawing = carried(state.elements, true);
-    if (await api.exportPng(png, undefined, drawing) && drawing === null) editor.toast(NOT_CARRIED);
+    if (await api.exportPng(png, undefined, drawing, state.filePath) && drawing === null) editor.toast(NOT_CARRIED);
   }
 
   /**
@@ -276,7 +276,7 @@ export function installFiles(editor: Editor): void {
     if (!png) return;
     // The picture carries what was selected (not the blurs drawn over it).
     const drawing = carried(editor.selected(), false);
-    if (await api.exportPng(png, SELECTION_FILE_NAME, drawing) && drawing === null) editor.toast(NOT_CARRIED);
+    if (await api.exportPng(png, SELECTION_FILE_NAME, drawing, state.filePath) && drawing === null) editor.toast(NOT_CARRIED);
   }
 
   editor.loadScene = loadScene;
