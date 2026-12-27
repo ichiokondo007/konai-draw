@@ -1,7 +1,7 @@
 // The pointer on the canvas: draw, select, move, resize, turn, erase and pan; the wheel; double-click.
 import { DEFAULT_FONT_SIZE, bounds, createElement, sizeFromDrag, addPoint, isTooSmall, placeText, styleFor } from '../core/elements.ts';
 import { canHoldLabels, labelBoxes, labelPosAt } from '../core/labels.ts';
-import { eraserHits, elementsInBox, pickHandle, resizeBox, move, ROTATION_GAP, resizeRotated, scaleInGroup } from '../core/hit.ts';
+import { eraserHits, eraserNear, eraserPath, elementsInBox, pickHandle, resizeBox, move, ROTATION_GAP, resizeRotated, scaleInGroup } from '../core/hit.ts';
 import { pickAt } from '../core/pick.ts';
 import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, rotatePoint } from '../core/rotate.ts';
 import { toolCursor, ROTATE } from '../core/cursors.ts';
@@ -267,9 +267,14 @@ export function installPointer(editor: Editor): void {
     angleLabel.hidden = false;
   }
 
+  /** Erases what the eraser passed over on its way from where it was last to (x, y), not only what lies at (x, y). */
   function eraseAt(erasing: EraseAction, x: number, y: number) {
     const tolerance = 8 / state.view.zoom;
-    const next = state.elements.filter((el) => !eraserHits(el, x, y, tolerance));
+    const from = erasing.last, to: Point = [x, y];
+    const path = eraserPath(from, to, tolerance);
+    erasing.last = to;
+    // Only what the stroke comes near is tried along the way (see eraserNear).
+    const next = state.elements.filter((el) => !(eraserNear(el, from, to, tolerance) && path.some(([px, py]) => eraserHits(el, px, py, tolerance))));
     if (next.length !== state.elements.length) {
       editor.setElements(next);
       erasing.erased = true;
@@ -451,7 +456,7 @@ export function installPointer(editor: Editor): void {
       const el = createEffect(x, y, state.currentEffectKind, state.currentStyle);
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: null, candidate: null };
     } else if (state.tool === 'eraser') {
-      const erasing: EraseAction = { mode: 'erase', erased: false };
+      const erasing: EraseAction = { mode: 'erase', erased: false, last: [x, y] };
       editor.action = erasing;
       eraseAt(erasing, x, y);
     } else {

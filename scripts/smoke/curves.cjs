@@ -1,9 +1,11 @@
 // Smoke step: curves shaped by their points — a line's curve (pulled at its middle, its handles, a corner, a
 // point taken away, tied ends that follow their shapes) and a freeshape's outline (a box made a free curve).
 // See docs/superpowers/specs/2026-12-22-bezier-design.md.
-module.exports = async function curves({ stub, sleep, check, wc, problems, js, key, drag, clickAt, click, els }) {
+module.exports = async function curves(ctx) {
+  const { stub, sleep, check, wc, problems, js, key, drag, clickAt, click, els } = ctx;
+  const { menu, picture, until } = require('./wait.cjs')(ctx);
   stub.msgResponse = 1;
-  wc.send('menu', 'new'); await sleep(500); await key('Escape');
+  await menu('new'); await key('Escape');
   await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
   await js(`document.getElementById('canvas').focus()`);
   const get = async (id) => (await els()).find((e) => e.id === id);
@@ -19,7 +21,8 @@ module.exports = async function curves({ stub, sleep, check, wc, problems, js, k
     wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: 1, modifiers: ['alt'] });
     await sleep(300);
   };
-  const shot = async () => { const img = await wc.capturePage(); await sleep(100); return { w: img.getSize().width, b: img.toBitmap() }; };
+  // (A picture of what the page has drawn by now: see wait.cjs. Taken a fixed time after a change it was, on a busy machine, of the frame before.)
+  const shot = async () => { const img = await picture(); return { w: img.getSize().width, b: img.toBitmap() }; };
   const pxOf = (m) => (x, y) => { const i = (y * m.w + x) * 4; return [m.b[i + 2], m.b[i + 1], m.b[i]]; };
   const darkNear = (px, x, y, r = 4) => { for (let dx = -r; dx <= r; dx++) for (let dy = -r; dy <= r; dy++) if (px(x + dx, y + dy).every((v) => v < 150)) return true; return false; };
   const hidden = (id) => js(`document.getElementById(${JSON.stringify(id)}).hidden`);
@@ -117,7 +120,8 @@ module.exports = async function curves({ stub, sleep, check, wc, problems, js, k
   const sky = (await els()).find((e) => e.key === 'sky'), card = (await els()).find((e) => e.key === 'card');
   await key('Escape');
   const before = await shot();
-  const rightClick = async (x, y) => { wc.sendInputEvent({ type: 'mouseMove', x, y }); wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'right', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'right', clickCount: 1 }); await sleep(300); };
+  // (The menu is waited for: it opens when the page gets to the click.)
+  const rightClick = async (x, y) => { wc.sendInputEvent({ type: 'mouseMove', x, y }); wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'right', clickCount: 1 }); wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'right', clickCount: 1 }); await until('the right-click menu to open', `!document.getElementById('context-menu').hidden`); };
   await rightClick(1020, 240);
   const items = await js(`[...document.querySelectorAll('#context-menu [data-item]')].map((b) => b.dataset.item)`);
   await click('#context-menu [data-item=freeCurve]'); await sleep(300);
