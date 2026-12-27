@@ -200,7 +200,7 @@ export interface LiveState {
   saving: boolean;
   /** A clock the tests set (ms) for live sync to go by, so that what is shown at a time can be looked at; null: the real one. */
   clock: number | null;
-  /** When the person last touched the app (real time, ms): a change soon after is shown shorter and the view does not go after it. The tests set it far back in place of waiting. */
+  /** When the person last touched the app (real time, ms): a change soon after is shown shorter and the view does not go after it. The tests set it to just over the limit ago (2.2 s, 3.1 s) in place of waiting. */
   touched: number;
   /** A change waits for the person to let go, and that has been said. */
   waitSaid: boolean;

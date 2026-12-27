@@ -6224,11 +6224,10 @@ module.exports = async (ctx) => {
     if (shotDir) { await sleep(120); fs.writeFileSync(path.join(shotDir, '1-change-lit.png'), (await wc.capturePage()).toPNG()); }
     // How long the light stays is looked at by the page's own clock, from when it was lit to the first frame
     // without it: two and a half seconds, and a frame or two. (Waited for with ten seconds to spare, a light that
-    // stays eight seconds went by unseen.) On a busy machine frames come late: the three seconds are given as
-    // many times over as the page is slower just now (see heldUp in wait.cjs).
+    // stays eight seconds went by unseen.) Three seconds on a busy machine too: the light goes by the clock, not by
+    // how much work the page gets done, and only its last frame comes late (some 35 ms, five runs at once).
     const litFor = await js(`new Promise((ok) => { const live = window.__konaiDebug.state.live, at = ${JSON.stringify(litAt)}, end = performance.now() + 10000; const look = () => { if (live.lit === null) ok(performance.now() - at); else if (performance.now() > end) ok(null); else requestAnimationFrame(look); }; look(); })`);
-    const heldLit = await heldUp();
-    check('live: the light goes out by itself', typeof litAt === 'number' && litFor !== null && litFor < 3000 * heldLit, JSON.stringify({ litForMs: litFor === null ? 'still lit after 10 s' : Math.round(litFor), heldUp: Math.round(heldLit * 100) / 100 }));
+    check('live: the light goes out by itself', typeof litAt === 'number' && litFor !== null && litFor < 3000, JSON.stringify({ litForMs: litFor === null ? 'still lit after 10 s' : Math.round(litFor) }));
 
     // One step of the history: undone and done again, and said.
     await key('z', ['control']); await sleep(300);
@@ -6487,6 +6486,10 @@ module.exports = async (ctx) => {
     // made. A change made while it was on its way — on a busy machine — was counted with it and, the drawing
     // marked saved when that save ended, never written: see the note in the pull request.)
     await until('the save of what was done before to be over', async () => await D('s.dirty === false && live.saving === false'));
+    // That save, too, is made once: one that follows it by itself must not happen, so a fixed wait stays, and the
+    // saves are counted from after it. (Counted from at once, a second save 0.1 s later took the change below with
+    // it, and the count came out right.)
+    await sleep(400);
     const savesBefore = await D('live.saves');
     // (The change and its mark of unsaved in one go: the mark set a moment later — on a busy machine after the
     // save had begun — made the drawing unsaved again, and it was saved a second time.)
