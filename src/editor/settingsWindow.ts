@@ -147,10 +147,18 @@ export function installSettingsWindow(editor: Editor): void {
   function useTheme(id: string, quiet = false) {
     const theme = themeNamed(themes(), id);
     if (!theme) return;
+    const was = [state.theme, state.background];
     state.theme = theme.id;
     state.currentStyle = { ...DEFAULT_STYLE, ...roleStyle(theme, 'box') };
     state.currentFont = theme.font ?? DEFAULT_FONT;
     if (theme.background) state.background = theme.background;
+    // The theme and the paper are the drawing's own (kept in its file): another one is a change to save, though
+    // no element changed. (`quiet`: a new drawing given the settings' usual theme has nothing to save.)
+    if (!quiet && (was[0] !== state.theme || was[1] !== state.background)) {
+      editor.markChanged();
+      editor.scheduleAutosave();
+      editor.updateTitle();
+    }
     editor.savePrefs();
     editor.updateUi();
     editor.requestDraw();

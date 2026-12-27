@@ -201,8 +201,11 @@ export interface KonaiApi {
   openFile(): Promise<OpenedFile | null>;
   /** Pick pictures. Resolves to null when nothing was picked. */
   openImages(): Promise<PickedImages | null>;
-  /** Save to `path` when it is one the user chose before, else ask. Resolves to the path written, or null. */
-  saveFile(text: string, path?: string | null): Promise<string | null>;
+  /**
+   * Save to `path` when it is one the user chose before, else ask. Resolves to the path written, or null.
+   * `quiet`: when the file cannot be written, no window says so (a save by itself that is tried again).
+   */
+  saveFile(text: string, path?: string | null, quiet?: boolean): Promise<string | null>;
   /**
    * Ask where to save the PNG. Resolves to the path written, or null. `of`: the file the drawing is saved to
    * (null: none) — the dialog starts in its folder, offering `name`, else the drawing's name (with no file: 無題.png).

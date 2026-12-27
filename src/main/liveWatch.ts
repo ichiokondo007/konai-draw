@@ -27,8 +27,12 @@ export interface LiveWatch {
    * The app writes `text` to `file` itself (`put` does it; whether it was written): that is not a change from
    * outside. No look falls into the writing, however long it takes — it would find the file as it was before, or
    * half written — and what the app last saw is `text` only once it is written.
+   * `put` is handed `justBefore`, to call at the last moment before the file is changed (when all it writes is
+   * ready: writeWhole.ts): what was changed in the file from outside since the last look — while the writing
+   * waited its turn, or took its time — is handed to onChange then. It is not in what the app writes, and would
+   * else be written over without ever having been seen.
    */
-  write(file: string, text: string, put: () => Promise<boolean>): Promise<boolean>;
+  write(file: string, text: string, put: (justBefore: () => Promise<void>) => Promise<boolean>): Promise<boolean>;
   /** Look now: the change there is (it is then not handed to onChange too), or null. */
   look(): Promise<LiveChange | null>;
   /** The file watched, or null; and the revision the app last saw of it. */
@@ -95,6 +99,29 @@ export function createLiveWatch(opts: { onChange(change: LiveChange): void; poll
     known = revision;
     return { file: at, text, revision, gone: false };
   }
+  /**
+   * The last look before the app writes over the watched file: a change there is handed on (never a file that is
+   * gone or half written — the app is about to write it anew). The file's size and time tell whether to read it,
+   * as at every look: a save of a file nobody touched reads nothing twice.
+   */
+  async function lastLook(gen: number): Promise<void> {
+    const at = file;
+    if (!at || gen !== generation) return;
+    try {
+      const st = await fs.stat(at);
+      const now = `${st.size}:${st.mtimeMs}`;
+      if (now === stamp) return;
+      const text = await fs.readFile(at, 'utf8');
+      if (gen !== generation) return;
+      stamp = now;
+      const revision = revisionOfText(text);
+      if (revision === known || !parse(text).ok) return;
+      known = revision;
+      opts.onChange({ file: at, text, revision, gone: false });
+    } catch {
+      // Not there, or not to be read: written anew.
+    }
+  }
   /** One look after another. */
   const queued = (force: boolean): Promise<LiveChange | null> => {
     const next = busy.then(() => find(force), () => find(force));
@@ -136,10 +163,10 @@ export function createLiveWatch(opts: { onChange(change: LiveChange): void; poll
       timer.unref?.();
     },
     write(target, text, put) {
-      if (!file || !(samePath(target, file) || (realFile !== null && samePath(target, realFile)))) return put();
+      if (!file || !(samePath(target, file) || (realFile !== null && samePath(target, realFile)))) return put(async () => undefined);
       const gen = generation;
       const run = async (): Promise<boolean> => {
-        const ok = await put();
+        const ok = await put(() => lastLook(gen));
         // (Watched anew meanwhile: what the app holds of the file is what it was watched with.)
         if (ok && gen === generation) {
           known = revisionOfText(text);

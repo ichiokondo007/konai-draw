@@ -21,6 +21,7 @@ import { carriedDrawing, exportBytes } from './pngExport.ts';
 import { createLiveWatch, revisionOfText } from './liveWatch.ts';
 import { noteAutosaveFile, reopenedFile } from './reopen.ts';
 import { createTurns } from './turns.ts';
+import { writeWhole } from './writeWhole.ts';
 import { claimInstance } from './instance.ts';
 import { createFolderProbe, exportStart } from './exportPath.ts';
 import { parse as parseScene } from '../core/scene.ts';
@@ -91,6 +92,20 @@ async function writeFileSafe(file: string, data: string | Buffer): Promise<boole
     return true;
   } catch (err) {
     dialog.showErrorBox('保存できませんでした', `${file}\n${err instanceof Error ? err.message : String(err)}`);
+    return false;
+  }
+}
+
+/**
+ * A drawing written to its file, whole or not at all (writeWhole.ts). `justBefore`: called at the last moment
+ * before the file is changed. `quiet`: a failure is not told in a window (a save by itself that is tried again).
+ */
+async function writeDrawing(file: string, text: string, justBefore: () => Promise<void>, quiet: boolean): Promise<boolean> {
+  try {
+    await writeWhole(file, text, justBefore);
+    return true;
+  } catch (err) {
+    if (!quiet) dialog.showErrorBox('保存できませんでした', `${file}\n${err instanceof Error ? err.message : String(err)}`);
     return false;
   }
 }
@@ -289,9 +304,12 @@ ipcMain.handle('live-watch', async (_e, file: unknown, text: unknown): Promise<b
 });
 ipcMain.handle('live-check', async (): Promise<LiveChange | null> => live.look());
 
-ipcMain.handle('save-file', async (_e, text: unknown, file: unknown): Promise<string | null> => {
+// `quiet`: a failure is not told in a window — for a save by itself that the page tries again (editor/files.ts).
+// Only a save to the drawing's own file can be quiet: one that asks where to save is the person's own.
+ipcMain.handle('save-file', async (_e, text: unknown, file: unknown, quiet: unknown): Promise<string | null> => {
   if (typeof text !== 'string') return null;
   let target = typeof file === 'string' && approvedPaths.has(file) ? file : null;
+  const silent = quiet === true && target !== null;
   if (!target) {
     const res = await showSaveDialog({ defaultPath: '無題.konai', filters: FILTERS });
     if (res.canceled || !res.filePath) return null;
@@ -300,11 +318,12 @@ ipcMain.handle('save-file', async (_e, text: unknown, file: unknown): Promise<st
   const to = target;
   return saves.take(to, async () => {
     // What the app writes itself is not a change from outside (see liveWatch.ts).
-    if (!(await live.write(to, text, () => writeFileSafe(to, text)))) return null;
+    if (!(await live.write(to, text, (justBefore) => writeDrawing(to, text, justBefore, silent)))) return null;
     approvedPaths.add(to);
     handedRevisions.set(to, revisionOfText(text));
     tellLive();
-    // A change found before the writing reaches the page before the answer: it is not in what was written.
+    // A change found before the file was changed — at the last look too (liveWatch.ts) — reaches the page before
+    // the answer: it is not in what was written.
     await told;
     return to;
   });
