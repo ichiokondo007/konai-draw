@@ -9,7 +9,10 @@
 //   draw <word>      one more box in the drawing (a change that is not saved)
 //   answer <n>       what the person answers from here on when asked about unsaved work: 0 save, 1 do not, 2 cancel
 //   menu <name>      a command of the menu (new, save)
+//   open <path>      開く from the menu, the person choosing that file
 //   close            the window is closed, as a person closes it
+// KONAI_OPEN_DOOR_LATE=<ms>: this app's door (main/door.ts) is opened that much later than it asks for it — an
+// app that is slow to start, made so on purpose: a start that is given a drawing meanwhile must wait for it.
 const { app, BrowserWindow, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -17,16 +20,29 @@ const path = require('node:path');
 const profile = process.env.KONAI_PROFILE, control = process.env.KONAI_OPEN_CONTROL;
 if (!profile || !control) throw new Error('KONAI_PROFILE and KONAI_OPEN_CONTROL are required');
 app.setPath('userData', profile);
-const stub = { asked: 0, answer: 2, fronts: 0, errors: [] };
+const stub = { asked: 0, answer: 2, fronts: 0, errors: [], nextOpen: null };
 dialog.showMessageBox = async () => { stub.asked++; return { response: stub.answer }; };
-dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
+dialog.showOpenDialog = async () => stub.nextOpen ?? { canceled: true, filePaths: [] };
 dialog.showSaveDialog = async () => ({ canceled: true });
 dialog.showErrorBox = (title, text) => { stub.errors.push(`${title}: ${text}`); };
 // "To the front" is what the app asks of its window: counted (a headless window has no front to be seen at).
 const focus = BrowserWindow.prototype.focus;
 BrowserWindow.prototype.focus = function counted() { stub.fronts++; return focus.call(this); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const late = Number(process.env.KONAI_OPEN_DOOR_LATE) || 0;
+if (late) {
+  const net = require('node:net');
+  const listen = net.Server.prototype.listen;
+  // (A door's socket file is door.<id>.sock, its pipe on Windows konai-draw-door-<folder>-<id>; the first app's mark is neither.)
+  net.Server.prototype.listen = function lateDoor(...args) {
+    if (typeof args[0] !== 'string' || !/(door\.[0-9a-f]{12}\.sock|konai-draw-door-[0-9a-f-]+)$/.test(args[0])) return listen.apply(this, args);
+    setTimeout(() => listen.apply(this, args), late);
+    return this;
+  };
+}
 require('../../out/main.cjs');
+// (The app's own script has run: it has asked for the data folder's mark.)
+console.log('LOADED');
 
 app.whenReady().then(async () => {
   // (A start that hands its drawing over ends here, with no window.)
@@ -54,6 +70,7 @@ app.whenReady().then(async () => {
       else if (ask.cmd === 'draw') await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240, y: 520, width: 160, height: 80, labels: { center: ${JSON.stringify(ask.word)} } } }])`);
       else if (ask.cmd === 'answer') stub.answer = ask.n;
       else if (ask.cmd === 'menu') wc.send('menu', ask.name);
+      else if (ask.cmd === 'open') { stub.nextOpen = { canceled: false, filePaths: [ask.path] }; wc.send('menu', 'open'); }
       else if (ask.cmd === 'close') setTimeout(() => win.close(), 100);
       else answer = { error: `unknown: ${ask.cmd}` };
     } catch (err) {

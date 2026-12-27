@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import net from 'node:net';
 import { knock, openDoor } from '../src/main/door.ts';
 import type { Knock } from '../src/main/door.ts';
@@ -129,6 +130,27 @@ test('what is no request is not answered; a mark that says nothing known is pass
   assert.equal(asked, 0);
   assert.equal(await knock(top, FILE), 'taken');
   assert.ok(existsSync(join(top, 'door.ffffffffffff')), 'a mark that is not understood is left alone');
+  door.close();
+}));
+
+test('a line that never ends is cut off, and not answered', sandbox(async (top) => {
+  let asked = 0;
+  const door = await openDoor(top, async () => { asked++; return { has: false, first: true, taken: true }; });
+  assert.ok(door);
+  const id = /^door\.([0-9a-f]{12})$/.exec(marks(top)[0])?.[1] ?? '';
+  const tag = createHash('sha256').update(process.platform === 'win32' ? resolve(top).toLowerCase() : resolve(top)).digest('hex').slice(0, 16);
+  const at = process.platform === 'win32' ? `\\\\.\\pipe\\konai-draw-door-${tag}-${id}` : join(top, `door.${id}.sock`);
+  const cut = await new Promise<boolean>((done) => {
+    const socket = net.connect(at);
+    const timer = setTimeout(() => { socket.destroy(); done(false); }, 5000);
+    socket.on('error', () => undefined);
+    socket.on('close', () => { clearTimeout(timer); done(true); });
+    // (No end of line, and the connection is kept open: only the door can end it.)
+    socket.on('connect', () => { for (let i = 0; i < 4; i++) socket.write('x'.repeat(50000)); });
+  });
+  assert.ok(cut, 'the door ended the connection');
+  assert.equal(asked, 0);
+  assert.equal(await knock(top, FILE), 'taken');
   door.close();
 }));
 

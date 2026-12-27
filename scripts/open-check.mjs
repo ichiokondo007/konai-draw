@@ -33,7 +33,9 @@ function drawing(name, word) {
   }));
   return realpathSync.native(file);
 }
-const A = drawing('a.konai', 'A'), B = drawing('b.konai', 'B'), C = drawing('図 2.konai', 'C');
+const A = drawing('a.konai', 'A'), B = drawing('b.konai', 'B'), C = drawing('図 2.konai', 'C'), D = drawing('d.konai', 'D');
+const doorsIn = (profile) => readdirSync(profile).filter((name) => /^door\.[0-9a-f]{12}$/.test(name)).length;
+const closed = async (app) => { await app.ask('close'); if (!(await app.within(30000))) app.child.kill('SIGKILL'); };
 const wordsIn = (file) => JSON.parse(readFileSync(file, 'utf8')).elements.map((el) => el.labels?.center).filter(Boolean).sort().join(',');
 
 const HEADLESS = ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200'];
@@ -42,9 +44,9 @@ const apps = new Set();
  * konai-draw started with `args` over `profile` (from the folder `cwd`): as the app (it says READY and stays:
  * `ask` tells it what to do), or as one that hands its drawing over and is gone (`ended`: its status, then).
  */
-function start(profile, args, cwd = ROOT) {
+function start(profile, args, cwd = ROOT, more = {}) {
   const control = mkdtempSync(join(dir, 'control-'));
-  const child = spawn(electron, [...HEADLESS, join(ROOT, 'scripts', 'open', 'main.cjs'), ...args], { cwd, env: { ...process.env, KONAI_PROFILE: profile, KONAI_OPEN_CONTROL: control }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(electron, [...HEADLESS, join(ROOT, 'scripts', 'open', 'main.cjs'), ...args], { cwd, env: { ...process.env, KONAI_PROFILE: profile, KONAI_OPEN_CONTROL: control, ...more }, stdio: ['ignore', 'pipe', 'pipe'] });
   apps.add(child);
   let out = '', err = '', n = 0;
   child.stdout.on('data', (d) => { out += d; });
@@ -76,7 +78,9 @@ function start(profile, args, cwd = ROOT) {
     for (const end = Date.now() + ms; !is(s) && Date.now() < end;) { await sleep(150); s = await ask('state'); }
     return s;
   };
-  return { child, ended, within, ready, ask, until, out: () => out, err: () => err.trim().split('\n').slice(-3).join(' | ') };
+  /** Its own script has run (it has asked for the data folder's mark), or it is gone. */
+  const loaded = async () => { for (const end = Date.now() + 60000; Date.now() < end && !out.includes('LOADED') && child.exitCode === null && child.signalCode === null;) await sleep(50); return out.includes('LOADED'); };
+  return { child, ended, within, ready, loaded, ask, until, out: () => out, err: () => err.trim().split('\n').slice(-3).join(' | ') };
 }
 /** A start that is to hand its drawing over: gone by itself with status 0, having said nothing. */
 async function handsOver(profile, args, cwd) {
@@ -228,6 +232,94 @@ try {
       await one.ask('close');
       if (!(await one.within(30000))) one.child.kill('SIGKILL');
     }
+  }
+
+  console.log('--- the app that holds the data folder is slow to open its door; konai-draw b.konai meanwhile ---');
+  {
+    // (Slower than a start waited for one before it became an app itself — 3 s: two apps then wrote one autosave.)
+    const P3 = join(dir, 'profile 3');
+    mkdirSync(P3);
+    const slow = start(P3, [A], ROOT, { KONAI_OPEN_DOOR_LATE: '8000' });
+    check('the first has asked for the data folder', await slow.loaded(), slow.err());
+    await sleep(500);
+    const next = start(P3, [B]);
+    const end = await next.within(90000);
+    if (!end) next.child.kill('SIGKILL');
+    check('the second waits for the first, hands its drawing over and is gone — it does not become an app beside it', !!end && end.status === 0 && !next.out().includes('READY'), JSON.stringify({ end, out: next.out().slice(0, 100), err: next.err().slice(-300) }));
+    check('the first becomes the app', await slow.ready(), slow.err());
+    s = await slow.until((t) => t.file === B, 20000);
+    check('both drawings came to its one window, the second last; one door over the data folder', s.file === B && s.dirty === false && s.texts === 'B' && s.asked === 0 && s.windows === 1 && doorsIn(P3) === 1, `${JSON.stringify(s)} doors: ${doorsIn(P3)}`);
+    await closed(slow);
+  }
+
+  console.log('--- the app that holds the data folder never takes the drawing; then it is killed ---');
+  {
+    const P4 = join(dir, 'profile 4');
+    mkdirSync(P4);
+    const deaf = start(P4, [], ROOT, { KONAI_OPEN_DOOR_LATE: '3600000' });
+    check('an app with no door (as one that hangs, or one from before there were doors)', await deaf.ready(), deaf.err());
+    await deaf.ask('draw', { word: 'kept' });
+    const from = Date.now();
+    const refused = start(P4, [A]);
+    const end = await refused.within(90000);
+    if (!end) refused.child.kill('SIGKILL');
+    check('konai-draw a.konai ends with a failure, the drawing not opened — it does not become an app beside it', !!end && end.status === 1 && !refused.out().includes('READY'), JSON.stringify({ end, ms: Date.now() - from, out: refused.out().slice(0, 100), err: refused.err().slice(-300) }));
+    s = await deaf.ask('state');
+    check('the app that runs is as it was', s.file === null && s.dirty === true && s.texts === 'kept' && s.asked === 0, JSON.stringify(s));
+    // Killed: its mark of holding the data folder is left where marks are files. It holds nobody up.
+    deaf.child.kill('SIGKILL');
+    await deaf.ended;
+    const after = start(P4, [A]);
+    check('after the app was killed, konai-draw a.konai becomes the app', await after.ready(), after.err());
+    s = await after.until((t) => t.asked === 1, 15000);
+    check('the unsaved drawing of the app that was killed is back, and is asked about before a.konai replaces it', s.asked === 1 && s.file === null && s.texts === 'kept', JSON.stringify(s));
+    await closed(after);
+  }
+
+  console.log('--- the drawing asked for is the one that comes back at the start, with unsaved changes ---');
+  {
+    // (No app runs: nobody is asked at a door. That it is the drawing open is seen by the page alone.)
+    const P5 = join(dir, 'profile 5');
+    mkdirSync(P5);
+    const one = start(P5, [D]);
+    check('konai-draw d.konai', await one.ready(), one.err());
+    s = await one.until((t) => t.file === D);
+    await one.ask('draw', { word: 'mine' });
+    s = await one.until((t) => t.dirty === true);
+    await closed(one);
+    const again = start(P5, [D]);
+    check('closed with a change not saved, and started again as konai-draw d.konai', await again.ready(), again.err());
+    s = await again.until((t) => t.file === D);
+    await sleep(1500);
+    s = await again.ask('state');
+    check('the drawing is back as it was left — not read again: the unsaved change is there, and nothing was asked', s.file === D && s.dirty === true && s.texts === 'D,mine' && s.asked === 0 && wordsIn(D) === 'D', JSON.stringify(s));
+    await closed(again);
+  }
+
+  console.log('--- two apps over one data folder; the drawing asked for is open in the second ---');
+  {
+    // (That an app has the drawing open is answered at its door, by the app itself: the first is not asked to open it.)
+    const P6 = join(dir, 'profile 6');
+    mkdirSync(P6);
+    const first = start(P6, [B]);
+    check('the first app, with b.konai', await first.ready(), first.err());
+    s = await first.until((t) => t.file === B);
+    const second = start(P6, []);
+    check('a second app beside it (started with no drawing: not turned away)', await second.ready(), second.err());
+    await second.ask('answer', { n: 1 });
+    await second.ask('open', { path: D });
+    s = await second.until((t) => t.file === D);
+    check('d.konai is opened in the second', s.file === D, JSON.stringify(s));
+    const [f0, s0] = [await first.ask('state'), await second.ask('state')];
+    const handed = await handsOver(P6, [D]);
+    check('konai-draw d.konai hands the drawing over and is gone', handed.ok, handed.detail);
+    s = await second.until((t) => t.fronts > s0.fronts, 10000);
+    check('the second, which has it open, comes to the front', s.fronts > s0.fronts && s.file === D, JSON.stringify(s));
+    await sleep(1000);
+    s = await first.ask('state');
+    check('the first is left alone: b.konai, not brought to the front', s.file === B && s.fronts === f0.fronts && s.asked === f0.asked, JSON.stringify(s));
+    await closed(second);
+    await closed(first);
   }
 } catch (err) {
   console.log(`FAIL the check itself failed — ${err.stack ?? err}`);
