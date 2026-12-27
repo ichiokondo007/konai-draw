@@ -439,7 +439,8 @@ export function installLiveSync(editor: Editor): void {
     const lookChanged = paperTo !== state.background || themeTo !== state.theme;
     const over = writtenOver;
     writtenOver = null;
-    live.base = over ? over.base : printsOf(r.elements);
+    const their = printsOf(r.elements);
+    live.base = over ? over.base : their;
     live.baseLook = over ? over.baseLook : look;
     // From here the drawing is in step with this revision of the file (kept with the autosave: main/reopen.ts).
     live.seen = over ? null : change.revision;
@@ -466,7 +467,6 @@ export function installLiveSync(editor: Editor): void {
     // Saved when the drawing is the file's again; not when the person's own changes are still in it. (A save being
     // written meanwhile holds none of this: it counts as a change.)
     state.edits++;
-    const their = printsOf(r.elements);
     state.dirty = over !== null || m.conflicts.length > 0 || state.elements.length !== r.elements.length || state.elements.some((el) => their.get(el.id) !== printOf(el));
     // What merely stands elsewhere (a diagram laid out again moves every box) is not a change to point at: it is
     // neither lit nor counted — unless moving is all that happened.
