@@ -18,7 +18,7 @@ import { readPalettePrefs } from './core/palette.ts';
 import { readEffectPrefs } from './core/effects.ts';
 import { readWindowPositions } from './core/windows.ts';
 import { readLayoutPrefs } from './core/layout.ts';
-import { reopenPlan } from './core/reopen.ts';
+import { START_FAILED, reopenPlan } from './core/reopen.ts';
 import { describeScene } from './core/ops.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
@@ -124,6 +124,7 @@ const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
 };
 
 async function start() {
+  let startFailed = false;
   buildSwatches(editor);
   if (api) {
     // A menu command (save, undo…) first closes the 表の色 window as 取り消し: its colours are not kept yet.
@@ -139,59 +140,65 @@ async function start() {
       if (editor.editing) editor.finishEditing();
       await editor.flushAutosave();
     });
-    const prefs = await api.loadPrefs();
-    if (prefs.currentStyle && typeof prefs.currentStyle === 'object') {
-      // Run the saved style through the file parser so a damaged prefs file cannot break drawing.
-      const probe = parse(serialize([{ ...createElement('rectangle', 0, 0), ...prefs.currentStyle, type: 'rectangle', x: 0, y: 0 }], {}));
-      if (probe.ok && probe.elements[0]) {
-        const from = probe.elements[0];
-        for (const key of STYLE_KEYS) copyKey(state.currentStyle, from, key);
-        // What a style may leave out (a corner's radius…): kept when the saved style has it.
-        for (const key of OPTIONAL_STYLE_KEYS) if (from[key] !== undefined) copyKey(state.currentStyle, from, key);
+    try {
+      const prefs = await api.loadPrefs();
+      if (prefs.currentStyle && typeof prefs.currentStyle === 'object') {
+        // Run the saved style through the file parser so a damaged prefs file cannot break drawing.
+        const probe = parse(serialize([{ ...createElement('rectangle', 0, 0), ...prefs.currentStyle, type: 'rectangle', x: 0, y: 0 }], {}));
+        if (probe.ok && probe.elements[0]) {
+          const from = probe.elements[0];
+          for (const key of STYLE_KEYS) copyKey(state.currentStyle, from, key);
+          // What a style may leave out (a corner's radius…): kept when the saved style has it.
+          for (const key of OPTIONAL_STYLE_KEYS) if (from[key] !== undefined) copyKey(state.currentStyle, from, key);
+        }
       }
+      // konai-font, new as the default, is the next text's and note's font once; after that, what was picked.
+      state.currentFont = readCurrentFont(prefs);
+      state.currentNoteStyle = readNoteStyle(prefs.currentNoteStyle);
+      if (introducesKonaiFont(prefs)) state.currentNoteStyle = { ...state.currentNoteStyle, fontFamily: DEFAULT_FONT };
+      state.currentBlurStyle = readBlurStyle(prefs.currentBlurStyle);
+      state.currentBlockArrowStyle = readBlockArrowStyle(prefs.currentBlockArrowStyle);
+      state.currentHighlightStyle = readHighlightStyle(prefs.currentHighlightStyle);
+      state.currentFreeshapeStyle = readFreeshapeStyle(prefs.currentFreeshapeStyle);
+      state.currentBraceStyle = readBraceStyle(prefs.currentBraceStyle);
+      state.currentLineStyle = readLineStyle(prefs.currentLineStyle);
+      state.currentFillStyle = readFillToolStyle(prefs.currentFillStyle);
+      state.livePrefs = readLivePrefs(prefs);
+      state.toolLocked = readToolLocked(prefs);
+      state.lastShape = readLastShape(prefs);
+      ({ libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize } = readLibraryPrefs(prefs));
+      ({ paletteOpen: state.paletteOpen, paletteMode: state.paletteMode } = readPalettePrefs(prefs));
+      state.recentColors = readRecentColors(prefs);
+      ({ effectsOpen: state.effectsOpen, currentEffectKind: state.currentEffectKind } = readEffectPrefs(prefs));
+      state.windowPositions = readWindowPositions(prefs);
+      ({ layoutGap: state.layoutGap, layoutDirection: state.layoutDirection } = readLayoutPrefs(prefs));
+      ({ minimapOpen: state.minimapOpen } = readNavigatorPrefs(prefs));
+      // One drawer at a time: the library's when both were left open.
+      state.chatOpen = readChatPrefs(prefs).chatOpen && !state.libraryOpen;
+      const saved = await api.loadAutosave();
+      const result = saved ? parse(saved) : null;
+      if (result?.ok) {
+        // The drawing comes back with the file it was saved to, when that is safe (core/reopen.ts): the file as
+        // the app left it, or changed outside with nothing unsaved here (then the file is what is shown).
+        const link = await api.reopenedFile().catch(() => null);
+        const inFile = link && link.text !== null ? parse(link.text) : null;
+        const plan = reopenPlan(link, !!inFile?.ok);
+        editor.loadScene(plan.show === 'file' && inFile?.ok ? inFile : result, plan.file);
+        // Work that comes back with no file has not been saved to a file of the user's choosing.
+        state.dirty = plan.dirty === 'ifAny' ? result.elements.length > 0 : plan.dirty;
+        // The file is followed from here on, as when it is opened (liveSync.ts).
+        if (plan.file && link) editor.liveArm(link.text);
+        if (plan.say) editor.toast(plan.say);
+      }
+      // What comes back is decided (the drawing of the time before, or nothing): from here the autosave is written.
+      // Not before — a window closed, or something drawn, while the start waits would write over that drawing —
+      // and not at all when the start fails before this line (the autosave of the time before is then kept).
+      editor.startAutosave();
+    } catch (err) {
+      // The start failed on the way: the autosave is not begun (see above), and the person is told so below.
+      console.error('konai-draw: the start failed before the autosave was begun', err);
+      startFailed = true;
     }
-    // konai-font, new as the default, is the next text's and note's font once; after that, what was picked.
-    state.currentFont = readCurrentFont(prefs);
-    state.currentNoteStyle = readNoteStyle(prefs.currentNoteStyle);
-    if (introducesKonaiFont(prefs)) state.currentNoteStyle = { ...state.currentNoteStyle, fontFamily: DEFAULT_FONT };
-    state.currentBlurStyle = readBlurStyle(prefs.currentBlurStyle);
-    state.currentBlockArrowStyle = readBlockArrowStyle(prefs.currentBlockArrowStyle);
-    state.currentHighlightStyle = readHighlightStyle(prefs.currentHighlightStyle);
-    state.currentFreeshapeStyle = readFreeshapeStyle(prefs.currentFreeshapeStyle);
-    state.currentBraceStyle = readBraceStyle(prefs.currentBraceStyle);
-    state.currentLineStyle = readLineStyle(prefs.currentLineStyle);
-    state.currentFillStyle = readFillToolStyle(prefs.currentFillStyle);
-    state.livePrefs = readLivePrefs(prefs);
-    state.toolLocked = readToolLocked(prefs);
-    state.lastShape = readLastShape(prefs);
-    ({ libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize } = readLibraryPrefs(prefs));
-    ({ paletteOpen: state.paletteOpen, paletteMode: state.paletteMode } = readPalettePrefs(prefs));
-    state.recentColors = readRecentColors(prefs);
-    ({ effectsOpen: state.effectsOpen, currentEffectKind: state.currentEffectKind } = readEffectPrefs(prefs));
-    state.windowPositions = readWindowPositions(prefs);
-    ({ layoutGap: state.layoutGap, layoutDirection: state.layoutDirection } = readLayoutPrefs(prefs));
-    ({ minimapOpen: state.minimapOpen } = readNavigatorPrefs(prefs));
-    // One drawer at a time: the library's when both were left open.
-    state.chatOpen = readChatPrefs(prefs).chatOpen && !state.libraryOpen;
-    const saved = await api.loadAutosave();
-    const result = saved ? parse(saved) : null;
-    if (result?.ok) {
-      // The drawing comes back with the file it was saved to, when that is safe (core/reopen.ts): the file as
-      // the app left it, or changed outside with nothing unsaved here (then the file is what is shown).
-      const link = await api.reopenedFile().catch(() => null);
-      const inFile = link && link.text !== null ? parse(link.text) : null;
-      const plan = reopenPlan(link, !!inFile?.ok);
-      editor.loadScene(plan.show === 'file' && inFile?.ok ? inFile : result, plan.file);
-      // Work that comes back with no file has not been saved to a file of the user's choosing.
-      state.dirty = plan.dirty === 'ifAny' ? result.elements.length > 0 : plan.dirty;
-      // The file is followed from here on, as when it is opened (liveSync.ts).
-      if (plan.file && link) editor.liveArm(link.text);
-      if (plan.say) editor.toast(plan.say);
-    }
-    // What comes back is decided (the drawing of the time before, or nothing): from here the autosave is written.
-    // Not before — a window closed, or something drawn, while the start waits would write over that drawing —
-    // and not at all when the start fails before this line (the autosave of the time before is then kept).
-    editor.startAutosave();
   }
   // The settings (themes, defaults, the fonts' order): the user's file; nothing of them is needed to draw.
   await editor.loadSettings().catch(() => undefined);
@@ -204,6 +211,8 @@ async function start() {
   editor.updateTitle();
   editor.updateUi();
   canvas.focus();
+  // Last, and staying: what is drawn from here on is kept only by saving it to a file.
+  if (startFailed) editor.toast(START_FAILED, true);
 }
 
 start();

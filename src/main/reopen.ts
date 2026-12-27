@@ -6,6 +6,7 @@
 // Node only, no Electron.
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { spawn } from 'node:child_process';
 import { replaceFile } from './replaceFile.ts';
 import { revisionOfText } from './liveWatch.ts';
 import type { ReopenedFile } from '../core/reopen.ts';
@@ -36,12 +37,81 @@ function within<T>(work: Promise<T>, ms: number): Promise<T | 'late'> {
   });
 }
 
+// The file is read by a program of its own (this same program, run as plain Node.js), not in the app: a read that
+// never answers cannot be taken back, and one left behind in the app keeps the app from ending when its window
+// is closed (the process waits for its reads at the very end). The other program can be stopped: when the time
+// is over it is killed, and nothing is left. It says "ok", "gone" or "unreadable" in a first line; after "ok"
+// come the file's bytes. `look`: it looks at the file before it reads (a plain file, not too long).
+const READER = `const fs = require('fs');
+const [file, max, look] = process.argv.slice(-3);
+let head = 'ok', body = null;
+try {
+  if (look === '1') { const st = fs.statSync(file); if (!st.isFile() || st.size > Number(max)) head = 'unreadable'; }
+  if (head === 'ok') body = fs.readFileSync(file);
+} catch (err) {
+  head = err && (err.code === 'ENOENT' || err.code === 'ENOTDIR') ? 'gone' : 'unreadable';
+}
+process.stdout.write(head + '\\n');
+if (body) process.stdout.write(body);`;
+
+type Read = { text: string } | 'gone' | 'unreadable' | 'late' | 'failed';
+
+/** `file` read by the other program, within `ms`. 'late': no answer in time (the program is killed). 'failed': the program could not be run. */
+function readOutside(file: string, maxBytes: number, look: boolean, ms: number, exec: string): Promise<Read> {
+  return new Promise((resolve) => {
+    let over = false;
+    const chunks: Buffer[] = [];
+    const done = (got: Read): void => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      resolve(got);
+    };
+    const child = spawn(exec, ['-e', READER, '--', file, String(maxBytes), look ? '1' : '0'], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      stdio: ['ignore', 'pipe', 'ignore'],
+      windowsHide: true,
+    });
+    const timer = setTimeout(() => {
+      done('late');
+      child.kill('SIGKILL');
+    }, ms);
+    child.stdout?.on('data', (chunk: Buffer) => { chunks.push(chunk); });
+    child.on('error', () => done('failed'));
+    child.on('close', (code) => {
+      const all = Buffer.concat(chunks), end = all.indexOf(10);
+      const head = end < 0 ? '' : all.subarray(0, end).toString('latin1');
+      if (code !== 0 || !['ok', 'gone', 'unreadable'].includes(head)) done('failed');
+      else done(head === 'ok' ? { text: all.subarray(end + 1).toString('utf8') } : head === 'gone' ? 'gone' : 'unreadable');
+    });
+  });
+}
+
+/** `file` read here, in the app: only when the other program cannot be run. (A read that never answers stays behind.) */
+async function readHere(file: string, maxBytes: number, look: boolean, ms: number): Promise<Read> {
+  const read = async (): Promise<Read> => {
+    if (look) {
+      const st = await fs.stat(file);
+      if (!st.isFile() || st.size > maxBytes) return 'unreadable';
+    }
+    return { text: await fs.readFile(file, 'utf8') };
+  };
+  try {
+    return await within(read(), ms);
+  } catch (err) {
+    return isGone(err) ? 'gone' : 'unreadable';
+  }
+}
+
+const isGone = (err: unknown): boolean => !!err && typeof err === 'object' && 'code' in err && (err.code === 'ENOENT' || err.code === 'ENOTDIR');
+
 /**
  * The file of the autosave `autosaveText` (as it lies on the disk), looked at now; null when it has none.
  * Not to be read ('unreadable', as against 'gone' — no such file): no access, no plain file (a folder, a pipe),
  * longer than a drawing may be, or no answer within the time allowed.
+ * `limits` (for the tests): `stat` looks at the file in the other program's place; `exec` is the program run to read it.
  */
-export async function reopenedFile(userData: string, autosaveText: string, limits: { timeoutMs?: number; maxBytes?: number; stat?: (file: string) => Promise<{ isFile(): boolean; size: number }> } = {}): Promise<ReopenedFile | null> {
+export async function reopenedFile(userData: string, autosaveText: string, limits: { timeoutMs?: number; maxBytes?: number; stat?: (file: string) => Promise<{ isFile(): boolean; size: number }>; exec?: string } = {}): Promise<ReopenedFile | null> {
   let note: unknown;
   try {
     note = JSON.parse(await fs.readFile(path.join(userData, REOPEN_FILE), 'utf8'));
@@ -53,18 +123,23 @@ export async function reopenedFile(userData: string, autosaveText: string, limit
   if (typeof file !== 'string' || !path.isAbsolute(file) || typeof revision !== 'string' || autosave !== revisionOfText(autosaveText)) return null;
   // Anything but a plain "saved" is unsaved: the careful side.
   const dirty = !('dirty' in note) || note.dirty !== false;
-  const read = async (): Promise<ReopenedFile> => {
+  const until = Date.now() + (limits.timeoutMs ?? REOPEN_TIMEOUT_MS), maxBytes = limits.maxBytes ?? MAX_REOPEN_BYTES;
+  const left = (): number => Math.max(1, until - Date.now());
+  const read = async (): Promise<Read> => {
     // Looked at before it is read: reading a pipe would wait for its writer, a huge file would be read whole.
-    const st = await (limits.stat ?? fs.stat)(file);
-    if (!st.isFile() || st.size > (limits.maxBytes ?? MAX_REOPEN_BYTES)) return { file, dirty, found: 'unreadable', text: null };
-    const text = await fs.readFile(file, 'utf8');
-    return { file, dirty, found: revisionOfText(text) === revision ? 'same' : 'changed', text };
+    if (limits.stat) {
+      try {
+        const st = await within(limits.stat(file), left());
+        if (st === 'late') return 'late';
+        if (!st.isFile() || st.size > maxBytes) return 'unreadable';
+      } catch (err) {
+        return isGone(err) ? 'gone' : 'unreadable';
+      }
+    }
+    const outside = await readOutside(file, maxBytes, !limits.stat, left(), limits.exec ?? process.execPath);
+    return outside === 'failed' ? readHere(file, maxBytes, !limits.stat, left()) : outside;
   };
-  try {
-    const got = await within(read(), limits.timeoutMs ?? REOPEN_TIMEOUT_MS);
-    return got === 'late' ? { file, dirty, found: 'unreadable', text: null } : got;
-  } catch (err) {
-    const gone = !!err && typeof err === 'object' && 'code' in err && (err.code === 'ENOENT' || err.code === 'ENOTDIR');
-    return { file, dirty, found: gone ? 'gone' : 'unreadable', text: null };
-  }
+  const got = await read();
+  if (typeof got === 'string') return { file, dirty, found: got === 'gone' ? 'gone' : 'unreadable', text: null };
+  return { file, dirty, found: revisionOfText(got.text) === revision ? 'same' : 'changed', text: got.text };
 }
