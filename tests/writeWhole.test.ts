@@ -2,11 +2,11 @@
 // middle of writing leaves the file as it was.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, linkSync, lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, chownSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { writeWhole } from '../src/main/writeWhole.ts';
+import { LEFT_AFTER_MS, sweepLeftovers, writeWhole } from '../src/main/writeWhole.ts';
 
 function sandbox(run: (dir: string) => Promise<void>) {
   return async () => {
@@ -114,4 +114,113 @@ test('where no file can be made beside it, or the file is held and cannot be rep
   await assert.rejects(writeWhole(file, 'never', undefined, { replace: async () => { throw coded('EIO'); } }), { code: 'EIO' });
   assert.equal(readFileSync(file, 'utf8'), 'held');
   assert.deepEqual(readdirSync(dir), ['a.konai']);
+}));
+
+// ---- what a file put in another's place must not change (found in the review of this way of writing) ----
+
+test('a file with a name as long as a name may be is written (what is written beside it has a short name of its own)', sandbox(async (dir) => {
+  // 255 bytes: the longest name most file systems take. In Japanese that is some 80 letters.
+  const name = `${'あ'.repeat(83)}.konai`;
+  assert.equal(Buffer.byteLength(name), 255);
+  const file = join(dir, name);
+  try { writeFileSync(file, 'old'); } catch { return; } // (A file system with shorter names: nothing to look at here.)
+  let beside: string[] = [];
+  await writeWhole(file, 'new', async () => { beside = readdirSync(dir).filter((n) => n !== name); });
+  assert.equal(readFileSync(file, 'utf8'), 'new');
+  assert.equal(beside.length, 1, 'written beside it and put in its place, not written in place');
+  assert.deepEqual(readdirSync(dir), [name]);
+}));
+
+test('where no name is left for a file beside it, the file is written in place', sandbox(async (dir) => {
+  const file = join(dir, 'a.konai');
+  writeFileSync(file, 'old');
+  const tooLong = async (to: string, data: string | Uint8Array): Promise<void> => {
+    if (to !== await fs.realpath(file)) throw coded('ENAMETOOLONG');
+    await fs.writeFile(to, data);
+  };
+  await writeWhole(file, 'in place', undefined, { write: tooLong });
+  assert.equal(readFileSync(file, 'utf8'), 'in place');
+}));
+
+// A group this user is in that is not the one its new files get: where there is none, the group cannot be looked at.
+const otherGroup = posix ? (process.getgroups?.() ?? []).find((g) => g !== process.getgid?.()) : undefined;
+
+test('the file keeps its group (a drawing shared with a group stays writable for it)', { skip: otherGroup === undefined }, sandbox(async (dir) => {
+  const file = join(dir, 'a.konai'), gid = otherGroup ?? 0;
+  writeFileSync(file, 'old');
+  try { chownSync(file, statSync(file).uid, gid); } catch { return; } // (A file system that keeps no groups.)
+  chmodSync(file, 0o664);
+  const was = statSync(file);
+  await writeWhole(file, 'new');
+  const now = statSync(file);
+  assert.equal(readFileSync(file, 'utf8'), 'new');
+  assert.equal(now.gid, gid);
+  assert.equal(now.uid, was.uid);
+  assert.equal(now.mode & 0o7777, 0o664);
+  assert.notEqual(now.ino, was.ino, 'put in its place, not written in place');
+  assert.deepEqual(readdirSync(dir), ['a.konai']);
+}));
+
+test('where the group cannot be kept on a file put in its place, the file is written in place: it stays what it was', { skip: !posix }, sandbox(async (dir) => {
+  const file = join(dir, 'a.konai');
+  writeFileSync(file, 'old');
+  chmodSync(file, 0o640);
+  const was = statSync(file);
+  let asked = 0, looked = 0;
+  // The file beside it comes out in another group than the drawing's, and may not be given the drawing's.
+  await writeWhole(file, 'new', async () => { looked++; }, { groupOf: () => was.gid + 1, chown: async () => { asked++; throw coded('EPERM'); } });
+  const now = statSync(file);
+  assert.equal(readFileSync(file, 'utf8'), 'new');
+  assert.equal(asked, 1);
+  assert.equal(looked, 1);
+  assert.deepEqual([now.ino, now.uid, now.gid, now.mode], [was.ino, was.uid, was.gid, was.mode]);
+  assert.deepEqual(readdirSync(dir), ['a.konai']);
+}));
+
+test('a link that leads to no file yet stays a link: the file it leads to is made', { skip: !posix }, sandbox(async (dir) => {
+  const real = join(dir, 'not-yet.konai'), link = join(dir, 'link.konai');
+  symlinkSync(real, link);
+  await writeWhole(link, 'new');
+  assert.equal(lstatSync(link).isSymbolicLink(), true);
+  assert.equal(readFileSync(real, 'utf8'), 'new');
+  assert.deepEqual(readdirSync(dir).sort(), ['link.konai', 'not-yet.konai']);
+}));
+
+test('what is written beside the file is never open to more people than the file itself', { skip: !posix }, sandbox(async (dir) => {
+  const file = join(dir, 'a.konai');
+  writeFileSync(file, 'old');
+  chmodSync(file, 0o600);
+  // The permissions of what was written, looked at the moment it is on the disk.
+  const seen: string[] = [];
+  const watched = async (to: string, data: string | Uint8Array, options?: { mode?: number; flag?: string }): Promise<void> => {
+    await fs.writeFile(to, data, options);
+    seen.push((statSync(to).mode & 0o777).toString(8));
+  };
+  await writeWhole(file, 'new', undefined, { write: watched });
+  assert.deepEqual(seen, ['600']);
+  assert.equal(statSync(file).mode & 0o777, 0o600);
+  // A new file gets what new files get here.
+  await writeWhole(join(dir, 'new.konai'), 'new', undefined, { write: watched });
+  writeFileSync(join(dir, 'usual'), '');
+  assert.equal(seen[1], (statSync(join(dir, 'usual')).mode & 0o777).toString(8));
+}));
+
+test('what an app that died left beside its drawings is taken away at the next save there, once it is old', sandbox(async (dir) => {
+  const old = new Date(Date.now() - LEFT_AFTER_MS - 60000);
+  const left = join(dir, '.konai-save-0123456789ab.tmp'), fresh = join(dir, '.konai-save-ba9876543210.tmp');
+  const others = join(dir, '.b.konai.0123456789ab.tmp'), folder = join(dir, '.konai-save-aaaaaaaaaaaa.tmp');
+  writeFileSync(left, 'half a drawing');
+  utimesSync(left, old, old);
+  // One being written just now (by another konai-draw), another program's file, and a folder are left alone.
+  writeFileSync(fresh, 'being written');
+  writeFileSync(others, 'not ours');
+  utimesSync(others, old, old);
+  mkdirSync(folder);
+  utimesSync(folder, old, old);
+  await writeWhole(join(dir, 'a.konai'), 'new');
+  assert.deepEqual(readdirSync(dir).sort(), ['.b.konai.0123456789ab.tmp', '.konai-save-aaaaaaaaaaaa.tmp', '.konai-save-ba9876543210.tmp', 'a.konai']);
+  // By itself: what is old by the clock handed in goes.
+  assert.deepEqual(await sweepLeftovers(dir, Date.now() + LEFT_AFTER_MS + 60000), ['.konai-save-ba9876543210.tmp']);
+  assert.equal(existsSync(fresh), false);
+  assert.deepEqual(await sweepLeftovers(join(dir, 'no-such-folder')), []);
 }));
