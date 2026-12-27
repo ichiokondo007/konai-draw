@@ -4,8 +4,10 @@
 //   its words; its empty inside still picks what lies behind it; a selected arrow's end dot is still dragged.
 // - テンプレートから作る: Ctrl+Enter places the chosen template right after it was chosen with a click (the
 //   click's card is drawn again, and the focus used to fall out of the window, where only Esc was heard).
+// - PNG・SVG の書き出し: the save dialog of a drawing saved to a file starts in that file's folder, offering the
+//   drawing's name (it used to start in the home folder, as 無題.png, whatever was open).
 // Every wait is for a condition (see `until`), none for a time.
-module.exports = async function usability({ stub, sleep, check, wc, js, key, drag, click }) {
+module.exports = async function usability({ stub, sleep, check, wc, js, key, drag, click, fs, path, profile }) {
   stub.msgResponse = 1; // "don't save" when asked about the drawing before
   const until = async (what, code, ms = 20000) => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (await js(code)) return true;
@@ -191,4 +193,69 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
   check('templates: an Enter that ends a conversion (isComposing) places nothing, in a box of the window or with the focus on the page', inBox && await stays(`${windowOpen} && ${count} === 0`), JSON.stringify([inBox, await js(count)]));
   await key('Escape');
   await until('Esc closes the template window', `document.getElementById('template-window').hidden`);
+
+  // Where an export's save dialog starts. The dialog is the stub's (main.cjs): what it was asked is read, and it
+  // answers Cancel unless a file is set.
+  {
+    const dir = path.join(profile, 'export-start'), konai = path.join(dir, 'hand.konai'), png = path.join(dir, 'hand.png');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(konai, JSON.stringify({ type: 'konai-draw', version: 2, elements: [{ id: 'box1', type: 'rectangle', x: 300, y: 200, width: 160, height: 80 }], appState: {} }));
+    /** The options the save dialog is opened with by `go`; null when none opened. */
+    const asked = async (go) => {
+      stub.lastSaveOptions = null;
+      await go();
+      for (const end = Date.now() + 20000; Date.now() < end && !stub.lastSaveOptions; await sleep(25));
+      return stub.lastSaveOptions;
+    };
+    const open = async (file, isFiles) => {
+      stub.nextOpen = { canceled: false, filePaths: [file] };
+      wc.send('menu', 'open');
+      await until(`${path.basename(file)} is open`, `${count} === 1 && (window.__konaiDebug.state.filePath === null) === ${!isFiles}`);
+      stub.nextOpen = null;
+    };
+    const menu = (action) => () => { wc.send('menu', action); };
+    const selectionPng = async () => {
+      await js(`window.__konaiDebug.select(['box1'])`);
+      const [x, y] = (await js(`window.__konaiDebug.frameOnScreen().center`)).map(Math.round);
+      wc.sendInputEvent({ type: 'mouseMove', x, y });
+      wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'right', clickCount: 1 });
+      wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'right', clickCount: 1 });
+      await until('the context menu is open', `!document.getElementById('context-menu').hidden`);
+      await click('#context-menu [data-item=savePng]');
+    };
+    stub.nextSave = null;
+    await fresh();
+    await open(konai, true);
+    await js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+    const whole = await asked(menu('exportPng'));
+    check('export: a saved drawing\'s PNG is offered in the drawing\'s folder, under the drawing\'s name', whole?.defaultPath === png, String(whole?.defaultPath));
+    check('export: the dialog is told to ask before writing over a file', whole?.properties?.includes('showOverwriteConfirmation') === true, JSON.stringify(whole?.properties));
+    const svg = await asked(menu('exportSvg'));
+    check('export: a saved drawing\'s SVG is offered in the drawing\'s folder, under the drawing\'s name', svg?.defaultPath === path.join(dir, 'hand.svg'), String(svg?.defaultPath));
+    const part = await asked(selectionPng);
+    check('export: the selection\'s PNG keeps its name (選択範囲.png), in the drawing\'s folder', part?.defaultPath === path.join(dir, '選択範囲.png'), String(part?.defaultPath));
+    // A path the page says, which the user never chose: not taken (a tiny stand-in picture; the dialog is cancelled).
+    const lied = await asked(() => js(`void window.konai.exportPng('data:image/png;base64,AAAA', undefined, null, ${JSON.stringify(path.join(profile, 'never-chosen', 'x.konai'))})`));
+    check('export: a file the user never chose does not decide where the dialog starts', lied?.defaultPath === '無題.png', String(lied?.defaultPath));
+    // The picture written, carrying its drawing; opened, it is a drawing with no file: 無題 again, not the picture's
+    // own path (so the picture is not offered to be written over).
+    stub.nextSave = { canceled: false, filePath: png };
+    await asked(menu('exportPng'));
+    for (const end = Date.now() + 20000; Date.now() < end && !fs.existsSync(png); await sleep(25));
+    stub.nextSave = null;
+    await open(png, false);
+    const carried = await asked(menu('exportPng'));
+    check('export: a drawing opened from a PNG that carries it has no file: 無題.png, not the PNG\'s own path', fs.existsSync(png) && carried?.defaultPath === '無題.png', String(carried?.defaultPath));
+    // The drawing's folder gone: the name alone (the dialog starts where the system says).
+    await open(konai, true);
+    fs.rmSync(dir, { recursive: true, force: true });
+    const gone = await asked(menu('exportPng'));
+    check('export: with the drawing\'s folder gone, the name alone is offered', gone?.defaultPath === 'hand.png', String(gone?.defaultPath));
+    // A drawing never saved: as before.
+    await fresh();
+    await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', key: 'u', x: 300, y: 200, width: 160, height: 80 } }])`);
+    await until('a box is drawn', `${count} === 1`);
+    const unsaved = [await asked(menu('exportPng')), await asked(menu('exportSvg'))];
+    check('export: a drawing never saved is offered as 無題.png and 無題.svg, with no folder', unsaved[0]?.defaultPath === '無題.png' && unsaved[1]?.defaultPath === '無題.svg', JSON.stringify(unsaved.map((o) => o?.defaultPath)));
+  }
 };

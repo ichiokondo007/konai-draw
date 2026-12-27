@@ -203,11 +203,14 @@ export interface KonaiApi {
   openImages(): Promise<PickedImages | null>;
   /** Save to `path` when it is one the user chose before, else ask. Resolves to the path written, or null. */
   saveFile(text: string, path?: string | null): Promise<string | null>;
-  /** Ask where to save the PNG, offering `name` (else 無題.png). Resolves to the path written, or null. */
+  /**
+   * Ask where to save the PNG. Resolves to the path written, or null. `of`: the file the drawing is saved to
+   * (null: none) — the dialog starts in its folder, offering `name`, else the drawing's name (with no file: 無題.png).
+   */
   /** `drawing`: the text of what the picture shows, to go into the file with it (see main/pngExport.ts); null: none. */
-  exportPng(dataUrl: string, name?: string, drawing?: string | null): Promise<string | null>;
-  /** An SVG konai-draw made, written where the user says: the path, or null. */
-  exportSvg(svg: string): Promise<string | null>;
+  exportPng(dataUrl: string, name?: string, drawing?: string | null, of?: string | null): Promise<string | null>;
+  /** An SVG konai-draw made, written where the user says: the path, or null. `of`: as exportPng's. */
+  exportSvg(svg: string, of?: string | null): Promise<string | null>;
   /** Put the PNG on the system clipboard. Resolves to false when it could not. */
   copyPng(dataUrl: string): Promise<boolean>;
   /** Put a short text on the system clipboard. Resolves to false when it could not. */
