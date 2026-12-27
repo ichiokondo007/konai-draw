@@ -265,8 +265,10 @@ module.exports = async (ctx) => {
   fs.writeFileSync(oldPath, JSON.stringify({ type: 'konai-draw', version: 1, elements: [{ id: 'old1', type: 'text', x: 10, y: 10, width: 5, height: 25, text: '旧ファイルの文字', fontSize: 20 }], appState: {} }));
   stub.nextOpen = { canceled: false, filePaths: [oldPath] };
   await menuCmd('open');
-  const old = (await els()).find((e) => e.id === 'old1');
-  check('old text is re-measured in the new font', !!old && old.fontFamily === 'yusei-magic' && old.width > 50, old && String(old.width));
+  // (Measured once its font is loaded, a moment after the file is open.)
+  const oldText = async () => (await els()).find((e) => e.id === 'old1');
+  await soon('old text is re-measured in the new font', async () => { const old = await oldText(); return !!old && old.fontFamily === 'yusei-magic' && old.width > 50; }, async () => String((await oldText())?.width));
+  const old = await oldText();
   check('opening an old file does not count as an unsaved change', !(await js(`window.__konaiDebug.state.dirty`)) && !(await js(`window.__konaiDebug.history.canUndo()`)));
 
   // A font finishing its load must not write unrecorded changes (a preview, a nudge) into the undo history.
@@ -6482,8 +6484,9 @@ module.exports = async (ctx) => {
 
     // The person's change goes to the file by itself, a moment after they stop.
     const savesBefore = await D('live.saves');
-    await js(`window.__konaiDebug.applyOps([{ op: 'update', id: 'web', set: { label: '画面' } }])`);
-    await js(`(() => { const d = window.__konaiDebug; d.state.dirty = true; })()`);
+    // (The change and its mark of unsaved in one go: the mark set a moment later — on a busy machine after the
+    // save had begun — made the drawing unsaved again, and it was saved a second time.)
+    await js(`(() => { const d = window.__konaiDebug; d.applyOps([{ op: 'update', id: 'web', set: { label: '画面' } }]); d.state.dirty = true; })()`);
     await until('the person\'s change to be saved by itself', async () => await D('live.saves') !== savesBefore);
     await until('the saved file to have the person\'s change', async () => onDisk().elements.find((e) => e.key === 'web').labels.center === '画面' && await D('s.dirty') === false);
     // Saved once, not twice: a second save must not happen, so a fixed wait stays and the count is looked at after it.
