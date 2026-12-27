@@ -150,6 +150,8 @@ async function start() {
       editor.cancelTableColors();
       if (editor.editing) editor.finishEditing();
       await editor.flushAutosave();
+      // A save being written is let end (the window waits a little, not for ever): the autosave then says it is saved.
+      await editor.savesOver();
     });
     try {
       const prefs = await api.loadPrefs();

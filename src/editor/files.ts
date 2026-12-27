@@ -22,7 +22,28 @@ export function installFiles(editor: Editor): void {
   /** The id tags of the last render that asked for them (see renderDrawing): for the tests. */
   let lastIdTags: IdTag[] = [];
 
+  // ---------- the saves of the drawing that is open ----------
+  // A file is written by the main process, and on a slow disk that takes a while. Meanwhile the drawing can be
+  // changed, saved again, saved elsewhere or replaced: what the answer says is about the drawing as it was written.
+  /** Counts the drawings opened: the answer to a save of one before says nothing about the one that is open. */
+  let drawing = 0;
+  /** The saves of this drawing in the order they were begun, and the latest whose answer was taken: an older one's is not. */
+  let begun = 0, answered = 0;
+  /** The save being written to the drawing's file; and the one that asks for a file (the latest of those). */
+  let writing: Promise<boolean> | null = null, naming: Promise<boolean> | null = null;
+  /** The next save, waiting for those to end: one however often it is asked for — it writes the drawing as it is then. */
+  let waiting: { byItself: boolean; done: Promise<boolean>; settle: (saved: boolean | Promise<boolean>) => void } | null = null;
+  /** `state.edits` when the file could not be written: the same is not tried again by itself (each try would tell the person of it). */
+  let failedAt: number | null = null;
+
+  function forgetSaves() {
+    drawing++;
+    waiting?.settle(false);
+    writing = naming = waiting = failedAt = null;
+  }
+
   function loadScene(result: SceneData, filePath: string | null) {
+    forgetSaves();
     editor.action = null;
     editor.nudging = false;
     images.replaceAll(result.files ?? {});
@@ -73,14 +94,18 @@ export function installFiles(editor: Editor): void {
     if (editor.editing) editor.finishEditing();
     if (!(await okToReplace())) return;
     loadScene({ elements: [], appState: { ...DEFAULT_APP_STATE } }, null);
+    const opened = drawing, edits = state.edits;
     // A new drawing lies in no folder (no folder's settings), and starts in the settings' default theme.
     await editor.loadSettings().catch(() => undefined);
+    if (drawing !== opened) return;
     const usual = state.settingsLayer.defaults.theme;
     if (usual) editor.useTheme(usual, true);
     // The settings' default template: the new drawing is a copy of it (not a change to be saved, nor a step to undo).
     const start = state.settingsLayer.defaults.template;
     if (start) {
       await editor.loadTemplates().catch(() => undefined);
+      // Another drawing was opened meanwhile, or something was drawn in this one: that is not made away with.
+      if (drawing !== opened || state.edits !== edits) return;
       if (editor.applyOps([{ op: 'template', id: start }]).ok) {
         history.reset(state.elements, state.kinds);
         state.dirty = false;
@@ -110,23 +135,79 @@ export function installFiles(editor: Editor): void {
     await editor.loadSettings().catch(() => undefined);
   }
 
-  async function saveFile(saveAs: boolean) {
-    if (!api) return;
+  /** The person is at work on something: a save by itself is left for later (liveSync.ts comes back to it). */
+  const atWork = (): boolean => !!editor.action || !!editor.editing || !!state.live?.waiting || document.getElementById('table-colors')?.hidden === false;
+
+  function saveFile(saveAs: boolean, byItself = false): Promise<boolean> {
+    if (!api) return Promise.resolve(false);
+    // 名前を付けて保存 waits for nothing: a file that cannot be written just now (a network gone away) must not
+    // keep the drawing from being saved elsewhere.
+    if (saveAs || !(writing || naming)) return beginSave(saveAs, byItself);
+    if (waiting) {
+      waiting.byItself &&= byItself;
+      return waiting.done;
+    }
+    let settle: (saved: boolean | Promise<boolean>) => void = () => undefined;
+    const done = new Promise<boolean>((resolve) => { settle = resolve; });
+    waiting = { byItself, done, settle };
+    return done;
+  }
+
+  function beginSave(saveAs: boolean, byItself: boolean): Promise<boolean> {
+    const asks = saveAs || !state.filePath;
+    const run: Promise<boolean> = writeDrawing(saveAs, byItself, asks).finally(() => {
+      if (writing === run) writing = null;
+      if (naming === run) naming = null;
+      nextSave();
+    });
+    if (asks) naming = run;
+    else writing = run;
+    return run;
+  }
+
+  /** The save that waited begins, when nothing is in its way any more — and there is something left to write. */
+  function nextSave() {
+    if (!waiting || writing || naming) return;
+    const next = waiting;
+    waiting = null;
+    // (No file: the dialog it waited for was cancelled. It is not asked a second time.)
+    next.settle(!state.filePath ? false : !state.dirty ? true : beginSave(false, next.byItself));
+  }
+
+  async function writeDrawing(saveAs: boolean, byItself: boolean, asks: boolean): Promise<boolean> {
+    if (!api) return false;
+    const of = drawing, nth = ++begun;
+    if (byItself && (atWork() || state.edits === failedAt)) return false;
     if (editor.editing) editor.finishEditing();
     // What the file holds that was not seen yet is taken in first: saving never writes over a change made outside.
     if (!saveAs) await editor.liveSettle();
-    const text = editor.sceneText();
+    if (of !== drawing || (byItself && atWork())) return false;
+    const text = editor.sceneText(), edits = state.edits;
     const path = await api.saveFile(text, saveAs ? null : state.filePath);
-    if (!path) return;
+    // The drawing was replaced meanwhile, or saved elsewhere by a save begun after this one: what is open is another's.
+    if (of !== drawing || nth < answered) return false;
+    if (!path) {
+      if (!asks) failedAt = edits;
+      return false;
+    }
+    answered = nth;
     const moved = path !== state.filePath;
+    // (A save to the file before is not waited for any more.)
+    if (moved) writing = null;
     state.filePath = path;
-    state.dirty = false;
+    // What was changed while the file was written is not in it.
+    state.dirty = state.edits !== edits;
     editor.liveArm(text, !moved);
     editor.updateTitle();
     // The autosave says which file the drawing is saved to: said anew at once (an app that is gone a moment
     // after saving must find its drawing saved, in the file just named), not when the timer runs out.
     await editor.flushAutosave();
     if (moved) await editor.loadSettings().catch(() => undefined);
+    return true;
+  }
+
+  async function savesOver() {
+    while (writing) await writing.catch(() => false);
   }
 
   /** The box round the elements as drawn, their labels and arrowheads too (see core/navigation.ts). */
@@ -235,13 +316,14 @@ export function installFiles(editor: Editor): void {
   async function exportPng() {
     if (!api) return;
     if (editor.editing) editor.finishEditing();
+    // (Before the picture is drawn, which waits for fonts and pictures: what it carries is what it shows.)
+    const text = carried(state.elements, true);
     const png = await renderPng(state.elements);
     if (!png) {
       editor.toast('書き出す絵がありません');
       return;
     }
-    const drawing = carried(state.elements, true);
-    if (await api.exportPng(png, undefined, drawing, state.filePath) && drawing === null) editor.toast(NOT_CARRIED);
+    if (await api.exportPng(png, undefined, text, state.filePath) && text === null) editor.toast(NOT_CARRIED);
   }
 
   /**
@@ -272,11 +354,12 @@ export function installFiles(editor: Editor): void {
 
   async function saveSelectionPng() {
     if (!api) return;
+    if (editor.editing) editor.finishEditing();
+    // The picture carries what was selected (not the blurs drawn over it), as it is when the picture is begun.
+    const text = carried(editor.selected(), false);
     const png = await selectionPng();
     if (!png) return;
-    // The picture carries what was selected (not the blurs drawn over it).
-    const drawing = carried(editor.selected(), false);
-    if (await api.exportPng(png, SELECTION_FILE_NAME, drawing, state.filePath) && drawing === null) editor.toast(NOT_CARRIED);
+    if (await api.exportPng(png, SELECTION_FILE_NAME, text, state.filePath) && text === null) editor.toast(NOT_CARRIED);
   }
 
   editor.loadScene = loadScene;
@@ -284,6 +367,7 @@ export function installFiles(editor: Editor): void {
   editor.newFile = newFile;
   editor.openFile = openFile;
   editor.saveFile = saveFile;
+  editor.savesOver = savesOver;
   editor.exportPng = exportPng;
   editor.exportSvg = exportSvg;
   editor.renderDrawing = async (text, region, maxSide, showIds = false) => {

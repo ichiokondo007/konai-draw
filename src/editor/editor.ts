@@ -292,6 +292,8 @@ export interface EditorState {
   minimapOpen: boolean;
   filePath: string | null;
   dirty: boolean;
+  /** How many changes were made to the drawing so far, whoever made them (see markChanged): a save tells by it whether the drawing is still what it wrote. */
+  edits: number;
   /** Counts the recorded changes, undo, redo and opened drawings: an agent says which it worked from (see applyOps). */
   revision: number;
   copiedStyle: StylePatch | null;
@@ -362,6 +364,8 @@ export interface Editor {
   /** Write the autosave now instead of when the timer runs out. */
   flushAutosave(): Promise<void>;
   sceneText(): string;
+  /** The drawing changed: it is not what its file holds. Every change goes through here (or counts itself in `state.edits`), so that a save being written does not call it saved. */
+  markChanged(): void;
   /** Record the current elements as an undo step and mark the file as changed. */
   commit(): void;
   /** Apply a list of operations as one undo step, all or nothing (see core/ops.ts and applyOpsNow). */
@@ -430,7 +434,14 @@ export interface Editor {
   loadScene(result: SceneData, filePath: string | null): void;
   newFile(): Promise<void>;
   openFile(): Promise<void>;
-  saveFile(saveAs: boolean): Promise<void>;
+  /**
+   * Saves the drawing to its file, or asks for one (`saveAs`, or a drawing that has none). Whether it was saved: it
+   * may be unsaved again by then (`state.dirty`), when it was changed while the file was written. `byItself`: not
+   * asked for by the person — left for later while they are at work on something.
+   */
+  saveFile(saveAs: boolean, byItself?: boolean): Promise<boolean>;
+  /** Resolves when no save to the drawing's file is being written (one waiting for a dialog is not waited for). */
+  savesOver(): Promise<void>;
   exportPng(): Promise<void>;
   /** The drawing as an SVG file, where the user says. */
   exportSvg(): Promise<void>;
@@ -672,6 +683,7 @@ export function createEditor(): Editor {
     windowPositions: {},
     filePath: null,
     dirty: false,
+    edits: 0,
     revision: 0,
     /** Style taken by "copy style"; kept for this run only. */
     copiedStyle: null,
@@ -897,10 +909,15 @@ export function createEditor(): Editor {
 
   const sceneText = () => serialize(state.elements, appStateNow(), images.files());
 
+  function markChanged() {
+    state.dirty = true;
+    state.edits++;
+  }
+
   function commit() {
     history.commit(state.elements, state.kinds);
     state.revision++;
-    state.dirty = true;
+    markChanged();
     afterChange();
   }
 
@@ -1042,7 +1059,7 @@ export function createEditor(): Editor {
     nudging: false,
     pointerScreen: null,
     selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave,
-    sceneText, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
+    sceneText, markChanged, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),
     applyStyles: notInstalled('applyStyles'),
@@ -1072,6 +1089,7 @@ export function createEditor(): Editor {
     newFile: notInstalled('newFile'),
     openFile: notInstalled('openFile'),
     saveFile: notInstalled('saveFile'),
+    savesOver: notInstalled('savesOver'),
     exportPng: notInstalled('exportPng'),
     exportSvg: notInstalled('exportSvg'),
     renderDrawing: notInstalled('renderDrawing'),

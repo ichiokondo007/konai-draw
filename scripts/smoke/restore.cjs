@@ -6483,8 +6483,8 @@ module.exports = async (ctx) => {
 
     // The person's change goes to the file by itself, a moment after they stop.
     // (What was undone and done again above is saved by itself too: that save is over before the change below is
-    // made. A change made while it was on its way — on a busy machine — was counted with it and, the drawing
-    // marked saved when that save ended, never written: see the note in the pull request.)
+    // made. A change made while it is on its way — on a busy machine — is written by a save of its own after it:
+    // the saves counted below would then be two. What is changed while a save is written is looked at in saving.cjs.)
     await until('the save of what was done before to be over', async () => await D('s.dirty === false && live.saving === false'));
     // That save, too, is made once: one that follows it by itself must not happen, so a fixed wait stays, and the
     // saves are counted from after it. (Counted from at once, a second save 0.1 s later took the change below with
