@@ -1,7 +1,7 @@
 // The pointer on the canvas: draw, select, move, resize, turn, erase and pan; the wheel; double-click.
 import { DEFAULT_FONT_SIZE, bounds, createElement, sizeFromDrag, addPoint, isTooSmall, placeText, styleFor } from '../core/elements.ts';
 import { canHoldLabels, labelBoxes, labelPosAt } from '../core/labels.ts';
-import { eraserHits, eraserPath, elementsInBox, pickHandle, resizeBox, move, ROTATION_GAP, resizeRotated, scaleInGroup } from '../core/hit.ts';
+import { eraserHits, eraserNear, eraserPath, elementsInBox, pickHandle, resizeBox, move, ROTATION_GAP, resizeRotated, scaleInGroup } from '../core/hit.ts';
 import { pickAt } from '../core/pick.ts';
 import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, rotatePoint } from '../core/rotate.ts';
 import { toolCursor, ROTATE } from '../core/cursors.ts';
@@ -270,9 +270,11 @@ export function installPointer(editor: Editor): void {
   /** Erases what the eraser passed over on its way from where it was last to (x, y), not only what lies at (x, y). */
   function eraseAt(erasing: EraseAction, x: number, y: number) {
     const tolerance = 8 / state.view.zoom;
-    const path = eraserPath(erasing.last, [x, y], tolerance);
-    erasing.last = [x, y];
-    const next = state.elements.filter((el) => !path.some(([px, py]) => eraserHits(el, px, py, tolerance)));
+    const from = erasing.last, to: Point = [x, y];
+    const path = eraserPath(from, to, tolerance);
+    erasing.last = to;
+    // Only what the stroke comes near is tried along the way (see eraserNear).
+    const next = state.elements.filter((el) => !(eraserNear(el, from, to, tolerance) && path.some(([px, py]) => eraserHits(el, px, py, tolerance))));
     if (next.length !== state.elements.length) {
       editor.setElements(next);
       erasing.erased = true;

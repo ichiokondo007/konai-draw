@@ -6210,8 +6210,15 @@ module.exports = async (ctx) => {
     check('live: the selection and the view stay as they were', await D('[...s.selectedIds].join()') === selBefore && JSON.stringify(await view()) === JSON.stringify(viewBefore), JSON.stringify([await view(), viewBefore]));
     check('live: what came in is lit and said in a line; the drawing is as saved as its file', await D('live.lit && live.lit.ids.size') === 2 && (await noticeNow()) === 'ファイルが更新されました：1 個を足し、1 個を直しました' && await D('s.dirty') === false
       && await D('JSON.stringify(live.last)').then((t) => { const l = JSON.parse(t); return l.added === 1 && l.changed === 1 && l.removed === 0 && l.conflicts === 0; }), await noticeNow());
+    const litAt = await D('live.lit ? live.lit.at : null');
     if (shotDir) { await sleep(120); fs.writeFileSync(path.join(shotDir, '1-change-lit.png'), (await wc.capturePage()).toPNG()); }
-    await soon('live: the light goes out by itself', async () => await D('live.lit') === null);
+    // How long the light stays is looked at by the page's own clock, from when it was lit to the first frame
+    // without it: two and a half seconds, and a frame or two. (Waited for with ten seconds to spare, a light that
+    // stays eight seconds went by unseen.) On a busy machine frames come late: the three seconds are given as
+    // many times over as the page is slower just now (see heldUp in wait.cjs).
+    const litFor = await js(`new Promise((ok) => { const live = window.__konaiDebug.state.live, at = ${JSON.stringify(litAt)}, end = performance.now() + 10000; const look = () => { if (live.lit === null) ok(performance.now() - at); else if (performance.now() > end) ok(null); else requestAnimationFrame(look); }; look(); })`);
+    const heldLit = await heldUp();
+    check('live: the light goes out by itself', typeof litAt === 'number' && litFor !== null && litFor < 3000 * heldLit, JSON.stringify({ litForMs: litFor === null ? 'still lit after 10 s' : Math.round(litFor), heldUp: Math.round(heldLit * 100) / 100 }));
 
     // One step of the history: undone and done again, and said.
     await key('z', ['control']); await sleep(300);
@@ -6450,7 +6457,11 @@ module.exports = async (ctx) => {
     await menuCmd('saveAs');
     stub.nextSave = null;
     // (Told in a file the main process writes a moment after the save.)
-    await soon('live: the app tells which drawing it has open; it is not linked until the file changes outside', async () => sameFile(lineOf()?.file, file) && lineOf().selected.length === 0 && await D('live.linked') === false && await js(`document.getElementById('live-indicator').hidden`), () => JSON.stringify(lineOf()));
+    await until('the app to tell which drawing it has open', () => sameFile(lineOf()?.file, file));
+    // Not linked is something that must not happen: there is nothing to wait for, so a fixed wait stays, and it is
+    // looked at once after it (a drawing linked by its own save 0.4 s later went by unseen when this was waited for).
+    await sleep(700);
+    check('live: the app tells which drawing it has open; it is not linked until the file changes outside', sameFile(lineOf()?.file, file) && lineOf().selected.length === 0 && await D('live.linked') === false && await js(`document.getElementById('live-indicator').hidden`), JSON.stringify(lineOf()));
 
     // An agent's change: named as the AI's, and from then on the drawing is linked.
     const first = await agent((doc) => { boxLike(doc, 'db', 'cache', 0, 160, 'Cache'); });
@@ -6466,8 +6477,10 @@ module.exports = async (ctx) => {
     await js(`window.__konaiDebug.applyOps([{ op: 'update', id: 'web', set: { label: '画面' } }])`);
     await js(`(() => { const d = window.__konaiDebug; d.state.dirty = true; })()`);
     await until('the person\'s change to be saved by itself', async () => await D('live.saves') !== savesBefore);
-    // (The save is counted when it begins; the file is whole and the drawing is no longer changed a moment after.)
-    await soon('live: while linked, the person\'s change is saved to the file by itself', async () => await D('live.saves') === savesBefore + 1 && onDisk().elements.find((e) => e.key === 'web').labels.center === '画面' && onDisk().elements.some((e) => e.key === 'cache') && await D('s.dirty') === false);
+    await until('the saved file to have the person\'s change', async () => onDisk().elements.find((e) => e.key === 'web').labels.center === '画面' && await D('s.dirty') === false);
+    // Saved once, not twice: a second save must not happen, so a fixed wait stays and the count is looked at after it.
+    await sleep(300);
+    check('live: while linked, the person\'s change is saved to the file by itself', await D('live.saves') === savesBefore + 1 && onDisk().elements.find((e) => e.key === 'web').labels.center === '画面' && onDisk().elements.some((e) => e.key === 'cache') && await D('s.dirty') === false, JSON.stringify({ saves: await D('live.saves'), before: savesBefore }));
 
     // What is selected is told through the state file.
     await js(`(() => { const d = window.__konaiDebug; d.select(d.state.elements.filter((e) => e.key === 'api' || e.key === 'api>db').map((e) => e.id)); })()`);
@@ -6526,8 +6539,10 @@ module.exports = async (ctx) => {
     // What a change looks like depends on how long ago the person touched the app (a change within two seconds of
     // a touch is shown shorter; the view goes after one only three seconds after). The checks below are of a
     // person who has not touched it for a while: that is said to the app here, in place of waiting those seconds
-    // by the clock each time (some forty seconds in all).
-    const longUntouched = () => D('(live.touched = -1e9, true)');
+    // by the clock each time (some forty seconds in all). Said as just over the limit — touched 2.2 s ago where
+    // two seconds is the limit, 3.1 s where three is — not as long ago: a limit grown longer (a show that stays
+    // short for a minute, a view that waits a minute to follow) then fails the checks, as it did when they waited.
+    const untouchedFor = (ms) => D(`(live.touched = performance.now() - ${ms}, true)`);
     const by = async (k) => (await els()).find((e) => e.key === k);
     const noticeNow = () => js(`(() => { const n = document.getElementById('live-notice'); return n.hidden ? '' : document.getElementById('live-words').textContent; })()`);
     const dir = path.join(profile, 'live3');
@@ -6598,7 +6613,7 @@ module.exports = async (ctx) => {
     const seen = async (k) => (await shown()).find((e) => e.key === k);
     const countBefore = (await els()).length;
     // (The person has not touched anything for a while: the show takes its full time.)
-    await longUntouched();
+    await untouchedFor(2200);
     await clock(20000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'mail', label: 'メール' }, { key: 'queue', label: 'キュー' }], edges: [{ from: 'api', to: 'queue' }, { from: 'queue', to: 'mail' }] }]);
     const motion = JSON.parse(await D('JSON.stringify(live.motion)'));
@@ -6616,7 +6631,7 @@ module.exports = async (ctx) => {
       if (!shotDir) return;
       for (let t = 0, n = 0; t <= total + 50; t += 50, n++) { await clock(from + t); await sleep(60); fs.writeFileSync(path.join(shotDir, `${name}-${String(n).padStart(2, '0')}.png`), (await wc.capturePage()).toPNG()); }
     };
-    await longUntouched();
+    await untouchedFor(2200);
     await clock(24000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'f1', label: '検索' }, { key: 'f2', label: '索引' }, { key: 'f3', label: '集計' }], edges: [{ from: 'api', to: 'f1' }, { from: 'f1', to: 'f2' }, { from: 'f2', to: 'f3' }] }]);
     await film('3-2-appearing', 24000, JSON.parse(await D('JSON.stringify(live.motion)'))?.total ?? 600);
@@ -6629,7 +6644,7 @@ module.exports = async (ctx) => {
     mouse('mouseMove', 1100, 700); mouse('mouseDown', 1100, 700); mouse('mouseUp', 1100, 700); await sleep(200);
     check('polish: a press of the person ends the show at once', midShow < allNow && await D('live.motion') === null && (await shown()).length === allNow, `${midShow} ${allNow}`);
     // The next change ends the show before it and begins its own.
-    await longUntouched();
+    await untouchedFor(2200);
     await clock(40000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'm1', label: '監視' }], edges: [{ from: 'log', to: 'm1' }] }]);
     await clock(40010);
@@ -6648,7 +6663,7 @@ module.exports = async (ctx) => {
     await key('v');
     // Less motion: by the app's own setting, and by the system's wish.
     await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; })()`);
-    await longUntouched();
+    await untouchedFor(2200);
     await clock(50000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'q1', label: '静か' }], edges: [{ from: 'w1', to: 'q1' }] }]);
     check('polish: with 動き off the change is there at once — still lit and said', await D('live.motion') === null && !!(await seen('q1')) && await D('live.lit.ids.size') === 2 && (await noticeNow()) === 'AI が 2 個を足しました', await noticeNow());
@@ -6681,7 +6696,7 @@ module.exports = async (ctx) => {
     const placeNow = async (k) => { const e = await seen(k); return e ? { x: e.x, y: e.y } : null; };
     const webLine = await D(`(() => { const w = s.elements.find((e) => e.key === 'web'); return s.elements.find((e) => e.startBinding?.elementId === w.id || e.endBinding?.elementId === w.id)?.id ?? null; })()`);
     const lineNow = async () => (await shown()).find((e) => e.id === webLine);
-    await longUntouched();
+    await untouchedFor(2200);
     await clock(60000);
     const web0 = await by('web'), line0 = await lineNow();
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 200 }]);
@@ -6697,12 +6712,12 @@ module.exports = async (ctx) => {
     await clock(60250);
     check('polish: after 240 ms the box stands in its place and the show is over', await D('live.motion') === null && near((await placeNow('web')).y, web0.y + 200, 0.01));
     // The next change while one slides: the box goes on from where it is shown — whether the next change moves it again or not.
-    await longUntouched();
+    await untouchedFor(2200);
     await clock(62000);
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: -200 }]);
     await film('3-3-sliding', 62000, 240);
     await clock(64000);
-    await longUntouched();
+    await untouchedFor(2200);
     await clock(64100);
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 200 }]);
     await clock(64180);
@@ -6723,7 +6738,7 @@ module.exports = async (ctx) => {
     check('polish: what was added waits for the slide (240 ms), then appears', before240 && !!s1in && s1in.opacity > 0 && s1in.opacity < 100 && near((await placeNow('web')).x, web0.x + 300, 0.01), JSON.stringify([before240, s1in]));
     // A touch ends a slide too.
     await clock(66000);
-    await longUntouched();
+    await untouchedFor(2200);
     await agentOps([{ op: 'move', ids: ['web'], dx: -300, dy: -200 }]);
     const sliding = (await D('live.motion.moving')) === 1;
     await wc.sendInputEvent({ type: 'mouseDown', x: 1180, y: 150, button: 'left', clickCount: 1 }); await wc.sendInputEvent({ type: 'mouseUp', x: 1180, y: 150, button: 'left', clickCount: 1 }); await sleep(150);
@@ -6732,7 +6747,7 @@ module.exports = async (ctx) => {
     await key('Escape'); await sleep(100);
     // No slide: with less motion, out of sight at both ends, and a move one would not see.
     await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; })()`);
-    await longUntouched();
+    await untouchedFor(2200);
     await clock(68000);
     await agentOps([{ op: 'move', ids: ['web'], dx: 0, dy: 120 }]);
     check('polish: with 動き off a moved box stands in its place at once', await D('live.motion') === null && near((await placeNow('web')).y, web0.y + 120, 0.01) && (await noticeNow()) === 'AI が 1 個を動かしました', await noticeNow());
@@ -6745,7 +6760,7 @@ module.exports = async (ctx) => {
     await js(`(() => { const d = window.__konaiDebug; d.state.view = ${viewWas}; window.dispatchEvent(new Event('resize')); })()`);
     await sleep(200);
     // ---- leftovers: the frame of a selected element slides with it; what moved and was reworded slides too ----
-    await longUntouched();
+    await untouchedFor(2200);
     await clock(71000);
     const webS = await by('web');
     // (The frame shown is kept when the page draws: looked at after it has.)
@@ -6760,7 +6775,7 @@ module.exports = async (ctx) => {
     const frameEnd = await js(`window.__konaiDebug.frameShown()`);
     check('leftovers: after the slide the frame stands round the box in its place', near(frameEnd.y - frame0.y, 160, 0.5) && await D('live.motion') === null, JSON.stringify(frameEnd));
     await key('Escape'); await sleep(100);
-    await longUntouched();
+    await untouchedFor(2200);
     await clock(72000);
     await agentOps([{ op: 'update', id: 'web', set: { label: 'Web（新しい名前）', y: webS.y } }]);
     const carriedShow = JSON.parse(await D('JSON.stringify(live.motion)')), carried0 = await placeNow('web');
@@ -6782,7 +6797,7 @@ module.exports = async (ctx) => {
     const pointerShown = () => js(`!document.getElementById('live-pointer').hidden`);
     const farBox = (k, x, y, label) => ({ op: 'create', element: { type: 'rectangle', key: k, x, y, width: 160, height: 80, labels: { center: label } } });
     // Off (the person moved the view long ago): a change out of sight is pointed at, the view stays.
-    await longUntouched();
+    await untouchedFor(3100);
     await clock(80000);
     const v0 = await viewNow();
     await agentOps([farBox('far0', 6000, 200, '遠く 0')]);
@@ -6794,7 +6809,7 @@ module.exports = async (ctx) => {
     check('polish: 追いかける is switched on in the mark\'s menu — an eye in the mark (in the dot\'s place), kept in the preferences', (await readPrefs()).live.pinned === true
       && await js(`(() => { const e = document.getElementById('live-eye'), i = document.getElementById('live-indicator'); const a = e.getBoundingClientRect(), b = i.getBoundingClientRect(); return !e.hidden && a.left >= b.left && a.right <= b.left + 34 && !i.textContent.startsWith('●') && i.textContent.startsWith('つながっています') && document.getElementById('live-follow').textContent === '追いかけるのを止める'; })()`), JSON.stringify((await readPrefs()).live));
     if (shotDir) { await click('#live-indicator'); await sleep(250); fs.writeFileSync(path.join(shotDir, '3-4-following-menu.png'), (await wc.capturePage()).toPNG()); await click('#live-indicator'); await sleep(200); }
-    await longUntouched();
+    await untouchedFor(3100);
     await clock(82000);
     const v1 = await viewNow();
     await agentOps([farBox('far1', 5000, 3000, '遠く 1')]);
@@ -6810,7 +6825,7 @@ module.exports = async (ctx) => {
       JSON.stringify([go, v1, vMid, vEnd, await onScreen('far1'), far1]));
     await clock(84000);
     // What is all in sight already does not move the view.
-    await longUntouched();
+    await untouchedFor(3100);
     await agentOps([{ op: 'update', id: 'far1', set: { labels: { center: 'ここ' } } }]);
     check('polish: a change that is all in sight does not move the view', sameView(await viewNow(), vEnd) && await D('live.viewTo') === null && await D('live.follow') === 'pinned');
     // Right after the person touched the app the view is left alone (3 s): the change is pointed at.
@@ -6822,7 +6837,7 @@ module.exports = async (ctx) => {
     /** The person turns the wheel: waited for until the view has moved (a busy machine takes its time). */
     const wheelAway = async () => { const was = await viewNow(); wc.sendInputEvent({ type: 'mouseWheel', x: 700, y: 500, deltaX: 0, deltaY: -240, canScroll: true }); for (let i = 0; i < 60 && sameView(await viewNow(), was); i++) await sleep(50); await sleep(300); return viewNow(); };
     const vWheeled = await wheelAway();
-    await longUntouched();
+    await untouchedFor(3100);
     await clock(88000);
     await agentOps([{ op: 'diagram', layout: 'keep', nodes: [{ key: 'far3', label: '遠く 3' }, { key: 'far4', label: '遠く 4' }], edges: [{ from: 'far2', to: 'far3' }, { from: 'far3', to: 'far4' }] }]);
     const go2 = JSON.parse(await D('JSON.stringify([live.follow, live.viewTo])'));
@@ -6832,7 +6847,7 @@ module.exports = async (ctx) => {
     check('polish: 追いかける stays on when the person moves the view — the next change is followed again', !sameView(vWheeled, vEnd) && go2[0] === 'pinned' && !!go2[1] && sameView(await viewNow(), go2[1]) && (await readPrefs()).live.pinned === true, JSON.stringify([vWheeled, go2, await viewNow()]));
     // The next change while the view slides: it turns to the new place from where it is.
     await clock(90000);
-    await longUntouched();
+    await untouchedFor(3100);
     await agentOps([farBox('far5', 9000, -3000, '遠く 5')]);
     const to5 = JSON.parse(await D('JSON.stringify(live.viewTo)'));
     await clock(90120);
@@ -6843,7 +6858,7 @@ module.exports = async (ctx) => {
     check('polish: a change while the view slides turns it to the new place from where it is', !!to5 && !!to6 && !sameView(to5, to6) && sameView(vTurn, vOnWay) && !sameView(vOnWay, to5) && sameView(await viewNow(), to6) && inMiddle(await onScreen('far6')), JSON.stringify([to5, to6, vOnWay, vTurn]));
     // A touch while the view slides: it stays where it has come to.
     await clock(92000);
-    await longUntouched();
+    await untouchedFor(3100);
     await agentOps([farBox('far7', 3000, 9000, '遠く 7')]);
     const to7 = JSON.parse(await D('JSON.stringify(live.viewTo)'));
     await clock(92100);
@@ -6853,7 +6868,7 @@ module.exports = async (ctx) => {
     check('polish: a touch while the view slides leaves it where it has come to', !!to7 && sameView(await viewNow(), vHeld) && !sameView(vHeld, to7) && await D('live.viewTo') === null && !!(await seen('far7')), JSON.stringify([to7, vHeld]));
     // Changes all over a big drawing (more than three screens apart): the whole drawing.
     await js(`(() => { const d = window.__konaiDebug; d.state.view = { ...d.state.view, zoom: 1 }; window.dispatchEvent(new Event('resize')); })()`);
-    await longUntouched();
+    await untouchedFor(3100);
     await clock(94000);
     const zoomWas = (await viewNow()).zoom;
     await agentOps([farBox('wide1', -3000, 0, '左の端'), farBox('wide2', 3000, 0, '右の端')]);
@@ -6863,13 +6878,13 @@ module.exports = async (ctx) => {
     await clock(96000);
     // Less motion: the view is there at once.
     await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'off' }; d.state.view = { ...d.state.view, zoom: 1 }; })()`);
-    await longUntouched();
+    await untouchedFor(3100);
     await agentOps([farBox('far8', 2000, -6000, '遠く 8')]);
     check('polish: with 動き off the view is on the change at once', await D('live.viewTo') === null && inMiddle(await onScreen('far8')) && await D('live.motion') === null, JSON.stringify(await onScreen('far8')));
     await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, motion: 'auto' }; })()`);
     // 変更を追って視点を動かす off (the settings): the view never moves; the menu has no 追いかける, no eye.
     await js(`(() => { const d = window.__konaiDebug; d.state.livePrefs = { ...d.state.livePrefs, follow: false }; window.dispatchEvent(new Event('resize')); })()`);
-    await longUntouched();
+    await untouchedFor(3100);
     const vFixed = await viewNow();
     await agentOps([farBox('far9', -3000, 7000, '遠く 9')]);
     check('polish: with 変更を追って視点を動かす off the view never moves — the change is pointed at; no 追いかける in the menu, no eye', sameView(await viewNow(), vFixed) && await D('live.follow') === 'off' && await pointerShown()
@@ -6879,7 +6894,7 @@ module.exports = async (ctx) => {
     // Switched off in the menu: the view stays again.
     await click('#live-indicator'); await sleep(250);
     await click('#live-follow'); await sleep(500);
-    await longUntouched();
+    await untouchedFor(3100);
     const vOff = await viewNow();
     await agentOps([farBox('far10', 8000, 8000, '遠く 10')]);
     check('polish: 追いかける switched off in the menu — the view stays, the eye is gone, the preferences know', sameView(await viewNow(), vOff) && await D('live.follow') === 'off' && (await readPrefs()).live.pinned === false && await js(`document.getElementById('live-eye').hidden && document.getElementById('live-indicator').textContent.startsWith('● ')`));
@@ -6917,7 +6932,7 @@ module.exports = async (ctx) => {
     const timed = async (target, ops) => {
       await js(`window.__konaiDebug.state.live.clock = null`);
       // By the real clock from here: what was being shown by the tests' clock is over at the next frame.
-      await longUntouched();
+      await untouchedFor(3100);
       await until('the show before a timed change to be over', () => D('live.motion === null && live.viewTo === null'));
       const next = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(target, 'utf8'))}, ${JSON.stringify(ops)})`);
       if (!next) throw new Error('the timed change was refused');
@@ -6949,7 +6964,7 @@ module.exports = async (ctx) => {
     // A slide in the big drawing: 150 boxes at once (timed), and more than 200 (they stand there at once).
     const bigSlide = await timed(bigFile, [{ op: 'move', ids: Array.from({ length: 150 }, (_, i) => `n${i}`), dx: 0, dy: 30 }]);
     const slidMany = await D('live.last.moved');
-    await longUntouched();
+    await untouchedFor(2200);
     await until('the slide of 150 boxes to be over', () => D('live.motion === null'));
     const lastBefore = await D('live.taken');
     const moved300 = await js(`window.__konaiDebug.applyOpsTo(${JSON.stringify(fs.readFileSync(bigFile, 'utf8'))}, ${JSON.stringify([{ op: 'move', ids: Array.from({ length: 300 }, (_, i) => `n${i}`), dx: 0, dy: -30 }])})`);

@@ -195,6 +195,23 @@ export function eraserPath(from: Point, to: Point, tolerance: number): Point[] {
   return path;
 }
 
+/**
+ * Whether an eraser dragged from `from` to `to` can take `el` at all: whether the box round the stroke reaches
+ * the element's box. Asked first, of every element, so that only the few near the stroke are tried at each step
+ * of `eraserPath` (tried all, a move across a large drawing of pen strokes took a second). Never false for an
+ * element `eraserHits` would take at a point of the way: what it takes lies within the element's own box (that
+ * of its curve, for a shaped line) widened by the tolerance and half its line's width — hitTest looks no
+ * further, whatever is drawn beyond (an arrowhead, a label) — and the stroke is turned into the element's own
+ * frame, as each point is, so a turned element is as near as it looks.
+ */
+export function eraserNear(el: DrawElement, from: Point, to: Point, tolerance: number): boolean {
+  const [ax, ay] = unturn(el, from[0], from[1]), [bx, by] = unturn(el, to[0], to[1]);
+  const b = bounds(el);
+  const reach = tolerance + (el.strokeWidth || 0) / 2;
+  // (Written as what is clear of the box: a number that is no number leaves the element to be tried.)
+  return !(Math.max(ax, bx) < b.x - reach || Math.min(ax, bx) > b.x + b.width + reach || Math.max(ay, by) < b.y - reach || Math.min(ay, by) > b.y + b.height + reach);
+}
+
 export function topElementAt<T extends DrawElement>(elements: readonly T[], x: number, y: number, tolerance = 6): T | null {
   for (let i = elements.length - 1; i >= 0; i--) {
     if (hitTest(elements[i], x, y, tolerance)) return elements[i];

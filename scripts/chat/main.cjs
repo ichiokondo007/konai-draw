@@ -88,6 +88,7 @@ app.whenReady().then(async () => {
   stub.nextSave = null;
   // The save is asked for of the main process (cancelled by the stub): the toast comes when its answer is back.
   await ask('こんにちは'); await until(`/図を保存すると、AI に頼めます/.test(document.getElementById('toast').textContent)`);
+  await sleep(300); // nothing sent is something that must not happen: looked at a moment after the toast, not at the moment it shows
   check('a drawing with no file: the save is asked for; cancelled, nothing is sent and the request stays', (await rows('.chat-user')).length === 0 && await js(`document.getElementById('chat-input').value`) === 'こんにちは' && /図を保存すると、AI に頼めます/.test(await js(`document.getElementById('toast').textContent`)) && await S('s.filePath') === null);
 
   if (real) {

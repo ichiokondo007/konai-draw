@@ -1,7 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement, createImageElement, sizeFromDrag, bounds } from '../src/core/elements.ts';
-import { hitTest, eraserHits, eraserPath, topElementAt, elementsInBox, handleAt, pickHandle, resize, resizeBox, resizeBoxKeepAspect, move, HANDLES } from '../src/core/hit.ts';
+import { createBlockArrow } from '../src/core/blockArrow.ts';
+import { createBrace } from '../src/core/brace.ts';
+import { createEffect } from '../src/core/effects.ts';
+import { createHighlight } from '../src/core/highlight.ts';
+import type { DrawElement, Point } from '../src/core/types.ts';
+import { hitTest, eraserHits, eraserNear, eraserPath, topElementAt, elementsInBox, handleAt, pickHandle, resize, resizeBox, resizeBoxKeepAspect, move, HANDLES } from '../src/core/hit.ts';
 
 const rect = (o = {}) => ({ ...sizeFromDrag(createElement('rectangle', 0, 0), 100, 100, 200, 160), ...o });
 test('transparent rectangle hits on the edge only', () => {
@@ -188,4 +193,47 @@ test('an eraser that has not moved, or a tolerance that is no length, is tried w
   assert.deepEqual(eraserPath([0, 0], [100, 0], 0), [[100, 0]]);
   assert.deepEqual(eraserPath([0, 0], [100, 0], NaN), [[100, 0]]);
   assert.equal(eraserPath([0, 0], [1e9, 0], 1).length, 4096);
+});
+
+test('the eraser\'s first look (near the stroke or not) never passes over what the stroke would take', () => {
+  let seed = 11;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const wave = (n: number, w: number, h: number): Point[] => Array.from({ length: n }, (_, j): Point => [j * w / n, Math.sin(j / 5) * h]);
+  // Every kind, at every turn, thin and thick: what reaches past a plain box is here — a wide line, a wide
+  // highlight's band, a turned shape, a shaped curve that bulges past its points, an arrow with its head.
+  const make: ((x: number, y: number) => DrawElement)[] = [
+    (x, y) => sizeFromDrag(createElement('rectangle', 0, 0), x, y, x + 160, y + 80),
+    (x, y) => ({ ...sizeFromDrag(createElement('rectangle', 0, 0), x, y, x + 160, y + 80), backgroundColor: '#ffc9c9' }),
+    (x, y) => ({ ...sizeFromDrag(createElement('rectangle', 0, 0), x, y, x + 120, y + 120), shape: 'cloud' as const }),
+    (x, y) => sizeFromDrag(createElement('ellipse', 0, 0), x, y, x + 120, y + 60),
+    (x, y) => sizeFromDrag(createElement('diamond', 0, 0), x, y, x + 100, y + 100),
+    (x, y) => ({ ...createElement('line', x, y), points: [[0, 0], [160, 70]] as Point[], width: 160, height: 70 }),
+    (x, y) => ({ ...createElement('arrow', x, y), points: [[0, 0], [90, -60], [180, 20]] as Point[], width: 180, height: 80, route: 'curve' as const }),
+    (x, y) => ({ ...createElement('arrow', x, y), points: [[0, 0], [200, 0]] as Point[], width: 200, height: 0, handles: [[0, 0, 60, -120], [-60, 120, 0, 0]] as [number, number, number, number][] }),
+    (x, y) => ({ ...createElement('freedraw', x, y), points: wave(60, 200, 40), width: 200, height: 80 }),
+    (x, y) => ({ ...createElement('freeshape', x, y), points: [[0, 0], [120, 10], [140, 90], [20, 110]] as Point[], width: 140, height: 110 }),
+    (x, y) => ({ ...createHighlight(x, y), points: wave(20, 180, 6), width: 180, height: 12 }),
+    (x, y) => ({ ...createElement('text', x, y), text: 'abc', width: 60, height: 25 }),
+    (x, y) => createImageElement('f', x, y, 150, 100),
+    (x, y) => ({ ...createBlockArrow(x, y), width: 160, height: 60 }),
+    (x, y) => ({ ...createBrace(x, y), width: 30, height: 140 }),
+    (x, y) => ({ ...createEffect(x, y, 'burst'), width: 90, height: 90 }),
+  ];
+  let taken = 0, cleared = 0;
+  for (let round = 0; round < 4000; round++) {
+    const base = make[round % make.length](300 + rnd() * 400, 300 + rnd() * 400);
+    const el = { ...base, angle: round % 3 ? rnd() * Math.PI * 2 : 0, strokeWidth: round % 5 ? base.strokeWidth : 2 + rnd() * 40 } as DrawElement;
+    const tolerance = [8, 2.7, 80][round % 3];
+    const from: Point = [150 + rnd() * 700, 150 + rnd() * 700];
+    // Long strokes and short ones (a short one beside the element is where a too-narrow box would show).
+    const to: Point = round % 2 ? [150 + rnd() * 700, 150 + rnd() * 700] : [from[0] + (rnd() - 0.5) * 60, from[1] + (rnd() - 0.5) * 60];
+    const takes = eraserPath(from, to, tolerance).some(([x, y]) => eraserHits(el, x, y, tolerance));
+    const near = eraserNear(el, from, to, tolerance);
+    if (takes) { taken++; assert.ok(near, `${el.type} turned ${el.angle}, line ${el.strokeWidth} wide, from ${from} to ${to}, tolerance ${tolerance}`); }
+    if (!near) cleared++;
+  }
+  // Both happen often: strokes that take the element (the look must let them through) and ones it clears.
+  assert.ok(taken > 400 && cleared > 400, `${taken} taken, ${cleared} cleared`);
+  // A number that is no number clears nothing: the element is left to be tried.
+  assert.ok(eraserNear(make[0](0, 0), [NaN, 0], [5000, 5000], 8));
 });
