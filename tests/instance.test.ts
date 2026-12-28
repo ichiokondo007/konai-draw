@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { claimInstance } from '../src/main/instance.ts';
+import { claimInstance, heldSince } from '../src/main/instance.ts';
 
 const CLAIM = fileURLToPath(new URL('./fixtures/claim.ts', import.meta.url));
 /** A konai-draw of its own process over `userData` (asking at `at`): what it says it is, and the process. */
@@ -164,4 +164,30 @@ test('a data folder that cannot be made: counted as the second', sandbox(async (
   const got = claimInstance(join(top, 'data'));
   assert.equal(await got.first, false);
   got.release();
+}));
+
+test('since when the first app has held the data folder is told by its mark, where marks have a time', sandbox(async (top) => {
+  const userData = join(top, 'data');
+  assert.equal(heldSince(userData), null, 'no folder, no mark');
+  const before = Date.now();
+  const one = claimInstance(userData);
+  assert.equal(await one.first, true);
+  // (Asked by one clock both times: a mark's time a moment ahead of the clock counts as the clock's.)
+  const now = Date.now();
+  const since = heldSince(userData, now);
+  if (process.platform === 'win32') {
+    // (A pipe has no time: how long it has been held is seen by whoever waits.)
+    assert.equal(since, null);
+  } else {
+    // (Times on a disk may be a little coarser than the clock's.)
+    assert.ok(since !== null && since >= before - 2000 && since <= now, `${since} is between ${before} and ${now}`);
+    // A second app beside it does not change it; a clock set back since is not believed.
+    const two = claimInstance(userData);
+    assert.equal(await two.first, false);
+    assert.equal(heldSince(userData, now), since);
+    two.release();
+    assert.equal(heldSince(userData, (since ?? 0) - 5000), null);
+  }
+  one.release();
+  assert.equal(heldSince(userData), null, 'the mark is gone with the app');
 }));

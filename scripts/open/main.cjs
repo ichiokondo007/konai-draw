@@ -13,6 +13,12 @@
 //   close            the window is closed, as a person closes it
 // KONAI_OPEN_DOOR_LATE=<ms>: this app's door (main/door.ts) is opened that much later than it asks for it — an
 // app that is slow to start, made so on purpose: a start that is given a drawing meanwhile must wait for it.
+// KONAI_OPEN_DOOR_SILENT=1: this app's door lets every knock in and never answers — an app that hangs. How many
+// knocks came is in its state (`knocks`).
+// KONAI_OPEN_WINDOW_HELD=1: the app is not ready — it makes no window — until the runner says so (the file
+// <control>/go): an app that is slow to start, held there for as long as the check needs.
+// A window that tells the person something (dialog.showMessageBox) is said on standard output too: BOX <its words>.
+// A start that neither ends nor has a window in two minutes ends with status 3 (never 1: that is the app's own failure).
 const { app, BrowserWindow, dialog } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,25 +26,45 @@ const path = require('node:path');
 const profile = process.env.KONAI_PROFILE, control = process.env.KONAI_OPEN_CONTROL;
 if (!profile || !control) throw new Error('KONAI_PROFILE and KONAI_OPEN_CONTROL are required');
 app.setPath('userData', profile);
-const stub = { asked: 0, answer: 2, fronts: 0, errors: [], nextOpen: null };
-dialog.showMessageBox = async () => { stub.asked++; return { response: stub.answer }; };
+const stub = { asked: 0, answer: 2, fronts: 0, errors: [], nextOpen: null, knocks: 0 };
+dialog.showMessageBox = async (...args) => {
+  stub.asked++;
+  const box = args.at(-1) ?? {};
+  console.log(`BOX ${JSON.stringify(`${box.message ?? ''} ${box.detail ?? ''}`)}`);
+  return { response: stub.answer };
+};
 dialog.showOpenDialog = async () => stub.nextOpen ?? { canceled: true, filePaths: [] };
 dialog.showSaveDialog = async () => ({ canceled: true });
 dialog.showErrorBox = (title, text) => { stub.errors.push(`${title}: ${text}`); };
+// The app shows no window of its own where there is no screen (it is started headless here): its window that says a
+// drawing could not be opened is shown all the same — to the stub above, which says what was in it.
+const switchValue = app.commandLine.getSwitchValue.bind(app.commandLine);
+app.commandLine.getSwitchValue = (name) => (name === 'ozone-platform' ? '' : switchValue(name));
 // "To the front" is what the app asks of its window: counted (a headless window has no front to be seen at).
 const focus = BrowserWindow.prototype.focus;
 BrowserWindow.prototype.focus = function counted() { stub.fronts++; return focus.call(this); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const late = Number(process.env.KONAI_OPEN_DOOR_LATE) || 0;
-if (late) {
+const late = Number(process.env.KONAI_OPEN_DOOR_LATE) || 0, silent = process.env.KONAI_OPEN_DOOR_SILENT === '1';
+if (late || silent) {
   const net = require('node:net');
   const listen = net.Server.prototype.listen;
   // (A door's socket file is door.<id>.sock, its pipe on Windows konai-draw-door-<folder>-<id>; the first app's mark is neither.)
   net.Server.prototype.listen = function lateDoor(...args) {
     if (typeof args[0] !== 'string' || !/(door\.[0-9a-f]{12}\.sock|konai-draw-door-[0-9a-f-]+)$/.test(args[0])) return listen.apply(this, args);
+    if (silent) {
+      // Whoever knocks is let in and kept there, with no answer.
+      const waiting = new Set();
+      this.removeAllListeners('connection');
+      this.on('connection', (socket) => { stub.knocks++; waiting.add(socket); socket.on('error', () => undefined); socket.on('close', () => waiting.delete(socket)); });
+    }
+    if (!late) return listen.apply(this, args);
     setTimeout(() => listen.apply(this, args), late);
     return this;
   };
+}
+if (process.env.KONAI_OPEN_WINDOW_HELD === '1') {
+  const ready = app.whenReady.bind(app);
+  app.whenReady = () => ready().then(async () => { while (!fs.existsSync(path.join(control, 'go'))) await sleep(50); });
 }
 require('../../out/main.cjs');
 // (The app's own script has run: it has asked for the data folder's mark.)
@@ -47,8 +73,8 @@ console.log('LOADED');
 app.whenReady().then(async () => {
   // (A start that hands its drawing over ends here, with no window.)
   let win = null;
-  for (let i = 0; i < 300 && !(win = BrowserWindow.getAllWindows()[0]); i++) await sleep(100);
-  if (!win) { console.log('FAIL no window, and the start did not end'); app.exit(1); return; }
+  for (let i = 0; i < 1200 && !(win = BrowserWindow.getAllWindows()[0]); i++) await sleep(100);
+  if (!win) { console.log('FAIL no window, and the start did not end'); app.exit(3); return; }
   const wc = win.webContents;
   const problems = [];
   wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message}`); });
@@ -56,7 +82,7 @@ app.whenReady().then(async () => {
   for (let i = 0; i < 240 && !(await js('!!window.__konaiDebug && window.__konaiDebug.started()').catch(() => false)); i++) await sleep(250);
   const state = async () => ({
     ...(await js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }; })()`)),
-    asked: stub.asked, fronts: stub.fronts, errors: stub.errors, problems, windows: BrowserWindow.getAllWindows().length,
+    asked: stub.asked, fronts: stub.fronts, errors: stub.errors, problems, windows: BrowserWindow.getAllWindows().length, knocks: stub.knocks,
   });
   console.log('READY');
   for (let n = 1; ; n++) {

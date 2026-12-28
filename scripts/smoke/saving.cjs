@@ -347,6 +347,67 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
       await sleep(400);
       check('saving: what was drawn while an open waited for its file is asked about, and stays when the answer is no', stub.asked === asked + 1 && await shown() === 'NEW-WORK' && await D('s.filePath') === null && await D('s.dirty') === true, JSON.stringify([stub.asked - asked, await shown(), await D('s.filePath')]));
       holding = false;
+      // The other answers to that question. Each time: `name` is being written, is opened again (the open waits
+      // for the write), and meanwhile a new drawing is begun with NEW-WORK in it; the write is let go, and the
+      // question about NEW-WORK is answered with `answer` (0 save, 1 do not save).
+      const drawnWhileOpening = async (name, answer, saveTo) => {
+        await drawingAt(name, 'A');
+        await box('B');
+        holding = true;
+        menu('save');
+        await heldIs(1);
+        stub.msgResponse = 1;
+        stub.nextOpen = { canceled: false, filePaths: [at(name)] };
+        let before = stub.asked;
+        menu('open');
+        await waitFor('the question before the file is opened', () => stub.asked > before);
+        await sleep(300);
+        menu('new');
+        await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
+        stub.nextOpen = null;
+        await box('NEW-WORK');
+        stub.msgResponse = answer;
+        stub.nextSave = saveTo ? { canceled: false, filePath: at(saveTo) } : null;
+        before = stub.asked;
+        // (Only the write that hangs is held: the save the answer may ask for is written at once.)
+        holding = false;
+        letGo();
+        await waitFor('the question about what was drawn meanwhile', () => stub.asked > before, 5000);
+        return () => stub.asked - before;
+      };
+      // "Do not save": the file is opened, what was drawn meanwhile is given up — as the person said.
+      {
+        const asked = await drawnWhileOpening('discard.konai', 1, null);
+        await until('the file is open', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('discard.konai'))} && !window.__konaiDebug.state.dirty`);
+        await sleep(400);
+        check('saving: what was drawn while an open waited is asked about; "do not save" opens the file, as it was written', asked() === 1 && await shown() === 'A,B' && await D('s.filePath') === at('discard.konai') && await D('s.dirty') === false && onDisk('discard.konai') === 'A,B', JSON.stringify([asked(), await shown(), await D('s.filePath'), await D('s.dirty')]));
+      }
+      // "Save", to another file: what was drawn meanwhile is in that file, and the file asked for is opened.
+      {
+        const asked = await drawnWhileOpening('saved.konai', 0, 'kept.konai');
+        await until('the file is open', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('saved.konai'))} && !window.__konaiDebug.state.dirty`);
+        await sleep(400);
+        check('saving: "save" writes what was drawn meanwhile to the file the person names, and then opens the file asked for', asked() === 1 && await shown() === 'A,B' && await D('s.filePath') === at('saved.konai') && await D('s.dirty') === false && fs.existsSync(at('kept.konai')) && onDisk('kept.konai') === 'NEW-WORK' && onDisk('saved.konai') === 'A,B', JSON.stringify([asked(), await shown(), await D('s.filePath'), fs.existsSync(at('kept.konai')) && onDisk('kept.konai')]));
+      }
+      // "Save", into the very file that is being opened: the drawing open is that file as it now is — what was
+      // read from it before the save is not put in its place (the page would show one drawing, the file hold another).
+      {
+        // (Were the older text put in the drawing's place, the file would differ from it, and be taken in again as a
+        // change made outside: the drawing would come right by that — so what is looked at is that none is handed over.)
+        let fromOutside = 0;
+        const send = wc.send;
+        wc.send = (channel, ...args) => { if (channel === 'live-change') fromOutside++; return send.call(wc, channel, ...args); };
+        try {
+          const asked = await drawnWhileOpening('very.konai', 0, 'very.konai');
+          await until('what was drawn meanwhile is saved to the file', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('very.konai'))} && !window.__konaiDebug.state.dirty`);
+          await sleep(1500);
+          check('saving: "save" into the very file being opened keeps what was just saved there — what was read from the file before is not put in its place', asked() === 1 && fromOutside === 0 && await shown() === 'NEW-WORK' && await D('s.filePath') === at('very.konai') && await D('s.dirty') === false && onDisk('very.konai') === 'NEW-WORK', JSON.stringify([asked(), fromOutside, await shown(), await D('s.filePath'), await D('s.dirty'), onDisk('very.konai')]));
+        } finally {
+          wc.send = send;
+        }
+      }
+      stub.nextSave = null;
+      stub.msgResponse = 2;
     });
 
     // ---- the file changed outside while the app writes ----
@@ -617,7 +678,15 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
       await sleep(300);
       check('save without extension: a file that is there is asked about before it is written over', asked() === 1 && String(stub.lastBox?.message).includes('there.konai') && String(stub.lastBox?.message).includes('上書き'), `${asked()} asked: ${stub.lastBox?.message}`);
       check('save without extension: "no" writes nothing, and the drawing stays unsaved, in its own file', mine('there.konai') === 'OLD' && written.length === 0 && await D('s.dirty') === true && await D('s.filePath') === at('first.konai') && !fs.existsSync(at('there')), `${mine('there.konai')}, ${written.length} written`);
-      check('save without extension: after "no" the dialog comes back, at the name with its extension', offered[1] === at('there.konai'), String(offered[1]));
+      check('save without extension: after "no" the dialog comes back, at the name as it was given (not the one with the extension, which a dialog that does not ask would write over at the next 保存)', offered[1] === at('there'), String(offered[1]));
+      // The dialog back, 保存 is pressed as it stands (a dialog that asks nothing itself: Linux with no portal): asked again, nothing written.
+      begin();
+      stub.nextSave = (options) => { offered.push(options.defaultPath); return offered.length <= 2 ? { canceled: false, filePath: offered.length === 1 ? at('there') : options.defaultPath } : { canceled: true }; };
+      offered.length = 0;
+      menu('saveAs');
+      await waitFor('the save dialog came back after the second "no"', () => offered.length === 3);
+      await sleep(300);
+      check('save without extension: 保存 pressed again in the dialog that came back is asked about again, and writes nothing', asked() === 2 && mine('there.konai') === 'OLD' && written.length === 0 && await D('s.dirty') === true && await D('s.filePath') === at('first.konai'), `${asked()} asked, ${mine('there.konai')}, ${written.length} written, offered ${offered.join(' | ')}`);
       // "Yes": written over, and the drawing is that file's now.
       begin();
       stub.msgResponse = 0;
@@ -669,7 +738,7 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
         menu(command);
         await waitFor(`the ${ext} dialog came back after "no"`, () => offered.length === 2, 15000);
         await sleep(300);
-        check(`export ${ext} without extension: asked, and "no" writes nothing; the dialog comes back at the name with its extension`, asked() === 1 && String(stub.lastBox?.message).includes(`pic.${ext}`) && fs.readFileSync(file, 'utf8') === 'somebody else\'s' && offered[1] === file && !fs.existsSync(at('pic')), `${asked()} asked: ${stub.lastBox?.message}; then offered ${offered[1]}`);
+        check(`export ${ext} without extension: asked, and "no" writes nothing; the dialog comes back at the name as it was given`, asked() === 1 && String(stub.lastBox?.message).includes(`pic.${ext}`) && fs.readFileSync(file, 'utf8') === 'somebody else\'s' && offered[1] === at('pic') && !fs.existsSync(at('pic')), `${asked()} asked: ${stub.lastBox?.message}; then offered ${offered[1]}`);
         begin();
         stub.msgResponse = 0;
         dialogs('pic');

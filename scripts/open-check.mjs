@@ -16,6 +16,9 @@ const VERSION = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).ver
 const dir = mkdtempSync(join(tmpdir(), 'konai-open-check-'));
 const WORK = join(dir, 'work');
 mkdirSync(WORK);
+// The temporary folder of the renders started here: what a render leaves there is looked at.
+const TMP = join(dir, 'tmp');
+mkdirSync(TMP);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = false;
 const check = (name, ok, detail = '') => {
@@ -80,7 +83,7 @@ function start(profile, args, cwd = ROOT, more = {}) {
   };
   /** Its own script has run (it has asked for the data folder's mark), or it is gone. */
   const loaded = async () => { for (const end = Date.now() + 60000; Date.now() < end && !out.includes('LOADED') && child.exitCode === null && child.signalCode === null;) await sleep(50); return out.includes('LOADED'); };
-  return { child, ended, within, ready, loaded, ask, until, out: () => out, err: () => err.trim().split('\n').slice(-3).join(' | ') };
+  return { child, control, ended, within, ready, loaded, ask, until, out: () => out, err: () => err.trim().split('\n').slice(-3).join(' | '), said: () => err };
 }
 /** A start that is to hand its drawing over: gone by itself with status 0, having said nothing. */
 async function handsOver(profile, args, cwd) {
@@ -92,13 +95,23 @@ async function handsOver(profile, args, cwd) {
 /** konai-draw itself, with no window (`--konai-render …`), over the data folder `profile`. */
 const render = (profile, args) => new Promise((done) => {
   // Waited for by its end, not by its output being closed: on Windows a helper of the app that just ended may hold the output a while longer (the MCP server waits so too: mcp/render.ts).
-  const child = spawn(electron, [ROOT, '--ozone-platform=headless', '--konai-render', ...args], { env: { ...process.env, KONAI_APP_DATA: profile }, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  const child = spawn(electron, [ROOT, '--ozone-platform=headless', '--konai-render', ...args], { env: { ...process.env, KONAI_APP_DATA: profile, TMPDIR: TMP, TEMP: TMP, TMP }, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
   let stderr = '';
   child.stderr.on('data', (d) => { stderr += d; });
   const timer = setTimeout(() => child.kill('SIGKILL'), 90000);
   child.on('error', (error) => { clearTimeout(timer); done({ status: null, signal: null, stderr, error }); });
   child.on('exit', (status, signal) => { clearTimeout(timer); done({ status, signal, stderr }); });
 });
+/**
+ * What the renders left in the temporary folder: each makes a folder of its own there (its throwaway profile),
+ * which is taken away once the render is gone — by a helper it leaves behind (main/tidyLater.ts), so a moment
+ * after its end: waited for, with a limit for a helper that never comes.
+ */
+async function leftByRenders() {
+  const left = () => readdirSync(TMP).filter((name) => name.startsWith('konai-render-'));
+  for (const end = Date.now() + 60000; Date.now() < end && left().length;) await sleep(200);
+  return left();
+}
 const said = (res) => JSON.stringify({ status: res.status, signal: res.signal, err: String(res.stderr || res.error?.message || '').trim().slice(-300) });
 const isPng = (file) => existsSync(file) && readFileSync(file).subarray(1, 4).toString() === 'PNG';
 function aboutIs(file) {
@@ -123,6 +136,8 @@ try {
     check('it leaves nothing in the data folder (no window, no drawing of its own)', readdirSync(P).length === 0, readdirSync(P).join(' '));
     const none = await render(P, ['--konai-about']);
     check('with no file to write, it says so and fails', none.status === 1 && /konai-about/.test(none.stderr), said(none));
+    const left = await leftByRenders();
+    check('nothing is left in the temporary folder either (the folder each made for itself there is taken away)', left.length === 0, left.join(' '));
   }
 
   console.log('--- konai-draw a.konai (none running) ---');
@@ -156,6 +171,8 @@ try {
     await sleep(500);
     s = await app.ask('state');
     check('the app is not disturbed: the same drawing, unsaved as before, not brought to the front, nothing asked', s.file === A && s.dirty === true && s.texts === 'A,mine' && s.fronts === before.fronts && s.asked === 0 && s.windows === 1, JSON.stringify(s));
+    const left = await leftByRenders();
+    check('a render of a picture leaves nothing in the temporary folder (its throwaway profile is taken away once it has ended)', left.length === 0, left.join(' '));
   }
 
   console.log('--- konai-draw b.konai (another drawing; a.konai has unsaved changes) ---');
@@ -236,10 +253,11 @@ try {
 
   console.log('--- the app that holds the data folder is slow to open its door; konai-draw b.konai meanwhile ---');
   {
-    // (Slower than a start waited for one before it became an app itself — 3 s: two apps then wrote one autosave.)
+    // (Slower than a start waited for one before it became an app itself — 3 s: two apps then wrote one autosave.
+    // And well within the time after which an app that holds the folder with no door is taken for one that has none.)
     const P3 = join(dir, 'profile 3');
     mkdirSync(P3);
-    const slow = start(P3, [A], ROOT, { KONAI_OPEN_DOOR_LATE: '8000' });
+    const slow = start(P3, [A], ROOT, { KONAI_OPEN_DOOR_LATE: '4000' });
     check('the first has asked for the data folder', await slow.loaded(), slow.err());
     await sleep(500);
     const next = start(P3, [B]);
@@ -252,18 +270,20 @@ try {
     await closed(slow);
   }
 
-  console.log('--- the app that holds the data folder never takes the drawing; then it is killed ---');
+  console.log('--- the app that holds the data folder has no door (as one from before 0.9.6); then it is killed ---');
   {
     const P4 = join(dir, 'profile 4');
     mkdirSync(P4);
     const deaf = start(P4, [], ROOT, { KONAI_OPEN_DOOR_LATE: '3600000' });
-    check('an app with no door (as one that hangs, or one from before there were doors)', await deaf.ready(), deaf.err());
+    check('an app with no door (as one from before there were doors)', await deaf.ready(), deaf.err());
     await deaf.ask('draw', { word: 'kept' });
     const from = Date.now();
     const refused = start(P4, [A]);
-    const end = await refused.within(90000);
+    const end = await refused.within(150000);
     if (!end) refused.child.kill('SIGKILL');
     check('konai-draw a.konai ends with a failure, the drawing not opened — it does not become an app beside it', !!end && end.status === 1 && !refused.out().includes('READY'), JSON.stringify({ end, ms: Date.now() - from, out: refused.out().slice(0, 100), err: refused.err().slice(-300) }));
+    check('it gives up once it is plain that the app has no door — it does not wait the 30 s an app that does not answer is given', /did not take the drawing: it has no door/.test(refused.said()) && !/in 30 s/.test(refused.said()), `${Date.now() - from} ms: ${refused.err().slice(-300)}`);
+    check('the reason is on standard error with the drawing\'s name, and the person is told in a window', refused.said().includes('a.konai') && /BOX .*図を開けませんでした.*0\.9\.5.*閉じてから.*a\.konai/.test(refused.out()), `${refused.out().slice(0, 300)} | ${refused.err().slice(-300)}`);
     s = await deaf.ask('state');
     check('the app that runs is as it was', s.file === null && s.dirty === true && s.texts === 'kept' && s.asked === 0, JSON.stringify(s));
     // Killed: its mark of holding the data folder is left where marks are files. It holds nobody up.
@@ -274,6 +294,55 @@ try {
     s = await after.until((t) => t.asked === 1, 15000);
     check('the unsaved drawing of the app that was killed is back, and is asked about before a.konai replaces it', s.asked === 1 && s.file === null && s.texts === 'kept', JSON.stringify(s));
     await closed(after);
+  }
+
+  console.log('--- the app that holds the data folder has a door and never answers (it hangs); then it is killed while a start waits ---');
+  {
+    const P7 = join(dir, 'profile 7');
+    mkdirSync(P7);
+    const hung = start(P7, [], ROOT, { KONAI_OPEN_DOOR_SILENT: '1' });
+    check('an app that lets every knock in and never answers', await hung.ready(), hung.err());
+    await hung.ask('draw', { word: 'kept' });
+    const from = Date.now();
+    const refused = start(P7, [A]);
+    // (The app's own wait is 30 s; the script that runs it would end with status 3, and no reason, were there neither an end nor a window in two minutes.)
+    const end = await refused.within(150000);
+    if (!end) refused.child.kill('SIGKILL');
+    check('konai-draw a.konai ends with a failure, the drawing not opened — it does not become an app beside it', !!end && end.status === 1 && !refused.out().includes('READY'), JSON.stringify({ end, ms: Date.now() - from, out: refused.out().slice(0, 100), err: refused.err().slice(-300) }));
+    check('the reason is on standard error with the drawing\'s name: not taken in 30 s', /did not take the drawing in 30 s/.test(refused.said()) && refused.said().includes('a.konai'), refused.err().slice(-300));
+    check('the person is told in a window', /BOX .*図を開けませんでした.*30 秒.*閉じてから.*a\.konai/.test(refused.out()), refused.out().slice(0, 300));
+    s = await hung.ask('state');
+    check('the app that runs is as it was', s.file === null && s.dirty === true && s.texts === 'kept' && s.windows === 1, JSON.stringify(s));
+
+    // A start that waits, and the app it waits for goes away: the folder is the start's, and it becomes the app.
+    const knocks = s.knocks;
+    const waiter = start(P7, [A]);
+    s = await hung.until((t) => t.knocks > knocks, 60000);
+    check('konai-draw a.konai again: it has knocked, and waits (no app, no end)', s.knocks > knocks && !waiter.out().includes('READY') && waiter.child.exitCode === null && waiter.child.signalCode === null, JSON.stringify({ knocks: s.knocks, out: waiter.out().slice(0, 100), err: waiter.err().slice(-300) }));
+    hung.child.kill('SIGKILL');
+    await hung.ended;
+    check('the app it waited for is killed: the start that waited becomes the app', await waiter.ready(), `${waiter.out().slice(0, 200)} | ${waiter.err()}`);
+    s = await waiter.until((t) => t.asked >= 1 || t.file === A, 20000);
+    check('with one window and one door over the data folder; the drawing it was given is opened, or asked about first (the unsaved drawing of the app that was killed is back)', s.windows === 1 && doorsIn(P7) === 1 && (s.file === A || (s.asked === 1 && s.file === null && s.texts === 'kept')), `${JSON.stringify(s)} doors: ${doorsIn(P7)}`);
+    await closed(waiter);
+  }
+
+  console.log('--- the app is slow to get its window; konai-draw a.konai and b.konai meanwhile ---');
+  {
+    // (The app answers at its door from the moment it is the app: what it is given before it has a window is kept, and opened once the page is there.)
+    const P8 = join(dir, 'profile 8');
+    mkdirSync(P8);
+    const held = start(P8, [], ROOT, { KONAI_OPEN_WINDOW_HELD: '1' });
+    check('an app whose script has run and which has no window yet', await held.loaded() && !held.out().includes('READY'), held.err());
+    const one = await handsOver(P8, [A]);
+    const two = await handsOver(P8, [B]);
+    check('both starts hand their drawing over and are gone, while the app still has no window', one.ok && two.ok && !held.out().includes('READY'), `${one.detail} ${two.detail}`);
+    writeFileSync(join(held.control, 'go'), '');
+    check('the app gets its window', await held.ready(), held.err());
+    s = await held.until((t) => t.file === B, 20000);
+    check('both drawings came to its window, in their order, the second last; nothing asked', s.file === B && s.dirty === false && s.texts === 'B' && s.asked === 0 && s.windows === 1 && s.errors.length === 0, JSON.stringify(s));
+    check('nothing went wrong in the page', s.problems.length === 0, s.problems.join(' | '));
+    await closed(held);
   }
 
   console.log('--- the drawing asked for is the one that comes back at the start, with unsaved changes ---');

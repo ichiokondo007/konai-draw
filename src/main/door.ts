@@ -135,6 +135,13 @@ function doorsOf(userData: string): { name: string; id: string; where: string; a
   return doors;
 }
 
+/**
+ * Whether any app says it listens over `userData` (a mark is there; whether somebody answers at it is another
+ * matter: `knock` asks). A konai-draw that holds the data folder and has no door after a while is one from before
+ * there were doors (0.9.5 and older), or one that hangs: no drawing can be handed to it (main.ts: handedOver).
+ */
+export const hasDoor = (userData: string): boolean => doorsOf(userData).length > 0;
+
 /** The mark of a door nobody listens at is taken away, and its socket file. (The id is used once: nobody will listen there again.) */
 function forget(userData: string, door: { name: string; where: string; at: string }): void {
   try {

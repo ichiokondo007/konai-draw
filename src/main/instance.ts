@@ -184,6 +184,25 @@ async function claim(userData: string): Promise<Held | null> {
   }
 }
 
+/** A mark's time this far ahead of the clock (ms) is still the present. */
+const HELD_AHEAD_MS = 2000;
+/**
+ * Since when the first app over `userData` has held it (ms, by the time its mark was made), where that can be
+ * told: null on Windows (a pipe has no time), with no mark there, and when the time lies in the future (the
+ * clock was set back since). Whether that app is still there is not said by this: `claimInstance` asks.
+ */
+export function heldSince(userData: string, now: number = Date.now()): number | null {
+  if (process.platform === 'win32') return null;
+  for (const dir of [userData, path.join(os.tmpdir(), `konai-${tagOf(userData).slice(0, 12)}`)]) {
+    try {
+      const at = fs.statSync(path.join(dir, FIRST)).mtimeMs;
+      // (A disk's time may be a moment ahead of the clock's — it is kept finer, and by another count: not the future.)
+      return at <= now + HELD_AHEAD_MS ? Math.min(at, now) : null;
+    } catch { /* no mark there */ }
+  }
+  return null;
+}
+
 /**
  * Claims the data folder for this process. `first`: no other konai-draw holds it. `release`: at the end (the
  * mark is taken away; it may be called before `first` is known, and at the process's exit).

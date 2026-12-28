@@ -5,10 +5,11 @@
 //
 // A file put in another's place is another file: it must come out as the one it replaces — in its group, with
 // its permissions, a link still a link — and what is written beside the drawing must never be open to more
-// people than the drawing is. Where that cannot be had, or no file can be put in its place at all, the drawing
-// is written in place as before (it is then what it was in every way, and only as safe as it was before):
+// people than the drawing is (it is its user's alone until it is in the drawing's group). Where that cannot be
+// had, or no file can be put in its place at all, the drawing is written in place as before (it is then what it
+// was in every way, and only as safe as it was before):
 //   - a file with a second name (a hard link), or of another user;
-//   - a file whose group the file beside it cannot be given;
+//   - a file whose group, or whose permissions, the file beside it cannot be given;
 //   - a link that leads to no file yet (the file it leads to is made);
 //   - a folder no file can be made in, or a path with no room for another name;
 //   - a file another program holds (Windows) so that it cannot be replaced.
@@ -37,6 +38,8 @@ export const LEFT_AFTER_MS = 60 * 60 * 1000;
  * What an app that died while saving left in `dir` is taken away: the files with the name of a file written
  * beside a drawing, not touched for an hour (one younger may be another konai-draw's, saving just now — a file
  * being written is touched all the time). Resolves to the names taken away. Nothing else in the folder is looked at.
+ * `now`: the time by the clock the files' times are written with. On a network folder that is the server's, and
+ * it may be hours off this machine's: writeWhole hands in the time of the file it has just written there.
  */
 export async function sweepLeftovers(dir: string, now: number = Date.now()): Promise<string[]> {
   const gone: string[] = [];
@@ -55,6 +58,13 @@ export async function sweepLeftovers(dir: string, now: number = Date.now()): Pro
   return gone;
 }
 
+/**
+ * The folders looked through for such files, and when (by this machine's clock): each once an hour at most, and
+ * never while a look at it is still under way — a folder of very many files, or one that answers slowly or not
+ * at all (a network folder), is read once, not with every save.
+ */
+const sweeps = new Map<string, { at: number; under: boolean }>();
+
 export interface WriteWholeHow {
   /** Writes `data` to `file` (fs.writeFile, with its options: the permissions of a file it makes, and whether it may be there already). */
   write?: (file: string, data: Data, options?: { mode?: number; flag?: string }) => Promise<void>;
@@ -63,6 +73,11 @@ export interface WriteWholeHow {
   /** The group of the file just made at `file`; and the call that gives a file a user and a group (fs.chown). */
   groupOf?: (file: string) => number | Promise<number>;
   chown?: (file: string, uid: number, gid: number) => Promise<void>;
+  /** The call that gives a file its permissions (fs.chmod). */
+  chmod?: (file: string, mode: number) => Promise<void>;
+  /** Takes away what an app that died left in the folder (sweepLeftovers); and this machine's clock (Date.now). */
+  sweep?: (dir: string, now: number) => Promise<unknown>;
+  now?: () => number;
 }
 
 /**
@@ -95,9 +110,10 @@ export async function writeWhole(file: string, data: Data, justBefore: () => Pro
   const tmp = path.join(path.dirname(real), besideName());
   const drop = (): Promise<void> => fs.rm(tmp, { force: true }).catch(() => undefined);
   try {
-    // Made with the drawing's permissions from the start (a new drawing: the usual ones), and never over a file
-    // that is there: it is not open to anyone the drawing is not open to, not for a moment.
-    await write(tmp, data, { flag: 'wx', ...(was ? { mode: was.mode & 0o777 } : {}) });
+    // Made for its user alone (a new drawing: with the usual permissions), and never over a file that is there:
+    // it is not open to anyone the drawing is not open to, not for a moment — not to the group it is made in
+    // either, which is its maker's, not yet the drawing's. The others' permissions come when the group is right.
+    await write(tmp, data, { flag: 'wx', ...(was ? { mode: was.mode & 0o700 } : {}) });
   } catch (err) {
     // (Not what another left there under that name: it is not ours to take away.)
     if (codeOf(err) !== 'EEXIST') await drop();
@@ -115,9 +131,20 @@ export async function writeWhole(file: string, data: Data, justBefore: () => Pro
       return inPlace(real);
     }
   }
+  if (was) {
+    // All the permissions, as they were, now that the group is the drawing's. Where they cannot be given (a disk
+    // that keeps none gives every file the same, and says so), the drawing is written in place and stays as it is.
+    try {
+      await (how.chmod ?? fs.chmod)(tmp, was.mode & 0o7777);
+    } catch {
+      const got = await fs.stat(tmp).catch(() => null);
+      if (!got || (got.mode & 0o7777) !== (was.mode & 0o7777)) {
+        await drop();
+        return inPlace(real);
+      }
+    }
+  }
   try {
-    // (All of them, as they were: what the system took off the permissions asked for above is put back.)
-    if (was) await fs.chmod(tmp, was.mode & 0o7777).catch(() => undefined);
     // On the disk before it takes the file's place (a machine that goes down right after must not find an empty
     // file there). Where that cannot be asked for, it is left to the system.
     const handle = await fs.open(tmp, 'r+').catch(() => null);
@@ -141,6 +168,21 @@ export async function writeWhole(file: string, data: Data, justBefore: () => Pro
     }
     throw err;
   }
-  // What an app that died in the middle of a save left in this folder goes with the next save there.
-  await sweepLeftovers(path.dirname(real)).catch(() => undefined);
+  // What an app that died in the middle of a save left in this folder goes after a save there. The save is over:
+  // its answer does not wait for the folder to be read.
+  const clock = how.now ?? Date.now;
+  void (async () => {
+    // (The folder by where it really is: a file that was not there before the save was named by the path as given.)
+    const dir = await fs.realpath(path.dirname(real)), last = sweeps.get(dir);
+    if (last && (last.under || clock() - last.at < LEFT_AFTER_MS)) return;
+    const mine = { at: clock(), under: true };
+    sweeps.set(dir, mine);
+    try {
+      // How old a file is, is told by the clock its time was written with: the folder's, as the file just written shows it.
+      const { mtimeMs } = await fs.stat(real);
+      await (how.sweep ?? sweepLeftovers)(dir, mtimeMs);
+    } finally {
+      mine.under = false;
+    }
+  })().catch(() => undefined);
 }
