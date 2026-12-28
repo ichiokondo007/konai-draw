@@ -79,6 +79,8 @@ export interface WorksHow {
   /** Writes `data` to `file` (it is on the disk when this returns). */
   write?: (file: string, data: string) => Promise<void>;
   rename?: (from: string, to: string) => Promise<void>;
+  /** Copies a picture of the old autosave into the work it is taken in as. */
+  copy?: (from: string, to: string) => Promise<void>;
   real?: (file: string) => Promise<string>;
 }
 
@@ -111,6 +113,8 @@ export interface Works {
   importOld(): Promise<string | null>;
 }
 
+/** The code of an error of the file system ('ENOENT'…), or ''. */
+const codeOf = (err: unknown): string => (err && typeof err === 'object' && 'code' in err && typeof err.code === 'string' ? err.code : '');
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
 /** The name of a picture's file: as the old autosave's (so that one is taken in by copying the file). */
@@ -157,8 +161,10 @@ function metaFrom(raw: string, id: string, text: string): WorkMeta | null {
 /** A work as it lies on the disk. */
 interface Looked {
   id: string;
-  /** Its drawing's text; null: it has none (yet, or any more). */
+  /** Its drawing's text; null: it has none (yet, or any more) — or it could not be read (`unread`). */
   text: string | null;
+  /** There is a drawing, and it could not be read (no leave to, an error of the disk): it may be somebody's work. */
+  unread: boolean;
   /** How many elements; null: the text is not a drawing's. */
   elements: number | null;
   /** Its meta, when that speaks of this drawing. */
@@ -171,6 +177,7 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
   const root = path.join(userData, WORKS_DIR);
   const now = how.now ?? Date.now;
   const rename = how.rename ?? fs.rename;
+  const copy = how.copy ?? ((from: string, to: string): Promise<void> => fs.copyFile(from, to));
   const write = how.write ?? (async (file: string, data: string): Promise<void> => {
     const handle = await fs.open(file, 'w');
     try {
@@ -207,13 +214,14 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
     try {
       text = await fs.readFile(file, 'utf8');
       at = (await fs.stat(file)).mtimeMs;
-    } catch {
-      return { id, text: null, elements: null, meta: null, at: 0 };
+    } catch (err) {
+      // No drawing only when there is none: one that cannot be read just now is not taken for a folder nobody needs.
+      return { id, text: null, unread: codeOf(err) !== 'ENOENT', elements: null, meta: null, at: 0 };
     }
     const drawing = parse(text);
     const raw = await fs.readFile(path.join(dirOf(id), META), 'utf8').catch(() => null);
     const meta = raw === null ? null : metaFrom(raw, id, text);
-    return { id, text, elements: drawing.ok ? drawing.elements.length : null, meta, at: meta?.updatedAt ?? at };
+    return { id, text, unread: false, elements: drawing.ok ? drawing.elements.length : null, meta, at: meta?.updatedAt ?? at };
   }
 
   /** The names in the works' folder that are ids of folders. */
@@ -442,7 +450,9 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
           const w = await look(name);
           let leave: boolean;
           // No drawing: a work being made just now (its pictures come first) — or, when it is old, one that never was.
-          if (w.text === null) leave = !(await old(full)) || !(await fs.stat(path.join(full, IMAGES)).then((st) => now() - st.mtimeMs >= LEFT_AFTER_MS, () => true));
+          // A drawing that cannot be read (no leave to read it, an error of the disk) is left where it is: it may be somebody's work.
+          if (w.unread) leave = true;
+          else if (w.text === null) leave = !(await old(full)) || !(await fs.stat(path.join(full, IMAGES)).then((st) => now() - st.mtimeMs >= LEFT_AFTER_MS, () => true));
           // A drawing that cannot be read as one is listed nowhere, and is left where it is: it may be somebody's work.
           else if (w.elements === null) leave = true;
           // With a meta that is believed: a saved file's (the file has it all), or a draft nobody drew in.
@@ -490,8 +500,12 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
         await fs.rm(staging, { recursive: true, force: true });
         await fs.mkdir(path.join(staging, IMAGES), { recursive: true });
         for (const fileId of contentOf(text).ids) {
-          // (A picture that is not there shows as missing, as it did.)
-          await fs.copyFile(path.join(userData, OLD_IMAGES, imageName(fileId)), path.join(staging, IMAGES, imageName(fileId))).catch(() => undefined);
+          // A picture that is not there shows as missing, as it did. One that is there and cannot be copied (a
+          // full disk, an error of the disk) is not passed over: the taking in fails, and is done again at the
+          // next start — a work noted as taken in with pictures missing would never get them.
+          await copy(path.join(userData, OLD_IMAGES, imageName(fileId)), path.join(staging, IMAGES, imageName(fileId))).catch((err: unknown) => {
+            if (codeOf(err) !== 'ENOENT') throw err;
+          });
         }
         await put(path.join(staging, DRAWING), text);
         const meta: WorkMeta = {

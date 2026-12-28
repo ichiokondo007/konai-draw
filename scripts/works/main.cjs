@@ -15,6 +15,9 @@
 //   old-gone              … of a file that is gone: the drawing with no file, and that is said
 //   mismatch              a work whose meta speaks of another drawing (the app died between the two writes): the
 //                         drawing comes back with no file — the file is not believed, and not written
+//   work-gone             the work of a file opened and not changed, and the file is gone: the drawing comes back
+//                         with no file — and is kept as somebody's drawing from then on
+//   work-gone-after       another drawing is the newest: that one comes back (the one before is not tidied away)
 //   draw-kill             something is drawn; once it is kept (the autosave's second is over) the app is killed
 //   after-kill            it comes back. The page cannot write, read or take away a work by a name that is no
 //                         id, nor one it does not hold
@@ -88,7 +91,7 @@ app.whenReady().then(async () => {
   const count = () => kept.works(profile).length;
 
   if (step === 'old-blocked') {
-    check('the old autosave cannot be taken in: the person is told that this time\'s work is not kept by itself, and that the drawing comes back at the next start', s.texts === '' && s.toast.includes('自動では保存されません') && s.toast.includes('次の起動で戻ります'), said);
+    check('the old autosave cannot be taken in: the person is told so — where to look, that the drawing is not lost, that this time\'s work is not kept by itself — and is not promised that it comes back at the next start', s.texts === '' && s.toast.includes('前回の図を取り込めませんでした') && s.toast.includes('設定フォルダの空きと権限') && s.toast.includes('消えていません') && s.toast.includes('自動では保存されません') && !s.toast.includes('次の起動で戻ります'), said);
     await draw('lost', 640);
     await sleep(1500);
     check('nothing is kept by itself in such a start', count() === 0 && (await now()).work === null, `${count()} ${(await now()).work}`);
@@ -130,6 +133,12 @@ app.whenReady().then(async () => {
     await waitFor(() => stub.saveAsked > 0, 10000);
     check('saving asks where, and the file the meta named is as it was', stub.saveAsked === 1 && onDisk(F) === 'one,two', `${stub.saveAsked} ${onDisk(F)}`);
     check('its path is not one the page may write or follow', await js(`window.konai.liveWatch(${JSON.stringify(F)}, 'x')`) === false);
+  } else if (step === 'work-gone') {
+    check('the work of a file that is gone: the drawing comes back with no file, unsaved, and that is said', s.file === null && s.dirty === true && s.texts === 'one' && s.title === '● 無題 — konai-draw' && s.toast.includes('f.konai') && s.toast.includes('見つからない'), said);
+    // It is in the app alone now: written as a drawing somebody has, though nothing was changed in it.
+    check('… and is kept as that: a drawing with no file, which is somebody\'s', await waitFor(() => { const m = kept.latest(profile)?.meta; return !!m && m.file === null && m.touched === true; }), JSON.stringify(kept.latest(profile)?.meta));
+  } else if (step === 'work-gone-after') {
+    check('the newest drawing comes back', s.file === null && s.texts === 'newer', said);
   } else if (step === 'draw-kill') {
     check('a first start has an empty drawing with no file', s.file === null && s.dirty === false && s.texts === '', said);
     await draw('kept', 240);

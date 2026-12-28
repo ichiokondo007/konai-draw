@@ -9,6 +9,9 @@ const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 /** An id: 26 of those letters, the first at most 7 (48 bits of time). Capitals only: a folder's name is one id on every system. */
 const WORK_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
+/** In the message of the error the start gets when the autosave of an older konai-draw could not be taken in (main/worksIpc.ts `work-resume`; app.ts says so). */
+export const NOT_TAKEN_IN = 'konai-draw: the old autosave could not be taken in';
+
 export const isWorkId = (v: unknown): v is string => typeof v === 'string' && WORK_ID.test(v);
 
 /** The id of a work made at `now` (ms), with `random` — ten bytes nobody can guess. */

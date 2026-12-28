@@ -4,8 +4,8 @@
 // With --appimage (Linux) the file people download is checked in place of linux-unpacked: dist/*.AppImage is
 // unpacked into a scratch folder, its contents are checked and started, and the MCP server is the AppImage itself.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import kept from './noted.cjs';
@@ -166,24 +166,29 @@ if (APPIMAGE_MODE) {
 }
 
 // ---- the packaged app, started headless ----
-/** Names and times of the owner's own konai-draw files; must be the same after the run. */
-function ownerSnapshot() {
-  const dir = WINDOWS ? join(process.env.APPDATA ?? homedir(), 'konai-draw') : join(process.env.XDG_CONFIG_HOME || join(homedir(), '.config'), 'konai-draw');
+// The app is given its data folder (KONAI_APP_DATA: `given`). Where it would go by itself is a throwaway place
+// too — the settings folder and the home it is told of are inside `config` (XDG_CONFIG_HOME, HOME) — so that this
+// check never looks at, let alone touches, the folder of the person who runs it: should the app not heed the
+// folder it is given, what it writes lands in `byItself`, and that is what is looked for.
+// Windows takes the place from the system, not from the environment: the machine's byItself folder is looked at only
+// on a CI machine (thrown away afterwards), and nowhere else.
+const config = mkdtempSync(join(tmpdir(), 'konai-package-'));
+const given = join(config, 'given');
+const SAFE = WINDOWS ? {} : { XDG_CONFIG_HOME: config, HOME: join(config, 'home') };
+if (!WINDOWS) mkdirSync(join(config, 'home'));
+const byItself = WINDOWS ? (process.env.GITHUB_ACTIONS === 'true' && process.env.APPDATA ? join(process.env.APPDATA, 'konai-draw') : null) : join(config, 'konai-draw');
+/** What the app keeps where it would go by itself: names and times (a CI machine's folder may have been there before). */
+function ownSnapshot() {
+  if (!byItself || !existsSync(byItself)) return '';
+  // (The app's own files: its drawings and settings — not what the browser inside it keeps.)
   const out = [];
-  for (const name of ['autosave.konai', 'prefs.json']) {
-    const file = join(dir, name);
-    if (existsSync(file)) out.push(`${name}:${statSync(file).mtimeMs}`);
+  for (const name of ['autosave.konai', 'autosave-file.json', 'prefs.json', 'imported.json']) if (existsSync(join(byItself, name))) out.push(`${name}:${statSync(join(byItself, name)).mtimeMs}`);
+  for (const folder of ['autosave-images', 'works']) {
+    if (existsSync(join(byItself, folder))) for (const name of readdirSync(join(byItself, folder), { recursive: true })) out.push(`${folder}/${name}:${statSync(join(byItself, folder, String(name))).mtimeMs}`);
   }
-  const images = join(dir, 'autosave-images');
-  if (existsSync(images)) for (const name of readdirSync(images)) out.push(`autosave-images/${name}:${statSync(join(images, name)).mtimeMs}`);
-  // The drawings the app keeps by itself (works/<id>/): their names and times.
-  const works = join(dir, 'works');
-  if (existsSync(works)) for (const name of readdirSync(works, { recursive: true })) out.push(`works/${name}:${statSync(join(works, name)).mtimeMs}`);
   return out.join('\n');
 }
-
-const before = ownerSnapshot();
-const config = mkdtempSync(join(tmpdir(), 'konai-package-'));
+const before = ownSnapshot();
 // ---- the program can be run as plain Node.js (Electron's RunAsNode fuse) ----
 // The app runs its own program as plain Node.js (ELECTRON_RUN_AS_NODE): to read the autosaved drawing's file at
 // the start (main/reopen.ts), and as the MCP server of the AI chat and of --mcp on Windows. With the fuse off the
@@ -198,14 +203,14 @@ const config = mkdtempSync(join(tmpdir(), 'konai-package-'));
   check('the RunAsNode fuse is on', fuseOn, wire ? `fuse wire v${program[at + SENTINEL.length]}: ${wire.toString('latin1')}` : 'no fuse wire in the program');
   // As the app runs it (main/reopen.ts): the lines to run and what they are given, after "-e".
   const ran = fuseOn ? spawnSync(BINARY, ['-e', "process.stdout.write('node ' + process.argv.slice(-2).join(' '))", '--', 'a b', '図'], {
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', XDG_CONFIG_HOME: config, KONAI_APP_DATA: join(config, 'konai-draw') },
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1', ...SAFE, KONAI_APP_DATA: given },
     encoding: 'utf8', timeout: 20000, killSignal: 'SIGKILL', windowsHide: true,
   }) : null;
   check('the program runs as plain Node.js (ELECTRON_RUN_AS_NODE)', ran?.status === 0 && ran.stdout === 'node a b 図', ran ? JSON.stringify({ status: ran.status, signal: ran.signal, out: String(ran.stdout).slice(0, 100), err: String(ran.stderr || ran.error?.message || '').slice(-200) }) : 'not run: the fuse is off');
 }
 
 const child = spawn(BINARY, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', '--remote-debugging-port=0'], {
-  env: { ...process.env, XDG_CONFIG_HOME: config, KONAI_APP_DATA: join(config, 'konai-draw') },
+  env: { ...process.env, ...SAFE, KONAI_APP_DATA: given },
   stdio: ['ignore', 'ignore', 'pipe'],
 });
 const timer = setTimeout(() => { console.log('FAIL 30 秒以内に確認が終わりませんでした'); child.kill('SIGKILL'); process.exit(1); }, TIMEOUT);
@@ -308,7 +313,7 @@ const ended = (child) => new Promise((done) => {
   const work = mkdtempSync(join(tmpdir(), 'konai-package-mcp-'));
   // With --appimage the server is the AppImage file itself, started as a downloaded one is (it unpacks itself
   // and runs: APPIMAGE_EXTRACT_AND_RUN, so no FUSE is needed).
-  const mcp = spawn(appImage ?? BINARY, ['--ozone-platform=headless', '--mcp'], { cwd: work, env: { ...process.env, XDG_CONFIG_HOME: config, KONAI_APP_DATA: join(config, 'konai-draw'), ...(appImage ? { APPIMAGE_EXTRACT_AND_RUN: '1' } : {}) }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const mcp = spawn(appImage ?? BINARY, ['--ozone-platform=headless', '--mcp'], { cwd: work, env: { ...process.env, ...SAFE, KONAI_APP_DATA: given, ...(appImage ? { APPIMAGE_EXTRACT_AND_RUN: '1' } : {}) }, stdio: ['pipe', 'pipe', 'pipe'] });
   let buf = '', next = 1, answers = 0, tail = false;
   const waiting = new Map();
   /** Lines on the server's output that are no messages: a client reads that output line by line, so there must be none. */
@@ -389,7 +394,7 @@ const ended = (child) => new Promise((done) => {
 {
   const work = mkdtempSync(join(tmpdir(), 'konai-package-open-'));
   const data = join(work, 'data'), program = appImage ?? BINARY;
-  const env = { ...process.env, XDG_CONFIG_HOME: join(work, 'config'), KONAI_APP_DATA: data, ...(appImage ? { APPIMAGE_EXTRACT_AND_RUN: '1' } : {}) };
+  const env = { ...process.env, ...SAFE, KONAI_APP_DATA: data, ...(appImage ? { APPIMAGE_EXTRACT_AND_RUN: '1' } : {}) };
   const HEADLESS = ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200'];
   const drawingOf = (name, word) => {
     writeFileSync(join(work, name), JSON.stringify({ type: 'konai-draw', version: 2, elements: [{ id: `box-${word}`, type: 'rectangle', x: 240, y: 300, width: 160, height: 80, angle: 0, seed: 7, strokeColor: '#1e1e1e', backgroundColor: 'transparent', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, opacity: 100, labels: { center: word } }], appState: { viewBackgroundColor: '#ffffff' } }));
@@ -444,7 +449,8 @@ const ended = (child) => new Promise((done) => {
   }
 }
 
-check('user data goes to the given folder', existsSync(join(config, 'konai-draw')));
-check("owner's user data untouched", ownerSnapshot() === before);
+check('user data goes to the given folder', existsSync(join(given, 'works')) || existsSync(join(given, 'prefs.json')) || existsSync(join(given, 'Local State')), existsSync(given) ? readdirSync(given).join(' ') : 'no such folder');
+if (byItself) check('nothing is written where the app would go by itself (not the folder it was given)', ownSnapshot() === before && (WINDOWS || before === ''), ownSnapshot().slice(0, 300));
+else console.log("     (this machine's own konai-draw folder is not looked at: only on a CI machine)");
 cleared(config);
 process.exit(failures.length ? 1 : 0);

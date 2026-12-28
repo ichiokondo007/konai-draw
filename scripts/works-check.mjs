@@ -142,6 +142,29 @@ if (wanted('mismatch')) {
   check('the file is as it was', texts(readFileSync(F, 'utf8')) === 'one,two');
 }
 
+// ---- a file's drawing that comes back with no file is somebody's drawing from then on ----
+if (wanted('gone')) {
+  const profile = join(dir, 'gone'), works = join(profile, 'works');
+  const saved = drawing(['one']);
+  // As the app leaves the work of a file that was opened and not changed — and the file is taken away meanwhile.
+  const id = '01JGQ2X4ABCDEFGHJKMNPQRSTV', newer = '01JGQ2X5ABCDEFGHJKMNPQRSTV';
+  const meta = (work, text, more) => JSON.stringify({ version: 1, id: work, name: '', createdAt: 1000, updatedAt: Date.now() - 5000, elements: JSON.parse(text).elements.length, drawing: kept.revisionOf(text), origin: null, ...more });
+  mkdirSync(join(works, id), { recursive: true });
+  writeFileSync(join(works, id, 'drawing.konai'), saved);
+  writeFileSync(join(works, id, 'meta.json'), meta(id, saved, { file: { path: F, real: F, revision: kept.revisionOf(saved) }, dirty: false, touched: false }));
+  rmSync(F, { force: true });
+  start('work-gone', profile);
+  const now = kept.works(profile).find((w) => w.id === id)?.meta;
+  check('the work is a drawing with no file from here on, and somebody\'s: not one nobody drew in', !!now && now.file === null && now.dirty === true && now.touched === true, JSON.stringify(now));
+  // Another drawing is the newest at the next start (as after an older konai-draw was used meanwhile): the tidying of that start leaves this one.
+  mkdirSync(join(works, newer));
+  writeFileSync(join(works, newer, 'drawing.konai'), drawing(['newer']));
+  writeFileSync(join(works, newer, 'meta.json'), meta(newer, drawing(['newer']), { name: '無題 9', updatedAt: Date.now() + 60000, file: null, dirty: true, touched: true }));
+  start('work-gone-after', profile);
+  const left = kept.works(profile).map((w) => texts(w.text)).sort().join(' / ');
+  check('the drawing that came back with no file is still kept when it is not the newest any more', left === 'newer / one', left);
+}
+
 // ---- kept a moment after it is drawn; a drawing that replaces another; the pictures of each ----
 if (wanted('kill')) {
   const profile = join(dir, 'kill');

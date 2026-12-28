@@ -6,7 +6,7 @@ import { ipcMain } from 'electron';
 import type { WebContents } from 'electron';
 import { parse as parseScene } from '../core/scene.ts';
 import { reopenPlan } from '../core/reopen.ts';
-import { isWorkId } from '../core/works.ts';
+import { NOT_TAKEN_IN, isWorkId } from '../core/works.ts';
 import type { OpenedWork, WorkInfo } from '../core/works.ts';
 import { createWorks } from './works.ts';
 import type { Works } from './works.ts';
@@ -59,7 +59,8 @@ export function registerWorksIpc(host: WorksHost): void {
       await takenIn;
     } catch (err) {
       takenIn = null;
-      throw err;
+      // (Named, so that the page says what is true of it: core/reopen.ts IMPORT_FAILED.)
+      throw new Error(`${NOT_TAKEN_IN} (${err instanceof Error ? err.message : String(err)})`);
     }
     const latest = await works().latest();
     // Only the konai-draw that holds the data folder tidies: what another has open is not its to take away.

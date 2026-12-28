@@ -471,3 +471,46 @@ test('back to an older konai-draw and forth: it finds its autosave as it left it
   assert.equal(await createWorks(userData).importOld(), null);
   assert.equal(names(userData).filter((n) => isWorkId(n)).length, 2);
 }));
+
+test('a picture of the old autosave that cannot be copied fails the taking in; only one that is not there is passed over', sandbox(async (userData) => {
+  const text = drawing(1, 0, ['pic', 'pic2']);
+  await oldAutosave(userData, text, null, ['pic', 'pic2']);
+  const before = snapshot(userData);
+  // The disk is full when the second picture is copied (pictures are what is large).
+  const full = createWorks(userData, { copy: async (from, to) => { if (basename(from) === imageFile('pic2')) throw coded('ENOSPC'); await fs.copyFile(from, to); } });
+  await assert.rejects(full.importOld(), /ENOSPC/);
+  assert.equal(snapshot(userData), before, 'the old autosave is as it was');
+  assert.deepEqual(names(userData).filter((n) => isWorkId(n) || n === 'imported.json'), [], 'no work is made, and nothing is noted as taken in');
+  // The next start takes it in, whole.
+  const works = createWorks(userData);
+  const id = await works.importOld();
+  assert.ok(id);
+  assert.deepEqual(readdirSync(join(worksDir(userData), id, 'images')).sort(), [imageFile('pic'), imageFile('pic2')].sort());
+  assert.deepEqual(Object.keys(JSON.parse((await works.read(id))?.text ?? '{}').files).sort(), ['pic', 'pic2']);
+}));
+
+test('a picture the old autosave no longer has is passed over: the drawing is taken in without it, as it showed', sandbox(async (userData) => {
+  await oldAutosave(userData, drawing(1, 0, ['pic', 'pic2']), null, ['pic']);
+  const works = createWorks(userData);
+  const id = await works.importOld();
+  assert.ok(id);
+  assert.deepEqual(readdirSync(join(worksDir(userData), id, 'images')), [imageFile('pic')]);
+  assert.equal(await createWorks(userData).importOld(), null);
+}));
+
+test('a drawing that cannot be read is not taken for a folder nobody needs: tidying leaves it, however old', sandbox(async (userData) => {
+  const works = createWorks(userData);
+  const at = (id: string, ...name: string[]): string => join(worksDir(userData), id, ...name);
+  const unread = works.create(), none = works.create();
+  for (const id of [unread, none]) {
+    await works.write(id, drawing(2), DRAFT);
+    rmSync(at(id, 'drawing.konai'));
+  }
+  // Read as a file it gives an error that is not "there is none" (the same on every system: a folder in its place).
+  mkdirSync(at(unread, 'drawing.konai'));
+  for (const id of [unread, none]) age(at(id), LEFT_AFTER_MS + 60000);
+  assert.deepEqual(await works.tidy(new Set()), [none]);
+  assert.deepEqual(names(userData).filter((n) => isWorkId(n)), [unread]);
+  assert.deepEqual(await works.list(), [], 'it is listed nowhere');
+  assert.equal(await works.latest(), null);
+}));
