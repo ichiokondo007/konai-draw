@@ -448,7 +448,9 @@ test('back to an older konai-draw and forth: it finds its autosave as it left it
   const old = drawing(1);
   await oldAutosave(userData, old);
   age(join(userData, 'autosave.konai'), 3 * 60 * 60 * 1000);
-  const works = createWorks(userData);
+  // (The newer konai-draw was used an hour ago — a time given, not the clock's: the order of the two works below
+  // is then not a matter of which millisecond a file was written in.)
+  const works = createWorks(userData, { now: () => Date.now() - 60 * 60 * 1000 });
   const first = await works.importOld();
   assert.ok(first);
   // The newer konai-draw goes on drawing — in the work. The old autosave is what the older one left.
