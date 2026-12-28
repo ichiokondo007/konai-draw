@@ -145,9 +145,13 @@ try {
   check('it becomes the app', await app.ready(), app.err());
   let s = await app.until((t) => t.file === A);
   check('a.konai is open in its window, saved', s.file === A && s.dirty === false && s.texts === 'A' && s.asked === 0 && s.windows === 1, JSON.stringify(s));
+  s = await app.until((t) => t.name === 'a.konai');
+  check('the top left of the page names it: a.konai, as the window\'s title does', s.name === 'a.konai' && s.title === 'a.konai — konai-draw', JSON.stringify(s));
   await app.ask('draw', { word: 'mine' });
   s = await app.until((t) => t.dirty === true);
   check('a change is made and not saved', s.dirty === true && s.texts === 'A,mine', JSON.stringify(s));
+  s = await app.until((t) => t.name === '● a.konai');
+  check('the top left marks the unsaved change: ● a.konai', s.name === '● a.konai', JSON.stringify(s));
   const fronts = s.fronts;
 
   console.log('--- konai-draw a.konai again (it is open, with unsaved changes) ---');
@@ -189,6 +193,8 @@ try {
     check('asked again, and answered "save"', again.ok, again.detail);
     s = await app.until((t) => t.file === B, 15000);
     check('the changes are saved to a.konai, and b.konai is open in the same window', s.file === B && s.dirty === false && s.texts === 'B' && s.asked === 2 && wordsIn(A) === 'A,mine' && s.windows === 1, `${JSON.stringify(s)} a.konai: ${wordsIn(A)}`);
+    s = await app.until((t) => t.name === 'b.konai');
+    check('the top left names the drawing handed over at once: b.konai', s.name === 'b.konai' && s.title === 'b.konai — konai-draw', JSON.stringify(s));
   }
 
   console.log('--- a name with a space and Japanese in it, from its folder; a file that is not there ---');
@@ -210,6 +216,8 @@ try {
     await app.ask('draw', { word: 'loose' });
     s = await app.until((t) => t.dirty === true);
     check('a new drawing with no file, not saved', s.file === null && s.dirty === true && s.texts === 'loose', JSON.stringify(s));
+    s = await app.until((t) => t.name === '● 無題');
+    check('the top left says ● 無題', s.name === '● 無題', JSON.stringify(s));
     await app.ask('close');
     const end = await app.within(30000);
     check('the app ends when its window is closed', !!end, app.err());

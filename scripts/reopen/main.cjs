@@ -117,12 +117,15 @@ app.whenReady().then(async () => {
   await sleep(500);
   /** The autosave's timer (1 s) kept from running: what is written then is written by a save or a closing alone. */
   const noTimer = () => js(`(() => { const st = window.setTimeout; window.__st = st; window.setTimeout = (f, ms, ...a) => (ms === 1000 ? 0 : st(f, ms, ...a)); })()`);
-  const now = () => js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }; })()`);
+  const now = () => js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, name: (document.getElementById('doc-name-mark').hidden ? '' : '● ') + document.getElementById('doc-name-text').textContent, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }; })()`);
   const draw = async (word, x) => { await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: ${x}, y: 300, width: 160, height: 80, labels: { center: ${JSON.stringify(word)} } } }])`); await sleep(150); };
   const menu = async (name) => { wc.send('menu', name); await sleep(1000); };
   /** 保存 from the menu, waited for until the drawing is saved (or 15 s are over). */
   const save = async () => { wc.send('menu', 'save'); await until(`window.__konaiDebug.state.dirty === false && document.title.startsWith('● ') === false`, 15000); await sleep(200); };
   const s = await now(), said = JSON.stringify(s);
+  // The name at the top left of the page is the drawing's, as it came back: its file's name or 無題, ● when unsaved
+  // (what the window's title says). (held, broken: the start is not over — nothing has come back to be named.)
+  if (step !== 'held' && step !== 'broken') check('the top left names the drawing as it came back (the file\'s name or 無題, ● when unsaved)', s.name === `${s.dirty ? '● ' : ''}${s.file ? path.basename(s.file) : '無題'}` && `${s.name} — konai-draw` === s.title, said);
 
   if (step === 'save') {
     check('a first start has an empty drawing with no file', s.file === null && s.dirty === false && s.texts === '', said);

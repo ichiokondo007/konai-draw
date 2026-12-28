@@ -6,8 +6,11 @@
 //   click's card is drawn again, and the focus used to fall out of the window, where only Esc was heard).
 // - PNG・SVG の書き出し: the save dialog of a drawing saved to a file starts in that file's folder, offering the
 //   drawing's name (it used to start in the home folder, as 無題.png, whatever was open).
+// - The top row: the drawing's name at the top left (its file's name, 無題; ● with unsaved changes; cut short
+//   when long), the zoom's buttons right of the bars, nothing over anything in a narrow window; 保存 and 名前を付けて
+//   保存 are the ファイル menu's (the page has no button for them).
 // Every wait is for a condition (see `until`), none for a time.
-module.exports = async function usability({ stub, sleep, check, wc, js, key, drag, click, fs, path, profile }) {
+module.exports = async function usability({ stub, sleep, check, wc, js, key, drag, click, fs, path, profile, win, Menu }) {
   stub.msgResponse = 1; // "don't save" when asked about the drawing before
   const until = async (what, code, ms = 20000) => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(25)) if (await js(code)) return true;
@@ -296,5 +299,123 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     check('export: a drawing never saved is offered as 無題.png and 無題.svg, with no folder', unsaved[0]?.defaultPath === '無題.png' && unsaved[1]?.defaultPath === '無題.svg', JSON.stringify(unsaved.map((o) => o?.defaultPath)));
     const unsavedSaves = [await asked(menu('saveAs')), await asked(menu('save'))];
     check('save as: a drawing never saved is offered as 無題.konai, with no folder (保存 and 名前を付けて保存)', unsavedSaves[0]?.defaultPath === '無題.konai' && unsavedSaves[1]?.defaultPath === '無題.konai', JSON.stringify(unsavedSaves.map((o) => o?.defaultPath)));
+  }
+
+  // ---- The top row: the drawing's name, the bars, the zoom's buttons ----
+  {
+    const dir = path.join(profile, 'top-row'), hoge = path.join(dir, 'hoge.konai'), other = path.join(dir, 'other.konai');
+    const long = path.join(dir, 'とても長い名前の図です-2026年12月の構成図-最終版-その2.konai');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(other, JSON.stringify({ type: 'konai-draw', version: 2, elements: [{ id: 'box1', type: 'rectangle', x: 300, y: 200, width: 160, height: 80 }], appState: {} }));
+    /** What the top row shows, and where: the name as read (● before it when its mark is shown), its tooltip, the boxes. */
+    const row = () => js(`(() => {
+      const box = (id) => { const e = document.getElementById(id), r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, shown: !e.hidden && r.width > 0 }; };
+      const name = document.getElementById('doc-name'), mark = document.getElementById('doc-name-mark'), text = document.getElementById('doc-name-text');
+      return { name: (mark.hidden ? '' : mark.textContent + ' ') + text.textContent, markShown: !mark.hidden && mark.getBoundingClientRect().width > 0, tip: name.dataset.tip, title: document.title,
+        cut: text.scrollWidth > text.clientWidth || text.scrollHeight > text.clientHeight, long: name.classList.contains('long'), font: getComputedStyle(name).fontFamily,
+        nameBox: box('doc-name'), bars: box('topbar'), zoom: box('zoom-bar'), low: document.getElementById('zoom-bar').classList.contains('low'), width: window.innerWidth, height: window.innerHeight,
+        liveTop: getComputedStyle(document.documentElement).getPropertyValue('--live-top').trim() };
+    })()`);
+    const named = (name) => until(`the top left says ${name}`, `(() => { const m = document.getElementById('doc-name-mark'); return (m.hidden ? '' : m.textContent + ' ') + document.getElementById('doc-name-text').textContent === ${JSON.stringify(name)}; })()`);
+    const over = (a, b) => a.shown && b.shown && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+    const saveTo = async (file, action) => {
+      stub.nextSave = { canceled: false, filePath: file };
+      wc.send('menu', action);
+      await until(`the drawing is saved to ${path.basename(file)}`, `window.__konaiDebug.state.filePath === ${JSON.stringify(file)} && window.__konaiDebug.state.dirty === false`);
+      stub.nextSave = null;
+    };
+    const box = (key, x) => js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', key: ${JSON.stringify(key)}, x: ${x}, y: 300, width: 160, height: 80 } }])`);
+
+    // The name: with every way a drawing gets its name or loses it.
+    await fresh();
+    await named('無題');
+    let r = await row();
+    check('top row: a drawing with no file is 無題 at the top left, in the drawings\' handwriting, with no mark', r.name === '無題' && !r.markShown && r.nameBox.shown && r.nameBox.left >= 0 && r.nameBox.top >= 0 && /Excalifont/.test(r.font) && /Xiaolai/.test(r.font) && r.title === '無題 — konai-draw', JSON.stringify(r));
+    check('top row: its tooltip says it has no file', r.tip === '無題（まだファイルに保存していません）', r.tip);
+    await box('a', 300);
+    await named('● 無題');
+    r = await row();
+    check('top row: a change not saved is marked ● before the name (as in the window\'s title)', r.markShown && r.title === '● 無題 — konai-draw' && /保存していない変更があります/.test(r.tip), JSON.stringify(r));
+    await saveTo(hoge, 'save');
+    await named('hoge.konai');
+    r = await row();
+    check('top row: saved (ファイル → 保存), the name is the file\'s — not its path — and the mark is gone; the path is the tooltip', r.name === 'hoge.konai' && !r.markShown && r.tip === hoge && r.title === 'hoge.konai — konai-draw' && fs.existsSync(hoge), JSON.stringify(r));
+    await box('b', 520);
+    await named('● hoge.konai');
+    wc.send('menu', 'save');
+    await named('hoge.konai');
+    check('top row: a change marks it again, and 保存 takes the mark away', (await row()).tip === hoge && JSON.parse(fs.readFileSync(hoge, 'utf8')).elements.length === 2);
+    await saveTo(long, 'saveAs');
+    await named(path.basename(long));
+    r = await row();
+    check('top row: 名前を付けて保存 names it by the new file at once', r.tip === long && fs.existsSync(long), JSON.stringify(r));
+    check('top row: a long name is written smaller and cut short: it ends before the bars, and is not over them', r.long && r.cut && r.nameBox.shown && r.nameBox.right <= r.bars.left - 8 && !over(r.nameBox, r.bars), JSON.stringify(r));
+    await box('c', 740);
+    await named(`● ${path.basename(long)}`);
+    r = await row();
+    check('top row: a long name keeps its mark in sight when it is cut short', r.markShown && r.nameBox.right <= r.bars.left - 8, JSON.stringify(r));
+    stub.nextOpen = { canceled: false, filePaths: [other] };
+    wc.send('menu', 'open');
+    await named('other.konai');
+    stub.nextOpen = null;
+    r = await row();
+    check('top row: 開く names it by the file opened, on one line again', r.tip === other && !r.long && !r.cut && !r.markShown, JSON.stringify(r));
+    await fresh();
+    await named('無題');
+    check('top row: 新規 makes it 無題 again', (await row()).tip === '無題（まだファイルに保存していません）');
+
+    // Saving: the menu's, with its keys; the page has no button for it.
+    const fileMenu = Menu.getApplicationMenu()?.items.find((i) => i.label === 'ファイル')?.submenu?.items.map((i) => [i.label, i.accelerator ?? '']) ?? [];
+    const has = (label, keys) => fileMenu.some((i) => i[0] === label && i[1] === keys);
+    check('top row: 保存 (Ctrl+S) and 名前を付けて保存 (Ctrl+Shift+S) are in the ファイル menu', has('保存', 'CmdOrCtrl+S') && has('名前を付けて保存…', 'CmdOrCtrl+Shift+S'), JSON.stringify(fileMenu));
+    check('top row: the page has no button that saves the drawing', await js(`[...document.querySelectorAll('button')].filter((b) => /^(ファイル)?(保存|名前を付けて保存)/.test((b.textContent ?? '').trim()) && !b.closest('#library-editor, .lib-dialog, #template-window, #settings-window')).map((b) => b.id || b.textContent).join(',')`) === '');
+
+    // The zoom's buttons: right of the bars, in the row; the bars stay in the middle.
+    r = await row();
+    const [wasW, wasH] = win.getContentSize();
+    check('top row: the zoom\'s buttons stand right of the bars, as high as they are, inside the window', !r.low && r.zoom.shown && r.zoom.left >= r.bars.right + 4 && r.zoom.left <= r.bars.right + 16 && Math.abs(r.zoom.top - r.bars.top) <= 1 && Math.abs(r.zoom.bottom - r.bars.bottom) <= 1 && r.zoom.right <= r.width - 8, JSON.stringify(r));
+    check('top row: the bars are still in the middle, and nothing is over anything', Math.abs((r.bars.left + r.bars.right) / 2 - r.width / 2) <= 1 && !over(r.nameBox, r.bars) && !over(r.zoom, r.bars) && !over(r.nameBox, r.zoom), JSON.stringify(r));
+    check('top row: the mark of the file\'s tie goes under the row, where the zoom\'s buttons are not', r.liveTop === '114px', r.liveTop);
+    const zoomed = await js(`(() => { const z = () => window.__konaiDebug.state.view.zoom; const a = z(); document.getElementById('zoom-in').click(); const b = z(); document.getElementById('zoom-out').click(); const c = z(); return [a, b, c, document.getElementById('zoom-reset').textContent]; })()`);
+    check('top row: the zoom\'s buttons work there', zoomed[1] > zoomed[0] && Math.abs(zoomed[2] - zoomed[0]) < 1e-9, JSON.stringify(zoomed));
+    // Narrower windows: the name, the bars and the zoom's buttons are never over one another, and all are on the page.
+    const laidOut = (w) => until(`the row is laid out for a window of ${w}`, `window.innerWidth <= ${w} && (() => { const b = document.getElementById('topbar').getBoundingClientRect(); return Math.abs((b.left + b.right) / 2 - window.innerWidth / 2) <= 1; })()`);
+    const bad = [];
+    let lowAt = null, hiddenAt = null;
+    for (const w of [1200, 1100, 1040, 1000, 900, 760, 700, 640]) {
+      win.setContentSize(w, wasH);
+      await laidOut(w);
+      await sleep(150);
+      r = await row();
+      if (over(r.nameBox, r.bars) || over(r.zoom, r.bars) || over(r.nameBox, r.zoom)) bad.push(`${w}: one over another ${JSON.stringify(r)}`);
+      if (r.zoom.left < 0 || r.zoom.right > r.width || r.zoom.bottom > r.height || !r.zoom.shown) bad.push(`${w}: the zoom is off the page ${JSON.stringify(r.zoom)}`);
+      if (r.nameBox.shown && r.nameBox.right > r.bars.left - 8) bad.push(`${w}: the name reaches the bars ${JSON.stringify(r)}`);
+      if (r.low && lowAt === null) lowAt = w;
+      if (!r.nameBox.shown && hiddenAt === null) hiddenAt = w;
+      if (r.low && !(r.zoom.left <= 16 && r.zoom.bottom >= r.height - 16)) bad.push(`${w}: the zoom is neither in the row nor at the bottom left ${JSON.stringify(r.zoom)}`);
+    }
+    check('top row: in narrower windows nothing is over anything and the zoom\'s buttons stay on the page', bad.length === 0, bad.join(' | '));
+    check('top row: with no room right of the bars the zoom\'s buttons go to the bottom left; with none left of them the name is not shown', lowAt !== null && hiddenAt !== null, `low at ${lowAt}, name hidden at ${hiddenAt}`);
+    win.setContentSize(wasW, wasH);
+    await until('the zoom\'s buttons are back in the row', `!document.getElementById('zoom-bar').classList.contains('low') && !document.getElementById('doc-name').hidden`);
+    // A drawer beside the bars ends the row: the zoom's buttons are not under it.
+    await click('#library-button');
+    await until('the library is open', `!document.getElementById('library').hidden`);
+    await sleep(150);
+    r = await row();
+    const drawerLeft = await js(`document.getElementById('library').getBoundingClientRect().left`);
+    check('top row: with the library open the zoom\'s buttons are not under the drawer (bottom left), and the name is not over the bars', r.zoom.right <= drawerLeft && r.low && !over(r.nameBox, r.bars), `${drawerLeft} ${JSON.stringify(r)}`);
+    await click('#library-button');
+    await until('the library is closed', `document.getElementById('library').hidden`);
+    await until('the zoom\'s buttons are back in the row', `!document.getElementById('zoom-bar').classList.contains('low')`);
+    // On a dark paper the name is written light.
+    await js(`(() => { const s = window.__konaiDebug.state; window.__paperWas = s.background; s.background = '#1e1e1e'; })()`);
+    await box('d', 300);
+    await named('● 無題');
+    const ink = await js(`getComputedStyle(document.getElementById('doc-name')).color`);
+    await js(`(() => { window.__konaiDebug.state.background = window.__paperWas; })()`);
+    check('top row: on a dark paper the name is written light', /rgb\(24\d, 24\d, 24\d\)/.test(ink), ink);
+    await fresh();
+    await named('無題');
   }
 };

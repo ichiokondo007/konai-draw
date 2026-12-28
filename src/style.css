@@ -57,6 +57,31 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 
 .sep { width: 1px; align-self: stretch; margin: 4px 3px; background: var(--line); }
 
+/* The drawing's name: at the top left, in the handwriting the drawings are written in, as high as the bars beside
+   it. Its room (max-width) is set from the page — what the bars leave: src/editor/topRow.ts. */
+#doc-name {
+  position: fixed;
+  top: 14px;
+  left: 14px;
+  z-index: 1;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 26px/1.3 "Excalifont", "Xiaolai", "Yusei Magic", sans-serif;
+  color: #23272b;
+  white-space: nowrap;
+}
+#doc-name[hidden], #doc-name-mark[hidden] { display: none; }
+#doc-name.on-dark { color: #f1f3f5; }
+#doc-name-mark { flex: none; font-size: 15px; color: var(--accent); }
+#doc-name.on-dark #doc-name-mark { color: #7fd6cc; }
+#doc-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A name too long for one line: smaller, on two lines, then cut short (set from the page). */
+#doc-name.long { font-size: 17px; line-height: 1.3; }
+#doc-name.long #doc-name-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 759.98px) { #doc-name { height: 46px; font-size: 22px; } #doc-name.long { font-size: 15px; } }
+
 /* Top bars: undo / redo, then the toolbar, centred together */
 #topbar {
   position: fixed;
@@ -399,17 +424,24 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 }
 #eyedropper-label[hidden] { display: none; }
 
-/* Footer */
-#footer {
-  left: 14px;
-  bottom: 14px;
+/* The zoom's buttons: in the top row, right of the bars and as high as they are (their left is set from the page:
+   src/editor/topRow.ts) */
+#zoom-bar {
+  top: 14px;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 4px;
+  padding: 5px;
 }
-#footer button { min-width: 34px; height: 34px; display: grid; place-items: center; padding: 0 6px; }
-#zoom-reset { min-width: 56px; font-variant-numeric: tabular-nums; }
+#zoom-bar button { min-width: 32px; height: 46px; display: grid; place-items: center; padding: 0 5px; }
+/* With no room in the row (a narrow window, a drawer beside the bars): at the bottom left, smaller. */
+#zoom-bar.low { top: auto; left: 14px; bottom: 14px; padding: 4px; }
+#zoom-bar.low button { min-width: 34px; height: 34px; padding: 0 6px; }
+@media (max-width: 759.98px) { #zoom-bar:not(.low) button { height: 36px; } }
+#zoom-reset { font-variant-numeric: tabular-nums; }
+/* In the row the figure keeps its width (90%, 100%, 110%): what stands right of the bars does not shift. */
+#zoom-bar:not(.low) #zoom-reset { min-width: 54px; }
 #fit-view svg { width: 20px; height: 20px; }
 #fit-view:disabled { opacity: 0.35; cursor: default; }
 

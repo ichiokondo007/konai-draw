@@ -33,6 +33,7 @@ import { forgetBlurScratch } from './render.ts';
 import { createEditor } from './editor/editor.ts';
 import type { Editor, EditorState } from './editor/editor.ts';
 import { installText } from './editor/text.ts';
+import { installTopRow } from './editor/topRow.ts';
 import { installPanel, buildSwatches, STYLE_KEYS } from './editor/panel.ts';
 import { installPointer } from './editor/pointer.ts';
 import { installCommands } from './editor/commands.ts';
@@ -82,6 +83,8 @@ const { state, history, images, canvas, api } = editor;
 // The order below keeps every event's handlers in the order they were added when this was one file:
 // on window, keydown runs the menu's request counter (capture), then the keys, then the tooltip
 // (capture); blur hides the tooltip before the space bar is let go.
+// First: the others may name the drawing (updateTitle) or lay the drawers out as they are installed.
+installTopRow(editor);
 installText(editor);
 installPanel(editor);
 installPointer(editor);
