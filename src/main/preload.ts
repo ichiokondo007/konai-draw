@@ -13,11 +13,15 @@ const api: KonaiApi = {
   exportSvg: (svg, of) => ipcRenderer.invoke('export-svg', svg, of ?? null),
   copyPng: (dataUrl) => ipcRenderer.invoke('copy-png', dataUrl),
   copyText: (text) => ipcRenderer.invoke('copy-text', text),
-  autosave: (text, of) => ipcRenderer.invoke('autosave', text, of ?? null),
-  /** Store one picture for the autosave; written once per fileId. */
-  autosaveImage: (fileId, entry) => ipcRenderer.invoke('autosave-image', fileId, entry),
-  loadAutosave: () => ipcRenderer.invoke('load-autosave'),
-  reopenedFile: () => ipcRenderer.invoke('reopened-file'),
+  // The works (main/worksIpc.ts): always by a work's id.
+  workResume: () => ipcRenderer.invoke('work-resume'),
+  workRead: (id) => ipcRenderer.invoke('work-read', id),
+  workNew: () => ipcRenderer.invoke('work-new'),
+  workWrite: (id, text, said) => ipcRenderer.invoke('work-write', id, text, said),
+  /** Store one picture of a work; written once per fileId. */
+  workImage: (id, fileId, entry) => ipcRenderer.invoke('work-image', id, fileId, entry),
+  worksList: () => ipcRenderer.invoke('works-list'),
+  workDiscard: (id) => ipcRenderer.invoke('work-discard', id),
   loadPrefs: () => ipcRenderer.invoke('load-prefs'),
   savePrefs: (obj) => ipcRenderer.invoke('save-prefs', obj),
   /** Raise the page's own copy, cut or paste event, as the keyboard would. */

@@ -18,7 +18,8 @@ import { readPalettePrefs } from './core/palette.ts';
 import { readEffectPrefs } from './core/effects.ts';
 import { readWindowPositions } from './core/windows.ts';
 import { readLayoutPrefs } from './core/layout.ts';
-import { START_FAILED, reopenPlan } from './core/reopen.ts';
+import { IMPORT_FAILED, START_FAILED, reopenPlan } from './core/reopen.ts';
+import { NOT_TAKEN_IN } from './core/works.ts';
 import { describeScene } from './core/ops.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
 import { selectionFrame, centerOf } from './core/rotate.ts';
@@ -131,7 +132,7 @@ const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
 };
 
 async function start() {
-  let startFailed = false;
+  let startFailed = false, importFailed = false;
   /** The view of a file opened at the start in place of the drawing of the time before (it changed while the app was closed). */
   let openedView: { zoom: number; scrollX: number; scrollY: number } | null = null;
   buildSwatches(editor);
@@ -191,16 +192,23 @@ async function start() {
       ({ minimapOpen: state.minimapOpen } = readNavigatorPrefs(prefs));
       // One drawer at a time: the library's when both were left open.
       state.chatOpen = readChatPrefs(prefs).chatOpen && !state.libraryOpen;
-      const saved = await api.loadAutosave();
-      const result = saved ? parse(saved) : null;
-      if (result?.ok) {
+      // The drawing of the time before: the work changed last (main/works.ts; the autosave of an older konai-draw is taken in as one first).
+      const id = await api.workResume();
+      const saved = id ? await api.workRead(id) : null;
+      const result = saved ? parse(saved.text) : null;
+      if (id && saved && result?.ok) {
         // The drawing comes back with the file it was saved to, when that is safe (core/reopen.ts): the file as
         // the app left it, or changed outside with nothing unsaved here (then the file is what is shown).
-        const link = await api.reopenedFile().catch(() => null);
+        const link = saved.link;
         const inFile = link && link.text !== null ? parse(link.text) : null;
         const plan = reopenPlan(link, !!inFile?.ok);
         const fromFile = plan.show === 'file' && inFile?.ok ? inFile : null;
         editor.loadScene(fromFile ?? result, plan.file);
+        // It goes on as the work it was.
+        // One that comes back with no file though it had one (the file is gone, unreadable, or changed with
+        // unsaved work here) is in the app alone from now on: somebody's drawing, whatever was changed in it —
+        // never tidied away as a draft nobody drew in (main/works.ts `tidy`).
+        editor.resumeWork(id, saved.touched || (!!link && !plan.file));
         // The file as it is now, not the drawing of the time before: shown as one opened is (below, once the window is laid out).
         if (fromFile) openedView = fromFile.appState;
         // Work that comes back with no file has not been saved to a file of the user's choosing.
@@ -217,6 +225,7 @@ async function start() {
       // The start failed on the way: the autosave is not begun (see above), and the person is told so below.
       console.error('konai-draw: the start failed before the autosave was begun', err);
       startFailed = true;
+      importFailed = String(err instanceof Error ? err.message : err).includes(NOT_TAKEN_IN);
     }
   }
   // The settings (themes, defaults, the fonts' order): the user's file; nothing of them is needed to draw.
@@ -234,7 +243,7 @@ async function start() {
   if (openedView) editor.showUnseen(openedView);
   canvas.focus();
   // Last, and staying: what is drawn from here on is kept only by saving it to a file.
-  if (startFailed) editor.toast(START_FAILED, true);
+  if (startFailed) editor.toast(importFailed ? IMPORT_FAILED : START_FAILED, true);
   started = true;
   // From here the page takes the drawings konai-draw is started with from outside (this start's, and later ones').
   api?.onOpenAsked((file, more) => { void editor.openAsked(file, more).catch(() => undefined); });
@@ -302,6 +311,8 @@ interface KonaiDebug {
   menuDone: () => number;
   /** Whether the start is over: the drawing of the time before is back. */
   started: () => boolean;
+  /** The work the open drawing is kept as (main/works.ts); null: none yet. */
+  workId: () => string | null;
 }
 
 declare global {
@@ -363,6 +374,7 @@ window.__konaiDebug = {
   navigator: () => editor.navigatorInfo(),
   menuDone: () => menuDone,
   started: () => started,
+  workId: () => editor.workId(),
   fillBitmaps: (on) => {
     if (on !== undefined) { editor.fillBitmaps.enabled = on; editor.fillBitmaps.clear(); editor.requestDraw(); }
     return editor.fillBitmaps.stats();

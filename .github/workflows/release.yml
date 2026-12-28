@@ -16,6 +16,7 @@ on:
       - .github/workflows/release.yml
       - scripts/check-package.mjs
       - scripts/check-installer.mjs
+      - scripts/noted.cjs
       - package.json
       - package-lock.json
 permissions:

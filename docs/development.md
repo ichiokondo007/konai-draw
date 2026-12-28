@@ -38,6 +38,7 @@
 - `scripts/mcp-check.mjs` MCP サーバーを stdio で動かして確かめる（`npm run mcp-check`）。
 - `scripts/check-installer.mjs` Windows のインストーラーを実際に動かして、`.konai` の紐づけ（レジストリ）と、登録を通して開いた図がアプリに届くことを確かめる（`npm run check-installer`。konai-draw をインストールしてアンインストールするので、CI の Windows で。`release.yml` の `installer` ジョブ：配布物を作るジョブとは別で、失敗しても配布物と下書きは止めない。CI の Windows でだけ動く）。
 - `scripts/reopen-check.mjs`・`scripts/reopen/` 実際のアプリを起動し直して、保存した図が保存先とともに戻ることを確かめる（`npm run reopen-check`）。
+- `scripts/works-check.mjs`・`scripts/works/` 実際のアプリを起動し直して、自動保存の置き場所（図ごとの `works/<ID>/`）を確かめる：0.9.6 までの自動保存の取り込み、強制終了のあと、図と書き留めの食い違い、片付け、ID の確かめ、図を置き換えたときの作業と画像（`npm run works-check`）。`scripts/noted.cjs` は、検査の側から設定フォルダの作業を読む道具（ほかの検査も使う）。
 - `scripts/open-check.mjs`・`scripts/open/` 実際のアプリを、図を指定して・指定しないで起動する（`konai-draw <図のファイル>`、`konai-draw`）：アプリが 1 つであること、図が動いているアプリに渡ること、未保存の変更を尋ねずに失わないことを確かめる（`npm run open-check`）。呼び出し方は [ほかのアプリから呼ぶ](command-line.md)。
 - `tests/*.test.ts` ユニットテスト。Node.js が `.ts` をそのまま実行します。
 - `scripts/smoke/` 実際のアプリを起動して操作を確かめる確認テスト（`npm run smoke`。入口は `main.cjs`、段階ごとに `draw.cjs`・`restore.cjs`・`curves.cjs`・`mermaid.cjs`・`view.cjs`・`usability.cjs`・`saving.cjs`、状態を待つ道具は `wait.cjs`）。

@@ -94,7 +94,8 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
     await sleep(150);
     written.length = 0;
   };
-  const autosaveNote = () => { try { return JSON.parse(fs.readFileSync(path.join(profile, 'autosave-file.json'), 'utf8')); } catch { return null; } };
+  // (The file the open drawing's work notes — src/main/works.ts —, read from outside: { file, dirty, revision }.)
+  const autosaveNote = () => require('../noted.cjs').noted(profile);
 
   /** One part of the step: what goes wrong in it is told, and the parts after it are looked at all the same. */
   const part = async (name, run) => {

@@ -31,6 +31,13 @@ export interface ReopenPlan {
  */
 export const START_FAILED = '起動の途中で問題が起きました。今回描いたものは自動では保存されません。残すには、ファイルに保存してください（前回の図は、次の起動で戻ります）';
 
+/**
+ * Said instead when what failed is the taking in of an older konai-draw's autosave (main/works.ts `importOld`: a
+ * full disk, a data folder not to be written). It may fail again at the next start, so no coming back is promised:
+ * what is true is that the drawing was not taken in, and that it is still where the older konai-draw left it.
+ */
+export const IMPORT_FAILED = '前回の図を取り込めませんでした。設定フォルダの空きと権限を確かめてください（前回の図は消えていません）。今回描いたものは自動では保存されません。残すには、ファイルに保存してください';
+
 const nameOf = (file: string): string => file.split(/[\\/]/).pop() ?? file;
 
 /**

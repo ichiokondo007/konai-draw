@@ -62,6 +62,10 @@ jobs:
       - name: open (konai-draw <drawing>; handed to the app that runs; unsaved work is asked about; --konai-render beside it)
         if: ${{ !cancelled() }}
         run: npm run open-check
+      # The drawings the app keeps by itself, one folder each: the real app, started again and again (headless, as the smoke test).
+      - name: works (the autosave of an older konai-draw comes back and is taken in once; kept after a kill; a work is reached by its id alone)
+        if: ${{ !cancelled() }}
+        run: npm run works-check
       - name: package (Windows)
         if: ${{ !cancelled() && runner.os == 'Windows' }}
         run: npm run dist

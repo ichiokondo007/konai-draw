@@ -59,7 +59,7 @@ if (step === 'held') ipcMain.handle = (channel, fn) => handle(channel, channel =
 // broken: the start fails on the way — the preferences, the first thing it asks for, cannot be had.
 if (step === 'broken') ipcMain.handle = (channel, fn) => handle(channel, channel === 'load-prefs' ? async () => { throw new Error('no preferences (the reopen check)'); } : fn);
 // twin: what came back is all that is asked of them (nothing is autosaved: the step after finds what the step before left).
-if (step === 'twin') ipcMain.handle = (channel, fn) => handle(channel, channel === 'autosave' ? async () => undefined : fn);
+if (step === 'twin') ipcMain.handle = (channel, fn) => handle(channel, channel === 'work-write' ? async () => false : fn);
 // late: the pipe is taken for a plain file when it is looked at, so that it is read — in the program that reads
 // the file for the app (stall.cjs, loaded into it), and in the app itself should it read the file there.
 let reopenMs = null;
@@ -70,19 +70,19 @@ if (step === 'saved') {
   let asking = false;
   const readFile = fs.promises.readFile;
   fs.promises.readFile = (file, ...rest) => { if (asking && typeof file === 'string' && path.basename(file) === 'a.konai') readHere.push(file); return readFile(file, ...rest); };
-  ipcMain.handle = (channel, fn) => handle(channel, channel === 'reopened-file' ? async (...args) => { asking = true; try { return await fn(...args); } finally { asking = false; } } : fn);
+  ipcMain.handle = (channel, fn) => handle(channel, channel === 'work-read' ? async (...args) => { asking = true; try { return await fn(...args); } finally { asking = false; } } : fn);
 }
 if (step === 'late') {
   // (How long the app waited for the file is taken where it asks for it.)
-  ipcMain.handle = (channel, fn) => handle(channel, channel === 'reopened-file' ? async (...args) => { const from = Date.now(); try { return await fn(...args); } finally { reopenMs = Date.now() - from; } } : fn);
+  ipcMain.handle = (channel, fn) => handle(channel, channel === 'work-read' ? async (...args) => { const from = Date.now(); try { return await fn(...args); } finally { reopenMs = Date.now() - from; } } : fn);
   process.env.NODE_OPTIONS = `--require ${JSON.stringify(path.join(__dirname, 'stall.cjs'))}`;
   const stat = fs.promises.stat;
   fs.promises.stat = async (file, ...rest) => { const st = await stat(file, ...rest); return st.isFIFO() ? { isFile: () => true, size: 0 } : st; };
 }
-const NOTE = path.join(profile, 'autosave-file.json'), AUTOSAVE = path.join(profile, 'autosave.konai');
-const bytes = (file) => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-// (marks: what says a konai-draw holds this profile, left there by one that was killed.)
-const before = { autosave: bytes(AUTOSAVE), note: bytes(NOTE), marks: fs.existsSync(profile) ? fs.readdirSync(profile).filter((name) => /^instance\./.test(name)) : [] };
+// What the app keeps of its drawing by itself (its work: src/main/works.ts), read from outside.
+const kept = require('../noted.cjs');
+// (works: everything the app keeps so, as the start before left it. marks: what says a konai-draw holds this profile, left there by one that was killed.)
+const before = { works: kept.snapshot(profile), noted: kept.noted(profile), marks: fs.existsSync(profile) ? fs.readdirSync(profile).filter((name) => /^instance\./.test(name)) : [] };
 /** Gone as an app that is killed: nothing is written, nothing is tidied (what was said is let out first). */
 const die = async () => { await sleep(500); process.kill(process.pid, 'SIGKILL'); await sleep(5000); app.exit(1); };
 require('../../out/main.cjs');
@@ -93,7 +93,10 @@ const check = (name, ok, detail = '') => {
   if (!ok) failures.push(name);
 };
 const A = path.join(work, 'a.konai'), B = path.join(work, 'b.konai'), C = path.join(work, 'c.konai'), D = path.join(work, 'd.konai');
-const noted = () => { try { return JSON.parse(fs.readFileSync(NOTE, 'utf8')); } catch { return null; } };
+/** The file the open drawing's work notes ({ file, dirty, revision }), or null: it notes none. */
+const noted = () => kept.noted(profile);
+/** Nothing of what the app keeps by itself was written, made or taken away since the start. */
+const nothingWritten = () => kept.snapshot(profile) === before.works && before.noted !== null;
 const texts = (file) => JSON.parse(fs.readFileSync(file, 'utf8')).elements.map((el) => el.labels?.center).filter(Boolean).sort().join(',');
 /** secondary: how far the start got, for the step that started it to say when nothing comes back. */
 const mark = (what) => { if (step === 'secondary' || step === 'twin') console.log(`SECOND:${what}`); };
@@ -206,8 +209,8 @@ app.whenReady().then(async () => {
     check('a drawing that had no file comes back with none, unsaved', s.file === null && s.dirty === true && s.texts === 'alone' && s.title === '● 無題 — konai-draw' && s.toast === '', said);
     check('the file saved before it is untouched', texts(B) === 'five,four,one,three,two');
     // A path the user neither opened nor saved in this start is not noted, whatever the page says of it.
-    await js(`window.konai.autosave(window.__konaiDebug.sceneText(), { file: ${JSON.stringify(B)}, dirty: false, seen: null })`);
-    check('the autosave notes no file the user did not open or save in this start', noted() === null && bytes(AUTOSAVE) !== null, JSON.stringify(noted()));
+    const wrote = await js(`window.konai.workWrite(window.__konaiDebug.workId(), window.__konaiDebug.sceneText(), { file: ${JSON.stringify(B)}, dirty: false, seen: null, touched: true, changed: true })`);
+    check('the autosave notes no file the user did not open or save in this start', wrote === true && noted() === null && kept.latest(profile) !== null, JSON.stringify([wrote, noted()]));
   } else if (step === 'resave') {
     await noTimer();
     stub.nextSave = { canceled: false, filePath: C };
@@ -227,7 +230,7 @@ app.whenReady().then(async () => {
     await draw('early', 640);
     await sleep(1600);
     check('the start is still held up: the drawing of the start before is not back yet', Date.now() - started < HELD_MS - 1500 && (await now()).texts === 'early', String(Date.now() - started));
-    check('nothing is autosaved before the drawing of the start before is back', bytes(AUTOSAVE) === before.autosave && bytes(NOTE) === before.note && before.autosave !== null && before.note !== null);
+    check('nothing is autosaved before the drawing of the start before is back', nothingWritten());
   } else if (step === 'broken') {
     // The start failed before the drawing of the start before was back: the person is told, and goes on drawing.
     check('a start that fails on the way: the person is told that this time\'s work is not kept by itself', s.toast.includes('自動では保存されません') && s.toast.includes('保存'), said);
@@ -235,7 +238,7 @@ app.whenReady().then(async () => {
     await sleep(5000);
     const t = await now();
     check('what is told stays (it does not go by itself), and the app can be drawn in', t.toast.includes('自動では保存されません') && t.texts === 'lost' && t.title === '● 無題 — konai-draw', JSON.stringify(t));
-    check('nothing is autosaved: the drawing of the start before is kept', bytes(AUTOSAVE) === before.autosave && bytes(NOTE) === before.note && before.autosave !== null && before.note !== null);
+    check('nothing is autosaved: the drawing of the start before is kept', nothingWritten());
   } else if (step === 'stuck' || step === 'late') {
     check('a file that does not answer: the start goes on within seconds', startMs < 10000, `${startMs} ms`);
     // late: the file was read, and given up only after the time allowed (2.5 s).
@@ -292,7 +295,7 @@ app.whenReady().then(async () => {
   app.on('will-quit', (e) => {
     e.preventDefault();
     // held: the closing wrote nothing either.
-    if ((step === 'held' || step === 'broken') && (bytes(AUTOSAVE) !== before.autosave || bytes(NOTE) !== before.note)) { console.log('FAIL closing the window before the drawing is back writes no autosave'); failures.push('held'); }
+    if ((step === 'held' || step === 'broken') && !nothingWritten()) { console.log('FAIL closing the window before the drawing is back writes no autosave'); failures.push('held'); }
     else if (step === 'held' || step === 'broken') console.log('ok   closing the window before the drawing is back writes no autosave');
     app.exit(failures.length ? 1 : 0);
   });

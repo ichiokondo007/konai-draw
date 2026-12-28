@@ -1,0 +1,534 @@
+// The works: the drawings the app keeps by itself, each in a folder of its own in the data folder
+// (docs/architecture.md §5.10; core/works.ts says what a work is).
+//
+//   <data folder>/works/
+//     <id>/drawing.konai   the drawing as it is, whole — without its pictures' data
+//     <id>/meta.json       what the app knows of it: name, times, its file and whether it is saved there
+//     <id>/images/         its pictures, one file each, written once
+//     imported.json        the old autosaves taken in as works (see importOld)
+//
+// There is no list beside the folders: the works there are, are the folders. What is written is written whole
+// or not at all — beside its place, then put there by a rename (replaceFile.ts) — and in one order: the pictures,
+// the drawing, then the meta. The meta says which drawing it speaks of (the revision of drawing.konai): one left
+// over from another drawing (the app died between the two writes) is not believed, and the drawing is then a
+// draft with no file — so that a file is never written over by a drawing it does not belong to.
+// A work is taken away by giving its folder another name first (.trash-<id>): one half removed is never listed.
+// Node only, no Electron.
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { createHash, randomBytes } from 'node:crypto';
+import { replaceFile } from './replaceFile.ts';
+import { revisionOfText } from './liveWatch.ts';
+import { autosaveNote } from './reopen.ts';
+import type { FileNote } from './reopen.ts';
+import { createTurns } from './turns.ts';
+import { parse } from '../core/scene.ts';
+import { isWorkId, workIdFrom } from '../core/works.ts';
+import type { WorkInfo } from '../core/works.ts';
+
+export const WORKS_DIR = 'works';
+const DRAWING = 'drawing.konai', META = 'meta.json', IMAGES = 'images', IMPORTED = 'imported.json';
+/** A folder being taken away; and one an old autosave is being taken in to (not a work until it has its id for a name). */
+const TRASH = '.trash-', TAKING_IN = '.import-';
+/** What konai-draw up to 0.9.6 wrote: read when it is taken in, never written, never taken away. */
+const OLD_AUTOSAVE = 'autosave.konai', OLD_IMAGES = 'autosave-images';
+/** What is left half made (a folder with no drawing, a file written beside its place) is nobody's when it is this old (ms). */
+export const LEFT_AFTER_MS = 60 * 60 * 1000;
+/** How long the real path of a drawing's file is waited for (ms): a folder that does not answer must not hold a write up. */
+const REAL_WAIT_MS = 250;
+/** At most this many old autosaves are remembered as taken in. */
+const MAX_IMPORTED = 50;
+
+/** What a work's meta.json holds. */
+export interface WorkMeta {
+  version: 1;
+  id: string;
+  /** A draft's name (無題 1…); '' for a work that has had a file from the start. */
+  name: string;
+  createdAt: number;
+  /** When the person last changed the drawing. */
+  updatedAt: number;
+  /** The drawing's file: the path opened or saved, where that really is (links followed), and the revision of the file the drawing was last in step with. Null: a draft. */
+  file: { path: string; real: string; revision: string } | null;
+  /** The drawing has changes not saved to its file (of meaning only with a file). */
+  dirty: boolean;
+  /** The person changed the drawing at some time. */
+  touched: boolean;
+  elements: number;
+  /** The drawing.konai this meta speaks of (its revision). */
+  drawing: string;
+  /** A draft that was a file's work: that file's name. */
+  origin: string | null;
+  /** The old autosave this work was taken in from (its SHA-256). */
+  imported?: string;
+}
+
+/** What is said of the drawing with a write. */
+export interface WorkWrite {
+  /** Its file, the revision of it the drawing is in step with, whether it has unsaved changes; null: it has no file. */
+  link: FileNote | null;
+  dirty: boolean;
+  touched: boolean;
+  /** The drawing changed since it was last written: the time of its last change is now. */
+  changed: boolean;
+}
+
+/** For the tests: the clock, and the calls that write and rename (to fail one of them at a chosen moment). */
+export interface WorksHow {
+  now?: () => number;
+  /** Writes `data` to `file` (it is on the disk when this returns). */
+  write?: (file: string, data: string) => Promise<void>;
+  rename?: (from: string, to: string) => Promise<void>;
+  /** Copies a picture of the old autosave into the work it is taken in as. */
+  copy?: (from: string, to: string) => Promise<void>;
+  real?: (file: string) => Promise<string>;
+}
+
+export interface Works {
+  /** The id of a new work. Nothing is written yet: its folder comes with the first write. */
+  create(): string;
+  /** The drawing of work `id` written, then its meta. False when it could not be (the work is then as it was, or its drawing is newer than its meta — which is then not believed). */
+  write(id: string, text: string, said: WorkWrite): Promise<boolean>;
+  /** One picture of work `id`, written once. */
+  image(id: string, fileId: string, entry: { mimeType: string; dataURL: string }): Promise<void>;
+  /** The drawing of work `id` with its pictures put back, and its meta when that speaks of this drawing (null: not believed, or none). Null: no such work. Pictures the drawing no longer uses are taken away. */
+  read(id: string): Promise<{ text: string; meta: WorkMeta | null } | null>;
+  /** The works a person would look for, the newest first: every draft, and of the works of a file those with unsaved changes. (`open` is the caller's to say.) */
+  list(): Promise<WorkInfo[]>;
+  /** The work changed last, of all there are (a saved file's too); null: none. */
+  latest(): Promise<string | null>;
+  /** Work `id` is taken away, folder and all. False when it could not be. */
+  discard(id: string): Promise<boolean>;
+  /**
+   * What nobody will look for is taken away, but for the works in `keep`: folders half taken away or half taken
+   * in, works of a file with nothing unsaved (the file has it all), drafts nobody drew in or with nothing in
+   * them, and — when they are old — folders with no drawing and files left beside their place. Resolves to what went.
+   */
+  tidy(keep: ReadonlySet<string>): Promise<string[]>;
+  /**
+   * The autosave of konai-draw up to 0.9.6 (autosave.konai, its pictures, its note of the file) taken in as a
+   * work, once: the id of the work made, or null — there is none, it is empty, or it was taken in before. The
+   * old files are left as they are: an older konai-draw started again finds them as it left them.
+   */
+  importOld(): Promise<string | null>;
+}
+
+/** The code of an error of the file system ('ENOENT'…), or ''. */
+const codeOf = (err: unknown): string => (err && typeof err === 'object' && 'code' in err && typeof err.code === 'string' ? err.code : '');
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+/** The name of a picture's file: as the old autosave's (so that one is taken in by copying the file). */
+const imageName = (fileId: string): string => `${Buffer.from(fileId, 'utf8').toString('hex').slice(0, 200)}.json`;
+
+/** The pictures a drawing's text uses (their ids); and how many elements it has (0 when it is no drawing's text). */
+function contentOf(text: string): { data: Record<string, unknown> | null; ids: string[]; elements: number } {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return { data: null, ids: [], elements: 0 };
+  }
+  if (!isRecord(data) || !Array.isArray(data.elements)) return { data: null, ids: [], elements: 0 };
+  const elements: readonly unknown[] = data.elements;
+  const ids = [...new Set(elements.flatMap((el) => (isRecord(el) && el.type === 'image' && typeof el.fileId === 'string' ? [el.fileId] : [])))];
+  return { data, ids, elements: elements.length };
+}
+
+/** A meta.json's content when it is one, of work `id`, speaking of the drawing `text`; else null. */
+function metaFrom(raw: string, id: string, text: string): WorkMeta | null {
+  let m: unknown;
+  try {
+    m = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!isRecord(m) || m.version !== 1 || m.id !== id || m.drawing !== revisionOfText(text)) return null;
+  if (typeof m.name !== 'string' || typeof m.createdAt !== 'number' || typeof m.updatedAt !== 'number' || !Number.isFinite(m.createdAt) || !Number.isFinite(m.updatedAt)) return null;
+  if (typeof m.dirty !== 'boolean' || typeof m.touched !== 'boolean' || typeof m.elements !== 'number') return null;
+  let file: WorkMeta['file'] = null;
+  if (m.file !== null) {
+    const f = m.file;
+    if (!isRecord(f) || typeof f.path !== 'string' || !path.isAbsolute(f.path) || typeof f.real !== 'string' || typeof f.revision !== 'string') return null;
+    file = { path: f.path, real: f.real, revision: f.revision };
+  }
+  return {
+    version: 1, id, name: m.name, createdAt: m.createdAt, updatedAt: m.updatedAt, file, dirty: m.dirty, touched: m.touched, elements: m.elements, drawing: m.drawing,
+    origin: typeof m.origin === 'string' ? m.origin : null,
+    ...(typeof m.imported === 'string' ? { imported: m.imported } : {}),
+  };
+}
+
+/** A work as it lies on the disk. */
+interface Looked {
+  id: string;
+  /** Its drawing's text; null: it has none (yet, or any more) — or it could not be read (`unread`). */
+  text: string | null;
+  /** There is a drawing, and it could not be read (no leave to, an error of the disk): it may be somebody's work. */
+  unread: boolean;
+  /** How many elements; null: the text is not a drawing's. */
+  elements: number | null;
+  /** Its meta, when that speaks of this drawing. */
+  meta: WorkMeta | null;
+  /** When it was last changed: as its meta says, else when its drawing was written. */
+  at: number;
+}
+
+export function createWorks(userData: string, how: WorksHow = {}): Works {
+  const root = path.join(userData, WORKS_DIR);
+  const now = how.now ?? Date.now;
+  const rename = how.rename ?? fs.rename;
+  const copy = how.copy ?? ((from: string, to: string): Promise<void> => fs.copyFile(from, to));
+  const write = how.write ?? (async (file: string, data: string): Promise<void> => {
+    const handle = await fs.open(file, 'w');
+    try {
+      await handle.writeFile(data);
+      // On the disk before it takes the other's place (a machine that goes down right after must not find an empty file there).
+      await handle.sync().catch(() => undefined);
+    } finally {
+      await handle.close();
+    }
+  });
+  const dirOf = (id: string): string => path.join(root, id);
+  /** The works, one at a time each: a write, a read and a taking away of one work never fall into each other. */
+  const turns = createTurns();
+  /** The metas last written or read in this run (null: the work has none that is believed). */
+  const known = new Map<string, WorkMeta | null>();
+  /** The works taken away in this run: nothing is written to them any more (a write that was on its way would make the folder again). */
+  const gone = new Set<string>();
+
+  /** `data` at `file`, whole or not at all. */
+  async function put(file: string, data: string): Promise<void> {
+    const tmp = `${file}.tmp`;
+    try {
+      await write(tmp, data);
+    } catch (err) {
+      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      throw err;
+    }
+    await replaceFile(tmp, file, { rename });
+  }
+
+  async function look(id: string): Promise<Looked> {
+    const file = path.join(dirOf(id), DRAWING);
+    let text: string | null = null, at = 0;
+    try {
+      text = await fs.readFile(file, 'utf8');
+      at = (await fs.stat(file)).mtimeMs;
+    } catch (err) {
+      // No drawing only when there is none: one that cannot be read just now is not taken for a folder nobody needs.
+      return { id, text: null, unread: codeOf(err) !== 'ENOENT', elements: null, meta: null, at: 0 };
+    }
+    const drawing = parse(text);
+    const raw = await fs.readFile(path.join(dirOf(id), META), 'utf8').catch(() => null);
+    const meta = raw === null ? null : metaFrom(raw, id, text);
+    return { id, text, unread: false, elements: drawing.ok ? drawing.elements.length : null, meta, at: meta?.updatedAt ?? at };
+  }
+
+  /** The names in the works' folder that are ids of folders. */
+  async function ids(): Promise<string[]> {
+    const names = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+    return names.filter((n) => n.isDirectory() && isWorkId(n.name)).map((n) => n.name).sort();
+  }
+
+  /** Every work with a drawing that can be read as one, the newest first. */
+  async function drawings(): Promise<Looked[]> {
+    const all: Looked[] = [];
+    for (const id of await ids()) {
+      const got = await look(id);
+      if (got.elements !== null) all.push(got);
+    }
+    return all.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
+  }
+
+  /** The first of 無題 1, 無題 2… no draft has. */
+  async function freeName(): Promise<string> {
+    const used = new Set<string>();
+    for (const id of await ids()) {
+      try {
+        const m: unknown = JSON.parse(await fs.readFile(path.join(dirOf(id), META), 'utf8'));
+        if (isRecord(m) && typeof m.name === 'string') used.add(m.name);
+      } catch {
+        // No meta, or none to be read: no name.
+      }
+    }
+    for (let n = 1; ; n++) if (!used.has(`無題 ${n}`)) return `無題 ${n}`;
+  }
+
+  /** The real paths found so far; and the one being asked for (one at a time: a folder that never answers holds one call, not one with every write). */
+  const reals = new Map<string, string>();
+  let asking: Promise<void> | null = null;
+  async function realOf(file: string): Promise<string> {
+    const got = reals.get(file);
+    if (got !== undefined) return got;
+    if (!asking) {
+      const mine: Promise<void> = (how.real ?? fs.realpath)(file).then((r) => { reals.set(file, r); }, () => { reals.set(file, path.resolve(file)); }).finally(() => { if (asking === mine) asking = null; });
+      asking = mine;
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([mine, new Promise<void>((r) => { timer = setTimeout(r, REAL_WAIT_MS); })]);
+      clearTimeout(timer);
+    }
+    return reals.get(file) ?? path.resolve(file);
+  }
+
+  /** The folder at `dir` taken away: given another name first, so that it is no work from that moment on. */
+  async function remove(dir: string, id: string): Promise<boolean> {
+    const trash = path.join(root, `${TRASH}${id}`);
+    try {
+      await fs.rm(trash, { recursive: true, force: true });
+      if (!(await fs.stat(dir).then(() => true, () => false))) return true;
+      // (Tried again for a moment while another program holds the folder — Windows: replaceFile.ts.)
+      await replaceFile(dir, trash, { rename });
+    } catch {
+      // The folder cannot be given another name (Windows: a program holds something in it): without its drawing it is no work either.
+      await fs.rm(path.join(dir, DRAWING), { force: true }).catch(() => undefined);
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      return fs.access(path.join(dir, DRAWING)).then(() => false, () => true);
+    }
+    // (What cannot be removed just now stays under the other name, and goes with the next tidying.)
+    await fs.rm(trash, { recursive: true, force: true, maxRetries: 3, retryDelay: 50 }).catch(() => undefined);
+    return true;
+  }
+
+  function discard(id: string): Promise<boolean> {
+    // (A name that is no id names no work: it is a folder's name from here on, and must be nothing else.)
+    if (!isWorkId(id)) return Promise.resolve(false);
+    return turns.take(id, async () => {
+      gone.add(id);
+      known.delete(id);
+      const ok = await remove(dirOf(id), id);
+      if (!ok) gone.delete(id);
+      return ok;
+    });
+  }
+
+  interface Imported { autosave: string; work: string; at: number }
+  async function importedSoFar(): Promise<Imported[]> {
+    try {
+      const got: unknown = JSON.parse(await fs.readFile(path.join(root, IMPORTED), 'utf8'));
+      if (!isRecord(got) || !Array.isArray(got.autosaves)) return [];
+      const list: readonly unknown[] = got.autosaves;
+      return list.flatMap((e) => (isRecord(e) && typeof e.autosave === 'string' && typeof e.work === 'string' && typeof e.at === 'number' ? [{ autosave: e.autosave, work: e.work, at: e.at }] : []));
+    } catch {
+      return [];
+    }
+  }
+
+  return {
+    create: () => workIdFrom(now(), randomBytes(10)),
+
+    write(id, text, said) {
+      if (!isWorkId(id)) return Promise.resolve(false);
+      return turns.take(id, async () => {
+        if (gone.has(id)) return false;
+        const dir = dirOf(id);
+        try {
+          await fs.mkdir(dir, { recursive: true });
+          let prev = known.get(id);
+          if (prev === undefined) prev = (await look(id)).meta;
+          const at = now(), link = said.link;
+          const name = prev?.name || (link ? '' : await freeName());
+          const file = link ? { path: link.file, real: await realOf(link.file), revision: link.revision } : null;
+          await put(path.join(dir, DRAWING), text);
+          const meta: WorkMeta = {
+            version: 1, id, name,
+            createdAt: prev?.createdAt ?? at,
+            updatedAt: prev && !said.changed ? prev.updatedAt : at,
+            file,
+            dirty: link ? link.dirty : said.dirty,
+            touched: said.touched,
+            elements: contentOf(text).elements,
+            drawing: revisionOfText(text),
+            // A file's work that came back with no file (the file changed, or is gone): a draft that says where it is from.
+            origin: link ? null : prev?.file ? path.basename(prev.file.path) : prev?.origin ?? null,
+            ...(prev?.imported ? { imported: prev.imported } : {}),
+          };
+          await put(path.join(dir, META), JSON.stringify(meta));
+          known.set(id, meta);
+          return true;
+        } catch {
+          // Best effort, as the autosave always was; a save to a file reports its errors.
+          return false;
+        }
+      });
+    },
+
+    image(id, fileId, entry) {
+      if (!isWorkId(id)) return Promise.resolve();
+      return turns.take(id, async () => {
+        if (gone.has(id)) return;
+        const file = path.join(dirOf(id), IMAGES, imageName(fileId));
+        try {
+          await fs.access(file);
+          return;
+        } catch {
+          // Not written yet.
+        }
+        try {
+          await fs.mkdir(path.dirname(file), { recursive: true });
+          await put(file, JSON.stringify({ mimeType: entry.mimeType, dataURL: entry.dataURL }));
+        } catch {
+          // Best effort, like the drawing's.
+        }
+      });
+    },
+
+    read(id) {
+      if (!isWorkId(id)) return Promise.resolve(null);
+      return turns.take(id, async () => {
+        const got = await look(id);
+        if (got.text === null) return null;
+        known.set(id, got.meta);
+        const { data, ids: used } = contentOf(got.text);
+        if (!data) return { text: got.text, meta: got.meta };
+        const images = path.join(dirOf(id), IMAGES);
+        const files: Record<string, unknown> = isRecord(data.files) ? { ...data.files } : {};
+        for (const fileId of used) {
+          try {
+            const entry: unknown = JSON.parse(await fs.readFile(path.join(images, imageName(fileId)), 'utf8'));
+            files[fileId] = entry;
+          } catch {
+            // A picture that is missing or damaged shows as missing.
+          }
+        }
+        const keep = new Set(used.map(imageName));
+        for (const name of await fs.readdir(images).catch(() => [] as string[])) {
+          if (!keep.has(name)) await fs.rm(path.join(images, name), { force: true }).catch(() => undefined);
+        }
+        return { text: JSON.stringify({ ...data, files }), meta: got.meta };
+      });
+    },
+
+    async list() {
+      return (await drawings()).filter((w) => !w.meta?.file || w.meta.dirty).map((w): WorkInfo => ({
+        id: w.id,
+        name: w.meta?.name ?? '',
+        createdAt: w.meta?.createdAt ?? w.at,
+        updatedAt: w.at,
+        file: w.meta?.file?.path ?? null,
+        dirty: w.meta ? w.meta.dirty : true,
+        elements: w.elements ?? 0,
+        origin: w.meta?.origin ?? null,
+        open: false,
+      }));
+    },
+
+    async latest() {
+      return (await drawings())[0]?.id ?? null;
+    },
+
+    discard,
+
+    async tidy(keep) {
+      const went: string[] = [];
+      const names = await fs.readdir(root, { withFileTypes: true }).catch(() => []);
+      const old = async (file: string): Promise<boolean> => fs.stat(file).then((st) => now() - st.mtimeMs >= LEFT_AFTER_MS, () => false);
+      for (const entry of names) {
+        const { name } = entry, full = path.join(root, name);
+        try {
+          if (name.startsWith(TRASH) || name.startsWith(TAKING_IN)) {
+            await fs.rm(full, { recursive: true, force: true });
+            went.push(name);
+            continue;
+          }
+          if (!entry.isDirectory() || !isWorkId(name)) {
+            if (name.endsWith('.tmp') && await old(full)) {
+              await fs.rm(full, { force: true });
+              went.push(name);
+            }
+            continue;
+          }
+          // What a write that died left beside its place.
+          for (const dir of [full, path.join(full, IMAGES)]) {
+            for (const inner of await fs.readdir(dir).catch(() => [] as string[])) {
+              if (inner.endsWith('.tmp') && await old(path.join(dir, inner))) {
+                await fs.rm(path.join(dir, inner), { force: true });
+                went.push(`${name}/${inner}`);
+              }
+            }
+          }
+          if (keep.has(name)) continue;
+          const w = await look(name);
+          let leave: boolean;
+          // No drawing: a work being made just now (its pictures come first) — or, when it is old, one that never was.
+          // A drawing that cannot be read (no leave to read it, an error of the disk) is left where it is: it may be somebody's work.
+          if (w.unread) leave = true;
+          else if (w.text === null) leave = !(await old(full)) || !(await fs.stat(path.join(full, IMAGES)).then((st) => now() - st.mtimeMs >= LEFT_AFTER_MS, () => true));
+          // A drawing that cannot be read as one is listed nowhere, and is left where it is: it may be somebody's work.
+          else if (w.elements === null) leave = true;
+          // With a meta that is believed: a saved file's (the file has it all), or a draft nobody drew in.
+          else if (w.meta) leave = w.meta.file ? w.meta.dirty : w.meta.touched && w.elements > 0;
+          // With none: a draft — kept when there is anything in it.
+          else leave = w.elements > 0;
+          if (!leave && await discard(name)) went.push(name);
+        } catch {
+          // Not to be taken away just now: left for the next time.
+        }
+      }
+      return went;
+    },
+
+    async importOld() {
+      const old = path.join(userData, OLD_AUTOSAVE);
+      let text: string, at: number;
+      try {
+        text = await fs.readFile(old, 'utf8');
+        at = (await fs.stat(old)).mtimeMs;
+      } catch {
+        return null;
+      }
+      const mark = sha256(text);
+      const done = await importedSoFar();
+      if (done.some((e) => e.autosave === mark)) return null;
+      const drawing = parse(text);
+      if (!drawing.ok || drawing.elements.length === 0) return null;
+      const note = async (work: string): Promise<void> => {
+        await fs.mkdir(root, { recursive: true });
+        await put(path.join(root, IMPORTED), JSON.stringify({ version: 1, autosaves: [...done, { autosave: mark, work, at: now() }].slice(-MAX_IMPORTED) }));
+      };
+      // Taken in already, by a start that died before it could note so: noted now, and not taken in twice.
+      for (const w of await drawings()) {
+        if (w.meta?.imported !== mark) continue;
+        await note(w.id);
+        return null;
+      }
+      const link = await autosaveNote(userData, text);
+      const id = workIdFrom(now(), randomBytes(10));
+      // Made under a name that is no work's, and given its id when it is whole: a start that dies on the way
+      // leaves nothing that is listed, and the next start begins again (the old autosave is still there).
+      const staging = path.join(root, `${TAKING_IN}${id}`);
+      try {
+        await fs.rm(staging, { recursive: true, force: true });
+        await fs.mkdir(path.join(staging, IMAGES), { recursive: true });
+        for (const fileId of contentOf(text).ids) {
+          // A picture that is not there shows as missing, as it did. One that is there and cannot be copied (a
+          // full disk, an error of the disk) is not passed over: the taking in fails, and is done again at the
+          // next start — a work noted as taken in with pictures missing would never get them.
+          await copy(path.join(userData, OLD_IMAGES, imageName(fileId)), path.join(staging, IMAGES, imageName(fileId))).catch((err: unknown) => {
+            if (codeOf(err) !== 'ENOENT') throw err;
+          });
+        }
+        await put(path.join(staging, DRAWING), text);
+        const meta: WorkMeta = {
+          version: 1, id,
+          name: link ? '' : await freeName(),
+          createdAt: at, updatedAt: at,
+          file: link ? { path: link.file, real: await realOf(link.file), revision: link.revision } : null,
+          dirty: link ? link.dirty : true,
+          touched: true,
+          elements: drawing.elements.length,
+          drawing: revisionOfText(text),
+          origin: null,
+          imported: mark,
+        };
+        await put(path.join(staging, META), JSON.stringify(meta));
+        // (Tried again for a moment while another program holds a file just written — Windows: replaceFile.ts.)
+        await replaceFile(staging, dirOf(id), { rename });
+      } catch (err) {
+        await fs.rm(staging, { recursive: true, force: true }).catch(() => undefined);
+        throw err;
+      }
+      await note(id);
+      return id;
+    },
+  };
+}

@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import kept from './noted.cjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 if (process.platform !== 'win32' || process.env.GITHUB_ACTIONS !== 'true') {
@@ -69,7 +70,8 @@ try {
   // The app's own data folder is given by the environment, which the program started through the registration
   // inherits; should it not, the app runs over this machine's own folder (a CI machine's): looked at too, and said.
   const own = join(process.env.APPDATA ?? top, 'konai-draw');
-  const notedIn = (folder) => { try { return JSON.parse(readFileSync(join(folder, 'autosave-file.json'), 'utf8')).file; } catch { return null; } };
+  // (The file the drawing the app keeps by itself is of: scripts/noted.cjs reads the app's works.)
+  const notedIn = (folder) => { try { return kept.noted(folder)?.file ?? null; } catch { return null; } };
   const noted = () => notedIn(data) ?? notedIn(own);
   const same = (a, b) => typeof a === 'string' && a.toLowerCase() === b.toLowerCase();
   const open = (file) => spawnSync('cmd.exe', ['/d', '/c', 'start', '""', `"${file}"`], { cwd: work, env: { ...process.env, KONAI_APP_DATA: data }, windowsVerbatimArguments: true, timeout: 60000, windowsHide: true });

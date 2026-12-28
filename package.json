@@ -29,6 +29,7 @@
     "chat-check": "npm run build && node scripts/chat-check.mjs",
     "reopen-check": "npm run build && node scripts/reopen-check.mjs",
     "open-check": "npm run build && node scripts/open-check.mjs",
+    "works-check": "npm run build && node scripts/works-check.mjs",
     "font-widths": "node scripts/build.mjs && electron --ozone-platform=headless scripts/font-widths.cjs",
     "eval:run": "npm run build && node eval/run.ts",
     "eval:score": "node eval/score.ts",

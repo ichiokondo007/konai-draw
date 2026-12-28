@@ -55,6 +55,8 @@ export function installFiles(editor: Editor): void {
 
   function loadScene(result: SceneData, filePath: string | null) {
     forgetSaves();
+    // Another drawing: it is kept as a work of its own (editor.ts).
+    editor.leaveWork();
     editor.action = null;
     editor.nudging = false;
     images.replaceAll(result.files ?? {});
