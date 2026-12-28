@@ -233,6 +233,8 @@ function createWindow(): void {
   });
   win = created;
   windowClosing = false;
+  // (Starts that asked for the window before there was one are answered now: see answerKnock.)
+  for (const tell of windowWaited.splice(0)) tell();
   created.loadFile(path.join(__dirname, '..', 'src', 'index.html'));
   // This app never navigates away from its own page or opens other windows.
   created.webContents.on('will-navigate', (e) => e.preventDefault());
@@ -312,6 +314,10 @@ let pageReady = false;
 let drawingFile: string | null = null;
 /** The window is being closed: it takes no drawing any more. */
 let windowClosing = false;
+/** Those waiting for this app's window to be there (it is still starting): told when it is made. */
+const windowWaited: (() => void)[] = [];
+/** Over once this app has a window (at once when it has one). */
+const windowThere = (): Promise<void> => (win ? Promise.resolve() : new Promise((r) => { windowWaited.push(r); }));
 const realOf = async (file: string): Promise<string> => fs.realpath(file).catch(() => path.resolve(file));
 /** Whether two paths name one file (links followed; on Windows, whatever the letters' case). */
 async function sameFile(a: string, b: string): Promise<boolean> {
@@ -357,7 +363,11 @@ async function answerKnock({ file, take, more = 0, show = false }: Knock): Promi
   if (show) {
     // Started with no drawing: this app's window to the front, its drawing as it is — nothing is read, nothing asked.
     // (Not a window that is being closed: the start waits for this app to be gone, and is the app then.)
-    // (No window yet — the app is starting: it comes up before the others by itself.)
+    // No window yet — the app is starting: answered once the window is there, not before. An app that is killed, or
+    // hangs, before it has a window would else have told every start "it is shown": all of them gone with status
+    // 0, and nothing on the screen. The start waits meanwhile, as it waits for a door: when this app is gone it
+    // becomes the app itself, and when no answer comes in all its time it says so (main.ts: handedOver).
+    if (!windowClosing) await windowThere();
     if (!windowClosing) front();
     return { has: false, first, taken: false, shown: !windowClosing };
   }
@@ -831,7 +841,7 @@ if (MCP_MODE) {
   // The library's folder is read from the real user data; Electron's own files go to a throwaway folder, so a
   // konai-draw open at the same time is not disturbed.
   process.env.KONAI_USER_DATA ??= app.getPath('userData');
-  const scratch = mkdtempSync(path.join(os.tmpdir(), 'konai-mcp-'));
+  const scratch = mkdtempSync(path.resolve(os.tmpdir(), 'konai-mcp-'));
   app.setPath('userData', scratch);
   process.on('exit', () => rmSync(scratch, { recursive: true, force: true }));
   // render starts this app again with --konai-render: from the repository, the app's folder goes with it.
@@ -867,7 +877,8 @@ const RENDER_MODE = RENDER_AT >= 0;
 // The profile: the folder the MCP server gives (it removes it, even when this process is stopped), else one
 // made here and removed on exit (Chromium may still write into it while quitting).
 const givenProfile = process.argv.find((a) => a.startsWith('--konai-profile='))?.slice('--konai-profile='.length);
-const renderProfile = RENDER_MODE ? givenProfile || mkdtempSync(path.join(os.tmpdir(), 'konai-render-')) : null;
+// (A whole path, also where the temporary folder is named relative to where this was started: Electron takes no other.)
+const renderProfile = RENDER_MODE ? givenProfile || mkdtempSync(path.resolve(os.tmpdir(), 'konai-render-')) : null;
 if (renderProfile) app.setPath('userData', renderProfile);
 // Not by this process itself: what it removes at its end, Chromium writes again while it shuts down (or, with
 // nothing to write, makes the empty folder again) — a folder was left in the temporary folder with every render.

@@ -41,6 +41,7 @@
 - タグ（`v0.9.6`）と `package.json` の版（`0.9.6`）が同じこと。違えば失敗し、何も作りません。
 - タグのコミットが main に入っていること。
 - 配布物が起動すること（`npm run check-package`）。Windows は `dist\win-unpacked` を、Linux は AppImage そのもの（`npm run check-package -- --appimage`）を、画面を出さずに起動して、同梱物・フォント・MCP サーバーを確かめます。
+- Windows のインストーラーが `.konai` を konai-draw に紐づけること（`npm run check-installer`。`installer` というジョブ）。配布物ができた後に、別のジョブで動きます。**このジョブが失敗しても、配布物と下書きはできます**（下書きを作るジョブは、これを待ちません）。失敗すると、実行の全体が赤くなります：タグを打った後は、下書きができていても、Actions の実行が緑かどうかを見てください。赤ければ、`installer` のログを読みます（インストール → 登録の読み取り → 登録を通して図を開く → アンインストール、のどこで落ちたか）。CI の機械の都合で落ちることもあるので、まず「Re-run failed jobs」でやり直します。
 - 同じタグの下書きがもうあれば、ファイルを置き換えます。公開済みのリリースは書き換えません（失敗します）。
 
 ## リリースを作らずに通しで試す
@@ -54,7 +55,7 @@ gh run watch <run の番号>                       # 終わるまで待つ
 gh run download <run の番号>                    # 配布物を手元に落とす
 ```
 
-`release.yml`・`scripts/check-package.mjs`・`package.json`・`package-lock.json` を変える PR では、同じものが自動で動きます。
+`release.yml`・`scripts/check-package.mjs`・`scripts/check-installer.mjs`・`package.json`・`package-lock.json` を変える PR では、同じものが自動で動きます。
 
 ## 受け入れ確認
 
