@@ -1034,7 +1034,7 @@ sequenceDiagram
 
 ## 9. 規模（2026-12-28 時点、0.9.6）
 
-行数は `wc -l` の値です（空行とコメントを含む）。PR #21 までの main で数え、百の位で丸めています。
+行数は `wc -l` の値です（空行とコメントを含む）。PR #23 までの main で数え、百の位で丸めています。
 
 | ファイル | 行数 |
 |---|---|
@@ -1043,10 +1043,10 @@ sequenceDiagram
 | `src/render.ts` ＋ `src/render/*.ts`（6 ファイル） | 約 1,800 |
 | `src/contextMenu.ts` ＋ `src/imageStore.ts` ＋ `src/importImage.ts` ＋ `src/konai-api.ts` | 約 600 |
 | `src/core/*.ts`（76 ファイル） | 約 19,500 |
-| `src/main/*.ts`（20 ファイル） | 約 3,400 |
+| `src/main/*.ts`（20 ファイル） | 約 3,500 |
 | `src/mcp/*.ts`（7 ファイル） | 約 1,200 |
 | `src/index.html` ＋ `src/style.css` | 約 1,300 |
-| `scripts/` の下（23 ファイル） | 約 11,400 |
-| `tests/*.test.ts`（約 110 ファイル） | 約 18,600 |
+| `scripts/` の下（23 ファイル） | 約 11,500 |
+| `tests/*.test.ts`（約 110 ファイル） | 約 18,700 |
 | `tests/fixtures/` の下（16 ファイル） | 約 4,400 |
-| 合計 | 約 72,800 |
+| 合計 | 約 73,000 |
