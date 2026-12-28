@@ -26,7 +26,7 @@ import { claimInstance } from './instance.ts';
 import { knock, openDoor } from './door.ts';
 import type { DoorAnswer, Knock } from './door.ts';
 import { fileArgument } from '../core/startArgs.ts';
-import { createFolderProbe, exportStart, saveAsStart } from './exportPath.ts';
+import { createFolderProbe, exportStart, saveAsStart, settleTarget, withExtension } from './exportPath.ts';
 import { parse as parseScene } from '../core/scene.ts';
 import type { LiveChange } from './liveWatch.ts';
 import { MAX_SELECTED, agentWrote, writeLiveState } from './liveState.ts';
@@ -50,8 +50,6 @@ const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 /** How long to wait for the page to save before closing anyway. */
 const FLUSH_TIMEOUT = 2000;
 
-/** Linux save dialogs do not add the extension; without one the file would not show up in Open. */
-const withExtension = (file: string, ext: string): string => (path.extname(file) ? file : `${file}.${ext}`);
 /** Paths the user picked in a dialog. The renderer may only overwrite these. */
 const approvedPaths = new Set<string>();
 /** The revision of each of those files as the page was last handed it or wrote it (opened, saved, reopened): what the autosave's note says the drawing is in step with (main/reopen.ts), unless the page took in a later one. */
@@ -80,6 +78,35 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 const showOpenDialog = (options: OpenDialogOptions) => (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options));
 const showSaveDialog = (options: SaveDialogOptions) => (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options));
 const showMessageBox = (options: MessageBoxOptions) => (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+
+/** Whether there is anything of that name: a file, a folder, a link that leads nowhere. What cannot be told counts as there. */
+const isThere = (file: string): Promise<boolean> => fs.lstat(file).then(() => true, (err: NodeJS.ErrnoException) => err?.code !== 'ENOENT');
+/**
+ * Where to write, asked in a save dialog: the file, or null when the person gave up. A name given with no
+ * extension gets one (`ext`); when a file of that longer name is there already — one the dialog did not ask about —
+ * the app asks before it is written over, and on "no" the dialog comes back, starting at the longer name
+ * (exportPath.ts: settleTarget). `own`: the open drawing's file, which a save may write without asking.
+ */
+async function askWhere(options: SaveDialogOptions, ext: string, own: string | null): Promise<string | null> {
+  for (let start = options.defaultPath; ;) {
+    const res = await showSaveDialog({ ...options, defaultPath: start, properties: ['showOverwriteConfirmation'] });
+    if (res.canceled || !res.filePath) return null;
+    const target = await settleTarget(res.filePath, ext, own, isThere, async (file) => {
+      const { response } = await showMessageBox({
+        type: 'warning',
+        message: `「${path.basename(file)}」はすでにあります。上書きしますか？`,
+        detail: `名前に「.${ext}」が付いていなかったので、付けました。\n${file}`,
+        buttons: ['上書きする', 'いいえ'],
+        defaultId: 1,
+        cancelId: 1,
+        noLink: true,
+      });
+      return response === 0;
+    });
+    if (target !== null) return target;
+    start = withExtension(res.filePath, ext);
+  }
+}
 
 async function readText(file: string): Promise<string | null> {
   try {
@@ -429,7 +456,8 @@ ipcMain.handle('live-check', async (): Promise<LiveChange | null> => live.look()
 // Only a save to the drawing's own file can be quiet: one that asks where to save is the person's own.
 // `of`: the file the page says its drawing is saved to — where the dialog starts when the save asks (名前を付けて
 // 保存 of a saved drawing: its folder, its name; main/exportPath.ts). Taken only when it is one the user chose, and
-// its folder only when it is there, as an export's (exportDialog below); the dialog asks before a file is written over.
+// its folder only when it is there, as an export's (exportDialog below); the dialog asks before a file is written over,
+// and the app does when it wrote the name out (askWhere).
 ipcMain.handle('save-file', async (_e, text: unknown, file: unknown, quiet: unknown, of: unknown): Promise<string | null> => {
   if (typeof text !== 'string') return null;
   let target = typeof file === 'string' && approvedPaths.has(file) ? file : null;
@@ -437,9 +465,9 @@ ipcMain.handle('save-file', async (_e, text: unknown, file: unknown, quiet: unkn
   if (!target) {
     const own = typeof of === 'string' && approvedPaths.has(of) ? of : null;
     const there = own !== null && await folderThere(path.dirname(own));
-    const res = await showSaveDialog({ defaultPath: saveAsStart(own, there), filters: FILTERS, properties: ['showOverwriteConfirmation'] });
-    if (res.canceled || !res.filePath) return null;
-    target = withExtension(res.filePath, 'konai');
+    // (The drawing's own file, given again without its extension, is written as 保存 writes it: nothing is asked.)
+    target = await askWhere({ defaultPath: saveAsStart(own, there), filters: FILTERS }, 'konai', own);
+    if (target === null) return null;
   }
   const to = target;
   return saves.take(to, async () => {
@@ -465,13 +493,15 @@ const pngName = (v: unknown): string | null => (
  * drawing's name. `of` is the file the page says its drawing is saved to: taken only when it is one the user chose
  * (approvedPaths) — the page cannot make the dialog start anywhere else. The dialog asks before a file is written
  * over — the PNG exported before is offered again by name — and is told to (showOverwriteConfirmation, read on Linux).
+ * A name given without its extension is asked about by the app (askWhere).
  * A folder that is gone, or gives no answer in time, is not offered (the name alone): the dialog opens all the same.
  */
 const folderThere = createFolderProbe((dir) => fs.stat(dir).then((st) => st.isDirectory()));
-async function exportDialog(of: unknown, name: string | null, ext: 'png' | 'svg', filterName: string) {
+async function exportDialog(of: unknown, name: string | null, ext: 'png' | 'svg', filterName: string): Promise<string | null> {
   const file = typeof of === 'string' && approvedPaths.has(of) ? of : null;
   const there = file !== null && await folderThere(path.dirname(file));
-  return showSaveDialog({ defaultPath: exportStart(file, there, name, ext), filters: [{ name: filterName, extensions: [ext] }], properties: ['showOverwriteConfirmation'] });
+  // (An export is never the open drawing's own save: a file that is there is always asked about.)
+  return askWhere({ defaultPath: exportStart(file, there, name, ext), filters: [{ name: filterName, extensions: [ext] }] }, ext, null);
 }
 
 // The picture written where the user says, as every export of konai-draw's: marked, and carrying `drawing` (the
@@ -479,9 +509,8 @@ async function exportDialog(of: unknown, name: string | null, ext: 'png' | 'svg'
 ipcMain.handle('export-png', async (_e, dataUrl: unknown, name: unknown, drawing: unknown, of: unknown): Promise<string | null> => {
   if (!isPngDataUrl(dataUrl)) return null;
   if (drawing !== null && drawing !== undefined && (typeof drawing !== 'string' || drawing.length > MAX_CARRIED)) return null;
-  const res = await exportDialog(of, pngName(name), 'png', 'PNG 画像');
-  if (res.canceled || !res.filePath) return null;
-  const target = withExtension(res.filePath, 'png');
+  const target = await exportDialog(of, pngName(name), 'png', 'PNG 画像');
+  if (target === null) return null;
   const ok = await writeFileSafe(target, Buffer.from(exportBytes(new Uint8Array(Buffer.from(dataUrl.slice(PNG_PREFIX.length), 'base64')), typeof drawing === 'string' ? drawing : null)));
   return ok ? target : null;
 });
@@ -489,9 +518,8 @@ ipcMain.handle('export-png', async (_e, dataUrl: unknown, name: unknown, drawing
 // An SVG the page made (see core/svgContext.ts), written where the user says. Only konai-draw's own: it has its mark.
 ipcMain.handle('export-svg', async (_e, svg: unknown, of: unknown): Promise<string | null> => {
   if (typeof svg !== 'string' || svg.length > MAX_SVG || !isSvgOfOurs(svg)) return null;
-  const res = await exportDialog(of, null, 'svg', 'SVG 画像');
-  if (res.canceled || !res.filePath) return null;
-  const target = withExtension(res.filePath, 'svg');
+  const target = await exportDialog(of, null, 'svg', 'SVG 画像');
+  if (target === null) return null;
   return (await writeFileSafe(target, svg)) ? target : null;
 });
 

@@ -28,6 +28,31 @@ export function saveAsStart(file: string | null, folderThere: boolean): string {
   return folderThere ? file : path.basename(file);
 }
 
+/** Linux save dialogs do not add the extension; without one the file would not show up in Open. */
+export const withExtension = (file: string, ext: string): string => (path.extname(file) ? file : `${file}.${ext}`);
+
+/**
+ * The file to write for the name a save dialog gave (`picked`), or null: not that one — the dialog is asked again.
+ * The dialog asks before a file is written over, but only about the name it was given. A name with no extension
+ * gets one here (withExtension), and the file of that longer name is one the dialog never looked at: when it is
+ * there, the app asks (`ask`, with the file) before it is written over. A name written as the dialog gave it is
+ * the dialog's to ask about, and is not asked about twice (Windows and macOS add the extension themselves and ask
+ * then). `own`: the file the open drawing is saved to — writing it is what 保存 does, and loses nothing: not asked.
+ * `isThere`: whether there is anything of that name (a link that leads nowhere too).
+ */
+export async function settleTarget(
+  picked: string,
+  ext: string,
+  own: string | null,
+  isThere: (file: string) => Promise<boolean>,
+  ask: (file: string) => Promise<boolean>,
+): Promise<string | null> {
+  const target = withExtension(picked, ext);
+  if (target === picked || target === own) return target;
+  if (!(await isThere(target))) return target;
+  return (await ask(target)) ? target : null;
+}
+
 /** How long a folder is given to say that it is there. */
 export const FOLDER_ANSWER_MS = 700;
 
