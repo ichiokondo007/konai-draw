@@ -188,16 +188,20 @@ async function start() {
       ({ minimapOpen: state.minimapOpen } = readNavigatorPrefs(prefs));
       // One drawer at a time: the library's when both were left open.
       state.chatOpen = readChatPrefs(prefs).chatOpen && !state.libraryOpen;
-      const saved = await api.loadAutosave();
-      const result = saved ? parse(saved) : null;
-      if (result?.ok) {
+      // The drawing of the time before: the work changed last (main/works.ts; the autosave of an older konai-draw is taken in as one first).
+      const id = await api.workResume();
+      const saved = id ? await api.workRead(id) : null;
+      const result = saved ? parse(saved.text) : null;
+      if (id && saved && result?.ok) {
         // The drawing comes back with the file it was saved to, when that is safe (core/reopen.ts): the file as
         // the app left it, or changed outside with nothing unsaved here (then the file is what is shown).
-        const link = await api.reopenedFile().catch(() => null);
+        const link = saved.link;
         const inFile = link && link.text !== null ? parse(link.text) : null;
         const plan = reopenPlan(link, !!inFile?.ok);
         const fromFile = plan.show === 'file' && inFile?.ok ? inFile : null;
         editor.loadScene(fromFile ?? result, plan.file);
+        // It goes on as the work it was.
+        editor.resumeWork(id, saved.touched);
         // The file as it is now, not the drawing of the time before: shown as one opened is (below, once the window is laid out).
         if (fromFile) openedView = fromFile.appState;
         // Work that comes back with no file has not been saved to a file of the user's choosing.
@@ -297,6 +301,8 @@ interface KonaiDebug {
   menuDone: () => number;
   /** Whether the start is over: the drawing of the time before is back. */
   started: () => boolean;
+  /** The work the open drawing is kept as (main/works.ts); null: none yet. */
+  workId: () => string | null;
 }
 
 declare global {
@@ -357,6 +363,7 @@ window.__konaiDebug = {
   navigator: () => editor.navigatorInfo(),
   menuDone: () => menuDone,
   started: () => started,
+  workId: () => editor.workId(),
   fillBitmaps: (on) => {
     if (on !== undefined) { editor.fillBitmaps.enabled = on; editor.fillBitmaps.clear(); editor.requestDraw(); }
     return editor.fillBitmaps.stats();

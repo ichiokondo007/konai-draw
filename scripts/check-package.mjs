@@ -8,6 +8,7 @@ import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpath
 import { homedir, tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import kept from './noted.cjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WINDOWS = process.platform === 'win32';
@@ -175,6 +176,9 @@ function ownerSnapshot() {
   }
   const images = join(dir, 'autosave-images');
   if (existsSync(images)) for (const name of readdirSync(images)) out.push(`autosave-images/${name}:${statSync(join(images, name)).mtimeMs}`);
+  // The drawings the app keeps by itself (works/<id>/): their names and times.
+  const works = join(dir, 'works');
+  if (existsSync(works)) for (const name of readdirSync(works, { recursive: true })) out.push(`works/${name}:${statSync(join(works, name)).mtimeMs}`);
   return out.join('\n');
 }
 
@@ -381,7 +385,7 @@ const ended = (child) => new Promise((done) => {
 
 // ---- konai-draw <drawing>, as another app (konai-note) starts it: the package's own program, its arguments as the system hands them on ----
 // (docs/architecture.md §5.31; scripts/open-check.mjs checks what the app then does with its drawing, in the app
-// run from the repository.) What is open is read from outside: the note the app keeps beside its autosave.
+// run from the repository.) What is open is read from outside: the file the app notes with the drawing it keeps by itself (its work: src/main/works.ts).
 {
   const work = mkdtempSync(join(tmpdir(), 'konai-package-open-'));
   const data = join(work, 'data'), program = appImage ?? BINARY;
@@ -403,7 +407,7 @@ const ended = (child) => new Promise((done) => {
   });
   const said = (res) => JSON.stringify({ status: res.status, signal: res.signal, err: String(res.stderr || res.error?.message || '').trim().slice(-300) });
   /** The file of the drawing open in the app, as it last noted it (null: none). */
-  const noted = () => { try { return JSON.parse(readFileSync(join(data, 'autosave-file.json'), 'utf8')).file; } catch { return null; } };
+  const noted = () => kept.noted(data)?.file ?? null;
   const until = async (is, ms) => { for (const end = Date.now() + ms; Date.now() < end;) { if (is()) return true; await new Promise((r) => setTimeout(r, 200)); } return is(); };
 
   const about = await run(['--ozone-platform=headless', '--konai-render', '--konai-about', 'about.json']);

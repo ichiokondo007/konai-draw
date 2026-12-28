@@ -1,0 +1,67 @@
+// A work: the drawing a window has open, as the app keeps it by itself in its data folder (main/works.ts,
+// docs/architecture.md §5.10) — a drawing with no file yet (a draft), or one of a file with what is not yet saved
+// there. Every work has an id of its own, a ULID: 26 letters, the time it was made and 80 random bits. The id is
+// the name of the work's folder, so one that comes from the page is checked letter by letter before it is used.
+import type { ReopenedFile } from './reopen.ts';
+
+/** The letters of an id (Crockford's base 32: no I, L, O, U). */
+const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+/** An id: 26 of those letters, the first at most 7 (48 bits of time). Capitals only: a folder's name is one id on every system. */
+const WORK_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+
+export const isWorkId = (v: unknown): v is string => typeof v === 'string' && WORK_ID.test(v);
+
+/** The id of a work made at `now` (ms), with `random` — ten bytes nobody can guess. */
+export function workIdFrom(now: number, random: Uint8Array): string {
+  if (random.length < 10) throw new Error('an id takes ten random bytes');
+  let time = '';
+  for (let i = 0, t = Math.min(2 ** 48 - 1, Math.max(0, Math.floor(now))); i < 10; i++, t = Math.floor(t / 32)) time = LETTERS[t % 32] + time;
+  let bits = 0n;
+  for (let i = 0; i < 10; i++) bits = (bits << 8n) | BigInt(random[i]);
+  let rest = '';
+  for (let i = 0; i < 16; i++, bits >>= 5n) rest = LETTERS[Number(bits & 31n)] + rest;
+  return time + rest;
+}
+
+/** A work as a list shows it (the works there are, the newest first: main/works.ts `list`). */
+export interface WorkInfo {
+  id: string;
+  /** A draft's name (無題 1…); '' for a work of a file. */
+  name: string;
+  createdAt: number;
+  /** When the person last changed it (looking at it, moving the view, changes nothing). */
+  updatedAt: number;
+  /** The file it belongs to; null: a draft. */
+  file: string | null;
+  /** It has changes not saved to that file. */
+  dirty: boolean;
+  elements: number;
+  /** A draft that was a file's work: that file's name. */
+  origin: string | null;
+  /** A window has it open. */
+  open: boolean;
+}
+
+/** A work read for the page to show. */
+export interface OpenedWork {
+  /** The drawing, its pictures put back. */
+  text: string;
+  /** Its file as it is now (core/reopen.ts says what is done with it); null: it has none. */
+  link: ReopenedFile | null;
+  /** The person changed it at some time (false: a new drawing nobody drew in). */
+  touched: boolean;
+}
+
+/** What the page says of the drawing with each write. */
+export interface WorkState {
+  /** The drawing's file — a path the user opened or saved; null: none. */
+  file: string | null;
+  /** It has changes not saved to that file. */
+  dirty: boolean;
+  /** The revision of the file last taken in from outside (null: none since it was opened or saved). */
+  seen: string | null;
+  /** The person changed the drawing at some time. */
+  touched: boolean;
+  /** The drawing changed since it was last written (not only the view). */
+  changed: boolean;
+}

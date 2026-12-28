@@ -3,7 +3,7 @@
 // profile, as the smoke test is. Each start is one step of scripts/reopen/main.cjs; between the starts the
 // file is changed or taken away, as another program would. `npm run reopen-check`.
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -24,18 +24,18 @@ const changeOutside = (file, word) => {
 };
 // A file that does not answer, as one in a folder on a network that is away: a pipe nobody writes to (not on Windows).
 const PIPES = process.platform !== 'win32';
-const PROFILE = join(dir, 'profile'), KEPT = ['autosave.konai', 'autosave-file.json'];
-/** The autosave and its note, as the start before "stuck" left them: put back for "late", which is to meet the same. */
-let kept = null;
+const PROFILE = join(dir, 'profile'), WORKS = join(PROFILE, 'works'), KEPT = join(dir, 'works-kept');
+// (The drawing the app keeps by itself — its work, with the note of its file: src/main/works.ts — as the start
+// before "stuck" left it: put back for "late", which is to meet the same.)
 const AFTER = {
   unsaved: () => changeOutside(A, 'three'), taken: () => changeOutside(A, 'six'), both: () => rmSync(B),
   broken: () => {
     if (!PIPES) return;
-    kept = KEPT.map((name) => readFileSync(join(PROFILE, name)));
+    cpSync(WORKS, KEPT, { recursive: true });
     renameSync(D, `${D}.aside`);
     if (spawnSync('mkfifo', [D]).status !== 0) throw new Error('mkfifo failed');
   },
-  stuck: () => { KEPT.forEach((name, i) => writeFileSync(join(PROFILE, name), kept[i])); },
+  stuck: () => { rmSync(WORKS, { recursive: true, force: true }); cpSync(KEPT, WORKS, { recursive: true }); },
   late: () => { rmSync(D); renameSync(`${D}.aside`, D); },
   // The process id of the app that was killed is another program's by now, and that program runs (this one
   // stands in for it): written as the mark an older konai-draw left (a file holding the id).

@@ -363,6 +363,12 @@ export interface Editor {
   startAutosave(): void;
   /** Write the autosave now instead of when the timer runs out. */
   flushAutosave(): Promise<void>;
+  /** Another drawing is in the window: the work of the one before is left (it is taken away once the new one is written), and the pictures handed over are forgotten. */
+  leaveWork(): void;
+  /** The drawing just loaded is work `id`, come back at the start. `touched`: the person had changed it at some time. */
+  resumeWork(id: string, touched: boolean): void;
+  /** The work of the drawing that is open; null: none yet (it gets one with its first write). */
+  workId(): string | null;
   sceneText(): string;
   /** The drawing changed: it is not what its file holds. Every change goes through here (or counts itself in `state.edits`), so that a save being written does not call it saved. */
   markChanged(): void;
@@ -699,8 +705,8 @@ export function createEditor(): Editor {
   let autosaveStarted = false;
   let framePending = false;
   let toastTimer: number | undefined;
-  /** Pictures already handed to the autosave in this session. */
-  const autosavedImages = new Set();
+  /** Pictures already handed to the work of the drawing that is open (emptied when another drawing comes: leaveWork). */
+  const autosavedImages = new Set<string>();
 
   const selected = () => state.elements.filter((el) => state.selectedIds.has(el.id));
   const selectedLine = (): LinearElement | null => {
@@ -879,24 +885,93 @@ export function createEditor(): Editor {
   function scheduleAutosave() {
     if (!api) return;
     clearTimeout(autosaveTimer);
-    autosaveTimer = setTimeout(writeAutosave, AUTOSAVE_DELAY);
+    autosaveTimer = setTimeout(() => { void writeAutosave().catch(() => undefined); }, AUTOSAVE_DELAY);
   }
 
-  /** Autosave the drawing without its picture data; each picture is sent once, before the drawing that uses it. */
   /** The drawing's own settings as a file has them: background, view, and the diagram's direction when it has one. */
   const appStateNow = () => ({ viewBackgroundColor: state.background, ...state.view, ...(state.diagramDirection ? { diagramDirection: state.diagramDirection } : {}), ...(state.theme ? { theme: state.theme } : {}), ...(state.kinds.length ? { kinds: state.kinds } : {}) });
-  async function writeAutosave() {
-    // Only called with the preload there (see scheduleAutosave and start). Not before the start has brought back
-    // the drawing of the time before: this would write an empty drawing, or one just begun, over it.
-    if (!api || !autosaveStarted) return;
+
+  // ---------- the work the drawing is kept as (core/works.ts, main/works.ts) ----------
+  // The drawing in the window is one work, with an id of its own; another drawing in the window is another work.
+  /** The work of the drawing that is open; null: it has none yet (the first write asks for one). */
+  let workId: string | null = null;
+  /** Counts the drawings in the window: what a write waited for (a picture written, an id) may be over when another drawing is there. */
+  let workNo = 0;
+  /** The person changed this drawing at some time before it came back; and `state.edits` when it became this work's. */
+  let workTouched = false, workFrom = 0;
+  /** `state.edits` when the work was last written (-1: not yet): a write after nothing but the view moved leaves the time of the last change as it is. */
+  let workWritten = -1;
+  /** The works of the drawings that were in the window before: taken away once the drawing that replaced them is written. */
+  const worksLeft: string[] = [];
+  /** The writes, one after another. */
+  let writingWork: Promise<void> = Promise.resolve();
+
+  /**
+   * Another drawing is in the window (files.ts `loadScene`): the work of the one before is left. As it always
+   * was, the drawing that was replaced is not kept (it was saved, or the person chose not to save it): its work
+   * is taken away — once the new drawing's is written, so that there is never nothing to come back to.
+   * The pictures handed over belong to that work: the new drawing's are handed over anew, to its own.
+   */
+  function leaveWork() {
+    workNo++;
+    if (workId) worksLeft.push(workId);
+    workId = null;
+    workTouched = false;
+    workFrom = state.edits;
+    workWritten = -1;
+    autosavedImages.clear();
+  }
+
+  /** The drawing just loaded is work `id`, as it comes back at the start (`touched`: the person had changed it). */
+  function resumeWork(id: string, touched: boolean) {
+    workId = id;
+    workTouched = touched;
+    workFrom = workWritten = state.edits;
+  }
+
+  /** The drawing written to its work without its picture data; each picture is sent once, before the drawing that uses it. False: another drawing came meanwhile, nothing was written. */
+  async function writeWorkOnce(): Promise<boolean> {
+    if (!api) return true;
+    const no = workNo;
+    if (!workId) {
+      const id = await api.workNew();
+      if (no !== workNo) return false;
+      workId = id;
+    }
+    const id = workId;
     const files = images.files();
     for (const el of state.elements) {
       if (el.type !== 'image' || autosavedImages.has(el.fileId) || !files[el.fileId]) continue;
       autosavedImages.add(el.fileId);
-      await api.autosaveImage(el.fileId, files[el.fileId]);
+      await api.workImage(id, el.fileId, files[el.fileId]);
+      if (no !== workNo) return false;
     }
     // With its file, and whether it is saved there: the drawing comes back with its file (core/reopen.ts).
-    await api.autosave(serialize(state.elements, appStateNow()), state.filePath ? { file: state.filePath, dirty: state.dirty, seen: state.live?.seen ?? null } : null);
+    // (The text is taken and handed over in one go: it is this work's drawing, as it is now.)
+    const edits = state.edits;
+    const written = await api.workWrite(id, serialize(state.elements, appStateNow()), {
+      file: state.filePath, dirty: state.dirty, seen: state.live?.seen ?? null,
+      touched: workTouched || edits !== workFrom, changed: edits !== workWritten,
+    });
+    if (no !== workNo) return false;
+    if (written) {
+      workWritten = edits;
+      // The drawings this one replaced are not kept, now that this one is.
+      for (const left of worksLeft.splice(0)) await api.workDiscard(left).catch(() => false);
+    }
+    return true;
+  }
+
+  function writeAutosave(): Promise<void> {
+    // Only called with the preload there (see scheduleAutosave and start). Not before the start has brought back
+    // the drawing of the time before: its work would be passed over for an empty drawing, or one just begun.
+    if (!api || !autosaveStarted) return Promise.resolve();
+    writingWork = writingWork.then(async () => {
+      // (Another drawing came while this was written: that one is written, to its own work.)
+      for (let tries = 0; tries < 5 && !(await writeWorkOnce()); tries++);
+      // Best effort, as the autosave always was; a save to a file reports its errors.
+    }).catch(() => undefined);
+    return writingWork;
   }
 
   function startAutosave() {
@@ -1065,7 +1140,7 @@ export function createEditor(): Editor {
     spaceDown: false,
     nudging: false,
     pointerScreen: null,
-    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave,
+    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave, leaveWork, resumeWork, workId: () => workId,
     sceneText, markChanged, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),

@@ -55,8 +55,10 @@ module.exports = async (ctx) => {
   check('Q and H while typing go into the text', await js(`document.getElementById('text-editor').value`) === 'qh' && await js(`window.__konaiDebug.state.tool`) === 'text' && await js(`window.__konaiDebug.state.toolLocked`) === false);
   await js(`(() => { const t = document.getElementById('text-editor'); t.value = ''; t.dispatchEvent(new Event('input')); })()`);
   await key('Escape'); await key('v');
-  const autosaveText = fs.readFileSync(path.join(profile, 'autosave.konai'), 'utf8');
-  const imageDir = path.join(profile, 'autosave-images');
+  // (The drawing as the app keeps it by itself: its work — src/main/works.ts.)
+  const kept = require('../noted.cjs').latest(profile);
+  const autosaveText = kept?.text ?? 'base64,';
+  const imageDir = path.join(kept?.dir ?? profile, 'images');
   check('autosave keeps picture data out of the drawing file', !autosaveText.includes('base64,') && fs.existsSync(imageDir) && fs.readdirSync(imageDir).length === 1);
 
   // Undo with no history does nothing.
