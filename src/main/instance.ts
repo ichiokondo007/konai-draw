@@ -1,7 +1,8 @@
-// Whether this konai-draw is the first one running over its data folder. A second one is not turned away (two
-// drawings can be open side by side that way); it only does not take the autosaved drawing's file (main.ts
-// 'reopened-file'). Electron's own single-instance lock is not used: on macOS a second app that is refused it
-// never becomes ready.
+// Whether this konai-draw is the first one running over its data folder. Only the first becomes the app: a
+// start that finds the folder held brings the app that holds it to the front — or hands it the drawing it was
+// started with — and is gone (main.ts: `handedOver`, main/door.ts). Two apps over one folder would write one
+// autosave, and the one closed last would do away with the other's unsaved drawing unasked. Electron's own
+// single-instance lock is not used: on macOS a second app that is refused it never becomes ready.
 //
 // The first one's mark is something only a running process can hold: a socket it listens on (a named pipe on
 // Windows). Whether the holder is still there is asked of the mark itself — somebody answers, or nobody does —
@@ -67,7 +68,8 @@ function listen(at: string): Promise<net.Server | 'taken' | 'failed'> {
     if (process.platform !== 'win32' && Buffer.byteLength(at) > MAX_SOCKET_PATH) { resolve('failed'); return; }
     // Whoever asks is answered by being let in, and let go.
     const server = net.createServer((socket) => { socket.on('error', () => undefined); socket.destroy(); });
-    server.once('error', (err) => resolve(codeOf(err) === 'EADDRINUSE' ? 'taken' : 'failed'));
+    // (Windows: a pipe of that name that may not be made is somebody's — another's, with other rights.)
+    server.once('error', (err) => resolve(codeOf(err) === 'EADDRINUSE' || (process.platform === 'win32' && ['EACCES', 'EPERM'].includes(codeOf(err))) ? 'taken' : 'failed'));
     server.listen(at, () => {
       // It keeps no process from ending, and fails nothing later.
       server.unref();
@@ -80,10 +82,16 @@ function listen(at: string): Promise<net.Server | 'taken' | 'failed'> {
 /** `first`: the file naming this app's socket (null on Windows). `emptied`: a folder made for the mark alone, taken away with it. */
 interface Held { server: net.Server; first: string | null; name: string; emptied?: string }
 
+/**
+ * What became of a claim: held (the first); 'second' — another konai-draw holds the folder; 'unknown' — no mark
+ * can be made here at all (the folder cannot be written, no socket can be had), so nothing says another does.
+ */
+type Claim = Held | 'second' | 'unknown';
+
 /** Windows: the pipe is made by one process only, and is gone with it. */
-async function claimPipe(userData: string): Promise<Held | null> {
+async function claimPipe(userData: string): Promise<Claim> {
   const server = await listen(`\\\\.\\pipe\\konai-draw-instance-${tagOf(userData)}`);
-  return typeof server === 'string' ? null : { server, first: null, name: '' };
+  return typeof server !== 'string' ? { server, first: null, name: '' } : server === 'taken' ? 'second' : 'unknown';
 }
 
 const readOr = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
@@ -110,14 +118,17 @@ function createOnly(file: string, text: string, tmp: string): boolean {
   }
 }
 
-/** The socket files of `dir`: held (the first), null (another app answers: the second), or 'failed' (no socket can be made there). */
-async function claimIn(dir: string): Promise<Held | null | 'failed'> {
+/**
+ * The socket files of `dir`: held (the first), 'second' (another app answers, or the mark could not be had in all
+ * the rounds: asked again by whoever needs to know), 'unknown' (it went wrong on the way), or 'failed' (no socket can be made there).
+ */
+async function claimIn(dir: string): Promise<Claim | 'failed'> {
   const name = `instance.${randomBytes(6).toString('hex')}.sock`, mine = path.join(dir, name);
   const first = path.join(dir, FIRST), breaking = path.join(dir, BREAKING);
   // Listened on before its name is written anywhere: whoever reads the name is answered.
   const server = await listen(mine);
   if (typeof server === 'string') return 'failed';
-  const second = (): null => { server.close(); return null; };
+  const second = (): 'second' => { server.close(); return 'second'; };
   try {
     for (let round = 0; round < 60; round++) {
       if (createOnly(first, name, `${mine}.tmp`)) {
@@ -161,11 +172,12 @@ async function claimIn(dir: string): Promise<Held | null | 'failed'> {
     }
     return second();
   } catch {
-    return second();
+    server.close();
+    return 'unknown';
   }
 }
 
-async function claim(userData: string): Promise<Held | null> {
+async function claim(userData: string): Promise<Claim> {
   try {
     fs.mkdirSync(userData, { recursive: true });
     if (process.platform === 'win32') return await claimPipe(userData);
@@ -177,10 +189,10 @@ async function claim(userData: string): Promise<Held | null> {
     const beside = path.join(os.tmpdir(), `konai-${tagOf(userData).slice(0, 12)}`);
     fs.mkdirSync(beside, { recursive: true, mode: 0o700 });
     const there = await claimIn(beside);
-    return there === 'failed' || there === null ? null : { ...there, emptied: beside };
+    return there === 'failed' ? 'unknown' : typeof there === 'string' ? there : { ...there, emptied: beside };
   } catch {
-    // The folder cannot be written: nothing else of this app's can be either. Counted as the second (the careful side).
-    return null;
+    // The folder cannot be written: nothing else of this app's can be either.
+    return 'unknown';
   }
 }
 
@@ -204,10 +216,13 @@ export function heldSince(userData: string, now: number = Date.now()): number | 
 }
 
 /**
- * Claims the data folder for this process. `first`: no other konai-draw holds it. `release`: at the end (the
+ * Claims the data folder for this process. `first`: no other konai-draw holds it, and this one does (false also
+ * when no mark could be made: the careful side for what only the first may do). `state` tells the two apart:
+ * 'second' — another konai-draw holds the folder; 'unknown' — no mark can be made here, so nothing is known of
+ * another (such a start is not kept from being the app: it would never start at all). `release`: at the end (the
  * mark is taken away; it may be called before `first` is known, and at the process's exit).
  */
-export function claimInstance(userData: string): { first: Promise<boolean>; release(): void } {
+export function claimInstance(userData: string): { first: Promise<boolean>; state: Promise<'first' | 'second' | 'unknown'>; release(): void } {
   let held: Held | null = null, released = false;
   const drop = (): void => {
     const mine = held;
@@ -220,11 +235,12 @@ export function claimInstance(userData: string): { first: Promise<boolean>; rele
       if (mine.emptied) fs.rmdirSync(mine.emptied);
     } catch { /* left: nobody answers at it, and the next app takes it away */ }
   };
-  const first = claim(userData).then((got) => {
+  const state = claim(userData).then((got) => {
+    if (typeof got === 'string') return got;
     held = got;
     if (released) drop();
-    else if (got) fs.rmSync(path.join(userData, OLD_MARK), { force: true });
-    return got !== null;
-  }).catch(() => false);
-  return { first, release: () => { released = true; drop(); } };
+    else fs.rmSync(path.join(userData, OLD_MARK), { force: true });
+    return 'first' as const;
+  }).catch(() => 'unknown' as const);
+  return { first: state.then((s) => s === 'first'), state, release: () => { released = true; drop(); } };
 }

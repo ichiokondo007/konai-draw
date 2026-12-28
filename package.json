@@ -24,6 +24,7 @@
     "smoke": "node scripts/run-smoke.mjs",
     "dist": "npm run build && electron-builder --publish never",
     "check-package": "node scripts/check-package.mjs",
+    "check-installer": "node scripts/check-installer.mjs",
     "mcp-check": "npm run build && node scripts/mcp-check.mjs",
     "chat-check": "npm run build && node scripts/chat-check.mjs",
     "reopen-check": "npm run build && node scripts/reopen-check.mjs",
@@ -67,6 +68,14 @@
       "LICENSE",
       "THIRD_PARTY_LICENSES.md",
       "package.json"
+    ],
+    "fileAssociations": [
+      {
+        "ext": "konai",
+        "name": "konai-draw.drawing",
+        "description": "konai-draw の図",
+        "mimeType": "application/x-konai-draw"
+      }
     ],
     "win": {
       "target": [

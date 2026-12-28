@@ -52,4 +52,51 @@ npm run dist
 
 - 起動しないときは fuse 2 を入れてください（Fedora：`sudo dnf install fuse fuse-libs`、Ubuntu：`sudo apt install libfuse2`）。
 - サンドボックス：AppImage は起動のたびに、Chromium のサンドボックスが使えるかを確かめます。使える所（Fedora など）ではサンドボックス付きで動きます。Ubuntu 24.04 以降の既定の設定では使えないので（AppArmor が非特権のユーザー名前空間を止めています）、そこでは自動で `--no-sandbox` を付けて起動します。Gear Lever などでメニューに登録して起動しても同じです。
+- `.konai` ファイルの紐づけ：AppImage は、自分をデスクトップに登録しません（下の「.konai ファイルを konai-draw に紐づける（Linux）」）。Windows のインストーラーは、インストールのときに登録します。Windows の portable 版は登録しません。
 - 開発者向け：`npm run check-package` で、できたパッケージの中身と、画面を出さずに起動してフォントが読めることを確かめられます。`npm run check-package -- --appimage` は、AppImage のファイルそのものを確かめます。AppImage の中の `.desktop` の `Exec` に `--no-sandbox` が入っていないことも、ここで確かめます。実行ファイルを素の Node.js として動かせること（Electron の `RunAsNode` の fuse が有効なこと。保存先のファイルの読み込みと MCP サーバーが使います）も確かめます。
+
+## .konai ファイルを konai-draw に紐づける（Linux）
+
+AppImage は、置いただけではデスクトップに登録されません（AppImage のしくみです）。`.konai` をダブルクリックで開くには、次の 3 つを 1 回だけ行います。どれも自分のホームの中（`~/.local/share`、`~/.config`）だけを変えます。
+
+1. **ファイルの種類を教える**（`.konai` は `application/x-konai-draw`）。Gear Lever などで AppImage を取り込んであっても、この手順は行ってください（取り込む道具が、種類の定義まで入れるとは限りません）。
+
+   ```bash
+   mkdir -p ~/.local/share/mime/packages
+   cat > ~/.local/share/mime/packages/konai-draw.xml <<'EOF'
+   <?xml version="1.0"?>
+   <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+     <mime-type type="application/x-konai-draw">
+       <comment>konai-draw の図</comment>
+       <glob pattern="*.konai"/>
+     </mime-type>
+   </mime-info>
+   EOF
+   update-mime-database ~/.local/share/mime
+   ```
+
+2. **アプリを教える**。Gear Lever・AppImageLauncher で取り込んであれば、この手順は要りません（取り込んだときに、AppImage の中の `.desktop` から作られています。`MimeType=application/x-konai-draw;` の行が入っているかは、`grep -H MimeType ~/.local/share/applications/*.desktop | grep -i konai` で見られます。0.9.6 以前の AppImage から作ったものには入っていないので、新しい AppImage で取り込み直します）。取り込んでいないときは、AppImage を置いた場所を書いて作ります。置き場所は、空白の入らないパスにして、引用符（`"`）で囲まずに書きます（`xdg-open` は、引用符で囲んだ `Exec` を読めず、ほかのアプリで開こうとします）。
+
+   ```bash
+   mkdir -p ~/.local/share/applications
+   cat > ~/.local/share/applications/konai-draw.desktop <<EOF
+   [Desktop Entry]
+   Type=Application
+   Name=konai-draw
+   Exec=$HOME/Applications/konai-draw-0.9.6-linux-x86_64.AppImage %U
+   Terminal=false
+   MimeType=application/x-konai-draw;
+   Categories=Graphics;
+   EOF
+   update-desktop-database ~/.local/share/applications
+   ```
+
+3. **既定のアプリにする**。`konai-draw.desktop` の所は、2 で作った（または取り込んだ道具が作った）`.desktop` のファイル名です。ファイルマネージャーで `.konai` を右クリック →「別のアプリケーションで開く」→ konai-draw を選んで既定にしても同じです。
+
+   ```bash
+   xdg-mime default konai-draw.desktop application/x-konai-draw
+   ```
+
+確かめ方：`xdg-mime query filetype 図.konai` が `application/x-konai-draw`、`xdg-mime query default application/x-konai-draw` が 2 の `.desktop` の名前を返します。
+
+AppImage を別の場所に動かしたり、新しい版に入れ替えたりしたら、2 の `Exec` の行を直します。やめるときは、作った 2 つのファイル（`~/.local/share/mime/packages/konai-draw.xml`、`~/.local/share/applications/konai-draw.desktop`）を消して、`update-mime-database ~/.local/share/mime` と `update-desktop-database ~/.local/share/applications` をもう一度実行します。

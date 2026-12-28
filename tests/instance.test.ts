@@ -158,12 +158,27 @@ test('a data folder with a long path (longer than a socket\'s may be): the same'
   next.release();
 }));
 
-test('a data folder that cannot be made: counted as the second', sandbox(async (top) => {
+test('a data folder that cannot be made: not the first — and not the second either: nothing says another konai-draw is there', sandbox(async (top) => {
   // A file where the folder should be.
   writeFileSync(join(top, 'data'), '');
   const got = claimInstance(join(top, 'data'));
   assert.equal(await got.first, false);
+  // (A start is kept from being the app by another konai-draw alone — main.ts: handedOver. Counted as the second, konai-draw would never start here.)
+  assert.equal(await got.state, 'unknown');
   got.release();
+}));
+
+test('what a claim says: the first, the second beside it, the first again once that is gone', sandbox(async (top) => {
+  const userData = join(top, 'data');
+  const one = claimInstance(userData);
+  assert.equal(await one.state, 'first');
+  const two = claimInstance(userData);
+  assert.equal(await two.state, 'second');
+  two.release();
+  one.release();
+  const three = claimInstance(userData);
+  assert.equal(await three.state, 'first');
+  three.release();
 }));
 
 test('since when the first app has held the data folder is told by its mark, where marks have a time', sandbox(async (top) => {

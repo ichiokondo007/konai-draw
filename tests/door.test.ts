@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import net from 'node:net';
-import { hasDoor, knock, openDoor } from '../src/main/door.ts';
+import { hasDoor, knock, knockToShow, openDoor } from '../src/main/door.ts';
 import type { Knock } from '../src/main/door.ts';
 
 const FILE = join(tmpdir(), 'a drawing 図.konai');
@@ -62,6 +62,63 @@ test('of two apps, the first over the data folder takes a drawing neither has', 
     first.door.close();
     second.door.close();
   }
+}));
+
+test('drawings named beside the one handed over: the app is told how many are not opened', sandbox(async (top) => {
+  const app = await appOver(top, { first: true });
+  assert.equal(await knock(top, FILE, 5000, 2), 'taken');
+  assert.deepEqual(app.asked, [{ file: FILE, take: false, more: 2 }, { file: FILE, take: true, more: 2 }]);
+  app.door.close();
+  // The app that has the drawing open is told too (it is not asked to take it).
+  const has = await appOver(top, { has: FILE });
+  assert.equal(await knock(top, FILE, 5000, 1), 'shown');
+  assert.deepEqual(has.asked, [{ file: FILE, take: false, more: 1 }]);
+  has.door.close();
+}));
+
+test('started with no drawing: the app that runs is asked to come to the front, and for nothing else', sandbox(async (top) => {
+  assert.equal(await knockToShow(top), null, 'no konai-draw runs');
+  const asked: Knock[] = [];
+  let closing = false;
+  const door = await openDoor(top, async (k) => {
+    asked.push(k);
+    return k.show ? { has: false, first: true, taken: false, shown: !closing } : { has: false, first: true, taken: k.take };
+  });
+  assert.ok(door);
+  assert.equal(await knockToShow(top), 'shown');
+  // (Never to take anything: the data folder stands where a drawing's path would.)
+  assert.deepEqual(asked, [{ file: resolve(top), take: false, show: true }]);
+  // Its window is being closed: it does not come to the front, and the start is not told that it did.
+  closing = true;
+  assert.equal(await knockToShow(top), null);
+  door.close();
+  assert.equal(await knockToShow(top), null);
+}));
+
+test('an app of 0.9.6 knows no such knock: it answers as to a drawing it has not got open, and stays where it is', sandbox(async (top) => {
+  // (As 0.9.6 answers: has, first, taken — nothing of `shown`.)
+  const old = await appOver(top, { first: true });
+  assert.equal(await knockToShow(top), 'old');
+  assert.ok(!old.asked.some((k) => k.take), 'it is not asked to take anything');
+  // Beside one that knows it, that one comes to the front.
+  const door = await openDoor(top, async (k) => ({ has: false, first: false, taken: false, ...(k.show ? { shown: true } : {}) }));
+  assert.ok(door);
+  assert.equal(await knockToShow(top), 'shown');
+  door.close();
+  old.door.close();
+}));
+
+test('an app that never answers is not shown, and does not hold the start up for ever; a door left by an app that was killed is taken away', sandbox(async (top) => {
+  const door = await openDoor(top, () => new Promise(() => undefined));
+  assert.ok(door);
+  const from = Date.now();
+  assert.equal(await knockToShow(top, 300), null);
+  assert.ok(Date.now() - from < 5000);
+  assert.equal(marks(top).length, 1);
+  door.close();
+  writeFileSync(join(top, 'door.0123456789ab'), process.platform === 'win32' ? 'pipe' : 'data');
+  assert.equal(await knockToShow(top), null);
+  assert.deepEqual(marks(top), []);
 }));
 
 test('with the first gone, an app that still runs takes the drawing', sandbox(async (top) => {

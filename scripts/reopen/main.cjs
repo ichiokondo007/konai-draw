@@ -28,12 +28,15 @@
 //             being the first konai-draw is left. (The runner then names a running program in the mark an older
 //             konai-draw wrote: the killed app's process id, given to another program meanwhile)
 //   crashed   it comes back as d.konai, saved — the mark left behind is not another konai-draw. A second
-//             konai-draw started meanwhile gets the drawing with no file (the first has the file)
+//             konai-draw started meanwhile does not become an app: it is gone by itself, with no window (there is
+//             one app over a data folder; the first keeps its drawing and its file)
 //   killed    it comes back as d.konai, saved, and is killed again: its mark is left for the two that follow
-//   twin      (two started together by the runner, as "twins", over the mark left) says what came back and is
-//             gone. One of the two has the file. Then d.konai is made into something that is no drawing
+//   twin      (two started together by the runner, as "twins", over the mark left) one of the two becomes the
+//             app: it says what came back — the drawing with its file — and stays until the runner lets it go
+//             (the file <work>/twins-go). The other is gone by itself, with no window and nothing said of a
+//             drawing. Then d.konai is made into something that is no drawing
 //   junk      the drawing comes back with no file; the path is not one the page may write
-//   secondary (started by crashed) says what came back and is gone
+//   secondary (started by crashed) is gone by itself; were it to get a window after all, it says what came back
 const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
@@ -55,7 +58,7 @@ const handle = ipcMain.handle.bind(ipcMain);
 if (step === 'held') ipcMain.handle = (channel, fn) => handle(channel, channel === 'load-prefs' ? async (...args) => { await sleep(HELD_MS); return fn(...args); } : fn);
 // broken: the start fails on the way — the preferences, the first thing it asks for, cannot be had.
 if (step === 'broken') ipcMain.handle = (channel, fn) => handle(channel, channel === 'load-prefs' ? async () => { throw new Error('no preferences (the reopen check)'); } : fn);
-// twin: two apps over one autosave would write it in turn; what came back is all that is asked of them.
+// twin: what came back is all that is asked of them (nothing is autosaved: the step after finds what the step before left).
 if (step === 'twin') ipcMain.handle = (channel, fn) => handle(channel, channel === 'autosave' ? async () => undefined : fn);
 // late: the pipe is taken for a plain file when it is looked at, so that it is read — in the program that reads
 // the file for the app (stall.cjs, loaded into it), and in the app itself should it read the file there.
@@ -97,6 +100,9 @@ const mark = (what) => { if (step === 'secondary' || step === 'twin') console.lo
 app.whenReady().then(async () => {
   mark('ready');
   await sleep(1500);
+  // (A second konai-draw beside one that runs gets no window: it is gone by itself, here or before. Waited for
+  // as long as that takes — it may wait for the other to open its door.)
+  if (step === 'secondary' || step === 'twin') for (let i = 0; i < 900 && !BrowserWindow.getAllWindows()[0]; i++) await sleep(100);
   const win = BrowserWindow.getAllWindows()[0];
   mark(`windows ${BrowserWindow.getAllWindows().length}`);
   const wc = win.webContents;
@@ -257,20 +263,19 @@ app.whenReady().then(async () => {
       child.stderr.on('data', (d) => { err += d; });
       const timer = setTimeout(() => child.kill(), 60000);
       // When it says nothing of what came back: how far it got, and what it complained of.
-      child.on('exit', (code, signal) => { clearTimeout(timer); done(out.includes('SECOND {') ? out : `${out.split('\n').filter((l) => l.startsWith('SECOND')).join(' / ')} — exit ${code ?? signal}; ${err.trim().split('\n').slice(-4).join(' | ').slice(-600)}`); });
+      child.on('exit', (code, signal) => { clearTimeout(timer); done({ code, window: out.includes('SECOND:windows 1') || out.includes('SECOND {'), said: `${out.split('\n').filter((l) => l.startsWith('SECOND')).join(' / ')} — exit ${code ?? signal}; ${err.trim().split('\n').slice(-4).join(' | ').slice(-600)}` }); });
     });
-    const line = second.split('\n').find((l) => l.startsWith('SECOND {'));
-    const other = line ? JSON.parse(line.slice(7)) : null;
-    check('a second konai-draw started meanwhile gets the drawing with no file, unsaved (the first has the file)', !!other && other.file === null && other.dirty === true && other.texts === 'alone,more', line ?? second.slice(-900));
-    check('the first still has its file', (await now()).file === D);
+    check('a second konai-draw started meanwhile does not become an app: it is gone by itself with status 0, and never had a window', second.code === 0 && !second.window, second.said);
+    const after = await now();
+    check('the first still has its drawing and its file, as they were', after.file === D && after.dirty === false && after.texts === 'alone,more', JSON.stringify(after));
   } else if (step === 'killed') {
     check('the drawing comes back with its file once more', s.file === D && s.dirty === false && s.texts === 'alone,more', said);
     console.log(`END ${failures.length} failed`);
     return die();
   } else if (step === 'secondary' || step === 'twin') {
     console.log(`SECOND ${said}`);
-    // twin: the other one is surely started by then (both hold the profile at the same time).
-    if (step === 'twin') await sleep(3000);
+    // twin: it stays the app until the runner lets it go — the other twin is gone by then (or is an app too, which fails the step).
+    if (step === 'twin') for (let i = 0; i < 1200 && !fs.existsSync(path.join(work, 'twins-go')); i++) await sleep(100);
     app.exit(0);
     return;
   } else if (step === 'junk') {

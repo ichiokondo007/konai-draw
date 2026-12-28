@@ -237,7 +237,7 @@ async function start() {
   if (startFailed) editor.toast(START_FAILED, true);
   started = true;
   // From here the page takes the drawings konai-draw is started with from outside (this start's, and later ones').
-  api?.onOpenAsked((file) => { void editor.openAsked(file).catch(() => undefined); });
+  api?.onOpenAsked((file, more) => { void editor.openAsked(file, more).catch(() => undefined); });
 }
 
 start();

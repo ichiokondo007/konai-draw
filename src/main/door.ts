@@ -1,13 +1,17 @@
-// The door: how a konai-draw that is started with a drawing (`konai-draw <file>`) hands it to a konai-draw that
-// already runs over the same data folder, and is gone (docs/architecture.md §5.31). Every app with a window
-// listens at a door of its own — a socket file, on Windows a named pipe — and leaves a small file in the data
-// folder that says so (door.<id>): the one that is started reads those, and knocks.
+// The door: how a konai-draw that is started while one already runs over the same data folder reaches that one,
+// and is gone (docs/architecture.md §5.31). There is one app over a data folder: it listens at a door of its own
+// — a socket file, on Windows a named pipe — and leaves a small file in the data folder that says so (door.<id>):
+// the one that is started reads those, and knocks.
+//   Started with a drawing (`konai-draw <file>`):
 //   1. It asks every door whether that app has the drawing open: the app that has brings its window to the front
 //      (the drawing stays as it is, unsaved changes and all), and that is all.
 //   2. Else it asks one app — the first over the data folder (main/instance.ts), else any that answered — to
 //      take the drawing: that app opens it in its window, as 開く does (it asks before unsaved work is replaced).
+//   Started with none (`konai-draw`): it asks the app to come to the front (`show`), its drawing as it is.
+// (More than one door is there only beside apps of 0.9.6, which let a second app be.)
 // A door nobody listens at (its app was killed) is taken away by whoever knocks. Nothing but "this file, please"
-// can be said through a door: what the app does with it is the app's (main.ts).
+// — with how many more were named and are not opened — and "to the front, please" can be said through a door:
+// what the app does with it is the app's (main.ts).
 // Node only, no Electron.
 import fs from 'node:fs';
 import net from 'node:net';
@@ -24,10 +28,21 @@ const MAX_LINE = 64 * 1024;
 /** How long an app that let the knock in may take to answer (it may be starting: its page not yet there). */
 const ANSWER_MS = 10000;
 
-/** What is asked: the drawing (a whole path, links followed), and whether the app is to take it when it has not got it open. */
-export interface Knock { file: string; take: boolean }
-/** What an app answers: it has the drawing open (and came to the front); it is the first over the data folder; it took the drawing. */
-export interface DoorAnswer { has: boolean; first: boolean; taken: boolean }
+/**
+ * What is asked: the drawing (a whole path, links followed), and whether the app is to take it when it has not got
+ * it open. `more`: that many other drawings were named with it and are not opened (the app tells the person).
+ * `show`: no drawing at all — the app is to come to the front (`file` is then the data folder: an app of 0.9.6,
+ * which knows no `show`, takes the knock for a drawing it has not got open and answers so, which says it is there).
+ */
+export interface Knock { file: string; take: boolean; more?: number; show?: boolean }
+/**
+ * What an app answers: it has the drawing open (and came to the front); it is the first over the data folder; it
+ * took the drawing. `shown`: asked to come to the front, whether it did (not: its window is being closed) — an
+ * app that knows no `show` (0.9.6) says nothing of it.
+ */
+export interface DoorAnswer { has: boolean; first: boolean; taken: boolean; shown?: boolean }
+/** The most drawings a start says it did not open (a number to tell the person, no more). */
+const MAX_MORE = 999;
 
 const codeOf = (err: unknown): string => (err && typeof err === 'object' && 'code' in err && typeof err.code === 'string' ? err.code : '');
 const tagOf = (userData: string): string => {
@@ -68,7 +83,10 @@ export async function openDoor(userData: string, answer: (knock: Knock) => Promi
       const file = said && typeof said === 'object' && 'file' in said ? said.file : null;
       if (typeof file !== 'string' || !path.isAbsolute(file) || file.length > 4096) { socket.destroy(); return; }
       const take = !!said && typeof said === 'object' && 'take' in said && said.take === true;
-      answer({ file, take }).then((a) => { socket.end(`${JSON.stringify(a)}\n`); }, () => { socket.destroy(); });
+      const show = !!said && typeof said === 'object' && 'show' in said && said.show === true;
+      const n = said && typeof said === 'object' && 'more' in said ? said.more : 0;
+      const more = typeof n === 'number' && Number.isInteger(n) && n > 0 ? Math.min(n, MAX_MORE) : 0;
+      answer({ file, take: take && !show, ...(more && !show ? { more } : {}), ...(show ? { show } : {}) }).then((a) => { socket.end(`${JSON.stringify(a)}\n`); }, () => { socket.destroy(); });
     });
   });
   const listen = (at: string): Promise<boolean> => new Promise((resolve) => {
@@ -191,7 +209,7 @@ function ask(at: string, knock: Knock, ms: number): Promise<DoorAnswer | 'nobody
       try {
         const a: unknown = JSON.parse(got.slice(0, end));
         if (!a || typeof a !== 'object') throw new Error('no answer');
-        done({ has: 'has' in a && a.has === true, first: 'first' in a && a.first === true, taken: 'taken' in a && a.taken === true });
+        done({ has: 'has' in a && a.has === true, first: 'first' in a && a.first === true, taken: 'taken' in a && a.taken === true, ...('shown' in a ? { shown: a.shown === true } : {}) });
       } catch {
         done('silent');
       }
@@ -204,13 +222,15 @@ function ask(at: string, knock: Knock, ms: number): Promise<DoorAnswer | 'nobody
 /**
  * Hands `file` (a whole path, links followed) to a konai-draw that runs over `userData`: 'shown' — one has it
  * open and came to the front; 'taken' — one took it, to open it in its window; null — none did (none runs, or
- * none answered): the one that asked is the app that opens it.
+ * none answered): whether the one that asked is the app that opens it is the data folder's mark to say
+ * (main/instance.ts). `more`: that many other drawings were named with it, which nobody opens.
  */
-export async function knock(userData: string, file: string, ms = ANSWER_MS): Promise<'shown' | 'taken' | null> {
+export async function knock(userData: string, file: string, ms = ANSWER_MS, more = 0): Promise<'shown' | 'taken' | null> {
   const doors: { at: string; first: boolean }[] = [];
   for (const door of doorsOf(userData)) {
     const { at } = door;
-    const a = await ask(at, { file, take: false }, ms);
+    // (How many more were named is said here too: the app that has the drawing open tells the person.)
+    const a = await ask(at, { file, take: false, ...(more > 0 ? { more } : {}) }, ms);
     if (a === 'nobody') {
       // Its app is gone (killed: it took nothing away).
       forget(userData, door);
@@ -222,10 +242,31 @@ export async function knock(userData: string, file: string, ms = ANSWER_MS): Pro
   }
   // The first app's window is the one a drawing is opened in; with none (it was killed, a second lives on), any.
   for (const door of [...doors.filter((d) => d.first), ...doors.filter((d) => !d.first)]) {
-    const a = await ask(door.at, { file, take: true }, ms);
+    const a = await ask(door.at, { file, take: true, ...(more > 0 ? { more } : {}) }, ms);
     if (typeof a === 'string') continue;
     if (a.has) return 'shown';
     if (a.taken) return 'taken';
   }
   return null;
+}
+
+/**
+ * Asks the konai-draw that runs over `userData` to come to the front, its drawing as it is: 'shown' — it did;
+ * 'old' — one is there and answered, but knows no such knock (0.9.6): it stays where it is; null — none did
+ * (none runs, none answered, or its window is being closed).
+ */
+export async function knockToShow(userData: string, ms = ANSWER_MS): Promise<'shown' | 'old' | null> {
+  let old = false;
+  for (const door of doorsOf(userData)) {
+    // (The data folder for the drawing: a whole path that is no drawing's — see Knock.)
+    const a = await ask(door.at, { file: path.resolve(userData), take: false, show: true }, ms);
+    if (a === 'nobody') {
+      forget(userData, door);
+      continue;
+    }
+    if (a === 'silent') continue;
+    if (a.shown === true) return 'shown';
+    if (a.shown === undefined) old = true;
+  }
+  return old ? 'old' : null;
 }

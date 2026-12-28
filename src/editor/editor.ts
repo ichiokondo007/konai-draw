@@ -443,7 +443,7 @@ export interface Editor {
    */
   saveFile(saveAs: boolean, byItself?: boolean): Promise<boolean>;
   /** Open a drawing konai-draw was started with from outside (a whole path, as the main process gives it): see files.ts. */
-  openAsked(file: string): Promise<void>;
+  openAsked(file: string, more?: number): Promise<void>;
   /** Resolves when no save to the drawing's file is being written (one waiting for a dialog is not waited for). */
   savesOver(): Promise<void>;
   exportPng(): Promise<void>;

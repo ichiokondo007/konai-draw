@@ -1,6 +1,7 @@
-// The open check (scripts/open-check.mjs): the real app, started as another app starts it — `konai-draw <drawing>`
-// (docs/architecture.md §5.31). Run by Electron in place of the app's own main script, as the reopen check's.
-// A start that hands its drawing to a konai-draw that runs is gone before it has a window: it says nothing.
+// The open check (scripts/open-check.mjs): the real app, started as another app starts it — `konai-draw <drawing>` —
+// and started again with no drawing while it runs (docs/architecture.md §5.31). Run by Electron in place of the app's own main script, as the reopen check's.
+// A start that hands its drawing to a konai-draw that runs — or, given none, brings that one to the front — is
+// gone before it has a window: it says nothing.
 // One that becomes the app says READY, and then does what the runner asks, one request a file
 // (<control>/ask-<n>.json, answered in <control>/answer-<n>.json): standard input cannot be read by an app with
 // windows on Windows.
@@ -10,11 +11,14 @@
 //   answer <n>       what the person answers from here on when asked about unsaved work: 0 save, 1 do not, 2 cancel
 //   menu <name>      a command of the menu (new, save)
 //   open <path>      開く from the menu, the person choosing that file
+//   minimized        the window counts as minimized from here on, until the app restores it (`restores` in its state)
 //   close            the window is closed, as a person closes it
 // KONAI_OPEN_DOOR_LATE=<ms>: this app's door (main/door.ts) is opened that much later than it asks for it — an
 // app that is slow to start, made so on purpose: a start that is given a drawing meanwhile must wait for it.
 // KONAI_OPEN_DOOR_SILENT=1: this app's door lets every knock in and never answers — an app that hangs. How many
 // knocks came is in its state (`knocks`).
+// KONAI_OPEN_DOOR_OLD=1: this app's door answers as konai-draw 0.9.6 answered every knock it could read — "that
+// drawing is not open here" —, whatever is asked: an app that knows no way to be brought to the front.
 // KONAI_OPEN_WINDOW_HELD=1: the app is not ready — it makes no window — until the runner says so (the file
 // <control>/go): an app that is slow to start, held there for as long as the check needs.
 // A window that tells the person something (dialog.showMessageBox) is said on standard output too: BOX <its words>.
@@ -26,7 +30,7 @@ const path = require('node:path');
 const profile = process.env.KONAI_PROFILE, control = process.env.KONAI_OPEN_CONTROL;
 if (!profile || !control) throw new Error('KONAI_PROFILE and KONAI_OPEN_CONTROL are required');
 app.setPath('userData', profile);
-const stub = { asked: 0, answer: 2, fronts: 0, errors: [], nextOpen: null, knocks: 0 };
+const stub = { asked: 0, answer: 2, fronts: 0, errors: [], nextOpen: null, knocks: 0, minimized: false, restores: 0 };
 dialog.showMessageBox = async (...args) => {
   stub.asked++;
   const box = args.at(-1) ?? {};
@@ -43,9 +47,13 @@ app.commandLine.getSwitchValue = (name) => (name === 'ozone-platform' ? '' : swi
 // "To the front" is what the app asks of its window: counted (a headless window has no front to be seen at).
 const focus = BrowserWindow.prototype.focus;
 BrowserWindow.prototype.focus = function counted() { stub.fronts++; return focus.call(this); };
+// Minimized, as the runner says (a headless window is not): the app is to restore it before it is brought to the front.
+const isMinimized = BrowserWindow.prototype.isMinimized, restore = BrowserWindow.prototype.restore;
+BrowserWindow.prototype.isMinimized = function asSaid() { return stub.minimized || isMinimized.call(this); };
+BrowserWindow.prototype.restore = function counted() { stub.restores++; stub.minimized = false; return restore.call(this); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const late = Number(process.env.KONAI_OPEN_DOOR_LATE) || 0, silent = process.env.KONAI_OPEN_DOOR_SILENT === '1';
-if (late || silent) {
+const late = Number(process.env.KONAI_OPEN_DOOR_LATE) || 0, silent = process.env.KONAI_OPEN_DOOR_SILENT === '1', old = process.env.KONAI_OPEN_DOOR_OLD === '1';
+if (late || silent || old) {
   const net = require('node:net');
   const listen = net.Server.prototype.listen;
   // (A door's socket file is door.<id>.sock, its pipe on Windows konai-draw-door-<folder>-<id>; the first app's mark is neither.)
@@ -56,6 +64,17 @@ if (late || silent) {
       const waiting = new Set();
       this.removeAllListeners('connection');
       this.on('connection', (socket) => { stub.knocks++; waiting.add(socket); socket.on('error', () => undefined); socket.on('close', () => waiting.delete(socket)); });
+    }
+    if (old) {
+      // Whoever knocks is answered as 0.9.6 answered: one line in, one line out — and nothing is done.
+      this.removeAllListeners('connection');
+      this.on('connection', (socket) => {
+        stub.knocks++;
+        let got = '';
+        socket.setEncoding('utf8');
+        socket.on('error', () => undefined);
+        socket.on('data', (chunk) => { got += chunk; if (got.includes('\n')) socket.end(`${JSON.stringify({ has: false, first: true, taken: false })}\n`); });
+      });
     }
     if (!late) return listen.apply(this, args);
     setTimeout(() => listen.apply(this, args), late);
@@ -82,7 +101,7 @@ app.whenReady().then(async () => {
   for (let i = 0; i < 240 && !(await js('!!window.__konaiDebug && window.__konaiDebug.started()').catch(() => false)); i++) await sleep(250);
   const state = async () => ({
     ...(await js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, name: (document.getElementById('doc-name-mark').hidden ? '' : '● ') + document.getElementById('doc-name-text').textContent, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }; })()`)),
-    asked: stub.asked, fronts: stub.fronts, errors: stub.errors, problems, windows: BrowserWindow.getAllWindows().length, knocks: stub.knocks,
+    asked: stub.asked, fronts: stub.fronts, restores: stub.restores, errors: stub.errors, problems, windows: BrowserWindow.getAllWindows().length, knocks: stub.knocks,
   });
   console.log('READY');
   for (let n = 1; ; n++) {
@@ -97,6 +116,7 @@ app.whenReady().then(async () => {
       else if (ask.cmd === 'answer') stub.answer = ask.n;
       else if (ask.cmd === 'menu') wc.send('menu', ask.name);
       else if (ask.cmd === 'open') { stub.nextOpen = { canceled: false, filePaths: [ask.path] }; wc.send('menu', 'open'); }
+      else if (ask.cmd === 'minimized') stub.minimized = true;
       else if (ask.cmd === 'close') setTimeout(() => win.close(), 100);
       else answer = { error: `unknown: ${ask.cmd}` };
     } catch (err) {
