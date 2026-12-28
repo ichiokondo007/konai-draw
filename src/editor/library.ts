@@ -120,12 +120,12 @@ export function installLibrary(editor: Editor): void {
     const any = open || state.chatOpen;
     const width = any ? `${LIBRARY_DRAWER_WIDTH}px` : '0px';
     root.style.setProperty('--drawer-width', width);
-    // The mark of the file's tie (liveSync.ts) stands left of the drawer, under the top bars that reach as far (and under the toast's place below them).
-    root.style.setProperty('--live-top', any ? '114px' : '22px');
     // Too narrow for the bars beside the drawer: they stay centred over the window and the drawer starts below them.
     const below = any && topbar.offsetWidth > window.innerWidth - LIBRARY_DRAWER_WIDTH - 2 * BAR_GAP;
     topbar.style.left = below ? '50%' : '';
     drawer.style.top = chatDrawer.style.top = below ? `${Math.ceil(topbar.getBoundingClientRect().bottom) + 8}px` : '';
+    // The name left of the bars and the zoom's buttons right of them take the room the bars and the drawer leave (topRow.ts).
+    editor.layoutTopRow();
   }
 
   function showLibrary() {
