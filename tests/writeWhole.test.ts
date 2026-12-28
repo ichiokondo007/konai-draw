@@ -253,8 +253,26 @@ test('the answer to a save does not wait for the folder to be looked through, an
   await writeWhole(file, 'two', undefined, { sweep: never, now: () => clock });
   clock += LEFT_AFTER_MS * 3;
   await writeWhole(file, 'three', undefined, { sweep: never, now: () => clock });
+  // (A look that should not be begun is given the time one takes to begin.)
+  await new Promise((r) => { setTimeout(r, 100); });
   assert.equal(asked, 1);
   assert.equal(readFileSync(file, 'utf8'), 'three');
+}));
+
+test('a folder is one folder by whatever path it is named (a new file is named as given, one that is there by where it really is)', { skip: !posix }, sandbox(async (dir) => {
+  const folder = join(dir, 'real'), link = join(dir, 'link');
+  mkdirSync(folder);
+  symlinkSync(folder, link);
+  let asked = 0, last: Promise<unknown> = Promise.resolve();
+  const how = { sweep: (d: string, now: number) => { asked++; return (last = sweepLeftovers(d, now)); } };
+  await writeWhole(join(link, 'a.konai'), 'one', undefined, how);
+  assert.equal(await until(() => asked === 1), true);
+  await last;
+  await new Promise((r) => { setTimeout(r, 0); });
+  await writeWhole(join(link, 'a.konai'), 'two', undefined, how);
+  await writeWhole(join(folder, 'b.konai'), 'three', undefined, how);
+  await new Promise((r) => { setTimeout(r, 100); });
+  assert.equal(asked, 1);
 }));
 
 test('a folder that was looked through is looked through again an hour later, not before', sandbox(async (dir) => {

@@ -170,13 +170,19 @@ export async function writeWhole(file: string, data: Data, justBefore: () => Pro
   }
   // What an app that died in the middle of a save left in this folder goes after a save there. The save is over:
   // its answer does not wait for the folder to be read.
-  const dir = path.dirname(real), clock = how.now ?? Date.now, last = sweeps.get(dir);
-  if (last && (last.under || clock() - last.at < LEFT_AFTER_MS)) return;
-  const mine = { at: clock(), under: true };
-  sweeps.set(dir, mine);
+  const clock = how.now ?? Date.now;
   void (async () => {
-    // How old a file is, is told by the clock its time was written with: the folder's, as the file just written shows it.
-    const { mtimeMs } = await fs.stat(real);
-    await (how.sweep ?? sweepLeftovers)(dir, mtimeMs);
-  })().catch(() => undefined).then(() => { mine.under = false; });
+    // (The folder by where it really is: a file that was not there before the save was named by the path as given.)
+    const dir = await fs.realpath(path.dirname(real)), last = sweeps.get(dir);
+    if (last && (last.under || clock() - last.at < LEFT_AFTER_MS)) return;
+    const mine = { at: clock(), under: true };
+    sweeps.set(dir, mine);
+    try {
+      // How old a file is, is told by the clock its time was written with: the folder's, as the file just written shows it.
+      const { mtimeMs } = await fs.stat(real);
+      await (how.sweep ?? sweepLeftovers)(dir, mtimeMs);
+    } finally {
+      mine.under = false;
+    }
+  })().catch(() => undefined);
 }

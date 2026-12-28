@@ -172,17 +172,19 @@ test('since when the first app has held the data folder is told by its mark, whe
   const before = Date.now();
   const one = claimInstance(userData);
   assert.equal(await one.first, true);
-  const since = heldSince(userData);
+  // (Asked by one clock both times: a mark's time a moment ahead of the clock counts as the clock's.)
+  const now = Date.now();
+  const since = heldSince(userData, now);
   if (process.platform === 'win32') {
     // (A pipe has no time: how long it has been held is seen by whoever waits.)
     assert.equal(since, null);
   } else {
     // (Times on a disk may be a little coarser than the clock's.)
-    assert.ok(since !== null && since >= before - 2000 && since <= Date.now(), `${since} is between ${before} and now`);
+    assert.ok(since !== null && since >= before - 2000 && since <= now, `${since} is between ${before} and ${now}`);
     // A second app beside it does not change it; a clock set back since is not believed.
     const two = claimInstance(userData);
     assert.equal(await two.first, false);
-    assert.equal(heldSince(userData), since);
+    assert.equal(heldSince(userData, now), since);
     two.release();
     assert.equal(heldSince(userData, (since ?? 0) - 5000), null);
   }
