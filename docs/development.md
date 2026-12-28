@@ -36,6 +36,7 @@
 - `src/mcp/*.ts` MCP サーバー（`server.ts` が入口、`tools.ts` がファイルの読み書きと操作、`render.ts` が PNG（と書き出しの起動）、`measure.ts` が文字幅（`src/core/textWidth.ts` の文字幅表。同梱フォントの文字の幅を、アプリのキャンバスで測って `src/core/fontWidths.ts` に書いたもの。フォントを入れ替えたら `npm run font-widths` で作り直します）、`guide.ts` が設定から作る説明文）。`out/mcp.cjs` にまとめます。`src/main/libraryWalk.ts` は素材ライブラリの読み取り（アプリと MCP サーバーで共有）。
 - `scripts/build.mjs` ビルド。`out/app.js`、`out/main.cjs`、`out/preload.cjs`、`out/mcp.cjs` を作ります。版（`package.json`）・コミットの短い ID・ビルドの時刻を各ファイルに書き込みます（`scripts/buildInfo.ts` が集め、`src/core/buildInfo.ts` が読みます。同じ内容を `out/build-info.json` にも書きます）。コミットは CI では `GITHUB_SHA`（PR ではブランチの最後のコミット）、手元では git から取り、git が無いときは空のままビルドします。
 - `scripts/mcp-check.mjs` MCP サーバーを stdio で動かして確かめる（`npm run mcp-check`）。
+- `scripts/check-installer.mjs` Windows のインストーラーを実際に動かして、`.konai` の紐づけ（レジストリ）と、登録を通して開いた図がアプリに届くことを確かめる（`npm run check-installer`。konai-draw をインストールしてアンインストールするので、CI の Windows でだけ動く）。
 - `scripts/reopen-check.mjs`・`scripts/reopen/` 実際のアプリを起動し直して、保存した図が保存先とともに戻ることを確かめる（`npm run reopen-check`）。
 - `scripts/open-check.mjs`・`scripts/open/` 実際のアプリを、図を指定して・指定しないで起動する（`konai-draw <図のファイル>`、`konai-draw`）：アプリが 1 つであること、図が動いているアプリに渡ること、未保存の変更を尋ねずに失わないことを確かめる（`npm run open-check`）。呼び出し方は [ほかのアプリから呼ぶ](command-line.md)。
 - `tests/*.test.ts` ユニットテスト。Node.js が `.ts` をそのまま実行します。
