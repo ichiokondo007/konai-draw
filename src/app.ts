@@ -255,6 +255,8 @@ interface FrameOnScreen {
 
 /** What the smoke test reads from the page. */
 interface KonaiDebug {
+  /** Name the drawing again from the state (the window's title and the name at the top left). */
+  updateTitle: () => void;
   state: EditorState;
   history: History<DrawElement, KindRecord[]>;
   images: ImageStore;
@@ -337,6 +339,7 @@ function arrowHandlesOnScreen(): { head: Point; shaft: Point } | null {
   return { head: onScreen(head), shaft: onScreen(shaft) };
 }
 window.__konaiDebug = {
+  updateTitle: () => editor.updateTitle(),
   state, history, images, sceneText: editor.sceneText, frameOnScreen, endsOnScreen, arrowHandlesOnScreen,
   bindCandidate: editor.bindCandidate,
   action: () => editor.action,

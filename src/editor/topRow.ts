@@ -1,4 +1,6 @@
 // The top row beside the two bars: the drawing's name at the top left, the zoom's buttons right of the bars.
+// The name is only read: it takes no click, drag, wheel or right click (CSS: pointer-events none), so the drawing
+// under it is worked on as anywhere else; its tooltip is shown by where the pointer is (tooltips.ts).
 // The bars stay where they are (centred); the name takes the room left of them, cut short with … when long, and
 // the zoom's buttons stand right of them — or, with no room there (a narrow window, a drawer beside the bars), at
 // the bottom left. Where each goes is worked out in core/topRow.ts from what is measured here.
@@ -24,13 +26,21 @@ export function installTopRow(editor: Editor): void {
     mark.hidden = !doc.unsaved;
     name.dataset.tip = doc.tip;
     name.setAttribute('aria-label', `図の名前：${doc.name}${doc.unsaved ? '（保存していない変更があります）' : ''}`);
-    // The name lies on the paper itself: on a dark paper it is written light.
-    const dark = (contrast(INK_ON_DARK, state.background) ?? 0) > (contrast(INK, state.background) ?? 1);
-    name.classList.toggle('on-dark', dark);
     fitName();
   }
 
-  /** A name that does not fit on one line in its room is written smaller, on two (then cut short with …). */
+  /** The name lies on the paper: its plate has the paper's colour, and on a dark paper it is written light. */
+  function showPaper(color: string) {
+    const paper = /^#[0-9a-f]{6}$/i.test(color) ? color : '#ffffff';
+    name.style.setProperty('--paper', paper);
+    name.classList.toggle('on-dark', (contrast(INK_ON_DARK, paper) ?? 0) > (contrast(INK, paper) ?? 1));
+  }
+
+  /**
+   * A name that does not fit on one line in its room is written smaller, on two (then cut short with …). The room
+   * is the same with the mark of unsaved changes and without it (the mark keeps its place), so a name is not
+   * written large when saved and small when changed.
+   */
   function fitName() {
     name.classList.remove('long');
     if (!name.hidden && text.scrollWidth > text.clientWidth) name.classList.add('long');
@@ -59,10 +69,13 @@ export function installTopRow(editor: Editor): void {
   }
 
   editor.showDocName = showDocName;
+  editor.showPaper = showPaper;
   editor.layoutTopRow = layoutTopRow;
   // The bars change their width with the window's (smaller buttons in a narrow one), the zoom's buttons with the figure shown.
   const sizes = new ResizeObserver(layoutTopRow);
   sizes.observe(topbar);
   sizes.observe(zoom);
   layoutTopRow();
+  // The name is measured in its handwriting: measured again once the fonts are there (a start may lay it out before).
+  void document.fonts?.ready.then(fitName);
 }

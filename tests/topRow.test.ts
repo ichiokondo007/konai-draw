@@ -63,3 +63,33 @@ test('the page has the name and the zoom in the top row, and no save button: sav
   assert.match(main, /item\('保存', 'CmdOrCtrl\+S', 'save'\)/);
   assert.match(main, /item\('名前を付けて保存…', 'CmdOrCtrl\+Shift\+S', 'saveAs'\)/);
 });
+
+test('a name with the signs of HTML in it is kept as it is written (the page shows it as letters)', () => {
+  const d = docName('/d/<b>x</b>&amp;"q".konai'.replace('</b>', '<b>'), true);
+  assert.equal(d.name, '<b>x<b>&amp;"q".konai');
+  assert.equal(d.shown, '● <b>x<b>&amp;"q".konai');
+});
+test('the page never makes elements of the name: the top row\'s script writes text only', () => {
+  const code = readFileSync(new URL('../src/editor/topRow.ts', import.meta.url), 'utf8');
+  assert.deepEqual(code.match(/innerHTML|outerHTML|insertAdjacentHTML|document\.write|DOMParser|createContextualFragment/g) ?? [], []);
+  assert.match(code, /text\.textContent = doc\.name/);
+});
+test('the name is shown with room for a file\'s name or not at all: one limit, whatever the name', () => {
+  assert.ok(NAME_MIN >= 120);
+  // Just under the limit, and at it.
+  assert.equal(topRowLayout({ barsLeft: TOP_ROW_EDGE + NAME_GAP + NAME_MIN - 1, barsRight: 1000, zoomWidth: 166, rowRight: 1100 }).nameWidth, null);
+  assert.equal(topRowLayout({ barsLeft: TOP_ROW_EDGE + NAME_GAP + NAME_MIN, barsRight: 1000, zoomWidth: 166, rowRight: 1100 }).nameWidth, NAME_MIN);
+  // (The layout is not told the name: 無題 and a file's name are shown at the same widths.)
+  assert.equal(topRowLayout.length, 1);
+});
+test('the name lets the pointer through, has no layer of its own, and comes right after the canvas in the page', () => {
+  const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
+  const rule = /#doc-name \{([^}]*)\}/.exec(css)?.[1] ?? '';
+  assert.match(rule, /pointer-events: none;/);
+  assert.doesNotMatch(rule, /z-index/);
+  assert.match(rule, /background: color-mix\(in srgb, var\(--paper/);
+  // The mark of unsaved changes keeps its place when it is not shown.
+  assert.match(css, /#doc-name-mark\[hidden\] \{ display: block; visibility: hidden; \}/);
+  const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  assert.match(html, /<canvas id="canvas"[^>]*><\/canvas>\s*(<!--[\s\S]*?-->\s*)?<div id="doc-name" [^>]*data-tip-through/);
+});

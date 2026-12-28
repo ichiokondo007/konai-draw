@@ -30,16 +30,21 @@ export function docName(filePath: string | null, dirty: boolean): DocName {
   };
 }
 
-/** From the window's edge to the name (left) and to the zoom's buttons (right), px. */
-export const TOP_ROW_EDGE = 14;
+/** From the window's left edge to the name's plate, px (its letters begin 8 px further in, in line with the panels below). */
+export const TOP_ROW_EDGE = 6;
 /** Between the name and the bars, px. */
 export const NAME_GAP = 12;
 /** Between the bars and the zoom's buttons, px. */
 export const ZOOM_GAP = 8;
 /** The least the zoom's buttons keep from what ends the row at the right (the window's edge, an open drawer), px. */
 export const ZOOM_EDGE = 8;
-/** A name with less room than this is not shown (a mark and one letter cut short say nothing), px. */
-export const NAME_MIN = 56;
+/**
+ * A name with less room than this is not shown, px. The room is the plate's: its padding (16), the place of the
+ * mark of unsaved changes (22) and the letters. With less, a file's name came out as a few letters and … on two
+ * lines; with this much, a name of ten letters or so is whole. One limit for every name: 無題 would fit in less,
+ * but then a window's width would show 無題 and not the name of a file.
+ */
+export const NAME_MIN = 136;
 /** The room the mark of the file's tie takes at the row's right end (liveSync.ts: its longest wording, and the eye), px. */
 export const LIVE_ROOM = 340;
 

@@ -18,10 +18,13 @@
 </head>
 <body>
 <canvas id="canvas" tabindex="0" aria-label="キャンバス"></canvas>
+<!-- The drawing's name, at the top left (src/editor/topRow.ts). Right after the canvas: it lies on the paper, under
+     the text box, the panels and the floating windows, and lets the pointer through to the drawing under it (its
+     tooltip is shown by where the pointer is: data-tip-through, src/editor/tooltips.ts). -->
+<div id="doc-name" data-tip="" data-tip-through aria-label="図の名前"><span id="doc-name-mark" hidden>●</span><span id="doc-name-text">無題</span></div>
 <textarea id="text-editor" hidden spellcheck="false" aria-label="文字の入力"></textarea>
 
-<!-- The top row: the drawing's name, the two bars, the zoom's buttons (src/editor/topRow.ts puts the name and the zoom). -->
-<div id="doc-name" data-tip="" aria-label="図の名前"><span id="doc-name-mark" hidden>●</span><span id="doc-name-text">無題</span></div>
+<!-- The top row: the two bars, the zoom's buttons after them (src/editor/topRow.ts puts the name above and the zoom). -->
 <div id="topbar">
 <div id="history" class="island" role="toolbar" aria-label="元に戻す・やり直し">
   <button id="undo" data-tip="元に戻す — Ctrl+Z" aria-label="元に戻す"><svg viewBox="0 0 20 20"><path d="M7 4L3 8l4 4M3 8h9a4 4 0 010 8H8"/></svg></button>

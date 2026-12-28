@@ -489,6 +489,8 @@ export interface Editor {
   placeWindows(): void;
   /** topRow.ts: show the drawing's name (and the mark of unsaved changes) at the top left of the page. */
   showDocName(doc: DocName): void;
+  /** topRow.ts: the paper's colour, for the plate under the name and the name's ink (light on a dark paper). */
+  showPaper(color: string): void;
   /** topRow.ts: put the name and the zoom's buttons where the window's width, the bars and an open drawer leave room. */
   layoutTopRow(): void;
   /**
@@ -759,7 +761,12 @@ export function createEditor(): Editor {
     });
   }
 
+  /** The paper's colour as the top row was last told it (topRow.ts: the plate under the drawing's name). */
+  let paperShown: string | null = null;
+
   function draw() {
+    // Whatever changed the paper (the paper window, a theme, a file opened or taken in, an operation) draws: told here.
+    if (paperShown !== state.background) editor.showPaper(paperShown = state.background);
     const sel = selected();
     const { action, editing } = editor;
     // A line being drawn is shown with its ends already on the shapes they will bind to.
@@ -1130,6 +1137,7 @@ export function createEditor(): Editor {
     toggleEffects: notInstalled('toggleEffects'),
     placeWindows: notInstalled('placeWindows'),
     showDocName: notInstalled('showDocName'),
+    showPaper: notInstalled('showPaper'),
     layoutTopRow: notInstalled('layoutTopRow'),
     fillClick: notInstalled('fillClick'),
     placeTable: notInstalled('placeTable'),

@@ -58,23 +58,34 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .sep { width: 1px; align-self: stretch; margin: 4px 3px; background: var(--line); }
 
 /* The drawing's name: at the top left, in the handwriting the drawings are written in, as high as the bars beside
-   it. Its room (max-width) is set from the page — what the bars leave: src/editor/topRow.ts. */
+   it. Its room (max-width) is set from the page — what the bars leave: src/editor/topRow.ts.
+   - It lets the pointer through: the drawing under it is drawn on, picked, scrolled and zoomed as anywhere else.
+   - No z-index: it lies on the paper, under the text box, the panels and the floating windows (it comes right
+     after the canvas in the page).
+   - It stands on a plate of the paper's colour (--paper, set from the page), a little see-through: a drawing that
+     comes under it is dimmed there, and the name stays readable — on a dark paper too. */
 #doc-name {
   position: fixed;
   top: 14px;
-  left: 14px;
-  z-index: 1;
+  left: 6px;
   height: 56px;
+  padding: 0 8px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   gap: 7px;
   font: 26px/1.3 "Excalifont", "Xiaolai", "Yusei Magic", sans-serif;
   color: #23272b;
+  background: color-mix(in srgb, var(--paper, #ffffff) 86%, transparent);
   white-space: nowrap;
+  pointer-events: none;
 }
-#doc-name[hidden], #doc-name-mark[hidden] { display: none; }
+#doc-name[hidden] { display: none; }
 #doc-name.on-dark { color: #f1f3f5; }
-#doc-name-mark { flex: none; font-size: 15px; color: var(--accent); }
+/* The mark of unsaved changes keeps its place when it is not shown: the name has the same room before a save and
+   after it, so its letters do not change their size (or their place) as the mark comes and goes. */
+#doc-name-mark { flex: none; width: 15px; font-size: 15px; color: var(--accent); }
+#doc-name-mark[hidden] { display: block; visibility: hidden; }
 #doc-name.on-dark #doc-name-mark { color: #7fd6cc; }
 #doc-name-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 /* A name too long for one line: smaller, on two lines, then cut short (set from the page). */
