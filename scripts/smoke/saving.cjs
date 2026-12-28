@@ -7,6 +7,7 @@
 // - What the app writes itself is never taken for a change from outside, however long the writing takes.
 // - What is changed outside while the app writes is taken into the drawing, not written over and lost.
 // - A write that fails once is tried again by itself; a theme given to the drawing is a change to save.
+// - A name given without its extension: the file the app then writes is asked about when it is there already.
 // Every wait is for a condition (see `until`); the fixed ones are where something must NOT happen.
 const fsp = require('node:fs/promises');
 const crypto = require('node:crypto');
@@ -591,6 +592,99 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
       menu('open');
       await until('the picture is open', `window.__konaiDebug.state.filePath === null && window.__konaiDebug.state.elements.length > 0`);
       check('export: a picture carries the drawing it shows, not what was changed while it was drawn', await shown() === 'A', await shown());
+    });
+    // ---- a name given without its extension ----
+    // The dialog asks before a file is written over, but about the name it was given (a): the app adds the
+    // extension and writes a.konai, a file the dialog never looked at. So the app asks, when that file is there.
+    await part('a name given without its extension', async () => {
+      const mine = (name) => labels(fs.readFileSync(at(name), 'utf8'));
+      /** The save dialogs answer with `answers` in turn, then Cancel; what each was offered is kept in `offered`. */
+      const offered = [];
+      const dialogs = (...answers) => { offered.length = 0; stub.nextSave = (options) => { offered.push(options.defaultPath); const a = answers.shift(); return a ? { canceled: false, filePath: at(a) } : { canceled: true }; }; };
+      const asked = () => stub.asked - askedBefore;
+      let askedBefore = 0;
+      const begin = () => { askedBefore = stub.asked; stub.lastBox = null; written.length = 0; };
+
+      await drawingAt('there.konai', 'OLD');
+      await drawingAt('first.konai', 'NEW');
+      // 名前を付けて保存 as "there": there.konai is another drawing's. Asked; "no": nothing written, the dialog again.
+      await relabel('NEW', 'NEW2');
+      begin();
+      stub.msgResponse = 1;
+      dialogs('there');
+      menu('saveAs');
+      await waitFor('the save dialog came back after "no"', () => offered.length === 2);
+      await sleep(300);
+      check('save without extension: a file that is there is asked about before it is written over', asked() === 1 && String(stub.lastBox?.message).includes('there.konai') && String(stub.lastBox?.message).includes('上書き'), `${asked()} asked: ${stub.lastBox?.message}`);
+      check('save without extension: "no" writes nothing, and the drawing stays unsaved, in its own file', mine('there.konai') === 'OLD' && written.length === 0 && await D('s.dirty') === true && await D('s.filePath') === at('first.konai') && !fs.existsSync(at('there')), `${mine('there.konai')}, ${written.length} written`);
+      check('save without extension: after "no" the dialog comes back, at the name with its extension', offered[1] === at('there.konai'), String(offered[1]));
+      // "Yes": written over, and the drawing is that file's now.
+      begin();
+      stub.msgResponse = 0;
+      dialogs('there');
+      menu('saveAs');
+      await until('the drawing is saved as there.konai', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('there.konai'))} && !window.__konaiDebug.state.dirty`);
+      check('save without extension: "yes" writes the file over, asked once', asked() === 1 && offered.length === 1 && mine('there.konai') === 'NEW2', `${asked()} asked, ${offered.length} dialogs, ${mine('there.konai')}`);
+      // The name as the dialog gave it (with its extension) is the dialog's to ask about: the app does not ask again.
+      await relabel('NEW', 'NEW3');
+      begin();
+      stub.msgResponse = 1;
+      dialogs('first.konai');
+      menu('saveAs');
+      await until('the drawing is saved as first.konai', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('first.konai'))} && !window.__konaiDebug.state.dirty`);
+      check('save with the extension: left to the dialog, the app does not ask a second time', asked() === 0 && mine('first.konai') === 'NEW3', `${asked()} asked`);
+      // The open drawing's own file, named without its extension: what 保存 writes anyway. Not asked.
+      await relabel('NEW', 'NEW4');
+      begin();
+      dialogs('first');
+      menu('saveAs');
+      await until('the drawing is saved to its own file', `!window.__konaiDebug.state.dirty`);
+      check('save without extension: the open drawing\'s own file is written without a question', asked() === 0 && mine('first.konai') === 'NEW4' && await D('s.filePath') === at('first.konai'), `${asked()} asked`);
+      // No file of that name: nothing to ask.
+      begin();
+      dialogs('fresh');
+      menu('saveAs');
+      await until('the drawing is saved as fresh.konai', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('fresh.konai'))} && !window.__konaiDebug.state.dirty`);
+      check('save without extension: a new name is written without a question', asked() === 0 && mine('fresh.konai') === 'NEW4', `${asked()} asked`);
+      // A drawing never saved, its first 保存, as "there".
+      stub.msgResponse = 1;
+      stub.nextSave = null;
+      menu('new');
+      await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
+      await box('FIRST');
+      begin();
+      dialogs('there');
+      menu('save');
+      await waitFor('the save dialog came back after "no" (first save)', () => offered.length === 2);
+      await sleep(300);
+      check('first save without extension: asked, and "no" writes nothing; the drawing stays unsaved and has no file', asked() === 1 && mine('there.konai') === 'NEW2' && await D('s.dirty') === true && await D('s.filePath') === null, `${asked()} asked, ${mine('there.konai')}`);
+
+      // The pictures: PNG and SVG, the same way.
+      for (const [ext, command] of [['png', 'exportPng'], ['svg', 'exportSvg']]) {
+        const file = at(`pic.${ext}`);
+        fs.writeFileSync(file, 'somebody else\'s');
+        begin();
+        stub.msgResponse = 1;
+        dialogs('pic');
+        menu(command);
+        await waitFor(`the ${ext} dialog came back after "no"`, () => offered.length === 2, 15000);
+        await sleep(300);
+        check(`export ${ext} without extension: asked, and "no" writes nothing; the dialog comes back at the name with its extension`, asked() === 1 && String(stub.lastBox?.message).includes(`pic.${ext}`) && fs.readFileSync(file, 'utf8') === 'somebody else\'s' && offered[1] === file && !fs.existsSync(at('pic')), `${asked()} asked: ${stub.lastBox?.message}; then offered ${offered[1]}`);
+        begin();
+        stub.msgResponse = 0;
+        dialogs('pic');
+        menu(command);
+        await waitFor(`the ${ext} is written over`, () => fs.readFileSync(file, 'utf8') !== 'somebody else\'s', 15000);
+        check(`export ${ext} without extension: "yes" writes the file over, asked once`, asked() === 1 && offered.length === 1, `${asked()} asked, ${offered.length} dialogs`);
+        begin();
+        stub.msgResponse = 1;
+        fs.writeFileSync(file, 'somebody else\'s');
+        dialogs(`pic.${ext}`);
+        menu(command);
+        await waitFor(`the ${ext} is written again`, () => fs.readFileSync(file, 'utf8') !== 'somebody else\'s', 15000);
+        check(`export ${ext} with the extension: left to the dialog, the app does not ask a second time`, asked() === 0, `${asked()} asked`);
+      }
+      stub.msgResponse = 2;
     });
   } finally {
     holding = false;
