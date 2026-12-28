@@ -15,11 +15,16 @@
 // Node only, no Electron.
 import fs from 'node:fs';
 import net from 'node:net';
-import os from 'node:os';
 import path from 'node:path';
 import { createHash, randomBytes } from 'node:crypto';
+import { isOwnFolder, marksBeside } from './instance.ts';
 
-/** The file that says an app listens: door.<id>. It holds where: 'data' (a socket in the data folder), 'tmp' (in the temporary folder: the data folder's path is too long for a socket) or 'pipe' (Windows). */
+/**
+ * The file that says an app listens: door.<id>. It holds where: 'data' (a socket in the data folder), 'tmp' (in
+ * the folder beside the temporary files: the data folder's path is too long for a socket, or it cannot be written)
+ * or 'pipe' (Windows). It lies in the data folder — or, when that cannot be written, beside its socket in the
+ * folder with the temporary files (an app over such a data folder is reached all the same).
+ */
 const MARK = /^door\.([0-9a-f]{12})$/;
 /** A socket's path is at most about this long (104 bytes with its end on macOS, 108 on Linux). */
 const MAX_SOCKET_PATH = 100;
@@ -49,7 +54,8 @@ const tagOf = (userData: string): string => {
   const full = path.resolve(userData);
   return createHash('sha256').update(process.platform === 'win32' ? full.toLowerCase() : full).digest('hex').slice(0, 16);
 };
-const tmpFolder = (userData: string): string => path.join(os.tmpdir(), `konai-${tagOf(userData).slice(0, 12)}`);
+/** The folder beside the temporary files (as the first app's mark has there: main/instance.ts). Used only while it is this user's own: `isOwnFolder`. */
+const tmpFolder = marksBeside;
 /** Where the door `id` is listened at, for what its mark says; null when the mark says nothing known. */
 function addressOf(userData: string, id: string, where: string): string | null {
   if (where === 'pipe') return `\\\\.\\pipe\\konai-draw-door-${tagOf(userData)}-${id}`;
@@ -103,17 +109,25 @@ export async function openDoor(userData: string, answer: (knock: Knock) => Promi
     } else if (await listen(addressOf(userData, id, 'data') ?? '')) {
       where = 'data';
     } else {
-      // (Short names, as the first app's mark has there: the temporary folder's own path is long on macOS.)
       fs.mkdirSync(tmpFolder(userData), { recursive: true, mode: 0o700 });
-      if (await listen(addressOf(userData, id, 'tmp') ?? '')) where = 'tmp';
+      // (Not in a folder that is somebody else's, or that others can write into: no door, rather than one anybody could stand at.)
+      if (isOwnFolder(tmpFolder(userData)) && await listen(addressOf(userData, id, 'tmp') ?? '')) where = 'tmp';
     }
     if (where === null) { server.close(); return null; }
     // It keeps no process from ending, and fails nothing later.
     server.unref();
     server.on('error', () => undefined);
-    const mark = path.join(userData, `door.${id}`);
+    let mark = path.join(userData, `door.${id}`);
     // Listened at before it is said: whoever reads the mark is let in.
-    fs.writeFileSync(mark, where);
+    try {
+      fs.writeFileSync(mark, where);
+    } catch (err) {
+      // The data folder cannot be written: said beside the socket, where a start looks too. (Without a mark the
+      // app could not be reached, and every later start would take it for one that has no door — an old version.)
+      if (where !== 'tmp') throw err;
+      mark = path.join(tmpFolder(userData), `door.${id}`);
+      fs.writeFileSync(mark, where);
+    }
     const lay = where;
     // Doors left by apps that were killed (nobody listens there, and nobody will): tidied away, so that they do not gather.
     void sweep(userData, id).catch(() => undefined);
@@ -137,18 +151,30 @@ export async function openDoor(userData: string, answer: (knock: Knock) => Promi
   }
 }
 
-/** The doors marked in `userData`: each one's mark (the file's name), where it says it lies, and where it is listened at. */
-function doorsOf(userData: string): { name: string; id: string; where: string; at: string }[] {
-  let names: string[];
-  try { names = fs.readdirSync(userData); } catch { return []; }
-  const doors = [];
-  for (const name of names) {
-    const id = MARK.exec(name)?.[1];
-    if (!id) continue;
-    let where: string;
-    try { where = fs.readFileSync(path.join(userData, name), 'utf8').trim(); } catch { continue; }
-    const at = addressOf(userData, id, where);
-    if (at) doors.push({ name, id, where, at });
+/** A door that is marked: its mark (the file), its id, where the mark says it lies, and where it is listened at. */
+interface Door { mark: string; id: string; where: string; at: string }
+/**
+ * The doors marked over `userData` — in the data folder, and in the folder beside the temporary files (the marks
+ * of an app whose data folder cannot be written). What lies beside the temporary files — a mark, a socket — is
+ * looked at only while that folder is this user's own: in a shared place, anybody could make a folder of that name.
+ */
+function doorsOf(userData: string): Door[] {
+  const beside = process.platform === 'win32' ? null : tmpFolder(userData);
+  const own = beside !== null && isOwnFolder(beside);
+  const doors: Door[] = [];
+  for (const dir of [userData, ...(own && beside !== null ? [beside] : [])]) {
+    let names: string[];
+    try { names = fs.readdirSync(dir); } catch { continue; }
+    for (const name of names) {
+      const id = MARK.exec(name)?.[1];
+      if (!id) continue;
+      let where: string;
+      try { where = fs.readFileSync(path.join(dir, name), 'utf8').trim(); } catch { continue; }
+      // (Beside the temporary files, only doors that lie there are marked.)
+      if (where === 'tmp' ? !own : dir !== userData) continue;
+      const at = addressOf(userData, id, where);
+      if (at) doors.push({ mark: path.join(dir, name), id, where, at });
+    }
   }
   return doors;
 }
@@ -161,9 +187,9 @@ function doorsOf(userData: string): { name: string; id: string; where: string; a
 export const hasDoor = (userData: string): boolean => doorsOf(userData).length > 0;
 
 /** The mark of a door nobody listens at is taken away, and its socket file. (The id is used once: nobody will listen there again.) */
-function forget(userData: string, door: { name: string; where: string; at: string }): void {
+function forget(door: Door): void {
   try {
-    fs.rmSync(path.join(userData, door.name), { force: true });
+    fs.rmSync(door.mark, { force: true });
     if (door.where !== 'pipe') fs.rmSync(door.at, { force: true });
   } catch { /* left for the next */ }
 }
@@ -181,7 +207,7 @@ function deserted(at: string): Promise<boolean> {
 
 /** The doors of `userData` nobody listens at are taken away (not `mine`). */
 async function sweep(userData: string, mine: string): Promise<void> {
-  for (const door of doorsOf(userData)) if (door.id !== mine && await deserted(door.at)) forget(userData, door);
+  for (const door of doorsOf(userData)) if (door.id !== mine && await deserted(door.at)) forget(door);
 }
 
 /** One knock at `at`: the answer; 'nobody' — nobody listens there (the app is gone); 'silent' — no answer in time, or none that can be read. */
@@ -233,7 +259,7 @@ export async function knock(userData: string, file: string, ms = ANSWER_MS, more
     const a = await ask(at, { file, take: false, ...(more > 0 ? { more } : {}) }, ms);
     if (a === 'nobody') {
       // Its app is gone (killed: it took nothing away).
-      forget(userData, door);
+      forget(door);
       continue;
     }
     if (a === 'silent') continue;
@@ -261,7 +287,7 @@ export async function knockToShow(userData: string, ms = ANSWER_MS): Promise<'sh
     // (The data folder for the drawing: a whole path that is no drawing's — see Knock.)
     const a = await ask(door.at, { file: path.resolve(userData), take: false, show: true }, ms);
     if (a === 'nobody') {
-      forget(userData, door);
+      forget(door);
       continue;
     }
     if (a === 'silent') continue;

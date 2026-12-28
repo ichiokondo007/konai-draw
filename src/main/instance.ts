@@ -50,6 +50,27 @@ const tagOf = (userData: string): string => {
   return createHash('sha256').update(process.platform === 'win32' ? full.toLowerCase() : full).digest('hex').slice(0, 16);
 };
 
+/**
+ * Where the marks of `userData` lie when they cannot lie in it (its path is too long for a socket, its disk has
+ * none, or it cannot be written): a folder of this data folder's own, with the temporary files.
+ * (Short names: the temporary folder's own path is long on macOS.)
+ */
+export const marksBeside = (userData: string): string => path.join(os.tmpdir(), `konai-${tagOf(userData).slice(0, 12)}`);
+/**
+ * Whether `dir` is a folder of this user's own that nobody else can write into. The temporary folder is shared:
+ * a folder of that name may have been made there by somebody else, who could then leave a mark in it that keeps
+ * konai-draw from ever starting — or answer in the app's place. What is found in such a folder is not believed,
+ * and nothing is put there. (Windows has no such folder: its marks are pipes.)
+ */
+export function isOwnFolder(dir: string): boolean {
+  try {
+    const st = fs.lstatSync(dir);
+    return st.isDirectory() && (typeof process.getuid !== 'function' || st.uid === process.getuid()) && (process.platform === 'win32' || (st.mode & 0o022) === 0);
+  } catch {
+    return false;
+  }
+}
+
 /** Whether somebody listens at `at`. Not known (no answer either way, no right to ask): taken as yes — the careful side. */
 function answers(at: string): Promise<boolean> {
   return new Promise((resolve) => {
@@ -84,7 +105,8 @@ interface Held { server: net.Server; first: string | null; name: string; emptied
 
 /**
  * What became of a claim: held (the first); 'second' — another konai-draw holds the folder; 'unknown' — no mark
- * can be made here at all (the folder cannot be written, no socket can be had), so nothing says another does.
+ * can be made here at all (the folder cannot be written, no socket can be had, the folder with the temporary
+ * files is not this user's own), so nothing says another does.
  */
 type Claim = Held | 'second' | 'unknown';
 
@@ -185,9 +207,10 @@ async function claim(userData: string): Promise<Claim> {
     if (inData !== 'failed') return inData;
     // No socket can lie in the data folder (its path is too long for one, or its disk has none): in a folder of
     // this data folder's own, with the temporary files.
-    // (Short names: the temporary folder's own path is long on macOS.)
-    const beside = path.join(os.tmpdir(), `konai-${tagOf(userData).slice(0, 12)}`);
+    const beside = marksBeside(userData);
     fs.mkdirSync(beside, { recursive: true, mode: 0o700 });
+    // (Somebody else's folder, or one others can write into: a mark found there is anybody's — it says nothing.)
+    if (!isOwnFolder(beside)) return 'unknown';
     const there = await claimIn(beside);
     return there === 'failed' ? 'unknown' : typeof there === 'string' ? there : { ...there, emptied: beside };
   } catch {
@@ -205,8 +228,9 @@ const HELD_AHEAD_MS = 2000;
  */
 export function heldSince(userData: string, now: number = Date.now()): number | null {
   if (process.platform === 'win32') return null;
-  for (const dir of [userData, path.join(os.tmpdir(), `konai-${tagOf(userData).slice(0, 12)}`)]) {
+  for (const dir of [userData, marksBeside(userData)]) {
     try {
+      if (dir !== userData && !isOwnFolder(dir)) continue;
       const at = fs.statSync(path.join(dir, FIRST)).mtimeMs;
       // (A disk's time may be a moment ahead of the clock's — it is kept finer, and by another count: not the future.)
       return at <= now + HELD_AHEAD_MS ? Math.min(at, now) : null;

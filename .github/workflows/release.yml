@@ -1,5 +1,6 @@
 # Builds what people download — Windows: the NSIS installer and the portable exe, Linux: the AppImage — checks that
-# each package starts (check-package), and keeps the files.
+# each package starts (check-package), and keeps the files. The Windows installer is then run in a job of its own
+# (check-installer), which holds nothing up.
 #   a v* tag pushed    → the files go onto a DRAFT GitHub Release (a prerelease below 1.0.0). Nothing is published:
 #                        the owner publishes the draft after trying the files on both systems.
 #   run by hand, or a pull request that touches the packaging → no release: the files stay as artifacts of the run.
@@ -15,6 +16,7 @@ on:
       - .github/workflows/release.yml
       - scripts/check-package.mjs
       - scripts/check-installer.mjs
+      - scripts/noted.cjs
       - package.json
       - package-lock.json
 permissions:
@@ -88,11 +90,6 @@ jobs:
       - name: the packaged app starts (Windows)
         if: runner.os == 'Windows'
         run: npm run check-package
-      # Windows: the installer is run (silently, on this throwaway machine) and what it registers is read back:
-      # .konai files are konai-draw's, and one opened through the registration reaches the konai-draw that runs.
-      - name: the installer registers .konai (Windows)
-        if: runner.os == 'Windows'
-        run: npm run check-installer
       # Linux: the same checks on the AppImage file itself.
       - name: the AppImage starts (Linux)
         if: runner.os == 'Linux'
@@ -123,7 +120,41 @@ jobs:
           compression-level: 0
           retention-days: 14
 
+  # Windows: the installer the build made is run (silently, on this throwaway machine) and what it registers is
+  # read back: .konai files are konai-draw's, and one opened through the registration reaches the konai-draw that
+  # runs (scripts/check-installer.mjs). A job of its own, which nothing waits for: it starts an app with a window
+  # through the system's registration, which depends on more of the machine than the other checks do — when it
+  # fails, the run is red and says so, and the files and the draft release are there all the same.
+  installer:
+    needs: [version, build]
+    name: the installer registers .konai (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      # The installer as the build job made it (the check needs nothing else: no dependencies are installed).
+      - name: fetch the installer
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name "konai-draw-$VERSION-windows" --dir dist
+          ls -la dist
+      - name: the installer registers .konai
+        run: npm run check-installer
+
   # Only for a tag: the files and their SHA-256 sums go onto a draft release. Publishing is the owner's step.
+  # (It waits for the files alone — not for the check of the installer above.)
   draft-release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [version, build]

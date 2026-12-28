@@ -21,6 +21,11 @@
 // drawing is not open here" —, whatever is asked: an app that knows no way to be brought to the front.
 // KONAI_OPEN_WINDOW_HELD=1: the app is not ready — it makes no window — until the runner says so (the file
 // <control>/go): an app that is slow to start, held there for as long as the check needs.
+// KONAI_OPEN_CLOSE_HELD=1: once its window is closed (`close`), the app stays in the middle of closing it — the page
+// has saved, the window is not gone yet — until the runner says so (the file <control>/go). It says CLOSING then.
+// Every knock at this app's door is said on standard output: KNOCK when it comes in, ANSWERED when whoever knocked
+// has gone again (with the answer, or without one). So is every time another start asks at this app's mark
+// whether it is still there (main/instance.ts): CLAIMED.
 // A window that tells the person something (dialog.showMessageBox) is said on standard output too: BOX <its words>.
 // A start that neither ends nor has a window in two minutes ends with status 3 (never 1: that is the app's own failure).
 const { app, BrowserWindow, dialog } = require('electron');
@@ -53,22 +58,29 @@ BrowserWindow.prototype.isMinimized = function asSaid() { return stub.minimized 
 BrowserWindow.prototype.restore = function counted() { stub.restores++; stub.minimized = false; return restore.call(this); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const late = Number(process.env.KONAI_OPEN_DOOR_LATE) || 0, silent = process.env.KONAI_OPEN_DOOR_SILENT === '1', old = process.env.KONAI_OPEN_DOOR_OLD === '1';
-if (late || silent || old) {
+{
   const net = require('node:net');
   const listen = net.Server.prototype.listen;
-  // (A door's socket file is door.<id>.sock, its pipe on Windows konai-draw-door-<folder>-<id>; the first app's mark is neither.)
+  // (A door's socket file is door.<id>.sock, its pipe on Windows konai-draw-door-<folder>-<id>; the first app's mark is instance.<id>.sock, its pipe konai-draw-instance-<folder>.)
   net.Server.prototype.listen = function lateDoor(...args) {
+    if (typeof args[0] === 'string' && /(instance\.[0-9a-f]{12}\.sock|konai-draw-instance-[0-9a-f]+)$/.test(args[0])) {
+      this.on('connection', () => console.log('CLAIMED'));
+      return listen.apply(this, args);
+    }
     if (typeof args[0] !== 'string' || !/(door\.[0-9a-f]{12}\.sock|konai-draw-door-[0-9a-f-]+)$/.test(args[0])) return listen.apply(this, args);
+    this.on('connection', (socket) => { console.log('KNOCK'); socket.on('close', () => console.log('ANSWERED')); });
     if (silent) {
       // Whoever knocks is let in and kept there, with no answer.
       const waiting = new Set();
       this.removeAllListeners('connection');
-      this.on('connection', (socket) => { stub.knocks++; waiting.add(socket); socket.on('error', () => undefined); socket.on('close', () => waiting.delete(socket)); });
+      this.on('connection', (socket) => { console.log('KNOCK'); stub.knocks++; waiting.add(socket); socket.on('error', () => undefined); socket.on('close', () => waiting.delete(socket)); });
     }
     if (old) {
       // Whoever knocks is answered as 0.9.6 answered: one line in, one line out — and nothing is done.
       this.removeAllListeners('connection');
       this.on('connection', (socket) => {
+        console.log('KNOCK');
+        socket.on('close', () => console.log('ANSWERED'));
         stub.knocks++;
         let got = '';
         socket.setEncoding('utf8');
@@ -84,6 +96,18 @@ if (late || silent || old) {
 if (process.env.KONAI_OPEN_WINDOW_HELD === '1') {
   const ready = app.whenReady.bind(app);
   app.whenReady = () => ready().then(async () => { while (!fs.existsSync(path.join(control, 'go'))) await sleep(50); });
+}
+if (process.env.KONAI_OPEN_CLOSE_HELD === '1') {
+  // The first close is the person's: the app has the page save. The next is the app's own, which takes the window
+  // away: held back until the runner says so.
+  const close = BrowserWindow.prototype.close;
+  let closes = 0;
+  BrowserWindow.prototype.close = function held() {
+    if (++closes === 1) return close.call(this);
+    console.log('CLOSING');
+    const go = () => { if (fs.existsSync(path.join(control, 'go'))) { if (!this.isDestroyed()) close.call(this); } else setTimeout(go, 50); };
+    go();
+  };
 }
 require('../../out/main.cjs');
 // (The app's own script has run: it has asked for the data folder's mark.)

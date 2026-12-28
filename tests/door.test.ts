@@ -1,7 +1,7 @@
 // A konai-draw started with a drawing hands it to one that runs (main/door.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -209,6 +209,130 @@ test('a line that never ends is cut off, and not answered', sandbox(async (top) 
   assert.equal(asked, 0);
   assert.equal(await knock(top, FILE), 'taken');
   door.close();
+}));
+
+/** Where the one door over `top` is listened at (its mark lies in `top`). */
+function addressIn(top: string): string {
+  const id = /^door\.([0-9a-f]{12})$/.exec(marks(top)[0])?.[1] ?? '';
+  const tag = createHash('sha256').update(process.platform === 'win32' ? resolve(top).toLowerCase() : resolve(top)).digest('hex').slice(0, 16);
+  return process.platform === 'win32' ? `\\\\.\\pipe\\konai-draw-door-${tag}-${id}` : join(top, `door.${id}.sock`);
+}
+/** One line said at the door `at`, as it is: over when the door has answered (or ended the connection). */
+const say = (at: string, line: string): Promise<void> => new Promise((done) => {
+  const socket = net.connect(at);
+  const timer = setTimeout(() => { socket.destroy(); done(); }, 5000);
+  socket.on('error', () => undefined);
+  socket.on('close', () => { clearTimeout(timer); done(); });
+  socket.on('data', () => socket.destroy());
+  socket.on('connect', () => { socket.write(`${line}\n`); });
+});
+
+test('how many more drawings were named is taken only as a count: a whole number above 0, and no more than 999', sandbox(async (top) => {
+  const app = await appOver(top, { first: true });
+  const at = addressIn(top);
+  // What is no count says nothing: the app tells the person nothing of other drawings.
+  for (const more of [-1, 0, 1.5, '3', null, true, [2], { n: 2 }]) {
+    app.asked.length = 0;
+    await say(at, JSON.stringify({ file: FILE, take: true, more }));
+    assert.deepEqual(app.asked, [{ file: FILE, take: true }], `more: ${JSON.stringify(more)}`);
+  }
+  // (1e400 is no number in JSON's reading at all: Infinity.)
+  app.asked.length = 0;
+  await say(at, `{"file":${JSON.stringify(FILE)},"take":true,"more":1e400}`);
+  assert.deepEqual(app.asked, [{ file: FILE, take: true }]);
+  // A count is handed on; one beyond all sense is cut down.
+  for (const [more, told] of [[1, 1], [3, 3], [999, 999], [1000, 999], [1e12, 999]]) {
+    app.asked.length = 0;
+    await say(at, JSON.stringify({ file: FILE, take: true, more }));
+    assert.deepEqual(app.asked, [{ file: FILE, take: true, more: told }], `more: ${more}`);
+  }
+  // Asked to come to the front, nothing of drawings is taken at all.
+  app.asked.length = 0;
+  await say(at, JSON.stringify({ file: FILE, take: true, more: 4, show: true }));
+  assert.deepEqual(app.asked, [{ file: FILE, take: false, show: true }]);
+  app.door.close();
+}));
+
+/** `run` with `dir` (made here) for the temporary folder, as the system names it to this process. */
+async function withTmp(dir: string, run: () => Promise<void>): Promise<void> {
+  const before = process.env.TMPDIR;
+  mkdirSync(dir, { recursive: true });
+  process.env.TMPDIR = dir;
+  try { await run(); } finally {
+    if (before === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = before;
+  }
+}
+/** A folder with a short path (a socket fits into a folder in it), removed after `run`. Not on Windows. */
+function shortSandbox(run: (top: string) => Promise<void>) {
+  return async () => {
+    const top = mkdtempSync('/tmp/kd-');
+    try { await run(top); } finally { rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  };
+}
+const besideOf = (tmp: string, userData: string): string => join(tmp, `konai-${createHash('sha256').update(resolve(userData)).digest('hex').slice(0, 12)}`);
+/** (Whoever may write anywhere — root — is kept out by no folder's rights: nothing to check.) */
+const NO_RIGHTS = process.platform === 'win32' || process.getuid?.() === 0;
+
+test('a data folder that cannot be written: the app has a door all the same, marked beside the temporary files — it is not taken for an app without one', { skip: NO_RIGHTS }, shortSandbox(async (top) => {
+  const data = join(top, 'data'), tmp = join(top, 't');
+  mkdirSync(data);
+  chmodSync(data, 0o555);
+  try {
+    await withTmp(tmp, async () => {
+      assert.equal(hasDoor(data), false);
+      const app = await appOver(data, { first: true });
+      assert.deepEqual(readdirSync(data), [], 'nothing could be written into the data folder');
+      assert.equal(marks(besideOf(tmp, data)).length, 1, 'its mark lies beside its socket');
+      assert.equal(hasDoor(data), true);
+      assert.equal(await knock(data, FILE), 'taken');
+      assert.equal(await knockToShow(data), 'old', '(this app answers as one that knows no such knock: it was asked)');
+      assert.ok(app.asked.some((k) => k.show));
+      app.door.close();
+      assert.equal(hasDoor(data), false);
+      assert.equal(existsSync(besideOf(tmp, data)), false, 'the folder made for it is taken away');
+      // The door of an app over that folder that was killed: taken away by whoever knocks.
+      mkdirSync(besideOf(tmp, data), { mode: 0o700 });
+      writeFileSync(join(besideOf(tmp, data), 'door.0123456789ab'), 'tmp');
+      assert.equal(hasDoor(data), true);
+      assert.equal(await knock(data, FILE), null);
+      assert.equal(hasDoor(data), false);
+    });
+  } finally {
+    chmodSync(data, 0o755);
+  }
+}));
+
+test('a folder beside the temporary files that others can write into: no door is made there, and none that is marked there is knocked at', { skip: process.platform === 'win32' }, shortSandbox(async (top) => {
+  // (A data folder whose path is too long for a socket: its door lies beside the temporary files.)
+  const data = join(top, 'x'.repeat(60), 'y'.repeat(60)), tmp = join(top, 't');
+  mkdirSync(data, { recursive: true });
+  await withTmp(tmp, async () => {
+    const beside = besideOf(tmp, data);
+    mkdirSync(beside);
+    chmodSync(beside, 0o777);
+    assert.equal(await openDoor(data, async () => ({ has: false, first: true, taken: true })), null);
+    assert.deepEqual(readdirSync(beside), []);
+    // Somebody listens there, where a mark says a door is: not asked — what a start says is said to a konai-draw of this user's alone.
+    let asked = 0;
+    const other = net.createServer((socket) => { asked++; socket.on('error', () => undefined); socket.resume(); socket.end(`${JSON.stringify({ has: true, first: true, taken: true, shown: true })}\n`); });
+    await new Promise<void>((r) => { other.listen(join(beside, 'door.0123456789ab.sock'), r); });
+    try {
+      for (const dir of [data, beside]) {
+        writeFileSync(join(dir, 'door.0123456789ab'), 'tmp');
+        assert.equal(hasDoor(data), false);
+        assert.equal(await knock(data, FILE), null);
+        assert.equal(await knockToShow(data), null);
+      }
+      assert.equal(asked, 0);
+      // (The same, in a folder of this user's own: that is a door.)
+      chmodSync(beside, 0o700);
+      assert.equal(hasDoor(data), true);
+      assert.equal(await knock(data, FILE), 'shown');
+      assert.ok(asked > 0);
+    } finally {
+      await new Promise<void>((r) => { other.close(() => r()); });
+    }
+  });
 }));
 
 test('a data folder whose path is too long for a socket: the door is made beside the temporary files', { skip: process.platform === 'win32' }, sandbox(async (top) => {

@@ -99,4 +99,6 @@ AppImage は、置いただけではデスクトップに登録されません�
 
 確かめ方：`xdg-mime query filetype 図.konai` が `application/x-konai-draw`、`xdg-mime query default application/x-konai-draw` が 2 の `.desktop` の名前を返します。
 
-AppImage を別の場所に動かしたり、新しい版に入れ替えたりしたら、2 の `Exec` の行を直します。やめるときは、作った 2 つのファイル（`~/.local/share/mime/packages/konai-draw.xml`、`~/.local/share/applications/konai-draw.desktop`）を消して、`update-mime-database ~/.local/share/mime` と `update-desktop-database ~/.local/share/applications` をもう一度実行します。
+- **GNOME・KDE など、デスクトップを見分けられる所での確かめ方です**。見分けられない所（sway などのウィンドウマネージャーだけの環境、`XDG_CURRENT_DESKTOP` が空の端末）では、`xdg-mime query filetype` は `application/json` を返し、`xdg-open 図.konai` は開けません（「no method available」）。この道では、`xdg-mime` と `xdg-open` が `file` コマンドでファイルの中身から種類を決め、1 で作った `*.konai` の定義を使わないためです。登録がまちがっているのではありません。そういう所では、`gio open 図.konai`（GLib の道具。1〜3 の登録を使います）で開くか、`konai-draw 図.konai` のようにコマンドで渡します。ファイルマネージャーからのダブルクリックは、そのファイルマネージャーが 1 の定義を読むかどうかで決まります。
+
+AppImage を別の場所に動かしたり、新しい版に入れ替えたりしたら、2 の `Exec` の行を直します。やめるときは、作った 2 つのファイル（`~/.local/share/mime/packages/konai-draw.xml`、`~/.local/share/applications/konai-draw.desktop`）を消して、`update-mime-database ~/.local/share/mime` と `update-desktop-database ~/.local/share/applications` をもう一度実行します。3 の `xdg-mime default` は、`~/.config/mimeapps.list` に 1 行（`application/x-konai-draw=konai-draw.desktop`）を書いています。これは残ります。残っていても害はありません（指している `.desktop` が無ければ、使われません）。きれいにするなら、`~/.config/mimeapps.list` を開いて、その 1 行だけを消します。
