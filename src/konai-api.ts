@@ -243,13 +243,16 @@ export interface KonaiApi {
   setTitle(text: string, file?: string | null): void;
   /**
    * `callback` is given every drawing konai-draw is started with from outside (`konai-draw <file>`, by this start
-   * or a later one handed over to this app): a whole path. Calling this says the page is there to take them.
+   * or a later one handed over to this app): a whole path, and how many more drawings were named with it — those
+   * are not opened (one window shows one drawing). Calling this says the page is there to take them.
    */
-  onOpenAsked(callback: (file: string) => void): void;
+  onOpenAsked(callback: (file: string, more: number) => void): void;
   /** Whether the drawing asked for (`file`, as onOpenAsked gave it) is the one open, in `current`. */
   askedIsOpen(file: string, current: string): Promise<boolean>;
   /** The drawing asked for (`file`, as onOpenAsked gave it), read: as openFile's. Null when it cannot be read (the person is told). */
   openAsked(file: string): Promise<OpenedFile | null>;
+  /** The person is told that `more` drawings named with the one asked for were not opened (answered once they have seen it). */
+  tellUnopened(more: number): Promise<void>;
   /** Ask what to do with unsaved work. */
   confirmDiscard(): Promise<DiscardChoice>;
   /** Register the function that saves everything before the window closes. */

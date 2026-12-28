@@ -44,30 +44,35 @@ const AFTER = {
 };
 const ARGS = ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/reopen/main.cjs'];
 const envOf = (step) => ({ ...process.env, KONAI_STEP: step, KONAI_PROFILE: PROFILE, KONAI_REOPEN_WORK: join(dir, 'work') });
-/** One app started beside others (not waited for one by one): what it wrote, when it is gone. */
-const startOne = (step) => new Promise((done) => {
+/** One app started beside others (not waited for one by one): `gone` — what it wrote and how it ended, when it is gone. */
+const startOne = (step) => {
   const child = spawn(electron, ARGS, { env: envOf(step) });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.resume();
-  const timer = setTimeout(() => child.kill('SIGKILL'), 90000);
-  child.on('exit', () => { clearTimeout(timer); done(out); });
-});
+  const timer = setTimeout(() => child.kill('SIGKILL'), 180000);
+  return { gone: new Promise((done) => { child.on('exit', (status, signal) => { clearTimeout(timer); done({ out, status, signal }); }); }) };
+};
 /** Steps that end by being killed: how they end says nothing. */
 const KILLED = new Set(['crash', 'killed']);
 let failed = false;
 for (const step of (process.env.KONAI_STEPS || `save,saved,unsaved,outside,taken,both,gone,untitled,resave,held,broken,${PIPES ? 'stuck,late,' : ''}crash,crashed,killed,twins,junk`).split(',')) {
   console.log(`--- ${step} ---`);
   if (step === 'twins') {
-    // Two apps started in the same moment over the mark an app that was killed left: one of them is the first.
-    const got = (await Promise.all([startOne('twin'), startOne('twin')])).map((out) => {
+    // Two apps started in the same moment over the mark an app that was killed left: one of them is the first,
+    // and the app — it stays until it is let go. The other is gone by itself: let go only once one of the two
+    // has ended (were both to become apps, neither would: let go after a while, the step fails).
+    const twins = [startOne('twin'), startOne('twin')];
+    await Promise.race([...twins.map((t) => t.gone), new Promise((r) => setTimeout(r, 120000))]);
+    writeFileSync(join(dir, 'work', 'twins-go'), '');
+    const got = (await Promise.all(twins.map((t) => t.gone))).map(({ out, status, signal }) => {
       const line = out.split('\n').find((l) => l.startsWith('SECOND {'));
-      return line ? JSON.parse(line.slice(7)) : { nothing: out.split('\n').filter((l) => l.startsWith('SECOND')).join(' / ') };
+      return { ...(line ? JSON.parse(line.slice(7)) : { nothing: out.split('\n').filter((l) => l.startsWith('SECOND')).join(' / ') }), status: status ?? signal };
     });
     const withFile = got.filter((g) => g.file === D && g.dirty === false && g.texts === 'alone,more');
-    const without = got.filter((g) => g.file === null && g.dirty === true && g.texts === 'alone,more');
-    const ok = withFile.length === 1 && without.length === 1;
-    console.log(`${ok ? 'ok  ' : 'FAIL'} two konai-draws started together over a mark left behind: one comes back with the file, the other with none — ${JSON.stringify(got)}`);
+    const gone = got.filter((g) => 'nothing' in g && g.status === 0 && !g.nothing.includes('SECOND:windows 1'));
+    const ok = withFile.length === 1 && gone.length === 1;
+    console.log(`${ok ? 'ok  ' : 'FAIL'} two konai-draws started together over a mark left behind: one is the app, and comes back with the file; the other is gone by itself, with no window — ${JSON.stringify(got)}`);
     if (!ok) failed = true;
     try { AFTER[step]?.(); } catch (err) { console.log(`FAIL the file could not be changed after ${step} — ${err.message}`); failed = true; }
     continue;

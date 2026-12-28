@@ -174,18 +174,24 @@ export function installFiles(editor: Editor): void {
    * A drawing konai-draw was started with from outside (`konai-draw <file>`: another app's — konai-note's —
    * way to show a drawing; docs/architecture.md §5.31). The drawing that is open already stays as it is, with
    * what is unsaved in it: nothing is read. Another is opened as 開く opens one — unsaved work is asked about first.
+   * `more`: that many other drawings were named with it. They are not opened — one window shows one drawing —
+   * and the person is told so, once this one is dealt with (opened, or kept out by their answer).
    */
-  function openAsked(file: string): Promise<void> {
+  function openAsked(file: string, more = 0): Promise<void> {
     const run = asked.then(async () => {
       if (!api) return;
-      const { askedIsOpen, openAsked: read } = api;
-      // What the person is in the middle of is ended as it is when the window is closed (not thrown away).
-      editor.endAction();
-      editor.endNudge();
-      editor.cancelTableColors();
-      if (editor.editing) editor.finishEditing();
-      if (state.filePath && await askedIsOpen(file, state.filePath)) return;
-      await openPicked(() => read(file));
+      const { askedIsOpen, openAsked: read, tellUnopened } = api;
+      try {
+        // What the person is in the middle of is ended as it is when the window is closed (not thrown away).
+        editor.endAction();
+        editor.endNudge();
+        editor.cancelTableColors();
+        if (editor.editing) editor.finishEditing();
+        if (state.filePath && await askedIsOpen(file, state.filePath)) return;
+        await openPicked(() => read(file));
+      } finally {
+        if (more > 0) await tellUnopened(more).catch(() => undefined);
+      }
     });
     asked = run.catch(() => undefined);
     return run;
