@@ -41,6 +41,8 @@ import { DEFAULT_LIVE_PREFS } from '../core/liveSync.ts';
 import type { LiveConflict, LivePrefs } from '../core/liveSync.ts';
 import type { LiveChange } from '../konai-api.ts';
 import { emptySettings } from '../core/settings.ts';
+import { docName } from '../core/topRow.ts';
+import type { DocName } from '../core/topRow.ts';
 import type { Settings } from '../core/settings.ts';
 import { centerOf, selectionFrame, normalizeAngle, outerBounds, rotatePoint } from '../core/rotate.ts';
 import { expandToUnits, groupExists, unitMembers } from '../core/groups.ts';
@@ -485,6 +487,12 @@ export interface Editor {
   toggleEffects(): void;
   /** floating.ts: put the floating windows where state.windowPositions says, kept in sight. */
   placeWindows(): void;
+  /** topRow.ts: show the drawing's name (and the mark of unsaved changes) at the top left of the page. */
+  showDocName(doc: DocName): void;
+  /** topRow.ts: the paper's colour, for the plate under the name and the name's ink (light on a dark paper). */
+  showPaper(color: string): void;
+  /** topRow.ts: put the name and the zoom's buttons where the window's width, the bars and an open drawer leave room. */
+  layoutTopRow(): void;
   /**
    * fill.ts: a click with the fill tool at the pointer of `e`: recolours the fill under it (Shift: takes it away),
    * or fills the region round it, or says why it cannot. One undo step.
@@ -753,7 +761,12 @@ export function createEditor(): Editor {
     });
   }
 
+  /** The paper's colour as the top row was last told it (topRow.ts: the plate under the drawing's name). */
+  let paperShown: string | null = null;
+
   function draw() {
+    // Whatever changed the paper (the paper window, a theme, a file opened or taken in, an operation) draws: told here.
+    if (paperShown !== state.background) editor.showPaper(paperShown = state.background);
     const sel = selected();
     const { action, editing } = editor;
     // A line being drawn is shown with its ends already on the shapes they will bind to.
@@ -870,10 +883,12 @@ export function createEditor(): Editor {
   }
 
   function updateTitle() {
-    const name = state.filePath ? state.filePath.split(/[\\/]/).pop() : '無題';
-    const title = `${state.dirty ? '● ' : ''}${name} — ${APP_NAME}`;
+    const doc = docName(state.filePath, state.dirty);
+    const title = `${doc.shown} — ${APP_NAME}`;
     document.title = title;
     api?.setTitle(title, state.filePath);
+    // The same name at the top left of the page (topRow.ts): every way a drawing gets its name or loses it comes here.
+    editor.showDocName(doc);
   }
 
   function scheduleAutosave() {
@@ -1121,6 +1136,9 @@ export function createEditor(): Editor {
     showEffects: notInstalled('showEffects'),
     toggleEffects: notInstalled('toggleEffects'),
     placeWindows: notInstalled('placeWindows'),
+    showDocName: notInstalled('showDocName'),
+    showPaper: notInstalled('showPaper'),
+    layoutTopRow: notInstalled('layoutTopRow'),
     fillClick: notInstalled('fillClick'),
     placeTable: notInstalled('placeTable'),
     openTableGrid: notInstalled('openTableGrid'),

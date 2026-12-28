@@ -33,6 +33,7 @@ import { forgetBlurScratch } from './render.ts';
 import { createEditor } from './editor/editor.ts';
 import type { Editor, EditorState } from './editor/editor.ts';
 import { installText } from './editor/text.ts';
+import { installTopRow } from './editor/topRow.ts';
 import { installPanel, buildSwatches, STYLE_KEYS } from './editor/panel.ts';
 import { installPointer } from './editor/pointer.ts';
 import { installCommands } from './editor/commands.ts';
@@ -82,6 +83,8 @@ const { state, history, images, canvas, api } = editor;
 // The order below keeps every event's handlers in the order they were added when this was one file:
 // on window, keydown runs the menu's request counter (capture), then the keys, then the tooltip
 // (capture); blur hides the tooltip before the space bar is let go.
+// First: the others may name the drawing (updateTitle) or lay the drawers out as they are installed.
+installTopRow(editor);
 installText(editor);
 installPanel(editor);
 installPointer(editor);
@@ -252,6 +255,8 @@ interface FrameOnScreen {
 
 /** What the smoke test reads from the page. */
 interface KonaiDebug {
+  /** Name the drawing again from the state (the window's title and the name at the top left). */
+  updateTitle: () => void;
   state: EditorState;
   history: History<DrawElement, KindRecord[]>;
   images: ImageStore;
@@ -334,6 +339,7 @@ function arrowHandlesOnScreen(): { head: Point; shaft: Point } | null {
   return { head: onScreen(head), shaft: onScreen(shaft) };
 }
 window.__konaiDebug = {
+  updateTitle: () => editor.updateTitle(),
   state, history, images, sceneText: editor.sceneText, frameOnScreen, endsOnScreen, arrowHandlesOnScreen,
   bindCandidate: editor.bindCandidate,
   action: () => editor.action,

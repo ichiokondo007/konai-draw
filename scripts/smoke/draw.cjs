@@ -100,10 +100,10 @@ module.exports = async (ctx) => {
   const undoSmall = await js(`(() => { const b = document.getElementById('undo').getBoundingClientRect(), t = document.getElementById('toolbar').getBoundingClientRect(); return [b.width, Math.round(t.right) <= window.innerWidth, Math.round(document.getElementById('history').getBoundingClientRect().left) >= 0]; })()`);
   check('a narrow window keeps undo/redo small and both bars on screen', undoSmall[0] === 36 && undoSmall[1] && undoSmall[2], JSON.stringify(undoSmall));
   win.setContentSize(winW, winH); await sleep(300);
-  // Undo / redo sit in their own bar just left of the toolbar; the two are centred together; the corner keeps only zoom.
-  const bars = await js(`(() => { const h = document.getElementById('history'), t = document.getElementById('toolbar'); const hr = h.getBoundingClientRect(), tr = t.getBoundingClientRect(); return { ids: [...h.querySelectorAll('button')].map((b) => b.id), gap: tr.left - hr.right, top: Math.abs(hr.top - tr.top), centre: Math.abs((hr.left + tr.right) / 2 - window.innerWidth / 2), footer: !!document.querySelector('#footer #undo, #footer #redo'), size: document.getElementById('undo').getBoundingClientRect().width }; })()`);
+  // Undo / redo sit in their own bar just left of the toolbar; the two are centred together; the zoom's bar keeps only zoom.
+  const bars = await js(`(() => { const h = document.getElementById('history'), t = document.getElementById('toolbar'); const hr = h.getBoundingClientRect(), tr = t.getBoundingClientRect(); return { ids: [...h.querySelectorAll('button')].map((b) => b.id), gap: tr.left - hr.right, top: Math.abs(hr.top - tr.top), centre: Math.abs((hr.left + tr.right) / 2 - window.innerWidth / 2), footer: !!document.querySelector('#zoom-bar #undo, #zoom-bar #redo'), size: document.getElementById('undo').getBoundingClientRect().width }; })()`);
   check('undo and redo sit in their own bar just left of the toolbar', bars.ids.join(',') === 'undo,redo' && bars.gap > 0 && bars.gap <= 16 && bars.top <= 1 && bars.size === 46, JSON.stringify(bars));
-  check('the two bars are centred together and the corner keeps only zoom', bars.centre <= 1 && !bars.footer, JSON.stringify(bars));
+  check('the two bars are centred together and the zoom\'s bar keeps only zoom', bars.centre <= 1 && !bars.footer, JSON.stringify(bars));
   check('the toolbar has lock, hand and … buttons at its ends', await js(`(() => { const b = [...document.querySelectorAll('#toolbar button')]; return b[0].id === 'tool-lock' && b[1].dataset.tool === 'hand' && b.at(-1).id === 'more-button'; })()`));
   // Tool lock: off, a shape hands back to the selection tool; on (Q), the same tool keeps drawing.
   const toolNow = () => js(`window.__konaiDebug.state.tool`);
