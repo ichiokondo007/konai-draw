@@ -22,11 +22,12 @@ import { createLiveWatch, revisionOfText } from './liveWatch.ts';
 import { noteAutosaveFile, reopenedFile } from './reopen.ts';
 import { createTurns } from './turns.ts';
 import { writeWhole } from './writeWhole.ts';
-import { claimInstance } from './instance.ts';
-import { knock, openDoor } from './door.ts';
+import { claimInstance, heldSince } from './instance.ts';
+import { hasDoor, knock, openDoor } from './door.ts';
+import { removeOnceGone } from './tidyLater.ts';
 import type { DoorAnswer, Knock } from './door.ts';
 import { fileArgument } from '../core/startArgs.ts';
-import { createFolderProbe, exportStart, saveAsStart, settleTarget, withExtension } from './exportPath.ts';
+import { createFolderProbe, exportStart, saveAsStart, settleTarget } from './exportPath.ts';
 import { parse as parseScene } from '../core/scene.ts';
 import type { LiveChange } from './liveWatch.ts';
 import { MAX_SELECTED, agentWrote, writeLiveState } from './liveState.ts';
@@ -84,8 +85,11 @@ const isThere = (file: string): Promise<boolean> => fs.lstat(file).then(() => tr
 /**
  * Where to write, asked in a save dialog: the file, or null when the person gave up. A name given with no
  * extension gets one (`ext`); when a file of that longer name is there already — one the dialog did not ask about —
- * the app asks before it is written over, and on "no" the dialog comes back, starting at the longer name
- * (exportPath.ts: settleTarget). `own`: the open drawing's file, which a save may write without asking.
+ * the app asks before it is written over, and on "no" the dialog comes back, starting at the name as it was
+ * given, without the extension (exportPath.ts: settleTarget). Not at the longer name: where the dialog itself
+ * does not ask (Linux with no portal), 保存 pressed once more would then write over the file just refused — the
+ * name as it was given is asked about by the app again. `own`: the open drawing's file, which a save may write
+ * without asking.
  */
 async function askWhere(options: SaveDialogOptions, ext: string, own: string | null): Promise<string | null> {
   for (let start = options.defaultPath; ;) {
@@ -104,7 +108,7 @@ async function askWhere(options: SaveDialogOptions, ext: string, own: string | n
       return response === 0;
     });
     if (target !== null) return target;
-    start = withExtension(res.filePath, ext);
+    start = res.filePath;
   }
 }
 
@@ -346,17 +350,26 @@ function beTheApp(): void {
 /** How long a start that was given a drawing waits for the konai-draw that holds the data folder to take it. */
 const HAND_OVER_MS = 30000;
 /**
+ * A konai-draw that holds the data folder has opened its door by this long after it took the folder: it opens it
+ * the moment it is the app, before Electron is ready (beTheApp) — a matter of milliseconds, whatever the time its
+ * window takes. One that holds the folder this long with no door will not open one.
+ */
+const DOOR_DUE_MS = 10000;
+/**
  * What becomes of the start that was given `file`. 'over': a konai-draw that runs took it (it shows it, or
  * will) — nothing is left to do here. 'app': none runs — this one is the app. 'refused': another konai-draw
- * holds the data folder and did not take the drawing in all that time (it hangs, or is one from before 0.9.6):
- * the drawing is not opened. Never a second app beside the one that holds the folder: the two would write one
- * autosave, and the one closed last would do away with the other's unsaved drawing unasked. How long the other
- * takes to start therefore decides nothing: it is waited for as long as it is there — whether it still is, is
- * asked of its mark again and again (main/instance.ts: the mark of an app that is gone is taken, so one left
- * behind by a crash holds nobody up).
+ * holds the data folder, has a door, and did not take the drawing in all that time (it hangs). 'deaf': the
+ * konai-draw that holds the data folder has no door (it is one from before 0.9.6, or hangs): waiting longer
+ * would bring nothing. Either way the drawing is not opened. Never a second app beside the one that holds the
+ * folder: the two would write one autosave, and the one closed last would do away with the other's unsaved
+ * drawing unasked. How long the other takes to start therefore decides nothing: it is waited for as long as it
+ * is there and may yet open its door — whether it still is there, is asked of its mark again and again
+ * (main/instance.ts: the mark of an app that is gone is taken, so one left behind by a crash holds nobody up).
  */
-async function handedOver(file: string): Promise<'over' | 'app' | 'refused'> {
+async function handedOver(file: string): Promise<'over' | 'app' | 'refused' | 'deaf'> {
   const userData = app.getPath('userData');
+  /** Since when this start has seen the folder held with no door (null: a door was there when last looked). */
+  let noDoorSince: number | null = null;
   for (const until = Date.now() + HAND_OVER_MS; ;) {
     if (await knock(userData, file, Math.max(500, Math.min(10000, until - Date.now()))).catch(() => null)) return 'over';
     if (!instance || await instance.first) return 'app';
@@ -366,7 +379,48 @@ async function handedOver(file: string): Promise<'over' | 'app' | 'refused'> {
     await new Promise((r) => { setTimeout(r, 200); });
     instance.release();
     instance = claimInstance(userData);
+    // Gone (the folder is this one's now), or a door is there: asked again above (a second app that lives on may take the drawing).
+    if (await instance.first || hasDoor(userData)) {
+      noDoorSince = null;
+      continue;
+    }
+    // It is still there — it answered just now — and has no door. For as long as it has held the folder (as its
+    // mark says, where marks have a time; else as seen from here), it is not one that is about to open one.
+    noDoorSince ??= Date.now();
+    const held = heldSince(userData);
+    if (Math.max(Date.now() - noDoorSince, held === null ? 0 : Date.now() - held) >= DOOR_DUE_MS) return 'deaf';
   }
+}
+/** How long the window that says a drawing could not be opened stays when nobody answers it: the start ends then all the same. */
+const REFUSAL_SHOWN_MS = 60000;
+/**
+ * The start was given a drawing and it is not opened (`end`): said on standard error, for the program that started
+ * this one — and in a window, for the person. `konai-draw <drawing>` is always somebody asking to see a drawing
+ * (a press in konai-note, a double click, a command line), and an app that started konai-draw may show nothing
+ * of its own: without the window, nothing at all would happen on the screen. The reason is on standard error
+ * before the window is there, so a program that reads it is not kept waiting; the status is 1 as before, once
+ * the window is answered — or after a minute, for a start nobody watches (a script must not hang on a window).
+ */
+async function tellRefused(end: 'refused' | 'deaf'): Promise<void> {
+  const file = START_FILE ?? '';
+  process.stderr.write(end === 'deaf'
+    ? `konai-draw: another konai-draw is running and did not take the drawing: it has no door for one (it is a version before 0.9.6, or does not respond); it was not opened (${file})\n`
+    : `konai-draw: another konai-draw is running and did not take the drawing in ${HAND_OVER_MS / 1000} s; it was not opened (${file})\n`);
+  // (With no screen at all — Chromium started headless, as the checks start it — there is nothing to show a window on.)
+  if (app.commandLine.getSwitchValue('ozone-platform') === 'headless') return;
+  let timer: NodeJS.Timeout | undefined;
+  const shown = dialog.showMessageBox({
+    type: 'warning',
+    title: APP_NAME,
+    message: '図を開けませんでした',
+    detail: `${end === 'deaf'
+      ? 'すでに開いている konai-draw が、図を受け取れません（0.9.5 以前の版か、応答していません）。'
+      : `すでに開いている konai-draw が、${HAND_OVER_MS / 1000} 秒たっても図を受け取りませんでした（応答していません）。`}\n開いている konai-draw を閉じてから、もう一度開いてください。\n\n${file}`,
+    buttons: ['OK'],
+    noLink: true,
+  }).catch(() => undefined);
+  await Promise.race([shown, new Promise((r) => { timer = setTimeout(r, REFUSAL_SHOWN_MS); })]);
+  clearTimeout(timer);
 }
 /** The drawing this start was given, and what became of it: asked at once, while Electron is still starting. */
 const handing = START_FILE === null ? null : realOf(path.resolve(START_FILE)).then(async (file) => {
@@ -756,10 +810,23 @@ const RENDER_MODE = RENDER_AT >= 0;
 const givenProfile = process.argv.find((a) => a.startsWith('--konai-profile='))?.slice('--konai-profile='.length);
 const renderProfile = RENDER_MODE ? givenProfile || mkdtempSync(path.join(os.tmpdir(), 'konai-render-')) : null;
 if (renderProfile) app.setPath('userData', renderProfile);
+// Not by this process itself: what it removes at its end, Chromium writes again while it shuts down (or, with
+// nothing to write, makes the empty folder again) — a folder was left in the temporary folder with every render.
+// A helper that belongs to nobody removes it once this process is gone (main/tidyLater.ts).
 // (Never at the cost of the ending: on Windows a helper of the app may still hold a file there, and what is thrown
-// at the very end keeps the process from ending — whoever started it would wait for ever. A folder left behind is
-// taken away later, with the other scratch folders: mcp/scratch.ts.)
-if (renderProfile && !givenProfile) process.on('exit', () => { try { rmSync(renderProfile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }); } catch { /* left */ } });
+// at the very end keeps the process from ending — whoever started it would wait for ever. Nothing is removed
+// here, nothing waited for, nothing thrown. A folder left behind after all is taken away later, with the other
+// scratch folders: mcp/scratch.ts.)
+let profileLeft = !!renderProfile && !givenProfile;
+/** The render is about to end: its own throwaway profile is taken away once it has. (Once: at the end it asks for, or at whatever other end comes.) */
+function tidyProfile(): void {
+  if (!profileLeft || !renderProfile) return;
+  profileLeft = false;
+  removeOnceGone(renderProfile);
+}
+// (An end that was not asked for by the render itself. Not counted on for the others: an app told to exit while it
+// is still starting ends without this being called.)
+process.on('exit', tidyProfile);
 
 // macOS: a server without a window, and a render that is over in a moment, have no place in the Dock (an
 // icon would come up and bounce at every picture).
@@ -768,6 +835,7 @@ if (process.platform === 'darwin' && (MCP_MODE || RENDER_MODE)) app.dock?.hide()
 async function renderAndQuit(): Promise<void> {
   const done = (status: number, why = ''): void => {
     if (why) process.stderr.write(`konai-draw render: ${why}\n`);
+    tidyProfile();
     app.exit(status);
   };
   try {
@@ -840,8 +908,8 @@ app.whenReady().then(async () => {
       app.exit(0);
       return;
     }
-    if (end === 'refused') {
-      process.stderr.write(`konai-draw: another konai-draw is running and did not take the drawing in ${HAND_OVER_MS / 1000} s; it was not opened (${START_FILE ?? ''})\n`);
+    if (end === 'refused' || end === 'deaf') {
+      await tellRefused(end);
       app.exit(1);
       return;
     }

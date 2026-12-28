@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import net from 'node:net';
-import { knock, openDoor } from '../src/main/door.ts';
+import { hasDoor, knock, openDoor } from '../src/main/door.ts';
 import type { Knock } from '../src/main/door.ts';
 
 const FILE = join(tmpdir(), 'a drawing 図.konai');
@@ -161,4 +161,17 @@ test('a data folder whose path is too long for a socket: the door is made beside
   assert.equal(await knock(deep, FILE), 'taken');
   app.door.close();
   assert.deepEqual(readdirSync(deep), []);
+}));
+
+test('whether any app says it listens over a data folder', sandbox(async (top) => {
+  assert.equal(hasDoor(join(top, 'no such folder')), false);
+  assert.equal(hasDoor(top), false);
+  const app = await appOver(top);
+  assert.equal(hasDoor(top), true);
+  app.door.close();
+  assert.equal(hasDoor(top), false);
+  // What is no door's mark (the first app's own mark, any other file) is none.
+  writeFileSync(join(top, 'instance.first'), 'instance.0123456789ab.sock');
+  writeFileSync(join(top, 'door.txt'), 'data');
+  assert.equal(hasDoor(top), false);
 }));
