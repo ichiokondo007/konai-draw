@@ -484,7 +484,7 @@ sequenceDiagram
 | チャネル | 方向 | 種類 | 内容 |
 |---|---|---|---|
 | `open-file` | Renderer → Main | invoke | 開くダイアログを出し、`{ path, text }` を返す |
-| `save-file` | Renderer → Main | invoke | 許可済みのパスなら上書きし、それ以外なら保存ダイアログを出す。同じファイルへの書き込みは頼まれた順に 1 つずつ（`main/turns.ts`）。書く前に見つかっていた外からの変更は、返事より先にページに届く |
+| `save-file` | Renderer → Main | invoke | 許可済みのパスなら上書きし、それ以外なら保存ダイアログを出す。ダイアログが返した名前に拡張子が無ければ足す。足した名前のファイルがすでにあれば（ダイアログが確かめていない名前なので）、書く前にアプリが聞く。「いいえ」ならダイアログに戻る。今開いている図そのものなら聞かない（`main/exportPath.ts` の `settleTarget`。PNG・SVG の書き出しも同じ）。同じファイルへの書き込みは頼まれた順に 1 つずつ（`main/turns.ts`）。書く前に見つかっていた外からの変更は、返事より先にページに届く |
 | `export-png` | Renderer → Main | invoke | PNG の data URL を受け取り、デコードして保存する |
 | `open-images` | Renderer → Main | invoke | 画像を選ぶダイアログを出し、バイト列を返す（大きすぎるものは名前だけ返す） |
 | `autosave` / `load-autosave` | Renderer → Main | invoke | 自動保存の書き込み・読み込み（読み込み時に画像を戻す）。書き込みには、図の保存先・未保存かどうか・取り込んだ版を付ける |

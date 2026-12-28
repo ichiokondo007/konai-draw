@@ -25,9 +25,10 @@ const { shell } = require('electron');
 shell.openExternal = async (url) => { stub.openedUrl = url; };
 // Open and save dialogs answer with whatever the test set up last, or Cancel.
 // The last save dialog's options are kept so a check can see the name it offered.
+// (nextSave may be a function: asked each time the dialog is shown, with its options — for a dialog shown twice.)
 dialog.showOpenDialog = async () => stub.nextOpen ?? { canceled: true, filePaths: [] };
 dialog.showErrorBox = (title, content) => { stub.lastErrorBox = `${title} ${content}`; };
-dialog.showSaveDialog = async (...args) => { stub.lastSaveOptions = args.at(-1); return stub.nextSave ?? { canceled: true }; };
+dialog.showSaveDialog = async (...args) => { stub.lastSaveOptions = args.at(-1); return (typeof stub.nextSave === 'function' ? stub.nextSave(args.at(-1)) : stub.nextSave) ?? { canceled: true }; };
 require('../../out/main.cjs');
 const root = path.join(__dirname, '..', '..');
 

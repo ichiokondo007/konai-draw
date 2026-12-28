@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { FOLDER_ANSWER_MS, createFolderProbe, exportStart, saveAsStart } from '../src/main/exportPath.ts';
+import { FOLDER_ANSWER_MS, createFolderProbe, exportStart, saveAsStart, settleTarget, withExtension } from '../src/main/exportPath.ts';
 
 const file = path.join(path.sep, 'work', 'figs', 'hand.konai');
 
@@ -95,4 +95,41 @@ test('while one question is unanswered no other is put, however often and of wha
   assert.equal(await probe('good'), true);
   assert.equal(await probe('quiet'), false);
   assert.equal(questions, 3);
+});
+
+// The dialog asks before a file is written over — about the name it gave. The app adds the extension to a name
+// without one: that file was never asked about (0.9.5 and before wrote over it in silence).
+const settle = async (picked: string, there: readonly string[], yes: boolean, own: string | null = null) => {
+  const asked: string[] = [];
+  const target = await settleTarget(picked, 'konai', own, async (f) => there.includes(f), async (f) => { asked.push(f); return yes; });
+  return { target, asked };
+};
+const a = path.join(path.sep, 'work', 'a');
+
+test('a name without an extension gets one; a name with one is kept', () => {
+  assert.equal(withExtension(a, 'konai'), `${a}.konai`);
+  assert.equal(withExtension(`${a}.konai`, 'konai'), `${a}.konai`);
+  assert.equal(withExtension(`${a}.v2`, 'konai'), `${a}.v2`);
+});
+
+test('the extension added, a file of that name there: asked; yes writes it, no does not', async () => {
+  assert.deepEqual(await settle(a, [`${a}.konai`], true), { target: `${a}.konai`, asked: [`${a}.konai`] });
+  assert.deepEqual(await settle(a, [`${a}.konai`], false), { target: null, asked: [`${a}.konai`] });
+});
+
+test('the extension added, no file of that name: written without a question', async () => {
+  assert.deepEqual(await settle(a, [], false), { target: `${a}.konai`, asked: [] });
+  // (The file of the name as given is not the one written: it does not matter.)
+  assert.deepEqual(await settle(a, [a], false), { target: `${a}.konai`, asked: [] });
+});
+
+test('the name as the dialog gave it is the dialog\'s to ask about: never asked twice', async () => {
+  assert.deepEqual(await settle(`${a}.konai`, [`${a}.konai`], false), { target: `${a}.konai`, asked: [] });
+  assert.deepEqual(await settle(`${a}.png`, [`${a}.png`], false), { target: `${a}.png`, asked: [] });
+});
+
+test('the open drawing\'s own file, named without its extension, is written without a question', async () => {
+  assert.deepEqual(await settle(a, [`${a}.konai`], false, `${a}.konai`), { target: `${a}.konai`, asked: [] });
+  // Another drawing's file is asked about all the same.
+  assert.deepEqual(await settle(a, [`${a}.konai`], false, path.join(path.sep, 'work', 'b.konai')), { target: null, asked: [`${a}.konai`] });
 });
