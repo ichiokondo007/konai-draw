@@ -23,10 +23,11 @@ import { noteAutosaveFile, reopenedFile } from './reopen.ts';
 import { createTurns } from './turns.ts';
 import { writeWhole } from './writeWhole.ts';
 import { claimInstance, heldSince } from './instance.ts';
-import { hasDoor, knock, openDoor } from './door.ts';
+import { hasDoor, knock, knockToShow, openDoor } from './door.ts';
 import { removeOnceGone } from './tidyLater.ts';
 import type { DoorAnswer, Knock } from './door.ts';
-import { fileArgument } from '../core/startArgs.ts';
+import { fileArguments } from '../core/startArgs.ts';
+import { pathOfArgument } from './startFile.ts';
 import { createFolderProbe, exportStart, saveAsStart, settleTarget } from './exportPath.ts';
 import { parse as parseScene } from '../core/scene.ts';
 import type { LiveChange } from './liveWatch.ts';
@@ -63,12 +64,22 @@ let win: BrowserWindow | null = null;
 // settings and autosave are never touched — on every system; XDG_CONFIG_HOME does this on Linux only).
 if (process.env.KONAI_APP_DATA) app.setPath('userData', process.env.KONAI_APP_DATA);
 const userFile = (name: string): string => path.join(app.getPath('userData'), name);
-// Whether this is the first konai-draw (with a window) over this data folder (main/instance.ts). A second one is
-// not turned away — two drawings can be open side by side that way — but it does not take the autosaved drawing's
-// file (see 'reopened-file'): two apps would hold the same file as theirs. Asked after the data folder is set, and
-// not by the MCP server or a render, which are no apps with a drawing of their own.
-// (Asked again by a start that was given a drawing, while another konai-draw holds the folder: see `handedOver`.)
-let instance = process.argv.includes('--mcp') || process.argv.includes('--konai-render') ? null : claimInstance(app.getPath('userData'));
+/** This start is the app's — one with a window: not the MCP server, not a render (those are no apps with a drawing of their own, and are not counted). */
+const APP_START = !process.argv.includes('--mcp') && !process.argv.includes('--konai-render');
+/** What this start was given besides switches, as written: the drawings to open (konai-draw <drawing>; see below). */
+const START_WORDS = APP_START ? fileArguments(process.argv, !!process.defaultApp) : [];
+/** The drawing this start is to open — the first it was given —, as a path (as written, or what a `file:` URL names); null: none. */
+const START_FILE = START_WORDS.length ? pathOfArgument(START_WORDS[0]) : null;
+/** What this start was given in place of a drawing and cannot read as a file (a URL of another kind); null: nothing such. */
+const START_UNREAD = START_WORDS.length && START_FILE === null ? START_WORDS[0] : null;
+// Whether this is the first konai-draw (with a window) over this data folder (main/instance.ts). There is one app
+// over a data folder: only the first becomes it. A start that finds the folder held brings the app that runs to
+// the front, or hands it its drawing, and is gone (see `handedOver`) — two apps would write one autosave, and the
+// one closed last would do away with the other's unsaved drawing unasked. Asked after the data folder is set
+// (another data folder, KONAI_APP_DATA, is another app), and not by the MCP server or a render.
+// (Asked again by a start that waits for the konai-draw that holds the folder: see `handedOver`.)
+// (Not asked by a start that only says its argument cannot be read: it holds nothing while its window is shown.)
+let instance = APP_START && START_UNREAD === null ? claimInstance(app.getPath('userData')) : null;
 // However the app ends (quit, or exit at once), short of being killed (the mark left then is nobody's: instance.ts).
 if (instance) process.on('exit', () => { instance?.release(); });
 
@@ -283,18 +294,19 @@ ipcMain.handle('open-file', async (): Promise<OpenedFile | null> => {
   return readOpened(res.filePaths[0]);
 });
 
-// ---- konai-draw <drawing>: a drawing named when the app is started (docs/architecture.md §5.31) ----
-// Another app (konai-note) starts konai-draw so. The drawing is opened in the window of the konai-draw that runs
-// — this app has one window and one autosave, so a drawing is opened in it as 開く opens one: the page asks before
-// unsaved work is replaced — or, with none running, in this one's. A drawing that is open already is not read
-// again: its window comes to the front, the drawing as it is. The one that was started hands the path over
-// through the running app's door (main/door.ts) and is gone.
-/** The drawing named on the command line (as written there); null: none, or this is the MCP server or a render. */
-const START_FILE = process.argv.includes('--mcp') || process.argv.includes('--konai-render') ? null : fileArgument(process.argv, !!process.defaultApp);
+// ---- one app over a data folder; konai-draw <drawing>: a drawing named when the app is started (docs/architecture.md §5.31) ----
+// Another app (konai-note) starts konai-draw with a drawing, and so does the system for a .konai file that is
+// double-clicked. The drawing is opened in the window of the konai-draw that runs — this app has one window and
+// one autosave, so a drawing is opened in it as 開く opens one: the page asks before unsaved work is replaced —
+// or, with none running, in this one's. A drawing that is open already is not read again: its window comes to
+// the front, the drawing as it is. Started with no drawing while a konai-draw runs (the icon pressed again), that
+// one's window comes to the front, its drawing as it is. The one that was started says what it wants through the
+// running app's door (main/door.ts) and is gone. Of several drawings named at once, the first is opened and the
+// person is told that the others are not (one window shows one drawing).
 /** The drawings asked for from outside (whole paths, links followed): the page may open these, and no other path it names. */
 const askedPaths = new Set<string>();
-/** Those not yet handed to the page (it is still starting). */
-let askedWaiting: string[] = [];
+/** Those not yet handed to the page (it is still starting), each with how many more were named with it and are not opened. */
+let askedWaiting: { file: string; more: number }[] = [];
 let pageReady = false;
 /** The file of the drawing in the window, as the page says with its title (a path the person opened or saved); null: none. */
 let drawingFile: string | null = null;
@@ -322,32 +334,51 @@ function front(): void {
   }
   if (process.platform === 'darwin') app.focus({ steal: true });
 }
-/** `file` is handed to the page to open (when it is there). */
-function askToOpen(file: string): void {
+/** `file` is handed to the page to open (when it is there). `more`: that many other drawings were named with it, which are not opened (the page has the person told, once it is through with this one). */
+function askToOpen(file: string, more = 0): void {
   askedPaths.add(file);
-  if (pageReady && win && !win.isDestroyed()) win.webContents.send('open-asked', file);
-  else askedWaiting.push(file);
+  if (pageReady && win && !win.isDestroyed()) win.webContents.send('open-asked', file, more);
+  else askedWaiting.push({ file, more });
 }
-/** A knock at the door: another konai-draw was started with `file`. */
-async function answerKnock({ file, take }: Knock): Promise<DoorAnswer> {
+/** The person is told that `more` drawings named at the start were not opened: one window shows one drawing. */
+async function tellUnopened(more: number): Promise<void> {
+  await showMessageBox({
+    type: 'info',
+    title: APP_NAME,
+    message: `ほかの ${more} 個の図は開いていません`,
+    detail: '図は 1 つずつ開きます。',
+    buttons: ['OK'],
+    noLink: true,
+  }).catch(() => undefined);
+}
+/** A knock at the door: another konai-draw was started — with `file`, or (`show`) with no drawing at all. */
+async function answerKnock({ file, take, more = 0, show = false }: Knock): Promise<DoorAnswer> {
   const first = (await instance?.first) === true;
+  if (show) {
+    // Started with no drawing: this app's window to the front, its drawing as it is — nothing is read, nothing asked.
+    // (Not a window that is being closed: the start waits for this app to be gone, and is the app then.)
+    // (No window yet — the app is starting: it comes up before the others by itself.)
+    if (!windowClosing) front();
+    return { has: false, first, taken: false, shown: !windowClosing };
+  }
   if (windowClosing) return { has: false, first, taken: false };
   if (win && !win.isDestroyed() && drawingFile !== null && await sameFile(drawingFile, file)) {
     front();
+    if (more > 0) void tellUnopened(more);
     return { has: true, first, taken: false };
   }
   if (!take) return { has: false, first, taken: false };
   // Taken before there is a window too (the app is starting): kept until the page is there.
   // (Whether it is the drawing open after all — the page was still starting — is asked by the page: 'asked-is-open'.)
-  askToOpen(file);
+  askToOpen(file, more);
   front();
   return { has: false, first, taken: true };
 }
-/** The door: a konai-draw started with a drawing from here on hands it to this one. Opened as soon as this is the app — before Electron is ready, long before there is a window. */
+/** The door: a konai-draw started from here on reaches this one through it (it hands its drawing over, or asks for the window). Opened as soon as this is the app — before Electron is ready, long before there is a window. */
 function beTheApp(): void {
   void openDoor(app.getPath('userData'), answerKnock).then((door) => { if (door) process.on('exit', door.close); });
 }
-/** How long a start that was given a drawing waits for the konai-draw that holds the data folder to take it. */
+/** How long a start waits for the konai-draw that holds the data folder to answer it (to take its drawing, or to come to the front). */
 const HAND_OVER_MS = 30000;
 /**
  * A konai-draw that holds the data folder has opened its door by this long after it took the folder: it opens it
@@ -356,31 +387,39 @@ const HAND_OVER_MS = 30000;
  */
 const DOOR_DUE_MS = 10000;
 /**
- * What becomes of the start that was given `file`. 'over': a konai-draw that runs took it (it shows it, or
- * will) — nothing is left to do here. 'app': none runs — this one is the app. 'refused': another konai-draw
- * holds the data folder, has a door, and did not take the drawing in all that time (it hangs). 'deaf': the
+ * What becomes of this start — one given `file` (with `more` others, which nobody opens), or one given no drawing
+ * (null). 'over': a konai-draw that runs answered — it shows the drawing, or will; with no drawing, its window
+ * came to the front — nothing is left to do here. 'app': none runs — this one is the app. 'refused': another
+ * konai-draw holds the data folder, has a door, and did not answer in all that time (it hangs). 'deaf': the
  * konai-draw that holds the data folder has no door (it is one from before 0.9.6, or hangs): waiting longer
- * would bring nothing. Either way the drawing is not opened. Never a second app beside the one that holds the
- * folder: the two would write one autosave, and the one closed last would do away with the other's unsaved
- * drawing unasked. How long the other takes to start therefore decides nothing: it is waited for as long as it
- * is there and may yet open its door — whether it still is there, is asked of its mark again and again
- * (main/instance.ts: the mark of an app that is gone is taken, so one left behind by a crash holds nobody up).
+ * would bring nothing. 'old' (no drawing given): a konai-draw of 0.9.6 runs — it answers at its door, and knows
+ * no way to be brought to the front. In these three nothing is opened and nothing shown. Never a second app
+ * beside the one that holds the folder: the two would write one autosave, and the one closed last would do away
+ * with the other's unsaved drawing unasked. How long the other takes to start therefore decides nothing: it is
+ * waited for as long as it is there and may yet open its door — whether it still is there, is asked of its mark
+ * again and again (main/instance.ts: the mark of an app that is gone is taken, so one left behind by a crash
+ * holds nobody up). Two started in the same moment: one of them holds the folder, and the other waits for its door.
+ * (Where no mark can be made at all — a folder that cannot be written, no sockets — nothing says another
+ * konai-draw is there: such a start is the app, as it always was; kept out, konai-draw would not start there at all.)
  */
-async function handedOver(file: string): Promise<'over' | 'app' | 'refused' | 'deaf'> {
+async function handedOver(file: string | null, more: number): Promise<'over' | 'app' | 'refused' | 'deaf' | 'old'> {
   const userData = app.getPath('userData');
   /** Since when this start has seen the folder held with no door (null: a door was there when last looked). */
   let noDoorSince: number | null = null;
   for (const until = Date.now() + HAND_OVER_MS; ;) {
-    if (await knock(userData, file, Math.max(500, Math.min(10000, until - Date.now()))).catch(() => null)) return 'over';
-    if (!instance || await instance.first) return 'app';
+    const ms = Math.max(500, Math.min(10000, until - Date.now()));
+    const got = await (file === null ? knockToShow(userData, ms) : knock(userData, file, ms, more)).catch(() => null);
+    if (got === 'old') return 'old';
+    if (got) return 'over';
+    if (!instance || await instance.state !== 'second') return 'app';
     if (Date.now() >= until) return 'refused';
-    // Another konai-draw holds the data folder and did not take the drawing: it is starting, its door not yet
-    // open — or it is gone by now, and the folder is this one's.
+    // Another konai-draw holds the data folder and did not answer: it is starting, its door not yet open — or
+    // its window is being closed — or it is gone by now, and the folder is this one's.
     await new Promise((r) => { setTimeout(r, 200); });
     instance.release();
     instance = claimInstance(userData);
-    // Gone (the folder is this one's now), or a door is there: asked again above (a second app that lives on may take the drawing).
-    if (await instance.first || hasDoor(userData)) {
+    // Gone (the folder is this one's now), or a door is there: asked again above.
+    if (await instance.state !== 'second' || hasDoor(userData)) {
       noDoorSince = null;
       continue;
     }
@@ -391,53 +430,72 @@ async function handedOver(file: string): Promise<'over' | 'app' | 'refused' | 'd
     if (Math.max(Date.now() - noDoorSince, held === null ? 0 : Date.now() - held) >= DOOR_DUE_MS) return 'deaf';
   }
 }
-/** How long the window that says a drawing could not be opened stays when nobody answers it: the start ends then all the same. */
+/** How long the window that says a start came to nothing stays when nobody answers it: the start ends then all the same. */
 const REFUSAL_SHOWN_MS = 60000;
 /**
- * The start was given a drawing and it is not opened (`end`): said on standard error, for the program that started
- * this one — and in a window, for the person. `konai-draw <drawing>` is always somebody asking to see a drawing
- * (a press in konai-note, a double click, a command line), and an app that started konai-draw may show nothing
- * of its own: without the window, nothing at all would happen on the screen. The reason is on standard error
- * before the window is there, so a program that reads it is not kept waiting; the status is 1 as before, once
- * the window is answered — or after a minute, for a start nobody watches (a script must not hang on a window).
+ * This start comes to nothing — its drawing is not opened, or (given none) the konai-draw that runs could not be
+ * brought to the front: said on standard error (`said`), for the program that started this one — and in a window,
+ * for the person. A start is always somebody asking to see konai-draw (a press in konai-note, a double click, the
+ * icon, a command line), and an app that started konai-draw may show nothing of its own: without the window,
+ * nothing at all would happen on the screen. The reason is on standard error before the window is there, so a
+ * program that reads it is not kept waiting; the status is 1, once the window is answered — or after a minute,
+ * for a start nobody watches (a script must not hang on a window).
  */
-async function tellRefused(end: 'refused' | 'deaf'): Promise<void> {
-  const file = START_FILE ?? '';
-  process.stderr.write(end === 'deaf'
-    ? `konai-draw: another konai-draw is running and did not take the drawing: it has no door for one (it is a version before 0.9.6, or does not respond); it was not opened (${file})\n`
-    : `konai-draw: another konai-draw is running and did not take the drawing in ${HAND_OVER_MS / 1000} s; it was not opened (${file})\n`);
+async function tellNothing(said: string, message: string, detail: string): Promise<void> {
+  process.stderr.write(`konai-draw: ${said}\n`);
   // (With no screen at all — Chromium started headless, as the checks start it — there is nothing to show a window on.)
   if (app.commandLine.getSwitchValue('ozone-platform') === 'headless') return;
   let timer: NodeJS.Timeout | undefined;
-  const shown = dialog.showMessageBox({
-    type: 'warning',
-    title: APP_NAME,
-    message: '図を開けませんでした',
-    detail: `${end === 'deaf'
-      ? 'すでに開いている konai-draw が、図を受け取れません（0.9.5 以前の版か、応答していません）。'
-      : `すでに開いている konai-draw が、${HAND_OVER_MS / 1000} 秒たっても図を受け取りませんでした（応答していません）。`}\n開いている konai-draw を閉じてから、もう一度開いてください。\n\n${file}`,
-    buttons: ['OK'],
-    noLink: true,
-  }).catch(() => undefined);
+  const shown = dialog.showMessageBox({ type: 'warning', title: APP_NAME, message, detail, buttons: ['OK'], noLink: true }).catch(() => undefined);
   await Promise.race([shown, new Promise((r) => { timer = setTimeout(r, REFUSAL_SHOWN_MS); })]);
   clearTimeout(timer);
 }
-/** The drawing this start was given, and what became of it: asked at once, while Electron is still starting. */
-const handing = START_FILE === null ? null : realOf(path.resolve(START_FILE)).then(async (file) => {
-  const end = await handedOver(file);
+/** The konai-draw that runs did not answer this start (`end`): the drawing it was given is not opened; given none, that one's window is not brought to the front. */
+async function tellRefused(end: 'refused' | 'deaf' | 'old'): Promise<void> {
+  const secs = HAND_OVER_MS / 1000;
+  if (START_FILE !== null) {
+    // (Never 'old': an app of 0.9.6 takes a drawing.)
+    await tellNothing(
+      end === 'refused'
+        ? `another konai-draw is running and did not take the drawing in ${secs} s; it was not opened (${START_FILE})`
+        : `another konai-draw is running and did not take the drawing: it has no door for one (it is a version before 0.9.6, or does not respond); it was not opened (${START_FILE})`,
+      '図を開けませんでした',
+      `${end === 'refused'
+        ? `すでに開いている konai-draw が、${secs} 秒たっても図を受け取りませんでした（応答していません）。`
+        : 'すでに開いている konai-draw が、図を受け取れません（0.9.5 以前の版か、応答していません）。'}\n開いている konai-draw を閉じてから、もう一度開いてください。\n\n${START_FILE}`,
+    );
+    return;
+  }
+  await tellNothing(
+    end === 'refused'
+      ? `another konai-draw is running and did not answer in ${secs} s; it was not brought to the front, and no second one was started`
+      : 'another konai-draw is running and cannot be brought to the front (it is version 0.9.6 or older, or does not respond); no second one was started',
+    'konai-draw はすでに開いています',
+    `${end === 'refused'
+      ? `すでに開いている konai-draw が、${secs} 秒たっても応えませんでした（応答していません）。`
+      : 'すでに開いている konai-draw を、前に出せません（0.9.6 以前の版か、応答していません）。'}\nそのウィンドウを使ってください。新しく開くときは、開いている konai-draw を閉じてから、もう一度起動してください。`,
+  );
+}
+/** What became of this start: asked at once, while Electron is still starting. (Null: the MCP server, a render, or a start that only says its argument cannot be read.) */
+const handing = !APP_START || START_UNREAD !== null ? null : (START_FILE === null ? Promise.resolve(null) : realOf(path.resolve(START_FILE))).then(async (file) => {
+  const more = Math.max(0, START_WORDS.length - 1);
+  const end = await handedOver(file, more);
   if (end === 'app') {
     // The drawing is opened once what the start brings back is there.
-    askToOpen(file);
+    if (file !== null) askToOpen(file, more);
     beTheApp();
   }
   return end;
 });
-if (START_FILE === null && instance) beTheApp();
 // The page is there (its start is over): what was asked for meanwhile is handed to it, in order.
 ipcMain.on('open-asked-ready', (e) => {
   if (!win || win.isDestroyed() || e.sender !== win.webContents) return;
   pageReady = true;
-  for (const file of askedWaiting.splice(0)) e.sender.send('open-asked', file);
+  for (const { file, more } of askedWaiting.splice(0)) e.sender.send('open-asked', file, more);
+});
+// The page is through with a drawing that was named with others (it is open, or the person kept theirs): the others are not opened, and that is said.
+ipcMain.handle('tell-unopened', async (_e, more: unknown): Promise<void> => {
+  if (typeof more === 'number' && Number.isInteger(more) && more > 0) await tellUnopened(Math.min(more, 999));
 });
 // Whether the drawing asked for is the one open (`current`: its file, as the page has it).
 ipcMain.handle('asked-is-open', async (_e, file: unknown, current: unknown): Promise<boolean> => (
@@ -619,7 +677,8 @@ ipcMain.handle('autosave', async (_e, text: unknown, of: unknown): Promise<void>
  * The file the autosaved drawing was saved to, as it is now (core/reopen.ts says what is done with it). The user
  * chose that path in a session before: it may be written again when — and only when — the drawing comes back as
  * that file's: the file unchanged, or changed into another drawing with nothing unsaved (the page then shows the file).
- * A second konai-draw over the same data gets none: the first has the file, the second the drawing with no file.
+ * Only for the konai-draw that holds the data folder (the app; main/instance.ts). One that could make no mark
+ * there — nothing then says it is the only one — gets none: the drawing comes back with no file.
  */
 ipcMain.handle('reopened-file', async (): Promise<ReopenedFile | null> => {
   if (!(await instance?.first)) return null;
@@ -901,14 +960,20 @@ app.whenReady().then(async () => {
     void renderAndQuit();
     return;
   }
+  if (START_UNREAD !== null) {
+    // What was given names no file of this computer (a URL of another kind): nothing is opened, nothing brought to the front.
+    await tellNothing(`this names no file here, and was not opened (${START_UNREAD})`, '開けませんでした', `ファイルの場所として読めません。\n\n${START_UNREAD}`);
+    app.exit(1);
+    return;
+  }
   if (handing) {
     const end = await handing;
-    // A konai-draw that runs shows the drawing (the one it has open, or this one in its window): nothing is left to do here.
+    // A konai-draw that runs shows what was asked for (the drawing — the one it has open, or this one in its window —, or with none its window): nothing is left to do here.
     if (end === 'over') {
       app.exit(0);
       return;
     }
-    if (end === 'refused' || end === 'deaf') {
+    if (end !== 'app') {
       await tellRefused(end);
       app.exit(1);
       return;

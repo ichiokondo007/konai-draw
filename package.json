@@ -68,6 +68,14 @@
       "THIRD_PARTY_LICENSES.md",
       "package.json"
     ],
+    "fileAssociations": [
+      {
+        "ext": "konai",
+        "name": "konai-draw.drawing",
+        "description": "konai-draw の図",
+        "mimeType": "application/x-konai-draw"
+      }
+    ],
     "win": {
       "target": [
         "nsis",

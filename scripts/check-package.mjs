@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WINDOWS = process.platform === 'win32';
@@ -149,6 +149,19 @@ if (APPIMAGE_MODE) {
   check('from the launcher the sandbox is on where user namespaces work', !!allowed && !allowed.includes('--no-sandbox'), JSON.stringify(allowed));
   check('AppRun adds --no-sandbox where user namespaces are refused (Ubuntu 24.04 and later)', !!refused && refused.includes('--no-sandbox'), JSON.stringify(refused));
   cleared(stand);
+
+  // ---- .konai files are konai-draw's: what a launcher made from the AppImage, and the desktop, are told ----
+  // (package.json build.fileAssociations. The AppImage registers nothing by itself: a launcher made from it —
+  // Gear Lever, AppImageLauncher — copies this .desktop file; docs/getting-started.md says how to do it by hand.)
+  const association = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).build.fileAssociations ?? [])[0] ?? {};
+  const desktopText = desktops.length === 1 ? readFileSync(join(UNPACKED, desktops[0]), 'utf8') : '';
+  const mimeLine = desktopText.split('\n').find((l) => l.startsWith('MimeType=')) ?? '';
+  check('.desktop says that konai-draw opens .konai drawings (MimeType)', association.ext === 'konai' && !!association.mimeType && mimeLine.slice('MimeType='.length).split(';').includes(association.mimeType), mimeLine || 'no MimeType line');
+  // %U: the desktop hands a file on as a path or as a file: URL — the app reads both (main/startFile.ts).
+  check('.desktop Exec hands the file on (%U, last)', /\s%U$/.test((execLine ?? '').trim()), execLine ?? '');
+  const mimeFile = join(UNPACKED, 'usr', 'share', 'mime', 'packages', 'konai-draw.xml');
+  const mimeXml = existsSync(mimeFile) ? readFileSync(mimeFile, 'utf8') : '';
+  check('the AppImage carries the definition of the file type (*.konai)', mimeXml.includes(`<mime-type type="${association.mimeType}">`) && mimeXml.includes('<glob pattern="*.konai"/>'), mimeXml ? mimeXml.replace(/\s+/g, ' ').slice(0, 300) : `${mimeFile} is not there`);
 }
 
 // ---- the packaged app, started headless ----
@@ -411,6 +424,15 @@ const ended = (child) => new Promise((done) => {
     const other = await run([...HEADLESS, 'b.konai']);
     check('started with another drawing, it hands it over and is gone', other.status === 0 && app.exitCode === null, said(other));
     check('the konai-draw that runs opens it in its window', await until(() => noted() === B, 30000), `${noted()} (wanted ${B})`);
+    // As a desktop may hand a double-clicked file on: a file: URL (the space and the Japanese written with %).
+    const url = pathToFileURL(A).href;
+    const byUrl = await run([...HEADLESS, url]);
+    check('started with the drawing as a file: URL, it hands it over and is gone', byUrl.status === 0 && app.exitCode === null, `${url} ${said(byUrl)}`);
+    check('the konai-draw that runs opens the file the URL names', await until(() => noted() === A, 30000), `${noted()} (wanted ${A}; ${url})`);
+    // The icon pressed again: no second app (one would stay, and be stopped here after 90 s with no status).
+    const none = await run(HEADLESS);
+    const doors = readdirSync(data).filter((name) => /^door\.[0-9a-f]{12}$/.test(name)).length;
+    check('started again with no drawing, it is gone by itself — no second app; the one that runs keeps its drawing', none.status === 0 && app.exitCode === null && noted() === A && doors === 1, `${said(none)} noted: ${noted()} doors: ${doors}`);
   } finally {
     try { if (WINDOWS) app.kill(); else process.kill(-app.pid, 'SIGKILL'); } catch { app.kill('SIGKILL'); }
     await new Promise((r) => (app.exitCode !== null || app.signalCode !== null ? r() : app.once('exit', r)));

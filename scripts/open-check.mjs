@@ -1,14 +1,16 @@
-// konai-draw started by another app (konai-note): `konai-draw <drawing>` opens that drawing, in the konai-draw
-// that runs when one does; a drawing that is open already comes to the front as it is; unsaved work is never
-// replaced without the person being asked; `--konai-render` (a picture, and `--konai-about`) works beside an app
-// that is open (docs/architecture.md §5.31). Checked in the real app, started headless again and again over a
+// konai-draw started by another app (konai-note) or by a double click: `konai-draw <drawing>` opens that drawing,
+// in the konai-draw that runs when one does; a drawing that is open already comes to the front as it is; unsaved
+// work is never replaced without the person being asked; `--konai-render` (a picture, and `--konai-about`) works
+// beside an app that is open. And there is one app over a data folder: started again with no drawing, konai-draw
+// brings the one that runs to the front and is gone — however many are started at once, however slow the first is
+// (docs/architecture.md §5.31). Checked in the real app, started headless again and again over a
 // throwaway profile, as the reopen check is. `npm run open-check`.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const electron = createRequire(import.meta.url)('electron');
@@ -85,12 +87,18 @@ function start(profile, args, cwd = ROOT, more = {}) {
   const loaded = async () => { for (const end = Date.now() + 60000; Date.now() < end && !out.includes('LOADED') && child.exitCode === null && child.signalCode === null;) await sleep(50); return out.includes('LOADED'); };
   return { child, control, ended, within, ready, loaded, ask, until, out: () => out, err: () => err.trim().split('\n').slice(-3).join(' | '), said: () => err };
 }
-/** A start that is to hand its drawing over: gone by itself with status 0, having said nothing. */
+/** A start that is to hand its drawing over (or, given none, to bring the app that runs to the front): gone by itself with status 0, having said nothing. */
 async function handsOver(profile, args, cwd) {
   const s = start(profile, args, cwd);
   const end = await s.within(60000);
   if (!end) s.child.kill('SIGKILL');
   return { ok: !!end && end.status === 0 && !s.out().includes('READY'), detail: JSON.stringify({ end, out: s.out().slice(0, 200), err: s.err().slice(-300) }) };
+}
+/** A start that is to come to nothing: how it ended (null: it did not, and was killed), and what it said. */
+async function comesToNothing(s) {
+  const end = await s.within(150000);
+  if (!end) s.child.kill('SIGKILL');
+  return { end, failed: !!end && end.status === 1 && !s.out().includes('READY'), detail: JSON.stringify({ end, out: s.out().slice(0, 300), err: s.err().slice(-300) }) };
 }
 /** konai-draw itself, with no window (`--konai-render …`), over the data folder `profile`. */
 const render = (profile, args) => new Promise((done) => {
@@ -160,6 +168,19 @@ try {
     check('the drawing is as it was — not read again: the unsaved change is there, and nothing was asked', s.file === A && s.dirty === true && s.texts === 'A,mine' && s.asked === 0 && wordsIn(A) === 'A', JSON.stringify(s));
   }
 
+  console.log('--- konai-draw again, with no drawing (the app runs, its drawing unsaved, its window minimized) ---');
+  {
+    const before = await app.ask('state');
+    await app.ask('minimized');
+    const again = await handsOver(P, []);
+    check('the second start does not become an app: it is gone by itself, with status 0', again.ok, again.detail);
+    s = await app.until((t) => t.fronts > before.fronts, 10000);
+    check('the window of the app that runs is restored and comes to the front', s.fronts > before.fronts && s.restores === before.restores + 1, JSON.stringify(s));
+    await sleep(500);
+    s = await app.ask('state');
+    check('its drawing is as it was, unsaved change and all; nothing was asked; one window, one door over the data folder', s.file === A && s.dirty === true && s.texts === 'A,mine' && s.asked === before.asked && s.windows === 1 && doorsIn(P) === 1 && wordsIn(A) === 'A', `${JSON.stringify(s)} doors: ${doorsIn(P)}`);
+  }
+
   console.log('--- --konai-render beside the app ---');
   {
     const png = join(WORK, 'a.png'), out = join(WORK, 'about 2.json');
@@ -177,13 +198,14 @@ try {
 
   console.log('--- konai-draw b.konai (another drawing; a.konai has unsaved changes) ---');
   {
+    const base = (await app.ask('state')).fronts;
     const other = await handsOver(P, [B]);
     check('the start hands the drawing over and is gone', other.ok, other.detail);
     s = await app.until((t) => t.asked === 1, 10000);
     await sleep(500);
     s = await app.ask('state');
     check('the person is asked about the unsaved changes; cancelled, the drawing stays as it is', s.asked === 1 && s.file === A && s.dirty === true && s.texts === 'A,mine' && wordsIn(A) === 'A', JSON.stringify(s));
-    check('the window comes to the front for the question', s.fronts > fronts + 1, JSON.stringify(s));
+    check('the window comes to the front for the question', s.fronts > base && base > fronts, JSON.stringify(s));
     await app.ask('answer', { n: 0 });
     const again = await handsOver(P, [B]);
     check('asked again, and answered "save"', again.ok, again.detail);
@@ -201,6 +223,40 @@ try {
     check('a file that is not there is handed over too', missing.ok, missing.detail);
     s = await app.until((t) => t.errors.length === 1, 10000);
     check('the person is told it could not be opened; the drawing stays', s.errors.length === 1 && s.errors[0].includes('not there.konai') && s.file === C && s.texts === 'C', JSON.stringify(s));
+  }
+
+  console.log('--- a drawing named as a file: URL, as a desktop hands it on; a URL that names no file ---');
+  {
+    const urlA = pathToFileURL(A).href, urlC = pathToFileURL(C).href;
+    const plain = await handsOver(P, [urlA]);
+    check('the start hands the drawing over and is gone', plain.ok, `${urlA} ${plain.detail}`);
+    s = await app.until((t) => t.file === A, 15000);
+    check('the file the URL names is open', s.file === A && s.dirty === false && s.texts === 'A,mine' && s.errors.length === 1, `${urlA} ${JSON.stringify(s)}`);
+    const named = await handsOver(P, [urlC]);
+    check('a URL with a space and Japanese in it, written with %: handed over', named.ok && urlC.includes('%E5%9B%B3%202.konai'), `${urlC} ${named.detail}`);
+    s = await app.until((t) => t.file === C, 15000);
+    check('the file it names is open (what was written with % is put back)', s.file === C && s.dirty === false && s.texts === 'C' && s.errors.length === 1, `${urlC} ${JSON.stringify(s)}`);
+    const before = await app.ask('state');
+    const none = start(P, ['smb://server/share/a.konai']);
+    const got = await comesToNothing(none);
+    check('a URL that names no file of this computer: the start ends with a failure — it is not taken for a path', got.failed, got.detail);
+    check('the person is told that it could not be opened, with what was given; so is standard error', /BOX .*開けませんでした.*smb:\/\/server\/share\/a\.konai/.test(none.out()) && none.said().includes('smb://server/share/a.konai'), got.detail);
+    await sleep(500);
+    s = await app.ask('state');
+    check('the app that runs is left alone: the same drawing, not brought to the front, nothing asked or said in it', s.file === C && s.texts === 'C' && s.fronts === before.fronts && s.asked === before.asked && s.errors.length === before.errors.length && s.windows === 1, JSON.stringify(s));
+  }
+
+  console.log('--- several drawings named at once ---');
+  {
+    const before = await app.ask('state');
+    const two = await handsOver(P, [B, D]);
+    check('the start hands over and is gone', two.ok, two.detail);
+    s = await app.until((t) => t.file === B && t.asked === before.asked + 1, 15000);
+    check('the first is opened in the one window, and the person is told that the other is not opened', s.file === B && s.dirty === false && s.texts === 'B' && s.asked === before.asked + 1 && s.windows === 1 && /BOX .*ほかの 1 個の図は開いていません/.test(app.out()), `${JSON.stringify(s)} ${app.out().split('\n').filter((l) => l.startsWith('BOX')).slice(-2).join(' ')}`);
+    const three = await handsOver(P, [B, D, A]);
+    check('named again, the first of three, while it is open: handed over', three.ok, three.detail);
+    s = await app.until((t) => t.asked === before.asked + 2, 15000);
+    check('it stays as it is, and the person is told that the two others are not opened', s.file === B && s.texts === 'B' && s.asked === before.asked + 2 && /BOX .*ほかの 2 個の図は開いていません/.test(app.out()), `${JSON.stringify(s)} ${app.out().split('\n').filter((l) => l.startsWith('BOX')).slice(-2).join(' ')}`);
   }
 
   console.log('--- a drawing with no file, closed; then konai-draw a.konai ---');
@@ -251,6 +307,51 @@ try {
     }
   }
 
+  console.log('--- three started in the same moment with no drawing (none running) ---');
+  {
+    const P9 = join(dir, 'profile 9');
+    mkdirSync(P9);
+    const trio = [start(P9, []), start(P9, []), start(P9, [])];
+    const ends = await Promise.all(trio.map(async (t) => ((await t.ready()) ? 'app' : `gone ${(await t.ended).status}`)));
+    check('one becomes the app; the two others bring it to the front and are gone, with status 0', ends.filter((e) => e === 'app').length === 1 && ends.filter((e) => e === 'gone 0').length === 2, JSON.stringify(ends));
+    const one = trio[ends.indexOf('app')];
+    if (one) {
+      await sleep(1000);
+      s = await one.ask('state');
+      check('one window, one door over the data folder; nothing asked, nothing wrong in the page', s.windows === 1 && doorsIn(P9) === 1 && s.asked === 0 && s.file === null && s.problems.length === 0, `${JSON.stringify(s)} doors: ${doorsIn(P9)}`);
+      await closed(one);
+    }
+    for (const t of trio) if (t !== one && t.child.exitCode === null && t.child.signalCode === null) await closed(t);
+  }
+
+  console.log('--- two drawings named at a start with none running ---');
+  {
+    const P10 = join(dir, 'profile 10');
+    mkdirSync(P10);
+    const cold = start(P10, [A, B]);
+    check('konai-draw a.konai b.konai becomes the app', await cold.ready(), cold.err());
+    s = await cold.until((t) => t.file === A && t.asked === 1, 15000);
+    check('the first is opened, and the person is told that the other is not', s.file === A && s.texts === 'A,mine' && s.asked === 1 && s.windows === 1 && /BOX .*ほかの 1 個の図は開いていません/.test(cold.out()), `${JSON.stringify(s)} ${cold.out().slice(0, 300)}`);
+    await closed(cold);
+  }
+
+  console.log('--- the app that holds the data folder is slow to open its door; konai-draw (no drawing) meanwhile ---');
+  {
+    const P11 = join(dir, 'profile 11');
+    mkdirSync(P11);
+    const slow = start(P11, [], ROOT, { KONAI_OPEN_DOOR_LATE: '4000' });
+    check('the first has asked for the data folder', await slow.loaded(), slow.err());
+    await sleep(500);
+    const next = start(P11, []);
+    const end = await next.within(90000);
+    if (!end) next.child.kill('SIGKILL');
+    check('the second waits for the first, and is gone with status 0 — it does not become an app beside it', !!end && end.status === 0 && !next.out().includes('READY'), JSON.stringify({ end, out: next.out().slice(0, 100), err: next.err().slice(-300) }));
+    check('the first becomes the app', await slow.ready(), slow.err());
+    s = await slow.ask('state');
+    check('with one window and one door over the data folder; nothing asked', s.windows === 1 && doorsIn(P11) === 1 && s.asked === 0 && s.file === null, `${JSON.stringify(s)} doors: ${doorsIn(P11)}`);
+    await closed(slow);
+  }
+
   console.log('--- the app that holds the data folder is slow to open its door; konai-draw b.konai meanwhile ---');
   {
     // (Slower than a start waited for one before it became an app itself — 3 s: two apps then wrote one autosave.
@@ -278,9 +379,13 @@ try {
     check('an app with no door (as one from before there were doors)', await deaf.ready(), deaf.err());
     await deaf.ask('draw', { word: 'kept' });
     const from = Date.now();
-    const refused = start(P4, [A]);
+    // (Two starts at once, one with a drawing and one with none: neither becomes an app.)
+    const refused = start(P4, [A]), idle = start(P4, []);
     const end = await refused.within(150000);
     if (!end) refused.child.kill('SIGKILL');
+    const idled = await comesToNothing(idle);
+    check('konai-draw with no drawing ends with a failure too — it does not become a second app', idled.failed, idled.detail);
+    check('it says why on standard error, and tells the person in a window to use the konai-draw that is open', /cannot be brought to the front/.test(idle.said()) && /BOX .*konai-draw はすでに開いています.*0\.9\.6 以前.*閉じてから/.test(idle.out()), idled.detail);
     check('konai-draw a.konai ends with a failure, the drawing not opened — it does not become an app beside it', !!end && end.status === 1 && !refused.out().includes('READY'), JSON.stringify({ end, ms: Date.now() - from, out: refused.out().slice(0, 100), err: refused.err().slice(-300) }));
     check('it gives up once it is plain that the app has no door — it does not wait the 30 s an app that does not answer is given', /did not take the drawing: it has no door/.test(refused.said()) && !/in 30 s/.test(refused.said()), `${Date.now() - from} ms: ${refused.err().slice(-300)}`);
     check('the reason is on standard error with the drawing\'s name, and the person is told in a window', refused.said().includes('a.konai') && /BOX .*図を開けませんでした.*0\.9\.5.*閉じてから.*a\.konai/.test(refused.out()), `${refused.out().slice(0, 300)} | ${refused.err().slice(-300)}`);
@@ -304,10 +409,13 @@ try {
     check('an app that lets every knock in and never answers', await hung.ready(), hung.err());
     await hung.ask('draw', { word: 'kept' });
     const from = Date.now();
-    const refused = start(P7, [A]);
+    const refused = start(P7, [A]), idle = start(P7, []);
     // (The app's own wait is 30 s; the script that runs it would end with status 3, and no reason, were there neither an end nor a window in two minutes.)
     const end = await refused.within(150000);
     if (!end) refused.child.kill('SIGKILL');
+    const idled = await comesToNothing(idle);
+    check('konai-draw with no drawing ends with a failure too — it does not become a second app', idled.failed, idled.detail);
+    check('it says why on standard error (no answer in 30 s), and tells the person in a window', /did not answer in 30 s/.test(idle.said()) && /BOX .*konai-draw はすでに開いています.*30 秒.*閉じてから/.test(idle.out()), idled.detail);
     check('konai-draw a.konai ends with a failure, the drawing not opened — it does not become an app beside it', !!end && end.status === 1 && !refused.out().includes('READY'), JSON.stringify({ end, ms: Date.now() - from, out: refused.out().slice(0, 100), err: refused.err().slice(-300) }));
     check('the reason is on standard error with the drawing\'s name: not taken in 30 s', /did not take the drawing in 30 s/.test(refused.said()) && refused.said().includes('a.konai'), refused.err().slice(-300));
     check('the person is told in a window', /BOX .*図を開けませんでした.*30 秒.*閉じてから.*a\.konai/.test(refused.out()), refused.out().slice(0, 300));
@@ -365,30 +473,21 @@ try {
     await closed(again);
   }
 
-  console.log('--- two apps over one data folder; the drawing asked for is open in the second ---');
+  console.log('--- the app that runs is konai-draw 0.9.6 (it answers at its door, and knows no way to the front); konai-draw with no drawing ---');
   {
-    // (That an app has the drawing open is answered at its door, by the app itself: the first is not asked to open it.)
     const P6 = join(dir, 'profile 6');
     mkdirSync(P6);
-    const first = start(P6, [B]);
-    check('the first app, with b.konai', await first.ready(), first.err());
-    s = await first.until((t) => t.file === B);
-    const second = start(P6, []);
-    check('a second app beside it (started with no drawing: not turned away)', await second.ready(), second.err());
-    await second.ask('answer', { n: 1 });
-    await second.ask('open', { path: D });
-    s = await second.until((t) => t.file === D);
-    check('d.konai is opened in the second', s.file === D, JSON.stringify(s));
-    const [f0, s0] = [await first.ask('state'), await second.ask('state')];
-    const handed = await handsOver(P6, [D]);
-    check('konai-draw d.konai hands the drawing over and is gone', handed.ok, handed.detail);
-    s = await second.until((t) => t.fronts > s0.fronts, 10000);
-    check('the second, which has it open, comes to the front', s.fronts > s0.fronts && s.file === D, JSON.stringify(s));
-    await sleep(1000);
-    s = await first.ask('state');
-    check('the first is left alone: b.konai, not brought to the front', s.file === B && s.fronts === f0.fronts && s.asked === f0.asked, JSON.stringify(s));
-    await closed(second);
-    await closed(first);
+    const old = start(P6, [], ROOT, { KONAI_OPEN_DOOR_OLD: '1' });
+    check('an app whose door answers as 0.9.6 did', await old.ready(), old.err());
+    await old.ask('draw', { word: 'kept' });
+    const before = await old.until((t) => t.dirty === true);
+    const idle = start(P6, []);
+    const idled = await comesToNothing(idle);
+    check('konai-draw with no drawing ends with a failure — it does not become a second app beside it', idled.failed, idled.detail);
+    check('at once, on its answer: not after the 30 s an app that does not answer is given', /cannot be brought to the front/.test(idle.said()) && !/in 30 s/.test(idle.said()) && /BOX .*konai-draw はすでに開いています.*0\.9\.6 以前/.test(idle.out()), idled.detail);
+    s = await old.ask('state');
+    check('the app that runs was asked, and is as it was', s.knocks > before.knocks && s.file === null && s.dirty === true && s.texts === 'kept' && s.asked === 0 && s.fronts === before.fronts && s.windows === 1, JSON.stringify(s));
+    await closed(old);
   }
 } catch (err) {
   console.log(`FAIL the check itself failed — ${err.stack ?? err}`);
