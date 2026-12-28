@@ -3,12 +3,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import net from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
-import { claimInstance, heldSince } from '../src/main/instance.ts';
+import { claimInstance, heldSince, isOwnFolder } from '../src/main/instance.ts';
 
 const CLAIM = fileURLToPath(new URL('./fixtures/claim.ts', import.meta.url));
 /** A konai-draw of its own process over `userData` (asking at `at`): what it says it is, and the process. */
@@ -166,6 +167,87 @@ test('a data folder that cannot be made: not the first — and not the second ei
   // (A start is kept from being the app by another konai-draw alone — main.ts: handedOver. Counted as the second, konai-draw would never start here.)
   assert.equal(await got.state, 'unknown');
   got.release();
+}));
+
+/** `run` with `dir` (made here) for the temporary folder, as the system names it to this process. */
+async function withTmp(dir: string, run: () => Promise<void>): Promise<void> {
+  const before = process.env.TMPDIR;
+  mkdirSync(dir, { recursive: true });
+  process.env.TMPDIR = dir;
+  try { await run(); } finally {
+    if (before === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = before;
+  }
+}
+/** A folder with a short path (a socket fits into a folder in it), removed after `run`. Not on Windows. */
+function shortSandbox(run: (top: string) => Promise<void>) {
+  return async () => {
+    const top = mkdtempSync('/tmp/kd-');
+    try { await run(top); } finally { rmSync(top, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
+  };
+}
+/** Somebody listens in `dir`, and the mark there (instance.first) names their socket — as an app over it would have it. */
+async function listenerIn(dir: string): Promise<net.Server> {
+  const server = net.createServer((socket) => { socket.on('error', () => undefined); socket.destroy(); });
+  await new Promise<void>((r) => { server.listen(join(dir, 'instance.0123456789ab.sock'), r); });
+  writeFileSync(join(dir, 'instance.first'), 'instance.0123456789ab.sock');
+  return server;
+}
+
+test('no socket can be had — not in the data folder, not beside the temporary files: not the second (nothing says another konai-draw is there)', { skip: process.platform === 'win32' }, sandbox(async (top) => {
+  // (Both paths longer than a socket's may be.)
+  const userData = join(top, 'a'.repeat(60), 'b'.repeat(60));
+  await withTmp(join(top, 'c'.repeat(60), 'd'.repeat(60)), async () => {
+    const got = claimInstance(userData);
+    assert.equal(await got.first, false);
+    assert.equal(await got.state, 'unknown');
+    got.release();
+  });
+}));
+
+test('the folder beside the temporary files is believed only while it is this user\'s own, and nobody else can write into it', { skip: process.platform === 'win32' }, shortSandbox(async (top) => {
+  // (A data folder whose path is too long for a socket: its marks lie beside the temporary files.)
+  const userData = join(top, 'a'.repeat(60), 'b'.repeat(60));
+  const tmp = join(top, 't');
+  await withTmp(tmp, async () => {
+    const beside = join(tmp, `konai-${createHash('sha256').update(resolve(userData)).digest('hex').slice(0, 12)}`);
+    // The temporary folder is shared: somebody was there first, made the folder so that all may write into it,
+    // and answers at the socket the mark names — as a konai-draw that runs would.
+    mkdirSync(beside);
+    chmodSync(beside, 0o777);
+    assert.equal(isOwnFolder(beside), false);
+    const other = await listenerIn(beside);
+    try {
+      const got = claimInstance(userData);
+      // Not the second — konai-draw would never start here, and there is no konai-draw to close.
+      assert.equal(await got.state, 'unknown');
+      assert.equal(await got.first, false);
+      got.release();
+      assert.equal(heldSince(userData), null, 'the time of a mark in such a folder says nothing');
+      // The same folder, this user's own and closed to the others: who answers there is a konai-draw of this user's.
+      chmodSync(beside, 0o700);
+      assert.equal(isOwnFolder(beside), true);
+      const second = claimInstance(userData);
+      assert.equal(await second.state, 'second');
+      second.release();
+      assert.notEqual(heldSince(userData), null);
+      // Writable by the group alone: not this user's alone either.
+      chmodSync(beside, 0o770);
+      const third = claimInstance(userData);
+      assert.equal(await third.state, 'unknown');
+      third.release();
+    } finally {
+      await new Promise<void>((r) => { other.close(() => r()); });
+    }
+    // A link in the folder's place (it may lead anywhere): not a folder of this user's own.
+    rmSync(beside, { recursive: true, force: true });
+    mkdirSync(join(top, 'elsewhere'));
+    symlinkSync(join(top, 'elsewhere'), beside);
+    assert.equal(isOwnFolder(beside), false);
+    const linked = claimInstance(userData);
+    assert.equal(await linked.state, 'unknown');
+    linked.release();
+    assert.deepEqual(readdirSync(join(top, 'elsewhere')), [], 'nothing is put where the link leads');
+  });
 }));
 
 test('what a claim says: the first, the second beside it, the first again once that is gone', sandbox(async (top) => {

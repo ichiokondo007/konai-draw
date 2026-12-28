@@ -6,9 +6,10 @@
 // (docs/architecture.md §5.31). Checked in the real app, started headless again and again over a
 // throwaway profile, as the reopen check is. `npm run open-check`.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -85,7 +86,14 @@ function start(profile, args, cwd = ROOT, more = {}) {
   };
   /** Its own script has run (it has asked for the data folder's mark), or it is gone. */
   const loaded = async () => { for (const end = Date.now() + 60000; Date.now() < end && !out.includes('LOADED') && child.exitCode === null && child.signalCode === null;) await sleep(50); return out.includes('LOADED'); };
-  return { child, control, ended, within, ready, loaded, ask, until, out: () => out, err: () => err.trim().split('\n').slice(-3).join(' | '), said: () => err };
+  /** How often it has said `word` (a line of its own on standard output: see scripts/open/main.cjs). */
+  const count = (word) => out.split(/\r?\n/).filter((line) => line === word).length;
+  /** It has said `word` more than `n` times (false: not within `ms`, or it is gone). */
+  const says = async (word, n = 0, ms = 60000) => {
+    for (const end = Date.now() + ms; Date.now() < end && count(word) <= n && child.exitCode === null && child.signalCode === null;) await sleep(50);
+    return count(word) > n;
+  };
+  return { child, control, ended, within, ready, loaded, ask, until, count, says, out: () => out, err: () => err.trim().split('\n').slice(-3).join(' | '), said: () => err };
 }
 /** A start that is to hand its drawing over (or, given none, to bring the app that runs to the front): gone by itself with status 0, having said nothing. */
 async function handsOver(profile, args, cwd) {
@@ -257,6 +265,20 @@ try {
     check('named again, the first of three, while it is open: handed over', three.ok, three.detail);
     s = await app.until((t) => t.asked === before.asked + 2, 15000);
     check('it stays as it is, and the person is told that the two others are not opened', s.file === B && s.texts === 'B' && s.asked === before.asked + 2 && /BOX .*ほかの 2 個の図は開いていません/.test(app.out()), `${JSON.stringify(s)} ${app.out().split('\n').filter((l) => l.startsWith('BOX')).slice(-2).join(' ')}`);
+  }
+
+  console.log('--- several drawings named at once, while the open one has unsaved changes: asked, and cancelled ---');
+  {
+    await app.ask('answer', { n: 2 });
+    await app.ask('draw', { word: 'mine' });
+    const before = await app.until((t) => t.dirty === true);
+    const four = await handsOver(P, [C, D, A, B]);
+    check('the start hands over and is gone', four.ok, four.detail);
+    s = await app.until((t) => t.asked === before.asked + 2, 15000);
+    check('the person is asked about the unsaved changes; cancelled, the drawing stays as it is, the first of the four is not opened', s.file === B && s.dirty === true && s.texts === 'B,mine' && wordsIn(B) === 'B', JSON.stringify(s));
+    check('and is told all the same that the three others are not opened', s.asked === before.asked + 2 && /BOX .*ほかの 3 個の図は開いていません/.test(app.out()), `${JSON.stringify(s)} ${app.out().split('\n').filter((l) => l.startsWith('BOX')).slice(-2).join(' ')}`);
+    // (From here on, unsaved changes are thrown away when asked about: b.konai stays as it is.)
+    await app.ask('answer', { n: 1 });
   }
 
   console.log('--- a drawing with no file, closed; then konai-draw a.konai ---');
@@ -451,6 +473,94 @@ try {
     check('both drawings came to its window, in their order, the second last; nothing asked', s.file === B && s.dirty === false && s.texts === 'B' && s.asked === 0 && s.windows === 1 && s.errors.length === 0, JSON.stringify(s));
     check('nothing went wrong in the page', s.problems.length === 0, s.problems.join(' | '));
     await closed(held);
+  }
+
+  console.log('--- the app has no window yet; konai-draw (no drawing) meanwhile: it waits for the window ---');
+  {
+    // (Told "it is shown" before there is a window, the start would be gone with nothing on the screen — and with
+    // nothing ever, should the app not get as far as its window.)
+    const P13 = join(dir, 'profile 13');
+    mkdirSync(P13);
+    const held = start(P13, [], ROOT, { KONAI_OPEN_WINDOW_HELD: '1' });
+    check('an app whose script has run and which has no window yet', await held.loaded() && !held.out().includes('READY'), held.err());
+    const idle = start(P13, []);
+    check('the start has knocked at its door', await held.says('KNOCK'), `${held.out().slice(0, 200)} | ${idle.err()}`);
+    writeFileSync(join(held.control, 'go'), '');
+    check('the app gets its window', await held.ready(), held.err());
+    const end = await idle.within(60000);
+    if (!end) idle.child.kill('SIGKILL');
+    check('the start is gone with status 0, and does not become an app', !!end && end.status === 0 && !idle.out().includes('READY'), JSON.stringify({ end, out: idle.out().slice(0, 100), err: idle.err().slice(-300) }));
+    s = await held.until((t) => t.fronts > 0, 10000);
+    check('the window was brought to the front once it was there — for the start that asked before', s.fronts > 0 && s.windows === 1 && s.asked === 0 && doorsIn(P13) === 1, `${JSON.stringify(s)} doors: ${doorsIn(P13)}`);
+    await closed(held);
+  }
+
+  console.log('--- the app is killed before it has a window; konai-draw (no drawing) was started meanwhile ---');
+  {
+    const P14 = join(dir, 'profile 14');
+    mkdirSync(P14);
+    const held = start(P14, [], ROOT, { KONAI_OPEN_WINDOW_HELD: '1' });
+    check('an app whose script has run and which has no window yet', await held.loaded() && !held.out().includes('READY'), held.err());
+    const idle = start(P14, []);
+    check('the start has knocked at its door', await held.says('KNOCK'), `${held.out().slice(0, 200)} | ${idle.err()}`);
+    // (Were the start answered before there is a window, it would be by now, or in a moment: waited for, so that
+    // what is checked below is that answer, and not who was faster.)
+    await held.says('ANSWERED', 0, 2000);
+    held.child.kill('SIGKILL');
+    await held.ended;
+    check('the start was not told that a window is shown: with the app gone, it becomes the app itself', await idle.ready(), `${idle.out().slice(0, 200)} | ${idle.err()}`);
+    s = await idle.ask('state');
+    check('with one window and one door over the data folder', s.windows === 1 && doorsIn(P14) === 1 && s.file === null, `${JSON.stringify(s)} doors: ${doorsIn(P14)}`);
+    await closed(idle);
+  }
+
+  console.log('--- the window of the app is being closed; konai-draw (no drawing) meanwhile ---');
+  {
+    const P12 = join(dir, 'profile 12');
+    mkdirSync(P12);
+    const closing = start(P12, [], ROOT, { KONAI_OPEN_CLOSE_HELD: '1' });
+    check('an app', await closing.ready(), closing.err());
+    await closing.ask('draw', { word: 'kept' });
+    await closing.until((t) => t.dirty === true);
+    await closing.ask('close');
+    check('its window is being closed: the page has saved, the window is not gone yet', await closing.says('CLOSING') && closing.child.exitCode === null, closing.out().slice(-200));
+    const next = start(P12, []);
+    // (Answered — "not shown" — the start knocks again and again until the app is gone: the first answer is waited for.)
+    check('a start knocks at its door meanwhile, and is answered', await closing.says('ANSWERED'), `${closing.out().slice(-200)} | ${next.err()}`);
+    writeFileSync(join(closing.control, 'go'), '');
+    const end = await closing.within(30000);
+    if (!end) closing.child.kill('SIGKILL');
+    check('the app ends once its window is closed', !!end, closing.err());
+    check('the start was not told that the window came to the front (it is going away): it waited for the app to be gone, and is the app now', await next.ready(), `${next.out().slice(0, 200)} | ${next.err()}`);
+    s = await next.until((t) => t.texts === 'kept', 15000);
+    check('with the unsaved drawing of the app that was closed; one window, one door over the data folder', s.file === null && s.texts === 'kept' && s.windows === 1 && doorsIn(P12) === 1, `${JSON.stringify(s)} doors: ${doorsIn(P12)}`);
+    await closed(next);
+  }
+
+  if (process.platform !== 'win32') {
+    console.log('--- the app that holds the data folder has no door, and has held the folder for a minute; konai-draw a.konai ---');
+    // (Where the mark is a file, it has a time: an app that has held the folder for longer than a door takes to
+    // open will not open one — the start does not look on for 10 s of its own. Windows: the mark is a pipe, with no time.)
+    const P15 = join(dir, 'profile 15');
+    mkdirSync(P15);
+    const deaf = start(P15, [], ROOT, { KONAI_OPEN_DOOR_LATE: '3600000' });
+    check('an app with no door', await deaf.ready(), deaf.err());
+    // Its mark lies in the data folder, or (the folder's path too long for a socket) beside the temporary files.
+    const mark = [P15, join(tmpdir(), `konai-${createHash('sha256').update(resolve(P15)).digest('hex').slice(0, 12)}`)].map((d) => join(d, 'instance.first')).find((f) => existsSync(f));
+    check('its mark is found', !!mark, readdirSync(P15).join(' '));
+    if (mark) {
+      const at = Date.now() / 1000 - 60;
+      utimesSync(mark, at, at);
+      const asked = deaf.count('CLAIMED');
+      const refused = start(P15, [A]);
+      const got = await comesToNothing(refused);
+      check('konai-draw a.konai ends with a failure: the app has no door for a drawing', got.failed && /did not take the drawing: it has no door/.test(refused.said()), got.detail);
+      // (Counted, not timed: the start asks at the mark once when it starts, and once more before it gives up. One
+      // that looked on for 10 s of its own would have asked every fraction of a second.)
+      check('it gave up at once — it asked at the app\'s mark twice, and did not look on any longer', deaf.count('CLAIMED') - asked === 2, `asked ${deaf.count('CLAIMED') - asked} times`);
+    }
+    deaf.child.kill('SIGKILL');
+    await deaf.ended;
   }
 
   console.log('--- the drawing asked for is the one that comes back at the start, with unsaved changes ---');
