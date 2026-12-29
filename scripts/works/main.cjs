@@ -189,6 +189,11 @@ app.whenReady().then(async () => {
   const draw = async (word, x) => { await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: ${x}, y: 300, width: 160, height: 80, labels: { center: ${JSON.stringify(word)} } } }])`); await sleep(150); };
   /** A menu command, waited for until it has run to its end. */
   const menu = async (name) => { const done = await js('window.__konaiDebug.menuDone()'); wc.send('menu', name); await until(`window.__konaiDebug.menuDone() > ${done}`, 20000); await sleep(150); };
+  /**
+   * 新規, and the new drawing's name waited for: the name is given a moment after the command has run to its end
+   * (with the work that is made for the drawing), and what is looked at right after is looked at once it is there.
+   */
+  const newNamed = async (name) => { await menu('new'); await until(`document.title === ${JSON.stringify(`${name} — konai-draw`)}`, 10000); };
   /** What the page asked of the works so far is done (the last write of a drawing that was left, a work taken away). */
   const settled = () => js('window.__konaiDebug.flushWork().then(() => true)');
   /** The drawing the app keeps by itself, once it holds `word` (the autosave's second is waited for). */
@@ -350,7 +355,7 @@ app.whenReady().then(async () => {
     check('it comes once more', s.texts === 'kept' && s.dirty === true && count() === 1, JSON.stringify(s));
     const was = s.work;
     // 新規 over a draft: nothing is asked — the draft is kept, and is in the list.
-    await menu('new');
+    await newNamed('無題 2');
     check('a new drawing in place of a draft asks nothing', stub.asked === 0 && stub.boxes.length === 0 && (await now()).texts === '' && (await now()).title === '無題 2 — konai-draw', JSON.stringify([stub.boxes, await now()]));
     await draw('fresh', 240);
     check('the new drawing is kept as a work of its own', await keptWith('fresh') && (await now()).work !== was && kept.latest(profile).id === (await now()).work, JSON.stringify([was, (await now()).work]));
@@ -411,13 +416,13 @@ app.whenReady().then(async () => {
   } else if (step === 'two-drafts') {
     check('a first start shows no list', first === null && s0.title === '無題 1 — konai-draw', said(first));
     await draw('a', 240);
-    await menu('new');
+    await newNamed('無題 2');
     let s = await now();
     check('新規 over a draft that was drawn in a moment ago: nothing is asked, and the new drawing has the next name', stub.boxes.length === 0 && s.texts === '' && s.title === '無題 2 — konai-draw', JSON.stringify([stub.boxes, s]));
     // (Not waited for: the draft was written before the new drawing took its place.)
     check('… the draft is kept already, whole', onDiskNames() === '無題 1=a', onDiskNames());
     await draw('b', 240);
-    await menu('new');
+    await newNamed('無題 3');
     s = await now();
     check('and once more: the third name', stub.boxes.length === 0 && s.texts === '' && s.title === '無題 3 — konai-draw', JSON.stringify(s));
     await settled();
@@ -451,7 +456,7 @@ app.whenReady().then(async () => {
     await openList();
     await esc();
     check('Esc, when the list came from the menu: the drawing stays', (await now()).texts === 'a' && (await now()).work === one, JSON.stringify(await now()));
-    await menu('new');
+    await newNamed('無題 2');
     s = await now();
     check('a new drawing gets the first name that is free — the one of the draft that was taken away', s.title === '無題 2 — konai-draw' && stub.asked === 0, JSON.stringify(s));
     await draw('c', 240);
@@ -465,7 +470,7 @@ app.whenReady().then(async () => {
     const second = (await cards()).find((c) => c.name === '無題 2').id;
     await drop(second);
     await esc();
-    await menu('new');
+    await newNamed('無題 2');
     s = await now();
     check('無題 2 taken away, with 無題 1 and 無題 3 left: the next new drawing is 無題 2 — the first number that is free', s.title === '無題 2 — konai-draw' && onDiskNames() === '無題 1=a / 無題 3=d', `${JSON.stringify(s)} ${onDiskNames()}`);
   } else if (step === 'keys') {
