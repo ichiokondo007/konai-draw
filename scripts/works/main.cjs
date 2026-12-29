@@ -542,7 +542,7 @@ app.whenReady().then(async () => {
     stub.nextOpen = { canceled: false, filePaths: [F] };
     await menu('open');
     await draw('mine', 640);
-    check('a file is opened and changed; the change is kept by the app, not saved to the file', await keptWith('mine') && kept.noted(profile)?.file === F && kept.noted(profile).dirty === true && onDisk(F) === 'one', JSON.stringify(kept.noted(profile)));
+    check('a file is opened and changed; the change is kept by the app, not saved to the file', await keptWith('mine') && await waitFor(() => kept.noted(profile)?.file === F && kept.noted(profile).dirty === true, 10000) && onDisk(F) === 'one', JSON.stringify(kept.noted(profile)));
     const mine = (await now()).work;
     // Another file in its place, the changes not saved — and the app is gone before anything of the next drawing is kept.
     stub.answer = 1;
@@ -662,7 +662,7 @@ app.whenReady().then(async () => {
       check('a first start: nothing to choose from', first === null && s0.texts === '', said(first));
       await open(F);
       await draw('mine', 640);
-      check('a file is opened and changed; the change is kept by the app, not saved', await keptWith('mine') && kept.noted(profile)?.dirty === true && onDisk(F) === 'one', JSON.stringify(kept.noted(profile)));
+      check('a file is opened and changed; the change is kept by the app, not saved', await keptWith('mine') && await waitFor(() => kept.noted(profile)?.dirty === true, 10000) && onDisk(F) === 'one', JSON.stringify(kept.noted(profile)));
       await choose('mine');
       wc.copy();
       await sleep(300);
@@ -711,7 +711,7 @@ app.whenReady().then(async () => {
       check('saved at closing: nothing is offered', first === null && s0.texts === '', said(first));
       await open(F);
       await draw('gone', 840);
-      check('the file is changed again; the change is kept by the app', await keptWith('gone') && kept.noted(profile)?.dirty === true, JSON.stringify(kept.noted(profile)));
+      check('the file is changed again; the change is kept by the app', await keptWith('gone') && await waitFor(() => kept.noted(profile)?.dirty === true, 10000), JSON.stringify(kept.noted(profile)));
       stub.answer = 1;
       const answer = hold();
       win.close();
@@ -888,7 +888,7 @@ app.whenReady().then(async () => {
     } else if (step === 'save-as') {
       await open(F);
       await draw('x', 640);
-      check('a file is opened and changed; the change is kept by the app as that file\'s', await keptWith('x') && kept.noted(profile)?.file === F && kept.noted(profile).dirty === true, JSON.stringify(kept.noted(profile)));
+      check('a file is opened and changed; the change is kept by the app as that file\'s', await keptWith('x') && await waitFor(() => kept.noted(profile)?.file === F && kept.noted(profile).dirty === true, 10000), JSON.stringify(kept.noted(profile)));
       stub.nextSave = { canceled: false, filePath: G };
       wc.send('menu', 'saveAs');
       check('名前を付けて保存 under another name: the drawing is that file\'s, saved', await until(`window.__konaiDebug.state.filePath === ${JSON.stringify(G)} && window.__konaiDebug.state.dirty === false`, 15000) && onDisk(G) === 'one,x' && onDisk(F) === 'one', `${onDisk(F)} / ${fs.existsSync(G) ? onDisk(G) : 'no g'}`);
