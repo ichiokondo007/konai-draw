@@ -196,9 +196,12 @@ app.whenReady().then(async () => {
   const newNamed = async (name) => { await menu('new'); await until(`document.title === ${JSON.stringify(`${name} — konai-draw`)}`, 10000); };
   /** What the page asked of the works so far is done (the last write of a drawing that was left, a work taken away). */
   const settled = () => js('window.__konaiDebug.flushWork().then(() => true)');
-  /** The drawing the app keeps by itself, once it holds `word` (the autosave's second is waited for). */
-  // (A work's drawing is written before its meta — its name: what is looked at right after `keptWith` is waited for, too.)
-  const keptWith = (word) => waitFor(() => { const w = kept.latest(profile); return !!w && texts(w.text).split(',').includes(word); });
+  /**
+   * The drawing the app keeps by itself, once it holds `word` (the autosave's second is waited for) — and once its
+   * meta speaks of that drawing: a work's drawing is written before its meta (its name, its file), and what is
+   * read between the two — from the disk, or in the list of the works — is a work with no name yet.
+   */
+  const keptWith = (word) => waitFor(() => { const w = kept.latest(profile); return !!w && w.meta !== null && texts(w.text).split(',').includes(word); });
   const count = () => kept.works(profile).length;
   const onDiskNames = () => kept.works(profile).map((w) => `${w.meta?.file ? path.basename(w.meta.file.path) : w.meta?.name ?? '?'}=${texts(w.text)}`).sort().join(' / ');
 
@@ -359,8 +362,10 @@ app.whenReady().then(async () => {
     check('a new drawing in place of a draft asks nothing', stub.asked === 0 && stub.boxes.length === 0 && (await now()).texts === '' && (await now()).title === '無題 2 — konai-draw', JSON.stringify([stub.boxes, await now()]));
     await draw('fresh', 240);
     check('the new drawing is kept as a work of its own', await keptWith('fresh') && (await now()).work !== was && kept.latest(profile).id === (await now()).work, JSON.stringify([was, (await now()).work]));
+    // (The list is read once the names are on the disk: see `keptWith`.)
+    const both = await waitFor(() => onDiskNames() === '無題 1=kept / 無題 2=fresh', 10000);
     const listed = await js('window.konai.worksList()');
-    check('… and the draft before is kept as it was, open no more: both are in the list, the new one first', count() === 2 && listed.map((w) => `${w.name}${w.open ? '(open)' : ''}`).join(' | ') === '無題 2(open) | 無題 1' && onDiskNames() === '無題 1=kept / 無題 2=fresh', `${JSON.stringify(listed)} ${onDiskNames()}`);
+    check('… and the draft before is kept as it was, open no more: both are in the list, the new one first', both && count() === 2 && listed.map((w) => `${w.name}${w.open ? '(open)' : ''}`).join(' | ') === '無題 2(open) | 無題 1' && onDiskNames() === '無題 1=kept / 無題 2=fresh', `${JSON.stringify(listed)} ${onDiskNames()}`);
   } else if (step === 'pictures') {
     const picturesOf = () => { const w = kept.latest(profile); try { return fs.readdirSync(path.join(w.dir, 'images')).length; } catch { return 0; } };
     check('the list the start shows has both drafts', said(first) === 'draft:無題 2 | draft:無題 1', said(first));
@@ -378,7 +383,8 @@ app.whenReady().then(async () => {
     check('another drawing with the same picture is opened', second.file === P2 && second.texts === 'p2' && second.pictures === 'pic', JSON.stringify(second));
     // The picture was handed over for the drawing before: this drawing's work gets it anew.
     check('the picture is kept beside this drawing too — a work of its own', await keptWith('p2') && await waitFor(() => picturesOf() === 1) && !!firstWork && (await now()).work !== firstWork && kept.latest(profile).id === (await now()).work, `${picturesOf()} ${firstWork} ${(await now()).work}`);
-    check('… and the work of the file before, which had nothing unsaved, is not kept', !fs.existsSync(path.join(profile, 'works', firstWork)) && stub.asked === 0, fs.readdirSync(path.join(profile, 'works')).join(' '));
+    // (Taken away once what was still to be written of it is written: waited for.)
+    check('… and the work of the file before, which had nothing unsaved, is not kept', await waitFor(() => !fs.existsSync(path.join(profile, 'works', firstWork)), 10000) && stub.asked === 0, fs.readdirSync(path.join(profile, 'works')).join(' '));
     await draw('more', 640);
     check('a change after that is unsaved', (await now()).dirty === true && await keptWith('more'));
     ending = 'system';
@@ -589,7 +595,10 @@ app.whenReady().then(async () => {
   } else if (step === 'early-after') {
     // Drawn again while this start is held up — which then finds the draft of the start before.
     check('something is drawn while the start is held up once more', early.started === false && s0.texts === 'early', JSON.stringify([early, s0]));
-    check('the start over, the list is shown over that drawing (there is a draft to go on with), which is in it as the open one; closed with Esc, the drawing stays', said(first) === 'draft:無題 2(open) | draft:無題 1' && (await esc(), (await now()).texts === 'early') && (await now()).title === '● 無題 2 — konai-draw', `${said(first)} ${JSON.stringify(await now())}`);
+    // (The list comes once the drawing that was begun is written — a moment after the start is over: waited for.)
+    await until(`!document.getElementById('works-window').hidden`, 10000);
+    const shown = await cards();
+    check('the start over, the list is shown over that drawing (there is a draft to go on with), which is in it as the open one; closed with Esc, the drawing stays', said(shown) === 'draft:無題 2(open) | draft:無題 1' && (await esc(), (await now()).texts === 'early') && (await now()).title === '● 無題 2 — konai-draw', `${said(shown)} ${JSON.stringify(await now())}`);
     await settled();
     check('both are kept: the draft of the start before, and this one', await keptWith('early') && await waitFor(() => onDiskNames() === '無題 1=early / 無題 2=early', 10000), onDiskNames());
   } else if (step === 'template') {
