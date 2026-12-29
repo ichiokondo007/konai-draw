@@ -1,14 +1,14 @@
 // Electron main process: window, menu and file IPC.
 // Bundled by esbuild into out/main.cjs, so __dirname is out/ at run time.
 import { replaceFile } from './replaceFile.ts';
-import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, nativeImage, shell } from 'electron';
+import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, nativeImage, powerMonitor, shell } from 'electron';
 import type { MenuItemConstructorOptions, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { fstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
-import type { DiscardChoice, OpenedFile, PickedImage, PickedImages } from '../konai-api.ts';
+import type { DiscardChoice, OpenedFile, PickedImage, PickedImages, RevertedFile } from '../konai-api.ts';
 import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
@@ -50,6 +50,10 @@ const IMAGE_TYPES: Readonly<Record<string, string>> = { png: 'image/png', jpg: '
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 /** How long to wait for the page to save before closing anyway. */
 const FLUSH_TIMEOUT = 2000;
+/** How long the page has to say that it heard the window is to be closed: one that says nothing (it hangs, or is not there yet) is not asked, and the window closes as it always did. */
+const CLOSE_HEARD_MS = 2000;
+/** For how long after the system said that it ends the session (or told the app to end) a window closes unasked. */
+const ENDING_MS = 60000;
 
 /** Paths the user picked in a dialog. The renderer may only overwrite these. */
 const approvedPaths = new Set<string>();
@@ -85,10 +89,20 @@ if (instance) process.on('exit', () => { instance?.release(); });
 /** A non-null object (arrays too), whose fields can be read and checked one by one. */
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
 
+/** How many windows of the system's the app shows just now and waits for (a question, a place to save, a file to open): while one is there, the app's window is not closed by a press on × (see createWindow). */
+let dialogsOpen = 0;
+async function shown<T>(dialogOf: () => Promise<T>): Promise<T> {
+  dialogsOpen++;
+  try {
+    return await dialogOf();
+  } finally {
+    dialogsOpen--;
+  }
+}
 // The dialogs belong to the window when there is one.
-const showOpenDialog = (options: OpenDialogOptions) => (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options));
-const showSaveDialog = (options: SaveDialogOptions) => (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options));
-const showMessageBox = (options: MessageBoxOptions) => (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options));
+const showOpenDialog = (options: OpenDialogOptions) => shown(() => (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options)));
+const showSaveDialog = (options: SaveDialogOptions) => shown(() => (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options)));
+const showMessageBox = (options: MessageBoxOptions) => shown(() => (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)));
 
 /** Whether there is anything of that name: a file, a folder, a link that leads nowhere. What cannot be told counts as there. */
 const isThere = (file: string): Promise<boolean> => fs.lstat(file).then(() => true, (err: NodeJS.ErrnoException) => err?.code !== 'ENOENT');
@@ -182,6 +196,7 @@ async function showAbout(): Promise<void> {
   if (response === box.openRepository) await shell.openExternal(REPOSITORY_URL);
 }
 
+const REVERT_ITEM = 'revert';
 function buildMenu(): Menu {
   const item = (label: string, accelerator: string, action: string): MenuItemConstructorOptions => ({ label, ...(accelerator ? { accelerator } : {}), click: () => sendMenu(action) });
   return Menu.buildFromTemplate([
@@ -195,6 +210,8 @@ function buildMenu(): Menu {
         { type: 'separator' },
         item('保存', 'CmdOrCtrl+S', 'save'),
         item('名前を付けて保存…', 'CmdOrCtrl+Shift+S', 'saveAs'),
+        // Only for a drawing of a file that has unsaved changes (the page says which it is: 'set-title').
+        { ...item('保存済みの中身に戻す', '', 'revert'), id: REVERT_ITEM, enabled: false },
         item('PNG で書き出し…', 'CmdOrCtrl+Shift+E', 'exportPng'),
         item('SVG で書き出し…', '', 'exportSvg'),
         { type: 'separator' },
@@ -240,24 +257,107 @@ function createWindow(): void {
   created.webContents.on('will-navigate', (e) => e.preventDefault());
   created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   created.on('page-title-updated', (e) => e.preventDefault());
-  // Give the page one chance to write the autosave before the window goes away.
-  let flushed = false;
-  created.on('close', (e) => {
+  // The window is to be closed (×, 終了, the app told to quit). The page is asked first whether it may be
+  // (app.ts `mayClose`): a drawing of a file with unsaved changes is asked about there — save, do not save, or
+  // stay. Then the page gets one chance to write what it keeps by itself, and the window goes.
+  // Nobody is asked when the system ends the session, or tells the app to end (see `systemEnds`): the window
+  // closes as it always did, and what was not saved is kept by the app (the file is opened with it the next time).
+  // Never a window that cannot be closed: a page that does not say it heard (it hangs, or is not there yet) is
+  // not asked; a second × while the page is busy — saving to a disk that does not answer — closes without
+  // waiting longer; and what the page throws counts as "close". A × while a question of the app's is on the
+  // screen does nothing: that question is answered first.
+  let flushed = false, leaving = false;
+  const leave = (): void => {
+    if (leaving) return;
+    leaving = true;
     windowClosing = true;
-    if (flushed || created.webContents.isDestroyed() || created.webContents.isCrashed()) return;
-    e.preventDefault();
-    flushed = true;
+    closeAsked = null;
     const closing = created;
     const finish = (): void => {
       clearTimeout(timer);
       ipcMain.removeListener('flushed', finish);
+      flushed = true;
       if (!closing.isDestroyed()) closing.close();
     };
     const timer = setTimeout(finish, FLUSH_TIMEOUT);
     ipcMain.once('flushed', finish);
-    closing.webContents.send('flush');
+    if (closing.webContents.isDestroyed()) finish();
+    else closing.webContents.send('flush');
+  };
+  created.on('close', (e) => {
+    if (flushed || created.webContents.isDestroyed() || created.webContents.isCrashed()) {
+      windowClosing = true;
+      return;
+    }
+    e.preventDefault();
+    if (leaving) return;
+    if (endingUnasked()) return leave();
+    // (Asked already, and the page has not answered: with no question on the screen it is busy — not waited for longer.)
+    if (closeAsked) {
+      if (dialogsOpen === 0) leave();
+      return;
+    }
+    if (dialogsOpen > 0) return;
+    const asked = { n: ++closeAskedNo, page: created.webContents, heard: false, timer: setTimeout(() => { if (closeAsked === asked && !asked.heard) leave(); }, CLOSE_HEARD_MS), go: leave };
+    closeAsked = asked;
+    created.webContents.send('close-asked', asked.n);
   });
-  created.on('closed', () => { win = null; pageReady = false; drawingFile = null; });
+  // Windows ends the session (shutdown, restart, log-off): the process is ended right after — no window is
+  // closed, nothing is asked. The page writes what it keeps by itself once more while there is time.
+  const sessionEnds = (): void => {
+    systemEnds();
+    if (!created.webContents.isDestroyed()) created.webContents.send('flush');
+  };
+  // (Typed for Windows only: the names are given as they are.)
+  created.on('query-session-end' as 'session-end', sessionEnds);
+  created.on('session-end', sessionEnds);
+  created.on('closed', () => { win = null; pageReady = false; drawingFile = null; closeAsked = null; showRevert(false); });
+}
+
+// ---- closing: asked first; not when the system ends the session ----
+/** The asking of the page whether its window may be closed, while it is not answered: its number, the page, whether the page said it heard, and what closes the window. */
+let closeAsked: { n: number; page: Electron.WebContents; heard: boolean; timer: NodeJS.Timeout; go: () => void } | null = null;
+let closeAskedNo = 0;
+ipcMain.on('close-heard', (e, n: unknown) => {
+  if (!closeAsked || e.sender !== closeAsked.page || n !== closeAsked.n) return;
+  closeAsked.heard = true;
+  clearTimeout(closeAsked.timer);
+});
+// The page's answer: true — the window may close (nothing unsaved, or saved, or given up); false — it stays.
+ipcMain.on('close-answer', (e, n: unknown, may: unknown) => {
+  if (!closeAsked || e.sender !== closeAsked.page || n !== closeAsked.n) return;
+  const { go, timer } = closeAsked;
+  clearTimeout(timer);
+  closeAsked = null;
+  if (may !== false) go();
+});
+/**
+ * Until when a window closes unasked (ms; 0: never said). The system ends the session — shutdown, restart,
+ * log-out — or tells the app to end: a question then would hold the system up (or be killed with the app, half
+ * answered). What was not saved is not lost: the app keeps it, and the file is opened with it the next time.
+ *   Linux    the session's end reaches the app as a signal (SIGTERM; SIGHUP, SIGINT from a terminal).
+ *   macOS    the system says that it powers off or logs out (powerMonitor 'shutdown'), then tells the app to quit.
+ *   Windows  the window is told (query-session-end, session-end: createWindow), and the process is ended at once.
+ * Only for a while: a shutdown another program held up leaves the app running, and its next × asks again.
+ */
+let endingUntil = 0;
+const endingUnasked = (): boolean => Date.now() < endingUntil;
+function systemEnds(): void {
+  endingUntil = Date.now() + ENDING_MS;
+}
+/**
+ * The signals that tell the app to end are heard from here on (called once Electron is ready: its own handlers,
+ * which quit the app, are set while it starts, and take the place of any set before — a signal that comes
+ * earlier quits an app that has no window yet). A handler of ours takes the place of Electron's: so it quits.
+ */
+function hearSignals(): void {
+  if (process.platform === 'win32') return;
+  for (const signal of ['SIGTERM', 'SIGHUP', 'SIGINT'] as const) process.on(signal, () => { systemEnds(); app.quit(); });
+}
+/** ファイル → 保存済みの中身に戻す can be pressed, or not. */
+function showRevert(on: boolean): void {
+  const item = Menu.getApplicationMenu()?.getMenuItemById(REVERT_ITEM);
+  if (item) item.enabled = on;
 }
 
 /** The drawing in `file` — one the person chose in the dialog, or named when the app was started — for the page to open. */
@@ -360,6 +460,10 @@ async function tellUnopened(more: number): Promise<void> {
 /** A knock at the door: another konai-draw was started — with `file`, or (`show`) with no drawing at all. */
 async function answerKnock({ file, take, more = 0, show = false }: Knock): Promise<DoorAnswer> {
   const first = (await instance?.first) === true;
+  // (The person is being asked whether the window is to close: the question is theirs to answer first — the window
+  // comes to the front with it, and takes no drawing meanwhile. The start asks again, as of a window being closed:
+  // closed, the start is the app and opens its drawing; kept, this app takes it then.)
+  const asking = closeAsked !== null;
   if (show) {
     // Started with no drawing: this app's window to the front, its drawing as it is — nothing is read, nothing asked.
     // (Not a window that is being closed: the start waits for this app to be gone, and is the app then.)
@@ -378,6 +482,10 @@ async function answerKnock({ file, take, more = 0, show = false }: Knock): Promi
     return { has: true, first, taken: false };
   }
   if (!take) return { has: false, first, taken: false };
+  if (asking) {
+    front();
+    return { has: false, first, taken: false };
+  }
   // Taken before there is a window too (the app is starting): kept until the page is there.
   // (Whether it is the drawing open after all — the page was still starting — is asked by the page: 'asked-is-open'.)
   askToOpen(file, more);
@@ -701,6 +809,32 @@ ipcMain.handle('save-prefs', async (_e, obj: unknown): Promise<void> => {
   });
   await prefsSaved;
 });
+// 保存済みの中身に戻す: the drawing of `file` — one the user opened or saved — is to be its file's content again,
+// what was not saved given up. Asked first, here: the page gets the file's content only after the person said so.
+// A file that is gone, cannot be read or is no drawing is not gone back to: said, and the drawing stays as it is,
+// with its changes (the page takes its work away only once it has the file's drawing: editor/files.ts).
+ipcMain.handle('revert-file', async (_e, file: unknown): Promise<RevertedFile> => {
+  if (typeof file !== 'string' || !approvedPaths.has(file)) return { ok: false };
+  const { response } = await showMessageBox({
+    type: 'warning',
+    message: '保存されなかった変更を捨てて、保存済みの中身に戻しますか？',
+    detail: `${path.basename(file)} を読み直します。捨てた変更は、元に戻せません。`,
+    buttons: ['戻す', 'キャンセル'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+  });
+  if (response !== 0) return { ok: false };
+  // (Being saved just now: read once it is written.)
+  await saves.over(file);
+  const text = await readText(file);
+  if (text === null || !parseScene(text).ok) {
+    dialog.showErrorBox('戻せませんでした', `${text === null ? 'ファイルを読めません。' : 'ファイルを図として読めません。'}変更は、そのまま残っています。\n${file}`);
+    return { ok: false };
+  }
+  handedRevisions.set(file, revisionOfText(text));
+  return { ok: true, text };
+});
 // What is asked before a drawing with unsaved changes is replaced. Only of a drawing saved to a file: one with
 // no file is kept by the app as a draft, and nothing is asked (editor/files.ts `mayReplace`) — but for a draft
 // the app could not keep (`lost`: 'drawing'): that one would be gone, and is asked about as it always was.
@@ -747,9 +881,11 @@ const chat = registerChatIpc({
 });
 app.on('before-quit', () => { chat.end(); });
 // With the title, the page says which file its drawing is (null: none): what a knock at the door is answered from.
-ipcMain.on('set-title', (_e, text: unknown, file: unknown) => {
+// And whether it has unsaved changes (`dirty`): a file's drawing that has can go back to what is saved (the menu's item).
+ipcMain.on('set-title', (_e, text: unknown, file: unknown, dirty: unknown) => {
   if (win && !win.isDestroyed() && typeof text === 'string') win.setTitle(text.slice(0, 200));
   drawingFile = typeof file === 'string' && approvedPaths.has(file) ? file : null;
+  showRevert(drawingFile !== null && dirty === true);
 });
 
 /**
@@ -887,6 +1023,7 @@ async function renderAndQuit(): Promise<void> {
 }
 
 app.whenReady().then(async () => {
+  if (APP_START) hearSignals();
   if (MCP_MODE) return;
   if (RENDER_MODE) {
     void renderAndQuit();
@@ -911,7 +1048,11 @@ app.whenReady().then(async () => {
       return;
     }
   }
-  if (process.platform === 'darwin') app.dock?.setIcon(APP_ICON);
+  if (process.platform === 'darwin') {
+    app.dock?.setIcon(APP_ICON);
+    // macOS powers off, restarts or logs the person out: it says so, and then tells the app to quit (see `systemEnds`).
+    powerMonitor.on('shutdown', systemEnds);
+  }
   Menu.setApplicationMenu(buildMenu());
   createWindow();
   app.on('activate', () => {

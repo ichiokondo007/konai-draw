@@ -16,6 +16,7 @@ import type { Box, DrawElement } from '../core/types.ts';
 import { createImageStore } from '../imageStore.ts';
 import type { ImageStore } from '../imageStore.ts';
 import type { OpenedFile } from '../konai-api.ts';
+import type { SetAside } from '../core/works.ts';
 
 const EXPORT_PADDING = 10;
 const SELECTION_FILE_NAME = '選択範囲.png';
@@ -62,6 +63,8 @@ export function installFiles(editor: Editor): void {
     editor.leaveWork({ file: filePath, ...as });
     // (Whatever brought it — a file opened, a drawing handed over, a draft chosen: the list of drafts has its answer.)
     editor.closeWorks();
+    // (What the bar said was about the drawing before.)
+    editor.hideNotice();
     editor.action = null;
     editor.nudging = false;
     images.replaceAll(result.files ?? {});
@@ -110,7 +113,7 @@ export function installFiles(editor: Editor): void {
       if (!editor.workKept() || await editor.keepWork()) return 'yes';
       lost = 'drawing';
     } else if (!state.dirty) return 'yes';
-    const choice = await api.confirmDiscard(lost);
+    const choice = await editor.ask(() => api.confirmDiscard(lost));
     if (choice === 'discard') return 'yes';
     if (choice === 'save') {
       await saveFile(false);
@@ -185,16 +188,17 @@ export function installFiles(editor: Editor): void {
       editor.toast(`このファイルは開けませんでした（${result.error}）`);
       return;
     }
-    // The file has changes of a time before that were not saved (the app was closed, or died, with them): it is
-    // opened with them — when the file is still as the app left it. One that changed meanwhile is opened as it is
-    // now; the changes stay where they are, in the list of drafts.
-    let aside = false;
+    // The file has changes of a time before that were not saved (the app died, or was ended by the system, with
+    // them): it is opened with them — when the file is still as the app left it —, and a bar says so. One that
+    // changed meanwhile is opened as it is now, as was asked for; the changes are a draft from then on, in the
+    // list of drafts, and a bar says where they are.
+    let aside: { id: string; kept: SetAside } | null = null;
     if (file.path) {
       const now = drawing, at = state.edits;
       const kept = api ? await api.workOfFile(file.path).catch(() => null) : null;
       const came = kept === null ? 'none' : await openWork(kept, { file: file.path, drawing: now, edits: at });
       if (came === 'opened' || came === 'busy') return;
-      aside = came === 'other';
+      if (kept !== null && typeof came === 'object') aside = { id: kept, kept: came.aside };
     }
     // (The drawing that was in a picture is a draft, named after the picture — and somebody's: kept, though nothing is changed in it.)
     loadScene(result, file.path, file.from && !file.path ? { name: file.from.replace(/\.png$/i, ''), touched: true } : {});
@@ -202,7 +206,7 @@ export function installFiles(editor: Editor): void {
     // The file is followed from here on: what changes in it outside comes into the drawing (liveSync.ts).
     if (file.path) editor.liveArm(file.text);
     if (file.from) editor.toast(`${file.from} に入っていた図を開きました（保存すると、新しい .konai になります）`);
-    if (aside && file.path) editor.toast(`${file.path.split(/[\\/]/).pop()} には、前回保存されなかった変更が残っています（ファイル → 下書きの一覧…）`);
+    if (aside && file.path) tellAside(file.path.split(/[\\/]/).pop() ?? file.path, aside.id, aside.kept);
     // The folder it lies in may have settings of its own.
     await editor.loadSettings().catch(() => undefined);
   }
@@ -215,7 +219,7 @@ export function installFiles(editor: Editor): void {
    * or cannot be read is not touched — the drawing then comes as a draft, and that is said. The file is looked at
    * only now, not when the list is shown. False: it was not opened (the person kept their drawing, or it cannot be read).
    */
-  async function openWork(id: string, withFile: { file: string; drawing: number; edits: number } | null = null): Promise<'opened' | 'no' | 'busy' | 'other'> {
+  async function openWork(id: string, withFile: { file: string; drawing: number; edits: number } | null = null): Promise<'opened' | 'no' | 'busy' | { aside: SetAside }> {
     if (!api || editor.action) return withFile ? 'busy' : 'no';
     if (editor.editing) editor.finishEditing();
     // (The drawing that is open: there is nothing to do.)
@@ -232,18 +236,18 @@ export function installFiles(editor: Editor): void {
       if (saved) await api.workLeave(id).catch(() => false);
       if (busy) editor.toast(withFile ? '操作の途中だったので、ファイルを開くのをやめました（もう一度開いてください）' : '操作の途中だったので、開くのをやめました（もう一度選んでください）');
       else if (!withFile) editor.toast('この図は開けませんでした');
-      // (With its file: changes that cannot be read are no reason not to open the file as it is.)
-      return busy ? 'busy' : withFile ? 'other' : 'no';
+      // (With its file: changes that cannot be read are no reason not to open the file as it is. Nothing is said of them: there is nothing to go to.)
+      return busy ? 'busy' : withFile ? { aside: { kept: 'none' } } : 'no';
     }
     if (editor.editing) editor.finishEditing();
     const link = saved.link;
     const inFile = link && link.text !== null ? parse(link.text) : null;
     const plan = reopenPlan(link, !!inFile?.ok);
-    // The file was asked for, and these changes do not come with it (it changed meanwhile): they are left where
-    // they are — the file is opened as it is now.
+    // The file was asked for, and these changes do not come with it (it changed meanwhile): the file is opened as
+    // it is now — and never written here —, and the changes are a draft from now on (main/worksIpc.ts
+    // `work-set-aside`): in the list of drafts, whether or not the person reads what the bar says.
     if (withFile && (plan.file === null || plan.show === 'file')) {
-      await api.workLeave(id).catch(() => false);
-      return 'other';
+      return { aside: await api.workSetAside(id).catch((): SetAside => ({ kept: 'file' })) };
     }
     const fromFile = plan.show === 'file' && inFile?.ok ? inFile : null;
     // It goes on as the work it was. One that comes with no file though it had one (the file is gone, unreadable,
@@ -257,11 +261,102 @@ export function installFiles(editor: Editor): void {
     // The file is followed from here on, as when it is opened (liveSync.ts).
     if (plan.file && link) editor.liveArm(link.text);
     editor.afterChange();
-    if (plan.say) editor.toast(plan.say);
-    else if (withFile) editor.toast('前回、保存されなかった変更を戻しました');
+    // Told in a bar that stays (noticeBar.ts): the drawing holds more than its file does — or came with no file.
+    if (plan.say) editor.showNotice({ kind: 'draft', text: plan.say });
+    else if (plan.file && state.dirty) {
+      editor.showNotice({
+        kind: 'restored', untilChanged: true,
+        text: `前回、保存されなかった変更を戻しました${saved.older > 0 ? '（それより前の変更は、下書きの一覧に残しました）' : ''}`,
+        actions: [{ id: 'revert', label: '保存済みの中身に戻す', run: revertToSaved }],
+      });
+    }
     // The folder it lies in may have settings of its own.
     await editor.loadSettings().catch(() => undefined);
     return 'opened';
+  }
+
+  /** The bar that says where the changes of `name` (a file opened as it is now) are: a draft, with a button that opens it. */
+  function tellAside(name: string, id: string, kept: SetAside) {
+    // (Nothing was in them: nothing is kept, nothing said.)
+    if (kept.kept === 'none') return;
+    if (kept.kept === 'draft') {
+      editor.showNotice({
+        kind: 'aside',
+        text: `${name} は、閉じている間に変わっていました。前回保存されなかった変更は、下書き「${kept.name}」に残しました`,
+        actions: [{ id: 'open-draft', label: 'その下書きを開く', run: () => openWork(id) }],
+      });
+      return;
+    }
+    // (They could not be made a draft — a full disk: they are still in the list, as that file's.)
+    editor.showNotice({
+      kind: 'aside',
+      text: `${name} は、閉じている間に変わっていました。前回保存されなかった変更は、下書きの一覧に残っています`,
+      actions: [{ id: 'open-list', label: '下書きの一覧…', run: () => chooseWork() }],
+    });
+  }
+
+  /**
+   * 保存済みの中身に戻す (the bar's button, ファイル in the menu): the drawing of a file that has unsaved changes
+   * goes back to what its file holds. Asked first — by the app itself, which reads the file only on the person's
+   * word (main.ts `revert-file`). The changes are given up only once the file's drawing is here: a file that is
+   * gone or cannot be read leaves the drawing as it is, changes and all. The file is not written; the work that
+   * held the changes is taken away as the file's drawing takes its place (leaveWork) — an app that dies on the
+   * way has either the changes still, or the file as it is: never neither.
+   */
+  async function revertToSaved(): Promise<void> {
+    if (!api || editor.action || editor.asking()) return;
+    if (editor.editing) editor.finishEditing();
+    const file = state.filePath;
+    if (!file || !state.dirty) return;
+    const of = drawing;
+    const got = await editor.ask(() => api.revertFile(file));
+    if (!got.ok || of !== drawing || state.filePath !== file) return;
+    const result = parse(got.text);
+    if (editor.action || !result.ok) {
+      editor.toast(result.ok ? '操作の途中だったので、戻すのをやめました（もう一度選んでください）' : '保存済みの中身に戻せませんでした（変更はそのまま残っています）');
+      return;
+    }
+    if (editor.editing) editor.finishEditing();
+    loadScene(result, file);
+    showUnseen(result.appState);
+    editor.liveArm(got.text);
+    editor.toast('保存済みの中身に戻しました');
+    await editor.loadSettings().catch(() => undefined);
+  }
+
+  /**
+   * Whether the window may be closed (asked by the app before it closes: main.ts). A draft, and a file's drawing
+   * with nothing unsaved, close unasked: the draft is kept by the app. A file's drawing with unsaved changes is
+   * asked about: saved — closed once it is written (not when it could not be: a place that cannot be written, a
+   * question about writing over answered with no); not saved — the work that holds the changes is taken away, and
+   * the window closes; cancelled — it stays. A drawing linked to its file (liveSync.ts: its changes are saved by
+   * themselves) is saved so once more first, and asked about only when that left something unsaved.
+   * Before the question the changes are in their work as they are now: an app ended while the question is on the
+   * screen (by the system, by a crash) leaves them, and the file is opened with them the next time.
+   */
+  async function mayClose(): Promise<boolean> {
+    if (!api) return true;
+    // (A question is on the screen already: that one is answered first.)
+    if (editor.asking()) return false;
+    // What the person is in the middle of is ended as it is (not thrown away).
+    editor.endAction();
+    editor.endNudge();
+    editor.cancelTableColors();
+    if (editor.editing) editor.finishEditing();
+    if (!state.filePath) return true;
+    if (state.dirty && state.live?.linked && state.live.autosave) await saveFile(false, true).catch(() => false);
+    if (!state.dirty) return true;
+    await editor.flushAutosave();
+    const of = drawing;
+    const choice = await editor.ask(() => api.confirmDiscard('changes'));
+    // (Another drawing came into the window while the question was there: this answer is not about it.)
+    if (choice === 'cancel' || of !== drawing) return false;
+    if (choice === 'save') {
+      await saveFile(false);
+      return of === drawing && !state.dirty;
+    }
+    await editor.dropWork();
+    return true;
   }
 
   /**
@@ -562,6 +657,8 @@ export function installFiles(editor: Editor): void {
   editor.newFile = newFile;
   editor.freshDrawing = freshDrawing;
   editor.openWork = async (id) => (await openWork(id)) === 'opened';
+  editor.mayClose = mayClose;
+  editor.revertToSaved = revertToSaved;
   editor.chooseWork = chooseWork;
   editor.openFile = openFile;
   editor.openAsked = openAsked;

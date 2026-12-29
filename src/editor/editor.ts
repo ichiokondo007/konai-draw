@@ -315,6 +315,15 @@ export interface EditorState {
 
 /** A scene to show: a parsed file, or a new empty one. */
 export type SceneData = { elements: DrawElement[]; appState: AppState; files?: Files };
+/** What the bar of changes that were not saved says (noticeBar.ts). */
+export interface Notice {
+  /** Which it is: 'restored' — a file came with its changes; 'aside' — a file came as it is now, its changes are a draft; 'draft' — changes came as a draft, their file not with them. */
+  kind: 'restored' | 'aside' | 'draft';
+  text: string;
+  actions?: { id: string; label: string; run: () => unknown }[];
+  untilChanged?: boolean;
+}
+
 /** What is chosen in the list of drafts (worksWindow.ts): a work to open, a new drawing, a file to be asked for. */
 export type WorkChoice = { kind: 'work'; id: string } | { kind: 'new' } | { kind: 'open' };
 
@@ -481,6 +490,32 @@ export interface Editor {
   closeWorks(): void;
   /** Whether the list of drafts is shown. */
   worksShown(): boolean;
+  /**
+   * A question of the app's (a window of the system's: unsaved changes, going back to what is saved) is put, and
+   * its answer waited for. While it is on the screen the drawing takes no key, no cut or paste and no command of
+   * the menu (`asking`): what the person does then is answering it.
+   */
+  ask<T>(question: () => Promise<T>): Promise<T>;
+  /** Whether a question of the app's is on the screen. */
+  asking(): boolean;
+  /**
+   * The work of the open drawing — a file's, whose unsaved changes the person chose to give up as the window
+   * closes — is taken away, and not written again while the drawing stays as it is.
+   */
+  dropWork(): Promise<void>;
+  /**
+   * The bar that tells of changes that were not saved (noticeBar.ts) — it stays until it is closed, or what it
+   * speaks of is over. `untilChanged`: it goes once something is drawn or the drawing is saved. `actions`: its
+   * buttons, before 閉じる.
+   */
+  showNotice(notice: Notice): void;
+  hideNotice(): void;
+  /** The bar looks whether what it speaks of is over (called with every change of the drawing's name or state). */
+  watchNotice(): void;
+  /** Whether the window may be closed: a file's drawing with unsaved changes is asked about (save, do not save, stay). */
+  mayClose(): Promise<boolean>;
+  /** 保存済みの中身に戻す: the drawing of a file goes back to what the file holds, after the person said so. */
+  revertToSaved(): Promise<void>;
   openFile(): Promise<void>;
   /**
    * Saves the drawing to its file, or asks for one (`saveAs`, or a drawing that has none). Whether it was saved: it
@@ -933,9 +968,10 @@ export function createEditor(): Editor {
     const doc = docName(state.filePath, state.dirty, workName);
     const title = `${doc.shown} — ${APP_NAME}`;
     document.title = title;
-    api?.setTitle(title, state.filePath);
+    api?.setTitle(title, state.filePath, state.dirty);
     // The same name at the top left of the page (topRow.ts): every way a drawing gets its name or loses it comes here.
     editor.showDocName(doc);
+    editor.watchNotice();
   }
 
   function scheduleAutosave() {
@@ -963,6 +999,8 @@ export function createEditor(): Editor {
   let workTouched = false, workFrom = 0;
   /** `state.edits` when the work was last written (-1: not yet): a write after nothing but the view moved leaves the time of the last change as it is. */
   let workWritten = -1;
+  /** `state.edits` when the work was given up (-1: it was not): nothing is written while the drawing is as it was then (see dropWork). */
+  let droppedAt = -1;
   /** What is asked of the works, one after another: the last write of a drawing that is left comes before anything of the one after it. */
   let writingWork: Promise<void> = Promise.resolve();
   const inTurn = (job: () => Promise<void>): Promise<void> => (writingWork = writingWork.then(job).catch(() => undefined));
@@ -1006,6 +1044,7 @@ export function createEditor(): Editor {
     workTouched = false;
     workFrom = state.edits;
     workWritten = -1;
+    droppedAt = -1;
     autosavedImages.clear();
     if (next.work) {
       // A work that was kept comes back: it goes on as the work it was.
@@ -1041,6 +1080,8 @@ export function createEditor(): Editor {
   async function writeWorkOnce(): Promise<boolean> {
     if (!api) return true;
     const no = workNo;
+    // Given up as the window closes: not written again, as long as nothing more is drawn.
+    if (droppedAt === state.edits) return true;
     // A new drawing nobody drew in is not kept: no folder is made for it.
     if (!state.filePath && !touchedNow() && workWritten === -1) return true;
     if (!workId) {
@@ -1087,6 +1128,34 @@ export function createEditor(): Editor {
     clearTimeout(autosaveTimer);
     await writeAutosave();
     return no === workNo && workId !== null && workWritten >= edits;
+  }
+
+  /**
+   * The person chose not to save (asked as the window closes: app.ts `mayClose`): the work — the file's changes
+   * that are not saved — is taken away, as when another drawing takes the place of one given up (leaveWork), and
+   * the closing window's last write does not make it again. Should the window stay after all and something more
+   * be drawn, that is kept as ever: a work of its own.
+   */
+  async function dropWork(): Promise<void> {
+    if (!api) return;
+    clearTimeout(autosaveTimer);
+    const left = workId;
+    droppedAt = state.edits;
+    workId = null;
+    workWritten = -1;
+    autosavedImages.clear();
+    if (left) await inTurn(async () => { await api.workDiscard(left); });
+  }
+
+  /** How many questions of the app's are on the screen (see Editor.ask). */
+  let questions = 0;
+  async function ask<T>(question: () => Promise<T>): Promise<T> {
+    questions++;
+    try {
+      return await question();
+    } finally {
+      questions--;
+    }
   }
 
   function startAutosave() {
@@ -1295,6 +1364,9 @@ export function createEditor(): Editor {
     pickWork: notInstalled('pickWork'),
     closeWorks: () => undefined,
     worksShown: () => false,
+    ask, asking: () => questions > 0, dropWork,
+    showNotice: () => undefined, hideNotice: () => undefined, watchNotice: () => undefined,
+    mayClose: notInstalled('mayClose'), revertToSaved: notInstalled('revertToSaved'),
     openFile: notInstalled('openFile'), openAsked: notInstalled('openAsked'),
     saveFile: notInstalled('saveFile'),
     savesOver: notInstalled('savesOver'),

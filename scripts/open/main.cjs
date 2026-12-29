@@ -8,7 +8,7 @@
 //   state            what is open: its file, whether it is unsaved, its words; the list of drafts when it is
 //                    shown (`list`: its cards, as kind:name, the open one marked; null: not shown); how often the
 //                    person was asked about unsaved work, how often the window was brought to the front, what
-//                    could not be opened
+//                    could not be opened; the bar that stays (`bar`: its words, then its buttons; '' when there is none)
 //   draw <word>      one more box in the drawing (a change that is not saved)
 //   answer <n>       what the person answers from here on when asked about unsaved work: 0 save, 1 do not, 2 cancel
 //   menu <name>      a command of the menu (new, save)
@@ -17,7 +17,13 @@
 //   pick <n>         the n-th card of the list is pressed
 //   esc              Esc is pressed
 //   minimized        the window counts as minimized from here on, until the app restores it (`restores` in its state)
-//   close            the window is closed, as a person closes it
+//   close            the window is closed, as a person closes it (a file's drawing with unsaved changes is asked
+//                    about then: answered as `answer` says)
+//   end              the app is ended as the system ends it — a shutdown, a log-out (scripts/ending.cjs): nobody is asked
+//   hold             from here on a question to the person stays on the screen (it says BOX, and is not answered)
+//                    until `release`
+//   release <n>      the question that is on the screen is answered: 0, 1, 2 as `answer`; questions are answered
+//                    at once again
 // KONAI_OPEN_DOOR_LATE=<ms>: this app's door (main/door.ts) is opened that much later than it asks for it — an
 // app that is slow to start, made so on purpose: a start that is given a drawing meanwhile must wait for it.
 // KONAI_OPEN_DOOR_SILENT=1: this app's door lets every knock in and never answers — an app that hangs. How many
@@ -40,11 +46,13 @@ const path = require('node:path');
 const profile = process.env.KONAI_PROFILE, control = process.env.KONAI_OPEN_CONTROL;
 if (!profile || !control) throw new Error('KONAI_PROFILE and KONAI_OPEN_CONTROL are required');
 app.setPath('userData', profile);
-const stub = { asked: 0, answer: 2, fronts: 0, errors: [], nextOpen: null, knocks: 0, minimized: false, restores: 0 };
+const stub = { asked: 0, answer: 2, fronts: 0, errors: [], nextOpen: null, knocks: 0, minimized: false, restores: 0, hold: false, release: null };
+const { endBySystem } = require('../ending.cjs');
 dialog.showMessageBox = async (...args) => {
   stub.asked++;
   const box = args.at(-1) ?? {};
   console.log(`BOX ${JSON.stringify(`${box.message ?? ''} ${box.detail ?? ''}`)}`);
+  if (stub.hold) return { response: await new Promise((answered) => { stub.release = answered; }) };
   return { response: stub.answer };
 };
 dialog.showOpenDialog = async () => stub.nextOpen ?? { canceled: true, filePaths: [] };
@@ -129,7 +137,7 @@ app.whenReady().then(async () => {
   const js = (code) => wc.executeJavaScript(code);
   for (let i = 0; i < 240 && !(await js('!!window.__konaiDebug && window.__konaiDebug.started()').catch(() => false)); i++) await sleep(250);
   const state = async () => ({
-    ...(await js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, name: (document.getElementById('doc-name-mark').hidden ? '' : '● ') + document.getElementById('doc-name-text').textContent, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), list: document.getElementById('works-window').hidden ? null : [...document.querySelectorAll('#works-window .wk-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.wk-name').textContent + (c.dataset.open === 'yes' ? '(open)' : '')).join(' | '), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }; })()`)),
+    ...(await js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, name: (document.getElementById('doc-name-mark').hidden ? '' : '● ') + document.getElementById('doc-name-text').textContent, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), list: document.getElementById('works-window').hidden ? null : [...document.querySelectorAll('#works-window .wk-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.wk-name').textContent + (c.dataset.open === 'yes' ? '(open)' : '')).join(' | '), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent, bar: document.getElementById('notice-bar').hidden ? '' : [document.getElementById('notice-words').textContent, ...[...document.querySelectorAll('#notice-bar button')].map((b) => '[' + (b.textContent.trim() || b.getAttribute('aria-label')) + ']')].join(' ') }; })()`)),
     asked: stub.asked, fronts: stub.fronts, restores: stub.restores, errors: stub.errors, problems, windows: BrowserWindow.getAllWindows().length, knocks: stub.knocks,
   });
   console.log('READY');
@@ -150,12 +158,15 @@ app.whenReady().then(async () => {
       else if (ask.cmd === 'esc') { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); }
       else if (ask.cmd === 'minimized') stub.minimized = true;
       else if (ask.cmd === 'close') setTimeout(() => win.close(), 100);
+      else if (ask.cmd === 'end') setTimeout(() => endBySystem(win, () => app.exit(0)), 100);
+      else if (ask.cmd === 'hold') stub.hold = true;
+      else if (ask.cmd === 'release') { stub.hold = false; const answered = stub.release; stub.release = null; if (answered) answered(ask.n); else answer = { error: 'no question is on the screen' }; }
       else answer = { error: `unknown: ${ask.cmd}` };
     } catch (err) {
       answer = { error: String(err && err.message || err) };
     }
     fs.writeFileSync(path.join(control, `answer-${n}.json.tmp`), JSON.stringify(answer));
     fs.renameSync(path.join(control, `answer-${n}.json.tmp`), path.join(control, `answer-${n}.json`));
-    if (ask.cmd === 'close') return;
+    if (ask.cmd === 'end' || (ask.cmd === 'close' && !stub.hold)) return;
   }
 });

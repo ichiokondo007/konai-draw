@@ -35,6 +35,7 @@ import { createEditor } from './editor/editor.ts';
 import type { Editor, EditorState } from './editor/editor.ts';
 import { installText } from './editor/text.ts';
 import { installTopRow } from './editor/topRow.ts';
+import { installNoticeBar } from './editor/noticeBar.ts';
 import { installPanel, buildSwatches, STYLE_KEYS } from './editor/panel.ts';
 import { installPointer } from './editor/pointer.ts';
 import { installCommands } from './editor/commands.ts';
@@ -87,6 +88,7 @@ const { state, history, images, canvas, api } = editor;
 // (capture); blur hides the tooltip before the space bar is let go.
 // First: the others may name the drawing (updateTitle) or lay the drawers out as they are installed.
 installTopRow(editor);
+installNoticeBar(editor);
 installText(editor);
 installPanel(editor);
 installPointer(editor);
@@ -131,10 +133,11 @@ let started = false;
 const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
   new: editor.newFile, open: editor.openFile, works: () => editor.chooseWork(), save: () => editor.saveFile(false), saveAs: () => editor.saveFile(true),
   exportPng: editor.exportPng, exportSvg: editor.exportSvg, undo: editor.undo, redo: editor.redo, insertImage: editor.insertImage,
+  revert: () => editor.revertToSaved(),
 };
 
 /** The commands of the menu that change or save the drawing: not run while the list of drafts lies over it. */
-const BEHIND_THE_LIST = new Set(['save', 'saveAs', 'exportPng', 'exportSvg', 'undo', 'redo', 'insertImage']);
+const BEHIND_THE_LIST = new Set(['save', 'saveAs', 'exportPng', 'exportSvg', 'undo', 'redo', 'insertImage', 'revert']);
 
 async function start() {
   let startFailed = false, importFailed = false;
@@ -156,11 +159,15 @@ async function start() {
       // Under the list of drafts, what changes or saves the drawing does nothing: the list is a choice of which
       // drawing the window has, and the one behind it is not the person's business just then. (Not so under 設定:
       // a theme is given to the drawing there, and saved with the window still open.)
-      const held = editor.worksShown() && BEHIND_THE_LIST.has(name);
+      // And while a question of the app's is on the screen (unsaved changes, going back to what is saved) no
+      // command does anything: the question is answered first. (Where the system lets the menu be reached then.)
+      const held = editor.asking() || (editor.worksShown() && BEHIND_THE_LIST.has(name));
       try { result = held ? undefined : MENU_ACTIONS[name]?.(); } catch (err) { ended(); throw err; }
       if (result instanceof Promise) void result.finally(ended);
       else ended();
     });
+    // The window is to be closed: asked about first, when a file's drawing has unsaved changes (files.ts `mayClose`).
+    api.onCloseAsked(() => editor.mayClose());
     // The window is closing: finish any text being typed and write the autosave now.
     api.onFlush(async () => {
       editor.endAction();
@@ -323,6 +330,8 @@ interface KonaiDebug {
   flushWork: () => Promise<void>;
   /** The work the open drawing is kept as (main/works.ts); null: none yet. */
   workId: () => string | null;
+  /** Whether a question of the app's is on the screen (unsaved changes, going back to what is saved). */
+  asking: () => boolean;
 }
 
 declare global {
@@ -385,6 +394,7 @@ window.__konaiDebug = {
   menuDone: () => menuDone,
   started: () => started,
   workId: () => editor.workId(),
+  asking: () => editor.asking(),
   workName: () => editor.workName(),
   flushWork: () => editor.flushAutosave(),
   fillBitmaps: (on) => {

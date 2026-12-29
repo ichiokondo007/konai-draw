@@ -12,7 +12,7 @@ import path from 'node:path';
 import { parse as parseScene } from '../core/scene.ts';
 import { reopenPlan } from '../core/reopen.ts';
 import { NOT_TAKEN_IN, draftLabel, isWorkId } from '../core/works.ts';
-import type { NewWork, OpenedWork, WorkInfo, WorksAtStart } from '../core/works.ts';
+import type { NewWork, OpenedWork, SetAside, WorkInfo, WorksAtStart } from '../core/works.ts';
 import { createWorks } from './works.ts';
 import type { Works } from './works.ts';
 import { fileAsItIs } from './reopen.ts';
@@ -55,6 +55,24 @@ export function registerWorksIpc(host: WorksHost): void {
   }
   const listed = async (): Promise<WorkInfo[]> => (await works().list().catch(() => [])).map((w) => ({ ...w, open: holders.has(w.id) }));
 
+  /**
+   * The other works that hold changes of `file` that were not saved — not `but`, not one a window has open — are
+   * made drafts (main/works.ts `asDraft`): a file has one work with its changes, the one that is opened with it.
+   * An older one would else stay behind as that file's and come back with it later, over what was done since.
+   * Nothing of anybody's is taken away by this (but a work with nothing in it). Resolves to how many were made drafts.
+   */
+  async function othersAside(file: string, but: string): Promise<number> {
+    let made = 0;
+    for (const other of await works().ofFile(file).catch(() => [] as string[])) {
+      if (other === but || holders.has(other)) continue;
+      const draft = await works().asDraft(other).catch(() => null);
+      if (!draft) continue;
+      if (draft.elements === 0) await works().discard(other).catch(() => false);
+      else made++;
+    }
+    return made;
+  }
+
   /** The old autosave taken in — once in a run, and again when it could not be —; and whether what nobody will look for was tidied away. */
   let takenIn: Promise<unknown> | null = null, tidied = false;
   // A start: what there is to choose from. Nothing comes back by itself: a start with no drawing shows the works
@@ -96,13 +114,37 @@ export function registerWorksIpc(host: WorksHost): void {
     if (!got) return null;
     hold(id, e.sender);
     const { meta } = got;
-    let link: OpenedWork['link'] = null;
+    let link: OpenedWork['link'] = null, older = 0;
     if (meta?.file && await host.first().catch(() => false)) {
       link = await fileAsItIs({ file: meta.file.path, revision: meta.file.revision, dirty: meta.dirty }).catch(() => null);
-      if (link && link.text !== null && reopenPlan(link, parseScene(link.text).ok).file === link.file) host.comesBack(link.file, link.text);
+      if (link && link.text !== null && reopenPlan(link, parseScene(link.text).ok).file === link.file) {
+        host.comesBack(link.file, link.text);
+        // It comes with its file: it is that file's one work from here on.
+        older = await othersAside(meta.file.path, id);
+      }
     }
     // (With no meta that is believed, nothing says nobody drew in it.)
-    return { text: got.text, name: draftLabel(meta?.name ?? '', meta?.origin ?? (meta?.file ? path.basename(meta.file.path) : null)), link, touched: meta ? meta.touched : true };
+    return { text: got.text, name: draftLabel(meta?.name ?? '', meta?.origin ?? (meta?.file ? path.basename(meta.file.path) : null)), link, touched: meta ? meta.touched : true, older };
+  });
+
+  // A file's work the window read (and holds) does not come with its file: the file changed meanwhile, and is
+  // opened as it is now (editor/files.ts). The changes are the person's all the same: the work is made a draft —
+  // it is in the list of drafts from here on, under the file's name — and let go of. Nothing is written to the
+  // file, and nothing of the work is taken away (but a work with nothing in it: there is nothing to keep).
+  ipcMain.handle('work-set-aside', async (e, id: unknown): Promise<SetAside> => {
+    if (!isWorkId(id) || holders.get(id) !== e.sender.id) return { kept: 'file' };
+    const draft = await works().asDraft(id).catch(() => null);
+    if (!draft) {
+      holders.delete(id);
+      return { kept: 'file' };
+    }
+    await othersAside(draft.file, id);
+    if (draft.elements === 0 && await works().discard(id).catch(() => false)) {
+      holders.delete(id);
+      return { kept: 'none' };
+    }
+    holders.delete(id);
+    return { kept: 'draft', name: draft.name };
   });
 
   // `said.draft`: the drawing has no file — it gets a name (`said.name` when the page gives one: a picture's, for the drawing that was in it).

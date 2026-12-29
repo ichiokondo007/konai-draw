@@ -527,7 +527,8 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #toast {
   position: fixed;
   z-index: 3;
-  top: 70px;
+  /* (Under the bar of changes that were not saved, when that is shown: noticeBar.ts.) */
+  top: calc(70px + var(--notice-height, 0px));
   left: calc((100vw - var(--drawer-width)) / 2);
   transform: translateX(-50%);
   max-width: calc(100vw - var(--drawer-width) - 28px);
@@ -540,6 +541,17 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   pointer-events: none;
 }
 #toast[hidden] { display: none; }
+
+/* Changes that were not saved the time before (src/editor/noticeBar.ts): a bar under the top bars, which stays. Its words wrap; its buttons stay whole, and go under the words in a narrow window. */
+#notice-bar { position: fixed; z-index: 4; top: 70px; left: calc((100vw - var(--drawer-width)) / 2); transform: translateX(-50%); display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; width: max-content; max-width: min(820px, calc(100vw - var(--drawer-width) - 28px)); padding: 8px 10px 8px 14px; font-size: 13px; line-height: 1.5; border-left: 4px solid #f59e0b; }
+#notice-bar[hidden] { display: none; }
+#notice-words { flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere; }
+#notice-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+#notice-bar button { flex: none; height: 28px; padding: 0 12px; border-radius: 6px; background: var(--hover); font-size: 12px; white-space: nowrap; }
+#notice-bar button:hover { background: var(--line); }
+#notice-bar button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#notice-bar #notice-close { background: none; color: var(--muted); }
+#notice-bar #notice-close:hover { background: var(--hover); }
 
 /* The page's own tooltips (native title tooltips are not used; see src/core/tooltip.js). */
 #tooltip {

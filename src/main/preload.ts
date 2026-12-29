@@ -25,13 +25,14 @@ const api: KonaiApi = {
   workLeave: (id) => ipcRenderer.invoke('work-leave', id),
   workOfFile: (file) => ipcRenderer.invoke('work-of-file', file),
   workDiscard: (id) => ipcRenderer.invoke('work-discard', id),
+  workSetAside: (id) => ipcRenderer.invoke('work-set-aside', id),
   workThrowAway: (id) => ipcRenderer.invoke('work-throw-away', id),
   loadPrefs: () => ipcRenderer.invoke('load-prefs'),
   savePrefs: (obj) => ipcRenderer.invoke('save-prefs', obj),
   /** Raise the page's own copy, cut or paste event, as the keyboard would. */
   editCommand: (name) => ipcRenderer.send('edit-command', name),
   onMenu: (callback) => ipcRenderer.on('menu', (_e, action: string) => callback(action)),
-  setTitle: (text, file) => ipcRenderer.send('set-title', text, file ?? null),
+  setTitle: (text, file, dirty) => ipcRenderer.send('set-title', text, file ?? null, dirty === true),
   /** A drawing named when konai-draw was started (again): handed over once the page says it is there. */
   onOpenAsked: (callback) => {
     ipcRenderer.on('open-asked', (_e, file: string, more?: number) => callback(file, more ?? 0));
@@ -42,6 +43,17 @@ const api: KonaiApi = {
   tellUnopened: (more) => ipcRenderer.invoke('tell-unopened', more),
   /** Ask what to do with unsaved work. Resolves to 'save', 'discard' or 'cancel'. */
   confirmDiscard: (lost) => ipcRenderer.invoke('confirm-discard', lost ?? 'changes'),
+  revertFile: (file) => ipcRenderer.invoke('revert-file', file),
+  /** The window is to be closed: the page says at once that it heard, then whether it may be (what it throws counts as yes: never a window that cannot be closed). */
+  onCloseAsked: (callback) => ipcRenderer.on('close-asked', async (_e, n: number) => {
+    ipcRenderer.send('close-heard', n);
+    let may = true;
+    try {
+      may = await callback();
+    } finally {
+      ipcRenderer.send('close-answer', n, may);
+    }
+  }),
   /** Register the function that saves everything before the window closes. */
   onFlush: (callback) => ipcRenderer.on('flush', async () => {
     try {

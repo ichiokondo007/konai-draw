@@ -73,7 +73,9 @@ export function installImages(editor: Editor): void {
   // The データから作成 window, while open, keeps the clipboard to itself too.
   // The chosen cell's waiting text box is no typing: the chosen cells are copied and pasted.
   const typingTarget = (e: Event) => (e.target === textArea ? !editor.cellStandby() : e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)
-    || !!editor.editing || tableWindowOpen() || modalWindowOpen();
+    || !!editor.editing || tableWindowOpen() || modalWindowOpen()
+    // A question of the app's on the screen, or the focus on the bar of changes that were not saved: the drawing takes nothing.
+    || editor.asking() || (e.target instanceof Element && !!e.target.closest('#notice-bar'));
 
   function onCopy(e: ClipboardEvent) {
     if (typingTarget(e) || editor.action || !state.selectedIds.size) return;

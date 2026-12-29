@@ -32,6 +32,10 @@ export function installKeyboard(editor: Editor): void {
       }
       return;
     }
+    // A question of the app's is on the screen (unsaved changes, going back to what is saved): no key is the drawing's.
+    if (editor.asking()) return;
+    // The bar of changes that were not saved: with the focus on one of its buttons, the keys are the bar's.
+    if (e.target instanceof Element && e.target.closest('#notice-bar')) return;
     // The table windows keep their keys (their buttons too).
     if (e.target instanceof Element && e.target.closest(TABLE_WINDOWS)) return;
     // A window over the whole drawing (the list of drafts…): its keys are its own — on a card, on a button — and

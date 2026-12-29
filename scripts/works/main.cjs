@@ -1,6 +1,8 @@
 // The works check (scripts/works-check.mjs): one start of the real app per step. A step looks at what came back
 // from what the runner put in its data folder (the autosave of an older konai-draw, a work as a start before left
-// it), does its part, and closes the window as a person does — or is killed. What lies in the data folder
+// it), does its part, and ends: its window is closed as a person closes it, or the app is ended as the system
+// ends it at a shutdown or a log-out (scripts/ending.cjs: where a step leaves a file's unsaved changes behind —
+// a person closing that window is asked, the system asks nobody) — or it is killed. What lies in the data folder
 // before and after is looked at by the runner.
 //   old-blocked           the old autosave cannot be taken in (nothing can be written where the works go): the
 //                         start has failed, the person is told, and the old autosave is left for the next start
@@ -49,6 +51,32 @@
 //   template              a new drawing that is the settings' template and nothing more is not kept; drawn in, it is.
 //                         The drawing that was in a picture is kept as it comes
 //   many                  a hundred drafts, one that cannot be read, one full of pictures, a file that does not answer
+// Closing, and a file's changes that were not saved (docs/architecture.md §5.10.2):
+//   close-ask             a file's drawing with unsaved changes, and the window is closed: asked (save, do not save,
+//                         stay). While the question is there: a second × does nothing, no key, paste or command of the
+//                         menu reaches the drawing, and the changes are kept by the app already. Cancelled: the window
+//                         stays. "Save" that cannot be written: it stays, nothing lost. "Save": written, and closed
+//   close-discard         … "do not save": the changes are taken away only after that answer, the window closes,
+//                         the file is as it was
+//   close-after           nothing of it is offered; the file is as saved. Then a drawing linked to its file
+//                         (つながっています) is changed and closed at once: saved by itself once more, and not asked about
+//   system-end            a file's drawing is changed; the window is closed, the question is on the screen — and the
+//                         system ends the app: nobody is asked further, the app is gone, the changes are kept
+//   restored              the file is opened (from the menu): with its changes, and a bar that stays says so. With the
+//                         focus on the bar's button no key is the drawing's; Esc closes the bar. 保存済みの中身に戻す
+//                         from the menu: asked first (cancelled: nothing changes); a file that is gone is not gone
+//                         back to (the changes stay); then done: the file's content, the changes gone, the file untouched
+//   bar                   the bar goes when something is drawn; and with its 閉じる
+//   aside                 a file with changes that were not saved changed outside meanwhile: opened, it is the file
+//                         as it is now — not written —, the changes are a draft from then on, and a bar says so;
+//                         its button opens that draft
+//   aside-after           … which is in the list of the next start
+//   twins                 two works hold changes of one file: the file is opened with the newer ones, the older are
+//                         a draft from then on; going back to what is saved leaves nothing of that file's behind
+//   twins-card            … and the same when the newer one's card is chosen in the list
+//   save-as               名前を付けて保存 under another name: the file before has no changes kept for it, and is
+//                         opened as it was saved
+//   other-case            (Windows) the file named in letters of another case: it is the same file, opened with its changes
 const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -58,23 +86,38 @@ if (!step || !profile || !work) throw new Error('KONAI_STEP, KONAI_PROFILE and K
 app.setPath('userData', profile);
 // "Unsaved changes": answered with `answer` (2: cancelled), and counted. 捨てる in the list of drafts: answered
 // with `drop` (0: 捨てる, 1: キャンセル). What each window said is kept (`boxes`).
-const stub = { nextSave: null, nextOpen: null, saveAsked: 0, asked: 0, answer: 2, drop: 1, boxes: [] };
+// 保存済みの中身に戻す: answered with `revert` (0: 戻す, 1: キャンセル). `hold`: a question stays on the screen
+// until this is over (a person who has not answered yet); `open`: how many are on the screen. What a window that
+// only tells said is kept too (`errors`).
+const stub = { nextSave: null, nextOpen: null, saveAsked: 0, asked: 0, answer: 2, drop: 1, revert: 1, boxes: [], errors: [], hold: null, open: 0 };
 dialog.showMessageBox = async (...args) => {
   const box = args.at(-1) ?? {};
   stub.boxes.push({ message: box.message ?? '', detail: box.detail ?? '', buttons: (box.buttons ?? []).join('/') });
+  stub.open++;
+  try {
+    if (stub.hold) await stub.hold;
+  } finally {
+    stub.open--;
+  }
   if ((box.buttons ?? [])[0] === '捨てる') return { response: stub.drop };
+  if ((box.buttons ?? [])[0] === '戻す') return { response: stub.revert };
   stub.asked++;
   return { response: stub.answer };
 };
 dialog.showOpenDialog = async () => { stub.openAsked = (stub.openAsked ?? 0) + 1; return stub.nextOpen ?? { canceled: true, filePaths: [] }; };
 dialog.showSaveDialog = async () => { stub.saveAsked++; return stub.nextSave ?? { canceled: true }; };
-dialog.showErrorBox = () => undefined;
+dialog.showErrorBox = (title, text) => { stub.errors.push(`${title}: ${text}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // What the page asks for about its works, in order, with the step's own marks (`calls`).
 // switching: a picture's write is held until the step lets it go (`held`: how many wait).
 // unsaved-kill, switch-kill: once the step says so (`deadly`), the app is gone — as one that is killed — in the
 // moment the page asks for the first thing of the next drawing (a work for it): nothing of that is ever done.
-const gate = { held: 0, open: null, wait: null, calls: [], deadly: false };
+// close-ask: once the step says so (`failSave`), a save to a file is answered as one that could not be written.
+const gate = { held: 0, open: null, wait: null, calls: [], deadly: false, failSave: false };
+if (step === 'close-ask') {
+  const handle = ipcMain.handle.bind(ipcMain);
+  ipcMain.handle = (channel, fn) => handle(channel, channel !== 'save-file' ? fn : async (...args) => (gate.failSave ? null : fn(...args)));
+}
 if (['switching', 'unsaved-kill', 'switch-kill', 'many'].includes(step)) {
   gate.wait = step === 'switching' ? new Promise((r) => { gate.open = r; }) : null;
   const handle = ipcMain.handle.bind(ipcMain);
@@ -93,6 +136,7 @@ if (step === 'early' || step === 'early-after') {
   ipcMain.handle = (channel, fn) => handle(channel, channel === 'load-prefs' ? async (...args) => { await sleep(4000); return fn(...args); } : fn);
 }
 const kept = require('../noted.cjs');
+const { endBySystem } = require('../ending.cjs');
 const before = { works: kept.works(profile).length };
 /** Gone as an app that is killed: nothing is written, nothing is tidied (what was said is let out first). */
 const die = async () => { await sleep(500); process.kill(process.pid, 'SIGKILL'); await sleep(5000); app.exit(1); };
@@ -113,6 +157,10 @@ app.whenReady().then(async () => {
   await sleep(1500);
   for (let i = 0; i < 300 && !BrowserWindow.getAllWindows()[0]; i++) await sleep(100);
   const win = BrowserWindow.getAllWindows()[0];
+  /** How the step ends: 'person' — its window is closed; 'system' — the system ends the app (a file's unsaved changes are left: nobody is asked). And what is looked at once the window is gone. */
+  let ending = 'person', afterClose = null;
+  /** What closes the window at the step's end in place of a press on × (the answer to a question that is on the screen); null: ×. */
+  let closeBy = null;
   const wc = win.webContents;
   const problems = [];
   wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message}`); });
@@ -128,7 +176,7 @@ app.whenReady().then(async () => {
   // The start is over (a new drawing, or the list to choose from), and the title is set as the drawing is.
   await until(`window.__konaiDebug?.started() && document.title.endsWith(' — konai-draw') && document.title.startsWith('● ') === window.__konaiDebug.state.dirty`, 60000);
   await sleep(300);
-  const now = () => js(`(() => { const d = window.__konaiDebug, s = d.state; return { file: s.filePath, dirty: s.dirty, title: document.title, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), pictures: Object.keys(d.images.files()).sort().join(','), work: d.workId(), name: d.workName(), count: s.elements.length, toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }; })()`);
+  const now = () => js(`(() => { const d = window.__konaiDebug, s = d.state; return { file: s.filePath, dirty: s.dirty, title: document.title, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), pictures: Object.keys(d.images.files()).sort().join(','), work: d.workId(), name: d.workName(), count: s.elements.length, toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent, bar: document.getElementById('notice-bar').hidden ? '' : document.getElementById('notice-words').textContent, barKind: document.getElementById('notice-bar').hidden ? '' : document.getElementById('notice-bar').dataset.kind, barButtons: document.getElementById('notice-bar').hidden ? '' : [...document.querySelectorAll('#notice-bar button')].map((b) => b.textContent).join('/') }; })()`);
   const draw = async (word, x) => { await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: ${x}, y: 300, width: 160, height: 80, labels: { center: ${JSON.stringify(word)} } } }])`); await sleep(150); };
   /** A menu command, waited for until it has run to its end. */
   const menu = async (name) => { const done = await js('window.__konaiDebug.menuDone()'); wc.send('menu', name); await until(`window.__konaiDebug.menuDone() > ${done}`, 20000); await sleep(150); };
@@ -229,17 +277,18 @@ app.whenReady().then(async () => {
     check('… and the file is as the other program left it', onDisk(F) === 'one,outside', onDisk(F));
   } else if (step === 'old-changed-unsaved') {
     const s = await chosen('file:f.konai', 'the old autosave of a file with unsaved changes, changed outside meanwhile');
-    check('the person\'s drawing comes with no file, unsaved, and that is said', s.file === null && s.dirty === true && s.texts === 'one,two' && s.title === '● f（保存されなかった変更） — konai-draw' && s.toast.includes('f.konai') && s.toast.includes('下書きとして開きました'), JSON.stringify(s));
+    check('the person\'s drawing comes with no file, unsaved, and that is said', s.file === null && s.dirty === true && s.texts === 'one,two' && s.title === '● f（保存されなかった変更） — konai-draw' && s.bar.includes('f.konai') && s.bar.includes('下書きとして開きました') && s.barButtons === '閉じる' && s.toast === '', JSON.stringify(s));
     check('the file is as the other program left it', onDisk(F) === 'one,outside', onDisk(F));
     await settled();
     const listed = await js('window.konai.worksList()');
     check('it is a draft from here on, named after its file', listed.length === 1 && listed[0].file === null && listed[0].name === 'f（保存されなかった変更）' && listed[0].open === true, JSON.stringify(listed));
   } else if (step === 'old-gone') {
     const s = await chosen('file:f.konai', 'the old autosave of a file that is gone');
-    check('the drawing comes with no file, unsaved, and that is said', s.file === null && s.dirty === true && s.texts === 'one,two' && s.toast.includes('f.konai') && s.toast.includes('見つからない'), JSON.stringify(s));
+    check('the drawing comes with no file, unsaved, and that is said', s.file === null && s.dirty === true && s.texts === 'one,two' && s.bar.includes('f.konai') && s.bar.includes('見つからない'), JSON.stringify(s));
   } else if (step === 'old-emptied') {
     const s = await chosen('file:f.konai', 'the old autosave of a file whose drawing was emptied and not saved');
     check('it comes with its file, empty, unsaved — the file is as it was', s.file === F && s.dirty === true && s.count === 0 && s.title === '● f.konai — konai-draw' && onDisk(F) === 'one', JSON.stringify(s));
+    ending = 'system';
   } else if (step === 'mismatch') {
     const s = await chosen('draft:無題', 'a work whose meta speaks of another drawing');
     check('the drawing comes, with no file (the file is not believed)', s.file === null && s.dirty === true && s.texts === 'one,torn,two' && s.title === '● 無題 — konai-draw', JSON.stringify(s));
@@ -250,7 +299,7 @@ app.whenReady().then(async () => {
     check('its path is not one the page may write or follow', await js(`window.konai.liveWatch(${JSON.stringify(F)}, 'x')`) === false);
   } else if (step === 'work-gone') {
     const s = await chosen('file:f.konai', 'the work of a file with unsaved changes, and the file is gone');
-    check('the drawing comes with no file, unsaved, and that is said', s.file === null && s.dirty === true && s.texts === 'one' && s.title === '● f（保存されなかった変更） — konai-draw' && s.toast.includes('f.konai') && s.toast.includes('見つからない'), JSON.stringify(s));
+    check('the drawing comes with no file, unsaved, and that is said', s.file === null && s.dirty === true && s.texts === 'one' && s.title === '● f（保存されなかった変更） — konai-draw' && s.bar.includes('f.konai') && s.bar.includes('見つからない'), JSON.stringify(s));
     // It is in the app alone now: written as a drawing somebody has, though nothing was changed in it here.
     check('… and is kept as that: a drawing with no file, which is somebody\'s', await waitFor(() => { const m = kept.latest(profile)?.meta; return !!m && m.file === null && m.touched === true; }), JSON.stringify(kept.latest(profile)?.meta));
   } else if (step === 'work-gone-after') {
@@ -317,11 +366,13 @@ app.whenReady().then(async () => {
     check('… and the work of the file before, which had nothing unsaved, is not kept', !fs.existsSync(path.join(profile, 'works', firstWork)) && stub.asked === 0, fs.readdirSync(path.join(profile, 'works')).join(' '));
     await draw('more', 640);
     check('a change after that is unsaved', (await now()).dirty === true && await keptWith('more'));
+    ending = 'system';
   } else if (step === 'pictures-back') {
     check('the list the start shows: the drafts, and under them the file with changes that were not saved', said(first) === 'draft:無題 2 | draft:無題 1 | file:p2.konai' && first[2].part === 'works-files', said(first));
     check('its card is chosen', !!first?.[2] && await pick(first[2].id));
     const s = await now();
     check('the drawing comes with its file, its unsaved change — and its picture', s.file === P2 && s.dirty === true && s.texts === 'more,p2' && s.pictures === 'pic', JSON.stringify(s));
+    ending = 'system';
   } else if (step === 'switching') {
     const picturesOf = (w) => { try { return fs.readdirSync(path.join(w.dir, 'images')).length; } catch { return 0; } };
     stub.answer = 1;
@@ -378,6 +429,7 @@ app.whenReady().then(async () => {
     // 捨てる: asked first; cancelled, the draft stays.
     await drop(two);
     list = await cards();
+    check('… and the focus is on that card\'s 捨てる again (the list was made anew: not lost to the page behind)', await until(`document.activeElement?.dataset?.workDrop === ${JSON.stringify(two)}`, 5000), await js(`document.activeElement.tagName + ' ' + (document.activeElement.dataset.workDrop ?? '')`));
     check('捨てる asks first, naming the draft; cancelled, the draft stays', stub.boxes.length === 1 && stub.boxes[0].message === 'この下書きを捨てますか？' && stub.boxes[0].detail.includes('無題 2') && stub.boxes[0].detail.includes('元に戻せません') && stub.boxes[0].buttons === '捨てる/キャンセル' && said(list) === 'draft:無題 2 | draft:無題 1(open)' && fs.existsSync(path.join(profile, 'works', two)), JSON.stringify([stub.boxes, said(list)]));
     stub.drop = 0;
     await drop(two);
@@ -465,11 +517,12 @@ app.whenReady().then(async () => {
     wc.paste();
     await until(`window.__konaiDebug.state.elements.length === 3`, 5000);
     check('the list closed: a paste makes the copy', (await behind()).n === 3, JSON.stringify(await behind()));
+    // (Waited for until it is so, not for a time: the keys are the drawing's again, however slow the machine.)
     await key('z', ['control']);
-    check('… Ctrl+Z takes it back', (await behind()).n === 2, JSON.stringify(await behind()));
+    check('… Ctrl+Z takes it back', await until(`window.__konaiDebug.state.elements.length === 2`, 5000), JSON.stringify(await behind()));
     await js(`(() => { const d = window.__konaiDebug; d.select([d.state.elements.find((el) => el.labels?.center === 'c').id]); })()`);
     await key('Delete');
-    check('… and Delete takes away what is chosen', (await behind()).texts === 'd', JSON.stringify(await behind()));
+    check('… and Delete takes away what is chosen', await until(`window.__konaiDebug.state.elements.map((el) => el.labels?.center).join(',') === 'd'`, 5000), JSON.stringify(await behind()));
     await menu('save');
     check('… and 保存 asks where', stub.saveAsked === 1, String(stub.saveAsked));
     await settled();
@@ -582,7 +635,282 @@ app.whenReady().then(async () => {
       await openList();
       check('the work of a file that does not answer is chosen: the list never waited for the file', await pick(ids.slow), JSON.stringify(await now()));
       const s = await now();
-      check('… its drawing comes with no file, unsaved, and that is said — the file is not waited for longer than a moment', s.file === null && s.dirty === true && s.texts === 'slow' && s.toast.includes('slow.konai'), JSON.stringify(s));
+      check('… its drawing comes with no file, unsaved, and that is said — the file is not waited for longer than a moment', s.file === null && s.dirty === true && s.texts === 'slow' && s.bar.includes('slow.konai'), JSON.stringify(s));
+    }
+  } else if (['close-ask', 'close-discard', 'close-after', 'system-end', 'deaf', 'restored', 'bar', 'aside', 'aside-after', 'twins', 'twins-card', 'save-as', 'other-case'].includes(step)) {
+    // ---- closing, and a file's changes that were not saved ----
+    const key = async (keyCode, modifiers = []) => { wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); await sleep(120); };
+    const behind = () => js(`(() => { const d = window.__konaiDebug, s = d.state; return { texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), n: s.elements.length, chosen: s.selectedIds.size, tool: s.tool, dirty: s.dirty, edits: s.edits, file: s.filePath }; })()`);
+    const choose = (word) => js(`(() => { const d = window.__konaiDebug; d.select([d.state.elements.find((el) => el.labels?.center === ${JSON.stringify(word)}).id]); document.getElementById('canvas').focus(); })()`);
+    /** 開く from the menu, the person choosing `file` (`as`: the path the drawing is to have then). */
+    const open = async (file, as = file) => { stub.nextOpen = { canceled: false, filePaths: [file] }; await menu('open'); stub.nextOpen = null; await until(`window.__konaiDebug.state.filePath === ${JSON.stringify(as)}`, 15000); await sleep(300); };
+    /** The autosave's timer (1 s) kept from running: what is kept then is written by a question, a save or an ending alone. */
+    const noTimer = () => js(`(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => (ms === 1000 ? 0 : st(f, ms, ...a)); })()`);
+    /** A question stays on the screen from here on, until `answer()` — the person has not answered yet. */
+    const hold = () => { let answer; stub.hold = new Promise((r) => { answer = r; }); return () => { stub.hold = null; answer(); }; };
+    const noQuestion = () => until(`!window.__konaiDebug.asking()`, 10000);
+    const revertItem = () => require('electron').Menu.getApplicationMenu().getMenuItemById('revert').enabled;
+    /** The works the list would show, as kind:name, the open one marked. */
+    const listed = async () => (await js('window.konai.worksList()')).map((w) => `${w.file ? `file:${path.basename(w.file)}` : `draft:${w.name}`}${w.open ? '(open)' : ''}`).join(' | ');
+    /** The works on the disk that hold unsaved changes of a file. */
+    const leftOver = () => kept.works(profile).filter((w) => w.meta?.file && w.meta.dirty).map((w) => `${path.basename(w.meta.file.path)}=${texts(w.text)}`).join(' / ');
+    const CLOSE_BOX = { message: '保存していない変更があります', buttons: '保存する/保存しない/キャンセル' };
+    const isCloseBox = (box) => !!box && box.message === CLOSE_BOX.message && box.buttons === CLOSE_BOX.buttons && box.detail.includes('失われます');
+
+    if (step === 'close-ask') {
+      check('a first start: nothing to choose from', first === null && s0.texts === '', said(first));
+      await open(F);
+      await draw('mine', 640);
+      check('a file is opened and changed; the change is kept by the app, not saved', await keptWith('mine') && kept.noted(profile)?.dirty === true && onDisk(F) === 'one', JSON.stringify(kept.noted(profile)));
+      await choose('mine');
+      wc.copy();
+      await sleep(300);
+      const before = await behind();
+      const same = async () => JSON.stringify(await behind()) === JSON.stringify(before);
+      // The window is closed: asked — and the person has not answered yet.
+      let answer = hold();
+      win.close();
+      check('the window is closed with unsaved changes of a file: the person is asked — save, do not save, or stay', await waitFor(() => stub.boxes.length === 1 && stub.open === 1, 10000) && isCloseBox(stub.boxes[0]) && !win.isDestroyed(), JSON.stringify(stub.boxes));
+      check('… and the changes are kept by the app while the question is there (an app ended now loses nothing)', leftOver() === 'f.konai=mine,one', leftOver());
+      win.close();
+      await sleep(500);
+      check('a second × while the question is there does nothing: one question, the window is there', stub.boxes.length === 1 && !win.isDestroyed() && (await same()), JSON.stringify(stub.boxes));
+      await key('Delete');
+      await key('z', ['control']);
+      await key('a', ['control']);
+      await key('r');
+      check('Delete, Ctrl+Z, Ctrl+A, a tool\'s letter while the question is there: the drawing is as it was', await same(), JSON.stringify(await behind()));
+      wc.cut();
+      await sleep(300);
+      wc.paste();
+      await sleep(500);
+      check('cut and paste: nothing is cut out of the drawing, nothing pasted into it', await same(), JSON.stringify(await behind()));
+      for (const name of ['undo', 'redo', 'save', 'saveAs', 'new', 'open', 'works', 'revert', 'insertImage', 'exportPng']) await menu(name);
+      check('the commands of the menu do nothing meanwhile: no second question, no window that asks where to save or what to open, no list', await same() && stub.boxes.length === 1 && stub.saveAsked === 0 && (stub.openAsked ?? 0) === 1 && (await cards()) === null, `${JSON.stringify(await behind())} ${stub.boxes.length} ${stub.saveAsked} ${stub.openAsked}`);
+      answer();
+      await noQuestion();
+      await sleep(300);
+      check('cancelled: the window stays, the drawing is as it was, its changes still kept', !win.isDestroyed() && (await same()) && leftOver() === 'f.konai=mine,one' && onDisk(F) === 'one', `${JSON.stringify(await behind())} ${leftOver()}`);
+      await key('r');
+      check('… and the keys are the drawing\'s again', await until(`window.__konaiDebug.state.tool === 'rectangle'`, 5000), JSON.stringify(await behind()));
+      await key('v');
+      await until(`window.__konaiDebug.state.tool === 'selection'`, 5000);
+      // Closed again, "save" — and the file cannot be written.
+      stub.answer = 0;
+      gate.failSave = true;
+      win.close();
+      await waitFor(() => stub.boxes.length === 2, 10000);
+      await noQuestion();
+      await sleep(500);
+      check('"save", and the file cannot be written: the window stays, the drawing is unsaved as it was, nothing is lost', stub.boxes.length === 2 && !win.isDestroyed() && (await behind()).dirty === true && (await behind()).texts === 'mine,one' && leftOver() === 'f.konai=mine,one' && onDisk(F) === 'one', `${JSON.stringify(await behind())} ${leftOver()}`);
+      gate.failSave = false;
+      // Closed once more, "save": written, and the window goes (the end of the step).
+      afterClose = () => check('"save": the file is written, and the window closes — asked once more, three times in all', stub.boxes.length === 3 && isCloseBox(stub.boxes[2]) && onDisk(F) === 'mine,one' && leftOver() === '', `${stub.boxes.length} ${onDisk(F)} ${leftOver()}`);
+    } else if (step === 'close-discard') {
+      check('saved at closing: nothing is offered', first === null && s0.texts === '', said(first));
+      await open(F);
+      await draw('gone', 840);
+      check('the file is changed again; the change is kept by the app', await keptWith('gone') && kept.noted(profile)?.dirty === true, JSON.stringify(kept.noted(profile)));
+      stub.answer = 1;
+      const answer = hold();
+      win.close();
+      await waitFor(() => stub.boxes.length === 1 && stub.open === 1, 10000);
+      await sleep(300);
+      check('asked at closing; until the answer nothing is taken away', isCloseBox(stub.boxes[0]) && leftOver() === 'f.konai=gone,mine,one' && !win.isDestroyed(), `${JSON.stringify(stub.boxes)} ${leftOver()}`);
+      afterClose = () => check('"do not save": the window closes, the changes are gone — nothing of them is kept —, and the file is as it was', stub.boxes.length === 1 && leftOver() === '' && kept.works(profile).length === 0 && onDisk(F) === 'mine,one', `${stub.boxes.length} [${leftOver()}] ${kept.works(profile).length} ${onDisk(F)}`);
+      // (The window closes by that answer: given at the step's end.)
+      closeBy = answer;
+    } else if (step === 'close-after') {
+      check('given up at closing: nothing is offered', first === null && s0.texts === '' && (await listed()) === '', `${said(first)} ${await listed()}`);
+      await open(F);
+      let s = await now();
+      check('the file is as it was saved, and no bar speaks of changes', s.file === F && s.dirty === false && s.texts === 'mine,one' && s.bar === '', JSON.stringify(s));
+      // Another program changes the file: taken in, and the drawing is linked to its file from then on.
+      const d = JSON.parse(fs.readFileSync(F, 'utf8'));
+      d.elements.push({ ...d.elements[0], id: 'outside-box', y: 600, labels: { center: 'outside' } });
+      fs.writeFileSync(F, JSON.stringify(d));
+      check('the file is changed outside: taken in, and the drawing is linked to its file (its changes are saved by themselves)', await until(`window.__konaiDebug.state.elements.some((el) => el.labels?.center === 'outside') && window.__konaiDebug.state.live?.linked === true && window.__konaiDebug.state.live.autosave === true`, 15000), JSON.stringify(await now()));
+      // (The save by itself that comes a moment after a change is kept from running: only the closing can save.)
+      await js(`window.__konaiDebug.state.live.saving = true`);
+      await draw('auto', 1040);
+      check('it is changed, and not saved yet', (await now()).dirty === true && !onDisk(F).includes('auto'), onDisk(F));
+      afterClose = () => check('closed at once: the linked drawing is saved by itself once more, and nobody is asked', stub.boxes.length === 0 && onDisk(F) === 'auto,mine,one,outside' && leftOver() === '', `${stub.boxes.length} ${onDisk(F)} [${leftOver()}]`);
+    } else if (step === 'system-end') {
+      await open(F);
+      await noTimer();
+      await draw('sys', 1240);
+      check('the file is changed (the autosave\'s second is kept from running: nothing of the change is kept yet)', (await now()).dirty === true && leftOver() === '', leftOver());
+      // The window is closed, the question is on the screen …
+      hold();
+      win.close();
+      check('the window is closed: asked — and the change is kept by the app before the question is put', await waitFor(() => stub.boxes.length === 1 && stub.open === 1, 10000) && await waitFor(() => leftOver() === 'f.konai=auto,mine,one,outside,sys', 5000) && onDisk(F) === 'auto,mine,one,outside', `${stub.boxes.length} [${leftOver()}]`);
+      // … and the system ends the app.
+      ending = 'system';
+      afterClose = () => check('the system ends the app while the question is there: nobody is asked further, the app is gone, the file is as it was', stub.boxes.length === 1 && onDisk(F) === 'auto,mine,one,outside', `${stub.boxes.length} ${onDisk(F)}`);
+    } else if (step === 'deaf') {
+      await open(F);
+      await draw('quiet', 1240);
+      check('the file is changed', (await now()).dirty === true);
+      // The page never hears that the window is to be closed (one that hangs, or failed to load, hears nothing):
+      // the window is not kept for an answer that will not come.
+      const send = win.webContents.send.bind(win.webContents);
+      win.webContents.send = (channel, ...args) => { if (channel !== 'close-asked') send(channel, ...args); };
+      const boxes = stub.boxes.length, at = Date.now();
+      afterClose = () => check('the page does not hear that the window is closed: the window closes all the same, soon, and nobody is asked', stub.boxes.length === boxes && Date.now() - at < 9000, `${stub.boxes.length - boxes} asked, ${Date.now() - at} ms`);
+    } else if (step === 'restored') {
+      check('the list the start shows: the file with changes that were not saved', said(first) === 'file:f.konai', said(first));
+      await esc();
+      check('the menu\'s 保存済みの中身に戻す cannot be pressed for a drawing with no file', revertItem() === false);
+      const saved = fs.readFileSync(F, 'utf8');
+      await open(F);
+      let s = await now();
+      check('the file is opened from the menu: it comes with its changes, unsaved', s.file === F && s.dirty === true && s.texts === 'auto,mine,one,outside,sys' && s.title === '● f.konai — konai-draw', JSON.stringify(s));
+      check('… and a bar says so, with 保存済みの中身に戻す and 閉じる; no message that goes by itself', s.barKind === 'restored' && s.bar === '前回、保存されなかった変更を戻しました' && s.barButtons === '保存済みの中身に戻す/閉じる' && s.toast === '', JSON.stringify(s));
+      await sleep(5000);
+      check('… which stays (five seconds later it is there)', (await now()).bar === '前回、保存されなかった変更を戻しました');
+      check('the menu\'s 保存済みの中身に戻す can be pressed now', await waitFor(() => revertItem() === true, 5000));
+      // With the focus on the bar's button, no key is the drawing's.
+      await choose('sys');
+      wc.copy();
+      await sleep(300);
+      const before = await behind();
+      const same = async () => JSON.stringify(await behind()) === JSON.stringify(before);
+      await js(`document.querySelector('#notice-bar [data-notice="revert"]').focus()`);
+      await key('Delete');
+      await key('Backspace');
+      await key('z', ['control']);
+      await key('a', ['control']);
+      await key('r');
+      wc.cut();
+      await sleep(300);
+      wc.paste();
+      await sleep(500);
+      check('with the focus on the bar\'s button: Delete, Backspace, Ctrl+Z, Ctrl+A, a tool\'s letter, cut and paste do nothing to the drawing; nobody is asked; the bar is there', await same() && stub.boxes.length === 0 && (await now()).bar !== '', JSON.stringify(await behind()));
+      await key('Escape');
+      check('Esc there closes the bar, and the focus is on the drawing', await until(`document.getElementById('notice-bar').hidden && document.activeElement === document.getElementById('canvas')`, 5000) && (await same()), JSON.stringify(await now()));
+      // 保存済みの中身に戻す, from the menu (the bar is closed): asked first. The window closed while that question
+      // is on the screen: the question stays the only one (nothing is asked over it), and the window stays.
+      {
+        const answer = hold();
+        wc.send('menu', 'revert');
+        const asked = await waitFor(() => stub.boxes.length === 1 && stub.open === 1, 10000);
+        win.close();
+        await sleep(1500);
+        check('the window is closed while 保存済みの中身に戻す asks: that question is the only one, the window stays', asked && stub.boxes.length === 1 && stub.open === 1 && !win.isDestroyed() && (await same()), JSON.stringify([stub.boxes, stub.open]));
+        answer();
+        await waitFor(() => stub.open === 0, 5000);
+        await sleep(300);
+        stub.boxes.length = 0;
+      }
+      await menu('revert');
+      check('保存済みの中身に戻す asks first; cancelled, nothing changes', stub.boxes.length === 1 && stub.boxes[0].message === '保存されなかった変更を捨てて、保存済みの中身に戻しますか？' && stub.boxes[0].buttons === '戻す/キャンセル' && stub.boxes[0].detail.includes('f.konai') && (await same()) && leftOver() === 'f.konai=auto,mine,one,outside,sys', JSON.stringify([stub.boxes, await behind(), leftOver()]));
+      // The file is gone: not gone back to — the changes stay.
+      stub.revert = 0;
+      fs.renameSync(F, `${F}.away`);
+      await until(`!window.__konaiDebug.state.live?.linked && document.getElementById('live-notice').textContent.includes('見つかりません')`, 10000);
+      await menu('revert');
+      s = await now();
+      check('the file is gone: it is not gone back to — that is said, the drawing stays with its changes, and they are still kept', stub.boxes.length === 2 && stub.errors.length === 1 && stub.errors[0].includes('戻せませんでした') && stub.errors[0].includes('そのまま残っています') && s.texts === 'auto,mine,one,outside,sys' && s.dirty === true && s.file === F && leftOver() === 'f.konai=auto,mine,one,outside,sys', JSON.stringify([stub.errors, s, leftOver()]));
+      fs.renameSync(`${F}.away`, F);
+      await menu('revert');
+      await settled();
+      s = await now();
+      check('answered 戻す: the drawing is the file\'s content again, saved, and that is said', stub.boxes.length === 3 && s.file === F && s.dirty === false && s.texts === 'auto,mine,one,outside' && s.title === 'f.konai — konai-draw' && s.toast === '保存済みの中身に戻しました' && s.bar === '', JSON.stringify(s));
+      check('… the changes are gone from what the app keeps, the file was not written, and the menu\'s item cannot be pressed any more', leftOver() === '' && fs.readFileSync(F, 'utf8') === saved && await waitFor(() => revertItem() === false, 5000), `[${leftOver()}] ${revertItem()}`);
+      await key('z', ['control']);
+      check('… and there is no way back by 元に戻す (the changes were given up)', (await now()).texts === 'auto,mine,one,outside', JSON.stringify(await now()));
+      await draw('again', 1440);
+      check('the file is followed again: a change after that is unsaved, and the menu\'s item can be pressed', (await now()).dirty === true && await waitFor(() => revertItem() === true, 5000));
+      wc.send('menu', 'save');
+      await until(`window.__konaiDebug.state.dirty === false`, 15000);
+    } else if (step === 'bar') {
+      check('the list the start shows: the two files with changes that were not saved', said(first) === 'file:g.konai | file:f.konai', said(first));
+      await esc();
+      await open(F);
+      let s = await now();
+      check('f.konai is opened with its changes, and the bar says so', s.file === F && s.dirty === true && s.texts === 'one,two' && s.barKind === 'restored', JSON.stringify(s));
+      await draw('more', 840);
+      s = await now();
+      check('something is drawn: the bar goes (the drawing is the person\'s as any other); the drawing is as it is', s.bar === '' && s.dirty === true && s.texts === 'more,one,two', JSON.stringify(s));
+      // The next file, the changes of this one not saved.
+      stub.answer = 1;
+      await open(G);
+      s = await now();
+      check('g.konai is opened with its changes, and the bar says so', stub.asked === 1 && s.file === G && s.dirty === true && s.texts === 'gee,two' && s.barKind === 'restored', JSON.stringify(s));
+      await js(`document.getElementById('notice-close').click()`);
+      s = await now();
+      check('閉じる: the bar goes, and nothing else — the drawing has its changes, and the menu can still take them back', s.bar === '' && s.dirty === true && s.texts === 'gee,two' && revertItem() === true, JSON.stringify(s));
+      // (Another drawing in its place: what the bar said was about the drawing before.)
+      await open(F);
+      s = await now();
+      check('f.konai once more (its changes were given up when g.konai took its place): as saved, and no bar', stub.asked === 2 && s.file === F && s.dirty === false && s.texts === 'one' && s.bar === '', JSON.stringify(s));
+    } else if (step === 'aside') {
+      check('the list the start shows: the file with changes that were not saved', said(first) === 'file:f.konai', said(first));
+      await esc();
+      const outside = fs.readFileSync(F, 'utf8');
+      await open(F);
+      let s = await now();
+      check('a file that changed while the app was closed is opened as it is now, saved', s.file === F && s.dirty === false && s.texts === 'one,outside' && s.title === 'f.konai — konai-draw', JSON.stringify(s));
+      check('… and a bar says where the changes of the time before are: in a draft, named after the file — with a button that opens it', s.barKind === 'aside' && s.bar === 'f.konai は、閉じている間に変わっていました。前回保存されなかった変更は、下書き「f（保存されなかった変更）」に残しました' && s.barButtons === 'その下書きを開く/閉じる' && s.toast === '', JSON.stringify(s));
+      await settled();
+      check('they are a draft from here on, in the list — and the file\'s no more', (await listed()) === 'draft:f（保存されなかった変更）' && leftOver() === '' && await js(`window.konai.workOfFile(${JSON.stringify(F)})`) === null, `${await listed()} [${leftOver()}]`);
+      check('the file was not written', fs.readFileSync(F, 'utf8') === outside);
+      await draw('here', 1040);
+      check('the bar stays while the file is drawn in (it says where the other changes are)', (await now()).barKind === 'aside');
+      wc.send('menu', 'save');
+      await until(`window.__konaiDebug.state.dirty === false`, 15000);
+      await js(`document.querySelector('#notice-bar [data-notice="open-draft"]').click()`);
+      check('その下書きを開く: the draft comes into the window', await until(`window.__konaiDebug.state.filePath === null && window.__konaiDebug.state.elements.some((el) => el.labels?.center === 'two')`, 15000), JSON.stringify(await now()));
+      await sleep(300);
+      s = await now();
+      check('… the changes of the time before, with no file, unsaved, named after the file; the bar is gone; nobody was asked', s.file === null && s.dirty === true && s.texts === 'one,two' && s.title === '● f（保存されなかった変更） — konai-draw' && s.bar === '' && stub.boxes.length === 0, JSON.stringify(s));
+      check('the file is as it was saved here', onDisk(F) === 'here,one,outside', onDisk(F));
+    } else if (step === 'aside-after') {
+      const s = await chosen('draft:f（保存されなかった変更）', 'the changes that were set aside, at the next start');
+      check('they come as the draft they are', s.file === null && s.dirty === true && s.texts === 'one,two', JSON.stringify(s));
+    } else if (step === 'twins' || step === 'twins-card') {
+      check('the list the start shows: two works with changes of one file, the newer first', said(first) === 'file:f.konai | file:f.konai', said(first));
+      if (step === 'twins') {
+        await esc();
+        await open(F);
+      } else check('the newer one\'s card is chosen', await pick(first[0].id));
+      let s = await now();
+      check('the file comes with the newer changes, unsaved', s.file === F && s.dirty === true && s.texts === 'new,one' && s.title === '● f.konai — konai-draw', JSON.stringify(s));
+      check('… and the bar says that the older ones are in the list of drafts', s.barKind === 'restored' && s.bar === '前回、保存されなかった変更を戻しました（それより前の変更は、下書きの一覧に残しました）' && s.barButtons === '保存済みの中身に戻す/閉じる', JSON.stringify(s));
+      await settled();
+      check('the older changes are a draft from here on, whole; the file has one work', (await listed()) === 'file:f.konai(open) | draft:f（保存されなかった変更）' && leftOver() === 'f.konai=new,one' && kept.works(profile).some((w) => w.meta?.file === null && w.meta.origin === 'f.konai' && texts(w.text) === 'old,one'), `${await listed()} [${leftOver()}]`);
+      stub.revert = 0;
+      await js(`document.querySelector('#notice-bar [data-notice="revert"]').click()`);
+      check('保存済みの中身に戻す, from the bar: asked, and the drawing is the file\'s content', await until(`window.__konaiDebug.state.dirty === false && window.__konaiDebug.state.elements.length === 1`, 15000) && stub.boxes.length === 1 && (await now()).texts === 'one', JSON.stringify([stub.boxes, await now()]));
+      await settled();
+      check('nothing of that file\'s is left behind: the draft with the older changes is all there is', (await listed()) === 'draft:f（保存されなかった変更）' && leftOver() === '' && await js(`window.konai.workOfFile(${JSON.stringify(F)})`) === null && onDisk(F) === 'one', `${await listed()} [${leftOver()}]`);
+    } else if (step === 'save-as') {
+      await open(F);
+      await draw('x', 640);
+      check('a file is opened and changed; the change is kept by the app as that file\'s', await keptWith('x') && kept.noted(profile)?.file === F && kept.noted(profile).dirty === true, JSON.stringify(kept.noted(profile)));
+      stub.nextSave = { canceled: false, filePath: G };
+      wc.send('menu', 'saveAs');
+      check('名前を付けて保存 under another name: the drawing is that file\'s, saved', await until(`window.__konaiDebug.state.filePath === ${JSON.stringify(G)} && window.__konaiDebug.state.dirty === false`, 15000) && onDisk(G) === 'one,x' && onDisk(F) === 'one', `${onDisk(F)} / ${fs.existsSync(G) ? onDisk(G) : 'no g'}`);
+      await settled();
+      check('no changes are kept for the file before', leftOver() === '' && (await listed()) === '' && await js(`window.konai.workOfFile(${JSON.stringify(F)})`) === null, `[${leftOver()}] ${await listed()}`);
+      await open(F);
+      const s = await now();
+      check('opened, the file before is as it was saved — no changes come with it, no bar', s.file === F && s.dirty === false && s.texts === 'one' && s.bar === '' && stub.boxes.length === 0, JSON.stringify(s));
+    } else if (step === 'other-case') {
+      // Windows: a path in letters of another case names the same file.
+      const other = path.join(path.dirname(F).toUpperCase(), 'F.KONAI');
+      check('the path in other letters is another text, and the same file', other !== F && fs.existsSync(other), other);
+      await esc();
+      stub.nextOpen = { canceled: false, filePaths: [other] };
+      await menu('open');
+      stub.nextOpen = null;
+      await until(`window.__konaiDebug.state.filePath !== null`, 15000);
+      await sleep(300);
+      const s = await now();
+      check('opened by that path, the file comes with its changes that were not saved, and the bar says so', s.file !== null && s.file.toLowerCase() === F.toLowerCase() && s.dirty === true && s.texts === 'one,two' && s.barKind === 'restored', JSON.stringify(s));
+      wc.send('menu', 'save');
+      await until(`window.__konaiDebug.state.dirty === false`, 15000);
+      check('saved: the file has them', onDisk(F) === 'one,two', onDisk(F));
     }
   } else check(`a step named ${step}`, false);
 
@@ -590,11 +918,25 @@ app.whenReady().then(async () => {
   const unexpected = step === 'old-blocked' ? problems.filter((p) => !p.includes('the start failed')) : problems;
   check('the page reported no errors or warnings', unexpected.length === 0, unexpected.join(' | '));
   if (unexpected.length) console.log(`PROBLEMS ${unexpected.join(' | ')}`);
-  console.log(`END ${failures.length} failed`);
-  // Closed as a person closes it: the page writes its work, then the window goes and the app quits.
-  app.on('will-quit', (e) => { e.preventDefault(); app.exit(failures.length ? 1 : 0); });
-  win.close();
-  await sleep(8000);
+  // The end. A person closing the window: where a file's drawing has unsaved changes they are asked (the step
+  // says what they answer); else the page writes its work, the window goes and the app quits. The system ending
+  // the app: nobody is asked; the page writes, the app is gone, the changes are kept.
+  const boxes = stub.boxes.length;
+  const atEnd = () => {
+    try {
+      afterClose?.();
+      if (ending === 'system') check('the system ends the app: nobody is asked', stub.boxes.length === boxes, JSON.stringify(stub.boxes.slice(boxes)));
+    } catch (err) {
+      check('what the step looks at once the window is gone', false, String(err && err.stack || err));
+    }
+    console.log(`END ${failures.length} failed`);
+    app.exit(failures.length ? 1 : 0);
+  };
+  app.on('will-quit', (e) => { e.preventDefault(); atEnd(); });
+  if (ending === 'system') endBySystem(win, atEnd);
+  else if (closeBy) closeBy();
+  else win.close();
+  await sleep(15000);
   console.log('FAIL the window did not close');
   app.exit(1);
 }).catch((err) => {

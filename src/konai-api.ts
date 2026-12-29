@@ -1,7 +1,7 @@
 // What the preload script gives the page as `window.konai`. Types only, no code; shared by the page and the preload.
 import type { EffectKind, ElementStyle, FileEntry } from './core/types.ts';
 import type { WindowPositions } from './core/windows.ts';
-import type { NewWork, OpenedWork, WorkInfo, WorkState, WorksAtStart } from './core/works.ts';
+import type { NewWork, OpenedWork, SetAside, WorkInfo, WorkState, WorksAtStart } from './core/works.ts';
 import type { NoteStyle } from './core/wrap.ts';
 import type { BlurStyle } from './core/blur.ts';
 import type { BlockArrowStyle } from './core/blockArrow.ts';
@@ -38,6 +38,9 @@ export interface PickedImages {
   items: PickedImage[];
   tooLarge: string[];
 }
+
+/** 保存済みの中身に戻す: the file's content, once the person said so and it could be read as a drawing; else not. */
+export type RevertedFile = { ok: true; text: string } | { ok: false };
 
 /** What to do with unsaved work. */
 export type DiscardChoice = 'save' | 'discard' | 'cancel';
@@ -245,6 +248,11 @@ export interface KonaiApi {
   workOfFile(file: string): Promise<string | null>;
   /** Work `id`, which this window holds, taken away (the drawing it left that is not kept). False when it could not be — or the window does not hold it. */
   workDiscard(id: string): Promise<boolean>;
+  /**
+   * Work `id`, which this window read and holds — a file's, whose changes do not come with the file (it changed
+   * meanwhile) — is made a draft and let go of: it stays in the list, under the file's name. See SetAside.
+   */
+  workSetAside(id: string): Promise<SetAside>;
   /** Work `id`, which no window has open, taken away for good — once the person, asked by the app, said so. False: they did not, or it could not be. */
   workThrowAway(id: string): Promise<boolean>;
   /** Whatever the preferences file holds (an empty object when it is missing or damaged); check before use. */
@@ -254,8 +262,8 @@ export interface KonaiApi {
   editCommand(name: EditCommand): void;
   /** `action` is the name of a menu item (new, open, save, ...). */
   onMenu(callback: (action: string) => void): void;
-  /** The window's title; `file`: the file of the drawing open (null: none) — what another start of konai-draw is answered from. */
-  setTitle(text: string, file?: string | null): void;
+  /** The window's title; `file`: the file of the drawing open (null: none) — what another start of konai-draw is answered from; `dirty`: it has unsaved changes (the menu's 保存済みの中身に戻す can be pressed for a file's drawing that has). */
+  setTitle(text: string, file?: string | null, dirty?: boolean): void;
   /**
    * `callback` is given every drawing konai-draw is started with from outside (`konai-draw <file>`, by this start
    * or a later one handed over to this app): a whole path, and how many more drawings were named with it — those
@@ -270,6 +278,14 @@ export interface KonaiApi {
   tellUnopened(more: number): Promise<void>;
   /** Ask what to do with unsaved work. `lost`: what not saving loses — 'changes': what was changed since the file was saved (the usual); 'drawing': the whole drawing (one with no file that the app could not keep by itself). */
   confirmDiscard(lost?: 'changes' | 'drawing'): Promise<DiscardChoice>;
+  /**
+   * The drawing of `file` (a path the user opened or saved) is to go back to what is saved: the person is asked,
+   * and on their word the file is read. Not ok: they said no, or the file is gone, not to be read or no drawing
+   * (they are told) — the drawing stays as it is.
+   */
+  revertFile(file: string): Promise<RevertedFile>;
+  /** Register the function that says whether the window may be closed (it asks about unsaved changes of a file): false — it stays. */
+  onCloseAsked(callback: () => Promise<boolean>): void;
   /** Register the function that saves everything before the window closes. */
   onFlush(callback: () => Promise<void> | void): void;
   /**
