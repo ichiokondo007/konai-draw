@@ -399,6 +399,9 @@ try {
     s = await cold.until((t) => t.file === A, 15000);
     const b = await cold.until((t) => t.file === B, 15000, 1);
     check('each is opened in a window of its own; nobody is asked or told anything', s.file === A && s.texts === 'A,mine' && b.file === B && b.texts === 'B' && b.asked === 0 && b.windows === 2 && b.made === 2 && !/BOX/.test(cold.out()), `${JSON.stringify(s)} ${JSON.stringify(b)} ${cold.out().slice(0, 300)}`);
+    // (A conversation's files of the app that runs — as if a chat were under way: a start that only hands its drawing over takes nothing away. Looked at below.)
+    mkdirSync(join(P10, 'chat'), { recursive: true });
+    for (const name of ['mcp-1-1.json', 'prompt-1-1.txt']) writeFileSync(join(P10, 'chat', name), '{}');
     // One drawing handed over by four starts in the same moment, six times: one window each time, never two of one file.
     const twice = [];
     for (let i = 0; i < 6; i++) {
@@ -410,6 +413,7 @@ try {
       if (!all.every((h) => h.ok) || t.windows !== 3 + i || t.made !== 3 + i) twice.push(`r${i}: ${t.windows} windows, ${t.made} made, ${all.filter((h) => !h.ok).map((h) => h.detail).join(' ')}`);
     }
     check('one drawing handed over by four starts at once (six times over): one window for it each time', twice.length === 0, twice.join(' | '));
+    check('the starts that handed their drawing over left the running app\'s conversation files alone', readdirSync(join(P10, 'chat')).sort().join() === 'mcp-1-1.json,prompt-1-1.txt', readdirSync(join(P10, 'chat')).join());
     await closedAll(cold, [7, 6, 5, 4, 3, 2, 1, 0]);
   }
 

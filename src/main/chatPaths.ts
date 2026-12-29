@@ -74,3 +74,21 @@ export function startCommand(claude: string, execPath: string): { command: strin
 
 /** An argument as cmd.exe takes it whole (for a .cmd started through the shell): in quotes, the quotes in it doubled; an empty one as "". */
 export const cmdQuote = (arg: string): string => `"${arg.replace(/"/g, '""')}"`;
+
+/** The files a conversation is started with, by their names in the data folder's chat/ (main/chat.ts; the two fixed names are those of konai-draw up to 0.9.7). */
+export const CHAT_FILE = /^(?:mcp|prompt)(?:-\d+-\d+)?\.(?:json|txt)$/;
+/**
+ * What conversations of a run before left in `dir` (the data folder's chat/) is taken away: an app that ends
+ * while an answer is under way leaves its conversation's files, and their names are new with every conversation.
+ * For the start that is the app, before it has a window (no conversation of its own yet) — never for a start that
+ * hands its drawing to the app that runs: that app's conversations are started with these files. Other files are left.
+ */
+export async function tidyChatFiles(dir: string, fsp: Pick<typeof import('node:fs/promises'), 'readdir' | 'rm'>): Promise<void> {
+  let names: string[];
+  try {
+    names = await fsp.readdir(dir);
+  } catch {
+    return;
+  }
+  await Promise.all(names.filter((name) => CHAT_FILE.test(name)).map((name) => fsp.rm(path.join(dir, name), { force: true }).catch(() => undefined)));
+}

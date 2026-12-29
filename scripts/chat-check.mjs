@@ -4,7 +4,7 @@
 // it installed and signed in). `npm run chat-check`, `npm run chat-check -- --real`.
 // KONAI_SHOT=<file.png>: a picture of the window with a conversation in it.
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -19,6 +19,9 @@ mkdirSync(join(dir, 'repo', '.git'), { recursive: true });
 mkdirSync(join(dir, 'repo', 'docs'), { recursive: true });
 mkdirSync(join(dir, 'profile'));
 mkdirSync(join(dir, 'empty-home'));
+// What an app that ended in the middle of an answer left of its conversations (and a file that is none of them): looked at after the start.
+mkdirSync(join(dir, 'profile', 'chat'));
+for (const name of ['mcp-1-1.json', 'prompt-1-1.txt', 'mcp-2-2.json', 'prompt-2-2.txt', 'mcp.json', 'keep.txt']) writeFileSync(join(dir, 'profile', 'chat', name), '{}');
 
 const env = { ...process.env, KONAI_PROFILE: join(dir, 'profile'), KONAI_CHAT_WORK: dir, KONAI_CHAT_REAL: real ? '1' : '' };
 if (real) {
