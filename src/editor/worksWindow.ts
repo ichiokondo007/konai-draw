@@ -176,12 +176,16 @@ export function installWorksWindow(editor: Editor): void {
   /** Closed by the person without a choice (Esc, a press outside, ×): at a start that is a new drawing; else the drawing stays. */
   const dismiss = () => finish(atStart ? { kind: 'new' } : null);
 
-  /** A key pressed with the focus outside the window: Esc is still heard, nothing else is. */
+  /** What Tab goes through, in its order: the cards and their 捨てる (not the ones that cannot be pressed), the buttons below, ×. */
+  const stops = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('button, [tabindex]')].filter((el) => !(el instanceof HTMLButtonElement && el.disabled) && el.tabIndex >= 0 && el.offsetParent !== null);
+
+  /** A key pressed with the focus outside the window: Esc is still heard, Tab comes back into the window, nothing else is heard. */
   function outsideKey(e: KeyboardEvent) {
     if (e.target instanceof Node && root.contains(e.target)) return;
     e.preventDefault();
     e.stopPropagation();
     if (e.key === 'Escape') dismiss();
+    else if (e.key === 'Tab') { const all = stops(); (e.shiftKey ? all[all.length - 1] : all[0])?.focus(); }
   }
 
   async function pick(start = false): Promise<WorkChoice | null> {
@@ -203,6 +207,15 @@ export function installWorksWindow(editor: Editor): void {
   }
 
   root.addEventListener('keydown', (e) => {
+    // Tab goes round inside the window: past its last stop it is at the first again (never on the drawing behind).
+    if (e.key === 'Tab') {
+      const all = stops(), at = all.indexOf(document.activeElement as HTMLElement);
+      const edge = e.shiftKey ? at <= 0 : at === all.length - 1 || at < 0;
+      if (!edge) return;
+      e.preventDefault();
+      (e.shiftKey ? all[all.length - 1] : all[0])?.focus();
+      return;
+    }
     if (e.key !== 'Escape') return;
     e.preventDefault();
     e.stopPropagation();

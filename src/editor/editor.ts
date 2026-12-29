@@ -95,6 +95,14 @@ export function $<T extends HTMLElement>(id: string): T {
 export const TABLE_WINDOWS = '#table-data, #table-colors, #mermaid-import';
 export const tableWindowOpen = (): boolean => [...document.querySelectorAll<HTMLElement>(TABLE_WINDOWS)].some((w) => !w.hidden);
 
+/**
+ * The windows that lie over the whole drawing and wait for an answer (下書きの一覧, 型, 設定, テンプレート): while one
+ * is open, the drawing behind it takes no keys, no clipboard, and none of the menu's commands that change or save
+ * it — a key pressed on a card of the list (Delete, to be rid of the draft) is not one for the drawing behind.
+ */
+export const MODAL_WINDOWS = '#works-window, #kind-window, #settings, #template-window';
+export const modalWindowOpen = (): boolean => [...document.querySelectorAll<HTMLElement>(MODAL_WINDOWS)].some((w) => !w.hidden);
+
 /** A canvas's 2D context. */
 export function context2d(target: HTMLCanvasElement): CanvasRenderingContext2D {
   const c = target.getContext('2d');

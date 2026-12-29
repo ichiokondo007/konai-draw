@@ -209,6 +209,11 @@ if (wanted('drafts')) {
   start('drop-all', profile);
   check('nothing is left of the drafts that were taken away (no folder half taken away either)', readdirSync(join(profile, 'works')).filter((name) => name !== 'imported.json').length === 0, readdirSync(join(profile, 'works')).join(' '));
   start('nothing', profile);
+  // The list over a drawing: its keys and the menu do nothing to the drawing behind it.
+  const keys = join(dir, 'keys');
+  mkdirSync(keys);
+  start('keys', keys);
+  check('the drawing behind the list is kept as it was left: only what was taken away once the list was closed is gone', kept.works(keys).map((w) => `${w.meta?.name}=${texts(w.text)}`).join(' / ') === '無題 1=d', kept.works(keys).map((w) => `${w.meta?.name}=${texts(w.text)}`).join(' / '));
 }
 
 // ---- the app dies in the middle of one drawing taking another's place ----

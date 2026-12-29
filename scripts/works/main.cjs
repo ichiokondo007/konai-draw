@@ -36,6 +36,8 @@
 //   choose                the list at the start, Esc, the list from the menu, a draft chosen, 捨てる (cancelled, then
 //                         done), the open drawing's card, the name of the next draft
 //   drop-all              both drafts are taken away from the list at the start
+//   keys                  the list is shown over a drawing: keys (Delete, Ctrl+Z, Ctrl+A, a tool's letter, cut, paste) and
+//                         the menu's commands that change or save do nothing to the drawing behind; Tab stays in the list
 //   nothing               with nothing to choose from, the start shows no list
 //   unsaved-kill          a file's unsaved changes, "do not save", and the app is killed before anything of the next
 //                         drawing is kept
@@ -64,7 +66,7 @@ dialog.showMessageBox = async (...args) => {
   stub.asked++;
   return { response: stub.answer };
 };
-dialog.showOpenDialog = async () => stub.nextOpen ?? { canceled: true, filePaths: [] };
+dialog.showOpenDialog = async () => { stub.openAsked = (stub.openAsked ?? 0) + 1; return stub.nextOpen ?? { canceled: true, filePaths: [] }; };
 dialog.showSaveDialog = async () => { stub.saveAsked++; return stub.nextSave ?? { canceled: true }; };
 dialog.showErrorBox = () => undefined;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -404,6 +406,73 @@ app.whenReady().then(async () => {
     await menu('new');
     s = await now();
     check('無題 2 taken away, with 無題 1 and 無題 3 left: the next new drawing is 無題 2 — the first number that is free', s.title === '無題 2 — konai-draw' && onDiskNames() === '無題 1=a / 無題 3=d', `${JSON.stringify(s)} ${onDiskNames()}`);
+  } else if (step === 'keys') {
+    // The list of drafts lies over the drawing: while it is shown, no key and no command of the menu is the
+    // drawing's. (Delete on a card is what a person presses to be rid of the draft: it must not take away what
+    // is chosen in the drawing behind.)
+    const key = async (keyCode, modifiers = []) => { wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); await sleep(120); };
+    const behind = () => js(`(() => { const d = window.__konaiDebug, s = d.state; return { texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), n: s.elements.length, chosen: s.selectedIds.size, tool: s.tool, dirty: s.dirty, edits: s.edits }; })()`);
+    const inList = () => js(`document.getElementById('works-window').contains(document.activeElement)`);
+    await draw('c', 240);
+    await draw('d', 480);
+    await js(`(() => { const d = window.__konaiDebug; d.select([d.state.elements.find((el) => el.labels?.center === 'c').id]); })()`);
+    await js(`document.getElementById('canvas').focus()`);
+    wc.copy();
+    await sleep(300);
+    await settled();
+    const before = await behind();
+    check('a drawing of two shapes, one of them chosen (and copied)', before.texts === 'c,d' && before.chosen === 1 && before.tool === 'selection', JSON.stringify(before));
+    check('the list from the menu: the focus is on a card', await openList() && await inList() && await js(`document.activeElement.classList.contains('wk-pick')`));
+    const same = async () => JSON.stringify(await behind()) === JSON.stringify(before);
+    await key('Delete');
+    check('Delete on a card: nothing of the drawing behind is taken away', await same(), JSON.stringify(await behind()));
+    await key('Backspace');
+    await key('z', ['control']);
+    check('Backspace and Ctrl+Z: the drawing behind is as it was', await same(), JSON.stringify(await behind()));
+    await key('a', ['control']);
+    await key('Delete');
+    check('Ctrl+A and Delete: nothing more is chosen, nothing is taken away', await same(), JSON.stringify(await behind()));
+    await key('r');
+    await key('d', ['control']);
+    await key('y', ['control']);
+    check('a tool\'s letter, Ctrl+D, Ctrl+Y: the tool is the same, nothing is made twice', await same(), JSON.stringify(await behind()));
+    wc.cut();
+    await sleep(300);
+    wc.paste();
+    await sleep(500);
+    check('cut and paste: nothing is cut out of the drawing behind, nothing pasted into it', await same(), JSON.stringify(await behind()));
+    for (const name of ['undo', 'redo', 'save', 'saveAs', 'insertImage', 'exportPng', 'exportSvg']) await menu(name);
+    check('the menu\'s 元に戻す, やり直し, 保存, 名前を付けて保存, 画像を挿入 and the two exports: the drawing behind is as it was, and no window asks where to save or what to open', await same() && stub.saveAsked === 0 && (stub.openAsked ?? 0) === 0 && stub.boxes.length === 0, `${JSON.stringify(await behind())} ${stub.saveAsked} ${stub.openAsked} ${stub.boxes.length}`);
+    check('the list is still there', (await cards()) !== null);
+    // Tab goes round inside the list, both ways: never out to the drawing behind.
+    const stops = await js(`[...document.getElementById('works-window').querySelectorAll('button')].filter((b) => !b.disabled).length`);
+    let out = 0; const seen = new Set();
+    for (let i = 0; i < stops * 2 + 2; i++) { await key('Tab'); if (!(await inList())) out++; seen.add(await js(`document.activeElement.id || document.activeElement.className`)); }
+    check('Tab, more often than there are buttons: the focus never leaves the list, and comes to each of them', out === 0 && seen.size === stops, `${out} out; ${[...seen].join(' ')} of ${stops}`);
+    out = 0;
+    for (let i = 0; i < stops * 2 + 2; i++) { await key('Tab', ['shift']); if (!(await inList())) out++; }
+    check('… and Shift+Tab the other way round', out === 0, `${out} out`);
+    // The focus put outside (a press beside a button can do that): keys are still not the drawing's, and Tab comes back.
+    await js(`document.getElementById('canvas').focus()`);
+    await key('Delete');
+    check('with the focus on the canvas behind, Delete is not the drawing\'s either', await same() && !(await inList()), JSON.stringify(await behind()));
+    await key('Tab');
+    check('… and Tab brings the focus back into the list', await inList());
+    await key('Delete');
+    check('nothing was asked, nothing taken away', await same() && stub.boxes.length === 0, JSON.stringify(await behind()));
+    // The list closed: the keys are the drawing's again (what was not done above could have been).
+    await esc();
+    wc.paste();
+    await until(`window.__konaiDebug.state.elements.length === 3`, 5000);
+    check('the list closed: a paste makes the copy', (await behind()).n === 3, JSON.stringify(await behind()));
+    await key('z', ['control']);
+    check('… Ctrl+Z takes it back', (await behind()).n === 2, JSON.stringify(await behind()));
+    await js(`(() => { const d = window.__konaiDebug; d.select([d.state.elements.find((el) => el.labels?.center === 'c').id]); })()`);
+    await key('Delete');
+    check('… and Delete takes away what is chosen', (await behind()).texts === 'd', JSON.stringify(await behind()));
+    await menu('save');
+    check('… and 保存 asks where', stub.saveAsked === 1, String(stub.saveAsked));
+    await settled();
   } else if (step === 'drop-all') {
     check('the list at the start', said(first) === 'draft:無題 3 | draft:無題 1', said(first));
     stub.drop = 0;
