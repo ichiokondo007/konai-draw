@@ -261,7 +261,7 @@ app.whenReady().then(async () => {
     const sent2 = await until2(`document.querySelectorAll('#chat-log .chat-user').length === 1`) && await idle2();
     stub.nextSave = null;
     let all2 = starts();
-    const conf = (start) => start[start.indexOf('--mcp-config') + 1], promptOf = (start) => start.find((arg) => /prompt-\d+\.txt$/.test(arg)) ?? '';
+    const conf = (start) => start[start.indexOf('--mcp-config') + 1], promptOf = (start) => start.find((arg) => /prompt-\d+-\d+\.txt$/.test(arg)) ?? '';
     check('a second window, its drawing saved as b.konai: its request is sent and answered — a conversation of its own, with an agent of its own, while the first window has one',
       sent2 && (await rows2('.chat-ai')).at(-1) === '「ふたつめです」と聞きました。' && (await rows2('.chat-note')).length === 0 && all2.length === base + 1 && !all2.at(-1).includes('--resume'), JSON.stringify([await rows2('.chat-ai'), await rows2('.chat-note'), all2.length - base]));
     check('each conversation is started with files of its own: the second window\'s prompt speaks of b.konai, the first\'s still of a.konai',
@@ -292,6 +292,9 @@ app.whenReady().then(async () => {
     await ask('あたらしく'); await idle();
     all2 = starts();
     check('… and the first window\'s next request begins a new one', await last('.chat-ai') === '「あたらしく」と聞きました。' && all2.length === base + 2 && !all2.at(-1).includes('--resume'), `${await last('.chat-ai')} ${all2.length - base}`);
+    // (Nothing is to happen to them: looked at a moment after the conversation before was ended and tidied.)
+    await sleep(700);
+    check('the files the new conversation was started with are still there — the tidying after the one before did not take them', fs.existsSync(conf(all2.at(-1))) && fs.existsSync(promptOf(all2.at(-1))) && conf(all2.at(-1)) !== conf(all2.at(-3)), JSON.stringify([conf(all2.at(-1)), conf(all2.at(-3))]));
     // The second window is closed: its conversation ends with it — its files are taken away —, and the first's goes on.
     const files2 = [conf(all2.at(-2)), promptOf(all2.at(-2))];
     await until2(`window.__konaiDebug.state.dirty === false`);

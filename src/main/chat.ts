@@ -59,18 +59,22 @@ export function registerChatIpc(deps: Deps): { end: (of: WebContents | null) => 
   const talks = new Map<WebContents, Talk>();
 
   const findClaude = (): Promise<string | null> => firstThere(claudeCandidates({ platform: process.platform, env: process.env, home: os.homedir() }));
-  /** The files a page's conversation is started with (its MCP server's settings, its prompt): its own — another window's conversation does not write over them. */
-  const filesOf = (page: WebContents): Talk['files'] => ({
-    mcpConfig: deps.userFile(path.join('chat', `mcp-${page.id}.json`)),
-    promptFile: deps.userFile(path.join('chat', `prompt-${page.id}.txt`)),
-  });
+  /**
+   * The files a conversation is started with (its MCP server's settings, its prompt): its own, under names no
+   * other conversation has — another window's does not write over them, and the tidying after a conversation
+   * that ended (新しい会話) does not take away those of the one begun right after it in the same window.
+   */
+  let made = 0;
+  const filesFor = (page: WebContents): Talk['files'] => {
+    const n = `${page.id}-${++made}`;
+    return { mcpConfig: deps.userFile(path.join('chat', `mcp-${n}.json`)), promptFile: deps.userFile(path.join('chat', `prompt-${n}.txt`)) };
+  };
   const end = (page: WebContents): void => {
     const talk = talks.get(page);
     if (!talk) return;
     talks.delete(page);
     // (Its files go once its agent is gone: an agent that is starting may still be reading them.)
     void Promise.resolve(talk.session.end()).catch(() => undefined).then(() => {
-      if (talks.has(page)) return;
       for (const file of Object.values(talk.files)) void fs.rm(file, { force: true }).catch(() => undefined);
     });
   };
@@ -92,7 +96,7 @@ export function registerChatIpc(deps: Deps): { end: (of: WebContents | null) => 
       end(page);
       deps.send(page, { kind: 'restarted' });
     }
-    const files = filesOf(page);
+    const files = talks.get(page)?.files ?? filesFor(page);
     try {
       await fs.mkdir(deps.userFile('chat'), { recursive: true });
       await fs.writeFile(files.mcpConfig, mcpConfig({ execPath: process.execPath, script: deps.script, appDir: deps.appDir(), workDir: dir, userData: deps.userData() }));
@@ -100,10 +104,15 @@ export function registerChatIpc(deps: Deps): { end: (of: WebContents | null) => 
     } catch {
       return { ok: false, error: 'failed' };
     }
-    // (Asked twice in the same moment, or its window gone meanwhile.)
-    if (talks.get(page)?.session.running()) return { ok: false, error: 'busy' };
-    if (page.isDestroyed()) return { ok: false, error: 'failed' };
+    // (Asked twice in the same moment, or its window gone meanwhile: files written for a conversation that is not begun are taken away.)
     let talk = talks.get(page);
+    if (talk?.session.running() || page.isDestroyed()) {
+      if (talk?.files !== files) for (const file of Object.values(files)) void fs.rm(file, { force: true }).catch(() => undefined);
+      return { ok: false, error: page.isDestroyed() ? 'failed' : 'busy' };
+    }
+    // (Begun meanwhile by a request of the same moment: that conversation's files are the ones.)
+    if (talk && talk.files !== files) for (const file of Object.values(files)) void fs.rm(file, { force: true }).catch(() => undefined);
+    const with_ = talk?.files ?? files;
     if (!talk) {
       // Claude Code installed with npm is a script that needs node: its own folder is looked in too.
       const env = { ...process.env, PATH: [process.env.PATH ?? process.env.Path ?? '', path.dirname(claude)].filter(Boolean).join(path.delimiter) };
@@ -120,7 +129,7 @@ export function registerChatIpc(deps: Deps): { end: (of: WebContents | null) => 
     // The drawing open is another than the one the agent was told of (saved under a new name, another one opened).
     const said = name === talk.told ? text : `(The drawing open beside this chat is now ${JSON.stringify(name)}.)\n\n${text}`;
     talk.told = name;
-    talk.session.send(said, { cwd: dir, ...files, model: process.env.KONAI_CHAT_MODEL || null });
+    talk.session.send(said, { cwd: dir, ...with_, model: process.env.KONAI_CHAT_MODEL || null });
     return { ok: true };
   });
 
