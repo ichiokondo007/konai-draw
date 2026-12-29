@@ -865,6 +865,12 @@ ipcMain.on('open-asked-ready', (e) => {
   for (const file of w.askedWaiting.splice(0)) e.sender.send('open-asked', file);
 });
 // The page is through with a drawing it was handed (it is open, or could not be opened): the window has it as its drawing, or not at all.
+// The page's 開く (or save under a new name) is over. Its title — sent before this — says what its drawing's file
+// is now: a file held for the window that is not that one did not come to it, and is let go at once (not after TAKING_MS).
+ipcMain.on('take-done', (e) => {
+  const w = shownOf(e.sender);
+  if (w) void w.keying.then(() => { if (w.taking !== null && w.taking !== w.fileKey) tookNot(w, w.taking); });
+});
 ipcMain.on('asked-done', (e, file: unknown) => {
   const w = shownOf(e.sender);
   if (w && typeof file === 'string') void w.keying.then(() => { w.claims.delete(keyOf(file)); });

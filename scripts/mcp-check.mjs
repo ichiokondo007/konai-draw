@@ -3,7 +3,7 @@
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -440,8 +440,86 @@ async function runSettings(label, cmd, args) {
   }
 }
 
+// ---- two windows of the app, a drawing in each, and the server beside them ----
+// The real app (headless, a throwaway data folder; scripts/open/main.cjs drives it) with a.konai and b.konai open,
+// each in its window. The server is told of each drawing what is selected in its own window, and what it changes
+// in one file shows in that file's window — and in no other.
+async function runWindows(electron) {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const work = mkdtempSync(join(tmpdir(), 'konai-mcp-windows-'));
+  const json = (r) => (r && !r.isError ? JSON.parse(r.content[0].text) : null);
+  const profile = join(work, '.profile'), control = join(work, '.control');
+  mkdirSync(profile); mkdirSync(control);
+  const s = session(process.execPath, [join(ROOT, 'out', 'mcp.cjs')], work, { KONAI_USER_DATA: profile });
+  let app = null;
+  try {
+    await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mcp-check', version: '1' } });
+    const madeA = json(await s.call('apply_ops', { file: 'a.konai', ops: [{ op: 'diagram', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }], edges: [{ from: 'web', to: 'api' }] }] }));
+    const madeB = json(await s.call('apply_ops', { file: 'b.konai', ops: [{ op: 'diagram', nodes: [{ key: 'db', label: 'DB' }, { key: 'cache', label: 'Cache' }], edges: [{ from: 'db', to: 'cache' }] }] }));
+    const A = realpathSync.native(join(work, 'a.konai')), B = realpathSync.native(join(work, 'b.konai'));
+    app = spawn(electron, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', join(ROOT, 'scripts', 'open', 'main.cjs'), A, B], { cwd: ROOT, env: { ...process.env, KONAI_PROFILE: profile, KONAI_OPEN_CONTROL: control }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '', n = 0;
+    app.stdout.on('data', (d) => { out += d; });
+    app.stderr.on('data', () => undefined);
+    const gone = new Promise((done) => app.on('exit', done));
+    /** Asked of the app (see scripts/open/main.cjs): its answer, or { error } when none comes in 30 s. */
+    const ask = async (cmd, more = {}) => {
+      n++;
+      writeFileSync(join(control, `ask-${n}.json.tmp`), JSON.stringify({ cmd, ...more }));
+      renameSync(join(control, `ask-${n}.json.tmp`), join(control, `ask-${n}.json`));
+      for (const end = Date.now() + 30000; Date.now() < end;) {
+        if (existsSync(join(control, `answer-${n}.json`))) return JSON.parse(readFileSync(join(control, `answer-${n}.json`), 'utf8'));
+        await sleep(50);
+      }
+      return { error: `no answer to ${cmd}` };
+    };
+    /** Window `w`'s state once `is` holds of it (or as it is when `ms` are over). */
+    const until = async (is, w, ms = 20000) => {
+      let t = await ask('state', { w });
+      for (const end = Date.now() + ms; !is(t) && Date.now() < end;) { await sleep(150); t = await ask('state', { w }); }
+      return t;
+    };
+    for (const end = Date.now() + 90000; !out.includes('READY') && app.exitCode === null && Date.now() < end;) await sleep(100);
+    const same = (x, y) => !!x && realpathSync.native(x) === y;
+    let a = await until((t) => same(t.file, A), 0), b = await until((t) => same(t.file, B), 1);
+    check('two windows: konai-draw a.konai b.konai — each drawing in a window of its own', !!madeA && !!madeB && same(a.file, A) && same(b.file, B) && b.windows === 2 && a.texts === 'API,Web' && b.texts === 'Cache,DB', JSON.stringify([a, b]).slice(0, 500));
+    // Something else is selected in each window.
+    await ask('select', { key: 'web', w: 0 });
+    await ask('select', { key: 'cache', w: 1 });
+    const lines = () => { try { return JSON.parse(readFileSync(join(profile, 'live.json'), 'utf8')).drawings; } catch { return []; } };
+    const lineOf = (file) => lines().find((l) => same(l.file, file));
+    for (const end = Date.now() + 15000; !(lineOf(A)?.selected.join() === 'web' && lineOf(B)?.selected.join() === 'cache') && Date.now() < end;) await sleep(100);
+    check('two windows: the state file has a line for each window, with what is selected there', lines().length === 2 && lineOf(A)?.selected.join() === 'web' && lineOf(B)?.selected.join() === 'cache', JSON.stringify(lines()));
+    const seenA = json(await s.call('describe', { file: 'a.konai' })), seenB = json(await s.call('describe', { file: 'b.konai' }));
+    check('two windows: describe says of each drawing that it is open, and what is selected in its own window', seenA?.open === true && seenB?.open === true && JSON.stringify(seenA.selected) === '["web"]' && JSON.stringify(seenB.selected) === '["cache"]', JSON.stringify([seenA?.open, seenA?.selected, seenB?.open, seenB?.selected]));
+    // The server changes b.konai: it shows in the second window, and the first is left as it is — nothing said there.
+    const changedB = json(await s.call('apply_ops', { file: 'b.konai', ops: [{ op: 'update', id: 'cache', set: { label: 'Redis' } }] }));
+    b = await until((t) => t.texts === 'DB,Redis', 1);
+    await sleep(700);
+    a = await ask('state', { w: 0 });
+    check('two windows: a change to b.konai shows in the second window only — the first has its drawing as it was, and is told nothing', !!changedB && b.texts === 'DB,Redis' && a.texts === 'API,Web' && a.toast === '' && a.bar === '' && a.dirty === false && a.problems.length === 0 && b.problems.length === 0, JSON.stringify([a, b]).slice(0, 700));
+    const changedA = json(await s.call('apply_ops', { file: 'a.konai', ops: [{ op: 'update', id: 'web', set: { label: '画面' } }] }));
+    a = await until((t) => t.texts === 'API,画面', 0);
+    b = await ask('state', { w: 1 });
+    check('two windows: and a change to a.konai in the first only', !!changedA && a.texts === 'API,画面' && b.texts === 'DB,Redis', JSON.stringify([a.texts, b.texts]));
+    // The second window is closed: its line is gone, the first's stays.
+    await ask('close', { w: 1 });
+    for (const end = Date.now() + 15000; !(lines().length === 1 && lineOf(A)) && Date.now() < end;) await sleep(100);
+    const afterB = json(await s.call('describe', { file: 'b.konai' }));
+    check('two windows: the second window closed — its line is gone and describe says b.konai is open no more; a.konai still is', lines().length === 1 && !!lineOf(A) && afterB?.open !== true && json(await s.call('describe', { file: 'a.konai' }))?.open === true, JSON.stringify([lines(), afterB?.open]));
+    await ask('end');
+    const ended = await Promise.race([gone, sleep(30000).then(() => 'late')]);
+    check('two windows: the app ends', ended !== 'late', String(ended));
+  } finally {
+    if (app && app.exitCode === null && app.signalCode === null) app.kill('SIGKILL');
+    await s.close();
+    cleared(work);
+  }
+}
+
 const electron = createRequire(import.meta.url)('electron');
 await run('node out/mcp.cjs', process.execPath, [join(ROOT, 'out', 'mcp.cjs')]);
 await run('electron --mcp', electron, [ROOT, '--mcp']);
 await runSettings('settings', process.execPath, [join(ROOT, 'out', 'mcp.cjs')]);
+await runWindows(electron);
 process.exit(failures.length ? 1 : 0);

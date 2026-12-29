@@ -233,12 +233,82 @@ app.whenReady().then(async () => {
   all = starts();
   check('the next request begins a new conversation with a new agent', await last('.chat-ai') === '「はじめまして」と聞きました。' && all.length === 3 && !all[2].includes('--resume'), String(all.length));
 
+  // ---- two windows: each has its own conversation, about its own drawing, and both may run at once ----
+  {
+    const base = starts().length;
+    require('electron').Menu.getApplicationMenu().items[0].submenu.items.find((i) => i.label === '新しいウィンドウ').click();
+    await until(() => BrowserWindow.getAllWindows().length === 2, 15000);
+    const win2 = BrowserWindow.getAllWindows().find((w) => w !== win), wc2 = win2.webContents;
+    wc2.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`window 2 ${e.level}: ${e.message}`); });
+    const js2 = (code) => wc2.executeJavaScript(code);
+    const until2 = async (code, ms = 10000) => { const end = Date.now() + ms; for (;;) { if (await js2(code).catch(() => false)) return true; if (Date.now() > end) return false; await sleep(80); } };
+    await until2(`!!window.__konaiDebug && window.__konaiDebug.started()`, 30000);
+    // (Where there is something to choose from at its start: a new drawing.)
+    await js2(`document.getElementById('works-window').hidden || document.getElementById('works-new').click()`);
+    await until2(`document.getElementById('works-window').hidden`);
+    const ask2 = (text) => js2(`(() => { const t = document.getElementById('chat-input'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input')); t.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); })()`);
+    const idle2 = (ms = 10000) => until2(`document.getElementById('chat-stop').hidden && !document.getElementById('chat-send').hidden && !document.querySelector('#chat-log .chat-wait')`, ms);
+    const rows2 = (selector) => js2(`[...document.querySelectorAll('#chat-log ${selector}')].map((n) => n.textContent)`);
+    const count = (of) => of(`window.__konaiDebug.state.elements.length`);
+    const second = path.join(work, 'repo', 'docs', 'b.konai');
+    await js2(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240, y: 300, width: 160, height: 80, text: 'ふたつめ' } }])`);
+    // (The drawer is open there as the preferences have it; opened if it is not.)
+    await js2(`document.getElementById('chat').hidden && document.getElementById('chat-button').click()`);
+    await until2(`!document.getElementById('chat').hidden`);
+    const mine = (await rows('.chat-user')).length, n1 = await count(js), ai1 = (await rows('.chat-ai')).length;
+    stub.nextSave = { canceled: false, filePath: second };
+    await ask2('ふたつめです');
+    const sent2 = await until2(`document.querySelectorAll('#chat-log .chat-user').length === 1`) && await idle2();
+    stub.nextSave = null;
+    let all2 = starts();
+    const conf = (start) => start[start.indexOf('--mcp-config') + 1], promptOf = (start) => start.find((arg) => /prompt-\d+\.txt$/.test(arg)) ?? '';
+    check('a second window, its drawing saved as b.konai: its request is sent and answered — a conversation of its own, with an agent of its own, while the first window has one',
+      sent2 && (await rows2('.chat-ai')).at(-1) === '「ふたつめです」と聞きました。' && (await rows2('.chat-note')).length === 0 && all2.length === base + 1 && !all2.at(-1).includes('--resume'), JSON.stringify([await rows2('.chat-ai'), await rows2('.chat-note'), all2.length - base]));
+    check('each conversation is started with files of its own: the second window\'s prompt speaks of b.konai, the first\'s still of a.konai',
+      conf(all2.at(-1)) !== conf(all2.at(-2)) && fs.existsSync(conf(all2.at(-2))) && promptOf(all2.at(-1)) !== promptOf(all2.at(-2)) && fs.readFileSync(promptOf(all2.at(-1)), 'utf8').includes('docs/b.konai') && fs.readFileSync(promptOf(all2.at(-2)), 'utf8').includes('docs/a.konai') && !fs.readFileSync(promptOf(all2.at(-2)), 'utf8').includes('b.konai'), JSON.stringify([conf(all2.at(-1)), conf(all2.at(-2)), promptOf(all2.at(-1)), promptOf(all2.at(-2))]));
+    check('nothing of it is in the first window\'s log', (await rows('.chat-user')).length === mine && (await rows('.chat-ai')).length === ai1 && !(await rows('.chat-user')).includes('ふたつめです'), JSON.stringify(await rows('.chat-user')));
+    // Both at once: the second window's answer is under way while the first asks, and is answered.
+    await ask2('slow');
+    const running = await until2(`!document.getElementById('chat-stop').hidden && document.querySelectorAll('#chat-log .chat-ai').length >= 2`);
+    await ask('いっしょに'); 
+    const answered = await until(`[...document.querySelectorAll('#chat-log .chat-ai')].at(-1)?.textContent === '「いっしょに」と聞きました。'`) && await idle();
+    check('while the second window\'s answer is under way, the first window asks and is answered: both run at once', running && answered && await js2(`!document.getElementById('chat-stop').hidden`) && starts().length === base + 1, JSON.stringify([running, answered, await last('.chat-ai'), await last('.chat-note'), starts().length - base]));
+    // The first window's 止める is not there to press; the second's stops the second's.
+    await js2(`document.getElementById('chat-stop').click()`);
+    check('止める in the second window ends its answer; the first window is told nothing', await idle2() && (await rows2('.chat-note')).at(-1) === '止めました' && (await last('.chat-note')) !== '止めました', JSON.stringify([await rows2('.chat-note'), await last('.chat-note')]));
+    // What an agent draws shows in its own window's drawing, and in no other.
+    const n2 = await count(js2);
+    await ask2('draw docs/b.konai');
+    const drawn2 = await until2(`window.__konaiDebug.state.elements.length === ${n2 + 1}`) && await idle2();
+    const tools1 = (await rows('.chat-tool')).length;
+    await ask('draw docs/a.konai');
+    const drawn1 = await until(`window.__konaiDebug.state.elements.length === ${n1 + 1}`) && await idle();
+    check('what the second window\'s agent draws shows in the second window only; what the first\'s draws, in the first only', drawn2 && drawn1 && await count(js) === n1 + 1 && await count(js2) === n2 + 1 && (await rows('.chat-tool')).length === tools1 + 1 && (await rows2('.chat-tool')).length === 1
+      && JSON.parse(fs.readFileSync(second, 'utf8')).elements.length === n2 + 1 && await S('s.filePath') === drawing && await js2(`window.__konaiDebug.state.filePath`) === second, JSON.stringify([drawn2, drawn1, await count(js), n1, await count(js2), n2, await rows('.chat-tool'), await rows2('.chat-tool')]));
+    // 新しい会話 in the first window ends the first's conversation alone.
+    await js(`document.getElementById('chat-new').click()`); await until(`document.querySelectorAll('#chat-log .chat-intro button').length === 3`);
+    await ask2('まだいます'); await idle2();
+    check('新しい会話 in the first window: the second window\'s conversation goes on, with the same agent', (await rows2('.chat-ai')).at(-1) === '「まだいます」と聞きました。' && (await rows2('.chat-user')).length === 4 && starts().length === base + 1, JSON.stringify([await rows2('.chat-ai'), starts().length - base]));
+    await ask('あたらしく'); await idle();
+    all2 = starts();
+    check('… and the first window\'s next request begins a new one', await last('.chat-ai') === '「あたらしく」と聞きました。' && all2.length === base + 2 && !all2.at(-1).includes('--resume'), `${await last('.chat-ai')} ${all2.length - base}`);
+    // The second window is closed: its conversation ends with it — its files are taken away —, and the first's goes on.
+    const files2 = [conf(all2.at(-2)), promptOf(all2.at(-2))];
+    await until2(`window.__konaiDebug.state.dirty === false`);
+    win2.close();
+    const closed2 = await until(() => BrowserWindow.getAllWindows().length === 1, 15000);
+    const cleared = await until(() => files2.every((f) => !fs.existsSync(f)), 10000);
+    await ask('ひとりで'); await idle();
+    check('the second window closed: its conversation is over (its files are gone), and the first window\'s goes on with its agent', closed2 && cleared && await last('.chat-ai') === '「ひとりで」と聞きました。' && starts().length === base + 2, JSON.stringify([closed2, cleared, files2.map((f) => fs.existsSync(f)), await last('.chat-ai'), starts().length - base]));
+  }
+
   // ---- the drawing saved in another folder ----
+  const startsBefore = starts().length;
   const other = path.join(work, 'elsewhere.konai');
   stub.nextSave = { canceled: false, filePath: other };
   wc.send('menu', 'saveAs'); await until(`window.__konaiDebug.state.filePath === ${JSON.stringify(other)}`);
   await ask('cwd'); await idle();
-  check('a drawing in another folder: a new conversation there, and it is said', fs.realpathSync(await last('.chat-ai')) === fs.realpathSync(work) && (await rows('.chat-note')).includes('図のフォルダが変わったので、新しい会話を始めました') && starts().length === 4, await last('.chat-ai'));
+  check('a drawing in another folder: a new conversation there, and it is said', fs.realpathSync(await last('.chat-ai')) === fs.realpathSync(work) && (await rows('.chat-note')).includes('図のフォルダが変わったので、新しい会話を始めました') && starts().length === startsBefore + 1, await last('.chat-ai'));
 
   // ---- Claude Code is not on this computer ----
   process.env.KONAI_CLAUDE = path.join(work, 'no-such-claude');

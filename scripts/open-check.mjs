@@ -899,6 +899,37 @@ try {
     await closed(after);
   }
 
+  console.log('--- 開く of one file in two windows at the same moment; of a file that is no drawing in one window, then in the other ---');
+  {
+    const P23 = join(dir, 'profile 23');
+    mkdirSync(P23);
+    const two = start(P23, []);
+    check('konai-draw, and a second window', await two.ready() && (await two.ask('new-window')).ok === true && (await two.until((t) => !t.gone, 15000, 1)).windows === 2, two.err());
+    // Picked in both windows at once, eight files one after another: the file is the window's that picked it first, from the moment it is picked.
+    const both = [];
+    for (let i = 0; i < 8; i++) {
+      const M = drawing(`m${i}.konai`, `M${i}`);
+      await Promise.all([two.ask('open', { path: M, w: 0 }), two.ask('open', { path: M, w: 1 })]);
+      let w0 = await two.ask('state'), w1 = await two.ask('state', { w: 1 });
+      for (const end = Date.now() + 15000; w0.file !== M && w1.file !== M && Date.now() < end;) { await sleep(100); w0 = await two.ask('state'); w1 = await two.ask('state', { w: 1 }); }
+      await sleep(500);
+      w0 = await two.ask('state'); w1 = await two.ask('state', { w: 1 });
+      if ((w0.file === M) === (w1.file === M)) both.push(`m${i}: ${w0.file} / ${w1.file}`);
+    }
+    check('one file picked in 開く of two windows at once (eight times over): open in one of them each time, never in both', both.length === 0, both.join(' | '));
+    // A file that is no drawing: the window that picked it is told, and has it not. The other window picks it right after — and is told the same, at once (the file is not held for the first).
+    const X = join(WORK, 'no drawing.konai');
+    writeFileSync(X, 'no drawing');
+    await two.ask('open', { path: X, w: 0 });
+    let w0 = await two.until((t) => t.toast.includes('開けませんでした'), 10000);
+    const fronts0 = w0.fronts;
+    await two.ask('open', { path: X, w: 1 });
+    const w1 = await two.until((t) => t.toast.includes('開けませんでした'), 10000, 1);
+    w0 = await two.ask('state');
+    check('a file that could not be opened in one window is not held for it: picked in the other right after, that one is told so too, and the first is not brought to the front', w0.toast.includes('開けませんでした') && w1.toast.includes('開けませんでした') && w0.fronts === fronts0 && w0.file !== X && w1.file !== X, `${JSON.stringify(w0)} ${JSON.stringify(w1)}`);
+    await closedAll(two, [1, 0]);
+  }
+
   console.log('--- the app that runs is konai-draw 0.9.6 (it answers at its door, and knows no way to the front); konai-draw with no drawing ---');
   {
     const P6 = join(dir, 'profile 6');
