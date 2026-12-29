@@ -101,6 +101,7 @@ const has = (p) => entries.includes(p);
 const required = [
   '/out/main.cjs', '/out/preload.cjs', '/out/app.js', '/out/mcp.cjs', '/out/mermaid.cjs',
   '/src/index.html', '/src/style.css', '/src/assets/kd-draw.png',
+  '/src/assets/favicon.ico', '/src/assets/apple-touch-icon.png',
   '/LICENSE', '/THIRD_PARTY_LICENSES.md', '/node_modules/roughjs/bundled/rough.esm.js',
 ];
 const missing = required.filter((p) => !has(p));
