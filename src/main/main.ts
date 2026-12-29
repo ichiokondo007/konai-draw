@@ -13,6 +13,7 @@ import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
 import { registerChatIpc } from './chat.ts';
+import { tidyChatFiles } from './chatPaths.ts';
 import { pngSize } from '../core/pngMeta.ts';
 import { isSvgOfOurs } from '../core/svgContext.ts';
 import { carriedDrawing, exportBytes } from './pngExport.ts';
@@ -1389,6 +1390,8 @@ app.whenReady().then(async () => {
   }
   // (This start is the app. What an app that was gone in the middle of a write left of the state file is taken away.)
   void tidyLiveState(app.getPath('userData'), Date.now());
+  // (And what the conversations of a run before left: before there is a window, so none of this run's is there yet.)
+  await tidyChatFiles(userFile('chat'), fs).catch(() => undefined);
   Menu.setApplicationMenu(buildMenu());
   // The app can make windows from here on: one for each drawing the start was given (and those handed to it meanwhile), else one.
   // A drawing named that is not there gets no window (as one handed to the app that runs): the person is told.

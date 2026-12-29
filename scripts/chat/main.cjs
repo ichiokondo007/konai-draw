@@ -60,6 +60,9 @@ app.whenReady().then(async () => {
   const drawing = path.join(work, 'repo', 'docs', 'a.konai');
   const starts = () => (fs.existsSync(process.env.FAKE_CLAUDE_LOG) ? fs.readFileSync(process.env.FAKE_CLAUDE_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
 
+  // ---- what conversations of a run before left ----
+  check('the files of conversations of a run before are taken away at the start; what is none of them stays', fs.readdirSync(path.join(profile, 'chat')).join() === 'keep.txt', fs.readdirSync(path.join(profile, 'chat')).join());
+
   // ---- the drawer ----
   let b = await box('chat-button');
   const map = await box('minimap-open');
@@ -273,9 +276,21 @@ app.whenReady().then(async () => {
     await ask('いっしょに'); 
     const answered = await until(`[...document.querySelectorAll('#chat-log .chat-ai')].at(-1)?.textContent === '「いっしょに」と聞きました。'`) && await idle();
     check('while the second window\'s answer is under way, the first window asks and is answered: both run at once', running && answered && await js2(`!document.getElementById('chat-stop').hidden`) && starts().length === base + 1, JSON.stringify([running, answered, await last('.chat-ai'), await last('.chat-note'), starts().length - base]));
-    // The first window's 止める is not there to press; the second's stops the second's.
+    // Both answers under way: 止める in the first window ends the first's, and the second's goes on.
+    const ais = (await rows('.chat-ai')).length;
+    await ask('slow');
+    // (Its answer has begun: a row of its own, with something in it.)
+    const both = await until(`!document.getElementById('chat-stop').hidden && document.querySelectorAll('#chat-log .chat-ai').length === ${ais + 1} && [...document.querySelectorAll('#chat-log .chat-ai')].at(-1).textContent.length > 0`) && await js2(`!document.getElementById('chat-stop').hidden`);
+    const said2 = () => js2(`[...document.querySelectorAll('#chat-log .chat-ai')].at(-1)?.textContent.length ?? 0`);
+    await js(`document.getElementById('chat-stop').click()`);
+    const stopped1 = await idle() && await last('.chat-note') === '止めました';
+    const then = await said2();
+    // (The second's answer comes on: more of it is there a moment later, and it was told nothing.)
+    const more = await until2(`([...document.querySelectorAll('#chat-log .chat-ai')].at(-1)?.textContent.length ?? 0) > ${then}`, 5000);
+    check('止める in the first window, while both answers are under way: the first\'s ends; the second\'s goes on, and is told nothing', both && stopped1 && more && await js2(`!document.getElementById('chat-stop').hidden`) && (await rows2('.chat-note')).length === 0, JSON.stringify([both, stopped1, more, then, await said2(), await rows2('.chat-note')]));
+    const notes1 = (await rows('.chat-note')).filter((t) => t === '止めました').length;
     await js2(`document.getElementById('chat-stop').click()`);
-    check('止める in the second window ends its answer; the first window is told nothing', await idle2() && (await rows2('.chat-note')).at(-1) === '止めました' && (await last('.chat-note')) !== '止めました', JSON.stringify([await rows2('.chat-note'), await last('.chat-note')]));
+    check('止める in the second window ends its answer; the first window is told nothing', await idle2() && (await rows2('.chat-note')).at(-1) === '止めました' && (await rows('.chat-note')).filter((t) => t === '止めました').length === notes1, JSON.stringify([await rows2('.chat-note'), await last('.chat-note')]));
     // What an agent draws shows in its own window's drawing, and in no other.
     const n2 = await count(js2);
     await ask2('draw docs/b.konai');
