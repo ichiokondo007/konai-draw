@@ -1,6 +1,6 @@
 // Smoke test, the draw step (see main.cjs). Pure move from the former scripts/smoke.cjs.
 module.exports = async (ctx) => {
-  const { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile } = ctx;
+  const { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile, prefsWritten } = ctx;
   // The colour picker: a code typed for the next line colour goes into the recent colours (the restore step
   // checks they came back); black from the palette then puts the next line colour back as it was.
   await key('r');
@@ -11,7 +11,7 @@ module.exports = async (ctx) => {
   check('a hex code picked with no selection is the next line colour and a recent colour', await js(`(() => { const s = window.__konaiDebug.state; return s.currentStyle.strokeColor === '#5c940d' && JSON.stringify(s.recentColors) === '["#5c940d"]'; })()`));
   await click('#color-picker .cp-grid [data-color="#1e1e1e"]'); await sleep(200);
   check('a palette colour is not a recent colour', await js(`(() => { const s = window.__konaiDebug.state; return s.currentStyle.strokeColor === '#1e1e1e' && JSON.stringify(s.recentColors) === '["#5c940d"]'; })()`));
-  check('the recent colours are saved in the preferences', JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).recentColors) === '["#5c940d"]');
+  check('the recent colours are saved in the preferences', JSON.stringify((await prefsWritten()).recentColors) === '["#5c940d"]');
   await key('Escape');
   check('Esc closes the colour picker', await js(`document.getElementById('color-picker').hidden`));
   await key('r'); await drag([[320, 180], [400, 220], [520, 300]]);
@@ -183,7 +183,7 @@ module.exports = async (ctx) => {
     await js(`(() => { const o = document.getElementById('opacity'); o.value = '70'; o.dispatchEvent(new Event('input')); o.dispatchEvent(new Event('change')); })()`);
     await sleep(200);
     check('green, 太 and 70 with the highlighter are the next highlight, not the shapes\' next style', await js(`JSON.stringify(window.__konaiDebug.state.currentHighlightStyle)`) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}' && await js(`JSON.stringify(window.__konaiDebug.state.currentStyle)`) === shapeStyle);
-    check('the next highlight style is saved in the preferences', JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).currentHighlightStyle) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}');
+    check('the next highlight style is saved in the preferences', JSON.stringify((await prefsWritten()).currentHighlightStyle) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}');
   }
   await key('Escape');
   // The lock stays on through the close; the restore step checks it came back.
@@ -193,8 +193,8 @@ module.exports = async (ctx) => {
   await key('Escape');
   // The next fill's colour and tolerance, picked with the fill tool; the restore step checks they came back.
   await key('g');
-  await click('[data-palette~="fill"] [data-value="#69db7c"]'); await click('[data-prop="tolerance"] [data-value="64"]'); await sleep(150);
-  check('green and 大 picked with the fill tool are the next fill and are saved', JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).currentFillStyle) === '{"color":"#69db7c","tolerance":64}');
+  await click('[data-palette~="fill"] [data-value="#69db7c"]'); await click('[data-prop="tolerance"] [data-value="64"]');
+  check('green and 大 picked with the fill tool are the next fill and are saved', JSON.stringify((await prefsWritten()).currentFillStyle) === '{"color":"#69db7c","tolerance":64}');
   await key('Escape');
   // The asset library drawer: the 素材 button sits just left of …; Ctrl+L opens it, and with no folder chosen
   // it offers only the folder prompt. It stays open through the close; the restore step checks it came back.
@@ -202,7 +202,7 @@ module.exports = async (ctx) => {
   await key('l', ['control']); await sleep(400);
   const drawerBox = await js(`(() => { const d = document.getElementById('library'), r = d.getBoundingClientRect(); return { hidden: d.hidden, left: r.left, right: r.right, width: r.width, pressed: document.getElementById('library-button').getAttribute('aria-pressed') }; })()`);
   check('Ctrl+L opens the library drawer, 340px wide at the right', !drawerBox.hidden && drawerBox.width === 340 && drawerBox.right === 1280 && drawerBox.pressed === 'true' && await js(`window.__konaiDebug.state.libraryOpen`) === true, JSON.stringify(drawerBox));
-  check('the open drawer is saved in the preferences', JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).libraryOpen === true);
+  check('the open drawer is saved in the preferences', (await prefsWritten()).libraryOpen === true);
   const shown = await js(`[...document.querySelectorAll('#library button, #library input')].filter((b) => b.getClientRects().length).map((b) => b.id)`);
   check('with no folder chosen the drawer offers only 「フォルダを変更…」', shown.join() === 'library-choose' && (await js(`document.getElementById('library-choose').textContent`)) === 'フォルダを変更…', JSON.stringify(shown));
   check('the drawer does not dim the canvas', await js(`(() => { const d = document.getElementById('library').getBoundingClientRect(); const e = document.elementFromPoint(d.left - 20, 400); return e && e.id === 'canvas'; })()`));
