@@ -684,9 +684,14 @@ const live = createLiveWatch({
 // The app's line of the state file: the drawing open, what is selected in it. Renewed while it is open (a line
 // grown old is of an app that is gone), taken away when no file is followed and when the app quits.
 let liveLine: { selected: string[]; dirty: boolean } | null = null;
+/** The writes of the state file, one after the other: the last asked for is the last written. */
+let liveWritten: Promise<void> = Promise.resolve();
 const tellLive = (): void => {
   const file = live.real();
-  void writeLiveState(app.getPath('userData'), file && liveLine ? { file, revision: live.known(), selected: liveLine.selected, dirty: liveLine.dirty, at: Date.now() } : null);
+  // (No line once the window is closing: what the page says while it writes its last is not put back in the
+  // file — the app is gone a moment later, and a line written then would be left behind.)
+  const entry = file && liveLine && !windowClosing ? { file, revision: live.known(), selected: liveLine.selected, dirty: liveLine.dirty, at: Date.now() } : null;
+  liveWritten = liveWritten.then(() => writeLiveState(app.getPath('userData'), entry)).catch(() => undefined);
 };
 if (!process.argv.includes('--konai-render') && !process.argv.includes('--mcp')) {
   setInterval(() => { if (live.watched() && liveLine) tellLive(); }, 20000).unref();
