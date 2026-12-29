@@ -65,11 +65,12 @@
 
 **0.9.6 との違い**：起動しても、前回の図は自動では戻りません。まだファイルに保存していない図は**下書き**としてアプリが持っていて（名前は「無題 1」「無題 2」…）、図を指定しない起動は、下書きがあれば**下書きの一覧**を出します。カードを押すと、その図が開きます。ファイルに保存した図は、起動では開き直しません。
 
-始める前に、0 の P1〜P3 を行います。Windows は続けて 1 の W1・W2 でインストールします（W3 は要りません。`.konai` の紐づけは、インストーラーが登録します）。**アプリも、下のコマンドも、P3 のターミナルから実行します**（`KONAI_APP_DATA` が効いて、ふだんの設定と描きかけの図に触りません）。P3 のターミナルで、下も実行しておきます。「**強制終了**」と書いた所では、`konai_kill` を実行します（**その `KONAI_APP_DATA` を使っている konai-draw だけ**を、保存の機会を与えずに止めます。ふだんの konai-draw には当たりません）。Linux は、アプリが設定フォルダに開いているソケット（`instance.….sock`）の持ち主を止めます（`ss` を使います。AppImage のパスでは探せません：アプリ本体のコマンド行には、AppImage のパスが出ないためです）。Windows は、子プロセスのコマンド行にある設定フォルダ（`--user-data-dir=`）から、確認用のアプリを見つけて止めます。**Windows の `konai_kill` は、まだ実機で動かしていません**：実行してもウィンドウが残るときは、ふだんの konai-draw（と、konai-draw を MCP サーバーに登録してある Claude Code）を閉じてあることを確かめてから、`Get-Process konai-draw | Stop-Process -Force` で止めて（こちらは、**開いている konai-draw を全部**止めます）、そうなったことを伝えます。
+始める前に、0 の P1〜P3 を行います。Windows は続けて 1 の W1・W2 でインストールします（W3 は要りません。`.konai` の紐づけは、インストーラーが登録します）。**アプリも、下のコマンドも、P3 のターミナルから実行します**（`KONAI_APP_DATA` が効いて、ふだんの設定と描きかけの図に触りません）。P3 のターミナルで、下も実行しておきます。「**強制終了**」と書いた所では、`konai_kill` を実行します（**その `KONAI_APP_DATA` を使っている konai-draw だけ**を、保存の機会を与えずに止めます。ふだんの konai-draw には当たりません。**`KONAI_APP_DATA` が空のターミナルでは、何も止めずに「先に P3 を実行します」と知らせて終わります**）。Linux は、アプリが設定フォルダに開いているソケット（`instance.….sock`）の持ち主を止めます（`ss` を使います。AppImage のパスでは探せません：アプリ本体のコマンド行には、AppImage のパスが出ないためです）。Windows は、子プロセスのコマンド行にある設定フォルダ（`--user-data-dir=`）から、確認用のアプリを見つけて、名前が konai-draw であることを確かめてから止めます。**Windows の `konai_kill` は、まだ実機で動かしていません**：実行してもウィンドウが残るときは、ふだんの konai-draw（と、konai-draw を MCP サーバーに登録してある Claude Code）を閉じてあることを確かめてから、`Get-Process konai-draw | Stop-Process -Force` で止めて（こちらは、**開いている konai-draw を全部**止めます）、そうなったことを伝えます。
 
 ```bash
 # Linux
 konai_kill() {
+  [ -n "$KONAI_APP_DATA" ] || { echo "KONAI_APP_DATA が空です。先に P3 を実行します"; return 1; }
   ss -xlpH 2>/dev/null | grep -F "$KONAI_APP_DATA/instance." | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u | xargs -r kill -9
   sleep 1
 }
@@ -79,10 +80,13 @@ konai_kill() {
 # Windows
 $APP = "$env:LOCALAPPDATA\Programs\konai-draw\konai-draw.exe"
 function konai_kill {
+  if (-not $env:KONAI_APP_DATA) { "KONAI_APP_DATA が空です。先に P3 を実行します"; return }
   Get-CimInstance Win32_Process -Filter "Name='konai-draw.exe'" |
     Where-Object { $_.CommandLine -and $_.CommandLine.Contains("--user-data-dir=") -and $_.CommandLine.Contains($env:KONAI_APP_DATA) } |
     Select-Object -ExpandProperty ParentProcessId -Unique |
-    ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
+    ForEach-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue } |
+    Where-Object { $_.ProcessName -eq 'konai-draw' } |
+    ForEach-Object { Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
   Start-Sleep 1
 }
 ```
