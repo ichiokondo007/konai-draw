@@ -103,7 +103,7 @@ export function installWorksWindow(editor: Editor): void {
     const pick = h('button', { type: 'button', class: 'wk-pick', 'data-work-pick': w.id, 'data-tip': w.open ? 'この図は、いま開いています' : file ?? undefined },
       img,
       h('span', { class: 'wk-name', text: file ? nameOf(file) : w.name }),
-      file ? h('span', { class: 'wk-path', text: folderOf(file) }) : null,
+      file ? h('span', { class: 'wk-path', text: '\u200e' + folderOf(file) }) : null,
       file ? h('span', { class: 'wk-mark', text: '保存されなかった変更' }) : null,
       h('span', { class: 'wk-when' }, workWhen(w.updatedAt, Date.now()), w.open ? h('span', { class: 'wk-open', text: '開いています' }) : null));
     pick.addEventListener('click', () => {

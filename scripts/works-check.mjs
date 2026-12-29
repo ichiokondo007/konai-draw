@@ -205,7 +205,7 @@ if (wanted('drafts')) {
   start('two-drafts', profile);
   check('two drafts are kept, by their names', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).sort().join(' / ') === '無題 1=a / 無題 2=b', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).join(' / '));
   start('choose', profile);
-  check('two drafts are kept: the one that was chosen, and the new one by the name that was free', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).sort().join(' / ') === '無題 1=a / 無題 2=c', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).join(' / '));
+  check('two drafts are kept: the one that was chosen, and the last that was drawn in', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).sort().join(' / ') === '無題 1=a / 無題 3=d', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).join(' / '));
   start('drop-all', profile);
   check('nothing is left of the drafts that were taken away (no folder half taken away either)', readdirSync(join(profile, 'works')).filter((name) => name !== 'imported.json').length === 0, readdirSync(join(profile, 'works')).join(' '));
   start('nothing', profile);

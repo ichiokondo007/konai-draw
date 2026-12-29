@@ -139,7 +139,7 @@ app.whenReady().then(async () => {
 
   // ---- the list of drafts (下書きの一覧), as a person sees and uses it ----
   /** Its cards, in their order — null: the list is not shown. */
-  const cards = () => js(`(() => { const w = document.getElementById('works-window'); if (w.hidden) return null; return [...w.querySelectorAll('.wk-card')].map((c) => ({ id: c.dataset.work, kind: c.dataset.kind, open: c.dataset.open === 'yes', name: c.querySelector('.wk-name').textContent, path: c.querySelector('.wk-path')?.textContent ?? null, mark: c.querySelector('.wk-mark')?.textContent ?? '', drops: !c.querySelector('.wk-drop').disabled, part: c.parentElement.id })); })()`);
+  const cards = () => js(`(() => { const w = document.getElementById('works-window'); if (w.hidden) return null; return [...w.querySelectorAll('.wk-card')].map((c) => ({ id: c.dataset.work, kind: c.dataset.kind, open: c.dataset.open === 'yes', name: c.querySelector('.wk-name').textContent, path: c.querySelector('.wk-path')?.textContent.replace('\u200e', '') ?? null, mark: c.querySelector('.wk-mark')?.textContent ?? '', drops: !c.querySelector('.wk-drop').disabled, part: c.parentElement.id })); })()`);
   const said = (list) => (list === null ? 'not shown' : list.map((c) => `${c.kind}:${c.name}${c.open ? '(open)' : ''}`).join(' | '));
   /** The card of work `id` is pressed: the drawing in the window is that work's then (false: it is not). */
   const pick = async (id) => {
@@ -392,8 +392,20 @@ app.whenReady().then(async () => {
     check('a new drawing gets the first name that is free — the one of the draft that was taken away', s.title === '無題 2 — konai-draw' && stub.asked === 0, JSON.stringify(s));
     await draw('c', 240);
     check('… and is kept by it', await keptWith('c') && onDiskNames() === '無題 1=a / 無題 2=c', onDiskNames());
+    // The first that is free, not the one after the last: with 無題 1 and 無題 3 there, the next is 無題 2.
+    await menu('new');
+    await draw('d', 240);
+    check('one more draft: 無題 3', await keptWith('d') && onDiskNames() === '無題 1=a / 無題 2=c / 無題 3=d', onDiskNames());
+    await openList();
+    stub.drop = 0;
+    const second = (await cards()).find((c) => c.name === '無題 2').id;
+    await drop(second);
+    await esc();
+    await menu('new');
+    s = await now();
+    check('無題 2 taken away, with 無題 1 and 無題 3 left: the next new drawing is 無題 2 — the first number that is free', s.title === '無題 2 — konai-draw' && onDiskNames() === '無題 1=a / 無題 3=d', `${JSON.stringify(s)} ${onDiskNames()}`);
   } else if (step === 'drop-all') {
-    check('the list at the start', said(first) === 'draft:無題 2 | draft:無題 1', said(first));
+    check('the list at the start', said(first) === 'draft:無題 3 | draft:無題 1', said(first));
     stub.drop = 0;
     for (const c of first ?? []) await drop(c.id);
     check('both are taken away, one after the other (each asked about): the list says that there are none', stub.boxes.length === 2 && said(await cards()) === '' && await js(`!!document.getElementById('works-none')`) && count() === 0, `${said(await cards())} ${count()}`);
@@ -450,7 +462,7 @@ app.whenReady().then(async () => {
     check('it is not kept', count() === 0, onDiskNames());
     await menu('new');
     await settled();
-    check('新規 over it: nothing is asked, nothing is kept — there is nothing of anybody\'s in it', stub.boxes.length === 0 && count() === 0 && (await now()).count === s0.count, `${count()} ${JSON.stringify(await now())}`);
+    check('新規 over it: nothing is asked, nothing is kept — there is nothing of anybody\'s in it; and no name is used up by it (the new drawing is 無題 1 again)', stub.boxes.length === 0 && count() === 0 && (await now()).count === s0.count && s0.title === '無題 1 — konai-draw' && (await now()).title === '無題 1 — konai-draw', `${count()} ${JSON.stringify(await now())}`);
     await draw('mine', 2400);
     await menu('new');
     await settled();
