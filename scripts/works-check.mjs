@@ -297,6 +297,8 @@ function leftChanges(profile, id, file, saved, text, ago) {
   writeFileSync(join(profile, 'works', id, 'meta.json'), JSON.stringify({ version: 1, id, name: '', createdAt: at, updatedAt: at, file: { path: file, real: file, revision: kept.revisionOf(saved) }, dirty: true, touched: true, elements: JSON.parse(text).elements.length, drawing: kept.revisionOf(text), origin: null }));
 }
 const fileChanges = (profile) => kept.works(profile).filter((w) => w.meta?.file && w.meta.dirty).map((w) => texts(w.text)).join(' / ');
+/** The temporary files left in the data folder itself (a write of the state file that was not finished leaves one). */
+const tmpLeft = (profile) => readdirSync(profile).filter((name) => name.endsWith('.tmp')).join(' ');
 const ONE = '01JGQ2X4ABCDEFGHJKMNPQRSTV', TWO = '01JGQ2X5ABCDEFGHJKMNPQRSTV';
 if (wanted('closing')) {
   const profile = join(dir, 'closing');
@@ -306,6 +308,7 @@ if (wanted('closing')) {
   check('saved at closing: the file has the change, and no changes are left over', texts(readFileSync(F, 'utf8')) === 'mine,one' && fileChanges(profile) === '', `${texts(readFileSync(F, 'utf8'))} [${fileChanges(profile)}]`);
   start('close-discard', profile);
   check('"do not save" at closing: nothing is kept of the changes, the file is as it was', kept.works(profile).length === 0 && texts(readFileSync(F, 'utf8')) === 'mine,one', `${kept.works(profile).length} ${texts(readFileSync(F, 'utf8'))}`);
+  check('… and no temporary file is left in the data folder (×, "do not save")', tmpLeft(profile) === '', tmpLeft(profile));
   start('close-after', profile);
   check('a linked drawing closed at once: the file has the change', texts(readFileSync(F, 'utf8')) === 'auto,mine,one,outside', texts(readFileSync(F, 'utf8')));
   const saved = readFileSync(F, 'utf8');
@@ -332,10 +335,16 @@ if (wanted('quit')) {
   const profile = join(dir, 'quit');
   mkdirSync(profile);
   writeFileSync(F, drawing(['one']));
+  // Temporary files of the state file, as an app that was gone in the middle of a write left them: one an hour
+  // ago, one in this very moment (which may be of an app that is writing it).
+  writeFileSync(join(profile, 'live.json.0000dead.tmp'), '{}');
+  utimesSync(join(profile, 'live.json.0000dead.tmp'), new Date(Date.now() - 3600000), new Date(Date.now() - 3600000));
+  writeFileSync(join(profile, 'live.json.0000f5e5.tmp'), '{}');
   start('quit-cancel', profile);
   let lines = '?';
   try { lines = JSON.stringify(JSON.parse(readFileSync(join(profile, 'live.json'), 'utf8')).drawings); } catch { /* said below */ }
   check('the app has quit: its line of the state file is taken away, the changes were given up, the file is as it was', lines === '[]' && fileChanges(profile) === '' && texts(readFileSync(F, 'utf8')) === 'one', `${lines} [${fileChanges(profile)}]`);
+  check('… and no temporary file is left in the data folder (終了, "do not save"): none of this app, and the old one was taken away at the start — the one of this moment was not', tmpLeft(profile) === 'live.json.0000f5e5.tmp', tmpLeft(profile));
 }
 if (wanted('bar')) {
   const profile = join(dir, 'bar');

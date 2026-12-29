@@ -2,10 +2,10 @@
 // server tells the app which changes were its own; and what the server then says: open, selected, userChanges.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LIVE_STATE_FILE, agentWrote, noteAgentWrite, readLiveState, writeLiveState } from '../src/main/liveState.ts';
+import { LIVE_STATE_FILE, agentWrote, liveLine, noteAgentWrite, readLiveState, tidyLiveState, writeLiveState } from '../src/main/liveState.ts';
 import { createTools } from '../src/mcp/tools.ts';
 import type { ToolResult } from '../src/mcp/tools.ts';
 
@@ -98,4 +98,79 @@ test('what a person changed since the server last wrote is said: by describe, an
   const many = data(await tools.describe('a.konai')).userChanges as { added: string[]; more?: number };
   assert.equal(many.added.length, 8);
   assert.equal(many.more, 3);
+}));
+
+// ---- the app's line while it runs, and at its quit ----
+const entryOf = (file: string) => ({ file, revision: 'abc', selected: [], dirty: true, at: Date.now() });
+const drawingsIn = (userData: string): number => JSON.parse(readFileSync(join(userData, LIVE_STATE_FILE), 'utf8')).drawings.length;
+const tmpIn = (userData: string): string => readdirSync(userData).filter((name) => name.endsWith('.tmp')).join(' ');
+
+test('the app\'s line: the last asked for is the last written; no line asked for twice is written once', sandbox(async (_dir, userData) => {
+  const line = liveLine(userData);
+  line.say(entryOf('/work/a.konai'));
+  line.say(null);
+  line.say(entryOf('/work/b.konai'));
+  await line.written();
+  assert.equal(JSON.parse(readFileSync(join(userData, LIVE_STATE_FILE), 'utf8')).drawings[0].file, '/work/b.konai');
+  line.say(null);
+  const once = line.written();
+  line.say(null);
+  assert.equal(line.written(), once, 'no second write for a line that is taken away already');
+  await line.written();
+  assert.equal(drawingsIn(userData), 0);
+  line.say(entryOf('/work/a.konai'));
+  await line.written();
+  assert.equal(drawingsIn(userData), 1, 'a line after none is written again');
+  assert.equal(tmpIn(userData), '');
+}));
+
+test('the app quits: the line is taken away at once, and a write asked for just before is never begun', sandbox(async (_dir, userData) => {
+  const line = liveLine(userData);
+  line.say(entryOf('/work/a.konai'));
+  await line.written();
+  // (As at the quit: a write is asked for, and the app is gone before it has begun.)
+  line.say(null);
+  line.say(entryOf('/work/a.konai'));
+  line.endNow();
+  assert.equal(drawingsIn(userData), 0, 'taken away before endNow returns');
+  assert.equal(tmpIn(userData), '', 'no temporary file at that moment: the process may be gone right now');
+  await line.written();
+  assert.equal(drawingsIn(userData), 0, 'the write asked for before is not done afterwards');
+  assert.equal(tmpIn(userData), '');
+  line.say(entryOf('/work/a.konai'));
+  await line.written();
+  assert.equal(drawingsIn(userData), 0, 'nothing is written once the app quits');
+  assert.equal(tmpIn(userData), '');
+}));
+
+test('the app quits while a write is under way: its line is not put back, its temporary file not left', sandbox(async (_dir, userData) => {
+  const line = liveLine(userData);
+  line.say(entryOf('/work/a.konai'));
+  // (The write has begun: its temporary file is being written.)
+  await new Promise((r) => setImmediate(r));
+  line.endNow();
+  assert.equal(drawingsIn(userData), 0);
+  await line.written();
+  assert.equal(drawingsIn(userData), 0, 'the line of the write under way is not put in the file\'s place');
+  assert.equal(tmpIn(userData), '');
+}));
+
+test('temporary files of the state file left by an app that is gone are taken away at the start; one written just now is not', sandbox(async (_dir, userData) => {
+  const now = Date.now(), old = new Date(now - 61000), fresh = new Date(now - 30000);
+  const put = (name: string, at: Date): void => { writeFileSync(join(userData, name), '{}'); utimesSync(join(userData, name), at, at); };
+  put('live.json.0123abcd.tmp', old);
+  put('live.json.89abcdef.tmp', old);
+  put('live.json.11112222.tmp', fresh);
+  // Not the state file's: left alone, however old.
+  put('live.json', old);
+  put('live-agent.json.0123abcd.tmp', old);
+  put('live.json.0123abcd.tmp.bak', old);
+  put('live.json.xyz.tmp', old);
+  put('prefs.json.0123abcd.tmp', old);
+  mkdirSync(join(userData, 'live.json.aaaabbbb.tmp'));
+  utimesSync(join(userData, 'live.json.aaaabbbb.tmp'), old, old);
+  await tidyLiveState(userData, now);
+  assert.deepEqual(readdirSync(userData).sort(), ['live-agent.json.0123abcd.tmp', 'live.json', 'live.json.0123abcd.tmp.bak', 'live.json.11112222.tmp', 'live.json.aaaabbbb.tmp', 'live.json.xyz.tmp', 'prefs.json.0123abcd.tmp']);
+  // A folder that is not there: nothing happens.
+  await tidyLiveState(join(userData, 'none'), now);
 }));

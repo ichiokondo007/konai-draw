@@ -263,7 +263,8 @@ module.exports = async (ctx) => {
   // then waited for until they have run to their end.
   const menusBefore = await js(`window.__konaiDebug.menuDone()`);
   wc.send('menu', 'open');
-  for (let i = 0; i < 100 && (await els()).length !== 1; i++) await sleep(5);
+  // (The open is waited for as long as it takes: on a slow disk it is more than half a second.)
+  for (let i = 0; i < 2000 && (await els()).length !== 1; i++) await sleep(5);
   wc.send('menu', 'exportPng');
   await until('the open and the export sent right after it to run to their end', `window.__konaiDebug.menuDone() >= ${menusBefore} + 2`);
   const out = fs.existsSync(pngPath) ? nativeImage.createFromPath(pngPath) : null;

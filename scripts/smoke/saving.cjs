@@ -204,8 +204,8 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
       await sleep(100);
       letGo();
       await waitFor('the first is written', () => written.length >= 1);
-      await sleep(200);
-      if (held.length) letGo();
+      // (The second is asked for when the app is through with the first: waited for, not slept for.)
+      if (await heldIs(1)) letGo();
       await idle();
       await sleep(300);
       check('saving: the newest drawing is what the file holds in the end', onDisk('twice.konai') === 'A,B,C', onDisk('twice.konai'));
