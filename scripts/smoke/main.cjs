@@ -163,6 +163,18 @@ app.whenReady().then(async () => {
   if (step === 'draw') return require('./draw.cjs')(ctx);
   await require(step === 'curves' ? './curves.cjs' : step === 'mermaid' ? './mermaid.cjs' : step === 'view' ? './view.cjs' : step === 'usability' ? './usability.cjs' : step === 'saving' ? './saving.cjs' : './restore.cjs')(ctx);
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
+  // The step ends the app at once (app.exit), and the preferences are written a moment after the page asks: a step
+  // that closed a drawer as its last act (view.cjs: the AI chat) left it open in prefs.json when the write lost to
+  // the exit (seen on Windows), and the next step began with the drawer open — beside the bars, where the name and
+  // the zoom's buttons have no room. So the preferences are saved once more and that write waited for: the writes
+  // go one after another, so every one before it is done by then.
+  {
+    const saved = await Promise.race([js(`Promise.resolve(window.__konaiDebug.savePrefs()).then(() => { const s = window.__konaiDebug.state; return { libraryOpen: s.libraryOpen === true, chatOpen: s.chatOpen === true }; })`), new Promise((r) => setTimeout(r, 10000, null))]).catch((err) => String(err));
+    let disk = null;
+    try { disk = JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'prefs.json'), 'utf8')); } catch { /* said below */ }
+    const same = !!saved && typeof saved === 'object' && !!disk && (disk.libraryOpen === true) === saved.libraryOpen && (disk.chatOpen === true) === saved.chatOpen;
+    if (!same) check('the preferences are written before the step ends (the drawers as the page has them)', false, `page ${JSON.stringify(saved)} (null: not within 10 s), file ${JSON.stringify(disk && { libraryOpen: disk.libraryOpen, chatOpen: disk.chatOpen })}`);
+  }
   app.exit(failures.length ? 1 : 0);
 }).catch((err) => {
   // A check that throws must fail the run, not leave it to time out (a killed Electron exits 0).

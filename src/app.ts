@@ -330,6 +330,8 @@ interface KonaiDebug {
   /** The name the open drawing bears as a draft (無題 2); '': none, or it has a file. */
   workName: () => string;
   flushWork: () => Promise<void>;
+  /** The preferences saved now: done when the file is written (and every save asked for before it). */
+  savePrefs: () => Promise<void> | undefined;
   /** The work the open drawing is kept as (main/works.ts); null: none yet. */
   workId: () => string | null;
   /** Whether a question of the app's is on the screen (unsaved changes, going back to what is saved). */
@@ -399,6 +401,7 @@ window.__konaiDebug = {
   asking: () => editor.asking(),
   workName: () => editor.workName(),
   flushWork: () => editor.flushAutosave(),
+  savePrefs: () => editor.savePrefs(),
   fillBitmaps: (on) => {
     if (on !== undefined) { editor.fillBitmaps.enabled = on; editor.fillBitmaps.clear(); editor.requestDraw(); }
     return editor.fillBitmaps.stats();
