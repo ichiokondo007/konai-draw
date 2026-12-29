@@ -183,6 +183,7 @@ app.whenReady().then(async () => {
   /** What the page asked of the works so far is done (the last write of a drawing that was left, a work taken away). */
   const settled = () => js('window.__konaiDebug.flushWork().then(() => true)');
   /** The drawing the app keeps by itself, once it holds `word` (the autosave's second is waited for). */
+  // (A work's drawing is written before its meta — its name: what is looked at right after `keptWith` is waited for, too.)
   const keptWith = (word) => waitFor(() => { const w = kept.latest(profile); return !!w && texts(w.text).split(',').includes(word); });
   const count = () => kept.works(profile).length;
   const onDiskNames = () => kept.works(profile).map((w) => `${w.meta?.file ? path.basename(w.meta.file.path) : w.meta?.name ?? '?'}=${texts(w.text)}`).sort().join(' / ');
@@ -445,11 +446,11 @@ app.whenReady().then(async () => {
     s = await now();
     check('a new drawing gets the first name that is free — the one of the draft that was taken away', s.title === '無題 2 — konai-draw' && stub.asked === 0, JSON.stringify(s));
     await draw('c', 240);
-    check('… and is kept by it', await keptWith('c') && onDiskNames() === '無題 1=a / 無題 2=c', onDiskNames());
+    check('… and is kept by it', await keptWith('c') && await waitFor(() => onDiskNames() === '無題 1=a / 無題 2=c', 10000), onDiskNames());
     // The first that is free, not the one after the last: with 無題 1 and 無題 3 there, the next is 無題 2.
     await menu('new');
     await draw('d', 240);
-    check('one more draft: 無題 3', await keptWith('d') && onDiskNames() === '無題 1=a / 無題 2=c / 無題 3=d', onDiskNames());
+    check('one more draft: 無題 3', await keptWith('d') && await waitFor(() => onDiskNames() === '無題 1=a / 無題 2=c / 無題 3=d', 10000), onDiskNames());
     await openList();
     stub.drop = 0;
     const second = (await cards()).find((c) => c.name === '無題 2').id;
@@ -570,13 +571,13 @@ app.whenReady().then(async () => {
   } else if (step === 'early') {
     check('something is drawn while the start is held up (nothing is kept by itself yet)', early.started === false && early.works === 0, JSON.stringify(early));
     check('the start over, that drawing is the one in the window — no new drawing in its place —, a draft by the first name', first === null && s0.texts === 'early' && s0.file === null && s0.dirty === true && s0.title === '● 無題 1 — konai-draw', `${said(first)} ${JSON.stringify(s0)}`);
-    check('… and is kept as a draft', await keptWith('early') && onDiskNames() === '無題 1=early', onDiskNames());
+    check('… and is kept as a draft', await keptWith('early') && await waitFor(() => onDiskNames() === '無題 1=early', 10000), onDiskNames());
   } else if (step === 'early-after') {
     // Drawn again while this start is held up — which then finds the draft of the start before.
     check('something is drawn while the start is held up once more', early.started === false && s0.texts === 'early', JSON.stringify([early, s0]));
     check('the start over, the list is shown over that drawing (there is a draft to go on with), which is in it as the open one; closed with Esc, the drawing stays', said(first) === 'draft:無題 2(open) | draft:無題 1' && (await esc(), (await now()).texts === 'early') && (await now()).title === '● 無題 2 — konai-draw', `${said(first)} ${JSON.stringify(await now())}`);
     await settled();
-    check('both are kept: the draft of the start before, and this one', await keptWith('early') && onDiskNames() === '無題 1=early / 無題 2=early', onDiskNames());
+    check('both are kept: the draft of the start before, and this one', await keptWith('early') && await waitFor(() => onDiskNames() === '無題 1=early / 無題 2=early', 10000), onDiskNames());
   } else if (step === 'template') {
     check('a new drawing that is the settings\' template: something is in it, and nobody drew in it', first === null && s0.count > 0 && s0.dirty === false && s0.file === null, JSON.stringify(s0));
     await sleep(1500);
