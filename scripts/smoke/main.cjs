@@ -29,6 +29,20 @@ shell.openExternal = async (url) => { stub.openedUrl = url; };
 dialog.showOpenDialog = async () => stub.nextOpen ?? { canceled: true, filePaths: [] };
 dialog.showErrorBox = (title, content) => { stub.lastErrorBox = `${title} ${content}`; };
 dialog.showSaveDialog = async (...args) => { stub.lastSaveOptions = args.at(-1); return (typeof stub.nextSave === 'function' ? stub.nextSave(args.at(-1)) : stub.nextSave) ?? { canceled: true }; };
+// The saves of the preferences the app is at (its answers to 'save-prefs' not yet given): a check that reads
+// prefs.json waits for them (prefsWritten below) — a fixed wait before the read was at times too short.
+const prefsSaves = new Set();
+{
+  const { ipcMain } = require('electron');
+  const handle = ipcMain.handle.bind(ipcMain);
+  ipcMain.handle = (channel, answer) => handle(channel, channel !== 'save-prefs' ? answer : (...args) => {
+    const save = Promise.resolve(answer(...args));
+    prefsSaves.add(save);
+    const done = () => prefsSaves.delete(save);
+    save.then(done, done);
+    return save;
+  });
+}
 require('../../out/main.cjs');
 const root = path.join(__dirname, '..', '..');
 
@@ -157,8 +171,19 @@ app.whenReady().then(async () => {
   const pngFile = (w, h, name = 'shot.png') => `await new Promise((ok) => { const c = document.createElement('canvas'); c.width = ${w}; c.height = ${h}; const g = c.getContext('2d'); g.fillStyle = '#1971c2'; g.fillRect(0, 0, ${w}, ${h}); c.toBlob((b) => ok(new File([b], ${JSON.stringify(name)}, { type: 'image/png' }))); })`;
   const paste = (fileExpr) => js(`(async () => { const dt = new DataTransfer(); dt.items.add(${fileExpr}); (document.activeElement || document).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
   const sceneFile = () => js(`JSON.parse(window.__konaiDebug.sceneText())`);
+  /**
+   * prefs.json as it is once every save the page has asked for is written (10 s at most: then said as a failure).
+   * Nothing is saved for it: a check that something "is saved" still fails when the app did not save it.
+   */
+  const prefsWritten = async () => {
+    const end = Date.now() + 10000;
+    // (The page is asked something first: a save it asked for before that has reached the main process by the answer.)
+    for (await js('0'); prefsSaves.size && Date.now() < end; ) await Promise.race([Promise.allSettled([...prefsSaves]), new Promise((r) => setTimeout(r, end - Date.now()))]);
+    if (prefsSaves.size) check('waited: the preferences are written', false, 'not within 10 s');
+    return JSON.parse(fs.readFileSync(path.join(app.getPath('userData'), 'prefs.json'), 'utf8'));
+  };
 
-  const ctx = { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile, startList };
+  const ctx = { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile, prefsWritten, startList };
   // The draw step ends by closing the window; it reports from the quit itself (see draw.cjs).
   if (step === 'draw') return require('./draw.cjs')(ctx);
   await require(step === 'curves' ? './curves.cjs' : step === 'mermaid' ? './mermaid.cjs' : step === 'view' ? './view.cjs' : step === 'usability' ? './usability.cjs' : step === 'saving' ? './saving.cjs' : './restore.cjs')(ctx);

@@ -1,6 +1,6 @@
 // Smoke test, the restore step (see main.cjs). Pure move from the former scripts/smoke.cjs.
 module.exports = async (ctx) => {
-  const { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile } = ctx;
+  const { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile, prefsWritten } = ctx;
   const { until, soon, menu: menuCmd, frames, pointerAt, picture, pageCpu, heldUp, cpuTold: cpuIsTold } = require('./wait.cjs')(ctx);
   /** Whether the PNG at `p` is there to its last chunk (a file is there, empty, from the moment it is made). */
   /** Waits for a picture pasted, dropped or inserted to be in the drawing with its data read (the file is read and decoded first: it comes in a moment after). `before`: how many elements there were. */
@@ -35,18 +35,18 @@ module.exports = async (ctx) => {
   await sleep(300);
   check('image and its data come back after restart', !!restored && await js(`window.__konaiDebug.images.get(${JSON.stringify(restored?.fileId)}) instanceof HTMLImageElement`));
   // The tool lock came back from the preferences; Q turns it off again and that is saved too.
-  const prefsFile = () => JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8'));
-  check('the tool lock is still on after a restart', await js(`window.__konaiDebug.state.toolLocked === true && document.getElementById('tool-lock').getAttribute('aria-pressed') === 'true'`) && prefsFile().toolLocked === true);
+  const prefsFile = prefsWritten;
+  check('the tool lock is still on after a restart', await js(`window.__konaiDebug.state.toolLocked === true && document.getElementById('tool-lock').getAttribute('aria-pressed') === 'true'`) && (await prefsFile()).toolLocked === true);
   await key('q'); await sleep(300);
-  check('Q turns the lock off and saves it', await js(`window.__konaiDebug.state.toolLocked === false`) && prefsFile().toolLocked === false);
-  check('the next highlight style is remembered after a restart', await js(`JSON.stringify(window.__konaiDebug.state.currentHighlightStyle)`) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}' && JSON.stringify(prefsFile().currentHighlightStyle) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}');
-  check('the next blur style is remembered after a restart', await js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`) === '{"mode":"mosaic","strength":"strong"}' && prefsFile().currentBlurStyle?.mode === 'mosaic' && prefsFile().currentBlurStyle?.strength === 'strong');
-  check('the shapes button shows the last shape after a restart', await js(`(() => { const s = window.__konaiDebug.state; const shown = [...document.querySelectorAll('#shape-button svg[data-shape]')].filter((v) => getComputedStyle(v).display !== 'none').map((v) => v.dataset.shape); return s.lastShape === 'blockArrow' && shown.join() === 'blockArrow'; })()`) && prefsFile().lastShape === 'blockArrow');
-  check('the next note colour (a custom one) is remembered after a restart', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`) === '#5c940d' && prefsFile().currentNoteStyle?.backgroundColor === '#5c940d', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`));
+  check('Q turns the lock off and saves it', await js(`window.__konaiDebug.state.toolLocked === false`) && (await prefsFile()).toolLocked === false);
+  check('the next highlight style is remembered after a restart', await js(`JSON.stringify(window.__konaiDebug.state.currentHighlightStyle)`) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}' && JSON.stringify((await prefsFile()).currentHighlightStyle) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}');
+  check('the next blur style is remembered after a restart', await js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`) === '{"mode":"mosaic","strength":"strong"}' && (await prefsFile()).currentBlurStyle?.mode === 'mosaic' && (await prefsFile()).currentBlurStyle?.strength === 'strong');
+  check('the shapes button shows the last shape after a restart', await js(`(() => { const s = window.__konaiDebug.state; const shown = [...document.querySelectorAll('#shape-button svg[data-shape]')].filter((v) => getComputedStyle(v).display !== 'none').map((v) => v.dataset.shape); return s.lastShape === 'blockArrow' && shown.join() === 'blockArrow'; })()`) && (await prefsFile()).lastShape === 'blockArrow');
+  check('the next note colour (a custom one) is remembered after a restart', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`) === '#5c940d' && (await prefsFile()).currentNoteStyle?.backgroundColor === '#5c940d', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`));
   // The library drawer was left open: it is open again, then Ctrl+L closes it (saved) for the checks that follow.
   check('the library drawer is open again after a restart', await js(`!document.getElementById('library').hidden && window.__konaiDebug.state.libraryOpen === true && document.getElementById('library-button').getAttribute('aria-pressed') === 'true'`));
   await key('l', ['control']); await sleep(300);
-  check('Ctrl+L closes the drawer and saves it', await js(`document.getElementById('library').hidden && window.__konaiDebug.state.libraryOpen === false`) && prefsFile().libraryOpen === false);
+  check('Ctrl+L closes the drawer and saves it', await js(`document.getElementById('library').hidden && window.__konaiDebug.state.libraryOpen === false`) && (await prefsFile()).libraryOpen === false);
   // The hand tool: a left drag moves the view like Space+drag and never touches the elements.
   {
     const before = JSON.stringify(await els());
@@ -1184,7 +1184,7 @@ module.exports = async (ctx) => {
     check('B picks the blur tool; its button sits between the note and the eraser', await js(`(() => { const b = document.querySelector('#toolbar [data-tool=blur]'); return window.__konaiDebug.state.tool === 'blur' && b.getAttribute('aria-pressed') === 'true' && b.previousElementSibling.dataset.tool === 'note' && b.nextElementSibling.dataset.tool === 'eraser' && !!b.querySelector('svg'); })()`));
     check('the blur panel shows the way and the strength, no opacity', await js(`(() => { const p = document.getElementById('style-panel'); return !p.hidden && [...p.querySelectorAll('section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join() === 'mode,strength'; })()`));
     await click('[data-prop="mode"] [data-value="blur"]'); await click('[data-prop="strength"] [data-value="medium"]'); await sleep(200);
-    check('なめらか and 中 with the blur tool become the next blur, and are saved', await BS() === '{"mode":"blur","strength":"medium"}' && prefsFile().currentBlurStyle?.mode === 'blur' && prefsFile().currentBlurStyle?.strength === 'medium', await BS());
+    check('なめらか and 中 with the blur tool become the next blur, and are saved', await BS() === '{"mode":"blur","strength":"medium"}' && (await prefsFile()).currentBlurStyle?.mode === 'blur' && (await prefsFile()).currentBlurStyle?.strength === 'medium', await BS());
     check('the buttons show the next blur', await js(`document.querySelector('[data-prop="mode"] [data-value="blur"]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-prop="strength"] [data-value="medium"]').getAttribute('aria-pressed') === 'true'`));
     await drag([[560, 330], [561, 331]]);
     check('a click with the blur tool makes nothing', (await els()).length === 1);
@@ -1428,7 +1428,7 @@ module.exports = async (ctx) => {
     check('the ▾ opens the list of the six shapes and 表, each with its picture', await listOpen() && items.map((i) => i[0]).join() === 'rectangle,diamond,ellipse,blockArrow,freeshape,brace,table' && items.every((i) => i[1]) && items[3][2].includes('ブロック矢印') && items[4][2].includes('自由図形') && items[5][2].includes('括弧') && items[6][2].includes('表'), JSON.stringify(items));
     check('the list opens below the shapes button', await js(`(() => { const m = document.getElementById('shape-menu').getBoundingClientRect(), b = document.getElementById('shape-button').getBoundingClientRect(); return m.top >= b.bottom && m.left <= b.right; })()`));
     await click('#shape-menu [data-item=blockArrow]'); await sleep(300);
-    check('picking the block arrow makes it the tool and the button\'s shape, and saves it', !(await listOpen()) && JSON.stringify(await S()) === '{"tool":"blockArrow","lastShape":"blockArrow"}' && await icon() === 'blockArrow' && prefsFile().lastShape === 'blockArrow');
+    check('picking the block arrow makes it the tool and the button\'s shape, and saves it', !(await listOpen()) && JSON.stringify(await S()) === '{"tool":"blockArrow","lastShape":"blockArrow"}' && await icon() === 'blockArrow' && (await prefsFile()).lastShape === 'blockArrow');
     await key('v');
     await rightClick(...await centre('#shape-button'));
     check('right-clicking the shapes button opens the list too', await listOpen() && (await S()).tool === 'selection');
@@ -1718,7 +1718,7 @@ module.exports = async (ctx) => {
     const libDir = path.join(profile, 'library-root');
     fs.mkdirSync(path.join(libDir, 'empty'));
     const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
-    const prefsNow = () => JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8'));
+    const prefsNow = prefsWritten;
     // (Waited for: a card is listed a moment after what lists it — a folder read, a search, a filter taken off.)
     const mid = (selector) => until(`${selector} to be shown`, `(() => { const e = document.querySelector(${JSON.stringify(selector)}); if (!e) return null; const r = e.getBoundingClientRect(); return r.width > 0 ? [r.x + r.width / 2, r.y + r.height / 2] : null; })()`, 5000);
     const cards = () => js(`[...document.querySelectorAll('#library-grid .lib-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.lib-name').textContent + (c.querySelector('.lib-folder') ? '@' + c.querySelector('.lib-folder').textContent : ''))`);
@@ -1734,7 +1734,7 @@ module.exports = async (ctx) => {
     await js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
 
     await click('#library-button'); await sleep(800);
-    check('the 素材 button opens the drawer and saves it', await S('s.libraryOpen') === true && prefsNow().libraryOpen === true);
+    check('the 素材 button opens the drawer and saves it', await S('s.libraryOpen') === true && (await prefsNow()).libraryOpen === true);
     check('the drawer shows the root folder name', (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root');
     check('the root lists its folders, then its images, by name', (await cards()).join() === 'folder:big,folder:broken,folder:empty,folder:linkmeta,folder:sub,image:icon.svg,image:red.png,image:small.png', (await cards()).join());
     check('the count says how many', (await js(`document.getElementById('library-count').textContent`)).includes('3'), await js(`document.getElementById('library-count').textContent`));
@@ -1867,7 +1867,7 @@ module.exports = async (ctx) => {
     await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
     // The card size: 70–200, saved.
     await js(`(() => { const r = document.getElementById('library-size'); r.value = '150'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await soon('the size slider sets the card size and saves it', async () => await js(`document.querySelector('#library-grid .lib-card').getBoundingClientRect().width`) === 150 && prefsNow().libraryCardSize === 150 && await js(`[document.getElementById('library-size').min, document.getElementById('library-size').max].join()`) === '70,200');
+    await soon('the size slider sets the card size and saves it', async () => await js(`document.querySelector('#library-grid .lib-card').getBoundingClientRect().width`) === 150 && (await prefsNow()).libraryCardSize === 150 && await js(`[document.getElementById('library-size').min, document.getElementById('library-size').max].join()`) === '70,200');
     // 「フォルダを変更…」 asks for a folder; cancelling keeps the root.
     await click('#library-choose'); await sleep(400); // nothing changes on a cancel: there is no state to wait for
     await soon('cancelling 「フォルダを変更…」 keeps the folder', async () => (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root' && (await cards()).length === 8);
@@ -1907,13 +1907,13 @@ module.exports = async (ctx) => {
     await js(`document.getElementById('canvas').focus()`);
     await key('l', ['control']); await sleep(300);
     b = await boxes();
-    check('Ctrl+L closes the drawer, saves it, and the bars go back to the middle', await S('s.libraryOpen') === false && prefsNow().libraryOpen === false && await js(`document.getElementById('library').hidden`) && Math.abs((b.topbar.left + b.topbar.right) / 2 - 640) <= 1, JSON.stringify(b.topbar));
+    check('Ctrl+L closes the drawer, saves it, and the bars go back to the middle', await S('s.libraryOpen') === false && (await prefsNow()).libraryOpen === false && await js(`document.getElementById('library').hidden`) && Math.abs((b.topbar.left + b.topbar.right) / 2 - 640) <= 1, JSON.stringify(b.topbar));
   }
 
   // ---- colour picker and eyedropper ----
   {
-    const prefsNow = () => JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8'));
-    check('recent colours survive a restart', await js(`JSON.stringify(window.__konaiDebug.state.recentColors)`) === '["#5c940d"]' && JSON.stringify(prefsNow().recentColors) === '["#5c940d"]');
+    const prefsNow = prefsWritten;
+    check('recent colours survive a restart', await js(`JSON.stringify(window.__konaiDebug.state.recentColors)`) === '["#5c940d"]' && JSON.stringify((await prefsNow()).recentColors) === '["#5c940d"]');
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
     // A picture of two colours: green on the left half, pink on the right.
@@ -2277,7 +2277,7 @@ module.exports = async (ctx) => {
       await rightClick(950, 120); await pick('pasteStyle');
       const pastedRect = (await els()).find((e) => e.id === rect.id);
       const next = JSON.parse(await js(`JSON.stringify(window.__konaiDebug.state.currentStyle)`));
-      const saved = JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).currentStyle;
+      const saved = (await prefsWritten()).currentStyle;
       check('a highlight\'s style pasted on a rectangle gives it a shape width (16 → 2)', marker.strokeWidth === 16 && rect.type === 'rectangle' && pastedRect.strokeWidth === 2 && pastedRect.strokeColor === marker.strokeColor, JSON.stringify(pastedRect && [pastedRect.strokeWidth, pastedRect.strokeColor, marker.strokeWidth]));
       check('the shapes\' next width from a highlight\'s style is one of 1, 2, 4, and so is the saved one', [1, 2, 4].includes(next.strokeWidth) && [1, 2, 4].includes(saved && saved.strokeWidth), JSON.stringify([next.strokeWidth, saved && saved.strokeWidth]));
       await key('Escape');
@@ -2364,7 +2364,7 @@ module.exports = async (ctx) => {
     }
     check('fill: the next fill style came back from the restart', await fillStyle() === '{"color":"#69db7c","tolerance":64}', await fillStyle());
     await click('[data-palette~="fill"] [data-value="#4dabf7"]'); await click('[data-prop="tolerance"] [data-value="32"]'); await sleep(150);
-    check('fill: a colour and 中 picked are the next fill and are saved', await fillStyle() === '{"color":"#4dabf7","tolerance":32}' && JSON.stringify(JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).currentFillStyle) === '{"color":"#4dabf7","tolerance":32}' && await js(`document.querySelector('[data-prop="tolerance"] [data-value="32"]').getAttribute('aria-pressed')`) === 'true');
+    check('fill: a colour and 中 picked are the next fill and are saved', await fillStyle() === '{"color":"#4dabf7","tolerance":32}' && JSON.stringify((await prefsWritten()).currentFillStyle) === '{"color":"#4dabf7","tolerance":32}' && await js(`document.querySelector('[data-prop="tolerance"] [data-value="32"]').getAttribute('aria-pressed')`) === 'true');
     const BLUE = '#4dabf7', RED = '#ff8787', GREEN = '#69db7c';
 
     // A closed pen loop: the inside is filled up to the line.
@@ -2716,7 +2716,7 @@ module.exports = async (ctx) => {
     const item = await js(`(() => { const b = document.querySelector('#shape-menu [data-item=freeshape]'); const own = document.querySelector('#shape-button svg[data-shape=freeshape]'); return !!b && !!b.querySelector('svg') && !!own && b.textContent.includes('自由図形'); })()`);
     await click('#shape-menu [data-item=freeshape]'); await sleep(300);
     const shownIcon = await js(`[...document.querySelectorAll('#shape-button svg[data-shape]')].filter((v) => getComputedStyle(v).display !== 'none').map((v) => v.dataset.shape).join()`);
-    check('freeshape: picked from the shapes list (自由図形, its own picture) it is the tool and the button\'s shape, saved', item && JSON.stringify(await S()) === '{"tool":"freeshape","lastShape":"freeshape"}' && shownIcon === 'freeshape' && prefsFile().lastShape === 'freeshape', `${item} ${shownIcon} ${JSON.stringify(await S())}`);
+    check('freeshape: picked from the shapes list (自由図形, its own picture) it is the tool and the button\'s shape, saved', item && JSON.stringify(await S()) === '{"tool":"freeshape","lastShape":"freeshape"}' && shownIcon === 'freeshape' && (await prefsFile()).lastShape === 'freeshape', `${item} ${shownIcon} ${JSON.stringify(await S())}`);
     const rows = (await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`)).split(',').filter((r) => r !== 'fillStyle').join();
     check('freeshape: the panel has a rectangle\'s rows without 角, and 形', rows === 'strokeColor,backgroundColor,strokeWidth,strokeStyle,roughness,form,opacity', rows);
     await click('[data-prop="strokeColor"][data-palette~="shape"] [data-value="#1e1e1e"]');
@@ -2938,7 +2938,7 @@ module.exports = async (ctx) => {
       await formBtn('orthogonal'); await sleep(200);
       const O = await get(H.id);
       const level = O.points.every((a, i) => { const b = O.points[(i + 1) % O.points.length]; return a[0] === b[0] || a[1] === b[1]; });
-      check('freeshape: 形 直交 makes a shaky box four level and upright sides, the next style too', H.form === 'hand' && O.form === 'orthogonal' && O.points.length === 4 && level && JSON.stringify(O.handPoints) === JSON.stringify(H.points) && await FS() === 'orthogonal' && prefsFile().currentFreeshapeStyle?.form === 'orthogonal' && await formShown() === 'orthogonal', JSON.stringify([O.form, O.points, await formShown()]));
+      check('freeshape: 形 直交 makes a shaky box four level and upright sides, the next style too', H.form === 'hand' && O.form === 'orthogonal' && O.points.length === 4 && level && JSON.stringify(O.handPoints) === JSON.stringify(H.points) && await FS() === 'orthogonal' && (await prefsFile()).currentFreeshapeStyle?.form === 'orthogonal' && await formShown() === 'orthogonal', JSON.stringify([O.form, O.points, await formShown()]));
       await key('Escape');
       const m = await shot();
       const dark = (p) => p.every((v) => v < 140);
@@ -3001,7 +3001,7 @@ module.exports = async (ctx) => {
       const rowsBox = await visibleRows();
       await click('[data-prop="roundCorners"] [data-value="true"]'); await sleep(200);
       const Bx2 = await get(Bx.id);
-      check('freeshape: 角 まる for a 直交 box, the next style too', Bx.form === 'orthogonal' && rowsBox.includes('roundCorners') && Bx2.roundCorners === true && JSON.stringify(Bx2.points) === JSON.stringify(Bx.points) && (await js(`window.__konaiDebug.state.currentFreeshapeStyle.roundCorners`)) === true && prefsFile().currentFreeshapeStyle?.roundCorners === true, JSON.stringify([Bx.form, rowsBox, Bx2.roundCorners]));
+      check('freeshape: 角 まる for a 直交 box, the next style too', Bx.form === 'orthogonal' && rowsBox.includes('roundCorners') && Bx2.roundCorners === true && JSON.stringify(Bx2.points) === JSON.stringify(Bx.points) && (await js(`window.__konaiDebug.state.currentFreeshapeStyle.roundCorners`)) === true && (await prefsFile()).currentFreeshapeStyle?.roundCorners === true, JSON.stringify([Bx.form, rowsBox, Bx2.roundCorners]));
       await key('Escape');
       {
         const m = await shot();
@@ -3105,7 +3105,7 @@ module.exports = async (ctx) => {
     check('brace: a click on its line picks it, inside its box does not', emptyInside && JSON.stringify(await selIds()) === JSON.stringify([B.id]));
     await click('[data-prop="direction"] [data-value="up"]'); await sleep(200);
     const U = (await els()).find((e) => e.id === B.id);
-    check('brace: 向き ︷ turns its point up, and is the next brace\'s', U.direction === 'up' && await js(`window.__konaiDebug.state.currentBraceStyle.direction`) === 'up' && prefsFile().currentBraceStyle?.direction === 'up', JSON.stringify([U.direction, prefsFile().currentBraceStyle]));
+    check('brace: 向き ︷ turns its point up, and is the next brace\'s', U.direction === 'up' && await js(`window.__konaiDebug.state.currentBraceStyle.direction`) === 'up' && (await prefsFile()).currentBraceStyle?.direction === 'up', JSON.stringify([U.direction, (await prefsFile()).currentBraceStyle]));
     await key('Escape');
     // An arrow drawn onto its box connects.
     await key('a');
@@ -3168,7 +3168,7 @@ module.exports = async (ctx) => {
     await click('[data-prop="corners"] [data-value="round"]');
     await click('[data-prop="startArrowhead"] [data-value="arrow"]');
     const K4 = await get(K.id);
-    check('route: 角 まる and 始点 ← go on the selected arrow; まる is the next arrow\'s too', K4.corners === 'round' && K4.startArrowhead === 'arrow' && K4.endArrowhead === 'arrow' && await js(`window.__konaiDebug.state.currentLineStyle.corners`) === 'round' && prefsFile().currentLineStyle?.route === 'elbow', JSON.stringify([K4.corners, K4.startArrowhead, prefsFile().currentLineStyle]));
+    check('route: 角 まる and 始点 ← go on the selected arrow; まる is the next arrow\'s too', K4.corners === 'round' && K4.startArrowhead === 'arrow' && K4.endArrowhead === 'arrow' && await js(`window.__konaiDebug.state.currentLineStyle.corners`) === 'round' && (await prefsFile()).currentLineStyle?.route === 'elbow', JSON.stringify([K4.corners, K4.startArrowhead, (await prefsFile()).currentLineStyle]));
     {
       await key('Escape');
       const img = await picture();
@@ -3204,8 +3204,8 @@ module.exports = async (ctx) => {
     check('arrowheads: ▶ makes a filled triangle at the end', (await get(Ln.id)).endArrowhead === 'triangle' && await js(`document.querySelector('[data-prop="endArrowhead"] [data-value="triangle"]').getAttribute('aria-pressed')`) === 'true');
     await click('[data-prop="arrowheadSize"] [data-value="large"]');
     // (The preferences are written a moment after: waited for, not raced — a slow disk lost the race once on Windows.)
-    for (let i = 0; i < 60 && prefsFile().currentLineStyle?.arrowheadSize !== 'large'; i++) await sleep(50);
-    check('arrowheads: 大 goes on the line, is the next line\'s size, and is saved', (await get(Ln.id)).arrowheadSize === 'large' && await js(`window.__konaiDebug.state.currentLineStyle.arrowheadSize`) === 'large' && prefsFile().currentLineStyle?.arrowheadSize === 'large', JSON.stringify(prefsFile().currentLineStyle));
+    for (let i = 0; i < 60 && (await prefsFile()).currentLineStyle?.arrowheadSize !== 'large'; i++) await sleep(50);
+    check('arrowheads: 大 goes on the line, is the next line\'s size, and is saved', (await get(Ln.id)).arrowheadSize === 'large' && await js(`window.__konaiDebug.state.currentLineStyle.arrowheadSize`) === 'large' && (await prefsFile()).currentLineStyle?.arrowheadSize === 'large', JSON.stringify((await prefsFile()).currentLineStyle));
     await js(`document.getElementById('canvas').focus()`);
     await key('z', ['control']); await sleep(200);
     check('arrowheads: undo takes the size back in one step', (await get(Ln.id)).arrowheadSize !== 'large' && (await get(Ln.id)).endArrowhead === 'triangle');
@@ -3350,11 +3350,11 @@ module.exports = async (ctx) => {
     const box = await js(`(() => { const p = document.getElementById('palette').getBoundingClientRect(), s = document.getElementById('style-panel').getBoundingClientRect(); return [Math.round(p.left), Math.round(s.right), document.querySelectorAll('#palette-grid .palette-swatch').length]; })()`);
     const fits = await js(`(() => { const p = document.getElementById('style-panel'); return [p.hidden, p.scrollWidth, p.clientWidth]; })()`);
     check('the style panel of a selected rectangle needs no sideways scrolling', !fits[0] && fits[1] <= fits[2], JSON.stringify(fits));
-    check('palette: the palette button opens it beside the style panel, 40 colours, saved open', await open() && box[0] > box[1] && box[2] === 40 && prefsFile().paletteOpen === true, JSON.stringify(box));
+    check('palette: the palette button opens it beside the style panel, 40 colours, saved open', await open() && box[0] > box[1] && box[2] === 40 && (await prefsFile()).paletteOpen === true, JSON.stringify(box));
     await mode('card');
     await swatch('skyBlue', 1); await sleep(150);
     const C = await get(R.id);
-    check('palette: カード on Sky Blue gives the rectangle a solid 2 background and a 4 line', C.backgroundColor === '#b3e3fc' && C.strokeColor === '#1153bf' && C.fillStyle === 'solid' && prefsFile().paletteMode === 'card', JSON.stringify([C.backgroundColor, C.strokeColor, C.fillStyle]));
+    check('palette: カード on Sky Blue gives the rectangle a solid 2 background and a 4 line', C.backgroundColor === '#b3e3fc' && C.strokeColor === '#1153bf' && C.fillStyle === 'solid' && (await prefsFile()).paletteMode === 'card', JSON.stringify([C.backgroundColor, C.strokeColor, C.fillStyle]));
     await js(`document.getElementById('canvas').focus()`);
     await key('z', ['control']); await sleep(200);
     const U = await get(R.id);
@@ -3413,7 +3413,7 @@ module.exports = async (ctx) => {
     await mode('single');
     await js(`window.__konaiDebug.state.currentStyle = ${JSON.stringify(before)}`);
     await click('#palette-button'); await sleep(150);
-    check('palette: the button closes it, saved closed', !(await open()) && prefsFile().paletteOpen === false);
+    check('palette: the button closes it, saved closed', !(await open()) && (await prefsFile()).paletteOpen === false);
   }
 
   // Labels: a rectangle's middle and corner texts by double click, Enter, undo; an arrow's label; the panel rows.
@@ -3727,7 +3727,7 @@ module.exports = async (ctx) => {
     const before2 = JSON.stringify([(await get2('a')).y, (await get2('b')).y, (await get2('c')).y]);
     await pressed('[data-distribute="vertical"]'); await sleep(300);
     check('layout: with no room 均等 says so and moves nothing', JSON.stringify([(await get2('a')).y, (await get2('b')).y, (await get2('c')).y]) === before2 && (await js(`document.getElementById('toast').textContent`)).includes('余白'), await js(`document.getElementById('toast').textContent`));
-    const prefs = JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8'));
+    const prefs = (await prefsWritten());
     check('layout: the gap and its direction are remembered', prefs.layoutGap === 20 && prefs.layoutDirection === 'vertical', JSON.stringify([prefs.layoutGap, prefs.layoutDirection]));
     await key('Escape');
   }
@@ -4102,7 +4102,7 @@ module.exports = async (ctx) => {
     check('map: closed at first — a button at the bottom right, nothing drawn', JSON.stringify(await mapShown()) === '[false,true]' && (await nav()).draws === 0 && (await nav()).shown === null);
     await click('#minimap-open'); await sleep(400);
     const opened = await nav();
-    check('map: the button opens it; that is kept in the preferences', JSON.stringify(await mapShown()) === '[true,false]' && opened.open && opened.shown !== null && opened.draws > 0 && prefsFile().minimapOpen === true, JSON.stringify(opened));
+    check('map: the button opens it; that is kept in the preferences', JSON.stringify(await mapShown()) === '[true,false]' && opened.open && opened.shown !== null && opened.draws > 0 && (await prefsFile()).minimapOpen === true, JSON.stringify(opened));
     const mapOrigin = () => js(`(() => { const r = document.getElementById('minimap-canvas').getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; })()`);
     const toMap = (t, x, y) => [(x - t.x) * t.scale + t.offsetX, (y - t.y) * t.scale + t.offsetY];
     /** The frame the map should show for the view as it is. */
@@ -4247,12 +4247,12 @@ module.exports = async (ctx) => {
       await ops([{ op: 'create', ref: 'late', element: { type: 'rectangle', x: -9000, y: 0, width: 300, height: 200 } }]);
       await click('#zoom-in'); await sleep(200);
       const still = await nav();
-      const prefClosed = prefsFile().minimapOpen === false;
+      const prefClosed = (await prefsFile()).minimapOpen === false;
       await click('#minimap-open'); await sleep(400);
       const again = await nav();
       const [ax] = [again.shown.area.x];
       check('map: closed it draws nothing; opened again it shows the drawing as it now is; both are kept (T-15)', JSON.stringify(await mapShown()) === '[true,false]' && !closed.open && closed.shown === null && still.draws === closed.draws && still.groundDraws === closed.groundDraws && prefClosed
-        && again.groundDraws > still.groundDraws && Math.abs(toMap(again.shown.transform, -9000, 0)[0] - ax) < 0.01 && prefsFile().minimapOpen === true, JSON.stringify([closed.draws, still.draws, again.shown.area]));
+        && again.groundDraws > still.groundDraws && Math.abs(toMap(again.shown.transform, -9000, 0)[0] - ax) < 0.01 && (await prefsFile()).minimapOpen === true, JSON.stringify([closed.draws, still.draws, again.shown.area]));
     }
     // An empty drawing: the map says so, and takes no clicks.
     await menuCmd('new'); await key('Escape');
@@ -4293,9 +4293,9 @@ module.exports = async (ctx) => {
     const rowsNow = () => js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
     await key('k'); await sleep(150);
     const opened = await js(`(() => { const w = document.getElementById('effects'); return [!w.hidden, w.querySelectorAll('#effects-grid button svg path').length > 10, document.querySelectorAll('#effects-grid button').length]; })()`);
-    check('effects: K opens the window with ten pictured buttons, saved open', opened[0] && opened[1] && opened[2] === 10 && prefsFile().effectsOpen === true, JSON.stringify(opened));
+    check('effects: K opens the window with ten pictured buttons, saved open', opened[0] && opened[1] && opened[2] === 10 && (await prefsFile()).effectsOpen === true, JSON.stringify(opened));
     await click('#effects-grid [data-effect="heart"]'); await sleep(100);
-    check('effects: ハート is pressed and is the tool', await js(`window.__konaiDebug.state.tool === 'effect' && window.__konaiDebug.state.currentEffectKind === 'heart' && document.querySelector('[data-effect="heart"]').getAttribute('aria-pressed') === 'true'`) && prefsFile().currentEffectKind === 'heart');
+    check('effects: ハート is pressed and is the tool', await js(`window.__konaiDebug.state.tool === 'effect' && window.__konaiDebug.state.currentEffectKind === 'heart' && document.querySelector('[data-effect="heart"]').getAttribute('aria-pressed') === 'true'`) && (await prefsFile()).currentEffectKind === 'heart');
     check('effects: the panel offers a background for a heart', (await rowsNow()).includes('backgroundColor'), await rowsNow());
     const count = (await els()).length;
     await clickAt(700, 400);
@@ -4317,10 +4317,10 @@ module.exports = async (ctx) => {
     const start = await at();
     const bar = await js(`(() => { const r = document.querySelector('#effects .float-bar h3').getBoundingClientRect(); return [Math.round(r.left + 10), Math.round(r.top + r.height / 2)]; })()`);
     await clickAt(...bar);
-    check('effects: a plain click on the bar leaves the window where it is', JSON.stringify(await at()) === JSON.stringify(start) && !prefsFile().windowPositions?.effects, JSON.stringify([start, await at()]));
+    check('effects: a plain click on the bar leaves the window where it is', JSON.stringify(await at()) === JSON.stringify(start) && !(await prefsFile()).windowPositions?.effects, JSON.stringify([start, await at()]));
     await drag([bar, [bar[0] + 60, bar[1] + 40], [bar[0] + 120, bar[1] + 200]]);
     const moved = await at();
-    check('effects: dragging the bar moves the window, and its place is saved', moved[0] === start[0] + 120 && moved[1] === start[1] + 200 && prefsFile().windowPositions?.effects?.x === moved[0], JSON.stringify([start, moved, prefsFile().windowPositions, bar, await js(`(() => { const e = document.elementFromPoint(${bar[0]}, ${bar[1]}); return e ? e.tagName + '#' + e.id + '.' + e.className : 'none'; })()`)]));
+    check('effects: dragging the bar moves the window, and its place is saved', moved[0] === start[0] + 120 && moved[1] === start[1] + 200 && (await prefsFile()).windowPositions?.effects?.x === moved[0], JSON.stringify([start, moved, (await prefsFile()).windowPositions, bar, await js(`(() => { const e = document.elementFromPoint(${bar[0]}, ${bar[1]}); return e ? e.tagName + '#' + e.id + '.' + e.className : 'none'; })()`)]));
     const far = await js(`(() => { const r = document.querySelector('#effects .float-bar h3').getBoundingClientRect(); return [Math.round(r.left + 10), Math.round(r.top + r.height / 2)]; })()`);
     await drag([far, [far[0] + 3000, far[1] + 3000], [far[0] + 5000, far[1] + 5000]]);
     const kept = await js(`(() => { const r = document.getElementById('effects').getBoundingClientRect(); return r.right <= innerWidth + 0.5 && r.bottom <= innerHeight + 0.5 && r.left >= 0; })()`);
@@ -4328,18 +4328,18 @@ module.exports = async (ctx) => {
     const bar2 = await js(`(() => { const r = document.querySelector('#effects .float-bar h3').getBoundingClientRect(); return [Math.round(r.left + 10), Math.round(r.top + r.height / 2)]; })()`);
     const dbl = (x, y) => { for (const n of [1, 2]) { wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'left', clickCount: n }); wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'left', clickCount: n }); } };
     dbl(...bar2); await sleep(300);
-    check('effects: a double click on the bar puts it back in its usual place', JSON.stringify(await at()) === JSON.stringify(start) && !prefsFile().windowPositions?.effects, JSON.stringify([bar2, await at(), start]));
+    check('effects: a double click on the bar puts it back in its usual place', JSON.stringify(await at()) === JSON.stringify(start) && !(await prefsFile()).windowPositions?.effects, JSON.stringify([bar2, await at(), start]));
     // The palette moves the same way.
     await click('#palette-button'); await sleep(150);
     const pStart = await js(`(() => { const r = document.getElementById('palette').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })()`);
     const pBar = await js(`(() => { const r = document.querySelector('#palette .float-bar h3').getBoundingClientRect(); return [Math.round(r.left + 10), Math.round(r.top + r.height / 2)]; })()`);
     await drag([pBar, [pBar[0] + 100, pBar[1] + 100], [pBar[0] + 300, pBar[1] + 150]]);
     const pMoved = await js(`(() => { const r = document.getElementById('palette').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top)]; })()`);
-    check('palette: its bar moves it too, saved', pMoved[0] === pStart[0] + 300 && pMoved[1] === pStart[1] + 150 && prefsFile().windowPositions?.palette?.x === pMoved[0], JSON.stringify([pStart, pMoved]));
+    check('palette: its bar moves it too, saved', pMoved[0] === pStart[0] + 300 && pMoved[1] === pStart[1] + 150 && (await prefsFile()).windowPositions?.palette?.x === pMoved[0], JSON.stringify([pStart, pMoved]));
     await js(`document.querySelector('#palette .float-bar h3').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`); await sleep(100);
     await click('#palette .float-close'); await sleep(100);
     await click('#effects .float-close'); await sleep(100);
-    check('effects: × closes both windows, saved closed', await js(`document.getElementById('palette').hidden && document.getElementById('effects').hidden`) && prefsFile().effectsOpen === false && prefsFile().paletteOpen === false);
+    check('effects: × closes both windows, saved closed', await js(`document.getElementById('palette').hidden && document.getElementById('effects').hidden`) && (await prefsFile()).effectsOpen === false && (await prefsFile()).paletteOpen === false);
   }
 
   // ---- 表: the size grid, pasted rows, column borders, resizing ----
@@ -6718,7 +6718,7 @@ module.exports = async (ctx) => {
     await js(`(() => { const s = document.getElementById('settings-motion'); s.value = 'off'; s.dispatchEvent(new Event('change', { bubbles: true })); document.getElementById('settings-live-reveal').click(); })()`);
     await sleep(500);
     // The file may be mid-write when it is read: read again until it parses.
-    const readPrefs = async () => { for (let i = 0; ; i++) { try { return JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')); } catch (err) { if (i > 20) throw err; await sleep(50); } } };
+    const readPrefs = async () => { for (let i = 0; ; i++) { try { return (await prefsWritten()); } catch (err) { if (i > 20) throw err; await sleep(50); } } };
     const kept = (await readPrefs()).live;
     check('polish: 設定 → 既定 has 動き, 変更を順に見せる and 変更を追って視点を動かす; what is chosen is kept in the preferences', JSON.stringify(kept) === '{"motion":"off","reveal":false,"follow":true,"pinned":false}' && await D('s.livePrefs.motion') === 'off'
       && await js(`!!document.getElementById('settings-live-follow')`), JSON.stringify(kept));
