@@ -1,6 +1,7 @@
 // Files: new, open, save, export as PNG (all, or the selection to a file or the clipboard), and loading a scene.
 import rough from 'roughjs';
 import { parse, serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
+import { reopenPlan } from '../core/reopen.ts';
 import { EXPORT_MAX_SIDE, exportPart, exportScale, readExportOptions } from '../core/exportOptions.ts';
 import { withBlursOver } from '../core/blur.ts';
 import { createSvgContext } from '../core/svgContext.ts';
@@ -12,6 +13,8 @@ import { drawElement, drawIdTags, drawJoints, measureIdTag } from '../render.ts'
 import { context2d } from './editor.ts';
 import type { Editor, SceneData } from './editor.ts';
 import type { Box, DrawElement } from '../core/types.ts';
+import { createImageStore } from '../imageStore.ts';
+import type { ImageStore } from '../imageStore.ts';
 import type { OpenedFile } from '../konai-api.ts';
 
 const EXPORT_PADDING = 10;
@@ -53,10 +56,12 @@ export function installFiles(editor: Editor): void {
     quietFailures = 0;
   }
 
-  function loadScene(result: SceneData, filePath: string | null) {
+  function loadScene(result: SceneData, filePath: string | null, as: { work?: { id: string; touched: boolean; name: string }; name?: string; touched?: boolean } = {}) {
     forgetSaves();
-    // Another drawing: it is kept as a work of its own (editor.ts).
-    editor.leaveWork();
+    // Another drawing: it is kept as a work of its own, and the one before is left as it is now (editor.ts).
+    editor.leaveWork({ file: filePath, ...as });
+    // (Whatever brought it — a file opened, a drawing handed over, a draft chosen: the list of drafts has its answer.)
+    editor.closeWorks();
     editor.action = null;
     editor.nudging = false;
     images.replaceAll(result.files ?? {});
@@ -90,10 +95,22 @@ export function installFiles(editor: Editor): void {
     if (view.zoom === DEFAULT_APP_STATE.zoom && view.scrollX === DEFAULT_APP_STATE.scrollX && view.scrollY === DEFAULT_APP_STATE.scrollY) editor.fitToScene(true);
   }
 
-  /** Whether the drawing may be replaced: 'yes' — nothing unsaved, or the user chose to discard; 'saved' — they saved it; 'no'. */
+  /**
+   * Whether the drawing may be replaced: 'yes' — nothing is lost by it, or the user chose to discard; 'saved' —
+   * they saved it; 'no'. Asked about is only a drawing saved to a file that has unsaved changes. A drawing with no
+   * file is a draft: the app keeps it (the list of drafts shows it), so nothing is asked — once it is written as
+   * it is now. When it cannot be (a start that failed keeps nothing by itself; a full disk), it would be lost:
+   * then it is asked about, as it always was.
+   */
   async function mayReplace(): Promise<'yes' | 'saved' | 'no'> {
-    if (!state.dirty || !api) return 'yes';
-    const choice = await api.confirmDiscard();
+    if (!api) return 'yes';
+    let lost: 'changes' | 'drawing' = 'changes';
+    if (!state.filePath) {
+      // (A draft nobody drew in, or with nothing in it, is not kept: there is nothing of anybody's in it.)
+      if (!editor.workKept() || await editor.keepWork()) return 'yes';
+      lost = 'drawing';
+    } else if (!state.dirty) return 'yes';
+    const choice = await api.confirmDiscard(lost);
     if (choice === 'discard') return 'yes';
     if (choice === 'save') {
       await saveFile(false);
@@ -101,13 +118,11 @@ export function installFiles(editor: Editor): void {
     }
     return 'no';
   }
-  /** True when it is fine to replace the drawing: nothing unsaved, or the user saved or chose to discard. */
+  /** True when it is fine to replace the drawing: nothing is lost by it, or the user saved or chose to discard. */
   const okToReplace = async (): Promise<boolean> => (await mayReplace()) !== 'no';
 
-  async function newFile() {
-    if (editor.action) return;
-    if (editor.editing) editor.finishEditing();
-    if (!(await okToReplace())) return;
+  /** A new drawing in the window, as 新規 makes it: empty, with no file, in the settings' default theme and as a copy of their default template. */
+  async function freshDrawing() {
     loadScene({ elements: [], appState: { ...DEFAULT_APP_STATE } }, null);
     const opened = drawing, edits = state.edits;
     // A new drawing lies in no folder (no folder's settings), and starts in the settings' default theme.
@@ -125,9 +140,18 @@ export function installFiles(editor: Editor): void {
         history.reset(state.elements, state.kinds);
         state.dirty = false;
         editor.fitToScene(true);
+        // What it starts as is nobody's drawing yet: left as it is, it is not kept as a draft.
+        editor.workFresh();
         editor.afterChange();
       }
     }
+  }
+
+  async function newFile() {
+    if (editor.action) return;
+    if (editor.editing) editor.finishEditing();
+    if (!(await okToReplace())) return;
+    await freshDrawing();
   }
 
   async function openFile() {
@@ -161,13 +185,110 @@ export function installFiles(editor: Editor): void {
       editor.toast(`このファイルは開けませんでした（${result.error}）`);
       return;
     }
-    loadScene(result, file.path);
+    // The file has changes of a time before that were not saved (the app was closed, or died, with them): it is
+    // opened with them — when the file is still as the app left it. One that changed meanwhile is opened as it is
+    // now; the changes stay where they are, in the list of drafts.
+    let aside = false;
+    if (file.path) {
+      const now = drawing, at = state.edits;
+      const kept = api ? await api.workOfFile(file.path).catch(() => null) : null;
+      const came = kept === null ? 'none' : await openWork(kept, { file: file.path, drawing: now, edits: at });
+      if (came === 'opened' || came === 'busy') return;
+      aside = came === 'other';
+    }
+    // (The drawing that was in a picture is a draft, named after the picture — and somebody's: kept, though nothing is changed in it.)
+    loadScene(result, file.path, file.from && !file.path ? { name: file.from.replace(/\.png$/i, ''), touched: true } : {});
     showUnseen(result.appState);
     // The file is followed from here on: what changes in it outside comes into the drawing (liveSync.ts).
     if (file.path) editor.liveArm(file.text);
     if (file.from) editor.toast(`${file.from} に入っていた図を開きました（保存すると、新しい .konai になります）`);
+    if (aside && file.path) editor.toast(`${file.path.split(/[\\/]/).pop()} には、前回保存されなかった変更が残っています（ファイル → 下書きの一覧…）`);
     // The folder it lies in may have settings of its own.
     await editor.loadSettings().catch(() => undefined);
+  }
+
+  /**
+   * Work `id` — a draft, or a file's work with changes that were not saved (the list of drafts shows both:
+   * worksWindow.ts) — is opened in place of the drawing that is open. A draft comes as it was left. A file's work
+   * comes with its file when that is safe (core/reopen.ts, as it always did at a start): the file as the app left
+   * it — then the drawing is that file's again, with its unsaved changes; a file that changed meanwhile, is gone
+   * or cannot be read is not touched — the drawing then comes as a draft, and that is said. The file is looked at
+   * only now, not when the list is shown. False: it was not opened (the person kept their drawing, or it cannot be read).
+   */
+  async function openWork(id: string, withFile: { file: string; drawing: number; edits: number } | null = null): Promise<'opened' | 'no' | 'busy' | 'other'> {
+    if (!api || editor.action) return withFile ? 'busy' : 'no';
+    if (editor.editing) editor.finishEditing();
+    // (The drawing that is open: there is nothing to do.)
+    if (id === editor.workId()) return 'opened';
+    // (Opened with its file: whether the drawing may be replaced was asked where the file was chosen.)
+    if (!withFile && !(await okToReplace())) return 'no';
+    const opened = withFile ? withFile.drawing : drawing, edits = withFile ? withFile.edits : state.edits;
+    const saved = await api.workRead(id);
+    const result = saved ? parse(saved.text) : null;
+    // Something was begun or drawn while the work was read (its file may have been waited for): not made away with.
+    const busy = !!editor.action || drawing !== opened || state.edits !== edits;
+    if (!saved || !result?.ok || busy) {
+      // (Read, and not shown: it is let go of again.)
+      if (saved) await api.workLeave(id).catch(() => false);
+      if (busy) editor.toast(withFile ? '操作の途中だったので、ファイルを開くのをやめました（もう一度開いてください）' : '操作の途中だったので、開くのをやめました（もう一度選んでください）');
+      else if (!withFile) editor.toast('この図は開けませんでした');
+      // (With its file: changes that cannot be read are no reason not to open the file as it is.)
+      return busy ? 'busy' : withFile ? 'other' : 'no';
+    }
+    if (editor.editing) editor.finishEditing();
+    const link = saved.link;
+    const inFile = link && link.text !== null ? parse(link.text) : null;
+    const plan = reopenPlan(link, !!inFile?.ok);
+    // The file was asked for, and these changes do not come with it (it changed meanwhile): they are left where
+    // they are — the file is opened as it is now.
+    if (withFile && (plan.file === null || plan.show === 'file')) {
+      await api.workLeave(id).catch(() => false);
+      return 'other';
+    }
+    const fromFile = plan.show === 'file' && inFile?.ok ? inFile : null;
+    // It goes on as the work it was. One that comes with no file though it had one (the file is gone, unreadable,
+    // or changed with unsaved work here) is in the app alone from now on: somebody's drawing, whatever was changed
+    // in it — never taken away as a draft nobody drew in.
+    loadScene(fromFile ?? result, plan.file, { work: { id, touched: saved.touched || (!!link && !plan.file), name: plan.file ? '' : saved.name } });
+    // The file as it is now, not the drawing that was kept: shown as one opened is.
+    if (fromFile) showUnseen(fromFile.appState);
+    // Work that comes with no file has not been saved to a file of the user's choosing.
+    state.dirty = plan.dirty === 'ifAny' ? result.elements.length > 0 : plan.dirty;
+    // The file is followed from here on, as when it is opened (liveSync.ts).
+    if (plan.file && link) editor.liveArm(link.text);
+    editor.afterChange();
+    if (plan.say) editor.toast(plan.say);
+    else if (withFile) editor.toast('前回、保存されなかった変更を戻しました');
+    // The folder it lies in may have settings of its own.
+    await editor.loadSettings().catch(() => undefined);
+    return 'opened';
+  }
+
+  /**
+   * The list of drafts (worksWindow.ts) is shown, and what the person chooses there is done: a work is opened, a
+   * new drawing begun, or a file asked for. Closed without a choice: the drawing stays — at the start, where
+   * there is none yet, a new drawing is begun (`atStart`).
+   */
+  async function chooseWork(atStart = false): Promise<void> {
+    if (!api || editor.action) return;
+    if (editor.editing) editor.finishEditing();
+    // (The drawing that is open is in the list as it is now.)
+    if (!atStart) await editor.flushAutosave();
+    for (;;) {
+      const chosen = await editor.pickWork(atStart);
+      if (chosen === null) return;
+      if (chosen.kind === 'new') return newFile();
+      if (chosen.kind === 'open') {
+        const before = drawing;
+        await openFile();
+        // (The dialog closed with nothing opened, at the start: the list is there again.)
+        if (atStart && drawing === before) continue;
+        return;
+      }
+      if (await openWork(chosen.id) === 'opened') return;
+      // Not opened (it cannot be read, or the person kept their drawing): at the start the list is there again.
+      if (!atStart) return;
+    }
   }
 
   /** The drawings asked for from outside, one after another (each may wait for the person's answer). */
@@ -251,7 +372,8 @@ export function installFiles(editor: Editor): void {
     const text = editor.sceneText(), edits = state.edits;
     // (A save by itself is tried again when it fails: its first failures are not told.)
     const quiet = byItself && !asks && quietFailures < TRY_AGAIN_AFTER.length;
-    const path = await api.saveFile(text, saveAs ? null : state.filePath, quiet, state.filePath);
+    // (A draft's name is what the dialog offers: 無題 2.konai.)
+    const path = await api.saveFile(text, saveAs ? null : state.filePath, quiet, state.filePath, state.filePath ? null : editor.workName());
     // The drawing was replaced meanwhile, or saved elsewhere by a save begun after this one: what is open is another's.
     if (of !== drawing || nth < answered) return false;
     if (!path) {
@@ -291,7 +413,7 @@ export function installFiles(editor: Editor): void {
    * 10px padding, at twice the size (less when that would pass 8000px), on the canvas background.
    * Null when there is nothing.
    */
-  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements), maxSide = 8000, ids: { margin: number; region: Box | null } | null = null, paper: string = state.background, look: { padding: number; scale: number } | null = null): Promise<string | null> {
+  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements), maxSide = 8000, ids: { margin: number; region: Box | null } | null = null, paper: string = state.background, look: { padding: number; scale: number } | null = null, store: ImageStore = images): Promise<string | null> {
     if (!box || !elements.length) return null;
     // The room round the drawing and the pixels to a px: the usual ones, or those an export names.
     const pad = look?.padding ?? EXPORT_PADDING;
@@ -313,8 +435,8 @@ export function installFiles(editor: Editor): void {
     octx.setTransform(scale, 0, 0, scale, (pad - box.x) * scale + margin, (pad - box.y) * scale + margin);
     // Pictures of a file that was just opened may still be loading.
     await editor.loadTextFonts(elements);
-    await images.whenLoaded(elements.filter((el) => el.type === 'image').map((el) => el.fileId));
-    for (const el of elements) drawElement(octx, orc, el, images, false, false, paper);
+    await store.whenLoaded(elements.filter((el) => el.type === 'image').map((el) => el.fileId));
+    for (const el of elements) drawElement(octx, orc, el, store, false, false, paper);
     drawJoints(octx, elements);
     if (ids) {
       // Over the finished picture, in its pixels: a tag at every element (of the region, when there is one).
@@ -438,6 +560,9 @@ export function installFiles(editor: Editor): void {
   editor.loadScene = loadScene;
   editor.showUnseen = showUnseen;
   editor.newFile = newFile;
+  editor.freshDrawing = freshDrawing;
+  editor.openWork = async (id) => (await openWork(id)) === 'opened';
+  editor.chooseWork = chooseWork;
   editor.openFile = openFile;
   editor.openAsked = openAsked;
   editor.saveFile = saveFile;
@@ -492,7 +617,14 @@ export function installFiles(editor: Editor): void {
     };
   };
   // A small picture of elements that are not the drawing's (a template's), on their own paper.
-  editor.pictureOf = (elements, paper, maxSide) => renderPng(elements, exportBounds(elements), maxSide, null, paper);
+  // (`files`: the pictures of a drawing that is not the open one — a draft's, for its card: drawn from a store of
+  // their own, which is gone with the picture. They never come into the open drawing's.)
+  editor.pictureOf = (elements, paper, maxSide, files) => {
+    if (!files) return renderPng(elements, exportBounds(elements), maxSide, null, paper);
+    const store = createImageStore(() => undefined);
+    store.replaceAll(files);
+    return renderPng(elements, exportBounds(elements), maxSide, null, paper, null, store);
+  };
   // A drawing's text opened as a new drawing with no file (a template opened to be changed).
   editor.openText = async (text) => {
     if (editor.action) return false;

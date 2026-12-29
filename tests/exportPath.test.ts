@@ -51,6 +51,11 @@ test('save as: a saved drawing is offered as its own file — its folder, its na
 test('save as: a drawing never saved starts as before: 無題.konai, with no folder', () => {
   assert.equal(saveAsStart(null, false), '無題.konai');
   assert.equal(saveAsStart(null, true), '無題.konai');
+  // A draft is offered under its own name (the one its card has in the list of drafts).
+  assert.equal(saveAsStart(null, false, '無題 2'), '無題 2.konai');
+  assert.equal(saveAsStart(null, true, 'a（保存されなかった変更）'), 'a（保存されなかった変更）.konai');
+  // (A file's drawing is offered as its file, whatever name is given beside.)
+  assert.equal(saveAsStart(path.join(path.sep, 'work', 'hand.konai'), true, '無題 2'), path.join(path.sep, 'work', 'hand.konai'));
 });
 
 test('save as: a folder that is gone is not offered: the drawing\'s name alone', () => {

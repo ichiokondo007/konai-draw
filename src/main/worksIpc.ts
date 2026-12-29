@@ -1,13 +1,18 @@
 // The works as the page reaches them (main/works.ts; docs/architecture.md §5.10): read, write, list, take away,
 // make a new one — always by a work's id, never "the one drawing". And the table of which window has which work
-// open: a window writes only to the work it holds, and a work a window holds is not taken away.
-// (One window today, so the table has one line. With more windows it is what keeps two from opening one work.)
+// open: a window writes only to a work it holds, and a work a window holds is not taken away by another.
+// A window holds the work of the drawing it shows — and, for the moment in which another drawing takes its place,
+// the work it leaves too: it writes that one a last time and lets it go (`work-leave`), or takes it away
+// (`work-discard`: a draft nobody drew in, a file's work the person chose not to save).
+// A work nobody holds is taken away only after the person said so, asked here (`work-throw-away`).
+// (One window today. With more windows the table is what keeps two from opening one work.)
 import { ipcMain } from 'electron';
-import type { WebContents } from 'electron';
+import type { MessageBoxOptions, WebContents } from 'electron';
+import path from 'node:path';
 import { parse as parseScene } from '../core/scene.ts';
 import { reopenPlan } from '../core/reopen.ts';
-import { NOT_TAKEN_IN, isWorkId } from '../core/works.ts';
-import type { OpenedWork, WorkInfo } from '../core/works.ts';
+import { NOT_TAKEN_IN, draftLabel, isWorkId } from '../core/works.ts';
+import type { NewWork, OpenedWork, WorkInfo, WorksAtStart } from '../core/works.ts';
 import { createWorks } from './works.ts';
 import type { Works } from './works.ts';
 import { fileAsItIs } from './reopen.ts';
@@ -23,6 +28,10 @@ export interface WorksHost {
   handed(file: string): string | null;
   /** A drawing comes back as `file`'s (its content now: `text`): the page may write that file again. */
   comesBack(file: string, text: string): void;
+  /** This start was given a drawing to open, which the page has not been handed yet. */
+  asked(): boolean;
+  /** A question put to the person (in a window of the app's): which button they pressed. */
+  ask(options: MessageBoxOptions): Promise<number>;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
@@ -30,11 +39,11 @@ const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v =
 export function registerWorksIpc(host: WorksHost): void {
   let made: Works | null = null;
   const works = (): Works => (made ??= createWorks(host.userData()));
-  /** Which window (its page's id) has which work open. */
+  /** Which window (its page's id) holds which work. */
   const holders = new Map<string, number>();
-  /** `id` is `page`'s from here on — and no other work is: a window shows one drawing. */
+  const watched = new Set<number>();
+  /** `id` is `page`'s from here on (with what else it holds, until it lets that go). */
   function hold(id: string, page: WebContents): void {
-    for (const [work, holder] of holders) if (holder === page.id) holders.delete(work);
     holders.set(id, page.id);
     if (watched.has(page.id)) return;
     watched.add(page.id);
@@ -44,16 +53,19 @@ export function registerWorksIpc(host: WorksHost): void {
       for (const [work, holder] of holders) if (holder === pageId) holders.delete(work);
     });
   }
-  const watched = new Set<number>();
+  const listed = async (): Promise<WorkInfo[]> => (await works().list().catch(() => [])).map((w) => ({ ...w, open: holders.has(w.id) }));
 
   /** The old autosave taken in — once in a run, and again when it could not be —; and whether what nobody will look for was tidied away. */
   let takenIn: Promise<unknown> | null = null, tidied = false;
-  // The work a start brings back: the one changed last. (Today a start always brings back the drawing of the
-  // time before, as it did with one autosave; which work to show is the page's to ask for by id.)
-  // The autosave of an older konai-draw is taken in first. When that cannot be done (a full disk, a folder not
-  // to be written), the start has failed: the page says so and writes nothing by itself this time (app.ts) — the
-  // old autosave is still there, and the next start takes it in.
-  ipcMain.handle('work-resume', async (): Promise<string | null> => {
+  // A start: what there is to choose from. Nothing comes back by itself: a start with no drawing shows the works
+  // a person would look for — the drafts, the files with changes that were not saved — to choose from, and a new
+  // drawing when there are none (app.ts); a start with a drawing opens that drawing.
+  // The autosave of an older konai-draw is taken in first, as a work. When that cannot be done (a full disk, a
+  // folder not to be written), the start has failed: the page says so and writes nothing by itself this time
+  // (app.ts) — the old autosave is still there, and the next start takes it in.
+  // Then what nobody will look for is tidied away (main/works.ts `tidy`): a draft nobody drew in, a file's work
+  // with nothing unsaved (the file has it all), what a start that died left half made.
+  ipcMain.handle('works-start', async (): Promise<WorksAtStart> => {
     takenIn ??= works().importOld();
     try {
       await takenIn;
@@ -62,13 +74,12 @@ export function registerWorksIpc(host: WorksHost): void {
       // (Named, so that the page says what is true of it: core/reopen.ts IMPORT_FAILED.)
       throw new Error(`${NOT_TAKEN_IN} (${err instanceof Error ? err.message : String(err)})`);
     }
-    const latest = await works().latest();
     // Only the konai-draw that holds the data folder tidies: what another has open is not its to take away.
     if (!tidied && await host.first().catch(() => false)) {
       tidied = true;
-      await works().tidy(new Set([...holders.keys(), ...(latest ? [latest] : [])])).catch(() => []);
+      await works().tidy(new Set(holders.keys())).catch(() => []);
     }
-    return latest;
+    return { works: await listed(), asked: host.asked() };
   });
 
   /**
@@ -91,13 +102,15 @@ export function registerWorksIpc(host: WorksHost): void {
       if (link && link.text !== null && reopenPlan(link, parseScene(link.text).ok).file === link.file) host.comesBack(link.file, link.text);
     }
     // (With no meta that is believed, nothing says nobody drew in it.)
-    return { text: got.text, link, touched: meta ? meta.touched : true };
+    return { text: got.text, name: draftLabel(meta?.name ?? '', meta?.origin ?? (meta?.file ? path.basename(meta.file.path) : null)), link, touched: meta ? meta.touched : true };
   });
 
-  ipcMain.handle('work-new', (e): string => {
-    const id = works().create();
-    hold(id, e.sender);
-    return id;
+  // `said.draft`: the drawing has no file — it gets a name (`said.name` when the page gives one: a picture's, for the drawing that was in it).
+  ipcMain.handle('work-new', async (e, said: unknown): Promise<NewWork> => {
+    const of = isRecord(said) ? said : {};
+    const made = await works().create(of.draft === true, typeof of.name === 'string' ? of.name : undefined);
+    hold(made.id, e.sender);
+    return made;
   });
 
   // `said.file`: the drawing's file — taken only when it is a path the user opened or saved —, with the revision
@@ -123,8 +136,55 @@ export function registerWorksIpc(host: WorksHost): void {
     await works().image(id, fileId, { mimeType: entry.mimeType, dataURL: entry.dataURL });
   });
 
-  ipcMain.handle('works-list', async (): Promise<WorkInfo[]> => (await works().list().catch(() => [])).map((w) => ({ ...w, open: holders.has(w.id) })));
+  ipcMain.handle('works-list', listed);
 
-  // (Not a work a window has open — the asking window's own neither: it is let go of first, by taking another.)
-  ipcMain.handle('work-discard', async (_e, id: unknown): Promise<boolean> => (isWorkId(id) && !holders.has(id) ? works().discard(id) : false));
+  /** A work's drawing to look at (its small picture in the list): nothing is held, nothing changed. */
+  ipcMain.handle('work-peek', async (_e, id: unknown): Promise<string | null> => (isWorkId(id) ? works().peek(id).catch(() => null) : null));
+
+  // The work that holds `file`'s changes of a time before that were not saved (the newest, when there are more),
+  // which no window has open: a file is opened with them (files.ts). Only for a file the user opened or saved in
+  // this run; null: there is none.
+  ipcMain.handle('work-of-file', async (_e, file: unknown): Promise<string | null> => {
+    if (typeof file !== 'string' || !host.approved(file) || !(await host.first().catch(() => false))) return null;
+    return (await works().ofFile(file).catch(() => [] as string[])).find((id) => !holders.has(id)) ?? null;
+  });
+
+  // The window lets go of a work it holds (another drawing took its place, and this one is kept): it is open no more.
+  ipcMain.handle('work-leave', (e, id: unknown): boolean => {
+    if (!isWorkId(id) || holders.get(id) !== e.sender.id) return false;
+    holders.delete(id);
+    return true;
+  });
+
+  // The window takes away a work it holds: the drawing it left that is not kept (a draft nobody drew in or with
+  // nothing in it; a file's work — the file has it, or the person chose not to save what it had not).
+  // Not a work of another window, and not one nobody holds: that is the person's to say (below).
+  ipcMain.handle('work-discard', async (e, id: unknown): Promise<boolean> => {
+    if (!isWorkId(id) || holders.get(id) !== e.sender.id) return false;
+    const ok = await works().discard(id);
+    if (ok) holders.delete(id);
+    return ok;
+  });
+
+  // A work in the list is taken away for good: asked first, here — the page cannot take one away without the
+  // person's word. A draft goes folder and all; of a file's work only what was not saved goes (the file stays as
+  // it is). Not a work a window has open.
+  ipcMain.handle('work-throw-away', async (_e, id: unknown): Promise<boolean> => {
+    if (!isWorkId(id) || holders.has(id)) return false;
+    const work = (await works().list().catch(() => [])).find((w) => w.id === id);
+    if (!work) return false;
+    const file = work.file === null ? null : path.basename(work.file);
+    const pressed = await host.ask({
+      type: 'warning',
+      message: file === null ? 'この下書きを捨てますか？' : '保存されなかった変更を捨てますか？',
+      detail: file === null ? `「${work.name}」を捨てます。元に戻せません。` : `${file} はそのまま残ります。捨てた変更は、元に戻せません。`,
+      buttons: ['捨てる', 'キャンセル'],
+      defaultId: 1,
+      cancelId: 1,
+      noLink: true,
+    }).catch(() => 1);
+    // (Opened meanwhile — the question was on the screen: it stays.)
+    if (pressed !== 0 || holders.has(id)) return false;
+    return works().discard(id);
+  });
 }

@@ -17,6 +17,9 @@ test('a saved drawing is named by its file, not by its path; the path is the too
 });
 test('unsaved changes are marked ●, with a file and without, and the tooltip says so', () => {
   assert.equal(docName(null, true).shown, '● 無題');
+  // A drawing with no file bears its name as a draft; a file's drawing its file's name, whatever it was called as a draft.
+  assert.deepEqual(docName(null, true, '無題 2'), { name: '無題 2', unsaved: true, shown: '● 無題 2', tip: '無題 2（まだファイルに保存していません）\n● 保存していない変更があります' });
+  assert.equal(docName('/home/someone/図/hoge.konai', false, '無題 2').name, 'hoge.konai');
   const d = docName('/d/hoge.konai', true);
   assert.equal(d.shown, '● hoge.konai');
   assert.equal(d.unsaved, true);

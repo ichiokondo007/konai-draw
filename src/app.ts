@@ -18,7 +18,7 @@ import { readPalettePrefs } from './core/palette.ts';
 import { readEffectPrefs } from './core/effects.ts';
 import { readWindowPositions } from './core/windows.ts';
 import { readLayoutPrefs } from './core/layout.ts';
-import { IMPORT_FAILED, START_FAILED, reopenPlan } from './core/reopen.ts';
+import { IMPORT_FAILED, START_FAILED } from './core/reopen.ts';
 import { NOT_TAKEN_IN } from './core/works.ts';
 import { describeScene } from './core/ops.ts';
 import { handlePositions, ROTATION_GAP } from './core/hit.ts';
@@ -58,6 +58,7 @@ import { installSettingsWindow } from './editor/settingsWindow.ts';
 import { installPaper } from './editor/paper.ts';
 import { installKindWindow } from './editor/kindWindow.ts';
 import { installTemplateWindow } from './editor/templateWindow.ts';
+import { installWorksWindow } from './editor/worksWindow.ts';
 import { installLiveSync } from './editor/liveSync.ts';
 import { installChat } from './editor/chat.ts';
 import { readChatPrefs } from './core/chat.ts';
@@ -108,6 +109,7 @@ installSettingsWindow(editor);
 installPaper(editor);
 installKindWindow(editor);
 installTemplateWindow(editor);
+installWorksWindow(editor);
 installNavigator(editor);
 installFloating(editor);
 installLayoutTools(editor);
@@ -124,17 +126,25 @@ installChat(editor);
 
 /** How many menu commands have run to their end: a command may wait for a dialog or a file, and the smoke test waits for the one it sent. */
 let menuDone = 0;
-/** For the smoke test: the start is over (the drawing of the time before is back, the windows are placed). */
+/** For the smoke test: the start is over (the windows are placed; the first drawing is there, or the list of drafts is shown to choose from). */
 let started = false;
 const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
-  new: editor.newFile, open: editor.openFile, save: () => editor.saveFile(false), saveAs: () => editor.saveFile(true),
+  new: editor.newFile, open: editor.openFile, works: () => editor.chooseWork(), save: () => editor.saveFile(false), saveAs: () => editor.saveFile(true),
   exportPng: editor.exportPng, exportSvg: editor.exportSvg, undo: editor.undo, redo: editor.redo, insertImage: editor.insertImage,
 };
 
+/** The commands of the menu that change or save the drawing: not run while the list of drafts lies over it. */
+const BEHIND_THE_LIST = new Set(['save', 'saveAs', 'exportPng', 'exportSvg', 'undo', 'redo', 'insertImage']);
+
 async function start() {
   let startFailed = false, importFailed = false;
-  /** The view of a file opened at the start in place of the drawing of the time before (it changed while the app was closed). */
-  let openedView: { zoom: number; scrollX: number; scrollY: number } | null = null;
+  /**
+   * What the start begins with (docs/architecture.md §5.10). Nothing comes back by itself. 'choose': there are
+   * works a person would look for (drafts, files with changes that were not saved) — the list is shown to choose
+   * from, over an empty drawing. 'fresh': there are none — a new drawing, as 新規 makes it. 'asked': the start was
+   * given a drawing — that one is opened, and nothing is offered (the drafts stay in the list).
+   */
+  let begin: 'choose' | 'fresh' | 'asked' = 'fresh', toChoose = false;
   buildSwatches(editor);
   if (api) {
     // A menu command (save, undo…) first closes the 表の色 window as 取り消し: its colours are not kept yet.
@@ -143,7 +153,11 @@ async function start() {
       // Counted when it has run to its end, however it ends (what it throws goes on to where it went before).
       const ended = () => { menuDone++; };
       let result: unknown;
-      try { result = MENU_ACTIONS[name]?.(); } catch (err) { ended(); throw err; }
+      // Under the list of drafts, what changes or saves the drawing does nothing: the list is a choice of which
+      // drawing the window has, and the one behind it is not the person's business just then. (Not so under 設定:
+      // a theme is given to the drawing there, and saved with the window still open.)
+      const held = editor.worksShown() && BEHIND_THE_LIST.has(name);
+      try { result = held ? undefined : MENU_ACTIONS[name]?.(); } catch (err) { ended(); throw err; }
       if (result instanceof Promise) void result.finally(ended);
       else ended();
     });
@@ -192,34 +206,13 @@ async function start() {
       ({ minimapOpen: state.minimapOpen } = readNavigatorPrefs(prefs));
       // One drawer at a time: the library's when both were left open.
       state.chatOpen = readChatPrefs(prefs).chatOpen && !state.libraryOpen;
-      // The drawing of the time before: the work changed last (main/works.ts; the autosave of an older konai-draw is taken in as one first).
-      const id = await api.workResume();
-      const saved = id ? await api.workRead(id) : null;
-      const result = saved ? parse(saved.text) : null;
-      if (id && saved && result?.ok) {
-        // The drawing comes back with the file it was saved to, when that is safe (core/reopen.ts): the file as
-        // the app left it, or changed outside with nothing unsaved here (then the file is what is shown).
-        const link = saved.link;
-        const inFile = link && link.text !== null ? parse(link.text) : null;
-        const plan = reopenPlan(link, !!inFile?.ok);
-        const fromFile = plan.show === 'file' && inFile?.ok ? inFile : null;
-        editor.loadScene(fromFile ?? result, plan.file);
-        // It goes on as the work it was.
-        // One that comes back with no file though it had one (the file is gone, unreadable, or changed with
-        // unsaved work here) is in the app alone from now on: somebody's drawing, whatever was changed in it —
-        // never tidied away as a draft nobody drew in (main/works.ts `tidy`).
-        editor.resumeWork(id, saved.touched || (!!link && !plan.file));
-        // The file as it is now, not the drawing of the time before: shown as one opened is (below, once the window is laid out).
-        if (fromFile) openedView = fromFile.appState;
-        // Work that comes back with no file has not been saved to a file of the user's choosing.
-        state.dirty = plan.dirty === 'ifAny' ? result.elements.length > 0 : plan.dirty;
-        // The file is followed from here on, as when it is opened (liveSync.ts).
-        if (plan.file && link) editor.liveArm(link.text);
-        if (plan.say) editor.toast(plan.say);
-      }
-      // What comes back is decided (the drawing of the time before, or nothing): from here the autosave is written.
-      // Not before — a window closed, or something drawn, while the start waits would write over that drawing —
-      // and not at all when the start fails before this line (the autosave of the time before is then kept).
+      // What there is to choose from (main/worksIpc.ts: the autosave of an older konai-draw is taken in as a work first).
+      const found = await api.worksStart();
+      toChoose = found.works.length > 0;
+      begin = found.asked ? 'asked' : toChoose ? 'choose' : 'fresh';
+      // What the window begins with is decided: from here the autosave is written.
+      // Not before — something drawn while the start waits would be written as a work before the old autosave is
+      // taken in — and not at all when the start fails before this line (nothing is kept by itself then).
       editor.startAutosave();
     } catch (err) {
       // The start failed on the way: the autosave is not begun (see above), and the person is told so below.
@@ -238,15 +231,29 @@ async function start() {
   editor.resizeCanvas();
   editor.updateTitle();
   editor.updateUi();
-  // A file that changed while the app was closed is opened as it is now: with no view of its own (the MCP server's),
-  // it is shown whole when part of it cannot be seen, as after 開く. Not a change: nothing is marked unsaved.
-  if (openedView) editor.showUnseen(openedView);
   canvas.focus();
   // Last, and staying: what is drawn from here on is kept only by saving it to a file.
   if (startFailed) editor.toast(importFailed ? IMPORT_FAILED : START_FAILED, true);
+  // A new drawing as 新規 makes it (the settings' theme and template): nobody's yet, and not kept as a draft until somebody draws in it.
+  // (Not over what somebody drew while the start waited: that drawing is the one the window begins with.)
+  const drawnEarly = state.elements.length > 0;
+  if (api && !startFailed && begin === 'fresh' && !drawnEarly) await editor.freshDrawing().catch(() => undefined);
   started = true;
+  // The list of drafts, to choose from: over the empty drawing, which a choice replaces.
+  // (Over a drawing somebody began meanwhile, it is the list as the menu shows it: closed, that drawing stays.)
+  if (api && !startFailed && begin === 'choose') void editor.chooseWork(!drawnEarly).catch(() => undefined);
   // From here the page takes the drawings konai-draw is started with from outside (this start's, and later ones').
-  api?.onOpenAsked((file, more) => { void editor.openAsked(file, more).catch(() => undefined); });
+  // The drawing this start was given could not be opened (no drawing, gone): the start goes on as one with none.
+  let first = begin === 'asked' && !startFailed;
+  const blank = state.edits;
+  api?.onOpenAsked((file, more) => {
+    const nothingCame = first;
+    first = false;
+    void editor.openAsked(file, more).catch(() => undefined).then(() => {
+      if (!nothingCame || state.filePath !== null || state.elements.length > 0 || state.edits !== blank || editor.worksShown()) return;
+      return toChoose ? editor.chooseWork(true) : editor.freshDrawing();
+    }).catch(() => undefined);
+  });
 }
 
 start();
@@ -309,8 +316,11 @@ interface KonaiDebug {
   fillBitmaps: (on?: boolean) => unknown;
   /** How many menu commands (new, open, save, export…) have run to their end. */
   menuDone: () => number;
-  /** Whether the start is over: the drawing of the time before is back. */
+  /** Whether the start is over: the first drawing is there, or the list of drafts is shown to choose from. */
   started: () => boolean;
+  /** The name the open drawing bears as a draft (無題 2); '': none, or it has a file. */
+  workName: () => string;
+  flushWork: () => Promise<void>;
   /** The work the open drawing is kept as (main/works.ts); null: none yet. */
   workId: () => string | null;
 }
@@ -375,6 +385,8 @@ window.__konaiDebug = {
   menuDone: () => menuDone,
   started: () => started,
   workId: () => editor.workId(),
+  workName: () => editor.workName(),
+  flushWork: () => editor.flushAutosave(),
   fillBitmaps: (on) => {
     if (on !== undefined) { editor.fillBitmaps.enabled = on; editor.fillBitmaps.clear(); editor.requestDraw(); }
     return editor.fillBitmaps.stats();

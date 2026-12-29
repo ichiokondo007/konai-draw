@@ -449,7 +449,7 @@ const ended = (child) => new Promise((done) => {
   }
 }
 
-check('user data goes to the given folder', existsSync(join(given, 'works')) || existsSync(join(given, 'prefs.json')) || existsSync(join(given, 'Local State')), existsSync(given) ? readdirSync(given).join(' ') : 'no such folder');
+check('user data goes to the given folder', existsSync(join(given, 'works')) || existsSync(join(given, 'prefs.json')) || existsSync(join(given, 'live.json')) || existsSync(join(given, 'Local State')), existsSync(given) ? readdirSync(given).join(' ') : 'no such folder');
 if (byItself) check('nothing is written where the app would go by itself (not the folder it was given)', ownSnapshot() === before && (WINDOWS || before === ''), ownSnapshot().slice(0, 300));
 else console.log("     (this machine's own konai-draw folder is not looked at: only on a CI machine)");
 cleared(config);

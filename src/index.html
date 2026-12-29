@@ -288,6 +288,18 @@
     <button type="button" id="kind-run" class="primary">作る</button>
   </footer>
 </section>
+<!-- 下書きの一覧 (src/editor/worksWindow.ts): the drafts and the files with unsaved changes, to choose from. -->
+<div id="works-backdrop" hidden></div>
+<section id="works-window" class="island" role="dialog" aria-modal="true" aria-labelledby="works-title" hidden>
+  <header class="td-head"><h2 id="works-title">下書きの一覧</h2><button id="works-close" type="button" aria-label="閉じる">×</button></header>
+  <div id="works-body"></div>
+  <p id="works-message" role="status" hidden></p>
+  <footer class="td-foot">
+    <span class="td-keys" id="works-keys"></span>
+    <button type="button" id="works-open">ファイルを開く…</button>
+    <button type="button" id="works-new" class="primary">新規作成</button>
+  </footer>
+</section>
 <!-- テンプレート (src/editor/templateWindow.ts): a template picked and placed, or the drawing kept as one. -->
 <div id="template-backdrop" hidden></div>
 <section id="template-window" class="island" role="dialog" aria-modal="true" aria-labelledby="template-title" hidden>

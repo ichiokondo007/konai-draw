@@ -1,5 +1,6 @@
-// A drawing saved to a file comes back with its file when the app is started again
-// (docs/architecture.md §5.10): checked in the real app, started headless several times over one throwaway
+// A drawing saved to a file, with changes that were not saved, is there with its file when the app is started
+// again — in the list the start shows, to be chosen (docs/architecture.md §5.10); a file with nothing unsaved is
+// not offered. Checked in the real app, started headless several times over one throwaway
 // profile, as the smoke test is. Each start is one step of scripts/reopen/main.cjs; between the starts the
 // file is changed or taken away, as another program would. `npm run reopen-check`.
 import { spawn, spawnSync } from 'node:child_process';
@@ -69,10 +70,11 @@ for (const step of (process.env.KONAI_STEPS || `save,saved,unsaved,outside,taken
       const line = out.split('\n').find((l) => l.startsWith('SECOND {'));
       return { ...(line ? JSON.parse(line.slice(7)) : { nothing: out.split('\n').filter((l) => l.startsWith('SECOND')).join(' / ') }), status: status ?? signal };
     });
-    const withFile = got.filter((g) => g.file === D && g.dirty === false && g.texts === 'alone,more');
+    // (What it begins with: a new drawing, and over it the list — d.konai's changes that were not saved.)
+    const withFile = got.filter((g) => g.file === null && g.dirty === false && g.texts === '' && g.list === 'file:d.konai');
     const gone = got.filter((g) => 'nothing' in g && g.status === 0 && !g.nothing.includes('SECOND:windows 1'));
     const ok = withFile.length === 1 && gone.length === 1;
-    console.log(`${ok ? 'ok  ' : 'FAIL'} two konai-draws started together over a mark left behind: one is the app, and comes back with the file; the other is gone by itself, with no window — ${JSON.stringify(got)}`);
+    console.log(`${ok ? 'ok  ' : 'FAIL'} two konai-draws started together over a mark left behind: one is the app, and shows the list with the file's changes; the other is gone by itself, with no window — ${JSON.stringify(got)}`);
     if (!ok) failed = true;
     try { AFTER[step]?.(); } catch (err) { console.log(`FAIL the file could not be changed after ${step} — ${err.message}`); failed = true; }
     continue;

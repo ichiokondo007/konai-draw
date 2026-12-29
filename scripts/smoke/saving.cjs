@@ -324,34 +324,10 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
       await sleep(1500);
       check('saving: the file being written, opened again, is read once it is written (no change from outside is seen)', await shown() === 'A,B' && await D('live.linked') === false && await D('s.dirty') === false);
       stub.nextOpen = null;
-      // The same, and something is drawn while the open waits for the file to be written: asked about, as anything unsaved is.
-      await drawingAt('same.konai', 'A');
-      await box('B');
-      holding = true;
-      menu('save');
-      await heldIs(1);
-      stub.msgResponse = 1;
-      stub.nextOpen = { canceled: false, filePaths: [at('same.konai')] };
-      let asked = stub.asked;
-      menu('open');
-      await waitFor('the question before the file is opened', () => stub.asked > asked);
-      await sleep(300); // (The open now waits in the main process for the file to be written: nothing in the page says so.)
-      menu('new');
-      await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
-      stub.nextOpen = null;
-      await box('NEW-WORK');
-      stub.msgResponse = 2;
-      asked = stub.asked;
-      letGo();
-      await waitFor('the write is done', () => written.length === 1);
-      await waitFor('the question about what was drawn meanwhile', () => stub.asked > asked, 3000);
-      await sleep(400);
-      check('saving: what was drawn while an open waited for its file is asked about, and stays when the answer is no', stub.asked === asked + 1 && await shown() === 'NEW-WORK' && await D('s.filePath') === null && await D('s.dirty') === true, JSON.stringify([stub.asked - asked, await shown(), await D('s.filePath')]));
-      holding = false;
-      // The other answers to that question. Each time: `name` is being written, is opened again (the open waits
-      // for the write), and meanwhile a new drawing is begun with NEW-WORK in it; the write is let go, and the
-      // question about NEW-WORK is answered with `answer` (0 save, 1 do not save).
-      const drawnWhileOpening = async (name, answer, saveTo) => {
+      // The same, and something is drawn while the open waits for the file to be written. Each time: `name` is
+      // being written, is opened again (the open waits for the write), and meanwhile a new drawing is begun with
+      // NEW-WORK in it; then the write is let go.
+      const beginWhileOpening = async (name) => {
         await drawingAt(name, 'A');
         await box('B');
         holding = true;
@@ -359,39 +335,67 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
         await heldIs(1);
         stub.msgResponse = 1;
         stub.nextOpen = { canceled: false, filePaths: [at(name)] };
-        let before = stub.asked;
+        const before = stub.asked;
         menu('open');
         await waitFor('the question before the file is opened', () => stub.asked > before);
-        await sleep(300);
+        await sleep(300); // (The open now waits in the main process for the file to be written: nothing in the page says so.)
         menu('new');
         await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
         stub.nextOpen = null;
         await box('NEW-WORK');
-        stub.msgResponse = answer;
-        stub.nextSave = saveTo ? { canceled: false, filePath: at(saveTo) } : null;
-        before = stub.asked;
-        // (Only the write that hangs is held: the save the answer may ask for is written at once.)
+        // (Only the write that hangs is held: what is saved from here on is written at once.)
         holding = false;
+      };
+      // In a drawing with no file — a draft: nothing is asked. It is kept, in the list of drafts, and the file is opened.
+      {
+        await beginWhileOpening('draft.konai');
+        const before = stub.asked;
+        letGo();
+        await until('the file is open', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('draft.konai'))} && !window.__konaiDebug.state.dirty`);
+        await sleep(400);
+        const drafts = await js(`(async () => { const out = []; for (const w of await window.konai.worksList()) if (w.file === null && !w.open && ((await window.konai.workPeek(w.id)) ?? '').includes('NEW-WORK')) out.push(w.name); return out; })()`);
+        check('saving: what was drawn while an open waited, in a drawing with no file, is a draft: nothing is asked, it is kept in the list of drafts, and the file is opened', stub.asked === before && drafts.length === 1 && await shown() === 'A,B' && await D('s.filePath') === at('draft.konai') && onDisk('draft.konai') === 'A,B', JSON.stringify([stub.asked - before, drafts, await shown(), await D('s.filePath')]));
+      }
+      // In a drawing saved to a file, with a change not saved: asked about, as anything unsaved in a file is. The
+      // question is answered with `answer` (0 save, 1 do not save, 2 cancel).
+      const drawnWhileOpening = async (name, answer) => {
+        await beginWhileOpening(name);
+        stub.nextSave = { canceled: false, filePath: at(`meanwhile-${name}`) };
+        menu('save');
+        await until('what was drawn meanwhile is saved to a file of its own', `window.__konaiDebug.state.filePath === ${JSON.stringify(at(`meanwhile-${name}`))} && !window.__konaiDebug.state.dirty`);
+        stub.nextSave = null;
+        await box('MORE');
+        stub.msgResponse = answer;
+        const before = stub.asked;
         letGo();
         await waitFor('the question about what was drawn meanwhile', () => stub.asked > before, 5000);
         return () => stub.asked - before;
       };
-      // "Do not save": the file is opened, what was drawn meanwhile is given up — as the person said.
+      // Cancelled: the drawing stays as it is, and the file is not opened.
       {
-        const asked = await drawnWhileOpening('discard.konai', 1, null);
+        const asked = await drawnWhileOpening('same.konai', 2);
+        await sleep(400);
+        check('saving: a change made while an open waited for its file is asked about, and stays when the answer is no', asked() === 1 && await shown() === 'MORE,NEW-WORK' && await D('s.filePath') === at('meanwhile-same.konai') && await D('s.dirty') === true && onDisk('meanwhile-same.konai') === 'NEW-WORK', JSON.stringify([asked(), await shown(), await D('s.filePath')]));
+      }
+      // "Do not save": the file is opened, the change made meanwhile is given up — as the person said.
+      {
+        const asked = await drawnWhileOpening('discard.konai', 1);
         await until('the file is open', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('discard.konai'))} && !window.__konaiDebug.state.dirty`);
         await sleep(400);
-        check('saving: what was drawn while an open waited is asked about; "do not save" opens the file, as it was written', asked() === 1 && await shown() === 'A,B' && await D('s.filePath') === at('discard.konai') && await D('s.dirty') === false && onDisk('discard.konai') === 'A,B', JSON.stringify([asked(), await shown(), await D('s.filePath'), await D('s.dirty')]));
+        check('saving: a change made while an open waited is asked about; "do not save" opens the file, as it was written', asked() === 1 && await shown() === 'A,B' && await D('s.filePath') === at('discard.konai') && await D('s.dirty') === false && onDisk('discard.konai') === 'A,B' && onDisk('meanwhile-discard.konai') === 'NEW-WORK', JSON.stringify([asked(), await shown(), await D('s.filePath'), await D('s.dirty')]));
       }
-      // "Save", to another file: what was drawn meanwhile is in that file, and the file asked for is opened.
+      // "Save": the change made meanwhile is in its file, and the file asked for is opened.
       {
-        const asked = await drawnWhileOpening('saved.konai', 0, 'kept.konai');
+        const asked = await drawnWhileOpening('saved.konai', 0);
         await until('the file is open', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('saved.konai'))} && !window.__konaiDebug.state.dirty`);
         await sleep(400);
-        check('saving: "save" writes what was drawn meanwhile to the file the person names, and then opens the file asked for', asked() === 1 && await shown() === 'A,B' && await D('s.filePath') === at('saved.konai') && await D('s.dirty') === false && fs.existsSync(at('kept.konai')) && onDisk('kept.konai') === 'NEW-WORK' && onDisk('saved.konai') === 'A,B', JSON.stringify([asked(), await shown(), await D('s.filePath'), fs.existsSync(at('kept.konai')) && onDisk('kept.konai')]));
+        check('saving: "save" writes the change made meanwhile to its file, and then opens the file asked for', asked() === 1 && await shown() === 'A,B' && await D('s.filePath') === at('saved.konai') && await D('s.dirty') === false && onDisk('meanwhile-saved.konai') === 'MORE,NEW-WORK' && onDisk('saved.konai') === 'A,B', JSON.stringify([asked(), await shown(), await D('s.filePath'), onDisk('meanwhile-saved.konai')]));
       }
-      // "Save", into the very file that is being opened: the drawing open is that file as it now is — what was
-      // read from it before the save is not put in its place (the page would show one drawing, the file hold another).
+      // "Save", into the very file that is being opened: while the open waits (here: for the window that asks
+      // which file — held open by this check), a new drawing is begun, saved into the file that is then chosen,
+      // and changed again. The question about the change is answered with "save": the drawing open is that file
+      // as it now is — what was read from it before that save is not put in its place (the page would show one
+      // drawing, the file hold another).
       {
         // (Were the older text put in the drawing's place, the file would differ from it, and be taken in again as a
         // change made outside: the drawing would come right by that — so what is looked at is that none is handed over.)
@@ -399,12 +403,33 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
         const send = wc.send;
         wc.send = (channel, ...args) => { if (channel === 'live-change') fromOutside++; return send.call(wc, channel, ...args); };
         try {
-          const asked = await drawnWhileOpening('very.konai', 0, 'very.konai');
-          await until('what was drawn meanwhile is saved to the file', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('very.konai'))} && !window.__konaiDebug.state.dirty`);
+          await drawingAt('before.konai', 'A');
+          let choose;
+          stub.nextOpen = new Promise((answer) => { choose = answer; });
+          menu('open');
+          await sleep(400); // (The open now waits in the main process for the file to be chosen: nothing in the page says so.)
+          menu('new');
+          await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
+          await box('NEW-WORK');
+          stub.nextSave = { canceled: false, filePath: at('very.konai') };
+          menu('save');
+          await until('what was drawn meanwhile is saved to a file', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('very.konai'))} && !window.__konaiDebug.state.dirty`);
+          stub.nextSave = null;
+          // (Let the file be seen as the app's own, written and quiet, before it is changed again.)
+          await sleep(1200);
+          fromOutside = 0;
+          await box('MORE');
+          stub.msgResponse = 0;
+          const before = stub.asked;
+          choose({ canceled: false, filePaths: [at('very.konai')] });
+          stub.nextOpen = null;
+          await waitFor('the question about what was drawn meanwhile', () => stub.asked > before, 5000);
+          await until('the change made meanwhile is saved to the file', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('very.konai'))} && !window.__konaiDebug.state.dirty`);
           await sleep(1500);
-          check('saving: "save" into the very file being opened keeps what was just saved there — what was read from the file before is not put in its place', asked() === 1 && fromOutside === 0 && await shown() === 'NEW-WORK' && await D('s.filePath') === at('very.konai') && await D('s.dirty') === false && onDisk('very.konai') === 'NEW-WORK', JSON.stringify([asked(), fromOutside, await shown(), await D('s.filePath'), await D('s.dirty'), onDisk('very.konai')]));
+          check('saving: "save" into the very file being opened keeps what was just saved there — what was read from the file before is not put in its place', stub.asked - before === 1 && fromOutside === 0 && await shown() === 'MORE,NEW-WORK' && await D('s.filePath') === at('very.konai') && await D('s.dirty') === false && onDisk('very.konai') === 'MORE,NEW-WORK', JSON.stringify([stub.asked - before, fromOutside, await shown(), await D('s.filePath'), await D('s.dirty'), onDisk('very.konai')]));
         } finally {
           wc.send = send;
+          stub.nextOpen = null;
         }
       }
       stub.nextSave = null;

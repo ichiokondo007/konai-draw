@@ -256,7 +256,7 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     const carried = await asked(menu('exportPng'));
     check('export: a drawing opened from a PNG that carries it has no file: 無題.png, not the PNG\'s own path', fs.existsSync(png) && carried?.defaultPath === '無題.png', String(carried?.defaultPath));
     const carriedSave = await asked(menu('saveAs'));
-    check('save as: a drawing opened from a PNG that carries it has no file: 無題.konai', carriedSave?.defaultPath === '無題.konai', String(carriedSave?.defaultPath));
+    check('save as: a drawing opened from a PNG that carries it has no file: it is offered under the picture\'s name, with no folder', carriedSave?.defaultPath === `${path.basename(png, '.png')}.konai`, String(carriedSave?.defaultPath));
     // The drawing's folder gone: the name alone (the dialog starts where the system says). The app watches the
     // folder of the drawing it shows, and on Windows a watched folder stays until the watch ends: another saved
     // drawing is opened first (the watch moves to its folder), and the export is asked for the first one's file —
@@ -298,7 +298,7 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     const unsaved = [await asked(menu('exportPng')), await asked(menu('exportSvg'))];
     check('export: a drawing never saved is offered as 無題.png and 無題.svg, with no folder', unsaved[0]?.defaultPath === '無題.png' && unsaved[1]?.defaultPath === '無題.svg', JSON.stringify(unsaved.map((o) => o?.defaultPath)));
     const unsavedSaves = [await asked(menu('saveAs')), await asked(menu('save'))];
-    check('save as: a drawing never saved is offered as 無題.konai, with no folder (保存 and 名前を付けて保存)', unsavedSaves[0]?.defaultPath === '無題.konai' && unsavedSaves[1]?.defaultPath === '無題.konai', JSON.stringify(unsavedSaves.map((o) => o?.defaultPath)));
+    check('save as: a drawing never saved is offered under its name as a draft (無題 N.konai), with no folder (保存 and 名前を付けて保存)', /^無題 \d+\.konai$/.test(unsavedSaves[0]?.defaultPath ?? '') && unsavedSaves[1]?.defaultPath === unsavedSaves[0]?.defaultPath && unsavedSaves[0]?.defaultPath === `${await js('window.__konaiDebug.workName()')}.konai`, JSON.stringify(unsavedSaves.map((o) => o?.defaultPath)));
   }
 
   // ---- The top row: the drawing's name, the bars, the zoom's buttons ----
@@ -316,7 +316,8 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
         nameBox: box('doc-name'), bars: box('topbar'), zoom: box('zoom-bar'), low: document.getElementById('zoom-bar').classList.contains('low'), width: window.innerWidth, height: window.innerHeight,
         liveTop: getComputedStyle(document.documentElement).getPropertyValue('--live-top').trim() };
     })()`);
-    const named = (name) => until(`the top left says ${name}`, `(() => { const m = document.getElementById('doc-name-mark'); return (m.hidden ? '' : m.textContent + ' ') + document.getElementById('doc-name-text').textContent === ${JSON.stringify(name)}; })()`);
+    // (無題: a drawing with no file bears its name as a draft — 無題 and a number, the first that is free.)
+    const named = (name) => until(`the top left says ${name}`, `(() => { const m = document.getElementById('doc-name-mark'); const shown = (m.hidden ? '' : m.textContent + ' ') + document.getElementById('doc-name-text').textContent; return ${/無題$/.test(name) ? `/^${name} \\d+$/.test(shown)` : `shown === ${JSON.stringify(name)}`}; })()`);
     const over = (a, b) => a.shown && b.shown && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
     const saveTo = async (file, action) => {
       stub.nextSave = { canceled: false, filePath: file };
@@ -330,12 +331,12 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     await fresh();
     await named('無題');
     let r = await row();
-    check('top row: a drawing with no file is 無題 at the top left, in the drawings\' handwriting, with no mark', r.name === '無題' && !r.markShown && r.nameBox.shown && r.nameBox.left >= 0 && r.nameBox.top >= 0 && /Excalifont/.test(r.font) && /Xiaolai/.test(r.font) && r.title === '無題 — konai-draw', JSON.stringify(r));
-    check('top row: its tooltip says it has no file', r.tip === '無題（まだファイルに保存していません）', r.tip);
+    check('top row: a drawing with no file bears its name as a draft (無題 N) at the top left, in the drawings\' handwriting, with no mark', /^無題 \d+$/.test(r.name) && r.name === await js('window.__konaiDebug.workName()') && !r.markShown && r.nameBox.shown && r.nameBox.left >= 0 && r.nameBox.top >= 0 && /Excalifont/.test(r.font) && /Xiaolai/.test(r.font) && r.title === `${r.name} — konai-draw`, JSON.stringify(r));
+    check('top row: its tooltip says it has no file', r.tip === `${r.name}（まだファイルに保存していません）`, r.tip);
     await box('a', 300);
     await named('● 無題');
     r = await row();
-    check('top row: a change not saved is marked ● before the name (as in the window\'s title)', r.markShown && r.title === '● 無題 — konai-draw' && /保存していない変更があります/.test(r.tip), JSON.stringify(r));
+    check('top row: a change not saved is marked ● before the name (as in the window\'s title)', r.markShown && /^● 無題 \d+ — konai-draw$/.test(r.title) && /保存していない変更があります/.test(r.tip), JSON.stringify(r));
     await saveTo(hoge, 'save');
     await named('hoge.konai');
     r = await row();
@@ -365,7 +366,7 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     check('top row: 開く names it by the file opened, on one line again', r.tip === other && !r.long && !r.cut && !r.markShown, JSON.stringify(r));
     await fresh();
     await named('無題');
-    check('top row: 新規 makes it 無題 again', (await row()).tip === '無題（まだファイルに保存していません）');
+    check('top row: 新規 makes it 無題 N again', /^無題 \d+（まだファイルに保存していません）$/.test((await row()).tip), (await row()).tip);
 
     // Names of every length: none is written large when saved and small when changed (the mark of unsaved changes
     // took 22 px of the name's room, so a name that just fitted went to the small two lines with every change).

@@ -2,15 +2,15 @@
 // whole, listed from the folders, taken away, tidied; and the autosave of konai-draw up to 0.9.6 taken in.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { LEFT_AFTER_MS, WORKS_DIR, createWorks } from '../src/main/works.ts';
+import { LEFT_AFTER_MS, PEEK_PICTURES_BYTES, WORKS_DIR, createWorks } from '../src/main/works.ts';
 import type { WorkMeta, WorkWrite, WorksHow } from '../src/main/works.ts';
 import { noteAutosaveFile } from '../src/main/reopen.ts';
 import { revisionOfText } from '../src/main/liveWatch.ts';
-import { isWorkId, workIdFrom } from '../src/core/works.ts';
+import { draftLabel, draftNameFrom, isWorkId, workIdFrom, workWhen } from '../src/core/works.ts';
 import { createElement } from '../src/core/elements.ts';
 import { serialize } from '../src/core/scene.ts';
 
@@ -72,7 +72,7 @@ test('an id is 26 letters: the time it was made, then 80 random bits; nothing el
 
 test('a work is a folder: its drawing, then its meta — which names it, counts it, and says which drawing it speaks of', sandbox(async (userData) => {
   const time = clock(), works = createWorks(userData, time);
-  const id = works.create();
+  const id = (await works.create(true)).id;
   assert.ok(isWorkId(id));
   assert.deepEqual(names(userData), [], 'a new work is nothing on the disk until it is written');
   assert.equal(await works.read(id), null);
@@ -100,11 +100,11 @@ test('a work is a folder: its drawing, then its meta — which names it, counts 
 
 test('drafts are named 無題 1, 無題 2…: the first number no draft has', sandbox(async (userData) => {
   const works = createWorks(userData);
-  const [a, b, c] = [works.create(), works.create(), works.create()];
+  const [a, b, c] = [(await works.create()).id, (await works.create()).id, (await works.create()).id];
   for (const id of [a, b, c]) await works.write(id, drawing(1), DRAFT);
   assert.deepEqual([a, b, c].map((id) => metaOf(userData, id).name), ['無題 1', '無題 2', '無題 3']);
   assert.equal(await works.discard(b), true);
-  const d = works.create();
+  const d = (await works.create()).id;
   await works.write(d, drawing(1), DRAFT);
   assert.equal(metaOf(userData, d).name, '無題 2');
 }));
@@ -113,7 +113,7 @@ test('a work of a file notes the file, the revision the drawing is in step with,
   const time = clock(), works = createWorks(userData, time);
   const file = join(dir, 'a.konai');
   writeFileSync(file, drawing(1));
-  const saved = works.create(), unsaved = works.create(), draft = works.create();
+  const saved = (await works.create()).id, unsaved = (await works.create()).id, draft = (await works.create()).id;
   await works.write(saved, drawing(1), { link: { file, revision: 'abc', dirty: false }, dirty: false, touched: true, changed: true });
   time.step(10);
   await works.write(unsaved, drawing(2), { link: { file, revision: 'abc', dirty: true }, dirty: true, touched: true, changed: true });
@@ -123,20 +123,22 @@ test('a work of a file notes the file, the revision the drawing is in step with,
   assert.deepEqual([metaOf(userData, saved).dirty, metaOf(userData, saved).name, metaOf(userData, unsaved).dirty], [false, '', true]);
   // The list: what a person would look for — the drafts, and a file's work only with something unsaved; the newest first.
   assert.deepEqual((await works.list()).map((w) => [w.id, w.name, w.file, w.dirty, w.elements, w.open]), [[draft, '無題 1', null, true, 3, false], [unsaved, '', file, true, 2, false]]);
-  // The work changed last is any of them, a saved file's too.
-  assert.equal(await works.latest(), draft);
-  time.step(10);
-  await works.write(saved, drawing(1, 5), { link: { file, revision: 'abc', dirty: false }, dirty: false, touched: true, changed: true });
-  assert.equal(await works.latest(), saved);
-  // A file's work that goes on with no file (it came back so: the file changed, or is gone) is a draft that says where it is from.
+  // A file's work that goes on with no file (it came back so: the file changed, or is gone) is a draft that says
+  // where it is from: it bears no name of its own (no 無題 N), and is called after the file.
   await works.write(unsaved, drawing(2), { ...DRAFT, changed: false });
-  assert.deepEqual([metaOf(userData, unsaved).file, metaOf(userData, unsaved).origin, metaOf(userData, unsaved).name], [null, 'a.konai', '無題 2']);
-  // Saved to a file, a draft is that file's work.
+  assert.deepEqual([metaOf(userData, unsaved).file, metaOf(userData, unsaved).origin, metaOf(userData, unsaved).name], [null, 'a.konai', '']);
+  assert.deepEqual((await works.list()).map((w) => [w.id, w.name, w.file, w.origin]), [[draft, '無題 1', null, null], [unsaved, 'a（保存されなかった変更）', null, 'a.konai']]);
+  // … and stays that through the writes that follow.
+  await works.write(unsaved, drawing(4), DRAFT);
+  assert.deepEqual([metaOf(userData, unsaved).origin, metaOf(userData, unsaved).name], ['a.konai', '']);
+  // Saved to a file, a draft is that file's work: it is in the list no more, and its name is free again.
   await works.write(draft, drawing(3), { link: { file, revision: 'def', dirty: false }, dirty: false, touched: true, changed: false });
-  assert.deepEqual([metaOf(userData, draft).file?.revision, metaOf(userData, draft).origin], ['def', null]);
+  assert.deepEqual([metaOf(userData, draft).file?.revision, metaOf(userData, draft).origin, metaOf(userData, draft).name], ['def', null, '']);
+  assert.deepEqual((await works.list()).map((w) => w.id), [unsaved]);
+  assert.equal((await works.create(true)).name, '無題 1');
   // A file whose real path does not answer holds no write up (it is noted by its path).
   const slow = createWorks(userData, { real: () => new Promise(() => undefined) });
-  const from = Date.now(), w = slow.create();
+  const from = Date.now(), w = (await slow.create()).id;
   assert.equal(await slow.write(w, drawing(1), { link: { file, revision: 'abc', dirty: true }, dirty: true, touched: true, changed: true }), true);
   assert.equal(await slow.write(w, drawing(2), { link: { file: join(dir, 'b.konai'), revision: 'abc', dirty: true }, dirty: true, touched: true, changed: true }), true);
   assert.ok(Date.now() - from < 3000, `${Date.now() - from} ms`);
@@ -148,7 +150,7 @@ test('a write that dies between the drawing and its meta: the drawing is kept, i
   let dying = false;
   const how: WorksHow = { write: async (to, data) => { if (dying && basename(to) === 'meta.json.tmp') throw coded('EIO'); await fs.writeFile(to, data); } };
   const works = createWorks(userData, how);
-  const id = works.create();
+  const id = (await works.create()).id;
   const link = { file, revision: 'abc', dirty: false };
   await works.write(id, drawing(1), { link, dirty: false, touched: true, changed: true });
   assert.equal((await works.read(id))?.meta?.file?.path, file);
@@ -161,7 +163,6 @@ test('a write that dies between the drawing and its meta: the drawing is kept, i
   assert.deepEqual(JSON.parse(back?.text ?? '').elements, JSON.parse(newer).elements, 'the drawing is the newer one, whole');
   assert.equal(back?.meta, null, 'the meta speaks of another drawing: it is not believed');
   assert.deepEqual((await later.list()).map((w) => [w.id, w.file, w.dirty, w.elements]), [[id, null, true, 2]], 'it is a draft with no file, and nothing of it is called saved');
-  assert.equal(await later.latest(), id);
   // … and is not tidied away as a saved file's work (which its meta still calls it).
   assert.deepEqual(await later.tidy(new Set()), []);
   assert.ok(existsSync(join(worksDir(userData), id, 'drawing.konai')));
@@ -176,7 +177,7 @@ test('a write that cannot be done (a full disk, a folder not to be written) leav
     write: async (to, data) => { if (failing === 'write') { await fs.writeFile(to, data.slice(0, 10)); throw coded('ENOSPC'); } await fs.writeFile(to, data); },
     rename: async (from, to) => { if (failing === 'rename') throw coded('EROFS'); await fs.rename(from, to); },
   });
-  const id = works.create(), first = drawing(1);
+  const id = (await works.create()).id, first = drawing(1);
   await works.write(id, first, DRAFT);
   for (const how of ['write', 'rename'] as const) {
     failing = how;
@@ -190,16 +191,15 @@ test('a write that cannot be done (a full disk, a folder not to be written) leav
   // A works folder that cannot be made at all: the write says no, and throws nothing.
   writeFileSync(join(userData, 'blocked'), 'a file where a folder would be');
   const blocked = createWorks(join(userData, 'blocked'));
-  assert.equal(await blocked.write(blocked.create(), drawing(1), DRAFT), false);
+  assert.equal(await blocked.write((await blocked.create()).id, drawing(1), DRAFT), false);
   assert.deepEqual(await blocked.list(), []);
-  assert.equal(await blocked.latest(), null);
   assert.equal(await blocked.importOld(), null);
   assert.deepEqual(await blocked.tidy(new Set()), []);
 }));
 
 test('the list is the folders: a meta that is missing or damaged makes a draft, a drawing that is missing or no drawing is not listed', sandbox(async (userData) => {
   const works = createWorks(userData);
-  const [none, bad, other, empty, junk] = [works.create(), works.create(), works.create(), works.create(), works.create()];
+  const [none, bad, other, empty, junk] = [(await works.create()).id, (await works.create()).id, (await works.create()).id, (await works.create()).id, (await works.create()).id];
   for (const id of [none, bad, other, empty, junk]) await works.write(id, drawing(2), DRAFT);
   const at = (id: string, name: string): string => join(worksDir(userData), id, name);
   rmSync(at(none, 'meta.json'));
@@ -211,14 +211,14 @@ test('the list is the folders: a meta that is missing or damaged makes a draft, 
   // What is no work at all: a file, a folder of another name, a folder half taken away.
   writeFileSync(join(worksDir(userData), 'notes.txt'), 'x');
   mkdirSync(join(worksDir(userData), 'not-an-id'));
-  mkdirSync(join(worksDir(userData), `.trash-${works.create()}`));
+  mkdirSync(join(worksDir(userData), `.trash-${(await works.create()).id}`));
   const listed = await works.list();
   assert.deepEqual(listed.map((w) => w.id).sort(), [none, bad, other].sort());
-  for (const w of listed) assert.deepEqual([w.name, w.file, w.dirty, w.elements, w.origin], ['', null, true, 2, null], w.id);
+  for (const w of listed) assert.deepEqual([w.name, w.file, w.dirty, w.elements, w.origin], ['無題', null, true, 2, null], w.id);
   for (const id of [none, bad, other]) assert.equal((await works.read(id))?.meta, null, id);
   assert.equal(await works.read(empty), null);
   // A meta with a field of the wrong kind is no meta (each one alone).
-  const good = works.create(), text = drawing(1);
+  const good = (await works.create()).id, text = drawing(1);
   await works.write(good, text, DRAFT);
   const whole = metaOf(userData, good);
   for (const wrong of [{ version: 2 }, { id: none }, { name: 7 }, { createdAt: 'now' }, { updatedAt: null }, { dirty: 'no' }, { touched: 1 }, { elements: '1' }, { drawing: 'ffffffffffff' }, { file: 'a.konai' }, { file: { path: 'a.konai', real: 'a.konai', revision: 'abc' } }, { file: { path: '/a.konai', real: '/a.konai' } }]) {
@@ -232,7 +232,7 @@ test('the list is the folders: a meta that is missing or damaged makes a draft, 
 test('a work is taken away folder and all, by another name first; nothing is written to it afterwards', sandbox(async (userData) => {
   let held = false;
   const works = createWorks(userData, { rename: async (from, to) => { if (held && basename(to).startsWith('.trash-')) throw coded('EPERM'); await fs.rename(from, to); } });
-  const [a, b, c] = [works.create(), works.create(), works.create()];
+  const [a, b, c] = [(await works.create()).id, (await works.create()).id, (await works.create()).id];
   for (const id of [a, b, c]) {
     await works.image(id, 'pic', { mimeType: 'image/png', dataURL: 'data:image/png;base64,AAAA' });
     await works.write(id, drawing(1, 0, ['pic']), DRAFT);
@@ -245,7 +245,7 @@ test('a work is taken away folder and all, by another name first; nothing is wri
   assert.deepEqual(names(userData), [b, c].sort());
   assert.deepEqual((await works.list()).map((w) => w.id).sort(), [b, c].sort());
   // A work that is not there is gone already.
-  assert.equal(await works.discard(works.create()), true);
+  assert.equal(await works.discard((await works.create()).id), true);
   // A name that is no id is no work's: nothing is read, written or taken away by it — whatever it would lead to.
   writeFileSync(join(userData, 'drawing.konai'), drawing(1));
   writeFileSync(join(userData, 'prefs.json'), '{}');
@@ -269,14 +269,13 @@ test('a work is taken away folder and all, by another name first; nothing is wri
   held = false;
   await fs.rename(join(worksDir(userData), c), join(worksDir(userData), `.trash-${c}`));
   assert.deepEqual(await works.list(), []);
-  assert.equal(await works.latest(), null);
   assert.deepEqual(await works.tidy(new Set()), [`.trash-${c}`]);
   assert.deepEqual(names(userData), []);
 }));
 
 test('pictures are kept beside the drawing, one file each, written once — each work has its own', sandbox(async (userData) => {
   const works = createWorks(userData);
-  const [a, b] = [works.create(), works.create()];
+  const [a, b] = [(await works.create()).id, (await works.create()).id];
   const pic = { mimeType: 'image/png', dataURL: 'data:image/png;base64,AAAA' }, other = { mimeType: 'image/png', dataURL: 'data:image/png;base64,BBBB' };
   await works.image(a, 'pic', pic);
   await works.image(a, 'pic', other);
@@ -300,7 +299,7 @@ test('pictures are kept beside the drawing, one file each, written once — each
 test('tidying takes away what nobody will look for, and nothing else', sandbox(async (userData, dir) => {
   const works = createWorks(userData);
   const file = join(dir, 'a.konai');
-  const make = async (text: string, said = DRAFT): Promise<string> => { const id = works.create(); await works.write(id, text, said); return id; };
+  const make = async (text: string, said = DRAFT): Promise<string> => { const id = (await works.create()).id; await works.write(id, text, said); return id; };
   const saved = await make(drawing(2), { link: { file, revision: 'abc', dirty: false }, dirty: false, touched: true, changed: true });
   const unsaved = await make(drawing(2), { link: { file, revision: 'abc', dirty: true }, dirty: true, touched: true, changed: true });
   const untouched = await make(drawing(2), { ...DRAFT, touched: false });
@@ -313,7 +312,7 @@ test('tidying takes away what nobody will look for, and nothing else', sandbox(a
   rmSync(at(noMetaEmpty, 'meta.json'));
   writeFileSync(at(junk, 'drawing.konai'), 'no drawing');
   // A folder with no drawing: one being made just now (its pictures come first), and one that is old.
-  const young = works.create(), stale = works.create();
+  const young = (await works.create()).id, stale = (await works.create()).id;
   for (const id of [young, stale]) await works.image(id, 'pic', { mimeType: 'image/png', dataURL: 'data:image/png;base64,AAAA' });
   age(at(stale, 'images'), LEFT_AFTER_MS + 60000);
   age(at(stale), LEFT_AFTER_MS + 60000);
@@ -322,8 +321,8 @@ test('tidying takes away what nobody will look for, and nothing else', sandbox(a
   writeFileSync(at(draft, 'meta.json.tmp'), 'half');
   age(at(draft, 'drawing.konai.tmp'), LEFT_AFTER_MS + 60000);
   // A folder half taken in, one half taken away; a file and a folder that are nobody's.
-  mkdirSync(join(worksDir(userData), `.import-${works.create()}`));
-  mkdirSync(join(worksDir(userData), `.trash-${works.create()}`));
+  mkdirSync(join(worksDir(userData), `.import-${(await works.create()).id}`));
+  mkdirSync(join(worksDir(userData), `.trash-${(await works.create()).id}`));
   writeFileSync(join(worksDir(userData), 'notes.txt'), 'x');
   mkdirSync(join(worksDir(userData), 'not-an-id'));
   const went = await works.tidy(new Set([kept]));
@@ -396,12 +395,23 @@ test('the old autosave is taken in once: nothing, an empty one, a drawing with n
   const unsaved = await taken('unsaved', text, { file, revision: 'abc', dirty: true }, []);
   assert.deepEqual([unsaved.meta.file?.path, unsaved.meta.file?.revision, unsaved.meta.dirty, unsaved.meta.name], [file, 'abc', true, '']);
   assert.deepEqual((await createWorks(unsaved.data).list()).map((w) => [w.id, w.file, w.dirty]), [[unsaved.id, file, true]]);
-  // A file's drawing with nothing unsaved: taken in as that file's work, saved — it is what comes back at the
-  // start, as it always did. It is in no list (the file has it all).
+  // A file's drawing with nothing unsaved: taken in as that file's work, saved. It is in no list (the file has
+  // it all), and goes with the tidying of the start — taken in, it is not taken in again.
   const saved = await taken('saved', text, { file, revision: 'abc', dirty: false }, []);
   assert.deepEqual([saved.meta.file?.path, saved.meta.dirty], [file, false]);
   assert.deepEqual(await createWorks(saved.data).list(), []);
-  assert.equal(await createWorks(saved.data).latest(), saved.id);
+  assert.deepEqual(await createWorks(saved.data).tidy(new Set()), [saved.id]);
+  assert.equal(await createWorks(saved.data).importOld(), null);
+  // An empty drawing of a file, with that unsaved (the person took everything out of it, and had not saved that):
+  // taken in as that file's work — it is the person's change. Empty and saved, or empty with no file: nothing.
+  const emptied = await taken('emptied', drawing(0), { file, revision: 'abc', dirty: true }, []);
+  assert.deepEqual([emptied.meta.file?.path, emptied.meta.dirty, emptied.meta.elements], [file, true, 0]);
+  assert.deepEqual((await createWorks(emptied.data).list()).map((w) => [w.id, w.file, w.dirty, w.elements]), [[emptied.id, file, true, 0]]);
+  assert.deepEqual(await createWorks(emptied.data).tidy(new Set()), []);
+  mkdirSync(join(dir, 'empty-saved'));
+  await oldAutosave(join(dir, 'empty-saved'), drawing(0), { file, revision: 'abc', dirty: false });
+  assert.equal(await createWorks(join(dir, 'empty-saved')).importOld(), null);
+  assert.deepEqual(names(join(dir, 'empty-saved')), []);
   // A note that speaks of another autosave is not believed: a draft.
   const other = await taken('other', text, { file, revision: 'abc', dirty: false }, [], true);
   assert.deepEqual([other.meta.file, other.meta.dirty, other.meta.name], [null, true, '無題 1']);
@@ -420,7 +430,6 @@ test('a taking in that dies on the way leaves the old autosave, and nothing half
     await assert.rejects(works.importOld(), dies);
     assert.equal(snapshot(userData), before, `${dies}: the old autosave is as it was`);
     assert.deepEqual(await works.list(), [], dies);
-    assert.equal(await works.latest(), null, dies);
     assert.deepEqual(names(userData).filter((n) => isWorkId(n)), [], dies);
   }
   // Killed outright in the middle (nothing tidied behind it): the folder half made is no work, and goes with the tidying.
@@ -463,7 +472,6 @@ test('back to an older konai-draw and forth: it finds its autosave as it left it
   const second = await again.importOld();
   assert.ok(second && second !== first);
   assert.deepEqual((await again.list()).map((w) => [w.id, w.elements]), [[second, 7], [first, 5]], 'what was drawn in the older one is a work of its own; nothing of the newer one\'s is lost');
-  assert.equal(await again.latest(), second, 'the drawing last drawn in — in the older konai-draw — is what comes back');
   assert.deepEqual([metaOf(userData, first).name, metaOf(userData, second).name], ['無題 1', '無題 2']);
   assert.equal(await createWorks(userData).importOld(), null);
   // Back to the first of the two autosaves (an older one put back by hand): known already, not taken in a third time.
@@ -501,7 +509,7 @@ test('a picture the old autosave no longer has is passed over: the drawing is ta
 test('a drawing that cannot be read is not taken for a folder nobody needs: tidying leaves it, however old', sandbox(async (userData) => {
   const works = createWorks(userData);
   const at = (id: string, ...name: string[]): string => join(worksDir(userData), id, ...name);
-  const unread = works.create(), none = works.create();
+  const unread = (await works.create()).id, none = (await works.create()).id;
   for (const id of [unread, none]) {
     await works.write(id, drawing(2), DRAFT);
     rmSync(at(id, 'drawing.konai'));
@@ -512,5 +520,112 @@ test('a drawing that cannot be read is not taken for a folder nobody needs: tidy
   assert.deepEqual(await works.tidy(new Set()), [none]);
   assert.deepEqual(names(userData).filter((n) => isWorkId(n)), [unread]);
   assert.deepEqual(await works.list(), [], 'it is listed nowhere');
-  assert.equal(await works.latest(), null);
+  assert.equal(await works.peek(unread), null);
 }));
+
+test('a new draft has its name from the moment it is made — the first number that is free — before anything is written', sandbox(async (userData) => {
+  const works = createWorks(userData);
+  // Not written yet, their names are kept for them: a second new draft gets the next.
+  const a = await works.create(true), b = await works.create(true);
+  assert.deepEqual([a.name, b.name], ['無題 1', '無題 2']);
+  assert.deepEqual(names(userData), [], 'nothing is on the disk for a draft nobody drew in');
+  // A file's work has no name, and takes no number.
+  assert.equal((await works.create()).name, '');
+  assert.equal((await works.create(false, 'x')).name, '');
+  // Written, it bears the name it was given.
+  await works.write(b.id, drawing(1), DRAFT);
+  assert.equal(metaOf(userData, b.id).name, '無題 2');
+  // A draft given back unwritten (another drawing took its place before anybody drew in it) frees its name:
+  // the next new draft gets the smallest number that is free, not one more than the last.
+  assert.equal(await works.discard(a.id), true);
+  const c = await works.create(true);
+  assert.equal(c.name, '無題 1');
+  await works.write(c.id, drawing(1), DRAFT);
+  assert.equal(metaOf(userData, c.id).name, '無題 1');
+  // A draft taken away frees its number too: 無題 2 is gone, 無題 1 is there.
+  assert.equal(await works.discard(b.id), true);
+  assert.equal((await works.create(true)).name, '無題 2');
+  // Two made in the same moment do not get one name.
+  const fresh = createWorks(userData);
+  const made = await Promise.all([fresh.create(true), fresh.create(true), fresh.create(true)]);
+  assert.deepEqual(made.map((w) => w.name).sort(), ['無題 2', '無題 3', '無題 4']);
+  // A name given (a picture's, for the drawing that was in it) is borne as it is — made fit for a file's name.
+  const named = await fresh.create(true, '  設計/図:v2?  ');
+  assert.equal(named.name, '設計 図 v2');
+  await fresh.write(named.id, drawing(1), DRAFT);
+  assert.equal(metaOf(userData, named.id).name, '設計 図 v2');
+  assert.equal((await fresh.create(true, '///')).name, '無題 5', 'a name with nothing left of it is no name');
+}));
+
+test('the list holds what a person would look for: not a draft nobody drew in, nor one with nothing in it', sandbox(async (userData, dir) => {
+  const time = clock(), works = createWorks(userData, time);
+  const file = join(dir, 'a.konai');
+  writeFileSync(file, drawing(2));
+  const make = async (text: string, said: WorkWrite): Promise<string> => { const { id } = await works.create(!said.link); await works.write(id, text, said); time.step(1000); return id; };
+  const untouched = await make(drawing(2), { ...DRAFT, touched: false });
+  const emptied = await make(drawing(0), DRAFT);
+  const draft = await make(drawing(1), DRAFT);
+  const saved = await make(drawing(2), { link: { file, revision: 'abc', dirty: false }, dirty: false, touched: true, changed: true });
+  const unsaved = await make(drawing(2), { link: { file, revision: 'abc', dirty: true }, dirty: true, touched: true, changed: true });
+  // (A file's work with nothing in it and that unsaved is the person's change: listed.)
+  const emptiedFile = await make(drawing(0), { link: { file, revision: 'abc', dirty: true }, dirty: true, touched: true, changed: true });
+  assert.deepEqual((await works.list()).map((w) => w.id), [emptiedFile, unsaved, draft], 'the newest first');
+  // The works of a file with changes that were not saved (a file is opened with them): the newest first — not the
+  // saved one, not a draft; by the path as it was opened, or by where the file really is. Another file has none.
+  assert.deepEqual(await works.ofFile(file), [emptiedFile, unsaved]);
+  // (Where a link cannot be made — Windows without the leave to — only the path is checked.)
+  let linked = true;
+  try { symlinkSync(file, join(dir, 'link.konai')); } catch { linked = false; }
+  if (linked) assert.deepEqual(await works.ofFile(join(dir, 'link.konai')), [emptiedFile, unsaved]);
+  assert.deepEqual(await works.ofFile(join(dir, 'b.konai')), []);
+  // What is not listed is what the tidying of a start takes away — and nothing that is listed.
+  const went = await works.tidy(new Set());
+  assert.deepEqual(went.sort(), [untouched, emptied, saved].sort());
+  assert.deepEqual((await works.list()).map((w) => w.id), [emptiedFile, unsaved, draft]);
+  // The file a work belongs to is not looked at for the list: one whose real path never answers holds nothing up.
+  const stuck = createWorks(userData, { real: () => new Promise(() => undefined) });
+  const from = Date.now();
+  assert.equal((await stuck.list()).length, 3);
+  assert.ok(Date.now() - from < 2000, `${Date.now() - from} ms`);
+}));
+
+test('a work is looked at for its small picture without anything being changed; pictures come with it up to a limit', sandbox(async (userData) => {
+  const works = createWorks(userData);
+  const { id } = await works.create(true);
+  const small = { mimeType: 'image/png', dataURL: 'data:image/png;base64,AAAA' };
+  const large = { mimeType: 'image/png', dataURL: `data:image/png;base64,${'A'.repeat(PEEK_PICTURES_BYTES)}` };
+  await works.image(id, 'small', small);
+  await works.image(id, 'large', large);
+  await works.image(id, 'unused', small);
+  await works.write(id, drawing(1, 0, ['small', 'large', 'missing']), DRAFT);
+  const before = readdirSync(join(worksDir(userData), id, 'images')).sort();
+  const text = await works.peek(id);
+  assert.deepEqual(JSON.parse(text ?? '{}').files, { small }, 'the picture that is too much, and the one that is not there, are left out');
+  assert.equal(JSON.parse(text ?? '{}').elements.length, 4);
+  assert.deepEqual(readdirSync(join(worksDir(userData), id, 'images')).sort(), before, 'no picture is taken away by a look (reading the work to open it does that)');
+  // No such work, a name that is no id: nothing.
+  assert.equal(await works.peek((await works.create()).id), null);
+  for (const name of ['..', `../${WORKS_DIR}/${id}`, '']) assert.equal(await works.peek(name), null, name);
+}));
+
+test('what a draft is called, and when a work was last changed', () => {
+  assert.equal(draftLabel('無題 3', null), '無題 3');
+  assert.equal(draftLabel('無題 3', 'a.konai'), '無題 3');
+  assert.equal(draftLabel('', 'a.konai'), 'a（保存されなかった変更）');
+  assert.equal(draftLabel('', '設計.v2.konai'), '設計.v2（保存されなかった変更）');
+  assert.equal(draftLabel('', 'plain'), 'plain（保存されなかった変更）');
+  assert.equal(draftLabel('', '.konai'), '.konai（保存されなかった変更）');
+  assert.equal(draftLabel('', null), '無題');
+  assert.equal(draftNameFrom('export'), 'export');
+  assert.equal(draftNameFrom(' a\\b/c:d*e?f"g<h>i|j\n k '), 'a b c d e f g h i j k');
+  assert.equal(draftNameFrom('...hidden'), 'hidden');
+  assert.equal(draftNameFrom('あ'.repeat(100)).length, 60);
+  for (const none of ['', '   ', '/\\:', 7, null, undefined, {}]) assert.equal(draftNameFrom(none), '', String(none));
+  const at = (y: number, mo: number, d: number, h: number, mi: number): number => new Date(y, mo - 1, d, h, mi).getTime();
+  const now = at(2026, 12, 29, 15, 0);
+  assert.equal(workWhen(at(2026, 12, 29, 14, 32), now), '14:32');
+  assert.equal(workWhen(at(2026, 12, 29, 0, 5), now), '0:05');
+  assert.equal(workWhen(at(2026, 12, 28, 23, 59), now), '12/28 23:59');
+  assert.equal(workWhen(at(2026, 1, 29, 9, 7), now), '1/29 9:07');
+  assert.equal(workWhen(at(2025, 12, 29, 14, 32), now), '2025/12/29 14:32');
+});

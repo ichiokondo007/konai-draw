@@ -138,7 +138,7 @@ test('what comes back: the autosave with its file, the newer file, or the autosa
   // Changed outside and unsaved changes: the person's drawing, with no file — saving it writes over nothing.
   const both = reopenPlan({ file, dirty: true, found: 'changed', text: SAVED }, true);
   assert.deepEqual({ ...both, say: null }, { show: 'autosave', file: null, dirty: true, say: null });
-  assert.match(both.say ?? '', /図\.konai.*無題/);
+  assert.match(both.say ?? '', /図\.konai.*下書きとして開きました/);
   // Changed into something that is no drawing: never shown in the drawing's place, saved or not.
   for (const dirty of [false, true]) assert.deepEqual({ ...reopenPlan({ file, dirty, found: 'changed', text: 'x' }, false), say: null }, { show: 'autosave', file: null, dirty: true, say: null });
   // Gone (deleted, moved, a drive that is away): the drawing is kept, as unsaved.

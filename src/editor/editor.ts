@@ -95,6 +95,14 @@ export function $<T extends HTMLElement>(id: string): T {
 export const TABLE_WINDOWS = '#table-data, #table-colors, #mermaid-import';
 export const tableWindowOpen = (): boolean => [...document.querySelectorAll<HTMLElement>(TABLE_WINDOWS)].some((w) => !w.hidden);
 
+/**
+ * The windows that lie over the whole drawing and wait for an answer (下書きの一覧, 型, 設定, テンプレート): while one
+ * is open, the drawing behind it takes no keys and no clipboard — a key pressed on a card of the list (Delete, to
+ * be rid of the draft) is not one for the drawing behind. (The menu's commands: app.ts, for the list of drafts.)
+ */
+export const MODAL_WINDOWS = '#works-window, #kind-window, #settings, #template-window';
+export const modalWindowOpen = (): boolean => [...document.querySelectorAll<HTMLElement>(MODAL_WINDOWS)].some((w) => !w.hidden);
+
 /** A canvas's 2D context. */
 export function context2d(target: HTMLCanvasElement): CanvasRenderingContext2D {
   const c = target.getContext('2d');
@@ -307,6 +315,8 @@ export interface EditorState {
 
 /** A scene to show: a parsed file, or a new empty one. */
 export type SceneData = { elements: DrawElement[]; appState: AppState; files?: Files };
+/** What is chosen in the list of drafts (worksWindow.ts): a work to open, a new drawing, a file to be asked for. */
+export type WorkChoice = { kind: 'work'; id: string } | { kind: 'new' } | { kind: 'open' };
 
 /** One of the order functions (bring to front, ...). */
 /** Where the selection goes in the stacking order. */
@@ -365,12 +375,26 @@ export interface Editor {
   startAutosave(): void;
   /** Write the autosave now instead of when the timer runs out. */
   flushAutosave(): Promise<void>;
-  /** Another drawing is in the window: the work of the one before is left (it is taken away once the new one is written), and the pictures handed over are forgotten. */
-  leaveWork(): void;
-  /** The drawing just loaded is work `id`, come back at the start. `touched`: the person had changed it at some time. */
-  resumeWork(id: string, touched: boolean): void;
+  /**
+   * Another drawing comes into the window (called before anything of the one there is changed): the work of the
+   * one before is left — written a last time and kept when it is a draft somebody drew in, else taken away — and
+   * the pictures handed over are forgotten. `next`: the drawing that comes — its file (null: none); the work it
+   * is, when it is one that was kept (`work`); the name a new draft is to bear, when it has one (`name`).
+   */
+  leaveWork(next?: { file?: string | null; work?: { id: string; touched: boolean; name: string }; name?: string; touched?: boolean }): void;
+  /** The drawing as it is now is what a new drawing starts as (the settings' theme and template are in): nobody has drawn in it yet. */
+  workFresh(): void;
+  /**
+   * The open drawing — a draft — is in its work as it is now: written, and the write taken. False when it could
+   * not be (nothing is kept by itself in this run, the disk is full): it is then not safe to let it go unasked.
+   */
+  keepWork(): Promise<boolean>;
+  /** The open drawing is a draft somebody drew in, with something in it: one that is kept when another takes its place. */
+  workKept(): boolean;
   /** The work of the drawing that is open; null: none yet (it gets one with its first write). */
   workId(): string | null;
+  /** The name the open drawing bears as a draft (無題 2); '': none (yet), or it has a file. */
+  workName(): string;
   sceneText(): string;
   /** The drawing changed: it is not what its file holds. Every change goes through here (or counts itself in `state.edits`), so that a save being written does not call it saved. */
   markChanged(): void;
@@ -439,8 +463,24 @@ export interface Editor {
   nudge(dx: number, dy: number): void;
   endNudge(): void;
   /** files.ts */
-  loadScene(result: SceneData, filePath: string | null): void;
+  /** `as`: the work the drawing is, when it is one that was kept (`work`); the name a new draft is to bear (`name`). */
+  loadScene(result: SceneData, filePath: string | null, as?: { work?: { id: string; touched: boolean; name: string }; name?: string }): void;
   newFile(): Promise<void>;
+  /** A new drawing in the window, as 新規 makes it — nothing is asked (the start's first drawing; files.ts). */
+  freshDrawing(): Promise<void>;
+  /** Work `id` (a draft, a file's work with unsaved changes) opened in place of the drawing that is open; false: it was not. */
+  openWork(id: string): Promise<boolean>;
+  /** The list of drafts shown, and what is chosen there done (`atStart`: there is no drawing yet — closed without a choice, a new one is begun). */
+  chooseWork(atStart?: boolean): Promise<void>;
+  /**
+   * The list of drafts as a window that gives a choice back (worksWindow.ts): a work's id, a new drawing, a file
+   * to be asked for — or null: closed without one. What is done with the choice is the caller's.
+   */
+  pickWork(atStart?: boolean): Promise<WorkChoice | null>;
+  /** The list of drafts is closed without a choice (another drawing came into the window meanwhile). */
+  closeWorks(): void;
+  /** Whether the list of drafts is shown. */
+  worksShown(): boolean;
   openFile(): Promise<void>;
   /**
    * Saves the drawing to its file, or asks for one (`saveAs`, or a drawing that has none). Whether it was saved: it
@@ -570,7 +610,8 @@ export interface Editor {
   loadTemplates(): Promise<void>;
   templatesPane(say: (words: string, bad?: boolean) => void, again: () => void): Node[];
   /** files.ts: a PNG data URL of elements that are not the drawing's, on `paper` (null when there is nothing); a drawing's text opened as a new drawing. */
-  pictureOf(elements: readonly DrawElement[], paper: string, maxSide: number): Promise<string | null>;
+  /** `files`: the pictures of those elements, when they are not the open drawing's (another drawing's: they are not taken into this one). */
+  pictureOf(elements: readonly DrawElement[], paper: string, maxSide: number, files?: Files): Promise<string | null>;
   openText(text: string): Promise<boolean>;
   /** paper.ts: the 紙の色 window. */
   openPaper(): void;
@@ -889,7 +930,7 @@ export function createEditor(): Editor {
   }
 
   function updateTitle() {
-    const doc = docName(state.filePath, state.dirty);
+    const doc = docName(state.filePath, state.dirty, workName);
     const title = `${doc.shown} — ${APP_NAME}`;
     document.title = title;
     api?.setTitle(title, state.filePath);
@@ -908,50 +949,111 @@ export function createEditor(): Editor {
 
   // ---------- the work the drawing is kept as (core/works.ts, main/works.ts) ----------
   // The drawing in the window is one work, with an id of its own; another drawing in the window is another work.
-  /** The work of the drawing that is open; null: it has none yet (the first write asks for one). */
+  // A drawing with no file is a draft: its work is kept when another drawing takes its place (the list of drafts
+  // shows it: worksWindow.ts) — once somebody drew in it, and while there is anything in it. A new drawing nobody
+  // drew in is not written at all. A file's work is kept only while its drawing is open, and after that when it
+  // has changes the person was not asked about (the app was closed, or died).
+  /** The work of the drawing that is open; null: it has none yet (a draft is given one as it comes; a file's drawing asks for one with its first write). */
   let workId: string | null = null;
+  /** The name the open drawing bears as a draft; '': none (yet), or it is a file's. */
+  let workName = '';
   /** Counts the drawings in the window: what a write waited for (a picture written, an id) may be over when another drawing is there. */
   let workNo = 0;
   /** The person changed this drawing at some time before it came back; and `state.edits` when it became this work's. */
   let workTouched = false, workFrom = 0;
   /** `state.edits` when the work was last written (-1: not yet): a write after nothing but the view moved leaves the time of the last change as it is. */
   let workWritten = -1;
-  /** The works of the drawings that were in the window before: taken away once the drawing that replaced them is written. */
-  const worksLeft: string[] = [];
-  /** The writes, one after another. */
+  /** What is asked of the works, one after another: the last write of a drawing that is left comes before anything of the one after it. */
   let writingWork: Promise<void> = Promise.resolve();
+  const inTurn = (job: () => Promise<void>): Promise<void> => (writingWork = writingWork.then(job).catch(() => undefined));
+  /** Somebody drew in the open drawing at some time. */
+  const touchedNow = (): boolean => workTouched || state.edits !== workFrom;
+  const workKept = (): boolean => !state.filePath && touchedNow() && state.elements.length > 0;
+  /** What is said of the open drawing with a write. */
+  const saidNow = () => ({ file: state.filePath, dirty: state.dirty, seen: state.live?.seen ?? null, touched: touchedNow(), changed: state.edits !== workWritten });
 
   /**
-   * Another drawing is in the window (files.ts `loadScene`): the work of the one before is left. As it always
-   * was, the drawing that was replaced is not kept (it was saved, or the person chose not to save it): its work
-   * is taken away — once the new drawing's is written, so that there is never nothing to come back to.
-   * The pictures handed over belong to that work: the new drawing's are handed over anew, to its own.
+   * Another drawing comes into the window (files.ts `loadScene`, before it changes anything). The drawing that is
+   * there is taken as it is in this moment:
+   * - a draft somebody drew in, with something in it, is kept: written a last time — its pictures first — and let
+   *   go of. Nothing was asked: it is in the list of drafts from here on;
+   * - anything else is not kept, and its work is taken away at once — a draft nobody drew in or with nothing in
+   *   it; a file's work (the file has it all, or the person chose not to save what it had not: asked in files.ts).
+   * Both before anything of the drawing that comes is written: an app that dies in between leaves the draft whole,
+   * and never a work the person chose to give up beside the new one.
+   * The pictures handed over belonged to that work: the new drawing's are handed over anew, to its own.
    */
-  function leaveWork() {
-    workNo++;
-    if (workId) worksLeft.push(workId);
+  function leaveWork(next: { file?: string | null; work?: { id: string; touched: boolean; name: string }; name?: string; touched?: boolean } = {}) {
+    const left = workId, no = ++workNo;
+    if (api && autosaveStarted) {
+      if (workKept()) {
+        const files = images.files();
+        const pictures = state.elements.flatMap((el) => (el.type === 'image' && !autosavedImages.has(el.fileId) && files[el.fileId] ? [[el.fileId, files[el.fileId]] as const] : []));
+        const text = serialize(state.elements, appStateNow()), said = saidNow();
+        void inTurn(async () => {
+          // (Drawn in and left before it had its work — within a moment of coming: it gets one now.)
+          const id = left ?? (await api.workNew({ draft: true })).id;
+          for (const [fileId, entry] of pictures) await api.workImage(id, fileId, entry);
+          await api.workWrite(id, text, said);
+          await api.workLeave(id);
+        });
+      } else if (left) {
+        void inTurn(async () => { await api.workDiscard(left); });
+      }
+    }
     workId = null;
+    workName = '';
     workTouched = false;
     workFrom = state.edits;
     workWritten = -1;
     autosavedImages.clear();
+    if (next.work) {
+      // A work that was kept comes back: it goes on as the work it was.
+      workId = next.work.id;
+      workTouched = next.work.touched;
+      workName = next.work.name;
+      workWritten = state.edits;
+    } else if (!next.file && api && autosaveStarted) {
+      // A new draft: its work, and with it its name (無題 N — the first that is free, now that the work before is
+      // taken away or kept). Nothing is written until somebody draws in it.
+      // (One that comes with something of somebody's in it — the drawing that was in a picture — is kept as it comes.)
+      const name = next.name;
+      workTouched = next.touched === true;
+      void inTurn(async () => {
+        const made = await api.workNew({ draft: true, ...(name ? { name } : {}) });
+        // (Another drawing came meanwhile: this one's work was never written, and is given back.)
+        if (no !== workNo) {
+          await api.workDiscard(made.id);
+          return;
+        }
+        workId = made.id;
+        workName = made.name;
+        updateTitle();
+      });
+    }
   }
 
-  /** The drawing just loaded is work `id`, as it comes back at the start (`touched`: the person had changed it). */
-  function resumeWork(id: string, touched: boolean) {
-    workId = id;
-    workTouched = touched;
-    workFrom = workWritten = state.edits;
+  function workFresh() {
+    if (workWritten === -1 && !workTouched) workFrom = state.edits;
   }
 
   /** The drawing written to its work without its picture data; each picture is sent once, before the drawing that uses it. False: another drawing came meanwhile, nothing was written. */
   async function writeWorkOnce(): Promise<boolean> {
     if (!api) return true;
     const no = workNo;
+    // A new drawing nobody drew in is not kept: no folder is made for it.
+    if (!state.filePath && !touchedNow() && workWritten === -1) return true;
     if (!workId) {
-      const id = await api.workNew();
-      if (no !== workNo) return false;
-      workId = id;
+      const made = await api.workNew({ draft: !state.filePath });
+      if (no !== workNo) {
+        await api.workDiscard(made.id);
+        return false;
+      }
+      workId = made.id;
+      if (!state.filePath) {
+        workName = made.name;
+        updateTitle();
+      }
     }
     const id = workId;
     const files = images.files();
@@ -964,33 +1066,36 @@ export function createEditor(): Editor {
     // With its file, and whether it is saved there: the drawing comes back with its file (core/reopen.ts).
     // (The text is taken and handed over in one go: it is this work's drawing, as it is now.)
     const edits = state.edits;
-    const written = await api.workWrite(id, serialize(state.elements, appStateNow()), {
-      file: state.filePath, dirty: state.dirty, seen: state.live?.seen ?? null,
-      touched: workTouched || edits !== workFrom, changed: edits !== workWritten,
-    });
+    const written = await api.workWrite(id, serialize(state.elements, appStateNow()), saidNow());
     if (no !== workNo) return false;
-    if (written) {
-      workWritten = edits;
-      // The drawings this one replaced are not kept, now that this one is.
-      for (const left of worksLeft.splice(0)) await api.workDiscard(left).catch(() => false);
-    }
+    if (written) workWritten = edits;
     return true;
   }
 
   function writeAutosave(): Promise<void> {
-    // Only called with the preload there (see scheduleAutosave and start). Not before the start has brought back
-    // the drawing of the time before: its work would be passed over for an empty drawing, or one just begun.
+    // Only called with the preload there (see scheduleAutosave and start). Not before the start has decided what
+    // is in the window: a work would be written for a drawing that is about to be replaced.
     if (!api || !autosaveStarted) return Promise.resolve();
-    writingWork = writingWork.then(async () => {
-      // (Another drawing came while this was written: that one is written, to its own work.)
-      for (let tries = 0; tries < 5 && !(await writeWorkOnce()); tries++);
-      // Best effort, as the autosave always was; a save to a file reports its errors.
-    }).catch(() => undefined);
-    return writingWork;
+    // (Another drawing came while this was written: that one is written, to its own work.)
+    // Best effort, as the autosave always was; a save to a file reports its errors.
+    return inTurn(async () => { for (let tries = 0; tries < 5 && !(await writeWorkOnce()); tries++); });
+  }
+
+  async function keepWork(): Promise<boolean> {
+    if (!api || !autosaveStarted) return false;
+    const no = workNo, edits = state.edits;
+    clearTimeout(autosaveTimer);
+    await writeAutosave();
+    return no === workNo && workId !== null && workWritten >= edits;
   }
 
   function startAutosave() {
+    // (Nothing was kept before this: there is no drawing "before" to leave — what is in the window is the one that begins.)
+    workFrom = state.edits;
     autosaveStarted = true;
+    // The drawing the start begins with (an empty one) is a draft like any other: it gets its work, and its name.
+    // (What was drawn while the start waited — a slow disk — is somebody's: kept as any draft.)
+    leaveWork({ file: state.filePath, touched: state.elements.length > 0 });
     scheduleAutosave();
   }
 
@@ -1155,7 +1260,7 @@ export function createEditor(): Editor {
     spaceDown: false,
     nudging: false,
     pointerScreen: null,
-    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave, leaveWork, resumeWork, workId: () => workId,
+    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave, leaveWork, workFresh, keepWork, workKept, workId: () => workId, workName: () => workName,
     sceneText, markChanged, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),
@@ -1184,6 +1289,12 @@ export function createEditor(): Editor {
     endNudge: notInstalled('endNudge'),
     loadScene: notInstalled('loadScene'),
     newFile: notInstalled('newFile'),
+    freshDrawing: notInstalled('freshDrawing'),
+    openWork: notInstalled('openWork'),
+    chooseWork: notInstalled('chooseWork'),
+    pickWork: notInstalled('pickWork'),
+    closeWorks: () => undefined,
+    worksShown: () => false,
     openFile: notInstalled('openFile'), openAsked: notInstalled('openAsked'),
     saveFile: notInstalled('saveFile'),
     savesOver: notInstalled('savesOver'),

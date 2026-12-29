@@ -1,6 +1,8 @@
 // konai-draw started by another app (konai-note) or by a double click: `konai-draw <drawing>` opens that drawing,
 // in the konai-draw that runs when one does; a drawing that is open already comes to the front as it is; unsaved
-// work is never replaced without the person being asked; `--konai-render` (a picture, and `--konai-about`) works
+// changes to a saved file are never given up without the person being asked — a drawing with no file is a draft,
+// kept unasked, and stays in the list of drafts; a start with a drawing opens that drawing, with nothing of the
+// time before in its way; a file is opened with its changes of the time before that were not saved; `--konai-render` (a picture, and `--konai-about`) works
 // beside an app that is open. And there is one app over a data folder: started again with no drawing, konai-draw
 // brings the one that runs to the front and is gone — however many are started at once, however slow the first is
 // (docs/architecture.md §5.31). Checked in the real app, started headless again and again over a
@@ -294,8 +296,8 @@ try {
     await app.ask('draw', { word: 'loose' });
     s = await app.until((t) => t.dirty === true);
     check('a new drawing with no file, not saved', s.file === null && s.dirty === true && s.texts === 'loose', JSON.stringify(s));
-    s = await app.until((t) => t.name === '● 無題');
-    check('the top left says ● 無題', s.name === '● 無題', JSON.stringify(s));
+    s = await app.until((t) => t.name === '● 無題 1');
+    check('the top left says ● 無題 1: its name as a draft', s.name === '● 無題 1' && s.title === '● 無題 1 — konai-draw', JSON.stringify(s));
     await app.ask('close');
     const end = await app.within(30000);
     check('the app ends when its window is closed', !!end, app.err());
@@ -304,16 +306,25 @@ try {
 
     const cold = start(P, [A]);
     check('konai-draw a.konai becomes the app', await cold.ready(), cold.err());
-    s = await cold.until((t) => t.asked === 1, 15000);
+    s = await cold.until((t) => t.file === A, 15000);
     await sleep(500);
     s = await cold.ask('state');
-    check('the drawing of the time before is back, and is not replaced without asking: cancelled, it stays', s.asked === 1 && s.file === null && s.dirty === true && s.texts === 'loose', JSON.stringify(s));
+    check('a.konai is opened at once: nothing of the time before is put in its way — nothing is asked, no list is shown', s.file === A && s.dirty === false && s.texts === 'A,mine' && s.asked === 0 && s.list === null && s.windows === 1, JSON.stringify(s));
+    await cold.ask('works');
+    s = await cold.until((t) => t.list !== null, 10000);
+    check('the drawing of the time before is a draft, in the list of drafts', s.list === 'draft:無題 1', JSON.stringify(s));
+    await cold.ask('esc');
+    s = await cold.until((t) => t.list === null, 10000);
+    check('Esc closes the list: a.konai stays', s.list === null && s.file === A && s.texts === 'A,mine', JSON.stringify(s));
     await cold.ask('close');
     if (!(await cold.within(30000))) cold.child.kill('SIGKILL');
     const next = start(P, []);
     check('started again with no drawing named', await next.ready(), next.err());
+    s = await next.until((t) => t.list !== null, 15000);
+    check('the start shows the list, with that draft', s.list === 'draft:無題 1' && s.file === null && s.texts === '' && s.asked === 0, JSON.stringify(s));
+    await next.ask('pick', { n: 0 });
     s = await next.until((t) => t.texts === 'loose');
-    check('that drawing is still there', s.file === null && s.texts === 'loose' && s.asked === 0, JSON.stringify(s));
+    check('chosen, that drawing is there, as it was left', s.file === null && s.dirty === true && s.texts === 'loose' && s.name === '● 無題 1' && s.list === null && s.asked === 0, JSON.stringify(s));
     await next.ask('close');
     if (!(await next.within(30000))) next.child.kill('SIGKILL');
   }
@@ -426,8 +437,14 @@ try {
     await deaf.ended;
     const after = start(P4, [A]);
     check('after the app was killed, konai-draw a.konai becomes the app', await after.ready(), after.err());
-    s = await after.until((t) => t.asked === 1, 15000);
-    check('the unsaved drawing of the app that was killed is back, and is asked about before a.konai replaces it', s.asked === 1 && s.file === null && s.texts === 'kept', JSON.stringify(s));
+    s = await after.until((t) => t.file === A, 15000);
+    check('a.konai is opened, nothing asked', s.file === A && s.asked === 0 && s.list === null, JSON.stringify(s));
+    await after.ask('works');
+    s = await after.until((t) => t.list !== null, 10000);
+    check('the drawing of the app that was killed is a draft, in the list of drafts', s.list === 'draft:無題 1', JSON.stringify(s));
+    await after.ask('pick', { n: 0 });
+    s = await after.until((t) => t.texts === 'kept', 10000);
+    check('chosen, it is there (a.konai had nothing unsaved: nothing is asked)', s.file === null && s.texts === 'kept' && s.dirty === true && s.asked === 0, JSON.stringify(s));
     await closed(after);
   }
 
@@ -460,8 +477,13 @@ try {
     hung.child.kill('SIGKILL');
     await hung.ended;
     check('the app it waited for is killed: the start that waited becomes the app', await waiter.ready(), `${waiter.out().slice(0, 200)} | ${waiter.err()}`);
-    s = await waiter.until((t) => t.asked >= 1 || t.file === A, 20000);
-    check('with one window and one door over the data folder; the drawing it was given is opened, or asked about first (the unsaved drawing of the app that was killed is back)', s.windows === 1 && doorsIn(P7) === 1 && (s.file === A || (s.asked === 1 && s.file === null && s.texts === 'kept')), `${JSON.stringify(s)} doors: ${doorsIn(P7)}`);
+    s = await waiter.until((t) => t.file === A, 20000);
+    check('with one window and one door over the data folder; the drawing it was given is opened, nothing asked (the drawing of the app that was killed is a draft, kept)', s.windows === 1 && doorsIn(P7) === 1 && s.file === A && s.asked === 0, `${JSON.stringify(s)} doors: ${doorsIn(P7)}`);
+    await waiter.ask('works');
+    s = await waiter.until((t) => t.list !== null, 10000);
+    check('… which is in the list of drafts', s.list === 'draft:無題 1', JSON.stringify(s));
+    await waiter.ask('esc');
+    await waiter.until((t) => t.list === null, 10000);
     await closed(waiter);
   }
 
@@ -540,8 +562,11 @@ try {
     if (!end) closing.child.kill('SIGKILL');
     check('the app ends once its window is closed', !!end, closing.err());
     check('the start was not told that the window came to the front (it is going away): it waited for the app to be gone, and is the app now', await next.ready(), `${next.out().slice(0, 200)} | ${next.err()}`);
+    s = await next.until((t) => t.list !== null, 15000);
+    check('it shows the list, with the drawing of the app that was closed; one window, one door over the data folder', s.list === 'draft:無題 1' && s.windows === 1 && doorsIn(P12) === 1, `${JSON.stringify(s)} doors: ${doorsIn(P12)}`);
+    await next.ask('pick', { n: 0 });
     s = await next.until((t) => t.texts === 'kept', 15000);
-    check('with the unsaved drawing of the app that was closed; one window, one door over the data folder', s.file === null && s.texts === 'kept' && s.windows === 1 && doorsIn(P12) === 1, `${JSON.stringify(s)} doors: ${doorsIn(P12)}`);
+    check('chosen, that drawing is there', s.file === null && s.texts === 'kept' && s.list === null, JSON.stringify(s));
     await closed(next);
   }
 
@@ -571,7 +596,7 @@ try {
     await deaf.ended;
   }
 
-  console.log('--- the drawing asked for is the one that comes back at the start, with unsaved changes ---');
+  console.log('--- the drawing asked for has changes of the time before that were not saved ---');
   {
     // (No app runs: nobody is asked at a door. That it is the drawing open is seen by the page alone.)
     const P5 = join(dir, 'profile 5');
@@ -587,8 +612,90 @@ try {
     s = await again.until((t) => t.file === D);
     await sleep(1500);
     s = await again.ask('state');
-    check('the drawing is back as it was left — not read again: the unsaved change is there, and nothing was asked', s.file === D && s.dirty === true && s.texts === 'D,mine' && s.asked === 0 && wordsIn(D) === 'D', JSON.stringify(s));
+    check('it is opened with them — as it was left: the unsaved change is there, nothing was asked, no list is shown — and that is said', s.file === D && s.dirty === true && s.texts === 'D,mine' && s.asked === 0 && s.list === null && wordsIn(D) === 'D' && s.toast.includes('保存されなかった変更を戻しました'), JSON.stringify(s));
     await closed(again);
+    // Started with no drawing: the file's changes are in the list — and come with the file when chosen.
+    const bare = start(P5, []);
+    check('started with no drawing', await bare.ready(), bare.err());
+    s = await bare.until((t) => t.list !== null, 15000);
+    check('the list has the file, under its name', s.list === 'file:d.konai' && s.file === null, JSON.stringify(s));
+    await bare.ask('pick', { n: 0 });
+    s = await bare.until((t) => t.file === D, 15000);
+    check('chosen, the drawing comes with its file and the unsaved change', s.file === D && s.dirty === true && s.texts === 'D,mine' && s.asked === 0 && wordsIn(D) === 'D', JSON.stringify(s));
+    await closed(bare);
+    // The file is changed by another program meanwhile: asked for, it is opened as it is now — the changes that
+    // were not saved stay in the list, and come as a drawing with no file when chosen (nothing is written over).
+    drawing('d.konai', 'D2');
+    const later = start(P5, [D]);
+    check('d.konai is changed outside; started again as konai-draw d.konai', await later.ready(), later.err());
+    s = await later.until((t) => t.file === D, 15000);
+    await sleep(1000);
+    s = await later.ask('state');
+    check('the file is opened as it is now, saved; the person is told that changes of the time before are left', s.file === D && s.dirty === false && s.texts === 'D2' && s.asked === 0 && s.list === null && s.toast.includes('d.konai') && s.toast.includes('保存されなかった変更が残っています'), JSON.stringify(s));
+    await later.ask('works');
+    s = await later.until((t) => t.list !== null, 10000);
+    check('they are in the list', s.list === 'file:d.konai', JSON.stringify(s));
+    await later.ask('pick', { n: 0 });
+    s = await later.until((t) => t.texts === 'D,mine', 15000);
+    check('chosen, they come as a drawing with no file, and that is said; the file is as the other program left it', s.file === null && s.dirty === true && s.texts === 'D,mine' && s.name === '● d（保存されなかった変更）' && s.toast.includes('d.konai') && wordsIn(D) === 'D2', JSON.stringify(s));
+    await closed(later);
+  }
+
+  console.log('--- the list of drafts is shown (a start with no drawing); konai-draw again, konai-draw <file> meanwhile ---');
+  {
+    const P16 = join(dir, 'profile 16');
+    mkdirSync(P16);
+    const one = start(P16, []);
+    check('a first start: no list (there is nothing to go on with)', await one.ready() && (await one.ask('state')).list === null, one.err());
+    await one.ask('draw', { word: 'draft' });
+    await one.until((t) => t.dirty === true);
+    await closed(one);
+    const app2 = start(P16, []);
+    check('something is drawn, the app closed and started again', await app2.ready(), app2.err());
+    s = await app2.until((t) => t.list !== null, 15000);
+    check('the start shows the list', s.list === 'draft:無題 1' && s.file === null && s.texts === '', JSON.stringify(s));
+    // konai-draw again, with no drawing: the window comes to the front, the list stays as it is.
+    let before = s;
+    const idle = await handsOver(P16, []);
+    check('konai-draw again, with no drawing: gone by itself, with status 0', idle.ok, idle.detail);
+    s = await app2.until((t) => t.fronts > before.fronts, 10000);
+    await sleep(500);
+    s = await app2.ask('state');
+    check('the window comes to the front; the list is there as it was, nothing chosen, nothing asked', s.fronts > before.fronts && s.list === 'draft:無題 1' && s.file === null && s.texts === '' && s.asked === 0 && s.windows === 1, JSON.stringify(s));
+    // A file that is not there: the person is told; the list stays.
+    const missing = await handsOver(P16, [join(WORK, 'not there.konai')]);
+    check('konai-draw <a file that is not there>: handed over', missing.ok, missing.detail);
+    s = await app2.until((t) => t.errors.length === 1, 10000);
+    await sleep(500);
+    s = await app2.ask('state');
+    check('the person is told that it could not be opened; the list is still there to choose from', s.errors.length === 1 && s.list === 'draft:無題 1' && s.file === null, JSON.stringify(s));
+    // A drawing: it is opened — that is the choice — and the list is closed. The draft stays a draft.
+    const given = await handsOver(P16, [B]);
+    check('konai-draw b.konai: handed over', given.ok, given.detail);
+    s = await app2.until((t) => t.file === B, 15000);
+    check('b.konai is opened in the window, and the list is closed; nothing asked', s.file === B && s.dirty === false && s.texts === 'B' && s.list === null && s.asked === 0, JSON.stringify(s));
+    // The list from the menu, over a file with unsaved changes; another drawing is handed over.
+    await app2.ask('draw', { word: 'mine' });
+    await app2.until((t) => t.dirty === true);
+    await app2.ask('works');
+    s = await app2.until((t) => t.list !== null, 10000);
+    check('the list from the menu: the draft, and b.konai with its change as the open one', s.list === 'draft:無題 1 | file:b.konai(open)', JSON.stringify(s));
+    before = s;
+    const other = await handsOver(P16, [A]);
+    check('konai-draw a.konai meanwhile: handed over', other.ok, other.detail);
+    s = await app2.until((t) => t.asked === before.asked + 1, 10000);
+    await sleep(500);
+    s = await app2.ask('state');
+    check('the person is asked about the unsaved changes; cancelled, b.konai stays as it is — and so does the list', s.asked === before.asked + 1 && s.file === B && s.dirty === true && s.texts === 'B,mine' && s.list === 'draft:無題 1 | file:b.konai(open)', JSON.stringify(s));
+    await app2.ask('answer', { n: 1 });
+    const again = await handsOver(P16, [A]);
+    check('handed over again, and answered "do not save"', again.ok, again.detail);
+    s = await app2.until((t) => t.file === A, 15000);
+    check('a.konai is opened, and the list is closed; b.konai is as it was saved', s.file === A && s.dirty === false && s.list === null && wordsIn(B) === 'B', JSON.stringify(s));
+    await app2.ask('works');
+    s = await app2.until((t) => t.list !== null, 10000);
+    check('the changes given up are in no list; the draft is', s.list === 'draft:無題 1', JSON.stringify(s));
+    await closed(app2);
   }
 
   console.log('--- the app that runs is konai-draw 0.9.6 (it answers at its door, and knows no way to the front); konai-draw with no drawing ---');
