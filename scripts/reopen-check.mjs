@@ -3,6 +3,9 @@
 // not offered. Checked in the real app, started headless several times over one throwaway
 // profile, as the smoke test is. Each start is one step of scripts/reopen/main.cjs; between the starts the
 // file is changed or taken away, as another program would. `npm run reopen-check`.
+// A start that leaves a file's drawing with changes that were not saved ends as the system ends the app (a
+// shutdown, a log-out: scripts/ending.cjs) — nobody is asked then, and the changes are kept. A person who closes
+// the window is asked about them: scripts/works-check.mjs.
 import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

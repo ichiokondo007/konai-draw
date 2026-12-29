@@ -629,3 +629,47 @@ test('what a draft is called, and when a work was last changed', () => {
   assert.equal(workWhen(at(2026, 1, 29, 9, 7), now), '1/29 9:07');
   assert.equal(workWhen(at(2025, 12, 29, 14, 32), now), '2025/12/29 14:32');
 });
+
+test('a file\'s work made a draft: only its meta changes — no file, a name from the file\'s, unsaved; a draft stays as it is', sandbox(async (userData, dir) => {
+  const time = clock(), works = createWorks(userData, time);
+  const file = join(dir, 'a.konai');
+  writeFileSync(file, drawing(2));
+  const { id } = await works.create(false);
+  await works.write(id, drawing(3), { link: { file, revision: 'abc', dirty: true }, dirty: true, touched: true, changed: true });
+  const before = readFileSync(join(userData, 'works', id, 'drawing.konai'), 'utf8'), saved = readFileSync(file, 'utf8');
+  assert.deepEqual(await works.ofFile(file), [id]);
+  assert.deepEqual(await works.asDraft(id), { name: 'a（保存されなかった変更）', elements: 3, file });
+  const meta = metaOf(userData, id);
+  assert.equal(meta.file, null);
+  assert.equal(meta.origin, 'a.konai');
+  assert.equal(meta.dirty, true);
+  assert.equal(meta.touched, true);
+  // The drawing is not written again, the file is not touched; the work is no longer the file's.
+  assert.equal(readFileSync(join(userData, 'works', id, 'drawing.konai'), 'utf8'), before);
+  assert.equal(readFileSync(file, 'utf8'), saved);
+  assert.deepEqual(await works.ofFile(file), []);
+  // It is listed as a draft, and a start's tidying leaves it (it is the person's change) — also to an app started later.
+  assert.deepEqual((await works.list()).map((w) => [w.id, w.file, w.name]), [[id, null, 'a（保存されなかった変更）']]);
+  assert.deepEqual(await createWorks(userData, time).tidy(new Set()), []);
+  assert.equal((await createWorks(userData, time).read(id))?.meta?.file, null);
+  // A draft, a work that is not there, and what is no id: nothing is done.
+  assert.equal(await works.asDraft(id), null);
+  assert.equal(await works.asDraft('01JGQ2X4ABCDEFGHJKMNPQRSTV'), null);
+  assert.equal(await works.asDraft('../x'), null);
+}));
+
+test('the works of a file: on Windows a path names the same file in capitals and in small letters — elsewhere it does not', sandbox(async (userData, dir) => {
+  const file = join(dir, 'Fig.konai');
+  writeFileSync(file, drawing(1));
+  // (Where the file really is, is asked of the system in the app: here it is the path as given, so that only the
+  // comparing differs.)
+  const real = async (p: string): Promise<string> => p;
+  for (const [platform, same] of [['win32', true], ['linux', false], ['darwin', false]] as const) {
+    const works = createWorks(join(userData, platform), { real, platform });
+    const { id } = await works.create(false);
+    await works.write(id, drawing(2), { link: { file, revision: 'abc', dirty: true }, dirty: true, touched: true, changed: true });
+    assert.deepEqual(await works.ofFile(file), [id], platform);
+    assert.deepEqual(await works.ofFile(join(dir, 'fig.KONAI')), same ? [id] : [], platform);
+    assert.deepEqual(await works.ofFile(join(dir, 'other.konai')), [], platform);
+  }
+}));

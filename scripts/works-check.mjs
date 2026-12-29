@@ -13,7 +13,13 @@
 //     are gone before anything of the next drawing is kept;
 //   - the list: choosing, 捨てる (asked first; not the open drawing), the names (無題 N, the first that is free),
 //     what is not kept (a drawing nobody drew in), a hundred drafts, drawings that cannot be read or are full of
-//     pictures, a file that does not answer.
+//     pictures, a file that does not answer;
+//   - closing: a file's drawing with unsaved changes is asked about (save, do not save, stay) — the changes are
+//     taken away only after "do not save", a save that fails keeps the window, no key or command reaches the
+//     drawing while the question is there; the system ending the app asks nobody and the changes are kept;
+//   - a file is opened with its changes that were not saved, and a bar that stays says so; 保存済みの中身に戻す
+//     (asked first; never without the file); a file that changed meanwhile is opened as it is, never written, and
+//     the changes are a draft from then on; two works of one file; 名前を付けて保存 under another name.
 // Each start is one step of scripts/works/main.cjs. `npm run works-check`.
 import { spawnSync } from 'node:child_process';
 import { execFileSync } from 'node:child_process';
@@ -280,6 +286,100 @@ if (wanted('many')) {
   writeFileSync(join(WORK, 'many.json'), JSON.stringify({ broken, heavy, slow }));
   start('many', profile);
   check('what cannot be read as a drawing and has no meta is in no list — and is left where it is: it may be somebody\'s work', existsSync(join(works, lost, 'drawing.konai')) && existsSync(join(works, broken, 'drawing.konai')));
+}
+
+// ---- closing a file's drawing with unsaved changes; the system ending the app; the file opened with its changes ----
+/** A work as the app leaves it for `file` (saved there as `saved`) with changes that were not saved (`text`), last changed `ago` ms ago. */
+function leftChanges(profile, id, file, saved, text, ago) {
+  const at = Date.now() - ago;
+  mkdirSync(join(profile, 'works', id), { recursive: true });
+  writeFileSync(join(profile, 'works', id, 'drawing.konai'), text);
+  writeFileSync(join(profile, 'works', id, 'meta.json'), JSON.stringify({ version: 1, id, name: '', createdAt: at, updatedAt: at, file: { path: file, real: file, revision: kept.revisionOf(saved) }, dirty: true, touched: true, elements: JSON.parse(text).elements.length, drawing: kept.revisionOf(text), origin: null }));
+}
+const fileChanges = (profile) => kept.works(profile).filter((w) => w.meta?.file && w.meta.dirty).map((w) => texts(w.text)).join(' / ');
+const ONE = '01JGQ2X4ABCDEFGHJKMNPQRSTV', TWO = '01JGQ2X5ABCDEFGHJKMNPQRSTV';
+if (wanted('closing')) {
+  const profile = join(dir, 'closing');
+  mkdirSync(profile);
+  writeFileSync(F, drawing(['one']));
+  start('close-ask', profile);
+  check('saved at closing: the file has the change, and no changes are left over', texts(readFileSync(F, 'utf8')) === 'mine,one' && fileChanges(profile) === '', `${texts(readFileSync(F, 'utf8'))} [${fileChanges(profile)}]`);
+  start('close-discard', profile);
+  check('"do not save" at closing: nothing is kept of the changes, the file is as it was', kept.works(profile).length === 0 && texts(readFileSync(F, 'utf8')) === 'mine,one', `${kept.works(profile).length} ${texts(readFileSync(F, 'utf8'))}`);
+  start('close-after', profile);
+  check('a linked drawing closed at once: the file has the change', texts(readFileSync(F, 'utf8')) === 'auto,mine,one,outside', texts(readFileSync(F, 'utf8')));
+  const saved = readFileSync(F, 'utf8');
+  start('system-end', profile);
+  check('the system ended the app: the changes are kept by the app, whole, and the file was not written', fileChanges(profile) === 'auto,mine,one,outside,sys' && kept.noted(profile)?.file === F && readFileSync(F, 'utf8') === saved, `[${fileChanges(profile)}] ${JSON.stringify(kept.noted(profile))}`);
+  start('restored', profile);
+  check('gone back to what is saved, then changed and saved: no changes are left over', fileChanges(profile) === '' && texts(readFileSync(F, 'utf8')) === 'again,auto,mine,one,outside', `[${fileChanges(profile)}] ${texts(readFileSync(F, 'utf8'))}`);
+}
+if (wanted('deaf')) {
+  const profile = join(dir, 'deaf');
+  mkdirSync(profile);
+  writeFileSync(F, drawing(['one']));
+  start('deaf', profile);
+  check('closed unasked: the changes are kept by the app, the file is as it was', fileChanges(profile) === 'one,quiet' && texts(readFileSync(F, 'utf8')) === 'one', `[${fileChanges(profile)}]`);
+}
+if (wanted('late')) {
+  const profile = join(dir, 'late');
+  mkdirSync(profile);
+  writeFileSync(F, drawing(['one']));
+  start('late', profile);
+  check('closed unasked: the changes are kept by the app, the file is as it was', fileChanges(profile) === 'late,one' && texts(readFileSync(F, 'utf8')) === 'one', `[${fileChanges(profile)}]`);
+}
+if (wanted('quit')) {
+  const profile = join(dir, 'quit');
+  mkdirSync(profile);
+  writeFileSync(F, drawing(['one']));
+  start('quit-cancel', profile);
+  let lines = '?';
+  try { lines = JSON.stringify(JSON.parse(readFileSync(join(profile, 'live.json'), 'utf8')).drawings); } catch { /* said below */ }
+  check('the app has quit: its line of the state file is taken away, the changes were given up, the file is as it was', lines === '[]' && fileChanges(profile) === '' && texts(readFileSync(F, 'utf8')) === 'one', `${lines} [${fileChanges(profile)}]`);
+}
+if (wanted('bar')) {
+  const profile = join(dir, 'bar');
+  writeFileSync(F, drawing(['one']));
+  writeFileSync(G, drawing(['gee']));
+  leftChanges(profile, ONE, F, drawing(['one']), drawing(['one', 'two']), 60000);
+  leftChanges(profile, TWO, G, drawing(['gee']), drawing(['gee', 'two']), 30000);
+  start('bar', profile);
+  check('both files are as they were (their changes were given up, asked each time)', texts(readFileSync(F, 'utf8')) === 'one' && texts(readFileSync(G, 'utf8')) === 'gee' && fileChanges(profile) === '', `[${fileChanges(profile)}]`);
+}
+if (wanted('aside')) {
+  const profile = join(dir, 'aside');
+  writeFileSync(F, drawing(['one']));
+  leftChanges(profile, ONE, F, drawing(['one']), drawing(['one', 'two']), 60000);
+  // Another program changes the file while the app is closed.
+  writeFileSync(F, drawing(['one', 'outside']));
+  start('aside', profile);
+  check('the changes that were not saved are kept as a draft, whole', kept.works(profile).some((w) => w.id === ONE && w.meta?.file === null && w.meta.origin === 'f.konai' && texts(w.text) === 'one,two'), JSON.stringify(kept.works(profile).map((w) => w.meta)));
+  start('aside-after', profile);
+}
+if (wanted('twins')) {
+  for (const step of ['twins', 'twins-card']) {
+    const profile = join(dir, step);
+    writeFileSync(F, drawing(['one']));
+    leftChanges(profile, ONE, F, drawing(['one']), drawing(['one', 'old']), 60000);
+    leftChanges(profile, TWO, F, drawing(['one']), drawing(['one', 'new']), 30000);
+    start(step, profile);
+    check('the older changes are still kept, as a draft; the file is as it was', kept.works(profile).some((w) => w.id === ONE && w.meta?.file === null && texts(w.text) === 'old,one') && texts(readFileSync(F, 'utf8')) === 'one' && fileChanges(profile) === '', JSON.stringify(kept.works(profile).map((w) => [w.id, w.meta?.file?.path ?? null, texts(w.text)])));
+  }
+}
+if (wanted('save-as')) {
+  const profile = join(dir, 'save-as');
+  mkdirSync(profile);
+  writeFileSync(F, drawing(['one']));
+  rmSync(G, { force: true });
+  start('save-as', profile);
+  check('the file before is as it was saved, the new one has the change, and no changes are left over', texts(readFileSync(F, 'utf8')) === 'one' && texts(readFileSync(G, 'utf8')) === 'one,x' && fileChanges(profile) === '', `[${fileChanges(profile)}]`);
+}
+// (Only where two paths that differ in the case of their letters name one file.)
+if (wanted('other-case') && process.platform === 'win32') {
+  const profile = join(dir, 'other-case');
+  writeFileSync(F, drawing(['one']));
+  leftChanges(profile, ONE, F, drawing(['one']), drawing(['one', 'two']), 60000);
+  start('other-case', profile);
 }
 
 // What may hold the folder a moment more (the app's own helpers) is waited for: one that cannot be removed is said, and fails nothing.

@@ -84,6 +84,8 @@ export interface WorksHow {
   /** Copies a picture of the old autosave into the work it is taken in as. */
   copy?: (from: string, to: string) => Promise<void>;
   real?: (file: string) => Promise<string>;
+  /** The system the app runs on (`process.platform`): on Windows two paths that differ only in the case of their letters name one file. */
+  platform?: string;
 }
 
 export interface Works {
@@ -116,6 +118,14 @@ export interface Works {
    * by where it really is.
    */
   ofFile(file: string): Promise<string[]>;
+  /**
+   * Work `id` — a file's, with changes that were not saved — is a draft from here on: it belongs to no file any
+   * more (the file changed meanwhile, or newer changes of that file are opened in its place), and says where it
+   * is from (`a（保存されなかった変更）`). Only its meta is written: the drawing is as it was. Resolves to what it
+   * is called now, how many elements it has and the file it was of; null: it could not be made one (it is then as
+   * it was), or it is no file's work.
+   */
+  asDraft(id: string): Promise<{ name: string; elements: number; file: string } | null>;
   /** Work `id` is taken away, folder and all. False when it could not be. */
   discard(id: string): Promise<boolean>;
   /**
@@ -208,6 +218,9 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
     }
   });
   const dirOf = (id: string): string => path.join(root, id);
+  /** Whether two paths, as they are written, name one file: on Windows whatever the case of their letters (as main.ts `sameFile`). */
+  const windows = (how.platform ?? process.platform) === 'win32';
+  const samePath = (a: string, b: string): boolean => (windows ? a.toLowerCase() === b.toLowerCase() : a === b);
   /** The works, one at a time each: a write, a read and a taking away of one work never fall into each other. */
   const turns = createTurns();
   /** The names of new drafts, found one at a time. */
@@ -483,7 +496,27 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
 
     async ofFile(file) {
       const real = await realOf(file);
-      return (await drawings()).filter((w) => !!w.meta?.file && w.meta.dirty && (w.meta.file.path === file || w.meta.file.real === real)).map((w) => w.id);
+      return (await drawings()).filter((w) => !!w.meta?.file && w.meta.dirty && (samePath(w.meta.file.path, file) || samePath(w.meta.file.real, real))).map((w) => w.id);
+    },
+
+    asDraft(id) {
+      if (!isWorkId(id)) return Promise.resolve(null);
+      return turns.take(id, async () => {
+        if (gone.has(id)) return null;
+        const { meta } = await look(id);
+        // (With no meta that is believed it is a draft already, and names no file.)
+        if (!meta?.file) return null;
+        const file = meta.file.path;
+        // Somebody's from here on, whatever was changed in it — as a file's work that comes back with no file (`write`).
+        const next: WorkMeta = { ...meta, name: '', file: null, dirty: true, touched: true, origin: path.basename(file) };
+        try {
+          await put(path.join(dirOf(id), META), JSON.stringify(next));
+        } catch {
+          return null;
+        }
+        known.set(id, next);
+        return { name: draftLabel('', next.origin), elements: next.elements, file };
+      });
     },
 
     discard,

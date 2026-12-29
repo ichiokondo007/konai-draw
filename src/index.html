@@ -365,6 +365,8 @@
 <div id="eyedropper-label" aria-hidden="true" hidden><span class="cp-chip"></span><span class="cp-hex"></span></div>
 
 <div id="hint" aria-hidden="true">ツールを選んで、ドラッグして描きます</div>
+<!-- Changes that were not saved the time before (src/editor/noticeBar.ts): a bar that stays until it is closed. -->
+<div id="notice-bar" class="island" role="status" aria-live="polite" hidden><span id="notice-words"></span><span id="notice-actions"></span><button type="button" id="notice-close">閉じる</button></div>
 <div id="toast" role="status" aria-live="polite" hidden></div>
 <!-- Live sync (src/editor/liveSync.ts): what a change of the file brought, and a pointer to it when it is out of sight. -->
 <div id="live-notice" class="island" role="status" aria-live="polite" hidden><span id="live-words"></span><button type="button" id="live-show">見る</button><button type="button" id="live-theirs" hidden>AI の変更にする</button><button type="button" id="live-now" hidden>今すぐ取り込む</button><button type="button" id="live-close" aria-label="閉じる">×</button></div>

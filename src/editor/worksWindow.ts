@@ -156,8 +156,11 @@ export function installWorksWindow(editor: Editor): void {
     say('');
     const gone = await api.workThrowAway(w.id).catch(() => false);
     await reload();
+    if (root.hidden) return;
     // (The card that had the focus is gone with its work.)
-    if (gone && !root.hidden) (body.querySelector<HTMLButtonElement>('.wk-pick') ?? $('works-new')).focus();
+    if (gone) (body.querySelector<HTMLButtonElement>('.wk-pick') ?? $('works-new')).focus();
+    // Not taken away (the person said no): the list was made anew, and the focus is where it was — on that card's 捨てる.
+    else (body.querySelector<HTMLButtonElement>(`[data-work-drop="${w.id}"]`) ?? body.querySelector<HTMLButtonElement>('.wk-pick') ?? $('works-new')).focus();
   }
 
   function finish(choice: WorkChoice | null) {

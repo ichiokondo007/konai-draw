@@ -104,7 +104,17 @@ export interface OpenedWork {
   link: ReopenedFile | null;
   /** The person changed it at some time (false: a new drawing nobody drew in). */
   touched: boolean;
+  /** How many other works held changes of the same file that were not saved (older ones): made drafts as this one comes with the file — they stay in the list. */
+  older: number;
 }
+
+/**
+ * What became of a file's work whose changes do not come with the file (the file changed meanwhile, and is opened
+ * as it is now): 'draft' — it is a draft from here on, called `name`, and stays in the list; 'none' — there was
+ * nothing in it, and it is gone; 'file' — it could not be made a draft, and is still that file's work (in the
+ * list all the same).
+ */
+export type SetAside = { kept: 'draft'; name: string } | { kept: 'none' } | { kept: 'file' };
 
 /** What the page says of the drawing with each write. */
 export interface WorkState {

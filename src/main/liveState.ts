@@ -7,6 +7,7 @@
 // Paths and ids only, no drawing's content. Node only, no Electron.
 import { replaceFile } from './replaceFile.ts';
 import { randomBytes } from 'node:crypto';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -56,6 +57,20 @@ async function writeJson(file: string, value: unknown): Promise<void> {
     await replaceFile(tmp, file);
   } catch {
     await fs.rm(tmp, { force: true }).catch(() => undefined);
+  }
+}
+
+/**
+ * The app's line is taken away at once, before this returns: for the moment the app quits, when a write that
+ * goes on by itself may not be done before the process is gone (the line would be left behind until it grows old).
+ */
+export function clearLiveStateNow(userData: string): void {
+  const file = path.join(userData, LIVE_STATE_FILE), tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
+  try {
+    writeFileSync(tmp, JSON.stringify({ version: 1, drawings: [] }));
+    renameSync(tmp, file);
+  } catch {
+    try { rmSync(tmp, { force: true }); } catch { /* nothing to take away */ }
   }
 }
 
