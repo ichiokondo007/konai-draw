@@ -12,9 +12,10 @@ const codeOf = (err: unknown): string => (err && typeof err === 'object' && 'cod
 
 /**
  * `tmp` renamed to `file` (written over what is there). Tried again while the file is held; when it stays
- * held, or the rename fails otherwise, `tmp` is taken away and the failure thrown — `file` is as it was.
+ * held, or the rename fails otherwise, `tmp` is taken away (not with `keep`: it is of use where it is) and the
+ * failure thrown — `file` is as it was.
  */
-export async function replaceFile(tmp: string, file: string, how: { rename?: (from: string, to: string) => Promise<void>; wait?: (ms: number) => Promise<void> } = {}): Promise<void> {
+export async function replaceFile(tmp: string, file: string, how: { rename?: (from: string, to: string) => Promise<void>; wait?: (ms: number) => Promise<void>; keep?: boolean } = {}): Promise<void> {
   const rename = how.rename ?? fs.rename, wait = how.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (let i = 0; ; i++) {
     try {
@@ -26,7 +27,7 @@ export async function replaceFile(tmp: string, file: string, how: { rename?: (fr
         await wait(WAITS[i]);
         continue;
       }
-      await fs.rm(tmp, { force: true }).catch(() => undefined);
+      if (!how.keep) await fs.rm(tmp, { force: true }).catch(() => undefined);
       if (HELD.has(code)) throw Object.assign(new Error(`${path.basename(file)} is held by another program (${code}): close it there, or wait a moment, and try again`), { code });
       throw err;
     }

@@ -62,6 +62,11 @@
 //                         (つながっています) is changed and closed at once: saved by itself once more, and not asked about
 //   system-end            a file's drawing is changed; the window is closed, the question is on the screen — and the
 //                         system ends the app: nobody is asked further, the app is gone, the changes are kept
+//   cut                   a file's drawing is changed, and the system ends the app while the last write is between
+//                         the drawing and its meta (the meta is never put in its place)
+//   cut-after             … the file is in the list all the same, and is opened with those changes
+//   slow                  a draft's window is closed while its meta is put in its place late (longer than the
+//                         page is waited for): the window waits for that write, and the work is whole
 //   restored              the file is opened (from the menu): with its changes, and a bar that stays says so. With the
 //                         focus on the bar's button no key is the drawing's; Esc closes the bar. 保存済みの中身に戻す
 //                         from the menu: asked first (cancelled: nothing changes); a file that is gone is not gone
@@ -144,6 +149,13 @@ if (step === 'early' || step === 'early-after') {
   const handle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, fn) => handle(channel, channel === 'load-prefs' ? async (...args) => { await sleep(4000); return fn(...args); } : fn);
 }
+// cut, slow: once the step says so (`metaLate`, ms; Infinity: never), a work's meta is put in its place that late — a slow disk.
+const slowDisk = { metaLate: 0 };
+const renameWas = fs.promises.rename;
+fs.promises.rename = async (from, to) => {
+  if (slowDisk.metaLate && path.basename(String(to)) === 'meta.json') await (slowDisk.metaLate === Infinity ? new Promise(() => undefined) : sleep(slowDisk.metaLate));
+  return renameWas(from, to);
+};
 const kept = require('../noted.cjs');
 const { endBySystem } = require('../ending.cjs');
 const before = { works: kept.works(profile).length };
@@ -661,7 +673,7 @@ app.whenReady().then(async () => {
       const s = await now();
       check('… its drawing comes with no file, unsaved, and that is said — the file is not waited for longer than a moment', s.file === null && s.dirty === true && s.texts === 'slow' && s.bar.includes('slow.konai'), JSON.stringify(s));
     }
-  } else if (['close-ask', 'close-discard', 'close-after', 'system-end', 'deaf', 'late', 'quit-cancel', 'restored', 'bar', 'aside', 'aside-after', 'twins', 'twins-card', 'save-as', 'other-case'].includes(step)) {
+  } else if (['close-ask', 'close-discard', 'close-after', 'system-end', 'deaf', 'late', 'cut', 'cut-after', 'slow', 'quit-cancel', 'restored', 'bar', 'aside', 'aside-after', 'twins', 'twins-card', 'save-as', 'other-case'].includes(step)) {
     // ---- closing, and a file's changes that were not saved ----
     const key = async (keyCode, modifiers = []) => { wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); await sleep(120); };
     const behind = () => js(`(() => { const d = window.__konaiDebug, s = d.state; return { texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), n: s.elements.length, chosen: s.selectedIds.size, tool: s.tool, dirty: s.dirty, edits: s.edits, file: s.filePath }; })()`);
@@ -794,6 +806,40 @@ app.whenReady().then(async () => {
         setTimeout(() => win.close(), 400);
       };
       afterClose = () => check('the page hears late that the window is closed: the window closes unasked, and no question is put', stub.boxes.length === boxes, JSON.stringify(stub.boxes.slice(boxes)));
+    } else if (step === 'cut') {
+      await open(F);
+      await draw('mine', 640);
+      check('the file is changed, and the change is kept by the app', await keptWith('mine') && leftOver() === 'f.konai=mine,one', leftOver());
+      await noTimer();
+      await draw('last', 1040);
+      // The last write gets as far as the drawing: its meta is never put in its place — and the system ends the app.
+      slowDisk.metaLate = Infinity;
+      ending = 'system';
+      afterClose = () => {
+        const w = kept.works(profile)[0];
+        check('the app is gone between the drawing and its meta: the drawing is the newer one, meta.json speaks of the older', !!w && texts(w.text) === 'last,mine,one' && w.meta === null, w ? `${texts(w.text)} ${JSON.stringify(w.meta)}` : 'no work');
+      };
+    } else if (step === 'cut-after') {
+      check('the list the start shows: the file with changes that were not saved', said(first) === 'file:f.konai', said(first));
+      await esc();
+      await open(F);
+      const s = await now();
+      check('the file is opened with its changes, the last ones too, and the bar says so', s.file === F && s.dirty === true && s.texts === 'last,mine,one' && s.barKind === 'restored', JSON.stringify(s));
+      await settled();
+      check('… and the file was not written', onDisk(F) === 'one' && leftOver() === 'f.konai=last,mine,one', `${onDisk(F)} [${leftOver()}]`);
+      ending = 'system';
+    } else if (step === 'slow') {
+      await draw('a', 640);
+      check('a draft is drawn in, and kept by the app', await keptWith('a'));
+      const name = kept.latest(profile).meta.name;
+      await noTimer();
+      await draw('b', 1040);
+      // The window is closed; the last write takes longer than the page is waited for (2 s).
+      slowDisk.metaLate = 2500;
+      afterClose = () => {
+        const w = kept.latest(profile);
+        check('the window waited for the write that was under way: the work is whole — the drawing, and its meta in its place', !!w && texts(w.text) === 'a,b' && w.meta?.name === name && name !== '' && !fs.existsSync(path.join(w.dir, 'meta.next.json')), w ? `${texts(w.text)} ${JSON.stringify(w.meta)} ${fs.readdirSync(w.dir).join(' ')}` : 'no work');
+      };
     } else if (step === 'quit-cancel') {
       const liveLines = () => { try { return JSON.parse(fs.readFileSync(path.join(profile, 'live.json'), 'utf8')).drawings.map((d) => path.basename(d.file)).join(','); } catch { return '?'; } };
       await open(F);

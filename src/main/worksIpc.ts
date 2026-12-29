@@ -40,7 +40,8 @@ export interface WorksHost {
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
 
-export function registerWorksIpc(host: WorksHost): void {
+/** Resolves once no write of a work's drawing is under way (main/works.ts `settled`): a window that closes waits for it. */
+export function registerWorksIpc(host: WorksHost): () => Promise<void> {
   let made: Works | null = null;
   const works = (): Works => (made ??= createWorks(host.userData()));
   /** Which window (its page's id) holds which work. */
@@ -255,4 +256,6 @@ export function registerWorksIpc(host: WorksHost): void {
     if (pressed !== 0 || holders.has(id)) return false;
     return works().discard(id);
   });
+
+  return () => made?.settled() ?? Promise.resolve();
 }
