@@ -1,7 +1,7 @@
 // The chat's check (scripts/chat-check.mjs): starts the real app with a throwaway profile, asks through the chat
 // drawer and looks at what comes. The agent is a stand-in (tests/fixtures/fake-claude.mjs: the first word of a
 // request says what it does), or — KONAI_CHAT_REAL — the Claude Code of this computer.
-const { app, BrowserWindow, dialog, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -9,12 +9,17 @@ const profile = process.env.KONAI_PROFILE, work = process.env.KONAI_CHAT_WORK;
 if (!profile || !work) throw new Error('KONAI_PROFILE and KONAI_CHAT_WORK are required');
 const real = !!process.env.KONAI_CHAT_REAL;
 app.setPath('userData', profile);
-const stub = { nextSave: null, openedUrl: null };
-dialog.showMessageBox = async () => ({ response: 2 });
+const stub = { nextSave: null, openedUrl: null, asked: 0 };
+dialog.showMessageBox = async () => { stub.asked++; return { response: 2 }; };
 dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] });
 dialog.showSaveDialog = async () => stub.nextSave ?? { canceled: true };
 dialog.showErrorBox = () => undefined;
 shell.openExternal = async (url) => { stub.openedUrl = url; };
+// (While the check says so — `failSave` —, a save to a file is answered as one that could not be written.)
+{
+  const handle = ipcMain.handle.bind(ipcMain);
+  ipcMain.handle = (channel, fn) => handle(channel, channel !== 'save-file' ? fn : async (...args) => (stub.failSave ? null : fn(...args)));
+}
 require('../../out/main.cjs');
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -157,6 +162,24 @@ app.whenReady().then(async () => {
   check('止める ends the answer and says so', await idle() && await last('.chat-note') === '止めました');
   await ask('あとで'); await idle();
   check('the conversation goes on with the same agent after a stop', await last('.chat-ai') === '「あとで」と聞きました。' && starts().length === 1);
+
+  // ---- 終了 (the menu, Ctrl+Q), and "cancel" to the question about unsaved changes: the app stays, and so does its conversation ----
+  {
+    // (The drawing is tied to its file by now, and saved by itself before the window closes: that save is made
+    // to fail, so that the change stays unsaved and the person is asked.)
+    const asked = stub.asked;
+    stub.failSave = true;
+    await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240, y: 620, width: 120, height: 60 } }])`);
+    await until(`window.__konaiDebug.state.dirty === true`);
+    app.quit();
+    check('終了 with unsaved changes: asked (and answered "cancel")', await until(() => stub.asked === asked + 1) && await until(`!window.__konaiDebug.asking()`) && !win.isDestroyed(), `${stub.asked - asked}`);
+    stub.failSave = false;
+    await sleep(500);
+    await ask('まだ');
+    await until(async () => (await last('.chat-ai')) === '「まだ」と聞きました。');
+    await idle();
+    check('the app stays, and the conversation goes on with the same agent (it was not ended by the quit that was cancelled)', await last('.chat-ai') === '「まだ」と聞きました。' && starts().length === 1, `${await last('.chat-ai')} ${starts().length}`);
+  }
 
   // ---- the drawing is changed while it is saved for a request ----
   // The agent works on the file: what is drawn has to be in it when the request goes out. The writing is held

@@ -90,6 +90,15 @@ if (instance) process.on('exit', () => { instance?.release(); });
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
 
 /** How many windows of the system's the app shows just now and waits for (a question, a place to save, a file to open): while one is there, the app's window is not closed by a press on × (see createWindow). */
+/**
+ * What is tidied when the app goes: its line of the state file, the chat's conversation. Done once it is settled
+ * that the window closes (`leave` in createWindow) and when the app quits ('will-quit') — never at 'before-quit',
+ * which Electron tells before the window is asked: the person who is asked about unsaved changes there may say
+ * "cancel", and the app that stays would be left without them.
+ */
+const goes: (() => void)[] = [];
+const appGoes = (): void => { for (const tidy of goes) tidy(); };
+app.on('will-quit', appGoes);
 let dialogsOpen = 0;
 async function shown<T>(dialogOf: () => Promise<T>): Promise<T> {
   dialogsOpen++;
@@ -272,6 +281,7 @@ function createWindow(): void {
     leaving = true;
     windowClosing = true;
     closeAsked = null;
+    appGoes();
     const closing = created;
     const finish = (): void => {
       clearTimeout(timer);
@@ -298,7 +308,7 @@ function createWindow(): void {
       return;
     }
     if (dialogsOpen > 0) return;
-    const asked = { n: ++closeAskedNo, page: created.webContents, heard: false, timer: setTimeout(() => { if (closeAsked === asked && !asked.heard) leave(); }, CLOSE_HEARD_MS), go: leave };
+    const asked = { n: ++closeAskedNo, page: created.webContents, heard: false, fronted: false, timer: setTimeout(() => { if (closeAsked === asked && !asked.heard) leave(); }, CLOSE_HEARD_MS), go: leave };
     closeAsked = asked;
     created.webContents.send('close-asked', asked.n);
   });
@@ -308,20 +318,22 @@ function createWindow(): void {
     systemEnds();
     if (!created.webContents.isDestroyed()) created.webContents.send('flush');
   };
-  // (Typed for Windows only: the names are given as they are.)
-  created.on('query-session-end' as 'session-end', sessionEnds);
+  created.on('query-session-end', sessionEnds);
   created.on('session-end', sessionEnds);
   created.on('closed', () => { win = null; pageReady = false; drawingFile = null; closeAsked = null; showRevert(false); });
 }
 
 // ---- closing: asked first; not when the system ends the session ----
 /** The asking of the page whether its window may be closed, while it is not answered: its number, the page, whether the page said it heard, and what closes the window. */
-let closeAsked: { n: number; page: Electron.WebContents; heard: boolean; timer: NodeJS.Timeout; go: () => void } | null = null;
+let closeAsked: { n: number; page: Electron.WebContents; heard: boolean; fronted: boolean; timer: NodeJS.Timeout; go: () => void } | null = null;
 let closeAskedNo = 0;
-ipcMain.on('close-heard', (e, n: unknown) => {
-  if (!closeAsked || e.sender !== closeAsked.page || n !== closeAsked.n) return;
+// The page says it heard — and is told whether it is still asked: one that hears late (it was busy for longer
+// than it is waited for) is not, and puts no question on a window that is closing.
+ipcMain.handle('close-heard', (e, n: unknown): boolean => {
+  if (!closeAsked || e.sender !== closeAsked.page || n !== closeAsked.n) return false;
   closeAsked.heard = true;
   clearTimeout(closeAsked.timer);
+  return true;
 });
 // The page's answer: true — the window may close (nothing unsaved, or saved, or given up); false — it stays.
 ipcMain.on('close-answer', (e, n: unknown, may: unknown) => {
@@ -463,7 +475,6 @@ async function answerKnock({ file, take, more = 0, show = false }: Knock): Promi
   // (The person is being asked whether the window is to close: the question is theirs to answer first — the window
   // comes to the front with it, and takes no drawing meanwhile. The start asks again, as of a window being closed:
   // closed, the start is the app and opens its drawing; kept, this app takes it then.)
-  const asking = closeAsked !== null;
   if (show) {
     // Started with no drawing: this app's window to the front, its drawing as it is — nothing is read, nothing asked.
     // (Not a window that is being closed: the start waits for this app to be gone, and is the app then.)
@@ -482,9 +493,13 @@ async function answerKnock({ file, take, more = 0, show = false }: Knock): Promi
     return { has: true, first, taken: false };
   }
   if (!take) return { has: false, first, taken: false };
-  if (asking) {
-    front();
-    return { has: false, first, taken: false };
+  if (closeAsked) {
+    // (To the front once for a question: a start that waits asks again and again.)
+    if (!closeAsked.fronted) {
+      closeAsked.fronted = true;
+      front();
+    }
+    return { has: false, first, taken: false, asking: true };
   }
   // Taken before there is a window too (the app is starting): kept until the page is there.
   // (Whether it is the drawing open after all — the page was still starting — is asked by the page: 'asked-is-open'.)
@@ -520,7 +535,7 @@ const DOOR_DUE_MS = 10000;
  * (Where no mark can be made at all — a folder that cannot be written, no sockets — nothing says another
  * konai-draw is there: such a start is the app, as it always was; kept out, konai-draw would not start there at all.)
  */
-async function handedOver(file: string | null, more: number): Promise<'over' | 'app' | 'refused' | 'deaf' | 'old'> {
+async function handedOver(file: string | null, more: number): Promise<'over' | 'app' | 'refused' | 'asking' | 'deaf' | 'old'> {
   const userData = app.getPath('userData');
   /** Since when this start has seen the folder held with no door (null: a door was there when last looked). */
   let noDoorSince: number | null = null;
@@ -528,9 +543,10 @@ async function handedOver(file: string | null, more: number): Promise<'over' | '
     const ms = Math.max(500, Math.min(10000, until - Date.now()));
     const got = await (file === null ? knockToShow(userData, ms) : knock(userData, file, ms, more)).catch(() => null);
     if (got === 'old') return 'old';
-    if (got) return 'over';
+    if (got && got !== 'asking') return 'over';
     if (!instance || await instance.state !== 'second') return 'app';
-    if (Date.now() >= until) return 'refused';
+    // (Not taken to the end because the person there is being asked whether the window is to close: said so.)
+    if (Date.now() >= until) return got === 'asking' ? 'asking' : 'refused';
     // Another konai-draw holds the data folder and did not answer: it is starting, its door not yet open — or
     // its window is being closed — or it is gone by now, and the folder is this one's.
     await new Promise((r) => { setTimeout(r, 200); });
@@ -569,8 +585,17 @@ async function tellNothing(said: string, message: string, detail: string): Promi
   clearTimeout(timer);
 }
 /** The konai-draw that runs did not answer this start (`end`): the drawing it was given is not opened; given none, that one's window is not brought to the front. */
-async function tellRefused(end: 'refused' | 'deaf' | 'old'): Promise<void> {
+async function tellRefused(end: 'refused' | 'asking' | 'deaf' | 'old'): Promise<void> {
   const secs = HAND_OVER_MS / 1000;
+  if (end === 'asking') {
+    // It answers — and waits for its person's answer: nothing is wrong with it, and it need not be closed.
+    await tellNothing(
+      `another konai-draw is running and asks its person whether its window is to close; the drawing was not taken in ${secs} s, and was not opened (${START_FILE ?? ''})`,
+      '図を開けませんでした',
+      `開いている konai-draw が、閉じる前の問い（保存していない変更があります）への答えを待っています。\n答えてから、もう一度開いてください。\n\n${START_FILE ?? ''}`,
+    );
+    return;
+  }
   if (START_FILE !== null) {
     // (Never 'old': an app of 0.9.6 takes a drawing.)
     await tellNothing(
@@ -665,7 +690,9 @@ const tellLive = (): void => {
 };
 if (!process.argv.includes('--konai-render') && !process.argv.includes('--mcp')) {
   setInterval(() => { if (live.watched() && liveLine) tellLive(); }, 20000).unref();
-  app.on('before-quit', () => { liveLine = null; tellLive(); });
+  // (Not at 'before-quit': that comes before the window is asked to close, and the person may say no — the app
+  // stays then, and its line with it. See `goes`.)
+  goes.push(() => { liveLine = null; tellLive(); });
 }
 ipcMain.handle('live-state', async (_e, said: unknown): Promise<void> => {
   if (!isRecord(said) || !Array.isArray(said.selected)) return;
@@ -879,7 +906,7 @@ const chat = registerChatIpc({
   send: (note) => { if (win && !win.isDestroyed()) win.webContents.send('chat-event', note); },
   openExternal: (url) => { void shell.openExternal(url); },
 });
-app.on('before-quit', () => { chat.end(); });
+goes.push(() => { chat.end(); });
 // With the title, the page says which file its drawing is (null: none): what a knock at the door is answered from.
 // And whether it has unsaved changes (`dirty`): a file's drawing that has can go back to what is saved (the menu's item).
 ipcMain.on('set-title', (_e, text: unknown, file: unknown, dirty: unknown) => {

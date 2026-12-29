@@ -662,6 +662,7 @@ try {
     const fronts = (await one.ask('state')).fronts;
     const shown = await handsOver(P20, []);
     s = await one.until((t) => t.fronts > fronts, 10000);
+    const shownFronts = s.fronts;
     check('konai-draw (no drawing) meanwhile: handed over, the window comes to the front, with its question', shown.ok && s.fronts > fronts && s.asked === 1 && s.windows === 1, `${shown.detail} ${JSON.stringify(s)}`);
     await one.ask('close');
     await sleep(1500);
@@ -673,6 +674,8 @@ try {
     await sleep(1500);
     s = await one.ask('state');
     check('the start waits (it is neither gone nor an app of its own); the drawing and the question are as they were', other.child.exitCode === null && !other.out().includes('READY') && s.file === E && s.texts === 'E,mine' && s.asked === 1, JSON.stringify(s));
+    // (The start asks again several times a second: the window is not brought to the front each time.)
+    check('the window came to the front once for that, not each time the start asked again', one.count('ANSWERED') - knocks >= 3 && s.fronts === shownFronts + 1, `${one.count('ANSWERED') - knocks} knocks answered, to the front ${s.fronts - shownFronts} times`);
     // "Cancel": the window stays — and the drawing that waited is handed over (asked about, as ever: cancelled too).
     await one.ask('release', { n: 2 });
     const end = await other.within(60000);
@@ -684,6 +687,17 @@ try {
     await one.ask('close');
     s = await one.until((t) => t.asked === 3, 15000);
     check('closed again: asked again', s.asked === 3, one.out().slice(-200));
+    // A start that waits all its time (30 s) while the question is not answered: it comes to nothing, and says
+    // why — the app waits for its person's answer (it is not one that does not respond). The window came to the
+    // front once in all that time.
+    {
+      const before = (await one.ask('state')).fronts, asked = one.count('ANSWERED');
+      const late = start(P20, [C]);
+      const got = await comesToNothing(late);
+      s = await one.ask('state');
+      check('a start that waits 30 s for the answer ends with a failure, and says that the app waits for an answer to its question', got.failed && /asks its person whether its window is to close/.test(late.said()) && !/did not take the drawing in/.test(late.said()), got.detail);
+      check('in all that time the window came to the front once; the question and the drawing are as they were', one.count('ANSWERED') - asked >= 20 && s.fronts === before + 1 && s.asked === 3 && s.file === E && s.texts === 'E,mine', `${one.count('ANSWERED') - asked} knocks answered, to the front ${s.fronts - before} times ${JSON.stringify(s)}`);
+    }
     const answered = one.count('ANSWERED');
     const next = start(P20, [B]);
     check('konai-draw b.konai meanwhile: answered, not taken', await one.says('ANSWERED', answered), one.out().slice(-200));

@@ -38,7 +38,9 @@ export function installNoticeBar(editor: Editor): void {
       button.type = 'button';
       button.textContent = label;
       button.dataset.notice = id;
-      button.addEventListener('click', () => { void Promise.resolve().then(run).catch(() => undefined); });
+      // (The focus goes back to the drawing: left on the button, the keys would stay the bar's — after a question
+      // that was cancelled, until the canvas is pressed.)
+      button.addEventListener('click', () => { canvas.focus(); void Promise.resolve().then(run).catch(() => undefined); });
       return button;
     }));
     root.hidden = false;

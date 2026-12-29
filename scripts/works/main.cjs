@@ -638,7 +638,7 @@ app.whenReady().then(async () => {
       const s = await now();
       check('… its drawing comes with no file, unsaved, and that is said — the file is not waited for longer than a moment', s.file === null && s.dirty === true && s.texts === 'slow' && s.bar.includes('slow.konai'), JSON.stringify(s));
     }
-  } else if (['close-ask', 'close-discard', 'close-after', 'system-end', 'deaf', 'restored', 'bar', 'aside', 'aside-after', 'twins', 'twins-card', 'save-as', 'other-case'].includes(step)) {
+  } else if (['close-ask', 'close-discard', 'close-after', 'system-end', 'deaf', 'late', 'quit-cancel', 'restored', 'bar', 'aside', 'aside-after', 'twins', 'twins-card', 'save-as', 'other-case'].includes(step)) {
     // ---- closing, and a file's changes that were not saved ----
     const key = async (keyCode, modifiers = []) => { wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); await sleep(120); };
     const behind = () => js(`(() => { const d = window.__konaiDebug, s = d.state; return { texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), n: s.elements.length, chosen: s.selectedIds.size, tool: s.tool, dirty: s.dirty, edits: s.edits, file: s.filePath }; })()`);
@@ -758,6 +758,35 @@ app.whenReady().then(async () => {
       win.webContents.send = (channel, ...args) => { if (channel !== 'close-asked') send(channel, ...args); };
       const boxes = stub.boxes.length, at = Date.now();
       afterClose = () => check('the page does not hear that the window is closed: the window closes all the same, soon, and nobody is asked', stub.boxes.length === boxes && Date.now() - at < 9000, `${stub.boxes.length - boxes} asked, ${Date.now() - at} ms`);
+    } else if (step === 'late') {
+      await open(F);
+      await draw('late', 1240);
+      check('the file is changed, and the change is kept by the app', await keptWith('late') && await waitFor(() => kept.noted(profile)?.dirty === true, 10000));
+      // The page is busy for longer than it is waited for when the window is closed: it hears that the window is
+      // to close only once the window closes unasked — and asks nothing then (no question on a window that goes).
+      const boxes = stub.boxes.length;
+      closeBy = () => {
+        void js(`(() => { const t = Date.now(); while (Date.now() - t < 3500); })()`).catch(() => undefined);
+        // (Closed once the page is busy: what it is told then waits behind that.)
+        setTimeout(() => win.close(), 400);
+      };
+      afterClose = () => check('the page hears late that the window is closed: the window closes unasked, and no question is put', stub.boxes.length === boxes, JSON.stringify(stub.boxes.slice(boxes)));
+    } else if (step === 'quit-cancel') {
+      const liveLines = () => { try { return JSON.parse(fs.readFileSync(path.join(profile, 'live.json'), 'utf8')).drawings.map((d) => path.basename(d.file)).join(','); } catch { return '?'; } };
+      await open(F);
+      await draw('stay', 1240);
+      check('the file is changed; the app says in its state file which drawing it has open', await keptWith('stay') && await waitFor(() => liveLines() === 'f.konai', 10000), liveLines());
+      // 終了 (the menu, Ctrl+Q), and "cancel": the app stays — whole, with what a quit tidies away still there.
+      stub.answer = 2;
+      app.quit();
+      check('終了 with unsaved changes of a file: asked', await waitFor(() => stub.boxes.length === 1, 10000) && isCloseBox(stub.boxes[0]), JSON.stringify(stub.boxes));
+      await noQuestion();
+      await sleep(1500);
+      check('cancelled: the window stays, and the app\'s line of the state file is there as before', !win.isDestroyed() && liveLines() === 'f.konai' && (await now()).texts === 'one,stay', `${liveLines()} ${JSON.stringify(await now())}`);
+      // 終了 again, "do not save": the app quits as ever — its line is taken away (the runner looks once it is gone).
+      stub.answer = 1;
+      closeBy = () => app.quit();
+      afterClose = () => check('終了, "do not save": asked once more, and the app quits', stub.boxes.length === 2 && leftOver() === '', `${stub.boxes.length} [${leftOver()}]`);
     } else if (step === 'restored') {
       check('the list the start shows: the file with changes that were not saved', said(first) === 'file:f.konai', said(first));
       await esc();
@@ -838,6 +867,15 @@ app.whenReady().then(async () => {
       await open(G);
       s = await now();
       check('g.konai is opened with its changes, and the bar says so', stub.asked === 1 && s.file === G && s.dirty === true && s.texts === 'gee,two' && s.barKind === 'restored', JSON.stringify(s));
+      // The bar's 保存済みの中身に戻す pressed, and "cancel": nothing changes — and the keys are the drawing's again
+      // (the focus is not left on the bar's button, where no key reaches the drawing).
+      stub.revert = 1;
+      stub.boxes.length = 0;
+      await js(`(() => { const b = document.querySelector('#notice-actions button'); b.focus(); b.click(); })()`);
+      await waitFor(() => stub.boxes.length === 1, 10000);
+      await noQuestion();
+      s = await now();
+      check('the bar\'s 保存済みの中身に戻す, cancelled: the drawing and the bar are as they were, and the focus is on the drawing', stub.boxes.length === 1 && s.dirty === true && s.texts === 'gee,two' && s.barKind === 'restored' && await js(`document.activeElement === document.getElementById('canvas')`), `${JSON.stringify(s)} ${await js('document.activeElement && (document.activeElement.id || document.activeElement.tagName)')}`);
       await js(`document.getElementById('notice-close').click()`);
       s = await now();
       check('閉じる: the bar goes, and nothing else — the drawing has its changes, and the menu can still take them back', s.bar === '' && s.dirty === true && s.texts === 'gee,two' && revertItem() === true, JSON.stringify(s));

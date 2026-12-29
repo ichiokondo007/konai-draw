@@ -46,7 +46,8 @@ const api: KonaiApi = {
   revertFile: (file) => ipcRenderer.invoke('revert-file', file),
   /** The window is to be closed: the page says at once that it heard, then whether it may be (what it throws counts as yes: never a window that cannot be closed). */
   onCloseAsked: (callback) => ipcRenderer.on('close-asked', async (_e, n: number) => {
-    ipcRenderer.send('close-heard', n);
+    // (Heard late — the window is closing unasked by now: nothing is asked.)
+    if (!(await ipcRenderer.invoke('close-heard', n).catch(() => false))) return;
     let may = true;
     try {
       may = await callback();

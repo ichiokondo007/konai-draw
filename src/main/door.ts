@@ -45,7 +45,8 @@ export interface Knock { file: string; take: boolean; more?: number; show?: bool
  * took the drawing. `shown`: asked to come to the front, whether it did (not: its window is being closed) — an
  * app that knows no `show` (0.9.6) says nothing of it.
  */
-export interface DoorAnswer { has: boolean; first: boolean; taken: boolean; shown?: boolean }
+/** `asking`: the drawing is not taken because the person is being asked there whether the window is to close (answered first). */
+export interface DoorAnswer { has: boolean; first: boolean; taken: boolean; shown?: boolean; asking?: boolean }
 /** The most drawings a start says it did not open (a number to tell the person, no more). */
 const MAX_MORE = 999;
 
@@ -235,7 +236,7 @@ function ask(at: string, knock: Knock, ms: number): Promise<DoorAnswer | 'nobody
       try {
         const a: unknown = JSON.parse(got.slice(0, end));
         if (!a || typeof a !== 'object') throw new Error('no answer');
-        done({ has: 'has' in a && a.has === true, first: 'first' in a && a.first === true, taken: 'taken' in a && a.taken === true, ...('shown' in a ? { shown: a.shown === true } : {}) });
+        done({ has: 'has' in a && a.has === true, first: 'first' in a && a.first === true, taken: 'taken' in a && a.taken === true, ...('shown' in a ? { shown: a.shown === true } : {}), ...('asking' in a && a.asking === true ? { asking: true } : {}) });
       } catch {
         done('silent');
       }
@@ -247,11 +248,13 @@ function ask(at: string, knock: Knock, ms: number): Promise<DoorAnswer | 'nobody
 
 /**
  * Hands `file` (a whole path, links followed) to a konai-draw that runs over `userData`: 'shown' — one has it
- * open and came to the front; 'taken' — one took it, to open it in its window; null — none did (none runs, or
+ * open and came to the front; 'taken' — one took it, to open it in its window; 'asking' — one is there, and takes
+ * none while its person is asked whether its window is to close; null — none did (none runs, or
  * none answered): whether the one that asked is the app that opens it is the data folder's mark to say
  * (main/instance.ts). `more`: that many other drawings were named with it, which nobody opens.
  */
-export async function knock(userData: string, file: string, ms = ANSWER_MS, more = 0): Promise<'shown' | 'taken' | null> {
+export async function knock(userData: string, file: string, ms = ANSWER_MS, more = 0): Promise<'shown' | 'taken' | 'asking' | null> {
+  let asking = false;
   const doors: { at: string; first: boolean }[] = [];
   for (const door of doorsOf(userData)) {
     const { at } = door;
@@ -272,8 +275,9 @@ export async function knock(userData: string, file: string, ms = ANSWER_MS, more
     if (typeof a === 'string') continue;
     if (a.has) return 'shown';
     if (a.taken) return 'taken';
+    if (a.asking) asking = true;
   }
-  return null;
+  return asking ? 'asking' : null;
 }
 
 /**

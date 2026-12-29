@@ -321,6 +321,22 @@ if (wanted('deaf')) {
   start('deaf', profile);
   check('closed unasked: the changes are kept by the app, the file is as it was', fileChanges(profile) === 'one,quiet' && texts(readFileSync(F, 'utf8')) === 'one', `[${fileChanges(profile)}]`);
 }
+if (wanted('late')) {
+  const profile = join(dir, 'late');
+  mkdirSync(profile);
+  writeFileSync(F, drawing(['one']));
+  start('late', profile);
+  check('closed unasked: the changes are kept by the app, the file is as it was', fileChanges(profile) === 'late,one' && texts(readFileSync(F, 'utf8')) === 'one', `[${fileChanges(profile)}]`);
+}
+if (wanted('quit')) {
+  const profile = join(dir, 'quit');
+  mkdirSync(profile);
+  writeFileSync(F, drawing(['one']));
+  start('quit-cancel', profile);
+  let lines = '?';
+  try { lines = JSON.stringify(JSON.parse(readFileSync(join(profile, 'live.json'), 'utf8')).drawings); } catch { /* said below */ }
+  check('the app has quit: its line of the state file is taken away, the changes were given up, the file is as it was', lines === '[]' && fileChanges(profile) === '' && texts(readFileSync(F, 'utf8')) === 'one', `${lines} [${fileChanges(profile)}]`);
+}
 if (wanted('bar')) {
   const profile = join(dir, 'bar');
   writeFileSync(F, drawing(['one']));
