@@ -108,6 +108,15 @@ dialog.showOpenDialog = async () => { stub.openAsked = (stub.openAsked ?? 0) + 1
 dialog.showSaveDialog = async () => { stub.saveAsked++; return stub.nextSave ?? { canceled: true }; };
 dialog.showErrorBox = (title, text) => { stub.errors.push(`${title}: ${text}`); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// A write of the state file that is begun once the app quits is never done — the process is gone first —, and
+// leaves its temporary file in the data folder: each such write is kept here (`lateWrites`), and said at the end.
+const quit = { begun: false, lateWrites: [] };
+app.prependListener('will-quit', () => { quit.begun = true; });
+const writeFileWas = fs.promises.writeFile;
+fs.promises.writeFile = (file, ...rest) => {
+  if (quit.begun && /^live\.json\..*\.tmp$/.test(path.basename(String(file)))) quit.lateWrites.push(path.basename(String(file)));
+  return writeFileWas(file, ...rest);
+};
 // What the page asks for about its works, in order, with the step's own marks (`calls`).
 // switching: a picture's write is held until the step lets it go (`held`: how many wait).
 // unsaved-kill, switch-kill: once the step says so (`deadly`), the app is gone — as one that is killed — in the
@@ -965,13 +974,15 @@ app.whenReady().then(async () => {
     try {
       afterClose?.();
       if (ending === 'system') check('the system ends the app: nobody is asked', stub.boxes.length === boxes, JSON.stringify(stub.boxes.slice(boxes)));
+      if (quit.begun) check('the app quits: no write of the state file is begun then (it would leave its temporary file behind)', quit.lateWrites.length === 0, quit.lateWrites.join(' '));
     } catch (err) {
       check('what the step looks at once the window is gone', false, String(err && err.stack || err));
     }
     console.log(`END ${failures.length} failed`);
     app.exit(failures.length ? 1 : 0);
   };
-  app.on('will-quit', (e) => { e.preventDefault(); atEnd(); });
+  // (Looked at a turn later: a write the quit asked for would have begun by then.)
+  app.on('will-quit', (e) => { e.preventDefault(); setImmediate(atEnd); });
   if (ending === 'system') endBySystem(win, atEnd);
   else if (closeBy) closeBy();
   else win.close();

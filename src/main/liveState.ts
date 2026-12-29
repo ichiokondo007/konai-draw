@@ -49,14 +49,21 @@ async function readJson(file: string): Promise<unknown> {
     return null;
   }
 }
+/** What a write is told by the one who asks for it: `under` holds its temporary file while it is under way; once `stopped()` says so, nothing is put in the file's place any more. */
+interface Told { under: Set<string>; stopped: () => boolean }
 /** Written by a temporary file and a rename; a failure is not worth stopping for. */
-async function writeJson(file: string, value: unknown): Promise<void> {
+async function writeJson(file: string, value: unknown, told?: Told): Promise<void> {
+  if (told?.stopped()) return;
   const tmp = `${file}.${randomBytes(4).toString('hex')}.tmp`;
+  told?.under.add(tmp);
   try {
     await fs.writeFile(tmp, JSON.stringify(value));
+    if (told?.stopped()) throw new Error('stopped');
     await replaceFile(tmp, file);
   } catch {
     await fs.rm(tmp, { force: true }).catch(() => undefined);
+  } finally {
+    told?.under.delete(tmp);
   }
 }
 
@@ -74,9 +81,70 @@ export function clearLiveStateNow(userData: string): void {
   }
 }
 
+const lineOf = (entry: LiveEntry | null): unknown => ({ version: 1, drawings: entry ? [{ ...entry, selected: entry.selected.slice(0, MAX_SELECTED) }] : [] });
+
+/** The app's line of the state file, as the app keeps it while it runs. */
+export interface LiveLine {
+  /** The line is to be this (null: none). Written by itself, one write after the other: the last asked for is the last written. */
+  say(entry: LiveEntry | null): void;
+  /**
+   * The app quits: the line is taken away before this returns, and from here on nothing is written. A write
+   * that goes on by itself is never begun now — the process is gone before it is done, and its temporary file
+   * would be left in the data folder —, and of one under way the temporary file is taken away.
+   */
+  endNow(): void;
+  /** Done once the writes asked for so far are. */
+  written(): Promise<void>;
+}
+export function liveLine(userData: string): LiveLine {
+  const file = path.join(userData, LIVE_STATE_FILE), under = new Set<string>();
+  let last: Promise<void> = Promise.resolve(), none = false, ended = false;
+  const told: Told = { under, stopped: () => ended };
+  return {
+    say(entry) {
+      // (No line, asked for again: it is written already — a closing window asks more than once, the last time a moment before the app is gone.)
+      if (ended || (!entry && none)) return;
+      none = !entry;
+      last = last.then(() => writeJson(file, lineOf(entry), told)).catch(() => undefined);
+    },
+    endNow() {
+      ended = true;
+      for (const tmp of under) {
+        try { rmSync(tmp, { force: true }); } catch { /* the next start takes it away (tidyLiveState) */ }
+      }
+      clearLiveStateNow(userData);
+    },
+    written: () => last,
+  };
+}
+
+/** The temporary files the app's state file is written through. */
+const LIVE_TMP = /^live\.json\.[0-9a-f]{8}\.tmp$/;
+/**
+ * The temporary files of the state file that an app left behind when it was gone in the middle of a write are
+ * taken away: at the app's start. Only those not touched for a minute — a write takes a moment, and one touched
+ * just now may be of an app, or of a start beside this one, that is writing it.
+ */
+export async function tidyLiveState(userData: string, now: number): Promise<void> {
+  let names: string[];
+  try {
+    names = await fs.readdir(userData);
+  } catch {
+    return;
+  }
+  for (const name of names) {
+    if (!LIVE_TMP.test(name)) continue;
+    const tmp = path.join(userData, name);
+    try {
+      const at = await fs.stat(tmp);
+      if (at.isFile() && now - at.mtimeMs > LIVE_STATE_FRESH_MS) await fs.rm(tmp, { force: true });
+    } catch { /* gone meanwhile, or not ours to take away */ }
+  }
+}
+
 /** The app's line: the drawing it has open, or none (null). */
 export async function writeLiveState(userData: string, entry: LiveEntry | null): Promise<void> {
-  await writeJson(path.join(userData, LIVE_STATE_FILE), { version: 1, drawings: entry ? [{ ...entry, selected: entry.selected.slice(0, MAX_SELECTED) }] : [] });
+  await writeJson(path.join(userData, LIVE_STATE_FILE), lineOf(entry));
 }
 
 /** What the app says of `file` (an absolute path), when it has it open and said so lately; else null. */

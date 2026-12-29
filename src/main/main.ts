@@ -30,7 +30,8 @@ import { pathOfArgument } from './startFile.ts';
 import { createFolderProbe, exportStart, saveAsStart, settleTarget } from './exportPath.ts';
 import { parse as parseScene } from '../core/scene.ts';
 import type { LiveChange } from './liveWatch.ts';
-import { MAX_SELECTED, agentWrote, clearLiveStateNow, writeLiveState } from './liveState.ts';
+import type { LiveLine } from './liveState.ts';
+import { MAX_SELECTED, agentWrote, liveLine as liveLineOf, tidyLiveState } from './liveState.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
 import { BUILD, buildLabel, buildReport } from '../core/buildInfo.ts';
 
@@ -684,22 +685,24 @@ const live = createLiveWatch({
 // The app's line of the state file: the drawing open, what is selected in it. Renewed while it is open (a line
 // grown old is of an app that is gone), taken away when no file is followed and when the app quits.
 let liveLine: { selected: string[]; dirty: boolean } | null = null;
-/** The writes of the state file, one after the other: the last asked for is the last written. */
-let liveWritten: Promise<void> = Promise.resolve();
+/** The writes of the state file (liveState.ts): one after the other, none once the app quits. */
+let liveSaidOf: LiveLine | null = null;
+const liveSaid = (): LiveLine => (liveSaidOf ??= liveLineOf(app.getPath('userData')));
 const tellLive = (): void => {
   const file = live.real();
   // (No line once the window is closing: what the page says while it writes its last is not put back in the
   // file — the app is gone a moment later, and a line written then would be left behind.)
-  const entry = file && liveLine && !windowClosing ? { file, revision: live.known(), selected: liveLine.selected, dirty: liveLine.dirty, at: Date.now() } : null;
-  liveWritten = liveWritten.then(() => writeLiveState(app.getPath('userData'), entry)).catch(() => undefined);
+  liveSaid().say(file && liveLine && !windowClosing ? { file, revision: live.known(), selected: liveLine.selected, dirty: liveLine.dirty, at: Date.now() } : null);
 };
 if (!process.argv.includes('--konai-render') && !process.argv.includes('--mcp')) {
   setInterval(() => { if (live.watched() && liveLine) tellLive(); }, 20000).unref();
   // (Not at 'before-quit': that comes before the window is asked to close, and the person may say no — the app
   // stays then, and its line with it. See `goes`.)
   goes.push(() => { liveLine = null; tellLive(); });
-  // (At the quit itself, written before the process is gone: the write above goes on by itself, and may not be done by then.)
-  app.on('will-quit', () => { liveLine = null; clearLiveStateNow(app.getPath('userData')); });
+  // At the quit itself the line is taken away before the process is gone, and no write that goes on by itself is
+  // begun: it would not be done by then, and would leave its temporary file in the data folder. (Told first of
+  // all at 'will-quit' — before `goes` is gone through there, which asks for such a write.)
+  app.prependListener('will-quit', () => { liveLine = null; liveSaid().endNow(); });
 }
 ipcMain.handle('live-state', async (_e, said: unknown): Promise<void> => {
   if (!isRecord(said) || !Array.isArray(said.selected)) return;
@@ -1087,6 +1090,8 @@ app.whenReady().then(async () => {
     // macOS powers off, restarts or logs the person out: it says so, and then tells the app to quit (see `systemEnds`).
     powerMonitor.on('shutdown', systemEnds);
   }
+  // (This start is the app. What an app that was gone in the middle of a write left of the state file is taken away.)
+  void tidyLiveState(app.getPath('userData'), Date.now());
   Menu.setApplicationMenu(buildMenu());
   createWindow();
   app.on('activate', () => {
