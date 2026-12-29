@@ -9,7 +9,7 @@ const LETTERS = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
 /** An id: 26 of those letters, the first at most 7 (48 bits of time). Capitals only: a folder's name is one id on every system. */
 const WORK_ID = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
 
-/** In the message of the error the start gets when the autosave of an older konai-draw could not be taken in (main/worksIpc.ts `work-resume`; app.ts says so). */
+/** In the message of the error the start gets when the autosave of an older konai-draw could not be taken in (main/worksIpc.ts `works-start`; app.ts says so). */
 export const NOT_TAKEN_IN = 'konai-draw: the old autosave could not be taken in';
 
 export const isWorkId = (v: unknown): v is string => typeof v === 'string' && WORK_ID.test(v);
@@ -26,10 +26,44 @@ export function workIdFrom(now: number, random: Uint8Array): string {
   return time + rest;
 }
 
+/** The name of a draft that has none of its own. */
+export const UNTITLED_DRAFT = '無題';
+/** The names drafts are given: 無題 1, 無題 2… — the first no draft has (main/works.ts). */
+export const draftNumbered = (n: number): string => `${UNTITLED_DRAFT} ${n}`;
+
+/**
+ * What a draft is called where it is shown (the window's title, the top left, its card): the name it was given;
+ * with none, a draft that was a file's work says so — `a（保存されなかった変更）` for a.konai —; else 無題.
+ */
+export function draftLabel(name: string, origin: string | null): string {
+  if (name) return name;
+  if (origin) return `${origin.replace(/\.(konai|json)$/i, '') || origin}（保存されなかった変更）`;
+  return UNTITLED_DRAFT;
+}
+
+/**
+ * A name the page gives for a new draft (a picture's name, for the drawing that was in it) as a draft may bear
+ * it: one line, nothing a file's name may not hold (the name is what saving offers), 60 letters at most. '' when
+ * nothing is left of it.
+ */
+export function draftNameFrom(given: unknown): string {
+  if (typeof given !== 'string') return '';
+  return [...given.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '')].slice(0, 60).join('').trim();
+}
+
+/** When a work was last changed, as its card says it: the time alone today (14:32), else the day and the time (12/29 14:32) — with the year when it is another one. */
+export function workWhen(at: number, now: number): string {
+  const d = new Date(at), n = new Date(now);
+  const time = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+  if (d.getFullYear() === n.getFullYear() && d.getMonth() === n.getMonth() && d.getDate() === n.getDate()) return time;
+  const day = `${d.getMonth() + 1}/${d.getDate()}`;
+  return `${d.getFullYear() === n.getFullYear() ? '' : `${d.getFullYear()}/`}${day} ${time}`;
+}
+
 /** A work as a list shows it (the works there are, the newest first: main/works.ts `list`). */
 export interface WorkInfo {
   id: string;
-  /** A draft's name (無題 1…); '' for a work of a file. */
+  /** What it is called: a draft's name (無題 1…; see draftLabel); '' for a work of a file (its file's name says it). */
   name: string;
   createdAt: number;
   /** When the person last changed it (looking at it, moving the view, changes nothing). */
@@ -45,10 +79,27 @@ export interface WorkInfo {
   open: boolean;
 }
 
+/** What a start finds (main/worksIpc.ts `works-start`). */
+export interface WorksAtStart {
+  /** The works a person would look for (as `worksList` gives them). */
+  works: WorkInfo[];
+  /** This start was given a drawing to open: it is opened, and nothing is offered to choose from. */
+  asked: boolean;
+}
+
+/** A new work for a window (main/worksIpc.ts `work-new`). */
+export interface NewWork {
+  id: string;
+  /** A draft's name (無題 N, the first that is free — or the one asked for); '' for a file's work. */
+  name: string;
+}
+
 /** A work read for the page to show. */
 export interface OpenedWork {
   /** The drawing, its pictures put back. */
   text: string;
+  /** What it is called as a draft (see draftLabel): the name it bears, or where it is from. */
+  name: string;
   /** Its file as it is now (core/reopen.ts says what is done with it); null: it has none. */
   link: ReopenedFile | null;
   /** The person changed it at some time (false: a new drawing nobody drew in). */

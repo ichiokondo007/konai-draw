@@ -8,7 +8,7 @@ export const UNTITLED = '無題';
 export const UNSAVED_MARK = '●';
 
 export interface DocName {
-  /** The file's name without its folders (`hoge.konai`), or 無題. */
+  /** The file's name without its folders (`hoge.konai`); with no file, the draft's name (無題 2), or 無題. */
   name: string;
   /** There are changes not saved. */
   unsaved: boolean;
@@ -18,10 +18,13 @@ export interface DocName {
   tip: string;
 }
 
-/** What the top left says of the drawing: its file's name (not the path), 無題 with no file; ● when unsaved. */
-export function docName(filePath: string | null, dirty: boolean): DocName {
-  const name = (filePath ? filePath.split(/[\\/]/).pop() : '') || UNTITLED;
-  const where = filePath || `${UNTITLED}（まだファイルに保存していません）`;
+/**
+ * What the top left says of the drawing: its file's name (not the path); with no file, the name it bears as a
+ * draft (`draft`: 無題 2 — the name its card has in the list of drafts), 無題 when it has none yet; ● when unsaved.
+ */
+export function docName(filePath: string | null, dirty: boolean, draft = ''): DocName {
+  const name = (filePath ? filePath.split(/[\\/]/).pop() : draft) || UNTITLED;
+  const where = filePath || `${name}（まだファイルに保存していません）`;
   return {
     name,
     unsaved: dirty,

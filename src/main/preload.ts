@@ -8,20 +8,24 @@ const api: KonaiApi = {
   openFile: () => ipcRenderer.invoke('open-file'),
   /** Pick pictures. Resolves to null, or { items: [{ name, mimeType, bytes }], tooLarge: [name] }. */
   openImages: () => ipcRenderer.invoke('open-images'),
-  saveFile: (text, path, quiet, of) => ipcRenderer.invoke('save-file', text, path ?? null, quiet === true, of ?? null),
+  saveFile: (text, path, quiet, of, name) => ipcRenderer.invoke('save-file', text, path ?? null, quiet === true, of ?? null, name ?? null),
   exportPng: (dataUrl, name, drawing, of) => ipcRenderer.invoke('export-png', dataUrl, name ?? null, drawing ?? null, of ?? null),
   exportSvg: (svg, of) => ipcRenderer.invoke('export-svg', svg, of ?? null),
   copyPng: (dataUrl) => ipcRenderer.invoke('copy-png', dataUrl),
   copyText: (text) => ipcRenderer.invoke('copy-text', text),
   // The works (main/worksIpc.ts): always by a work's id.
-  workResume: () => ipcRenderer.invoke('work-resume'),
+  worksStart: () => ipcRenderer.invoke('works-start'),
   workRead: (id) => ipcRenderer.invoke('work-read', id),
-  workNew: () => ipcRenderer.invoke('work-new'),
+  workNew: (said) => ipcRenderer.invoke('work-new', said ?? {}),
   workWrite: (id, text, said) => ipcRenderer.invoke('work-write', id, text, said),
   /** Store one picture of a work; written once per fileId. */
   workImage: (id, fileId, entry) => ipcRenderer.invoke('work-image', id, fileId, entry),
   worksList: () => ipcRenderer.invoke('works-list'),
+  workPeek: (id) => ipcRenderer.invoke('work-peek', id),
+  workLeave: (id) => ipcRenderer.invoke('work-leave', id),
+  workOfFile: (file) => ipcRenderer.invoke('work-of-file', file),
   workDiscard: (id) => ipcRenderer.invoke('work-discard', id),
+  workThrowAway: (id) => ipcRenderer.invoke('work-throw-away', id),
   loadPrefs: () => ipcRenderer.invoke('load-prefs'),
   savePrefs: (obj) => ipcRenderer.invoke('save-prefs', obj),
   /** Raise the page's own copy, cut or paste event, as the keyboard would. */
@@ -37,7 +41,7 @@ const api: KonaiApi = {
   openAsked: (file) => ipcRenderer.invoke('open-asked', file),
   tellUnopened: (more) => ipcRenderer.invoke('tell-unopened', more),
   /** Ask what to do with unsaved work. Resolves to 'save', 'discard' or 'cancel'. */
-  confirmDiscard: () => ipcRenderer.invoke('confirm-discard'),
+  confirmDiscard: (lost) => ipcRenderer.invoke('confirm-discard', lost ?? 'changes'),
   /** Register the function that saves everything before the window closes. */
   onFlush: (callback) => ipcRenderer.on('flush', async () => {
     try {

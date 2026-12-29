@@ -23,8 +23,8 @@ import { autosaveNote } from './reopen.ts';
 import type { FileNote } from './reopen.ts';
 import { createTurns } from './turns.ts';
 import { parse } from '../core/scene.ts';
-import { isWorkId, workIdFrom } from '../core/works.ts';
-import type { WorkInfo } from '../core/works.ts';
+import { draftLabel, draftNameFrom, draftNumbered, isWorkId, workIdFrom } from '../core/works.ts';
+import type { NewWork, WorkInfo } from '../core/works.ts';
 
 export const WORKS_DIR = 'works';
 const DRAWING = 'drawing.konai', META = 'meta.json', IMAGES = 'images', IMPORTED = 'imported.json';
@@ -38,12 +38,14 @@ export const LEFT_AFTER_MS = 60 * 60 * 1000;
 const REAL_WAIT_MS = 250;
 /** At most this many old autosaves are remembered as taken in. */
 const MAX_IMPORTED = 50;
+/** A drawing looked at for its small picture (`peek`) brings at most this much of pictures with it (bytes, as they lie on the disk): the rest show as missing there. */
+export const PEEK_PICTURES_BYTES = 12 * 1024 * 1024;
 
 /** What a work's meta.json holds. */
 export interface WorkMeta {
   version: 1;
   id: string;
-  /** A draft's name (無題 1…); '' for a work that has had a file from the start. */
+  /** A draft's name (無題 1…); '' for a file's work (and for a draft that was one: `origin` says what it is). */
   name: string;
   createdAt: number;
   /** When the person last changed the drawing. */
@@ -85,18 +87,35 @@ export interface WorksHow {
 }
 
 export interface Works {
-  /** The id of a new work. Nothing is written yet: its folder comes with the first write. */
-  create(): string;
+  /**
+   * A new work: its id and, for a draft, its name — `name` when one is given (see draftNameFrom), else the first
+   * of 無題 1, 無題 2… that no draft has. Nothing is written yet: its folder comes with the first write, and
+   * until then the name is kept for it here (no other new draft gets it).
+   */
+  create(draft?: boolean, name?: string): Promise<NewWork>;
   /** The drawing of work `id` written, then its meta. False when it could not be (the work is then as it was, or its drawing is newer than its meta — which is then not believed). */
   write(id: string, text: string, said: WorkWrite): Promise<boolean>;
   /** One picture of work `id`, written once. */
   image(id: string, fileId: string, entry: { mimeType: string; dataURL: string }): Promise<void>;
   /** The drawing of work `id` with its pictures put back, and its meta when that speaks of this drawing (null: not believed, or none). Null: no such work. Pictures the drawing no longer uses are taken away. */
   read(id: string): Promise<{ text: string; meta: WorkMeta | null } | null>;
-  /** The works a person would look for, the newest first: every draft, and of the works of a file those with unsaved changes. (`open` is the caller's to say.) */
+  /**
+   * The drawing of work `id` to look at — for its small picture in a list —, with its pictures put back as far as
+   * they are not too much (PEEK_PICTURES_BYTES). Nothing is changed by it. Null: no such work, or not to be read.
+   */
+  peek(id: string): Promise<string | null>;
+  /**
+   * The works a person would look for, the newest first: the drafts somebody drew in that have anything in them,
+   * and of the works of a file those with unsaved changes. (`open` is the caller's to say.) No file a work
+   * belongs to is looked at for this: a list is never held up by a folder that does not answer.
+   */
   list(): Promise<WorkInfo[]>;
-  /** The work changed last, of all there are (a saved file's too); null: none. */
-  latest(): Promise<string | null>;
+  /**
+   * The works of the file `file` that have unsaved changes (the changes of a time before that were not saved:
+   * a file is opened with them — files.ts), the newest first. By the file's path as it was opened or saved, and
+   * by where it really is.
+   */
+  ofFile(file: string): Promise<string[]>;
   /** Work `id` is taken away, folder and all. False when it could not be. */
   discard(id: string): Promise<boolean>;
   /**
@@ -191,6 +210,8 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
   const dirOf = (id: string): string => path.join(root, id);
   /** The works, one at a time each: a write, a read and a taking away of one work never fall into each other. */
   const turns = createTurns();
+  /** The names of new drafts, found one at a time. */
+  const naming = createTurns();
   /** The metas last written or read in this run (null: the work has none that is believed). */
   const known = new Map<string, WorkMeta | null>();
   /** The works taken away in this run: nothing is written to them any more (a write that was on its way would make the folder again). */
@@ -218,10 +239,12 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
       // No drawing only when there is none: one that cannot be read just now is not taken for a folder nobody needs.
       return { id, text: null, unread: codeOf(err) !== 'ENOENT', elements: null, meta: null, at: 0 };
     }
-    const drawing = parse(text);
     const raw = await fs.readFile(path.join(dirOf(id), META), 'utf8').catch(() => null);
     const meta = raw === null ? null : metaFrom(raw, id, text);
-    return { id, text, unread: false, elements: drawing.ok ? drawing.elements.length : null, meta, at: meta?.updatedAt ?? at };
+    // (A meta that speaks of this very text was written with it, by the app, from a drawing: that text is not read through again — a list of many works, of long drawings, is made from their metas.)
+    if (meta) return { id, text, unread: false, elements: meta.elements, meta, at: meta.updatedAt };
+    const drawing = parse(text);
+    return { id, text, unread: false, elements: drawing.ok ? drawing.elements.length : null, meta, at };
   }
 
   /** The names in the works' folder that are ids of folders. */
@@ -240,9 +263,11 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
     return all.sort((a, b) => b.at - a.at || (a.id < b.id ? 1 : -1));
   }
 
-  /** The first of 無題 1, 無題 2… no draft has. */
+  /** The names kept for the new drafts that are not written yet (by their ids). */
+  const named = new Map<string, string>();
+  /** The first of 無題 1, 無題 2… no draft has — nor is kept for one not written yet. */
   async function freeName(): Promise<string> {
-    const used = new Set<string>();
+    const used = new Set<string>(named.values());
     for (const id of await ids()) {
       try {
         const m: unknown = JSON.parse(await fs.readFile(path.join(dirOf(id), META), 'utf8'));
@@ -251,7 +276,7 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
         // No meta, or none to be read: no name.
       }
     }
-    for (let n = 1; ; n++) if (!used.has(`無題 ${n}`)) return `無題 ${n}`;
+    for (let n = 1; ; n++) if (!used.has(draftNumbered(n))) return draftNumbered(n);
   }
 
   /** The real paths found so far; and the one being asked for (one at a time: a folder that never answers holds one call, not one with every write). */
@@ -295,6 +320,7 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
     return turns.take(id, async () => {
       gone.add(id);
       known.delete(id);
+      named.delete(id);
       const ok = await remove(dirOf(id), id);
       if (!ok) gone.delete(id);
       return ok;
@@ -314,7 +340,17 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
   }
 
   return {
-    create: () => workIdFrom(now(), randomBytes(10)),
+    async create(draft = false, name) {
+      const id = workIdFrom(now(), randomBytes(10));
+      if (!draft) return { id, name: '' };
+      // (Found and kept in one go: two drafts made in the same moment do not get one name.)
+      const given = await naming.take('name', async () => {
+        const mine = draftNameFrom(name) || await freeName();
+        named.set(id, mine);
+        return mine;
+      });
+      return { id, name: given };
+    },
 
     write(id, text, said) {
       if (!isWorkId(id)) return Promise.resolve(false);
@@ -326,7 +362,11 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
           let prev = known.get(id);
           if (prev === undefined) prev = (await look(id)).meta;
           const at = now(), link = said.link;
-          const name = prev?.name || (link ? '' : await freeName());
+          // A draft bears a name: the one it has, the one kept for it when it was made, else the first that is free.
+          // A file's work bears none (its file's name says what it is) — nor does a draft that was a file's work
+          // (the file changed, or is gone): it says where it is from (`origin`).
+          const wasFile = !!prev && (prev.file !== null || prev.origin !== null);
+          const name = link || wasFile ? '' : prev?.name || named.get(id) || await naming.take('name', freeName);
           const file = link ? { path: link.file, real: await realOf(link.file), revision: link.revision } : null;
           await put(path.join(dir, DRAWING), text);
           const meta: WorkMeta = {
@@ -344,6 +384,8 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
           };
           await put(path.join(dir, META), JSON.stringify(meta));
           known.set(id, meta);
+          // (Its name is in its meta from here on.)
+          named.delete(id);
           return true;
         } catch {
           // Best effort, as the autosave always was; a save to a file reports its errors.
@@ -398,10 +440,37 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
       });
     },
 
+    peek(id) {
+      if (!isWorkId(id)) return Promise.resolve(null);
+      return turns.take(id, async () => {
+        const text = await fs.readFile(path.join(dirOf(id), DRAWING), 'utf8').catch(() => null);
+        if (text === null) return null;
+        const { data, ids: used } = contentOf(text);
+        if (!data) return text;
+        const images = path.join(dirOf(id), IMAGES);
+        const files: Record<string, unknown> = isRecord(data.files) ? { ...data.files } : {};
+        let left = PEEK_PICTURES_BYTES;
+        for (const fileId of used) {
+          try {
+            const file = path.join(images, imageName(fileId));
+            const { size } = await fs.stat(file);
+            if (size > left) continue;
+            left -= size;
+            files[fileId] = JSON.parse(await fs.readFile(file, 'utf8'));
+          } catch {
+            // A picture that is missing or damaged shows as missing.
+          }
+        }
+        return JSON.stringify({ ...data, files });
+      });
+    },
+
     async list() {
-      return (await drawings()).filter((w) => !w.meta?.file || w.meta.dirty).map((w): WorkInfo => ({
+      // A draft: one somebody drew in, with anything in it (with no meta that is believed, nothing says nobody did). A file's work: one with unsaved changes.
+      const looked = (w: Looked): boolean => (w.meta?.file ? w.meta.dirty : (w.elements ?? 0) > 0 && (w.meta ? w.meta.touched : true));
+      return (await drawings()).filter(looked).map((w): WorkInfo => ({
         id: w.id,
-        name: w.meta?.name ?? '',
+        name: w.meta?.file ? '' : draftLabel(w.meta?.name ?? '', w.meta?.origin ?? null),
         createdAt: w.meta?.createdAt ?? w.at,
         updatedAt: w.at,
         file: w.meta?.file?.path ?? null,
@@ -412,8 +481,9 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
       }));
     },
 
-    async latest() {
-      return (await drawings())[0]?.id ?? null;
+    async ofFile(file) {
+      const real = await realOf(file);
+      return (await drawings()).filter((w) => !!w.meta?.file && w.meta.dirty && (w.meta.file.path === file || w.meta.file.real === real)).map((w) => w.id);
     },
 
     discard,
@@ -480,7 +550,10 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
       const done = await importedSoFar();
       if (done.some((e) => e.autosave === mark)) return null;
       const drawing = parse(text);
-      if (!drawing.ok || drawing.elements.length === 0) return null;
+      if (!drawing.ok) return null;
+      const link = await autosaveNote(userData, text);
+      // An empty drawing is nobody's — but for a file's with unsaved changes: the person emptied it and had not saved that.
+      if (drawing.elements.length === 0 && !link?.dirty) return null;
       const note = async (work: string): Promise<void> => {
         await fs.mkdir(root, { recursive: true });
         await put(path.join(root, IMPORTED), JSON.stringify({ version: 1, autosaves: [...done, { autosave: mark, work, at: now() }].slice(-MAX_IMPORTED) }));
@@ -491,7 +564,6 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
         await note(w.id);
         return null;
       }
-      const link = await autosaveNote(userData, text);
       const id = workIdFrom(now(), randomBytes(10));
       // Made under a name that is no work's, and given its id when it is whole: a start that dies on the way
       // leaves nothing that is listed, and the next start begins again (the old autosave is still there).
@@ -510,7 +582,7 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
         await put(path.join(staging, DRAWING), text);
         const meta: WorkMeta = {
           version: 1, id,
-          name: link ? '' : await freeName(),
+          name: link ? '' : await naming.take('name', freeName),
           createdAt: at, updatedAt: at,
           file: link ? { path: link.file, real: await realOf(link.file), revision: link.revision } : null,
           dirty: link ? link.dirty : true,

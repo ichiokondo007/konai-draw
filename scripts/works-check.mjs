@@ -1,14 +1,22 @@
 // The drawings the app keeps by itself, one folder each (works/<id>/; docs/architecture.md §5.10), checked in
 // the real app, started headless again and again over throwaway data folders, as the reopen check is:
-//   - the autosave of konai-draw up to 0.9.6 comes back at the first start of this one as it always did (a
-//     drawing with no file, a file's — saved, unsaved, changed meanwhile, gone), is taken in once, and is left
-//     as it was: an older konai-draw started again finds it;
-//   - what is drawn is kept a moment later, and comes back after the app is killed;
+//   - nothing comes back by itself: a start with no drawing shows the list of what there is to go on with (下書きの
+//     一覧: the drafts, the files with changes that were not saved) and a new drawing when there is nothing;
+//   - the autosave of konai-draw up to 0.9.6 is taken in once at the first start of this one, is in that list as
+//     it would have come back (a drawing with no file, a file's — unsaved, changed meanwhile, gone, emptied; a
+//     saved file's is not offered), and is left as it was: an older konai-draw started again finds it;
+//   - what is drawn is kept a moment later, and is there after the app is killed;
 //   - a work's file is believed only when its meta speaks of its drawing;
-//   - the page reaches a work only by an id, and only the one its window holds;
-//   - a drawing that replaces another gets a work of its own, with its own pictures.
+//   - the page reaches a work only by an id, and only one its window holds;
+//   - a drawing that replaces another gets a work of its own, with its own pictures; a draft that is replaced is
+//     kept, unasked, and nothing of it is lost when the app dies in between; changes the person chose not to save
+//     are gone before anything of the next drawing is kept;
+//   - the list: choosing, 捨てる (asked first; not the open drawing), the names (無題 N, the first that is free),
+//     what is not kept (a drawing nobody drew in), a hundred drafts, drawings that cannot be read or are full of
+//     pictures, a file that does not answer.
 // Each start is one step of scripts/works/main.cjs. `npm run works-check`.
 import { spawnSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,7 +27,7 @@ const electron = createRequire(import.meta.url)('electron');
 const dir = mkdtempSync(join(tmpdir(), 'konai-works-check-'));
 const WORK = join(dir, 'work');
 mkdirSync(WORK);
-const F = join(WORK, 'f.konai'), P1 = join(WORK, 'p1.konai'), P2 = join(WORK, 'p2.konai'), P3 = join(WORK, 'p3.konai'), P4 = join(WORK, 'p4.konai');
+const F = join(WORK, 'f.konai'), G = join(WORK, 'g.konai'), P1 = join(WORK, 'p1.konai'), P2 = join(WORK, 'p2.konai'), P3 = join(WORK, 'p3.konai'), P4 = join(WORK, 'p4.konai');
 let failed = false;
 const check = (name, ok, detail = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`); if (!ok) failed = true; };
 
@@ -53,7 +61,7 @@ const texts = (text) => JSON.parse(text).elements.map((el) => el.labels?.center)
 
 const ARGS = ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/works/main.cjs'];
 /** Steps that end by being killed: how they end says nothing. */
-const KILLED = new Set(['draw-kill']);
+const KILLED = new Set(['draw-kill', 'unsaved-kill', 'switch-kill']);
 /** One start of the app over `profile`: step `step` of scripts/works/main.cjs. */
 function start(step, profile) {
   console.log(`--- ${step} ---`);
@@ -99,20 +107,24 @@ if (wanted('old')) {
 if (wanted('files')) {
   const cases = [
     // step, the file as it was saved, the autosave, unsaved, what another program made of the file meanwhile (null: nothing; false: took it away)
-    ['old-saved', ['one'], ['one'], false, null],
-    ['old-unsaved', ['one'], ['one', 'two'], true, null],
-    ['old-changed', ['one'], ['one'], false, ['one', 'outside']],
-    ['old-changed-unsaved', ['one'], ['one', 'two'], true, ['one', 'outside']],
-    ['old-gone', ['one'], ['one', 'two'], true, false],
+    // … and how many works are kept after it (a saved file's, with nothing unsaved, is nobody's to look for).
+    ['old-saved', ['one'], ['one'], false, null, 0],
+    // (Saved in the step: its work is the open drawing's until the window is closed, and goes with the next start's tidying.)
+    ['old-unsaved', ['one'], ['one', 'two'], true, null, 1],
+    ['old-changed', ['one'], ['one'], false, ['one', 'outside'], 0],
+    ['old-changed-unsaved', ['one'], ['one', 'two'], true, ['one', 'outside'], 1],
+    ['old-gone', ['one'], ['one', 'two'], true, false, 1],
+    // (0.9.6 kept the note of a file whose drawing was emptied: the emptying is a change that was not saved.)
+    ['old-emptied', ['one'], [], true, null, 1],
   ];
-  for (const [step, saved, autosave, dirty, outside] of cases) {
+  for (const [step, saved, autosave, dirty, outside, left] of cases) {
     const profile = join(dir, step);
     writeFileSync(F, drawing(saved));
     oldAutosave(profile, drawing(autosave), { file: F, saved: drawing(saved), dirty });
     if (outside) writeFileSync(F, drawing(outside));
     if (outside === false) rmSync(F);
     startOverOld(step, profile);
-    check('one work is kept', kept.works(profile).length === 1, String(kept.works(profile).length));
+    check(left ? 'one work is kept' : 'no work is kept: the file has it all', kept.works(profile).length === left, String(kept.works(profile).length));
   }
 }
 
@@ -146,12 +158,13 @@ if (wanted('mismatch')) {
 if (wanted('gone')) {
   const profile = join(dir, 'gone'), works = join(profile, 'works');
   const saved = drawing(['one']);
-  // As the app leaves the work of a file that was opened and not changed — and the file is taken away meanwhile.
+  // As the app leaves the work of a file with changes that were not saved (nothing says that somebody drew in it:
+  // as a work taken in from an older konai-draw) — and the file is taken away meanwhile.
   const id = '01JGQ2X4ABCDEFGHJKMNPQRSTV', newer = '01JGQ2X5ABCDEFGHJKMNPQRSTV';
   const meta = (work, text, more) => JSON.stringify({ version: 1, id: work, name: '', createdAt: 1000, updatedAt: Date.now() - 5000, elements: JSON.parse(text).elements.length, drawing: kept.revisionOf(text), origin: null, ...more });
   mkdirSync(join(works, id), { recursive: true });
   writeFileSync(join(works, id, 'drawing.konai'), saved);
-  writeFileSync(join(works, id, 'meta.json'), meta(id, saved, { file: { path: F, real: F, revision: kept.revisionOf(saved) }, dirty: false, touched: false }));
+  writeFileSync(join(works, id, 'meta.json'), meta(id, saved, { file: { path: F, real: F, revision: kept.revisionOf(drawing(['zero'])) }, dirty: true, touched: false }));
   rmSync(F, { force: true });
   start('work-gone', profile);
   const now = kept.works(profile).find((w) => w.id === id)?.meta;
@@ -162,7 +175,7 @@ if (wanted('gone')) {
   writeFileSync(join(works, newer, 'meta.json'), meta(newer, drawing(['newer']), { name: '無題 9', updatedAt: Date.now() + 60000, file: null, dirty: true, touched: true }));
   start('work-gone-after', profile);
   const left = kept.works(profile).map((w) => texts(w.text)).sort().join(' / ');
-  check('the drawing that came back with no file is still kept when it is not the newest any more', left === 'newer / one', left);
+  check('the drawing that came with no file is still kept when it is not the newest any more', left === 'newer / one', left);
 }
 
 // ---- kept a moment after it is drawn; a drawing that replaces another; the pictures of each ----
@@ -178,10 +191,90 @@ if (wanted('kill')) {
   start('after-kill', profile);
   start('replace', profile);
   start('pictures', profile);
-  check('one work is kept: the drawing that is open', kept.works(profile).length === 1 && kept.noted(profile)?.file === P2, `${kept.works(profile).length} ${JSON.stringify(kept.noted(profile))}`);
+  check('three works are kept: the two drafts, and the file\'s changes that were not saved', kept.works(profile).length === 3 && kept.noted(profile)?.file === P2 && kept.noted(profile).dirty === true, `${kept.works(profile).length} ${JSON.stringify(kept.noted(profile))}`);
   start('pictures-back', profile);
   start('switching', profile);
+  check('the two drafts and the last file\'s work are what is kept', kept.works(profile).length === 3 && kept.noted(profile)?.file === P4, `${kept.works(profile).length} ${JSON.stringify(kept.noted(profile))}`);
   check('this konai-draw writes nothing of the old autosave', !['autosave.konai', 'autosave-file.json', 'autosave-images'].some((name) => existsSync(join(profile, name))), readdirSync(profile).join(' '));
+}
+
+// ---- the list of drafts: two drafts, choosing, 捨てる, the names; nothing to choose from ----
+if (wanted('drafts')) {
+  const profile = join(dir, 'drafts');
+  mkdirSync(profile);
+  start('two-drafts', profile);
+  check('two drafts are kept, by their names', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).sort().join(' / ') === '無題 1=a / 無題 2=b', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).join(' / '));
+  start('choose', profile);
+  check('two drafts are kept: the one that was chosen, and the new one by the name that was free', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).sort().join(' / ') === '無題 1=a / 無題 2=c', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).join(' / '));
+  start('drop-all', profile);
+  check('nothing is left of the drafts that were taken away (no folder half taken away either)', readdirSync(join(profile, 'works')).filter((name) => name !== 'imported.json').length === 0, readdirSync(join(profile, 'works')).join(' '));
+  start('nothing', profile);
+}
+
+// ---- the app dies in the middle of one drawing taking another's place ----
+if (wanted('crash')) {
+  const profile = join(dir, 'crash');
+  mkdirSync(profile);
+  writeFileSync(F, drawing(['one']));
+  writeFileSync(G, drawing(['gee']));
+  start('unsaved-kill', profile);
+  check('the app that was killed left nothing of the changes the person gave up', kept.works(profile).length === 0, kept.works(profile).map((w) => texts(w.text)).join(' / '));
+  start('unsaved-kill-after', profile);
+  start('switch-kill', profile);
+  check('the app that was killed left the draft, whole', kept.works(profile).length === 1 && texts(kept.latest(profile).text) === 'd1' && kept.latest(profile).meta?.name === '無題 1', kept.works(profile).map((w) => texts(w.text)).join(' / '));
+  start('switch-kill-after', profile);
+}
+
+// ---- something is drawn while the start is still held up ----
+if (wanted('early')) {
+  const profile = join(dir, 'early');
+  mkdirSync(profile);
+  start('early', profile);
+  start('early-after', profile);
+}
+
+// ---- what is nobody's drawing yet is not kept; what is somebody's is ----
+if (wanted('template')) {
+  const profile = join(dir, 'template');
+  mkdirSync(profile);
+  // (A template the app brings with it, as the start of every new drawing.)
+  writeFileSync(join(profile, 'settings.json'), JSON.stringify({ defaults: { template: 'three-tier' } }));
+  start('template', profile);
+}
+
+// ---- a long list; works that cannot be read, are full of pictures, or whose file does not answer ----
+if (wanted('many')) {
+  const profile = join(dir, 'many'), works = join(profile, 'works');
+  const id = (n) => `01JGQ2X4ABCDEFGHJKMNPQR${String(n).padStart(3, '0')}`;
+  const make = (work, text, more, pictures = {}) => {
+    mkdirSync(join(works, work, 'images'), { recursive: true });
+    writeFileSync(join(works, work, 'drawing.konai'), text);
+    for (const [fileId, entry] of Object.entries(pictures)) writeFileSync(join(works, work, 'images', `${Buffer.from(fileId, 'utf8').toString('hex')}.json`), JSON.stringify(entry));
+    if (more) writeFileSync(join(works, work, 'meta.json'), JSON.stringify({ version: 1, id: work, name: '', createdAt: 1000, updatedAt: 1000, file: null, dirty: true, touched: true, elements: more.elements ?? JSON.parse(text).elements.length, drawing: kept.revisionOf(text), origin: null, ...more }));
+  };
+  const at = Date.now() - 86400000;
+  for (let n = 1; n <= 100; n++) make(id(n), drawing([`d${n}`]), { name: `無題 ${n}`, updatedAt: at + n * 1000 });
+  // One whose drawing is no drawing at all (its meta speaks of it as of one); and one such with no meta.
+  const broken = id(200), lost = id(500);
+  make(broken, '{ this is not a drawing', { name: '読めない図', elements: 3, updatedAt: at - 1000 });
+  make(lost, '{ nor is this', null);
+  // One with thirty pictures of a megabyte each.
+  const heavy = id(300), big = 'A'.repeat(1024 * 1024);
+  const many = Array.from({ length: 30 }, (_, i) => ({ ...picture, id: `picture-${i}`, fileId: `big${String(i).padStart(2, '0')}`, x: 240 + (i % 6) * 80, y: 500 + Math.floor(i / 6) * 80 }));
+  const heavyText = JSON.stringify({ type: 'konai-draw', version: 2, elements: [box('heavy', 240), ...many], appState: { viewBackgroundColor: '#ffffff', zoom: 1, scrollX: 0, scrollY: 0 }, files: {} });
+  make(heavy, heavyText, { name: '絵の多い図', updatedAt: at - 2000 }, Object.fromEntries(many.map((el) => [el.fileId, { mimeType: 'image/png', dataURL: `${PIC.dataURL.slice(0, -4)}${big}` }])));
+  // A file's work with changes that were not saved, whose file does not answer: a pipe nobody writes to (not on
+  // Windows, where no such file can be made here).
+  let slow = null;
+  if (process.platform !== 'win32') {
+    const pipe = join(WORK, 'slow.konai');
+    execFileSync('mkfifo', [pipe]);
+    slow = id(400);
+    make(slow, drawing(['slow']), { file: { path: pipe, real: pipe, revision: kept.revisionOf(drawing(['was'])) }, dirty: true, updatedAt: at - 3000 });
+  }
+  writeFileSync(join(WORK, 'many.json'), JSON.stringify({ broken, heavy, slow }));
+  start('many', profile);
+  check('what cannot be read as a drawing and has no meta is in no list — and is left where it is: it may be somebody\'s work', existsSync(join(works, lost, 'drawing.konai')) && existsSync(join(works, broken, 'drawing.konai')));
 }
 
 // What may hold the folder a moment more (the app's own helpers) is waited for: one that cannot be removed is said, and fails nothing.

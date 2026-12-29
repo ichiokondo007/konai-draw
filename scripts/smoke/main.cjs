@@ -74,6 +74,15 @@ app.whenReady().then(async () => {
   if (!isUp) check('the app is started within 30 s', false, `not started ${Date.now() - startFrom} ms after it was looked for`);
   else if (Date.now() - startFrom > 1000) console.log(`ok   (slow: waited ${Date.now() - startFrom} ms for: the app to be started)`);
   await sleep(500);
+  // A start with no drawing shows the list of what there is to go on with (下書きの一覧: the drafts the steps before
+  // left) over a new drawing. The restore step chooses from it (restore.cjs); every other step begins as a person
+  // who wants a new drawing does: 新規作成 there.
+  const startList = await js(`document.getElementById('works-window').hidden ? null : [...document.querySelectorAll('#works-window .wk-card')].map((c) => ({ id: c.dataset.work, kind: c.dataset.kind, name: c.querySelector('.wk-name').textContent }))`).catch(() => null);
+  if (startList && step !== 'restore') {
+    await js(`document.getElementById('works-new').click()`);
+    for (let i = 0; i < 100 && !(await js(`document.getElementById('works-window').hidden`)); i++) await new Promise((r) => setTimeout(r, 100));
+    await sleep(300);
+  }
   // A key or a click is sent, and the page handles it when it gets to it: a moment later, or — the machine busy —
   // a second later. The wait written after it (60 ms after a key, 300 ms after a click) was all the time the page
   // had, and what was looked at after it was not there yet. So every wait of the steps begins once the page has
@@ -149,7 +158,7 @@ app.whenReady().then(async () => {
   const paste = (fileExpr) => js(`(async () => { const dt = new DataTransfer(); dt.items.add(${fileExpr}); (document.activeElement || document).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); })()`);
   const sceneFile = () => js(`JSON.parse(window.__konaiDebug.sceneText())`);
 
-  const ctx = { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile };
+  const ctx = { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile, startList };
   // The draw step ends by closing the window; it reports from the quit itself (see draw.cjs).
   if (step === 'draw') return require('./draw.cjs')(ctx);
   await require(step === 'curves' ? './curves.cjs' : step === 'mermaid' ? './mermaid.cjs' : step === 'view' ? './view.cjs' : step === 'usability' ? './usability.cjs' : step === 'saving' ? './saving.cjs' : './restore.cjs')(ctx);

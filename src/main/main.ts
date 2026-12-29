@@ -18,6 +18,7 @@ import { isSvgOfOurs } from '../core/svgContext.ts';
 import { carriedDrawing, exportBytes } from './pngExport.ts';
 import { createLiveWatch, revisionOfText } from './liveWatch.ts';
 import { registerWorksIpc } from './worksIpc.ts';
+import { draftNameFrom } from '../core/works.ts';
 import { createTurns } from './turns.ts';
 import { writeWhole } from './writeWhole.ts';
 import { claimInstance, heldSince } from './instance.ts';
@@ -189,6 +190,7 @@ function buildMenu(): Menu {
       submenu: [
         item('新規', 'CmdOrCtrl+N', 'new'),
         item('開く…', 'CmdOrCtrl+O', 'open'),
+        item('下書きの一覧…', '', 'works'),
         item('画像を挿入…', 'CmdOrCtrl+I', 'insertImage'),
         { type: 'separator' },
         item('保存', 'CmdOrCtrl+S', 'save'),
@@ -578,7 +580,8 @@ ipcMain.handle('live-check', async (): Promise<LiveChange | null> => live.look()
 // 保存 of a saved drawing: its folder, its name; main/exportPath.ts). Taken only when it is one the user chose, and
 // its folder only when it is there, as an export's (exportDialog below); the dialog asks before a file is written over,
 // and the app does when it wrote the name out (askWhere).
-ipcMain.handle('save-file', async (_e, text: unknown, file: unknown, quiet: unknown, of: unknown): Promise<string | null> => {
+// `name`: the name of a drawing with no file (a draft's: 無題 2) — what the dialog offers, as a plain file name.
+ipcMain.handle('save-file', async (_e, text: unknown, file: unknown, quiet: unknown, of: unknown, name: unknown): Promise<string | null> => {
   if (typeof text !== 'string') return null;
   let target = typeof file === 'string' && approvedPaths.has(file) ? file : null;
   const silent = quiet === true && target !== null;
@@ -586,7 +589,7 @@ ipcMain.handle('save-file', async (_e, text: unknown, file: unknown, quiet: unkn
     const own = typeof of === 'string' && approvedPaths.has(of) ? of : null;
     const there = own !== null && await folderThere(path.dirname(own));
     // (The drawing's own file, given again without its extension, is written as 保存 writes it: nothing is asked.)
-    target = await askWhere({ defaultPath: saveAsStart(own, there), filters: FILTERS }, 'konai', own);
+    target = await askWhere({ defaultPath: saveAsStart(own, there, draftNameFrom(name)), filters: FILTERS }, 'konai', own);
     if (target === null) return null;
   }
   const to = target;
@@ -669,6 +672,8 @@ registerWorksIpc({
     approvedPaths.add(file);
     handedRevisions.set(file, revisionOfText(text));
   },
+  asked: () => askedWaiting.length > 0,
+  ask: async (options) => (await showMessageBox(options)).response,
 });
 
 ipcMain.handle('load-prefs', async (): Promise<Record<string, unknown>> => {
@@ -696,11 +701,14 @@ ipcMain.handle('save-prefs', async (_e, obj: unknown): Promise<void> => {
   });
   await prefsSaved;
 });
-ipcMain.handle('confirm-discard', async (): Promise<DiscardChoice> => {
+// What is asked before a drawing with unsaved changes is replaced. Only of a drawing saved to a file: one with
+// no file is kept by the app as a draft, and nothing is asked (editor/files.ts `mayReplace`) — but for a draft
+// the app could not keep (`lost`: 'drawing'): that one would be gone, and is asked about as it always was.
+ipcMain.handle('confirm-discard', async (_e, lost: unknown): Promise<DiscardChoice> => {
   const res = await showMessageBox({
     type: 'question',
-    message: '保存していない変更があります',
-    detail: '保存しないと、いまの絵は失われます。',
+    message: lost === 'drawing' ? 'この図は、まだ保存されていません' : '保存していない変更があります',
+    detail: lost === 'drawing' ? 'この図を下書きとして残せませんでした。保存しないと、いまの絵は失われます。' : '保存しないと、前に保存したあとの変更は失われます。',
     buttons: ['保存する', '保存しない', 'キャンセル'],
     defaultId: 0,
     cancelId: 2,

@@ -54,8 +54,8 @@ jobs:
       - name: chat (the real app, a stand-in for Claude Code)
         if: ${{ !cancelled() }}
         run: npm run chat-check
-      # A drawing saved to a file comes back with its file: the real app, started again and again (headless, as the smoke test).
-      - name: reopen (the real app started again; a saved drawing comes back with its file)
+      # A file's changes that were not saved are in the list a start shows, and come with the file when chosen: the real app, started again and again (headless, as the smoke test).
+      - name: reopen (the real app started again; unsaved changes of a file are in the list, and come with the file)
         if: ${{ !cancelled() }}
         run: npm run reopen-check
       # konai-draw started by another app with a drawing (konai-note): the real app, started again and again (headless, as the smoke test).
@@ -63,7 +63,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run open-check
       # The drawings the app keeps by itself, one folder each: the real app, started again and again (headless, as the smoke test).
-      - name: works (the autosave of an older konai-draw comes back and is taken in once; kept after a kill; a work is reached by its id alone)
+      - name: works (the list of drafts; drafts kept unasked; the autosave of an older konai-draw taken in once; kept after a kill; a work is reached by its id alone)
         if: ${{ !cancelled() }}
         run: npm run works-check
       - name: package (Windows)

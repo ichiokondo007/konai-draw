@@ -5,12 +5,17 @@
 // One that becomes the app says READY, and then does what the runner asks, one request a file
 // (<control>/ask-<n>.json, answered in <control>/answer-<n>.json): standard input cannot be read by an app with
 // windows on Windows.
-//   state            what is open: its file, whether it is unsaved, its words; how often the person was asked
-//                    about unsaved work, how often the window was brought to the front, what could not be opened
+//   state            what is open: its file, whether it is unsaved, its words; the list of drafts when it is
+//                    shown (`list`: its cards, as kind:name, the open one marked; null: not shown); how often the
+//                    person was asked about unsaved work, how often the window was brought to the front, what
+//                    could not be opened
 //   draw <word>      one more box in the drawing (a change that is not saved)
 //   answer <n>       what the person answers from here on when asked about unsaved work: 0 save, 1 do not, 2 cancel
 //   menu <name>      a command of the menu (new, save)
 //   open <path>      開く from the menu, the person choosing that file
+//   works            ファイル → 下書きの一覧… from the menu (not waited for: the list stays until something is chosen)
+//   pick <n>         the n-th card of the list is pressed
+//   esc              Esc is pressed
 //   minimized        the window counts as minimized from here on, until the app restores it (`restores` in its state)
 //   close            the window is closed, as a person closes it
 // KONAI_OPEN_DOOR_LATE=<ms>: this app's door (main/door.ts) is opened that much later than it asks for it — an
@@ -124,7 +129,7 @@ app.whenReady().then(async () => {
   const js = (code) => wc.executeJavaScript(code);
   for (let i = 0; i < 240 && !(await js('!!window.__konaiDebug && window.__konaiDebug.started()').catch(() => false)); i++) await sleep(250);
   const state = async () => ({
-    ...(await js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, name: (document.getElementById('doc-name-mark').hidden ? '' : '● ') + document.getElementById('doc-name-text').textContent, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }; })()`)),
+    ...(await js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, name: (document.getElementById('doc-name-mark').hidden ? '' : '● ') + document.getElementById('doc-name-text').textContent, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), list: document.getElementById('works-window').hidden ? null : [...document.querySelectorAll('#works-window .wk-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.wk-name').textContent + (c.dataset.open === 'yes' ? '(open)' : '')).join(' | '), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent }; })()`)),
     asked: stub.asked, fronts: stub.fronts, restores: stub.restores, errors: stub.errors, problems, windows: BrowserWindow.getAllWindows().length, knocks: stub.knocks,
   });
   console.log('READY');
@@ -140,6 +145,9 @@ app.whenReady().then(async () => {
       else if (ask.cmd === 'answer') stub.answer = ask.n;
       else if (ask.cmd === 'menu') wc.send('menu', ask.name);
       else if (ask.cmd === 'open') { stub.nextOpen = { canceled: false, filePaths: [ask.path] }; wc.send('menu', 'open'); }
+      else if (ask.cmd === 'works') wc.send('menu', 'works');
+      else if (ask.cmd === 'pick') await js(`document.querySelectorAll('#works-window .wk-pick')[${Number(ask.n) || 0}].click()`);
+      else if (ask.cmd === 'esc') { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); }
       else if (ask.cmd === 'minimized') stub.minimized = true;
       else if (ask.cmd === 'close') setTimeout(() => win.close(), 100);
       else answer = { error: `unknown: ${ask.cmd}` };

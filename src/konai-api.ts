@@ -1,7 +1,7 @@
 // What the preload script gives the page as `window.konai`. Types only, no code; shared by the page and the preload.
 import type { EffectKind, ElementStyle, FileEntry } from './core/types.ts';
 import type { WindowPositions } from './core/windows.ts';
-import type { OpenedWork, WorkInfo, WorkState } from './core/works.ts';
+import type { NewWork, OpenedWork, WorkInfo, WorkState, WorksAtStart } from './core/works.ts';
 import type { NoteStyle } from './core/wrap.ts';
 import type { BlurStyle } from './core/blur.ts';
 import type { BlockArrowStyle } from './core/blockArrow.ts';
@@ -205,9 +205,9 @@ export interface KonaiApi {
    * Save to `path` when it is one the user chose before, else ask. Resolves to the path written, or null.
    * `quiet`: when the file cannot be written, no window says so (a save by itself that is tried again).
    * `of`: the file the drawing is saved to (null: none) — when the save asks, the dialog starts in its folder,
-   * offering its name (with no file: 無題.konai).
+   * offering its name. `name`: with no file, the draft's name — what the dialog offers (`無題 2.konai`; none: 無題.konai).
    */
-  saveFile(text: string, path?: string | null, quiet?: boolean, of?: string | null): Promise<string | null>;
+  saveFile(text: string, path?: string | null, quiet?: boolean, of?: string | null, name?: string | null): Promise<string | null>;
   /**
    * Ask where to save the PNG. Resolves to the path written, or null. `of`: the file the drawing is saved to
    * (null: none) — the dialog starts in its folder, offering `name`, else the drawing's name (with no file: 無題.png).
@@ -222,23 +222,31 @@ export interface KonaiApi {
   copyText(text: string): Promise<boolean>;
   /**
    * The works: the drawings the app keeps by itself, one folder each (core/works.ts, main/works.ts). Every call
-   * names the work by its id; a window writes only to the work it holds (the one it read or made last).
-   * The work a start brings back (the one changed last), or null when there is none. Called once, at the start:
-   * the autosave of an older konai-draw is taken in first.
+   * names the work by its id; a window writes only to a work it holds (one it read or made, until it lets it go).
+   * A start: the works there are to choose from, and whether this start was given a drawing. Called once, at the
+   * start: the autosave of an older konai-draw is taken in first, and what nobody will look for is tidied away.
    */
-  workResume(): Promise<string | null>;
+  worksStart(): Promise<WorksAtStart>;
   /** Work `id` for this window to show — it holds it from here on: its drawing, and its file as it is now. Null: no such work, or another window has it. */
   workRead(id: string): Promise<OpenedWork | null>;
-  /** A new work for this window (it holds it from here on, and no other): its id. Nothing is written until the first workWrite. */
-  workNew(): Promise<string>;
+  /** A new work for this window (it holds it from here on): its id, and — `draft`: the drawing has no file — its name (`name`: one to bear, when it can; else 無題 N). Nothing is written until the first workWrite. */
+  workNew(said?: { draft?: boolean; name?: string }): Promise<NewWork>;
   /** The drawing of work `id` written (without its pictures' data), with what the page says of it. False when it could not be written. */
   workWrite(id: string, text: string, said: WorkState): Promise<boolean>;
   /** Store one picture of work `id`; written once per fileId. */
   workImage(id: string, fileId: string, entry: FileEntry): Promise<void>;
-  /** The works a person would look for, the newest first: the drafts, and the files' works with unsaved changes. */
+  /** The works a person would look for, the newest first: the drafts somebody drew in, and the files' works with unsaved changes. */
   worksList(): Promise<WorkInfo[]>;
-  /** Work `id` taken away for good. False when it could not be — or a window has it open. */
+  /** The drawing of work `id` to look at (for its small picture): nothing is held or changed. Null: not to be read. */
+  workPeek(id: string): Promise<string | null>;
+  /** This window lets go of work `id`, which it holds: the work is kept, and is open no more. */
+  workLeave(id: string): Promise<boolean>;
+  /** The work that holds the changes of `file` that were not saved the time before (no window has it open); null: none. */
+  workOfFile(file: string): Promise<string | null>;
+  /** Work `id`, which this window holds, taken away (the drawing it left that is not kept). False when it could not be — or the window does not hold it. */
   workDiscard(id: string): Promise<boolean>;
+  /** Work `id`, which no window has open, taken away for good — once the person, asked by the app, said so. False: they did not, or it could not be. */
+  workThrowAway(id: string): Promise<boolean>;
   /** Whatever the preferences file holds (an empty object when it is missing or damaged); check before use. */
   loadPrefs(): Promise<Record<string, unknown>>;
   savePrefs(prefs: SavedPrefs): Promise<void>;
@@ -260,8 +268,8 @@ export interface KonaiApi {
   openAsked(file: string): Promise<OpenedFile | null>;
   /** The person is told that `more` drawings named with the one asked for were not opened (answered once they have seen it). */
   tellUnopened(more: number): Promise<void>;
-  /** Ask what to do with unsaved work. */
-  confirmDiscard(): Promise<DiscardChoice>;
+  /** Ask what to do with unsaved work. `lost`: what not saving loses — 'changes': what was changed since the file was saved (the usual); 'drawing': the whole drawing (one with no file that the app could not keep by itself). */
+  confirmDiscard(lost?: 'changes' | 'drawing'): Promise<DiscardChoice>;
   /** Register the function that saves everything before the window closes. */
   onFlush(callback: () => Promise<void> | void): void;
   /**

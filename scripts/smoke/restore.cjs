@@ -9,6 +9,20 @@ module.exports = async (ctx) => {
   const wholePng = (p) => { try { const b = fs.readFileSync(p); return b.length > 20 && b.subarray(-8).toString('hex') === '49454e44ae426082'; } catch { return false; } };
   // ---- restore ----
   const near1 = (a, b) => Math.abs(a - b) <= 1;
+  // Nothing comes back by itself: the start shows the list of drafts, with the drawing the draw step left — it
+  // is chosen there, and is then in the window as it was left.
+  check('the start shows 下書きの一覧 with the draft the step before left, by its name', JSON.stringify((ctx.startList ?? []).map((c) => `${c.kind}:${c.name}`)) === '["draft:無題 1"]', JSON.stringify(ctx.startList));
+  {
+    const card = ctx.startList?.[0];
+    // Its small picture is drawn from the drawing (there is no picture kept beside it): waited for, then looked at.
+    await until('the card\'s small picture', `document.querySelector('#works-window img.wk-thumb')?.dataset.made === 'yes'`);
+    check('its card has a small picture of the drawing', await js(`(() => { const i = document.querySelector('#works-window img.wk-thumb'); return i.src.startsWith('data:image/png') && i.naturalWidth > 0 && i.naturalWidth <= 320 && i.naturalHeight <= 320; })()`));
+    if (process.env.KONAI_SHOT_WORKS) fs.writeFileSync(process.env.KONAI_SHOT_WORKS, (await wc.capturePage()).toPNG());
+    await click(`[data-work-pick="${card?.id}"]`);
+    await until('the draft to be in the window', `document.getElementById('works-window').hidden && window.__konaiDebug.workId() === ${JSON.stringify(card?.id)}`);
+    await sleep(300);
+    check('chosen, it is in the window under its name, unsaved', await js(`document.title`) === '● 無題 1 — konai-draw' && await js(`window.__konaiDebug.state.filePath`) === null);
+  }
   let list = await els();
   check('drawing restored, including the edit made just before closing', list.length === 14, `${list.length} elements`);
   check('a blur comes back after a restart', list.some((e) => e.type === 'blur' && e.mode === 'mosaic' && e.strength === 'strong'));

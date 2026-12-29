@@ -21,10 +21,11 @@ export function exportStart(file: string | null, folderThere: boolean, name: str
 /**
  * The defaultPath of the dialog that asks where to save the drawing itself (名前を付けて保存, and 保存 of a drawing
  * with no file). `file` and `folderThere` as exportStart's: the drawing's own file is offered — its folder, its
- * name as it is — or, the folder gone, the name alone; with no file, 無題.konai.
+ * name as it is — or, the folder gone, the name alone; with no file, the draft's name (`draft`: 無題 2 →
+ * `無題 2.konai`), 無題.konai when it has none.
  */
-export function saveAsStart(file: string | null, folderThere: boolean): string {
-  if (file === null) return '無題.konai';
+export function saveAsStart(file: string | null, folderThere: boolean, draft = ''): string {
+  if (file === null) return `${draft || '無題'}.konai`;
   return folderThere ? file : path.basename(file);
 }
 

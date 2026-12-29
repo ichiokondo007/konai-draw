@@ -29,7 +29,7 @@ export interface ReopenPlan {
  * Said when the start fails before the drawing of the time before is back: the autosave is then never begun (it
  * would write over that drawing), so what is drawn this time is kept only by saving it to a file.
  */
-export const START_FAILED = '起動の途中で問題が起きました。今回描いたものは自動では保存されません。残すには、ファイルに保存してください（前回の図は、次の起動で戻ります）';
+export const START_FAILED = '起動の途中で問題が起きました。今回描いたものは自動では保存されません。残すには、ファイルに保存してください（前回までの図は消えていません。次の起動で、下書きの一覧から選べます）';
 
 /**
  * Said instead when what failed is the taking in of an older konai-draw's autosave (main/works.ts `importOld`: a

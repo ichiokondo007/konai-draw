@@ -80,9 +80,16 @@ module.exports = async (ctx) => {
   await key('r'); await drag([[900, 700], [901, 701]]);
   check('a 1px drag creates nothing', (await els()).length === 8);
   await key('v');
-  // New while there is unsaved work must ask first; the stub answers Cancel.
-  wc.send('menu', 'new'); await sleep(300);
-  check('New asks before discarding', stub.asked === 1 && (await els()).length === 8, `asked=${stub.asked}`);
+  // The drawing has no file: it is a draft, kept by the app under its name. ファイル → 下書きの一覧… shows it — as
+  // the one that is open, which cannot be taken away —; Esc closes the list and the drawing stays as it is.
+  // (A new drawing over a draft asks nothing, and the draft stays in that list: the works check.)
+  wc.send('menu', 'works');
+  for (let i = 0; i < 50 && await js(`document.getElementById('works-window').hidden`); i++) await sleep(100);
+  await sleep(300);
+  const listed = await js(`[...document.querySelectorAll('#works-window .wk-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.wk-name').textContent + ':' + (c.dataset.open ?? '') + ':' + c.querySelector('.wk-drop').disabled).join(' | ')`);
+  check('下書きの一覧 shows the drawing that is open, by its name as a draft, with no 捨てる to press', listed === 'draft:無題 1:yes:true' && await js(`document.title`) === '● 無題 1 — konai-draw', listed);
+  await key('Escape'); await sleep(300);
+  check('Esc closes the list: the drawing stays, and nothing was asked', await js(`document.getElementById('works-window').hidden`) && stub.asked === 0 && (await els()).length === 8, `asked=${stub.asked}`);
   if (process.env.KONAI_SHOT) fs.writeFileSync(process.env.KONAI_SHOT, (await wc.capturePage()).toPNG());
   await paste(pngFile(120, 60)); await sleep(400);
   list = await els(); const img = list[list.length - 1];
