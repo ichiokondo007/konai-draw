@@ -31,7 +31,7 @@ import type { History } from './core/history.ts';
 import type { KindRecord } from './core/kinds.ts';
 import type { Box, DrawElement, ElementStyle, Point } from './core/types.ts';
 import { forgetBlurScratch } from './render.ts';
-import { createEditor, modalWindowOpen } from './editor/editor.ts';
+import { createEditor } from './editor/editor.ts';
 import type { Editor, EditorState } from './editor/editor.ts';
 import { installText } from './editor/text.ts';
 import { installTopRow } from './editor/topRow.ts';
@@ -133,8 +133,8 @@ const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
   exportPng: editor.exportPng, exportSvg: editor.exportSvg, undo: editor.undo, redo: editor.redo, insertImage: editor.insertImage,
 };
 
-/** The commands of the menu that change or save the drawing: not run while a window lies over it (editor.ts: MODAL_WINDOWS). */
-const BEHIND_A_WINDOW = new Set(['save', 'saveAs', 'exportPng', 'exportSvg', 'undo', 'redo', 'insertImage']);
+/** The commands of the menu that change or save the drawing: not run while the list of drafts lies over it. */
+const BEHIND_THE_LIST = new Set(['save', 'saveAs', 'exportPng', 'exportSvg', 'undo', 'redo', 'insertImage']);
 
 async function start() {
   let startFailed = false, importFailed = false;
@@ -153,8 +153,10 @@ async function start() {
       // Counted when it has run to its end, however it ends (what it throws goes on to where it went before).
       const ended = () => { menuDone++; };
       let result: unknown;
-      // Under a window that lies over the drawing (the list of drafts…), what changes or saves the drawing does nothing.
-      const held = modalWindowOpen() && BEHIND_A_WINDOW.has(name);
+      // Under the list of drafts, what changes or saves the drawing does nothing: the list is a choice of which
+      // drawing the window has, and the one behind it is not the person's business just then. (Not so under 設定:
+      // a theme is given to the drawing there, and saved with the window still open.)
+      const held = editor.worksShown() && BEHIND_THE_LIST.has(name);
       try { result = held ? undefined : MENU_ACTIONS[name]?.(); } catch (err) { ended(); throw err; }
       if (result instanceof Promise) void result.finally(ended);
       else ended();

@@ -97,8 +97,8 @@ export const tableWindowOpen = (): boolean => [...document.querySelectorAll<HTML
 
 /**
  * The windows that lie over the whole drawing and wait for an answer (下書きの一覧, 型, 設定, テンプレート): while one
- * is open, the drawing behind it takes no keys, no clipboard, and none of the menu's commands that change or save
- * it — a key pressed on a card of the list (Delete, to be rid of the draft) is not one for the drawing behind.
+ * is open, the drawing behind it takes no keys and no clipboard — a key pressed on a card of the list (Delete, to
+ * be rid of the draft) is not one for the drawing behind. (The menu's commands: app.ts, for the list of drafts.)
  */
 export const MODAL_WINDOWS = '#works-window, #kind-window, #settings, #template-window';
 export const modalWindowOpen = (): boolean => [...document.querySelectorAll<HTMLElement>(MODAL_WINDOWS)].some((w) => !w.hidden);

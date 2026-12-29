@@ -229,7 +229,7 @@ app.whenReady().then(async () => {
     check('… and the file is as the other program left it', onDisk(F) === 'one,outside', onDisk(F));
   } else if (step === 'old-changed-unsaved') {
     const s = await chosen('file:f.konai', 'the old autosave of a file with unsaved changes, changed outside meanwhile');
-    check('the person\'s drawing comes with no file, unsaved, and that is said', s.file === null && s.dirty === true && s.texts === 'one,two' && s.title === '● f（保存されなかった変更） — konai-draw' && s.toast.includes('f.konai') && s.toast.includes('無題の図として戻しました'), JSON.stringify(s));
+    check('the person\'s drawing comes with no file, unsaved, and that is said', s.file === null && s.dirty === true && s.texts === 'one,two' && s.title === '● f（保存されなかった変更） — konai-draw' && s.toast.includes('f.konai') && s.toast.includes('下書きとして開きました'), JSON.stringify(s));
     check('the file is as the other program left it', onDisk(F) === 'one,outside', onDisk(F));
     await settled();
     const listed = await js('window.konai.worksList()');

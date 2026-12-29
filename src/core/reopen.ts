@@ -51,9 +51,9 @@ export function reopenPlan(link: ReopenedFile | null, fileIsDrawing: boolean): R
   if (link.found === 'changed' && link.text !== null && fileIsDrawing) {
     // Nothing was unsaved: the file is the newer drawing, as when it is opened.
     if (!link.dirty) return { show: 'file', file: link.file, dirty: false, say: `${name} は、閉じている間に変わっていました。今のファイルを開きました` };
-    return { show: 'autosave', file: null, dirty: true, say: `${name} は、閉じている間に変わっていました。保存していない変更を残すため、無題の図として戻しました（保存すると、保存先を選べます）` };
+    return { show: 'autosave', file: null, dirty: true, say: `${name} は、閉じている間に変わっていました。保存していない変更を残すため、下書きとして開きました（保存すると、保存先を選べます）` };
   }
-  if (link.found === 'changed') return { show: 'autosave', file: null, dirty: true, say: `${name} を図として読めないので、無題の図として戻しました` };
-  if (link.found === 'gone') return { show: 'autosave', file: null, dirty: true, say: `${name} が見つからないので、無題の図として戻しました` };
-  return { show: 'autosave', file: null, dirty: true, say: `${name} を読めないので、無題の図として戻しました` };
+  if (link.found === 'changed') return { show: 'autosave', file: null, dirty: true, say: `${name} を図として読めないので、下書きとして開きました` };
+  if (link.found === 'gone') return { show: 'autosave', file: null, dirty: true, say: `${name} が見つからないので、下書きとして開きました` };
+  return { show: 'autosave', file: null, dirty: true, say: `${name} を読めないので、下書きとして開きました` };
 }
