@@ -486,7 +486,7 @@ app.whenReady().then(async () => {
   } else if (step === 'many') {
     const ids = JSON.parse(fs.readFileSync(path.join(work, 'many.json'), 'utf8'));
     const drafts = (first ?? []).filter((c) => c.kind === 'draft'), files = (first ?? []).filter((c) => c.kind === 'file');
-    check('the list the start shows has every draft — a hundred, one that cannot be read, one full of pictures — and the file with changes', drafts.length === 102 && files.length === 1 && drafts[0].name === '無題 100' && drafts[99].name === '無題 1', `${drafts.length} ${files.length} ${drafts[0]?.name}`);
+    check('the list the start shows has every draft — a hundred, one that cannot be read, one full of pictures — and the file with changes (where one that does not answer can be made)', drafts.length === 102 && files.length === (ids.slow ? 1 : 0) && drafts[0].name === '無題 100' && drafts[99].name === '無題 1', `${drafts.length} ${files.length} ${drafts[0]?.name}`);
     // The small pictures are made for the cards in sight, one after another — not for the whole list.
     const made = () => js(`[...document.querySelectorAll('#works-body img.wk-thumb')].filter((i) => i.dataset.made).length`);
     check('the small pictures of the cards in sight are made', await until(`document.querySelector('#works-body img.wk-thumb').dataset.made === 'yes'`, 20000));
@@ -499,7 +499,7 @@ app.whenReady().then(async () => {
     await js(`document.querySelector('[data-work-pick="${ids.broken}"]').scrollIntoView()`);
     check('the card of a drawing that cannot be read has no picture', await until(`document.querySelector('img.wk-thumb[data-work="${ids.broken}"]').dataset.made === 'none'`, 20000));
     await js(`document.querySelector('[data-work-pick="${ids.broken}"]').click()`);
-    check('chosen, the person is told that it cannot be opened, and the list is still there', await until(`!document.getElementById('toast').hidden && document.getElementById('toast').textContent.includes('開けませんでした')`, 10000) && (await cards()) !== null, JSON.stringify(await now()));
+    check('chosen, the person is told that it cannot be opened, and the list is still there', await until(`!document.getElementById('toast').hidden && document.getElementById('toast').textContent.includes('開けませんでした')`, 10000) && await until(`!document.getElementById('works-window').hidden`, 20000) && (await cards()).some((c) => c.id === ids.broken), JSON.stringify(await now()));
     // The drawing full of pictures: its small picture is made from a part of them; chosen, it comes with all of them.
     const peeked = await js(`window.konai.workPeek(${JSON.stringify(ids.heavy)}).then((t) => t.length)`);
     check('the drawing full of pictures is looked at with a part of its pictures only (12 MB of 30 MB)', peeked > 1024 * 1024 && peeked < 14 * 1024 * 1024, `${peeked} bytes`);
