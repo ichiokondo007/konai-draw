@@ -641,7 +641,7 @@ try {
     check('they are in the list, as a draft', s.list === 'draft:d（保存されなかった変更）', JSON.stringify(s));
     await later.ask('pick', { n: 0 });
     s = await later.until((t) => t.texts === 'D,mine', 15000);
-    check('chosen, they come as a drawing with no file, and that is said; the file is as the other program left it', s.file === null && s.dirty === true && s.texts === 'D,mine' && s.name === '● d（保存されなかった変更）' && s.bar === '' && wordsIn(D) === 'D2', JSON.stringify(s));
+    check('chosen, they come as a draft — a drawing with no file, named after the file; no bar (the name says it); the file is as the other program left it', s.file === null && s.dirty === true && s.texts === 'D,mine' && s.name === '● d（保存されなかった変更）' && s.bar === '' && wordsIn(D) === 'D2', JSON.stringify(s));
     await closed(later);
   }
 
