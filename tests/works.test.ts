@@ -145,30 +145,78 @@ test('a work of a file notes the file, the revision the drawing is in step with,
   assert.equal(metaOf(userData, w).file?.real, join(dir, 'b.konai'));
 }));
 
-test('a write that dies between the drawing and its meta: the drawing is kept, its file is not believed', sandbox(async (userData, dir) => {
+test('a write that ends between the drawing and its meta: the meta left beside its place is believed — name, file and all', sandbox(async (userData, dir) => {
   const file = join(dir, 'a.konai');
   let dying = false;
-  const how: WorksHow = { write: async (to, data) => { if (dying && basename(to) === 'meta.json.tmp') throw coded('EIO'); await fs.writeFile(to, data); } };
+  // (As an app that is ended there: the meta is never put in its place.)
+  const how: WorksHow = { rename: async (from, to) => { if (dying && basename(to) === 'meta.json') throw coded('EIO'); await fs.rename(from, to); } };
   const works = createWorks(userData, how);
+  const id = (await works.create()).id, draft = await works.create(true);
+  const link = { file, revision: 'abc', dirty: true };
+  await works.write(id, drawing(1), { link, dirty: true, touched: true, changed: true });
+  await works.write(draft.id, drawing(1, 50), DRAFT);
+  dying = true;
+  const newer = drawing(2);
+  assert.equal(await works.write(id, newer, { link, dirty: true, touched: true, changed: true }), false);
+  assert.equal(await works.write(draft.id, drawing(3, 50), DRAFT), false);
+  assert.equal(metaOf(userData, id).drawing, revisionOfText(drawing(1)), 'meta.json speaks of the older drawing');
+  // As a later run finds it.
+  const later = createWorks(userData);
+  assert.deepEqual((await later.list()).map((w) => [w.id, w.file, w.name, w.dirty, w.elements]).sort(), [[id, file, '', true, 2], [draft.id, null, draft.name, true, 3]].sort(), 'the file\'s work is the file\'s, the draft has its name');
+  assert.deepEqual(await later.ofFile(file), [id]);
+  assert.equal((await later.create(true)).name, '無題 2', 'the name of the draft is taken');
+  assert.deepEqual(await later.tidy(new Set()), []);
+  const back = await later.read(id);
+  assert.deepEqual(JSON.parse(back?.text ?? '').elements, JSON.parse(newer).elements, 'the drawing is the newer one, whole');
+  assert.deepEqual([back?.meta?.file?.path, back?.meta?.dirty, back?.meta?.elements], [file, true, 2]);
+  // (Read by who may write: the meta is in its place from here on.)
+  assert.equal(metaOf(userData, id).drawing, revisionOfText(newer));
+  assert.deepEqual(readdirSync(join(worksDir(userData), id)).sort(), ['drawing.konai', 'meta.json']);
+}));
+
+test('a drawing neither meta speaks of (an older konai-draw ended between the two): kept, its file is not believed', sandbox(async (userData, dir) => {
+  const file = join(dir, 'a.konai');
+  const works = createWorks(userData);
   const id = (await works.create()).id;
   const link = { file, revision: 'abc', dirty: false };
   await works.write(id, drawing(1), { link, dirty: false, touched: true, changed: true });
   assert.equal((await works.read(id))?.meta?.file?.path, file);
-  dying = true;
-  const newer = drawing(2);
-  assert.equal(await works.write(id, newer, { link, dirty: false, touched: true, changed: true }), false);
-  // As a later run finds it: the newer drawing, and a meta that speaks of the older one.
+  const folder = join(worksDir(userData), id), newer = drawing(2);
+  // A meta left beside its place that speaks of another drawing is not believed either.
+  writeFileSync(join(folder, 'meta.next.json'), JSON.stringify({ ...metaOf(userData, id), drawing: revisionOfText(drawing(7)) }));
+  assert.equal((await createWorks(userData).read(id))?.meta?.file?.path, file, 'meta.json speaks of the drawing: it is the one believed');
+  writeFileSync(join(folder, 'drawing.konai'), newer);
   const later = createWorks(userData);
   const back = await later.read(id);
   assert.deepEqual(JSON.parse(back?.text ?? '').elements, JSON.parse(newer).elements, 'the drawing is the newer one, whole');
-  assert.equal(back?.meta, null, 'the meta speaks of another drawing: it is not believed');
+  assert.equal(back?.meta, null, 'the metas speak of other drawings: not believed');
   assert.deepEqual((await later.list()).map((w) => [w.id, w.file, w.dirty, w.elements]), [[id, null, true, 2]], 'it is a draft with no file, and nothing of it is called saved');
   // … and is not tidied away as a saved file's work (which its meta still calls it).
   assert.deepEqual(await later.tidy(new Set()), []);
-  assert.ok(existsSync(join(worksDir(userData), id, 'drawing.konai')));
+  assert.ok(existsSync(join(folder, 'drawing.konai')));
   // The next write makes it whole again.
   assert.equal(await later.write(id, newer, DRAFT), true);
   assert.equal((await later.read(id))?.meta?.file, null);
+  assert.deepEqual(readdirSync(folder).sort(), ['drawing.konai', 'meta.json']);
+}));
+
+test('a write under way can be waited for: settled only once the drawing and its meta are both there', sandbox(async (userData) => {
+  let held: (() => void) | null = null, reached: () => void = () => undefined;
+  const atMeta = new Promise<void>((r) => { reached = r; });
+  const works = createWorks(userData, { rename: async (from, to) => { if (basename(to) === 'meta.json') { reached(); await new Promise<void>((r) => { held = r; }); } await fs.rename(from, to); } });
+  await works.settled();
+  const id = (await works.create()).id;
+  const written = works.write(id, drawing(1), DRAFT);
+  let over = false;
+  const settled = works.settled().then(() => { over = true; });
+  await atMeta;
+  assert.ok(existsSync(join(worksDir(userData), id, 'drawing.konai')) && !existsSync(join(worksDir(userData), id, 'meta.json')), 'the drawing is there, its meta not yet');
+  await new Promise((r) => setImmediate(r));
+  assert.equal(over, false, 'not settled while the meta is not in its place');
+  (held as (() => void) | null)?.();
+  await settled;
+  assert.equal(await written, true);
+  assert.equal(metaOf(userData, id).drawing, revisionOfText(drawing(1)));
 }));
 
 test('a write that cannot be done (a full disk, a folder not to be written) leaves the work as it was', sandbox(async (userData) => {
