@@ -8,11 +8,12 @@
 
 - [Releases](https://github.com/ichiokondo007/konai-draw/releases) から、その版のファイルを落として入れる（Windows は setup.exe、Linux は AppImage）。
 - または、手元で作る：`git pull` → `npm ci` → `npm run dist`（`dist` にできる）。
+- 新しい版を入れる前に、前の版で描きかけの図を 1 つ残しておく（項目 2 で使う）。
 - 前の版の konai-draw が開いていたら、先に閉じる。
 
 ## 毎回の確認
 
-「やること → こうなれば OK」です。
+「やること → こうなれば OK」です。両方の OS で全部 OK なら、公開してよい。
 
 1. 起動する → 左上に図の名前、右上に倍率のボタン。「…」のいちばん下が、入れた版の番号
 2. 前の版で描きかけだった図 → 「下書きの一覧」に出て、押すと開く
