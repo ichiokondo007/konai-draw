@@ -103,8 +103,7 @@ export interface SavedPrefs {
  * What became of a request to the chat: sent; or not — Claude Code is not on this computer, the drawing has no
  * file yet (the agent works on the file), an answer is still coming, or it could not be handed on.
  */
-/** `elsewhere`: the conversation is in another window just now (one conversation, in one window). */
-export type ChatSent = { ok: true } | { ok: false; error: 'no-claude' | 'not-saved' | 'busy' | 'failed' | 'elsewhere' };
+export type ChatSent = { ok: true } | { ok: false; error: 'no-claude' | 'not-saved' | 'busy' | 'failed' };
 
 /**
  * Why the asset library refused a request: no root chosen yet; a malformed argument (including '..', an absolute
@@ -279,6 +278,8 @@ export interface KonaiApi {
   openAsked(file: string): Promise<OpenedFile | null>;
   /** The page is through with the drawing asked for (`file`, as onOpenAsked gave it): it is open, or could not be opened. */
   askedDone(file: string): void;
+  /** A 開く, or a save under a new name, of this page is over: a file held for its window that is not its drawing's now is let go (main.ts `takeFile`). */
+  takeDone(): void;
   /** Ask what to do with unsaved work. `lost`: what not saving loses — 'changes': what was changed since the file was saved (the usual); 'drawing': the whole drawing (one with no file that the app could not keep by itself). */
   confirmDiscard(lost?: 'changes' | 'drawing'): Promise<DiscardChoice>;
   /**

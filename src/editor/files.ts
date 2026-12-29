@@ -159,8 +159,16 @@ export function installFiles(editor: Editor): void {
 
   async function openFile() {
     if (!api || editor.action) return;
-    const pick = api.openFile;
-    await openPicked(() => pick());
+    const pick = api.openFile, told = api;
+    try {
+      await openPicked(() => pick());
+    } finally {
+      // (The file picked is held for this window from the moment it was picked — main.ts `takeFile`. Whether the
+      // window has it now is in its title; the app is told to look: a file that did not come — it could not be
+      // read as a drawing, the person said no — is nobody's again at once.)
+      editor.updateTitle();
+      told.takeDone();
+    }
   }
 
   /** The drawing `pick` gives (null: none) is opened in place of the one open — asked about first, when that has unsaved changes. */
@@ -480,7 +488,11 @@ export function installFiles(editor: Editor): void {
     // (A draft's name is what the dialog offers: 無題 2.konai.)
     const path = await api.saveFile(text, saveAs ? null : state.filePath, quiet, state.filePath, state.filePath ? null : editor.workName());
     // The drawing was replaced meanwhile, or saved elsewhere by a save begun after this one: what is open is another's.
-    if (of !== drawing || nth < answered) return false;
+    if (of !== drawing || nth < answered) {
+      // (Written under a new name, and not this window's drawing after all: the file is not held for it any longer.)
+      if (path && saveAs) { editor.updateTitle(); api.takeDone(); }
+      return false;
+    }
     if (!path) {
       if (!asks) {
         if (quiet) quietFailures++;

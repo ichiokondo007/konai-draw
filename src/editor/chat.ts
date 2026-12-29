@@ -250,7 +250,6 @@ export function installChat(editor: Editor): void {
       if (sent.error === 'no-claude') setup();
       else if (sent.error === 'not-saved') editor.toast('図を保存すると、AI に頼めます');
       else if (sent.error === 'busy') note('前の返事が、まだ終わっていません');
-      else if (sent.error === 'elsewhere') note('AI チャットは、いま別のウィンドウで使っています（そのウィンドウで「新しい会話」を押すか、そのウィンドウを閉じると、ここで使えます）');
       else error('送れませんでした。');
       // What was asked is not lost.
       if (!input.value) { input.value = text; grow(); }

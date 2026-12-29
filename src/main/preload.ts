@@ -42,6 +42,7 @@ const api: KonaiApi = {
   askedIsOpen: (file, current) => ipcRenderer.invoke('asked-is-open', file, current),
   openAsked: (file) => ipcRenderer.invoke('open-asked', file),
   askedDone: (file) => ipcRenderer.send('asked-done', file),
+  takeDone: () => ipcRenderer.send('take-done'),
   /** Ask what to do with unsaved work. Resolves to 'save', 'discard' or 'cancel'. */
   confirmDiscard: (lost) => ipcRenderer.invoke('confirm-discard', lost ?? 'changes'),
   revertFile: (file) => ipcRenderer.invoke('revert-file', file),

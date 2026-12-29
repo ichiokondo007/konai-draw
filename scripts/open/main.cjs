@@ -13,6 +13,7 @@
 //                    could not be opened; the bar that stays (`bar`: its words, then its buttons; '' when there is none);
 //                    how many windows there are (`windows`) and how many were made so far (`made`); the work the
 //                    drawing is kept as (`work`: its id, null: none). `gone: true`: that window is closed.
+//   select <key>     the element with that key is selected in the window
 //   answers <list>   what the person answers to the next questions, one after another (then as `answer` says)
 //   new-window       ファイル → 新しいウィンドウ from the menu
 //   save-as <path>   名前を付けて保存 from the menu, the person choosing that file
@@ -189,6 +190,7 @@ app.whenReady().then(async () => {
       else if (ask.cmd === 'menu') (await page()).wc.send('menu', ask.name);
       else if (ask.cmd === 'open') { stub.nextOpen = { canceled: false, filePaths: [ask.path] }; (await page()).wc.send('menu', 'open'); }
       else if (ask.cmd === 'save-as') { stub.nextSave = { canceled: false, filePath: ask.path }; (await page()).wc.send('menu', 'saveAs'); }
+      else if (ask.cmd === 'select') await (await page()).js(`(() => { const d = window.__konaiDebug; d.select(d.state.elements.filter((el) => el.key === ${JSON.stringify(ask.key)}).map((el) => el.id)); })()`);
       else if (ask.cmd === 'new-window') require('electron').Menu.getApplicationMenu().items[0].submenu.items.find((i) => i.label === '新しいウィンドウ').click();
       else if (ask.cmd === 'works') (await page()).wc.send('menu', 'works');
       else if (ask.cmd === 'pick') await (await page()).js(`document.querySelectorAll('#works-window .wk-pick')[${Number(ask.n) || 0}].click()`);

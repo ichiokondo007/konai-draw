@@ -1,7 +1,8 @@
 // The chat in the app (docs/superpowers/specs/2026-12-22-chat-design.md): the page's requests go to the person's
 // own Claude Code (chatSession.ts), started in the folder of the open drawing with this app's MCP server and no
-// other; what it says comes back to the page as notes. One conversation at a time, in one window: the window
-// that began it has it until it ends (新しい会話 there, the window closed); another window is told so meanwhile. Only a drawing the person
+// other; what it says comes back to the page as notes. Every window has its own conversation, about its own
+// drawing — its own agent, its own files to start it with —, and they may run at the same time; a window's
+// conversation ends with 新しい会話 there, or with the window. Only a drawing the person
 // opened or saved through a dialog can be talked about: its folder is what the agent may read.
 import { ipcMain } from 'electron';
 import type { WebContents } from 'electron';
@@ -49,44 +50,53 @@ async function firstThere(files: readonly string[]): Promise<string | null> {
   return null;
 }
 
-/** Registers the chat's calls; what it gives back ends the conversation (`of`: only when it is that page's — its window closes; null: the app quits). */
+/** A window's conversation: its agent, the folder it works in, the drawing it was last told of, and its two files. */
+interface Talk { session: ChatSession; root: string; told: string; files: { mcpConfig: string; promptFile: string } }
+
+/** Registers the chat's calls; what it gives back ends a conversation (`of`: that page's — its window closes; null: all of them — the app quits). */
 export function registerChatIpc(deps: Deps): { end: (of: WebContents | null) => void } {
-  let session: ChatSession | null = null;
-  /** The page the conversation is in. */
-  let owner: WebContents | null = null;
-  const mine = (page: WebContents): boolean => owner === page;
-  /** The folder the conversation's agent works in, and the drawing it was last told of. */
-  let root = '';
-  let told = '';
+  /** The conversations, by the page each is in: every window has its own, and they may run at the same time. */
+  const talks = new Map<WebContents, Talk>();
 
   const findClaude = (): Promise<string | null> => firstThere(claudeCandidates({ platform: process.platform, env: process.env, home: os.homedir() }));
-  const end = (): void => {
-    void session?.end();
-    session = null;
-    owner = null;
-    root = '';
-    told = '';
+  /**
+   * The files a conversation is started with (its MCP server's settings, its prompt): its own, under names no
+   * other conversation has — another window's does not write over them, and the tidying after a conversation
+   * that ended (新しい会話) does not take away those of the one begun right after it in the same window.
+   */
+  let made = 0;
+  const filesFor = (page: WebContents): Talk['files'] => {
+    const n = `${page.id}-${++made}`;
+    return { mcpConfig: deps.userFile(path.join('chat', `mcp-${n}.json`)), promptFile: deps.userFile(path.join('chat', `prompt-${n}.txt`)) };
+  };
+  const end = (page: WebContents): void => {
+    const talk = talks.get(page);
+    if (!talk) return;
+    talks.delete(page);
+    // (Its files go once its agent is gone: an agent that is starting may still be reading them.)
+    void Promise.resolve(talk.session.end()).catch(() => undefined).then(() => {
+      for (const file of Object.values(talk.files)) void fs.rm(file, { force: true }).catch(() => undefined);
+    });
   };
 
   ipcMain.handle('chat-status', async (): Promise<{ claude: boolean }> => ({ claude: (await findClaude()) !== null }));
 
   ipcMain.handle('chat-send', async (e, text: unknown, drawing: unknown): Promise<ChatSent> => {
     const page = e.sender;
-    // (The conversation is another window's: not this one's to go on with, and its agent is not told of this drawing.)
-    if (session && owner && owner !== page && !owner.isDestroyed()) return { ok: false, error: 'elsewhere' };
     if (typeof text !== 'string' || !text.trim() || text.length > MAX_REQUEST) return { ok: false, error: 'failed' };
     if (typeof drawing !== 'string' || !deps.approved(drawing)) return { ok: false, error: 'not-saved' };
-    if (session?.running()) return { ok: false, error: 'busy' };
+    if (talks.get(page)?.session.running()) return { ok: false, error: 'busy' };
     const claude = await findClaude();
     if (!claude) return { ok: false, error: 'no-claude' };
     const dir = workRoot(drawing, (d) => existsSync(path.join(d, '.git')));
     const name = relativeDrawing(dir, drawing);
-    if (session && dir !== root) {
+    const before = talks.get(page);
+    if (before && dir !== before.root) {
       // Another folder: the agent of the old one may not read it. A new conversation.
-      end();
+      end(page);
       deps.send(page, { kind: 'restarted' });
     }
-    const files = { mcpConfig: deps.userFile(path.join('chat', 'mcp.json')), promptFile: deps.userFile(path.join('chat', 'prompt.txt')) };
+    const files = talks.get(page)?.files ?? filesFor(page);
     try {
       await fs.mkdir(deps.userFile('chat'), { recursive: true });
       await fs.writeFile(files.mcpConfig, mcpConfig({ execPath: process.execPath, script: deps.script, appDir: deps.appDir(), workDir: dir, userData: deps.userData() }));
@@ -94,33 +104,41 @@ export function registerChatIpc(deps: Deps): { end: (of: WebContents | null) => 
     } catch {
       return { ok: false, error: 'failed' };
     }
-    if (!session) {
+    // (Asked twice in the same moment, or its window gone meanwhile: files written for a conversation that is not begun are taken away.)
+    let talk = talks.get(page);
+    if (talk?.session.running() || page.isDestroyed()) {
+      if (talk?.files !== files) for (const file of Object.values(files)) void fs.rm(file, { force: true }).catch(() => undefined);
+      return { ok: false, error: page.isDestroyed() ? 'failed' : 'busy' };
+    }
+    // (Begun meanwhile by a request of the same moment: that conversation's files are the ones.)
+    if (talk && talk.files !== files) for (const file of Object.values(files)) void fs.rm(file, { force: true }).catch(() => undefined);
+    const with_ = talk?.files ?? files;
+    if (!talk) {
       // Claude Code installed with npm is a script that needs node: its own folder is looked in too.
       const env = { ...process.env, PATH: [process.env.PATH ?? process.env.Path ?? '', path.dirname(claude)].filter(Boolean).join(path.delimiter) };
       const begun: ChatSession = createChatSession({
         claude, execPath: process.execPath, env,
         // (An agent ended for a new conversation says nothing more; this is for what was already on its way.)
-        onEvent: (event) => { if (session === begun) deps.send(page, event); },
-        onError: (why) => { if (session === begun) deps.send(page, { kind: 'error', text: why }); },
+        // What it says goes to its own page, and to no other.
+        onEvent: (event) => { if (talks.get(page)?.session === begun) deps.send(page, event); },
+        onError: (why) => { if (talks.get(page)?.session === begun) deps.send(page, { kind: 'error', text: why }); },
       });
-      session = begun;
-      owner = page;
-      root = dir;
-      told = name;
+      talk = { session: begun, root: dir, told: name, files };
+      talks.set(page, talk);
     }
     // The drawing open is another than the one the agent was told of (saved under a new name, another one opened).
-    const said = name === told ? text : `(The drawing open beside this chat is now ${JSON.stringify(name)}.)\n\n${text}`;
-    told = name;
-    session.send(said, { cwd: dir, ...files, model: process.env.KONAI_CHAT_MODEL || null });
+    const said = name === talk.told ? text : `(The drawing open beside this chat is now ${JSON.stringify(name)}.)\n\n${text}`;
+    talk.told = name;
+    talk.session.send(said, { cwd: dir, ...with_, model: process.env.KONAI_CHAT_MODEL || null });
     return { ok: true };
   });
 
   ipcMain.on('chat-answer', (e, requestId: unknown, allow: unknown) => {
-    if (mine(e.sender) && typeof requestId === 'string') session?.answer(requestId, allow === true);
+    if (typeof requestId === 'string') talks.get(e.sender)?.session.answer(requestId, allow === true);
   });
-  ipcMain.on('chat-stop', (e) => { if (mine(e.sender)) session?.stop(); });
-  ipcMain.on('chat-reset', (e) => { if (mine(e.sender)) end(); });
+  ipcMain.on('chat-stop', (e) => { talks.get(e.sender)?.session.stop(); });
+  ipcMain.on('chat-reset', (e) => { end(e.sender); });
   ipcMain.on('chat-help', () => { deps.openExternal(CLAUDE_CODE_URL); });
 
-  return { end: (of) => { if (of === null || mine(of)) end(); } };
+  return { end: (of) => { for (const page of of === null ? [...talks.keys()] : [of]) end(page); } };
 }
