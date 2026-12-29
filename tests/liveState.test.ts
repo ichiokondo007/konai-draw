@@ -107,37 +107,52 @@ const tmpIn = (userData: string): string => readdirSync(userData).filter((name) 
 
 test('the app\'s line: the last asked for is the last written; no line asked for twice is written once', sandbox(async (_dir, userData) => {
   const line = liveLine(userData);
-  line.say(entryOf('/work/a.konai'));
-  line.say(null);
-  line.say(entryOf('/work/b.konai'));
+  line.say([entryOf('/work/a.konai')]);
+  line.say([]);
+  line.say([entryOf('/work/b.konai')]);
   await line.written();
   assert.equal(JSON.parse(readFileSync(join(userData, LIVE_STATE_FILE), 'utf8')).drawings[0].file, '/work/b.konai');
-  line.say(null);
+  line.say([]);
   const once = line.written();
-  line.say(null);
+  line.say([]);
   assert.equal(line.written(), once, 'no second write for a line that is taken away already');
   await line.written();
   assert.equal(drawingsIn(userData), 0);
-  line.say(entryOf('/work/a.konai'));
+  line.say([entryOf('/work/a.konai')]);
   await line.written();
   assert.equal(drawingsIn(userData), 1, 'a line after none is written again');
   assert.equal(tmpIn(userData), '');
 }));
 
-test('the app quits: the line is taken away at once, and a write asked for just before is never begun', sandbox(async (_dir, userData) => {
+test('the app\'s lines: one for each drawing, each read by its own file; one taken away leaves the others', sandbox(async (_dir, userData) => {
   const line = liveLine(userData);
-  line.say(entryOf('/work/a.konai'));
+  line.say([{ ...entryOf('/work/a.konai'), selected: ['a1'] }, { ...entryOf('/work/b.konai'), selected: ['b1'], dirty: false }]);
+  await line.written();
+  assert.equal(drawingsIn(userData), 2);
+  assert.deepEqual(await readLiveState(userData, '/work/a.konai', Date.now()), { revision: 'abc', selected: ['a1'], dirty: true });
+  assert.deepEqual(await readLiveState(userData, '/work/b.konai', Date.now()), { revision: 'abc', selected: ['b1'], dirty: false });
+  assert.equal(await readLiveState(userData, '/work/c.konai', Date.now()), null);
+  line.say([{ ...entryOf('/work/b.konai'), selected: ['b1'] }]);
+  await line.written();
+  assert.equal(await readLiveState(userData, '/work/a.konai', Date.now()), null);
+  assert.deepEqual((await readLiveState(userData, '/work/b.konai', Date.now()))?.selected, ['b1']);
+  assert.equal(tmpIn(userData), '');
+}));
+
+test('the app quits: the line is taken away at once, and a write asked for just before is never begun',sandbox(async (_dir, userData) => {
+  const line = liveLine(userData);
+  line.say([entryOf('/work/a.konai')]);
   await line.written();
   // (As at the quit: a write is asked for, and the app is gone before it has begun.)
-  line.say(null);
-  line.say(entryOf('/work/a.konai'));
+  line.say([]);
+  line.say([entryOf('/work/a.konai')]);
   line.endNow();
   assert.equal(drawingsIn(userData), 0, 'taken away before endNow returns');
   assert.equal(tmpIn(userData), '', 'no temporary file at that moment: the process may be gone right now');
   await line.written();
   assert.equal(drawingsIn(userData), 0, 'the write asked for before is not done afterwards');
   assert.equal(tmpIn(userData), '');
-  line.say(entryOf('/work/a.konai'));
+  line.say([entryOf('/work/a.konai')]);
   await line.written();
   assert.equal(drawingsIn(userData), 0, 'nothing is written once the app quits');
   assert.equal(tmpIn(userData), '');
@@ -145,7 +160,7 @@ test('the app quits: the line is taken away at once, and a write asked for just 
 
 test('the app quits while a write is under way: its line is not put back, its temporary file not left', sandbox(async (_dir, userData) => {
   const line = liveLine(userData);
-  line.say(entryOf('/work/a.konai'));
+  line.say([entryOf('/work/a.konai')]);
   // (The write has begun: its temporary file is being written.)
   await new Promise((r) => setImmediate(r));
   line.endNow();

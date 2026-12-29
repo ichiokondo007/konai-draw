@@ -81,12 +81,12 @@ export function clearLiveStateNow(userData: string): void {
   }
 }
 
-const lineOf = (entry: LiveEntry | null): unknown => ({ version: 1, drawings: entry ? [{ ...entry, selected: entry.selected.slice(0, MAX_SELECTED) }] : [] });
+const linesOf = (entries: readonly LiveEntry[]): unknown => ({ version: 1, drawings: entries.map((entry) => ({ ...entry, selected: entry.selected.slice(0, MAX_SELECTED) })) });
 
-/** The app's line of the state file, as the app keeps it while it runs. */
+/** The app's lines of the state file — one for each window that shows a file's drawing —, as the app keeps them while it runs. */
 export interface LiveLine {
-  /** The line is to be this (null: none). Written by itself, one write after the other: the last asked for is the last written. */
-  say(entry: LiveEntry | null): void;
+  /** The lines are to be these (none: no window shows a file's drawing). Written by itself, one write after the other: the last asked for is the last written. */
+  say(entries: readonly LiveEntry[]): void;
   /**
    * The app quits: the line is taken away before this returns, and from here on nothing is written. A write
    * that goes on by itself is never begun now — the process is gone before it is done, and its temporary file
@@ -101,11 +101,12 @@ export function liveLine(userData: string): LiveLine {
   let last: Promise<void> = Promise.resolve(), none = false, ended = false;
   const told: Told = { under, stopped: () => ended };
   return {
-    say(entry) {
+    say(entries) {
       // (No line, asked for again: it is written already — a closing window asks more than once, the last time a moment before the app is gone.)
-      if (ended || (!entry && none)) return;
-      none = !entry;
-      last = last.then(() => writeJson(file, lineOf(entry), told)).catch(() => undefined);
+      if (ended || (!entries.length && none)) return;
+      none = !entries.length;
+      const lines = linesOf(entries);
+      last = last.then(() => writeJson(file, lines, told)).catch(() => undefined);
     },
     endNow() {
       ended = true;
@@ -144,7 +145,7 @@ export async function tidyLiveState(userData: string, now: number): Promise<void
 
 /** The app's line: the drawing it has open, or none (null). */
 export async function writeLiveState(userData: string, entry: LiveEntry | null): Promise<void> {
-  await writeJson(path.join(userData, LIVE_STATE_FILE), lineOf(entry));
+  await writeJson(path.join(userData, LIVE_STATE_FILE), linesOf(entry ? [entry] : []));
 }
 
 /** What the app says of `file` (an absolute path), when it has it open and said so lately; else null. */

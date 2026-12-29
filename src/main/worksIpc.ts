@@ -5,7 +5,7 @@
 // the work it leaves too: it writes that one a last time and lets it go (`work-leave`), or takes it away
 // (`work-discard`: a draft nobody drew in, a file's work the person chose not to save).
 // A work nobody holds is taken away only after the person said so, asked here (`work-throw-away`).
-// (One window today. With more windows the table is what keeps two from opening one work.)
+// (With more windows the table is what keeps two from opening one work.)
 import { ipcMain } from 'electron';
 import type { MessageBoxOptions, WebContents } from 'electron';
 import path from 'node:path';
@@ -28,10 +28,10 @@ export interface WorksHost {
   handed(file: string): string | null;
   /** A drawing comes back as `file`'s (its content now: `text`): the page may write that file again. */
   comesBack(file: string, text: string): void;
-  /** This start was given a drawing to open, which the page has not been handed yet. */
-  asked(): boolean;
-  /** A question put to the person (in a window of the app's): which button they pressed. */
-  ask(options: MessageBoxOptions): Promise<number>;
+  /** `page`'s window was given a drawing to open, which the page has not been handed yet. */
+  asked(page: WebContents): boolean;
+  /** A question put to the person (in `page`'s window): which button they pressed. */
+  ask(options: MessageBoxOptions, page: WebContents): Promise<number>;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
@@ -83,7 +83,7 @@ export function registerWorksIpc(host: WorksHost): void {
   // (app.ts) — the old autosave is still there, and the next start takes it in.
   // Then what nobody will look for is tidied away (main/works.ts `tidy`): a draft nobody drew in, a file's work
   // with nothing unsaved (the file has it all), what a start that died left half made.
-  ipcMain.handle('works-start', async (): Promise<WorksAtStart> => {
+  ipcMain.handle('works-start', async (e): Promise<WorksAtStart> => {
     takenIn ??= works().importOld();
     try {
       await takenIn;
@@ -97,7 +97,7 @@ export function registerWorksIpc(host: WorksHost): void {
       tidied = true;
       await works().tidy(new Set(holders.keys())).catch(() => []);
     }
-    return { works: await listed(), asked: host.asked() };
+    return { works: await listed(), asked: host.asked(e.sender) };
   });
 
   /**
@@ -211,7 +211,7 @@ export function registerWorksIpc(host: WorksHost): void {
   // A work in the list is taken away for good: asked first, here — the page cannot take one away without the
   // person's word. A draft goes folder and all; of a file's work only what was not saved goes (the file stays as
   // it is). Not a work a window has open.
-  ipcMain.handle('work-throw-away', async (_e, id: unknown): Promise<boolean> => {
+  ipcMain.handle('work-throw-away', async (e, id: unknown): Promise<boolean> => {
     if (!isWorkId(id) || holders.has(id)) return false;
     const work = (await works().list().catch(() => [])).find((w) => w.id === id);
     if (!work) return false;
@@ -224,7 +224,7 @@ export function registerWorksIpc(host: WorksHost): void {
       defaultId: 1,
       cancelId: 1,
       noLink: true,
-    }).catch(() => 1);
+    }, e.sender).catch(() => 1);
     // (Opened meanwhile — the question was on the screen: it stays.)
     if (pressed !== 0 || holders.has(id)) return false;
     return works().discard(id);
