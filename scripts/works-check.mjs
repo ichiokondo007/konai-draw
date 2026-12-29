@@ -17,6 +17,8 @@
 //   - closing: a file's drawing with unsaved changes is asked about (save, do not save, stay) — the changes are
 //     taken away only after "do not save", a save that fails keeps the window, no key or command reaches the
 //     drawing while the question is there; the system ending the app asks nobody and the changes are kept;
+//   - an app ended between a drawing and its meta loses neither name nor file; a window that is closed waits
+//     for a write that is under way;
 //   - a file is opened with its changes that were not saved, and a bar that stays says so; 保存済みの中身に戻す
 //     (asked first; never without the file); a file that changed meanwhile is opened as it is, never written, and
 //     the changes are a draft from then on; two works of one file; 名前を付けて保存 under another name.
@@ -330,6 +332,20 @@ if (wanted('late')) {
   writeFileSync(F, drawing(['one']));
   start('late', profile);
   check('closed unasked: the changes are kept by the app, the file is as it was', fileChanges(profile) === 'late,one' && texts(readFileSync(F, 'utf8')) === 'one', `[${fileChanges(profile)}]`);
+}
+if (wanted('cut')) {
+  const profile = join(dir, 'cut');
+  mkdirSync(profile);
+  writeFileSync(F, drawing(['one']));
+  start('cut', profile);
+  check('the meta of the last drawing is left beside its place', kept.works(profile).some((w) => existsSync(join(w.dir, 'meta.next.json'))) && fileChanges(profile) === '', `[${fileChanges(profile)}]`);
+  start('cut-after', profile);
+  check('the changes are kept by the app as the file\'s, whole; the file is as it was', fileChanges(profile) === 'last,mine,one' && texts(readFileSync(F, 'utf8')) === 'one', `[${fileChanges(profile)}]`);
+}
+if (wanted('slow')) {
+  const profile = join(dir, 'slow');
+  mkdirSync(profile);
+  start('slow', profile);
 }
 if (wanted('quit')) {
   const profile = join(dir, 'quit');

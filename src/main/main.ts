@@ -51,6 +51,8 @@ const IMAGE_TYPES: Readonly<Record<string, string>> = { png: 'image/png', jpg: '
 const MAX_IMAGE_BYTES = 20 * 1024 * 1024;
 /** How long to wait for the page to save before closing anyway. */
 const FLUSH_TIMEOUT = 2000;
+/** How much longer a write of a work that is under way then is waited for (its drawing and its meta are two files: main/works.ts) — not when the system ends the session. */
+const WORK_WRITE_WAIT = 3000;
 /** How long the page has to say that it heard the window is to be closed: one that says nothing (it hangs, or is not there yet) is not asked, and the window closes as it always did. */
 const CLOSE_HEARD_MS = 2000;
 /** For how long after the system said that it ends the session (or told the app to end) a window closes unasked. */
@@ -346,8 +348,16 @@ function createWindow(): void {
     const finish = (): void => {
       clearTimeout(timer);
       ipcMain.removeListener('flushed', heard);
-      flushed = true;
-      if (!created.isDestroyed()) created.close();
+      const close = (): void => {
+        clearTimeout(wait);
+        flushed = true;
+        if (!created.isDestroyed()) created.close();
+      };
+      let wait: NodeJS.Timeout | undefined;
+      if (endingUnasked()) return close();
+      // A page that was not done in time may have a work half written (the drawing, not yet its meta): that write is let finish.
+      wait = setTimeout(close, WORK_WRITE_WAIT);
+      void worksSettled().then(close);
     };
     // (Each page says for itself that it has written.)
     const heard = (e: IpcMainEvent): void => { if (e.sender === page) finish(); };
@@ -890,7 +900,7 @@ ipcMain.handle('copy-png', async (_e, dataUrl: unknown): Promise<boolean> => {
 // The works: the drawings the app keeps by itself, each in its own folder of the data folder (main/works.ts), and
 // which window has which open (main/worksIpc.ts). A work notes its drawing's file — a path the user opened or
 // saved — and the revision of it the drawing is in step with, so that the drawing comes back with its file.
-registerWorksIpc({
+const worksSettled = registerWorksIpc({
   userData: () => app.getPath('userData'),
   first: async () => (await instance?.first) === true,
   approved: (file) => approvedPaths.has(file),
