@@ -114,13 +114,34 @@ test('a new draft whose window is gone before it was written keeps no name; one 
   const a = await works.create(true), b = await works.create(true);
   assert.deepEqual([a.name, b.name], ['無題 1', '無題 2']);
   // (Never written: with its window gone it is no work, and its name is the next draft's.)
-  works.release(a.id);
+  await works.release(a.id);
   assert.equal((await works.create(true)).name, '無題 1');
   // (Written: it is a draft, kept — released, it is still there under its name.)
   await works.write(b.id, drawing(1), DRAFT);
-  works.release(b.id);
+  await works.release(b.id);
   assert.equal(metaOf(userData, b.id).name, '無題 2');
   assert.equal((await works.create(true)).name, '無題 3');
+}));
+
+test('a new draft whose window is gone while its first write is under way is kept, with its name', sandbox(async (userData) => {
+  // (The meta comes into its place late: a slow disk. The window is gone meanwhile.)
+  const works = createWorks(userData, { rename: async (from, to) => { if (basename(to) === 'meta.json') await new Promise((r) => setTimeout(r, 300)); await fs.rename(from, to); } });
+  const a = await works.create(true);
+  const written = works.write(a.id, drawing(2), DRAFT);
+  const released = works.release(a.id);
+  assert.equal(await written, true);
+  await released;
+  assert.equal(metaOf(userData, a.id).name, '無題 1');
+  assert.deepEqual((await works.list()).map((w) => [w.id, w.name, w.elements]), [[a.id, '無題 1', 2]]);
+  assert.equal((await works.create(true)).name, '無題 2');
+  // A first write that failed after the drawing was there: the drawing is kept all the same.
+  let failing = true;
+  const poor = createWorks(userData, { rename: async (from, to) => { if (failing && basename(to) === 'meta.json') throw new Error('no'); await fs.rename(from, to); } });
+  const b = await poor.create(true);
+  assert.equal(await poor.write(b.id, drawing(3), DRAFT), false);
+  await poor.release(b.id);
+  failing = false;
+  assert.equal((await poor.list()).some((w) => w.id === b.id && w.elements === 3), true);
 }));
 
 test('a work of a file notes the file, the revision the drawing is in step with, and whether it is saved', sandbox(async (userData, dir) => {

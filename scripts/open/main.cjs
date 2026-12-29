@@ -57,11 +57,16 @@ app.setPath('userData', profile);
 const stub = { asked: 0, answer: 2, answers: [], fronts: new Map(), errors: [], nextOpen: null, nextSave: null, knocks: 0, minimized: false, restores: 0, hold: false, release: null };
 const { endBySystem } = require('../ending.cjs');
 dialog.showMessageBox = async (...args) => {
-  stub.asked++;
   const box = args.at(-1) ?? {};
+  // The notice that a drawing could not be opened: said (`errors`), and never answered — the person leaves it on
+  // the screen. The app must go on all the same, and whoever handed the drawing over must have its answer.
+  if (box.type === 'error') { stub.errors.push(`${box.message}: ${box.detail}`); return new Promise(() => undefined); }
+  stub.asked++;
   console.log(`BOX ${JSON.stringify(`${box.message ?? ''} ${box.detail ?? ''}`)}`);
-  if (stub.hold) return { response: await new Promise((answered) => { stub.release = answered; }) };
-  return { response: stub.answers.length ? stub.answers.shift() : stub.answer };
+  // (An answer 'hold' in the list: that question stays on the screen until `release`.)
+  const next = stub.answers.length ? stub.answers.shift() : stub.answer;
+  if (stub.hold || next === 'hold') return { response: await new Promise((answered) => { stub.release = answered; }) };
+  return { response: next };
 };
 dialog.showOpenDialog = async () => stub.nextOpen ?? { canceled: true, filePaths: [] };
 dialog.showSaveDialog = async () => stub.nextSave ?? { canceled: true };

@@ -133,7 +133,7 @@ export interface Works {
   /** Work `id` is taken away, folder and all. False when it could not be. */
   discard(id: string): Promise<boolean>;
   /** The window that had work `id` is gone: a new draft that was never written is no work any more — its name (無題 N) is free for the next. */
-  release(id: string): void;
+  release(id: string): Promise<void>;
   /**
    * What nobody will look for is taken away, but for the works in `keep`: folders half taken away or half taken
    * in, works of a file with nothing unsaved (the file has it all), drafts nobody drew in or with nothing in
@@ -377,7 +377,17 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
 
   return {
     release(id) {
-      if (named.has(id)) void discard(id).catch(() => false);
+      if (!named.has(id)) return Promise.resolve();
+      // In the work's turn: a first write that is under way is over by then. Only a draft that has no drawing — never
+      // written — gives its name back; one that was written, even with its meta not yet in place, is kept whole.
+      return turns.take(id, async () => {
+        if (!named.has(id)) return;
+        const dir = dirOf(id);
+        if (await fs.access(path.join(dir, DRAWING)).then(() => true, () => false)) return;
+        named.delete(id);
+        // (What is left of it — pictures, a meta of no drawing — is no work.)
+        await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      });
     },
 
     async create(draft = false, name) {

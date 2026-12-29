@@ -84,6 +84,9 @@ interface Shown {
   titleNo: number;
   /** The files (as `fileKey`) the window was handed from outside and has not opened yet: they are this window's already — no second window is made for one. */
   claims: Set<string>;
+  /** A file (as `fileKey`) the window is about to have — picked in its 開く, or being saved to under a new name — until its title says so (or it did not come to that: `taking` is dropped after a while). */
+  taking: string | null;
+  takingTimer: NodeJS.Timeout | undefined;
   /** Closes the window: its page writes what it keeps, and the window goes. Nothing is asked. */
   leave: () => void;
   /** That drawing is a file's and has unsaved changes: it can go back to what is saved (the menu's item). */
@@ -117,9 +120,29 @@ function current(): Shown | null {
 }
 /** A file as the table of windows knows it: its real path (links followed), on Windows whatever the letters' case. */
 const keyOf = (real: string): string => (process.platform === 'win32' ? real.toLowerCase() : real);
+/** How long a file a window said it is about to have (`taking`) is held for it with no word from its page (ms). */
+const TAKING_MS = 15000;
+/**
+ * The file `key` is `w`'s from now on, before its page says so with its title — unless another window has it: that
+ * window is returned, and nothing is marked. Looked at and marked in one go (nothing is waited for in between):
+ * two windows that take one file in the same moment do not both get it.
+ */
+function takeFile(w: Shown | null, key: string): Shown | null {
+  const other = holderOf(key, w);
+  if (other || !w) return other;
+  clearTimeout(w.takingTimer);
+  w.taking = key;
+  w.takingTimer = setTimeout(() => { if (w.taking === key) w.taking = null; }, TAKING_MS);
+  return null;
+}
+function tookNot(w: Shown | null, key: string): void {
+  if (!w || w.taking !== key) return;
+  clearTimeout(w.takingTimer);
+  w.taking = null;
+}
 /** The window that has the drawing of the file `key` open, or was handed it and is about to (not `but`, not one that is closing); null: none. */
 function holderOf(key: string, but: Shown | null = null): Shown | null {
-  for (const w of windows.values()) if (w !== but && !w.closing && !w.win.isDestroyed() && (w.fileKey === key || w.claims.has(key))) return w;
+  for (const w of windows.values()) if (w !== but && !w.closing && !w.win.isDestroyed() && (w.fileKey === key || w.taking === key || w.claims.has(key))) return w;
   return null;
 }
 /** No window takes a drawing any more: every one there was is closing, or closed. (Not while the app is starting, with no window yet.) */
@@ -328,7 +351,7 @@ function createWindow(asked: string | null = null): Shown {
   const beside = current()?.win;
   const plain = beside && !beside.isDestroyed() && !beside.isMinimized() && !beside.isMaximized() && !beside.isFullScreen() ? beside.getBounds() : null;
   const created = new BrowserWindow({
-    ...(plain ? besideWindow(plain, screen.getDisplayMatching(plain).workArea) : { width: 1280, height: 800 }),
+    ...(plain ? besideWindow(plain, screen.getDisplayMatching(plain).workArea, [...windows.values()].filter((o) => !o.win.isDestroyed() && !o.win.isMinimized()).map((o) => o.win.getBounds())) : { width: 1280, height: 800 }),
     minWidth: 640,
     minHeight: 480,
     title: APP_NAME,
@@ -345,7 +368,7 @@ function createWindow(asked: string | null = null): Shown {
   // The window's row of the table, until it is closed.
   const w: Shown = {
     id: page.id, win: created, pageReady: false, drawingFile: null, fileKey: null, keying: Promise.resolve(), titleNo: 0,
-    claims: new Set(asked === null ? [] : [keyOf(asked)]), leave: () => leave(),
+    claims: new Set(asked === null ? [] : [keyOf(asked)]), taking: null, takingTimer: undefined, leave: () => leave(),
     revert: false, closing: false, closeAsked: null, dialogsOpen: 0,
     askedWaiting: asked === null ? [] : [asked],
     live: createLiveWatch({ onChange: (change) => tellChange(w, change) }),
@@ -474,25 +497,40 @@ function askClose(w: Shown): Promise<boolean> {
  * first, and the app stays. When the system ends the session nobody is asked (see `systemEnds`).
  */
 let quitAsking = false;
+/** How many questions about unsaved changes were put on the screen (confirm-discard): 終了 asks its windows again after a round that showed one. */
+let closeQuestions = 0;
+/** 終了 asks a window once more (a round after the first). */
+let quitAgain = false;
 async function quitAll(): Promise<void> {
   if (quitAsking) return;
   quitAsking = true;
   try {
     const agreed: Shown[] = [];
-    for (const w of [...windows.values()]) {
+    // Asked round after round, until a round shows no question: while one window's question was on the screen
+    // the person may have drawn in a window that had answered — that one is asked again (its page asks nothing
+    // when its drawing is as it was at its answer: files.ts `mayClose`), not closed with changes nobody was asked about.
+    for (let round = 0, shown = -1; shown !== closeQuestions && round < 20; round++) {
+      shown = closeQuestions;
+      agreed.length = 0;
+      for (const w of [...windows.values()]) {
       if (endingUnasked()) break;
       if (w.closing || w.win.isDestroyed() || w.win.webContents.isDestroyed() || w.win.webContents.isCrashed()) continue;
       let may = false;
       if (w.closeAsked || w.dialogsOpen === 0) {
-        if (w.revert) front(w);
+        // (In a later round only the window that does ask comes to the front: see confirm-discard.)
+        if (w.revert && round === 0) front(w);
+        quitAgain = round > 0;
         may = await askClose(w);
+        quitAgain = false;
       } else front(w);
       if (may || endingUnasked()) {
         agreed.push(w);
         continue;
       }
-      for (const a of agreed) if (!a.closing && !a.win.isDestroyed() && !a.win.webContents.isDestroyed()) a.win.webContents.send('close-kept');
+      // (Every window: one that agreed in a round before, and was not come to in this one, stays too.)
+      for (const a of windows.values()) if (!a.closing && !a.win.isDestroyed() && !a.win.webContents.isDestroyed()) a.win.webContents.send('close-kept');
       return;
+      }
     }
     for (const w of [...windows.values()]) w.leave();
   } finally {
@@ -583,12 +621,17 @@ ipcMain.handle('open-file', async (e): Promise<OpenedFile | null> => {
   const res = await showOpenDialog({ properties: ['openFile'], filters: [...FILTERS, CARRYING_PNG, ALL_FILES] }, e.sender);
   if (res.canceled || !res.filePaths[0]) return null;
   // Open in another window: that window comes to the front, and this one stays as it is.
-  const other = holderOf(keyOf(await realOf(res.filePaths[0])), shownOf(e.sender));
+  // (This window's from here on, before its page says so: another window that picks it meanwhile is turned away.)
+  // (A picture is opened as a drawing with no file: it is nobody's.)
+  const me = shownOf(e.sender), key = keyOf(await realOf(res.filePaths[0]));
+  const other = path.extname(res.filePaths[0]).toLowerCase() === '.png' ? null : takeFile(me, key);
   if (other) {
     front(other);
     return null;
   }
-  return readOpened(res.filePaths[0]);
+  const opened = await readOpened(res.filePaths[0]);
+  if (opened === null) tookNot(me, key);
+  return opened;
 });
 
 // ---- one app over a data folder; konai-draw <drawing>: a drawing named when the app is started (docs/architecture.md §5.31) ----
@@ -637,6 +680,14 @@ function openInWindow(file: string): void {
   if (canShow) front(createWindow(file));
   else if (!startFiles.some((f) => keyOf(f) === keyOf(file))) startFiles.push(file);
 }
+/**
+ * The person is told that a drawing handed to the app is not there. In a window of its own that nothing waits
+ * for: the app goes on meanwhile (other drawings are handed over and opened), and whoever handed the file over has
+ * its answer already. (Before the app can show anything — it is starting — once it can.)
+ */
+function tellMissing(file: string): void {
+  void app.whenReady().then(() => dialog.showMessageBox({ type: 'error', title: APP_NAME, message: '開けませんでした', detail: file, buttons: ['OK'], noLink: true })).catch(() => undefined);
+}
 /** A knock at the door: another konai-draw was started — with `file`, or (`show`) with no drawing at all. */
 async function answerKnock({ file, take, show = false }: Knock): Promise<DoorAnswer> {
   const first = (await instance?.first) === true;
@@ -661,9 +712,16 @@ async function answerKnock({ file, take, show = false }: Knock): Promise<DoorAns
   }
   if (!take) return { has: false, first, taken: false };
   // A file that is not there gets no window: the person is told (as when it cannot be opened), and that is all.
+  // (Answered first, and the notice not waited for: the start that handed it over is gone, and the app goes on.)
   if (!(await isThere(file))) {
-    dialog.showErrorBox('開けませんでした', file);
+    tellMissing(file);
     return { has: false, first, taken: true };
+  }
+  // (Looked at once more: the same drawing handed over in the same moment got its window meanwhile.)
+  const meanwhile = holderOf(keyOf(file));
+  if (meanwhile) {
+    front(meanwhile);
+    return { has: true, first, taken: false };
   }
   // A window of its own. (Taken before the app can make windows too — it is starting: opened once it can.)
   openInWindow(file);
@@ -909,6 +967,7 @@ ipcMain.handle('live-check', async (e): Promise<LiveChange | null> => shownOf(e.
 ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unknown, of: unknown, name: unknown): Promise<string | null> => {
   if (typeof text !== 'string') return null;
   let target = typeof file === 'string' && approvedPaths.has(file) ? file : null;
+  let taken: string | null = null;
   const silent = quiet === true && target !== null;
   if (!target) {
     const own = typeof of === 'string' && approvedPaths.has(of) ? of : null;
@@ -917,7 +976,11 @@ ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unkno
     target = await askWhere({ defaultPath: saveAsStart(own, there, draftNameFrom(name)), filters: FILTERS }, 'konai', own, e.sender);
     if (target === null) return null;
     // Another window's drawing is that file: not written — one file is open in one window.
-    if (holderOf(keyOf(await realOf(target)), shownOf(e.sender))) {
+    // (And this window's from here on, before its page says so: see `takeFile`.)
+    const key = keyOf(await realOf(target));
+    taken = key;
+    if (takeFile(shownOf(e.sender), key)) {
+      taken = null;
       await showMessageBox({
         type: 'warning',
         message: `「${path.basename(target)}」は、別のウィンドウで開いています`,
@@ -932,7 +995,11 @@ ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unkno
   return saves.take(to, async () => {
     // What the app writes itself is not a change from outside (see liveWatch.ts): written through the window's watch.
     const put = (justBefore: () => Promise<void>): Promise<boolean> => writeDrawing(to, text, justBefore, silent);
-    if (!(await (w ? w.live.write(to, text, put) : put(async () => undefined)))) return null;
+    if (!(await (w ? w.live.write(to, text, put) : put(async () => undefined)))) {
+      // (Not written: the file is not this window's after all.)
+      if (taken !== null) tookNot(w, taken);
+      return null;
+    }
     approvedPaths.add(to);
     handedRevisions.set(to, revisionOfText(text));
     tellLive();
@@ -1076,10 +1143,17 @@ ipcMain.handle('revert-file', async (e, file: unknown): Promise<RevertedFile> =>
 // What is asked before a drawing with unsaved changes is replaced. Only of a drawing saved to a file: one with
 // no file is kept by the app as a draft, and nothing is asked (editor/files.ts `mayReplace`) — but for a draft
 // the app could not keep (`lost`: 'drawing'): that one would be gone, and is asked about as it always was.
+// It says which drawing it is about (the file's name; a draft's name as its title has it): with several windows —
+// 終了 asks each in turn — the person knows what they answer for.
 ipcMain.handle('confirm-discard', async (e, lost: unknown): Promise<DiscardChoice> => {
+  closeQuestions++;
+  const w = shownOf(e.sender);
+  if (w && quitAgain) front(w);
+  const name = w?.drawingFile ? path.basename(w.drawingFile) : w && !w.win.isDestroyed() ? w.win.getTitle().replace(/^● /, '').replace(` — ${APP_NAME}`, '') : '';
+  const about = name ? `「${name.slice(0, 80)}」` : 'この図';
   const res = await showMessageBox({
     type: 'question',
-    message: lost === 'drawing' ? 'この図は、まだ保存されていません' : '保存していない変更があります',
+    message: lost === 'drawing' ? `${about}は、まだ保存されていません` : `${about}に、保存していない変更があります`,
     detail: lost === 'drawing' ? 'この図を下書きとして残せませんでした。保存しないと、いまの絵は失われます。' : '保存しないと、前に保存したあとの変更は失われます。',
     buttons: ['保存する', '保存しない', 'キャンセル'],
     defaultId: 0,
@@ -1131,7 +1205,12 @@ ipcMain.on('set-title', (e, text: unknown, file: unknown, dirty: unknown) => {
     w.drawingFile = now;
     const n = ++w.titleNo;
     const real = now === null ? Promise.resolve(null) : realOf(now);
-    w.keying = w.keying.then(() => real).then((r) => { if (n === w.titleNo) w.fileKey = r === null ? null : keyOf(r); });
+    w.keying = w.keying.then(() => real).then((r) => {
+      if (n !== w.titleNo) return;
+      w.fileKey = r === null ? null : keyOf(r);
+      // (What it was about to have, it has.)
+      if (w.taking !== null && w.taking === w.fileKey) tookNot(w, w.taking);
+    });
   }
   w.revert = w.drawingFile !== null && dirty === true;
   showRevert();
@@ -1306,8 +1385,14 @@ app.whenReady().then(async () => {
   void tidyLiveState(app.getPath('userData'), Date.now());
   Menu.setApplicationMenu(buildMenu());
   // The app can make windows from here on: one for each drawing the start was given (and those handed to it meanwhile), else one.
+  // A drawing named that is not there gets no window (as one handed to the app that runs): the person is told.
+  // With none that is there, the start is one with no drawing.
+  const named = startFiles.splice(0), there = await Promise.all(named.map(isThere));
   canShow = true;
-  if (startFiles.length) for (const file of startFiles.splice(0)) createWindow(file);
+  // (Those handed over while that was looked at: each its window, too.)
+  const files = [...named.filter((_f, i) => there[i]), ...startFiles.splice(0).filter((f) => !named.some((n) => keyOf(n) === keyOf(f)))];
+  for (const file of named.filter((_f, i) => !there[i])) tellMissing(file);
+  if (files.length) for (const file of files) createWindow(file);
   else createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

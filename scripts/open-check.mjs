@@ -399,7 +399,36 @@ try {
     s = await cold.until((t) => t.file === A, 15000);
     const b = await cold.until((t) => t.file === B, 15000, 1);
     check('each is opened in a window of its own; nobody is asked or told anything', s.file === A && s.texts === 'A,mine' && b.file === B && b.texts === 'B' && b.asked === 0 && b.windows === 2 && b.made === 2 && !/BOX/.test(cold.out()), `${JSON.stringify(s)} ${JSON.stringify(b)} ${cold.out().slice(0, 300)}`);
-    await closedAll(cold, [1, 0]);
+    // One drawing handed over by four starts in the same moment, six times: one window each time, never two of one file.
+    const twice = [];
+    for (let i = 0; i < 6; i++) {
+      const R = drawing(`r${i}.konai`, `R${i}`);
+      const all = await Promise.all([0, 1, 2, 3].map(() => handsOver(P10, [R])));
+      await cold.until((t) => t.windows >= 3 + i, 20000);
+      await sleep(700);
+      const t = await cold.ask('state');
+      if (!all.every((h) => h.ok) || t.windows !== 3 + i || t.made !== 3 + i) twice.push(`r${i}: ${t.windows} windows, ${t.made} made, ${all.filter((h) => !h.ok).map((h) => h.detail).join(' ')}`);
+    }
+    check('one drawing handed over by four starts at once (six times over): one window for it each time', twice.length === 0, twice.join(' | '));
+    await closedAll(cold, [7, 6, 5, 4, 3, 2, 1, 0]);
+  }
+
+  console.log('--- a drawing that is there and one that is not, named at a start with none running ---');
+  {
+    const P22 = join(dir, 'profile 22');
+    mkdirSync(P22);
+    const part = start(P22, [A, join(WORK, 'not there.konai')]);
+    check('konai-draw a.konai <a file that is not there> becomes the app', await part.ready(), part.err());
+    s = await part.until((t) => t.file === A && t.errors.length === 1, 15000);
+    await sleep(700);
+    s = await part.ask('state');
+    check('one window, with a.konai — none for the file that is not there, of which the person is told (and the notice is not waited for)', s.file === A && s.windows === 1 && s.made === 1 && s.errors.length === 1 && s.errors[0].includes('not there.konai') && s.asked === 0, JSON.stringify(s));
+    await closed(part);
+    const none = start(P22, [join(WORK, 'not there.konai')]);
+    check('konai-draw <a file that is not there> becomes the app', await none.ready(), none.err());
+    s = await none.until((t) => t.errors.length === 1, 15000);
+    check('one window, as a start with no drawing; the person is told', s.file === null && s.windows === 1 && s.made === 1 && s.errors.length === 1, JSON.stringify(s));
+    await closedAll(none, [0]);
   }
 
   console.log('--- the app that holds the data folder is slow to open its door; konai-draw (no drawing) meanwhile ---');
@@ -840,13 +869,28 @@ try {
     await sleep(1000);
     f = await three.ask('state');
     check('終了 again, "cancel" in the first: the others are not asked; the app stays', three.child.exitCode === null && f.asked === 3 && f.windows === 3 && f.dirty === true, JSON.stringify(f));
+    check('each question says which drawing it is about', three.out().includes('「f.konai」に、保存していない変更があります') && three.out().includes('「g.konai」に、保存していない変更があります'), three.out().split('\n').filter((l) => l.startsWith('BOX')).join(' '));
+    // "Save" in the first; while the second's question is on the screen, the first is drawn in. Then "do not save"
+    // in the second: the first is asked again (not closed with a change nobody was asked about) — "cancel": all stay.
+    await three.ask('answers', { list: [0, 'hold', 2] });
+    await three.ask('quit');
+    f = await three.until((t) => t.asked === 5 && t.dirty === false, 15000);
+    check('終了, "save" in the first: saved; the second\'s question is on the screen', f.asked === 5 && f.dirty === false && wordsIn(F) === 'F,f2', JSON.stringify(f));
+    await three.ask('draw', { word: 'f3' });
+    await three.until((t) => t.dirty === true, 10000);
+    await three.ask('release', { n: 1 });
+    f = await three.until((t) => t.asked === 6, 15000);
+    await sleep(1500);
+    f = await three.ask('state');
+    g = await three.until((t) => t.work !== null, 10000, 1);
+    check('drawn in meanwhile, the first window is asked again; "cancel" — no window closes, nothing more is saved, and what the second gave up is kept again', three.child.exitCode === null && f.asked === 6 && f.windows === 3 && f.dirty === true && f.texts === 'F,f2,f3' && wordsIn(F) === 'F,f2' && g.dirty === true && g.texts === 'G,g2' && g.work !== null && wordsIn(G) === 'G', `${JSON.stringify(f)} ${JSON.stringify(g)}`);
     // "Save" in the first, "do not save" in the second: all close.
     await three.ask('answers', { list: [0, 1] });
     await three.ask('quit');
     const end = await three.within(30000);
     if (!end) three.child.kill('SIGKILL');
     check('終了 once more, "save" and "do not save": every window closes, and the app ends', !!end && end.status === 0, `${JSON.stringify(end)} ${three.err()}`);
-    check('f.konai has its change, g.konai is as it was saved', wordsIn(F) === 'F,f2' && wordsIn(G) === 'G', `${wordsIn(F)} / ${wordsIn(G)}`);
+    check('f.konai has its changes, g.konai is as it was saved', wordsIn(F) === 'F,f2,f3' && wordsIn(G) === 'G', `${wordsIn(F)} / ${wordsIn(G)}`);
     const after = start(P21, []);
     check('started again', await after.ready(), after.err());
     await sleep(500);

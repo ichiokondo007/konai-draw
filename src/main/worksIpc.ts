@@ -59,7 +59,7 @@ export function registerWorksIpc(host: WorksHost): () => Promise<void> {
         if (holder !== pageId) continue;
         holders.delete(work);
         // (A new draft nobody drew in: with its window gone, its name is free for another window's.)
-        made?.release(work);
+        void made?.release(work);
       }
     });
   }

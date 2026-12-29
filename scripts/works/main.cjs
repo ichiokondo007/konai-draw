@@ -690,7 +690,7 @@ app.whenReady().then(async () => {
     const listed = async () => (await js('window.konai.worksList()')).map((w) => `${w.file ? `file:${path.basename(w.file)}` : `draft:${w.name}`}${w.open ? '(open)' : ''}`).join(' | ');
     /** The works on the disk that hold unsaved changes of a file. */
     const leftOver = () => kept.works(profile).filter((w) => w.meta?.file && w.meta.dirty).map((w) => `${path.basename(w.meta.file.path)}=${texts(w.text)}`).join(' / ');
-    const CLOSE_BOX = { message: '保存していない変更があります', buttons: '保存する/保存しない/キャンセル' };
+    const CLOSE_BOX = { message: '「f.konai」に、保存していない変更があります', buttons: '保存する/保存しない/キャンセル' };
     const isCloseBox = (box) => !!box && box.message === CLOSE_BOX.message && box.buttons === CLOSE_BOX.buttons && box.detail.includes('失われます');
 
     if (step === 'close-ask') {
@@ -1058,6 +1058,52 @@ app.whenReady().then(async () => {
     check('chosen, the draft of the window that was closed comes into this one', await pick(two) && (await now()).texts === 'two', JSON.stringify(await now()));
     await settled();
     check('both drafts are as they were left', onDiskNames() === '無題 1=more,one / 無題 2=two', onDiskNames());
+    // A third window, on a slow disk: its new draft's first write is still under way when the window is gone
+    // (the meta comes 7 s late; the window waits 5 s at most). What was written is a draft, kept — not taken away with the window.
+    require('electron').Menu.getApplicationMenu().items[0].submenu.items.find((i) => i.label === '新しいウィンドウ').click();
+    await waitFor(() => BrowserWindow.getAllWindows().length === 2, 15000);
+    const win3 = BrowserWindow.getAllWindows().find((w) => w !== win), wc3 = win3.webContents;
+    const until3 = async (code, ms = 10000) => { const end = Date.now() + ms; for (;;) { if (await wc3.executeJavaScript(code).catch(() => false)) return true; if (Date.now() > end) return false; await sleep(80); } };
+    await until3(`!document.getElementById('works-window').hidden`, 30000);
+    await wc3.executeJavaScript(`document.getElementById('works-new').click()`);
+    check('a third window, a new drawing chosen in its list: 無題 3', await until3(`window.__konaiDebug?.started() && document.title === '無題 3 — konai-draw'`, 30000), await wc3.executeJavaScript('document.title'));
+    slowDisk.metaLate = 7000;
+    await wc3.executeJavaScript(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240, y: 300, width: 160, height: 80, labels: { center: 'three' } } }])`);
+    await waitFor(() => onDiskNames().includes('=three'), 15000);
+    win3.close();
+    const goneAt = Date.now();
+    const closed3 = await waitFor(() => BrowserWindow.getAllWindows().length === 1, 15000);
+    slowDisk.metaLate = 0;
+    check('closed while its first write is under way: the window goes without the write', closed3 && !onDiskNames().includes('無題 3=three'), `${Date.now() - goneAt} ms ${onDiskNames()}`);
+    check('the draft it wrote is kept, with its name, once the write is over', await waitFor(() => onDiskNames() === '無題 1=more,one / 無題 2=two / 無題 3=three', 15000), onDiskNames());
+    await sleep(1000);
+    check('and stays', onDiskNames() === '無題 1=more,one / 無題 2=two / 無題 3=three', onDiskNames());
+  } else if (step === 'elsewhere') {
+    // ---- a file's changes the app kept (its work, in the list), and that file open in another window: the work is not read into this one ----
+    const ONE = '01JGQ2X4ABCDEFGHJKMNPQRSTV';
+    check('the start offers the changes the app kept of f.konai', said(first).includes('f.konai'), said(first));
+    await esc();
+    await until(`document.getElementById('works-window').hidden`, 5000);
+    require('electron').Menu.getApplicationMenu().items[0].submenu.items.find((i) => i.label === '新しいウィンドウ').click();
+    await waitFor(() => BrowserWindow.getAllWindows().length === 2, 15000);
+    const win2 = BrowserWindow.getAllWindows().find((w) => w !== win), wc2 = win2.webContents;
+    const until2 = async (code, ms = 10000) => { const end = Date.now() + ms; for (;;) { if (await wc2.executeJavaScript(code).catch(() => false)) return true; if (Date.now() > end) return false; await sleep(80); } };
+    await until2(`!document.getElementById('works-window').hidden`, 30000);
+    await wc2.executeJavaScript(`document.getElementById('works-new').click()`);
+    await until2(`window.__konaiDebug?.started() && document.getElementById('works-window').hidden`, 30000);
+    // The second window's own drawing is saved to f.konai — the file is that window's now, with a work of its own.
+    await wc2.executeJavaScript(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240, y: 300, width: 160, height: 80, labels: { center: 'other' } } }])`);
+    stub.nextSave = { canceled: false, filePath: F };
+    wc2.send('menu', 'saveAs');
+    const there = await until2(`window.__konaiDebug.state.filePath === ${JSON.stringify(F)} && !window.__konaiDebug.state.dirty`, 15000);
+    stub.nextSave = null;
+    check('f.konai is the second window\'s drawing, saved', there && texts(fs.readFileSync(F, 'utf8')) === 'other', await wc2.executeJavaScript('document.title'));
+    const held = await wc2.executeJavaScript('window.__konaiDebug.workId()');
+    // (The changes the app kept of the file as it was are in the list still, nobody's: not read into a window while the file is open in another.)
+    const got = await js(`Promise.all([window.konai.workRead(${JSON.stringify(ONE)})])`);
+    check('its kept changes are not read into the first window (the file is open in the other one), which stays as it is', JSON.stringify(got) === '[null]' && held !== ONE && (await now()).file === null && (await now()).texts === '', `${JSON.stringify(got?.map((g) => g && { ...g, text: undefined }))?.slice(0, 500)} second holds ${held} ${JSON.stringify(await now())}`);
+    win2.close();
+    await waitFor(() => BrowserWindow.getAllWindows().length === 1, 15000);
   } else check(`a step named ${step}`, false);
 
   // (old-blocked: the failed start is written to the console, and nothing else.)

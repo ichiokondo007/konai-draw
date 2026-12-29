@@ -346,6 +346,8 @@ export function installFiles(editor: Editor): void {
     if (!state.filePath) return true;
     if (state.dirty && state.live?.linked && state.live.autosave) await saveFile(false, true).catch(() => false);
     if (!state.dirty) return true;
+    // (Asked again — 終了 asks its windows until none has a question: the person chose not to save, and the drawing is as it was then.)
+    if (editor.droppedStill()) return true;
     await editor.flushAutosave();
     const of = drawing;
     const choice = await editor.ask(() => api.confirmDiscard('changes'));

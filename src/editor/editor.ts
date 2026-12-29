@@ -505,6 +505,8 @@ export interface Editor {
   dropWork(): Promise<void>;
   /** The work given up as the window was to close is kept again: the window stays after all. */
   keepDropped(): void;
+  /** The person chose not to save (dropWork), and the drawing has not changed since. */
+  droppedStill(): boolean;
   /**
    * The bar that tells of changes that were not saved (noticeBar.ts) — it stays until it is closed, or what it
    * speaks of is over. `untilChanged`: it goes once something is drawn or the drawing is saved. `actions`: its
@@ -1375,7 +1377,7 @@ export function createEditor(): Editor {
     pickWork: notInstalled('pickWork'),
     closeWorks: () => undefined,
     worksShown: () => false,
-    ask, asking: () => questions > 0, dropWork, keepDropped,
+    ask, asking: () => questions > 0, dropWork, keepDropped, droppedStill: () => droppedAt !== -1 && droppedAt === state.edits,
     showNotice: () => undefined, hideNotice: () => undefined, watchNotice: () => undefined,
     mayClose: notInstalled('mayClose'), closeKept: notInstalled('closeKept'), revertToSaved: notInstalled('revertToSaved'),
     openFile: notInstalled('openFile'), openAsked: notInstalled('openAsked'),
