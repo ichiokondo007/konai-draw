@@ -139,7 +139,7 @@ test('the app\'s lines: one for each drawing, each read by its own file; one tak
   assert.equal(tmpIn(userData), '');
 }));
 
-test('the app quits: the line is taken away at once, and a write asked for just before is never begun',sandbox(async (_dir, userData) => {
+test('the app quits: the line is taken away at once, and a write asked for just before is never begun', sandbox(async (_dir, userData) => {
   const line = liveLine(userData);
   line.say([entryOf('/work/a.konai')]);
   await line.written();

@@ -16,6 +16,7 @@ const api: KonaiApi = {
   // The works (main/worksIpc.ts): always by a work's id.
   worksStart: () => ipcRenderer.invoke('works-start'),
   workRead: (id) => ipcRenderer.invoke('work-read', id),
+  workFront: (id) => ipcRenderer.invoke('work-front', id),
   workNew: (said) => ipcRenderer.invoke('work-new', said ?? {}),
   workWrite: (id, text, said) => ipcRenderer.invoke('work-write', id, text, said),
   /** Store one picture of a work; written once per fileId. */
@@ -35,12 +36,12 @@ const api: KonaiApi = {
   setTitle: (text, file, dirty) => ipcRenderer.send('set-title', text, file ?? null, dirty === true),
   /** A drawing named when konai-draw was started (again): handed over once the page says it is there. */
   onOpenAsked: (callback) => {
-    ipcRenderer.on('open-asked', (_e, file: string, more?: number) => callback(file, more ?? 0));
+    ipcRenderer.on('open-asked', (_e, file: string) => callback(file));
     ipcRenderer.send('open-asked-ready');
   },
   askedIsOpen: (file, current) => ipcRenderer.invoke('asked-is-open', file, current),
   openAsked: (file) => ipcRenderer.invoke('open-asked', file),
-  tellUnopened: (more) => ipcRenderer.invoke('tell-unopened', more),
+  askedDone: (file) => ipcRenderer.send('asked-done', file),
   /** Ask what to do with unsaved work. Resolves to 'save', 'discard' or 'cancel'. */
   confirmDiscard: (lost) => ipcRenderer.invoke('confirm-discard', lost ?? 'changes'),
   revertFile: (file) => ipcRenderer.invoke('revert-file', file),
@@ -55,6 +56,7 @@ const api: KonaiApi = {
       ipcRenderer.send('close-answer', n, may);
     }
   }),
+  onCloseKept: (callback) => ipcRenderer.on('close-kept', () => callback()),
   /** Register the function that saves everything before the window closes. */
   onFlush: (callback) => ipcRenderer.on('flush', async () => {
     try {

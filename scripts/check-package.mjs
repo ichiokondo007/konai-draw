@@ -401,6 +401,7 @@ const ended = (child) => new Promise((done) => {
     return realpathSync.native(join(work, name));
   };
   const A = drawingOf('a 図.konai', 'A'), B = drawingOf('b.konai', 'B');
+  const both = [A, B].sort().join(' | ');
   const run = (args) => new Promise((done) => {
     // Waited for by its end, not by its output being closed: on Windows a helper of the app that just ended may hold the output a while longer (the MCP server waits so too: mcp/render.ts).
     const child = spawn(program, args, { cwd: work, env, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
@@ -413,6 +414,8 @@ const ended = (child) => new Promise((done) => {
   const said = (res) => JSON.stringify({ status: res.status, signal: res.signal, err: String(res.stderr || res.error?.message || '').trim().slice(-300) });
   /** The file of the drawing open in the app, as it last noted it (null: none). */
   const noted = () => kept.noted(data)?.file ?? null;
+  /** The files of the drawings the app keeps works of (one per window with a file), in order. */
+  const open = () => kept.works(data).map((w) => w.meta?.file?.path).filter(Boolean).sort().join(' | ');
   const until = async (is, ms) => { for (const end = Date.now() + ms; Date.now() < end;) { if (is()) return true; await new Promise((r) => setTimeout(r, 200)); } return is(); };
 
   const about = await run(['--ozone-platform=headless', '--konai-render', '--konai-about', 'about.json']);
@@ -432,16 +435,17 @@ const ended = (child) => new Promise((done) => {
     check('started again with the drawing that is open, it hands it over and is gone', again.status === 0 && app.exitCode === null && noted() === A, said(again));
     const other = await run([...HEADLESS, 'b.konai']);
     check('started with another drawing, it hands it over and is gone', other.status === 0 && app.exitCode === null, said(other));
-    check('the konai-draw that runs opens it in its window', await until(() => noted() === B, 30000), `${noted()} (wanted ${B})`);
+    check('the konai-draw that runs opens it — in a window of its own: the first drawing stays open', await until(() => noted() === B && open() === both, 30000), `${noted()} (wanted ${B}); open: ${open()}`);
     // As a desktop may hand a double-clicked file on: a file: URL (the space and the Japanese written with %).
     const url = pathToFileURL(A).href;
     const byUrl = await run([...HEADLESS, url]);
     check('started with the drawing as a file: URL, it hands it over and is gone', byUrl.status === 0 && app.exitCode === null, `${url} ${said(byUrl)}`);
-    check('the konai-draw that runs opens the file the URL names', await until(() => noted() === A, 30000), `${noted()} (wanted ${A}; ${url})`);
+    // (Open already: its window comes to the front, and nothing is opened a second time.)
+    check('the konai-draw that runs has the file the URL names open, once', open() === both, `${open()} (${url})`);
     // The icon pressed again: no second app (one would stay, and be stopped here after 90 s with no status).
     const none = await run(HEADLESS);
     const doors = readdirSync(data).filter((name) => /^door\.[0-9a-f]{12}$/.test(name)).length;
-    check('started again with no drawing, it is gone by itself — no second app; the one that runs keeps its drawing', none.status === 0 && app.exitCode === null && noted() === A && doors === 1, `${said(none)} noted: ${noted()} doors: ${doors}`);
+    check('started again with no drawing, it is gone by itself — no second app; the one that runs keeps its drawings', none.status === 0 && app.exitCode === null && open() === both && doors === 1, `${said(none)} open: ${open()} doors: ${doors}`);
   } finally {
     try { if (WINDOWS) app.kill(); else process.kill(-app.pid, 'SIGKILL'); } catch { app.kill('SIGKILL'); }
     await new Promise((r) => (app.exitCode !== null || app.signalCode !== null ? r() : app.once('exit', r)));

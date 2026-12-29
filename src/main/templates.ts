@@ -4,7 +4,7 @@
 // a template is named by its id (its file's name), which is checked to be a plain file name.
 import { replaceFile } from './replaceFile.ts';
 import { ipcMain } from 'electron';
-import type { OpenDialogOptions, OpenDialogReturnValue } from 'electron';
+import type { OpenDialogOptions, OpenDialogReturnValue, WebContents } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isPlainFileName } from '../core/library.ts';
@@ -14,7 +14,8 @@ import type { TemplateFailure, TemplateFile, TemplatesLoaded } from '../konai-ap
 
 interface Deps {
   userFile(name: string): string;
-  showOpenDialog(options: OpenDialogOptions): Promise<OpenDialogReturnValue>;
+  /** `from`: the page that asked — the dialog belongs to its window. */
+  showOpenDialog(options: OpenDialogOptions, from: WebContents): Promise<OpenDialogReturnValue>;
 }
 
 /** A folder's templates are looked for in the drawing's folder and this many folders above it. */
@@ -106,8 +107,8 @@ export function registerTemplatesIpc(deps: Deps): void {
   });
 
   // Drawings the user picks, taken in as the user's templates (one of an id that is taken gets a number).
-  ipcMain.handle('templates-import', async (): Promise<{ ok: true; added: string[] } | TemplateFailure | null> => {
-    const res = await deps.showOpenDialog({ title: 'テンプレートを読み込む', properties: ['openFile', 'multiSelections'], filters: [{ name: 'konai-draw の図', extensions: [TEMPLATE_EXTENSION] }] });
+  ipcMain.handle('templates-import', async (e): Promise<{ ok: true; added: string[] } | TemplateFailure | null> => {
+    const res = await deps.showOpenDialog({ title: 'テンプレートを読み込む', properties: ['openFile', 'multiSelections'], filters: [{ name: 'konai-draw の図', extensions: [TEMPLATE_EXTENSION] }] }, e.sender);
     if (res.canceled || !res.filePaths.length) return null;
     const taken = (await filesIn(userDir, 'user')).map((f) => f.id), added: string[] = [];
     try {
@@ -127,9 +128,9 @@ export function registerTemplatesIpc(deps: Deps): void {
   });
 
   // The user's templates named, written into a folder the user picks as that folder's own (konai-draw.templates/).
-  ipcMain.handle('templates-export-folder', async (_e, ids: unknown): Promise<{ ok: true; path: string; count: number } | TemplateFailure | null> => {
+  ipcMain.handle('templates-export-folder', async (e, ids: unknown): Promise<{ ok: true; path: string; count: number } | TemplateFailure | null> => {
     if (!Array.isArray(ids) || !ids.every(isId)) return fail('invalid');
-    const res = await deps.showOpenDialog({ title: 'テンプレートを置くフォルダを選ぶ', properties: ['openDirectory', 'createDirectory'] });
+    const res = await deps.showOpenDialog({ title: 'テンプレートを置くフォルダを選ぶ', properties: ['openDirectory', 'createDirectory'] }, e.sender);
     const dir = res.canceled ? undefined : res.filePaths[0];
     if (!dir || !path.isAbsolute(dir)) return null;
     const target = path.join(dir, PROJECT_TEMPLATES_DIR);

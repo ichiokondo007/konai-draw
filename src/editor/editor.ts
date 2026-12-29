@@ -503,6 +503,10 @@ export interface Editor {
    * closes — is taken away, and not written again while the drawing stays as it is.
    */
   dropWork(): Promise<void>;
+  /** The work given up as the window was to close is kept again: the window stays after all. */
+  keepDropped(): void;
+  /** The person chose not to save (dropWork), and the drawing has not changed since. */
+  droppedStill(): boolean;
   /**
    * The bar that tells of changes that were not saved (noticeBar.ts) — it stays until it is closed, or what it
    * speaks of is over. `untilChanged`: it goes once something is drawn or the drawing is saved. `actions`: its
@@ -514,6 +518,8 @@ export interface Editor {
   watchNotice(): void;
   /** Whether the window may be closed: a file's drawing with unsaved changes is asked about (save, do not save, stay). */
   mayClose(): Promise<boolean>;
+  /** The window said it may close, and stays after all (another window's person cancelled 終了). */
+  closeKept(): void;
   /** 保存済みの中身に戻す: the drawing of a file goes back to what the file holds, after the person said so. */
   revertToSaved(): Promise<void>;
   openFile(): Promise<void>;
@@ -524,7 +530,7 @@ export interface Editor {
    */
   saveFile(saveAs: boolean, byItself?: boolean): Promise<boolean>;
   /** Open a drawing konai-draw was started with from outside (a whole path, as the main process gives it): see files.ts. */
-  openAsked(file: string, more?: number): Promise<void>;
+  openAsked(file: string): Promise<void>;
   /** Resolves when no save to the drawing's file is being written (one waiting for a dialog is not waited for). */
   savesOver(): Promise<void>;
   exportPng(): Promise<void>;
@@ -1147,6 +1153,13 @@ export function createEditor(): Editor {
     if (left) await inTurn(async () => { await api.workDiscard(left); });
   }
 
+  /** The work that was given up as the window was to close is kept again — the window stays after all (files.ts `closeKept`): written anew, as it is. */
+  function keepDropped(): void {
+    if (droppedAt === -1) return;
+    droppedAt = -1;
+    scheduleAutosave();
+  }
+
   /** How many questions of the app's are on the screen (see Editor.ask). */
   let questions = 0;
   async function ask<T>(question: () => Promise<T>): Promise<T> {
@@ -1364,9 +1377,9 @@ export function createEditor(): Editor {
     pickWork: notInstalled('pickWork'),
     closeWorks: () => undefined,
     worksShown: () => false,
-    ask, asking: () => questions > 0, dropWork,
+    ask, asking: () => questions > 0, dropWork, keepDropped, droppedStill: () => droppedAt !== -1 && droppedAt === state.edits,
     showNotice: () => undefined, hideNotice: () => undefined, watchNotice: () => undefined,
-    mayClose: notInstalled('mayClose'), revertToSaved: notInstalled('revertToSaved'),
+    mayClose: notInstalled('mayClose'), closeKept: notInstalled('closeKept'), revertToSaved: notInstalled('revertToSaved'),
     openFile: notInstalled('openFile'), openAsked: notInstalled('openAsked'),
     saveFile: notInstalled('saveFile'),
     savesOver: notInstalled('savesOver'),

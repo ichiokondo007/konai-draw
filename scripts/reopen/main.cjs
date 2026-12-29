@@ -332,6 +332,14 @@ app.whenReady().then(async () => {
       child.on('exit', (code, signal) => { clearTimeout(timer); done({ code, window: out.includes('SECOND:windows 1') || out.includes('SECOND {'), said: `${out.split('\n').filter((l) => l.startsWith('SECOND')).join(' / ')} — exit ${code ?? signal}; ${err.trim().split('\n').slice(-4).join(' | ').slice(-600)}` }); });
     });
     check('a second konai-draw started meanwhile does not become an app: it is gone by itself with status 0, and never had a window', second.code === 0 && !second.window, second.said);
+    // What the second start asked for (no drawing): one more window in the app that runs. It is closed here, unasked.
+    const asked0 = stub.asked;
+    const others = () => BrowserWindow.getAllWindows().filter((w) => w !== win);
+    for (let i = 0; i < 100 && others().length !== 1; i++) await sleep(100);
+    check('the second start gave the running app one more window', others().length === 1, String(others().length));
+    for (const w of others()) w.close();
+    for (let i = 0; i < 100 && others().length; i++) await sleep(100);
+    check('that window closes, and nobody is asked', others().length === 0 && stub.asked === asked0, String(stub.asked - asked0));
     const after = await now();
     check('the first still has its drawing and its file, as they were', after.file === D && after.dirty === false && after.texts === 'alone,more', JSON.stringify(after));
   } else if (step === 'killed') {

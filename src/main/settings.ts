@@ -3,7 +3,7 @@
 // file or into a folder the user picks in a dialog, read from a file the user picks. The page names no paths.
 import { replaceFile } from './replaceFile.ts';
 import { ipcMain } from 'electron';
-import type { OpenDialogOptions, OpenDialogReturnValue, SaveDialogOptions, SaveDialogReturnValue } from 'electron';
+import type { OpenDialogOptions, OpenDialogReturnValue, SaveDialogOptions, SaveDialogReturnValue, WebContents } from 'electron';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { PROJECT_SETTINGS_FILE, SETTINGS_FILE, parseSettingsText, readSettings } from '../core/settings.ts';
@@ -13,8 +13,9 @@ import { readSettingsFile, writeSettingsFile } from './settingsFile.ts';
 
 interface Deps {
   userFile(name: string): string;
-  showOpenDialog(options: OpenDialogOptions): Promise<OpenDialogReturnValue>;
-  showSaveDialog(options: SaveDialogOptions): Promise<SaveDialogReturnValue>;
+  /** `from`: the page that asked — the dialog belongs to its window. */
+  showOpenDialog(options: OpenDialogOptions, from: WebContents): Promise<OpenDialogReturnValue>;
+  showSaveDialog(options: SaveDialogOptions, from: WebContents): Promise<SaveDialogReturnValue>;
   /** Told the settings file of the open drawing's folder each time the page reads its settings (null for none). */
   folderSettingsAre?(file: string | null): void;
 }
@@ -83,10 +84,10 @@ export function registerSettingsIpc(deps: Deps): void {
   });
 
   // Written out to hand on: a file where the user says.
-  ipcMain.handle('settings-export', async (_e, content: unknown): Promise<{ ok: true; path: string } | SettingsFailure | null> => {
+  ipcMain.handle('settings-export', async (e, content: unknown): Promise<{ ok: true; path: string } | SettingsFailure | null> => {
     const clean = cleanExport(content);
     if (!clean) return fail('invalid');
-    const res = await deps.showSaveDialog({ title: '設定を書き出す', defaultPath: `konai-draw.${SETTINGS_EXPORT_EXTENSION}`, filters: [{ name: 'konai-draw の設定', extensions: [SETTINGS_EXPORT_EXTENSION] }] });
+    const res = await deps.showSaveDialog({ title: '設定を書き出す', defaultPath: `konai-draw.${SETTINGS_EXPORT_EXTENSION}`, filters: [{ name: 'konai-draw の設定', extensions: [SETTINGS_EXPORT_EXTENSION] }] }, e.sender);
     if (res.canceled || !res.filePath) return null;
     try {
       await fs.writeFile(res.filePath, `${JSON.stringify(clean, null, 2)}\n`);
@@ -98,10 +99,10 @@ export function registerSettingsIpc(deps: Deps): void {
 
   // Written into a folder as its own settings (konai-draw.settings.json): drawings in it, and an agent started
   // there, take them. What a file already there says of other things is kept.
-  ipcMain.handle('settings-export-folder', async (_e, content: unknown): Promise<{ ok: true; path: string } | SettingsFailure | null> => {
+  ipcMain.handle('settings-export-folder', async (e, content: unknown): Promise<{ ok: true; path: string } | SettingsFailure | null> => {
     const clean = cleanExport(content);
     if (!clean) return fail('invalid');
-    const res = await deps.showOpenDialog({ title: '設定を置くフォルダを選ぶ', properties: ['openDirectory', 'createDirectory'] });
+    const res = await deps.showOpenDialog({ title: '設定を置くフォルダを選ぶ', properties: ['openDirectory', 'createDirectory'] }, e.sender);
     const dir = res.canceled ? undefined : res.filePaths[0];
     if (!dir || !path.isAbsolute(dir)) return null;
     const target = path.join(dir, PROJECT_SETTINGS_FILE);
@@ -118,8 +119,8 @@ export function registerSettingsIpc(deps: Deps): void {
   });
 
   // A file to take in, picked by the user: read and handed to the page, which asks what of it to take.
-  ipcMain.handle('settings-import', async (): Promise<ImportedSettings | SettingsFailure | null> => {
-    const res = await deps.showOpenDialog({ title: '設定を読み込む', properties: ['openFile'], filters: [{ name: 'konai-draw の設定', extensions: [SETTINGS_EXPORT_EXTENSION, 'json'] }] });
+  ipcMain.handle('settings-import', async (e): Promise<ImportedSettings | SettingsFailure | null> => {
+    const res = await deps.showOpenDialog({ title: '設定を読み込む', properties: ['openFile'], filters: [{ name: 'konai-draw の設定', extensions: [SETTINGS_EXPORT_EXTENSION, 'json'] }] }, e.sender);
     const picked = res.canceled ? undefined : res.filePaths[0];
     if (!picked) return null;
     try {

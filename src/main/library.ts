@@ -8,7 +8,7 @@
 // relative one (src/core/library.ts), and its real path (symlinks resolved) must lie inside the root's real path.
 import { replaceFile } from './replaceFile.ts';
 import { ipcMain, nativeImage } from 'electron';
-import type { OpenDialogOptions, OpenDialogReturnValue } from 'electron';
+import type { OpenDialogOptions, OpenDialogReturnValue, WebContents } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -37,7 +37,8 @@ const MAX_CHANGED = 2000;
 
 interface Deps {
   userFile(name: string): string;
-  showOpenDialog(options: OpenDialogOptions): Promise<OpenDialogReturnValue>;
+  /** `from`: the page that asked — the dialog belongs to its window. */
+  showOpenDialog(options: OpenDialogOptions, from: WebContents): Promise<OpenDialogReturnValue>;
 }
 
 const fail = (error: LibraryError): LibraryFailure => ({ ok: false, error });
@@ -184,8 +185,8 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
   let searches = 0;
 
   /** A folder picked in the folder dialog (an absolute path of a folder), or null. */
-  async function pickFolder(title: string): Promise<string | null> {
-    const res = await deps.showOpenDialog({ title, properties: ['openDirectory'] });
+  async function pickFolder(title: string, from: WebContents): Promise<string | null> {
+    const res = await deps.showOpenDialog({ title, properties: ['openDirectory'] }, from);
     const picked = res.canceled ? undefined : res.filePaths[0];
     if (!picked || !path.isAbsolute(picked)) return null;
     try {
@@ -197,8 +198,8 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
   const info = (list: readonly ListedLibrary[]): LibraryInfo[] => list.map((l) => ({ id: l.id, name: l.name, path: l.path, ...(l.folder ? { folder: true as const } : {}) }));
 
   // The folder of a library (the first when none is named) is chosen anew; with no library yet, it is the first.
-  ipcMain.handle('library-choose-root', async (_e, lib: unknown): Promise<string | null> => {
-    const picked = await pickFolder('素材フォルダを選ぶ');
+  ipcMain.handle('library-choose-root', async (e, lib: unknown): Promise<string | null> => {
+    const picked = await pickFolder('素材フォルダを選ぶ', e.sender);
     if (!picked) return null;
     try {
       const list = await userLibraries();
@@ -223,8 +224,8 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
   ipcMain.handle('library-libraries', async (): Promise<LibraryInfo[]> => info(await libraries()));
 
   // Another library: a folder from the dialog, under its folder's name. A folder already listed is that library.
-  ipcMain.handle('library-add', async (): Promise<LibraryInfo | null> => {
-    const picked = await pickFolder('素材ライブラリに足すフォルダを選ぶ');
+  ipcMain.handle('library-add', async (e): Promise<LibraryInfo | null> => {
+    const picked = await pickFolder('素材ライブラリに足すフォルダを選ぶ', e.sender);
     if (!picked) return null;
     try {
       const list = await userLibraries();

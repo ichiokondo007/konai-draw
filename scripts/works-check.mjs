@@ -400,6 +400,20 @@ if (wanted('save-as')) {
   check('the file before is as it was saved, the new one has the change, and no changes are left over', texts(readFileSync(F, 'utf8')) === 'one' && texts(readFileSync(G, 'utf8')) === 'one,x' && fileChanges(profile) === '', `[${fileChanges(profile)}]`);
 }
 // (Only where two paths that differ in the case of their letters name one file.)
+// ---- two windows: each has its drawing and its work; a work is open in one window ----
+if (wanted('windows')) {
+  const profile = join(dir, 'windows');
+  mkdirSync(profile);
+  start('windows', profile);
+  check('after the app has ended: the drafts are kept, each as its window left it', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).sort().join(' / ') === '無題 1=more,one / 無題 2=two / 無題 3=three', JSON.stringify(kept.works(profile).map((w) => w.meta)));
+}
+// ---- a file's kept changes, and that file open in another window ----
+if (wanted('elsewhere')) {
+  const profile = join(dir, 'elsewhere');
+  writeFileSync(F, drawing(['one']));
+  leftChanges(profile, ONE, F, drawing(['one']), drawing(['one', 'two']), 60000);
+  start('elsewhere', profile);
+}
 if (wanted('other-case') && process.platform === 'win32') {
   const profile = join(dir, 'other-case');
   writeFileSync(F, drawing(['one']));
