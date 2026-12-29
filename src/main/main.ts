@@ -30,7 +30,7 @@ import { pathOfArgument } from './startFile.ts';
 import { createFolderProbe, exportStart, saveAsStart, settleTarget } from './exportPath.ts';
 import { parse as parseScene } from '../core/scene.ts';
 import type { LiveChange } from './liveWatch.ts';
-import { MAX_SELECTED, agentWrote, writeLiveState } from './liveState.ts';
+import { MAX_SELECTED, agentWrote, clearLiveStateNow, writeLiveState } from './liveState.ts';
 import { aboutBox, REPOSITORY_URL } from '../core/about.ts';
 import { BUILD, buildLabel, buildReport } from '../core/buildInfo.ts';
 
@@ -698,6 +698,8 @@ if (!process.argv.includes('--konai-render') && !process.argv.includes('--mcp'))
   // (Not at 'before-quit': that comes before the window is asked to close, and the person may say no — the app
   // stays then, and its line with it. See `goes`.)
   goes.push(() => { liveLine = null; tellLive(); });
+  // (At the quit itself, written before the process is gone: the write above goes on by itself, and may not be done by then.)
+  app.on('will-quit', () => { liveLine = null; clearLiveStateNow(app.getPath('userData')); });
 }
 ipcMain.handle('live-state', async (_e, said: unknown): Promise<void> => {
   if (!isRecord(said) || !Array.isArray(said.selected)) return;
