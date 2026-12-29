@@ -103,7 +103,8 @@ export interface SavedPrefs {
  * What became of a request to the chat: sent; or not — Claude Code is not on this computer, the drawing has no
  * file yet (the agent works on the file), an answer is still coming, or it could not be handed on.
  */
-export type ChatSent = { ok: true } | { ok: false; error: 'no-claude' | 'not-saved' | 'busy' | 'failed' };
+/** `elsewhere`: the conversation is in another window just now (one conversation, in one window). */
+export type ChatSent = { ok: true } | { ok: false; error: 'no-claude' | 'not-saved' | 'busy' | 'failed' | 'elsewhere' };
 
 /**
  * Why the asset library refused a request: no root chosen yet; a malformed argument (including '..', an absolute
@@ -230,8 +231,10 @@ export interface KonaiApi {
    * start: the autosave of an older konai-draw is taken in first, and what nobody will look for is tidied away.
    */
   worksStart(): Promise<WorksAtStart>;
-  /** Work `id` for this window to show — it holds it from here on: its drawing, and its file as it is now. Null: no such work, or another window has it. */
+  /** Work `id` for this window to show — it holds it from here on: its drawing, and its file as it is now. Null: no such work, or another window has it or its file open (that window comes to the front). */
   workRead(id: string): Promise<OpenedWork | null>;
+  /** Work `id` is open in another window: that window comes to the front. False: it is open in none (or in this one). */
+  workFront(id: string): Promise<boolean>;
   /** A new work for this window (it holds it from here on): its id, and — `draft`: the drawing has no file — its name (`name`: one to bear, when it can; else 無題 N). Nothing is written until the first workWrite. */
   workNew(said?: { draft?: boolean; name?: string }): Promise<NewWork>;
   /** The drawing of work `id` written (without its pictures' data), with what the page says of it. False when it could not be written. */
@@ -266,16 +269,16 @@ export interface KonaiApi {
   setTitle(text: string, file?: string | null, dirty?: boolean): void;
   /**
    * `callback` is given every drawing konai-draw is started with from outside (`konai-draw <file>`, by this start
-   * or a later one handed over to this app): a whole path, and how many more drawings were named with it — those
-   * are not opened (one window shows one drawing). Calling this says the page is there to take them.
+   * or a later one handed over to this app) that this window is to open: a whole path. Calling this says the page
+   * is there to take them.
    */
-  onOpenAsked(callback: (file: string, more: number) => void): void;
+  onOpenAsked(callback: (file: string) => void): void;
   /** Whether the drawing asked for (`file`, as onOpenAsked gave it) is the one open, in `current`. */
   askedIsOpen(file: string, current: string): Promise<boolean>;
   /** The drawing asked for (`file`, as onOpenAsked gave it), read: as openFile's. Null when it cannot be read (the person is told). */
   openAsked(file: string): Promise<OpenedFile | null>;
-  /** The person is told that `more` drawings named with the one asked for were not opened (answered once they have seen it). */
-  tellUnopened(more: number): Promise<void>;
+  /** The page is through with the drawing asked for (`file`, as onOpenAsked gave it): it is open, or could not be opened. */
+  askedDone(file: string): void;
   /** Ask what to do with unsaved work. `lost`: what not saving loses — 'changes': what was changed since the file was saved (the usual); 'drawing': the whole drawing (one with no file that the app could not keep by itself). */
   confirmDiscard(lost?: 'changes' | 'drawing'): Promise<DiscardChoice>;
   /**
@@ -286,6 +289,8 @@ export interface KonaiApi {
   revertFile(file: string): Promise<RevertedFile>;
   /** Register the function that says whether the window may be closed (it asks about unsaved changes of a file): false — it stays. */
   onCloseAsked(callback: () => Promise<boolean>): void;
+  /** `callback`: the window said it may close (終了 asked every window), and stays after all — another window's person said "cancel". */
+  onCloseKept(callback: () => void): void;
   /** Register the function that saves everything before the window closes. */
   onFlush(callback: () => Promise<void> | void): void;
   /**

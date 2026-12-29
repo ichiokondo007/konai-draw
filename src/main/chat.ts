@@ -1,8 +1,10 @@
 // The chat in the app (docs/superpowers/specs/2026-12-22-chat-design.md): the page's requests go to the person's
 // own Claude Code (chatSession.ts), started in the folder of the open drawing with this app's MCP server and no
-// other; what it says comes back to the page as notes. One conversation at a time. Only a drawing the person
+// other; what it says comes back to the page as notes. One conversation at a time, in one window: the window
+// that began it has it until it ends (新しい会話 there, the window closed); another window is told so meanwhile. Only a drawing the person
 // opened or saved through a dialog can be talked about: its folder is what the agent may read.
 import { ipcMain } from 'electron';
+import type { WebContents } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import { constants, existsSync } from 'node:fs';
@@ -29,8 +31,8 @@ interface Deps {
   script: string;
   /** `file` is one the person opened or saved through a dialog. */
   approved: (file: string) => boolean;
-  /** Tell the page. */
-  send: (note: ChatNote) => void;
+  /** Tell the page `to`. */
+  send: (to: WebContents, note: ChatNote) => void;
   openExternal: (url: string) => void;
 }
 
@@ -47,9 +49,12 @@ async function firstThere(files: readonly string[]): Promise<string | null> {
   return null;
 }
 
-/** Registers the chat's calls; what it gives back ends the conversation (the app quits). */
-export function registerChatIpc(deps: Deps): { end: () => void } {
+/** Registers the chat's calls; what it gives back ends the conversation (`of`: only when it is that page's — its window closes; null: the app quits). */
+export function registerChatIpc(deps: Deps): { end: (of: WebContents | null) => void } {
   let session: ChatSession | null = null;
+  /** The page the conversation is in. */
+  let owner: WebContents | null = null;
+  const mine = (page: WebContents): boolean => owner === page;
   /** The folder the conversation's agent works in, and the drawing it was last told of. */
   let root = '';
   let told = '';
@@ -58,13 +63,17 @@ export function registerChatIpc(deps: Deps): { end: () => void } {
   const end = (): void => {
     void session?.end();
     session = null;
+    owner = null;
     root = '';
     told = '';
   };
 
   ipcMain.handle('chat-status', async (): Promise<{ claude: boolean }> => ({ claude: (await findClaude()) !== null }));
 
-  ipcMain.handle('chat-send', async (_e, text: unknown, drawing: unknown): Promise<ChatSent> => {
+  ipcMain.handle('chat-send', async (e, text: unknown, drawing: unknown): Promise<ChatSent> => {
+    const page = e.sender;
+    // (The conversation is another window's: not this one's to go on with, and its agent is not told of this drawing.)
+    if (session && owner && owner !== page && !owner.isDestroyed()) return { ok: false, error: 'elsewhere' };
     if (typeof text !== 'string' || !text.trim() || text.length > MAX_REQUEST) return { ok: false, error: 'failed' };
     if (typeof drawing !== 'string' || !deps.approved(drawing)) return { ok: false, error: 'not-saved' };
     if (session?.running()) return { ok: false, error: 'busy' };
@@ -75,7 +84,7 @@ export function registerChatIpc(deps: Deps): { end: () => void } {
     if (session && dir !== root) {
       // Another folder: the agent of the old one may not read it. A new conversation.
       end();
-      deps.send({ kind: 'restarted' });
+      deps.send(page, { kind: 'restarted' });
     }
     const files = { mcpConfig: deps.userFile(path.join('chat', 'mcp.json')), promptFile: deps.userFile(path.join('chat', 'prompt.txt')) };
     try {
@@ -88,13 +97,14 @@ export function registerChatIpc(deps: Deps): { end: () => void } {
     if (!session) {
       // Claude Code installed with npm is a script that needs node: its own folder is looked in too.
       const env = { ...process.env, PATH: [process.env.PATH ?? process.env.Path ?? '', path.dirname(claude)].filter(Boolean).join(path.delimiter) };
-      const mine: ChatSession = createChatSession({
+      const begun: ChatSession = createChatSession({
         claude, execPath: process.execPath, env,
         // (An agent ended for a new conversation says nothing more; this is for what was already on its way.)
-        onEvent: (event) => { if (session === mine) deps.send(event); },
-        onError: (why) => { if (session === mine) deps.send({ kind: 'error', text: why }); },
+        onEvent: (event) => { if (session === begun) deps.send(page, event); },
+        onError: (why) => { if (session === begun) deps.send(page, { kind: 'error', text: why }); },
       });
-      session = mine;
+      session = begun;
+      owner = page;
       root = dir;
       told = name;
     }
@@ -105,12 +115,12 @@ export function registerChatIpc(deps: Deps): { end: () => void } {
     return { ok: true };
   });
 
-  ipcMain.on('chat-answer', (_e, requestId: unknown, allow: unknown) => {
-    if (typeof requestId === 'string') session?.answer(requestId, allow === true);
+  ipcMain.on('chat-answer', (e, requestId: unknown, allow: unknown) => {
+    if (mine(e.sender) && typeof requestId === 'string') session?.answer(requestId, allow === true);
   });
-  ipcMain.on('chat-stop', () => { session?.stop(); });
-  ipcMain.on('chat-reset', () => { end(); });
+  ipcMain.on('chat-stop', (e) => { if (mine(e.sender)) session?.stop(); });
+  ipcMain.on('chat-reset', (e) => { if (mine(e.sender)) end(); });
   ipcMain.on('chat-help', () => { deps.openExternal(CLAUDE_CODE_URL); });
 
-  return { end };
+  return { end: (of) => { if (of === null || mine(of)) end(); } };
 }

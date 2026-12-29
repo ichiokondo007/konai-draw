@@ -168,6 +168,7 @@ async function start() {
     });
     // The window is to be closed: asked about first, when a file's drawing has unsaved changes (files.ts `mayClose`).
     api.onCloseAsked(() => editor.mayClose());
+    api.onCloseKept(() => editor.closeKept());
     // The window is closing: finish any text being typed and write the autosave now.
     api.onFlush(async () => {
       editor.endAction();
@@ -215,7 +216,8 @@ async function start() {
       state.chatOpen = readChatPrefs(prefs).chatOpen && !state.libraryOpen;
       // What there is to choose from (main/worksIpc.ts: the autosave of an older konai-draw is taken in as a work first).
       const found = await api.worksStart();
-      toChoose = found.works.length > 0;
+      // (What another window has open is not to choose from: with nothing else there, a new drawing.)
+      toChoose = found.works.some((w) => !w.open);
       begin = found.asked ? 'asked' : toChoose ? 'choose' : 'fresh';
       // What the window begins with is decided: from here the autosave is written.
       // Not before — something drawn while the start waits would be written as a work before the old autosave is
@@ -253,10 +255,10 @@ async function start() {
   // The drawing this start was given could not be opened (no drawing, gone): the start goes on as one with none.
   let first = begin === 'asked' && !startFailed;
   const blank = state.edits;
-  api?.onOpenAsked((file, more) => {
+  api?.onOpenAsked((file) => {
     const nothingCame = first;
     first = false;
-    void editor.openAsked(file, more).catch(() => undefined).then(() => {
+    void editor.openAsked(file).catch(() => undefined).then(() => {
       if (!nothingCame || state.filePath !== null || state.elements.length > 0 || state.edits !== blank || editor.worksShown()) return;
       return toChoose ? editor.chooseWork(true) : editor.freshDrawing();
     }).catch(() => undefined);

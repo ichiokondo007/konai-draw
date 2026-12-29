@@ -30,6 +30,10 @@ export interface WorksHost {
   comesBack(file: string, text: string): void;
   /** `page`'s window was given a drawing to open, which the page has not been handed yet. */
   asked(page: WebContents): boolean;
+  /** The window of the page `pageId` comes to the front. */
+  front(pageId: number): void;
+  /** Whether `file` is open in another window than `page`'s: that window comes to the front then. */
+  elsewhere(file: string, page: WebContents): Promise<boolean>;
   /** A question put to the person (in `page`'s window): which button they pressed. */
   ask(options: MessageBoxOptions, page: WebContents): Promise<number>;
 }
@@ -50,7 +54,12 @@ export function registerWorksIpc(host: WorksHost): void {
     const pageId = page.id;
     page.once('destroyed', () => {
       watched.delete(pageId);
-      for (const [work, holder] of holders) if (holder === pageId) holders.delete(work);
+      for (const [work, holder] of holders) {
+        if (holder !== pageId) continue;
+        holders.delete(work);
+        // (A new draft nobody drew in: with its window gone, its name is free for another window's.)
+        made?.release(work);
+      }
     });
   }
   const listed = async (): Promise<WorkInfo[]> => (await works().list().catch(() => [])).map((w) => ({ ...w, open: holders.has(w.id) }));
@@ -109,11 +118,20 @@ export function registerWorksIpc(host: WorksHost): void {
   ipcMain.handle('work-read', async (e, id: unknown): Promise<OpenedWork | null> => {
     if (!isWorkId(id)) return null;
     const holder = holders.get(id);
-    if (holder !== undefined && holder !== e.sender.id) return null;
+    // Open in another window: that window comes to the front, and this one stays as it is.
+    if (holder !== undefined && holder !== e.sender.id) {
+      host.front(holder);
+      return null;
+    }
     const got = await works().read(id);
     if (!got) return null;
-    hold(id, e.sender);
     const { meta } = got;
+    // (Its file is open in another window — which has that file's drawing, and its work: one file is open in one window.)
+    if (meta?.file && await host.elsewhere(meta.file.path, e.sender).catch(() => false)) return null;
+    // (Taken by another window meanwhile.)
+    const now = holders.get(id);
+    if (now !== undefined && now !== e.sender.id) return null;
+    hold(id, e.sender);
     let link: OpenedWork['link'] = null, older = 0;
     if (meta?.file && await host.first().catch(() => false)) {
       link = await fileAsItIs({ file: meta.file.path, revision: meta.file.revision, dirty: meta.dirty }).catch(() => null);
@@ -179,6 +197,14 @@ export function registerWorksIpc(host: WorksHost): void {
   });
 
   ipcMain.handle('works-list', listed);
+
+  // A work that another window has open is chosen in the list: that window comes to the front. True: it did.
+  ipcMain.handle('work-front', (e, id: unknown): boolean => {
+    const holder = isWorkId(id) ? holders.get(id) : undefined;
+    if (holder === undefined || holder === e.sender.id) return false;
+    host.front(holder);
+    return true;
+  });
 
   /** A work's drawing to look at (its small picture in the list): nothing is held, nothing changed. */
   ipcMain.handle('work-peek', async (_e, id: unknown): Promise<string | null> => (isWorkId(id) ? works().peek(id).catch(() => null) : null));

@@ -3,8 +3,11 @@
 // changes to a saved file are never given up without the person being asked — a drawing with no file is a draft,
 // kept unasked, and stays in the list of drafts; a start with a drawing opens that drawing, with nothing of the
 // time before in its way; a file is opened with its changes of the time before that were not saved; `--konai-render` (a picture, and `--konai-about`) works
-// beside an app that is open. And there is one app over a data folder: started again with no drawing, konai-draw
-// brings the one that runs to the front and is gone — however many are started at once, however slow the first is
+// beside an app that is open. And there is one app over a data folder, with a window for each drawing: a drawing
+// handed to it gets a window of its own (one that is open already: its window comes to the front); started again
+// with no drawing, konai-draw opens a new window in the one that runs and is gone — however many are started at
+// once, however slow the first is. A drawing is open in one window; each window is asked about its own unsaved
+// changes as it closes; 終了 asks them all, and closes none when one says "cancel"; the app ends with its last window
 // (docs/architecture.md §5.31). Checked in the real app, started headless again and again over a
 // throwaway profile, as the reopen check is. `npm run open-check`.
 import { spawn } from 'node:child_process';
@@ -43,6 +46,16 @@ function drawing(name, word) {
 }
 const A = drawing('a.konai', 'A'), B = drawing('b.konai', 'B'), C = drawing('図 2.konai', 'C'), D = drawing('d.konai', 'D');
 const doorsIn = (profile) => readdirSync(profile).filter((name) => /^door\.[0-9a-f]{12}$/.test(name)).length;
+/** The windows `ws` of an app that has no others are closed one after another, as a person closes them: the app is to end with the last, not before. */
+const closedAll = async (app, ws) => {
+  for (const [i, w] of ws.entries()) {
+    await app.ask('close', { w });
+    if (i === ws.length - 1) break;
+    const s = await app.until((t) => t.windows === ws.length - 1 - i, 20000, ws.at(-1));
+    if (s.windows !== ws.length - 1 - i || app.child.exitCode !== null) check('a window that is not the last closes, and the app stays', false, JSON.stringify(s));
+  }
+  if (!(await app.within(30000))) { check('the app ends when its last window is closed', false, app.err()); app.child.kill('SIGKILL'); }
+};
 /** The window is closed, as a person closes it: the app is to end by that. */
 const closed = async (app) => { await app.ask('close'); if (!(await app.within(30000))) { check('the app ends when its window is closed', false, app.err()); app.child.kill('SIGKILL'); } };
 /** The app is ended as the system ends it (a shutdown, a log-out: nobody is asked — scripts/ending.cjs). */
@@ -84,9 +97,9 @@ function start(profile, args, cwd = ROOT, more = {}) {
     return { error: `no answer to ${cmd}` };
   };
   /** Its state once `is` holds of it (or as it is when the time is over). */
-  const until = async (is, ms = 30000) => {
-    let s = await ask('state');
-    for (const end = Date.now() + ms; !is(s) && Date.now() < end;) { await sleep(150); s = await ask('state'); }
+  const until = async (is, ms = 30000, w = 0) => {
+    let s = await ask('state', { w });
+    for (const end = Date.now() + ms; !is(s) && Date.now() < end;) { await sleep(150); s = await ask('state', { w }); }
     return s;
   };
   /** Its own script has run (it has asked for the data folder's mark), or it is gone. */
@@ -175,27 +188,32 @@ try {
   check('the top left marks the unsaved change: ● a.konai', s.name === '● a.konai', JSON.stringify(s));
   const fronts = s.fronts;
 
-  console.log('--- konai-draw a.konai again (it is open, with unsaved changes) ---');
+  console.log('--- konai-draw a.konai again (it is open, with unsaved changes; its window minimized) ---');
   {
     // (Named as another app may name it: from the folder it lies in.)
+    const before = await app.ask('state');
+    await app.ask('minimized');
     const second = await handsOver(P, ['a.konai'], WORK);
     check('the second start hands the drawing over and is gone', second.ok, second.detail);
     s = await app.until((t) => t.fronts > fronts, 10000);
-    check('the window comes to the front', s.fronts > fronts, JSON.stringify(s));
-    check('the drawing is as it was — not read again: the unsaved change is there, and nothing was asked', s.file === A && s.dirty === true && s.texts === 'A,mine' && s.asked === 0 && wordsIn(A) === 'A', JSON.stringify(s));
+    check('the window is restored and comes to the front', s.fronts > fronts && s.restores === before.restores + 1, JSON.stringify(s));
+    check('the drawing is as it was — not read again: the unsaved change is there, nothing was asked, and there is no second window', s.file === A && s.dirty === true && s.texts === 'A,mine' && s.asked === 0 && s.windows === 1 && s.made === 1 && wordsIn(A) === 'A', JSON.stringify(s));
   }
 
-  console.log('--- konai-draw again, with no drawing (the app runs, its drawing unsaved, its window minimized) ---');
+  console.log('--- konai-draw again, with no drawing (the app runs, its drawing unsaved) ---');
   {
     const before = await app.ask('state');
-    await app.ask('minimized');
     const again = await handsOver(P, []);
     check('the second start does not become an app: it is gone by itself, with status 0', again.ok, again.detail);
-    s = await app.until((t) => t.fronts > before.fronts, 10000);
-    check('the window of the app that runs is restored and comes to the front', s.fronts > before.fronts && s.restores === before.restores + 1, JSON.stringify(s));
+    s = await app.until((t) => t.windows === 2, 15000);
+    const fresh = await app.until((t) => !t.gone, 15000, 1);
+    check('the app has a new window: a new drawing in it (the drawing open in the first window is not offered: no list)', s.windows === 2 && fresh.gone !== true && fresh.file === null && fresh.texts === '' && fresh.dirty === false && fresh.list === null, JSON.stringify(fresh));
     await sleep(500);
     s = await app.ask('state');
-    check('its drawing is as it was, unsaved change and all; nothing was asked; one window, one door over the data folder', s.file === A && s.dirty === true && s.texts === 'A,mine' && s.asked === before.asked && s.windows === 1 && doorsIn(P) === 1 && wordsIn(A) === 'A', `${JSON.stringify(s)} doors: ${doorsIn(P)}`);
+    check('the first window is as it was, unsaved change and all — not brought to the front; nothing was asked; one door over the data folder', s.file === A && s.dirty === true && s.texts === 'A,mine' && s.asked === before.asked && s.fronts === before.fronts && doorsIn(P) === 1 && wordsIn(A) === 'A', `${JSON.stringify(s)} doors: ${doorsIn(P)}`);
+    await app.ask('close', { w: 1 });
+    s = await app.until((t) => t.windows === 1, 15000);
+    check('the new window is closed: the app stays, with the first window as it was', s.windows === 1 && app.child.exitCode === null && s.file === A && s.dirty === true && s.asked === before.asked, JSON.stringify(s));
   }
 
   console.log('--- --konai-render beside the app ---');
@@ -213,48 +231,49 @@ try {
     check('a render of a picture leaves nothing in the temporary folder (its throwaway profile is taken away once it has ended)', left.length === 0, left.join(' '));
   }
 
-  console.log('--- konai-draw b.konai (another drawing; a.konai has unsaved changes) ---');
+  console.log('--- konai-draw b.konai (another drawing; a.konai has unsaved changes): a window of its own ---');
   {
-    const base = (await app.ask('state')).fronts;
+    const before = await app.ask('state');
     const other = await handsOver(P, [B]);
     check('the start hands the drawing over and is gone', other.ok, other.detail);
-    s = await app.until((t) => t.asked === 1, 10000);
-    await sleep(500);
+    let b = await app.until((t) => t.file === B, 15000, 2);
+    check('b.konai is open in a new window, saved; nobody was asked', b.file === B && b.dirty === false && b.texts === 'B' && b.asked === before.asked && b.windows === 2, JSON.stringify(b));
+    b = await app.until((t) => t.name === 'b.konai', 10000, 2);
+    check('the top left of the new window names it: b.konai', b.name === 'b.konai' && b.title === 'b.konai — konai-draw', JSON.stringify(b));
     s = await app.ask('state');
-    check('the person is asked about the unsaved changes; cancelled, the drawing stays as it is', s.asked === 1 && s.file === A && s.dirty === true && s.texts === 'A,mine' && wordsIn(A) === 'A', JSON.stringify(s));
-    check('the window comes to the front for the question', s.fronts > base && base > fronts, JSON.stringify(s));
-    await app.ask('answer', { n: 0 });
+    check('the first window is as it was: a.konai with its unsaved change, not brought to the front', s.file === A && s.dirty === true && s.texts === 'A,mine' && s.fronts === before.fronts && wordsIn(A) === 'A', JSON.stringify(s));
     const again = await handsOver(P, [B]);
-    check('asked again, and answered "save"', again.ok, again.detail);
-    s = await app.until((t) => t.file === B, 15000);
-    check('the changes are saved to a.konai, and b.konai is open in the same window', s.file === B && s.dirty === false && s.texts === 'B' && s.asked === 2 && wordsIn(A) === 'A,mine' && s.windows === 1, `${JSON.stringify(s)} a.konai: ${wordsIn(A)}`);
-    s = await app.until((t) => t.name === 'b.konai');
-    check('the top left names the drawing handed over at once: b.konai', s.name === 'b.konai' && s.title === 'b.konai — konai-draw', JSON.stringify(s));
+    const b2 = await app.until((t) => t.fronts > b.fronts, 10000, 2);
+    check('konai-draw b.konai again: its window comes to the front — no third window', again.ok && b2.fronts > b.fronts && b2.windows === 2 && b2.made === 3 && b2.file === B, `${again.detail} ${JSON.stringify(b2)}`);
   }
 
   console.log('--- a name with a space and Japanese in it, from its folder; a file that is not there ---');
   {
     const named = await handsOver(P, ['図 2.konai'], WORK);
     check('the start hands the drawing over and is gone', named.ok, named.detail);
-    s = await app.until((t) => t.file === C, 15000);
-    check('it is open (nothing unsaved was there: nothing asked)', s.file === C && s.dirty === false && s.texts === 'C' && s.asked === 2, JSON.stringify(s));
+    s = await app.until((t) => t.file === C, 15000, 3);
+    check('it is open, in a window of its own (nothing asked)', s.file === C && s.dirty === false && s.texts === 'C' && s.asked === 0 && s.windows === 3, JSON.stringify(s));
     const missing = await handsOver(P, [join(WORK, 'not there.konai')]);
     check('a file that is not there is handed over too', missing.ok, missing.detail);
     s = await app.until((t) => t.errors.length === 1, 10000);
-    check('the person is told it could not be opened; the drawing stays', s.errors.length === 1 && s.errors[0].includes('not there.konai') && s.file === C && s.texts === 'C', JSON.stringify(s));
+    await sleep(500);
+    s = await app.ask('state');
+    check('the person is told it could not be opened; no window is made for it, and the others stay', s.errors.length === 1 && s.errors[0].includes('not there.konai') && s.windows === 3 && s.made === 4 && s.file === A, JSON.stringify(s));
   }
 
   console.log('--- a drawing named as a file: URL, as a desktop hands it on; a URL that names no file ---');
   {
     const urlA = pathToFileURL(A).href, urlC = pathToFileURL(C).href;
+    const a0 = await app.ask('state');
     const plain = await handsOver(P, [urlA]);
     check('the start hands the drawing over and is gone', plain.ok, `${urlA} ${plain.detail}`);
-    s = await app.until((t) => t.file === A, 15000);
-    check('the file the URL names is open', s.file === A && s.dirty === false && s.texts === 'A,mine' && s.errors.length === 1, `${urlA} ${JSON.stringify(s)}`);
+    s = await app.until((t) => t.fronts > a0.fronts, 15000);
+    check('the file the URL names is open already: its window comes to the front, the drawing as it is', s.fronts > a0.fronts && s.file === A && s.dirty === true && s.texts === 'A,mine' && s.windows === 3 && s.errors.length === 1, `${urlA} ${JSON.stringify(s)}`);
+    const c0 = await app.ask('state', { w: 3 });
     const named = await handsOver(P, [urlC]);
     check('a URL with a space and Japanese in it, written with %: handed over', named.ok && urlC.includes('%E5%9B%B3%202.konai'), `${urlC} ${named.detail}`);
-    s = await app.until((t) => t.file === C, 15000);
-    check('the file it names is open (what was written with % is put back)', s.file === C && s.dirty === false && s.texts === 'C' && s.errors.length === 1, `${urlC} ${JSON.stringify(s)}`);
+    s = await app.until((t) => t.fronts > c0.fronts, 15000, 3);
+    check('the window of the file it names comes to the front (what was written with % is put back)', s.fronts > c0.fronts && s.file === C && s.texts === 'C' && s.windows === 3 && s.made === 4, `${urlC} ${JSON.stringify(s)}`);
     const before = await app.ask('state');
     const none = start(P, ['smb://server/share/a.konai']);
     const got = await comesToNothing(none);
@@ -262,34 +281,35 @@ try {
     check('the person is told that it could not be opened, with what was given; so is standard error', /BOX .*開けませんでした.*smb:\/\/server\/share\/a\.konai/.test(none.out()) && none.said().includes('smb://server/share/a.konai'), got.detail);
     await sleep(500);
     s = await app.ask('state');
-    check('the app that runs is left alone: the same drawing, not brought to the front, nothing asked or said in it', s.file === C && s.texts === 'C' && s.fronts === before.fronts && s.asked === before.asked && s.errors.length === before.errors.length && s.windows === 1, JSON.stringify(s));
+    check('the app that runs is left alone: the same windows, none brought to the front, nothing asked or said in it', s.file === A && s.texts === 'A,mine' && s.fronts === before.fronts && s.asked === before.asked && s.errors.length === before.errors.length && s.windows === 3 && s.made === 4, JSON.stringify(s));
   }
 
-  console.log('--- several drawings named at once ---');
+  console.log('--- several drawings named at once: each in a window of its own ---');
   {
-    const before = await app.ask('state');
+    const b0 = await app.ask('state', { w: 2 });
     const two = await handsOver(P, [B, D]);
     check('the start hands over and is gone', two.ok, two.detail);
-    s = await app.until((t) => t.file === B && t.asked === before.asked + 1, 15000);
-    check('the first is opened in the one window, and the person is told that the other is not opened', s.file === B && s.dirty === false && s.texts === 'B' && s.asked === before.asked + 1 && s.windows === 1 && /BOX .*ほかの 1 個の図は開いていません/.test(app.out()), `${JSON.stringify(s)} ${app.out().split('\n').filter((l) => l.startsWith('BOX')).slice(-2).join(' ')}`);
-    const three = await handsOver(P, [B, D, A]);
-    check('named again, the first of three, while it is open: handed over', three.ok, three.detail);
-    s = await app.until((t) => t.asked === before.asked + 2, 15000);
-    check('it stays as it is, and the person is told that the two others are not opened', s.file === B && s.texts === 'B' && s.asked === before.asked + 2 && /BOX .*ほかの 2 個の図は開いていません/.test(app.out()), `${JSON.stringify(s)} ${app.out().split('\n').filter((l) => l.startsWith('BOX')).slice(-2).join(' ')}`);
-  }
-
-  console.log('--- several drawings named at once, while the open one has unsaved changes: asked, and cancelled ---');
-  {
-    await app.ask('answer', { n: 2 });
-    await app.ask('draw', { word: 'mine' });
-    const before = await app.until((t) => t.dirty === true);
-    const four = await handsOver(P, [C, D, A, B]);
-    check('the start hands over and is gone', four.ok, four.detail);
-    s = await app.until((t) => t.asked === before.asked + 2, 15000);
-    check('the person is asked about the unsaved changes; cancelled, the drawing stays as it is, the first of the four is not opened', s.file === B && s.dirty === true && s.texts === 'B,mine' && wordsIn(B) === 'B', JSON.stringify(s));
-    check('and is told all the same that the three others are not opened', s.asked === before.asked + 2 && /BOX .*ほかの 3 個の図は開いていません/.test(app.out()), `${JSON.stringify(s)} ${app.out().split('\n').filter((l) => l.startsWith('BOX')).slice(-2).join(' ')}`);
-    // (From here on, unsaved changes are thrown away when asked about: b.konai stays as it is.)
-    await app.ask('answer', { n: 1 });
+    const d = await app.until((t) => t.file === D, 15000, 4);
+    const b = await app.until((t) => t.fronts > b0.fronts, 10000, 2);
+    check('the one that is open comes to the front, the other is opened in a new window; nobody is told that a drawing was not opened', b.fronts > b0.fronts && b.file === B && d.file === D && d.texts === 'D' && d.windows === 4 && d.made === 5 && d.asked === 0 && !/開いていません/.test(app.out()), `${JSON.stringify(d)} ${app.out().split('\n').filter((l) => l.startsWith('BOX')).slice(-2).join(' ')}`);
+    const fronts4 = [0, 2, 3, 4].map(async (w) => (await app.ask('state', { w })).fronts);
+    const was = await Promise.all(fronts4);
+    const four = await handsOver(P, [D, A, C, B]);
+    check('four named at once, all of them open: handed over', four.ok, four.detail);
+    s = await app.until((t) => t.fronts > was[0], 15000);
+    await sleep(500);
+    const now = await Promise.all([0, 2, 3, 4].map(async (w) => (await app.ask('state', { w })).fronts));
+    s = await app.ask('state');
+    check('each window comes to the front; no window is made, nothing read again, nothing asked', now.every((n, i) => n > was[i]) && s.windows === 4 && s.made === 5 && s.asked === 0 && s.file === A && s.dirty === true && s.texts === 'A,mine', `${JSON.stringify(now)} ${JSON.stringify(was)} ${JSON.stringify(s)}`);
+    // The windows of the saved drawings are closed, one by one: nobody is asked, and the app stays with the first.
+    for (const [w, left] of [[4, 3], [3, 2], [2, 1]]) {
+      await app.ask('close', { w });
+      s = await app.until((t) => t.windows === left, 15000);
+    }
+    check('the other windows closed, one by one: nobody asked; the app stays, with a.konai and its unsaved change', s.windows === 1 && s.asked === 0 && app.child.exitCode === null && s.file === A && s.dirty === true && s.texts === 'A,mine', JSON.stringify(s));
+    await app.ask('menu', { name: 'save' });
+    s = await app.until((t) => t.dirty === false, 15000);
+    check('a.konai is saved', s.dirty === false && wordsIn(A) === 'A,mine', JSON.stringify(s));
   }
 
   console.log('--- a drawing with no file, closed; then konai-draw a.konai ---');
@@ -357,13 +377,15 @@ try {
     mkdirSync(P9);
     const trio = [start(P9, []), start(P9, []), start(P9, [])];
     const ends = await Promise.all(trio.map(async (t) => ((await t.ready()) ? 'app' : `gone ${(await t.ended).status}`)));
-    check('one becomes the app; the two others bring it to the front and are gone, with status 0', ends.filter((e) => e === 'app').length === 1 && ends.filter((e) => e === 'gone 0').length === 2, JSON.stringify(ends));
+    check('one becomes the app; the two others ask it for a window and are gone, with status 0', ends.filter((e) => e === 'app').length === 1 && ends.filter((e) => e === 'gone 0').length === 2, JSON.stringify(ends));
     const one = trio[ends.indexOf('app')];
     if (one) {
+      s = await one.until((t) => t.windows === 3, 20000);
       await sleep(1000);
       s = await one.ask('state');
-      check('one window, one door over the data folder; nothing asked, nothing wrong in the page', s.windows === 1 && doorsIn(P9) === 1 && s.asked === 0 && s.file === null && s.problems.length === 0, `${JSON.stringify(s)} doors: ${doorsIn(P9)}`);
-      await closed(one);
+      const others = [await one.ask('state', { w: 1 }), await one.ask('state', { w: 2 })];
+      check('one app, one door over the data folder, three windows — one for each start —, a new drawing in each; nothing asked, nothing wrong in the pages', s.windows === 3 && s.made === 3 && doorsIn(P9) === 1 && s.asked === 0 && [s, ...others].every((t) => t.gone !== true && t.file === null && t.texts === '' && t.list === null && t.problems.length === 0), `${JSON.stringify([s, ...others])} doors: ${doorsIn(P9)}`);
+      await closedAll(one, [2, 1, 0]);
     }
     for (const t of trio) if (t !== one && t.child.exitCode === null && t.child.signalCode === null) await closed(t);
   }
@@ -374,9 +396,10 @@ try {
     mkdirSync(P10);
     const cold = start(P10, [A, B]);
     check('konai-draw a.konai b.konai becomes the app', await cold.ready(), cold.err());
-    s = await cold.until((t) => t.file === A && t.asked === 1, 15000);
-    check('the first is opened, and the person is told that the other is not', s.file === A && s.texts === 'A,mine' && s.asked === 1 && s.windows === 1 && /BOX .*ほかの 1 個の図は開いていません/.test(cold.out()), `${JSON.stringify(s)} ${cold.out().slice(0, 300)}`);
-    await closed(cold);
+    s = await cold.until((t) => t.file === A, 15000);
+    const b = await cold.until((t) => t.file === B, 15000, 1);
+    check('each is opened in a window of its own; nobody is asked or told anything', s.file === A && s.texts === 'A,mine' && b.file === B && b.texts === 'B' && b.asked === 0 && b.windows === 2 && b.made === 2 && !/BOX/.test(cold.out()), `${JSON.stringify(s)} ${JSON.stringify(b)} ${cold.out().slice(0, 300)}`);
+    await closedAll(cold, [1, 0]);
   }
 
   console.log('--- the app that holds the data folder is slow to open its door; konai-draw (no drawing) meanwhile ---');
@@ -391,9 +414,9 @@ try {
     if (!end) next.child.kill('SIGKILL');
     check('the second waits for the first, and is gone with status 0 — it does not become an app beside it', !!end && end.status === 0 && !next.out().includes('READY'), JSON.stringify({ end, out: next.out().slice(0, 100), err: next.err().slice(-300) }));
     check('the first becomes the app', await slow.ready(), slow.err());
-    s = await slow.ask('state');
-    check('with one window and one door over the data folder; nothing asked', s.windows === 1 && doorsIn(P11) === 1 && s.asked === 0 && s.file === null, `${JSON.stringify(s)} doors: ${doorsIn(P11)}`);
-    await closed(slow);
+    s = await slow.until((t) => t.windows === 2, 20000);
+    check('with one door over the data folder, and two windows — the second for the start that waited; nothing asked', s.windows === 2 && s.made === 2 && doorsIn(P11) === 1 && s.asked === 0 && s.file === null, `${JSON.stringify(s)} doors: ${doorsIn(P11)}`);
+    await closedAll(slow, [1, 0]);
   }
 
   console.log('--- the app that holds the data folder is slow to open its door; konai-draw b.konai meanwhile ---');
@@ -410,9 +433,10 @@ try {
     if (!end) next.child.kill('SIGKILL');
     check('the second waits for the first, hands its drawing over and is gone — it does not become an app beside it', !!end && end.status === 0 && !next.out().includes('READY'), JSON.stringify({ end, out: next.out().slice(0, 100), err: next.err().slice(-300) }));
     check('the first becomes the app', await slow.ready(), slow.err());
-    s = await slow.until((t) => t.file === B, 20000);
-    check('both drawings came to its one window, the second last; one door over the data folder', s.file === B && s.dirty === false && s.texts === 'B' && s.asked === 0 && s.windows === 1 && doorsIn(P3) === 1, `${JSON.stringify(s)} doors: ${doorsIn(P3)}`);
-    await closed(slow);
+    s = await slow.until((t) => t.file === A, 20000);
+    const b = await slow.until((t) => t.file === B, 20000, 1);
+    check('each drawing has its window, the app\'s own first; one door over the data folder; nothing asked', s.file === A && b.file === B && b.dirty === false && b.texts === 'B' && b.asked === 0 && b.windows === 2 && b.made === 2 && doorsIn(P3) === 1, `${JSON.stringify(s)} ${JSON.stringify(b)} doors: ${doorsIn(P3)}`);
+    await closedAll(slow, [1, 0]);
   }
 
   console.log('--- the app that holds the data folder has no door (as one from before 0.9.6); then it is killed ---');
@@ -502,10 +526,11 @@ try {
     check('both starts hand their drawing over and are gone, while the app still has no window', one.ok && two.ok && !held.out().includes('READY'), `${one.detail} ${two.detail}`);
     writeFileSync(join(held.control, 'go'), '');
     check('the app gets its window', await held.ready(), held.err());
-    s = await held.until((t) => t.file === B, 20000);
-    check('both drawings came to its window, in their order, the second last; nothing asked', s.file === B && s.dirty === false && s.texts === 'B' && s.asked === 0 && s.windows === 1 && s.errors.length === 0, JSON.stringify(s));
-    check('nothing went wrong in the page', s.problems.length === 0, s.problems.join(' | '));
-    await closed(held);
+    s = await held.until((t) => t.file === A, 20000);
+    const b = await held.until((t) => t.file === B, 20000, 1);
+    check('each drawing has its window, in their order — and there is no window without one; nothing asked', s.file === A && b.file === B && b.dirty === false && b.texts === 'B' && b.asked === 0 && b.windows === 2 && b.made === 2 && b.errors.length === 0, `${JSON.stringify(s)} ${JSON.stringify(b)}`);
+    check('nothing went wrong in the pages', s.problems.length === 0 && b.problems.length === 0, [...s.problems, ...b.problems].join(' | '));
+    await closedAll(held, [1, 0]);
   }
 
   console.log('--- the app has no window yet; konai-draw (no drawing) meanwhile: it waits for the window ---');
@@ -523,9 +548,9 @@ try {
     const end = await idle.within(60000);
     if (!end) idle.child.kill('SIGKILL');
     check('the start is gone with status 0, and does not become an app', !!end && end.status === 0 && !idle.out().includes('READY'), JSON.stringify({ end, out: idle.out().slice(0, 100), err: idle.err().slice(-300) }));
-    s = await held.until((t) => t.fronts > 0, 10000);
-    check('the window was brought to the front once it was there — for the start that asked before', s.fronts > 0 && s.windows === 1 && s.asked === 0 && doorsIn(P13) === 1, `${JSON.stringify(s)} doors: ${doorsIn(P13)}`);
-    await closed(held);
+    s = await held.until((t) => t.windows === 2, 15000);
+    check('the start that asked before got its window once the app could make one: two windows, one door', s.windows === 2 && s.made === 2 && s.asked === 0 && doorsIn(P13) === 1, `${JSON.stringify(s)} doors: ${doorsIn(P13)}`);
+    await closedAll(held, [1, 0]);
   }
 
   console.log('--- the app is killed before it has a window; konai-draw (no drawing) was started meanwhile ---');
@@ -645,11 +670,11 @@ try {
     await closed(later);
   }
 
-  console.log('--- the person is asked about unsaved changes at closing; konai-draw, konai-draw b.konai meanwhile ---');
+  console.log('--- the person is asked about unsaved changes at closing; konai-draw, konai-draw b.konai meanwhile: windows of their own ---');
   {
     const P20 = join(dir, 'profile 20');
     mkdirSync(P20);
-    const E = drawing('e.konai', 'E');
+    const E = drawing('e.konai', 'E'), H = drawing('h.konai', 'H');
     const one = start(P20, [E]);
     check('konai-draw e.konai', await one.ready(), one.err());
     s = await one.until((t) => t.file === E);
@@ -659,65 +684,64 @@ try {
     await one.ask('close');
     s = await one.until((t) => t.asked === 1, 15000);
     check('the window is closed with a change not saved: the person is asked', s.asked === 1 && /BOX .*保存していない変更があります/.test(one.out()), one.out().slice(-200));
-    const fronts = (await one.ask('state')).fronts;
+    const fronts = s.fronts;
     const shown = await handsOver(P20, []);
-    s = await one.until((t) => t.fronts > fronts, 10000);
-    const shownFronts = s.fronts;
-    check('konai-draw (no drawing) meanwhile: handed over, the window comes to the front, with its question', shown.ok && s.fronts > fronts && s.asked === 1 && s.windows === 1, `${shown.detail} ${JSON.stringify(s)}`);
+    s = await one.until((t) => t.windows === 2, 15000);
+    let w1 = await one.until((t) => !t.gone, 15000, 1);
+    check('konai-draw (no drawing) meanwhile: a new window, at once; the question stays where it is', shown.ok && s.windows === 2 && w1.gone !== true && w1.file === null && w1.list === null && s.asked === 1 && s.fronts === fronts, `${shown.detail} ${JSON.stringify(s)} ${JSON.stringify(w1)}`);
     await one.ask('close');
     await sleep(1500);
     s = await one.ask('state');
-    check('the window closed once more while the question is there: it stays, with the question (not asked twice)', one.child.exitCode === null && s.asked === 1 && s.texts === 'E,mine' && s.dirty === true, JSON.stringify(s));
-    const knocks = one.count('ANSWERED');
-    const other = start(P20, [B]);
-    check('konai-draw b.konai meanwhile: it knocks, and is answered — not taken', await one.says('ANSWERED', knocks), `${one.out().slice(-200)} | ${other.err()}`);
-    await sleep(1500);
-    s = await one.ask('state');
-    check('the start waits (it is neither gone nor an app of its own); the drawing and the question are as they were', other.child.exitCode === null && !other.out().includes('READY') && s.file === E && s.texts === 'E,mine' && s.asked === 1, JSON.stringify(s));
-    // (The start asks again several times a second: the window is not brought to the front each time.)
-    check('the window came to the front once for that, not each time the start asked again', one.count('ANSWERED') - knocks >= 3 && s.fronts === shownFronts + 1, `${one.count('ANSWERED') - knocks} knocks answered, to the front ${s.fronts - shownFronts} times`);
-    // "Cancel": the window stays — and the drawing that waited is handed over (asked about, as ever: cancelled too).
+    check('the window closed once more while the question is there: it stays, with the question (not asked twice)', one.child.exitCode === null && s.asked === 1 && s.texts === 'E,mine' && s.dirty === true && s.windows === 2, JSON.stringify(s));
+    const other = await handsOver(P20, [H]);
+    let w2 = await one.until((t) => t.file === H, 15000, 2);
+    check('konai-draw h.konai meanwhile: not kept waiting — handed over, and open in a window of its own', other.ok && w2.file === H && w2.texts === 'H' && w2.windows === 3 && w2.asked === 1, `${other.detail} ${JSON.stringify(w2)}`);
     await one.ask('release', { n: 2 });
-    const end = await other.within(60000);
-    if (!end) other.child.kill('SIGKILL');
-    s = await one.until((t) => t.asked === 2, 10000);
-    check('cancelled: the window stays, and the start hands b.konai over (the unsaved change is asked about; e.konai stays)', !!end && end.status === 0 && !other.out().includes('READY') && s.file === E && s.dirty === true && s.texts === 'E,mine' && s.asked === 2 && wordsIn(E) === 'E', `${JSON.stringify(end)} ${JSON.stringify(s)}`);
-    // "Do not save": the app ends — and the drawing that waits is opened by a start that becomes the app.
-    await one.ask('hold');
+    await sleep(1000);
+    s = await one.ask('state');
+    check('"cancel": the window stays, the drawing as it was', s.gone !== true && s.file === E && s.dirty === true && s.texts === 'E,mine' && s.windows === 3 && wordsIn(E) === 'E', JSON.stringify(s));
+    // "Do not save": that window closes, and no other; the app stays.
+    await one.ask('answer', { n: 1 });
     await one.ask('close');
-    s = await one.until((t) => t.asked === 3, 15000);
-    check('closed again: asked again', s.asked === 3, one.out().slice(-200));
-    // A start that waits all its time (30 s) while the question is not answered: it comes to nothing, and says
-    // why — the app waits for its person's answer (it is not one that does not respond). The window came to the
-    // front once in all that time.
-    {
-      const before = (await one.ask('state')).fronts, asked = one.count('ANSWERED');
-      const late = start(P20, [C]);
-      const got = await comesToNothing(late);
-      s = await one.ask('state');
-      check('a start that waits 30 s for the answer ends with a failure, and says that the app waits for an answer to its question', got.failed && /asks its person whether its window is to close/.test(late.said()) && !/did not take the drawing in/.test(late.said()), got.detail);
-      check('in all that time the window came to the front once; the question and the drawing are as they were', one.count('ANSWERED') - asked >= 20 && s.fronts === before + 1 && s.asked === 3 && s.file === E && s.texts === 'E,mine', `${one.count('ANSWERED') - asked} knocks answered, to the front ${s.fronts - before} times ${JSON.stringify(s)}`);
-    }
-    const answered = one.count('ANSWERED');
-    const next = start(P20, [B]);
-    check('konai-draw b.konai meanwhile: answered, not taken', await one.says('ANSWERED', answered), one.out().slice(-200));
-    await one.ask('release', { n: 1 });
-    const gone = await one.within(30000);
-    if (!gone) one.child.kill('SIGKILL');
-    check('"do not save": the app ends; the file is as it was saved', !!gone && wordsIn(E) === 'E', JSON.stringify(gone));
-    check('the start that waited becomes the app', await next.ready(), next.err());
-    s = await next.until((t) => t.file === B, 15000);
-    check('b.konai is open in it, nothing asked', s.file === B && s.dirty === false && s.asked === 0 && s.windows === 1, JSON.stringify(s));
-    await next.ask('open', { path: E });
-    s = await next.until((t) => t.file === E, 15000);
-    check('e.konai, opened again, is as it was saved: the changes were given up (no bar)', s.texts === 'E' && s.dirty === false && s.bar === '', JSON.stringify(s));
-    await closed(next);
+    s = await one.until((t) => t.windows === 2, 15000, 2);
+    check('closed again, "do not save": that window closes — the app stays, with the two others; the file is as it was saved', s.windows === 2 && one.child.exitCode === null && s.asked === 2 && wordsIn(E) === 'E', JSON.stringify(s));
+    await one.ask('open', { path: E, w: 2 });
+    s = await one.until((t) => t.file === E, 15000, 2);
+    check('e.konai, opened in another window, is as it was saved: the changes were given up (no bar)', s.texts === 'E' && s.dirty === false && s.bar === '', JSON.stringify(s));
+    // A drawing is open in one window.
+    const front2 = s.fronts;
+    await one.ask('open', { path: E, w: 1 });
+    s = await one.until((t) => t.fronts > front2, 10000, 2);
+    await sleep(500);
+    w1 = await one.ask('state', { w: 1 });
+    check('開く of e.konai in the other window: the window that has it comes to the front; the one that asked stays as it is', s.fronts > front2 && w1.file === null && w1.texts === '' && w1.windows === 2 && w1.asked === 2 && w1.errors.length === 0, `${JSON.stringify(s)} ${JSON.stringify(w1)}`);
+    await one.ask('draw', { word: 'loose', w: 1 });
+    await one.until((t) => t.dirty === true, 10000, 1);
+    await one.ask('save-as', { path: E, w: 1 });
+    w1 = await one.until((t) => t.asked === 3, 10000, 1);
+    await sleep(500);
+    w1 = await one.ask('state', { w: 1 });
+    check('名前を付けて保存 onto e.konai there: not written — the person is told that it is open in another window', w1.asked === 3 && /BOX .*e\.konai」は、別のウィンドウで開いています/.test(one.out()) && w1.file === null && w1.dirty === true && w1.texts === 'loose' && wordsIn(E) === 'E', `${JSON.stringify(w1)} ${one.out().split('\n').filter((l) => l.startsWith('BOX')).slice(-1)}`);
+    // A window with a draft closes unasked: the draft is kept, and is in the list of the window that is left.
+    await one.ask('close', { w: 1 });
+    w2 = await one.until((t) => t.windows === 1, 15000, 2);
+    check('the window with the draft is closed: nobody is asked, the app stays', w2.windows === 1 && w2.asked === 3 && one.child.exitCode === null, JSON.stringify(w2));
+    await one.ask('works', { w: 2 });
+    w2 = await one.until((t) => t.list !== null, 10000, 2);
+    check('its drawing is a draft, in the list of the window that is left', /^draft:無題 \d+$/.test(w2.list ?? ''), JSON.stringify(w2));
+    await one.ask('esc', { w: 2 });
+    await one.until((t) => t.list === null, 10000, 2);
+    await one.ask('close', { w: 2 });
+    const end = await one.within(30000);
+    if (!end) one.child.kill('SIGKILL');
+    check('the last window is closed: the app ends', !!end, one.err());
   }
 
   console.log('--- the list of drafts is shown (a start with no drawing); konai-draw again, konai-draw <file> meanwhile ---');
   {
     const P16 = join(dir, 'profile 16');
     mkdirSync(P16);
+    const K = drawing('k.konai', 'K');
     const one = start(P16, []);
     check('a first start: no list (there is nothing to go on with)', await one.ready() && (await one.ask('state')).list === null, one.err());
     await one.ask('draw', { word: 'draft' });
@@ -727,48 +751,108 @@ try {
     check('something is drawn, the app closed and started again', await app2.ready(), app2.err());
     s = await app2.until((t) => t.list !== null, 15000);
     check('the start shows the list', s.list === 'draft:無題 1' && s.file === null && s.texts === '', JSON.stringify(s));
-    // konai-draw again, with no drawing: the window comes to the front, the list stays as it is.
+    // konai-draw again, with no drawing: a new window, which shows the list too. The first stays as it is.
     let before = s;
     const idle = await handsOver(P16, []);
     check('konai-draw again, with no drawing: gone by itself, with status 0', idle.ok, idle.detail);
-    s = await app2.until((t) => t.fronts > before.fronts, 10000);
-    await sleep(500);
+    let w1 = await app2.until((t) => t.list !== null, 15000, 1);
     s = await app2.ask('state');
-    check('the window comes to the front; the list is there as it was, nothing chosen, nothing asked', s.fronts > before.fronts && s.list === 'draft:無題 1' && s.file === null && s.texts === '' && s.asked === 0 && s.windows === 1, JSON.stringify(s));
-    // A file that is not there: the person is told; the list stays.
+    check('a new window, with the list to choose from; the first window is as it was — its list there, nothing chosen, nothing asked', w1.list === 'draft:無題 1' && w1.file === null && s.windows === 2 && s.fronts === before.fronts && s.list === 'draft:無題 1' && s.file === null && s.texts === '' && s.asked === 0, `${JSON.stringify(w1)} ${JSON.stringify(s)}`);
+    // A file that is not there: the person is told; no window for it.
     const missing = await handsOver(P16, [join(WORK, 'not there.konai')]);
     check('konai-draw <a file that is not there>: handed over', missing.ok, missing.detail);
     s = await app2.until((t) => t.errors.length === 1, 10000);
     await sleep(500);
     s = await app2.ask('state');
-    check('the person is told that it could not be opened; the list is still there to choose from', s.errors.length === 1 && s.list === 'draft:無題 1' && s.file === null, JSON.stringify(s));
-    // A drawing: it is opened — that is the choice — and the list is closed. The draft stays a draft.
-    const given = await handsOver(P16, [B]);
-    check('konai-draw b.konai: handed over', given.ok, given.detail);
-    s = await app2.until((t) => t.file === B, 15000);
-    check('b.konai is opened in the window, and the list is closed; nothing asked', s.file === B && s.dirty === false && s.texts === 'B' && s.list === null && s.asked === 0, JSON.stringify(s));
-    // The list from the menu, over a file with unsaved changes; another drawing is handed over.
-    await app2.ask('draw', { word: 'mine' });
-    await app2.until((t) => t.dirty === true);
-    await app2.ask('works');
-    s = await app2.until((t) => t.list !== null, 10000);
-    check('the list from the menu: the draft, and b.konai with its change as the open one', s.list === 'draft:無題 1 | file:b.konai(open)', JSON.stringify(s));
-    before = s;
-    const other = await handsOver(P16, [A]);
-    check('konai-draw a.konai meanwhile: handed over', other.ok, other.detail);
-    s = await app2.until((t) => t.asked === before.asked + 1, 10000);
-    await sleep(500);
+    check('the person is told that it could not be opened; no window is made, the lists are still there to choose from', s.errors.length === 1 && s.list === 'draft:無題 1' && s.file === null && s.windows === 2 && s.made === 2, JSON.stringify(s));
+    // A drawing: a window of its own. The lists stay.
+    const given = await handsOver(P16, [K]);
+    check('konai-draw k.konai: handed over', given.ok, given.detail);
+    let w2 = await app2.until((t) => t.file === K, 15000, 2);
     s = await app2.ask('state');
-    check('the person is asked about the unsaved changes; cancelled, b.konai stays as it is — and so does the list', s.asked === before.asked + 1 && s.file === B && s.dirty === true && s.texts === 'B,mine' && s.list === 'draft:無題 1 | file:b.konai(open)', JSON.stringify(s));
-    await app2.ask('answer', { n: 1 });
-    const again = await handsOver(P16, [A]);
-    check('handed over again, and answered "do not save"', again.ok, again.detail);
-    s = await app2.until((t) => t.file === A, 15000);
-    check('a.konai is opened, and the list is closed; b.konai is as it was saved', s.file === A && s.dirty === false && s.list === null && wordsIn(B) === 'B', JSON.stringify(s));
-    await app2.ask('works');
-    s = await app2.until((t) => t.list !== null, 10000);
-    check('the changes given up are in no list; the draft is', s.list === 'draft:無題 1', JSON.stringify(s));
-    await closed(app2);
+    check('k.konai is opened in a window of its own; the list of the first window stays; nothing asked', w2.file === K && w2.dirty === false && w2.texts === 'K' && w2.list === null && w2.windows === 3 && s.list === 'draft:無題 1' && s.asked === 0, `${JSON.stringify(w2)} ${JSON.stringify(s)}`);
+    // The draft is chosen in the first window — and then in the second, whose list is from before: a drawing is open in one window.
+    await app2.ask('pick', { n: 0 });
+    s = await app2.until((t) => t.texts === 'draft', 15000);
+    check('the draft is chosen in the first window: it is there', s.file === null && s.texts === 'draft' && s.list === null && s.name === '● 無題 1', JSON.stringify(s));
+    let f0 = s.fronts;
+    await app2.ask('pick', { n: 0, w: 1 });
+    s = await app2.until((t) => t.fronts > f0, 10000);
+    w1 = await app2.until((t) => t.list === 'draft:無題 1(open)', 10000, 1);
+    check('the same draft chosen in the second window: the window that has it comes to the front; the second keeps its list, the draft now marked as open', s.fronts > f0 && s.texts === 'draft' && w1.list === 'draft:無題 1(open)' && w1.file === null && w1.texts === '', `${JSON.stringify(s)} ${JSON.stringify(w1)}`);
+    f0 = s.fronts;
+    await app2.ask('pick', { n: 0, w: 1 });
+    s = await app2.until((t) => t.fronts > f0, 10000);
+    w1 = await app2.until((t) => t.list === null, 10000, 1);
+    check('pressed again, marked as open: its window comes to the front once more; the list closes over a new drawing', s.fronts > f0 && w1.list === null && w1.file === null && w1.texts === '' && w1.asked === 0, `${JSON.stringify(s)} ${JSON.stringify(w1)}`);
+    // Each window is asked about its own unsaved changes as it closes.
+    await app2.ask('draw', { word: 'mine', w: 2 });
+    await app2.until((t) => t.dirty === true, 10000, 2);
+    await app2.ask('answer', { n: 2 });
+    await app2.ask('close', { w: 2 });
+    w2 = await app2.until((t) => t.asked === 1, 15000, 2);
+    await sleep(500);
+    w2 = await app2.ask('state', { w: 2 });
+    check('the window of k.konai, changed, is closed: the person is asked; cancelled, it stays — no other window is asked or closed', w2.gone !== true && w2.asked === 1 && w2.dirty === true && w2.texts === 'K,mine' && w2.windows === 3 && wordsIn(K) === 'K', JSON.stringify(w2));
+    await app2.ask('answer', { n: 0 });
+    await app2.ask('close', { w: 2 });
+    s = await app2.until((t) => t.windows === 2, 15000);
+    check('closed again, "save": the changes are saved and that window closes; the app stays with the two others', s.windows === 2 && s.asked === 2 && wordsIn(K) === 'K,mine' && app2.child.exitCode === null && s.texts === 'draft', JSON.stringify(s));
+    // (The second window: a new drawing nobody drew in. The first: the draft — closed unasked, and kept.)
+    await closedAll(app2, [1, 0]);
+    const next = start(P16, []);
+    check('started again', await next.ready(), next.err());
+    s = await next.until((t) => t.list !== null, 15000);
+    check('the list has the draft, and nothing else (the new drawing nobody drew in was not kept)', s.list === 'draft:無題 1', JSON.stringify(s));
+    await closed(next);
+  }
+
+  console.log('--- 終了 with several windows: all are asked, and none closes when one says "cancel" ---');
+  {
+    const P21 = join(dir, 'profile 21');
+    mkdirSync(P21);
+    const F = drawing('f.konai', 'F'), G = drawing('g.konai', 'G');
+    const three = start(P21, [F, G]);
+    check('konai-draw f.konai g.konai', await three.ready(), three.err());
+    let f = await three.until((t) => t.file === F, 15000), g = await three.until((t) => t.file === G, 15000, 1);
+    await three.ask('new-window');
+    let n = await three.until((t) => !t.gone, 15000, 2);
+    check('ファイル → 新しいウィンドウ: a third window, with a new drawing; the two others as they were', n.gone !== true && n.windows === 3 && n.file === null && n.texts === '' && n.list === null && f.file === F && g.file === G, JSON.stringify(n));
+    await three.ask('draw', { word: 'f2' });
+    await three.ask('draw', { word: 'g2', w: 1 });
+    await three.until((t) => t.dirty === true, 10000);
+    await three.until((t) => t.dirty === true, 10000, 1);
+    // The first says "do not save", the second "cancel".
+    await three.ask('answers', { list: [1, 2] });
+    await three.ask('quit');
+    f = await three.until((t) => t.asked === 2, 15000);
+    await sleep(1500);
+    f = await three.ask('state');
+    g = await three.ask('state', { w: 1 });
+    n = await three.ask('state', { w: 2 });
+    check('終了: the windows with unsaved changes are asked in turn; the second said "cancel" — no window closes, and the app stays', three.child.exitCode === null && f.asked === 2 && f.windows === 3 && [f, g, n].every((t) => t.gone !== true) && f.dirty === true && f.texts === 'F,f2' && g.dirty === true && g.texts === 'G,g2' && wordsIn(F) === 'F' && wordsIn(G) === 'G', `${JSON.stringify(f)} ${JSON.stringify(g)}`);
+    f = await three.until((t) => t.work !== null, 10000);
+    check('… and the changes of the window that said "do not save" are kept by the app again', f.work !== null && f.dirty === true, JSON.stringify(f));
+    // The first says "cancel": the second is not asked.
+    await three.ask('answers', { list: [2] });
+    await three.ask('quit');
+    f = await three.until((t) => t.asked === 3, 15000);
+    await sleep(1000);
+    f = await three.ask('state');
+    check('終了 again, "cancel" in the first: the others are not asked; the app stays', three.child.exitCode === null && f.asked === 3 && f.windows === 3 && f.dirty === true, JSON.stringify(f));
+    // "Save" in the first, "do not save" in the second: all close.
+    await three.ask('answers', { list: [0, 1] });
+    await three.ask('quit');
+    const end = await three.within(30000);
+    if (!end) three.child.kill('SIGKILL');
+    check('終了 once more, "save" and "do not save": every window closes, and the app ends', !!end && end.status === 0, `${JSON.stringify(end)} ${three.err()}`);
+    check('f.konai has its change, g.konai is as it was saved', wordsIn(F) === 'F,f2' && wordsIn(G) === 'G', `${wordsIn(F)} / ${wordsIn(G)}`);
+    const after = start(P21, []);
+    check('started again', await after.ready(), after.err());
+    await sleep(500);
+    s = await after.ask('state');
+    check('nothing is left to choose from: no list (the changes were saved, or given up)', s.list === null && s.file === null && s.texts === '', JSON.stringify(s));
+    await closed(after);
   }
 
   console.log('--- the app that runs is konai-draw 0.9.6 (it answers at its door, and knows no way to the front); konai-draw with no drawing ---');

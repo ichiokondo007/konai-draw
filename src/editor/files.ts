@@ -358,6 +358,14 @@ export function installFiles(editor: Editor): void {
     await editor.dropWork();
     return true;
   }
+  /**
+   * The window said it may close, and stays after all (終了 asked every window, and another one's person said
+   * "cancel"). Changes the person chose not to save are in the drawing still: they are kept by the app again, as
+   * before the question.
+   */
+  function closeKept(): void {
+    editor.keepDropped();
+  }
 
   /**
    * The list of drafts (worksWindow.ts) is shown, and what the person chooses there is done: a work is opened, a
@@ -392,13 +400,13 @@ export function installFiles(editor: Editor): void {
    * A drawing konai-draw was started with from outside (`konai-draw <file>`: another app's — konai-note's —
    * way to show a drawing; docs/architecture.md §5.31). The drawing that is open already stays as it is, with
    * what is unsaved in it: nothing is read. Another is opened as 開く opens one — unsaved work is asked about first.
-   * `more`: that many other drawings were named with it. They are not opened — one window shows one drawing —
-   * and the person is told so, once this one is dealt with (opened, or kept out by their answer).
+   * (A drawing handed to the app gets a window of its own: this window is new, and has nothing to ask about.)
+   * The app is told once this one is dealt with (opened, or not).
    */
-  function openAsked(file: string, more = 0): Promise<void> {
+  function openAsked(file: string): Promise<void> {
     const run = asked.then(async () => {
       if (!api) return;
-      const { askedIsOpen, openAsked: read, tellUnopened } = api;
+      const { askedIsOpen, openAsked: read, askedDone } = api;
       try {
         // What the person is in the middle of is ended as it is when the window is closed (not thrown away).
         editor.endAction();
@@ -408,7 +416,7 @@ export function installFiles(editor: Editor): void {
         if (state.filePath && await askedIsOpen(file, state.filePath)) return;
         await openPicked(() => read(file));
       } finally {
-        if (more > 0) await tellUnopened(more).catch(() => undefined);
+        askedDone(file);
       }
     });
     asked = run.catch(() => undefined);
@@ -658,6 +666,7 @@ export function installFiles(editor: Editor): void {
   editor.freshDrawing = freshDrawing;
   editor.openWork = async (id) => (await openWork(id)) === 'opened';
   editor.mayClose = mayClose;
+  editor.closeKept = closeKept;
   editor.revertToSaved = revertToSaved;
   editor.chooseWork = chooseWork;
   editor.openFile = openFile;

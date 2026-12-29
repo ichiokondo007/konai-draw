@@ -974,6 +974,44 @@ app.whenReady().then(async () => {
       await until(`window.__konaiDebug.state.dirty === false`, 15000);
       check('saved: the file has them', onDisk(F) === 'one,two', onDisk(F));
     }
+  } else if (step === 'windows') {
+    // ---- two windows: each has its drawing and its work; a work is open in one window ----
+    check('a first start: nothing to choose from', first === null && s0.texts === '', said(first));
+    await draw('one', 240);
+    check('something is drawn in the first window: kept as a draft', await keptWith('one') && (await now()).title === '● 無題 1 — konai-draw', onDiskNames());
+    const one = await js('window.__konaiDebug.workId()');
+    require('electron').Menu.getApplicationMenu().items[0].submenu.items.find((i) => i.label === '新しいウィンドウ').click();
+    await waitFor(() => BrowserWindow.getAllWindows().length === 2, 15000);
+    const win2 = BrowserWindow.getAllWindows().find((w) => w !== win);
+    check('ファイル → 新しいウィンドウ: a second window', !!win2, String(BrowserWindow.getAllWindows().length));
+    const wc2 = win2.webContents;
+    wc2.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`window 2 ${e.level}: ${e.message}`); });
+    const js2 = (code) => wc2.executeJavaScript(code);
+    const until2 = async (code, ms = 10000) => { const end = Date.now() + ms; for (;;) { if (await js2(code).catch(() => false)) return true; if (Date.now() > end) return false; await sleep(80); } };
+    const cards2 = () => js2(`(() => { const w = document.getElementById('works-window'); if (w.hidden) return null; return [...w.querySelectorAll('.wk-card')].map((c) => ({ id: c.dataset.work, kind: c.dataset.kind, open: c.dataset.open === 'yes', name: c.querySelector('.wk-name').textContent, dropOff: c.querySelector('.wk-drop').disabled })); })()`);
+    check('its start is over: a new drawing, 無題 2 — the draft open in the first window is not offered (no list)', await until2(`window.__konaiDebug?.started() && document.title === '無題 2 — konai-draw'`, 30000) && (await cards2()) === null, `${await js2('document.title').catch(() => '?')} ${said(await cards2())}`);
+    wc2.send('menu', 'works');
+    await until2(`!document.getElementById('works-window').hidden`, 10000);
+    let list2 = await cards2();
+    check('its list of drafts: the first window\'s draft, marked as open — and not to be thrown away', said(list2) === 'draft:無題 1(open)' && list2[0].dropOff === true, JSON.stringify(list2));
+    const tried = await js2(`Promise.all([window.konai.workRead(${JSON.stringify(one)}), window.konai.workWrite(${JSON.stringify(one)}, '{}', { file: null, dirty: true, seen: null, touched: true, changed: true }), window.konai.workDiscard(${JSON.stringify(one)}), window.konai.workThrowAway(${JSON.stringify(one)})])`);
+    check('the second window can neither read, write nor take away the work the first has open; nobody is asked', JSON.stringify(tried) === '[null,false,false,false]' && stub.boxes.length === 0 && (await now()).texts === 'one' && onDiskNames() === '無題 1=one', `${JSON.stringify(tried)} ${onDiskNames()}`);
+    wc2.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+    wc2.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+    await until2(`document.getElementById('works-window').hidden`, 10000);
+    await js2(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240, y: 300, width: 160, height: 80, labels: { center: 'two' } } }])`);
+    check('something is drawn in the second window: a draft of its own, 無題 2 — the first window\'s is as it was', await waitFor(() => onDiskNames() === '無題 1=one / 無題 2=two', 15000) && (await now()).texts === 'one', onDiskNames());
+    await draw('more', 640);
+    check('drawn on in the first window: each window writes its own work', await waitFor(() => onDiskNames() === '無題 1=more,one / 無題 2=two', 15000), onDiskNames());
+    const two = await js2('window.__konaiDebug.workId()');
+    win2.close();
+    check('the second window is closed: nobody is asked, the app stays with the first', await waitFor(() => BrowserWindow.getAllWindows().length === 1, 15000) && stub.boxes.length === 0 && !win.isDestroyed(), String(BrowserWindow.getAllWindows().length));
+    check('its draft is kept', onDiskNames() === '無題 1=more,one / 無題 2=two', onDiskNames());
+    await openList();
+    check('the first window\'s list: its own draft as the open one, and the other window\'s — open no more', said(await cards()).split(' | ').sort().join(' | ') === 'draft:無題 1(open) | draft:無題 2', said(await cards()));
+    check('chosen, the draft of the window that was closed comes into this one', await pick(two) && (await now()).texts === 'two', JSON.stringify(await now()));
+    await settled();
+    check('both drafts are as they were left', onDiskNames() === '無題 1=more,one / 無題 2=two', onDiskNames());
   } else check(`a step named ${step}`, false);
 
   // (old-blocked: the failed start is written to the console, and nothing else.)

@@ -1,7 +1,7 @@
 // Electron main process: window, menu and file IPC.
 // Bundled by esbuild into out/main.cjs, so __dirname is out/ at run time.
 import { replaceFile } from './replaceFile.ts';
-import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, nativeImage, powerMonitor, shell } from 'electron';
+import { app, BrowserWindow, ClipboardItem, Menu, clipboard, dialog, ipcMain, nativeImage, powerMonitor, screen, shell } from 'electron';
 import type { BaseWindow, IpcMainEvent, MenuItemConstructorOptions, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions, WebContents } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -27,6 +27,7 @@ import { removeOnceGone } from './tidyLater.ts';
 import type { DoorAnswer, Knock } from './door.ts';
 import { fileArguments } from '../core/startArgs.ts';
 import { pathOfArgument } from './startFile.ts';
+import { besideWindow } from './windowPlace.ts';
 import { createFolderProbe, exportStart, saveAsStart, settleTarget } from './exportPath.ts';
 import { parse as parseScene } from '../core/scene.ts';
 import type { LiveChange, LiveWatch } from './liveWatch.ts';
@@ -64,9 +65,9 @@ const handedRevisions = new Map<string, string>();
 const saves = createTurns();
 
 // ---- the table of windows ----
-/** The asking of a page whether its window may be closed, while it is not answered: its number, whether the page said it heard, whether the window came to the front for it, and what closes the window. */
-interface CloseAsked { n: number; heard: boolean; fronted: boolean; timer: NodeJS.Timeout; go: () => void }
-/** A window of the app's and what the app knows of it: one row of the table. (One window today; with more, each has its row.) */
+/** The asking of a page whether its window may be closed, while it is not answered: its number, whether the page said it heard, and the answer (`settle` gives it: true — it may close). */
+interface CloseAsked { n: number; heard: boolean; timer: NodeJS.Timeout; done: Promise<boolean>; settle: (may: boolean) => void }
+/** A window of the app's and what the app knows of it: one row of the table. Each window shows one drawing; a drawing is open in one window. */
 interface Shown {
   /** Its page's id: what the row is found by. */
   id: number;
@@ -75,6 +76,14 @@ interface Shown {
   pageReady: boolean;
   /** The file of the drawing in the window, as the page says with its title (a path the person opened or saved); null: none. */
   drawingFile: string | null;
+  /** That file as the table knows it (its real path; on Windows in small letters): null: none. Set a moment after `drawingFile` (`keying` is over then). */
+  fileKey: string | null;
+  keying: Promise<void>;
+  titleNo: number;
+  /** The files (as `fileKey`) the window was handed from outside and has not opened yet: they are this window's already — no second window is made for one. */
+  claims: Set<string>;
+  /** Closes the window: its page writes what it keeps, and the window goes. Nothing is asked. */
+  leave: () => void;
   /** That drawing is a file's and has unsaved changes: it can go back to what is saved (the menu's item). */
   revert: boolean;
   /** The window is being closed: it takes no drawing any more. */
@@ -82,8 +91,8 @@ interface Shown {
   closeAsked: CloseAsked | null;
   /** How many windows of the system's it shows just now and waits for (a question, a place to save, a file to open): while one is there, it is not closed by a press on × (see createWindow). */
   dialogsOpen: number;
-  /** The drawings asked for from outside that are not yet handed to its page (it is still starting), each with how many more were named with it and are not opened. */
-  askedWaiting: { file: string; more: number }[];
+  /** The drawings asked for from outside that are not yet handed to its page (it is still starting). */
+  askedWaiting: string[];
   /** The watch on its drawing's file (liveWatch.ts). */
   live: LiveWatch;
   /** The changes on their way to its page: handed on in their order, and before the answer to a save begun after them. */
@@ -98,10 +107,17 @@ let lastUsed: Shown | null = null;
 let everShown = false;
 /** The row of the window `page` is in; null: it is in none (a render's hidden page). */
 const shownOf = (page: WebContents): Shown | null => windows.get(page.id) ?? null;
-/** The window that is meant when none is named (a menu's press, a start that hands a drawing over): the one used last; null: there is none. */
+/** The window that is meant when none is named (a menu's press with no window told, where a new window is put): the one used last; null: there is none. */
 function current(): Shown | null {
   if (lastUsed && windows.get(lastUsed.id) === lastUsed) return lastUsed;
   for (const w of windows.values()) return w;
+  return null;
+}
+/** A file as the table of windows knows it: its real path (links followed), on Windows whatever the letters' case. */
+const keyOf = (real: string): string => (process.platform === 'win32' ? real.toLowerCase() : real);
+/** The window that has the drawing of the file `key` open, or was handed it and is about to (not `but`, not one that is closing); null: none. */
+function holderOf(key: string, but: Shown | null = null): Shown | null {
+  for (const w of windows.values()) if (w !== but && !w.closing && !w.win.isDestroyed() && (w.fileKey === key || w.claims.has(key))) return w;
   return null;
 }
 /** No window takes a drawing any more: every one there was is closing, or closed. (Not while the app is starting, with no window yet.) */
@@ -119,10 +135,12 @@ const userFile = (name: string): string => path.join(app.getPath('userData'), na
 const APP_START = !process.argv.includes('--mcp') && !process.argv.includes('--konai-render');
 /** What this start was given besides switches, as written: the drawings to open (konai-draw <drawing>; see below). */
 const START_WORDS = APP_START ? fileArguments(process.argv, !!process.defaultApp) : [];
-/** The drawing this start is to open — the first it was given —, as a path (as written, or what a `file:` URL names); null: none. */
+/** The first drawing this start was given, as a path (as written, or what a `file:` URL names); null: none. (All of them: START_FILES.) */
 const START_FILE = START_WORDS.length ? pathOfArgument(START_WORDS[0]) : null;
 /** What this start was given in place of a drawing and cannot read as a file (a URL of another kind); null: nothing such. */
 const START_UNREAD = START_WORDS.length && START_FILE === null ? START_WORDS[0] : null;
+/** The drawings this start is to open, each in a window of its own, as paths (what cannot be read as a file is left out). */
+const START_FILES = START_UNREAD === null ? START_WORDS.map((word) => pathOfArgument(word)).filter((f): f is string => f !== null) : [];
 // Whether this is the first konai-draw (with a window) over this data folder (main/instance.ts). There is one app
 // over a data folder: only the first becomes it. A start that finds the folder held brings the app that runs to
 // the front, or hands it its drawing, and is gone (see `handedOver`) — two apps would write one autosave, and the
@@ -155,11 +173,12 @@ async function shown<T>(w: Shown | null, dialogOf: (win: BrowserWindow | null) =
     if (w) w.dialogsOpen--;
   }
 }
-// The dialogs belong to the window whose page asked (`from`) — to the one used last when none is named —, when there is one.
-const askedFrom = (from?: WebContents): Shown | null => (from ? shownOf(from) : null) ?? current();
-const showOpenDialog = (options: OpenDialogOptions, from?: WebContents) => shown(askedFrom(from), (win) => (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options)));
-const showSaveDialog = (options: SaveDialogOptions, from?: WebContents) => shown(askedFrom(from), (win) => (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options)));
-const showMessageBox = (options: MessageBoxOptions, from?: WebContents) => shown(askedFrom(from), (win) => (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)));
+// The dialogs belong to the window whose page asked (`from`). One asked by nobody's page, or by a page that is
+// in no window of the table, belongs to no window: never to another window than the one that asked.
+const askedFrom = (from: WebContents | null): Shown | null => (from ? shownOf(from) : null);
+const showOpenDialog = (options: OpenDialogOptions, from: WebContents | null) => shown(askedFrom(from), (win) => (win ? dialog.showOpenDialog(win, options) : dialog.showOpenDialog(options)));
+const showSaveDialog = (options: SaveDialogOptions, from: WebContents | null) => shown(askedFrom(from), (win) => (win ? dialog.showSaveDialog(win, options) : dialog.showSaveDialog(options)));
+const showMessageBox = (options: MessageBoxOptions, from: WebContents | null) => shown(askedFrom(from), (win) => (win ? dialog.showMessageBox(win, options) : dialog.showMessageBox(options)));
 
 /** Whether there is anything of that name: a file, a folder, a link that leads nowhere. What cannot be told counts as there. */
 const isThere = (file: string): Promise<boolean> => fs.lstat(file).then(() => true, (err: NodeJS.ErrnoException) => err?.code !== 'ENOENT');
@@ -226,15 +245,20 @@ async function writeDrawing(file: string, text: string, justBefore: () => Promis
   }
 }
 
-/** A press in the menu, told to the page of the window it was pressed in (`at`; the one used last when the system names none). */
+/** The window a press in the menu was made in (`at`; the one used last when the system names none). */
+function pressedIn(at?: BaseWindow): Shown | null {
+  for (const s of windows.values()) if (s.win === at) return s;
+  return current();
+}
+/** A press in the menu, told to the page of the window it was pressed in. */
 function sendMenu(action: string, at?: BaseWindow): void {
-  let w = current();
-  for (const s of windows.values()) if (s.win === at) w = s;
+  const w = pressedIn(at);
   if (w && !w.win.isDestroyed()) w.win.webContents.send('menu', action);
 }
 
 /** ヘルプ > konai-draw について: name, version and build, licence; one button copies the version, one opens the repository. */
-async function showAbout(): Promise<void> {
+async function showAbout(at?: BaseWindow): Promise<void> {
+  const w = pressedIn(at);
   const box = aboutBox({
     version: buildLabel(BUILD),
     electron: process.versions.electron ?? '',
@@ -251,7 +275,7 @@ async function showAbout(): Promise<void> {
     cancelId: box.cancelId,
     noLink: true,
     icon: nativeImage.createFromPath(APP_ICON).resize({ width: 64, height: 64 }),
-  });
+  }, w && !w.win.isDestroyed() ? w.win.webContents : null);
   if (response === box.copyVersion) await clipboard.writeText(buildReport(BUILD)).catch(() => {});
   if (response === box.openRepository) await shell.openExternal(REPOSITORY_URL);
 }
@@ -264,6 +288,8 @@ function buildMenu(): Menu {
       label: 'ファイル',
       submenu: [
         item('新規', 'CmdOrCtrl+N', 'new'),
+        // Another window: the list of drafts when there is something to choose from, else a new drawing (as a start with no drawing).
+        { label: '新しいウィンドウ', accelerator: 'CmdOrCtrl+Shift+N', click: () => { newWindow(); } },
         item('開く…', 'CmdOrCtrl+O', 'open'),
         item('下書きの一覧…', '', 'works'),
         item('画像を挿入…', 'CmdOrCtrl+I', 'insertImage'),
@@ -287,14 +313,20 @@ function buildMenu(): Menu {
       ],
     },
     { label: '表示', submenu: [{ label: '開発者ツール', role: 'toggleDevTools' }] },
-    { label: 'ヘルプ', submenu: [{ label: 'konai-draw について', click: () => { void showAbout(); } }] },
+    { label: 'ヘルプ', submenu: [{ label: 'konai-draw について', click: (_item, at) => { void showAbout(at); } }] },
   ]);
 }
 
-function createWindow(): void {
+/**
+ * A new window, and its row of the table. `asked`: the drawing it is to open (a real path, handed from outside);
+ * null: none — its page shows the list of drafts when there is something to choose from, else a new drawing.
+ * It is put a little to the right of and below the window used last, the same size (main/windowPlace.ts).
+ */
+function createWindow(asked: string | null = null): Shown {
+  const beside = current()?.win;
+  const plain = beside && !beside.isDestroyed() && !beside.isMinimized() && !beside.isMaximized() && !beside.isFullScreen() ? beside.getBounds() : null;
   const created = new BrowserWindow({
-    width: 1280,
-    height: 800,
+    ...(plain ? besideWindow(plain, screen.getDisplayMatching(plain).workArea) : { width: 1280, height: 800 }),
     minWidth: 640,
     minHeight: 480,
     title: APP_NAME,
@@ -308,10 +340,12 @@ function createWindow(): void {
     },
   });
   const page = created.webContents;
-  // The window's row of the table, until it is closed. (What was asked for before there was a window is this one's.)
+  // The window's row of the table, until it is closed.
   const w: Shown = {
-    id: page.id, win: created, pageReady: false, drawingFile: null, revert: false, closing: false, closeAsked: null, dialogsOpen: 0,
-    askedWaiting: askedEarly.splice(0),
+    id: page.id, win: created, pageReady: false, drawingFile: null, fileKey: null, keying: Promise.resolve(), titleNo: 0,
+    claims: new Set(asked === null ? [] : [keyOf(asked)]), leave: () => leave(),
+    revert: false, closing: false, closeAsked: null, dialogsOpen: 0,
+    askedWaiting: asked === null ? [] : [asked],
     live: createLiveWatch({ onChange: (change) => tellChange(w, change) }),
     told: Promise.resolve(),
     liveLine: null,
@@ -327,7 +361,7 @@ function createWindow(): void {
   page.on('will-navigate', (e) => e.preventDefault());
   page.setWindowOpenHandler(() => ({ action: 'deny' }));
   created.on('page-title-updated', (e) => e.preventDefault());
-  // The window is to be closed (×, 終了, the app told to quit). The page is asked first whether it may be
+  // The window is to be closed (×; for 終了 and the app told to quit see `quitAll`). The page is asked first whether it may be
   // (app.ts `mayClose`): a drawing of a file with unsaved changes is asked about there — save, do not save, or
   // stay. Then the page gets one chance to write what it keeps by itself, and the window goes.
   // Nobody is asked when the system ends the session, or tells the app to end (see `systemEnds`): the window
@@ -341,7 +375,8 @@ function createWindow(): void {
     if (leaving) return;
     leaving = true;
     w.closing = true;
-    w.closeAsked = null;
+    // (Whoever waits for the page's answer is told: the window closes.)
+    w.closeAsked?.settle(true);
     windowGoes(w);
     const finish = (): void => {
       clearTimeout(timer);
@@ -370,9 +405,7 @@ function createWindow(): void {
       return;
     }
     if (w.dialogsOpen > 0) return;
-    const asked: CloseAsked = { n: ++closeAskedNo, heard: false, fronted: false, timer: setTimeout(() => { if (w.closeAsked === asked && !asked.heard) leave(); }, CLOSE_HEARD_MS), go: leave };
-    w.closeAsked = asked;
-    page.send('close-asked', asked.n);
+    void askClose(w).then((may) => { if (may) leave(); });
   });
   // Windows ends the session (shutdown, restart, log-off): the process is ended right after — no window is
   // closed, nothing is asked. The page writes what it keeps by itself once more while there is time.
@@ -386,15 +419,83 @@ function createWindow(): void {
     windows.delete(w.id);
     if (lastUsed === w) lastUsed = null;
     w.closing = true;
-    w.closeAsked = null;
+    w.closeAsked?.settle(true);
     w.live.stop();
     showRevert();
   });
+  return w;
+}
+/** A new window with no drawing named (the menu's 新しいウィンドウ, the icon pressed again), before the others. */
+function newWindow(): void {
+  front(createWindow());
 }
 
 // ---- closing: asked first; not when the system ends the session ----
 /** Counts the askings of a page whether its window may be closed (CloseAsked, in the window's row). */
 let closeAskedNo = 0;
+/**
+ * The page of `w` is asked whether its window may be closed (app.ts `mayClose`: a file's drawing with unsaved
+ * changes is asked about there): true — it may. A page that does not say it heard (it hangs, or is not there
+ * yet) is not waited for: true. Asked already and not answered: that answer.
+ */
+function askClose(w: Shown): Promise<boolean> {
+  if (w.closeAsked) return w.closeAsked.done;
+  let answer: (may: boolean) => void = () => undefined;
+  const done = new Promise<boolean>((r) => { answer = r; });
+  const asked: CloseAsked = {
+    n: ++closeAskedNo, heard: false, done,
+    timer: setTimeout(() => { if (!asked.heard) asked.settle(true); }, CLOSE_HEARD_MS),
+    settle: (may) => {
+      clearTimeout(asked.timer);
+      if (w.closeAsked === asked) w.closeAsked = null;
+      answer(may);
+    },
+  };
+  w.closeAsked = asked;
+  w.win.webContents.send('close-asked', asked.n);
+  return done;
+}
+/**
+ * 終了, and the app told to quit: every window is asked in turn whether it may close — a window whose question is
+ * about to be on the screen comes to the front for it —, and only when all may do they close, all of them; the
+ * app quits when the last is gone. One "cancel", and none closes: the app stays as it is (what was saved on the
+ * way is saved; a window whose person chose not to save keeps its changes as before: its page is told,
+ * 'close-kept'). A window that shows a question of its own just now is not asked: that question is answered
+ * first, and the app stays. When the system ends the session nobody is asked (see `systemEnds`).
+ */
+let quitAsking = false;
+async function quitAll(): Promise<void> {
+  if (quitAsking) return;
+  quitAsking = true;
+  try {
+    const agreed: Shown[] = [];
+    for (const w of [...windows.values()]) {
+      if (endingUnasked()) break;
+      if (w.closing || w.win.isDestroyed() || w.win.webContents.isDestroyed() || w.win.webContents.isCrashed()) continue;
+      let may = false;
+      if (w.closeAsked || w.dialogsOpen === 0) {
+        if (w.revert) front(w);
+        may = await askClose(w);
+      } else front(w);
+      if (may || endingUnasked()) {
+        agreed.push(w);
+        continue;
+      }
+      for (const a of agreed) if (!a.closing && !a.win.isDestroyed() && !a.win.webContents.isDestroyed()) a.win.webContents.send('close-kept');
+      return;
+    }
+    for (const w of [...windows.values()]) w.leave();
+  } finally {
+    quitAsking = false;
+  }
+}
+// (Electron would close the windows one by one, and stop at the first that does not close at once: every window
+// of ours first lets its page write. So the windows are closed here; with none left, the app quits as ever.)
+app.on('before-quit', (e) => {
+  if (!windows.size) return;
+  e.preventDefault();
+  void quitAll();
+});
 // The page says it heard — and is told whether it is still asked: one that hears late (it was busy for longer
 // than it is waited for) is not, and puts no question on a window that is closing.
 ipcMain.handle('close-heard', (e, n: unknown): boolean => {
@@ -406,12 +507,8 @@ ipcMain.handle('close-heard', (e, n: unknown): boolean => {
 });
 // The page's answer: true — the window may close (nothing unsaved, or saved, or given up); false — it stays.
 ipcMain.on('close-answer', (e, n: unknown, may: unknown) => {
-  const w = shownOf(e.sender);
-  if (!w?.closeAsked || n !== w.closeAsked.n) return;
-  const { go, timer } = w.closeAsked;
-  clearTimeout(timer);
-  w.closeAsked = null;
-  if (may !== false) go();
+  const asked = shownOf(e.sender)?.closeAsked;
+  if (asked && n === asked.n) asked.settle(may !== false);
 });
 /**
  * Until when a window closes unasked (ms; 0: never said). The system ends the session — shutdown, restart,
@@ -475,22 +572,29 @@ async function readOpened(file: string): Promise<OpenedFile | null> {
 ipcMain.handle('open-file', async (e): Promise<OpenedFile | null> => {
   const res = await showOpenDialog({ properties: ['openFile'], filters: [...FILTERS, CARRYING_PNG, ALL_FILES] }, e.sender);
   if (res.canceled || !res.filePaths[0]) return null;
+  // Open in another window: that window comes to the front, and this one stays as it is.
+  const other = holderOf(keyOf(await realOf(res.filePaths[0])), shownOf(e.sender));
+  if (other) {
+    front(other);
+    return null;
+  }
   return readOpened(res.filePaths[0]);
 });
 
 // ---- one app over a data folder; konai-draw <drawing>: a drawing named when the app is started (docs/architecture.md §5.31) ----
 // Another app (konai-note) starts konai-draw with a drawing, and so does the system for a .konai file that is
-// double-clicked. The drawing is opened in the window of the konai-draw that runs — this app has one window and
-// one autosave, so a drawing is opened in it as 開く opens one: the page asks before unsaved work is replaced —
-// or, with none running, in this one's. A drawing that is open already is not read again: its window comes to
-// the front, the drawing as it is. Started with no drawing while a konai-draw runs (the icon pressed again), that
-// one's window comes to the front, its drawing as it is. The one that was started says what it wants through the
-// running app's door (main/door.ts) and is gone. Of several drawings named at once, the first is opened and the
-// person is told that the others are not (one window shows one drawing).
+// double-clicked. There is one app over a data folder, with a window for each drawing: the drawing is opened in a
+// new window of the konai-draw that runs — or, with none running, of this one. A drawing that is open already is
+// not read again: its window comes to the front, the drawing as it is. Started with no drawing while a konai-draw
+// runs (the icon pressed again), that one opens a new window (the list of drafts, or a new drawing). The one that
+// was started says what it wants through the running app's door (main/door.ts) and is gone. Several drawings
+// named at once are opened each in a window of its own.
 /** The drawings asked for from outside (whole paths, links followed): the page may open these, and no other path it names. */
 const askedPaths = new Set<string>();
-/** Those asked for while the app had no window yet (it is still starting): the window's, once it is made (Shown.askedWaiting). */
-const askedEarly: { file: string; more: number }[] = [];
+/** Those asked for while the app could make no window yet (it is still starting): each gets its window once it can. */
+const startFiles: string[] = [];
+/** The app can make windows (Electron is ready, and this start is the app). */
+let canShow = false;
 /** Those waiting for this app's window to be there (it is still starting): told when it is made. */
 const windowWaited: (() => void)[] = [];
 /** Over once this app has a window (at once when it has one). */
@@ -517,65 +621,42 @@ function front({ win }: Shown): void {
   }
   if (process.platform === 'darwin') app.focus({ steal: true });
 }
-/** `file` is handed to the page to open (when it is there). `more`: that many other drawings were named with it, which are not opened (the page has the person told, once it is through with this one). */
-function askToOpen(file: string, more = 0): void {
+/** `file` (a real path) is opened in a new window of its own — once the app can make windows. Not twice: a file that waits for its window, waits once. */
+function openInWindow(file: string): void {
   askedPaths.add(file);
-  const to = current();
-  if (!to || to.win.isDestroyed()) askedEarly.push({ file, more });
-  else if (to.pageReady) to.win.webContents.send('open-asked', file, more);
-  else to.askedWaiting.push({ file, more });
-}
-/** The person is told that `more` drawings named at the start were not opened: one window shows one drawing. */
-async function tellUnopened(more: number, from?: WebContents): Promise<void> {
-  await showMessageBox({
-    type: 'info',
-    title: APP_NAME,
-    message: `ほかの ${more} 個の図は開いていません`,
-    detail: '図は 1 つずつ開きます。',
-    buttons: ['OK'],
-    noLink: true,
-  }, from).catch(() => undefined);
+  if (canShow) front(createWindow(file));
+  else if (!startFiles.some((f) => keyOf(f) === keyOf(file))) startFiles.push(file);
 }
 /** A knock at the door: another konai-draw was started — with `file`, or (`show`) with no drawing at all. */
-async function answerKnock({ file, take, more = 0, show = false }: Knock): Promise<DoorAnswer> {
+async function answerKnock({ file, take, show = false }: Knock): Promise<DoorAnswer> {
   const first = (await instance?.first) === true;
-  // (The person is being asked whether the window is to close: the question is theirs to answer first — the window
-  // comes to the front with it, and takes no drawing meanwhile. The start asks again, as of a window being closed:
-  // closed, the start is the app and opens its drawing; kept, this app takes it then.)
   if (show) {
-    // Started with no drawing: this app's window to the front, its drawing as it is — nothing is read, nothing asked.
-    // (Not a window that is being closed: the start waits for this app to be gone, and is the app then.)
-    // No window yet — the app is starting: answered once the window is there, not before. An app that is killed, or
-    // hangs, before it has a window would else have told every start "it is shown": all of them gone with status
-    // 0, and nothing on the screen. The start waits meanwhile, as it waits for a door: when this app is gone it
-    // becomes the app itself, and when no answer comes in all its time it says so (main.ts: handedOver).
+    // Started with no drawing: a new window (the list of drafts, or a new drawing). Nothing of the other windows is touched.
+    // (Not when every window is being closed: the start waits for this app to be gone, and is the app then.)
+    // No window yet — the app is starting: answered once its first window is there, not before. An app that is
+    // killed, or hangs, before it has a window would else have told every start "it is shown": all of them gone
+    // with status 0, and nothing on the screen. The start waits meanwhile, as it waits for a door: when this app is
+    // gone it becomes the app itself, and when no answer comes in all its time it says so (main.ts: handedOver).
     if (!leavingApp()) await windowThere();
-    const shows = leavingApp() ? null : current();
-    if (shows) front(shows);
-    return { has: false, first, taken: false, shown: !leavingApp() };
+    if (leavingApp()) return { has: false, first, taken: false, shown: false };
+    newWindow();
+    return { has: false, first, taken: false, shown: true };
   }
   if (leavingApp()) return { has: false, first, taken: false };
-  // The window that has the drawing open, when one has.
-  for (const has of [...windows.values()]) {
-    if (has.closing || has.win.isDestroyed() || has.drawingFile === null || !(await sameFile(has.drawingFile, file))) continue;
+  // The window that has the drawing open (or is about to), when one has: to the front, the drawing as it is.
+  const has = holderOf(keyOf(file));
+  if (has) {
     front(has);
-    if (more > 0) void tellUnopened(more);
     return { has: true, first, taken: false };
   }
   if (!take) return { has: false, first, taken: false };
-  const to = current();
-  if (to?.closeAsked) {
-    // (To the front once for a question: a start that waits asks again and again.)
-    if (!to.closeAsked.fronted) {
-      to.closeAsked.fronted = true;
-      front(to);
-    }
-    return { has: false, first, taken: false, asking: true };
+  // A file that is not there gets no window: the person is told (as when it cannot be opened), and that is all.
+  if (!(await isThere(file))) {
+    dialog.showErrorBox('開けませんでした', file);
+    return { has: false, first, taken: true };
   }
-  // Taken before there is a window too (the app is starting): kept until the page is there.
-  // (Whether it is the drawing open after all — the page was still starting — is asked by the page: 'asked-is-open'.)
-  askToOpen(file, more);
-  if (to) front(to);
+  // A window of its own. (Taken before the app can make windows too — it is starting: opened once it can.)
+  openInWindow(file);
   return { has: false, first, taken: true };
 }
 /** The door: a konai-draw started from here on reaches this one through it (it hands its drawing over, or asks for the window). Opened as soon as this is the app — before Electron is ready, long before there is a window. */
@@ -591,8 +672,8 @@ const HAND_OVER_MS = 30000;
  */
 const DOOR_DUE_MS = 10000;
 /**
- * What becomes of this start — one given `file` (with `more` others, which nobody opens), or one given no drawing
- * (null). 'over': a konai-draw that runs answered — it shows the drawing, or will; with no drawing, its window
+ * What becomes of this start — one given `file` (its first drawing; the others follow: `handing`), or one given no
+ * drawing (null). 'over': a konai-draw that runs answered — it shows the drawing, or will; with no drawing, its window
  * came to the front — nothing is left to do here. 'app': none runs — this one is the app. 'refused': another
  * konai-draw holds the data folder, has a door, and did not answer in all that time (it hangs). 'deaf': the
  * konai-draw that holds the data folder has no door (it is one from before 0.9.6, or hangs): waiting longer
@@ -606,13 +687,13 @@ const DOOR_DUE_MS = 10000;
  * (Where no mark can be made at all — a folder that cannot be written, no sockets — nothing says another
  * konai-draw is there: such a start is the app, as it always was; kept out, konai-draw would not start there at all.)
  */
-async function handedOver(file: string | null, more: number): Promise<'over' | 'app' | 'refused' | 'asking' | 'deaf' | 'old'> {
+async function handedOver(file: string | null): Promise<'over' | 'app' | 'refused' | 'asking' | 'deaf' | 'old'> {
   const userData = app.getPath('userData');
   /** Since when this start has seen the folder held with no door (null: a door was there when last looked). */
   let noDoorSince: number | null = null;
   for (const until = Date.now() + HAND_OVER_MS; ;) {
     const ms = Math.max(500, Math.min(10000, until - Date.now()));
-    const got = await (file === null ? knockToShow(userData, ms) : knock(userData, file, ms, more)).catch(() => null);
+    const got = await (file === null ? knockToShow(userData, ms) : knock(userData, file, ms)).catch(() => null);
     if (got === 'old') return 'old';
     if (got && got !== 'asking') return 'over';
     if (!instance || await instance.state !== 'second') return 'app';
@@ -691,13 +772,20 @@ async function tellRefused(end: 'refused' | 'asking' | 'deaf' | 'old'): Promise<
   );
 }
 /** What became of this start: asked at once, while Electron is still starting. (Null: the MCP server, a render, or a start that only says its argument cannot be read.) */
-const handing = !APP_START || START_UNREAD !== null ? null : (START_FILE === null ? Promise.resolve(null) : realOf(path.resolve(START_FILE))).then(async (file) => {
-  const more = Math.max(0, START_WORDS.length - 1);
-  const end = await handedOver(file, more);
+const handing = !APP_START || START_UNREAD !== null ? null : Promise.all(START_FILES.map((f) => realOf(path.resolve(f)))).then(async (named) => {
+  // (A drawing named twice is opened once.)
+  const files = named.filter((f, i) => named.findIndex((g) => keyOf(g) === keyOf(f)) === i);
+  const end = await handedOver(files[0] ?? null);
   if (end === 'app') {
-    // The drawing is opened once what the start brings back is there.
-    if (file !== null) askToOpen(file, more);
+    // Each drawing gets its window once what the start brings back is there.
+    for (const file of files) openInWindow(file);
     beTheApp();
+  } else if (end === 'over') {
+    // The konai-draw that runs took the first: the others are handed to it one by one, each for a window of its own.
+    for (const file of files.slice(1)) {
+      const got = await knock(app.getPath('userData'), file, 10000).catch(() => null);
+      if (got !== 'shown' && got !== 'taken') process.stderr.write(`konai-draw: the konai-draw that runs did not take this drawing; it was not opened (${file})\n`);
+    }
   }
   return end;
 });
@@ -706,11 +794,12 @@ ipcMain.on('open-asked-ready', (e) => {
   const w = shownOf(e.sender);
   if (!w || w.win.isDestroyed()) return;
   w.pageReady = true;
-  for (const { file, more } of w.askedWaiting.splice(0)) e.sender.send('open-asked', file, more);
+  for (const file of w.askedWaiting.splice(0)) e.sender.send('open-asked', file);
 });
-// The page is through with a drawing that was named with others (it is open, or the person kept theirs): the others are not opened, and that is said.
-ipcMain.handle('tell-unopened', async (e, more: unknown): Promise<void> => {
-  if (typeof more === 'number' && Number.isInteger(more) && more > 0) await tellUnopened(Math.min(more, 999), e.sender);
+// The page is through with a drawing it was handed (it is open, or could not be opened): the window has it as its drawing, or not at all.
+ipcMain.on('asked-done', (e, file: unknown) => {
+  const w = shownOf(e.sender);
+  if (w && typeof file === 'string') void w.keying.then(() => { w.claims.delete(keyOf(file)); });
 });
 // Whether the drawing asked for is the one open (`current`: its file, as the page has it).
 ipcMain.handle('asked-is-open', async (_e, file: unknown, current: unknown): Promise<boolean> => (
@@ -817,6 +906,17 @@ ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unkno
     // (The drawing's own file, given again without its extension, is written as 保存 writes it: nothing is asked.)
     target = await askWhere({ defaultPath: saveAsStart(own, there, draftNameFrom(name)), filters: FILTERS }, 'konai', own, e.sender);
     if (target === null) return null;
+    // Another window's drawing is that file: not written — one file is open in one window.
+    if (holderOf(keyOf(await realOf(target)), shownOf(e.sender))) {
+      await showMessageBox({
+        type: 'warning',
+        message: `「${path.basename(target)}」は、別のウィンドウで開いています`,
+        detail: '保存していません。別の名前で保存するか、そのウィンドウを閉じてから保存してください。',
+        buttons: ['OK'],
+        noLink: true,
+      }, e.sender).catch(() => undefined);
+      return null;
+    }
   }
   const to = target, w = shownOf(e.sender);
   return saves.take(to, async () => {
@@ -900,6 +1000,15 @@ registerWorksIpc({
     handedRevisions.set(file, revisionOfText(text));
   },
   asked: (page) => (shownOf(page)?.askedWaiting.length ?? 0) > 0,
+  front: (pageId) => {
+    const w = windows.get(pageId);
+    if (w && !w.closing) front(w);
+  },
+  elsewhere: async (file, page) => {
+    const other = holderOf(keyOf(await realOf(file)), shownOf(page));
+    if (other) front(other);
+    return other !== null;
+  },
   ask: async (options, page) => (await showMessageBox(options, page)).response,
 });
 
@@ -995,21 +1104,25 @@ const chat = registerChatIpc({
   appDir: () => (app.isPackaged ? '' : path.dirname(__dirname)),
   script: path.join(__dirname, 'mcp.cjs'),
   approved: (file) => approvedPaths.has(file),
-  // (One conversation, in the window used last. With more windows, each gets its own.)
-  send: (note) => {
-    const w = current();
-    if (w && !w.win.isDestroyed()) w.win.webContents.send('chat-event', note);
-  },
+  send: (to, note) => { if (!to.isDestroyed()) to.send('chat-event', note); },
   openExternal: (url) => { void shell.openExternal(url); },
 });
-goes.push(() => { chat.end(); });
+// (One conversation, in one window: it ends with that window, and with the app.)
+goes.push((w) => { chat.end(w ? w.win.webContents : null); });
 // With the title, the page says which file its drawing is (null: none): what a knock at the door is answered from.
 // And whether it has unsaved changes (`dirty`): a file's drawing that has can go back to what is saved (the menu's item).
 ipcMain.on('set-title', (e, text: unknown, file: unknown, dirty: unknown) => {
   const w = shownOf(e.sender);
   if (!w) return;
   if (!w.win.isDestroyed() && typeof text === 'string') w.win.setTitle(text.slice(0, 200));
-  w.drawingFile = typeof file === 'string' && approvedPaths.has(file) ? file : null;
+  const now = typeof file === 'string' && approvedPaths.has(file) ? file : null;
+  if (now !== w.drawingFile) {
+    // (Its real path is found a moment later; until then the window is still known by the file before.)
+    w.drawingFile = now;
+    const n = ++w.titleNo;
+    const real = now === null ? Promise.resolve(null) : realOf(now);
+    w.keying = w.keying.then(() => real).then((r) => { if (n === w.titleNo) w.fileKey = r === null ? null : keyOf(r); });
+  }
   w.revert = w.drawingFile !== null && dirty === true;
   showRevert();
 });
@@ -1182,7 +1295,10 @@ app.whenReady().then(async () => {
   // (This start is the app. What an app that was gone in the middle of a write left of the state file is taken away.)
   void tidyLiveState(app.getPath('userData'), Date.now());
   Menu.setApplicationMenu(buildMenu());
-  createWindow();
+  // The app can make windows from here on: one for each drawing the start was given (and those handed to it meanwhile), else one.
+  canShow = true;
+  if (startFiles.length) for (const file of startFiles.splice(0)) createWindow(file);
+  else createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });

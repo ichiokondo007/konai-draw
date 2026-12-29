@@ -109,6 +109,20 @@ test('drafts are named 無題 1, 無題 2…: the first number no draft has', sa
   assert.equal(metaOf(userData, d).name, '無題 2');
 }));
 
+test('a new draft whose window is gone before it was written keeps no name; one that was written keeps it', sandbox(async (userData) => {
+  const works = createWorks(userData);
+  const a = await works.create(true), b = await works.create(true);
+  assert.deepEqual([a.name, b.name], ['無題 1', '無題 2']);
+  // (Never written: with its window gone it is no work, and its name is the next draft's.)
+  works.release(a.id);
+  assert.equal((await works.create(true)).name, '無題 1');
+  // (Written: it is a draft, kept — released, it is still there under its name.)
+  await works.write(b.id, drawing(1), DRAFT);
+  works.release(b.id);
+  assert.equal(metaOf(userData, b.id).name, '無題 2');
+  assert.equal((await works.create(true)).name, '無題 3');
+}));
+
 test('a work of a file notes the file, the revision the drawing is in step with, and whether it is saved', sandbox(async (userData, dir) => {
   const time = clock(), works = createWorks(userData, time);
   const file = join(dir, 'a.konai');

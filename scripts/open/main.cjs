@@ -5,10 +5,18 @@
 // One that becomes the app says READY, and then does what the runner asks, one request a file
 // (<control>/ask-<n>.json, answered in <control>/answer-<n>.json): standard input cannot be read by an app with
 // windows on Windows.
-//   state            what is open: its file, whether it is unsaved, its words; the list of drafts when it is
+// The app has a window for each drawing: a request names its window with `w` — the windows are counted in the
+// order they were made, from 0 (the first, when none is named), and a window that was closed keeps its number.
+//   state            what is open in the window: its file, whether it is unsaved, its words; the list of drafts when it is
 //                    shown (`list`: its cards, as kind:name, the open one marked; null: not shown); how often the
 //                    person was asked about unsaved work, how often the window was brought to the front, what
-//                    could not be opened; the bar that stays (`bar`: its words, then its buttons; '' when there is none)
+//                    could not be opened; the bar that stays (`bar`: its words, then its buttons; '' when there is none);
+//                    how many windows there are (`windows`) and how many were made so far (`made`); the work the
+//                    drawing is kept as (`work`: its id, null: none). `gone: true`: that window is closed.
+//   answers <list>   what the person answers to the next questions, one after another (then as `answer` says)
+//   new-window       ファイル → 新しいウィンドウ from the menu
+//   save-as <path>   名前を付けて保存 from the menu, the person choosing that file
+//   quit             終了 (the app is told to quit)
 //   draw <word>      one more box in the drawing (a change that is not saved)
 //   answer <n>       what the person answers from here on when asked about unsaved work: 0 save, 1 do not, 2 cancel
 //   menu <name>      a command of the menu (new, save)
@@ -46,17 +54,17 @@ const path = require('node:path');
 const profile = process.env.KONAI_PROFILE, control = process.env.KONAI_OPEN_CONTROL;
 if (!profile || !control) throw new Error('KONAI_PROFILE and KONAI_OPEN_CONTROL are required');
 app.setPath('userData', profile);
-const stub = { asked: 0, answer: 2, fronts: 0, errors: [], nextOpen: null, knocks: 0, minimized: false, restores: 0, hold: false, release: null };
+const stub = { asked: 0, answer: 2, answers: [], fronts: new Map(), errors: [], nextOpen: null, nextSave: null, knocks: 0, minimized: false, restores: 0, hold: false, release: null };
 const { endBySystem } = require('../ending.cjs');
 dialog.showMessageBox = async (...args) => {
   stub.asked++;
   const box = args.at(-1) ?? {};
   console.log(`BOX ${JSON.stringify(`${box.message ?? ''} ${box.detail ?? ''}`)}`);
   if (stub.hold) return { response: await new Promise((answered) => { stub.release = answered; }) };
-  return { response: stub.answer };
+  return { response: stub.answers.length ? stub.answers.shift() : stub.answer };
 };
 dialog.showOpenDialog = async () => stub.nextOpen ?? { canceled: true, filePaths: [] };
-dialog.showSaveDialog = async () => ({ canceled: true });
+dialog.showSaveDialog = async () => stub.nextSave ?? { canceled: true };
 dialog.showErrorBox = (title, text) => { stub.errors.push(`${title}: ${text}`); };
 // The app shows no window of its own where there is no screen (it is started headless here): its window that says a
 // drawing could not be opened is shown all the same — to the stub above, which says what was in it.
@@ -64,7 +72,7 @@ const switchValue = app.commandLine.getSwitchValue.bind(app.commandLine);
 app.commandLine.getSwitchValue = (name) => (name === 'ozone-platform' ? '' : switchValue(name));
 // "To the front" is what the app asks of its window: counted (a headless window has no front to be seen at).
 const focus = BrowserWindow.prototype.focus;
-BrowserWindow.prototype.focus = function counted() { stub.fronts++; return focus.call(this); };
+BrowserWindow.prototype.focus = function counted() { stub.fronts.set(this.id, (stub.fronts.get(this.id) ?? 0) + 1); return focus.call(this); };
 // Minimized, as the runner says (a headless window is not): the app is to restore it before it is brought to the front.
 const isMinimized = BrowserWindow.prototype.isMinimized, restore = BrowserWindow.prototype.restore;
 BrowserWindow.prototype.isMinimized = function asSaid() { return stub.minimized || isMinimized.call(this); };
@@ -126,20 +134,38 @@ require('../../out/main.cjs');
 // (The app's own script has run: it has asked for the data folder's mark.)
 console.log('LOADED');
 
+// The windows in the order they were made (a closed one keeps its place), each with what its page complained of.
+const made = [];
+app.on('browser-window-created', (_e, win) => {
+  const problems = [];
+  win.webContents.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message}`); });
+  made.push({ win, id: win.id, problems });
+});
+
 app.whenReady().then(async () => {
   // (A start that hands its drawing over ends here, with no window.)
-  let win = null;
-  for (let i = 0; i < 1200 && !(win = BrowserWindow.getAllWindows()[0]); i++) await sleep(100);
-  if (!win) { console.log('FAIL no window, and the start did not end'); app.exit(3); return; }
-  const wc = win.webContents;
-  const problems = [];
-  wc.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`${e.level}: ${e.message}`); });
-  const js = (code) => wc.executeJavaScript(code);
-  for (let i = 0; i < 240 && !(await js('!!window.__konaiDebug && window.__konaiDebug.started()').catch(() => false)); i++) await sleep(250);
-  const state = async () => ({
-    ...(await js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, name: (document.getElementById('doc-name-mark').hidden ? '' : '● ') + document.getElementById('doc-name-text').textContent, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), list: document.getElementById('works-window').hidden ? null : [...document.querySelectorAll('#works-window .wk-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.wk-name').textContent + (c.dataset.open === 'yes' ? '(open)' : '')).join(' | '), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent, bar: document.getElementById('notice-bar').hidden ? '' : [document.getElementById('notice-words').textContent, ...[...document.querySelectorAll('#notice-bar button')].map((b) => '[' + (b.textContent.trim() || b.getAttribute('aria-label')) + ']')].join(' ') }; })()`)),
-    asked: stub.asked, fronts: stub.fronts, restores: stub.restores, errors: stub.errors, problems, windows: BrowserWindow.getAllWindows().length, knocks: stub.knocks,
-  });
+  for (let i = 0; i < 1200 && !made.length; i++) await sleep(100);
+  if (!made.length) { console.log('FAIL no window, and the start did not end'); app.exit(3); return; }
+  const live = () => made.filter((m) => !m.win.isDestroyed()).length;
+  /** The page of window `w` once its start is over (null: no such window, or it is closed). */
+  const pageOf = async (w) => {
+    for (let i = 0; i < 100 && !made[w]; i++) await sleep(100);
+    const m = made[w];
+    if (!m || m.win.isDestroyed()) return null;
+    const js = (code) => m.win.webContents.executeJavaScript(code);
+    for (let i = 0; i < 240 && !m.win.isDestroyed() && !(await js('!!window.__konaiDebug && window.__konaiDebug.started()').catch(() => false)); i++) await sleep(250);
+    return m.win.isDestroyed() ? null : { ...m, wc: m.win.webContents, js };
+  };
+  const overall = () => ({ asked: stub.asked, restores: stub.restores, errors: stub.errors, windows: live(), made: made.length, knocks: stub.knocks });
+  const state = async (w) => {
+    const p = await pageOf(w);
+    if (!p) return { gone: true, file: null, dirty: false, texts: '', list: null, fronts: 0, problems: [], ...overall() };
+    return {
+      ...(await p.js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, name: (document.getElementById('doc-name-mark').hidden ? '' : '● ') + document.getElementById('doc-name-text').textContent, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), list: document.getElementById('works-window').hidden ? null : [...document.querySelectorAll('#works-window .wk-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.wk-name').textContent + (c.dataset.open === 'yes' ? '(open)' : '')).join(' | '), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent, bar: document.getElementById('notice-bar').hidden ? '' : [document.getElementById('notice-words').textContent, ...[...document.querySelectorAll('#notice-bar button')].map((b) => '[' + (b.textContent.trim() || b.getAttribute('aria-label') || '') + ']')].join(' '), work: window.__konaiDebug.workId() }; })()`)),
+      fronts: stub.fronts.get(p.id) ?? 0, problems: p.problems, ...overall(),
+    };
+  };
+  await pageOf(0);
   console.log('READY');
   for (let n = 1; ; n++) {
     const file = path.join(control, `ask-${n}.json`);
@@ -148,17 +174,24 @@ app.whenReady().then(async () => {
     const ask = JSON.parse(fs.readFileSync(file, 'utf8'));
     let answer = { ok: true };
     try {
-      if (ask.cmd === 'state') answer = await state();
-      else if (ask.cmd === 'draw') await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240, y: 520, width: 160, height: 80, labels: { center: ${JSON.stringify(ask.word)} } } }])`);
+      const w = Number(ask.w) || 0;
+      /** The window the request names: what is asked of a window that is closed fails. */
+      const page = async () => { const p = await pageOf(w); if (!p) throw new Error(`window ${w} is closed`); return p; };
+      if (ask.cmd === 'state') answer = await state(w);
+      else if (ask.cmd === 'draw') await (await page()).js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240, y: 520, width: 160, height: 80, labels: { center: ${JSON.stringify(ask.word)} } } }])`);
       else if (ask.cmd === 'answer') stub.answer = ask.n;
-      else if (ask.cmd === 'menu') wc.send('menu', ask.name);
-      else if (ask.cmd === 'open') { stub.nextOpen = { canceled: false, filePaths: [ask.path] }; wc.send('menu', 'open'); }
-      else if (ask.cmd === 'works') wc.send('menu', 'works');
-      else if (ask.cmd === 'pick') await js(`document.querySelectorAll('#works-window .wk-pick')[${Number(ask.n) || 0}].click()`);
-      else if (ask.cmd === 'esc') { wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); }
+      else if (ask.cmd === 'answers') stub.answers = [...ask.list];
+      else if (ask.cmd === 'menu') (await page()).wc.send('menu', ask.name);
+      else if (ask.cmd === 'open') { stub.nextOpen = { canceled: false, filePaths: [ask.path] }; (await page()).wc.send('menu', 'open'); }
+      else if (ask.cmd === 'save-as') { stub.nextSave = { canceled: false, filePath: ask.path }; (await page()).wc.send('menu', 'saveAs'); }
+      else if (ask.cmd === 'new-window') require('electron').Menu.getApplicationMenu().items[0].submenu.items.find((i) => i.label === '新しいウィンドウ').click();
+      else if (ask.cmd === 'works') (await page()).wc.send('menu', 'works');
+      else if (ask.cmd === 'pick') await (await page()).js(`document.querySelectorAll('#works-window .wk-pick')[${Number(ask.n) || 0}].click()`);
+      else if (ask.cmd === 'esc') { const { wc } = await page(); wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' }); wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' }); }
       else if (ask.cmd === 'minimized') stub.minimized = true;
-      else if (ask.cmd === 'close') setTimeout(() => win.close(), 100);
-      else if (ask.cmd === 'end') setTimeout(() => endBySystem(win, () => app.exit(0)), 100);
+      else if (ask.cmd === 'close') { const { win } = await page(); setTimeout(() => win.close(), 100); }
+      else if (ask.cmd === 'quit') setTimeout(() => app.quit(), 100);
+      else if (ask.cmd === 'end') { const { win } = await page(); setTimeout(() => endBySystem(win, () => app.exit(0)), 100); }
       else if (ask.cmd === 'hold') stub.hold = true;
       else if (ask.cmd === 'release') { stub.hold = false; const answered = stub.release; stub.release = null; if (answered) answered(ask.n); else answer = { error: 'no question is on the screen' }; }
       else answer = { error: `unknown: ${ask.cmd}` };
@@ -167,6 +200,6 @@ app.whenReady().then(async () => {
     }
     fs.writeFileSync(path.join(control, `answer-${n}.json.tmp`), JSON.stringify(answer));
     fs.renameSync(path.join(control, `answer-${n}.json.tmp`), path.join(control, `answer-${n}.json`));
-    if (ask.cmd === 'end' || (ask.cmd === 'close' && !stub.hold)) return;
+    if (ask.cmd === 'end') return;
   }
 });

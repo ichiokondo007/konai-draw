@@ -108,7 +108,11 @@ export function installWorksWindow(editor: Editor): void {
       h('span', { class: 'wk-when' }, workWhen(w.updatedAt, Date.now()), w.open ? h('span', { class: 'wk-open', text: '開いています' }) : null));
     pick.addEventListener('click', () => {
       // (The drawing that is open: the window is closed, and nothing else.)
-      if (w.open) finish(null);
+      if (w.open) {
+        // (Open in another window: that window comes to the front.)
+        void api?.workFront(w.id).catch(() => false);
+        finish(null);
+      }
       else finish({ kind: 'work', id: w.id });
     });
     const drop = h('button', { type: 'button', class: 'wk-drop', text: '捨てる', 'data-work-drop': w.id, disabled: w.open, 'data-tip': w.open ? '開いている図は捨てられません' : file ? '保存されなかった変更だけを捨てます（ファイルは残ります）' : 'この下書きを捨てます' });
