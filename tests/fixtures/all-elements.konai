@@ -272,7 +272,6 @@
           12
         ]
       ],
-      "smooth": true,
       "fills": [
         {
           "id": "fill-1",
@@ -294,6 +293,69 @@
               [
                 -0.25,
                 1.2
+              ]
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "freedraw-2",
+      "type": "freedraw",
+      "x": 90,
+      "y": 260,
+      "width": 60,
+      "height": 20,
+      "angle": 0,
+      "seed": 127,
+      "strokeColor": "#0c8599",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 100,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          10,
+          5
+        ],
+        [
+          25,
+          18
+        ],
+        [
+          40,
+          20
+        ],
+        [
+          60,
+          12
+        ]
+      ],
+      "smooth": true,
+      "fills": [
+        {
+          "id": "fill-9",
+          "color": "#b2f2bb",
+          "rings": [
+            [
+              [
+                0.1,
+                0.2
+              ],
+              [
+                0.9,
+                0.3
+              ],
+              [
+                0.5,
+                0.9
               ]
             ]
           ]
