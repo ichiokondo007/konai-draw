@@ -2,7 +2,10 @@
 # ones: the test sets the page's size itself (scripts/smoke/main.cjs), so both run the same checks and a failure on
 # either fails the whole. See docs/superpowers/specs/2026-12-21-windows-design.md §3.1 and
 # docs/superpowers/specs/2026-12-22-leftovers-design.md §4.
-# Its steps run side by side, each lane in an app and a throwaway data folder of its own (scripts/run-smoke.mjs).
+# Its steps run side by side in lanes, each lane in an app and a throwaway data folder of its own
+# (scripts/run-smoke.mjs). Linux: all lanes in one job (headless). Windows: a job for each lane — its windows are
+# real ones, and side by side on one screen they take the pointer, the focus and the clipboard from each other —
+# and `smoke (windows-latest)` passes when every lane did.
 name: smoke
 # Runs for every pull request to main, and again on main once it is merged. A branch's own pushes do not start it
 # (only its pull request does), so nothing runs twice. A newer push to the same pull request cancels the run before
@@ -23,13 +26,9 @@ concurrency:
 jobs:
   smoke:
     # The name is what a branch protection rule asks for: it differs from the other workflow's.
-    name: smoke (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
+    name: smoke (ubuntu-latest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -37,12 +36,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - if: runner.os == 'Linux'
-        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
-      # The test drives a window 1280 px wide; the runner's screen is 1024 × 768 as it comes.
-      - if: runner.os == 'Windows'
-        shell: pwsh
-        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - name: smoke test
         shell: bash
         run: set -o pipefail; npm run smoke 2>&1 | tee smoke.log
@@ -50,6 +44,50 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: smoke-${{ matrix.os }}
+          name: smoke-ubuntu-latest
           path: smoke.log
           if-no-files-found: ignore
+  windows-lane:
+    name: smoke lane ${{ matrix.lane }} (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # As many as LANES of scripts/run-smoke.mjs (it fails when the number after the / is another).
+        lane: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # The test drives a window 1280 px wide; the runner's screen is 1024 × 768 as it comes.
+      - shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+      - name: smoke test
+        shell: bash
+        env:
+          KONAI_SMOKE_LANE: ${{ matrix.lane }}/5
+        run: set -o pipefail; npm run smoke 2>&1 | tee smoke.log
+      - name: keep the log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: smoke-windows-latest-lane-${{ matrix.lane }}
+          path: smoke.log
+          if-no-files-found: ignore
+  smoke-windows:
+    # The name is what a branch protection rule asks for. Always run: a job left out would count as passed.
+    name: smoke (windows-latest)
+    needs: windows-lane
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          LANES: ${{ needs.windows-lane.result }}
+        run: |
+          echo "the lanes: $LANES"
+          test "$LANES" = success

@@ -1,7 +1,7 @@
 // Runs the smoke steps: in lanes side by side, each lane its steps one after another against a throwaway profile
 // of its own.
 //   KONAI_SMOKE_JOBS=2   how many lanes run at once (all of them when not given; 1: one after another)
-//   KONAI_SMOKE_LANE=3   that lane only (1 …)
+//   KONAI_SMOKE_LANE=3   that lane only (1 …). 3/5: and there must be 5 lanes (the CI's Windows runs a job for each)
 //   KONAI_STEPS=draw,restore   these steps only, as one lane (restore:2 is the restore step's part 2)
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -24,8 +24,13 @@ const built = spawnSync(process.execPath, ['scripts/build.mjs'], { stdio: 'inher
 if (built.status !== 0) process.exit(1);
 
 const electron = createRequire(import.meta.url)('electron');
-const only = Number(process.env.KONAI_SMOKE_LANE);
-const lanes = (process.env.KONAI_STEPS ? [process.env.KONAI_STEPS] : only ? LANES.slice(only - 1, only) : LANES).map((steps) => steps.split(','));
+const [only, total] = (process.env.KONAI_SMOKE_LANE ?? '').split('/').map(Number);
+// A lane that is not there, or lanes the caller does not know of, would be left out in silence.
+if (process.env.KONAI_SMOKE_LANE && (!LANES[only - 1] || (total && total !== LANES.length))) {
+  console.log(`FAIL KONAI_SMOKE_LANE=${process.env.KONAI_SMOKE_LANE}: there are ${LANES.length} lanes (the matrix of .github/workflows/smoke.yml is to have as many)`);
+  process.exit(1);
+}
+const lanes = (process.env.KONAI_STEPS ? [process.env.KONAI_STEPS] : only ? [LANES[only - 1]] : LANES).map((steps) => steps.split(','));
 const jobs = Math.max(1, Number(process.env.KONAI_SMOKE_JOBS) || lanes.length);
 let failed = false;
 
