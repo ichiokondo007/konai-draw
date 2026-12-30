@@ -12,6 +12,7 @@ import { NOTE_COLORS, fitNote, readNoteStyle } from '../core/wrap.ts';
 import { readBlurStyle } from '../core/blur.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
 import { formToast, isFreeshapeForm, readFreeshapeStyle } from '../core/freeshapeForm.ts';
+import { readPenStyle } from '../core/pen.ts';
 import { readBraceStyle } from '../core/brace.ts';
 import { isShaped, readLineStyle, unshaped } from '../core/route.ts';
 import { isArrowhead } from '../core/arrowheads.ts';
@@ -26,7 +27,7 @@ import { $ } from './editor.ts';
 import type { ColorProp, Editor } from './editor.ts';
 
 export const STYLE_KEYS: readonly (keyof ElementStyle)[] = keysOf(DEFAULT_STYLE);
-const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || v === 'direction' || v === 'route' || v === 'corners' || v === 'startArrowhead' || v === 'endArrowhead' || v === 'arrowheadSize' || v === 'labelSize' || v === 'labelSide' || v === 'cellAlign' || v === 'cellBold' || v === 'cellItalic' || v === 'tableHeader' || STYLE_KEYS.some((k) => k === v);
+const isStyleProp = (v: unknown): v is StyleProp => v === 'fontFamily' || v === 'mode' || v === 'strength' || v === 'double' || v === 'tolerance' || v === 'form' || v === 'roundCorners' || v === 'smooth' || v === 'direction' || v === 'route' || v === 'corners' || v === 'startArrowhead' || v === 'endArrowhead' || v === 'arrowheadSize' || v === 'labelSize' || v === 'labelSide' || v === 'cellAlign' || v === 'cellBold' || v === 'cellItalic' || v === 'tableHeader' || STYLE_KEYS.some((k) => k === v);
 /** The fields only a blur has: its way and its strength. */
 const isBlurProp = (prop: StyleProp): prop is 'mode' | 'strength' => prop === 'mode' || prop === 'strength';
 
@@ -139,7 +140,7 @@ export function installPanel(editor: Editor): void {
     if (tool === 'fill') return { types: [], style: { strokeColor: state.currentFillStyle.color, tolerance: state.currentFillStyle.tolerance } };
     if (tool !== 'selection' && tool !== 'hand' && tool !== 'eraser' && STYLE_SECTIONS[tool]) {
       // A tool that cannot draw なし shows the line it will draw (see styleFor).
-      return { types: [tool], style: { ...styleFor(tool, state.currentStyle), fontFamily: state.currentFont, ...state.currentBlockArrowStyle, ...state.currentFreeshapeStyle, ...state.currentBraceStyle, ...state.currentLineStyle } };
+      return { types: [tool], style: { ...styleFor(tool, state.currentStyle), fontFamily: state.currentFont, ...state.currentBlockArrowStyle, ...state.currentFreeshapeStyle, ...state.currentPenStyle, ...state.currentBraceStyle, ...state.currentLineStyle } };
     }
     return null;
   }
@@ -330,6 +331,8 @@ export function installPanel(editor: Editor): void {
         // A label with no size or place of its own shows the default.
         : prop === 'labelSize' && raw === undefined ? String(first?.type === 'table' ? TABLE_FONT_SIZE : lineish ? DEFAULT_LINE_LABEL_SIZE : DEFAULT_LABEL_SIZE)
         : prop === 'labelSide' && raw === undefined ? 'beside'
+        // A pen stroke that says nothing is as drawn.
+        : prop === 'smooth' ? String(raw === true)
         : String(raw);
       for (const btn of row.querySelectorAll('button')) {
         btn.setAttribute('aria-pressed', String(btn.dataset.value === value));
@@ -543,7 +546,10 @@ export function installPanel(editor: Editor): void {
     // A label's size and place go to the labelled elements only, and are no next style.
     const labelProp = prop === 'labelSize' || prop === 'labelSide';
     const lineProp = prop === 'route' || prop === 'corners' || prop === 'arrowheadSize' || prop === 'startArrowhead' || prop === 'endArrowhead';
+    // A pen stroke's なめらか: the next pen stroke's.
+    const penProp = prop === 'smooth';
     if (labelProp) { /* the elements' own */ }
+    else if (penProp) state.currentPenStyle = readPenStyle(patch, state.currentPenStyle);
     else if (formProp) state.currentFreeshapeStyle = readFreeshapeStyle({ ...state.currentFreeshapeStyle, ...patch }, state.currentFreeshapeStyle);
     else if (braceProp) state.currentBraceStyle = readBraceStyle(patch, state.currentBraceStyle);
     else if (lineProp) state.currentLineStyle = readLineStyle({ ...state.currentLineStyle, ...patch }, state.currentLineStyle);
@@ -562,7 +568,7 @@ export function installPanel(editor: Editor): void {
         if (prop === 'route' && value === 'curve' && (el.type === 'line' || el.type === 'arrow') && isShaped(el)) return unshaped(el);
         // A table's rows follow a new text size.
         if (el.type === 'table' && labelProp) return fitTable(applyStyleTo(el, patch), editor.measure);
-        if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction || formProp || braceProp || lineProp || labelProp) return applyStyleTo(el, patch);
+        if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction || formProp || penProp || braceProp || lineProp || labelProp) return applyStyleTo(el, patch);
         if (prop === 'strokeColor' && value === 'transparent' && !canDropStroke(el.type)) return el;
         return blurProp ? el : { ...el, [prop]: value };
       };

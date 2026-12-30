@@ -12,6 +12,7 @@ import { readBlurStyle } from '../core/blur.ts';
 import { readHighlightStyle } from '../core/highlight.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
 import { formToast, readFreeshapeStyle } from '../core/freeshapeForm.ts';
+import { readPenStyle } from '../core/pen.ts';
 import { readBraceStyle } from '../core/brace.ts';
 import { readLineStyle } from '../core/route.ts';
 import { selectedUnits } from '../core/groups.ts';
@@ -141,7 +142,7 @@ export function installCommands(editor: Editor): void {
     } else {
       // A blur's way and strength are no shape's style; a block arrow's direction is the next block arrow's.
       // A highlight's width becomes a shape's (see styleForShapes).
-      const { fontFamily, mode: _mode, strength: _strength, double, form, roundCorners, direction, route, corners, arrowheadSize, startArrowhead: _start, endArrowhead: _end, ...style } = styleForShapes(copied, state.copiedStyleFrom);
+      const { fontFamily, mode: _mode, strength: _strength, double, form, roundCorners, smooth, direction, route, corners, arrowheadSize, startArrowhead: _start, endArrowhead: _end, ...style } = styleForShapes(copied, state.copiedStyleFrom);
       state.currentStyle = { ...state.currentStyle, ...style };
       if (fontFamily) state.currentFont = fontFamily;
       if (double !== undefined) state.currentBlockArrowStyle = readBlockArrowStyle({ double }, state.currentBlockArrowStyle);
@@ -149,6 +150,7 @@ export function installCommands(editor: Editor): void {
         state.currentLineStyle = readLineStyle({ ...state.currentLineStyle, route, corners, arrowheadSize }, state.currentLineStyle);
       }
       if (direction !== undefined) state.currentBraceStyle = readBraceStyle({ direction }, state.currentBraceStyle);
+      if (smooth !== undefined) state.currentPenStyle = readPenStyle({ smooth }, state.currentPenStyle);
       if (form !== undefined || roundCorners !== undefined) state.currentFreeshapeStyle = readFreeshapeStyle({ ...state.currentFreeshapeStyle, form, roundCorners }, state.currentFreeshapeStyle);
     }
     editor.savePrefs();

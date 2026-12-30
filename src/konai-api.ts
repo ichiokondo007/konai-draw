@@ -6,6 +6,7 @@ import type { NoteStyle } from './core/wrap.ts';
 import type { BlurStyle } from './core/blur.ts';
 import type { BlockArrowStyle } from './core/blockArrow.ts';
 import type { FreeshapeStyle } from './core/freeshapeForm.ts';
+import type { PenStyle } from './core/pen.ts';
 import type { BraceStyle } from './core/brace.ts';
 import type { LineStyle } from './core/route.ts';
 import type { PaletteMode } from './core/palette.ts';
@@ -64,6 +65,8 @@ export interface SavedPrefs {
   currentHighlightStyle: HighlightStyle;
   /** The next freeshape's form (see EditorState.currentFreeshapeStyle). */
   currentFreeshapeStyle: FreeshapeStyle;
+  /** The next pen stroke's なめらか (see EditorState.currentPenStyle). */
+  currentPenStyle: PenStyle;
   /** The next brace's direction (see EditorState.currentBraceStyle). */
   currentBraceStyle: BraceStyle;
   /** The next line's and arrow's route, corners and arrowhead size (see EditorState.currentLineStyle). */

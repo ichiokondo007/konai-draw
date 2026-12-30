@@ -2917,6 +2917,63 @@ module.exports = async (ctx) => {
     }
     await key('Escape');
 
+    // The pen (#38): Shift draws straight, from where it went down; 角 なめらか takes the hand's shake out.
+    {
+      const penRow = () => js(`(() => { const s = document.querySelector('#style-panel [data-section=smooth]'); return s.hidden ? null : s.querySelector('[aria-pressed=true]')?.dataset.value ?? ''; })()`);
+      const nextSmooth = () => js(`window.__konaiDebug.state.currentPenStyle.smooth`);
+      const dark = (m, x, y) => [-2, -1, 0, 1, 2].some((d) => at(m, x, y + d).every((v) => v < 140) || at(m, x + d, y).every((v) => v < 140));
+      await fresh();
+      await key('p');
+      const rowAtStart = await penRow();
+      await dragShift([[300, 200, false], ...edge([300, 200], [520, 260])]);
+      const P = (await els()).at(-1);
+      check('pen: Shift held from the start draws one straight line to where it is let go', P?.type === 'freedraw' && JSON.stringify(P.points) === '[[0,0],[220,60]]' && P.x === 300 && P.y === 200, JSON.stringify(P?.points));
+      await dragShift([...wobble([[300, 320], [400, 320]]), ...edge([400, 320], [600, 420]), ...wobble([[600, 420], [700, 420]])]);
+      {
+        const M = (await els()).at(-1);
+        const gaps = (M?.points ?? []).slice(1).map(([x, y], i) => Math.hypot(x - M.points[i][0], y - M.points[i][1]));
+        check('pen: Shift in the middle makes one straight section (its ends corners), by hand before and after', M?.type === 'freedraw' && M.points.length > 20 && gaps.filter((g) => g > 100).length === 1 && gaps.filter((g) => g === 0).length === 2 && (await js(`window.__konaiDebug.state.tool`)) === 'freedraw', JSON.stringify([M?.points.length, gaps.filter((g) => g > 100).length, gaps.filter((g) => g === 0).length]));
+      }
+      // A V by hand: as drawn it turns at (400, 580); なめらか runs a curve past it, through (400, 530).
+      await dragShift(trace([[300, 480], [400, 580], [500, 480]]).map(([x, y]) => [x, y, false]));
+      const V = (await els()).at(-1);
+      const m0 = await shot();
+      const svgSharp = (await js(`window.__konaiDebug.exportDrawing(window.__konaiDebug.sceneText(), { format: 'svg' })`)).svg ?? '';
+      await key('Escape');
+      await js(`window.__konaiDebug.select([${JSON.stringify(V.id)}])`); await sleep(150);
+      const rowSharp = await penRow();
+      await click('[data-prop="smooth"] [data-value="true"]'); await sleep(200);
+      const V2 = await get(V.id);
+      const rowSmooth = await penRow();
+      const text = await js(`window.__konaiDebug.sceneText()`);
+      await key('Escape'); await sleep(150);
+      const m1 = await shot();
+      // Undone in one step and done again (before the SVG is made: making one here forgets the steps).
+      await js(`document.getElementById('canvas').focus()`);
+      await key('z', ['control']); await sleep(200);
+      const undone = (await get(V.id)).smooth;
+      await key('z', ['control', 'shift']); await sleep(200);
+      check('pen: undo takes なめらか back in one step, redo puts it on again', undone !== true && (await get(V.id)).smooth === true, String(undone));
+      const svgSmooth = (await js(`window.__konaiDebug.exportDrawing(window.__konaiDebug.sceneText(), { format: 'svg' })`)).svg ?? '';
+      if (process.env.KONAI_PEN_SHOT) fs.writeFileSync(process.env.KONAI_PEN_SHOT, (await wc.capturePage()).toPNG());
+      check('pen: 角 shows とがり for the pen and a stroke as drawn; なめらか smooths the selected stroke, its points kept, and is the next pen stroke\'s (saved)',
+        rowAtStart === 'false' && rowSharp === 'false' && V.smooth === undefined && V2.smooth === true && rowSmooth === 'true' && JSON.stringify(V2.points) === JSON.stringify(V.points) && await nextSmooth() === true && (await prefsFile()).currentPenStyle?.smooth === true,
+        JSON.stringify([rowAtStart, rowSharp, V.smooth, V2.smooth, rowSmooth]));
+      check('pen: なめらか is drawn as a curve past the corner (on screen), and the other strokes stay as they were', dark(m0, 400, 579) && !dark(m0, 400, 530) && !dark(m1, 400, 575) && dark(m1, 400, 530) && dark(m1, 410, 230) && dark(m0, 410, 230), JSON.stringify([at(m0, 400, 579), at(m0, 400, 530), at(m1, 400, 575), at(m1, 400, 530)]));
+      // The file and the SVG keep it: the stroke's curves are fewer in the SVG, the other strokes' paths the same.
+      const curves = (svg) => (svg.match(/Q/g) ?? []).length;
+      const strokes = JSON.parse(text).elements;
+      check('pen: the file writes smooth for that stroke only, and the SVG is drawn with it', strokes.filter((e) => e.smooth === true).length === 1 && strokes.filter((e) => 'smooth' in e).length === 1 && curves(svgSharp) > curves(svgSmooth) + 15 && curves(svgSmooth) > 0, JSON.stringify([strokes.map((e) => e.smooth), curves(svgSharp), curves(svgSmooth)]));
+      // The next stroke is なめらか; とがり puts the next pen stroke back.
+      await key('p');
+      await dragShift(trace([[600, 480], [700, 580], [800, 480]]).map(([x, y]) => [x, y, false]));
+      const N = (await els()).at(-1);
+      const rowNext = await penRow();
+      await click('[data-prop="smooth"] [data-value="false"]'); await sleep(200);
+      check('pen: the next stroke is なめらか once picked; とがり puts the next one back', N?.type === 'freedraw' && N.smooth === true && N.id !== V.id && rowNext === 'true' && await nextSmooth() === false && (await prefsFile()).currentPenStyle?.smooth === false, JSON.stringify([N?.smooth, rowNext]));
+      await key('Escape');
+    }
+
     // 形: 直交 makes a shaky box level and upright, with sharp corners; undo, 手描き, a triangle, the next style.
     {
       const FS = () => js(`window.__konaiDebug.state.currentFreeshapeStyle.form`);

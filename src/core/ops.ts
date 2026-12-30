@@ -666,6 +666,7 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
       const value = k === 'strokeColor' || k === 'backgroundColor' ? color(v, k) : k === 'fontFamily' ? fontIn(v, k) : v;
       if ((k === 'startArrowhead' || k === 'endArrowhead') && value !== null && !isArrowhead(value)) throw new OpError(`${k} must be arrow, triangle or null`);
       if (k === 'arrowheadSize' && !isArrowheadSize(value)) throw new OpError('arrowheadSize must be small, medium or large');
+      if (k === 'smooth' && typeof value !== 'boolean') throw new OpError('smooth must be true or false');
       // Through the panel's own rules (a route made straight keeps its ends, a form remade from the hand points).
       const styled = applyStyleTo(out, { [k]: value });
       if (JSON.stringify(field(styled, k)) !== JSON.stringify(value)) throw new OpError(`${k}: ${el.type} cannot take ${JSON.stringify(value)}`);
@@ -1769,6 +1770,8 @@ export interface SceneElement {
   /** A freeshape whose outline is a curve: 'curve', and the points it runs through. */
   form?: string;
   points?: Point[];
+  /** A pen stroke drawn なめらか (set it with smooth: true or false). */
+  smooth?: boolean;
   startArrowhead?: string | null;
   endArrowhead?: string | null;
   arrowheadSize?: string;
@@ -1820,6 +1823,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
         out.texts = tableTexts(el);
       }
       if (el.type === 'freeshape' && el.form === 'curve') { out.form = el.form; out.points = el.points.map(([x, y]): Point => [round(el.x + x), round(el.y + y)]); }
+      if (el.type === 'freedraw' && el.smooth) out.smooth = true;
       if (canHoldLabels(el) && el.labels) out.labels = { ...el.labels };
       if (canHoldPorts(el) && el.ports?.length) {
         const ports: NonNullable<SceneElement['ports']> = {};

@@ -143,7 +143,7 @@ export function fullElements(): FullElements {
     },
     freedraw: {
       ...createElement('freedraw', 10, 260, { strokeColor: '#0c8599', strokeWidth: 3, opacity: 90 }, noRandom),
-      id: 'freedraw-1', seed: 107, width: 60, height: 20, points: [[0, 0], [10, 5], [25, 18], [40, 20], [60, 12]],
+      id: 'freedraw-1', seed: 107, width: 60, height: 20, points: [[0, 0], [10, 5], [25, 18], [40, 20], [60, 12]], smooth: true,
       // Reaches outside the stroke's box (a ring closed by several strokes, held by one of them).
       fills: [{ id: 'fill-1', color: '#ffc9c9', rings: [[[0.1, 0.2], [0.9, 0.3], [1.4, 1.6], [-0.25, 1.2]]] }],
     },

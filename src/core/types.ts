@@ -51,9 +51,9 @@ export type BlurStrength = 'weak' | 'medium' | 'strong';
  * The style-panel fields: the shared style plus a text's font, a blur's mode and strength, a block arrow's
  * direction and the fill tool's tolerance (the fill tool's colour is its strokeColor row).
  */
-export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'direction' | 'route' | 'corners' | 'startArrowhead' | 'endArrowhead' | 'arrowheadSize' | 'labelSize' | 'labelSide' | 'cellAlign' | 'cellBold' | 'cellItalic' | 'tableHeader';
+export type StyleProp = keyof ElementStyle | 'fontFamily' | 'mode' | 'strength' | 'double' | 'tolerance' | 'form' | 'roundCorners' | 'smooth' | 'direction' | 'route' | 'corners' | 'startArrowhead' | 'endArrowhead' | 'arrowheadSize' | 'labelSize' | 'labelSide' | 'cellAlign' | 'cellBold' | 'cellItalic' | 'tableHeader';
 /** Some style-panel fields with their values (copied style, a style to apply). `tolerance` is the fill tool's only. */
-export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number; form?: FreeshapeForm; roundCorners?: boolean; direction?: BraceDirection;
+export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: BlurMode; strength?: BlurStrength; double?: boolean; tolerance?: number; form?: FreeshapeForm; roundCorners?: boolean; smooth?: boolean; direction?: BraceDirection;
   route?: LineRoute; corners?: LineCorners; startArrowhead?: Arrowhead | null; endArrowhead?: Arrowhead | null; arrowheadSize?: ArrowheadSize;
   labelSize?: number; labelSide?: 'beside' | 'on';
   /** A table's chosen cells' (or all its cells') alignment, weight and slant: never a next style. */
@@ -230,7 +230,10 @@ export interface LinearElement extends ElementBase {
 
 export interface FreedrawElement extends ElementBase, FillHolder {
   type: 'freedraw';
+  /** As drawn. Two points in a row that are the same are a corner: the stroke is straight up to it (see pen.ts). */
   points: Point[];
+  /** なめらか: drawn through fewer points, the hand's shake taken out (see pen.ts). Left out: as drawn. */
+  smooth?: boolean;
 }
 
 /**

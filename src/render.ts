@@ -6,6 +6,7 @@ import { freeshapePath } from './core/freeshapeForm.ts';
 import { centerOf, normalizeAngle } from './core/rotate.ts';
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
+import { penPoints } from './core/pen.ts';
 import type { TableElement, BlockArrowElement, Box, BraceElement, EffectElement, DrawElement, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, Point, ShapeElement, View } from './core/types.ts';
 import { canHoldFills, fromRatio } from './core/fill.ts';
 import type { FillOwner } from './core/fill.ts';
@@ -198,9 +199,10 @@ function shapeDrawables(rc: RoughCanvas, el: Built, o: Options, outlineOnly: boo
  * The smoothed path through the points (scene coordinates), added to `path`: a curve through the midpoints
  * between them, the points themselves its control points. Open, it runs from the first point to the last;
  * closed, it goes round through the midpoint between the last and the first too. The pen, the highlighter
- * and the freeshape all draw with it, so a freeshape's outline is a pen line joined up.
+ * and the freeshape all draw with it, so a freeshape's outline is a pen line joined up. `toEnd` (an open one of
+ * few points, a なめらか pen stroke): the last curve runs on to the last point, as a line's smooth corners do.
  */
-function smoothPoints(path: CanvasPath, pts: readonly Point[], closed: boolean) {
+function smoothPoints(path: CanvasPath, pts: readonly Point[], closed: boolean, toEnd = false) {
   const n = pts.length;
   const mid = (i: number): Point => {
     const a = pts[i], b = pts[(i + 1) % n];
@@ -220,22 +222,22 @@ function smoothPoints(path: CanvasPath, pts: readonly Point[], closed: boolean) 
   if (n === 2) {
     path.lineTo(pts[1][0], pts[1][1]);
   } else {
+    const last = pts[n - 1];
     for (let i = 1; i < n - 1; i++) {
-      const m = mid(i);
+      const m = toEnd && i === n - 2 ? last : mid(i);
       path.quadraticCurveTo(pts[i][0], pts[i][1], m[0], m[1]);
     }
-    const last = pts[n - 1];
-    path.lineTo(last[0], last[1]);
+    if (!toEnd) path.lineTo(last[0], last[1]);
   }
 }
 
-/** The points of a pen, highlighter or freeshape stroke in the scene. */
-const scenePoints = (el: FreedrawElement | HighlightElement | FreeshapeElement): Point[] => el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
+/** The points a pen, highlighter or freeshape stroke is drawn through, in the scene (a なめらか pen stroke's: see pen.ts). */
+const scenePoints = (el: FreedrawElement | HighlightElement | FreeshapeElement): Point[] => (el.type === 'freedraw' ? penPoints(el) : el.points).map(([px, py]): Point => [el.x + px, el.y + py]);
 
 /** The path through the points of a pen or highlighter stroke, smoothed: one path, so one stroke() draws it whole. */
 function smoothPath(ctx: CanvasRenderingContext2D, el: FreedrawElement | HighlightElement) {
   ctx.beginPath();
-  smoothPoints(ctx, scenePoints(el), false);
+  smoothPoints(ctx, scenePoints(el), false, el.type === 'freedraw' && el.smooth === true);
 }
 
 /** A pen's line: its colour, width, round ends and (unless `solid`) its dashes or dots. `solid` (the fill tool's
