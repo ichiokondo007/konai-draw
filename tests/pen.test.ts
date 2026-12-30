@@ -56,6 +56,8 @@ test('なめらか: the shake is taken out, the ends stay', () => {
   const pts = smoothedPen(shaky);
   assert.deepEqual([pts[0], pts.at(-1)], [shaky[0], shaky[40]]);
   assert.ok(pts.length <= 3, String(pts.length));
+  // A stroke that goes on along its line and comes back keeps its turn.
+  assert.deepEqual(smoothedPen([[0, 0], [50, 0], [100, 0], [60, 0], [20, 0]]), [[0, 0], [100, 0], [20, 0]]);
   // A turn larger than the shake stays.
   assert.deepEqual(penPoints(stroke(V, { smooth: true })), [[0, 0], [100, 100], [200, 0]]);
 });
@@ -98,6 +100,9 @@ test('panel: なめらか is a pen stroke\'s row, copied to pen strokes only', (
   assert.equal(pickStyle(smooth).smooth, true);
   assert.equal(applyStyleTo(stroke(V), pickStyle(smooth)).smooth, true);
   assert.equal(applyStyleTo(smooth, { smooth: false }).smooth, false);
+  // A stroke as drawn passes that on: its style copied takes なめらか off.
+  assert.equal(pickStyle(stroke(V)).smooth, false);
+  assert.equal(applyStyleTo(smooth, pickStyle(stroke(V))).smooth, false);
   assert.equal('smooth' in applyStyleTo(createElement('line', 0, 0, {}, noRandom), pickStyle(smooth)), false);
 });
 

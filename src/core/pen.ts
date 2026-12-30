@@ -40,11 +40,13 @@ function kept(points: readonly Point[], lo: number, hi: number, eps: number): nu
   for (let span = todo.pop(); span; span = todo.pop()) {
     const [a, b] = span;
     const [ax, ay] = points[a], [bx, by] = points[b];
-    const len = Math.hypot(bx - ax, by - ay);
+    const len2 = (bx - ax) ** 2 + (by - ay) ** 2;
     let far = -1, most = eps;
     for (let i = a + 1; i < b; i++) {
       const [px, py] = points[i];
-      const d = len > 0 ? Math.abs((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / len : Math.hypot(px - ax, py - ay);
+      // To the section itself, not the line through it: a stroke that goes on and comes back keeps its turn.
+      const t = len2 > 0 ? Math.min(1, Math.max(0, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / len2)) : 0;
+      const d = Math.hypot(px - (ax + t * (bx - ax)), py - (ay + t * (by - ay)));
       if (d > most) { most = d; far = i; }
     }
     if (far < 0) continue;
