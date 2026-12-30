@@ -2,6 +2,7 @@
 // and checks the result. Run both steps with `npm run smoke`.
 //   KONAI_STEP=draw     draw one of everything, then close right after the last edit
 //   KONAI_STEP=restore  check the drawing came back, then exercise editing
+//                       (in four parts, KONAI_RESTORE_PARTS=2: restore.cjs; run side by side by scripts/run-smoke.mjs)
 //   KONAI_STEP=curves   curves shaped by their points: a line's, and a freeshape's outline
 //   KONAI_STEP=mermaid  the Mermaid で編集 pane: a flowchart's text and the drawing, each following the other
 //   KONAI_STEP=view     a diagram just taken in, made from a template or opened is in sight (no toolbar or panel over it)

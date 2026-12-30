@@ -9,6 +9,39 @@ module.exports = async (ctx) => {
   const wholePng = (p) => { try { const b = fs.readFileSync(p); return b.length > 20 && b.subarray(-8).toString('hex') === '49454e44ae426082'; } catch { return false; } };
   // ---- restore ----
   const near1 = (a, b) => Math.abs(a - b) <= 1;
+  // What the parts after the first use as well.
+  const prefsFile = prefsWritten;
+  const pasteIn = async (fileExpr) => { const n = (await els()).length; await paste(fileExpr); await pictureIn(n); };
+  const sel = (...ids) => js(`window.__konaiDebug.select(${JSON.stringify(ids)})`);
+  const selIds = () => js(`[...window.__konaiDebug.state.selectedIds]`);
+  const rightClick = async (x, y) => {
+    mouse('mouseMove', x, y);
+    wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'right', clickCount: 1 });
+    wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'right', clickCount: 1 });
+    await sleep(300);
+  };
+  const menuItems = () => js(`[...document.querySelectorAll('#context-menu [data-item]')].map((b) => b.dataset.item)`);
+  const disabled = (id) => js(`document.querySelector('#context-menu [data-item=${id}]')?.getAttribute('aria-disabled') === 'true'`);
+  const pick = async (id) => { await click(`#context-menu [data-item=${id}]`); await sleep(300); };
+  const frame = () => js(`window.__konaiDebug.frameOnScreen()`);
+  const get = async (id) => (await els()).find((e) => e.id === id);
+  const near = (a, b, eps) => Math.abs(a - b) <= eps;
+  // The step in parts (KONAI_RESTORE_PARTS=2, or 1,3 …; all of them when not given), so that they can run side by
+  // side, each in an app and a data folder of its own after a draw step of its own (scripts/run-smoke.mjs). Each
+  // section below says which part it is of.
+  const parts = (process.env.KONAI_RESTORE_PARTS || '1,2,3,4').split(',');
+  const part = (n) => parts.includes(String(n));
+  if (!part(1)) {
+    // Without the first part: the draw step's drawing is chosen, the tool lock turned off and the library drawer
+    // closed, as the first part does (and checks).
+    await click(`[data-work-pick="${ctx.startList?.[0]?.id}"]`);
+    await until('the draft to be in the window', `document.getElementById('works-window').hidden && window.__konaiDebug.workId() === ${JSON.stringify(ctx.startList?.[0]?.id)}`);
+    await key('q'); await key('l', ['control']);
+    await until('the tool lock off and the library drawer closed', `window.__konaiDebug.state.toolLocked === false && document.getElementById('library').hidden`);
+    await prefsWritten();
+  }
+  // (The first part, to the sticky notes: its lines are not indented, so that they stay as they were.)
+  if (part(1)) {
   // Nothing comes back by itself: the start shows the list of drafts, with the drawing the draw step left — it
   // is chosen there, and is then in the window as it was left.
   check('the start shows 下書きの一覧 with the draft the step before left, by its name', JSON.stringify((ctx.startList ?? []).map((c) => `${c.kind}:${c.name}`)) === '["draft:無題 1"]', JSON.stringify(ctx.startList));
@@ -35,7 +68,6 @@ module.exports = async (ctx) => {
   await sleep(300);
   check('image and its data come back after restart', !!restored && await js(`window.__konaiDebug.images.get(${JSON.stringify(restored?.fileId)}) instanceof HTMLImageElement`));
   // The tool lock came back from the preferences; Q turns it off again and that is saved too.
-  const prefsFile = prefsWritten;
   check('the tool lock is still on after a restart', await js(`window.__konaiDebug.state.toolLocked === true && document.getElementById('tool-lock').getAttribute('aria-pressed') === 'true'`) && (await prefsFile()).toolLocked === true);
   await key('q'); await sleep(300);
   check('Q turns the lock off and saves it', await js(`window.__konaiDebug.state.toolLocked === false`) && (await prefsFile()).toolLocked === false);
@@ -98,7 +130,6 @@ module.exports = async (ctx) => {
   check('undo brings the image back with its data', Object.keys((await sceneFile()).files).length === 1);
 
   // Dropping files, copies sharing one picture, aspect-keeping resize.
-  const pasteIn = async (fileExpr) => { const n = (await els()).length; await paste(fileExpr); await pictureIn(n); };
   const dropIn = async (fileExpr, x, y) => { const n = (await els()).length; await drop(fileExpr, x, y); await pictureIn(n); };
   const drop = (fileExpr, x, y) => js(`(async () => { const dt = new DataTransfer(); dt.items.add(${fileExpr}); const c = document.getElementById('canvas'); c.dispatchEvent(new DragEvent('dragover', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y} })); c.dispatchEvent(new DragEvent('drop', { dataTransfer: dt, bubbles: true, cancelable: true, clientX: ${x}, clientY: ${y} })); })()`);
   const v0 = await view();
@@ -295,8 +326,6 @@ module.exports = async (ctx) => {
   check('re-measuring keeps unrecorded changes out of the undo history', await js(`window.__konaiDebug.history.current().find((e) => e.id === 'old1').x`) === recordedX && (await els()).find((e) => e.id === 'old1').width > 50);
 
   // ---- copy, cut, paste, stacking order and style copy from the keyboard ----
-  const sel = (...ids) => js(`window.__konaiDebug.select(${JSON.stringify(ids)})`);
-  const selIds = () => js(`[...window.__konaiDebug.state.selectedIds]`);
   const order = async () => (await els()).map((e) => e.id).join(',');
   const centre = (e) => [e.x + e.width / 2, e.y + e.height / 2];
   stub.msgResponse = 1;
@@ -381,16 +410,7 @@ module.exports = async (ctx) => {
   await key('Escape');
 
   // ---- right-click menu ----
-  const rightClick = async (x, y) => {
-    mouse('mouseMove', x, y);
-    wc.sendInputEvent({ type: 'mouseDown', x, y, button: 'right', clickCount: 1 });
-    wc.sendInputEvent({ type: 'mouseUp', x, y, button: 'right', clickCount: 1 });
-    await sleep(300);
-  };
   const menuOpen = () => js(`!document.getElementById('context-menu').hidden`);
-  const menuItems = () => js(`[...document.querySelectorAll('#context-menu [data-item]')].map((b) => b.dataset.item)`);
-  const disabled = (id) => js(`document.querySelector('#context-menu [data-item=${id}]')?.getAttribute('aria-disabled') === 'true'`);
-  const pick = async (id) => { await click(`#context-menu [data-item=${id}]`); await sleep(300); };
   const OBJECT_ITEMS = 'cut,copy,paste,duplicate,delete,group,ungroup,front,forward,backward,back,copyStyle,pasteStyle,copyPng,savePng,copyNames';
   await menuCmd('new');
   await js(`window.__konaiDebug.state.copiedStyle = null`);
@@ -562,8 +582,6 @@ module.exports = async (ctx) => {
   await menuCmd('new');
   await key('Escape');
   // Frame of the selection on screen: its centre, the rotation handle and the eight handles.
-  const frame = () => js(`window.__konaiDebug.frameOnScreen()`);
-  const get = async (id) => (await els()).find((e) => e.id === id);
   const mid = (e) => [e.x + e.width / 2, e.y + e.height / 2];
   const pmid = (e) => { const xs = e.points.map((p) => e.x + p[0]), ys = e.points.map((p) => e.y + p[1]); return [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2]; };
   const arc = (c, from, deg, steps = 24) => {
@@ -573,7 +591,6 @@ module.exports = async (ctx) => {
     return pts;
   };
   const turn = async (deg, modifiers = [], steps = 24) => { const f = await frame(); await drag(arc(f.center, f.rotation, deg, steps), modifiers); };
-  const near = (a, b, eps) => Math.abs(a - b) <= eps;
   await key('r'); await drag([[400, 200], [450, 220], [500, 240]]);
   const S = (await els()).at(-1);
   const f0 = await frame();
@@ -1136,9 +1153,10 @@ module.exports = async (ctx) => {
     check('PNG export shows the note paper', !!npx && hex(want).every((v, i) => Math.abs(v - npx[i]) <= 2), `${JSON.stringify(npx)} want ${want}`);
   }
 
+  }
 
   // ---- blur ----
-  {
+  if (part(1)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     const BS = () => js(`JSON.stringify(window.__konaiDebug.state.currentBlurStyle)`);
@@ -1384,7 +1402,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- block arrows and the shapes button ----
-  {
+  if (part(1)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -1545,7 +1563,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- asset library (main process IPC, called from the page) ----
-  {
+  if (part(1)) {
     const libDir = path.join(profile, 'library-root');
     const outDir = path.join(profile, 'library-outside');
     for (const d of [libDir, outDir]) fs.rmSync(d, { recursive: true, force: true });
@@ -1714,7 +1732,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- asset library drawer (the same folder as above, its root still chosen) ----
-  {
+  if (part(1)) {
     const libDir = path.join(profile, 'library-root');
     fs.mkdirSync(path.join(libDir, 'empty'));
     const S = (expr) => js(`(() => { const s = window.__konaiDebug.state; return ${expr}; })()`);
@@ -1911,7 +1929,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- colour picker and eyedropper ----
-  {
+  if (part(2)) {
     const prefsNow = prefsWritten;
     check('recent colours survive a restart', await js(`JSON.stringify(window.__konaiDebug.state.recentColors)`) === '["#5c940d"]' && JSON.stringify((await prefsNow()).recentColors) === '["#5c940d"]');
     await menuCmd('new'); await key('Escape');
@@ -2058,7 +2076,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- highlighter ----
-  {
+  if (part(2)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -2288,7 +2306,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- fill (bucket) ----
-  {
+  if (part(2)) {
     const fresh = async () => {
       stub.msgResponse = 1;
       await menuCmd('new'); await key('Escape');
@@ -2674,7 +2692,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- freeshape ----
-  {
+  if (part(2)) {
     const fresh = async () => {
       stub.msgResponse = 1;
       await menuCmd('new'); await key('Escape');
@@ -3084,7 +3102,7 @@ module.exports = async (ctx) => {
   }
 
   // Line なし: shapes only; drawn as background alone; the fill tool still stops at its edge.
-  {
+  if (part(2)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -3136,7 +3154,7 @@ module.exports = async (ctx) => {
   }
 
   // The brace: picked from the shapes list, drawn in the dragged box, its point facing the 向き picked; arrows connect.
-  {
+  if (part(2)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -3181,7 +3199,7 @@ module.exports = async (ctx) => {
 
   // Line routes: an elbow arrow between two boxes, following them; its turn moved by the yellow handle; round
   // corners; a curve; a start arrowhead; a fan from one side.
-  {
+  if (part(2)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -3313,7 +3331,7 @@ module.exports = async (ctx) => {
 
   // Waypoints: a straight arrow bent at its middle, rounded, made smooth; a click adds nothing; a double click
   // takes a turn away; an L from a box's side into another's top.
-  {
+  if (part(2)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -3392,7 +3410,7 @@ module.exports = async (ctx) => {
 
   // The colour palette: opened beside the style panel; a card set on a rectangle in one undo step; one colour to
   // the line or the background; to an arrow's line; the next style when nothing is selected.
-  {
+  if (part(2)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -3475,7 +3493,7 @@ module.exports = async (ctx) => {
   }
 
   // Labels: a rectangle's middle and corner texts by double click, Enter, undo; an arrow's label; the panel rows.
-  {
+  if (part(2)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -3581,7 +3599,7 @@ module.exports = async (ctx) => {
 
   // The operations entry point: shapes, labels and a connection in one call are one undo step; a bad list
   // changes nothing; a stale revision is refused; the scene reads back for an agent.
-  {
+  if (part(2)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -3620,7 +3638,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- groups: グループ化 from the menu, one click chooses all, double click enters, Escape leaves ----
-  {
+  if (part(3)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await js(`window.__konaiDebug.applyOps([
@@ -3725,7 +3743,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- 配置 (align, distribute, fixed spacing) in the style panel ----
-  {
+  if (part(3)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await js(`window.__konaiDebug.applyOps([
@@ -3791,7 +3809,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- 配置 → 自動 (auto layout by the lines that connect things) ----
-  {
+  if (part(3)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     const made = await js(`window.__konaiDebug.applyOps([
@@ -3856,7 +3874,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- diagram operation: keys, one undo step, copies without a key, the direction saved with the drawing ----
-  {
+  if (part(3)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     const DIAGRAM = { op: 'diagram', layout: 'LR', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'ellipse' }], edges: [{ from: 'web', to: 'api' }, { from: 'api', to: 'db' }], groups: [{ key: 'app', label: 'APP', members: ['api'] }] };
@@ -3897,7 +3915,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- render with id tags (the MCP render's showIds): tags over the picture only, nothing kept ----
-  {
+  if (part(3)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await js(`window.__konaiDebug.applyOps([{ op: 'diagram', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'ellipse' }], edges: [{ from: 'web', to: 'api', label: 'https' }, { from: 'api', to: 'db' }], groups: [{ key: 'app', label: 'APP', members: ['api'] }] },
@@ -3934,7 +3952,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- box shapes: drawn as themselves, and the 形 row of the style panel changes a box's shape ----
-  {
+  if (part(3)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -4008,7 +4026,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- Mermaid を取り込む: the window hands a flowchart text to the mermaid operation; one undo step ----
-  {
+  if (part(3)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -4072,7 +4090,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- 全体を表示 and the small map: only the view changes (T-01 … T-20 of the owner's spec) ----
-  {
+  if (part(3)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     const nav = () => js(`JSON.parse(JSON.stringify(window.__konaiDebug.navigator()))`);
@@ -4343,7 +4361,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- 効果線: the window, placing by click and drag, the background row, undo; moving the windows ----
-  {
+  if (part(3)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -4401,7 +4419,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- 表: the size grid, pasted rows, column borders, resizing ----
-  {
+  if (part(3)) {
     stub.msgResponse = 1;
     await menuCmd('new'); await key('Escape');
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
@@ -4806,7 +4824,7 @@ module.exports = async (ctx) => {
 
   // A drawing made by the MCP server (tests/fixtures/mcp/docker.konai, built from its operation list): it opens
   // whole, and saving it again changes nothing but the boxes of texts and notes (measured in their fonts).
-  {
+  if (part(3)) {
     const sample = path.join(root, 'tests', 'fixtures', 'mcp', 'docker.konai');
     const made = JSON.parse(fs.readFileSync(sample, 'utf8'));
     const copy = path.join(profile, 'mcp-docker.konai'), resaved = path.join(profile, 'mcp-docker-again.konai');
@@ -4825,7 +4843,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- connection points (ports), several lines on one side, a line tied to a line (a rail) ----
-  {
+  if (part(3)) {
     await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_PORTS_SHOTS;
@@ -5093,7 +5111,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- settings: several asset libraries, すべて, the star, tags for several pictures at once ----
-  {
+  if (part(3)) {
     await menuCmd('new');
     await key('Escape');
     const shotDir = process.env.KONAI_SETTINGS_SHOTS;
@@ -5230,7 +5248,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- settings: themes through the operations, the 設定 window, handing settings on ----
-  {
+  if (part(3)) {
     stub.msgResponse = 1; // "don't save" when a new drawing replaces the one before
     await menuCmd('new');
     await key('Escape');
@@ -5467,7 +5485,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- corners, pencil fills, the paper: the corner's radius ----
-  {
+  if (part(4)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await key('Escape');
@@ -5541,7 +5559,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- corners, pencil fills, the paper: pencil fills, a fill's density, an area coloured in, the 色鉛筆 theme ----
-  {
+  if (part(4)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await key('Escape');
@@ -5657,7 +5675,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- corners, pencil fills, the paper: the paper's colour, a fill's direction ----
-  {
+  if (part(4)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await key('Escape');
@@ -5723,7 +5741,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- diagram kinds: a sequence diagram and an ER diagram in one operation ----
-  {
+  if (part(4)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await key('Escape');
@@ -5794,7 +5812,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- diagram kinds: swimlanes and a mind map; the 型から作る window ----
-  {
+  if (part(4)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await key('Escape');
@@ -5903,7 +5921,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- templates: テンプレートから作る, テンプレートに保存, the settings' テンプレート ----
-  {
+  if (part(4)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await key('Escape');
@@ -6062,7 +6080,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- export: a picture to hand on (the MCP server's export draws through this), and a PNG that carries its drawing ----
-  {
+  if (part(4)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await key('Escape');
@@ -6194,7 +6212,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- the app's own PNG export: marked and carrying its drawing, as the MCP server's export is ----
-  {
+  if (part(4)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await key('Escape');
@@ -6244,7 +6262,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- live sync, stage 1: the open drawing follows its file (changed here from outside, as an agent's server writes) ----
-  {
+  if (part(4)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await key('Escape');
@@ -6501,7 +6519,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- live sync, stage 2: taking turns — linked, saved by itself, what is selected told, an agent's change named ----
-  {
+  if (part(4)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await key('Escape');
@@ -6622,7 +6640,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- live sync, stage 3: how it feels — what merely moved, the wait said, appearing in turn, sliding, following ----
-  {
+  if (part(4)) {
     stub.msgResponse = 1;
     await menuCmd('new');
     await key('Escape');
@@ -7083,7 +7101,7 @@ module.exports = async (ctx) => {
   }
 
   // ---- text width: the MCP server's table of widths against the app's canvas ----
-  {
+  if (part(4)) {
     const D = window_ => js(window_);
     const SAMPLES = ['認証サーバー', '注文を受け付ける', 'お問い合わせ窓口', 'API Gateway', 'PostgreSQL', 'Load Balancer', 'user_id: int', 'HTTP/2 200 OK', 'WWW', 'illicit', '1234567890', 'GET /api/v1/orders', 'MAMMOTH', 'created_at TIMESTAMP',
       '注文 API', 'Redis キャッシュ', 'S3 バケット (prod)', 'Web サーバー x 3', 'DB（PostgreSQL）', '認証（OAuth 2.0）', 'ステップ 1: 受付', 'CI/CD パイプライン', '→ ① ■ ※ … —'];
@@ -7150,7 +7168,7 @@ module.exports = async (ctx) => {
   }
 
   // ヘルプ > konai-draw について: a box with the name, version and build, licence; one button copies the version, the GitHub button opens the repository.
-  {
+  if (part(4)) {
     const help = Menu.getApplicationMenu()?.items.find((m) => m.label === 'ヘルプ');
     const about = help?.submenu?.items.find((m) => m.label === 'konai-draw について');
     check('the menu bar ends with ヘルプ holding konai-draw について', !!about && Menu.getApplicationMenu().items.at(-1) === help, JSON.stringify(Menu.getApplicationMenu()?.items.map((m) => m.label)));

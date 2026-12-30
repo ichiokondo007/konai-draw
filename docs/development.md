@@ -16,7 +16,7 @@
 
 - 1 つの作業は 1 つのブランチ、1 つのプルリクエスト（PR）にします。ブランチは最新の `main` から切ります。
 - `main` へは直接 push しません。変更はすべて `main` 向けの PR で取り込みます。
-- PR を作る（または PR に push する）と、CI が動きます：`ci`（ユニットテスト、MCP サーバー、チャット、Windows のパッケージ。Windows・Linux・macOS）と `smoke`（実際のアプリを操作する確認テスト。Windows・Linux、約 11 分）。同じ PR に続けて push すると、前の実行は取り消されます。
+- PR を作る（または PR に push する）と、CI が動きます：`ci`（ユニットテスト、MCP サーバー、チャット、Windows のパッケージ。Windows・Linux・macOS）と `smoke`（実際のアプリを操作する確認テスト。Windows・Linux、約 4 分）。同じ PR に続けて push すると、前の実行は取り消されます。
 - CI がすべて緑で、レビューが済んでいればマージします。マージすると、`main` の上でも同じ CI がもう一度動きます。
 - PR が `main` と衝突していると、CI は動きません（チェックが付かないままになります）。`main` を取り込んで衝突を直すと動きます。
 - 手元では、push の前に `npm test` を通します。
@@ -42,6 +42,9 @@
 - `scripts/open-check.mjs`・`scripts/open/` 実際のアプリを、図を指定して・指定しないで起動する（`konai-draw <図のファイル>`、`konai-draw`）：アプリが 1 つであること、図が動いているアプリに渡ること、未保存の変更を尋ねずに失わないことを確かめる（`npm run open-check`）。呼び出し方は [ほかのアプリから呼ぶ](command-line.md)。
 - `tests/*.test.ts` ユニットテスト。Node.js が `.ts` をそのまま実行します。
 - `scripts/smoke/` 実際のアプリを起動して操作を確かめる確認テスト（`npm run smoke`。入口は `main.cjs`、段階ごとに `draw.cjs`・`restore.cjs`・`curves.cjs`・`mermaid.cjs`・`view.cjs`・`usability.cjs`・`saving.cjs`、状態を待つ道具は `wait.cjs`）。
+  - 並べて走らせます：`scripts/run-smoke.mjs` の列（`LANES`）ごとに、別のアプリ・別の使い捨てデータフォルダ。`restore` は 4 つの部分に分けてあります。CI の Windows は列ごとに別のジョブです（窓が本物で、同じ画面に並べるとポインタ・フォーカス・クリップボードを取り合うため）。列を足したら `smoke.yml` の `lane` も足します。`KONAI_SMOKE_JOBS=1` で 1 列ずつ、`KONAI_SMOKE_LANE=2` でその列だけ、`KONAI_STEPS=draw,restore:2` でその段階だけ。
+  - 待ち方：固定の時間ではなく状態を待ちます（`wait.cjs`）。
+  - 不安定な検査の決まり：データを失わない守りの検査は、直して残す。それ以外は 1 度直し、再発したら削って、削ったことを PR に記録する。
 - `scripts/check-package.mjs` できたパッケージの確認（`npm run check-package`。Linux では `npm run check-package -- --appimage` で AppImage のファイルそのものを確かめます）。
 - `.github/workflows/release.yml` 配布物を作るワークフロー。手順は [リリースの手順](release.md)、公開前に人が確かめる項目は [受け入れ確認の手順](acceptance.md)。
 
