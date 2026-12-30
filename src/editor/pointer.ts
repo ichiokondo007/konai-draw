@@ -23,6 +23,7 @@ import { createBrace } from '../core/brace.ts';
 import { createEffect, effectFromDrag, effectIsClick, placedEffect } from '../core/effects.ts';
 import { bendAt, bendHandle, isShaped } from '../core/route.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
+import { stepPen } from '../core/pen.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
 import type { Binding, DrawElement, NoteElement, Point, TableElement } from '../core/types.ts';
 import { cellAt, columnBorderAt, keepCorner, nearTableEdge, resizedTable, rowBorderAt, scaleTable, setColumnWidth, setRowHeight, tabAt, tableFont, tableFontSize } from '../core/table.ts';
@@ -463,7 +464,9 @@ export function installPointer(editor: Editor): void {
       const made = createElement(state.tool, x, y, state.currentStyle);
       // A line or arrow takes the next route and corners, and the arrowhead size when it is not the usual one.
       const { arrowheadSize, ...lineStyle } = state.currentLineStyle;
-      const el = isLinear(made) ? { ...made, ...lineStyle, ...(arrowheadSize === 'medium' ? {} : { arrowheadSize }) } : made;
+      // A pen stroke takes the next なめらか (written only when picked).
+      const el = isLinear(made) ? { ...made, ...lineStyle, ...(arrowheadSize === 'medium' ? {} : { arrowheadSize }) }
+        : made.type === 'freedraw' && state.currentPenStyle.smooth ? { ...made, smooth: true } : made;
       const startTie = isLinear(el) ? tieAt(x, y, null, tieKeys(e), null) : null;
       lastPoint = [x, y];
       editor.action = { mode: 'draw', startX: x, startY: y, el, start: startTie?.elementId ?? null, candidate: null, startTie };
@@ -503,7 +506,12 @@ export function installPointer(editor: Editor): void {
         break;
       case 'draw':
         // A block arrow points the way it is dragged (see blockArrowFromDrag).
-        if (action.el.type === 'freedraw') action.el = addPoint(action.el, x, y);
+        if (action.el.type === 'freedraw') {
+          // Shift held: straight from where it went down (see stepPen).
+          const step = stepPen(action.el, x, y, e.shiftKey, action.anchor ?? null);
+          action.el = step.el;
+          action.anchor = step.anchor;
+        }
         else if (action.el.type === 'freeshape') {
           // Shift held: a straight edge from where it went down (see stepFreeshape).
           const step = stepFreeshape(action.el, x, y, e.shiftKey, action.anchor ?? null);

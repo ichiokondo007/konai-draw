@@ -12,6 +12,7 @@ import { readLibraryPrefs } from './core/library.ts';
 import { readRecentColors } from './core/color.ts';
 import { blockArrowHandlesAt, readBlockArrowStyle } from './core/blockArrow.ts';
 import { readFreeshapeStyle } from './core/freeshapeForm.ts';
+import { readPenStyle } from './core/pen.ts';
 import { readBraceStyle } from './core/brace.ts';
 import { readLineStyle } from './core/route.ts';
 import { readPalettePrefs } from './core/palette.ts';
@@ -201,6 +202,7 @@ async function start() {
       state.currentBlockArrowStyle = readBlockArrowStyle(prefs.currentBlockArrowStyle);
       state.currentHighlightStyle = readHighlightStyle(prefs.currentHighlightStyle);
       state.currentFreeshapeStyle = readFreeshapeStyle(prefs.currentFreeshapeStyle);
+      state.currentPenStyle = readPenStyle(prefs.currentPenStyle);
       state.currentBraceStyle = readBraceStyle(prefs.currentBraceStyle);
       state.currentLineStyle = readLineStyle(prefs.currentLineStyle);
       state.currentFillStyle = readFillToolStyle(prefs.currentFillStyle);

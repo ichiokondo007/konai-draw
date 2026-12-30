@@ -42,7 +42,7 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   // A line's look, its route and turns (round only for an elbow), and its two ends' arrowheads.
   arrow: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'arrowheadSize', 'labelSize', 'labelSide', 'opacity'],
   line: ['strokeColor', 'strokeWidth', 'strokeStyle', 'roughness', 'route', 'corners', 'startArrowhead', 'endArrowhead', 'arrowheadSize', 'labelSize', 'labelSide', 'opacity'],
-  freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'opacity'],
+  freedraw: ['strokeColor', 'strokeWidth', 'strokeStyle', 'smooth', 'opacity'],
   // Its own colours and widths (see highlight.ts); always a smooth, solid band.
   highlight: ['strokeColor', 'strokeWidth', 'opacity'],
   text: ['strokeColor', 'fontFamily', 'opacity'],

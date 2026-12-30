@@ -7,6 +7,7 @@ import { blockArrowPoints } from './blockArrow.ts';
 import { braceOutline } from './brace.ts';
 import { hitsEffect } from './effects.ts';
 import { lineOutline } from './route.ts';
+import { penWay } from './pen.ts';
 import type { Box, DrawElement, FreeshapeElement, Point } from './types.ts';
 
 /** The eight resize handles, by compass direction. */
@@ -107,7 +108,8 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6, 
       return distToPolyline(x, y, lineOutline(el), false) <= tolerance + el.strokeWidth / 2;
     case 'freedraw':
     case 'highlight': {
-      const pts = el.points.map(([px, py]): Point => [el.x + px, el.y + py]);
+      // A なめらか pen stroke is hit along its curve, not its points.
+      const pts = (el.type === 'freedraw' ? penWay(el) : el.points).map(([px, py]): Point => [el.x + px, el.y + py]);
       return distToPolyline(x, y, pts, false) <= tolerance + el.strokeWidth / 2;
     }
     case 'rectangle': {

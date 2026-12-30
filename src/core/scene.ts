@@ -205,7 +205,7 @@ function cleanElementBody(raw: unknown): DrawElement | null {
     const list: readonly unknown[] = rawPoints;
     const points = list.filter(isPointLike).map((p): Point => [p[0], p[1]]);
     if (points.length < 2) return null;
-    if (type === 'freedraw') return { ...el, type, points, ...fillsField(raw) };
+    if (type === 'freedraw') return { ...el, type, points, ...(raw.smooth === true ? { smooth: true } : {}), ...fillsField(raw) };
     // A width off the three becomes the nearest of them; a missing or damaged one the default.
     if (type === 'highlight') return { ...el, type, points, strokeWidth: highlightWidth(raw.strokeWidth) };
     // Its route, corners and turn; its arrowheads: an arrow ends with one unless it says none, a line has one

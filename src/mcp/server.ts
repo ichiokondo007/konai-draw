@@ -124,6 +124,7 @@ Operations:
   ports? (its ports anew, as in create; null: none — a line on a port that is gone keeps its place on that side),
   labels?:{center:"new text", top:…} (a shape's texts: the places written are set, null removes one, the others stay),
   text? (a text's or note's words; on a shape its centre text, on a line its label),
+  smooth? (a pen stroke, type freedraw: true draws it smoothed, false as drawn; describe says smooth:true),
   points? (a line's or arrow's points anew, as in create: its ends let go of their shapes, and are tied again only
   where they now lie on a shape, a port or a line — reconnect ties an end anywhere)}}
   Style fields go in set itself; set:{style:{…}} is read the same.
