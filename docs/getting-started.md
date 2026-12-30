@@ -36,18 +36,18 @@ npm run dist
 - PowerShell で `npm` のスクリプト実行が無効と表示されたら、`npm.cmd ci`、`npm.cmd start`、`npm.cmd run dist` を使えます。`npm` のまま使いたい場合は、一度だけ `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` を実行してください。
 - ビルドの途中で「Cannot create symbolic link」と出て止まるときは、Windows の設定で「開発者モード」をオンにするか、PowerShell を管理者として開いてやり直してください。
 - できるもの：
-  - `dist\konai-draw-0.9.8-windows-x64-setup.exe` … インストーラー（インストール先を選べます）
-  - `dist\konai-draw-0.9.8-windows-x64-portable.exe` … ポータブル版（インストール不要、そのまま起動）
+  - `dist\konai-draw-0.9.9-windows-x64-setup.exe` … インストーラー（インストール先を選べます）
+  - `dist\konai-draw-0.9.9-windows-x64-portable.exe` … ポータブル版（インストール不要、そのまま起動）
 - 自分でビルドした未署名のアプリは、初回起動時に Windows の警告が表示されることがあります。
 
 ### Linux
 
-- できるもの：`dist/konai-draw-0.9.8-linux-x86_64.AppImage`
+- できるもの：`dist/konai-draw-0.9.9-linux-x86_64.AppImage`
 - 実行権限を付けて起動します。
 
   ```bash
-  chmod +x dist/konai-draw-0.9.8-linux-x86_64.AppImage
-  ./dist/konai-draw-0.9.8-linux-x86_64.AppImage
+  chmod +x dist/konai-draw-0.9.9-linux-x86_64.AppImage
+  ./dist/konai-draw-0.9.9-linux-x86_64.AppImage
   ```
 
 - 起動しないときは fuse 2 を入れてください（Fedora：`sudo dnf install fuse fuse-libs`、Ubuntu：`sudo apt install libfuse2`）。
@@ -83,7 +83,7 @@ AppImage は、置いただけではデスクトップに登録されません�
    [Desktop Entry]
    Type=Application
    Name=konai-draw
-   Exec=$HOME/Applications/konai-draw-0.9.8-linux-x86_64.AppImage %U
+   Exec=$HOME/Applications/konai-draw-0.9.9-linux-x86_64.AppImage %U
    Terminal=false
    MimeType=application/x-konai-draw;
    Categories=Graphics;

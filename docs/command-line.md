@@ -48,7 +48,7 @@ konai-draw --konai-render --konai-about <out.json>
 ウィンドウを出さずに、名前・版・ビルドと、できることを JSON で `<out.json>` に書いて終わります（終了コード 0）。
 
 ```json
-{"name":"konai-draw","version":"0.9.8","commit":"a3b2a9b","dirty":false,"builtAt":"2026-12-28T03:14:15Z","opens":true}
+{"name":"konai-draw","version":"0.9.9","commit":"a3b2a9b","dirty":false,"builtAt":"2026-12-28T03:14:15Z","opens":true}
 ```
 
 | キー | 中身 |
