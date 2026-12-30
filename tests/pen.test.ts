@@ -214,3 +214,28 @@ test('operations: smooth is set on a pen stroke, read back, and kept by other op
   const line = createElement('line', 0, 0, {}, noRandom);
   assert.ok(!applyOps([{ ...line, points: [[0, 0], [50, 0]], width: 50 }], [{ op: 'update', id: line.id, set: { smooth: true } }], ctx()).ok);
 });
+
+test('なめらか: a stroke drawn point by point comes out as the same points worked out afresh (the pieces kept from the move before are the stroke\'s own)', async () => {
+  // (A second copy of the module: it has pieces of its own, and is handed new points each time — nothing is kept there.)
+  const copy: string = '../src/core/pen.ts?afresh';
+  const fresh: typeof import('../src/core/pen.ts') = await import(copy);
+  const afresh = (points: readonly Point[]): Point[] => fresh.smoothedPen(points.map(([x, y]): Point => [x, y]));
+  let el: FreedrawElement = { ...pen(), smooth: true }, anchor: number | null = null;
+  const move = (x: number, y: number, shift: boolean, at: string): void => {
+    ({ el, anchor } = stepPen(el, x, y, shift, anchor));
+    assert.deepEqual(smoothedPen(el.points), afresh(el.points), at);
+  };
+  // By hand, shaking, growing (the measure of the shake grows with the stroke) — past several pieces.
+  for (let i = 1; i <= 220; i++) move(100 + i * 2, 100 + 30 * Math.sin(i / 9) + (i % 2 ? 1.2 : -1.2), false, `hand ${i}`);
+  // Shift: the section's end moves about (the points after the anchor are put anew with every move), then is let go.
+  for (let i = 1; i <= 30; i++) move(540 + i * 3, 100 - i * 4, true, `shift ${i}`);
+  // By hand again, back over the stroke and far out to the other side.
+  for (let i = 1; i <= 200; i++) move(630 - i * 4, -20 + 25 * Math.cos(i / 7) + (i % 3 ? 0.9 : -1.4), false, `back ${i}`);
+  // Another stroke with the same beginning (as one begun again at the same place): nothing of the one before is taken for it.
+  const first = el.points[0];
+  let next: FreedrawElement = { ...pen(), smooth: true, points: [first] };
+  for (let i = 1; i <= 150; i++) {
+    next = stepPen(next, 100 - i * 2, 100 + 20 * Math.sin(i / 5), false, null).el;
+    assert.deepEqual(smoothedPen(next.points), afresh(next.points), `again ${i}`);
+  }
+});

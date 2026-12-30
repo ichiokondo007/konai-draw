@@ -19,6 +19,8 @@ import type { OpenedFile } from '../konai-api.ts';
 import type { SetAside } from '../core/works.ts';
 
 const EXPORT_PADDING = 10;
+/** How long a window that is to close waits for a save being written before it asks about unsaved changes (ms; as main.ts FLUSH_TIMEOUT). */
+const SAVE_WAIT_AT_CLOSE = 2000;
 const SELECTION_FILE_NAME = '選択範囲.png';
 
 export function installFiles(editor: Editor): void {
@@ -353,7 +355,16 @@ export function installFiles(editor: Editor): void {
     if (editor.editing) editor.finishEditing();
     if (!state.filePath) return true;
     if (state.dirty && state.live?.linked && state.live.autosave) await saveFile(false, true).catch(() => false);
-    if (!state.dirty) return true;
+    // A save that is being written is waited for — as long as a closing window waits for one, no longer —, and
+    // only what it leaves unsaved is asked about.
+    const save = waiting?.done ?? writing;
+    if (state.dirty && save) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([save.catch(() => false), new Promise<void>((r) => { timer = setTimeout(r, SAVE_WAIT_AT_CLOSE); })]);
+      clearTimeout(timer);
+      if (editor.asking()) return false;
+    }
+    if (!state.filePath || !state.dirty) return true;
     // (Asked again — 終了 asks its windows until none has a question: the person chose not to save, and the drawing is as it was then.)
     if (editor.droppedStill()) return true;
     await editor.flushAutosave();
@@ -486,7 +497,8 @@ export function installFiles(editor: Editor): void {
     // (A save by itself is tried again when it fails: its first failures are not told.)
     const quiet = byItself && !asks && quietFailures < TRY_AGAIN_AFTER.length;
     // (A draft's name is what the dialog offers: 無題 2.konai.)
-    const path = await api.saveFile(text, saveAs ? null : state.filePath, quiet, state.filePath, state.filePath ? null : editor.workName());
+    const work = editor.workId();
+    const path = await api.saveFile(text, saveAs ? null : state.filePath, quiet, state.filePath, state.filePath ? null : editor.workName(), work ? { id: work, edits } : null);
     // The drawing was replaced meanwhile, or saved elsewhere by a save begun after this one: what is open is another's.
     if (of !== drawing || nth < answered) {
       // (Written under a new name, and not this window's drawing after all: the file is not held for it any longer.)

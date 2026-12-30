@@ -417,7 +417,7 @@ function createWindow(asked: string | null = null): Shown {
       // A page that was not done in time may have a work half written (the drawing, not yet its meta): that write is let finish.
       // So are the preferences the page asked to be saved (asked before it said it has written: the last window's go with the app else).
       wait = setTimeout(close, WORK_WRITE_WAIT);
-      void Promise.all([worksSettled(), prefsSaved]).then(close);
+      void Promise.all([worksIpc.settled(), prefsSaved]).then(close);
     };
     // (Each page says for itself that it has written.)
     const heard = (e: IpcMainEvent): void => { if (e.sender === page) finish(); };
@@ -972,7 +972,9 @@ ipcMain.handle('live-check', async (e): Promise<LiveChange | null> => shownOf(e.
 // its folder only when it is there, as an export's (exportDialog below); the dialog asks before a file is written over,
 // and the app does when it wrote the name out (askWhere).
 // `name`: the name of a drawing with no file (a draft's: 無題 2) — what the dialog offers, as a plain file name.
-ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unknown, of: unknown, name: unknown): Promise<string | null> => {
+/** How long the note of a save in the drawing's work is waited for before the file is written (ms): a data folder that does not answer must not hold a save up. */
+const SAVING_NOTE_WAIT = 1000;
+ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unknown, of: unknown, name: unknown, work: unknown, edits: unknown): Promise<string | null> => {
   if (typeof text !== 'string') return null;
   let target = typeof file === 'string' && approvedPaths.has(file) ? file : null;
   let taken: string | null = null;
@@ -1003,6 +1005,11 @@ ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unkno
   return saves.take(to, async () => {
     // What the app writes itself is not a change from outside (see liveWatch.ts): written through the window's watch.
     const put = (justBefore: () => Promise<void>): Promise<boolean> => writeDrawing(to, text, justBefore, silent);
+    // The drawing's work says first that this save is begun (main/worksIpc.ts `saving`): an app that dies between
+    // the file and the work's word that it is saved finds the file saved at the next start, not "unsaved changes".
+    let noteWait: NodeJS.Timeout | undefined;
+    await Promise.race([worksIpc.saving(e.sender, work, edits, to, revisionOfText(text)), new Promise<void>((r) => { noteWait = setTimeout(r, SAVING_NOTE_WAIT); })]);
+    clearTimeout(noteWait);
     if (!(await (w ? w.live.write(to, text, put) : put(async () => undefined)))) {
       // (Not written: the file is not this window's after all.)
       if (taken !== null) tookNot(w, taken);
@@ -1075,7 +1082,7 @@ ipcMain.handle('copy-png', async (_e, dataUrl: unknown): Promise<boolean> => {
 // The works: the drawings the app keeps by itself, each in its own folder of the data folder (main/works.ts), and
 // which window has which open (main/worksIpc.ts). A work notes its drawing's file — a path the user opened or
 // saved — and the revision of it the drawing is in step with, so that the drawing comes back with its file.
-const worksSettled = registerWorksIpc({
+const worksIpc = registerWorksIpc({
   userData: () => app.getPath('userData'),
   first: async () => (await instance?.first) === true,
   approved: (file) => approvedPaths.has(file),

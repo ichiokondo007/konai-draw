@@ -81,6 +81,13 @@
 //   twins-card            … and the same when the newer one's card is chosen in the list
 //   save-as               名前を付けて保存 under another name: the file before has no changes kept for it, and is
 //                         opened as it was saved
+//   close-saving          a file's drawing is being saved (a slow disk) and the window is closed: the save is waited
+//                         for — as long as a closing window waits, then the person is asked —, and a drawing that
+//                         is saved by then closes unasked
+//   save-kill             a file's changes are saved, and the app is killed before the work says so
+//   save-kill-after       … nothing unsaved is offered at the next start; the file is opened as it was saved
+//   save-cut              … killed before the file is written (the work has noted the save already)
+//   save-cut-after        … the changes are in the list, unsaved, and come whole with their file
 //   thumbs                a draft that is left has its small picture beside it (thumb.png), and its card shows it; a
 //                         picture that cannot be written, or never gets written, keeps nothing from being left or closed
 //   thumbs-after          … and a draft whose window is closed has its picture too
@@ -136,7 +143,7 @@ fs.promises.writeFile = async (file, ...rest) => {
 // unsaved-kill, switch-kill: once the step says so (`deadly`), the app is gone — as one that is killed — in the
 // moment the page asks for the first thing of the next drawing (a work for it): nothing of that is ever done.
 // close-ask: once the step says so (`failSave`), a save to a file is answered as one that could not be written.
-const gate = { held: 0, open: null, wait: null, calls: [], deadly: false, failSave: false, prefsAsked: 0 };
+const gate = { held: 0, open: null, wait: null, calls: [], deadly: false, failSave: false, prefsAsked: 0, saveLate: 0, savesHeld: 0, saved: false, dieAtFile: false };
 // prefs-late: how often the page asked for its preferences to be saved.
 if (step === 'prefs-late') {
   const handle = ipcMain.handle.bind(ipcMain);
@@ -145,6 +152,21 @@ if (step === 'prefs-late') {
 if (step === 'close-ask') {
   const handle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, fn) => handle(channel, channel !== 'save-file' ? fn : async (...args) => (gate.failSave ? null : fn(...args)));
+}
+// close-saving: a save to a file is answered that late (`saveLate`, ms) — a slow disk; `savesHeld`: how many were.
+// save-kill: once a save to a file is done (`saved`), the app is gone — as one that is killed — in the moment the
+// page writes its work next (to say that it is saved). save-cut: … in the moment the file itself is to be put in
+// its place (`dieAtFile`; see the rename below).
+if (['close-saving', 'save-kill', 'save-cut'].includes(step)) {
+  const handle = ipcMain.handle.bind(ipcMain);
+  ipcMain.handle = (channel, fn) => handle(channel, async (...args) => {
+    if (channel === 'work-write' && gate.saved) { console.log('END 0 failed'); process.kill(process.pid, 'SIGKILL'); await sleep(60000); }
+    if (channel !== 'save-file') return fn(...args);
+    if (gate.saveLate) { gate.savesHeld++; await sleep(gate.saveLate); }
+    const got = await fn(...args);
+    if (step === 'save-kill' && got) gate.saved = true;
+    return got;
+  });
 }
 if (['switching', 'unsaved-kill', 'switch-kill', 'many'].includes(step)) {
   gate.wait = step === 'switching' ? new Promise((r) => { gate.open = r; }) : null;
@@ -173,6 +195,7 @@ fs.promises.rename = async (from, to) => {
     if (slowDisk.thumb === 'hangs') await new Promise(() => undefined);
     throw Object.assign(new Error('EIO: the picture cannot be written'), { code: 'EIO' });
   }
+  if (gate.dieAtFile && String(to) === path.join(work, 'f.konai')) { console.log('END 0 failed'); process.kill(process.pid, 'SIGKILL'); await sleep(60000); }
   if (slowDisk.metaLate && path.basename(String(to)) === 'meta.json') await (slowDisk.metaLate === Infinity ? new Promise(() => undefined) : sleep(slowDisk.metaLate));
   return renameWas(from, to);
 };
@@ -693,7 +716,7 @@ app.whenReady().then(async () => {
       const s = await now();
       check('… its drawing comes with no file, unsaved, and that is said — the file is not waited for longer than a moment', s.file === null && s.dirty === true && s.texts === 'slow' && s.bar.includes('slow.konai'), JSON.stringify(s));
     }
-  } else if (['close-ask', 'close-discard', 'close-after', 'system-end', 'deaf', 'late', 'cut', 'cut-after', 'slow', 'quit-cancel', 'restored', 'bar', 'aside', 'aside-after', 'twins', 'twins-card', 'save-as', 'other-case'].includes(step)) {
+  } else if (['close-ask', 'close-discard', 'close-after', 'system-end', 'deaf', 'late', 'cut', 'cut-after', 'slow', 'quit-cancel', 'restored', 'bar', 'aside', 'aside-after', 'twins', 'twins-card', 'save-as', 'other-case', 'close-saving', 'save-kill', 'save-kill-after', 'save-cut', 'save-cut-after'].includes(step)) {
     // ---- closing, and a file's changes that were not saved ----
     const key = async (keyCode, modifiers = []) => { wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); await sleep(120); };
     const behind = () => js(`(() => { const d = window.__konaiDebug, s = d.state; return { texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), n: s.elements.length, chosen: s.selectedIds.size, tool: s.tool, dirty: s.dirty, edits: s.edits, file: s.filePath }; })()`);
@@ -713,7 +736,52 @@ app.whenReady().then(async () => {
     const CLOSE_BOX = { message: '「f.konai」に、保存していない変更があります', buttons: '保存する/保存しない/キャンセル' };
     const isCloseBox = (box) => !!box && box.message === CLOSE_BOX.message && box.buttons === CLOSE_BOX.buttons && box.detail.includes('失われます');
 
-    if (step === 'close-ask') {
+    if (step === 'close-saving') {
+      // ---- the window is closed while a save is being written ----
+      await open(F);
+      await draw('mine', 640);
+      check('a file is opened and changed; the change is kept by the app, not saved', await keptWith('mine') && await waitFor(() => kept.noted(profile)?.dirty === true, 10000) && onDisk(F) === 'one', JSON.stringify(kept.noted(profile)));
+      // A save that takes longer than a closing window waits for one: the person is asked, as before — after that wait.
+      gate.saveLate = 4500;
+      wc.send('menu', 'save');
+      await waitFor(() => gate.savesHeld === 1, 10000);
+      let at = Date.now();
+      win.close();
+      const asked = await waitFor(() => stub.boxes.length === 1, 10000), after = Date.now() - at;
+      check('closed while a save is being written that takes long: asked about the unsaved changes — once the save was waited for as long as a closing window waits (2 s), no longer', asked && isCloseBox(stub.boxes[0]) && after >= 1800 && after < 3500 && !win.isDestroyed() && onDisk(F) === 'one', `${after} ms ${JSON.stringify(stub.boxes)}`);
+      // (Answered "cancel": the window stays, and the save goes on to its end.)
+      check('… cancelled: the window stays, and the save is done', await until(`window.__konaiDebug.state.dirty === false`, 15000) && !win.isDestroyed() && onDisk(F) === 'mine,one', onDisk(F));
+      await noQuestion();
+      // A save that is done within that time: the window closes once it is written, and nobody is asked.
+      await draw('more', 440);
+      await keptWith('more');
+      gate.saveLate = 1200;
+      wc.send('menu', 'save');
+      await waitFor(() => gate.savesHeld === 2, 10000);
+      check('changed again, and a save is being written (the drawing still counts as unsaved)', (await now()).dirty === true && onDisk(F) === 'mine,one', JSON.stringify(await now()));
+      at = Date.now();
+      afterClose = () => check('closed while that save is being written: not asked — the window closes once the file is written, with nothing left unsaved', stub.boxes.length === 1 && onDisk(F) === 'mine,more,one' && leftOver() === '' && Date.now() - at >= 1000, `${stub.boxes.length} ${onDisk(F)} [${leftOver()}] ${Date.now() - at} ms`);
+    } else if (step === 'save-kill' || step === 'save-cut') {
+      // ---- the app is killed right after a save (or in the middle of one) ----
+      const word = step === 'save-kill' ? 'mine' : 'more', was = step === 'save-kill' ? 'one' : 'mine,one';
+      await open(F);
+      await draw(word, step === 'save-kill' ? 640 : 440);
+      check('a file is opened and changed; the change is kept by the app, not saved to the file', await keptWith(word) && await waitFor(() => kept.noted(profile)?.file === F && kept.noted(profile).dirty === true, 10000) && onDisk(F) === was, JSON.stringify(kept.noted(profile)));
+      // Saved — and the app is gone: before its work says that it is saved (save-kill), before the file is written (save-cut).
+      if (step === 'save-cut') gate.dieAtFile = true;
+      wc.send('menu', 'save');
+      await sleep(15000);
+      check('the app was to be gone by now', false);
+    } else if (step === 'save-kill-after') {
+      check('saved, and the app was killed before its work said so: the next start offers no unsaved changes — no list, a new drawing', first === null && s0.texts === '' && s0.file === null && (await listed()) === '' && leftOver() === '', `${said(first)} ${JSON.stringify(s0)} [${leftOver()}]`);
+      await open(F);
+      const s = await now();
+      check('the file is opened as it was saved: nothing unsaved, no bar, no draft of "changes that were not saved"', s.file === F && s.dirty === false && s.texts === 'mine,one' && s.bar === '' && (await listed()) === '', `${JSON.stringify(s)} ${await listed()}`);
+    } else if (step === 'save-cut-after') {
+      const s = await chosen('file:f.konai', 'the app was killed before the file was written: the changes that were to be saved');
+      check('they come whole with their file, unsaved; the file is as it was', s.file === F && s.dirty === true && s.texts === 'mine,more,one' && onDisk(F) === 'mine,one', `${JSON.stringify(s)} ${onDisk(F)}`);
+      ending = 'system';
+    } else if (step === 'close-ask') {
       check('a first start: nothing to choose from', first === null && s0.texts === '', said(first));
       await open(F);
       await draw('mine', 640);
@@ -1115,6 +1183,8 @@ app.whenReady().then(async () => {
     check('a name is typed, Enter: the card bears it, and so does the draft where the app keeps it', await named(js, one, '構成図') && await waitFor(() => metaName(one) === '構成図', 5000) && said(await cards()) === 'draft:無題 2 | draft:構成図', `${said(await cards())} ${metaName(one)}`);
     await nameIt(js, one, '   ', 'Enter');
     check('an empty name: the draft keeps the one it has', await named(js, one, '構成図') && metaName(one) === '構成図', `${await cardName(js, one)} ${metaName(one)}`);
+    await nameIt(js, one, '\u200b\u3000\u200d', 'Enter');
+    check('a name of nothing that can be seen (blanks, letters of no width): the draft keeps the one it has', await named(js, one, '構成図') && metaName(one) === '構成図', `${JSON.stringify(await cardName(js, one))} ${JSON.stringify(metaName(one))}`);
     check('chosen, the draft comes under its name: the title and the top left', await pick(one) && (await now()).title === '● 構成図 — konai-draw' && await js(`document.getElementById('doc-name-text').textContent`) === '構成図', JSON.stringify(await now()));
     // Another window's list gives the open draft another name: the window that has it open says so at once.
     require('electron').Menu.getApplicationMenu().items[0].submenu.items.find((i) => i.label === '新しいウィンドウ').click();
@@ -1132,6 +1202,7 @@ app.whenReady().then(async () => {
     win2.close();
     await waitFor(() => BrowserWindow.getAllWindows().length === 1, 15000);
     // The name at the top left, pressed: the list of drafts.
+    const key = async (keyCode) => { wc.sendInputEvent({ type: 'keyDown', keyCode }); if (keyCode.length === 1) wc.sendInputEvent({ type: 'char', keyCode }); wc.sendInputEvent({ type: 'keyUp', keyCode }); await sleep(150); };
     const press = async (x, y, to = null) => {
       const ev = (type, px, py) => wc.sendInputEvent({ type, x: Math.round(px), y: Math.round(py), button: 'left', clickCount: 1 });
       ev('mouseMove', x, y);
@@ -1157,6 +1228,24 @@ app.whenReady().then(async () => {
       check('the name at the top left is pressed — a box chosen, a tool that draws in hand: the list of drafts, with the open drawing in it; the drawing and what is chosen are as they were, the tooltip too', await until(`!document.getElementById('works-window').hidden`, 10000) && said(await cards()) === 'draft:全体図(open) | draft:無題 2' && await js(`window.__konaiDebug.state.selectedIds.size`) === 1 && (await now()).count === 2 && await js(`document.getElementById('doc-name').dataset.tip`) === tip && tip.includes('全体図'), `${said(await cards())} ${JSON.stringify(await now())}`);
       await esc();
       check('Esc: the drawing is as it was', (await now()).texts === 'a,more' && (await now()).work === one, JSON.stringify(await now()));
+      // A double click on the name: the second press falls on the list that the first one opened, and does not close it.
+      const down = (clickCount) => { for (const type of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: Math.round(nx), y: Math.round(ny), button: 'left', clickCount }); };
+      wc.sendInputEvent({ type: 'mouseMove', x: Math.round(nx), y: Math.round(ny) });
+      down(1);
+      const opened = await until(`!document.getElementById('works-window').hidden`, 10000);
+      down(2);
+      await sleep(600);
+      check('the name is double-clicked: the list of drafts is shown, and stays', opened && await listShown() && (await now()).work === one, String(await listShown()));
+      // (A press beside the list — a click of its own — closes it, as before.)
+      await press(nx, ny);
+      check('… a single press beside the list closes it', await until(`document.getElementById('works-window').hidden`, 5000));
+      // By the keyboard: Tab from the drawing reaches the name, Enter presses it.
+      await js(`document.getElementById('canvas').focus()`);
+      await key('Tab');
+      const reached = await js(`document.activeElement?.id`);
+      await key('Enter');
+      check('Tab from the drawing reaches the name, and Enter there shows the list of drafts — the drawing is as it was (the key was not the drawing\'s)', reached === 'doc-name-text' && await until(`!document.getElementById('works-window').hidden`, 10000) && (await now()).count === 2 && await js(`document.getElementById('text-editor').hidden`), `${reached} ${await listShown()} ${JSON.stringify(await now())}`);
+      await esc();
     }
   } else if (step === 'prefs-late') {
     // ---- the preferences asked to be saved as the window closes are written before the app is gone ----
@@ -1193,6 +1282,13 @@ app.whenReady().then(async () => {
     check('its list of drafts: the first window\'s draft, marked as open — and not to be thrown away', said(list2) === 'draft:無題 1(open)' && list2[0].dropOff === true, JSON.stringify(list2));
     const tried = await js2(`Promise.all([window.konai.workRead(${JSON.stringify(one)}), window.konai.workWrite(${JSON.stringify(one)}, '{}', { file: null, dirty: true, seen: null, touched: true, changed: true }), window.konai.workDiscard(${JSON.stringify(one)}), window.konai.workThrowAway(${JSON.stringify(one)})])`);
     check('the second window can neither read, write nor take away the work the first has open; nobody is asked', JSON.stringify(tried) === '[null,false,false,false]' && stub.boxes.length === 0 && (await now()).texts === 'one' && onDiskNames() === '無題 1=one', `${JSON.stringify(tried)} ${onDiskNames()}`);
+    // Nor give it a small picture (work-thumb-put): that is the holder's — which can.
+    const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    const thumb = () => fs.existsSync(path.join(profile, 'works', one, 'thumb.png'));
+    const put2 = await js2(`window.konai.workThumbPut(${JSON.stringify(one)}, ${JSON.stringify(PNG)})`);
+    check('the second window cannot put a small picture beside the work the first has open', put2 === false && !thumb(), `${put2} ${thumb()}`);
+    const put1 = await js(`window.konai.workThumbPut(${JSON.stringify(one)}, ${JSON.stringify(PNG)})`);
+    check('… the window that has it open can (the same picture)', put1 === true && thumb(), `${put1} ${thumb()}`);
     wc2.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
     wc2.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
     await until2(`document.getElementById('works-window').hidden`, 10000);

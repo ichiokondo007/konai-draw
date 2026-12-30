@@ -51,8 +51,12 @@ export function draftLabel(name: string, origin: string | null): string {
  */
 export function draftNameFrom(given: unknown): string {
   if (typeof given !== 'string') return '';
-  return [...given.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '')].slice(0, 60).join('').trim();
+  const name = [...given.replace(/[\\/:*?"<>|\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^\.+/, '')].slice(0, 60).join('').trim();
+  // (Nothing to be seen in it — blanks, letters of no width, marks that only steer the writing: no name.)
+  return UNSEEN_ONLY.test(name) ? '' : name;
 }
+/** A text of nothing but what cannot be seen: white space, letters of no width (U+200B…), marks of format and direction, a blank Hangul filler or Braille pattern. */
+const UNSEEN_ONLY = /^[\s\p{Cf}\ufe00-\ufe0f\u115f\u1160\u2800\u3164\uffa0]*$/u;
 
 /** When a work was last changed, as its card says it: the time alone today (14:32), else the day and the time (12/29 14:32) — with the year when it is another one. */
 export function workWhen(at: number, now: number): string {
@@ -131,4 +135,6 @@ export interface WorkState {
   touched: boolean;
   /** The drawing changed since it was last written (not only the view). */
   changed: boolean;
+  /** The page's count of the drawing's changes as it is written (a save says the same of what it writes: main/worksIpc.ts `saving`). */
+  edits: number;
 }

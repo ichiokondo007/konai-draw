@@ -72,6 +72,12 @@ export interface WorkMeta {
   origin: string | null;
   /** The old autosave this work was taken in from (its SHA-256). */
   imported?: string;
+  /**
+   * A save of this drawing — as it is here, or as it was changed since — was begun: to this file, as this revision.
+   * Believed only at a start, and only when the file is that revision then (`settleSaved`): the app may have died
+   * between the file and the work's own word that it is saved. Gone with the next write of the drawing.
+   */
+  saving?: { path: string; revision: string };
 }
 
 /** What is said of the drawing with a write. */
@@ -108,6 +114,19 @@ export interface Works {
   write(id: string, text: string, said: WorkWrite): Promise<boolean>;
   /** Resolves once no write of a drawing is under way (the drawing and its meta are two files: an app that ends between them leaves the meta beside its place). */
   settled(): Promise<void>;
+  /**
+   * The drawing of work `id` is about to be written to `file`, as `revision`: noted in its meta (WorkMeta.saving),
+   * nothing else changed. Only while `still()` holds when the work's turn comes: the drawing here is the one being
+   * saved, or one it came from — not a later one. False: not noted (the work is as it was).
+   */
+  savingTo(id: string, file: string, revision: string, still: () => boolean): Promise<boolean>;
+  /**
+   * At a start: every work that notes a save (`savingTo`) is looked at once — `saved(file, revision)`: the file is
+   * that revision now. It is: the work is that file's, with nothing unsaved (the save was done, and the app died
+   * before the work said so). It is not, or cannot be told: the work is as it was. The note goes either way.
+   * Resolves to the works found saved.
+   */
+  settleSaved(saved: (file: string, revision: string) => Promise<boolean>): Promise<string[]>;
   /** One picture of work `id`, written once. */
   image(id: string, fileId: string, entry: { mimeType: string; dataURL: string }): Promise<void>;
   /** The drawing of work `id` with its pictures put back, and its meta when that speaks of this drawing (null: not believed, or none). Null: no such work. Pictures the drawing no longer uses are taken away. */
@@ -212,6 +231,7 @@ function metaFrom(raw: string, id: string, text: string): WorkMeta | null {
     version: 1, id, name: m.name, createdAt: m.createdAt, updatedAt: m.updatedAt, file, dirty: m.dirty, touched: m.touched, elements: m.elements, drawing: m.drawing,
     origin: typeof m.origin === 'string' ? m.origin : null,
     ...(typeof m.imported === 'string' ? { imported: m.imported } : {}),
+    ...(isRecord(m.saving) && typeof m.saving.path === 'string' && path.isAbsolute(m.saving.path) && typeof m.saving.revision === 'string' ? { saving: { path: m.saving.path, revision: m.saving.revision } } : {}),
   };
 }
 
@@ -485,6 +505,47 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
       while (writing.size > 0) await Promise.allSettled([...writing]);
     },
 
+    savingTo(id, file, revision, still) {
+      if (!isWorkId(id)) return Promise.resolve(false);
+      return turns.take(id, async () => {
+        if (gone.has(id) || !still()) return false;
+        const { meta } = await lookWhole(id);
+        // (No drawing, or no meta that is believed: nothing a start would take for unsaved changes of a file.)
+        if (!meta) return false;
+        const next: WorkMeta = { ...meta, saving: { path: file, revision } };
+        try {
+          await put(path.join(dirOf(id), META), JSON.stringify(next));
+        } catch {
+          return false;
+        }
+        known.set(id, next);
+        return true;
+      });
+    },
+
+    async settleSaved(saved) {
+      const found: string[] = [];
+      for (const { id, meta: noted } of await drawings()) {
+        if (!noted?.saving) continue;
+        await turns.take(id, async () => {
+          if (gone.has(id)) return;
+          const { meta } = await lookWhole(id);
+          if (!meta?.saving) return;
+          const { saving, ...rest } = meta;
+          const is = await saved(saving.path, saving.revision).catch(() => false);
+          const next: WorkMeta = is ? { ...rest, name: '', file: { path: saving.path, real: await realOf(saving.path), revision: saving.revision }, dirty: false, origin: null } : rest;
+          try {
+            await put(path.join(dirOf(id), META), JSON.stringify(next));
+          } catch {
+            return;
+          }
+          known.set(id, next);
+          if (is) found.push(id);
+        });
+      }
+      return found;
+    },
+
     image(id, fileId, entry) {
       if (!isWorkId(id)) return Promise.resolve();
       return turns.take(id, async () => {
@@ -586,7 +647,8 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
         if (!meta?.file) return null;
         const file = meta.file.path;
         // Somebody's from here on, whatever was changed in it — as a file's work that comes back with no file (`write`).
-        const next: WorkMeta = { ...meta, name: '', file: null, dirty: true, touched: true, origin: path.basename(file) };
+        const { saving: _saving, ...rest } = meta;
+        const next: WorkMeta = { ...rest, name: '', file: null, dirty: true, touched: true, origin: path.basename(file) };
         try {
           await put(path.join(dirOf(id), META), JSON.stringify(next));
         } catch {
