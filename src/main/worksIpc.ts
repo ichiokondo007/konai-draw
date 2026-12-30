@@ -50,9 +50,12 @@ export function registerWorksIpc(host: WorksHost): () => Promise<void> {
   /** Which window (its page's id) holds which work. */
   const holders = new Map<string, number>();
   const watched = new Set<number>();
+  /** The works a window let go of that nobody has taken since, and which window that was: its small picture of the drawing it left may still come. */
+  const leftBy = new Map<string, number>();
   /** `id` is `page`'s from here on (with what else it holds, until it lets that go). */
   function hold(id: string, page: WebContents): void {
     holders.set(id, page.id);
+    leftBy.delete(id);
     if (watched.has(page.id)) return;
     watched.add(page.id);
     const pageId = page.id;
@@ -220,7 +223,11 @@ export function registerWorksIpc(host: WorksHost): () => Promise<void> {
   });
   // … given by the window that holds the work, right after it wrote the drawing the picture shows.
   ipcMain.handle('work-thumb-put', async (e, id: unknown, url: unknown): Promise<boolean> => {
-    if (!isWorkId(id) || holders.get(id) !== e.sender.id) return false;
+    if (!isWorkId(id)) return false;
+    // (… or by the window that let go of it a moment ago, while nobody has taken it since: the drawing there is the one it left.)
+    const mine = holders.get(id) === e.sender.id || (!holders.has(id) && leftBy.get(id) === e.sender.id);
+    leftBy.delete(id);
+    if (!mine) return false;
     if (typeof url !== 'string' || !url.startsWith(PNG_URL) || url.length > THUMB_MAX_BYTES * 2) return false;
     return works().thumb(id, Buffer.from(url.slice(PNG_URL.length), 'base64')).catch(() => false);
   });
@@ -247,6 +254,7 @@ export function registerWorksIpc(host: WorksHost): () => Promise<void> {
   ipcMain.handle('work-leave', (e, id: unknown): boolean => {
     if (!isWorkId(id) || holders.get(id) !== e.sender.id) return false;
     holders.delete(id);
+    leftBy.set(id, e.sender.id);
     return true;
   });
 

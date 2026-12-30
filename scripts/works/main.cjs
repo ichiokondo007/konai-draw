@@ -165,10 +165,11 @@ if (step === 'early' || step === 'early-after') {
 }
 // cut, slow: once the step says so (`metaLate`, ms; Infinity: never), a work's meta is put in its place that late — a slow disk.
 // thumbs: a work's small picture is not put in its place — 'fails': the disk says no; 'hangs': it never answers.
-const slowDisk = { metaLate: 0, thumb: '', prefsLate: 0 };
+const slowDisk = { metaLate: 0, thumb: '', thumbTried: 0, prefsLate: 0 };
 const renameWas = fs.promises.rename;
 fs.promises.rename = async (from, to) => {
   if (slowDisk.thumb && path.basename(String(to)) === 'thumb.png') {
+    slowDisk.thumbTried++;
     if (slowDisk.thumb === 'hangs') await new Promise(() => undefined);
     throw Object.assign(new Error('EIO: the picture cannot be written'), { code: 'EIO' });
   }
@@ -1051,7 +1052,8 @@ app.whenReady().then(async () => {
     const one = (await now()).work;
     await newNamed('無題 2');
     await settled();
-    check('新規: the draft that was left has its small picture beside it (thumb.png, a PNG)', isPng(thumbOf(one)) && onDiskNames() === '無題 1=a', inFolder(one));
+    // (The picture comes a moment after the draft is let go of: nothing waits for it.)
+    check('新規: the draft that was left has its small picture beside it (thumb.png, a PNG)', await waitFor(() => isPng(thumbOf(one)), 10000) && onDiskNames() === '無題 1=a', inFolder(one));
     // The next one's picture cannot be put in its place: the draft is left all the same, whole, and nothing waits.
     await draw('b', 240);
     await keptWith('b');
@@ -1059,8 +1061,9 @@ app.whenReady().then(async () => {
     slowDisk.thumb = 'fails';
     await newNamed('無題 3');
     await settled();
+    const tried = await waitFor(() => slowDisk.thumbTried > 0, 10000);
     slowDisk.thumb = '';
-    check('a picture that cannot be written: the draft is left and kept as ever, with no picture and nothing left beside it; the new drawing is there', onDiskNames() === '無題 1=a / 無題 2=b' && inFolder(two) === 'drawing.konai meta.json' && (await now()).title === '無題 3 — konai-draw', `${onDiskNames()} [${inFolder(two)}] ${(await now()).title}`);
+    check('a picture that cannot be written: the draft is left and kept as ever, with no picture and nothing left beside it; the new drawing is there', tried && onDiskNames() === '無題 1=a / 無題 2=b' && await waitFor(() => inFolder(two) === 'drawing.konai meta.json', 5000) && (await now()).title === '無題 3 — konai-draw', `${onDiskNames()} [${inFolder(two)}] ${(await now()).title}`);
     // The card shows the picture that is kept (another PNG is put in its place here: what the card shows is the file, not a drawing made anew) …
     const other = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
     fs.writeFileSync(path.join(profile, 'works', one, 'thumb.png'), other);

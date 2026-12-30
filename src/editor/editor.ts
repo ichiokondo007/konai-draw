@@ -1064,10 +1064,10 @@ export function createEditor(): Editor {
           const id = left ?? (await api.workNew({ draft: true })).id;
           for (const [fileId, entry] of pictures) await api.workImage(id, fileId, entry);
           const written = await api.workWrite(id, text, said);
-          // The picture comes after the drawing is kept, and is not needed: without it the card is drawn from the drawing.
-          const png = written ? await picture : null;
-          if (png) await api.workThumbPut(id, png).catch(() => false);
           await api.workLeave(id);
+          // The picture comes after the drawing is kept and let go of, and nothing waits for it (the drawing that
+          // came gets its work and its name at once): without it the card is drawn from the drawing.
+          if (written) void picture.then((png) => (png ? api.workThumbPut(id, png) : false)).catch(() => false);
         });
       } else if (left) {
         void inTurn(async () => { await api.workDiscard(left); });
