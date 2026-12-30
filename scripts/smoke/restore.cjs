@@ -2921,6 +2921,7 @@ module.exports = async (ctx) => {
     {
       const penRow = () => js(`(() => { const s = document.querySelector('#style-panel [data-section=smooth]'); return s.hidden ? null : s.querySelector('[aria-pressed=true]')?.dataset.value ?? ''; })()`);
       const nextSmooth = () => js(`window.__konaiDebug.state.currentPenStyle.smooth`);
+      const words = await js(`[...document.querySelectorAll('#style-panel [data-section=smooth] button')].map((b) => b.textContent).join('／')`);
       const dark = (m, x, y) => [-2, -1, 0, 1, 2].some((d) => at(m, x, y + d).every((v) => v < 140) || at(m, x + d, y).every((v) => v < 140));
       await fresh();
       await key('p');
@@ -2956,21 +2957,21 @@ module.exports = async (ctx) => {
       check('pen: undo takes なめらか back in one step, redo puts it on again', undone !== true && (await get(V.id)).smooth === true, String(undone));
       const svgSmooth = (await js(`window.__konaiDebug.exportDrawing(window.__konaiDebug.sceneText(), { format: 'svg' })`)).svg ?? '';
       if (process.env.KONAI_PEN_SHOT) fs.writeFileSync(process.env.KONAI_PEN_SHOT, (await wc.capturePage()).toPNG());
-      check('pen: 角 shows とがり for the pen and a stroke as drawn; なめらか smooths the selected stroke, its points kept, and is the next pen stroke\'s (saved)',
-        rowAtStart === 'false' && rowSharp === 'false' && V.smooth === undefined && V2.smooth === true && rowSmooth === 'true' && JSON.stringify(V2.points) === JSON.stringify(V.points) && await nextSmooth() === true && (await prefsFile()).currentPenStyle?.smooth === true,
-        JSON.stringify([rowAtStart, rowSharp, V.smooth, V2.smooth, rowSmooth]));
+      check('pen: 角 shows そのまま for the pen and a stroke as drawn; なめらか smooths the selected stroke, its points kept, and is the next pen stroke\'s (saved)',
+        words === 'そのまま／なめらか' && rowAtStart === 'false' && rowSharp === 'false' && V.smooth === undefined && V2.smooth === true && rowSmooth === 'true' && JSON.stringify(V2.points) === JSON.stringify(V.points) && await nextSmooth() === true && (await prefsFile()).currentPenStyle?.smooth === true,
+        JSON.stringify([words, rowAtStart, rowSharp, V.smooth, V2.smooth, rowSmooth]));
       check('pen: なめらか is drawn as a curve past the corner (on screen), and the other strokes stay as they were', dark(m0, 400, 579) && !dark(m0, 400, 530) && !dark(m1, 400, 575) && dark(m1, 400, 530) && dark(m1, 410, 230) && dark(m0, 410, 230), JSON.stringify([at(m0, 400, 579), at(m0, 400, 530), at(m1, 400, 575), at(m1, 400, 530)]));
       // The file and the SVG keep it: the stroke's curves are fewer in the SVG, the other strokes' paths the same.
       const curves = (svg) => (svg.match(/Q/g) ?? []).length;
       const strokes = JSON.parse(text).elements;
       check('pen: the file writes smooth for that stroke only, and the SVG is drawn with it', strokes.filter((e) => e.smooth === true).length === 1 && strokes.filter((e) => 'smooth' in e).length === 1 && curves(svgSharp) > curves(svgSmooth) + 15 && curves(svgSmooth) > 0, JSON.stringify([strokes.map((e) => e.smooth), curves(svgSharp), curves(svgSmooth)]));
-      // The next stroke is なめらか; とがり puts the next pen stroke back.
+      // The next stroke is なめらか; そのまま puts the next pen stroke back.
       await key('p');
       await dragShift(trace([[600, 480], [700, 580], [800, 480]]).map(([x, y]) => [x, y, false]));
       const N = (await els()).at(-1);
       const rowNext = await penRow();
       await click('[data-prop="smooth"] [data-value="false"]'); await sleep(200);
-      check('pen: the next stroke is なめらか once picked; とがり puts the next one back', N?.type === 'freedraw' && N.smooth === true && N.id !== V.id && rowNext === 'true' && await nextSmooth() === false && (await prefsFile()).currentPenStyle?.smooth === false, JSON.stringify([N?.smooth, rowNext]));
+      check('pen: the next stroke is なめらか once picked; そのまま puts the next one back', N?.type === 'freedraw' && N.smooth === true && N.id !== V.id && rowNext === 'true' && await nextSmooth() === false && (await prefsFile()).currentPenStyle?.smooth === false, JSON.stringify([N?.smooth, rowNext]));
       await key('Escape');
     }
 
