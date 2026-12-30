@@ -272,6 +272,7 @@
           12
         ]
       ],
+      "smooth": true,
       "fills": [
         {
           "id": "fill-1",
