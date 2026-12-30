@@ -344,7 +344,7 @@ export function installFiles(editor: Editor): void {
    * Before the question the changes are in their work as they are now: an app ended while the question is on the
    * screen (by the system, by a crash) leaves them, and the file is opened with them the next time.
    */
-  async function mayClose(): Promise<boolean> {
+  async function mayClose(tell?: () => void): Promise<boolean> {
     if (!api) return true;
     // (A question is on the screen already: that one is answered first.)
     if (editor.asking()) return false;
@@ -359,6 +359,8 @@ export function installFiles(editor: Editor): void {
     // only what it leaves unsaved is asked about.
     const save = waiting?.done ?? writing;
     if (state.dirty && save) {
+      // (The app is told: another × meanwhile does not close the window before the answer, or the question.)
+      tell?.();
       let timer: ReturnType<typeof setTimeout> | undefined;
       await Promise.race([save.catch(() => false), new Promise<void>((r) => { timer = setTimeout(r, SAVE_WAIT_AT_CLOSE); })]);
       clearTimeout(timer);

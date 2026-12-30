@@ -57,6 +57,8 @@ const FLUSH_TIMEOUT = 2000;
 const WORK_WRITE_WAIT = 3000;
 /** How long the page has to say that it heard the window is to be closed: one that says nothing (it hangs, or is not there yet) is not asked, and the window closes as it always did. */
 const CLOSE_HEARD_MS = 2000;
+/** For how long a page that says it waits for a save being written (files.ts `mayClose`: 2 s, then it answers or asks) is not closed by another ×. */
+const CLOSE_SAVE_WAIT_MS = 3000;
 /** For how long after the system said that it ends the session (or told the app to end) a window closes unasked. */
 const ENDING_MS = 60000;
 
@@ -69,7 +71,7 @@ const saves = createTurns();
 
 // ---- the table of windows ----
 /** The asking of a page whether its window may be closed, while it is not answered: its number, whether the page said it heard, and the answer (`settle` gives it: true — it may close). */
-interface CloseAsked { n: number; heard: boolean; timer: NodeJS.Timeout; done: Promise<boolean>; settle: (may: boolean) => void }
+interface CloseAsked { n: number; heard: boolean; timer: NodeJS.Timeout; done: Promise<boolean>; settle: (may: boolean) => void; /** Until when the page waits for a save being written before it answers or asks (ms; 0: it does not): a × until then does nothing. */ waitUntil: number }
 /** A window of the app's and what the app knows of it: one row of the table. Each window shows one drawing; a drawing is open in one window. */
 interface Shown {
   /** Its page's id: what the row is found by. */
@@ -434,9 +436,10 @@ function createWindow(asked: string | null = null): Shown {
     e.preventDefault();
     if (leaving) return;
     if (endingUnasked()) return leave();
-    // (Asked already, and the page has not answered: with no question on the screen it is busy — not waited for longer.)
+    // (Asked already, and the page has not answered: with no question on the screen it is busy — not waited for longer.
+    // But for a page that said it waits for a save being written: it answers, or asks, within that time.)
     if (w.closeAsked) {
-      if (w.dialogsOpen === 0) leave();
+      if (w.dialogsOpen === 0 && Date.now() >= w.closeAsked.waitUntil) leave();
       return;
     }
     if (w.dialogsOpen > 0) return;
@@ -478,7 +481,7 @@ function askClose(w: Shown): Promise<boolean> {
   let answer: (may: boolean) => void = () => undefined;
   const done = new Promise<boolean>((r) => { answer = r; });
   const asked: CloseAsked = {
-    n: ++closeAskedNo, heard: false, done,
+    n: ++closeAskedNo, heard: false, done, waitUntil: 0,
     timer: setTimeout(() => { if (!asked.heard) asked.settle(true); }, CLOSE_HEARD_MS),
     settle: (may) => {
       clearTimeout(asked.timer);
@@ -554,6 +557,12 @@ ipcMain.handle('close-heard', (e, n: unknown): boolean => {
   asked.heard = true;
   clearTimeout(asked.timer);
   return true;
+});
+// The page waits for a save being written before it answers (once in an asking, for a time that ends by itself:
+// never a window that cannot be closed).
+ipcMain.on('close-waiting', (e, n: unknown) => {
+  const asked = shownOf(e.sender)?.closeAsked;
+  if (asked && n === asked.n && asked.waitUntil === 0) asked.waitUntil = Date.now() + CLOSE_SAVE_WAIT_MS;
 });
 // The page's answer: true — the window may close (nothing unsaved, or saved, or given up); false — it stays.
 ipcMain.on('close-answer', (e, n: unknown, may: unknown) => {

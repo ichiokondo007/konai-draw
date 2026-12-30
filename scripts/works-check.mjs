@@ -75,7 +75,7 @@ const texts = (text) => JSON.parse(text).elements.map((el) => el.labels?.center)
 
 const ARGS = ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/works/main.cjs'];
 /** Steps that end by being killed: how they end says nothing. */
-const KILLED = new Set(['draw-kill', 'unsaved-kill', 'switch-kill', 'save-kill', 'save-cut']);
+const KILLED = new Set(['draw-kill', 'unsaved-kill', 'switch-kill', 'save-kill', 'save-cut', 'save-drawn']);
 /** One start of the app over `profile`: step `step` of scripts/works/main.cjs. */
 function start(step, profile) {
   console.log(`--- ${step} ---`);
@@ -345,7 +345,7 @@ if (wanted('saving')) {
   mkdirSync(profile);
   writeFileSync(F, drawing(['one']));
   start('close-saving', profile);
-  check('closed while a save was being written: the file has the changes, and none are left over', texts(readFileSync(F, 'utf8')) === 'mine,more,one' && fileChanges(profile) === '', `${texts(readFileSync(F, 'utf8'))} [${fileChanges(profile)}]`);
+  check('closed while a save was being written: the file has the changes, and none are left over', texts(readFileSync(F, 'utf8')) === 'b,c,mine,more,one' && fileChanges(profile) === '', `${texts(readFileSync(F, 'utf8'))} [${fileChanges(profile)}]`);
   const killed = join(dir, 'save-kill');
   mkdirSync(killed);
   writeFileSync(F, drawing(['one']));
@@ -357,6 +357,13 @@ if (wanted('saving')) {
   check('killed before the file was written: the file is as it was, the changes are kept by the app (with the note of the save that was begun)', texts(readFileSync(F, 'utf8')) === 'mine,one' && fileChanges(killed) === 'mine,more,one' && typeof kept.latest(killed)?.meta?.saving?.revision === 'string', `${texts(readFileSync(F, 'utf8'))} [${fileChanges(killed)}] ${JSON.stringify(kept.latest(killed)?.meta)}`);
   start('save-cut-after', killed);
   check('… and are kept still, unsaved, after the next start; the file was not written', fileChanges(killed) === 'mine,more,one' && texts(readFileSync(F, 'utf8')) === 'mine,one', `[${fileChanges(killed)}] ${texts(readFileSync(F, 'utf8'))}`);
+  const drawn = join(dir, 'save-drawn');
+  mkdirSync(drawn);
+  writeFileSync(F, drawing(['one']));
+  start('save-drawn', drawn);
+  check('drawn on while the save was written, killed right after the file: the file has what the save took, the work what was drawn since — with no note of that save', texts(readFileSync(F, 'utf8')) === 'mine,one' && fileChanges(drawn) === 'late,mine,one' && kept.latest(drawn)?.meta?.saving === undefined, `${texts(readFileSync(F, 'utf8'))} [${fileChanges(drawn)}] ${JSON.stringify(kept.latest(drawn)?.meta)}`);
+  start('save-drawn-after', drawn);
+  check('… and what was drawn since is kept after the next start', kept.works(drawn).some((w) => texts(w.text) === 'late,mine,one'), kept.works(drawn).map((w) => texts(w.text)).join(' / '));
 }
 if (wanted('cut')) {
   const profile = join(dir, 'cut');

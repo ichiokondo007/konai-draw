@@ -301,7 +301,8 @@ export interface KonaiApi {
    */
   revertFile(file: string): Promise<RevertedFile>;
   /** Register the function that says whether the window may be closed (it asks about unsaved changes of a file): false — it stays. */
-  onCloseAsked(callback: () => Promise<boolean>): void;
+  /** `waiting`: the page says that it waits for a save being written before it answers (another × meanwhile does not close the window). */
+  onCloseAsked(callback: (waiting: () => void) => Promise<boolean>): void;
   /** `callback`: the window said it may close (終了 asked every window), and stays after all — another window's person said "cancel". */
   onCloseKept(callback: () => void): void;
   /** Register the function that saves everything before the window closes. */

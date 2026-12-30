@@ -56,7 +56,7 @@ const api: KonaiApi = {
     if (!(await ipcRenderer.invoke('close-heard', n).catch(() => false))) return;
     let may = true;
     try {
-      may = await callback();
+      may = await callback(() => ipcRenderer.send('close-waiting', n));
     } finally {
       ipcRenderer.send('close-answer', n, may);
     }

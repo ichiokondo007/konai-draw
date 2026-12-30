@@ -84,6 +84,10 @@
 //   close-saving          a file's drawing is being saved (a slow disk) and the window is closed: the save is waited
 //                         for — as long as a closing window waits, then the person is asked —, and a drawing that
 //                         is saved by then closes unasked
+//                         (a second ×, 終了: not closed before the question; a save that fails, something drawn
+//                         meanwhile: asked)
+//   save-drawn            drawn on while a save is held up, and the app is killed right after the file is written
+//   save-drawn-after      … what was drawn since is not taken for saved: it is in the list, whole
 //   save-kill             a file's changes are saved, and the app is killed before the work says so
 //   save-kill-after       … nothing unsaved is offered at the next start; the file is opened as it was saved
 //   save-cut              … killed before the file is written (the work has noted the save already)
@@ -153,18 +157,20 @@ if (step === 'close-ask') {
   const handle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, fn) => handle(channel, channel !== 'save-file' ? fn : async (...args) => (gate.failSave ? null : fn(...args)));
 }
-// close-saving: a save to a file is answered that late (`saveLate`, ms) — a slow disk; `savesHeld`: how many were.
+// close-saving, save-drawn: a save to a file is answered that late (`saveLate`, ms) — a slow disk; `savesHeld`: how
+// many were; `failSave`: … as one that could not be written.
 // save-kill: once a save to a file is done (`saved`), the app is gone — as one that is killed — in the moment the
 // page writes its work next (to say that it is saved). save-cut: … in the moment the file itself is to be put in
 // its place (`dieAtFile`; see the rename below).
-if (['close-saving', 'save-kill', 'save-cut'].includes(step)) {
+if (['close-saving', 'save-kill', 'save-cut', 'save-drawn'].includes(step)) {
   const handle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, fn) => handle(channel, async (...args) => {
     if (channel === 'work-write' && gate.saved) { console.log('END 0 failed'); process.kill(process.pid, 'SIGKILL'); await sleep(60000); }
     if (channel !== 'save-file') return fn(...args);
     if (gate.saveLate) { gate.savesHeld++; await sleep(gate.saveLate); }
+    if (gate.failSave) return null;
     const got = await fn(...args);
-    if (step === 'save-kill' && got) gate.saved = true;
+    if ((step === 'save-kill' || step === 'save-drawn') && got) gate.saved = true;
     return got;
   });
 }
@@ -717,7 +723,7 @@ app.whenReady().then(async () => {
       const s = await now();
       check('… its drawing comes with no file, unsaved, and that is said — the file is not waited for longer than a moment', s.file === null && s.dirty === true && s.texts === 'slow' && s.bar.includes('slow.konai'), JSON.stringify(s));
     }
-  } else if (['close-ask', 'close-discard', 'close-after', 'system-end', 'deaf', 'late', 'cut', 'cut-after', 'slow', 'quit-cancel', 'restored', 'bar', 'aside', 'aside-after', 'twins', 'twins-card', 'save-as', 'other-case', 'close-saving', 'save-kill', 'save-kill-after', 'save-cut', 'save-cut-after'].includes(step)) {
+  } else if (['close-ask', 'close-discard', 'close-after', 'system-end', 'deaf', 'late', 'cut', 'cut-after', 'slow', 'quit-cancel', 'restored', 'bar', 'aside', 'aside-after', 'twins', 'twins-card', 'save-as', 'other-case', 'close-saving', 'save-kill', 'save-kill-after', 'save-cut', 'save-cut-after', 'save-drawn', 'save-drawn-after'].includes(step)) {
     // ---- closing, and a file's changes that were not saved ----
     const key = async (keyCode, modifiers = []) => { wc.sendInputEvent({ type: 'keyDown', keyCode, modifiers }); wc.sendInputEvent({ type: 'keyUp', keyCode, modifiers }); await sleep(120); };
     const behind = () => js(`(() => { const d = window.__konaiDebug, s = d.state; return { texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), n: s.elements.length, chosen: s.selectedIds.size, tool: s.tool, dirty: s.dirty, edits: s.edits, file: s.filePath }; })()`);
@@ -742,26 +748,80 @@ app.whenReady().then(async () => {
       await open(F);
       await draw('mine', 640);
       check('a file is opened and changed; the change is kept by the app, not saved', await keptWith('mine') && await waitFor(() => kept.noted(profile)?.dirty === true, 10000) && onDisk(F) === 'one', JSON.stringify(kept.noted(profile)));
+      /** A save is begun that is answered after `ms` (`fails`: as one that could not be written), and is under way. */
+      let saves = 0;
+      const saving = async (ms, fails = false) => { gate.saveLate = ms; gate.failSave = fails; wc.send('menu', 'save'); await waitFor(() => gate.savesHeld === saves + 1, 10000); saves++; };
+      /** The question about unsaved changes is the `n`th on the screen `from`–`to` ms after `at`, and the window is there. */
+      const askedAt = async (n, at, from, to) => { const came = await waitFor(() => stub.boxes.length >= n, 10000), after = Date.now() - at; return [came && stub.boxes.length === n && isCloseBox(stub.boxes[n - 1]) && after >= from && after < to && !win.isDestroyed(), `${after} ms, ${stub.boxes.length} asked`]; };
       // A save that takes longer than a closing window waits for one: the person is asked, as before — after that wait.
-      gate.saveLate = 4500;
-      wc.send('menu', 'save');
-      await waitFor(() => gate.savesHeld === 1, 10000);
+      // A second × while the save is waited for does nothing: the window is not closed before the question.
+      await saving(4500);
       let at = Date.now();
       win.close();
-      const asked = await waitFor(() => stub.boxes.length === 1, 10000), after = Date.now() - at;
-      check('closed while a save is being written that takes long: asked about the unsaved changes — once the save was waited for as long as a closing window waits (2 s), no longer', asked && isCloseBox(stub.boxes[0]) && after >= 1800 && after < 3500 && !win.isDestroyed() && onDisk(F) === 'one', `${after} ms ${JSON.stringify(stub.boxes)}`);
+      await sleep(400);
+      win.close();
+      let [ok, how] = await askedAt(1, at, 1800, 3500);
+      check('closed while a save is being written that takes long — and × once more a moment later: asked about the unsaved changes once the save was waited for as long as a closing window waits (2 s), no longer', ok && onDisk(F) === 'one', how);
+      await sleep(Math.max(0, at + 3600 - Date.now()));
+      check('… the second × did not close the window: it is there, asked once', !win.isDestroyed() && stub.boxes.length === 1, String(stub.boxes.length));
       // (Answered "cancel": the window stays, and the save goes on to its end.)
       check('… cancelled: the window stays, and the save is done', await until(`window.__konaiDebug.state.dirty === false`, 15000) && !win.isDestroyed() && onDisk(F) === 'mine,one', onDisk(F));
+      await noQuestion();
+      // A save that ends within that time, and could not be written: asked.
+      await draw('b', 840);
+      await keptWith('b');
+      await saving(800, true);
+      at = Date.now();
+      win.close();
+      [ok, how] = await askedAt(2, at, 700, 1900);
+      await noQuestion();
+      await sleep(500);
+      check('closed while a save is being written that fails a moment later: asked (cancelled: the window stays, the changes are in the drawing and kept by the app, the file is as it was)', ok && !win.isDestroyed() && (await now()).dirty === true && leftOver() === 'f.konai=b,mine,one' && onDisk(F) === 'mine,one', `${how} ${JSON.stringify(await now())} [${leftOver()}]`);
+      // A save that is done within that time — and something is drawn while it is written: that is not in the file, and is asked about.
+      await saving(1200);
+      at = Date.now();
+      win.close();
+      await draw('c', 1040);
+      [ok, how] = await askedAt(3, at, 1000, 1900);
+      await noQuestion();
+      await sleep(500);
+      check('closed while a save is being written, and drawn on meanwhile: the save is done, and what was drawn since is asked about (cancelled: the window stays)', ok && !win.isDestroyed() && (await now()).dirty === true && (await now()).texts === 'b,c,mine,one' && onDisk(F) === 'b,mine,one', `${how} ${JSON.stringify(await now())} ${onDisk(F)}`);
+      // 終了 while a save is being written that takes long, and 終了 and × once more: the same — asked after the wait, not closed before.
+      await saving(4500);
+      at = Date.now();
+      app.quit();
+      await sleep(400);
+      app.quit();
+      win.close();
+      [ok, how] = await askedAt(4, at, 1800, 3500);
+      await sleep(Math.max(0, at + 3600 - Date.now()));
+      check('終了 while a save is being written that takes long — 終了 and × once more a moment later: asked after the wait, and the window is not closed before (cancelled: the app stays)', ok && !win.isDestroyed() && stub.boxes.length === 4, `${how} ${stub.boxes.length}`);
+      check('… and the save is done', await until(`window.__konaiDebug.state.dirty === false`, 15000) && onDisk(F) === 'b,c,mine,one', onDisk(F));
       await noQuestion();
       // A save that is done within that time: the window closes once it is written, and nobody is asked.
       await draw('more', 440);
       await keptWith('more');
-      gate.saveLate = 1200;
-      wc.send('menu', 'save');
-      await waitFor(() => gate.savesHeld === 2, 10000);
-      check('changed again, and a save is being written (the drawing still counts as unsaved)', (await now()).dirty === true && onDisk(F) === 'mine,one', JSON.stringify(await now()));
+      await saving(1200);
+      check('changed again, and a save is being written (the drawing still counts as unsaved)', (await now()).dirty === true && onDisk(F) === 'b,c,mine,one', JSON.stringify(await now()));
       at = Date.now();
-      afterClose = () => check('closed while that save is being written: not asked — the window closes once the file is written, with nothing left unsaved', stub.boxes.length === 1 && onDisk(F) === 'mine,more,one' && leftOver() === '' && Date.now() - at >= 1000, `${stub.boxes.length} ${onDisk(F)} [${leftOver()}] ${Date.now() - at} ms`);
+      afterClose = () => check('closed while that save is being written: not asked — the window closes once the file is written, with nothing left unsaved', stub.boxes.length === 4 && onDisk(F) === 'b,c,mine,more,one' && leftOver() === '' && Date.now() - at >= 1000, `${stub.boxes.length} ${onDisk(F)} [${leftOver()}] ${Date.now() - at} ms`);
+    } else if (step === 'save-drawn') {
+      // ---- drawn on while a save is being written, and the app is killed right after the file is written ----
+      await open(F);
+      await draw('mine', 640);
+      check('a file is opened and changed; the change is kept by the app, not saved to the file', await keptWith('mine') && await waitFor(() => kept.noted(profile)?.dirty === true, 10000) && onDisk(F) === 'one', JSON.stringify(kept.noted(profile)));
+      // The save is held up (a slow disk); meanwhile more is drawn, and kept by the app — in the same work.
+      gate.saveLate = 3000;
+      wc.send('menu', 'save');
+      await waitFor(() => gate.savesHeld === 1, 10000);
+      await draw('late', 440);
+      check('drawn on while the save is held up: kept by the app before the file is written', await keptWith('late') && onDisk(F) === 'one', onDisk(F));
+      // (The file is written with what the save took — and the app is gone as the page writes its work next.)
+      await sleep(15000);
+      check('the app was to be gone by now', false);
+    } else if (step === 'save-drawn-after') {
+      const s = await chosen('file:f.konai', 'drawn on while a save was written, and the app killed right after the file: what was drawn since');
+      check('it is not taken for saved: it comes whole, unsaved (with no file: the file changed since the work was in step with it), and the file is as it was saved', s.dirty === true && s.texts === 'late,mine,one' && onDisk(F) === 'mine,one', `${JSON.stringify(s)} ${onDisk(F)}`);
     } else if (step === 'save-kill' || step === 'save-cut') {
       // ---- the app is killed right after a save (or in the middle of one) ----
       const word = step === 'save-kill' ? 'mine' : 'more', was = step === 'save-kill' ? 'one' : 'mine,one';
