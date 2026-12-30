@@ -50,8 +50,10 @@ export interface FullElements {
   connector: Full<LinearElement>;
   /** An elbow, its turns rounded, turning a third of the way, with heads at both ends. */
   elbow: Full<LinearElement>;
-  /** With a fill reaching outside its box. */
-  freedraw: Full<FreedrawElement>;
+  /** With a fill reaching outside its box; as drawn (no `smooth`: a file leaves it out). */
+  freedraw: Omit<Full<FreedrawElement>, 'smooth'>;
+  /** なめらか. */
+  freedrawSmooth: Full<FreedrawElement>;
   textYuseiMagic: Full<TextElement>;
   textYomogi: Full<TextElement>;
   textZenKurenaido: Full<TextElement>;
@@ -143,9 +145,14 @@ export function fullElements(): FullElements {
     },
     freedraw: {
       ...createElement('freedraw', 10, 260, { strokeColor: '#0c8599', strokeWidth: 3, opacity: 90 }, noRandom),
-      id: 'freedraw-1', seed: 107, width: 60, height: 20, points: [[0, 0], [10, 5], [25, 18], [40, 20], [60, 12]], smooth: true,
+      id: 'freedraw-1', seed: 107, width: 60, height: 20, points: [[0, 0], [10, 5], [25, 18], [40, 20], [60, 12]],
       // Reaches outside the stroke's box (a ring closed by several strokes, held by one of them).
       fills: [{ id: 'fill-1', color: '#ffc9c9', rings: [[[0.1, 0.2], [0.9, 0.3], [1.4, 1.6], [-0.25, 1.2]]] }],
+    },
+    freedrawSmooth: {
+      ...createElement('freedraw', 90, 260, { strokeColor: '#0c8599', strokeWidth: 2 }, noRandom),
+      id: 'freedraw-2', seed: 127, width: 60, height: 20, points: [[0, 0], [10, 5], [25, 18], [40, 20], [60, 12]], smooth: true,
+      fills: [{ id: 'fill-9', color: '#b2f2bb', rings: [[[0.1, 0.2], [0.9, 0.3], [0.5, 0.9]]] }],
     },
     textYuseiMagic: {
       ...createElement('text', 10, 320, { strokeColor: '#1e1e1e' }, noRandom),

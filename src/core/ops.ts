@@ -669,7 +669,8 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
       if (k === 'smooth' && typeof value !== 'boolean') throw new OpError('smooth must be true or false');
       // Through the panel's own rules (a route made straight keeps its ends, a form remade from the hand points).
       const styled = applyStyleTo(out, { [k]: value });
-      if (JSON.stringify(field(styled, k)) !== JSON.stringify(value)) throw new OpError(`${k}: ${el.type} cannot take ${JSON.stringify(value)}`);
+      // (smooth: false is the field left out.)
+      if (JSON.stringify(field(styled, k)) !== JSON.stringify(value) && !(k === 'smooth' && value === false && field(styled, k) === undefined)) throw new OpError(`${k}: ${el.type} cannot take ${JSON.stringify(value)}`);
       out = styled;
     } else {
       throw new OpError(`${k}: not a field of ${el.type} that can be set${textHint(k, el)}`);

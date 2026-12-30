@@ -56,22 +56,77 @@ function kept(points: readonly Point[], lo: number, hi: number, eps: number): nu
   return [...keep].sort((i, j) => i - j);
 }
 
+/** Points of a stroke taken together when its shake is taken out: what lies before the last such piece never changes while the stroke is drawn. */
+const PIECE = 64;
+/** The pieces of the stroke last worked on (the one being drawn: each move adds a point), by where they start. */
+let pieces = new Map<number, { first: Point; last: Point; hi: number; eps: number; kept: number[] }>();
+let piecesOf: Point | null = null;
+
+/** As `kept`, remembered for the stroke last worked on: a piece whose points and measure are the same is not worked out again. */
+function keptPiece(points: readonly Point[], lo: number, hi: number, eps: number): number[] {
+  const was = pieces.get(lo);
+  if (was && was.hi === hi && was.eps === eps && was.first === points[lo] && was.last === points[hi]) return was.kept;
+  const now = kept(points, lo, hi, eps);
+  pieces.set(lo, { first: points[lo], last: points[hi], hi, eps, kept: now });
+  return now;
+}
+
 /**
- * The points a なめらか stroke is drawn through: the hand's shake taken out, so the curve through what is left
- * runs smoothly. How much goes follows the stroke's size, as a freeshape made a curve (see freeshapeForm.ts).
- * A corner (a point written twice) stays one, so a section drawn straight with Shift stays straight.
+ * The points a なめらか stroke is drawn through (the curve runs through the midpoints between them, each point
+ * the pull of its curve): the hand's shake taken out, the shape kept.
+ * - The shake: points within `eps` of the way through the others go (`eps` follows the stroke's size, 1.5 to 4).
+ * - The shape: where the curve would pass a turn further off than 1.5 × `eps` (4.5 at most: a corner drawn on purpose, a
+ *   stroke that comes back on itself), a point is put on each side of the turn, so near that the curve passes it
+ *   at that distance. A round bend has its points close enough already and stays as it is.
+ * - A corner (a point written twice) stays one, so a section drawn straight with Shift stays straight.
  */
 export function smoothedPen(points: readonly Point[]): Point[] {
+  if (piecesOf !== points[0]) { pieces = new Map(); piecesOf = points[0]; }
   const e = pointsExtent(points);
-  const eps = Math.min(8, Math.max(1.5, Math.hypot(e.maxX - e.minX, e.maxY - e.minY) * 0.012));
+  const eps = Math.min(4, Math.max(1.5, Math.hypot(e.maxX - e.minX, e.maxY - e.minY) * 0.012));
   const out: Point[] = [];
   for (let lo = 0; lo < points.length;) {
     // One run: up to the next corner (or the end).
     let hi = lo;
     while (hi + 1 < points.length && !same(points[hi], points[hi + 1])) hi++;
-    for (const i of kept(points, lo, hi, eps)) out.push(points[i]);
+    const run: Point[] = [];
+    // In pieces that end at every PIECE-th point of the stroke (a piece's ends are kept).
+    for (let a = lo; ;) {
+      const b = Math.min(hi, (Math.floor(a / PIECE) + 1) * PIECE);
+      for (const i of keptPiece(points, a, b, eps)) if (i > a || a === lo) run.push(points[i]);
+      if (b >= hi) break;
+      a = b;
+    }
+    for (const p of shaped(run, Math.min(4.5, eps * 1.5))) out.push(p);
     lo = hi + 1;
   }
+  return out;
+}
+
+/**
+ * The run with a point put on each side of every turn the curve would pass further off than `far`. The curve
+ * passes a turn P between the middles of its two sides (at a run's end: from the end itself): with sides of
+ * la and lb along the unit vectors a and b it is nearest P at m·|a + b|, m = la·lb / (√la + √lb)².
+ */
+function shaped(run: readonly Point[], far: number): Point[] {
+  const n = run.length;
+  if (n < 3) return [...run];
+  const out: Point[] = [run[0]];
+  for (let i = 1; i < n - 1; i++) {
+    const p = run[i], prev = run[i - 1], next = run[i + 1];
+    const da = Math.hypot(prev[0] - p[0], prev[1] - p[1]), db = Math.hypot(next[0] - p[0], next[1] - p[1]);
+    if (da === 0 || db === 0) { out.push(p); continue; }
+    const a: Point = [(prev[0] - p[0]) / da, (prev[1] - p[1]) / da], b: Point = [(next[0] - p[0]) / db, (next[1] - p[1]) / db];
+    const turn = Math.hypot(a[0] + b[0], a[1] + b[1]);
+    // The curve's sides: half the way to the next point, or all of it at the run's ends.
+    const la = i === 1 ? da : da / 2, lb = i === n - 2 ? db : db / 2;
+    const off = ((la * lb) / (Math.sqrt(la) + Math.sqrt(lb)) ** 2) * turn;
+    if (off <= far) { out.push(p); continue; }
+    // Points at `reach` on both sides bring the curve to `far` from the turn; never past the middle of a side.
+    const reach = (8 * far) / turn, ra = Math.min(reach, da / 2), rb = Math.min(reach, db / 2);
+    out.push([p[0] + a[0] * ra, p[1] + a[1] * ra], p, [p[0] + b[0] * rb, p[1] + b[1] * rb]);
+  }
+  out.push(run[n - 1]);
   return out;
 }
 

@@ -91,12 +91,19 @@ export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch, fr
   const table = el.type === 'table';
   const font = table && typeof wanted.fontFamily === 'string' && isFontId(wanted.fontFamily) && wanted.fontFamily !== (el.labelFont ?? DEFAULT_FONT) ? { labelFont: wanted.fontFamily } : {};
   // なし for the line reaches the shapes only (anything else would vanish).
-  const props = (STYLE_SECTIONS[el.type] ?? []).filter((p) => p in wanted && fields[p] !== wanted[p] && !CELL_PROPS.includes(p) && !(table && p === 'fontFamily'))
+  // (A pen stroke that says nothing of なめらか is as drawn: そのまま changes nothing on it.)
+  const props = (STYLE_SECTIONS[el.type] ?? []).filter((p) => p in wanted && fields[p] !== wanted[p] && !(p === 'smooth' && wanted.smooth !== true && fields.smooth !== true) && !CELL_PROPS.includes(p) && !(table && p === 'fontFamily'))
     .filter((p) => p !== 'strokeColor' || wanted.strokeColor !== 'transparent' || canDropStroke(el.type));
   if (!props.length && !Object.keys(font).length) return el;
   const patch: StylePatch = {};
   for (const p of props) copyProp(patch, wanted, p);
   const styled = { ...el, ...patch, ...font };
+  // そのまま is the field left out, as a file writes it (never smooth: false).
+  const pen: DrawElement = styled;
+  if (pen.type === 'freedraw' && 'smooth' in pen && pen.smooth !== true) {
+    const { smooth: _smooth, ...plain } = pen;
+    if (sameType(el, plain)) return plain;
+  }
   // A line made straight again keeps only its ends (see withRoute).
   if ((styled.type === 'line' || styled.type === 'arrow') && patch.route && (el.type === 'line' || el.type === 'arrow')) {
     const routed = { ...withRoute(el, patch.route), ...patch };
