@@ -1,6 +1,7 @@
 // Smoke test, the draw step (see main.cjs). Pure move from the former scripts/smoke.cjs.
 module.exports = async (ctx) => {
   const { app, Menu, clipboard, dialog, nativeImage, fs, path, root, profile, stub, sleep, check, failures, win, wc, problems, js, key, mouse, drag, clickAt, click, els, view, typeText, pngFile, paste, sceneFile, prefsWritten } = ctx;
+  const { until } = require('./wait.cjs')(ctx);
   // The colour picker: a code typed for the next line colour goes into the recent colours (the restore step
   // checks they came back); black from the palette then puts the next line colour back as it was.
   await key('r');
@@ -181,7 +182,10 @@ module.exports = async (ctx) => {
     const shapeStyle = await js(`JSON.stringify(window.__konaiDebug.state.currentStyle)`);
     await click('[data-palette~="highlight"] [data-value="#8ce99a"]'); await click('[data-palette~="highlight"][data-prop="strokeWidth"] [data-value="28"]');
     await js(`(() => { const o = document.getElementById('opacity'); o.value = '70'; o.dispatchEvent(new Event('input')); o.dispatchEvent(new Event('change')); })()`);
-    await sleep(200);
+    // Waited for as a state (it was a fixed 200 ms, and the file read straight after it: at times the write was not
+    // done yet — the check of the saved style below failed on the CI). The file is read once its writes are done.
+    const HL = '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}';
+    await until('the highlighter\'s next style to be the one picked', `JSON.stringify(window.__konaiDebug.state.currentHighlightStyle) === '${HL}'`);
     check('green, 太 and 70 with the highlighter are the next highlight, not the shapes\' next style', await js(`JSON.stringify(window.__konaiDebug.state.currentHighlightStyle)`) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}' && await js(`JSON.stringify(window.__konaiDebug.state.currentStyle)`) === shapeStyle);
     check('the next highlight style is saved in the preferences', JSON.stringify((await prefsWritten()).currentHighlightStyle) === '{"strokeColor":"#8ce99a","strokeWidth":28,"opacity":70}');
   }
