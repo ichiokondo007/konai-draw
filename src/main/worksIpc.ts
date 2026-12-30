@@ -43,13 +43,26 @@ export interface WorksHost {
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
 const PNG_URL = 'data:image/png;base64,';
 
-/** Resolves once no write of a work's drawing is under way (main/works.ts `settled`): a window that closes waits for it. */
-export function registerWorksIpc(host: WorksHost): () => Promise<void> {
+export interface WorksIpc {
+  /** Resolves once no write of a work's drawing is under way (main/works.ts `settled`): a window that closes waits for it. */
+  settled(): Promise<void>;
+  /**
+   * `page` saves its drawing — work `id`, as it was at its change number `edits` — to `file`, as `revision`:
+   * noted in the work before the file is written (main/works.ts `savingTo`), so that an app that dies right after
+   * the file is written does not find "unsaved changes" at the next start. Not noted when the work holds a later
+   * drawing than the one saved.
+   */
+  saving(page: WebContents, id: unknown, edits: unknown, file: string, revision: string): Promise<boolean>;
+}
+
+export function registerWorksIpc(host: WorksHost): WorksIpc {
   let made: Works | null = null;
   const works = (): Works => (made ??= createWorks(host.userData()));
   /** Which window (its page's id) holds which work. */
   const holders = new Map<string, number>();
   const watched = new Set<number>();
+  /** The drawing each work was last written with: by which page, at which of its change numbers (Infinity: not said). */
+  const drawn = new Map<string, { by: number; edits: number }>();
   /** The works a window let go of that nobody has taken since, and which window that was: its small picture of the drawing it left may still come. */
   const leftBy = new Map<string, number>();
   /** `id` is `page`'s from here on (with what else it holds, until it lets that go). */
@@ -111,6 +124,8 @@ export function registerWorksIpc(host: WorksHost): () => Promise<void> {
     // Only the konai-draw that holds the data folder tidies: what another has open is not its to take away.
     if (!tidied && await host.first().catch(() => false)) {
       tidied = true;
+      // (First, the saves an app that died had begun: a file that was written holds no unsaved changes.)
+      await works().settleSaved(async (file, revision) => (await fileAsItIs({ file, revision, dirty: true })).found === 'same').catch(() => []);
       await works().tidy(new Set(holders.keys())).catch(() => []);
     }
     return { works: await listed(), asked: host.asked(e.sender) };
@@ -186,6 +201,7 @@ export function registerWorksIpc(host: WorksHost): () => Promise<void> {
   ipcMain.handle('work-write', async (e, id: unknown, text: unknown, said: unknown): Promise<boolean> => {
     if (!isWorkId(id) || holders.get(id) !== e.sender.id || typeof text !== 'string') return false;
     const of = isRecord(said) ? said : {};
+    drawn.set(id, { by: e.sender.id, edits: typeof of.edits === 'number' ? of.edits : Infinity });
     const file = typeof of.file === 'string' && host.approved(of.file) ? of.file : null;
     const seen = typeof of.seen === 'string' && /^[0-9a-f]{1,64}$/.test(of.seen) ? of.seen : null;
     const revision = file ? seen ?? host.handed(file) : null;
@@ -290,5 +306,13 @@ export function registerWorksIpc(host: WorksHost): () => Promise<void> {
     return works().discard(id);
   });
 
-  return () => made?.settled() ?? Promise.resolve();
+  return {
+    settled: () => made?.settled() ?? Promise.resolve(),
+    saving: async (page, id, edits, file, revision) => {
+      if (!isWorkId(id) || typeof edits !== 'number' || holders.get(id) !== page.id) return false;
+      // (What another window wrote, or a run before, is the drawing this one came from.)
+      const still = (): boolean => { const last = drawn.get(id); return holders.get(id) === page.id && (!last || last.by !== page.id || last.edits <= edits); };
+      return works().savingTo(id, file, revision, still).catch(() => false);
+    },
+  };
 }

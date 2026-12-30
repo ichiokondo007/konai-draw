@@ -532,7 +532,7 @@ export interface Editor {
   /** The bar looks whether what it speaks of is over (called with every change of the drawing's name or state). */
   watchNotice(): void;
   /** Whether the window may be closed: a file's drawing with unsaved changes is asked about (save, do not save, stay). */
-  mayClose(): Promise<boolean>;
+  mayClose(waiting?: () => void): Promise<boolean>;
   /** The window said it may close, and stays after all (another window's person cancelled 終了). */
   closeKept(): void;
   /** 保存済みの中身に戻す: the drawing of a file goes back to what the file holds, after the person said so. */
@@ -1042,7 +1042,7 @@ export function createEditor(): Editor {
   const touchedNow = (): boolean => workTouched || state.edits !== workFrom;
   const workKept = (): boolean => !state.filePath && touchedNow() && state.elements.length > 0;
   /** What is said of the open drawing with a write. */
-  const saidNow = () => ({ file: state.filePath, dirty: state.dirty, seen: state.live?.seen ?? null, touched: touchedNow(), changed: state.edits !== workWritten });
+  const saidNow = () => ({ file: state.filePath, dirty: state.dirty, seen: state.live?.seen ?? null, touched: touchedNow(), changed: state.edits !== workWritten, edits: state.edits });
 
   /**
    * Another drawing comes into the window (files.ts `loadScene`, before it changes anything). The drawing that is

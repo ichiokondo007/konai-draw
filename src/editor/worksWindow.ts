@@ -11,7 +11,7 @@
 // A card's 捨てる takes its work away for good — asked first by the app itself (main/worksIpc.ts); the work of
 // the drawing that is open cannot be taken away.
 import { parse } from '../core/scene.ts';
-import { WORK_THUMB_SIDE, workWhen } from '../core/works.ts';
+import { WORK_THUMB_SIDE, draftNameFrom, workWhen } from '../core/works.ts';
 import type { WorkInfo } from '../core/works.ts';
 import { $ } from './editor.ts';
 import type { Editor, WorkChoice } from './editor.ts';
@@ -135,8 +135,8 @@ export function installWorksWindow(editor: Editor): void {
       over = true;
       const held = document.activeElement === input;
       const name = input.value;
-      // (Nothing typed, or the name it has: nothing is asked of the app.)
-      if (take && api && name.trim() && name.trim() !== w.name) {
+      // (Nothing typed — or nothing to be seen: blanks, letters of no width —, or the name it has: nothing is asked of the app.)
+      if (take && api && draftNameFrom(name) && draftNameFrom(name) !== w.name) {
         say('');
         if (await api.workRename(w.id, name).catch(() => null) === null) say('名前を変えられませんでした。');
       }
@@ -266,7 +266,8 @@ export function installWorksWindow(editor: Editor): void {
     dismiss();
   });
   $('works-close').addEventListener('click', dismiss);
-  backdrop.addEventListener('pointerdown', dismiss);
+  // (Not the second press of a double click: the one on the name at the top left that opened the list lies under here.)
+  backdrop.addEventListener('mousedown', (e) => { if (e.detail <= 1) dismiss(); });
   $('works-new').addEventListener('click', () => finish({ kind: 'new' }));
   $('works-open').addEventListener('click', () => finish({ kind: 'open' }));
 

@@ -704,6 +704,11 @@ test('what a draft is called, and when a work was last changed', () => {
   assert.equal(draftNameFrom('...hidden'), 'hidden');
   assert.equal(draftNameFrom('あ'.repeat(100)).length, 60);
   for (const none of ['', '   ', '/\\:', 7, null, undefined, {}]) assert.equal(draftNameFrom(none), '', String(none));
+  // Nothing to be seen: blanks of every kind, letters of no width, marks that only steer the writing.
+  for (const unseen of ['\u3000\u3000', '\u200b', '\u200b \u200d\ufeff', '\u00a0\u2003', '\u200e\u200f', '\u2800', '\u3164', '\u00ad']) assert.equal(draftNameFrom(unseen), '', JSON.stringify(unseen));
+  // (Among letters that are seen they stay: a name is not rewritten.)
+  assert.equal(draftNameFrom('\u200b図\u200b'), '\u200b図\u200b');
+  assert.equal(draftNameFrom('  a\u3000b  '), 'a b');
   const at = (y: number, mo: number, d: number, h: number, mi: number): number => new Date(y, mo - 1, d, h, mi).getTime();
   const now = at(2026, 12, 29, 15, 0);
   assert.equal(workWhen(at(2026, 12, 29, 14, 32), now), '14:32');
@@ -836,4 +841,77 @@ test('a draft is given a name: kept through its writes, in the list; an empty na
   assert.equal(metaOf(userData, bare).name, '拾った図');
   assert.equal(await works.rename('01JGQ2X4ABCDEFGHJKMNPQRSTV', 'x'), null);
   assert.equal(await works.rename('../x', 'x'), null);
+}));
+
+// ---- a save that was begun: noted in the work, believed at a start only when the file is as it was saved ----
+const FILE_WORK = (file: string, revision: string): WorkWrite => ({ link: { file, revision, dirty: true }, dirty: true, touched: true, changed: true });
+const listed = async (userData: string): Promise<string> => (await createWorks(userData).list()).map((w) => `${w.file ? basename(w.file) : w.name}${w.dirty ? '*' : ''}`).join(' ');
+
+test('a save begun and done, the app gone before the work said so: at the next start the file\'s work has nothing unsaved (and is tidied away)', sandbox(async (userData, dir) => {
+  const file = join(dir, 'f.konai'), works = createWorks(userData), { id } = await works.create();
+  writeFileSync(file, drawing(1));
+  await works.write(id, drawing(2), FILE_WORK(file, revisionOfText(drawing(1))));
+  assert.equal(await works.savingTo(id, file, revisionOfText(drawing(2)), () => true), true);
+  // (The note alone changes nothing: the changes are unsaved until a start finds the file saved.)
+  assert.equal(await listed(userData), 'f.konai*');
+  writeFileSync(file, drawing(2));
+  const next = createWorks(userData);
+  assert.deepEqual(await next.settleSaved(async (f, r) => revisionOfText(readFileSync(f, 'utf8')) === r), [id]);
+  const meta = metaOf(userData, id);
+  assert.deepEqual([meta.dirty, meta.file?.path, meta.file?.revision, meta.saving], [false, file, revisionOfText(drawing(2)), undefined]);
+  assert.equal(await listed(userData), '');
+  assert.deepEqual(await next.ofFile(file), []);
+  assert.deepEqual(await next.tidy(new Set()), [id]);
+}));
+
+test('a save begun and never done (the app died before the file was written, or the file could not be): the changes stay unsaved, whole', sandbox(async (userData, dir) => {
+  const file = join(dir, 'f.konai'), works = createWorks(userData), { id } = await works.create();
+  writeFileSync(file, drawing(1));
+  await works.write(id, drawing(2), FILE_WORK(file, revisionOfText(drawing(1))));
+  await works.savingTo(id, file, revisionOfText(drawing(2)), () => true);
+  for (const how of ['as it was', 'gone', 'not to be read'] as const) {
+    if (how === 'gone') rmSync(file);
+    const next = createWorks(userData);
+    assert.deepEqual(await next.settleSaved(async (f, r) => { if (how === 'not to be read') throw coded('EIO'); return existsSync(f) && revisionOfText(readFileSync(f, 'utf8')) === r; }), [], how);
+    assert.equal(await listed(userData), 'f.konai*', how);
+    const meta = metaOf(userData, id);
+    assert.deepEqual([meta.dirty, meta.file?.revision, meta.saving], [true, revisionOfText(drawing(1)), undefined], how);
+    assert.deepEqual(await next.tidy(new Set()), [], how);
+    assert.equal((await next.read(id))?.text.includes('box1'), true, how);
+    // (Noted again for the next way.)
+    await next.savingTo(id, file, revisionOfText(drawing(2)), () => true);
+  }
+}));
+
+test('the note of a save is of the drawing it was made for: a later drawing in the work is not called saved', sandbox(async (userData, dir) => {
+  const file = join(dir, 'f.konai'), works = createWorks(userData), { id } = await works.create();
+  writeFileSync(file, drawing(1));
+  await works.write(id, drawing(2), FILE_WORK(file, revisionOfText(drawing(1))));
+  // The work holds a later drawing by the time its turn comes: not noted.
+  assert.equal(await works.savingTo(id, file, revisionOfText(drawing(2)), () => false), false);
+  assert.equal(metaOf(userData, id).saving, undefined);
+  // Noted, then drawn on (the work is written anew) while the file is being written: the note is gone.
+  assert.equal(await works.savingTo(id, file, revisionOfText(drawing(2)), () => true), true);
+  await works.write(id, drawing(3), FILE_WORK(file, revisionOfText(drawing(1))));
+  assert.equal(metaOf(userData, id).saving, undefined);
+  writeFileSync(file, drawing(2));
+  assert.deepEqual(await createWorks(userData).settleSaved(async () => true), []);
+  assert.equal(await listed(userData), 'f.konai*');
+  // A work made a draft bears no note either; nor is one made for a work that is not there.
+  await works.savingTo(id, file, revisionOfText(drawing(3)), () => true);
+  await works.asDraft(id);
+  assert.equal(metaOf(userData, id).saving, undefined);
+  assert.equal(await works.savingTo((await works.create()).id, file, 'abc', () => true), false);
+}));
+
+test('a draft saved to a file for the first time, the app gone before the work said so: it is that file\'s, saved', sandbox(async (userData, dir) => {
+  const file = join(dir, 'new.konai'), works = createWorks(userData), { id } = await works.create(true);
+  await works.write(id, drawing(2), DRAFT);
+  await works.savingTo(id, file, revisionOfText(drawing(2)), () => true);
+  assert.equal(await listed(userData), '無題 1*');
+  writeFileSync(file, drawing(2));
+  const next = createWorks(userData);
+  assert.deepEqual(await next.settleSaved(async (f, r) => revisionOfText(readFileSync(f, 'utf8')) === r), [id]);
+  assert.equal(await listed(userData), '');
+  assert.deepEqual(await next.tidy(new Set()), [id]);
 }));

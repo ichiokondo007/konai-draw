@@ -57,6 +57,8 @@ const FLUSH_TIMEOUT = 2000;
 const WORK_WRITE_WAIT = 3000;
 /** How long the page has to say that it heard the window is to be closed: one that says nothing (it hangs, or is not there yet) is not asked, and the window closes as it always did. */
 const CLOSE_HEARD_MS = 2000;
+/** For how long a page that says it waits for a save being written (files.ts `mayClose`: 2 s, then it answers or asks) is not closed by another ×. */
+const CLOSE_SAVE_WAIT_MS = 3000;
 /** For how long after the system said that it ends the session (or told the app to end) a window closes unasked. */
 const ENDING_MS = 60000;
 
@@ -69,7 +71,7 @@ const saves = createTurns();
 
 // ---- the table of windows ----
 /** The asking of a page whether its window may be closed, while it is not answered: its number, whether the page said it heard, and the answer (`settle` gives it: true — it may close). */
-interface CloseAsked { n: number; heard: boolean; timer: NodeJS.Timeout; done: Promise<boolean>; settle: (may: boolean) => void }
+interface CloseAsked { n: number; heard: boolean; timer: NodeJS.Timeout; done: Promise<boolean>; settle: (may: boolean) => void; /** Until when the page waits for a save being written before it answers or asks (ms; 0: it does not): a × until then does nothing. */ waitUntil: number }
 /** A window of the app's and what the app knows of it: one row of the table. Each window shows one drawing; a drawing is open in one window. */
 interface Shown {
   /** Its page's id: what the row is found by. */
@@ -417,7 +419,7 @@ function createWindow(asked: string | null = null): Shown {
       // A page that was not done in time may have a work half written (the drawing, not yet its meta): that write is let finish.
       // So are the preferences the page asked to be saved (asked before it said it has written: the last window's go with the app else).
       wait = setTimeout(close, WORK_WRITE_WAIT);
-      void Promise.all([worksSettled(), prefsSaved]).then(close);
+      void Promise.all([worksIpc.settled(), prefsSaved]).then(close);
     };
     // (Each page says for itself that it has written.)
     const heard = (e: IpcMainEvent): void => { if (e.sender === page) finish(); };
@@ -434,9 +436,10 @@ function createWindow(asked: string | null = null): Shown {
     e.preventDefault();
     if (leaving) return;
     if (endingUnasked()) return leave();
-    // (Asked already, and the page has not answered: with no question on the screen it is busy — not waited for longer.)
+    // (Asked already, and the page has not answered: with no question on the screen it is busy — not waited for longer.
+    // But for a page that said it waits for a save being written: it answers, or asks, within that time.)
     if (w.closeAsked) {
-      if (w.dialogsOpen === 0) leave();
+      if (w.dialogsOpen === 0 && Date.now() >= w.closeAsked.waitUntil) leave();
       return;
     }
     if (w.dialogsOpen > 0) return;
@@ -478,7 +481,7 @@ function askClose(w: Shown): Promise<boolean> {
   let answer: (may: boolean) => void = () => undefined;
   const done = new Promise<boolean>((r) => { answer = r; });
   const asked: CloseAsked = {
-    n: ++closeAskedNo, heard: false, done,
+    n: ++closeAskedNo, heard: false, done, waitUntil: 0,
     timer: setTimeout(() => { if (!asked.heard) asked.settle(true); }, CLOSE_HEARD_MS),
     settle: (may) => {
       clearTimeout(asked.timer);
@@ -554,6 +557,12 @@ ipcMain.handle('close-heard', (e, n: unknown): boolean => {
   asked.heard = true;
   clearTimeout(asked.timer);
   return true;
+});
+// The page waits for a save being written before it answers (once in an asking, for a time that ends by itself:
+// never a window that cannot be closed).
+ipcMain.on('close-waiting', (e, n: unknown) => {
+  const asked = shownOf(e.sender)?.closeAsked;
+  if (asked && n === asked.n && asked.waitUntil === 0) asked.waitUntil = Date.now() + CLOSE_SAVE_WAIT_MS;
 });
 // The page's answer: true — the window may close (nothing unsaved, or saved, or given up); false — it stays.
 ipcMain.on('close-answer', (e, n: unknown, may: unknown) => {
@@ -972,7 +981,9 @@ ipcMain.handle('live-check', async (e): Promise<LiveChange | null> => shownOf(e.
 // its folder only when it is there, as an export's (exportDialog below); the dialog asks before a file is written over,
 // and the app does when it wrote the name out (askWhere).
 // `name`: the name of a drawing with no file (a draft's: 無題 2) — what the dialog offers, as a plain file name.
-ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unknown, of: unknown, name: unknown): Promise<string | null> => {
+/** How long the note of a save in the drawing's work is waited for before the file is written (ms): a data folder that does not answer must not hold a save up. */
+const SAVING_NOTE_WAIT = 1000;
+ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unknown, of: unknown, name: unknown, work: unknown, edits: unknown): Promise<string | null> => {
   if (typeof text !== 'string') return null;
   let target = typeof file === 'string' && approvedPaths.has(file) ? file : null;
   let taken: string | null = null;
@@ -1003,6 +1014,11 @@ ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unkno
   return saves.take(to, async () => {
     // What the app writes itself is not a change from outside (see liveWatch.ts): written through the window's watch.
     const put = (justBefore: () => Promise<void>): Promise<boolean> => writeDrawing(to, text, justBefore, silent);
+    // The drawing's work says first that this save is begun (main/worksIpc.ts `saving`): an app that dies between
+    // the file and the work's word that it is saved finds the file saved at the next start, not "unsaved changes".
+    let noteWait: NodeJS.Timeout | undefined;
+    await Promise.race([worksIpc.saving(e.sender, work, edits, to, revisionOfText(text)), new Promise<void>((r) => { noteWait = setTimeout(r, SAVING_NOTE_WAIT); })]);
+    clearTimeout(noteWait);
     if (!(await (w ? w.live.write(to, text, put) : put(async () => undefined)))) {
       // (Not written: the file is not this window's after all.)
       if (taken !== null) tookNot(w, taken);
@@ -1075,7 +1091,7 @@ ipcMain.handle('copy-png', async (_e, dataUrl: unknown): Promise<boolean> => {
 // The works: the drawings the app keeps by itself, each in its own folder of the data folder (main/works.ts), and
 // which window has which open (main/worksIpc.ts). A work notes its drawing's file — a path the user opened or
 // saved — and the revision of it the drawing is in step with, so that the drawing comes back with its file.
-const worksSettled = registerWorksIpc({
+const worksIpc = registerWorksIpc({
   userData: () => app.getPath('userData'),
   first: async () => (await instance?.first) === true,
   approved: (file) => approvedPaths.has(file),

@@ -2,7 +2,8 @@
 // The name's letters are a button: pressed, they open the list of drafts (下書きの一覧) — with any tool, whatever
 // is chosen. Only the letters' own box takes the pointer: the rest of the name's plate (its edges, the place of
 // the mark of unsaved changes) lets it through to the drawing (CSS: pointer-events), and the tooltip is shown over
-// both (tooltips.ts: over the letters as any element's, over the plate by where the pointer is).
+// both (tooltips.ts: over the letters as any element's, over the plate by where the pointer is). Tab reaches the
+// letters, and Enter (or the space bar) presses them.
 // The bars stay where they are (centred); the name takes the room left of them, cut short with … when long, and
 // the zoom's buttons stand right of them — or, with no room there (a narrow window, a drawer beside the bars), at
 // the bottom left. Where each goes is worked out in core/topRow.ts from what is measured here.
@@ -72,9 +73,17 @@ export function installTopRow(editor: Editor): void {
 
   // The name's letters are a button: pressed — with any tool, whatever is chosen — the list of drafts is shown.
   // (Not while a question of the app's is on the screen, as the menu's commands; the list itself lies over the name.)
-  text.addEventListener('click', () => {
+  const openList = () => {
     if (editor.asking() || editor.worksShown()) return;
     void editor.chooseWork().catch(() => undefined);
+  };
+  text.addEventListener('click', openList);
+  // Reached with Tab, it is pressed with Enter or the space bar, as any button (the key is not the drawing's).
+  text.addEventListener('keydown', (e) => {
+    if ((e.key !== 'Enter' && e.key !== ' ') || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openList();
   });
 
   editor.showDocName = showDocName;

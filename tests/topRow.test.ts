@@ -98,4 +98,7 @@ test('the name\'s plate lets the pointer through — only its letters, a button,
   assert.match(css, /#doc-name-mark\[hidden\] \{ display: block; visibility: hidden; \}/);
   const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
   assert.match(html, /<canvas id="canvas"[^>]*><\/canvas>\s*(<!--[\s\S]*?-->\s*)?<div id="doc-name" [^>]*data-tip-through/);
+  // The letters are reached with Tab (right after the drawing), and show where the focus is.
+  assert.match(html, /<span id="doc-name-text" role="button" tabindex="0">/);
+  assert.match(css, /#doc-name-text:focus-visible \{ outline: /);
 });

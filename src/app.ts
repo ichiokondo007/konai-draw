@@ -168,7 +168,7 @@ async function start() {
       else ended();
     });
     // The window is to be closed: asked about first, when a file's drawing has unsaved changes (files.ts `mayClose`).
-    api.onCloseAsked(() => editor.mayClose());
+    api.onCloseAsked((waiting) => editor.mayClose(waiting));
     api.onCloseKept(() => editor.closeKept());
     // The window is closing: finish any text being typed and write the autosave now.
     api.onFlush(async () => {
