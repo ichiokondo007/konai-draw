@@ -81,6 +81,13 @@
 //   twins-card            … and the same when the newer one's card is chosen in the list
 //   save-as               名前を付けて保存 under another name: the file before has no changes kept for it, and is
 //                         opened as it was saved
+//   thumbs                a draft that is left has its small picture beside it (thumb.png), and its card shows it; a
+//                         picture that cannot be written, or never gets written, keeps nothing from being left or closed
+//   thumbs-after          … and a draft whose window is closed has its picture too
+//   rename                a draft is given a name on its card (Esc, an empty name: it keeps its own); named in
+//                         another window's list, the window that has it open says so; the name at the top left,
+//                         pressed, opens the list
+//   prefs-late            the preferences asked to be saved as the window closes are written before the app is gone
 //   other-case            (Windows) the file named in letters of another case: it is the same file, opened with its changes
 const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const fs = require('node:fs');
@@ -118,8 +125,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const quit = { begun: false, lateWrites: [] };
 app.prependListener('will-quit', () => { quit.begun = true; });
 const writeFileWas = fs.promises.writeFile;
-fs.promises.writeFile = (file, ...rest) => {
+fs.promises.writeFile = async (file, ...rest) => {
   if (quit.begun && /^live\.json\..*\.tmp$/.test(path.basename(String(file)))) quit.lateWrites.push(path.basename(String(file)));
+  // (prefs-late: the preferences are written that late — a slow disk.)
+  if (slowDisk.prefsLate && path.basename(String(file)) === 'prefs.json.tmp') await sleep(slowDisk.prefsLate);
   return writeFileWas(file, ...rest);
 };
 // What the page asks for about its works, in order, with the step's own marks (`calls`).
@@ -127,7 +136,12 @@ fs.promises.writeFile = (file, ...rest) => {
 // unsaved-kill, switch-kill: once the step says so (`deadly`), the app is gone — as one that is killed — in the
 // moment the page asks for the first thing of the next drawing (a work for it): nothing of that is ever done.
 // close-ask: once the step says so (`failSave`), a save to a file is answered as one that could not be written.
-const gate = { held: 0, open: null, wait: null, calls: [], deadly: false, failSave: false };
+const gate = { held: 0, open: null, wait: null, calls: [], deadly: false, failSave: false, prefsAsked: 0 };
+// prefs-late: how often the page asked for its preferences to be saved.
+if (step === 'prefs-late') {
+  const handle = ipcMain.handle.bind(ipcMain);
+  ipcMain.handle = (channel, fn) => handle(channel, channel !== 'save-prefs' ? fn : (...args) => { gate.prefsAsked++; return fn(...args); });
+}
 if (step === 'close-ask') {
   const handle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, fn) => handle(channel, channel !== 'save-file' ? fn : async (...args) => (gate.failSave ? null : fn(...args)));
@@ -150,9 +164,15 @@ if (step === 'early' || step === 'early-after') {
   ipcMain.handle = (channel, fn) => handle(channel, channel === 'load-prefs' ? async (...args) => { await sleep(4000); return fn(...args); } : fn);
 }
 // cut, slow: once the step says so (`metaLate`, ms; Infinity: never), a work's meta is put in its place that late — a slow disk.
-const slowDisk = { metaLate: 0 };
+// thumbs: a work's small picture is not put in its place — 'fails': the disk says no; 'hangs': it never answers.
+const slowDisk = { metaLate: 0, thumb: '', thumbTried: 0, prefsLate: 0 };
 const renameWas = fs.promises.rename;
 fs.promises.rename = async (from, to) => {
+  if (slowDisk.thumb && path.basename(String(to)) === 'thumb.png') {
+    slowDisk.thumbTried++;
+    if (slowDisk.thumb === 'hangs') await new Promise(() => undefined);
+    throw Object.assign(new Error('EIO: the picture cannot be written'), { code: 'EIO' });
+  }
   if (slowDisk.metaLate && path.basename(String(to)) === 'meta.json') await (slowDisk.metaLate === Infinity ? new Promise(() => undefined) : sleep(slowDisk.metaLate));
   return renameWas(from, to);
 };
@@ -1020,6 +1040,137 @@ app.whenReady().then(async () => {
       await until(`window.__konaiDebug.state.dirty === false`, 15000);
       check('saved: the file has them', onDisk(F) === 'one,two', onDisk(F));
     }
+  } else if (step === 'thumbs') {
+    // ---- a draft's small picture (thumb.png): put beside it when it is left; its card shows it ----
+    const PNG = 'data:image/png;base64,';
+    const thumbOf = (id) => { try { return fs.readFileSync(path.join(profile, 'works', id, 'thumb.png')); } catch { return null; } };
+    const isPng = (data) => !!data && data.length > 8 && data.subarray(0, 8).toString('hex') === '89504e470d0a1a0a';
+    const inFolder = (id) => fs.readdirSync(path.join(profile, 'works', id)).sort().join(' ');
+    check('a first start: nothing to choose from', first === null && s0.texts === '', said(first));
+    await draw('a', 240);
+    check('a draft is drawn in, and kept — with no small picture while it is open', await keptWith('a') && thumbOf(kept.latest(profile).id) === null, inFolder(kept.latest(profile).id));
+    const one = (await now()).work;
+    await newNamed('無題 2');
+    await settled();
+    // (The picture comes a moment after the draft is let go of: nothing waits for it.)
+    check('新規: the draft that was left has its small picture beside it (thumb.png, a PNG)', await waitFor(() => isPng(thumbOf(one)), 10000) && onDiskNames() === '無題 1=a', inFolder(one));
+    // The next one's picture cannot be put in its place: the draft is left all the same, whole, and nothing waits.
+    await draw('b', 240);
+    await keptWith('b');
+    const two = (await now()).work;
+    slowDisk.thumb = 'fails';
+    await newNamed('無題 3');
+    await settled();
+    const tried = await waitFor(() => slowDisk.thumbTried > 0, 10000);
+    slowDisk.thumb = '';
+    check('a picture that cannot be written: the draft is left and kept as ever, with no picture and nothing left beside it; the new drawing is there', tried && onDiskNames() === '無題 1=a / 無題 2=b' && await waitFor(() => inFolder(two) === 'drawing.konai meta.json', 5000) && (await now()).title === '無題 3 — konai-draw', `${onDiskNames()} [${inFolder(two)}] ${(await now()).title}`);
+    // The card shows the picture that is kept (another PNG is put in its place here: what the card shows is the file, not a drawing made anew) …
+    const other = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    fs.writeFileSync(path.join(profile, 'works', one, 'thumb.png'), other);
+    await openList();
+    const shown = (id) => js(`(() => { const i = document.querySelector('.wk-card[data-work="${id}"] img.wk-thumb'); return i ? { made: i.dataset.made ?? '', src: i.getAttribute('src') ?? '' } : null; })()`);
+    check('the list: the card of a draft with a small picture shows that picture', await until(`document.querySelector('.wk-card[data-work="${one}"] img.wk-thumb')?.dataset.made === 'yes'`, 15000) && (await shown(one)).src === PNG + other.toString('base64'), JSON.stringify(await shown(one)).slice(0, 200));
+    // … and one with none is drawn from its drawing, as before.
+    check('… and the card of a draft with none is drawn from its drawing', await until(`document.querySelector('.wk-card[data-work="${two}"] img.wk-thumb')?.dataset.made === 'yes'`, 15000) && (await shown(two)).src.startsWith(PNG) && (await shown(two)).src !== (await shown(one)).src, JSON.stringify(await shown(two)).slice(0, 200));
+    check('the draft with no picture is chosen', await pick(two) && (await now()).texts === 'b', JSON.stringify(await now()));
+    // Drawn on, the picture of the draft as it was is gone with the next write (there was none here: one is put, as a window that closed left it).
+    fs.writeFileSync(path.join(profile, 'works', two, 'thumb.png'), other);
+    await draw('c', 640);
+    check('drawn on: the picture of the drawing as it was is taken away with the write of the new one', await keptWith('c') && await waitFor(() => thumbOf(two) === null, 10000), inFolder(two));
+    // The window is closed, and its picture never gets to its place (a disk that does not answer): the window goes
+    // as soon as ever — the page is waited for 2 s, a write under way 3 s more — and the draft is whole.
+    await draw('d', 1040);
+    slowDisk.thumb = 'hangs';
+    let at = 0;
+    closeBy = () => { at = Date.now(); win.close(); };
+    afterClose = () => {
+      const w = kept.works(profile).find((k) => k.id === two);
+      check('closed while the picture cannot be written: the window goes within the time it always had, and the draft is kept whole', Date.now() - at < 7000 && !!w && texts(w.text) === 'b,c,d' && w.meta?.name === '無題 2', `${Date.now() - at} ms ${w ? `${texts(w.text)} ${JSON.stringify(w.meta)}` : 'no work'}`);
+    };
+  } else if (step === 'thumbs-after') {
+    // ---- … and when its window closes ----
+    check('the list at the start: both drafts', said(first) === 'draft:無題 2 | draft:無題 1', said(first));
+    const two = first?.[0]?.id;
+    check('the draft whose picture was never written is chosen', !!two && await pick(two) && (await now()).texts === 'b,c,d', JSON.stringify(await now()));
+    afterClose = () => {
+      let png = null;
+      try { png = fs.readFileSync(path.join(profile, 'works', two, 'thumb.png')); } catch { /* said below */ }
+      check('the window is closed: the draft has its small picture beside it', !!png && png.subarray(0, 8).toString('hex') === '89504e470d0a1a0a', fs.readdirSync(path.join(profile, 'works', two)).join(' '));
+    };
+  } else if (step === 'rename') {
+    // ---- a draft is given a name in the list; the window that has it open says so; the name at the top left opens the list ----
+    check('the list at the start: both drafts', said(first) === 'draft:無題 2 | draft:無題 1', said(first));
+    const [two, one] = (first ?? []).map((c) => c.id);
+    const metaName = (id) => kept.works(profile).find((w) => w.id === id)?.meta?.name;
+    /** 名前を変える of the card of `id` in the page `run` reaches: `name` is typed, and `how` ends it ('Enter', 'Escape'). */
+    const nameIt = async (run, id, name, how) => {
+      await run(`document.querySelector('[data-work-rename="${id}"]').click()`);
+      await run(`(() => { const i = document.querySelector('[data-work-name="${id}"]'); i.value = ${JSON.stringify(name)}; i.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(how)}, bubbles: true, cancelable: true })); })()`);
+    };
+    const cardName = (run, id) => run(`document.querySelector('.wk-card[data-work="${id}"] .wk-name')?.textContent ?? null`);
+    const named = (run, id, name) => (async () => { for (const end = Date.now() + 10000; ;) { if (await run(`!document.querySelector('[data-work-name="${id}"]')`).catch(() => false) && await cardName(run, id) === name) return true; if (Date.now() > end) return false; await sleep(80); } })();
+    check('a draft\'s card has 名前を変える; pressed, its name is there to be typed over', await js(`(() => { document.querySelector('[data-work-rename="${one}"]').click(); const i = document.querySelector('[data-work-name="${one}"]'); const ok = !!i && i.value === '無題 1' && document.activeElement === i; i.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); return ok; })()`));
+    check('Esc there leaves the name — and the list, which stays', await named(js, one, '無題 1') && (await cards()) !== null && metaName(one) === '無題 1', `${await cardName(js, one)} ${said(await cards())}`);
+    await nameIt(js, one, '構成図', 'Enter');
+    check('a name is typed, Enter: the card bears it, and so does the draft where the app keeps it', await named(js, one, '構成図') && await waitFor(() => metaName(one) === '構成図', 5000) && said(await cards()) === 'draft:無題 2 | draft:構成図', `${said(await cards())} ${metaName(one)}`);
+    await nameIt(js, one, '   ', 'Enter');
+    check('an empty name: the draft keeps the one it has', await named(js, one, '構成図') && metaName(one) === '構成図', `${await cardName(js, one)} ${metaName(one)}`);
+    check('chosen, the draft comes under its name: the title and the top left', await pick(one) && (await now()).title === '● 構成図 — konai-draw' && await js(`document.getElementById('doc-name-text').textContent`) === '構成図', JSON.stringify(await now()));
+    // Another window's list gives the open draft another name: the window that has it open says so at once.
+    require('electron').Menu.getApplicationMenu().items[0].submenu.items.find((i) => i.label === '新しいウィンドウ').click();
+    await waitFor(() => BrowserWindow.getAllWindows().length === 2, 15000);
+    const win2 = BrowserWindow.getAllWindows().find((w) => w !== win), wc2 = win2.webContents;
+    wc2.on('console-message', (e) => { if (e.level === 'error' || e.level === 'warning') problems.push(`window 2 ${e.level}: ${e.message}`); });
+    const js2 = (code) => wc2.executeJavaScript(code);
+    const until2 = async (code, ms = 10000) => { const end = Date.now() + ms; for (;;) { if (await js2(code).catch(() => false)) return true; if (Date.now() > end) return false; await sleep(80); } };
+    check('a second window: its list has the draft the first has open', await until2(`!document.getElementById('works-window').hidden && !!document.querySelector('.wk-card[data-work="${one}"][data-open]')`, 30000), await js2('document.title').catch(() => '?'));
+    await nameIt(js2, one, '全体図', 'Enter');
+    check('named there: the window that has it open says so — its title and its top left —, and its drawing is as it was', await named(js2, one, '全体図') && await until(`document.title === '● 全体図 — konai-draw' && document.getElementById('doc-name-text').textContent === '全体図'`, 10000) && (await now()).texts === 'a' && (await now()).name === '全体図', JSON.stringify(await now()));
+    check('a file\'s name is not this list\'s to change: no card of a file\'s work has 名前を変える, and such a work is not renamed', await js2(`window.konai.workRename('01JGQ2X4ABCDEFGHJKMNPQRSTV', 'x')`) === null && await js2(`document.querySelectorAll('.wk-card[data-kind="file"] [data-work-rename]').length`) === 0);
+    await draw('more', 640);
+    check('drawn on in the window that has it open: it is kept by its new name', await keptWith('more') && await waitFor(() => metaName(one) === '全体図', 10000), String(metaName(one)));
+    win2.close();
+    await waitFor(() => BrowserWindow.getAllWindows().length === 1, 15000);
+    // The name at the top left, pressed: the list of drafts.
+    const press = async (x, y, to = null) => {
+      const ev = (type, px, py) => wc.sendInputEvent({ type, x: Math.round(px), y: Math.round(py), button: 'left', clickCount: 1 });
+      ev('mouseMove', x, y);
+      ev('mouseDown', x, y);
+      if (to) for (let i = 1; i <= 4; i++) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(x + (to[0] - x) * i / 4), y: Math.round(y + (to[1] - y) * i / 4), button: 'left', modifiers: ['leftButtonDown'] }); await sleep(40); }
+      ev('mouseUp', ...(to ?? [x, y]));
+    };
+    const listShown = () => js(`!document.getElementById('works-window').hidden`);
+    // (The name is shown only where the row has room for it: a window on a small screen — a runner's — has none, and there is nothing to press.)
+    if (await js(`document.getElementById('doc-name').hidden`)) { win.setContentSize(1400, 800); await until(`!document.getElementById('doc-name').hidden`, 3000); }
+    if (await js(`document.getElementById('doc-name').hidden`)) console.log(`     (the name has no room in this window — ${win.getContentSize().join('x')}: its press is not looked at here)`);
+    else {
+      const [nx, ny] = await js(`(() => { const r = document.getElementById('doc-name-text').getBoundingClientRect(); return [(r.left + r.right) / 2, (r.top + r.bottom) / 2]; })()`);
+      const tip = await js(`document.getElementById('doc-name').dataset.tip`);
+      // (With something chosen, and a tool that draws: the press is the name's all the same.)
+      await js(`document.getElementById('canvas').focus()`);
+      wc.sendInputEvent({ type: 'keyDown', keyCode: 'r' });
+      wc.sendInputEvent({ type: 'char', keyCode: 'r' });
+      wc.sendInputEvent({ type: 'keyUp', keyCode: 'r' });
+      await until(`window.__konaiDebug.state.tool === 'rectangle'`, 5000);
+      await js(`(() => { const d = window.__konaiDebug; d.select([d.state.elements[0].id]); })()`);
+      await press(nx, ny);
+      check('the name at the top left is pressed — a box chosen, a tool that draws in hand: the list of drafts, with the open drawing in it; the drawing and what is chosen are as they were, the tooltip too', await until(`!document.getElementById('works-window').hidden`, 10000) && said(await cards()) === 'draft:全体図(open) | draft:無題 2' && await js(`window.__konaiDebug.state.selectedIds.size`) === 1 && (await now()).count === 2 && await js(`document.getElementById('doc-name').dataset.tip`) === tip && tip.includes('全体図'), `${said(await cards())} ${JSON.stringify(await now())}`);
+      await esc();
+      check('Esc: the drawing is as it was', (await now()).texts === 'a,more' && (await now()).work === one, JSON.stringify(await now()));
+    }
+  } else if (step === 'prefs-late') {
+    // ---- the preferences asked to be saved as the window closes are written before the app is gone ----
+    await draw('a', 240);
+    const asked = gate.prefsAsked;
+    const onDiskLocked = () => { try { return JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')).toolLocked; } catch { return undefined; } };
+    slowDisk.prefsLate = 1500;
+    await js(`(() => { const d = window.__konaiDebug; d.state.toolLocked = true; void d.savePrefs(); })()`);
+    check('the page asks for its preferences to be saved (the disk is slow: they are not written yet)', await waitFor(() => gate.prefsAsked > asked, 10000) && onDiskLocked() !== true, String(gate.prefsAsked - asked));
+    afterClose = () => {
+      let prefs = null;
+      try { prefs = JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')); } catch { /* said below */ }
+      check('the window is closed at once: it waits for that write, and the preferences are there when the app is gone', prefs?.toolLocked === true && !fs.existsSync(path.join(profile, 'prefs.json.tmp')), JSON.stringify(prefs && { toolLocked: prefs.toolLocked }));
+    };
   } else if (step === 'windows') {
     // ---- two windows: each has its drawing and its work; a work is open in one window ----
     check('a first start: nothing to choose from', first === null && s0.texts === '', said(first));

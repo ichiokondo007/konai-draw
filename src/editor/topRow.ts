@@ -1,6 +1,8 @@
 // The top row beside the two bars: the drawing's name at the top left, the zoom's buttons right of the bars.
-// The name is only read: it takes no click, drag, wheel or right click (CSS: pointer-events none), so the drawing
-// under it is worked on as anywhere else; its tooltip is shown by where the pointer is (tooltips.ts).
+// The name's letters are a button: pressed, they open the list of drafts (下書きの一覧) — with any tool, whatever
+// is chosen. Only the letters' own box takes the pointer: the rest of the name's plate (its edges, the place of
+// the mark of unsaved changes) lets it through to the drawing (CSS: pointer-events), and the tooltip is shown over
+// both (tooltips.ts: over the letters as any element's, over the plate by where the pointer is).
 // The bars stay where they are (centred); the name takes the room left of them, cut short with … when long, and
 // the zoom's buttons stand right of them — or, with no room there (a narrow window, a drawer beside the bars), at
 // the bottom left. Where each goes is worked out in core/topRow.ts from what is measured here.
@@ -67,6 +69,13 @@ export function installTopRow(editor: Editor): void {
     // drawer is open (the bars reach as far) or the zoom's buttons are in its place (and under the toast's place below them).
     root.style.setProperty('--live-top', state.libraryOpen || state.chatOpen || placed.liveBelow ? '114px' : '22px');
   }
+
+  // The name's letters are a button: pressed — with any tool, whatever is chosen — the list of drafts is shown.
+  // (Not while a question of the app's is on the screen, as the menu's commands; the list itself lies over the name.)
+  text.addEventListener('click', () => {
+    if (editor.asking() || editor.worksShown()) return;
+    void editor.chooseWork().catch(() => undefined);
+  });
 
   editor.showDocName = showDocName;
   editor.showPaper = showPaper;

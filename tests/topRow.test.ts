@@ -85,10 +85,13 @@ test('the name is shown with room for a file\'s name or not at all: one limit, w
   // (The layout is not told the name: 無題 and a file's name are shown at the same widths.)
   assert.equal(topRowLayout.length, 1);
 });
-test('the name lets the pointer through, has no layer of its own, and comes right after the canvas in the page', () => {
+test('the name\'s plate lets the pointer through — only its letters, a button, take it —, has no layer of its own, and comes right after the canvas in the page', () => {
   const css = readFileSync(new URL('../src/style.css', import.meta.url), 'utf8');
   const rule = /#doc-name \{([^}]*)\}/.exec(css)?.[1] ?? '';
   assert.match(rule, /pointer-events: none;/);
+  // Only the letters' own box is pressed (it opens the list of drafts): nothing wider.
+  assert.match(css, /#doc-name-text \{[^}]*pointer-events: auto; cursor: pointer; \}/);
+  assert.doesNotMatch(/#doc-name-mark \{([^}]*)\}/.exec(css)?.[1] ?? '', /pointer-events/);
   assert.doesNotMatch(rule, /z-index/);
   assert.match(rule, /background: color-mix\(in srgb, var\(--paper/);
   // The mark of unsaved changes keeps its place when it is not shown.

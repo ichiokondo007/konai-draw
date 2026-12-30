@@ -13,7 +13,7 @@ import { parse as parseScene } from '../core/scene.ts';
 import { reopenPlan } from '../core/reopen.ts';
 import { NOT_TAKEN_IN, draftLabel, isWorkId } from '../core/works.ts';
 import type { NewWork, OpenedWork, SetAside, WorkInfo, WorksAtStart } from '../core/works.ts';
-import { createWorks } from './works.ts';
+import { THUMB_MAX_BYTES, createWorks } from './works.ts';
 import type { Works } from './works.ts';
 import { fileAsItIs } from './reopen.ts';
 
@@ -34,11 +34,14 @@ export interface WorksHost {
   front(pageId: number): void;
   /** Whether `file` is open in another window than `page`'s: that window comes to the front then. */
   elsewhere(file: string, page: WebContents): Promise<boolean>;
+  /** The draft `id`, open in the window of the page `pageId`, is called `name` from here on: that page is told. */
+  renamed(pageId: number, id: string, name: string): void;
   /** A question put to the person (in `page`'s window): which button they pressed. */
   ask(options: MessageBoxOptions, page: WebContents): Promise<number>;
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object';
+const PNG_URL = 'data:image/png;base64,';
 
 /** Resolves once no write of a work's drawing is under way (main/works.ts `settled`): a window that closes waits for it. */
 export function registerWorksIpc(host: WorksHost): () => Promise<void> {
@@ -47,9 +50,12 @@ export function registerWorksIpc(host: WorksHost): () => Promise<void> {
   /** Which window (its page's id) holds which work. */
   const holders = new Map<string, number>();
   const watched = new Set<number>();
+  /** The works a window let go of that nobody has taken since, and which window that was: its small picture of the drawing it left may still come. */
+  const leftBy = new Map<string, number>();
   /** `id` is `page`'s from here on (with what else it holds, until it lets that go). */
   function hold(id: string, page: WebContents): void {
     holders.set(id, page.id);
+    leftBy.delete(id);
     if (watched.has(page.id)) return;
     watched.add(page.id);
     const pageId = page.id;
@@ -210,6 +216,32 @@ export function registerWorksIpc(host: WorksHost): () => Promise<void> {
   /** A work's drawing to look at (its small picture in the list): nothing is held, nothing changed. */
   ipcMain.handle('work-peek', async (_e, id: unknown): Promise<string | null> => (isWorkId(id) ? works().peek(id).catch(() => null) : null));
 
+  // A work's small picture, for its card (main/works.ts `thumb`): a PNG as a data URL; null: it has none — the card is drawn from the drawing.
+  ipcMain.handle('work-thumb', async (_e, id: unknown): Promise<string | null> => {
+    const png = isWorkId(id) ? await works().thumbOf(id).catch(() => null) : null;
+    return png ? `${PNG_URL}${Buffer.from(png).toString('base64')}` : null;
+  });
+  // … given by the window that holds the work, right after it wrote the drawing the picture shows.
+  ipcMain.handle('work-thumb-put', async (e, id: unknown, url: unknown): Promise<boolean> => {
+    if (!isWorkId(id)) return false;
+    // (… or by the window that let go of it a moment ago, while nobody has taken it since: the drawing there is the one it left.)
+    const mine = holders.get(id) === e.sender.id || (!holders.has(id) && leftBy.get(id) === e.sender.id);
+    leftBy.delete(id);
+    if (!mine) return false;
+    if (typeof url !== 'string' || !url.startsWith(PNG_URL) || url.length > THUMB_MAX_BYTES * 2) return false;
+    return works().thumb(id, Buffer.from(url.slice(PNG_URL.length), 'base64')).catch(() => false);
+  });
+
+  // A draft is given a name in the list (any window's list: the draft may be open in another window, which is told).
+  // Resolves to what it is called now — the name it had, when nothing is left of the one given; null: not renamed.
+  ipcMain.handle('work-rename', async (_e, id: unknown, name: unknown): Promise<string | null> => {
+    if (!isWorkId(id) || typeof name !== 'string') return null;
+    const now = await works().rename(id, name).catch(() => null);
+    const holder = holders.get(id);
+    if (now !== null && holder !== undefined) host.renamed(holder, id, now);
+    return now;
+  });
+
   // The work that holds `file`'s changes of a time before that were not saved (the newest, when there are more),
   // which no window has open: a file is opened with them (files.ts). Only for a file the user opened or saved in
   // this run; null: there is none.
@@ -222,6 +254,7 @@ export function registerWorksIpc(host: WorksHost): () => Promise<void> {
   ipcMain.handle('work-leave', (e, id: unknown): boolean => {
     if (!isWorkId(id) || holders.get(id) !== e.sender.id) return false;
     holders.delete(id);
+    leftBy.set(id, e.sender.id);
     return true;
   });
 

@@ -397,13 +397,46 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     await sleep(200);
     check('top row: a name with <, >, & and quotes in it is shown as its letters: no element is made of it, and nothing in it runs', html.same && html.made === 2 && !html.elements && html.children === 1 && html.kind === 3 && html.tip.startsWith('/somewhere/<b id="made">') && await js(`window.__nameRan === undefined`), JSON.stringify(html));
 
-    // The name is only read: the drawing under its letters is worked on as anywhere else.
+    // The name's letters are a button: pressed, the list of drafts — with any tool, whatever is chosen.
     {
-      const at = await js(`(() => { const r = document.getElementById('doc-name-text').getBoundingClientRect(); return [Math.round((r.left + r.right) / 2), Math.round((r.top + r.bottom) / 2)]; })()`);
+      const [lx, ly] = await js(`(() => { const r = document.getElementById('doc-name-text').getBoundingClientRect(); return [Math.round((r.left + r.right) / 2), Math.round((r.top + r.bottom) / 2)]; })()`);
+      const press = () => { for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: lx, y: ly, button: 'left', clickCount: 1 }); };
+      const listShown = `!document.getElementById('works-window').hidden`;
+      check('top row: on the name\'s letters the pointer meets the name — a button', await js(`document.elementFromPoint(${lx}, ${ly})?.id`) === 'doc-name-text' && await js(`getComputedStyle(document.getElementById('doc-name-text')).cursor`) === 'pointer');
+      // (Just outside the letters' box — above it, on the plate — the press is the drawing's: the button is no wider than the letters.)
+      const above = await js(`(() => { const r = document.getElementById('doc-name-text').getBoundingClientRect(), p = document.getElementById('doc-name').getBoundingClientRect(); return [Math.round((r.left + r.right) / 2), Math.round((p.top + r.top) / 2), Math.round(r.top - p.top)]; })()`);
+      check('top row: the button is the letters\' box and no wider: above it, on the plate, the pointer meets the canvas', above[2] < 3 || await js(`document.elementFromPoint(${above[0]}, ${above[1]})?.id`) === 'canvas', JSON.stringify(above));
+      await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', key: 'chosen', x: 400, y: 400, width: 100, height: 60 } }])`);
+      await until('a box is drawn', `${count} === 1`);
+      for (const [tool, letter, chosen] of [['selection', 'v', false], ['rectangle', 'r', false], ['selection', 'v', true], ['hand', 'h', true]]) {
+        await key(letter);
+        await until(`the tool is ${tool}`, `window.__konaiDebug.state.tool === ${JSON.stringify(tool)}`, 3000);
+        await js(`window.__konaiDebug.select(${chosen ? `[window.__konaiDebug.state.elements[0].id]` : '[]'})`);
+        press();
+        const shown = await until(`the list is shown (${tool})`, listShown, 5000);
+        const behind = await js(`(() => { const s = window.__konaiDebug.state; return { count: s.elements.length, chosen: s.selectedIds.size }; })()`);
+        check(`top row: the name pressed with the ${tool} tool${chosen ? ', a box chosen' : ''}: the list of drafts is shown, and the drawing is as it was`, shown && behind.count === 1 && behind.chosen === (chosen ? 1 : 0), JSON.stringify(behind));
+        await key('Escape');
+        await until('the list is closed', `document.getElementById('works-window').hidden`, 5000);
+      }
+      await key('v');
+      // Its tooltip over the letters, as any button's.
+      wc.sendInputEvent({ type: 'mouseMove', x: 640, y: 500 });
+      await sleep(100);
+      wc.sendInputEvent({ type: 'mouseMove', x: lx - 1, y: ly });
+      wc.sendInputEvent({ type: 'mouseMove', x: lx, y: ly });
+      check('top row: the name has its tooltip over its letters too', await until('the tooltip over the letters', `(() => { const t = document.getElementById('tooltip'); return !t.hidden && t.textContent === document.getElementById('doc-name').dataset.tip; })()`, 5000));
+      wc.sendInputEvent({ type: 'mouseMove', x: 640, y: 500 });
+      await fresh();
+      await named('無題');
+    }
+    // The rest of the name's plate is only read: the drawing under it (here: under the place of the mark of unsaved changes) is worked on as anywhere else.
+    {
+      const at = await js(`(() => { const r = document.getElementById('doc-name-mark').getBoundingClientRect(); return [Math.round((r.left + r.right) / 2), Math.round((r.top + r.bottom) / 2)]; })()`);
       const [x, y] = at;
       const S = (code) => js(`(() => { const s = window.__konaiDebug.state; return ${code}; })()`);
       const m = (type, extra = {}) => wc.sendInputEvent({ type, x, y, button: 'left', clickCount: 1, ...extra });
-      check('top row: under the name\'s letters the pointer meets the canvas, not the name', await js(`document.elementFromPoint(${x}, ${y})?.id`) === 'canvas' && await js(`getComputedStyle(document.getElementById('doc-name')).pointerEvents`) === 'none', JSON.stringify(at));
+      check('top row: on the name\'s plate, beside its letters, the pointer meets the canvas, not the name', await js(`document.elementFromPoint(${x}, ${y})?.id`) === 'canvas' && await js(`getComputedStyle(document.getElementById('doc-name')).pointerEvents`) === 'none', JSON.stringify(at));
       // A box whose left side passes under the name: picked there, and moved from there. (A quarter down its side:
       // not on the handles of its corners and of its middle, which would change its size.)
       await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', key: 'under', x: ${x}, y: ${y - 30}, width: 300, height: 120 } }])`);
@@ -411,12 +444,12 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
       await js(`window.__konaiDebug.select([])`);
       await key('v');
       m('mouseMove'); m('mouseDown'); m('mouseUp');
-      const picked = await until('the box is picked by a click on the name\'s letters', `window.__konaiDebug.state.selectedIds.size === 1`, 3000);
+      const picked = await until('the box is picked by a click on the name\'s plate', `window.__konaiDebug.state.selectedIds.size === 1`, 3000);
       // (Not a double click with the click before.)
       await sleep(700);
       await drag([[x, y], [x + 20, y + 15], [x + 50, y + 40]]);
       const moved = await S(`[Math.round(s.elements[0].x), Math.round(s.elements[0].y)]`);
-      check('top row: a click on the name\'s letters picks the box under them, and a drag from there moves it', picked && moved[0] === x + 50 && moved[1] === y - 30 + 40, JSON.stringify(moved));
+      check('top row: a click on the name\'s plate picks the box under it, and a drag from there moves it', picked && moved[0] === x + 50 && moved[1] === y - 30 + 40, JSON.stringify(moved));
       // The wheel scrolls, Ctrl + the wheel zooms.
       await js(`window.__konaiDebug.select([])`);
       wc.sendInputEvent({ type: 'mouseWheel', x, y, deltaX: 0, deltaY: -120, canScroll: true });

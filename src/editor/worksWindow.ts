@@ -3,19 +3,19 @@
 // there is anything to choose, and from ファイル → 下書きの一覧…. A window over the page, made as the templates'.
 // It gives a choice back and does nothing with it: a work's id, "a new drawing", "a file to be asked for" — what
 // is done with that (and in which window) is the caller's (files.ts `chooseWork`).
-// A card shows a small picture of its drawing, drawn when the card comes into sight, one after another: a long
-// list, or drawings full of pictures, hold nothing up. The file a work belongs to is not looked at here (a folder
+// A card shows a small picture of its drawing, got when the card comes into sight, one after another: the one put
+// beside the work as its drawing was left (thumb.png: main/works.ts) — with none, it is drawn from the drawing. A
+// long list, or drawings full of pictures, hold nothing up. A draft's card has 名前を変える: the name is typed in
+// the card's place of its buttons (Enter or leaving it: taken; Esc: left as it was; nothing typed: left as it was). The file a work belongs to is not looked at here (a folder
 // that does not answer would hold the list up): it is looked at when its card is chosen (files.ts `openWork`).
 // A card's 捨てる takes its work away for good — asked first by the app itself (main/worksIpc.ts); the work of
 // the drawing that is open cannot be taken away.
 import { parse } from '../core/scene.ts';
-import { workWhen } from '../core/works.ts';
+import { WORK_THUMB_SIDE, workWhen } from '../core/works.ts';
 import type { WorkInfo } from '../core/works.ts';
 import { $ } from './editor.ts';
 import type { Editor, WorkChoice } from './editor.ts';
 
-/** A card's picture is at most this many pixels on its long side. */
-const THUMBNAIL_SIDE = 320;
 /** At most this many pictures are kept (a card's is made again when its drawing changed). */
 const THUMBNAILS_KEPT = 300;
 
@@ -71,11 +71,13 @@ export function installWorksWindow(editor: Editor): void {
         if (!made) {
           made = { url: null, paper: '#ffffff' };
           try {
-            const text = await api.workPeek(id);
+            // The picture put beside the work when its drawing was left; with none, drawn from the drawing here.
+            made.url = await api.workThumb(id).catch(() => null);
+            const text = made.url ? null : await api.workPeek(id);
             const drawing = text === null ? null : parse(text);
             if (drawing?.ok) {
               made.paper = drawing.appState.viewBackgroundColor;
-              made.url = await editor.pictureOf(drawing.elements, made.paper, THUMBNAIL_SIDE, drawing.files ?? {});
+              made.url = await editor.pictureOf(drawing.elements, made.paper, WORK_THUMB_SIDE, drawing.files ?? {});
             }
           } catch {
             // A drawing that cannot be read or drawn has no picture: its card is there all the same.
@@ -117,7 +119,42 @@ export function installWorksWindow(editor: Editor): void {
     });
     const drop = h('button', { type: 'button', class: 'wk-drop', text: '捨てる', 'data-work-drop': w.id, disabled: w.open, 'data-tip': w.open ? '開いている図は捨てられません' : file ? '保存されなかった変更だけを捨てます（ファイルは残ります）' : 'この下書きを捨てます' });
     drop.addEventListener('click', () => { void throwAway(w); });
-    return h('div', { class: 'wk-card', 'data-work': w.id, 'data-kind': file ? 'file' : 'draft', 'data-open': w.open ? 'yes' : undefined }, pick, drop);
+    // (A file's work is called by its file: only a draft is given a name here.)
+    const rename = file ? null : h('button', { type: 'button', class: 'wk-rename', text: '名前を変える', 'data-work-rename': w.id, 'data-tip': 'この下書きの名前を変えます' });
+    const acts = h('div', { class: 'wk-acts' }, rename, drop);
+    rename?.addEventListener('click', () => nameIt(w, acts));
+    return h('div', { class: 'wk-card', 'data-work': w.id, 'data-kind': file ? 'file' : 'draft', 'data-open': w.open ? 'yes' : undefined }, pick, acts);
+  }
+
+  /** 名前を変える: the draft's name is typed where its card's buttons are. */
+  function nameIt(w: WorkInfo, acts: HTMLElement) {
+    const input = h('input', { type: 'text', class: 'wk-name-input', value: w.name, maxlength: '60', 'aria-label': '下書きの名前', 'data-work-name': w.id });
+    let over = false;
+    const end = async (take: boolean) => {
+      if (over) return;
+      over = true;
+      const held = document.activeElement === input;
+      const name = input.value;
+      // (Nothing typed, or the name it has: nothing is asked of the app.)
+      if (take && api && name.trim() && name.trim() !== w.name) {
+        say('');
+        if (await api.workRename(w.id, name).catch(() => null) === null) say('名前を変えられませんでした。');
+      }
+      await reload();
+      if (held && !root.hidden) (body.querySelector<HTMLButtonElement>(`[data-work-rename="${w.id}"]`) ?? body.querySelector<HTMLButtonElement>('.wk-pick') ?? $('works-new')).focus();
+    };
+    input.addEventListener('keydown', (e) => {
+      // (Enter and Esc while letters are being composed are the input method's.)
+      if ((e.key !== 'Enter' && e.key !== 'Escape') || e.isComposing) return;
+      // (Esc here leaves the name, not the list.)
+      e.preventDefault();
+      e.stopPropagation();
+      void end(e.key === 'Enter');
+    });
+    input.addEventListener('blur', () => { void end(true); });
+    acts.replaceChildren(input);
+    input.focus();
+    input.select();
   }
 
   function render() {
@@ -184,7 +221,7 @@ export function installWorksWindow(editor: Editor): void {
   const dismiss = () => finish(atStart ? { kind: 'new' } : null);
 
   /** What Tab goes through, in its order: the cards and their 捨てる (not the ones that cannot be pressed), the buttons below, ×. */
-  const stops = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('button, [tabindex]')].filter((el) => !(el instanceof HTMLButtonElement && el.disabled) && el.tabIndex >= 0 && el.offsetParent !== null);
+  const stops = (): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('button, input, [tabindex]')].filter((el) => !(el instanceof HTMLButtonElement && el.disabled) && el.tabIndex >= 0 && el.offsetParent !== null);
 
   /** A key pressed with the focus outside the window: Esc is still heard, Tab comes back into the window, nothing else is heard. */
   function outsideKey(e: KeyboardEvent) {

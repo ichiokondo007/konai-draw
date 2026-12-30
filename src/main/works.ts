@@ -6,6 +6,8 @@
 //     <id>/meta.json       what the app knows of it: name, times, its file and whether it is saved there
 //     <id>/meta.next.json  the meta of the drawing being written, until it is put in meta.json's place
 //     <id>/images/         its pictures, one file each, written once
+//     <id>/thumb.png       a small picture of the drawing, for its card in the list — there only while it shows
+//                          the drawing that is there (a write of another drawing takes it away)
 //     imported.json        the old autosaves taken in as works (see importOld)
 //
 // There is no list beside the folders: the works there are, are the folders. What is written is written whole
@@ -29,7 +31,12 @@ import { draftLabel, draftNameFrom, draftNumbered, isWorkId, workIdFrom } from '
 import type { NewWork, WorkInfo } from '../core/works.ts';
 
 export const WORKS_DIR = 'works';
-const DRAWING = 'drawing.konai', META = 'meta.json', NEXT = 'meta.next.json', IMAGES = 'images', IMPORTED = 'imported.json';
+const DRAWING = 'drawing.konai', META = 'meta.json', NEXT = 'meta.next.json', IMAGES = 'images', IMPORTED = 'imported.json', THUMB = 'thumb.png';
+/** A work's small picture is at most this long (bytes): a longer one is not written, nor read. */
+export const THUMB_MAX_BYTES = 2 * 1024 * 1024;
+/** How a PNG begins. */
+const PNG_BEGINS = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const isPng = (data: Uint8Array): boolean => data.length > PNG_BEGINS.length && data.length <= THUMB_MAX_BYTES && PNG_BEGINS.equals(data.subarray(0, PNG_BEGINS.length));
 /** A folder being taken away; and one an old autosave is being taken in to (not a work until it has its id for a name). */
 const TRASH = '.trash-', TAKING_IN = '.import-';
 /** What konai-draw up to 0.9.6 wrote: read when it is taken in, never written, never taken away. */
@@ -130,6 +137,21 @@ export interface Works {
    * it was), or it is no file's work.
    */
   asDraft(id: string): Promise<{ name: string; elements: number; file: string } | null>;
+  /**
+   * The small picture (a PNG) of the drawing of work `id` as it is there now, for its card: put beside the drawing.
+   * It is the caller's to give it right after it wrote that drawing; the next write of another drawing takes it
+   * away. False when it was not written (no such work, no PNG, too long, a disk that cannot be written): the work
+   * is as it was, and its card is drawn from its drawing.
+   */
+  thumb(id: string, png: Uint8Array): Promise<boolean>;
+  /** That picture; null: there is none. */
+  thumbOf(id: string): Promise<Uint8Array | null>;
+  /**
+   * The draft `id` bears `name` from here on (as draftNameFrom leaves it; with nothing left of it the draft keeps
+   * the name it has). Only its meta is written. Resolves to what it is called now; null: it is no draft (a
+   * file's work is called by its file), there is no such work, or the name could not be written.
+   */
+  rename(id: string, name: string): Promise<string | null>;
   /** Work `id` is taken away, folder and all. False when it could not be. */
   discard(id: string): Promise<boolean>;
   /** The window that had work `id` is gone: a new draft that was never written is no work any more — its name (無題 N) is free for the next. */
@@ -417,7 +439,8 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
           // A file's work bears none (its file's name says what it is) — nor does a draft that was a file's work
           // (the file changed, or is gone): it says where it is from (`origin`).
           const wasFile = !!prev && (prev.file !== null || prev.origin !== null);
-          const name = link || wasFile ? '' : prev?.name || named.get(id) || await naming.take('name', freeName);
+          // (But for the name a person gave it since: `rename`.)
+          const name = link ? '' : prev?.name || (wasFile ? '' : named.get(id) || await naming.take('name', freeName));
           const file = link ? { path: link.file, real: await realOf(link.file), revision: link.revision } : null;
           const meta: WorkMeta = {
             version: 1, id, name,
@@ -436,6 +459,8 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
           // of that drawing there, and it is believed (`look`). Before the drawing is there it speaks of no drawing.
           await put(path.join(dir, NEXT), JSON.stringify(meta));
           noted = true;
+          // (The small picture shows the drawing that was there: with another drawing it goes — its card is drawn from the drawing until a new one is given.)
+          if (prev?.drawing !== meta.drawing) await fs.rm(path.join(dir, THUMB), { force: true }).catch(() => undefined);
           await put(path.join(dir, DRAWING), text);
           drawn = true;
           await replaceFile(path.join(dir, NEXT), path.join(dir, META), { rename, keep: true });
@@ -573,6 +598,65 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
     },
 
     discard,
+
+    thumb(id, png) {
+      if (!isWorkId(id) || !isPng(png)) return Promise.resolve(false);
+      return turns.take(id, async () => {
+        if (gone.has(id)) return false;
+        const file = path.join(dirOf(id), THUMB), tmp = `${file}.tmp`;
+        try {
+          // (Only beside a drawing: a folder is not made for a picture.)
+          await fs.access(path.join(dirOf(id), DRAWING));
+          await fs.writeFile(tmp, png);
+          await replaceFile(tmp, file, { rename });
+          return true;
+        } catch {
+          await fs.rm(tmp, { force: true }).catch(() => undefined);
+          return false;
+        }
+      });
+    },
+
+    async thumbOf(id) {
+      if (!isWorkId(id)) return null;
+      try {
+        const file = path.join(dirOf(id), THUMB);
+        if ((await fs.stat(file)).size > THUMB_MAX_BYTES) return null;
+        const png = await fs.readFile(file);
+        return isPng(png) ? png : null;
+      } catch {
+        return null;
+      }
+    },
+
+    rename(id, given) {
+      if (!isWorkId(id)) return Promise.resolve(null);
+      return turns.take(id, async () => {
+        if (gone.has(id)) return null;
+        const name = draftNameFrom(given);
+        const got = await lookWhole(id);
+        // Not written yet (a new draft of a window): the name kept for it is the one it will be written with.
+        if (got.text === null) {
+          if (got.unread || !named.has(id)) return null;
+          if (name) named.set(id, name);
+          return named.get(id) ?? null;
+        }
+        if (got.elements === null || got.meta?.file) return null;
+        const was = draftLabel(got.meta?.name ?? '', got.meta?.origin ?? null);
+        if (!name || name === got.meta?.name) return was;
+        // (With no meta that is believed it is a draft, somebody's: it gets one, of the drawing that is there.)
+        const next: WorkMeta = got.meta
+          ? { ...got.meta, name }
+          : { version: 1, id, name, createdAt: got.at, updatedAt: got.at, file: null, dirty: true, touched: true, elements: got.elements, drawing: revisionOfText(got.text), origin: null };
+        try {
+          await put(path.join(dirOf(id), META), JSON.stringify(next));
+        } catch {
+          return null;
+        }
+        known.set(id, next);
+        return name;
+      });
+    },
 
     async tidy(keep) {
       const went: string[] = [];
