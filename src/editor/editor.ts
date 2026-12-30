@@ -42,6 +42,7 @@ import type { LiveConflict, LivePrefs } from '../core/liveSync.ts';
 import type { LiveChange } from '../konai-api.ts';
 import { emptySettings } from '../core/settings.ts';
 import { docName } from '../core/topRow.ts';
+import { WORK_THUMB_SIDE } from '../core/works.ts';
 import type { DocName } from '../core/topRow.ts';
 import type { Settings } from '../core/settings.ts';
 import { centerOf, selectionFrame, normalizeAngle, outerBounds, rotatePoint } from '../core/rotate.ts';
@@ -83,6 +84,8 @@ export { isTool } from '../core/tools.ts';
 
 const APP_NAME = 'konai-draw';
 const AUTOSAVE_DELAY = 1000;
+/** How long a work's small picture is waited for when its drawing is left or its window closes (ms): one that takes longer is left out. */
+const THUMB_WAIT_MS = 800;
 
 /** The element with this id in index.html. Boundary: the page is ours, so the id says what element it is. */
 export function $<T extends HTMLElement>(id: string): T {
@@ -384,6 +387,14 @@ export interface Editor {
   startAutosave(): void;
   /** Write the autosave now instead of when the timer runs out. */
   flushAutosave(): Promise<void>;
+  /**
+   * The window closes: the autosave is written now, and — after it, when the work is one a list would show — the
+   * small picture of the drawing is put beside it (its card shows that). The picture holds nothing up for long:
+   * one that is not made in time, or cannot be written, is left out, and the card is drawn from the drawing.
+   */
+  flushAtClose(): Promise<void>;
+  /** The draft `id` was given the name `name` in a list of drafts: when it is the open drawing, the top left and the title say so. */
+  workRenamed(id: string, name: string): void;
   /**
    * Another drawing comes into the window (called before anything of the one there is changed): the work of the
    * one before is left — written a last time and kept when it is a draft somebody drew in, else taken away — and
@@ -1010,6 +1021,18 @@ export function createEditor(): Editor {
   /** What is asked of the works, one after another: the last write of a drawing that is left comes before anything of the one after it. */
   let writingWork: Promise<void> = Promise.resolve();
   const inTurn = (job: () => Promise<void>): Promise<void> => (writingWork = writingWork.then(job).catch(() => undefined));
+  /**
+   * A small picture of the drawing as it is in this moment (a PNG's data URL), for its work's card; null: nothing
+   * to show, it could not be drawn — or not within THUMB_WAIT_MS (what waits for it waits no longer).
+   */
+  function pictureNow(): Promise<string | null> {
+    if (state.elements.length === 0) return Promise.resolve(null);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // (What is drawn is taken now: another drawing may be in the window a moment later.)
+    const elements = state.elements, paper = state.background, files = images.files();
+    const drawn = Promise.resolve().then(() => editor.pictureOf(elements, paper, WORK_THUMB_SIDE, files)).catch(() => null);
+    return Promise.race([drawn, new Promise<null>((resolve) => { timer = setTimeout(resolve, THUMB_WAIT_MS, null); })]).finally(() => clearTimeout(timer));
+  }
   /** Somebody drew in the open drawing at some time. */
   const touchedNow = (): boolean => workTouched || state.edits !== workFrom;
   const workKept = (): boolean => !state.filePath && touchedNow() && state.elements.length > 0;
@@ -1034,11 +1057,16 @@ export function createEditor(): Editor {
         const files = images.files();
         const pictures = state.elements.flatMap((el) => (el.type === 'image' && !autosavedImages.has(el.fileId) && files[el.fileId] ? [[el.fileId, files[el.fileId]] as const] : []));
         const text = serialize(state.elements, appStateNow()), said = saidNow();
+        // (Its small picture, as it is left: begun now, while the drawing is still the one in the window.)
+        const picture = pictureNow();
         void inTurn(async () => {
           // (Drawn in and left before it had its work — within a moment of coming: it gets one now.)
           const id = left ?? (await api.workNew({ draft: true })).id;
           for (const [fileId, entry] of pictures) await api.workImage(id, fileId, entry);
-          await api.workWrite(id, text, said);
+          const written = await api.workWrite(id, text, said);
+          // The picture comes after the drawing is kept, and is not needed: without it the card is drawn from the drawing.
+          const png = written ? await picture : null;
+          if (png) await api.workThumbPut(id, png).catch(() => false);
           await api.workLeave(id);
         });
       } else if (left) {
@@ -1184,6 +1212,27 @@ export function createEditor(): Editor {
   function flushAutosave() {
     clearTimeout(autosaveTimer);
     return writeAutosave();
+  }
+
+  function flushAtClose(): Promise<void> {
+    if (!api || !autosaveStarted) return Promise.resolve();
+    clearTimeout(autosaveTimer);
+    const no = workNo, edits = state.edits;
+    // (Only for a work a list would show: a draft that is kept, a file's with changes not saved.)
+    const picture = (state.filePath ? state.dirty : workKept()) ? pictureNow() : Promise.resolve(null);
+    return writeAutosave().then(() => inTurn(async () => {
+      const id = workId;
+      // (Only of the drawing that is written: the picture is of the drawing as it was when the closing began.)
+      if (no !== workNo || id === null || workWritten !== edits || state.edits !== edits) return;
+      const png = await picture;
+      if (png) await api.workThumbPut(id, png).catch(() => false);
+    }));
+  }
+
+  function workRenamed(id: string, name: string) {
+    if (id !== workId || state.filePath || !name) return;
+    workName = name;
+    updateTitle();
   }
 
   const sceneText = () => serialize(state.elements, appStateNow(), images.files());
@@ -1342,7 +1391,7 @@ export function createEditor(): Editor {
     spaceDown: false,
     nudging: false,
     pointerScreen: null,
-    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave, leaveWork, workFresh, keepWork, workKept, workId: () => workId, workName: () => workName,
+    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave, flushAtClose, workRenamed, leaveWork, workFresh, keepWork, workKept, workId: () => workId, workName: () => workName,
     sceneText, markChanged, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),

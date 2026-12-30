@@ -26,6 +26,9 @@ export function workIdFrom(now: number, random: Uint8Array): string {
   return time + rest;
 }
 
+/** A work's small picture (its card in the list of drafts) is at most this many pixels on its long side. */
+export const WORK_THUMB_SIDE = 320;
+
 /** The name of a draft that has none of its own. */
 export const UNTITLED_DRAFT = '無題';
 /** The names drafts are given: 無題 1, 無題 2… — the first no draft has (main/works.ts). */

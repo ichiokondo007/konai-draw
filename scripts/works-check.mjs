@@ -21,7 +21,10 @@
 //     for a write that is under way;
 //   - a file is opened with its changes that were not saved, and a bar that stays says so; 保存済みの中身に戻す
 //     (asked first; never without the file); a file that changed meanwhile is opened as it is, never written, and
-//     the changes are a draft from then on; two works of one file; 名前を付けて保存 under another name.
+//     the changes are a draft from then on; two works of one file; 名前を付けて保存 under another name;
+//   - a draft that is left, or whose window closes, has a small picture beside it, which its card shows — and
+//     nothing waits for one that cannot be written; a draft is given a name on its card, and the window that has
+//     it open says so; the name at the top left opens the list; a closing window waits for the preferences.
 // Each start is one step of scripts/works/main.cjs. `npm run works-check`.
 import { spawnSync } from 'node:child_process';
 import { execFileSync } from 'node:child_process';
@@ -398,6 +401,17 @@ if (wanted('save-as')) {
   rmSync(G, { force: true });
   start('save-as', profile);
   check('the file before is as it was saved, the new one has the change, and no changes are left over', texts(readFileSync(F, 'utf8')) === 'one' && texts(readFileSync(G, 'utf8')) === 'one,x' && fileChanges(profile) === '', `[${fileChanges(profile)}]`);
+}
+// ---- the small pictures of the drafts, their names, the name at the top left; the preferences at closing ----
+if (wanted('finish')) {
+  const profile = join(dir, 'finish');
+  mkdirSync(profile);
+  start('thumbs', profile);
+  start('thumbs-after', profile);
+  start('rename', profile);
+  check('after the app has ended: the drafts are kept by the names they were given', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).sort().join(' / ') === '全体図=a,more / 無題 2=b,c,d', JSON.stringify(kept.works(profile).map((w) => w.meta)));
+  mkdirSync(join(dir, 'prefs-late'));
+  start('prefs-late', join(dir, 'prefs-late'));
 }
 // (Only where two paths that differ in the case of their letters name one file.)
 // ---- two windows: each has its drawing and its work; a work is open in one window ----

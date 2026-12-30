@@ -1,6 +1,9 @@
 // The top row beside the two bars: the drawing's name at the top left, the zoom's buttons right of the bars.
 // The name is only read: it takes no click, drag, wheel or right click (CSS: pointer-events none), so the drawing
 // under it is worked on as anywhere else; its tooltip is shown by where the pointer is (tooltips.ts).
+// Pressed, it opens the list of drafts — told the same way, by where the pointer is: a press on the canvas inside
+// the name's box that was nothing to the drawing (the selection tool or the hand, nothing chosen before or after,
+// no drag, nothing changed). A press that chooses, moves or draws something there is the drawing's, as before.
 // The bars stay where they are (centred); the name takes the room left of them, cut short with … when long, and
 // the zoom's buttons stand right of them — or, with no room there (a narrow window, a drawer beside the bars), at
 // the bottom left. Where each goes is worked out in core/topRow.ts from what is measured here.
@@ -10,6 +13,8 @@ import { contrast } from '../core/warnings.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
 
+/** A press on the name that moved further than this (px) is a drag: the drawing's. */
+const NAME_PRESS_SLOP = 4;
 /** The name's ink on a light paper and on a dark one. */
 const INK = '#23272b', INK_ON_DARK = '#f1f3f5';
 
@@ -67,6 +72,30 @@ export function installTopRow(editor: Editor): void {
     // drawer is open (the bars reach as far) or the zoom's buttons are in its place (and under the toast's place below them).
     root.style.setProperty('--live-top', state.libraryOpen || state.chatOpen || placed.liveBelow ? '114px' : '22px');
   }
+
+  /** The press that may be the name's: where it began, and the drawing's count of changes then. */
+  let pressed: { id: number; x: number; y: number; edits: number } | null = null;
+  const onName = (e: PointerEvent): boolean => {
+    if (name.hidden) return false;
+    const r = name.getBoundingClientRect();
+    return r.width > 0 && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+  };
+  /** Nothing is chosen, typed or under way, with a tool whose press on nothing does nothing. */
+  const idle = (): boolean => (state.tool === 'selection' || state.tool === 'hand') && state.selectedIds.size === 0 && !editor.editing && !editor.action;
+  // (Before the canvas hears of it: what was chosen before the press is looked at.)
+  window.addEventListener('pointerdown', (e) => {
+    pressed = e.target === editor.canvas && e.button === 0 && e.isPrimary && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey && onName(e) && idle()
+      ? { id: e.pointerId, x: e.clientX, y: e.clientY, edits: state.edits }
+      : null;
+  }, true);
+  // (After the canvas has ended what the press was.)
+  window.addEventListener('pointerup', (e) => {
+    const was = pressed;
+    pressed = null;
+    if (!was || e.pointerId !== was.id || e.target !== editor.canvas || Math.hypot(e.clientX - was.x, e.clientY - was.y) > NAME_PRESS_SLOP) return;
+    if (!onName(e) || !idle() || state.edits !== was.edits || editor.worksShown()) return;
+    void editor.chooseWork().catch(() => undefined);
+  });
 
   editor.showDocName = showDocName;
   editor.showPaper = showPaper;

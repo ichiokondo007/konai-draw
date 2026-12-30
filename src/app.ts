@@ -175,10 +175,12 @@ async function start() {
       editor.endNudge();
       editor.cancelTableColors();
       if (editor.editing) editor.finishEditing();
-      await editor.flushAutosave();
+      // (With the small picture of the drawing for its card, when it is kept: editor.ts `flushAtClose`.)
+      await editor.flushAtClose();
       // A save being written is let end (the window waits a little, not for ever): the autosave then says it is saved.
       await editor.savesOver();
     });
+    api.onWorkRenamed((id, name) => editor.workRenamed(id, name));
     try {
       const prefs = await api.loadPrefs();
       if (prefs.currentStyle && typeof prefs.currentStyle === 'object') {

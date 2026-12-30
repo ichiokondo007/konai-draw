@@ -244,6 +244,14 @@ export interface KonaiApi {
   worksList(): Promise<WorkInfo[]>;
   /** The drawing of work `id` to look at (for its small picture): nothing is held or changed. Null: not to be read. */
   workPeek(id: string): Promise<string | null>;
+  /** The small picture of work `id` as it was left (a PNG's data URL), for its card; null: it has none. */
+  workThumb(id: string): Promise<string | null>;
+  /** The small picture (a PNG's data URL) of the drawing of work `id`, which this window holds and has just written. False: not kept. */
+  workThumbPut(id: string, png: string): Promise<boolean>;
+  /** The draft `id` is called `name` from here on (nothing left of the name: it keeps the one it has). Resolves to what it is called now; null: not renamed (a file's work, no such work). */
+  workRename(id: string, name: string): Promise<string | null>;
+  /** `callback`: the draft `id`, open in this window, was given the name `name` in a list of drafts. */
+  onWorkRenamed(callback: (id: string, name: string) => void): void;
   /** This window lets go of work `id`, which it holds: the work is kept, and is open no more. */
   workLeave(id: string): Promise<boolean>;
   /** The work that holds the changes of `file` that were not saved the time before (no window has it open); null: none. */

@@ -415,8 +415,9 @@ function createWindow(asked: string | null = null): Shown {
       let wait: NodeJS.Timeout | undefined;
       if (endingUnasked()) return close();
       // A page that was not done in time may have a work half written (the drawing, not yet its meta): that write is let finish.
+      // So are the preferences the page asked to be saved (asked before it said it has written: the last window's go with the app else).
       wait = setTimeout(close, WORK_WRITE_WAIT);
-      void worksSettled().then(close);
+      void Promise.all([worksSettled(), prefsSaved]).then(close);
     };
     // (Each page says for itself that it has written.)
     const heard = (e: IpcMainEvent): void => { if (e.sender === page) finish(); };
@@ -1092,6 +1093,10 @@ const worksSettled = registerWorksIpc({
     const other = holderOf(keyOf(await realOf(file)), shownOf(page));
     if (other) front(other);
     return other !== null;
+  },
+  renamed: (pageId, id, name) => {
+    const page = windows.get(pageId)?.win.webContents;
+    if (page && !page.isDestroyed()) page.send('work-renamed', id, name);
   },
   ask: async (options, page) => (await showMessageBox(options, page)).response,
 });

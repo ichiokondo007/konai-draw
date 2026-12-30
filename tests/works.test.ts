@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { LEFT_AFTER_MS, PEEK_PICTURES_BYTES, WORKS_DIR, createWorks } from '../src/main/works.ts';
+import { LEFT_AFTER_MS, PEEK_PICTURES_BYTES, THUMB_MAX_BYTES, WORKS_DIR, createWorks } from '../src/main/works.ts';
 import type { WorkMeta, WorkWrite, WorksHow } from '../src/main/works.ts';
 import { noteAutosaveFile } from '../src/main/reopen.ts';
 import { revisionOfText } from '../src/main/liveWatch.ts';
@@ -755,4 +755,85 @@ test('the works of a file: on Windows a path names the same file in capitals and
     assert.deepEqual(await works.ofFile(join(dir, 'fig.KONAI')), same ? [id] : [], platform);
     assert.deepEqual(await works.ofFile(join(dir, 'other.konai')), [], platform);
   }
+}));
+
+test('a work\'s small picture: kept beside its drawing, gone with the next drawing; never in the way of the work', sandbox(async (userData) => {
+  const works = createWorks(userData);
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('a picture')]);
+  const { id } = await works.create(true);
+  // (No drawing yet: no folder is made for a picture.)
+  assert.equal(await works.thumb(id, png), false);
+  assert.deepEqual(names(userData), []);
+  await works.write(id, drawing(1), DRAFT);
+  assert.equal(await works.thumbOf(id), null);
+  assert.equal(await works.thumb(id, png), true);
+  assert.deepEqual(await works.thumbOf(id), png);
+  // Written again as it is: the picture is of that drawing still. Another drawing: it is not, and goes.
+  await works.write(id, drawing(1), DRAFT);
+  assert.deepEqual(await works.thumbOf(id), png);
+  await works.write(id, drawing(2), DRAFT);
+  assert.equal(await works.thumbOf(id), null);
+  assert.equal(existsSync(join(worksDir(userData), id, 'thumb.png')), false);
+  // What is no PNG, is too long, or names no work is not written; a damaged one is not given.
+  assert.equal(await works.thumb(id, Buffer.from('not a picture')), false);
+  assert.equal(await works.thumb(id, Buffer.concat([png, Buffer.alloc(THUMB_MAX_BYTES)])), false);
+  assert.equal(await works.thumb('../x', png), false);
+  writeFileSync(join(worksDir(userData), id, 'thumb.png'), 'damaged');
+  assert.equal(await works.thumbOf(id), null);
+  // A picture that cannot be put in its place: the work is as it was, and nothing is left beside it.
+  const stuck = createWorks(userData, { rename: async (from, to) => { if (basename(to) === 'thumb.png') throw coded('EIO'); await fs.rename(from, to); } });
+  rmSync(join(worksDir(userData), id, 'thumb.png'));
+  assert.equal(await stuck.thumb(id, png), false);
+  assert.deepEqual(readdirSync(join(worksDir(userData), id)).sort(), ['drawing.konai', 'meta.json']);
+  assert.equal((await stuck.read(id))?.meta?.name, '無題 1');
+  // Taken away with its work.
+  await works.thumb(id, png);
+  await works.discard(id);
+  assert.deepEqual(names(userData), []);
+}));
+
+test('a draft is given a name: kept through its writes, in the list; an empty name leaves it; a file\'s work is not renamed', sandbox(async (userData, dir) => {
+  const works = createWorks(userData);
+  const { id } = await works.create(true);
+  // Not written yet: the name is the one it is written with.
+  assert.equal(await works.rename(id, '  図の/案  '), '図の 案');
+  await works.write(id, drawing(1), DRAFT);
+  assert.equal(metaOf(userData, id).name, '図の 案');
+  const before = readFileSync(join(worksDir(userData), id, 'drawing.konai'), 'utf8'), at = metaOf(userData, id).updatedAt;
+  assert.equal(await works.rename(id, '構成図'), '構成図');
+  assert.equal(metaOf(userData, id).name, '構成図');
+  // Only the meta is written: the drawing and the time of its last change are as they were.
+  assert.equal(readFileSync(join(worksDir(userData), id, 'drawing.konai'), 'utf8'), before);
+  assert.equal(metaOf(userData, id).updatedAt, at);
+  // Nothing left of the name: it keeps the one it has.
+  assert.equal(await works.rename(id, '   '), '構成図');
+  assert.equal(await works.rename(id, '///'), '構成図');
+  // The next write (the window that has it open knows nothing of the name) keeps it; so does an app started later.
+  await works.write(id, drawing(2), DRAFT);
+  assert.equal(metaOf(userData, id).name, '構成図');
+  assert.deepEqual((await createWorks(userData).list()).map((w) => w.name), ['構成図']);
+  // The name is in use: the next new draft is 無題 1 all the same, and one named 無題 1 by a person is passed over.
+  assert.equal(await works.rename(id, '無題 1'), '無題 1');
+  assert.equal((await works.create(true)).name, '無題 2');
+  // A file's work is called by its file. Made a draft (the file changed), it says where it is from — until it is given a name, which it keeps.
+  const file = join(dir, 'a.konai');
+  writeFileSync(file, drawing(1));
+  const { id: of } = await works.create(false);
+  await works.write(of, drawing(3), { link: { file, revision: 'abc', dirty: true }, dirty: true, touched: true, changed: true });
+  assert.equal(await works.rename(of, '別の名前'), null);
+  assert.equal(metaOf(userData, of).name, '');
+  await works.asDraft(of);
+  assert.equal(await works.rename(of, ''), 'a（保存されなかった変更）');
+  assert.equal(await works.rename(of, '控えの図'), '控えの図');
+  await works.write(of, drawing(4), DRAFT);
+  assert.equal(metaOf(userData, of).name, '控えの図');
+  assert.equal(metaOf(userData, of).origin, 'a.konai');
+  // A work with no meta that is believed is a draft: it gets one with its name. No such work, no id: nothing.
+  const { id: bare } = await works.create(true);
+  await works.write(bare, drawing(1), DRAFT);
+  rmSync(join(worksDir(userData), bare, 'meta.json'));
+  assert.equal(await createWorks(userData).rename(bare, '拾った図'), '拾った図');
+  assert.equal(metaOf(userData, bare).name, '拾った図');
+  assert.equal(await works.rename('01JGQ2X4ABCDEFGHJKMNPQRSTV', 'x'), null);
+  assert.equal(await works.rename('../x', 'x'), null);
 }));
