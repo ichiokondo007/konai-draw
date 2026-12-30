@@ -51,6 +51,8 @@ export function installTooltips(): void {
     return r.width > 0 && e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
   };
   document.addEventListener('pointermove', (e) => {
+    // (Over a part of such an element that does take the pointer — the name's letters — the tooltip is shown as any element's: above.)
+    if (e.target instanceof Node && through.some((t) => t.contains(e.target as Node))) return;
     const el = e.pointerType !== 'touch' && e.target instanceof HTMLCanvasElement ? through.find((t) => over(t, e)) ?? null : null;
     if (!el || el !== putAway) putAway = null;
     if (!el) { if (tipTarget && through.includes(tipTarget)) hideTooltip(); return; }

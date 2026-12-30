@@ -1131,7 +1131,7 @@ app.whenReady().then(async () => {
     check('drawn on in the window that has it open: it is kept by its new name', await keptWith('more') && await waitFor(() => metaName(one) === '全体図', 10000), String(metaName(one)));
     win2.close();
     await waitFor(() => BrowserWindow.getAllWindows().length === 1, 15000);
-    // The name at the top left, pressed: the list of drafts. (The name takes no pointer: the press is the canvas's.)
+    // The name at the top left, pressed: the list of drafts.
     const press = async (x, y, to = null) => {
       const ev = (type, px, py) => wc.sendInputEvent({ type, x: Math.round(px), y: Math.round(py), button: 'left', clickCount: 1 });
       ev('mouseMove', x, y);
@@ -1145,16 +1145,16 @@ app.whenReady().then(async () => {
     if (await js(`document.getElementById('doc-name').hidden`)) console.log(`     (the name has no room in this window — ${win.getContentSize().join('x')}: its press is not looked at here)`);
     else {
       const [nx, ny] = await js(`(() => { const r = document.getElementById('doc-name-text').getBoundingClientRect(); return [(r.left + r.right) / 2, (r.top + r.bottom) / 2]; })()`);
-      await js(`(() => { const d = window.__konaiDebug; d.select([]); document.getElementById('canvas').focus(); })()`);
       const tip = await js(`document.getElementById('doc-name').dataset.tip`);
-      await press(nx, ny, [nx + 60, ny + 40]);
-      await sleep(300);
-      check('a drag that begins on the name is the drawing\'s: no list', !(await listShown()));
+      // (With something chosen, and a tool that draws: the press is the name's all the same.)
+      await js(`document.getElementById('canvas').focus()`);
+      wc.sendInputEvent({ type: 'keyDown', keyCode: 'r' });
+      wc.sendInputEvent({ type: 'char', keyCode: 'r' });
+      wc.sendInputEvent({ type: 'keyUp', keyCode: 'r' });
+      await until(`window.__konaiDebug.state.tool === 'rectangle'`, 5000);
       await js(`(() => { const d = window.__konaiDebug; d.select([d.state.elements[0].id]); })()`);
       await press(nx, ny);
-      check('a press on the name with something chosen takes the choice away, as a press on nothing does: no list', await until(`window.__konaiDebug.state.selectedIds.size === 0`, 5000) && !(await listShown()));
-      await press(nx, ny);
-      check('the name at the top left is pressed: the list of drafts, with the open drawing in it — and the name takes no pointer still, its tooltip as it was', await until(`!document.getElementById('works-window').hidden`, 10000) && said(await cards()) === 'draft:全体図(open) | draft:無題 2' && await js(`getComputedStyle(document.getElementById('doc-name')).pointerEvents`) === 'none' && await js(`document.getElementById('doc-name').dataset.tip`) === tip && tip.includes('全体図'), `${said(await cards())} ${tip}`);
+      check('the name at the top left is pressed — a box chosen, a tool that draws in hand: the list of drafts, with the open drawing in it; the drawing and what is chosen are as they were, the tooltip too', await until(`!document.getElementById('works-window').hidden`, 10000) && said(await cards()) === 'draft:全体図(open) | draft:無題 2' && await js(`window.__konaiDebug.state.selectedIds.size`) === 1 && (await now()).count === 2 && await js(`document.getElementById('doc-name').dataset.tip`) === tip && tip.includes('全体図'), `${said(await cards())} ${JSON.stringify(await now())}`);
       await esc();
       check('Esc: the drawing is as it was', (await now()).texts === 'a,more' && (await now()).work === one, JSON.stringify(await now()));
     }
