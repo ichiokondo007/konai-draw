@@ -195,7 +195,8 @@ fs.promises.rename = async (from, to) => {
     if (slowDisk.thumb === 'hangs') await new Promise(() => undefined);
     throw Object.assign(new Error('EIO: the picture cannot be written'), { code: 'EIO' });
   }
-  if (gate.dieAtFile && String(to) === path.join(work, 'f.konai')) { console.log('END 0 failed'); process.kill(process.pid, 'SIGKILL'); await sleep(60000); }
+  // (By its name: the file is written where it really is — a path with its links followed, its short names written out.)
+  if (gate.dieAtFile && path.basename(String(to)) === 'f.konai') { console.log('END 0 failed'); process.kill(process.pid, 'SIGKILL'); await sleep(60000); }
   if (slowDisk.metaLate && path.basename(String(to)) === 'meta.json') await (slowDisk.metaLate === Infinity ? new Promise(() => undefined) : sleep(slowDisk.metaLate));
   return renameWas(from, to);
 };
