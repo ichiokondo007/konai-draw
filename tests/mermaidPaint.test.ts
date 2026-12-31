@@ -174,13 +174,13 @@ test('on the paper a colour is as picked; on a fill, lines and words are made to
   assert.equal(one(words(await painted('flowchart LR\n a', { strokeColor: '#222266', backgroundColor: '#222266' }))).color, '#ffffff');
 });
 
-test('a line over a dark band: seen there, unless it runs over the paper as well', async () => {
+test('a line over a dark band is seen there, one that runs over the paper as well on both', async () => {
   const text = 'sequenceDiagram\n A->>B: x\n rect rgb(20,20,40)\n A->>B: y\n end\n A->>B: z', all = await painted(text);
   const lines = shapes(all, inRole('messageLine0'));
   assert.deepEqual(lines.map((p) => p.stroke), [INK, '#ffffff', INK]);
   assert.deepEqual([one(words(all, 'y')).color, one(words(all, 'z')).color], ['#ffffff', INK]);
-  // A lifeline crosses the band and the paper: white would be lost on the paper.
-  assert.equal(one(shapes(all, inRole('actor-line'))).stroke, INK);
+  // A lifeline crosses the band and the paper: white would be lost on the paper, ink on the band.
+  assert.equal(one(shapes(all, inRole('actor-line'))).stroke, '#868e96');
 });
 
 test('colours the text writes: lines as written, words only where they cannot be seen', async () => {
@@ -222,11 +222,18 @@ test('a table filled dark: every one of its lines is seen, whatever its columns'
   assert.equal(seen, 60);
 });
 
-test('a line out of a light frame on dark paper: no colour is seen on both, so it stays as picked', async () => {
+test('a line out of a frame that neither ink nor white is seen on together with the paper is grey', async () => {
   const all = await painted('flowchart LR\n subgraph G\n a\n end\n a --> b\n style G fill:#eeffee', { strokeColor: '#ffffff' }, '#16161e');
-  assert.equal(one(shapes(all, (p) => p.part.thing?.section === 'edgePaths')).stroke, '#ffffff');
+  assert.equal(one(shapes(all, (p) => p.part.thing?.section === 'edgePaths')).stroke, '#868e96');
   const long = await painted('flowchart LR\n subgraph G\n a --> x\n end\n a -->|w| b\n style G fill:#eeffee', { strokeColor: '#ffffff' }, '#16161e');
-  assert.deepEqual(['e:a>x', 'e:a>b'].map((id) => one(shapes(long, ofThing(id))).stroke), [INK, '#ffffff']);
+  assert.deepEqual(['e:a>x', 'e:a>b'].map((id) => one(shapes(long, ofThing(id))).stroke), [INK, '#868e96']);
+  const dark = await painted('flowchart LR\n subgraph G\n a\n end\n a --> b\n style G fill:#1b1b3a');
+  assert.equal(one(shapes(dark, ofThing('e:a>b'))).stroke, '#868e96');
+  // Where grey is not seen either it is as picked; one the text writes always is.
+  const three = await painted('flowchart LR\n subgraph G\n subgraph H\n a\n end\n end\n a --> b\n style G fill:#868e96\n style H fill:#101010', { strokeColor: '#123456' });
+  assert.equal(one(shapes(three, ofThing('e:a>b'))).stroke, '#123456');
+  const written = await painted('flowchart LR\n subgraph G\n a\n end\n a --> b\n style G fill:#1b1b3a\n linkStyle 0 stroke:#1e1e1e');
+  assert.equal(one(shapes(written, ofThing('e:a>b'))).stroke, INK);
 });
 
 test('words in their line\'s colour are seen too, and said; the line stays as written', async () => {
@@ -260,4 +267,37 @@ test('the lines of a theme the text names are seen on the paper; those it writes
   // Its head is in the line's colour.
   const heads = shapes(await painted('%%{init: {"theme":"dark"}}%%\nsequenceDiagram\n A->>B: x'), (p) => p.part.thing?.section === 'messages');
   assert.deepEqual([...new Set(heads.flatMap((p) => [p.stroke, p.fill]).filter(Boolean))], [INK]);
+});
+
+/** Boxes and frames neither whose fill nor whose line is seen on what is right under them. */
+function lost(all: Painted[], paper: string): string[] {
+  const grounds: { x: number; y: number; w: number; h: number; c: string }[] = [], out: string[] = [];
+  for (const p of shapes(all, (q) => (q.role === 'box' || q.role === 'frame') && !inRole('divider')(q))) {
+    if (p.part.form !== 'rect') continue;
+    const x = p.part.x + p.part.dx, y = p.part.y + p.part.dy, w = p.part.width, h = p.part.height;
+    const on = grounds.findLast((g) => x >= g.x && y >= g.y && x + w <= g.x + g.w && y + h <= g.y + g.h)?.c ?? paper;
+    const seen = (c: string | null): boolean => c !== null && (contrast(c, on) ?? 21) >= 1.8;
+    if (!seen(p.stroke) && !seen(p.fill)) out.push(`${p.part.thing?.id} ${p.part.role} ${p.stroke} ${p.fill} on ${on}`);
+    if (p.fill) grounds.push({ x, y, w, h, c: p.fill });
+  }
+  return out;
+}
+
+test('a box in a filled frame of much the same colour has a line that is seen; one the text writes stays', async () => {
+  const text = 'flowchart LR\n subgraph G\n a --> b\n subgraph H\n c\n end\n end\n style G fill:#1b1b3a\n style H fill:#202050\n style a fill:#202050\n style b fill:#1b1b3a\n style c fill:#1b1b3a';
+  const all = await painted(text);
+  assert.deepEqual(lost(all, PAPER), []);
+  assert.deepEqual([one(shapes(all, ofThing('n:a'))).stroke, one(shapes(all, ofThing('n:a'))).fill], ['#ffffff', '#202050']);
+  assert.equal(one(shapes(await painted(`${text}\n style a stroke:#1e1e1e`), ofThing('n:a'))).stroke, INK);
+  // A box whose fill is seen keeps its line, and so does one on the paper.
+  assert.equal(one(shapes(await painted(text.replace('style a fill:#202050', 'style a fill:#ffffff')), ofThing('n:a'))).stroke, INK);
+  assert.equal(one(shapes(await painted('flowchart LR\n a\n style a fill:#fffffe', { strokeColor: '#fffffd' }), ofThing('n:a'))).stroke, '#fffffd');
+});
+
+test('no box of a theme the text names is lost in its frame or on the paper', async () => {
+  const kinds = ['flowchart LR\n subgraph G\n a --> b\n subgraph H\n c\n end\n end\n b --> d', 'stateDiagram-v2\n state S {\n x --> y\n state T {\n z\n }\n }', 'classDiagram\n namespace N {\n class A {\n +int x\n }\n }\n A <|-- B'], found: string[] = [];
+  for (const theme of ['neo', 'neo-dark', 'dark', 'default', 'forest', 'neutral']) for (const paper of [PAPER, '#16161e']) for (const text of kinds) {
+    for (const l of lost(await painted(`%%{init: {"theme":"${theme}"}}%%\n${text}`, paper === PAPER ? {} : { strokeColor: '#ffffff' }, paper), paper)) found.push(`${theme} on ${paper}: ${text.split('\n')[0]}: ${l}`);
+  }
+  assert.deepEqual(found, []);
 });

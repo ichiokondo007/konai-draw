@@ -136,7 +136,7 @@ test('a theme there is none of, its name in a label too: drawn, the label as it 
 });
 
 test('names of a theme that are none, however odd, are as none written', async () => {
-  for (const name of ['"a\\"b"', '"no\\u0041"', '"n.o (x)"']) assert.deepEqual(await said(`%%{init: {"theme":${name}}}%%\nflowchart LR\n a --> b\n style a fill:#f00`), ['n:a fill #ff0000'], name);
+  for (const name of ['null', '5', '""', '"a\\"b"', '"no\\u0041"', '"n.o (x)"']) assert.deepEqual(await said(`%%{init: {"theme":${name}}}%%\nflowchart LR\n a --> b\n style a fill:#f00`), ['n:a fill #ff0000'], name);
 });
 
 test('which colours are of the theme the text names, and which it writes itself', async () => {
@@ -153,4 +153,8 @@ test('when the text cannot be drawn in the other themes no colour is taken for i
   assert.ok(drawn.ok);
   const { parts } = mermaidParts({ svg: drawn.svg, others: () => null });
   assert.ok(parts.length > 0 && parts.every((p) => (p.type === 'text' ? p.said === null : !p.fill?.said && !p.stroke?.said && !p.strokeWidth.said)));
+});
+
+test('a theme left empty in the settings at the top is as none written', async () => {
+  for (const theme of ['theme:', 'theme: ""', "theme: ''", 'theme: null', 'theme: ~', 'theme: 7']) assert.deepEqual(await said(`---\nconfig:\n  ${theme}\n---\nflowchart LR\n a --> b`), [], theme);
 });

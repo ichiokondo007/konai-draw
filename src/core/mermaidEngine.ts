@@ -101,6 +101,9 @@ export async function loadMermaid(texts: readonly string[] = []): Promise<void> 
   await Promise.all(texts.filter((text) => text.length <= MAX_MERMAID_TEXT).map((text) => mermaid.prepare(text).catch(() => undefined)));
 }
 
+/** The SVG's own style: it has the theme's colours. */
+const styleOf = (svg: string): string => /^<svg[^>]*?\sstyle="([^"]*)"/.exec(svg)?.[1] ?? '';
+
 /**
  * The text drawn, or why it is not. Synchronous: `await loadMermaid([text])` comes first. `set`: its words' size and
  * font, where it does not write a size itself.
@@ -122,7 +125,9 @@ export function renderMermaid(text: string, set: MermaidSet = {}): MermaidResult
       try {
         const two = THEMES.slice(1).map((t) => draw(t, true));
         // It names a theme when Mermaid says that it tried to where it may not; one there is, when nothing was said against it.
-        const theme = two[0].warnings.some((w) => w.code === 'CONFIG_SECURE_KEY' && /"theme"/.test(w.message)) && !drawn.warnings.some((w) => w.code === 'THEME_UNAVAILABLE');
+        const theme = two[0].warnings.some((w) => w.code === 'CONFIG_SECURE_KEY' && /"theme"/.test(w.message)) && !drawn.warnings.some((w) => w.code === 'THEME_UNAVAILABLE')
+          // (Nor is null or a number a name — it is drawn as ours is —, or an empty one.)
+          && styleOf(drawn.svg) === styleOf(draw({ theme: 'forest', bigger: 0 }, false).svg) && !/\btheme["']?\s*:\s*(""|'')/.test(text);
         return { svgs: [...two, ...(theme ? [draw(THEMES[0], true)] : [])].map((d) => d.svg), theme };
       } catch {
         return null;

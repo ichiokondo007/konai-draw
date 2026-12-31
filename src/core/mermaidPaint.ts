@@ -92,22 +92,19 @@ const alongOf = (points: readonly Point[]): Point[] => points.slice(1).flatMap((
   return Array.from({ length: n - 1 }, (_, k) => [x + ((q[0] - x) * (k + 1)) / n, y + ((q[1] - y) * (k + 1)) / n]);
 });
 
-/** Seen on light and on dark: for a theme's line that runs over both. */
+/** Seen on light and on dark: for a line that runs over both. */
 const BETWEEN = '#868e96';
 /** How well `c` is seen where it is seen worst. */
 const worstOn = (c: string, grounds: readonly string[]): number => Math.min(...grounds.map((g) => contrast(c, g) ?? 21));
-/** `c`, or the usual ink or white — whichever is seen better on all of `grounds` — where it is seen worse than `least` on one of them (and that one is not). On the paper alone a colour stays as picked. */
+/**
+ * `c`, where it is seen worse than `least` on one of `grounds`: the usual ink or white — whichever is seen better on all
+ * of them —, else grey; `c` when that is not seen either. On the paper alone a colour stays as picked.
+ */
 function seenOn(c: string, grounds: readonly string[], paper: string, least: number): string {
-  if (grounds.every((g) => g === paper)) return c;
-  if (worstOn(c, grounds) >= least) return c;
-  const dark = worstOn(DEFAULT_STYLE.strokeColor, grounds), white = worstOn('#ffffff', grounds);
-  return Math.max(dark, white) < least ? c : dark >= white ? DEFAULT_STYLE.strokeColor : '#ffffff';
+  if (grounds.every((g) => g === paper) || worstOn(c, grounds) >= least) return c;
+  const ink = DEFAULT_STYLE.strokeColor, better = worstOn(ink, grounds) >= worstOn('#ffffff', grounds) ? ink : '#ffffff';
+  return [better, BETWEEN].find((o) => worstOn(o, grounds) >= least) ?? c;
 }
-/** A line's colour that is of the theme the text names: made for another paper, so it is seen on this one too. */
-const themeSeenOn = (c: string, grounds: readonly string[]): string => {
-  const seen = seenOn(c, grounds, '', LINE_SEEN);
-  return worstOn(seen, grounds) >= LINE_SEEN || worstOn(BETWEEN, grounds) < LINE_SEEN ? seen : BETWEEN;
-};
 
 /** With a size of the element's own the words of the lines, and the paper under them, are smaller than Mermaid set them: about their middle. */
 function smaller(parts: readonly MermaidPart[], size: number | undefined): readonly MermaidPart[] {
@@ -208,25 +205,26 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
     const width = Math.round(wide * thinner * 1000) / 1000;
     let stroke = p.stroke && width > 0 ? saidOf(p.stroke) ?? inked(inkOf(p, role)) : null;
 
-    // What stands on a fill, not on the paper, is made to be seen there (but for a line's colour that the text writes).
-    const inner = divider || inky || head || (role !== 'line' && !p.fill && !!within), sees = (coloured || inky) && (inner || role === 'line');
-    const themed = (v: Said<string> | null): boolean => (v?.said ? v : lineOf(p, role))?.theme ?? false;
-    if (themed(p.stroke) || (inky && themed(p.fill))) {
-      const on = [...new Set((p.form === 'line' || p.form === 'path' || p.form === 'polyline' ? alongOf(points) : points).map(under))];
-      // (An outline is seen by its fill, when that is.)
-      if (stroke && themed(p.stroke) && (inky || !fill || (contrast(fill, paper) ?? 21) < LINE_SEEN)) stroke = themeSeenOn(stroke, on);
-      if (inky && fill && themed(p.fill)) fill = themeSeenOn(fill, on);
-    } else if (sees) {
-      const at = p.form === 'ellipse' || (head && p.fill) || BAR.test(p.role) ? [[box.x + box.width / 2, box.y + box.height / 2] as Point] : alongOf(points), on = [...new Set((at.length ? at : points).map(under))];
-      if (stroke && !saidOf(p.stroke)) stroke = seenOn(stroke, on, paper, LINE_SEEN);
-      if (inky && fill && !saidFill) fill = seenOn(fill, on, paper, LINE_SEEN);
-    }
     const density = look[role]?.fillDensity ?? el.fillDensity, angle = look[role]?.fillAngle ?? el.fillAngle;
     const lined = fillStyle === 'solid' ? {} : { ...(density === undefined ? {} : { fillDensity: density }), ...(angle === undefined ? {} : { fillAngle: angle }) };
-    if (fill && !head) {
-      const color = onlyPaper ? paper : mixed(fill, paper, fillCoverage({ ...lined, fillStyle, strokeWidth: width || usual * thinner, roughness: el.roughness, width: box.width * scale, height: box.height * scale }));
-      grounds.push({ box, color });
-      coloured ||= color !== paper;
+    /** Its fill as it is seen. */
+    const own = !fill || head ? null : onlyPaper ? paper : mixed(fill, paper, fillCoverage({ ...lined, fillStyle, strokeWidth: width || usual * thinner, roughness: el.roughness, width: box.width * scale, height: box.height * scale }));
+
+    // ---- What is not seen on what is under it is made to be (but for a line's colour that the text writes itself) ----
+    const themed = (v: Said<string> | null): boolean => (v?.said ? v : lineOf(p, role))?.theme ?? false;
+    const mendStroke = stroke !== null && (!saidOf(p.stroke) || themed(p.stroke)), mendFill = inky && fill !== null && (!saidFill || themed(p.fill));
+    if ((mendStroke || mendFill) && (coloured || themed(p.stroke) || themed(p.fill))) {
+      const inner = DIVIDER.test(p.role) || inky || head || (!p.fill && !!within), edge = role !== 'line' && !inner && p.form !== 'line';
+      const at = edge ? points : p.form === 'ellipse' || (head && p.fill) || BAR.test(p.role) ? [[box.x + box.width / 2, box.y + box.height / 2] as Point] : alongOf(points), on = [...new Set((at.length ? at : points).map(under))];
+      // (On the paper alone what was picked stays; what a theme of the text brings was made for another paper.)
+      const mend = (c: string, v: Said<string> | null, grounds: readonly string[]): string => (themed(v) || on.some((g) => g !== paper) ? seenOn(c, grounds, '', LINE_SEEN) : c);
+      // An outline is seen by its fill, when that is; else it is to be seen on what is round it, and on the fill.
+      if (stroke && mendStroke && !(edge && own && worstOn(own, on) >= LINE_SEEN) && worstOn(stroke, on) < LINE_SEEN) stroke = mend(stroke, p.stroke, edge && own ? [...on, own] : on);
+      if (fill && mendFill) fill = mend(fill, p.fill, on);
+    }
+    if (own) {
+      grounds.push({ box, color: own });
+      coloured ||= own !== paper;
     }
     // (A table's lines come with its outline once more.)
     const d = divider && p.form === 'path' ? p.d.split(/(?=M)/).filter((s) => !/z\s*$/i.test(s)).join('') : undefined;
