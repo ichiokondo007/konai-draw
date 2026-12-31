@@ -51,6 +51,8 @@ module.exports = async function mermaid(ctx) {
     && await js(`document.activeElement.id === 'mermaid-editor-text' && ${RUN}.textContent === 'キャンバスに置く' && document.getElementById('mermaid-editor-title').textContent === 'Mermaid 図'`) && await status() === '');
   check('editor: six kinds to choose from', await js(`[...document.getElementById('mermaid-editor-kind').options].filter((o) => !o.hidden).map((o) => o.textContent).join()`) === 'フローチャート,シーケンス図,ER 図,マインドマップ,ステート図,クラス図');
   await shot('new.png');
+  const STEPS = `['undo', 'redo'].map((b) => !document.getElementById('mermaid-editor-' + b).disabled).join()`;
+  check('editor: with nothing written, 元に戻す and やり直し cannot be pressed', await js(STEPS) === 'false,false', await js(STEPS));
   for (const k of ['sequence', 'er', 'mindmap', 'state', 'class']) {
     const n = await askedIn([], async () => { await pick(k); await until(`the sample of ${k} is drawn`, `${READY} && document.getElementById('mermaid-editor-status').textContent === ''`); });
     check(`editor: the kind ${k} puts its sample in, unasked while nobody wrote`, n === 0 && await kind() === k && (await ink()).n > 1000, (await text()).split('\n')[0]);
@@ -83,7 +85,7 @@ module.exports = async function mermaid(ctx) {
   const press = () => js(`document.getElementById('mermaid-editor-backdrop').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))`);
   for (const [how, run] of [['Esc', () => key('Escape')], ['a press outside', press], ['×', close('close')], ['キャンセル', close('cancel')]]) {
     const n = await askedIn([0], run);
-    check(`editor: ${how} asks once about what was written; 編集に戻る: nothing is lost, the focus is back`, n === 1 && await isOpen() && await text() === WROTE && await js(`document.getElementById('mermaid-editor').contains(document.activeElement)`), String(n));
+    check(`editor: ${how} asks once about what was written, naming the drawing; 編集に戻る: nothing is lost, the focus is back`, n === 1 && /^「.+」に、書きかけの Mermaid 図があります$/.test(asked[0]) && await isOpen() && await text() === WROTE && await js(`document.getElementById('mermaid-editor').contains(document.activeElement)`), `${n} ${asked[0]}`);
   }
   let n = await askedIn([0], () => pick('er'));
   check('editor: another kind asks too; 編集に戻る: the text and the kind stay', n === 1 && await text() === WROTE && await kind() === 'flowchart');
@@ -91,8 +93,10 @@ module.exports = async function mermaid(ctx) {
   await until('the sample is drawn', READY);
   check('editor: 置き換える: the sample is there', n === 1 && (await text()).startsWith('erDiagram') && await kind() === 'er');
   await js(`document.getElementById('mermaid-editor-text').focus()`);
+  const ways = [await js(STEPS)];
   await key('z', ['control']);
-  check('editor: Ctrl+Z in the text brings back what was written', await text() === WROTE);
+  ways.push(await js(STEPS));
+  check('editor: Ctrl+Z in the text brings back what was written; its buttons can be pressed where there is a step to go to', await text() === WROTE && ways.join(' ') === 'true,false true,true', ways.join(' '));
   await key('z', ['control', 'shift']);
   check('editor: Ctrl+Shift+Z goes on again', (await text()).startsWith('erDiagram'));
   await click('#mermaid-editor-undo');
@@ -146,6 +150,23 @@ module.exports = async function mermaid(ctx) {
     await askedIn([1], () => key('Escape'));
   }
 
+  // ---- A diagram 150 boxes tall: all of it in the preview ----
+  {
+    await openNew();
+    await type(`flowchart TB\n${Array.from({ length: 149 }, (_, i) => `  n${i} --> n${i + 1}`).join('\n')}`);
+    await until('it is drawn, far smaller than the sample before it', `${READY} && parseInt(document.getElementById('mermaid-editor-reset').textContent, 10) <= 10`);
+    await frames();
+    /** The rows of the preview that have ink: the first and the last, and how many there are. */
+    const rows = () => js(`(() => { const c = document.getElementById('mermaid-editor-preview'), d = ${PIXELS}; let first = -1, last = -1; for (let i = 0; i < d.length; i += 4) if (d[i] < 245) { last = Math.floor(i / 4 / c.width); if (first < 0) first = last; } return [first, last, c.height]; })()`);
+    const zoomed = () => js(`parseInt(document.getElementById('mermaid-editor-reset').textContent, 10)`);
+    const [top, bottom, tall] = await rows(), at = await zoomed();
+    check('editor: a diagram 150 boxes tall is shown whole, smaller than 10 %', at > 0 && at < 10 && top > 5 && bottom < tall - 5 && bottom - top > tall * 0.8, [top, bottom, tall, at].join());
+    await shot('tall.png');
+    await click('#mermaid-editor-out');
+    check('editor: the button for further does not bring it closer', await zoomed() === at, String(await zoomed()));
+    await askedIn([1], () => key('Escape'));
+  }
+
   // ---- The keyboard alone; nothing of it reaches the drawing ----
   {
     await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', key: 'box', x: 40, y: 600, labels: { center: '箱' } } }])`);
@@ -158,12 +179,14 @@ module.exports = async function mermaid(ctx) {
     for (let i = 0; i < 12; i++) {
       const at = await js(`document.activeElement.id`);
       round.push(at);
-      // (Not Enter or the space bar, which press a button.)
-      if (i < 11) for (const [k, m] of [['Delete', []], ['a', ['control']], ['z', ['control']], ['d', ['control']], ['r', []]]) await key(k, m);
+      // (Not Enter or the space bar, which press a button. Once at each: a text spoiled at the end would have 置く off.)
+      if (round.indexOf(at) === i) for (const [k, m] of [['Delete', []], ['a', ['control']], ['z', ['control']], ['d', ['control']], ['r', []]]) await key(k, m);
       await key('Tab');
     }
     const stops = await js(everything);
-    check('editor: Tab goes round in the window, to everything in it', [...new Set(round)].sort().join() === stops, round.join());
+    // (元に戻す and やり直し can be pressed or not as the keys above go.)
+    const steady = (ids) => ids.filter((id) => !/-(undo|redo)$/.test(id)).join();
+    check('editor: Tab goes round in the window, to everything in it', steady([...new Set(round)].sort()) === steady(stops.split(',')) && round.some((id) => /-(undo|redo)$/.test(id)), round.join());
     check('editor: Delete, Ctrl+A, Ctrl+Z, Ctrl+D and letters pressed anywhere in it do nothing to the drawing behind', [J(await els()), await revision(), await js(`window.__konaiDebug.state.tool`)].join() === was);
     await js(`document.activeElement.blur()`);
     await key('Delete'); await key('z', ['control']);

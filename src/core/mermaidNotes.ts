@@ -11,10 +11,11 @@ import type { DrawElement } from './types.ts';
 export const MERMAID_HEADS = 'flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram, classDiagram';
 
 /**
- * A text as an operation gives it → the text to load and to draw: the ``` lines round one copied from a document
- * are not part of it. They are left blank, so every line keeps its number.
+ * A text as an operation gives it → the text to load and to draw: the ``` or ~~~ lines round one copied from a
+ * document (its first and its last line; one inside is a label's) are not part of it. They are left blank, so every
+ * line keeps its number.
  */
-export const mermaidCode = (given: string): string => given.replace(/^[^\S\r\n]*```.*$/gm, '');
+export const mermaidCode = (given: string): string => given.replace(/^(\s*?)[^\S\r\n]*(?:```|~~~)[^\r\n]*/, '$1').replace(/(^|\n)[^\S\r\n]*(?:`{3,}|~{3,})(\s*)$/, '$1$2');
 
 /** Why the text is not drawn: with its line and column where Mermaid says them. */
 export function unreadable(f: MermaidFailure): string {
@@ -36,14 +37,19 @@ export function undrawnMermaid(elements: Iterable<DrawElement>): string[] {
 }
 
 const COLOUR = String.raw`(#[0-9a-f]{3,8}|(?:rgb|hsl)a?\([^)]*\)|[a-z]+)`;
-/** Where a text writes a colour: a style's, a sequence diagram's rect and box; in its settings (%%{…}%%, --- … ---) under any name. */
-const STYLED = new RegExp(String.raw`\b(?:fill|stroke|color)\s*:\s*${COLOUR}|^[^\S\n]*(?:rect|box)\s+${COLOUR}`, 'gim');
+/**
+ * Where a text writes a colour: the statements that style (what a label says is no colour); a sequence diagram's rect
+ * and box; its settings (%%{…}%%, --- … ---), under any name.
+ */
+const STATEMENTS = /(?:^|;)[^\S\n]*(?:style|classDef|linkStyle)\s[^\n;]*/gm, STYLED = new RegExp(String.raw`\b(?:fill|stroke|color)\s*:\s*${COLOUR}`, 'gi');
+const SEQUENCE = /^\s*sequenceDiagram\b/m, GROUNDS = new RegExp(String.raw`^[^\S\n]*(?:rect|box)\s+${COLOUR}`, 'gim');
 const SETTINGS = /%%\{[\s\S]*?\}%%|^\s*---[^\S\n]*\r?\n[\s\S]*?\n[^\S\n]*---/g, SET = new RegExp(String.raw`:\s*['"]?${COLOUR}`, 'gi');
 
 /** The colours a text writes: #rrggbb → as it is written. */
 function writtenColours(code: string): Map<string, string> {
-  const said = [...code.matchAll(STYLED)].map((m) => m[1] ?? m[2]);
-  for (const [settings] of code.matchAll(SETTINGS)) said.push(...[...settings.matchAll(SET)].map((m) => m[1]));
+  const all = (text: string, colour: RegExp): string[] => [...text.matchAll(colour)].map((m) => m[1]);
+  const said = SEQUENCE.test(code) ? all(code, GROUNDS) : [...code.replace(/"[^"]*"/g, '""').matchAll(STATEMENTS)].flatMap(([s]) => all(s, STYLED));
+  for (const [settings] of code.matchAll(SETTINGS)) said.push(...all(settings, SET));
   const out = new Map<string, string>();
   for (const s of said) {
     const hex = cssColor(s);
@@ -68,4 +74,24 @@ export function lostColours(code: string, svg: string, ink: string): string | nu
   } });
   const parts = Object.entries(lost).filter(([, colours]) => colours.size).map(([use, colours]) => `${use} ${[...colours].slice(0, SAID_COLOURS).join(' ')}${colours.size > SAID_COLOURS ? ' …' : ''}`);
   return parts.length ? `colours of the text not drawn: ${parts.join(', ')} — of its colours only light fills are; update's strokeColor colours all its lines and words` : null;
+}
+
+/** Why the text is not drawn, to a person. */
+export const unreadableWords = (f: MermaidFailure): string => (f.code === 'unsupported' && f.type ? `この種類（${f.type}）はまだ描けません` : `${f.line === undefined ? '' : `${f.line} 行目: `}${f.reason}`);
+
+/** What the warnings of a release begin with (ops.ts). */
+export const RELEASED = 'mermaid: released: ';
+/** The words the release of a diagram begins its notes with (mermaidRelease.ts), by what they are of. */
+export const RELEASE_NOTES = { words: 'words left out: ', looks: 'not kept: ', keys: 'keys the drawing already has: ', lines: 'lines tied to the diagram now end where they are' } as const;
+/** A release said to a person, shortly, from its warnings: with what did not come along. */
+export function releasedWords(warnings: readonly string[]): string {
+  const notes = warnings.filter((w) => w.startsWith(RELEASED)).map((w) => w.slice(RELEASED.length));
+  const of = (start: string): string | undefined => notes.find((w) => w.startsWith(start))?.slice(start.length);
+  const words = of(RELEASE_NOTES.words), looks = of(RELEASE_NOTES.looks);
+  const unread = notes.filter((w) => !Object.values(RELEASE_NOTES).some((start) => w.startsWith(start))).length;
+  const said = [
+    ...(words === undefined ? [] : [`落ちた文字: ${words}`]), ...(unread ? [`読み飛ばした書き方 ${unread} 件`] : []),
+    ...(looks === undefined ? [] : [`引き継げない見た目 ${looks.split('; ').length} 件`]), ...(of(RELEASE_NOTES.lines) === undefined ? [] : ['外からの線の結びは外れました']),
+  ];
+  return `図形にしました${said.length ? `（${said.join('、')}）` : ''}`;
 }

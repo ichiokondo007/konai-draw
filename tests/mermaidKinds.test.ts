@@ -31,7 +31,7 @@ test('a sequenceDiagram: participants and actors in order, messages with their k
   assert.deepEqual(r.op.actors, [{ key: 'U', label: '利用者', shape: 'person' }, { key: 'W', label: 'Web' }, { key: 'API', label: 'API' }]);
   assert.deepEqual(r.op.messages, [{ from: 'U', to: 'W', label: 'ログイン画面を開く' }, { from: 'W', to: 'API', label: '認証を依頼' }, { from: 'API', to: 'W', label: '結果', kind: 'reply' },
     { from: 'W', to: 'U', label: '通知', kind: 'async' }, { from: 'W', to: 'U', label: 'ホーム画面', kind: 'reply' }]);
-  assert.match(r.notes[0], /left out: autonumber, notes, frames \(loop, alt…\)/);
+  assert.match(r.notes[0], /left out: autonumber, activations, notes, frames \(loop, alt…\)/);
   const d = draw(SEQ);
   assert.equal(d.kinds?.[0]?.kind, 'sequence');
   assert.equal(d.elements.filter((e) => e.type === 'arrow').length, 5);
@@ -77,7 +77,8 @@ const MAP = `mindmap
 
 test('a mindmap: the tree by its indents, the marks of shapes taken off; icons left out and said', () => {
   const r = read(MAP);
-  assert.deepEqual(r.op.root, { label: '新サービス', children: [{ label: '市場', children: [{ label: '競合' }, { label: '利用者の声' }] }, { label: '機能', children: [{ label: '検索' }, { label: '通知' }] }, { label: '費用' }] });
+  const node = (key: string, label: string, ...children: unknown[]) => ({ key, label, ...(children.length ? { children } : {}) });
+  assert.deepEqual(r.op.root, node('root', '新サービス', node('市場', '市場', node('競合', '競合'), node('利用者の声', '利用者の声')), node('機能', '機能', node('id1', '検索'), node('id2', '通知')), node('費用', '費用')));
   assert.match(r.notes[0], /icons and classes/);
   const d = draw(MAP);
   assert.equal(d.kinds?.[0]?.kind, 'mindmap');

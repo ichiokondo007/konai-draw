@@ -52,10 +52,12 @@ function sequence(lines: readonly Line[], notes: string[]): Op {
       continue;
     }
     // A message: from, an arrow (-- is a dashed line: an answer; -) is one not waited for), to, and its words.
-    const m = /^(.+?)\s*(--?)(>>|>|\)|x)\s*[+-]?\s*(.+?)\s*:\s*(.*)$/.exec(l.text);
+    const m = /^(.+?)\s*(--?)(>>|>|\)|x)\s*([+-]?)\s*(.+?)\s*:\s*(.*)$/.exec(l.text);
     if (m) {
+      if (m[4]) left.add('activations');
+      if (m[3] === '>' || m[3] === 'x') left.add('lines with no head or a cross (drawn as arrows)');
       const kind = m[2] === '--' ? 'reply' : m[3] === ')' ? 'async' : 'call';
-      messages.push({ from: actor(m[1]), to: actor(m[4]), label: unquote(m[5]), ...(kind === 'call' ? {} : { kind }) });
+      messages.push({ from: actor(m[1]), to: actor(m[5]), label: unquote(m[6]), ...(kind === 'call' ? {} : { kind }) });
       continue;
     }
     const word = /^(\w+)/.exec(l.text)?.[1] ?? '';
@@ -81,6 +83,7 @@ function er(lines: readonly Line[], notes: string[]): Op {
   };
   let open: { key: string; columns: Op[] } | null = null;
   let fks = 0;
+  const left = new Set<string>();
   for (const l of lines) {
     if (open) {
       if (l.text === '}') { open = null; continue; }
@@ -91,6 +94,8 @@ function er(lines: readonly Line[], notes: string[]): Op {
       if (!c) { refuse(l.n, `not a column ("type name PK"): ${l.text.slice(0, 60)}`); continue; }
       const marks = (c[3] ?? '').replace(/"[^"]*"/g, '');
       if (/\bFK\b/.test(marks)) fks++;
+      if (/\bUK\b/.test(marks)) left.add('UK marks');
+      if (/"[^"]*"\s*$/.test(l.text)) left.add('comments of columns');
       open.columns.push({ name: c[2], ...(c[1] ? { type: c[1] } : {}), ...(/\bPK\b/.test(marks) ? { pk: true } : {}) });
       continue;
     }
@@ -99,32 +104,51 @@ function er(lines: readonly Line[], notes: string[]): Op {
       const a = table(rel[1]), b = table(rel[5]);
       const kind = `${rel[2].startsWith('}') ? 'n' : '1'}-${rel[4].endsWith('{') ? 'n' : '1'}`;
       const label = rel[6] === undefined ? '' : unquote(rel[6]);
+      if (rel[3] === '..') left.add('the dashes of relations');
+      if (rel[2] === '|o' || rel[4] === 'o|' || rel[2] === '}|' || rel[4] === '|{') left.add('whether an end may be none (0..1, 1..*)');
       relations.push({ from: a.key, to: b.key, kind, ...(label ? { label } : {}) });
       continue;
     }
-    const block = /^("[^"]+"|[^\s"{]+)\s*(?:\[[^\]]*\]\s*)?\{$/.exec(l.text);
-    if (block) { open = table(block[1]); continue; }
-    if (/^("[^"]+"|[^\s"{}]+)$/.test(l.text)) { table(l.text); continue; }
-    if (/^(direction|title|classDef|class|style)\b/.test(l.text)) continue;
+    const block = /^("[^"]+"|[^\s"{[]+)\s*(?:\[([^\]]*)\]\s*)?(\{)?$/.exec(l.text);
+    if (block) {
+      const t = table(block[1]);
+      if (block[2] !== undefined) t.name = unquote(block[2]);
+      if (block[3]) open = t;
+      continue;
+    }
+    const word = /^(direction|title|classDef|class|style|accTitle|accDescr)\b/.exec(l.text)?.[1];
+    if (word) { left.add(word); continue; }
     refuse(l.n, `not a table ("NAME {"), a column or a relation ("A ||--o{ B : text"): ${l.text.slice(0, 60)}`);
   }
   if (!tables.length) refuse(0, 'the erDiagram has no tables');
   // A table written with no columns is drawn by its name alone (er: an overview).
   if (fks) notes.push('mermaid: FK marks say no table: the relations written apart are drawn');
+  if (left.size) notes.push(`mermaid: left out: ${[...left].join(', ')}`);
   return { op: 'er', tables, ...(relations.length ? { relations } : {}) };
 }
 
 function mindmap(lines: readonly Line[], notes: string[]): Op {
-  interface Node { label: string; children: Node[]; indent: number }
+  interface Node { key: string; label: string; children: Node[]; indent: number }
   let root: Node | null = null;
   const stack: Node[] = [];
-  let left = false;
+  let left = false, shapes = false;
+  const keys = new Set<string>();
+  /** Its name: the id the text gives it, else its words (a line to it is named after both ends: kept short); a second of the name is numbered. */
+  const named = (id: string): string => {
+    const plain = keyOf(id).slice(0, 30);
+    let key = plain;
+    for (let n = 2; keys.has(key); n++) key = `${plain}-${n}`;
+    keys.add(key);
+    return key;
+  };
   for (const l of lines) {
     if (l.text.startsWith('::') || l.text.startsWith(':::')) { left = true; continue; }
     // A node: its words, with or without an id and the marks of a shape round them.
-    const shaped = /^[\w-]*\s*(?:\(\((.*)\)\)|\)\)(.*)\(\(|\)(.*)\(|\{\{(.*)\}\}|\[(.*)\]|\((.*)\))\s*(?::::.*)?$/.exec(l.text);
-    const words = unquote((shaped ? shaped.slice(1).find((g) => g !== undefined) ?? '' : l.text).replace(/^`|`$/g, '').replace(/\*\*/g, ''));
-    const node: Node = { label: words || l.text, children: [], indent: l.indent };
+    const shaped = /^([\w-]*)\s*(?:\(\((.*)\)\)|\)\)(.*)\(\(|\)(.*)\(|\{\{(.*)\}\}|\[(.*)\]|\((.*)\))\s*(?::::.*)?$/.exec(l.text);
+    const words = unquote((shaped ? shaped.slice(2).find((g) => g !== undefined) ?? '' : l.text).replace(/^`|`$/g, '').replace(/\*\*/g, ''));
+    if (shaped) shapes = true;
+    if (/:::[\w-]/.test(l.text)) left = true;
+    const node: Node = { key: named(shaped?.[1] || words || l.text), label: words || l.text, children: [], indent: l.indent };
     if (!root) { root = node; stack.push(node); continue; }
     while (stack.length > 1 && stack[stack.length - 1].indent >= l.indent) stack.pop();
     if (stack.length === 1 && l.indent <= root.indent) refuse(l.n, 'a mindmap has one root: this line is not under it (indent it)');
@@ -133,7 +157,8 @@ function mindmap(lines: readonly Line[], notes: string[]): Op {
   }
   if (!root) return refuse(0, 'the mindmap has no root');
   if (left) notes.push('mermaid: left out: icons and classes');
-  const plain = (n: Node): Op => ({ label: n.label, ...(n.children.length ? { children: n.children.map(plain) } : {}) });
+  if (shapes) notes.push('mermaid: the shapes of the nodes are not kept (a mind map here draws its own)');
+  const plain = (n: Node): Op => ({ key: n.key, label: n.label, ...(n.children.length ? { children: n.children.map(plain) } : {}) });
   return { op: 'mindmap', root: plain(root) };
 }
 

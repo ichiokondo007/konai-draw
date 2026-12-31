@@ -77,9 +77,10 @@ test('refused, nothing made: the line and column, a kind that is not drawn, a fi
   assert.match(refused({ text: FLOW, key: 'l' }, line), /^mermaid: key l is an arrow, not a Mermaid diagram/);
 });
 
-test('release is said not to be there yet', () => {
-  const made = run([], [{ op: 'mermaid', key: 'plan', text: FLOW }]).elements;
-  for (const op of [{ key: 'plan', release: true }, { key: 'plan', text: FLOW, release: true }]) assert.match(refused(op, made), /^mermaid: release is not available yet/);
+test('only the first and the last ``` or ~~~ line are not the text\'s: one in a label stays', () => {
+  const label = 'flowchart LR\n  a["one\n```\ntwo\n~~~\nthree"] --> b', code = (text: string) => diagram(run([], [{ op: 'mermaid', key: 'plan', text }]).elements, 'plan').code;
+  for (const text of [label, `\`\`\`mermaid\n${label}\n\`\`\``, `~~~mermaid\n${label}\n~~~\n`, `\n  ~~~~\r\n${label}\n  ~~~~`, `\`\`\`\n${label}`]) assert.equal(code(text), label, JSON.stringify(text));
+  assert.match(refused({ text: '~~~mermaid\nflowchart LR\n  a ->> c\n~~~' }), /^mermaid: line 3, /);
 });
 
 test('the ``` lines round a copied text are left out, the line numbers as written', () => {
@@ -97,9 +98,12 @@ test('colours the text writes that are not drawn are one warning, said as writte
   const link = 'flowchart LR\n  a -->|yes| b';
   assert.deepEqual(said(`${link}\n  style a fill:#c00,stroke:Red,color:#fff\n  linkStyle 0 stroke:#00f,color:green`), lost('lines #00f Red, words green #fff, fills #c00'));
   assert.deepEqual(said(`${link}\n  classDef x fill:#fee,stroke:#F00\n  class a x`), lost('lines #F00'));
+  assert.deepEqual(said(`${link}; style a fill:#c00`), lost('fills #c00'));
   assert.deepEqual(said('sequenceDiagram\n  rect rgb(200,0,0)\n  A->>B: x\n  end'), lost('fills rgb(200,0,0)'));
   assert.deepEqual(said(link + [...'abcdef'].map((c) => `\n  ${c} --> z\n  style ${c} stroke:#${c}00`).join('')), lost('lines #a00 #b00 #c00 #d00 …'));
-  for (const text of [link, `${link}\n  style a fill:#fee`, `${link}\n  style a stroke:#1e1e1e,color:#1e1e1e`, 'flowchart LR\n  a[color: red] --> b[fill: blue]']) assert.deepEqual(said(text), [], text);
+  for (const text of [link, `${link}\n  style a fill:#fee`, `${link}\n  style a stroke:#1e1e1e,color:#1e1e1e`, 'flowchart LR\n  a[color: red] --> b[fill: blue]',
+    'flowchart LR\n  a["color: #1f2240"] -->|stroke: #1f2240| b["x\n  style b fill:#1f2240\n  box red"]', 'sequenceDiagram\n  A->>B: color: #1f2240', 'stateDiagram-v2\n  s1 : fill: #1f2240',
+    'classDiagram\n  class A {\n    color: #1f2240\n  }', 'mindmap\n  root\n    color: #1f2240']) assert.deepEqual(said(text), [], text);
   const settings = ["%%{init: {'theme':'base','themeVariables':{'lineColor':'#00f'}}}%%\n", '---\nconfig:\n  theme: base\n  themeVariables:\n    lineColor: "#00f"\n---\n'].map((head) => head + link);
   const forest = `%%{init: {'theme':'forest'}}%%\n${link}`;
   await loadMermaid([...settings, forest]);

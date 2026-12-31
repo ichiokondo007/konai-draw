@@ -45,14 +45,14 @@ drawing was last given (it is saved with the file; TB at first). layout:"keep" m
 they are joined to. nodesep, ranksep, x, y as in layout. Texts, notes and tables are made with create (give them a key
 to connect them). A wiring sketch (parts with pins) is made with create and connect instead: see ports below.
 
-A Mermaid text goes in as it is, drawn by Mermaid itself in the hand-drawn look, as ONE element:
+A Mermaid text goes in as it is, drawn by Mermaid in the hand-drawn look, as ONE element:
 {op:"mermaid", text:"flowchart LR\n  web[Web] --> db[(Orders)]", key?, x?, y?}
-- For what is given as Mermaid, and for state and class diagrams. Boxes to be changed, styled or connected one by one:
+- For what is given as Mermaid, and for state and class diagrams. Boxes to change, style or connect one by one:
   diagram instead.
 - flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram and classDiagram are read; anything else, or a line
   that cannot be read, is refused with its line number. The text says the direction. Of its colours only light fills
   show; the lines and words take update's strokeColor.
-- To change it: describe gives its text; give it all back, changed, with its key (or id).
+- To change it: all its text (see describe) again, changed, with its key or id. Into boxes: {key, release:true}.
 
 These are one operation each — not boxes and lines made one by one: a sequence diagram, an ER diagram, swimlanes, a mind
 map, a fishbone (cause and effect), the structure of a JSON, screens (wireframes), a manual (numbered steps).

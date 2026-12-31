@@ -278,16 +278,6 @@
     <button type="button" id="mermaid-editor-run" class="primary">キャンバスに置く</button>
   </footer>
 </section>
-<div id="mermaid-import-backdrop" hidden></div>
-<section id="mermaid-import" class="island" role="dialog" aria-modal="true" aria-labelledby="mermaid-import-title" hidden>
-  <header class="td-head"><h2 id="mermaid-import-title">Mermaid を取り込む</h2><button id="mermaid-import-close" type="button" aria-label="閉じる">×</button></header>
-  <textarea id="mermaid-import-text" spellcheck="false" aria-label="flowchart の文" placeholder="flowchart LR&#10;  web[Web] --> api[API]&#10;  api --> db[(DB)]"></textarea>
-  <p id="mermaid-import-message" role="status" hidden></p>
-  <footer class="td-foot">
-    <span class="td-keys">flowchart / graph（sequenceDiagram・erDiagram・mindmap も）の文を貼り付け ／ 直した文をもう一度取り込むと、違うところだけ直ります ／ Esc 閉じる ／ Ctrl+Enter 取り込む</span>
-    <button type="button" id="mermaid-import-run" class="primary">取り込む</button>
-  </footer>
-</section>
 <!-- 型から作る (src/editor/kindWindow.ts): a diagram kind written line by line. -->
 <div id="kind-backdrop" hidden></div>
 <section id="kind-window" class="island" role="dialog" aria-modal="true" aria-labelledby="kind-title" hidden>

@@ -10,6 +10,7 @@ import { MERMAID_KINDS, createMermaidElement, createUndrawnMermaid, withMermaidC
 import type { MermaidKind } from '../core/mermaidElement.ts';
 import { loadMermaid, renderMermaid } from '../core/mermaidEngine.ts';
 import type { MermaidDrawn, MermaidFailure } from '../core/mermaidEngine.ts';
+import { unreadableWords } from '../core/mermaidNotes.ts';
 import { mermaidParts } from '../core/mermaidParts.ts';
 import type { MermaidParts } from '../core/mermaidParts.ts';
 import { MERMAID_NAMES, MERMAID_SAMPLES, isMermaidSample, mermaidKindOf } from '../core/mermaidSamples.ts';
@@ -17,7 +18,7 @@ import { fitView } from '../core/navigation.ts';
 import { createTextHistory } from '../core/textHistory.ts';
 import type { TextHistory, TextState } from '../core/textHistory.ts';
 import type { MermaidElement, View } from '../core/types.ts';
-import { pan, toScene, zoomAt } from '../core/view.ts';
+import { MIN_ZOOM, pan, toScene, zoomAt } from '../core/view.ts';
 import { inkOn } from '../core/warnings.ts';
 import { drawMermaid } from '../render/mermaid.ts';
 import { $, context2d } from './editor.ts';
@@ -28,6 +29,8 @@ const WAIT = 150, WAIT_MOST = 1000, WAIT_PER_DRAWING = 4;
 /** How faint the last diagram that could be drawn is while the text cannot be. */
 const STALE = 0.35;
 const ZOOM_BY = 1.25, PAN_BY = 40;
+/** The preview shows a diagram whole, however long: smaller than the canvas goes, if it must. */
+const LEAST_FIT = 0.001;
 const INSETS = { top: 16, right: 16, bottom: 16, left: 16 };
 
 /** What the text as it is now comes to: drawn, or why not; null: not looked at yet. */
@@ -40,6 +43,7 @@ export function installMermaidEditor(editor: Editor): void {
   const text = $<HTMLTextAreaElement>('mermaid-editor-text');
   const kindBox = $<HTMLSelectElement>('mermaid-editor-kind');
   const run = $<HTMLButtonElement>('mermaid-editor-run'), resetButton = $('mermaid-editor-reset');
+  const undoButton = $<HTMLButtonElement>('mermaid-editor-undo'), redoButton = $<HTMLButtonElement>('mermaid-editor-redo');
   const preview = $<HTMLCanvasElement>('mermaid-editor-preview');
   const ctx = context2d(preview), rc = rough.canvas(preview);
 
@@ -96,9 +100,8 @@ export function installMermaidEditor(editor: Editor): void {
   }
   /** Why the text cannot be drawn: Mermaid's reason in its own words. */
   function reasonOf(r: MermaidFailure): string {
-    if (r.code === 'unsupported' && r.type) return `この種類（${r.type}）はまだ描けません`;
-    if (text.value.length > MAX_MERMAID_TEXT) return `文が長すぎます（${text.value.length.toLocaleString()} 字。${MAX_MERMAID_TEXT.toLocaleString()} 字まで）`;
-    return `${r.line === undefined ? '' : `${r.line} 行目: `}${r.reason}`;
+    if (r.code !== 'unsupported' && text.value.length > MAX_MERMAID_TEXT) return `文が長すぎます（${text.value.length.toLocaleString()} 字。${MAX_MERMAID_TEXT.toLocaleString()} 字まで）`;
+    return unreadableWords(r);
   }
   function showResult() {
     const line = result && !result.ok && result.code !== 'empty' ? result.line ?? 0 : 0;
@@ -110,6 +113,8 @@ export function installMermaidEditor(editor: Editor): void {
     run.disabled = !result?.ok;
   }
 
+  /** The view that shows all of the diagram. */
+  const wholeView = (): View | undefined => (shown ? fitView({ x: 0, y: 0, width: shown.drawn.width, height: shown.drawn.height }, { width: preview.clientWidth, height: preview.clientHeight }, INSETS, undefined, LEAST_FIT)?.view : undefined);
   /** The preview, drawn as the canvas draws the element: on the drawing's paper, in its colour. */
   function draw() {
     if (!isOpen()) return;
@@ -124,8 +129,7 @@ export function installMermaidEditor(editor: Editor): void {
     ctx.fillStyle = state.background;
     ctx.fillRect(0, 0, preview.width, preview.height);
     if (!shown) return;
-    const box = { x: 0, y: 0, width: shown.drawn.width, height: shown.drawn.height };
-    if (fitted) view = fitView(box, { width, height }, INSETS)?.view ?? view;
+    if (fitted) view = wholeView() ?? view;
     resetButton.textContent = `${Math.round(view.zoom * 100)}%`;
     const scale = view.zoom * dpr;
     ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
@@ -166,9 +170,17 @@ export function installMermaidEditor(editor: Editor): void {
     return next.ok;
   }
 
+  /** The buttons of the text's own history: only where there is a step to go to. (One that goes grey under the focus gives it to the text.) */
+  function showSteps() {
+    const at = document.activeElement;
+    undoButton.disabled = !steps.canUndo();
+    redoButton.disabled = !steps.canRedo();
+    if ((at === undoButton && undoButton.disabled) || (at === redoButton && redoButton.disabled)) text.focus();
+  }
   /** The text was changed (`kind`: how): kept as a step, and looked at a moment later. */
   function changed(kind: string) {
     steps.record({ text: text.value, start: text.selectionStart, end: text.selectionEnd }, kind, performance.now());
+    showSteps();
     later();
   }
   function later() {
@@ -184,6 +196,7 @@ export function installMermaidEditor(editor: Editor): void {
     if (!to) return;
     text.value = to.text;
     text.setSelectionRange(to.start, to.end);
+    showSteps();
     later();
   }
 
@@ -210,6 +223,7 @@ export function installMermaidEditor(editor: Editor): void {
     pending = true;
     submitting = false;
     show();
+    showSteps();
     showResult();
     draw();
     void check();
@@ -358,8 +372,8 @@ export function installMermaidEditor(editor: Editor): void {
     changed('sample');
     void check();
   });
-  $('mermaid-editor-undo').addEventListener('click', () => { step(steps.undo()); text.focus(); });
-  $('mermaid-editor-redo').addEventListener('click', () => { step(steps.redo()); text.focus(); });
+  undoButton.addEventListener('click', () => { step(steps.undo()); text.focus(); });
+  redoButton.addEventListener('click', () => { step(steps.redo()); text.focus(); });
   run.addEventListener('click', () => { void submit(); });
   for (const button of ['mermaid-editor-close', 'mermaid-editor-cancel']) $(button).addEventListener('click', () => { void leave(); });
   backdrop.addEventListener('pointerdown', (e) => { e.preventDefault(); void leave(); });
@@ -369,7 +383,8 @@ export function installMermaidEditor(editor: Editor): void {
   function zoomBy(by: number, at: readonly [number, number] = [preview.clientWidth / 2, preview.clientHeight / 2]) {
     if (!shown) return;
     fitted = false;
-    view = zoomAt(view, view.zoom * by, at[0], at[1]);
+    // (Not under the canvas's least zoom, but for a diagram that is only seen whole there.)
+    view = zoomAt(view, view.zoom * by, at[0], at[1], Math.min(MIN_ZOOM, wholeView()?.zoom ?? MIN_ZOOM));
     draw();
   }
   function panBy(dx: number, dy: number) {

@@ -1,9 +1,9 @@
 // Smoke step: the Mermaid elements (exported before they are read too; then handled by hand, as any element) — a file with one of each kind opened (their frames first, then the diagrams),
-// drawn, the same when written again, and exported as a PNG and an SVG; a text that cannot be drawn keeps its place.
+// drawn, the same when written again, and exported as a PNG and an SVG; a text that cannot be drawn keeps its place. Then each kind released into shapes, and undone.
 // See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §4.
 module.exports = async function mermaidElement(ctx) {
-  const { stub, check, problems, js, els, fs, path, root, profile, key, drag, mouse, sleep, wc } = ctx;
-  const { menu, soon, frames, until, pointerAt } = require('./wait.cjs')(ctx);
+  const { stub, check, problems, js, els, fs, path, root, profile, key, drag, mouse, click, sleep, wc } = ctx;
+  const { menu, soon, frames, until, pointerAt, picture } = require('./wait.cjs')(ctx);
   stub.msgResponse = 1;
   const sample = fs.readFileSync(path.join(root, 'tests', 'fixtures', 'mermaid-six.konai'), 'utf8');
   const open = async (name, text) => {
@@ -146,6 +146,57 @@ module.exports = async function mermaidElement(ctx) {
   await drag([[500, 110], [480, 130], [440, 150]]);
   const after = await ends(), there = await find('good');
   check('mermaid elements: an arrow is tied to their boxes and follows when one is moved', tied.from === 'bad' && tied.to === 'good' && after.to === 'good' && there.x === 360 && near(tied.end[1], 194) && near(after.end[1], there.y + 104) && after.end[0] > there.x && after.end[0] < there.x + 300, JSON.stringify([tied, after]));
+
+  // ---- Released by the right-click menu ----
+  {
+    const shots = process.env.KONAI_MERMAID_SHOTS;
+    const shot = async (name) => { if (shots) { await js(`(() => { document.getElementById('toast').hidden = true; window.__konaiDebug.select([]); })()`); await frames(); fs.writeFileSync(path.join(shots, name), (await picture()).toPNG()); } };
+    await open('release.konai', sample);
+    await js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: 0, scrollY: 0 }; document.getElementById('canvas').focus(); })()`);
+    await key('v');
+    const all = await els();
+    /** Released from its menu, the question answered with `say`; how often one was asked. */
+    const release = async (el, say) => {
+      await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: ${340 - el.x}, scrollY: ${120 - el.y} }; window.__konaiDebug.select([]); document.getElementById('toast').hidden = true; })()`);
+      const [x, y] = [340 + el.width / 2, 120 + el.height / 2].map(Math.round), asked = stub.asked;
+      mouse('mouseMove', x, y); await pointerAt(x, y);
+      for (const t of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type: t, x, y, button: 'right', clickCount: 1 });
+      await until('the right-click menu opens', `!!document.querySelector('#context-menu [data-item=mermaidRelease]')?.offsetParent`);
+      stub.msgResponse = say;
+      await click('#context-menu [data-item=mermaidRelease]');
+      await until('the question is answered', `!window.__konaiDebug.asking()`);
+      return () => stub.asked - asked;
+    };
+    const toast = () => js(`(() => { const t = document.getElementById('toast'); return t.hidden ? '' : t.textContent; })()`);
+    const [first] = all;
+    let asked = await release(first, 1);
+    await until('it is asked', () => asked() === 1);
+    await sleep(150); // (Nothing is to happen: there is nothing to wait for.)
+    check('release: キャンセル leaves the diagram', JSON.stringify(await els()) === JSON.stringify(all) && stub.lastBox.message.includes('解除'), stub.lastBox.message);
+    const want = { flowchart: 'web>api:web,api', sequence: 'm1:客.life,店.life', er: 'CUSTOMER>ORDER:CUSTOMER,ORDER', mindmap: 'root>調査:root,調査', state: '待機>実行:待機,実行', class: 'Animal>Dog:Animal,Dog' };
+    for (const el of all) {
+      await js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: ${340 - el.x}, scrollY: ${120 - el.y} }; })()`);
+      await shot(`release-${el.kind}-before.png`);
+      asked = await release(el, 0);
+      await soon(`release: ${el.kind}: asked once, the diagram is boxes and lines`, `!window.__konaiDebug.state.elements.some((e) => e.id === ${JSON.stringify(el.id)})`);
+      const now = await els(), mine = now.filter((e) => !all.some((o) => o.id === e.id)), [name, ends] = want[el.kind].split(':');
+      const line = mine.find((e) => e.key === name), tied = [line?.startBinding, line?.endBinding].map((b) => mine.find((e) => e.id === b?.elementId)?.key).join();
+      check(`release: ${el.kind}: called by its ids, the line tied, all of it chosen; the others as they were`, asked() === 1 && tied === ends && JSON.stringify(now.filter((e) => all.some((o) => o.id === e.id))) === JSON.stringify(all.filter((e) => e !== el))
+        && await js(`window.__konaiDebug.state.selectedIds.size`) === mine.length, JSON.stringify([asked(), tied, mine.map((e) => e.key)]));
+      const said = await toast();
+      check(`release: ${el.kind}: it says so${el.kind === 'sequence' ? ', with the note that is left out' : ''}`, said.startsWith('図形にしました') && (el.kind !== 'sequence' || (said.includes('翌日に発送') && said.includes('読み飛ばした'))), said);
+      await shot(`release-${el.kind}-after.png`);
+      await js(`document.getElementById('canvas').focus()`);
+      await undo(1);
+      check(`release: ${el.kind}: one Ctrl+Z brings the diagram back`, JSON.stringify(await els()) === JSON.stringify(all) && await js(`window.__konaiDebug.state.kinds.length`) === 0);
+    }
+    // One that cannot be drawn: said why, nothing asked, nothing changed.
+    await open('broken.konai', JSON.stringify({ ...odd, elements: [at('bad', 100, 'gantt\n  title x')] }));
+    asked = await release(await find('bad'), 0);
+    await soon('release: one that cannot be drawn is left, and why is said', `(() => { const t = document.getElementById('toast'); return !t.hidden && t.textContent.includes('解除できません') && t.textContent.includes('gantt'); })()`, toast);
+    check('release: nothing is asked of it', asked() === 0 && (await els())[0].type === 'mermaid');
+    stub.msgResponse = 1;
+  }
 
   // (The canvas read back by the check above is warned of.)
   const wrong = problems.filter((p) => !p.includes('willReadFrequently'));

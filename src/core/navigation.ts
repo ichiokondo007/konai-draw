@@ -113,16 +113,16 @@ export function boxInSight(box: Box, view: View, size: Size, cover: Cover = NO_C
 
 /**
  * The view that shows all of `box` on a canvas of `size`, its middle in the middle of the room the insets and
- * what lies over the canvas leave: as big as fits, never over 100 %, never under the least zoom — `fits` says
+ * what lies over the canvas leave: as big as fits, never over 100 %, never under the least zoom (`least`) — `fits` says
  * whether all of it is then inside. Null when there is nothing to show or the numbers are no good (the caller
  * keeps its view).
  */
-export function fitView(box: Box | null, size: Size, insets: Insets = FIT_INSETS, cover: Cover = NO_COVER): { view: View; fits: boolean } | null {
+export function fitView(box: Box | null, size: Size, insets: Insets = FIT_INSETS, cover: Cover = NO_COVER, least = MIN_ZOOM): { view: View; fits: boolean } | null {
   if (!box || !goodBox(box) || !goodSize(size) || !goodInsets(insets) || !goodInsets(cover)) return null;
   const { left, top, width: roomW, height: roomH } = roomOf(size, insets, cover);
   // A point or a flat line counts as 1 px, so nothing is divided by 0.
   const raw = Math.min(roomW / Math.max(box.width, 1), roomH / Math.max(box.height, 1));
-  const zoom = Math.max(MIN_ZOOM, Math.min(raw, FIT_MAX_ZOOM));
+  const zoom = Math.max(least, Math.min(raw, FIT_MAX_ZOOM));
   const view: View = {
     zoom,
     scrollX: (left + roomW / 2) / zoom - (box.x + box.width / 2),

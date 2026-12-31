@@ -1,7 +1,7 @@
 // A Mermaid text as konai's own shapes: the operation that draws it as ordinary boxes and lines, laid out konai's
 // way — a flowchart as a diagram (mermaid.ts reads it), a sequenceDiagram, an erDiagram or a mindmap by its kind
-// (mermaidKinds.ts). For the Mermaid を取り込む window (and for taking a Mermaid diagram apart). Not the mermaid
-// operation: that one keeps the text as one element, drawn by Mermaid. Pure, no DOM.
+// (mermaidKinds.ts). For releasing a Mermaid diagram (mermaidRelease.ts). Not what
+// places one: that keeps the text as one element, drawn by Mermaid. Pure, no DOM.
 import { MAX_MERMAID_TEXT, parseMermaid } from './mermaid.ts';
 import { parseMermaidKind } from './mermaidKinds.ts';
 
