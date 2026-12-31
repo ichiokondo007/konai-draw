@@ -1184,6 +1184,8 @@ sequenceDiagram
 - 流れ：`renderMermaid`（文 → SVG）→ `mermaidParts`（SVG → 線と文字の一覧）→ `render/mermaid.ts`（rough.js と `fillText`）。PNG・SVG の書き出しも `drawElement` を通る同じ道。文字は素の文字列として描き、HTML としては読まない。
 - 開いた直後の 1 枚目は枠だけ。枠が出てから Mermaid を読み、終わったら `requestDraw`。書き出しは `mermaids.whenLoaded` を待つ。
 - 描けない文は、枠の中に行の番号と理由を出す。文は残る。
+- 線・文字の色は `mermaidParts` では `INK`、紙の色の塗りは `PAPER` と書き、`render/mermaid.ts` が描くときに `strokeColor` と背景色にする（色を変えても作り直さない）。
+- 選ぶ・動かす・線の相手（`isBindable`）は箱だけで決める。Mermaid の読み込み前でも、描けない文でも同じ。縦横比は `core/hit.ts` の `resizeRotated`・`fitToBox` と `core/ops.ts` の `update` が保つ。
 - 見本：`tests/fixtures/mermaid-six.konai`（6 種。`node tests/fixtures/makeMermaidSix.ts` で作り直す）。
 
 ## 6. セキュリティ

@@ -424,6 +424,36 @@ try {
     await closedAll(cold, [7, 6, 5, 4, 3, 2, 1, 0]);
   }
 
+  console.log('--- two drawings with a Mermaid diagram each, open at once ---');
+  {
+    const PM = join(dir, 'profile mermaid');
+    mkdirSync(PM);
+    // The same element in both (a file copied and changed): only the text differs, and one asks for a theme.
+    const diagram = (name, code) => {
+      const file = join(WORK, name);
+      writeFileSync(file, JSON.stringify({ type: 'konai-draw', version: 2, elements: [{ id: 'm', type: 'mermaid', x: 300, y: 200, width: 400, height: 100, seed: 7, code, naturalWidth: 400, naturalHeight: 100 }], appState: { viewBackgroundColor: '#ffffff' } }));
+      return realpathSync.native(file);
+    };
+    const M1 = diagram('m1.konai', 'flowchart LR\n  a[ONE] --> b[UN]'), M2 = diagram('m2.konai', '%%{init: {"theme":"forest"}}%%\nflowchart LR\n  a[TWO] --> b[DEUX]');
+    const both = start(PM, [M1, M2]);
+    check('konai-draw m1.konai m2.konai becomes the app', await both.ready(), both.err());
+    await both.until((t) => t.file === M1, 15000);
+    await both.until((t) => t.file === M2, 15000, 1);
+    const drawn = async (w, words) => {
+      let d = [];
+      for (const end = Date.now() + 15000; Date.now() < end; await sleep(100)) { d = (await both.ask('diagrams', { w })).diagrams ?? []; if (d.length === 1 && d[0].words === words && d[0].dark > 100) break; }
+      return { ok: d.length === 1 && d[0].words === words && d[0].dark > 100, detail: JSON.stringify(d) };
+    };
+    const one = await drawn(0, 'ONE,UN'), two = await drawn(1, 'TWO,DEUX');
+    check('each window draws its own diagram', one.ok && two.ok, `${one.detail} ${two.detail}`);
+    // One window changed: the other stays as it is.
+    await both.ask('menu', { name: 'new', w: 1 });
+    await both.until((t) => t.file === null, 15000, 1);
+    const still = await drawn(0, 'ONE,UN'), w0 = await both.ask('state'), w1 = await both.ask('state', { w: 1 });
+    check('a new drawing in one window: the other still draws its own; nothing changed, asked or wrong in either', still.ok && w0.file === M1 && w0.dirty === false && w0.asked === 0 && w0.windows === 2 && w0.problems.concat(w1.problems).every((p) => p.includes('willReadFrequently')), `${still.detail} ${JSON.stringify([w0, w1])}`);
+    await closedAll(both, [1, 0]);
+  }
+
   console.log('--- a drawing that is there and one that is not, named at a start with none running ---');
   {
     const P22 = join(dir, 'profile 22');

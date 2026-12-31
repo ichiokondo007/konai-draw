@@ -36,7 +36,7 @@ test('createElement gives lines and arrows two empty ends', () => {
   }
 });
 
-test('isBindable: rectangles, diamonds, ellipses, pictures and notes only', () => {
+test('isBindable: shapes, pictures, notes, tables and Mermaid diagrams, not lines, strokes or texts', () => {
   const kinds: DrawElement[] = [
     createElement('rectangle', 0, 0), createElement('diamond', 0, 0), createElement('ellipse', 0, 0), createImageElement('f', 0, 0, 1, 1),
     createNote(0, 0, {}, 0),

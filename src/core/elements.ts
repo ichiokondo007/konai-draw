@@ -52,8 +52,8 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   blur: ['mode', 'strength'],
   // A rectangle's rows (round = the outer corners), and its text's size and font.
   table: ['strokeColor', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'cornerRadius', 'tableHeader', 'labelSize', 'fontFamily', 'cellAlign', 'cellBold', 'cellItalic', 'opacity'],
-  // Drawn from its text, in konai's own look.
-  mermaid: ['opacity'],
+  // Drawn from its text, in konai's own look: its lines and words in one colour.
+  mermaid: ['strokeColor', 'opacity'],
 });
 export const LINE_HEIGHT = 1.25;
 export const DEFAULT_FONT_SIZE = 20;

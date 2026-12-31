@@ -13,6 +13,8 @@
 //                    could not be opened; the bar that stays (`bar`: its words, then its buttons; '' when there is none);
 //                    how many windows there are (`windows`) and how many were made so far (`made`); the work the
 //                    drawing is kept as (`work`: its id, null: none). `gone: true`: that window is closed.
+//   diagrams         the Mermaid diagrams of the window: the words each is drawn with (or why it is not), and how many
+//                    dark pixels its place on the canvas has (its edge left out)
 //   select <key>     the element with that key is selected in the window
 //   answers <list>   what the person answers to the next questions, one after another (then as `answer` says)
 //   new-window       ファイル → 新しいウィンドウ from the menu
@@ -184,6 +186,10 @@ app.whenReady().then(async () => {
       /** The window the request names: what is asked of a window that is closed fails. */
       const page = async () => { const p = await pageOf(w); if (!p) throw new Error(`window ${w} is closed`); return p; };
       if (ask.cmd === 'state') answer = await state(w);
+      else if (ask.cmd === 'diagrams') answer = { diagrams: await (await page()).js(`(() => { const d = window.__konaiDebug, s = d.state, c = document.getElementById('canvas'), g = c.getContext('2d'), k = s.view.zoom * (window.devicePixelRatio || 1); return s.elements.filter((e) => e.type === 'mermaid').map((e) => {
+        const r = d.mermaids.get(e), words = r === 'loading' ? r : r.ok ? r.parts.filter((p) => p.type === 'text').map((p) => p.text).join(',') : r.reason;
+        const px = g.getImageData((e.x + s.view.scrollX + 3) * k, (e.y + s.view.scrollY + 3) * k, Math.max(1, (e.width - 6) * k), Math.max(1, (e.height - 6) * k)).data; let dark = 0; for (let i = 0; i < px.length; i += 4) if (px[i + 3] > 128 && px[i] + px[i + 1] + px[i + 2] < 200) dark++;
+        return { words, dark }; }); })()`) };
       else if (ask.cmd === 'draw') await (await page()).js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240, y: 520, width: 160, height: 80, labels: { center: ${JSON.stringify(ask.word)} } } }])`);
       else if (ask.cmd === 'answer') stub.answer = ask.n;
       else if (ask.cmd === 'answers') stub.answers = [...ask.list];

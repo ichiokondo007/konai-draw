@@ -97,6 +97,10 @@ test('resizeBoxKeepAspect keeps the ratio on corners and anchors the opposite co
   assert.deepEqual(resizeBoxKeepAspect(box, 'nw', -50, 0), { x: -50, y: -25, width: 150, height: 75 });
   assert.deepEqual(resizeBoxKeepAspect(box, 'sw', 0, 50), { x: -100, y: 0, width: 200, height: 100 });
   assert.deepEqual(resizeBoxKeepAspect(box, 'e', 30, 99), resizeBox(box, 'e', 30, 99));
+  // Asked for, the edges keep it too: the middle of the opposite edge stays.
+  assert.deepEqual(resizeBoxKeepAspect(box, 'e', 100, 99, true), { x: 0, y: -25, width: 200, height: 100 });
+  assert.deepEqual(resizeBoxKeepAspect(box, 'n', 99, -50, true), { x: -50, y: -50, width: 200, height: 100 });
+  assert.deepEqual(resizeBoxKeepAspect(box, 'se', -99.9, -50), { x: 0, y: 0, width: 2, height: 1 });
 });
 test('eraser takes an image only by its edge, other elements as usual', () => {
   const img = createImageElement('f', 100, 100, 200, 100);

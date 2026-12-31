@@ -10,7 +10,7 @@ import { canHoldPorts, portPlace, portPlaces } from './ports.ts';
 import { SIDES, STUB, facingSides, isLaidOut, isShaped, lineOutline, outward, routePoints, shaped, wayOf } from './route.ts';
 import { boxShapeOf, directionOf, shapeOutline } from './shapes.ts';
 import type { RouteEnd } from './route.ts';
-import type { BlockArrowElement, Binding, Box, CurveHandle, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, Port, TableElement, ShapeElement, Side } from './types.ts';
+import type { BlockArrowElement, Binding, Box, CurveHandle, DrawElement, FreeshapeElement, ImageElement, LinearElement, MermaidElement, NoteElement, Point, Port, TableElement, ShapeElement, Side } from './types.ts';
 
 /** Scene units between a bound end and its shape's outline. */
 export const BIND_GAP = 4;
@@ -22,8 +22,8 @@ export const BIND_TOLERANCE = 8;
  */
 export const SMALL_TARGET = 160;
 
-/** What an end can be bound to. A block arrow and a freeshape bind on their boxes, like a rectangle. */
-export type BindableElement = ShapeElement | BlockArrowElement | FreeshapeElement | ImageElement | NoteElement | TableElement;
+/** What an end can be bound to. A block arrow, a freeshape and a Mermaid diagram bind on their boxes, like a rectangle. */
+export type BindableElement = ShapeElement | BlockArrowElement | FreeshapeElement | ImageElement | NoteElement | TableElement | MermaidElement;
 
 /** A bound end that moved less than this is left where it is, so the element stays the same object. */
 const SAME = 1e-6;
@@ -31,7 +31,7 @@ const SAME = 1e-6;
 const TINY = 1e-6;
 
 export function isBindable(el: DrawElement): el is BindableElement {
-  return el.type === 'rectangle' || el.type === 'diamond' || el.type === 'ellipse' || el.type === 'blockArrow' || el.type === 'brace' || el.type === 'freeshape' || el.type === 'image' || el.type === 'note' || el.type === 'table';
+  return el.type === 'rectangle' || el.type === 'diamond' || el.type === 'ellipse' || el.type === 'blockArrow' || el.type === 'brace' || el.type === 'freeshape' || el.type === 'image' || el.type === 'note' || el.type === 'table' || el.type === 'mermaid';
 }
 
 export function isLinear(el: DrawElement): el is LinearElement {
@@ -83,7 +83,7 @@ function gauge(el: BindableElement, dx: number, dy: number): number {
   const u = Math.abs(dx) / (b.width / 2 || TINY), v = Math.abs(dy) / (b.height / 2 || TINY);
   if (el.type === 'diamond') return u + v;
   if (el.type === 'ellipse') return Math.hypot(u, v);
-  return Math.max(u, v); // rectangle, block arrow and freeshape (their boxes), image, note
+  return Math.max(u, v); // rectangle, block arrow and freeshape (their boxes), image, note, table, Mermaid diagram
 }
 
 /**
