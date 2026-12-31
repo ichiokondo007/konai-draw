@@ -422,10 +422,12 @@ export interface Editor {
   /** The drawing as it is now is what a new drawing starts as (the settings' theme and template are in): nobody has drawn in it yet. */
   workFresh(): void;
   /**
-   * The open drawing — a draft — is in its work as it is now: written, and the write taken. False when it could
-   * not be (nothing is kept by itself in this run, the disk is full): it is then not safe to let it go unasked.
+   * The open drawing — a draft — is written to its work. 'kept': it is there as it was when this was called (what
+   * was drawn since is the caller's to look for); 'lost': it could not be written (nothing is kept by itself in
+   * this run, the disk is full) — it is then not safe to let it go unasked; 'replaced': another drawing came into
+   * the window meanwhile (the one before was kept as that one came).
    */
-  keepWork(): Promise<boolean>;
+  keepWork(): Promise<'kept' | 'lost' | 'replaced'>;
   /** The open drawing is a draft somebody drew in, with something in it: one that is kept when another takes its place. */
   workKept(): boolean;
   /** The work of the drawing that is open; null: none yet (it gets one with its first write). */
@@ -1040,6 +1042,8 @@ export function createEditor(): Editor {
   let workId: string | null = null;
   /** The name the open drawing bears as a draft; '': none (yet), or it is a file's. */
   let workName = '';
+  /** The name a new draft came with (a picture's, for the drawing that was in it); '': none. */
+  let nameToBear = '';
   /** Counts the drawings in the window: what a write waited for (a picture written, an id) may be over when another drawing is there. */
   let workNo = 0;
   /** The person changed this drawing at some time before it came back; and `state.edits` when it became this work's. */
@@ -1104,7 +1108,7 @@ export function createEditor(): Editor {
       }
     }
     workId = null;
-    workName = '';
+    workName = nameToBear = '';
     workTouched = false;
     workFrom = state.edits;
     workWritten = -1;
@@ -1120,9 +1124,11 @@ export function createEditor(): Editor {
       // A new draft: its work, and with it its name (無題 N — the first that is free, now that the work before is
       // taken away or kept). Nothing is written until somebody draws in it.
       // (One that comes with something of somebody's in it — the drawing that was in a picture — is kept as it comes.)
-      const name = next.name;
+      const name = nameToBear = next.name ?? '';
       workTouched = next.touched === true;
       void inTurn(async () => {
+        // (It has its work already: a write by itself that was under way as it came went on with it — see writeAutosave.)
+        if (no === workNo && workId !== null) return;
         const made = await api.workNew({ draft: true, ...(name ? { name } : {}) });
         // (Another drawing came meanwhile: this one's work was never written, and is given back.)
         if (no !== workNo) {
@@ -1149,7 +1155,7 @@ export function createEditor(): Editor {
     // A new drawing nobody drew in is not kept: no folder is made for it.
     if (!state.filePath && !touchedNow() && workWritten === -1) return true;
     if (!workId) {
-      const made = await api.workNew({ draft: !state.filePath });
+      const made = await api.workNew({ draft: !state.filePath, ...(!state.filePath && nameToBear ? { name: nameToBear } : {}) });
       if (no !== workNo) {
         await api.workDiscard(made.id);
         return false;
@@ -1186,12 +1192,13 @@ export function createEditor(): Editor {
     return inTurn(async () => { for (let tries = 0; tries < 5 && !(await writeWorkOnce()); tries++); });
   }
 
-  async function keepWork(): Promise<boolean> {
-    if (!api || !autosaveStarted) return false;
+  async function keepWork(): Promise<'kept' | 'lost' | 'replaced'> {
+    if (!api || !autosaveStarted) return 'lost';
     const no = workNo, edits = state.edits;
     clearTimeout(autosaveTimer);
     await writeAutosave();
-    return no === workNo && workId !== null && workWritten >= edits;
+    if (no !== workNo) return 'replaced';
+    return workId !== null && workWritten >= edits ? 'kept' : 'lost';
   }
 
   /**
