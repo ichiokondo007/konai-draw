@@ -35,7 +35,8 @@
       "注文日"
      ],
      [
-      "合計を計算"
+      "合計を計算(",
+      "合計を計算する("
      ]
     ]
    },
@@ -115,8 +116,12 @@
      "user"
     ],
     "marks": [
-     null,
-     "extension"
+     [
+      null
+     ],
+     [
+      "extension"
+     ]
     ]
    },
    {
@@ -125,8 +130,12 @@
      "user"
     ],
     "marks": [
-     null,
-     "extension"
+     [
+      null
+     ],
+     [
+      "extension"
+     ]
     ]
    },
    {
@@ -135,8 +144,13 @@
      "line"
     ],
     "marks": [
-     "composition",
-     null
+     [
+      "composition"
+     ],
+     [
+      null,
+      "dependency"
+     ]
     ],
     "counts": [
      [
@@ -152,6 +166,16 @@
      "member",
      "order"
     ],
+    "marks": [
+     [
+      null,
+      "dependency"
+     ],
+     [
+      null,
+      "dependency"
+     ]
+    ],
     "counts": [
      [
       "1"
@@ -166,6 +190,16 @@
     "between": [
      "line",
      "item"
+    ],
+    "marks": [
+     [
+      null,
+      "dependency"
+     ],
+     [
+      null,
+      "dependency"
+     ]
     ],
     "counts": [
      [

@@ -72,8 +72,8 @@
        "missing": []
       },
       "strict": {
-       "found": 13,
-       "total": 13,
+       "found": 27,
+       "total": 27,
        "missing": []
       },
       "warnings": {
@@ -191,8 +191,8 @@
        "missing": []
       },
       "strict": {
-       "found": 13,
-       "total": 13,
+       "found": 27,
+       "total": 27,
        "missing": []
       },
       "warnings": {
@@ -310,8 +310,8 @@
        "missing": []
       },
       "strict": {
-       "found": 13,
-       "total": 13,
+       "found": 27,
+       "total": 27,
        "missing": []
       },
       "warnings": {
@@ -437,8 +437,8 @@
        "missing": []
       },
       "strict": {
-       "found": 16,
-       "total": 16,
+       "found": 27,
+       "total": 27,
        "missing": []
       },
       "warnings": {
@@ -557,8 +557,8 @@
        "missing": []
       },
       "strict": {
-       "found": 16,
-       "total": 16,
+       "found": 27,
+       "total": 27,
        "missing": []
       },
       "warnings": {
@@ -677,8 +677,8 @@
        "missing": []
       },
       "strict": {
-       "found": 16,
-       "total": 16,
+       "found": 27,
+       "total": 27,
        "missing": []
       },
       "warnings": {
@@ -784,8 +784,8 @@
        "missing": []
       },
       "shapes": {
-       "found": 0,
-       "total": 0,
+       "found": 7,
+       "total": 7,
        "missing": []
       },
       "groups": {
@@ -804,8 +804,8 @@
        "missing": []
       },
       "strict": {
-       "found": 10,
-       "total": 10,
+       "found": 34,
+       "total": 34,
        "missing": []
       },
       "warnings": {
@@ -917,8 +917,8 @@
        "missing": []
       },
       "shapes": {
-       "found": 0,
-       "total": 0,
+       "found": 7,
+       "total": 7,
        "missing": []
       },
       "groups": {
@@ -937,8 +937,8 @@
        "missing": []
       },
       "strict": {
-       "found": 10,
-       "total": 10,
+       "found": 34,
+       "total": 34,
        "missing": []
       },
       "warnings": {
@@ -1050,8 +1050,8 @@
        "missing": []
       },
       "shapes": {
-       "found": 0,
-       "total": 0,
+       "found": 7,
+       "total": 7,
        "missing": []
       },
       "groups": {
@@ -1070,8 +1070,8 @@
        "missing": []
       },
       "strict": {
-       "found": 10,
-       "total": 10,
+       "found": 34,
+       "total": 34,
        "missing": []
       },
       "warnings": {
@@ -1211,8 +1211,8 @@
        "missing": []
       },
       "strict": {
-       "found": 7,
-       "total": 7,
+       "found": 39,
+       "total": 39,
        "missing": []
       },
       "warnings": {
@@ -1350,8 +1350,8 @@
        "missing": []
       },
       "strict": {
-       "found": 7,
-       "total": 7,
+       "found": 39,
+       "total": 39,
        "missing": []
       },
       "warnings": {
@@ -1486,8 +1486,8 @@
        "missing": []
       },
       "strict": {
-       "found": 7,
-       "total": 7,
+       "found": 39,
+       "total": 39,
        "missing": []
       },
       "warnings": {
@@ -1631,8 +1631,8 @@
        "missing": []
       },
       "strict": {
-       "found": 1,
-       "total": 1,
+       "found": 10,
+       "total": 10,
        "missing": []
       },
       "warnings": {
@@ -1754,8 +1754,8 @@
        "missing": []
       },
       "strict": {
-       "found": 1,
-       "total": 1,
+       "found": 10,
+       "total": 10,
        "missing": []
       },
       "warnings": {
@@ -1878,8 +1878,8 @@
        "missing": []
       },
       "strict": {
-       "found": 1,
-       "total": 1,
+       "found": 10,
+       "total": 10,
        "missing": []
       },
       "warnings": {
@@ -2010,8 +2010,8 @@
        "missing": []
       },
       "strict": {
-       "found": 17,
-       "total": 17,
+       "found": 20,
+       "total": 20,
        "missing": []
       },
       "warnings": {
@@ -2140,8 +2140,8 @@
        "missing": []
       },
       "strict": {
-       "found": 17,
-       "total": 17,
+       "found": 20,
+       "total": 20,
        "missing": []
       },
       "warnings": {
@@ -2270,8 +2270,8 @@
        "missing": []
       },
       "strict": {
-       "found": 17,
-       "total": 17,
+       "found": 20,
+       "total": 20,
        "missing": []
       },
       "warnings": {

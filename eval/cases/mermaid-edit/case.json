@@ -19,18 +19,27 @@
     "name": "req",
     "text": [
      "依頼"
+    ],
+    "shape": [
+     "pill"
     ]
    },
    {
     "name": "design",
     "text": [
      "設計"
+    ],
+    "shape": [
+     "rectangle"
     ]
    },
    {
     "name": "build",
     "text": [
      "実装"
+    ],
+    "shape": [
+     "rectangle"
     ]
    },
    {
@@ -43,24 +52,36 @@
     "name": "test",
     "text": [
      "テスト"
+    ],
+    "shape": [
+     "diamond"
     ]
    },
    {
     "name": "ship",
     "text": [
      "リリース"
+    ],
+    "shape": [
+     "rectangle"
     ]
    },
    {
     "name": "watch",
     "text": [
      "監視"
+    ],
+    "shape": [
+     "rectangle"
     ]
    },
    {
     "name": "team",
     "text": [
      "開発チーム"
+    ],
+    "shape": [
+     "rectangle"
     ]
    }
   ],

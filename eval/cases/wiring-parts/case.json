@@ -14,28 +14,35 @@
    {
     "name": "oled",
     "text": [
-     "ディスプレイ",
+     "有機 EL ディスプレイ",
      "有機 EL",
-     "OLED"
+     "OLED ディスプレイ",
+     "OLED",
+     "ディスプレイ"
     ]
    },
    {
     "name": "pir",
     "text": [
      "人感センサー",
+     "人感センサ",
+     "PIR センサー",
      "人感"
     ]
    },
    {
     "name": "buz",
     "text": [
-     "ブザー"
+     "ブザー",
+     "圧電ブザー"
     ]
    },
    {
     "name": "mcu",
     "text": [
      "マイコン",
+     "Raspberry Pi Pico",
+     "Pico マイコン",
      "Pico"
     ]
    }

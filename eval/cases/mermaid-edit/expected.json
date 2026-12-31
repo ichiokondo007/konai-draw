@@ -16,8 +16,8 @@
   "missing": []
  },
  "shapes": {
-  "found": 0,
-  "total": 0,
+  "found": 7,
+  "total": 7,
   "missing": []
  },
  "groups": {
@@ -36,8 +36,8 @@
   "missing": []
  },
  "strict": {
-  "found": 10,
-  "total": 10,
+  "found": 34,
+  "total": 34,
   "missing": []
  },
  "warnings": {

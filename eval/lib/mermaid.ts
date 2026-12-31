@@ -13,8 +13,8 @@ import { tableMeasure } from '../../src/mcp/measure.ts';
 
 /** What a class diagram's line has at its ends: the mark (`extension`, `composition`, `dependency`, …) and the count written there. */
 export interface LineEnds { marks: [string | null, string | null]; counts: [string | null, string | null] }
-/** An element a Mermaid diagram shows; a line of a class diagram with its ends. */
-export type Opened = DrawElement & { ends?: LineEnds };
+/** An element a Mermaid diagram shows; a line of a class diagram with its ends; `odd`: a line that is no plain one (`dotted`, `thick`, a `cross` or `circle` for its head). */
+export type Opened = DrawElement & { ends?: LineEnds; odd?: string };
 
 /** Mermaid read, with what these diagrams ask for: before measureDrawing. */
 export async function mermaidReady(elements: readonly DrawElement[]): Promise<void> {
@@ -78,7 +78,7 @@ function open(el: MermaidElement): Opened[] {
   const flow = drawn.kind === 'flowchart' ? parseMermaid(el.code) : null;
   if (flow?.ok) for (const n of flow.diagram.nodes) shapes.set(n.key, n.shape);
 
-  const boxes: DrawElement[] = [], lines: { from: string | null; to: string; heads: number; points: Point[]; id: string; marks?: LineEnds['marks'] }[] = [], loose: DrawElement[] = [];
+  const boxes: DrawElement[] = [], lines: { from: string | null; to: string; heads: number; points: Point[]; id: string; odd?: string; marks?: LineEnds['marks'] }[] = [], loose: DrawElement[] = [];
   const labels = new Map<string, string>();
   /** The words at the ends of a class diagram's lines, by the line's id. */
   const terminals = new Map<string, { text: string; at: Point }[]>();
@@ -99,7 +99,9 @@ function open(el: MermaidElement): Opened[] {
     const joins = mark && (mark[1] === 'e' || mark[1] === 'm') ? /^(.+?)>(.+?)(?:#\d+)?$/s.exec(mark[2]) : null;
     if (joins) {
       const line = node.children.find((c) => c.tag === 'line' || (c.tag === 'path' && !c.attrs.class?.includes('marker')));
-      const heads = node.children.filter((c) => /\b(marker|arrowhead)\b/.test(c.attrs.class ?? '')).length;
+      const headed = node.children.filter((c) => /\b(marker|arrowhead)\b/.test(c.attrs.class ?? '')), heads = headed.length;
+      const odd = /\bedge-(?:pattern-(dotted|dashed)|thickness-(thick|invisible))/.exec(node.attrs.class ?? '')?.slice(1).find(Boolean)
+        ?? (drawn.kind === 'flowchart' ? (headed.some((c) => c.tag === 'circle') ? 'circle' : headed.some((c) => (c.attrs.d?.match(/M/g)?.length ?? 0) > 1) ? 'cross' : undefined) : undefined);
       const id = `${el.id}/${mark?.[0] ?? ''}/${lines.length}`;
       if (mark?.[1] === 'm') labels.set(id, texts(node).join('\n'));
       const points = line ? reach(line, dx + tx, dy + ty).map(place) : [];
@@ -112,7 +114,7 @@ function open(el: MermaidElement): Opened[] {
           marks[endAt(points, [b.x + b.width / 2, b.y + b.height / 2])] = kind;
         }
       }
-      lines.push({ from: joins[1], to: joins[2], heads, points, id: mark?.[1] === 'm' ? id : dataId, ...(drawn.kind === 'class' ? { marks } : {}) });
+      lines.push({ from: joins[1], to: joins[2], heads, points, id: mark?.[1] === 'm' ? id : dataId, ...(odd ? { odd } : {}), ...(drawn.kind === 'class' ? { marks } : {}) });
       return;
     }
     // A mind map's branch says the node it leads to; it comes from the node it starts at.
@@ -143,7 +145,7 @@ function open(el: MermaidElement): Opened[] {
     for (const t of terminals.get(l.id) ?? []) counts[endAt(l.points, t.at)] = t.text;
     // (A line with no head says no direction; one with two, both.)
     return [{ ...createElement(heads.type, start[0], start[1], {}), id: `${el.id}/line/${i}`, points: l.points.map(([x, y]): Point => [x - start[0], y - start[1]]),
-      startBinding: { elementId: from }, endBinding: { elementId: to }, ...heads.more, ...(label ? { label } : {}), ...(l.marks ? { ends: { marks: l.marks, counts } } : {}) } as Opened];
+      startBinding: { elementId: from }, endBinding: { elementId: to }, ...heads.more, ...(label ? { label } : {}), ...(l.odd ? { odd: l.odd } : {}), ...(l.marks ? { ends: { marks: l.marks, counts } } : {}) } as Opened];
   })];
 }
 
