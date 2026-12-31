@@ -152,16 +152,19 @@ export function isArrowhead(points: readonly Point[], tip: Point, back: Point, r
   return isHead([found[0], found[2]], tip, back, MIN_BARB);
 }
 
-/** Where a line comes from to its end `way[0]`: its first point SHAFT_BACK away or more (a curve's steps are short), else its other end. */
+/** How far back along a curve or an elbow is where it comes from to its end (a curve's steps are short). */
 const SHAFT_BACK = 60;
-const behind = (way: readonly Point[]): Point => way.find((p) => dist(p, way[0]) >= SHAFT_BACK) ?? way[way.length - 1];
+/** Where a line comes from to its end `way[0]`: its first point more than `far` away, else its other end. */
+const behind = (way: readonly Point[], far: number): Point => way.find((p) => dist(p, way[0]) > far) ?? way[way.length - 1];
 
 /**
  * The line whose end the stroke draws a head on, and at which end: the topmost line with an end within `reach`
- * of where the stroke's two halves meet. `there`: nothing is to be added — that end has a head already, or the
- * line is no straight one (an elbow, a curve). Null when the stroke is a head on no line.
+ * of where the stroke's two halves meet, one that can take the head before one that cannot. `there`: nothing is
+ * to be added — that end has a head already, or the line is no straight one (an elbow, a curve). Null when the
+ * stroke is a head on no line.
  */
 export function headedLine(elements: readonly DrawElement[], points: readonly Point[], reach: number): { id: string; end: 'start' | 'end'; there: boolean } | null {
+  let there: { id: string; end: 'start' | 'end'; there: boolean } | null = null;
   for (let i = elements.length - 1; i >= 0; i--) {
     const el = elements[i];
     if (el.type !== 'line' && el.type !== 'arrow') continue;
@@ -169,10 +172,16 @@ export function headedLine(elements: readonly DrawElement[], points: readonly Po
     const way = drawnPoints(el).map(([px, py]): Point => (angle ? rotatePoint([el.x + px, el.y + py], c, angle) : [el.x + px, el.y + py]));
     if (way.length < 2) continue;
     const plain = el.route === 'straight';
-    if (isArrowhead(points, way[way.length - 1], behind([...way].reverse()), reach)) return { id: el.id, end: 'end', there: !plain || !!el.endArrowhead };
-    if (isArrowhead(points, way[0], behind(way), reach)) return { id: el.id, end: 'start', there: !plain || !!el.startArrowhead };
+    // A straight line comes from the point next to its end, however near: past it is round a corner.
+    const far = plain ? 0 : SHAFT_BACK;
+    for (const end of ['end', 'start'] as const) {
+      const from = end === 'end' ? [...way].reverse() : way;
+      if (!isArrowhead(points, from[0], behind(from, far), reach)) continue;
+      if (plain && !(end === 'end' ? el.endArrowhead : el.startArrowhead)) return { id: el.id, end, there: false };
+      there ??= { id: el.id, end, there: true };
+    }
   }
-  return null;
+  return there;
 }
 
 /** The line with a head at that end: an arrow. */

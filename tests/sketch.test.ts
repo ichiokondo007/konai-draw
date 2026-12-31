@@ -48,9 +48,9 @@ function cornersCut(c: number): Point[] {
 }
 /** The same triangle with its point alone cut off `c` down its sides: four corners. */
 const pointCut = (c: number): Point[] => { const f = c / Math.hypot(100, 170); return [[120 - 100 * f, 20 + 170 * f], [120 + 100 * f, 20 + 170 * f], [220, 190], [20, 190]]; };
-/** The same triangle, its sides bowed out by `b` at their middles. */
-function bowed(b: number): Point[] {
-  const T: Point[] = [[120, 20], [220, 190], [20, 190]];
+/** The same triangle (its base `half` to each side), its sides bowed out by `b` at their middles; in, when under 0. */
+function bowed(b: number, half = 100): Point[] {
+  const T: Point[] = [[120, 20], [120 + half, 190], [120 - half, 190]];
   return T.flatMap((p, i): Point[] => {
     const q = T[(i + 1) % 3], L = Math.hypot(q[0] - p[0], q[1] - p[1]);
     return Array.from({ length: 30 }, (_, j): Point => { const t = j / 30, k = (b * Math.sin(t * Math.PI)) / L; return [p[0] + (q[0] - p[0]) * t + (q[1] - p[1]) * k, p[1] + (q[1] - p[1]) * t - (q[0] - p[0]) * k]; });
@@ -77,6 +77,8 @@ test('what is in doubt is no triangle — each by one rule alone (the same shape
     ['three corners cut', byHand(cornersCut(20), true, 0), byHand(cornersCut(12), true, 0)],
     // A side with a corner of its own (bowed 12 out; 8 is within the hand's shake).
     ['bowed sides', bowed(12), bowed(8)],
+    // Three corners that hold over 1.25 times what the line holds (its sides bowed in by 7: 1.27; by 6: 1.22).
+    ['sides bowed in', bowed(-7, 60), bowed(-6, 60)],
     // Under 12 high.
     ['too small', byHand([[15, 0], [30, 10], [0, 10]], true, 0, 2), byHand([[18, 0], [36, 12], [0, 12]], true, 0, 2)],
   ];
@@ -189,6 +191,27 @@ test('headedLine: the line whose bare end the ＜ is on; an end with its head, a
   assert.deepEqual(headedLine([upright], below, 16), { id: 'l', end: 'end', there: false });
   assert.equal(headedLine([upright], head, 16), null, 'not where it would be unturned');
   assert.equal(headedLine([line], below, 16), null);
+});
+
+test('headedLine: a bent line’s short last part is what its head is on', () => {
+  const bent = { ...createElement('line', 0, 0), id: 'b', width: 200, height: 40, points: [[0, 0], [200, 0], [200, 40]] as Point[] };
+  const mirrored = { ...bent, points: [...bent.points].reverse() };
+  for (const d of [9, 12]) { // 12 and 17 long
+    const head = byHand([[200 - d, 40 - d], [200, 40], [200 + d, 40 - d]], false, 0, 1);
+    assert.deepEqual(headedLine([bent], head, 16), { id: 'b', end: 'end', there: false }, `end, ${d}`);
+    assert.deepEqual(headedLine([mirrored], head, 16), { id: 'b', end: 'start', there: false }, `start, ${d}`);
+  }
+});
+
+test('headedLine: where two ends meet, the bare one takes the head, whichever line is on top', () => {
+  const under = { ...sizeFromDrag(createElement('line', 20, 100), 20, 100, 220, 100), id: 'under' };
+  const head = byHand([[196, 82], [221, 101], [197, 119]], false, 1);
+  const top = { ...sizeFromDrag(createElement('line', 20, 80), 20, 80, 220, 100), id: 'top' };
+  for (const over of [withHead(top, 'end'), { ...top, route: 'elbow' as const }]) {
+    assert.deepEqual(headedLine([under, over], head, 16), { id: 'under', end: 'end', there: false });
+  }
+  // Both have theirs: the topmost's, and nothing to add.
+  assert.deepEqual(headedLine([withHead(under, 'end'), withHead(top, 'end')], head, 16), { id: 'top', end: 'end', there: true });
 });
 
 test('the triangle shape: drawn, connected and labelled inside its box, whichever way it faces', () => {
