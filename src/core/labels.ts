@@ -177,7 +177,7 @@ export function withLabel<T extends DrawElement>(el: T, slot: LabelSlot, text: s
   if (slot === 'line') {
     if (el.type !== 'line' && el.type !== 'arrow') return el;
     if (!empty) return { ...el, label: text };
-    const { label: _drop, ...rest } = el;
+    const { label: _drop, labelAt: _at, ...rest } = el;
     return sameKind(el, rest) ? rest : el;
   }
   if (!canHoldLabels(el)) return el;

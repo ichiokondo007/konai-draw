@@ -37,8 +37,8 @@ to connect them). A wiring sketch (parts with pins) is made with create and conn
 - To change it: describe gives its text; give it all back, changed, with its key (or id).
 - To make it boxes, lines and texts of the drawing's own: {op:"mermaid", key, release:true} (key alone; no way back but
   undo). They are called by the names of the text (a line: "from>to"; a name with a space or ">" is changed, and the
-  warnings say to what). A diagram that would lose words or lines laid out anew (a sequence's notes, frames and
-  numbers, a line to itself) is taken apart as it is seen: sequence, er… do not change that one. Nothing seen is dropped unsaid: what does not come along is in the warnings
+  warnings say to what). A diagram whose words or lines would be lost or lie on each other laid out anew (a
+  sequence's notes, frames and numbers, a line to itself, many lines between the same two) is taken apart as it is seen: sequence, er… do not change that one. Nothing seen is dropped unsaid: what does not come along is in the warnings
   ("mermaid: released: …"). A line from outside stays, but is tied to nothing there: reconnect it.`,
   kinds: `These are one operation each — not boxes and lines made one by one: a sequence diagram, an ER diagram, swimlanes, a mind
 map, a fishbone (cause and effect), the structure of a JSON, screens (wireframes), a manual (numbered steps).

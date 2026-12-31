@@ -4,6 +4,7 @@
 // are seen (mermaidTakeApart.ts).
 // Pure, no DOM. Mermaid is to be read first (mermaidEngine.ts).
 // See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §7.
+import { ARROWHEAD_SIZES, arrowheadPoints } from './arrowheads.ts';
 import { isLinear, updateBoundArrows } from './bindings.ts';
 import { DEFAULT_STYLE, drawnPoints } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
@@ -176,12 +177,26 @@ function saysAll(op: Fields, parts: MermaidParts, elements: readonly DrawElement
   if ([...seen.values()].sort().join('\n') !== said.sort().join('\n')) return false;
   const lines = elements.filter(isLinear), labels = lines.map((e) => labelBoxes(e, measure)), boxes = elements.filter((e) => !isLinear(e) && !(e.type === 'rectangle' && e.backgroundColor === 'transparent' && elements.some((o) => o !== e && !isLinear(o) && holds(e, o))));
   const over = (a: Box, b: Box): boolean => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 2 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 2;
-  // (Two relations side by side: one through the words of the other.)
-  if (op.op === 'er' && labels.some((mine, i) => mine.some((b) => lines.some((e, j) => j !== i && runsOver(drawnPoints(e).map(([x, y]) => [e.x + x, e.y + y]), { x: b.x, y: b.y + 3, width: b.width, height: b.height - 6 }))))) return false;
+  // Lines side by side: one, or its head, through the words of another. (A message goes over the lifelines between its two.)
+  const heads = lines.map((e) => (['start', 'end'] as const).flatMap((end) => ((end === 'start' ? e.startArrowhead : e.endArrowhead) ? [arrowheadPoints(e, end) ?? []] : [])));
+  if (op.op !== 'sequence' && labels.some((mine, i) => mine.some((b) => {
+    const inner = { x: b.x, y: b.y + 3, width: b.width, height: b.height - 6 };
+    return lines.some((e, j) => j !== i && (runsOver(drawnPoints(e).map(([x, y]) => [e.x + x, e.y + y]), inner) || heads[j].some(([tip, one, two]) => runsOver([one, tip, two, one], inner))));
+  }))) return false;
   return !labels.some((mine, i) => mine.some((a) => labels.some((other, j) => j > i && other.some((b) => over(a, b))) || boxes.some((e) => over(a, outerBounds(e)))));
 }
-/** The tables of an ER diagram set as far apart as the words of its relations need, right of the middle between them. */
+/**
+ * How far apart the ranks are set for the words of the lines: the tables of an ER diagram, whose words are right of
+ * the middle between them; the boxes of a flowchart side by side with two lines between the same two (there and
+ * back), whose words are to be clear of the other's head.
+ */
 function roomFor(op: Fields, measure: MeasureFn): Fields {
+  if (op.op === 'diagram' && (op.layout === 'LR' || op.layout === 'RL')) {
+    const edges = listOf(op.edges), pair = (e: Fields): string => JSON.stringify([String(e.from), String(e.to)].sort());
+    const beside = edges.filter((e) => edges.some((o) => o !== e && pair(o) === pair(e)));
+    const wide = Math.max(0, ...beside.flatMap((e) => String(e.label ?? '').split('\n').map((l) => measure(l, DEFAULT_LINE_LABEL_SIZE, DEFAULT_FONT))));
+    return wide ? { ranksep: Math.ceil(wide + 2 * (ARROWHEAD_SIZES.medium + 2 * LINE_LABEL_GAP)) } : {};
+  }
   const widest = Math.max(0, ...listOf(op.relations).flatMap((r) => String(r.label ?? '').split('\n').map((l) => measure(`${l}（1 : 多）`, DEFAULT_LINE_LABEL_SIZE, DEFAULT_FONT))));
   return widest ? { ranksep: Math.max(120, Math.ceil(widest + 2 * LINE_LABEL_GAP) * 2) } : {};
 }

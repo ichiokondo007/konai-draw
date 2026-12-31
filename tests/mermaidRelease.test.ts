@@ -3,13 +3,15 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps } from '../src/core/ops.ts';
 import type { OpsContext } from '../src/core/ops.ts';
-import { endPoints, isLinear } from '../src/core/bindings.ts';
+import { arrowheadPoints } from '../src/core/arrowheads.ts';
+import { bindEndTo, endPoints, insertWaypoint, isLinear, moveEnd } from '../src/core/bindings.ts';
 import { DEFAULT_STYLE, bounds } from '../src/core/elements.ts';
 import { loadMermaid, renderMermaid } from '../src/core/mermaidEngine.ts';
-import { labelBoxes } from '../src/core/labels.ts';
+import { labelBoxes, readLineLabelFields, withLabel } from '../src/core/labels.ts';
 import { releasedWords, unreleasedWords } from '../src/core/mermaidNotes.ts';
 import { mermaidParts } from '../src/core/mermaidParts.ts';
 import { centerOf, outerBounds, rotatePoint, unionOuterBounds } from '../src/core/rotate.ts';
+import { withRoute } from '../src/core/route.ts';
 import { pathStrokes } from '../src/core/svgPath.ts';
 import type { Box, DrawElement, LinearElement, MermaidElement } from '../src/core/types.ts';
 import { tableMeasure } from '../src/mcp/measure.ts';
@@ -352,4 +354,60 @@ test('a person is told why a diagram is not released, and what did not come alon
   ];
   for (const t of told) assert.ok(/^(解除できません|図形にしました)/.test(t) && t.length > 8 && !/\{op:|The form|release:true/.test(t), t);
   assert.equal(unreleasedWords(extra), '解除できませんでした: mermaid: release goes with key alone');
+});
+
+test('a label put at a place of its line is at the middle again once the line runs another way', () => {
+  const made = release('classDiagram\n Animal <|-- Dog : 継承する\n Animal --> Leg : has').elements, key = made.find((e) => isLinear(e) && e.label === '継承する')?.key ?? '';
+  const els = made.map((e) => (isLinear(e) ? { ...e, labelAt: 0.2 } : e)), line = lineBy(els, key);
+  const at = (ops: unknown[]): number | undefined => lineBy(run(els, ops).elements, key).labelAt;
+  // The box moved, or the line looks another way: as it was.
+  assert.equal(at([{ op: 'move', ids: ['Dog'], dx: 40, dy: 10 }]), 0.2);
+  assert.equal(at([{ op: 'update', id: key, set: { strokeColor: '#ff0000', label: '継ぐ' } }]), 0.2);
+  // Laid out anew, by either operation; another route, another end, other points; its words taken away.
+  const changes: unknown[][] = [
+    [{ op: 'diagram', layout: 'TB', nodes: [{ key: 'new', label: 'New' }], edges: [{ from: 'Dog', to: 'new' }] }], [{ op: 'layout', ids: ['Animal', 'Dog', 'Leg'], direction: 'LR' }],
+    [{ op: 'update', id: key, set: { route: line.route === 'elbow' ? 'curve' : 'elbow' } }], [{ op: 'reconnect', id: key, to: 'Leg' }], [{ op: 'reconnect', id: key, via: [[5, 5]] }],
+    [{ op: 'update', id: key, set: { points: [[0, 0], [90, 90]] } }], [{ op: 'label', id: key, text: '' }, { op: 'label', id: key, text: 'again' }],
+  ];
+  for (const ops of changes) assert.equal(at(ops), undefined, JSON.stringify(ops));
+  // The same by hand, on the screen.
+  const byHand = [withRoute(line, 'elbow'), bindEndTo(line, 'end', null), moveEnd(line, 'start', [0, 0]), insertWaypoint({ ...line, route: 'straight' }, 1, [9, 9]), insertWaypoint({ ...line, route: 'curve' }, 1, [9, 9]), withLabel(line, 'line', '')];
+  for (const l of byHand) assert.equal(l.labelAt, undefined);
+  // The words are clear of the heads: none was hidden.
+  const again = run(els, changes[0]).elements, [box] = labelBoxes(lineBy(again, key), tableMeasure);
+  for (const e of again.filter(isLinear)) for (const end of ['start', 'end'] as const) for (const [x, y] of (end === 'start' ? e.startArrowhead : e.endArrowhead) ? arrowheadPoints(e, end) ?? [] : []) {
+    assert.ok(x < box.x || x > box.x + box.width || y < box.y || y > box.y + box.height, `the head of ${e.key}`);
+  }
+});
+
+test('a label is read at a place on its line alone: a share from 0 to 1', () => {
+  const read = (labelAt: unknown): number | undefined => readLineLabelFields({ label: 'x', labelAt }).labelAt;
+  for (const ok of [0, 0.4, 1]) assert.equal(read(ok), ok);
+  for (const bad of [-0.01, 1.01, 40, NaN, Infinity, '0.4', null]) assert.equal(read(bad), undefined, String(bad));
+});
+
+test('many lines between the same two boxes: their words are over no other line nor its head, and there and back stays laid out anew', () => {
+  const many = (dir: string, words: readonly string[]): string => `flowchart ${dir}\n${words.map((w) => ` a -->|${w}| b`).join('\n')}`;
+  const isAnew = (els: readonly DrawElement[]): boolean => els.filter(isLinear).every((e) => e.labelSide !== 'on');
+  const cases: [string, boolean][] = [
+    [many('LR', ['first way', 'second way', 'third way']), false], [many('TD', ['first way', 'second way', 'third way']), false], [many('LR', ['get', 'put', 'post', 'patch', 'delete']), false],
+    ['flowchart TD\n a -->|read it| b\n a -->|write it| b\n b -->|answer| a', false],
+    ['flowchart LR\n a[Client] -->|request| b[Server]\n b -->|response| a', true], ['flowchart LR\n idle -->|start| run\n run -->|pause| wait\n wait -->|resume| run\n run -->|stop| idle', true],
+    ['flowchart TD\n a[入力] --> b{正しい?}\n b -->|No| a\n b -->|Yes| c[保存]', true], ['flowchart LR\n a[Web] -->|HTTPS| b[API] -->|SQL| c[(DB)]', true],
+  ];
+  // (Here a line may run clear of the words and its head not.)
+  cases.push(['flowchart TD\n a -->|write| d\n d -->|write| c\n d -->|長い説明| b\n d -->|updates| c', false]);
+  // (Which of two lines is above hangs on their ids: some drawings of each.)
+  for (const [text, anew] of cases) for (let i = 0; i < 12; i++) {
+    const els = release(text).elements, lines = els.filter(isLinear);
+    assert.equal(isAnew(els), anew, text);
+    for (const e of lines) for (const box of labelBoxes(e, tableMeasure)) for (const o of lines) {
+      if (o === e) continue;
+      const heads = (['start', 'end'] as const).flatMap((end) => ((end === 'start' ? o.startArrowhead : o.endArrowhead) ? arrowheadPoints(o, end) ?? [] : []));
+      const inBox = heads.some(([x, y]) => x > box.x && x < box.x + box.width && y > box.y + 3 && y < box.y + box.height - 3);
+      assert.ok(!inBox, `the head of ${o.key} in ${e.label}: ${text}`);
+    }
+  }
+  // A message's words over the lifeline of one between its two are as usual.
+  assert.deepEqual(release('sequenceDiagram\n A->>B: x\n B->>C: y\n A->>C: the long way round').kinds?.map((k) => k.kind), ['sequence']);
 });

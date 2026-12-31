@@ -48,7 +48,7 @@ import type { Template } from './templates.ts';
 import { isKey, parse, serialize, withoutKey } from './scene.ts';
 import { SHAPE_CATALOG, SHAPE_NAMES, TRIANGLE_DIRECTIONS, isBoxShape, isShapeName, shapeOf, triangleDirection, withTriangleDirection } from './shapes.ts';
 import type { Binding, Box, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FillDensity, FillStyle, FlowDirection, FreeshapeElement, LineRoute, LinearElement, MermaidElement, Point, Port, Side, StrokeStyle } from './types.ts';
-import { SIDES, isLaidOut, unshaped } from './route.ts';
+import { SIDES, isLaidOut, labelInMiddle, unshaped } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
 import { MAX_CELL_TEXT, MAX_COLUMNS, MAX_ROWS, MIN_COLUMN, createTable, deleteColumn, deleteRow, fitTable, insertColumn, insertRow, scaleColumns, scaleTable, setRowHeight, tableTexts, updateCells } from './table.ts';
 import type { TableCell, TableElement } from './types.ts';
@@ -660,7 +660,7 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
       // The line put somewhere else point by point, as create writes it: its ends let go of their shapes, and it runs through these points.
       const pts = pointsFrom(v);
       const [ox, oy] = pts[0];
-      out = { ...out, x: ox, y: oy, points: pts.map(([x, y]): Point => [x - ox, y - oy]), startBinding: null, endBinding: null, route: 'straight' };
+      out = { ...labelInMiddle(out), x: ox, y: oy, points: pts.map(([x, y]): Point => [x - ox, y - oy]), startBinding: null, endBinding: null, route: 'straight' };
     } else if (k === 'points' && out.type === 'freeshape' && out.form === 'curve') {
       // A free outline's points set again: the curve runs smoothly through the new ones.
       out = withOutline(out, outlineFrom(v));
@@ -1344,7 +1344,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const startBinding = again(line.startBinding, op.from, op.fromSide, op.fromAt, op.fromPort, 'from', op.fromAnchor, op.fromRow);
           const endBinding = again(line.endBinding, op.to, op.toSide, op.toAt, op.toPort, 'to', op.toAnchor, op.toRow);
           if (startBinding && endBinding && startBinding.elementId === endBinding.elementId) throw new OpError('from and to must be two different shapes');
-          let next: LinearElement = { ...line, startBinding, endBinding };
+          let next: LinearElement = { ...labelInMiddle(line), startBinding, endBinding };
           // via: the points the line is led through from here on (as connect takes them); none: straight from end to end again.
           const through = op.via ?? op.waypoints;
           if (through !== undefined) {
