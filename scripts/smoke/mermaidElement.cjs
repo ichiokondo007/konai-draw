@@ -15,6 +15,12 @@ module.exports = async function mermaidElement(ctx) {
   };
   // What each frame is given to draw, kept in the order it was asked for.
   await js(`(() => { const m = window.__konaiDebug.mermaids, get = m.get; window.__seen = []; m.get = (el) => { const r = get(el); window.__seen.push(r === 'loading' ? 'loading' : r.ok ? 'drawn' : r.reason); return r; }; })()`);
+  // The app reads Mermaid after the first frame, or after a while when none comes (editor.ts `frameShown`). However slow
+  // this machine is, that while is not over first: no timer ends before a frame has asked for a diagram.
+  await js(`(() => { const m = window.__konaiDebug.mermaids, get = m.get, set = window.setTimeout, clear = window.clearTimeout, cleared = new Set(); let drawn; const frame = new Promise((ok) => { drawn = ok; });
+    window.clearTimeout = (id) => { cleared.add(id); clear.call(window, id); };
+    window.setTimeout = (f, ms, ...rest) => { const id = set.call(window, () => frame.then(() => { if (!cleared.has(id)) f(...rest); }), ms); return id; };
+    m.get = (el) => { const r = get(el); m.get = get; window.setTimeout = set; window.clearTimeout = clear; drawn(); return r; }; })()`);
   await open('six.konai', sample);
   await soon('mermaid elements: a file with the six kinds, opened, is drawn', `window.__seen.slice(-6).join() === 'drawn,drawn,drawn,drawn,drawn,drawn'`, () => js(`window.__seen.slice(-6).join(' | ')`));
   check('mermaid elements: the first frame has their frames only (Mermaid is read after it), nothing is refused on the way', await js(`window.__seen.slice(0, 6).every((s) => s === 'loading') && window.__seen.every((s) => s === 'loading' || s === 'drawn')`), await js(`window.__seen.slice(0, 12).join()`));
