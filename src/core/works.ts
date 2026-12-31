@@ -2,6 +2,7 @@
 // docs/architecture.md §5.10) — a drawing with no file yet (a draft), or one of a file with what is not yet saved
 // there. Every work has an id of its own, a ULID: 26 letters, the time it was made and 80 random bits. The id is
 // the name of the work's folder, so one that comes from the page is checked letter by letter before it is used.
+import type { MermaidDraft } from './mermaidDraft.ts';
 import type { ReopenedFile } from './reopen.ts';
 
 /** The letters of an id (Crockford's base 32: no I, L, O, U). */
@@ -83,6 +84,8 @@ export interface WorkInfo {
   file: string | null;
   /** It has changes not saved to that file. */
   dirty: boolean;
+  /** A text being written in the Mermaid editor is kept with it. */
+  mermaid: boolean;
   elements: number;
   /** A draft that was a file's work: that file's name. */
   origin: string | null;
@@ -113,6 +116,8 @@ export interface OpenedWork {
   name: string;
   /** Its file as it is now (core/reopen.ts says what is done with it); null: it has none. */
   link: ReopenedFile | null;
+  /** The text that was being written in the Mermaid editor; null: none. */
+  mermaid: MermaidDraft | null;
   /** The person changed it at some time (false: a new drawing nobody drew in). */
   touched: boolean;
   /** How many other works held changes of the same file that were not saved (older ones): made drafts as this one comes with the file — they stay in the list. */
@@ -139,6 +144,6 @@ export interface WorkState {
   touched: boolean;
   /** The drawing changed since it was last written (not only the view). */
   changed: boolean;
-  /** The page's count of the drawing's changes as it is written (a save says the same of what it writes: main/worksIpc.ts `saving`). */
+  /** The page's count of the changes — of the drawing, and of a text being written in the Mermaid editor — as it is written (a save says the same of what it writes: main/worksIpc.ts `saving`). */
   edits: number;
 }

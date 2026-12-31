@@ -102,11 +102,13 @@ export function installWorksWindow(editor: Editor): void {
     img.dataset.work = w.id;
     img.dataset.key = key;
     const file = w.file;
+    // What of it is in no file: said on the card of a file's work, and of a draft with a text being written in the Mermaid editor.
+    const mark = [...(file && w.dirty ? ['保存されなかった変更'] : []), ...(w.mermaid ? ['書きかけの Mermaid 図'] : [])].join('・');
     const pick = h('button', { type: 'button', class: 'wk-pick', 'data-work-pick': w.id, 'data-tip': w.open ? 'この図は、いま開いています' : file ?? undefined },
       img,
       h('span', { class: 'wk-name', text: file ? nameOf(file) : w.name }),
       file ? h('span', { class: 'wk-path', text: '\u200e' + folderOf(file) }) : null,
-      file ? h('span', { class: 'wk-mark', text: '保存されなかった変更' }) : null,
+      mark ? h('span', { class: 'wk-mark', text: mark }) : null,
       h('span', { class: 'wk-when' }, workWhen(w.updatedAt, Date.now()), w.open ? h('span', { class: 'wk-open', text: '開いています' }) : null));
     pick.addEventListener('click', () => {
       // (The drawing that is open: the window is closed, and nothing else.)
@@ -117,7 +119,7 @@ export function installWorksWindow(editor: Editor): void {
       }
       else finish({ kind: 'work', id: w.id });
     });
-    const drop = h('button', { type: 'button', class: 'wk-drop', text: '捨てる', 'data-work-drop': w.id, disabled: w.open, 'data-tip': w.open ? '開いている図は捨てられません' : file ? '保存されなかった変更だけを捨てます（ファイルは残ります）' : 'この下書きを捨てます' });
+    const drop = h('button', { type: 'button', class: 'wk-drop', text: '捨てる', 'data-work-drop': w.id, disabled: w.open, 'data-tip': w.open ? '開いている図は捨てられません' : file ? `${mark}だけを捨てます（ファイルは残ります）` : 'この下書きを捨てます' });
     drop.addEventListener('click', () => { void throwAway(w); });
     // (A file's work is called by its file: only a draft is given a name here.)
     const rename = file ? null : h('button', { type: 'button', class: 'wk-rename', text: '名前を変える', 'data-work-rename': w.id, 'data-tip': 'この下書きの名前を変えます' });

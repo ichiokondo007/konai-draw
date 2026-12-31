@@ -40,7 +40,7 @@ const runStep = (step, profile) => new Promise((done) => {
   // Headless, with a fixed screen: no window appears on the desktop, the real mouse and
   // window manager cannot disturb the synthetic input, and the window is always 1280x800.
   const child = spawn(electron, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/smoke/main.cjs'], {
-    env: { ...process.env, KONAI_STEP: name, KONAI_PROFILE: profile, ...(restoreParts ? { KONAI_RESTORE_PARTS: restoreParts } : {}) },
+    env: { ...process.env, KONAI_STEP: name, KONAI_PROFILE: profile, KONAI_APP_DATA: profile, ...(restoreParts ? { KONAI_RESTORE_PARTS: restoreParts } : {}) },
     stdio: ['ignore', 'pipe', 'ignore'],
   });
   let out = '', timedOut = false;

@@ -1080,7 +1080,7 @@ ipcMain.handle('live-check', async (e): Promise<LiveChange | null> => shownOf(e.
 // `name`: the name of a drawing with no file (a draft's: 無題 2) — what the dialog offers, as a plain file name.
 /** How long the note of a save in the drawing's work is waited for before the file is written (ms): a data folder that does not answer must not hold a save up. */
 const SAVING_NOTE_WAIT = 1000;
-ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unknown, of: unknown, name: unknown, work: unknown, edits: unknown): Promise<string | null> => {
+ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unknown, of: unknown, name: unknown, work: unknown, edits: unknown, writing: unknown): Promise<string | null> => {
   if (typeof text !== 'string') return null;
   let target = typeof file === 'string' && approvedPaths.has(file) ? file : null;
   let taken: string | null = null;
@@ -1116,7 +1116,7 @@ ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unkno
     // The drawing's work says first that this save is begun (main/worksIpc.ts `saving`): an app that dies between
     // the file and the work's word that it is saved finds the file saved at the next start, not "unsaved changes".
     let noteWait: NodeJS.Timeout | undefined;
-    await Promise.race([worksIpc.saving(e.sender, work, edits, to, revisionOfText(text)), new Promise<void>((r) => { noteWait = setTimeout(r, SAVING_NOTE_WAIT); })]);
+    await Promise.race([worksIpc.saving(e.sender, work, edits, to, revisionOfText(text), writing === true), new Promise<void>((r) => { noteWait = setTimeout(r, SAVING_NOTE_WAIT); })]);
     clearTimeout(noteWait);
     if (!(await (w ? w.live.write(to, text, put) : put(async () => undefined)))) {
       // (Not written: the file is not this window's after all.)

@@ -14,6 +14,8 @@ import { unreadableWords } from '../core/mermaidNotes.ts';
 import { mermaidParts } from '../core/mermaidParts.ts';
 import type { MermaidParts } from '../core/mermaidParts.ts';
 import { MERMAID_NAMES, MERMAID_SAMPLES, isMermaidSample, mermaidKindOf } from '../core/mermaidSamples.ts';
+import { draftElement } from '../core/mermaidDraft.ts';
+import type { MermaidDraft } from '../core/mermaidDraft.ts';
 import { fitView } from '../core/navigation.ts';
 import { createTextHistory } from '../core/textHistory.ts';
 import type { TextHistory, TextState } from '../core/textHistory.ts';
@@ -177,6 +179,10 @@ export function installMermaidEditor(editor: Editor): void {
     redoButton.disabled = !steps.canRedo();
     if ((at === undoButton && undoButton.disabled) || (at === redoButton && redoButton.disabled)) text.focus();
   }
+  /** What is written is kept with the drawing's work, for an app that dies (editor.ts). */
+  function keep() {
+    editor.setMermaidDraft(written() ? { ...(id === null ? {} : { element: id }), text: text.value, from: opened } : null);
+  }
   /** The text was changed (`kind`: how): kept as a step, and looked at a moment later. */
   function changed(kind: string) {
     steps.record({ text: text.value, start: text.selectionStart, end: text.selectionEnd }, kind, performance.now());
@@ -184,6 +190,7 @@ export function installMermaidEditor(editor: Editor): void {
     later();
   }
   function later() {
+    keep();
     turn++;
     pending = true;
     // (The numbers at once; the marked line stays marked until the text is looked at.)
@@ -206,16 +213,22 @@ export function installMermaidEditor(editor: Editor): void {
     if (editor.action || isOpen() || editor.asking()) return;
     if (editor.editing) editor.finishEditing();
     editor.endNudge();
+    begin(which);
+  }
+  /** `draft`: with the text that was being written there. */
+  function begin(which: string | null, draft: MermaidDraft | null = null) {
     id = which;
     const el = element();
     if (which !== null && !el) return;
     away = false;
     look = el ? { seed: el.seed, strokeColor: el.strokeColor, opacity: el.opacity } : { seed: randomSeed(), strokeColor: inkOn(state.background, state.currentStyle.strokeColor), opacity: 100 };
     text.value = el ? el.code : MERMAID_SAMPLES.flowchart;
+    if (draft) text.value = draft.from;
+    opened = text.value;
+    if (draft) text.value = draft.text;
     text.setSelectionRange(0, 0);
     text.scrollTop = text.scrollLeft = 0;
-    opened = text.value;
-    steps = createTextHistory({ text: opened, start: 0, end: 0 });
+    steps = createTextHistory({ text: text.value, start: 0, end: 0 });
     result = null;
     shown = null;
     fitted = true;
@@ -223,6 +236,7 @@ export function installMermaidEditor(editor: Editor): void {
     pending = true;
     submitting = false;
     show();
+    keep();
     showSteps();
     showResult();
     draw();
@@ -238,8 +252,10 @@ export function installMermaidEditor(editor: Editor): void {
     window.addEventListener('keydown', outsideKey, true);
     editor.updateUi();
   }
+  /** (What was written is no longer kept beside the drawing: it goes into it in the same go, or is given up — `giveUp`.) */
   function close() {
     if (!isOpen()) return;
+    editor.setMermaidDraft(null);
     clearTimeout(timer);
     turn++;
     root.hidden = true;
@@ -261,9 +277,13 @@ export function installMermaidEditor(editor: Editor): void {
       if (focused instanceof HTMLElement && root.contains(focused)) focused.focus();
     }
   }
+  function giveUp() {
+    close();
+    editor.dropMermaidDraft();
+  }
   async function leave() {
     if (!isOpen() || editor.asking()) return;
-    if (await mayGo('close')) close();
+    if (await mayGo('close')) giveUp();
   }
 
   // ---- Into the drawing ----
@@ -438,7 +458,7 @@ export function installMermaidEditor(editor: Editor): void {
   editor.leaveMermaidEditor = async () => {
     if (!isOpen()) return true;
     if (!(await mayGo('close'))) return false;
-    close();
+    giveUp();
     away = true;
     return true;
   };
@@ -447,14 +467,21 @@ export function installMermaidEditor(editor: Editor): void {
     away = false;
     if (isOpen()) return;
     show();
+    keep();
     void check();
     text.focus();
+  };
+  editor.reopenMermaidEditor = (draft) => begin(draftElement(draft, state.elements), draft);
+  editor.forgetMermaidEditor = () => {
+    close();
+    away = false;
   };
   editor.keepMermaidText = () => {
     if (!isOpen() || !written()) return;
     const r = renderMermaid(text.value);
     id = put(r.ok ? r : null);
     opened = text.value;
+    keep();
     // (Should the window stay — the end of the session was called off — the writing goes on, on that diagram.)
     show();
   };
