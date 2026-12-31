@@ -1,8 +1,7 @@
 // Smoke step: a diagram that was just made or opened can be seen — under no toolbar, behind no panel at the right
-// (the AI chat, Mermaid で編集) — and a view is moved only for what is hidden, never for a margin.
+// (the AI chat) — and a view is moved only for what is hidden, never for a margin.
 // Taken in from Mermaid, made from a template, opened from a file written elsewhere (the MCP server's: no view of
-// its own), written in the Mermaid で編集 pane; and what a person is looking at stays where it is when something
-// is added to a drawing that holds things.
+// its own); and what a person is looking at stays where it is when something is added to a drawing that holds things.
 // Every wait is for a condition (see `until`), none for a time.
 module.exports = async function view({ fs, path, profile, stub, sleep, check, wc, js, click, els, view }) {
   stub.msgResponse = 1; // "don't save" when asked about the drawing before
@@ -22,7 +21,7 @@ module.exports = async function view({ fs, path, profile, stub, sleep, check, wc
   };
   /**
    * Where the drawing is on the screen, and the room it can be seen in: under the toolbar's lower edge, left of the
-   * open panels (the AI chat, the library, Mermaid で編集), in the window. `hidden` names the sides it cannot be
+   * open panels (the AI chat, the library), in the window. `hidden` names the sides it cannot be
    * seen on ('' for none); `style`: how far it reaches under the style panel at the left (0: not at all).
    */
   const sight = (keys = null) => js(`(() => {
@@ -35,7 +34,7 @@ module.exports = async function view({ fs, path, profile, stub, sleep, check, wc
       x0 = Math.min(x0, ...xs); x1 = Math.max(x1, ...xs); y0 = Math.min(y0, ...ys); y1 = Math.max(y1, ...ys);
     }
     const box = [(x0 + v.scrollX) * v.zoom, (y0 + v.scrollY) * v.zoom, (x1 + v.scrollX) * v.zoom, (y1 + v.scrollY) * v.zoom].map(Math.round);
-    const lefts = [...document.querySelectorAll('#chat, #library, #mermaid-pane')].filter((p) => !p.hidden && p.getBoundingClientRect().width > 0).map((p) => p.getBoundingClientRect().left);
+    const lefts = [...document.querySelectorAll('#chat, #library')].filter((p) => !p.hidden && p.getBoundingClientRect().width > 0).map((p) => p.getBoundingClientRect().left);
     const room = [0, Math.round(document.getElementById('topbar').getBoundingClientRect().bottom), Math.round(Math.min(window.innerWidth, ...lefts)), window.innerHeight];
     const hidden = [box[0] < room[0] ? 'left' : '', box[1] < room[1] ? 'top' : '', box[2] > room[2] ? 'right' : '', box[3] > room[3] ? 'bottom' : ''].filter(Boolean).join();
     const panel = document.getElementById('style-panel');
@@ -74,7 +73,7 @@ module.exports = async function view({ fs, path, profile, stub, sleep, check, wc
 
   // (A panel left open by a run before would make the room narrower than the checks below are written for.)
   await js(`(() => { if (!document.getElementById('chat').hidden) document.getElementById('chat-close').click(); if (!document.getElementById('library').hidden) document.getElementById('library-button').click(); })()`);
-  await until('no panel is open at the right', `![...document.querySelectorAll('#chat, #library, #mermaid-pane')].some((p) => !p.hidden && p.getBoundingClientRect().width > 0)`);
+  await until('no panel is open at the right', `![...document.querySelectorAll('#chat, #library')].some((p) => !p.hidden && p.getBoundingClientRect().width > 0)`);
 
   // ---- Mermaid taken into an empty drawing: put 80 px from the corner, it can be seen — the view stays ----
   await fresh();
@@ -155,39 +154,6 @@ module.exports = async function view({ fs, path, profile, stub, sleep, check, wc
     const kept = { zoom: 1.5, scrollX: -40, scrollY: -30 };
     await open(variant('view-mine.konai', (d) => ({ ...d, appState: { ...d.appState, ...kept } })));
     check('view: a file saved with a view of its own opens on that view', same(await view(), kept), JSON.stringify(await view()));
-  }
-
-  // ---- Mermaid で編集: the pane stands at the right, over the canvas ----
-  {
-    const write = async (text, n) => {
-      await js(`(() => { const t = document.getElementById('mermaid-pane-text'); t.focus(); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-      await until('the text is drawn', `${count} >= ${n}`);
-    };
-    const paneShown = `!document.getElementById('mermaid-pane').hidden`;
-    await fresh();
-    await more('mermaidEdit');
-    await until('the Mermaid で編集 pane opens', paneShown);
-    // A small flowchart goes left of the pane, where it can be seen: the view stays.
-    await write(FLOW, 7);
-    s = await sight();
-    await shot('view-pane-small.png');
-    check('view: a small flowchart written in Mermaid で編集 can be seen — not behind the pane — and the view stays as it was', s.hidden === '' && same(await view(), START), `${JSON.stringify(await view())}; ${told(s)}`);
-    // Written on: the view does not go after every change.
-    await write(`${FLOW}\n  db --> log[Log]\n  log --> bin[Bin]`, 11);
-    check('view: written on, the flowchart grows and the view is not moved again', same(await view(), START), JSON.stringify(await view()));
-    // 全体を表示 (Shift+1) puts the whole of it beside the pane.
-    await click('#fit-view');
-    s = await sight();
-    check('view: 全体を表示 with the pane open puts all of the drawing beside the pane', s.hidden === '' && s.zoom < 1, told(s));
-    // A wide flowchart as the first thing written: shown whole beside the pane, once.
-    await fresh();
-    await until('the pane is empty again', `document.getElementById('mermaid-pane-text').value === ''`);
-    await write(WIDE, 19);
-    s = await sight();
-    await shot('view-pane-wide.png');
-    check('view: a wide flowchart written in Mermaid で編集 is shown whole beside the pane', s.hidden === '' && s.zoom < 1 && s.zoom >= 0.1, told(s));
-    await more('mermaidEdit');
-    await until('the pane closes', `!(${paneShown})`);
   }
 
   // ---- With the AI chat's panel open: a wide flowchart is not behind it ----

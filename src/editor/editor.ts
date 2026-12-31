@@ -98,9 +98,18 @@ export function $<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
-/** The table windows (データから作成, 表の色) and the Mermaid を取り込む window: while one is open, the drawing behind it takes no keys or clipboard. */
-export const TABLE_WINDOWS = '#table-data, #table-colors, #mermaid-import';
+/** The table windows (データから作成, 表の色), the Mermaid を取り込む window and the Mermaid editor: while one is open, the drawing behind it takes no keys or clipboard. */
+export const TABLE_WINDOWS = '#table-data, #table-colors, #mermaid-import, #mermaid-editor';
 export const tableWindowOpen = (): boolean => [...document.querySelectorAll<HTMLElement>(TABLE_WINDOWS)].some((w) => !w.hidden);
+
+/**
+ * The window that holds a change of the drawing not yet made (the colours of 表の色, a text of the Mermaid editor),
+ * by the name an operation refused for it is told; null: none is open. Changes from outside wait until it is closed.
+ */
+export function heldBy(): string | null {
+  const open = (id: string) => document.getElementById(id)?.hidden === false;
+  return open('table-colors') ? 'the table colours window' : open('mermaid-editor') ? 'the Mermaid editor' : null;
+}
 
 /**
  * The windows that lie over the whole drawing and wait for an answer (下書きの一覧, 型, 設定, テンプレート): while one
@@ -630,13 +639,19 @@ export interface Editor {
   /** mermaidImport.ts: the Mermaid を取り込む window. */
   openMermaidImport(): void;
   /**
-   * mermaidPane.ts: the Mermaid で編集 pane, opened or closed; whether it is open; its look at the drawing after
-   * every draw (what changed there goes into its text); told when another drawing was loaded.
+   * mermaidEditor.ts: the Mermaid editor, for a new diagram (null) or diagram `id`; whether it is open (and then
+   * says that the menu waits for it to be closed: `mermaidEditorHolds`).
    */
-  toggleMermaidPane(): void;
-  mermaidPaneOpen(): boolean;
-  paneTick(): void;
-  sceneLoaded(): void;
+  openMermaidEditor(id: string | null): void;
+  mermaidEditorHolds(): boolean;
+  /**
+   * The window is to be closed: the editor is put away — a text that was changed is asked about first; false: the
+   * person goes on writing. Should the window stay after all, the editor is there again as it was (`resume…`).
+   */
+  leaveMermaidEditor(): Promise<boolean>;
+  resumeMermaidEditor(): void;
+  /** The window closes unasked (the system ends): a changed text goes into the drawing as it is, which is kept. */
+  keepMermaidText(): void;
   /** settingsWindow.ts: the 設定 window; the settings read again (the user's, and the folder's of the open drawing); a theme's look for what is drawn next. */
   openSettings(): void;
   closeSettings(): void;
@@ -941,7 +956,6 @@ export function createEditor(): Editor {
     editor.drawLive(ctx);
     $('hint').hidden = drawing.length > 0 || editing !== null;
     editor.drawNavigator();
-    editor.paneTick();
   }
 
   /** The chosen cells' box, framed over their table; none while a cell is typed in (the text box shows where). */
@@ -1272,8 +1286,9 @@ export function createEditor(): Editor {
    */
   function applyOpsNow(ops: unknown, opts: { expectedRevision?: number; icons?: Readonly<Record<string, DecodedImage>> } = {}): OpsResult & { revision: number } {
     if (editor.action) return { ok: false, error: 'busy: a drag or drawing is going on', index: -1, revision: state.revision };
-    // The 表の色 window shows colours not yet kept: an agent waits until it is closed.
-    if (document.getElementById('table-colors')?.hidden === false) return { ok: false, error: 'busy: the table colours window is open', index: -1, revision: state.revision };
+    // The 表の色 window shows colours not yet kept, the Mermaid editor a text: an agent waits until it is closed.
+    const held = heldBy();
+    if (held) return { ok: false, error: `busy: ${held} is open`, index: -1, revision: state.revision };
     if (editor.editing) editor.finishEditing();
     if (opts.expectedRevision !== undefined && opts.expectedRevision !== state.revision) {
       return { ok: false, error: `the drawing changed: revision ${state.revision}, not ${opts.expectedRevision}`, index: -1, revision: state.revision };
@@ -1482,10 +1497,11 @@ export function createEditor(): Editor {
     openTableData: notInstalled('openTableData'),
     portItems: notInstalled('portItems'),
     openMermaidImport: notInstalled('openMermaidImport'),
-    toggleMermaidPane: notInstalled('toggleMermaidPane'),
-    mermaidPaneOpen: () => false,
-    paneTick: () => undefined,
-    sceneLoaded: () => undefined,
+    openMermaidEditor: notInstalled('openMermaidEditor'),
+    mermaidEditorHolds: () => false,
+    leaveMermaidEditor: () => Promise.resolve(true),
+    resumeMermaidEditor: () => undefined,
+    keepMermaidText: () => undefined,
     openSettings: notInstalled('openSettings'),
     loadSettings: notInstalled('loadSettings'),
     closeSettings: notInstalled('closeSettings'),

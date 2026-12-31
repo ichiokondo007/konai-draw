@@ -4,7 +4,7 @@
 //   KONAI_STEP=restore  check the drawing came back, then exercise editing
 //                       (in four parts, KONAI_RESTORE_PARTS=2: restore.cjs; run side by side by scripts/run-smoke.mjs)
 //   KONAI_STEP=curves   curves shaped by their points: a line's, and a freeshape's outline
-//   KONAI_STEP=mermaid  the Mermaid で編集 pane: a flowchart's text and the drawing, each following the other
+//   KONAI_STEP=mermaid  the Mermaid editor: a diagram written, put on the canvas, opened again and changed
 //   KONAI_STEP=mermaidElement  the Mermaid elements: a file with one of each kind opened, drawn, saved again and exported
 //   KONAI_STEP=view     a diagram just taken in, made from a template or opened is in sight (no toolbar or panel over it)
 //   KONAI_STEP=usability  small things of use: what a press picks (a box's side where an arrow arrives, a box's words), Ctrl+Enter in the template window
@@ -202,6 +202,8 @@ app.whenReady().then(async () => {
     const same = !!saved && typeof saved === 'object' && !!disk && (disk.libraryOpen === true) === saved.libraryOpen && (disk.chatOpen === true) === saved.chatOpen;
     if (!same) check('the preferences are written before the step ends (the drawers as the page has them)', false, `page ${JSON.stringify(saved)} (null: not within 10 s), file ${JSON.stringify(disk && { libraryOpen: disk.libraryOpen, chatOpen: disk.chatOpen })}`);
   }
+  // (Came to its end: an app that ends before — its window closed by a check gone wrong — exits 0 too.)
+  fs.writeFileSync(path.join(profile, 'step-done'), step);
   app.exit(failures.length ? 1 : 0);
 }).catch((err) => {
   // A check that throws must fail the run, not leave it to time out (a killed Electron exits 0).

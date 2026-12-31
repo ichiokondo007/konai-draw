@@ -6,6 +6,7 @@
 // Each begins with its kind ("overlap:", "loose end:"…), which is what is counted. Pure, no DOM.
 import { BIND_TOLERANCE, bindableAt, endPoints, isBindable, isLinear, lineTargetAt } from './bindings.ts';
 import type { BindableElement } from './bindings.ts';
+import { DEFAULT_STYLE } from './elements.ts';
 import type { MeasureFn } from './elements.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, LABEL_POSITIONS, canHoldLabels, labelBoxes, labelColor, labelsFit } from './labels.ts';
 import type { LabeledElement } from './labels.ts';
@@ -188,6 +189,12 @@ export function contrast(a: string, b: string): number | null {
   const la = luminance(a), lb = luminance(b);
   if (la === null || lb === null) return null;
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+/** A line colour that can be seen on `paper`: `color` itself, or the usual ink or white when it is as good as the paper. */
+export function inkOn(paper: string, color: string): string {
+  const seen = (c: string) => contrast(c, paper) ?? 21;
+  if (seen(color) >= 1.8) return color;
+  return seen(DEFAULT_STYLE.strokeColor) >= seen('#ffffff') ? DEFAULT_STYLE.strokeColor : '#ffffff';
 }
 /** Two #rrggbb colours half and half (a hatched fill seen from afar), or the first when one is not #rrggbb. */
 function halfway(a: string, b: string): string {

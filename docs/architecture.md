@@ -164,8 +164,9 @@ flowchart LR
 | コア | `src/core/navigation.ts` | `out/app.js` に含む | 表示（カメラ）の計算。図全体の範囲 `sceneBounds`（描いた範囲・塗り・ラベル・矢じり。PNG の書き出しと共用）、全体表示の `fitView`、隠れているかの `boxInSight`、足したものを最小の動きで見せる `revealView`、今見えている範囲 `viewBox`、ミニマップの変換（`mapTransform`・`toMap`・`fromMap`・`mapBox`・`frameOnMap`）、クリック・ドラッグ後の表示（`centredView`・`draggedView`）、簡易な形 `mapShapes`。どれも `View` を受け取り `View` を返すだけで、DOM なし。5.23 参照 |
 | UI | `src/editor/navigator.ts` | `out/app.js` に含む | 「全体を表示」のボタンと Shift+1、右下のミニマップ（開閉、Canvas 2D の描画、クリック移動、枠のドラッグ）。計算は `core/navigation.ts` を呼ぶだけ |
 | UI | `src/editor/mermaidImport.ts` | `out/app.js` に含む | 「Mermaid を取り込む」の窓：文を貼る箱と「取り込む」だけ。中身は持たず、`mermaid` 操作を窓口に 1 回渡して結果（断った理由・読み飛ばした件数）を出す |
-| コア | `src/core/mermaidFlow.ts`・`mermaidPatch.ts`・`mermaidSync.ts`・`mermaidKindText.ts` | `out/app.js`・`out/mcp.cjs` に含む | 「Mermaid で編集」の中身。フローチャートの内容（箱・線・枠・向き）を文からも図からも同じ形（`FlowModel`）で取り出す（`flowOfText`・`flowOfDrawing`）、その差（`diffFlow`）、文を「変わる行だけ」直す（`reconcileText`）、三方向の 1 歩（`syncFlow`）、図にある型を Mermaid の文にする（`kindMermaid`）。画面も Electron も知らない |
-| UI | `src/editor/mermaidPane.ts` | `out/app.js` に含む | 「Mermaid で編集」の欄（浮く窓）。文の箱・読めない行の印・「文にない要素」の一覧・並べ直し。中身は持たず、`syncFlow` に今の文と図を渡し、返ってきた操作を窓口（`editor.applyOps`）に 1 回で渡す |
+| コア | `src/core/mermaidFlow.ts` | `out/mcp.cjs` に含む | `describe` の `mermaid: true` の中身。フローチャートの内容（箱・線・枠・向き）を文からも図からも同じ形（`FlowModel`）で取り出し（`flowOfText`・`flowOfDrawing`）、文にする（`writeFlow`）。作り直しの PR 4 で消す |
+| UI | `src/editor/mermaidEditor.ts` | `out/app.js` に含む | Mermaid のエディタ（文とプレビューの窓）。5.34 参照 |
+| コア | `src/core/mermaidSamples.ts`・`textHistory.ts` | `out/app.js` に含む | エディタの見本の文と種類の名前。文の欄の元に戻す／やり直し。DOM なし |
 | UI | `src/editor/shapePicker.ts` | `out/app.js` に含む | スタイルパネルの「形」の行。ボタンとアイコンを `SHAPE_CATALOG`・`shapeParts` から作り、押すと選択中の箱に `update`（`set.shape`）を 1 回で当てる |
 | UI | `src/editor/layoutTools.ts` | `out/app.js` に含む | スタイルパネルの「配置」（整列 6・均等 2・間隔の向きと値と適用、自動 2）。操作の窓口の `align` / `distribute` / `space` / `layout` を通す |
 | コア | `src/core/groups.ts` | `out/app.js` に含む | グループ（要素の `groupIds`、内側 → 外側）。中に入っているグループから選ぶ単位を決める規則、範囲選択の広げ方、グループ化・解除、複製・貼り付けでの ID の付け替え。DOM なし。5.15 参照 |
@@ -938,26 +939,12 @@ sequenceDiagram
 - **カメラは 1 つ**：`state.view`（`zoom`・`scrollX`・`scrollY`。`screen = (scene + scroll) × zoom`）。全体表示もミニマップも、新しい `View` を計算して `state.view` に入れ、今の拡大縮小と同じく `updateUi`・`scheduleAutosave`・`requestDraw` を呼ぶ（`navigator.ts` の `setView`）。未保存の印と undo には入らない。
 - **図全体の範囲**：`sceneBounds(elements, measure)`。PNG の書き出し（`files.ts`）が使っていた範囲の計算を `core` に移して共用している（回転後の形・塗り・ラベル・矢じり）。ミニマップの範囲は、ラベルを測らない `unionDrawnBounds` を使い、要素の配列が同じ間は前の結果を使う。
 - **全体表示**（`fitView`）：窓の広さから、余白（上 84・下 64・左右 48px。狭いときは広さの 1/4 まで）と、キャンバスの上に重なっているもの（`Cover`）を引いた領域に、縦横比を保って収める。100% を超えない。`MIN_ZOOM`（10%）より小さくしない（収まらなければ 10% で中心を合わせ、`fits: false` → 通知）。空の図・無効な数は `null`（何もしない）。入口は `editor.fitToScene(onlyIfOutside?)`：左下の `#fit-view`、Shift+1（`e.code === 'Digit1'`）、取り込みの窓（`onlyIfOutside`：図が隠れているときだけ）。
-- **重なっているもの**（`Cover`、`navigator.ts` の `covered()`）：決め打ちの数ではなく、今の位置から取る。上は `#topbar` の下端（ふつうは 70px。窓が狭くてツールバーが高くなれば、その高さ）。右は、開いているパネル（AI チャット、素材ライブラリ、「Mermaid で編集」）のうち、いちばん左まで来ているものの左端から右。起動の途中で、まだ並べ終わっていないドロワーは `visibleSize()`（幅 340px）で数える。領域は、重なっているものから上 14px・左右 48px 離す（ツールバーが 70px のとき、上の余白は今までと同じ 84px）。重なっているものが広さの 3/4 を超えて残りが無いときは、数えない。
+- **重なっているもの**（`Cover`、`navigator.ts` の `covered()`）：決め打ちの数ではなく、今の位置から取る。上は `#topbar` の下端（ふつうは 70px。窓が狭くてツールバーが高くなれば、その高さ）。右は、開いているパネル（AI チャット、素材ライブラリ）のうち、いちばん左まで来ているものの左端から右。起動の途中で、まだ並べ終わっていないドロワーは `visibleSize()`（幅 340px）で数える。領域は、重なっているものから上 14px・左右 48px 離す（ツールバーが 70px のとき、上の余白は今までと同じ 84px）。重なっているものが広さの 3/4 を超えて残りが無いときは、数えない。
 - **隠れているか**（`boxInSight`）：図の一部が、窓の外、ツールバーの下端より上、開いているパネルの裏にあるとき。余白に入っただけ（端に近いだけ）では、隠れているとは数えない。表示を動かすかどうかは、これだけで決める（前は `boxInView`＝キャンバスの上にあるか、で決めていたので、原点から始まる図がツールバーの下に入ったままになった）。動かすときの置き方は、全体表示の領域（余白つき）。
-- **作った直後・開いた直後の表示**：空の図に取り込んだ・テンプレートを置いた・図の型を作った・「Mermaid で編集」で初めて書いたときは `fitToScene(true)`（隠れていれば全体表示。隠れていなければ表示は変えない：左上から 80px に置かれた小さい図はそのまま）。「Mermaid で編集」は、初めて図になったときに 1 回だけ（書いている途中では動かさない）。**すでに図があるキャンバスに足した**ときは `editor.reveal(ids)`（`revealView`）：足したものが隠れていなければ、表示は変えない。隠れているときは、倍率はそのままで、隠れている向きだけ、近い端が全体表示の領域に入るだけ動かす。その倍率で入りきらないときだけ、足したものの全体表示にする（図のほかの部分へは行かない）。テンプレートを足す場所は `editor.freeMiddle(幅)`：パネルが重なっていない幅の真ん中。選ぶと左に出るスタイルのパネル（右端 250px）の右に入る幅なら、その右の真ん中。入らない幅なら、開いているパネルの左の全体の真ん中（スタイルのパネルの下に入るのは構わない）。**ファイルを開いた**とき（`Ctrl+O`）と、**閉じている間に外で変わったファイルを起動で開いた**とき（`app.ts`。窓を並べ終わってから。自動保存を始める順番と未保存の印は変えない）は、`editor.showUnseen`：ファイルの表示が初めのまま（100%・原点。アプリの外で作ったファイル、MCP サーバーが書いたファイル）で、図が隠れているときだけ `fitToScene(true)`。人が残した表示（倍率や位置が初めと違う）はそのまま戻す。起動し直しで自動保存から戻す図は、これまでどおり閉じたときの表示。外で書き換えられた図の取り込み（§ ライブ同期）は、全体を見ている間の合わせ直しが `fitToScene(true)` を通る（隠れたときだけ）。どれも変えるのは表示（倍率・位置）だけで、図の座標は変えない。
+- **作った直後・開いた直後の表示**：空の図に取り込んだ・テンプレートを置いた・図の型を作ったときは `fitToScene(true)`（隠れていれば全体表示。隠れていなければ表示は変えない：左上から 80px に置かれた小さい図はそのまま）。**すでに図があるキャンバスに足した**ときは `editor.reveal(ids)`（`revealView`）：足したものが隠れていなければ、表示は変えない。隠れているときは、倍率はそのままで、隠れている向きだけ、近い端が全体表示の領域に入るだけ動かす。その倍率で入りきらないときだけ、足したものの全体表示にする（図のほかの部分へは行かない）。テンプレートを足す場所は `editor.freeMiddle(幅)`：パネルが重なっていない幅の真ん中。選ぶと左に出るスタイルのパネル（右端 250px）の右に入る幅なら、その右の真ん中。入らない幅なら、開いているパネルの左の全体の真ん中（スタイルのパネルの下に入るのは構わない）。**ファイルを開いた**とき（`Ctrl+O`）と、**閉じている間に外で変わったファイルを起動で開いた**とき（`app.ts`。窓を並べ終わってから。自動保存を始める順番と未保存の印は変えない）は、`editor.showUnseen`：ファイルの表示が初めのまま（100%・原点。アプリの外で作ったファイル、MCP サーバーが書いたファイル）で、図が隠れているときだけ `fitToScene(true)`。人が残した表示（倍率や位置が初めと違う）はそのまま戻す。起動し直しで自動保存から戻す図は、これまでどおり閉じたときの表示。外で書き換えられた図の取り込み（§ ライブ同期）は、全体を見ている間の合わせ直しが `fitToScene(true)` を通る（隠れたときだけ）。どれも変えるのは表示（倍率・位置）だけで、図の座標は変えない。
 - **ミニマップ**：`#minimap`（右下、240×160、初めは閉じていて `#minimap-open` のボタンだけ。開閉は設定の `minimapOpen`）。`draw()` の最後に `editor.drawNavigator()` が呼ばれ、閉じている間は何も描かない。範囲は図と今の表示を合わせた箱（`mapBox`）。要素の簡易な形は別のキャンバスに描いておき、図か変換が変わったときだけ描き直す（表示が動くだけなら枠だけ）。
 - **ミニマップの操作**：枠の外のクリックは `centredView`（その場所を画面の中心に。倍率はそのまま）。枠のドラッグは `setPointerCapture` で捕まえ、押したときの表示と変換を覚えて `draggedView`（動いた分 ÷ 覚えた縮尺）。**ドラッグ中は変換を固定**し、離したとき・`pointercancel`・`lostpointercapture`・ウィンドウの大きさが変わったときに終わって計算し直す。ミニマップは別の要素なので、操作は図に届かない。
 - **テスト**：計算は `tests/navigation.test.ts`、画面は画面テスト（`nav:`・`map:` で始まる検査）。仕様書の受け入れテスト T-01〜T-20 との対応は台帳（`docs/superpowers/2026-12-18-canvas-navigation-ledger.md`）。
-
-### 5.22.1 Mermaid で編集（文と図の行き来。2026-12-22 追加）
-
-設計：`docs/superpowers/specs/2026-12-22-mermaid-editor-design.md`。図の横の欄に Mermaid の文を書き、文と図のどちらを変えても、もう一方の「違うところだけ」が直る。
-
-- **同じ形で比べる**：`core/mermaidFlow.ts` の `FlowModel`（箱：名前・文字・形、線：両端・文字・線の種類、枠：名前・題名・中身、向き）。`flowOfText` は `parseMermaid` の結果から、`flowOfDrawing` は要素から作る（箱は形のある図形、枠は箱をすっかり含む素の四角・楕円・雲、線は両端が箱か枠につながっている線。型が作った要素は入れない）。名前は `key`。`key` のない要素には、欄を開いている間だけの仮の名前（文字から作る、なければ `n1`…、枠は `g1`…）を付ける。
-- **三方向**（`core/mermaidSync.ts` の `syncFlow`）：前に揃えたときの文と図（`SyncBase`）を覚えておき、文の側の差（base の文 → 今の文）を操作にして図に、図の側の差（base の図 → 今の図）を文に入れる。同じ所を両方が変えたら文が勝つ。図に入れるのは 1 回の `applyOps`（＝ undo 1 回）で、仮の名前を `key` にする `update` と、1 つの `diagram` 操作（既定は `layout: "keep"`）、文から消した線の扱いだけ。文に入れるのは `core/mermaidPatch.ts` の `reconcileText`：行と行の中の部品の地図（`parseMermaid` の第 2 引数 `SourceLine[]`）を使い、変わる行だけを書き換える（鎖 `a --> b --> c` は必要なときだけ分ける）。直した文が目当ての内容にならなければ、全体を書き直す（`writeFlow`）。
-- **消さない**：文から消えた箱・線・枠は図から消さない。`compare` が「文にない要素」（`leftovers`）として返し、欄に並ぶ（文に戻す＝`writeBack`、図から消す＝`delete`）。文が持たないと分かった名前は `SyncBase.aside` に覚え、undo などで図に戻っても文には書かず、また一覧に出す。1 つ消えて 1 つ増え、文字・形・線が同じなら名前の打ち直し（`update set key`）。
-- **並べ方**：既定は動かさない。何もない図に書き始めたとき、向きを書き換えたとき、「並べ直す」を押したとき、「書くたびに並べ直す」が入っていて文が何かを変えたときだけ並べ直す（図の側の変更では並べ直さない）。手で箱を動かすと「書くたびに並べ直す」は切れる。
-- **`mermaid` 操作の側**（`core/ops.ts`）：文の id が `key` のない要素の id なら、その要素に `key` を付けて使う。2 つの箱の間にすでにある線（`key` なし、または別の `key`）は、その線を使う（二重に引かない）。
-- **型**：`sequenceDiagram`・`erDiagram`・`mindmap` は文 → 図だけ（型の操作に直して渡す）。図にある型は `core/mermaidKindText.ts` の `kindMermaid` が文にして欄に出す（文にできない所は数えて言う）。
-- **undo・即時反映**：欄は `draw()` のたびの `paneTick` と、図を読み込んだときの `sceneLoaded` で今の図を見る（操作の途中は待つ）。undo・redo・外からの変更（live sync）は「図の側の変更」として文に入る。live sync の `mergeLive` は、`key` だけが違う要素を「変えていない」ものとして扱う（欄が付けた `key` と、MCP が同じ要素に書いた変更がぶつからない）。
-- **MCP**：`describe` に `mermaid: true`。`{ revision, mermaid, notInText? }` だけを返す（`flowOfDrawing` の `byId`：`key` のない箱は要素の id で書く）。
-- **保存**：文はファイルに入れない（開くたびに図から作る）。欄の位置は、ほかの浮く窓と同じ所に覚える（`core/windows.ts` の `mermaid-pane`）。
 
 ### 5.24 接続点（ports）・1 つの辺に複数の線・線を線につなぐ
 
@@ -1176,7 +1163,7 @@ sequenceDiagram
 - **AI まわり**：`live.json` はファイルを持つウィンドウごとに 1 行（選択もその行）。MCP の変更は、そのファイルを監視しているウィンドウにだけ届く。AI チャットの会話はページごと（`chat.ts` の `talks`）で、エージェントと起動の材料（`chat/mcp-*.json`・`prompt-*.txt`）も会話ごと。同時に走れる。会話が終わると材料を消し、答えの途中でアプリが終わって残った分は、次にアプリになる起動が、ウィンドウを作る前に消す（`tidyChatFiles`。渡すだけの起動は消さない）。
 - 検査：open-check・works-check（ウィンドウ。段階 2-4 の絵・名前・左上・設定の待ちは works-check の `finish`）、chat-check・mcp-check（2 ウィンドウ）。
 
-### 5.34 Mermaid 図要素（作り直しの段階 1。画面の入口はまだ無い）
+### 5.34 Mermaid 図要素とエディタ（作り直しの段階 1）
 
 設計：`docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md`。
 
@@ -1186,6 +1173,13 @@ sequenceDiagram
 - 描けない文は、枠の中に行の番号と理由を出す。文は残る。
 - 線・文字の色は `mermaidParts` では `INK`、紙の色の塗りは `PAPER` と書き、`render/mermaid.ts` が描くときに `strokeColor` と背景色にする（色を変えても作り直さない）。
 - 選ぶ・動かす・線の相手（`isBindable`）は箱だけで決める。Mermaid の読み込み前でも、描けない文でも同じ。縦横比は `core/hit.ts` の `resizeRotated`・`fitToBox` と `core/ops.ts` の `update` が保つ。
+- **エディタ**（`editor/mermaidEditor.ts`）：入口は「…」メニュー・ダブルクリック・右クリック（`editor.openMermaidEditor(id | null)`）。
+  - 描き直しは入力の 150 ms 後。前に描いた時間の 4 倍がそれより長ければ、その時間（1 秒まで）待つ。番号（`turn`）が進んでいたら、古い文の結果は捨てる。
+  - 変換中のキー（`isComposing`・229）と入力は見ない。変換が決まってから 1 手として読む。
+  - 開いている間は `heldBy()` が名前を返す：`applyOps` は `busy: the Mermaid editor is open`、ファイルの変更と自動の保存は閉じるまで待つ（`liveSync.ts`・`files.ts`）。メニューの命令は何もしない。
+  - 書いた文を捨てる前の問いは `confirm-mermaid`（メインのダイアログ）。開いたときの文・空・見本のままなら尋ねない。
+  - ×：先に書きかけを尋ね（`leaveMermaidEditor`）、続けて保存の問い。窓が残ることになればエディタを元の文で出し直す（`resumeMermaidEditor`）。
+  - システムの終了：尋ねず、書いた文を図に入れて（描けない文も）、下書き・控えに残す（`keepMermaidText`）。
 - 見本：`tests/fixtures/mermaid-six.konai`（6 種。`node tests/fixtures/makeMermaidSix.ts` で作り直す）。
 
 ## 6. セキュリティ

@@ -1,5 +1,7 @@
 # Mermaid で編集（文と図を行き来する欄） 設計
 
+> この欄は 2026-12-31 に外しました。今の作り：[Mermaid の作り直し](2026-12-31-mermaid-rebuild-design.md)
+
 STEP2 の続き・4 番目。オーナーのメモ：「Mermaid の GUI エディタのようなもの：文で書いた図と画面の図を行き来して編集する」。詳細は未定だったので、ここで「おすすめ」を決めて進める（オーナーの方針：使いやすさ・利用者が便利と思う観点で、おすすめ案で進めてよい）。
 
 土台：`apply_ops` の `mermaid` 操作（2026-12-16-import-mermaid-design.md）、図の型（2026-12-20-diagram-kinds-and-templates-design.md）、即時反映（2026-12-20-live-sync-design.md）。

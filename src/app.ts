@@ -56,7 +56,7 @@ import { installTable } from './editor/table.ts';
 import { installTableData } from './editor/tableData.ts';
 import { installTableColors } from './editor/tableColors.ts';
 import { installMermaidImport } from './editor/mermaidImport.ts';
-import { installMermaidPane } from './editor/mermaidPane.ts';
+import { installMermaidEditor } from './editor/mermaidEditor.ts';
 import { installSettingsWindow } from './editor/settingsWindow.ts';
 import { installPaper } from './editor/paper.ts';
 import { installKindWindow } from './editor/kindWindow.ts';
@@ -108,7 +108,7 @@ installTable(editor);
 installTableData(editor);
 installTableColors(editor);
 installMermaidImport(editor);
-installMermaidPane(editor);
+installMermaidEditor(editor);
 installSettingsWindow(editor);
 installPaper(editor);
 installKindWindow(editor);
@@ -163,7 +163,8 @@ async function start() {
       // a theme is given to the drawing there, and saved with the window still open.)
       // And while a question of the app's is on the screen (unsaved changes, going back to what is saved) no
       // command does anything: the question is answered first. (Where the system lets the menu be reached then.)
-      const held = editor.asking() || (editor.worksShown() && BEHIND_THE_LIST.has(name));
+      // Nor while the Mermaid editor is open (it says so): the drawing behind waits for its text.
+      const held = editor.asking() || editor.mermaidEditorHolds() || (editor.worksShown() && BEHIND_THE_LIST.has(name));
       try { result = held ? undefined : MENU_ACTIONS[name]?.(); } catch (err) { ended(); throw err; }
       if (result instanceof Promise) void result.finally(ended);
       else ended();
@@ -177,6 +178,7 @@ async function start() {
       editor.endNudge();
       editor.cancelTableColors();
       if (editor.editing) editor.finishEditing();
+      editor.keepMermaidText();
       // (With the small picture of the drawing for its card, when it is kept: editor.ts `flushAtClose`.)
       await editor.flushAtClose();
       // A save being written is let end (the window waits a little, not for ever): the autosave then says it is saved.

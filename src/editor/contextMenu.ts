@@ -63,8 +63,10 @@ export function installContextMenu(editor: Editor): void {
     if (!hit && !onSelection) return [paste, item('selectAll', 'すべて選択', 'Ctrl+A', state.elements.length > 0, editor.selectAll)];
     const up = canRaise(state.elements, state.selectedIds), down = canLower(state.elements, state.selectedIds);
     const units = selectedUnits(state.elements, state.selectedIds, state.editingGroupId);
+    const lone = editor.selected().length === 1 ? editor.selected()[0] : null;
     return [
       ...tableItems(hit, at),
+      ...(lone?.type === 'mermaid' ? [item('mermaidEdit', 'Mermaid を編集…', '', true, () => editor.openMermaidEditor(lone.id)), 'separator' as const] : []),
       item('cut', '切り取り', 'Ctrl+X', true, cutSelected),
       item('copy', 'コピー', 'Ctrl+C', true, copySelected),
       paste,

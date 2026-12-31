@@ -4,7 +4,7 @@
 //   KONAI_SMOKE_LANE=3   that lane only (1 …). 3/5: and there must be 5 lanes (the CI's Windows runs a job for each)
 //   KONAI_STEPS=draw,restore   these steps only, as one lane (restore:2 is the restore step's part 2)
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -50,6 +50,10 @@ const runStep = (step, profile) => new Promise((done) => {
     clearTimeout(timer);
     const lines = out.split('\n').filter((l) => /^(ok|FAIL|PROBLEMS)/.test(l));
     // A killed Electron exits 0: a step that ran out of time must still fail.
+    // So does one whose window was closed before its checks were through (main.cjs writes `step-done` at its end).
+    const mark = join(profile, 'step-done');
+    if (!why && status === 0 && !existsSync(mark)) why = 'the app ended before its last check';
+    rmSync(mark, { force: true });
     if (why) lines.unshift(`FAIL ${step} step did not finish — ${why}`);
     done({ ok: status === 0 && !why, text: lines.join('\n') });
   };

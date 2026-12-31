@@ -12,7 +12,7 @@ import { toScreen } from '../core/view.ts';
 import { wordsOf } from '../core/templates.ts';
 import type { Box, DrawElement, View } from '../core/types.ts';
 import type { LiveChange } from '../konai-api.ts';
-import { $ } from './editor.ts';
+import { $, heldBy } from './editor.ts';
 import type { Editor, LiveState } from './editor.ts';
 
 /** What came in stays lit this long (ms), fading; what went leaves its outline this long. */
@@ -63,7 +63,7 @@ export function installLiveSync(editor: Editor): void {
   /** Where 見る goes: the box of what the last change brought. */
   let lastBox: Box | null = null;
 
-  const busy = (): boolean => !!editor.action || !!editor.editing || document.getElementById('table-colors')?.hidden === false;
+  const busy = (): boolean => !!editor.action || !!editor.editing || heldBy() !== null;
 
   /**
    * Follow the file of the drawing just opened or saved (`text`: what the file holds), or none. `saved`: the

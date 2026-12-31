@@ -294,6 +294,8 @@ export interface KonaiApi {
   takeDone(): void;
   /** Ask what to do with unsaved work. `lost`: what not saving loses — 'changes': what was changed since the file was saved (the usual); 'drawing': the whole drawing (one with no file that the app could not keep by itself). */
   confirmDiscard(lost?: 'changes' | 'drawing'): Promise<DiscardChoice>;
+  /** Ask whether the text written in the Mermaid editor may go: 'close' — the editor is closed without it; 'kind' — a sample takes its place. False: the person goes on writing. */
+  confirmMermaid(what: 'close' | 'kind'): Promise<boolean>;
   /**
    * The drawing of `file` (a path the user opened or saved) is to go back to what is saved: the person is asked,
    * and on their word the file is read. Not ok: they said no, or the file is gone, not to be read or no drawing
