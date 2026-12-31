@@ -5916,6 +5916,12 @@ module.exports = async (ctx) => {
     await shot('2-kind-window.png');
     await click('#kind-run'); await sleep(300);
     check('a line that cannot be read is said with its number, and nothing is made', (await said()).includes('3 行目') && (await els()).length === 0 && await js(`!document.getElementById('kind-window').hidden`));
+    // One that reads but cannot be made (nine deep): the reason alone, not how an agent writes it.
+    await js(`[...document.querySelectorAll('#kind-tabs button')].find((b) => b.textContent.startsWith('マインドマップ')).click()`); await sleep(200);
+    await setText(Array.from({ length: 10 }, (_, i) => `${'  '.repeat(i)}段 ${i + 1}`).join('\n'));
+    await click('#kind-run'); await sleep(300);
+    check('one that cannot be made is refused with the reason alone, without the form for agents', /^作れませんでした: mindmap: a mindmap has at most .* deep$/.test(await said()) && (await els()).length === 0, await said());
+    await js(`[...document.querySelectorAll('#kind-tabs button')].find((b) => b.textContent.startsWith('シーケンス図')).click()`); await sleep(200);
     await setText('利用者 -> Web: ログイン画面を開く\nWeb -> API: 認証を依頼\nAPI --> Web: 結果\nWeb --> 利用者: ホーム画面');
     await click('#kind-run'); await sleep(600);
     const web = await by('Web');

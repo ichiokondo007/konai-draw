@@ -590,10 +590,13 @@ function setLabel(el: DrawElement, given: unknown, value: unknown): DrawElement 
   return withLabel(el, slot, text(value, 'text'));
 }
 
+/** Where an agent reads how a table is changed: said when a change of one is refused. */
+const TABLE_HELP = ' — how a table is changed: guide({topic:"table"})';
+
 /** What to write instead, for a field of set that is no field of this element but plainly means its text. */
 function textHint(k: string, el: DrawElement): string {
+  if (el.type === 'table') return ` (a table's texts: cells: [{row, col, text}])${TABLE_HELP}`;
   if (!/^(labels?|texts?)\b/.test(k)) return '';
-  if (el.type === 'table') return ' (a table\'s texts: cells: [{row, col, text}])';
   if (el.type === 'text' || el.type === 'note') return ' (its words: text: "…")';
   if (isLinear(el)) return ' (a line\'s text: label: "…")';
   return canHoldLabels(el) ? ' (a shape\'s text: labels: {"center": "…"})' : '';
@@ -627,7 +630,12 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
   const hasPoints = isLinear(el) || el.type === 'freedraw' || el.type === 'freeshape' || el.type === 'highlight';
   for (const [k, v] of Object.entries(fields)) {
     if (out.type === 'table' && (k === 'cells' || k === 'header' || k === 'headerColumn' || k === 'headerTextColor' || k === 'columnWidths' || k === 'rowMinHeights' || k === 'rowHeights' || k === 'width' || k === 'height')) {
-      out = setTableField(out, k, v, measure);
+      try {
+        out = setTableField(out, k, v, measure);
+      } catch (e) {
+        if (e instanceof OpError) throw new OpError(`${e.message}${TABLE_HELP}`);
+        throw e;
+      }
       continue;
     }
     if (k === 'x') out = { ...out, x: num(v, k) };
@@ -762,7 +770,7 @@ function setTableField(el: TableElement, k: string, v: unknown, measure: Measure
 
 /** A row or a column (exactly one) of table `el`, for tableInsert / tableDelete. */
 function rowOrColumn(op: Fields, el: TableElement, inserting: boolean): { row: number } | { col: number } {
-  if ((op.row === undefined) === (op.col === undefined)) throw new OpError('give exactly one of row or col');
+  if ((op.row === undefined) === (op.col === undefined)) throw new OpError(`give exactly one of row or col${TABLE_HELP}`);
   const extra = inserting ? 1 : 0;
   if (op.row !== undefined) {
     const row = num(op.row, 'row', 0, el.cells.length - 1 + extra);

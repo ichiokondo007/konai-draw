@@ -9,6 +9,25 @@ export type KindName = 'sequence' | 'er' | 'swimlane' | 'mindmap' | 'fishbone' |
 export const KIND_NAMES: readonly KindName[] = ['sequence', 'er', 'swimlane', 'mindmap', 'fishbone', 'json', 'wireframe', 'manual'];
 export const isKindName = (v: unknown): v is KindName => KIND_NAMES.some((k) => k === v);
 
+/** How each kind is written, on one line (?: may be left out): in the MCP server's instructions, and said when one is refused. */
+export const KIND_FORMS: Readonly<Record<KindName, string>> = {
+  sequence: '{op:"sequence", actors?:[{key, label?, shape?, after?}], messages:[{from, to, label?, kind?:"reply"|"async", key?, before?, after?}]}',
+  er: '{op:"er", tables:[{key, name?, columns?:[{name, type?, pk?:true, fk?:"table.column"}]}], relations?:[{from:"table.column", to:"table.column", kind?:"1-n", label?}]}',
+  swimlane: '{op:"swimlane", lanes:[{key, label}], steps:[{key, lane, label, shape?}], edges:[{from, to, label?}], direction?:"LR"|"TB"}',
+  mindmap: '{op:"mindmap", root:{label, children:[{label, key?, children?}]}, sides?:"both"|"right"}',
+  fishbone: '{op:"fishbone", effect, causes:[{label, causes:["cause", …]}]}',
+  json: '{op:"json", value, title?}',
+  wireframe: '{op:"wireframe", screens:[{key, title, device?:"phone"|"tablet"|"desktop", parts:[{type, label?, key?, primary?}, {type:"list"|"tabs"|"nav", items}, {type:"table", columns, rows?}, {type:"card"|"row", parts}]}], links?:[{from:"screen.partKey", to:"screen", label?}]}',
+  manual: '{op:"manual", title?, steps:[{title, text?, caution?, note?, screen?:{title?, parts}}]}',
+};
+
+/** What stands before a kind's form in a refusal. */
+const FORM_HEAD = '\nThe form: ';
+/** A refusal of a kind with how the kind is written (unless it is said with an example of it already). */
+export const withForm = (kind: KindName, why: string): string => (why.includes(`{op:"${kind}"`) ? why : `${why}${FORM_HEAD}${KIND_FORMS[kind]}`);
+/** The reason alone of a refusal, for a person: how an operation is written (its form, or an example of it) is for agents. */
+export const plainReason = (why: string): string => why.split(FORM_HEAD)[0].replace(/:? *\{op:"[\s\S]*$/, '');
+
 /** A kind a drawing holds: its key, which kind, what was written (to give it again), and the keys of what it made besides its boxes. */
 export interface KindRecord {
   key: string;
