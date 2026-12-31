@@ -474,6 +474,7 @@ export function installSettingsWindow(editor: Editor): void {
       h('label', { class: 'st-field st-wide', for: 'settings-icon-folders' }, h('span', { text: 'AI が使ってよいアイコンの範囲（1 行に 1 つ。空なら全部）' }), folders),
       h('p', { class: 'st-help', text: 'フォルダ名（1 つ目のライブラリ）、「ライブラリの id:フォルダ」、またはライブラリの id を書きます。' }),
       h('label', { class: 'st-field st-wide', for: 'settings-instructions' }, h('span', {}, 'AI への追加の指示 ', count), words),
+      h('p', { class: 'st-help', id: 'settings-instructions-help', text: 'AI に最初から届くのは、はじめの約 170〜330 字です（ほかの設定の量で変わります）。続きは、必要なときに読まれます。大事なことを先に書いてください。' }),
       h('div', { class: 'st-row st-end' }, saveButton),
     ];
   }

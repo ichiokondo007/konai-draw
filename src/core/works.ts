@@ -55,8 +55,12 @@ export function draftNameFrom(given: unknown): string {
   // (Nothing to be seen in it — blanks, letters of no width, marks that only steer the writing: no name.)
   return UNSEEN_ONLY.test(name) ? '' : name;
 }
-/** A text of nothing but what cannot be seen: white space, letters of no width (U+200B…), marks of format and direction, a blank Hangul filler or Braille pattern. */
-const UNSEEN_ONLY = /^[\s\p{Cf}\ufe00-\ufe0f\u115f\u1160\u2800\u3164\uffa0]*$/u;
+/**
+ * A text of nothing but what cannot be seen: white space, control letters and halves of a pair, marks of format and
+ * direction, what Unicode says is drawn as nothing (letters of no width, U+034F, blank Hangul fillers…), marks that
+ * only go onto a letter (there is none here), the blank Braille pattern.
+ */
+const UNSEEN_ONLY = /^[\s\p{Cc}\p{Cs}\p{Cf}\p{M}\p{Default_Ignorable_Code_Point}\u2800]*$/u;
 
 /** When a work was last changed, as its card says it: the time alone today (14:32), else the day and the time (12/29 14:32) — with the year when it is another one. */
 export function workWhen(at: number, now: number): string {

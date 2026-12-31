@@ -7,6 +7,7 @@
 // - What the app writes itself is never taken for a change from outside, however long the writing takes.
 // - What is changed outside while the app writes is taken into the drawing, not written over and lost.
 // - A write that fails once is tried again by itself; a theme given to the drawing is a change to save.
+// - The first save of a new drawing waits a moment for the drawing's name.
 // - A name given without its extension: the file the app then writes is asked about when it is there already.
 // Every wait is for a condition (see `until`); the fixed ones are where something must NOT happen.
 const fsp = require('node:fs/promises');
@@ -132,6 +133,109 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
   };
 
   try {
+    // ---- the first save, before the drawing has its name ----
+    await part('a name that is late', async () => {
+      /** The dialogs shown: the name each offered, and when. */
+      const offered = [];
+      const empty = async () => { stub.msgResponse = 1; menu('new'); await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`); };
+      /** A new drawing whose name does not come (the look for the names there are is held). */
+      const nameless = async () => {
+        await empty();
+        await until('its name', `window.__konaiDebug.workName() !== ''`);
+        holdingWorks = true;
+        const was = heldReads.length;
+        menu('new');
+        await waitFor('the look for a name is held', () => heldReads.length > was);
+        await until('no name yet', `window.__konaiDebug.workName() === ''`);
+      };
+      await nameless();
+      await box('BEFORE');
+      stub.nextSave = (options) => { offered.push({ name: options.defaultPath, at: Date.now() }); return { canceled: false, filePath: at('named-late.konai') }; };
+      menu('save');
+      menu('saveAs');
+      await sleep(250);
+      check('first save, the name not there yet: no dialog is shown at once', offered.length === 0, JSON.stringify(offered));
+      await box('MEANWHILE');
+      readsGo();
+      await until('the drawing is saved as named-late.konai', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('named-late.konai'))} && !window.__konaiDebug.state.dirty`);
+      check('… the name came: one dialog, however often it was asked for, and it offers that name (無題 N.konai)', offered.length === 1 && /^無題 \d+\.konai$/.test(offered[0].name ?? ''), JSON.stringify(offered));
+      check('… and what is saved is the drawing as it is then', onDisk('named-late.konai') === 'BEFORE,MEANWHILE', onDisk('named-late.konai'));
+
+      // It never comes: the dialog after a second, with 無題.
+      offered.length = 0;
+      await nameless();
+      await box('NEVER');
+      stub.nextSave = (options) => { offered.push({ name: options.defaultPath, at: Date.now() }); return { canceled: true }; };
+      const from = Date.now();
+      menu('save');
+      await waitFor('the save dialog without a name', () => offered.length === 1);
+      check('first save, the name does not come: the dialog after a second, offering 無題.konai', offered[0]?.name === '無題.konai' && offered[0].at - from >= 900 && offered[0].at - from < 3000, `${offered[0]?.name} after ${offered[0]?.at - from} ms`);
+      readsGo();
+      await until('the name came after all', `window.__konaiDebug.workName() !== ''`);
+
+      // Another drawing comes into the window meanwhile: the save is not gone on with.
+      offered.length = 0;
+      await nameless();
+      const done = await js('window.__konaiDebug.menuDone()');
+      menu('save');
+      menu('new');
+      await until('the save and the new drawing are over', `window.__konaiDebug.menuDone() >= ${done} + 2`);
+      readsGo();
+      await until('the new drawing has its name', `window.__konaiDebug.workName() !== ''`);
+      await sleep(300);
+      check('first save, and another drawing comes while the name is waited for: no dialog', offered.length === 0, JSON.stringify(offered));
+    });
+
+    // ---- 新規, "save", and drawn on while that is written ----
+    await part('saved for another drawing, and drawn on', async () => {
+      await drawingAt('asked.konai', 'A');
+      await box('B');
+      stub.msgResponse = 0; // "save"
+      holding = true;
+      menu('new');
+      await heldIs(1);
+      await js(`document.getElementById('toast').hidden = true`);
+      await box('C');
+      letGo();
+      const told = await until('the person is told', `!document.getElementById('toast').hidden`);
+      const said = await js(`document.getElementById('toast').textContent`);
+      check('新規, "save", and a box drawn while it is written: the drawing stays, what was drawn is unsaved, and the person is told why', told && said.startsWith('操作の途中だったので、新しい図にするのをやめました') && await shown() === 'A,B,C' && await D('s.dirty') === true && onDisk('asked.konai') === 'A,B', `${said} [${await shown()}] ${onDisk('asked.konai')}`);
+      holding = false;
+      stub.msgResponse = 2;
+    });
+
+    // ---- a text opened and left as it was ----
+    await part('a text opened and not changed', async () => {
+      await drawingAt('texts.konai', 'A');
+      const made = await js(`window.__konaiDebug.applyOps([
+        { op: 'create', element: { type: 'text', key: 't', x: 500, y: 150, text: 'one\\ntwo' } },
+        { op: 'create', element: { type: 'note', key: 'n', x: 700, y: 150, text: 'a note' } }]).ok`);
+      // (As another program may have written them: with blanks at the end.)
+      await js(`window.__konaiDebug.applyOps([{ op: 'update', id: 'n', set: { text: 'a note  ' } }]).ok`);
+      menu('save');
+      await idle();
+      for (const [name, x, y] of [['a text', 'e.x + 6', 'e.y + 10'], ['a note', 'e.x + 40', 'e.y + 40']]) {
+        const type = name === 'a text' ? 'text' : 'note';
+        const look = () => js(`(() => { const d = window.__konaiDebug, s = d.state; return JSON.stringify([s.dirty, s.edits, s.revision, s.elements.find((e) => e.type === '${type}').text]); })()`);
+        const spot = await js(`(() => { const s = window.__konaiDebug.state, e = s.elements.find((e) => e.type === '${type}'), r = document.getElementById('canvas').getBoundingClientRect(), v = s.view; return { x: Math.round(r.left + (${x} + v.scrollX) * v.zoom), y: Math.round(r.top + (${y} + v.scrollY) * v.zoom) }; })()`);
+        const typing = async () => {
+          for (const clickCount of [1, 2]) { wc.sendInputEvent({ type: 'mouseDown', ...spot, button: 'left', clickCount }); wc.sendInputEvent({ type: 'mouseUp', ...spot, button: 'left', clickCount }); }
+          return until(`${name} is opened`, `document.activeElement === document.querySelector('textarea') && !document.querySelector('textarea').hidden && document.querySelector('textarea').value !== ''`);
+        };
+        const was = await look();
+        const opened = made && await typing();
+        await js(`document.getElementById('canvas').focus()`);
+        await sleep(200);
+        check(`${name} opened and left as it was: not a change to save, and no step to undo`, opened && await look() === was, `${was} → ${await look()}`);
+        await typing();
+        await js(`(() => { const t = document.activeElement; t.value = 'other'; t.dispatchEvent(new Event('input')); document.getElementById('canvas').focus(); })()`);
+        await until(`${name} is changed`, `window.__konaiDebug.state.dirty`);
+        check(`… changed, it is`, (await look()).includes('"other"') && await D('s.dirty') === true, await look());
+        menu('save');
+        await idle();
+      }
+    });
+
     // ---- ⌘S: a change while the file is written ----
     await part('a change meanwhile', async () => {
       let kept = 0;

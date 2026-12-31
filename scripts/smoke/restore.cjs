@@ -5361,6 +5361,9 @@ module.exports = async (ctx) => {
     await setValue('#settings-render-side', '1000');
     await setValue('#settings-icon-folders', 'aws\nteam:network\n');
     await setValue('#settings-instructions', 'ラベルは日本語で。色はテーマに任せる。');
+    const reach = await js(`document.getElementById('settings-instructions-help')?.getBoundingClientRect().height > 0 ? document.getElementById('settings-instructions-help').textContent : ''`);
+    const reachSaid = fs.readFileSync(path.join(__dirname, '..', '..', 'docs', 'mcp.md'), 'utf8').match(/入る所まで（(約 [^）]+ 字)）/)?.[1];
+    check('AI: under the added instructions it says how much of them reaches the AI from the start (as docs/mcp.md has it), and that the rest is read when needed', !!reachSaid && reach.includes(reachSaid) && reach.includes('必要なとき'), `${reachSaid}: ${reach}`);
     await shot('5-settings-ai.png');
     await click('#settings-ai-save'); await sleep(600);
     check('AI: the picture\'s size, the icon folders and the added instructions are kept', JSON.stringify(settingsNow().mcp) === JSON.stringify({ renderMaxSide: 1000, iconFolders: ['aws', 'team:network'], instructions: 'ラベルは日本語で。色はテーマに任せる。' }), JSON.stringify(settingsNow().mcp));

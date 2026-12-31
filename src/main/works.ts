@@ -279,8 +279,14 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
   const known = new Map<string, WorkMeta | null>();
   /** The works taken away in this run: nothing is written to them any more (a write that was on its way would make the folder again). */
   const gone = new Set<string>();
-  /** The writes of drawings under way. */
+  /** The writes of drawings and the takings away under way. */
   const writing = new Set<Promise<boolean>>();
+  function underWay(done: Promise<boolean>): Promise<boolean> {
+    writing.add(done);
+    const over = (): void => { writing.delete(done); };
+    done.then(over, over);
+    return done;
+  }
 
   /** `data` at `file`, whole or not at all. */
   async function put(file: string, data: string): Promise<void> {
@@ -395,14 +401,14 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
   function discard(id: string): Promise<boolean> {
     // (A name that is no id names no work: it is a folder's name from here on, and must be nothing else.)
     if (!isWorkId(id)) return Promise.resolve(false);
-    return turns.take(id, async () => {
+    return underWay(turns.take(id, async () => {
       gone.add(id);
       known.delete(id);
       named.delete(id);
       const ok = await remove(dirOf(id), id);
       if (!ok) gone.delete(id);
       return ok;
-    });
+    }));
   }
 
   interface Imported { autosave: string; work: string; at: number }
@@ -495,10 +501,7 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
           return false;
         }
       });
-      writing.add(done);
-      const over = (): void => { writing.delete(done); };
-      done.then(over, over);
-      return done;
+      return underWay(done);
     },
 
     async settled() {

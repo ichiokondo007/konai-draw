@@ -297,6 +297,8 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     await until('a box is drawn', `${count} === 1`);
     const unsaved = [await asked(menu('exportPng')), await asked(menu('exportSvg'))];
     check('export: a drawing never saved is offered as 無題.png and 無題.svg, with no folder', unsaved[0]?.defaultPath === '無題.png' && unsaved[1]?.defaultPath === '無題.svg', JSON.stringify(unsaved.map((o) => o?.defaultPath)));
+    // (The name comes a moment after the drawing: waited for here — a drawing that gets none fails.)
+    await until('the new drawing has its name', `window.__konaiDebug.workName() !== ''`);
     const unsavedSaves = [await asked(menu('saveAs')), await asked(menu('save'))];
     check('save as: a drawing never saved is offered under its name as a draft (無題 N.konai), with no folder (保存 and 名前を付けて保存)', /^無題 \d+\.konai$/.test(unsavedSaves[0]?.defaultPath ?? '') && unsavedSaves[1]?.defaultPath === unsavedSaves[0]?.defaultPath && unsavedSaves[0]?.defaultPath === `${await js('window.__konaiDebug.workName()')}.konai`, JSON.stringify(unsavedSaves.map((o) => o?.defaultPath)));
   }
