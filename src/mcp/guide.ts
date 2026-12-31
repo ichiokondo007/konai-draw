@@ -68,34 +68,43 @@ export function templatesGuide(all: readonly Template[]): string {
 export const MAX_GUIDE_START = 3800;
 
 const TOPICS = [...Object.keys(MANUAL), 'themes', 'templates', 'setup'];
-/** The part of the manual an operation is in, where the part is not called as the operation is. */
-const PART_OF: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(KIND_NAMES.map((k) => [k, 'kinds'])),
-  reconnect: 'connect', move: 'arrange', delete: 'arrange', duplicate: 'arrange', label: 'arrange', reorder: 'arrange', paper: 'arrange', group: 'arrange', ungroup: 'arrange',
-  align: 'arrange', distribute: 'arrange', space: 'arrange', tableInsert: 'table', tableDelete: 'table', theme: 'themes', template: 'templates',
-};
+/** The part of the manual an operation is in, or a word one would look for it by, where the part is not called so. All in small letters. */
+const PART_OF: Readonly<Record<string, string>> = Object.fromEntries(([
+  ['kinds', [...KIND_NAMES, 'kind']],
+  ['connect', ['reconnect', 'line', 'lines', 'arrow', 'arrows', 'edge', 'edges', 'route']],
+  ['arrange', ['move', 'delete', 'duplicate', 'label', 'labels', 'reorder', 'paper', 'group', 'groups', 'ungroup', 'align', 'distribute', 'space']],
+  ['table', ['tableinsert', 'tabledelete', 'tables', 'cell', 'cells', 'row', 'rows', 'column', 'columns']],
+  ['ports', ['port', 'pin', 'pins', 'wiring', 'wire', 'wires', 'rail']],
+  ['diagram', ['shape', 'shapes', 'icon', 'icons', 'node', 'nodes', 'box', 'boxes', 'flowchart']],
+  ['create', ['text', 'note', 'image', 'effect', 'effects', 'frame', 'frames', 'freeshape']],
+  ['style', ['styles', 'color', 'colors', 'colour', 'colours', 'fill', 'preset', 'presets']],
+  ['checks', ['check', 'warning', 'warnings', 'hint', 'hints']],
+  ['themes', ['theme', 'font', 'fonts']],
+  ['templates', ['template']],
+  ['basics', ['basic', 'key', 'keys', 'file', 'files']],
+] as [string, string[]][]).flatMap(([part, words]) => words.map((w) => [w, part])));
 
 /** What a shape is for, where its name alone does not say it. */
-const SHAPE_FOR: Readonly<Record<string, string>> = { diamond: 'diamond (decision)', cylinder: 'cylinder (database)', cloud: 'cloud (internet)', parallelogram: 'parallelogram (in/output)', pill: 'pill (start/end)' };
-const START = `konai-draw makes hand-drawn diagrams (.konai). apply_ops draws (a list of operations, all or nothing); render shows it: look, mend; export writes a PNG or SVG.
-Below: every operation's short form (?: may be left out). The guide tool has the whole manual: guide({topic}), an operation or ports, table, style, layout, checks…; no topic: all of it. Read a part before using what is not shown here.
+const SHAPE_FOR: Readonly<Record<string, string>> = { cylinder: 'cylinder (database)', cloud: 'cloud (internet)' };
+const START = `konai-draw makes hand-drawn diagrams (.konai). apply_ops draws (operations, all or nothing); render shows it: look, mend; export writes a PNG or SVG.
+Below: every operation's short form (?: may be left out). The guide tool has the whole manual: guide({topic}), an operation or wiring, table, style…; no topic: all. Read it before using what is not shown here.
 
-file: a path in the working folder (made if missing). Give things a key (a lasting name, no space: "db"): it stands wherever an id does, in later calls too. px, y down; leave sizes out.
+file: in the working folder (made if missing). Give things a key (a lasting name, no space): it stands for an id, in later calls too. px, y down; leave sizes out.
 
-Whole drawings, one operation each, no coordinates — not box by box:
-{op:"diagram", layout?:"TB"|"LR"|"keep", theme?, nodes:[{key, label?, shape?, icon?, style?}], edges:[{from, to, label?, style?:"dashed", kind?:"line"}], groups?:[{key, label?, members:[keys]}]}: a later one changes what it names and lays all out again
- shape: ${SHAPE_CATALOG.map((s) => SHAPE_FOR[s.name] ?? s.name).join(', ')}; icon: from list_icons
-{op:"mermaid", text, key?}: Mermaid as given (flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram, classDiagram), one element; to change it give all its text (see describe) with its key
+Whole drawings, one operation each (not box by box), no coordinates:
+{op:"diagram", layout?:"TB"|"LR"|"keep", theme?, nodes:[{key, label?, shape?, icon?, style?}], edges:[{from, to, label?, style?:"dashed", kind?:"line"}], groups?:[{key, label?, members:[keys]}]}: a later one changes what it names and lays all out again; layout:"keep" moves nothing, new boxes go under what they join (for a drawing a person arranged)
+ shape: ${SHAPE_CATALOG.map((s) => SHAPE_FOR[s.name] ?? s.name).join(', ')}; icon (list_icons): in a rectangle only
+{op:"mermaid", text, key?}: one element from flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram, classDiagram; to change it give all its text (describe) with its key
 ${KIND_NAMES.map((k) => KIND_FORMS[k]).join('\n')}
- parts' types: heading, text, input, select, checkbox, button, link, image, list, table, tabs, nav, card, row. To change a kind give it whole again.
+ other parts: heading, text, input, select, checkbox, button, link, image. To change a kind give it whole again.
 
 Single things:
-{op:"create", element:{type, key?, x, y, …}}: a shape {labels:{center}}, text {text}, note {text}, line|arrow {points}, table {rows:[["a","b"]]}, image {icon}, effect {kind}, blockArrow, brace, freeshape; a frame: {type:"rectangle", contains:[keys], labels:{topLeft}}
+{op:"create", element:{type, key?, x, y, …}}: a shape {labels:{center}}, text|note {text}, line|arrow {points}, table {rows:[["a"]]}, image {icon}, effect {kind}, blockArrow, brace, freeshape; a frame: {type:"rectangle", contains:[keys], labels:{topLeft}}
 {op:"connect", from, to, label?, kind?:"line", route?:"elbow"|"curve", style?}; pins, wiring: guide ports
 {op:"update", id, set:{labels?, text?, shape?, width?, style?, …}}
-{op:"move", ids, dx, dy}; alike: reconnect {id, from?, to?}, delete {ids}, duplicate {ids}, label {id, text}, reorder {ids, to:"front"|"back"}, group {ids}, ungroup {ids}, align {ids, to}, distribute {ids, direction}, space {ids, direction, gap}, layout {ids, direction?}, tableInsert {id, row|col}, tableDelete {id, row|col}, paper {color}, theme {name}, template {id, fill?}
-style: "accent" (to stress), "dashed", {strokeColor, backgroundColor, …}: #rrggbb, red, skyBlue, yellow, green…
-Mend every warning of the result before you finish.`;
+{op:"move", ids, dx, dy}; alike: reconnect {id, from?, to?}, delete {ids}, duplicate {ids}, label {id, text}, reorder {ids, to:"front"|"back"}, group {ids}, ungroup {ids}, align {ids, to}, distribute {ids, direction:"horizontal"|"vertical"}, space {ids, direction, gap}, layout {ids, direction?}, tableInsert|tableDelete {id, row|col}, paper {color}, theme {name}, template {id, fill?}
+style: "accent" (to stress), "dashed", {strokeColor, backgroundColor, …}: #rrggbb, red, skyBlue…
+Mend every warning before you finish.`;
 
 /** The first `max` characters of a text (half of a pair is left out). */
 const firstOf = (t: string, max: number): string => t.slice(0, Math.max(0, max)).replace(/[\uD800-\uDBFF]$/, '');
@@ -110,24 +119,35 @@ function namesIn(names: readonly string[], max: number, topic: string): string {
   return out;
 }
 
+/** The lines and sentences (up to 。) of a text from its start that fit in `max`, whole: a sentence cut in the middle may say the opposite. */
+function wholeOf(t: string, max: number): string {
+  let out = '';
+  for (const part of t.split(/(?<=[。\n])/)) {
+    if ((out + part).trimEnd().length > max) break;
+    out += part;
+  }
+  return out.trimEnd();
+}
+
 /** The server's instructions: never longer than MAX_GUIDE_START, whatever the setup holds. */
 export function instructionsFor(settings: Settings, templates: readonly Template[]): string {
-  const d = settings.defaults;
+  const d = settings.defaults, words = settings.mcp.instructions.trim();
+  const themes = allThemes(settings.themes).map((t) => `${t.id} (${t.name})`);
   const own = templates.filter((t) => t.source !== 'builtin').map((t) => `${t.id}${t.name === t.id ? '' : ` (${firstOf(t.name, 40)})`}${t.description ? `: ${firstOf(t.description, 80)}` : ''}`);
-  const words = settings.mcp.instructions.trim();
-  /** All but the user's words, within `max`; the names of the themes in so much room, and of the templates in what is left or `kept`. */
-  const start = (max: number, themes: number, kept = max): string => {
-    const said = `${START}\nThemes: ${namesIn(allThemes(settings.themes).map((t) => `${t.id} (${t.name})`), themes, 'themes')}${d.theme ? `; new drawings: ${d.theme}` : ''}${d.direction ? `; direction ${d.direction}` : ''}`;
-    const head = '\nThis setup\'s templates (start from one that fits): ';
-    return own.length ? `${said}${head}${namesIn(own, Math.min(kept, max - said.length - head.length), 'templates')}` : said;
-  };
-  if (!words) return start(MAX_GUIDE_START, 200);
-  // The user's own words come first: the names make room for them, and only what is still too long is cut.
-  const head = '\n\nThe user of this setup asks (follow it unless the request says otherwise):\n', rest = '… [the rest: guide({topic:"setup"}), before you draw]';
-  const left = MAX_GUIDE_START - head.length - words.length, wide = start(left, 200, 200);
-  if (wide.length <= left) return `${wide}${head}${words}`;
-  const least = start(MAX_GUIDE_START, 70, 70), room = MAX_GUIDE_START - least.length - head.length;
-  return `${least}${head}${words.length <= room ? words : `${firstOf(words, room - rest.length)}${rest}`}`;
+  const asks = '\n\nThe user asks (follow it unless the request says otherwise):\n';
+  const rest = '\n[More: read guide({topic:"setup"}) before you draw]', unsaid = '\n\nThe user has asks of their own: read guide({topic:"setup"}) before you draw.';
+  const none = (names: readonly string[], topic: string): number => namesIn(names, 0, topic).length;
+  /** All of it, the names of the themes and templates in so much room each. */
+  const said = (asked: string, forThemes: number, forTemplates: number): string => `${START}\nThemes: ${namesIn(themes, forThemes, 'themes')}${d.theme ? `; new drawings: ${d.theme}` : ''}${d.direction ? `; direction ${d.direction}` : ''}`
+    + (own.length ? `\nThis setup's templates (start from one that fits): ${namesIn(own, forTemplates, 'templates')}` : '') + asked;
+  // The user's own words take their room first; the names of themes and templates share what they leave.
+  const room = MAX_GUIDE_START - said('', 0, 0).length;
+  const part = wholeOf(words, room - asks.length - rest.length);
+  const asked = !words ? '' : asks.length + words.length <= room ? `${asks}${words}` : part ? `${asks}${part}${rest}` : unsaid;
+  const spare = room - asked.length;
+  const forThemes = none(themes, 'themes') + Math.min(200, own.length ? Math.floor(spare / 2) : spare);
+  const left = MAX_GUIDE_START - said(asked, forThemes, 0).length;
+  return said(asked, forThemes, none(own, 'templates') + left);
 }
 
 /** The manual, or the part a topic (a part's name, or an operation's) is in; or why there is none such. */
@@ -139,8 +159,9 @@ export function guideText(topic: string | undefined, settings: Settings, templat
     templates: templatesGuide(templates).trim() || `{op:"template", id, fill?:{slotKey:"new text"}, x?, y?, prefix?, theme?} places a drawing kept to start from: list_templates finds them, with their slots. This setup has none of its own.`,
     setup: words ? `The user of this setup asks (follow it unless the request says otherwise):\n${words}` : 'The user of this setup asks nothing more.',
   };
-  if (topic === undefined || topic === '' || topic === 'all') return { text: TOPICS.map((t) => parts[t]).join('\n\n') };
-  const name = Object.hasOwn(PART_OF, topic) ? PART_OF[topic] : topic;
+  const asked = (topic ?? '').trim().toLowerCase();
+  if (asked === '' || asked === 'all') return { text: TOPICS.map((t) => parts[t]).join('\n\n') };
+  const name = Object.hasOwn(PART_OF, asked) ? PART_OF[asked] : asked;
   if (!Object.hasOwn(parts, name)) return { error: `no topic ${topic}: give an operation's name, or ${TOPICS.join(', ')}; left out: all of it` };
   return { text: parts[name] };
 }

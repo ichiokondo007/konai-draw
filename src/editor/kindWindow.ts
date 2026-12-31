@@ -3,6 +3,7 @@
 // (core/kindText.ts) into the kind's operation and hands it to the operations entry point, as one undo step.
 // A drawing remembers the kinds it holds, so the window opens again with what was written, and making it again
 // changes only what differs.
+import { plainReason } from '../core/kindBase.ts';
 import { KIND_NAMES } from '../core/kinds.ts';
 import type { KindName } from '../core/kinds.ts';
 import { KIND_TEXTS, kindText, parseKindText } from '../core/kindText.ts';
@@ -95,7 +96,7 @@ export function installKindWindow(editor: Editor): void {
     const [x, y] = toScene(state.view, MARGIN, MARGIN).map(Math.round);
     const first = !record && !state.elements.length;
     const r = editor.applyOps([{ ...read.op, ...(record ? { key: record.key } : {}), ...(first ? { x, y } : {}) }]);
-    if (!r.ok) return say(`作れませんでした: ${r.error}`);
+    if (!r.ok) return say(`作れませんでした: ${plainReason(r.error)}`);
     close();
     // (As a flowchart taken in: see mermaidImport.ts.)
     if (first) editor.fitToScene(true);

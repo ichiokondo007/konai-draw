@@ -13,7 +13,7 @@ import { isKey } from './scene.ts';
 import { isShapeName } from './shapes.ts';
 import type { DrawElement } from './types.ts';
 
-import { KIND_FORMS, KindError, aKey, dropStale, entries, freeOrigin, isFields, isKindName, number, placeAt, text, widthOf } from './kindBase.ts';
+import { KindError, aKey, dropStale, entries, freeOrigin, isFields, isKindName, number, placeAt, text, widthOf, withForm } from './kindBase.ts';
 import type { Fields, KindHost, KindRecord } from './kindBase.ts';
 import { applyFishbone } from './kindFishbone.ts';
 import { applyJson } from './kindJson.ts';
@@ -739,7 +739,7 @@ export function applyKind(raw: Fields, host: KindHost, kinds: readonly KindRecor
     return { record, keys: [...new Set([...boxes, ...record.made])] };
   } catch (e) {
     // What is wrong, and how the whole is written (unless what is wrong is said with an example of it).
-    if (e instanceof KindError) throw new KindError(`${kind}: ${e.message}${e.message.includes(`{op:"${kind}"`) ? '' : `\nThe form: ${KIND_FORMS[kind]}`}`);
+    if (e instanceof KindError) throw new KindError(withForm(kind, `${kind}: ${e.message}`));
     throw e;
   }
 }

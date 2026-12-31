@@ -49,7 +49,8 @@ ${KIND_FORMS.fishbone}: the effect at the right, a bone for each kind of cause.
 ${KIND_FORMS.json} (or text: the JSON as text): each object a table of keys and values, a line from a row to what it holds.
 ${KIND_FORMS.wireframe}
 - parts, from the top: heading, text, input, textarea, select, checkbox, radio, button, link, image, list, table, tabs, nav,
-  card {parts}, row {parts} (side by side), divider.
+  card, row (its parts side by side), divider. list, tabs, nav take items:["a", "b"]; table takes columns:["Name", "Date"] and
+  rows:[["a", "b"]]; card and row take parts; input, textarea, select: placeholder, value; checkbox, radio: checked.
 ${KIND_FORMS.manual}: numbered steps, a screen beside its step.`,
   create: `- create: {op:"create", ref?, element:{type, x, y, width?, height?, labels?, style?, key?, ...}}
   types: the box shapes (see diagram); blockArrow, brace, text {text, fontSize?}, note {text}, line/arrow {points:[[x,y],...]},

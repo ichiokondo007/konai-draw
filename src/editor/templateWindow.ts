@@ -3,6 +3,7 @@
 // template with its name, when to use it, tags, and which of its words are slots —; and the list of them in the
 // settings. Nothing about what a template is lives here: reading, finding and writing one is core/templates.ts,
 // and placing one is the template operation (core/ops.ts), as an agent places it.
+import { plainReason } from '../core/kindBase.ts';
 import { ALL_LIBRARIES } from '../core/library.ts';
 import type { LibraryImage } from '../core/library.ts';
 import { decodeImage } from '../importImage.ts';
@@ -199,7 +200,7 @@ export function installTemplateWindow(editor: Editor): void {
     const prefix = empty ? null : freePrefix(t);
     const at = empty || !box ? {} : { x: Math.round(cx - box.width / 2), y: Math.round(cy - box.height / 2) };
     const r = editor.applyOps([{ op: 'template', id: t.id, ...at, ...(prefix ? { prefix } : {}), ...(Object.keys(fill).length ? { fill } : {}) }], Object.keys(icons).length ? { icons } : {});
-    if (!r.ok) return say(`置けませんでした: ${r.error}`);
+    if (!r.ok) return say(`置けませんでした: ${plainReason(r.error)}`);
     close();
     if (empty) editor.fitToScene(true);
     else {
