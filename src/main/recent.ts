@@ -79,22 +79,23 @@ export function createRecent(file: string, changed: () => void): Recent {
 export const LOOK_MS = 5000;
 /** How many looks may be unanswered: each holds one of the few threads Node does its file work on. */
 const LOOKS = 2;
-export type Look = 'there' | 'gone' | 'silent';
+/** `real`: where the file really is (null: not known). */
+export interface Look { look: 'there' | 'gone' | 'silent'; real: string | null }
 
 /** Whether a file is there; 'silent': no answer in time. Anything but "there is no such file" counts as there (opening it says what is wrong). */
-export function createLook(stat: (file: string) => Promise<unknown>, ms: number = LOOK_MS): (file: string) => Promise<Look> {
+export function createLook(realPath: (file: string) => Promise<string>, ms: number = LOOK_MS): (file: string) => Promise<Look> {
   const asked = new Map<string, Promise<Look>>();
   return (file) => {
     let answer = asked.get(file);
     if (!answer) {
-      if (asked.size >= LOOKS) return Promise.resolve('silent');
-      answer = stat(file).then((): Look => 'there', (err: NodeJS.ErrnoException): Look => (err?.code === 'ENOENT' || err?.code === 'ENOTDIR' ? 'gone' : 'there'));
+      if (asked.size >= LOOKS) return Promise.resolve({ look: 'silent', real: null });
+      answer = realPath(file).then((real): Look => ({ look: 'there', real }), (err: NodeJS.ErrnoException): Look => ({ look: err?.code === 'ENOENT' || err?.code === 'ENOTDIR' ? 'gone' : 'there', real: null }));
       asked.set(file, answer);
       void answer.then(() => asked.delete(file));
     }
     const mine = answer;
     return new Promise((resolve) => {
-      const timer = setTimeout(() => resolve('silent'), ms);
+      const timer = setTimeout(() => resolve({ look: 'silent', real: null }), ms);
       void mine.then((look) => { clearTimeout(timer); resolve(look); });
     });
   };

@@ -109,11 +109,11 @@ test('a list that cannot be written throws nothing, and is written once it can b
 
 test('a chosen file: there, gone, or its place does not answer — and few such questions are ever put', async () => {
   const fails = (code: string) => (): Promise<never> => Promise.reject(Object.assign(new Error(code), { code }));
-  assert.equal(await createLook(async () => 1)('/a'), 'there');
-  assert.equal(await createLook(fails('ENOENT'))('/a'), 'gone');
-  assert.equal(await createLook(fails('EACCES'))('/a'), 'there');
+  assert.deepEqual(await createLook(async () => '/real/a')('/a'), { look: 'there', real: '/real/a' });
+  assert.deepEqual(await createLook(fails('ENOENT'))('/a'), { look: 'gone', real: null });
+  assert.deepEqual(await createLook(fails('EACCES'))('/a'), { look: 'there', real: null });
   let put = 0;
   const look = createLook(() => { put++; return new Promise(() => undefined); }, 20);
-  assert.deepEqual(await Promise.all(['/a', '/a', '/b', '/c'].map(look)), ['silent', 'silent', 'silent', 'silent']);
+  assert.deepEqual((await Promise.all(['/a', '/a', '/b', '/c'].map(look))).map((l) => l.look), ['silent', 'silent', 'silent', 'silent']);
   assert.equal(put, 2);
 });

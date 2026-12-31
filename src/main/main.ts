@@ -318,7 +318,7 @@ async function showAbout(at?: BaseWindow): Promise<void> {
 // 最近使ったファイル (main/recent.ts): the files saved or opened in a window of this app, in the menu and in the list
 // of drafts. A file is noted when it is written ('save-file') and when a window has its drawing ('set-title').
 const recent = createRecent(userFile('recent.json'), () => { if (Menu.getApplicationMenu()) showMenu(); });
-const lookAtRecent = createLook((file) => fs.stat(file));
+const lookAtRecent = createLook((file) => fs.stat(file).then(() => realOf(file)));
 /** How long the real path of a file just read or written is waited for (ms). */
 const REAL_WAIT = 1000;
 /** The notes on their way to the list: a window that closes waits for them a little. Nothing else does. */
@@ -771,7 +771,9 @@ ipcMain.handle('recent-list', (): RecentShown[] => recent.list().map((f) => ({ p
 // One of them is chosen: looked at first, before anything is asked about the drawing that is open.
 ipcMain.handle('recent-look', async (e, file: unknown): Promise<RecentLook> => {
   if (typeof file !== 'string' || !recent.knows(file)) return 'gone';
-  const key = recent.list().find((f) => f.path === file)?.key;
+  // (By where it leads now: a link may lead elsewhere than when it was noted. Only a file that cannot be asked is known as it was noted.)
+  const { look, real } = await lookAtRecent(file);
+  const key = real === null ? recent.list().find((f) => f.path === file)?.key : keyOf(real);
   const holder = key === undefined ? null : holderOf(key);
   if (holder) {
     noteRecent(file);
@@ -779,7 +781,6 @@ ipcMain.handle('recent-look', async (e, file: unknown): Promise<RecentLook> => {
     front(holder);
     return 'elsewhere';
   }
-  const look = await lookAtRecent(file);
   if (look === 'gone') await recent.remove(file);
   return look;
 });

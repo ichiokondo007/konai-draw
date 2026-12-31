@@ -70,6 +70,26 @@ module.exports = async ({ step, win, js, until, waitFor, check, profile, stub, s
   check('… chosen in the first window: the other one comes to the front; nothing is asked of the unsaved changes here', fronts === 1 && stub.asked === 1 && (await now()).texts === 'b,more', `${fronts} ${stub.asked}`);
   check('… and the list says that it is open', await openList() && await js(`[...document.querySelectorAll('.wk-recent')].filter((r) => r.querySelector('.wk-open')).length`) === 2 && (await rows())[0] === C);
   await esc();
+  // A link that leads elsewhere than when it was noted: what it leads to now is opened, not the old file's window brought up.
+  if (process.platform !== 'win32') {
+    const link = at('one', 'link.konai'), record = path.join(profile, 'recent.json'), was = fs.readFileSync(record, 'utf8');
+    fs.symlinkSync(C, link);
+    // (The record is read again with the next note. By its file `c.konai` is the link's too: another one is noted.)
+    fs.writeFileSync(record, JSON.stringify({ version: 1, files: [{ path: link, key: fs.realpathSync(C) }] }));
+    await press('b && c.konai');
+    await waitFor(() => labels().includes('link.konai'), 10000);
+    fs.rmSync(link);
+    fs.symlinkSync(D, link);
+    const seen = fronts, asked = stub.asked;
+    await press('link.konai');
+    check('a link that leads to another file now: that file is to be opened (asked about the changes here), the window of the old one is left', fronts === seen && stub.asked === asked + 1, `${fronts - seen} ${stub.asked - asked}`);
+    fs.rmSync(link);
+    // (All as it was.)
+    stub.asked = asked;
+    fs.writeFileSync(record, was);
+    await press('b && c.konai');
+    await waitFor(() => labels().length === 5, 10000);
+  }
   // Both save at once.
   await js2(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 640, y: 300, width: 160, height: 80, labels: { center: 'too' } } }])`);
   wc2.send('menu', 'save');
