@@ -242,7 +242,7 @@ export function headedLine(elements: readonly DrawElement[], points: readonly Po
   return there;
 }
 
-/** The line with a head at that end: an arrow. */
+/** The line with a filled head at that end, as on an arrow drawn in one stroke: an arrow. */
 export function withHead(el: LinearElement, end: 'start' | 'end'): LinearElement {
-  return { ...el, type: 'arrow', ...(end === 'end' ? { endArrowhead: 'arrow' } : { startArrowhead: 'arrow' }) };
+  return { ...el, type: 'arrow', ...(end === 'end' ? { endArrowhead: 'triangle' } : { startArrowhead: 'triangle' }) };
 }

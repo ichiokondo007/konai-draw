@@ -2863,7 +2863,7 @@ module.exports = async (ctx) => {
       const kept = (await S()).tool;
       await drag(trace([[496, 482], [521, 503], [497, 522]], 4));
       const A = (await els()).at(-1);
-      check('freeshape: a straight open stroke is a line (the tool stays); a ＜ drawn on its end makes it an arrow', (await els()).length === 1 && L.type === 'line' && L.endArrowhead === null && kept === 'freeshape' && A.id === L.id && A.type === 'arrow' && A.endArrowhead === 'arrow' && (await S()).tool === 'selection' && await toastText() === '', JSON.stringify([L.type, kept, A.type, A.endArrowhead, (await S()).tool, await toastText()]));
+      check('freeshape: a straight open stroke is a line (the tool stays); a ＜ drawn on its end makes it an arrow', (await els()).length === 1 && L.type === 'line' && L.endArrowhead === null && kept === 'freeshape' && A.id === L.id && A.type === 'arrow' && A.endArrowhead === 'triangle' && (await S()).tool === 'selection' && await toastText() === '', JSON.stringify([L.type, kept, A.type, A.endArrowhead, (await S()).tool, await toastText()]));
       // A ＜ on the end that has its head already: nothing is made or changed, and nothing is said.
       await pickFreeshape(); await clearToast();
       await drag(trace([[496, 482], [521, 503], [497, 522]], 4));

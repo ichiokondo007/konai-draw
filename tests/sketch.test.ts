@@ -173,9 +173,9 @@ test('headedLine: the line whose bare end the ＜ is on; an end with its head, a
   assert.deepEqual(headedLine([line], head, 16), { id: 'l', end: 'end', there: false });
   assert.deepEqual(headedLine([line], tail, 16), { id: 'l', end: 'start', there: false });
   const arrow = withHead(line, 'end');
-  assert.deepEqual([arrow.type, arrow.endArrowhead, arrow.startArrowhead], ['arrow', 'arrow', null]);
+  assert.deepEqual([arrow.type, arrow.endArrowhead, arrow.startArrowhead], ['arrow', 'triangle', null]);
   const both = withHead(arrow, 'start');
-  assert.deepEqual([both.type, both.endArrowhead, both.startArrowhead], ['arrow', 'arrow', 'arrow']);
+  assert.deepEqual([both.type, both.endArrowhead, both.startArrowhead], ['arrow', 'triangle', 'triangle']);
   // An end that has its head: the stroke is that line's, and nothing is to be added. Each end by itself.
   assert.deepEqual(headedLine([arrow], head, 16), { id: 'l', end: 'end', there: true });
   assert.deepEqual(headedLine([arrow], tail, 16), { id: 'l', end: 'start', there: false });
