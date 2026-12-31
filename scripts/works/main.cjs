@@ -742,6 +742,8 @@ app.whenReady().then(async () => {
     await menu('new');
     stub.nextOpen = { canceled: false, filePaths: [png] };
     await menu('open');
+    // (Its name is given a moment after the command has run to its end, as a new drawing's: see newNamed.)
+    await until(`document.title.includes('図の絵')`, 10000);
     let s = await now();
     check('the picture is opened: the drawing that was in it, with no file, named after the picture', s.file === null && s.texts.split(',').includes('carried') && s.title.includes('図の絵') && s.toast.includes('図の絵.png'), JSON.stringify(s));
     await menu('new');

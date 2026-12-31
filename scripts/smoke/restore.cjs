@@ -1708,7 +1708,7 @@ module.exports = async (ctx) => {
     check('library: the symlinks to outside are refused as outside the root', (await lib(`k.libraryRead('link-file.png')`)).error === 'outside-root' && (await lib(`k.libraryList('link-out')`)).error === 'outside-root');
     check('library: a konai-library.json that is a symlink is not written through', (await lib(`k.librarySaveMeta('linkmeta', 'x.png', { description: 'x', tags: [] })`)).error === 'broken-meta' && fs.lstatSync(path.join(libDir, 'linkmeta', 'konai-library.json')).isSymbolicLink());
     check('library: nothing outside the root was written', fs.readdirSync(outDir).sort().join() === 'meta.json,secret.png' && fs.readFileSync(path.join(outDir, 'meta.json'), 'utf8') === outsideMeta);
-    check('library: the page gets only the library calls, none that sets the root without the dialog', libFile().root === libDir && await js(`Object.keys(window.konai).filter((n) => n.startsWith('library')).sort().join()`) === 'libraryAdd,libraryChangeMeta,libraryChooseRoot,libraryLibraries,libraryList,libraryOrder,libraryRead,libraryRemove,libraryRename,libraryRoot,librarySaveMeta,librarySearch,libraryTags,libraryThumbnail');
+    check('library: the page gets only the library calls, none that sets the root without the dialog', libFile().root === libDir && await js(`Object.keys(window.konai).filter((n) => n.startsWith('library')).sort().join()`) === 'libraryAdd,libraryChangeMeta,libraryChooseRoot,libraryLibraries,libraryList,libraryMissingFolders,libraryOrder,libraryRead,libraryRemove,libraryRename,libraryRoot,librarySaveMeta,librarySearch,libraryTags,libraryThumbnail');
     check('library: a save makes the tag list read again', (await lib(`k.libraryTags()`)).tags?.join() === 'a,aws,b,color,shape,x');
 
     // Limits on the walk: a folder with more images or folders than shown, a root with more folders than searched.
@@ -5610,6 +5610,9 @@ module.exports = async (ctx) => {
     await shot('7-icon-folders.png');
     await tab('fonts'); await tab('ai');
     check('AI: it is said again as the pane is opened', (await said()).includes('：awz（'), await said());
+    await click('#settings-close'); await sleep(300);
+    await openSettings();
+    check('AI: and as 設定 is opened again on that pane', await there('#settings-icon-folders') && (await said()).includes('：awz（'), await said());
     await setValue('#settings-icon-folders', 'aws');
     await click('#settings-ai-save'); await sleep(600);
     check('AI: with all of them there nothing is said of them', !(await said()).includes('見つからない') && (await said()).includes('保存しました'), await said());

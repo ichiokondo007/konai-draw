@@ -266,9 +266,13 @@ export function installSettingsWindow(editor: Editor): void {
     editing = ai = null;
     if (left === 'gone') say('');
     render();
-    if (id !== 'ai' || left !== 'gone') return;
+    if (left === 'gone') await sayMissing();
+  }
+  /** The AI（MCP） pane is there anew: icon folders that are not there are said. */
+  async function sayMissing() {
+    if (tab !== 'ai') return;
     const missing = await missingFolders();
-    if (missing && tab === 'ai' && message.hidden) say(missing, true);
+    if (missing && tab === 'ai' && !root.hidden && message.hidden) say(missing, true);
   }
 
   async function open() {
@@ -286,6 +290,7 @@ export function installSettingsWindow(editor: Editor): void {
     render();
     editor.updateUi();
     tabsEl.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
+    await sayMissing();
   }
 
   function close() {
