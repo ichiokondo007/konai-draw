@@ -24,6 +24,9 @@ function sameValue(a: unknown, b: unknown): boolean {
   return ka.length === kb.length && ka.every((k) => sameValue(Reflect.get(a, k), Reflect.get(b, k)));
 }
 
+/** A text as the text box gives it back, its end trimmed as when typing ends: two that are the same so were not changed by typing. */
+const asTyped = (text: string): string => text.replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+
 export function installText(editor: Editor): void {
   const { state, canvas, textArea, history } = editor;
 
@@ -283,7 +286,7 @@ export function installText(editor: Editor): void {
     const done = updateCells(table, { r0: cell.row, c0: cell.col, r1: cell.row, c1: cell.col }, { text }, editor.measure);
     const recorded = history.current().find((e) => e.id === table.id);
     const before = recorded?.type === 'table' ? recorded.cells[cell.row]?.[cell.col]?.text ?? '' : null;
-    if (before === null || before.replace(/\s+$/, '') !== text) {
+    if (before === null || asTyped(before) !== text) {
       editor.setElements(state.elements.map((e) => (e.id === table.id ? done : e)));
       editor.commit();
     } else if (recorded?.type === 'table' && recorded.cells.length === table.cells.length && recorded.columnWidths.length === table.columnWidths.length) {
@@ -310,8 +313,7 @@ export function installText(editor: Editor): void {
     editor.setElements(state.elements.map((e) => (e.id === el.id ? done : e)));
     // Unchanged when only its trailing spaces differ (they are dropped when typing ends).
     const recorded = history.current().find((e) => e.id === el.id);
-    const trimmed = (s: string) => s.replace(/\s+$/, '');
-    if (!recorded || trimmed(labelOf(recorded, slot)) !== trimmed(labelOf(done, slot))) editor.commit();
+    if (!recorded || asTyped(labelOf(recorded, slot)) !== asTyped(labelOf(done, slot))) editor.commit();
     else {
       // The text unchanged: exactly as recorded, so the screen and the history agree; recorded still when its
       // size or font was changed while it was typed.
@@ -337,10 +339,12 @@ export function installText(editor: Editor): void {
   function finishNote(target: EditTarget, text: string) {
     const note = findNote(target.id);
     if (!note) return;
-    const done = fitNote({ ...note, text }, editor.measure);
-    editor.setElements(state.elements.map((el) => (el.id === note.id ? done : el)));
     const recorded = history.current().find((el) => el.id === note.id);
-    if (target.note?.fresh || recorded?.type !== 'note' || recorded.text !== text) editor.commit();
+    // Unchanged: its text exactly as recorded, so the screen and the history agree.
+    const same = !target.note?.fresh && recorded?.type === 'note' && asTyped(recorded.text) === text;
+    const done = fitNote({ ...note, text: same ? recorded.text : text }, editor.measure);
+    editor.setElements(state.elements.map((el) => (el.id === note.id ? done : el)));
+    if (!same) editor.commit();
     else editor.requestDraw();
     refitText([done]);
   }
@@ -363,6 +367,9 @@ export function installText(editor: Editor): void {
       finishLabel(target, target.label, text);
     } else if (target.note) {
       finishNote(target, text);
+    } else if (existing && asTyped(existing.text) === text) {
+      // Opened and left as it was: no change, no step to undo.
+      editor.select([existing.id]);
     } else if (text.trim() === '') {
       if (existing) {
         editor.setElements(state.elements.filter((el) => el.id !== existing.id));

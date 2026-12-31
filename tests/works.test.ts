@@ -705,10 +705,12 @@ test('what a draft is called, and when a work was last changed', () => {
   assert.equal(draftNameFrom('あ'.repeat(100)).length, 60);
   for (const none of ['', '   ', '/\\:', 7, null, undefined, {}]) assert.equal(draftNameFrom(none), '', String(none));
   // Nothing to be seen: blanks of every kind, letters of no width, marks that only steer the writing.
-  for (const unseen of ['\u3000\u3000', '\u200b', '\u200b \u200d\ufeff', '\u00a0\u2003', '\u200e\u200f', '\u2800', '\u3164', '\u00ad']) assert.equal(draftNameFrom(unseen), '', JSON.stringify(unseen));
+  for (const unseen of ['\u3000\u3000', '\u200b', '\u200b \u200d\ufeff', '\u00a0\u2003', '\u200e\u200f', '\u2800', '\u3164', '\u00ad', '\u034f', '\u0301', '\u3099 \u20dd', '\u{e0100}', '\u0085', '\u2065', '\ud800']) assert.equal(draftNameFrom(unseen), '', JSON.stringify(unseen));
   // (Among letters that are seen they stay: a name is not rewritten.)
   assert.equal(draftNameFrom('\u200b図\u200b'), '\u200b図\u200b');
   assert.equal(draftNameFrom('  a\u3000b  '), 'a b');
+  // (A letter with a mark on it is seen.)
+  for (const seen of ['か\u3099', 'e\u0301', '\ue000']) assert.equal(draftNameFrom(seen), seen);
   const at = (y: number, mo: number, d: number, h: number, mi: number): number => new Date(y, mo - 1, d, h, mi).getTime();
   const now = at(2026, 12, 29, 15, 0);
   assert.equal(workWhen(at(2026, 12, 29, 14, 32), now), '14:32');
