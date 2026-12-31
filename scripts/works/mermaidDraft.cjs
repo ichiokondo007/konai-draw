@@ -12,12 +12,15 @@
 //   md-saved, md-saved-after   更新, saved, and killed before the work says either: the text does not come back
 //   md-close              × : 捨てる, and the window stays: the text is kept again; 捨てる and 保存しない: nothing is
 //   md-end                the system ends the app: the text is in the drawing, and not beside it too
+//   md-typing             typed on and on, never a pause: kept all the same, again and again; and on a disk that does not
+//                         answer the writes do not pile up
+//   md-drop-fails         捨てる while the disk takes no write: tried until it does, with nothing else changed
 //   md-windows            two windows, a text in each: each is kept with its own drawing
 //   md-throw              捨てる on the cards: what is lost is said
 const fs = require('node:fs');
 const { BrowserWindow, Menu, ipcMain } = require('electron');
 
-module.exports = async ({ step, win, js, until, waitFor, check, kept, profile, stub, held, slowDisk, sleep, draw, menu, first, said, pick, drop, now, esc, onDisk, F, work, end, gone }) => {
+module.exports = async ({ step, win, js, until, waitFor, check, kept, profile, stub, held, slowDisk, sleep, noPause, draw, menu, first, said, pick, drop, now, esc, onDisk, F, work, end, gone }) => {
   const NEW = 'flowchart LR\n  half[written] --> text', NEWER = 'flowchart LR\n  half[written] --> text --> more', OLD = 'flowchart LR\n  old --> was';
   const draftIn = (w) => JSON.parse(w.text).appState.mermaidDraft ?? null;
   const works = () => kept.works(profile).map((w) => ({ id: w.id, meta: w.meta, draft: draftIn(w), codes: codesIn(w.text), texts: w.text ? JSON.parse(w.text).elements.map((el) => el.labels?.center).filter(Boolean).sort().join(',') : '' }));
@@ -216,6 +219,53 @@ module.exports = async ({ step, win, js, until, waitFor, check, kept, profile, s
     await type(NEW);
     await keptText(NEW);
     return end({ ending: 'system', afterClose: () => check('the system ended the app: the text is in the diagram, kept as an unsaved change — and not beside it too', works().length === 1 && works()[0].codes.join() === NEW && works()[0].meta?.dirty === true && noText(), JSON.stringify(works())) });
+  }
+  if (step === 'md-typing') {
+    await noPause();
+    await openNew();
+    /** A letter more every 100 ms, by the page itself. */
+    await js(`(() => { const t = document.getElementById('mermaid-editor-text'); let n = 0; t.value = 'flowchart LR\\n  typed'; window.__typing = setInterval(() => { t.value += n++ % 10; t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' })); }, 100); })()`);
+    const typed = () => works().find((w) => w.meta?.mermaid && w.draft?.text.startsWith('flowchart LR\n  typed'))?.draft.text ?? '';
+    check('typed on and on without a pause: what is written is kept all the same', await waitFor(() => typed() !== ''), JSON.stringify(works()));
+    const before = typed();
+    check('… and again, while the typing goes on', await waitFor(() => typed().length > before.length), typed());
+    // A disk that does not answer. (The latest a write is due comes sooner from here on: many of them, soon.)
+    let asked = 0;
+    held.hold = (channel) => { if (channel === 'work-write') asked++; return channel === 'work-write'; };
+    await js(`window.__soon = 200; window.__due = 0`);
+    await waitFor(() => held.now === 1);
+    const due = await js('window.__due');
+    await until(`window.__due > ${due + 6}`, 20000);
+    const last = await js(`(() => { clearInterval(window.__typing); return document.getElementById('mermaid-editor-text').value; })()`);
+    check('a write that does not end: none is handed over behind it', asked === 1, String(asked));
+    held.hold = (channel) => { if (channel === 'work-write') asked++; return false; };
+    for (const go of held.go.splice(0)) go();
+    check('… and once it has ended, the last of what was typed is kept', await waitFor(() => typed() === last), `${typed()} / ${last}`);
+    await js('window.__konaiDebug.flushWork().then(() => true)');
+    // (The one that waited, one due after the last letter, and the one just asked for.)
+    check('… by a write or two, not by one for each time it was due', asked <= 4, String(asked));
+    return end({ closeBy: () => { answers(true, 1); win.close(); } });
+  }
+  if (step === 'md-drop-fails') {
+    await draw('one', 240);
+    await openNew();
+    await type(NEW);
+    check('a text written over a draft is kept with it', await keptText(NEW), JSON.stringify(works()));
+    let refused = 0;
+    held.refuse = () => { refused++; return true; };
+    answers(true, 2);
+    await press('cancel');
+    check('キャンセル, 捨てる, and the disk takes no write: tried again and again, with nothing changed meanwhile', await until(`document.getElementById('mermaid-editor').hidden`) && await waitFor(() => refused >= 4), String(refused));
+    check('… the text is there still', works().some((w) => w.draft?.text === NEW), JSON.stringify(works()));
+    held.refuse = false;
+    check('the disk takes writes again: the text is gone, the draft is kept', await waitFor(noText) && works().length === 1 && works()[0].texts === 'one', JSON.stringify(works()));
+    // (Done: not written on and on.)
+    let more = 0;
+    await js('window.__konaiDebug.flushWork().then(() => true)');
+    held.hold = (channel) => { if (channel === 'work-write') more++; return false; };
+    await sleep(4000);
+    check('… and nothing more is written then', more === 0, String(more));
+    return end({});
   }
   if (step === 'md-windows') {
     await draw('one', 240);
