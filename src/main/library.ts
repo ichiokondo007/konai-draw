@@ -21,7 +21,7 @@ import { MAX_LIBRARIES, SETTINGS_FILE, effectiveLibraries } from '../core/settin
 import type { LibraryEntry } from '../core/settings.ts';
 import { readSettingsFile, writeSettingsFile } from './settingsFile.ts';
 import { fitsDecodeLimit, imagePixelSize } from '../core/imageHeader.ts';
-import { MAX_IMAGE_BYTES, ROOT_FILE, folderLibraries, isInside, readFolder, readMeta, savedLibraryRoot, walkLibrary, withFolderLibraries } from './libraryWalk.ts';
+import { MAX_IMAGE_BYTES, ROOT_FILE, folderLibraries, isInside, missingIconFolders, readFolder, readMeta, savedLibraryRoot, walkLibrary, withFolderLibraries } from './libraryWalk.ts';
 import type { ListedLibrary } from './libraryWalk.ts';
 import type {
   LibraryError, LibraryFailure, LibraryFile, LibraryInfo, LibraryListing, LibrarySearchResult, LibraryTags, LibraryThumbnail,
@@ -278,6 +278,14 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
       return fail('failed');
     }
     return info(await libraries());
+  });
+
+  // Of the lines written for the icons an agent may take, those that name nothing: neither among the user's own
+  // libraries nor with those of the open drawing's folder before them (the settings are for both).
+  ipcMain.handle('library-missing-folders', async (_e, lines: unknown): Promise<string[]> => {
+    if (!Array.isArray(lines)) return [];
+    const asked = lines.filter((l): l is string => typeof l === 'string');
+    return missingIconFolders(await libraries(), await missingIconFolders(await userLibraries(), asked));
   });
 
   ipcMain.handle('library-list', async (_e, rel: unknown, lib: unknown): Promise<LibraryListing | LibraryFailure> => {

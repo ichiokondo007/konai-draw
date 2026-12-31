@@ -137,6 +137,14 @@ export function layeredSettings(user: Settings | null, project: Settings | null)
   };
 }
 
+/** An item of the settings that is one or the other's: the folder's when the folder says it. */
+export type LayeredItem = 'theme' | 'direction' | 'template' | 'fonts' | 'renderMaxSide' | 'iconFolders';
+/** Of `items`, those where what is in force (`layered`, see layeredSettings) is not what the user's own settings say: the folder's goes over it. */
+export function overruled(user: Settings, layered: Settings, items: readonly LayeredItem[]): LayeredItem[] {
+  const of = (s: Settings, i: LayeredItem): unknown => (i === 'fonts' ? s.fonts : i === 'renderMaxSide' || i === 'iconFolders' ? s.mcp[i] : s.defaults[i]);
+  return items.filter((i) => JSON.stringify(of(user, i)) !== JSON.stringify(of(layered, i)));
+}
+
 /**
  * The text of a settings file: `raw` (the file as it was read, so what this version does not know is kept)
  * with the items of `settings` written over it.

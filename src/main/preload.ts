@@ -53,6 +53,7 @@ const api: KonaiApi = {
   /** Ask what to do with unsaved work. Resolves to 'save', 'discard' or 'cancel'. */
   confirmDiscard: (lost, kept) => ipcRenderer.invoke('confirm-discard', lost ?? 'changes', kept ?? null),
   confirmMermaid: (what) => ipcRenderer.invoke('confirm-mermaid', what),
+  confirmSettings: (what) => ipcRenderer.invoke('confirm-settings', what),
   revertFile: (file) => ipcRenderer.invoke('revert-file', file),
   /** The window is to be closed: the page says at once that it heard, then whether it may be (what it throws counts as yes: never a window that cannot be closed). */
   onCloseAsked: (callback) => ipcRenderer.on('close-asked', async (_e, n: number, atEnd: boolean) => {
@@ -79,6 +80,7 @@ const api: KonaiApi = {
   libraryChooseRoot: (library) => ipcRenderer.invoke('library-choose-root', library ?? null),
   libraryRoot: () => ipcRenderer.invoke('library-root'),
   libraryLibraries: () => ipcRenderer.invoke('library-libraries'),
+  libraryMissingFolders: (lines) => ipcRenderer.invoke('library-missing-folders', lines),
   libraryAdd: () => ipcRenderer.invoke('library-add'),
   libraryRename: (id, name) => ipcRenderer.invoke('library-rename', id, name),
   libraryRemove: (id) => ipcRenderer.invoke('library-remove', id),

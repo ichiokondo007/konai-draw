@@ -690,6 +690,12 @@ export interface Editor {
   openSettings(): void;
   closeSettings(): void;
   loadSettings(): Promise<void>;
+  /**
+   * The window is to be closed: what is written in 設定 and not saved is asked about first; false: the window stays.
+   * Given up, it is kept in the form all the same until the window is gone (`settingsKept`: it stays after all).
+   */
+  leaveSettings(): Promise<boolean>;
+  settingsKept(): void;
   /** The template (its id; null: none) a new drawing starts as a copy of: written to the user's settings. */
   setDefaultTemplate(id: string | null): Promise<void>;
   useTheme(id: string, quiet?: boolean): void;
@@ -1653,6 +1659,8 @@ export function createEditor(): Editor {
     keepMermaidText: () => undefined,
     openSettings: notInstalled('openSettings'),
     loadSettings: notInstalled('loadSettings'),
+    leaveSettings: () => Promise.resolve(true),
+    settingsKept: () => undefined,
     closeSettings: notInstalled('closeSettings'),
     setDefaultTemplate: notInstalled('setDefaultTemplate'),
     useTheme: notInstalled('useTheme'),

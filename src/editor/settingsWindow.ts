@@ -8,8 +8,8 @@
 import { plainReason } from '../core/kindBase.ts';
 import { DEFAULT_STYLE } from '../core/elements.ts';
 import { DEFAULT_FONT, FONTS, fontStack } from '../core/fonts.ts';
-import { RENDER_SIDE, MAX_INSTRUCTIONS, emptySettings, layeredSettings, readSettings } from '../core/settings.ts';
-import type { Settings } from '../core/settings.ts';
+import { RENDER_SIDE, MAX_INSTRUCTIONS, emptySettings, layeredSettings, overruled, readSettings } from '../core/settings.ts';
+import type { LayeredItem, Settings } from '../core/settings.ts';
 import { applyImport, exportContent, importPlan } from '../core/settingsExchange.ts';
 import type { ImportChoices, ImportPlan, ThemeChoice } from '../core/settingsExchange.ts';
 import { BUILTIN_THEMES, THEME_ROLES, allThemes, copyTheme, freeThemeId, readTheme, roleStyle, themeFromDrawing, themeNamed } from '../core/theme.ts';
@@ -91,8 +91,18 @@ export function installSettingsWindow(editor: Editor): void {
   /** The folder's settings file that goes over the user's, when the open drawing lies in such a folder. */
   let projectFile: string | null = null;
   let projectThemes: Theme[] = [];
-  /** The theme being changed (a copy; written on 保存), and whether it is not yet among the user's. */
-  let editing: { theme: Theme; fresh: boolean } | null = null;
+  /** The theme being changed (a copy; written on 保存), and how it was when the form opened. */
+  let editing: { theme: Theme; was: string } | null = null;
+  const edit = (theme: Theme) => { editing = { theme, was: JSON.stringify(theme) }; };
+  /** What is written in the AI（MCP）form (written to the settings on 保存), and how it was when the form opened. */
+  interface AiForm { side: string; folders: string; words: string }
+  let ai: { form: AiForm; was: string } | null = null;
+  /** What the last save had to say beside that it is saved. */
+  let warned = '';
+  /** A form is asked about or being saved: it is not left meanwhile. */
+  let leaving = false;
+  /** The person gave up what is in the form as the app's window was to close (leaveSettings). */
+  let givenUp = false;
   /** A file picked to take in, and what it holds. */
   let incoming: { name: string; raw: Record<string, unknown>; plan: ImportPlan } | null = null;
   let libraries: LibraryInfo[] = [];
@@ -128,8 +138,34 @@ export function installSettingsWindow(editor: Editor): void {
     }
   }
 
-  /** Write the user's settings and read them back; false when it could not be written. */
-  async function save(next: Settings, done = ''): Promise<boolean> {
+  const direction = (id: FlowDirection | null) => DIRECTIONS.find((d) => d.id === id)?.label ?? 'なし';
+  /** The items of `items` the folder's settings go over, said in one line with what is in force; '' for none. */
+  function inForce(items: readonly LayeredItem[]): string {
+    const { defaults: d, mcp } = state.settingsLayer;
+    const words: Record<LayeredItem, () => string> = {
+      theme: () => `テーマ「${themeNamed(themes(), d.theme ?? '')?.name ?? d.theme ?? 'なし'}」`,
+      direction: () => `向き ${direction(d.direction)}`,
+      template: () => `テンプレート「${state.templates.find((t) => t.id === d.template)?.name ?? d.template ?? 'なし'}」`,
+      fonts: () => 'フォントの並び',
+      renderMaxSide: () => `画像の長辺 ${mcp.renderMaxSide} px`,
+      iconFolders: () => `アイコンの範囲 ${mcp.iconFolders.join('、')}`,
+    };
+    const over = overruled(state.settings, state.settingsLayer, items);
+    return over.length ? `この図ではフォルダの設定が効いています：${over.map((i) => words[i]()).join('、')}` : '';
+  }
+  /** The lines of the AI's icon folders that name nothing there is, said; '' for none. */
+  async function missingFolders(): Promise<string> {
+    const lines = state.settings.mcp.iconFolders;
+    const missing = api && lines.length ? await api.libraryMissingFolders(lines).catch(() => []) : [];
+    if (!missing.length) return '';
+    return `アイコンの範囲に、見つからない名前があります：${missing.join('、')}${missing.length === lines.length ? '（このままでは、AI が使える素材は 0 個です）' : ''}`;
+  }
+
+  /**
+   * Write the user's settings and read them back; false when it could not be written. `about`: the items the person
+   * changed — it is said when they do not take effect here. `written`: called once it is written.
+   */
+  async function save(next: Settings, done = '', about: readonly LayeredItem[] = [], written: () => void = () => undefined): Promise<boolean> {
     if (api) {
       const res = await api.settingsSave(next);
       if (!res.ok) {
@@ -137,8 +173,11 @@ export function installSettingsWindow(editor: Editor): void {
         return false;
       }
     } else state.settings = readSettings(next);
+    written();
     await loadSettings();
-    say(done);
+    const missing = about.includes('iconFolders') ? await missingFolders() : '';
+    warned = [inForce(about), missing].filter(Boolean).join('。');
+    say([done, warned].filter(Boolean).join('。'), missing !== '');
     render();
     editor.updateUi();
     return true;
@@ -172,25 +211,78 @@ export function installSettingsWindow(editor: Editor): void {
     if (e.target instanceof Node && root.contains(e.target)) {
       // Keys typed in the window are its own; Escape closes it (or leaves the form it is in).
       e.stopPropagation();
-      if (e.key === 'Escape') { e.preventDefault(); if (editing) { editing = null; render(); } else close(); }
+      if (e.key === 'Escape') { e.preventDefault(); if (editing) void leaveTheme(); else void leave(); }
       return;
     }
     e.preventDefault();
     e.stopPropagation();
-    if (e.key === 'Escape') close();
+    if (e.key === 'Escape') void leave();
+  }
+
+  /** What is written in a form and not saved: what it is, or null. */
+  function unsaved(): 'theme' | 'ai' | null {
+    if (editing && JSON.stringify(editing.theme) !== editing.was) return 'theme';
+    return ai && JSON.stringify(ai.form) !== ai.was ? 'ai' : null;
+  }
+  /**
+   * The form is to be left (another pane, × or Esc, the app's window closing): what is written in it is asked about.
+   * 'stay': the person goes on writing (or it could not be saved); 'saved'; 'gone': there was nothing, or it may go.
+   */
+  async function leaveForm(): Promise<'stay' | 'saved' | 'gone'> {
+    if (leaving || editor.asking()) return 'stay';
+    const what = unsaved();
+    if (!api || !what) return 'gone';
+    const focused = document.activeElement;
+    leaving = root.inert = true;
+    try {
+      const choice = await editor.ask(() => api.confirmSettings(what === 'theme' ? `テーマ「${editing?.theme.name ?? ''}」` : '「AI（MCP）」'));
+      if (choice === 'discard') return 'gone';
+      return choice === 'save' && await (what === 'theme' ? saveTheme() : saveAi()) ? 'saved' : 'stay';
+    } finally {
+      leaving = root.inert = false;
+      if (focused instanceof HTMLElement && focused.isConnected && root.contains(focused)) focused.focus();
+    }
+  }
+  /** Esc in the theme's form: back to the list. */
+  async function leaveTheme() {
+    if (await leaveForm() !== 'gone') return;
+    editing = null;
+    render();
+  }
+  /** ×, Esc, a press beside the window. */
+  async function leave() {
+    const left = await leaveForm();
+    if (left === 'stay') return;
+    close();
+    // (What the save had to say would go with the window.)
+    if (left === 'saved' && warned) editor.toast(warned);
+  }
+  async function show(id: Tab) {
+    // (The form's own tab: it is there.)
+    if (id === tab && ai) return;
+    const left = await leaveForm();
+    if (left === 'stay') return;
+    tab = id;
+    editing = ai = null;
+    if (left === 'gone') say('');
+    render();
+    if (id !== 'ai' || left !== 'gone') return;
+    const missing = await missingFolders();
+    if (missing && tab === 'ai' && message.hidden) say(missing, true);
   }
 
   async function open() {
-    if (editor.action) return;
+    if (editor.action || !root.hidden) return;
     if (editor.editing) editor.finishEditing();
-    editing = null;
+    editing = ai = null;
     incoming = null;
     root.hidden = false;
     backdrop.hidden = false;
     say('');
     window.addEventListener('keydown', outsideKey, true);
     await loadSettings();
-    libraries = api ? await api.libraryLibraries() : [];
+    // (The templates are read only when something asks for them: the list here is one that does.)
+    [libraries] = await Promise.all([api ? api.libraryLibraries() : [], editor.loadTemplates().catch(() => undefined)]);
     render();
     editor.updateUi();
     tabsEl.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
@@ -198,6 +290,7 @@ export function installSettingsWindow(editor: Editor): void {
 
   function close() {
     if (root.hidden) return;
+    editing = ai = null;
     root.hidden = true;
     backdrop.hidden = true;
     window.removeEventListener('keydown', outsideKey, true);
@@ -212,7 +305,7 @@ export function installSettingsWindow(editor: Editor): void {
     projectNote.textContent = projectFile ? `このフォルダの設定が効いています（こちらが優先されます）：${projectFile}　※ この画面で変わるのは自分の設定です` : '';
     tabsEl.replaceChildren(...TABS.map((t) => {
       const b = button(t.label, { role: 'tab', 'data-tab': t.id, 'aria-selected': String(t.id === tab) });
-      b.addEventListener('click', () => { tab = t.id; editing = null; say(''); render(); });
+      b.addEventListener('click', () => { void show(t.id); });
       return b;
     }));
     pane.dataset.tab = tab;
@@ -242,10 +335,10 @@ export function installSettingsWindow(editor: Editor): void {
           h('div', { class: 'st-acts' },
             act('使う', 'use', () => { useTheme(t.id); render(); }, '次に描く図形・線・文字をこのテーマの見た目にする'),
             act('この図に当てる', 'apply', () => applyToDrawing(t), '今ある図形・線・文字をこのテーマに付け直す（元に戻せます）'),
-            act('複製', 'copy', () => { editing = { theme: copyTheme(t, themes()), fresh: true }; render(); }),
-            own && act('直す', 'edit', () => { editing = { theme: structuredClone(t), fresh: false }; render(); }),
+            act('複製', 'copy', () => { edit(copyTheme(t, themes())); render(); }),
+            own && act('直す', 'edit', () => { edit(structuredClone(t)); render(); }),
             own && act('消す', 'delete', () => { void removeTheme(t); }),
-            act(usual === t.id ? '既定をやめる' : '既定にする', 'default', () => { void save({ ...state.settings, defaults: { ...state.settings.defaults, theme: usual === t.id ? null : t.id } }, usual === t.id ? '既定のテーマをなしにしました' : `新しい図の既定を「${t.name}」にしました`); }))));
+            act(usual === t.id ? '既定をやめる' : '既定にする', 'default', () => { void save({ ...state.settings, defaults: { ...state.settings.defaults, theme: usual === t.id ? null : t.id } }, usual === t.id ? '既定のテーマをなしにしました' : `新しい図の既定を「${t.name}」にしました`, ['theme']); }))));
     });
     const make = button('今の図からテーマを作る…', { id: 'settings-theme-from-drawing' });
     make.addEventListener('click', fromDrawing);
@@ -276,7 +369,7 @@ export function installSettingsWindow(editor: Editor): void {
     const of = chosen.length ? chosen : state.elements;
     if (!of.length) return say('図に何もありません。図形や線を描いてから作ってください。', true);
     const id = freeThemeId('my-theme', themes().map((t) => t.id));
-    editing = { theme: themeFromDrawing(of, id, '図から作ったテーマ', state.background), fresh: true };
+    edit(themeFromDrawing(of, id, '図から作ったテーマ', state.background));
     say(chosen.length ? `選んでいる ${chosen.length} 個から拾いました。名前を付けて保存してください。` : '図全体から拾いました。名前を付けて保存してください。');
     render();
   }
@@ -341,7 +434,7 @@ export function installSettingsWindow(editor: Editor): void {
         h('td', {}, filled && corner));
     };
     const saveButton = button('保存', { id: 'settings-theme-save', class: 'primary' });
-    saveButton.addEventListener('click', () => { void saveTheme(theme); });
+    saveButton.addEventListener('click', () => { void saveTheme(); });
     const cancel = button('やめる', { id: 'settings-theme-cancel' });
     cancel.addEventListener('click', () => { editing = null; say(''); render(); });
     return [
@@ -356,23 +449,27 @@ export function installSettingsWindow(editor: Editor): void {
     ];
   }
 
-  async function saveTheme(theme: Theme) {
-    const clean = readTheme(theme);
-    if (!clean) return say('名前を入れてください（64 文字まで）。', true);
+  async function saveTheme(): Promise<boolean> {
+    if (!editing) return false;
+    const clean = readTheme(editing.theme);
+    if (!clean) {
+      say('名前を入れてください（64 文字まで）。', true);
+      return false;
+    }
     const list = state.settings.themes;
     const next = list.some((t) => t.id === clean.id) ? list.map((t) => (t.id === clean.id ? clean : t)) : [...list, clean];
-    editing = null;
-    await save({ ...state.settings, themes: next }, `「${clean.name}」を保存しました`);
+    // (Not written: the form stays as it is.)
+    return save({ ...state.settings, themes: next }, `「${clean.name}」を保存しました`, [], () => { editing = null; });
   }
 
   // ---- the defaults ----
 
   function defaultsPane(): Child[] {
-    const d = state.settings.defaults, over = projectFile ? state.settingsLayer.defaults : null;
+    const d = state.settings.defaults, over = inForce(['theme', 'direction', 'template']);
     const theme = select([{ value: '', label: 'なし（標準の見た目）' }, ...themes().map((t) => ({ value: t.id, label: t.name }))], d.theme ?? '', { id: 'settings-default-theme' });
-    theme.addEventListener('change', () => { void save({ ...state.settings, defaults: { ...state.settings.defaults, theme: theme.value || null } }, '既定のテーマを変えました'); });
+    theme.addEventListener('change', () => { void save({ ...state.settings, defaults: { ...state.settings.defaults, theme: theme.value || null } }, '既定のテーマを変えました', ['theme']); });
     const direction = select([{ value: '', label: 'なし（上から下）' }, ...DIRECTIONS.map((x) => ({ value: x.id, label: `${x.label}（${x.id}）` }))], d.direction ?? '', { id: 'settings-default-direction' });
-    direction.addEventListener('change', () => { void save({ ...state.settings, defaults: { ...state.settings.defaults, direction: DIRECTIONS.find((x) => x.id === direction.value)?.id ?? null } }, '既定の向きを変えました'); });
+    direction.addEventListener('change', () => { void save({ ...state.settings, defaults: { ...state.settings.defaults, direction: DIRECTIONS.find((x) => x.id === direction.value)?.id ?? null } }, '既定の向きを変えました', ['direction']); });
     // 動き: how a change of the file is shown in the open drawing (kept in the preferences, not in the settings file).
     const prefs = state.livePrefs;
     const keep = (next: Partial<typeof prefs>, said: string) => { state.livePrefs = { ...state.livePrefs, ...next }; void editor.savePrefs(); say(said); };
@@ -389,7 +486,7 @@ export function installSettingsWindow(editor: Editor): void {
       h('p', { class: 'st-help', text: '新しい図（ファイル → 新規）を、このテーマで始めます。AI が新しい .konai を作るときも、テーマを指定しなければこれになります。' }),
       h('label', { class: 'st-field', for: 'settings-default-direction' }, h('span', { text: '自動レイアウトの向き' }), direction),
       h('p', { class: 'st-help', text: 'diagram（箱と矢印の自動レイアウト）が向きを書かず、図にも向きが残っていないときに使います。' }),
-      over && (over.theme !== d.theme || over.direction !== d.direction) && h('p', { class: 'st-help st-over', text: `いまはフォルダの設定が優先されています：テーマ ${over.theme ?? 'なし'}、向き ${over.direction ?? 'なし'}` }),
+      over && h('p', { class: 'st-help st-over', text: over }),
       h('label', { class: 'st-field', for: 'settings-motion' }, h('span', { text: '動き' }), motion),
       h('p', { class: 'st-help', text: '開いている図のファイルが外で変わったとき（AI が描いたとき）の見せ方です。「切」にすると、変更はいっぺんに出て、視点は一瞬で移ります（光る縁と、下の知らせは出ます）。' }),
       tick('settings-live-reveal', '変更を順に見せる（足された要素が順に現れ、動いた要素は滑る）', prefs.reveal, (v) => keep({ reveal: v }, v ? '変更を順に見せます' : '変更をいっぺんに出します')),
@@ -435,7 +532,7 @@ export function installSettingsWindow(editor: Editor): void {
   function fontsPane(): Child[] {
     const f = state.settings.fonts;
     const order = [...f.order.filter((id) => FONTS.some((x) => x.id === id)), ...FONTS.map((x) => x.id).filter((id) => !f.order.includes(id))];
-    const write = (next: string[], hidden: string[], done: string) => { void save({ ...state.settings, fonts: { order: next, hidden } }, done); };
+    const write = (next: string[], hidden: string[], done: string) => { void save({ ...state.settings, fonts: { order: next, hidden } }, done, ['fonts']); };
     const rows = order.map((id, i) => {
       const info = FONTS.find((x) => x.id === id) ?? FONTS[0];
       const shown = h('input', { type: 'checkbox', 'data-act': 'shown', checked: !f.hidden.includes(id) });
@@ -458,27 +555,44 @@ export function installSettingsWindow(editor: Editor): void {
 
   function aiPane(): Child[] {
     const m = state.settings.mcp;
-    const side = h('input', { type: 'number', id: 'settings-render-side', min: String(RENDER_SIDE.min), max: String(RENDER_SIDE.max), step: '100', value: String(m.renderMaxSide) });
+    // (Drawn again with something written in it: that stays.)
+    if (!ai || !unsaved()) {
+      const form: AiForm = { side: String(m.renderMaxSide), folders: m.iconFolders.join('\n'), words: m.instructions };
+      ai = { form, was: JSON.stringify(form) };
+    }
+    const form = ai.form;
+    const side = h('input', { type: 'number', id: 'settings-render-side', min: String(RENDER_SIDE.min), max: String(RENDER_SIDE.max), step: '100', value: form.side });
+    side.addEventListener('input', () => { form.side = side.value; });
     const folders = h('textarea', { id: 'settings-icon-folders', rows: '3', spellcheck: 'false', placeholder: 'aws\nteam:network' });
-    folders.value = m.iconFolders.join('\n');
+    folders.value = form.folders;
+    folders.addEventListener('input', () => { form.folders = folders.value; });
     const words = h('textarea', { id: 'settings-instructions', rows: '6', maxlength: String(MAX_INSTRUCTIONS), spellcheck: 'false', placeholder: '例：ラベルは日本語で。色はテーマに任せる。' });
-    words.value = m.instructions;
-    const count = h('span', { class: 'st-count', text: `${m.instructions.length} / ${MAX_INSTRUCTIONS}` });
-    words.addEventListener('input', () => { count.textContent = `${words.value.length} / ${MAX_INSTRUCTIONS}`; });
+    words.value = form.words;
+    const count = h('span', { class: 'st-count', text: `${form.words.length} / ${MAX_INSTRUCTIONS}` });
+    words.addEventListener('input', () => { form.words = words.value; count.textContent = `${words.value.length} / ${MAX_INSTRUCTIONS}`; });
     const saveButton = button('保存', { id: 'settings-ai-save', class: 'primary' });
-    saveButton.addEventListener('click', () => {
-      void save({ ...state.settings, mcp: { renderMaxSide: Number(side.value) || RENDER_SIDE.usual, iconFolders: folders.value.split('\n').map((l) => l.trim()).filter(Boolean), instructions: words.value } }, 'AI 向けの設定を保存しました（MCP サーバーは次に起動したときから、説明文に入れます）');
-    });
+    saveButton.addEventListener('click', () => { void saveAi(); });
+    const over = (item: LayeredItem) => { const said = inForce([item]); return said && h('p', { class: 'st-help st-over', 'data-over': item, text: said }); };
     return [
       h('p', { class: 'st-help', text: 'AI（Claude Code など）が MCP サーバー経由で図を描くときに読む設定です。' }),
       h('label', { class: 'st-field', for: 'settings-render-side' }, h('span', { text: `render の画像の長辺（${RENDER_SIDE.min}〜${RENDER_SIDE.max} px）` }), side),
       h('p', { class: 'st-help', text: '小さくすると、AI が図を見るときのトークンが減ります。' }),
+      over('renderMaxSide'),
       h('label', { class: 'st-field st-wide', for: 'settings-icon-folders' }, h('span', { text: 'AI が使ってよいアイコンの範囲（1 行に 1 つ。空なら全部）' }), folders),
       h('p', { class: 'st-help', text: 'フォルダ名（1 つ目のライブラリ）、「ライブラリの id:フォルダ」、またはライブラリの id を書きます。' }),
+      over('iconFolders'),
       h('label', { class: 'st-field st-wide', for: 'settings-instructions' }, h('span', {}, 'AI への追加の指示 ', count), words),
       h('p', { class: 'st-help', id: 'settings-instructions-help', text: 'AI に最初から届くのは、はじめの約 170〜330 字です（ほかの設定の量で変わります）。続きは、必要なときに読まれます。大事なことを先に書いてください。' }),
+      state.settingsLayer.mcp.instructions !== m.instructions && h('p', { class: 'st-help st-over', 'data-over': 'instructions', text: 'この図ではフォルダの設定の指示も効いています（自分の指示より先に AI へ渡ります）。' }),
       h('div', { class: 'st-row st-end' }, saveButton),
     ];
+  }
+
+  function saveAi(): Promise<boolean> {
+    if (!ai) return Promise.resolve(false);
+    const { side, folders, words } = ai.form;
+    return save({ ...state.settings, mcp: { renderMaxSide: Number(side) || RENDER_SIDE.usual, iconFolders: folders.split('\n').map((l) => l.trim()).filter(Boolean), instructions: words } },
+      'AI 向けの設定を保存しました（MCP サーバーは次に起動したときから、説明文に入れます）', ['renderMaxSide', 'iconFolders'], () => { ai = null; });
   }
 
   // ---- handing settings on ----
@@ -489,7 +603,7 @@ export function installSettingsWindow(editor: Editor): void {
       return { box, row: h('label', { class: 'st-tick' }, box, label) };
     };
     const own = state.settings.themes.map((t) => tick(`テーマ「${t.name}」`, { 'data-export-theme': t.id }, true));
-    const defaults = tick('既定（新しい図のテーマ、向き）', { id: 'settings-export-defaults' }, true);
+    const defaults = tick('既定（新しい図のテーマ、向き、テンプレート）', { id: 'settings-export-defaults' }, true);
     const mcp = tick('AI 向けの項目（画像の大きさ、アイコンの範囲、追加の指示）', { id: 'settings-export-mcp' }, true);
     const fonts = tick('フォントの並び', { id: 'settings-export-fonts' }, true);
     const content = () => exportContent(state.settings, { themes: own.filter((t) => t.box.checked).map((t) => t.box.dataset.exportTheme ?? ''), defaults: defaults.box.checked, mcp: mcp.box.checked, fonts: fonts.box.checked });
@@ -539,15 +653,22 @@ export function installSettingsWindow(editor: Editor): void {
       for (const s of pane.querySelectorAll<HTMLSelectElement>('[data-import-theme]')) themeChoices[s.dataset.importTheme ?? ''] = s.value === 'replace' ? 'replace' : s.value === 'add' ? 'add' : 'skip';
       const on = (key: string) => pane.querySelector<HTMLInputElement>(`[data-import-item="${key}"]`)?.checked === true;
       const next = applyImport(state.settings, file.raw, { themes: themeChoices, defaults: on('defaults'), fonts: on('fonts'), renderMaxSide: on('renderMaxSide'), iconFolders: on('iconFolders'), instructions: on('instructions') });
+      const about: LayeredItem[] = [];
+      if (on('defaults')) for (const item of ['theme', 'direction', 'template'] as const) if (got.defaults[item] !== null) about.push(item);
+      for (const item of ['fonts', 'renderMaxSide', 'iconFolders'] as const) if (on(item)) about.push(item);
       incoming = null;
-      await save(next, `${file.name} から取り込みました`);
+      await save(next, `${file.name} から取り込みました`, about);
     });
+    // (Only what the file says: the rest stays as it is.)
+    const { theme: t, direction: d, template: tpl } = got.defaults;
+    const template = state.templates.find((x) => x.id === tpl);
+    const defaultsSaid = [t && `テーマ ${t}`, d && `向き ${direction(d)}`, tpl && (template ? `テンプレート「${template.name}」` : `テンプレート「${tpl}」（このアプリにはまだありません）`)].filter(Boolean).join('、');
     const none = !plan.themes.length && !plan.defaults && !plan.fonts && !plan.renderMaxSide && !plan.iconFolders && !plan.instructions;
     return [
       h('div', { id: 'settings-import-plan', class: 'st-plan' },
         h('p', { class: 'st-help', text: none ? `${file.name} には、取り込めるものがありません。` : `${file.name} の中身です。取り込むものを選んでください（既定と AI 向けの項目は、選んだものだけ入ります）。` }),
         ...themeRows,
-        item('defaults', plan.defaults, '既定', `テーマ ${got.defaults.theme ?? 'なし'}、向き ${got.defaults.direction ?? 'なし'}`),
+        item('defaults', plan.defaults, '既定', defaultsSaid),
         item('fonts', plan.fonts, 'フォントの並び', got.fonts.order.join(', ')),
         item('renderMaxSide', plan.renderMaxSide, 'render の画像の長辺', `${got.mcp.renderMaxSide} px`),
         item('iconFolders', plan.iconFolders, 'AI が使ってよいアイコンの範囲', got.mcp.iconFolders.join(', ') || '（全部）'),
@@ -556,13 +677,21 @@ export function installSettingsWindow(editor: Editor): void {
     ];
   }
 
-  $('settings-close').addEventListener('click', close);
-  backdrop.addEventListener('pointerdown', close);
+  $('settings-close').addEventListener('click', () => { void leave(); });
+  backdrop.addEventListener('pointerdown', () => { void leave(); });
+  root.addEventListener('input', () => { givenUp = false; });
 
   editor.openSettings = () => { void open(); };
   editor.loadSettings = loadSettings;
   editor.closeSettings = close;
-  editor.setDefaultTemplate = async (id) => { await save({ ...state.settings, defaults: { ...state.settings.defaults, template: id } }, id ? '既定のテンプレートにしました' : '既定のテンプレートをやめました'); };
+  editor.leaveSettings = async () => {
+    if (givenUp || root.hidden) return true;
+    const left = await leaveForm();
+    if (left === 'gone' && unsaved()) givenUp = true;
+    return left !== 'stay';
+  };
+  editor.settingsKept = () => { givenUp = false; };
+  editor.setDefaultTemplate = async (id) => { await save({ ...state.settings, defaults: { ...state.settings.defaults, template: id } }, id ? '既定のテンプレートにしました' : '既定のテンプレートをやめました', ['template']); };
   editor.useTheme = useTheme;
   // Until the file is read the settings are empty: as konai-draw was before there were any.
   state.settings = emptySettings();

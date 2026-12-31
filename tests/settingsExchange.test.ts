@@ -35,6 +35,9 @@ test('a file taken in: what it holds, and which of its themes are already there'
   const plan = importPlan(mine(), incoming);
   assert.deepEqual(plan.themes.map((t) => [t.theme.id, t.exists]), [['team', true], ['fresh', false]]);
   assert.deepEqual([plan.defaults, plan.fonts, plan.renderMaxSide, plan.iconFolders, plan.instructions], [true, false, false, false, true]);
+  // Defaults that say only a template are something to take in; defaults that say nothing are not.
+  assert.equal(importPlan(mine(), { defaults: { template: 'three-tier' } }).defaults, true);
+  assert.equal(importPlan(mine(), { defaults: {} }).defaults, false);
   // A built-in theme's id is taken as there too.
   assert.equal(importPlan(emptySettings(), { themes: [{ id: 'pop', name: 'x', roles: {} }] }).themes[0].exists, true);
 });

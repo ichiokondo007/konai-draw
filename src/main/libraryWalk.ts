@@ -2,7 +2,8 @@
 // the root is saved. Used by the main process (library.ts) and by the MCP server (src/mcp/).
 import path from 'node:path';
 import fs from 'node:fs/promises';
-import { LIBRARY_META_FILE, emptyLibraryMeta, itemMeta, joinRelPath, libraryMime, mapWithLimit, parseLibraryMeta } from '../core/library.ts';
+import type { Dirent } from 'node:fs';
+import { LIBRARY_META_FILE, emptyLibraryMeta, iconFolderPlaces, itemMeta, joinRelPath, libraryMime, mapWithLimit, parseLibraryMeta } from '../core/library.ts';
 import type { LibraryImage, LibraryMeta, LibraryMime } from '../core/library.ts';
 import type { LibraryFolder } from '../konai-api.ts';
 
@@ -188,6 +189,43 @@ export async function folderLibraries(settingsFile: string, entries: readonly { 
     }
   }
   return out;
+}
+
+/**
+ * Of the lines of the icon folders (settings `mcp.iconFolders`), those that name nothing there is in `libraries` (in
+ * their order): an agent finds no icon under them. Names are held against the disk letter by letter, as the ids are
+ * (core/library.ts `inIconFolders`) — also where the system itself takes AWS for aws.
+ */
+export async function missingIconFolders(libraries: readonly { id: string; path: string }[], lines: readonly string[]): Promise<string[]> {
+  const listed = new Map<string, Promise<Dirent[]>>();
+  const list = (dir: string): Promise<Dirent[]> => {
+    let entries = listed.get(dir);
+    if (!entries) listed.set(dir, entries = fs.readdir(dir, { withFileTypes: true }).catch(() => []));
+    return entries;
+  };
+  // (A library whose folder is not there is passed over by the MCP server: the next one is the first then.)
+  const there: { id: string; path: string }[] = [];
+  for (const l of libraries) if (await fs.stat(l.path).then((s) => s.isDirectory(), () => false)) there.push(l);
+  const has = async (root: string, rel: string): Promise<boolean> => {
+    const parts = rel ? rel.split('/') : [];
+    let dir = root;
+    for (const [i, part] of parts.entries()) {
+      const entry = isHidden(part) ? undefined : (await list(dir)).find((e) => e.name === part);
+      if (!entry?.isDirectory() && !(i === parts.length - 1 && entry?.isFile() && libraryMime(part))) return false;
+      dir = path.join(dir, part);
+    }
+    return true;
+  };
+  const missing: string[] = [];
+  for (const line of lines) {
+    let found = false;
+    for (const place of iconFolderPlaces(line, there[0]?.id ?? '')) {
+      const library = there.find((l) => l.id === place.library);
+      if (library && await has(library.path, place.path)) found = true;
+    }
+    if (!found) missing.push(line);
+  }
+  return missing;
 }
 
 /** The libraries there are: the folder's first (marked), then the user's; an id both have is the folder's. */
