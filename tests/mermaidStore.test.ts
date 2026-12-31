@@ -57,6 +57,30 @@ test('until Mermaid is read a diagram is its frame; then it is drawn, and the ca
   assert.equal(again, 1);
 });
 
+test('six kinds in one drawing: the first frame has their frames only, Mermaid is read after it, and none is refused on the way', async () => {
+  await loadMermaid();
+  const file = parse(readFileSync(SIX_PATH, 'utf8'));
+  assert.ok(file.ok);
+  const six = file.elements as MermaidElement[];
+  const did: string[] = [];
+  let shown = () => {}, ready = false;
+  const frame = new Promise<void>((ok) => { shown = ok; });
+  const store = createMermaidStore(() => { did.push('again'); }, () => frame, {
+    load: async () => { did.push('read'); ready = true; },
+    render: (text, set) => (ready ? renderMermaid(text, set) : { ok: false, code: 'not-loaded', reason: 'not yet' }),
+  });
+  const states = () => six.map((el) => { const r = store.get(el); return r === 'loading' ? 'loading' : r.ok ? 'drawn' : r.reason; });
+  assert.equal(six.length, 6);
+  assert.deepEqual(states(), Array(6).fill('loading'));
+  // (Whatever is under way that waits for no frame has run by then.)
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual([states(), did], [Array(6).fill('loading'), []]);
+  shown();
+  await store.whenLoaded(six);
+  assert.deepEqual(states(), Array(6).fill('drawn'));
+  assert.deepEqual(did, [...Array(6).fill('read'), ...Array(6).fill('again')]);
+});
+
 test('a text that asks for a theme is drawn once that is read', async () => {
   await loadMermaid();
   const store = createMermaidStore(() => undefined);
