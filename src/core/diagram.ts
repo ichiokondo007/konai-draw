@@ -117,7 +117,7 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
   const extra = Object.keys(raw).find((k) => !DIAGRAM_FIELDS.includes(k));
   if (extra !== undefined) throw new DiagramError(`${extra}: not a field of a diagram`);
   const nodes = entries(raw, 'nodes', NODE_FIELDS, 'a node'), edges = entries(raw, 'edges', EDGE_FIELDS, 'an edge'), groups = entries(raw, 'groups', GROUP_FIELDS, 'a group');
-  if (!nodes.length && !edges.length && !groups.length) throw new DiagramError('a diagram needs nodes, edges or groups');
+  if (!nodes.length && !edges.length && !groups.length) throw new DiagramError('a diagram needs nodes, edges or groups (to lay out again what is drawn, name its boxes: nodes:[{key:"a"}, {key:"b"}])');
   if (nodes.length + groups.length > MAX_LAYOUT_BOXES) throw new DiagramError(`at most ${MAX_LAYOUT_BOXES} nodes and groups at once`);
   if (edges.length > MAX_LAYOUT_EDGES) throw new DiagramError(`at most ${MAX_LAYOUT_EDGES} edges at once`);
   const keep = raw.layout === 'keep';

@@ -799,7 +799,7 @@ sequenceDiagram
 - `render`：konai-draw を `--ozone-platform=headless --konai-render <in> <out>` で起動（Electron の中で動いていれば自分自身、Node.js ならリポジトリの electron と app のフォルダ）。`main.ts` は使い捨てのユーザーデータで隠しウィンドウを開き、`__konaiDebug.renderDrawing` が図を開いて文字を測り直し、PNG 書き出しと同じ描き方で長い辺 1600px 以内に描く。30 秒で打ち切る。
 - `render` の `showIds`（設計：`docs/superpowers/specs/2026-12-15-render-ids-design.md`）：LLM が画像の要素を取り違えずに指すための名札。`--konai-ids` を付けて起動すると、`renderDrawing(text, region, maxSide, true)` が図を描き終えた画像の上に、縮小をかけずに名札を重ねる（文字 12px、2 倍近くで描く小さな図では 15px。濃い地に白い等幅文字）。全体を描くときは周りに 20px の余白を足し、`region` のときは大きさを変えない。文字と位置は `core/idTags.ts`（箱は左上の角の外・上、線は道のりの半分の点の横。置いた名札・ラベル・ほかの箱と重ならない候補を順に選ぶ）。名札は要素ではなく、ファイル・undo・`describe`・画面・人の PNG 書き出しには出ない。MCP サーバーは画像に加えて対応表（`tools.idTable`：`tag`・`use`（`key` か完全な ID）・`type`・`text`・`group`）を文字で返す。名札が `key` ならそのまま操作に書け、ID の先頭は書けない（表の `use` を使う）ことをツールの説明に書いてある。
 - アイコン：ライブラリは、起動したフォルダの `konai-draw.settings.json` のもの（そのフォルダの中の相対パスだけ）→ 自分の `settings.json` のもの（無ければ `library.json` のルートを `main` として）の順。id は `ライブラリの id:相対パス`（1 つ目はパスだけ）。`list_icons` は全部を `libraryWalk.ts` で歩き、`core/library.ts` の `rankIcons`（タグがその言葉 → 名前がその言葉 → 名前に含む → よく使う印 → そのほか）で並べ、検索語が空ならタグとライブラリの一覧も返す。`icon` が id として見つからなければ `namedIcons`（タグか名前がその言葉そのもの）で探し、1 つに決まれば置き（返事の `icons` に id）、決まらなければ候補の id を並べて断る。`mcp.iconFolders`（id の前置き）の外は一覧にも出さず置けない。ライブラリの外・種類違い・20MB 超えは断る。
-- 設定（設計：`docs/superpowers/specs/2026-12-19-settings-design.md`）：`tools.ts` の `settings()` が、呼び出しのたびに `userData/settings.json` と作業フォルダの `konai-draw.settings.json` を読んで重ねる（`core/settings.ts` の `layeredSettings`。読めないファイルは飛ばして stderr に言う）。`apply_ops` は、図のテーマ（`appState.theme`。何も無い図なら設定の既定のテーマ）と設定のテーマ一覧を `OpsContext.theme`・`themes` に渡し、操作がテーマを決めたら（`OpsResult.theme`）図のファイルに id と背景色を書く。向きは図の `diagramDirection`、無ければ設定の既定。`render` の長辺は `mcp.renderMaxSide`。サーバーの説明文は、固定の文の後ろに `guide.ts` の `settingsGuide`（テーマの一覧と使い方、既定、フォントの一覧、追加の指示）を足す（起動時に 1 回）。
+- 設定（設計：`docs/superpowers/specs/2026-12-19-settings-design.md`）：`tools.ts` の `settings()` が、呼び出しのたびに `userData/settings.json` と作業フォルダの `konai-draw.settings.json` を読んで重ねる（`core/settings.ts` の `layeredSettings`。読めないファイルは飛ばして stderr に言う）。`apply_ops` は、図のテーマ（`appState.theme`。何も無い図なら設定の既定のテーマ）と設定のテーマ一覧を `OpsContext.theme`・`themes` に渡し、操作がテーマを決めたら（`OpsResult.theme`）図のファイルに id と背景色を書く。向きは図の `diagramDirection`、無ければ設定の既定。`render` の長辺は `mcp.renderMaxSide`。サーバーの説明文は `guide.ts` の `instructionsFor`（全部の操作の短い書き方、テーマとテンプレートの名前、既定、追加の指示。起動時に 1 回）。**3,800 字以内**（Claude Code は先頭 4,096 字だけを渡す。検査は `tests/mcpGuide.test.ts`）。全文は `manual.ts` と `guide.ts` の `guideText` が持ち、`guide` ツールが返す。
 
 ### 5.14.1 テーマと設定
 
@@ -1014,7 +1014,7 @@ sequenceDiagram
 - **`manual`**（手順書）：`{title?, steps:[{title, text?, caution?, note?, screen?}]}`。題、番号の箱（`<名前>.N`、または手順の `key`）、その右に題・説明、注意（赤の囲み。「注意：」）・補足（青の囲み。「補足：」。日本語が無ければ Caution: / Note:）、番号から次の番号へ矢印。`screen` は、手順の横に小さい画面（`wireframe` の部品と同じ描き方）。
 - **ER の概要**：`columns` の無い表は、名前だけの箱（見出し行だけの表。幅は名前に合わせる）。関係は `from:"表", to:"表"`。行の区別が無いので、線は表の辺に付く（1 つの辺に複数あれば等分に散る）。列を足して渡し直すと、同じ表に行ができ、線は行に付き直る。
 - **1 行ずつの書き方**（`core/kindText.ts`。「型から作る…」の窓が使う）：石川図は字下げの箇条書き、JSON はそのまま貼る（1 行目に `title: 名前`）、画面設計は `# 画面名 (phone)` と 1 行 1 部品（`ボタン: 保存 ->[文字] 画面名`、`メニュー(名前): a, b`、`表: 列, 列 / 値, 値`）、手順書は `1. 題` と字下げの説明・`注意:`・`補足:`・`画面(題): 部品 | 部品`、ER の概要は表の名前だけの行と `表 >[1-n] 表`。行に書けない項目（部品の `key`・入力の見本の文字・チェックの有無など）は、同じ行（種類と文字が同じ）の前の中身から引き継ぐ：窓で開いてそのまま「作る」を押しても、図は変わらない。
-- MCP の説明文には、型ごとに 1〜2 行だけ書く。くわしい書き方は、断りの文の例と、同梱の見本の `how`（5.27）が持つ。
+- MCP の説明文には、型ごとに 1 行だけ書く（`kindBase.ts` の `KIND_FORMS`。断りの文にも同じ行を付ける）。くわしい書き方は、`guide`、断りの文の例と、同梱の見本の `how`（5.27）が持つ。
 
 ### 5.27 テンプレート
 
@@ -1024,7 +1024,7 @@ sequenceDiagram
 - **場所**：作業フォルダの `konai-draw.templates/*.konai`（MCP は起動したフォルダ、アプリは開いている図のフォルダから上へ探す）、`userData/templates/*.konai`（自分。アプリの保存の窓が書く）、同梱（`core/builtinTemplates.ts`：操作の並びで持ち、起動のたびに作る。ファイルは無い）。同じ id（ファイル名）は フォルダ → 自分 → 同梱 の順で先のもの（`layeredTemplates`）。
 - **置く**：`{op:"template", id, x?, y?, prefix?, fill?, theme?}`（`ops.ts`）。`OpsContext.template(id)` が呼び出し側の読んだテンプレートを返す。`templateCopy` が、新しい id・つなぎ直した線・新しいグループで写しを作る（`key` はそのまま、`prefix` があれば `prefix.key`）。空の図ならテンプレートがその図になる（テーマ・紙の色・型も）。要素があれば右隣か `x`・`y`（テーマは図に無いときだけ、紙の色は変えない）。同じ `key` があると断り、`prefix` を案内する。
 - **差し替え**（`fill`）：`slots` にある `key` だけ。型で作ったテンプレート（`prefix` なし）では、型の中身（`spec`）の文字を書き換えて型を渡し直す（並び直される）。それ以外は、その要素の文字（文字の要素は `text`、図形は今ある 1 つのラベル、線はラベル）を `update` で書く。表は `{cells}`。
-- **MCP**：`list_templates({query, tag?, kind?})`（絵は返さない。`slots` に今の文字 `now`）。説明文には、**フォルダか自分のテンプレートがあるときだけ**、使い方と一覧（id・名前・説明・差し替え場所）が入る（`mcp/guide.ts` の `templatesGuide`）。無ければ 1 文字も増えない。同梱のものは説明文に入れない（`list_templates` で見つかる）。空の図にテンプレートを使わずに描いたとき、フォルダか自分のテンプレートがあれば、手がかりで 1 回知らせる。
+- **MCP**：`list_templates({query, tag?, kind?})`（絵は返さない。`slots` に今の文字 `now`）。説明文には、**フォルダか自分のテンプレートがあるときだけ**、一覧（id・名前・説明）が入る数だけ入る（使い方と差し替え場所は `guide` の `templates`：`mcp/guide.ts` の `templatesGuide`）。無ければ 1 文字も増えない。同梱のものは説明文に入れない（`list_templates` で見つかる）。空の図にテンプレートを使わずに描いたとき、フォルダか自分のテンプレートがあれば、手がかりで 1 回知らせる。
 - **アプリ**（`editor/templateWindow.ts`、`main/templates.ts`）：「テンプレートから作る…」「テンプレートに保存…」の窓と、設定の「テンプレート」。見本の絵は、一覧を出すときに画面の描き方（`pictureOf`）でその場で描く（長辺 480px。ファイルには入れず、ディスクにも置かない）。置くのは窓口の `template` 操作（undo 1 手）。既定のテンプレート（`settings.json` の `defaults.template`）があると、新しい図はその写しで始まる（アプリだけ。MCP の新しいファイルは空のまま）。
 - **見本（2026-12-22）**：同梱は 10 個（前からの 5 つと、`fishbone`・`json-structure`・`er-overview`・`manual`・`wireframe`）。型 1 つで作った同梱のテンプレートは、`list_templates` の答えに **`how`**（その図を作った操作そのもの。JSON の文字）を持つ。数の変わる図（要因の数、JSON の形、手順の数、画面の部品）は差し替えでは描けないので、LLM は `how` を写して中身を書き替え、`apply_ops` に渡す。差し替え場所の今の文字（`now`）は、型の中身から読む（`kindBase.ts` の `wordsIn`。番号の箱ではなく手順の題、枠ではなく画面の名前）。`fill` も同じ場所を書き替える（`relabeled`：`label`・`name`・`title`、石川図の `effect`、手順書の `title`）。
 - **絵の差し替え（2026-12-22）**：`{op:"update", id, set:{icon}}` は、絵の要素なら絵を替える（まん中と長い辺を保ち、新しい絵の縦横比にする）。`key` のある四角なら、その箱の絵を替える（`diagram` の `icon` と同じ）。テンプレートの差し替え場所は `what:"icon"` を持てる：`fill:{logo:"データベース"}`、文字と絵の箱は `{db:{label:"MySQL", icon:"データベース"}}`。保存の窓は、絵の要素も差し替え場所に選べる（`what:"icon"` が付く）。アプリの「テンプレートから作る…」の欄には出ない（絵の差し替えは、置いたあとライブラリから、または MCP から）。
@@ -1261,7 +1261,7 @@ sequenceDiagram
 | `src/contextMenu.ts` ＋ `src/imageStore.ts` ＋ `src/importImage.ts` ＋ `src/konai-api.ts` | 約 700 |
 | `src/core/*.ts`（78 ファイル） | 約 19,700 |
 | `src/main/*.ts`（24 ファイル） | 約 5,000 |
-| `src/mcp/*.ts`（7 ファイル） | 約 1,200 |
+| `src/mcp/*.ts`（8 ファイル） | 約 1,200 |
 | `src/index.html` ＋ `src/style.css` | 約 1,400 |
 | `scripts/` の下（28 ファイル） | 約 14,200 |
 | `tests/*.test.ts`（約 115 ファイル） | 約 20,100 |

@@ -78,11 +78,14 @@ async function run(label, cmd, args, { full = true } = {}) {
     s.notify('notifications/initialized', {});
     const list = await s.request('tools/list', {});
     const names = (list.result?.tools ?? []).map((t) => t.name).sort();
-    // The part about Mermaid in the instructions: no longer than what it took the place of (9 lines, 700 characters), and the kinds named as they are drawn.
-    const part = /^A Mermaid text goes in[\s\S]*?(?=\n\n)/m.exec(init.result?.instructions ?? '')?.[0] ?? '';
+    // The instructions reach the model whole (Claude Code gives it their first 4,096 characters), with the kinds of Mermaid named as they are drawn; the guide has the rest.
+    const told = init.result?.instructions ?? '';
+    const part = /^\{op:"mermaid".*$/m.exec(told)?.[0] ?? '';
     const describeTakes = Object.keys((list.result?.tools ?? []).find((t) => t.name === 'describe')?.inputSchema?.properties ?? {});
-    check(`${label}: the instructions about Mermaid are no longer than before, and describe takes the file alone`, part.length > 0 && part.length <= 700 && part.split('\n').length <= 9 && ['flowchart', 'sequenceDiagram', 'erDiagram', 'mindmap', 'stateDiagram', 'classDiagram'].every((k) => part.includes(k)) && describeTakes.join() === 'file', `${part.length} characters, ${part.split('\n').length} lines; describe: ${describeTakes.join()}`);
-    check(`${label}: tools/list has the seven tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'export', 'list_icons', 'list_templates', 'render', 'undo']), JSON.stringify(names));
+    check(`${label}: the instructions are at most 3,800 characters and name the Mermaid diagrams that are drawn, and describe takes the file alone`, told.length > 0 && told.length <= 3800 && ['flowchart', 'sequenceDiagram', 'erDiagram', 'mindmap', 'stateDiagram', 'classDiagram'].every((k) => part.includes(k)) && describeTakes.join() === 'file', `${told.length} characters; ${part}; describe: ${describeTakes.join()}`);
+    check(`${label}: tools/list has the eight tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'export', 'guide', 'list_icons', 'list_templates', 'render', 'undo']), JSON.stringify(names));
+    const whole = await s.call('guide', {}), pins = await s.call('guide', { topic: 'ports' }), noTopic = await s.call('guide', { topic: 'nothing' });
+    check(`${label}: guide gives the whole manual, or a part; an unknown one is refused with the parts there are`, !whole?.isError && whole.content[0].text.length > 10000 && !pins?.isError && whole.content[0].text.includes(pins.content[0].text) && pins.content[0].text.includes('fromPort') && noTopic?.isError === true && noTopic.content[0].text.includes('ports'), JSON.stringify([pins, noTopic]).slice(0, 400));
     if (!full) return;
     const applied = await s.call('apply_ops', { file: 'check.konai', ops: [
       { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'API' }, style: { preset: 'card', color: 'skyBlue' } } },
