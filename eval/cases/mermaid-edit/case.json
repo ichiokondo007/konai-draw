@@ -1,0 +1,128 @@
+{
+ "id": "mermaid-edit",
+ "order": 48,
+ "title": "置いた Mermaid 図を直す",
+ "kind": "修正",
+ "features": [
+  "mermaid 操作で文を渡し直す",
+  "ほかの物を動かさない"
+ ],
+ "uses": "mermaid",
+ "prompt": "この図の中の、開発の流れ（Mermaid で置いてある図）を直してください。①「実装」のあとに「レビュー」を入れて、実装 → レビュー → テスト の順にします（実装からテストへじかに行く矢印はなくします）。②「公開」の名前を「リリース」に変えます。③ テストから実装へ戻る矢印の「不合格」を「やり直し」に書き換えます。Mermaid の図は、図形にばらさずに Mermaid の図のまま、場所も大きさの倍率も色もそのままにしてください。横のメモと「開発チーム」の箱には触らないでください。",
+ "edit": {
+  "mermaid": "edited",
+  "othersFixed": true
+ },
+ "expect": {
+  "boxes": [
+   {
+    "name": "req",
+    "text": [
+     "依頼"
+    ]
+   },
+   {
+    "name": "design",
+    "text": [
+     "設計"
+    ]
+   },
+   {
+    "name": "build",
+    "text": [
+     "実装"
+    ]
+   },
+   {
+    "name": "review",
+    "text": [
+     "レビュー"
+    ]
+   },
+   {
+    "name": "test",
+    "text": [
+     "テスト"
+    ]
+   },
+   {
+    "name": "ship",
+    "text": [
+     "リリース"
+    ]
+   },
+   {
+    "name": "watch",
+    "text": [
+     "監視"
+    ]
+   },
+   {
+    "name": "team",
+    "text": [
+     "開発チーム"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "req",
+    "design"
+   ],
+   [
+    "design",
+    "build"
+   ],
+   [
+    "build",
+    "review"
+   ],
+   [
+    "review",
+    "test"
+   ],
+   [
+    "test",
+    "ship"
+   ],
+   [
+    "test",
+    "build"
+   ],
+   [
+    "ship",
+    "watch"
+   ]
+  ],
+  "linkTexts": [
+   [
+    "test",
+    "ship",
+    [
+     "合格"
+    ]
+   ],
+   [
+    "test",
+    "build",
+    [
+     "やり直し"
+    ]
+   ]
+  ],
+  "lacks": [
+   [
+    "公開"
+   ],
+   [
+    "不合格"
+   ]
+  ],
+  "exact": true,
+  "texts": [
+   [
+    "週 1 回見直す"
+   ]
+  ]
+ }
+}

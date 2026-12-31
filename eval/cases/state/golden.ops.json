@@ -1,0 +1,7 @@
+[
+ {
+  "op": "mermaid",
+  "key": "article",
+  "text": "stateDiagram-v2\n  state \"下書き\" as draft\n  state \"審査中\" as review\n  state \"取り下げ済み\" as gone\n  state \"掲載\" as site {\n    state \"公開中\" as pub\n    state \"訂正中\" as fix\n    pub --> fix: 誤りを発見\n    fix --> pub: 訂正完了\n  }\n  [*] --> draft\n  draft --> review: 提出\n  review --> pub: 承認\n  review --> draft: 差し戻し\n  pub --> gone: 取り下げ\n  gone --> [*]"
+ }
+]

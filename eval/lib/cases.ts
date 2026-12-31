@@ -141,8 +141,13 @@ export function readDrawing(file: string): DrawElement[] | null {
   return r.ok ? r.elements : null;
 }
 
-/** Operations with the text "$target" replaced by an id (a model answer for an edit names its target so). */
-const withTarget = (ops: unknown, id: string | undefined): unknown => (id === undefined ? ops : JSON.parse(JSON.stringify(ops).replaceAll('"$target"', JSON.stringify(id))));
+/** Operations with the text "$target" replaced by the id of what an edit is to change, and "$words" by that of the start's element saying just these words (how a model answer names what has no key). */
+export function withTarget(ops: unknown[], start: readonly DrawElement[] | null, edit: Case['edit']): unknown[] {
+  const ids = new Map((start ?? []).flatMap((el): [string, string][] => { const said = ('labels' in el && el.labels?.center) || ('label' in el && el.label) || ('text' in el && el.text); return said ? [[`$${said}`, el.id]] : []; }));
+  const target = start && edit ? editTarget(start, edit)?.id : undefined;
+  if (target !== undefined) ids.set('$target', target);
+  return JSON.parse(JSON.stringify(ops), (_, v: unknown) => (typeof v === 'string' ? ids.get(v) ?? v : v)) as unknown[];
+}
 
 /** The drawing an edit starts from, made in `work` as `<id>.konai`; null for a case that starts empty. Throws when its operations are refused. */
 export async function makeStart(kase: Case, work: string, userData: string): Promise<DrawElement[] | null> {
@@ -153,9 +158,9 @@ export async function makeStart(kase: Case, work: string, userData: string): Pro
   return readDrawing(join(work, `${kase.id}.konai`));
 }
 
-/** A case's model answer replayed and counted, with the warnings apply_ops gave on the way. */
-export async function replay(kase: Case): Promise<{ metrics: Metrics; warnings: string[]; elements: DrawElement[]; start: DrawElement[] | null; text: string; startText: string | null }> {
-  const golden = caseOps(kase.id, 'golden');
+/** A case's model answer (or another list of operations) replayed and counted, with the warnings apply_ops gave on the way. */
+export async function replay(kase: Case, answer: unknown[] | null = caseOps(kase.id, 'golden')): Promise<{ metrics: Metrics; warnings: string[]; elements: DrawElement[]; start: DrawElement[] | null; text: string; startText: string | null }> {
+  const golden = answer;
   if (!golden) throw new Error(`${kase.id}: no golden.ops.json`);
   const ws = workspace(kase.library ?? false);
   try {
@@ -163,8 +168,7 @@ export async function replay(kase: Case): Promise<{ metrics: Metrics; warnings: 
     const start = await makeStart(kase, ws.work, ws.userData);
     const file = join(ws.work, `${kase.id}.konai`);
     const startText = start ? readFileSync(file, 'utf8') : null;
-    const target = start && kase.edit ? editTarget(start, kase.edit)?.id : undefined;
-    const r = await createTools({ cwd: ws.work, userDataDir: ws.userData }).applyOps(`${kase.id}.konai`, withTarget(golden, target));
+    const r = await createTools({ cwd: ws.work, userDataDir: ws.userData }).applyOps(`${kase.id}.konai`, withTarget(golden, start, kase.edit));
     if (!r.ok) throw new Error(`${kase.id}: its model answer was refused: ${r.error}`);
     const elements = readDrawing(join(ws.work, `${kase.id}.konai`)) ?? [];
     const data = r.data as { warnings?: string[] };

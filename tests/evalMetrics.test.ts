@@ -219,6 +219,7 @@ const RECORD = [
   line({ type: 'assistant', message: { content: [{ type: 'text', text: 'again' }, { type: 'tool_use', id: 't2', name: 'mcp__konai-draw__apply_ops', input: { file: 'a.konai', ops: [{ op: 'diagram', nodes: [{ key: 'a' }] }] } }] } }),
   line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't2', content: [{ type: 'text', text: '{"revision":"x","ids":[],"refs":{},"warnings":["overlap: a and b","label too big for its shape: c"]}' }] }] } }),
   line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't3', name: 'mcp__konai-draw__render', input: { file: 'a.konai' } }, { type: 'tool_use', id: 't4', name: 'mcp__konai-draw__render', input: { file: 'a.konai', showIds: true } }, { type: 'tool_use', id: 't5', name: 'mcp__konai-draw__describe', input: { file: 'a.konai' } }, { type: 'tool_use', id: 't6', name: 'mcp__konai-draw__undo', input: {} }, { type: 'tool_use', id: 't7', name: 'mcp__konai-draw__list_icons', input: { query: 'db' } }] } }),
+  line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't8', name: 'mcp__konai-draw__guide', input: { topic: 'ports' } }, { type: 'tool_use', id: 't9', name: 'mcp__konai-draw__guide', input: {} }] } }),
   line({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: 't3', content: [{ type: 'image', source: { type: 'base64', data: 'A'.repeat(5000) } }] }] } }),
   'not json at all',
   line({ type: 'result', subtype: 'success', is_error: false, num_turns: 4, duration_ms: 12500, total_cost_usd: 0.0425, usage: { input_tokens: 10, output_tokens: 700, cache_read_input_tokens: 9000, cache_creation_input_tokens: 800 } }),
@@ -228,7 +229,7 @@ test('the steps of a session, read from its record', () => {
   assert.deepEqual(stepsOf(RECORD), {
     finished: true, stop: 'success', model: 'claude-sonnet-5-5', cli: '2.1.332',
     applyOps: 2, refused: 1, ops: 4, opKinds: { diagram: 2, create: 1, connect: 1 }, warningsSeen: 2,
-    render: 2, renderIds: 1, describe: 1, undo: 1, listIcons: 1, listTemplates: 0, selectedSaid: 0, userChangesSaid: 0, exports: 0, exportsRefused: 0, otherTools: 0,
+    render: 2, renderIds: 1, describe: 1, undo: 1, listIcons: 1, listTemplates: 0, guide: 2, guideTopics: ['ports', ''], selectedSaid: 0, userChangesSaid: 0, exports: 0, exportsRefused: 0, otherTools: 0,
     turns: 4, seconds: 12.5, costUsd: 0.0425, tokens: { input: 10, output: 700, cacheRead: 9000, cacheWrite: 800 },
   });
   // A session cut short (over its cap, or killed): what was done is still counted.
@@ -240,7 +241,7 @@ test('the steps of a session, read from its record', () => {
 });
 
 test('a record is kept without its pictures', () => {
-  const kept = withoutPictures(RECORD[6]);
+  const kept = withoutPictures(RECORD[7]);
   assert.ok(kept.length < 400 && kept.includes('"data":"(5000 characters left out)"') && JSON.parse(kept).message.content[0].content[0].type === 'image');
   assert.equal(withoutPictures(RECORD[1]), RECORD[1]);
   assert.equal(withoutPictures('not json at all'), 'not json at all');

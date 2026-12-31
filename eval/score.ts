@@ -85,11 +85,12 @@ for (const kase of loadCases()) {
       metrics.person = { ok: false, why: ['the second request was not reached'] };
       metrics.pass = false;
     }
-    const used = kase.uses === undefined ? undefined : kase.uses === 'selected' ? (steps?.selectedSaid ?? 0) > 0 : kase.uses === 'userChanges' ? (steps?.userChangesSaid ?? 0) > 0 : kase.uses === 'export' ? (steps?.exports ?? 0) > 0 : kase.uses === 'template' ? (steps?.opKinds.template ?? 0) > 0 && !!elements?.length : kindsOf(drawing).includes(kase.uses);
+    const used = kase.uses === undefined ? undefined : kase.uses === 'selected' ? (steps?.selectedSaid ?? 0) > 0 : kase.uses === 'userChanges' ? (steps?.userChangesSaid ?? 0) > 0 : kase.uses === 'export' ? (steps?.exports ?? 0) > 0 : kase.uses === 'guide' ? (steps?.guide ?? 0) > 0 : kase.uses === 'mermaid' || kase.uses === 'mermaid release' ? (steps?.opKinds[kase.uses] ?? 0) > 0 : kase.uses === 'template' ? (steps?.opKinds.template ?? 0) > 0 && !!elements?.length : kindsOf(drawing).includes(kase.uses);
     writeFileSync(join(dir, 'metrics.json'), `${JSON.stringify({ metrics, steps, ...(used === undefined ? {} : { used }) }, null, 1)}\n`);
     result.runs.push({ n, metrics, steps, rendered, ...(used === undefined ? {} : { used }) });
     const m = metrics;
-    console.log(`${m.pass ? 'pass' : 'FAIL'} ${kase.id.padEnd(14)} #${n}  boxes ${m.boxes.found}/${m.boxes.total} links ${m.links.found}/${m.links.total}  warnings ${m.warnings.total}  crossings ${m.crossings}${steps ? `  apply_ops ${steps.applyOps} (${steps.refused} refused)  ${steps.seconds ?? '?'} s  ${steps.costUsd?.toFixed(3) ?? '?'} USD` : ''}`);
+    console.log(`${m.pass ? 'pass' : 'FAIL'} ${kase.id.padEnd(14)} #${n}  boxes ${m.boxes.found}/${m.boxes.total} links ${m.links.found}/${m.links.total}  warnings ${m.warnings.total}  crossings ${m.crossings}${steps ? `  apply_ops ${steps.applyOps} (${steps.refused} refused)  guide ${steps.guide ?? 0}  ${steps.seconds ?? '?'} s  ${steps.costUsd?.toFixed(3) ?? '?'} USD` : ''}`);
+    if (m.strict?.missing.length) console.log(`     ${m.strict.missing.join('; ')}`);
     if (m.person) console.log(`     the person's changes: ${m.person.ok ? 'stand' : m.person.why.join('; ')}${steps ? `  (said to the agent ${steps.userChangesSaid} times)` : ''}`);
     if (kase.selected && steps) console.log(`     selected said to the agent ${steps.selectedSaid} times`);
     if (m.exports) console.log(`     export: ${m.exports.ok ? `${m.exports.path ?? ''} ${m.exports.width ?? '?'}×${m.exports.height ?? '?'}` : m.exports.why.join('; ')}${steps ? `  (export called ${steps.exports}, refused ${steps.exportsRefused})` : ''}`);

@@ -17,9 +17,10 @@ import { namedColor } from '../../src/core/ops.ts';
 import { allThemes, roleOf, themeNamed } from '../../src/core/theme.ts';
 import { cornerRadiusOf } from '../../src/core/look.ts';
 import { opened } from './mermaid.ts';
+import type { Opened } from './mermaid.ts';
 
 /** A box the request asks for: found when an element's text has one of these wordings; `shape` lists the kinds that suit it. */
-export interface ExpectBox { name: string; text: string[]; shape?: string[] }
+export interface ExpectBox { name: string; text: string[]; shape?: string[]; /** Words that must stand on this very box (a class's attributes): each entry its wordings. */ says?: string[][] }
 /** A frame the request asks for: something drawn round these boxes (with one of these wordings on it, when given). */
 export interface ExpectGroup { text?: string[]; holds: string[] }
 export interface Expect {
@@ -31,6 +32,19 @@ export interface Expect {
   /** Words that must be somewhere in the drawing (a line's text, a title): each entry is its wordings. */
   texts?: string[][];
   groups?: ExpectGroup[];
+  /** Words that must be nowhere in the drawing (a name that was to be changed). */
+  lacks?: string[][];
+  /** The words on the line from the one box to the other (what a transition is called). */
+  linkTexts?: [string, string, string[]][];
+  /** The frames asked for must be there, and no line between the boxes asked for but `links`, each once; with `pinLinks`, no wire between pins of different nets, or on a pin not named. */
+  exact?: boolean;
+  /** A state diagram: the boxes its start mark leads to, and those that lead to its end mark — these and no others. */
+  starts?: string[];
+  ends?: string[];
+  /** A class diagram's lines: the marks at their two ends (null: none; left out: any), and the counts written there. */
+  relations?: { between: [string, string]; marks?: [string | null, string | null]; counts?: [string[], string[]] }[];
+  /** These boxes, and no others of those asked for, are red (their line or their fill). */
+  red?: string[];
   /** At least this many pictures (icons) are in the drawing. */
   minImages?: number;
   /**
@@ -74,6 +88,10 @@ export interface EditRule {
   target?: { text: string[]; pick?: 'left' | 'right' | 'top' | 'bottom'; newText?: string[]; restyled?: boolean };
   /** Everything else must be exactly as it was (place too). */
   othersFixed?: boolean;
+  /** A person arranged the drawing: everything of the start stands where it was and looks as it did (a key may be added; lines at a box that got a new line may shift their ends), and this many things that are no lines are new. */
+  arranged?: { adds: number };
+  /** The start's one Mermaid diagram: `edited` — still that element, at its place, size and colour, its text changed; `released` — it is shapes now. With `othersFixed`, it is what may change. */
+  mermaid?: 'edited' | 'released';
 }
 export interface Case {
   id: string;
@@ -129,6 +147,8 @@ export interface Metrics {
   order?: Found;
   /** With pictures asked for by role (see Expect.icons): the boxes that carry the one that suits them. Left out otherwise. */
   icons?: Found;
+  /** With any of Expect's lacks, linkTexts, exact, starts, ends, relations, red, a box's `says`, or EditRule's arranged or mermaid: how many hold, and what does not. Left out otherwise. */
+  strict?: Found;
   /** With a theme asked for (see Expect.theme): the elements in the theme's colours, and the boxes stressed its way. Left out otherwise. */
   theme?: Found;
   /**
@@ -231,7 +251,9 @@ function idsOf(el: DrawElement, elements: readonly DrawElement[], taken: Readonl
   if (group !== undefined) for (const o of elements) if (o.groupIds?.[0] === group) out.add(o.id);
   if (body) {
     const box = outerBounds(body);
-    for (const o of elements) if (o.id !== body.id && !isLinear(o) && !taken.has(o.id) && holds(box, outerBounds(o))) out.add(o.id);
+    const inside = elements.filter((o) => o.id !== body.id && !isLinear(o) && holds(box, outerBounds(o)));
+    // (With another box asked for in it, it is a frame: what stands in it is not of it.)
+    if (!inside.some((o) => taken.has(o.id))) for (const o of inside) out.add(o.id);
   }
   return out;
 }
@@ -282,7 +304,9 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   for (const l of lines) {
     const s = l.startBinding?.elementId, e = l.endBinding?.elementId;
     if (s === undefined || e === undefined || s === e) continue;
-    steps.set(s, [...(steps.get(s) ?? []), e]);
+    // (An arrow whose only head is at its start runs the other way.)
+    const back = !!l.startArrowhead && l.endArrowhead === null;
+    if (expect.undirected === true || !back) steps.set(s, [...(steps.get(s) ?? []), e]);
     if (expect.undirected === true || l.type === 'line' || !!l.startArrowhead) steps.set(e, [...(steps.get(e) ?? []), s]);
   }
   // A line that others are tied to (a rail, a lifeline) is a joint on the way: what it is itself tied to leads onto it and off it.
@@ -391,6 +415,88 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     return false;
   };
   const pinLinks = tally((expect.pinLinks ?? []).filter(([a, pa, b, pb]) => !wired(pinNodes(a, pa), pinNodes(b, pb))).map(([a, pa, b, pb]) => `${a}.${pa.split('|')[0]}>${b}.${pb.split('|')[0]}`), expect.pinLinks?.length ?? 0);
+
+  // What a drawing may not have wrong although everything asked for is in it (see Metrics.strict).
+  const wrong: string[] = [];
+  let checks = 0;
+  const check = (ok: boolean, why: string): void => { checks += 1; if (!ok) wrong.push(why); };
+  for (const b of expect.boxes) for (const w of b.says ?? []) { const el = found.get(b.name); check(!!el && says(el, w), `${b.name} does not say ${w[0]}`); }
+  if (expect.exact) for (const g of expect.groups ?? []) check(!groups.missing.includes(g.holds.join('+')), `no frame round ${g.holds.join('+')}`);
+  for (const w of expect.lacks ?? []) check(!els.some((el) => says(el, w)), `${w[0]} is still there`);
+  /** The ways a line leads, box to box: one for an arrow, both for a line without a head or with two. */
+  const ways = lines.flatMap((l) => {
+    const s = l.startBinding ? boxOfId.get(l.startBinding.elementId) : undefined, e = l.endBinding ? boxOfId.get(l.endBinding.elementId) : undefined;
+    if (s === undefined || e === undefined) return [];
+    const plain = l.type === 'line' && !l.startArrowhead && !l.endArrowhead, both = !!l.startArrowhead && l.endArrowhead !== null, back = !!l.startArrowhead && l.endArrowhead === null;
+    return [{ l, plain, pairs: plain || both ? [[s, e], [e, s]] : [back ? [e, s] : [s, e]] }];
+  });
+  const isOf = (names: string, name: string): boolean => names.split('|').includes(name);
+  const goes = (pair: readonly string[], [from, to]: readonly string[]): boolean => isOf(from, pair[0]) && isOf(to, pair[1]);
+  for (const [from, to, words] of expect.linkTexts ?? []) check(ways.some((w) => w.pairs.some((p) => goes(p, [from, to])) && says(w.l, words)), `${from}>${to} does not say ${words[0]}`);
+  if (expect.exact && !expect.pinLinks) {
+    const wanted = expect.links ?? [];
+    const asked = (p: readonly string[]): boolean => wanted.some((link) => goes(p, link));
+    const extra = ways.filter((w) => (w.plain ? !w.pairs.some(asked) : !w.pairs.every(asked))).map((w) => `extra line ${w.pairs[0].join('>')}`);
+    check(!extra.length, extra.join(', '));
+    const twice = wanted.filter((link) => ways.filter((w) => w.pairs.some((p) => goes(p, link))).length > 1).map((link) => `${link.join('>')} twice`);
+    check(!twice.length, twice.join(', '));
+  }
+  if (expect.exact && expect.pinLinks) {
+    // The pins as they are asked for, joined to nets; what a wire leads to must be of one net with where it comes from.
+    const nets: Set<string>[] = [];
+    for (const [a, pa, b, pb] of expect.pinLinks) {
+      const ends = [`${a}\n${pa}`, `${b}\n${pb}`], hit = nets.filter((net) => ends.some((x) => net.has(x)));
+      for (const net of hit) nets.splice(nets.indexOf(net), 1);
+      nets.push(new Set([...ends, ...hit.flatMap((net) => [...net])]));
+    }
+    /** The nets a pin of the drawing may be of: by the longest wording it has. */
+    const netsOf = (t: { box: string; pin: string }): Set<string>[] => {
+      const fits = nets.flatMap((net) => [...net].flatMap((x) => { const [box, words] = x.split('\n'); return box !== t.box ? [] : words.split('|').filter((w) => w === '*' || isPin(t.pin, w)).map((w) => ({ net, exact: t.pin === norm(w), long: norm(w).length })); }));
+      const best = fits.sort((x, y) => Number(y.exact) - Number(x.exact) || y.long - x.long)[0];
+      return fits.filter((f) => f.exact === best.exact && f.long === best.long).map((f) => f.net);
+    };
+    const off = new Set<string>();
+    const pins = new Map(pinsAt.map((t) => [t.node, t]));
+    for (const t of pins.values()) {
+      const mine = netsOf(t);
+      if (!mine.length) { off.add(`a wire on ${t.box}.${t.pin || '?'}`); continue; }
+      for (const o of pins.values()) if (o.node > t.node && wired(new Set([t.node]), new Set([o.node])) && !netsOf(o).some((net) => mine.includes(net))) off.add(`${t.box}.${t.pin} joined to ${o.box}.${o.pin}`);
+    }
+    check(!off.size, [...off].join(', '));
+  }
+  if (expect.starts || expect.ends) {
+    // A mark of the start or the end: a shape without words (or saying just that), which lines only leave, or only reach.
+    const marks = els.filter((el) => !isLinear(el) && isBindable(el) && !owned.has(el.id) && (ownTexts(el).length === 0 || saysExactly(el, ['開始', '終了', 'start', 'end', '始', '終'])));
+    const comes = new Set([...steps.values()].flat());
+    /** A mark inside a frame says where that frame begins or ends, not the diagram: it stands in a named frame with what it leads to. */
+    const inner = (mark: DrawElement, box: string): boolean => { const el = found.get(box); return !!el && els.some((f) => isBindable(f) && f !== mark && f !== el && ownTexts(f).length > 0 && holds(outerBounds(f), outerBounds(mark)) && holds(outerBounds(f), outerBounds(el))); };
+    const compare = (want: readonly string[], got: readonly string[], word: string): void => {
+      for (const n of want) check(got.some((g) => isOf(n, g)), `no ${word} mark at ${n}`);
+      check(got.every((g) => want.some((n) => isOf(n, g))), `${word} mark at ${got.filter((g) => !want.some((n) => isOf(n, g))).join(', ')}`);
+    };
+    const from = marks.filter((m) => !comes.has(m.id)).flatMap((m) => (steps.get(m.id) ?? []).map((id) => boxOfId.get(id)).filter((b): b is string => b !== undefined && !inner(m, b)));
+    const to = marks.filter((m) => !steps.has(m.id)).flatMap((m) => [...steps].filter(([, next]) => next.includes(m.id)).map(([id]) => boxOfId.get(id)).filter((b): b is string => b !== undefined && !inner(m, b)));
+    compare(expect.starts ?? [], from, 'start');
+    compare(expect.ends ?? [], to, 'end');
+  }
+  for (const r of expect.relations ?? []) {
+    const [a, b] = r.between;
+    const fits = lines.some((l) => {
+      const { ends } = l as Opened;
+      const s = l.startBinding ? boxOfId.get(l.startBinding.elementId) : undefined, e = l.endBinding ? boxOfId.get(l.endBinding.elementId) : undefined;
+      if (!ends || !((s === a && e === b) || (s === b && e === a))) return false;
+      const [near, far] = s === a ? [0, 1] : [1, 0];
+      const count = (at: number, words: readonly string[]): boolean => words.some((w) => norm(ends.counts[at] ?? '') === norm(w));
+      return (!r.marks || (ends.marks[near] === r.marks[0] && ends.marks[far] === r.marks[1])) && (!r.counts || (count(near, r.counts[0]) && count(far, r.counts[1])));
+    });
+    check(fits, `${a}—${b} is not ${[r.marks ? r.marks.map((m) => m ?? 'plain').join('/') : '', r.counts ? r.counts.map((c) => c[0]).join(' to ') : ''].filter(Boolean).join(', ')}`);
+  }
+  if (expect.red) {
+    const isRed = (c: string): boolean => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(c); if (!m) return false; const [r, g, b] = m.slice(1).map((v) => parseInt(v, 16)); return r - g >= 40 && r - b >= 40 && Math.abs(g - b) <= 60; };
+    const red = expect.boxes.filter((b) => { const el = found.get(b.name); return !!el && (isRed(el.strokeColor) || isRed(el.backgroundColor)); }).map((b) => b.name);
+    for (const n of expect.red) check(red.includes(n), `${n} is not red`);
+    check(red.every((n) => expect.red?.includes(n)), `red too: ${red.filter((n) => !expect.red?.includes(n)).join(', ')}`);
+  }
 
   const pictures = els.filter((el) => el.type === 'image').length, wanted = expect.minImages ?? 0;
   const images: Found = { found: Math.min(pictures, wanted), total: wanted, missing: pictures < wanted ? [`${wanted - pictures} more`] : [] };
@@ -512,9 +618,11 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   if (kase.edit && start) {
     const now = new Map(real.map((el) => [el.id, el]));
     const label = (el: DrawElement): string => textsOf(el)[0] ?? el.key ?? el.id;
-    const boxIdsKept = tally(start.filter((el) => !isLinear(el) && !now.has(el.id)).map(label), start.filter((el) => !isLinear(el)).length);
+    const diagram = kase.edit.mermaid ? start.find((el) => el.type === 'mermaid') : undefined;
+    const stay = start.filter((el) => !isLinear(el) && !(kase.edit?.mermaid === 'released' && el === diagram));
+    const boxIdsKept = tally(stay.filter((el) => !now.has(el.id)).map(label), stay.length);
     const rule = kase.edit.target;
-    let target: DrawElement | undefined, targetChanged: boolean | null = null;
+    let target: DrawElement | undefined = diagram, targetChanged: boolean | null = null;
     if (rule) {
       target = editTarget(start, kase.edit);
       const after = target ? now.get(target.id) : undefined;
@@ -527,6 +635,31 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
       const rest = start.filter((el) => el.id !== target?.id && !(isLinear(el) && target && [el.startBinding?.elementId, el.endBinding?.elementId].includes(target.id)));
       othersUnchanged = tally(rest.filter((el) => { const after = now.get(el.id); return !after || !same(el, after); }).map(label), rest.length);
     }
+    if (kase.edit.mermaid === 'released') check(!real.some((el) => el.type === 'mermaid'), 'the Mermaid diagram is still one');
+    if (kase.edit.mermaid === 'edited') {
+      const was = diagram?.type === 'mermaid' ? diagram : undefined, after = was ? now.get(was.id) : undefined;
+      check(real.filter((el) => el.type === 'mermaid').length === 1, 'not one Mermaid diagram');
+      if (was && after?.type === 'mermaid') {
+        check(after.code !== was.code, 'the text of the Mermaid diagram is as it was');
+        check(Math.abs(after.x - was.x) <= 1 && Math.abs(after.y - was.y) <= 1, 'the Mermaid diagram moved');
+        check(Math.abs(after.width / after.naturalWidth - was.width / was.naturalWidth) <= 0.01 && after.strokeColor === was.strokeColor && after.angle === was.angle, 'the Mermaid diagram looks otherwise (scale, colour, angle)');
+      } else check(false, 'the Mermaid diagram is another');
+    }
+    if (kase.edit.arranged) {
+      const tied = (l: DrawElement): string[] => (isLinear(l) ? [l.startBinding?.elementId, l.endBinding?.elementId].filter((id): id is string => !!id) : []);
+      const before = new Set(start.map((el) => el.id)), fresh = real.filter((el) => !before.has(el.id));
+      const joinedNow = new Set(fresh.flatMap(tied));
+      /** An element without what may change: its key, and for a line at a box that got a new line, just where its ends are. */
+      const kept = (el: DrawElement): string => {
+        const rest: Record<string, unknown> = { ...el };
+        delete rest.key;
+        if (isLinear(el) && tied(el).some((id) => joinedNow.has(id))) for (const k of ['x', 'y', 'width', 'height', 'points']) delete rest[k];
+        return JSON.stringify(rest);
+      };
+      for (const el of start) { const after = now.get(el.id); check(!!after && kept(after) === kept(el), `${label(el)} is not as the person left it`); }
+      const added = fresh.filter((el) => !isLinear(el)).length;
+      check(added === kase.edit.arranged.adds, `${added} new things, not ${kase.edit.arranged.adds}`);
+    }
     edit = { boxIdsKept, targetChanged, othersUnchanged };
   }
 
@@ -534,11 +667,12 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const looseLines = lines.filter((l) => (!l.startBinding || !l.endBinding) && !rails.has(l.id)).length;
   const asked = complete && all(boxes) && all(links) && all(texts) && all(images)
     && (!edit || (all(edit.boxIdsKept) && edit.targetChanged !== false && (!edit.othersUnchanged || all(edit.othersUnchanged))));
-  const pass = asked && (!themed || all(themed)) && (!pictured || all(pictured)) && (!soft || all(soft)) && (!mark || all(mark)) && (!cloud || all(cloud)) && (!curved || all(curved)) && (!ordered || all(ordered)) && all(pinLinks) && (expect.tied !== true || looseLines === 0) && rails.size >= (expect.minRails ?? 0) && warnings.total === 0;
+  const strict = checks ? tally(wrong, checks) : undefined;
+  const pass = asked && (!strict || all(strict)) && (!themed || all(themed)) && (!pictured || all(pictured)) && (!soft || all(soft)) && (!mark || all(mark)) && (!cloud || all(cloud)) && (!curved || all(curved)) && (!ordered || all(ordered)) && all(pinLinks) && (expect.tied !== true || looseLines === 0) && rails.size >= (expect.minRails ?? 0) && warnings.total === 0;
   // By the rule there was at first (pins drawn as boxes were so many overlaps then).
   const passBefore = asked && warnings.overlap + warnings.label + warnings.lineAcross + warnings.pins === 0;
   return {
-    complete, boxes, links, texts, shapes, groups, images, pinLinks, ...(ordered ? { order: ordered } : {}), ...(soft ? { soft } : {}), ...(mark ? { mark } : {}), ...(cloud ? { cloud } : {}), ...(curved ? { curved } : {}), ...(pictured ? { icons: pictured } : {}), ...(themed ? { theme: themed } : {}), warnings, hints,
+    complete, boxes, links, texts, shapes, groups, images, pinLinks, ...(ordered ? { order: ordered } : {}), ...(soft ? { soft } : {}), ...(mark ? { mark } : {}), ...(cloud ? { cloud } : {}), ...(curved ? { curved } : {}), ...(pictured ? { icons: pictured } : {}), ...(themed ? { theme: themed } : {}), ...(strict ? { strict } : {}), warnings, hints,
     crossings: crossingPairs(real.filter(isLinear)).length, rails: rails.size, looseLines,
     elements: { total: real.length, byType },
     size: bounds ? { width: Math.round(bounds.width), height: Math.round(bounds.height) } : null,

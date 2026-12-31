@@ -1,0 +1,90 @@
+{
+ "complete": true,
+ "boxes": {
+  "found": 7,
+  "total": 7,
+  "missing": []
+ },
+ "links": {
+  "found": 6,
+  "total": 6,
+  "missing": []
+ },
+ "texts": {
+  "found": 2,
+  "total": 2,
+  "missing": []
+ },
+ "shapes": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "groups": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "images": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "pinLinks": {
+  "found": 0,
+  "total": 0,
+  "missing": []
+ },
+ "strict": {
+  "found": 17,
+  "total": 17,
+  "missing": []
+ },
+ "warnings": {
+  "overlap": 0,
+  "label": 0,
+  "lineAcross": 0,
+  "looseEnd": 0,
+  "pins": 0,
+  "text": 0,
+  "total": 0
+ },
+ "hints": {
+  "cross": 0,
+  "contrast": 0,
+  "shape": 0,
+  "crowded": 0,
+  "looseOnLine": 0,
+  "total": 0
+ },
+ "crossings": 0,
+ "rails": 0,
+ "looseLines": 0,
+ "elements": {
+  "total": 15,
+  "byType": {
+   "person": 1,
+   "rectangle": 5,
+   "cylinder": 1,
+   "text": 1,
+   "note": 1,
+   "arrow": 6
+  }
+ },
+ "size": {
+  "width": 1040,
+  "height": 700
+ },
+ "keyShare": 0.4,
+ "edit": {
+  "boxIdsKept": {
+   "found": 8,
+   "total": 8,
+   "missing": []
+  },
+  "targetChanged": null,
+  "othersUnchanged": null
+ },
+ "pass": true,
+ "passBefore": true
+}
