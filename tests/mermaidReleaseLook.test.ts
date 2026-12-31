@@ -12,7 +12,9 @@ import type { MermaidKind } from '../src/core/mermaidElement.ts';
 import { paintMermaid } from '../src/core/mermaidPaint.ts';
 import type { Painted, PaintedShape } from '../src/core/mermaidPaint.ts';
 import { mermaidParts } from '../src/core/mermaidParts.ts';
+import { BUILTIN_THEMES } from '../src/core/theme.ts';
 import type { DrawElement, MermaidElement } from '../src/core/types.ts';
+import { contrast } from '../src/core/warnings.ts';
 import { tableMeasure } from '../src/mcp/measure.ts';
 
 /** Each kind, and the same with colours written in it. */
@@ -64,10 +66,11 @@ for (const kind of MERMAID_KINDS) for (const look of LOOKS) {
     const drawn = renderMermaid(code, mermaidSet(look.over)), scale = look.scale ?? 1, paper = look.paper ?? '#ffffff';
     assert.ok(drawn.ok, drawn.ok ? '' : drawn.reason);
     const made = createMermaidElement(code, drawn, 0, 0, rng), el: MermaidElement = { ...made, ...look.over, key: 'plan', width: made.width * scale, height: made.height * scale };
-    const painted: Painted[] = paintMermaid(mermaidParts(drawn).parts, el, paper, scale);
     const r = applyOps([el], [{ op: 'mermaid', key: 'plan', release: true }], { measure: tableMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', background: paper, rng });
     assert.ok(r.ok, r.ok ? '' : r.error);
-    const ground = (c: string): string => (c === 'transparent' ? paper : c);
+    // (Laid out anew it is as big as it was drawn.)
+    const painted: Painted[] = paintMermaid(mermaidParts(drawn).parts, el, paper, r.direction || r.kinds?.length ? 1 : scale);
+    const ground = (c: string): string => (c === 'transparent' ? paper : c), oneColour = r.warnings.some((w) => w.includes('in another colour than the line'));
 
     // The boxes: each thing's first filled shape is the shape called as the text calls it.
     const seen = new Set<unknown>();
@@ -78,25 +81,29 @@ for (const kind of MERMAID_KINDS) for (const look of LOOKS) {
       if (!name) continue;
       const e: DrawElement | undefined = r.elements.find((x) => x.key === name.replace(/\s/g, '_'));
       assert.ok(e, `${name} is there`);
-      assert.deepEqual([e.strokeColor, ground(e.backgroundColor)], [q.stroke ?? 'transparent', q.fill], name);
+      // (Its line's colour, or — its words not seen in that — theirs.)
+      const theirs = painted.filter((t) => t.type === 'text' && t.part.thing === q.part.thing).map((t) => (t.type === 'text' ? t.color : ''));
+      assert.ok([q.stroke ?? 'transparent', ...theirs].includes(e.strokeColor), `${name}: ${e.strokeColor}`);
+      if (e.strokeColor !== (q.stroke ?? 'transparent')) assert.ok(oneColour, `${name}: it is said`);
+      assert.equal(ground(e.backgroundColor), q.fill, name);
       if (!q.paper) assert.deepEqual([e.fillStyle, e.fillDensity, e.fillAngle], [q.fillStyle, q.fillDensity, q.fillAngle], name);
       if (q.stroke) assert.ok(near(e.strokeWidth, q.width), `${name}: ${e.strokeWidth} for ${q.width}`);
       assert.equal(e.roughness, el.roughness);
     }
-    // The lines: as many of each colour, width and dash.
-    const lines = (list: [string, number, string][]): string[] => list.map(([c, w, d]) => `${c} ${Math.round(w * 10) / 10} ${d}`).sort();
-    const before = lines(painted.flatMap((q) => (q.type === 'shape' && isEdge(q) && q.stroke ? [[q.stroke, q.width, q.dash]] : [])));
+    // The lines: as many of each colour, width and dash (a mind map's half as wide; one said to be in its words' colour now, but for the colour).
+    const lines = (list: [string, number, string][]): string[] => list.map(([c, w, d]) => `${oneColour ? '' : c} ${Math.round(w * 10) / 10} ${d}`).sort();
+    const before = lines(painted.flatMap((q) => (q.type === 'shape' && isEdge(q) && q.stroke ? [[q.stroke, kind === 'mindmap' ? q.width / 2 : q.width, q.dash]] : [])));
     const after = lines(r.elements.flatMap((e) => (isLinear(e) && (kind === 'sequence' ? e.type === 'arrow' : !!e.startBinding && !!e.endBinding) ? [[e.strokeColor, e.strokeWidth, e.strokeStyle]] : [])));
     assert.deepEqual(after, before);
     // The words.
     const words = wordsIn(r.elements);
-    for (const q of painted) if (q.type === 'text' && words.has(plain(q.part.text))) assert.ok(words.get(plain(q.part.text))?.has(q.color), `${q.part.text}: ${[...(words.get(plain(q.part.text)) ?? [])]} for ${q.color}`);
+    for (const q of painted) if (q.type === 'text' && words.has(plain(q.part.text))) assert.ok([...(words.get(plain(q.part.text)) ?? [])].some((c) => c === q.color || (oneColour && q.on.every((g) => (contrast(c, g) ?? 0) >= 1.8))), `${q.part.text}: ${[...(words.get(plain(q.part.text)) ?? [])]} for ${q.color}`);
     for (const w of ['Aa', 'Bb', 'ww', 'has', 'nn', 'xx']) if (code.includes(w)) assert.ok(words.has(w) || [...words.keys()].some((k) => k.includes(w)), `${w} is there`);
     for (const e of r.elements) if (look.over.labelFont) assert.equal(e.type === 'text' ? e.fontFamily : 'labels' in e && e.labels || 'label' in e && e.label ? (e as { labelFont?: string }).labelFont : look.over.labelFont, look.over.labelFont);
   });
 }
 
-test('words in another colour than their shape\'s line are texts of their own, that go with it', () => {
+test('words the text writes in another colour than their shape\'s line are texts of their own, that go with it', () => {
   const code = 'flowchart LR\n a[Aa] -->|ww| b[Bb]\n style a color:#0000ff\n linkStyle 0 color:#00aa00', drawn = renderMermaid(code);
   assert.ok(drawn.ok);
   const r = applyOps([{ ...createMermaidElement(code, drawn, 0, 0, rng), key: 'plan' }], [{ op: 'mermaid', key: 'plan', release: true }], { measure: tableMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', rng });
@@ -141,15 +148,46 @@ test('drawn anew konai\'s way, a simple diagram has its colours, fills, widths a
       if (!q.paper) assert.deepEqual([e.fillStyle, e.fillDensity], [q.fillStyle, q.fillDensity], `${key}: ${said}`);
     }
     const lines = (list: [string, number, string][]): string[] => list.map((l) => l.join(' ')).sort();
-    assert.deepEqual(lines(r.elements.flatMap((e) => (isLinear(e) && !e.key?.endsWith('.life') ? [[e.strokeColor, e.strokeWidth, e.strokeStyle]] : []))), lines(painted.flatMap((q) => (q.type === 'shape' && isEdge(q) && q.stroke ? [[q.stroke, q.width, q.dash]] : []))), said);
+    assert.deepEqual(lines(r.elements.flatMap((e) => (isLinear(e) && !e.key?.endsWith('.life') ? [[e.strokeColor, e.strokeWidth, e.strokeStyle]] : []))), lines(painted.flatMap((q) => (q.type === 'shape' && isEdge(q) && q.stroke ? [[q.stroke, kind === 'mindmap' ? q.width / 2 : q.width, q.dash]] : []))), said);
   }
 });
 
-test('what no one shape of konai can have is taken apart as it is seen: words in another colour than their line', () => {
-  for (const more of ['\n style a stroke:#1864ab', '\n style a color:#0000ff', '\n linkStyle 0 color:#00aa00', '\n style a stroke:none,color:#c92a2a']) {
-    const code = `flowchart LR\n a[Aa] -->|ww| b[Bb]${more}`, drawn = renderMermaid(code);
-    assert.ok(drawn.ok);
-    const r = applyOps([{ ...createMermaidElement(code, drawn, 0, 0, rng), key: 'plan' }], [{ op: 'mermaid', key: 'plan', release: true }], { measure: tableMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', rng });
-    assert.ok(r.ok && r.direction === undefined, more);
+const released = (code: string, over: Partial<MermaidElement> = {}, paper = '#ffffff') => {
+  const drawn = renderMermaid(code);
+  assert.ok(drawn.ok);
+  const r = applyOps([{ ...createMermaidElement(code, drawn, 0, 0, rng), ...over, key: 'plan' }], [{ op: 'mermaid', key: 'plan', release: true }], { measure: tableMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', background: paper, rng });
+  assert.ok(r.ok);
+  return r;
+};
+const boxNamed = (els: readonly DrawElement[], key: string) => { const e = els.find((x) => x.key === key); assert.ok(e && 'labels' in e, key); return e; };
+
+test('a box and its words are one shape, in one colour that both are seen in, and that is said', () => {
+  const cases: [string, Partial<MermaidElement>, string, string][] = [
+    // The line's, when the words are seen in it; else the words'.
+    ['fill:#ffcccc,stroke:#cc0000', {}, '#ffffff', '#cc0000'], ['fill:#1b1b4a', {}, '#ffffff', '#ffffff'], ['fill:#1b1b4a,stroke:#22224a', {}, '#ffffff', '#ffffff'],
+    ['fill:#ffec99', { strokeColor: '#ffffff' }, '#16161e', '#1e1e1e'],
+  ];
+  for (const [style, over, paper, ink] of cases) for (const more of ['', '\n c([Cc]) --> c']) {
+    const r = released(`flowchart LR\n a[Aa] --> b[Bb]${more}\n style a ${style}`, over, paper), a = boxNamed(r.elements, 'a');
+    assert.equal(!!r.direction, !more, style);
+    assert.deepEqual([a.strokeColor, a.labels?.center, a.groupIds], [ink, 'Aa', undefined], style);
+    assert.equal(r.elements.filter((e) => e.type === 'text' && e.text === 'Aa').length, 0);
+    assert.ok(r.warnings.some((w) => w.includes('in another colour than the line')), style);
+  }
+  assert.deepEqual(released('flowchart LR\n a[Aa] --> b[Bb]\n style a fill:#ffffff').warnings, []);
+});
+
+test('in every theme of konai\'s, on light and dark paper, a usual diagram is laid out anew as one of its kind', () => {
+  const texts = ['flowchart TD\n subgraph G[Gg]\n a[Aa] --> b[Bb]\n end\n b --> c[Cc]', 'sequenceDiagram\n actor A as Aa\n A->>B: xx\n B-->>A: yy', 'erDiagram\n A ||--o{ B : has\n A {\n int id PK\n }', 'mindmap\n  Rr\n    Aa\n      Bb'];
+  for (const text of texts) for (const theme of BUILTIN_THEMES) for (const background of ['#ffffff', '#16161e']) {
+    const r = applyOps([], [{ op: 'mermaid', key: 'plan', text }, { op: 'mermaid', key: 'plan', release: true }], { measure: tableMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', background, theme: theme.id, rng });
+    assert.ok(r.ok && (r.direction || r.kinds?.length), `${theme.id} on ${background}: ${text}`);
+  }
+});
+
+test('what no one shape can have is taken apart: words the text writes in another colour, or that are seen in no line\'s colour', () => {
+  for (const more of ['\n style a color:#0000ff', '\n linkStyle 0 color:#00aa00', '\n style a stroke:none,color:#c92a2a', '\n style a stroke:none,fill:#1b1b4a']) {
+    const r = released(`flowchart LR\n a[Aa] -->|ww| b[Bb]${more}`);
+    assert.ok(r.direction === undefined && r.elements.some((e) => e.type === 'text'), more);
   }
 });

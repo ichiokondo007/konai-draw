@@ -30,6 +30,10 @@ export interface PaintedShape {
   fillDensity?: MermaidElement['fillDensity'];
   fillAngle?: number;
   roughness: number;
+  /** Its fill as it is seen (a fill of lines lets the paper through); null: none, or a head's or a dot's. */
+  ground: string | null;
+  /** The colours right under it. */
+  on: readonly string[];
   /** A path's strokes that are drawn, when not all of them. */
   d?: string;
 }
@@ -39,6 +43,8 @@ export interface PaintedText {
   color: string;
   /** The colour the text writes for it, when it could not be seen there and is not the one drawn. */
   was: string | null;
+  /** The colours right under it. */
+  on: readonly string[];
 }
 export type Painted = PaintedShape | PaintedText;
 /** What of an element its parts are painted by. */
@@ -46,7 +52,10 @@ export type PaintLook = Pick<MermaidElement, 'strokeColor' | 'backgroundColor' |
 
 /** A note's paper where nothing says another. */
 const NOTE_PAPER = '#fff5ad';
-/** A line, and words in the colour the text writes, are seen on a fill from this contrast on; other words from the second. */
+/**
+ * A line, and words in the colour the text writes or in the one of their shape's line, are seen on a fill from this contrast
+ * on (as a shape's words are left); a number in its dot, and words on a fill that the text writes, from the second.
+ */
 const LINE_SEEN = 1.8, WORDS_SEEN = 3;
 /** A divider's line to its box's (as a table's), and the least it is. */
 const THIN = 0.6, THINNEST = 1;
@@ -97,20 +106,20 @@ const alongOf = (points: readonly Point[]): Point[] => points.slice(1).flatMap((
 
 /** Seen on light and on dark: for a line that runs over both. */
 const BETWEEN = '#868e96';
+const GREYS = Array.from({ length: 15 }, (_, i) => `#${((i + 1) * 16).toString(16).padStart(2, '0').repeat(3)}`);
 /** How well `c` is seen where it is seen worst. */
 const worstOn = (c: string, grounds: readonly string[]): number => Math.min(...grounds.map((g) => contrast(c, g) ?? 21));
 /**
  * `c`, where it is seen worse than `least` on one of `grounds`: the usual ink or white — whichever is seen better on all
- * of them —, else grey; `c` when that is not seen either. On the paper alone a colour stays as picked.
- * (Words that no colour is seen well on all of take the best of these, as long as it is seen as a line is.)
+ * of them —, else grey; when that is not seen either, what is seen best. On the paper alone a colour stays as picked.
  */
 function seenOn(c: string, grounds: readonly string[], paper: string, least: number): string {
   if (grounds.every((g) => g === paper) || worstOn(c, grounds) >= least) return c;
   const ink = DEFAULT_STYLE.strokeColor, better = worstOn(ink, grounds) >= worstOn('#ffffff', grounds) ? ink : '#ffffff';
   const good = [better, BETWEEN].find((o) => worstOn(o, grounds) >= least);
   if (good) return good;
-  const best = worstOn(BETWEEN, grounds) > worstOn(better, grounds) ? BETWEEN : better;
-  return worstOn(best, grounds) >= Math.max(LINE_SEEN, worstOn(c, grounds)) ? best : c;
+  // None is seen well on all of them: the one, any grey too, that is seen best where it is seen worst.
+  return [better, BETWEEN, ...GREYS].reduce((best, o) => (worstOn(o, grounds) > worstOn(best, grounds) ? o : best), c);
 }
 
 /** With a size of the element's own the words of the lines, and the paper under them, are smaller than Mermaid set them: about their middle. */
@@ -163,6 +172,8 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
   /** What has been filled so far, the topmost last. */
   const grounds: { box: Box; color: string }[] = [];
   let coloured = false;
+  /** The fills that the text writes, as they are seen. */
+  const writtenFills = new Set<string>();
   /** What is right under some points, each colour once; `along`: under the line through them. (A line that ends at a box's edge may be a hair outside it.) */
   const under = (points: readonly Point[], along = false): string[] => {
     const all = boxOf(points), near = grounds.filter(({ box: b }) => all.x <= b.x + b.width + 1 && all.x + all.width >= b.x - 1 && all.y <= b.y + b.height + 1 && all.y + all.height >= b.y - 1);
@@ -192,8 +203,9 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
       // (The number in a line's dot is not in the line's colour, but on it.)
       const written = p.said ?? (NUMBER.test(p.role) ? null : lineOf(p, role)?.value ?? null), color = written ?? labelColor({ strokeColor: inkOf(p, role) });
       // (A colour of the text's own is mended on the paper too, and a number, whose dot may be of the paper's colour.)
-      const seen = seenOn(color, on, written || NUMBER.test(p.role) || inkOfTheme(role) ? '' : paper, written ? LINE_SEEN : WORDS_SEEN);
-      out.push({ type: 'text', part: p, color: seen, was: written && seen !== written ? written : null });
+      const least = !written && (NUMBER.test(p.role) || on.some((g) => writtenFills.has(g))) ? WORDS_SEEN : LINE_SEEN;
+      const seen = seenOn(color, on, written || NUMBER.test(p.role) || inkOfTheme(role) ? '' : paper, least);
+      out.push({ type: 'text', part: p, color: seen, was: written && seen !== written ? written : null, on });
       continue;
     }
     const points = pointsOf(p);
@@ -201,7 +213,7 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
     const box = boxOf(points);
     if (isPill(p)) {
       grounds.push({ box, color: paper });
-      out.push({ type: 'shape', part: p, role, stroke: null, width: 0, dash: 'solid', fill: paper, paper: true, fillStyle: 'solid', roughness: 0 });
+      out.push({ type: 'shape', part: p, role, stroke: null, width: 0, dash: 'solid', fill: paper, paper: true, fillStyle: 'solid', roughness: 0, ground: paper, on: [] });
       continue;
     }
     const head = HEAD.test(p.role), ring = p.form === 'ellipse' && p.width < SMALL_RING, open = OPEN.test(p.role) || (head && p.form === 'ellipse' && ring && /\b(zeroOrOne|zeroOrMore)\b/.test(p.role));
@@ -243,10 +255,11 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
     const themed = (v: Said<string> | null): boolean => { const by = v?.said ? v : lineOf(p, role); return by ? by.theme ?? false : inkOfTheme(role); };
     const mendStroke = stroke !== null && (!saidOf(p.stroke) || themed(p.stroke)), mendFill = inky && fill !== null && (!saidFill || themed(p.fill));
     const framed = role === 'frame' && p.form === 'line' && p.thing ? frameOn(p) : null;
-    if ((mendStroke || mendFill) && (coloured || themed(p.stroke) || themed(p.fill))) {
+    let on: readonly string[] = [paper];
+    if (coloured || themed(p.stroke) || themed(p.fill)) {
       const inner = DIVIDER.test(p.role) || inky || head || (!p.fill && !!within), edge = role !== 'line' && !inner && p.form !== 'line';
       const middle: Point[] = [[box.x + box.width / 2, box.y + box.height / 2]];
-      const on = framed ?? (edge || points.length < 2 ? under(points) : p.form === 'ellipse' || (head && p.fill) || BAR.test(p.role) ? under(middle) : under(points, true));
+      on = framed ?? (edge || points.length < 2 ? under(points) : p.form === 'ellipse' || (head && p.fill) || BAR.test(p.role) ? under(middle) : under(points, true));
       // (On the paper alone what was picked stays; what a theme of the text brings was made for another paper.)
       const mend = (c: string, v: Said<string> | null, grounds: readonly string[]): string => (themed(v) || on.some((g) => g !== paper) ? seenOn(c, grounds, '', LINE_SEEN) : c);
       // An outline is seen by its fill, when that is; else it is to be seen on what is round it, and on the fill.
@@ -257,6 +270,7 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
     const ground = inky && !head ? fill : own;
     if (ground) {
       grounds.push({ box, color: ground });
+      if (saidFill) writtenFills.add(ground);
       coloured ||= ground !== paper;
     }
     // (A table's lines come with its outline once more.)
@@ -265,8 +279,27 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
     out.push({
       type: 'shape', part: p, role, stroke, width: stroke ? width : 0, fill, paper: onlyPaper, fillStyle, ...lined,
       dash: head ? 'solid' : p.dash ? (p.dash[0] <= 2 ? 'dotted' : 'dashed') : role === 'line' ? 'solid' : look[role]?.strokeStyle ?? 'solid',
-      roughness: head || ring ? Math.min(CALM, el.roughness) : el.roughness, ...(d === undefined || (p.form === 'path' && d === p.d) ? {} : { d }),
+      roughness: head || ring ? Math.min(CALM, el.roughness) : el.roughness, ground: own, on, ...(d === undefined || (p.form === 'path' && d === p.d) ? {} : { d }),
     });
   }
   return out;
 }
+
+/** Whether the text writes the colour itself (not the theme it names). */
+export const writtenItself = (v: Said<string> | null): boolean => !!v?.said && !v.theme;
+/**
+ * The one colour for a shape or a line and the words on it, as konai's own have (labels.ts) — released, it is to be one
+ * thing to go on with, even if a colour changes a little: the line's, when the words are seen in it; else the words' own.
+ * Null: the text writes the words another colour, or there is none that both are seen in. `on`: what is under the words
+ * there (not given: what was under them); 'transparent': no line, the words in the usual ink.
+ */
+export function inkForBoth(line: PaintedShape, words: readonly Pick<PaintedText, 'color' | 'on' | 'part'>[], on: readonly string[] = [...new Set(words.flatMap((w) => w.on))]): string | null {
+  const shown = labelColor({ strokeColor: line.stroke ?? 'transparent' });
+  if (words.some((w) => w.color !== shown && w.part.said !== null && !w.part.theme)) return null;
+  if (words.every((w) => w.color === shown) || worstOn(shown, on) >= LINE_SEEN) return line.stroke ?? 'transparent';
+  if (line.stroke === null) return null;
+  // (A box is seen by its line on its fill, or by its fill; a line only where it runs.)
+  return words.map((w) => w.color).find((c) => worstOn(c, line.ground ? on : [...on, ...line.on]) >= LINE_SEEN) ?? null;
+}
+/** How wide a line is drawn once it is released: a mind map's branch as a usual line — thick, konai's short curves have rough edges. */
+export const releasedWidth = (q: PaintedShape): number => (/\bmindmap-edges\b/.test(q.part.thing?.section ?? '') && !q.part.strokeWidth.said ? q.width / Math.min(THICKEST, Math.max(1, (q.part.strokeWidth.value ?? USUAL_WIDTH) / USUAL_WIDTH)) : q.width);

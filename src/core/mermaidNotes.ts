@@ -57,7 +57,7 @@ const SAID: readonly (readonly [RegExp, string])[] = [
   [/lines with no head/, '矢じりの無い線や × の線（矢印になりました）'], [/round (or|and) crossed/, '丸や × の線の端（矢じりになりました）'],
   [/open triangles/, '白抜きの三角とひし形（塗った三角になりました）'], [/dashes of relations/, '関係の点線'], [/may be none/, '「0 か 1」「1 以上」の区別'],
   [/shapes of the nodes|is drawn as|shape .*(left out|not known)/, '箱の形'], [/icons and classes/, 'アイコンやクラス'], [/static members/, 'static の下線'], [/abstract members/, 'abstract の斜体'],
-  [/bold, slanted/, '太字・斜体・下線'], [/\bclick\b/, 'クリックの動き'], [/unseen link/, '見えない線'], [/\bdirection\b/, '囲みの中の向き'], [/\btitle\b/, '題'],
+  [/in another colour than the line/, '文字と線の色の違い（1 色になりました）'], [/bold, slanted/, '太字・斜体・下線'], [/\bclick\b/, 'クリックの動き'], [/unseen link/, '見えない線'], [/\bdirection\b/, '囲みの中の向き'], [/\btitle\b/, '題'],
   [/linkStyle|classDef|\bclass\b|\bstyle\b|only fill and stroke|colour|stroke:none/, '色や線の指定'], [/could not be read|is not drawn|transform/, '読めなかった形'],
 ];
 /**
