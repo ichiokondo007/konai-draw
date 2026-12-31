@@ -10,7 +10,7 @@ import { DEFAULT_FONT } from './fonts.ts';
 import { fitToBox } from './hit.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, canHoldLabels, labelBoxes, labelsFit } from './labels.ts';
 import type { LabeledElement } from './labels.ts';
-import { LINE_WORDS } from './mermaidPaint.ts';
+import { lineWords } from './mermaidElement.ts';
 import { TABLE_FONT_SIZE, TABLE_PAD_X, fitTable } from './table.ts';
 import type { DrawElement } from './types.ts';
 
@@ -39,12 +39,18 @@ const headOnWords = (el: DrawElement, measure: MeasureFn): number => (!isLinear(
   return Math.min(wide, high);
 }))));
 
+/** How many of the words of lines are over a box (not a frame). */
+function wordsOverBoxes(elements: readonly DrawElement[], measure: MeasureFn): number {
+  const boxes = elements.filter((el) => !isLinear(el) && !isFrame(el)).map((el) => bounds(el));
+  return elements.reduce((n, el) => (isLinear(el) && el.label ? n + labelBoxes(el, measure).reduce((m, a) => m + boxes.filter((b) => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 2 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 2).length, 0) : n), 0);
+}
+
 /**
  * `elements` (as an operation of theirs drew them) with the words of the boxes `size` big, those of the lines as much
  * smaller as a diagram has them. `natural`: the size of the words that the boxes were made for.
  */
 export function wordsSized(elements: readonly DrawElement[], size: number, natural: number, measure: MeasureFn): DrawElement[] {
-  const small = Math.round(size * LINE_WORDS * 100) / 100;
+  const small = lineWords(size);
   const made = (k: number): DrawElement[] => elements.map((el): DrawElement => {
     const from = bounds(el), to = k === 1 ? el : fitToBox(el, from, { x: from.x * k, y: from.y * k, width: from.width * k, height: from.height * k });
     if (to.type === 'table') {
@@ -56,7 +62,8 @@ export function wordsSized(elements: readonly DrawElement[], size: number, natur
     if (!canHoldLabels(to) || !to.labels) return to;
     return isFrame(to) ? titled(to, size, k, measure) : sizedAs(to, size, DEFAULT_LABEL_SIZE);
   });
-  const fits = (list: readonly DrawElement[]): boolean => list.every((el, i) => isFrame(el) || (linesIn(el, measure) <= linesIn(elements[i], measure)
+  const over = wordsOverBoxes(elements, measure);
+  const fits = (list: readonly DrawElement[]): boolean => wordsOverBoxes(list, measure) <= over && list.every((el, i) => isFrame(el) || (linesIn(el, measure) <= linesIn(elements[i], measure)
     && (labelsFit(el, measure) || !labelsFit(elements[i], measure)) && headOnWords(el, measure) <= headOnWords(elements[i], measure) + 1));
   let out: DrawElement[] = [];
   for (const more of ROOMIER) if (fits(out = updateBoundArrows(made((size / natural) * more)))) break;

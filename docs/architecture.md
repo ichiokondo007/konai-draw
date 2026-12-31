@@ -1179,7 +1179,7 @@ sequenceDiagram
 - 描けない文は、枠の中に行の番号と理由を出す。文は残る。
 - 文に書いた色は、同じ文を 3 つのテーマで描いて（`others`）、どれでも同じ所（`said`）とする。Mermaid が自分で付ける色は使わない。
 - 最後の色・塗り・太さは `core/mermaidPaint.ts` の `paintMermaid` だけが決める（文の色 → `look` の役 → 要素の項目 → 既定）。見た目を変える所（パネル・`update`・スタイルの貼り付け・テーマ・新しい図）は `core/mermaidLook.ts` を通る：選んだ項目は要素に入れて `look` から消し、テーマは `look` に入れる。キャンバス・プレビュー・PNG／SVG・解除・警告が同じ結果を使う。結果は `render/mermaid.ts` が見た目の項目ごとに覚え、動かすだけなら作り直さない。
-- `look`（役ごとの見た目）・`labelSize`・`labelFont` は無くてよい。無ければ 14・konai-font（0.9.10 の図）。新しい図は `newWords`（20 とテーマの書体）。変えるときは `mermaidLook.ts` の `withWords` が並べ直し、`withMermaidCode` が左上と倍率を保つ。Mermaid を読む前は変えない。折り返しの幅は 14 を基準に大きさと同じ割合で変え、行の折れ方を 14 のときとそろえる（`widthsFor`。線の文字と状態図のメモは 200 px のまま）。
+- `look`（役ごとの見た目）・`labelSize`・`labelFont` は無くてよい。無ければ 14・konai-font（0.9.10 の図）。新しい図は `newWords`（20 とテーマの書体）。変えるときは `mermaidLook.ts` の `withWords` が並べ直し、`withMermaidCode` が左上と倍率を保つ。Mermaid を読む前は変えない。折り返しの幅は 14 を基準に大きさと同じ割合で変え、行の折れ方を 14 のときとそろえる（`widthsFor`。線の文字と状態図のメモは 200 px のまま）。線の文字の大きさは `lineWords`。14 以外では、またがるメモの言葉が入るまで人の間を広げ（`apartFor`）、枠の外に出た言葉まで枠を広げる（`framed`）。
 - 1 行の文字は `runs`（太字・斜体・下線の続き）を順に描く。
 - 選ぶ・動かす・線の相手（`isBindable`）は箱だけで決める。Mermaid の読み込み前でも、描けない文でも同じ。縦横比は `core/hit.ts` の `resizeRotated`・`fitToBox` と `core/ops.ts` の `update` が保つ。
 - **MCP**：`{ op: 'mermaid', text, key?, x?, y? }`（`core/ops.ts`）が要素を 1 つ作る。同じ `key`（か id）なら `withMermaidCode` で文を置き換える。`applyOps` は同期なので、`mcp/tools.ts` の `readyMermaid` が、操作と図の中の文を先に読む。描けない図は `notesFor` が `mermaid not drawn: …` と警告し、`render`・`export` は `undrawnMermaid` を結果に添える。文に書いた文字の色を見えるように直したときは、操作の結果に `mendedWords` の 1 行を入れる。

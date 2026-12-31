@@ -7,6 +7,7 @@ import { DEFAULT_STYLE } from './elements.ts';
 import { DEFAULT_FONT } from './fonts.ts';
 import { labelColor } from './labels.ts';
 import { fillCoverage } from './look.ts';
+import { lineWords } from './mermaidElement.ts';
 import type { MermaidPart, MermaidShapePart, MermaidTextPart, Said } from './mermaidParts.ts';
 import { pathStrokes } from './svgPath.ts';
 import { tableMeasure } from './textWidth.ts';
@@ -65,8 +66,6 @@ const MAX_WIDTH = 64;
 /** Rings narrower than this, and heads, are drawn calmly, however rough the rest is. */
 const SMALL_RING = 18, CALM = 0.4;
 const HEAD_WIDTH = 2;
-/** The words of a line to those of a box, as konai's own two sizes are. */
-export const LINE_WORDS = 14 / 20;
 /** Where a line of words has its middle above its baseline, as a share of its size (as Mermaid sets it: mermaidEngine.ts). */
 export const WORDS_MIDDLE = 0.256;
 
@@ -122,9 +121,10 @@ function seenOn(c: string, grounds: readonly string[], paper: string, least: num
   return [better, BETWEEN, ...GREYS].reduce((best, o) => (worstOn(o, grounds) > worstOn(best, grounds) ? o : best), c);
 }
 
-/** With a size of the element's own the words of the lines, and the paper under them, are smaller than Mermaid set them: about their middle. */
-function smaller(parts: readonly MermaidPart[], size: number | undefined): readonly MermaidPart[] {
-  if (size === undefined) return parts;
+/** With a size of the element's own the words of the lines, and the paper under them, are smaller than Mermaid set them (`lineWords`): about their middle. */
+export function wordsPainted(parts: readonly MermaidPart[], size: number | undefined): readonly MermaidPart[] {
+  const k = size === undefined ? 1 : lineWords(size) / size;
+  if (k === 1) return parts;
   const middles = new Map<unknown, number>();
   for (const p of parts) if (p.type === 'shape' && p.form === 'rect' && isPill(p) && !middles.has(p.thing)) middles.set(p.thing, p.y + p.dy + p.height / 2);
   // (Not where the text says how big they are, nor what Mermaid sets in a size of its own.)
@@ -132,12 +132,12 @@ function smaller(parts: readonly MermaidPart[], size: number | undefined): reado
   return parts.map((p): MermaidPart => {
     if (partRole(p) !== 'line' || !given.has(p.thing) || (p.type === 'text' && NUMBER.test(p.role))) return p;
     if (p.type === 'text') {
-      const mid = p.y - p.size * WORDS_MIDDLE, about = middles.get(p.thing) ?? mid, now = p.size * LINE_WORDS;
-      return { ...p, size: now, y: about + (mid - about) * LINE_WORDS + now * WORDS_MIDDLE };
+      const mid = p.y - p.size * WORDS_MIDDLE, about = middles.get(p.thing) ?? mid, now = p.size * k;
+      return { ...p, size: now, y: about + (mid - about) * k + now * WORDS_MIDDLE };
     }
     if (!isPill(p) || p.form !== 'rect') return p;
-    const width = p.width * LINE_WORDS, height = p.height * LINE_WORDS;
-    return { ...p, x: p.x + (p.width - width) / 2, y: p.y + (p.height - height) / 2, width, height, radius: p.radius * LINE_WORDS };
+    const width = p.width * k, height = p.height * k;
+    return { ...p, x: p.x + (p.width - width) / 2, y: p.y + (p.height - height) / 2, width, height, radius: p.radius * k };
   });
 }
 
@@ -146,7 +146,7 @@ function smaller(parts: readonly MermaidPart[], size: number | undefined): reado
  * nothing are left out. `paper`: the colour under the diagram. `scale`: how much bigger than 1:1 it is drawn.
  */
 export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper: string, scale = 1): Painted[] {
-  const parts = smaller(given, el.labelSize), look = el.look ?? {}, thinner = Math.min(1, scale);
+  const parts = wordsPainted(given, el.labelSize), look = el.look ?? {}, thinner = Math.min(1, scale);
   /** (With no line colour — なし — nothing of a diagram would be seen: the ink that is, instead.) */
   const strokeOf = (r: MermaidRole): string => {
     const c = look[r]?.strokeColor ?? el.strokeColor;

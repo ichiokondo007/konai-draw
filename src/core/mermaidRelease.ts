@@ -15,7 +15,7 @@ import type { KindRecord } from './kindBase.ts';
 import { DEFAULT_LINE_LABEL_SIZE, LINE_LABEL_GAP, canHoldLabels, labelBoxes, labelColor } from './labels.ts';
 import { renderMermaid } from './mermaidEngine.ts';
 import { RELEASE_NOTES, unlooked, unreadable } from './mermaidNotes.ts';
-import { mermaidSet, USUAL_SIZE } from './mermaidElement.ts';
+import { lineWords, mermaidSet, USUAL_SIZE } from './mermaidElement.ts';
 import { inkForBoth, paintMermaid, releasedFill, releasedWidth, writtenItself } from './mermaidPaint.ts';
 import type { Painted, PaintedShape, PaintedText } from './mermaidPaint.ts';
 import { faultOf, partsOrWhy } from './mermaidParts.ts';
@@ -194,15 +194,17 @@ function saysAll(op: Fields, parts: MermaidParts, elements: readonly DrawElement
  * the middle between them; the boxes of a flowchart side by side with two lines between the same two (there and
  * back), whose words are to be clear of the other's head.
  */
-function roomFor(op: Fields, measure: MeasureFn, font: string): Fields {
+function roomFor(op: Fields, measure: MeasureFn, font: string, size: number | undefined): Fields {
+  // (Small words of lines are nearly as big as those of the boxes, by whose size the drawing is then made smaller.)
+  const more = size === undefined ? 1 : Math.max(1, lineWords(size) / DEFAULT_LINE_LABEL_SIZE / (size / madeFor(op)));
   if (op.op === 'diagram' && (op.layout === 'LR' || op.layout === 'RL')) {
     const edges = listOf(op.edges), pair = (e: Fields): string => JSON.stringify([String(e.from), String(e.to)].sort());
     const beside = edges.filter((e) => edges.some((o) => o !== e && pair(o) === pair(e)));
     const wide = Math.max(0, ...beside.flatMap((e) => String(e.label ?? '').split('\n').map((l) => measure(l, DEFAULT_LINE_LABEL_SIZE, font))));
-    return wide ? { ranksep: Math.ceil(wide + 2 * (ARROWHEAD_SIZES.medium + 2 * LINE_LABEL_GAP)) } : {};
+    return wide ? { ranksep: Math.ceil((wide + 2 * (ARROWHEAD_SIZES.medium + 2 * LINE_LABEL_GAP)) * more) } : {};
   }
   const widest = Math.max(0, ...listOf(op.relations).flatMap((r) => String(r.label ?? '').split('\n').map((l) => measure(`${l}（1 : 多）`, DEFAULT_LINE_LABEL_SIZE, font))));
-  return widest ? { ranksep: Math.max(120, Math.ceil(widest + 2 * LINE_LABEL_GAP) * 2) } : {};
+  return widest ? { ranksep: Math.max(120, Math.ceil((widest + 2 * LINE_LABEL_GAP) * more) * 2) } : {};
 }
 const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
 
@@ -316,7 +318,7 @@ function released(el: MermaidElement, ctx: ReleaseContext): Released | string {
   const read = drawn.kind === 'state' || drawn.kind === 'class' ? null : mermaidShapes(el.code);
   if (read?.ok && plainWords(el, parts) && sameThings(read.op, parts)) {
     const names = new Names(keys);
-    const font = el.labelFont ?? DEFAULT_FONT, done = ctx.draw({ ...renamed(read.op, names, ctx.kinds, keys), ...roomFor(read.op, ctx.measure, font) }, { ...DEFAULT_STYLE, strokeColor: el.strokeColor }, font);
+    const font = el.labelFont ?? DEFAULT_FONT, done = ctx.draw({ ...renamed(read.op, names, ctx.kinds, keys), ...roomFor(read.op, ctx.measure, font, el.labelSize) }, { ...DEFAULT_STYLE, strokeColor: el.strokeColor }, font);
     // (One that says no size — of before — has konai's own sizes now.)
     const shapes = typeof done === 'string' ? [] : el.labelSize === undefined ? wordsInFont(done.elements, font) : wordsSized(wordsInFont(done.elements, font), el.labelSize, madeFor(read.op), ctx.measure);
     let made: DrawElement[] | null = null;

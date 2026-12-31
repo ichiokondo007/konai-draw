@@ -7,7 +7,7 @@ import { applyStyleTo, pickStyle } from '../src/core/clipboard.ts';
 import { DEFAULT_STYLE, createElement } from '../src/core/elements.ts';
 import { FONTS } from '../src/core/fonts.ts';
 import { loadMermaid, renderMermaid } from '../src/core/mermaidEngine.ts';
-import { createMermaidElement, mermaidSet } from '../src/core/mermaidElement.ts';
+import { createMermaidElement, lineWords, mermaidSet } from '../src/core/mermaidElement.ts';
 import { mermaidWrites } from '../src/core/mermaidLook.ts';
 import { paintMermaid } from '../src/core/mermaidPaint.ts';
 import type { PaintedShape } from '../src/core/mermaidPaint.ts';
@@ -158,6 +158,52 @@ test('a new diagram is no bigger than its words are: shown whole in a window, th
   for (const [kind, text] of Object.entries({ ...TEXTS, ...full })) {
     const [old, now] = [14, 20].map((size) => { const r = renderMermaid(text, { size }); assert.ok(r.ok); return r; });
     assert.ok(Math.max(now.width / old.width, now.height / old.height) <= 20 / 14 + 0.01, `${kind} ${now.width / old.width} ${now.height / old.height}`);
+  }
+});
+
+test('the words of a line: 0.7 of the boxes\', not below 14, nor above theirs; 14 picked is as none picked', () => {
+  assert.deepEqual([10, 14, 18, 20, 36].map(lineWords), [10, 14, 14, 14, 25.2]);
+  const old = place(FLOW), { labelSize: _was, ...none } = old, before = isDiagram(run([{ ...none, ...(({ width, height }) => ({ width, height, naturalWidth: width, naturalHeight: height }))(renderFlow(14, 'konai-font')) } as MermaidElement], [{ op: 'update', id: 'plan', set: { strokeWidth: 2 } }]).elements[0]);
+  const shown = (el: MermaidElement) => paintMermaid(mermaidParts(drawnOf(el)).parts, el, '#ffffff');
+  let el = before;
+  for (const size of [18, 14]) el = isDiagram(run([el], [{ op: 'update', id: 'plan', set: { labelSize: size } }]).elements[0]);
+  assert.equal(el.width, before.width);
+  assert.deepEqual(shown(el), shown(before));
+});
+
+/** Words and boxes beyond the frame of a diagram (px); notes narrower than their words. */
+function beyond(text: string, set: { size: number; font: string }): string[] {
+  const drawn = renderMermaid(text, set);
+  assert.ok(drawn.ok, drawn.ok ? '' : drawn.reason);
+  const all = paintMermaid(mermaidParts(drawn).parts, createMermaidElement(text, drawn, 0, 0, Math.random, set), '#ffffff'), bad: string[] = [];
+  for (const { type, part: p } of all) {
+    if (type === 'shape' && p.form !== 'rect') continue;
+    const wide = p.type === 'text' ? tableMeasure(p.text, p.size, set.font) : p.form === 'rect' ? p.width : 0;
+    const x = p.type === 'text' ? p.x - (p.anchor === 'start' ? 0 : p.anchor === 'end' ? wide : wide / 2) : p.form === 'rect' ? p.x + p.dx : 0;
+    const [top, bottom] = p.type === 'text' ? [p.y - p.size * 0.88, p.y + p.size * 0.37] : p.form === 'rect' ? [p.y + p.dy, p.y + p.dy + p.height] : [0, 0];
+    if (x < -0.5 || top < -0.5 || x + wide > drawn.width + 0.5 || bottom > drawn.height + 0.5) bad.push(`out: ${p.type === 'text' ? p.text : p.role}`);
+    if (p.type !== 'text' || p.thing?.section !== 'notes') continue;
+    const [note] = all.flatMap((o) => (o.type === 'shape' && o.part.form === 'rect' && o.part.thing === p.thing ? [o.part] : []));
+    if (!note || x < note.x + note.dx + 5 || x + wide > note.x + note.dx + note.width - 5) bad.push(`note: ${p.text}`);
+  }
+  return bad;
+}
+
+test('the notes of a sequence diagram hold their words, over one, two or three of its people or beside them', () => {
+  const people = 'sequenceDiagram\n participant A as Alice\n participant B as Bob\n participant C as Carol\n A->>B: hi\n B->>C: x';
+  for (const says of ['This talk is encrypted end to end', '在庫を確かめてから返事をする', '在庫を確かめてから返事をする、この文はとても長くて二人の間には収まりません']) for (const { id: font } of FONTS) for (const size of [18, 20, 36, 72]) {
+    for (const where of ['over A,B', 'over C,B', 'over A,C', 'over B', 'left of A', 'right of C', 'right of A']) for (const text of [`${people}\n Note ${where}: ${says}`, `${people}\n loop 毎日\n Note ${where}: ${says}\n end`]) assert.deepEqual(beyond(text, { size, font }), [], `${font} ${size} ${where}`);
+  }
+  for (const said of ['%%{init: {"sequence": {"actorMargin": 60}}}%%\n', '---\nconfig:\n  sequence:\n    actorMargin: 60\n---\n']) assert.deepEqual(beyond(`${said}${people}\n Note over A,B: This talk is encrypted end to end`, { size: 20, font: 'konai-font' }), []);
+  // What fits is not set further apart.
+  const wide = (text: string): number => { const r = renderMermaid(text, { size: 20 }); assert.ok(r.ok); return r.width; };
+  assert.equal(wide(`${people}\n Note over A,B: 短い`), wide(people));
+});
+
+test('long words of a line from a box to itself are in the frame', () => {
+  const says = 'とても長い自分への矢印の言葉でおよそ三十字ほどあるものです。';
+  for (const text of ['TD', 'LR', 'BT', 'RL'].map((d) => `flowchart ${d}\n a -->|${says}| a\n a --> b`).concat(`stateDiagram-v2\n a --> a : ${says}`, `stateDiagram-v2\n direction LR\n b --> a\n a --> a : ${says}`, `erDiagram\n A ||--o{ A : "${says}"`, `erDiagram\n direction LR\n B ||--o{ A : x\n A ||--o{ A : "${says}"`, `classDiagram\n A --> A : ${says}`, `classDiagram\n direction LR\n B --> A\n A "1" --> "many" A : ${says}`, `sequenceDiagram\n A->>B: x\n B->>B: ${says}`)) {
+    for (const { id: font } of FONTS) for (const size of [18, 20, 36, 72]) assert.deepEqual(beyond(text, { size, font }), [], `${font} ${size} ${text}`);
   }
 });
 

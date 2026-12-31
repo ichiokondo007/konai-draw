@@ -4,7 +4,7 @@
 import { newElement } from './elements.ts';
 import type { Rng } from './elements.ts';
 import { isFontId } from './fonts.ts';
-import { DEFAULT_LABEL_SIZE, isSize } from './labels.ts';
+import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, isSize } from './labels.ts';
 import { readFillAngle, readFillDensity } from './look.ts';
 import { keepTurnedCorner } from './rotate.ts';
 import { readRoles } from './theme.ts';
@@ -19,8 +19,10 @@ export const MERMAID_ROLES: readonly MermaidRole[] = ['box', 'frame', 'line', 't
 
 /** The size of its words (px at 1:1) and their font, as they are given to Mermaid; left out: the usual ones. */
 export interface MermaidSet { size?: number; font?: string }
-/** The words' size of a diagram that says none (as every one was until 0.9.10), and of a new one: a shape's (its lines' words are as much smaller as a line's are: mermaidPaint.ts). */
+/** The words' size of a diagram that says none (as every one was until 0.9.10), and of a new one: a shape's (its lines' words: lineWords). */
 export const USUAL_SIZE = 14, NEW_SIZE = DEFAULT_LABEL_SIZE;
+/** How big the words of the lines are where those of the boxes are `size`: as much smaller as konai's own two sizes are, but not below the usual size, nor above the boxes' own. */
+export const lineWords = (size: number): number => Math.min(size, Math.max(USUAL_SIZE, Math.round(size * (DEFAULT_LINE_LABEL_SIZE / DEFAULT_LABEL_SIZE) * 100) / 100));
 /** What an element's words are drawn in: what renderMermaid is to be given with its text. */
 export const mermaidSet = (el: Pick<MermaidElement, 'labelSize' | 'labelFont'>): MermaidSet => ({ ...(el.labelSize === undefined ? {} : { size: el.labelSize }), ...(el.labelFont === undefined ? {} : { font: el.labelFont }) });
 
