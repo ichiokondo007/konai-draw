@@ -100,8 +100,8 @@ const SHAPE_LABELS: Required<Pick<ShapeElement, 'labels' | 'labelSize' | 'labelF
   labels: { center: 'D30V30F5\n12V→5V', topRight: 'VOUT', bottomLeft: 'GND' }, labelSize: 20, labelFont: 'konai-font',
 };
 /** A label on every line and arrow, on the line, in another font. */
-const LINE_LABEL: Required<Pick<LinearElement, 'label' | 'labelSide' | 'labelSize' | 'labelFont'>> = {
-  label: '+12V→VIN', labelSide: 'on', labelSize: 14, labelFont: 'yomogi',
+const LINE_LABEL: Required<Pick<LinearElement, 'label' | 'labelSide' | 'labelAt' | 'labelSize' | 'labelFont'>> = {
+  label: '+12V→VIN', labelSide: 'on', labelAt: 0.4, labelSize: 14, labelFont: 'yomogi',
 };
 
 export function fullElements(): FullElements {

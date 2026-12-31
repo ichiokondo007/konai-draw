@@ -146,6 +146,7 @@
       "arrowheadSize": "medium",
       "label": "+12V→VIN",
       "labelSide": "on",
+      "labelAt": 0.4,
       "labelSize": 14,
       "labelFont": "yomogi"
     },
@@ -190,6 +191,7 @@
       "arrowheadSize": "small",
       "label": "+12V→VIN",
       "labelSide": "on",
+      "labelAt": 0.4,
       "labelSize": 14,
       "labelFont": "yomogi"
     },
@@ -230,6 +232,7 @@
       "arrowheadSize": "medium",
       "label": "+12V→VIN",
       "labelSide": "on",
+      "labelAt": 0.4,
       "labelSize": 14,
       "labelFont": "yomogi"
     },
@@ -613,6 +616,7 @@
       "arrowheadSize": "large",
       "label": "+12V→VIN",
       "labelSide": "on",
+      "labelAt": 0.4,
       "labelSize": 14,
       "labelFont": "yomogi"
     },
@@ -661,6 +665,7 @@
       "arrowheadSize": "medium",
       "label": "+12V→VIN",
       "labelSide": "on",
+      "labelAt": 0.4,
       "labelSize": 14,
       "labelFont": "yomogi"
     },
@@ -1181,6 +1186,7 @@
       ],
       "label": "+12V→VIN",
       "labelSide": "on",
+      "labelAt": 0.4,
       "labelSize": 14,
       "labelFont": "yomogi"
     },
