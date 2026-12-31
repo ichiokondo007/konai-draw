@@ -14,7 +14,7 @@ import { blockArrowPoints } from './core/blockArrow.ts';
 import { bracePath } from './core/brace.ts';
 import { FILLABLE_EFFECTS, effectParts, partPath } from './core/effects.ts';
 import { linePath } from './core/route.ts';
-import { arrowheadPoints } from './core/arrowheads.ts';
+import { arrowheadPoints, lineDots } from './core/arrowheads.ts';
 import { canHoldLabels } from './core/labels.ts';
 import type { ImageSource } from './imageStore.ts';
 import { ACCENT, TracedPath, cache, drawFillBitmap, fillOptions, roundedRectPath } from './render/shared.ts';
@@ -187,12 +187,16 @@ function shapeDrawables(rc: RoughCanvas, el: Built, o: Options, outlineOnly: boo
       const ends: readonly ('start' | 'end')[] = ['start', 'end'];
       for (const end of ends) {
         const kind = end === 'start' ? el.startArrowhead : el.endArrowhead;
-        const head = kind ? arrowheadPoints(el, end) : null;
+        const head = kind && kind !== 'dot' ? arrowheadPoints(el, end) : null;
         if (!head) continue;
         const [tip, a, b] = head;
         // ＜: two strokes back from the tip; ▲: a triangle filled with the line's colour.
         if (kind === 'triangle') list.push(g.polygon([tip, a, b], { ...headOpts, fill: el.strokeColor, fillStyle: 'solid' }));
         else for (const [px, py] of [a, b]) list.push(g.line(tip[0], tip[1], px, py, headOpts));
+      }
+      // ●: filled with the line's colour, its outline inside its radius; with little wobble, as it is small.
+      for (const { center: [cx, cy], radius } of lineDots(el)) {
+        list.push(g.circle(cx, cy, Math.max(1, 2 * radius - el.strokeWidth), { ...headOpts, roughness: Math.min(el.roughness, 0.4), fill: el.strokeColor, fillStyle: 'solid' }));
       }
       return list;
     }

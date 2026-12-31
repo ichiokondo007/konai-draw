@@ -688,7 +688,7 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
       out = withTriangleDirection(out, to);
     } else if ((STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) {
       const value = k === 'strokeColor' || k === 'backgroundColor' ? color(v, k) : k === 'fontFamily' ? fontIn(v, k) : v;
-      if ((k === 'startArrowhead' || k === 'endArrowhead') && value !== null && !isArrowhead(value)) throw new OpError(`${k} must be arrow, triangle or null`);
+      if ((k === 'startArrowhead' || k === 'endArrowhead') && value !== null && !isArrowhead(value)) throw new OpError(`${k} must be arrow, triangle, dot or null`);
       if (k === 'arrowheadSize' && !isArrowheadSize(value)) throw new OpError('arrowheadSize must be small, medium or large');
       if (k === 'smooth' && typeof value !== 'boolean') throw new OpError('smooth must be true or false');
       // Through the panel's own rules (a route made straight keeps its ends, a form remade from the hand points).

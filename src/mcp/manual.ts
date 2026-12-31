@@ -99,7 +99,7 @@ ${KIND_FORMS.manual}: numbered steps, a screen beside its step.`,
   in from / to says the same) and stays on it.
   from or to may be a line or arrow (a rail, see ports): the end drops onto it at its nearest point (toAt: 0..1 puts it at
   that share of the way along the line) and follows the line and the part. fromAnchor / toAnchor:[0..1, 0..1] puts an end
-  on that point of a shape (a share of its width and height; inside it too). Arrowheads: "arrow" (open), "triangle" (filled) or null;
+  on that point of a shape (a share of its width and height; inside it too). Arrowheads: "arrow" (open), "triangle" (filled), "dot" (●) or null;
   arrowheadSize: "small"|"medium"|"large" (both ends; line/arrow create and update take them too). Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
   side (left→right / top→bottom).
 - reconnect: {op:"reconnect", id, from?, to?, fromPort?, toPort?, fromRow?, toRow?, fromSide?, fromAt?, toSide?, toAt?, fromAnchor?, toAnchor?}

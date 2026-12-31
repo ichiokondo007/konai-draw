@@ -3345,6 +3345,20 @@ module.exports = async (ctx) => {
     await key('z', ['control']); await sleep(200);
     await sel(Ln.id); await sleep(150);
     await click('[data-prop="arrowheadSize"] [data-value="medium"]');
+    // ● (issue #73): the fourth of each row; filled with the line's colour.
+    const heads4 = await js(`['startArrowhead', 'endArrowhead'].map((p) => [...document.querySelectorAll('[data-prop="' + p + '"] button')].map((b) => b.dataset.value).join()).join('/')`);
+    await click('[data-prop="startArrowhead"] [data-value="dot"]');
+    const dotted = await get(Ln.id), dotPressed = await js(`document.querySelector('[data-prop="startArrowhead"] [data-value="dot"]').getAttribute('aria-pressed')`);
+    await key('Escape');
+    {
+      const img = await picture(), w = img.getSize().width, bits = img.toBitmap();
+      const dark = (x, y) => [0, 1, 2].every((k) => bits[(y * w + x) * 4 + k] < 140);
+      const [x, y] = seen(dotted)[0];
+      check('arrowheads: ● is the fourth of 始点 and 終点, a dot in the line\'s colour reaching back from the end', heads4 === 'none,arrow,triangle,dot/none,arrow,triangle,dot' && dotted.startArrowhead === 'dot' && dotPressed === 'true'
+        && dark(x + 9, y - 5) && dark(x + 9, y + 5) && !dark(x - 4, y) && !dark(x + 9, y - 13) && !dark(x + 26, y - 5), JSON.stringify([heads4, dotted.startArrowhead, dotPressed]));
+    }
+    await sel(Ln.id); await sleep(150);
+    await click('[data-prop="startArrowhead"] [data-value="none"]');
     await key('Escape');
     // A fan: one box's right side to three boxes in a column share their first section.
     await key('r'); await drag([[500, 560], [550, 590], [600, 620]]); const F = (await els()).at(-1); await key('Escape');

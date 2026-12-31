@@ -8,7 +8,7 @@ import { drawnPoints, hasPoints } from './elements.ts';
 import type { MeasureFn } from './elements.ts';
 import { unionDrawnBounds } from './fill.ts';
 import { labelBoxes } from './labels.ts';
-import { normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
+import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import type { Box, DrawElement, Point, Size, View } from './types.ts';
 import { MIN_ZOOM } from './view.ts';
 
@@ -41,7 +41,8 @@ export function sceneBounds(elements: readonly DrawElement[], measure: MeasureFn
   if (!drawn) return null;
   const labels = elements.flatMap((el) => labelBoxes(el, measure));
   // Arrowheads reach out past a line's points (half the line's width round each corner).
-  const heads = elements.flatMap((el) => (isLinear(el) ? arrowheadCorners(el).map(([px, py]): Box => {
+  const heads = elements.flatMap((el) => (isLinear(el) ? arrowheadCorners(el).map((corner): Box => {
+    const angle = normalizeAngle(el.angle), [px, py] = angle ? rotatePoint(corner, centerOf(el), angle) : corner;
     const r = el.strokeWidth / 2;
     return { x: px - r, y: py - r, width: 2 * r, height: 2 * r };
   }) : []));
