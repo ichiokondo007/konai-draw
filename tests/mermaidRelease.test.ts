@@ -7,7 +7,7 @@ import { endPoints, isLinear } from '../src/core/bindings.ts';
 import { DEFAULT_STYLE, bounds } from '../src/core/elements.ts';
 import { loadMermaid, renderMermaid } from '../src/core/mermaidEngine.ts';
 import { labelBoxes } from '../src/core/labels.ts';
-import { releasedWords } from '../src/core/mermaidNotes.ts';
+import { releasedWords, unreleasedWords } from '../src/core/mermaidNotes.ts';
 import { mermaidParts } from '../src/core/mermaidParts.ts';
 import { centerOf, outerBounds, rotatePoint, unionOuterBounds } from '../src/core/rotate.ts';
 import { pathStrokes } from '../src/core/svgPath.ts';
@@ -336,4 +336,20 @@ test('an SVG path as strokes: corners for small arcs and bends, curves with hand
   assert.ok(half.length > 6 && half.every(([x, y]) => Math.abs(Math.hypot(x - 50, y) - 50) < 0.01) && half.some(([, y]) => y < -49));
   assert.equal(pathStrokes('M0,0L1,1M5,5L6,6').length, 2);
   assert.deepEqual(pathStrokes('M0,0H10'), []);
+});
+
+test('a person is told why a diagram is not released, and what did not come along, without how it is written for an agent', () => {
+  const box = { op: 'create', element: { type: 'rectangle', key: 'box', x: 0, y: 0 } };
+  const refused = (els: readonly DrawElement[], op: Record<string, unknown>): string => { const r = applyOps(els, [op], ctx()); assert.ok(!r.ok); return r.error; };
+  const drawn = placed('flowchart LR\n a --> b'), broken = drawn.map((e) => (e.type === 'mermaid' ? { ...e, code: 'flowchart LR\n a --> [' } : e));
+  const extra = refused(drawn, { ...RELEASE, x: 1 });
+  assert.match(extra, /\{op:/, 'an agent is told the form');
+  const failures = ['flowchart LR\n a --> [', 'gantt\n title x'].map((code) => { const r = renderMermaid(code); assert.ok(!r.ok); return r; });
+  const told = [
+    ...[extra, refused(run([], [box]).elements, { ...RELEASE, key: 'box' }), refused(drawn, { ...RELEASE, key: 'none' }), refused(broken, RELEASE), 'mermaid: no\nThe form: {op:"mermaid", key, release:true}'].map(unreleasedWords),
+    ...failures.map(unreleasedWords),
+    ...['flowchart LR\n a --x b\n click a "https://example.com"', 'sequenceDiagram\n A->>A: self\n Note over A: n'].map((t) => releasedWords(release(t).warnings, ['「API」との線'])),
+  ];
+  for (const t of told) assert.ok(/^(解除できません|図形にしました)/.test(t) && t.length > 8 && !/\{op:|The form|release:true/.test(t), t);
+  assert.equal(unreleasedWords(extra), '解除できませんでした: mermaid: release goes with key alone');
 });

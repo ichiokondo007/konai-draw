@@ -76,7 +76,7 @@ const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
 
 const DRAW_LINES: Readonly<Record<string, string>> = {
   apply_ops: '図を編集しています', describe: '図を読んでいます', render: '図を確かめています', export: 'PNG に書き出しています',
-  list_icons: 'アイコンを探しています', list_templates: 'テンプレートを見ています', undo: '変更を戻しています',
+  list_icons: 'アイコンを探しています', list_templates: 'テンプレートを見ています', undo: '変更を戻しています', guide: '描き方を調べています',
 };
 
 /** A tool's use said in a few words; null for one not worth a line. */

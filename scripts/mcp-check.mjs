@@ -78,11 +78,14 @@ async function run(label, cmd, args, { full = true } = {}) {
     s.notify('notifications/initialized', {});
     const list = await s.request('tools/list', {});
     const names = (list.result?.tools ?? []).map((t) => t.name).sort();
-    // The part about Mermaid in the instructions: no longer than what it took the place of (9 lines, 700 characters), and the kinds named as they are drawn.
-    const part = /^A Mermaid text goes in[\s\S]*?(?=\n\n)/m.exec(init.result?.instructions ?? '')?.[0] ?? '';
+    // The instructions reach the model whole (Claude Code gives it their first 4,096 characters), with the kinds of Mermaid named as they are drawn; the guide has the rest.
+    const told = init.result?.instructions ?? '';
+    const part = /^\{op:"mermaid".*$/m.exec(told)?.[0] ?? '';
     const describeTakes = Object.keys((list.result?.tools ?? []).find((t) => t.name === 'describe')?.inputSchema?.properties ?? {});
-    check(`${label}: the instructions about Mermaid are no longer than before, and describe takes the file alone`, part.length > 0 && part.length <= 700 && part.split('\n').length <= 9 && ['flowchart', 'sequenceDiagram', 'erDiagram', 'mindmap', 'stateDiagram', 'classDiagram'].every((k) => part.includes(k)) && describeTakes.join() === 'file', `${part.length} characters, ${part.split('\n').length} lines; describe: ${describeTakes.join()}`);
-    check(`${label}: tools/list has the seven tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'export', 'list_icons', 'list_templates', 'render', 'undo']), JSON.stringify(names));
+    check(`${label}: the instructions are at most 3,800 characters and name the Mermaid diagrams that are drawn, and describe takes the file alone`, told.length > 0 && told.length <= 3800 && ['flowchart', 'sequenceDiagram', 'erDiagram', 'mindmap', 'stateDiagram', 'classDiagram'].every((k) => part.includes(k)) && describeTakes.join() === 'file', `${told.length} characters; ${part}; describe: ${describeTakes.join()}`);
+    check(`${label}: tools/list has the eight tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'export', 'guide', 'list_icons', 'list_templates', 'render', 'undo']), JSON.stringify(names));
+    const manual = await s.call('guide', {}), pins = await s.call('guide', { topic: 'ports' }), noTopic = await s.call('guide', { topic: 'nothing' });
+    check(`${label}: guide gives the whole manual, or a part; an unknown one is refused with the parts there are`, !manual?.isError && manual.content[0].text.length > 10000 && !pins?.isError && manual.content[0].text.includes(pins.content[0].text) && pins.content[0].text.includes('fromPort') && noTopic?.isError === true && noTopic.content[0].text.includes('ports'), JSON.stringify([pins, noTopic]).slice(0, 400));
     if (!full) return;
     const applied = await s.call('apply_ops', { file: 'check.konai', ops: [
       { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'API' }, style: { preset: 'card', color: 'skyBlue' } } },
@@ -422,11 +425,15 @@ async function runSettings(label, cmd, args) {
   try {
     const init = await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mcp-check', version: '1' } });
     const said = init.result?.instructions ?? '';
-    check(`${label}: the instructions list the themes (built in and the user's), the default, the fonts and both files' own words`,
-      ['- standard (標準)', '- pop (ポップ)', '- pencil (色鉛筆)', '- team (チーム): our colours', 'a new drawing is in mono', 'runs LR', 'klee-one (', 'Titles on every frame.', 'Labels in English.'].every((t) => said.includes(t)), said.slice(-900));
     s.notify('notifications/initialized', {});
+    // The names in the instructions; how to use them, and what else there is, in the guide.
+    const guide = (await s.call('guide', {}))?.content[0].text ?? '';
+    check(`${label}: the instructions name the themes (built in and the user's), the default and both files' own words; the guide has the fonts and how a theme is named`,
+      said.length <= 3800 && ['standard (標準)', 'pop (ポップ)', 'pencil (色鉛筆)', 'team (チーム)', 'new drawings: mono', 'direction LR', 'Titles on every frame.', 'Labels in English.'].every((t) => said.includes(t))
+      && ['- standard (標準)', '- pop (ポップ)', '- pencil (色鉛筆)', '- team (チーム): our colours', 'a new drawing is in mono', 'runs LR', 'klee-one (', 'Titles on every frame.', 'Labels in English.'].every((t) => guide.includes(t)), said.slice(-900));
     const at = (scene, key) => scene?.elements.find((e) => e.key === key);
-    check(`${label}: the instructions name the templates there are and how to place one`, said.includes('{op:"template", id, fill?') && said.includes('- one-box (箱ひとつ): one box, to try templates with — slots: box'), said.slice(-600));
+    check(`${label}: the instructions name the templates there are; the guide says how to place one, with its slots`, /template \{id, fill\?\}/.test(said) && said.includes('one-box (箱ひとつ): one box, to try templates with')
+      && guide.includes('{op:"template", id, fill?') && guide.includes('- one-box (箱ひとつ): one box, to try templates with — slots: box'), said.slice(-600));
     const templates = json(await s.call('list_templates', { query: '箱' }));
     const placed = json(await s.call('apply_ops', { file: 'tpl.konai', ops: [{ op: 'template', id: '箱ひとつ', fill: { box: '受付' } }, { op: 'template', id: 'one-box', prefix: 'b' }] }));
     const tplScene = json(await s.call('describe', { file: 'tpl.konai' }));

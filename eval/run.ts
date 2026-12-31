@@ -5,7 +5,7 @@
 //   (--server /path/to/out/mcp.cjs: the sessions talk to that build's server — the main branch's, to compare with)
 //   node eval/run.ts --name golden --golden        (no model: the model answers, for their pictures)
 // Each session gets an empty working folder and settings folder of its own, only the konai-draw MCP server and
-// only its five tools. Build first (npm run build): the server run is out/mcp.cjs.
+// only its own tools. Build first (npm run build): the server run is out/mcp.cjs.
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -21,7 +21,7 @@ import type { RunMeta } from './lib/runs.ts';
 import { stepsOf, withoutPictures } from './lib/transcript.ts';
 
 const ROOT = join(EVAL_DIR, '..');
-const TOOLS = ['describe', 'apply_ops', 'undo', 'render', 'export', 'list_icons', 'list_templates'].map((t) => `mcp__konai-draw__${t}`);
+const TOOLS = ['describe', 'apply_ops', 'undo', 'render', 'export', 'list_icons', 'list_templates', 'guide'].map((t) => `mcp__konai-draw__${t}`);
 /** The tools of Claude Code itself a case may also be given: reading and writing files of its working folder. */
 const FILE_TOOLS = ['Read', 'Edit', 'Write'];
 

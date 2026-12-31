@@ -341,7 +341,7 @@ test('mindmap: to the right only; given again with a branch more, the same nodes
   const fills = ['plan.1', 'plan.2', 'cost'].map((k) => key(coloured.elements, k).backgroundColor);
   assert.equal(new Set(fills).size, 3, JSON.stringify(fills));
   assert.match(refused([], [{ op: 'mindmap' }]), /mindmap needs a root.*\{op:"mindmap"/);
-  assert.match(refused([], [{ op: 'mindmap', root: { label: 'a', children: [{ text: 'b' }] } }]), /root\.children\[0\]\.text: not a field of a node/);
+  assert.match(refused([], [{ op: 'mindmap', root: { label: 'a', children: [{ title: 'b' }] } }]), /root\.children\[0\]\.title: not a field of a node/);
 });
 
 test('more of the words a model writes: a table\'s label and attributes, PK / FK, a swimlane\'s nodes, a mind map\'s root written flat', () => {

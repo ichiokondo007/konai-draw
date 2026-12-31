@@ -1,6 +1,7 @@
 // What is said of a Mermaid text that cannot be drawn: to an agent (the mermaid operation's refusal, the warnings)
 // in its words. Pure. Mermaid is to be read first (mermaidEngine.ts): until then nothing is said.
 import { cssColor } from './cssColor.ts';
+import { plainReason } from './kindBase.ts';
 import { renderMermaid } from './mermaidEngine.ts';
 import type { MermaidFailure } from './mermaidEngine.ts';
 import { mermaidParts } from './mermaidParts.ts';
@@ -78,6 +79,9 @@ export function lostColours(code: string, svg: string, ink: string): string | nu
 
 /** Why the text is not drawn, to a person. */
 export const unreadableWords = (f: MermaidFailure): string => (f.code === 'unsupported' && f.type ? `この種類（${f.type}）はまだ描けません` : `${f.line === undefined ? '' : `${f.line} 行目: `}${f.reason}`);
+
+/** Why a diagram is not released, to a person: the reason alone, without how the operation is written. */
+export const unreleasedWords = (why: MermaidFailure | string): string => (typeof why === 'string' ? `解除できませんでした: ${plainReason(why)}` : `解除できません。${plainReason(unreadableWords(why))}`);
 
 /** What the warnings of a release begin with (ops.ts). */
 export const RELEASED = 'mermaid: released: ';
