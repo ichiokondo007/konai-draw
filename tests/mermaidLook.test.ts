@@ -31,9 +31,9 @@ test('placed, it has the look of the drawing\'s theme: of its roles what a diagr
   assert.deepEqual(look?.frame, roles.frame);
   assert.deepEqual(look?.line, roles.line);
   assert.deepEqual([look?.text, look?.note], [roles.text, roles.note]);
-  // Its corners, how lines run and its font are not a diagram's to take.
+  // Its corners and how lines run are not a diagram's to take; its font is.
   assert.deepEqual(place({ theme: 'spec' }).look?.line, { strokeColor: '#4b5563', strokeWidth: 1 });
-  assert.equal(place({ theme: 'spec' }).labelFont, undefined);
+  assert.equal(place({ theme: 'spec' }).labelFont, 'klee-one');
   assert.equal(place({ theme: 'pencil' }).look?.box?.cornerRadius, undefined);
   // On a paper its lines are not seen on: lines that are.
   assert.deepEqual([place({ theme: 'mono', background: '#101010' }).look?.line?.strokeColor, place({ theme: 'mono', background: '#101010' }).look?.box?.strokeColor], ['#ffffff', '#1c212d']);
@@ -57,9 +57,9 @@ test('a style picked goes before the theme\'s, in the roles it is for', () => {
   assert.notEqual(same, el);
   assert.equal(shownMermaid(same).strokeColor, el.strokeColor);
   assert.equal(applyStyleTo(same, { strokeColor: el.strokeColor }), same);
-  // Not a diagram's: no line colour, the kind of line, corners, a font.
+  // Not a diagram's: no line colour, the kind of line, corners.
   assert.equal(applyStyleTo(el, { strokeColor: 'transparent' }), el);
-  assert.equal(applyStyleTo(el, { strokeStyle: 'dashed', rounded: false, fontFamily: 'klee-one', labelSize: 30 }), el);
+  assert.equal(applyStyleTo(el, { strokeStyle: 'dashed', rounded: false }), el);
 });
 
 test('all roles picked over: no empty look is left', () => {
@@ -152,9 +152,9 @@ test('a new one of the Mermaid editor: the theme\'s, and the line colour that wa
 
 test('whether a text writes colours itself: what the panel says so by', () => {
   const says = (more: string) => { const r = renderMermaid(FLOW + more); assert.ok(r.ok); return mermaidWrites(mermaidParts(r)); };
-  assert.deepEqual(says(''), { colour: false, fill: false });
-  assert.deepEqual(says('\n style a fill:#fff3bf'), { colour: true, fill: true });
-  assert.deepEqual(says('\n style a color:#e03131'), { colour: true, fill: false });
-  assert.deepEqual(says('\n linkStyle 0 stroke:#e03131'), { colour: true, fill: false });
-  assert.deepEqual(says('\n style a stroke-width:4px'), { colour: false, fill: false });
+  assert.deepEqual(says(''), { colour: false, fill: false, size: false });
+  assert.deepEqual(says('\n style a fill:#fff3bf'), { colour: true, fill: true, size: false });
+  assert.deepEqual(says('\n style a color:#e03131'), { colour: true, fill: false, size: false });
+  assert.deepEqual(says('\n linkStyle 0 stroke:#e03131'), { colour: true, fill: false, size: false });
+  assert.deepEqual(says('\n style a stroke-width:4px'), { colour: false, fill: false, size: false });
 });

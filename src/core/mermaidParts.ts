@@ -49,6 +49,8 @@ export interface MermaidPlace {
   /** The classes of the part and of what it is in, inside its thing. */
   role: string;
 }
+/** Words of a line that look the same. */
+export interface MermaidRun { text: string; bold: boolean; italic: boolean; underline: boolean }
 export type MermaidTextPart = MermaidPlace & {
   type: 'text';
   text: string;
@@ -59,9 +61,12 @@ export type MermaidTextPart = MermaidPlace & {
   /** Whether the diagram's text says how big it is. */
   sizeSaid: boolean;
   anchor: 'start' | 'middle' | 'end';
+  /** All of the line is. */
   bold: boolean;
   italic: boolean;
   underline: boolean;
+  /** The line in its order: `text`, in parts where a part of it only is bold, slanted or underlined. */
+  runs: MermaidRun[];
   /** The colour the diagram's text writes for it; `theme`: it is only of the theme the text names. */
   said: string | null;
   theme?: true;
@@ -200,6 +205,24 @@ function tellSaid(parts: readonly MermaidPart[], others: readonly (readonly Merm
   }
 }
 
+/** A line's words in as few runs as show it; its white space as the SVG has it (`keep`), or closed up. */
+function lineOf(given: readonly MermaidRun[], keep: boolean): MermaidRun[] {
+  const blank = (r: MermaidRun): boolean => r.text.trim() === '', alike = (a: MermaidRun, b: MermaidRun): boolean => a.bold === b.bold && a.italic === b.italic && a.underline === b.underline;
+  const out: MermaidRun[] = [];
+  given.forEach((r, i) => {
+    // (A space between two bold words may stand outside them.)
+    const before = given.slice(0, i).findLast((q) => !blank(q)), after = given.slice(i + 1).find((q) => !blank(q)), by = before && after && !alike(before, after) ? r : before ?? after ?? r;
+    let text = keep ? r.text : r.text.replace(/\s+/g, ' ');
+    if (!keep && /^$|\s$/.test(out.at(-1)?.text ?? '')) text = text.trimStart();
+    if (!keep && !after) text = text.trimEnd();
+    const run = { ...(blank(r) ? by : r), text }, last = out.at(-1);
+    if (text === '') return;
+    if (last && alike(last, run)) out[out.length - 1] = { ...last, text: last.text + text };
+    else out.push(run);
+  });
+  return out;
+}
+
 /** One SVG read. (A text's `said`: the colour it has there.) */
 function readParts(svg: string, seed: number): MermaidParts {
   const parts: MermaidPart[] = [], warnings = new Set<string>();
@@ -260,19 +283,18 @@ function readParts(svg: string, seed: number): MermaidParts {
 
   /**
    * A text element's lines: its own text, and its tspans — one that says where it is starts a line, the others go
-   * on in it. A line is one part: bold, italic or underlined when all of it is.
+   * on in it. A line is one part, its words told in runs of one look.
    */
   const text = (el: Node, own: Record<string, string>, dx: number, dy: number, mark: string | null, { thing, role }: MermaidPlace): void => {
     const keep = el.attrs['xml:space'] === 'preserve';
     const anchorRaw = own['text-anchor'];
     const anchor = anchorRaw === 'middle' || anchorRaw === 'end' ? anchorRaw : 'start';
-    let x = num(el.attrs.x), y = num(el.attrs.y), said = '', bold = true, italic = true, underline = true, size = 0, colour: string | null = null;
+    let x = num(el.attrs.x), y = num(el.attrs.y), runs: MermaidRun[] = [], size = 0, colour: string | null = null;
     const end = (): void => {
-      const line = keep ? said : said.replace(/\s+/g, ' ').trim();
-      if (line.trim() !== '') parts.push({ type: 'text', text: line, x: x + dx - left, y: y + dy - top, size, sizeSaid: false, anchor, bold, italic, underline, said: colour, mark, thing, role });
-      said = '';
+      const line = lineOf(runs, keep), text = line.map((r) => r.text).join('');
+      if (text.trim() !== '') parts.push({ type: 'text', text, x: x + dx - left, y: y + dy - top, size, sizeSaid: false, anchor, bold: line.every((r) => r.bold), italic: line.every((r) => r.italic), underline: line.every((r) => r.underline), runs: line, said: colour, mark, thing, role });
+      runs = [];
       colour = null;
-      bold = italic = underline = true;
     };
     const run = (c: Node, over: Record<string, string>): void => {
       if (c.tag === 'tspan') {
@@ -285,16 +307,15 @@ function readParts(svg: string, seed: number): MermaidParts {
         return c.children.forEach((cc) => run(cc, { ...over, ...c.attrs }));
       }
       if (c.tag !== '#text' || !c.text) return;
-      said += c.text;
       size = num(value(over['font-size']), 16);
-      // (A space between two bold words may stand outside them.)
+      const w = value(over['font-weight']) ?? 'normal';
+      runs.push({
+        text: c.text, bold: w === 'bold' || w === 'bolder' || num(w) >= 600, italic: /italic|oblique/.test(value(over['font-style']) ?? ''),
+        underline: /underline/.test(value(over['text-decoration']) ?? ''),
+      });
       if (c.text.trim() === '') return;
       const inked = cssColor(value(over.fill));
       colour ??= inked === 'transparent' ? null : inked;
-      const w = value(over['font-weight']) ?? 'normal';
-      bold &&= w === 'bold' || w === 'bolder' || num(w) >= 600;
-      italic &&= /italic|oblique/.test(value(over['font-style']) ?? '');
-      underline &&= /underline/.test(value(over['text-decoration']) ?? '');
     };
     el.children.forEach((c) => run(c, own));
     end();

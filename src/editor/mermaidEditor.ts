@@ -10,7 +10,7 @@ import type { MermaidKind } from '../core/mermaidElement.ts';
 import { loadMermaid, renderMermaid } from '../core/mermaidEngine.ts';
 import type { MermaidDrawn, MermaidFailure } from '../core/mermaidEngine.ts';
 import { unreadableWords } from '../core/mermaidNotes.ts';
-import { newMermaid } from '../core/mermaidLook.ts';
+import { newMermaid, newWords } from '../core/mermaidLook.ts';
 import { partsOrWhy } from '../core/mermaidParts.ts';
 import type { MermaidParts } from '../core/mermaidParts.ts';
 import { MERMAID_NAMES, MERMAID_SAMPLES, isMermaidSample, mermaidKindOf } from '../core/mermaidSamples.ts';
@@ -228,7 +228,8 @@ export function installMermaidEditor(editor: Editor): void {
     const el = element();
     if (which !== null && !el) return;
     away = false;
-    look = el ? lookOf(el) : lookOf(newMermaid(createUndrawnMermaid('', 0, 0), themeNamed(allThemes(state.ownThemes), state.theme), (c) => inkOn(state.background, c), state.currentStyle.strokeColor));
+    const theme = themeNamed(allThemes(state.ownThemes), state.theme);
+    look = el ? lookOf(el) : lookOf(newMermaid(createUndrawnMermaid('', 0, 0, Math.random, newWords(theme)), theme, (c) => inkOn(state.background, c), state.currentStyle.strokeColor));
     text.value = el ? el.code : MERMAID_SAMPLES.flowchart;
     if (draft) text.value = draft.from;
     opened = text.value;

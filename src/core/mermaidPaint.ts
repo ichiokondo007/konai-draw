@@ -48,7 +48,7 @@ export interface PaintedText {
 }
 export type Painted = PaintedShape | PaintedText;
 /** What of an element its parts are painted by. */
-export type PaintLook = Pick<MermaidElement, 'strokeColor' | 'backgroundColor' | 'fillStyle' | 'fillDensity' | 'fillAngle' | 'strokeWidth' | 'roughness' | 'look' | 'labelSize'>;
+export type PaintLook = Pick<MermaidElement, 'strokeColor' | 'backgroundColor' | 'fillStyle' | 'fillDensity' | 'fillAngle' | 'strokeWidth' | 'roughness' | 'look' | 'labelSize' | 'labelFont'>;
 
 /** A note's paper where nothing says another. */
 const NOTE_PAPER = '#fff5ad';
@@ -66,7 +66,7 @@ const MAX_WIDTH = 64;
 const SMALL_RING = 18, CALM = 0.4;
 const HEAD_WIDTH = 2;
 /** The words of a line to those of a box, as konai's own two sizes are. */
-const LINE_WORDS = 14 / 20;
+export const LINE_WORDS = 14 / 20;
 /** Where a line of words has its middle above its baseline, as a share of its size (as Mermaid sets it: mermaidEngine.ts). */
 export const WORDS_MIDDLE = 0.256;
 
@@ -198,7 +198,7 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
     const role = partRole(p);
     if (p.type === 'text') {
       // Looked at from the first letter to the last: words may be half on a bar, half on the paper.
-      const wide = tableMeasure(p.text, p.size, DEFAULT_FONT), left = p.x - (p.anchor === 'start' ? 0 : p.anchor === 'end' ? wide : wide / 2);
+      const wide = tableMeasure(p.text, p.size, el.labelFont ?? DEFAULT_FONT), left = p.x - (p.anchor === 'start' ? 0 : p.anchor === 'end' ? wide : wide / 2);
       const y = p.y - p.size * WORDS_MIDDLE, edge = Math.min(wide / 2, p.size / 4), on = under([[left + edge, y], [left + wide / 2, y], [left + wide - edge, y]], true);
       // (The number in a line's dot is not in the line's colour, but on it.)
       const written = p.said ?? (NUMBER.test(p.role) ? null : lineOf(p, role)?.value ?? null), color = written ?? labelColor({ strokeColor: inkOf(p, role) });

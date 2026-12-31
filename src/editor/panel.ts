@@ -8,7 +8,8 @@ import type { LabeledElement } from '../core/labels.ts';
 import { createContextMenu } from '../contextMenu.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
 import { applyStyleTo } from '../core/clipboard.ts';
-import { mermaidWrites, shownMermaid } from '../core/mermaidLook.ts';
+import { mermaidWrites, shownMermaid, wordsShown } from '../core/mermaidLook.ts';
+import type { MermaidWrites } from '../core/mermaidLook.ts';
 import { NOTE_COLORS, fitNote, readNoteStyle } from '../core/wrap.ts';
 import { readBlurStyle } from '../core/blur.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
@@ -123,12 +124,12 @@ export function installPanel(editor: Editor): void {
   /** An element with the look the panel shows of it: a Mermaid diagram's boxes', of a theme too. */
   const shownLook = (el: DrawElement): DrawElement => (el.type === 'mermaid' ? shownMermaid(el) : el);
   /** What the texts of the selected Mermaid diagrams write themselves (as far as they are drawn). */
-  function written(): { colour: boolean; fill: boolean } {
+  function written(): MermaidWrites {
     const all = editor.selected().flatMap((el) => {
       const drawn = el.type === 'mermaid' ? editor.mermaids.get(el) : null;
       return drawn && drawn !== 'loading' && drawn.ok ? [mermaidWrites(drawn)] : [];
     });
-    return { colour: all.some((w) => w.colour), fill: all.some((w) => w.fill) };
+    return { colour: all.some((w) => w.colour), fill: all.some((w) => w.fill), size: all.some((w) => w.size) };
   }
 
   /** The element types the style panel is for, and the style it shows. */
@@ -225,7 +226,7 @@ export function installPanel(editor: Editor): void {
     const typed = typedIn();
     for (const el of typed ? [typed] : editor.selected()) {
       if (el.type === 'text' || el.type === 'note') return el.fontFamily;
-      if ((holdsLabel(el) && takesLabelStyle(el)) || el.type === 'table') return el.labelFont ?? DEFAULT_FONT;
+      if ((holdsLabel(el) && takesLabelStyle(el)) || el.type === 'table' || el.type === 'mermaid') return el.labelFont ?? DEFAULT_FONT;
     }
     if (!state.selectedIds.size && state.tool === 'note') return state.currentNoteStyle.fontFamily;
     return state.currentFont;
@@ -277,11 +278,15 @@ export function installPanel(editor: Editor): void {
     const writes = written();
     const filledFrames = editor.selected().some((el) => el.type === 'mermaid' && (el.look?.frame?.backgroundColor ?? 'transparent') !== 'transparent');
     if (context.style.backgroundColor === 'transparent' && !writes.fill && !filledFrames) visible.delete('fillStyle');
-    $('mermaid-hint').hidden = !writes.colour;
+    $('mermaid-hint').hidden = !writes.colour && !writes.size;
+    $('mermaid-hint').textContent = `文に書いた${!writes.size ? '色' : writes.colour ? '色と大きさ' : '文字の大きさ'}はそのままです`;
     // A label's size, place and font: for a selection with text in it, and while a shape's or line's text is typed.
     const typed = typedIn();
     const labelled = [...editor.selected(), ...(typed && !state.selectedIds.has(typed.id) ? [typed] : [])].filter(takesLabelStyle);
-    const tables = editor.selected().some((el) => el.type === 'table');
+    // (A diagram's words are laid out again by Mermaid: not before it is read.)
+    const diagrams = editor.selected().filter((el) => el.type === 'mermaid'), waiting = diagrams.length > 0 && diagrams.every((el) => editor.mermaids.get(el) === 'loading');
+    const tables = editor.selected().some((el) => el.type === 'table' || (el.type === 'mermaid' && !waiting));
+    if (waiting && !editor.selected().some((el) => el.type === 'text' || el.type === 'note' || el.type === 'table')) visible.delete('fontFamily');
     if (!labelled.length && !tables) { visible.delete('labelSize'); visible.delete('labelSide'); }
     else if (!labelled.length) visible.delete('labelSide');
     else {
@@ -415,6 +420,10 @@ export function installPanel(editor: Editor): void {
       } else if (el.type === 'table') {
         // A table's rows follow its text in the new font.
         sized = fitTable({ ...el, labelFont: fontId }, editor.measure);
+      } else if (el.type === 'mermaid') {
+        // A diagram is laid out again in it.
+        sized = applyStyleTo(el, { fontFamily: fontId });
+        if (sized === el) return el;
       } else {
         return el;
       }
@@ -638,12 +647,13 @@ export function installPanel(editor: Editor): void {
   const textSize = $<HTMLInputElement>('text-size');
   const textSizeValue = $('text-size-value');
 
-  /** The size the slider shows: the first selected element's text size (a text's or note's, a label's, a table's). */
+  /** The size the slider shows: the first selected element's text size (a text's or note's, a label's, a table's, a diagram's). */
   function shownTextSize(): number | null {
     const typed = typedIn();
     for (const el of typed ? [typed] : editor.selected()) {
       if (el.type === 'text' || el.type === 'note') return el.fontSize;
       if (el.type === 'table') return el.labelSize ?? TABLE_FONT_SIZE;
+      if (el.type === 'mermaid') return wordsShown(el).labelSize;
       if (!holdsLabel(el) || !takesLabelStyle(el)) continue;
       return el.labelSize ?? (el.type === 'line' || el.type === 'arrow' ? DEFAULT_LINE_LABEL_SIZE : DEFAULT_LABEL_SIZE);
     }
@@ -664,6 +674,7 @@ export function installPanel(editor: Editor): void {
       if (el.type === 'text') out = el.fontSize === v ? el : keepTurnedCorner(el, { ...el, fontSize: v, ...measureText({ ...el, fontSize: v }, editor.measure) });
       else if (el.type === 'note') out = el.fontSize === v ? el : fitNote({ ...el, fontSize: v }, editor.measure);
       else if (el.type === 'table') out = el.labelSize === v ? el : fitTable({ ...el, labelSize: v }, editor.measure);
+      else if (el.type === 'mermaid') out = applyStyleTo(el, { labelSize: v });
       else if (holdsLabel(el) && takesLabelStyle(el)) out = el.labelSize === v ? el : { ...el, labelSize: v };
       if (out !== el) changed.push(out);
       return out;

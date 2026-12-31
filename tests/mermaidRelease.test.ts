@@ -7,7 +7,7 @@ import { arrowheadPoints } from '../src/core/arrowheads.ts';
 import { bindEndTo, endPoints, insertWaypoint, isLinear, moveEnd } from '../src/core/bindings.ts';
 import { DEFAULT_STYLE, bounds } from '../src/core/elements.ts';
 import { loadMermaid, renderMermaid } from '../src/core/mermaidEngine.ts';
-import { labelBoxes, readLineLabelFields, withLabel } from '../src/core/labels.ts';
+import { labelBoxes, labelsFit, readLineLabelFields, withLabel } from '../src/core/labels.ts';
 import { releasedWords, unreleasedWords } from '../src/core/mermaidNotes.ts';
 import { mermaidParts } from '../src/core/mermaidParts.ts';
 import { centerOf, outerBounds, rotatePoint, unionOuterBounds } from '../src/core/rotate.ts';
@@ -271,13 +271,14 @@ test('a table taken apart: its ground is under its lines and words; an ER diagra
 });
 
 test('labels of lines are where they are seen, over nothing', () => {
+  // (The second is drawn anew, with how many of each side in the words.)
   const cases = ['erDiagram\n A ||--o{ B : "first relation"\n A }o..|| B : "second relation"\n A {\n int id UK\n }', 'erDiagram\n A ||--o{ B : "first relation"\n A }o..|| B : "second relation"', 'classDiagram\n Dog --> Dog : knows itself\n Dog --> Leg : has\n Dog "1" --> "2" Eye : a\n Dog --> Eye : b', 'flowchart LR\n a[Start] -->|again and again| a\n a -->|x| b'];
   for (const text of cases) {
-    const r = release(text), d = renderMermaid(text);
+    const r = release(text), d = renderMermaid(text, { size: 20 });
     assert.ok(d.ok);
     const spots = r.elements.flatMap((e): { words: string; box: Box; el: DrawElement }[] => (e.type === 'text' ? [{ words: e.text, box: bounds(e), el: e }] : isLinear(e) && e.label ? labelBoxes(e, tableMeasure).map((box) => ({ words: e.label ?? '', box, el: e })) : []));
     for (const p of mermaidParts(d.svg).parts) {
-      if (p.type !== 'text' || p.thing?.section !== 'edgeLabels') continue;
+      if (r.kinds?.length || p.type !== 'text' || p.thing?.section !== 'edgeLabels') continue;
       const mine = spots.filter((s) => s.words === p.text), off = Math.min(...mine.map(({ box }) => Math.hypot(box.x + box.width / 2 - p.x, box.y + box.height / 2 - (p.y - p.size * 0.256))));
       assert.ok(off < 6, `${p.text} is ${off} off in ${text}`);
     }
@@ -433,4 +434,47 @@ test('no line colour is refused for a diagram: update by an agent, a theme laid 
   const themes = [theme];
   assert.equal(run(made, [{ op: 'theme', name: 'bare', restyle: true }], { themes }).elements[0].strokeColor, '#1e1e1e');
   assert.equal(run([], [{ op: 'theme', name: 'bare' }, { op: 'mermaid', text: 'flowchart LR\n  a --> b' }], { themes }).elements[0].strokeColor, '#1e1e1e');
+});
+
+test('released, the words are as big and in the font they were, in one shape or line each: any size, any font, the four simple kinds', () => {
+  const simple: Record<string, string> = {
+    diagram: 'flowchart TB\n subgraph G["受付 Desk"]\n a["注文を受け付ける"] --> b{"在庫はある?"}\n subgraph H[内側]\n c[(台帳)]\n end\n end\n b --> c\n b -.-> d((終わり))\n d -->|もどる back| e[次]',
+    sequence: 'sequenceDiagram\n actor U as お客さま\n participant A as 注文サービス Order\n U->>A: 注文を送る send\n A->>A: 確かめる\n A-->>U: 受け付けました',
+    er: 'erDiagram\n CUSTOMER ||--o{ ORDER : "注文する places"\n CUSTOMER {\n int id PK\n string 名前\n }\n ORDER {\n int id PK\n }',
+    mindmap: 'mindmap\n  計画 Plan\n    調査 Research\n      聞き取り Interview\n    費用\n      見積もり',
+  };
+  const sizesOf = (e: DrawElement): number[] => (e.type === 'table' ? [e.labelSize ?? 16] : isLinear(e) ? (e.label ? [e.labelSize ?? 14] : []) : 'labels' in e && e.labels ? [e.labels.center ? e.labelSize ?? 20 : (e.labelSize ?? 20) * 0.7] : []);
+  for (const [kind, text] of Object.entries(simple)) for (const font of ['konai-font', 'klee-one', 'yusei-magic', 'yomogi', 'zen-kurenaido']) for (const size of [20, 8, 14, 28, 48, 72]) {
+    const name = `${kind} ${font} ${size}`, set = { op: 'update', id: 'plan', set: { labelSize: size, labelFont: font } }, r = run(placed(text), [set, RELEASE]);
+    assert.ok(kind === 'diagram' ? r.direction : r.kinds?.[0]?.kind === kind, `${name}: drawn anew`);
+    assert.deepEqual(r.warnings.filter((w) => /not kept|left out/.test(w)), [], name);
+    for (const e of r.elements) {
+      for (const s of sizesOf(e)) assert.ok(Math.abs(s - (isLinear(e) ? size * 0.7 : size)) < 0.02, `${name}: ${e.key} ${s}`);
+      if (sizesOf(e).length) assert.equal(('labelFont' in e && e.labelFont) || 'konai-font', font, `${name}: ${e.key}`);
+      assert.ok(labelsFit(e, tableMeasure), `${name}: the words of ${e.key} are in it`);
+    }
+    // Lines end at their boxes, nothing lies over another.
+    const boxes = r.elements.filter((e) => !isLinear(e) && !['G', 'H'].includes(e.key ?? ''));
+    for (const a of boxes) for (const b of boxes) if (a !== b) assert.equal(lap(bounds(a), bounds(b)), 0, `${name}: ${a.key} ${b.key}`);
+    if (kind === 'diagram') for (const [g, k] of [['G', 'a'], ['G', 'b'], ['G', 'H'], ['H', 'c']]) { const o = bounds(by(r.elements, g)), i = bounds(by(r.elements, k)); assert.ok(o.x < i.x && o.y < i.y && o.x + o.width > i.x + i.width && o.y + o.height > i.y + i.height, `${name}: ${k} in ${g}`); }
+  }
+});
+
+test('released small, a line\'s head is no further over its words than at 20', () => {
+  const [usual, small] = [20, 9].map((size) => {
+    const r = run(placed('flowchart LR\n a[Aa] -->|もどる back| b[Bb]'), [{ op: 'update', id: 'plan', set: { labelSize: size } }, RELEASE]), line = lineBy(r.elements, 'a>b'), [words] = labelBoxes(line, tableMeasure);
+    return words.x + words.width - Math.min(...(arrowheadPoints(line, 'end') ?? []).map(([x]) => x));
+  });
+  assert.ok(small <= Math.max(0, usual) + 1, `${small} ${usual}`);
+});
+
+test('of a diagram that says no size, released, the words are konai\'s own; one of its text\'s size is taken apart; bold in a line is said', () => {
+  const text = 'flowchart LR\n a[Aa] -->|w| b[Bb]', old = placed(text).map((e) => { const { labelSize: _s, ...rest } = e as MermaidElement; return rest; });
+  const r = run(old, [RELEASE]);
+  assert.ok(r.direction && r.elements.every((e) => !('labelSize' in e)));
+  assert.ok(!release(`%%{init: {"themeVariables":{"fontSize":"30px"}}}%%\n${text}`).direction);
+  const said = (t: string): string => releasedWords(release(t).warnings);
+  assert.match(said('flowchart LR\n a["`x **y** z`"] --> b'), /太字・斜体・下線/);
+  assert.match(said('mindmap\n root\n  a["`x **y** z`"]'), /太字・斜体・下線/);
+  assert.equal(said(text), '図形にしました');
 });

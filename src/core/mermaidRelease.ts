@@ -21,7 +21,8 @@ import type { Painted, PaintedShape, PaintedText } from './mermaidPaint.ts';
 import { faultOf, partsOrWhy } from './mermaidParts.ts';
 import type { MermaidPart, MermaidParts, MermaidThing } from './mermaidParts.ts';
 import { mermaidShapes } from './mermaidShapes.ts';
-import { ONE_COLOUR, runsOver, takeApart } from './mermaidTakeApart.ts';
+import { ONE_COLOUR, STYLED_WORDS, runsOver, styledWords, takeApart } from './mermaidTakeApart.ts';
+import { wordsInFont, wordsSized } from './mermaidReleaseSize.ts';
 import { outerBounds, unionOuterBounds } from './rotate.ts';
 import type { Box, DrawElement, ElementStyle, FlowDirection, MermaidElement } from './types.ts';
 
@@ -44,8 +45,8 @@ export interface ReleaseContext {
   paper: string;
   measure: MeasureFn;
   rng: Rng;
-  /** One operation done on an empty drawing, in this style (ops.ts); why not, when it is refused. */
-  draw: (op: Fields, style: ElementStyle) => { elements: DrawElement[]; kinds?: KindRecord[]; direction?: FlowDirection } | string;
+  /** One operation done on an empty drawing, in this style and font (ops.ts); why not, when it is refused. */
+  draw: (op: Fields, style: ElementStyle, font: string) => { elements: DrawElement[]; kinds?: KindRecord[]; direction?: FlowDirection } | string;
 }
 
 /** At most this many things of a list are named. */
@@ -193,20 +194,22 @@ function saysAll(op: Fields, parts: MermaidParts, elements: readonly DrawElement
  * the middle between them; the boxes of a flowchart side by side with two lines between the same two (there and
  * back), whose words are to be clear of the other's head.
  */
-function roomFor(op: Fields, measure: MeasureFn): Fields {
+function roomFor(op: Fields, measure: MeasureFn, font: string): Fields {
   if (op.op === 'diagram' && (op.layout === 'LR' || op.layout === 'RL')) {
     const edges = listOf(op.edges), pair = (e: Fields): string => JSON.stringify([String(e.from), String(e.to)].sort());
     const beside = edges.filter((e) => edges.some((o) => o !== e && pair(o) === pair(e)));
-    const wide = Math.max(0, ...beside.flatMap((e) => String(e.label ?? '').split('\n').map((l) => measure(l, DEFAULT_LINE_LABEL_SIZE, DEFAULT_FONT))));
+    const wide = Math.max(0, ...beside.flatMap((e) => String(e.label ?? '').split('\n').map((l) => measure(l, DEFAULT_LINE_LABEL_SIZE, font))));
     return wide ? { ranksep: Math.ceil(wide + 2 * (ARROWHEAD_SIZES.medium + 2 * LINE_LABEL_GAP)) } : {};
   }
-  const widest = Math.max(0, ...listOf(op.relations).flatMap((r) => String(r.label ?? '').split('\n').map((l) => measure(`${l}（1 : 多）`, DEFAULT_LINE_LABEL_SIZE, DEFAULT_FONT))));
+  const widest = Math.max(0, ...listOf(op.relations).flatMap((r) => String(r.label ?? '').split('\n').map((l) => measure(`${l}（1 : 多）`, DEFAULT_LINE_LABEL_SIZE, font))));
   return widest ? { ranksep: Math.max(120, Math.ceil(widest + 2 * LINE_LABEL_GAP) * 2) } : {};
 }
 const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
 
-/** Whether the words of the diagram are as big, and in the font, that konai's own drawing of its text has them. */
-const plainWords = (el: MermaidElement, parts: MermaidParts): boolean => el.labelSize === undefined && el.labelFont === undefined && parts.parts.every((p) => p.type !== 'text' || p.size === USUAL_SIZE);
+/** Whether the words of the diagram are all of the one size it has, none of a size its text writes: konai's own drawing can have them so. */
+const plainWords = (el: MermaidElement, parts: MermaidParts): boolean => parts.parts.every((p) => p.type !== 'text' || (p.size === (el.labelSize ?? USUAL_SIZE) && (el.labelSize === undefined || !p.sizeSaid)));
+/** The size that each operation makes its boxes for. */
+const madeFor = (op: Fields): number => (op.op === 'er' || op.op === 'mindmap' ? 16 : 20);
 /**
  * konai's own drawing of the text (`elements`) in the look the diagram is seen in (`painted`, at 1:1): every box, frame,
  * lifeline and line in the colours, fill, width and dashes of its thing, its words in its line's colour (inkForBoth;
@@ -313,14 +316,17 @@ function released(el: MermaidElement, ctx: ReleaseContext): Released | string {
   const read = drawn.kind === 'state' || drawn.kind === 'class' ? null : mermaidShapes(el.code);
   if (read?.ok && plainWords(el, parts) && sameThings(read.op, parts)) {
     const names = new Names(keys);
-    const done = ctx.draw({ ...renamed(read.op, names, ctx.kinds, keys), ...roomFor(read.op, ctx.measure) }, { ...DEFAULT_STYLE, strokeColor: el.strokeColor });
+    const font = el.labelFont ?? DEFAULT_FONT, done = ctx.draw({ ...renamed(read.op, names, ctx.kinds, keys), ...roomFor(read.op, ctx.measure, font) }, { ...DEFAULT_STYLE, strokeColor: el.strokeColor }, font);
+    // (One that says no size — of before — has konai's own sizes now.)
+    const shapes = typeof done === 'string' ? [] : el.labelSize === undefined ? wordsInFont(done.elements, font) : wordsSized(wordsInFont(done.elements, font), el.labelSize, madeFor(read.op), ctx.measure);
     let made: DrawElement[] | null = null;
     const changed = new Set<string>();
-    if (typeof done !== 'string' && done.elements.length && saysAll(read.op, parts, done.elements, ctx.measure)) made = dressed(read.op, paintMermaid(parts.parts, el, ctx.paper), done.elements, el.roughness, names, changed);
+    if (shapes.length && saysAll(read.op, parts, shapes, ctx.measure)) made = dressed(read.op, paintMermaid(parts.parts, el, ctx.paper), shapes, el.roughness, names, changed);
     if (made && typeof done !== 'string') {
       const from = unionOuterBounds(made), to = outerBounds(el);
       const moved = from ? made.map((e) => move(e, to.x - from.x, to.y - from.y)) : made;
       const elements = moved.map(inPlace);
+      if (parts.parts.some((p) => p.type === 'text' && styledWords(p))) changed.add(STYLED_WORDS);
       const notes = [...unlooked(read.notes), ...[...changed].map((n) => `${RELEASE_NOTES.looks}${n}`), ...names.notes(read.names ?? [...idsOf(parts)].map((id) => [id, plainId(id)] as const))];
       const kind = done.kinds?.at(-1);
       return { elements: updateBoundArrows(elements), notes, ...(kind ? { kind } : {}), ...(done.direction ? { direction: done.direction } : {}) };
