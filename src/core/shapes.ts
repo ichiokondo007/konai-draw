@@ -1,11 +1,11 @@
 // The box shapes: the three older ones (rectangle, ellipse, diamond — each an element type of its own) and the
-// eight added for diagrams (cylinder, cloud, person, document, hexagon, parallelogram, trapezoid, pill), which
+// nine added since (cylinder, cloud, person, document, hexagon, parallelogram, trapezoid, pill, triangle), which
 // are rectangles carrying a `shape`. Everything about a shape is here and nowhere else: its name, what a person
 // reads, what it means in a diagram, what is drawn for it in a box, the outline lines connect to, and where its
 // text goes. The drawing code, the connectors, the labels, the style panel's row and the agents' instructions
 // all read this file, so a shape is added (or the screen that offers them rebuilt) without touching the others.
 // Pure, no DOM. See docs/superpowers/specs/2026-12-15-more-shapes-design.md.
-import type { Box, BoxShape, DrawElement, Point, ShapeType } from './types.ts';
+import type { Box, BoxShape, BraceDirection, DrawElement, Point, ShapeType } from './types.ts';
 
 /** A box shape as an agent names it: an older shape's type, or a rectangle's `shape`. */
 export type ShapeName = ShapeType | BoxShape;
@@ -26,6 +26,7 @@ export const SHAPE_CATALOG: readonly { name: ShapeName; label: string; meaning: 
   { name: 'parallelogram', label: '平行四辺形', meaning: 'input or output', size: [170, 80] },
   { name: 'trapezoid', label: '台形', meaning: 'a manual step', size: [170, 80] },
   { name: 'pill', label: 'カプセル', meaning: 'start or end', size: [160, 64] },
+  { name: 'triangle', label: '三角形', meaning: 'a merge, a warning', size: [140, 120] },
 ];
 
 export const SHAPE_NAMES: readonly ShapeName[] = SHAPE_CATALOG.map((s) => s.name);
@@ -78,11 +79,32 @@ function corners(shape: 'hexagon' | 'parallelogram' | 'trapezoid', { x, y, width
   return [[x + d, y], [x + w - d, y], [x + w, y + h], [x, y + h]];
 }
 
+/** A triangle's corners, clockwise from its point, which faces `direction` (up when left out). */
+function triangle({ x, y, width: w, height: h }: Box, direction: BraceDirection = 'up'): Point[] {
+  if (direction === 'down') return [[x + w / 2, y + h], [x, y], [x + w, y]];
+  if (direction === 'left') return [[x, y + h / 2], [x + w, y], [x + w, y + h]];
+  if (direction === 'right') return [[x + w, y + h / 2], [x, y + h], [x, y]];
+  return [[x + w / 2, y], [x + w, y + h], [x, y + h]];
+}
+
+/** Where an element's point faces when it is a triangle that says so. */
+export const directionOf = (el: DrawElement): BraceDirection | undefined => (el.type === 'rectangle' ? el.direction : undefined);
+
+export const TRIANGLE_DIRECTIONS: readonly BraceDirection[] = ['up', 'down', 'left', 'right'];
+/** A triangle's direction as a file or an agent wrote it, or undefined for anything else. */
+export const triangleDirection = (v: unknown): BraceDirection | undefined => TRIANGLE_DIRECTIONS.find((d) => d === v);
+/** The element as a triangle facing `direction`: up is the field left out. Any other element is as it was. */
+export function withTriangleDirection<T extends DrawElement>(el: T, direction: BraceDirection): T {
+  if (el.type !== 'rectangle' || el.shape !== 'triangle') return el;
+  const { direction: _was, ...rest } = el;
+  return (direction === 'up' ? rest : { ...rest, direction }) as T;
+}
+
 /**
  * What to draw for a shape in a box: SVG path data in the scene's coordinates, the body first. `fill` is false
  * for a stroke that closes nothing (a cylinder's lid edge): it takes no background.
  */
-export function shapeParts(shape: ShapeName, box: Box): { d: string; fill: boolean }[] {
+export function shapeParts(shape: ShapeName, box: Box, direction?: BraceDirection): { d: string; fill: boolean }[] {
   const { x, y, width: w, height: h } = box;
   const at = (fx: number, fy: number): string => `${n(x + w * fx)} ${n(y + h * fy)}`;
   switch (shape) {
@@ -96,6 +118,8 @@ export function shapeParts(shape: ShapeName, box: Box): { d: string; fill: boole
     case 'parallelogram':
     case 'trapezoid':
       return [{ d: polygon(corners(shape, box)), fill: true }];
+    case 'triangle':
+      return [{ d: polygon(triangle(box, direction)), fill: true }];
     case 'cylinder': {
       // The body from the lid's far edge round the bottom, then the lid's near edge across it.
       const r = lid(box), arc = `A ${n(w / 2)} ${n(r)} 0 0`;
@@ -134,13 +158,15 @@ const CLOUD: readonly Point[] = [[0.24, 0.1], [0.6, 0.08], [0.86, 0.28], [0.97, 
  * The polygon lines connect to and clicks are tested against, in the scene's coordinates, clockwise. The box's
  * centre is inside it, and every ray from the centre meets it once.
  */
-export function shapeOutline(shape: BoxShape, box: Box): Point[] {
+export function shapeOutline(shape: BoxShape, box: Box, direction?: BraceDirection): Point[] {
   const { x, y, width: w, height: h } = box;
   switch (shape) {
     case 'hexagon':
     case 'parallelogram':
     case 'trapezoid':
       return corners(shape, box);
+    case 'triangle':
+      return triangle(box, direction);
     case 'cloud':
       return CLOUD.map(([fx, fy]): Point => [x + w * fx, y + h * fy]);
     case 'document':
@@ -163,7 +189,7 @@ export function shapeOutline(shape: BoxShape, box: Box): Point[] {
 }
 
 /** Where a shape's centre text goes: the part of its box inside the shape that is free for it. */
-export function shapeTextBox(shape: BoxShape, box: Box): Box {
+export function shapeTextBox(shape: BoxShape, box: Box, direction?: BraceDirection): Box {
   const { x, y, width: w, height: h } = box;
   switch (shape) {
     case 'cylinder': {
@@ -180,6 +206,12 @@ export function shapeTextBox(shape: BoxShape, box: Box): Box {
     case 'parallelogram':
     case 'trapezoid':
       return { x: x + w * LEAN, y, width: w * (1 - 2 * LEAN), height: h };
+    case 'triangle':
+      // The half toward its base, where it is at least half as wide.
+      if (direction === 'down') return { x: x + w * 0.25, y: y + h * 0.05, width: w * 0.5, height: h * 0.45 };
+      if (direction === 'left') return { x: x + w * 0.5, y: y + h * 0.25, width: w * 0.45, height: h * 0.5 };
+      if (direction === 'right') return { x: x + w * 0.05, y: y + h * 0.25, width: w * 0.45, height: h * 0.5 };
+      return { x: x + w * 0.25, y: y + h * 0.5, width: w * 0.5, height: h * 0.45 };
     case 'pill': {
       const r = cap(box) * 0.6;
       return w >= h ? { x: x + r, y, width: w - 2 * r, height: h } : { x, y: y + r, width: w, height: h - 2 * r };

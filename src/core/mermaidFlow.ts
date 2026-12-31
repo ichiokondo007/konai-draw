@@ -171,7 +171,7 @@ export function flowOfDrawing(elements: readonly DrawElement[], options: Drawing
       flow.groups.push({ key, label: wordsOf(el, true) || key, members });
     } else {
       const said = shapeOf(el);
-      const shape: FlowShape = said === 'person' || said === null ? 'rectangle' : said;
+      const shape: FlowShape = said === 'person' || said === 'triangle' || said === null ? 'rectangle' : said;
       flow.nodes.push({ key, label: wordsOf(el, false) || key, shape });
     }
   }

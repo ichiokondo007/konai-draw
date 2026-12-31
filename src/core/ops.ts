@@ -42,7 +42,7 @@ import { besidePlace, prefixedKey, templateCopy } from './templates.ts';
 import { parseMermaidKind } from './mermaidKinds.ts';
 import type { Template } from './templates.ts';
 import { isKey, parse, serialize, withoutKey } from './scene.ts';
-import { SHAPE_CATALOG, SHAPE_NAMES, isBoxShape, isShapeName, shapeOf } from './shapes.ts';
+import { SHAPE_CATALOG, SHAPE_NAMES, TRIANGLE_DIRECTIONS, isBoxShape, isShapeName, shapeOf, triangleDirection, withTriangleDirection } from './shapes.ts';
 import type { Binding, Box, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FillDensity, FillStyle, FlowDirection, FreeshapeElement, LineRoute, LinearElement, Point, Port, Side, StrokeStyle } from './types.ts';
 import { SIDES, isLaidOut, unshaped } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
@@ -515,7 +515,7 @@ function create(element: unknown, ctx: OpsContext, files: Files, theme: Theme | 
     files[got.fileId] = got.entry;
     return pinned(createImageElement(got.fileId, num(raw.x, 'x'), num(raw.y, 'y'), w, h, ctx.rng));
   }
-  throw new OpError(`type ${String(type)} cannot be made here (rectangle, diamond, ellipse, cylinder, cloud, person, document, hexagon, parallelogram, trapezoid, pill, blockArrow, brace, freeshape, text, note, line, arrow, image, effect, table)`);
+  throw new OpError(`type ${String(type)} cannot be made here (rectangle, diamond, ellipse, cylinder, cloud, person, document, hexagon, parallelogram, trapezoid, pill, triangle, blockArrow, brace, freeshape, text, note, line, arrow, image, effect, table)`);
 }
 
 /** A free outline as an operation writes it: 3 to 100 points [x, y] in the scene, the curve smooth through each. */
@@ -662,6 +662,11 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
     } else if (k === 'rounded' && typeof v === 'boolean' && hasCorners(out.type)) {
       // Round as it always was, or sharp: a radius written before is gone.
       out = withCorner(out, { rounded: v, cornerRadius: undefined });
+    } else if (k === 'direction' && out.type === 'rectangle' && out.shape === 'triangle') {
+      // Where a triangle's point faces.
+      const to = triangleDirection(v);
+      if (!to) throw new OpError(`direction must be one of ${TRIANGLE_DIRECTIONS.join(', ')}`);
+      out = withTriangleDirection(out, to);
     } else if ((STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) {
       const value = k === 'strokeColor' || k === 'backgroundColor' ? color(v, k) : k === 'fontFamily' ? fontIn(v, k) : v;
       if ((k === 'startArrowhead' || k === 'endArrowhead') && value !== null && !isArrowhead(value)) throw new OpError(`${k} must be arrow, triangle or null`);
@@ -1130,7 +1135,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             if (isShapeName(shape) && shape !== shapeOf(out)) {
               if (out.type !== 'rectangle' && out.type !== 'ellipse' && out.type !== 'diamond') throw new OpError('shape: only a box shape can change its shape (a rectangle, an ellipse, a diamond, a cylinder…)');
               // An older shape is an element type of its own; the others are rectangles carrying the shape.
-              const { shape: _was, ...plain } = out;
+              const { shape: _was, direction: _facing, ...plain } = out;
               out = isBoxShape(shape) ? { ...plain, type: 'rectangle', shape } : { ...plain, type: shape };
             }
             if (keyTo === null) out = withoutKey(out);
@@ -1745,6 +1750,8 @@ export interface SceneElement {
   width: number;
   /** The radius of its round corners, when one is written (else worked out from its size). */
   cornerRadius?: number;
+  /** Where a triangle's point faces, when not up. */
+  direction?: string;
   /** Its fill when it is not solid, and the density (1–5) and direction (degrees) of the fill's lines when written. */
   fillStyle?: FillStyle;
   fillDensity?: number;
@@ -1815,6 +1822,7 @@ export function describeScene(elements: readonly DrawElement[], revision: number
       if (el.groupIds?.length) out.groupIds = [...el.groupIds];
       if (el.type === 'text' || el.type === 'note') out.text = el.text;
       if (el.type === 'effect') out.kind = el.kind;
+      if (el.type === 'rectangle' && el.direction) out.direction = el.direction;
       if (el.type === 'table') {
         out.rows = el.cells.length;
         out.columns = el.columnWidths.length;

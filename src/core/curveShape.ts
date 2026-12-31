@@ -69,7 +69,7 @@ function outlineOf(el: DrawElement): Curve | null {
     };
   }
   // The rest are written as paths of lines and curves (see shapes.ts).
-  return curveFromPath(shapeParts(el.shape, b)[0].d);
+  return curveFromPath(shapeParts(el.shape, b, el.direction)[0].d);
 }
 
 /** Whether an element can be made a free curve in place (see toFreeCurve). */

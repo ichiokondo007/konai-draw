@@ -5,7 +5,7 @@ import { eraserHits, eraserNear, eraserPath, elementsInBox, pickHandle, resizeBo
 import { pickAt } from '../core/pick.ts';
 import { rotateElements, selectionFrame, snapAngle, normalizeAngle, centerOf, rotatePoint } from '../core/rotate.ts';
 import { toolCursor, ROTATE } from '../core/cursors.ts';
-import { returnsToSelection } from '../core/tools.ts';
+import { elementTypeOf, returnsToSelection } from '../core/tools.ts';
 import { zoomAt, pan } from '../core/view.ts';
 import { BIND_TOLERANCE, anchorAt, anchorTargetAt, bindableAt, unbindUnmoved, moveEnd, bindEndTo, bindingOf, curveDots, endPoints, isLinear, insertWaypoint, lineTargetAt, moveCurveHandle, moveWaypoint, placeOnOutline, portAt, rowAt, removeWaypoint, shareOnLine, toggleCurvePoint, waypointHandles } from '../core/bindings.ts';
 import { insertOutlinePoint, moveOutlineHandle, moveOutlinePoint, outlineDots, outlineHandleDots, removeOutlinePoint, toggleOutlinePoint } from '../core/curveShape.ts';
@@ -23,6 +23,7 @@ import { createBrace } from '../core/brace.ts';
 import { createEffect, effectFromDrag, effectIsClick, placedEffect } from '../core/effects.ts';
 import { bendAt, bendHandle, isShaped } from '../core/route.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
+import { headedLine, sketchedLine, triangleFrom, withHead } from '../core/sketch.ts';
 import { stepPen } from '../core/pen.ts';
 import { formToast, reform } from '../core/freeshapeForm.ts';
 import type { Binding, DrawElement, NoteElement, Point, TableElement } from '../core/types.ts';
@@ -34,6 +35,8 @@ const BEND_REACH = 9;
 import { expandToUnits, unitOf, unitsFullyIn } from '../core/groups.ts';
 import { GROUP_FRAME_PAD } from '../render/overlay.ts';
 
+/** Screen pixels from a line's end within which a ＜ drawn with the freeshape tool is its head. */
+const HEAD_REACH = 16;
 /** Said when a freeshape is let go away from where it began. */
 const NOT_CLOSED = '描き始めの近くで離すと図形になります';
 
@@ -461,7 +464,9 @@ export function installPointer(editor: Editor): void {
       editor.action = erasing;
       eraseAt(erasing, x, y);
     } else {
-      const made = createElement(state.tool, x, y, state.currentStyle);
+      // The triangle is a rectangle drawn as one (see shapes.ts).
+      const plain = createElement(elementTypeOf(state.tool), x, y, state.currentStyle);
+      const made: DrawElement = state.tool === 'triangle' && plain.type === 'rectangle' ? { ...plain, shape: 'triangle' } : plain;
       // A line or arrow takes the next route and corners, and the arrowhead size when it is not the usual one.
       const { arrowheadSize, ...lineStyle } = state.currentLineStyle;
       // A pen stroke takes the next なめらか (written only when picked).
@@ -704,21 +709,48 @@ export function installPointer(editor: Editor): void {
         } else if (done.el.type === 'freeshape') {
           // Closed when let go near its start; let go elsewhere, nothing is made and the toast says how.
           const end = finishFreeshape(done.el, state.view.zoom);
-          if (end.kind === 'open') editor.toast(NOT_CLOSED);
-          if (end.kind !== 'shape') break;
+          if (end.kind === 'click') break;
+          const handBack = (id: string) => {
+            if (!returnsToSelection('freeshape', state.toolLocked)) return;
+            state.tool = 'selection';
+            canvas.style.cursor = 'default';
+            editor.select([id]);
+          };
+          const stroke = done.el.points.map(([px, py]): Point => [done.el.x + px, done.el.y + py]);
+          // A ＜ on the end of a line: that line is an arrow (see sketch.ts).
+          const headed = headedLine(state.elements, stroke, HEAD_REACH / state.view.zoom);
+          if (headed) {
+            changeOne(headed.id, (el) => (isLinear(el) ? withHead(el, headed.end) : el));
+            handBack(headed.id);
+            break;
+          }
+          if (end.kind === 'open') {
+            // Straight: a line, or an arrow when its head was drawn with it. Anything else: nothing, and the toast says how.
+            const line = sketchedLine(stroke);
+            if (!line) { editor.toast(NOT_CLOSED); break; }
+            const made = sizeFromDrag(createElement(line.arrow ? 'arrow' : 'line', line.from[0], line.from[1], state.currentStyle), line.from[0], line.from[1], line.to[0], line.to[1]);
+            editor.setElements([...state.elements, made]);
+            // A line keeps the tool, so its head can be drawn next.
+            if (line.arrow) handBack(made.id);
+            editor.commit();
+            break;
+          }
           // Made in the next freeshape's form (said so when it could not be).
           const { form: asked, roundCorners } = state.currentFreeshapeStyle;
           const drawn = { ...end.el, roundCorners };
-          const made = asked === 'hand' ? { el: drawn, form: asked } : reform(drawn, asked);
+          // Three straight sides: a triangle. (Not when an ellipse or a curve was asked for.)
+          const triangle = asked === 'ellipse' || asked === 'curve' ? null : triangleFrom(drawn);
+          const made = triangle || asked === 'hand' ? { el: drawn, form: asked } : reform(drawn, asked);
           const told = formToast(asked, made.form);
           if (told) editor.toast(told);
           editor.setElements(placeEnclosure(state.elements, made.el));
-          if (returnsToSelection('freeshape', state.toolLocked)) {
-            state.tool = 'selection';
-            canvas.style.cursor = 'default';
-            editor.select([end.el.id]);
-          }
+          handBack(end.el.id);
           editor.commit();
+          if (triangle) {
+            // A step of its own: undo gives the shape as it was drawn.
+            editor.setElements(state.elements.map((el) => (el.id === triangle.id ? triangle : el)));
+            editor.commit();
+          }
         } else if (done.el.type === 'effect') {
           // A click places the usual size centred on it; a drag, the box dragged.
           const made = effectIsClick(done.el, state.view.zoom) ? placedEffect(done.el, done.startX, done.startY) : done.el;

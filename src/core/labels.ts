@@ -4,7 +4,7 @@ import { DEFAULT_FONT, isFontId } from './fonts.ts';
 import { LINE_HEIGHT, bounds, drawnPoints as wayOf } from './elements.ts';
 import type { MeasureFn } from './elements.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
-import { boxShapeOf, shapeTextBox } from './shapes.ts';
+import { boxShapeOf, directionOf, shapeTextBox } from './shapes.ts';
 import { wrapText } from './wrap.ts';
 import { PORT_NAME_GAP, PORT_NAME_SIZE, canHoldPorts, portName } from './ports.ts';
 import type { BlockArrowElement, Box, DrawElement, FreeshapeElement, ImageElement, LabelPos, LinearElement, Point, ShapeElement } from './types.ts';
@@ -231,7 +231,7 @@ export function labelBoxes(el: DrawElement, measure: MeasureFn): Box[] {
  */
 export function labelArea(el: DrawElement, pos: LabelPos, measure?: MeasureFn): Box {
   const shape = boxShapeOf(el);
-  const box = shape && pos === 'center' ? shapeTextBox(shape, bounds(el)) : el.type === 'freeshape' ? freeshapeBox(el) : bounds(el);
+  const box = shape && pos === 'center' ? shapeTextBox(shape, bounds(el), directionOf(el)) : el.type === 'freeshape' ? freeshapeBox(el) : bounds(el);
   if (pos !== 'center' || !measure || !canHoldPorts(el) || !el.ports?.length) return box;
   const font = el.labelFont ?? DEFAULT_FONT;
   const room = (side: 'left' | 'right'): number => {
@@ -257,7 +257,7 @@ export function labelsFit(el: DrawElement, measure: MeasureFn): boolean {
   if (labelBoxes(el, measure).some((l) => !holds(outer, l))) return false;
   const shape = boxShapeOf(el), text = el.labels.center;
   if (!shape || !text) return true;
-  const area = shapeTextBox(shape, bounds(el));
+  const area = shapeTextBox(shape, bounds(el), directionOf(el));
   return holds(grown(area), layoutBox(shapeLabelLayout(area, 'center', text, el.labelSize ?? DEFAULT_LABEL_SIZE, el.labelFont ?? DEFAULT_FONT, measure)));
 }
 
