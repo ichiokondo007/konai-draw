@@ -4,6 +4,7 @@
 // same of a drawing made of shapes and of a Mermaid text. Nothing is made up: a text that is not drawn shows nothing.
 import { createElement } from '../../src/core/elements.ts';
 import { parseMermaid } from '../../src/core/mermaid.ts';
+import { mermaidSet } from '../../src/core/mermaidElement.ts';
 import { loadMermaid, renderMermaid } from '../../src/core/mermaidEngine.ts';
 import { readSvg } from '../../src/core/mermaidParts.ts';
 import type { SvgNode } from '../../src/core/mermaidParts.ts';
@@ -68,7 +69,7 @@ const endAt = (points: readonly Point[], [x, y]: Point): 0 | 1 => {
 };
 
 function open(el: MermaidElement): Opened[] {
-  const drawn = renderMermaid(el.code);
+  const drawn = renderMermaid(el.code, mermaidSet(el));
   const root = drawn.ok ? readSvg(drawn.svg) : undefined;
   if (!drawn.ok || !root) return [];
   const [left, top] = (root.attrs.viewBox ?? '0 0').split(/[\s,]+/).map(Number);

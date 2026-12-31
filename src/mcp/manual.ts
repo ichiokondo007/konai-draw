@@ -32,8 +32,8 @@ to connect them). A wiring sketch (parts with pins) is made with create and conn
 - For what is given as Mermaid, and for state and class diagrams. Boxes to be changed, styled or connected one by one:
   diagram instead.
 - flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram and classDiagram are read; anything else, or a line
-  that cannot be read, is refused with its line number. The text says the direction. Of its colours only light fills
-  show; the lines and words take update's strokeColor.
+  that cannot be read, is refused with its line number. The text says the direction. Its colours
+  show; update's strokeColor colours the rest.
 - To change it: describe gives its text; give it all back, changed, with its key (or id).
 - To make it boxes, lines and texts of the drawing's own: {op:"mermaid", key, release:true} (key alone; no way back but
   undo). They are called by the names of the text (a line: "from>to"; a name with a space or ">" is changed, and the

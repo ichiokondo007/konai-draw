@@ -952,6 +952,7 @@ export function createEditor(): Editor {
     fillsStill = false;
     drawScene(ctx, rc, drawing, state.view, {
       fillBitmaps,
+      held: action !== null,
       background: state.background,
       dpr: window.devicePixelRatio || 1,
       selected: shownSel,

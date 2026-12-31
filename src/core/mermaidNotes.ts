@@ -1,11 +1,9 @@
 // What is said of a Mermaid text that cannot be drawn: to an agent (the mermaid operation's refusal, the warnings)
 // in its words. Pure. Mermaid is to be read first (mermaidEngine.ts): until then nothing is said.
-import { cssColor } from './cssColor.ts';
 import { plainReason } from './kindBase.ts';
 import { renderMermaid } from './mermaidEngine.ts';
 import type { MermaidFailure } from './mermaidEngine.ts';
-import { mermaidParts } from './mermaidParts.ts';
-import type { ColourUse } from './mermaidParts.ts';
+import type { Painted } from './mermaidPaint.ts';
 import type { DrawElement } from './types.ts';
 
 /** The first words of the texts that are drawn. */
@@ -37,44 +35,11 @@ export function undrawnMermaid(elements: Iterable<DrawElement>): string[] {
   return out;
 }
 
-const COLOUR = String.raw`(#[0-9a-f]{3,8}|(?:rgb|hsl)a?\([^)]*\)|[a-z]+)`;
-/**
- * Where a text writes a colour: the statements that style (what a label says is no colour); a sequence diagram's rect
- * and box; its settings (%%{…}%%, --- … ---), under any name.
- */
-const STATEMENTS = /(?:^|;)[^\S\n]*(?:style|classDef|linkStyle)\s[^\n;]*/gm, STYLED = new RegExp(String.raw`\b(?:fill|stroke|color)\s*:\s*${COLOUR}`, 'gi');
-const SEQUENCE = /^\s*sequenceDiagram\b/m, GROUNDS = new RegExp(String.raw`^[^\S\n]*(?:rect|box)\s+${COLOUR}`, 'gim');
-const SETTINGS = /%%\{[\s\S]*?\}%%|^\s*---[^\S\n]*\r?\n[\s\S]*?\n[^\S\n]*---/g, SET = new RegExp(String.raw`:\s*['"]?${COLOUR}`, 'gi');
-
-/** The colours a text writes: #rrggbb → as it is written. */
-function writtenColours(code: string): Map<string, string> {
-  const all = (text: string, colour: RegExp): string[] => [...text.matchAll(colour)].map((m) => m[1]);
-  const said = SEQUENCE.test(code) ? all(code, GROUNDS) : [...code.replace(/"[^"]*"/g, '""').matchAll(STATEMENTS)].flatMap(([s]) => all(s, STYLED));
-  for (const [settings] of code.matchAll(SETTINGS)) said.push(...all(settings, SET));
-  const out = new Map<string, string>();
-  for (const s of said) {
-    const hex = cssColor(s);
-    if (hex?.startsWith('#') && !out.has(hex)) out.set(hex, s);
-  }
-  return out;
-}
-
 const SAID_COLOURS = 4;
-/**
- * One line for the colours the text writes that its picture (`svg`) does not show: its lines and words are all in
- * `ink`, the element's colour, and a dark fill is the paper's. Null: there are none. (A theme's own colours are not said.)
- */
-export function lostColours(code: string, svg: string, ink: string): string | null {
-  const written = writtenColours(code);
-  if (!written.size) return null;
-  const lost: Record<ColourUse, Set<string>> = { lines: new Set(), words: new Set(), fills: new Set() };
-  const inkHex = cssColor(ink);
-  mermaidParts(svg, { lost: (use, colour) => {
-    const said = written.get(colour);
-    if (said !== undefined && (use === 'fills' || colour !== inkHex)) lost[use].add(said);
-  } });
-  const parts = Object.entries(lost).filter(([, colours]) => colours.size).map(([use, colours]) => `${use} ${[...colours].slice(0, SAID_COLOURS).join(' ')}${colours.size > SAID_COLOURS ? ' …' : ''}`);
-  return parts.length ? `colours of the text not drawn: ${parts.join(', ')} — of its colours only light fills are; update's strokeColor colours all its lines and words` : null;
+/** One line for the words that are not in the colour the text writes, since it could not be seen where they stand. Null: there are none. */
+export function mendedWords(painted: readonly Painted[]): string | null {
+  const was = [...new Set(painted.flatMap((p) => (p.type === 'text' && p.was ? [p.was] : [])))];
+  return was.length ? `words in a colour of the text that cannot be seen on what is under them are drawn in one that can: ${was.slice(0, SAID_COLOURS).join(' ')}${was.length > SAID_COLOURS ? ' …' : ''}` : null;
 }
 
 /** Why the text is not drawn, to a person. */

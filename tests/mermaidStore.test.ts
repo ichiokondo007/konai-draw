@@ -60,7 +60,7 @@ test('until Mermaid is read a diagram is its frame; then it is drawn, and the ca
 test('a text that asks for a theme is drawn once that is read', async () => {
   await loadMermaid();
   const store = createMermaidStore(() => undefined);
-  const el = element('%%{init: {"theme":"forest"}}%%\nflowchart LR\n  a --> b');
+  const el = element('%%{init: {"theme":"neutral"}}%%\nflowchart LR\n  a --> b');
   assert.equal(store.get(el), 'loading');
   await store.whenLoaded([el]);
   const drawn = store.get(el);
@@ -113,7 +113,7 @@ test('it is drawn in its box: enlarged with it, its proportions kept, boxes with
   assert.match(drawnAs(el, store, 'transparent'), /fill="#ffffff"/);
 });
 
-test('its lines, arrowheads and words are in its strokeColor; a colour written in the text stays, its words readable', async () => {
+test('its lines, arrowheads and words are in its strokeColor; the colours written in the text stay, words readable', async () => {
   await loadMermaid();
   const store = createMermaidStore(() => undefined);
   const code = 'flowchart LR\n  a -->|free| b[tinted]\n  style b fill:#fff3bf,stroke:#ff0000';
@@ -121,17 +121,34 @@ test('its lines, arrowheads and words are in its strokeColor; a colour written i
   const word = (svg: string, w: string) => new RegExp(`<text[^>]*fill="([^"]*)"[^>]*>${w}<`).exec(svg)?.[1];
   assert.deepEqual([word(inWhite, 'free'), word(inWhite, 'tinted')], ['#ffffff', '#1e1e1e']);
   assert.match(inWhite, /fill="#fff3bf"/);
-  assert.doesNotMatch(inWhite, /#ff0000/);
-  assert.deepEqual([...new Set([...inWhite.matchAll(/ stroke="(#[^"]*)"/g)].map((m) => m[1]))], ['#ffffff']);
+  assert.deepEqual([...new Set([...inWhite.matchAll(/ stroke="(#[^"]*)"/g)].map((m) => m[1]))].sort(), ['#ff0000', '#ffffff']);
   // An ink that is read on the tint is used there too; the diagram is not made again for it.
   const made = store.get(element(code));
   const inRed = drawnAs(element(code, { strokeColor: '#e03131' }), store);
   assert.deepEqual([word(inRed, 'free'), word(inRed, 'tinted')], ['#e03131', '#e03131']);
   assert.doesNotMatch(inRed, /#1e1e1e/);
+  assert.match(inRed, /#ff0000/);
   assert.equal(store.get(element(code)), made);
   // As it always was, unless it is changed.
   const usual = drawnAs(element(code), store);
   assert.deepEqual([word(usual, 'free'), word(usual, 'tinted')], ['#1e1e1e', '#1e1e1e']);
+});
+
+test('its fill and line are the element\'s: how it is filled, dashes and widths as any shape has them, whatever its size', async () => {
+  await loadMermaid();
+  const store = createMermaidStore(() => undefined), natural = renderMermaid('flowchart LR\n a -.-> b');
+  assert.ok(natural.ok);
+  const at = (scale: number, over: Partial<MermaidElement> = {}) => drawnAs(element('flowchart LR\n a -.-> b', { width: natural.width * scale, height: natural.height * scale, ...over }), store);
+  // (Widths and dashes are written in the diagram's px: times its scale they are the drawing's.)
+  assert.match(at(1), / stroke-width="2"/);
+  assert.match(at(1), /stroke-dasharray="1.5 6"/);
+  assert.match(at(2), /stroke-dasharray="0.75 3"/);
+  assert.match(at(2), / stroke-width="1"/);
+  assert.match(at(0.5), / stroke-width="2"/);
+  const lines = (svg: string): number => svg.length;
+  assert.ok(lines(at(1, { backgroundColor: '#ff8787', fillStyle: 'hachure' })) > lines(at(1, { backgroundColor: '#ff8787' })) * 1.3);
+  assert.ok(lines(at(1, { backgroundColor: '#ff8787', fillStyle: 'hachure', fillDensity: 5 })) > lines(at(1, { backgroundColor: '#ff8787', fillStyle: 'hachure', fillDensity: 1 })));
+  assert.match(at(1, { labelFont: 'klee-one' }), /Klee One/);
 });
 
 test('italic, bold and underlined words are drawn so', async () => {
@@ -156,6 +173,28 @@ test('the sample of the six kinds: as its maker writes it, the same when read an
     assert.ok(drawn !== 'loading' && drawn.ok, el.code);
     assert.deepEqual([drawn.width, drawn.height], [el.naturalWidth, el.naturalHeight]);
   }
+});
+
+test('a file of 0.9.10: saved again it is the same, each diagram has the arrangement it had, and its colours', async () => {
+  const text = readFileSync(new URL('./fixtures/mermaid-0.9.10.konai', import.meta.url), 'utf8'), r = parse(text);
+  assert.ok(r.ok);
+  assert.equal(serialize(r.elements, r.appState, r.files), text);
+  const els = r.elements.filter((el) => el.type === 'mermaid'), store = createMermaidStore(() => undefined);
+  assert.deepEqual(els.map((el) => el.kind), [...MERMAID_KINDS, 'flowchart']);
+  await store.whenLoaded(els);
+  for (const el of els) {
+    const drawn = store.get(el);
+    assert.ok(drawn !== 'loading' && drawn.ok, el.code);
+    assert.deepEqual([drawn.width, drawn.height], [el.naturalWidth, el.naturalHeight], el.code);
+    assert.ok(drawnAs(el, store).includes(el.strokeColor), el.code);
+    for (const c of el.code.match(/#[0-9a-f]{6}\b/g) ?? []) assert.ok(drawnAs(el, store).includes(c), `${c} of ${el.code}`);
+  }
+  // A file of now, its new fields taken away by 0.9.10: read as that version's.
+  const now = els.map((el) => ({ ...el, look: { box: { strokeColor: '#112233' } }, labelSize: 20, labelFont: 'klee-one' }));
+  const old = JSON.parse(serialize(now, r.appState)) as { elements: Record<string, unknown>[] };
+  for (const el of old.elements) for (const k of ['look', 'labelSize', 'labelFont', 'fillDensity', 'fillAngle']) delete el[k];
+  const again = parse(JSON.stringify(old));
+  assert.deepEqual(again.ok && again.elements, els);
 });
 
 test('reading: the text is kept whatever it says; what is missing is mended; without a text there is no element', () => {
@@ -186,4 +225,57 @@ test('reading: the text is kept whatever it says; what is missing is mended; wit
   assert.deepEqual(placed(',"x":6,"y":7'), [['mermaid', 6, 7], ['rectangle', 6, 7]]);
   assert.equal(read({ code: 5 }), null);
   assert.equal(read({}), null);
+});
+
+test('reading: its look, its words\' size and font are kept; a role or a value that is not known is dropped, the rest stays', () => {
+  const read = (raw: Record<string, unknown>): MermaidElement => {
+    const r = parse(JSON.stringify({ type: 'konai-draw', version: 2, elements: [{ type: 'mermaid', id: 'm', x: 1, y: 2, width: 9, height: 9, code: 'flowchart LR', ...raw }] }));
+    assert.ok(r.ok && r.elements[0]?.type === 'mermaid');
+    const again = parse(serialize(r.elements, DEFAULT_APP_STATE));
+    assert.deepEqual(again.ok && again.elements, r.elements);
+    return r.elements[0];
+  };
+  const look = { box: { strokeColor: '#112233', fillStyle: 'hachure', fillDensity: 4, strokeWidth: 3 }, note: { backgroundColor: '#ffeeaa' } };
+  const good = read({ look, labelSize: 20, labelFont: 'klee-one', fillStyle: 'pencil', fillDensity: 5, fillAngle: 30 });
+  assert.deepEqual([good.look, good.labelSize, good.labelFont, good.fillDensity, good.fillAngle], [look, 20, 'klee-one', 5, 30]);
+  const mended = read({ look: { box: { strokeColor: 'url(x)', strokeWidth: 3, fillStyle: 7 }, accent: { strokeColor: '#112233' }, cloud: {}, line: 5, text: { strokeColor: 4 } }, labelSize: -3, labelFont: 'nope', fillDensity: 9 });
+  assert.deepEqual([mended.look, mended.labelSize, mended.labelFont, mended.fillDensity], [{ box: { strokeWidth: 3 } }, undefined, undefined, undefined]);
+  for (const look of [null, [], 'box', 3, {}, { box: {} }]) assert.equal('look' in read({ look }), false);
+});
+
+test('a diagram whose drawing fails is a frame with the reason; the shapes after it are drawn', async () => {
+  await loadMermaid();
+  const drawn = renderMermaid(FLOW);
+  assert.ok(drawn.ok);
+  const thrower = createMermaidStore(() => undefined, undefined, { load: loadMermaid, render: () => { throw new Error('boom'); } });
+  const broken = createMermaidStore(() => undefined, undefined, { load: loadMermaid, render: () => ({ ...drawn, others: () => { throw new Error('boom'); } }) });
+  for (const store of [thrower, broken]) {
+    const got = store.get(element(FLOW));
+    assert.ok(got !== 'loading' && !got.ok && got.reason === 'boom');
+    await store.whenLoaded([element(FLOW)]);
+    assert.match(drawnAs(element(FLOW), store), /boom/);
+  }
+  // Nor does one whose parts cannot be painted throw.
+  const odd: MermaidSource = { get: () => ({ ok: true, width: 10, height: 10, warnings: [], parts: [{ type: 'shape', form: 'path' }] as never }) };
+  assert.match(drawnAs(element(FLOW), odd), /Mermaid 図を描けません/);
+  assert.match(drawnAs(element(FLOW), odd), /Mermaid 図を描けません/);
+});
+
+test('while it is being resized it is not made again; its lines are as wide as they will be', async () => {
+  await loadMermaid();
+  const store = createMermaidStore(() => undefined), el = element(FLOW, { strokeWidth: 4, width: 400, height: 200 });
+  const ctx = createSvgContext((text) => ({ width: text.length * 8, drop: 0 })), c = ctx as unknown as CanvasRenderingContext2D;
+  const rc = rough.canvas({ getContext: () => c } as unknown as HTMLCanvasElement);
+  let made = 0;
+  for (const k of ['path', 'rectangle', 'polygon', 'line', 'linearPath', 'ellipse']) { const was = rc.generator[k].bind(rc.generator); rc.generator[k] = (...a: unknown[]) => { made++; return was(...a); }; }
+  const draw = (e: MermaidElement, held: boolean): number => { made = 0; drawMermaid(c, rc, e, store, '#ffffff', undefined, held); return made; };
+  const widths = (): string => [...ctx.svg(900, 900).matchAll(/stroke-width="([^"]+)"/g)].slice(-3).map((m) => Number(m[1]).toFixed(3)).join();
+  const wider = { ...el, width: 800, height: 400 };
+  assert.ok(draw(el, true) > 0, 'made once');
+  assert.equal(draw(wider, true), 0);
+  const held = widths();
+  assert.ok(draw(wider, false) > 0, 'let go: made as it is');
+  assert.equal(widths(), held);
+  assert.equal(draw(wider, true), 0);
+  assert.ok(draw({ ...wider, strokeColor: '#ff0000' }, true) > 0, 'another look is made at once');
 });

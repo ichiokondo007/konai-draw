@@ -6,12 +6,12 @@
 import rough from 'roughjs';
 import { randomSeed } from '../core/elements.ts';
 import { MAX_MERMAID_TEXT } from '../core/mermaid.ts';
-import { MERMAID_KINDS, createMermaidElement, createUndrawnMermaid, withMermaidCode } from '../core/mermaidElement.ts';
+import { MERMAID_KINDS, createMermaidElement, createUndrawnMermaid, mermaidSet, withMermaidCode } from '../core/mermaidElement.ts';
 import type { MermaidKind } from '../core/mermaidElement.ts';
 import { loadMermaid, renderMermaid } from '../core/mermaidEngine.ts';
 import type { MermaidDrawn, MermaidFailure } from '../core/mermaidEngine.ts';
 import { unreadableWords } from '../core/mermaidNotes.ts';
-import { mermaidParts } from '../core/mermaidParts.ts';
+import { partsOrWhy } from '../core/mermaidParts.ts';
 import type { MermaidParts } from '../core/mermaidParts.ts';
 import { MERMAID_NAMES, MERMAID_SAMPLES, isMermaidSample, mermaidKindOf } from '../core/mermaidSamples.ts';
 import { draftElement } from '../core/mermaidDraft.ts';
@@ -35,6 +35,12 @@ const ZOOM_BY = 1.25, PAN_BY = 40;
 const LEAST_FIT = 0.001;
 const INSETS = { top: 16, right: 16, bottom: 16, left: 16 };
 
+/** An element without its text and its box: what its diagram is drawn with. */
+type Look = Partial<MermaidElement> & Pick<MermaidElement, 'seed' | 'opacity'>;
+function lookOf(el: MermaidElement): Look {
+  const { id: _i, x: _x, y: _y, width: _w, height: _h, code: _c, kind: _k, naturalWidth: _nw, naturalHeight: _nh, ...look } = el;
+  return look;
+}
 /** What the text as it is now comes to: drawn, or why not; null: not looked at yet. */
 type Result = MermaidDrawn | MermaidFailure | { ok: false; code: 'empty' } | null;
 
@@ -54,7 +60,7 @@ export function installMermaidEditor(editor: Editor): void {
   /** The text as the window was opened with it (as the text box has it). */
   let opened = '';
   /** The look of the diagram shown: the element's, or the one a new element will have. */
-  let look = { seed: 1, strokeColor: '#1e1e1e', opacity: 100 };
+  let look: Look = { seed: 1, strokeColor: '#1e1e1e', opacity: 100 };
   let steps: TextHistory = createTextHistory({ text: '', start: 0, end: 0 });
   /** The window was put away for the app's window to close, and is there again should that stay. */
   let away = false;
@@ -157,13 +163,13 @@ export function installMermaidEditor(editor: Editor): void {
     }
     if (mine !== turn || !isOpen()) return false;
     const from = performance.now();
-    const next = code.trim() === '' ? { ok: false as const, code: 'empty' as const } : failed ?? renderMermaid(code);
-    if (next.ok) {
-      const parts = { ok: true as const, ...mermaidParts(next.svg, { seed: look.seed }) };
+    const read = code.trim() === '' ? { ok: false as const, code: 'empty' as const } : failed ?? renderMermaid(code, mermaidSet(look));
+    const parts = read.ok ? partsOrWhy(read, { seed: look.seed }) : null, next = parts && !parts.ok ? parts : read;
+    if (next.ok && parts?.ok) {
       shown = { drawn: next, parts };
       // Its words' letters may still be on their way: drawn once more when they are here.
       void editor.loadTextFonts([elementShown(next)], { get: () => parts, whenLoaded: () => Promise.resolve(), clear: () => undefined }).then(() => { if (shown?.parts === parts) draw(); });
-    } else if (next.code === 'empty') shown = null;
+    } else if (!next.ok && next.code === 'empty') shown = null;
     result = next;
     pending = false;
     showResult();
@@ -221,7 +227,7 @@ export function installMermaidEditor(editor: Editor): void {
     const el = element();
     if (which !== null && !el) return;
     away = false;
-    look = el ? { seed: el.seed, strokeColor: el.strokeColor, opacity: el.opacity } : { seed: randomSeed(), strokeColor: inkOn(state.background, state.currentStyle.strokeColor), opacity: 100 };
+    look = el ? lookOf(el) : { seed: randomSeed(), strokeColor: inkOn(state.background, state.currentStyle.strokeColor), opacity: 100 };
     text.value = el ? el.code : MERMAID_SAMPLES.flowchart;
     if (draft) text.value = draft.from;
     opened = text.value;
@@ -478,7 +484,7 @@ export function installMermaidEditor(editor: Editor): void {
   };
   editor.keepMermaidText = () => {
     if (!isOpen() || !written()) return;
-    const r = renderMermaid(text.value);
+    const r = renderMermaid(text.value, mermaidSet(look));
     id = put(r.ok ? r : null);
     opened = text.value;
     keep();

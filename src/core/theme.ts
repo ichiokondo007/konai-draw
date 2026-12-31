@@ -87,18 +87,24 @@ function readRole(raw: unknown): RoleStyle {
   return out;
 }
 
-/** A theme read from a settings file, or null when it has no good id or name. Its fields in one order. */
-export function readTheme(raw: unknown): Theme | null {
-  if (!isObject(raw) || !isThemeId(raw.id) || typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > MAX_NAME) return null;
-  const roles: Theme['roles'] = {};
-  if (isObject(raw.roles)) for (const role of THEME_ROLES) {
-    const r = readRole(raw.roles[role]);
+/** The styles of these roles, read: the roles and the fields that are good, the rest dropped. */
+export function readRoles<R extends ThemeRole>(raw: unknown, wanted: readonly R[]): Partial<Record<R, RoleStyle>> {
+  const roles: Partial<Record<R, RoleStyle>> = {};
+  if (isObject(raw)) for (const role of wanted) {
+    const r = readRole(raw[role]);
     // Lines and texts have no corners.
     if (role === 'line' || role === 'text') { delete r.cornerRadius; delete r.rounded; }
     // Only boxes, frames and what is stressed are filled in a way one can pick.
     if (role === 'line' || role === 'text' || role === 'note') { delete r.fillDensity; delete r.fillAngle; }
     if (Object.keys(r).length) roles[role] = r;
   }
+  return roles;
+}
+
+/** A theme read from a settings file, or null when it has no good id or name. Its fields in one order. */
+export function readTheme(raw: unknown): Theme | null {
+  if (!isObject(raw) || !isThemeId(raw.id) || typeof raw.name !== 'string' || !raw.name.trim() || raw.name.length > MAX_NAME) return null;
+  const roles = readRoles(raw.roles, THEME_ROLES);
   const background = colorOf(raw.background);
   const colors = Array.isArray(raw.colors) ? raw.colors.filter((c): c is string => typeof c === 'string' && PALETTE.hues.some((h) => h.id === c)).slice(0, 8) : [];
   return {

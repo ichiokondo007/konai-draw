@@ -284,6 +284,19 @@ test('a transform that is no number is left to the lines', () => {
 
 // ---- the key: what a fill looks like, apart from where it is ----
 
+test('a fill drawn in coordinates of its own (a part of a diagram): where it is, is said apart', () => {
+  const { bitmaps, made } = page(), s = screen();
+  /** The part at 5, 6 of a diagram that is at x, y. */
+  const part = (x: number, y: number, work: Work = {}): boolean[] => {
+    s.matrix = { ...s.matrix, e: x + 5, f: y + 6 };
+    return frame(bitmaps, s, [job({ anchor: [-5, -6], place: [x, y], bounds: { x: 0, y: 0, width: 20, height: 10 } })], work);
+  };
+  part(100, 50);
+  assert.deepEqual(part(100, 50), [true]);
+  assert.deepEqual([part(100.4, 50), bitmaps.moved, made.length], [[true], true, 1]);
+  assert.deepEqual([part(100.4, 50, still), bitmaps.moved, made.length], [[true], false, 2]);
+});
+
 const pencil = (more: Partial<DrawElement> = {}): DrawElement => ({ ...createElement('rectangle', 10, 20, { fillStyle: 'pencil', backgroundColor: '#ffeacc' }, () => 0.5), width: 300, height: 200, ...more } as DrawElement);
 const measure = (text: string, size: number) => text.length * size * 0.6;
 const table = (): TableElement => createTable(0, 0, [['a', 'b'], ['c', 'd'], ['e', 'f']], true, { fillStyle: 'pencil', backgroundColor: '#f5f5f5' }, measure, undefined, () => 0.5);

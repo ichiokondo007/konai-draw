@@ -84,6 +84,8 @@ export interface SceneOptions {
    * down instead of drawing their lines again. Left out (an export, the tools' own pictures): every line is drawn.
    */
   fillBitmaps?: PencilBitmaps;
+  /** Something is being dragged: what is slow to make again may wait until it is let go (a Mermaid diagram of another size: render/mermaid.ts). */
+  held?: boolean;
 }
 
 
@@ -430,11 +432,11 @@ function drawImage(ctx: CanvasRenderingContext2D, el: ImageElement, images: Imag
  * `hideText`: a note is drawn without its text (it is being typed). `plain`: as for the fill tool's picture
  * (no fills, shapes without their backgrounds, outlines solid; see SceneOptions.plain). `bitmaps`: where pencil
  * fills are kept as bitmaps (see SceneOptions.fillBitmaps); without it every line is drawn. `mermaids`: what the
- * Mermaid diagrams are drawn from.
+ * Mermaid diagrams are drawn from. `held`: see SceneOptions.held.
  */
 export function drawElement(
   ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: DrawElement, images?: ImageSource, hideText = false, plain = false, background = '#ffffff',
-  bitmaps?: PencilBitmaps, mermaids?: MermaidSource,
+  bitmaps?: PencilBitmaps, mermaids?: MermaidSource, held = false,
 ) {
   ctx.save();
   // A blur is never see-through: the original would show through it.
@@ -463,7 +465,7 @@ export function drawElement(
   } else if (el.type === 'table') {
     drawTable(ctx, rc, el, plain, null, bitmaps);
   } else if (el.type === 'mermaid') {
-    drawMermaid(ctx, rc, el, mermaids, background);
+    drawMermaid(ctx, rc, el, mermaids, background, bitmaps, held);
   } else {
     const store = plain ? plainCache : cache;
     let drawables = store.get(el);
@@ -518,7 +520,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   const scale = view.zoom * dpr;
   ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
   for (const el of elements) {
-    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images, el.id === opts.bareId, opts.plain ?? false, opts.background ?? '#ffffff', opts.fillBitmaps, opts.mermaids);
+    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images, el.id === opts.bareId, opts.plain ?? false, opts.background ?? '#ffffff', opts.fillBitmaps, opts.mermaids, opts.held);
   }
   if (!opts.plain) drawJoints(ctx, elements, opts.skipId ?? null);
 

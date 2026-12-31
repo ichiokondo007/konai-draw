@@ -15,6 +15,12 @@ module.exports = async function mermaidElement(ctx) {
   };
   // What each frame is given to draw, kept in the order it was asked for.
   await js(`(() => { const m = window.__konaiDebug.mermaids, get = m.get; window.__seen = []; m.get = (el) => { const r = get(el); window.__seen.push(r === 'loading' ? 'loading' : r.ok ? 'drawn' : r.reason); return r; }; })()`);
+  // The app reads Mermaid after the first frame, or after a while when none comes (editor.ts `frameShown`). However slow
+  // this machine is, that while is not over first: no timer ends before a frame has asked for a diagram.
+  await js(`(() => { const m = window.__konaiDebug.mermaids, get = m.get, set = window.setTimeout, clear = window.clearTimeout, cleared = new Set(); let drawn; const frame = new Promise((ok) => { drawn = ok; });
+    window.clearTimeout = (id) => { cleared.add(id); clear.call(window, id); };
+    window.setTimeout = (f, ms, ...rest) => { const id = set.call(window, () => frame.then(() => { if (!cleared.has(id)) f(...rest); }), ms); return id; };
+    m.get = (el) => { const r = get(el); m.get = get; window.setTimeout = set; window.clearTimeout = clear; drawn(); return r; }; })()`);
   await open('six.konai', sample);
   await soon('mermaid elements: a file with the six kinds, opened, is drawn', `window.__seen.slice(-6).join() === 'drawn,drawn,drawn,drawn,drawn,drawn'`, () => js(`window.__seen.slice(-6).join(' | ')`));
   check('mermaid elements: the first frame has their frames only (Mermaid is read after it), nothing is refused on the way', await js(`window.__seen.slice(0, 6).every((s) => s === 'loading') && window.__seen.every((s) => s === 'loading' || s === 'drawn')`), await js(`window.__seen.slice(0, 12).join()`));
@@ -36,6 +42,40 @@ module.exports = async function mermaidElement(ctx) {
   const words = await js(`[...new DOMParser().parseFromString(${JSON.stringify(svg.svg)}, 'image/svg+xml').querySelectorAll('text')].map((t) => t.textContent)`);
   check('mermaid elements: the SVG has their words as texts, an abstract method slanted, a static one underlined', ['Web', '翌日に発送', 'CUSTOMER', '聞き取り', '待機', 'Animal'].every((w) => words.includes(w)) && /font-style="italic"[^>]*>\+eat\(\)</.test(svg.svg) && />\+count\(\) : int<\/text>\n<path/.test(svg.svg), words.join(' '));
 
+  // ---- The same picture: a PNG and an SVG, a diagram and its shapes ----
+  // Their words are left out (an SVG has no fonts with it): where the SVG has them, in both pictures.
+  await js(`window.__same = async (one, two, cell) => {
+    const load = async (out) => { const src = out.svg ? 'data:image/svg+xml;base64,' + btoa(String.fromCharCode(...new TextEncoder().encode(out.svg))) : out.png, img = new Image(); await new Promise((ok, no) => { img.onload = ok; img.onerror = no; img.src = src; }); const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const x = c.getContext('2d'); x.drawImage(img, 0, 0); return x; };
+    const words = (out) => { if (!out.svg) return []; const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;top:0'; d.innerHTML = out.svg; document.body.append(d); const g = d.querySelector('svg'); g.style.cssText = 'max-width:none;width:' + g.viewBox.baseVal.width + 'px;height:' + g.viewBox.baseVal.height + 'px'; const o = g.getBoundingClientRect(), all = [...d.querySelectorAll('text')].map((t) => { const b = t.getBoundingClientRect(); const p = 12 + b.width * 0.3; return [b.left - o.left - p, b.top - o.top - 6, b.width + 2 * p, b.height + 12]; }); d.remove(); return all; };
+    const pics = [await load(one.out), await load(two.out)], hide = [...words(one.words ?? one.out), ...words(two.words ?? two.out)], w = Math.min(...pics.map((p) => p.canvas.width)), h = Math.min(...pics.map((p) => p.canvas.height));
+    const [a, b] = pics.map((p) => { p.fillStyle = '#ffffff'; for (const r of hide) p.fillRect(...r); return p.getImageData(0, 0, w, h).data; });
+    // The mean colour of each cell; the share of the cells that have something in them whose colours differ.
+    let full = 0; const off = [];
+    for (let y = 0; y + cell <= h; y += cell) for (let x = 0; x + cell <= w; x += cell) { const m = [0, 0, 0, 0, 0, 0]; for (let j = y; j < y + cell; j++) for (let i = x; i < x + cell; i++) for (let k = 0; k < 3; k++) { m[k] += a[(j * w + i) * 4 + k]; m[k + 3] += b[(j * w + i) * 4 + k]; } const n = cell * cell, v = m.map((s) => s / n); if (Math.min(...v) > 250) continue; full++; if (Math.max(...[0, 1, 2].map((k) => Math.abs(v[k] - v[k + 3]))) > 40) off.push([x, y]); }
+    return [full, off.length, off.slice(0, 5), pics.map((p) => [p.canvas.width, p.canvas.height].join('x')).join()];
+  }; 0`);
+  const six = JSON.parse(sample).elements, dress = (fillStyle) => JSON.stringify({ ...JSON.parse(sample), elements: six.map((e) => ({ ...e, backgroundColor: '#ffa8a8', fillStyle, strokeColor: '#1864ab' })) });
+  for (const fillStyle of ['solid', 'hachure', 'pencil']) {
+    const [full, off, ...more] = await js(`(async () => { const text = ${JSON.stringify(dress(fillStyle))}, out = (format) => window.__konaiDebug.exportDrawing(text, { format, scale: 1 }), svg = await out('svg'); return window.__same({ out: await out('png') }, { out: svg }, 4); })()`);
+    check(`mermaid elements: ${fillStyle}: the PNG and the SVG are the same but for the letters`, full > 5000 && off / full < 0.01, JSON.stringify([full, off, more]));
+  }
+  const { code: _c, kind: _k, naturalWidth: _nw, naturalHeight: _nh, ...plain } = six[0], odd1 = { ...plain, type: 'rectangle', id: 'round', key: 'round' };
+  // Released and drawn in the same place: a theme's look, colours picked, colours of the text.
+  for (const [kind, over] of [
+    ['flowchart', { look: { box: { strokeColor: '#1864ab', backgroundColor: '#a5d8ff', fillStyle: 'hachure' }, line: { strokeColor: '#c92a2a', strokeWidth: 4 } } }],
+    ['class', { backgroundColor: '#ffd8a8', strokeColor: '#2b8a3e', strokeWidth: 3 }],
+    ['state', { code: 'stateDiagram-v2\n  [*] --> A\n  A --> B : go\n  classDef hot fill:#ff8787,stroke:#c92a2a\n  class A hot\n  classDef night fill:#1b1b4a\n  class B night' }],
+  ]) {
+    const el = { ...six.find((e) => e.kind === kind), ...over, x: 60, y: 60 };
+    // (A frame round it, so that both pictures are cut alike.)
+    const round = { ...odd1, x: 0, y: 0, width: el.width + 120, height: el.height + 120 };
+    await open('look.konai', JSON.stringify({ ...JSON.parse(sample), elements: [round, el] }));
+    await js(`window.__konaiDebug.mermaids.whenLoaded(window.__konaiDebug.state.elements)`);
+    const was = await js(`window.__konaiDebug.sceneText()`), done = await js(`window.__konaiDebug.applyOps([{ op: 'mermaid', key: ${JSON.stringify(el.key)}, release: true }]).ok`), now = await js(`window.__konaiDebug.sceneText()`);
+    const [full, off, ...more] = await js(`(async () => { const out = async (text, format) => window.__konaiDebug.exportDrawing(text, { format, scale: 1 }), a = ${JSON.stringify(was)}, b = ${JSON.stringify(now)}; return window.__same({ out: await out(a, 'svg') }, { out: await out(b, 'svg') }, 16); })()`);
+    check(`mermaid elements: ${kind}: released, it is the same picture`, done && full > 60 && off / full < 0.06, JSON.stringify([done, full, off, more]));
+  }
+
   // ---- Texts that cannot be drawn, and one that asks for a theme ----
   const odd = JSON.parse(sample);
   odd.elements = odd.elements.slice(0, 3);
@@ -53,9 +93,9 @@ module.exports = async function mermaidElement(ctx) {
   // (A theme no text has asked for so far is still to be read when the export begins: not waited for, the picture
   // would have the frame alone.)
   const themed = (theme) => JSON.stringify({ ...odd, elements: [{ ...odd.elements[2], code: `%%{init: {"theme":"${theme}"}}%%\nflowchart LR\n  a[${theme} words] --> b` }] });
-  const waited = (await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(themed('dark'))}, { format: 'svg' })`)).svg;
-  check('mermaid elements: an SVG waits until the diagram can be drawn', waited.includes('>dark words<'), `${waited.length}`);
-  const late = await inkOf((await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(themed('neutral'))}, { format: 'png', scale: 1 })`)).png);
+  const waited = (await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(themed('neutral'))}, { format: 'svg' })`)).svg;
+  check('mermaid elements: an SVG waits until the diagram can be drawn', waited.includes('>neutral words<'), `${waited.length}`);
+  const late = await inkOf((await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(themed('base'))}, { format: 'png', scale: 1 })`)).png);
   check('mermaid elements: so does a PNG', late[2] > 300, late.join());
 
   // ---- Handled by hand ----
@@ -95,6 +135,19 @@ module.exports = async function mermaidElement(ctx) {
       && near(turned.angle, Math.PI / 2, 0.05) && turned.code === was.code, JSON.stringify([picked, moved, corner, edge, turned].map((e) => (typeof e === 'string' ? e : [e.x, e.y, e.width, e.height, e.angle]))));
     await undo(4);
   }
+  // While a corner is dragged the diagram is not made anew, once it is let go it is. (Told by rough.js's chance: 48271 is what its numbers are made with.)
+  await press(570, 140);
+  const [hx, hy] = (await frameNow()).handles.se;
+  await js(`(() => { const imul = Math.imul; window.__made = 0; window.__imul = imul; Math.imul = (a, b) => { if (a === 48271) window.__made++; return imul(a, b); }; })()`);
+  mouse('mouseMove', hx, hy);
+  mouse('mouseDown', hx, hy);
+  for (const by of [20, 40, 60]) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(hx + by), y: Math.round(hy + by / 3), button: 'left', modifiers: ['leftButtonDown'] }); await pointerAt(hx + by, hy + by / 3, 'a corner dragged'); await frames(); }
+  const grown = (await find('good')).width, whileHeld = await js('window.__made');
+  mouse('mouseUp', hx + 60, hy + 20);
+  await soon('mermaid elements: a diagram let go after its corner was dragged is made at its new size', 'window.__made > 0', () => js('window.__made'));
+  check('mermaid elements: while its corner is dragged it is not made anew', grown > 340 && whileHeld === 0, `${grown} ${whileHeld}`);
+  await js('Math.imul = window.__imul; 0');
+  await undo(1);
   check('mermaid elements: each of these is one step back', JSON.stringify(await els()) === base);
 
   // The panel: its colour and opacity, nothing that does nothing to it.

@@ -18,6 +18,7 @@ export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | Lin
 
 import type { KindRecord } from './kinds.ts';
 import type { MermaidKind } from './mermaidElement.ts';
+import type { RoleStyle, ThemeRole } from './theme.ts';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid' | 'pencil';
 /** How close a hatched or pencil fill's lines lie: 1 (light) to 5 (dense). */
@@ -378,7 +379,8 @@ export interface TableElement extends ElementBase {
 
 /**
  * A Mermaid diagram, kept as its text and drawn from it each time (see mermaidEngine.ts, mermaidParts.ts): what is
- * drawn is not in the file. The colour and line fields are carried but not used.
+ * drawn is not in the file. Its colours, fill and line are those of its parts that the text writes none for (see
+ * mermaidPaint.ts).
  */
 export interface MermaidElement extends ElementBase {
   type: 'mermaid';
@@ -389,7 +391,15 @@ export interface MermaidElement extends ElementBase {
   /** Its size drawn at 1:1: width / naturalWidth is how much it is enlarged. */
   naturalWidth: number;
   naturalHeight: number;
+  /** What a theme gave its parts, by the roles they play: goes before the element's own colours, fill and line. */
+  look?: Partial<Record<MermaidRole, RoleStyle>>;
+  /** The size of its boxes' words at 1:1 (its lines' are 14/20 of it); left out: 14, all of them. */
+  labelSize?: number;
+  /** Its words' font (a FontId); konai-font when missing. */
+  labelFont?: string;
 }
+/** The roles the parts of a Mermaid diagram play (see mermaidPaint.ts). */
+export type MermaidRole = Exclude<ThemeRole, 'accent'>;
 
 export type DrawElement = ShapeElement | BlockArrowElement | BraceElement | FreeshapeElement | LinearElement | FreedrawElement | HighlightElement | TextElement | ImageElement | NoteElement | BlurElement | EffectElement | TableElement | MermaidElement;
 /** Elements drawn from a list of points. */

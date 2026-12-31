@@ -34,10 +34,11 @@ import { ALIGN_TO, DIRECTIONS, alignMoves, distributeMoves, layoutTargets, space
 import { MAX_GROUP_DEPTH, expandToUnits, groupElements, remapGroupIds, selectedUnits, wholeGroups, withoutGroups } from './groups.ts';
 import { DEFAULT_LABEL_SIZE, LABEL_PADDING, LABEL_POSITIONS, canHoldLabels, labelsFit, withLabel } from './labels.ts';
 import { MAX_MERMAID_TEXT } from './mermaid.ts';
-import { createMermaidElement, withMermaidCode } from './mermaidElement.ts';
+import { createMermaidElement, mermaidSet, withMermaidCode } from './mermaidElement.ts';
 import { renderMermaid } from './mermaidEngine.ts';
-import { MERMAID_HEADS, RELEASED, RELEASE_NOTES, lostColours, mermaidCode, unreadable } from './mermaidNotes.ts';
-import { mermaidParts } from './mermaidParts.ts';
+import { MERMAID_HEADS, RELEASED, RELEASE_NOTES, mendedWords, mermaidCode, unreadable } from './mermaidNotes.ts';
+import { paintMermaid } from './mermaidPaint.ts';
+import { faultOf, partsOrWhy } from './mermaidParts.ts';
 import { releaseMermaid } from './mermaidRelease.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
@@ -1443,15 +1444,16 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             break;
           }
           const extra = Object.keys(op).find((k) => !MERMAID_FIELDS.includes(k));
-          if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid (${MERMAID_FIELDS.slice(1).join(', ')}); the direction is said in the text; the colour of the lines and words is update's strokeColor`);
+          if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid (${MERMAID_FIELDS.slice(1).join(', ')}); the direction is said in the text; what the text writes no colour for takes update's strokeColor`);
           if (typeof op.text !== 'string' || !op.text.trim()) throw new OpError(`mermaid: text must be the diagram as a Mermaid text (${MERMAID_HEADS})`);
           if (op.text.length > MAX_MERMAID_TEXT) throw new OpError(`mermaid: the text is at most ${MAX_MERMAID_TEXT} characters`);
           const code = mermaidCode(op.text);
-          const drawn = renderMermaid(code);
-          if (!drawn.ok) throw new OpError(`mermaid: ${unreadable(drawn)}`);
-          const shown = mermaidParts(drawn.svg);
-          if (!shown.parts.length) throw new OpError('mermaid: the text says nothing to draw');
           const there = typeof op.key === 'string' ? lookup(refs.get(op.key) ?? op.key) ?? keyed(op.key) : undefined;
+          const drawn = renderMermaid(code, there?.type === 'mermaid' ? mermaidSet(there) : {});
+          if (!drawn.ok) throw new OpError(`mermaid: ${unreadable(drawn)}`);
+          const shown = partsOrWhy(drawn);
+          if (!shown.ok) throw new OpError(`mermaid: ${unreadable(shown)}`);
+          if (!shown.parts.length) throw new OpError('mermaid: the text says nothing to draw');
           if (there && there.type !== 'mermaid') throw new OpError(`mermaid: key ${String(op.key)} is ${aOf(shapeOf(there) ?? there.type)}, not a Mermaid diagram: give the diagram another key`);
           const x = op.x === undefined ? undefined : num(op.x, 'x'), y = op.y === undefined ? undefined : num(op.y, 'y');
           const kept = code.replace(/^\s*\n|\s+$/g, '');
@@ -1473,8 +1475,13 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             made();
           }
           if (el.key !== undefined) diagramKeys.add(el.key);
-          const lost = lostColours(code, drawn.svg, el.strokeColor);
-          notes.push(...[...drawn.warnings, ...shown.warnings, ...(lost === null ? [] : [lost])].map((w) => `mermaid: ${w}`));
+          let mended: string | null;
+          try {
+            mended = mendedWords(paintMermaid(shown.parts, el, paper ?? ctx.background ?? '#ffffff'));
+          } catch (e) {
+            throw new OpError(`mermaid: ${unreadable(faultOf(e))}`);
+          }
+          notes.push(...[...drawn.warnings, ...shown.warnings, ...(mended === null ? [] : [mended])].map((w) => `mermaid: ${w}`));
           break;
         }
         case 'diagram': {

@@ -256,6 +256,7 @@ export function fullElements(): FullElements {
     mermaid: {
       ...createMermaidElement('flowchart LR\n  web[Web] --> db[(注文)]', { kind: 'flowchart', width: 300, height: 90 }, 560, 820, noRandom),
       id: 'mermaid-1', seed: 128, width: 450, height: 135, angle: 0.1, opacity: 90, kind: 'flowchart',
+      look: { box: { strokeColor: '#1864ab', backgroundColor: '#d0ebff', fillStyle: 'pencil', strokeWidth: 2, fillDensity: 3, fillAngle: 45 }, frame: { strokeStyle: 'dashed' }, line: { strokeColor: '#495057' }, text: { strokeColor: '#1e1e1e' }, note: { backgroundColor: '#fff3bf' } }, labelSize: 20, labelFont: 'klee-one',
     },
     curve: {
       ...createElement('arrow', 40, 700, { strokeColor: '#e8590c', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),

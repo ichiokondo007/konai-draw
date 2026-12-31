@@ -205,7 +205,7 @@ function halfway(a: string, b: string): string {
   return `#${mix(0)}${mix(2)}${mix(4)}`;
 }
 /** Two #rrggbb colours mixed, `share` of the first (a fill's lines over the paper), or the first when one is not #rrggbb. */
-function mixed(a: string, b: string, share: number): string {
+export function mixed(a: string, b: string, share: number): string {
   const pa = /^#([0-9a-f]{6})$/i.exec(a), pb = /^#([0-9a-f]{6})$/i.exec(b);
   if (!pa || !pb) return a;
   const mix = (i: number) => Math.round(parseInt(pa[1].slice(i, i + 2), 16) * share + parseInt(pb[1].slice(i, i + 2), 16) * (1 - share)).toString(16).padStart(2, '0');

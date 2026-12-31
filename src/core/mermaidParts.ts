@@ -1,16 +1,11 @@
-// Mermaid's SVG (mermaidEngine.ts) → the shapes and texts to draw by hand: each shape as rough.js is to draw it
-// (its form, konai's line width, the element's ink, a seed of its own), each text where Mermaid set it. Mermaid's colours are
-// not kept, but for a light ground (a note, a tint); shadows are dropped. What the SVG holds that is not known
-// here is left out and said in `warnings`. Pure, no DOM, no rough.js; the same SVG and seed give the same parts.
-// See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §3.
+// Mermaid's SVG (mermaidEngine.ts) → the shapes and texts it is made of: each shape's form, colours, width and a seed
+// of its own, each text where Mermaid set it — and which of the colours and widths the diagram's text writes. What they
+// are drawn with is mermaidPaint.ts's. Shadows are dropped. What the SVG holds that is not known here is left out and
+// said in `warnings`. Pure, no DOM; the same drawing and seed give the same parts.
+// See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §3, 2026-12-31-mermaid-stage2-design.md §3.
 import { cssColor } from './cssColor.ts';
+import type { MermaidDrawn, MermaidFailure } from './mermaidEngine.ts';
 import type { Point } from './types.ts';
-
-/** konai's look, which Mermaid's colours and widths are turned into. */
-export interface MermaidLook { ink: string; strokeWidth: number; roughness: number }
-/** The colour of the lines and words (the element's strokeColor), and a fill that is the paper the diagram is drawn on: known only when it is drawn. */
-export const INK = 'ink', PAPER = 'paper';
-export const MERMAID_LOOK: MermaidLook = { ink: INK, strokeWidth: 2, roughness: 1 };
 
 /** A shape's form, in its own coordinates (the part's dx, dy move it into the diagram's). */
 export type MermaidForm =
@@ -19,17 +14,21 @@ export type MermaidForm =
   | { form: 'line'; x1: number; y1: number; x2: number; y2: number }
   | { form: 'polygon' | 'polyline'; points: Point[] }
   | { form: 'path'; d: string };
+/** A colour (#rrggbb) or a width as the SVG has it — null: not one that can be read, a computed one — and whether the diagram's text says so. */
+export interface Said<T> { value: T | null; said: boolean; /** It is of the theme the text names, not written itself. */ theme?: boolean }
 export type MermaidShapePart = MermaidForm & {
   type: 'shape';
   dx: number;
   dy: number;
-  /** INK. Null: no outline. */
-  stroke: string | null;
-  strokeWidth: number;
-  /** #rrggbb, INK or PAPER, solid. Null: not filled. */
-  fill: string | null;
+  /** Null: no outline. */
+  stroke: Said<string> | null;
+  /** Null: not filled. */
+  fill: Said<string> | null;
+  /** `px`: written with its unit. */
+  strokeWidth: Said<number> & { px: boolean };
   dash: number[] | null;
-  roughness: number;
+  /** Its own classes (`role` has those it is in, too). */
+  klass: string;
   seed: number;
   /** What it stands for in the text (Mermaid's data-ast: n:id, e:from>to…), its own or the group's it is in. */
   mark: string | null;
@@ -57,18 +56,18 @@ export type MermaidTextPart = MermaidPlace & {
   x: number;
   y: number;
   size: number;
+  /** Whether the diagram's text says how big it is. */
+  sizeSaid: boolean;
   anchor: 'start' | 'middle' | 'end';
   bold: boolean;
   italic: boolean;
   underline: boolean;
-  color: string;
+  /** The colour the diagram's text writes for it. */
+  said: string | null;
   mark: string | null;
 };
 export type MermaidPart = MermaidShapePart | MermaidTextPart;
 export interface MermaidParts { width: number; height: number; parts: MermaidPart[]; warnings: string[] }
-
-/** What a colour of Mermaid's was for: an outline, a line or its head; a text; a ground. */
-export type ColourUse = 'lines' | 'words' | 'fills';
 
 /** An element of the SVG (`#text`: words). */
 export interface SvgNode { tag: string; attrs: Record<string, string>; children: SvgNode[]; text?: string }
@@ -119,13 +118,6 @@ function readVars(style: string): (v: string | undefined) => string | null {
   return (v) => resolve(v);
 }
 
-/** A light colour (#rrggbb): one ink stays readable on. */
-function light(hex: string | null): hex is string {
-  if (!hex?.startsWith('#')) return false;
-  const n = parseInt(hex.slice(1), 16);
-  return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255 > 0.82;
-}
-
 const num = (v: string | null | undefined, otherwise = 0): number => {
   const n = parseFloat(v ?? '');
   return Number.isFinite(n) ? n : otherwise;
@@ -142,17 +134,77 @@ const INHERITED = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'font-s
 /** Elements that hold others, and those that draw nothing. */
 const GROUPS = new Set(['g', 'a', 'svg']), SILENT = new Set(['title', 'desc', 'defs', 'style', 'metadata']);
 
-/** Mermaid's SVG as the shapes and texts to draw. `seed` is the element's: each shape's own seed comes from it and from where the shape is in the SVG. `lost` is told each colour of the SVG (#rrggbb) that is not kept, the theme's too. */
-export function mermaidParts(svg: string, options: { seed?: number; look?: Partial<MermaidLook>; lost?: (use: ColourUse, colour: string) => void } = {}): MermaidParts {
-  const look = { ...MERMAID_LOOK, ...options.look }, seed = options.seed ?? 1;
+/** The widths Mermaid writes as plain numbers itself, whatever the theme: heads, all of a sequence diagram's lines, the ends of a state diagram, a mind map's lines, thick links (and the boxes of the labels of lines). */
+const OWN_WIDTH = /\b(marker|arrowhead|state-end|end-state-inner|actor-line|actor-man|loopLine|messageLine[01]|sequenceNumber\S*|edge-depth-\d+)\b/, THICK = /\bedge-thickness-thick\b/, THICK_WIDTH = 3.5;
+
+/**
+ * A drawing of Mermaid's (what renderMermaid says of a text; its SVG alone: no colour is taken for the text's) as its
+ * shapes and texts. `seed` is the element's: each shape's own seed comes from it and from where the shape is in the SVG.
+ */
+export function mermaidParts(drawn: string | Pick<MermaidDrawn, 'svg' | 'others'>, options: { seed?: number } = {}): MermaidParts {
+  const read = readParts(typeof drawn === 'string' ? drawn : drawn.svg, options.seed ?? 1);
+  const others = typeof drawn === 'string' ? null : drawn.others();
+  if (others) tellSaid(read.parts, others.svgs.map((svg) => readParts(svg, 1).parts), others.theme);
+  else for (const p of read.parts) if (p.type === 'text') p.said = null;
+  return read;
+}
+
+/** `mermaidParts`, or why it cannot be: one diagram that is at fault does not keep the others from being drawn. */
+export function partsOrWhy(drawn: Pick<MermaidDrawn, 'svg' | 'others'>, options: { seed?: number } = {}): (MermaidParts & { ok: true }) | MermaidFailure {
+  try {
+    return { ok: true, ...mermaidParts(drawn, options) };
+  } catch (e) {
+    return faultOf(e);
+  }
+}
+/** Something thrown where nothing should be, as the reason a diagram is not drawn. */
+export const faultOf = (e: unknown): MermaidFailure => ({ ok: false, code: 'other', reason: String(e instanceof Error ? e.message : e).split(/\r?\n/)[0] });
+
+/**
+ * Tells the colours and widths the text writes: those that are the same in every theme. `theme`: the text names one, so
+ * its other colours are the text's too, but marked. A part is known again by the
+ * thing it is of and its place among that thing's shapes (or texts), not by its form: a theme may add parts of its own
+ * (a mind map's) or draw a box otherwise.
+ */
+function tellSaid(parts: readonly MermaidPart[], others: readonly (readonly MermaidPart[])[], theme: boolean): void {
+  const named = (list: readonly MermaidPart[]): [string, MermaidPart][] => {
+    const count = new Map<string, number>();
+    return list.map((p) => {
+      const of = JSON.stringify([p.type, p.thing?.section, p.thing?.id, p.thing?.kind]), n = count.get(of) ?? 0;
+      count.set(of, n + 1);
+      return [`${of}${n}`, p];
+    });
+  };
+  const maps = others.map((list) => new Map(named(list)));
+  for (const [name, p] of named(parts)) {
+    const same = maps.map((m) => m.get(name));
+    const everywhere = (value: unknown, of: (q: MermaidPart) => unknown): boolean => value !== null && value !== undefined && same.every((q) => q !== undefined && of(q) === value);
+    if (p.type === 'text') {
+      p.sizeSaid = everywhere(p.size, (q) => q.type === 'text' && q.size);
+      if (!theme && !everywhere(p.said, (q) => q.type === 'text' && q.said)) p.said = null;
+      continue;
+    }
+    for (const k of ['stroke', 'fill'] as const) {
+      const mine = p[k];
+      if (!mine) continue;
+      const itself = everywhere(mine.value, (q) => q.type === 'shape' && q[k]?.value);
+      mine.said = itself || (theme && mine.value !== null);
+      mine.theme = mine.said && !itself;
+    }
+    p.strokeWidth.said = everywhere(p.strokeWidth.value, (q) => q.type === 'shape' && q.strokeWidth.value);
+    // (Mermaid writes a thick link's width with no unit; one the text gives has the text's.)
+    if (OWN_WIDTH.test(p.role) || p.thing?.section === 'edgeLabels' || (THICK.test(p.thing?.kind ?? '') && p.strokeWidth.value === THICK_WIDTH && !p.strokeWidth.px)) p.strokeWidth.said = false;
+  }
+}
+
+/** One SVG read. (A text's `said`: the colour it has there.) */
+function readParts(svg: string, seed: number): MermaidParts {
   const parts: MermaidPart[] = [], warnings = new Set<string>();
   const root = readSvg(svg);
   if (!root) return { width: 0, height: 0, parts, warnings: ['the SVG could not be read'] };
   const value = readVars(root.attrs.style ?? '');
   const box = (root.attrs.viewBox ?? '').trim().split(/[\s,]+/).map(Number);
   const [left, top, width, height] = box.length === 4 && box.every(Number.isFinite) ? box : [0, 0, num(root.attrs.width), num(root.attrs.height)];
-
-  const lose = (use: ColourUse, colour: string | null): void => { if (colour?.startsWith('#')) options.lost?.(use, colour); };
 
   const walk = (el: Node, inherited: Record<string, string>, path: string, dx: number, dy: number, mark: string | null, place: MermaidPlace & { section: string }): void => {
     if (SILENT.has(el.tag)) return;
@@ -188,28 +240,18 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
       case 'path': form = { form: 'path', d: a.d ?? '' }; break;
       default: warnings.add(`<${el.tag}> is not drawn`); return;
     }
-    // Its paint in konai's terms: every line is ink; a ground keeps Mermaid's colour when that is a light one
-    // (a note, a section's tint), else it is paper; an arrowhead, a small dot (a start, a crossing) and a fork's bar are ink.
-    const marker = /\b(marker|arrowhead)\b/.test(klass), bar = /\bfork-join\b/.test(klass);
-    const strokeRaw = own.stroke ?? 'none', fillRaw = own.fill ?? (el.tag === 'line' || el.tag === 'polyline' ? 'none' : '#000000');
-    const strokeValue = strokeRaw === 'none' ? null : cssColor(value(strokeRaw));
-    const stroke = strokeRaw === 'none' || strokeValue === 'transparent' ? null : look.ink;
-    const fillValue = cssColor(value(fillRaw));
-    // White from the theme is its paper; white written in the text is white.
-    const paper = fillValue === '#ffffff' && fillRaw.startsWith('var(');
-    const kept = light(fillValue) && !paper ? fillValue : null;
-    const fill = fillRaw === 'none' || fillValue === 'transparent' ? null : marker || bar || (el.tag === 'circle' && num(a.r) < 9 && !light(fillValue)) ? look.ink : kept ?? PAPER;
+    const colour = (raw: string): Said<string> | null => {
+      if (raw === 'none') return null;
+      const c = cssColor(value(raw));
+      return c === 'transparent' ? null : { value: c, said: false };
+    };
+    const stroke = colour(own.stroke ?? 'none'), fill = colour(own.fill ?? (el.tag === 'line' || el.tag === 'polyline' ? 'none' : '#000000'));
     if (!stroke && !fill) return;
-    lose('lines', strokeValue);
-    if (fill && fill !== fillValue && !paper && own.fill !== undefined) lose(fill === look.ink ? 'lines' : 'fills', fillValue);
-    // Mermaid's width counts only when it is a thick line's; a thin inner line (a divider, a row, a frame) is drawn thinner.
-    const widthValue = num(value(own['stroke-width'] ?? '1'), look.strokeWidth);
-    const strokeWidth = !stroke ? 0 : (widthValue >= 3 ? widthValue : look.strokeWidth) * (widthValue < 1.2 && /cluster|divider|row/.test(klass) ? 0.75 : 1);
-    const dashRaw = own['stroke-dasharray'];
-    const dash = stroke && dashRaw && dashRaw !== 'none' ? dashRaw.trim().split(/[\s,]+/).map((n) => Number(n) * 2).filter(Number.isFinite) : [];
+    const width = value(own['stroke-width']), dashRaw = own['stroke-dasharray'];
+    const dash = stroke && dashRaw && dashRaw !== 'none' ? dashRaw.trim().split(/[\s,]+/).map(Number).filter(Number.isFinite) : [];
     parts.push({
-      type: 'shape', ...form, dx: dx - left, dy: dy - top, stroke, strokeWidth, fill, dash: dash.length ? dash : null,
-      roughness: marker ? 0.4 : look.roughness, seed: ((hash(id) + seed) % MAX_SEED) || 1, mark, thing: place.thing, role: place.role,
+      type: 'shape', ...form, dx: dx - left, dy: dy - top, stroke, fill, strokeWidth: { value: width === null ? null : num(width, 1), said: false, px: /px$/.test(width ?? '') }, dash: dash.length ? dash : null,
+      klass, seed: ((hash(id) + seed) % MAX_SEED) || 1, mark, thing: place.thing, role: place.role,
     });
   };
 
@@ -221,11 +263,12 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
     const keep = el.attrs['xml:space'] === 'preserve';
     const anchorRaw = own['text-anchor'];
     const anchor = anchorRaw === 'middle' || anchorRaw === 'end' ? anchorRaw : 'start';
-    let x = num(el.attrs.x), y = num(el.attrs.y), said = '', bold = true, italic = true, underline = true, size = 0;
+    let x = num(el.attrs.x), y = num(el.attrs.y), said = '', bold = true, italic = true, underline = true, size = 0, colour: string | null = null;
     const end = (): void => {
       const line = keep ? said : said.replace(/\s+/g, ' ').trim();
-      if (line.trim() !== '') parts.push({ type: 'text', text: line, x: x + dx - left, y: y + dy - top, size, anchor, bold, italic, underline, color: look.ink, mark, thing, role });
+      if (line.trim() !== '') parts.push({ type: 'text', text: line, x: x + dx - left, y: y + dy - top, size, sizeSaid: false, anchor, bold, italic, underline, said: colour, mark, thing, role });
       said = '';
+      colour = null;
       bold = italic = underline = true;
     };
     const run = (c: Node, over: Record<string, string>): void => {
@@ -243,7 +286,8 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
       size = num(value(over['font-size']), 16);
       // (A space between two bold words may stand outside them.)
       if (c.text.trim() === '') return;
-      lose('words', cssColor(value(over.fill)));
+      const inked = cssColor(value(over.fill));
+      colour ??= inked === 'transparent' ? null : inked;
       const w = value(over['font-weight']) ?? 'normal';
       bold &&= w === 'bold' || w === 'bolder' || num(w) >= 600;
       italic &&= /italic|oblique/.test(value(over['font-style']) ?? '');

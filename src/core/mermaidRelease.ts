@@ -12,16 +12,18 @@ import { DEFAULT_FONT } from './fonts.ts';
 import { MAX_GROUP_DEPTH } from './groups.ts';
 import { move } from './hit.ts';
 import type { KindRecord } from './kindBase.ts';
-import { DEFAULT_LINE_LABEL_SIZE, LINE_LABEL_GAP, canHoldLabels, labelBoxes } from './labels.ts';
+import { DEFAULT_LINE_LABEL_SIZE, LINE_LABEL_GAP, canHoldLabels, labelBoxes, labelColor } from './labels.ts';
 import { renderMermaid } from './mermaidEngine.ts';
 import { RELEASE_NOTES, unreadable } from './mermaidNotes.ts';
-import { mermaidParts } from './mermaidParts.ts';
+import { mermaidSet, USUAL_SIZE } from './mermaidElement.ts';
+import { paintMermaid, partRole } from './mermaidPaint.ts';
+import type { Painted } from './mermaidPaint.ts';
+import { faultOf, partsOrWhy } from './mermaidParts.ts';
 import type { MermaidPart, MermaidParts } from './mermaidParts.ts';
 import { mermaidShapes } from './mermaidShapes.ts';
 import { runsOver, takeApart } from './mermaidTakeApart.ts';
 import { outerBounds, unionOuterBounds } from './rotate.ts';
 import type { Box, DrawElement, ElementStyle, FlowDirection, MermaidElement } from './types.ts';
-import { inkOn } from './warnings.ts';
 
 type Fields = Record<string, unknown>;
 export interface Released {
@@ -202,6 +204,27 @@ function roomFor(op: Fields, measure: MeasureFn): Fields {
 }
 const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
 
+/** Whether the look of the diagram is one konai's own drawing of its text can be given: the usual one, in any ink, and of the text's own colours only those of its boxes. */
+function plainLook(el: MermaidElement, parts: MermaidParts): boolean {
+  if (el.look || el.labelSize !== undefined || el.labelFont !== undefined || el.backgroundColor !== 'transparent') return false;
+  if (el.strokeWidth !== DEFAULT_STYLE.strokeWidth || el.roughness !== DEFAULT_STYLE.roughness || el.fillStyle !== 'solid') return false;
+  return parts.parts.every((p) => (p.type === 'text' ? p.said === null && p.size === USUAL_SIZE : !p.strokeWidth.said && (partRole(p) === 'box' || !(p.stroke?.said || p.fill?.said))));
+}
+/** Whether the words of the boxes are in the colours they are seen in among `elements` too, and the boxes the text colours in theirs. `keyOf`: a box's key there by its name. */
+function sameColours(painted: readonly Painted[], elements: readonly DrawElement[], keyOf: (id: string) => unknown): boolean {
+  const said = new Map<unknown, Painted[]>();
+  for (const q of painted) if (partRole(q.part) === 'box' && q.part.thing) said.set(q.part.thing, [...(said.get(q.part.thing) ?? []), q]);
+  return [...said.values()].every((list) => {
+    const box = list.find((q) => q.type === 'shape' && q.fill !== null);
+    if (box?.type !== 'shape') return true;
+    const key = keyOf(plainId(/^[nsp]:(.+)$/s.exec(box.part.thing?.mark ?? '')?.[1] ?? '')), made = elements.find((e) => e.key === key);
+    const written = list.some((q) => q.type === 'shape' && (q.part.fill?.said || q.part.stroke?.said));
+    if (!made) return !written;
+    return list.every((q) => q.type !== 'text' || q.color === labelColor(made))
+      && (!written || (made.strokeColor === (box.stroke ?? 'transparent') && made.backgroundColor === (box.paper ? 'transparent' : box.fill) && (box.paper || made.fillStyle === box.fillStyle)));
+  });
+}
+
 /** The words of the picture that are in none of the shapes: said, not dropped in silence. */
 function wordsLeftOut(parts: MermaidParts, elements: readonly DrawElement[]): string[] {
   const there = elements.flatMap(wordsOf).map(closedUp).join('\n');
@@ -217,14 +240,23 @@ const linesLeftOut = (parts: MermaidParts, elements: readonly DrawElement[]): st
 };
 
 /**
- * `el` as shapes, at its place in the drawing: its opacity and its groups are theirs, its colour that of their lines
- * and words. A string: why it cannot be (then nothing is to change).
+ * `el` as shapes, at its place in the drawing: its opacity and its groups are theirs, their colours,
+ * fills and lines those it is seen in (mermaidPaint.ts). A string: why it cannot be (then nothing is to change).
  */
 export function releaseMermaid(el: MermaidElement, ctx: ReleaseContext): Released | string {
-  const drawn = renderMermaid(el.code);
+  try {
+    return released(el, ctx);
+  } catch (e) {
+    return unreadable(faultOf(e));
+  }
+}
+function released(el: MermaidElement, ctx: ReleaseContext): Released | string {
+  const drawn = renderMermaid(el.code, mermaidSet(el));
   if (!drawn.ok) return unreadable(drawn);
-  const parts = mermaidParts(drawn.svg);
+  const parts = partsOrWhy(drawn);
+  if (!parts.ok) return unreadable(parts);
   if (!parts.parts.length) return 'the text says nothing to draw';
+  const painted = paintMermaid(parts.parts, el, ctx.paper, Math.min(el.width / parts.width, el.height / parts.height));
   const keys = new Set(ctx.others.flatMap((e) => (e.key === undefined ? [] : [e.key])));
   const outer = el.groupIds ?? [];
   const inPlace = (made: DrawElement): DrawElement => ({
@@ -233,21 +265,20 @@ export function releaseMermaid(el: MermaidElement, ctx: ReleaseContext): Release
   });
 
   const read = drawn.kind === 'state' || drawn.kind === 'class' ? null : mermaidShapes(el.code);
-  if (read?.ok && sameThings(read.op, parts)) {
+  if (read?.ok && plainLook(el, parts) && sameThings(read.op, parts)) {
     const names = new Names(keys);
     const done = ctx.draw({ ...renamed(read.op, names, ctx.kinds, keys), ...roomFor(read.op, ctx.measure) }, { ...DEFAULT_STYLE, strokeColor: el.strokeColor });
-    if (typeof done !== 'string' && done.elements.length && saysAll(read.op, parts, done.elements, ctx.measure)) {
+    if (typeof done !== 'string' && done.elements.length && saysAll(read.op, parts, done.elements, ctx.measure) && sameColours(painted, done.elements, names.of)) {
       const from = unionOuterBounds(done.elements), to = outerBounds(el);
       const moved = from ? done.elements.map((e) => move(e, to.x - from.x, to.y - from.y)) : done.elements;
-      // Words on a ground of the text's own are in a colour that is seen on it.
-      const elements = moved.map((e) => inPlace(!isLinear(e) && e.backgroundColor.startsWith('#') ? { ...e, ...(e.strokeColor === 'transparent' ? {} : { strokeColor: inkOn(e.backgroundColor, e.strokeColor) }) } : e));
+      const elements = moved.map(inPlace);
       const notes = [...read.notes.map((n) => n.replace(/^mermaid: /, '')), ...names.notes(read.names ?? [...idsOf(parts)].map((id) => [id, plainId(id)] as const))];
       const kind = done.kinds?.at(-1);
       return { elements: updateBoundArrows(elements), notes, ...(kind ? { kind } : {}), ...(done.direction ? { direction: done.direction } : {}) };
     }
   }
 
-  const apart = takeApart(parts, el, { paper: ctx.paper, measure: ctx.measure, rng: ctx.rng });
+  const apart = takeApart({ width: parts.width, height: parts.height, painted }, el, { paper: ctx.paper, measure: ctx.measure, rng: ctx.rng });
   const names = new Names(keys);
   names.give(apart.elements.flatMap((e) => (e.key === undefined || /[>#]|\.(life|end)$/.test(e.key) ? [] : [e.key])));
   const used = new Set(keys), numbered: [string, string][] = [];

@@ -47,7 +47,7 @@ export function installText(editor: Editor): void {
         loads.push(mermaids.whenLoaded([el]).then(() => {
           const drawn = mermaids.get(el);
           const words = drawn !== 'loading' && drawn.ok ? drawn.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') : '';
-          return words ? document.fonts.load(cssFont(DEFAULT_FONT_SIZE, DEFAULT_FONT), words) : undefined;
+          return words ? document.fonts.load(cssFont(DEFAULT_FONT_SIZE, el.labelFont ?? DEFAULT_FONT), words) : undefined;
         }));
       }
       // A shape's texts and a line's label: the canvas does not ask for a font's characters itself.

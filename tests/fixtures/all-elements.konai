@@ -1128,7 +1128,31 @@
       "code": "flowchart LR\n  web[Web] --> db[(注文)]",
       "kind": "flowchart",
       "naturalWidth": 300,
-      "naturalHeight": 90
+      "naturalHeight": 90,
+      "look": {
+        "box": {
+          "strokeColor": "#1864ab",
+          "backgroundColor": "#d0ebff",
+          "fillStyle": "pencil",
+          "strokeWidth": 2,
+          "fillDensity": 3,
+          "fillAngle": 45
+        },
+        "frame": {
+          "strokeStyle": "dashed"
+        },
+        "line": {
+          "strokeColor": "#495057"
+        },
+        "text": {
+          "strokeColor": "#1e1e1e"
+        },
+        "note": {
+          "backgroundColor": "#fff3bf"
+        }
+      },
+      "labelSize": 20,
+      "labelFont": "klee-one"
     },
     {
       "id": "curve-1",

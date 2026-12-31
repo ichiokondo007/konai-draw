@@ -1,13 +1,14 @@
 // The Mermaid diagrams as they are drawn: each element's text made into shapes and words, kept while the text stays.
 // Drawing is synchronous and Mermaid's loading is not: until it is read, a diagram is 'loading' (its frame is drawn),
 // and `onLoad` says when to draw again. As imageStore.ts is for pictures. No DOM.
+import { mermaidSet } from './core/mermaidElement.ts';
 import { loadMermaid, renderMermaid } from './core/mermaidEngine.ts';
 import type { MermaidFailure } from './core/mermaidEngine.ts';
-import { mermaidParts } from './core/mermaidParts.ts';
+import { faultOf, partsOrWhy } from './core/mermaidParts.ts';
 import type { MermaidParts } from './core/mermaidParts.ts';
 import type { DrawElement, MermaidElement } from './core/types.ts';
 
-/** A diagram ready to draw, or why it cannot be drawn (yet). The same object as long as its text and seed stay. */
+/** A diagram ready to draw, or why it cannot be drawn (yet). The same object as long as its text, its words' size and font, and its seed stay. */
 export type MermaidLookup = (MermaidParts & { ok: true }) | MermaidFailure | 'loading';
 
 /** What drawing needs: the shapes and words of a Mermaid element. */
@@ -22,7 +23,7 @@ export interface MermaidStore extends MermaidSource {
   clear(): void;
 }
 
-interface Kept { code: string; seed: number; drawn: MermaidLookup; done: Promise<void>; loadFailed?: true }
+interface Kept { code: string; seed: number; size: number | undefined; font: string | undefined; drawn: MermaidLookup; done: Promise<void>; loadFailed?: true }
 
 /** What reads and draws the texts: Mermaid (a check hands in its own). */
 interface Engine { load: typeof loadMermaid; render: typeof renderMermaid }
@@ -35,13 +36,17 @@ export function createMermaidStore(onLoad: () => void, beforeLoad?: () => Promis
   const kept = new Map<string, Kept>();
 
   function draw(el: MermaidElement): Exclude<MermaidLookup, 'loading'> {
-    const r = engine.render(el.code);
-    return r.ok ? { ok: true, ...mermaidParts(r.svg, { seed: el.seed }) } : r;
+    try {
+      const r = engine.render(el.code, mermaidSet(el));
+      return r.ok ? partsOrWhy(r, { seed: el.seed }) : r;
+    } catch (e) {
+      return faultOf(e);
+    }
   }
 
   function make(el: MermaidElement): Kept {
     const now = draw(el);
-    const entry: Kept = { code: el.code, seed: el.seed, drawn: now, done: Promise.resolve() };
+    const entry: Kept = { code: el.code, seed: el.seed, size: el.labelSize, font: el.labelFont, drawn: now, done: Promise.resolve() };
     kept.set(el.id, entry);
     // Mermaid, or what this text asks for besides (a theme), is still to be read.
     if (!now.ok && now.code === 'not-loaded') {
@@ -56,7 +61,7 @@ export function createMermaidStore(onLoad: () => void, beforeLoad?: () => Promis
 
   function entryOf(el: MermaidElement): Kept {
     const entry = kept.get(el.id);
-    return entry && entry.code === el.code && entry.seed === el.seed ? entry : make(el);
+    return entry && entry.code === el.code && entry.seed === el.seed && entry.size === el.labelSize && entry.font === el.labelFont ? entry : make(el);
   }
 
   return {

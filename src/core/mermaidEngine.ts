@@ -3,13 +3,14 @@
 // `await loadMermaid(texts)` (the packages, the six kinds, and what those texts ask for besides — a theme), then
 // `renderMermaid(text)` as often as needed. Text is measured by konai's own table of widths, so a diagram is the
 // same size in the page and in the MCP server. Pure, no DOM; the same text gives the same SVG.
-// See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §2.
+// Which colours are the text's own and which Mermaid's is told by drawing it in other themes too (`others`).
+// See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §2, 2026-12-31-mermaid-stage2-design.md §3.
 import type { Mermaid, MermaidError } from '@mermaid-js/mermaid-base';
 import { LINE_HEIGHT } from './elements.ts';
 import { DEFAULT_FONT } from './fonts.ts';
 import { MAX_MERMAID_TEXT } from './mermaid.ts';
-import { MERMAID_KINDS } from './mermaidElement.ts';
-import type { MermaidKind } from './mermaidElement.ts';
+import { MERMAID_KINDS, USUAL_SIZE } from './mermaidElement.ts';
+import type { MermaidKind, MermaidSet } from './mermaidElement.ts';
 import { tableMeasure } from './textWidth.ts';
 
 /** Mermaid's names for a diagram's type → the kind. */
@@ -18,11 +19,15 @@ const KIND_OF: Readonly<Record<string, MermaidKind>> = {
   stateDiagram: 'state', state: 'state', classDiagram: 'class', class: 'class',
 };
 
+/** What is the same in all of these drawings too is written in the text itself (mermaidParts.ts). `theme`: it names a theme there is — its other colours are the text's choice as well. */
+export interface MermaidOthers { svgs: readonly string[]; theme: boolean }
 export interface MermaidDrawn {
   ok: true;
   kind: MermaidKind;
   /** Mermaid's own SVG: what mermaidParts.ts reads. Its elements carry data-ast (n:id, e:from>to…). */
   svg: string;
+  /** The same text drawn in other themes (drawn when asked for). Null: it cannot be. */
+  others: () => MermaidOthers | null;
   /** The size at 1:1, in px. */
   width: number;
   height: number;
@@ -47,12 +52,26 @@ export type MermaidResult = MermaidDrawn | MermaidFailure;
 /** Excalifont's ascent and descent (its hhea table), as shares of the font size: where Mermaid sets a label's baseline. */
 const ASCENT = 0.886, DESCENT = 0.374;
 
-/** Text as konai measures it (core/textWidth.ts), in konai-font whatever family Mermaid names. */
-const measurer = {
-  id: 'konai-table-1',
-  width: (text: string, font: { size: number }): number => tableMeasure(text, font.size, DEFAULT_FONT),
+/** Text as konai measures it (core/textWidth.ts), in `family` whatever family Mermaid names. */
+const measurerIn = (family: string) => ({
+  id: `konai-table-1:${family}`,
+  width: (text: string, font: { size: number }): number => tableMeasure(text, font.size, family),
   metrics: (font: { size: number }) => ({ ascent: font.size * ASCENT, descent: font.size * DESCENT, lineHeight: font.size * LINE_HEIGHT }),
-};
+});
+type Measurer = ReturnType<typeof measurerIn>;
+/** One for each font: Mermaid keeps what it read of a text by the very object. */
+const measurers = new Map<string, Measurer>();
+function measurerOf(family: string): Measurer {
+  let m = measurers.get(family);
+  if (!m) measurers.set(family, m = measurerIn(family));
+  return m;
+}
+
+/**
+ * The theme a text that names none is drawn in, and two others — whatever theme the text names — with line widths of their own, their words a hair
+ * bigger (no line of words breaks elsewhere for it): a colour, a width or a size that is the same in all three is the text's.
+ */
+const THEMES: readonly { theme: 'default' | 'forest' | 'dark'; bigger: number; strokeWidth?: number; clusterStrokeWidth?: number }[] = [{ theme: 'default', bigger: 0 }, { theme: 'forest', bigger: 0.01, strokeWidth: 3, clusterStrokeWidth: 3 }, { theme: 'dark', bigger: 0.02, strokeWidth: 5, clusterStrokeWidth: 5 }];
 
 let loaded: Mermaid | null = null;
 let loading: Promise<Mermaid> | null = null;
@@ -62,10 +81,10 @@ async function load(): Promise<Mermaid> {
   const { mermaidPackages } = await import('./mermaidPackages.ts');
   const [base, ...plugins] = await mermaidPackages();
   const mermaid = base.createMermaid();
-  mermaid.initialize({ measurer, output: { dataAst: true } });
+  mermaid.initialize({ measurer: measurerOf(DEFAULT_FONT), output: { dataAst: true } });
   await mermaid.registerPlugins(plugins.map((p) => p.default));
   // What the kinds draw with besides their own code (the mindmap's tree layout).
-  await mermaid.preload({ types: [...MERMAID_KINDS] });
+  await mermaid.preload({ types: [...MERMAID_KINDS], themes: THEMES.map((t) => t.theme) });
   return mermaid;
 }
 
@@ -82,17 +101,46 @@ export async function loadMermaid(texts: readonly string[] = []): Promise<void> 
   await Promise.all(texts.filter((text) => text.length <= MAX_MERMAID_TEXT).map((text) => mermaid.prepare(text).catch(() => undefined)));
 }
 
-/** The text drawn, or why it is not. Synchronous: `await loadMermaid([text])` comes first. */
-export function renderMermaid(text: string): MermaidResult {
+/** Where a text says its settings: the lines at its top between two ---, and %%{…}%%; and a theme named '' in them. */
+const SETTINGS = /^\s*---[^\S\n]*\n[\s\S]*?\n\s*---|%%\{[\s\S]*?\}%%/g, EMPTY_THEME = /[{,\n]\s*["']?theme["']?\s*:\s*(""|'')/;
+/** The SVG's own style: it has the theme's colours. */
+const styleOf = (svg: string): string => /^<svg[^>]*?\sstyle="([^"]*)"/.exec(svg)?.[1] ?? '';
+
+/**
+ * The text drawn, or why it is not. Synchronous: `await loadMermaid([text])` comes first. `set`: its words' size and
+ * font, where it does not write a size itself.
+ */
+export function renderMermaid(text: string, set: MermaidSet = {}): MermaidResult {
   if (text.length > MAX_MERMAID_TEXT) return { ok: false, code: 'other', reason: `the text is at most ${MAX_MERMAID_TEXT} characters` };
   if (!loaded) return { ok: false, code: 'not-loaded', reason: 'Mermaid is not loaded yet' };
+  const mermaid = loaded, { size = USUAL_SIZE, font = DEFAULT_FONT } = set;
+  /** `ours`: in that theme whatever the text names. */
+  const draw = ({ theme, bigger, ...vars }: (typeof THEMES)[number], ours: boolean) => mermaid.renderSync(text, {
+    config: { theme, ...(ours ? { secure: ['theme'] } : {}), themeVariables: { fontSize: `${size + bigger}px`, ...vars }, ...(font === DEFAULT_FONT ? {} : { measurer: measurerOf(font) }) },
+  });
   try {
-    const drawn = loaded.renderSync(text);
+    const drawn = draw(THEMES[0], false);
     const kind = KIND_OF[drawn.diagramType];
     if (!kind) return { ok: false, code: 'unsupported', reason: `${drawn.diagramType} is not drawn yet`, type: drawn.diagramType };
-    return { ok: true, kind, svg: drawn.svg, width: drawn.width, height: drawn.height, warnings: drawn.warnings.map((w) => w.message) };
+    let others: MermaidOthers | null | undefined;
+    const compared = (): MermaidOthers | null => {
+      try {
+        const two = THEMES.slice(1).map((t) => draw(t, true));
+        // It names a theme when Mermaid says that it tried to where it may not; one there is, when nothing was said against it.
+        const theme = two[0].warnings.some((w) => w.code === 'CONFIG_SECURE_KEY' && /"theme"/.test(w.message)) && !drawn.warnings.some((w) => w.code === 'THEME_UNAVAILABLE')
+          // (Nor is null or a number a name — it is drawn as ours is —, or an empty one.)
+          && styleOf(drawn.svg) === styleOf(draw({ theme: 'forest', bigger: 0 }, false).svg) && !EMPTY_THEME.test((text.match(SETTINGS) ?? []).join('\n'));
+        return { svgs: [...two, ...(theme ? [draw(THEMES[0], true)] : [])].map((d) => d.svg), theme };
+      } catch {
+        return null;
+      }
+    };
+    return {
+      ok: true, kind, svg: drawn.svg, width: drawn.width, height: drawn.height, warnings: drawn.warnings.map((w) => w.message),
+      others: () => (others === undefined ? others = compared() : others),
+    };
   } catch (e) {
-    return failure(loaded, text, e);
+    return failure(mermaid, text, e);
   }
 }
 

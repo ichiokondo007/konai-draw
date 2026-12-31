@@ -175,9 +175,9 @@ async function run(label, cmd, args, { full = true } = {}) {
     const refusals = [await mermaidOp({ text: 'flowchart LR\n  a --> b\n  a ->> c' }), await mermaidOp({ text: 'gantt\n  title x' }), await mermaidOp({ text: flow, layout: 'TB' }), await mermaidOp({ key: 'plan', text: flow, release: true })];
     check(`${label}: a line that cannot be read, a kind not drawn, a field it does not take and release with a text are refused with why, nothing made`, refusals.every((r) => r?.isError === true) && (await mermaidEls()).length === 1
       && ['mermaid: line 3, column 5: ', 'mermaid: gantt is not drawn yet (', 'mermaid: layout: not a field', 'mermaid: release goes with key alone'].every((w, i) => textOf(refusals[i]).includes(w)), JSON.stringify(refusals.map(textOf)).slice(0, 600));
-    // As it is copied from a document, with a theme this server has not read yet, and a colour that is not drawn.
-    const fenced = await s.call('apply_ops', { file: 'fenced.konai', ops: [{ op: 'mermaid', text: "\n```mermaid\n%%{init: {'theme':'forest'}}%%\nflowchart LR\n  a --> b\n  style a stroke:red\n```" }] });
-    check(`${label}: a text between \`\`\` lines with a theme is drawn; a colour of it that is not drawn is one warning`, !fenced?.isError && ((w) => w.length === 1 && w[0].startsWith('mermaid: colours of the text not drawn: lines red — '))(JSON.parse(textOf(fenced)).warnings), textOf(fenced));
+    // As it is copied from a document, with a theme this server has not read yet, and words in a colour that could not be seen.
+    const fenced = await s.call('apply_ops', { file: 'fenced.konai', ops: [{ op: 'mermaid', text: "\n```mermaid\n%%{init: {'theme':'neutral'}}%%\nflowchart LR\n  a --> b\n  style a fill:#ff0,color:#ff3\n```" }] });
+    check(`${label}: a text between \`\`\` lines with a theme is drawn; words of it in a colour that cannot be seen are one warning`, !fenced?.isError && ((w) => w.length === 1 && w[0].startsWith('mermaid: words in a colour of the text that cannot be seen ') && w[0].endsWith(': #ffff33'))(JSON.parse(textOf(fenced)).warnings), textOf(fenced));
     const picture = async () => (await s.call('render', { file: 'mermaid.konai' }, 60000))?.content ?? [];
     const flowSvg = async (name) => [await s.call('export', { file: 'mermaid.konai', path: name }, 60000), existsSync(join(work, name)) ? readFileSync(join(work, name), 'utf8') : ''];
     const drawnPicture = await picture(), [drawnExport, drawnSvg] = await flowSvg('mermaid.svg');
