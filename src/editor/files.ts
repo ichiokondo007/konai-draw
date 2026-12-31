@@ -210,6 +210,33 @@ export function installFiles(editor: Editor): void {
     }
   }
 
+  /** Counts the files chosen in 最近使ったファイル: while one is looked at, a later choice takes its place. */
+  let chosenRecent = 0;
+  async function openRecent(file: string, tell: (words: string) => void = editor.toast): Promise<'opened' | 'gone' | 'no'> {
+    if (!api || editor.action) return 'no';
+    const read = api.recentOpen, told = api;
+    const nth = ++chosenRecent, before = drawing;
+    const look = await api.recentLook(file);
+    // (Something else was opened, or chosen, meanwhile.)
+    if (nth !== chosenRecent || drawing !== before) return 'no';
+    const name = file.split(/[\\/]/).pop() ?? file;
+    if (look === 'here') {
+      editor.closeWorks();
+      return 'opened';
+    }
+    if (look === 'gone') tell(`${name} が見つからないので、「最近使ったファイル」から外しました`);
+    if (look === 'silent') tell(`${name} の場所が応えないので、開けませんでした（つながっているか確かめて、もう一度選んでください）`);
+    if (look !== 'there') return look === 'gone' ? 'gone' : 'no';
+    try {
+      await openPicked(() => read(file));
+    } finally {
+      // (As in openFile: a file that did not come is let go of.)
+      editor.updateTitle();
+      told.takeDone();
+    }
+    return drawing === before ? 'no' : 'opened';
+  }
+
   /** The drawing `pick` gives (null: none) is opened in place of the one open — asked about first, when that has unsaved changes. */
   async function openPicked(pick: () => Promise<OpenedFile | null>) {
     if (!(await okToReplace(FILE_NOT_OPENED))) return;
@@ -502,8 +529,9 @@ export function installFiles(editor: Editor): void {
     if (editor.editing) editor.finishEditing();
     // (The drawing that is open is in the list as it is now.)
     if (!atStart) await editor.flushAutosave();
-    for (;;) {
-      const chosen = await editor.pickWork(atStart);
+    for (let words = ''; ;) {
+      const chosen = await editor.pickWork(atStart, words);
+      words = '';
       if (chosen === null) return;
       if (chosen.kind === 'new') return newFile();
       if (chosen.kind === 'open') {
@@ -511,6 +539,14 @@ export function installFiles(editor: Editor): void {
         await openFile();
         // (The dialog closed with nothing opened, at the start: the list is there again.)
         if (atStart && drawing === before) continue;
+        return;
+      }
+      if (chosen.kind === 'recent') {
+        const before = drawing;
+        const came = await openRecent(chosen.file, (said) => { words = said; });
+        // (Gone, and off the list: the list is there again without it, and says so — unless something else came meanwhile.)
+        if ((came === 'gone' || (came === 'no' && atStart)) && drawing === before && !editor.worksShown()) continue;
+        if (words) editor.toast(words);
         return;
       }
       if (await openWork(chosen.id) === 'opened') return;
@@ -825,6 +861,7 @@ export function installFiles(editor: Editor): void {
   editor.revertToSaved = revertToSaved;
   editor.chooseWork = chooseWork;
   editor.openFile = openFile;
+  editor.openRecent = (file) => openRecent(file);
   editor.openAsked = openAsked;
   editor.saveFile = saveFile;
   editor.savesOver = savesOver;

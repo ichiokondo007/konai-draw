@@ -116,6 +116,7 @@
 //   prefs-late            the preferences asked to be saved as the window closes are written before the app is gone
 //   draw-on               drawn on and on, never a pause: kept all the same, again and again
 //   md-…                  a text being written in the Mermaid editor (scripts/works/mermaidDraft.cjs)
+//   recent, recent-after  最近使ったファイル (scripts/works/recent.cjs)
 //   other-case            (Windows) the file named in letters of another case: it is the same file, opened with its changes
 const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const fs = require('node:fs');
@@ -1674,6 +1675,8 @@ app.whenReady().then(async () => {
       try { prefs = JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')); } catch { /* said below */ }
       check('the window is closed at once: it waits for that write, and the preferences are there when the app is gone', prefs?.toolLocked === true && !fs.existsSync(path.join(profile, 'prefs.json.tmp')), JSON.stringify(prefs && { toolLocked: prefs.toolLocked }));
     };
+  } else if (step === 'recent' || step === 'recent-after') {
+    await require('./recent.cjs')({ step, win, js, until, waitFor, check, profile, stub, sleep, draw, menu, first, now, esc, openList, onDisk, work });
   } else if (step.startsWith('md-')) {
     await require('./mermaidDraft.cjs')({
       step, win, js, until, waitFor, check, kept, profile, stub, held, slowDisk, sleep, noPause, draw, menu, first, said, pick, drop, now, esc, onDisk, F, work,

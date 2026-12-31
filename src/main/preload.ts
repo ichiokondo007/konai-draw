@@ -6,6 +6,9 @@ import type { ChatNote } from '../core/chat.ts';
 
 const api: KonaiApi = {
   openFile: () => ipcRenderer.invoke('open-file'),
+  recentList: () => ipcRenderer.invoke('recent-list'),
+  recentLook: (file) => ipcRenderer.invoke('recent-look', file),
+  recentOpen: (file) => ipcRenderer.invoke('recent-open', file),
   /** Pick pictures. Resolves to null, or { items: [{ name, mimeType, bytes }], tooLarge: [name] }. */
   openImages: () => ipcRenderer.invoke('open-images'),
   saveFile: (text, path, quiet, of, name, work) => ipcRenderer.invoke('save-file', text, path ?? null, quiet === true, of ?? null, name ?? null, work?.id ?? null, work?.edits ?? null, work?.mermaid === true),
@@ -36,7 +39,7 @@ const api: KonaiApi = {
   savePrefs: (obj) => ipcRenderer.invoke('save-prefs', obj),
   /** Raise the page's own copy, cut or paste event, as the keyboard would. */
   editCommand: (name) => ipcRenderer.send('edit-command', name),
-  onMenu: (callback) => ipcRenderer.on('menu', (_e, action: string) => callback(action)),
+  onMenu: (callback) => ipcRenderer.on('menu', (_e, action: string, file?: string) => callback(action, file)),
   setTitle: (text, file, dirty) => ipcRenderer.send('set-title', text, file ?? null, dirty === true),
   /** A drawing named when konai-draw was started (again): handed over once the page says it is there. */
   onOpenAsked: (callback) => {

@@ -524,6 +524,15 @@ if (wanted('windows')) {
     start('md-throw', profile);
   }
 }
+// ---- 最近使ったファイル ----
+if (wanted('recent')) {
+  const profile = join(dir, 'recent'), files = join(WORK, 'recent');
+  for (const d of [profile, join(files, 'one'), join(files, 'two')]) mkdirSync(d, { recursive: true });
+  writeFileSync(join(profile, 'recent.json'), '{"version":1,"files":[{"pa');
+  for (const [name, word] of [['two/a.konai', 'a2'], ['j.json', 'j'], ['b & c.konai', 'b'], ['c.konai', 'c'], ['d.konai', 'd'], [`${'長い名前'.repeat(15)}.konai`, 'e']]) writeFileSync(join(files, name), drawing([word]));
+  start('recent', profile);
+  start('recent-after', profile);
+}
 // ---- a file's kept changes, and that file open in another window ----
 if (wanted('elsewhere')) {
   const profile = join(dir, 'elsewhere');
