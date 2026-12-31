@@ -728,7 +728,7 @@ test('a file\'s work made a draft: only its meta changes — no file, a name fro
   await works.write(id, drawing(3), { link: { file, revision: 'abc', dirty: true }, dirty: true, touched: true, changed: true });
   const before = readFileSync(join(userData, 'works', id, 'drawing.konai'), 'utf8'), saved = readFileSync(file, 'utf8');
   assert.deepEqual(await works.ofFile(file), [id]);
-  assert.deepEqual(await works.asDraft(id), { name: 'a（保存されなかった変更）', elements: 3, file });
+  assert.deepEqual(await works.asDraft(id), { name: 'a（保存されなかった変更）', elements: 3, mermaid: false, file });
   const meta = metaOf(userData, id);
   assert.equal(meta.file, null);
   assert.equal(meta.origin, 'a.konai');
@@ -916,4 +916,69 @@ test('a draft saved to a file for the first time, the app gone before the work s
   assert.deepEqual(await next.settleSaved(async (f, r) => revisionOfText(readFileSync(f, 'utf8')) === r), [id]);
   assert.equal(await listed(userData), '');
   assert.deepEqual(await next.tidy(new Set()), [id]);
+}));
+
+// ---- a text being written in the Mermaid editor, kept with the drawing ----
+const WRITING = { text: 'flowchart LR\n  half', from: 'flowchart LR' };
+const writing = (text: string): string => { const d = JSON.parse(text); return JSON.stringify({ ...d, appState: { ...d.appState, mermaidDraft: WRITING } }); };
+
+test('a work with a text being written is one to go on with, whatever its drawing: listed, found by its file, not tidied away — until the text is gone', sandbox(async (userData, dir) => {
+  const works = createWorks(userData), file = join(dir, 'a.konai');
+  const saved: WorkWrite = { link: { file, revision: 'abc', dirty: false }, dirty: false, touched: true, changed: true };
+  const blank: WorkWrite = { ...DRAFT, touched: false, dirty: false };
+  const { id: empty } = await works.create(true), { id: ofFile } = await works.create();
+  await works.write(empty, writing(drawing(0)), blank);
+  await works.write(ofFile, writing(drawing(2)), saved);
+  for (const run of [works, createWorks(userData)]) {
+    assert.deepEqual((await run.list()).map((w) => [w.id, w.mermaid, w.dirty]).sort(), [[empty, true, false], [ofFile, true, false]].sort());
+    assert.deepEqual(await run.ofFile(file), [ofFile]);
+    assert.deepEqual(await run.tidy(new Set()), []);
+    assert.deepEqual((await run.read(empty))?.mermaid, WRITING);
+  }
+  // With no meta to be believed, the drawing itself says so.
+  const { id: lone } = await works.create();
+  await works.write(lone, writing(drawing(0)), blank);
+  rmSync(join(worksDir(userData), lone, 'meta.json'));
+  const next = createWorks(userData);
+  assert.ok((await next.list()).some((w) => w.id === lone && w.mermaid));
+  assert.deepEqual(await next.tidy(new Set()), []);
+  assert.deepEqual((await next.read(lone))?.mermaid, WRITING);
+  // Given up, or put into the drawing: as any other work.
+  await works.write(empty, drawing(0), blank);
+  await works.write(ofFile, drawing(2), saved);
+  await works.write(lone, drawing(0), blank);
+  assert.deepEqual(await works.list(), []);
+  assert.deepEqual(await works.ofFile(file), []);
+  assert.equal((await works.read(empty))?.mermaid, null);
+  assert.deepEqual((await works.tidy(new Set())).sort(), [empty, ofFile, lone].sort());
+}));
+
+test('a file\'s work with a text being written that is made a draft keeps the text', sandbox(async (userData, dir) => {
+  const works = createWorks(userData), { id } = await works.create();
+  await works.write(id, writing(drawing(0)), { link: { file: join(dir, 'a.konai'), revision: 'abc', dirty: false }, dirty: false, touched: true, changed: true });
+  assert.equal((await works.asDraft(id))?.mermaid, true);
+  assert.deepEqual((await works.list()).map((w) => [w.file, w.mermaid]), [[null, true]]);
+  assert.deepEqual((await works.read(id))?.mermaid, WRITING);
+}));
+
+test('a save found done at the next start: the text that was being written then stays; one that was over by then (更新, saved, and the app died) does not come back', sandbox(async (userData, dir) => {
+  const file = join(dir, 'f.konai');
+  writeFileSync(file, drawing(2));
+  for (const still of [true, false]) {
+    const works = createWorks(userData), { id } = await works.create();
+    await works.write(id, writing(drawing(1)), FILE_WORK(file, 'before'));
+    await works.savingTo(id, file, revisionOfText(drawing(2)), () => true, still);
+    const next = createWorks(userData);
+    assert.deepEqual(await next.settleSaved(async () => true), [id]);
+    assert.deepEqual((await next.list()).map((w) => [w.id, w.dirty, w.mermaid]), still ? [[id, false, true]] : []);
+    assert.deepEqual((await next.read(id))?.mermaid, still ? WRITING : null);
+    assert.deepEqual(await next.tidy(new Set()), still ? [] : [id]);
+    await next.discard(id);
+  }
+  // A save that was not done: nothing was over.
+  const works = createWorks(userData), { id } = await works.create();
+  await works.write(id, writing(drawing(1)), FILE_WORK(file, 'before'));
+  await works.savingTo(id, file, 'never', () => true, false);
+  await createWorks(userData).settleSaved(async () => false);
+  assert.deepEqual((await createWorks(userData).read(id))?.mermaid, WRITING);
 }));

@@ -504,7 +504,7 @@ async function runWindows(electron) {
     const madeA = json(await s.call('apply_ops', { file: 'a.konai', ops: [{ op: 'diagram', nodes: [{ key: 'web', label: 'Web' }, { key: 'api', label: 'API' }], edges: [{ from: 'web', to: 'api' }] }] }));
     const madeB = json(await s.call('apply_ops', { file: 'b.konai', ops: [{ op: 'diagram', nodes: [{ key: 'db', label: 'DB' }, { key: 'cache', label: 'Cache' }], edges: [{ from: 'db', to: 'cache' }] }] }));
     const A = realpathSync.native(join(work, 'a.konai')), B = realpathSync.native(join(work, 'b.konai'));
-    app = spawn(electron, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', join(ROOT, 'scripts', 'open', 'main.cjs'), A, B], { cwd: ROOT, env: { ...process.env, KONAI_PROFILE: profile, KONAI_OPEN_CONTROL: control }, stdio: ['ignore', 'pipe', 'pipe'] });
+    app = spawn(electron, ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', join(ROOT, 'scripts', 'open', 'main.cjs'), A, B], { cwd: ROOT, env: { ...process.env, KONAI_PROFILE: profile, KONAI_APP_DATA: profile, KONAI_OPEN_CONTROL: control }, stdio: ['ignore', 'pipe', 'pipe'] });
     let out = '', n = 0;
     app.stdout.on('data', (d) => { out += d; });
     app.stderr.on('data', () => undefined);

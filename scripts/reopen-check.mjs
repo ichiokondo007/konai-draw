@@ -47,7 +47,7 @@ const AFTER = {
   twins: () => writeFileSync(D, 'no drawing'),
 };
 const ARGS = ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/reopen/main.cjs'];
-const envOf = (step) => ({ ...process.env, KONAI_STEP: step, KONAI_PROFILE: PROFILE, KONAI_REOPEN_WORK: join(dir, 'work') });
+const envOf = (step) => ({ ...process.env, KONAI_STEP: step, KONAI_PROFILE: PROFILE, KONAI_APP_DATA: PROFILE, KONAI_REOPEN_WORK: join(dir, 'work') });
 /** One app started beside others (not waited for one by one): `gone` — what it wrote and how it ended, when it is gone. */
 const startOne = (step) => {
   const child = spawn(electron, ARGS, { env: envOf(step) });

@@ -27,6 +27,8 @@ import { autosaveNote } from './reopen.ts';
 import type { FileNote } from './reopen.ts';
 import { createTurns } from './turns.ts';
 import { parse } from '../core/scene.ts';
+import { readMermaidDraft } from '../core/mermaidDraft.ts';
+import type { MermaidDraft } from '../core/mermaidDraft.ts';
 import { draftLabel, draftNameFrom, draftNumbered, isWorkId, workIdFrom } from '../core/works.ts';
 import type { NewWork, WorkInfo } from '../core/works.ts';
 
@@ -66,6 +68,8 @@ export interface WorkMeta {
   /** The person changed the drawing at some time. */
   touched: boolean;
   elements: number;
+  /** A text being written in the Mermaid editor is kept in the drawing (core/mermaidDraft.ts): a work to go on with, whatever else it holds. */
+  mermaid?: true;
   /** The drawing.konai this meta speaks of (its revision). */
   drawing: string;
   /** A draft that was a file's work: that file's name. */
@@ -76,8 +80,10 @@ export interface WorkMeta {
    * A save of this drawing — as it is here, or as it was changed since — was begun: to this file, as this revision.
    * Believed only at a start, and only when the file is that revision then (`settleSaved`): the app may have died
    * between the file and the work's own word that it is saved. Gone with the next write of the drawing.
+   * `mermaid`: a text was being written in the Mermaid editor as the save was begun; without it, one that is
+   * still kept here was over by then (put into the drawing, or given up).
    */
-  saving?: { path: string; revision: string };
+  saving?: { path: string; revision: string; mermaid?: true };
 }
 
 /** What is said of the drawing with a write. */
@@ -117,20 +123,22 @@ export interface Works {
   /**
    * The drawing of work `id` is about to be written to `file`, as `revision`: noted in its meta (WorkMeta.saving),
    * nothing else changed. Only while `still()` holds when the work's turn comes: the drawing here is the one being
-   * saved, or one it came from — not a later one. False: not noted (the work is as it was).
+   * saved, or one it came from — not a later one. False: not noted (the work is as it was). `writing`: a text is
+   * being written in the Mermaid editor (WorkMeta.saving).
    */
-  savingTo(id: string, file: string, revision: string, still: () => boolean): Promise<boolean>;
+  savingTo(id: string, file: string, revision: string, still: () => boolean, writing?: boolean): Promise<boolean>;
   /**
    * At a start: every work that notes a save (`savingTo`) is looked at once — `saved(file, revision)`: the file is
    * that revision now. It is: the work is that file's, with nothing unsaved (the save was done, and the app died
-   * before the work said so). It is not, or cannot be told: the work is as it was. The note goes either way.
+   * before the work said so) — and a text of the Mermaid editor that was over by then is over. It is not, or
+   * cannot be told: the work is as it was. The note goes either way.
    * Resolves to the works found saved.
    */
   settleSaved(saved: (file: string, revision: string) => Promise<boolean>): Promise<string[]>;
-  /** One picture of work `id`, written once. */
-  image(id: string, fileId: string, entry: { mimeType: string; dataURL: string }): Promise<void>;
+  /** One picture of work `id`, written once. False when it is not there after this (it could not be written, or the work is no more). */
+  image(id: string, fileId: string, entry: { mimeType: string; dataURL: string }): Promise<boolean>;
   /** The drawing of work `id` with its pictures put back, and its meta when that speaks of this drawing (null: not believed, or none). Null: no such work. Pictures the drawing no longer uses are taken away. */
-  read(id: string): Promise<{ text: string; meta: WorkMeta | null } | null>;
+  read(id: string): Promise<{ text: string; meta: WorkMeta | null; mermaid: MermaidDraft | null } | null>;
   /**
    * The drawing of work `id` to look at — for its small picture in a list —, with its pictures put back as far as
    * they are not too much (PEEK_PICTURES_BYTES). Nothing is changed by it. Null: no such work, or not to be read.
@@ -138,12 +146,12 @@ export interface Works {
   peek(id: string): Promise<string | null>;
   /**
    * The works a person would look for, the newest first: the drafts somebody drew in that have anything in them,
-   * and of the works of a file those with unsaved changes. (`open` is the caller's to say.) No file a work
+   * of the works of a file those with unsaved changes, and any with a text being written in the Mermaid editor. (`open` is the caller's to say.) No file a work
    * belongs to is looked at for this: a list is never held up by a folder that does not answer.
    */
   list(): Promise<WorkInfo[]>;
   /**
-   * The works of the file `file` that have unsaved changes (the changes of a time before that were not saved:
+   * The works of the file `file` that have unsaved changes or a text being written in the Mermaid editor (the changes of a time before that were not saved:
    * a file is opened with them — files.ts), the newest first. By the file's path as it was opened or saved, and
    * by where it really is.
    */
@@ -152,10 +160,10 @@ export interface Works {
    * Work `id` — a file's, with changes that were not saved — is a draft from here on: it belongs to no file any
    * more (the file changed meanwhile, or newer changes of that file are opened in its place), and says where it
    * is from (`a（保存されなかった変更）`). Only its meta is written: the drawing is as it was. Resolves to what it
-   * is called now, how many elements it has and the file it was of; null: it could not be made one (it is then as
+   * is called now, how many elements it has, whether a text of the Mermaid editor is kept with it and the file it was of; null: it could not be made one (it is then as
    * it was), or it is no file's work.
    */
-  asDraft(id: string): Promise<{ name: string; elements: number; file: string } | null>;
+  asDraft(id: string): Promise<{ name: string; elements: number; mermaid: boolean; file: string } | null>;
   /**
    * The small picture (a PNG) of the drawing of work `id` as it is there now, for its card: put beside the drawing.
    * It is the caller's to give it right after it wrote that drawing; the next write of another drawing takes it
@@ -196,18 +204,18 @@ const sha256 = (text: string): string => createHash('sha256').update(text).diges
 /** The name of a picture's file: as the old autosave's (so that one is taken in by copying the file). */
 const imageName = (fileId: string): string => `${Buffer.from(fileId, 'utf8').toString('hex').slice(0, 200)}.json`;
 
-/** The pictures a drawing's text uses (their ids); and how many elements it has (0 when it is no drawing's text). */
-function contentOf(text: string): { data: Record<string, unknown> | null; ids: string[]; elements: number } {
+/** The pictures a drawing's text uses (their ids); how many elements it has (0 when it is no drawing's text); and the text being written in the Mermaid editor that is kept in it. */
+function contentOf(text: string): { data: Record<string, unknown> | null; ids: string[]; elements: number; mermaid: MermaidDraft | null } {
   let data: unknown;
   try {
     data = JSON.parse(text);
   } catch {
-    return { data: null, ids: [], elements: 0 };
+    return { data: null, ids: [], elements: 0, mermaid: null };
   }
-  if (!isRecord(data) || !Array.isArray(data.elements)) return { data: null, ids: [], elements: 0 };
+  if (!isRecord(data) || !Array.isArray(data.elements)) return { data: null, ids: [], elements: 0, mermaid: null };
   const elements: readonly unknown[] = data.elements;
   const ids = [...new Set(elements.flatMap((el) => (isRecord(el) && el.type === 'image' && typeof el.fileId === 'string' ? [el.fileId] : [])))];
-  return { data, ids, elements: elements.length };
+  return { data, ids, elements: elements.length, mermaid: isRecord(data.appState) ? readMermaidDraft(data.appState.mermaidDraft) : null };
 }
 
 /** A meta.json's content when it is one, of work `id`, speaking of the drawing `text`; else null. */
@@ -230,8 +238,9 @@ function metaFrom(raw: string, id: string, text: string): WorkMeta | null {
   return {
     version: 1, id, name: m.name, createdAt: m.createdAt, updatedAt: m.updatedAt, file, dirty: m.dirty, touched: m.touched, elements: m.elements, drawing: m.drawing,
     origin: typeof m.origin === 'string' ? m.origin : null,
+    ...(m.mermaid === true ? { mermaid: true } : {}),
     ...(typeof m.imported === 'string' ? { imported: m.imported } : {}),
-    ...(isRecord(m.saving) && typeof m.saving.path === 'string' && path.isAbsolute(m.saving.path) && typeof m.saving.revision === 'string' ? { saving: { path: m.saving.path, revision: m.saving.revision } } : {}),
+    ...(isRecord(m.saving) && typeof m.saving.path === 'string' && path.isAbsolute(m.saving.path) && typeof m.saving.revision === 'string' ? { saving: { path: m.saving.path, revision: m.saving.revision, ...(m.saving.mermaid === true ? { mermaid: true } : {}) } } : {}),
   };
 }
 
@@ -244,6 +253,8 @@ interface Looked {
   unread: boolean;
   /** How many elements; null: the text is not a drawing's. */
   elements: number | null;
+  /** A text being written in the Mermaid editor is kept with it. */
+  mermaid: boolean;
   /** Its meta, when that speaks of this drawing. */
   meta: WorkMeta | null;
   /** That meta is the one beside its place (meta.next.json): the write of this drawing was not finished. */
@@ -308,7 +319,7 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
       at = (await fs.stat(file)).mtimeMs;
     } catch (err) {
       // No drawing only when there is none: one that cannot be read just now is not taken for a folder nobody needs.
-      return { id, text: null, unread: codeOf(err) !== 'ENOENT', elements: null, meta: null, beside: false, at: 0 };
+      return { id, text: null, unread: codeOf(err) !== 'ENOENT', elements: null, mermaid: false, meta: null, beside: false, at: 0 };
     }
     let meta: WorkMeta | null = null, beside = false;
     for (const name of [META, NEXT]) {
@@ -318,10 +329,16 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
       if (meta) break;
     }
     // (A meta that speaks of this very text was written with it, by the app, from a drawing: that text is not read through again — a list of many works, of long drawings, is made from their metas.)
-    if (meta) return { id, text, unread: false, elements: meta.elements, meta, beside, at: meta.updatedAt };
+    if (meta) return { id, text, unread: false, elements: meta.elements, mermaid: meta.mermaid === true, meta, beside, at: meta.updatedAt };
     const drawing = parse(text);
-    return { id, text, unread: false, elements: drawing.ok ? drawing.elements.length : null, meta, beside, at };
+    return { id, text, unread: false, elements: drawing.ok ? drawing.elements.length : null, mermaid: contentOf(text).mermaid !== null, meta, beside, at };
   }
+  /**
+   * Somebody would look for this work: a draft somebody drew in, with anything in it (with no meta that is believed,
+   * nothing says nobody did); a file's with unsaved changes (else the file has it all); and any with a text being
+   * written in the Mermaid editor.
+   */
+  const wanted = (w: Looked): boolean => w.mermaid || (w.meta?.file ? w.meta.dirty : (w.elements ?? 0) > 0 && (w.meta ? w.meta.touched : true));
   /** `look`, by who has the work's turn: a meta found beside its place is put there (when it cannot be, it is believed where it is). */
   async function lookWhole(id: string): Promise<Looked> {
     const got = await look(id);
@@ -468,6 +485,7 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
           // (But for the name a person gave it since: `rename`.)
           const name = link ? '' : prev?.name || (wasFile ? '' : named.get(id) || await naming.take('name', freeName));
           const file = link ? { path: link.file, real: await realOf(link.file), revision: link.revision } : null;
+          const content = contentOf(text);
           const meta: WorkMeta = {
             version: 1, id, name,
             createdAt: prev?.createdAt ?? at,
@@ -475,7 +493,8 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
             file,
             dirty: link ? link.dirty : said.dirty,
             touched: said.touched,
-            elements: contentOf(text).elements,
+            elements: content.elements,
+            ...(content.mermaid ? { mermaid: true } : {}),
             drawing: revisionOfText(text),
             // A file's work that came back with no file (the file changed, or is gone): a draft that says where it is from.
             origin: link ? null : prev?.file ? path.basename(prev.file.path) : prev?.origin ?? null,
@@ -508,14 +527,14 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
       while (writing.size > 0) await Promise.allSettled([...writing]);
     },
 
-    savingTo(id, file, revision, still) {
+    savingTo(id, file, revision, still, writing = false) {
       if (!isWorkId(id)) return Promise.resolve(false);
       return turns.take(id, async () => {
         if (gone.has(id) || !still()) return false;
         const { meta } = await lookWhole(id);
         // (No drawing, or no meta that is believed: nothing a start would take for unsaved changes of a file.)
         if (!meta) return false;
-        const next: WorkMeta = { ...meta, saving: { path: file, revision } };
+        const next: WorkMeta = { ...meta, saving: { path: file, revision, ...(writing ? { mermaid: true } : {}) } };
         try {
           await put(path.join(dirOf(id), META), JSON.stringify(next));
         } catch {
@@ -535,8 +554,9 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
           const { meta } = await lookWhole(id);
           if (!meta?.saving) return;
           const { saving, ...rest } = meta;
+          const { mermaid: _over, ...plain } = rest;
           const is = await saved(saving.path, saving.revision).catch(() => false);
-          const next: WorkMeta = is ? { ...rest, name: '', file: { path: saving.path, real: await realOf(saving.path), revision: saving.revision }, dirty: false, origin: null } : rest;
+          const next: WorkMeta = is ? { ...(saving.mermaid ? rest : plain), name: '', file: { path: saving.path, real: await realOf(saving.path), revision: saving.revision }, dirty: false, origin: null } : rest;
           try {
             await put(path.join(dirOf(id), META), JSON.stringify(next));
           } catch {
@@ -550,21 +570,23 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
     },
 
     image(id, fileId, entry) {
-      if (!isWorkId(id)) return Promise.resolve();
+      if (!isWorkId(id)) return Promise.resolve(false);
       return turns.take(id, async () => {
-        if (gone.has(id)) return;
+        if (gone.has(id)) return false;
         const file = path.join(dirOf(id), IMAGES, imageName(fileId));
         try {
           await fs.access(file);
-          return;
+          return true;
         } catch {
           // Not written yet.
         }
         try {
           await fs.mkdir(path.dirname(file), { recursive: true });
           await put(file, JSON.stringify({ mimeType: entry.mimeType, dataURL: entry.dataURL }));
+          return true;
         } catch {
-          // Best effort, like the drawing's.
+          // Best effort, like the drawing's — and told, like the drawing's.
+          return false;
         }
       });
     },
@@ -575,8 +597,9 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
         const got = await lookWhole(id);
         if (got.text === null) return null;
         known.set(id, got.meta);
-        const { data, ids: used } = contentOf(got.text);
-        if (!data) return { text: got.text, meta: got.meta };
+        const { data, ids: used, mermaid: written } = contentOf(got.text);
+        const mermaid = got.mermaid ? written : null;
+        if (!data) return { text: got.text, meta: got.meta, mermaid };
         const images = path.join(dirOf(id), IMAGES);
         const files: Record<string, unknown> = isRecord(data.files) ? { ...data.files } : {};
         for (const fileId of used) {
@@ -591,7 +614,7 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
         for (const name of await fs.readdir(images).catch(() => [] as string[])) {
           if (!keep.has(name)) await fs.rm(path.join(images, name), { force: true }).catch(() => undefined);
         }
-        return { text: JSON.stringify({ ...data, files }), meta: got.meta };
+        return { text: JSON.stringify({ ...data, files }), meta: got.meta, mermaid };
       });
     },
 
@@ -621,15 +644,14 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
     },
 
     async list() {
-      // A draft: one somebody drew in, with anything in it (with no meta that is believed, nothing says nobody did). A file's work: one with unsaved changes.
-      const looked = (w: Looked): boolean => (w.meta?.file ? w.meta.dirty : (w.elements ?? 0) > 0 && (w.meta ? w.meta.touched : true));
-      return (await drawings()).filter(looked).map((w): WorkInfo => ({
+      return (await drawings()).filter(wanted).map((w): WorkInfo => ({
         id: w.id,
         name: w.meta?.file ? '' : draftLabel(w.meta?.name ?? '', w.meta?.origin ?? null),
         createdAt: w.meta?.createdAt ?? w.at,
         updatedAt: w.at,
         file: w.meta?.file?.path ?? null,
         dirty: w.meta ? w.meta.dirty : true,
+        mermaid: w.mermaid,
         elements: w.elements ?? 0,
         origin: w.meta?.origin ?? null,
         open: false,
@@ -638,7 +660,7 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
 
     async ofFile(file) {
       const real = await realOf(file);
-      return (await drawings()).filter((w) => !!w.meta?.file && w.meta.dirty && (samePath(w.meta.file.path, file) || samePath(w.meta.file.real, real))).map((w) => w.id);
+      return (await drawings()).filter((w) => !!w.meta?.file && wanted(w) && (samePath(w.meta.file.path, file) || samePath(w.meta.file.real, real))).map((w) => w.id);
     },
 
     asDraft(id) {
@@ -658,7 +680,7 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
           return null;
         }
         known.set(id, next);
-        return { name: draftLabel('', next.origin), elements: next.elements, file };
+        return { name: draftLabel('', next.origin), elements: next.elements, mermaid: next.mermaid === true, file };
       });
     },
 
@@ -712,7 +734,7 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
         // (With no meta that is believed it is a draft, somebody's: it gets one, of the drawing that is there.)
         const next: WorkMeta = got.meta
           ? { ...got.meta, name }
-          : { version: 1, id, name, createdAt: got.at, updatedAt: got.at, file: null, dirty: true, touched: true, elements: got.elements, drawing: revisionOfText(got.text), origin: null };
+          : { version: 1, id, name, createdAt: got.at, updatedAt: got.at, file: null, dirty: true, touched: true, elements: got.elements, ...(got.mermaid ? { mermaid: true } : {}), drawing: revisionOfText(got.text), origin: null };
         try {
           await put(path.join(dirOf(id), META), JSON.stringify(next));
         } catch {
@@ -760,10 +782,7 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
           else if (w.text === null) leave = !(await old(full)) || !(await fs.stat(path.join(full, IMAGES)).then((st) => now() - st.mtimeMs >= LEFT_AFTER_MS, () => true));
           // A drawing that cannot be read as one is listed nowhere, and is left where it is: it may be somebody's work.
           else if (w.elements === null) leave = true;
-          // With a meta that is believed: a saved file's (the file has it all), or a draft nobody drew in.
-          else if (w.meta) leave = w.meta.file ? w.meta.dirty : w.meta.touched && w.elements > 0;
-          // With none: a draft — kept when there is anything in it.
-          else leave = w.elements > 0;
+          else leave = wanted(w);
           if (!leave && await discard(name)) went.push(name);
         } catch {
           // Not to be taken away just now: left for the next time.

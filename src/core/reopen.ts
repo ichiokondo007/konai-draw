@@ -42,12 +42,13 @@ const nameOf = (file: string): string => file.split(/[\\/]/).pop() ?? file;
 
 /**
  * `link`: the autosaved drawing's file as it is now (null: it had none). `fileIsDrawing`: its content now can be
- * read as a drawing.
+ * read as a drawing. `writing`: a text being written in the Mermaid editor is kept with it — with nothing unsaved
+ * beside, it goes over the file as it is now (the drawing kept with it may be of before the last save).
  */
-export function reopenPlan(link: ReopenedFile | null, fileIsDrawing: boolean): ReopenPlan {
+export function reopenPlan(link: ReopenedFile | null, fileIsDrawing: boolean, writing = false): ReopenPlan {
   if (!link) return { show: 'autosave', file: null, dirty: 'ifAny', say: null };
   const name = nameOf(link.file);
-  if (link.found === 'same' && link.text !== null) return { show: 'autosave', file: link.file, dirty: link.dirty, say: null };
+  if (link.found === 'same' && link.text !== null) return { show: writing && !link.dirty && fileIsDrawing ? 'file' : 'autosave', file: link.file, dirty: link.dirty, say: null };
   if (link.found === 'changed' && link.text !== null && fileIsDrawing) {
     // Nothing was unsaved: the file is the newer drawing, as when it is opened.
     if (!link.dirty) return { show: 'file', file: link.file, dirty: false, say: `${name} は、閉じている間に変わっていました。今のファイルを開きました` };

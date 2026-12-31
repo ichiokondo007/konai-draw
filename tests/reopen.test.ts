@@ -154,3 +154,15 @@ test('what comes back: the autosave with its file, the newer file, or the autosa
   // A Windows path's name.
   assert.match(reopenPlan({ file: 'C:\\Users\\k\\図 2.konai', dirty: true, found: 'gone', text: null }, false).say ?? '', /^図 2\.konai が/);
 });
+
+test('a work with a text being written in the Mermaid editor and nothing unsaved: the file as it is now, with the text over it', () => {
+  const file = '/work/f.konai';
+  // (The file, not the work's own drawing: that may be of before the last save.)
+  assert.deepEqual(reopenPlan({ file, dirty: false, found: 'same', text: SAVED }, true, true), { show: 'file', file, dirty: false, say: null });
+  assert.deepEqual({ ...reopenPlan({ file, dirty: false, found: 'changed', text: SAVED }, true, true), say: null }, { show: 'file', file, dirty: false, say: null });
+  // Unsaved changes, or no file to be read: as ever.
+  assert.equal(reopenPlan({ file, dirty: true, found: 'same', text: SAVED }, true, true).show, 'autosave');
+  assert.equal(reopenPlan({ file, dirty: true, found: 'changed', text: SAVED }, true, true).file, null);
+  assert.deepEqual({ ...reopenPlan({ file, dirty: false, found: 'gone', text: null }, false, true), say: null }, { show: 'autosave', file: null, dirty: true, say: null });
+  assert.equal(reopenPlan({ file, dirty: false, found: 'same', text: 'x' }, false, true).show, 'autosave');
+});

@@ -17,6 +17,8 @@
 //   - closing: a file's drawing with unsaved changes is asked about (save, do not save, stay) — the changes are
 //     taken away only after "do not save", a save that fails keeps the window, no key or command reaches the
 //     drawing while the question is there; the system ending the app asks nobody and the changes are kept;
+//   - what the app could not keep — no name for its work, a write that fails or is not done, a picture — is asked
+//     about, whoever closes the window, and "do not save" always closes it;
 //   - an app ended between a drawing and its meta loses neither name nor file; a window that is closed waits
 //     for a write that is under way;
 //   - a file is opened with its changes that were not saved, and a bar that stays says so; 保存済みの中身に戻す
@@ -27,7 +29,7 @@
 //     one killed before the file was written finds the changes, whole;
 //   - a draft that is left, or whose window closes, has a small picture beside it, which its card shows — and
 //     nothing waits for one that cannot be written; a draft is given a name on its card, and the window that has
-//     it open says so; the name at the top left opens the list; a closing window waits for the preferences.
+//     it open says so; a text being written in the Mermaid editor is kept, and is there again; the name at the top left opens the list; a closing window waits for the preferences.
 // Each start is one step of scripts/works/main.cjs. `npm run works-check`.
 import { spawnSync } from 'node:child_process';
 import { execFileSync } from 'node:child_process';
@@ -75,12 +77,12 @@ const texts = (text) => JSON.parse(text).elements.map((el) => el.labels?.center)
 
 const ARGS = ['--ozone-platform=headless', '--ozone-override-screen-size=1920,1200', 'scripts/works/main.cjs'];
 /** Steps that end by being killed: how they end says nothing. */
-const KILLED = new Set(['draw-kill', 'unsaved-kill', 'switch-kill', 'save-kill', 'save-cut', 'save-drawn']);
+const KILLED = new Set(['draw-kill', 'unsaved-kill', 'switch-kill', 'save-kill', 'save-cut', 'save-drawn', 'cut', 'md-new', 'md-new-after', 'md-file', 'md-file-after', 'md-file-again', 'md-draft', 'md-list', 'md-open', 'md-other', 'md-aside', 'md-saved']);
 /** One start of the app over `profile`: step `step` of scripts/works/main.cjs. */
 function start(step, profile) {
   console.log(`--- ${step} ---`);
   const res = spawnSync(electron, ARGS, {
-    env: { ...process.env, KONAI_STEP: step, KONAI_PROFILE: profile, KONAI_WORKS_WORK: WORK },
+    env: { ...process.env, KONAI_STEP: step, KONAI_PROFILE: profile, KONAI_APP_DATA: profile, KONAI_WORKS_WORK: WORK },
     encoding: 'utf8', timeout: 180000, killSignal: 'SIGKILL',
   });
   if (res.error || (res.signal && !KILLED.has(step))) check(`${step} step finished`, false, res.error?.message ?? res.signal);
@@ -210,6 +212,13 @@ if (wanted('kill')) {
   start('switching', profile);
   check('the two drafts and the last file\'s work are what is kept', kept.works(profile).length === 3 && kept.noted(profile)?.file === P4, `${kept.works(profile).length} ${JSON.stringify(kept.noted(profile))}`);
   check('this konai-draw writes nothing of the old autosave', !['autosave.konai', 'autosave-file.json', 'autosave-images'].some((name) => existsSync(join(profile, name))), readdirSync(profile).join(' '));
+}
+
+// ---- drawn on without a pause ----
+if (wanted('draw-on')) {
+  const profile = join(dir, 'draw-on');
+  mkdirSync(profile);
+  start('draw-on', profile);
 }
 
 // ---- the list of drafts: two drafts, choosing, 捨てる, the names; nothing to choose from ----
@@ -372,20 +381,20 @@ if (wanted('system-end-saving')) {
   start('system-end-saving', profile);
   check('the system ended the app while a closing window waited for a save: the changes are kept by the app, whole', fileChanges(profile) === 'mine,one', `[${fileChanges(profile)}]`);
 }
-for (const step of ['system-end-late', 'system-end-fails', 'drop-pictures', 'drop-twice', 'name-late']) {
+for (const step of ['system-end-late', 'system-end-fails', 'draft-nameless', 'draft-fails', 'end-late', 'end-fails', 'end-picture', 'end-two', 'flush-fails', 'save-hangs', 'drop-pictures', 'drop-twice', 'name-late']) {
   if (!wanted(step)) continue;
   const profile = join(dir, step);
   mkdirSync(profile);
-  const pictures = step === 'drop-pictures' ? 2 : false, d = JSON.parse(drawing(['one'], pictures, true));
+  const pictures = step === 'drop-pictures' ? 2 : step === 'end-picture' ? 1 : false, d = JSON.parse(drawing(['one'], pictures, true));
   // (A third picture: the first two's, under a name of its own.)
-  if (pictures) {
+  if (pictures === 2) {
     d.elements.push({ ...picture, id: 'picture3', fileId: 'pic3', x: 560 });
     d.files.pic3 = Object.values(d.files)[0];
   }
   writeFileSync(F, JSON.stringify(d));
   writeFileSync(G, drawing(['g1']));
   start(step, profile);
-  if (step === 'system-end-fails') check('… then the write was done, and the system ended the app: unasked, the changes are kept', fileChanges(profile) === 'last,mine,one', `[${fileChanges(profile)}]`);
+  if (step === 'system-end-fails') check('… then the write was done, and the system ended the app: unasked, the changes are kept', fileChanges(profile) === 'last,mine,one,since', `[${fileChanges(profile)}]`);
   if (step.startsWith('drop-')) check('after the app has ended: nothing of what was given up is kept', !kept.works(profile).some((w) => texts(w.text).includes('one')), kept.works(profile).map((w) => texts(w.text)).join(' / '));
 }
 if (wanted('cut')) {
@@ -472,6 +481,48 @@ if (wanted('windows')) {
   mkdirSync(profile);
   start('windows', profile);
   check('after the app has ended: the drafts are kept, each as its window left it', kept.works(profile).map((w) => `${w.meta?.name}=${texts(w.text)}`).sort().join(' / ') === '無題 1=more,one / 無題 2=two / 無題 3=three', JSON.stringify(kept.works(profile).map((w) => w.meta)));
+}
+// ---- a text being written in the Mermaid editor (scripts/works/mermaidDraft.cjs) ----
+{
+  const OLD = 'flowchart LR\n  old --> was';
+  const diagram = (code) => ({ ...box('x', 240), id: 'diagram', type: 'mermaid', y: 480, width: 300, height: 100, labels: undefined, code, kind: 'flowchart', naturalWidth: 300, naturalHeight: 100 });
+  const withDiagram = (words, code = OLD) => { const d = JSON.parse(drawing(words)); return JSON.stringify({ ...d, elements: [...d.elements, diagram(code)] }); };
+  const run = (name, steps, between = {}) => {
+    if (!wanted(name)) return;
+    const profile = join(dir, name);
+    mkdirSync(profile, { recursive: true });
+    writeFileSync(F, withDiagram(['one']));
+    for (const step of steps) { start(step, profile); between[step]?.(); }
+  };
+  run('md-new', ['md-new', 'md-new-after', 'md-new-done']);
+  run('md-file', ['md-file', 'md-file-after', 'md-file-again', 'md-file-done']);
+  run('md-draft', ['md-draft', 'md-draft-after']);
+  run('md-list', ['md-list', 'md-list-after'], { 'md-list': () => writeFileSync(F, withDiagram(['one', 'outside'])) });
+  run('md-open', ['md-open', 'md-open-after'], { 'md-open': () => writeFileSync(F, withDiagram(['one', 'outside'])) });
+  run('md-other', ['md-other', 'md-other-after'], { 'md-other': () => writeFileSync(F, withDiagram(['one', 'outside'], `${OLD} --> outside`)) });
+  run('md-aside', ['md-aside', 'md-aside-after'], { 'md-aside': () => writeFileSync(F, withDiagram(['one', 'outside'])) });
+  run('md-saved', ['md-saved', 'md-saved-after']);
+  run('md-close', ['md-close']);
+  run('md-end', ['md-end']);
+  run('md-typing', ['md-typing']);
+  run('md-drop-fails', ['md-drop-fails']);
+  run('md-windows', ['md-windows']);
+  if (wanted('md-throw')) {
+    const profile = join(dir, 'md-throw');
+    writeFileSync(G, drawing(['gee']));
+    const put = (id, words, ago, more) => {
+      const d = JSON.parse(drawing(words)), text = JSON.stringify({ ...d, appState: { ...d.appState, mermaidDraft: { text: 'flowchart LR\n  a', from: OLD } } }), at = Date.now() - ago;
+      mkdirSync(join(profile, 'works', id), { recursive: true });
+      writeFileSync(join(profile, 'works', id, 'drawing.konai'), text);
+      writeFileSync(join(profile, 'works', id, 'meta.json'), JSON.stringify({ version: 1, id, name: '', createdAt: at, updatedAt: at, file: null, dirty: false, touched: false, elements: words.length, mermaid: true, drawing: kept.revisionOf(text), origin: null, ...more }));
+    };
+    const of = (file) => ({ path: file, real: file, revision: kept.revisionOf(readFileSync(file, 'utf8')) });
+    writeFileSync(F, drawing(['one']));
+    put('01JGQ2X6ABCDEFGHJKMNPQRSTV', [], 1000, { name: '無題 1' });
+    put(TWO, ['one'], 2000, { file: of(F) });
+    put(ONE, ['gee', 'two'], 3000, { file: of(G), dirty: true, touched: true });
+    start('md-throw', profile);
+  }
 }
 // ---- a file's kept changes, and that file open in another window ----
 if (wanted('elsewhere')) {

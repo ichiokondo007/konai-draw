@@ -69,6 +69,8 @@ import type { EndHandle, SelectionFrame } from '../render.ts';
 import { createImageStore } from '../imageStore.ts';
 import { createMermaidStore } from '../mermaidStore.ts';
 import type { MermaidStore } from '../mermaidStore.ts';
+import { createAutosaveTimer } from '../core/autosaveTimer.ts';
+import type { MermaidDraft } from '../core/mermaidDraft.ts';
 import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
@@ -87,7 +89,8 @@ export type { Tool } from '../core/tools.ts';
 export { isTool } from '../core/tools.ts';
 
 const APP_NAME = 'konai-draw';
-const AUTOSAVE_DELAY = 1000;
+/** The drawing is written this long after the last change (ms) — and, changed on and on without such a pause, at the latest this long after the first. */
+const AUTOSAVE_DELAY = 1000, AUTOSAVE_MOST = 3000;
 /** How long a work's small picture is waited for when its drawing is left or its window closes (ms): one that takes longer is left out. */
 const THUMB_WAIT_MS = 800;
 /** How long a closing window waits for that picture, drawn and written, once the drawing itself is kept (ms): it is given up then. */
@@ -420,7 +423,7 @@ export interface Editor {
    * the pictures handed over are forgotten. `next`: the drawing that comes — its file (null: none); the work it
    * is, when it is one that was kept (`work`); the name a new draft is to bear, when it has one (`name`).
    */
-  leaveWork(next?: { file?: string | null; work?: { id: string; touched: boolean; name: string }; name?: string; touched?: boolean }): void;
+  leaveWork(next?: { file?: string | null; work?: { id: string; touched: boolean; name: string; mermaid: MermaidDraft | null }; name?: string; touched?: boolean }): void;
   /** The drawing as it is now is what a new drawing starts as (the settings' theme and template are in): nobody has drawn in it yet. */
   workFresh(): void;
   /**
@@ -440,6 +443,18 @@ export interface Editor {
   workNamed(ms: number): Promise<void>;
   /** The open drawing is kept in its work as it is now (its last write was done). */
   workUpToDate(): boolean;
+  /**
+   * The text being written in the Mermaid editor as it is now (null: none, or it is in the drawing now): kept with
+   * the drawing's next write — never in a file of the person's, and no change of the drawing (core/mermaidDraft.ts).
+   */
+  setMermaidDraft(draft: MermaidDraft | null): void;
+  /** … given up by the person: taken away from what is kept at once, a write under way or not. */
+  dropMermaidDraft(): void;
+  /** Resolves once the last one given up is taken away (or could not be just now). */
+  mermaidDraftGone(): Promise<unknown>;
+  mermaidDraft(): MermaidDraft | null;
+  /** The count of the changes, of the drawing and of that text (it only grows): what a save says it was begun at. */
+  changeCount(): number;
   sceneText(): string;
   /** The drawing changed: it is not what its file holds. Every change goes through here (or counts itself in `state.edits`), so that a save being written does not call it saved. */
   markChanged(): void;
@@ -509,7 +524,7 @@ export interface Editor {
   endNudge(): void;
   /** files.ts */
   /** `as`: the work the drawing is, when it is one that was kept (`work`); the name a new draft is to bear (`name`). */
-  loadScene(result: SceneData, filePath: string | null, as?: { work?: { id: string; touched: boolean; name: string }; name?: string }): void;
+  loadScene(result: SceneData, filePath: string | null, as?: { work?: { id: string; touched: boolean; name: string; mermaid: MermaidDraft | null }; name?: string }): void;
   newFile(): Promise<void>;
   /** A new drawing in the window, as 新規 makes it — nothing is asked (the start's first drawing; files.ts). */
   freshDrawing(): Promise<void>;
@@ -543,6 +558,8 @@ export interface Editor {
   keepDropped(): void;
   /** The person chose not to save (dropWork), and the drawing has not changed since. */
   droppedStill(): boolean;
+  /** Nothing would be lost if the window went now: there is nothing unsaved, or the app has it — pictures too —, or the person gave it up. */
+  workSafe(): boolean;
   /**
    * The bar that tells of changes that were not saved (noticeBar.ts) — it stays until it is closed, or what it
    * speaks of is over. `untilChanged`: it goes once something is drawn or the drawing is saved. `actions`: its
@@ -552,8 +569,8 @@ export interface Editor {
   hideNotice(): void;
   /** The bar looks whether what it speaks of is over (called with every change of the drawing's name or state). */
   watchNotice(): void;
-  /** Whether the window may be closed: a file's drawing with unsaved changes is asked about (save, do not save, stay). */
-  mayClose(waiting?: () => void): Promise<boolean>;
+  /** Whether the window may be closed: a file's drawing with unsaved changes, and any drawing the app could not keep, is asked about (save, do not save, stay). `atEnd`: the system ends the session — only what could not be kept is. */
+  mayClose(waiting?: () => void, atEnd?: boolean): Promise<boolean>;
   /** The window said it may close, and stays after all (another window's person cancelled 終了). */
   closeKept(): void;
   /** 保存済みの中身に戻す: the drawing of a file goes back to what the file holds, after the person said so. */
@@ -651,6 +668,10 @@ export interface Editor {
    * says that the menu waits for it to be closed: `mermaidEditorHolds`).
    */
   openMermaidEditor(id: string | null): void;
+  /** The editor opened with a text that was being written as the app was gone (core/mermaidDraft.ts), over the drawing it is kept with. */
+  reopenMermaidEditor(draft: MermaidDraft): void;
+  /** Another drawing came into the window: an editor that was put away (`leaveMermaidEditor`) does not come back over it. */
+  forgetMermaidEditor(): void;
   mermaidEditorHolds(): boolean;
   /**
    * The window is to be closed: the editor is put away — a text that was changed is asked about first; false: the
@@ -840,7 +861,7 @@ export function createEditor(): Editor {
   });
   const images = createImageStore(() => requestDraw());
   const mermaids = createMermaidStore(() => requestDraw(), frameShown);
-  let autosaveTimer: number | undefined;
+  const autosaveTimer = createAutosaveTimer(() => { void writeAutosave().catch(() => undefined); }, AUTOSAVE_DELAY, AUTOSAVE_MOST);
   let autosaveStarted = false;
   let framePending = false;
   let toastTimer: number | undefined;
@@ -1038,9 +1059,7 @@ export function createEditor(): Editor {
   }
 
   function scheduleAutosave() {
-    if (!api) return;
-    clearTimeout(autosaveTimer);
-    autosaveTimer = setTimeout(() => { void writeAutosave().catch(() => undefined); }, AUTOSAVE_DELAY);
+    if (api) autosaveTimer.changed();
   }
 
   /** The drawing's own settings as a file has them: background, view, and the diagram's direction when it has one. */
@@ -1064,13 +1083,31 @@ export function createEditor(): Editor {
   let workTouched = false, workFrom = 0;
   /** `state.edits` when the work was last written (-1: not yet): a write after nothing but the view moved leaves the time of the last change as it is. */
   let workWritten = -1;
+  /** That write went without a picture of the drawing's (it could not be written, or came meanwhile): the drawing is not wholly kept. */
+  let workLacks = false;
   /** `state.edits` when the work was given up (-1: it was not): nothing is written while the drawing is as it was then (see dropWork). */
   let droppedAt = -1;
   /** Counts the works given up (dropWork): a write that was under way then is of a work that is no more, and goes no further. */
   let drops = 0;
+  /**
+   * The text being written in the Mermaid editor (core/mermaidDraft.ts); how often it was changed; and as the work
+   * last had it — written, and whether it may be there (sent, and no write without it done since: one that failed may have been done all the same).
+   */
+  let draft: MermaidDraft | null = null, draftEdits = 0, draftWritten = 'null', draftSent = false;
+  /** Counts the writes handed over to the works. */
+  let handedOver = 0;
+  /** The taking away of one that was given up (dropMermaidDraft). */
+  let dropping: Promise<unknown> = Promise.resolve();
+  const draftKey = (): string => JSON.stringify(draft);
+  const changeCount = (): number => state.edits + draftEdits;
   /** What is asked of the works, one after another: the last write of a drawing that is left comes before anything of the one after it. */
   let writingWork: Promise<void> = Promise.resolve();
-  const inTurn = (job: () => Promise<void>): Promise<void> => (writingWork = writingWork.then(job).catch(() => undefined));
+  const inTurn = (job: () => Promise<void>): Promise<void> => {
+    waitingWrite = null;
+    return (writingWork = writingWork.then(job).catch(() => undefined));
+  };
+  /** The autosave that is last in that turn and not begun: it will write the drawing as it is then, so another one asked for meanwhile is this one (a slow disk: they would pile up). */
+  let waitingWrite: Promise<void> | null = null;
   /**
    * A small picture of the drawing as it is in this moment (a PNG's data URL), for its work's card; null: nothing
    * to show, it could not be drawn — or not within THUMB_WAIT_MS (what waits for it waits no longer).
@@ -1087,7 +1124,7 @@ export function createEditor(): Editor {
   const touchedNow = (): boolean => workTouched || state.edits !== workFrom;
   const workKept = (): boolean => !state.filePath && touchedNow() && state.elements.length > 0;
   /** What is said of the open drawing with a write. */
-  const saidNow = () => ({ file: state.filePath, dirty: state.dirty, seen: state.live?.seen ?? null, touched: touchedNow(), changed: state.edits !== workWritten, edits: state.edits });
+  const saidNow = () => ({ file: state.filePath, dirty: state.dirty, seen: state.live?.seen ?? null, touched: touchedNow(), changed: state.edits !== workWritten || draftKey() !== draftWritten, edits: changeCount() });
 
   /**
    * Another drawing comes into the window (files.ts `loadScene`, before it changes anything). The drawing that is
@@ -1100,7 +1137,7 @@ export function createEditor(): Editor {
    * and never a work the person chose to give up beside the new one.
    * The pictures handed over belonged to that work: the new drawing's are handed over anew, to its own.
    */
-  function leaveWork(next: { file?: string | null; work?: { id: string; touched: boolean; name: string }; name?: string; touched?: boolean } = {}) {
+  function leaveWork(next: { file?: string | null; work?: { id: string; touched: boolean; name: string; mermaid: MermaidDraft | null }; name?: string; touched?: boolean } = {}) {
     const left = workId, no = ++workNo;
     if (api && autosaveStarted) {
       if (workKept()) {
@@ -1128,7 +1165,10 @@ export function createEditor(): Editor {
     workTouched = false;
     workFrom = state.edits;
     workWritten = -1;
+    workLacks = false;
     droppedAt = -1;
+    draftWritten = JSON.stringify(next.work?.mermaid ?? null);
+    draftSent = !!next.work?.mermaid;
     autosavedImages.clear();
     if (next.work) {
       // A work that was kept comes back: it goes on as the work it was.
@@ -1169,7 +1209,7 @@ export function createEditor(): Editor {
     // Given up as the window closes: not written again, as long as nothing more is drawn.
     if (droppedAt === state.edits) return true;
     // A new drawing nobody drew in is not kept: no folder is made for it.
-    if (!state.filePath && !touchedNow() && workWritten === -1) return true;
+    if (!state.filePath && !touchedNow() && workWritten === -1 && !draft && !draftSent) return true;
     if (!workId) {
       const made = await api.workNew({ draft: !state.filePath, ...(!state.filePath && nameToBear ? { name: nameToBear } : {}) });
       if (no !== workNo) {
@@ -1187,22 +1227,64 @@ export function createEditor(): Editor {
       }
     }
     const id = workId;
-    const files = images.files();
+    const files = images.files(), sent = new Set<string>();
     for (const el of state.elements) {
-      if (el.type !== 'image' || autosavedImages.has(el.fileId) || !files[el.fileId]) continue;
-      autosavedImages.add(el.fileId);
-      await api.workImage(id, el.fileId, files[el.fileId]);
+      if (el.type !== 'image' || autosavedImages.has(el.fileId) || sent.has(el.fileId) || !files[el.fileId]) continue;
+      sent.add(el.fileId);
+      const put = await api.workImage(id, el.fileId, files[el.fileId]);
       if (no !== workNo) return false;
       // (Given up meanwhile. Should the drawing be kept after all, that is another work, with all its pictures.)
       if (given !== drops) return true;
+      // (One that could not be written is handed over again with the next write.)
+      if (put) autosavedImages.add(el.fileId);
     }
     // With its file, and whether it is saved there: the drawing comes back with its file (core/reopen.ts).
-    // (The text is taken and handed over in one go: it is this work's drawing, as it is now.)
-    const edits = state.edits;
-    const written = await api.workWrite(id, serialize(state.elements, appStateNow()), saidNow());
-    if (no !== workNo) return false;
-    if (written && given === drops) workWritten = edits;
-    return true;
+    await writeNow(id);
+    return no === workNo;
+  }
+  /** Pictures of the drawing that its work has not got. */
+  function lacksPictures(): boolean {
+    const all = images.files();
+    return state.elements.some((el) => el.type === 'image' && !autosavedImages.has(el.fileId) && !!all[el.fileId]);
+  }
+  /**
+   * The drawing, and the text of the Mermaid editor, as they are in this moment handed over to their work `id` (in one
+   * go: both are of this moment, and what is handed over later is written later). False: not written.
+   */
+  async function writeNow(id: string): Promise<boolean> {
+    if (!api) return false;
+    const no = workNo, given = drops, edits = state.edits, lacks = lacksPictures(), key = draftKey();
+    const nth = ++handedOver, without = !draft;
+    if (draft) draftSent = true;
+    const written = await api.workWrite(id, serialize(state.elements, { ...appStateNow(), ...(draft ? { mermaidDraft: draft } : {}) }), saidNow());
+    if (written && no === workNo && given === drops) {
+      workWritten = edits;
+      workLacks = lacks;
+      draftWritten = key;
+      // (Another handed over since may have the text again.)
+      if (without && nth === handedOver) draftSent = false;
+    }
+    return written;
+  }
+
+  function setMermaidDraft(next: MermaidDraft | null): void {
+    if (JSON.stringify(next) === draftKey()) return;
+    draft = next;
+    draftEdits++;
+    // (The window stayed though its work was given up, and something is written: kept as ever.)
+    if (draft) droppedAt = -1;
+    scheduleAutosave();
+  }
+  /**
+   * Not in the works' turn: a write under way may take longer than a closing window has, and would leave the text
+   * there — the main process writes this one right after that, though the window is gone by then (as `dropWork`).
+   */
+  function dropMermaidDraft(): void {
+    setMermaidDraft(null);
+    if (!api || !draftSent || workId === null) return;
+    // (Pictures come before their drawing.)
+    if (lacksPictures()) dropping = flushAutosave();
+    else dropping = writeNow(workId).catch(() => false).then((done) => { if (!done) scheduleAutosave(); });
   }
 
   function writeAutosave(): Promise<void> {
@@ -1211,32 +1293,46 @@ export function createEditor(): Editor {
     if (!api || !autosaveStarted) return Promise.resolve();
     // (Another drawing came while this was written: that one is written, to its own work.)
     // Best effort, as the autosave always was; a save to a file reports its errors.
-    return inTurn(async () => { for (let tries = 0; tries < 5 && !(await writeWorkOnce()); tries++); });
+    if (waitingWrite) return waitingWrite;
+    const mine = inTurn(async () => {
+      if (waitingWrite === mine) waitingWrite = null;
+      try {
+        for (let tries = 0; tries < 5 && !(await writeWorkOnce()); tries++);
+      } finally {
+        // A text that was given up is still there (the disk said no): tried until it is not — it would come back.
+        if (!draft && draftSent) autosaveTimer.again();
+      }
+    });
+    return (waitingWrite = mine);
   }
 
   async function keepWork(): Promise<'kept' | 'lost' | 'replaced'> {
     if (!api || !autosaveStarted) return 'lost';
     const no = workNo, edits = state.edits;
-    clearTimeout(autosaveTimer);
+    autosaveTimer.stop();
     await writeAutosave();
     if (no !== workNo) return 'replaced';
-    return workId !== null && workWritten >= edits ? 'kept' : 'lost';
+    return workId !== null && workWritten >= edits && !workLacks ? 'kept' : 'lost';
   }
 
   /**
    * The person chose not to save (asked as the window closes: app.ts `mayClose`): the work — the file's changes
-   * that are not saved — is taken away, as when another drawing takes the place of one given up (leaveWork), and
+   * that are not saved, or a draft that could not be kept as it is — is taken away, as when another drawing takes the place of one given up (leaveWork), and
    * the closing window's last write does not make it again. Should the window stay after all and something more
    * be drawn, that is kept as ever: a work of its own.
    */
   async function dropWork(): Promise<void> {
     if (!api) return;
-    clearTimeout(autosaveTimer);
+    autosaveTimer.stop();
     const left = workId;
+    // (Should the window stay after all, a draft goes on under the name it has.)
+    if (!state.filePath) nameToBear = workName;
     droppedAt = state.edits;
     drops++;
     workId = null;
     workWritten = -1;
+    draftWritten = 'null';
+    draftSent = false;
     autosavedImages.clear();
     if (!left) return;
     // (Said at once, not when the write under way is over: the main process takes it away right after that write,
@@ -1274,13 +1370,13 @@ export function createEditor(): Editor {
   }
 
   function flushAutosave() {
-    clearTimeout(autosaveTimer);
+    autosaveTimer.stop();
     return writeAutosave();
   }
 
   function flushAtClose(): Promise<void> {
     if (!api || !autosaveStarted) return Promise.resolve();
-    clearTimeout(autosaveTimer);
+    autosaveTimer.stop();
     const no = workNo, edits = state.edits;
     // (Only for a work a list would show: a draft that is kept, a file's with changes not saved.)
     const picture = (state.filePath ? state.dirty : workKept()) ? pictureNow() : Promise.resolve(null);
@@ -1302,8 +1398,13 @@ export function createEditor(): Editor {
     updateTitle();
   }
 
-  /** The open drawing is in its work as it is now: the last write of it was done. */
-  const workUpToDate = (): boolean => workId !== null && workWritten === state.edits;
+  /**
+   * The open drawing is in its work as it is now: the last write of it was done, with all its pictures and the text
+   * of the Mermaid editor. (One that was given up and is still there is nothing that would be lost.)
+   */
+  const workUpToDate = (): boolean => workId !== null && workWritten === state.edits && !workLacks && (!draft || draftWritten === draftKey());
+  const droppedStill = (): boolean => droppedAt !== -1 && droppedAt === state.edits;
+  const workSafe = (): boolean => droppedStill() || !(draft || (state.filePath ? state.dirty : workKept())) || workUpToDate();
 
   const sceneText = () => serialize(state.elements, appStateNow(), images.files());
 
@@ -1463,7 +1564,7 @@ export function createEditor(): Editor {
     spaceDown: false,
     nudging: false,
     pointerScreen: null,
-    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave, flushAtClose, workRenamed, leaveWork, workFresh, keepWork, workKept, workId: () => workId, workName: () => workName, workNamed, workUpToDate,
+    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave, flushAtClose, workRenamed, leaveWork, workFresh, keepWork, workKept, workId: () => workId, workName: () => workName, workNamed, workUpToDate, setMermaidDraft, dropMermaidDraft, mermaidDraftGone: () => dropping, mermaidDraft: () => draft, changeCount,
     sceneText, markChanged, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),
@@ -1498,7 +1599,7 @@ export function createEditor(): Editor {
     pickWork: notInstalled('pickWork'),
     closeWorks: () => undefined,
     worksShown: () => false,
-    ask, asking: () => questions > 0, dropWork, keepDropped, droppedStill: () => droppedAt !== -1 && droppedAt === state.edits,
+    ask, asking: () => questions > 0, dropWork, keepDropped, droppedStill, workSafe,
     showNotice: () => undefined, hideNotice: () => undefined, watchNotice: () => undefined,
     mayClose: notInstalled('mayClose'), closeKept: notInstalled('closeKept'), revertToSaved: notInstalled('revertToSaved'),
     openFile: notInstalled('openFile'), openAsked: notInstalled('openAsked'),
@@ -1538,6 +1639,8 @@ export function createEditor(): Editor {
     portItems: notInstalled('portItems'),
     releaseMermaid: notInstalled('releaseMermaid'),
     openMermaidEditor: notInstalled('openMermaidEditor'),
+    reopenMermaidEditor: notInstalled('reopenMermaidEditor'),
+    forgetMermaidEditor: () => undefined,
     mermaidEditorHolds: () => false,
     leaveMermaidEditor: () => Promise.resolve(true),
     resumeMermaidEditor: () => undefined,

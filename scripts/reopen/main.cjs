@@ -55,9 +55,9 @@ const path = require('node:path');
 const step = process.env.KONAI_STEP, profile = process.env.KONAI_PROFILE, work = process.env.KONAI_REOPEN_WORK;
 if (!step || !profile || !work) throw new Error('KONAI_STEP, KONAI_PROFILE and KONAI_REOPEN_WORK are required');
 app.setPath('userData', profile);
-const stub = { nextSave: null, nextOpen: null, saveAsked: 0, asked: 0 };
-// "Unsaved changes": cancelled, and counted.
-dialog.showMessageBox = async () => { stub.asked++; return { response: 2 }; };
+const stub = { nextSave: null, nextOpen: null, saveAsked: 0, asked: 0, answer: 2 };
+// "Unsaved changes": answered with `answer` (2: cancelled), and counted.
+dialog.showMessageBox = async () => { stub.asked++; return { response: stub.answer }; };
 dialog.showOpenDialog = async () => stub.nextOpen ?? { canceled: true, filePaths: [] };
 dialog.showSaveDialog = async () => { stub.saveAsked++; return stub.nextSave ?? { canceled: true }; };
 dialog.showErrorBox = () => undefined;
@@ -134,12 +134,15 @@ app.whenReady().then(async () => {
   const started = Date.now();
   if (step !== 'held') await until(`document.title.endsWith(' — konai-draw') && document.title.startsWith('● ') === window.__konaiDebug.state.dirty`, 30000);
   const startMs = Date.now() - started;
+  // (held: the start is not over; broken: it failed. Neither shows a list.)
+  if (step !== 'held' && step !== 'broken') await until(require('../startList.cjs'), 30000);
   await sleep(500);
-  /** The autosave's timer (1 s) kept from running: what is written then is written by a save or a closing alone. */
-  const noTimer = () => js(`(() => { const st = window.setTimeout; window.__st = st; window.setTimeout = (f, ms, ...a) => (ms === 1000 ? 0 : st(f, ms, ...a)); })()`);
+  /** The autosave's timers (1 s, 3 s) kept from running: what is written then is written by a save or a closing alone. */
+  const noTimer = () => js(`(() => { const st = window.setTimeout; window.__st = st; window.setTimeout = (f, ms, ...a) => (ms === 1000 || ms === 3000 ? 0 : st(f, ms, ...a)); })()`);
   const now = () => js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, draft: window.__konaiDebug.workName(), list: document.getElementById('works-window').hidden ? null : [...document.querySelectorAll('#works-window .wk-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.wk-name').textContent).join(' | '), name: (document.getElementById('doc-name-mark').hidden ? '' : '● ') + document.getElementById('doc-name-text').textContent, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent, bar: document.getElementById('notice-bar').hidden ? '' : document.getElementById('notice-words').textContent, barButtons: document.getElementById('notice-bar').hidden ? '' : [...document.querySelectorAll('#notice-bar button')].map((b) => b.textContent).join('/') }; })()`);
   const draw = async (word, x) => { await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: ${x}, y: 300, width: 160, height: 80, labels: { center: ${JSON.stringify(word)} } } }])`); await sleep(150); };
-  const menu = async (name) => { wc.send('menu', name); await sleep(1000); };
+  /** A menu command, waited for until it has run to its end. */
+  const menu = async (name) => { const done = await js('window.__konaiDebug.menuDone()'); wc.send('menu', name); await until(`window.__konaiDebug.menuDone() > ${done}`, 20000); await sleep(150); };
   /** 保存 from the menu, waited for until the drawing is saved (or 15 s are over). */
   const save = async () => { wc.send('menu', 'save'); await until(`window.__konaiDebug.state.dirty === false && document.title.startsWith('● ') === false`, 15000); await sleep(200); };
   /** 開く from the menu, the person choosing `file`. */
@@ -367,14 +370,17 @@ app.whenReady().then(async () => {
   check('the page reported no errors or warnings', unexpected.length === 0, unexpected.join(' | '));
   if (unexpected.length) console.log(`PROBLEMS ${unexpected.join(' | ')}`);
   // The end. A person closing the window: nothing is unsaved in a file here, so nobody is asked — the page writes
-  // what it keeps by itself, then the window goes and the app quits. The system ending the app: nobody is asked
+  // what it keeps by itself, then the window goes and the app quits. (held, broken: what was drawn is kept nowhere —
+  // asked about, and given up.) The system ending the app: nobody is asked
   // though a file's drawing has unsaved changes; the page writes, the app is gone, the changes are kept.
-  const asked = stub.asked;
+  const asked = stub.asked, unkept = step === 'held' || step === 'broken';
+  if (unkept) stub.answer = 1;
   const atEnd = () => {
     // held: the closing wrote nothing either.
     if ((step === 'held' || step === 'broken') && !nothingWritten()) { console.log('FAIL closing the window before the start is over writes no autosave'); failures.push('held'); }
     else if (step === 'held' || step === 'broken') console.log('ok   closing the window before the start is over writes no autosave');
     if (ending === 'system') check('the system ends the app with unsaved changes of a file: nobody is asked, and the changes are kept by the app (not written to the file)', stub.asked === asked && noted()?.dirty === true, JSON.stringify([stub.asked - asked, noted()]));
+    else if (unkept) check('closing the window asked about the drawing that is kept nowhere, once', stub.asked === asked + 1, String(stub.asked - asked));
     else check('closing the window asked nothing (nothing of a file was unsaved)', stub.asked === asked, String(stub.asked - asked));
     console.log(`END ${failures.length} failed`);
     app.exit(failures.length ? 1 : 0);

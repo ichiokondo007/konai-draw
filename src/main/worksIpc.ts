@@ -50,9 +50,9 @@ export interface WorksIpc {
    * `page` saves its drawing — work `id`, as it was at its change number `edits` — to `file`, as `revision`:
    * noted in the work before the file is written (main/works.ts `savingTo`), so that an app that dies right after
    * the file is written does not find "unsaved changes" at the next start. Not noted when the work holds a later
-   * drawing than the one saved.
+   * drawing than the one saved. `writing`: a text is being written in the page's Mermaid editor.
    */
-  saving(page: WebContents, id: unknown, edits: unknown, file: string, revision: string): Promise<boolean>;
+  saving(page: WebContents, id: unknown, edits: unknown, file: string, revision: string, writing: boolean): Promise<boolean>;
 }
 
 export function registerWorksIpc(host: WorksHost): WorksIpc {
@@ -96,7 +96,7 @@ export function registerWorksIpc(host: WorksHost): WorksIpc {
       if (other === but || holders.has(other)) continue;
       const draft = await works().asDraft(other).catch(() => null);
       if (!draft) continue;
-      if (draft.elements === 0) await works().discard(other).catch(() => false);
+      if (draft.elements === 0 && !draft.mermaid) await works().discard(other).catch(() => false);
       else made++;
     }
     return made;
@@ -157,20 +157,20 @@ export function registerWorksIpc(host: WorksHost): WorksIpc {
     let link: OpenedWork['link'] = null, older = 0;
     if (meta?.file && await host.first().catch(() => false)) {
       link = await fileAsItIs({ file: meta.file.path, revision: meta.file.revision, dirty: meta.dirty }).catch(() => null);
-      if (link && link.text !== null && reopenPlan(link, parseScene(link.text).ok).file === link.file) {
+      if (link && link.text !== null && reopenPlan(link, parseScene(link.text).ok, !!got.mermaid).file === link.file) {
         host.comesBack(link.file, link.text);
         // It comes with its file: it is that file's one work from here on.
         older = await othersAside(meta.file.path, id);
       }
     }
     // (With no meta that is believed, nothing says nobody drew in it.)
-    return { text: got.text, name: draftLabel(meta?.name ?? '', meta?.origin ?? (meta?.file ? path.basename(meta.file.path) : null)), link, touched: meta ? meta.touched : true, older };
+    return { text: got.text, name: draftLabel(meta?.name ?? '', meta?.origin ?? (meta?.file ? path.basename(meta.file.path) : null)), link, mermaid: got.mermaid, touched: meta ? meta.touched : true, older };
   });
 
   // A file's work the window read (and holds) does not come with its file: the file changed meanwhile, and is
   // opened as it is now (editor/files.ts). The changes are the person's all the same: the work is made a draft —
   // it is in the list of drafts from here on, under the file's name — and let go of. Nothing is written to the
-  // file, and nothing of the work is taken away (but a work with nothing in it: there is nothing to keep).
+  // file, and nothing of the work is taken away (but a work with nothing in it, nor a text of the Mermaid editor kept with it: there is nothing to keep).
   ipcMain.handle('work-set-aside', async (e, id: unknown): Promise<SetAside> => {
     if (!isWorkId(id) || holders.get(id) !== e.sender.id) return { kept: 'file' };
     const draft = await works().asDraft(id).catch(() => null);
@@ -179,7 +179,7 @@ export function registerWorksIpc(host: WorksHost): WorksIpc {
       return { kept: 'file' };
     }
     await othersAside(draft.file, id);
-    if (draft.elements === 0 && await works().discard(id).catch(() => false)) {
+    if (draft.elements === 0 && !draft.mermaid && await works().discard(id).catch(() => false)) {
       holders.delete(id);
       return { kept: 'none' };
     }
@@ -213,10 +213,10 @@ export function registerWorksIpc(host: WorksHost): WorksIpc {
     });
   });
 
-  ipcMain.handle('work-image', async (e, id: unknown, fileId: unknown, entry: unknown): Promise<void> => {
-    if (!isWorkId(id) || holders.get(id) !== e.sender.id) return;
-    if (typeof fileId !== 'string' || !fileId || !isRecord(entry) || typeof entry.mimeType !== 'string' || typeof entry.dataURL !== 'string') return;
-    await works().image(id, fileId, { mimeType: entry.mimeType, dataURL: entry.dataURL });
+  ipcMain.handle('work-image', async (e, id: unknown, fileId: unknown, entry: unknown): Promise<boolean> => {
+    if (!isWorkId(id) || holders.get(id) !== e.sender.id) return false;
+    if (typeof fileId !== 'string' || !fileId || !isRecord(entry) || typeof entry.mimeType !== 'string' || typeof entry.dataURL !== 'string') return false;
+    return works().image(id, fileId, { mimeType: entry.mimeType, dataURL: entry.dataURL });
   });
 
   ipcMain.handle('works-list', listed);
@@ -291,11 +291,13 @@ export function registerWorksIpc(host: WorksHost): WorksIpc {
     if (!isWorkId(id) || holders.has(id)) return false;
     const work = (await works().list().catch(() => [])).find((w) => w.id === id);
     if (!work) return false;
-    const file = work.file === null ? null : path.basename(work.file);
+    const file = work.file === null ? null : path.basename(work.file), WRITING = '書きかけの Mermaid 図';
+    // (Of a file's work: its changes, the text being written in the Mermaid editor, or both.)
+    const what = [...(work.dirty ? ['保存されなかった変更'] : []), ...(work.mermaid ? [WRITING] : [])].join('と');
     const pressed = await host.ask({
       type: 'warning',
-      message: file === null ? 'この下書きを捨てますか？' : '保存されなかった変更を捨てますか？',
-      detail: file === null ? `「${work.name}」を捨てます。元に戻せません。` : `${file} はそのまま残ります。捨てた変更は、元に戻せません。`,
+      message: file === null ? 'この下書きを捨てますか？' : `${what}を捨てますか？`,
+      detail: file === null ? `「${work.name}」を捨てます。${work.mermaid ? `${WRITING}も失われます。` : ''}元に戻せません。` : `${file} はそのまま残ります。捨てた${work.dirty ? '変更' : '文'}は、元に戻せません。`,
       buttons: ['捨てる', 'キャンセル'],
       defaultId: 1,
       cancelId: 1,
@@ -308,11 +310,11 @@ export function registerWorksIpc(host: WorksHost): WorksIpc {
 
   return {
     settled: () => made?.settled() ?? Promise.resolve(),
-    saving: async (page, id, edits, file, revision) => {
+    saving: async (page, id, edits, file, revision, writing) => {
       if (!isWorkId(id) || typeof edits !== 'number' || holders.get(id) !== page.id) return false;
       // (What another window wrote, or a run before, is the drawing this one came from.)
       const still = (): boolean => { const last = drawn.get(id); return holders.get(id) === page.id && (!last || last.by !== page.id || last.edits <= edits); };
-      return works().savingTo(id, file, revision, still).catch(() => false);
+      return works().savingTo(id, file, revision, still, writing).catch(() => false);
     },
   };
 }
