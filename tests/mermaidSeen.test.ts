@@ -5,14 +5,18 @@ import assert from 'node:assert/strict';
 import { flattenCurve } from '../src/core/bezier.ts';
 import { loadMermaid, renderMermaid } from '../src/core/mermaidEngine.ts';
 import { createMermaidElement } from '../src/core/mermaidElement.ts';
+import { newMermaid } from '../src/core/mermaidLook.ts';
 import { paintMermaid, WORDS_MIDDLE } from '../src/core/mermaidPaint.ts';
 import type { Painted, PaintedShape } from '../src/core/mermaidPaint.ts';
+import { fillCoverage } from '../src/core/look.ts';
 import { mermaidParts } from '../src/core/mermaidParts.ts';
 import type { MermaidPart } from '../src/core/mermaidParts.ts';
 import { pathStrokes } from '../src/core/svgPath.ts';
-import type { Point } from '../src/core/types.ts';
-import { estimateMeasure } from '../src/core/textWidth.ts';
-import { contrast } from '../src/core/warnings.ts';
+import type { Point, StylePatch } from '../src/core/types.ts';
+import { tableMeasure } from '../src/core/textWidth.ts';
+import { BUILTIN_THEMES } from '../src/core/theme.ts';
+import { applyStyleTo } from '../src/core/clipboard.ts';
+import { contrast, inkOn, mixed } from '../src/core/warnings.ts';
 
 const LEAST = 1.8;
 const TEXTS: Record<string, string> = {
@@ -24,7 +28,7 @@ const TEXTS: Record<string, string> = {
   class: 'classDiagram\n namespace N {\n class A {\n +int x\n +go() void\n }\n }\n A <|-- B : is\n A *-- C\n A o-- D\n A ..> E\n note for A "nt"',
 };
 const THEMES = ['', 'default', 'forest', 'neutral', 'dark', 'neo', 'neo-dark', 'base'];
-const PAPERS: [string, string][] = [['#ffffff', '#1e1e1e'], ['#16161e', '#ffffff']], FILLS = ['transparent', '#212529', '#a5d8ff'];
+const PAPERS: [string, string][] = [['#ffffff', '#1e1e1e'], ['#16161e', '#ffffff']], FILLS = ['transparent', '#212529', '#a5d8ff', '#ffec99'];
 
 function pointsOf({ part: p, d }: PaintedShape): Point[] {
   const list: Point[] = p.form === 'rect' ? [[p.x, p.y], [p.x + p.width, p.y], [p.x + p.width, p.y + p.height], [p.x, p.y + p.height]]
@@ -42,8 +46,8 @@ function unseen(all: readonly Painted[], paper: string): string[] {
   const seen = (color: string, at: readonly Point[]): boolean => at.every((q) => near(q).some((g) => (contrast(color, g) ?? 21) >= LEAST));
   for (const q of all) {
     if (q.type === 'text') {
-      const { x, y, size, anchor } = q.part, wide = estimateMeasure(q.part.text, size, ''), left = x - (anchor === 'start' ? 0 : anchor === 'end' ? wide : wide / 2);
-      if (!seen(q.color, [0.2, 0.5, 0.8].map((k): Point => [left + wide * k, y - size * WORDS_MIDDLE]))) out.push(`words ${q.part.text} ${q.color} (${named(q.part)})`);
+      const { x, y, size, anchor } = q.part, wide = tableMeasure(q.part.text, size, 'konai-font'), left = x - (anchor === 'start' ? 0 : anchor === 'end' ? wide : wide / 2);
+      if (!seen(q.color, [0.05, 0.2, 0.35, 0.5, 0.65, 0.8, 0.95].map((k): Point => [left + wide * k, y - size * WORDS_MIDDLE]))) out.push(`words ${q.part.text} ${q.color} (${named(q.part)})`);
       continue;
     }
     const points = pointsOf(q), xs = points.map(([x]) => x), ys = points.map(([, y]) => y);
@@ -58,7 +62,8 @@ function unseen(all: readonly Painted[], paper: string): string[] {
       const at = /marker|arrowhead|sequenceNumber|state-|fork-join/.test(q.part.role) ? [middle] : points;
       if (!(q.stroke && seen(q.stroke, at)) && !(q.fill && seen(q.fill, at))) out.push(`shape ${q.stroke} ${q.fill} (${named(q.part)})`);
     }
-    if (q.fill) grounds.push({ ...box, color: q.fill });
+    // (A fill of lines lets the paper through.)
+    if (q.fill) grounds.push({ ...box, color: q.fillStyle === 'solid' ? q.fill : mixed(q.fill, paper, fillCoverage({ ...q, roughness: 1, strokeWidth: q.width, width: box.r - box.l, height: box.b - box.t })) });
   }
   return out;
 }
@@ -76,4 +81,24 @@ for (const [kind, text] of Object.entries(TEXTS)) test(`${kind}: every word, lin
     }
   }
   assert.deepEqual(found, []);
+});
+
+/** What a person picks in the panel over a theme. */
+const PICKS: StylePatch[] = [{}, { strokeColor: '#e03131' }, { strokeColor: '#1e1e1e', backgroundColor: '#212529' }, { backgroundColor: '#ffec99', fillStyle: 'solid', strokeWidth: 4 }, { backgroundColor: '#a5d8ff', fillStyle: 'pencil', fillDensity: 1, strokeWidth: 1 }, { backgroundColor: 'transparent' }];
+for (const [kind, text] of Object.entries(TEXTS)) test(`${kind}: seen in each theme of konai's, with what is picked in the panel over it, on light and dark paper`, async () => {
+  const found: string[] = [];
+  for (const own of ['', 'default', 'dark']) {
+    const code = own ? `%%{init: {"theme":"${own}"}}%%\n${text}` : text;
+    await loadMermaid([code]);
+    const drawn = renderMermaid(code);
+    assert.ok(drawn.ok);
+    const { parts } = mermaidParts(drawn), el = createMermaidElement(code, drawn, 0, 0);
+    for (const theme of BUILTIN_THEMES) for (const [paper] of PAPERS) for (const pick of PICKS) {
+      // (A line colour that is not seen on the paper stays as picked, as a shape's does.)
+      if (pick.strokeColor && inkOn(paper, pick.strokeColor) !== pick.strokeColor) continue;
+      const styled = applyStyleTo(newMermaid(el, theme, (c) => inkOn(paper, c)), pick);
+      for (const what of new Set(unseen(paintMermaid(parts, styled, paper), paper))) found.push(`${own || 'no theme'}, ${theme.id}, ${JSON.stringify(pick)} on ${paper}: ${what}`);
+    }
+  }
+  assert.deepEqual(found.slice(0, 20), [], `${found.length}`);
 });

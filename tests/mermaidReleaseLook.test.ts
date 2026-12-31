@@ -75,8 +75,7 @@ for (const kind of MERMAID_KINDS) for (const look of LOOKS) {
       if (q.type !== 'shape' || q.role !== 'box' || q.fill === null || !q.part.thing || seen.has(q.part.thing)) continue;
       const name = /^[nsp]:(.+)$/.exec(q.part.thing.mark ?? '')?.[1];
       seen.add(q.part.thing);
-      // (A mind map drawn anew has konai's own outlines and widths until the look goes along there too: stage 2, PR 2.)
-      if (!name || (kind === 'mindmap' && r.kinds)) continue;
+      if (!name) continue;
       const e: DrawElement | undefined = r.elements.find((x) => x.key === name.replace(/\s/g, '_'));
       assert.ok(e, `${name} is there`);
       assert.deepEqual([e.strokeColor, ground(e.backgroundColor)], [q.stroke ?? 'transparent', q.fill], name);
@@ -88,8 +87,7 @@ for (const kind of MERMAID_KINDS) for (const look of LOOKS) {
     const lines = (list: [string, number, string][]): string[] => list.map(([c, w, d]) => `${c} ${Math.round(w * 10) / 10} ${d}`).sort();
     const before = lines(painted.flatMap((q) => (q.type === 'shape' && isEdge(q) && q.stroke ? [[q.stroke, q.width, q.dash]] : [])));
     const after = lines(r.elements.flatMap((e) => (isLinear(e) && (kind === 'sequence' ? e.type === 'arrow' : !!e.startBinding && !!e.endBinding) ? [[e.strokeColor, e.strokeWidth, e.strokeStyle]] : [])));
-    if (look.name !== 'the usual' && !(kind === 'mindmap' && r.kinds)) assert.deepEqual(after, before);
-    else assert.deepEqual([...new Set(after.map((l) => l.split(' ')[0]))], [...new Set(before.map((l) => l.split(' ')[0]))]);
+    assert.deepEqual(after, before);
     // The words.
     const words = wordsIn(r.elements);
     for (const q of painted) if (q.type === 'text' && words.has(plain(q.part.text))) assert.ok(words.get(plain(q.part.text))?.has(q.color), `${q.part.text}: ${[...(words.get(plain(q.part.text)) ?? [])]} for ${q.color}`);
@@ -109,4 +107,49 @@ test('words in another colour than their shape\'s line are texts of their own, t
   assert.ok(text('Aa').groupIds?.length && text('Aa').groupIds?.[0] === of('a').groupIds?.[0]);
   assert.ok(text('ww').groupIds?.length && text('ww').groupIds?.[0] === of('a>b').groupIds?.[0]);
   assert.equal(of('b').groupIds, undefined);
+});
+
+test('drawn anew konai\'s way, a simple diagram has its colours, fills, widths and dashes', () => {
+  const simple: Record<string, string> = {
+    flowchart: 'flowchart LR\n a[Aa] -->|ww| b{Bb}\n b ==> c([Cc])\n a -.-> c', sequence: 'sequenceDiagram\n actor A as Aa\n A->>B: xx\n B-->>A: yy',
+    er: 'erDiagram\n A ||--o{ B : has\n A {\n int id PK\n string nn\n }\n B {\n int no PK\n }', mindmap: 'mindmap\n  Rr\n    Aa\n      Bb\n    Cc',
+  };
+  const written = [
+    '\n style a stroke-dasharray:5 5,stroke-width:4px\n linkStyle 0 stroke:#0000ff,stroke-width:3px', '\n style b stroke:none,fill:#ffd8a8\n classDef k fill:#d0ebff\n class a k', '\n subgraph G[Gg]\n a\n end\n style G fill:#fff3bf',
+  ];
+  const pictures: [string, string, Partial<MermaidElement>][] = [
+    ...Object.entries(simple).flatMap(([kind, text]) => [{}, { strokeColor: '#2b8a3e', backgroundColor: '#d3f9d8', fillStyle: 'pencil', fillDensity: 5, strokeWidth: 4, roughness: 2 }, { ...THEMED, labelFont: undefined }].map((over): [string, string, Partial<MermaidElement>] => [kind, text, over as Partial<MermaidElement>])),
+    ...written.map((more): [string, string, Partial<MermaidElement>] => ['flowchart', simple.flowchart + more, {}]),
+    ['er', `${simple.er}\n style A fill:#ffd8a8,stroke-width:3px`, {}],
+  ];
+  for (const [kind, code, over] of pictures) {
+    const paper = '#ffffff';
+    const drawn = renderMermaid(code), said = `${code} ${JSON.stringify(over)}`;
+    assert.ok(drawn.ok);
+    const el: MermaidElement = { ...createMermaidElement(code, drawn, 0, 0, rng), ...over, key: 'plan' };
+    const r = applyOps([el], [{ op: 'mermaid', key: 'plan', release: true }], { measure: tableMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', background: paper, rng });
+    assert.ok(r.ok);
+    assert.ok(kind === 'flowchart' ? r.direction : r.kinds?.length, `drawn anew: ${said}`);
+    assert.deepEqual(r.warnings.filter((w) => /style|class|stroke|dash/i.test(w)), [], said);
+    const painted = paintMermaid(mermaidParts(drawn).parts, el, paper);
+    for (const [key, id] of [['a', 'n:a'], ['b', 'n:b'], ['G', 's:G'], ['A', 'p:A'], ['A', 'n:A'], ['B', 'n:B'], ['Aa', 'n:Aa'], ['Bb', 'n:Bb'], ['Rr', 'n:Rr']]) {
+      const q = painted.find((p): p is PaintedShape => p.type === 'shape' && p.fill !== null && p.part.thing?.mark === id);
+      if (!q) continue;
+      const e: DrawElement | undefined = r.elements.find((x) => x.key === key);
+      assert.ok(e, `${key}: ${said}`);
+      assert.deepEqual([e.strokeColor, e.strokeStyle, e.strokeWidth, e.backgroundColor], [q.stroke ?? 'transparent', q.dash, q.stroke ? q.width : e.strokeWidth, q.paper ? 'transparent' : q.fill], `${key}: ${said}`);
+      if (!q.paper) assert.deepEqual([e.fillStyle, e.fillDensity], [q.fillStyle, q.fillDensity], `${key}: ${said}`);
+    }
+    const lines = (list: [string, number, string][]): string[] => list.map((l) => l.join(' ')).sort();
+    assert.deepEqual(lines(r.elements.flatMap((e) => (isLinear(e) && !e.key?.endsWith('.life') ? [[e.strokeColor, e.strokeWidth, e.strokeStyle]] : []))), lines(painted.flatMap((q) => (q.type === 'shape' && isEdge(q) && q.stroke ? [[q.stroke, q.width, q.dash]] : []))), said);
+  }
+});
+
+test('what no one shape of konai can have is taken apart as it is seen: words in another colour than their line', () => {
+  for (const more of ['\n style a stroke:#1864ab', '\n style a color:#0000ff', '\n linkStyle 0 color:#00aa00', '\n style a stroke:none,color:#c92a2a']) {
+    const code = `flowchart LR\n a[Aa] -->|ww| b[Bb]${more}`, drawn = renderMermaid(code);
+    assert.ok(drawn.ok);
+    const r = applyOps([{ ...createMermaidElement(code, drawn, 0, 0, rng), key: 'plan' }], [{ op: 'mermaid', key: 'plan', release: true }], { measure: tableMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font', rng });
+    assert.ok(r.ok && r.direction === undefined, more);
+  }
 });

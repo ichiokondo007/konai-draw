@@ -10,6 +10,7 @@ import { highlightWidth, shapeWidthOf } from './highlight.ts';
 import { reform } from './freeshapeForm.ts';
 import { withRoute } from './route.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
+import { mermaidStyle, pickedMermaid, shownMermaid, withMermaidStyle } from './mermaidLook.ts';
 import type { DrawElement, ElementType, Files, Point, StyleProp, StylePatch } from './types.ts';
 
 export const CLIPBOARD_TYPE = 'konai-draw/clipboard';
@@ -56,10 +57,11 @@ function copyProp<K extends StyleProp>(to: StylePatch, from: StylePatch, key: K)
 /** `next` is the same kind of element as `el` (a freeshape made again from a freeshape). */
 const sameType = <T extends DrawElement>(el: T, next: DrawElement): next is T => next.type === el.type;
 
-/** The style-panel fields the element's type shows (a picture's hidden colours are not its style). */
-export function pickStyle(el: DrawElement): StylePatch {
+/** The style-panel fields the element's type shows (a picture's hidden colours are not its style); a Mermaid diagram's own look too, for another diagram. */
+export function pickStyle(given: DrawElement): StylePatch {
+  const el = given.type === 'mermaid' ? shownMermaid(given) : given;
   const fields: StylePatch = el;
-  const style: StylePatch = {};
+  const style: StylePatch = given.type === 'mermaid' ? { mermaid: mermaidStyle(given) } : {};
   for (const p of STYLE_SECTIONS[el.type] ?? []) if (p in el) copyProp(style, fields, p);
   // A pen stroke that says nothing is as drawn, and passes that on (it takes なめらか off another).
   if (el.type === 'freedraw') style.smooth = el.smooth === true;
@@ -83,6 +85,11 @@ export function styleForShapes(style: StylePatch, from: ElementType | null): Sty
  * (`from`) gives any other element a shape's width (see styleForShapes).
  */
 export function applyStyleTo<T extends DrawElement>(el: T, style: StylePatch, from: ElementType | null = null): T {
+  // A diagram's: picked over its theme's (mermaidLook.ts); of another diagram, all of it.
+  if (el.type === 'mermaid') {
+    const next = style.mermaid ? withMermaidStyle(el, style.mermaid) : pickedMermaid(el, styleForShapes(style, from));
+    return sameType<T>(el, next) ? next : el;
+  }
   const fields: StylePatch = el;
   const wanted: StylePatch = el.type === 'highlight'
     ? (style.strokeWidth !== undefined ? { ...style, strokeWidth: highlightWidth(style.strokeWidth, el.strokeWidth) } : style)

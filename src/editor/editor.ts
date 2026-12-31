@@ -860,7 +860,7 @@ export function createEditor(): Editor {
     requestAnimationFrame(() => { clearTimeout(late); setTimeout(ok); });
   });
   const images = createImageStore(() => requestDraw());
-  const mermaids = createMermaidStore(() => requestDraw(), frameShown);
+  const mermaids = createMermaidStore(() => { requestDraw(); editor.updateUi(); }, frameShown);
   const autosaveTimer = createAutosaveTimer(() => { void writeAutosave().catch(() => undefined); }, AUTOSAVE_DELAY, AUTOSAVE_MOST);
   let autosaveStarted = false;
   let framePending = false;

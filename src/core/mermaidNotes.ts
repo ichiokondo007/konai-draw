@@ -60,6 +60,19 @@ const SAID: readonly (readonly [RegExp, string])[] = [
   [/bold, slanted/, '太字・斜体・下線'], [/\bclick\b/, 'クリックの動き'], [/unseen link/, '見えない線'], [/\bdirection\b/, '囲みの中の向き'], [/\btitle\b/, '題'],
   [/linkStyle|classDef|\bclass\b|\bstyle\b|only fill and stroke|colour|stroke:none/, '色や線の指定'], [/could not be read|is not drawn|transform/, '読めなかった形'],
 ];
+/**
+ * The notes of a text read for konai's own drawing of it (mermaidShapes.ts), without what they say of colours, widths and
+ * dashes: those are the picture's, laid on the shapes afterwards (mermaidRelease.ts).
+ */
+export function unlooked(notes: readonly string[]): string[] {
+  return notes.flatMap((given) => {
+    const n = given.replace(/^mermaid: /, ''), list = /^left out: (.*)$/.exec(n);
+    if (/(^|: )(color|stroke-width|stroke-dasharray) is left out|(fill|stroke):.* is not a colour read here|stroke:none is left out|linkStyle is left out/.test(n)) return [];
+    if (!list) return [n];
+    const left = list[1].split(', ').filter((w) => !['style', 'classDef', 'class', 'the dashes of relations'].includes(w));
+    return left.length ? [`left out: ${left.join(', ')}`] : [];
+  });
+}
 const MOST_SAID = 4;
 /**
  * A release said to a person, shortly, from its warnings: what did not come along, by name. `outside`: the lines tied

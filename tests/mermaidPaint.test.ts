@@ -315,3 +315,22 @@ test('a frame\'s lines are all in one colour, whatever they run over', async () 
     assert.deepEqual([...new Set(lines)], [backgroundColor === 'transparent' ? INK : '#868e96'], backgroundColor);
   }
 });
+
+test('a frame filled by a theme: its lines are still in one colour, whatever its own heading covers', async () => {
+  const text = 'sequenceDiagram\n A->>+B: x\n alt yes\n B-->>A: y\n else no\n B->>A: z\n end';
+  for (const backgroundColor of ['#212529', '#1b4332', '#ffec99']) for (const paper of [PAPER, '#16161e']) {
+    const all = await painted(text, { strokeColor: paper === PAPER ? INK : '#ffffff', look: { frame: { backgroundColor, fillStyle: 'solid' } } }, paper);
+    const lines = shapes(all, (p) => p.role === 'frame' && p.part.form === 'line').map((p) => p.stroke);
+    assert.ok(lines.length >= 5);
+    assert.equal(new Set(lines).size, 1, `${backgroundColor} on ${paper}: ${lines.join()}`);
+  }
+});
+
+test('words half a letter over a bar are seen there too, as long as they are', async () => {
+  const text = (words: string) => `sequenceDiagram\n A->>+B: go\n B->>B: ${words}\n B-->>-A: y`;
+  for (const words of ['selfself', 'to itself, with more to say of it', '自分の中で確かめる']) {
+    const all = await painted(text(words), { strokeColor: '#ffffff', backgroundColor: '#ffec99' }, '#16161e');
+    const { color } = one(all.filter((p): p is PaintedText => p.type === 'text' && p.part.text === words));
+    for (const on of ['#ffec99', '#16161e']) assert.ok((contrast(color, on) ?? 0) >= 1.8, `${words}: ${color} on ${on}`);
+  }
+});

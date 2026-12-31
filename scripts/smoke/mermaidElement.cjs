@@ -62,7 +62,8 @@ module.exports = async function mermaidElement(ctx) {
   const { code: _c, kind: _k, naturalWidth: _nw, naturalHeight: _nh, ...plain } = six[0], odd1 = { ...plain, type: 'rectangle', id: 'round', key: 'round' };
   // Released and drawn in the same place: a theme's look, colours picked, colours of the text.
   for (const [kind, over] of [
-    ['flowchart', { look: { box: { strokeColor: '#1864ab', backgroundColor: '#a5d8ff', fillStyle: 'hachure' }, line: { strokeColor: '#c92a2a', strokeWidth: 4 } } }],
+    // (Words in another colour than their box's line: it is not laid out anew.)
+    ['flowchart', { code: `${six[0].code}\n  style api color:#c92a2a`, look: { box: { strokeColor: '#1864ab', backgroundColor: '#a5d8ff', fillStyle: 'hachure' }, line: { strokeColor: '#c92a2a', strokeWidth: 4 } } }],
     ['class', { backgroundColor: '#ffd8a8', strokeColor: '#2b8a3e', strokeWidth: 3 }],
     ['state', { code: 'stateDiagram-v2\n  [*] --> A\n  A --> B : go\n  classDef hot fill:#ff8787,stroke:#c92a2a\n  class A hot\n  classDef night fill:#1b1b4a\n  class B night' }],
   ]) {
@@ -150,10 +151,10 @@ module.exports = async function mermaidElement(ctx) {
   await undo(1);
   check('mermaid elements: each of these is one step back', JSON.stringify(await els()) === base);
 
-  // The panel: its colour and opacity, nothing that does nothing to it.
+  // The panel: its rows, nothing that does nothing to it.
   await press(570, 140);
   const rows = () => js(`[...document.querySelectorAll('#style-panel section[data-section]')].filter((s) => !s.hidden && s.offsetParent !== null).map((s) => s.dataset.section).join()`);
-  check('mermaid elements: the panel has the colour of the lines and the opacity only', await rows() === 'strokeColor,opacity', await rows());
+  check('mermaid elements: the panel has the style of its lines and boxes only', await rows() === 'strokeColor,backgroundColor,strokeWidth,roughness,opacity', await rows());
   await js(`document.querySelector('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="#e03131"]').click()`);
   await frames();
   const red = await js(`(() => { const s = window.__konaiDebug.state, e = s.elements.find((x) => x.key === 'good'), c = document.getElementById('canvas'), k = window.devicePixelRatio || 1, d = c.getContext('2d').getImageData((e.x + 8) * k, (e.y + 8) * k, (e.width - 16) * k, (e.height - 16) * k).data; let red = 0, dark = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] > 200 && d[i + 1] < 90 && d[i + 2] < 90) red++; if (d[i] + d[i + 1] + d[i + 2] < 150) dark++; } return [e.strokeColor, red, dark]; })()`);
@@ -199,6 +200,62 @@ module.exports = async function mermaidElement(ctx) {
   await drag([[500, 110], [480, 130], [440, 150]]);
   const after = await ends(), there = await find('good');
   check('mermaid elements: an arrow is tied to their boxes and follows when one is moved', tied.from === 'bad' && tied.to === 'good' && after.to === 'good' && there.x === 360 && near(tied.end[1], 194) && near(after.end[1], there.y + 104) && after.end[0] > there.x && after.end[0] < there.x + 300, JSON.stringify([tied, after]));
+
+  // ---- The style panel, a style copied, a theme laid on ----
+  {
+    const shots = process.env.KONAI_MERMAID_SHOTS;
+    const shot = async (name) => { if (shots) { await js(`document.getElementById('toast').hidden = true`); await frames(); fs.writeFileSync(path.join(shots, name), (await picture()).toPNG()); } };
+    const plain = at('plan', 100, 'flowchart LR\n  subgraph 社内\n  a[受付] -->|依頼| b{確認}\n  end\n  b --> c[(台帳)]'), box = { ...odd.elements[0], type: 'rectangle', id: 'box', key: 'box', x: 420, y: 480, width: 160, height: 80, labels: { center: '四角' } };
+    for (const k of ['code', 'kind', 'naturalWidth', 'naturalHeight']) delete box[k];
+    const elements = [{ ...plain, width: 600, height: 150, naturalWidth: 600, naturalHeight: 150 }, { ...at('said', 280, 'flowchart LR\n  a[赤い枠] --> b[ふつう]\n  style a fill:#ffe3e3,stroke:#c92a2a'), width: 500 }, box];
+    await open('look.konai', JSON.stringify({ ...odd, elements }));
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; document.getElementById('canvas').focus(); })()`);
+    await key('v');
+    const select = (...ids) => js(`window.__konaiDebug.select(${JSON.stringify(ids)}); 0`);
+    const rows = () => js(`(() => { const p = document.getElementById('style-panel'), on = (e) => !!e.offsetParent; return { sections: [...p.querySelectorAll('section')].filter(on).map((s) => s.dataset.section).join(), hint: on(document.getElementById('mermaid-hint')), none: [...p.querySelectorAll('[data-value="transparent"]')].filter(on).map((b) => b.closest('[data-prop]').dataset.prop).join(), pressed: [...p.querySelectorAll('[aria-pressed=true]')].filter(on).map((b) => (b.closest('[data-prop]')?.dataset.prop ?? b.parentElement.id) + '=' + (b.dataset.value ?? b.dataset.angle)).join() }; })()`);
+    const same = async (list) => JSON.stringify(await els()) === JSON.stringify(list), was = await els();
+    await select('plan');
+    const first = await rows();
+    await shot('panel-before.png');
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#a5d8ff"]');
+    const filled = await find('plan'), second = await rows();
+    check('mermaid look: the panel has the rows of a diagram, なし for the fill alone, no word of the text\'s colours where it writes none', first.sections === 'strokeColor,backgroundColor,strokeWidth,roughness,opacity' && first.none === 'backgroundColor' && !first.hint && second.sections.includes('fillStyle') && second.pressed.includes('backgroundColor=#a5d8ff'), JSON.stringify([first, second]));
+    check('mermaid look: a fill picked is the diagram\'s', filled.backgroundColor === '#a5d8ff' && filled.code === plain.code);
+    await key('z', ['control']);
+    check('mermaid look: one Ctrl+Z takes it back', await same(was));
+    // With a shape: both, one step.
+    await select('plan', 'box');
+    await click('[data-prop="strokeColor"][data-palette~="shape"] [data-value="#2f9e44"]');
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#b2f2bb"]');
+    await click('[data-prop="fillStyle"] [data-value="pencil"]');
+    await click('#fill-angle [data-angle="0"]');
+    await click('[data-prop="strokeWidth"][data-palette~="shape"] [data-value="4"]');
+    const both = [await find('plan'), await find('box')].map((e) => [e.strokeColor, e.backgroundColor, e.fillStyle, e.fillAngle, e.strokeWidth].join());
+    check('mermaid look: chosen with a shape, both take what is picked', both[0] === '#2f9e44,#b2f2bb,pencil,0,4' && both[1] === both[0], both.join(' / '));
+    await select('plan');
+    await shot('panel-after.png');
+    // A style copied to the other diagram, whose own colours stay (the panel says so).
+    await key('c', ['control', 'alt']);
+    await select('said');
+    const hinted = await rows();
+    await key('v', ['control', 'alt']);
+    const [plan, said] = [await find('plan'), await find('said')];
+    check('mermaid look: a style copied goes to another diagram; the panel says that the colours of its text stay', hinted.hint && ['strokeColor', 'backgroundColor', 'fillStyle', 'fillAngle', 'strokeWidth'].every((k) => said[k] === plan[k]) && !(await js(`'mermaid' in window.__konaiDebug.state.currentStyle`)), JSON.stringify([hinted, said]));
+    await shot('panel-text-colours.png');
+    await undo(6);
+    check('mermaid look: each of it was one step', await same(was));
+    // A theme laid on, as the settings window does; what is picked goes over it.
+    await js(`(() => { window.__konaiDebug.select([]); window.__konaiDebug.applyOps([{ op: 'theme', name: 'pop', restyle: true }]); return 0; })()`);
+    const themed = await find('plan');
+    await shot('theme-pop.png');
+    await select('plan');
+    const shown = await rows();
+    await click('[data-prop="strokeColor"][data-palette~="shape"] [data-value="#e03131"]');
+    const over = await find('plan');
+    check('mermaid look: a theme laid on is its look, and the panel\'s; what is picked goes over it', !!themed.look?.box?.backgroundColor && shown.sections.includes('fillStyle') && over.strokeColor === '#e03131' && !over.look.box.strokeColor && over.look.box.backgroundColor === themed.look.box.backgroundColor, JSON.stringify([themed.look, shown, over.look]));
+    await undo(2);
+    check('mermaid look: the theme and what was picked are undone', await same(was));
+  }
 
   // ---- Released by the right-click menu ----
   {

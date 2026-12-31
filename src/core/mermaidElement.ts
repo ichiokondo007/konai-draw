@@ -66,8 +66,8 @@ export function readMermaid(raw: Record<string, unknown>, base: ElementBase & { 
   const naturalWidth = size(raw.naturalWidth) || base.width || UNKNOWN_SIZE.width;
   const naturalHeight = size(raw.naturalHeight) || base.height || UNKNOWN_SIZE.height;
   const kind = MERMAID_KINDS.find((k) => k === raw.kind);
-  // How a fill's lines run is of the shapes filled so, and of what the text fills (scene.ts reads it for shapes only).
-  const lined = base.fillStyle !== 'solid', density = lined ? readFillDensity(raw.fillDensity) : undefined, angle = lined ? readFillAngle(raw.fillAngle) : undefined;
+  // How a fill's lines run: kept with a solid fill too, since a theme's role may be filled with lines (scene.ts reads it for shapes only).
+  const density = readFillDensity(raw.fillDensity), angle = readFillAngle(raw.fillAngle);
   const look = readRoles(raw.look, MERMAID_ROLES);
   return {
     ...base, ...(density === undefined ? {} : { fillDensity: density }), ...(angle === undefined ? {} : { fillAngle: angle }),
