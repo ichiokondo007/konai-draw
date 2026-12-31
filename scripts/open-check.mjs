@@ -419,8 +419,8 @@ try {
 
   console.log('--- two drawings with a Mermaid diagram each, open at once ---');
   {
-    const P23 = join(dir, 'profile 23');
-    mkdirSync(P23);
+    const PM = join(dir, 'profile mermaid');
+    mkdirSync(PM);
     // The same element in both (a file copied and changed): only the text differs, and one asks for a theme.
     const diagram = (name, code) => {
       const file = join(WORK, name);
@@ -428,7 +428,7 @@ try {
       return realpathSync.native(file);
     };
     const M1 = diagram('m1.konai', 'flowchart LR\n  a[ONE] --> b[UN]'), M2 = diagram('m2.konai', '%%{init: {"theme":"forest"}}%%\nflowchart LR\n  a[TWO] --> b[DEUX]');
-    const both = start(P23, [M1, M2]);
+    const both = start(PM, [M1, M2]);
     check('konai-draw m1.konai m2.konai becomes the app', await both.ready(), both.err());
     await both.until((t) => t.file === M1, 15000);
     await both.until((t) => t.file === M2, 15000, 1);
