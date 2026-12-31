@@ -90,6 +90,8 @@ const APP_NAME = 'konai-draw';
 const AUTOSAVE_DELAY = 1000;
 /** How long a work's small picture is waited for when its drawing is left or its window closes (ms): one that takes longer is left out. */
 const THUMB_WAIT_MS = 800;
+/** How long a closing window waits for that picture, drawn and written, once the drawing itself is kept (ms): it is given up then. */
+const THUMB_WAIT_AT_CLOSE_MS = 300;
 
 /** The element with this id in index.html. Boundary: the page is ours, so the id says what element it is. */
 export function $<T extends HTMLElement>(id: string): T {
@@ -434,6 +436,8 @@ export interface Editor {
   workId(): string | null;
   /** The name the open drawing bears as a draft (無題 2); '': none (yet), or it has a file. */
   workName(): string;
+  /** Resolves once the new drawing has its name (`workName`), or it is known that none comes, or after `ms`. */
+  workNamed(ms: number): Promise<void>;
   sceneText(): string;
   /** The drawing changed: it is not what its file holds. Every change goes through here (or counts itself in `state.edits`), so that a save being written does not call it saved. */
   markChanged(): void;
@@ -1023,6 +1027,14 @@ export function createEditor(): Editor {
     editor.watchNotice();
   }
 
+  function workNamed(ms: number): Promise<void> {
+    // (Before the start is over, and after one that failed, no name is on its way.)
+    if (workName || !autosaveStarted) return Promise.resolve();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // (The name is given in the works' turn, asked for as the drawing came.)
+    return Promise.race([inTurn(async () => undefined), new Promise<void>((r) => { timer = setTimeout(r, ms); })]).finally(() => clearTimeout(timer));
+  }
+
   function scheduleAutosave() {
     if (!api) return;
     clearTimeout(autosaveTimer);
@@ -1261,8 +1273,11 @@ export function createEditor(): Editor {
       const id = workId;
       // (Only of the drawing that is written: the picture is of the drawing as it was when the closing began.)
       if (no !== workNo || id === null || workWritten !== edits || state.edits !== edits) return;
-      const png = await picture;
-      if (png) await api.workThumbPut(id, png).catch(() => false);
+      // (The drawing is kept: the window goes. The picture has a moment, no longer — the card is drawn from the drawing without it.)
+      const put = picture.then((png) => (png && no === workNo && workWritten === edits ? api.workThumbPut(id, png) : false)).catch(() => false);
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([put, new Promise<void>((r) => { timer = setTimeout(r, THUMB_WAIT_AT_CLOSE_MS); })]);
+      clearTimeout(timer);
     }));
   }
 
@@ -1430,7 +1445,7 @@ export function createEditor(): Editor {
     spaceDown: false,
     nudging: false,
     pointerScreen: null,
-    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave, flushAtClose, workRenamed, leaveWork, workFresh, keepWork, workKept, workId: () => workId, workName: () => workName,
+    selected, selectedLine, selectedCurveShape, selectedBlockArrow, bindCandidate, measure, scenePoint, visibleSize, screenCenter, requestDraw, resizeCanvas, toast, updateTitle, scheduleAutosave, startAutosave, flushAutosave, flushAtClose, workRenamed, leaveWork, workFresh, keepWork, workKept, workId: () => workId, workName: () => workName, workNamed,
     sceneText, markChanged, commit, afterChange, setElements, select, enterGroup, leaveGroup, enteredGroupBox, setTool, toggleToolLock, savePrefs, applyOps: applyOpsNow,
     updateUi: notInstalled('updateUi'),
     applyStyle: notInstalled('applyStyle'),

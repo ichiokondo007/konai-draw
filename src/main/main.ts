@@ -583,6 +583,8 @@ const endingUnasked = (): boolean => Date.now() < endingUntil;
 function systemEnds(): void {
   endingUntil = Date.now() + ENDING_MS;
 }
+/** No question is put on the window: it is closing, or it was to be closed when the system ended the session. */
+const asksNobody = (w: Shown | null): boolean => !!w && (w.closing || (endingUnasked() && w.closeAsked !== null));
 /**
  * The signals that tell the app to end are heard from here on (called once Electron is ready: its own handlers,
  * which quit the app, are set while it starts, and take the place of any set before — a signal that comes
@@ -1000,6 +1002,8 @@ ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unkno
   let taken: string | null = null;
   const silent = quiet === true && target !== null;
   if (!target) {
+    // (The save waited for the drawing's name, and its window closes meanwhile: the app keeps the drawing, nothing is asked.)
+    if (shownOf(e.sender)?.closing) return null;
     const own = typeof of === 'string' && approvedPaths.has(of) ? of : null;
     const there = own !== null && await folderThere(path.dirname(own));
     // (The drawing's own file, given again without its extension, is written as 保存 writes it: nothing is asked.)
@@ -1190,8 +1194,11 @@ function drawingSaid(w: ReturnType<typeof shownOf>): string {
 // It says which drawing it is about (the file's name; a draft's name as its title has it): with several windows —
 // 終了 asks each in turn — the person knows what they answer for.
 ipcMain.handle('confirm-discard', async (e, lost: unknown): Promise<DiscardChoice> => {
-  closeQuestions++;
   const w = shownOf(e.sender);
+  // (A page that waited for a save before it asks — files.ts `mayClose` — may ask only after the system said that it
+  // ends the session, or as its window closes: nobody is asked then. "Cancel" keeps the changes in their work.)
+  if (asksNobody(w)) return 'cancel';
+  closeQuestions++;
   if (w && quitAgain) front(w);
   const about = drawingSaid(w) || 'この図';
   const res = await showMessageBox({
@@ -1221,8 +1228,9 @@ ipcMain.handle('confirm-mermaid', async (e, what: unknown): Promise<boolean> => 
     }, e.sender);
     return response === 0;
   }
-  closeQuestions++;
   const w = shownOf(e.sender);
+  if (asksNobody(w)) return false;
+  closeQuestions++;
   if (w && quitAsking) front(w);
   const res = await showMessageBox({
     type: 'question',

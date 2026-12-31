@@ -26,6 +26,8 @@ interface Pictures { images: ImageStore; mermaids: MermaidStore }
 const EXPORT_PADDING = 10;
 /** How long a window that is to close waits for a save being written before it asks about unsaved changes (ms; as main.ts FLUSH_TIMEOUT). */
 const SAVE_WAIT_AT_CLOSE = 2000;
+/** How long the first save of a new drawing waits for the drawing's name before it asks where to save (ms). */
+const NAME_WAIT = 1000;
 const SELECTION_FILE_NAME = '選択範囲.png';
 
 export function installFiles(editor: Editor): void {
@@ -43,6 +45,8 @@ export function installFiles(editor: Editor): void {
   let begun = 0, answered = 0;
   /** The save being written to the drawing's file; and the one that asks for a file (the latest of those). */
   let writing: Promise<boolean> | null = null, naming: Promise<boolean> | null = null;
+  /** The save that will ask for a file, while it waits for the drawing's name: its dialog is still to come, and another save asked for is this one. */
+  let unnamed: Promise<boolean> | null = null;
   /** The next save, waiting for those to end: one however often it is asked for — it writes the drawing as it is then. */
   let waiting: { byItself: boolean; done: Promise<boolean>; settle: (saved: boolean | Promise<boolean>) => void } | null = null;
   /**
@@ -60,7 +64,7 @@ export function installFiles(editor: Editor): void {
   function forgetSaves() {
     drawing++;
     waiting?.settle(false);
-    writing = naming = waiting = failed = null;
+    writing = naming = unnamed = waiting = failed = null;
     quietFailures = 0;
   }
 
@@ -107,12 +111,12 @@ export function installFiles(editor: Editor): void {
 
   /**
    * Whether the drawing may be replaced: 'yes' — nothing is lost by it, or the user chose to discard; 'saved' —
-   * they saved it; 'no'. Asked about is only a drawing saved to a file that has unsaved changes. A drawing with no
+   * they saved it; 'busy' — they saved it, and drew on while it was written (the caller says so); 'no'. Asked about is only a drawing saved to a file that has unsaved changes. A drawing with no
    * file is a draft: the app keeps it (the list of drafts shows it), so nothing is asked — once it is written as
    * it is now. When it cannot be (a start that failed keeps nothing by itself; a full disk), it would be lost:
    * then it is asked about, as it always was.
    */
-  async function mayReplace(): Promise<'yes' | 'saved' | 'no'> {
+  async function mayReplace(): Promise<'yes' | 'saved' | 'no' | 'busy'> {
     if (!api) return 'yes';
     let lost: 'changes' | 'drawing' = 'changes';
     if (!state.filePath) {
@@ -124,8 +128,8 @@ export function installFiles(editor: Editor): void {
     const choice = await editor.ask(() => api.confirmDiscard(lost));
     if (choice === 'discard') return 'yes';
     if (choice === 'save') {
-      await saveFile(false);
-      return state.dirty ? 'no' : 'saved';
+      const saved = await saveFile(false);
+      return !state.dirty ? 'saved' : saved ? 'busy' : 'no';
     }
     return 'no';
   }
@@ -143,7 +147,7 @@ export function installFiles(editor: Editor): void {
       if (editor.editing) editor.finishEditing();
       const of = drawing, edits = state.edits;
       const may = await mayReplace();
-      if (may === 'no' || (!inHand() && !editor.editing && drawing === of && state.edits === edits)) return may;
+      if (may === 'no' || may === 'busy' || (!inHand() && !editor.editing && drawing === of && state.edits === edits)) return may;
     }
   }
   /** True when it is fine to replace the drawing now: nothing is lost by it, or the user saved or chose to discard. `stopped`: what is said when something is in hand. */
@@ -154,6 +158,7 @@ export function installFiles(editor: Editor): void {
   }
   const NOT_NEW = '操作の途中だったので、新しい図にするのをやめました（もう一度選んでください）';
   const FILE_NOT_OPENED = '操作の途中だったので、ファイルを開くのをやめました（もう一度開いてください）';
+  const NOT_CLOSED = '操作の途中だったので、閉じるのをやめました（もう一度閉じてください）';
   const WORK_NOT_OPENED = '操作の途中だったので、開くのをやめました（もう一度選んでください）';
 
   /** A new drawing in the window, as 新規 makes it: empty, with no file, in the settings' default theme and as a copy of their default template. */
@@ -379,6 +384,8 @@ export function installFiles(editor: Editor): void {
    * themselves) is saved so once more first, and asked about only when that left something unsaved.
    * Before the question the changes are in their work as they are now: an app ended while the question is on the
    * screen (by the system, by a crash) leaves them, and the file is opened with them the next time.
+   * All that is waited for before the question — a save, that write — is waited for SAVE_WAIT_AT_CLOSE in all: on
+   * a disk slower than that the question comes, and the write goes on behind it.
    */
   async function mayClose(tell?: () => void): Promise<boolean> {
     if (!api) return true;
@@ -390,29 +397,36 @@ export function installFiles(editor: Editor): void {
     editor.cancelTableColors();
     if (editor.editing) editor.finishEditing();
     if (!state.filePath) return true;
-    if (state.dirty && state.live?.linked && state.live.autosave) await saveFile(false, true).catch(() => false);
+    const from = performance.now();
+    const inTime = async (what: Promise<unknown>): Promise<void> => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([what.catch(() => undefined), new Promise<void>((r) => { timer = setTimeout(r, Math.max(0, from + SAVE_WAIT_AT_CLOSE - performance.now())); })]);
+      clearTimeout(timer);
+    };
+    if (state.dirty && state.live?.linked && state.live.autosave) void saveFile(false, true).catch(() => false);
     // A save that is being written is waited for — as long as a closing window waits for one, no longer —, and
     // only what it leaves unsaved is asked about.
     const save = waiting?.done ?? writing;
     if (state.dirty && save) {
       // (The app is told: another × meanwhile does not close the window before the answer, or the question.)
       tell?.();
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([save.catch(() => false), new Promise<void>((r) => { timer = setTimeout(r, SAVE_WAIT_AT_CLOSE); })]);
-      clearTimeout(timer);
+      await inTime(save);
       if (editor.asking()) return false;
     }
     if (!state.filePath || !state.dirty) return true;
     // (Asked again — 終了 asks its windows until none has a question: the person chose not to save, and the drawing is as it was then.)
     if (editor.droppedStill()) return true;
-    await editor.flushAutosave();
+    await inTime(editor.flushAutosave());
     const of = drawing;
     const choice = await editor.ask(() => api.confirmDiscard('changes'));
     // (Another drawing came into the window while the question was there: this answer is not about it.)
     if (choice === 'cancel' || of !== drawing) return false;
     if (choice === 'save') {
-      await saveFile(false);
-      return of === drawing && !state.dirty;
+      const saved = await saveFile(false);
+      if (of === drawing && !state.dirty) return true;
+      // (Written, and drawn on meanwhile: the window stays, and the person is told why.)
+      if (saved && of === drawing) editor.toast(NOT_CLOSED);
+      return false;
     }
     await editor.dropWork();
     return true;
@@ -488,6 +502,7 @@ export function installFiles(editor: Editor): void {
 
   function saveFile(saveAs: boolean, byItself = false): Promise<boolean> {
     if (!api) return Promise.resolve(false);
+    if (unnamed) return unnamed;
     // 名前を付けて保存 waits for nothing: a file that cannot be written just now (a network gone away) must not
     // keep the drawing from being saved elsewhere.
     if (saveAs || !(writing || naming)) return beginSave(saveAs, byItself);
@@ -503,13 +518,16 @@ export function installFiles(editor: Editor): void {
 
   function beginSave(saveAs: boolean, byItself: boolean): Promise<boolean> {
     const asks = saveAs || !state.filePath;
-    const run: Promise<boolean> = writeDrawing(saveAs, byItself, asks).finally(() => {
+    const nameless = !state.filePath && !editor.workName();
+    const run: Promise<boolean> = writeDrawing(saveAs, byItself, asks, nameless).finally(() => {
       if (writing === run) writing = null;
       if (naming === run) naming = null;
+      if (unnamed === run) unnamed = null;
       nextSave();
     });
     if (asks) naming = run;
     else writing = run;
+    if (nameless) unnamed = run;
     return run;
   }
 
@@ -522,7 +540,7 @@ export function installFiles(editor: Editor): void {
     next.settle(!state.filePath ? false : !state.dirty ? true : beginSave(false, next.byItself));
   }
 
-  async function writeDrawing(saveAs: boolean, byItself: boolean, asks: boolean): Promise<boolean> {
+  async function writeDrawing(saveAs: boolean, byItself: boolean, asks: boolean, nameless: boolean): Promise<boolean> {
     if (!api) return false;
     const of = drawing, nth = ++begun;
     if (byItself && atWork()) return false;
@@ -532,6 +550,14 @@ export function installFiles(editor: Editor): void {
     // What the file holds that was not seen yet is taken in first: saving never writes over a change made outside.
     if (!saveAs) await editor.liveSettle();
     if (of !== drawing || (byItself && atWork())) return false;
+    // A new drawing's name comes a moment after the drawing: it is what the dialog offers, so it is waited for.
+    // What is saved is the drawing as it is after that — unless another one is in the window by then.
+    if (nameless) {
+      await editor.workNamed(NAME_WAIT);
+      if (of !== drawing) return false;
+      unnamed = null;
+      if (editor.editing) editor.finishEditing();
+    }
     const text = editor.sceneText(), edits = state.edits;
     // (A save by itself is tried again when it fails: its first failures are not told.)
     const quiet = byItself && !asks && quietFailures < TRY_AGAIN_AFTER.length;

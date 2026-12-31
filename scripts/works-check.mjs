@@ -345,7 +345,7 @@ if (wanted('saving')) {
   mkdirSync(profile);
   writeFileSync(F, drawing(['one']));
   start('close-saving', profile);
-  check('closed while a save was being written: the file has the changes, and none are left over', texts(readFileSync(F, 'utf8')) === 'b,c,mine,more,one' && fileChanges(profile) === '', `${texts(readFileSync(F, 'utf8'))} [${fileChanges(profile)}]`);
+  check('closed while a save was being written: the file has the changes, and none are left over', texts(readFileSync(F, 'utf8')) === 'b,c,d,e,g,mine,more,one' && fileChanges(profile) === '', `${texts(readFileSync(F, 'utf8'))} [${fileChanges(profile)}]`);
   const killed = join(dir, 'save-kill');
   mkdirSync(killed);
   writeFileSync(F, drawing(['one']));
@@ -364,6 +364,13 @@ if (wanted('saving')) {
   check('drawn on while the save was written, killed right after the file: the file has what the save took, the work what was drawn since — with no note of that save', texts(readFileSync(F, 'utf8')) === 'mine,one' && fileChanges(drawn) === 'late,mine,one' && kept.latest(drawn)?.meta?.saving === undefined, `${texts(readFileSync(F, 'utf8'))} [${fileChanges(drawn)}] ${JSON.stringify(kept.latest(drawn)?.meta)}`);
   start('save-drawn-after', drawn);
   check('… and what was drawn since is kept after the next start', kept.works(drawn).some((w) => texts(w.text) === 'late,mine,one'), kept.works(drawn).map((w) => texts(w.text)).join(' / '));
+}
+if (wanted('system-end-saving')) {
+  const profile = join(dir, 'system-end-saving');
+  mkdirSync(profile);
+  writeFileSync(F, drawing(['one']));
+  start('system-end-saving', profile);
+  check('the system ended the app while a closing window waited for a save: the changes are kept by the app, whole', fileChanges(profile) === 'mine,one', `[${fileChanges(profile)}]`);
 }
 if (wanted('cut')) {
   const profile = join(dir, 'cut');
