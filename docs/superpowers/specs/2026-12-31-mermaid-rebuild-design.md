@@ -127,7 +127,7 @@ interface MermaidElement extends ElementBase {
 ## 9. LLM 評価（作り直し前後）
 
 - 今の仕組み（`eval/`）で、前 = main の `out/mcp.cjs`（`--server`）、後 = ブランチ。sonnet、各 3 回。
-- 題材：今ある `from-mermaid`・`edit-flow`・`sequence`・`sequence-edit`・`er`・`mindmap` と、足す `state`・`class`・「置いた Mermaid 図を直す」・「解除して手直し」。
+- 題材：前後の比べは、今ある `from-mermaid`・`edit-flow`・`sequence`・`sequence-edit`・`er`・`mindmap`（PR 4）。後だけを流すのは、足した `state`・`class`・`mermaid-edit`（置いた図を直す）・`mermaid-release`（解除して手直し）・`wiring-parts`（ピンのある部品）・`arranged-add`（人が並べた図に足す）（PR 6）。
 - 比べるもの：合格率、道具を呼んだ回数、時間、費用。
 - 採点の直し：Mermaid 図要素は、コードを本体で読んだ id・線（`n:`・`e:`）を「箱・線」として数える（今の期待値をそのまま使える。`eval/lib/mermaid.ts`）。シーケンス図は `p:`・`m:`、枠は `s:`、マインドマップの枝は印が無いので線の始まりの場所から。注意・大きさ・修正の判定は、図の中を開かずに数える。
 - `edit-flow` の始めの図は `mermaid` 操作で作っていたので、同じ図になる `diagram` 操作に書き替えた。
@@ -142,8 +142,16 @@ interface MermaidElement extends ElementBase {
 | 3 | エディタ画面と入口。旧「Mermaid で編集」の欄を外す | 置く → ダブルクリック → 更新、エラー表示、キャンセルの smoke が通る |
 | 4 | MCP：`mermaid` 操作と `describe` の置き換え、説明文、`guide.ts`、`docs/mcp.md`。`mermaidFlow` を消す（ほかの合わせ込みのコードは PR 3 で消した）。LLM 評価の採点の直しと、今ある題材での前後比較 | mcp-check が通る。説明文が前より長くない。前後の表を PR に付け、合格率が前より下がらない |
 | 5 | 解除（6 種、画面と MCP）。「Mermaid を取り込む…」の窓を外す | 種類ごとの検査（key・線が箱に付いてくる）と Ctrl+Z の smoke が通る |
-| 6 | 足す評価の題材（`state`・`class`・直す・解除）とその結果、利用者向けの文書、版 | 結果の表を PR に付ける |
+| 6 | 足す評価の題材（6 つ。9 章）とその結果、利用者向けの文書（版は別の PR） | 結果の表を PR に付ける |
 
+- 済んだこと：PR 1〜6（#50・#51・#53・#54・#55・#57 と PR 6）。間に、MCP の説明文の短縮（#56）。残りは版を上げる PR。
+- PR 6 の評価（sonnet、各 3 回）：6 題材とも 3/3 合格、断りは 0 回（`eval/results/stage1-new.md`）。
+- 段階 2 に回した点（ほかの仕上げは 3 章の下）：
+  - 塗りの色（文で書いた濃い塗り、塗り方）
+  - 薄い線の色のときの仕切り線
+  - ステート図の終わりの二重丸
+  - 行の一部の太字
+  - エディタの書きかけを、強制終了に備えて残す
 - PR 1 の大きさの測り方：この時点では束に入れる入口が無く、足したコードは tree-shake で落ちる。`mermaidEngine` を入口にした束を別に作って測る（`out/` の大きさは PR 2a で比べる）。
 - PR 2a の束の実測（Linux、Node 22.21、Electron 45.8。順番を入れ替えながら画面は各 11 回、MCP は各 19 回の中央値）：
 

@@ -1,0 +1,18 @@
+[
+ {
+  "op": "mermaid",
+  "key": "purchase",
+  "text": "flowchart TD\n  apply([申請]) --> check{上長の確認}\n  check -->|承認| buy[購買部が発注]\n  check -->|却下| back[申請者へ戻す]\n  buy --> receive[検収]\n  receive --> pay[(支払い台帳)]",
+  "x": 300,
+  "y": 0
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "note",
+   "x": -160,
+   "y": 20,
+   "text": "10 万円以上は部長も確認"
+  }
+ }
+]

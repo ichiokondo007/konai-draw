@@ -1,0 +1,39 @@
+[
+ {
+  "op": "mermaid",
+  "key": "dev-flow",
+  "text": "flowchart LR\n  req([依頼]) --> design[設計]\n  design --> build[実装]\n  build --> test{テスト}\n  test -->|合格| ship[公開]\n  test -->|不合格| build\n  ship --> watch[監視]",
+  "x": 340,
+  "y": 160
+ },
+ {
+  "op": "update",
+  "id": "dev-flow",
+  "set": {
+   "width": 1100,
+   "strokeColor": "#1864ab"
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "x": 360,
+   "y": -60,
+   "width": 180,
+   "height": 80,
+   "labels": {
+    "center": "開発チーム"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "note",
+   "x": 80,
+   "y": 140,
+   "text": "この流れは週 1 回見直す"
+  }
+ }
+]

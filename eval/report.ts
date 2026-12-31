@@ -56,6 +56,7 @@ const missingOf = (c: CaseResult): string => {
     for (const x of m.mark?.missing ?? []) all.add(`塗られていない ${x}`);
     for (const x of m.cloud?.missing ?? []) all.add(`雲に入っていない ${x}`);
     for (const x of m.curved?.missing ?? []) all.add(`曲線でない ${x}`);
+    for (const x of m.strict?.missing ?? []) all.add(x);
     if (kaseOf(c.id)?.expect.tied && m.looseLines) all.add(`浮いた線 ${m.looseLines}`);
     if ((kaseOf(c.id)?.expect.minRails ?? 0) > (m.rails ?? 0)) all.add('共通の線がない');
     if (m.edit) {
@@ -87,8 +88,8 @@ const lines: string[] = [
   '',
   '合格＝図があり、依頼した箱・線・文字（配線図はピンどうしの線も）がそろい、最後の図の注意（warnings）が 0（修正の題材は、今ある箱を作り直さず、直す相手が合っていること。配線図は浮いた線が無いこと）。手がかり（hints：線の交差・読みにくい色・偏りなど）は数えるだけ。↑↓ は、前回の繰り返しの幅を超えた変化だけ。',
   '',
-  '| # | 題材 | 合格 | 前の基準 | 箱 | 線 | ピン | 形 | 枠 | 注意 | 手がかり | 交差 | 浮いた線 | apply_ops（断） | render | 往復 | 秒 | USD | 足りないもの |',
-  '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
+  '| # | 題材 | 合格 | 前の基準 | 箱 | 線 | ピン | 形 | 枠 | 注意 | 手がかり | 交差 | 浮いた線 | apply_ops（断） | guide | render | 往復 | 秒 | USD | 足りないもの |',
+  '|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|',
 ];
 for (const kase of cases) {
   const c = run.cases.find((x) => x.id === kase.id), o = base?.cases.find((x) => x.id === kase.id);
@@ -96,7 +97,7 @@ for (const kase of cases) {
   const first = c.runs[0].metrics;
   const warn = numbers(c, (r) => r.metrics.warnings.total), cross = numbers(c, (r) => r.metrics.crossings), ops = numbers(c, (r) => r.steps?.applyOps);
   const passes = c.runs.filter((r) => r.metrics.pass).length;
-  lines.push(`| ${kase.order} | ${kase.id}（${kase.title}） | ${c.pass ? '○' : '×'}${c.runs.length > 1 ? ` ${passes}/${c.runs.length}` : ''}${o ? (c.pass && !o.pass ? ' ↑' : !c.pass && o.pass ? ' ↓' : '') : ''} | ${before(c) ? '○' : '×'}${o ? (before(c) && !before(o) ? ' ↑' : !before(c) && before(o) ? ' ↓' : '') : ''} | ${share(first.boxes)} | ${share(first.links)} | ${share(first.pinLinks)} | ${share(first.shapes)} | ${share(first.groups)} | ${shown(warn)}${moved(warn, numbers(o, (r) => r.metrics.warnings.total))} | ${shown(numbers(c, (r) => r.metrics.hints?.total))} | ${shown(cross)}${moved(cross, numbers(o, (r) => r.metrics.crossings))} | ${shown(numbers(c, (r) => r.metrics.looseLines))}${moved(numbers(c, (r) => r.metrics.looseLines), numbers(o, (r) => r.metrics.looseLines))} | ${shown(ops)}${moved(ops, numbers(o, (r) => r.steps?.applyOps))}（${shown(numbers(c, (r) => r.steps?.refused))}） | ${shown(numbers(c, (r) => r.steps?.render))} | ${shown(numbers(c, (r) => r.steps?.turns))} | ${shown(numbers(c, (r) => r.steps?.seconds).map(Math.round))} | ${shown(numbers(c, (r) => r.steps?.costUsd).map((v) => Math.round(v * 100) / 100))} | ${missingOf(c)} |`);
+  lines.push(`| ${kase.order} | ${kase.id}（${kase.title}） | ${c.pass ? '○' : '×'}${c.runs.length > 1 ? ` ${passes}/${c.runs.length}` : ''}${o ? (c.pass && !o.pass ? ' ↑' : !c.pass && o.pass ? ' ↓' : '') : ''} | ${before(c) ? '○' : '×'}${o ? (before(c) && !before(o) ? ' ↑' : !before(c) && before(o) ? ' ↓' : '') : ''} | ${share(first.boxes)} | ${share(first.links)} | ${share(first.pinLinks)} | ${share(first.shapes)} | ${share(first.groups)} | ${shown(warn)}${moved(warn, numbers(o, (r) => r.metrics.warnings.total))} | ${shown(numbers(c, (r) => r.metrics.hints?.total))} | ${shown(cross)}${moved(cross, numbers(o, (r) => r.metrics.crossings))} | ${shown(numbers(c, (r) => r.metrics.looseLines))}${moved(numbers(c, (r) => r.metrics.looseLines), numbers(o, (r) => r.metrics.looseLines))} | ${shown(ops)}${moved(ops, numbers(o, (r) => r.steps?.applyOps))}（${shown(numbers(c, (r) => r.steps?.refused))}） | ${shown(numbers(c, (r) => r.steps?.guide))} | ${shown(numbers(c, (r) => r.steps?.render))} | ${shown(numbers(c, (r) => r.steps?.turns))} | ${shown(numbers(c, (r) => r.steps?.seconds).map(Math.round))} | ${shown(numbers(c, (r) => r.steps?.costUsd).map((v) => Math.round(v * 100) / 100))} | ${missingOf(c)} |`);
 }
 lines.push('', '箱・線・ピン・形・枠は 1 回目の値（見つかった数／依頼した数）。注意・手がかり・交差・浮いた線・手数は繰り返しの中央値（幅）。「前の基準」は 2026-12-19 より前の合格条件で数えたもの（前の回と比べるため）。');
 writeFileSync(join(RESULTS_DIR, `${name}.md`), `${lines.join('\n')}\n`);

@@ -1,0 +1,106 @@
+{
+ "id": "arranged-add",
+ "order": 51,
+ "title": "人が並べた図に箱を 1 つ足す",
+ "kind": "修正",
+ "features": [
+  "人の配置を動かさない",
+  "layout keep か create・connect"
+ ],
+ "prompt": "この図は、会議で話しながら私が手で並べた、予約サイトの構成です。「予約 API」が使う「在庫サービス」という箱を 1 つ足して、予約 API から在庫サービスへ矢印を引いてください。箱の並びには意味があるので、今ある物は、場所も大きさも見た目も、何も変えないでください。",
+ "edit": {
+  "arranged": {
+   "adds": 1
+  }
+ },
+ "expect": {
+  "boxes": [
+   {
+    "name": "guest",
+    "text": [
+     "宿泊客"
+    ]
+   },
+   {
+    "name": "site",
+    "text": [
+     "予約サイト"
+    ]
+   },
+   {
+    "name": "api",
+    "text": [
+     "予約 API"
+    ]
+   },
+   {
+    "name": "db",
+    "text": [
+     "予約 DB"
+    ]
+   },
+   {
+    "name": "mail",
+    "text": [
+     "確認メール"
+    ]
+   },
+   {
+    "name": "admin",
+    "text": [
+     "管理画面"
+    ]
+   },
+   {
+    "name": "stock",
+    "text": [
+     "在庫サービス"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "guest",
+    "site"
+   ],
+   [
+    "site",
+    "api"
+   ],
+   [
+    "api",
+    "db"
+   ],
+   [
+    "api",
+    "mail"
+   ],
+   [
+    "admin",
+    "api"
+   ],
+   [
+    "api",
+    "stock"
+   ]
+  ],
+  "linkTexts": [
+   [
+    "admin",
+    "api",
+    [
+     "料金を変更"
+    ]
+   ]
+  ],
+  "exact": true,
+  "texts": [
+   [
+    "第 1 期の範囲"
+   ],
+   [
+    "支払いは現地で"
+   ]
+  ]
+ }
+}

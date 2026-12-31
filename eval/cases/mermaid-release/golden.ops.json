@@ -1,0 +1,33 @@
+[
+ {
+  "op": "mermaid",
+  "key": "purchase",
+  "release": true
+ },
+ {
+  "op": "diagram",
+  "nodes": [
+   {
+    "key": "back",
+    "style": {
+     "strokeColor": "#c92a2a",
+     "backgroundColor": "#ffc9c9"
+    }
+   },
+   {
+    "key": "receive",
+    "label": "検収・動作確認"
+   },
+   {
+    "key": "asset",
+    "label": "資産台帳に登録"
+   }
+  ],
+  "edges": [
+   {
+    "from": "receive",
+    "to": "asset"
+   }
+  ]
+ }
+]
