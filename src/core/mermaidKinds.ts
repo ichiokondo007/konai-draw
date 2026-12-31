@@ -4,7 +4,7 @@
 // icons) is left out and said. Pure, no DOM.
 
 type Op = Record<string, unknown>;
-export type MermaidKindResult = { ok: true; op: Op; notes: string[] } | { ok: false; error: string };
+export type MermaidKindResult = { ok: true; op: Op; notes: string[]; names?: [string, string][] } | { ok: false; error: string };
 
 const HEAD = /^(sequenceDiagram|erDiagram|mindmap)\s*$/;
 /** A name as a key: its spaces and what a key cannot hold closed up. */
@@ -82,7 +82,6 @@ function er(lines: readonly Line[], notes: string[]): Op {
     return t;
   };
   let open: { key: string; columns: Op[] } | null = null;
-  let fks = 0;
   const left = new Set<string>();
   for (const l of lines) {
     if (open) {
@@ -93,10 +92,9 @@ function er(lines: readonly Line[], notes: string[]): Op {
       const c = lone ? [l.text, '', lone[1], lone[2]] : /^(\S+)\s+(\S+)(?:\s+(.*))?$/.exec(l.text);
       if (!c) { refuse(l.n, `not a column ("type name PK"): ${l.text.slice(0, 60)}`); continue; }
       const marks = (c[3] ?? '').replace(/"[^"]*"/g, '');
-      if (/\bFK\b/.test(marks)) fks++;
       if (/\bUK\b/.test(marks)) left.add('UK marks');
       if (/"[^"]*"\s*$/.test(l.text)) left.add('comments of columns');
-      open.columns.push({ name: c[2], ...(c[1] ? { type: c[1] } : {}), ...(/\bPK\b/.test(marks) ? { pk: true } : {}) });
+      open.columns.push({ name: c[2], ...(c[1] ? { type: c[1] } : {}), ...(/\bPK\b/.test(marks) ? { pk: true } : {}), ...(/\bFK\b/.test(marks) ? { fk: true } : {}) });
       continue;
     }
     const rel = /^("[^"]+"|[^\s"]+)\s+([|}][|o])(--|\.\.)([|o][|{])\s+("[^"]+"|[^\s"]+)\s*(?::\s*(.*))?$/.exec(l.text);
@@ -122,12 +120,11 @@ function er(lines: readonly Line[], notes: string[]): Op {
   }
   if (!tables.length) refuse(0, 'the erDiagram has no tables');
   // A table written with no columns is drawn by its name alone (er: an overview).
-  if (fks) notes.push('mermaid: FK marks say no table: the relations written apart are drawn');
   if (left.size) notes.push(`mermaid: left out: ${[...left].join(', ')}`);
   return { op: 'er', tables, ...(relations.length ? { relations } : {}) };
 }
 
-function mindmap(lines: readonly Line[], notes: string[]): Op {
+function mindmap(lines: readonly Line[], notes: string[], names: [string, string][]): Op {
   interface Node { key: string; label: string; children: Node[]; indent: number }
   let root: Node | null = null;
   const stack: Node[] = [];
@@ -139,12 +136,13 @@ function mindmap(lines: readonly Line[], notes: string[]): Op {
     let key = plain;
     for (let n = 2; keys.has(key); n++) key = `${plain}-${n}`;
     keys.add(key);
+    names.push([id.trim(), key]);
     return key;
   };
   for (const l of lines) {
     if (l.text.startsWith('::') || l.text.startsWith(':::')) { left = true; continue; }
-    // A node: its words, with or without an id and the marks of a shape round them.
-    const shaped = /^([\w-]*)\s*(?:\(\((.*)\)\)|\)\)(.*)\(\(|\)(.*)\(|\{\{(.*)\}\}|\[(.*)\]|\((.*)\))\s*(?::::.*)?$/.exec(l.text);
+    // A node: its words, with or without an id (in any script) and the marks of a shape round them.
+    const shaped = /^([^()[\]{}]*?)\s*(?:\(\((.*)\)\)|\)\)(.*)\(\(|\)(.*)\(|\{\{(.*)\}\}|\[(.*)\]|\((.*)\))\s*(?::::.*)?$/.exec(l.text);
     const words = unquote((shaped ? shaped.slice(2).find((g) => g !== undefined) ?? '' : l.text).replace(/^`|`$/g, '').replace(/\*\*/g, ''));
     if (shaped) shapes = true;
     if (/:::[\w-]/.test(l.text)) left = true;
@@ -166,10 +164,10 @@ function mindmap(lines: readonly Line[], notes: string[]): Op {
 export function parseMermaidKind(text: string): MermaidKindResult | null {
   const read = linesOf(text);
   if (!read) return null;
-  const notes: string[] = [];
+  const notes: string[] = [], names: [string, string][] = [];
   try {
-    const op = read.kind === 'sequenceDiagram' ? sequence(read.lines, notes) : read.kind === 'erDiagram' ? er(read.lines, notes) : mindmap(read.lines, notes);
-    return { ok: true, op, notes };
+    const op = read.kind === 'sequenceDiagram' ? sequence(read.lines, notes) : read.kind === 'erDiagram' ? er(read.lines, notes) : mindmap(read.lines, notes, names);
+    return { ok: true, op, notes, ...(names.length ? { names } : {}) };
   } catch (e) {
     if (e instanceof Refusal) return { ok: false, error: e.message };
     throw e;

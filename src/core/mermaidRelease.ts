@@ -1,23 +1,25 @@
 // A Mermaid diagram released: its one element turned into konai's own boxes, lines and texts, called by the names of
-// its text. A flowchart, a sequence, an ER diagram and a mind map are drawn anew konai's way (mermaidShapes.ts); a state
-// and a class diagram, and a text konai's reading refuses, are taken apart as they are seen (mermaidTakeApart.ts).
+// its text. A flowchart, a sequence, an ER diagram and a mind map are drawn anew konai's way (mermaidShapes.ts) — when all
+// the words and lines of the picture come along; else, and a state and a class diagram, they are taken apart as they
+// are seen (mermaidTakeApart.ts).
 // Pure, no DOM. Mermaid is to be read first (mermaidEngine.ts).
 // See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §7.
 import { isLinear, updateBoundArrows } from './bindings.ts';
-import { DEFAULT_STYLE } from './elements.ts';
+import { DEFAULT_STYLE, drawnPoints } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
+import { DEFAULT_FONT } from './fonts.ts';
 import { MAX_GROUP_DEPTH } from './groups.ts';
 import { move } from './hit.ts';
 import type { KindRecord } from './kindBase.ts';
-import { canHoldLabels } from './labels.ts';
+import { DEFAULT_LINE_LABEL_SIZE, LINE_LABEL_GAP, canHoldLabels, labelBoxes } from './labels.ts';
 import { renderMermaid } from './mermaidEngine.ts';
 import { RELEASE_NOTES, unreadable } from './mermaidNotes.ts';
 import { mermaidParts } from './mermaidParts.ts';
-import type { MermaidParts } from './mermaidParts.ts';
+import type { MermaidPart, MermaidParts } from './mermaidParts.ts';
 import { mermaidShapes } from './mermaidShapes.ts';
-import { takeApart } from './mermaidTakeApart.ts';
+import { runsOver, takeApart } from './mermaidTakeApart.ts';
 import { outerBounds, unionOuterBounds } from './rotate.ts';
-import type { DrawElement, ElementStyle, FlowDirection, MermaidElement } from './types.ts';
+import type { Box, DrawElement, ElementStyle, FlowDirection, MermaidElement } from './types.ts';
 import { inkOn } from './warnings.ts';
 
 type Fields = Record<string, unknown>;
@@ -53,6 +55,7 @@ const listOf = (v: unknown): Fields[] => (Array.isArray(v) ? v.filter(isFields) 
 class Names {
   private readonly taken = new Set<string>();
   private readonly given = new Map<string, string>();
+  private readonly cut: [string, string][] = [];
   constructor(keys: Iterable<string>) {
     for (const key of keys) {
       this.taken.add(key);
@@ -76,10 +79,14 @@ class Names {
   after(key: string): string {
     const line = /^(.*?)>(.*?)(#\d+)?$/s.exec(key), part = /^(.+?)(#.*|\.life|\.end)$/s.exec(key);
     const said = line ? `${String(this.of(line[1]))}>${String(this.of(line[2]))}${line[3] ?? ''}` : part ? `${String(this.of(part[1]))}${part[2]}` : String(this.of(key));
+    if (said.length > 64) this.cut.push([said, said.slice(0, 64)]);
     return said.slice(0, 64);
   }
-  notes(): string[] {
-    const changed = [...this.given].filter(([id, name]) => id !== name).map(([id, name]) => `${id} → ${name}`);
+  /** What is not called as the text calls it. `said`: the text's own names → what they became before a clash with the drawing was looked for. */
+  notes(said: Iterable<readonly [string, string]>, more: readonly (readonly [string, string])[] = []): string[] {
+    const list = [...said], known = new Set(list.map(([, id]) => id));
+    const all = [...list.map(([name, id]) => [name, this.given.get(id) ?? id] as const), ...[...this.given].filter(([id]) => !known.has(id)), ...this.cut, ...more];
+    const changed = [...new Set(all.filter(([name, key]) => name !== key).map(([name, key]) => `${name} → ${key}`))];
     return changed.length ? [`${RELEASE_NOTES.keys}${few(changed)}`] : [];
   }
 }
@@ -125,13 +132,15 @@ function renamed(op: Fields, names: Names, kinds: readonly KindRecord[], keys: R
  * does not know may be read as another box, and then the picture is the one to go by.
  */
 function sameThings(op: Fields, parts: MermaidParts): boolean {
-  const drawn = new Set(parts.parts.flatMap((p) => { const id = /^[nsp]:(.+)$/s.exec(p.thing?.mark ?? '')?.[1]; return id === undefined ? [] : [plainId(id)]; }));
+  const drawn = new Set([...idsOf(parts)].map(plainId));
   const nodes = (v: unknown): number => (isFields(v) ? 1 + (Array.isArray(v.children) ? v.children.reduce((n: number, c) => n + nodes(c), 0) : 0) : 0);
   // (A mind map's nodes may share a name: counted.)
   if (op.op === 'mindmap') return nodes(op.root) === new Set(parts.parts.filter((p) => /^mindmap-node( |$)/.test(p.thing?.kind ?? '')).map((p) => p.thing)).size;
   const read = new Set([...listOf(op.nodes), ...listOf(op.groups), ...listOf(op.actors), ...listOf(op.tables)].map((x) => plainId(String(x.key))));
   return read.size === drawn.size && [...read].every((id) => drawn.has(id));
 }
+/** The names the text gives its boxes, frames and actors, as Mermaid marks them. */
+const idsOf = (parts: MermaidParts): Set<string> => new Set(parts.parts.flatMap((p) => { const id = /^[nsp]:(.+)$/s.exec(p.thing?.mark ?? '')?.[1]; return id === undefined ? [] : [id]; }));
 /** An id without what a key cannot hold. */
 const plainId = (id: string): string => id.trim().replace(/[\s>]+/g, '_').slice(0, 64);
 
@@ -142,14 +151,55 @@ function wordsOf(el: DrawElement): string[] {
   if (isLinear(el)) return el.label ? [el.label] : [];
   return canHoldLabels(el) ? Object.values(el.labels ?? {}) : [];
 }
-/** The words of the picture that are in none of the shapes: said, not dropped in silence. (An ER key's PK / FK is said by the row's look, a message's number by the notes.) */
+const closedUp = (s: string): string => s.replace(/\s+/g, '');
+/** A thing Mermaid drew as a line between two others. */
+const isLine = (p: MermaidPart): boolean => p.type === 'shape' && /\b(edgePaths|mindmap-edges|messages)\b/.test(p.thing?.section ?? '');
+const linesOf = (parts: MermaidParts): number => new Set(parts.parts.filter(isLine).map((p) => p.thing)).size;
+/**
+ * Whether konai's drawing says all that the picture does, and nothing else: the same words on as many things, as many
+ * lines, a sequence with nothing in it but actors and messages, no label over another's words or over a box.
+ */
+function saysAll(op: Fields, parts: MermaidParts, elements: readonly DrawElement[], measure: MeasureFn): boolean {
+  // (A lifeline is a line, a message an arrow.)
+  if (elements.filter((e) => (op.op === 'sequence' ? e.type === 'arrow' : isLinear(e))).length !== linesOf(parts)) return false;
+  if (op.op === 'sequence' && parts.parts.some((p) => !/^(participants|messages)$/.test(p.thing?.section ?? '') || /\bsequenceNumber/.test(p.role))) return false;
+  const seen = new Map<unknown, string>();
+  for (const p of parts.parts) {
+    if (p.type !== 'text' || /\bactor-bottom\b/.test(p.role)) continue;
+    // (A key's PK is said by the row's bold words, its FK by slanted ones. Of a table every word is its own.)
+    if (/\battribute-keys\b/.test(p.role)) { if (/[^PFK,\s]/.test(p.text)) return false; continue; }
+    const of = !p.thing || /\battribute-/.test(p.role) ? p : p.thing;
+    seen.set(of, `${seen.get(of) ?? ''}${closedUp(p.text)}`);
+  }
+  // (A relation's label has how many of each side behind it.)
+  const said = elements.flatMap((e) => wordsOf(e).map((w) => closedUp(op.op === 'er' && isLinear(e) ? w.replace(/（(1|多) : (1|多)）$|^(1|多) : (1|多)$/, '') : w))).filter((w) => w !== '');
+  if ([...seen.values()].sort().join('\n') !== said.sort().join('\n')) return false;
+  const lines = elements.filter(isLinear), labels = lines.map((e) => labelBoxes(e, measure)), boxes = elements.filter((e) => !isLinear(e) && !(e.type === 'rectangle' && e.backgroundColor === 'transparent' && elements.some((o) => o !== e && !isLinear(o) && holds(e, o))));
+  const over = (a: Box, b: Box): boolean => Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x) > 2 && Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y) > 2;
+  // (Two relations side by side: one through the words of the other.)
+  if (op.op === 'er' && labels.some((mine, i) => mine.some((b) => lines.some((e, j) => j !== i && runsOver(drawnPoints(e).map(([x, y]) => [e.x + x, e.y + y]), { x: b.x, y: b.y + 3, width: b.width, height: b.height - 6 }))))) return false;
+  return !labels.some((mine, i) => mine.some((a) => labels.some((other, j) => j > i && other.some((b) => over(a, b))) || boxes.some((e) => over(a, outerBounds(e)))));
+}
+/** The tables of an ER diagram set as far apart as the words of its relations need, right of the middle between them. */
+function roomFor(op: Fields, measure: MeasureFn): Fields {
+  const widest = Math.max(0, ...listOf(op.relations).flatMap((r) => String(r.label ?? '').split('\n').map((l) => measure(`${l}（1 : 多）`, DEFAULT_LINE_LABEL_SIZE, DEFAULT_FONT))));
+  return widest ? { ranksep: Math.max(120, Math.ceil(widest + 2 * LINE_LABEL_GAP) * 2) } : {};
+}
+const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
+
+/** The words of the picture that are in none of the shapes: said, not dropped in silence. */
 function wordsLeftOut(parts: MermaidParts, elements: readonly DrawElement[]): string[] {
-  const plain = (s: string): string => s.replace(/\s+/g, '');
-  const there = elements.flatMap(wordsOf).map(plain).join('\n');
+  const there = elements.flatMap(wordsOf).map(closedUp).join('\n');
   const left = new Set<string>();
-  for (const p of parts.parts) if (p.type === 'text' && !/\b(attribute-keys|sequenceNumber|mindmap-icon)\b/.test(p.role) && !there.includes(plain(p.text))) left.add(p.text.trim());
+  for (const p of parts.parts) if (p.type === 'text' && !there.includes(closedUp(p.text))) left.add(p.text.trim());
   return left.size ? [`${RELEASE_NOTES.words}${few([...left].map((w) => JSON.stringify(w)))}`] : [];
 }
+
+/** How many of its lines are in none of the shapes. */
+const linesLeftOut = (parts: MermaidParts, elements: readonly DrawElement[]): string[] => {
+  const drawn = linesOf(parts), there = elements.filter((e) => isLinear(e) && (e.key?.includes('>') || e.startBinding || e.endBinding) && !e.key?.endsWith('.life')).length;
+  return there < drawn ? [`${RELEASE_NOTES.gone}${drawn - there}`] : [];
+};
 
 /**
  * `el` as shapes, at its place in the drawing: its opacity and its groups are theirs, its colour that of their lines
@@ -170,13 +220,13 @@ export function releaseMermaid(el: MermaidElement, ctx: ReleaseContext): Release
   const read = drawn.kind === 'state' || drawn.kind === 'class' ? null : mermaidShapes(el.code);
   if (read?.ok && sameThings(read.op, parts)) {
     const names = new Names(keys);
-    const done = ctx.draw(renamed(read.op, names, ctx.kinds, keys), { ...DEFAULT_STYLE, strokeColor: el.strokeColor });
-    if (typeof done !== 'string' && done.elements.length) {
+    const done = ctx.draw({ ...renamed(read.op, names, ctx.kinds, keys), ...roomFor(read.op, ctx.measure) }, { ...DEFAULT_STYLE, strokeColor: el.strokeColor });
+    if (typeof done !== 'string' && done.elements.length && saysAll(read.op, parts, done.elements, ctx.measure)) {
       const from = unionOuterBounds(done.elements), to = outerBounds(el);
       const moved = from ? done.elements.map((e) => move(e, to.x - from.x, to.y - from.y)) : done.elements;
       // Words on a ground of the text's own are in a colour that is seen on it.
       const elements = moved.map((e) => inPlace(!isLinear(e) && e.backgroundColor.startsWith('#') ? { ...e, ...(e.strokeColor === 'transparent' ? {} : { strokeColor: inkOn(e.backgroundColor, e.strokeColor) }) } : e));
-      const notes = [...read.notes.map((n) => n.replace(/^mermaid: /, '')), ...names.notes(), ...wordsLeftOut(parts, elements)];
+      const notes = [...read.notes.map((n) => n.replace(/^mermaid: /, '')), ...names.notes(read.names ?? [...idsOf(parts)].map((id) => [id, plainId(id)] as const))];
       const kind = done.kinds?.at(-1);
       return { elements: updateBoundArrows(elements), notes, ...(kind ? { kind } : {}), ...(done.direction ? { direction: done.direction } : {}) };
     }
@@ -185,14 +235,15 @@ export function releaseMermaid(el: MermaidElement, ctx: ReleaseContext): Release
   const apart = takeApart(parts, el, { paper: ctx.paper, measure: ctx.measure, rng: ctx.rng });
   const names = new Names(keys);
   names.give(apart.elements.flatMap((e) => (e.key === undefined || /[>#]|\.(life|end)$/.test(e.key) ? [] : [e.key])));
-  const used = new Set(keys);
+  const used = new Set(keys), numbered: [string, string][] = [];
   const elements = apart.elements.map((e) => {
     if (e.key === undefined) return inPlace(e);
     const said = names.after(e.key);
     let key = said;
     for (let n = 2; used.has(key); n++) key = `${said.slice(0, 60)}-${n}`;
     used.add(key);
+    if (key !== said) numbered.push([said, key]);
     return inPlace({ ...e, key });
   });
-  return { elements, asSeen: true, notes: [...parts.warnings, ...(apart.notes.length ? [`${RELEASE_NOTES.looks}${apart.notes.join('; ')}`] : []), ...names.notes(), ...wordsLeftOut(parts, elements)] };
+  return { elements, asSeen: true, notes: [...parts.warnings, ...(apart.notes.length ? [`${RELEASE_NOTES.looks}${apart.notes.join('; ')}`] : []), ...names.notes(apart.names, numbered), ...wordsLeftOut(parts, elements), ...linesLeftOut(parts, elements)] };
 }

@@ -6,10 +6,12 @@ import type { OpsContext } from '../src/core/ops.ts';
 import { endPoints, isLinear } from '../src/core/bindings.ts';
 import { DEFAULT_STYLE, bounds } from '../src/core/elements.ts';
 import { loadMermaid, renderMermaid } from '../src/core/mermaidEngine.ts';
+import { labelBoxes } from '../src/core/labels.ts';
+import { releasedWords } from '../src/core/mermaidNotes.ts';
 import { mermaidParts } from '../src/core/mermaidParts.ts';
 import { centerOf, outerBounds, rotatePoint, unionOuterBounds } from '../src/core/rotate.ts';
 import { pathStrokes } from '../src/core/svgPath.ts';
-import type { DrawElement, LinearElement, MermaidElement } from '../src/core/types.ts';
+import type { Box, DrawElement, LinearElement, MermaidElement } from '../src/core/types.ts';
 import { tableMeasure } from '../src/mcp/measure.ts';
 
 before(async () => { await loadMermaid(); });
@@ -101,7 +103,7 @@ test('keys the drawing already has: a number is put to the new ones, said; the o
   for (const [kind, c] of Object.entries(SIX)) {
     const r = run(run(there, [{ op: 'mermaid', key: 'plan', text: c.text }]).elements, [RELEASE]);
     for (const key of expected[kind]) by(r.elements, key);
-    assert.match(r.warnings.join('\n'), /^mermaid: released: keys the drawing already has: \S+ → \S+-2$/m, kind);
+    assert.match(r.warnings.join('\n'), /^mermaid: released: names changed to be keys: \S+ → \S+-2$/m, kind);
     for (const el of there) assert.equal(by(r.elements, el.key ?? ''), el);
   }
   // The same diagram released twice; one of its things called as the diagram itself was.
@@ -163,10 +165,9 @@ test('refused, nothing changed: a text that cannot be drawn, a kind not known, n
 test('what is not kept is said', () => {
   const said = (text: string): string => release(text).warnings.join('\n');
   assert.match(said('flowchart LR\n a --> b\n click a "https://x"'), /released: line 3: click is left out/);
-  const seq = said('sequenceDiagram\n title Login\n A->>+B: x\n Note over A,B: careful\n loop each\n B--x A: y\n end');
-  for (const w of ['title', 'activations', 'notes', 'frames', 'a cross', '"careful"', '"Login"', '"\\[each\\]"']) assert.match(seq, new RegExp(w));
-  const er = said('erDiagram\n A |o..|{ B : x\n A {\n int id UK "the id"\n }\n classDef hot fill:#fee\n class A hot');
-  for (const w of ['UK marks', 'comments of columns', '"the id"', 'dashes', 'may be none', 'classDef', 'class']) assert.match(er, new RegExp(w));
+  assert.match(said('sequenceDiagram\n A->>B: x\n B--x A: y'), /left out: lines with no head or a cross/);
+  const er = said('erDiagram\n A |o..|{ B : x\n A {\n int id PK\n }\n classDef hot fill:#fee\n class A hot');
+  for (const w of ['dashes', 'may be none', 'classDef', 'class']) assert.match(er, new RegExp(w));
   assert.match(said('mindmap\n  root((Plan))\n    a'), /shapes of the nodes are not kept/);
   assert.match(said('classDiagram\n A <|-- B\n class A {\n  +x()$\n  +y()*\n }'), /static members; the slant of abstract members; the open triangles and the diamonds/);
   for (const c of [SIX.flowchart, SIX.sequence, SIX.er, SIX.state]) assert.deepEqual(release(c.text).warnings, []);
@@ -176,7 +177,7 @@ test('a text konai does not read, or reads as other boxes, is taken apart as it 
   const cases: [string, string, [string, string], RegExp?][] = [
     ['flowchart LR\n a e1@--> b\n b --> b', 'a>b', ['a', 'b']],
     ['sequenceDiagram\n u<<->>d: both\n d->>u: x', 'u>d', ['u.life', 'd.life']],
-    ['erDiagram\n A one or more to one B : z\n A {\n int id PK "note"\n }', 'A>B', ['A', 'B'], /^z（1\.\.\* : 1）$/],
+    ['erDiagram\n A one or more to one B : z\n A {\n int id PK "note"\n }', 'A>B', ['A', 'B'], /^z$/],
   ];
   for (const [text, key, ends, label] of cases) {
     const r = release(text), line = lineBy(r.elements, key);
@@ -189,6 +190,133 @@ test('a text konai does not read, or reads as other boxes, is taken apart as it 
   const els = release(cases[0][0]).elements, loop = lineBy(els, 'b>b');
   assert.deepEqual([loop.startBinding, loop.endBinding, loop.groupIds?.length], [null, null, 1]);
   assert.deepEqual(loop.groupIds, by(els, 'b').groupIds);
+});
+
+/** How much two boxes overlap, across and down (0: not). */
+const lap = (a: Box, b: Box): number => Math.max(0, Math.min(a.x + a.width, b.x + b.width) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.height, b.y + b.height) - Math.max(a.y, b.y));
+/** What is seen of the text's picture and is not in the shapes, line by line (or the other way: `extra`). */
+const wordsOff = (text: string, els: readonly DrawElement[]): { missing: string[]; extra: string[] } => {
+  const drawn = renderMermaid(text);
+  assert.ok(drawn.ok);
+  const plain = (s: string): string => s.replace(/\s+/g, '');
+  const picture = mermaidParts(drawn.svg).parts.flatMap((p) => (p.type === 'text' ? [plain(p.text)] : [])), shapes = wordsOf(els).split('\n').map(plain).filter(Boolean);
+  return { missing: picture.filter((w) => !shapes.includes(w)), extra: shapes.filter((w) => !picture.includes(w)) };
+};
+
+test('a mind map with ids in any script: its words are those of the picture, neither more nor fewer', () => {
+  const text = 'mindmap\n  計画((中心))\n    費用[見積り]\n      a b(内訳)\n    市場調査\n    x1{{六角}}';
+  const r = release(text);
+  assert.deepEqual(wordsOff(text, r.elements), { missing: [], extra: [] });
+  for (const key of ['計画', '費用', 'a_b', '市場調査', 'x1', '計画>費用']) by(r.elements, key);
+  assert.deepEqual(r.kinds?.map((k) => k.kind), ['mindmap']);
+  assert.match(r.warnings.join('\n'), /names changed to be keys: a b → a_b$/m);
+});
+
+test('a text of which konai would lose or change words or lines is taken apart: all of them are there', () => {
+  const lines = (text: string): number => { const d = renderMermaid(text); assert.ok(d.ok); return new Set(mermaidParts(d.svg).parts.filter((p) => /edgePaths|mindmap-edges|messages/.test(p.thing?.section ?? '')).map((p) => p.thing)).size; };
+  const cases: Record<string, string> = {
+    ring: 'flowchart LR\n a --> b\n b --> b', loop: 'flowchart LR\n a[Start] -->|again| a\n a --> b',
+    alt: 'sequenceDiagram\n u->>a: log in\n alt ok\n a-->>u: token\n else bad\n a-->>u: refused\n end',
+    note: 'sequenceDiagram\n u->>a: x\n Note over u,a: careful', title: 'sequenceDiagram\n title Login\n u->>a: x',
+    bar: 'sequenceDiagram\n u->>+a: x\n a-->>-u: y', ground: 'sequenceDiagram\n rect rgb(230,240,255)\n u->>a: x\n end',
+    unique: 'erDiagram\n A ||--o{ B : x\n A {\n int id UK\n }', comment: 'erDiagram\n A ||--o{ B : x\n A {\n int id PK "the id"\n }',
+    icon: 'mindmap\n  root\n    a\n    ::icon(fa fa-book)',
+  };
+  for (const [name, text] of Object.entries(cases)) {
+    const r = release(text);
+    assert.equal(r.kinds, undefined, name);
+    assert.deepEqual(wordsOff(text, r.elements).missing, [], name);
+    assert.equal(r.elements.filter((e) => isLinear(e) && e.key?.includes('>')).length, lines(text), name);
+    assert.ok(!r.warnings.some((w) => /left out/.test(w)), r.warnings.join('\n'));
+  }
+  // (Taken apart: the loop is where Mermaid drew it; the bar stands on its actor's lifeline, in one group with it.)
+  const els = release(cases.bar).elements, life = by(els, 'a.life');
+  assert.ok(els.some((e) => e.type === 'rectangle' && e.key === undefined && e.groupIds?.[0] === life.groupIds?.[0] && bounds(e).width < 20));
+  // Numbers are written before the words.
+  assert.ok(wordsOf(release('sequenceDiagram\n autonumber\n u->>a: x').elements).includes('1.x'));
+  // A foreign key is a slanted column: nothing is lost, and it stays an ER diagram.
+  const er = release('erDiagram\n A ||--o{ B : x\n B {\n int id PK\n int a_id FK\n }');
+  assert.deepEqual([er.kinds?.map((k) => k.kind), er.warnings], [['er'], []]);
+  const table = by(er.elements, 'B');
+  assert.ok(table.type === 'table' && table.cells[2][0].italic);
+});
+
+test('how many of each end: texts where they are seen, that go with the box their end is on', () => {
+  for (const [text, from, to] of [['classDiagram\n Dog "1" --> "0..*" Leg : has', 'Dog', 'Leg'], ['erDiagram\n Dog ||--o{ Leg : "has them"\n Dog {\n int id UK\n }', 'Dog', 'Leg']]) {
+    const els = release(text).elements, line = lineBy(els, `${from}>${to}`), ends = endPoints(line);
+    ([[from, 'from', '1', 0], [to, 'to', '0..*', 1]] as const).forEach(([box, end, words, i]) => {
+      const count = by(els, `${from}-${to}#${end}`), group = by(els, box).groupIds?.[0];
+      assert.ok(count.type === 'text' && count.text === words && group && count.groupIds?.[0] === group, `${words} goes with ${box}`);
+      assert.ok(Math.hypot(centerOf(count)[0] - ends[i][0], centerOf(count)[1] - ends[i][1]) < 45, `${words} is at its end`);
+      const moved = run(els, [{ op: 'move', ids: [group], dx: 90, dy: i ? 40 : -40 }]).elements, now = endPoints(lineBy(moved, `${from}>${to}`))[i], c = centerOf(by(moved, `${from}-${to}#${end}`));
+      assert.ok(Math.hypot(c[0] - now[0] - (centerOf(count)[0] - ends[i][0]), c[1] - now[1] - (centerOf(count)[1] - ends[i][1])) < 3, `${words} stays at its end`);
+    });
+  }
+});
+
+test('a table taken apart: its ground is under its lines and words; an ER diagram that stays one has room for the words of its relations', () => {
+  const els = release('erDiagram\n A ||--o{ B : "a rather long name of a relation"\n A {\n int id PK\n }\n B {\n int id PK\n int a_id UK\n }').elements;
+  for (const key of ['A', 'B']) {
+    const ground = by(els, key), over = els.slice(els.indexOf(ground) + 1).filter((e) => e.groupIds?.[0] === ground.groupIds?.[0]);
+    assert.ok(over.length > 5 && !over.some((e) => !isLinear(e) && e.type !== 'text' && e.backgroundColor !== 'transparent' && bounds(e).height > bounds(ground).height * 0.95), key);
+  }
+  const er = release('erDiagram\n A ||--o{ B : "a rather long name of a relation"\n A {\n int id PK\n }\n B {\n int id PK\n }');
+  assert.deepEqual(er.kinds?.map((k) => k.kind), ['er']);
+  const [label] = labelBoxes(by(er.elements, 'A>B'), tableMeasure);
+  for (const key of ['A', 'B']) assert.equal(lap(label, bounds(by(er.elements, key))), 0);
+});
+
+test('labels of lines are where they are seen, over nothing', () => {
+  const cases = ['erDiagram\n A ||--o{ B : "first relation"\n A }o..|| B : "second relation"\n A {\n int id UK\n }', 'erDiagram\n A ||--o{ B : "first relation"\n A }o..|| B : "second relation"', 'classDiagram\n Dog --> Dog : knows itself\n Dog --> Leg : has\n Dog "1" --> "2" Eye : a\n Dog --> Eye : b', 'flowchart LR\n a[Start] -->|again and again| a\n a -->|x| b'];
+  for (const text of cases) {
+    const r = release(text), d = renderMermaid(text);
+    assert.ok(d.ok);
+    const spots = r.elements.flatMap((e): { words: string; box: Box; el: DrawElement }[] => (e.type === 'text' ? [{ words: e.text, box: bounds(e), el: e }] : isLinear(e) && e.label ? labelBoxes(e, tableMeasure).map((box) => ({ words: e.label ?? '', box, el: e })) : []));
+    for (const p of mermaidParts(d.svg).parts) {
+      if (p.type !== 'text' || p.thing?.section !== 'edgeLabels') continue;
+      const mine = spots.filter((s) => s.words === p.text), off = Math.min(...mine.map(({ box }) => Math.hypot(box.x + box.width / 2 - p.x, box.y + box.height / 2 - (p.y - p.size * 0.256))));
+      assert.ok(off < 6, `${p.text} is ${off} off in ${text}`);
+    }
+    for (const a of spots) for (const b of spots) if (a !== b) assert.ok(lap(a.box, b.box) < 4, `${a.words} and ${b.words}`);
+    for (const a of spots) if (a.el.key?.endsWith('#label') || isLinear(a.el)) for (const e of r.elements) if (e.type === 'rectangle') assert.equal(lap(a.box, bounds(e)), 0, `${a.words} on ${e.key}`);
+  }
+  // The words of a line back to its own box go with the box.
+  const loop = release(cases[3]).elements;
+  assert.deepEqual(by(loop, 'a-a#label').groupIds, by(loop, 'a').groupIds);
+  // One that is not at the middle of its line says where it is.
+  const els = release(cases[2]).elements, line = lineBy(els, 'Dog>Eye#2');
+  assert.ok(line.labelAt !== undefined && line.labelAt !== 0.5);
+});
+
+test('words that lie on each other in what is taken apart are a warning', () => {
+  const [el] = placed('classDiagram\n A --> B : one\n A --> B : two') as [MermaidElement];
+  const r = run([el, { ...by(run([], [{ op: 'create', element: { type: 'text', key: 't', x: 0, y: 0, text: 'something long enough' } }]).elements, 't'), x: el.x, y: el.y + el.height / 2 - 10 }], [RELEASE]);
+  assert.match(r.warnings.join('\n'), /^text over text: /m);
+});
+
+test('names that had to change to be keys are said, all of the ways', () => {
+  const said = (text: string): string => release(text).warnings.join('\n');
+  const long = 'x'.repeat(70);
+  assert.match(said('sequenceDiagram\n User A->>b: x'), /names changed to be keys: User A → User_A$/m);
+  assert.match(said(`sequenceDiagram\n ${long}->>b: x`), new RegExp(`names changed to be keys: ${long} → x{64}(,|$)`, 'm'));
+  assert.match(said(`classDiagram\n ${long} --> B`), new RegExp(`keys: ${long} → x{64}`));
+  assert.match(said('mindmap\n  root\n    費用\n    費用'), /費用 → 費用-2$/m);
+  // Two names that would be one key stay two boxes.
+  const two = release('sequenceDiagram\n A B->>c: x\n A_B->>c: y');
+  assert.deepEqual(['A_B', 'A_B-2'].map((k) => by(two.elements, k).type), ['rectangle', 'rectangle']);
+});
+
+test('what is said to a person: in their words, by name', () => {
+  const said = (text: string, outside: string[] = []): string => releasedWords(release(text).warnings, outside);
+  assert.equal(said(SIX.flowchart.text), '図形にしました');
+  assert.equal(said('classDiagram\n A <|-- B\n class A {\n  +x()$\n }'), '図形にしました（引き継げないもの: 白抜きの三角とひし形（塗った三角になりました）、static の下線）');
+  assert.equal(said('flowchart LR\n a --> b\n click a "https://x"', ['「倉庫」との線']), '図形にしました（引き継げないもの: クリックの動き。外からの線の結びが外れました: 「倉庫」との線）');
+  assert.match(said('flowchart LR\n a --> b', ['', '「x」の線']), /外れました: 2 本）$/);
+  const w = (s: string): string => `mermaid: released: ${s}`;
+  assert.equal(releasedWords([w('words left out: "a", "b", "c", "d", "e" and 3 more'), w('lines left out: 1')]), '図形にしました（落ちた文字: 「a」「b」「c」「d」「e」ほか 3 件。落ちた線: 1 本）');
+  // Nothing konai says of a text is without words for a person, nor in English.
+  for (const text of ['flowchart LR\n a --o b\n b ~~~ c\n c@{shape: bolt}\n style a color:red\n classDef k stroke:none\n linkStyle 0 stroke:red', 'erDiagram\n direction LR\n A |o..|{ B : x\n style A fill:#fee', 'mindmap\n  r((x))\n    a:::k', 'sequenceDiagram\n A->B: x\n B-xA: y'])
+    assert.doesNotMatch(said(text), /ほかの書き方|left|drawn|mermaid/, said(text));
 });
 
 test('a released diagram: a choice is a diamond, the parts of a state are divided, a state in it has its frame', () => {

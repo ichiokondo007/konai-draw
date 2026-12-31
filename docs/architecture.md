@@ -464,7 +464,7 @@ sequenceDiagram
 
 ### 5.6.2.1 図形の中の文字と線のラベル
 
-- データ：文字を持てる要素（`canHoldLabels`：四角・ひし形・楕円・自由図形・ブロック矢印・画像）は `labels`（位置ごとの文字）・`labelSize`・`labelFont`、直線・矢印は `label`・`labelSide`・`labelSize`・`labelFont`。要素の項目なので、移動・大きさ変更・回転・複製・貼り付け・undo・保存は何もしなくてもついてくる（AI から「中央にこれ、右上に VOUT」と1回で作れる形。フェーズ2の MCP 向け）。
+- データ：文字を持てる要素（`canHoldLabels`：四角・ひし形・楕円・自由図形・ブロック矢印・画像）は `labels`（位置ごとの文字）・`labelSize`・`labelFont`、直線・矢印は `label`・`labelSide`・`labelAt`（線の上の場所。始めからの割合。無ければ真ん中）・`labelSize`・`labelFont`。要素の項目なので、移動・大きさ変更・回転・複製・貼り付け・undo・保存は何もしなくてもついてくる（AI から「中央にこれ、右上に VOUT」と1回で作れる形。フェーズ2の MCP 向け）。
 - 描画（`render.ts`）：図形の文字は `drawElement` の回転の中で、持ち主と塗りのあと（`drawShapeLabels`）。線のラベルは回転の外で、線の真ん中に水平に（`drawLineLabel`。線上なら背景色で線を切る）。塗りつぶしの探す絵には描かない。フォントは `loadTextFonts` がラベルの文字も読み込む（canvas は自分では文字の分のフォントを求めない）。
 - 編集（`text.ts`）：`EditTarget.label`（位置または `'line'`）。入力欄はラベルの描かれる所に重ね（`layoutLabelEditor`、図形と一緒に回す）、文字そのものは透明でキャレットと選択だけ見せ、打つたびに `withLabel` で要素を描き直す（記録しない）。確定で変わっていれば undo 1手。ダブルクリック（`pointer.ts`、背景なしの図形でも箱の中なら `labelHolderAt`）と Enter（`keyboard.ts`）で `labelTarget`（`editor.ts`）を開く。
 - 選ぶ（`core/pick.ts` の `pickAt`。選択ツールの押す・ダブルクリック・右クリックが使う。消しゴムと範囲選択は `hit.ts` のまま）：上の要素から順に `hitTest`、または**図形の文字の上**（`shapeLabelLayout` の行ごとに、その行の文字の幅だけ。中央の文字の置き場は箱の幅いっぱいなので、置き場ではなく文字そのもの。回した図形は戻した座標で見る）。背景なしの箱は縁と文字で選べ、文字のない内側は後ろの要素に届く。
@@ -1181,7 +1181,7 @@ sequenceDiagram
   - 書いた文を捨てる前の問いは `confirm-mermaid`（メインのダイアログ）。開いたときの文・空・見本のままなら尋ねない。
   - ×：先に書きかけを尋ね（`leaveMermaidEditor`）、続けて保存の問い。窓が残ることになればエディタを元の文で出し直す（`resumeMermaidEditor`）。
   - システムの終了：尋ねず、書いた文を図に入れて（描けない文も）、下書き・控えに残す（`keepMermaidText`）。
-- **解除**（`{ op: 'mermaid', key, release: true }`。画面も同じ操作を 1 回渡す）：`releaseMermaid` が、フローチャート・シーケンス図・ER 図・マインドマップは 5.22 の変換で描き直し、ステート図・クラス図と、変換が断る文・箱が Mermaid と違う文は `takeApart` が部品（`mermaidParts` の `thing`・`role`）から見えたまま組み立てる。決まりは設計書の 7 章。
+- **解除**（`{ op: 'mermaid', key, release: true }`。画面も同じ操作を 1 回渡す）：`releaseMermaid` が、フローチャート・シーケンス図・ER 図・マインドマップは 5.22 の変換で描き直し、ステート図・クラス図と、変換が断る文・箱が Mermaid と違う文・できた図の文字か線が絵と合わない文（`saysAll`）は `takeApart` が部品（`mermaidParts` の `thing`・`role`）から見えたまま組み立てる。決まりは設計書の 7 章。
 - 見本：`tests/fixtures/mermaid-six.konai`（6 種。`node tests/fixtures/makeMermaidSix.ts` で作り直す）。
 
 ## 6. セキュリティ

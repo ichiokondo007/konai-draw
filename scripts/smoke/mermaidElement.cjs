@@ -173,7 +173,7 @@ module.exports = async function mermaidElement(ctx) {
     await until('it is asked', () => asked() === 1);
     await sleep(150); // (Nothing is to happen: there is nothing to wait for.)
     check('release: キャンセル leaves the diagram', JSON.stringify(await els()) === JSON.stringify(all) && stub.lastBox.message.includes('解除'), stub.lastBox.message);
-    const want = { flowchart: 'web>api:web,api', sequence: 'm1:客.life,店.life', er: 'CUSTOMER>ORDER:CUSTOMER,ORDER', mindmap: 'root>調査:root,調査', state: '待機>実行:待機,実行', class: 'Animal>Dog:Animal,Dog' };
+    const want = { flowchart: 'web>api:web,api', sequence: '客>店:客.life,店.life', er: 'CUSTOMER>ORDER:CUSTOMER,ORDER', mindmap: 'root>調査:root,調査', state: '待機>実行:待機,実行', class: 'Animal>Dog:Animal,Dog' };
     for (const el of all) {
       await js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: ${340 - el.x}, scrollY: ${120 - el.y} }; })()`);
       await shot(`release-${el.kind}-before.png`);
@@ -184,12 +184,25 @@ module.exports = async function mermaidElement(ctx) {
       check(`release: ${el.kind}: called by its ids, the line tied, all of it chosen; the others as they were`, asked() === 1 && tied === ends && JSON.stringify(now.filter((e) => all.some((o) => o.id === e.id))) === JSON.stringify(all.filter((e) => e !== el))
         && await js(`window.__konaiDebug.state.selectedIds.size`) === mine.length, JSON.stringify([asked(), tied, mine.map((e) => e.key)]));
       const said = await toast();
-      check(`release: ${el.kind}: it says so${el.kind === 'sequence' ? ', with the note that is left out' : ''}`, said.startsWith('図形にしました') && (el.kind !== 'sequence' || (said.includes('翌日に発送') && said.includes('読み飛ばした'))), said);
+      check(`release: ${el.kind}: it says so${el.kind === 'class' ? ', with what is not kept' : ''}`, el.kind === 'class' ? said.startsWith('図形にしました（引き継げないもの: ') && said.includes('塗った三角') : said === '図形にしました' || (el.kind === 'mindmap' && said.includes('箱の形')), said);
+      if (el.kind === 'sequence') check('release: sequence: its note is there, as it was seen', mine.some((e) => [e.text, ...Object.values(e.labels ?? {})].includes('翌日に発送')) && await js(`window.__konaiDebug.state.kinds.length`) === 0);
       await shot(`release-${el.kind}-after.png`);
       await js(`document.getElementById('canvas').focus()`);
       await undo(1);
       check(`release: ${el.kind}: one Ctrl+Z brings the diagram back`, JSON.stringify(await els()) === JSON.stringify(all) && await js(`window.__konaiDebug.state.kinds.length`) === 0);
     }
+    // Wider than the window once it is laid out konai's way, a line from outside tied to it: all of it is shown, the line named.
+    const base = { ...odd.elements[0], code: undefined, kind: undefined, naturalWidth: undefined, naturalHeight: undefined };
+    await open('outside.konai', JSON.stringify({ ...odd, elements: [
+      { ...base, type: 'rectangle', id: 'store', key: 'store', x: 100, y: 500, width: 120, height: 60, labels: { center: '倉庫' } },
+      at('plan', 100, `flowchart LR\n  ${Array.from({ length: 9 }, (_, i) => `b${i}`).join(' --> ')}`),
+      { ...base, type: 'arrow', id: 'tie', key: 'tie', x: 220, y: 500, width: 200, height: -300, points: [[0, 0], [200, -300]], endArrowhead: 'arrow', startBinding: { elementId: 'store' }, endBinding: { elementId: 'plan' } },
+    ] }));
+    asked = await release(await find('plan'), 0);
+    await soon('release: the line from outside that is tied no more is named', `(() => { const t = document.getElementById('toast'); return !t.hidden && t.textContent === '図形にしました（外からの線の結びが外れました: 「倉庫」との線）'; })()`, toast);
+    const [tie, view] = [await find('tie'), await js(`window.__konaiDebug.state.view`)], [wide, high] = await js(`[innerWidth, innerHeight]`);
+    const out = (await els()).filter((e) => !['store', 'tie'].includes(e.key)).filter((e) => (e.x + view.scrollX) * view.zoom < 0 || (e.x + e.width + view.scrollX) * view.zoom > wide || (e.y + view.scrollY) * view.zoom < 0 || (e.y + e.height + view.scrollY) * view.zoom > high);
+    check('release: all of it is on the screen, not closer than before; the line is there', out.length === 0 && view.zoom <= 1 && tie.startBinding?.elementId === 'store' && !tie.endBinding, JSON.stringify([out.map((e) => e.key), view, tie.endBinding]));
     // One that cannot be drawn: said why, nothing asked, nothing changed.
     await open('broken.konai', JSON.stringify({ ...odd, elements: [at('bad', 100, 'gantt\n  title x')] }));
     asked = await release(await find('bad'), 0);

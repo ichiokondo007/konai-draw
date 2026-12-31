@@ -8,7 +8,7 @@ import { DEFAULT_STYLE, LINE_HEIGHT, createElement, measureText, pointsExtent, r
 import type { MeasureFn, Rng } from './elements.ts';
 import { DEFAULT_FONT } from './fonts.ts';
 import { withoutClosingRepeats } from './freeshape.ts';
-import { LABEL_PADDING } from './labels.ts';
+import { LABEL_PADDING, lineLabelLayout } from './labels.ts';
 import { cornerPatch, withCorner } from './look.ts';
 import { INK, PAPER } from './mermaidParts.ts';
 import type { MermaidParts, MermaidShapePart, MermaidTextPart, MermaidThing } from './mermaidParts.ts';
@@ -24,6 +24,8 @@ export interface TakenApart {
   elements: DrawElement[];
   /** What the picture had and the shapes have not: one line each. */
   notes: string[];
+  /** Names of the text that could not be keys as they are, and what they became. */
+  names: [string, string][];
 }
 
 /** A side's and a corner's label is this much its shape's labelSize (labels.ts). */
@@ -48,7 +50,12 @@ const boxOfPoints = (points: readonly Point[]): Box => { const e = pointsExtent(
 /** How far a point is outside a box (0 in it), and from its outline. */
 const outside = (b: Box, [x, y]: Point): number => Math.hypot(Math.max(b.x - x, 0, x - b.x - b.width), Math.max(b.y - y, 0, y - b.y - b.height));
 const offOutline = (b: Box, p: Point): number => outside(b, p) || Math.min(p[0] - b.x, b.x + b.width - p[0], p[1] - b.y, b.y + b.height - p[1]);
-const middleOf = (points: readonly Point[]): Point => { const b = boxOfPoints(points); return [b.x + b.width / 2, b.y + b.height / 2]; };
+const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+/** Whether the way through `points` runs over a box (looked at every 2 px). */
+export const runsOver = (points: readonly Point[], b: Box): boolean => points.slice(1).some((q, i) => {
+  const p = points[i], n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / 2) || 1;
+  return Array.from({ length: n + 1 }, (_, k): Point => [p[0] + ((q[0] - p[0]) * k) / n, p[1] + ((q[1] - p[1]) * k) / n]).some((at) => outside(b, at) === 0);
+});
 
 /** A name of Mermaid's as a key: its spaces and > closed up; undefined when nothing is left of it. */
 function keyOf(name: string): string | undefined {
@@ -82,12 +89,17 @@ export function takeApart(parts: MermaidParts, el: MermaidElement, options: { pa
   const notes = new Set<string>();
   const keys = new Set<string>();
   const holders: Holder[] = [], lifelines: Holder[] = [];
+  const changed: [string, string][] = [];
+  /** A second node of a name in a mind map is name@2 in Mermaid's marks: name-2, as konai's reading has it. */
+  const second = parts.parts.some((p) => p.thing?.section === 'mindmap-nodes') ? /@(\d+)$/ : null;
   const named = <T extends DrawElement>(made: T, name: string | undefined): T => {
-    const plain = name === undefined ? undefined : keyOf(name);
-    if (plain === undefined) return made;
+    const plain = name === undefined ? undefined : keyOf(second ? name.replace(second, '-$1') : name);
+    if (name === undefined || plain === undefined) return made;
     let key = plain;
     for (let n = 2; keys.has(key); n++) key = `${plain.slice(0, 60)}-${n}`;
     keys.add(key);
+    // (What is called after a thing — its title, its lifeline — goes with its name.)
+    if (key !== name && !/#|\.(life|end)$/.test(name)) changed.push([second ? name.replace(second, '') : name, key]);
     return { ...made, key };
   };
   const inGroup = <T extends DrawElement>(made: T, group: string | null): T => (group === null ? made : { ...made, groupIds: [group] });
@@ -201,7 +213,8 @@ export function takeApart(parts: MermaidParts, el: MermaidElement, options: { pa
     const figures = t.shapes.flatMap((p) => { const f = figure(p); if (!f) notes.add('a shape that could not be read'); return f ? [{ p, f }] : []; });
     const words = wordsOf(t.texts);
     const areaOf = ({ f }: { f: Figure }): number => (closed(f) ? f.box.width * f.box.height : 0);
-    const main = figures.reduce<(typeof figures)[number] | null>((best, x) => (areaOf(x) > (best ? areaOf(best) : 0) ? x : best), null);
+    // (Of two as big — a table's outline, drawn again with its rows' lines — the first: the ground, under the rest.)
+    const main = figures.reduce<(typeof figures)[number] | null>((best, x) => (areaOf(x) > (best ? areaOf(best) * 1.01 : 0) ? x : best), null);
     const rest = figures.flatMap((x): DrawElement[] => {
       if (!main || x === main) return [];
       const same = (b: Box): boolean => Math.abs(b.x - main.f.box.x) + Math.abs(b.y - main.f.box.y) + Math.abs(b.width - main.f.box.width) + Math.abs(b.height - main.f.box.height) < 1;
@@ -230,7 +243,8 @@ export function takeApart(parts: MermaidParts, el: MermaidElement, options: { pa
     // A shape filled with ink keeps its colour; the words on it are never in it (none of Mermaid's has any).
     box = named(box, name);
     const texts = labelled ? [] : words.map((w) => {
-      const mine = w.mark !== (t.thing?.mark ?? null) && w.mark !== null && (!w.first.role.includes('attribute-') || w.first.role.includes('attribute-name')) ? nameOf(w.mark) : has(w.first.role, 'title') && name !== undefined ? `${name}#title` : undefined;
+      const row = w.first.role.includes('attribute-');
+      const mine = row ? (w.first.role.includes('attribute-name') && name !== undefined ? `${name}#${w.text}` : undefined) : w.mark !== (t.thing?.mark ?? null) && w.mark !== null ? nameOf(w.mark) : has(w.first.role, 'title') && name !== undefined ? `${name}#title` : undefined;
       return named(textElement(w, ground), mine);
     });
     const g = group ?? (lines.length + texts.length ? randomId(rng) : null);
@@ -287,6 +301,8 @@ export function takeApart(parts: MermaidParts, el: MermaidElement, options: { pa
   }
 
   // Boxes, frames and lifelines first (the lines are tied to them), each thing in its own place in the order.
+  /** Where the labels of lines were seen. */
+  const seen = new Map<string, Point>();
   const slots: DrawElement[][] = things.map((t) => {
     const from = out.length, name = t.thing?.mark ? nameOf(t.thing.mark) : undefined, section = sectionOf(t);
     if (isEdge(t) || isEdgeWords(t)) return [];
@@ -344,13 +360,16 @@ export function takeApart(parts: MermaidParts, el: MermaidElement, options: { pa
     return { elementId: b.id, ...best };
   }
 
+  /** The ways of the lines, and the counts set beside their ends so far: what the next count is not to lie on. */
+  const ways = things.filter(isEdge).flatMap((t) => { const f = t.shapes.length ? figure(t.shapes[0]) : null; return f?.form === 'strokes' ? [f.strokes[0].points] : []; });
+  const counted: Box[] = [];
   things.forEach((t, i) => {
     if (!isEdge(t) || !t.thing || !t.shapes.length) return;
     const isHead = (p: MermaidShapePart): boolean => /\b(marker|arrowhead)\b/.test(p.role), numbered = (p: { role: string }): boolean => p.role.includes('sequenceNumber');
     const way = t.shapes.find((p) => !isHead(p) && !numbered(p)), f = way ? figure(way) : null;
     if (!way || f?.form !== 'strokes') return;
     const [stroke] = f.strokes, first = stroke.points[0], last = stroke.points[stroke.points.length - 1];
-    const heads: Record<'start' | 'end', Arrowhead | null> = { start: null, end: null }, many: Record<'start' | 'end', string> = { start: '', end: '' };
+    const heads: Record<'start' | 'end', Arrowhead | null> = { start: null, end: null }, many: { end: 'start' | 'end'; text: string }[] = [];
     let ring: { end: 'start' | 'end'; p: MermaidShapePart; f: Figure } | null = null;
     for (const p of t.shapes.filter(isHead)) {
       const g = figure(p);
@@ -358,7 +377,10 @@ export function takeApart(parts: MermaidParts, el: MermaidElement, options: { pa
       const [cx, cy] = [g.box.x + g.box.width / 2, g.box.y + g.box.height / 2];
       const end = Math.hypot(cx - first[0], cy - first[1]) < Math.hypot(cx - last[0], cy - last[1]) ? 'start' : 'end';
       const card = Object.keys(CARDINALITY).find((k) => has(p.role, k));
-      if (card) { many[end] = CARDINALITY[card]; continue; }
+      if (card) {
+        if (!many.some((m) => m.end === end)) many.push({ end, text: CARDINALITY[card] });
+        continue;
+      }
       if (has(p.role, 'lollipop')) { ring = { end, p, f: g }; continue; }
       const kind = ['extension', 'composition', 'aggregation'].find((k) => has(p.role, k));
       if (kind) notes.add('the open triangles and the diamonds of the line ends (drawn as filled triangles)');
@@ -375,15 +397,14 @@ export function takeApart(parts: MermaidParts, el: MermaidElement, options: { pa
     const own = things.filter((x) => isEdgeWords(x) && x.thing?.id === t.thing?.id && !has(x.thing?.kind ?? '', 'edgeTerminals'));
     const label = wordsOf([...own.flatMap((x) => x.texts), ...t.texts.filter((p) => !numbered(p))]), number = t.texts.find(numbered);
     looks([...own.flatMap((x) => x.texts), ...t.texts]);
-    const counts = many.start || many.end ? `${many.start || '1'} : ${many.end || '1'}` : '';
     const words = `${number ? `${number.text}. ` : ''}${label.map((w) => w.text).join('\n')}`.trim();
-    const spoken = counts ? (words ? `${words}（${counts}）` : counts) : words;
 
     const type = heads.start || heads.end || said && isMessage ? 'arrow' : 'line';
+    const self = !!from && from.el.id === to?.el.id;
     let line: LinearElement = lineThrough(type, stroke, styleOf(way), way.seed);
     line = { ...line, startArrowhead: heads.start, endArrowhead: heads.end, arrowheadSize: scale < 1.6 ? 'small' : 'medium', strokeColor: el.strokeColor,
-      ...(spoken ? { label: spoken, labelSide: isMessage || (from && from.el.id === to?.el.id) ? 'beside' : 'on', labelSize: (label[0]?.size ?? 14 * scale), labelFont: DEFAULT_FONT } : {}) };
-    const self = !!from && from.el.id === to?.el.id;
+      ...(words && !self ? { label: words, labelSide: isMessage ? 'beside' : 'on', labelSize: (label[0]?.size ?? 14 * scale), labelFont: DEFAULT_FONT } : {}) };
+    if (words && !self && !isMessage && label.length) seen.set(line.id, [label[0].x, label[0].y]);
     if (self && from) line = inGroup(line, groupOf(from));
     else {
       line = { ...line, startBinding: from ? tie(from, first, stroke.points[1]) : null, endBinding: to ? tie(to, last, stroke.points[stroke.points.length - 2]) : null };
@@ -401,23 +422,43 @@ export function takeApart(parts: MermaidParts, el: MermaidElement, options: { pa
       const bound = tie(holder, end === 'start' ? first : last, end === 'start' ? stroke.points[1] : stroke.points[stroke.points.length - 2]);
       slots[i] = [circle, end === 'start' ? { ...line, startBinding: bound } : { ...line, endBinding: bound }];
     }
-    // The counts beside its ends: texts of their own.
+    const apart = (end: string): string | undefined => (key === undefined ? undefined : `${key.replace('>', '-')}#${end}`);
+    // The words of a line back to its own box: where they stand, going with the box.
+    if (words && self && from) slots[i].push(inGroup(named(textElement(label.length ? { ...label[0], text: words } : { text: words, size: 14 * scale, anchor: 'start', x: first[0], y: first[1] - 14 * scale, first: t.texts[0], mark: null }, null), apart('label')), groupOf(from)));
+    // How many of each end: a text beside it, going with the box the end is on (as the end itself does).
+    const count = (w: Words, start: boolean): void => {
+      const box = start ? from : to;
+      slots[i].push(inGroup(named(textElement(w, null), apart(start ? 'from' : 'to')), box && groupOf(box)));
+    };
+    for (const { end, text } of many) {
+      const start = end === 'start', way = start ? stroke.points : [...stroke.points].reverse(), [p, q, r = q] = way, size = 12 * scale;
+      // Close to the box, on the side the line does not turn to; on the other when lines or words are there.
+      const level = Math.abs(q[0] - p[0]) > Math.abs(q[1] - p[1]), out1 = Math.sign(level ? q[0] - p[0] : q[1] - p[1]) || 1, away = (level ? r[1] > p[1] + 1 : r[0] > p[0] + 1) ? -1 : 1;
+      const put = (side: number): Words => (level
+        ? { text, size, anchor: out1 > 0 ? 'start' : 'end', x: p[0] + out1 * size * 0.4, y: p[1] + side * size * 0.85, first: t.texts[0], mark: null }
+        : { text, size, anchor: side > 0 ? 'start' : 'end', x: p[0] + side * size * 0.45, y: p[1] + out1 * size * 0.85, first: t.texts[0], mark: null });
+      const boxOf = (w: Words): Box => { const { x, y, width, height } = textElement(w, null); return { x, y, width, height }; };
+      const busy = (b: Box): number => ways.filter((points) => runsOver(points, b)).length + counted.filter((o) => overlap(o, b)).length;
+      const usual = put(away), other = put(-away), best = busy(boxOf(other)) < busy(boxOf(usual)) ? other : usual;
+      counted.push(boxOf(best));
+      count(best, start);
+    }
     for (const x of things.filter((o) => isEdgeWords(o) && o.thing?.id === t.thing?.id && has(o.thing?.kind ?? '', 'edgeTerminals'))) {
       for (const w of wordsOf(x.texts)) {
-        const start = Math.hypot(w.x - first[0], w.y - first[1]) < Math.hypot(w.x - last[0], w.y - last[1]);
-        slots[i].push(named(textElement(w, null), key === undefined ? undefined : `${key.replace('>', '-')}#${start ? 'from' : 'to'}`));
+        count(w, Math.hypot(w.x - first[0], w.y - first[1]) < Math.hypot(w.x - last[0], w.y - last[1]));
       }
     }
   });
   /** A line's key keeps its one >. */
   function lineNamed(line: LinearElement, name: string | undefined): LinearElement {
     if (name === undefined) return line;
-    const [a, b] = name.split(/>(.*)/s);
-    const plain = b === undefined ? keyOf(a) : `${keyOf(a) ?? ''}>${keyOf(b) ?? ''}`.slice(0, 64);
+    const [a, b] = name.split(/>(.*)/s).map((s) => (second ? s.replace(second, '-$1') : s));
+    const whole = b === undefined ? keyOf(a) : `${keyOf(a) ?? ''}>${keyOf(b) ?? ''}`, plain = whole?.slice(0, 64);
     if (plain === undefined || !isKey(plain)) return line;
     let key = plain;
     for (let n = 2; keys.has(key); n++) key = `${plain.slice(0, 60)}-${n}`;
     keys.add(key);
+    if (whole !== undefined && key !== whole) changed.push([whole, key]);
     return { ...line, key };
   }
   // Words of a line that is not drawn: texts where they stand.
@@ -430,7 +471,13 @@ export function takeApart(parts: MermaidParts, el: MermaidElement, options: { pa
     slots[i] = slots[i].map((e) => { const [x] = centerOf(e), life = lifelines.find((l) => Math.abs(l.el.x - x) < NEAR * scale); return inGroup(e, life?.el.groupIds?.[0] ?? null); });
   });
 
-  const made = updateBoundArrows(slots.flat());
+  // A label is where Mermaid had it along its line, where that is not the line's middle.
+  const made = updateBoundArrows(slots.flat()).map((e) => {
+    const p = seen.get(e.id);
+    if (!p || !isLinear(e)) return e;
+    const share = shareOnLine(e, p), put = lineLabelLayout({ ...e, labelAt: share }, measure), usual = lineLabelLayout(e, measure);
+    return put && usual && Math.hypot(put.x - usual.x, put.y - usual.y) > 3 * scale ? { ...e, labelAt: share } : e;
+  });
   const angle = normalizeAngle(el.angle);
-  return { elements: angle ? updateBoundArrows(rotateElements(made, new Set(made.map((e) => e.id)), centerOf(el), angle)) : made, notes: [...notes] };
+  return { elements: angle ? updateBoundArrows(rotateElements(made, new Set(made.map((e) => e.id)), centerOf(el), angle)) : made, notes: [...notes], names: changed };
 }

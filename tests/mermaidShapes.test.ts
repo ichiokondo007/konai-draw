@@ -1,4 +1,4 @@
-// The Mermaid を取り込む window's way of a Mermaid text: ordinary boxes and lines, laid out konai's way.
+// A Mermaid text as ordinary boxes and lines, laid out konai's way (what releasing a diagram uses).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps } from '../src/core/ops.ts';

@@ -1778,6 +1778,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   }
   const judged = new Set(asSeen.size ? changed.filter((el) => !asSeen.has(el.id)) : changed);
   const said = notesFor(els, judged, ctx.measure, paper ?? ctx.background);
+  // (Of a diagram taken apart as it was seen, only words that lie on each other.)
+  if (asSeen.size) said.warnings.push(...notesFor(els, new Set(changed.filter((el) => asSeen.has(el.id))), ctx.measure, paper ?? ctx.background).warnings.filter((w) => w.startsWith('text over text')));
   // A drawing put together by hand that one of the kinds draws in one operation: said once, as a hint.
   const kindHint = kinds || ctx.kinds?.length ? null : kindFor(els, judged);
   if (kindHint) said.hints.push(kindHint);

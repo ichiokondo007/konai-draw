@@ -82,16 +82,30 @@ export const unreadableWords = (f: MermaidFailure): string => (f.code === 'unsup
 /** What the warnings of a release begin with (ops.ts). */
 export const RELEASED = 'mermaid: released: ';
 /** The words the release of a diagram begins its notes with (mermaidRelease.ts), by what they are of. */
-export const RELEASE_NOTES = { words: 'words left out: ', looks: 'not kept: ', keys: 'keys the drawing already has: ', lines: 'lines tied to the diagram now end where they are' } as const;
-/** A release said to a person, shortly, from its warnings: with what did not come along. */
-export function releasedWords(warnings: readonly string[]): string {
+export const RELEASE_NOTES = { words: 'words left out: ', gone: 'lines left out: ', looks: 'not kept: ', keys: 'names changed to be keys: ', lines: 'lines tied to the diagram now end where they are' } as const;
+/** What a note of a release is about (its words: mermaid.ts, mermaidKinds.ts, mermaidTakeApart.ts), to a person. */
+const SAID: readonly (readonly [RegExp, string])[] = [
+  [/lines with no head/, '矢じりの無い線や × の線（矢印になりました）'], [/round (or|and) crossed/, '丸や × の線の端（矢じりになりました）'],
+  [/open triangles/, '白抜きの三角とひし形（塗った三角になりました）'], [/dashes of relations/, '関係の点線'], [/may be none/, '「0 か 1」「1 以上」の区別'],
+  [/shapes of the nodes|is drawn as|shape .*(left out|not known)/, '箱の形'], [/icons and classes/, 'アイコンやクラス'], [/static members/, 'static の下線'], [/abstract members/, 'abstract の斜体'],
+  [/bold, slanted/, '太字・斜体・下線'], [/\bclick\b/, 'クリックの動き'], [/unseen link/, '見えない線'], [/\bdirection\b/, '囲みの中の向き'], [/\btitle\b/, '題'],
+  [/linkStyle|classDef|\bclass\b|\bstyle\b|only fill and stroke|colour|stroke:none/, '色や線の指定'], [/could not be read|is not drawn|transform/, '読めなかった形'],
+];
+const MOST_SAID = 4;
+/**
+ * A release said to a person, shortly, from its warnings: what did not come along, by name. `outside`: the lines tied
+ * to the diagram, as a person knows them.
+ */
+export function releasedWords(warnings: readonly string[], outside: readonly string[] = []): string {
   const notes = warnings.filter((w) => w.startsWith(RELEASED)).map((w) => w.slice(RELEASED.length));
-  const of = (start: string): string | undefined => notes.find((w) => w.startsWith(start))?.slice(start.length);
-  const words = of(RELEASE_NOTES.words), looks = of(RELEASE_NOTES.looks);
-  const unread = notes.filter((w) => !Object.values(RELEASE_NOTES).some((start) => w.startsWith(start))).length;
+  const of = (start: string): string => notes.find((w) => w.startsWith(start))?.slice(start.length) ?? '';
+  const words = of(RELEASE_NOTES.words), quoted = [...words.matchAll(/"(?:[^"\\]|\\.)*"/g)].map(([w]) => `「${String(JSON.parse(w))}」`), more = / and (\d+) more$/.exec(words)?.[1];
+  const others = notes.filter((w) => ![RELEASE_NOTES.words, RELEASE_NOTES.gone, RELEASE_NOTES.keys, RELEASE_NOTES.lines].some((start) => w.startsWith(start)));
+  const looks = new Set(others.flatMap((w) => { const names = SAID.filter(([about]) => about.test(w)).map(([, name]) => name); return names.length ? names : ['ほかの書き方']; }));
   const said = [
-    ...(words === undefined ? [] : [`落ちた文字: ${words}`]), ...(unread ? [`読み飛ばした書き方 ${unread} 件`] : []),
-    ...(looks === undefined ? [] : [`引き継げない見た目 ${looks.split('; ').length} 件`]), ...(of(RELEASE_NOTES.lines) === undefined ? [] : ['外からの線の結びは外れました']),
+    ...(quoted.length ? [`落ちた文字: ${quoted.join('')}${more ? `ほか ${more} 件` : ''}`] : []), ...(of(RELEASE_NOTES.gone) ? [`落ちた線: ${of(RELEASE_NOTES.gone)} 本`] : []),
+    ...(looks.size ? [`引き継げないもの: ${[...looks].slice(0, MOST_SAID).join('、')}${looks.size > MOST_SAID ? `、ほか ${looks.size - MOST_SAID} 件` : ''}`] : []),
+    ...(outside.length ? [`外からの線の結びが外れました: ${outside.length > 2 || outside.includes('') ? `${outside.length} 本` : outside.join('、')}`] : []),
   ];
-  return `図形にしました${said.length ? `（${said.join('、')}）` : ''}`;
+  return `図形にしました${said.length ? `（${said.join('。')}）` : ''}`;
 }

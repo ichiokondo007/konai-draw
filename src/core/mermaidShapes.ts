@@ -5,8 +5,8 @@
 import { MAX_MERMAID_TEXT, parseMermaid } from './mermaid.ts';
 import { parseMermaidKind } from './mermaidKinds.ts';
 
-/** `op`: for applyOps, a place (x, y) still to be added where one is wanted. `notes`: what the text says that is left out. */
-export type MermaidShapes = { ok: true; op: Record<string, unknown>; notes: string[] } | { ok: false; error: string };
+/** `op`: for applyOps, a place (x, y) still to be added where one is wanted. `notes`: what the text says that is left out. `names`: what the text calls its things → their keys, where the picture does not tell (a mind map). */
+export type MermaidShapes = { ok: true; op: Record<string, unknown>; notes: string[]; names?: [string, string][] } | { ok: false; error: string };
 
 export function mermaidShapes(text: string): MermaidShapes {
   if (text.length > MAX_MERMAID_TEXT) return { ok: false, error: `the text is at most ${MAX_MERMAID_TEXT} characters` };
