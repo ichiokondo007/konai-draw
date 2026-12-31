@@ -536,7 +536,9 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
       const seen = new Set([mark.id]), out: At[] = [];
       for (let front = [mark.id]; front.length;) {
         const ids = front.flatMap(next);
-        out.push(...ids.map((id) => boxOfId.get(id)).filter((b): b is string => b !== undefined).map((box) => ({ box, frame: frameOf(mark, box) })));
+        // (Two lines straight to one box are two; two ways through a choice are one mark's.)
+        const direct = front[0] === mark.id;
+        for (const id of ids) { const box = boxOfId.get(id); if (box !== undefined && (direct || !out.some((x) => x.box === box))) out.push({ box, frame: frameOf(mark, box) }); }
         front = [...new Set(ids)].filter((id) => !boxOfId.has(id) && !seen.has(id));
         for (const id of front) seen.add(id);
       }
@@ -544,7 +546,13 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     };
     const from = marks.filter((m) => !comes.has(m.id)).flatMap((m) => at(m, (id) => steps.get(id) ?? []));
     const to = marks.filter((m) => !steps.has(m.id)).flatMap((m) => at(m, (id) => [...steps].filter(([, next]) => next.includes(id)).map(([o]) => o)));
-    const aimless = marks.filter((m) => (steps.get(m.id) ?? []).some((id) => steps.get(id)?.includes(m.id)));
+    /** A mark with a line that has no head, or two (but a choice, which arrows reach and leave). */
+    const aimless = marks.filter((m) => {
+      const at = lines.filter((l) => l.startBinding && l.endBinding && [l.startBinding.elementId, l.endBinding.elementId].includes(m.id));
+      const plain = at.filter((l) => (l.type === 'line' && !l.startArrowhead && !l.endArrowhead) || (!!l.startArrowhead && l.endArrowhead !== null)), arrows = at.filter((l) => !plain.includes(l));
+      const goesIn = (l: LinearElement): boolean => ((l.startArrowhead ? l.startBinding : l.endBinding)?.elementId === m.id);
+      return plain.length > 0 && !(arrows.some(goesIn) && !arrows.every(goesIn));
+    });
     if (aimless.length) check(false, 'a line at a start or end mark says no direction');
     const boxesIn = (all: readonly At[], frame: string): string[] => all.filter((x) => x.frame === frame).map((x) => x.box);
     compare(expect.starts ?? [], boxesIn(from, ''), 'start');

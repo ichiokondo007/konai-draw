@@ -70,6 +70,9 @@ test('a state diagram that is wrong does not pass', async () => {
   await fails('state', 'its frame ends elsewhere', inFrame('    fix --> [*]'), /end mark at fix in site/);
   await fails('state', 'its frame ends elsewhere too', inFrame('    pub --> [*]\n    fix --> [*]'), /end mark at fix in site/);
   await passes('state', 'the frame with its own start and end', inFrame('    [*] --> pub\n    pub --> [*]', [['review --> pub: 承認', 'review --> site: 承認'], ['pub --> gone: 取り下げ', 'site --> gone: 取り下げ']]));
+  await passes('state', 'the frame begins by two ways through choices', inFrame('    state c <<choice>>\n    state a <<choice>>\n    state b <<choice>>\n    [*] --> c\n    c --> a\n    c --> b\n    a --> pub\n    b --> pub'));
+  await fails('state', 'two marks begin the frame at one state by choices', inFrame('    state c <<choice>>\n    [*] --> c\n    c --> pub\n    state d <<fork>>\n    d --> pub'), /two start marks at one state in site/);
+  await passes('state', 'arrows to a choice and back', more('state', '  state c <<choice>>\n  review --> c\n  c --> review'));
   await passes('state', 'the lines at the frame, without marks in it', text('state', 'review --> pub: 承認', 'review --> site: 承認'));
   await fails('state', 'a state has a word nobody asked for', text('state', '"公開中"', '"公開中（廃止）"'), /pub is called .*not asked for: 廃止/);
   await fails('state', 'the frame has a word nobody asked for', text('state', '"掲載"', '"掲載（停止）"'), /site is called .*not asked for: 停止/);
