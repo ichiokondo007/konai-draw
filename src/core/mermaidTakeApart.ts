@@ -11,7 +11,7 @@ import { DEFAULT_FONT } from './fonts.ts';
 import { withoutClosingRepeats } from './freeshape.ts';
 import { LABEL_PADDING, canHoldLabels, labelColor, lineLabelLayout } from './labels.ts';
 import { cornerPatch, withCorner } from './look.ts';
-import { WORDS_MIDDLE, inkForBoth, releasedWidth } from './mermaidPaint.ts';
+import { WORDS_MIDDLE, inkForBoth, releasedFill, releasedWidth } from './mermaidPaint.ts';
 import type { Painted, PaintedShape } from './mermaidPaint.ts';
 import type { MermaidShapePart, MermaidTextPart, MermaidThing } from './mermaidParts.ts';
 import { centerOf, normalizeAngle, rotateElements } from './rotate.ts';
@@ -267,7 +267,7 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
     const b = union(figures.map(({ f }) => f.box)), [outer] = figures, ground = figures.findLast(({ p }) => p.paint.fill !== null)?.p ?? outer.p;
     const words = wordsOf(t.texts), ink = inkWith(outer.p, words), title = ink !== null ? words.map((w) => w.text).join('\n') : '';
     const frame = boxShape('rectangle', b, { ...outer.p, paint: { ...ground.paint, stroke: outer.p.paint.stroke, width: outer.p.paint.width, dash: outer.p.paint.dash } }, outer.f.form === 'rect' ? outer.f.radius : 0);
-    const made = named({ ...frame, ...(ink === null ? {} : { strokeColor: ink }), backgroundColor: ground.paint.paper ? 'transparent' : frame.backgroundColor, ...(title ? { labels: { topLeft: title }, labelSize: words[0].size / EDGE_SCALE, labelFont: font } : {}) }, name);
+    const made = named({ ...frame, ...(ink === null ? {} : { strokeColor: ink }), backgroundColor: releasedFill(outer.p.paint, ground.paint.fill, ground.paint.paper), ...(title ? { labels: { topLeft: title }, labelSize: words[0].size / EDGE_SCALE, labelFont: font } : {}) }, name);
     // (The lines between the parts of a state that run side by side.)
     const lines: DrawElement[] = [...all.filter(({ f }) => !closed(f)).flatMap(({ p, f }) => shapes(p, f)), ...(title ? [] : words.map((w) => named(textElement(w), name === undefined ? undefined : `${name}#title`)))], group = lines.length ? randomId(rng) : null;
     out.push(...[made, ...lines].map((e) => inGroup(e, group)));

@@ -16,7 +16,7 @@ import { DEFAULT_LINE_LABEL_SIZE, LINE_LABEL_GAP, canHoldLabels, labelBoxes, lab
 import { renderMermaid } from './mermaidEngine.ts';
 import { RELEASE_NOTES, unlooked, unreadable } from './mermaidNotes.ts';
 import { mermaidSet, USUAL_SIZE } from './mermaidElement.ts';
-import { inkForBoth, paintMermaid, releasedWidth, writtenItself } from './mermaidPaint.ts';
+import { inkForBoth, paintMermaid, releasedFill, releasedWidth, writtenItself } from './mermaidPaint.ts';
 import type { Painted, PaintedShape, PaintedText } from './mermaidPaint.ts';
 import { faultOf, partsOrWhy } from './mermaidParts.ts';
 import type { MermaidPart, MermaidParts, MermaidThing } from './mermaidParts.ts';
@@ -250,7 +250,8 @@ function dressed(op: Fields, painted: readonly Painted[], elements: readonly Dra
     // (A person's name is under it in the picture, on it in konai's.)
     const ink = inkOf(main, words, outline.some((q) => /\bactor-man\b/.test(q.part.role)) && !main.paper && main.ground ? [main.ground] : undefined);
     if (ink === null) return null;
-    looks.set(made, { ...line(main, ink), backgroundColor: main.paper || main.fill === null ? 'transparent' : main.fill, ...(main.paper ? {} : { fillStyle: main.fillStyle, ...(main.fillDensity === undefined ? {} : { fillDensity: main.fillDensity }), ...(main.fillAngle === undefined ? {} : { fillAngle: main.fillAngle }) }) });
+    const backgroundColor = releasedFill(main);
+    looks.set(made, { ...line(main, ink), backgroundColor, ...(main.paper && backgroundColor === 'transparent' ? {} : { fillStyle: main.fillStyle, ...(main.fillDensity === undefined ? {} : { fillDensity: main.fillDensity }), ...(main.fillAngle === undefined ? {} : { fillAngle: main.fillAngle }) }) });
     boxes.set(thing.id, made);
     const life = shapes.find((q) => /\bactor-line\b/.test(q.part.role)), led = keyed.get(`${String(key)}.life`);
     if (life?.stroke && led) looks.set(led, line(life));

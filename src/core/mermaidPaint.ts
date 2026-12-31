@@ -303,3 +303,5 @@ export function inkForBoth(line: PaintedShape, words: readonly Pick<PaintedText,
 }
 /** How wide a line is drawn once it is released: a mind map's branch as a usual line — thick, konai's short curves have rough edges. */
 export const releasedWidth = (q: PaintedShape): number => (/\bmindmap-edges\b/.test(q.part.thing?.section ?? '') && !q.part.strokeWidth.said ? q.width / Math.min(THICKEST, Math.max(1, (q.part.strokeWidth.value ?? USUAL_WIDTH) / USUAL_WIDTH)) : q.width);
+/** The fill of a box once it is released: of the paper only (`fill`: what it is filled with) it has none, but where it lies on another colour, which would show through. */
+export const releasedFill = (box: PaintedShape, fill: string | null = box.fill, paper = box.paper): string => (fill === null || (paper && box.on.every((c) => c === fill)) ? 'transparent' : fill);

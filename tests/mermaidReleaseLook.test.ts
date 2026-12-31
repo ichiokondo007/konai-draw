@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { applyOps } from '../src/core/ops.ts';
 import { isLinear } from '../src/core/bindings.ts';
 import { DEFAULT_STYLE } from '../src/core/elements.ts';
+import { fillCoverage } from '../src/core/look.ts';
 import { labelColor } from '../src/core/labels.ts';
 import { loadMermaid, renderMermaid } from '../src/core/mermaidEngine.ts';
 import { MERMAID_KINDS, createMermaidElement, mermaidSet } from '../src/core/mermaidElement.ts';
@@ -14,7 +15,7 @@ import type { Painted, PaintedShape } from '../src/core/mermaidPaint.ts';
 import { mermaidParts } from '../src/core/mermaidParts.ts';
 import { BUILTIN_THEMES } from '../src/core/theme.ts';
 import type { DrawElement, MermaidElement } from '../src/core/types.ts';
-import { contrast } from '../src/core/warnings.ts';
+import { contrast, mixed } from '../src/core/warnings.ts';
 import { tableMeasure } from '../src/mcp/measure.ts';
 
 /** Each kind, and the same with colours written in it. */
@@ -144,7 +145,7 @@ test('drawn anew konai\'s way, a simple diagram has its colours, fills, widths a
       if (!q) continue;
       const e: DrawElement | undefined = r.elements.find((x) => x.key === key);
       assert.ok(e, `${key}: ${said}`);
-      assert.deepEqual([e.strokeColor, e.strokeStyle, e.strokeWidth, e.backgroundColor], [q.stroke ?? 'transparent', q.dash, q.stroke ? q.width : e.strokeWidth, q.paper ? 'transparent' : q.fill], `${key}: ${said}`);
+      assert.deepEqual([e.strokeColor, e.strokeStyle, e.strokeWidth, e.backgroundColor], [q.stroke ?? 'transparent', q.dash, q.stroke ? q.width : e.strokeWidth, q.paper && q.on.every((c) => c === q.fill) ? 'transparent' : q.fill], `${key}: ${said}`);
       if (!q.paper) assert.deepEqual([e.fillStyle, e.fillDensity], [q.fillStyle, q.fillDensity], `${key}: ${said}`);
     }
     const lines = (list: [string, number, string][]): string[] => list.map((l) => l.join(' ')).sort();
@@ -190,4 +191,37 @@ test('what no one shape can have is taken apart: words the text writes in anothe
     const r = released(`flowchart LR\n a[Aa] -->|ww| b[Bb]${more}`);
     assert.ok(r.direction === undefined && r.elements.some((e) => e.type === 'text'), more);
   }
+});
+
+test('in a frame the text fills, the boxes and their words are seen once released, whatever theme and paper; on the paper they are not filled', () => {
+  const texts = {
+    anew: 'flowchart LR\n subgraph s[S]\n A --> B\n end\n B --> C', nested: 'flowchart TD\n subgraph s[S]\n subgraph t[T]\n A --> B\n end\n end',
+    // (A cylinder with a line to itself, a state: taken apart.)
+    apart: 'flowchart LR\n subgraph s[S]\n subgraph t[T]\n A --> A\n A --> B[(B)]\n end\n end', state: 'stateDiagram-v2\n state s {\n A --> B\n state t {\n D\n }\n }',
+  };
+  const unseen: string[] = [];
+  let seen = 0;
+  for (const [name, text] of Object.entries(texts)) for (const fill of ['#1b1b3a', '#101010', '#343a40', '#1864ab', '#2b8a3e', '#c92a2a', '#868e96', '#ffec99', '#ffffff']) {
+    const code = `${text}\n ${name === 'state' ? `classDef k fill:${fill}\n class s k` : `style s fill:${fill}`}`;
+    for (const theme of BUILTIN_THEMES) for (const background of ['#ffffff', '#16161e', '#f8f0dc']) {
+      const r = applyOps([], [{ op: 'mermaid', key: 'plan', text: code }, { op: 'mermaid', key: 'plan', release: true }], { measure: tableMeasure, now: 0, style: { ...DEFAULT_STYLE, fillStyle: 'hachure' }, font: 'konai-font', background, theme: theme.id, rng });
+      assert.ok(r.ok);
+      if (name === 'anew') assert.ok(r.direction, code);
+      const boxes = r.elements.filter((e) => 'fillStyle' in e && !isLinear(e) && e.type !== 'text');
+      for (const e of r.elements) {
+        const words = e.type === 'text' ? e.text : 'labels' in e ? Object.keys(e.labels ?? {}).join() : '';
+        if (!words) continue;
+        // What is under its middle (a frame's title: its top left): the last thing filled there, itself too.
+        const [x, y] = words === 'topLeft' ? [e.x + 6, e.y + 6] : [e.x + e.width / 2, e.y + e.height / 2], at = r.elements.indexOf(e);
+        const under = boxes.findLast((b) => r.elements.indexOf(b) <= at && b.backgroundColor !== 'transparent' && x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height);
+        const ground = !under ? background : under.fillStyle === 'solid' ? under.backgroundColor : mixed(under.backgroundColor, background, fillCoverage(under));
+        seen++;
+        if ((contrast(labelColor(e), ground) ?? 0) < 1.8) unseen.push(`${name}, ${fill}, ${theme.id} on ${background}: ${e.key ?? words} ${labelColor(e)} on ${ground}`);
+      }
+      const outer = r.elements.find((e) => e.key === 'C');
+      if (outer && !theme.roles.box?.backgroundColor) assert.equal(outer.backgroundColor, 'transparent');
+    }
+  }
+  assert.deepEqual(unseen, []);
+  assert.ok(seen > 1500);
 });
