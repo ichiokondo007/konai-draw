@@ -10,7 +10,7 @@ import type { MermaidPart, MermaidShapePart, MermaidTextPart, Said } from './mer
 import { pathStrokes } from './svgPath.ts';
 import { estimateMeasure } from './textWidth.ts';
 import type { Box, FillStyle, MermaidElement, MermaidRole, Point, StrokeStyle } from './types.ts';
-import { contrast, mixed } from './warnings.ts';
+import { contrast, inkOn, mixed } from './warnings.ts';
 
 export interface PaintedShape {
   type: 'shape';
@@ -133,7 +133,11 @@ function smaller(parts: readonly MermaidPart[], size: number | undefined): reado
  */
 export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper: string, scale = 1): Painted[] {
   const parts = smaller(given, el.labelSize), look = el.look ?? {}, thinner = Math.min(1, scale);
-  const strokeOf = (r: MermaidRole): string => look[r]?.strokeColor ?? el.strokeColor;
+  /** (With no line colour — なし — nothing of a diagram would be seen: the ink that is, instead.) */
+  const strokeOf = (r: MermaidRole): string => {
+    const c = look[r]?.strokeColor ?? el.strokeColor;
+    return c === 'transparent' ? inkOn(paper, c) : c;
+  };
   const widthOf = (r: MermaidRole): number => look[r]?.strokeWidth ?? el.strokeWidth;
   const inked = (c: string): string | null => (c === 'transparent' ? null : c);
   /** The fill of a part whose text writes none; null: the paper. */
@@ -200,7 +204,7 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
     let fill: string | null = null, onlyPaper = false, fillStyle: FillStyle = 'solid';
     const saidFill = saidOf(p.fill);
     if (p.form !== 'line' && (p.fill || (open && head))) {
-      if (inky) fill = saidFill ?? inked(inkOf(p, role));
+      if (inky) fill = saidFill ?? inkOf(p, role);
       else if (open) { fill = saidFill ?? paper; onlyPaper = !saidFill; }
       else {
         const back = saidFill ?? backOf(role);
@@ -219,7 +223,7 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
     const wide = Math.min(MAX_WIDTH, p.strokeWidth.said ? raw : head ? Math.min(usual, HEAD_WIDTH) : divider ? Math.max(THINNEST, usual * THIN)
       : role === 'line' && raw > USUAL_WIDTH ? usual * Math.min(THICKEST, raw / USUAL_WIDTH) : usual);
     const width = Math.round(wide * thinner * 1000) / 1000;
-    let stroke = p.stroke && width > 0 ? saidOf(p.stroke) ?? inked(inkOf(p, role)) : null;
+    let stroke = p.stroke && width > 0 ? saidOf(p.stroke) ?? inkOf(p, role) : null;
 
     const density = look[role]?.fillDensity ?? el.fillDensity, angle = look[role]?.fillAngle ?? el.fillAngle;
     const lined = fillStyle === 'solid' ? {} : { ...(density === undefined ? {} : { fillDensity: density }), ...(angle === undefined ? {} : { fillAngle: angle }) };

@@ -190,10 +190,15 @@ test('colours the text writes: lines as written, words only where they cannot be
   assert.deepEqual([one(words(all, 'B')).color, one(words(all, 'B')).was], ['#999999', null]);
 });
 
-test('no outline picked: none is drawn, the words stay', async () => {
-  const all = await painted('flowchart LR\n a[A]', { strokeColor: 'transparent', backgroundColor: '#ffcccc' });
-  assert.equal(one(shapes(all)).stroke, null);
-  assert.equal(one(words(all)).color, INK);
+test('no line colour (なし), the element\'s or a role\'s: lines and words are in the ink that is seen on the paper', async () => {
+  const none = { strokeColor: 'transparent' }, roles = { box: none, frame: none, line: none, text: none, note: none };
+  for (const [paper, ink] of [['#ffffff', INK], ['#1f2937', '#ffffff']]) for (const look of [none, { strokeColor: '#ff0000', look: roles }]) {
+    for (const text of [`---\ntitle: T\n---\n${FLOW}`, 'sequenceDiagram\n A->>B: x\n loop L\n B-->>A: y\n end', 'erDiagram\n A ||--o{ B : has\n A { int x PK }']) {
+      const all = await painted(text, look, paper);
+      assert.deepEqual([...new Set([...shapes(all).flatMap((p) => p.stroke ?? []), ...words(all).map((t) => t.color)])], [ink], text);
+      assert.ok(shapes(all, (p) => p.role === 'line' && p.stroke !== null).length && shapes(all, (p) => p.role === 'box' && p.stroke !== null).length);
+    }
+  }
 });
 
 test('a number of a message is seen on its dot', async () => {
