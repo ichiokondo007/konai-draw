@@ -131,17 +131,31 @@ test('a theme\'s font is laid on; a style copied takes the size and the font alo
   assert.equal('labelSize' in box && box.labelSize, 40);
 });
 
-test('words bigger than 20 are broken where those of 20 are, unless the text says how wide', () => {
-  const lines = (text: string, size: number): string[] => { const r = renderMermaid(text, { size }); assert.ok(r.ok); return mermaidParts(r).parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])); };
-  for (const text of ['flowchart LR\n a["注文を受け付けると返事をするとても長い文"]', 'stateDiagram-v2\n state "注文を受け付けると返事をするとても長い文" as x', 'mindmap\n root["注文を受け付けると返事をするとても長い文"]']) {
-    assert.ok(lines(text, 20).length > 1);
-    for (const size of [28, 72]) assert.deepEqual(lines(text, size), lines(text, 20), text);
+const linesOf = (text: string, size?: number): string[] => { const r = renderMermaid(text, size === undefined ? {} : { size }); assert.ok(r.ok, r.ok ? '' : r.reason); return mermaidParts(r).parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])); };
+
+test('whatever their size, the words of a box are broken where those of 14 are, unless the text says how wide', () => {
+  const long = '注文を受け付けると返事をするとても長い文です and long words here too';
+  for (const text of [`flowchart LR\n a["${long}"] --> b{"${long}"}\n b --> c[注文を受け付ける]`, `stateDiagram-v2\n state "${long}" as x`, `erDiagram\n A["${long}"]\n A ||--o{ B : x`, `mindmap\n root["${long}"]\n  (${long})\n   ((${long}))`]) {
+    const was = linesOf(text);
+    assert.ok(was.length > 3, text);
+    for (const size of [10, 12, 14, 16, 20, 28, 72]) assert.deepEqual(linesOf(text, size), was, `${size}: ${text}`);
   }
-  assert.equal(lines('%%{init: {"flowchart": {"wrappingWidth": 5000}}}%%\nflowchart LR\n a["注文を受け付けると返事をするとても長い文"]', 40).length, 1);
+  assert.ok(linesOf('flowchart LR\n c[注文を受け付ける]', 20).includes('注文を受け付ける'));
+  assert.equal(linesOf(`%%{init: {"flowchart": {"wrappingWidth": 5000}}}%%\nflowchart LR\n a["${long}"]`, 40).length, 1);
+});
+
+test('a sequence diagram that asks for its words to be broken: the same; one that does not keeps the room between its people', () => {
+  const long = '注文を受け付けると返事をするとても長い文です', text = `sequenceDiagram\n participant A as wrap:${long}\n A->>B: wrap:${long}\n Note over A,B: wrap:${long}`;
+  assert.ok(linesOf(text).length > 8);
+  for (const size of [10, 20, 28, 72]) assert.deepEqual(linesOf(text, size), linesOf(text), `${size}`);
+  const [old, now] = [14, 20].map((size) => { const r = renderMermaid('sequenceDiagram\n A->>B: x', { size }); assert.ok(r.ok); return r.width; });
+  assert.equal(now, old);
 });
 
 test('a new diagram is no bigger than its words are: shown whole in a window, they are not smaller than those of 14 were', () => {
-  for (const [kind, text] of Object.entries(TEXTS)) {
+  const long = '注文を受け付けると返事をするとても長い文です and long words here too';
+  const full = { boxes: `flowchart LR\n a["${long}"] --> b{"${long}"}\n b --> c[注文を受け付ける]`, map: `mindmap\n root["${long}"]\n  (${long})\n   ((${long}))`, talk: `sequenceDiagram\n A->>B: wrap:${long}\n Note over A: wrap:${long}` };
+  for (const [kind, text] of Object.entries({ ...TEXTS, ...full })) {
     const [old, now] = [14, 20].map((size) => { const r = renderMermaid(text, { size }); assert.ok(r.ok); return r; });
     assert.ok(Math.max(now.width / old.width, now.height / old.height) <= 20 / 14 + 0.01, `${kind} ${now.width / old.width} ${now.height / old.height}`);
   }

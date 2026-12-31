@@ -9,7 +9,7 @@ import type { Mermaid, MermaidError } from '@mermaid-js/mermaid-base';
 import { LINE_HEIGHT } from './elements.ts';
 import { DEFAULT_FONT } from './fonts.ts';
 import { MAX_MERMAID_TEXT } from './mermaid.ts';
-import { MERMAID_KINDS, NEW_SIZE, USUAL_SIZE } from './mermaidElement.ts';
+import { MERMAID_KINDS, USUAL_SIZE } from './mermaidElement.ts';
 import type { MermaidKind, MermaidSet } from './mermaidElement.ts';
 import { tableMeasure } from './textWidth.ts';
 
@@ -73,10 +73,18 @@ function measurerOf(family: string): Measurer {
  */
 const THEMES: readonly { theme: 'default' | 'forest' | 'dark'; bigger: number; strokeWidth?: number; clusterStrokeWidth?: number }[] = [{ theme: 'default', bigger: 0 }, { theme: 'forest', bigger: 0.01, strokeWidth: 3, clusterStrokeWidth: 3 }, { theme: 'dark', bigger: 0.02, strokeWidth: 5, clusterStrokeWidth: 5 }];
 
-/** Where Mermaid breaks the words of a box (its own px, whatever their size): for words bigger than a new diagram's as much further, else the biggest would stand one letter to a line. */
-function widthsFor(size: number) {
-  const k = size / NEW_SIZE, wide = { wrappingWidth: 120 * k };
-  return k <= 1 ? {} : { flowchart: wide, state: wide, er: wide, mindmap: { maxNodeWidth: 200 * k } };
+/** A sequence diagram that asks for its words to be broken (`wrap: true`, `%%{wrap}%%`, `wrap:` before a text). */
+const WRAPS = /\bwrap\b/i;
+
+/**
+ * Where Mermaid breaks words (its own px, whatever their size), as much further as they are bigger than its 14: a line
+ * breaks where it does at 14, whatever the size. The room around the words stays. (Mermaid has no setting for the words
+ * of a line and a state's note: 200 px. In a sequence diagram what is broken goes by the boxes' width and distance.)
+ */
+function widthsFor(size: number, text: string) {
+  if (size === USUAL_SIZE) return {};
+  const k = (size / USUAL_SIZE) * (1 + 1e-9), wide = { wrappingWidth: 120 * k };
+  return { flowchart: wide, state: wide, er: wide, mindmap: { maxNodeWidth: Math.max(120, 200 * k) }, ...(WRAPS.test(text) ? { sequence: { width: 150 * k, actorMargin: 50 * k, wrapPadding: 10 * k } } : {}) };
 }
 
 let loaded: Mermaid | null = null;
@@ -122,7 +130,7 @@ export function renderMermaid(text: string, set: MermaidSet = {}): MermaidResult
   const mermaid = loaded, { size = USUAL_SIZE, font = DEFAULT_FONT } = set;
   /** `ours`: in that theme whatever the text names. */
   const draw = ({ theme, bigger, ...vars }: (typeof THEMES)[number], ours: boolean) => mermaid.renderSync(text, {
-    config: { theme, ...widthsFor(size), ...(ours ? { secure: ['theme'] } : {}), themeVariables: { fontSize: `${size + bigger}px`, ...vars }, ...(font === DEFAULT_FONT ? {} : { measurer: measurerOf(font) }) },
+    config: { theme, ...widthsFor(size, text), ...(ours ? { secure: ['theme'] } : {}), themeVariables: { fontSize: `${size + bigger}px`, ...vars }, ...(font === DEFAULT_FONT ? {} : { measurer: measurerOf(font) }) },
   });
   try {
     const drawn = draw(THEMES[0], false);
