@@ -1,6 +1,7 @@
 // A Mermaid diagram released from its right-click menu: asked once, then its boxes, lines and texts take its place,
 // chosen, as one undo step. How it is done is core/mermaidRelease.ts's, through the operations entry point.
 import { loadMermaid, renderMermaid } from '../core/mermaidEngine.ts';
+import { mermaidSet } from '../core/mermaidElement.ts';
 import { releasedWords, unreleasedWords } from '../core/mermaidNotes.ts';
 import { isLinear } from '../core/bindings.ts';
 import type { DrawElement, LinearElement, MermaidElement } from '../core/types.ts';
@@ -28,7 +29,7 @@ export function installMermaidRelease(editor: Editor): void {
       // (Said below: the text cannot be drawn.)
     }
     // One that cannot be drawn is not asked about: it stays as it is.
-    const drawn = renderMermaid(el.code);
+    const drawn = renderMermaid(el.code, mermaidSet(el));
     if (!drawn.ok) {
       editor.toast(unreleasedWords(drawn));
       return;

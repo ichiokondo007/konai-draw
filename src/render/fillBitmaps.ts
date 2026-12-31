@@ -61,6 +61,8 @@ export interface FillJob<R = unknown> {
   key: string;
   /** The element's corner (unturned scene coordinates): what the fill moves with. */
   anchor: readonly [number, number];
+  /** Where it is in the scene, when the context is not in scene coordinates (the anchor is not, then). */
+  place?: readonly [number, number];
   /** A box the fill's lines stay in (unturned scene coordinates; see drawablesBounds). */
   bounds: Box;
   /** Draws the fill, as it would be drawn on the screen, on the context given. */
@@ -202,13 +204,13 @@ export function createFillBitmaps<R>(host: FillBitmapsHost<R>): FillBitmaps<R> {
       const alpha = ctx.globalAlpha;
       if (![m.a, m.b, m.c, m.d, m.e, m.f, alpha].every(Number.isFinite)) return false;
       const look = `${job.key}|${q(m.a)},${q(m.b)},${q(m.c)},${q(m.d)}|${q(alpha)}`;
-      const [ax, ay] = job.anchor;
+      const [ax, ay] = job.anchor, [placeX, placeY] = job.place ?? job.anchor;
       now.set(job.id, look);
       let entry = entries.get(job.id);
       // Another look: its tiles are of no use.
       if (entry && entry.look !== look) { forget(entry); entry = undefined; }
       let again = false;
-      if (entry && (entry.placeX !== ax || entry.placeY !== ay)) {
+      if (entry && (entry.placeX !== placeX || entry.placeY !== placeY)) {
         if (remake) { forget(entry); entry = undefined; again = true; } else moved = true;
       }
       // The anchor on the screen.
@@ -226,7 +228,7 @@ export function createFillBitmaps<R>(host: FillBitmapsHost<R>): FillBitmaps<R> {
         // A pixel more on every side: a line's soft edge.
         const left = Math.floor(phaseX + minX) - 1, top = Math.floor(phaseY + minY) - 1;
         entry = {
-          id: job.id, look, placeX: ax, placeY: ay, phaseX, phaseY, left, top,
+          id: job.id, look, placeX, placeY, phaseX, phaseY, left, top,
           width: Math.ceil(phaseX + maxX) + 1 - left, height: Math.ceil(phaseY + maxY) + 1 - top, names: new Set(), used: frame,
         };
         // Kept even with nothing of it in sight: when it comes into sight (a pan), its tiles are made then.

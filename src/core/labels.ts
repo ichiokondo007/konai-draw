@@ -131,7 +131,8 @@ export function lineLabelLayout(el: LinearElement, measure: MeasureFn): LabelLay
   return { ...base, align: 'left', x: ax + LINE_LABEL_GAP, y: ay - total / 2 };
 }
 
-const isSize = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 400;
+/** A size of words as a file may give it. */
+export const isSize = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 400;
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= MAX_LABEL;
 
 /** A shape's label fields read from a file: known positions with text only, a positive size, a known font. */

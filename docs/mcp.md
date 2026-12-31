@@ -87,7 +87,7 @@ Windows で気をつけること：
 - まとめて図を作る（`diagram`）：箱（`nodes`）・線（`edges`）・囲み枠（`groups`）と向き（`layout`：`TB`・`LR`・`BT`・`RL`）を 1 つで渡すと、座標なしで図ができます。箱には名前（`key`）を付けます。2 回目以降は、同じ `key` の箱・線・枠は書いた項目だけ直し、新しい `key` は足し、書かなかったものは触りません（消すときは「消して」と頼みます。`delete` に `key` を書きます）。更新すると、名前の付いた箱は並べ直されます。向きは図に保存されるので、書かなければ前と同じ向きです。位置を変えたくないときは `layout: "keep"`（新しい箱は、つながる相手の下に置かれます）。アイコン（`icon`）を書くと、箱の中に絵が入ります。文字・付箋・表は今までどおり `create` で作ります（`key` を付ければ線でつなげます）。
 - Mermaid の図を置く（`mermaid`）：Mermaid の文をそのまま渡すと、手書き風の **1 つの図** になります（`{ op: "mermaid", key: "plan", text: "flowchart LR\n  web[Web] --> db[(DB)]" }`。アプリの「Mermaid 図…」で作る図と同じ物）。描ける種類は `flowchart`・`sequenceDiagram`・`erDiagram`・`mindmap`・`stateDiagram`・`classDiagram`。
   - 場所は `x`・`y`（省くと、空の図では原点、要素があれば右隣）。向きは文に書きます（`layout`・`theme` などは受けません）。
-  - 色：文に書いた色で効くのは明るい塗りだけです。線と文字は 1 色で、`update` の `strokeColor` で変えます。文の色（`style`・`classDef`・`linkStyle`・`themeVariables` など）を描かなかったときは、`warnings` に `mermaid: colours of the text not drawn: …` と出ます。
+  - 色：文に書いた色（`style`・`classDef`・`linkStyle`・`rect`・テーマなど）はそのまま出ます。書いていない線と文字は `update` の `strokeColor` で変えます。文に書いた文字の色が下の色に紛れて見えないときは、見える色で描き、`warnings` に `mermaid: words in a colour of the text that cannot be seen …` と出ます。
   - 直す：`describe` がその図の `kind` と `text` を返すので、文の全体を直して、同じ `key`（無ければ要素の id）で渡します。左上の位置と倍率はそのままです。
   - 読めない文は `mermaid: line 3, column 5: 理由` のように断り、何も置きません。ほかの種類（`gantt` など）も断ります。
   - 図形にする（解除）：`{ op: "mermaid", key: "plan", release: true }`。文の id が `key` になり（線は `from>to`。もうある `key` は `id-2`。変えた名前は `warnings` に出ます）、続けて `diagram`・`update` で直せます。並べ直すと文字や線が落ちる・重なる図（シーケンス図の枠・ノート・番号、自分への線、同じ 2 つの箱の間の何本もの線など）は、見えたままの形・線・文字に分かれ、`sequence` などの型では直せません。外から結んでいた線は、端を今の位置に残して結びが外れます。引き継げなかった物は `warnings` に `mermaid: released: …` と出ます。描けない文は断り、何も変えません。`undo` で戻ります。

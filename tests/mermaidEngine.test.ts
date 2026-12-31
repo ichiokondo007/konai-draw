@@ -6,7 +6,7 @@ import { loadMermaid, mermaidLoaded, renderMermaid } from '../src/core/mermaidEn
 import type { MermaidDrawn } from '../src/core/mermaidEngine.ts';
 import { MERMAID_KINDS } from '../src/core/mermaidElement.ts';
 import type { MermaidKind } from '../src/core/mermaidElement.ts';
-import { INK, PAPER, mermaidParts } from '../src/core/mermaidParts.ts';
+import { mermaidParts } from '../src/core/mermaidParts.ts';
 import { tableMeasure } from '../src/core/textWidth.ts';
 
 /** One text of each kind: its size at 1:1 (it changes only with Mermaid's version or konai's widths), marks it carries, and the same text broken. */
@@ -110,7 +110,7 @@ test('a line of a failure counts from the top of the text, front matter included
 });
 
 test('what a text asks for besides its kind (a theme) is loaded with it', async () => {
-  const text = '%%{init: {"theme":"dark"}}%%\nflowchart LR\n  a --> b';
+  const text = '%%{init: {"theme":"neutral"}}%%\nflowchart LR\n  a --> b';
   await loadMermaid();
   const before = renderMermaid(text);
   assert.deepEqual([before.ok, !before.ok && before.code], [false, 'not-loaded']);
@@ -129,22 +129,20 @@ test('text is measured by konai\'s table of widths (core/textWidth.ts), in konai
   assert.deepEqual(box('認'.repeat(8)), box('認'));
 });
 
-test('the parts: konai\'s ink and paper, a light ground kept, arrowheads filled, lines of text one part each', async () => {
+test('the parts: shapes with their colours as the SVG has them, arrowheads filled, lines of text one part each', async () => {
   await loadMermaid();
   const flow = mermaidParts(drawn('flowchart LR\n  a["`**bold** and plain\nsecond`"] -.-> b\n  style b fill:#ffec99,stroke:#ff0000').svg);
   const texts = flow.parts.filter((p) => p.type === 'text');
-  assert.deepEqual(texts.map((p) => [p.text, p.bold, p.anchor, p.color]), [['bold and plain', false, 'middle', INK], ['second', false, 'middle', INK], ['b', false, 'middle', INK]]);
+  assert.deepEqual(texts.map((p) => [p.text, p.bold, p.anchor]), [['bold and plain', false, 'middle'], ['second', false, 'middle'], ['b', false, 'middle']]);
   assert.ok(texts[0].y < texts[1].y && texts[0].x === texts[1].x);
   const shapes = flow.parts.filter((p) => p.type === 'shape');
   const b = shapes.find((p) => p.mark === 'n:b');
-  assert.deepEqual([b?.form, b?.fill, b?.stroke, b?.strokeWidth], ['rect', '#ffec99', INK, 2]);
+  assert.deepEqual([b?.form, b?.fill?.value, b?.stroke?.value, b?.strokeWidth.value], ['rect', '#ffec99', '#ff0000', 2]);
   const [line, head] = shapes.filter((p) => p.mark === 'e:a>b');
-  assert.deepEqual([line.form, line.fill, line.stroke, line.dash !== null, line.roughness], ['path', null, INK, true, 1]);
-  assert.deepEqual([head.fill, head.stroke, head.roughness], [INK, null, 0.4]);
-  // A dark theme's grounds are paper, so ink stays readable.
-  const dark = '%%{init: {"theme":"dark"}}%%\nflowchart LR\n  a --> b';
-  await loadMermaid([dark]);
-  for (const p of mermaidParts(drawn(dark).svg).parts) if (p.type === 'shape' && p.form === 'rect') assert.equal(p.fill, PAPER);
+  assert.deepEqual([line.form, line.fill, line.stroke !== null, line.dash], ['path', null, true, [2]]);
+  assert.deepEqual([head.fill?.value, head.stroke], [line.stroke?.value, null]);
+  // (An SVG alone says nothing of what the text wrote.)
+  assert.ok(shapes.every((p) => !p.fill?.said && !p.stroke?.said && !p.strokeWidth.said));
 });
 
 test('the parts: what the SVG holds that is not known is left out and said', () => {
@@ -200,26 +198,26 @@ test('the parts: dashes, a polyline and what is in a link are read', async () =>
     + '<path d="M0,0L9,9" stroke="#000" fill="none" stroke-dasharray="5"/><path d="M0,0L9,9" stroke="#000" fill="none" stroke-dasharray="none"/></svg>';
   const [poly, five, none] = mermaidParts(svg).parts;
   assert.ok(poly.type === 'shape' && poly.form === 'polyline' && five.type === 'shape' && none.type === 'shape');
-  assert.deepEqual([poly.points, poly.fill, poly.mark, poly.dash], [[[1, 2], [30, 4], [50, 20]], null, 'n:a', [4, 6]]);
-  assert.deepEqual([five.dash, none.dash], [[10], null]);
+  assert.deepEqual([poly.points, poly.fill, poly.mark, poly.dash], [[[1, 2], [30, 4], [50, 20]], null, 'n:a', [2, 3]]);
+  assert.deepEqual([five.dash, none.dash], [[5], null]);
   // As Mermaid writes them: a dotted link, and the cross at a lost message's end.
   await loadMermaid();
   const dotted = mermaidParts(drawn('flowchart LR\n  a -.-> b').svg).parts.find((p) => p.type === 'shape' && p.mark === 'e:a>b');
-  assert.deepEqual(dotted?.type === 'shape' && dotted.dash, [4]);
+  assert.deepEqual(dotted?.type === 'shape' && dotted.dash, [2]);
   assert.ok(mermaidParts(drawn('sequenceDiagram\n  A-xB: go').svg).parts.some((p) => p.type === 'shape' && p.form === 'polyline' && p.points.length >= 2));
 });
 
-test('the parts: a light ground is kept however its colour is written; the theme\'s white is the paper', async () => {
+test('the parts: a fill is read however its colour is written; one that is worked out in the browser is not', async () => {
   const fillOf = async (fill: string) => {
     const text = `classDiagram\n  class A\n  style A fill:${fill}`;
     await loadMermaid([text]);
     const box = mermaidParts(drawn(text).svg).parts.find((p) => p.type === 'shape' && p.mark === 'n:A');
-    return box?.type === 'shape' ? box.fill : undefined;
+    return box?.type === 'shape' ? box.fill?.value : undefined;
   };
   assert.deepEqual([await fillOf('#fec'), await fillOf('#ffeecc'), await fillOf('lightyellow'), await fillOf('#fff')], ['#ffeecc', '#ffeecc', '#ffffe0', '#ffffff']);
-  assert.deepEqual([await fillOf('#f00'), await fillOf('navy')], [PAPER, PAPER]);
-  const rect = (fill: string, root = '') => { const [p] = mermaidParts(`<svg viewBox="0 0 9 9" style="${root}"><rect width="9" height="9" stroke="#000" fill="${fill}"/></svg>`).parts; return p.type === 'shape' ? p.fill : undefined; };
-  assert.deepEqual([rect('rgb(200,255,200)'), rect('hsl(60, 100%, 90%)'), rect('transparent'), rect('var(--b)', '--b:#ffffff'), rect('var(--b)', '--b:color(from red srgb r g b)')], ['#c8ffc8', '#ffffcc', null, PAPER, PAPER]);
+  assert.deepEqual([await fillOf('#f00'), await fillOf('navy')], ['#ff0000', '#000080']);
+  const rect = (fill: string, root = '') => { const [p] = mermaidParts(`<svg viewBox="0 0 9 9" style="${root}"><rect width="9" height="9" stroke="#000" fill="${fill}"/></svg>`).parts; return p.type === 'shape' ? p.fill && p.fill.value : undefined; };
+  assert.deepEqual([rect('rgb(200,255,200)'), rect('hsl(60, 100%, 90%)'), rect('transparent'), rect('var(--b)', '--b:#ffffff'), rect('var(--b)', '--b:color(from red srgb r g b)')], ['#c8ffc8', '#ffffcc', null, '#ffffff', null]);
 });
 
 test('a text longer than Mermaid texts may be is not drawn', () => {

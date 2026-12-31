@@ -2,84 +2,78 @@
 import type { RoughCanvas } from 'roughjs/bin/canvas';
 import type { Drawable, Options } from 'roughjs/bin/core';
 import { cssFont, DEFAULT_FONT } from '../core/fonts.ts';
-import { DEFAULT_STYLE } from '../core/elements.ts';
-import { INK, PAPER } from '../core/mermaidParts.ts';
-import type { MermaidParts, MermaidShapePart, MermaidTextPart } from '../core/mermaidParts.ts';
-import type { Box, MermaidElement } from '../core/types.ts';
-import { contrast } from '../core/warnings.ts';
+import { paintMermaid } from '../core/mermaidPaint.ts';
+import type { Painted, PaintedShape, PaintedText } from '../core/mermaidPaint.ts';
+import type { MermaidParts } from '../core/mermaidParts.ts';
+import type { Box, MermaidElement, StrokeStyle } from '../core/types.ts';
 import { wrapText } from '../core/wrap.ts';
 import type { MermaidSource } from '../mermaidStore.ts';
-import { roundedRectPath } from './shared.ts';
+import { drawablesBounds } from './fillBitmaps.ts';
+import { fillOptions, roundedRectPath } from './shared.ts';
+import type { PencilBitmaps } from './shared.ts';
 
 /** The colour of what stands in for a diagram that is not drawn: its frame, and why. */
 const STAND_IN = '#868e96';
 const REASON_FONT = '12px system-ui, "Noto Sans CJK JP", sans-serif';
 const REASON_LINE = 16;
 
-/** A shape's drawable and where it goes, or a line of words. */
-type Piece = { drawable: Drawable; dx: number; dy: number } | MermaidTextPart;
-/** The pieces of a diagram in one ink on one paper, kept while the diagram stays the same (see mermaidStore.ts). */
-const pieces = new WeakMap<MermaidParts, { ink: string; paper: string; list: Piece[] }>();
-/** Words fainter than this on a light ground of the diagram's own are written in the usual ink instead (1: not seen at all). */
-const FAINT = 1.8;
+/** A shape's drawables — its fill's (`layered`: a box round them, when they are layers of pencil), its line — and where it goes; or a line of words. */
+type Piece = { id: string; fills: Drawable[]; layered: Box | null; line: Drawable | null; dx: number; dy: number } | PaintedText;
+/** The pieces of a diagram in one look on one paper, kept while the diagram stays the same (see mermaidStore.ts). */
+const pieces = new WeakMap<MermaidParts, { key: string; list: Piece[] }>();
+/** The dashes of a shape's line (as roughOptions in render.ts has them), in the drawing's px. */
+const DASHES: Readonly<Record<StrokeStyle, readonly number[] | null>> = { solid: null, dashed: [8, 8], dotted: [1.5, 6] };
 
-function drawableOf(rc: RoughCanvas, p: MermaidShapePart, ink: string, paper: string): Drawable {
+/** What of the element its pieces are made of (its place, turn and opacity are the canvas's). */
+const lookKey = (el: MermaidElement, paper: string, scale: number): string => [
+  el.strokeColor, el.backgroundColor, el.fillStyle, el.fillDensity, el.fillAngle, el.strokeWidth, el.roughness, el.labelSize, el.look ? JSON.stringify(el.look) : '', paper, Math.round(scale * 1e6),
+].join(' ');
+
+function outline(rc: RoughCanvas, { part: p, d }: PaintedShape, o: Options): Drawable {
   const g = rc.generator;
-  const o: Options = {
-    seed: p.seed, roughness: p.roughness, preserveVertices: true, stroke: p.stroke === null ? 'none' : p.stroke === INK ? ink : p.stroke, strokeWidth: p.strokeWidth || 1,
-    ...(p.fill === null ? {} : { fill: p.fill === PAPER ? paper : p.fill === INK ? ink : p.fill, fillStyle: 'solid' }),
-    ...(p.dash ? { strokeLineDash: p.dash } : {}),
-  };
   switch (p.form) {
     case 'rect': return p.radius > 0 ? g.path(roundedRectPath(p.x, p.y, p.width, p.height, p.radius), o) : g.rectangle(p.x, p.y, p.width, p.height, o);
     case 'ellipse': return g.ellipse(p.cx, p.cy, p.width, p.height, o);
     case 'line': return g.line(p.x1, p.y1, p.x2, p.y2, o);
     case 'polygon': return g.polygon(p.points, o);
     case 'polyline': return g.linearPath(p.points, o);
-    case 'path': return g.path(p.d, o);
+    case 'path': return g.path(d ?? p.d, o);
   }
 }
-
-/** The box a shape's fill covers, in the diagram's coordinates. */
-function filledBox(drawable: Drawable, dx: number, dy: number): Box | null {
-  const xs: number[] = [], ys: number[] = [];
-  for (const set of drawable.sets) if (set.type === 'fillPath') for (const op of set.ops) op.data.forEach((v, i) => (i % 2 ? ys : xs).push(v));
-  if (!xs.length) return null;
-  const x = Math.min(...xs), y = Math.min(...ys);
-  return { x: x + dx, y: y + dy, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+/** A fill's lines as wide and as far apart in the drawing as any shape's: made for the shape as big as it is there, then as much smaller as the diagram is drawn bigger. */
+function fillsOf(rc: RoughCanvas, q: PaintedShape, el: MermaidElement, scale: number): Drawable[] {
+  if (q.fill === null) return [];
+  const { fillDensity: _d, fillAngle: _a, ...rest } = el;
+  const lined = q.fillStyle === 'pencil' ? drawablesBounds([outline(rc, q, { roughness: 0, stroke: 'none', fill: q.fill, fillStyle: 'solid' })]) : { width: 0, height: 0 };
+  const like = { ...rest, fillStyle: q.fillStyle, ...(q.fillDensity === undefined ? {} : { fillDensity: q.fillDensity }), ...(q.fillAngle === undefined ? {} : { fillAngle: q.fillAngle }),
+    strokeWidth: q.width || el.strokeWidth * Math.min(1, scale), width: lined.width * scale, height: lined.height * scale };
+  return fillOptions(like, q.fill, q.part.seed).map((o) => outline(rc, q, { ...o, ...(o.fillWeight === undefined ? { roughness: q.roughness } : { fillWeight: o.fillWeight / scale }), ...(o.hachureGap === undefined ? {} : { hachureGap: o.hachureGap / scale }) }));
 }
 
-/**
- * A diagram's shapes and words in this ink on this paper. The light grounds Mermaid gives (a note, a tint) stay
- * whatever the ink, so words on one that a light ink could not be read on keep the usual ink.
- */
-function piecesOf(rc: RoughCanvas, parts: MermaidParts['parts'], ink: string, paper: string): Piece[] {
-  const grounds: { box: Box; fill: string }[] = [];
-  return parts.map((p): Piece => {
-    if (p.type === 'text') {
-      if (p.color !== INK) return p;
-      const middle = p.y - p.size * 0.35;
-      const under = grounds.findLast(({ box: b }) => p.x >= b.x && p.x <= b.x + b.width && middle >= b.y && middle <= b.y + b.height);
-      const faint = under && under.fill !== PAPER && under.fill !== INK && (contrast(ink, under.fill) ?? FAINT) < FAINT;
-      return { ...p, color: faint ? DEFAULT_STYLE.strokeColor : ink };
-    }
-    const drawable = drawableOf(rc, p, ink, paper);
-    const box = p.fill === null ? null : filledBox(drawable, p.dx, p.dy);
-    if (box && p.fill !== null) grounds.push({ box, fill: p.fill });
-    return { drawable, dx: p.dx, dy: p.dy };
+/** Counts the pieces made: a bitmap of an older one's fill is not a newer one's. */
+let making = 0;
+function piecesOf(rc: RoughCanvas, painted: readonly Painted[], el: MermaidElement, scale: number): Piece[] {
+  making++;
+  return painted.map((q, i): Piece => {
+    if (q.type === 'text') return q;
+    const dash = DASHES[q.dash], line = q.stroke === null ? null : outline(rc, q, {
+      seed: q.part.seed, roughness: q.roughness, preserveVertices: true, stroke: q.stroke, strokeWidth: q.width / scale, ...(dash ? { strokeLineDash: dash.map((v) => v / scale) } : {}),
+    });
+    const fills = fillsOf(rc, q, el, scale);
+    return { id: `${making}#${i}`, fills, layered: q.fillStyle === 'pencil' && fills.length ? drawablesBounds(fills) : null, line, dx: q.part.dx, dy: q.part.dy };
   });
 }
 
-function drawWords(ctx: CanvasRenderingContext2D, p: MermaidTextPart) {
-  ctx.font = `${p.italic ? 'italic ' : ''}${p.bold ? 'bold ' : ''}${cssFont(p.size, DEFAULT_FONT)}`;
-  ctx.fillStyle = p.color;
+function drawWords(ctx: CanvasRenderingContext2D, { part: p, color }: PaintedText, font: string) {
+  ctx.font = `${p.italic ? 'italic ' : ''}${p.bold ? 'bold ' : ''}${cssFont(p.size, font)}`;
+  ctx.fillStyle = color;
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = p.anchor === 'middle' ? 'center' : p.anchor === 'end' ? 'right' : 'left';
   ctx.fillText(p.text, p.x, p.y);
   if (!p.underline) return;
   const width = ctx.measureText(p.text).width;
   const x = p.anchor === 'middle' ? p.x - width / 2 : p.anchor === 'end' ? p.x - width : p.x, y = p.y + p.size * 0.18;
-  ctx.strokeStyle = p.color;
+  ctx.strokeStyle = color;
   ctx.lineWidth = Math.max(1, p.size / 14);
   ctx.beginPath();
   ctx.moveTo(x, y);
@@ -107,29 +101,35 @@ function drawStandIn(ctx: CanvasRenderingContext2D, el: MermaidElement, said: re
 /**
  * The diagram in the element's box: its frame only while Mermaid is being read, the frame and the reason when its
  * text cannot be drawn. Its proportions are kept: a box of others (another version of Mermaid) holds it in the
- * middle. Its lines and words are in the element's strokeColor. `background` fills the boxes that have no colour of their own (white where the picture has no ground).
+ * middle. What it is drawn with: core/mermaidPaint.ts. `background`: the paper under it (white where the picture has
+ * no ground). `bitmaps`: where pencil fills are kept (see SceneOptions.fillBitmaps).
  */
-export function drawMermaid(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: MermaidElement, source: MermaidSource | undefined, background: string) {
+export function drawMermaid(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: MermaidElement, source: MermaidSource | undefined, background: string, bitmaps?: PencilBitmaps) {
   ctx.save();
   const drawn = source?.get(el) ?? 'loading';
   if (drawn === 'loading') drawStandIn(ctx, el, []);
   else if (!drawn.ok) drawStandIn(ctx, el, ['Mermaid 図を描けません', `${drawn.line === undefined ? '' : `${drawn.line} 行目: `}${drawn.reason}`]);
   else if (drawn.width > 0 && drawn.height > 0) {
     const paper = background === 'transparent' ? '#ffffff' : background;
+    const scale = Math.min(el.width / drawn.width, el.height / drawn.height), key = lookKey(el, paper, scale);
+    if (!(scale > 0)) { ctx.restore(); return; }
     let kept = pieces.get(drawn);
-    const ink = el.strokeColor;
-    if (kept?.paper !== paper || kept.ink !== ink) {
-      kept = { ink, paper, list: piecesOf(rc, drawn.parts, ink, paper) };
-      pieces.set(drawn, kept);
-    }
-    const scale = Math.min(el.width / drawn.width, el.height / drawn.height);
+    if (kept?.key !== key) pieces.set(drawn, kept = { key, list: piecesOf(rc, paintMermaid(drawn.parts, el, paper, scale), el, scale) });
     ctx.translate(el.x + (el.width - drawn.width * scale) / 2, el.y + (el.height - drawn.height * scale) / 2);
     ctx.scale(scale, scale);
+    const font = el.labelFont ?? DEFAULT_FONT;
     for (const p of kept.list) {
-      if ('type' in p) { drawWords(ctx, p); continue; }
+      if ('type' in p) { drawWords(ctx, p, font); continue; }
       ctx.save();
       ctx.translate(p.dx, p.dy);
-      rc.draw(p.drawable);
+      // (A pencil fill is several layers of lines: kept as a bitmap, like a shape's; what it moves with is the diagram's corner.)
+      const { fills, layered } = p;
+      const put = layered && bitmaps?.enabled && bitmaps.draw(ctx, {
+        id: `${el.id}#${p.id.split('#')[1]}`, key: p.id, anchor: [-p.dx, -p.dy], place: [el.x, el.y], bounds: layered,
+        paint: (_c, tile) => { for (const d of fills) tile.draw(d); },
+      });
+      if (!put) for (const d of fills) rc.draw(d);
+      if (p.line) rc.draw(p.line);
       ctx.restore();
     }
   }

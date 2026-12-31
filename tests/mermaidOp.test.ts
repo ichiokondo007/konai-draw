@@ -92,26 +92,15 @@ test('the ``` lines round a copied text are left out, the line numbers as writte
   }
 });
 
-test('colours the text writes that are not drawn are one warning, said as written; light fills, a theme\'s own colours and the ink are not', async () => {
+test('the colours the text writes are drawn, nothing is said; words that could not be seen are drawn so that they can, and that is said', async () => {
   const said = (text: string, over: Partial<OpsContext> = {}) => run([], [{ op: 'mermaid', key: 'plan', text }], over).warnings;
-  const lost = (what: string) => [`mermaid: colours of the text not drawn: ${what} — of its colours only light fills are; update's strokeColor colours all its lines and words`];
+  const mended = (what: string) => [`mermaid: words in a colour of the text that cannot be seen on what is under them are drawn in one that can: ${what}`];
   const link = 'flowchart LR\n  a -->|yes| b';
-  assert.deepEqual(said(`${link}\n  style a fill:#c00,stroke:Red,color:#fff\n  linkStyle 0 stroke:#00f,color:green`), lost('lines #00f Red, words green #fff, fills #c00'));
-  assert.deepEqual(said(`${link}\n  classDef x fill:#fee,stroke:#F00\n  class a x`), lost('lines #F00'));
-  assert.deepEqual(said(`${link}; style a fill:#c00`), lost('fills #c00'));
-  assert.deepEqual(said('sequenceDiagram\n  rect rgb(200,0,0)\n  A->>B: x\n  end'), lost('fills rgb(200,0,0)'));
-  assert.deepEqual(said(link + [...'abcdef'].map((c) => `\n  ${c} --> z\n  style ${c} stroke:#${c}00`).join('')), lost('lines #a00 #b00 #c00 #d00 …'));
-  for (const text of [link, `${link}\n  style a fill:#fee`, `${link}\n  style a stroke:#1e1e1e,color:#1e1e1e`, 'flowchart LR\n  a[color: red] --> b[fill: blue]',
-    'flowchart LR\n  a["color: #1f2240"] -->|stroke: #1f2240| b["x\n  style b fill:#1f2240\n  box red"]', 'sequenceDiagram\n  A->>B: color: #1f2240', 'stateDiagram-v2\n  s1 : fill: #1f2240',
-    'classDiagram\n  class A {\n    color: #1f2240\n  }', 'mindmap\n  root\n    color: #1f2240']) assert.deepEqual(said(text), [], text);
-  const settings = ["%%{init: {'theme':'base','themeVariables':{'lineColor':'#00f'}}}%%\n", '---\nconfig:\n  theme: base\n  themeVariables:\n    lineColor: "#00f"\n---\n'].map((head) => head + link);
-  const forest = `%%{init: {'theme':'forest'}}%%\n${link}`;
-  await loadMermaid([...settings, forest]);
-  for (const text of settings) assert.deepEqual(said(text), lost('lines #00f'));
-  assert.deepEqual(said(forest), []);
-  // The element's colour is the one the text writes: nothing is lost.
-  const red = run(run([], [{ op: 'mermaid', key: 'plan', text: link }]).elements, [{ op: 'update', id: 'plan', set: { strokeColor: '#ff0000' } }]).elements;
-  assert.deepEqual(run(red, [{ op: 'mermaid', key: 'plan', text: `${link}\n  style a stroke:red` }]).warnings, []);
+  for (const text of [link, `${link}\n  style a fill:#c00,stroke:red,color:#fff\n  linkStyle 0 stroke:#00f,color:green`, 'sequenceDiagram\n  rect rgb(20,0,0)\n  A->>B: x\n  end',
+    'flowchart LR\n  a["color: #1f2240"] -->|stroke: #1f2240| b["x\n  style b fill:#1f2240\n  box red"]']) assert.deepEqual(said(text), [], text);
+  assert.deepEqual(said(`${link}\n  style a fill:#ff0,color:#ff3\n  style b color:#fff`), mended('#ffff33 #ffffff'));
+  assert.deepEqual(said(`${link}\n  style b color:#fff`, { background: '#101010' }), []);
+  assert.deepEqual(said(link + [...'abcdef'].map((c) => `\n  ${c} --> z\n  style ${c} fill:#fff,color:#fff${c}f${c}`).join('')), mended('#fffafa #fffbfb #fffcfc #fffdfd …'));
 });
 
 test('its colour: the theme\'s for texts; one that is seen on the paper; what Mermaid says of the text is in the warnings', () => {

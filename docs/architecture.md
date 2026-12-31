@@ -160,13 +160,13 @@ flowchart LR
 | コア | `src/core/idTags.ts` | `out/app.js`・`out/mcp.cjs` に含む | 名札（MCP の `render` の `showIds`）。要素ごとの名札の文字（`tagTexts`：`key`、無ければ重複しない長さの ID の先頭）、出力画像のピクセルでの置き場所（`placeTags`）、対応表（`tagTable`）。描くのは `src/render.ts` の `drawIdTags`。DOM なし |
 | コア | `src/core/shapes.ts` | `out/app.js`・`out/mcp.cjs` に含む | 箱の形の定義（1 か所）。一覧（`SHAPE_CATALOG`：名前・日本語の表示名・図での意味・既定の大きさ）、形ごとの描く道筋（`shapeParts`）・輪郭の多角形（`shapeOutline`）・文字の範囲（`shapeTextBox`）、エージェント向けの説明文（`SHAPE_HELP`）。描画・線のつなぎ先・当たり判定・ラベル・スタイルパネルの「形」の行・MCP の説明がここを読む。DOM なし。5.21 参照 |
 | コア | `src/core/mermaid.ts` | `out/app.js`・`out/mcp.cjs` に含む | Mermaid の `flowchart` / `graph` の文を読んで、`diagram` 操作が受け取る形（`nodes`・`edges`・`groups`・`layout`）にする `parseMermaid`。読むだけで、描かない・並べない・要素を知らない。対応しない書き方は注意（`notes`）、読めない文は行の番号つきで断る。依存なし（自前の読み取り）。DOM なし。5.22 参照 |
-| コア | `src/core/mermaidElement.ts`・`mermaidEngine.ts`・`mermaidPackages.ts`・`mermaidParts.ts`・`cssColor.ts` | `out/app.js`・`out/mcp.cjs` に含む（Mermaid 本体は MCP では別ファイル `out/mermaid.cjs`。`mermaidElement.ts` は `out/main.cjs` にも） | Mermaid 図要素。要素の作成と読み込み、文 → 本体の SVG（Mermaid を使う唯一のファイル）、SVG → 線と文字の一覧、CSS の色の読み取り。DOM なし。5.34 参照 |
+| コア | `src/core/mermaidElement.ts`・`mermaidEngine.ts`・`mermaidPackages.ts`・`mermaidParts.ts`・`mermaidPaint.ts`・`cssColor.ts` | `out/app.js`・`out/mcp.cjs` に含む（Mermaid 本体は MCP では別ファイル `out/mermaid.cjs`。`mermaidElement.ts` は `out/main.cjs` にも） | Mermaid 図要素。要素の作成と読み込み、文 → 本体の SVG（Mermaid を使う唯一のファイル）、SVG → 線と文字の一覧（文に書いた色の見分けも）、一覧の 1 つずつの最後の色・塗り・太さ、CSS の色の読み取り。DOM なし。5.34 参照 |
 | コア | `src/core/navigation.ts` | `out/app.js` に含む | 表示（カメラ）の計算。図全体の範囲 `sceneBounds`（描いた範囲・塗り・ラベル・矢じり。PNG の書き出しと共用）、全体表示の `fitView`、隠れているかの `boxInSight`、足したものを最小の動きで見せる `revealView`、今見えている範囲 `viewBox`、ミニマップの変換（`mapTransform`・`toMap`・`fromMap`・`mapBox`・`frameOnMap`）、クリック・ドラッグ後の表示（`centredView`・`draggedView`）、簡易な形 `mapShapes`。どれも `View` を受け取り `View` を返すだけで、DOM なし。5.23 参照 |
 | UI | `src/editor/navigator.ts` | `out/app.js` に含む | 「全体を表示」のボタンと Shift+1、右下のミニマップ（開閉、Canvas 2D の描画、クリック移動、枠のドラッグ）。計算は `core/navigation.ts` を呼ぶだけ |
 | コア | `src/core/mermaidRelease.ts`・`mermaidTakeApart.ts`・`svgPath.ts` | `out/app.js`・`out/mcp.cjs` に含む | Mermaid 図の解除。`releaseMermaid`（要素 → 図形・記録・注意）、見えたままの分解 `takeApart`、SVG の道筋 → 点の列 `pathStrokes`。DOM なし。5.34 参照 |
 | UI | `src/editor/mermaidRelease.ts` | `out/app.js` に含む | 「解除して図形にする…」：確認 1 回、窓口に 1 回渡す、知らせ |
 | コア | `src/core/mermaidShapes.ts` | `out/app.js`・`out/mcp.cjs` に含む | Mermaid の文 → 普通の図形にする操作（`diagram` か図の型）と注意。解除が使う。5.22 参照 |
-| コア | `src/core/mermaidNotes.ts` | `out/app.js`・`out/mcp.cjs` に含む | 描けない Mermaid の文と、描かなかった色を AI に伝える言葉（断り・警告）。渡された文から囲みの行を除く `mermaidCode`（読み込みと描画の両方が使う） |
+| コア | `src/core/mermaidNotes.ts` | `out/app.js`・`out/mcp.cjs` に含む | 描けない Mermaid の文と、見えるように直した文字の色を AI に伝える言葉（断り・警告）。渡された文から囲みの行を除く `mermaidCode`（読み込みと描画の両方が使う） |
 | UI | `src/editor/mermaidEditor.ts` | `out/app.js` に含む | Mermaid のエディタ（文とプレビューの窓）。5.34 参照 |
 | コア | `src/core/mermaidSamples.ts`・`textHistory.ts` | `out/app.js` に含む | エディタの見本の文と種類の名前。文の欄の元に戻す／やり直し。DOM なし |
 | UI | `src/editor/shapePicker.ts` | `out/app.js` に含む | スタイルパネルの「形」の行。ボタンとアイコンを `SHAPE_CATALOG`・`shapeParts` から作り、押すと選択中の箱に `update`（`set.shape`）を 1 回で当てる |
@@ -1168,15 +1168,17 @@ sequenceDiagram
 
 ### 5.34 Mermaid 図要素とエディタ（作り直しの段階 1）
 
-設計：`docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md`。
+設計：`docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md`、見た目は `2026-12-31-mermaid-stage2-design.md`。
 
 - `mermaid` 要素は文（`code`）・種類（`kind`）・等倍の大きさ（`naturalWidth`・`naturalHeight`）を持つ。描いた結果は保存しない。
-- 流れ：`renderMermaid`（文 → SVG）→ `mermaidParts`（SVG → 線と文字の一覧）→ `render/mermaid.ts`（rough.js と `fillText`）。PNG・SVG の書き出しも `drawElement` を通る同じ道。文字は素の文字列として描き、HTML としては読まない。
+- 流れ：`renderMermaid`（文 → SVG）→ `mermaidParts`（SVG → 線と文字の一覧）→ `paintMermaid`（色・塗り・太さ）→ `render/mermaid.ts`（rough.js と `fillText`）。PNG・SVG の書き出しも `drawElement` を通る同じ道。文字は素の文字列として描き、HTML としては読まない。
 - 開いた直後の 1 枚目は枠だけ。枠が出てから Mermaid を読み、終わったら `requestDraw`。書き出しは `mermaids.whenLoaded` を待つ。
 - 描けない文は、枠の中に行の番号と理由を出す。文は残る。
-- 線・文字の色は `mermaidParts` では `INK`、紙の色の塗りは `PAPER` と書き、`render/mermaid.ts` が描くときに `strokeColor` と背景色にする（色を変えても作り直さない）。
+- 文に書いた色は、同じ文を 3 つのテーマで描いて（`others`）、どれでも同じ所（`said`）とする。Mermaid が自分で付ける色は使わない。
+- 最後の色・塗り・太さは `core/mermaidPaint.ts` の `paintMermaid` だけが決める（文の色 → `look` の役 → 要素の項目 → 既定）。キャンバス・プレビュー・PNG／SVG・解除・警告が同じ結果を使う。結果は `render/mermaid.ts` が見た目の項目ごとに覚え、動かすだけなら作り直さない。
+- `look`（役ごとの見た目）・`labelSize`・`labelFont` は無くてよい。無ければ 14・konai-font（0.9.10 の図）。
 - 選ぶ・動かす・線の相手（`isBindable`）は箱だけで決める。Mermaid の読み込み前でも、描けない文でも同じ。縦横比は `core/hit.ts` の `resizeRotated`・`fitToBox` と `core/ops.ts` の `update` が保つ。
-- **MCP**：`{ op: 'mermaid', text, key?, x?, y? }`（`core/ops.ts`）が要素を 1 つ作る。同じ `key`（か id）なら `withMermaidCode` で文を置き換える。`applyOps` は同期なので、`mcp/tools.ts` の `readyMermaid` が、操作と図の中の文を先に読む。描けない図は `notesFor` が `mermaid not drawn: …` と警告し、`render`・`export` は `undrawnMermaid` を結果に添える。文に書いた色を描かなかったときは、操作の結果に `lostColours` の 1 行を入れる。
+- **MCP**：`{ op: 'mermaid', text, key?, x?, y? }`（`core/ops.ts`）が要素を 1 つ作る。同じ `key`（か id）なら `withMermaidCode` で文を置き換える。`applyOps` は同期なので、`mcp/tools.ts` の `readyMermaid` が、操作と図の中の文を先に読む。描けない図は `notesFor` が `mermaid not drawn: …` と警告し、`render`・`export` は `undrawnMermaid` を結果に添える。文に書いた文字の色を見えるように直したときは、操作の結果に `mendedWords` の 1 行を入れる。
 - **束**：Mermaid 本体は、`out/app.js` では中に、MCP では `out/mermaid.cjs`（`mermaidPackages.ts`）に分け、最初に使うときに読む（`scripts/build.mjs`）。
 - **エディタ**（`editor/mermaidEditor.ts`）：入口は「…」メニュー・ダブルクリック・右クリック（`editor.openMermaidEditor(id | null)`）。
   - 描き直しは入力の 150 ms 後。前に描いた時間の 4 倍がそれより長ければ、その時間（1 秒まで）待つ。番号（`turn`）が進んでいたら、古い文の結果は捨てる。

@@ -6,7 +6,7 @@
 import rough from 'roughjs';
 import { randomSeed } from '../core/elements.ts';
 import { MAX_MERMAID_TEXT } from '../core/mermaid.ts';
-import { MERMAID_KINDS, createMermaidElement, createUndrawnMermaid, withMermaidCode } from '../core/mermaidElement.ts';
+import { MERMAID_KINDS, createMermaidElement, createUndrawnMermaid, mermaidSet, withMermaidCode } from '../core/mermaidElement.ts';
 import type { MermaidKind } from '../core/mermaidElement.ts';
 import { loadMermaid, renderMermaid } from '../core/mermaidEngine.ts';
 import type { MermaidDrawn, MermaidFailure } from '../core/mermaidEngine.ts';
@@ -33,6 +33,12 @@ const ZOOM_BY = 1.25, PAN_BY = 40;
 const LEAST_FIT = 0.001;
 const INSETS = { top: 16, right: 16, bottom: 16, left: 16 };
 
+/** An element without its text and its box: what its diagram is drawn with. */
+type Look = Partial<MermaidElement> & Pick<MermaidElement, 'seed' | 'opacity'>;
+function lookOf(el: MermaidElement): Look {
+  const { id: _i, x: _x, y: _y, width: _w, height: _h, code: _c, kind: _k, naturalWidth: _nw, naturalHeight: _nh, ...look } = el;
+  return look;
+}
 /** What the text as it is now comes to: drawn, or why not; null: not looked at yet. */
 type Result = MermaidDrawn | MermaidFailure | { ok: false; code: 'empty' } | null;
 
@@ -52,7 +58,7 @@ export function installMermaidEditor(editor: Editor): void {
   /** The text as the window was opened with it (as the text box has it). */
   let opened = '';
   /** The look of the diagram shown: the element's, or the one a new element will have. */
-  let look = { seed: 1, strokeColor: '#1e1e1e', opacity: 100 };
+  let look: Look = { seed: 1, strokeColor: '#1e1e1e', opacity: 100 };
   let steps: TextHistory = createTextHistory({ text: '', start: 0, end: 0 });
   /** The window was put away for the app's window to close, and is there again should that stay. */
   let away = false;
@@ -155,9 +161,9 @@ export function installMermaidEditor(editor: Editor): void {
     }
     if (mine !== turn || !isOpen()) return false;
     const from = performance.now();
-    const next = code.trim() === '' ? { ok: false as const, code: 'empty' as const } : failed ?? renderMermaid(code);
+    const next = code.trim() === '' ? { ok: false as const, code: 'empty' as const } : failed ?? renderMermaid(code, mermaidSet(look));
     if (next.ok) {
-      const parts = { ok: true as const, ...mermaidParts(next.svg, { seed: look.seed }) };
+      const parts = { ok: true as const, ...mermaidParts(next, { seed: look.seed }) };
       shown = { drawn: next, parts };
       // Its words' letters may still be on their way: drawn once more when they are here.
       void editor.loadTextFonts([elementShown(next)], { get: () => parts, whenLoaded: () => Promise.resolve(), clear: () => undefined }).then(() => { if (shown?.parts === parts) draw(); });
@@ -210,7 +216,7 @@ export function installMermaidEditor(editor: Editor): void {
     const el = element();
     if (which !== null && !el) return;
     away = false;
-    look = el ? { seed: el.seed, strokeColor: el.strokeColor, opacity: el.opacity } : { seed: randomSeed(), strokeColor: inkOn(state.background, state.currentStyle.strokeColor), opacity: 100 };
+    look = el ? lookOf(el) : { seed: randomSeed(), strokeColor: inkOn(state.background, state.currentStyle.strokeColor), opacity: 100 };
     text.value = el ? el.code : MERMAID_SAMPLES.flowchart;
     text.setSelectionRange(0, 0);
     text.scrollTop = text.scrollLeft = 0;
@@ -452,7 +458,7 @@ export function installMermaidEditor(editor: Editor): void {
   };
   editor.keepMermaidText = () => {
     if (!isOpen() || !written()) return;
-    const r = renderMermaid(text.value);
+    const r = renderMermaid(text.value, mermaidSet(look));
     id = put(r.ok ? r : null);
     opened = text.value;
     // (Should the window stay — the end of the session was called off — the writing goes on, on that diagram.)

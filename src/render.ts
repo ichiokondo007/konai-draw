@@ -463,7 +463,7 @@ export function drawElement(
   } else if (el.type === 'table') {
     drawTable(ctx, rc, el, plain, null, bitmaps);
   } else if (el.type === 'mermaid') {
-    drawMermaid(ctx, rc, el, mermaids, background);
+    drawMermaid(ctx, rc, el, mermaids, background, bitmaps);
   } else {
     const store = plain ? plainCache : cache;
     let drawables = store.get(el);
