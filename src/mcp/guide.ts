@@ -12,7 +12,7 @@ export function settingsGuide(settings: Settings): string {
   const lines = [
     '',
     'Themes: a theme gives the whole drawing one look (colours, lines, fills, font, paper) by a name, so that you write',
-    'no colours. Name it once: theme:"spec" on a diagram or mermaid operation, or {op:"theme", name:"spec"} before the',
+    'no colours. Name it once: theme:"spec" on a diagram operation, or {op:"theme", name:"spec"} before the',
     'others. What is made afterwards — in this call and later ones, the theme is kept with the file — takes the look of',
     'its role (box, frame, line, text, note) wherever you write no style. To stress one thing write style:"accent" (the',
     'theme\'s way of stressing; style:{role:"accent", strokeStyle:"dashed"} adds to it). A style you write goes over the',

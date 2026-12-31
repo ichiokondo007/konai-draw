@@ -17,7 +17,7 @@ import { renderFile } from './render.ts';
 import { settingsGuide, templatesGuide } from './guide.ts';
 
 const INSTRUCTIONS = `konai-draw makes hand-drawn diagrams (.konai files) for documents: rough architecture sketches,
-wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a flowchart text;
+wiring sketches, flow sketches. Draw with apply_ops (for boxes and arrows: its diagram operation, or mermaid for a Mermaid text;
 sequence, er, swimlane, mindmap, fishbone, json, wireframe, manual for those), then look with
 render and fix what looks wrong; export writes the finished picture to a PNG or SVG.
 
@@ -45,14 +45,13 @@ drawing was last given (it is saved with the file; TB at first). layout:"keep" m
 they are joined to. nodesep, ranksep, x, y as in layout. Texts, notes and tables are made with create (give them a key
 to connect them). A wiring sketch (parts with pins) is made with create and connect instead: see ports below.
 
-A flowchart as Mermaid text goes in as it is:
-{op:"mermaid", text:"flowchart LR\n  web[Web] --> db[(Orders)]", layout?, theme?, nodesep?, ranksep?, x?, y?}
-- A Mermaid id is its box's key, a subgraph's id its frame's, a link's key "from>to".
-- To edit a flowchart: describe {mermaid:true} gives its text; change it and give it back — only the differences
-  change (nothing is deleted — delete by key).
-- flowchart / graph is read (a sequenceDiagram, erDiagram or mindmap text is drawn by its kind); anything else, or a
-  line that cannot be read, is refused with its line number. What has no counterpart (click, linkStyle…) is
-  left out, listed in warnings. layout says the direction over the text's.
+A Mermaid text goes in as it is, drawn by Mermaid itself in the hand-drawn look, as ONE element:
+{op:"mermaid", text:"flowchart LR\n  web[Web] --> db[(Orders)]", key?, x?, y?}
+- For what is given as Mermaid, and for state and class diagrams. Boxes to be changed, styled or connected one by one:
+  diagram instead (or an operation below).
+- flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram and classDiagram are read; anything else, or a line
+  that cannot be read, is refused with its line number. The direction and colours are said in the text.
+- To change it: describe gives its text; give the whole text back, changed, with its key (or id).
 
 These are one operation each — not boxes and lines made one by one: a sequence diagram, an ER diagram, swimlanes, a mind
 map, a fishbone (cause and effect), the structure of a JSON, screens (wireframes), a manual (numbered steps).
@@ -215,8 +214,8 @@ export async function startServer(): Promise<void> {
 
   server.registerTool('describe', {
     description: 'The drawing in a .konai file: revision, bounds, and each element (id, key, type — a box is named by its shape: rectangle, cylinder, cloud… —, place, size, colours, texts, ports, connections), and what looks wrong in it (warnings, hints).',
-    inputSchema: z.object({ file, mermaid: z.boolean().optional().describe('true: only the revision and the flowchart as Mermaid text (notInText: the elements it does not say)') }),
-  }, async ({ file, mermaid }) => reply(await tools.describe(file, mermaid)));
+    inputSchema: z.object({ file }),
+  }, async ({ file }) => reply(await tools.describe(file)));
 
   server.registerTool('apply_ops', {
     description: 'Apply a list of drawing operations to a .konai file, all or nothing (see the server instructions for the operations). Returns the new revision, ids, refs, warnings (to mend) and hints (may be better mended). '
@@ -251,9 +250,12 @@ export async function startServer(): Promise<void> {
     const png = await renderFile(full, region ?? null, showIds === true, (await tools.settings()).settings.mcp.renderMaxSide);
     if (typeof png === 'string') return reply({ ok: false, error: png });
     const picture: Reply['content'][number] = { type: 'image', data: png.toString('base64'), mimeType: 'image/png' };
-    if (table === null) return { content: [picture] };
+    // A Mermaid diagram that could not be drawn is a frame in the picture: said beside it.
+    const undrawn = await tools.undrawn(file, region ?? null);
+    const said: Reply['content'] = undrawn.length ? [{ type: 'text', text: JSON.stringify({ warnings: undrawn }) }] : [];
+    if (table === null) return { content: [picture, ...said] };
     const how = 'Tags in the picture, and what to write for each in operations ("use": a key as it is, or the whole id — the short start of an id shown in a tag is not accepted). Columns are tab-separated.';
-    return { content: [picture, { type: 'text', text: `${how}\n${table}` }] };
+    return { content: [picture, { type: 'text', text: `${how}\n${table}` }, ...said] };
   });
 
   server.registerTool('export', {

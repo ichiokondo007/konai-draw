@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse } from '../src/core/scene.ts';
 import { EVAL_DIR, iconFilesOf, loadCases, readDrawing } from './lib/cases.ts';
+import { mermaidReady } from './lib/mermaid.ts';
 import { measureDrawing } from './lib/metrics.ts';
 import { checkExports } from './lib/exports.ts';
 import { checkPerson } from './lib/live.ts';
@@ -58,6 +59,7 @@ for (const kase of loadCases()) {
     const dir = join(runDir, kase.id, String(n));
     const drawing = join(dir, 'drawing.konai'), record = join(dir, 'transcript.jsonl'), picture = join(dir, 'render.png');
     const elements = readDrawing(drawing);
+    await mermaidReady(elements ?? []);
     const metrics = measureDrawing(elements, kase, kase.edit ? readDrawing(join(dir, 'start.konai')) : null, iconFilesOf(kase));
     const steps = existsSync(record) ? stepsOf(readFileSync(record, 'utf8').split('\n')) : null;
     let rendered = existsSync(picture);

@@ -1,4 +1,4 @@
-// Bundles the app with esbuild into out/ (not in Git): out/app.js, out/main.cjs, out/preload.cjs and out/mcp.cjs,
+// Bundles the app with esbuild into out/ (not in Git): out/app.js, out/main.cjs, out/preload.cjs, out/mcp.cjs and out/mermaid.cjs,
 // and writes out/build-info.json (which build this is; the same is written into the bundles). Type checking is `npm run typecheck`.
 import { build } from 'esbuild';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -46,15 +46,26 @@ for (const name of ['main', 'preload']) {
 
 // The MCP server (src/mcp/): a Node.js script for Claude Code and other MCP clients, run with node or with
 // konai-draw --mcp. Its packages (the MCP SDK, zod) are bundled in, so the package needs no node_modules.
-await build({
-  absWorkingDir: root,
-  entryPoints: ['src/mcp/server.ts'],
-  outfile: 'out/mcp.cjs',
-  bundle: true,
-  format: 'cjs',
-  platform: 'node',
-  target: 'node22',
-  external: ['electron'],
-  logLevel: 'warning',
-  define,
-});
+// Mermaid is a file of its own beside it (out/mermaid.cjs), read when a Mermaid text is first drawn: in one file
+// the server would start about 45 ms later every time.
+const mermaidApart = {
+  name: 'mermaid-apart',
+  setup: (b) => b.onResolve({ filter: /\/mermaidPackages\.ts$/ }, (args) => (args.kind === 'entry-point' ? undefined : { path: './mermaid.cjs', external: true })),
+};
+for (const [entry, name] of [['src/mcp/server.ts', 'mcp'], ['src/core/mermaidPackages.ts', 'mermaid']]) {
+  await build({
+    absWorkingDir: root,
+    entryPoints: [entry],
+    outfile: `out/${name}.cjs`,
+    bundle: true,
+    format: 'cjs',
+    platform: 'node',
+    target: 'node22',
+    external: ['electron'],
+    // require, not import(): it reads from inside the app's package (asar) too.
+    supported: { 'dynamic-import': false },
+    plugins: [mermaidApart],
+    logLevel: 'warning',
+    define,
+  });
+}

@@ -51,13 +51,15 @@ export interface MermaidTextPart {
 export type MermaidPart = MermaidShapePart | MermaidTextPart;
 export interface MermaidParts { width: number; height: number; parts: MermaidPart[]; warnings: string[] }
 
-interface Node { tag: string; attrs: Record<string, string>; children: Node[]; text?: string }
+/** An element of the SVG (`#text`: words). */
+export interface SvgNode { tag: string; attrs: Record<string, string>; children: SvgNode[]; text?: string }
+type Node = SvgNode;
 
 const unescape = (s: string): string => s.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
   .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n))).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16))).replace(/&amp;/g, '&');
 
 /** The SVG Mermaid writes, read: elements, attributes in double quotes, text (it has no CDATA and no comments). */
-function readSvg(svg: string): Node | undefined {
+export function readSvg(svg: string): Node | undefined {
   const root: Node = { tag: '#root', attrs: {}, children: [] };
   const stack = [root];
   for (const m of svg.matchAll(/<\/([\w:-]+)>|<([\w:-]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>|([^<]+)/g)) {

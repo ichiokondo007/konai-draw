@@ -1,7 +1,7 @@
 // The Mermaid を取り込む window: a box to paste a flowchart text into and a button. Nothing about reading the
-// text is here: the window hands it to the `mermaid` operation (core/mermaid.ts reads it, core/diagram.ts draws
-// it) through the operations entry point, as one undo step, and shows what came back. So this window can be
-// moved or rebuilt without touching the import.
+// text is here: core/mermaidShapes.ts turns it into the operation that draws it as ordinary shapes, which goes
+// through the operations entry point as one undo step; the window shows what came back.
+import { mermaidShapes } from '../core/mermaidShapes.ts';
 import { toScene } from '../core/view.ts';
 import { $ } from './editor.ts';
 import type { Editor } from './editor.ts';
@@ -63,9 +63,14 @@ export function installMermaidImport(editor: Editor): void {
     const first = !state.elements.some((el) => el.key !== undefined);
     const [x, y] = toScene(state.view, MARGIN, MARGIN).map(Math.round);
     const empty = !state.elements.length;
-    const r = editor.applyOps([{ op: 'mermaid', text: text.value, ...(first ? { x, y } : {}) }]);
+    const read = mermaidShapes(text.value);
+    if (!read.ok) {
+      say(`取り込めませんでした: ${read.error}`);
+      return;
+    }
+    const r = editor.applyOps([{ ...read.op, ...(first ? { x, y } : {}) }]);
     if (!r.ok) {
-      say(`取り込めませんでした: ${r.error.replace(/^mermaid: /, '')}`);
+      say(`取り込めませんでした: ${r.error}`);
       return;
     }
     close();
@@ -73,7 +78,7 @@ export function installMermaidImport(editor: Editor): void {
     // whole; in a drawing that held things, the view goes only as far as shows the diagram (not to the rest).
     if (empty) editor.fitToScene(true);
     else editor.reveal([...r.ids, ...Object.values(r.refs)]);
-    const left = r.warnings.filter((w) => w.startsWith('mermaid: ')).length;
+    const left = read.notes.length;
     editor.toast(left ? `取り込みました（読み飛ばした書き方 ${left} 件）` : '取り込みました');
     editor.updateUi();
     editor.requestDraw();

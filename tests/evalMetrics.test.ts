@@ -6,6 +6,7 @@ import { approxMeasure } from '../src/mcp/measure.ts';
 import type { DrawElement } from '../src/core/types.ts';
 import { measureDrawing } from '../eval/lib/metrics.ts';
 import type { Expect } from '../eval/lib/metrics.ts';
+import { mermaidReady } from '../eval/lib/mermaid.ts';
 import { stepsOf, withoutPictures } from '../eval/lib/transcript.ts';
 
 let n = 0;
@@ -40,6 +41,39 @@ test('a drawing that has everything asked for: all found, no warnings, it passes
   assert.deepEqual([m.crossings, m.looseLines, m.keyShare], [0, 0, 1]);
   assert.deepEqual(m.elements, { total: 11, byType: { person: 1, rectangle: 4, cylinder: 1, arrow: 5 } });
   assert.ok(m.size && m.size.width > m.size.height && m.size.height > 100);
+});
+
+test('a Mermaid diagram counts as the boxes, lines, frames and words it shows, each where it is seen', async () => {
+  const shown = async (text: string, expect: Expect) => {
+    await mermaidReady([{ type: 'mermaid', code: text } as DrawElement]);
+    return measureDrawing(scene([{ op: 'mermaid', text, x: 500, y: -300 }]), { expect });
+  };
+  const flow = 'flowchart LR\n  user[/利用者/] -->|HTTPS| lb[ロードバランサー]\n  subgraph Webサーバー\n    w1[Web 1]\n    w2[Web 2]\n  end\n  lb --> w1 & w2\n  w1 & w2 --> db[(DB)]';
+  const m = await shown(flow, EXPECT);
+  assert.ok(m.pass);
+  assert.deepEqual([m.boxes.found, m.links.found, m.texts.found, m.shapes.missing, m.groups.found, m.elements.total], [5, 5, 1, ['user'], 1, 1]);
+  // What the text does not say is missing: a line the other way, a word, a frame round others.
+  const less = await shown(flow.replace('user[/利用者/] -->|HTTPS| lb[ロードバランサー]', 'lb[ロードバランサー] --> user[/利用者/]').replace('    w2[Web 2]\n  end', '  end\n  w2[Web 2]'), EXPECT);
+  assert.deepEqual([less.links.missing, less.texts.missing, less.groups.missing, less.pass], [['user>lb'], ['HTTPS'], ['web1+web2'], false]);
+  // A text not drawn shows nothing.
+  const broken = measureDrawing([{ ...scene([{ op: 'mermaid', text: flow }])[0], code: `${flow}\n  a ->> b` } as DrawElement], { expect: EXPECT });
+  assert.deepEqual([broken.boxes.found, broken.pass, broken.warnings.total], [0, false, 1]);
+
+  const boxes = (...names: string[]) => names.map((name) => ({ name, text: [name] }));
+  const seq = 'sequenceDiagram\n  actor 客\n  participant 店\n  客->>店: 注文\n  店-->>客: 確認\n  客->>店: 支払い\n  Note over 客: 後日';
+  const order = [['注文'], ['確認'], ['支払い']];
+  const s = await shown(seq, { boxes: boxes('客', '店'), links: [['客', '店'], ['店', '客']], texts: [['後日']], order });
+  assert.ok(s.pass, JSON.stringify(s));
+  assert.deepEqual((await shown(seq, { boxes: boxes('客', '店'), order: [order[1], order[0]] })).order?.missing, ['注文 is not below the one before']);
+  const er = await shown('erDiagram\n  C["顧客"] {\n    string メール\n  }\n  O["注文"]\n  C ||--o{ O : 出す', { boxes: [{ name: 'c', text: ['顧客'], shape: ['table'] }, { name: 'o', text: ['注文'], shape: ['table'] }], links: [['c', 'o']], undirected: true, texts: [['メール'], ['出す']] });
+  assert.ok(er.pass && er.shapes.missing.length === 0, JSON.stringify(er));
+  const tree = { boxes: boxes('計画', '調査', '聞き取り', '試作'), undirected: true };
+  const map = await shown('mindmap\n  root((計画))\n    調査\n      聞き取り\n    試作', { ...tree, links: [['計画', '調査'], ['調査', '聞き取り'], ['計画', '試作'], ['試作', '聞き取り']] });
+  assert.deepEqual(map.links.missing, ['試作>聞き取り']);
+  const state = await shown('stateDiagram-v2\n  [*] --> 待機\n  待機 --> 実行 : 開始', { boxes: boxes('待機', '実行'), links: [['待機', '実行']], texts: [['開始']] });
+  assert.ok(state.pass, JSON.stringify(state));
+  const klass = await shown('classDiagram\n  class Animal {\n    +String name\n  }\n  Animal <|-- Dog', { boxes: boxes('Animal', 'Dog'), links: [['Animal', 'Dog']], undirected: true, texts: [['name']] });
+  assert.ok(klass.pass, JSON.stringify(klass));
 });
 
 test('what is missing is named: a box, a link, a link drawn the wrong way, a shape, a group, a text', () => {

@@ -9,20 +9,6 @@ export type MermaidResult =
   | { ok: true; diagram: { nodes: Fields[]; edges: Fields[]; groups: Fields[]; layout: FlowDirection }; notes: string[] }
   | { ok: false; error: string };
 
-/** A box named in a statement, as it is written there: `api[API]:::hot` (defined: with its text or shape). */
-export interface SourceMention { id: string; raw: string; defined: boolean; cls?: string }
-/** A link as it is written (`-->|text|`), and what it says. */
-export interface SourceLink { raw: string; line: boolean; dashed: boolean; thick: boolean; both: boolean; unseen: boolean; label: string }
-/** One statement of the text and what it said. */
-export type SourceStatement =
-  | { kind: 'head'; text: string }
-  | { kind: 'subgraph'; text: string; key: string; label: string }
-  | { kind: 'end'; text: string }
-  | { kind: 'flow'; text: string; groups: SourceMention[][]; links: SourceLink[] }
-  | { kind: 'other'; text: string; word: string };
-/** The lines of the text (1-based, `first` to `last`: a quoted text may run over several) that hold statements, with their indent. */
-export interface SourceLine { first: number; last: number; indent: string; statements: SourceStatement[] }
-
 /** The longest text read. */
 export const MAX_MERMAID_TEXT = 20000;
 const MAX_KEY = 64;
@@ -165,17 +151,16 @@ function colorsOf(text: string, note: (m: string) => void): Record<string, strin
   return out;
 }
 
-/** `source`: filled with the map of the text — which lines said what. */
-export function parseMermaid(text: string, source?: SourceLine[]): MermaidResult {
+export function parseMermaid(text: string): MermaidResult {
   try {
-    return read(text, source);
+    return read(text);
   } catch (e) {
     if (e instanceof Refusal) return { ok: false, error: e.message };
     throw e;
   }
 }
 
-function read(text: string, source?: SourceLine[]): MermaidResult {
+function read(text: string): MermaidResult {
   if (text.length > MAX_MERMAID_TEXT) refuse(0, `the text is at most ${MAX_MERMAID_TEXT} characters`);
   const notes: string[] = [];
   let lineNo = 0;
@@ -210,8 +195,7 @@ function read(text: string, source?: SourceLine[]): MermaidResult {
   };
 
   /** One statement of nodes and links: a --> b & c -- text --> d. */
-  const flow = (s: string): { groups: SourceMention[][]; links: SourceLink[] } => {
-    const said: { groups: SourceMention[][]; links: SourceLink[] } = { groups: [], links: [] };
+  const flow = (s: string): void => {
     let i = 0;
     const space = (): void => {
       while (i < s.length && /\s/.test(s[i])) i++;
@@ -221,7 +205,6 @@ function read(text: string, source?: SourceLine[]): MermaidResult {
       const from = i;
       while (i < s.length && (ID_CHAR.test(s[i]) || ((s[i] === '-' || s[i] === '.') && i > from && i + 1 < s.length && ID_CHAR.test(s[i + 1])))) i++;
       if (i === from) unreadable();
-      const idEnd = i;
       const n = seen(s.slice(from, i));
       if (s.startsWith('@{', i)) {
         const end = closing(s, i + 2, ['}']);
@@ -249,19 +232,14 @@ function read(text: string, source?: SourceLine[]): MermaidResult {
           i = end.at + end.close.length;
         }
       }
-      const defined = i > idEnd;
       const cls = /^:::([\w-]+)/.exec(s.slice(i));
       if (cls) {
         n.classes.push([cls[1], lineNo]);
         i += cls[0].length;
       }
-      mentions.push({ id: n.key, raw: s.slice(from, i), defined, ...(cls ? { cls: cls[1] } : {}) });
       return n.key;
     };
-    let mentions: SourceMention[] = [];
     const nodeGroup = (): string[] => {
-      mentions = [];
-      said.groups.push(mentions);
       const out = [node()];
       for (space(); s[i] === '&'; space()) {
         i++;
@@ -271,7 +249,6 @@ function read(text: string, source?: SourceLine[]): MermaidResult {
       return out;
     };
     const link = (): Link => {
-      const at = i;
       const rest = s.slice(i);
       let out: Link | null = null, start: string | undefined, head: string | undefined;
       const whole = LINK.exec(rest);
@@ -306,7 +283,6 @@ function read(text: string, source?: SourceLine[]): MermaidResult {
         out.label = plainText(label[1] ?? label[2]);
         i += label[0].length;
       }
-      said.links.push({ raw: s.slice(at, i).trim(), line: !!out.line, dashed: !!out.dashed, thick: !!out.thick, both: !!out.both, unseen: !!out.unseen, label: out.label ?? '' });
       return out;
     };
 
@@ -330,7 +306,6 @@ function read(text: string, source?: SourceLine[]): MermaidResult {
       }
       from = to;
     }
-    return said;
   };
 
   // The lines that are no statements: code fences, the front matter, comments and directives.
@@ -353,10 +328,7 @@ function read(text: string, source?: SourceLine[]): MermaidResult {
       continue;
     }
     // A quoted text may go on over the next lines: they are one statement, said at its first line.
-    const first = lineNo;
     while ((line.split('"').length - 1) % 2 === 1 && n + 1 < lines.length) line += `\n${lines[++n].trim()}`;
-    const here: SourceStatement[] = [];
-    source?.push({ first, last: n + 1, indent: /^\s*/.exec(lines[first - 1])?.[0] ?? '', statements: here });
     for (const s of statements(line)) {
       if (layout === null) {
         const head = /^(flowchart|graph)(?:\s+(\S+))?$/.exec(s);
@@ -368,7 +340,6 @@ function read(text: string, source?: SourceLine[]): MermaidResult {
         const direction: FlowDirection | undefined = head[2] === undefined ? 'TB' : entry(DIRECTIONS, head[2]);
         if (!direction) refuse(lineNo, `direction ${head[2]} is not one of TB, TD, BT, LR, RL`);
         layout = direction;
-        here.push({ kind: 'head', text: s });
         continue;
       }
       const word = /^(subgraph|direction|classDef|class|style|click|linkStyle|accTitle|accDescr)(?=\s|:|$)/.exec(s)?.[1];
@@ -377,7 +348,6 @@ function read(text: string, source?: SourceLine[]): MermaidResult {
         const done = open.pop();
         if (!done) refuse(lineNo, 'end without a subgraph');
         else closed.push(done);
-        here.push({ kind: 'end', text: s });
       } else if (word === 'subgraph') {
         const withId = /^([^\s[\]"]+)\s*\[(.*)\]$/.exec(rest);
         const title = plainText(withId ? withId[2] : rest);
@@ -388,7 +358,6 @@ function read(text: string, source?: SourceLine[]): MermaidResult {
         groupKeys.add(key);
         open.at(-1)?.members.push({ group: true, id: key });
         open.push({ key, label: title || key, line: lineNo, members: [], classes: [], own: {} });
-        here.push({ kind: 'subgraph', text: s, key, label: title || key });
       } else if (word === 'direction') {
         note(open.length ? 'direction inside a subgraph is left out (the whole diagram goes one way)' : 'direction is left out');
       } else if (word === 'classDef') {
@@ -412,8 +381,7 @@ function read(text: string, source?: SourceLine[]): MermaidResult {
       } else if (word) {
         note(`${word} is left out`);
         if (word === 'accDescr' && rest.includes('{') && !rest.includes('}')) skipUntilBrace = true;
-      } else here.push({ kind: 'flow', text: s, ...flow(s) });
-      if (word && word !== 'subgraph') here.push({ kind: 'other', text: s, word });
+      } else flow(s);
     }
   }
   if (layout === null) refuse(0, 'nothing to read (a flowchart starts with "flowchart" or "graph")');

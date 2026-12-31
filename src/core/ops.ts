@@ -17,7 +17,7 @@ import { relabeled } from './kindBase.ts';
 import { MAX_CORNER_RADIUS, PAPER_COLORS, paperColor, cornerPatch, hasCorners, hasFill, readFillAngle, readFillDensity, withCorner } from './look.ts';
 import { THEME_ROLES, allThemes, lineLook, restyled, roleNamed, roleStyle, themeFont, themeNamed } from './theme.ts';
 import type { Theme, ThemeRole } from './theme.ts';
-import { capped, isBar, nameOf, notesFor } from './warnings.ts';
+import { capped, inkOn, isBar, nameOf, notesFor } from './warnings.ts';
 export { sceneNotes, sceneWarnings } from './warnings.ts';
 import { DEFAULT_NODESEP, DEFAULT_RANKSEP, FRAME_PADDING, LAYOUT_DIRECTIONS, MAX_LAYOUT_EDGES, autoLayout, isCloud, layoutTree, titleRoom } from './autoLayout.ts';
 import { applyStyleTo } from './clipboard.ts';
@@ -33,17 +33,20 @@ import { move } from './hit.ts';
 import { ALIGN_TO, DIRECTIONS, alignMoves, distributeMoves, layoutTargets, spaceMoves } from './layout.ts';
 import { MAX_GROUP_DEPTH, expandToUnits, groupElements, remapGroupIds, selectedUnits, wholeGroups, withoutGroups } from './groups.ts';
 import { DEFAULT_LABEL_SIZE, LABEL_PADDING, LABEL_POSITIONS, canHoldLabels, labelsFit, withLabel } from './labels.ts';
-import { MAX_MERMAID_TEXT, parseMermaid } from './mermaid.ts';
+import { MAX_MERMAID_TEXT } from './mermaid.ts';
+import { createMermaidElement, withMermaidCode } from './mermaidElement.ts';
+import { renderMermaid } from './mermaidEngine.ts';
+import { MERMAID_HEADS, unreadable } from './mermaidNotes.ts';
+import { mermaidParts } from './mermaidParts.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
 import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts';
 import { centerOf, keepTurnedCorner, outerBounds, unionOuterBounds } from './rotate.ts';
 import { besidePlace, prefixedKey, templateCopy } from './templates.ts';
-import { parseMermaidKind } from './mermaidKinds.ts';
 import type { Template } from './templates.ts';
 import { isKey, parse, serialize, withoutKey } from './scene.ts';
 import { SHAPE_CATALOG, SHAPE_NAMES, TRIANGLE_DIRECTIONS, isBoxShape, isShapeName, shapeOf, triangleDirection, withTriangleDirection } from './shapes.ts';
-import type { Binding, Box, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FillDensity, FillStyle, FlowDirection, FreeshapeElement, LineRoute, LinearElement, Point, Port, Side, StrokeStyle } from './types.ts';
+import type { Binding, Box, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FillDensity, FillStyle, FlowDirection, FreeshapeElement, LineRoute, LinearElement, MermaidElement, Point, Port, Side, StrokeStyle } from './types.ts';
 import { SIDES, isLaidOut, unshaped } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
 import { MAX_CELL_TEXT, MAX_COLUMNS, MAX_ROWS, MIN_COLUMN, createTable, deleteColumn, deleteRow, fitTable, insertColumn, insertRow, scaleColumns, scaleTable, setRowHeight, tableTexts, updateCells } from './table.ts';
@@ -55,8 +58,8 @@ export const MAX_OPS = 500;
 const MAX_COORD = 100000;
 /** An operation names at most this many elements, and one list makes at most this many. */
 const MAX_IDS = 10000;
-/** What a mermaid operation takes: the text, and where and how the diagram is laid out (as diagram). */
-const MERMAID_FIELDS = ['op', 'text', 'layout', 'nodesep', 'ranksep', 'x', 'y', 'theme', 'restyle'];
+/** What a mermaid operation takes (`release` is refused with a word of its own). */
+const MERMAID_FIELDS = ['op', 'text', 'key', 'x', 'y'];
 /** What a template operation takes. */
 const TEMPLATE_FIELDS = ['op', 'id', 'name', 'x', 'y', 'prefix', 'fill', 'theme'];
 /** A text, a note's text or a label is at most this long. */
@@ -1067,7 +1070,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   const placed = new Set<string>();
   // The keys a diagram named (their ids go into the result's refs), and the direction it laid out in.
   const diagramKeys = new Set<string>();
-  /** What a mermaid operation read and left out: said first among the warnings. */
+  /** What Mermaid said of a text it drew: said first among the warnings. */
   const notes: string[] = [];
   let direction: FlowDirection | undefined;
   /** The kinds the drawing holds, once a kind operation changed them. */
@@ -1388,59 +1391,52 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           els = laid;
           break;
         }
-        case 'diagram':
         case 'mermaid': {
+          // A Mermaid text kept as one element, drawn by Mermaid (mermaidEngine.ts, read beforehand by the caller).
+          // A known key: that diagram's text anew, where it is and at its scale.
+          if (op.release !== undefined) throw new OpError('mermaid: release is not available yet: a Mermaid diagram stays one element (for boxes and lines of their own, draw them with diagram)');
+          const extra = Object.keys(op).find((k) => !MERMAID_FIELDS.includes(k));
+          if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid (${MERMAID_FIELDS.slice(1).join(', ')}); the direction and the colours are said in the text`);
+          if (typeof op.text !== 'string' || !op.text.trim()) throw new OpError(`mermaid: text must be the diagram as a Mermaid text (${MERMAID_HEADS})`);
+          if (op.text.length > MAX_MERMAID_TEXT) throw new OpError(`mermaid: the text is at most ${MAX_MERMAID_TEXT} characters`);
+          // (The ``` lines round a text copied from a document are not part of it; blank, they leave the line numbers as they are.)
+          const code = op.text.replace(/^\s*```.*$/gm, '');
+          const drawn = renderMermaid(code);
+          if (!drawn.ok) throw new OpError(`mermaid: ${unreadable(drawn)}`);
+          const shown = mermaidParts(drawn.svg);
+          if (!shown.parts.length) throw new OpError('mermaid: the text says nothing to draw');
+          const there = typeof op.key === 'string' ? lookup(refs.get(op.key) ?? op.key) ?? keyed(op.key) : undefined;
+          if (there && there.type !== 'mermaid') throw new OpError(`mermaid: key ${String(op.key)} is a ${shapeOf(there) ?? there.type}, not a Mermaid diagram: give the diagram another key`);
+          const x = op.x === undefined ? undefined : num(op.x, 'x'), y = op.y === undefined ? undefined : num(op.y, 'y');
+          const kept = code.replace(/^\s*\n|\s+$/g, '');
+          let el: MermaidElement;
+          if (there) {
+            const anew = withMermaidCode(there, kept, drawn);
+            el = { ...anew, x: x ?? anew.x, y: y ?? anew.y };
+            if (same(there, el)) el = there;
+            els = els.map((e) => (e.id === there.id ? el : e));
+          } else {
+            const key = op.key === undefined ? undefined : newKey(op.key, null);
+            const beside = besidePlace(unionOuterBounds(els), { x: 0, y: 0, width: drawn.width, height: drawn.height });
+            const fresh = createMermaidElement(kept, drawn, x ?? beside.dx, y ?? beside.dy, ctx.rng);
+            // Its lines and words in the theme's text colour, or one that is seen on the paper.
+            const ink = inkOn(paper ?? ctx.background ?? '#ffffff', roleStyle(theme, 'text').strokeColor ?? fresh.strokeColor);
+            el = { ...fresh, strokeColor: ink, ...(key === undefined ? {} : { key }) };
+            els = [...els, el];
+            ids.push(el.id);
+            made();
+          }
+          if (el.key !== undefined) diagramKeys.add(el.key);
+          notes.push(...[...drawn.warnings, ...shown.warnings].map((w) => `mermaid: ${w}`));
+          break;
+        }
+        case 'diagram': {
           // Boxes, lines and frames said in one piece: diagram.ts turns them into the operations above and
           // hands them back here one by one. What comes out as it was before is the old object again.
-          // mermaid is the same diagram written as a flowchart text: mermaid.ts reads it, nothing else differs.
-          const fromText = op.op === 'mermaid';
           // A theme named on the diagram is the drawing's from here on (and, with restyle, laid on what is there).
           if (op.theme !== undefined) setTheme(op.theme, op.restyle);
           else if (op.restyle !== undefined) throw new OpError('restyle goes with theme: name the theme to lay on what is there');
-          const { theme: _theme, restyle: _restyle, ...plain } = op;
-          let said: Fields = plain;
-          if (fromText) {
-            const extra = Object.keys(op).find((k) => !MERMAID_FIELDS.includes(k));
-            if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid`);
-            if (typeof op.text !== 'string') throw new OpError('mermaid: text must be the flowchart as a text');
-            if (op.text.length > MAX_MERMAID_TEXT) throw new OpError(`mermaid: the text is at most ${MAX_MERMAID_TEXT} characters`);
-            // A sequenceDiagram, an erDiagram or a mindmap is drawn by its kind (mermaidKinds.ts reads it into the kind's operation).
-            const kind = parseMermaidKind(op.text);
-            if (kind) {
-              if (!kind.ok) throw new OpError(`mermaid: ${kind.error}`);
-              notes.push(...kind.notes);
-              runOp({ ...kind.op, ...(op.x === undefined ? {} : { x: op.x }), ...(op.y === undefined ? {} : { y: op.y }) });
-              break;
-            }
-            const got = parseMermaid(op.text);
-            if (!got.ok) throw new OpError(`mermaid: ${got.error}`);
-            notes.push(...got.notes);
-            const { text: _text, ...placing } = plain;
-            // A text taken out of a drawing (describe's mermaid) and given again names what is there: an id written
-            // for a box with no key becomes its key, and a link between two boxes already joined is that line.
-            for (const entry of [...got.diagram.nodes, ...got.diagram.groups]) {
-              const name = entry.key;
-              if (typeof name !== 'string' || keyed(name)) continue;
-              const there = lookup(name);
-              if (there && there.key === undefined) runOp({ op: 'update', id: there.id, set: { key: name } });
-            }
-            const named = new Set(got.diagram.edges.map((e) => e.key));
-            const used = new Set<string>();
-            const edges = got.diagram.edges.map((e) => {
-              if (typeof e.key !== 'string' || typeof e.from !== 'string' || typeof e.to !== 'string') return e;
-              const own = keyed(e.key);
-              if (own) { used.add(own.id); return e; }
-              const from = keyed(e.from)?.id, to = keyed(e.to)?.id;
-              const line = from === undefined || to === undefined ? undefined : els.find((el) => isLinear(el) && el.type === (e.kind === 'line' ? 'line' : 'arrow') && el.startBinding?.elementId === from && el.endBinding?.elementId === to
-                && !used.has(el.id) && !(el.key !== undefined && named.has(el.key)));
-              if (!line) return e;
-              used.add(line.id);
-              if (line.key !== undefined) return { ...e, key: line.key };
-              runOp({ op: 'update', id: line.id, set: { key: e.key } });
-              return e;
-            });
-            said = { ...got.diagram, edges, ...placing, op: 'diagram' };
-          }
+          const { theme: _theme, restyle: _restyle, ...said } = op;
           const old = new Map(els.map((el) => [el.id, el]));
           try {
             const done = applyDiagram(said, {
@@ -1468,7 +1464,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             for (const key of done.keys) diagramKeys.add(key);
             if (done.direction) direction = done.direction;
           } catch (e) {
-            if (e instanceof DiagramError || (fromText && e instanceof OpError)) throw new OpError(fromText ? `mermaid: ${e.message}` : e.message);
+            if (e instanceof DiagramError) throw new OpError(e.message);
             throw e;
           }
           els = updateBoundArrows(unbindMissing(els)).map((el) => {
@@ -1832,6 +1828,10 @@ export function describeScene(elements: readonly DrawElement[], revision: number
       if (el.groupIds?.length) out.groupIds = [...el.groupIds];
       if (el.type === 'text' || el.type === 'note') out.text = el.text;
       if (el.type === 'effect') out.kind = el.kind;
+      if (el.type === 'mermaid') {
+        if (el.kind) out.kind = el.kind;
+        out.text = el.code;
+      }
       if (el.type === 'rectangle' && el.direction) out.direction = el.direction;
       if (el.type === 'table') {
         out.rows = el.cells.length;

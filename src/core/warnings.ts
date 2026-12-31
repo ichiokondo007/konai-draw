@@ -11,6 +11,7 @@ import type { MeasureFn } from './elements.ts';
 import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, LABEL_POSITIONS, canHoldLabels, labelBoxes, labelColor, labelsFit } from './labels.ts';
 import type { LabeledElement } from './labels.ts';
 import { DEFAULT_FONT } from './fonts.ts';
+import { undrawnMermaid } from './mermaidNotes.ts';
 import { canHoldPorts, portPlace } from './ports.ts';
 import { outerBounds } from './rotate.ts';
 import { fillCoverage } from './look.ts';
@@ -251,7 +252,7 @@ export function countKind(lines: readonly string[], kind: string): number {
  * very wide or tall, a thing far from the rest, everything on one side. `paper` is the canvas colour.
  */
 export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawElement>, measure: MeasureFn, paper = '#ffffff'): Notes {
-  const out: string[] = [], hints: string[] = [];
+  const out: string[] = undrawnMermaid(changed), hints: string[] = [];
   const solid: BindableElement[] = els.filter(isBindable);
   const boxOf = new Map(solid.map((el) => [el, outerBounds(el)]));
   // The shapes by grid cell, so each check looks only at shapes near it.

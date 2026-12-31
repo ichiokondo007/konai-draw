@@ -99,7 +99,7 @@ const commitNeeded = !!process.env.GITHUB_SHA || existsSync(join(ROOT, '.git'));
 check('package says which build it is', packaged?.version === PKG_VERSION && (commitNeeded ? /^[0-9a-f]{7}$/ : /^([0-9a-f]{7})?$/).test(packaged?.commit ?? 'none') && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(packaged?.builtAt ?? ''), JSON.stringify(packaged));
 const has = (p) => entries.includes(p);
 const required = [
-  '/out/main.cjs', '/out/preload.cjs', '/out/app.js', '/out/mcp.cjs',
+  '/out/main.cjs', '/out/preload.cjs', '/out/app.js', '/out/mcp.cjs', '/out/mermaid.cjs',
   '/src/index.html', '/src/style.css', '/src/assets/kd-draw.png',
   '/LICENSE', '/THIRD_PARTY_LICENSES.md', '/node_modules/roughjs/bundled/rough.esm.js',
 ];
@@ -373,9 +373,9 @@ const ended = (child) => new Promise((done) => {
     const diagram = await request('tools/call', { name: 'apply_ops', arguments: { file: 'g.konai', ops: [{ op: 'diagram', nodes: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }], edges: [{ from: 'a', to: 'b' }], groups: [{ key: 'g', members: ['b'] }] }] } });
     const diagramData = diagram.result?.isError ? null : JSON.parse(diagram.result?.content?.[0]?.text ?? 'null');
     check('konai-draw --mcp draws a diagram operation', !!diagramData && diagramData.warnings.length === 0 && !!diagramData.refs?.['a>b'], JSON.stringify(diagram).slice(0, 300));
-    const flow = await request('tools/call', { name: 'apply_ops', arguments: { file: 'm.konai', ops: [{ op: 'mermaid', text: 'flowchart LR\n  a[A] --> b[(B)]\n  subgraph g [G]\n    b\n  end' }] } });
+    const flow = await request('tools/call', { name: 'apply_ops', arguments: { file: 'm.konai', ops: [{ op: 'mermaid', key: 'flow', text: 'flowchart LR\n  a[A] --> b[(B)]' }] } });
     const flowData = flow.result?.isError ? null : JSON.parse(flow.result?.content?.[0]?.text ?? 'null');
-    check('konai-draw --mcp reads a Mermaid flowchart with the mermaid operation', !!flowData && flowData.warnings.length === 0 && !!flowData.refs?.['a>b'] && !!flowData.refs?.g, JSON.stringify(flow).slice(0, 300));
+    check('konai-draw --mcp draws a Mermaid text with the mermaid operation (out/mermaid.cjs is read from the package)', !!flowData && flowData.warnings.length === 0 && !!flowData.refs?.flow, JSON.stringify(flow).slice(0, 300));
     const tagged = await request('tools/call', { name: 'render', arguments: { file: 'g.konai', showIds: true } });
     const taggedImg = tagged.result?.content?.find((c) => c.type === 'image');
     const tagTable = tagged.result?.content?.find((c) => c.type === 'text')?.text ?? '';

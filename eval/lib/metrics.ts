@@ -16,6 +16,7 @@ import { tableMeasure } from '../../src/mcp/measure.ts';
 import { namedColor } from '../../src/core/ops.ts';
 import { allThemes, roleOf, themeNamed } from '../../src/core/theme.ts';
 import { cornerRadiusOf } from '../../src/core/look.ts';
+import { opened } from './mermaid.ts';
 
 /** A box the request asks for: found when an element's text has one of these wordings; `shape` lists the kinds that suit it. */
 export interface ExpectBox { name: string; text: string[]; shape?: string[] }
@@ -252,9 +253,11 @@ const same = (a: DrawElement, b: DrawElement): boolean => JSON.stringify(a) === 
  */
 /** `iconFiles`: for a case that asks for pictures by role, each icon id's file id (what an image element of it carries). */
 export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pick<Case, 'expect' | 'edit'>, start: readonly DrawElement[] | null = null, iconFiles: Readonly<Record<string, string>> = {}): Metrics {
-  const els = elements ?? [];
+  const real = elements ?? [];
+  // What a Mermaid diagram shows counts as boxes and lines (see mermaid.ts); what is counted of the drawing's own elements (warnings, crossings, an edit, sizes) goes by `real`.
+  const els = opened(real);
   const { expect } = kase;
-  const complete = els.length > 0;
+  const complete = real.length > 0;
   const found = findBoxes(els, expect.boxes);
   const boxes = tally(expect.boxes.filter((b) => !found.has(b.name)).map((b) => b.name), expect.boxes.length);
   const shaped = expect.boxes.filter((b) => b.shape);
@@ -490,7 +493,7 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     pictured = tally(expect.icons.filter(([name, icon]) => { const box = found.get(name); return !box || !iconFiles[icon] || !carries(box, iconFiles[icon]); }).map(([name, icon]) => `${name}: ${icon}`), expect.icons.length);
   }
 
-  const said = sceneNotes(els, tableMeasure);
+  const said = sceneNotes(real, tableMeasure);
   const of = (kind: string): number => countKind(said.warnings, kind), hint = (kind: string): number => countKind(said.hints, kind);
   const warnings = {
     overlap: of('overlap') + of('outside its frame'), label: of('label too big for its shape'), lineAcross: of('line across a shape'),
@@ -502,12 +505,12 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     crowded: hint('crowded side'), looseOnLine: hint('loose end on a line'), total: said.hints.length,
   };
   const byType: Record<string, number> = {};
-  for (const el of els) byType[kindOf(el)] = (byType[kindOf(el)] ?? 0) + 1;
-  const bounds = complete ? sceneBounds(els, tableMeasure) : null;
+  for (const el of real) byType[kindOf(el)] = (byType[kindOf(el)] ?? 0) + 1;
+  const bounds = complete ? sceneBounds(real, tableMeasure) : null;
 
   let edit: Metrics['edit'] = null;
   if (kase.edit && start) {
-    const now = new Map(els.map((el) => [el.id, el]));
+    const now = new Map(real.map((el) => [el.id, el]));
     const label = (el: DrawElement): string => textsOf(el)[0] ?? el.key ?? el.id;
     const boxIdsKept = tally(start.filter((el) => !isLinear(el) && !now.has(el.id)).map(label), start.filter((el) => !isLinear(el)).length);
     const rule = kase.edit.target;
@@ -536,10 +539,10 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   const passBefore = asked && warnings.overlap + warnings.label + warnings.lineAcross + warnings.pins === 0;
   return {
     complete, boxes, links, texts, shapes, groups, images, pinLinks, ...(ordered ? { order: ordered } : {}), ...(soft ? { soft } : {}), ...(mark ? { mark } : {}), ...(cloud ? { cloud } : {}), ...(curved ? { curved } : {}), ...(pictured ? { icons: pictured } : {}), ...(themed ? { theme: themed } : {}), warnings, hints,
-    crossings: crossingPairs(lines).length, rails: rails.size, looseLines,
-    elements: { total: els.length, byType },
+    crossings: crossingPairs(real.filter(isLinear)).length, rails: rails.size, looseLines,
+    elements: { total: real.length, byType },
     size: bounds ? { width: Math.round(bounds.width), height: Math.round(bounds.height) } : null,
-    keyShare: els.length ? Math.round(els.filter((el) => el.key !== undefined).length / els.length * 100) / 100 : 0,
+    keyShare: real.length ? Math.round(real.filter((el) => el.key !== undefined).length / real.length * 100) / 100 : 0,
     edit, pass, passBefore,
   };
 }

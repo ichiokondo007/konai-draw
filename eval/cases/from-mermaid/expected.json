@@ -38,11 +38,11 @@
  "warnings": {
   "overlap": 0,
   "label": 0,
-  "lineAcross": 1,
+  "lineAcross": 0,
   "looseEnd": 0,
   "pins": 0,
   "text": 0,
-  "total": 1
+  "total": 0
  },
  "hints": {
   "cross": 0,
@@ -56,22 +56,17 @@
  "rails": 0,
  "looseLines": 0,
  "elements": {
-  "total": 21,
+  "total": 1,
   "byType": {
-   "pill": 1,
-   "diamond": 2,
-   "rectangle": 6,
-   "cylinder": 1,
-   "parallelogram": 1,
-   "arrow": 10
+   "mermaid": 1
   }
  },
  "size": {
-  "width": 640,
-  "height": 933
+  "width": 617,
+  "height": 969
  },
- "keyShare": 1,
+ "keyShare": 0,
  "edit": null,
- "pass": false,
- "passBefore": false
+ "pass": true,
+ "passBefore": true
 }

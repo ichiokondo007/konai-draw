@@ -1,0 +1,117 @@
+// A Mermaid diagram counted as what it shows. The drawing holds it as one element, its text; for the count it stands
+// open: its boxes, frames, lines and words as elements of their own, read from what Mermaid drew (the marks on its
+// SVG: n: a box, p: a participant, s: a frame, e: a line, m: a message), each where it is seen. So a case expects the
+// same of a drawing made of shapes and of a Mermaid text. Nothing is made up: a text that is not drawn shows nothing.
+import { createElement } from '../../src/core/elements.ts';
+import { parseMermaid } from '../../src/core/mermaid.ts';
+import { loadMermaid, renderMermaid } from '../../src/core/mermaidEngine.ts';
+import { readSvg } from '../../src/core/mermaidParts.ts';
+import type { SvgNode } from '../../src/core/mermaidParts.ts';
+import { createTable } from '../../src/core/table.ts';
+import type { Box, BoxShape, DrawElement, MermaidElement, Point } from '../../src/core/types.ts';
+import { tableMeasure } from '../../src/mcp/measure.ts';
+
+/** Mermaid read, with what these diagrams ask for: before measureDrawing. */
+export async function mermaidReady(elements: readonly DrawElement[]): Promise<void> {
+  const texts = elements.flatMap((el) => (el.type === 'mermaid' ? [el.code] : []));
+  if (texts.length) await loadMermaid(texts);
+}
+
+const num = (v: string | undefined): number => Number.parseFloat(v ?? '') || 0;
+const shift = (el: SvgNode): Point => { const t = /translate\(\s*(-?[\d.e+-]+)(?:[\s,]+(-?[\d.e+-]+))?/.exec(el.attrs.transform ?? ''); return t ? [Number(t[1]), Number(t[2] ?? 0)] : [0, 0]; };
+
+/** The points a path goes through (its corners and the ends of its curves). */
+function pathPoints(d: string): Point[] {
+  const out: Point[] = [];
+  let at: Point = [0, 0];
+  for (const [, command, rest] of d.matchAll(/([MLHVCSQTAZ])([^MLHVCSQTAZ]*)/g)) {
+    const n = (rest.match(/-?\d*\.?\d+(?:e[+-]?\d+)?/g) ?? []).map(Number);
+    const size = { M: 2, L: 2, T: 2, H: 1, V: 1, S: 4, Q: 4, C: 6, A: 7, Z: 0 }[command] ?? 0;
+    for (let i = 0; size && i + size <= n.length; i += size) {
+      const end = n.slice(i, i + size);
+      at = command === 'H' ? [end[0], at[1]] : command === 'V' ? [at[0], end[0]] : [end[size - 2], end[size - 1]];
+      out.push(at);
+    }
+  }
+  return out;
+}
+
+/** The points that say how far a part of the picture reaches. */
+function reach(el: SvgNode, dx = 0, dy = 0): Point[] {
+  const [tx, ty] = shift(el), x = dx + tx, y = dy + ty, a = el.attrs;
+  const own: Point[] = el.tag === 'rect' ? [[num(a.x), num(a.y)], [num(a.x) + num(a.width), num(a.y) + num(a.height)]]
+    : el.tag === 'circle' || el.tag === 'ellipse' ? [[num(a.cx) - num(a.r ?? a.rx), num(a.cy) - num(a.r ?? a.ry)], [num(a.cx) + num(a.r ?? a.rx), num(a.cy) + num(a.r ?? a.ry)]]
+    : el.tag === 'line' ? [[num(a.x1), num(a.y1)], [num(a.x2), num(a.y2)]]
+    : el.tag === 'polygon' || el.tag === 'polyline' ? [...(a.points ?? '').matchAll(/(-?[\d.]+)[\s,]+(-?[\d.]+)/g)].map((m): Point => [Number(m[1]), Number(m[2])])
+    : el.tag === 'path' ? pathPoints(a.d ?? '') : [];
+  return [...own.map(([px, py]): Point => [px + x, py + y]), ...el.children.flatMap((c) => reach(c, x, y))];
+}
+const boxOf = (points: readonly Point[]): Box => {
+  const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
+  return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
+};
+const words = (el: SvgNode): string => (el.tag === '#text' ? el.text ?? '' : el.children.map(words).join(''));
+/** The texts of a part, each once (a participant is named at its top and its foot). */
+const texts = (el: SvgNode): string[] => [...new Set(el.tag === 'text' ? [words(el).trim()] : el.children.flatMap(texts))].filter(Boolean);
+const gap = (b: Box, [x, y]: Point): number => Math.hypot(Math.max(0, b.x - x, x - b.x - b.width), Math.max(0, b.y - y, y - b.y - b.height));
+
+function open(el: MermaidElement): DrawElement[] {
+  const drawn = renderMermaid(el.code);
+  const root = drawn.ok ? readSvg(drawn.svg) : undefined;
+  if (!drawn.ok || !root) return [];
+  const [left, top] = (root.attrs.viewBox ?? '0 0').split(/[\s,]+/).map(Number);
+  const scale = el.width / drawn.width;
+  const place = ([x, y]: Point): Point => [el.x + (x - left) * scale, el.y + (y - top) * scale];
+  /** A flowchart's box shapes by their ids, as konai names them. */
+  const shapes = new Map<unknown, unknown>();
+  const flow = drawn.kind === 'flowchart' ? parseMermaid(el.code) : null;
+  if (flow?.ok) for (const n of flow.diagram.nodes) shapes.set(n.key, n.shape);
+
+  const boxes: DrawElement[] = [], lines: { from: string | null; to: string; heads: number; points: Point[]; id: string }[] = [], loose: DrawElement[] = [];
+  const labels = new Map<string, string>();
+  const solid = (kind: string, name: string, node: SvgNode, dx: number, dy: number): void => {
+    const b = boxOf(reach(node, dx, dy).map(place)), said = texts(node), id = `${el.id}/${name}`;
+    if (drawn.kind === 'er' && kind === 'n') { boxes.push({ ...createTable(b.x, b.y, said.map((t) => [t]), true, {}, tableMeasure), id, width: b.width, height: b.height }); return; }
+    const shape = shapes.get(name);
+    const type = shape === 'ellipse' || shape === 'diamond' ? shape : 'rectangle';
+    boxes.push({ ...createElement(type, b.x, b.y, {}), id, width: b.width, height: b.height, ...(said.length ? { labels: { center: said.join('\n') } } : {}), ...(type === 'rectangle' && typeof shape === 'string' && shape !== 'rectangle' ? { shape: shape as BoxShape } : {}) } as DrawElement);
+  };
+  const walk = (node: SvgNode, dx: number, dy: number): void => {
+    const [tx, ty] = shift(node), mark = /^([a-z]):(.*)$/s.exec(node.attrs['data-ast'] ?? ''), dataId = node.attrs['data-id'] ?? '';
+    if (mark && (mark[1] === 'n' || mark[1] === 'p' || mark[1] === 's')) return solid(mark[1], mark[2], node, dx, dy);
+    const joins = mark && (mark[1] === 'e' || mark[1] === 'm') ? /^(.+?)>(.+?)(?:#\d+)?$/s.exec(mark[2]) : null;
+    if (joins) {
+      const line = node.children.find((c) => c.tag === 'line' || (c.tag === 'path' && !c.attrs.class?.includes('marker')));
+      const heads = node.children.filter((c) => /\b(marker|arrowhead)\b/.test(c.attrs.class ?? '')).length;
+      const id = `${el.id}/${mark?.[0] ?? ''}/${lines.length}`;
+      if (mark?.[1] === 'm') labels.set(id, texts(node).join('\n'));
+      lines.push({ from: joins[1], to: joins[2], heads, points: line ? reach(line, dx + tx, dy + ty).map(place) : [], id: mark?.[1] === 'm' ? id : dataId });
+      return;
+    }
+    // A mind map's branch says the node it leads to; it comes from the node it starts at.
+    if (node.tag === 'path' && dataId.startsWith('edge:n:')) { lines.push({ from: null, to: dataId.slice(7), heads: 0, points: reach(node, dx, dy).map(place), id: dataId }); return; }
+    if (/\bedgeLabel\b/.test(node.attrs.class ?? '') && dataId) { labels.set(dataId, texts(node).join('\n')); return; }
+    if (node.tag === 'text') {
+      const [x, y] = place([num(node.attrs.x) + dx, num(node.attrs.y) + dy]);
+      loose.push({ ...createElement('text', x, y, {}), id: `${el.id}/text/${loose.length}`, text: words(node).trim() } as DrawElement);
+      return;
+    }
+    for (const c of node.children) walk(c, dx + tx, dy + ty);
+  };
+  for (const c of root.children) walk(c, 0, 0);
+
+  return [...boxes, ...loose, ...lines.flatMap((l, i): DrawElement[] => {
+    const start = l.points[0];
+    if (!start) return [];
+    const to = `${el.id}/${l.to}`;
+    const from = l.from !== null ? `${el.id}/${l.from}` : boxes.filter((b) => b.id !== to).sort((a, b) => gap(a, start) - gap(b, start))[0]?.id;
+    if (from === undefined || !boxes.some((b) => b.id === from) || !boxes.some((b) => b.id === to)) return [];
+    const label = labels.get(l.id);
+    // (A line with no head says no direction; one with two, both.)
+    return [{ ...createElement(l.heads ? 'arrow' : 'line', start[0], start[1], {}), id: `${el.id}/line/${i}`, points: l.points.map(([x, y]): Point => [x - start[0], y - start[1]]),
+      startBinding: { elementId: from }, endBinding: { elementId: to }, ...(l.heads > 1 ? { startArrowhead: 'arrow' } : {}), ...(label ? { label } : {}) } as DrawElement];
+  })];
+}
+
+/** The elements, each Mermaid diagram replaced by what it shows. */
+export const opened = (elements: readonly DrawElement[]): DrawElement[] => (elements.some((el) => el.type === 'mermaid') ? elements.flatMap((el) => (el.type === 'mermaid' ? open(el) : [el])) : [...elements]);
