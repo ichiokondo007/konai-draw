@@ -19,13 +19,15 @@ const KIND_OF: Readonly<Record<string, MermaidKind>> = {
   stateDiagram: 'state', state: 'state', classDiagram: 'class', class: 'class',
 };
 
+/** What is the same in all of these drawings too is written in the text itself (mermaidParts.ts). `theme`: it names a theme there is — its other colours are the text's choice as well. */
+export interface MermaidOthers { svgs: readonly string[]; theme: boolean }
 export interface MermaidDrawn {
   ok: true;
   kind: MermaidKind;
   /** Mermaid's own SVG: what mermaidParts.ts reads. Its elements carry data-ast (n:id, e:from>to…). */
   svg: string;
-  /** The same text drawn in other themes (drawn when asked for): what is the same in all of them is written in the text (mermaidParts.ts). */
-  others: () => readonly string[];
+  /** The same text drawn in other themes (drawn when asked for). Null: it cannot be. */
+  others: () => MermaidOthers | null;
   /** The size at 1:1, in px. */
   width: number;
   height: number;
@@ -66,10 +68,10 @@ function measurerOf(family: string): Measurer {
 }
 
 /**
- * The theme a text that names none is drawn in, and two others with line widths of their own, their words a hair
+ * The theme a text that names none is drawn in, and two others — whatever theme the text names — with line widths of their own, their words a hair
  * bigger (no line of words breaks elsewhere for it): a colour, a width or a size that is the same in all three is the text's.
  */
-const THEMES = [{ theme: 'default', bigger: 0 }, { theme: 'forest', bigger: 0.01, strokeWidth: 3, clusterStrokeWidth: 3 }, { theme: 'dark', bigger: 0.02, strokeWidth: 5, clusterStrokeWidth: 5 }] as const;
+const THEMES: readonly { theme: 'default' | 'forest' | 'dark'; bigger: number; strokeWidth?: number; clusterStrokeWidth?: number }[] = [{ theme: 'default', bigger: 0 }, { theme: 'forest', bigger: 0.01, strokeWidth: 3, clusterStrokeWidth: 3 }, { theme: 'dark', bigger: 0.02, strokeWidth: 5, clusterStrokeWidth: 5 }];
 
 let loaded: Mermaid | null = null;
 let loading: Promise<Mermaid> | null = null;
@@ -99,20 +101,6 @@ export async function loadMermaid(texts: readonly string[] = []): Promise<void> 
   await Promise.all(texts.filter((text) => text.length <= MAX_MERMAID_TEXT).map((text) => mermaid.prepare(text).catch(() => undefined)));
 }
 
-/** Mermaid's words for a theme there is none of (it draws the usual one instead). */
-const NO_THEME = /^Theme "((?:[^"\\]|\\.)*)" is not available; using default\./;
-/** The text with the themes there are none of that it names (as Mermaid's warnings say) made `theme`: else it would be drawn in the usual one whatever it is asked to be. */
-function renamed(text: string, warnings: readonly { message: string }[], theme: string): string {
-  let out = text;
-  for (const { message } of warnings) {
-    const said = NO_THEME.exec(message)?.[1];
-    if (said === undefined) continue;
-    const name = String(JSON.parse(`"${said}"`)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    out = out.replace(new RegExp(`(\\btheme["']?\\s*:\\s*["']?)${name}[^"',}\\r\\n]*`, 'g'), `$1${theme}`);
-  }
-  return out;
-}
-
 /**
  * The text drawn, or why it is not. Synchronous: `await loadMermaid([text])` comes first. `set`: its words' size and
  * font, where it does not write a size itself.
@@ -121,17 +109,28 @@ export function renderMermaid(text: string, set: MermaidSet = {}): MermaidResult
   if (text.length > MAX_MERMAID_TEXT) return { ok: false, code: 'other', reason: `the text is at most ${MAX_MERMAID_TEXT} characters` };
   if (!loaded) return { ok: false, code: 'not-loaded', reason: 'Mermaid is not loaded yet' };
   const mermaid = loaded, { size = USUAL_SIZE, font = DEFAULT_FONT } = set;
-  const draw = (code: string, { theme, bigger, ...vars }: (typeof THEMES)[number]) => mermaid.renderSync(code, {
-    config: { theme, themeVariables: { fontSize: `${size + bigger}px`, ...vars }, ...(font === DEFAULT_FONT ? {} : { measurer: measurerOf(font) }) },
+  /** `ours`: in that theme whatever the text names. */
+  const draw = ({ theme, bigger, ...vars }: (typeof THEMES)[number], ours: boolean) => mermaid.renderSync(text, {
+    config: { theme, ...(ours ? { secure: ['theme'] } : {}), themeVariables: { fontSize: `${size + bigger}px`, ...vars }, ...(font === DEFAULT_FONT ? {} : { measurer: measurerOf(font) }) },
   });
   try {
-    const drawn = draw(text, THEMES[0]);
+    const drawn = draw(THEMES[0], false);
     const kind = KIND_OF[drawn.diagramType];
     if (!kind) return { ok: false, code: 'unsupported', reason: `${drawn.diagramType} is not drawn yet`, type: drawn.diagramType };
-    let others: string[] | undefined;
+    let others: MermaidOthers | null | undefined;
+    const compared = (): MermaidOthers | null => {
+      try {
+        const two = THEMES.slice(1).map((t) => draw(t, true));
+        // It names a theme when Mermaid says that it tried to where it may not; one there is, when nothing was said against it.
+        const theme = two[0].warnings.some((w) => w.code === 'CONFIG_SECURE_KEY' && /"theme"/.test(w.message)) && !drawn.warnings.some((w) => w.code === 'THEME_UNAVAILABLE');
+        return { svgs: [...two, ...(theme ? [draw(THEMES[0], true)] : [])].map((d) => d.svg), theme };
+      } catch {
+        return null;
+      }
+    };
     return {
       ok: true, kind, svg: drawn.svg, width: drawn.width, height: drawn.height, warnings: drawn.warnings.map((w) => w.message),
-      others: () => (others ??= THEMES.slice(1).map((t) => draw(renamed(text, drawn.warnings, t.theme), t).svg)),
+      others: () => (others === undefined ? others = compared() : others),
     };
   } catch (e) {
     return failure(mermaid, text, e);

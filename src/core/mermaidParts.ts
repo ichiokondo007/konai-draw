@@ -4,7 +4,7 @@
 // said in `warnings`. Pure, no DOM; the same drawing and seed give the same parts.
 // See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §3, 2026-12-31-mermaid-stage2-design.md §3.
 import { cssColor } from './cssColor.ts';
-import type { MermaidDrawn } from './mermaidEngine.ts';
+import type { MermaidDrawn, MermaidFailure } from './mermaidEngine.ts';
 import type { Point } from './types.ts';
 
 /** A shape's form, in its own coordinates (the part's dx, dy move it into the diagram's). */
@@ -15,7 +15,7 @@ export type MermaidForm =
   | { form: 'polygon' | 'polyline'; points: Point[] }
   | { form: 'path'; d: string };
 /** A colour (#rrggbb) or a width as the SVG has it — null: not one that can be read, a computed one — and whether the diagram's text says so. */
-export interface Said<T> { value: T | null; said: boolean }
+export interface Said<T> { value: T | null; said: boolean; /** It is of the theme the text names, not written itself. */ theme?: boolean }
 export type MermaidShapePart = MermaidForm & {
   type: 'shape';
   dx: number;
@@ -143,16 +143,30 @@ const OWN_WIDTH = /\b(marker|arrowhead|state-end|end-state-inner|actor-line|acto
  */
 export function mermaidParts(drawn: string | Pick<MermaidDrawn, 'svg' | 'others'>, options: { seed?: number } = {}): MermaidParts {
   const read = readParts(typeof drawn === 'string' ? drawn : drawn.svg, options.seed ?? 1);
-  if (typeof drawn !== 'string') tellSaid(read.parts, drawn.others().map((svg) => readParts(svg, 1).parts));
+  const others = typeof drawn === 'string' ? null : drawn.others();
+  if (others) tellSaid(read.parts, others.svgs.map((svg) => readParts(svg, 1).parts), others.theme);
+  else for (const p of read.parts) if (p.type === 'text') p.said = null;
   return read;
 }
 
+/** `mermaidParts`, or why it cannot be: one diagram that is at fault does not keep the others from being drawn. */
+export function partsOrWhy(drawn: Pick<MermaidDrawn, 'svg' | 'others'>, options: { seed?: number } = {}): (MermaidParts & { ok: true }) | MermaidFailure {
+  try {
+    return { ok: true, ...mermaidParts(drawn, options) };
+  } catch (e) {
+    return faultOf(e);
+  }
+}
+/** Something thrown where nothing should be, as the reason a diagram is not drawn. */
+export const faultOf = (e: unknown): MermaidFailure => ({ ok: false, code: 'other', reason: String(e instanceof Error ? e.message : e).split(/\r?\n/)[0] });
+
 /**
- * Tells the colours and widths the text writes: those that are the same in every theme. A part is known again by the
+ * Tells the colours and widths the text writes: those that are the same in every theme. `theme`: the text names one, so
+ * its other colours are the text's too, but marked. A part is known again by the
  * thing it is of and its place among that thing's shapes (or texts), not by its form: a theme may add parts of its own
  * (a mind map's) or draw a box otherwise.
  */
-function tellSaid(parts: readonly MermaidPart[], others: readonly (readonly MermaidPart[])[]): void {
+function tellSaid(parts: readonly MermaidPart[], others: readonly (readonly MermaidPart[])[], theme: boolean): void {
   const named = (list: readonly MermaidPart[]): [string, MermaidPart][] => {
     const count = new Map<string, number>();
     return list.map((p) => {
@@ -167,13 +181,17 @@ function tellSaid(parts: readonly MermaidPart[], others: readonly (readonly Merm
     const everywhere = (value: unknown, of: (q: MermaidPart) => unknown): boolean => value !== null && value !== undefined && same.every((q) => q !== undefined && of(q) === value);
     if (p.type === 'text') {
       p.sizeSaid = everywhere(p.size, (q) => q.type === 'text' && q.size);
-      if (!everywhere(p.said, (q) => q.type === 'text' && q.said)) p.said = null;
+      if (!theme && !everywhere(p.said, (q) => q.type === 'text' && q.said)) p.said = null;
       continue;
     }
-    for (const k of ['stroke', 'fill', 'strokeWidth'] as const) {
+    for (const k of ['stroke', 'fill'] as const) {
       const mine = p[k];
-      if (mine) mine.said = everywhere(mine.value, (q) => q.type === 'shape' && q[k]?.value);
+      if (!mine) continue;
+      const itself = everywhere(mine.value, (q) => q.type === 'shape' && q[k]?.value);
+      mine.said = itself || (theme && mine.value !== null);
+      mine.theme = mine.said && !itself;
     }
+    p.strokeWidth.said = everywhere(p.strokeWidth.value, (q) => q.type === 'shape' && q.strokeWidth.value);
     // (Mermaid writes a thick link's width with no unit; one the text gives has the text's.)
     if (OWN_WIDTH.test(p.role) || p.thing?.section === 'edgeLabels' || (THICK.test(p.thing?.kind ?? '') && p.strokeWidth.value === THICK_WIDTH && !p.strokeWidth.px)) p.strokeWidth.said = false;
   }

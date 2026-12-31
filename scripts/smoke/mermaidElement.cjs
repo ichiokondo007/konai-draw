@@ -135,6 +135,19 @@ module.exports = async function mermaidElement(ctx) {
       && near(turned.angle, Math.PI / 2, 0.05) && turned.code === was.code, JSON.stringify([picked, moved, corner, edge, turned].map((e) => (typeof e === 'string' ? e : [e.x, e.y, e.width, e.height, e.angle]))));
     await undo(4);
   }
+  // While a corner is dragged the diagram is not made anew, once it is let go it is. (Told by rough.js's chance: 48271 is what its numbers are made with.)
+  await press(570, 140);
+  const [hx, hy] = (await frameNow()).handles.se;
+  await js(`(() => { const imul = Math.imul; window.__made = 0; window.__imul = imul; Math.imul = (a, b) => { if (a === 48271) window.__made++; return imul(a, b); }; })()`);
+  mouse('mouseMove', hx, hy);
+  mouse('mouseDown', hx, hy);
+  for (const by of [20, 40, 60]) { wc.sendInputEvent({ type: 'mouseMove', x: Math.round(hx + by), y: Math.round(hy + by / 3), button: 'left', modifiers: ['leftButtonDown'] }); await pointerAt(hx + by, hy + by / 3, 'a corner dragged'); await frames(); }
+  const grown = (await find('good')).width, whileHeld = await js('window.__made');
+  mouse('mouseUp', hx + 60, hy + 20);
+  await soon('mermaid elements: a diagram let go after its corner was dragged is made at its new size', 'window.__made > 0', () => js('window.__made'));
+  check('mermaid elements: while its corner is dragged it is not made anew', grown > 340 && whileHeld === 0, `${grown} ${whileHeld}`);
+  await js('Math.imul = window.__imul; 0');
+  await undo(1);
   check('mermaid elements: each of these is one step back', JSON.stringify(await els()) === base);
 
   // The panel: its colour and opacity, nothing that does nothing to it.

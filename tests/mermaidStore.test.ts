@@ -242,3 +242,40 @@ test('reading: its look, its words\' size and font are kept; a role or a value t
   assert.deepEqual([mended.look, mended.labelSize, mended.labelFont, mended.fillDensity], [{ box: { strokeWidth: 3 } }, undefined, undefined, undefined]);
   for (const look of [null, [], 'box', 3, {}, { box: {} }]) assert.equal('look' in read({ look }), false);
 });
+
+test('a diagram whose drawing fails is a frame with the reason; the shapes after it are drawn', async () => {
+  await loadMermaid();
+  const drawn = renderMermaid(FLOW);
+  assert.ok(drawn.ok);
+  const thrower = createMermaidStore(() => undefined, undefined, { load: loadMermaid, render: () => { throw new Error('boom'); } });
+  const broken = createMermaidStore(() => undefined, undefined, { load: loadMermaid, render: () => ({ ...drawn, others: () => { throw new Error('boom'); } }) });
+  for (const store of [thrower, broken]) {
+    const got = store.get(element(FLOW));
+    assert.ok(got !== 'loading' && !got.ok && got.reason === 'boom');
+    await store.whenLoaded([element(FLOW)]);
+    assert.match(drawnAs(element(FLOW), store), /boom/);
+  }
+  // Nor does one whose parts cannot be painted throw.
+  const odd: MermaidSource = { get: () => ({ ok: true, width: 10, height: 10, warnings: [], parts: [{ type: 'shape', form: 'path' }] as never }) };
+  assert.match(drawnAs(element(FLOW), odd), /Mermaid 図を描けません/);
+  assert.match(drawnAs(element(FLOW), odd), /Mermaid 図を描けません/);
+});
+
+test('while it is being resized it is not made again; its lines are as wide as they will be', async () => {
+  await loadMermaid();
+  const store = createMermaidStore(() => undefined), el = element(FLOW, { strokeWidth: 4, width: 400, height: 200 });
+  const ctx = createSvgContext((text) => ({ width: text.length * 8, drop: 0 })), c = ctx as unknown as CanvasRenderingContext2D;
+  const rc = rough.canvas({ getContext: () => c } as unknown as HTMLCanvasElement);
+  let made = 0;
+  for (const k of ['path', 'rectangle', 'polygon', 'line', 'linearPath', 'ellipse']) { const was = rc.generator[k].bind(rc.generator); rc.generator[k] = (...a: unknown[]) => { made++; return was(...a); }; }
+  const draw = (e: MermaidElement, held: boolean): number => { made = 0; drawMermaid(c, rc, e, store, '#ffffff', undefined, held); return made; };
+  const widths = (): string => [...ctx.svg(900, 900).matchAll(/stroke-width="([^"]+)"/g)].slice(-3).map((m) => Number(m[1]).toFixed(3)).join();
+  const wider = { ...el, width: 800, height: 400 };
+  assert.ok(draw(el, true) > 0, 'made once');
+  assert.equal(draw(wider, true), 0);
+  const held = widths();
+  assert.ok(draw(wider, false) > 0, 'let go: made as it is');
+  assert.equal(widths(), held);
+  assert.equal(draw(wider, true), 0);
+  assert.ok(draw({ ...wider, strokeColor: '#ff0000' }, true) > 0, 'another look is made at once');
+});

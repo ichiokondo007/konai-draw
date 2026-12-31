@@ -209,3 +209,55 @@ test('with a size of its own, the words of the lines are 14 to the boxes\' 20; w
   // The same size as the element's: still the text's.
   assert.deepEqual(await sizes({ labelSize: 20 }, `%%{init: {"themeVariables":{"fontSize":"20px"}}}%%\n${FLOW}`), [20, 20]);
 });
+
+test('a table filled dark: every one of its lines is seen, whatever its columns', async () => {
+  let seen = 0;
+  for (let i = 0; i < 60; i++) {
+    const cols = Array.from({ length: 1 + (i % 5) }, (_, k) => `  ${'abcdefghij'.slice(0, 1 + ((i * 3 + k) % 10))} col${'x'.repeat((i * 7 + k * 5) % 13)}`).join('\n');
+    for (const p of shapes(await painted(`erDiagram\n T${i} {\n${cols}\n }\n style T${i} fill:#202050`), inRole('divider'))) {
+      seen++;
+      assert.ok(p.stroke && (contrast(p.stroke, '#202050') ?? 0) >= 1.8, `${i}: ${p.stroke}`);
+    }
+  }
+  assert.equal(seen, 60);
+});
+
+test('a line out of a light frame on dark paper: no colour is seen on both, so it stays as picked', async () => {
+  const all = await painted('flowchart LR\n subgraph G\n a\n end\n a --> b\n style G fill:#eeffee', { strokeColor: '#ffffff' }, '#16161e');
+  assert.equal(one(shapes(all, (p) => p.part.thing?.section === 'edgePaths')).stroke, '#ffffff');
+  const long = await painted('flowchart LR\n subgraph G\n a --> x\n end\n a -->|w| b\n style G fill:#eeffee', { strokeColor: '#ffffff' }, '#16161e');
+  assert.deepEqual(['e:a>x', 'e:a>b'].map((id) => one(shapes(long, ofThing(id))).stroke), [INK, '#ffffff']);
+});
+
+test('words in their line\'s colour are seen too, and said; the line stays as written', async () => {
+  const all = await painted('flowchart LR\n a -->|w| b\n linkStyle 0 stroke:#ffffff');
+  assert.equal(one(shapes(all, (p) => p.part.thing?.section === 'edgePaths')).stroke, '#ffffff');
+  const w = one(words(all, 'w'));
+  assert.deepEqual([w.color, w.was], [INK, '#ffffff']);
+  // One that can be seen stays; one picked for the whole diagram stays as picked, as any shape's.
+  assert.deepEqual(words(await painted('flowchart LR\n a -->|w| b\n linkStyle 0 stroke:#ff0000'), 'w').map((t) => [t.color, t.was]), [['#ff0000', null]]);
+  assert.deepEqual(words(await painted('flowchart LR\n a -->|w| b', { strokeColor: '#ffffff' }), 'w').map((t) => [t.color, t.was]), [['#ffffff', null]]);
+});
+
+test('the lines of a theme the text names are seen on the paper; those it writes itself stay', async () => {
+  const kinds = ['flowchart LR\n subgraph G\n a\n end\n a -->|w| b\n b --> c', 'sequenceDiagram\n A->>B: x\n loop L\n B-->>A: y\n end\n Note over A: n', 'erDiagram\n A ||--o{ B : has\n A { int x }', 'mindmap\n root\n  a\n   b', 'stateDiagram-v2\n [*] --> a\n state a {\n  x\n }\n a --> [*]', 'classDiagram\n class A {\n +int x\n }\n A <|-- B : r'];
+  for (const [theme, paper] of [['dark', PAPER], ['forest', '#16161e'], ['neutral', '#16161e'], ['default', '#16161e']]) for (const text of kinds) {
+    const all = await painted(`%%{init: {"theme":"${theme}"}}%%\n${text}`, {}, paper);
+    for (const p of shapes(all, (q) => q.role === 'line' && q.stroke !== null)) {
+      if (/marker|arrowhead|state-/.test(p.part.role) || p.fill !== null) continue;
+      // (On the paper, or on a frame of the theme's.)
+      assert.ok((contrast(p.stroke ?? '', paper) ?? 21) >= 1.8, `${theme} on ${paper}: ${text.split('\n')[0]} ${p.part.thing?.id} ${p.stroke}`);
+    }
+    for (const t of words(all)) if (t.part.thing?.section === 'edgeLabels') assert.ok((contrast(t.color, paper) ?? 21) >= 1.8, `${theme}: ${t.part.text}`);
+  }
+  const line = async (text: string): Promise<string | null> => one(shapes(await painted(text), (p) => p.part.thing?.section === 'edgePaths')).stroke;
+  assert.equal(await line('%%{init: {"theme":"dark"}}%%\nflowchart LR\n a --> b\n linkStyle 0 stroke:#ffffee'), '#ffffee');
+  assert.equal(await line('%%{init: {"theme":"dark","themeVariables":{"lineColor":"#ffffee"}}}%%\nflowchart LR\n a --> b'), '#ffffee');
+  // A long line that leaves its frame near its end is seen on both.
+  const out = await line('%%{init: {"theme":"dark"}}%%\nflowchart LR\n subgraph G\n a --> x\n end\n a -->|w| b');
+  const crossing = one(shapes(await painted('%%{init: {"theme":"dark"}}%%\nflowchart LR\n subgraph G\n a --> x\n end\n a -->|w| b'), (p) => p.part.mark === 'e:a>b')).stroke ?? '';
+  assert.deepEqual([(contrast(crossing, PAPER) ?? 0) >= 1.8, (contrast(crossing, '#1f1d2e') ?? 0) >= 1.8, out], [true, true, '#e8e9f7']);
+  // Its head is in the line's colour.
+  const heads = shapes(await painted('%%{init: {"theme":"dark"}}%%\nsequenceDiagram\n A->>B: x'), (p) => p.part.thing?.section === 'messages');
+  assert.deepEqual([...new Set(heads.flatMap((p) => [p.stroke, p.fill]).filter(Boolean))], [INK]);
+});

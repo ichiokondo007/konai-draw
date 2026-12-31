@@ -123,3 +123,16 @@ test('a diagram that cannot be drawn is a warning, of the drawing and of what ch
   assert.match(run([broken], [{ op: 'move', ids: ['plan'], dx: 5, dy: 0 }]).warnings.join(), /^mermaid not drawn/);
   assert.deepEqual(run([broken], [{ op: 'mermaid', key: 'plan', text: FLOW }]).warnings, []);
 });
+
+test('a theme there is none of, named in a label too: placed, and released', async () => {
+  const text = '---\nconfig:\n  theme: corp\n---\nflowchart LR\n  a[theme: corp を使う] --> b';
+  await loadMermaid([text]);
+  const r = run([], [{ op: 'mermaid', key: 'p', text }, { op: 'create', element: { type: 'rectangle', key: 'after', x: 900, y: 0, width: 160, height: 80 } }]);
+  assert.equal(r.elements.length, 2);
+  assert.ok(run(r.elements, [{ op: 'mermaid', key: 'p', release: true }]).elements.length > 2);
+});
+
+test('words in the colour of a line that cannot be seen are said', () => {
+  const r = run([], [{ op: 'mermaid', text: 'flowchart LR\n  a -->|w| b\n  linkStyle 0 stroke:#ffffff' }]);
+  assert.deepEqual(r.warnings, ['mermaid: words in a colour of the text that cannot be seen on what is under them are drawn in one that can: #ffffff']);
+});

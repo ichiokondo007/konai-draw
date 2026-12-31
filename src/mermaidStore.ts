@@ -4,7 +4,7 @@
 import { mermaidSet } from './core/mermaidElement.ts';
 import { loadMermaid, renderMermaid } from './core/mermaidEngine.ts';
 import type { MermaidFailure } from './core/mermaidEngine.ts';
-import { mermaidParts } from './core/mermaidParts.ts';
+import { faultOf, partsOrWhy } from './core/mermaidParts.ts';
 import type { MermaidParts } from './core/mermaidParts.ts';
 import type { DrawElement, MermaidElement } from './core/types.ts';
 
@@ -36,8 +36,12 @@ export function createMermaidStore(onLoad: () => void, beforeLoad?: () => Promis
   const kept = new Map<string, Kept>();
 
   function draw(el: MermaidElement): Exclude<MermaidLookup, 'loading'> {
-    const r = engine.render(el.code, mermaidSet(el));
-    return r.ok ? { ok: true, ...mermaidParts(r, { seed: el.seed }) } : r;
+    try {
+      const r = engine.render(el.code, mermaidSet(el));
+      return r.ok ? partsOrWhy(r, { seed: el.seed }) : r;
+    } catch (e) {
+      return faultOf(e);
+    }
   }
 
   function make(el: MermaidElement): Kept {

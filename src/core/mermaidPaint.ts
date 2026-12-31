@@ -5,7 +5,7 @@
 import { DEFAULT_STYLE } from './elements.ts';
 import { labelColor } from './labels.ts';
 import { fillCoverage } from './look.ts';
-import type { MermaidPart, MermaidShapePart, MermaidTextPart } from './mermaidParts.ts';
+import type { MermaidPart, MermaidShapePart, MermaidTextPart, Said } from './mermaidParts.ts';
 import { pathStrokes } from './svgPath.ts';
 import type { Box, FillStyle, MermaidElement, MermaidRole, Point, StrokeStyle } from './types.ts';
 import { contrast, mixed } from './warnings.ts';
@@ -85,18 +85,29 @@ function boxOf(points: readonly Point[]): Box {
 }
 /** Whether `b` is in `a` (as good as). */
 const holds = (a: Box, b: Box): boolean => b.x >= a.x - 1 && b.y >= a.y - 1 && b.x + b.width <= a.x + a.width + 1 && b.y + b.height <= a.y + a.height + 1;
-/** Where a line is looked at to know what it runs over: its points, and between them. */
-const alongOf = (points: readonly Point[]): Point[] => points.slice(1).flatMap((q, i): Point[] => [0.25, 0.5, 0.75].map((t) => [points[i][0] + (q[0] - points[i][0]) * t, points[i][1] + (q[1] - points[i][1]) * t]));
+/** Where a line is looked at to know what it runs over: between its points, at most LOOK_EVERY apart. */
+const LOOK_EVERY = 8;
+const alongOf = (points: readonly Point[]): Point[] => points.slice(1).flatMap((q, i): Point[] => {
+  const [x, y] = points[i], n = Math.max(4, Math.ceil(Math.hypot(q[0] - x, q[1] - y) / LOOK_EVERY));
+  return Array.from({ length: n - 1 }, (_, k) => [x + ((q[0] - x) * (k + 1)) / n, y + ((q[1] - y) * (k + 1)) / n]);
+});
 
-/** `c`, or the usual ink or white — whichever is seen better on all of `grounds` — where it is seen worse than `least` on one of them. On the paper alone a colour stays as picked. */
+/** Seen on light and on dark: for a theme's line that runs over both. */
+const BETWEEN = '#868e96';
+/** How well `c` is seen where it is seen worst. */
+const worstOn = (c: string, grounds: readonly string[]): number => Math.min(...grounds.map((g) => contrast(c, g) ?? 21));
+/** `c`, or the usual ink or white — whichever is seen better on all of `grounds` — where it is seen worse than `least` on one of them (and that one is not). On the paper alone a colour stays as picked. */
 function seenOn(c: string, grounds: readonly string[], paper: string, least: number): string {
   if (grounds.every((g) => g === paper)) return c;
-  const worst = (of: string): number => Math.min(...grounds.map((g) => contrast(of, g) ?? 21));
-  const now = worst(c);
-  if (now >= least) return c;
-  const dark = worst(DEFAULT_STYLE.strokeColor), white = worst('#ffffff');
-  return Math.max(dark, white) <= now ? c : dark >= white ? DEFAULT_STYLE.strokeColor : '#ffffff';
+  if (worstOn(c, grounds) >= least) return c;
+  const dark = worstOn(DEFAULT_STYLE.strokeColor, grounds), white = worstOn('#ffffff', grounds);
+  return Math.max(dark, white) < least ? c : dark >= white ? DEFAULT_STYLE.strokeColor : '#ffffff';
 }
+/** A line's colour that is of the theme the text names: made for another paper, so it is seen on this one too. */
+const themeSeenOn = (c: string, grounds: readonly string[]): string => {
+  const seen = seenOn(c, grounds, '', LINE_SEEN);
+  return worstOn(seen, grounds) >= LINE_SEEN || worstOn(BETWEEN, grounds) < LINE_SEEN ? seen : BETWEEN;
+};
 
 /** With a size of the element's own the words of the lines, and the paper under them, are smaller than Mermaid set them: about their middle. */
 function smaller(parts: readonly MermaidPart[], size: number | undefined): readonly MermaidPart[] {
@@ -128,20 +139,22 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
   const inked = (c: string): string | null => (c === 'transparent' ? null : c);
   /** The fill of a part whose text writes none; null: the paper. */
   const backOf = (r: MermaidRole): string | null => inked(r === 'box' ? look.box?.backgroundColor ?? el.backgroundColor : r === 'frame' ? look.frame?.backgroundColor ?? 'transparent' : r === 'note' ? look.note?.backgroundColor ?? NOTE_PAPER : 'transparent');
-  const saidOf = (v: { value: string | null; said: boolean } | null): string | null => (v?.said ? v.value : null);
+  const saidOf = (v: Said<string> | null): string | null => (v?.said ? v.value : null);
 
   /** The colours the text gives its lines, by their ids: their heads and words are in them too. */
-  const lines = new Map<string, string>();
+  const lines = new Map<string, Said<string>>();
   for (const p of parts) {
-    const said = p.type === 'shape' && p.thing && partRole(p) === 'line' && !isPill(p) && !HEAD.test(p.role) ? saidOf(p.stroke) : null;
+    const said = p.type === 'shape' && p.thing && partRole(p) === 'line' && !isPill(p) && !HEAD.test(p.role) && saidOf(p.stroke) ? p.stroke : null;
     if (said && p.thing && !lines.has(p.thing.id)) lines.set(p.thing.id, said);
   }
-  const inkOf = (p: MermaidPart, role: MermaidRole): string => (role === 'line' && lines.get(p.thing?.id ?? '')) || strokeOf(role);
+  const lineOf = (p: MermaidPart, role: MermaidRole): Said<string> | null => (role === 'line' && lines.get(p.thing?.id ?? '')) || null;
+  const inkOf = (p: MermaidPart, role: MermaidRole): string => lineOf(p, role)?.value ?? strokeOf(role);
 
   /** What has been filled so far, the topmost last. */
   const grounds: { box: Box; color: string }[] = [];
   let coloured = false;
-  const under = ([x, y]: Point): string => grounds.findLast(({ box: b }) => x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height)?.color ?? paper;
+  /** (A line that ends at a box's edge may be a hair outside it.) */
+  const under = ([x, y]: Point): string => grounds.findLast(({ box: b }) => x >= b.x - 1 && x <= b.x + b.width + 1 && y >= b.y - 1 && y <= b.y + b.height + 1)?.color ?? paper;
   /** The fills of each thing (color null: the paper), the first first. */
   const filled = new Map<unknown, { box: Box; color: string | null }[]>();
 
@@ -150,10 +163,11 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
     const role = partRole(p);
     if (p.type === 'text') {
       const x = p.x + (p.anchor === 'start' ? p.size / 4 : p.anchor === 'end' ? -p.size / 4 : 0), on = under([x, p.y - p.size * WORDS_MIDDLE]);
-      const color = p.said ?? labelColor({ strokeColor: inkOf(p, role) });
+      // (The number in a line's dot is not in the line's colour, but on it.)
+      const written = p.said ?? (NUMBER.test(p.role) ? null : lineOf(p, role)?.value ?? null), color = written ?? labelColor({ strokeColor: inkOf(p, role) });
       // (A colour of the text's own is mended on the paper too.)
-      const seen = seenOn(color, [on], p.said ? '' : paper, p.said ? LINE_SEEN : WORDS_SEEN);
-      out.push({ type: 'text', part: p, color: seen, was: p.said && seen !== p.said ? p.said : null });
+      const seen = seenOn(color, [on], written ? '' : paper, written ? LINE_SEEN : WORDS_SEEN);
+      out.push({ type: 'text', part: p, color: seen, was: written && seen !== written ? written : null });
       continue;
     }
     const points = pointsOf(p);
@@ -196,7 +210,13 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
 
     // What stands on a fill, not on the paper, is made to be seen there (but for a line's colour that the text writes).
     const inner = divider || inky || head || (role !== 'line' && !p.fill && !!within), sees = (coloured || inky) && (inner || role === 'line');
-    if (sees) {
+    const themed = (v: Said<string> | null): boolean => (v?.said ? v : lineOf(p, role))?.theme ?? false;
+    if (themed(p.stroke) || (inky && themed(p.fill))) {
+      const on = [...new Set((p.form === 'line' || p.form === 'path' || p.form === 'polyline' ? alongOf(points) : points).map(under))];
+      // (An outline is seen by its fill, when that is.)
+      if (stroke && themed(p.stroke) && (inky || !fill || (contrast(fill, paper) ?? 21) < LINE_SEEN)) stroke = themeSeenOn(stroke, on);
+      if (inky && fill && themed(p.fill)) fill = themeSeenOn(fill, on);
+    } else if (sees) {
       const at = p.form === 'ellipse' || (head && p.fill) || BAR.test(p.role) ? [[box.x + box.width / 2, box.y + box.height / 2] as Point] : alongOf(points), on = [...new Set((at.length ? at : points).map(under))];
       if (stroke && !saidOf(p.stroke)) stroke = seenOn(stroke, on, paper, LINE_SEEN);
       if (inky && fill && !saidFill) fill = seenOn(fill, on, paper, LINE_SEEN);

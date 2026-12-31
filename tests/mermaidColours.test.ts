@@ -125,3 +125,32 @@ test('a width is the text\'s where it writes one', async () => {
   // As wide as Mermaid's own thick line.
   assert.deepEqual(await said('flowchart LR\n a ==> b\n b ==> c\n linkStyle 0 stroke-width:3.5px'), ['e:a>b width 3.5']);
 });
+
+test('a theme there is none of, its name in a label too: drawn, the label as it is', async () => {
+  const flow = 'flowchart LR\n a[theme: corp を使う] --> b';
+  for (const head of ['---\nconfig:\n  theme: corp\n---', '%%{init: {"theme":"corp"}}%%']) {
+    assert.deepEqual(await said(`${head}\n${flow}`), [], head);
+    assert.deepEqual(await said(`${head}\n${flow}\n style b fill:#f00`), ['n:b fill #ff0000'], head);
+    assert.ok((await partsOf(`${head}\n${flow}`)).some((p) => p.type === 'text' && p.text.startsWith('theme: corp')));
+  }
+});
+
+test('names of a theme that are none, however odd, are as none written', async () => {
+  for (const name of ['"a\\"b"', '"no\\u0041"', '"n.o (x)"']) assert.deepEqual(await said(`%%{init: {"theme":${name}}}%%\nflowchart LR\n a --> b\n style a fill:#f00`), ['n:a fill #ff0000'], name);
+});
+
+test('which colours are of the theme the text names, and which it writes itself', async () => {
+  const strokes = async (theme: string, more = ''): Promise<(boolean | undefined)[]> => (await partsOf(`%%{init: {"theme":"${theme}"${more}}}%%\nflowchart LR\n a --> b --> c\n linkStyle 0 stroke:#ff0000`))
+    .flatMap((p) => (p.type === 'shape' && p.thing?.section === 'edgePaths' && p.stroke ? [p.stroke.theme] : []));
+  for (const theme of ['default', 'forest', 'dark', 'neutral']) {
+    assert.deepEqual(await strokes(theme), [false, true], theme);
+    assert.deepEqual(await strokes(theme, ',"themeVariables":{"lineColor":"#00ff00"}'), [false, false], theme);
+  }
+});
+
+test('when the text cannot be drawn in the other themes no colour is taken for its own, and it is drawn', async () => {
+  const drawn = renderMermaid('flowchart LR\n a\n style a fill:#f00');
+  assert.ok(drawn.ok);
+  const { parts } = mermaidParts({ svg: drawn.svg, others: () => null });
+  assert.ok(parts.length > 0 && parts.every((p) => (p.type === 'text' ? p.said === null : !p.fill?.said && !p.stroke?.said && !p.strokeWidth.said)));
+});

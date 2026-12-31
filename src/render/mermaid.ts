@@ -4,6 +4,7 @@ import type { Drawable, Options } from 'roughjs/bin/core';
 import { cssFont, DEFAULT_FONT } from '../core/fonts.ts';
 import { paintMermaid } from '../core/mermaidPaint.ts';
 import type { Painted, PaintedShape, PaintedText } from '../core/mermaidPaint.ts';
+import { faultOf } from '../core/mermaidParts.ts';
 import type { MermaidParts } from '../core/mermaidParts.ts';
 import type { Box, MermaidElement, StrokeStyle } from '../core/types.ts';
 import { wrapText } from '../core/wrap.ts';
@@ -16,17 +17,18 @@ import type { PencilBitmaps } from './shared.ts';
 const STAND_IN = '#868e96';
 const REASON_FONT = '12px system-ui, "Noto Sans CJK JP", sans-serif';
 const REASON_LINE = 16;
+const NOT_DRAWN = 'Mermaid 図を描けません';
 
 /** A shape's drawables — its fill's (`layered`: a box round them, when they are layers of pencil), its line — and where it goes; or a line of words. */
 type Piece = { id: string; fills: Drawable[]; layered: Box | null; line: Drawable | null; dx: number; dy: number } | PaintedText;
 /** The pieces of a diagram in one look on one paper, kept while the diagram stays the same (see mermaidStore.ts). */
-const pieces = new WeakMap<MermaidParts, { key: string; list: Piece[] }>();
+const pieces = new WeakMap<MermaidParts, { look: string; scale: number; list: Piece[]; fault: string | null }>();
 /** The dashes of a shape's line (as roughOptions in render.ts has them), in the drawing's px. */
 const DASHES: Readonly<Record<StrokeStyle, readonly number[] | null>> = { solid: null, dashed: [8, 8], dotted: [1.5, 6] };
 
-/** What of the element its pieces are made of (its place, turn and opacity are the canvas's). */
-const lookKey = (el: MermaidElement, paper: string, scale: number): string => [
-  el.strokeColor, el.backgroundColor, el.fillStyle, el.fillDensity, el.fillAngle, el.strokeWidth, el.roughness, el.labelSize, el.look ? JSON.stringify(el.look) : '', paper, Math.round(scale * 1e6),
+/** What of the element its pieces are made of, but how big it is (its place, turn and opacity are the canvas's). */
+const lookKey = (el: MermaidElement, paper: string): string => [
+  el.strokeColor, el.backgroundColor, el.fillStyle, el.fillDensity, el.fillAngle, el.strokeWidth, el.roughness, el.labelSize, el.look ? JSON.stringify(el.look) : '', paper,
 ].join(' ');
 
 function outline(rc: RoughCanvas, { part: p, d }: PaintedShape, o: Options): Drawable {
@@ -102,19 +104,33 @@ function drawStandIn(ctx: CanvasRenderingContext2D, el: MermaidElement, said: re
  * The diagram in the element's box: its frame only while Mermaid is being read, the frame and the reason when its
  * text cannot be drawn. Its proportions are kept: a box of others (another version of Mermaid) holds it in the
  * middle. What it is drawn with: core/mermaidPaint.ts. `background`: the paper under it (white where the picture has
- * no ground). `bitmaps`: where pencil fills are kept (see SceneOptions.fillBitmaps).
+ * no ground). `bitmaps`: where pencil fills are kept (see SceneOptions.fillBitmaps). `held`: something is being dragged:
+ * a diagram that is only of another size is not made anew until it is let go (its fill's lines are as they were, bigger or
+ * smaller; its outlines are as wide as they will be).
  */
-export function drawMermaid(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: MermaidElement, source: MermaidSource | undefined, background: string, bitmaps?: PencilBitmaps) {
+export function drawMermaid(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: MermaidElement, source: MermaidSource | undefined, background: string, bitmaps?: PencilBitmaps, held = false) {
   ctx.save();
   const drawn = source?.get(el) ?? 'loading';
   if (drawn === 'loading') drawStandIn(ctx, el, []);
-  else if (!drawn.ok) drawStandIn(ctx, el, ['Mermaid 図を描けません', `${drawn.line === undefined ? '' : `${drawn.line} 行目: `}${drawn.reason}`]);
+  else if (!drawn.ok) drawStandIn(ctx, el, [NOT_DRAWN, `${drawn.line === undefined ? '' : `${drawn.line} 行目: `}${drawn.reason}`]);
   else if (drawn.width > 0 && drawn.height > 0) {
     const paper = background === 'transparent' ? '#ffffff' : background;
-    const scale = Math.min(el.width / drawn.width, el.height / drawn.height), key = lookKey(el, paper, scale);
+    const scale = Math.min(el.width / drawn.width, el.height / drawn.height), look = lookKey(el, paper);
     if (!(scale > 0)) { ctx.restore(); return; }
     let kept = pieces.get(drawn);
-    if (kept?.key !== key) pieces.set(drawn, kept = { key, list: piecesOf(rc, paintMermaid(drawn.parts, el, paper, scale), el, scale) });
+    if (!kept || kept.look !== look || (!held && Math.abs(kept.scale - scale) > 1e-6)) {
+      kept = { look, scale, list: [], fault: null };
+      try {
+        kept.list = piecesOf(rc, paintMermaid(drawn.parts, el, paper, scale), el, scale);
+      } catch (e) {
+        // (What comes after this diagram is still to be drawn.)
+        kept.fault = faultOf(e).reason;
+      }
+      pieces.set(drawn, kept);
+    }
+    if (kept.fault !== null) { drawStandIn(ctx, el, [NOT_DRAWN, kept.fault]); ctx.restore(); return; }
+    // A line's width in the diagram's px, at this size to the one it was made at (mermaidPaint.ts: thinner when smaller, not thicker when bigger).
+    const wide = (Math.min(1, scale) / scale) / (Math.min(1, kept.scale) / kept.scale), longer = kept.scale / scale;
     ctx.translate(el.x + (el.width - drawn.width * scale) / 2, el.y + (el.height - drawn.height * scale) / 2);
     ctx.scale(scale, scale);
     const font = el.labelFont ?? DEFAULT_FONT;
@@ -129,7 +145,7 @@ export function drawMermaid(ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: 
         paint: (_c, tile) => { for (const d of fills) tile.draw(d); },
       });
       if (!put) for (const d of fills) rc.draw(d);
-      if (p.line) rc.draw(p.line);
+      if (p.line) rc.draw(kept.scale === scale ? p.line : { ...p.line, options: { ...p.line.options, strokeWidth: p.line.options.strokeWidth * wide, ...(p.line.options.strokeLineDash ? { strokeLineDash: p.line.options.strokeLineDash.map((v) => v * longer) } : {}) } });
       ctx.restore();
     }
   }

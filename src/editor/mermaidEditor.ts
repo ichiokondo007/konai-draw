@@ -11,7 +11,7 @@ import type { MermaidKind } from '../core/mermaidElement.ts';
 import { loadMermaid, renderMermaid } from '../core/mermaidEngine.ts';
 import type { MermaidDrawn, MermaidFailure } from '../core/mermaidEngine.ts';
 import { unreadableWords } from '../core/mermaidNotes.ts';
-import { mermaidParts } from '../core/mermaidParts.ts';
+import { partsOrWhy } from '../core/mermaidParts.ts';
 import type { MermaidParts } from '../core/mermaidParts.ts';
 import { MERMAID_NAMES, MERMAID_SAMPLES, isMermaidSample, mermaidKindOf } from '../core/mermaidSamples.ts';
 import { draftElement } from '../core/mermaidDraft.ts';
@@ -163,13 +163,13 @@ export function installMermaidEditor(editor: Editor): void {
     }
     if (mine !== turn || !isOpen()) return false;
     const from = performance.now();
-    const next = code.trim() === '' ? { ok: false as const, code: 'empty' as const } : failed ?? renderMermaid(code, mermaidSet(look));
-    if (next.ok) {
-      const parts = { ok: true as const, ...mermaidParts(next, { seed: look.seed }) };
+    const read = code.trim() === '' ? { ok: false as const, code: 'empty' as const } : failed ?? renderMermaid(code, mermaidSet(look));
+    const parts = read.ok ? partsOrWhy(read, { seed: look.seed }) : null, next = parts && !parts.ok ? parts : read;
+    if (next.ok && parts?.ok) {
       shown = { drawn: next, parts };
       // Its words' letters may still be on their way: drawn once more when they are here.
       void editor.loadTextFonts([elementShown(next)], { get: () => parts, whenLoaded: () => Promise.resolve(), clear: () => undefined }).then(() => { if (shown?.parts === parts) draw(); });
-    } else if (next.code === 'empty') shown = null;
+    } else if (!next.ok && next.code === 'empty') shown = null;
     result = next;
     pending = false;
     showResult();

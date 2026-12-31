@@ -38,7 +38,7 @@ import { createMermaidElement, mermaidSet, withMermaidCode } from './mermaidElem
 import { renderMermaid } from './mermaidEngine.ts';
 import { MERMAID_HEADS, RELEASED, RELEASE_NOTES, mendedWords, mermaidCode, unreadable } from './mermaidNotes.ts';
 import { paintMermaid } from './mermaidPaint.ts';
-import { mermaidParts } from './mermaidParts.ts';
+import { faultOf, partsOrWhy } from './mermaidParts.ts';
 import { releaseMermaid } from './mermaidRelease.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
@@ -1451,7 +1451,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const there = typeof op.key === 'string' ? lookup(refs.get(op.key) ?? op.key) ?? keyed(op.key) : undefined;
           const drawn = renderMermaid(code, there?.type === 'mermaid' ? mermaidSet(there) : {});
           if (!drawn.ok) throw new OpError(`mermaid: ${unreadable(drawn)}`);
-          const shown = mermaidParts(drawn);
+          const shown = partsOrWhy(drawn);
+          if (!shown.ok) throw new OpError(`mermaid: ${unreadable(shown)}`);
           if (!shown.parts.length) throw new OpError('mermaid: the text says nothing to draw');
           if (there && there.type !== 'mermaid') throw new OpError(`mermaid: key ${String(op.key)} is ${aOf(shapeOf(there) ?? there.type)}, not a Mermaid diagram: give the diagram another key`);
           const x = op.x === undefined ? undefined : num(op.x, 'x'), y = op.y === undefined ? undefined : num(op.y, 'y');
@@ -1474,7 +1475,12 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             made();
           }
           if (el.key !== undefined) diagramKeys.add(el.key);
-          const mended = mendedWords(paintMermaid(shown.parts, el, paper ?? ctx.background ?? '#ffffff'));
+          let mended: string | null;
+          try {
+            mended = mendedWords(paintMermaid(shown.parts, el, paper ?? ctx.background ?? '#ffffff'));
+          } catch (e) {
+            throw new OpError(`mermaid: ${unreadable(faultOf(e))}`);
+          }
           notes.push(...[...drawn.warnings, ...shown.warnings, ...(mended === null ? [] : [mended])].map((w) => `mermaid: ${w}`));
           break;
         }

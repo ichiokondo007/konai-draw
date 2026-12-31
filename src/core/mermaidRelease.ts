@@ -18,7 +18,7 @@ import { RELEASE_NOTES, unreadable } from './mermaidNotes.ts';
 import { mermaidSet, USUAL_SIZE } from './mermaidElement.ts';
 import { paintMermaid, partRole } from './mermaidPaint.ts';
 import type { Painted } from './mermaidPaint.ts';
-import { mermaidParts } from './mermaidParts.ts';
+import { faultOf, partsOrWhy } from './mermaidParts.ts';
 import type { MermaidPart, MermaidParts } from './mermaidParts.ts';
 import { mermaidShapes } from './mermaidShapes.ts';
 import { runsOver, takeApart } from './mermaidTakeApart.ts';
@@ -244,9 +244,17 @@ const linesLeftOut = (parts: MermaidParts, elements: readonly DrawElement[]): st
  * fills and lines those it is seen in (mermaidPaint.ts). A string: why it cannot be (then nothing is to change).
  */
 export function releaseMermaid(el: MermaidElement, ctx: ReleaseContext): Released | string {
+  try {
+    return released(el, ctx);
+  } catch (e) {
+    return unreadable(faultOf(e));
+  }
+}
+function released(el: MermaidElement, ctx: ReleaseContext): Released | string {
   const drawn = renderMermaid(el.code, mermaidSet(el));
   if (!drawn.ok) return unreadable(drawn);
-  const parts = mermaidParts(drawn);
+  const parts = partsOrWhy(drawn);
+  if (!parts.ok) return unreadable(parts);
   if (!parts.parts.length) return 'the text says nothing to draw';
   const painted = paintMermaid(parts.parts, el, ctx.paper, Math.min(el.width / parts.width, el.height / parts.height));
   const keys = new Set(ctx.others.flatMap((e) => (e.key === undefined ? [] : [e.key])));
