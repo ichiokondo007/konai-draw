@@ -5292,9 +5292,9 @@ module.exports = async (ctx) => {
     stub.nextOpen = null;
     check('＋ adds a folder as a library and shows it', (await chips()).join() === 'lib-mine,ネットワーク班,cloud*,すべて,＋' && (await cards()).join() === 'image:queue.svg', (await chips()).join() + ' ' + (await cards()).join());
     await rightClick(...await mid('#library-switch [data-library="cloud"]')); await pickItem('removeLibrary');
-    check('a library taken off the list is gone from the row; its folder is as it was', (await chips()).join() === 'lib-mine*,ネットワーク班,すべて,＋' && fs.existsSync(path.join(mine, 'cloud', 'queue.svg')) && settingsNow().libraries.length === 2, (await chips()).join());
+    await soon('a library taken off the list is gone from the row; its folder is as it was', async () => (await chips()).join() === 'lib-mine*,ネットワーク班,すべて,＋' && fs.existsSync(path.join(mine, 'cloud', 'queue.svg')) && settingsNow().libraries.length === 2, async () => (await chips()).join());
     await rightClick(...await mid('#library-switch [data-library="lib-team"]')); await pickItem('removeLibrary');
-    check('with one library left there is no すべて', (await chips()).join() === 'lib-mine*,＋' && (await cards()).join() === 'folder:cloud,image:database.svg,image:server.svg★,image:user.svg', (await chips()).join());
+    await soon('with one library left there is no すべて', async () => (await chips()).join() === 'lib-mine*,＋' && (await cards()).join() === 'folder:cloud,image:database.svg,image:server.svg★,image:user.svg', async () => (await chips()).join() + ' ' + (await cards()).join());
     await click('#library-button'); await sleep(300);
     await menuCmd('new');
   }
