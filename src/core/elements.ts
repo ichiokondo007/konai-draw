@@ -172,6 +172,12 @@ export function sizeFromDrag<T extends DrawElement>(el: T, x0: number, y0: numbe
   };
 }
 
+/** As sizeFromDrag, but as wide as high: the longer way of the drag is the size, from where it began towards the pointer. */
+export function squareFromDrag<T extends DrawElement>(el: T, x0: number, y0: number, x1: number, y1: number): T {
+  const size = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+  return { ...el, x: x1 < x0 ? x0 - size : x0, y: y1 < y0 ? y0 - size : y0, width: size, height: size };
+}
+
 export function addPoint<T extends PointsElement>(el: T, x: number, y: number): T {
   const points: Point[] = [...el.points, [x - el.x, y - el.y]];
   const e = pointsExtent(points);

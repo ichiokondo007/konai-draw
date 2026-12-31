@@ -1443,7 +1443,7 @@ module.exports = async (ctx) => {
     await key('v');
     await clickAt(...await centre('#shape-menu-button'));
     const items = await js(`[...document.querySelectorAll('#shape-menu [data-item]')].map((b) => [b.dataset.item, !!b.querySelector('svg'), b.textContent])`);
-    check('the ▾ opens the list of the seven shapes and 表, each with its picture', await listOpen() && items.map((i) => i[0]).join() === 'rectangle,diamond,ellipse,triangle,blockArrow,freeshape,brace,table' && items.every((i) => i[1]) && items[3][2].includes('三角形') && items[4][2].includes('ブロック矢印') && items[5][2].includes('自由図形') && items[6][2].includes('括弧') && items[7][2].includes('表'), JSON.stringify(items));
+    check('the ▾ opens the list of the eight shapes and 表, each with its picture', await listOpen() && items.map((i) => i[0]).join() === 'rectangle,diamond,circle,ellipse,triangle,blockArrow,freeshape,brace,table' && items.every((i) => i[1]) && items[2][2] === '正円' && items[4][2].includes('三角形') && items[5][2].includes('ブロック矢印') && items[6][2].includes('自由図形') && items[7][2].includes('括弧') && items[8][2].includes('表'), JSON.stringify(items));
     check('the list opens below the shapes button', await js(`(() => { const m = document.getElementById('shape-menu').getBoundingClientRect(), b = document.getElementById('shape-button').getBoundingClientRect(); return m.top >= b.bottom && m.left <= b.right; })()`));
     await click('#shape-menu [data-item=blockArrow]'); await sleep(300);
     check('picking the block arrow makes it the tool and the button\'s shape, and saves it', !(await listOpen()) && JSON.stringify(await S()) === '{"tool":"blockArrow","lastShape":"blockArrow"}' && await icon() === 'blockArrow' && (await prefsFile()).lastShape === 'blockArrow');
@@ -2828,6 +2828,43 @@ module.exports = async (ctx) => {
       const f5 = await get(F.id);
       const m = await shot();
       check('freeshape: the fill moves with it', f5.y === f4.y - 40 && JSON.stringify(f5.fills) === fillsBefore && blueish(at(m, 600, 430)) && blueish(at(m, 440, 300)) && !blueish(at(m, 600, 495)), JSON.stringify([at(m, 600, 430), at(m, 600, 495)]));
+    }
+
+    // ---- the circle: an ellipse kept as wide as high while it is drawn (issue #76) ----
+    {
+      await fresh();
+      const shots = process.env.KONAI_SHOT_DIR;
+      const save = async (name) => { if (shots) fs.writeFileSync(path.join(shots, name), (await wc.capturePage()).toPNG()); };
+      await click('#shape-menu-button'); await sleep(200);
+      await save('circle-menu.png');
+      await click('#shape-menu [data-item=circle]'); await sleep(300);
+      const look = await js(`(() => { const b = document.getElementById('shape-button'); return [[...b.querySelectorAll('svg[data-shape]')].filter((v) => getComputedStyle(v).display !== 'none').map((v) => v.dataset.shape).join(), b.dataset.tip, b.getAttribute('aria-pressed')]; })()`);
+      check('circle: picked from the shapes list it is the tool and the button\'s shape, saved', JSON.stringify(await S()) === '{"tool":"circle","lastShape":"circle"}' && look.join() === 'circle,正円,true' && (await prefsFile()).lastShape === 'circle', JSON.stringify([await S(), look]));
+      await clickAt(700, 300);
+      check('circle: a click alone places nothing, as with the other shapes', (await els()).length === 0 && (await S()).tool === 'circle');
+      // Held in the middle of a flat drag: what is shown is round already.
+      mouse('mouseMove', 700, 300); mouse('mouseDown', 700, 300);
+      wc.sendInputEvent({ type: 'mouseMove', x: 840, y: 340, button: 'left', modifiers: ['leftButtonDown'] }); await pointerAt(840, 340); await sleep(100);
+      const held = await js(`(() => { const { el } = window.__konaiDebug.action(); return [el.type, el.x, el.y, el.width, el.height]; })()`);
+      await save('circle-drag.png');
+      mouse('mouseUp', 840, 340); await sleep(150);
+      const C0 = (await els()).at(-1);
+      check('circle: round while dragged and when let go, an ellipse like any other; then the selection tool', held.join() === 'ellipse,700,300,140,140' && [C0.type, C0.x, C0.y, C0.width, C0.height].join() === held.join() && !(await js(`window.__konaiDebug.sceneText()`)).includes('circle') && (await S()).tool === 'selection', JSON.stringify([held, C0]));
+      // Locked, it goes on being the tool; the other three ways.
+      await key('q');
+      await click('#shape-button'); await sleep(150);
+      await drag([[600, 300], [560, 340], [540, 400]]);
+      await drag([[600, 620], [560, 600], [500, 580]]);
+      await drag([[700, 620], [720, 600], [740, 530]]);
+      const boxes = (await els()).slice(1).map((e) => [e.type, e.x, e.y, e.width, e.height].join());
+      check('circle: with the lock on it stays the tool, and is round whichever way it is dragged', boxes.join(' ') === 'ellipse,500,300,100,100 ellipse,500,520,100,100 ellipse,700,530,90,90' && (await S()).tool === 'circle', boxes.join(' '));
+      await key('q');
+      // O is still the ellipse, as wide and high as it is dragged.
+      await key('o');
+      await drag([[300, 300], [350, 320], [420, 360]]);
+      const E0 = (await els()).at(-1);
+      check('circle: O still draws an ellipse of the size dragged', [E0.type, E0.width, E0.height].join() === 'ellipse,120,60' && (await S()).lastShape === 'ellipse', JSON.stringify([E0.type, E0.width, E0.height]));
+      await save('circle-made.png');
     }
 
     // ---- the triangle, and what a freeshape stroke is taken for (issue #46) ----

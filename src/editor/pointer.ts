@@ -1,5 +1,5 @@
 // The pointer on the canvas: draw, select, move, resize, turn, erase and pan; the wheel; double-click.
-import { DEFAULT_FONT_SIZE, bounds, createElement, sizeFromDrag, addPoint, isTooSmall, placeText, styleFor } from '../core/elements.ts';
+import { DEFAULT_FONT_SIZE, bounds, createElement, sizeFromDrag, squareFromDrag, addPoint, isTooSmall, placeText, styleFor } from '../core/elements.ts';
 import { canHoldLabels, labelBoxes, labelPosAt } from '../core/labels.ts';
 import { eraserHits, eraserNear, eraserPath, elementsInBox, pickHandle, resizeBox, move, ROTATION_GAP, resizeRotated, scaleInGroup } from '../core/hit.ts';
 import { pickAt } from '../core/pick.ts';
@@ -464,7 +464,7 @@ export function installPointer(editor: Editor): void {
       editor.action = erasing;
       eraseAt(erasing, x, y);
     } else {
-      // The triangle is a rectangle drawn as one (see shapes.ts).
+      // The triangle is a rectangle drawn as one (see shapes.ts); the circle, an ellipse kept as wide as high (`round`).
       const plain = createElement(elementTypeOf(state.tool), x, y, state.currentStyle);
       const made: DrawElement = state.tool === 'triangle' && plain.type === 'rectangle' ? { ...plain, shape: 'triangle' } : plain;
       // A line or arrow takes the next route and corners, and the arrowhead size when it is not the usual one.
@@ -474,7 +474,7 @@ export function installPointer(editor: Editor): void {
         : made.type === 'freedraw' && state.currentPenStyle.smooth ? { ...made, smooth: true } : made;
       const startTie = isLinear(el) ? tieAt(x, y, null, tieKeys(e), null) : null;
       lastPoint = [x, y];
-      editor.action = { mode: 'draw', startX: x, startY: y, el, start: startTie?.elementId ?? null, candidate: null, startTie };
+      editor.action = { mode: 'draw', startX: x, startY: y, el, start: startTie?.elementId ?? null, candidate: null, startTie, round: state.tool === 'circle' };
     }
     canvas.setPointerCapture(e.pointerId);
     editor.requestDraw();
@@ -530,6 +530,7 @@ export function installPointer(editor: Editor): void {
         }
         else if (action.el.type === 'blockArrow') action.el = blockArrowFromDrag(action.el, action.startX, action.startY, x, y, state.view.zoom);
         else if (action.el.type === 'effect') action.el = effectFromDrag(action.el, action.startX, action.startY, x, y, e.shiftKey);
+        else if (action.round) action.el = squareFromDrag(action.el, action.startX, action.startY, x, y);
         else action.el = sizeFromDrag(action.el, action.startX, action.startY, x, y);
         // Both ends never connect to the same shape.
         lastPoint = [x, y];

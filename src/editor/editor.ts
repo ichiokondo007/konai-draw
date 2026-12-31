@@ -171,6 +171,8 @@ export type Action =
    * the whole trail, so letting go of Shift gives the drawn shape back.
    */
   | { mode: 'draw'; startX: number; startY: number; el: DrawElement; start: string | null; candidate: string | null; straight?: boolean; anchor?: number | null;
+      /** The circle's tool: the ellipse is kept as wide as high. */
+      round?: boolean;
       /** How the two ends are tied when it is more than "to that shape": on a port, or on a line at a place (`start` and `candidate` name the same elements). */
       startTie?: Binding | null; tie?: Binding | null }
   /** Dragging one end of the lone selected line or arrow; `candidate` is the shape it binds to if let go now. */

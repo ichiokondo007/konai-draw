@@ -14,6 +14,7 @@ const LONG_PRESS = 450;
 const LABELS: Readonly<Record<ShapeTool, { label: string; keys: string }>> = {
   rectangle: { label: '四角', keys: 'R' },
   diamond: { label: 'ひし形', keys: 'D' },
+  circle: { label: '正円', keys: '' },
   ellipse: { label: '楕円', keys: 'O' },
   triangle: { label: '三角形', keys: '' },
   blockArrow: { label: 'ブロック矢印', keys: '' },

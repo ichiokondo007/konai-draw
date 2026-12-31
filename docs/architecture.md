@@ -137,7 +137,7 @@ flowchart LR
 | UI | `src/editor/library.ts` | `out/app.js` に含む | 素材ライブラリのドロワー（フォルダ変更・更新・パンくず・検索・タグ・大きさ・件数・カード・遅延読み込みのサムネイル）、クリック・ドラッグでの配置、「説明とタグを編集…」、`Ctrl+L` と「素材」ボタン、開いている間のツールバーの寄せ |
 | UI | `src/editor/colorPicker.ts` | `out/app.js` に含む | 色の画面（今の色のボタンから開く。15色・濃淡・16進コード・最近使った色）とスポイト（画面の飾り無しで描き直した色を拾う）。色の適用は `editor.applyStyle`（`panel.ts` が登録）を通す |
 | UI | `src/editor/fill.ts` | `out/app.js` に含む | 塗りつぶしツールのクリック（`editor.fillClick`）。既存の塗りの上なら塗り直し・Shift で消す。そうでなければ見えている範囲を飾り・既存の塗り・図形の背景なしで自前のキャンバスに描き、塗り広げ・輪郭・持ち主の選び方（`core/fill.ts`）で持ち主に塗りを足す。トースト、undo 1手、鍵 |
-| UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・楕円・三角形・ブロック矢印・自由図形・括弧）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
+| UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・正円・楕円・三角形・ブロック矢印・自由図形・括弧）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー（「…」メニュー・図形の一覧も同じ部品。項目には絵を付けられる） |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
 | UI | `src/mermaidStore.ts` | `out/app.js` に含む | Mermaid 図要素を描ける形（線と文字の一覧）にして、文と `seed` が同じ間だけ覚える。Mermaid の読み込み中は `loading`、終わると描き直しを頼む。DOM なし。5.34 参照 |
@@ -441,7 +441,7 @@ sequenceDiagram
 - 描く：図形ボタンでブロック矢印を選び、押す〜離すは `draw` 操作。`createBlockArrow(x, y, currentStyle, currentBlockArrowStyle)` から始め、動かすたびに `blockArrowFromDrag` で、ドラッグの縦横の大きいほうを長さ・向きにし、もう一方を太さにして、箱の中心をドラッグの中心に、角度を向きにする（尾が押した所、先が離した所）。離したときに `blockArrowIsClick`（3 画面 px 未満が縦横とも）なら何も足さない。
 - 黄色い操作点：ブロック矢印を1つだけ選ぶと（`editor.selectedBlockArrow()`）、`drawScene` の `shapeHandles` に `blockArrowHandlesAt(el, zoom)` を渡して描く。矢じりの操作点は軸の上の縁と（先の）矢じりの付け根の角、軸の操作点は軸の上の縁の真ん中。どちらも枠から 16 画面 px 内側に収める（`HANDLE_INSET`）ので、枠の8つの操作点・回転の操作点と重ならない。押した所が操作点から 7 画面 px 以内（`pickBlockArrowHandle`、矢じりの方が先）なら、枠の操作点より先に `adjust` 操作になる。ドラッグの量を要素の向きに戻し（`dragBlockArrowHandle`）、矢じりは長さ方向、軸は太さ方向の動きで比率を変えて範囲に収める（両方向の矢じりは 0.5 まで）。離したときに変わっていれば `commit` で1手。
 - パネル：四角と同じ項目から「角」を除き、「向き」（`double`）を足す（`STYLE_SECTIONS.blockArrow`）。向きの変更は `currentBlockArrowStyle` に入り、選んだ要素ではブロック矢印だけが受け取る（`applyStyleTo`）。スタイルのコピーでも向きはブロック矢印だけに付く。
-- 図形ボタン：ツールバーの `#shape-button` は `state.lastShape` の絵（5つの `svg[data-shape]` のうち1つ）と名前・キーを出し、図形のツールのとき押された表示になる（`panel.ts` の `updateUi`）。押すと `setTool(lastShape)`。`#shape-menu-button`（▾）・ボタンの右クリック・長押しで `shapeMenu.ts` が一覧を開く（右クリックメニューと同じ `createContextMenu`。項目にボタンの絵の複製を付ける）。R・D・O（2・3・4）は今どおり `setTool` を呼び、`setTool` が図形のときに `lastShape` を変えて設定に保存する。
+- 図形ボタン：ツールバーの `#shape-button` は `state.lastShape` の絵（図形ごとの `svg[data-shape]` のうち1つ）と名前・キーを出し、図形のツールのとき押された表示になる（`panel.ts` の `updateUi`）。押すと `setTool(lastShape)`。`#shape-menu-button`（▾）・ボタンの右クリック・長押しで `shapeMenu.ts` が一覧を開く（右クリックメニューと同じ `createContextMenu`。項目にボタンの絵の複製を付ける）。R・D・O（2・3・4）は今どおり `setTool` を呼び、`setTool` が図形のときに `lastShape` を変えて設定に保存する。正円（`circle`）は道具だけの名前で、要素は縦横が同じ `ellipse`（`elementTypeOf`・`squareFromDrag`）。
 
 ### 5.6.1 自由図形
 

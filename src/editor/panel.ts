@@ -49,6 +49,7 @@ const COLOR_NAMES: Partial<Record<string, string>> = {
 const SHAPE_NAMES: Readonly<Record<ShapeTool, { name: string; keys: string; number: string }>> = {
   rectangle: { name: '四角', keys: 'R または 2', number: '2' },
   diamond: { name: 'ひし形', keys: 'D または 3', number: '3' },
+  circle: { name: '正円', keys: '', number: '' },
   ellipse: { name: '楕円', keys: 'O または 4', number: '4' },
   triangle: { name: '三角形', keys: '', number: '' },
   blockArrow: { name: 'ブロック矢印', keys: '', number: '' },
