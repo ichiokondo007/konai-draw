@@ -184,24 +184,23 @@ test('collectTags lists each tag once, sorted', () => {
 
 // ---- the drawer's pure helpers ----
 
-test('the library drawer is 170px wide, the chat 340px, and cards are 46–70px', () => {
+test('the library drawer is 170px wide, the chat 340px, and cards are 46–148px, 70px at first', () => {
   assert.deepEqual([LIBRARY_DRAWER_WIDTH, CHAT_DRAWER_WIDTH], [170, 340]);
-  assert.deepEqual([MIN_CARD_SIZE, MAX_CARD_SIZE], [46, 70]);
-  assert.ok(DEFAULT_CARD_SIZE >= MIN_CARD_SIZE && DEFAULT_CARD_SIZE <= MAX_CARD_SIZE);
+  assert.deepEqual([MIN_CARD_SIZE, MAX_CARD_SIZE, DEFAULT_CARD_SIZE], [46, 148, 70]);
 });
 
 test('clampCardSize keeps the size in range and falls back for junk', () => {
   assert.equal(clampCardSize(60), 60);
   assert.equal(clampCardSize(10), 46);
-  assert.equal(clampCardSize(999), 70);
+  assert.equal(clampCardSize(999), 148);
   assert.equal(clampCardSize(51.6), 52);
   for (const junk of [undefined, null, '120', NaN, Infinity, {}]) assert.equal(clampCardSize(junk), DEFAULT_CARD_SIZE);
 });
 
 test('readLibraryPrefs reads the open state and card size, ignoring wrong types', () => {
   assert.deepEqual(readLibraryPrefs({ libraryOpen: true, libraryCardSize: 60 }), { libraryOpen: true, libraryCardSize: 60 });
-  // A size kept from the wider drawer of before comes down to one that leaves two cards side by side.
-  for (const kept of [96, 150, 200]) assert.equal(readLibraryPrefs({ libraryCardSize: kept }).libraryCardSize, 70);
+  // A size kept from the wider drawer of before stays, or comes down to the largest that fits.
+  assert.deepEqual([96, 150, 200].map((kept) => readLibraryPrefs({ libraryCardSize: kept }).libraryCardSize), [96, 148, 148]);
   assert.deepEqual(readLibraryPrefs({}), { libraryOpen: false, libraryCardSize: DEFAULT_CARD_SIZE });
   assert.deepEqual(readLibraryPrefs({ libraryOpen: 'yes', libraryCardSize: 5 }), { libraryOpen: false, libraryCardSize: 46 });
 });

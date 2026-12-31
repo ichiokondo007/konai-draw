@@ -1883,9 +1883,9 @@ module.exports = async (ctx) => {
     im = (await els()).at(-1);
     check('clicking a placeholder card still places the picture', (await els()).length === n + 1 && im.type === 'image' && near1(im.width, 30) && near1(im.height, 20), JSON.stringify(im && [im.type, im.width, im.height]) + ' ' + await toastText());
     await clickAt(...await mid('#library-crumbs [data-path=""]')); await sleep(500);
-    // The card size: 46–70, saved.
+    // The card size: 46–148, saved.
     await js(`(() => { const r = document.getElementById('library-size'); r.value = '60'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await soon('the size slider sets the card size and saves it', async () => await js(`document.querySelector('#library-grid .lib-card').getBoundingClientRect().width`) === 60 && (await prefsNow()).libraryCardSize === 60 && await js(`[document.getElementById('library-size').min, document.getElementById('library-size').max].join()`) === '46,70');
+    await soon('the size slider sets the card size and saves it', async () => await js(`document.querySelector('#library-grid .lib-card').getBoundingClientRect().width`) === 60 && (await prefsNow()).libraryCardSize === 60 && await js(`[document.getElementById('library-size').min, document.getElementById('library-size').max].join()`) === '46,148');
     // 「フォルダを変更…」 asks for a folder; cancelling keeps the root.
     await click('#library-choose'); await sleep(400); // nothing changes on a cancel: there is no state to wait for
     await soon('cancelling 「フォルダを変更…」 keeps the folder', async () => (await js(`document.getElementById('library-root-name').textContent`)) === 'library-root' && (await cards()).length === 8);
@@ -5233,7 +5233,7 @@ module.exports = async (ctx) => {
     await rightClick(...await mid('#library-switch [data-library="lib-team"]')); await pickItem('removeLibrary');
     await soon('with one library left there is no すべて', async () => (await chips()).join() === 'lib-mine*,＋' && (await cards()).join() === 'folder:cloud,image:database.svg,image:server.svg★,image:user.svg', async () => (await chips()).join() + ' ' + (await cards()).join());
     // In its 170px nothing reaches out of the drawer or over its neighbour, every control can be pressed, and the
-    // pictures stand two or more abreast: long names and tags, many pictures (the scroll bar shown), a low window.
+    // pictures stand two abreast, or one as wide as there is room for with the slider at its end: long names and tags, many pictures (the scroll bar shown), a low window.
     const wide = path.join(profile, 'lib-とても長い名前の素材のフォルダ-with-a-long-name');
     for (let i = 0; i < 14; i++) put(wide, `絵の名前がとても長いもの-${i}.svg`, tile(['#3b82f6', '#ef4444', '#8b5cf6', '#10b981'][i % 4], String(i)));
     put(wide, 'フォルダの名前もとても長いもの/one.svg', tile('#f59e0b', '1'));
@@ -5259,15 +5259,15 @@ module.exports = async (ctx) => {
       seen.forEach((r, i) => { for (const q of seen.slice(i + 1)) if (r.left < q.right - 0.5 && q.left < r.right - 0.5 && r.top < q.bottom - 0.5 && q.top < r.bottom - 0.5) bad.push('over each other: ' + name(r.e) + ' / ' + name(q.e)); });
       for (const id of ['library', 'library-switch', 'library-body', 'library-crumbs', 'library-tags', 'library-grid', 'library-choose', 'library-refresh', 'library-count']) { const e = document.getElementById(id); if (e.scrollWidth > e.clientWidth) bad.push('wider than its room: ' + id); }
       const cards = [...grid.querySelectorAll('.lib-card')], top = cards[0].getBoundingClientRect().top;
-      return { width: d.width, columns: cards.filter((c) => c.getBoundingClientRect().top === top).length, scrolls: grid.scrollHeight > grid.clientHeight, gridHeight: grid.clientHeight, bad };
+      return { width: d.width, columns: cards.filter((c) => c.getBoundingClientRect().top === top).length, cardWidth: cards[0].getBoundingClientRect().width, scrolls: grid.scrollHeight > grid.clientHeight, gridHeight: grid.clientHeight, bad };
     })()`);
     const setSize = (v) => js(`(() => { const r = document.getElementById('library-size'); r.value = '${v}'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     const [fitW, fitH] = win.getContentSize();
-    for (const [w, h, size, columns] of [[fitW, fitH, 70, 2], [fitW, fitH, 46, 3], [700, 480, 70, 2]]) {
+    for (const [w, h, size, columns] of [[fitW, fitH, 70, 2], [fitW, fitH, 46, 3], [fitW, fitH, 148, 1], [700, 480, 70, 2], [700, 480, 148, 1]]) {
       await setSize(size);
       win.setContentSize(w, h); await until(`the page is ${w} wide`, `window.innerWidth === ${w} && window.innerHeight === ${h}`); await sleep(400);
       const f = await fits();
-      check(`the library drawer at ${w} × ${h}, cards of ${size}px: 170px wide, ${columns} abreast, nothing out of it, over another or out of reach`, f.width === 170 && f.columns === columns && (f.scrolls || size < 70) && f.gridHeight >= 90 && !f.bad.length, JSON.stringify(f));
+      check(`the library drawer at ${w} × ${h}, cards of ${size}px: 170px wide, ${columns} abreast, nothing out of it, over another or out of reach`, f.width === 170 && f.columns === columns && f.cardWidth === size && (f.scrolls || size < 70) && f.gridHeight >= 90 && !f.bad.length, JSON.stringify(f));
       await shot(`5-library-${w}-${size}.png`);
     }
     win.setContentSize(fitW, fitH); await until('the page is as wide as before', `window.innerWidth === ${fitW} && window.innerHeight === ${fitH}`);

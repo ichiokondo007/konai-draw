@@ -359,11 +359,12 @@ export const CHAT_DRAWER_WIDTH = 340;
 /** The library drawer's width in CSS pixels; it lies over the right edge of the canvas. */
 export const LIBRARY_DRAWER_WIDTH = 170;
 /**
- * The cards' size range (the size slider) and the size before the user picks one. The largest still leaves two
- * cards side by side in the drawer (its scroll bar shown); a larger size kept from a wider drawer comes down to it.
+ * The cards' size range (the size slider) and the size before the user picks one: two cards side by side. The
+ * largest is one card as wide as the drawer has room for (its scroll bar shown); a larger size kept from a wider
+ * drawer comes down to it.
  */
 export const MIN_CARD_SIZE = 46;
-export const MAX_CARD_SIZE = 70;
+export const MAX_CARD_SIZE = 148;
 export const DEFAULT_CARD_SIZE = 70;
 
 /** A card size from the preferences or the slider: rounded and kept in range; anything that is not a finite number gives the default. */
