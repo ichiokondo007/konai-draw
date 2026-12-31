@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { caseOps, loadCases, replay } from '../eval/lib/cases.ts';
 import type { Metrics } from '../eval/lib/metrics.ts';
-import { arrangedWrong, isNamed, isPin, isRed, membersWrong } from '../eval/lib/strict.ts';
+import { arrangedWrong, besideName, besideTrigger, isNamed, isPin, isRed, membersWrong } from '../eval/lib/strict.ts';
 import { createElement } from '../src/core/elements.ts';
 import type { DrawElement } from '../src/core/types.ts';
 
@@ -61,6 +61,21 @@ test('a state diagram that is wrong does not pass', async () => {
   await passes('state', 'the states named without ids', [{ op: 'mermaid', text: 'stateDiagram-v2\n  [*] --> 下書き\n  下書き --> 審査中: 提出\n  審査中 --> 公開中: 承認\n  審査中 --> 下書き: 差し戻し\n  state 掲載 {\n    公開中 --> 訂正中: 誤りを発見\n    訂正中 --> 公開中: 訂正完了\n  }\n  公開中 --> 取り下げ済み: 取り下げ\n  取り下げ済み --> [*]' }]);
   // Other ways to say the same pass: the frame's own start, the lines at the frame.
   assert.ok((await countOf('state', text('state', 'review --> pub: 承認', 'review --> site: 承認').map((op) => ({ ...op, text: String(op.text).replace('    pub --> fix', '    [*] --> pub\n    pub --> fix') })))).pass);
+  // The frame's own marks: they may be left out, but not lead elsewhere than the diagram's would.
+  const inFrame = (lines: string, more: readonly [string, string][] = []): Op[] => text('state', '    pub --> fix', `${lines}\n    pub --> fix`).map((op) => ({ ...op, text: more.reduce((t, [a, b]) => { assert.ok(t.includes(a), a); return t.replace(a, b); }, String(op.text)) }));
+  await fails('state', 'its frame begins elsewhere', inFrame('    [*] --> fix'), /start mark at fix in site/);
+  await fails('state', 'approval leads to the frame, which begins elsewhere', inFrame('    [*] --> fix', [['review --> pub: 承認', 'review --> site: 承認']]), /start mark at fix in site/);
+  await fails('state', 'its frame begins at two', inFrame('    [*] --> pub\n    [*] --> fix'), /start mark at fix in site/);
+  await fails('state', 'its frame begins elsewhere by way of a choice', inFrame('    state c <<choice>>\n    [*] --> c\n    c --> fix'), /start mark at fix in site/);
+  await fails('state', 'its frame ends elsewhere', inFrame('    fix --> [*]'), /end mark at fix in site/);
+  await fails('state', 'its frame ends elsewhere too', inFrame('    pub --> [*]\n    fix --> [*]'), /end mark at fix in site/);
+  await passes('state', 'the frame with its own start and end', inFrame('    [*] --> pub\n    pub --> [*]', [['review --> pub: 承認', 'review --> site: 承認'], ['pub --> gone: 取り下げ', 'site --> gone: 取り下げ']]));
+  await passes('state', 'the lines at the frame, without marks in it', text('state', 'review --> pub: 承認', 'review --> site: 承認'));
+  await fails('state', 'a state has a word nobody asked for', text('state', '"公開中"', '"公開中（廃止）"'), /pub is called .*not asked for: 廃止/);
+  await fails('state', 'the frame has a word nobody asked for', text('state', '"掲載"', '"掲載（停止）"'), /site is called .*not asked for: 停止/);
+  await fails('state', 'a state is described otherwise', more('state', '  review : unused'), /review is called .*not asked for: unused/);
+  await fails('state', 'a trigger has a word nobody asked for', text('state', ': 承認', ': 承認（しない）'), /review>pub\|site does not say 承認 alone \(not asked for: しない\)/);
+  await passes('state', 'readings and English beside the names', inFrame('    [*] --> pub', [['"公開中"', '"公開中（Published）"'], ['"掲載"', '"掲載（けいさい）"'], ['"審査中"', '"審査中 / In Review"'], [': 提出', ': 提出（Submit）']]));
   // The same drawn with shapes: with its marks it passes, without them not.
   const shapes = (marks: boolean): Op[] => [{ op: 'diagram', nodes: [...(marks ? [{ key: 's', label: '開始', shape: 'ellipse' }, { key: 'e', label: '終了', shape: 'ellipse' }] : []), ...Object.entries({ draft: '下書き', review: '審査中', pub: '公開中', fix: '訂正中', gone: '取り下げ済み' }).map(([key, label]) => ({ key, label }))],
     edges: [...(marks ? [{ from: 's', to: 'draft' }, { from: 'gone', to: 'e' }] : []), { from: 'draft', to: 'review', label: '提出' }, { from: 'review', to: 'pub', label: '承認' }, { from: 'review', to: 'draft', label: '差し戻し' }, { from: 'pub', to: 'fix', label: '誤りを発見' }, { from: 'fix', to: 'pub', label: '訂正完了' }, { from: 'pub', to: 'gone', label: '取り下げ' }],
@@ -68,6 +83,11 @@ test('a state diagram that is wrong does not pass', async () => {
   const drawn = await countOf('state', shapes(true));
   assert.deepEqual(drawn.strict?.missing, []);
   await fails('state', 'it is of shapes without the marks', shapes(false), /no start mark at draft; .*no end mark at gone/);
+  // (With a mark in the frame, of shapes.)
+  const marked = (to: string, more: Op = {}): Op[] => shapes(true).map((op) => ({ ...op, nodes: [...(op.nodes as Op[]), { key: 'in', label: '開始', shape: 'ellipse' }], edges: [...(op.edges as Op[]), { from: 'in', to, ...more }], groups: [{ key: 'site', label: '掲載', members: ['pub', 'fix', 'in'] }] }));
+  assert.deepEqual((await countOf('state', marked('pub'))).strict?.missing, []);
+  await fails('state', 'its frame of shapes begins elsewhere', marked('fix'), /start mark at fix in site/);
+  await fails('state', 'a line without a head leads from the mark in its frame', marked('fix', { kind: 'line' }), /says no direction/);
 });
 
 test('a class diagram that is wrong does not pass', async () => {
@@ -91,6 +111,9 @@ test('a class diagram that is wrong does not pass', async () => {
   await fails('class', 'an attribute is another', text('class', '    価格', '    仕入価格'), /item: no 価格/);
   await fails('class', 'the operation is an attribute', text('class', '合計を計算()', '合計を計算'), /order: no 合計を計算/);
   await fails('class', 'a class is called otherwise', text('class', 'class ゲスト', 'class ゲスト["非ゲスト"]'), /guest is called 非ゲスト/);
+  await fails('class', 'a class is called more than it is', text('class', 'class ゲスト', 'class ゲスト["ゲスト（廃止）"]'), /guest is called .*not asked for: 廃止/);
+  await fails('class', 'a class is called more than it is, in English', text('class', 'class ゲスト', 'class ゲスト["ゲスト unused"]'), /guest is called .*not asked for: ゲスト unused/);
+  await passes('class', 'the classes with their English names', text('class', 'class ゲスト', 'class ゲスト["ゲスト（Guest）"]'));
   await passes('class', 'with arrows, types and how members are seen', text('class', '会員 "1" -- "0..*" 注文', '会員 "1" --> "0..*" 注文').map((op) => ({ ...op, text: String(op.text).replace('    名前', '    +String 名前').replace('    価格', '    -価格: int').replace('合計を計算()', '+合計を計算() int') })));
   await passes('class', 'with ids of its own', [{ op: 'mermaid', text: 'classDiagram\n  class User["利用者"] {\n    名前\n    メール\n  }\n  class Member["会員"] {\n    ポイント\n  }\n  class Guest["ゲスト"]\n  class Order["注文"] {\n    注文番号\n    注文日\n    合計を計算()\n  }\n  class Line["注文明細"] {\n    数量\n  }\n  class Item["商品"] {\n    商品名\n    価格\n  }\n  Member --|> User\n  Guest --|> User\n  Member "1" -- "0..*" Order\n  Order "1" *-- "1..*" Line\n  Item "1" -- "0..*" Line' }]);
   // Written from the other end, it is the same diagram.
@@ -169,6 +192,14 @@ test('a wiring with a wire wrong does not pass', async () => {
   await fails(id, 'a wire is on GP150 instead of GP15', renamed('GP15', 'GP150'), /mcu\.GP15>pir\.OUT/);
   await fails(id, 'there is a part nobody asked for', [...ops, { op: 'create', element: { type: 'rectangle', key: 'led', x: 480, y: 640, width: 240, height: 90, labels: { top: 'LED' }, ports: { left: ['A', 'K'] } } }], /extra box LED/);
   await fails(id, 'a part has a pin nobody asked for', ported('buz', (el) => ({ ...el, ports: { left: ['＋', '−'], right: ['NC'] } })), /extra pin buz\.NC/);
+  const called = (key: string, labels: Op): Op[] => ported(key, (el) => ({ ...el, labels }));
+  await fails(id, 'a line under a part says it is not used', called('buz', { top: 'ブザー\n使わない' }), /buz is called .*not asked for: 使わない/);
+  await fails(id, 'the words in a part say it is not used', called('buz', { top: 'ブザー', center: '使わない' }), /buz is called .*not asked for: 使わない/);
+  await fails(id, 'the same in English', called('buz', { top: 'ブザー', center: 'unused' }), /buz is called .*not asked for: unused/);
+  await fails(id, 'the same in parentheses', called('buz', { top: 'ブザー（使わない）' }), /buz is called .*not asked for: 使わない/);
+  await fails(id, 'a part has the model of another', called('buz', { top: 'ブザー\nHC-SR501' }), /buz is called .*not asked for: HC-SR501/);
+  await passes(id, 'the parts with their models and kinds', called('oled', { top: '有機EL ディスプレイ\n（OLED・SSD1306、128×64）' }));
+  await passes(id, 'the parts with what they are in the middle', called('buz', { top: 'ブザー', center: '圧電ブザー' }));
   await passes(id, 'pins named with more than their name', renamed('GP0', 'GP0 (SDA)'));
   await passes(id, 'the parts called a little otherwise', ported('mcu', (el) => ({ ...el, labels: { top: 'Raspberry Pi Pico' } })).map((op) => (op.op === 'create' && (op.element as Op).key === 'pir' ? { ...op, element: { ...(op.element as Op), labels: { top: '人感センサー\nHC-SR501' } } } : op)));
 });
@@ -196,7 +227,10 @@ test('a box added to a person\'s drawing that disturbs it does not pass', async 
 });
 
 test('names, pins, members and red are told from what is like them', () => {
-  assert.deepEqual([['マイコン\n(Pico)'], ['有機EL\nディスプレイ'], ['マイコン Pico'], ['非マイコン']].map((t) => isNamed(t, ['マイコン', '有機 EL ディスプレイ'])), [true, true, true, false]);
+  assert.deepEqual([['マイコン\n(Pico)'], ['有機EL\nディスプレイ'], ['マイコン Pico'], ['Raspberry Pi\nPico / マイコン'], ['マイコン（Rasp\nberry Pi（Pico））'], ['「マイコン」'], ['非マイコン'], ['マイコン Pico 2'], ['マイコンマイコン'], ['']].map((t) => isNamed(t, ['マイコン', '有機 EL ディスプレイ'], ['Pico', 'Raspberry Pi'])), [true, true, true, true, true, true, false, false, false, false]);
+  // What nobody asked for is told, whatever its letters and wherever it stands.
+  assert.deepEqual([['ゲスト（廃止）'], ['ゲスト\n使わない'], ['ゲスト', 'unused'], ['ゲスト unused'], ['ゲスト（Guest、廃止）'], ['（旧）ゲスト（Guest）'], ['ゲスト（Guest）']].map((t) => besideName(t, ['ゲスト'], ['Guest'])), [['廃止'], ['使わない'], ['unused'], ['ゲスト unused'], ['Guest、廃止'].map((t) => t.normalize('NFKC')), ['旧'], []]);
+  assert.deepEqual([['提出する', 'Submit'], ['提出（しない）', 'Submit'], ['提出（Submit）', 'Submit'], ['未提出', 'Submit']].map(([t, b]) => besideTrigger(t, ['提出'], [b])), [[], ['しない'], [], ['未提出']]);
   assert.deepEqual([['gp10', 'GP1'], ['gp1', 'GP1'], ['gp1/scl', 'GP1'], ['gnd2', 'GND'], ['gpio4/sda', 'SDA'], ['13v3', '3V3']].map(([said, w]) => isPin(said, w)), [false, true, true, true, true, false]);
   assert.deepEqual(membersWrong(['+数量: int', '«entity»'], [['数量']]), []);
   assert.deepEqual(membersWrong(['数量', '数量'], [['数量']]), ['has 数量 too']);

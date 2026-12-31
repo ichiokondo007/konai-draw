@@ -18,10 +18,10 @@ import { allThemes, roleOf, themeNamed } from '../../src/core/theme.ts';
 import { cornerRadiusOf } from '../../src/core/look.ts';
 import { opened } from './mermaid.ts';
 import type { Opened } from './mermaid.ts';
-import { arrangedWrong, editedWrong, isNamed, isPin, isRed, isTrigger, lookDiffers, membersWrong, norm, released, someRed } from './strict.ts';
+import { arrangedWrong, besideName, besideTrigger, editedWrong, isNamed, isPin, isRed, lookDiffers, membersWrong, norm, released, someRed } from './strict.ts';
 
 /** A box the request asks for: found when an element's text has one of these wordings; `shape` lists the kinds that suit it. */
-export interface ExpectBox { name: string; text: string[]; shape?: string[]; /** What it was called in the drawing an edit starts from. */ was?: string[]; /** Words that must stand on this very box (a class's attributes; an operation with its "("): each entry its wordings. */ says?: string[][] }
+export interface ExpectBox { name: string; text: string[]; shape?: string[]; /** With `exact`: what may stand beside its name, in parentheses or as a line of its own (a reading, a model name); anything else there is wrong. */ beside?: string[]; /** What it was called in the drawing an edit starts from. */ was?: string[]; /** Words that must stand on this very box (a class's attributes; an operation with its "("): each entry its wordings. */ says?: string[][] }
 /** A frame the request asks for: something drawn round these boxes (with one of these wordings on it, when given). */
 export interface ExpectGroup { text?: string[]; holds: string[] }
 export interface Expect {
@@ -35,8 +35,8 @@ export interface Expect {
   groups?: ExpectGroup[];
   /** Words that must be nowhere in the drawing (a name that was to be changed). */
   lacks?: string[][];
-  /** The words on the line from the one box to the other (what a transition is called). */
-  linkTexts?: [string, string, string[]][];
+  /** The words on the line from the one box to the other (what a transition is called), and what may stand beside them. */
+  linkTexts?: [string, string, string[], string[]?][];
   /**
    * This and nothing more: each box is called what it is to be called and stands in no other but its frame, the frames
    * are there, there is no box besides, and no line between them but `links`, each once and an arrow (unless
@@ -46,6 +46,8 @@ export interface Expect {
   /** A state diagram: the boxes its start mark leads to, and those that lead to its end mark — these and no others. */
   starts?: string[];
   ends?: string[];
+  /** The same of the marks in a frame (a box by name). A frame may do without its marks; those it has lead to these, or from these. */
+  inside?: { frame: string; starts?: string[]; ends?: string[] }[];
   /** A class diagram's lines, none dotted: the marks at their two ends (each: those that will do; null: none), and the counts written there. With this, a box's `says` are its members, and it has no others. */
   relations?: { between: [string, string]; marks: [(string | null)[], (string | null)[]]; counts?: [string[], string[]] }[];
   /** These boxes, and no others of those asked for, are red (their line or their fill). */
@@ -436,11 +438,12 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   if (expect.exact) {
     for (const g of expect.groups ?? []) check(!groups.missing.includes(g.holds.join('+')), `no frame round ${g.holds.join('+')}`);
     const asked = expect.boxes.flatMap((b) => { const el = found.get(b.name); return el ? [{ ...b, el }] : []; });
-    for (const { name, text, shape, el } of asked) {
+    for (const { name, text, beside, shape, el } of asked) {
       const title = expect.relations && canHoldLabels(el) && el.labels?.top ? [el.labels.top] : ownTexts(el);
-      check(isNamed(title, text, letter, !!expect.pinLinks), `${name} is called ${title.join(' ')}`);
+      const odd = besideName(title, text, beside, letter);
+      check(!odd.length, `${name} is called ${title.join(' ').replace(/\s+/g, ' ')} (not asked for: ${odd.join(', ')})`);
       if (shape) check(shape.includes(kindOf(el)), `${name} is of the shape ${kindOf(el)}`);
-      const inside = asked.filter((o) => o.el !== el && holds(outerBounds(el), outerBounds(o.el)) && !(expect.groups ?? []).some((g) => g.holds.includes(o.name) && (!g.text || isNamed(ownTexts(el), g.text))));
+      const inside = asked.filter((o) => o.el !== el && holds(outerBounds(el), outerBounds(o.el)) && !(expect.groups ?? []).some((g) => g.holds.includes(o.name) && (!g.text || isNamed(ownTexts(el), g.text, beside))));
       check(!inside.length, `${inside.map((o) => o.name).join(', ')} in ${name}`);
     }
     // A thing besides: with words of its own, or empty and round nothing (of a wiring, a bar without words or called as a pin is a rail, and what is in a part is of the part).
@@ -462,7 +465,10 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
   });
   const isOf = (names: string, name: string): boolean => names.split('|').includes(name);
   const goes = (pair: readonly string[], [from, to]: readonly string[]): boolean => isOf(from, pair[0]) && isOf(to, pair[1]);
-  for (const [from, to, words] of expect.linkTexts ?? []) check(ways.some((w) => w.pairs.some((p) => goes(p, [from, to])) && isTrigger(w.l.label ?? '', words, letter)), `${from}>${to} does not say ${words[0]}`);
+  for (const [from, to, words, beside] of expect.linkTexts ?? []) {
+    const said = ways.filter((w) => w.pairs.some((p) => goes(p, [from, to]))).map((w) => besideTrigger(w.l.label ?? '', words, beside, letter));
+    check(said.some((odd) => !odd.length), `${from}>${to} does not say ${words[0]}${said.some((odd) => odd.some(Boolean)) ? ` alone (not asked for: ${said.flat().filter(Boolean).join(', ')})` : ''}`);
+  }
   if (expect.exact && !expect.pinLinks) {
     const wanted = expect.links ?? [];
     const asked = (p: readonly string[]): boolean => wanted.some((link) => goes(p, link));
@@ -512,17 +518,42 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     // A mark of the start or the end: a shape without words (or saying just that), which lines only leave, or only reach.
     const marks = els.filter((el) => !isLinear(el) && isBindable(el) && !owned.has(el.id) && (ownTexts(el).length === 0 || saysExactly(el, MARK_WORDS)));
     const comes = new Set([...steps.values()].flat());
-    /** A mark inside a frame says where that frame begins or ends, not the diagram: it stands in a named frame with what it leads to. */
-    const inner = (mark: DrawElement, box: string): boolean => { const el = found.get(box); return !!el && els.some((f) => isBindable(f) && f !== mark && f !== el && ownTexts(f).length > 0 && holds(outerBounds(f), outerBounds(mark)) && holds(outerBounds(f), outerBounds(el))); };
-    const compare = (want: readonly string[], got: readonly string[], word: string): void => {
-      for (const n of want) check(got.some((g) => isOf(n, g)), `no ${word} mark at ${n}`);
-      check(new Set(got).size === got.length, `two ${word} marks at one state`);
-      check(got.every((g) => want.some((n) => isOf(n, g))), `${word} mark at ${got.filter((g) => !want.some((n) => isOf(n, g))).join(', ')}`);
+    /** A mark inside a frame says where that frame begins or ends, not the diagram: the named frame it stands in with what it leads to (the innermost). */
+    const frameOf = (mark: DrawElement, box: string): string => {
+      const el = found.get(box);
+      const frame = els.filter((f) => !!el && isBindable(f) && f !== mark && f !== el && ownTexts(f).length > 0 && holds(outerBounds(f), outerBounds(mark)) && holds(outerBounds(f), outerBounds(el)))
+        .sort((a, b) => area(outerBounds(a)) - area(outerBounds(b)))[0];
+      return frame ? boxOfId.get(frame.id) ?? ownTexts(frame).join(' ') : '';
     };
-    const from = marks.filter((m) => !comes.has(m.id)).flatMap((m) => (steps.get(m.id) ?? []).map((id) => boxOfId.get(id)).filter((b): b is string => b !== undefined && !inner(m, b)));
-    const to = marks.filter((m) => !steps.has(m.id)).flatMap((m) => [...steps].filter(([, next]) => next.includes(m.id)).map(([id]) => boxOfId.get(id)).filter((b): b is string => b !== undefined && !inner(m, b)));
-    compare(expect.starts ?? [], from, 'start');
-    compare(expect.ends ?? [], to, 'end');
+    const compare = (want: readonly string[], got: readonly string[], word: string, where = ''): void => {
+      for (const n of want) check(got.some((g) => isOf(n, g)), `no ${word} mark at ${n}${where}`);
+      check(new Set(got).size === got.length, `two ${word} marks at one state${where}`);
+      check(got.every((g) => want.some((n) => isOf(n, g))), `${word} mark at ${got.filter((g) => !want.some((n) => isOf(n, g))).join(', ')}${where}`);
+    };
+    type At = { box: string; frame: string };
+    /** The boxes a mark leads to (or, by the lines `next` gives, comes from), at once or through things that are no box (a choice), each with the frame it is said of. */
+    const at = (mark: DrawElement, next: (id: string) => readonly string[]): At[] => {
+      const seen = new Set([mark.id]), out: At[] = [];
+      for (let front = [mark.id]; front.length;) {
+        const ids = front.flatMap(next);
+        out.push(...ids.map((id) => boxOfId.get(id)).filter((b): b is string => b !== undefined).map((box) => ({ box, frame: frameOf(mark, box) })));
+        front = [...new Set(ids)].filter((id) => !boxOfId.has(id) && !seen.has(id));
+        for (const id of front) seen.add(id);
+      }
+      return out;
+    };
+    const from = marks.filter((m) => !comes.has(m.id)).flatMap((m) => at(m, (id) => steps.get(id) ?? []));
+    const to = marks.filter((m) => !steps.has(m.id)).flatMap((m) => at(m, (id) => [...steps].filter(([, next]) => next.includes(id)).map(([o]) => o)));
+    const aimless = marks.filter((m) => (steps.get(m.id) ?? []).some((id) => steps.get(id)?.includes(m.id)));
+    if (aimless.length) check(false, 'a line at a start or end mark says no direction');
+    const boxesIn = (all: readonly At[], frame: string): string[] => all.filter((x) => x.frame === frame).map((x) => x.box);
+    compare(expect.starts ?? [], boxesIn(from, ''), 'start');
+    compare(expect.ends ?? [], boxesIn(to, ''), 'end');
+    for (const frame of new Set([...from, ...to].map((x) => x.frame).filter(Boolean))) {
+      const want = expect.inside?.find((x) => x.frame === frame), starts = boxesIn(from, frame), ends = boxesIn(to, frame);
+      if (starts.length) compare(want?.starts ?? [], starts, 'start', ` in ${frame}`);
+      if (ends.length) compare(want?.ends ?? [], ends, 'end', ` in ${frame}`);
+    }
   }
   for (const r of expect.relations ?? []) {
     const [a, b] = r.between;

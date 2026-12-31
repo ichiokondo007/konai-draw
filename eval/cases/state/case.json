@@ -15,24 +15,48 @@
     "name": "draft",
     "text": [
      "下書き"
+    ],
+    "beside": [
+     "したがき",
+     "Draft"
     ]
    },
    {
     "name": "review",
     "text": [
      "審査中"
+    ],
+    "beside": [
+     "しんさちゅう",
+     "In Review",
+     "Under Review",
+     "Reviewing",
+     "Review"
     ]
    },
    {
     "name": "pub",
     "text": [
      "公開中"
+    ],
+    "beside": [
+     "こうかいちゅう",
+     "Published",
+     "Public"
     ]
    },
    {
     "name": "fix",
     "text": [
      "訂正中"
+    ],
+    "beside": [
+     "ていせいちゅう",
+     "Under Correction",
+     "In Correction",
+     "Correcting",
+     "Correction",
+     "Fixing"
     ]
    },
    {
@@ -42,12 +66,23 @@
      "取下げ済み",
      "取下済み",
      "取り下げ済"
+    ],
+    "beside": [
+     "とりさげずみ",
+     "Withdrawn",
+     "Retracted"
     ]
    },
    {
     "name": "site",
     "text": [
      "掲載"
+    ],
+    "beside": [
+     "けいさい",
+     "Published",
+     "Posted",
+     "Listed"
     ]
    }
   ],
@@ -83,6 +118,9 @@
     "review",
     [
      "提出"
+    ],
+    [
+     "Submit"
     ]
    ],
    [
@@ -90,6 +128,9 @@
     "pub|site",
     [
      "承認"
+    ],
+    [
+     "Approve"
     ]
    ],
    [
@@ -101,6 +142,11 @@
      "差し戻す",
      "差し戻される",
      "差し戻された"
+    ],
+    [
+     "Send Back",
+     "Return",
+     "Reject"
     ]
    ],
    [
@@ -112,6 +158,9 @@
      "誤りが見つかる",
      "誤りが見つかった",
      "誤り"
+    ],
+    [
+     "Error Found"
     ]
    ],
    [
@@ -124,6 +173,10 @@
      "訂正が済んだ",
      "訂正済み",
      "訂正"
+    ],
+    [
+     "Corrected",
+     "Fixed"
     ]
    ],
    [
@@ -135,6 +188,10 @@
      "取り下げる",
      "取り下げられる",
      "取り下げた"
+    ],
+    [
+     "Withdraw",
+     "Retract"
     ]
    ]
   ],
@@ -155,6 +212,17 @@
   ],
   "ends": [
    "gone"
+  ],
+  "inside": [
+   {
+    "frame": "site",
+    "starts": [
+     "pub"
+    ],
+    "ends": [
+     "pub"
+    ]
+   }
   ]
  }
 }
