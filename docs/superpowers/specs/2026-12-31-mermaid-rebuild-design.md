@@ -13,19 +13,20 @@
 | 項目 | 結果 |
 |---|---|
 | 足すもの | `@mermaid-js/mermaid-base`・`diagram-flowchart`・`-sequence`・`-er`・`-mindmap`・`-state`・`-class`（すべて 13.0.0、MIT）。その下は `@mermaid-js/core`・`shared` だけ（MIT）。d3・DOMPurify などは入らない。rough.js は今の 4.6.6 のまま（`dependencies`） |
-| 配布物の大きさ | 6 種で `out/app.js` と `out/mcp.cjs` がそれぞれ +2.1 MB（今は 1.36 MB・1.49 MB）。圧縮後は +0.55 MB ずつ。11 種すべてで +2.56 MB（圧縮後 +0.68 MB）。`node_modules` は増えない（束ねて入れる。Mermaid は dagre と同じ `devDependencies`） |
-| 起動時間 | 使うまで読まない（最初の Mermaid 図・エディタ・`mermaid` 操作のときに読む）。読み込み＋登録 約 65 ms、最初の 1 枚 約 25 ms、その後は 1 枚 2〜10 ms（Node でも、sandbox の画面でも同じ程度）。アプリの起動そのものの時間は未測定（PR 1 で smoke の起動時間を前後で比べる） |
+| 配布物の大きさ | 6 種で `out/app.js` と `out/mcp.cjs` がそれぞれ +2.2 MB（今は 1.36 MB・1.49 MB）。圧縮後は +0.56 MB ずつ（PR 1 で `mermaidEngine` を入口にした束で測り直した値）。11 種すべてで +2.56 MB（圧縮後 +0.68 MB）。`node_modules` は増えない（束ねて入れる。Mermaid は dagre と同じ `devDependencies`） |
+| 起動時間 | 使うまで読まない（最初の Mermaid 図・エディタ・`mermaid` 操作のときに読む）。読み込み＋登録 約 65 ms、最初の 1 枚 約 25 ms、その後は 1 枚 2〜10 ms（Node でも、sandbox の画面でも同じ程度）。PR 1 の実測：束に入れると、使わなくても束を読む時間が 1 プロセスあたり約 +33 ms（Node 22、2.2 MB 分の解析）。PR 1 では `out/` に入らないので起動は変わらない（窓が出るまで 中央値 259 ms → 271 ms、8 回、差は揺れの内） |
 | どこで描くか | **`src/core/`（純粋）**。画面（renderer）と MCP サーバーが同じ関数を呼ぶ。main プロセスでは描かない |
 | MCP（画面なし） | Node.js の中でそのまま描ける（文法の検査・大きさ・解除）。PNG は今までどおり `--konai-render` のアプリが描く |
 | 文字の幅 | Mermaid に konai の幅の表（`core/textWidth.ts`）を測り方として渡す。画面でも MCP でも箱の大きさが 1 px も違わない（canvas では測らない） |
 | CSP・sandbox | 今の CSP（`default-src 'self'`）と sandbox のまま動いた。`eval`・`new Function` なし |
-| エラー | `MermaidError` に `line`・`column` がある。`message` は `Error at line 3, column 4: 理由` に、その行の写し・`Expected: …`・`Note at …` が続く複数行。使うのは 1 行目だけ |
+| エラー | `MermaidError` に `line`・`column` がある。`message` は `Error at line 3, column 4: 理由` に、その行の写し・`Expected: …`・`Note at …` が続く複数行。使うのは 1 行目の理由だけ（`shortMessage`） |
 | 気になる点 | 13.0.0 は 2026-12-16 に出たばかり（12 系とは作りが別物）。版を固定し、上げるときは 6 種の絵の検査で差を見る |
 
 同期と非同期の継ぎ目：
 
 - `applyOps`（`core/ops.ts`）と canvas の描画は同期。Mermaid の `render` は Promise。`renderSync` は種類が登録済みのときだけ動く（遅延登録のままだと `NOT_LOADED`）。
 - 手順：MCP は `mermaid` 操作があれば `applyOps` の前に、画面はエディタを開く・Mermaid 図のあるファイルを開くときに、読み込みと登録（6 種とも先に）を済ませ、その後は `renderSync` だけを使う。
+- 文が種類のほかに要るもの（文に書いたテーマなど）は、その文を渡して先に読む：`await loadMermaid([文…])` → `renderMermaid(文)`。読んでいない文は `not-loaded` で断る（エディタは入力のたびに `loadMermaid([文])` を待ってから描く）。
 - ファイルを開いた直後は読み込みが間に合わないので、1 枚目は枠だけ描き、読み込み後に描き直す。
 - 遅らせ方：`out/app.js`・`out/mcp.cjs` は 1 ファイルのまま、束の中の `import()` にする（読む量は増えるが、実行は最初に使うときまで遅れる）。起動時間が悪ければ別ファイルに分ける。
 
@@ -33,7 +34,7 @@
 
 ## 3. 手書き風の統一（試作の結果）
 
-方法：Mermaid が書いた SVG を読み（使われるのは `g`・`rect`・`path`・`line`・`circle`・`polygon`・`text`・`tspan` の 8 つだけ、`transform` は `translate` だけ）、形を 1 つずつ rough.js で描き直す。文字は konai-font、線は konai の線の色と太さ、塗りは明るい色だけ残してほかは紙の色、矢じりは塗りつぶしのまま、影は捨てる。描き直しは 1 枚 2〜10 ms。
+方法：Mermaid が書いた SVG を読み（使われるのは `g`・`a`・`rect`・`path`・`line`・`circle`・`polygon`・`polyline`・`text`・`tspan` だけ（`title`・`desc` は描かない）、`transform` は `translate` だけ）、形を 1 つずつ rough.js で描き直す。文字は konai-font、線は konai の線の色と太さ、塗りは明るい色だけ残してほかは紙の色、矢じりは塗りつぶしのまま、影は捨てる。描き直しは 1 枚 2〜10 ms。
 
 | 種類 | 本体そのまま ／ 描き直し後 | 結果 |
 |---|---|---|
@@ -45,7 +46,7 @@
 | クラス図 | ![](images/mermaid-rebuild-class.png) | ○ |
 
 - 段階 1 に入れる：上の描き直し（これがキャンバス・プレビュー・書き出しの唯一の描き方。本体の SVG を画像として貼る道は作らない）。
-- 段階 2 に回す仕上げ：テーマの色、塗り方（斜線・えんぴつ）、細い線（表の仕切り）の太さ、文字の大きさ、スタイルパネルからの変更。
+- 段階 2 に回す仕上げ：テーマの色、塗り方（斜線・えんぴつ）、細い線（表の仕切り）の太さ、文字の大きさ、行の一部だけの太字・斜体（段階 1 は 1 行を 1 つの文字として描く）、スタイルパネルからの変更。
 - 知らないタグが出たら（段階 3 の種類）：その形は描かずに警告に出す。種類ごと駄目なら、その種類は対応外として断る。
 - 試作のコードは残さない（依存を足さないため）。描き直しの本体（約 130 行）は PR のコメントに付ける。
 

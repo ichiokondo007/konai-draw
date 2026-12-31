@@ -46,6 +46,13 @@
   "devDependencies": {
     "@dagrejs/dagre": "3.1.4",
     "@electron/asar": "^4.3.4",
+    "@mermaid-js/diagram-class": "13.0.0",
+    "@mermaid-js/diagram-er": "13.0.0",
+    "@mermaid-js/diagram-flowchart": "13.0.0",
+    "@mermaid-js/diagram-mindmap": "13.0.0",
+    "@mermaid-js/diagram-sequence": "13.0.0",
+    "@mermaid-js/diagram-state": "13.0.0",
+    "@mermaid-js/mermaid-base": "13.0.0",
     "@modelcontextprotocol/server": "2.4.0",
     "@types/node": "^22.20.7",
     "electron": "^45.8.2",
