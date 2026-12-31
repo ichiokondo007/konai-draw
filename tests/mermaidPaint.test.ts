@@ -301,3 +301,12 @@ test('no box of a theme the text names is lost in its frame or on the paper', as
   }
   assert.deepEqual(found, []);
 });
+
+test('a frame\'s lines are all in one colour, whatever they run over', async () => {
+  const text = 'sequenceDiagram\n A->>+B: x\n alt yes\n B->>B: y\n else no\n B-->>-A: z\n end';
+  for (const backgroundColor of ['transparent', '#212529']) {
+    const lines = shapes(await painted(text, { backgroundColor }), (p) => p.role === 'frame' && p.part.form === 'line').map((p) => p.stroke);
+    assert.ok(lines.length >= 5);
+    assert.deepEqual([...new Set(lines)], [backgroundColor === 'transparent' ? INK : '#868e96'], backgroundColor);
+  }
+});

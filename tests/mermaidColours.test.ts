@@ -158,3 +158,9 @@ test('when the text cannot be drawn in the other themes no colour is taken for i
 test('a theme left empty in the settings at the top is as none written', async () => {
   for (const theme of ['theme:', 'theme: ""', "theme: ''", 'theme: null', 'theme: ~', 'theme: 7']) assert.deepEqual(await said(`---\nconfig:\n  ${theme}\n---\nflowchart LR\n a --> b`), [], theme);
 });
+
+test('a theme the text names is its own, whatever its words and comments say of an empty one', async () => {
+  const forest = 'n:a fill #cde498';
+  for (const text of ['%%{init: {"theme":"forest"}}%%\nflowchart LR\n a["theme: \'\'"]', '%%{init: {"theme":"forest"}}%%\nflowchart LR\n %% theme: ""\n a', '---\nconfig:\n  theme: forest\n---\nflowchart LR\n %% {theme: ""}\n a', '---\ntitle: "x theme: \'\'"\nconfig:\n  theme: forest\n---\nflowchart LR\n a']) assert.ok((await said(text)).includes(forest), text);
+  assert.deepEqual(await said('---\nconfig: {theme: ""}\n---\nflowchart LR\n a'), []);
+});

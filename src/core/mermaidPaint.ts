@@ -2,11 +2,13 @@
 // theme's), else the element's own, else konai's. None of Mermaid's own colours are used. The canvas, the editor's
 // preview, the exports, the release and the warnings all go by this. Pure, no DOM.
 // See docs/superpowers/specs/2026-12-31-mermaid-stage2-design.md §3.
+import { flattenCurve } from './bezier.ts';
 import { DEFAULT_STYLE } from './elements.ts';
 import { labelColor } from './labels.ts';
 import { fillCoverage } from './look.ts';
 import type { MermaidPart, MermaidShapePart, MermaidTextPart, Said } from './mermaidParts.ts';
 import { pathStrokes } from './svgPath.ts';
+import { estimateMeasure } from './textWidth.ts';
 import type { Box, FillStyle, MermaidElement, MermaidRole, Point, StrokeStyle } from './types.ts';
 import { contrast, mixed } from './warnings.ts';
 
@@ -72,10 +74,10 @@ export function partRole(p: MermaidPart): MermaidRole {
 /** The paper under a line's words. */
 const isPill = (p: MermaidPart): boolean => p.type === 'shape' && /\bedgeLabels\b/.test(p.thing?.section ?? '');
 
-/** Points a shape goes through, in the diagram's coordinates: its corners, or its line's. */
+/** Points a shape goes through, in the diagram's coordinates: its corners, or its line's (a curve's: along it). */
 function pointsOf(p: MermaidShapePart): Point[] {
   const [x, y, w, h] = p.form === 'rect' ? [p.x, p.y, p.width, p.height] : p.form === 'ellipse' ? [p.cx - p.width / 2, p.cy - p.height / 2, p.width, p.height] : [0, 0, 0, 0];
-  const points: Point[] = p.form === 'line' ? [[p.x1, p.y1], [p.x2, p.y2]] : p.form === 'path' ? pathStrokes(p.d).flatMap((s) => s.points) : 'points' in p ? p.points : [[x, y], [x + w, y + h]];
+  const points: Point[] = p.form === 'line' ? [[p.x1, p.y1], [p.x2, p.y2]] : p.form === 'path' ? pathStrokes(p.d).flatMap((s) => flattenCurve(s.points, s.handles, s.closed)) : 'points' in p ? p.points : [[x, y], [x + w, y + h]];
   return points.map(([px, py]) => [px + p.dx, py + p.dy]);
 }
 function boxOf(points: readonly Point[]): Box {
@@ -155,15 +157,29 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
   /** The fills of each thing (color null: the paper), the first first. */
   const filled = new Map<unknown, { box: Box; color: string | null }[]>();
 
+  /** What the lines of a frame made of lines (a loop's, an alt's) run over, all of them: they are in one colour. */
+  const frames = new Map<unknown, string[]>();
+  const frameOn = (p: MermaidShapePart): string[] | null => {
+    if (!p.thing) return null;
+    const known = frames.get(p.thing);
+    if (known) return known;
+    const all = parts.flatMap((q) => (q.type === 'shape' && q.form === 'line' && q.thing === p.thing ? alongOf(pointsOf(q)) : []));
+    const on = [...new Set(all.map(under))];
+    frames.set(p.thing, on);
+    return on;
+  };
+
   const out: Painted[] = [];
   for (const p of parts) {
     const role = partRole(p);
     if (p.type === 'text') {
-      const x = p.x + (p.anchor === 'start' ? p.size / 4 : p.anchor === 'end' ? -p.size / 4 : 0), on = under([x, p.y - p.size * WORDS_MIDDLE]);
+      // Looked at near both ends and in the middle: words may be half on a bar, half on the paper.
+      const wide = estimateMeasure(p.text, p.size, ''), left = p.x - (p.anchor === 'start' ? 0 : p.anchor === 'end' ? wide : wide / 2);
+      const on = [0.2, 0.5, 0.8].map((k) => under([left + wide * k, p.y - p.size * WORDS_MIDDLE]));
       // (The number in a line's dot is not in the line's colour, but on it.)
       const written = p.said ?? (NUMBER.test(p.role) ? null : lineOf(p, role)?.value ?? null), color = written ?? labelColor({ strokeColor: inkOf(p, role) });
-      // (A colour of the text's own is mended on the paper too.)
-      const seen = seenOn(color, [on], written ? '' : paper, written ? LINE_SEEN : WORDS_SEEN);
+      // (A colour of the text's own is mended on the paper too, and a number, whose dot may be of the paper's colour.)
+      const seen = seenOn(color, on, written || NUMBER.test(p.role) ? '' : paper, written ? LINE_SEEN : WORDS_SEEN);
       out.push({ type: 'text', part: p, color: seen, was: written && seen !== written ? written : null });
       continue;
     }
@@ -208,23 +224,26 @@ export function paintMermaid(given: readonly MermaidPart[], el: PaintLook, paper
     const density = look[role]?.fillDensity ?? el.fillDensity, angle = look[role]?.fillAngle ?? el.fillAngle;
     const lined = fillStyle === 'solid' ? {} : { ...(density === undefined ? {} : { fillDensity: density }), ...(angle === undefined ? {} : { fillAngle: angle }) };
     /** Its fill as it is seen. */
-    const own = !fill || head ? null : onlyPaper ? paper : mixed(fill, paper, fillCoverage({ ...lined, fillStyle, strokeWidth: width || usual * thinner, roughness: el.roughness, width: box.width * scale, height: box.height * scale }));
+    const own = !fill || head || inky ? null : onlyPaper ? paper : mixed(fill, paper, fillCoverage({ ...lined, fillStyle, strokeWidth: width || usual * thinner, roughness: el.roughness, width: box.width * scale, height: box.height * scale }));
 
     // ---- What is not seen on what is under it is made to be (but for a line's colour that the text writes itself) ----
     const themed = (v: Said<string> | null): boolean => (v?.said ? v : lineOf(p, role))?.theme ?? false;
     const mendStroke = stroke !== null && (!saidOf(p.stroke) || themed(p.stroke)), mendFill = inky && fill !== null && (!saidFill || themed(p.fill));
     if ((mendStroke || mendFill) && (coloured || themed(p.stroke) || themed(p.fill))) {
       const inner = DIVIDER.test(p.role) || inky || head || (!p.fill && !!within), edge = role !== 'line' && !inner && p.form !== 'line';
-      const at = edge ? points : p.form === 'ellipse' || (head && p.fill) || BAR.test(p.role) ? [[box.x + box.width / 2, box.y + box.height / 2] as Point] : alongOf(points), on = [...new Set((at.length ? at : points).map(under))];
+      const at = edge ? points : p.form === 'ellipse' || (head && p.fill) || BAR.test(p.role) ? [[box.x + box.width / 2, box.y + box.height / 2] as Point] : alongOf(points);
+      const on = (role === 'frame' && p.form === 'line' && frameOn(p)) || [...new Set((at.length ? at : points).map(under))];
       // (On the paper alone what was picked stays; what a theme of the text brings was made for another paper.)
       const mend = (c: string, v: Said<string> | null, grounds: readonly string[]): string => (themed(v) || on.some((g) => g !== paper) ? seenOn(c, grounds, '', LINE_SEEN) : c);
       // An outline is seen by its fill, when that is; else it is to be seen on what is round it, and on the fill.
       if (stroke && mendStroke && !(edge && own && worstOn(own, on) >= LINE_SEEN) && worstOn(stroke, on) < LINE_SEEN) stroke = mend(stroke, p.stroke, edge && own ? [...on, own] : on);
       if (fill && mendFill) fill = mend(fill, p.fill, on);
     }
-    if (own) {
-      grounds.push({ box, color: own });
-      coloured ||= own !== paper;
+    // (A dot's or a bar's colour is known only now.)
+    const ground = inky && !head ? fill : own;
+    if (ground) {
+      grounds.push({ box, color: ground });
+      coloured ||= ground !== paper;
     }
     // (A table's lines come with its outline once more.)
     const d = divider && p.form === 'path' ? p.d.split(/(?=M)/).filter((s) => !/z\s*$/i.test(s)).join('') : undefined;
