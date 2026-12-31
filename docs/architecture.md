@@ -1179,7 +1179,8 @@ sequenceDiagram
 - 描けない文は、枠の中に行の番号と理由を出す。文は残る。
 - 文に書いた色は、同じ文を 3 つのテーマで描いて（`others`）、どれでも同じ所（`said`）とする。Mermaid が自分で付ける色は使わない。
 - 最後の色・塗り・太さは `core/mermaidPaint.ts` の `paintMermaid` だけが決める（文の色 → `look` の役 → 要素の項目 → 既定）。見た目を変える所（パネル・`update`・スタイルの貼り付け・テーマ・新しい図）は `core/mermaidLook.ts` を通る：選んだ項目は要素に入れて `look` から消し、テーマは `look` に入れる。キャンバス・プレビュー・PNG／SVG・解除・警告が同じ結果を使う。結果は `render/mermaid.ts` が見た目の項目ごとに覚え、動かすだけなら作り直さない。
-- `look`（役ごとの見た目）・`labelSize`・`labelFont` は無くてよい。無ければ 14・konai-font（0.9.10 の図）。
+- `look`（役ごとの見た目）・`labelSize`・`labelFont` は無くてよい。無ければ 14・konai-font（0.9.10 の図）。新しい図は `newWords`（20 とテーマの書体）。変えるときは `mermaidLook.ts` の `withWords` が並べ直し、`withMermaidCode` が左上と倍率を保つ。Mermaid を読む前は変えない。折り返しの幅は 14 を基準に大きさと同じ割合で変え、行の折れ方を 14 のときとそろえる（`widthsFor`。線の文字と状態図のメモは 200 px のまま）。線の文字の大きさは `lineWords`。14 以外では、またがるメモの言葉が入るまで人の間を広げ（`apartFor`）、枠の外に出た言葉まで枠を広げる（`framed`）。
+- 1 行の文字は `runs`（太字・斜体・下線の続き）を順に描く。
 - 選ぶ・動かす・線の相手（`isBindable`）は箱だけで決める。Mermaid の読み込み前でも、描けない文でも同じ。縦横比は `core/hit.ts` の `resizeRotated`・`fitToBox` と `core/ops.ts` の `update` が保つ。
 - **MCP**：`{ op: 'mermaid', text, key?, x?, y? }`（`core/ops.ts`）が要素を 1 つ作る。同じ `key`（か id）なら `withMermaidCode` で文を置き換える。`applyOps` は同期なので、`mcp/tools.ts` の `readyMermaid` が、操作と図の中の文を先に読む。描けない図は `notesFor` が `mermaid not drawn: …` と警告し、`render`・`export` は `undrawnMermaid` を結果に添える。文に書いた文字の色を見えるように直したときは、操作の結果に `mendedWords` の 1 行を入れる。
 - **束**：Mermaid 本体は、`out/app.js` では中に、MCP では `out/mermaid.cjs`（`mermaidPackages.ts`）に分け、最初に使うときに読む（`scripts/build.mjs`）。
@@ -1191,7 +1192,7 @@ sequenceDiagram
   - ×：先に書きかけを尋ね（`leaveMermaidEditor`）、続けて保存の問い。窓が残ることになればエディタを元の文で出し直す（`resumeMermaidEditor`）。
   - **強制終了に備える**（`core/mermaidDraft.ts`。設計書は段階 2 の 6 章）：書きかけの文は、作業の `drawing.konai` の `appState.mermaidDraft` に図と 1 回で書き、`meta.json` に `mermaid: true` を付ける。印のある作業は、空でも未保存なしでも一覧に出し、片付けない。作業を開くとエディタがその文で出る（元の図の文が変わっていれば新しい図として）。図の変更には数えない。利用者の `.konai` には書かず、読まない。置く・更新で図に入るときは同じ書き込みで消え、捨てたら `dropMermaidDraft` がすぐ消す。
   - システムの終了：控えに書けていれば尋ねず、書いた文を図に入れて（描けない文も）、下書き・控えに残す（`keepMermaidText`）。
-- **解除**（`{ op: 'mermaid', key, release: true }`。画面も同じ操作を 1 回渡す）：`releaseMermaid` が、フローチャート・シーケンス図・ER 図・マインドマップは 5.22 の変換で描き直して見た目を写し（`dressed`）、ステート図・クラス図と、変換が断る文・箱が Mermaid と違う文・できた図の文字か線が絵と合わない文（`saysAll`）・写せない見た目のある図は `takeApart` が部品（`mermaidParts` の `thing`・`role`）から見えたまま組み立てる。決まりは設計書の 7 章。
+- **解除**（`{ op: 'mermaid', key, release: true }`。画面も同じ操作を 1 回渡す）：`releaseMermaid` が、フローチャート・シーケンス図・ER 図・マインドマップは 5.22 の変換で描き直して見た目を写し（`dressed`）、`labelSize` があれば図全体を文字の大きさに合わせて拡大・縮小し（`mermaidReleaseSize.ts`）、ステート図・クラス図と、変換が断る文・箱が Mermaid と違う文・できた図の文字か線が絵と合わない文（`saysAll`）・写せない見た目のある図は `takeApart` が部品（`mermaidParts` の `thing`・`role`）から見えたまま組み立てる。決まりは設計書の 7 章。
 - 見本：`tests/fixtures/mermaid-six.konai`（6 種。`node tests/fixtures/makeMermaidSix.ts` で作り直す）。
 
 ## 6. セキュリティ

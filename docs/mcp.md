@@ -89,6 +89,7 @@ Windows で気をつけること：
   - 場所は `x`・`y`（省くと、空の図では原点、要素があれば右隣）。向きは文に書きます（`layout`・`theme` などは受けません）。
   - 色：文に書いた色（`style`・`classDef`・`linkStyle`・`rect`・テーマなど）はそのまま出ます。書いていない所は `update` の `style`（`strokeColor`・`backgroundColor`・`fillStyle`・`fillDensity`・`fillAngle`・`strokeWidth`・`roughness`・`opacity`）で変わります。置くと図のテーマの見た目になり、`theme` の `restyle` で当て直せます。`strokeStyle`（文の意味）と、線の色の「なし」は受けません。文に書いた文字の色が下の色に紛れて見えないときは、見える色で描き、`warnings` に `mermaid: words in a colour of the text that cannot be seen …` と出ます。
   - 直す：`describe` がその図の `kind` と `text` を返すので、文の全体を直して、同じ `key`（無ければ要素の id）で渡します。左上の位置と倍率はそのままです。
+  - 文字：新しい図は 20（線の文字は 0.7 倍、14 より小さくしない。箱の文字が 14 より小さければ同じ大きさ）、図のテーマの書体。`update` の `labelSize`・`labelFont` で変わり、左上の位置と倍率はそのままで並べ直します。文に `fontSize` があればそちらが勝ちます。`describe` に `labelSize` が出ない図は 14（0.9.10 までの図）です。
   - 読めない文は `mermaid: line 3, column 5: 理由` のように断り、何も置きません。ほかの種類（`gantt` など）も断ります。
   - 図形にする（解除）：`{ op: "mermaid", key: "plan", release: true }`。文の id が `key` になり（線は `from>to`。もうある `key` は `id-2`。変えた名前は `warnings` に出ます）、続けて `diagram`・`update` で直せます。並べ直すと文字や線が落ちる・重なる図（シーケンス図の枠・ノート・番号、自分への線、同じ 2 つの箱の間の何本もの線、文字に線と違う色を書いた図など）は、見えたままの形・線・文字に分かれ、`sequence` などの型では直せません。外から結んでいた線は、端を今の位置に残して結びが外れます。箱と文字は 1 つの図形になり、色が違っていれば両方が見える 1 色にそろいます。引き継げなかった物は `warnings` に `mermaid: released: …` と出ます。描けない文は断り、何も変えません。`undo` で戻ります。
   - ファイルの中の文が描けないときは、`describe`・`apply_ops`・`render`・`export` の `warnings` に `mermaid not drawn: …` と出ます（絵は枠と理由になります）。

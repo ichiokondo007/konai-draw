@@ -89,7 +89,7 @@ test('copied and pasted, the text and the size come along; the copy is another e
 });
 
 test('the panel has the style of its boxes and lines; a style copied from a shape gives it those, never no line at all', () => {
-  assert.deepEqual(STYLE_SECTIONS.mermaid, ['strokeColor', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'roughness', 'opacity']);
+  assert.deepEqual(STYLE_SECTIONS.mermaid, ['strokeColor', 'fontFamily', 'labelSize', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'roughness', 'opacity']);
   const el = diagram();
   assert.deepEqual([pickStyle(el).strokeColor, pickStyle(el).opacity, pickStyle(el).strokeStyle], ['#1e1e1e', 100, undefined]);
   const styled = applyStyleTo(el, { strokeColor: '#ffffff', backgroundColor: '#ffc9c9', strokeWidth: 4, opacity: 50, strokeStyle: 'dashed', rounded: true });

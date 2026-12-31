@@ -36,6 +36,9 @@ const SHRINK = 0.75;
 /** How far a line's end may lie from the box its text names, and from one it is only near, in the diagram's px. */
 const NAMED_REACH = 40, NEAR = 10;
 /** Said when words, or their shape's line, are in another colour than they were seen in. */
+export const STYLED_WORDS = 'bold, slanted and underlined words';
+/** Whether a line has words of a look that konai's texts do not have. (All of a mind map's root is bold in Mermaid's own themes.) */
+export const styledWords = (t: MermaidTextPart): boolean => t.runs.length > 1 || (!t.role.includes('mindmap') && (t.bold || t.italic || t.underline));
 export const ONE_COLOUR = 'words in another colour than the line of their shape (both are in one now)';
 /** How many of each end of a relation: the ends' marks in words (konai's lines have no such marks). */
 const CARDINALITY: Readonly<Record<string, string>> = { onlyOne: '1', zeroOrOne: '0..1', oneOrMore: '1..*', zeroOrMore: '0..*' };
@@ -186,12 +189,11 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
   }
   /** What the words' looks said, that konai's texts do not have. */
   function looks(texts: readonly MermaidTextPart[]): void {
-    if (parts.parts.some((p) => p.type === 'text' && p.role.includes('mindmap'))) return;
     for (const t of texts) {
-      if (has(t.role, 'member')) {
+      if (has(t.role, 'member') && t.runs.length === 1) {
         if (t.underline) notes.add('the line under static members');
         if (t.italic) notes.add('the slant of abstract members');
-      } else if (!has(t.role, 'title') && (t.bold || t.italic || t.underline)) notes.add('bold, slanted and underlined words');
+      } else if (styledWords(t) && (t.runs.length > 1 || !has(t.role, 'title'))) notes.add(STYLED_WORDS);
     }
   }
 

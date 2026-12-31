@@ -10,7 +10,7 @@ import { highlightWidth, shapeWidthOf } from './highlight.ts';
 import { reform } from './freeshapeForm.ts';
 import { withRoute } from './route.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
-import { mermaidStyle, pickedMermaid, shownMermaid, withMermaidStyle } from './mermaidLook.ts';
+import { mermaidStyle, pickedMermaid, shownMermaid, withMermaidStyle, wordsShown } from './mermaidLook.ts';
 import type { DrawElement, ElementType, Files, Point, StyleProp, StylePatch } from './types.ts';
 
 export const CLIPBOARD_TYPE = 'konai-draw/clipboard';
@@ -61,7 +61,7 @@ const sameType = <T extends DrawElement>(el: T, next: DrawElement): next is T =>
 export function pickStyle(given: DrawElement): StylePatch {
   const el = given.type === 'mermaid' ? shownMermaid(given) : given;
   const fields: StylePatch = el;
-  const style: StylePatch = given.type === 'mermaid' ? { mermaid: mermaidStyle(given) } : {};
+  const style: StylePatch = given.type === 'mermaid' ? { mermaid: mermaidStyle(given), ...wordsShown(given) } : {};
   for (const p of STYLE_SECTIONS[el.type] ?? []) if (p in el) copyProp(style, fields, p);
   // A pen stroke that says nothing is as drawn, and passes that on (it takes なめらか off another).
   if (el.type === 'freedraw') style.smooth = el.smooth === true;
