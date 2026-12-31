@@ -418,6 +418,27 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
         check('saving: what was drawn while the open looked for the file\'s kept changes is asked about, and stays when the answer is no', stub.asked - before === 1 && await shown() === 'A,LATE' && await D('s.filePath') === at('later.konai') && await D('s.dirty') === true, JSON.stringify([stub.asked - before, await shown(), await D('s.filePath'), await D('s.dirty')]));
         stub.nextOpen = null;
       }
+      // A new drawing is begun and drawn in while the one before is still being written by itself: it is one work, not two
+      // (a second one would stay in the list of drafts, open for ever, whatever becomes of the drawing).
+      {
+        await drawingAt('slow.konai', 'A');
+        let go = null;
+        onWorkWrite = () => (go ? Promise.resolve() : new Promise((resolve) => { go = resolve; }));
+        await box('B');
+        await waitFor('the drawing before is being written by itself', () => go !== null);
+        stub.msgResponse = 1;
+        menu('new');
+        await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
+        await box('ONCE');
+        go();
+        const those = () => js(`(async () => { const out = []; for (const w of await window.konai.worksList()) if (((await window.konai.workPeek(w.id)) ?? '').includes('ONCE')) out.push([w.name, w.open, w.id === window.__konaiDebug.workId()]); return out; })()`);
+        await waitFor('the new drawing is written', async () => (await those()).length > 0);
+        await sleep(1500); // (Longer than the autosave waits: a second work would be written by then.)
+        await waitFor('the work of the new drawing is in the list', async () => (await those()).some((w) => w[2]));
+        const got = await those();
+        check('saving: a new drawing begun while the one before is being written is one draft, not two', got.length === 1 && got[0][2], JSON.stringify(got));
+        onWorkWrite = null;
+      }
       // In a drawing saved to a file, with a change not saved: asked about, as anything unsaved in a file is. The
       // question is answered with `answer` (0 save, 1 do not save, 2 cancel).
       const drawnWhileOpening = async (name, answer) => {

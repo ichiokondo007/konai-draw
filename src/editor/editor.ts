@@ -1040,6 +1040,8 @@ export function createEditor(): Editor {
   let workId: string | null = null;
   /** The name the open drawing bears as a draft; '': none (yet), or it is a file's. */
   let workName = '';
+  /** The name a new draft came with (a picture's, for the drawing that was in it); '': none. */
+  let nameToBear = '';
   /** Counts the drawings in the window: what a write waited for (a picture written, an id) may be over when another drawing is there. */
   let workNo = 0;
   /** The person changed this drawing at some time before it came back; and `state.edits` when it became this work's. */
@@ -1104,7 +1106,7 @@ export function createEditor(): Editor {
       }
     }
     workId = null;
-    workName = '';
+    workName = nameToBear = '';
     workTouched = false;
     workFrom = state.edits;
     workWritten = -1;
@@ -1120,9 +1122,11 @@ export function createEditor(): Editor {
       // A new draft: its work, and with it its name (無題 N — the first that is free, now that the work before is
       // taken away or kept). Nothing is written until somebody draws in it.
       // (One that comes with something of somebody's in it — the drawing that was in a picture — is kept as it comes.)
-      const name = next.name;
+      const name = nameToBear = next.name ?? '';
       workTouched = next.touched === true;
       void inTurn(async () => {
+        // (It has its work already: a write by itself that was under way as it came went on with it — see writeAutosave.)
+        if (no === workNo && workId !== null) return;
         const made = await api.workNew({ draft: true, ...(name ? { name } : {}) });
         // (Another drawing came meanwhile: this one's work was never written, and is given back.)
         if (no !== workNo) {
@@ -1149,7 +1153,7 @@ export function createEditor(): Editor {
     // A new drawing nobody drew in is not kept: no folder is made for it.
     if (!state.filePath && !touchedNow() && workWritten === -1) return true;
     if (!workId) {
-      const made = await api.workNew({ draft: !state.filePath });
+      const made = await api.workNew({ draft: !state.filePath, ...(!state.filePath && nameToBear ? { name: nameToBear } : {}) });
       if (no !== workNo) {
         await api.workDiscard(made.id);
         return false;
