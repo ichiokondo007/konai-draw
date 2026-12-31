@@ -58,7 +58,7 @@ interface MermaidElement extends ElementBase {
 - 描いた結果（線と文字の一覧）は保存しない。コード・seed・本体の版が同じなら同じ絵。メモリに覚えておき、コードが変わったら捨てる。
 - 描く流れ：`core/mermaidEngine.ts`（文 → 本体の SVG・大きさ・エラー）→ `core/mermaidParts.ts`（SVG → 線と文字の一覧）→ `render.ts`（今の canvas／SVG 書き出しの口で描く）。PNG・SVG の書き出しは今の道のまま通る。
 - 読み込み：`code` が読めない・種類が対応外でも要素は残し、枠と理由を描く（コードを失わない）。
-- **古い版で開いたとき**：今の版（0.9.9 まで）は知らない `type` の要素を黙って捨てる。そのまま保存すると Mermaid 図が消える。ファイルの `version` は見ていないので、番号では止められない。→ 7 章の決めごと 3。
+- **古い版で開いたとき**：今の版（0.9.9 まで）は知らない `type` の要素を黙って捨てる。そのまま保存すると Mermaid 図が消える。ファイルの `version` は見ていないので、番号では止められない。何もしない（リリースノートに書く。11 章の 3）。
 
 ## 5. エディタ画面
 
@@ -74,7 +74,7 @@ interface MermaidElement extends ElementBase {
 - 置く・直す：`{op:"mermaid", text, key?, x?, y?}`。Mermaid 図要素を 1 つ作る。同じ `key` があればコードを置き換える（左上と倍率を保つ。`x`・`y` を書けば動かす）。`layout`・`theme`・`nodesep`・`ranksep`・`restyle` は受けない（向きは文に書く）。
 - エラー：`mermaid: line 3, column 11: 理由` で断り、何も置かない（apply_ops は今も全部か無しか）。対応外の種類は `mermaid: gantt is not drawn yet (flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram, classDiagram are)`。
 - 取り出す：`describe` の要素に `{type:"mermaid", key, x, y, width, height, kind, text}`。`describe` の `mermaid: true` は無くす。
-- 解除：`{op:"mermaid", key, release:true}`（7 章の決めごと 4）。
+- 解除：`{op:"mermaid", key, release:true}`（7 章）。
 - `diagram`・図の型（`sequence`・`er`・`mindmap` ほか）の操作はそのまま残す。
 - 説明文：今の Mermaid の 7 行を同じ行数以内で書き直す。`describe` の引数が 1 つ減る。検査で前より長くないことを見る。
 
@@ -116,11 +116,11 @@ interface MermaidElement extends ElementBase {
 | 5 | 解除（6 種、画面と MCP） | 種類ごとの検査（key・線が箱に付いてくる）と Ctrl+Z の smoke が通る |
 | 6 | LLM 評価の題材と採点、前後の結果、利用者向けの文書、版 | 前後の表を PR に付ける。合格率が前より下がらない |
 
-## 11. 決めてほしいこと
+## 11. 決まったこと（2026-12-31）
 
-1. **Mermaid 13.0.0（出て 2 週間）を使う。** おすすめ：使う（版を固定）。MCP で描けるのは 13 だけ。代わり：12 系（MCP では文法の検査も大きさも出せず、画面なしのアプリを毎回起動することになる）。
-2. **手書きの描き直し（基本）を段階 1 に入れる。** おすすめ：入れる（描き方を 1 つにできる）。段階 2 は色・塗り・太さの仕上げ。
-3. **古い版で開いたときの扱い。** (A) 何もしない：古い版では Mermaid 図が見えず、そこで保存すると消える。(B) 要素を画像として保存し（描き直した SVG をファイルに入れる）、コードを別の欄に持つ：古い版でも絵は見える（文字は別のフォント、編集は不可、保存するとコードは消える）。ファイルが 1 図あたり 10〜30 KB 増え、作りが増える。おすすめ：**A**（公開前の 0.9 系。リリースノートに書く）。
-4. **MCP の解除の書き方。** (A) `{op:"mermaid", key, release:true}`、(B) `{op:"update", id, set:{release:true}}`。おすすめ：**A**（Mermaid のことが 1 つの操作にまとまり、説明文が 1 行で済む）。
-5. **4 種の解除は今の変換を使う（並びが変わる）。** 要件どおり。見えていた並びのまま分解したいなら、6 種ともステート図・クラス図と同じ方法にできる（箱の形の対応は今の変換より粗くなる）。おすすめ：要件どおり。
-6. **「Mermaid を取り込む…」も無くす。** おすすめ：無くす（置く → 解除で同じことができる）。
+1. Mermaid 13.0.0 を使う。版は固定する（PM）。
+2. 手書きの描き直し（基本）は段階 1 に入れる。色・塗り・太さの仕上げは段階 2（PM）。
+3. 古い版で開いたときは何もしない。古い版では Mermaid 図が見えず、そこで保存すると消えることを、リリースノートに書く（オーナー）。
+4. MCP の解除は `{op:"mermaid", key, release:true}`（PM）。
+5. フローチャート・シーケンス図・ER 図・マインドマップの解除は今の変換を使う（並びは konai の並べ方になる）（PM）。
+6. 「Mermaid を取り込む…」の窓も無くす（オーナー）。
