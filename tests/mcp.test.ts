@@ -227,6 +227,16 @@ test('apply_ops with mermaid: a text makes one element, read beforehand; given a
   assert.equal(readFileSync(join(dir, 'm.konai'), 'utf8'), first);
 }));
 
+test('a text between ``` lines that names a theme is drawn: what is loaded is what is drawn (each theme here is read for the first time)', sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  const heads = ["%%{init: {'theme':'forest'}}%%", '---\nconfig:\n  theme: dark\n---'];
+  for (const [i, head] of heads.entries()) {
+    const made = data(await tools.applyOps('m.konai', [{ op: 'mermaid', key: `plan${i}`, text: `\n\`\`\`mermaid\n${head}\nflowchart LR\n  a --> b\n\`\`\`` }]));
+    assert.deepEqual([made.warnings, Object.keys(made.refs as object)], [[], [`plan${i}`]]);
+  }
+}));
+
 test('a Mermaid diagram in a file that cannot be drawn is in the warnings of describe, of a change elsewhere (counted), of an export and beside a render', sandbox(async (dir, userData) => {
   mkdirSync(dir);
   const exportDrawer = () => Promise.resolve({ png: new Uint8Array([1]), info: { width: 1, height: 1, bytes: 1, scale: 2, lowered: false, elements: 1, carried: false } });

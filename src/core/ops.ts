@@ -36,7 +36,7 @@ import { DEFAULT_LABEL_SIZE, LABEL_PADDING, LABEL_POSITIONS, canHoldLabels, labe
 import { MAX_MERMAID_TEXT } from './mermaid.ts';
 import { createMermaidElement, withMermaidCode } from './mermaidElement.ts';
 import { renderMermaid } from './mermaidEngine.ts';
-import { MERMAID_HEADS, unreadable } from './mermaidNotes.ts';
+import { MERMAID_HEADS, lostColours, mermaidCode, unreadable } from './mermaidNotes.ts';
 import { mermaidParts } from './mermaidParts.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
@@ -58,6 +58,9 @@ export const MAX_OPS = 500;
 const MAX_COORD = 100000;
 /** An operation names at most this many elements, and one list makes at most this many. */
 const MAX_IDS = 10000;
+/** A word with its article: a table, an arrow. */
+const aOf = (word: string): string => `${/^[aeiou]/.test(word) ? 'an' : 'a'} ${word}`;
+
 /** What a mermaid operation takes (`release` is refused with a word of its own). */
 const MERMAID_FIELDS = ['op', 'text', 'key', 'x', 'y'];
 /** What a template operation takes. */
@@ -1396,17 +1399,16 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           // A known key: that diagram's text anew, where it is and at its scale.
           if (op.release !== undefined) throw new OpError('mermaid: release is not available yet: a Mermaid diagram stays one element (for boxes and lines of their own, draw them with diagram)');
           const extra = Object.keys(op).find((k) => !MERMAID_FIELDS.includes(k));
-          if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid (${MERMAID_FIELDS.slice(1).join(', ')}); the direction and the colours are said in the text`);
+          if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid (${MERMAID_FIELDS.slice(1).join(', ')}); the direction is said in the text; the colour of the lines and words is update's strokeColor`);
           if (typeof op.text !== 'string' || !op.text.trim()) throw new OpError(`mermaid: text must be the diagram as a Mermaid text (${MERMAID_HEADS})`);
           if (op.text.length > MAX_MERMAID_TEXT) throw new OpError(`mermaid: the text is at most ${MAX_MERMAID_TEXT} characters`);
-          // (The ``` lines round a text copied from a document are not part of it; blank, they leave the line numbers as they are.)
-          const code = op.text.replace(/^\s*```.*$/gm, '');
+          const code = mermaidCode(op.text);
           const drawn = renderMermaid(code);
           if (!drawn.ok) throw new OpError(`mermaid: ${unreadable(drawn)}`);
           const shown = mermaidParts(drawn.svg);
           if (!shown.parts.length) throw new OpError('mermaid: the text says nothing to draw');
           const there = typeof op.key === 'string' ? lookup(refs.get(op.key) ?? op.key) ?? keyed(op.key) : undefined;
-          if (there && there.type !== 'mermaid') throw new OpError(`mermaid: key ${String(op.key)} is a ${shapeOf(there) ?? there.type}, not a Mermaid diagram: give the diagram another key`);
+          if (there && there.type !== 'mermaid') throw new OpError(`mermaid: key ${String(op.key)} is ${aOf(shapeOf(there) ?? there.type)}, not a Mermaid diagram: give the diagram another key`);
           const x = op.x === undefined ? undefined : num(op.x, 'x'), y = op.y === undefined ? undefined : num(op.y, 'y');
           const kept = code.replace(/^\s*\n|\s+$/g, '');
           let el: MermaidElement;
@@ -1427,7 +1429,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             made();
           }
           if (el.key !== undefined) diagramKeys.add(el.key);
-          notes.push(...[...drawn.warnings, ...shown.warnings].map((w) => `mermaid: ${w}`));
+          const lost = lostColours(code, drawn.svg, el.strokeColor);
+          notes.push(...[...drawn.warnings, ...shown.warnings, ...(lost === null ? [] : [lost])].map((w) => `mermaid: ${w}`));
           break;
         }
         case 'diagram': {

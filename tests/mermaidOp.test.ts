@@ -73,6 +73,8 @@ test('refused, nothing made: the line and column, a kind that is not drawn, a fi
   assert.match(refused({ text: FLOW, key: 'a b' }), /key must be/);
   const table = run([], [{ op: 'create', element: { type: 'table', key: 't', x: 0, y: 0, rows: [['a']] } }]).elements;
   assert.match(refused({ text: FLOW, key: 't' }, table), /^mermaid: key t is a table, not a Mermaid diagram/);
+  const line = run([], [{ op: 'create', element: { type: 'arrow', key: 'l', x: 0, y: 0, points: [[0, 0], [90, 0]] } }]).elements;
+  assert.match(refused({ text: FLOW, key: 'l' }, line), /^mermaid: key l is an arrow, not a Mermaid diagram/);
 });
 
 test('release is said not to be there yet', () => {
@@ -83,6 +85,29 @@ test('release is said not to be there yet', () => {
 test('the ``` lines round a copied text are left out, the line numbers as written', () => {
   assert.equal(diagram(run([], [{ op: 'mermaid', key: 'plan', text: `\`\`\`mermaid\n${FLOW}\n\`\`\`\n` }]).elements, 'plan').code, FLOW);
   assert.match(refused({ text: '```mermaid\nflowchart LR\n  a ->> c\n```' }), /^mermaid: line 3, /);
+  // Blank lines before the fence, and before the diagram in it; a list's indent; Windows' line ends.
+  for (const [text, line] of [['\n\n```mermaid\nflowchart LR\n  a ->> c\n```', 5], ['\n```mermaid\n\n\nflowchart LR\n  a ->> c\n```', 6], ['\n  ```mermaid\n  flowchart LR\n  a ->> c\n  ```', 4], ['\n\nflowchart LR\n  a ->> c', 4]] as const) {
+    for (const t of [text, text.replace(/\n/g, '\r\n')]) assert.match(refused({ text: t }), new RegExp(`^mermaid: line ${line}, `), JSON.stringify(t));
+  }
+});
+
+test('colours the text writes that are not drawn are one warning, said as written; light fills, a theme\'s own colours and the ink are not', async () => {
+  const said = (text: string, over: Partial<OpsContext> = {}) => run([], [{ op: 'mermaid', key: 'plan', text }], over).warnings;
+  const lost = (what: string) => [`mermaid: colours of the text not drawn: ${what} — of its colours only light fills are; update's strokeColor colours all its lines and words`];
+  const link = 'flowchart LR\n  a -->|yes| b';
+  assert.deepEqual(said(`${link}\n  style a fill:#c00,stroke:Red,color:#fff\n  linkStyle 0 stroke:#00f,color:green`), lost('lines #00f Red, words green #fff, fills #c00'));
+  assert.deepEqual(said(`${link}\n  classDef x fill:#fee,stroke:#F00\n  class a x`), lost('lines #F00'));
+  assert.deepEqual(said('sequenceDiagram\n  rect rgb(200,0,0)\n  A->>B: x\n  end'), lost('fills rgb(200,0,0)'));
+  assert.deepEqual(said(link + [...'abcdef'].map((c) => `\n  ${c} --> z\n  style ${c} stroke:#${c}00`).join('')), lost('lines #a00 #b00 #c00 #d00 …'));
+  for (const text of [link, `${link}\n  style a fill:#fee`, `${link}\n  style a stroke:#1e1e1e,color:#1e1e1e`, 'flowchart LR\n  a[color: red] --> b[fill: blue]']) assert.deepEqual(said(text), [], text);
+  const settings = ["%%{init: {'theme':'base','themeVariables':{'lineColor':'#00f'}}}%%\n", '---\nconfig:\n  theme: base\n  themeVariables:\n    lineColor: "#00f"\n---\n'].map((head) => head + link);
+  const forest = `%%{init: {'theme':'forest'}}%%\n${link}`;
+  await loadMermaid([...settings, forest]);
+  for (const text of settings) assert.deepEqual(said(text), lost('lines #00f'));
+  assert.deepEqual(said(forest), []);
+  // The element's colour is the one the text writes: nothing is lost.
+  const red = run(run([], [{ op: 'mermaid', key: 'plan', text: link }]).elements, [{ op: 'update', id: 'plan', set: { strokeColor: '#ff0000' } }]).elements;
+  assert.deepEqual(run(red, [{ op: 'mermaid', key: 'plan', text: `${link}\n  style a stroke:red` }]).warnings, []);
 });
 
 test('its colour: the theme\'s for texts; one that is seen on the paper; what Mermaid says of the text is in the warnings', () => {

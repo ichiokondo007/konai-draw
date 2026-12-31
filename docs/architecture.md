@@ -165,7 +165,7 @@ flowchart LR
 | UI | `src/editor/navigator.ts` | `out/app.js` に含む | 「全体を表示」のボタンと Shift+1、右下のミニマップ（開閉、Canvas 2D の描画、クリック移動、枠のドラッグ）。計算は `core/navigation.ts` を呼ぶだけ |
 | UI | `src/editor/mermaidImport.ts` | `out/app.js` に含む | 「Mermaid を取り込む」の窓：文を貼る箱と「取り込む」だけ。`mermaidShapes` で操作にし、窓口に 1 回渡して結果（断った理由・読み飛ばした件数）を出す |
 | コア | `src/core/mermaidShapes.ts` | `out/app.js` に含む | Mermaid の文 → 普通の図形にする操作（`diagram` か図の型）と注意。「Mermaid を取り込む」の窓が使う（解除でも使う）。5.22 参照 |
-| コア | `src/core/mermaidNotes.ts` | `out/app.js`・`out/mcp.cjs` に含む | 描けない Mermaid の文を AI に伝える言葉（断り・警告） |
+| コア | `src/core/mermaidNotes.ts` | `out/app.js`・`out/mcp.cjs` に含む | 描けない Mermaid の文と、描かなかった色を AI に伝える言葉（断り・警告）。渡された文から囲みの行を除く `mermaidCode`（読み込みと描画の両方が使う） |
 | UI | `src/editor/mermaidEditor.ts` | `out/app.js` に含む | Mermaid のエディタ（文とプレビューの窓）。5.34 参照 |
 | コア | `src/core/mermaidSamples.ts`・`textHistory.ts` | `out/app.js` に含む | エディタの見本の文と種類の名前。文の欄の元に戻す／やり直し。DOM なし |
 | UI | `src/editor/shapePicker.ts` | `out/app.js` に含む | スタイルパネルの「形」の行。ボタンとアイコンを `SHAPE_CATALOG`・`shapeParts` から作り、押すと選択中の箱に `update`（`set.shape`）を 1 回で当てる |
@@ -1173,7 +1173,7 @@ sequenceDiagram
 - 描けない文は、枠の中に行の番号と理由を出す。文は残る。
 - 線・文字の色は `mermaidParts` では `INK`、紙の色の塗りは `PAPER` と書き、`render/mermaid.ts` が描くときに `strokeColor` と背景色にする（色を変えても作り直さない）。
 - 選ぶ・動かす・線の相手（`isBindable`）は箱だけで決める。Mermaid の読み込み前でも、描けない文でも同じ。縦横比は `core/hit.ts` の `resizeRotated`・`fitToBox` と `core/ops.ts` の `update` が保つ。
-- **MCP**：`{ op: 'mermaid', text, key?, x?, y? }`（`core/ops.ts`）が要素を 1 つ作る。同じ `key`（か id）なら `withMermaidCode` で文を置き換える。`applyOps` は同期なので、`mcp/tools.ts` の `readyMermaid` が、操作と図の中の文を先に読む。描けない図は `notesFor` が `mermaid not drawn: …` と警告し、`render`・`export` は `undrawnMermaid` を結果に添える。
+- **MCP**：`{ op: 'mermaid', text, key?, x?, y? }`（`core/ops.ts`）が要素を 1 つ作る。同じ `key`（か id）なら `withMermaidCode` で文を置き換える。`applyOps` は同期なので、`mcp/tools.ts` の `readyMermaid` が、操作と図の中の文を先に読む。描けない図は `notesFor` が `mermaid not drawn: …` と警告し、`render`・`export` は `undrawnMermaid` を結果に添える。文に書いた色を描かなかったときは、操作の結果に `lostColours` の 1 行を入れる。
 - **束**：Mermaid 本体は、`out/app.js` では中に、MCP では `out/mermaid.cjs`（`mermaidPackages.ts`）に分け、最初に使うときに読む（`scripts/build.mjs`）。
 - **エディタ**（`editor/mermaidEditor.ts`）：入口は「…」メニュー・ダブルクリック・右クリック（`editor.openMermaidEditor(id | null)`）。
   - 描き直しは入力の 150 ms 後。前に描いた時間の 4 倍がそれより長ければ、その時間（1 秒まで）待つ。番号（`turn`）が進んでいたら、古い文の結果は捨てる。

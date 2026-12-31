@@ -51,6 +51,9 @@ export interface MermaidTextPart {
 export type MermaidPart = MermaidShapePart | MermaidTextPart;
 export interface MermaidParts { width: number; height: number; parts: MermaidPart[]; warnings: string[] }
 
+/** What a colour of Mermaid's was for: an outline, a line or its head; a text; a ground. */
+export type ColourUse = 'lines' | 'words' | 'fills';
+
 /** An element of the SVG (`#text`: words). */
 export interface SvgNode { tag: string; attrs: Record<string, string>; children: SvgNode[]; text?: string }
 type Node = SvgNode;
@@ -123,8 +126,8 @@ const INHERITED = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'font-s
 /** Elements that hold others, and those that draw nothing. */
 const GROUPS = new Set(['g', 'a', 'svg']), SILENT = new Set(['title', 'desc', 'defs', 'style', 'metadata']);
 
-/** Mermaid's SVG as the shapes and texts to draw. `seed` is the element's: each shape's own seed comes from it and from where the shape is in the SVG. */
-export function mermaidParts(svg: string, options: { seed?: number; look?: Partial<MermaidLook> } = {}): MermaidParts {
+/** Mermaid's SVG as the shapes and texts to draw. `seed` is the element's: each shape's own seed comes from it and from where the shape is in the SVG. `lost` is told each colour of the SVG (#rrggbb) that is not kept, the theme's too. */
+export function mermaidParts(svg: string, options: { seed?: number; look?: Partial<MermaidLook>; lost?: (use: ColourUse, colour: string) => void } = {}): MermaidParts {
   const look = { ...MERMAID_LOOK, ...options.look }, seed = options.seed ?? 1;
   const parts: MermaidPart[] = [], warnings = new Set<string>();
   const root = readSvg(svg);
@@ -132,6 +135,8 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
   const value = readVars(root.attrs.style ?? '');
   const box = (root.attrs.viewBox ?? '').trim().split(/[\s,]+/).map(Number);
   const [left, top, width, height] = box.length === 4 && box.every(Number.isFinite) ? box : [0, 0, num(root.attrs.width), num(root.attrs.height)];
+
+  const lose = (use: ColourUse, colour: string | null): void => { if (colour?.startsWith('#')) options.lost?.(use, colour); };
 
   const walk = (el: Node, inherited: Record<string, string>, path: string, dx: number, dy: number, mark: string | null): void => {
     if (SILENT.has(el.tag)) return;
@@ -168,12 +173,16 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
     const klass = a.class ?? '';
     const marker = /\b(marker|arrowhead)\b/.test(klass), bar = /\bfork-join\b/.test(klass);
     const strokeRaw = own.stroke ?? 'none', fillRaw = own.fill ?? (el.tag === 'line' || el.tag === 'polyline' ? 'none' : '#000000');
-    const stroke = strokeRaw === 'none' || cssColor(value(strokeRaw)) === 'transparent' ? null : look.ink;
+    const strokeValue = strokeRaw === 'none' ? null : cssColor(value(strokeRaw));
+    const stroke = strokeRaw === 'none' || strokeValue === 'transparent' ? null : look.ink;
     const fillValue = cssColor(value(fillRaw));
     // White from the theme is its paper; white written in the text is white.
-    const kept = light(fillValue) && !(fillValue === '#ffffff' && fillRaw.startsWith('var(')) ? fillValue : null;
+    const paper = fillValue === '#ffffff' && fillRaw.startsWith('var(');
+    const kept = light(fillValue) && !paper ? fillValue : null;
     const fill = fillRaw === 'none' || fillValue === 'transparent' ? null : marker || bar || (el.tag === 'circle' && num(a.r) < 9 && !light(fillValue)) ? look.ink : kept ?? PAPER;
     if (!stroke && !fill) return;
+    lose('lines', strokeValue);
+    if (fill && fill !== fillValue && !paper && own.fill !== undefined) lose(fill === look.ink ? 'lines' : 'fills', fillValue);
     // Mermaid's width counts only when it is a thick line's; a thin inner line (a divider, a row, a frame) is drawn thinner.
     const widthValue = num(value(own['stroke-width'] ?? '1'), look.strokeWidth);
     const strokeWidth = !stroke ? 0 : (widthValue >= 3 ? widthValue : look.strokeWidth) * (widthValue < 1.2 && /cluster|divider|row/.test(klass) ? 0.75 : 1);
@@ -215,6 +224,7 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
       size = num(value(over['font-size']), 16);
       // (A space between two bold words may stand outside them.)
       if (c.text.trim() === '') return;
+      lose('words', cssColor(value(over.fill)));
       const w = value(over['font-weight']) ?? 'normal';
       bold &&= w === 'bold' || w === 'bolder' || num(w) >= 600;
       italic &&= /italic|oblique/.test(value(over['font-style']) ?? '');

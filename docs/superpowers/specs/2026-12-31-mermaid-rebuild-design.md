@@ -88,8 +88,8 @@ interface MermaidElement extends ElementBase {
 
 ## 6. MCP
 
-- 置く・直す：`{op:"mermaid", text, key?, x?, y?}`。Mermaid 図要素を 1 つ作る（`x`・`y` が無ければ、空の図では原点、要素があれば右隣）。同じ `key` があればコードを置き換える（左上と倍率を保つ。`x`・`y` を書けば動かす）。`key` の無い図は要素の id で指せる（画面で置いた図）。文を囲む ` ``` ` の行は除く。描く物が無い文は断る。`layout`・`theme`・`nodesep`・`ranksep`・`restyle` は受けない（向きは文に書く）。
-- 色：線の色はテーマの文字の色（無ければ `#1e1e1e`）。紙の上で見えないときは黒か白。
+- 置く・直す：`{op:"mermaid", text, key?, x?, y?}`。Mermaid 図要素を 1 つ作る（`x`・`y` が無ければ、空の図では原点、要素があれば右隣）。同じ `key` があればコードを置き換える（左上と倍率を保つ。`x`・`y` を書けば動かす）。`key` の無い図は要素の id で指せる（画面で置いた図）。文を囲む ` ``` ` の行は除く（空の行にするので、エラーの行は渡した文の行）。描く物が無い文は断る。`layout`・`theme`・`nodesep`・`ranksep`・`restyle` は受けない（向きは文に書く）。
+- 色：線と文字の色はテーマの文字の色（無ければ `#1e1e1e`）。紙の上で見えないときは黒か白。変えるのは `update` の `strokeColor`。文の色は明るい塗りだけが効き、文に書いた色を描かなかったときは、図は置いて `warnings` に 1 行出す（`mermaid: colours of the text not drawn: lines red, fills #c00 — …`）。
 - エラー：`mermaid: line 3, column 11: 理由`（本体の `message` の 1 行目から）で断り、何も置かない（apply_ops は今も全部か無しか）。対応外の種類は `mermaid: gantt is not drawn yet (flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram, classDiagram are)`。
 - 描けない図（ファイルの中の文が読めない）：`describe`・`apply_ops`・`render`・`export` の `warnings` に `mermaid not drawn: <key>: line 2, column 5: 理由 — 直し方`。`render` は画像の隣に `{"warnings": […]}` を添える（あるときだけ）。
 - 取り出す：`describe` の要素に `{type:"mermaid", key, x, y, width, height, kind, text}`。`describe` の `mermaid: true` は無くす。

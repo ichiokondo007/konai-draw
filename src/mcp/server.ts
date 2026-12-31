@@ -48,10 +48,11 @@ to connect them). A wiring sketch (parts with pins) is made with create and conn
 A Mermaid text goes in as it is, drawn by Mermaid itself in the hand-drawn look, as ONE element:
 {op:"mermaid", text:"flowchart LR\n  web[Web] --> db[(Orders)]", key?, x?, y?}
 - For what is given as Mermaid, and for state and class diagrams. Boxes to be changed, styled or connected one by one:
-  diagram instead (or an operation below).
+  diagram instead.
 - flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram and classDiagram are read; anything else, or a line
-  that cannot be read, is refused with its line number. The direction and colours are said in the text.
-- To change it: describe gives its text; give the whole text back, changed, with its key (or id).
+  that cannot be read, is refused with its line number. The text says the direction. Of its colours only light fills
+  show; the lines and words take update's strokeColor.
+- To change it: describe gives its text; give it all back, changed, with its key (or id).
 
 These are one operation each — not boxes and lines made one by one: a sequence diagram, an ER diagram, swimlanes, a mind
 map, a fishbone (cause and effect), the structure of a JSON, screens (wireframes), a manual (numbered steps).

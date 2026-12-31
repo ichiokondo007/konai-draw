@@ -84,7 +84,8 @@ Windows で気をつけること：
 - 形（`shape`）：箱は四角のほかに、`ellipse`（楕円）・`diamond`（判断）・`cylinder`（データベース・保存先）・`cloud`（インターネット・外部サービス）・`person`（利用者）・`document`（ファイル・帳票）・`hexagon`（準備）・`parallelogram`（入出力）・`trapezoid`（手作業）・`pill`（開始・終了）・`triangle`（合流・注意。`direction` に `up`・`down`・`left`・`right`）にできます。`diagram` の `shape`、`create` の `type`、`update` の `set.shape` に書け、`describe` の `type` に出ます。役割を形で伝えるための指定です。
 - まとめて図を作る（`diagram`）：箱（`nodes`）・線（`edges`）・囲み枠（`groups`）と向き（`layout`：`TB`・`LR`・`BT`・`RL`）を 1 つで渡すと、座標なしで図ができます。箱には名前（`key`）を付けます。2 回目以降は、同じ `key` の箱・線・枠は書いた項目だけ直し、新しい `key` は足し、書かなかったものは触りません（消すときは「消して」と頼みます。`delete` に `key` を書きます）。更新すると、名前の付いた箱は並べ直されます。向きは図に保存されるので、書かなければ前と同じ向きです。位置を変えたくないときは `layout: "keep"`（新しい箱は、つながる相手の下に置かれます）。アイコン（`icon`）を書くと、箱の中に絵が入ります。文字・付箋・表は今までどおり `create` で作ります（`key` を付ければ線でつなげます）。
 - Mermaid の図を置く（`mermaid`）：Mermaid の文をそのまま渡すと、手書き風の **1 つの図** になります（`{ op: "mermaid", key: "plan", text: "flowchart LR\n  web[Web] --> db[(DB)]" }`。アプリの「Mermaid 図…」で作る図と同じ物）。描ける種類は `flowchart`・`sequenceDiagram`・`erDiagram`・`mindmap`・`stateDiagram`・`classDiagram`。
-  - 場所は `x`・`y`（省くと、空の図では原点、要素があれば右隣）。向きと色は文に書きます（`layout`・`theme` などは受けません）。
+  - 場所は `x`・`y`（省くと、空の図では原点、要素があれば右隣）。向きは文に書きます（`layout`・`theme` などは受けません）。
+  - 色：文に書いた色で効くのは明るい塗りだけです。線と文字は 1 色で、`update` の `strokeColor` で変えます。文の色（`style`・`classDef`・`linkStyle`・`themeVariables` など）を描かなかったときは、`warnings` に `mermaid: colours of the text not drawn: …` と出ます。
   - 直す：`describe` がその図の `kind` と `text` を返すので、文の全体を直して、同じ `key`（無ければ要素の id）で渡します。左上の位置と倍率はそのままです。
   - 読めない文は `mermaid: line 3, column 5: 理由` のように断り、何も置きません。ほかの種類（`gantt` など）も断ります。
   - 中の箱を 1 つずつ直したい・ほかの物とつなぎたいときは、`diagram` か図の型で描きます。

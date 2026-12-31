@@ -6,7 +6,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { loadMermaid } from '../core/mermaidEngine.ts';
-import { undrawnMermaid } from '../core/mermaidNotes.ts';
+import { mermaidCode, undrawnMermaid } from '../core/mermaidNotes.ts';
 import { applyOps, describeScene, sceneNotes } from '../core/ops.ts';
 import { capped, warningsLeft } from '../core/warnings.ts';
 import type { OpsContext } from '../core/ops.ts';
@@ -324,7 +324,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
    * without waiting). Why it could not be read, or null.
    */
   async function readyMermaid(elements: readonly DrawElement[], ops: unknown = []): Promise<string | null> {
-    const given = (Array.isArray(ops) ? ops as unknown[] : []).flatMap((op) => (op && typeof op === 'object' && 'op' in op && op.op === 'mermaid' && 'text' in op && typeof op.text === 'string' ? [op.text] : []));
+    const given = (Array.isArray(ops) ? ops as unknown[] : []).flatMap((op) => (op && typeof op === 'object' && 'op' in op && op.op === 'mermaid' && 'text' in op && typeof op.text === 'string' ? [mermaidCode(op.text)] : []));
     const texts = [...elements.flatMap((el) => (el.type === 'mermaid' ? [el.code] : [])), ...given];
     if (!texts.length) return null;
     try {
