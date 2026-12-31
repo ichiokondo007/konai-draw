@@ -40,7 +40,7 @@ export interface DiagramHost {
   style(raw: unknown, filled: boolean, path: string): Partial<ElementStyle>;
 }
 
-const NODE_FIELDS = ['key', 'label', 'shape', 'style', 'icon', 'width', 'height', 'labelSize', 'fontSize', 'labelFont', 'fontFamily', 'font'];
+const NODE_FIELDS = ['key', 'label', 'shape', 'direction', 'style', 'icon', 'width', 'height', 'labelSize', 'fontSize', 'labelFont', 'fontFamily', 'font'];
 const EDGE_FIELDS = ['from', 'to', 'key', 'label', 'style', 'kind', 'route', 'startArrowhead', 'endArrowhead', 'labelSize', 'fontSize', 'labelFont', 'fontFamily', 'font', 'via'];
 const GROUP_FIELDS = ['key', 'label', 'members', 'style', 'shape'];
 const DIAGRAM_FIELDS = ['op', 'nodes', 'edges', 'groups', 'layout', 'nodesep', 'ranksep', 'x', 'y'];
@@ -163,7 +163,7 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
     if (!there) {
       if (icon !== undefined && node.shape !== undefined && node.shape !== 'rectangle') throw new DiagramError(`${path}: a node with an icon is a rectangle`);
       const labels = label ? { labels: { [icon === undefined ? 'center' : 'bottom']: label } } : {};
-      host.run({ op: 'create', element: { type: node.shape ?? 'rectangle', x: 0, y: 0, key, ...labels, ...(nodeStyle === undefined ? {} : { style: nodeStyle }), ...size, ...textSize } }, nodeStyle === undefined ? path : `${path}.style`);
+      host.run({ op: 'create', element: { type: node.shape ?? 'rectangle', x: 0, y: 0, key, ...labels, ...(node.direction === undefined ? {} : { direction: node.direction }), ...(nodeStyle === undefined ? {} : { style: nodeStyle }), ...size, ...textSize } }, nodeStyle === undefined ? path : `${path}.style`);
       if (icon !== undefined) addPicture(host, key, icon, path, size);
       madeNodes.push(key);
       return;
@@ -172,6 +172,8 @@ export function applyDiagram(raw: Fields, host: DiagramHost, saved: FlowDirectio
     const shape = there.type === 'rectangle' || there.type === 'ellipse' || there.type === 'diamond';
     if (!shape && (label !== undefined || node.shape !== undefined || node.icon !== undefined)) throw new DiagramError(`${path}: ${key} is a ${there.type}; only its style, its lines and its place are a diagram's`);
     if (node.shape !== undefined && node.shape !== shapeOf(there)) host.run({ op: 'update', id: there.id, set: { shape: node.shape } }, `${path}.shape`);
+    // (A triangle's direction.)
+    if (node.direction !== undefined) host.run({ op: 'update', id: there.id, set: { direction: node.direction } }, `${path}.direction`);
     const set: Record<string, unknown> = { ...(nodeStyle === undefined ? {} : host.style(nodeStyle, true, `${path}.style`)), ...size, ...textSize };
     if (Object.keys(set).length) host.run({ op: 'update', id: there.id, set }, path);
     // Its picture: put in, changed for another, or taken away; its text sits under a picture, else in the middle.

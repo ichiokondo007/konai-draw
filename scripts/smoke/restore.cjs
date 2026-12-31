@@ -2842,6 +2842,8 @@ module.exports = async (ctx) => {
       await click('#triangle-direction-row [data-direction=down]');
       const T1 = (await els()).at(-1);
       const pressedWay = await js(`[...document.querySelectorAll('#triangle-direction-row [aria-pressed=true]')].map((b) => b.dataset.direction).join()`);
+      const triRows = await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
+      check('triangle: its panel has no 角 (its corners are always sharp)', triRows.split(',').includes('roughness') && triRows.split(',').includes('shape') && !triRows.split(',').includes('rounded'), triRows);
       check('triangle: picked from the shapes list and dragged, a rectangle drawn as a triangle; 向き under 形 turns its point down', T0.type === 'rectangle' && T0.shape === 'triangle' && T0.width === 140 && T0.height === 120 && T0.direction === undefined && rowShown && T1.direction === 'down' && pressedWay === 'down' && (await S()).tool === 'selection', JSON.stringify([T0.type, T0.shape, T0.width, T0.height, rowShown, T1.direction, pressedWay]));
 
       // A hand triangle with the freeshape tool: a triangle facing as drawn; undo gives the shape as drawn.
@@ -2862,6 +2864,11 @@ module.exports = async (ctx) => {
       await drag(trace([[496, 482], [521, 503], [497, 522]], 4));
       const A = (await els()).at(-1);
       check('freeshape: a straight open stroke is a line (the tool stays); a ＜ drawn on its end makes it an arrow', (await els()).length === 1 && L.type === 'line' && L.endArrowhead === null && kept === 'freeshape' && A.id === L.id && A.type === 'arrow' && A.endArrowhead === 'arrow' && (await S()).tool === 'selection' && await toastText() === '', JSON.stringify([L.type, kept, A.type, A.endArrowhead, (await S()).tool, await toastText()]));
+      // A ＜ on the end that has its head already: nothing is made or changed, and nothing is said.
+      await pickFreeshape(); await clearToast();
+      await drag(trace([[496, 482], [521, 503], [497, 522]], 4));
+      const A2 = (await els()).at(-1);
+      check('freeshape: a ＜ drawn on an end that has its head makes nothing and says nothing', (await els()).length === 1 && JSON.stringify(A2) === JSON.stringify(A) && await toastText() === '', JSON.stringify([(await els()).length, await toastText()]));
       // A line and its head in one stroke: an arrow to the head's point.
       await pickFreeshape(); await clearToast();
       await drag(trace([[300, 620], [520, 620], [496, 600], [520, 620], [496, 640]], 4));

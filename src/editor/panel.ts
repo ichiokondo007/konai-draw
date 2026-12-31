@@ -315,6 +315,8 @@ export function installPanel(editor: Editor): void {
     for (const btn of allIn(panel, '[data-shape-name]')) btn.setAttribute('aria-pressed', String(btn.dataset.shapeName === shape));
     // A triangle's direction: under the shapes, while everything chosen is a triangle.
     $('triangle-direction-row').hidden = shape !== 'triangle';
+    // A triangle's corners are always sharp: no 角 for triangles alone (chosen, or the next one).
+    if (shape === 'triangle' || (!selected.length && state.tool === 'triangle')) visible.delete('rounded');
     const facing = new Set<string | null>(selected.map((el) => (el.type === 'rectangle' ? el.direction ?? 'up' : null)));
     for (const btn of allIn(panel, '#triangle-direction-row [data-direction]')) btn.setAttribute('aria-pressed', String(facing.size === 1 && facing.has(btn.dataset.direction ?? '')));
     for (const section of panel.querySelectorAll('section')) {

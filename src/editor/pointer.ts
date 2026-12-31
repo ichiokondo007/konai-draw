@@ -719,6 +719,8 @@ export function installPointer(editor: Editor): void {
           const stroke = done.el.points.map(([px, py]): Point => [done.el.x + px, done.el.y + py]);
           // A ＜ on the end of a line: that line is an arrow (see sketch.ts).
           const headed = headedLine(state.elements, stroke, HEAD_REACH / state.view.zoom);
+          // (On an end that has its head, or a curve's or an elbow's: nothing, and nothing said.)
+          if (headed?.there) break;
           if (headed) {
             changeOne(headed.id, (el) => (isLinear(el) ? withHead(el, headed.end) : el));
             handBack(headed.id);

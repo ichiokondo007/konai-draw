@@ -1126,7 +1126,11 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           if (shape !== undefined && !isShapeName(shape)) throw new OpError(`shape must be one of ${SHAPE_NAMES.join(', ')}`);
           els = els.map((el) => {
             if (el.id !== id) return el;
-            let out = Object.keys(rest).length ? update(el, rest, ctx.measure, theme) : el;
+            // A triangle's direction written with the shape that makes it one: set once it is a triangle.
+            const { direction: facing, ...others } = rest;
+            const late = shape === 'triangle' && facing !== undefined && shapeOf(el) !== 'triangle';
+            const now = late ? others : rest;
+            let out = Object.keys(now).length ? update(el, now, ctx.measure, theme) : el;
             if (heldNow) {
               // A cloud put round these things again (after they moved, or round others).
               if (out.type !== 'freeshape' || !isCloud(out)) throw new OpError('contains: only a cloud drawn round things (a freeshape made with contains) is put round them again');
@@ -1138,6 +1142,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
               const { shape: _was, direction: _facing, ...plain } = out;
               out = isBoxShape(shape) ? { ...plain, type: 'rectangle', shape } : { ...plain, type: shape };
             }
+            if (late) out = update(out, { direction: facing }, ctx.measure, theme);
             if (keyTo === null) out = withoutKey(out);
             else if (keyTo !== undefined && keyTo !== out.key) out = { ...out, key: keyTo };
             return out;

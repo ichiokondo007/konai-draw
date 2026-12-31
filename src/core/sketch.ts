@@ -2,7 +2,7 @@
 // straight sides, one of them level or upright), a line (open and straight), an arrow (a line with its head
 // drawn at its end in the same stroke), or the head of a line already there (a ＜ drawn at its end). Anything
 // in doubt is none of them: the stroke is then what it always was. Pure, no DOM.
-import { pointsExtent } from './elements.ts';
+import { drawnPoints, pointsExtent } from './elements.ts';
 import { area, corners, distToSegment, simplifyClosed, toleranceFor, withoutOvershoot } from './freeshapeForm.ts';
 import { centerOf, normalizeAngle, rotatePoint } from './rotate.ts';
 import type { Box, BraceDirection, DrawElement, FreeshapeElement, LinearElement, Point, ShapeElement } from './types.ts';
@@ -18,6 +18,8 @@ const MIN_CORNER = 25;
 const BASE_TILT = 15;
 /** Its point stands over the middle part of its base: between these shares of it. */
 const POINT_FROM = 0.3, POINT_TO = 0.7;
+/** Its area is within these shares of the hand line's. */
+const HELD_FROM = 0.8, HELD_TO = 1.25;
 /** Its box is at least this long each way. */
 const MIN_TRIANGLE = 12;
 
@@ -30,7 +32,7 @@ function cornerAt(a: Point, b: Point, c: Point): number {
 
 /**
  * The triangle a closed hand outline is: its box and where its point faces; null when it is none — more or
- * fewer than three corners, a sliver, sides that bulge, no side level or upright, or its point far from over
+ * fewer than three corners (sides that bulge have more), a sliver, no side level or upright, or its point far from over
  * the middle of its base (a right triangle stays as drawn).
  */
 export function sketchedTriangle(hand: readonly Point[]): (Box & { direction: BraceDirection }) | null {
@@ -48,10 +50,10 @@ export function sketchedTriangle(hand: readonly Point[]): (Box & { direction: Br
   if (found.length !== 3) return null;
   const [p0, p1, p2] = found;
   if (Math.min(cornerAt(p2, p0, p1), cornerAt(p0, p1, p2), cornerAt(p1, p2, p0)) < MIN_CORNER) return null;
-  // The hand line keeps to the three sides, and holds about what they hold.
-  const off = points.reduce((t, p) => t + Math.min(distToSegment(p, p0, p1), distToSegment(p, p1, p2), distToSegment(p, p2, p0)), 0) / points.length;
+  // The three sides hold about what the hand line holds (corners made one above may have cut some off). The
+  // line keeps to the sides already: a side that bulges has a corner of its own, and is no triangle's.
   const held = area(found) / area(points);
-  if (off > eps || !(held >= 0.8 && held <= 1.25)) return null;
+  if (!(held >= HELD_FROM && held <= HELD_TO)) return null;
   // The base: the side nearest level or upright.
   const tilt = (a: Point, b: Point): number => { const d = Math.atan2(Math.abs(b[1] - a[1]), Math.abs(b[0] - a[0])) * DEG; return Math.min(d, 90 - d); };
   const sides: [Point, Point, Point][] = [[p0, p1, p2], [p1, p2, p0], [p2, p0, p1]];
@@ -134,7 +136,7 @@ export function sketchedLine(points: readonly Point[]): { from: Point; to: Point
   const least = Math.max(MIN_BARB, eps * 1.5);
   // After the shaft's end: the head's points; where the stroke came back to the end is none of them.
   const tips = found.slice(2).filter((p) => dist(p, to) > least);
-  return tips.length >= 2 && isHead(tips, to, from, least) ? { from, to, arrow: true } : null;
+  return isHead(tips, to, from, least) ? { from, to, arrow: true } : null;
 }
 
 /**
@@ -150,18 +152,25 @@ export function isArrowhead(points: readonly Point[], tip: Point, back: Point, r
   return isHead([found[0], found[2]], tip, back, MIN_BARB);
 }
 
+/** Where a line comes from to its end `way[0]`: its first point SHAFT_BACK away or more (a curve's steps are short), else its other end. */
+const SHAFT_BACK = 60;
+const behind = (way: readonly Point[]): Point => way.find((p) => dist(p, way[0]) >= SHAFT_BACK) ?? way[way.length - 1];
+
 /**
- * The line the stroke puts a head on, and at which end: the topmost straight line with an end that has no
- * head yet, within `reach` of where the stroke's two halves meet. Null when there is none.
+ * The line whose end the stroke draws a head on, and at which end: the topmost line with an end within `reach`
+ * of where the stroke's two halves meet. `there`: nothing is to be added — that end has a head already, or the
+ * line is no straight one (an elbow, a curve). Null when the stroke is a head on no line.
  */
-export function headedLine(elements: readonly DrawElement[], points: readonly Point[], reach: number): { id: string; end: 'start' | 'end' } | null {
+export function headedLine(elements: readonly DrawElement[], points: readonly Point[], reach: number): { id: string; end: 'start' | 'end'; there: boolean } | null {
   for (let i = elements.length - 1; i >= 0; i--) {
     const el = elements[i];
-    if ((el.type !== 'line' && el.type !== 'arrow') || el.route !== 'straight' || el.handles || el.points.length < 2) continue;
+    if (el.type !== 'line' && el.type !== 'arrow') continue;
     const angle = normalizeAngle(el.angle), c = centerOf(el);
-    const way = el.points.map(([px, py]): Point => (angle ? rotatePoint([el.x + px, el.y + py], c, angle) : [el.x + px, el.y + py]));
-    if (!el.endArrowhead && isArrowhead(points, way[way.length - 1], way[way.length - 2], reach)) return { id: el.id, end: 'end' };
-    if (!el.startArrowhead && isArrowhead(points, way[0], way[1], reach)) return { id: el.id, end: 'start' };
+    const way = drawnPoints(el).map(([px, py]): Point => (angle ? rotatePoint([el.x + px, el.y + py], c, angle) : [el.x + px, el.y + py]));
+    if (way.length < 2) continue;
+    const plain = el.route === 'straight';
+    if (isArrowhead(points, way[way.length - 1], behind([...way].reverse()), reach)) return { id: el.id, end: 'end', there: !plain || !!el.endArrowhead };
+    if (isArrowhead(points, way[0], behind(way), reach)) return { id: el.id, end: 'start', there: !plain || !!el.startArrowhead };
   }
   return null;
 }
