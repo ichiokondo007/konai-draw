@@ -56,8 +56,9 @@ const boxOf = (points: readonly Point[]): Box => {
   return { x, y, width: Math.max(...xs) - x, height: Math.max(...ys) - y };
 };
 const words = (el: SvgNode): string => (el.tag === '#text' ? el.text ?? '' : el.children.map(words).join(''));
+const every = (el: SvgNode): string[] => (el.tag === 'text' ? [words(el).trim()] : el.children.flatMap(every)).filter(Boolean);
 /** The texts of a part, each once (a participant is named at its top and its foot). */
-const texts = (el: SvgNode): string[] => [...new Set(el.tag === 'text' ? [words(el).trim()] : el.children.flatMap(texts))].filter(Boolean);
+const texts = (el: SvgNode): string[] => [...new Set(every(el))];
 const gap = (b: Box, [x, y]: Point): number => Math.hypot(Math.max(0, b.x - x, x - b.x - b.width), Math.max(0, b.y - y, y - b.y - b.height));
 
 /** Which end of a line (0: the first point, 1: the last) a point is nearer to. */
@@ -88,8 +89,8 @@ function open(el: MermaidElement): Opened[] {
     const shape = shapes.get(name);
     // A class: its name apart from its attributes and operations.
     const title = drawn.kind === 'class' && kind === 'n' ? node.children.find((c) => c.attrs.class === 'title') : undefined;
-    const className = title ? words(title).trim() : '';
-    const labelsOf = title ? { ...(className ? { top: className } : {}), ...(said.some((t) => t !== className) ? { center: said.filter((t) => t !== className).join('\n') } : {}) } : said.length ? { center: said.join('\n') } : null;
+    const className = title ? words(title).trim() : '', members = every(node).filter((t) => t !== className);
+    const labelsOf = title ? { ...(className ? { top: className } : {}), ...(members.length ? { center: members.join('\n') } : {}) } : said.length ? { center: said.join('\n') } : null;
     const type = shape === 'ellipse' || shape === 'diamond' ? shape : 'rectangle';
     boxes.push({ ...createElement(type, b.x, b.y, {}), id, width: b.width, height: b.height, ...(labelsOf ? { labels: labelsOf } : {}), ...(type === 'rectangle' && typeof shape === 'string' && shape !== 'rectangle' ? { shape: shape as BoxShape } : {}) } as DrawElement);
   };

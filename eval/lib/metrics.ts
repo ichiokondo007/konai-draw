@@ -516,6 +516,7 @@ export function measureDrawing(elements: readonly DrawElement[] | null, kase: Pi
     const inner = (mark: DrawElement, box: string): boolean => { const el = found.get(box); return !!el && els.some((f) => isBindable(f) && f !== mark && f !== el && ownTexts(f).length > 0 && holds(outerBounds(f), outerBounds(mark)) && holds(outerBounds(f), outerBounds(el))); };
     const compare = (want: readonly string[], got: readonly string[], word: string): void => {
       for (const n of want) check(got.some((g) => isOf(n, g)), `no ${word} mark at ${n}`);
+      check(new Set(got).size === got.length, `two ${word} marks at one state`);
       check(got.every((g) => want.some((n) => isOf(n, g))), `${word} mark at ${got.filter((g) => !want.some((n) => isOf(n, g))).join(', ')}`);
     };
     const from = marks.filter((m) => !comes.has(m.id)).flatMap((m) => (steps.get(m.id) ?? []).map((id) => boxOfId.get(id)).filter((b): b is string => b !== undefined && !inner(m, b)));

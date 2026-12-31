@@ -56,6 +56,7 @@ test('a state diagram that is wrong does not pass', async () => {
   await fails('state', 'a trigger is its opposite', text('state', '承認', '未承認'), /review>pub\|site does not say 承認/);
   await fails('state', 'a state is called otherwise', text('state', '公開中', '未公開中'), /pub is called 未公開中/);
   await fails('state', 'a state is called more than it is', text('state', '審査中', '審査中止'), /review is called 審査中止/);
+  await fails('state', 'it leads to a second end', more('state', '  state bar <<fork>>\n  gone --> bar'), /two end marks/);
   await passes('state', 'triggers as verbs', text('state', '提出', '提出する').map((op) => ({ ...op, text: String(op.text).replace('誤りを発見', '誤りが見つかる').replace('訂正完了', '訂正が済む').replace(/取り下げ$/m, '取り下げる') })));
   await passes('state', 'the states named without ids', [{ op: 'mermaid', text: 'stateDiagram-v2\n  [*] --> 下書き\n  下書き --> 審査中: 提出\n  審査中 --> 公開中: 承認\n  審査中 --> 下書き: 差し戻し\n  state 掲載 {\n    公開中 --> 訂正中: 誤りを発見\n    訂正中 --> 公開中: 訂正完了\n  }\n  公開中 --> 取り下げ済み: 取り下げ\n  取り下げ済み --> [*]' }]);
   // Other ways to say the same pass: the frame's own start, the lines at the frame.
@@ -85,6 +86,7 @@ test('a class diagram that is wrong does not pass', async () => {
   await fails('class', 'an association is dotted', text('class', '会員 "1" -- "0..*" 注文', '会員 "1" .. "0..*" 注文'), /is dotted|is dashed/);
   await fails('class', 'there is a class nobody asked for', more('class', '  class 配送先'), /extra box 配送先/);
   await fails('class', 'a class has an attribute nobody asked for', text('class', '    価格', '    価格\n    在庫数'), /item: has 在庫数 too/);
+  await fails('class', 'an attribute is there twice', text('class', '    数量', '    数量\n    数量'), /line: has 数量 too/);
   await fails('class', 'a class without attributes got one', text('class', 'class ゲスト', 'class ゲスト {\n    端末\n  }'), /guest: has 端末 too/);
   await fails('class', 'an attribute is another', text('class', '    価格', '    仕入価格'), /item: no 価格/);
   await fails('class', 'the operation is an attribute', text('class', '合計を計算()', '合計を計算'), /order: no 合計を計算/);
