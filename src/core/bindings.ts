@@ -8,7 +8,7 @@ import { distToPolyline } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { canHoldPorts, portPlace, portPlaces } from './ports.ts';
 import { SIDES, STUB, facingSides, isLaidOut, isShaped, lineOutline, outward, routePoints, shaped, wayOf } from './route.ts';
-import { boxShapeOf, shapeOutline } from './shapes.ts';
+import { boxShapeOf, directionOf, shapeOutline } from './shapes.ts';
 import type { RouteEnd } from './route.ts';
 import type { BlockArrowElement, Binding, Box, CurveHandle, DrawElement, FreeshapeElement, ImageElement, LinearElement, NoteElement, Point, Port, TableElement, ShapeElement, Side } from './types.ts';
 
@@ -47,7 +47,7 @@ function unturn(el: DrawElement, p: Point): Point {
 /** A rectangle drawn as another shape (see shapes.ts): its outline in its own (unturned) frame; null for anything else. */
 function outlineOf(el: BindableElement): Point[] | null {
   const shape = boxShapeOf(el);
-  return shape ? shapeOutline(shape, bounds(el)) : null;
+  return shape ? shapeOutline(shape, bounds(el), directionOf(el)) : null;
 }
 
 /**

@@ -19,7 +19,7 @@ import { isArrowhead } from '../core/arrowheads.ts';
 import { FILLABLE_EFFECTS } from '../core/effects.ts';
 import { HIGHLIGHT_COLORS, readHighlightStyle } from '../core/highlight.ts';
 import { FILL_COLORS, readFillToolStyle } from '../core/fill.ts';
-import { isShapeTool } from '../core/tools.ts';
+import { elementTypeOf, isShapeTool } from '../core/tools.ts';
 import type { ShapeTool } from '../core/tools.ts';
 import type { DrawElement, ElementStyle, ElementType, FillDensity, LinearElement, StyleProp, StylePatch, TableCell, TableElement } from '../core/types.ts';
 import { TABLE_FONT_SIZE, cellFont, fitTable, rangeOf, tableBackground, tableBackgroundShown, updateCells } from '../core/table.ts';
@@ -48,6 +48,7 @@ const SHAPE_NAMES: Readonly<Record<ShapeTool, { name: string; keys: string; numb
   rectangle: { name: '四角', keys: 'R または 2', number: '2' },
   diamond: { name: 'ひし形', keys: 'D または 3', number: '3' },
   ellipse: { name: '楕円', keys: 'O または 4', number: '4' },
+  triangle: { name: '三角形', keys: '', number: '' },
   blockArrow: { name: 'ブロック矢印', keys: '', number: '' },
   freeshape: { name: '自由図形', keys: '', number: '' },
   brace: { name: '括弧', keys: '', number: '' },
@@ -138,9 +139,10 @@ export function installPanel(editor: Editor): void {
     if (tool === 'highlight') return { types: ['highlight'], style: state.currentHighlightStyle };
     // The fill tool's colour shows in the colour row; it has no element type of its own.
     if (tool === 'fill') return { types: [], style: { strokeColor: state.currentFillStyle.color, tolerance: state.currentFillStyle.tolerance } };
-    if (tool !== 'selection' && tool !== 'hand' && tool !== 'eraser' && STYLE_SECTIONS[tool]) {
+    const kind = tool === 'selection' || tool === 'hand' || tool === 'eraser' ? null : elementTypeOf(tool);
+    if (kind && STYLE_SECTIONS[kind]) {
       // A tool that cannot draw なし shows the line it will draw (see styleFor).
-      return { types: [tool], style: { ...styleFor(tool, state.currentStyle), fontFamily: state.currentFont, ...state.currentBlockArrowStyle, ...state.currentFreeshapeStyle, ...state.currentPenStyle, ...state.currentBraceStyle, ...state.currentLineStyle } };
+      return { types: [kind], style: { ...styleFor(kind, state.currentStyle), fontFamily: state.currentFont, ...state.currentBlockArrowStyle, ...state.currentFreeshapeStyle, ...state.currentPenStyle, ...state.currentBraceStyle, ...state.currentLineStyle } };
     }
     return null;
   }
@@ -311,6 +313,12 @@ export function installPanel(editor: Editor): void {
     const shape = editor.shapeChoice();
     if (shape !== null) visible.add('shape');
     for (const btn of allIn(panel, '[data-shape-name]')) btn.setAttribute('aria-pressed', String(btn.dataset.shapeName === shape));
+    // A triangle's direction: under the shapes, while everything chosen is a triangle.
+    $('triangle-direction-row').hidden = shape !== 'triangle';
+    // A triangle's corners are always sharp: no 角 for triangles alone (chosen, or the next one).
+    if (shape === 'triangle' || (!selected.length && state.tool === 'triangle')) visible.delete('rounded');
+    const facing = new Set<string | null>(selected.map((el) => (el.type === 'rectangle' ? el.direction ?? 'up' : null)));
+    for (const btn of allIn(panel, '#triangle-direction-row [data-direction]')) btn.setAttribute('aria-pressed', String(facing.size === 1 && facing.has(btn.dataset.direction ?? '')));
     for (const section of panel.querySelectorAll('section')) {
       section.hidden = !visible.has(section.dataset.section);
     }

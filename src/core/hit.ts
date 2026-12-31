@@ -115,7 +115,7 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6, 
     case 'rectangle': {
       // Drawn as another shape (see shapes.ts): inside its outline when filled, else near it.
       if (el.shape) {
-        const outline = shapeOutline(el.shape, b);
+        const outline = shapeOutline(el.shape, b, el.direction);
         return (isFilled(el) && insidePolygon(x, y, outline)) || distToPolyline(x, y, outline, true) <= tolerance;
       }
       const inside = x >= b.x && x <= b.x + b.width && y >= b.y && y <= b.y + b.height;

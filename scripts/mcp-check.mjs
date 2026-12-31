@@ -141,12 +141,17 @@ async function run(label, cmd, args, { full = true } = {}) {
     // Box shapes: a diagram that says roles by shape; describe names each box by its shape.
     const shaped = await s.call('apply_ops', { file: 'shapes.konai', ops: [{ op: 'diagram', layout: 'LR',
       nodes: [{ key: 'user', label: 'User', shape: 'person' }, { key: 'net', label: 'Internet', shape: 'cloud' }, { key: 'api', label: 'API' }, { key: 'db', label: 'orders', shape: 'cylinder' },
-        { key: 'start', label: 'Start', shape: 'pill' }, { key: 'in', label: 'Read', shape: 'parallelogram' }, { key: 'prep', label: 'Prepare', shape: 'hexagon' }, { key: 'hand', label: 'By hand', shape: 'trapezoid' }, { key: 'doc', label: 'Invoice', shape: 'document' }],
-      edges: [{ from: 'user', to: 'net' }, { from: 'net', to: 'api' }, { from: 'api', to: 'db' }, { from: 'start', to: 'in' }, { from: 'in', to: 'prep' }, { from: 'prep', to: 'hand' }, { from: 'hand', to: 'doc' }] }] });
+        { key: 'start', label: 'Start', shape: 'pill' }, { key: 'in', label: 'Read', shape: 'parallelogram' }, { key: 'prep', label: 'Prepare', shape: 'hexagon' }, { key: 'hand', label: 'By hand', shape: 'trapezoid' }, { key: 'doc', label: 'Invoice', shape: 'document' }, { key: 'warn', label: 'Check', shape: 'triangle' }],
+      edges: [{ from: 'user', to: 'net' }, { from: 'net', to: 'api' }, { from: 'api', to: 'db' }, { from: 'start', to: 'in' }, { from: 'in', to: 'prep' }, { from: 'prep', to: 'hand' }, { from: 'hand', to: 'doc' }, { from: 'doc', to: 'warn' }] }] });
     const shapedData = shaped && !shaped.isError ? JSON.parse(shaped.content[0].text) : null;
     const shapedScene = await s.call('describe', { file: 'shapes.konai' });
     const kinds = shapedScene && !shapedScene.isError ? JSON.parse(shapedScene.content[0].text).elements.filter((e) => e.key && !e.key.includes('>')).map((e) => e.type).sort().join() : '';
-    check(`${label}: a diagram with the eight added shapes has no warnings, and describe names them`, !!shapedData && shapedData.warnings.length === 0 && kinds === 'cloud,cylinder,document,hexagon,parallelogram,person,pill,rectangle,trapezoid', `${kinds} ${JSON.stringify(shaped).slice(0, 300)}`);
+    check(`${label}: a diagram with the nine added shapes has no warnings, and describe names them`, !!shapedData && shapedData.warnings.length === 0 && kinds === 'cloud,cylinder,document,hexagon,parallelogram,person,pill,rectangle,trapezoid,triangle', `${kinds} ${JSON.stringify(shaped).slice(0, 300)}`);
+    // A triangle's direction: with the shape in one set, and in a diagram's node; describe shows it.
+    const turnedTo = await s.call('apply_ops', { file: 'shapes.konai', ops: [{ op: 'update', id: 'api', set: { shape: 'triangle', direction: 'left' } }, { op: 'diagram', layout: 'keep', nodes: [{ key: 'warn', direction: 'down' }, { key: 'new', label: 'Next', shape: 'triangle', direction: 'right' }] }] });
+    const turnedScene = await s.call('describe', { file: 'shapes.konai' });
+    const ways = turnedScene && !turnedScene.isError ? JSON.parse(turnedScene.content[0].text).elements.filter((e) => e.type === 'triangle').map((e) => `${e.key}:${e.direction ?? 'up'}`).sort().join() : '';
+    check(`${label}: a triangle's direction goes with its shape in one update and in a diagram's node, and describe shows it`, !turnedTo?.isError && ways === 'api:left,new:right,warn:down', `${ways} ${JSON.stringify(turnedTo).slice(0, 300)}`);
     // A flowchart as Mermaid text: ids become keys; the text given again, edited, changes only the differences.
     const flow = 'flowchart LR\n  user([User]) --> api[API]\n  subgraph data [Data]\n    db[(Orders)]\n  end\n  api --> db\n  click api href "https://example.com"';
     const read = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: flow }] });

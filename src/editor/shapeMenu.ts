@@ -1,4 +1,4 @@
-// The shapes button's list: the five shapes (the same menu panel as the right-click one), opened by the
+// The shapes button's list: the shapes (the same menu panel as the right-click one), opened by the
 // button's ▾, a right-click on the button or a long press on it. Picking one makes it the tool and the
 // button's shape (see editor.setTool).
 import { createContextMenu } from '../contextMenu.ts';
@@ -15,6 +15,7 @@ const LABELS: Readonly<Record<ShapeTool, { label: string; keys: string }>> = {
   rectangle: { label: '四角', keys: 'R' },
   diamond: { label: 'ひし形', keys: 'D' },
   ellipse: { label: '楕円', keys: 'O' },
+  triangle: { label: '三角形', keys: '' },
   blockArrow: { label: 'ブロック矢印', keys: '' },
   freeshape: { label: '自由図形', keys: '' },
   brace: { label: '括弧', keys: '' },

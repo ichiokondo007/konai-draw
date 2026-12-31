@@ -8,7 +8,7 @@ export type Size = { width: number; height: number };
 
 export type ShapeType = 'rectangle' | 'diamond' | 'ellipse';
 /** A shape a rectangle may be drawn as instead (see shapes.ts): a rectangle in every other way. */
-export type BoxShape = 'cylinder' | 'cloud' | 'person' | 'document' | 'hexagon' | 'parallelogram' | 'trapezoid' | 'pill';
+export type BoxShape = 'cylinder' | 'cloud' | 'person' | 'document' | 'hexagon' | 'parallelogram' | 'trapezoid' | 'pill' | 'triangle';
 export type LinearType = 'line' | 'arrow';
 /** An arrowhead's kind: open (two strokes, ＜) or a filled triangle (▲). */
 export type Arrowhead = 'arrow' | 'triangle';
@@ -138,6 +138,8 @@ export interface ShapeElement extends ElementBase, FillHolder, LabelHolder, Port
    * shows a rectangle.
    */
   shape?: BoxShape;
+  /** A triangle only: where its point faces. Left out: up. */
+  direction?: BraceDirection;
 }
 
 /**

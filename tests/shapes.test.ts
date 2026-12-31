@@ -17,15 +17,15 @@ function pathPoints(d: string): [number, number][] {
   return out;
 }
 
-test('the catalogue: eleven shapes, each named once, with what a person reads and what it means', () => {
-  assert.deepEqual(SHAPE_NAMES, ['rectangle', 'ellipse', 'diamond', 'cylinder', 'cloud', 'person', 'document', 'hexagon', 'parallelogram', 'trapezoid', 'pill']);
+test('the catalogue: twelve shapes, each named once, with what a person reads and what it means', () => {
+  assert.deepEqual(SHAPE_NAMES, ['rectangle', 'ellipse', 'diamond', 'cylinder', 'cloud', 'person', 'document', 'hexagon', 'parallelogram', 'trapezoid', 'pill', 'triangle']);
   assert.deepEqual(SHAPE_CATALOG.map((s) => s.name), SHAPE_NAMES);
   assert.deepEqual(BOX_SHAPES, SHAPE_NAMES.slice(3));
   for (const s of SHAPE_CATALOG) {
     assert.ok(s.label.length > 0 && s.meaning.length > 0 && s.size[0] > 0 && s.size[1] > 0, s.name);
     assert.ok(SHAPE_HELP.includes(s.name), `${s.name} is in the help for agents`);
   }
-  assert.equal(new Set(SHAPE_CATALOG.map((s) => s.label)).size, 11);
+  assert.equal(new Set(SHAPE_CATALOG.map((s) => s.label)).size, 12);
   assert.ok(isBoxShape('cloud') && !isBoxShape('rectangle') && !isBoxShape('star') && isShapeName('rectangle') && !isShapeName('blockArrow') && !isShapeName(5));
 });
 
@@ -34,7 +34,7 @@ test('every shape stays in its box: what is drawn, its outline, and where its te
     for (const box of BOXES) {
       const inBox = ([x, y]: readonly [number, number], slack = 0.5) => x >= box.x - slack && x <= box.x + box.width + slack && y >= box.y - slack && y <= box.y + box.height + slack;
       const outline = shapeOutline(shape, box);
-      assert.ok(outline.length >= 4, `${shape}: an outline of ${outline.length} points`);
+      assert.ok(outline.length >= (shape === 'triangle' ? 3 : 4), `${shape}: an outline of ${outline.length} points`);
       for (const p of outline) assert.ok(inBox(p), `${shape}: outline point ${p} in ${JSON.stringify(box)}`);
       assert.ok(insidePolygon(box.x + box.width / 2, box.y + box.height / 2, outline), `${shape}: the centre is inside the outline`);
       const t = shapeTextBox(shape, box);
@@ -55,7 +55,7 @@ test('every shape stays in its box: what is drawn, its outline, and where its te
 test('shapes differ from each other and from the plain box', () => {
   const box = BOXES[0];
   const drawn = SHAPE_NAMES.map((s) => shapeParts(s, box).map((p) => p.d).join(' '));
-  assert.equal(new Set(drawn).size, 11);
+  assert.equal(new Set(drawn).size, 12);
   // A hexagon's and a pill's outline leave the box's corners out; a person's text is in its lower part.
   for (const shape of ['hexagon', 'pill', 'cloud', 'parallelogram', 'trapezoid'] as const) assert.ok(!insidePolygon(box.x + 1, box.y + 1, shapeOutline(shape, box)), shape);
   assert.ok(shapeTextBox('person', box).y >= box.y + box.height / 2);

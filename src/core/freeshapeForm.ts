@@ -14,7 +14,7 @@ const END_TRIM = 0.15;
 
 const dist = (a: Point, b: Point): number => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
-function distToSegment(p: Point, a: Point, b: Point): number {
+export function distToSegment(p: Point, a: Point, b: Point): number {
   const dx = b[0] - a[0], dy = b[1] - a[1];
   const len2 = dx * dx + dy * dy;
   if (len2 === 0) return dist(p, a);
@@ -23,7 +23,7 @@ function distToSegment(p: Point, a: Point, b: Point): number {
 }
 
 /** The area (unsigned) of the closed polygon. */
-function area(pts: readonly Point[]): number {
+export function area(pts: readonly Point[]): number {
   let s = 0;
   for (let i = 0; i < pts.length; i++) {
     const a = pts[i], b = pts[(i + 1) % pts.length];
@@ -33,7 +33,7 @@ function area(pts: readonly Point[]): number {
 }
 
 /** How far a hand corner may stray from the straight sides: a share of the shape's size, 3 to 15 units. */
-function toleranceFor(points: readonly Point[]): number {
+export function toleranceFor(points: readonly Point[]): number {
   const e = pointsExtent(points);
   return Math.min(15, Math.max(3, Math.hypot(e.maxX - e.minX, e.maxY - e.minY) * 0.035));
 }
@@ -42,7 +42,7 @@ function toleranceFor(points: readonly Point[]): number {
  * The indices (taken round modulo the length) of the points strictly between `lo` and `hi` (hi may pass the end)
  * that RDP keeps as corners of the run from `lo` to `hi` at `eps`.
  */
-function corners(points: readonly Point[], lo: number, hi: number, eps: number): number[] {
+export function corners(points: readonly Point[], lo: number, hi: number, eps: number): number[] {
   const n = points.length;
   const at = (i: number): Point => points[i % n];
   const out: number[] = [];
@@ -89,7 +89,7 @@ export function simplifyClosed(points: readonly Point[], eps: number): number[] 
  * The points less a closing tail that runs on past the start (a hand that overshoots before letting go): cut at
  * the point of the last quarter nearest the start, when that is within `eps` of it.
  */
-function withoutOvershoot(points: readonly Point[], eps: number): readonly Point[] {
+export function withoutOvershoot(points: readonly Point[], eps: number): readonly Point[] {
   const n = points.length;
   let best = n - 1;
   for (let i = Math.floor(n * 0.75); i < n; i++) if (dist(points[i], points[0]) < dist(points[best], points[0])) best = i;
