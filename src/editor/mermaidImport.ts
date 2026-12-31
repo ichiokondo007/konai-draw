@@ -1,6 +1,7 @@
 // The Mermaid を取り込む window: a box to paste a flowchart text into and a button. Nothing about reading the
 // text is here: core/mermaidShapes.ts turns it into the operation that draws it as ordinary shapes, which goes
 // through the operations entry point as one undo step; the window shows what came back.
+import { plainReason } from '../core/kindBase.ts';
 import { mermaidShapes } from '../core/mermaidShapes.ts';
 import { toScene } from '../core/view.ts';
 import { $ } from './editor.ts';
@@ -70,7 +71,7 @@ export function installMermaidImport(editor: Editor): void {
     }
     const r = editor.applyOps([{ ...read.op, ...(first ? { x, y } : {}) }]);
     if (!r.ok) {
-      say(`取り込めませんでした: ${r.error}`);
+      say(`取り込めませんでした: ${plainReason(r.error)}`);
       return;
     }
     close();

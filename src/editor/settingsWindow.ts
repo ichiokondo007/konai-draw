@@ -5,6 +5,7 @@
 // The settings themselves are core/settings.ts; the main process reads and writes the file (main/settings.ts).
 // A change is written at once; the folder's own settings (konai-draw.settings.json beside the drawing) go over
 // the user's and are only shown here.
+import { plainReason } from '../core/kindBase.ts';
 import { DEFAULT_STYLE } from '../core/elements.ts';
 import { DEFAULT_FONT, FONTS, fontStack } from '../core/fonts.ts';
 import { RENDER_SIDE, MAX_INSTRUCTIONS, emptySettings, layeredSettings, readSettings } from '../core/settings.ts';
@@ -257,7 +258,7 @@ export function installSettingsWindow(editor: Editor): void {
 
   function applyToDrawing(theme: Theme) {
     const r = editor.applyOps([{ op: 'theme', name: theme.id, restyle: true }]);
-    if (!r.ok) return say(`当てられませんでした: ${r.error}`, true);
+    if (!r.ok) return say(`当てられませんでした: ${plainReason(r.error)}`, true);
     close();
     editor.requestDraw();
     editor.toast(`この図を「${theme.name}」にしました（Ctrl+Z で戻せます）`);
