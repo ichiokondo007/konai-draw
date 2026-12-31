@@ -21,7 +21,7 @@ export const DEFAULT_STYLE: Readonly<ElementStyle> = Object.freeze({
 export const SHAPE_TYPES: readonly ShapeType[] = ['rectangle', 'diamond', 'ellipse'];
 export const LINEAR_TYPES: readonly LinearType[] = ['line', 'arrow'];
 /** Every element type, once. */
-export const ELEMENT_TYPES = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'brace', 'freeshape', 'line', 'arrow', 'freedraw', 'highlight', 'text', 'image', 'note', 'blur', 'effect', 'table'] as const satisfies readonly ElementType[];
+export const ELEMENT_TYPES = ['rectangle', 'diamond', 'ellipse', 'blockArrow', 'brace', 'freeshape', 'line', 'arrow', 'freedraw', 'highlight', 'text', 'image', 'note', 'blur', 'effect', 'table', 'mermaid'] as const satisfies readonly ElementType[];
 // Does not compile when ElementType gains a type that ELEMENT_TYPES lacks.
 const everyTypeListed: [Exclude<ElementType, (typeof ELEMENT_TYPES)[number]>] extends [never] ? true : never = true;
 void everyTypeListed;
@@ -52,6 +52,8 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   blur: ['mode', 'strength'],
   // A rectangle's rows (round = the outer corners), and its text's size and font.
   table: ['strokeColor', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'cornerRadius', 'tableHeader', 'labelSize', 'fontFamily', 'cellAlign', 'cellBold', 'cellItalic', 'opacity'],
+  // Drawn from its text, in konai's own look.
+  mermaid: ['opacity'],
 });
 export const LINE_HEIGHT = 1.25;
 export const DEFAULT_FONT_SIZE = 20;
@@ -117,9 +119,9 @@ export function createElement(type: 'freeshape', x: number, y: number, style?: P
 export function createElement(type: 'text', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): TextElement;
 /** A smooth, medium blur; always opaque, whatever `style` says. */
 export function createElement(type: 'blur', x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): BlurElement;
-export function createElement(type: Exclude<ElementType, 'image' | 'note' | 'blockArrow' | 'brace' | 'highlight' | 'effect' | 'table'>, x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): DrawElement;
+export function createElement(type: Exclude<ElementType, 'image' | 'note' | 'blockArrow' | 'brace' | 'highlight' | 'effect' | 'table' | 'mermaid'>, x: number, y: number, style?: Partial<ElementStyle>, rng?: Rng): DrawElement;
 export function createElement(
-  type: Exclude<ElementType, 'image' | 'note' | 'blockArrow' | 'brace' | 'highlight' | 'effect' | 'table'>, x: number, y: number, style: Partial<ElementStyle> = {}, rng: Rng = Math.random,
+  type: Exclude<ElementType, 'image' | 'note' | 'blockArrow' | 'brace' | 'highlight' | 'effect' | 'table' | 'mermaid'>, x: number, y: number, style: Partial<ElementStyle> = {}, rng: Rng = Math.random,
 ): DrawElement {
   const el = newElement(type, x, y, style, rng);
   if (type === 'freedraw') return { ...el, type, points: [[0, 0]] };

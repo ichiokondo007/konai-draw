@@ -236,6 +236,7 @@ export function installColorPicker(editor: Editor): void {
       background: state.background,
       dpr,
       images: editor.images,
+      mermaids: editor.mermaids,
     });
     return pixelHex(probeCtx.getImageData(px - x0, py - y0, 1, 1).data);
   }

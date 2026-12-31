@@ -67,6 +67,8 @@ import { createFillBitmaps } from '../render/fillBitmaps.ts';
 import type { PencilBitmaps } from '../render/shared.ts';
 import type { EndHandle, SelectionFrame } from '../render.ts';
 import { createImageStore } from '../imageStore.ts';
+import { createMermaidStore } from '../mermaidStore.ts';
+import type { MermaidStore } from '../mermaidStore.ts';
 import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
 import type { Handle } from '../core/hit.ts';
@@ -357,6 +359,8 @@ export interface Editor {
   readonly history: History<DrawElement, KindRecord[]>;
   /** Picture data for image elements. Kept outside the undo history: entries are only ever added. */
   readonly images: ImageStore;
+  /** The Mermaid diagrams as they are drawn. */
+  readonly mermaids: MermaidStore;
   /** The gesture in progress, or null. */
   action: Action | null;
   /** Text being edited, or null. */
@@ -470,7 +474,7 @@ export interface Editor {
    * `focus`, the caret given back to it. False when no such text is being typed.
    */
   resumeTyping(focus: boolean): boolean;
-  loadTextFonts(elements: readonly DrawElement[]): Promise<void>;
+  loadTextFonts(elements: readonly DrawElement[], mermaids?: MermaidStore): Promise<void>;
   fixTextSizes(): void;
   refitText(elements: readonly DrawElement[]): Promise<void>;
   /** pointer.ts */
@@ -806,7 +810,13 @@ export function createEditor(): Editor {
   };
   // (A step carries what the drawing remembers of its kinds: undone with it.)
   const history = createHistory<DrawElement, KindRecord[]>([], 200, []);
+  /** Ends once a frame has been shown (in a window that shows none, after a quarter of a second). */
+  const frameShown = (): Promise<void> => new Promise((ok) => {
+    const late = setTimeout(ok, 250);
+    requestAnimationFrame(() => { clearTimeout(late); setTimeout(ok); });
+  });
   const images = createImageStore(() => requestDraw());
+  const mermaids = createMermaidStore(() => requestDraw(), frameShown);
   let autosaveTimer: number | undefined;
   let autosaveStarted = false;
   let framePending = false;
@@ -920,6 +930,7 @@ export function createEditor(): Editor {
       bareId: editing?.note ? editing.id : null,
       blurOutlines: state.tool === 'blur',
       images,
+      mermaids,
     });
     // A pencil fill that changed was drawn line by line (a zoom, a new size), one that moved from the bitmap of
     // where it was: once things hold still, one more frame makes their bitmaps, so the next pan or drag starts
@@ -1391,7 +1402,7 @@ export function createEditor(): Editor {
   });
 
   const editor: Editor = {
-    canvas, ctx, rc, textArea, panel, api, state, history, images,
+    canvas, ctx, rc, textArea, panel, api, state, history, images, mermaids,
     action: null,
     editing: null,
     spaceDown: false,

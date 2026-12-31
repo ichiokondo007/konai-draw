@@ -3,11 +3,14 @@
 // not kept, but for a light ground (a note, a tint); shadows are dropped. What the SVG holds that is not known
 // here is left out and said in `warnings`. Pure, no DOM, no rough.js; the same SVG and seed give the same parts.
 // See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §3.
+import { cssColor } from './cssColor.ts';
 import type { Point } from './types.ts';
 
 /** konai's look, which Mermaid's colours and widths are turned into. */
-export interface MermaidLook { ink: string; paper: string; strokeWidth: number; roughness: number }
-export const MERMAID_LOOK: MermaidLook = { ink: '#1e1e1e', paper: '#ffffff', strokeWidth: 2, roughness: 1 };
+export interface MermaidLook { ink: string; strokeWidth: number; roughness: number }
+export const MERMAID_LOOK: MermaidLook = { ink: '#1e1e1e', strokeWidth: 2, roughness: 1 };
+/** A fill that is the paper the diagram is drawn on: known only when it is drawn. */
+export const PAPER = 'paper';
 
 /** A shape's form, in its own coordinates (the part's dx, dy move it into the diagram's). */
 export type MermaidForm =
@@ -23,7 +26,7 @@ export type MermaidShapePart = MermaidForm & {
   /** Null: no outline. */
   stroke: string | null;
   strokeWidth: number;
-  /** Null: not filled. Filled solid otherwise. */
+  /** #rrggbb or PAPER, solid. Null: not filled. */
   fill: string | null;
   dash: number[] | null;
   roughness: number;
@@ -40,6 +43,8 @@ export interface MermaidTextPart {
   size: number;
   anchor: 'start' | 'middle' | 'end';
   bold: boolean;
+  italic: boolean;
+  underline: boolean;
   color: string;
   mark: string | null;
 }
@@ -95,9 +100,8 @@ function readVars(style: string): (v: string | undefined) => string | null {
 
 /** A light colour (#rrggbb): one ink stays readable on. */
 function light(hex: string | null): hex is string {
-  const m = /^#([0-9a-f]{6})$/i.exec(hex ?? '');
-  if (!m) return false;
-  const n = parseInt(m[1], 16);
+  if (!hex?.startsWith('#')) return false;
+  const n = parseInt(hex.slice(1), 16);
   return (0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255 > 0.82;
 }
 
@@ -113,7 +117,7 @@ const hash = (s: string): number => {
 const MAX_SEED = 2147483647;
 
 /** What an element hands down to what is inside it. */
-const INHERITED = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'font-size', 'font-weight', 'text-anchor'] as const;
+const INHERITED = ['fill', 'stroke', 'stroke-width', 'stroke-dasharray', 'font-size', 'font-weight', 'font-style', 'text-decoration', 'text-anchor'] as const;
 /** Elements that hold others, and those that draw nothing. */
 const GROUPS = new Set(['g', 'a', 'svg']), SILENT = new Set(['title', 'desc', 'defs', 'style', 'metadata']);
 
@@ -162,9 +166,11 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
     const klass = a.class ?? '';
     const marker = /\b(marker|arrowhead)\b/.test(klass), bar = /\bfork-join\b/.test(klass);
     const strokeRaw = own.stroke ?? 'none', fillRaw = own.fill ?? (el.tag === 'line' || el.tag === 'polyline' ? 'none' : '#000000');
-    const stroke = strokeRaw === 'none' ? null : look.ink;
-    const fillValue = fillRaw === 'none' ? null : value(fillRaw);
-    const fill = fillRaw === 'none' ? null : marker || bar || (el.tag === 'circle' && num(a.r) < 9 && !light(fillValue)) ? look.ink : light(fillValue) ? fillValue : look.paper;
+    const stroke = strokeRaw === 'none' || cssColor(value(strokeRaw)) === 'transparent' ? null : look.ink;
+    const fillValue = cssColor(value(fillRaw));
+    // White from the theme is its paper; white written in the text is white.
+    const kept = light(fillValue) && !(fillValue === '#ffffff' && fillRaw.startsWith('var(')) ? fillValue : null;
+    const fill = fillRaw === 'none' || fillValue === 'transparent' ? null : marker || bar || (el.tag === 'circle' && num(a.r) < 9 && !light(fillValue)) ? look.ink : kept ?? PAPER;
     if (!stroke && !fill) return;
     // Mermaid's width counts only when it is a thick line's; a thin inner line (a divider, a row, a frame) is drawn thinner.
     const widthValue = num(value(own['stroke-width'] ?? '1'), look.strokeWidth);
@@ -179,20 +185,20 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
 
   /**
    * A text element's lines: its own text, and its tspans — one that says where it is starts a line, the others go
-   * on in it. A line is one part: bold when all of it is (the handwritten fonts have no bold or italic of their own).
+   * on in it. A line is one part: bold, italic or underlined when all of it is.
    */
   const text = (el: Node, own: Record<string, string>, dx: number, dy: number, mark: string | null): void => {
     const keep = el.attrs['xml:space'] === 'preserve';
     const anchorRaw = own['text-anchor'];
     const anchor = anchorRaw === 'middle' || anchorRaw === 'end' ? anchorRaw : 'start';
-    let x = num(el.attrs.x), y = num(el.attrs.y), said = '', bold = true, size = 0;
+    let x = num(el.attrs.x), y = num(el.attrs.y), said = '', bold = true, italic = true, underline = true, size = 0;
     const end = (): void => {
       const line = keep ? said : said.replace(/\s+/g, ' ').trim();
-      if (line.trim() !== '') parts.push({ type: 'text', text: line, x: x + dx - left, y: y + dy - top, size, anchor, bold, color: look.ink, mark });
+      if (line.trim() !== '') parts.push({ type: 'text', text: line, x: x + dx - left, y: y + dy - top, size, anchor, bold, italic, underline, color: look.ink, mark });
       said = '';
-      bold = true;
+      bold = italic = underline = true;
     };
-    const run = (c: Node, weight: string | undefined, fontSize: string | undefined): void => {
+    const run = (c: Node, over: Record<string, string>): void => {
       if (c.tag === 'tspan') {
         const placed = ['x', 'y', 'dx', 'dy'].some((k) => c.attrs[k] !== undefined);
         if (placed) {
@@ -200,15 +206,19 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
           x = num(c.attrs.x, x) + num(c.attrs.dx);
           y = num(c.attrs.y, y) + num(c.attrs.dy);
         }
-        return c.children.forEach((cc) => run(cc, c.attrs['font-weight'] ?? weight, c.attrs['font-size'] ?? fontSize));
+        return c.children.forEach((cc) => run(cc, { ...over, ...c.attrs }));
       }
       if (c.tag !== '#text' || !c.text) return;
-      const w = value(weight) ?? 'normal';
-      bold &&= w === 'bold' || w === 'bolder' || num(w) >= 600;
-      size = num(value(fontSize), 16);
       said += c.text;
+      size = num(value(over['font-size']), 16);
+      // (A space between two bold words may stand outside them.)
+      if (c.text.trim() === '') return;
+      const w = value(over['font-weight']) ?? 'normal';
+      bold &&= w === 'bold' || w === 'bolder' || num(w) >= 600;
+      italic &&= /italic|oblique/.test(value(over['font-style']) ?? '');
+      underline &&= /underline/.test(value(over['text-decoration']) ?? '');
     };
-    el.children.forEach((c) => run(c, own['font-weight'], own['font-size']));
+    el.children.forEach((c) => run(c, own));
     end();
   };
 

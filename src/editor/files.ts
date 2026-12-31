@@ -15,8 +15,13 @@ import type { Editor, SceneData } from './editor.ts';
 import type { Box, DrawElement } from '../core/types.ts';
 import { createImageStore } from '../imageStore.ts';
 import type { ImageStore } from '../imageStore.ts';
+import { createMermaidStore } from '../mermaidStore.ts';
+import type { MermaidStore } from '../mermaidStore.ts';
 import type { OpenedFile } from '../konai-api.ts';
 import type { SetAside } from '../core/works.ts';
+
+/** Where a picture's image elements and Mermaid diagrams are drawn from. */
+interface Pictures { images: ImageStore; mermaids: MermaidStore }
 
 const EXPORT_PADDING = 10;
 /** How long a window that is to close waits for a save being written before it asks about unsaved changes (ms; as main.ts FLUSH_TIMEOUT). */
@@ -24,7 +29,7 @@ const SAVE_WAIT_AT_CLOSE = 2000;
 const SELECTION_FILE_NAME = '選択範囲.png';
 
 export function installFiles(editor: Editor): void {
-  const { state, history, images, api } = editor;
+  const { state, history, images, mermaids, api } = editor;
 
   /** The id tags of the last render that asked for them (see renderDrawing): for the tests. */
   let lastIdTags: IdTag[] = [];
@@ -70,6 +75,7 @@ export function installFiles(editor: Editor): void {
     editor.action = null;
     editor.nudging = false;
     images.replaceAll(result.files ?? {});
+    mermaids.clear();
     // setElements puts connected ends back on their shapes; that result is the first undo step, not a change.
     editor.setElements(result.elements);
     editor.select([]);
@@ -544,7 +550,7 @@ export function installFiles(editor: Editor): void {
    * 10px padding, at twice the size (less when that would pass 8000px), on the canvas background.
    * Null when there is nothing.
    */
-  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements), maxSide = 8000, ids: { margin: number; region: Box | null } | null = null, paper: string = state.background, look: { padding: number; scale: number } | null = null, store: ImageStore = images): Promise<string | null> {
+  async function renderPng(elements: readonly DrawElement[], box: Box | null = exportBounds(elements), maxSide = 8000, ids: { margin: number; region: Box | null } | null = null, paper: string = state.background, look: { padding: number; scale: number } | null = null, store: Pictures = { images, mermaids }): Promise<string | null> {
     if (!box || !elements.length) return null;
     // The room round the drawing and the pixels to a px: the usual ones, or those an export names.
     const pad = look?.padding ?? EXPORT_PADDING;
@@ -565,9 +571,9 @@ export function installFiles(editor: Editor): void {
     }
     octx.setTransform(scale, 0, 0, scale, (pad - box.x) * scale + margin, (pad - box.y) * scale + margin);
     // Pictures of a file that was just opened may still be loading.
-    await editor.loadTextFonts(elements);
-    await store.whenLoaded(elements.filter((el) => el.type === 'image').map((el) => el.fileId));
-    for (const el of elements) drawElement(octx, orc, el, store, false, false, paper);
+    await editor.loadTextFonts(elements, store.mermaids);
+    await store.images.whenLoaded(elements.filter((el) => el.type === 'image').map((el) => el.fileId));
+    for (const el of elements) drawElement(octx, orc, el, store.images, false, false, paper, undefined, store.mermaids);
     drawJoints(octx, elements);
     if (ids) {
       // Over the finished picture, in its pixels: a tag at every element (of the region, when there is one).
@@ -607,7 +613,7 @@ export function installFiles(editor: Editor): void {
       octx.fillRect(0, 0, width, height);
     }
     octx.setTransform(1, 0, 0, 1, pad - box.x, pad - box.y);
-    for (const el of elements) drawElement(octx, orc, el, images, false, false, paper);
+    for (const el of elements) drawElement(octx, orc, el, images, false, false, paper, undefined, mermaids);
     drawJoints(octx, elements);
     return { svg: sctx.svg(width, height), width, height };
   }
@@ -757,7 +763,7 @@ export function installFiles(editor: Editor): void {
     if (!files) return renderPng(elements, exportBounds(elements), maxSide, null, paper);
     const store = createImageStore(() => undefined);
     store.replaceAll(files);
-    return renderPng(elements, exportBounds(elements), maxSide, null, paper, null, store);
+    return renderPng(elements, exportBounds(elements), maxSide, null, paper, null, { images: store, mermaids: createMermaidStore(() => undefined) });
   };
   // A drawing's text opened as a new drawing with no file (a template opened to be changed).
   editor.openText = async (text) => {

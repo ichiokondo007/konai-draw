@@ -14,7 +14,7 @@
 |---|---|
 | 足すもの | `@mermaid-js/mermaid-base`・`diagram-flowchart`・`-sequence`・`-er`・`-mindmap`・`-state`・`-class`（すべて 13.0.0、MIT）。その下は `@mermaid-js/core`・`shared` だけ（MIT）。d3・DOMPurify などは入らない。rough.js は今の 4.6.6 のまま（`dependencies`） |
 | 配布物の大きさ | 6 種で `out/app.js` と `out/mcp.cjs` がそれぞれ +2.2 MB（今は 1.36 MB・1.49 MB）。圧縮後は +0.56 MB ずつ（PR 1 で `mermaidEngine` を入口にした束で測り直した値）。11 種すべてで +2.56 MB（圧縮後 +0.68 MB）。`node_modules` は増えない（束ねて入れる。Mermaid は dagre と同じ `devDependencies`） |
-| 起動時間 | 使うまで読まない（最初の Mermaid 図・エディタ・`mermaid` 操作のときに読む）。読み込み＋登録 約 65 ms、最初の 1 枚 約 25 ms、その後は 1 枚 2〜10 ms（Node でも、sandbox の画面でも同じ程度）。PR 1 の実測：束に入れると、使わなくても束を読む時間が 1 プロセスあたり約 +33 ms（Node 22、2.2 MB 分の解析）。PR 1 では `out/` に入らないので起動は変わらない（窓が出るまで 中央値 259 ms → 271 ms、8 回、差は揺れの内） |
+| 起動時間 | 使うまで読まない（最初の Mermaid 図・エディタ・`mermaid` 操作のときに読む）。読み込み＋登録 約 65 ms、最初の 1 枚 約 25 ms、その後は 1 枚 2〜10 ms（Node でも、sandbox の画面でも同じ程度）。PR 1 の実測：束に入れると、使わなくても束を読む時間が 1 プロセスあたり約 +33 ms（Node 22、2.2 MB 分の解析）。PR 1 では `out/` に入らないので起動は変わらない（窓が出るまで 中央値 259 ms → 271 ms、8 回、差は揺れの内）。PR 2a の実測は 10 章の下 |
 | どこで描くか | **`src/core/`（純粋）**。画面（renderer）と MCP サーバーが同じ関数を呼ぶ。main プロセスでは描かない |
 | MCP（画面なし） | Node.js の中でそのまま描ける（文法の検査・大きさ・解除）。PNG は今までどおり `--konai-render` のアプリが描く |
 | 文字の幅 | Mermaid に konai の幅の表（`core/textWidth.ts`）を測り方として渡す。画面でも MCP でも箱の大きさが 1 px も違わない（canvas では測らない） |
@@ -27,14 +27,14 @@
 - `applyOps`（`core/ops.ts`）と canvas の描画は同期。Mermaid の `render` は Promise。`renderSync` は種類が登録済みのときだけ動く（遅延登録のままだと `NOT_LOADED`）。
 - 手順：MCP は `mermaid` 操作があれば `applyOps` の前に、画面はエディタを開く・Mermaid 図のあるファイルを開くときに、読み込みと登録（6 種とも先に）を済ませ、その後は `renderSync` だけを使う。
 - 文が種類のほかに要るもの（文に書いたテーマなど）は、その文を渡して先に読む：`await loadMermaid([文…])` → `renderMermaid(文)`。読んでいない文は `not-loaded` で断る（エディタは入力のたびに `loadMermaid([文])` を待ってから描く）。
-- ファイルを開いた直後は読み込みが間に合わないので、1 枚目は枠だけ描き、読み込み後に描き直す。
-- 遅らせ方：`out/app.js`・`out/mcp.cjs` は 1 ファイルのまま、束の中の `import()` にする（読む量は増えるが、実行は最初に使うときまで遅れる）。起動時間が悪ければ別ファイルに分ける。
+- ファイルを開いた直後は読み込みが間に合わないので、1 枚目は枠だけ描き、読み込み後に描き直す（`src/mermaidStore.ts`：画像の `imageStore` と同じ役。画面では枠が 1 コマ出てから読む。書き出しは `whenLoaded` で待つ。読み込みに失敗したら理由を枠に出し、次に待つときにやり直す）。
+- 遅らせ方：`out/app.js`・`out/mcp.cjs` は 1 ファイルのまま、束の中の `import()` にする（読む量は増えるが、実行は最初に使うときまで遅れる）。起動時間が悪ければ別ファイルに分ける（PR 2a で測り、画面は 1 ファイルのままにした。10 章の下）。
 
 12 系は DOM が要る（MCP では描けない）、依存が大きい、シーケンス図に手書き風が無い、ので選ばない。
 
 ## 3. 手書き風の統一（試作の結果）
 
-方法：Mermaid が書いた SVG を読み（使われるのは `g`・`a`・`rect`・`path`・`line`・`circle`・`polygon`・`polyline`・`text`・`tspan` だけ（`title`・`desc` は描かない）、`transform` は `translate` だけ）、形を 1 つずつ rough.js で描き直す。文字は konai-font、線は konai の線の色と太さ、塗りは明るい色だけ残してほかは紙の色、矢じりは塗りつぶしのまま、影は捨てる。描き直しは 1 枚 2〜10 ms。
+方法：Mermaid が書いた SVG を読み（使われるのは `g`・`a`・`rect`・`path`・`line`・`circle`・`polygon`・`polyline`・`text`・`tspan` だけ（`title`・`desc` は描かない）、`transform` は `translate` だけ）、形を 1 つずつ rough.js で描き直す。文字は konai-font、線は konai の線の色と太さ、塗りは明るい色だけ残してほかは紙の色（図の背景色。背景なしの書き出しでは白）、矢じりは塗りつぶしのまま、影は捨てる。描き直しは 1 枚 2〜10 ms。
 
 | 種類 | 本体そのまま ／ 描き直し後 | 結果 |
 |---|---|---|
@@ -46,7 +46,8 @@
 | クラス図 | ![](images/mermaid-rebuild-class.png) | ○ |
 
 - 段階 1 に入れる：上の描き直し（これがキャンバス・プレビュー・書き出しの唯一の描き方。本体の SVG を画像として貼る道は作らない）。
-- 段階 2 に回す仕上げ：テーマの色、塗り方（斜線・えんぴつ）、細い線（表の仕切り）の太さ、文字の大きさ、行の一部だけの太字・斜体（段階 1 は 1 行を 1 つの文字として描く）、スタイルパネルからの変更。
+- 段階 2 に回す仕上げ：テーマの色、塗り方（斜線・えんぴつ）、細い線（表の仕切り）の太さ、文字の大きさ、行の一部だけの太字・斜体（段階 1 は 1 行を 1 つの文字として描き、行の全部がそうなら太字・斜体・下線にする）、文で書いた濃い塗り・線・文字の色（段階 1 は紙と線の色になる。明るい塗りは `#abc`・`rgb()`・`hsl()`・色名でも残る）、スタイルパネルからの変更。
+- 本体の版を上げたとき、知らないタグ・属性が 6 種の SVG に出たら検査が落ちる（`tests/mermaidEngine.test.ts` の一覧）。
 - 知らないタグが出たら（段階 3 の種類）：その形は描かずに警告に出す。種類ごと駄目なら、その種類は対応外として断る。
 - 試作のコードは残さない（依存を足さないため）。描き直しの本体（約 130 行）は PR のコメントに付ける。
 
@@ -56,7 +57,7 @@
 interface MermaidElement extends ElementBase {
   type: 'mermaid';
   code: string;            // 元。最大 20,000 字（今の MAX_MERMAID_TEXT）
-  kind: 'flowchart' | 'sequence' | 'er' | 'mindmap' | 'state' | 'class';  // 文の 1 行目から本体が決める
+  kind?: 'flowchart' | 'sequence' | 'er' | 'mindmap' | 'state' | 'class';  // 文の 1 行目から本体が決める。どれでもなければ書かない
   naturalWidth: number;    // 等倍で描いた大きさ。width / naturalWidth が倍率
   naturalHeight: number;
 }
@@ -65,7 +66,8 @@ interface MermaidElement extends ElementBase {
 - `x`・`y`・`width`・`height`・`angle`・`seed`・`opacity`・`groupIds`・`key` はほかの要素と同じ。大きさは縦横比を保つ。線の相手になれる（画像と同じく箱として）。
 - 描いた結果（線と文字の一覧）は保存しない。コード・seed・本体の版が同じなら同じ絵。メモリに覚えておき、コードが変わったら捨てる。
 - 描く流れ：`core/mermaidEngine.ts`（文 → 本体の SVG・大きさ・エラー）→ `core/mermaidParts.ts`（SVG → 線と文字の一覧）→ `render.ts`（今の canvas／SVG 書き出しの口で描く）。PNG・SVG の書き出しは今の道のまま通る。
-- 読み込み：`code` が読めない・種類が対応外でも要素は残し、枠と理由を描く（コードを失わない）。
+- 読み込み：`code` が読めない・種類が対応外・20,000 字を超えるときも要素は残し、枠と理由を描く（コードを失わない）。`code` が文字列でなければ捨てる。大きさが無ければ `naturalWidth`・`naturalHeight`、それも無ければ 320×200。
+- 箱の縦横比が描いた絵と違うとき（本体の版が変わったなど）は、比を保って箱の中央に収める。
 - **古い版で開いたとき**：今の版（0.9.9 まで）は知らない `type` の要素を黙って捨てる。そのまま保存すると Mermaid 図が消える。ファイルの `version` は見ていないので、番号では止められない。何もしない（リリースノートに書く。11 章の 3）。
 
 ## 5. エディタ画面
@@ -126,6 +128,16 @@ interface MermaidElement extends ElementBase {
 | 6 | 足す評価の題材（`state`・`class`・直す・解除）とその結果、利用者向けの文書、版 | 結果の表を PR に付ける |
 
 - PR 1 の大きさの測り方：この時点では束に入れる入口が無く、足したコードは tree-shake で落ちる。`mermaidEngine` を入口にした束を別に作って測る（`out/` の大きさは PR 2a で比べる）。
+- PR 2a の束の実測（Linux、Node 22.21、Electron 45.8。順番を入れ替えながら画面は各 11 回、MCP は各 19 回の中央値）：
+
+| | 前 | 後（1 ファイル） | 別ファイルに分けた場合 |
+|---|---|---|---|
+| `out/app.js` | 1.36 MB | 3.65 MB | 1.38 MB ＋ 部品 |
+| アプリの起動（使えるまで） | 368 ms | 366 ms | 366 ms |
+| `out/mcp.cjs` | 1.49 MB | 1.49 MB（Mermaid は入らない） | — |
+| MCP の起動（最初の返事まで） | 215 ms | 217 ms | — |
+
+- 画面は差が見えないので 1 ファイルのままにする。MCP は PR 4 で Mermaid が入る。試しに入れた束は 268 ms（約 +50 ms）だったので、分けるかは PR 4 で決める。
 - 「Mermaid を取り込む…」の窓は PR 5 まで残す（Mermaid から普通の図形を作る道を main から無くさない）。PR 4 で、窓は `mermaid` 操作ではなく今の変換を直接呼ぶように変える。
 - PR 4 と PR 5 の間は版を出さない（MCP に分解の道が無い間）。
 

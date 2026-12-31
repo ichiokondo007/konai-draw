@@ -28,6 +28,7 @@ import { serialize, parse } from './core/scene.ts';
 import { toScreen } from './core/view.ts';
 import { endPoints } from './core/bindings.ts';
 import type { ImageStore } from './imageStore.ts';
+import type { MermaidStore } from './mermaidStore.ts';
 import type { History } from './core/history.ts';
 import type { KindRecord } from './core/kinds.ts';
 import type { Box, DrawElement, ElementStyle, Point } from './core/types.ts';
@@ -82,7 +83,7 @@ function copyKey<K extends keyof ElementStyle>(to: ElementStyle, from: ElementSt
 }
 
 const editor = createEditor();
-const { state, history, images, canvas, api } = editor;
+const { state, history, images, mermaids, canvas, api } = editor;
 
 // The order below keeps every event's handlers in the order they were added when this was one file:
 // on window, keydown runs the menu's request counter (capture), then the keys, then the tooltip
@@ -289,6 +290,7 @@ interface KonaiDebug {
   state: EditorState;
   history: History<DrawElement, KindRecord[]>;
   images: ImageStore;
+  mermaids: MermaidStore;
   sceneText: () => string;
   /** The selection frame; null for a lone line or arrow, which shows its end dots instead. */
   frameOnScreen: () => FrameOnScreen | null;
@@ -378,7 +380,7 @@ function arrowHandlesOnScreen(): { head: Point; shaft: Point } | null {
 }
 window.__konaiDebug = {
   updateTitle: () => editor.updateTitle(),
-  state, history, images, sceneText: editor.sceneText, frameOnScreen, endsOnScreen, arrowHandlesOnScreen,
+  state, history, images, mermaids, sceneText: editor.sceneText, frameOnScreen, endsOnScreen, arrowHandlesOnScreen,
   bindCandidate: editor.bindCandidate,
   action: () => editor.action,
   select: (ids) => { editor.select(ids); editor.updateUi(); editor.requestDraw(); },

@@ -2,9 +2,11 @@
 // (core/mermaidParts.ts): the six kinds — their sizes, their marks, a failure's line, the same twice.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MERMAID_KINDS, loadMermaid, mermaidLoaded, renderMermaid } from '../src/core/mermaidEngine.ts';
-import type { MermaidDrawn, MermaidKind } from '../src/core/mermaidEngine.ts';
-import { mermaidParts } from '../src/core/mermaidParts.ts';
+import { loadMermaid, mermaidLoaded, renderMermaid } from '../src/core/mermaidEngine.ts';
+import type { MermaidDrawn } from '../src/core/mermaidEngine.ts';
+import { MERMAID_KINDS } from '../src/core/mermaidElement.ts';
+import type { MermaidKind } from '../src/core/mermaidElement.ts';
+import { PAPER, mermaidParts } from '../src/core/mermaidParts.ts';
 import { tableMeasure } from '../src/core/textWidth.ts';
 
 /** One text of each kind: its size at 1:1 (it changes only with Mermaid's version or konai's widths), marks it carries, and the same text broken. */
@@ -73,6 +75,9 @@ for (const kind of MERMAID_KINDS) {
     const second = drawn(sample.text);
     assert.equal(second.svg, first.svg);
     assert.deepEqual(mermaidParts(second.svg, { seed: 5 }), parts);
+    // Each shape wobbles its own way.
+    const seeds = parts.parts.flatMap((p) => (p.type === 'shape' ? [p.seed] : []));
+    assert.equal(new Set(seeds).size, seeds.length);
     // Another element's seed: the same shapes, drawn by another hand.
     const other = mermaidParts(first.svg, { seed: 6 });
     assert.deepEqual(other.parts.map((p) => ({ ...p, seed: 0 })), parts.parts.map((p) => ({ ...p, seed: 0 })));
@@ -139,7 +144,7 @@ test('the parts: konai\'s ink and paper, a light ground kept, arrowheads filled,
   // A dark theme's grounds are paper, so ink stays readable.
   const dark = '%%{init: {"theme":"dark"}}%%\nflowchart LR\n  a --> b';
   await loadMermaid([dark]);
-  for (const p of mermaidParts(drawn(dark).svg, { look: { paper: '#fffdf5' } }).parts) if (p.type === 'shape' && p.form === 'rect') assert.equal(p.fill, '#fffdf5');
+  for (const p of mermaidParts(drawn(dark).svg).parts) if (p.type === 'shape' && p.form === 'rect') assert.equal(p.fill, PAPER);
 });
 
 test('the parts: what the SVG holds that is not known is left out and said', () => {
@@ -150,4 +155,74 @@ test('the parts: what the SVG holds that is not known is left out and said', () 
   assert.deepEqual(r.warnings, ['<image> is not drawn', 'a transform is not applied: rotate(45)']);
   assert.deepEqual(r.parts.map((p) => (p.type === 'text' ? [p.text, p.x, p.y, p.mark] : [p.form, p.dx, p.dy, p.mark])), [['rect', 20, 20, 'n:a'], ['ellipse', 20, 20, 'n:a'], ['a & b', 5, 10, null]]);
   assert.deepEqual(mermaidParts('not an svg'), { width: 0, height: 0, parts: [], warnings: ['the SVG could not be read'] });
+});
+
+/** A text of each kind with as much of what the kind can say as fits: what the lists below are checked against. */
+const RICH: Record<MermaidKind, string> = {
+  flowchart: 'flowchart TB\n subgraph G[Group]\n a["`**b** *i* x`"] -.->|t| b{D}\n end\n b ==> c((C))\n c --o d>f]\n d --x e[[s]]\n e <--> f[/p/]\n f --- g[\\q\\]\n g-->h{{h}}\n h-->i([st])\n i-->j[(db)]\n j-->k(((dc)))\n'
+    + ' k-->l["`*all italic*`"]\n style b fill:#fee,stroke:#f00,color:red,stroke-width:4px,stroke-dasharray:5 5\n classDef q fill:lightyellow,font-weight:bold\n class c q\n click a "https://example.com" "tip"\n linkStyle 0 stroke:#f00',
+  sequence: 'sequenceDiagram\n autonumber\n title T\n actor A\n participant B\n box lightblue Grp\n participant C\n end\n create participant D\n A->>D: mk\n destroy D\n D-xA: x\n A->>+B: h\n B-->>-A: r\n loop L\n A-)B: as\n end\n'
+    + ' alt a\n A->B: q\n else b\n A-->B: q\n end\n par p\n A->>C: m\n and z\n A->>C: n\n end\n rect rgb(200,255,200)\n Note right of A: n\n end\n A->>A: self',
+  er: 'erDiagram\n A ||--o{ B : has\n A }|..|{ C : u\n A { string n PK "cm"\n int x FK }\n style A fill:#eee',
+  mindmap: 'mindmap\n  root((R))\n    A[a]\n      A1(b)\n    B))c((\n    C)d(\n    D{{e}}\n      ::icon(fa fa-book)\n    E',
+  state: 'stateDiagram-v2\n [*] --> S\n state S {\n  [*] --> x\n  x --> [*]\n  --\n  y --> z\n }\n state f <<fork>>\n S --> f\n f --> c\n state c <<choice>>\n c --> j\n state j <<join>>\n j-->[*]\n note right of x : hi\n T : desc\n T: more\n classDef k fill:#f00\n class T k',
+  class: 'classDiagram\n namespace N {\n class A\n }\n class A {\n <<abstract>>\n +int x$\n +foo()* int\n +bar()$ void\n plain()\n }\n A <|-- B\n A *-- C : has\n A o-- D\n A ..> E\n A ..|> F\n A "1" --> "n" G\n A -- H\n note for A "nt"\n style B fill:#def',
+};
+/** The attributes mermaidParts reads, and those it passes over on purpose (names, accessibility, shadows, the ends and turns of lines, the font). */
+const READ = ['cx', 'cy', 'd', 'data-ast', 'data-id', 'class', 'fill', 'font-size', 'font-style', 'font-weight', 'height', 'points', 'r', 'rx', 'ry', 'stroke', 'stroke-dasharray', 'stroke-width', 'style',
+  'text-anchor', 'text-decoration', 'transform', 'viewBox', 'width', 'x', 'x1', 'x2', 'xml:space', 'y', 'y1', 'y2'];
+const PASSED_OVER = ['aria-roledescription', 'cursor', 'data-color-id', 'data-mermaid-version', 'filter', 'font-family', 'href', 'role', 'stroke-linecap', 'stroke-linejoin', 'xmlns'];
+
+for (const kind of MERMAID_KINDS) {
+  test(`${kind}: the SVG has no attribute and no element that is not known (a new version of Mermaid may bring one that changes the look)`, async () => {
+    await loadMermaid([RICH[kind]]);
+    const { svg } = drawn(RICH[kind]);
+    const known = new Set([...READ, ...PASSED_OVER]);
+    const found = new Set([...svg.matchAll(/<[\w:-]+((?:\s+[\w:-]+="[^"]*")*)\s*\/?>/g)].flatMap((m) => [...m[1].matchAll(/([\w:-]+)="/g)].map((a) => a[1])));
+    assert.ok(found.size > 15);
+    assert.deepEqual([...found].filter((name) => !known.has(name)), []);
+    // (What a style holds is not read but for the root's, which has the theme's colours.)
+    assert.equal([...svg.matchAll(/\sstyle="/g)].length, 1);
+    assert.deepEqual(mermaidParts(svg).warnings, []);
+  });
+}
+
+test('the parts: an abstract method is italic, a static one underlined; a line is so only when all of it is', async () => {
+  await loadMermaid();
+  const said = (text: string) => mermaidParts(drawn(text).svg).parts.flatMap((p) => (p.type === 'text' ? [[p.text, p.bold, p.italic, p.underline]] : []));
+  const rows = said(RICH.class);
+  assert.deepEqual(rows.filter(([, , italic, underline]) => italic || underline), [['+int x', false, false, true], ['+foo() : int', false, true, false], ['+bar() : void', false, false, true]]);
+  assert.deepEqual(said('flowchart LR\n  a["`*one two*`"] --> b["`*one* two`"]\n  b --> c["`**one** **two**`"]').map((r) => r.slice(1)), [[false, true, false], [false, false, false], [true, false, false]]);
+});
+
+test('the parts: dashes, a polyline and what is in a link are read', async () => {
+  const svg = '<svg viewBox="0 0 100 50"><a href="https://example.com" data-ast="n:a"><polyline points="1,2 30,4 50,20" stroke="#000" stroke-dasharray="2, 3"/></a>'
+    + '<path d="M0,0L9,9" stroke="#000" fill="none" stroke-dasharray="5"/><path d="M0,0L9,9" stroke="#000" fill="none" stroke-dasharray="none"/></svg>';
+  const [poly, five, none] = mermaidParts(svg).parts;
+  assert.ok(poly.type === 'shape' && poly.form === 'polyline' && five.type === 'shape' && none.type === 'shape');
+  assert.deepEqual([poly.points, poly.fill, poly.mark, poly.dash], [[[1, 2], [30, 4], [50, 20]], null, 'n:a', [4, 6]]);
+  assert.deepEqual([five.dash, none.dash], [[10], null]);
+  // As Mermaid writes them: a dotted link, and the cross at a lost message's end.
+  await loadMermaid();
+  const dotted = mermaidParts(drawn('flowchart LR\n  a -.-> b').svg).parts.find((p) => p.type === 'shape' && p.mark === 'e:a>b');
+  assert.deepEqual(dotted?.type === 'shape' && dotted.dash, [4]);
+  assert.ok(mermaidParts(drawn('sequenceDiagram\n  A-xB: go').svg).parts.some((p) => p.type === 'shape' && p.form === 'polyline' && p.points.length >= 2));
+});
+
+test('the parts: a light ground is kept however its colour is written; the theme\'s white is the paper', async () => {
+  const fillOf = async (fill: string) => {
+    const text = `classDiagram\n  class A\n  style A fill:${fill}`;
+    await loadMermaid([text]);
+    const box = mermaidParts(drawn(text).svg).parts.find((p) => p.type === 'shape' && p.mark === 'n:A');
+    return box?.type === 'shape' ? box.fill : undefined;
+  };
+  assert.deepEqual([await fillOf('#fec'), await fillOf('#ffeecc'), await fillOf('lightyellow'), await fillOf('#fff')], ['#ffeecc', '#ffeecc', '#ffffe0', '#ffffff']);
+  assert.deepEqual([await fillOf('#f00'), await fillOf('navy')], [PAPER, PAPER]);
+  const rect = (fill: string, root = '') => { const [p] = mermaidParts(`<svg viewBox="0 0 9 9" style="${root}"><rect width="9" height="9" stroke="#000" fill="${fill}"/></svg>`).parts; return p.type === 'shape' ? p.fill : undefined; };
+  assert.deepEqual([rect('rgb(200,255,200)'), rect('hsl(60, 100%, 90%)'), rect('transparent'), rect('var(--b)', '--b:#ffffff'), rect('var(--b)', '--b:color(from red srgb r g b)')], ['#c8ffc8', '#ffffcc', null, PAPER, PAPER]);
+});
+
+test('a text longer than Mermaid texts may be is not drawn', () => {
+  const r = renderMermaid(`flowchart LR\n  a[${'x'.repeat(20000)}]`);
+  assert.deepEqual([r.ok, !r.ok && r.code, !r.ok && r.reason], [false, 'other', 'the text is at most 20000 characters']);
 });
