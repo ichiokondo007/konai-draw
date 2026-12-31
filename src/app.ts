@@ -170,19 +170,22 @@ async function start() {
       else ended();
     });
     // The window is to be closed: asked about first, when a file's drawing has unsaved changes (files.ts `mayClose`).
-    api.onCloseAsked((waiting) => editor.mayClose(waiting));
+    api.onCloseAsked((waiting, atEnd) => editor.mayClose(waiting, atEnd));
     api.onCloseKept(() => editor.closeKept());
     // The window is closing: finish any text being typed and write the autosave now.
-    api.onFlush(async () => {
+    api.onFlush(async (say) => {
       editor.endAction();
       editor.endNudge();
       editor.cancelTableColors();
       if (editor.editing) editor.finishEditing();
       editor.keepMermaidText();
       // (With the small picture of the drawing for its card, when it is kept: editor.ts `flushAtClose`.)
+      say(editor.workSafe());
       await editor.flushAtClose();
+      say(editor.workSafe());
       // A save being written is let end (the window waits a little, not for ever): the autosave then says it is saved.
       await editor.savesOver();
+      return editor.workSafe();
     });
     api.onWorkRenamed((id, name) => editor.workRenamed(id, name));
     try {

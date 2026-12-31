@@ -242,8 +242,8 @@ export interface KonaiApi {
   workNew(said?: { draft?: boolean; name?: string }): Promise<NewWork>;
   /** The drawing of work `id` written (without its pictures' data), with what the page says of it. False when it could not be written. */
   workWrite(id: string, text: string, said: WorkState): Promise<boolean>;
-  /** Store one picture of work `id`; written once per fileId. */
-  workImage(id: string, fileId: string, entry: FileEntry): Promise<void>;
+  /** Store one picture of work `id`; written once per fileId. False when it could not be written. */
+  workImage(id: string, fileId: string, entry: FileEntry): Promise<boolean>;
   /** The works a person would look for, the newest first: the drafts somebody drew in, and the files' works with unsaved changes. */
   worksList(): Promise<WorkInfo[]>;
   /** The drawing of work `id` to look at (for its small picture): nothing is held or changed. Null: not to be read. */
@@ -306,12 +306,18 @@ export interface KonaiApi {
    */
   revertFile(file: string): Promise<RevertedFile>;
   /** Register the function that says whether the window may be closed (it asks about unsaved changes of a file): false — it stays. */
-  /** `waiting`: the page says that it waits for a save being written before it answers (another × meanwhile does not close the window). */
-  onCloseAsked(callback: (waiting: () => void) => Promise<boolean>): void;
+  /**
+   * `waiting`: the page says that it waits for a write before it answers (another × meanwhile does not close the window).
+   * `atEnd`: the system ends the session — asked about only when the drawing could not be kept by the app.
+   */
+  onCloseAsked(callback: (waiting: () => void, atEnd: boolean) => Promise<boolean>): void;
   /** `callback`: the window said it may close (終了 asked every window), and stays after all — another window's person said "cancel". */
   onCloseKept(callback: () => void): void;
-  /** Register the function that saves everything before the window closes. */
-  onFlush(callback: () => Promise<void> | void): void;
+  /**
+   * Register the function that saves everything before the window closes. It says (`say`, as soon as it knows, and again
+   * as it changes) and resolves to whether the window may go: nothing would be lost by it (editor.ts `workSafe`).
+   */
+  onFlush(callback: (say: (safe: boolean) => void) => Promise<boolean>): void;
   /**
    * Asset library. Paths are relative to a library's root, with '/' (or '\\') between names; '' is the root.
    * Ask for a folder in a folder dialog. Resolves to the folder chosen, or null when cancelled.

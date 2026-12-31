@@ -129,7 +129,7 @@ export function installFiles(editor: Editor): void {
     if (choice === 'discard') return 'yes';
     if (choice === 'save') {
       const saved = await saveFile(false);
-      return !state.dirty ? 'saved' : saved ? 'busy' : 'no';
+      return state.filePath && !state.dirty ? 'saved' : saved ? 'busy' : 'no';
     }
     return 'no';
   }
@@ -375,11 +375,40 @@ export function installFiles(editor: Editor): void {
     await editor.loadSettings().catch(() => undefined);
   }
 
+  /** `what`, waited for `ms` at most (it goes on behind that); what it throws is no matter here. */
+  async function within(ms: number, what: Promise<unknown>): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([what.catch(() => undefined), new Promise<void>((r) => { timer = setTimeout(r, Math.max(0, ms)); })]);
+    clearTimeout(timer);
+  }
+  /** Counts the askings whether the window may close: one that is asked anew (main.ts) is over for the page too — it asks nothing any more. */
+  let closings = 0;
   /**
-   * Whether the window may be closed (asked by the app before it closes: main.ts). A draft, and a file's drawing
-   * with nothing unsaved, close unasked: the draft is kept by the app. A file's drawing with unsaved changes is
-   * asked about: saved — closed once it is written (not when it could not be: a place that cannot be written, a
-   * question about writing over answered with no); not saved — the work that holds the changes is taken away, and
+   * The drawing is written to its work until it is kept as it is (editor.ts `workSafe`), waited for until `until`
+   * (performance.now). What is drawn while it is written is written too. False: it is not known to be kept.
+   */
+  async function keepBy(until: number): Promise<boolean> {
+    for (;;) {
+      if (editor.workSafe()) return true;
+      const of = drawing, edits = state.edits;
+      await within(until - performance.now(), editor.flushAutosave());
+      if (editor.workSafe()) return true;
+      if (performance.now() >= until || (of === drawing && edits === state.edits)) return false;
+    }
+  }
+  /** What the person is in the middle of is ended as it is (not thrown away). */
+  function endInHand(): void {
+    editor.endAction();
+    editor.endNudge();
+    editor.cancelTableColors();
+    if (editor.editing) editor.finishEditing();
+  }
+  /**
+   * Whether the window may be closed (asked by the app before it closes: main.ts). Closed unasked is only what is
+   * known to be kept: a draft the app has as it is now, pictures and all, and a file's drawing with nothing unsaved.
+   * A draft that could not be kept (its work gets no name, the disk is full or too slow) and a file's drawing with
+   * unsaved changes are asked about: saved — closed once it is written (not when it could not be: a place that
+   * cannot be written, a question about writing over answered with no); not saved — the work is taken away, and
    * the window closes; cancelled — it stays. A drawing linked to its file (liveSync.ts: its changes are saved by
    * themselves) is saved so once more first, and asked about only when that left something unsaved.
    * Before the question the changes are in their work as they are now: an app ended while the question is on the
@@ -387,54 +416,63 @@ export function installFiles(editor: Editor): void {
    * All that is waited for before the question — a save, that write — is waited for SAVE_WAIT_AT_CLOSE in all: on
    * a disk slower than that the question comes, and the write goes on behind it.
    */
-  async function mayClose(tell?: () => void): Promise<boolean> {
+  async function mayClose(n: number, tell?: () => void): Promise<boolean> {
     if (!api) return true;
     // (A question is on the screen already: that one is answered first.)
     if (editor.asking()) return false;
-    // What the person is in the middle of is ended as it is (not thrown away).
-    editor.endAction();
-    editor.endNudge();
-    editor.cancelTableColors();
-    if (editor.editing) editor.finishEditing();
+    endInHand();
     // (A new drawing's first save waits for the name, and its dialog is about to come: as while that dialog is there, the window stays.)
     if (unnamed) return false;
-    if (!state.filePath) return true;
-    const from = performance.now();
-    const inTime = async (what: Promise<unknown>): Promise<void> => {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      await Promise.race([what.catch(() => undefined), new Promise<void>((r) => { timer = setTimeout(r, Math.max(0, from + SAVE_WAIT_AT_CLOSE - performance.now())); })]);
-      clearTimeout(timer);
-    };
-    if (state.dirty && state.live?.linked && state.live.autosave) void saveFile(false, true).catch(() => false);
-    // A save that is being written is waited for — as long as a closing window waits for one, no longer —, and
-    // only what it leaves unsaved is asked about.
-    const save = waiting?.done ?? writing;
-    if (state.dirty && save) {
-      // (The app is told: another × meanwhile does not close the window before the answer, or the question.)
-      tell?.();
-      await inTime(save);
-      if (editor.asking()) return false;
-    }
-    if (!state.filePath || !state.dirty) return true;
     // (Asked again — 終了 asks its windows until none has a question: the person chose not to save, and the drawing is as it was then.)
     if (editor.droppedStill()) return true;
-    await inTime(editor.flushAutosave());
+    const until = performance.now() + SAVE_WAIT_AT_CLOSE;
+    const nothingUnsaved = (): boolean => (state.filePath ? !state.dirty : editor.workSafe());
+    if (nothingUnsaved()) return true;
+    // (The app is told: another × meanwhile does not close the window before the answer, or the question.)
+    tell?.();
+    if (state.filePath) {
+      if (state.live?.linked && state.live.autosave) void saveFile(false, true).catch(() => false);
+      // A save that is being written is waited for — as long as a closing window waits for one, no longer —, and
+      // only what it leaves unsaved is asked about.
+      const save = waiting?.done ?? writing;
+      if (save) await within(until - performance.now(), save);
+      // (Asked something else, or saved, meanwhile.)
+      if (n !== closings || editor.asking()) return false;
+      if (nothingUnsaved()) return true;
+    }
+    await keepBy(until);
     // (Asked something else, saved, or another drawing meanwhile.)
-    if (editor.asking()) return false;
-    if (!state.filePath || !state.dirty) return true;
+    if (n !== closings || editor.asking()) return false;
+    return nothingUnsaved() || askUnsaved(n);
+  }
+  /**
+   * `mayClose` as the system ends the session: only what is not known to be kept is asked about. A question or a
+   * window that is on the screen already keeps nothing from being kept; what could not be kept waits behind it (false).
+   */
+  async function mayEnd(n: number): Promise<boolean> {
+    if (!api) return true;
+    endInHand();
+    editor.keepMermaidText();
+    if (await keepBy(performance.now() + SAVE_WAIT_AT_CLOSE)) return true;
+    return n === closings && !editor.asking() && askUnsaved(n);
+  }
+  /** The person is asked about what is unsaved as the window closes: true — it may (saved, or given up). */
+  async function askUnsaved(n: number): Promise<boolean> {
+    if (!api) return true;
     const of = drawing;
     // (Said with it whether the changes are known to be kept: only then does the end of the session go unasked.)
-    const choice = await editor.ask(() => api.confirmDiscard('changes', editor.workUpToDate()));
+    const choice = await editor.ask(() => api.confirmDiscard(state.filePath ? 'changes' : 'drawing', editor.workUpToDate()));
     // (Another drawing came into the window while the question was there: this answer is not about it.)
     if (choice === 'cancel' || of !== drawing) return false;
     if (choice === 'save') {
       const saved = await saveFile(false);
-      if (of === drawing && !state.dirty) return true;
+      if (of === drawing && state.filePath && !state.dirty) return true;
       // (Written, and drawn on meanwhile: the window stays, and the person is told why.)
-      if (saved && of === drawing) editor.toast(NOT_CLOSED);
+      if (saved && of === drawing && n === closings) editor.toast(NOT_CLOSED);
       return false;
     }
-    await editor.dropWork();
+    // (Given up from this moment on; a disk that does not answer does not keep the window.)
+    await within(SAVE_WAIT_AT_CLOSE, editor.dropWork());
     return true;
   }
   /**
@@ -596,7 +634,8 @@ export function installFiles(editor: Editor): void {
     editor.updateTitle();
     // The autosave says which file the drawing is saved to: said anew at once (an app that is gone a moment
     // after saving must find its drawing saved, in the file just named), not when the timer runs out.
-    await editor.flushAutosave();
+    // (Waited for a while only: the file is written, whatever the app's own folder does.)
+    await within(SAVE_WAIT_AT_CLOSE, editor.flushAutosave());
     if (moved) await editor.loadSettings().catch(() => undefined);
     return true;
   }
@@ -764,11 +803,15 @@ export function installFiles(editor: Editor): void {
   editor.openWork = async (id) => (await openWork(id)) === 'opened';
   // The text being written in the Mermaid editor first (asked about once, by itself), then the file's changes. The
   // person who stays after all finds the editor as it was.
-  editor.mayClose = async (tell) => {
+  editor.mayClose = async (tell, atEnd = false) => {
     if (!api) return true;
+    const n = ++closings;
+    if (atEnd) return mayEnd(n);
     if (editor.asking() || !(await editor.leaveMermaidEditor())) return false;
-    const may = await mayClose(tell);
-    if (!may) editor.resumeMermaidEditor();
+    // (Asked anew meanwhile: that asking has the word.)
+    if (n !== closings) return false;
+    const may = await mayClose(n, tell);
+    if (!may && n === closings) editor.resumeMermaidEditor();
     return may;
   };
   editor.closeKept = closeKept;
