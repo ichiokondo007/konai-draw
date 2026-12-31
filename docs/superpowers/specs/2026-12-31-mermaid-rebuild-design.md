@@ -28,7 +28,7 @@
 - 手順：MCP は `mermaid` 操作があれば `applyOps` の前に、画面はエディタを開く・Mermaid 図のあるファイルを開くときに、読み込みと登録（6 種とも先に）を済ませ、その後は `renderSync` だけを使う。
 - 文が種類のほかに要るもの（文に書いたテーマなど）は、その文を渡して先に読む：`await loadMermaid([文…])` → `renderMermaid(文)`。読んでいない文は `not-loaded` で断る（エディタは入力のたびに `loadMermaid([文])` を待ってから描く）。
 - ファイルを開いた直後は読み込みが間に合わないので、1 枚目は枠だけ描き、読み込み後に描き直す（`src/mermaidStore.ts`：画像の `imageStore` と同じ役。画面では枠が 1 コマ出てから読む。書き出しは `whenLoaded` で待つ。読み込みに失敗したら理由を枠に出し、次に待つときにやり直す）。
-- 遅らせ方：`out/app.js`・`out/mcp.cjs` は 1 ファイルのまま、束の中の `import()` にする（読む量は増えるが、実行は最初に使うときまで遅れる）。起動時間が悪ければ別ファイルに分ける（PR 2a で測り、画面は 1 ファイルのままにした。10 章の下）。
+- 遅らせ方：`out/app.js` は 1 ファイルのまま、束の中の `import()` にする（読む量は増えるが、実行は最初に使うときまで遅れる）。MCP は `out/mermaid.cjs` に分け、最初に使うときに読む（どちらも測って決めた。10 章の下）。
 
 12 系は DOM が要る（MCP では描けない）、依存が大きい、シーケンス図に手書き風が無い、ので選ばない。
 
@@ -88,10 +88,12 @@ interface MermaidElement extends ElementBase {
 
 ## 6. MCP
 
-- 置く・直す：`{op:"mermaid", text, key?, x?, y?}`。Mermaid 図要素を 1 つ作る。同じ `key` があればコードを置き換える（左上と倍率を保つ。`x`・`y` を書けば動かす）。`layout`・`theme`・`nodesep`・`ranksep`・`restyle` は受けない（向きは文に書く）。
+- 置く・直す：`{op:"mermaid", text, key?, x?, y?}`。Mermaid 図要素を 1 つ作る（`x`・`y` が無ければ、空の図では原点、要素があれば右隣）。同じ `key` があればコードを置き換える（左上と倍率を保つ。`x`・`y` を書けば動かす）。`key` の無い図は要素の id で指せる（画面で置いた図）。文を囲む ` ``` ` の行は除く（空の行にするので、エラーの行は渡した文の行）。描く物が無い文は断る。`layout`・`theme`・`nodesep`・`ranksep`・`restyle` は受けない（向きは文に書く）。
+- 色：線と文字の色はテーマの文字の色（無ければ `#1e1e1e`）。紙の上で見えないときは黒か白。変えるのは `update` の `strokeColor`。文の色は明るい塗りだけが効き、文に書いた色を描かなかったときは、図は置いて `warnings` に 1 行出す（`mermaid: colours of the text not drawn: lines red, fills #c00 — …`）。
 - エラー：`mermaid: line 3, column 11: 理由`（本体の `message` の 1 行目から）で断り、何も置かない（apply_ops は今も全部か無しか）。対応外の種類は `mermaid: gantt is not drawn yet (flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram, classDiagram are)`。
+- 描けない図（ファイルの中の文が読めない）：`describe`・`apply_ops`・`render`・`export` の `warnings` に `mermaid not drawn: <key>: line 2, column 5: 理由 — 直し方`。`render` は画像の隣に `{"warnings": […]}` を添える（あるときだけ）。
 - 取り出す：`describe` の要素に `{type:"mermaid", key, x, y, width, height, kind, text}`。`describe` の `mermaid: true` は無くす。
-- 解除：`{op:"mermaid", key, release:true}`（7 章、11 章の 4）。
+- 解除：`{op:"mermaid", key, release:true}`（7 章、11 章の 4）。PR 5 までは `release is not available yet` と断る。
 - `diagram`・図の型（`sequence`・`er`・`mindmap` ほか）の操作はそのまま残す。
 - 説明文：今の Mermaid の 7 行を同じ行数以内で書き直す。`describe` の引数が 1 つ減る。検査で前より長くないことを見る。`mermaid` 操作から `theme` を外すので、`src/mcp/guide.ts` の文（theme の説明）も直す。
 
@@ -112,7 +114,7 @@ interface MermaidElement extends ElementBase {
 ## 8. 旧機能の廃止
 
 - 無くす：「Mermaid で編集」の欄、「文にない要素」、「Mermaid を取り込む…」の窓、`describe {mermaid:true}`、文と図を合わせるコード（`mermaidSync`・`mermaidPatch`・`mermaidFlow`・`mermaidKindText`・`mermaidPane`・`mermaidImport`）とその検査。
-- 残す：`core/mermaid.ts`・`core/mermaidKinds.ts`（解除で使う）。
+- 残す：`core/mermaid.ts`・`core/mermaidKinds.ts`。呼ぶ所は `core/mermaidShapes.ts` の `mermaidShapes(text)` 1 つ（「Mermaid を取り込む…」の窓と解除で使う）。
 - 今までに置いた図：普通の図形のまま。何も変換しない（図の型の記録 `kinds` もそのまま）。
 
 ## 9. LLM 評価（作り直し前後）
@@ -120,7 +122,8 @@ interface MermaidElement extends ElementBase {
 - 今の仕組み（`eval/`）で、前 = main の `out/mcp.cjs`（`--server`）、後 = ブランチ。sonnet、各 3 回。
 - 題材：今ある `from-mermaid`・`edit-flow`・`sequence`・`sequence-edit`・`er`・`mindmap` と、足す `state`・`class`・「置いた Mermaid 図を直す」・「解除して手直し」。
 - 比べるもの：合格率、道具を呼んだ回数、時間、費用。
-- 採点の直し：Mermaid 図要素は、コードを本体で読んだ id・線（`n:`・`e:`）を「箱・線」として数える（今の期待値をそのまま使える）。
+- 採点の直し：Mermaid 図要素は、コードを本体で読んだ id・線（`n:`・`e:`）を「箱・線」として数える（今の期待値をそのまま使える。`eval/lib/mermaid.ts`）。シーケンス図は `p:`・`m:`、枠は `s:`、マインドマップの枝は印が無いので線の始まりの場所から。注意・大きさ・修正の判定は、図の中を開かずに数える。
+- `edit-flow` の始めの図は `mermaid` 操作で作っていたので、同じ図になる `diagram` 操作に書き替えた。
 
 ## 10. 段階 1 の PR
 
@@ -144,7 +147,14 @@ interface MermaidElement extends ElementBase {
 | `out/mcp.cjs` | 1.49 MB | 1.49 MB（Mermaid は入らない） | — |
 | MCP の起動（最初の返事まで） | 215 ms | 217 ms | — |
 
-- 画面は差が見えないので 1 ファイルのままにする。MCP は PR 4 で Mermaid が入る。試しに入れた束は 268 ms（約 +50 ms）だったので、分けるかは PR 4 で決める。
+- PR 4 の MCP の実測（Linux、Node 22.21。道具の一覧が返るまで、順番を入れ替えながら各 9 回の中央値）：
+
+| | 前 | 1 ファイル | 分けた場合（採用） |
+|---|---|---|---|
+| 大きさ | 1.49 MB | 3.72 MB | 1.48 MB ＋ `out/mermaid.cjs` 2.22 MB |
+| 起動 | 180 ms | 224 ms | 186 ms |
+
+- 画面は差が見えないので 1 ファイルのままにする。MCP は 1 ファイルだと毎回遅くなるので、`out/mermaid.cjs` に分けた。
 - 「Mermaid を取り込む…」の窓は PR 5 まで残す（Mermaid から普通の図形を作る道を main から無くさない）。PR 4 で、窓は `mermaid` 操作ではなく今の変換を直接呼ぶように変える。
 - PR 4 と PR 5 の間は版を出さない（MCP に分解の道が無い間）。
 

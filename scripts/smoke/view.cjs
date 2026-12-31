@@ -120,7 +120,7 @@ module.exports = async function view({ fs, path, profile, stub, sleep, check, wc
   // ---- A file written elsewhere (the MCP server's: elements from the origin, no view of its own) ----
   const file = path.join(profile, 'view-mcp.konai');
   {
-    const text = await js(`(() => { const d = window.__konaiDebug; const empty = JSON.stringify({ ...JSON.parse(d.sceneText()), elements: [], files: {} }); return d.applyOpsTo(empty, [{ op: 'mermaid', text: ${JSON.stringify(FLOW)} }]); })()`);
+    const text = await js(`(() => { const d = window.__konaiDebug; const empty = JSON.stringify({ ...JSON.parse(d.sceneText()), elements: [], files: {} }); return d.applyOpsTo(empty, [{ op: 'diagram', layout: 'LR', nodes: [{ key: 'user', label: '利用者', shape: 'pill' }, { key: 'web', label: 'Web' }, { key: 'api', label: 'API' }, { key: 'db', label: 'DB', shape: 'cylinder' }], edges: [{ from: 'user', to: 'web' }, { from: 'web', to: 'api' }, { from: 'api', to: 'db' }] }]); })()`);
     const data = JSON.parse(text);
     data.appState = { ...data.appState, ...START };
     fs.writeFileSync(file, JSON.stringify(data));

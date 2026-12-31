@@ -1,15 +1,16 @@
 // Mermaid texts of the diagram kinds: a sequenceDiagram, an erDiagram and a mindmap read into the kind's
-// operation, and drawn by the kind through the mermaid operation.
+// operation, and drawn by the kind (mermaidShapes.ts hands it on).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applyOps } from '../src/core/ops.ts';
 import type { OpsContext } from '../src/core/ops.ts';
 import { DEFAULT_STYLE } from '../src/core/elements.ts';
 import { parseMermaidKind } from '../src/core/mermaidKinds.ts';
+import { mermaidShapes } from '../src/core/mermaidShapes.ts';
 import { approxMeasure } from '../src/mcp/measure.ts';
 
 const ctx = (): OpsContext => ({ measure: approxMeasure, now: 0, style: { ...DEFAULT_STYLE }, font: 'konai-font' });
-const draw = (text: string) => { const r = applyOps([], [{ op: 'mermaid', text }], ctx()); if (!r.ok) throw new Error(r.error); return r; };
+const draw = (text: string, at = {}) => { const read = mermaidShapes(text); if (!read.ok) throw new Error(read.error); const r = applyOps([], [{ ...read.op, ...at }], ctx()); if (!r.ok) throw new Error(r.error); return r; };
 const read = (text: string) => { const r = parseMermaidKind(text); assert.ok(r && r.ok, r && !r.ok ? r.error : 'not a kind'); return r; };
 
 const SEQ = `sequenceDiagram
@@ -34,7 +35,7 @@ test('a sequenceDiagram: participants and actors in order, messages with their k
   const d = draw(SEQ);
   assert.equal(d.kinds?.[0]?.kind, 'sequence');
   assert.equal(d.elements.filter((e) => e.type === 'arrow').length, 5);
-  assert.deepEqual(d.warnings.filter((w) => !w.startsWith('mermaid: ')), []);
+  assert.deepEqual(d.warnings, []);
   const bad = parseMermaidKind('sequenceDiagram\n  A->>B: hi\n  this is nothing');
   assert.ok(bad && !bad.ok && /^line 3: not a message/.test(bad.error));
 });
@@ -60,7 +61,7 @@ test('an erDiagram: tables with their columns and keys, relations with how many 
   const d = draw(ER);
   assert.equal(d.kinds?.[0]?.kind, 'er');
   assert.equal(d.elements.filter((e) => e.type === 'table').length, 3);
-  assert.deepEqual(d.warnings.filter((w) => !w.startsWith('mermaid: ')), []);
+  assert.deepEqual(d.warnings, []);
 });
 
 const MAP = `mindmap
@@ -80,12 +81,12 @@ test('a mindmap: the tree by its indents, the marks of shapes taken off; icons l
   assert.match(r.notes[0], /icons and classes/);
   const d = draw(MAP);
   assert.equal(d.kinds?.[0]?.kind, 'mindmap');
-  assert.deepEqual(d.warnings.filter((w) => !w.startsWith('mermaid: ')), []);
+  assert.deepEqual(d.warnings, []);
 });
 
 test('a flowchart is not one of the kinds; a kind given a place is drawn there', () => {
   assert.equal(parseMermaidKind('flowchart LR\n  A --> B'), null);
   assert.equal(parseMermaidKind('gantt\n  title x'), null);
-  const r = applyOps([], [{ op: 'mermaid', text: 'sequenceDiagram\n  A->>B: hi', x: 500, y: 300 }], ctx());
-  assert.ok(r.ok && Math.min(...r.elements.map((e) => e.x)) >= 500);
+  const r = draw('sequenceDiagram\n  A->>B: hi', { x: 500, y: 300 });
+  assert.ok(Math.min(...r.elements.map((e) => e.x)) >= 500);
 });

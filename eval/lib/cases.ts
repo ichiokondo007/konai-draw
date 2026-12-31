@@ -10,6 +10,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import { parse } from '../../src/core/scene.ts';
 import type { DrawElement } from '../../src/core/types.ts';
 import { createTools } from '../../src/mcp/tools.ts';
+import { mermaidReady } from './mermaid.ts';
 import { editTarget, measureDrawing } from './metrics.ts';
 import { writeEvalTemplates } from './templates.ts';
 import type { Case, Metrics } from './metrics.ts';
@@ -167,6 +168,7 @@ export async function replay(kase: Case): Promise<{ metrics: Metrics; warnings: 
     if (!r.ok) throw new Error(`${kase.id}: its model answer was refused: ${r.error}`);
     const elements = readDrawing(join(ws.work, `${kase.id}.konai`)) ?? [];
     const data = r.data as { warnings?: string[] };
+    await mermaidReady(elements);
     return { metrics: measureDrawing(elements, kase, start, iconFilesOf(kase)), warnings: data.warnings ?? [], elements, start, text: readFileSync(file, 'utf8'), startText };
   } finally {
     ws.done();

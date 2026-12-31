@@ -207,35 +207,55 @@ test('apply_ops with a diagram makes the file; a second diagram adds to it; desc
   assert.equal(readFileSync(join(dir, 'd.konai'), 'utf8'), first);
 }));
 
-test('apply_ops with mermaid: a flowchart text makes the file, its ids the keys; again, edited, only the differences; undo steps back', sandbox(async (dir, userData) => {
+test('apply_ops with mermaid: a text makes one element, read beforehand; given again with its key it is changed in place; undo steps back', sandbox(async (dir, userData) => {
   mkdirSync(dir);
   const tools = createTools({ cwd: dir, userDataDir: userData });
-  const flow = 'flowchart LR\n  user([User]) --> api[API]\n  subgraph data [Data]\n    db[(Orders)]\n  end\n  api --> db\n  linkStyle 0 stroke:#333';
-  const made = data(await tools.applyOps('m.konai', [{ op: 'mermaid', text: flow }]));
-  assert.deepEqual(made.warnings, ['mermaid: line 7: linkStyle is left out']);
-  assert.deepEqual(Object.keys(made.refs as object).sort(), ['api', 'api>db', 'data', 'db', 'user', 'user>api']);
+  const flow = 'flowchart LR\n  user([User]) --> api[API]';
+  const made = data(await tools.applyOps('m.konai', [{ op: 'mermaid', key: 'plan', text: flow }]));
+  assert.deepEqual([made.warnings, Object.keys(made.refs as object)], [[], ['plan']]);
   const first = readFileSync(join(dir, 'm.konai'), 'utf8');
-  const saved = parse(first);
-  assert.ok(saved.ok && saved.appState.diagramDirection === 'LR');
-  const before = data(await tools.describe('m.konai')).elements as Described[];
-  assert.deepEqual(before.map((el) => `${el.key}:${el.type}`).sort(), ['api:rectangle', 'api>db:arrow', 'data:rectangle', 'db:cylinder', 'user:pill', 'user>api:arrow']);
-  // The same text again changes nothing; edited, what it names anew is added and the rest keeps its id.
-  data(await tools.applyOps('m.konai', [{ op: 'mermaid', text: flow }]));
-  const same = readFileSync(join(dir, 'm.konai'), 'utf8'), sameScene = parse(same);
-  assert.ok(sameScene.ok && saved.ok);
-  assert.deepEqual(sameScene.ok && sameScene.elements, saved.ok && saved.elements);
-  const edited = data(await tools.applyOps('m.konai', [{ op: 'mermaid', text: flow.replace('api --> db', 'api --> db\n  api -.-> queue{{Queue}}') }]));
-  assert.deepEqual(Object.keys(edited.refs as object).sort(), ['api', 'api>db', 'api>queue', 'data', 'db', 'queue', 'user', 'user>api']);
-  const after = data(await tools.describe('m.konai')).elements as Described[];
-  assert.equal(after.length, before.length + 2);
-  for (const el of before) assert.equal(after.find((a) => a.key === el.key)?.id, el.id, `${el.key} keeps its id`);
-  // What is no flowchart is refused, and the file is as it was.
-  const now = readFileSync(join(dir, 'm.konai'), 'utf8');
-  const refused = await tools.applyOps('m.konai', [{ op: 'mermaid', text: 'pie title Pets\n  "Dogs" : 3' }]);
-  assert.ok(!refused.ok && /mermaid: only flowchart \/ graph, sequenceDiagram, erDiagram and mindmap are read \(this is a pie\)/.test(refused.error), JSON.stringify(refused));
-  assert.equal(readFileSync(join(dir, 'm.konai'), 'utf8'), now);
+  const [was] = data(await tools.describe('m.konai')).elements as (Described & { text: string })[];
+  assert.deepEqual([was.type, was.key, was.text], ['mermaid', 'plan', flow]);
+  data(await tools.applyOps('m.konai', [{ op: 'mermaid', key: 'plan', text: `${was.text}\n  api --> db[(DB)]` }]));
+  const [now, ...more] = data(await tools.describe('m.konai')).elements as (Described & { text: string })[];
+  assert.deepEqual([now.id, now.text, more], [was.id, `${flow}\n  api --> db[(DB)]`, []]);
+  const changed = readFileSync(join(dir, 'm.konai'), 'utf8');
+  const refused = await tools.applyOps('m.konai', [{ op: 'mermaid', key: 'plan', text: 'pie title Pets\n  "Dogs" : 3' }]);
+  assert.ok(!refused.ok && /mermaid: pie is not drawn yet/.test(refused.error), JSON.stringify(refused));
+  assert.equal(readFileSync(join(dir, 'm.konai'), 'utf8'), changed);
   data(await tools.undo('m.konai'));
-  assert.equal(readFileSync(join(dir, 'm.konai'), 'utf8'), same);
+  assert.equal(readFileSync(join(dir, 'm.konai'), 'utf8'), first);
+}));
+
+test('a text between ``` lines that names a theme is drawn: what is loaded is what is drawn (each theme here is read for the first time)', sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const tools = createTools({ cwd: dir, userDataDir: userData });
+  const heads = ["%%{init: {'theme':'forest'}}%%", '---\nconfig:\n  theme: dark\n---'];
+  for (const [i, head] of heads.entries()) {
+    const made = data(await tools.applyOps('m.konai', [{ op: 'mermaid', key: `plan${i}`, text: `\n\`\`\`mermaid\n${head}\nflowchart LR\n  a --> b\n\`\`\`` }]));
+    assert.deepEqual([made.warnings, Object.keys(made.refs as object)], [[], [`plan${i}`]]);
+  }
+}));
+
+test('a Mermaid diagram in a file that cannot be drawn is in the warnings of describe, of a change elsewhere (counted), of an export and beside a render', sandbox(async (dir, userData) => {
+  mkdirSync(dir);
+  const exportDrawer = () => Promise.resolve({ png: new Uint8Array([1]), info: { width: 1, height: 1, bytes: 1, scale: 2, lowered: false, elements: 1, carried: false } });
+  const tools = createTools({ cwd: dir, userDataDir: userData, exportDrawer });
+  data(await tools.applyOps('m.konai', [{ op: 'mermaid', key: 'plan', text: 'flowchart LR\n  a --> b' }, { op: 'create', element: { type: 'rectangle', key: 'box', x: 0, y: 400 } }]));
+  assert.equal(data(await tools.exportTo('m.konai', 'm.png')).warnings, undefined);
+  assert.deepEqual(await tools.undrawn('m.konai', null), []);
+  const text = readFileSync(join(dir, 'm.konai'), 'utf8');
+  writeFileSync(join(dir, 'm.konai'), text.replace('a --> b', 'a ->> b'));
+  // (A server of its own: nothing it wrote itself was changed by another.)
+  const later = createTools({ cwd: dir, userDataDir: userData, exportDrawer });
+  const why = /^mermaid not drawn: plan: line 2, column 5: /;
+  const one = (warnings: unknown) => { assert.ok(Array.isArray(warnings) && warnings.length === 1, JSON.stringify(warnings)); assert.match(String(warnings[0]), why); };
+  one(data(await later.describe('m.konai')).warnings);
+  one(data(await later.exportTo('m.konai', 'broken.png')).warnings);
+  assert.equal(data(await later.exportTo('m.konai', 'box.png', { only: ['box'] })).warnings, undefined);
+  one(await later.undrawn('m.konai', null));
+  assert.deepEqual(await later.undrawn('m.konai', { x: 0, y: 390, width: 50, height: 50 }), []);
+  assert.equal(data(await later.applyOps('m.konai', [{ op: 'move', ids: ['box'], dx: 5, dy: 0 }])).otherWarnings, 1);
 }));
 
 test('apply_ops takes a text changed the way describe shows it, and a style as one word', sandbox(async (dir, userData) => {
@@ -332,35 +352,4 @@ test('apply_ops says how many warnings stand elsewhere in the drawing, beside th
   // Mended: the count is gone.
   const mended = data(await tools.applyOps('w.konai', [{ op: 'move', ids: ['b'], dx: 300, dy: 0 }]));
   assert.deepEqual([mended.warnings, mended.otherWarnings], [[], undefined]);
-}));
-
-test('describe with mermaid: the drawing\'s flowchart as a text; edited and given back, nothing is made twice — boxes with no key too', sandbox(async (dir, userData) => {
-  mkdirSync(dir);
-  const tools = createTools({ cwd: dir, userDataDir: userData });
-  assert.deepEqual(data(await tools.describe('none.konai', true)), { revision: '', mermaid: '' });
-  data(await tools.applyOps('m.konai', [{ op: 'mermaid', text: 'flowchart LR\n  user([User]) --> api[API]\n  subgraph data [Data]\n    db[(Orders)]\n  end\n  api -->|reads| db' },
-    { op: 'create', element: { type: 'text', x: 0, y: -80, text: 'a title' } }]));
-  const got = data(await tools.describe('m.konai', true));
-  assert.deepEqual(Object.keys(got), ['revision', 'mermaid', 'notInText']);
-  assert.equal(got.mermaid, 'flowchart LR\n  user([User])\n  api[API]\n  subgraph data [Data]\n    db[(Orders)]\n  end\n  user --> api\n  api -->|reads| db\n');
-  assert.equal(got.notInText, 1);
-  const before = data(await tools.describe('m.konai')).elements as Described[];
-  data(await tools.applyOps('m.konai', [{ op: 'mermaid', text: (got.mermaid as string).replace('api[API]', 'api[Orders API]') + '  api --> cache[(Cache)]\n', layout: 'keep' }]));
-  const after = data(await tools.describe('m.konai')).elements as Described[];
-  assert.equal(after.length, before.length + 2);
-  for (const el of before) assert.equal(after.find((a) => a.id === el.id)?.key, el.key);
-  // Drawn by hand (no keys): written by their ids, which become their keys when the text is given back.
-  data(await tools.applyOps('h.konai', [{ op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, labels: { center: '受付' } } }, { op: 'create', ref: 'b', element: { type: 'diamond', x: 300, y: 0, labels: { center: 'OK?' } } }, { op: 'connect', from: 'a', to: 'b' }]));
-  const saved = parse(readFileSync(join(dir, 'h.konai'), 'utf8'));
-  assert.ok(saved.ok);
-  const bare = saved.elements.map(({ key: _key, ...el }) => el);
-  writeFileSync(join(dir, 'h.konai'), serialize(bare as never, saved.appState, saved.files));
-  const hand = data(await tools.describe('h.konai', true)).mermaid as string;
-  const [a, b] = bare;
-  assert.equal(hand, `flowchart LR\n  ${a.id}[受付]\n  ${b.id}{OK?}\n  ${a.id} --> ${b.id}\n`);
-  data(await tools.applyOps('h.konai', [{ op: 'mermaid', text: hand.replace('受付', '窓口'), layout: 'keep' }]));
-  const again = data(await tools.describe('h.konai')).elements as Described[];
-  assert.equal(again.length, 3);
-  assert.equal(again.find((el) => el.id === a.id)?.key, a.id);
-  assert.ok(JSON.stringify(again.find((el) => el.id === a.id)).includes('窓口'));
 }));

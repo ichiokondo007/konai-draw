@@ -78,6 +78,10 @@ async function run(label, cmd, args, { full = true } = {}) {
     s.notify('notifications/initialized', {});
     const list = await s.request('tools/list', {});
     const names = (list.result?.tools ?? []).map((t) => t.name).sort();
+    // The part about Mermaid in the instructions: no longer than what it took the place of (9 lines, 700 characters), and the kinds named as they are drawn.
+    const part = /^A Mermaid text goes in[\s\S]*?(?=\n\n)/m.exec(init.result?.instructions ?? '')?.[0] ?? '';
+    const describeTakes = Object.keys((list.result?.tools ?? []).find((t) => t.name === 'describe')?.inputSchema?.properties ?? {});
+    check(`${label}: the instructions about Mermaid are no longer than before, and describe takes the file alone`, part.length > 0 && part.length <= 700 && part.split('\n').length <= 9 && ['flowchart', 'sequenceDiagram', 'erDiagram', 'mindmap', 'stateDiagram', 'classDiagram'].every((k) => part.includes(k)) && describeTakes.join() === 'file', `${part.length} characters, ${part.split('\n').length} lines; describe: ${describeTakes.join()}`);
     check(`${label}: tools/list has the seven tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'export', 'list_icons', 'list_templates', 'render', 'undo']), JSON.stringify(names));
     if (!full) return;
     const applied = await s.call('apply_ops', { file: 'check.konai', ops: [
@@ -152,27 +156,33 @@ async function run(label, cmd, args, { full = true } = {}) {
     const turnedScene = await s.call('describe', { file: 'shapes.konai' });
     const ways = turnedScene && !turnedScene.isError ? JSON.parse(turnedScene.content[0].text).elements.filter((e) => e.type === 'triangle').map((e) => `${e.key}:${e.direction ?? 'up'}`).sort().join() : '';
     check(`${label}: a triangle's direction goes with its shape in one update and in a diagram's node, and describe shows it`, !turnedTo?.isError && ways === 'api:left,new:right,warn:down', `${ways} ${JSON.stringify(turnedTo).slice(0, 300)}`);
-    // A flowchart as Mermaid text: ids become keys; the text given again, edited, changes only the differences.
-    const flow = 'flowchart LR\n  user([User]) --> api[API]\n  subgraph data [Data]\n    db[(Orders)]\n  end\n  api --> db\n  click api href "https://example.com"';
-    const read = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: flow }] });
-    const readData = read && !read.isError ? JSON.parse(read.content[0].text) : null;
-    const idsBefore = readData ? ['user', 'api', 'db', 'data', 'user>api', 'api>db'].map((k) => readData.refs[k]) : [];
-    check(`${label}: apply_ops with mermaid reads a flowchart: ids are keys, what is left out is in the warnings`, !!readData && idsBefore.every((id) => typeof id === 'string') && readData.warnings.length === 1 && readData.warnings[0] === 'mermaid: line 7: click is left out', JSON.stringify(read).slice(0, 400));
-    const reread = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: flow.replace('api[API]', 'api[Orders API]').replace('  api --> db', '  api --> db\n  api --> cache[(Cache)]') }] });
-    const rereadScene = await s.call('describe', { file: 'mermaid.konai' });
-    const after = rereadScene && !rereadScene.isError ? JSON.parse(rereadScene.content[0].text).elements : [];
-    const afterOf = (key) => after.find((e) => e.key === key);
-    check(`${label}: the flowchart given again, edited, changes only the differences`, !reread?.isError && after.length === 8 && ['user', 'api', 'db', 'data', 'user>api', 'api>db'].every((k, i) => afterOf(k)?.id === idsBefore[i]) && JSON.stringify(afterOf('api')).includes('Orders API') && afterOf('cache')?.type === 'cylinder', JSON.stringify(reread).slice(0, 300));
-    // The drawing's flowchart taken out as a text, changed and given back: nothing is made twice.
-    const taken = await s.call('describe', { file: 'mermaid.konai', mermaid: true });
-    const takenData = taken && !taken.isError ? JSON.parse(taken.content[0].text) : null;
-    const back = takenData ? await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', layout: 'keep', text: `${takenData.mermaid.replace('user([User])', 'user([Customer])')}  api --> log[Log]\n` }] }) : null;
-    const backScene = await s.call('describe', { file: 'mermaid.konai' });
-    const backEls = backScene && !backScene.isError ? JSON.parse(backScene.content[0].text).elements : [];
-    check(`${label}: describe with mermaid gives the flowchart as a text; changed and given back, only the differences change`, !!takenData && takenData.elements === undefined && takenData.mermaid.startsWith('flowchart LR\n  user([User])\n  api[Orders API]') && !back?.isError
-      && backEls.length === 10 && ['user', 'api', 'db', 'data', 'user>api', 'api>db'].every((k, i) => backEls.find((e) => e.key === k)?.id === idsBefore[i]) && JSON.stringify(backEls.find((e) => e.key === 'user')).includes('Customer'), JSON.stringify(taken).slice(0, 400));
-    const notFlow = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', text: 'gantt\n  title x' }] });
-    check(`${label}: another kind of Mermaid diagram is refused`, notFlow?.isError === true && JSON.stringify(notFlow).includes('are read (this is a gantt)'), JSON.stringify(notFlow).slice(0, 300));
+    // A Mermaid text is one element: given again with its key it is changed in place; describe gives the text; what cannot be drawn is refused with its line.
+    const flow = 'flowchart LR\n  user([User]) --> api[API]\n  api --> db[(Orders)]';
+    const textOf = (r) => r?.content?.[0]?.text ?? '';
+    const mermaidOp = (more) => s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'mermaid', ...more }] });
+    const mermaidEls = async () => JSON.parse(textOf(await s.call('describe', { file: 'mermaid.konai' })) || 'null')?.elements ?? [];
+    const read = await mermaidOp({ key: 'plan', text: flow });
+    const [placed, ...others] = await mermaidEls();
+    check(`${label}: apply_ops with mermaid makes one element of a text, and describe gives its kind and text`, !read?.isError && JSON.parse(textOf(read)).warnings.length === 0 && others.length === 0
+      && placed?.type === 'mermaid' && placed.key === 'plan' && placed.kind === 'flowchart' && placed.text === flow && placed.width > 300, `${textOf(read)} ${JSON.stringify(placed)}`.slice(0, 400));
+    const longer = `${placed?.text}\n  api --> cache[(Cache)]`;
+    const reread = await mermaidOp({ key: 'plan', text: longer });
+    const [changed, ...second] = await mermaidEls();
+    check(`${label}: the text given back, changed, with its key: the same element where it was`, !reread?.isError && second.length === 0 && changed?.id === placed?.id && changed.text === longer && changed.x === placed.x && changed.y === placed.y && changed.height > placed.height, JSON.stringify([textOf(reread), changed]).slice(0, 400));
+    const refusals = [await mermaidOp({ text: 'flowchart LR\n  a --> b\n  a ->> c' }), await mermaidOp({ text: 'gantt\n  title x' }), await mermaidOp({ text: flow, layout: 'TB' }), await mermaidOp({ key: 'plan', release: true })];
+    check(`${label}: a line that cannot be read, a kind not drawn, a field it does not take and release (not there yet) are refused with why, nothing made`, refusals.every((r) => r?.isError === true) && (await mermaidEls()).length === 1
+      && ['mermaid: line 3, column 5: ', 'mermaid: gantt is not drawn yet (', 'mermaid: layout: not a field', 'mermaid: release is not available yet'].every((w, i) => textOf(refusals[i]).includes(w)), JSON.stringify(refusals.map(textOf)).slice(0, 600));
+    // As it is copied from a document, with a theme this server has not read yet, and a colour that is not drawn.
+    const fenced = await s.call('apply_ops', { file: 'fenced.konai', ops: [{ op: 'mermaid', text: "\n```mermaid\n%%{init: {'theme':'forest'}}%%\nflowchart LR\n  a --> b\n  style a stroke:red\n```" }] });
+    check(`${label}: a text between \`\`\` lines with a theme is drawn; a colour of it that is not drawn is one warning`, !fenced?.isError && ((w) => w.length === 1 && w[0].startsWith('mermaid: colours of the text not drawn: lines red — '))(JSON.parse(textOf(fenced)).warnings), textOf(fenced));
+    const picture = async () => (await s.call('render', { file: 'mermaid.konai' }, 60000))?.content ?? [];
+    const flowSvg = async (name) => [await s.call('export', { file: 'mermaid.konai', path: name }, 60000), existsSync(join(work, name)) ? readFileSync(join(work, name), 'utf8') : ''];
+    const drawnPicture = await picture(), [drawnExport, drawnSvg] = await flowSvg('mermaid.svg');
+    check(`${label}: a Mermaid diagram is drawn by render and export, with no warning`, drawnPicture.length === 1 && Buffer.from(drawnPicture[0].data ?? '', 'base64').length > 5000 && ['User', 'API', 'Cache'].every((w) => drawnSvg.includes(`>${w}<`)) && !textOf(drawnExport).includes('"warnings"'), `${drawnPicture.length} ${textOf(drawnExport)}`.slice(0, 300));
+    // A text spoiled in the file: a frame stands in the picture, and each answer says so.
+    writeFileSync(join(work, 'mermaid.konai'), readFileSync(join(work, 'mermaid.konai'), 'utf8').replace('user([User]) -->', 'user([User]) ->>'));
+    const spoiled = [await s.call('describe', { file: 'mermaid.konai' }), { content: (await picture()).filter((c) => c.type === 'text') }, (await flowSvg('spoiled.svg'))[0]];
+    check(`${label}: a Mermaid diagram that cannot be drawn is in the warnings of describe, render and export, with its line`, spoiled.every((r) => { const w = JSON.parse(textOf(r) || '{}').warnings; return w?.length === 1 && w[0].startsWith('mermaid not drawn: plan: line 2, '); }), JSON.stringify(spoiled.map(textOf)).slice(0, 900));
     // A wiring sketch: parts with ports, wires from port to port, grounds on one shared rail.
     const wired = await s.call('apply_ops', { file: 'wiring.konai', ops: [
       { op: 'create', ref: 'mcu', element: { type: 'rectangle', key: 'mcu', x: 0, y: 0, labels: { top: 'MCU' }, ports: { right: ['GPIO4', 'GND'] } } },

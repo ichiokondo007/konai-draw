@@ -1,5 +1,5 @@
 // A Mermaid text drawn by Mermaid itself (13, without a DOM): the text → Mermaid's SVG, its size, or why not.
-// The only file that uses Mermaid. Drawing is synchronous (applyOps and the canvas are), loading is not: first
+// The only file that uses Mermaid (mermaidPackages.ts names its packages). Drawing is synchronous (applyOps and the canvas are), loading is not: first
 // `await loadMermaid(texts)` (the packages, the six kinds, and what those texts ask for besides — a theme), then
 // `renderMermaid(text)` as often as needed. Text is measured by konai's own table of widths, so a diagram is the
 // same size in the page and in the MCP server. Pure, no DOM; the same text gives the same SVG.
@@ -59,11 +59,8 @@ let loading: Promise<Mermaid> | null = null;
 
 /** Mermaid and the six kinds, read (on the first call) and registered. */
 async function load(): Promise<Mermaid> {
-  const [base, ...plugins] = await Promise.all([
-    import('@mermaid-js/mermaid-base'),
-    import('@mermaid-js/diagram-flowchart'), import('@mermaid-js/diagram-sequence'), import('@mermaid-js/diagram-er'),
-    import('@mermaid-js/diagram-mindmap'), import('@mermaid-js/diagram-state'), import('@mermaid-js/diagram-class'),
-  ]);
+  const { mermaidPackages } = await import('./mermaidPackages.ts');
+  const [base, ...plugins] = await mermaidPackages();
   const mermaid = base.createMermaid();
   mermaid.initialize({ measurer, output: { dataAst: true } });
   await mermaid.registerPlugins(plugins.map((p) => p.default));

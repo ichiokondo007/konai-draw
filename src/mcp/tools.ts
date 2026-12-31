@@ -5,7 +5,8 @@ import { replaceFile } from '../main/replaceFile.ts';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { flowOfDrawing, writeFlow } from '../core/mermaidFlow.ts';
+import { loadMermaid } from '../core/mermaidEngine.ts';
+import { mermaidCode, undrawnMermaid } from '../core/mermaidNotes.ts';
 import { applyOps, describeScene, sceneNotes } from '../core/ops.ts';
 import { capped, warningsLeft } from '../core/warnings.ts';
 import type { OpsContext } from '../core/ops.ts';
@@ -28,7 +29,7 @@ import { MAX_IMAGE_BYTES, ROOT_FILE, isInside, savedLibraryRoot, walkLibrary } f
 import { tableMeasure } from './measure.ts';
 import { exportFile } from './render.ts';
 import type { ExportInfo } from './render.ts';
-import { readExportOptions } from '../core/exportOptions.ts';
+import { exportPart, readExportOptions } from '../core/exportOptions.ts';
 import { isExportOfOurs } from '../core/pngMeta.ts';
 import { isSvgOfOurs } from '../core/svgContext.ts';
 import { changesBetween } from '../core/liveSync.ts';
@@ -38,8 +39,7 @@ import { unusableName } from './workDir.ts';
 export type ToolResult = { ok: true; data: unknown } | { ok: false; error: string };
 
 export interface Tools {
-  /** `mermaid`: the drawing's flowchart as a Mermaid text, in place of the elements. */
-  describe(file: unknown, mermaid?: boolean): Promise<ToolResult>;
+  describe(file: unknown): Promise<ToolResult>;
   applyOps(file: unknown, ops: unknown, expectedRevision?: unknown): Promise<ToolResult>;
   undo(file: unknown): Promise<ToolResult>;
   listIcons(query: unknown, tag?: unknown, library?: unknown): Promise<ToolResult>;
@@ -62,6 +62,8 @@ export interface Tools {
    * for handing on: see core/exportOptions.ts for `options`. Only a picture konai-draw exported is written over.
    */
   exportTo(file: unknown, to: unknown, options?: unknown): Promise<ToolResult>;
+  /** A warning for each Mermaid diagram of the drawing (of `region`, when given) whose text cannot be drawn: its picture has a frame there. */
+  undrawn(file: unknown, region: Box | null): Promise<string[]>;
   /** The checked absolute path of a .konai file (for render), or why it cannot be used. */
   filePath(file: unknown): Promise<string | { error: string }>;
 }
@@ -317,6 +319,22 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
     return { added: c.added.slice(0, MAX_CHANGED), changed: c.changed.slice(0, MAX_CHANGED), removed: c.removed.slice(0, MAX_CHANGED), ...(more ? { more } : {}) };
   }
 
+  /**
+   * Mermaid read, when these elements or operations hold a text of it (applyOps and the warnings draw it at once,
+   * without waiting). Why it could not be read, or null.
+   */
+  async function readyMermaid(elements: readonly DrawElement[], ops: unknown = []): Promise<string | null> {
+    const given = (Array.isArray(ops) ? ops as unknown[] : []).flatMap((op) => (op && typeof op === 'object' && 'op' in op && op.op === 'mermaid' && 'text' in op && typeof op.text === 'string' ? [mermaidCode(op.text)] : []));
+    const texts = [...elements.flatMap((el) => (el.type === 'mermaid' ? [el.code] : [])), ...given];
+    if (!texts.length) return null;
+    try {
+      await loadMermaid(texts);
+      return null;
+    } catch (err) {
+      return given.length ? `mermaid: Mermaid could not be read: ${err instanceof Error ? err.message : String(err)}` : null;
+    }
+  }
+
   const NO_LIBRARY = 'the konai-draw library is not set up: choose its folder in konai-draw (素材 → フォルダ)';
 
   /** Every picture of the libraries, in their order, each with its id; only what the settings let an agent take. */
@@ -428,21 +446,12 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
     settings,
     templates,
 
-    async describe(file, mermaid) {
+    async describe(file) {
       const full = await filePath(file);
       if (typeof full !== 'string') return fail(full.error);
       const d = await read(full);
       if ('error' in d) return fail(d.error);
-      if (mermaid) {
-        // The flowchart the drawing holds, as a text: edited and given back with the mermaid operation, only the
-        // differences change (a box with no key is written by its id, and takes that as its key then).
-        const f = flowOfDrawing(d.elements, { made: new Set((d.appState.kinds ?? []).flatMap((k) => k.made)), direction: d.appState.diagramDirection ?? null, byId: true });
-        const notInText = d.elements.length - f.ids.size - f.lines.size;
-        // What a person changed since this server last wrote is said here too (and counts as seen).
-        const theirs = userChangesOf(full, d);
-        if (theirs) shown.set(full, d.revision);
-        return { ok: true, data: { revision: d.revision, mermaid: f.flow.nodes.length || f.flow.groups.length ? writeFlow(f.flow) : '', ...(notInText > 0 ? { notInText } : {}), ...(theirs ? { userChanges: theirs } : {}) } };
-      }
+      await readyMermaid(d.elements);
       const boxes = d.elements.map((el): Box => bounds(el));
       const box = boxes.length ? {
         x: Math.min(...boxes.map((b) => b.x)), y: Math.min(...boxes.map((b) => b.y)),
@@ -487,6 +496,8 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
         shown.set(full, d.revision);
         return fail(`the user changed the drawing since your last change — ${theirs}. Nothing was applied: keep their changes (describe shows the drawing as it is now; in a diagram, layout:"keep" leaves what they placed where it is), then give your operations again`);
       }
+      const unread = await readyMermaid(d.elements, ops);
+      if (unread) return fail(unread);
       const icons = loaded.icons;
       const set = (await settings()).settings;
       const themes = allThemes(set.themes);
@@ -553,6 +564,7 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
       if (typeof checked === 'string') return fail(checked);
       const made = await (opts.exportDrawer ?? exportFile)(full, checked);
       if (typeof made === 'string') return fail(made);
+      await readyMermaid(d.elements);
       try {
         await fs.mkdir(path.dirname(target.full), { recursive: true });
         await write(target.full, made.png);
@@ -567,10 +579,20 @@ export function createTools(opts: { cwd: string; userDataDir: string | null; exp
         ...(i.notCarried === 'blur' ? ['the picture does not carry its drawing: the drawing has a blur, and what it hides would go with it'] : []),
         ...(left ? [`the drawing still has ${left} warning${left === 1 ? '' : 's'} (describe lists them)`] : []),
       ];
+      const part = checked.only ? exportPart(d.elements, checked.only) : d.elements;
+      const undrawn = undrawnMermaid(typeof part === 'string' ? d.elements : part);
       return { ok: true, data: {
         path: path.relative(await fs.realpath(opts.cwd), target.full).split(path.sep).join('/'), format: svg ? 'svg' : 'png', width: i.width, height: i.height, bytes: i.bytes, ...(svg ? {} : { scale: i.scale }),
-        ...(target.replaced ? { replaced: true } : {}), ...(i.carried ? { carriesDrawing: true } : {}), ...(notes.length ? { notes } : {}),
+        ...(target.replaced ? { replaced: true } : {}), ...(i.carried ? { carriesDrawing: true } : {}), ...(undrawn.length ? { warnings: undrawn } : {}), ...(notes.length ? { notes } : {}),
       } };
+    },
+
+    async undrawn(file, region) {
+      const full = await filePath(file);
+      const d = typeof full === 'string' ? await read(full) : full;
+      if ('error' in d) return [];
+      await readyMermaid(d.elements);
+      return undrawnMermaid(taggedElements(d.elements, region));
     },
 
     async idTable(file, region) {
