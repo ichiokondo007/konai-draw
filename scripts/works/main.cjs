@@ -114,6 +114,7 @@
 //   flush-fails           drawn on after the page said it may close, and the last write fails: asked
 //   save-hangs            asked, "save", and the file never gets written: × asks anew, "do not save" closes
 //   prefs-late            the preferences asked to be saved as the window closes are written before the app is gone
+//   md-…                  a text being written in the Mermaid editor (scripts/works/mermaidDraft.cjs)
 //   other-case            (Windows) the file named in letters of another case: it is the same file, opened with its changes
 const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const fs = require('node:fs');
@@ -202,7 +203,7 @@ if (['close-saving', 'system-end-saving', 'save-kill', 'save-cut', 'save-drawn']
 // (`heldNow`: how many wait); `refuse`: a write of the work is answered as one that failed.
 const held = { hold: () => false, now: 0, go: [], refuse: false, letGo: () => { held.hold = () => false; for (const go of held.go.splice(0)) go(); } };
 const UNKEPT = ['draft-nameless', 'draft-fails', 'end-late', 'end-fails', 'end-picture', 'end-two', 'flush-fails', 'save-hangs'];
-if (['drop-pictures', 'name-late', 'system-end-late', 'system-end-fails', ...UNKEPT].includes(step)) {
+if (['drop-pictures', 'name-late', 'system-end-late', 'system-end-fails', ...UNKEPT].includes(step) || step.startsWith('md-')) {
   const handle = ipcMain.handle.bind(ipcMain);
   ipcMain.handle = (channel, fn) => handle(channel, async (...args) => {
     if (held.hold(channel, args)) { held.now++; await new Promise((go) => held.go.push(go)); held.now--; }
@@ -1666,6 +1667,13 @@ app.whenReady().then(async () => {
       try { prefs = JSON.parse(fs.readFileSync(path.join(profile, 'prefs.json'), 'utf8')); } catch { /* said below */ }
       check('the window is closed at once: it waits for that write, and the preferences are there when the app is gone', prefs?.toolLocked === true && !fs.existsSync(path.join(profile, 'prefs.json.tmp')), JSON.stringify(prefs && { toolLocked: prefs.toolLocked }));
     };
+  } else if (step.startsWith('md-')) {
+    await require('./mermaidDraft.cjs')({
+      step, win, js, until, waitFor, check, kept, profile, stub, held, slowDisk, sleep, draw, menu, first, said, pick, drop, now, esc, onDisk, F, work,
+      end: (how) => { ending = how.ending ?? ending; closeBy = how.closeBy ?? null; afterClose = how.afterClose ?? null; },
+      // Killed: what was checked is said first.
+      gone: async () => { console.log(`END ${failures.length} failed`); await die(); },
+    });
   } else if (step === 'windows') {
     // ---- two windows: each has its drawing and its work; a work is open in one window ----
     check('a first start: nothing to choose from', first === null && s0.texts === '', said(first));

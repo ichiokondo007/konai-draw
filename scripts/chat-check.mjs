@@ -23,7 +23,7 @@ mkdirSync(join(dir, 'empty-home'));
 mkdirSync(join(dir, 'profile', 'chat'));
 for (const name of ['mcp-1-1.json', 'prompt-1-1.txt', 'mcp-2-2.json', 'prompt-2-2.txt', 'mcp.json', 'keep.txt']) writeFileSync(join(dir, 'profile', 'chat', name), '{}');
 
-const env = { ...process.env, KONAI_PROFILE: join(dir, 'profile'), KONAI_CHAT_WORK: dir, KONAI_CHAT_REAL: real ? '1' : '' };
+const env = { ...process.env, KONAI_PROFILE: join(dir, 'profile'), KONAI_APP_DATA: join(dir, 'profile'), KONAI_CHAT_WORK: dir, KONAI_CHAT_REAL: real ? '1' : '' };
 if (real) {
   delete env.KONAI_CLAUDE;
   env.KONAI_CHAT_MODEL ??= 'haiku';

@@ -2,6 +2,7 @@
 import rough from 'roughjs';
 import { parse, serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { reopenPlan } from '../core/reopen.ts';
+import type { MermaidDraft } from '../core/mermaidDraft.ts';
 import { EXPORT_MAX_SIDE, exportPart, exportScale, readExportOptions } from '../core/exportOptions.ts';
 import { withBlursOver } from '../core/blur.ts';
 import { createSvgContext } from '../core/svgContext.ts';
@@ -68,10 +69,11 @@ export function installFiles(editor: Editor): void {
     quietFailures = 0;
   }
 
-  function loadScene(result: SceneData, filePath: string | null, as: { work?: { id: string; touched: boolean; name: string }; name?: string; touched?: boolean } = {}) {
+  function loadScene(result: SceneData, filePath: string | null, as: { work?: { id: string; touched: boolean; name: string; mermaid: MermaidDraft | null }; name?: string; touched?: boolean } = {}) {
     forgetSaves();
     // Another drawing: it is kept as a work of its own, and the one before is left as it is now (editor.ts).
     editor.leaveWork({ file: filePath, ...as });
+    editor.forgetMermaidEditor();
     // (Whatever brought it — a file opened, a drawing handed over, a draft chosen: the list of drafts has its answer.)
     editor.closeWorks();
     // (What the bar said was about the drawing before.)
@@ -291,18 +293,19 @@ export function installFiles(editor: Editor): void {
     }
     const link = saved.link;
     const inFile = link && link.text !== null ? parse(link.text) : null;
-    const plan = reopenPlan(link, !!inFile?.ok);
+    const plan = reopenPlan(link, !!inFile?.ok, !!saved.mermaid);
     // The file was asked for, and these changes do not come with it (it changed meanwhile): the file is opened as
     // it is now — and never written here —, and the changes are a draft from now on (main/worksIpc.ts
     // `work-set-aside`): in the list of drafts, whether or not the person reads what the bar says.
-    if (withFile && (plan.file === null || plan.show === 'file')) {
+    // (With nothing unsaved but a text of the Mermaid editor: the file as it is now, and the editor over it.)
+    if (withFile && (plan.file === null || (plan.show === 'file' && !saved.mermaid))) {
       return { aside: await api.workSetAside(id).catch((): SetAside => ({ kept: 'file' })) };
     }
     const fromFile = plan.show === 'file' && inFile?.ok ? inFile : null;
     // It goes on as the work it was. One that comes with no file though it had one (the file is gone, unreadable,
     // or changed with unsaved work here) is in the app alone from now on: somebody's drawing, whatever was changed
     // in it — never taken away as a draft nobody drew in.
-    loadScene(fromFile ?? result, plan.file, { work: { id, touched: saved.touched || (!!link && !plan.file), name: plan.file ? '' : saved.name } });
+    loadScene(fromFile ?? result, plan.file, { work: { id, touched: saved.touched || (!!link && !plan.file), name: plan.file ? '' : saved.name, mermaid: saved.mermaid } });
     // The file as it is now, not the drawing that was kept: shown as one opened is.
     if (fromFile) showUnseen(fromFile.appState);
     // Work that comes with no file has not been saved to a file of the user's choosing.
@@ -310,6 +313,8 @@ export function installFiles(editor: Editor): void {
     // The file is followed from here on, as when it is opened (liveSync.ts).
     if (plan.file && link) editor.liveArm(link.text);
     editor.afterChange();
+    // (In one go with the drawing: nothing is written between the two without that text.)
+    if (saved.mermaid) editor.reopenMermaidEditor(saved.mermaid);
     // Told in a bar that stays (noticeBar.ts): the drawing holds more than its file does — or came with no file.
     if (plan.say) editor.showNotice({ kind: 'draft', text: plan.say });
     else if (plan.file && state.dirty) {
@@ -318,7 +323,7 @@ export function installFiles(editor: Editor): void {
         text: `前回、保存されなかった変更を戻しました${saved.older > 0 ? '（それより前の変更は、下書きの一覧に残しました）' : ''}`,
         actions: [{ id: 'revert', label: '保存済みの中身に戻す', run: revertToSaved }],
       });
-    }
+    } else if (saved.older > 0) editor.showNotice({ kind: 'draft', text: '前回より前の、保存されなかった変更は、下書きの一覧に残しました' });
     // The folder it lies in may have settings of its own.
     await editor.loadSettings().catch(() => undefined);
     return 'opened';
@@ -441,6 +446,8 @@ export function installFiles(editor: Editor): void {
       if (nothingUnsaved()) return true;
     }
     await keepBy(until);
+    // (Nor does a text of the Mermaid editor given up just now come back.)
+    await within(until - performance.now(), editor.mermaidDraftGone());
     // (Asked something else, saved, or another drawing meanwhile.)
     if (n !== closings || editor.asking()) return false;
     return nothingUnsaved() || askUnsaved(n);
@@ -602,12 +609,12 @@ export function installFiles(editor: Editor): void {
       unnamed = null;
       if (editor.editing) editor.finishEditing();
     }
-    const text = editor.sceneText(), edits = state.edits;
+    const text = editor.sceneText(), edits = state.edits, count = editor.changeCount();
     // (A save by itself is tried again when it fails: its first failures are not told.)
     const quiet = byItself && !asks && quietFailures < TRY_AGAIN_AFTER.length;
     // (A draft's name is what the dialog offers: 無題 2.konai.)
     const work = editor.workId();
-    const path = await api.saveFile(text, saveAs ? null : state.filePath, quiet, state.filePath, state.filePath ? null : editor.workName(), work ? { id: work, edits } : null);
+    const path = await api.saveFile(text, saveAs ? null : state.filePath, quiet, state.filePath, state.filePath ? null : editor.workName(), work ? { id: work, edits: count, mermaid: editor.mermaidDraft() !== null } : null);
     // The drawing was replaced meanwhile, or saved elsewhere by a save begun after this one: what is open is another's.
     if (of !== drawing || nth < answered) {
       // (Written under a new name, and not this window's drawing after all: the file is not held for it any longer.)

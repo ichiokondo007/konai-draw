@@ -70,7 +70,7 @@ const apps = new Set();
  */
 function start(profile, args, cwd = ROOT, more = {}) {
   const control = mkdtempSync(join(dir, 'control-'));
-  const child = spawn(electron, [...HEADLESS, join(ROOT, 'scripts', 'open', 'main.cjs'), ...args], { cwd, env: { ...process.env, KONAI_PROFILE: profile, KONAI_OPEN_CONTROL: control, ...more }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(electron, [...HEADLESS, join(ROOT, 'scripts', 'open', 'main.cjs'), ...args], { cwd, env: { ...process.env, KONAI_PROFILE: profile, KONAI_APP_DATA: profile, KONAI_OPEN_CONTROL: control, ...more }, stdio: ['ignore', 'pipe', 'pipe'] });
   apps.add(child);
   let out = '', err = '', n = 0;
   child.stdout.on('data', (d) => { out += d; });
