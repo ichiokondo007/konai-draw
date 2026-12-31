@@ -1188,10 +1188,16 @@ export function createEditor(): Editor {
 
   async function keepWork(): Promise<boolean> {
     if (!api || !autosaveStarted) return false;
-    const no = workNo, edits = state.edits;
-    clearTimeout(autosaveTimer);
-    await writeAutosave();
-    return no === workNo && workId !== null && workWritten >= edits;
+    const no = workNo;
+    // (What is drawn while it is written is written too: true is said only of the drawing as it is then.)
+    for (let tries = 0; tries < 5; tries++) {
+      const edits = state.edits;
+      clearTimeout(autosaveTimer);
+      await writeAutosave();
+      if (no !== workNo || workId === null || workWritten < edits) return false;
+      if (workWritten === state.edits) return true;
+    }
+    return false;
   }
 
   /**

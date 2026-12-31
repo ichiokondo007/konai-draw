@@ -23,7 +23,8 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
   // The app's main process writes with fs/promises (this very module): a write to a file of this step waits here
   // when `holding`, until it is let go. `text`: what it was asked to write.
   const real = fsp.writeFile;
-  // (A drawing is written to a file beside it, which is then put in its place: the write held is that file's.
+  // (A drawing is written to a file beside it, which is then put in its place: the write held is that file's —
+  // `written` says that it was written, not that it is in its place yet: for that, look at the file itself.
   // That file is named by where the folder really is — on macOS the temporary folder is a link, on Windows it may
   // be written by its short name — so the folder is known here by both its names, whatever the case of the letters.)
   let holding = false, failing = false, failNext = 0;
@@ -49,9 +50,19 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
   };
   fsp.readdir = async (folder, ...rest) => {
     if (holdingTemplates && String(folder) === path.join(profile, 'templates')) await new Promise((go) => heldReads.push(go));
+    if (holdingWorks && String(folder) === path.join(profile, 'works')) await new Promise((go) => heldReads.push(go));
     return realDir.call(fsp, folder, ...rest);
   };
-  const readsGo = () => { holdingWho = holdingTemplates = false; for (const go of heldReads.splice(0)) go(); };
+  // ---- the works, held ----
+  // A look through all the works (is there one of the file being opened?) can be made to take long, and what is to
+  // happen as a work's drawing is written (it waits, or fails) is said by `onWorkWrite`.
+  const realOpen = fsp.open;
+  let holdingWorks = false, onWorkWrite = null;
+  fsp.open = async (file, ...rest) => {
+    if (onWorkWrite && path.basename(String(file)) === 'drawing.konai.tmp') await onWorkWrite();
+    return realOpen.call(fsp, file, ...rest);
+  };
+  const readsGo = () => { holdingWho = holdingTemplates = holdingWorks = false; for (const go of heldReads.splice(0)) go(); };
   // The windows that tell of a failed save, counted.
   let boxes = 0;
   Object.defineProperty(stub, 'lastErrorBox', { configurable: true, get: () => null, set: (v) => { if (v) boxes++; } });
@@ -78,6 +89,12 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
   };
   const menu = (name) => wc.send('menu', name);
   const saveAsTo = (name) => { stub.nextSave = { canceled: false, filePath: at(name) }; menu('saveAs'); };
+  /** The next open dialog is answered with the file `name`; what comes back waits until the app has that answer. */
+  const picking = (name) => {
+    let had = false;
+    stub.nextOpen = { then: (answer) => { had = true; answer({ canceled: false, filePaths: [at(name)] }); } };
+    return () => waitFor(`${name} is chosen in the open dialog`, () => had);
+  };
   const idle = () => until('nothing is unsaved', `!window.__konaiDebug.state.dirty`);
   /** A new drawing with the box `first`, saved as `name`. */
   const drawingAt = async (name, first) => {
@@ -103,6 +120,7 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
     holding = false;
     failing = false;
     failNext = 0;
+    onWorkWrite = null;
     for (const h of held.splice(0)) h.go();
     readsGo();
     if (await js(`!!window.__konaiDebug.action()`)) wc.sendInputEvent({ type: 'mouseUp', x: 5, y: 500, button: 'left', clickCount: 1 });
@@ -142,7 +160,7 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
       await heldIs(1);
       await box('C');
       letGo();
-      await waitFor('the write is done', () => written.length === 1);
+      await waitFor('the file is written', () => onDisk('mark.konai') === 'A,B');
       await sleep(300);
       check('saving: then the title keeps its mark, and the file holds what was written', (await title()).startsWith('● ') && onDisk('mark.konai') === 'A,B' && await shown() === 'A,B,C', await title());
       const asked = stub.asked;
@@ -284,7 +302,7 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
       await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
       await box('N');
       letGo();
-      await waitFor('the write is done', () => written.length === 1);
+      await waitFor('the file is written', () => onDisk('left.konai') === 'A,B');
       await sleep(400);
       check('saving: the answer about the drawing before does not name the new one\'s file, nor call it saved', await D('s.filePath') === null && await D('s.dirty') === true && await shown() === 'N' && onDisk('left.konai') === 'A,B', JSON.stringify([await D('s.filePath'), await D('s.dirty')]));
 
@@ -306,7 +324,7 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
       await idle();
       await box('Bee3');
       letGo();
-      await waitFor('both are written', () => written.length === 2);
+      await waitFor('both are written', () => written.length === 2 && onDisk('a.konai') === 'A,A2');
       await sleep(400);
       check('saving: a file opened meanwhile stays the drawing\'s file, and its own change unsaved', await D('s.filePath') === at('b.konai') && await D('s.dirty') === true && await shown() === 'Bee,Bee2,Bee3' && onDisk('b.konai') === 'Bee,Bee2' && onDisk('a.konai') === 'A,A2', JSON.stringify([await D('s.filePath'), await D('s.dirty'), onDisk('a.konai'), onDisk('b.konai')]));
       // The very file being written, opened again: what is read is what was written.
@@ -334,11 +352,11 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
         menu('save');
         await heldIs(1);
         stub.msgResponse = 1;
-        stub.nextOpen = { canceled: false, filePaths: [at(name)] };
+        const picked = picking(name);
         const before = stub.asked;
         menu('open');
         await waitFor('the question before the file is opened', () => stub.asked > before);
-        await sleep(300); // (The open now waits in the main process for the file to be written: nothing in the page says so.)
+        await picked(); // (The open now waits in the main process for the file to be written: nothing in the page says so.)
         menu('new');
         await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
         stub.nextOpen = null;
@@ -352,9 +370,53 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
         const before = stub.asked;
         letGo();
         await until('the file is open', `window.__konaiDebug.state.filePath === ${JSON.stringify(at('draft.konai'))} && !window.__konaiDebug.state.dirty`);
+        // (The draft is written a last time and let go of after the file is in the window — on a slow disk a good while
+        // after: until then the list says it is open. So it is waited for; one that is lost never comes.)
+        const listed = () => js(`(async () => { const out = []; for (const w of await window.konai.worksList()) out.push({ name: w.name, file: w.file, open: w.open, isIt: ((await window.konai.workPeek(w.id)) ?? '').includes('NEW-WORK') }); return out; })()`);
+        let list = [];
+        const drafts = () => list.filter((w) => w.isIt && w.file === null && !w.open);
+        await waitFor('the draft is in the list, let go of', async () => { list = await listed(); return drafts().length > 0; }, 10000);
+        // (When it fails: what the list says, and what lies on the disk, tell a draft that is lost from one that is late.)
+        const lying = () => require('../noted.cjs').works(profile).map((w) => [w.id, labels(w.text), w.meta && { name: w.meta.name, file: w.meta.file?.path ?? null, touched: w.meta.touched }]);
+        check('saving: what was drawn while an open waited, in a drawing with no file, is a draft: nothing is asked, it is kept in the list of drafts, and the file is opened', stub.asked === before && drafts().length === 1 && await shown() === 'A,B' && await D('s.filePath') === at('draft.konai') && onDisk('draft.konai') === 'A,B', JSON.stringify([stub.asked - before, drafts().map((w) => w.name), await shown(), await D('s.filePath'), ...(drafts().length === 1 ? [] : [list, lying()])]));
+      }
+      // Drawn while the draft is being written, before another drawing takes its place: that is written too — and when
+      // it cannot be, the draft is not replaced without a word.
+      {
+        await drawingAt('next.konai', 'Next');
+        menu('new');
+        await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
+        await box('ONE');
+        let go = null;
+        onWorkWrite = () => new Promise((resolve) => { go = resolve; });
+        stub.nextOpen = { canceled: false, filePaths: [at('next.konai')] };
+        const before = stub.asked;
+        menu('open');
+        await waitFor('the draft is being written', () => go !== null);
+        await box('TWO');
+        onWorkWrite = async () => { throw new Error('no room on the disk (the test)'); };
+        go();
+        await waitFor('the question about the draft that cannot be kept, or the file is open', async () => stub.asked > before || await D('s.filePath') !== null);
         await sleep(400);
-        const drafts = await js(`(async () => { const out = []; for (const w of await window.konai.worksList()) if (w.file === null && !w.open && ((await window.konai.workPeek(w.id)) ?? '').includes('NEW-WORK')) out.push(w.name); return out; })()`);
-        check('saving: what was drawn while an open waited, in a drawing with no file, is a draft: nothing is asked, it is kept in the list of drafts, and the file is opened', stub.asked === before && drafts.length === 1 && await shown() === 'A,B' && await D('s.filePath') === at('draft.konai') && onDisk('draft.konai') === 'A,B', JSON.stringify([stub.asked - before, drafts, await shown(), await D('s.filePath')]));
+        check('saving: what was drawn while the draft was written, and cannot be written, is asked about, and stays when the answer is no', stub.asked - before === 1 && await shown() === 'ONE,TWO' && await D('s.filePath') === null, JSON.stringify([stub.asked - before, await shown(), await D('s.filePath')]));
+        onWorkWrite = null;
+        stub.nextOpen = null;
+      }
+      // Drawn in a file's drawing with nothing unsaved, while the open looks for changes kept of the file it opens
+      // (many works, a slow disk): asked about, as anything unsaved is.
+      {
+        await drawingAt('later.konai', 'A');
+        stub.nextOpen = { canceled: false, filePaths: [at('next.konai')] };
+        const before = stub.asked;
+        holdingWorks = true;
+        menu('open');
+        await waitFor('the works are looked through', () => heldReads.length > 0);
+        await box('LATE');
+        readsGo();
+        await waitFor('the question about what was drawn meanwhile, or the file is open', async () => stub.asked > before || await D('s.filePath') !== at('later.konai'));
+        await sleep(400);
+        check('saving: what was drawn while the open looked for the file\'s kept changes is asked about, and stays when the answer is no', stub.asked - before === 1 && await shown() === 'A,LATE' && await D('s.filePath') === at('later.konai') && await D('s.dirty') === true, JSON.stringify([stub.asked - before, await shown(), await D('s.filePath'), await D('s.dirty')]));
+        stub.nextOpen = null;
       }
       // In a drawing saved to a file, with a change not saved: asked about, as anything unsaved in a file is. The
       // question is answered with `answer` (0 save, 1 do not save, 2 cancel).
@@ -404,10 +466,10 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
         wc.send = (channel, ...args) => { if (channel === 'live-change') fromOutside++; return send.call(wc, channel, ...args); };
         try {
           await drawingAt('before.konai', 'A');
-          let choose;
-          stub.nextOpen = new Promise((answer) => { choose = answer; });
+          let choose = null;
+          stub.nextOpen = { then: (answer) => { choose = answer; } };
           menu('open');
-          await sleep(400); // (The open now waits in the main process for the file to be chosen: nothing in the page says so.)
+          await waitFor('the window that asks which file is up', () => choose !== null); // (The open now waits in the main process for the file to be chosen: nothing in the page says so.)
           menu('new');
           await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
           await box('NEW-WORK');
@@ -672,7 +734,7 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
       await until('the picture waits for its fonts', `window.__fontsAsked > 0`);
       await box('B');
       await js(`delete document.fonts.load; window.__fontsGo()`);
-      await waitFor('the picture is written', () => written.length === 1);
+      await waitFor('the picture is written', () => fs.existsSync(at('picture.png')));
       stub.nextSave = null;
       stub.msgResponse = 1;
       stub.nextOpen = { canceled: false, filePaths: [at('picture.png')] };
@@ -789,6 +851,7 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
     fsp.writeFile = real;
     fsp.readFile = realRead;
     fsp.readdir = realDir;
+    fsp.open = realOpen;
     delete stub.lastErrorBox;
   }
 };

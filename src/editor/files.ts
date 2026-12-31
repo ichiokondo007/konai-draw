@@ -182,38 +182,44 @@ export function installFiles(editor: Editor): void {
   async function openPicked(pick: () => Promise<OpenedFile | null>) {
     if (editor.editing) editor.finishEditing();
     if (!(await okToReplace())) return;
-    const opened = drawing, edits = state.edits;
+    // The drawing as the question above was about it (then: as it was last looked at).
+    let opened = drawing, edits = state.edits;
     const file = await pick();
     if (!file) return;
-    // The file may have been waited for (it was being written just then: main.ts), and nothing held the drawing
-    // meanwhile. What was drawn since the question above is asked about, as anything unsaved is.
-    if (editor.action || heldBy() !== null) {
-      editor.toast('操作の途中だったので、ファイルを開くのをやめました（もう一度開いてください）');
-      return;
-    }
-    if (editor.editing) editor.finishEditing();
-    if (drawing !== opened || state.edits !== edits) {
-      const may = await mayReplace();
-      if (may === 'no') return;
-      // Saved just now into the very file that was read before: the drawing open is that file, as it now is.
-      if (may === 'saved' && state.filePath === file.path) return;
-    }
-    const result = parse(file.text);
-    if (!result.ok) {
-      editor.toast(`このファイルは開けませんでした（${result.error}）`);
-      return;
-    }
-    // The file has changes of a time before that were not saved (the app died, or was ended by the system, with
-    // them): it is opened with them — when the file is still as the app left it —, and a bar says so. One that
-    // changed meanwhile is opened as it is now, as was asked for; the changes are a draft from then on, in the
-    // list of drafts, and a bar says where they are.
+    let result: ReturnType<typeof parse>;
     let aside: { id: string; kept: SetAside } | null = null;
-    if (file.path) {
-      const now = drawing, at = state.edits;
+    // The file may have been waited for (it was being written just then: main.ts), then the look for its changes that
+    // were not saved — and nothing held the drawing meanwhile. What was drawn since is asked about, as anything
+    // unsaved is: after every wait, until nothing changed during it.
+    for (;;) {
+      if (editor.action || heldBy() !== null) {
+        editor.toast('操作の途中だったので、ファイルを開くのをやめました（もう一度開いてください）');
+        return;
+      }
+      if (editor.editing) editor.finishEditing();
+      if (drawing !== opened || state.edits !== edits) {
+        const may = await mayReplace();
+        if (may === 'no') return;
+        // Saved just now into the very file that was read before: the drawing open is that file, as it now is.
+        if (may === 'saved' && state.filePath === file.path) return;
+      }
+      result = parse(file.text);
+      if (!result.ok) {
+        editor.toast(`このファイルは開けませんでした（${result.error}）`);
+        return;
+      }
+      if (!file.path) break;
+      // The file has changes of a time before that were not saved (the app died, or was ended by the system, with
+      // them): it is opened with them — when the file is still as the app left it —, and a bar says so. One that
+      // changed meanwhile is opened as it is now, as was asked for; the changes are a draft from then on, in the
+      // list of drafts, and a bar says where they are.
+      opened = drawing;
+      edits = state.edits;
       const kept = api ? await api.workOfFile(file.path).catch(() => null) : null;
-      const came = kept === null ? 'none' : await openWork(kept, { file: file.path, drawing: now, edits: at });
+      const came = kept === null ? 'none' : await openWork(kept, { file: file.path, drawing: opened, edits });
       if (came === 'opened' || came === 'busy') return;
       if (kept !== null && typeof came === 'object') aside = { id: kept, kept: came.aside };
+      if (!editor.action && !editor.editing && heldBy() === null && drawing === opened && state.edits === edits) break;
     }
     // (The drawing that was in a picture is a draft, named after the picture — and somebody's: kept, though nothing is changed in it.)
     loadScene(result, file.path, file.from && !file.path ? { name: file.from.replace(/\.png$/i, ''), touched: true } : {});
