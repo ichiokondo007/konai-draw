@@ -12,6 +12,7 @@ import { releasedWords, unreleasedWords } from '../src/core/mermaidNotes.ts';
 import { mermaidParts } from '../src/core/mermaidParts.ts';
 import { centerOf, outerBounds, rotatePoint, unionOuterBounds } from '../src/core/rotate.ts';
 import { withRoute } from '../src/core/route.ts';
+import { DEFAULT_APP_STATE, parse, serialize } from '../src/core/scene.ts';
 import { pathStrokes } from '../src/core/svgPath.ts';
 import type { Box, DrawElement, LinearElement, MermaidElement } from '../src/core/types.ts';
 import { tableMeasure } from '../src/mcp/measure.ts';
@@ -410,4 +411,25 @@ test('many lines between the same two boxes: their words are over no other line 
   }
   // A message's words over the lifeline of one between its two are as usual.
   assert.deepEqual(release('sequenceDiagram\n A->>B: x\n B->>C: y\n A->>C: the long way round').kinds?.map((k) => k.kind), ['sequence']);
+});
+
+test('a diagram kept with no line colour (0.9.10) is read with one that is seen on its paper; released, its boxes have their outlines', () => {
+  const made = placed('flowchart LR\n  a[One] --> b{Two}');
+  const kept = (paper: string) => parse(serialize(made.map((e) => ({ ...e, strokeColor: 'transparent' })), { ...DEFAULT_APP_STATE, viewBackgroundColor: paper }));
+  for (const [paper, ink] of [['#ffffff', '#1e1e1e'], ['#1f2937', '#ffffff']]) {
+    const read = kept(paper);
+    assert.ok(read.ok);
+    assert.equal(read.elements[0].strokeColor, ink);
+    const out = run(read.elements, [RELEASE], { background: paper }).elements;
+    assert.ok(['a', 'b', 'a>b'].every((k) => by(out, k).strokeColor === ink), out.map((e) => e.strokeColor).join());
+  }
+});
+test('no line colour is refused for a diagram: update by an agent, a theme laid on it', () => {
+  const made = placed('flowchart LR\n  a --> b');
+  const r = applyOps(made, [{ op: 'update', id: 'plan', set: { strokeColor: 'transparent' } }], ctx());
+  assert.ok(!r.ok && /mermaid cannot take/.test(r.error));
+  const theme = { id: 'bare', name: 'bare', roles: Object.fromEntries(['box', 'frame', 'line', 'text', 'note', 'accent'].map((k) => [k, { strokeColor: 'transparent' }])) };
+  const themes = [theme];
+  assert.equal(run(made, [{ op: 'theme', name: 'bare', restyle: true }], { themes }).elements[0].strokeColor, '#1e1e1e');
+  assert.equal(run([], [{ op: 'theme', name: 'bare' }, { op: 'mermaid', text: 'flowchart LR\n  a --> b' }], { themes }).elements[0].strokeColor, '#1e1e1e');
 });

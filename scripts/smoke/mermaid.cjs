@@ -59,6 +59,55 @@ module.exports = async function mermaid(ctx) {
   }
   check('editor: closed with nothing written, it asks nothing and makes nothing', await askedIn([], () => key('Escape')) === 0 && !(await isOpen()) && (await els()).length === 0 && await js(`document.activeElement.id === 'canvas'`));
 
+  // ---- After a shape with no line ----
+  // The next shape's line may be なし (picked in the panel, or by the palette's 色鉛筆; kept for the next start): a
+  // diagram drawn with that had its light grounds alone, no lines and no words.
+  {
+    const NEXT = `window.__konaiDebug.state.currentStyle`;
+    const styleWas = await js(`JSON.stringify(${NEXT})`);
+    /** Dark pixels of the preview: all of them, and those of the words in the sample's first box (the left end, half way down). */
+    const seen = () => js(`(() => { const c = document.getElementById('mermaid-editor-preview'), d = ${PIXELS}, w = c.width, dark = []; let l = w, r = 0, t = c.height, b = 0;
+      for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 300) { const x = (i / 4) % w, y = Math.floor(i / 4 / w); dark.push([x, y]); l = Math.min(l, x); r = Math.max(r, x); t = Math.min(t, y); b = Math.max(b, y); }
+      const by = r - l, mid = (t + b) / 2; return { all: dark.length, words: dark.filter(([x, y]) => x > l + by * 0.03 && x < l + by * 0.15 && Math.abs(y - mid) < by * 0.012).length }; })()`);
+    /** Dark pixels of a picture. */
+    const darkOf = (src) => js(`(async () => { const img = new Image(); img.src = ${J(src)}; await img.decode(); const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, 9999, 9999); c.drawImage(img, 0, 0); const d = c.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] + d[i + 1] + d[i + 2] < 300) n++; return n; })()`);
+    const pictures = async (scene) => {
+      const png = await js(`window.__konaiDebug.exportDrawing(${J(scene)}, { format: 'png', scale: 1 })`), svg = await js(`window.__konaiDebug.exportDrawing(${J(scene)}, { format: 'svg' })`);
+      return [await darkOf(png.png), await darkOf(`data:image/svg+xml;base64,${Buffer.from(svg.svg).toString('base64')}`)];
+    };
+    const start = async () => { await menu('new'); await js(`(() => { const s = window.__konaiDebug.state; s.background = '#ffffff'; document.getElementById('canvas').focus(); })()`); };
+    const ways = {
+      '線の色の透明': async () => { await key('r'); await click('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="transparent"]'); },
+      'パレットの色鉛筆': async () => { await key('r'); await click('#palette-button'); await click('#palette-modes [data-mode="pencil"]'); await click('#palette-grid button'); await click('#palette-button'); },
+    };
+    await start();
+    await js(`Object.assign(${NEXT}, { strokeColor: '#1e1e1e' })`);
+    await openNew();
+    const usual = await seen();
+    await key('Escape');
+    for (const [way, choose] of Object.entries(ways)) {
+      await start();
+      await js(`Object.assign(${NEXT}, { strokeColor: '#1e1e1e' })`);
+      await choose();
+      const next = await js(`${NEXT}.strokeColor`);
+      await openNew();
+      const now = await seen();
+      await shot(`no-line-${Object.keys(ways).indexOf(way)}.png`);
+      check(`editor: after a shape's ${way}, the preview has its lines and its words`, next === 'transparent' && usual.words > 30 && now.all > usual.all * 0.8 && now.words > usual.words * 0.6, J([next, usual, now]));
+      await click('#mermaid-editor-run');
+      await until('the diagram is on the canvas', `window.__konaiDebug.state.elements.length === 1`);
+      const [el] = await els(), drawn = await pictures(await js(`window.__konaiDebug.sceneText()`));
+      check(`editor: … and so has the diagram that is put, in a PNG and in an SVG`, el.strokeColor !== 'transparent' && drawn.every((n) => n > 1000), J([el.strokeColor, drawn]));
+    }
+    // A drawing kept with such a diagram in it (0.9.10): its lines are there when it is read.
+    const kept = JSON.parse(await js(`window.__konaiDebug.sceneText()`));
+    kept.elements[0].strokeColor = 'transparent';
+    const drawn = await pictures(J(kept));
+    check('editor: a diagram kept with no line colour is drawn with its lines', drawn.every((n) => n > 1000), J(drawn));
+    await js(`Object.assign(${NEXT}, ${styleWas})`);
+    await start();
+  }
+
   // ---- Errors ----
   await openNew();
   const before = await ink();
