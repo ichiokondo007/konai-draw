@@ -1,0 +1,164 @@
+[
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "key": "mcu",
+   "x": 0,
+   "y": 0,
+   "width": 240,
+   "height": 560,
+   "labels": {
+    "top": "マイコン（Pico）"
+   },
+   "ports": {
+    "right": [
+     "3V3",
+     "GP0",
+     "GP1",
+     "GND",
+     "GND",
+     "GP15",
+     "3V3",
+     "GP16",
+     "GND"
+    ]
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "key": "oled",
+   "x": 480,
+   "y": 0,
+   "width": 240,
+   "height": 240,
+   "labels": {
+    "top": "有機 EL ディスプレイ"
+   },
+   "ports": {
+    "left": [
+     "VCC",
+     "SDA",
+     "SCL",
+     "GND"
+    ]
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "key": "pir",
+   "x": 480,
+   "y": 290,
+   "width": 240,
+   "height": 150,
+   "labels": {
+    "top": "人感センサー"
+   },
+   "ports": {
+    "left": [
+     "GND",
+     "OUT",
+     "VIN"
+    ]
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "key": "buz",
+   "x": 480,
+   "y": 490,
+   "width": 240,
+   "height": 110,
+   "labels": {
+    "top": "ブザー"
+   },
+   "ports": {
+    "left": [
+     "＋",
+     "−"
+    ]
+   }
+  }
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "fromPort": "3V3",
+  "to": "oled",
+  "toPort": "VCC",
+  "kind": "line"
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "fromPort": "GP0",
+  "to": "oled",
+  "toPort": "SDA",
+  "kind": "line"
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "fromPort": "GP1",
+  "to": "oled",
+  "toPort": "SCL",
+  "kind": "line"
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "fromPort": "GND",
+  "to": "oled",
+  "toPort": "GND",
+  "kind": "line"
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "fromPort": "GND",
+  "to": "pir",
+  "toPort": "GND",
+  "kind": "line"
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "fromPort": "GP15",
+  "to": "pir",
+  "toPort": "OUT",
+  "kind": "line"
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "fromPort": "3V3",
+  "to": "pir",
+  "toPort": "VIN",
+  "kind": "line"
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "fromPort": "GP16",
+  "to": "buz",
+  "toPort": "＋",
+  "kind": "line"
+ },
+ {
+  "op": "connect",
+  "from": "mcu",
+  "fromPort": "GND",
+  "to": "buz",
+  "toPort": "−",
+  "kind": "line"
+ }
+]

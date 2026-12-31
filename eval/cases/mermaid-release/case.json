@@ -1,0 +1,122 @@
+{
+ "id": "mermaid-release",
+ "order": 49,
+ "title": "Mermaid 図を解除して手直しする",
+ "kind": "修正",
+ "features": [
+  "mermaid 操作の release",
+  "解除のあとの key での差分更新"
+ ],
+ "uses": "mermaid release",
+ "prompt": "この図の中の、備品購入の流れ（Mermaid で置いてある図）を、箱と矢印を 1 つずつ動かせるように、普通の図形に解除してください。そのうえで手直しします。①「申請者へ戻す」の箱だけを赤にします。②「検収」の名前を「検収・動作確認」に変えます。③「検収・動作確認」から矢印を引いて、新しい箱「資産台帳に登録」を足します。左にあるメモは、そのまま残してください。",
+ "edit": {
+  "mermaid": "released",
+  "othersFixed": true
+ },
+ "expect": {
+  "boxes": [
+   {
+    "name": "apply",
+    "text": [
+     "申請"
+    ]
+   },
+   {
+    "name": "check",
+    "text": [
+     "上長の確認"
+    ],
+    "shape": [
+     "diamond"
+    ]
+   },
+   {
+    "name": "buy",
+    "text": [
+     "購買部が発注"
+    ]
+   },
+   {
+    "name": "back",
+    "text": [
+     "申請者へ戻す"
+    ]
+   },
+   {
+    "name": "receive",
+    "text": [
+     "検収・動作確認"
+    ],
+    "was": [
+     "検収"
+    ]
+   },
+   {
+    "name": "pay",
+    "text": [
+     "支払い台帳"
+    ],
+    "shape": [
+     "cylinder"
+    ]
+   },
+   {
+    "name": "asset",
+    "text": [
+     "資産台帳に登録"
+    ]
+   }
+  ],
+  "links": [
+   [
+    "apply",
+    "check"
+   ],
+   [
+    "check",
+    "buy"
+   ],
+   [
+    "check",
+    "back"
+   ],
+   [
+    "buy",
+    "receive"
+   ],
+   [
+    "receive",
+    "pay"
+   ],
+   [
+    "receive",
+    "asset"
+   ]
+  ],
+  "linkTexts": [
+   [
+    "check",
+    "buy",
+    [
+     "承認"
+    ]
+   ],
+   [
+    "check",
+    "back",
+    [
+     "却下"
+    ]
+   ]
+  ],
+  "exact": true,
+  "red": [
+   "back"
+  ],
+  "texts": [
+   [
+    "10 万円以上は部長も確認"
+   ]
+  ]
+ }
+}

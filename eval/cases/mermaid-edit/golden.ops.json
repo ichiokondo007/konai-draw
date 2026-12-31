@@ -1,0 +1,7 @@
+[
+ {
+  "op": "mermaid",
+  "key": "dev-flow",
+  "text": "flowchart LR\n  req([依頼]) --> design[設計]\n  design --> build[実装]\n  build --> review[レビュー]\n  review --> test{テスト}\n  test -->|合格| ship[リリース]\n  test -->|やり直し| build\n  ship --> watch[監視]"
+ }
+]

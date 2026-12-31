@@ -1,0 +1,141 @@
+{
+ "id": "wiring-parts",
+ "order": 50,
+ "title": "ピンのある部品の配線図",
+ "kind": "配線図",
+ "features": [
+  "guide（ports）",
+  "ピン（接続点）どうしをつなぐ線"
+ ],
+ "uses": "guide",
+ "prompt": "電子工作の手順書に載せる配線図を描いてください。部品は、マイコン（Pico）、有機 EL ディスプレイ、人感センサー、ブザー の 4 つです。各部品には、縁に付いたピンを名前つきで描いてください。マイコンのピンは 3V3・GP0・GP1・GP15・GP16・GND、ディスプレイは VCC・SDA・SCL・GND、人感センサーは VIN・OUT・GND、ブザーは ＋・− です。配線は、3V3 → ディスプレイの VCC、3V3 → 人感センサーの VIN、GP0 → ディスプレイの SDA、GP1 → ディスプレイの SCL、GP15 → 人感センサーの OUT、GP16 → ブザーの ＋、そしてディスプレイの GND・人感センサーの GND・ブザーの − はどれもマイコンの GND です。どのピンとどのピンがつながるかが、線を目で追って分かるようにしてください。",
+ "expect": {
+  "boxes": [
+   {
+    "name": "oled",
+    "text": [
+     "有機 EL ディスプレイ",
+     "有機 EL",
+     "OLED ディスプレイ",
+     "OLED",
+     "ディスプレイ"
+    ]
+   },
+   {
+    "name": "pir",
+    "text": [
+     "人感センサー",
+     "人感センサ",
+     "PIR センサー",
+     "人感"
+    ]
+   },
+   {
+    "name": "buz",
+    "text": [
+     "ブザー",
+     "圧電ブザー"
+    ]
+   },
+   {
+    "name": "mcu",
+    "text": [
+     "マイコン",
+     "Raspberry Pi Pico",
+     "Pico マイコン",
+     "Pico"
+    ]
+   }
+  ],
+  "undirected": true,
+  "links": [
+   [
+    "mcu",
+    "oled"
+   ],
+   [
+    "mcu",
+    "pir"
+   ],
+   [
+    "mcu",
+    "buz"
+   ]
+  ],
+  "texts": [
+   [
+    "SDA"
+   ],
+   [
+    "SCL"
+   ],
+   [
+    "VIN"
+   ],
+   [
+    "GP15"
+   ],
+   [
+    "GP16"
+   ]
+  ],
+  "pinLinks": [
+   [
+    "mcu",
+    "3V3",
+    "oled",
+    "VCC"
+   ],
+   [
+    "mcu",
+    "3V3",
+    "pir",
+    "VIN"
+   ],
+   [
+    "mcu",
+    "GP0",
+    "oled",
+    "SDA"
+   ],
+   [
+    "mcu",
+    "GP1",
+    "oled",
+    "SCL"
+   ],
+   [
+    "mcu",
+    "GP15",
+    "pir",
+    "OUT"
+   ],
+   [
+    "mcu",
+    "GP16",
+    "buz",
+    "+|＋"
+   ],
+   [
+    "mcu",
+    "GND",
+    "oled",
+    "GND"
+   ],
+   [
+    "mcu",
+    "GND",
+    "pir",
+    "GND"
+   ],
+   [
+    "mcu",
+    "GND",
+    "buz",
+    "−|-|ー|－|–"
+   ]
+  ],
+  "tied": true,
+  "exact": true
+ }
+}

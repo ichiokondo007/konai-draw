@@ -25,6 +25,9 @@ export interface Steps {
   listIcons: number;
   /** list_templates calls. */
   listTemplates: number;
+  /** guide calls, and what each asked for ('': all of it). Not in older results. */
+  guide?: number;
+  guideTopics?: string[];
   /** Live sync: how often the server told the agent what the person has selected, and what the person changed (in a describe's answer, a change's note, or a change held back). */
   selectedSaid: number;
   userChangesSaid: number;
@@ -60,7 +63,7 @@ const blocks = (msg: Json): Json[] => {
 export function stepsOf(lines: readonly string[]): Steps {
   const out: Steps = {
     finished: false, stop: null, model: null, cli: null, applyOps: 0, refused: 0, ops: 0, opKinds: {}, warningsSeen: 0,
-    render: 0, renderIds: 0, describe: 0, undo: 0, listIcons: 0, listTemplates: 0, selectedSaid: 0, userChangesSaid: 0, exports: 0, exportsRefused: 0, otherTools: 0, turns: null, seconds: null, costUsd: null, tokens: null,
+    render: 0, renderIds: 0, describe: 0, undo: 0, listIcons: 0, listTemplates: 0, guide: 0, guideTopics: [], selectedSaid: 0, userChangesSaid: 0, exports: 0, exportsRefused: 0, otherTools: 0, turns: null, seconds: null, costUsd: null, tokens: null,
   };
   /** Which tool each call was, to read its answer by. */
   const calls = new Map<string, string>();
@@ -79,7 +82,7 @@ export function stepsOf(lines: readonly string[]): Steps {
         if (tool === 'apply_ops') {
           out.applyOps += 1;
           for (const op of Array.isArray(input.ops) ? input.ops : []) {
-            const kind = isObject(op) && typeof op.op === 'string' ? op.op : '?';
+            const kind = isObject(op) && typeof op.op === 'string' ? (op.op === 'mermaid' && op.release === true ? 'mermaid release' : op.op) : '?';
             out.ops += 1;
             out.opKinds[kind] = (out.opKinds[kind] ?? 0) + 1;
           }
@@ -91,6 +94,10 @@ export function stepsOf(lines: readonly string[]): Steps {
         else if (tool === 'list_icons') out.listIcons += 1;
         else if (tool === 'list_templates') out.listTemplates += 1;
         else if (tool === 'export') out.exports += 1;
+        else if (tool === 'guide') {
+          out.guide = (out.guide ?? 0) + 1;
+          out.guideTopics?.push(str(input.topic) ?? '');
+        }
         else out.otherTools += 1;
       }
     } else if (msg.type === 'user') {

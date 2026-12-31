@@ -1,0 +1,21 @@
+[
+ {
+  "op": "create",
+  "element": {
+   "type": "rectangle",
+   "key": "stock",
+   "x": 430,
+   "y": 470,
+   "width": 180,
+   "height": 80,
+   "labels": {
+    "center": "在庫サービス"
+   }
+  }
+ },
+ {
+  "op": "connect",
+  "from": "$予約 API",
+  "to": "stock"
+ }
+]

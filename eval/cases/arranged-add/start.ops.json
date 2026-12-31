@@ -1,0 +1,134 @@
+[
+ {
+  "op": "create",
+  "ref": "宿泊客",
+  "element": {
+   "type": "person",
+   "x": 20,
+   "y": 40,
+   "width": 150,
+   "height": 90,
+   "labels": {
+    "center": "宿泊客"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "予約サイト",
+  "element": {
+   "type": "rectangle",
+   "x": 60,
+   "y": 300,
+   "width": 190,
+   "height": 80,
+   "labels": {
+    "center": "予約サイト"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "予約 API",
+  "element": {
+   "type": "rectangle",
+   "x": 440,
+   "y": 250,
+   "width": 170,
+   "height": 110,
+   "labels": {
+    "center": "予約 API"
+   },
+   "style": {
+    "backgroundColor": "#ffec99",
+    "fillStyle": "hachure"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "予約 DB",
+  "element": {
+   "type": "cylinder",
+   "x": 860,
+   "y": 120,
+   "width": 170,
+   "height": 110,
+   "labels": {
+    "center": "予約 DB"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "確認メール",
+  "element": {
+   "type": "rectangle",
+   "x": 900,
+   "y": 360,
+   "width": 160,
+   "height": 70,
+   "labels": {
+    "center": "確認メール"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "ref": "管理画面",
+  "element": {
+   "type": "rectangle",
+   "x": 500,
+   "y": -30,
+   "width": 180,
+   "height": 80,
+   "labels": {
+    "center": "管理画面"
+   }
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "text",
+   "x": 230,
+   "y": -20,
+   "text": "第 1 期の範囲"
+  }
+ },
+ {
+  "op": "create",
+  "element": {
+   "type": "note",
+   "x": 60,
+   "y": 470,
+   "text": "支払いは現地で"
+  }
+ },
+ {
+  "op": "connect",
+  "from": "宿泊客",
+  "to": "予約サイト"
+ },
+ {
+  "op": "connect",
+  "from": "予約サイト",
+  "to": "予約 API"
+ },
+ {
+  "op": "connect",
+  "from": "予約 API",
+  "to": "予約 DB"
+ },
+ {
+  "op": "connect",
+  "from": "予約 API",
+  "to": "確認メール"
+ },
+ {
+  "op": "connect",
+  "from": "管理画面",
+  "to": "予約 API",
+  "label": "料金を変更"
+ }
+]
