@@ -18,6 +18,7 @@ export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | Lin
 
 import type { KindRecord } from './kinds.ts';
 import type { MermaidKind } from './mermaidElement.ts';
+import type { MermaidStyle } from './mermaidLook.ts';
 import type { RoleStyle, ThemeRole } from './theme.ts';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid' | 'pencil';
@@ -61,7 +62,9 @@ export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: B
   /** A table's chosen cells' (or all its cells') alignment, weight and slant: never a next style. */
   cellAlign?: TextAlign; cellBold?: boolean; cellItalic?: boolean;
   /** A table's headers: none, its first row, its first column, or both. */
-  tableHeader?: 'none' | 'row' | 'column' | 'both' };
+  tableHeader?: 'none' | 'row' | 'column' | 'both';
+  /** Copied from a Mermaid diagram: all of its look, its theme's by role too. For another diagram only. */
+  mermaid?: MermaidStyle };
 
 export interface ElementBase extends ElementStyle {
   id: string;

@@ -62,8 +62,9 @@ export type MermaidTextPart = MermaidPlace & {
   bold: boolean;
   italic: boolean;
   underline: boolean;
-  /** The colour the diagram's text writes for it. */
+  /** The colour the diagram's text writes for it; `theme`: it is only of the theme the text names. */
   said: string | null;
+  theme?: true;
   mark: string | null;
 };
 export type MermaidPart = MermaidShapePart | MermaidTextPart;
@@ -181,13 +182,15 @@ function tellSaid(parts: readonly MermaidPart[], others: readonly (readonly Merm
     const everywhere = (value: unknown, of: (q: MermaidPart) => unknown): boolean => value !== null && value !== undefined && same.every((q) => q !== undefined && of(q) === value);
     if (p.type === 'text') {
       p.sizeSaid = everywhere(p.size, (q) => q.type === 'text' && q.size);
-      if (!theme && !everywhere(p.said, (q) => q.type === 'text' && q.said)) p.said = null;
+      if (p.said !== null && !everywhere(p.said, (q) => q.type === 'text' && q.said)) { if (theme) p.theme = true; else p.said = null; }
       continue;
     }
-    for (const k of ['stroke', 'fill'] as const) {
+    for (const k of ['fill', 'stroke'] as const) {
       const mine = p[k];
       if (!mine) continue;
-      const itself = everywhere(mine.value, (q) => q.type === 'shape' && q[k]?.value);
+      // (The boxes of a mind map have no lines in some themes: of one whose fill the text writes, those that have a line tell.)
+      const lines = k === 'stroke' && p.thing?.section === 'mindmap-nodes' && p.fill?.said && !p.fill.theme ? same.flatMap((q) => (q?.type === 'shape' && q.stroke ? [q.stroke.value] : [])) : [];
+      const itself = lines.length && mine.value !== null ? lines.every((v) => v === mine.value) : everywhere(mine.value, (q) => q.type === 'shape' && q[k]?.value);
       mine.said = itself || (theme && mine.value !== null);
       mine.theme = mine.said && !itself;
     }

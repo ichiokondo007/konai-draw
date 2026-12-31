@@ -33,7 +33,7 @@ to connect them). A wiring sketch (parts with pins) is made with create and conn
   diagram instead.
 - flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram and classDiagram are read; anything else, or a line
   that cannot be read, is refused with its line number. The text says the direction. Its colours
-  show; update's strokeColor colours the rest.
+  show; update's style colours the rest.
 - To change it: describe gives its text; give it all back, changed, with its key (or id).
 - To make it boxes, lines and texts of the drawing's own: {op:"mermaid", key, release:true} (key alone; no way back but
   undo). They are called by the names of the text (a line: "from>to"; a name with a space or ">" is changed, and the

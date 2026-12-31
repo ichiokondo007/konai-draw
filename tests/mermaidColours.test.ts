@@ -164,3 +164,14 @@ test('a theme the text names is its own, whatever its words and comments say of 
   for (const text of ['%%{init: {"theme":"forest"}}%%\nflowchart LR\n a["theme: \'\'"]', '%%{init: {"theme":"forest"}}%%\nflowchart LR\n %% theme: ""\n a', '---\nconfig:\n  theme: forest\n---\nflowchart LR\n %% {theme: ""}\n a', '---\ntitle: "x theme: \'\'"\nconfig:\n  theme: forest\n---\nflowchart LR\n a']) assert.ok((await said(text)).includes(forest), text);
   assert.deepEqual(await said('---\nconfig: {theme: ""}\n---\nflowchart LR\n a'), []);
 });
+
+test('two settings, one with the theme left empty: the last one counts', async () => {
+  const init = (theme: string) => `%%{init: {"theme":"${theme}"}}%%\n`, flow = 'flowchart LR\n a';
+  for (const head of [init('') + init('dark'), `---\nconfig:\n  theme: ""\n---\n${init('dark')}`]) assert.ok((await said(head + flow)).includes('n:a fill #23254a'), head);
+  assert.deepEqual(await said(init('dark') + init('') + flow), []);
+});
+
+test('the colours the text gives the branches of a mind map: their boxes\' fills and lines alike', async () => {
+  const all = await said('%%{init: {"themeVariables":{"cScale1":"#ff0000","cScale2":"#0000ff"}}}%%\nmindmap\n  root\n    a\n      a2\n    b\n    c');
+  assert.deepEqual(all.filter((s) => / (fill|stroke) /.test(s)).sort(), ['n:a fill #ff0000', 'n:a stroke #ff0000', 'n:a2 fill #ff0000', 'n:a2 stroke #ff0000', 'n:b fill #0000ff', 'n:b stroke #0000ff']);
+});

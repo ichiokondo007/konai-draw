@@ -80,9 +80,15 @@ module.exports = async function mermaid(ctx) {
       '線の色の透明': async () => { await key('r'); await click('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="transparent"]'); },
       'パレットの色鉛筆': async () => { await key('r'); await click('#palette-button'); await click('#palette-modes [data-mode="pencil"]'); await click('#palette-grid button'); await click('#palette-button'); },
     };
+    // The wobble of a new diagram's lines is drawn from a seed taken at random as the editor opens, and the dark pixels
+    // go with it (2296 to 3027 of the same sample). The same seed each time: the look alone can make a difference.
+    const openSeeded = async () => {
+      await js(`(() => { window.__random = Math.random; Math.random = () => 0.5; })()`);
+      try { await openNew(); } finally { await js(`(() => { Math.random = window.__random; delete window.__random; })()`); }
+    };
     await start();
     await js(`Object.assign(${NEXT}, { strokeColor: '#1e1e1e' })`);
-    await openNew();
+    await openSeeded();
     const usual = await seen();
     await key('Escape');
     for (const [way, choose] of Object.entries(ways)) {
@@ -90,7 +96,7 @@ module.exports = async function mermaid(ctx) {
       await js(`Object.assign(${NEXT}, { strokeColor: '#1e1e1e' })`);
       await choose();
       const next = await js(`${NEXT}.strokeColor`);
-      await openNew();
+      await openSeeded();
       const now = await seen();
       await shot(`no-line-${Object.keys(ways).indexOf(way)}.png`);
       check(`editor: after a shape's ${way}, the preview has its lines and its words`, next === 'transparent' && usual.words > 30 && now.all > usual.all * 0.8 && now.words > usual.words * 0.6, J([next, usual, now]));

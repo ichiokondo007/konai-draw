@@ -9,9 +9,9 @@ import { LINE_HEIGHT, createElement, measureText, pointsExtent, randomId } from 
 import type { MeasureFn, Rng } from './elements.ts';
 import { DEFAULT_FONT } from './fonts.ts';
 import { withoutClosingRepeats } from './freeshape.ts';
-import { LABEL_PADDING, labelColor, lineLabelLayout } from './labels.ts';
+import { LABEL_PADDING, canHoldLabels, labelColor, lineLabelLayout } from './labels.ts';
 import { cornerPatch, withCorner } from './look.ts';
-import { WORDS_MIDDLE } from './mermaidPaint.ts';
+import { WORDS_MIDDLE, inkForBoth, releasedFill, releasedWidth } from './mermaidPaint.ts';
 import type { Painted, PaintedShape } from './mermaidPaint.ts';
 import type { MermaidShapePart, MermaidTextPart, MermaidThing } from './mermaidParts.ts';
 import { centerOf, normalizeAngle, rotateElements } from './rotate.ts';
@@ -35,6 +35,8 @@ const EDGE_SCALE = 0.7;
 const SHRINK = 0.75;
 /** How far a line's end may lie from the box its text names, and from one it is only near, in the diagram's px. */
 const NAMED_REACH = 40, NEAR = 10;
+/** Said when words, or their shape's line, are in another colour than they were seen in. */
+export const ONE_COLOUR = 'words in another colour than the line of their shape (both are in one now)';
 /** How many of each end of a relation: the ends' marks in words (konai's lines have no such marks). */
 const CARDINALITY: Readonly<Record<string, string>> = { onlyOne: '1', zeroOrOne: '0..1', oneOrMore: '1..*', zeroOrMore: '0..*' };
 
@@ -71,7 +73,7 @@ function endsOf(mark: string | null): [string, string] | null {
 type Figure = { form: 'rect'; box: Box; radius: number } | { form: 'ellipse'; box: Box } | { form: 'strokes'; strokes: PathStroke[]; box: Box };
 /** A part with what it is drawn with. */
 type Shape = MermaidShapePart & { paint: PaintedShape };
-type Text = MermaidTextPart & { color: string };
+type Text = MermaidTextPart & { color: string; on: readonly string[] };
 /** Consecutive lines of one text. */
 interface Words { text: string; size: number; color: string; anchor: MermaidTextPart['anchor']; x: number; /** The middle of the block, across. */ y: number; first: Text; mark: string | null }
 /** What lines are tied to: a box, a frame, a lifeline — by the name the text gives it. */
@@ -80,7 +82,7 @@ interface Holder { name: string; el: DrawElement; frame: boolean }
 /** `el` as the shapes it shows. `drawn`: its text drawn, as it is painted on `paper` (the drawing's ground). */
 export function takeApart(drawn: { width: number; height: number; painted: readonly Painted[] }, el: MermaidElement, options: { paper: string; measure: MeasureFn; rng: Rng }): TakenApart {
   const { paper, measure, rng } = options, font = el.labelFont ?? DEFAULT_FONT;
-  const parts = { width: drawn.width, height: drawn.height, parts: drawn.painted.map((q): Shape | Text => (q.type === 'text' ? { ...q.part, color: q.color } : { ...q.part, ...(q.d !== undefined && q.part.form === 'path' ? { d: q.d } : {}), paint: q } as Shape)) };
+  const parts = { width: drawn.width, height: drawn.height, parts: drawn.painted.map((q): Shape | Text => (q.type === 'text' ? { ...q.part, color: q.color, on: q.on } : { ...q.part, ...(q.d !== undefined && q.part.form === 'path' ? { d: q.d } : {}), paint: q } as Shape)) };
   const scale = Math.min(el.width / parts.width, el.height / parts.height);
   const left = el.x + (el.width - parts.width * scale) / 2, top = el.y + (el.height - parts.height * scale) / 2;
   const at = ([x, y]: Point, dx = 0, dy = 0): Point => [left + (x + dx) * scale, top + (y + dy) * scale];
@@ -110,10 +112,14 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
   const styleOf = ({ paint: q }: Shape): Partial<ElementStyle> => ({
     strokeColor: q.stroke ?? 'transparent', backgroundColor: q.fill ?? 'transparent', fillStyle: q.fillStyle,
     ...(q.fillDensity === undefined ? {} : { fillDensity: q.fillDensity }), ...(q.fillAngle === undefined ? {} : { fillAngle: q.fillAngle }),
-    opacity: el.opacity, roughness: el.roughness, rounded: false, strokeStyle: q.dash, strokeWidth: q.width || Math.max(0.5, el.strokeWidth * Math.min(1, scale)),
+    opacity: el.opacity, roughness: el.roughness, rounded: false, strokeStyle: q.dash, strokeWidth: releasedWidth(q) || Math.max(0.5, el.strokeWidth * Math.min(1, scale)),
   });
-  /** Whether a shape's own words, which are in its line's colour, would be in this one. */
-  const inInk = (p: Shape, words: readonly Words[]): boolean => words.every((w) => w.color === labelColor({ strokeColor: p.paint.stroke ?? 'transparent' }));
+  /** The colour of a shape that has these words as its own, in its line's colour; null: they are to stand by themselves. */
+  const inkWith = (p: Shape, words: readonly Words[], on?: readonly string[]): string | null => {
+    const ink = inkForBoth(p.paint, words.map((w) => ({ color: w.color, on: w.first.on, part: w.first })), on);
+    if (ink !== null && (ink !== (p.paint.stroke ?? 'transparent') || words.some((w) => w.color !== labelColor({ strokeColor: ink })))) notes.add(ONE_COLOUR);
+    return ink;
+  };
 
   // ---- Shapes and words, one by one ----
 
@@ -235,9 +241,10 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
     const [only] = words, widest = only ? Math.max(...only.text.split('\n').map((l) => measure(l, only.size, font))) : 0;
     const room = (b.width - 2 * LABEL_PADDING - 0.5) / (widest || 1);
     const centred = words.length === 1 && only.anchor === 'middle' && Math.abs(only.x - b.x - b.width / 2) < 2 * scale && Math.abs(only.y - b.y - b.height / 2) < 2 * scale;
-    const labelled = centred && inInk(main!.p, words) && room >= SHRINK && (body.type === 'rectangle' || body.type === 'ellipse' || body.type === 'diamond' || body.type === 'freeshape');
+    const ink = centred && room >= SHRINK && canHoldLabels(body) ? inkWith(main!.p, words) : null, labelled = ink !== null;
     let box: DrawElement = body;
-    if (labelled) box = { ...body, labels: { center: only.text }, labelSize: Math.min(only.size, only.size * room), labelFont: font };
+    if (ink !== null) lines.forEach((e, i) => { if (e.strokeColor === body.strokeColor) lines[i] = { ...e, strokeColor: ink }; });
+    if (ink !== null && canHoldLabels(body)) box = { ...body, strokeColor: ink, labels: { center: only.text }, labelSize: Math.min(only.size, only.size * room), labelFont: font };
     box = named(box, name);
     const texts = labelled ? [] : words.map((w) => {
       const row = w.first.role.includes('attribute-');
@@ -258,9 +265,9 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
     const figures = all.filter(({ f }) => closed(f));
     if (!figures.length) return;
     const b = union(figures.map(({ f }) => f.box)), [outer] = figures, ground = figures.findLast(({ p }) => p.paint.fill !== null)?.p ?? outer.p;
-    const words = wordsOf(t.texts), title = inInk(outer.p, words) ? words.map((w) => w.text).join('\n') : '';
+    const words = wordsOf(t.texts), ink = inkWith(outer.p, words), title = ink !== null ? words.map((w) => w.text).join('\n') : '';
     const frame = boxShape('rectangle', b, { ...outer.p, paint: { ...ground.paint, stroke: outer.p.paint.stroke, width: outer.p.paint.width, dash: outer.p.paint.dash } }, outer.f.form === 'rect' ? outer.f.radius : 0);
-    const made = named({ ...frame, backgroundColor: ground.paint.paper ? 'transparent' : frame.backgroundColor, ...(title ? { labels: { topLeft: title }, labelSize: words[0].size / EDGE_SCALE, labelFont: font } : {}) }, name);
+    const made = named({ ...frame, ...(ink === null ? {} : { strokeColor: ink }), backgroundColor: releasedFill(outer.p.paint, ground.paint.fill, ground.paint.paper), ...(title ? { labels: { topLeft: title }, labelSize: words[0].size / EDGE_SCALE, labelFont: font } : {}) }, name);
     // (The lines between the parts of a state that run side by side.)
     const lines: DrawElement[] = [...all.filter(({ f }) => !closed(f)).flatMap(({ p, f }) => shapes(p, f)), ...(title ? [] : words.map((w) => named(textElement(w), name === undefined ? undefined : `${name}#title`)))], group = lines.length ? randomId(rng) : null;
     out.push(...[made, ...lines].map((e) => inGroup(e, group)));
@@ -279,10 +286,10 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
       const words = wordsOf(mine.texts), b = union(mine.shapes.flatMap((p) => { const f = figure(p); return f ? [f.box] : []; }));
       const size = words[0]?.size ?? 14 * scale, wide = Math.max(b.width, 48 * scale, ...words.flatMap((w) => w.text.split('\n').map((l) => measure(l, w.size, font) + 2 * LABEL_PADDING + 1)));
       const tall = Math.max(b.height, ...words.map((w) => w.y + (w.text.split('\n').length * size * LINE_HEIGHT) / 2 - b.y));
-      const body = mine.shapes.find((p) => p.form === 'ellipse') ?? mine.shapes[0], own = inInk(body, words);
-      const person: ShapeElement = { ...boxShape('rectangle', { x: b.x + b.width / 2 - wide / 2, y: b.y, width: wide, height: tall }, body), shape: 'person', ...(words.length && own ? { labels: { center: words.map((w) => w.text).join('\n') }, labelSize: size, labelFont: font } : {}) };
+      const body = mine.shapes.find((p) => p.form === 'ellipse') ?? mine.shapes[0], own = inkWith(body, words, body.paint.fill === null || body.paint.paper ? undefined : [body.paint.ground ?? body.paint.fill]);
+      const person: ShapeElement = { ...boxShape('rectangle', { x: b.x + b.width / 2 - wide / 2, y: b.y, width: wide, height: tall }, body), ...(own === null ? {} : { strokeColor: own }), shape: 'person', ...(words.length && own !== null ? { labels: { center: words.map((w) => w.text).join('\n') }, labelSize: size, labelFont: font } : {}) };
       const made = inGroup(named(person, key), group);
-      out.push(made, ...(own ? [] : words.map((w) => inGroup(textElement(w), group))));
+      out.push(made, ...(own !== null ? [] : words.map((w) => inGroup(textElement(w), group))));
       holders.push({ name: key, el: made, frame: false });
       return made;
     };
@@ -401,8 +408,8 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
     const self = !!from && from.el.id === to?.el.id;
     let line: LinearElement = lineThrough(type, stroke, styleOf(way), way.seed);
     // (A line's label is in its colour: words in another stand by themselves.)
-    const mine = inInk(way, label);
-    line = { ...line, startArrowhead: heads.start, endArrowhead: heads.end, arrowheadSize: scale < 1.6 ? 'small' : 'medium',
+    const ink = words && !self ? inkWith(way, label) : null, mine = ink !== null;
+    line = { ...line, ...(ink === null ? {} : { strokeColor: ink }), startArrowhead: heads.start, endArrowhead: heads.end, arrowheadSize: scale < 1.6 ? 'small' : 'medium',
       ...(words && !self && mine ? { label: words, labelSide: isMessage ? 'beside' : 'on', labelSize: (label[0]?.size ?? 14 * scale), labelFont: font } : {}) };
     if (words && !self && mine && !isMessage && label.length) seen.set(line.id, [label[0].x, label[0].y]);
     if (self && from) line = inGroup(line, groupOf(from));
@@ -422,7 +429,7 @@ export function takeApart(drawn: { width: number; height: number; painted: reado
       const bound = tie(holder, end === 'start' ? first : last, end === 'start' ? stroke.points[1] : stroke.points[stroke.points.length - 2]);
       slots[i] = [circle, end === 'start' ? { ...line, startBinding: bound } : { ...line, endBinding: bound }];
     }
-    const lineInk = labelColor({ strokeColor: way.paint.stroke ?? 'transparent' });
+    const lineInk = labelColor(line);
     const apart = (end: string): string | undefined => (key === undefined ? undefined : `${key.replace('>', '-')}#${end}`);
     if (words && !self && !mine) {
       const group = line.groupIds?.[0] ?? randomId(rng), text = textElement({ ...label[0], text: words });

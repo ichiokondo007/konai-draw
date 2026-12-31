@@ -101,8 +101,8 @@ export async function loadMermaid(texts: readonly string[] = []): Promise<void> 
   await Promise.all(texts.filter((text) => text.length <= MAX_MERMAID_TEXT).map((text) => mermaid.prepare(text).catch(() => undefined)));
 }
 
-/** Where a text says its settings: the lines at its top between two ---, and %%{…}%%; and a theme named '' in them. */
-const SETTINGS = /^\s*---[^\S\n]*\n[\s\S]*?\n\s*---|%%\{[\s\S]*?\}%%/g, EMPTY_THEME = /[{,\n]\s*["']?theme["']?\s*:\s*(""|'')/;
+/** Where a text says its settings: the lines at its top between two ---, and %%{…}%%; and the themes named in them ('' too). */
+const SETTINGS = /^\s*---[^\S\n]*\n[\s\S]*?\n\s*---|%%\{[\s\S]*?\}%%/g, THEME = /[{,\n]\s*["']?theme["']?\s*:\s*(""|'')?/g;
 /** The SVG's own style: it has the theme's colours. */
 const styleOf = (svg: string): string => /^<svg[^>]*?\sstyle="([^"]*)"/.exec(svg)?.[1] ?? '';
 
@@ -128,8 +128,8 @@ export function renderMermaid(text: string, set: MermaidSet = {}): MermaidResult
         const two = THEMES.slice(1).map((t) => draw(t, true));
         // It names a theme when Mermaid says that it tried to where it may not; one there is, when nothing was said against it.
         const theme = two[0].warnings.some((w) => w.code === 'CONFIG_SECURE_KEY' && /"theme"/.test(w.message)) && !drawn.warnings.some((w) => w.code === 'THEME_UNAVAILABLE')
-          // (Nor is null or a number a name — it is drawn as ours is —, or an empty one.)
-          && styleOf(drawn.svg) === styleOf(draw({ theme: 'forest', bigger: 0 }, false).svg) && !EMPTY_THEME.test((text.match(SETTINGS) ?? []).join('\n'));
+          // (Nor is null or a number a name — it is drawn as ours is —, or an empty one, where the last of them is.)
+          && styleOf(drawn.svg) === styleOf(draw({ theme: 'forest', bigger: 0 }, false).svg) && [...(text.match(SETTINGS) ?? []).join('\n').matchAll(THEME)].at(-1)?.[1] === undefined;
         return { svgs: [...two, ...(theme ? [draw(THEMES[0], true)] : [])].map((d) => d.svg), theme };
       } catch {
         return null;

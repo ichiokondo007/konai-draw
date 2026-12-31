@@ -175,8 +175,18 @@ export function crossingPairs(lines: readonly LinearElement[]): [LinearElement, 
   return out.sort((p, q) => (order.get(p[0]) ?? 0) - (order.get(q[0]) ?? 0) || (order.get(p[1]) ?? 0) - (order.get(q[1]) ?? 0));
 }
 
+/** The luminances worked out so far: a drawing has few colours, looked at over and over. */
+const luminances = new Map<string, number | null>();
 /** A colour's relative luminance (the usual formula for contrast), or null when it is not #rrggbb. */
 function luminance(color: string): number | null {
+  const known = luminances.get(color);
+  if (known !== undefined) return known;
+  if (luminances.size > 1000) luminances.clear();
+  const l = luminanceOf(color);
+  luminances.set(color, l);
+  return l;
+}
+function luminanceOf(color: string): number | null {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
   if (!m) return null;
   const [r, g, b] = [m[1], m[2], m[3]].map((h) => {
