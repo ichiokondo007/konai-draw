@@ -246,6 +246,7 @@ app.whenReady().then(async () => {
     const js2 = (code) => wc2.executeJavaScript(code);
     const until2 = async (code, ms = 10000) => { const end = Date.now() + ms; for (;;) { if (await js2(code).catch(() => false)) return true; if (Date.now() > end) return false; await sleep(80); } };
     await until2(`!!window.__konaiDebug && window.__konaiDebug.started()`, 30000);
+    await until2(require('../startList.cjs'), 30000);
     // (Where there is something to choose from at its start: a new drawing.)
     await js2(`document.getElementById('works-window').hidden || document.getElementById('works-new').click()`);
     await until2(`document.getElementById('works-window').hidden`);

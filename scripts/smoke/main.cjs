@@ -89,6 +89,7 @@ app.whenReady().then(async () => {
   // Not up after 30 s: said as a failure, not gone past in silence (the step then runs on a page that is not ready).
   if (!isUp) check('the app is started within 30 s', false, `not started ${Date.now() - startFrom} ms after it was looked for`);
   else if (Date.now() - startFrom > 1000) console.log(`ok   (slow: waited ${Date.now() - startFrom} ms for: the app to be started)`);
+  for (const end = Date.now() + 30000; isUp && Date.now() < end && !(await js(require('../startList.cjs')).catch(() => false));) await sleep(100);
   await sleep(500);
   // A start with no drawing shows the list of what there is to go on with (下書きの一覧: the drafts the steps before
   // left) over a new drawing. The restore step chooses from it (restore.cjs); every other step begins as a person

@@ -134,12 +134,15 @@ app.whenReady().then(async () => {
   const started = Date.now();
   if (step !== 'held') await until(`document.title.endsWith(' — konai-draw') && document.title.startsWith('● ') === window.__konaiDebug.state.dirty`, 30000);
   const startMs = Date.now() - started;
+  // (held: the start is not over; broken: it failed. Neither shows a list.)
+  if (step !== 'held' && step !== 'broken') await until(require('../startList.cjs'), 30000);
   await sleep(500);
-  /** The autosave's timer (1 s) kept from running: what is written then is written by a save or a closing alone. */
-  const noTimer = () => js(`(() => { const st = window.setTimeout; window.__st = st; window.setTimeout = (f, ms, ...a) => (ms === 1000 ? 0 : st(f, ms, ...a)); })()`);
+  /** The autosave's timers (1 s, 3 s) kept from running: what is written then is written by a save or a closing alone. */
+  const noTimer = () => js(`(() => { const st = window.setTimeout; window.__st = st; window.setTimeout = (f, ms, ...a) => (ms === 1000 || ms === 3000 ? 0 : st(f, ms, ...a)); })()`);
   const now = () => js(`(() => { const s = window.__konaiDebug.state; return { file: s.filePath, dirty: s.dirty, title: document.title, draft: window.__konaiDebug.workName(), list: document.getElementById('works-window').hidden ? null : [...document.querySelectorAll('#works-window .wk-card')].map((c) => c.dataset.kind + ':' + c.querySelector('.wk-name').textContent).join(' | '), name: (document.getElementById('doc-name-mark').hidden ? '' : '● ') + document.getElementById('doc-name-text').textContent, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent, bar: document.getElementById('notice-bar').hidden ? '' : document.getElementById('notice-words').textContent, barButtons: document.getElementById('notice-bar').hidden ? '' : [...document.querySelectorAll('#notice-bar button')].map((b) => b.textContent).join('/') }; })()`);
   const draw = async (word, x) => { await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: ${x}, y: 300, width: 160, height: 80, labels: { center: ${JSON.stringify(word)} } } }])`); await sleep(150); };
-  const menu = async (name) => { wc.send('menu', name); await sleep(1000); };
+  /** A menu command, waited for until it has run to its end. */
+  const menu = async (name) => { const done = await js('window.__konaiDebug.menuDone()'); wc.send('menu', name); await until(`window.__konaiDebug.menuDone() > ${done}`, 20000); await sleep(150); };
   /** 保存 from the menu, waited for until the drawing is saved (or 15 s are over). */
   const save = async () => { wc.send('menu', 'save'); await until(`window.__konaiDebug.state.dirty === false && document.title.startsWith('● ') === false`, 15000); await sleep(200); };
   /** 開く from the menu, the person choosing `file`. */

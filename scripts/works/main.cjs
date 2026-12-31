@@ -114,6 +114,7 @@
 //   flush-fails           drawn on after the page said it may close, and the last write fails: asked
 //   save-hangs            asked, "save", and the file never gets written: × asks anew, "do not save" closes
 //   prefs-late            the preferences asked to be saved as the window closes are written before the app is gone
+//   draw-on               drawn on and on, never a pause: kept all the same, again and again
 //   md-…                  a text being written in the Mermaid editor (scripts/works/mermaidDraft.cjs)
 //   other-case            (Windows) the file named in letters of another case: it is the same file, opened with its changes
 const { app, BrowserWindow, dialog, ipcMain } = require('electron');
@@ -290,9 +291,15 @@ app.whenReady().then(async () => {
   }
   // The start is over (a new drawing, or the list to choose from), and the title is set as the drawing is.
   await until(`window.__konaiDebug?.started() && document.title.endsWith(' — konai-draw') && document.title.startsWith('● ') === window.__konaiDebug.state.dirty`, 60000);
+  await until(require('../startList.cjs'), 60000);
   await sleep(300);
   const now = () => js(`(() => { const d = window.__konaiDebug, s = d.state; return { file: s.filePath, dirty: s.dirty, title: document.title, texts: s.elements.map((el) => el.labels?.center).filter(Boolean).sort().join(','), pictures: Object.keys(d.images.files()).sort().join(','), work: d.workId(), name: d.workName(), count: s.elements.length, toast: document.getElementById('toast').hidden ? '' : document.getElementById('toast').textContent, bar: document.getElementById('notice-bar').hidden ? '' : document.getElementById('notice-words').textContent, barKind: document.getElementById('notice-bar').hidden ? '' : document.getElementById('notice-bar').dataset.kind, barButtons: document.getElementById('notice-bar').hidden ? '' : [...document.querySelectorAll('#notice-bar button')].map((b) => b.textContent).join('/') }; })()`);
   const draw = async (word, x) => { await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: ${x}, y: 300, width: 160, height: 80, labels: { center: ${JSON.stringify(word)} } } }])`); await sleep(150); };
+  /**
+   * From here on the page sees no pause of a second: the autosave's timer for one never runs, as while changes come
+   * faster than that. (`__soon`: ms, in place of the 3 s it is due after at the latest; `__due`: how often it was.)
+   */
+  const noPause = () => js(`(() => { const st = window.setTimeout; window.__due = 0; window.setTimeout = (f, ms, ...a) => (ms === 1000 ? 0 : ms === 3000 ? st(() => { window.__due++; f(); }, window.__soon ?? ms) : st(f, ms, ...a)); })()`);
   /** A menu command, waited for until it has run to its end. */
   const menu = async (name) => { const done = await js('window.__konaiDebug.menuDone()'); wc.send('menu', name); await until(`window.__konaiDebug.menuDone() > ${done}`, 20000); await sleep(150); };
   /**
@@ -779,8 +786,8 @@ app.whenReady().then(async () => {
     const choose = (word) => js(`(() => { const d = window.__konaiDebug; d.select([d.state.elements.find((el) => el.labels?.center === ${JSON.stringify(word)}).id]); document.getElementById('canvas').focus(); })()`);
     /** 開く from the menu, the person choosing `file` (`as`: the path the drawing is to have then). */
     const open = async (file, as = file) => { stub.nextOpen = { canceled: false, filePaths: [file] }; await menu('open'); stub.nextOpen = null; await until(`window.__konaiDebug.state.filePath === ${JSON.stringify(as)}`, 15000); await sleep(300); };
-    /** The autosave's timer (1 s) kept from running: what is kept then is written by a question, a save or an ending alone. */
-    const noTimer = () => js(`(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => (ms === 1000 ? 0 : st(f, ms, ...a)); })()`);
+    /** The autosave's timers (1 s, 3 s) kept from running: what is kept then is written by a question, a save or an ending alone. */
+    const noTimer = () => js(`(() => { const st = window.setTimeout; window.setTimeout = (f, ms, ...a) => (ms === 1000 || ms === 3000 ? 0 : st(f, ms, ...a)); })()`);
     /** A question stays on the screen from here on, until `answer()` — the person has not answered yet. */
     const hold = () => { let answer; stub.hold = new Promise((r) => { answer = r; }); return () => { stub.hold = null; answer(); }; };
     const noQuestion = () => until(`!window.__konaiDebug.asking()`, 10000);
@@ -1669,7 +1676,7 @@ app.whenReady().then(async () => {
     };
   } else if (step.startsWith('md-')) {
     await require('./mermaidDraft.cjs')({
-      step, win, js, until, waitFor, check, kept, profile, stub, held, slowDisk, sleep, draw, menu, first, said, pick, drop, now, esc, onDisk, F, work,
+      step, win, js, until, waitFor, check, kept, profile, stub, held, slowDisk, sleep, noPause, draw, menu, first, said, pick, drop, now, esc, onDisk, F, work,
       end: (how) => { ending = how.ending ?? ending; closeBy = how.closeBy ?? null; afterClose = how.afterClose ?? null; },
       // Killed: what was checked is said first.
       gone: async () => { console.log(`END ${failures.length} failed`); await die(); },
@@ -1741,6 +1748,14 @@ app.whenReady().then(async () => {
     check('the draft it wrote is kept, with its name, once the write is over', await waitFor(() => onDiskNames() === '無題 1=more,one / 無題 2=two / 無題 3=three', 15000), onDiskNames());
     await sleep(1000);
     check('and stays', onDiskNames() === '無題 1=more,one / 無題 2=two / 無題 3=three', onDiskNames());
+  } else if (step === 'draw-on') {
+    await noPause();
+    await js(`(() => { let n = 0; window.__drawing = setInterval(() => window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', x: 240 + (n % 8) * 20, y: 300, width: 160, height: 80, labels: { center: 'n' + n++ } } }]), 200); })()`);
+    const drawn = () => (kept.latest(profile)?.meta ? JSON.parse(kept.latest(profile).text).elements.length : 0);
+    check('drawn on and on without a pause: the drawing is kept all the same', await waitFor(() => drawn() > 0), String(drawn()));
+    const before = drawn();
+    check('… and again, while the drawing goes on', await waitFor(() => drawn() > before), `${before} ${drawn()}`);
+    await js(`clearInterval(window.__drawing)`);
   } else if (step === 'elsewhere') {
     // ---- a file's changes the app kept (its work, in the list), and that file open in another window: the work is not read into this one ----
     const ONE = '01JGQ2X4ABCDEFGHJKMNPQRSTV';

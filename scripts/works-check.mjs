@@ -214,6 +214,13 @@ if (wanted('kill')) {
   check('this konai-draw writes nothing of the old autosave', !['autosave.konai', 'autosave-file.json', 'autosave-images'].some((name) => existsSync(join(profile, name))), readdirSync(profile).join(' '));
 }
 
+// ---- drawn on without a pause ----
+if (wanted('draw-on')) {
+  const profile = join(dir, 'draw-on');
+  mkdirSync(profile);
+  start('draw-on', profile);
+}
+
 // ---- the list of drafts: two drafts, choosing, 捨てる, the names; nothing to choose from ----
 if (wanted('drafts')) {
   const profile = join(dir, 'drafts');
@@ -497,6 +504,8 @@ if (wanted('windows')) {
   run('md-saved', ['md-saved', 'md-saved-after']);
   run('md-close', ['md-close']);
   run('md-end', ['md-end']);
+  run('md-typing', ['md-typing']);
+  run('md-drop-fails', ['md-drop-fails']);
   run('md-windows', ['md-windows']);
   if (wanted('md-throw')) {
     const profile = join(dir, 'md-throw');

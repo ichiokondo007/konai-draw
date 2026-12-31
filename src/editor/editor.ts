@@ -69,6 +69,7 @@ import type { EndHandle, SelectionFrame } from '../render.ts';
 import { createImageStore } from '../imageStore.ts';
 import { createMermaidStore } from '../mermaidStore.ts';
 import type { MermaidStore } from '../mermaidStore.ts';
+import { createAutosaveTimer } from '../core/autosaveTimer.ts';
 import type { MermaidDraft } from '../core/mermaidDraft.ts';
 import type { ImageStore } from '../imageStore.ts';
 import type { KonaiApi } from '../konai-api.ts';
@@ -88,7 +89,8 @@ export type { Tool } from '../core/tools.ts';
 export { isTool } from '../core/tools.ts';
 
 const APP_NAME = 'konai-draw';
-const AUTOSAVE_DELAY = 1000;
+/** The drawing is written this long after the last change (ms) — and, changed on and on without such a pause, at the latest this long after the first. */
+const AUTOSAVE_DELAY = 1000, AUTOSAVE_MOST = 3000;
 /** How long a work's small picture is waited for when its drawing is left or its window closes (ms): one that takes longer is left out. */
 const THUMB_WAIT_MS = 800;
 /** How long a closing window waits for that picture, drawn and written, once the drawing itself is kept (ms): it is given up then. */
@@ -859,7 +861,7 @@ export function createEditor(): Editor {
   });
   const images = createImageStore(() => requestDraw());
   const mermaids = createMermaidStore(() => requestDraw(), frameShown);
-  let autosaveTimer: number | undefined;
+  const autosaveTimer = createAutosaveTimer(() => { void writeAutosave().catch(() => undefined); }, AUTOSAVE_DELAY, AUTOSAVE_MOST);
   let autosaveStarted = false;
   let framePending = false;
   let toastTimer: number | undefined;
@@ -1057,9 +1059,7 @@ export function createEditor(): Editor {
   }
 
   function scheduleAutosave() {
-    if (!api) return;
-    clearTimeout(autosaveTimer);
-    autosaveTimer = setTimeout(() => { void writeAutosave().catch(() => undefined); }, AUTOSAVE_DELAY);
+    if (api) autosaveTimer.changed();
   }
 
   /** The drawing's own settings as a file has them: background, view, and the diagram's direction when it has one. */
@@ -1091,16 +1091,23 @@ export function createEditor(): Editor {
   let drops = 0;
   /**
    * The text being written in the Mermaid editor (core/mermaidDraft.ts); how often it was changed; and as the work
-   * last had it — written, and as it was last sent there (a write that failed may have been done all the same).
+   * last had it — written, and whether it may be there (sent, and no write without it done since: one that failed may have been done all the same).
    */
   let draft: MermaidDraft | null = null, draftEdits = 0, draftWritten = 'null', draftSent = false;
+  /** Counts the writes handed over to the works. */
+  let handedOver = 0;
   /** The taking away of one that was given up (dropMermaidDraft). */
   let dropping: Promise<unknown> = Promise.resolve();
   const draftKey = (): string => JSON.stringify(draft);
   const changeCount = (): number => state.edits + draftEdits;
   /** What is asked of the works, one after another: the last write of a drawing that is left comes before anything of the one after it. */
   let writingWork: Promise<void> = Promise.resolve();
-  const inTurn = (job: () => Promise<void>): Promise<void> => (writingWork = writingWork.then(job).catch(() => undefined));
+  const inTurn = (job: () => Promise<void>): Promise<void> => {
+    waitingWrite = null;
+    return (writingWork = writingWork.then(job).catch(() => undefined));
+  };
+  /** The autosave that is last in that turn and not begun: it will write the drawing as it is then, so another one asked for meanwhile is this one (a slow disk: they would pile up). */
+  let waitingWrite: Promise<void> | null = null;
   /**
    * A small picture of the drawing as it is in this moment (a PNG's data URL), for its work's card; null: nothing
    * to show, it could not be drawn — or not within THUMB_WAIT_MS (what waits for it waits no longer).
@@ -1247,12 +1254,15 @@ export function createEditor(): Editor {
   async function writeNow(id: string): Promise<boolean> {
     if (!api) return false;
     const no = workNo, given = drops, edits = state.edits, lacks = lacksPictures(), key = draftKey();
-    draftSent = !!draft;
+    const nth = ++handedOver, without = !draft;
+    if (draft) draftSent = true;
     const written = await api.workWrite(id, serialize(state.elements, { ...appStateNow(), ...(draft ? { mermaidDraft: draft } : {}) }), saidNow());
     if (written && no === workNo && given === drops) {
       workWritten = edits;
       workLacks = lacks;
       draftWritten = key;
+      // (Another handed over since may have the text again.)
+      if (without && nth === handedOver) draftSent = false;
     }
     return written;
   }
@@ -1283,13 +1293,23 @@ export function createEditor(): Editor {
     if (!api || !autosaveStarted) return Promise.resolve();
     // (Another drawing came while this was written: that one is written, to its own work.)
     // Best effort, as the autosave always was; a save to a file reports its errors.
-    return inTurn(async () => { for (let tries = 0; tries < 5 && !(await writeWorkOnce()); tries++); });
+    if (waitingWrite) return waitingWrite;
+    const mine = inTurn(async () => {
+      if (waitingWrite === mine) waitingWrite = null;
+      try {
+        for (let tries = 0; tries < 5 && !(await writeWorkOnce()); tries++);
+      } finally {
+        // A text that was given up is still there (the disk said no): tried until it is not — it would come back.
+        if (!draft && draftSent) autosaveTimer.again();
+      }
+    });
+    return (waitingWrite = mine);
   }
 
   async function keepWork(): Promise<'kept' | 'lost' | 'replaced'> {
     if (!api || !autosaveStarted) return 'lost';
     const no = workNo, edits = state.edits;
-    clearTimeout(autosaveTimer);
+    autosaveTimer.stop();
     await writeAutosave();
     if (no !== workNo) return 'replaced';
     return workId !== null && workWritten >= edits && !workLacks ? 'kept' : 'lost';
@@ -1303,7 +1323,7 @@ export function createEditor(): Editor {
    */
   async function dropWork(): Promise<void> {
     if (!api) return;
-    clearTimeout(autosaveTimer);
+    autosaveTimer.stop();
     const left = workId;
     // (Should the window stay after all, a draft goes on under the name it has.)
     if (!state.filePath) nameToBear = workName;
@@ -1350,13 +1370,13 @@ export function createEditor(): Editor {
   }
 
   function flushAutosave() {
-    clearTimeout(autosaveTimer);
+    autosaveTimer.stop();
     return writeAutosave();
   }
 
   function flushAtClose(): Promise<void> {
     if (!api || !autosaveStarted) return Promise.resolve();
-    clearTimeout(autosaveTimer);
+    autosaveTimer.stop();
     const no = workNo, edits = state.edits;
     // (Only for a work a list would show: a draft that is kept, a file's with changes not saved.)
     const picture = (state.filePath ? state.dirty : workKept()) ? pictureNow() : Promise.resolve(null);
