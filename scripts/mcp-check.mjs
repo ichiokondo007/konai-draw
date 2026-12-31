@@ -298,6 +298,11 @@ async function run(label, cmd, args, { full = true } = {}) {
     const sixPng = (await s.call('render', { file: 'mermaid-six.konai' }, 60000))?.content?.find((c) => c.type === 'image');
     check(`${label}: a file of Mermaid elements is exported and rendered with all six drawn`, !six?.isError && ['Web', '翌日に発送', 'CUSTOMER', '聞き取り', '待機', '+count() : int'].every((w) => sixSvg.includes(`>${w}<`))
       && !sixSvg.includes('Mermaid 図を描けません') && !!sixPng && Buffer.from(sixPng.data, 'base64').length > 20000, JSON.stringify([six, sixSvg.length, sixPng?.data.length]).slice(0, 300));
+    // A line is tied to one of them as to any shape, by its box.
+    const [first] = JSON.parse(readFileSync(join(work, 'mermaid-six.konai'), 'utf8')).elements;
+    const joined = await s.call('apply_ops', { file: 'mermaid-six.konai', ops: [{ op: 'create', element: { type: 'rectangle', key: 'box', x: first.x, y: first.y - 200 } }, { op: 'connect', key: 'tie', from: 'box', to: first.id }] });
+    const tie = JSON.parse(readFileSync(join(work, 'mermaid-six.konai'), 'utf8')).elements.find((e) => e.key === 'tie');
+    check(`${label}: connect ties a line to a Mermaid element`, !joined?.isError && tie?.endBinding?.elementId === first.id && Math.abs(tie.y + tie.points.at(-1)[1] - first.y) < 6, JSON.stringify([joined, tie]).slice(0, 400));
     // With showIds: the picture with a tag at every element, and the table of what to write for each tag.
     const plainParts = rendered?.content?.length;
     const tagged = await s.call('render', { file: 'diagram.konai', showIds: true }, 60000);

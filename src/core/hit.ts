@@ -101,6 +101,7 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6, 
     case 'note':
     case 'blur':
     case 'table':
+    case 'mermaid':
       return true;
     case 'line':
     case 'arrow':
@@ -162,8 +163,8 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6, 
 }
 
 /**
- * What the eraser takes. A picture only goes when the stroke crosses its edge: screenshots sit
- * under annotations, and erasing an arrow drawn on one must not take the screenshot with it. Likewise a
+ * What the eraser takes. A picture (or a Mermaid diagram) only goes when the stroke crosses its edge: screenshots
+ * sit under annotations, and erasing an arrow drawn on one must not take the screenshot with it. Likewise a
  * filled pen loop only goes when the stroke crosses its line, not its fill, and a freeshape (often drawn round
  * other things to group them) only when it crosses its outline, not its background.
  */
@@ -172,7 +173,7 @@ export function eraserHits(el: DrawElement, px: number, py: number, tolerance = 
     const [x, y] = unturn(el, px, py);
     return nearFreeshapeOutline(el, x, y, tolerance);
   }
-  if (el.type !== 'image') return hitTest(el, px, py, tolerance, { insideFills: false });
+  if (el.type !== 'image' && el.type !== 'mermaid') return hitTest(el, px, py, tolerance, { insideFills: false });
   const [x, y] = unturn(el, px, py);
   const b = bounds(el);
   const pts: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];
@@ -293,26 +294,34 @@ export function resizeBox(box: Box, handle: Handle, dx: number, dy: number): Box
 
 /**
  * Like resizeBox, but corner handles keep the aspect ratio: the side that changed more sets the
- * scale and the opposite corner stays put. Edge handles resize freely.
+ * scale and the opposite corner stays put. Edge handles resize freely — or, with `edges`, keep the ratio too:
+ * the middle of the opposite edge stays put.
  */
-export function resizeBoxKeepAspect(box: Box, handle: Handle, dx: number, dy: number): Box {
+export function resizeBoxKeepAspect(box: Box, handle: Handle, dx: number, dy: number, edges = false): Box {
   const free = resizeBox(box, handle, dx, dy);
-  if (handle.length !== 2 || box.width <= 0 || box.height <= 0) return free;
+  if ((handle.length !== 2 && !edges) || box.width <= 0 || box.height <= 0) return free;
   const kw = free.width / box.width, kh = free.height / box.height;
-  const k = Math.abs(kw - 1) >= Math.abs(kh - 1) ? kw : kh;
-  const width = Math.max(1, box.width * k), height = Math.max(1, box.height * k);
-  // The anchor is the corner opposite the handle, where it was before the drag.
-  const ax = handle.includes('w') ? box.x + box.width : box.x;
-  const ay = handle.includes('n') ? box.y + box.height : box.y;
+  // (An edge changes one side only: that one is the one that changed more.)
+  const k = Math.max(Math.abs(kw - 1) >= Math.abs(kh - 1) ? kw : kh, 1 / box.width, 1 / box.height);
+  const width = box.width * k, height = box.height * k;
+  // The anchor is opposite the handle, where it was before the drag.
   return {
-    x: handle.includes('w') ? ax - width : ax,
-    y: handle.includes('n') ? ay - height : ay,
+    x: handle.includes('w') ? box.x + box.width - width : handle.includes('e') ? box.x : box.x + (box.width - width) / 2,
+    y: handle.includes('n') ? box.y + box.height - height : handle.includes('s') ? box.y : box.y + (box.height - height) / 2,
     width,
     height,
   };
 }
 
-/** Fit an element into a new bounding box, scaling points and text. */
+/** The biggest box of `from`'s proportions that `to` holds, in its middle. */
+function inProportion(from: Box, to: Box): Box {
+  if (from.width <= 0 || from.height <= 0) return to;
+  const k = Math.min(to.width / from.width, to.height / from.height);
+  const width = from.width * k, height = from.height * k;
+  return { x: to.x + (to.width - width) / 2, y: to.y + (to.height - height) / 2, width, height };
+}
+
+/** Fit an element into a new bounding box, scaling points and text. A Mermaid diagram keeps its proportions, in the middle of it. */
 export function fitToBox<T extends DrawElement>(el: T, from: Box, to: Box): T {
   const sx = from.width > 0 ? to.width / from.width : 1;
   const sy = from.height > 0 ? to.height / from.height : 1;
@@ -345,7 +354,8 @@ export function fitToBox<T extends DrawElement>(el: T, from: Box, to: Box): T {
     const k = fontSize / el.fontSize;
     return { ...el, x: to.x, y: to.y, fontSize, width: el.width * k, height: el.height * k };
   }
-  return { ...el, x: to.x, y: to.y, width: to.width, height: to.height };
+  const { x, y, width, height } = el.type === 'mermaid' ? inProportion(from, to) : to;
+  return { ...el, x, y, width, height };
 }
 
 export function resize<T extends DrawElement>(el: T, handle: Handle, dx: number, dy: number): T {
@@ -371,7 +381,8 @@ const OPPOSITE: Readonly<Record<Handle, Handle>> = { nw: 'se', n: 's', ne: 'sw',
 
 /**
  * Resize one element along its own axes: the pointer's move is turned into the element's frame,
- * and the handle opposite the dragged one stays where it is on screen.
+ * and the handle opposite the dragged one stays where it is on screen. A Mermaid diagram keeps its proportions
+ * from every handle, whatever `keepAspect` says.
  */
 export function resizeRotated<T extends DrawElement>(el: T, handle: Handle, dx: number, dy: number, keepAspect = false): T {
   const angle = normalizeAngle(el.angle);
@@ -381,7 +392,8 @@ export function resizeRotated<T extends DrawElement>(el: T, handle: Handle, dx: 
   // the band's edge follows the pointer and its width stays.
   const r = framePadding(el);
   const frame = frameBox(el);
-  const resized = (keepAspect ? resizeBoxKeepAspect : resizeBox)(frame, handle, ldx, ldy);
+  const always = el.type === 'mermaid';
+  const resized = keepAspect || always ? resizeBoxKeepAspect(frame, handle, ldx, ldy, always) : resizeBox(frame, handle, ldx, ldy);
   const fitted = fitToBox(el, b0, r ? unpad(resized, r, handle) : resized);
   if (!angle) return fitted;
   const c0 = centerOf(el);

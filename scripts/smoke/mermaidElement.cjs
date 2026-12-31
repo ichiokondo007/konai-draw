@@ -1,9 +1,9 @@
-// Smoke step: the Mermaid elements — a file with one of each kind opened (their frames first, then the diagrams),
+// Smoke step: the Mermaid elements (exported before they are read too; then handled by hand, as any element) — a file with one of each kind opened (their frames first, then the diagrams),
 // drawn, the same when written again, and exported as a PNG and an SVG; a text that cannot be drawn keeps its place.
 // See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §4.
 module.exports = async function mermaidElement(ctx) {
-  const { stub, check, problems, js, els, fs, path, root, profile } = ctx;
-  const { menu, soon, frames } = require('./wait.cjs')(ctx);
+  const { stub, check, problems, js, els, fs, path, root, profile, key, drag, mouse, sleep, wc } = ctx;
+  const { menu, soon, frames, until, pointerAt } = require('./wait.cjs')(ctx);
   stub.msgResponse = 1;
   const sample = fs.readFileSync(path.join(root, 'tests', 'fixtures', 'mermaid-six.konai'), 'utf8');
   const open = async (name, text) => {
@@ -48,6 +48,104 @@ module.exports = async function mermaidElement(ctx) {
   check('mermaid elements: texts that cannot be drawn keep their elements, and stay as they were when written', (await els()).length === 3 && await js(`JSON.parse(window.__konaiDebug.sceneText()).elements.map((e) => e.code).join('§') === ${JSON.stringify(odd.elements.map((e) => e.code).join('§'))}`));
   const said = (await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(JSON.stringify(odd))}, { format: 'svg' })`)).svg;
   check('mermaid elements: they say why in their frames', (said.match(/Mermaid 図を描けません/g) ?? []).length === 2 && /行目: /.test(said) && /gantt/.test(said));
+
+  // ---- An export waits for what is not read yet ----
+  // (A theme no text has asked for so far is still to be read when the export begins: not waited for, the picture
+  // would have the frame alone.)
+  const themed = (theme) => JSON.stringify({ ...odd, elements: [{ ...odd.elements[2], code: `%%{init: {"theme":"${theme}"}}%%\nflowchart LR\n  a[${theme} words] --> b` }] });
+  const waited = (await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(themed('dark'))}, { format: 'svg' })`)).svg;
+  check('mermaid elements: an SVG waits until the diagram can be drawn', waited.includes('>dark words<'), `${waited.length}`);
+  const late = await inkOf((await js(`window.__konaiDebug.exportDrawing(${JSON.stringify(themed('neutral'))}, { format: 'png', scale: 1 })`)).png);
+  check('mermaid elements: so does a PNG', late[2] > 300, late.join());
+
+  // ---- Handled by hand ----
+  // Three diagrams: one drawn, one whose text cannot be drawn, one Mermaid is still being read for (held so here).
+  const at = (id, y, code) => ({ ...odd.elements[0], id, key: id, x: 420, y, width: 300, height: 100, naturalWidth: 300, naturalHeight: 100, code });
+  const three = { ...odd, elements: [at('good', 90, 'flowchart LR\n  a --> b'), at('bad', 250, 'gantt\n  title x'), at('slow', 410, 'flowchart LR\n  c --> d')] };
+  await js(`(() => { const m = window.__konaiDebug.mermaids, get = m.get; m.get = (el) => (el.code.includes('c --> d') ? 'loading' : get(el)); })()`);
+  await open('three.konai', JSON.stringify(three));
+  await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; document.getElementById('canvas').focus(); })()`);
+  await key('v');
+  const find = async (id) => (await els()).find((e) => e.key === id);
+  const chosen = () => js(`(() => { const s = window.__konaiDebug.state; return s.elements.filter((e) => s.selectedIds.has(e.id)).map((e) => e.key).join(); })()`);
+  const frameNow = () => js(`window.__konaiDebug.frameOnScreen()`);
+  const press = async (x, y) => { mouse('mouseMove', x, y); mouse('mouseDown', x, y); mouse('mouseUp', x, y); await sleep(60); };
+  const near = (a, b, by = 1.5) => Math.abs(a - b) <= by;
+  const undo = async (n) => { for (let i = 0; i < n; i++) await key('z', ['control']); };
+  const base = JSON.stringify(await els());
+  for (const [id, what] of [['good', 'a diagram'], ['bad', 'one that cannot be drawn'], ['slow', 'one not read yet']]) {
+    const was = await find(id), cx = was.x + 150, cy = was.y + 50;
+    await press(cx, cy);
+    const picked = await chosen();
+    await drag([[cx, cy], [cx + 30, cy + 10], [cx + 60, cy + 20]]);
+    const moved = await find(id);
+    let f = await frameNow();
+    await drag([f.handles.se, [f.handles.se[0] + 20, f.handles.se[1]], [f.handles.se[0] + 60, f.handles.se[1]]]);
+    const corner = await find(id);
+    f = await frameNow();
+    await drag([f.handles.e, [f.handles.e[0] - 30, f.handles.e[1]], [f.handles.e[0] - 60, f.handles.e[1]]]);
+    const edge = await find(id);
+    f = await frameNow();
+    await drag([f.rotation, [f.center[0] + 60, f.center[1] - 60], [f.center[0] + 90, f.center[1]]]);
+    const turned = await find(id);
+    check(`mermaid elements: ${what} is picked by a press in it, moved, resized with its proportions kept (a corner and a side), and turned`,
+      picked === id && near(moved.x, was.x + 60) && near(moved.y, was.y + 20) && moved.width === 300
+      && near(corner.width, 360) && near(corner.width / corner.height, 3, 0.001) && near(corner.x, moved.x) && near(corner.y, moved.y)
+      && near(edge.width, 300) && near(edge.width / edge.height, 3, 0.001) && near(edge.y + edge.height / 2, corner.y + corner.height / 2)
+      && near(turned.angle, Math.PI / 2, 0.05) && turned.code === was.code, JSON.stringify([picked, moved, corner, edge, turned].map((e) => (typeof e === 'string' ? e : [e.x, e.y, e.width, e.height, e.angle]))));
+    await undo(4);
+  }
+  check('mermaid elements: each of these is one step back', JSON.stringify(await els()) === base);
+
+  // The panel: its colour and opacity, nothing that does nothing to it.
+  await press(570, 140);
+  const rows = () => js(`[...document.querySelectorAll('#style-panel section[data-section]')].filter((s) => !s.hidden && s.offsetParent !== null).map((s) => s.dataset.section).join()`);
+  check('mermaid elements: the panel has the colour of the lines and the opacity only', await rows() === 'strokeColor,opacity', await rows());
+  await js(`document.querySelector('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="#e03131"]').click()`);
+  await frames();
+  const red = await js(`(() => { const s = window.__konaiDebug.state, e = s.elements.find((x) => x.key === 'good'), c = document.getElementById('canvas'), k = window.devicePixelRatio || 1, d = c.getContext('2d').getImageData((e.x + 8) * k, (e.y + 8) * k, (e.width - 16) * k, (e.height - 16) * k).data; let red = 0, dark = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] > 200 && d[i + 1] < 90 && d[i + 2] < 90) red++; if (d[i] + d[i + 1] + d[i + 2] < 150) dark++; } return [e.strokeColor, red, dark]; })()`);
+  check('mermaid elements: a colour picked there is the colour of its lines and words', red[0] === '#e03131' && red[1] > 100 && red[2] === 0, red.join());
+  await js(`document.getElementById('canvas').focus()`);
+  await undo(1);
+
+  // Copied: Ctrl+D, and Ctrl+C, Ctrl+V; stacked; grouped; deleted; each undone.
+  await key('d', ['control']);
+  const twin = (await els()).at(-1);
+  await key('c', ['control']);
+  mouse('mouseMove', 950, 600); await pointerAt(950, 600);
+  await key('v', ['control']);
+  await until('the pasted diagram is there', `window.__konaiDebug.state.elements.length === 5`);
+  const list = await els(), pasted = list.at(-1);
+  check('mermaid elements: duplicated, and copied and pasted, with their text and size', twin.code === three.elements[0].code && twin.key === undefined && twin.id !== 'good' && near(pasted.x + 150, 950) && near(pasted.y + 50, 600) && pasted.code === twin.code && pasted.width === 300 && new Set(list.map((e) => e.id)).size === 5, JSON.stringify(list.slice(3)));
+  await undo(2);
+  await press(570, 140);
+  await key('Up', ['control', 'shift']);
+  const front = (await els()).map((e) => e.key).join();
+  // A box drawn round all three takes them; grouped, a press on one takes all.
+  await key('Escape');
+  await drag([[400, 80], [700, 400], [760, 540]]);
+  const boxed = await chosen();
+  await key('g', ['control']);
+  await key('Escape');
+  await press(570, 300);
+  const grouped = await chosen();
+  await key('Delete');
+  const left = (await els()).length;
+  await undo(3);
+  check('mermaid elements: brought to the front, taken by a box drawn round them, grouped, deleted — and all of it undone', front === 'bad,slow,good' && boxed === 'bad,slow,good' && grouped === 'bad,slow,good' && left === 0 && JSON.stringify(await els()) === base, [front, boxed, grouped, left].join(' / '));
+
+  // An arrow drawn from one to the other is tied to both, and follows the one that is moved.
+  await key('Escape');
+  await key('a');
+  await drag([[721, 300], [850, 250], [850, 141], [722, 141]]);
+  const ends = async () => { const l = (await els()).find((e) => e.type === 'arrow'); const p = l.points.at(-1); return { from: l.startBinding?.elementId, to: l.endBinding?.elementId, end: [l.x + p[0], l.y + p[1]] }; };
+  const tied = await ends();
+  await key('v');
+  await key('Escape');
+  await press(500, 110);
+  await drag([[500, 110], [480, 130], [440, 150]]);
+  const after = await ends(), there = await find('good');
+  check('mermaid elements: an arrow is tied to their boxes and follows when one is moved', tied.from === 'bad' && tied.to === 'good' && after.to === 'good' && there.x === 360 && near(tied.end[1], 194) && near(after.end[1], there.y + 104) && after.end[0] > there.x && after.end[0] < there.x + 300, JSON.stringify([tied, after]));
 
   // (The canvas read back by the check above is warned of.)
   const wrong = problems.filter((p) => !p.includes('willReadFrequently'));

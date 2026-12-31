@@ -19,7 +19,7 @@ function unturned(el: DrawElement, px: number, py: number): Point {
 
 /** The point is on the outline of something a line can be joined to (never its inside, filled or not). */
 function onOutline(el: BindableElement, px: number, py: number, tolerance: number): boolean {
-  if (el.type === 'image' || el.type === 'note' || el.type === 'table') {
+  if (el.type === 'image' || el.type === 'note' || el.type === 'table' || el.type === 'mermaid') {
     const [x, y] = unturned(el, px, py);
     const b = bounds(el);
     const pts: Point[] = [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]];

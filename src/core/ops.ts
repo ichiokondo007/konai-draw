@@ -681,6 +681,11 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
       throw new OpError(`${k}: not a field of ${el.type} that can be set${textHint(k, el)}`);
     }
   }
+  // A Mermaid diagram keeps its proportions: the side not written follows, and of two the diagram fits in both.
+  if (out.type === 'mermaid' && (fields.width !== undefined || fields.height !== undefined)) {
+    const k = Math.min(...(['width', 'height'] as const).flatMap((side) => (fields[side] === undefined || !(el[side] > 0) ? [] : [out[side] / el[side]])));
+    if (Number.isFinite(k)) out = { ...out, width: el.width * k, height: el.height * k };
+  }
   // A text's box and a note's height follow its font, size and width, as when a person changes them.
   if (out.type === 'text' && out !== el) return keepTurnedCorner(el, { ...out, ...measureText(out, measure) });
   if (out.type === 'note' && out !== el) return fitNote(out, measure);

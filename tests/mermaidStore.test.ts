@@ -48,7 +48,10 @@ test('until Mermaid is read a diagram is its frame; then it is drawn, and the ca
   assert.equal(store.get({ ...el, x: 99, width: 400 }), drawn);
   const other = store.get({ ...el, code: 'flowchart LR\n  c --> d' });
   assert.ok(other !== 'loading' && other.ok && other.parts.some((p) => p.type === 'text' && p.text === 'c'));
-  assert.notDeepEqual(store.get({ ...el, seed: 8 }), drawn);
+  // (The seed alone: what was kept just before has the same text.)
+  const seven = store.get({ ...el, seed: 7 }), eight = store.get({ ...el, seed: 8 });
+  assert.deepEqual(seven, drawn);
+  assert.notDeepEqual(eight, drawn);
   // Words are words, whatever is written in them.
   assert.match(drawnAs(el, store), />1 &lt; 2 &amp; 3</);
   assert.equal(again, 1);
@@ -103,10 +106,32 @@ test('it is drawn in its box: enlarged with it, its proportions kept, boxes with
   assert.deepEqual(at(element(FLOW, { width: natural.width * 2, height: natural.height * 2 })), [2, 0, 0, 2, 10, 20]);
   // A box of other proportions holds it in its middle.
   assert.deepEqual(at(element(FLOW, { width: natural.width, height: natural.height + 100 })), [1, 0, 0, 1, 10, 70]);
+  assert.deepEqual(at(element(FLOW, { width: natural.width + 100, height: natural.height })), [1, 0, 0, 1, 60, 20]);
   const el = element(FLOW);
   assert.match(drawnAs(el, store, '#fbf6e9'), /fill="#fbf6e9"/);
   assert.match(drawnAs(el, store, '#eef6fb'), /fill="#eef6fb"/);
   assert.match(drawnAs(el, store, 'transparent'), /fill="#ffffff"/);
+});
+
+test('its lines, arrowheads and words are in its strokeColor; a colour written in the text stays, its words readable', async () => {
+  await loadMermaid();
+  const store = createMermaidStore(() => undefined);
+  const code = 'flowchart LR\n  a -->|free| b[tinted]\n  style b fill:#fff3bf,stroke:#ff0000';
+  const inWhite = drawnAs(element(code, { strokeColor: '#ffffff' }), store, '#102030');
+  const word = (svg: string, w: string) => new RegExp(`<text[^>]*fill="([^"]*)"[^>]*>${w}<`).exec(svg)?.[1];
+  assert.deepEqual([word(inWhite, 'free'), word(inWhite, 'tinted')], ['#ffffff', '#1e1e1e']);
+  assert.match(inWhite, /fill="#fff3bf"/);
+  assert.doesNotMatch(inWhite, /#ff0000/);
+  assert.deepEqual([...new Set([...inWhite.matchAll(/ stroke="(#[^"]*)"/g)].map((m) => m[1]))], ['#ffffff']);
+  // An ink that is read on the tint is used there too; the diagram is not made again for it.
+  const made = store.get(element(code));
+  const inRed = drawnAs(element(code, { strokeColor: '#e03131' }), store);
+  assert.deepEqual([word(inRed, 'free'), word(inRed, 'tinted')], ['#e03131', '#e03131']);
+  assert.doesNotMatch(inRed, /#1e1e1e/);
+  assert.equal(store.get(element(code)), made);
+  // As it always was, unless it is changed.
+  const usual = drawnAs(element(code), store);
+  assert.deepEqual([word(usual, 'free'), word(usual, 'tinted')], ['#1e1e1e', '#1e1e1e']);
 });
 
 test('italic, bold and underlined words are drawn so', async () => {
@@ -150,6 +175,15 @@ test('reading: the text is kept whatever it says; what is missing is mended; wit
   assert.deepEqual(read({ code: '', width: 50, height: 60 }), ['', undefined, 50, 60, 50, 60]);
   const long = 'x'.repeat(30000);
   assert.equal(read({ code: long })?.[0], long);
+  // A place that is no number is 0: the text is not lost for it. (Any other element is left out, as it was.)
+  const placed = (more: string) => {
+    const r = parse(`{"type":"konai-draw","version":2,"elements":[{"id":"m","type":"mermaid","code":"flowchart LR","width":30,"height":40${more}},{"id":"r","type":"rectangle","width":30,"height":40${more}}]}`);
+    return r.ok && r.elements.map((el) => [el.type, el.x, el.y]);
+  };
+  assert.deepEqual(placed(''), [['mermaid', 0, 0]]);
+  assert.deepEqual(placed(',"x":"5","y":7'), [['mermaid', 0, 7]]);
+  assert.deepEqual(placed(',"x":6,"y":1e999'), [['mermaid', 6, 0]]);
+  assert.deepEqual(placed(',"x":6,"y":7'), [['mermaid', 6, 7], ['rectangle', 6, 7]]);
   assert.equal(read({ code: 5 }), null);
   assert.equal(read({}), null);
 });

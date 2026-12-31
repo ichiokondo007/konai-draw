@@ -1,5 +1,5 @@
 // Mermaid's SVG (mermaidEngine.ts) → the shapes and texts to draw by hand: each shape as rough.js is to draw it
-// (its form, konai's ink and line width, a seed of its own), each text where Mermaid set it. Mermaid's colours are
+// (its form, konai's line width, the element's ink, a seed of its own), each text where Mermaid set it. Mermaid's colours are
 // not kept, but for a light ground (a note, a tint); shadows are dropped. What the SVG holds that is not known
 // here is left out and said in `warnings`. Pure, no DOM, no rough.js; the same SVG and seed give the same parts.
 // See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §3.
@@ -8,9 +8,9 @@ import type { Point } from './types.ts';
 
 /** konai's look, which Mermaid's colours and widths are turned into. */
 export interface MermaidLook { ink: string; strokeWidth: number; roughness: number }
-export const MERMAID_LOOK: MermaidLook = { ink: '#1e1e1e', strokeWidth: 2, roughness: 1 };
-/** A fill that is the paper the diagram is drawn on: known only when it is drawn. */
-export const PAPER = 'paper';
+/** The colour of the lines and words (the element's strokeColor), and a fill that is the paper the diagram is drawn on: known only when it is drawn. */
+export const INK = 'ink', PAPER = 'paper';
+export const MERMAID_LOOK: MermaidLook = { ink: INK, strokeWidth: 2, roughness: 1 };
 
 /** A shape's form, in its own coordinates (the part's dx, dy move it into the diagram's). */
 export type MermaidForm =
@@ -23,10 +23,10 @@ export type MermaidShapePart = MermaidForm & {
   type: 'shape';
   dx: number;
   dy: number;
-  /** Null: no outline. */
+  /** INK. Null: no outline. */
   stroke: string | null;
   strokeWidth: number;
-  /** #rrggbb or PAPER, solid. Null: not filled. */
+  /** #rrggbb, INK or PAPER, solid. Null: not filled. */
   fill: string | null;
   dash: number[] | null;
   roughness: number;

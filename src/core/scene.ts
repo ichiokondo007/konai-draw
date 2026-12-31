@@ -148,8 +148,11 @@ function cleanElement(raw: unknown, seen: Set<string>): DrawElement | null {
 
 function cleanElementBody(raw: unknown): DrawElement | null {
   if (!isRecord(raw) || !isElementType(raw.type)) return null;
-  if (typeof raw.x !== 'number' || typeof raw.y !== 'number' || !Number.isFinite(raw.x) || !Number.isFinite(raw.y)) return null;
   const type = raw.type;
+  // Without a place an element is left out — but a Mermaid diagram is its text, which is not lost for that: it goes to 0.
+  const nowhere = type === 'mermaid' ? 0 : NaN;
+  const x = num(raw.x, nowhere), y = num(raw.y, nowhere);
+  if (Number.isNaN(x) || Number.isNaN(y)) return null;
   const seed = num(raw.seed, 0);
   const strokeWidth = num(raw.strokeWidth, 0);
   const opacity = num(raw.opacity, -1);
@@ -161,8 +164,8 @@ function cleanElementBody(raw: unknown): DrawElement | null {
   const el = {
     id: str(raw.id, randomId()),
     type,
-    x: raw.x,
-    y: raw.y,
+    x,
+    y,
     width: Math.abs(num(raw.width, 0)),
     height: Math.abs(num(raw.height, 0)),
     angle: num(raw.angle, 0),

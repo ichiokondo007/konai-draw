@@ -6,7 +6,7 @@ import { loadMermaid, mermaidLoaded, renderMermaid } from '../src/core/mermaidEn
 import type { MermaidDrawn } from '../src/core/mermaidEngine.ts';
 import { MERMAID_KINDS } from '../src/core/mermaidElement.ts';
 import type { MermaidKind } from '../src/core/mermaidElement.ts';
-import { PAPER, mermaidParts } from '../src/core/mermaidParts.ts';
+import { INK, PAPER, mermaidParts } from '../src/core/mermaidParts.ts';
 import { tableMeasure } from '../src/core/textWidth.ts';
 
 /** One text of each kind: its size at 1:1 (it changes only with Mermaid's version or konai's widths), marks it carries, and the same text broken. */
@@ -133,14 +133,14 @@ test('the parts: konai\'s ink and paper, a light ground kept, arrowheads filled,
   await loadMermaid();
   const flow = mermaidParts(drawn('flowchart LR\n  a["`**bold** and plain\nsecond`"] -.-> b\n  style b fill:#ffec99,stroke:#ff0000').svg);
   const texts = flow.parts.filter((p) => p.type === 'text');
-  assert.deepEqual(texts.map((p) => [p.text, p.bold, p.anchor, p.color]), [['bold and plain', false, 'middle', '#1e1e1e'], ['second', false, 'middle', '#1e1e1e'], ['b', false, 'middle', '#1e1e1e']]);
+  assert.deepEqual(texts.map((p) => [p.text, p.bold, p.anchor, p.color]), [['bold and plain', false, 'middle', INK], ['second', false, 'middle', INK], ['b', false, 'middle', INK]]);
   assert.ok(texts[0].y < texts[1].y && texts[0].x === texts[1].x);
   const shapes = flow.parts.filter((p) => p.type === 'shape');
   const b = shapes.find((p) => p.mark === 'n:b');
-  assert.deepEqual([b?.form, b?.fill, b?.stroke, b?.strokeWidth], ['rect', '#ffec99', '#1e1e1e', 2]);
+  assert.deepEqual([b?.form, b?.fill, b?.stroke, b?.strokeWidth], ['rect', '#ffec99', INK, 2]);
   const [line, head] = shapes.filter((p) => p.mark === 'e:a>b');
-  assert.deepEqual([line.form, line.fill, line.stroke, line.dash !== null, line.roughness], ['path', null, '#1e1e1e', true, 1]);
-  assert.deepEqual([head.fill, head.stroke, head.roughness], ['#1e1e1e', null, 0.4]);
+  assert.deepEqual([line.form, line.fill, line.stroke, line.dash !== null, line.roughness], ['path', null, INK, true, 1]);
+  assert.deepEqual([head.fill, head.stroke, head.roughness], [INK, null, 0.4]);
   // A dark theme's grounds are paper, so ink stays readable.
   const dark = '%%{init: {"theme":"dark"}}%%\nflowchart LR\n  a --> b';
   await loadMermaid([dark]);
