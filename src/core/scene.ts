@@ -23,6 +23,7 @@ import { isEffectKind } from './effects.ts';
 import { isBoxShape, triangleDirection } from './shapes.ts';
 import { readTable } from './table.ts';
 import { readMermaid } from './mermaidElement.ts';
+import { inkOn } from './warnings.ts';
 import { isThemeId } from './theme.ts';
 import { readKinds } from './kinds.ts';
 import { hasCorners, hasFill, readCornerRadius, readFillAngle, readFillDensity } from './look.ts';
@@ -314,13 +315,16 @@ export function parse(text: string): ParseResult {
   const list: readonly unknown[] = elements;
   const raw: Record<string, unknown> = isRecord(data.appState) ? data.appState : {};
   const keys = new Set<string>();
+  const paper = str(raw.viewBackgroundColor, DEFAULT_APP_STATE.viewBackgroundColor);
+  // A Mermaid diagram's one colour is that of its words and lines: with none (0.9.10 put it so after a shape with no line) nothing of it is seen.
+  const inked = (el: DrawElement | null): DrawElement | null => (el?.type === 'mermaid' && el.strokeColor === 'transparent' ? { ...el, strokeColor: inkOn(paper, el.strokeColor) } : el);
   const direction = FLOW_DIRECTIONS.find((d) => d === raw.diagramDirection);
   return {
     ok: true,
     // Bindings to shapes missing from the file, or to things that cannot be bound, come loose.
-    elements: unbindMissing(list.map((el) => cleanElement(el, keys)).filter((el) => el !== null)),
+    elements: unbindMissing(list.map((el) => inked(cleanElement(el, keys))).filter((el) => el !== null)),
     appState: {
-      viewBackgroundColor: str(raw.viewBackgroundColor, DEFAULT_APP_STATE.viewBackgroundColor),
+      viewBackgroundColor: paper,
       zoom: clampZoom(num(raw.zoom, 1)),
       scrollX: num(raw.scrollX, 0),
       scrollY: num(raw.scrollY, 0),

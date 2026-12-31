@@ -78,4 +78,7 @@ test('a new diagram\'s lines can be seen on the paper', () => {
   assert.equal(inkOn('#ffffff', '#e03131'), '#e03131');
   assert.equal(inkOn('#1f2937', '#1e1e1e'), '#ffffff');
   assert.equal(inkOn('#fbf6e9', '#ffffff'), '#1e1e1e');
+  // The next shape's line may be なし: a diagram drawn with that would show none of its lines and words.
+  assert.equal(inkOn('#ffffff', 'transparent'), '#1e1e1e');
+  assert.equal(inkOn('#1f2937', 'transparent'), '#ffffff');
 });

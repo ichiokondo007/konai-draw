@@ -191,10 +191,10 @@ export function contrast(a: string, b: string): number | null {
   if (la === null || lb === null) return null;
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
-/** A line colour that can be seen on `paper`: `color` itself, or the usual ink or white when it is as good as the paper. */
+/** A line colour that can be seen on `paper`: `color` itself, or the usual ink or white when it is as good as the paper, or no colour (なし). */
 export function inkOn(paper: string, color: string): string {
   const seen = (c: string) => contrast(c, paper) ?? 21;
-  if (seen(color) >= 1.8) return color;
+  if (color !== 'transparent' && seen(color) >= 1.8) return color;
   return seen(DEFAULT_STYLE.strokeColor) >= seen('#ffffff') ? DEFAULT_STYLE.strokeColor : '#ffffff';
 }
 /** Two #rrggbb colours half and half (a hatched fill seen from afar), or the first when one is not #rrggbb. */
