@@ -206,4 +206,6 @@ test('with a size of its own, the words of the lines are 14 to the boxes\' 20; w
   assert.deepEqual(await sizes({}), [14, 14]);
   assert.deepEqual(await sizes({ labelSize: 20 }), [20, 14]);
   assert.deepEqual(await sizes({ labelSize: 20 }, `%%{init: {"themeVariables":{"fontSize":"30px"}}}%%\n${FLOW}`), [30, 30]);
+  // The same size as the element's: still the text's.
+  assert.deepEqual(await sizes({ labelSize: 20 }, `%%{init: {"themeVariables":{"fontSize":"20px"}}}%%\n${FLOW}`), [20, 20]);
 });

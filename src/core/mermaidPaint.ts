@@ -103,8 +103,8 @@ function smaller(parts: readonly MermaidPart[], size: number | undefined): reado
   if (size === undefined) return parts;
   const middles = new Map<unknown, number>();
   for (const p of parts) if (p.type === 'shape' && p.form === 'rect' && isPill(p) && !middles.has(p.thing)) middles.set(p.thing, p.y + p.dy + p.height / 2);
-  // (Words in another size are in the text's own.)
-  const given = new Set(parts.flatMap((p) => (p.type === 'text' && p.size === size ? [p.thing] : [])));
+  // (Not where the text says how big they are, nor what Mermaid sets in a size of its own.)
+  const given = new Set(parts.flatMap((p) => (p.type === 'text' && p.size === size && !p.sizeSaid ? [p.thing] : [])));
   return parts.map((p): MermaidPart => {
     if (partRole(p) !== 'line' || !given.has(p.thing) || (p.type === 'text' && NUMBER.test(p.role))) return p;
     if (p.type === 'text') {

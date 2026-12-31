@@ -24,7 +24,8 @@ export type MermaidShapePart = MermaidForm & {
   stroke: Said<string> | null;
   /** Null: not filled. */
   fill: Said<string> | null;
-  strokeWidth: Said<number>;
+  /** `px`: written with its unit. */
+  strokeWidth: Said<number> & { px: boolean };
   dash: number[] | null;
   /** Its own classes (`role` has those it is in, too). */
   klass: string;
@@ -55,6 +56,8 @@ export type MermaidTextPart = MermaidPlace & {
   x: number;
   y: number;
   size: number;
+  /** Whether the diagram's text says how big it is. */
+  sizeSaid: boolean;
   anchor: 'start' | 'middle' | 'end';
   bold: boolean;
   italic: boolean;
@@ -163,6 +166,7 @@ function tellSaid(parts: readonly MermaidPart[], others: readonly (readonly Merm
     const same = maps.map((m) => m.get(name));
     const everywhere = (value: unknown, of: (q: MermaidPart) => unknown): boolean => value !== null && value !== undefined && same.every((q) => q !== undefined && of(q) === value);
     if (p.type === 'text') {
+      p.sizeSaid = everywhere(p.size, (q) => q.type === 'text' && q.size);
       if (!everywhere(p.said, (q) => q.type === 'text' && q.said)) p.said = null;
       continue;
     }
@@ -170,7 +174,8 @@ function tellSaid(parts: readonly MermaidPart[], others: readonly (readonly Merm
       const mine = p[k];
       if (mine) mine.said = everywhere(mine.value, (q) => q.type === 'shape' && q[k]?.value);
     }
-    if (OWN_WIDTH.test(p.role) || p.thing?.section === 'edgeLabels' || (THICK.test(p.thing?.kind ?? '') && p.strokeWidth.value === THICK_WIDTH)) p.strokeWidth.said = false;
+    // (Mermaid writes a thick link's width with no unit; one the text gives has the text's.)
+    if (OWN_WIDTH.test(p.role) || p.thing?.section === 'edgeLabels' || (THICK.test(p.thing?.kind ?? '') && p.strokeWidth.value === THICK_WIDTH && !p.strokeWidth.px)) p.strokeWidth.said = false;
   }
 }
 
@@ -227,7 +232,7 @@ function readParts(svg: string, seed: number): MermaidParts {
     const width = value(own['stroke-width']), dashRaw = own['stroke-dasharray'];
     const dash = stroke && dashRaw && dashRaw !== 'none' ? dashRaw.trim().split(/[\s,]+/).map(Number).filter(Number.isFinite) : [];
     parts.push({
-      type: 'shape', ...form, dx: dx - left, dy: dy - top, stroke, fill, strokeWidth: { value: width === null ? null : num(width, 1), said: false }, dash: dash.length ? dash : null,
+      type: 'shape', ...form, dx: dx - left, dy: dy - top, stroke, fill, strokeWidth: { value: width === null ? null : num(width, 1), said: false, px: /px$/.test(width ?? '') }, dash: dash.length ? dash : null,
       klass, seed: ((hash(id) + seed) % MAX_SEED) || 1, mark, thing: place.thing, role: place.role,
     });
   };
@@ -243,7 +248,7 @@ function readParts(svg: string, seed: number): MermaidParts {
     let x = num(el.attrs.x), y = num(el.attrs.y), said = '', bold = true, italic = true, underline = true, size = 0, colour: string | null = null;
     const end = (): void => {
       const line = keep ? said : said.replace(/\s+/g, ' ').trim();
-      if (line.trim() !== '') parts.push({ type: 'text', text: line, x: x + dx - left, y: y + dy - top, size, anchor, bold, italic, underline, said: colour, mark, thing, role });
+      if (line.trim() !== '') parts.push({ type: 'text', text: line, x: x + dx - left, y: y + dy - top, size, sizeSaid: false, anchor, bold, italic, underline, said: colour, mark, thing, role });
       said = '';
       colour = null;
       bold = italic = underline = true;

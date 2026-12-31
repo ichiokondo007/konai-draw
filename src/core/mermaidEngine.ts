@@ -66,10 +66,10 @@ function measurerOf(family: string): Measurer {
 }
 
 /**
- * The theme a text that names none is drawn in, and two others with line widths of their own: a colour or a width
- * that is the same in all three is the text's.
+ * The theme a text that names none is drawn in, and two others with line widths of their own, their words a hair
+ * bigger (no line of words breaks elsewhere for it): a colour, a width or a size that is the same in all three is the text's.
  */
-const THEMES = [{ theme: 'default' }, { theme: 'forest', strokeWidth: 3, clusterStrokeWidth: 3 }, { theme: 'dark', strokeWidth: 5, clusterStrokeWidth: 5 }] as const;
+const THEMES = [{ theme: 'default', bigger: 0 }, { theme: 'forest', bigger: 0.01, strokeWidth: 3, clusterStrokeWidth: 3 }, { theme: 'dark', bigger: 0.02, strokeWidth: 5, clusterStrokeWidth: 5 }] as const;
 
 let loaded: Mermaid | null = null;
 let loading: Promise<Mermaid> | null = null;
@@ -121,8 +121,8 @@ export function renderMermaid(text: string, set: MermaidSet = {}): MermaidResult
   if (text.length > MAX_MERMAID_TEXT) return { ok: false, code: 'other', reason: `the text is at most ${MAX_MERMAID_TEXT} characters` };
   if (!loaded) return { ok: false, code: 'not-loaded', reason: 'Mermaid is not loaded yet' };
   const mermaid = loaded, { size = USUAL_SIZE, font = DEFAULT_FONT } = set;
-  const draw = (code: string, { theme, ...vars }: (typeof THEMES)[number]) => mermaid.renderSync(code, {
-    config: { theme, themeVariables: { fontSize: `${size}px`, ...vars }, ...(font === DEFAULT_FONT ? {} : { measurer: measurerOf(font) }) },
+  const draw = (code: string, { theme, bigger, ...vars }: (typeof THEMES)[number]) => mermaid.renderSync(code, {
+    config: { theme, themeVariables: { fontSize: `${size + bigger}px`, ...vars }, ...(font === DEFAULT_FONT ? {} : { measurer: measurerOf(font) }) },
   });
   try {
     const drawn = draw(text, THEMES[0]);

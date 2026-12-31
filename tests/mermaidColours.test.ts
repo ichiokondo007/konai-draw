@@ -122,4 +122,6 @@ test('capital letters, and settings of one kind', async () => {
 test('a width is the text\'s where it writes one', async () => {
   assert.deepEqual((await said('flowchart LR\n a ==> b --> c\n style a stroke-width:4px\n linkStyle 1 stroke-width:6px')), ['e:b>c width 6', 'n:a width 4']);
   assert.deepEqual(await said('flowchart LR\n a ==> b\n linkStyle 0 stroke-width:1px'), ['e:a>b width 1']);
+  // As wide as Mermaid's own thick line.
+  assert.deepEqual(await said('flowchart LR\n a ==> b\n b ==> c\n linkStyle 0 stroke-width:3.5px'), ['e:a>b width 3.5']);
 });
