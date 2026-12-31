@@ -165,7 +165,7 @@ function colorsOf(text: string, note: (m: string) => void): Record<string, strin
   return out;
 }
 
-/** `source`: filled with the map of the text — which lines said what (for changing the text where it says it: mermaidPatch.ts). */
+/** `source`: filled with the map of the text — which lines said what. */
 export function parseMermaid(text: string, source?: SourceLine[]): MermaidResult {
   try {
     return read(text, source);

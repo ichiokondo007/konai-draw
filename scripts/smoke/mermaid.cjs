@@ -1,160 +1,317 @@
-// Smoke step: the Mermaid で編集 pane — a flowchart's text beside the drawing. Written in the text, a change
-// goes to the drawing; made in the drawing (by hand, by undo), it goes into the text; what the text no longer
-// names is listed, not deleted; a kind (a sequence diagram) goes one way.
-// See docs/superpowers/specs/2026-12-22-mermaid-editor-design.md.
+// Smoke step: the Mermaid editor — a diagram written and put on the canvas, opened again by a double click and
+// changed; errors; what was written never let go of unasked (Esc, a press outside, a kind, the app's ×, the
+// session's end); the IME; the keyboard; a file an agent changes meanwhile.
+// See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §5.
 module.exports = async function mermaid(ctx) {
-  const { stub, sleep, check, wc, problems, js, key, drag, click, els } = ctx;
-  const { menu, pageWait } = require('./wait.cjs')(ctx);
+  const { stub, sleep, check, wc, win, problems, js, key, mouse, click, els, fs, path, profile, dialog } = ctx;
+  const { menu, soon, until, frames, pageWait, pointerAt, heldUp, picture } = require('./wait.cjs')(ctx);
+  const shots = process.env.KONAI_MERMAID_SHOTS;
+  const shot = async (name) => { if (shots) fs.writeFileSync(path.join(shots, name), (await picture()).toPNG()); };
+  const J = JSON.stringify;
   stub.msgResponse = 1;
-  const fresh = async () => { await menu('new'); await key('Escape'); await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`); };
-  await fresh();
-  const paneShown = () => js(`!document.getElementById('mermaid-pane').hidden`);
-  const openMenu = async () => { await click('#more-button'); await sleep(150); };
-  const toggle = async () => { await openMenu(); await click('#more-menu [data-item=mermaidEdit]'); await sleep(300); };
-  const textNow = () => js(`document.getElementById('mermaid-pane-text').value`);
-  const status = () => js(`(() => { const s = document.getElementById('mermaid-pane-status'); return (s.classList.contains('bad') ? '!' : '') + s.textContent; })()`);
-  const badLines = () => js(`[...document.querySelectorAll('#mermaid-pane-lines span.bad')].map((s) => s.textContent).join()`);
-  const left = () => js(`[...document.querySelectorAll('#mermaid-pane-left li')].map((li) => li.dataset.name).join()`);
-  /**
-   * The text typed whole (as a person's typing ends): taken into the drawing after the pane's wait (half a second
-   * after the last letter, by a timer of the page). The wait here is kept by the page too, so the pane's timer has
-   * run when it ends however busy the machine is.
-   */
-  const write = async (text, wait = 900) => {
-    await js(`(() => { const t = document.getElementById('mermaid-pane-text'); t.focus(); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await pageWait(wait);
-  };
-  const keyed = async (k) => (await els()).find((e) => e.key === k);
-  const keys = async () => (await els()).map((e) => e.key ?? '?').sort().join();
-  const ops = (list) => js(`(() => { const r = window.__konaiDebug.applyOps(${JSON.stringify(list)}); return r.ok ? '' : r.error; })()`);
-  // (The pane follows the drawing a moment after a change, by a timer of the page: waited for in the page's own time.)
-  const settle = () => pageWait(350);
-  const undo = async () => { await js(`document.getElementById('canvas').focus()`); await key('z', ['control']); await sleep(400); };
-  const canUndo = () => js(`window.__konaiDebug.history.canUndo()`);
-
-  // ---- Opened on an empty drawing ----
-  await openMenu();
-  check('pane: the … menu has Mermaid で編集', (await js(`document.querySelector('#more-menu [data-item=mermaidEdit]').textContent`)).includes('Mermaid で編集'));
-  await click('#more-menu [data-item=mermaidEdit]'); await sleep(300);
-  check('pane: it opens beside the drawing, empty, on a flowchart, laid out as it is written, the text focused', await paneShown()
-    && await js(`document.getElementById('mermaid-pane-text').value === '' && document.getElementById('mermaid-pane-kind').value === 'flow' && document.getElementById('mermaid-pane-auto').checked && document.activeElement === document.getElementById('mermaid-pane-text')`)
-    && (await js(`document.getElementById('mermaid-pane-way').textContent`)).includes('文 ⇄ 図'));
-  const box = await js(`(() => { const r = document.getElementById('mermaid-pane').getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; })()`);
-  check('pane: it stands at the right, under the toolbar', box[0] + box[2] === 1266 && box[1] === 76 && box[2] === 380, box.join());
-
-  // ---- The text to the drawing ----
-  await write('flowchart LR\n  web[Web] --> api[API]');
-  check('pane: written, the flowchart is drawn a moment later: boxes and a line, keyed by their ids', await keys() === 'api,web,web>api', await keys());
-  check('pane: it says what it made', (await status()).includes('追加 3・変更 0'), await status());
-  const web = await keyed('web'), api = await keyed('api');
-  check('pane: laid out left to right where the person is looking', web.x >= 80 && web.y >= 80 && web.x < api.x, JSON.stringify([web.x, web.y, api.x]));
-  await write('flowchart LR\n  web[Web] --> api[API]\n  api ->');
-  check('pane: a line that cannot be read is marked, with why; the drawing stays', (await status()).startsWith('!3 行目') && await badLines() === '3' && (await els()).length === 3, `${await status()} / ${await badLines()}`);
-  await write('flowchart LR\n  web[Web] --> api[Order API]\n  api --> db[(Orders)]');
-  const api2 = await keyed('api'), db = await keyed('db');
-  check('pane: mended and changed, only what differs changes: the same box with new words, a new box by its shape', api2.id === api.id && api2.labels.center === 'Order API' && db.shape === 'cylinder' && await badLines() === '' && (await status()).includes('追加 2・変更 1'), await status());
-  // A letter typed in the text is a letter, not a tool.
-  await js(`document.getElementById('mermaid-pane-text').focus()`);
-  await key('r'); await sleep(100);
-  check('pane: a key in the text is text, not a tool', await js(`window.__konaiDebug.state.tool === 'selection'`) && (await textNow()).includes('r'));
-  await write('flowchart LR\n  web[Web] --> api[Order API]\n  api --> db[(Orders)]');
-
-  // ---- The drawing to the text ----
-  check('pane: the drawing changed', await ops([{ op: 'label', id: 'api', slot: 'center', text: 'Gateway' }]) === '');
-  await settle();
-  check('pane: a box renamed in the drawing is renamed in the text, where it stands', await textNow() === 'flowchart LR\n  web[Web] --> api[Gateway]\n  api --> db[(Orders)]', await textNow());
-  check('pane: it says the text followed (and nothing was laid out again for it)', await status() === '図の変更を文に書きました', await status());
-  // A box drawn by hand, left of the pane.
-  await js(`document.getElementById('canvas').focus()`);
-  await key('r');
-  await drag([[300, 520], [380, 560], [460, 600]]);
-  await key('Escape'); await settle();
-  const drawn = (await els()).at(-1);
-  check('pane: a box drawn by hand is written into the text under a name; the box itself is not touched', drawn.type === 'rectangle' && drawn.key === undefined && (await textNow()).endsWith('\n  n1'), await textNow());
-  check('pane: a line drawn to it', await ops([{ op: 'connect', from: 'api', to: drawn.id, label: 'logs' }]) === '');
-  await settle();
-  check('pane: a line joined in the drawing is a line in the text', (await textNow()).endsWith('\n  n1\n  api -->|logs| n1'), await textNow());
-  await js(`window.__konaiDebug.select(${JSON.stringify([drawn.id])})`);
-  await js(`document.getElementById('canvas').focus()`);
-  await key('Delete'); await settle();
-  check('pane: a box deleted in the drawing goes out of the text, with its line', await textNow() === 'flowchart LR\n  web[Web] --> api[Gateway]\n  api --> db[(Orders)]', await textNow());
-  await undo(); await settle();
-  check('pane: undone in the drawing, the text has it again', (await textNow()).includes('n1') && (await textNow()).includes('api -->|logs| n1'), await textNow());
-  await undo(); await undo(); await settle();
-
-  // ---- The first change from the pane names what was drawn by hand ----
-  await ops([{ op: 'create', element: { type: 'ellipse', x: 200, y: 520, labels: { center: 'Mail' } } }]);
-  await settle();
-  const mail = (await els()).at(-1);
-  check('pane: a box with words is named by them', mail.key === undefined && (await textNow()).endsWith('\n  mail((Mail))'), await textNow());
-  await write((await textNow()).replace('mail((Mail))', 'mail((Mailer))'));
-  const mail2 = (await els()).find((e) => e.id === mail.id);
-  check('pane: its words changed in the text: the same element, now keyed by its name', mail2.key === 'mail' && mail2.labels.center === 'Mailer' && (await els()).length === 6, JSON.stringify([mail2.key, mail2.labels]));
-
-  // ---- Places and looks by hand stay; the list of what the text no longer names ----
-  check('pane: a box moved by hand', await ops([{ op: 'move', ids: ['db'], dx: 0, dy: 160 }, { op: 'update', id: 'db', set: { backgroundColor: '#ffec99' } }]) === '');
-  await settle();
-  const moved = await keyed('db');
-  check('pane: a box moved by hand turns the laying out off', !(await js(`document.getElementById('mermaid-pane-auto').checked`)));
-  await write('flowchart LR\n  web[Web] --> api[Gateway]\n  api --> db[(Order DB)]\n  mail((Mailer))');
-  const db2 = await keyed('db');
-  check('pane: the text changed again: the place and colour by hand stay', db2.x === moved.x && db2.y === moved.y && db2.backgroundColor === '#ffec99' && db2.labels.center === 'Order DB', JSON.stringify([db2.x, db2.y, db2.backgroundColor]));
-  await write('flowchart LR\n  web[Web] --> api[Gateway]\n  mail((Mailer))');
-  check('pane: a line taken out of the text deletes nothing: the box is listed under the text', (await els()).length === 6 && await left() === 'db' && !(await js(`document.getElementById('mermaid-pane-left').hidden`)), await left());
-  await click('#mermaid-pane-left li[data-name=db] button:nth-of-type(1)'); await sleep(300);
-  check('pane: 文に戻す writes it back', (await textNow()).endsWith('\n  db[(Order DB)]') && await left() === 'api>db', `${await textNow()} / ${await left()}`);
-  await click('#mermaid-pane-left li button:nth-of-type(1)'); await sleep(300);
-  check('pane: and its line', (await textNow()).endsWith('\n  api --> db') && await left() === '', await textNow());
-  await write('flowchart LR\n  web[Web] --> api[Gateway]\n  mail((Mailer))');
-  await click('#mermaid-pane-left li[data-name=db] button:nth-of-type(2)'); await sleep(400);
-  check('pane: 図から消す deletes it from the drawing', !(await keyed('db')) && await left() === '', await keys());
-  await undo(); await settle();
-  check('pane: one undo brings it back, listed again', !!(await keyed('db')) && await left() === 'db', `${await keys()} / ${await left()} / ${await status()}`);
-  await js(`document.querySelector('#mermaid-pane-left h4 button')?.click()`); await sleep(400);
-
-  // ---- A name typed again, 並べ直す ----
-  await write('flowchart LR\n  web[Web] --> api[Gateway]\n  mail((Mailer))\n  api --> q');
-  const q = await keyed('q');
-  await write('flowchart LR\n  web[Web] --> api[Gateway]\n  mail((Mailer))\n  api --> queue');
-  const queue = await keyed('queue');
-  check('pane: a name typed again is the same box under its new name', !!q && queue?.id === q.id && queue.labels.center === 'queue' && !(await keyed('q')) && await left() === '', await keys());
-  await ops([{ op: 'move', ids: ['mail'], dx: 40, dy: 260 }]); await settle();
-  const before = await keyed('mail');
-  await click('#mermaid-pane-arrange'); await sleep(400);
-  const after = await keyed('mail');
-  check('pane: 並べ直す lays the boxes out again', before.x !== after.x || before.y !== after.y, JSON.stringify([before.x, before.y, after.x, after.y]));
-  const undone = await canUndo();
-  await undo();
-  check('pane: one undo takes the laying out back', undone && (await keyed('mail')).y === before.y);
-
-  // ---- A kind goes one way ----
-  await write('sequenceDiagram\n  actor U as 利用者\n  participant W as Web\n  U->>W: ログイン\n  W-->>U: ホーム画面');
-  check('pane: a sequenceDiagram written: the pane is on that kind, one way', await js(`document.getElementById('mermaid-pane-kind').value`) === 'sequence' && (await js(`document.getElementById('mermaid-pane-way').textContent`)).includes('文 → 図')
-    && await js(`document.getElementById('mermaid-pane-foot').dataset.oneway === ''`));
-  check('pane: it is drawn by its kind, and the flowchart stays', await js(`window.__konaiDebug.state.kinds.map((k) => k.kind).join()`) === 'sequence' && !!(await keyed('U')) && !!(await keyed('web')) && (await status()).includes('図に反映しました'), await status());
-  await write('sequenceDiagram\n  actor U as 利用者\n  participant W as Web\n  U->>W: ログイン\n  W-->>U: ホーム\n  U-)W');
-  check('pane: a kind\'s line that cannot be read is marked', (await status()).startsWith('!6 行目') && await badLines() === '6', await status());
-  await js(`(() => { const k = document.getElementById('mermaid-pane-kind'); k.value = 'flow'; k.dispatchEvent(new Event('change', { bubbles: true })); })()`); await sleep(300);
-  check('pane: back on the flowchart, its text is there, without the kind\'s boxes', (await textNow()).startsWith('flowchart LR\n  web[Web] --> api[Gateway]') && !(await textNow()).includes('利用者') && await left() === '', await textNow());
-
-  // ---- Closed and opened; another drawing ----
-  await js(`document.querySelector('#mermaid-pane .float-close').click()`); await sleep(200);
-  await openMenu();
-  check('pane: × closes it; the menu offers it again', !(await paneShown()) && await js(`document.querySelector('#more-menu [data-item=mermaidEdit]').textContent`) === 'Mermaid で編集');
+  await menu('new');
   await key('Escape');
-  await ops([{ op: 'label', id: 'web', slot: 'center', text: 'Front' }]);
-  await toggle();
-  check('pane: opened again, it has what changed meanwhile', (await textNow()).startsWith('flowchart LR\n  web[Front] --> api[Gateway]'), await textNow());
-  await fresh(); await sleep(300);
-  check('pane: another drawing: the text is that drawing\'s (none)', await paneShown() && await textNow() === '' && await status() === '');
-  // A drawing made by hand, opened in the pane: read, not changed.
-  await ops([{ op: 'create', element: { type: 'rectangle', x: 100, y: 300, labels: { center: '受付' } } }, { op: 'create', element: { type: 'diamond', x: 400, y: 290, labels: { center: 'OK?' } } }]);
-  const [a, b] = await els();
-  await ops([{ op: 'connect', from: a.id, to: b.id }]);
-  await settle();
-  const steps = await js(`window.__konaiDebug.state.revision`);
-  check('pane: a drawing made by hand is written as a flowchart, its boxes named', await textNow() === 'flowchart LR\n  n1[受付]\n  n2{OK?}\n  n1 --> n2\n', JSON.stringify(await textNow()));
-  check('pane: reading it changed nothing in the drawing', (await els()).every((e) => e.key === undefined) && await js(`window.__konaiDebug.state.revision`) === steps);
-  await toggle();
+  await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; s.background = '#ffffff'; })()`);
+  // What the app asks from here on, and the answers it gets (0: back to the writing; 1: it may go).
+  const asked = [];
+  let answers = [];
+  dialog.showMessageBox = async (...args) => { const box = args.at(-1); asked.push(box.message); return { response: answers.length ? answers.shift() : 0 }; };
+  /** What was asked while `run` ran, answered with `say`. */
+  const askedIn = async (say, run) => { asked.length = 0; answers = [...say]; await run(); await sleep(150); return asked.length; };
+
+  const OPEN = `!document.getElementById('mermaid-editor').hidden`;
+  const isOpen = () => js(OPEN);
+  const text = () => js(`document.getElementById('mermaid-editor-text').value`);
+  const status = () => js(`(() => { const s = document.getElementById('mermaid-editor-status'); return (s.classList.contains('bad') ? '!' : '') + s.textContent; })()`);
+  const bad = () => js(`document.querySelector('#mermaid-editor-lines .bad')?.textContent ?? ''`);
+  const kind = () => js(`document.getElementById('mermaid-editor-kind').value`);
+  const RUN = `document.getElementById('mermaid-editor-run')`;
+  const READY = `${OPEN} && !${RUN}.disabled`;
+  const type = (t) => js(`(() => { const e = document.getElementById('mermaid-editor-text'); e.focus(); e.value = ${J(t)}; e.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })); })()`);
+  const pick = (k) => js(`(() => { const e = document.getElementById('mermaid-editor-kind'); e.focus(); e.value = ${J(k)}; e.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  const revision = () => js(`window.__konaiDebug.state.revision`);
+  const undo = async () => { await js(`document.getElementById('canvas').focus()`); await key('z', ['control']); };
+  // (Read from a copy: reading the preview itself again and again makes the browser warn, and draw it another way.)
+  const PIXELS = `(() => { const c = document.getElementById('mermaid-editor-preview'), o = new OffscreenCanvas(c.width, c.height).getContext('2d', { willReadFrequently: true }); o.drawImage(c, 0, 0); return o.getImageData(0, 0, c.width, c.height).data; })()`;
+  /** The darkest the preview gets, and how many pixels are other than the paper. */
+  const ink = () => js(`(() => { const d = ${PIXELS}; let least = 255, n = 0; for (let i = 0; i < d.length; i += 4) { const v = (d[i] + d[i + 1] + d[i + 2]) / 3; if (v < least) least = v; if (v < 250) n++; } return { least, n }; })()`);
+  const openNew = async () => { await click('#more-button'); await click('#more-menu [data-item=mermaidNew]'); await until('the editor opens, its sample drawn', READY); };
+  const dbl = async (x, y) => {
+    mouse('mouseMove', x, y); await pointerAt(x, y);
+    for (const clickCount of [1, 2]) for (const t of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type: t, x: Math.round(x), y: Math.round(y), button: 'left', clickCount });
+    await sleep(80);
+  };
+  const middle = (el) => js(`(() => { const v = window.__konaiDebug.state.view; return [(${el.x + el.width / 2} + v.scrollX) * v.zoom, (${el.y + el.height / 2} + v.scrollY) * v.zoom]; })()`);
+  const editOf = async (el) => { await dbl(...await middle(el)); await until('a double click opens the diagram in the editor', OPEN); };
+  const close = (id) => () => click(`#mermaid-editor-${id}`);
+
+  // ---- A new diagram ----
+  await openNew();
+  check('editor: Mermaid 図… opens it with a flowchart to start from, drawn, the text focused', (await text()).startsWith('flowchart LR\n') && await kind() === 'flowchart' && (await ink()).n > 1000
+    && await js(`document.activeElement.id === 'mermaid-editor-text' && ${RUN}.textContent === 'キャンバスに置く' && document.getElementById('mermaid-editor-title').textContent === 'Mermaid 図'`) && await status() === '');
+  check('editor: six kinds to choose from', await js(`[...document.getElementById('mermaid-editor-kind').options].filter((o) => !o.hidden).map((o) => o.textContent).join()`) === 'フローチャート,シーケンス図,ER 図,マインドマップ,ステート図,クラス図');
+  await shot('new.png');
+  for (const k of ['sequence', 'er', 'mindmap', 'state', 'class']) {
+    const n = await askedIn([], async () => { await pick(k); await until(`the sample of ${k} is drawn`, `${READY} && document.getElementById('mermaid-editor-status').textContent === ''`); });
+    check(`editor: the kind ${k} puts its sample in, unasked while nobody wrote`, n === 0 && await kind() === k && (await ink()).n > 1000, (await text()).split('\n')[0]);
+  }
+  check('editor: closed with nothing written, it asks nothing and makes nothing', await askedIn([], () => key('Escape')) === 0 && !(await isOpen()) && (await els()).length === 0 && await js(`document.activeElement.id === 'canvas'`));
+
+  // ---- Errors ----
+  await openNew();
+  const before = await ink();
+  await type('flowchart LR\n  a[受付] --> b[発送]\n  b --> c[受け取り\n  c --> d');
+  await soon('editor: a text that cannot be read: its line marked, the reason under it, 置く off', `document.getElementById('mermaid-editor-status').classList.contains('bad') && ${RUN}.disabled`, status);
+  const error = await status(), line = await bad();
+  check('editor: the reason names the line that is marked', /^!\d+ 行目: \S/.test(error) && error.startsWith(`!${line} 行目`), `${error} / ${line}`);
+  const stale = await ink();
+  check('editor: the last diagram that could be drawn stays, faint', stale.n > 500 && before.least < 60 && stale.least > 80, J([before, stale]));
+  await shot('error.png');
+  await key('Enter', ['control']); await sleep(100);
+  check('editor: Ctrl+Enter puts nothing of it on the canvas', await isOpen() && (await els()).length === 0);
+  await type('gantt\n  title 予定');
+  await soon('editor: a kind that is not drawn yet is said', `document.getElementById('mermaid-editor-status').textContent.includes('gantt')`, status);
+  check('editor: and the list of kinds does not name another', await kind() === '');
+  await type('flowchart LR\n  a["<img src=x onerror=window.__hacked=1>"] --> b[<b>太字</b>]\n  b ->');
+  await sleep(400);
+  check('editor: what is written is never read as HTML', await js(`!window.__hacked && !document.querySelector('#mermaid-editor img, #mermaid-editor b')`));
+
+  // ---- What was written is asked about ----
+  const WROTE = 'flowchart LR\n  a[受付] --> b[発送]';
+  await type(WROTE);
+  await until('it is drawn', READY);
+  const press = () => js(`document.getElementById('mermaid-editor-backdrop').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true }))`);
+  for (const [how, run] of [['Esc', () => key('Escape')], ['a press outside', press], ['×', close('close')], ['キャンセル', close('cancel')]]) {
+    const n = await askedIn([0], run);
+    check(`editor: ${how} asks once about what was written; 編集に戻る: nothing is lost, the focus is back`, n === 1 && await isOpen() && await text() === WROTE && await js(`document.getElementById('mermaid-editor').contains(document.activeElement)`), String(n));
+  }
+  let n = await askedIn([0], () => pick('er'));
+  check('editor: another kind asks too; 編集に戻る: the text and the kind stay', n === 1 && await text() === WROTE && await kind() === 'flowchart');
+  n = await askedIn([1], () => pick('er'));
+  await until('the sample is drawn', READY);
+  check('editor: 置き換える: the sample is there', n === 1 && (await text()).startsWith('erDiagram') && await kind() === 'er');
+  await js(`document.getElementById('mermaid-editor-text').focus()`);
+  await key('z', ['control']);
+  check('editor: Ctrl+Z in the text brings back what was written', await text() === WROTE);
+  await key('z', ['control', 'shift']);
+  check('editor: Ctrl+Shift+Z goes on again', (await text()).startsWith('erDiagram'));
+  await click('#mermaid-editor-undo');
+  check('editor: the buttons do the same', await text() === WROTE);
+  n = await askedIn([1], () => key('Escape'));
+  check('editor: 捨てる closes it, the drawing as it was', n === 1 && !(await isOpen()) && (await els()).length === 0);
+
+  // ---- An old text's diagram does not come over a newer one ----
+  await openNew();
+  // (In one go: the older text is asked to be put — it waits for Mermaid — and the text is changed before it goes on.)
+  await js(`(() => { const e = document.getElementById('mermaid-editor-text'); const put = (t) => { e.value = t; e.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertFromPaste' })); };
+    put('flowchart LR\\n  old1 --> old2'); e.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true })); put('erDiagram\\n  A ||--o{ B : has\\n  C {'); })()`);
+  await soon('editor: the newer text is what is shown', `document.getElementById('mermaid-editor-status').classList.contains('bad')`, status);
+  check('editor: the older text, begun before, is not put on the canvas', await isOpen() && (await els()).length === 0 && await kind() === 'er');
+
+  // ---- The IME ----
+  {
+    await type('flowchart LR\n  a[]');
+    await until('it is looked at', `!document.getElementById('mermaid-editor-status').classList.contains('bad') || ${RUN}.disabled`);
+    await js(`document.getElementById('mermaid-editor-text').setSelectionRange(17, 17)`);
+    wc.debugger.attach('1.3');
+    const ime = (method, params) => wc.debugger.sendCommand(`Input.${method}`, params);
+    await ime('imeSetComposition', { text: 'かんじ', selectionStart: 3, selectionEnd: 3 });
+    await pageWait(400);
+    const during = await text();
+    n = await askedIn([1, 1, 1], () => js(`(() => { const e = document.getElementById('mermaid-editor-text'); for (const key of ['Enter', 'Escape', 'Tab']) for (const ctrlKey of [false, true]) e.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey, isComposing: true, bubbles: true, cancelable: true })); })()`));
+    check('editor: a word the IME is making stays while time goes by, and its Enter, Esc and Tab are not the window\'s', during === 'flowchart LR\n  a[かんじ]' && n === 0 && await isOpen() && await text() === during && await js(`document.activeElement.id === 'mermaid-editor-text'`), J([during, n]));
+    await ime('insertText', { text: '漢字' });
+    wc.debugger.detach();
+    await soon('editor: taken, it is in the text and drawn', READY, status);
+    check('editor: one step of the text\'s undo', await text() === 'flowchart LR\n  a[漢字]' && await (async () => { await key('z', ['control']); return await text() === 'flowchart LR\n  a[]'; })(), await text());
+  }
+
+  // ---- A long text ----
+  {
+    let long = 'flowchart LR\n';
+    for (let i = 0; long.length < 19900; i++) long += `  n${i}[箱の名前 ${i}] --> n${i + 1}\n`;
+    await type(long);
+    await soon('editor: a text of 20,000 letters is drawn', READY, status);
+    // Letters one after another: how long the page is held up by each, and how often the preview was drawn meanwhile.
+    const slow = await js(`(async () => { const c = document.getElementById('mermaid-editor-preview'), x = c.getContext('2d'), fill = x.fillRect; let drawn = 0;
+      x.fillRect = function (l, t, w, h) { if (w === c.width && h === c.height) drawn++; return fill.call(x, l, t, w, h); };
+      const e = document.getElementById('mermaid-editor-text'); let most = 0, was = performance.now(); const from = was; let n = 0;
+      while (performance.now() - from < 1500) { e.setRangeText('x', e.value.length, e.value.length, 'end'); e.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' })); n++; await new Promise((ok) => setTimeout(ok, 60)); const now = performance.now(); most = Math.max(most, now - was - 60); was = now; }
+      delete x.fillRect; return [Math.round(most), n, drawn]; })()`);
+    const by = await heldUp();
+    check('editor: letters typed in it one after another are not held up', slow[0] < 100 * by && slow[1] >= 5 && slow[2] <= slow[1] / 4, `${slow[0]} ms at most over ${slow[1]} letters, drawn ${slow[2]} times (${by.toFixed(1)})`);
+    await type('x'.repeat(20001));
+    await soon('editor: over 20,000 letters it says so, and cuts nothing', `document.getElementById('mermaid-editor-status').textContent.includes('20,000 字まで')`, status);
+    check('editor: the text is whole', (await text()).length === 20001);
+    await askedIn([1], () => key('Escape'));
+  }
+
+  // ---- The keyboard alone; nothing of it reaches the drawing ----
+  {
+    await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', key: 'box', x: 40, y: 600, labels: { center: '箱' } } }])`);
+    await js(`document.getElementById('canvas').focus()`);
+    await key('a', ['control']);
+    await openNew();
+    const was = [J(await els()), await revision(), await js(`window.__konaiDebug.state.tool`)].join();
+    const round = [];
+    const everything = `[...document.querySelectorAll('#mermaid-editor :is(button, select, textarea, canvas)')].filter((e) => !e.disabled).map((e) => e.id).sort().join()`;
+    for (let i = 0; i < 12; i++) {
+      const at = await js(`document.activeElement.id`);
+      round.push(at);
+      // (Not Enter or the space bar, which press a button.)
+      if (i < 11) for (const [k, m] of [['Delete', []], ['a', ['control']], ['z', ['control']], ['d', ['control']], ['r', []]]) await key(k, m);
+      await key('Tab');
+    }
+    const stops = await js(everything);
+    check('editor: Tab goes round in the window, to everything in it', [...new Set(round)].sort().join() === stops, round.join());
+    check('editor: Delete, Ctrl+A, Ctrl+Z, Ctrl+D and letters pressed anywhere in it do nothing to the drawing behind', [J(await els()), await revision(), await js(`window.__konaiDebug.state.tool`)].join() === was);
+    await js(`document.activeElement.blur()`);
+    await key('Delete'); await key('z', ['control']);
+    check('editor: nor with the focus on nothing', [J(await els()), await revision(), await js(`window.__konaiDebug.state.tool`)].join() === was);
+    n = await askedIn([], async () => { await menu('new'); await menu('undo'); await menu('save'); });
+    check('editor: the menu\'s commands wait until it is closed, and it says so', n === 0 && await isOpen() && [J(await els()), await revision()].join() === was.split(',selection')[0] && (await status()).includes('閉じてから'), await status());
+    // The preview: closer, further, whole.
+    await js(`document.getElementById('mermaid-editor-preview').focus()`);
+    const zoom = () => js(`document.getElementById('mermaid-editor-reset').textContent`);
+    const whole = await zoom(), still = await ink();
+    await key('+'); await key('Right');
+    const closer = await zoom();
+    await key('-'); await key('-');
+    const further = await zoom();
+    await click('#mermaid-editor-reset');
+    check('editor: the preview goes closer, further and back to the whole', parseInt(closer, 10) > parseInt(whole, 10) && parseInt(further, 10) < parseInt(whole, 10) && await zoom() === whole && J(await ink()) === J(still), [whole, closer, further].join());
+    await askedIn([1], () => key('Escape'));
+    await js(`window.__konaiDebug.applyOps([{ op: 'delete', ids: ['box'] }])`);
+  }
+
+  // ---- Put on the canvas; opened again; changed ----
+  await openNew();
+  await type(WROTE);
+  await until('it is drawn', READY);
+  let rev = await revision();
+  await key('Enter', ['control']);
+  await soon('editor: Ctrl+Enter puts it on the canvas and closes', `!(${OPEN}) && window.__konaiDebug.state.elements.length === 1`);
+  const [placed] = await els();
+  const [cx, cy] = await middle(placed);
+  check('editor: in the middle of what is seen, selected, one step', placed.type === 'mermaid' && placed.code === WROTE && placed.kind === 'flowchart' && placed.width === placed.naturalWidth && Math.abs(cx - 640) < 2 && Math.abs(cy - 386) < 2
+    && await js(`window.__konaiDebug.state.selectedIds.has(${J(placed.id)})`) && await revision() === rev + 1, J([cx, cy, placed]));
+  await undo();
+  check('editor: one undo takes it away', (await els()).length === 0);
+  await key('y', ['control']);
+  // Bigger by hand, and turned: opened again, it keeps its corner and its scale.
+  await js(`window.__konaiDebug.applyOps([{ op: 'update', id: ${J(placed.id)}, set: { x: 300, y: 200, width: ${placed.width * 1.5}, strokeColor: '#1971c2' } }])`);
+  const [big] = await els();
+  await editOf(big);
+  await until('it is drawn', READY);
+  check('editor: a double click on it opens it with its text, to be 更新', await text() === WROTE && await js(`${RUN}.textContent === '更新' && document.getElementById('mermaid-editor-title').textContent === 'Mermaid を編集'`));
+  await shot('edit.png');
+  rev = await revision();
+  n = await askedIn([], () => key('Enter', ['control']));
+  check('editor: 更新 with nothing changed is no step', !(await isOpen()) && await revision() === rev && n === 0);
+  await editOf(big);
+  const WROTE2 = `${WROTE}\n  b --> c[受け取り]`;
+  await type(WROTE2);
+  await until('it is drawn', READY);
+  await click('#mermaid-editor-run');
+  await soon('editor: 更新 changes that diagram', `!(${OPEN}) && window.__konaiDebug.state.elements[0].code === ${J(WROTE2)}`);
+  const [next] = await els();
+  check('editor: the same one, its top left corner and its scale kept, one step', (await els()).length === 1 && next.id === big.id && next.x === 300 && next.y === 200 && next.strokeColor === '#1971c2' && next.naturalWidth > big.naturalWidth && Math.abs(next.width / next.naturalWidth - 1.5) < 1e-6 && await revision() === rev + 1, J(next));
+  await undo();
+  check('editor: one undo brings the text before back', J((await els())[0]) === J(big));
+
+  // ---- The right-click menu ----
+  {
+    const [x, y] = await middle(big);
+    for (const t of ['mouseDown', 'mouseUp']) wc.sendInputEvent({ type: t, x: Math.round(x), y: Math.round(y), button: 'right', clickCount: 1 });
+    await until('the right-click menu opens', `!!document.querySelector('#context-menu [data-item=mermaidEdit]')`);
+    await click('#context-menu [data-item=mermaidEdit]');
+    await soon('editor: Mermaid を編集… in the right-click menu opens it too', `${OPEN} && document.getElementById('mermaid-editor-text').value === ${J(WROTE)}`);
+    await key('Escape');
+  }
+
+  // ---- From a file: texts that cannot be drawn, dark paper; an agent changes the file meanwhile ----
+  const file = path.join(profile, 'editor.konai');
+  const at = (id, y, code) => ({ ...big, id, key: id, x: 420, y, width: 300, height: 100, naturalWidth: 300, naturalHeight: 100, strokeColor: '#1e1e1e', kind: undefined, code });
+  const scene = JSON.parse(await js(`window.__konaiDebug.sceneText()`));
+  const write = (elements, appState = {}) => fs.writeFileSync(file, J({ ...scene, elements, appState: { ...scene.appState, zoom: 1, scrollX: 0, scrollY: 0, ...appState } }));
+  const broken = at('broken', 100, 'flowchart LR\r\n  a -->\r\n'), gantt = at('gantt', 300, 'gantt\n  title 予定');
+  write([broken, gantt], { viewBackgroundColor: '#1f2937' });
+  stub.nextOpen = { canceled: false, filePaths: [file] };
+  await menu('open');
+  stub.nextOpen = null;
+  await editOf(broken);
+  await soon('editor: a diagram whose text cannot be drawn opens, and says why', `${OPEN} && document.getElementById('mermaid-editor-status').textContent.includes('行目')`, status);
+  n = await askedIn([], () => key('Escape'));
+  check('editor: closed with nothing changed (its line ends are Windows\'), nothing is asked', n === 0 && !(await isOpen()));
+  await editOf(gantt);
+  await soon('editor: so does one of a kind that is not drawn', `${OPEN} && document.getElementById('mermaid-editor-status').textContent.includes('gantt')`, status);
+  await type('mindmap\n  予定\n    春\n    夏');
+  await until('mended, it is drawn', READY);
+  await key('Enter', ['control']);
+  await soon('editor: mended there', `window.__konaiDebug.state.elements[1].kind === 'mindmap'`);
+  await openNew();
+  const dark = await js(`(() => { const d = ${PIXELS}; let light = 0; for (let i = 0; i < d.length; i += 4) if (d[i] === 255 && d[i + 1] === 255 && d[i + 2] === 255) light++; return [[...d.slice(0, 3)].join(), light]; })()`);
+  check('editor: on dark paper the preview is on that paper, a new diagram in light lines', dark[0] === '31,41,55' && dark[1] > 300, dark.join());
+  await shot('dark.png');
+  await key('Escape');
+
+  {
+    const read = () => JSON.parse(fs.readFileSync(file, 'utf8')).elements;
+    const live = (field) => js(`window.__konaiDebug.state.live.${field}`);
+    await menu('save');
+    await until('the drawing is saved', `!window.__konaiDebug.state.dirty`);
+    const now = await els();
+    await editOf(now[1]);
+    const taken = await live('taken');
+    write([now[0], { ...now[1], code: 'mindmap\n  AI の文' }, at('new', 500, 'flowchart LR\n  n --> m')], { viewBackgroundColor: '#1f2937' });
+    await soon('editor: a change of the file waits while it is open', `!!window.__konaiDebug.state.live.waiting`);
+    const refused = await js(`window.__konaiDebug.applyOps([{ op: 'delete', ids: ['broken'] }])`);
+    check('editor: operations are refused as busy', refused.ok === false && refused.error === 'busy: the Mermaid editor is open' && await live('taken') === taken, J(refused));
+    await type('mindmap\n  人の文');
+    await until('it is drawn', READY);
+    await key('Enter', ['control']);
+    await until('the change of the file is taken in', `window.__konaiDebug.state.live.taken === ${taken + 1}`);
+    const merged = await els();
+    check('editor: what the person wrote stays, the rest of the change comes in, and what was not taken is said', merged.length === 3 && merged.find((e) => e.id === 'gantt').code === 'mindmap\n  人の文' && await js(`window.__konaiDebug.state.live.conflicts.length`) === 1, J(merged.map((e) => [e.id, e.code])));
+    await until('the drawing is saved by itself', `!window.__konaiDebug.state.dirty && !window.__konaiDebug.state.live.waiting && !window.__konaiDebug.state.live.saving`);
+    // The diagram taken away in the file: closed without 更新, it goes; changed, it stays.
+    for (const [say, left] of [['changed, the diagram stays though the file took it away', true], ['closed unchanged, it goes as the file has it', false]]) {
+      const from = await live('taken');
+      const one = (await els()).find((e) => e.id === 'gantt');
+      await editOf(one);
+      write(read().filter((e) => e.id !== 'gantt'), { viewBackgroundColor: '#1f2937' });
+      await until('the change waits', `!!window.__konaiDebug.state.live.waiting`);
+      if (left) { await type('mindmap\n  残す'); await until('it is drawn', READY); await key('Enter', ['control']); } else await key('Escape');
+      await until('the change of the file is taken in', `window.__konaiDebug.state.live.taken === ${from + 1}`);
+      check(`editor: ${say}`, (await els()).some((e) => e.id === 'gantt') === left);
+      if (left) await until('the drawing is saved by itself', `!window.__konaiDebug.state.dirty && !window.__konaiDebug.state.live.waiting && !window.__konaiDebug.state.live.saving`);
+    }
+  }
+
+  // ---- The app's × with the editor open ----
+  {
+    await js(`(() => { window.__konaiDebug.state.live.autosave = false; })()`);
+    await js(`window.__konaiDebug.applyOps([{ op: 'move', ids: ['broken'], dx: 0, dy: 5 }])`);
+    await openNew();
+    await type(WROTE);
+    n = await askedIn([0], () => { win.close(); return sleep(300); });
+    check('editor: the app\'s × asks about what is written first; 編集に戻る: the window and the editor stay', n === 1 && asked[0].includes('Mermaid') && await isOpen() && await text() === WROTE, asked.join(' | '));
+    n = await askedIn([1, 2], () => { win.close(); return sleep(600); });
+    check('editor: 捨てる, then the usual question about the file; キャンセル there: the window stays, and the writing is there again', n === 2 && asked[1].includes('保存していない変更') && await isOpen() && await text() === WROTE, asked.join(' | '));
+    // The session ends: nobody is asked, and nothing is lost.
+    const count = (await els()).length;
+    n = await askedIn([], async () => { wc.send('flush'); await until('the text is in the drawing', `window.__konaiDebug.state.elements.length === ${count + 1}`); });
+    const works = path.join(profile, 'works');
+    const kept = async () => fs.existsSync(works) && fs.readdirSync(works, { recursive: true }).some((f) => /\.(konai|json)$/.test(f) && fs.readFileSync(path.join(works, f), 'utf8').includes('発送'));
+    await soon('editor: when the session ends what was written goes into the drawing and is kept, unasked', kept, () => (fs.existsSync(works) ? fs.readdirSync(works, { recursive: true }).join() : 'no works'));
+    check('editor: nothing was asked, and it goes on from there should the window stay', n === 0 && await isOpen() && (await els()).at(-1).code === WROTE && await js(`${RUN}.textContent === '更新'`));
+    await type('flowchart LR\n  途中 -->');
+    wc.send('flush');
+    await soon('editor: a text that cannot be drawn is kept too', `window.__konaiDebug.state.elements.at(-1).code.endsWith('途中 -->')`);
+    await key('Escape');
+    check('editor: closed then unasked', !(await isOpen()));
+  }
+  await frames();
   check('no console errors', problems.length === 0, problems.join(' | '));
+  stub.msgResponse = 1;
 };

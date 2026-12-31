@@ -10,7 +10,7 @@ import { sceneBounds } from '../core/navigation.ts';
 import { TAG_MARGIN, placeTags, tagSize, tagTexts, taggedElements } from '../core/idTags.ts';
 import type { IdTag } from '../core/idTags.ts';
 import { drawElement, drawIdTags, drawJoints, measureIdTag } from '../render.ts';
-import { context2d } from './editor.ts';
+import { context2d, heldBy } from './editor.ts';
 import type { Editor, SceneData } from './editor.ts';
 import type { Box, DrawElement } from '../core/types.ts';
 import { createImageStore } from '../imageStore.ts';
@@ -93,7 +93,6 @@ export function installFiles(editor: Editor): void {
     state.revision++;
     // Boxes in older files were measured in another font.
     editor.refitText(state.elements);
-    editor.sceneLoaded();
     editor.afterChange();
   }
 
@@ -188,7 +187,7 @@ export function installFiles(editor: Editor): void {
     if (!file) return;
     // The file may have been waited for (it was being written just then: main.ts), and nothing held the drawing
     // meanwhile. What was drawn since the question above is asked about, as anything unsaved is.
-    if (editor.action) {
+    if (editor.action || heldBy() !== null) {
       editor.toast('操作の途中だったので、ファイルを開くのをやめました（もう一度開いてください）');
       return;
     }
@@ -394,6 +393,7 @@ export function installFiles(editor: Editor): void {
    */
   function closeKept(): void {
     editor.keepDropped();
+    editor.resumeMermaidEditor();
   }
 
   /**
@@ -453,7 +453,7 @@ export function installFiles(editor: Editor): void {
   }
 
   /** The person is at work on something: a save by itself is left for later (liveSync.ts comes back to it). */
-  const atWork = (): boolean => !!editor.action || !!editor.editing || !!state.live?.waiting || document.getElementById('table-colors')?.hidden === false;
+  const atWork = (): boolean => !!editor.action || !!editor.editing || !!state.live?.waiting || heldBy() !== null;
 
   function saveFile(saveAs: boolean, byItself = false): Promise<boolean> {
     if (!api) return Promise.resolve(false);
@@ -699,7 +699,15 @@ export function installFiles(editor: Editor): void {
   editor.newFile = newFile;
   editor.freshDrawing = freshDrawing;
   editor.openWork = async (id) => (await openWork(id)) === 'opened';
-  editor.mayClose = mayClose;
+  // The text being written in the Mermaid editor first (asked about once, by itself), then the file's changes. The
+  // person who stays after all finds the editor as it was.
+  editor.mayClose = async (tell) => {
+    if (!api) return true;
+    if (editor.asking() || !(await editor.leaveMermaidEditor())) return false;
+    const may = await mayClose(tell);
+    if (!may) editor.resumeMermaidEditor();
+    return may;
+  };
   editor.closeKept = closeKept;
   editor.revertToSaved = revertToSaved;
   editor.chooseWork = chooseWork;

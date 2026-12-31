@@ -1202,6 +1202,22 @@ ipcMain.handle('confirm-discard', async (e, lost: unknown): Promise<DiscardChoic
   const choices: readonly DiscardChoice[] = ['save', 'discard', 'cancel'];
   return choices[res.response] ?? 'cancel';
 });
+// The text written in the Mermaid editor would go: asked in the same way (editor/mermaidEditor.ts).
+ipcMain.handle('confirm-mermaid', async (e, what: unknown): Promise<boolean> => {
+  closeQuestions++;
+  const w = shownOf(e.sender);
+  if (w && quitAsking) front(w);
+  const res = await showMessageBox({
+    type: 'question',
+    message: '書きかけの Mermaid 図があります',
+    detail: what === 'kind' ? '種類を変えると、書いた文が見本に置き換わります（元に戻すで戻せます）。' : '捨てると、書いた文は失われます。',
+    buttons: ['編集に戻る', what === 'kind' ? '置き換える' : '捨てる'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+  }, e.sender);
+  return res.response === 1;
+});
 // A short text (the version and build, from the … menu) put on the system clipboard: false when it could not be.
 ipcMain.handle('copy-text', async (_e, text: unknown): Promise<boolean> => {
   if (typeof text !== 'string' || !text || text.length > 2000) return false;

@@ -220,6 +220,7 @@ module.exports = async (ctx) => {
   // otherwise the process would end with status 0 whatever the checks said.
   app.once('will-quit', () => {
     console.log('PROBLEMS ' + JSON.stringify(problems));
+    fs.writeFileSync(path.join(profile, 'step-done'), 'draw');
     app.exit(failures.length || problems.length ? 1 : 0);
   });
   win.close();

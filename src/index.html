@@ -73,23 +73,6 @@
   <div id="effects-grid" role="group" aria-label="効果線を選ぶ"></div>
 </aside>
 
-<!-- The Mermaid で編集 pane: a flowchart's text beside the drawing; each follows the other (src/editor/mermaidPane.ts). -->
-<aside id="mermaid-pane" class="island floating" aria-label="Mermaid で編集" hidden>
-  <div class="float-bar" data-tip="ドラッグで移動・ダブルクリックで元の位置"><h3>Mermaid で編集</h3>
-    <select id="mermaid-pane-kind" aria-label="図の種類" data-tip="図の種類（文の 1 行目で決まります）">
-      <option value="flow">フローチャート</option><option value="sequence">シーケンス図</option><option value="er">ER 図</option><option value="mindmap">マインドマップ</option>
-    </select>
-    <button type="button" class="float-close" aria-label="Mermaid で編集を閉じる">×</button></div>
-  <p id="mermaid-pane-way"></p>
-  <div id="mermaid-pane-edit"><pre id="mermaid-pane-lines" aria-hidden="true"></pre><textarea id="mermaid-pane-text" spellcheck="false" wrap="off" aria-label="Mermaid の文"></textarea></div>
-  <p id="mermaid-pane-status" role="status"></p>
-  <div id="mermaid-pane-left" hidden></div>
-  <div id="mermaid-pane-foot">
-    <button type="button" id="mermaid-pane-arrange" data-tip="箱を自動で並べ直します（文の向き）">並べ直す</button>
-    <label data-tip="入れると、文を直すたびに箱を並べ直します。切ると、今ある箱は動きません"><input type="checkbox" id="mermaid-pane-auto"> 書くたびに並べ直す</label>
-  </div>
-</aside>
-
 <aside id="style-panel" class="island" aria-label="スタイル" hidden>
   <section data-section="strokeColor"><h3 data-note-label="文字の色" data-highlight-label="色" data-fill-label="塗りの色">線の色</h3><div class="color-row"><div class="row swatches" data-prop="strokeColor" data-palette="shape note"></div>
     <div class="row swatches" data-prop="strokeColor" data-palette="highlight" hidden></div>
@@ -268,6 +251,31 @@
     <span class="td-keys">Excel やスプレッドシートの範囲をコピーして、升目で Ctrl+V ／ Esc 閉じる ／ Ctrl+Enter 作成</span>
     <button type="button" id="table-data-clear">クリア</button>
     <button type="button" id="table-data-create" class="primary">作成</button>
+  </footer>
+</section>
+<!-- The Mermaid editor (src/editor/mermaidEditor.ts): the text at the left, the diagram at the right. -->
+<div id="mermaid-editor-backdrop" hidden></div>
+<section id="mermaid-editor" class="island" role="dialog" aria-modal="true" aria-labelledby="mermaid-editor-title" hidden>
+  <header class="td-head"><h2 id="mermaid-editor-title">Mermaid 図</h2><button id="mermaid-editor-close" type="button" aria-label="閉じる">×</button></header>
+  <div id="mermaid-editor-bar">
+    <label>種類 <select id="mermaid-editor-kind"></select></label>
+    <button type="button" id="mermaid-editor-undo" data-tip="元に戻す（Ctrl+Z）" aria-label="文を元に戻す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5 4 9l4 4M4 9h10a5 5 0 0 1 0 10h-4"/></svg></button>
+    <button type="button" id="mermaid-editor-redo" data-tip="やり直し（Ctrl+Shift+Z）" aria-label="文をやり直す"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 5 4 4-4 4M20 9H10a5 5 0 0 0 0 10h4"/></svg></button>
+    <span id="mermaid-editor-zoom" role="group" aria-label="プレビューの倍率">
+      <button type="button" id="mermaid-editor-out" data-tip="縮小" aria-label="プレビューを縮小">−</button>
+      <button type="button" id="mermaid-editor-reset" data-tip="全体を表示" aria-label="プレビューの倍率を戻す">100%</button>
+      <button type="button" id="mermaid-editor-in" data-tip="拡大" aria-label="プレビューを拡大">＋</button>
+    </span>
+  </div>
+  <div id="mermaid-editor-main">
+    <div id="mermaid-editor-code"><pre id="mermaid-editor-lines" aria-hidden="true"></pre><textarea id="mermaid-editor-text" spellcheck="false" wrap="off" aria-label="Mermaid の文" aria-describedby="mermaid-editor-status"></textarea></div>
+    <div id="mermaid-editor-view"><canvas id="mermaid-editor-preview" tabindex="0" role="img" aria-label="プレビュー"></canvas></div>
+  </div>
+  <p id="mermaid-editor-status" role="status"></p>
+  <footer class="td-foot">
+    <span class="td-keys">Esc 閉じる ／ Ctrl+Enter <span id="mermaid-editor-does">置く</span></span>
+    <button type="button" id="mermaid-editor-cancel">キャンセル</button>
+    <button type="button" id="mermaid-editor-run" class="primary">キャンバスに置く</button>
   </footer>
 </section>
 <div id="mermaid-import-backdrop" hidden></div>

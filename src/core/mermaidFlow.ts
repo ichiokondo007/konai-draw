@@ -1,6 +1,5 @@
 // A flowchart's contents — boxes, lines, frames and the direction — as the Mermaid text says them and as a
-// drawing holds them, so that the two can be compared and kept alike (the Mermaid で編集 pane, and describe's
-// mermaid): read from a text, read from a drawing's elements, written as a text, and the difference of two.
+// drawing holds them, so that the two can be compared (describe's mermaid): read from a text, read from a drawing's elements, written as a text, and the difference of two.
 // Only what a flowchart text can say is here: places, sizes and colours of the drawing are not. Pure, no DOM.
 // See docs/superpowers/specs/2026-12-22-mermaid-editor-design.md.
 import { isLinear } from './bindings.ts';

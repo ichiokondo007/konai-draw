@@ -104,7 +104,7 @@ export function mergeLive(base: ReadonlyMap<string, string>, mine: readonly Draw
       changed.push(their.id);
       continue;
     }
-    // The person's only change is a key given to it (the Mermaid pane names what it writes about): the file's change is taken, the key stays.
+    // The person's only change is a key given to it (an operation names what it speaks of): the file's change is taken, the key stays.
     if (keyOnly(my, was) && their.key === undefined) {
       out.push({ ...their, key: my.key });
       changed.push(their.id);

@@ -104,7 +104,7 @@ test('fitView and boxInRoom with what lies over the canvas: beside the panel, un
   assert.deepEqual(fitView(box, size, FIT_INSETS, { top: 70, right: 0, bottom: 0, left: 0 }), fitView(box, size));
   // A drawer 340 px wide: the room ends 48 px left of it, as on a canvas that much narrower.
   assert.deepEqual(fitView(box, size, FIT_INSETS, { top: 70, right: 340, bottom: 0, left: 0 }), fitView(box, { width: 940, height: 772 }));
-  // Mermaid で編集 (from x = 886): all of the drawing is left of it, made smaller to fit.
+  // A wider one (from x = 886): all of the drawing is left of it, made smaller to fit.
   const pane = { top: 70, right: 394, bottom: 0, left: 0 };
   const beside = fitView(box, size, FIT_INSETS, pane);
   assert.ok(beside && beside.fits && beside.view.zoom < 1 && boxInRoom(box, beside.view, size, FIT_INSETS, pane) && boxInSight(box, beside.view, size, pane));

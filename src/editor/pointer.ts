@@ -890,6 +890,12 @@ export function installPointer(editor: Editor): void {
         return;
       }
     }
+    // A Mermaid diagram: its text, in the editor.
+    if (hit?.type === 'mermaid') {
+      editor.select([hit.id]);
+      editor.openMermaidEditor(hit.id);
+      return;
+    }
     // A shape: the text at the position double-clicked (its unturned box cut in nine), inside it even where it
     // has no background; a line: its label.
     // A line's label is hit on its text too; inside nothing, the innermost shape that can carry text.

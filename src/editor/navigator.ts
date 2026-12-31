@@ -23,7 +23,7 @@ export function installNavigator(editor: Editor): void {
   const { state, canvas } = editor;
   const fitButton = $<HTMLButtonElement>('fit-view');
   const topbar = document.getElementById('topbar'), stylePanel = document.getElementById('style-panel');
-  const rightPanels = ['chat', 'library', 'mermaid-pane'].map((id) => document.getElementById(id));
+  const rightPanels = ['chat', 'library'].map((id) => document.getElementById(id));
   const panel = $('minimap');
   const openButton = $<HTMLButtonElement>('minimap-open');
   const map = $<HTMLCanvasElement>('minimap-canvas');
@@ -58,7 +58,7 @@ export function installNavigator(editor: Editor): void {
 
   /**
    * What lies over the canvas now, measured where it is: the toolbar at the top (as high as it is in this
-   * window), and at the right the panel that reaches furthest in — the AI chat, the library, Mermaid で編集. (A
+   * window), and at the right the panel that reaches furthest in — the AI chat, the library. (A
    * drawer that is open but not laid out yet, at the start, is counted by its usual width: `visibleSize`.)
    */
   function covered(): Cover {

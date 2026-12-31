@@ -249,7 +249,7 @@ module.exports = async (ctx) => {
     const moreAt = await centreOf('#more-button');
     await clickAt(...moreAt);
     // (What is not built yet is not shown: every item can be pressed, or is grey for a reason of the moment.)
-    check('the … button opens its menu with eleven items and the version', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,fill,tableData,mermaid,mermaidEdit,paper,settings,kinds,templates,saveTemplate,effects,build');
+    check('the … button opens its menu with eleven items and the version', await moreOpen() && (await js(`[...document.querySelectorAll('#more-menu [data-item]')].map((b) => b.dataset.item).join()`)) === 'insertImage,fill,tableData,mermaidNew,mermaid,paper,settings,kinds,templates,saveTemplate,effects,build');
     // The last item says which build this is: package.json's version, the commit when git knows one (with -dirty for
     // changes in no commit) and the day; pressing it copies the same as one line.
     const buildWords = await js(`document.querySelector('#more-menu [data-item=build] span').textContent`);
