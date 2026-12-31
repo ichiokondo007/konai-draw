@@ -347,8 +347,8 @@ export interface Notice {
   untilChanged?: boolean;
 }
 
-/** What is chosen in the list of drafts (worksWindow.ts): a work to open, a new drawing, a file to be asked for. */
-export type WorkChoice = { kind: 'work'; id: string } | { kind: 'new' } | { kind: 'open' };
+/** What is chosen in the list of drafts (worksWindow.ts): a work to open, a new drawing, a file to be asked for, one of the files used last. */
+export type WorkChoice = { kind: 'work'; id: string } | { kind: 'recent'; file: string } | { kind: 'new' } | { kind: 'open' };
 
 /** One of the order functions (bring to front, ...). */
 /** Where the selection goes in the stacking order. */
@@ -534,9 +534,10 @@ export interface Editor {
   chooseWork(atStart?: boolean): Promise<void>;
   /**
    * The list of drafts as a window that gives a choice back (worksWindow.ts): a work's id, a new drawing, a file
-   * to be asked for — or null: closed without one. What is done with the choice is the caller's.
+   * to be asked for — or null: closed without one. What is done with the choice is the caller's. `words`: what the
+   * window says as it comes (why the choice before came to nothing).
    */
-  pickWork(atStart?: boolean): Promise<WorkChoice | null>;
+  pickWork(atStart?: boolean, words?: string): Promise<WorkChoice | null>;
   /** The list of drafts is closed without a choice (another drawing came into the window meanwhile). */
   closeWorks(): void;
   /** Whether the list of drafts is shown. */
@@ -576,6 +577,8 @@ export interface Editor {
   /** 保存済みの中身に戻す: the drawing of a file goes back to what the file holds, after the person said so. */
   revertToSaved(): Promise<void>;
   openFile(): Promise<void>;
+  /** One of 最近使ったファイル opened, as 開く opens one. 'gone': it is not there any more; 'no': not opened here. */
+  openRecent(file: string): Promise<'opened' | 'gone' | 'no'>;
   /**
    * Saves the drawing to its file, or asks for one (`saveAs`, or a drawing that has none). Whether it was saved: it
    * may be unsaved again by then (`state.dirty`), when it was changed while the file was written. `byItself`: not
@@ -1603,7 +1606,7 @@ export function createEditor(): Editor {
     ask, asking: () => questions > 0, dropWork, keepDropped, droppedStill, workSafe,
     showNotice: () => undefined, hideNotice: () => undefined, watchNotice: () => undefined,
     mayClose: notInstalled('mayClose'), closeKept: notInstalled('closeKept'), revertToSaved: notInstalled('revertToSaved'),
-    openFile: notInstalled('openFile'), openAsked: notInstalled('openAsked'),
+    openFile: notInstalled('openFile'), openRecent: notInstalled('openRecent'), openAsked: notInstalled('openAsked'),
     saveFile: notInstalled('saveFile'),
     savesOver: notInstalled('savesOver'),
     exportPng: notInstalled('exportPng'),
