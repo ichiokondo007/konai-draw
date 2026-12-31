@@ -12,15 +12,22 @@
 
 | 項目 | 結果 |
 |---|---|
-| 足すもの | `@mermaid-js/mermaid-base`・`diagram-flowchart`・`-sequence`・`-er`・`-mindmap`・`-state`・`-class`（すべて 13.0.0、MIT）。その下は `@mermaid-js/core`・`shared` だけ（MIT）。d3・DOMPurify などは入らない。rough.js は今の 4.6.6 のまま |
-| 配布物の大きさ | 6 種で `out/app.js` と `out/mcp.cjs` がそれぞれ +2.1 MB（今は 1.36 MB・1.49 MB）。圧縮後は +0.55 MB ずつ。11 種すべてで +2.56 MB（圧縮後 +0.68 MB）。`node_modules` は増えない（今の rough.js・dagre と同じく束ねて入れる。`devDependencies`） |
+| 足すもの | `@mermaid-js/mermaid-base`・`diagram-flowchart`・`-sequence`・`-er`・`-mindmap`・`-state`・`-class`（すべて 13.0.0、MIT）。その下は `@mermaid-js/core`・`shared` だけ（MIT）。d3・DOMPurify などは入らない。rough.js は今の 4.6.6 のまま（`dependencies`） |
+| 配布物の大きさ | 6 種で `out/app.js` と `out/mcp.cjs` がそれぞれ +2.1 MB（今は 1.36 MB・1.49 MB）。圧縮後は +0.55 MB ずつ。11 種すべてで +2.56 MB（圧縮後 +0.68 MB）。`node_modules` は増えない（束ねて入れる。Mermaid は dagre と同じ `devDependencies`） |
 | 起動時間 | 使うまで読まない（最初の Mermaid 図・エディタ・`mermaid` 操作のときに読む）。読み込み＋登録 約 65 ms、最初の 1 枚 約 25 ms、その後は 1 枚 2〜10 ms（Node でも、sandbox の画面でも同じ程度）。アプリの起動そのものの時間は未測定（PR 1 で smoke の起動時間を前後で比べる） |
 | どこで描くか | **`src/core/`（純粋）**。画面（renderer）と MCP サーバーが同じ関数を呼ぶ。main プロセスでは描かない |
 | MCP（画面なし） | Node.js の中でそのまま描ける（文法の検査・大きさ・解除）。PNG は今までどおり `--konai-render` のアプリが描く |
 | 文字の幅 | Mermaid に konai の幅の表（`core/textWidth.ts`）を測り方として渡す。画面でも MCP でも箱の大きさが 1 px も違わない（canvas では測らない） |
 | CSP・sandbox | 今の CSP（`default-src 'self'`）と sandbox のまま動いた。`eval`・`new Function` なし |
-| エラー | `MermaidError` に `line`・`column`・短い理由がある（例：`line 3, column 11: Expected label text or ']'`） |
+| エラー | `MermaidError` に `line`・`column` がある。`message` は `Error at line 3, column 4: 理由` に、その行の写し・`Expected: …`・`Note at …` が続く複数行。使うのは 1 行目だけ |
 | 気になる点 | 13.0.0 は 2026-12-16 に出たばかり（12 系とは作りが別物）。版を固定し、上げるときは 6 種の絵の検査で差を見る |
+
+同期と非同期の継ぎ目：
+
+- `applyOps`（`core/ops.ts`）と canvas の描画は同期。Mermaid の `render` は Promise。`renderSync` は種類が登録済みのときだけ動く（遅延登録のままだと `NOT_LOADED`）。
+- 手順：MCP は `mermaid` 操作があれば `applyOps` の前に、画面はエディタを開く・Mermaid 図のあるファイルを開くときに、読み込みと登録（6 種とも先に）を済ませ、その後は `renderSync` だけを使う。
+- ファイルを開いた直後は読み込みが間に合わないので、1 枚目は枠だけ描き、読み込み後に描き直す。
+- 遅らせ方：`out/app.js`・`out/mcp.cjs` は 1 ファイルのまま、束の中の `import()` にする（読む量は増えるが、実行は最初に使うときまで遅れる）。起動時間が悪ければ別ファイルに分ける。
 
 12 系は DOM が要る（MCP では描けない）、依存が大きい、シーケンス図に手書き風が無い、ので選ばない。
 
@@ -72,11 +79,11 @@ interface MermaidElement extends ElementBase {
 ## 6. MCP
 
 - 置く・直す：`{op:"mermaid", text, key?, x?, y?}`。Mermaid 図要素を 1 つ作る。同じ `key` があればコードを置き換える（左上と倍率を保つ。`x`・`y` を書けば動かす）。`layout`・`theme`・`nodesep`・`ranksep`・`restyle` は受けない（向きは文に書く）。
-- エラー：`mermaid: line 3, column 11: 理由` で断り、何も置かない（apply_ops は今も全部か無しか）。対応外の種類は `mermaid: gantt is not drawn yet (flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram, classDiagram are)`。
+- エラー：`mermaid: line 3, column 11: 理由`（本体の `message` の 1 行目から）で断り、何も置かない（apply_ops は今も全部か無しか）。対応外の種類は `mermaid: gantt is not drawn yet (flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram, classDiagram are)`。
 - 取り出す：`describe` の要素に `{type:"mermaid", key, x, y, width, height, kind, text}`。`describe` の `mermaid: true` は無くす。
-- 解除：`{op:"mermaid", key, release:true}`（7 章）。
+- 解除：`{op:"mermaid", key, release:true}`（7 章、11 章の 4）。
 - `diagram`・図の型（`sequence`・`er`・`mindmap` ほか）の操作はそのまま残す。
-- 説明文：今の Mermaid の 7 行を同じ行数以内で書き直す。`describe` の引数が 1 つ減る。検査で前より長くないことを見る。
+- 説明文：今の Mermaid の 7 行を同じ行数以内で書き直す。`describe` の引数が 1 つ減る。検査で前より長くないことを見る。`mermaid` 操作から `theme` を外すので、`src/mcp/guide.ts` の文（theme の説明）も直す。
 
 ## 7. 解除
 
@@ -89,7 +96,7 @@ interface MermaidElement extends ElementBase {
 | シーケンス図・ER 図・マインドマップ | 今の変換（`core/mermaidKinds.ts` → 図の型） | 型のとおり（ER は行に付く） |
 | ステート図・クラス図 | 本体の SVG の印（`n:id`・`e:a>b`・`s:id`）から：箱 → 四角・楕円・自由図形、中の文字 → ラベル（クラスの欄は文字と仕切り線を箱とグループに）、線 → 通り道の点を持つ矢印、線の文字 → 線のラベル、入れ子の状態 → 枠 | 両端を `e:a>b` の箱に結ぶ。クラス図の白抜き三角・ひし形の矢じりは konai の三角になる（警告に出す） |
 
-- 今の変換を使う 4 種は、並び方が konai の並べ方に変わり、倍率と回転は引き継がない。今の変換が読まない書き方は、今と同じく警告に出る。
+- 今の変換を使う 4 種は、並び方が konai の並べ方に変わり、倍率と回転は引き継がない。今の変換が読まない書き方は、今と同じく警告に出る。今の変換が断る書き方のときは、ステート図・クラス図と同じ方法（形・線・文字に分解）に落とす。
 - ステート図・クラス図は見えていた位置・倍率・回転のまま分解する。
 
 ## 8. 旧機能の廃止
@@ -110,17 +117,25 @@ interface MermaidElement extends ElementBase {
 | # | 内容 | 終わりの条件 |
 |---|---|---|
 | 1 | 依存を足す。`mermaidEngine`・`mermaidParts`（文 → 線と文字の一覧）。ライセンスの表 | 6 種の検査（大きさ・印・エラーの行・2 回描いて同じ）が通る。束の大きさと起動時間を前後で記録。画面は変わらない |
-| 2 | 要素 `mermaid`：型・読み書き・描画・当たり判定・線の相手・移動／大きさ／回転／複製・PNG／SVG 書き出し | 6 種を持つ見本ファイルが開けて、保存し直しても同じ。書き出しの smoke が通る |
-| 3 | エディタ画面と入口。旧の欄と取り込み窓を外す | 置く → ダブルクリック → 更新、エラー表示、キャンセルの smoke が通る |
-| 4 | MCP：`mermaid` 操作と `describe` の置き換え、説明文、`docs/mcp.md`。合わせ込みのコードを消す | mcp-check が通る。説明文が前より長くない |
-| 5 | 解除（6 種、画面と MCP） | 種類ごとの検査（key・線が箱に付いてくる）と Ctrl+Z の smoke が通る |
-| 6 | LLM 評価の題材と採点、前後の結果、利用者向けの文書、版 | 前後の表を PR に付ける。合格率が前より下がらない |
+| 2a | 要素 `mermaid`：型・読み書き・描画・PNG／SVG 書き出し | 6 種を持つ見本ファイルが開けて、保存し直しても同じ。書き出しの smoke が通る |
+| 2b | 当たり判定・線の相手・移動／大きさ／回転／複製 | 選ぶ・動かす・線を結ぶ・複製の検査と smoke が通る |
+| 3 | エディタ画面と入口。旧「Mermaid で編集」の欄を外す | 置く → ダブルクリック → 更新、エラー表示、キャンセルの smoke が通る |
+| 4 | MCP：`mermaid` 操作と `describe` の置き換え、説明文、`guide.ts`、`docs/mcp.md`。合わせ込みのコードを消す。LLM 評価の採点の直しと、今ある題材での前後比較 | mcp-check が通る。説明文が前より長くない。前後の表を PR に付け、合格率が前より下がらない |
+| 5 | 解除（6 種、画面と MCP）。「Mermaid を取り込む…」の窓を外す | 種類ごとの検査（key・線が箱に付いてくる）と Ctrl+Z の smoke が通る |
+| 6 | 足す評価の題材（`state`・`class`・直す・解除）とその結果、利用者向けの文書、版 | 結果の表を PR に付ける |
+
+- PR 1 の大きさの測り方：この時点では束に入れる入口が無く、足したコードは tree-shake で落ちる。`mermaidEngine` を入口にした束を別に作って測る（`out/` の大きさは PR 2a で比べる）。
+- 「Mermaid を取り込む…」の窓は PR 5 まで残す（Mermaid から普通の図形を作る道を main から無くさない）。PR 4 で、窓は `mermaid` 操作ではなく今の変換を直接呼ぶように変える。
+- PR 4 と PR 5 の間は版を出さない（MCP に分解の道が無い間）。
 
 ## 11. 決まったこと（2026-12-31）
 
 1. Mermaid 13.0.0 を使う。版は固定する（PM）。
 2. 手書きの描き直し（基本）は段階 1 に入れる。色・塗り・太さの仕上げは段階 2（PM）。
-3. 古い版で開いたときは何もしない。古い版では Mermaid 図が見えず、そこで保存すると消えることを、リリースノートに書く（オーナー）。
+3. 古い版で開いたときは何もしない。古い版では Mermaid 図が見えず、図に付いていた線の結び先も外れ、そこで保存すると消えることを、リリースノートに書く（オーナー）。
 4. MCP の解除は `{op:"mermaid", key, release:true}`（PM）。
 5. フローチャート・シーケンス図・ER 図・マインドマップの解除は今の変換を使う（並びは konai の並べ方になる）（PM）。
-6. 「Mermaid を取り込む…」の窓も無くす（オーナー）。
+6. 「Mermaid を取り込む…」の窓も無くす（オーナー）。外すのは解除と同じ PR（PM）。
+7. Mermaid 図の大きさは縦横比を保つ（PM）。
+8. LLM 評価の前後比較（今ある題材）と採点の直しは、MCP を置き換える PR に入れる（PM）。
+9. PR 2 は「型・読み書き・描画・書き出し」と「当たり判定・線の相手・変形」に分ける（PM）。
