@@ -117,8 +117,8 @@ for (const [dir, css, count] of BUNDLED_FONTS) {
   if (entries.filter((p) => p.startsWith(`${dir}/`) && p.endsWith('.woff2')).length !== count) fontGaps.push(`${dir}/*.woff2 (${count})`);
 }
 check('package contains the fonts and their licenses', fontGaps.length === 0, fontGaps.join(', '));
-// Libraries bundled into out/ (the MCP SDK, zod, Dagre) ship their licence texts beside the app's assets.
-const licenceGaps = ['modelcontextprotocol-typescript-sdk.txt', 'zod.txt', 'dagre.txt'].map((f) => `/src/assets/licenses/${f}`).filter((p) => !has(p));
+// Libraries bundled into out/ (the MCP SDK, zod, Dagre, Mermaid) ship their licence texts beside the app's assets.
+const licenceGaps = ['modelcontextprotocol-typescript-sdk.txt', 'zod.txt', 'dagre.txt', 'mermaid.txt'].map((f) => `/src/assets/licenses/${f}`).filter((p) => !has(p));
 check('package contains the licences of the bundled libraries', licenceGaps.length === 0, licenceGaps.join(', '));
 // The TypeScript sources are bundled into out/, so none of the app's own .ts files belongs in the package
 // (dependencies may ship their own .d.ts files; those are theirs).
