@@ -14,8 +14,8 @@
    ```bash
    git fetch origin
    git show origin/main:package.json | grep '"version"'   # 打つタグと同じ版か
-   git tag v0.9.9 origin/main
-   git push origin v0.9.9
+   git tag v0.9.10 origin/main
+   git push origin v0.9.10
    ```
 
    `origin/main` を省くと今いるブランチの先頭に打たれ、ワークフローが止まります。`git push --tags` は、手元のほかのタグも送るので使いません。
@@ -50,7 +50,7 @@ gh run download <run の番号>                    # Artifact の名前のフォ
 
 - **未署名** — Windows では初回に警告（SmartScreen）が出ます（`gh` で落とした exe では出ないことがあります）。**自動更新はありません**。新しい版は Releases から入れ直します。
 - Linux で起動しないときは fuse 2 を入れます（[起動とパッケージ作成](getting-started.md)）。
-- **どのビルドかを見る** — 「…」メニューのいちばん下に `バージョン 0.9.9 (a3b2a9b, 2026-12-27)`（版、コミット、ビルドした日）。押すとコピーされ、不具合の報告に貼れます。「ヘルプ」→「konai-draw について」にも出ます。コミットは、タグの配布物ではタグのコミット、PR の配布物ではそのブランチの最後のコミット。未コミットの変更があるビルドは `-dirty` が付きます。
+- **どのビルドかを見る** — 「…」メニューのいちばん下に `バージョン 0.9.10 (a3b2a9b, 2026-12-27)`（版、コミット、ビルドした日）。押すとコピーされ、不具合の報告に貼れます。「ヘルプ」→「konai-draw について」にも出ます。コミットは、タグの配布物ではタグのコミット、PR の配布物ではそのブランチの最後のコミット。未コミットの変更があるビルドは `-dirty` が付きます。
 
 ## やり直すとき
 
@@ -58,9 +58,9 @@ gh run download <run の番号>                    # Artifact の名前のフォ
 - **直しが要る** — 下書きとタグを消し、直しを PR で main に入れてから、タグを打ち直します。公開前なら同じ版のままで構いません。
 
   ```bash
-  gh release delete v0.9.9 --yes          # 下書きを消す
-  git push origin --delete v0.9.9         # リモートのタグを消す
-  git tag -d v0.9.9                       # 手元のタグを消す
+  gh release delete v0.9.10 --yes          # 下書きを消す
+  git push origin --delete v0.9.10         # リモートのタグを消す
+  git tag -d v0.9.10                       # 手元のタグを消す
   ```
 
 - **出さずに版を上げた** — 前の版の下書きが Releases に残ります。消すのは**オーナーに確かめてから**（`gh release delete v<前の版> --yes`）。前の版のタグは残します。
