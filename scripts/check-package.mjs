@@ -359,7 +359,7 @@ const ended = (child) => new Promise((done) => {
     check('konai-draw --mcp names the same version and build', init.result?.serverInfo?.version === `${PKG_VERSION}${packaged?.commit ? `+${packaged.commit}${packaged.dirty ? '.dirty' : ''}` : ''}`, JSON.stringify(init.result?.serverInfo ?? init.error));
     mcp.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
     const list = await request('tools/list', {});
-    check('konai-draw --mcp answers with its tools', (list.result?.tools ?? []).length === 7, JSON.stringify(list.error ?? (list.result?.tools ?? []).map((t) => t.name)));
+    check('konai-draw --mcp answers with its tools', (list.result?.tools ?? []).length === 8, JSON.stringify(list.error ?? (list.result?.tools ?? []).map((t) => t.name)));
     const made = await request('tools/call', { name: 'apply_ops', arguments: { file: 'p.konai', ops: [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'MCP' }, style: { preset: 'card', color: 'green' } } }] } });
     const shot = await request('tools/call', { name: 'render', arguments: { file: 'p.konai' } });
     const img = shot.result?.content?.find((c) => c.type === 'image');
