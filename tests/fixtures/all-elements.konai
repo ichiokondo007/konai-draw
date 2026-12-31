@@ -1104,6 +1104,28 @@
       ]
     },
     {
+      "id": "mermaid-1",
+      "type": "mermaid",
+      "x": 560,
+      "y": 820,
+      "width": 450,
+      "height": 135,
+      "angle": 0.1,
+      "seed": 128,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": true,
+      "opacity": 90,
+      "code": "flowchart LR\n  web[Web] --> db[(注文)]",
+      "kind": "flowchart",
+      "naturalWidth": 300,
+      "naturalHeight": 90
+    },
+    {
       "id": "curve-1",
       "type": "arrow",
       "x": 40,
