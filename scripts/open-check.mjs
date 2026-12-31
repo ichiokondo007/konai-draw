@@ -126,10 +126,10 @@ async function comesToNothing(s) {
   if (!end) s.child.kill('SIGKILL');
   return { end, failed: !!end && end.status === 1 && !s.out().includes('READY'), detail: JSON.stringify({ end, out: s.out().slice(0, 300), err: s.err().slice(-300) }) };
 }
-/** konai-draw itself, with no window (`--konai-render …`), over the data folder `profile`. */
-const render = (profile, args) => new Promise((done) => {
+/** konai-draw itself, with no window (`--konai-render …`), over the data folder `profile`. `before`: Electron's own arguments. */
+const render = (profile, args, before = []) => new Promise((done) => {
   // Waited for by its end, not by its output being closed: on Windows a helper of the app that just ended may hold the output a while longer (the MCP server waits so too: mcp/render.ts).
-  const child = spawn(electron, [ROOT, '--ozone-platform=headless', '--konai-render', ...args], { env: { ...process.env, KONAI_APP_DATA: profile, TMPDIR: TMP, TEMP: TMP, TMP }, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
+  const child = spawn(electron, [...before, ROOT, '--ozone-platform=headless', '--konai-render', ...args], { env: { ...process.env, KONAI_APP_DATA: profile, TMPDIR: TMP, TEMP: TMP, TMP }, stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
   let stderr = '';
   child.stderr.on('data', (d) => { stderr += d; });
   const timer = setTimeout(() => child.kill('SIGKILL'), 90000);
@@ -170,6 +170,13 @@ try {
     check('it leaves nothing in the data folder (no window, no drawing of its own)', readdirSync(P).length === 0, readdirSync(P).join(' '));
     const none = await render(P, ['--konai-about']);
     check('with no file to write, it says so and fails', none.status === 1 && /konai-about/.test(none.stderr), said(none));
+    // app.exit while the app is still starting is a plain C exit() under Chromium's threads: no 'quit', and on Windows now and then an
+    // access violation in place of the status (electron/electron#55011). Seen on every system by the event that is missing.
+    const quit = join(WORK, 'quit.txt'), hook = join(WORK, 'quit.cjs');
+    writeFileSync(hook, `require('electron').app.on('quit', (_e, code) => require('node:fs').writeFileSync(${JSON.stringify(quit)}, String(code)));`);
+    const whole = await render(P, ['--konai-about'], ['-r', hook]);
+    const code = existsSync(quit) ? readFileSync(quit, 'utf8') : 'no quit event';
+    check('it ends once the app has started, by the whole shutdown (not in the middle of the start)', whole.status === 1 && code === '1', `${code} ${said(whole)}`);
     const left = await leftByRenders();
     check('nothing is left in the temporary folder either (the folder each made for itself there is taken away)', left.length === 0, left.join(' '));
   }

@@ -795,6 +795,17 @@ async function handedOver(file: string | null): Promise<'over' | 'app' | 'refuse
     if (Math.max(Date.now() - noDoorSince, held === null ? 0 : Date.now() - held) >= DOOR_DUE_MS) return 'deaf';
   }
 }
+/**
+ * Ends this process with `status`: what is to be used instead of `app.exit`, which must not be called while the
+ * app is still starting — before 'ready', in its handlers, or in what follows app.whenReady() without a turn of the
+ * event loop between. Chromium starts its helper processes on another thread then, and Electron ends by a plain C
+ * exit() under it: on Windows, now and then, an access violation (status 0xC0000005 for the one that was
+ * asked for; electron/electron#55011). A timer set once the app is ready comes when the main loop runs: from
+ * there the app shuts down the whole way (with its 'quit' event).
+ */
+function endApp(status: number): void {
+  void app.whenReady().then(() => setTimeout(() => app.exit(status), 0));
+}
 /** How long the window that says a start came to nothing stays when nobody answers it: the start ends then all the same. */
 const REFUSAL_SHOWN_MS = 60000;
 /**
@@ -1268,8 +1279,8 @@ if (MCP_MODE) {
       try { writeFileSync(process.env.KONAI_MCP_DEBUG, `fds ${fds.join(' | ')}\n`); } catch { /* only a note */ }
     }
     const server = spawn(process.execPath, [path.join(__dirname, 'mcp.cjs'), ...process.argv.slice(1)], { stdio: 'inherit', windowsHide: true, env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' } });
-    server.on('error', (err) => { process.stderr.write(`konai-draw MCP server: could not start (${err.message})\n`); app.exit(1); });
-    server.on('exit', (code) => app.exit(code ?? 0));
+    server.on('error', (err) => { process.stderr.write(`konai-draw MCP server: could not start (${err.message})\n`); endApp(1); });
+    server.on('exit', (code) => endApp(code ?? 0));
   } else {
     process.stdin.on('end', () => app.quit());
     require(path.join(__dirname, 'mcp.cjs'));
@@ -1319,7 +1330,7 @@ async function renderAndQuit(): Promise<void> {
   const done = (status: number, why = ''): void => {
     if (why) process.stderr.write(`konai-draw render: ${why}\n`);
     tidyProfile();
-    app.exit(status);
+    endApp(status);
   };
   try {
     const aboutAt = process.argv.indexOf('--konai-about');
@@ -1388,19 +1399,19 @@ app.whenReady().then(async () => {
   if (START_UNREAD !== null) {
     // What was given names no file of this computer (a URL of another kind): nothing is opened, nothing brought to the front.
     await tellNothing(`this names no file here, and was not opened (${START_UNREAD})`, '開けませんでした', `ファイルの場所として読めません。\n\n${START_UNREAD}`);
-    app.exit(1);
+    endApp(1);
     return;
   }
   if (handing) {
     const end = await handing;
     // A konai-draw that runs shows what was asked for (the drawing — the one it has open, or this one in its window —, or with none its window): nothing is left to do here.
     if (end === 'over') {
-      app.exit(0);
+      endApp(0);
       return;
     }
     if (end !== 'app') {
       await tellRefused(end);
-      app.exit(1);
+      endApp(1);
       return;
     }
   }
