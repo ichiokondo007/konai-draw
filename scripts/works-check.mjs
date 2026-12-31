@@ -372,6 +372,22 @@ if (wanted('system-end-saving')) {
   start('system-end-saving', profile);
   check('the system ended the app while a closing window waited for a save: the changes are kept by the app, whole', fileChanges(profile) === 'mine,one', `[${fileChanges(profile)}]`);
 }
+for (const step of ['system-end-late', 'system-end-fails', 'drop-pictures', 'drop-twice', 'name-late']) {
+  if (!wanted(step)) continue;
+  const profile = join(dir, step);
+  mkdirSync(profile);
+  const pictures = step === 'drop-pictures' ? 2 : false, d = JSON.parse(drawing(['one'], pictures, true));
+  // (A third picture: the first two's, under a name of its own.)
+  if (pictures) {
+    d.elements.push({ ...picture, id: 'picture3', fileId: 'pic3', x: 560 });
+    d.files.pic3 = Object.values(d.files)[0];
+  }
+  writeFileSync(F, JSON.stringify(d));
+  writeFileSync(G, drawing(['g1']));
+  start(step, profile);
+  if (step === 'system-end-fails') check('… then the write was done, and the system ended the app: unasked, the changes are kept', fileChanges(profile) === 'last,mine,one', `[${fileChanges(profile)}]`);
+  if (step.startsWith('drop-')) check('after the app has ended: nothing of what was given up is kept', !kept.works(profile).some((w) => texts(w.text).includes('one')), kept.works(profile).map((w) => texts(w.text)).join(' / '));
+}
 if (wanted('cut')) {
   const profile = join(dir, 'cut');
   mkdirSync(profile);

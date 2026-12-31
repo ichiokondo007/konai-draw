@@ -71,7 +71,7 @@ const saves = createTurns();
 
 // ---- the table of windows ----
 /** The asking of a page whether its window may be closed, while it is not answered: its number, whether the page said it heard, and the answer (`settle` gives it: true — it may close). */
-interface CloseAsked { n: number; heard: boolean; timer: NodeJS.Timeout; done: Promise<boolean>; settle: (may: boolean) => void; /** Until when the page waits for a save being written before it answers or asks (ms; 0: it does not): a × until then does nothing. */ waitUntil: number }
+interface CloseAsked { n: number; heard: boolean; timer: NodeJS.Timeout; done: Promise<boolean>; settle: (may: boolean) => void; /** Until when the page waits for a save being written before it answers or asks (ms; 0: it does not): a × until then does nothing. */ waitUntil: number; /** Whether the unsaved changes are kept by the app, as the page says when it comes to ask about them (null: it has not); `looked`: it has. */ kept: boolean | null; looked: Promise<void>; look: (kept: boolean) => void }
 /** A window of the app's and what the app knows of it: one row of the table. Each window shows one drawing; a drawing is open in one window. */
 interface Shown {
   /** Its page's id: what the row is found by. */
@@ -435,7 +435,7 @@ function createWindow(asked: string | null = null): Shown {
     }
     e.preventDefault();
     if (leaving) return;
-    if (endingUnasked()) return leave();
+    if (endingUnasked()) return void leaveAtEnd(w);
     // (Asked already, and the page has not answered: with no question on the screen it is busy — not waited for longer.
     // But for a page that said it waits for a save being written: it answers, or asks, within that time.)
     if (w.closeAsked) {
@@ -480,7 +480,14 @@ function askClose(w: Shown): Promise<boolean> {
   if (w.closeAsked) return w.closeAsked.done;
   let answer: (may: boolean) => void = () => undefined;
   const done = new Promise<boolean>((r) => { answer = r; });
+  let seen: () => void = () => undefined;
+  const looked = new Promise<void>((r) => { seen = r; });
   const asked: CloseAsked = {
+    kept: null, looked,
+    look: (kept) => {
+      asked.kept = kept;
+      seen();
+    },
     n: ++closeAskedNo, heard: false, done, waitUntil: 0,
     timer: setTimeout(() => { if (!asked.heard) asked.settle(true); }, CLOSE_HEARD_MS),
     settle: (may) => {
@@ -537,7 +544,10 @@ async function quitAll(): Promise<void> {
       return;
       }
     }
-    for (const w of [...windows.values()]) w.leave();
+    for (const w of [...windows.values()]) {
+      if (endingUnasked()) void leaveAtEnd(w);
+      else w.leave();
+    }
   } finally {
     quitAsking = false;
   }
@@ -547,7 +557,8 @@ async function quitAll(): Promise<void> {
 app.on('before-quit', (e) => {
   if (!windows.size) return;
   e.preventDefault();
-  void quitAll();
+  if (endingUnasked()) for (const w of [...windows.values()]) void leaveAtEnd(w);
+  else void quitAll();
 });
 // The page says it heard — and is told whether it is still asked: one that hears late (it was busy for longer
 // than it is waited for) is not, and puts no question on a window that is closing.
@@ -585,6 +596,22 @@ function systemEnds(): void {
 }
 /** No question is put on the window: it is closing, or it was to be closed when the system ended the session. */
 const asksNobody = (w: Shown | null): boolean => !!w && (w.closing || (endingUnasked() && w.closeAsked !== null));
+/**
+ * The window goes as the system ends the session: unasked. But for one that was about to be closed, and waits for
+ * a save or the write of what the app keeps: its page says in a moment whether the changes are kept. When they are
+ * not (the write failed, or is not done in time) the person is asked, and the window goes, or stays, by the answer.
+ */
+async function leaveAtEnd(w: Shown): Promise<void> {
+  const asked = w.closeAsked;
+  if (asked && asked.kept === null && w.dialogsOpen === 0) {
+    let timer: NodeJS.Timeout | undefined;
+    await Promise.race([asked.done, asked.looked, new Promise<void>((r) => { timer = setTimeout(r, CLOSE_SAVE_WAIT_MS); })]);
+    clearTimeout(timer);
+  }
+  if (asked?.kept !== false) return w.leave();
+  // (Held up by that question: should the app stay, it asks again as ever.)
+  endingUntil = 0;
+}
 /**
  * The signals that tell the app to end are heard from here on (called once Electron is ready: its own handlers,
  * which quit the app, are set while it starts, and take the place of any set before — a signal that comes
@@ -1193,10 +1220,13 @@ function drawingSaid(w: ReturnType<typeof shownOf>): string {
 // the app could not keep (`lost`: 'drawing'): that one would be gone, and is asked about as it always was.
 // It says which drawing it is about (the file's name; a draft's name as its title has it): with several windows —
 // 終了 asks each in turn — the person knows what they answer for.
-ipcMain.handle('confirm-discard', async (e, lost: unknown): Promise<DiscardChoice> => {
+ipcMain.handle('confirm-discard', async (e, lost: unknown, kept: unknown): Promise<DiscardChoice> => {
   const w = shownOf(e.sender);
   // (A page that waited for a save before it asks — files.ts `mayClose` — may ask only after the system said that it
-  // ends the session, or as its window closes: nobody is asked then. "Cancel" keeps the changes in their work.)
+  // ends the session, or as its window closes: nobody is asked then — if the changes are kept ("cancel" leaves them
+  // in their work). Those that are not would be lost: asked about, and the end of the session waits: `leaveAtEnd`.)
+  if (typeof kept === 'boolean') w?.closeAsked?.look(kept);
+  if (w?.closeAsked?.kept === false && !w.closing) endingUntil = 0;
   if (asksNobody(w)) return 'cancel';
   closeQuestions++;
   if (w && quitAgain) front(w);

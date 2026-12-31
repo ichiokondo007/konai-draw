@@ -396,6 +396,8 @@ export function installFiles(editor: Editor): void {
     editor.endNudge();
     editor.cancelTableColors();
     if (editor.editing) editor.finishEditing();
+    // (A new drawing's first save waits for the name, and its dialog is about to come: as while that dialog is there, the window stays.)
+    if (unnamed) return false;
     if (!state.filePath) return true;
     const from = performance.now();
     const inTime = async (what: Promise<unknown>): Promise<void> => {
@@ -417,8 +419,12 @@ export function installFiles(editor: Editor): void {
     // (Asked again — 終了 asks its windows until none has a question: the person chose not to save, and the drawing is as it was then.)
     if (editor.droppedStill()) return true;
     await inTime(editor.flushAutosave());
+    // (Asked something else, saved, or another drawing meanwhile.)
+    if (editor.asking()) return false;
+    if (!state.filePath || !state.dirty) return true;
     const of = drawing;
-    const choice = await editor.ask(() => api.confirmDiscard('changes'));
+    // (Said with it whether the changes are known to be kept: only then does the end of the session go unasked.)
+    const choice = await editor.ask(() => api.confirmDiscard('changes', editor.workUpToDate()));
     // (Another drawing came into the window while the question was there: this answer is not about it.)
     if (choice === 'cancel' || of !== drawing) return false;
     if (choice === 'save') {

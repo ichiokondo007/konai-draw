@@ -292,8 +292,8 @@ export interface KonaiApi {
   askedDone(file: string): void;
   /** A 開く, or a save under a new name, of this page is over: a file held for its window that is not its drawing's now is let go (main.ts `takeFile`). */
   takeDone(): void;
-  /** Ask what to do with unsaved work. `lost`: what not saving loses — 'changes': what was changed since the file was saved (the usual); 'drawing': the whole drawing (one with no file that the app could not keep by itself). */
-  confirmDiscard(lost?: 'changes' | 'drawing'): Promise<DiscardChoice>;
+  /** Ask what to do with unsaved work. `lost`: what not saving loses — 'changes': what was changed since the file was saved (the usual); 'drawing': the whole drawing (one with no file that the app could not keep by itself). `kept` (asked as the window closes): whether the app has the changes in their work as they are now. */
+  confirmDiscard(lost?: 'changes' | 'drawing', kept?: boolean): Promise<DiscardChoice>;
   /**
    * Ask whether the text written in the Mermaid editor may go: 'close' — the editor is closed without it; 'kind' — a
    * sample takes its place. Or whether a diagram is to be released: 'release'; 'release-anew' — laid out konai's way.
