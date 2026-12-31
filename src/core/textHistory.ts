@@ -14,6 +14,8 @@ export interface TextHistory {
   /** The state to go back (on) to; null: there is none. */
   undo(): TextState | null;
   redo(): TextState | null;
+  canUndo(): boolean;
+  canRedo(): boolean;
 }
 
 export function createTextHistory(first: TextState): TextHistory {
@@ -43,5 +45,7 @@ export function createTextHistory(first: TextState): TextHistory {
       run = null;
       return at < steps.length - 1 ? steps[++at] : null;
     },
+    canUndo: () => at > 0,
+    canRedo: () => at < steps.length - 1,
   };
 }

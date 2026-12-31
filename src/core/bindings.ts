@@ -7,7 +7,7 @@ import { cornerRadiusOf } from './look.ts';
 import { distToPolyline } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { canHoldPorts, portPlace, portPlaces } from './ports.ts';
-import { SIDES, STUB, facingSides, isLaidOut, isShaped, lineOutline, outward, routePoints, shaped, wayOf } from './route.ts';
+import { SIDES, STUB, facingSides, isLaidOut, isShaped, labelInMiddle, lineOutline, outward, routePoints, shaped, wayOf } from './route.ts';
 import { boxShapeOf, directionOf, shapeOutline } from './shapes.ts';
 import type { RouteEnd } from './route.ts';
 import type { BlockArrowElement, Binding, Box, CurveHandle, DrawElement, FreeshapeElement, ImageElement, LinearElement, MermaidElement, NoteElement, Point, Port, TableElement, ShapeElement, Side } from './types.ts';
@@ -924,13 +924,12 @@ export function moveEnd(el: LinearElement, end: End, p: Point): LinearElement {
 
 /** The line with one end bound to the shape `targetId`, or loose when it is null. */
 export function bindEnd(el: LinearElement, end: End, targetId: string | null): LinearElement {
-  const binding = targetId === null ? null : { elementId: targetId };
-  return end === 'start' ? { ...el, startBinding: binding } : { ...el, endBinding: binding };
+  return bindEndTo(el, end, targetId === null ? null : { elementId: targetId });
 }
 
 /** The line with one end tied as `binding` says (a shape, with its side or port; or another line), or loose when it is null. */
 export function bindEndTo(el: LinearElement, end: End, binding: Binding | null): LinearElement {
-  return end === 'start' ? { ...el, startBinding: binding } : { ...el, endBinding: binding };
+  return { ...labelInMiddle(el), ...(end === 'start' ? { startBinding: binding } : { endBinding: binding }) };
 }
 
 /**
@@ -992,7 +991,7 @@ function shapedFlat(el: LinearElement): LinearElement {
 
 /** A shaped curve with these points (relative to its x, y) and handles, based on its first point again. */
 function curveWith(el: LinearElement, points: readonly Point[], handles: (CurveHandle | null)[]): LinearElement {
-  return throughPoints({ ...el, handles }, points.map(([px, py]): Point => [el.x + px, el.y + py]));
+  return throughPoints({ ...labelInMiddle(el), handles }, points.map(([px, py]): Point => [el.x + px, el.y + py]));
 }
 
 /**
@@ -1011,7 +1010,7 @@ export function insertWaypoint(el: LinearElement, index: number, p: Point | null
   const pts = screenPoints(el);
   if (index < 1 || index > pts.length - 1) return el;
   pts.splice(index, 0, p ?? [(pts[index - 1][0] + pts[index][0]) / 2, (pts[index - 1][1] + pts[index][1]) / 2]);
-  return throughPoints(el, pts);
+  return throughPoints(labelInMiddle(el), pts);
 }
 
 /** The line with its turn `index` (not an end) moved to `p` where it is drawn; its angle folded in. */
@@ -1019,7 +1018,7 @@ export function moveWaypoint(el: LinearElement, index: number, p: Point): Linear
   const pts = screenPoints(el);
   if (index < 1 || index > pts.length - 2) return el;
   pts[index] = p;
-  return throughPoints(el, pts);
+  return throughPoints(labelInMiddle(el), pts);
 }
 
 /** The line without its turn `index` (an end stays); its angle folded in. */
@@ -1033,7 +1032,7 @@ export function removeWaypoint(el: LinearElement, index: number): LinearElement 
   const pts = screenPoints(el);
   if (index < 1 || index > pts.length - 2) return el;
   pts.splice(index, 1);
-  return throughPoints(el, pts);
+  return throughPoints(labelInMiddle(el), pts);
 }
 
 /** One handle dot of a curve's point: its tip, the point it belongs to (both where they are drawn), and which side. */

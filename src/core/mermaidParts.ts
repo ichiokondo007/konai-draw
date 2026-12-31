@@ -33,8 +33,24 @@ export type MermaidShapePart = MermaidForm & {
   seed: number;
   /** What it stands for in the text (Mermaid's data-ast: n:id, e:from>to…), its own or the group's it is in. */
   mark: string | null;
-};
-export interface MermaidTextPart {
+} & MermaidPlace;
+/** The thing of the diagram a part belongs to (a node, a line, a line's label…): the outermost element of the SVG that has a name. */
+export interface MermaidThing {
+  /** Mermaid's data-id: a line and its label have the same. */
+  id: string;
+  /** Its data-ast (n:id, e:from>to…); a tie of a note has none. */
+  mark: string | null;
+  /** Its own classes, and those of the group it stands in (nodes, edgePaths, clusters…). */
+  kind: string;
+  section: string;
+}
+/** Where a part stands in the SVG, for taking a diagram apart (mermaidTakeApart.ts). */
+export interface MermaidPlace {
+  thing: MermaidThing | null;
+  /** The classes of the part and of what it is in, inside its thing. */
+  role: string;
+}
+export type MermaidTextPart = MermaidPlace & {
   type: 'text';
   text: string;
   /** Where the line is written: x by `anchor`, y its baseline, in the diagram's coordinates. */
@@ -47,7 +63,7 @@ export interface MermaidTextPart {
   underline: boolean;
   color: string;
   mark: string | null;
-}
+};
 export type MermaidPart = MermaidShapePart | MermaidTextPart;
 export interface MermaidParts { width: number; height: number; parts: MermaidPart[]; warnings: string[] }
 
@@ -138,18 +154,22 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
 
   const lose = (use: ColourUse, colour: string | null): void => { if (colour?.startsWith('#')) options.lost?.(use, colour); };
 
-  const walk = (el: Node, inherited: Record<string, string>, path: string, dx: number, dy: number, mark: string | null): void => {
+  const walk = (el: Node, inherited: Record<string, string>, path: string, dx: number, dy: number, mark: string | null, place: MermaidPlace & { section: string }): void => {
     if (SILENT.has(el.tag)) return;
     const own = { ...inherited };
     for (const k of INHERITED) if (el.attrs[k] !== undefined) own[k] = el.attrs[k];
     const id = el.attrs['data-id'] ? `${path}/${el.attrs['data-id']}` : path;
     mark = el.attrs['data-ast'] ?? mark;
+    const klass = el.attrs.class ?? '', name = el.attrs['data-id'] ?? el.attrs['data-ast'];
+    if (place.thing) place = { ...place, role: `${place.role} ${klass}`.trim() };
+    else if (name !== undefined) place = { ...place, thing: { id: name, mark: el.attrs['data-ast'] ?? null, kind: klass, section: place.section }, role: GROUPS.has(el.tag) ? '' : klass };
+    else place = { ...place, section: klass || place.section, role: klass };
     if (el.attrs.transform) {
       const t = /^translate\(\s*(-?[\d.e+-]+)(?:[\s,]+(-?[\d.e+-]+))?\s*\)$/i.exec(el.attrs.transform.trim());
       if (t) { dx += Number(t[1]); dy += Number(t[2] ?? 0); } else warnings.add(`a transform is not applied: ${el.attrs.transform}`);
     }
-    if (GROUPS.has(el.tag)) return el.children.forEach((c, i) => walk(c, own, `${id}.${i}`, dx, dy, mark));
-    if (el.tag === 'text') return text(el, own, dx, dy, mark);
+    if (GROUPS.has(el.tag)) return el.children.forEach((c, i) => walk(c, own, `${id}.${i}`, dx, dy, mark, place));
+    if (el.tag === 'text') return text(el, own, dx, dy, mark, place);
 
     const a = el.attrs;
     let form: MermaidForm;
@@ -170,7 +190,6 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
     }
     // Its paint in konai's terms: every line is ink; a ground keeps Mermaid's colour when that is a light one
     // (a note, a section's tint), else it is paper; an arrowhead, a small dot (a start, a crossing) and a fork's bar are ink.
-    const klass = a.class ?? '';
     const marker = /\b(marker|arrowhead)\b/.test(klass), bar = /\bfork-join\b/.test(klass);
     const strokeRaw = own.stroke ?? 'none', fillRaw = own.fill ?? (el.tag === 'line' || el.tag === 'polyline' ? 'none' : '#000000');
     const strokeValue = strokeRaw === 'none' ? null : cssColor(value(strokeRaw));
@@ -190,7 +209,7 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
     const dash = stroke && dashRaw && dashRaw !== 'none' ? dashRaw.trim().split(/[\s,]+/).map((n) => Number(n) * 2).filter(Number.isFinite) : [];
     parts.push({
       type: 'shape', ...form, dx: dx - left, dy: dy - top, stroke, strokeWidth, fill, dash: dash.length ? dash : null,
-      roughness: marker ? 0.4 : look.roughness, seed: ((hash(id) + seed) % MAX_SEED) || 1, mark,
+      roughness: marker ? 0.4 : look.roughness, seed: ((hash(id) + seed) % MAX_SEED) || 1, mark, thing: place.thing, role: place.role,
     });
   };
 
@@ -198,14 +217,14 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
    * A text element's lines: its own text, and its tspans — one that says where it is starts a line, the others go
    * on in it. A line is one part: bold, italic or underlined when all of it is.
    */
-  const text = (el: Node, own: Record<string, string>, dx: number, dy: number, mark: string | null): void => {
+  const text = (el: Node, own: Record<string, string>, dx: number, dy: number, mark: string | null, { thing, role }: MermaidPlace): void => {
     const keep = el.attrs['xml:space'] === 'preserve';
     const anchorRaw = own['text-anchor'];
     const anchor = anchorRaw === 'middle' || anchorRaw === 'end' ? anchorRaw : 'start';
     let x = num(el.attrs.x), y = num(el.attrs.y), said = '', bold = true, italic = true, underline = true, size = 0;
     const end = (): void => {
       const line = keep ? said : said.replace(/\s+/g, ' ').trim();
-      if (line.trim() !== '') parts.push({ type: 'text', text: line, x: x + dx - left, y: y + dy - top, size, anchor, bold, italic, underline, color: look.ink, mark });
+      if (line.trim() !== '') parts.push({ type: 'text', text: line, x: x + dx - left, y: y + dy - top, size, anchor, bold, italic, underline, color: look.ink, mark, thing, role });
       said = '';
       bold = italic = underline = true;
     };
@@ -234,6 +253,6 @@ export function mermaidParts(svg: string, options: { seed?: number; look?: Parti
     end();
   };
 
-  root.children.forEach((c, i) => walk(c, { 'font-size': root.attrs['font-size'] ?? '16px' }, `${i}`, 0, 0, null));
+  root.children.forEach((c, i) => walk(c, { 'font-size': root.attrs['font-size'] ?? '16px' }, `${i}`, 0, 0, null, { thing: null, role: '', section: '' }));
   return { width, height, parts, warnings: [...warnings] };
 }

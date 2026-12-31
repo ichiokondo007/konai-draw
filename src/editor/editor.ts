@@ -98,8 +98,8 @@ export function $<T extends HTMLElement>(id: string): T {
   return el as T;
 }
 
-/** The table windows (データから作成, 表の色), the Mermaid を取り込む window and the Mermaid editor: while one is open, the drawing behind it takes no keys or clipboard. */
-export const TABLE_WINDOWS = '#table-data, #table-colors, #mermaid-import, #mermaid-editor';
+/** The table windows (データから作成, 表の色) and the Mermaid editor: while one is open, the drawing behind it takes no keys or clipboard. */
+export const TABLE_WINDOWS = '#table-data, #table-colors, #mermaid-editor';
 export const tableWindowOpen = (): boolean => [...document.querySelectorAll<HTMLElement>(TABLE_WINDOWS)].some((w) => !w.hidden);
 
 /**
@@ -636,8 +636,8 @@ export interface Editor {
   openTableData(id: string | null): void;
   /** ports.ts: the right-click menu's items for the connection points of the lone selected shape `hit`, right-clicked at scene point `at`. */
   portItems(hit: DrawElement | null, at: Point): MenuEntry[];
-  /** mermaidImport.ts: the Mermaid を取り込む window. */
-  openMermaidImport(): void;
+  /** mermaidRelease.ts: diagram `id` turned into boxes and lines of its own, once the person says so. */
+  releaseMermaid(id: string): Promise<void>;
   /**
    * mermaidEditor.ts: the Mermaid editor, for a new diagram (null) or diagram `id`; whether it is open (and then
    * says that the menu waits for it to be closed: `mermaidEditorHolds`).
@@ -1506,7 +1506,7 @@ export function createEditor(): Editor {
     openTableGrid: notInstalled('openTableGrid'),
     openTableData: notInstalled('openTableData'),
     portItems: notInstalled('portItems'),
-    openMermaidImport: notInstalled('openMermaidImport'),
+    releaseMermaid: notInstalled('releaseMermaid'),
     openMermaidEditor: notInstalled('openMermaidEditor'),
     mermaidEditorHolds: () => false,
     leaveMermaidEditor: () => Promise.resolve(true),

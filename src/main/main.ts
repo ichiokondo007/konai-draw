@@ -1179,6 +1179,11 @@ ipcMain.handle('revert-file', async (e, file: unknown): Promise<RevertedFile> =>
   handedRevisions.set(file, revisionOfText(text));
   return { ok: true, text };
 });
+/** The drawing a question is about, as its window's title has it: 「name」, or nothing where it has none. */
+function drawingSaid(w: ReturnType<typeof shownOf>): string {
+  const name = w?.drawingFile ? path.basename(w.drawingFile) : w && !w.win.isDestroyed() ? w.win.getTitle().replace(/^● /, '').replace(` — ${APP_NAME}`, '') : '';
+  return name ? `「${name.slice(0, 80)}」` : '';
+}
 // What is asked before a drawing with unsaved changes is replaced. Only of a drawing saved to a file: one with
 // no file is kept by the app as a draft, and nothing is asked (editor/files.ts `mayReplace`) — but for a draft
 // the app could not keep (`lost`: 'drawing'): that one would be gone, and is asked about as it always was.
@@ -1188,8 +1193,7 @@ ipcMain.handle('confirm-discard', async (e, lost: unknown): Promise<DiscardChoic
   closeQuestions++;
   const w = shownOf(e.sender);
   if (w && quitAgain) front(w);
-  const name = w?.drawingFile ? path.basename(w.drawingFile) : w && !w.win.isDestroyed() ? w.win.getTitle().replace(/^● /, '').replace(` — ${APP_NAME}`, '') : '';
-  const about = name ? `「${name.slice(0, 80)}」` : 'この図';
+  const about = drawingSaid(w) || 'この図';
   const res = await showMessageBox({
     type: 'question',
     message: lost === 'drawing' ? `${about}は、まだ保存されていません` : `${about}に、保存していない変更があります`,
@@ -1202,14 +1206,27 @@ ipcMain.handle('confirm-discard', async (e, lost: unknown): Promise<DiscardChoic
   const choices: readonly DiscardChoice[] = ['save', 'discard', 'cancel'];
   return choices[res.response] ?? 'cancel';
 });
-// The text written in the Mermaid editor would go: asked in the same way (editor/mermaidEditor.ts).
+// The text written in the Mermaid editor would go: asked in the same way (editor/mermaidEditor.ts). And whether a
+// Mermaid diagram is to be released (editor/mermaidRelease.ts).
 ipcMain.handle('confirm-mermaid', async (e, what: unknown): Promise<boolean> => {
+  if (what === 'release' || what === 'release-anew') {
+    const { response } = await showMessageBox({
+      type: 'question',
+      message: 'この Mermaid 図を解除して、図形にしますか？',
+      detail: `ふつうの図形・線・文字になり、Mermaid の文では直せなくなります。${what === 'release-anew' ? '並び方と大きさは konai のものに変わります。' : ''}元に戻すで、Mermaid 図に戻せます。`,
+      buttons: ['解除する', 'キャンセル'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+    }, e.sender);
+    return response === 0;
+  }
   closeQuestions++;
   const w = shownOf(e.sender);
   if (w && quitAsking) front(w);
   const res = await showMessageBox({
     type: 'question',
-    message: '書きかけの Mermaid 図があります',
+    message: `${drawingSaid(w) || 'この図'}に、書きかけの Mermaid 図があります`,
     detail: what === 'kind' ? '種類を変えると、書いた文が見本に置き換わります（元に戻すで戻せます）。' : '捨てると、書いた文は失われます。',
     buttons: ['編集に戻る', what === 'kind' ? '置き換える' : '捨てる'],
     defaultId: 0,

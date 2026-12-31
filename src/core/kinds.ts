@@ -13,11 +13,12 @@ import { isKey } from './scene.ts';
 import { isShapeName } from './shapes.ts';
 import type { DrawElement } from './types.ts';
 
-import { KindError, aKey, dropStale, entries, freeOrigin, isFields, isKindName, number, placeAt, text, widthOf } from './kindBase.ts';
+import { KindError, aKey, dropStale, entries, freeOrigin, isFields, isKindName, number, placeAt, text, widthOf, withForm } from './kindBase.ts';
 import type { Fields, KindHost, KindRecord } from './kindBase.ts';
 import { applyFishbone } from './kindFishbone.ts';
 import { applyJson } from './kindJson.ts';
 import { applyManual, applyWireframe } from './kindScreens.ts';
+import { parseKindText } from './kindText.ts';
 
 export { KIND_NAMES, KindError, MAX_KINDS, isKindName, readKinds } from './kindBase.ts';
 export type { KindHost, KindName, KindRecord } from './kindBase.ts';
@@ -298,7 +299,13 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
     if (row < 0) throw new KindError(`${path}: no column ${col} in ${key} (its columns: ${el.cells.slice(1).map((r) => r[0]?.text ?? '').join(', ')})`);
     return { table: key, row };
   };
-  const relations = entries(raw, 'relations', RELATION_FIELDS, 'a relation').map((r, i) => {
+  // A relation's type is its kind, said in another word.
+  const related: Fields = !Array.isArray(raw.relations) ? raw : { ...raw, relations: raw.relations.map((r: unknown) => {
+    if (!isFields(r) || r.type === undefined || r.kind !== undefined) return r;
+    const { type: kind, ...rest } = r;
+    return { ...rest, kind };
+  }) };
+  const relations = entries(related, 'relations', RELATION_FIELDS, 'a relation').map((r, i) => {
     // 1-n, 1:N, one-to-many; or each end counted by itself (fromCard, toCard).
     const counted = countOf(r.fromCard) && countOf(r.toCard) ? `${countOf(r.fromCard)}-${countOf(r.toCard)}` : undefined;
     const kind = r.kind === undefined ? counted : relationKind(text(r.kind, `relations[${i}].kind`) ?? '');
@@ -417,7 +424,7 @@ function applyEr(given: Fields, host: KindHost, before: KindRecord | undefined):
     made.push(key);
   }
   dropStale(host, before, made, 'er');
-  const { op: _op, ...spec } = raw;
+  const { op: _op, ...spec } = related;
   return { key: name, kind: 'er', spec, made };
 }
 
@@ -582,11 +589,30 @@ const MINDMAP_EXAMPLE = '{op:"mindmap", root:{label:"Plan", children:[{label:"Ma
 const MIND = { out: 70, apart: 14, depth: 8, nodes: 300 } as const;
 interface MindNode { key: string; label: string; style?: unknown; children: MindNode[]; depth: number; branch: number }
 
+/** A node's text is its label, said in another word. */
+function wordsAsLabel(node: Fields, path: string): Fields {
+  if (node.text === undefined) return node;
+  if (node.label !== undefined) throw new KindError(`${path}text and ${path}label say the same thing: write label only`);
+  const { text: label, ...rest } = node;
+  return { ...rest, label };
+}
+/** A node and all under it with their words as label (what is no node is left to be refused where it is read). */
+function labelled(v: unknown, path: string, depth = 0): unknown {
+  if (!isFields(v) || depth > MIND.depth) return v;
+  const node = wordsAsLabel(v, `${path}.`);
+  return Array.isArray(node.children) ? { ...node, children: node.children.map((c: unknown, i) => labelled(c, `${path}.children[${i}]`, depth + 1)) } : node;
+}
+
 function applyMindmap(given: Fields, host: KindHost, before: KindRecord | undefined): KindRecord {
+  const plain = given.root === undefined ? wordsAsLabel(given, '') : given;
+  // A whole outline as the text (a line for each node, two spaces a level) is that tree.
+  const outline = given.root === undefined && given.children === undefined && typeof given.text === 'string' && given.text.trim().includes('\n') ? parseKindText('mindmap', given.text) : null;
+  if (outline && !outline.ok) throw new KindError('text is not an outline (the middle on the first line, each branch under it two spaces further in)');
   // The root written flat — root: "Plan" (or label) with children beside it — is the root with those children.
-  const { label: flatLabel, children: flatChildren, ...flatRest } = given;
-  const flat = typeof given.root === 'string' ? given.root : given.root === undefined && typeof flatLabel === 'string' ? flatLabel : null;
-  const raw: Fields = flat === null ? given : { ...flatRest, root: { label: flat, ...(flatChildren === undefined ? {} : { children: flatChildren }) } };
+  const { label: flatLabel, children: flatChildren, ...flatRest } = plain;
+  const flat = typeof plain.root === 'string' ? plain.root : plain.root === undefined && typeof flatLabel === 'string' ? flatLabel : null;
+  const rooted: Fields = outline ? { ...flatRest, root: outline.op.root } : flat === null ? plain : { ...flatRest, root: { label: flat, ...(flatChildren === undefined ? {} : { children: flatChildren }) } };
+  const raw: Fields = { ...rooted, ...(rooted.root === undefined ? {} : { root: labelled(rooted.root, 'root') }) };
   const extra = Object.keys(raw).find((k) => !MINDMAP_FIELDS.includes(k));
   if (extra !== undefined) throw new KindError(`${extra}: not a field of mindmap (${MINDMAP_FIELDS.filter((k) => k !== 'op').join(', ')})`);
   if (!isFields(raw.root)) throw new KindError(`mindmap needs a root: ${MINDMAP_EXAMPLE}`);
@@ -712,7 +738,8 @@ export function applyKind(raw: Fields, host: KindHost, kinds: readonly KindRecor
     const boxes = kind === 'sequence' ? record.made.filter((k) => k.endsWith('.life')).map((k) => k.slice(0, -5)) : record.made;
     return { record, keys: [...new Set([...boxes, ...record.made])] };
   } catch (e) {
-    if (e instanceof KindError) throw new KindError(`${kind}: ${e.message}`);
+    // What is wrong, and how the whole is written (unless what is wrong is said with an example of it).
+    if (e instanceof KindError) throw new KindError(withForm(kind, `${kind}: ${e.message}`));
     throw e;
   }
 }
@@ -729,12 +756,12 @@ export function kindFor(elements: readonly DrawElement[], changed: ReadonlySet<D
   const between = lines.filter((l) => { const a = byId.get(l.startBinding?.elementId ?? ''), b = byId.get(l.endBinding?.elementId ?? ''); return !!a && !!b && a !== b && isLinear(a) && isLinear(b); });
   const lifelines = new Set(between.flatMap((l) => [l.startBinding?.elementId, l.endBinding?.elementId]));
   if (between.length >= 2 && lifelines.size >= 2 && between.some((l) => changed.has(l))) {
-    return 'kind: this is a sequence diagram put together line by line — {op:"sequence", actors:[{key, label}], messages:[{from, to, label}]} draws one in a single operation and keeps the messages in order when one is added (see the instructions)';
+    return 'kind: this is a sequence diagram put together line by line — {op:"sequence", actors:[{key, label}], messages:[{from, to, label}]} draws one in a single operation and keeps the messages in order when one is added (form: guide)';
   }
   const tables = elements.filter((el) => el.type === 'table');
   const related = lines.filter((l) => byId.get(l.startBinding?.elementId ?? '')?.type === 'table' && byId.get(l.endBinding?.elementId ?? '')?.type === 'table');
   if (tables.length >= 2 && related.length >= 1 && (related.some((l) => changed.has(l)) || tables.some((t) => changed.has(t)))) {
-    return 'kind: these are tables with relations — {op:"er", tables:[{key, name, columns:[{name, pk?, fk?:"table.column"}]}]} lays an ER diagram out in a single operation and ties each relation at its columns\' rows (see the instructions)';
+    return 'kind: these are tables with relations — {op:"er", tables:[{key, name, columns:[{name, pk?, fk?:"table.column"}]}]} lays an ER diagram out in a single operation and ties each relation at its columns\' rows (form: guide)';
   }
   return null;
 }

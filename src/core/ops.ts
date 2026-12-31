@@ -27,7 +27,7 @@ import type { Curve } from './bezier.ts';
 import { cloudAround, withOutline } from './curveShape.ts';
 import { DEFAULT_STYLE, LINE_HEIGHT, STYLE_SECTIONS, bounds, createElement, createImageElement, measureText, randomId, randomSeed } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
-import { fontNamed, fontsSaid } from './fonts.ts';
+import { DEFAULT_FONT, fontNamed, fontsSaid } from './fonts.ts';
 import type { FontId } from './fonts.ts';
 import { move } from './hit.ts';
 import { ALIGN_TO, DIRECTIONS, alignMoves, distributeMoves, layoutTargets, spaceMoves } from './layout.ts';
@@ -36,8 +36,9 @@ import { DEFAULT_LABEL_SIZE, LABEL_PADDING, LABEL_POSITIONS, canHoldLabels, labe
 import { MAX_MERMAID_TEXT } from './mermaid.ts';
 import { createMermaidElement, withMermaidCode } from './mermaidElement.ts';
 import { renderMermaid } from './mermaidEngine.ts';
-import { MERMAID_HEADS, lostColours, mermaidCode, unreadable } from './mermaidNotes.ts';
+import { MERMAID_HEADS, RELEASED, RELEASE_NOTES, lostColours, mermaidCode, unreadable } from './mermaidNotes.ts';
 import { mermaidParts } from './mermaidParts.ts';
+import { releaseMermaid } from './mermaidRelease.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
 import { bringForward, bringToFront, sendBackward, sendToBack } from './order.ts';
@@ -47,7 +48,7 @@ import type { Template } from './templates.ts';
 import { isKey, parse, serialize, withoutKey } from './scene.ts';
 import { SHAPE_CATALOG, SHAPE_NAMES, TRIANGLE_DIRECTIONS, isBoxShape, isShapeName, shapeOf, triangleDirection, withTriangleDirection } from './shapes.ts';
 import type { Binding, Box, BoxShape, DrawElement, ElementStyle, FileEntry, Files, FillDensity, FillStyle, FlowDirection, FreeshapeElement, LineRoute, LinearElement, MermaidElement, Point, Port, Side, StrokeStyle } from './types.ts';
-import { SIDES, isLaidOut, unshaped } from './route.ts';
+import { SIDES, isLaidOut, labelInMiddle, unshaped } from './route.ts';
 import { createNote, datedNow, fitNote } from './wrap.ts';
 import { MAX_CELL_TEXT, MAX_COLUMNS, MAX_ROWS, MIN_COLUMN, createTable, deleteColumn, deleteRow, fitTable, insertColumn, insertRow, scaleColumns, scaleTable, setRowHeight, tableTexts, updateCells } from './table.ts';
 import type { TableCell, TableElement } from './types.ts';
@@ -61,7 +62,7 @@ const MAX_IDS = 10000;
 /** A word with its article: a table, an arrow. */
 const aOf = (word: string): string => `${/^[aeiou]/.test(word) ? 'an' : 'a'} ${word}`;
 
-/** What a mermaid operation takes (`release` is refused with a word of its own). */
+/** What a mermaid operation takes to place a text or write it anew; to release a diagram, its key and `release` alone. */
 const MERMAID_FIELDS = ['op', 'text', 'key', 'x', 'y'];
 /** What a template operation takes. */
 const TEMPLATE_FIELDS = ['op', 'id', 'name', 'x', 'y', 'prefix', 'fill', 'theme'];
@@ -590,10 +591,13 @@ function setLabel(el: DrawElement, given: unknown, value: unknown): DrawElement 
   return withLabel(el, slot, text(value, 'text'));
 }
 
+/** Where an agent reads how a table is changed: said when a change of one is refused. */
+const TABLE_HELP = ' — how a table is changed: guide({topic:"table"})';
+
 /** What to write instead, for a field of set that is no field of this element but plainly means its text. */
 function textHint(k: string, el: DrawElement): string {
+  if (el.type === 'table') return ` (a table's texts: cells: [{row, col, text}])${TABLE_HELP}`;
   if (!/^(labels?|texts?)\b/.test(k)) return '';
-  if (el.type === 'table') return ' (a table\'s texts: cells: [{row, col, text}])';
   if (el.type === 'text' || el.type === 'note') return ' (its words: text: "…")';
   if (isLinear(el)) return ' (a line\'s text: label: "…")';
   return canHoldLabels(el) ? ' (a shape\'s text: labels: {"center": "…"})' : '';
@@ -627,7 +631,12 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
   const hasPoints = isLinear(el) || el.type === 'freedraw' || el.type === 'freeshape' || el.type === 'highlight';
   for (const [k, v] of Object.entries(fields)) {
     if (out.type === 'table' && (k === 'cells' || k === 'header' || k === 'headerColumn' || k === 'headerTextColor' || k === 'columnWidths' || k === 'rowMinHeights' || k === 'rowHeights' || k === 'width' || k === 'height')) {
-      out = setTableField(out, k, v, measure);
+      try {
+        out = setTableField(out, k, v, measure);
+      } catch (e) {
+        if (e instanceof OpError) throw new OpError(`${e.message}${TABLE_HELP}`);
+        throw e;
+      }
       continue;
     }
     if (k === 'x') out = { ...out, x: num(v, k) };
@@ -651,7 +660,7 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
       // The line put somewhere else point by point, as create writes it: its ends let go of their shapes, and it runs through these points.
       const pts = pointsFrom(v);
       const [ox, oy] = pts[0];
-      out = { ...out, x: ox, y: oy, points: pts.map(([x, y]): Point => [x - ox, y - oy]), startBinding: null, endBinding: null, route: 'straight' };
+      out = { ...labelInMiddle(out), x: ox, y: oy, points: pts.map(([x, y]): Point => [x - ox, y - oy]), startBinding: null, endBinding: null, route: 'straight' };
     } else if (k === 'points' && out.type === 'freeshape' && out.form === 'curve') {
       // A free outline's points set again: the curve runs smoothly through the new ones.
       out = withOutline(out, outlineFrom(v));
@@ -762,7 +771,7 @@ function setTableField(el: TableElement, k: string, v: unknown, measure: Measure
 
 /** A row or a column (exactly one) of table `el`, for tableInsert / tableDelete. */
 function rowOrColumn(op: Fields, el: TableElement, inserting: boolean): { row: number } | { col: number } {
-  if ((op.row === undefined) === (op.col === undefined)) throw new OpError('give exactly one of row or col');
+  if ((op.row === undefined) === (op.col === undefined)) throw new OpError(`give exactly one of row or col${TABLE_HELP}`);
   const extra = inserting ? 1 : 0;
   if (op.row !== undefined) {
     const row = num(op.row, 'row', 0, el.cells.length - 1 + extra);
@@ -1073,11 +1082,43 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
   const placed = new Set<string>();
   // The keys a diagram named (their ids go into the result's refs), and the direction it laid out in.
   const diagramKeys = new Set<string>();
+  /** The shapes of a diagram released as it was seen: where they stand is Mermaid's doing, nothing to be mended. */
+  const asSeen = new Set<string>();
   /** What Mermaid said of a text it drew: said first among the warnings. */
   const notes: string[] = [];
   let direction: FlowDirection | undefined;
   /** The kinds the drawing holds, once a kind operation changed them. */
   let kinds: KindRecord[] | undefined;
+  /** A Mermaid diagram turned into boxes, lines and texts of its own (mermaidRelease.ts), where it stands in the order. */
+  const releaseOne = (op: Fields): void => {
+    const extra = Object.keys(op).find((k) => k !== 'op' && k !== 'key' && k !== 'release');
+    if (op.release !== true || extra !== undefined) throw new OpError(`mermaid: release goes with key alone: {op:"mermaid", key, release:true}${extra === undefined ? '' : ` (not with ${extra})`}`);
+    const el = typeof op.key === 'string' ? lookup(refs.get(op.key) ?? op.key) ?? keyed(op.key) : undefined;
+    if (!el) throw new OpError(`mermaid: release: key must name a Mermaid diagram of the drawing${op.key === undefined ? '' : `: no element ${String(op.key)}`}`);
+    if (el.type !== 'mermaid') throw new OpError(`mermaid: release: ${el.key ?? el.id} is ${aOf(shapeOf(el) ?? el.type)}, not a Mermaid diagram`);
+    const held = kinds ?? [...(ctx.kinds ?? [])], others = els.filter((e) => e !== el);
+    const done = releaseMermaid(el, {
+      others, kinds: held, paper: paper ?? ctx.background ?? '#ffffff', measure: ctx.measure, rng: ctx.rng ?? Math.random,
+      draw: (inner, style) => {
+        const r = applyOps([], [inner], { measure: ctx.measure, now: ctx.now, style, font: DEFAULT_FONT, ...(ctx.rng ? { rng: ctx.rng } : {}) });
+        return r.ok ? r : r.error;
+      },
+    });
+    if (typeof done === 'string') throw new OpError(`mermaid: release: ${el.key ?? el.id} is left as it is: ${done}`);
+    const tied = others.filter((e) => isLinear(e) && (e.startBinding?.elementId === el.id || e.endBinding?.elementId === el.id));
+    // Lines from outside stay as they are seen; which of the shapes they meant is not guessed.
+    els = unbindMissing(els.flatMap((e) => (e === el ? done.elements : [e])));
+    for (const e of done.elements) {
+      if (done.asSeen) asSeen.add(e.id);
+      ids.push(e.id);
+      if (e.key !== undefined) diagramKeys.add(e.key);
+    }
+    made();
+    if (done.kind) kinds = [...held, done.kind].slice(-MAX_KINDS);
+    if (done.direction && !(direction ?? ctx.direction)) direction = done.direction;
+    const loose = tied.length ? [`${RELEASE_NOTES.lines}, tied to nothing (reconnect them): ${tied.slice(0, 5).map((e) => e.key ?? e.id).join(', ')}${tied.length > 5 ? ' …' : ''}`] : [];
+    notes.push(...[...done.notes, ...loose].map((w) => `${RELEASED}${w}`));
+  };
   /** One operation applied to `els`; a refusal is thrown. */
   const runOp = (given: Fields): void => {
       // What is to be changed, said another way: key for id (update, reconnect, label), keys / key / id for ids (delete, move, duplicate, reorder).
@@ -1303,7 +1344,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           const startBinding = again(line.startBinding, op.from, op.fromSide, op.fromAt, op.fromPort, 'from', op.fromAnchor, op.fromRow);
           const endBinding = again(line.endBinding, op.to, op.toSide, op.toAt, op.toPort, 'to', op.toAnchor, op.toRow);
           if (startBinding && endBinding && startBinding.elementId === endBinding.elementId) throw new OpError('from and to must be two different shapes');
-          let next: LinearElement = { ...line, startBinding, endBinding };
+          let next: LinearElement = { ...labelInMiddle(line), startBinding, endBinding };
           // via: the points the line is led through from here on (as connect takes them); none: straight from end to end again.
           const through = op.via ?? op.waypoints;
           if (through !== undefined) {
@@ -1397,7 +1438,10 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
         case 'mermaid': {
           // A Mermaid text kept as one element, drawn by Mermaid (mermaidEngine.ts, read beforehand by the caller).
           // A known key: that diagram's text anew, where it is and at its scale.
-          if (op.release !== undefined) throw new OpError('mermaid: release is not available yet: a Mermaid diagram stays one element (for boxes and lines of their own, draw them with diagram)');
+          if (op.release !== undefined) {
+            releaseOne(op);
+            break;
+          }
           const extra = Object.keys(op).find((k) => !MERMAID_FIELDS.includes(k));
           if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid (${MERMAID_FIELDS.slice(1).join(', ')}); the direction is said in the text; the colour of the lines and words is update's strokeColor`);
           if (typeof op.text !== 'string' || !op.text.trim()) throw new OpError(`mermaid: text must be the diagram as a Mermaid text (${MERMAID_HEADS})`);
@@ -1740,9 +1784,12 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     const el = keyed(key);
     if (el && names[key] === undefined) names[key] = el.id;
   }
-  const said = notesFor(els, new Set(changed), ctx.measure, paper ?? ctx.background);
+  const judged = new Set(asSeen.size ? changed.filter((el) => !asSeen.has(el.id)) : changed);
+  const said = notesFor(els, judged, ctx.measure, paper ?? ctx.background);
+  // (Of a diagram taken apart as it was seen, only words that lie on each other.)
+  if (asSeen.size) said.warnings.push(...notesFor(els, new Set(changed.filter((el) => asSeen.has(el.id))), ctx.measure, paper ?? ctx.background).warnings.filter((w) => w.startsWith('text over text')));
   // A drawing put together by hand that one of the kinds draws in one operation: said once, as a hint.
-  const kindHint = kinds || ctx.kinds?.length ? null : kindFor(els, new Set(changed));
+  const kindHint = kinds || ctx.kinds?.length ? null : kindFor(els, judged);
   if (kindHint) said.hints.push(kindHint);
   return { ok: true, elements: els, ids, refs: names, files, warnings: [...notes, ...capped(said.warnings)], hints: capped(said.hints), ...(direction ? { direction } : {}), ...(themeSet ? { theme: themeSet } : {}), ...(paper ? { paper } : {}), ...(kinds ? { kinds } : {}) };
 }

@@ -19,7 +19,7 @@ const EDGE_SCALE = 0.7;
 export const DEFAULT_LABEL_SIZE = 20;
 export const DEFAULT_LINE_LABEL_SIZE = 14;
 /** A line label beside its line is this far off it. */
-const LINE_LABEL_GAP = 6;
+export const LINE_LABEL_GAP = 6;
 /** The text's colour when the line is なし. */
 const NO_LINE_TEXT = '#1e1e1e';
 /** Longest text kept from a file. */
@@ -88,17 +88,17 @@ function drawnPoints(el: LinearElement): Point[] {
   return wayOf(el).map(([px, py]): Point => (angle ? rotatePoint([el.x + px, el.y + py], c, angle) : [el.x + px, el.y + py]));
 }
 
-/** The middle of a line and the way its stretch there runs: an elbow's middle section, else half its length. */
+/** Where a line's label is (`labelAt`; else its middle: an elbow's middle section, or half its length), and the way its stretch there runs. */
 function lineMiddle(el: LinearElement): { at: Point; level: boolean } | null {
   const pts = drawnPoints(el);
   if (pts.length < 2) return null;
   const level = (a: Point, b: Point) => Math.abs(b[0] - a[0]) >= Math.abs(b[1] - a[1]);
-  if (el.route === 'elbow' && pts.length === 4) {
+  if (el.labelAt === undefined && el.route === 'elbow' && pts.length === 4) {
     const [a, b] = [pts[1], pts[2]];
     return { at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], level: level(a, b) };
   }
   const lengths = pts.slice(1).map((p, i) => Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]));
-  let rest = lengths.reduce((t, l) => t + l, 0) / 2;
+  let rest = lengths.reduce((t, l) => t + l, 0) * (el.labelAt ?? 0.5);
   for (let i = 0; i < lengths.length; i++) {
     if (rest <= lengths[i] || i === lengths.length - 1) {
       const t = lengths[i] > 0 ? Math.min(1, rest / lengths[i]) : 0;
@@ -149,10 +149,11 @@ export function readLabelFields(raw: Readonly<Record<string, unknown>>): Pick<La
 }
 
 /** A line's label fields read from a file. */
-export function readLineLabelFields(raw: Readonly<Record<string, unknown>>): Pick<LinearElement, 'label' | 'labelSide' | 'labelSize' | 'labelFont'> {
-  const out: Pick<LinearElement, 'label' | 'labelSide' | 'labelSize' | 'labelFont'> = {};
+export function readLineLabelFields(raw: Readonly<Record<string, unknown>>): Pick<LinearElement, 'label' | 'labelSide' | 'labelAt' | 'labelSize' | 'labelFont'> {
+  const out: Pick<LinearElement, 'label' | 'labelSide' | 'labelAt' | 'labelSize' | 'labelFont'> = {};
   if (isText(raw.label)) out.label = raw.label;
   if (raw.labelSide === 'beside' || raw.labelSide === 'on') out.labelSide = raw.labelSide;
+  if (typeof raw.labelAt === 'number' && raw.labelAt >= 0 && raw.labelAt <= 1) out.labelAt = raw.labelAt;
   if (isSize(raw.labelSize)) out.labelSize = raw.labelSize;
   if (isFontId(raw.labelFont)) out.labelFont = raw.labelFont;
   return out;
@@ -176,7 +177,7 @@ export function withLabel<T extends DrawElement>(el: T, slot: LabelSlot, text: s
   if (slot === 'line') {
     if (el.type !== 'line' && el.type !== 'arrow') return el;
     if (!empty) return { ...el, label: text };
-    const { label: _drop, ...rest } = el;
+    const { label: _drop, labelAt: _at, ...rest } = el;
     return sameKind(el, rest) ? rest : el;
   }
   if (!canHoldLabels(el)) return el;

@@ -78,11 +78,14 @@ async function run(label, cmd, args, { full = true } = {}) {
     s.notify('notifications/initialized', {});
     const list = await s.request('tools/list', {});
     const names = (list.result?.tools ?? []).map((t) => t.name).sort();
-    // The part about Mermaid in the instructions: no longer than what it took the place of (9 lines, 700 characters), and the kinds named as they are drawn.
-    const part = /^A Mermaid text goes in[\s\S]*?(?=\n\n)/m.exec(init.result?.instructions ?? '')?.[0] ?? '';
+    // The instructions reach the model whole (Claude Code gives it their first 4,096 characters), with the kinds of Mermaid named as they are drawn; the guide has the rest.
+    const told = init.result?.instructions ?? '';
+    const part = /^\{op:"mermaid".*$/m.exec(told)?.[0] ?? '';
     const describeTakes = Object.keys((list.result?.tools ?? []).find((t) => t.name === 'describe')?.inputSchema?.properties ?? {});
-    check(`${label}: the instructions about Mermaid are no longer than before, and describe takes the file alone`, part.length > 0 && part.length <= 700 && part.split('\n').length <= 9 && ['flowchart', 'sequenceDiagram', 'erDiagram', 'mindmap', 'stateDiagram', 'classDiagram'].every((k) => part.includes(k)) && describeTakes.join() === 'file', `${part.length} characters, ${part.split('\n').length} lines; describe: ${describeTakes.join()}`);
-    check(`${label}: tools/list has the seven tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'export', 'list_icons', 'list_templates', 'render', 'undo']), JSON.stringify(names));
+    check(`${label}: the instructions are at most 3,800 characters and name the Mermaid diagrams that are drawn, and describe takes the file alone`, told.length > 0 && told.length <= 3800 && ['flowchart', 'sequenceDiagram', 'erDiagram', 'mindmap', 'stateDiagram', 'classDiagram'].every((k) => part.includes(k)) && describeTakes.join() === 'file', `${told.length} characters; ${part}; describe: ${describeTakes.join()}`);
+    check(`${label}: tools/list has the eight tools`, JSON.stringify(names) === JSON.stringify(['apply_ops', 'describe', 'export', 'guide', 'list_icons', 'list_templates', 'render', 'undo']), JSON.stringify(names));
+    const manual = await s.call('guide', {}), pins = await s.call('guide', { topic: 'ports' }), noTopic = await s.call('guide', { topic: 'nothing' });
+    check(`${label}: guide gives the whole manual, or a part; an unknown one is refused with the parts there are`, !manual?.isError && manual.content[0].text.length > 10000 && !pins?.isError && manual.content[0].text.includes(pins.content[0].text) && pins.content[0].text.includes('fromPort') && noTopic?.isError === true && noTopic.content[0].text.includes('ports'), JSON.stringify([pins, noTopic]).slice(0, 400));
     if (!full) return;
     const applied = await s.call('apply_ops', { file: 'check.konai', ops: [
       { op: 'create', ref: 'a', element: { type: 'rectangle', x: 0, y: 0, labels: { center: 'API' }, style: { preset: 'card', color: 'skyBlue' } } },
@@ -169,9 +172,9 @@ async function run(label, cmd, args, { full = true } = {}) {
     const reread = await mermaidOp({ key: 'plan', text: longer });
     const [changed, ...second] = await mermaidEls();
     check(`${label}: the text given back, changed, with its key: the same element where it was`, !reread?.isError && second.length === 0 && changed?.id === placed?.id && changed.text === longer && changed.x === placed.x && changed.y === placed.y && changed.height > placed.height, JSON.stringify([textOf(reread), changed]).slice(0, 400));
-    const refusals = [await mermaidOp({ text: 'flowchart LR\n  a --> b\n  a ->> c' }), await mermaidOp({ text: 'gantt\n  title x' }), await mermaidOp({ text: flow, layout: 'TB' }), await mermaidOp({ key: 'plan', release: true })];
-    check(`${label}: a line that cannot be read, a kind not drawn, a field it does not take and release (not there yet) are refused with why, nothing made`, refusals.every((r) => r?.isError === true) && (await mermaidEls()).length === 1
-      && ['mermaid: line 3, column 5: ', 'mermaid: gantt is not drawn yet (', 'mermaid: layout: not a field', 'mermaid: release is not available yet'].every((w, i) => textOf(refusals[i]).includes(w)), JSON.stringify(refusals.map(textOf)).slice(0, 600));
+    const refusals = [await mermaidOp({ text: 'flowchart LR\n  a --> b\n  a ->> c' }), await mermaidOp({ text: 'gantt\n  title x' }), await mermaidOp({ text: flow, layout: 'TB' }), await mermaidOp({ key: 'plan', text: flow, release: true })];
+    check(`${label}: a line that cannot be read, a kind not drawn, a field it does not take and release with a text are refused with why, nothing made`, refusals.every((r) => r?.isError === true) && (await mermaidEls()).length === 1
+      && ['mermaid: line 3, column 5: ', 'mermaid: gantt is not drawn yet (', 'mermaid: layout: not a field', 'mermaid: release goes with key alone'].every((w, i) => textOf(refusals[i]).includes(w)), JSON.stringify(refusals.map(textOf)).slice(0, 600));
     // As it is copied from a document, with a theme this server has not read yet, and a colour that is not drawn.
     const fenced = await s.call('apply_ops', { file: 'fenced.konai', ops: [{ op: 'mermaid', text: "\n```mermaid\n%%{init: {'theme':'forest'}}%%\nflowchart LR\n  a --> b\n  style a stroke:red\n```" }] });
     check(`${label}: a text between \`\`\` lines with a theme is drawn; a colour of it that is not drawn is one warning`, !fenced?.isError && ((w) => w.length === 1 && w[0].startsWith('mermaid: colours of the text not drawn: lines red — '))(JSON.parse(textOf(fenced)).warnings), textOf(fenced));
@@ -179,6 +182,19 @@ async function run(label, cmd, args, { full = true } = {}) {
     const flowSvg = async (name) => [await s.call('export', { file: 'mermaid.konai', path: name }, 60000), existsSync(join(work, name)) ? readFileSync(join(work, name), 'utf8') : ''];
     const drawnPicture = await picture(), [drawnExport, drawnSvg] = await flowSvg('mermaid.svg');
     check(`${label}: a Mermaid diagram is drawn by render and export, with no warning`, drawnPicture.length === 1 && Buffer.from(drawnPicture[0].data ?? '', 'base64').length > 5000 && ['User', 'API', 'Cache'].every((w) => drawnSvg.includes(`>${w}<`)) && !textOf(drawnExport).includes('"warnings"'), `${drawnPicture.length} ${textOf(drawnExport)}`.slice(0, 300));
+    // Released: boxes and lines by the text's ids, which the next call names; undone, the diagram is back.
+    const before = readFileSync(join(work, 'mermaid.konai'), 'utf8');
+    const released = await mermaidOp({ key: 'plan', release: true }), pieces = await mermaidEls();
+    const goesOn = await s.call('apply_ops', { file: 'mermaid.konai', ops: [{ op: 'diagram', nodes: [{ key: 'log', label: 'Log' }], edges: [{ from: 'api', to: 'log' }] }, { op: 'update', key: 'db', set: { text: 'All orders' } }] });
+    const wider = await mermaidEls();
+    for (let i = 0; i < 2; i++) await s.call('undo', { file: 'mermaid.konai' });
+    check(`${label}: a Mermaid diagram released is boxes and lines called by its ids, changed by a later diagram and update; undo brings it back`, !released?.isError && JSON.parse(textOf(released)).warnings.length === 0
+      && pieces.map((e) => e.key).sort().join() === 'api,api>cache,api>db,cache,db,user,user>api' && ['api', 'user>api'].every((k) => JSON.parse(textOf(released)).refs[k]) && !goesOn?.isError && wider.length === 9 && wider.some((e) => e.key === 'api>log')
+      && JSON.stringify(JSON.parse(readFileSync(join(work, 'mermaid.konai'), 'utf8')).elements) === JSON.stringify(JSON.parse(before).elements), JSON.stringify([textOf(released), pieces.map((e) => e.key), textOf(goesOn)]).slice(0, 900));
+    const stateText = 'stateDiagram-v2\n  [*] --> Idle\n  Idle --> Busy : go';
+    const stated = await s.call('apply_ops', { file: 'released.konai', ops: [{ op: 'mermaid', key: 'st', text: stateText }, { op: 'create', element: { type: 'rectangle', key: 'box', x: -400, y: 0 } }, { op: 'connect', key: 'tie', from: 'box', to: 'st' }, { op: 'mermaid', key: 'st', release: true }] });
+    check(`${label}: a state diagram released: its line keeps its ends' names; a line from outside is named in the warnings`, !stated?.isError && ['Idle', 'Busy', 'Idle>Busy'].every((k) => JSON.parse(textOf(stated)).refs[k])
+      && ((w) => w.length > 0 && w[0].startsWith('mermaid: released: lines tied to the diagram'))(JSON.parse(textOf(stated)).warnings), textOf(stated).slice(0, 600));
     // A text spoiled in the file: a frame stands in the picture, and each answer says so.
     writeFileSync(join(work, 'mermaid.konai'), readFileSync(join(work, 'mermaid.konai'), 'utf8').replace('user([User]) -->', 'user([User]) ->>'));
     const spoiled = [await s.call('describe', { file: 'mermaid.konai' }), { content: (await picture()).filter((c) => c.type === 'text') }, (await flowSvg('spoiled.svg'))[0]];
@@ -409,11 +425,15 @@ async function runSettings(label, cmd, args) {
   try {
     const init = await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mcp-check', version: '1' } });
     const said = init.result?.instructions ?? '';
-    check(`${label}: the instructions list the themes (built in and the user's), the default, the fonts and both files' own words`,
-      ['- standard (標準)', '- pop (ポップ)', '- pencil (色鉛筆)', '- team (チーム): our colours', 'a new drawing is in mono', 'runs LR', 'klee-one (', 'Titles on every frame.', 'Labels in English.'].every((t) => said.includes(t)), said.slice(-900));
     s.notify('notifications/initialized', {});
+    // The names in the instructions; how to use them, and what else there is, in the guide.
+    const guide = (await s.call('guide', {}))?.content[0].text ?? '';
+    check(`${label}: the instructions name the themes (built in and the user's), the default and both files' own words; the guide has the fonts and how a theme is named`,
+      said.length <= 3800 && ['standard (標準)', 'pop (ポップ)', 'pencil (色鉛筆)', 'team (チーム)', 'new drawings: mono', 'direction LR', 'Titles on every frame.', 'Labels in English.'].every((t) => said.includes(t))
+      && ['- standard (標準)', '- pop (ポップ)', '- pencil (色鉛筆)', '- team (チーム): our colours', 'a new drawing is in mono', 'runs LR', 'klee-one (', 'Titles on every frame.', 'Labels in English.'].every((t) => guide.includes(t)), said.slice(-900));
     const at = (scene, key) => scene?.elements.find((e) => e.key === key);
-    check(`${label}: the instructions name the templates there are and how to place one`, said.includes('{op:"template", id, fill?') && said.includes('- one-box (箱ひとつ): one box, to try templates with — slots: box'), said.slice(-600));
+    check(`${label}: the instructions name the templates there are; the guide says how to place one, with its slots`, /template \{id, fill\?\}/.test(said) && said.includes('one-box (箱ひとつ): one box, to try templates with')
+      && guide.includes('{op:"template", id, fill?') && guide.includes('- one-box (箱ひとつ): one box, to try templates with — slots: box'), said.slice(-600));
     const templates = json(await s.call('list_templates', { query: '箱' }));
     const placed = json(await s.call('apply_ops', { file: 'tpl.konai', ops: [{ op: 'template', id: '箱ひとつ', fill: { box: '受付' } }, { op: 'template', id: 'one-box', prefix: 'b' }] }));
     const tplScene = json(await s.call('describe', { file: 'tpl.konai' }));
