@@ -132,8 +132,8 @@ installChat(editor);
 let menuDone = 0;
 /** For the smoke test: the start is over (the windows are placed; the first drawing is there, or the list of drafts is shown to choose from). */
 let started = false;
-const MENU_ACTIONS: Partial<Record<string, () => unknown>> = {
-  new: editor.newFile, open: editor.openFile, works: () => editor.chooseWork(), save: () => editor.saveFile(false), saveAs: () => editor.saveFile(true),
+const MENU_ACTIONS: Partial<Record<string, (file?: string) => unknown>> = {
+  new: editor.newFile, open: editor.openFile, recent: (file) => (file ? editor.openRecent(file) : undefined), works: () => editor.chooseWork(), save: () => editor.saveFile(false), saveAs: () => editor.saveFile(true),
   exportPng: editor.exportPng, exportSvg: editor.exportSvg, undo: editor.undo, redo: editor.redo, insertImage: editor.insertImage,
   revert: () => editor.revertToSaved(),
 };
@@ -153,7 +153,7 @@ async function start() {
   buildSwatches(editor);
   if (api) {
     // A menu command (save, undo…) first closes the 表の色 window as 取り消し: its colours are not kept yet.
-    api.onMenu((name) => {
+    api.onMenu((name, file) => {
       editor.cancelTableColors();
       // Counted when it has run to its end, however it ends (what it throws goes on to where it went before).
       const ended = () => { menuDone++; };
@@ -165,7 +165,7 @@ async function start() {
       // command does anything: the question is answered first. (Where the system lets the menu be reached then.)
       // Nor while the Mermaid editor is open (it says so): the drawing behind waits for its text.
       const held = editor.asking() || editor.mermaidEditorHolds() || (editor.worksShown() && BEHIND_THE_LIST.has(name));
-      try { result = held ? undefined : MENU_ACTIONS[name]?.(); } catch (err) { ended(); throw err; }
+      try { result = held ? undefined : MENU_ACTIONS[name]?.(file); } catch (err) { ended(); throw err; }
       if (result instanceof Promise) void result.finally(ended);
       else ended();
     });

@@ -1,6 +1,6 @@
 # konai-draw アーキテクチャ設計書
 
-- 対象バージョン：0.9.10
+- 対象バージョン：0.9.11
 - 作成日：2026-11-27（機能を足すたびに更新。数字は 2026-12-29 に数え直し）
 - 対象ブランチ：`main`
 
@@ -137,7 +137,7 @@ flowchart LR
 | UI | `src/editor/library.ts` | `out/app.js` に含む | 素材ライブラリのドロワー（フォルダ変更・更新・パンくず・検索・タグ・大きさ・件数・カード・遅延読み込みのサムネイル）、クリック・ドラッグでの配置、「説明とタグを編集…」、`Ctrl+L` と「素材」ボタン、開いている間のツールバーの寄せ |
 | UI | `src/editor/colorPicker.ts` | `out/app.js` に含む | 色の画面（今の色のボタンから開く。15色・濃淡・16進コード・最近使った色）とスポイト（画面の飾り無しで描き直した色を拾う）。色の適用は `editor.applyStyle`（`panel.ts` が登録）を通す |
 | UI | `src/editor/fill.ts` | `out/app.js` に含む | 塗りつぶしツールのクリック（`editor.fillClick`）。既存の塗りの上なら塗り直し・Shift で消す。そうでなければ見えている範囲を飾り・既存の塗り・図形の背景なしで自前のキャンバスに描き、塗り広げ・輪郭・持ち主の選び方（`core/fill.ts`）で持ち主に塗りを足す。トースト、undo 1手、鍵 |
-| UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・楕円・三角形・ブロック矢印・自由図形・括弧）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
+| UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・正円・楕円・三角形・ブロック矢印・自由図形・括弧）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー（「…」メニュー・図形の一覧も同じ部品。項目には絵を付けられる） |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
 | UI | `src/mermaidStore.ts` | `out/app.js` に含む | Mermaid 図要素を描ける形（線と文字の一覧）にして、文と `seed` が同じ間だけ覚える。Mermaid の読み込み中は `loading`、終わると描き直しを頼む。DOM なし。5.34 参照 |
@@ -160,7 +160,7 @@ flowchart LR
 | コア | `src/core/idTags.ts` | `out/app.js`・`out/mcp.cjs` に含む | 名札（MCP の `render` の `showIds`）。要素ごとの名札の文字（`tagTexts`：`key`、無ければ重複しない長さの ID の先頭）、出力画像のピクセルでの置き場所（`placeTags`）、対応表（`tagTable`）。描くのは `src/render.ts` の `drawIdTags`。DOM なし |
 | コア | `src/core/shapes.ts` | `out/app.js`・`out/mcp.cjs` に含む | 箱の形の定義（1 か所）。一覧（`SHAPE_CATALOG`：名前・日本語の表示名・図での意味・既定の大きさ）、形ごとの描く道筋（`shapeParts`）・輪郭の多角形（`shapeOutline`）・文字の範囲（`shapeTextBox`）、エージェント向けの説明文（`SHAPE_HELP`）。描画・線のつなぎ先・当たり判定・ラベル・スタイルパネルの「形」の行・MCP の説明がここを読む。DOM なし。5.21 参照 |
 | コア | `src/core/mermaid.ts` | `out/app.js`・`out/mcp.cjs` に含む | Mermaid の `flowchart` / `graph` の文を読んで、`diagram` 操作が受け取る形（`nodes`・`edges`・`groups`・`layout`）にする `parseMermaid`。読むだけで、描かない・並べない・要素を知らない。対応しない書き方は注意（`notes`）、読めない文は行の番号つきで断る。依存なし（自前の読み取り）。DOM なし。5.22 参照 |
-| コア | `src/core/mermaidElement.ts`・`mermaidEngine.ts`・`mermaidPackages.ts`・`mermaidParts.ts`・`mermaidPaint.ts`・`cssColor.ts` | `out/app.js`・`out/mcp.cjs` に含む（Mermaid 本体は MCP では別ファイル `out/mermaid.cjs`。`mermaidElement.ts` は `out/main.cjs` にも） | Mermaid 図要素。要素の作成と読み込み、文 → 本体の SVG（Mermaid を使う唯一のファイル）、SVG → 線と文字の一覧（文に書いた色の見分けも）、一覧の 1 つずつの最後の色・塗り・太さ、CSS の色の読み取り。DOM なし。5.34 参照 |
+| コア | `src/core/mermaidElement.ts`・`mermaidEngine.ts`・`mermaidPackages.ts`・`mermaidParts.ts`・`mermaidPaint.ts`・`mermaidLook.ts`・`cssColor.ts` | `out/app.js`・`out/mcp.cjs` に含む（Mermaid 本体は MCP では別ファイル `out/mermaid.cjs`。`mermaidElement.ts` は `out/main.cjs` にも） | Mermaid 図要素。要素の作成と読み込み、文 → 本体の SVG（Mermaid を使う唯一のファイル）、SVG → 線と文字の一覧（文に書いた色の見分けも）、一覧の 1 つずつの最後の色・塗り・太さ、CSS の色の読み取り。DOM なし。5.34 参照 |
 | コア | `src/core/navigation.ts` | `out/app.js` に含む | 表示（カメラ）の計算。図全体の範囲 `sceneBounds`（描いた範囲・塗り・ラベル・矢じり。PNG の書き出しと共用）、全体表示の `fitView`、隠れているかの `boxInSight`、足したものを最小の動きで見せる `revealView`、今見えている範囲 `viewBox`、ミニマップの変換（`mapTransform`・`toMap`・`fromMap`・`mapBox`・`frameOnMap`）、クリック・ドラッグ後の表示（`centredView`・`draggedView`）、簡易な形 `mapShapes`。どれも `View` を受け取り `View` を返すだけで、DOM なし。5.23 参照 |
 | UI | `src/editor/navigator.ts` | `out/app.js` に含む | 「全体を表示」のボタンと Shift+1、右下のミニマップ（開閉、Canvas 2D の描画、クリック移動、枠のドラッグ）。計算は `core/navigation.ts` を呼ぶだけ |
 | コア | `src/core/mermaidRelease.ts`・`mermaidTakeApart.ts`・`svgPath.ts` | `out/app.js`・`out/mcp.cjs` に含む | Mermaid 図の解除。`releaseMermaid`（要素 → 図形・記録・注意）、見えたままの分解 `takeApart`、SVG の道筋 → 点の列 `pathStrokes`。DOM なし。5.34 参照 |
@@ -198,7 +198,7 @@ flowchart LR
 | コア | `src/core/palette.ts` | `out/app.js` に含む | カラーパレットのデータ（Infographic Pastel 8 色 × 5 段階）、付け方（1色・外枠・カード・バッジ・アイコン）と押したマスから付けるスタイル `paletteStyle`、設定の検査 `readPalettePrefs` |
 | コア | `src/core/labels.ts` | `out/app.js` に含む | 図形の中の文字（9 か所）と線のラベル：押した点の位置 `labelPosAt`、並べ方 `shapeLabelLayout`・`lineLabelLayout`、色 `labelColor`、読み書き `labelOf`・`withLabel`、ファイルの検査 `readLabelFields`・`readLineLabelFields` |
 | コア | `src/core/route.ts` | `out/app.js` に含む | 直線・矢印のルート（直交・曲線の点を両端から作る `routePoints`、丸い角と曲線の SVG パス `linePath`、曲がる位置の操作点 `bendHandle`・`bendAt`、直線に戻す `withRoute`、次のルートの検査 `readLineStyle`） |
-| コア | `src/core/arrowheads.ts` | `out/app.js` に含む | 矢じりの種類（`arrow`＝＜・`triangle`＝▲）と大きさ（`ARROWHEAD_SIZES` 15・30・45）の検査、線の上の矢じりの長さ `arrowheadLength` |
+| コア | `src/core/arrowheads.ts` | `out/app.js` に含む | 矢じりの種類（`arrow`＝＜・`triangle`＝▲・`dot`＝●）と大きさ（`ARROWHEAD_SIZES` 15・30・45）の検査、線の上の矢じりの長さ `arrowheadLength`、● の位置と半径 `lineDots`・`dotRadius` |
 | コア | `src/core/brace.ts` | `out/app.js` に含む | 括弧（作成 `createBrace`、向きの検査 `readBraceStyle`、箱いっぱいの形 `bracePath`（rough.js 用の SVG パス）と `braceOutline`（クリック・消しゴム用の折れ線）） |
 | コア | `src/core/sketch.ts` | `out/app.js` に含む | 自由図形ツールの線の読み取り（三角形 `sketchedTriangle`・`triangleFrom`、線と 1 筆の矢印 `sketchedLine`、線の端の矢じり `headedLine`・`withHead`）。迷う形は何にもしない |
 | コア | `src/core/freeshapeForm.ts` | `out/app.js` に含む | 自由図形の形（直線 `straighten`・直交 `orthogonalize`・楕円 `fitEllipse`・作り直し `reform`、丸い角と楕円の輪郭 `freeshapePath`、次の形の検査 `readFreeshapeStyle`、知らせ `formToast`） |
@@ -308,7 +308,7 @@ flowchart TD
 | `currentBlockArrowStyle` | 次に描くブロック矢印の向き（`double`）。色や線は `currentStyle` を使う。設定に保存する（読むときは `readBlockArrowStyle` で検査） |
 | `libraryOpen` | 素材ライブラリのドロワーが開いているか。設定に保存する（読むときは `readLibraryPrefs` で検査） |
 | `chatOpen` | AI チャットのドロワーが開いているか（素材ライブラリと同時には開かない）。設定に保存する（読むときは `readChatPrefs` で検査） |
-| `libraryCardSize` | ドロワーのカードの大きさ（70〜200px）。設定に保存する（`clampCardSize` で範囲に収める） |
+| `libraryCardSize` | ドロワーのカードの大きさ（46〜148px）。設定に保存する（`clampCardSize` で範囲に収める）。`libraryNarrow` の無い設定（幅 340px の版）の 96px は、選ばれていない初めの値とみなし 70px にする |
 | `recentColors` | 色の画面の最近使った色（新しい順、5つまで、15色以外）。設定に保存する（読むときは `readRecentColors` で検査し、壊れた値・重複・15色は捨てる） |
 | `lastShape` | 図形ボタンに出す・押すと選ぶ図形（直前に選んだ図形）。`setTool` で図形を選ぶたびに変わり、設定に保存する（読むときは `readLastShape` で検査、だめなら四角） |
 | `filePath` | 開いているファイルのパス |
@@ -441,7 +441,7 @@ sequenceDiagram
 - 描く：図形ボタンでブロック矢印を選び、押す〜離すは `draw` 操作。`createBlockArrow(x, y, currentStyle, currentBlockArrowStyle)` から始め、動かすたびに `blockArrowFromDrag` で、ドラッグの縦横の大きいほうを長さ・向きにし、もう一方を太さにして、箱の中心をドラッグの中心に、角度を向きにする（尾が押した所、先が離した所）。離したときに `blockArrowIsClick`（3 画面 px 未満が縦横とも）なら何も足さない。
 - 黄色い操作点：ブロック矢印を1つだけ選ぶと（`editor.selectedBlockArrow()`）、`drawScene` の `shapeHandles` に `blockArrowHandlesAt(el, zoom)` を渡して描く。矢じりの操作点は軸の上の縁と（先の）矢じりの付け根の角、軸の操作点は軸の上の縁の真ん中。どちらも枠から 16 画面 px 内側に収める（`HANDLE_INSET`）ので、枠の8つの操作点・回転の操作点と重ならない。押した所が操作点から 7 画面 px 以内（`pickBlockArrowHandle`、矢じりの方が先）なら、枠の操作点より先に `adjust` 操作になる。ドラッグの量を要素の向きに戻し（`dragBlockArrowHandle`）、矢じりは長さ方向、軸は太さ方向の動きで比率を変えて範囲に収める（両方向の矢じりは 0.5 まで）。離したときに変わっていれば `commit` で1手。
 - パネル：四角と同じ項目から「角」を除き、「向き」（`double`）を足す（`STYLE_SECTIONS.blockArrow`）。向きの変更は `currentBlockArrowStyle` に入り、選んだ要素ではブロック矢印だけが受け取る（`applyStyleTo`）。スタイルのコピーでも向きはブロック矢印だけに付く。
-- 図形ボタン：ツールバーの `#shape-button` は `state.lastShape` の絵（5つの `svg[data-shape]` のうち1つ）と名前・キーを出し、図形のツールのとき押された表示になる（`panel.ts` の `updateUi`）。押すと `setTool(lastShape)`。`#shape-menu-button`（▾）・ボタンの右クリック・長押しで `shapeMenu.ts` が一覧を開く（右クリックメニューと同じ `createContextMenu`。項目にボタンの絵の複製を付ける）。R・D・O（2・3・4）は今どおり `setTool` を呼び、`setTool` が図形のときに `lastShape` を変えて設定に保存する。
+- 図形ボタン：ツールバーの `#shape-button` は `state.lastShape` の絵（図形ごとの `svg[data-shape]` のうち1つ）と名前・キーを出し、図形のツールのとき押された表示になる（`panel.ts` の `updateUi`）。押すと `setTool(lastShape)`。`#shape-menu-button`（▾）・ボタンの右クリック・長押しで `shapeMenu.ts` が一覧を開く（右クリックメニューと同じ `createContextMenu`。項目にボタンの絵の複製を付ける）。R・D・O（2・3・4）は今どおり `setTool` を呼び、`setTool` が図形のときに `lastShape` を変えて設定に保存する。正円（`circle`）は道具だけの名前で、要素は縦横が同じ `ellipse`（`elementTypeOf`・`squareFromDrag`）。
 
 ### 5.6.1 自由図形
 
@@ -474,9 +474,9 @@ sequenceDiagram
 
 ### 5.6.3 線のルート（直線・直交・曲線）と矢じり
 
-- データ：直線・矢印は `route`・`corners`（`sharp`・`round`・`smooth`。0.6.0 の `roundElbows: true` は `round`）・`bend`・`startArrowhead`（と `endArrowhead`。直線も持てる。`arrow`＝＜、`triangle`＝▲）・`arrowheadSize`（`small`・`medium`・`large`。無ければ中。`src/core/arrowheads.ts`）を持つ。`points` はいつも見えている形の折れ線なので、当たり判定・箱・範囲選択・書き出しは今のまま。
+- データ：直線・矢印は `route`・`corners`（`sharp`・`round`・`smooth`。0.6.0 の `roundElbows: true` は `round`）・`bend`・`startArrowhead`（と `endArrowhead`。直線も持てる。`arrow`＝＜、`triangle`＝▲、`dot`＝●）・`arrowheadSize`（`small`・`medium`・`large`。無ければ中。`src/core/arrowheads.ts`）を持つ。`points` はいつも見えている形の折れ線なので、当たり判定・箱・範囲選択・書き出しは今のまま。
 - 作り直し：`updateBoundArrows`（`setElements` のたびに呼ばれる）の `follow` で、直交・曲線の線は、つないでいるかどうかにかかわらず `routePoints` で作り直す（変わらなければ同じオブジェクト、角度は 0）。端の仕様は、つないだ端は相手の回転後の外側の箱、つないでいない端は今の端の点。向きは2つの箱の水平・垂直のすき間の大きいほう（重なれば中心の差）。つないだ端は相手に向いた辺の中点から `BIND_GAP` 外。直交は「出る → `bend` の位置で直角 → 横切る → 直角 → 入る」、一直線の点と長さ 0 の区間は省く。曲線は出入りの向きに距離の半分だけ伸ばした制御点の3次曲線を 25 点に。描く・端を動かす・図形を動かす／大きさ変更／回転・貼り付け・ルートの切り替えはすべてここで追従する。直線に戻すときは `withRoute`（`applyStyleTo` から）で両端だけにする。
-- 描画：`round`（直交・途中の点がある直線。角ごとに `min(16, 隣の区間の半分)`）、`smooth`（最初の点から、各途中の点を制御点に次の区間の中点（最後は終点）へつなぐ2次曲線。点が1つなら1本の2次曲線で角の内側を回る）、曲線ルート（点の中点を通る2次曲線）は `linePath` の SVG パスを rough.js の `path` で、ほかは `linearPath`。なめらかな線のクリックは `lineOutline`（曲線を細かく分けた点）で判定する。矢じりは各端の最後の区間の向き（曲線では接線）に、長さ `arrowheadLength`（大きさの 15・30・45 と線全体の半分の小さいほう）、開き ±20°。▲ は同じ3点を rough.js の `polygon`（線の色で `solid` 塗り）で描く。
+- 描画：`round`（直交・途中の点がある直線。角ごとに `min(16, 隣の区間の半分)`）、`smooth`（最初の点から、各途中の点を制御点に次の区間の中点（最後は終点）へつなぐ2次曲線。点が1つなら1本の2次曲線で角の内側を回る）、曲線ルート（点の中点を通る2次曲線）は `linePath` の SVG パスを rough.js の `path` で、ほかは `linearPath`。なめらかな線のクリックは `lineOutline`（曲線を細かく分けた点）で判定する。矢じりは各端の最後の区間の向き（曲線では接線）に、長さ `arrowheadLength`（大きさの 15・30・45 と線全体の半分の小さいほう）、開き ±20°。▲ は同じ3点を rough.js の `polygon`（線の色で `solid` 塗り）で描く。● は半径が長さの 0.3 倍（線の太さの 1.5 倍以上、長さの半分まで）の円で、端の点に内側から接する。図形につないだ ● の端は、`updateBoundArrows` の `dotsSeated` が最後の区間に沿ってずらし、円を図形の輪郭に接させる（斜めに入っても図形に隠れない）。当たり判定と消しゴムは円の中も線とみなす。
 - 曲がる位置：直交の線を1本選ぶと、真ん中の区間の中点に黄色い操作点（`shapeHandles`）。`bend` 操作で `bendAt` が縦の区間なら左右、横の区間なら上下の位置を比率（0〜1）にする。undo 1手。
 - パネル：「ルート」「角」（とがり／まる／なめらか。直交か途中の点がある直線のとき、何も選んでいなければ曲線以外）「始点」「終点」（選んだ線だけ）「矢じりの大きさ」（矢じりのある線を選んだとき、何も選ばず矢印ツールのとき。次の線にも使う `currentLineStyle.arrowheadSize`、設定に保存）。
 - 途中の点（直線ルート）：1本だけ選んだ直線は `waypointHandles` の白い点（角）と薄い点（画面で 24px 以上の区間の中点）を出す。押す所は端の点が先、次に角、次に区間の中点。`waypoint` 操作で、3画面 px 動いてから中点なら `insertWaypoint`、角なら `moveWaypoint`（動かさずに離せば何もしない）。角のダブルクリックで `removeWaypoint`。どれも回転を点に畳み込む（`moveEnd` と同じ）。つないだ端は今どおり隣の点に向けて縁に置く。ルートと角は次の直線・矢印の既定 `currentLineStyle`（設定に保存、直線ツールと矢印ツールで共通）。矢じりは要素ごと。
@@ -540,8 +540,8 @@ sequenceDiagram
 
 ### 5.8 素材ライブラリ
 
-- **ドロワー**：`#library`（幅 340px、`LIBRARY_DRAWER_WIDTH`）はキャンバスの右端に重ねる。キャンバスはウィンドウ全体のままで暗くしない。開閉は `state.libraryOpen`（「素材」ボタン・`Ctrl+L`。文字の入力中・入力欄では効かない）で、変えるたびに設定に保存し、起動時に `app.ts` が `readLibraryPrefs` で戻して `editor.showLibrary()` を呼ぶ。開くたびにルートと今のフォルダを読み直す。
-- **見えている範囲**：開いている間は CSS の `--drawer-width` を 340px にし、`#topbar`・トースト・ヒントをドロワーの左の範囲の真ん中に寄せる（左上の図の名前と倍率のボタンは、残った幅に合わせて置き直す：5.32）。`editor.visibleSize()`／`editor.screenCenter()`（`canvasArea`）がその範囲で、クリックで置く画像・マウスがキャンバスに無いときの貼り付け・「画像を挿入」・ズームボタンの中心に使う。ウィンドウが狭くてツールバーがドロワーの左に入らないときは、ツールバーをウィンドウの真ん中のままにし、ドロワーをツールバーの下から始める（重ならない）。
+- **ドロワー**：`#library`（幅 170px、`LIBRARY_DRAWER_WIDTH`。AI チャットは 340px、`CHAT_DRAWER_WIDTH`）はキャンバスの右端に重ねる。キャンバスはウィンドウ全体のままで暗くしない。開閉は `state.libraryOpen`（「素材」ボタン・`Ctrl+L`。文字の入力中・入力欄では効かない）で、変えるたびに設定に保存し、起動時に `app.ts` が `readLibraryPrefs` で戻して `editor.showLibrary()` を呼ぶ。開くたびにルートと今のフォルダを読み直す。
+- **見えている範囲**：開いている間は CSS の `--drawer-width` をその幅（`drawerWidth`）にし、`#topbar`・トースト・ヒントをドロワーの左の範囲の真ん中に寄せる（左上の図の名前と倍率のボタンは、残った幅に合わせて置き直す：5.32）。`editor.visibleSize()`／`editor.screenCenter()`（`canvasArea`）がその範囲で、クリックで置く画像・マウスがキャンバスに無いときの貼り付け・「画像を挿入」・ズームボタンの中心に使う。ウィンドウが狭くてツールバーがドロワーの左に入らないときは、ツールバーをウィンドウの真ん中のままにし、ドロワーをツールバーの下から始める（重ならない）。
 - **一覧**：検索欄が空でタグも無ければ `libraryList(今のフォルダ)`、文字かタグがあれば `librarySearch(文字, タグ)`（ルート全体、カードにフォルダを出す）。後から来た古い答えは捨てる（`request` の番号）。タグの一覧はルート全体の `librarySearch('')` の `tags`。パンくずは `libraryCrumbs`（ルートより上は作らない）。
 - **サムネイル**：画像のカードを `IntersectionObserver`（ドロワーの中、余白 200px）で見張り、見えたものから4つずつ `libraryThumbnail` を頼む。ページ側でも 400 件まで覚える（「更新」・フォルダ変更で捨てる）。
 - **置く**：クリックは `libraryRead` → `editor.importImages(…, null)`（`images.ts` が登録。見えている範囲の真ん中）。ドラッグはカードのポインタを捕まえて自前で行い（OS のドラッグ＆ドロップは使わない）、離した所の `document.elementFromPoint` がキャンバスのときだけ `editor.scenePoint(e)` に置く（ズーム・スクロール中も離した所）。ドラッグの後のクリックは置かない。
@@ -945,7 +945,7 @@ sequenceDiagram
 - **カメラは 1 つ**：`state.view`（`zoom`・`scrollX`・`scrollY`。`screen = (scene + scroll) × zoom`）。全体表示もミニマップも、新しい `View` を計算して `state.view` に入れ、今の拡大縮小と同じく `updateUi`・`scheduleAutosave`・`requestDraw` を呼ぶ（`navigator.ts` の `setView`）。未保存の印と undo には入らない。
 - **図全体の範囲**：`sceneBounds(elements, measure)`。PNG の書き出し（`files.ts`）が使っていた範囲の計算を `core` に移して共用している（回転後の形・塗り・ラベル・矢じり）。ミニマップの範囲は、ラベルを測らない `unionDrawnBounds` を使い、要素の配列が同じ間は前の結果を使う。
 - **全体表示**（`fitView`）：窓の広さから、余白（上 84・下 64・左右 48px。狭いときは広さの 1/4 まで）と、キャンバスの上に重なっているもの（`Cover`）を引いた領域に、縦横比を保って収める。100% を超えない。`MIN_ZOOM`（10%）より小さくしない（収まらなければ 10% で中心を合わせ、`fits: false` → 通知）。空の図・無効な数は `null`（何もしない）。入口は `editor.fitToScene(onlyIfOutside?)`：左下の `#fit-view`、Shift+1（`e.code === 'Digit1'`）、取り込みの窓（`onlyIfOutside`：図が隠れているときだけ）。
-- **重なっているもの**（`Cover`、`navigator.ts` の `covered()`）：決め打ちの数ではなく、今の位置から取る。上は `#topbar` の下端（ふつうは 70px。窓が狭くてツールバーが高くなれば、その高さ）。右は、開いているパネル（AI チャット、素材ライブラリ）のうち、いちばん左まで来ているものの左端から右。起動の途中で、まだ並べ終わっていないドロワーは `visibleSize()`（幅 340px）で数える。領域は、重なっているものから上 14px・左右 48px 離す（ツールバーが 70px のとき、上の余白は今までと同じ 84px）。重なっているものが広さの 3/4 を超えて残りが無いときは、数えない。
+- **重なっているもの**（`Cover`、`navigator.ts` の `covered()`）：決め打ちの数ではなく、今の位置から取る。上は `#topbar` の下端（ふつうは 70px。窓が狭くてツールバーが高くなれば、その高さ）。右は、開いているパネル（AI チャット、素材ライブラリ）のうち、いちばん左まで来ているものの左端から右。起動の途中で、まだ並べ終わっていないドロワーは `visibleSize()`（`drawerWidth`）で数える。領域は、重なっているものから上 14px・左右 48px 離す（ツールバーが 70px のとき、上の余白は今までと同じ 84px）。重なっているものが広さの 3/4 を超えて残りが無いときは、数えない。
 - **隠れているか**（`boxInSight`）：図の一部が、窓の外、ツールバーの下端より上、開いているパネルの裏にあるとき。余白に入っただけ（端に近いだけ）では、隠れているとは数えない。表示を動かすかどうかは、これだけで決める（前は `boxInView`＝キャンバスの上にあるか、で決めていたので、原点から始まる図がツールバーの下に入ったままになった）。動かすときの置き方は、全体表示の領域（余白つき）。
 - **作った直後・開いた直後の表示**：空の図に取り込んだ・テンプレートを置いた・図の型を作ったときは `fitToScene(true)`（隠れていれば全体表示。隠れていなければ表示は変えない：左上から 80px に置かれた小さい図はそのまま）。**すでに図があるキャンバスに足した**ときは `editor.reveal(ids)`（`revealView`）：足したものが隠れていなければ、表示は変えない。隠れているときは、倍率はそのままで、隠れている向きだけ、近い端が全体表示の領域に入るだけ動かす。その倍率で入りきらないときだけ、足したものの全体表示にする（図のほかの部分へは行かない）。テンプレートを足す場所は `editor.freeMiddle(幅)`：パネルが重なっていない幅の真ん中。選ぶと左に出るスタイルのパネル（右端 250px）の右に入る幅なら、その右の真ん中。入らない幅なら、開いているパネルの左の全体の真ん中（スタイルのパネルの下に入るのは構わない）。**ファイルを開いた**とき（`Ctrl+O`）と、**閉じている間に外で変わったファイルを起動で開いた**とき（`app.ts`。窓を並べ終わってから。自動保存を始める順番と未保存の印は変えない）は、`editor.showUnseen`：ファイルの表示が初めのまま（100%・原点。アプリの外で作ったファイル、MCP サーバーが書いたファイル）で、図が隠れているときだけ `fitToScene(true)`。人が残した表示（倍率や位置が初めと違う）はそのまま戻す。起動し直しで自動保存から戻す図は、これまでどおり閉じたときの表示。外で書き換えられた図の取り込み（§ ライブ同期）は、全体を見ている間の合わせ直しが `fitToScene(true)` を通る（隠れたときだけ）。どれも変えるのは表示（倍率・位置）だけで、図の座標は変えない。
 - **ミニマップ**：`#minimap`（右下、240×160、初めは閉じていて `#minimap-open` のボタンだけ。開閉は設定の `minimapOpen`）。`draw()` の最後に `editor.drawNavigator()` が呼ばれ、閉じている間は何も描かない。範囲は図と今の表示を合わせた箱（`mapBox`）。要素の簡易な形は別のキャンバスに描いておき、図か変換が変わったときだけ描き直す（表示が動くだけなら枠だけ）。
@@ -1178,8 +1178,9 @@ sequenceDiagram
 - 開いた直後の 1 枚目は枠だけ。枠が出てから Mermaid を読み、終わったら `requestDraw`。書き出しは `mermaids.whenLoaded` を待つ。
 - 描けない文は、枠の中に行の番号と理由を出す。文は残る。
 - 文に書いた色は、同じ文を 3 つのテーマで描いて（`others`）、どれでも同じ所（`said`）とする。Mermaid が自分で付ける色は使わない。
-- 最後の色・塗り・太さは `core/mermaidPaint.ts` の `paintMermaid` だけが決める（文の色 → `look` の役 → 要素の項目 → 既定）。キャンバス・プレビュー・PNG／SVG・解除・警告が同じ結果を使う。結果は `render/mermaid.ts` が見た目の項目ごとに覚え、動かすだけなら作り直さない。
-- `look`（役ごとの見た目）・`labelSize`・`labelFont` は無くてよい。無ければ 14・konai-font（0.9.10 の図）。
+- 最後の色・塗り・太さは `core/mermaidPaint.ts` の `paintMermaid` だけが決める（文の色 → `look` の役 → 要素の項目 → 既定）。見た目を変える所（パネル・`update`・スタイルの貼り付け・テーマ・新しい図）は `core/mermaidLook.ts` を通る：選んだ項目は要素に入れて `look` から消し、テーマは `look` に入れる。キャンバス・プレビュー・PNG／SVG・解除・警告が同じ結果を使う。結果は `render/mermaid.ts` が見た目の項目ごとに覚え、動かすだけなら作り直さない。
+- `look`（役ごとの見た目）・`labelSize`・`labelFont` は無くてよい。無ければ 14・konai-font（0.9.10 の図）。新しい図は `newWords`（20 とテーマの書体）。変えるときは `mermaidLook.ts` の `withWords` が並べ直し、`withMermaidCode` が左上と倍率を保つ。Mermaid を読む前は変えない。折り返しの幅は 14 を基準に大きさと同じ割合で変え、行の折れ方を 14 のときとそろえる（`widthsFor`。線の文字と状態図のメモは 200 px のまま）。線の文字の大きさは `lineWords`。14 以外では、またがるメモの言葉が入るまで人の間を広げ（`apartFor`）、枠の外に出た言葉まで枠を広げる（`framed`）。
+- 1 行の文字は `runs`（太字・斜体・下線の続き）を順に描く。
 - 選ぶ・動かす・線の相手（`isBindable`）は箱だけで決める。Mermaid の読み込み前でも、描けない文でも同じ。縦横比は `core/hit.ts` の `resizeRotated`・`fitToBox` と `core/ops.ts` の `update` が保つ。
 - **MCP**：`{ op: 'mermaid', text, key?, x?, y? }`（`core/ops.ts`）が要素を 1 つ作る。同じ `key`（か id）なら `withMermaidCode` で文を置き換える。`applyOps` は同期なので、`mcp/tools.ts` の `readyMermaid` が、操作と図の中の文を先に読む。描けない図は `notesFor` が `mermaid not drawn: …` と警告し、`render`・`export` は `undrawnMermaid` を結果に添える。文に書いた文字の色を見えるように直したときは、操作の結果に `mendedWords` の 1 行を入れる。
 - **束**：Mermaid 本体は、`out/app.js` では中に、MCP では `out/mermaid.cjs`（`mermaidPackages.ts`）に分け、最初に使うときに読む（`scripts/build.mjs`）。
@@ -1191,7 +1192,7 @@ sequenceDiagram
   - ×：先に書きかけを尋ね（`leaveMermaidEditor`）、続けて保存の問い。窓が残ることになればエディタを元の文で出し直す（`resumeMermaidEditor`）。
   - **強制終了に備える**（`core/mermaidDraft.ts`。設計書は段階 2 の 6 章）：書きかけの文は、作業の `drawing.konai` の `appState.mermaidDraft` に図と 1 回で書き、`meta.json` に `mermaid: true` を付ける。印のある作業は、空でも未保存なしでも一覧に出し、片付けない。作業を開くとエディタがその文で出る（元の図の文が変わっていれば新しい図として）。図の変更には数えない。利用者の `.konai` には書かず、読まない。置く・更新で図に入るときは同じ書き込みで消え、捨てたら `dropMermaidDraft` がすぐ消す。
   - システムの終了：控えに書けていれば尋ねず、書いた文を図に入れて（描けない文も）、下書き・控えに残す（`keepMermaidText`）。
-- **解除**（`{ op: 'mermaid', key, release: true }`。画面も同じ操作を 1 回渡す）：`releaseMermaid` が、フローチャート・シーケンス図・ER 図・マインドマップは 5.22 の変換で描き直し、ステート図・クラス図と、変換が断る文・箱が Mermaid と違う文・できた図の文字か線が絵と合わない文（`saysAll`）は `takeApart` が部品（`mermaidParts` の `thing`・`role`）から見えたまま組み立てる。決まりは設計書の 7 章。
+- **解除**（`{ op: 'mermaid', key, release: true }`。画面も同じ操作を 1 回渡す）：`releaseMermaid` が、フローチャート・シーケンス図・ER 図・マインドマップは 5.22 の変換で描き直して見た目を写し（`dressed`）、`labelSize` があれば図全体を文字の大きさに合わせて拡大・縮小し（`mermaidReleaseSize.ts`）、ステート図・クラス図と、変換が断る文・箱が Mermaid と違う文・できた図の文字か線が絵と合わない文（`saysAll`）・写せない見た目のある図は `takeApart` が部品（`mermaidParts` の `thing`・`role`）から見えたまま組み立てる。決まりは設計書の 7 章。
 - 見本：`tests/fixtures/mermaid-six.konai`（6 種。`node tests/fixtures/makeMermaidSix.ts` で作り直す）。
 
 ## 6. セキュリティ

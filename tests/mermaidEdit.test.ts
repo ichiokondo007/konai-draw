@@ -88,12 +88,12 @@ test('copied and pasted, the text and the size come along; the copy is another e
   assert.deepEqual([copy.code, copy.width, copy.height, copy.angle, copy.naturalWidth], [el.code, 400, 200, 0.3, 400]);
 });
 
-test('the panel has its colour and its opacity, nothing else; a style copied on it is no more than that', () => {
-  assert.deepEqual(STYLE_SECTIONS.mermaid, ['strokeColor', 'opacity']);
+test('the panel has the style of its boxes and lines; a style copied from a shape gives it those, never no line at all', () => {
+  assert.deepEqual(STYLE_SECTIONS.mermaid, ['strokeColor', 'fontFamily', 'labelSize', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'roughness', 'opacity']);
   const el = diagram();
-  assert.deepEqual(pickStyle(el), { strokeColor: '#1e1e1e', opacity: 100 });
-  const styled = applyStyleTo(el, { strokeColor: '#ffffff', backgroundColor: '#ffc9c9', strokeWidth: 4, opacity: 50 });
-  assert.deepEqual(styled, { ...el, strokeColor: '#ffffff', opacity: 50 });
+  assert.deepEqual([pickStyle(el).strokeColor, pickStyle(el).opacity, pickStyle(el).strokeStyle], ['#1e1e1e', 100, undefined]);
+  const styled = applyStyleTo(el, { strokeColor: '#ffffff', backgroundColor: '#ffc9c9', strokeWidth: 4, opacity: 50, strokeStyle: 'dashed', rounded: true });
+  assert.deepEqual(styled, { ...el, strokeColor: '#ffffff', backgroundColor: '#ffc9c9', strokeWidth: 4, opacity: 50 });
   assert.equal(applyStyleTo(el, { strokeColor: 'transparent' }), el);
 });
 
@@ -113,7 +113,7 @@ test('MCP: connect ties a line to it; update, duplicate, group, reorder and dele
   assert.deepEqual(size({ height: 400, x: 0 }), [0, 100, 800, 400]);
   assert.deepEqual(size({ width: 1000, height: 100 }), [100, 100, 200, 100]);
   assert.equal(named(run(made.elements, [{ op: 'update', id: 'plan', set: { strokeColor: '#e03131' } }]).elements, 'plan').strokeColor, '#e03131');
-  const refused = applyOps(made.elements, [{ op: 'update', id: 'plan', set: { backgroundColor: '#ffc9c9' } }], ctx());
+  const refused = applyOps(made.elements, [{ op: 'update', id: 'plan', set: { strokeStyle: 'dashed' } }], ctx());
   assert.ok(!refused.ok && /not a field of mermaid/.test(refused.error));
   const twice = run(made.elements, [{ op: 'duplicate', ids: ['plan'] }, { op: 'group', ids: ['plan', 'box'] }, { op: 'reorder', ids: ['plan'], to: 'front' }]).elements;
   assert.deepEqual(twice.filter((e) => e.type === 'mermaid').map((e) => e.code), ['gantt\n  title x', 'gantt\n  title x']);

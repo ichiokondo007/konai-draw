@@ -10,14 +10,15 @@ export type ShapeType = 'rectangle' | 'diamond' | 'ellipse';
 /** A shape a rectangle may be drawn as instead (see shapes.ts): a rectangle in every other way. */
 export type BoxShape = 'cylinder' | 'cloud' | 'person' | 'document' | 'hexagon' | 'parallelogram' | 'trapezoid' | 'pill' | 'triangle';
 export type LinearType = 'line' | 'arrow';
-/** An arrowhead's kind: open (two strokes, ＜) or a filled triangle (▲). */
-export type Arrowhead = 'arrow' | 'triangle';
+/** An arrowhead's kind: open (two strokes, ＜), a filled triangle (▲) or a filled dot (●). */
+export type Arrowhead = 'arrow' | 'triangle' | 'dot';
 /** An arrowhead's size (see ARROWHEAD_SIZES). */
 export type ArrowheadSize = 'small' | 'medium' | 'large';
 export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur' | 'effect' | 'table' | 'mermaid';
 
 import type { KindRecord } from './kinds.ts';
 import type { MermaidKind } from './mermaidElement.ts';
+import type { MermaidStyle } from './mermaidLook.ts';
 import type { RoleStyle, ThemeRole } from './theme.ts';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid' | 'pencil';
@@ -61,7 +62,9 @@ export type StylePatch = Partial<ElementStyle> & { fontFamily?: string; mode?: B
   /** A table's chosen cells' (or all its cells') alignment, weight and slant: never a next style. */
   cellAlign?: TextAlign; cellBold?: boolean; cellItalic?: boolean;
   /** A table's headers: none, its first row, its first column, or both. */
-  tableHeader?: 'none' | 'row' | 'column' | 'both' };
+  tableHeader?: 'none' | 'row' | 'column' | 'both';
+  /** Copied from a Mermaid diagram: all of its look, its theme's by role too. For another diagram only. */
+  mermaid?: MermaidStyle };
 
 export interface ElementBase extends ElementStyle {
   id: string;

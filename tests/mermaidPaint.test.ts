@@ -234,9 +234,10 @@ test('a line out of a frame that neither ink nor white is seen on together with 
   assert.deepEqual(['e:a>x', 'e:a>b'].map((id) => one(shapes(long, ofThing(id))).stroke), [INK, '#868e96']);
   const dark = await painted('flowchart LR\n subgraph G\n a\n end\n a --> b\n style G fill:#1b1b3a');
   assert.equal(one(shapes(dark, ofThing('e:a>b'))).stroke, '#868e96');
-  // Where grey is not seen either it is as picked; one the text writes always is.
+  // Where that grey is not seen either: what is seen best where it is seen worst. One the text writes stays as written.
   const three = await painted('flowchart LR\n subgraph G\n subgraph H\n a\n end\n end\n a --> b\n style G fill:#868e96\n style H fill:#101010', { strokeColor: '#123456' });
-  assert.equal(one(shapes(three, ofThing('e:a>b'))).stroke, '#123456');
+  const best = one(shapes(three, ofThing('e:a>b'))).stroke ?? '', least = (c: string) => Math.min(...['#868e96', '#101010', PAPER].map((g) => contrast(c, g) ?? 0));
+  assert.ok(['#123456', INK, '#ffffff', '#868e96'].every((c) => least(best) > least(c)), best);
   const written = await painted('flowchart LR\n subgraph G\n a\n end\n a --> b\n style G fill:#1b1b3a\n linkStyle 0 stroke:#1e1e1e');
   assert.equal(one(shapes(written, ofThing('e:a>b'))).stroke, INK);
 });
@@ -314,4 +315,39 @@ test('a frame\'s lines are all in one colour, whatever they run over', async () 
     assert.ok(lines.length >= 5);
     assert.deepEqual([...new Set(lines)], [backgroundColor === 'transparent' ? INK : '#868e96'], backgroundColor);
   }
+});
+
+test('a frame filled by a theme: its lines are still in one colour, whatever its own heading covers', async () => {
+  const text = 'sequenceDiagram\n A->>+B: x\n alt yes\n B-->>A: y\n else no\n B->>A: z\n end';
+  for (const backgroundColor of ['#212529', '#1b4332', '#ffec99']) for (const paper of [PAPER, '#16161e']) {
+    const all = await painted(text, { strokeColor: paper === PAPER ? INK : '#ffffff', look: { frame: { backgroundColor, fillStyle: 'solid' } } }, paper);
+    const lines = shapes(all, (p) => p.role === 'frame' && p.part.form === 'line').map((p) => p.stroke);
+    assert.ok(lines.length >= 5);
+    assert.equal(new Set(lines).size, 1, `${backgroundColor} on ${paper}: ${lines.join()}`);
+  }
+});
+
+test('words half a letter over a bar are seen there too, as long as they are', async () => {
+  const text = (words: string) => `sequenceDiagram\n A->>+B: go\n B->>B: ${words}\n B-->>-A: y`;
+  for (const words of ['selfself', 'to itself, with more to say of it', '自分の中で確かめる']) {
+    const all = await painted(text(words), { strokeColor: '#ffffff', backgroundColor: '#ffec99' }, '#16161e');
+    const { color } = one(all.filter((p): p is PaintedText => p.type === 'text' && p.part.text === words));
+    for (const on of ['#ffec99', '#16161e']) assert.ok((contrast(color, on) ?? 0) >= 1.8, `${words}: ${color} on ${on}`);
+  }
+});
+
+test('a frame\'s line over a dark box, a light one and a middling one is seen on each as well as can be', async () => {
+  const text = 'sequenceDiagram\n box rgb(16,16,32) d\n participant A\n end\n box rgb(240,240,240) l\n participant B\n end\n box rgb(25,113,194) m\n participant C\n end\n loop x\n A->>B: 1\n B->>C: 2\n end';
+  for (const [strokeColor, paper] of [[INK, PAPER], ['#ffffff', '#16161e']]) {
+    const lines = new Set(shapes(await painted(text, { strokeColor }, paper), (p) => p.role === 'frame' && p.part.form === 'line').map((p) => p.stroke ?? ''));
+    assert.equal(lines.size, 1);
+    for (const g of ['#101020', '#f0f0f0', '#1971c2']) assert.ok((contrast([...lines][0], g) ?? 0) >= 1.5, `${[...lines]} on ${g}`);
+  }
+});
+
+test('words in the line colour that was picked stay, as a shape\'s do, down to where they are not seen; on a fill the text writes they are mended sooner', async () => {
+  const word = async (over: object, more = '') => one(words(await painted(`flowchart LR\n a[Aa]${more}`, over), 'Aa')).color;
+  assert.equal(await word({ strokeColor: '#2f9e44', backgroundColor: '#b2f2bb' }), '#2f9e44');
+  assert.equal(await word({ strokeColor: '#ffec99', backgroundColor: '#b2f2bb' }), INK);
+  assert.equal(await word({ strokeColor: '#2f9e44' }, '\n style a fill:#b2f2bb'), INK);
 });

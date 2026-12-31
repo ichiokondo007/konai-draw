@@ -15,15 +15,9 @@ module.exports = async function mermaidElement(ctx) {
   };
   // What each frame is given to draw, kept in the order it was asked for.
   await js(`(() => { const m = window.__konaiDebug.mermaids, get = m.get; window.__seen = []; m.get = (el) => { const r = get(el); window.__seen.push(r === 'loading' ? 'loading' : r.ok ? 'drawn' : r.reason); return r; }; })()`);
-  // The app reads Mermaid after the first frame, or after a while when none comes (editor.ts `frameShown`). However slow
-  // this machine is, that while is not over first: no timer ends before a frame has asked for a diagram.
-  await js(`(() => { const m = window.__konaiDebug.mermaids, get = m.get, set = window.setTimeout, clear = window.clearTimeout, cleared = new Set(); let drawn; const frame = new Promise((ok) => { drawn = ok; });
-    window.clearTimeout = (id) => { cleared.add(id); clear.call(window, id); };
-    window.setTimeout = (f, ms, ...rest) => { const id = set.call(window, () => frame.then(() => { if (!cleared.has(id)) f(...rest); }), ms); return id; };
-    m.get = (el) => { const r = get(el); m.get = get; window.setTimeout = set; window.clearTimeout = clear; drawn(); return r; }; })()`);
   await open('six.konai', sample);
-  await soon('mermaid elements: a file with the six kinds, opened, is drawn', `window.__seen.slice(-6).join() === 'drawn,drawn,drawn,drawn,drawn,drawn'`, () => js(`window.__seen.slice(-6).join(' | ')`));
-  check('mermaid elements: the first frame has their frames only (Mermaid is read after it), nothing is refused on the way', await js(`window.__seen.slice(0, 6).every((s) => s === 'loading') && window.__seen.every((s) => s === 'loading' || s === 'drawn')`), await js(`window.__seen.slice(0, 12).join()`));
+  // (That the first frame has their frames only is tests/mermaidStore.test.ts's: here it hung on how long the machine took.)
+  await soon('mermaid elements: a file with the six kinds, opened, is drawn, nothing refused on the way', `window.__seen.slice(-6).join() === 'drawn,drawn,drawn,drawn,drawn,drawn' && window.__seen.every((s) => s === 'loading' || s === 'drawn')`, () => js(`window.__seen.slice(0, 12).join() + ' … ' + window.__seen.slice(-6).join()`));
   await frames();
   // Dark pixels of the canvas inside each element's box, its edge left out (a frame alone has none there).
   const dark = () => js(`(() => { const s = window.__konaiDebug.state, c = document.getElementById('canvas'), g = c.getContext('2d'), k = s.view.zoom * (window.devicePixelRatio || 1); return s.elements.map((e) => {
@@ -62,7 +56,8 @@ module.exports = async function mermaidElement(ctx) {
   const { code: _c, kind: _k, naturalWidth: _nw, naturalHeight: _nh, ...plain } = six[0], odd1 = { ...plain, type: 'rectangle', id: 'round', key: 'round' };
   // Released and drawn in the same place: a theme's look, colours picked, colours of the text.
   for (const [kind, over] of [
-    ['flowchart', { look: { box: { strokeColor: '#1864ab', backgroundColor: '#a5d8ff', fillStyle: 'hachure' }, line: { strokeColor: '#c92a2a', strokeWidth: 4 } } }],
+    // (Words in another colour than their box's line: it is not laid out anew.)
+    ['flowchart', { code: `${six[0].code}\n  style api color:#c92a2a`, look: { box: { strokeColor: '#1864ab', backgroundColor: '#a5d8ff', fillStyle: 'hachure' }, line: { strokeColor: '#c92a2a', strokeWidth: 4 } } }],
     ['class', { backgroundColor: '#ffd8a8', strokeColor: '#2b8a3e', strokeWidth: 3 }],
     ['state', { code: 'stateDiagram-v2\n  [*] --> A\n  A --> B : go\n  classDef hot fill:#ff8787,stroke:#c92a2a\n  class A hot\n  classDef night fill:#1b1b4a\n  class B night' }],
   ]) {
@@ -150,10 +145,10 @@ module.exports = async function mermaidElement(ctx) {
   await undo(1);
   check('mermaid elements: each of these is one step back', JSON.stringify(await els()) === base);
 
-  // The panel: its colour and opacity, nothing that does nothing to it.
+  // The panel: its rows, nothing that does nothing to it.
   await press(570, 140);
   const rows = () => js(`[...document.querySelectorAll('#style-panel section[data-section]')].filter((s) => !s.hidden && s.offsetParent !== null).map((s) => s.dataset.section).join()`);
-  check('mermaid elements: the panel has the colour of the lines and the opacity only', await rows() === 'strokeColor,opacity', await rows());
+  check('mermaid elements: the panel has the style of its lines and boxes only', await rows() === 'strokeColor,fontFamily,labelSize,backgroundColor,strokeWidth,roughness,opacity', await rows());
   await js(`document.querySelector('.swatches[data-prop="strokeColor"][data-palette~="shape"] [data-value="#e03131"]').click()`);
   await frames();
   const red = await js(`(() => { const s = window.__konaiDebug.state, e = s.elements.find((x) => x.key === 'good'), c = document.getElementById('canvas'), k = window.devicePixelRatio || 1, d = c.getContext('2d').getImageData((e.x + 8) * k, (e.y + 8) * k, (e.width - 16) * k, (e.height - 16) * k).data; let red = 0, dark = 0; for (let i = 0; i < d.length; i += 4) { if (d[i] > 200 && d[i + 1] < 90 && d[i + 2] < 90) red++; if (d[i] + d[i + 1] + d[i + 2] < 150) dark++; } return [e.strokeColor, red, dark]; })()`);
@@ -199,6 +194,108 @@ module.exports = async function mermaidElement(ctx) {
   await drag([[500, 110], [480, 130], [440, 150]]);
   const after = await ends(), there = await find('good');
   check('mermaid elements: an arrow is tied to their boxes and follows when one is moved', tied.from === 'bad' && tied.to === 'good' && after.to === 'good' && there.x === 360 && near(tied.end[1], 194) && near(after.end[1], there.y + 104) && after.end[0] > there.x && after.end[0] < there.x + 300, JSON.stringify([tied, after]));
+
+  // ---- The style panel, a style copied, a theme laid on ----
+  {
+    const shots = process.env.KONAI_MERMAID_SHOTS;
+    const shot = async (name) => { if (shots) { await js(`document.getElementById('toast').hidden = true`); await frames(); fs.writeFileSync(path.join(shots, name), (await picture()).toPNG()); } };
+    const plain = at('plan', 100, 'flowchart LR\n  subgraph 社内\n  a[受付] -->|依頼| b{確認}\n  end\n  b --> c[(台帳)]'), box = { ...odd.elements[0], type: 'rectangle', id: 'box', key: 'box', x: 420, y: 480, width: 160, height: 80, labels: { center: '四角' } };
+    for (const k of ['code', 'kind', 'naturalWidth', 'naturalHeight']) delete box[k];
+    const elements = [{ ...plain, width: 600, height: 150, naturalWidth: 600, naturalHeight: 150 }, { ...at('said', 280, 'flowchart LR\n  a[赤い枠] --> b[ふつう]\n  style a fill:#ffe3e3,stroke:#c92a2a'), width: 500 }, box];
+    await open('look.konai', JSON.stringify({ ...odd, elements }));
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; document.getElementById('canvas').focus(); })()`);
+    await key('v');
+    const select = (...ids) => js(`window.__konaiDebug.select(${JSON.stringify(ids)}); 0`);
+    const rows = () => js(`(() => { const p = document.getElementById('style-panel'), on = (e) => !!e.offsetParent; return { sections: [...p.querySelectorAll('section')].filter(on).map((s) => s.dataset.section).join(), hint: on(document.getElementById('mermaid-hint')), none: [...p.querySelectorAll('[data-value="transparent"]')].filter(on).map((b) => b.closest('[data-prop]').dataset.prop).join(), pressed: [...p.querySelectorAll('[aria-pressed=true]')].filter(on).map((b) => (b.closest('[data-prop]')?.dataset.prop ?? b.parentElement.id) + '=' + (b.dataset.value ?? b.dataset.angle)).join() }; })()`);
+    const same = async (list) => JSON.stringify(await els()) === JSON.stringify(list), was = await els();
+    await select('plan');
+    const first = await rows();
+    await shot('panel-before.png');
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#a5d8ff"]');
+    const filled = await find('plan'), second = await rows();
+    check('mermaid look: the panel has the rows of a diagram, なし for the fill alone, no word of the text\'s colours where it writes none', first.sections === 'strokeColor,fontFamily,labelSize,backgroundColor,strokeWidth,roughness,opacity' && first.none === 'backgroundColor' && !first.hint && second.sections.includes('fillStyle') && second.pressed.includes('backgroundColor=#a5d8ff'), JSON.stringify([first, second]));
+    check('mermaid look: a fill picked is the diagram\'s', filled.backgroundColor === '#a5d8ff' && filled.code === plain.code);
+    await key('z', ['control']);
+    check('mermaid look: one Ctrl+Z takes it back', await same(was));
+    // With a shape: both, one step.
+    await select('plan', 'box');
+    await click('[data-prop="strokeColor"][data-palette~="shape"] [data-value="#2f9e44"]');
+    await click('[data-prop="backgroundColor"][data-palette="shape"] [data-value="#b2f2bb"]');
+    await click('[data-prop="fillStyle"] [data-value="pencil"]');
+    await click('#fill-angle [data-angle="0"]');
+    await click('[data-prop="strokeWidth"][data-palette~="shape"] [data-value="4"]');
+    const both = [await find('plan'), await find('box')].map((e) => [e.strokeColor, e.backgroundColor, e.fillStyle, e.fillAngle, e.strokeWidth].join());
+    check('mermaid look: chosen with a shape, both take what is picked', both[0] === '#2f9e44,#b2f2bb,pencil,0,4' && both[1] === both[0], both.join(' / '));
+    await select('plan');
+    await shot('panel-after.png');
+    // A style copied to the other diagram, whose own colours stay (the panel says so).
+    await key('c', ['control', 'alt']);
+    await select('said');
+    const hinted = await rows();
+    await key('v', ['control', 'alt']);
+    const [plan, said] = [await find('plan'), await find('said')];
+    check('mermaid look: a style copied goes to another diagram; the panel says that the colours of its text stay', hinted.hint && ['strokeColor', 'backgroundColor', 'fillStyle', 'fillAngle', 'strokeWidth'].every((k) => said[k] === plan[k]) && !(await js(`'mermaid' in window.__konaiDebug.state.currentStyle`)), JSON.stringify([hinted, said]));
+    await shot('panel-text-colours.png');
+    await undo(6);
+    check('mermaid look: each of it was one step', await same(was));
+    // A theme laid on, as the settings window does; what is picked goes over it.
+    await js(`(() => { window.__konaiDebug.select([]); window.__konaiDebug.applyOps([{ op: 'theme', name: 'pop', restyle: true }]); return 0; })()`);
+    const themed = await find('plan');
+    await shot('theme-pop.png');
+    await select('plan');
+    const shown = await rows();
+    await click('[data-prop="strokeColor"][data-palette~="shape"] [data-value="#e03131"]');
+    const over = await find('plan');
+    check('mermaid look: a theme laid on is its look, and the panel\'s; what is picked goes over it', !!themed.look?.box?.backgroundColor && shown.sections.includes('fillStyle') && over.strokeColor === '#e03131' && !over.look.box.strokeColor && over.look.box.backgroundColor === themed.look.box.backgroundColor, JSON.stringify([themed.look, shown, over.look]));
+    await undo(2);
+    check('mermaid look: the theme and what was picked are undone', await same(was));
+  }
+
+  // ---- The size and the font of its words, picked in the panel; bold in a part of a line ----
+  {
+    const shots = process.env.KONAI_MERMAID_SHOTS;
+    const shot = async (name) => { if (shots) { await js(`document.getElementById('toast').hidden = true`); await frames(); fs.writeFileSync(path.join(shots, name), (await picture()).toPNG()); } };
+    await open('words.konai', JSON.stringify({ ...odd, elements: [] }));
+    await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; window.__konaiDebug.applyOps([
+      { op: 'mermaid', key: 'plan', x: 420, y: 90, text: ${JSON.stringify('flowchart LR\n  a["`注文 **bold** *sl* です`"] -->|保存| b{在庫}')} }, { op: 'create', element: { type: 'rectangle', key: 'box', x: 1000, y: 420, width: 160, height: 80, labels: { center: '四角' } } },
+      { op: 'connect', key: 'tie', from: 'plan', to: 'box' }, { op: 'mermaid', key: 'sized', x: 420, y: 560, text: ${JSON.stringify('%%{init: {"themeVariables":{"fontSize":"24px"}}}%%\nflowchart LR\n  c[大きさ] --> d[そのまま]\n  style c color:#c92a2a')} }]); document.getElementById('canvas').focus(); return 0; })()`);
+    await key('v');
+    const select = async (name) => js(`window.__konaiDebug.select(${JSON.stringify([(await find(name)).id])}); 0`), was = await els(), plan = await find('plan');
+    const slide = (v, done) => js(`(() => { const r = document.getElementById('text-size'); r.value = '${v}'; r.dispatchEvent(new Event('input')); ${done ? "r.dispatchEvent(new Event('change'));" : ''} return 0; })()`);
+    const panel = () => js(`[document.getElementById('text-size').value, document.querySelector('#font-button .font-name').textContent, document.getElementById('mermaid-hint').hidden ? '' : document.getElementById('mermaid-hint').textContent].join('|')`);
+    await select('plan');
+    check('mermaid words: a new diagram has 20, and the panel shows it', plan.labelSize === 20 && (await panel()).startsWith('20|'), JSON.stringify([plan.labelSize, await panel()]));
+    await shot('words-20.png');
+    for (const v of [24, 30]) await slide(v, false);
+    await slide(36, true);
+    const big = await find('plan'), tie = (await els()).find((e) => e.key === 'tie');
+    check('mermaid words: another size lays it out again where it stands, 1:1, and the line from outside goes with it', big.labelSize === 36 && big.x === plan.x && big.y === plan.y && big.width > plan.width && near(big.width, big.naturalWidth) && tie.points.length > 1 && JSON.stringify([tie.x, tie.y]) !== JSON.stringify((({ x, y }) => [x, y])(was.find((e) => e.key === 'tie'))), JSON.stringify([big, tie]));
+    await shot('words-36.png');
+    await key('z', ['control']);
+    check('mermaid words: a drag of the slider is one step back', JSON.stringify(await els()) === JSON.stringify(was));
+    await select('plan');
+    await click('#font-button'); await sleep(200); await click('#font-menu [data-item="yusei-magic"]');
+    const other = await find('plan');
+    check('mermaid words: a font picked is the diagram\'s, and one step back', other.labelFont === 'yusei-magic' && other.x === plan.x && other.labelSize === 20 && other.naturalWidth !== undefined, JSON.stringify(other));
+    await shot('words-font.png');
+    await js(`document.getElementById('canvas').focus()`);
+    await key('z', ['control']);
+    check('mermaid words: … and back', JSON.stringify(await els()) === JSON.stringify(was));
+    // Set by operations: the characters of the font are asked for (the words are drawn in it once they came).
+    const klee = () => js(`document.fonts.check('20px "Klee One"', '注文保存在庫')`), before = await klee();
+    await js(`window.__konaiDebug.applyOps([{ op: 'update', id: 'plan', set: { labelFont: 'klee-one' } }]); 0`);
+    await soon('mermaid words: a font set by an operation is fetched for the words', `document.fonts.check('20px "Klee One"', '注文保存在庫')`);
+    check('mermaid words: … it was not there before', !before);
+    await undo(1);
+    await select('sized');
+    check('mermaid words: a text that says its size and a colour: the panel says that both stay', (await panel()).endsWith('|文に書いた色と大きさはそのままです'), await panel());
+    await shot('words-said.png');
+    // In an SVG each run begins where the one before it ends.
+    const said = (await js(`window.__konaiDebug.exportDrawing(window.__konaiDebug.sceneText(), { format: 'svg' })`)).svg;
+    const runs = await js(`[...new DOMParser().parseFromString(${JSON.stringify(said)}, 'image/svg+xml').querySelectorAll('text')].map((t) => [t.textContent, +t.getAttribute('x'), +(t.getAttribute('textLength') ?? 0), t.getAttribute('font-weight') ?? '', t.getAttribute('font-style') ?? '', +t.getAttribute('y')])`);
+    const line = runs.slice(runs.findIndex((r) => r[0].startsWith('注文'))), of = line.filter((r) => r[5] === line[0][5] && r[0] !== '在庫').slice(0, 3);
+    check('mermaid words: bold and slanted in a part of a line, one after another with no gap, in the SVG too', of.length === 3 && of[1][0] === 'bold' && of[1][3] === 'bold' && of.slice(1).every((r, i) => Math.abs(of[i][1] + of[i][2] - r[1]) < 0.1), JSON.stringify(runs));
+  }
 
   // ---- Released by the right-click menu ----
   {

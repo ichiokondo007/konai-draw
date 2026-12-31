@@ -182,6 +182,11 @@ test('headedLine: the line whose bare end the ＜ is on; an end with its head, a
   const back = withHead(line, 'start');
   assert.deepEqual(headedLine([back], tail, 16), { id: 'l', end: 'start', there: true });
   assert.deepEqual(headedLine([back], head, 16), { id: 'l', end: 'end', there: false });
+  // A ● at an end is that end's own: it stays when the other end gets its head, and takes no head itself.
+  const dotted = { ...line, startArrowhead: 'dot' as const, arrowheadSize: 'large' as const };
+  assert.deepEqual(headedLine([dotted], tail, 16), { id: 'l', end: 'start', there: true });
+  assert.deepEqual(headedLine([dotted], head, 16), { id: 'l', end: 'end', there: false });
+  assert.deepEqual(withHead(dotted, 'end'), { ...dotted, type: 'arrow', endArrowhead: 'triangle' });
   // An elbow, and a curve shaped by its points: theirs too, and nothing to add.
   assert.deepEqual(headedLine([{ ...line, route: 'elbow' }], head, 16), { id: 'l', end: 'end', there: true });
   assert.deepEqual(headedLine([{ ...line, route: 'curve', handles: [[0, 0, 40, 0], [-40, 0, 0, 0]] }], head, 16), { id: 'l', end: 'end', there: true });

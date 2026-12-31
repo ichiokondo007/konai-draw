@@ -4,13 +4,13 @@
 // before 置く / 更新, which is one undo step. A text that was changed is never let go of unasked.
 // See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §5.
 import rough from 'roughjs';
-import { randomSeed } from '../core/elements.ts';
 import { MAX_MERMAID_TEXT } from '../core/mermaid.ts';
 import { MERMAID_KINDS, createMermaidElement, createUndrawnMermaid, mermaidSet, withMermaidCode } from '../core/mermaidElement.ts';
 import type { MermaidKind } from '../core/mermaidElement.ts';
 import { loadMermaid, renderMermaid } from '../core/mermaidEngine.ts';
 import type { MermaidDrawn, MermaidFailure } from '../core/mermaidEngine.ts';
 import { unreadableWords } from '../core/mermaidNotes.ts';
+import { newMermaid, newWords } from '../core/mermaidLook.ts';
 import { partsOrWhy } from '../core/mermaidParts.ts';
 import type { MermaidParts } from '../core/mermaidParts.ts';
 import { MERMAID_NAMES, MERMAID_SAMPLES, isMermaidSample, mermaidKindOf } from '../core/mermaidSamples.ts';
@@ -20,6 +20,7 @@ import { fitView } from '../core/navigation.ts';
 import { createTextHistory } from '../core/textHistory.ts';
 import type { TextHistory, TextState } from '../core/textHistory.ts';
 import type { MermaidElement, View } from '../core/types.ts';
+import { allThemes, themeNamed } from '../core/theme.ts';
 import { MIN_ZOOM, pan, toScene, zoomAt } from '../core/view.ts';
 import { inkOn } from '../core/warnings.ts';
 import { drawMermaid } from '../render/mermaid.ts';
@@ -227,7 +228,8 @@ export function installMermaidEditor(editor: Editor): void {
     const el = element();
     if (which !== null && !el) return;
     away = false;
-    look = el ? lookOf(el) : { seed: randomSeed(), strokeColor: inkOn(state.background, state.currentStyle.strokeColor), opacity: 100 };
+    const theme = themeNamed(allThemes(state.ownThemes), state.theme);
+    look = el ? lookOf(el) : lookOf(newMermaid(createUndrawnMermaid('', 0, 0, Math.random, newWords(theme)), theme, (c) => inkOn(state.background, c), state.currentStyle.strokeColor));
     text.value = el ? el.code : MERMAID_SAMPLES.flowchart;
     if (draft) text.value = draft.from;
     opened = text.value;

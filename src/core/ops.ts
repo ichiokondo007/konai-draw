@@ -39,6 +39,7 @@ import { renderMermaid } from './mermaidEngine.ts';
 import { MERMAID_HEADS, RELEASED, RELEASE_NOTES, mendedWords, mermaidCode, unreadable } from './mermaidNotes.ts';
 import { paintMermaid } from './mermaidPaint.ts';
 import { faultOf, partsOrWhy } from './mermaidParts.ts';
+import { newMermaid, newWords, pickedMermaid, shownMermaid, wordsShown } from './mermaidLook.ts';
 import { releaseMermaid } from './mermaidRelease.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
@@ -629,6 +630,14 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
   // dashed: true and the like are the line's strokeStyle (see dashOf).
   const fields = Object.fromEntries(Object.entries(written).map(([k, v]): [string, unknown] => (isDashWord(k) ? ['strokeStyle', dashOf(k, v)] : k === 'route' && isLinear(el) ? [k, routeOf(v)] : [k, v])));
   let out = el;
+  // A Mermaid diagram's words first: laid out again for them, it has another width and height.
+  if (out.type === 'mermaid' && (fields.labelSize !== undefined || fields.labelFont !== undefined || fields.fontFamily !== undefined)) {
+    const { labelSize, fontFamily, labelFont = fontFamily, ...rest } = fields;
+    const wanted = { ...(labelSize === undefined ? {} : { labelSize: num(labelSize, 'labelSize', 4, 400) }), ...(labelFont === undefined ? {} : { fontFamily: fontIn(labelFont, 'labelFont') }) };
+    const sized = pickedMermaid(out, wanted), now = wordsShown(sized);
+    if (now.labelSize !== (wanted.labelSize ?? now.labelSize) || now.fontFamily !== (wanted.fontFamily ?? now.fontFamily)) throw new OpError(`${labelSize === undefined ? 'labelFont' : 'labelSize'}: Mermaid could not be read, which lays the diagram out for it`);
+    return update(sized, rest, measure, theme);
+  }
   const hasPoints = isLinear(el) || el.type === 'freedraw' || el.type === 'freeshape' || el.type === 'highlight';
   for (const [k, v] of Object.entries(fields)) {
     if (out.type === 'table' && (k === 'cells' || k === 'header' || k === 'headerColumn' || k === 'headerTextColor' || k === 'columnWidths' || k === 'rowMinHeights' || k === 'rowHeights' || k === 'width' || k === 'height')) {
@@ -667,6 +676,8 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
       out = withOutline(out, outlineFrom(v));
     } else if (k === 'labelFont' && (canHoldLabels(out) || isLinear(out) || out.type === 'table')) {
       out = { ...out, labelFont: fontIn(v, 'labelFont') };
+    } else if (out.type === 'mermaid' && (k === 'fillDensity' || k === 'fillAngle' || k === 'fillStyle')) {
+      out = pickedMermaid(out, { [k]: k === 'fillStyle' ? fillStyleFrom(v) : v === null ? null : k === 'fillDensity' ? densityFrom(v) : angleFrom(v) });
     } else if ((k === 'fillDensity' || k === 'fillAngle') && hasFill(out.type)) {
       // A fill's density and direction: a value, or null for what they always were.
       const { [k]: _was, ...rest } = out;
@@ -685,7 +696,7 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
       out = withTriangleDirection(out, to);
     } else if ((STYLE_SECTIONS[el.type] ?? []).some((p) => p === k)) {
       const value = k === 'strokeColor' || k === 'backgroundColor' ? color(v, k) : k === 'fontFamily' ? fontIn(v, k) : v;
-      if ((k === 'startArrowhead' || k === 'endArrowhead') && value !== null && !isArrowhead(value)) throw new OpError(`${k} must be arrow, triangle or null`);
+      if ((k === 'startArrowhead' || k === 'endArrowhead') && value !== null && !isArrowhead(value)) throw new OpError(`${k} must be arrow, triangle, dot or null`);
       if (k === 'arrowheadSize' && !isArrowheadSize(value)) throw new OpError('arrowheadSize must be small, medium or large');
       if (k === 'smooth' && typeof value !== 'boolean') throw new OpError('smooth must be true or false');
       // Through the panel's own rules (a route made straight keeps its ends, a form remade from the hand points).
@@ -1100,8 +1111,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
     const held = kinds ?? [...(ctx.kinds ?? [])], others = els.filter((e) => e !== el);
     const done = releaseMermaid(el, {
       others, kinds: held, paper: paper ?? ctx.background ?? '#ffffff', measure: ctx.measure, rng: ctx.rng ?? Math.random,
-      draw: (inner, style) => {
-        const r = applyOps([], [inner], { measure: ctx.measure, now: ctx.now, style, font: DEFAULT_FONT, ...(ctx.rng ? { rng: ctx.rng } : {}) });
+      draw: (inner, style, font) => {
+        const r = applyOps([], [inner], { measure: ctx.measure, now: ctx.now, style, font, ...(font === DEFAULT_FONT ? {} : { theme: 'words', themes: [{ id: 'words', name: 'words', font, roles: {} }] }), ...(ctx.rng ? { rng: ctx.rng } : {}) });
         return r.ok ? r : r.error;
       },
     });
@@ -1444,12 +1455,12 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             break;
           }
           const extra = Object.keys(op).find((k) => !MERMAID_FIELDS.includes(k));
-          if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid (${MERMAID_FIELDS.slice(1).join(', ')}); the direction is said in the text; what the text writes no colour for takes update's strokeColor`);
+          if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid (${MERMAID_FIELDS.slice(1).join(', ')}); the direction is said in the text; what the text writes no colour for takes update's style`);
           if (typeof op.text !== 'string' || !op.text.trim()) throw new OpError(`mermaid: text must be the diagram as a Mermaid text (${MERMAID_HEADS})`);
           if (op.text.length > MAX_MERMAID_TEXT) throw new OpError(`mermaid: the text is at most ${MAX_MERMAID_TEXT} characters`);
           const code = mermaidCode(op.text);
           const there = typeof op.key === 'string' ? lookup(refs.get(op.key) ?? op.key) ?? keyed(op.key) : undefined;
-          const drawn = renderMermaid(code, there?.type === 'mermaid' ? mermaidSet(there) : {});
+          const drawn = renderMermaid(code, there?.type === 'mermaid' ? mermaidSet(there) : newWords(theme));
           if (!drawn.ok) throw new OpError(`mermaid: ${unreadable(drawn)}`);
           const shown = partsOrWhy(drawn);
           if (!shown.ok) throw new OpError(`mermaid: ${unreadable(shown)}`);
@@ -1466,10 +1477,9 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
           } else {
             const key = op.key === undefined ? undefined : newKey(op.key, null);
             const beside = besidePlace(unionOuterBounds(els), { x: 0, y: 0, width: drawn.width, height: drawn.height });
-            const fresh = createMermaidElement(kept, drawn, x ?? beside.dx, y ?? beside.dy, ctx.rng);
-            // Its lines and words in the theme's text colour, or one that is seen on the paper.
-            const ink = inkOn(paper ?? ctx.background ?? '#ffffff', roleStyle(theme, 'text').strokeColor ?? fresh.strokeColor);
-            el = { ...fresh, strokeColor: ink, ...(key === undefined ? {} : { key }) };
+            const fresh = createMermaidElement(kept, drawn, x ?? beside.dx, y ?? beside.dy, ctx.rng, newWords(theme));
+            // In the theme's look, its lines and words in colours that are seen on the paper.
+            el = { ...newMermaid(fresh, theme, (c) => inkOn(paper ?? ctx.background ?? '#ffffff', c)), ...(key === undefined ? {} : { key }) };
             els = [...els, el];
             ids.push(el.id);
             made();
@@ -1858,6 +1868,9 @@ export interface SceneElement {
   /** The row of the table `from` (`to`) an end is on (0 the first). */
   fromRow?: number;
   toRow?: number;
+  /** The size and the font of a Mermaid diagram's words, when they are its own. */
+  labelSize?: number;
+  labelFont?: string;
   /** A shape's connection points by side: each its id, or {id, name?, at?} when its name or place is its own. */
   ports?: Partial<Record<Side, (string | { id: string; name?: string; at?: number })[]>>;
   to?: string;
@@ -1871,11 +1884,13 @@ const round = (v: number) => Math.round(v * 10) / 10;
 export function describeScene(elements: readonly DrawElement[], revision: number): { revision: number; elements: SceneElement[] } {
   return {
     revision,
-    elements: elements.map((el): SceneElement => {
+    elements: elements.map((given): SceneElement => {
+      // (Of a Mermaid diagram, the look of its boxes.)
+      const el = given.type === 'mermaid' ? shownMermaid(given) : given;
       const out: SceneElement = { id: el.id, type: shapeOf(el) ?? el.type, x: round(el.x), y: round(el.y), width: round(el.width), height: round(el.height), strokeColor: el.strokeColor, backgroundColor: el.backgroundColor };
       if (el.cornerRadius !== undefined) out.cornerRadius = el.cornerRadius;
       // How it is filled, when not solid (hatched, cross-hatched, pencil), with what is written of its lines.
-      if (hasFill(el.type) && el.backgroundColor !== 'transparent' && el.fillStyle !== 'solid') {
+      if ((hasFill(el.type) || el.type === 'mermaid') && el.backgroundColor !== 'transparent' && el.fillStyle !== 'solid') {
         out.fillStyle = el.fillStyle;
         if (el.fillDensity !== undefined) out.fillDensity = el.fillDensity;
         if (el.fillAngle !== undefined) out.fillAngle = el.fillAngle;
@@ -1888,6 +1903,9 @@ export function describeScene(elements: readonly DrawElement[], revision: number
       if (el.type === 'mermaid') {
         if (el.kind) out.kind = el.kind;
         out.text = el.code;
+        // (Left out: 14, as every one was until 0.9.10.)
+        if (el.labelSize !== undefined) out.labelSize = el.labelSize;
+        if (el.labelFont !== undefined) out.labelFont = el.labelFont;
       }
       if (el.type === 'rectangle' && el.direction) out.direction = el.direction;
       if (el.type === 'table') {

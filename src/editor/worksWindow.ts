@@ -1,5 +1,6 @@
 // 下書きの一覧: the works the app keeps by itself (core/works.ts), to choose from — the drafts (drawings with no
-// file yet), and under them the files with changes that were not saved. Shown at a start with no drawing when
+// file yet), under them the files with changes that were not saved, and the files used last (最近使ったファイル:
+// core/recent.ts). Shown at a start with no drawing when
 // there is anything to choose, and from ファイル → 下書きの一覧…. A window over the page, made as the templates'.
 // It gives a choice back and does nothing with it: a work's id, "a new drawing", "a file to be asked for" — what
 // is done with that (and in which window) is the caller's (files.ts `chooseWork`).
@@ -13,6 +14,7 @@
 import { parse } from '../core/scene.ts';
 import { WORK_THUMB_SIDE, draftNameFrom, workWhen } from '../core/works.ts';
 import type { WorkInfo } from '../core/works.ts';
+import type { RecentShown } from '../core/recent.ts';
 import { $ } from './editor.ts';
 import type { Editor, WorkChoice } from './editor.ts';
 
@@ -47,6 +49,8 @@ export function installWorksWindow(editor: Editor): void {
   let settle: ((choice: WorkChoice | null) => void) | null = null;
   /** The list as it was last read. */
   let works: WorkInfo[] = [];
+  /** The files used last, as they were read with it. */
+  let recents: RecentShown[] = [];
   /** Counts the times the list was shown: a picture made for a list before is not put into this one. */
   let shown = 0;
   /** The pictures made, by work and the time of its last change. */
@@ -159,6 +163,18 @@ export function installWorksWindow(editor: Editor): void {
     input.select();
   }
 
+  /** One of 最近使ったファイル: its name and its folder. (The file itself is not looked at: it may lie where nothing answers.) */
+  function recentRow({ path, open }: RecentShown): HTMLElement {
+    // (A long name is cut in its middle: what tells two of them apart is mostly at the end.)
+    const name = [...nameOf(path)], tail = name.length > 24 ? 14 : 0;
+    const row = h('button', { type: 'button', class: 'wk-recent', 'data-recent': path, 'data-tip': path },
+      h('span', { class: 'wk-name' }, h('span', { class: 'wk-head', text: name.slice(0, name.length - tail).join('') }), h('span', { class: 'wk-tail', text: name.slice(name.length - tail).join('') })),
+      open ? h('span', { class: 'wk-open', text: '開いています' }) : null,
+      h('span', { class: 'wk-path', text: '\u200e' + folderOf(path) }));
+    row.addEventListener('click', () => finish({ kind: 'recent', file: path }));
+    return row;
+  }
+
   function render() {
     shown++;
     wanted = [];
@@ -169,6 +185,7 @@ export function installWorksWindow(editor: Editor): void {
       ...part('works-drafts', '下書き', drafts),
       ...part('works-files', '保存されなかった変更があるファイル', files),
       ...(works.length ? [] : [h('p', { class: 'wk-none', id: 'works-none', text: '下書きはありません。「新規作成」で新しい図を始めるか、「ファイルを開く…」で図を開きます。' })]),
+      ...(recents.length ? [h('h3', { class: 'wk-title', text: '最近使ったファイル' }), h('div', { class: 'wk-recents', id: 'works-recent' }, ...recents.map(recentRow))] : []),
     );
     keys.textContent = atStart ? 'つづきを選ぶか、新しい図を始めます ／ Esc 新規作成' : 'Esc 閉じる（今の図に戻ります）';
     // A card's picture is made once the card is in sight (or near it).
@@ -184,9 +201,11 @@ export function installWorksWindow(editor: Editor): void {
     for (const img of body.querySelectorAll('img.wk-thumb')) inSight.observe(img);
   }
 
+  const read = async (): Promise<[WorkInfo[], RecentShown[]]> => (api ? Promise.all([api.worksList().catch(() => []), api.recentList().catch(() => [])]) : [[], []]);
+
   /** The list read again and shown (the window stays where it is). */
   async function reload() {
-    works = api ? await api.worksList().catch(() => []) : [];
+    [works, recents] = await read();
     if (root.hidden) return;
     const at = body.scrollTop;
     render();
@@ -234,15 +253,16 @@ export function installWorksWindow(editor: Editor): void {
     else if (e.key === 'Tab') { const all = stops(); (e.shiftKey ? all[all.length - 1] : all[0])?.focus(); }
   }
 
-  async function pick(start = false): Promise<WorkChoice | null> {
+  async function pick(start = false, words = ''): Promise<WorkChoice | null> {
     if (!api) return null;
     // (Shown already: the one that waits goes on waiting; this call has no choice of its own.)
     if (!root.hidden) return null;
-    const list = await api.worksList().catch(() => []);
+    const [list, files] = await read();
     if (!root.hidden) return null;
     atStart = start;
     works = list;
-    say('');
+    recents = files;
+    say(words);
     root.hidden = false;
     backdrop.hidden = false;
     window.addEventListener('keydown', outsideKey, true);

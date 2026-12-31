@@ -33,7 +33,8 @@ to connect them). A wiring sketch (parts with pins) is made with create and conn
   diagram instead.
 - flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram and classDiagram are read; anything else, or a line
   that cannot be read, is refused with its line number. The text says the direction. Its colours
-  show; update's strokeColor colours the rest.
+  show; update's style colours the rest. Its words are 20, its lines' 14; update's labelSize and labelFont lay it out again
+  where it stands (a fontSize in the text wins).
 - To change it: describe gives its text; give it all back, changed, with its key (or id).
 - To make it boxes, lines and texts of the drawing's own: {op:"mermaid", key, release:true} (key alone; no way back but
   undo). They are called by the names of the text (a line: "from>to"; a name with a space or ">" is changed, and the
@@ -99,7 +100,7 @@ ${KIND_FORMS.manual}: numbered steps, a screen beside its step.`,
   in from / to says the same) and stays on it.
   from or to may be a line or arrow (a rail, see ports): the end drops onto it at its nearest point (toAt: 0..1 puts it at
   that share of the way along the line) and follows the line and the part. fromAnchor / toAnchor:[0..1, 0..1] puts an end
-  on that point of a shape (a share of its width and height; inside it too). Arrowheads: "arrow" (open), "triangle" (filled) or null;
+  on that point of a shape (a share of its width and height; inside it too). Arrowheads: "arrow" (open), "triangle" (filled), "dot" (●) or null;
   arrowheadSize: "small"|"medium"|"large" (both ends; line/arrow create and update take them too). Sides: top, right, bottom, left (auto when left out); at: 0..1 along the
   side (left→right / top→bottom).
 - reconnect: {op:"reconnect", id, from?, to?, fromPort?, toPort?, fromRow?, toRow?, fromSide?, fromAt?, toSide?, toAt?, fromAnchor?, toAnchor?}

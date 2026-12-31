@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import { fstatSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import os from 'node:os';
-import type { DiscardChoice, OpenedFile, PickedImage, PickedImages, RevertedFile } from '../konai-api.ts';
+import type { DiscardChoice, OpenedFile, PickedImage, PickedImages, RecentLook, RevertedFile } from '../konai-api.ts';
 import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
@@ -21,6 +21,9 @@ import { createLiveWatch, revisionOfText } from './liveWatch.ts';
 import { registerWorksIpc } from './worksIpc.ts';
 import { draftNameFrom } from '../core/works.ts';
 import { createTurns } from './turns.ts';
+import { createLook, createRecent } from './recent.ts';
+import { isRecentFile, recentLabels } from '../core/recent.ts';
+import type { RecentShown } from '../core/recent.ts';
 import { writeWhole } from './writeWhole.ts';
 import { claimInstance, heldSince } from './instance.ts';
 import { hasDoor, knock, knockToShow, openDoor } from './door.ts';
@@ -283,9 +286,9 @@ function pressedIn(at?: BaseWindow): Shown | null {
   return current();
 }
 /** A press in the menu, told to the page of the window it was pressed in. */
-function sendMenu(action: string, at?: BaseWindow): void {
+function sendMenu(action: string, at?: BaseWindow, file?: string): void {
   const w = pressedIn(at);
-  if (w && !w.win.isDestroyed()) w.win.webContents.send('menu', action);
+  if (w && !w.win.isDestroyed()) w.win.webContents.send('menu', action, file);
 }
 
 /** ヘルプ > konai-draw について: name, version and build, licence; one button copies the version, one opens the repository. */
@@ -312,6 +315,34 @@ async function showAbout(at?: BaseWindow): Promise<void> {
   if (response === box.openRepository) await shell.openExternal(REPOSITORY_URL);
 }
 
+// 最近使ったファイル (main/recent.ts): the files saved or opened in a window of this app, in the menu and in the list
+// of drafts. A file is noted when it is written ('save-file') and when a window has its drawing ('set-title').
+const recent = createRecent(userFile('recent.json'), () => { if (Menu.getApplicationMenu()) showMenu(); });
+const lookAtRecent = createLook((file) => fs.stat(file).then(() => realOf(file)));
+/** How long the real path of a file just read or written is waited for (ms). */
+const REAL_WAIT = 1000;
+/** The notes on their way to the list: a window that closes waits for them a little. Nothing else does. */
+const recentNoted = new Set<Promise<void>>();
+function noteRecent(file: string): void {
+  if (!isRecentFile(file)) return;
+  let timer: NodeJS.Timeout | undefined;
+  const noted = Promise.race([realOf(file), new Promise<string>((r) => { timer = setTimeout(() => r(path.resolve(file)), REAL_WAIT); })])
+    .then((real) => { clearTimeout(timer); return recent.add({ path: file, key: keyOf(real) }); })
+    .finally(() => recentNoted.delete(noted));
+  recentNoted.add(noted);
+}
+/** The menu is made anew (its files are others): Electron changes no item's label in place. */
+function showMenu(): void {
+  Menu.setApplicationMenu(buildMenu());
+  showRevert();
+}
+function recentMenu(): MenuItemConstructorOptions[] {
+  const files = recent.list().map((f) => f.path), labels = recentLabels(files);
+  if (!files.length) return [{ label: 'まだありません', enabled: false }];
+  // (A single & would mark the letter after it as the item's key.)
+  return files.map((file, i) => ({ label: labels[i].replace(/&/g, '&&'), click: (_item, at) => sendMenu('recent', at, file) }));
+}
+
 const REVERT_ITEM = 'revert';
 function buildMenu(): Menu {
   const item = (label: string, accelerator: string, action: string): MenuItemConstructorOptions => ({ label, ...(accelerator ? { accelerator } : {}), click: (_item, at) => sendMenu(action, at) });
@@ -323,6 +354,7 @@ function buildMenu(): Menu {
         // Another window: the list of drafts when there is something to choose from, else a new drawing (as a start with no drawing).
         { label: '新しいウィンドウ', accelerator: 'CmdOrCtrl+Shift+N', click: () => { newWindow(); } },
         item('開く…', 'CmdOrCtrl+O', 'open'),
+        { label: '最近使ったファイル', submenu: recentMenu() },
         item('下書きの一覧…', '', 'works'),
         item('画像を挿入…', 'CmdOrCtrl+I', 'insertImage'),
         { type: 'separator' },
@@ -441,7 +473,7 @@ function createWindow(asked: string | null = null): Shown {
       // A page that was not done in time may have a work half written (the drawing, not yet its meta): that write is let finish.
       // So are the preferences the page asked to be saved (asked before it said it has written: the last window's go with the app else).
       wait = setTimeout(close, WORK_WRITE_WAIT);
-      void Promise.all([worksIpc.settled(), prefsSaved]).then(close);
+      void Promise.all([worksIpc.settled(), prefsSaved, ...recentNoted]).then(close);
     };
     // (Each page says for itself that it has written.)
     const says = (e: IpcMainEvent, now: unknown): void => { if (e.sender === page && typeof now === 'boolean') safe = now; };
@@ -717,19 +749,42 @@ async function readOpened(file: string): Promise<OpenedFile | null> {
 ipcMain.handle('open-file', async (e): Promise<OpenedFile | null> => {
   const res = await showOpenDialog({ properties: ['openFile'], filters: [...FILTERS, CARRYING_PNG, ALL_FILES] }, e.sender);
   if (res.canceled || !res.filePaths[0]) return null;
+  return openChosen(e.sender, res.filePaths[0]);
+});
+/** The file the person chose (in the dialog, or in 最近使ったファイル), for the page `from` to open; null: not opened here. */
+async function openChosen(from: WebContents, file: string): Promise<OpenedFile | null> {
   // Open in another window: that window comes to the front, and this one stays as it is.
   // (This window's from here on, before its page says so: another window that picks it meanwhile is turned away.)
   // (A picture is opened as a drawing with no file: it is nobody's.)
-  const me = shownOf(e.sender), key = keyOf(await realOf(res.filePaths[0]));
-  const other = path.extname(res.filePaths[0]).toLowerCase() === '.png' ? null : takeFile(me, key);
+  const me = shownOf(from), key = keyOf(await realOf(file));
+  const other = path.extname(file).toLowerCase() === '.png' ? null : takeFile(me, key);
   if (other) {
     front(other);
     return null;
   }
-  const opened = await readOpened(res.filePaths[0]);
+  const opened = await readOpened(file);
   if (opened === null) tookNot(me, key);
   return opened;
+}
+// 最近使ったファイル. The list is given as it is kept: no file of it is looked at.
+ipcMain.handle('recent-list', (): RecentShown[] => recent.list().map((f) => ({ path: f.path, open: holderOf(f.key) !== null })));
+// One of them is chosen: looked at first, before anything is asked about the drawing that is open.
+ipcMain.handle('recent-look', async (e, file: unknown): Promise<RecentLook> => {
+  if (typeof file !== 'string' || !recent.knows(file)) return 'gone';
+  // (By where it leads now: a link may lead elsewhere than when it was noted. Only a file that cannot be asked is known as it was noted.)
+  const { look, real } = await lookAtRecent(file);
+  const key = real === null ? recent.list().find((f) => f.path === file)?.key : keyOf(real);
+  const holder = key === undefined ? null : holderOf(key);
+  if (holder) {
+    noteRecent(file);
+    if (holder === shownOf(e.sender)) return 'here';
+    front(holder);
+    return 'elsewhere';
+  }
+  if (look === 'gone') await recent.remove(file);
+  return look;
 });
+ipcMain.handle('recent-open', async (e, file: unknown): Promise<OpenedFile | null> => (typeof file === 'string' && recent.knows(file) ? openChosen(e.sender, file) : null));
 
 // ---- one app over a data folder; konai-draw <drawing>: a drawing named when the app is started (docs/architecture.md §5.31) ----
 // Another app (konai-note) starts konai-draw with a drawing, and so does the system for a .konai file that is
@@ -1125,6 +1180,7 @@ ipcMain.handle('save-file', async (e, text: unknown, file: unknown, quiet: unkno
     }
     approvedPaths.add(to);
     handedRevisions.set(to, revisionOfText(text));
+    noteRecent(to);
     tellLive();
     // A change found before the file was changed — at the last look too (liveWatch.ts) — reaches the page before
     // the answer: it is not in what was written.
@@ -1372,6 +1428,7 @@ ipcMain.on('set-title', (e, text: unknown, file: unknown, dirty: unknown) => {
   if (now !== w.drawingFile) {
     // (Its real path is found a moment later; until then the window is still known by the file before.)
     w.drawingFile = now;
+    if (now !== null) noteRecent(now);
     const n = ++w.titleNo;
     const real = now === null ? Promise.resolve(null) : realOf(now);
     w.keying = w.keying.then(() => real).then((r) => {
@@ -1555,6 +1612,8 @@ app.whenReady().then(async () => {
   // (And what the conversations of a run before left: before there is a window, so none of this run's is there yet.)
   await tidyChatFiles(userFile('chat'), fs).catch(() => undefined);
   Menu.setApplicationMenu(buildMenu());
+  // (The menu is made anew once the list is read.)
+  void recent.load();
   // The app can make windows from here on: one for each drawing the start was given (and those handed to it meanwhile), else one.
   // A drawing named that is not there gets no window (as one handed to the app that runs): the person is told.
   // With none that is there, the start is one with no drawing.

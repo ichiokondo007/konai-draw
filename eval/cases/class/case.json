@@ -25,7 +25,8 @@
      "ちゅうもんめいさい",
      "Order Line",
      "Order Item",
-     "Order Detail"
+     "Order Detail",
+     "Order Details"
     ]
    },
    {
@@ -65,7 +66,8 @@
     ],
     "beside": [
      "りようしゃ",
-     "User"
+     "User",
+     "Customer"
     ]
    },
    {

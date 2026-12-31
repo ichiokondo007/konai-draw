@@ -4,7 +4,7 @@
 import { newElement } from './elements.ts';
 import type { Rng } from './elements.ts';
 import { isFontId } from './fonts.ts';
-import { isSize } from './labels.ts';
+import { DEFAULT_LABEL_SIZE, DEFAULT_LINE_LABEL_SIZE, isSize } from './labels.ts';
 import { readFillAngle, readFillDensity } from './look.ts';
 import { keepTurnedCorner } from './rotate.ts';
 import { readRoles } from './theme.ts';
@@ -19,10 +19,15 @@ export const MERMAID_ROLES: readonly MermaidRole[] = ['box', 'frame', 'line', 't
 
 /** The size of its words (px at 1:1) and their font, as they are given to Mermaid; left out: the usual ones. */
 export interface MermaidSet { size?: number; font?: string }
-/** The words' size of a diagram that says none (as every one was until 0.9.10). */
-export const USUAL_SIZE = 14;
+/** The words' size of a diagram that says none (as every one was until 0.9.10), and of a new one: a shape's (its lines' words: lineWords). */
+export const USUAL_SIZE = 14, NEW_SIZE = DEFAULT_LABEL_SIZE;
+/** How big the words of the lines are where those of the boxes are `size`: as much smaller as konai's own two sizes are, but not below the usual size, nor above the boxes' own. */
+export const lineWords = (size: number): number => Math.min(size, Math.max(USUAL_SIZE, Math.round(size * (DEFAULT_LINE_LABEL_SIZE / DEFAULT_LABEL_SIZE) * 100) / 100));
 /** What an element's words are drawn in: what renderMermaid is to be given with its text. */
 export const mermaidSet = (el: Pick<MermaidElement, 'labelSize' | 'labelFont'>): MermaidSet => ({ ...(el.labelSize === undefined ? {} : { size: el.labelSize }), ...(el.labelFont === undefined ? {} : { font: el.labelFont }) });
+
+/** The fields an element has for that. */
+const wordsIn = ({ size, font }: MermaidSet): Pick<MermaidElement, 'labelSize' | 'labelFont'> => ({ ...(size === undefined ? {} : { labelSize: size }), ...(font === undefined ? {} : { labelFont: font }) });
 
 /** The box of a diagram whose file gives it no size. */
 const UNKNOWN_SIZE = { width: 320, height: 200 };
@@ -30,18 +35,18 @@ const UNKNOWN_SIZE = { width: 320, height: 200 };
 /** What renderMermaid says of a text that an element keeps. */
 type MermaidDrawnSize = { kind: MermaidKind; width: number; height: number };
 
-/** A diagram at x, y, as big as it is drawn at 1:1 (`drawn`: what renderMermaid says of `code`). */
+/** A diagram at x, y, as big as it is drawn at 1:1 (`drawn`: what renderMermaid says of `code` with `set`). */
 export function createMermaidElement(
-  code: string, drawn: MermaidDrawnSize, x: number, y: number, rng: Rng = Math.random,
+  code: string, drawn: MermaidDrawnSize, x: number, y: number, rng: Rng = Math.random, set: MermaidSet = {},
 ): MermaidElement {
   const { kind, width, height } = drawn;
-  return { ...newElement('mermaid', x, y, {}, rng), width, height, code, kind, naturalWidth: width, naturalHeight: height };
+  return { ...newElement('mermaid', x, y, {}, rng), width, height, code, kind, naturalWidth: width, naturalHeight: height, ...wordsIn(set) };
 }
 
 /** A diagram whose text cannot be drawn, at x, y: its text is kept, and can be mended in the editor. */
-export function createUndrawnMermaid(code: string, x: number, y: number, rng: Rng = Math.random): MermaidElement {
+export function createUndrawnMermaid(code: string, x: number, y: number, rng: Rng = Math.random, set: MermaidSet = {}): MermaidElement {
   const { width, height } = UNKNOWN_SIZE;
-  return { ...newElement('mermaid', x, y, {}, rng), width, height, code, naturalWidth: width, naturalHeight: height };
+  return { ...newElement('mermaid', x, y, {}, rng), width, height, code, naturalWidth: width, naturalHeight: height, ...wordsIn(set) };
 }
 
 /**
@@ -66,8 +71,8 @@ export function readMermaid(raw: Record<string, unknown>, base: ElementBase & { 
   const naturalWidth = size(raw.naturalWidth) || base.width || UNKNOWN_SIZE.width;
   const naturalHeight = size(raw.naturalHeight) || base.height || UNKNOWN_SIZE.height;
   const kind = MERMAID_KINDS.find((k) => k === raw.kind);
-  // How a fill's lines run is of the shapes filled so, and of what the text fills (scene.ts reads it for shapes only).
-  const lined = base.fillStyle !== 'solid', density = lined ? readFillDensity(raw.fillDensity) : undefined, angle = lined ? readFillAngle(raw.fillAngle) : undefined;
+  // How a fill's lines run: kept with a solid fill too, since a theme's role may be filled with lines (scene.ts reads it for shapes only).
+  const density = readFillDensity(raw.fillDensity), angle = readFillAngle(raw.fillAngle);
   const look = readRoles(raw.look, MERMAID_ROLES);
   return {
     ...base, ...(density === undefined ? {} : { fillDensity: density }), ...(angle === undefined ? {} : { fillAngle: angle }),

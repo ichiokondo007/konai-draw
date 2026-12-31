@@ -5,7 +5,7 @@ import { cssFont, DEFAULT_FONT } from '../core/fonts.ts';
 import { paintMermaid } from '../core/mermaidPaint.ts';
 import type { Painted, PaintedShape, PaintedText } from '../core/mermaidPaint.ts';
 import { faultOf } from '../core/mermaidParts.ts';
-import type { MermaidParts } from '../core/mermaidParts.ts';
+import type { MermaidParts, MermaidRun } from '../core/mermaidParts.ts';
 import type { Box, MermaidElement, StrokeStyle } from '../core/types.ts';
 import { wrapText } from '../core/wrap.ts';
 import type { MermaidSource } from '../mermaidStore.ts';
@@ -28,7 +28,7 @@ const DASHES: Readonly<Record<StrokeStyle, readonly number[] | null>> = { solid:
 
 /** What of the element its pieces are made of, but how big it is (its place, turn and opacity are the canvas's). */
 const lookKey = (el: MermaidElement, paper: string): string => [
-  el.strokeColor, el.backgroundColor, el.fillStyle, el.fillDensity, el.fillAngle, el.strokeWidth, el.roughness, el.labelSize, el.look ? JSON.stringify(el.look) : '', paper,
+  el.strokeColor, el.backgroundColor, el.fillStyle, el.fillDensity, el.fillAngle, el.strokeWidth, el.roughness, el.labelSize, el.labelFont, el.look ? JSON.stringify(el.look) : '', paper,
 ].join(' ');
 
 function outline(rc: RoughCanvas, { part: p, d }: PaintedShape, o: Options): Drawable {
@@ -66,21 +66,27 @@ function piecesOf(rc: RoughCanvas, painted: readonly Painted[], el: MermaidEleme
   });
 }
 
+/** A line of words, its runs one after another: each is measured as it is drawn, so none is over another, on the screen and in an SVG. */
 function drawWords(ctx: CanvasRenderingContext2D, { part: p, color }: PaintedText, font: string) {
-  ctx.font = `${p.italic ? 'italic ' : ''}${p.bold ? 'bold ' : ''}${cssFont(p.size, font)}`;
-  ctx.fillStyle = color;
-  ctx.textBaseline = 'alphabetic';
-  ctx.textAlign = p.anchor === 'middle' ? 'center' : p.anchor === 'end' ? 'right' : 'left';
-  ctx.fillText(p.text, p.x, p.y);
-  if (!p.underline) return;
-  const width = ctx.measureText(p.text).width;
-  const x = p.anchor === 'middle' ? p.x - width / 2 : p.anchor === 'end' ? p.x - width : p.x, y = p.y + p.size * 0.18;
-  ctx.strokeStyle = color;
+  const fontOf = (r: MermaidRun): string => `${r.italic ? 'italic ' : ''}${r.bold ? 'bold ' : ''}${cssFont(p.size, font)}`;
+  const widths = p.runs.map((r) => { ctx.font = fontOf(r); return ctx.measureText(r.text).width; }), all = widths.reduce((sum, w) => sum + w, 0);
+  ctx.fillStyle = ctx.strokeStyle = color;
   ctx.lineWidth = Math.max(1, p.size / 14);
-  ctx.beginPath();
-  ctx.moveTo(x, y);
-  ctx.lineTo(x + width, y);
-  ctx.stroke();
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  let x = p.anchor === 'middle' ? p.x - all / 2 : p.anchor === 'end' ? p.x - all : p.x;
+  p.runs.forEach((r, i) => {
+    ctx.font = fontOf(r);
+    ctx.fillText(r.text, x, p.y);
+    if (r.underline) {
+      const y = p.y + p.size * 0.18;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + widths[i], y);
+      ctx.stroke();
+    }
+    x += widths[i];
+  });
 }
 
 /** The box where the diagram is, dashed, with `said` in it (as much as it has room for). */

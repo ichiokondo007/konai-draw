@@ -142,7 +142,7 @@ export function installCommands(editor: Editor): void {
     } else {
       // A blur's way and strength are no shape's style; a block arrow's direction is the next block arrow's.
       // A highlight's width becomes a shape's (see styleForShapes).
-      const { fontFamily, mode: _mode, strength: _strength, double, form, roundCorners, smooth, direction, route, corners, arrowheadSize, startArrowhead: _start, endArrowhead: _end, ...style } = styleForShapes(copied, state.copiedStyleFrom);
+      const { fontFamily, mode: _mode, strength: _strength, double, form, roundCorners, smooth, direction, route, corners, arrowheadSize, startArrowhead: _start, endArrowhead: _end, mermaid: _mermaid, ...style } = styleForShapes(copied, state.copiedStyleFrom);
       state.currentStyle = { ...state.currentStyle, ...style };
       if (fontFamily) state.currentFont = fontFamily;
       if (double !== undefined) state.currentBlockArrowStyle = readBlockArrowStyle({ double }, state.currentBlockArrowStyle);

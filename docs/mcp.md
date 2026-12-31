@@ -9,7 +9,7 @@ Claude Code などの AI から、konai-draw の図（`.konai`）を描かせる
 インストールした konai-draw（AppImage）を使う場合：
 
 ```
-claude mcp add konai-draw -- /path/to/konai-draw-0.9.10-linux-x86_64.AppImage --mcp
+claude mcp add konai-draw -- /path/to/konai-draw-0.9.11-linux-x86_64.AppImage --mcp
 ```
 
 このリポジトリから使う場合（先に `npm install` と `npm run build`）：
@@ -50,7 +50,7 @@ Claude Desktop の設定（Windows は `%APPDATA%\Claude\claude_desktop_config.j
 }
 ```
 
-Linux の AppImage でも同じです（`"command": "/path/to/konai-draw-0.9.10-linux-x86_64.AppImage", "args": ["--mcp", "--workdir", "/home/<名前>/figures"]`）。
+Linux の AppImage でも同じです（`"command": "/path/to/konai-draw-0.9.11-linux-x86_64.AppImage", "args": ["--mcp", "--workdir", "/home/<名前>/figures"]`）。
 
 Windows で気をつけること：
 
@@ -68,7 +68,7 @@ Windows で気をつけること：
 - 「flow.konai の lb をひし形にして、APP の枠に ws4 を足して。位置は今のままで」
 - 「仕様書向けのテーマで、ブラウザ → API → DB の構成図を spec.konai に。決済サービスだけ強調して」（色は書かずに、テーマと「強調」で頼めます）
 - 「arch.konai の図を、テーマ『ポップ』に当て直して」
-- 「この Mermaid の文を flow.konai に置いて」「flow.konai の Mermaid 図で、決済の後に検査を足して」「その図を図形に解除して、決済だけ赤くして」
+- 「この Mermaid の文を flow.konai に置いて」「flow.konai の Mermaid 図で、決済の後に検査を足して」「その Mermaid 図の線を青く、文字を大きくして」「その図を図形に解除して、決済だけ赤くして」
 - 「素材ライブラリのアイコンを使って。データベースと防火壁のアイコンを付けて」（タグが日本語でも英語でも探せます）
 
 ## できること
@@ -87,10 +87,11 @@ Windows で気をつけること：
 - まとめて図を作る（`diagram`）：箱（`nodes`）・線（`edges`）・囲み枠（`groups`）と向き（`layout`：`TB`・`LR`・`BT`・`RL`）を 1 つで渡すと、座標なしで図ができます。箱には名前（`key`）を付けます。2 回目以降は、同じ `key` の箱・線・枠は書いた項目だけ直し、新しい `key` は足し、書かなかったものは触りません（消すときは「消して」と頼みます。`delete` に `key` を書きます）。更新すると、名前の付いた箱は並べ直されます。向きは図に保存されるので、書かなければ前と同じ向きです。位置を変えたくないときは `layout: "keep"`（新しい箱は、つながる相手の下に置かれます）。アイコン（`icon`）を書くと、箱の中に絵が入ります。文字・付箋・表は今までどおり `create` で作ります（`key` を付ければ線でつなげます）。
 - Mermaid の図を置く（`mermaid`）：Mermaid の文をそのまま渡すと、手書き風の **1 つの図** になります（`{ op: "mermaid", key: "plan", text: "flowchart LR\n  web[Web] --> db[(DB)]" }`。アプリの「Mermaid 図…」で作る図と同じ物）。描ける種類は `flowchart`・`sequenceDiagram`・`erDiagram`・`mindmap`・`stateDiagram`・`classDiagram`。
   - 場所は `x`・`y`（省くと、空の図では原点、要素があれば右隣）。向きは文に書きます（`layout`・`theme` などは受けません）。
-  - 色：文に書いた色（`style`・`classDef`・`linkStyle`・`rect`・テーマなど）はそのまま出ます。書いていない線と文字は `update` の `strokeColor` で変えます。文に書いた文字の色が下の色に紛れて見えないときは、見える色で描き、`warnings` に `mermaid: words in a colour of the text that cannot be seen …` と出ます。
+  - 色：文に書いた色（`style`・`classDef`・`linkStyle`・`rect`・テーマなど）はそのまま出ます。書いていない所は `update` の `style`（`strokeColor`・`backgroundColor`・`fillStyle`・`fillDensity`・`fillAngle`・`strokeWidth`・`roughness`・`opacity`）で変わります。置くと図のテーマの見た目になり、`theme` の `restyle` で当て直せます。`strokeStyle`（文の意味）と、線の色の「なし」は受けません。文に書いた文字の色が下の色に紛れて見えないときは、見える色で描き、`warnings` に `mermaid: words in a colour of the text that cannot be seen …` と出ます。
   - 直す：`describe` がその図の `kind` と `text` を返すので、文の全体を直して、同じ `key`（無ければ要素の id）で渡します。左上の位置と倍率はそのままです。
+  - 文字：新しい図は 20（線の文字は 0.7 倍、14 より小さくしない。箱の文字が 14 より小さければ同じ大きさ）、図のテーマの書体。`update` の `labelSize`・`labelFont` で変わり、左上の位置と倍率はそのままで並べ直します。文に `fontSize` があればそちらが勝ちます。`describe` に `labelSize` が出ない図は 14（0.9.10 までの図）です。
   - 読めない文は `mermaid: line 3, column 5: 理由` のように断り、何も置きません。ほかの種類（`gantt` など）も断ります。
-  - 図形にする（解除）：`{ op: "mermaid", key: "plan", release: true }`。文の id が `key` になり（線は `from>to`。もうある `key` は `id-2`。変えた名前は `warnings` に出ます）、続けて `diagram`・`update` で直せます。並べ直すと文字や線が落ちる・重なる図（シーケンス図の枠・ノート・番号、自分への線、同じ 2 つの箱の間の何本もの線、線や文字に色を書いた図など）は、見えたままの形・線・文字に分かれ、`sequence` などの型では直せません。外から結んでいた線は、端を今の位置に残して結びが外れます。引き継げなかった物は `warnings` に `mermaid: released: …` と出ます。描けない文は断り、何も変えません。`undo` で戻ります。
+  - 図形にする（解除）：`{ op: "mermaid", key: "plan", release: true }`。文の id が `key` になり（線は `from>to`。もうある `key` は `id-2`。変えた名前は `warnings` に出ます）、続けて `diagram`・`update` で直せます。並べ直すと文字や線が落ちる・重なる図（シーケンス図の枠・ノート・番号、自分への線、同じ 2 つの箱の間の何本もの線、文字に線と違う色を書いた図など）は、見えたままの形・線・文字に分かれ、`sequence` などの型では直せません。外から結んでいた線は、端を今の位置に残して結びが外れます。箱と文字は 1 つの図形になり、色が違っていれば両方が見える 1 色にそろいます。引き継げなかった物は `warnings` に `mermaid: released: …` と出ます。描けない文は断り、何も変えません。`undo` で戻ります。
   - ファイルの中の文が描けないときは、`describe`・`apply_ops`・`render`・`export` の `warnings` に `mermaid not drawn: …` と出ます（絵は枠と理由になります）。
 - 図の型（`sequence`・`er`・`swimlane`・`mindmap`・`fishbone`・`json`・`wireframe`・`manual`）：段に並べる図ではないものを、1 つの操作で描きます。シーケンス図は `{ op: "sequence", actors: [{ key, label }], messages: [{ from, to, label, kind?: "reply" }] }`（登場者が横に並び、生存線が下に伸び、やり取りが上から順に水平に並びます）。ER 図は `{ op: "er", tables: [{ key, name, columns: [{ name, pk?, fk?: "表.列" }] }], relations?: [{ from: "表.列", to: "表.列", kind?: "1-n" }] }`（表は表の要素、関係の線は列の行に付き、行を足しても付いていきます。`columns` を書かない表は名前だけの箱になり、関係を `from: "表", to: "表"` で書くと、全体を 1 枚で見せる概要になります）。スイムレーンは `{ op: "swimlane", lanes: [{ key, label }], steps: [{ key, lane, label, shape? }], edges: [{ from, to, label? }] }`、マインドマップは `{ op: "mindmap", root: { label, children: [...] } }`（`label` は `text` と書いても同じ）。石川図は `{ op: "fishbone", effect, causes: [{ label, causes: ["要因", …] }] }`（右に結果、背骨、分類ごとの骨）。JSON の構造は `{ op: "json", value, title? }`（オブジェクトごとにキーと値の表、親の行から子の表へ線）。画面設計は `{ op: "wireframe", screens: [{ key, title, device?: "phone", parts: [{ type, label?, items?, key? }] }], links?: [{ from: "画面.部品の key", to: "画面" }] }`（部品は見出し・文・入力・選択・チェック・ボタン・リンク・画像・リスト・表・タブ・メニュー・カード・行など）。手順書は `{ op: "manual", title?, steps: [{ title, text?, caution?, note?, screen?: { parts } }] }`（番号つきの手順、注意と補足の囲み、手順の横に画面の絵）。図は型の中身を覚えていて（`describe` の `kinds`）、同じ操作をもう一度渡すと違うところだけ直ります。シーケンス図は、足す分だけを `before`・`after` で場所を付けて書けます。箱と線を 1 つずつ描いた図が型で描けそうなときは、手がかり（`kind: …`）で知らせます。
 - テンプレート（`list_templates` と `template`）：起動したフォルダの `konai-draw.templates/*.konai`、自分のテンプレート、同梱の見本 10 個（構成図、承認の流れ、やり取り、現状と改善案、マインドマップ、石川図、JSON の構造、ER 図の概要、手順書、画面設計）を使えます（同じ id は、フォルダ → 自分 → 同梱 の順で先のもの）。`list_templates({ query })` は、名前・説明・タグと、差し替え場所（`slots`：`key`、何を書く所か、今の文字）を返します（絵は返しません）。置くのは `{ op: "template", id, fill: { 差し替え場所の key: "新しい文字" } }`。空の図ではテンプレートがその図になり（テーマ・紙の色・型も）、要素がある図では右隣（か `x`・`y`）に置かれます。同じものを 2 回置くときは `prefix`（`key` が `prefix.key` になります）。`theme` を書くと、その見た目で置かれます。型で作ったテンプレートの差し替えは型を通るので、文字が長くなっても並び直されます。型で作った同梱の見本は `how`（その図を作った操作そのもの）を持ちます：要因の数、手順の数、画面の部品のように数が変わるものは、AI が `how` を写して中身を書き替え、`apply_ops` に渡します。差し替え場所は絵にもできます（`what: "icon"`。`fill: { logo: "データベース" }`）。置いたあとの絵は `{ op: "update", id, set: { icon: "…" } }` で替えられます。フォルダか自分のテンプレートがあると、サーバーの説明文にその名前と説明が、入る数だけ入り（残りと差し替え場所は `guide` と `list_templates`）、AI は頼まれた内容に合うものを自分で選びます（無ければ説明文は増えません）。
@@ -159,7 +160,7 @@ Windows で気をつけること：
   - **先に一度だけ展開して、中の `AppRun` を登録する**。起動のたびの展開がなくなり、いちばん速い形です。AppImage を入れ替えたら、展開し直してください。
 
     ```
-    ./konai-draw-0.9.10-linux-x86_64.AppImage --appimage-extract      # squashfs-root/ ができます
+    ./konai-draw-0.9.11-linux-x86_64.AppImage --appimage-extract      # squashfs-root/ ができます
     claude mcp add konai-draw -- /path/to/squashfs-root/AppRun --mcp
     ```
 

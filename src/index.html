@@ -38,7 +38,7 @@
   <button data-tool="selection" data-tip="選択 — V または 1" aria-label="選択"><svg viewBox="0 0 20 20"><path d="M5 3l10 7-4.5 1 2.5 5-2 1-2.5-5L5 15z"/></svg><kbd>1</kbd></button>
   <span class="sep"></span>
   <!-- The shapes button: shows and picks the last shape picked; its ▾ (or a right-click or long press) lists all five. -->
-  <button id="shape-button" data-tip="四角 — R または 2" aria-label="四角" aria-pressed="false"><svg data-shape="rectangle" class="shown" viewBox="0 0 20 20"><rect x="3" y="5" width="14" height="10" rx="1.5"/></svg><svg data-shape="diamond" viewBox="0 0 20 20"><path d="M10 3l7 7-7 7-7-7z"/></svg><svg data-shape="ellipse" viewBox="0 0 20 20"><ellipse cx="10" cy="10" rx="7.5" ry="5.5"/></svg><svg data-shape="triangle" viewBox="0 0 20 20"><path d="M10 3.5l7.5 13h-15z"/></svg><svg data-shape="blockArrow" viewBox="0 0 20 20"><path d="M2.8 7.6h7.6V4.2l6.8 5.8-6.8 5.8v-3.4H2.8z"/></svg><svg data-shape="brace" viewBox="0 0 20 20"><path d="M13.5 2.5c-2.6 0-3.4 1.2-3.4 3.2v2.2c0 1.4-.8 2.1-2.6 2.1 1.8 0 2.6.7 2.6 2.1v2.2c0 2 .8 3.2 3.4 3.2" fill="none"/></svg><svg data-shape="freeshape" viewBox="0 0 20 20"><path d="M5.2 4.6c2.6-1.6 5.4.4 7.6-.6 2.6-1.2 4.6 1.2 3.8 3.8-.6 2 .9 3.6.2 5.6-.9 2.6-4 3.4-6.2 2.4-1.8-.8-3.2.6-5.2-.2-2.4-1-2.6-4-1.6-5.8.9-1.6-1.4-3.6 1.4-5.2z"/></svg><kbd>2</kbd></button>
+  <button id="shape-button" data-tip="四角 — R または 2" aria-label="四角" aria-pressed="false"><svg data-shape="rectangle" class="shown" viewBox="0 0 20 20"><rect x="3" y="5" width="14" height="10" rx="1.5"/></svg><svg data-shape="diamond" viewBox="0 0 20 20"><path d="M10 3l7 7-7 7-7-7z"/></svg><svg data-shape="circle" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7"/></svg><svg data-shape="ellipse" viewBox="0 0 20 20"><ellipse cx="10" cy="10" rx="7.5" ry="5.5"/></svg><svg data-shape="triangle" viewBox="0 0 20 20"><path d="M10 3.5l7.5 13h-15z"/></svg><svg data-shape="blockArrow" viewBox="0 0 20 20"><path d="M2.8 7.6h7.6V4.2l6.8 5.8-6.8 5.8v-3.4H2.8z"/></svg><svg data-shape="brace" viewBox="0 0 20 20"><path d="M13.5 2.5c-2.6 0-3.4 1.2-3.4 3.2v2.2c0 1.4-.8 2.1-2.6 2.1 1.8 0 2.6.7 2.6 2.1v2.2c0 2 .8 3.2 3.4 3.2" fill="none"/></svg><svg data-shape="freeshape" viewBox="0 0 20 20"><path d="M5.2 4.6c2.6-1.6 5.4.4 7.6-.6 2.6-1.2 4.6 1.2 3.8 3.8-.6 2 .9 3.6.2 5.6-.9 2.6-4 3.4-6.2 2.4-1.8-.8-3.2.6-5.2-.2-2.4-1-2.6-4-1.6-5.8.9-1.6-1.4-3.6 1.4-5.2z"/></svg><kbd>2</kbd></button>
   <button id="shape-menu-button" data-tip="図形を選ぶ" aria-label="図形を選ぶ" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 10 20"><path d="M2.2 8.6L5 11.6l2.8-3"/></svg></button>
   <button data-tool="arrow" data-tip="矢印 — A または 5" aria-label="矢印"><svg viewBox="0 0 20 20"><path d="M3 10h13M11.5 5.5L16 10l-4.5 4.5"/></svg><kbd>5</kbd></button>
   <button data-tool="line" data-tip="直線 — L または 6" aria-label="直線"><svg viewBox="0 0 20 20"><path d="M4 16L16 4"/></svg><kbd>6</kbd></button>
@@ -74,6 +74,7 @@
 </aside>
 
 <aside id="style-panel" class="island" aria-label="スタイル" hidden>
+  <p class="panel-hint" id="mermaid-hint" hidden>文に書いた色はそのままです</p>
   <section data-section="strokeColor"><h3 data-note-label="文字の色" data-highlight-label="色" data-fill-label="塗りの色">線の色</h3><div class="color-row"><div class="row swatches" data-prop="strokeColor" data-palette="shape note"></div>
     <div class="row swatches" data-prop="strokeColor" data-palette="highlight" hidden></div>
     <div class="row swatches" data-prop="strokeColor" data-palette="fill" hidden></div>
@@ -122,9 +123,9 @@
   <section data-section="smooth"><h3>線の形</h3><div class="row" data-prop="smooth" data-type="boolean">
     <button data-value="false" data-tip="描いたままの線">そのまま</button><button data-value="true" data-tip="手のぶれをならした曲線にする。Shift で引いた直線はまっすぐのまま">なめらか</button></div></section>
   <section data-section="startArrowhead"><h3>始点</h3><div class="row" data-prop="startArrowhead">
-    <button data-value="none">なし</button><button data-value="arrow" aria-label="矢印">←</button><button data-value="triangle" aria-label="三角の矢印">◀</button></div></section>
+    <button data-value="none">なし</button><button data-value="arrow" aria-label="矢印">←</button><button data-value="triangle" aria-label="三角の矢印">◀</button><button data-value="dot" aria-label="丸">●</button></div></section>
   <section data-section="endArrowhead"><h3>終点</h3><div class="row" data-prop="endArrowhead">
-    <button data-value="none">なし</button><button data-value="arrow" aria-label="矢印">→</button><button data-value="triangle" aria-label="三角の矢印">▶</button></div></section>
+    <button data-value="none">なし</button><button data-value="arrow" aria-label="矢印">→</button><button data-value="triangle" aria-label="三角の矢印">▶</button><button data-value="dot" aria-label="丸">●</button></div></section>
   <section data-section="arrowheadSize"><h3>矢じりの大きさ</h3><div class="row" data-prop="arrowheadSize">
     <button data-value="small">小</button><button data-value="medium">中</button><button data-value="large">大</button></div></section>
   <section data-section="tableHeader"><h3>見出し</h3><div class="row" data-prop="tableHeader">
@@ -192,10 +193,10 @@
   <div id="library-switch" role="group" aria-label="素材ライブラリ" hidden></div>
   <div id="library-body">
     <nav id="library-crumbs" aria-label="フォルダの場所"></nav>
-    <input id="library-search" type="search" placeholder="名前・説明・タグで探す（素材全体）" aria-label="素材を探す" spellcheck="false">
+    <input id="library-search" type="search" placeholder="素材全体から探す" data-tip="名前・説明・タグで探す（素材全体）" aria-label="素材を探す" spellcheck="false">
     <div id="library-tags" role="group" aria-label="タグ"></div>
     <div class="lib-row">
-      <input id="library-size" type="range" min="70" max="200" step="2" aria-label="サムネイルの大きさ" data-tip="サムネイルの大きさ">
+      <input id="library-size" type="range" min="46" max="148" step="2" aria-label="サムネイルの大きさ" data-tip="サムネイルの大きさ">
       <span id="library-count" aria-live="polite"></span>
     </div>
   </div>

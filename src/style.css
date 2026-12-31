@@ -8,7 +8,7 @@
   --line: #e2e5e8;
   --shadow: 0 0 1px rgba(0, 0, 0, 0.2), 0 2px 6px rgba(0, 0, 0, 0.08), 0 8px 18px rgba(0, 0, 0, 0.06);
   --radius: 10px;
-  /* The width the asset library drawer takes from the right of the window: 340px while it is open. */
+  /* The width the open drawer takes from the right of the window: the asset library's 170px, or the chat's 340px. */
   --drawer-width: 0px;
 }
 
@@ -594,22 +594,28 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   top: 0;
   right: 0;
   bottom: 0;
-  width: 340px;
+  width: 170px;
   display: flex;
   flex-direction: column;
   background: var(--panel);
   box-shadow: var(--shadow);
   border-left: 1px solid var(--line);
 }
+/* Narrow scroll bars, the same on every system: two cards stand side by side beside one. */
+#library ::-webkit-scrollbar { width: 8px; }
+#library ::-webkit-scrollbar-thumb { background: #b6bcc2; border-radius: 4px; }
+#library ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
 /* Too narrow for the top bars beside it: the drawer starts below them (its top is set from the page). */
 #library[hidden], #library-body[hidden], #library-message[hidden], #library-refresh[hidden], #library-root-name[hidden] { display: none; }
-.lib-head { display: flex; align-items: center; gap: 4px; padding: 12px 12px 6px; }
-.lib-head h2 { flex: 1; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The name on a line of its own, the buttons under it. */
+.lib-head { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 10px 6px 6px; }
+.lib-head h2 { flex: 1 0 100%; min-width: 0; margin: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-head button, .lib-buttons button { height: 30px; padding: 0 10px; background: var(--hover); white-space: nowrap; }
+#library .lib-head button { flex: 1 1 auto; height: 28px; padding: 0 4px; font-size: 12px; }
 .lib-head button:hover, .lib-buttons button:hover { background: var(--line); }
-#library-body { padding: 0 12px 6px; display: flex; flex-direction: column; gap: 6px; }
-#library-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
-#library-crumbs button { padding: 2px 4px; color: var(--accent); }
+#library-body { flex: none; padding: 0 6px 6px; display: flex; flex-direction: column; gap: 6px; }
+#library-crumbs { max-height: 48px; overflow-y: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 2px; font-size: 12px; color: var(--muted); }
+#library-crumbs button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 4px; color: var(--accent); }
 #library-crumbs button[aria-current="page"] { color: var(--ink); font-weight: 600; cursor: default; background: transparent; }
 #library-crumbs .lib-crumb-sep { color: var(--muted); }
 #library-search {
@@ -622,23 +628,23 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   user-select: text;
 }
 #library-tags { display: flex; flex-wrap: wrap; gap: 4px; max-height: 64px; overflow-y: auto; }
-#library-tags button { height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; background: var(--hover); }
+#library-tags button { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 22px; padding: 0 8px; border-radius: 11px; font-size: 12px; background: var(--hover); }
 #library-tags button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
-.lib-row { display: flex; align-items: center; gap: 8px; }
-#library-size { flex: 1; accent-color: var(--accent); }
-#library-count { font-size: 12px; color: var(--muted); white-space: nowrap; }
-#library-message { margin: 16px 12px; color: var(--muted); }
+.lib-row { display: flex; flex-direction: column; gap: 2px; }
+#library-size { width: 100%; margin: 2px 0; accent-color: var(--accent); }
+#library-count { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+#library-message { margin: 12px 8px; color: var(--muted); }
 #library-grid {
-  --card-size: 96px;
+  --card-size: 70px;
   flex: 1;
-  min-height: 0;
+  min-height: 100px;
   overflow-y: auto;
-  padding: 6px 12px 12px;
+  padding: 4px 6px 8px;
   display: grid;
   grid-template-columns: repeat(auto-fill, var(--card-size));
   grid-auto-rows: max-content;
   justify-content: start;
-  gap: 8px;
+  gap: 4px;
 }
 .lib-card {
   display: flex;
@@ -663,6 +669,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .lib-thumb svg { width: 50%; height: 50%; color: var(--muted); }
 .lib-name, .lib-folder { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-folder { font-size: 10px; color: var(--muted); }
+.lib-thumb .lib-folder { white-space: normal; line-height: 1.2; }
 /* The picture that follows the pointer while a card is dragged to the canvas. */
 .lib-ghost {
   position: fixed;
@@ -702,9 +709,10 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .lib-buttons #library-save:hover { background: #0b5f58; }
 
 /* Several libraries, the star, several pictures chosen (src/editor/library.ts). */
-#library-switch { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 6px; }
+/* Many of them, or a low window: the row scrolls, so the pictures keep their room. */
+#library-switch { flex: 0 1 auto; min-height: 30px; max-height: 118px; overflow-y: auto; display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 6px; }
 #library-switch[hidden], .lib-dialog[hidden] { display: none; }
-#library-switch button { height: 24px; max-width: 150px; padding: 0 9px; border-radius: 7px; font-size: 12px; background: var(--hover); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#library-switch button { height: 24px; max-width: 100%; padding: 0 9px; border-radius: 7px; font-size: 12px; background: var(--hover); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #library-switch button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
 #library-switch button.lib-add { color: var(--muted); }
 #library-tags button.lib-star-filter { color: #b7791f; }
@@ -785,6 +793,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .st-count { color: var(--muted); }
 .st-plan { display: flex; flex-direction: column; gap: 6px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: #fafcfd; }
 #style-panel h3.sub { margin-top: 8px; }
+#style-panel #mermaid-hint { margin: 0 0 8px; }
 #style-panel .panel-hint { margin: 6px 0 0; font-size: 11px; line-height: 1.5; color: var(--muted, #868e96); }
 #corner-radius, #fill-density { width: 100%; accent-color: var(--accent); }
 #paper-colors { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -836,6 +845,15 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .wk-name-input { flex: 1; min-width: 0; height: 24px; padding: 0 6px; border: 1.5px solid var(--accent); border-radius: 6px; background: #fff; font: inherit; font-size: 12px; }
 .wk-drop:hover { background: #fde8e6; }
 .wk-drop:disabled { opacity: 0.4; cursor: default; background: var(--hover); }
+.wk-recents { display: flex; flex-direction: column; gap: 2px; }
+.wk-recent { display: flex; align-items: center; gap: 10px; flex: none; min-height: 30px; padding: 3px 8px; border-radius: 6px; text-align: left; min-width: 0; }
+.wk-recent:hover { background: var(--hover); }
+.wk-recent:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.wk-recent .wk-name { display: flex; flex: 0 1 auto; min-width: 0; max-width: 60%; }
+.wk-head { overflow: hidden; text-overflow: ellipsis; white-space: pre; }
+.wk-tail { flex: none; white-space: pre; }
+.wk-recent .wk-path { flex: 1 1 0; min-width: 0; }
+.wk-recent .wk-open { flex: none; }
 .wk-none { margin: 12px 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
 #works-message { margin: 0 14px 10px; color: #b42318; font-size: 13px; overflow-wrap: anywhere; }
 

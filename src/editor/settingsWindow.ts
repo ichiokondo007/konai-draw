@@ -256,7 +256,9 @@ export function installSettingsWindow(editor: Editor): void {
     ];
   }
 
-  function applyToDrawing(theme: Theme) {
+  async function applyToDrawing(theme: Theme) {
+    // (A Mermaid diagram is laid out again in the theme's font.)
+    await editor.mermaids.whenLoaded(state.elements);
     const r = editor.applyOps([{ op: 'theme', name: theme.id, restyle: true }]);
     if (!r.ok) return say(`当てられませんでした: ${plainReason(r.error)}`, true);
     close();

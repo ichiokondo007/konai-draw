@@ -5,6 +5,7 @@
 import { isBindable, isLinear } from './bindings.ts';
 import { DEFAULT_FONT, isFontId } from './fonts.ts';
 import { canHoldLabels } from './labels.ts';
+import { themedMermaid } from './mermaidLook.ts';
 import { PALETTE } from './palette.ts';
 import { hasCorners, hasFill, readCornerRadius, readFillAngle, readFillDensity } from './look.ts';
 import { outerBounds } from './rotate.ts';
@@ -229,6 +230,7 @@ export function roleOf(el: DrawElement, elements: readonly DrawElement[]): Theme
 export function restyled(elements: readonly DrawElement[], theme: Theme): DrawElement[] {
   const font = theme.font;
   return elements.map((el) => {
+    if (el.type === 'mermaid') return themedMermaid(el, theme);
     const role = roleOf(el, elements);
     if (!role) return el;
     // A table's and a note's fill are their own (cells, paper): only what the role says of them.

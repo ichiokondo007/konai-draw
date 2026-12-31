@@ -28,7 +28,7 @@ test('until Mermaid is read the operation says so, and nothing is made', () => {
 test('a text makes one element, as big as it is drawn; its key comes back; the six kinds', async () => {
   await loadMermaid();
   const r = run([], [{ op: 'mermaid', key: 'plan', text: FLOW }]);
-  const el = diagram(r.elements, 'plan'), drawn = renderMermaid(FLOW);
+  const el = diagram(r.elements, 'plan'), drawn = renderMermaid(FLOW, { size: 20 });
   assert.ok(drawn.ok && r.elements.length === 1);
   assert.deepEqual([el.code, el.kind, el.x, el.y, el.width, el.height, el.naturalWidth], [FLOW, 'flowchart', 0, 0, drawn.width, drawn.height, drawn.width]);
   assert.deepEqual([r.ids, r.refs, r.warnings, r.direction, r.kinds], [[el.id], { plan: el.id }, [], undefined, undefined]);
@@ -51,7 +51,7 @@ test('the same key: the text anew where it is, at its scale; x and y move it; th
   const was = diagram(made.elements, 'plan');
   const small = run(made.elements, [{ op: 'update', id: 'plan', set: { width: was.width / 2, strokeColor: '#e03131' } }]).elements;
   const next = run(small, [{ op: 'mermaid', key: 'plan', text: LONGER }]);
-  const now = diagram(next.elements, 'plan'), drawn = renderMermaid(LONGER);
+  const now = diagram(next.elements, 'plan'), drawn = renderMermaid(LONGER, { size: 20 });
   assert.ok(drawn.ok && next.elements.length === 1);
   assert.deepEqual([now.id, now.seed, now.strokeColor, now.code, now.x, now.y, next.ids, next.refs], [was.id, was.seed, '#e03131', LONGER, 300, 200, [], { plan: was.id }]);
   assert.ok(Math.abs(now.width - drawn.width / 2) < 1e-6 && Math.abs(now.height - drawn.height / 2) < 1e-6);

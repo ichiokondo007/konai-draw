@@ -79,6 +79,9 @@ test('a state diagram that is wrong does not pass', async () => {
   await fails('state', 'a state is described otherwise', more('state', '  review : unused'), /review is called .*not asked for: unused/);
   await fails('state', 'a trigger has a word nobody asked for', text('state', ': 承認', ': 承認（しない）'), /review>pub\|site does not say 承認 alone \(not asked for: しない\)/);
   await passes('state', 'readings and English beside the names', inFrame('    [*] --> pub', [['"公開中"', '"公開中（Published）"'], ['"掲載"', '"掲載（けいさい）"'], ['"審査中"', '"審査中 / In Review"'], [': 提出', ': 提出（Submit）']]));
+  await passes('state', 'more English beside the names', inFrame('    [*] --> pub', [['"訂正中"', '"訂正中（Under Revision）"'], [': 承認', ': 承認（Approved）'], [': 差し戻し', ': 差し戻し（Rejected）']]));
+  await fails('state', 'a state has the English of another', text('state', '"公開中"', '"公開中（Approved）"'), /pub is called .*not asked for: Approved/);
+  await fails('state', 'a state under review is said to wait for it', text('state', '"審査中"', '"審査中（Pending Review）"'), /review is called .*not asked for: Pending ?Review/);
   // The same drawn with shapes: with its marks it passes, without them not.
   const shapes = (marks: boolean): Op[] => [{ op: 'diagram', nodes: [...(marks ? [{ key: 's', label: '開始', shape: 'ellipse' }, { key: 'e', label: '終了', shape: 'ellipse' }] : []), ...Object.entries({ draft: '下書き', review: '審査中', pub: '公開中', fix: '訂正中', gone: '取り下げ済み' }).map(([key, label]) => ({ key, label }))],
     edges: [...(marks ? [{ from: 's', to: 'draft' }, { from: 'gone', to: 'e' }] : []), { from: 'draft', to: 'review', label: '提出' }, { from: 'review', to: 'pub', label: '承認' }, { from: 'review', to: 'draft', label: '差し戻し' }, { from: 'pub', to: 'fix', label: '誤りを発見' }, { from: 'fix', to: 'pub', label: '訂正完了' }, { from: 'pub', to: 'gone', label: '取り下げ' }],
@@ -117,6 +120,7 @@ test('a class diagram that is wrong does not pass', async () => {
   await fails('class', 'a class is called more than it is', text('class', 'class ゲスト', 'class ゲスト["ゲスト（廃止）"]'), /guest is called .*not asked for: 廃止/);
   await fails('class', 'a class is called more than it is, in English', text('class', 'class ゲスト', 'class ゲスト["ゲスト unused"]'), /guest is called .*not asked for: ゲスト unused/);
   await passes('class', 'the classes with their English names', text('class', 'class ゲスト', 'class ゲスト["ゲスト（Guest）"]'));
+  await fails('class', 'a class has the English of another', text('class', 'class ゲスト', 'class ゲスト["ゲスト（Customer）"]'), /guest is called .*not asked for: Customer/);
   await passes('class', 'with arrows, types and how members are seen', text('class', '会員 "1" -- "0..*" 注文', '会員 "1" --> "0..*" 注文').map((op) => ({ ...op, text: String(op.text).replace('    名前', '    +String 名前').replace('    価格', '    -価格: int').replace('合計を計算()', '+合計を計算() int') })));
   await passes('class', 'with ids of its own', [{ op: 'mermaid', text: 'classDiagram\n  class User["利用者"] {\n    名前\n    メール\n  }\n  class Member["会員"] {\n    ポイント\n  }\n  class Guest["ゲスト"]\n  class Order["注文"] {\n    注文番号\n    注文日\n    合計を計算()\n  }\n  class Line["注文明細"] {\n    数量\n  }\n  class Item["商品"] {\n    商品名\n    価格\n  }\n  Member --|> User\n  Guest --|> User\n  Member "1" -- "0..*" Order\n  Order "1" *-- "1..*" Line\n  Item "1" -- "0..*" Line' }]);
   // Written from the other end, it is the same diagram.
@@ -203,6 +207,10 @@ test('a wiring with a wire wrong does not pass', async () => {
   await fails(id, 'a part has the model of another', called('buz', { top: 'ブザー\nHC-SR501' }), /buz is called .*not asked for: HC-SR501/);
   await passes(id, 'the parts with their models and kinds', called('oled', { top: '有機EL ディスプレイ\n（OLED・SSD1306、128×64）' }));
   await passes(id, 'the parts with what they are in the middle', called('buz', { top: 'ブザー', center: '圧電ブザー' }));
+  await passes(id, 'the parts with how they are joined and their size', called('oled', { top: '有機EL ディスプレイ\n0.96 inch / I2C 接続' }));
+  await passes(id, 'the sensor with its kind', called('pir', { top: '人感センサー（赤外線）\nPIR Motion Sensor' }));
+  await passes(id, 'the buzzer with its kind', called('buz', { top: 'ブザー（アクティブ）' }));
+  await fails(id, 'the display has the kind of the sensor', called('oled', { top: '有機EL ディスプレイ（赤外線）' }), /oled is called .*not asked for: 赤外線/);
   await passes(id, 'pins named with more than their name', renamed('GP0', 'GP0 (SDA)'));
   await passes(id, 'the parts called a little otherwise', ported('mcu', (el) => ({ ...el, labels: { top: 'Raspberry Pi Pico' } })).map((op) => (op.op === 'create' && (op.element as Op).key === 'pir' ? { ...op, element: { ...(op.element as Op), labels: { top: '人感センサー\nHC-SR501' } } } : op)));
 });

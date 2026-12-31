@@ -52,8 +52,8 @@ export const STYLE_SECTIONS: Readonly<Record<ElementType, readonly StyleProp[]>>
   blur: ['mode', 'strength'],
   // A rectangle's rows (round = the outer corners), and its text's size and font.
   table: ['strokeColor', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'strokeStyle', 'roughness', 'rounded', 'cornerRadius', 'tableHeader', 'labelSize', 'fontFamily', 'cellAlign', 'cellBold', 'cellItalic', 'opacity'],
-  // Drawn from its text, in konai's own look: its lines and words in one colour.
-  mermaid: ['strokeColor', 'opacity'],
+  // Drawn from its text: a rectangle's rows without the kind of line and the corners, which the text says, and its words' size and font (see mermaidLook.ts).
+  mermaid: ['strokeColor', 'fontFamily', 'labelSize', 'backgroundColor', 'fillStyle', 'fillDensity', 'fillAngle', 'strokeWidth', 'roughness', 'opacity'],
 });
 export const LINE_HEIGHT = 1.25;
 export const DEFAULT_FONT_SIZE = 20;
@@ -170,6 +170,12 @@ export function sizeFromDrag<T extends DrawElement>(el: T, x0: number, y0: numbe
     width: Math.abs(x1 - x0),
     height: Math.abs(y1 - y0),
   };
+}
+
+/** As sizeFromDrag, but as wide as high: the longer way of the drag is the size, from where it began towards the pointer. */
+export function squareFromDrag<T extends DrawElement>(el: T, x0: number, y0: number, x1: number, y1: number): T {
+  const size = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+  return { ...el, x: x1 < x0 ? x0 - size : x0, y: y1 < y0 ? y0 - size : y0, width: size, height: size };
 }
 
 export function addPoint<T extends PointsElement>(el: T, x: number, y: number): T {

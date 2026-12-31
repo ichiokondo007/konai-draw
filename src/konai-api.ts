@@ -2,6 +2,7 @@
 import type { EffectKind, ElementStyle, FileEntry } from './core/types.ts';
 import type { WindowPositions } from './core/windows.ts';
 import type { NewWork, OpenedWork, SetAside, WorkInfo, WorkState, WorksAtStart } from './core/works.ts';
+import type { RecentShown } from './core/recent.ts';
 import type { NoteStyle } from './core/wrap.ts';
 import type { BlurStyle } from './core/blur.ts';
 import type { BlockArrowStyle } from './core/blockArrow.ts';
@@ -41,6 +42,8 @@ export interface PickedImages {
 }
 
 /** 保存済みの中身に戻す: the file's content, once the person said so and it could be read as a drawing; else not. */
+/** A file of 最近使ったファイル that was chosen: this window has it open; another one has (it came to the front); it is there, to be opened; it is gone (and off the list); its place does not answer. */
+export type RecentLook = 'here' | 'elsewhere' | 'there' | 'gone' | 'silent';
 export type RevertedFile = { ok: true; text: string } | { ok: false };
 
 /** What to do with unsaved work. */
@@ -86,6 +89,8 @@ export interface SavedPrefs {
   paletteMode: PaletteMode;
   /** The drawer's card size (see EditorState.libraryCardSize). */
   libraryCardSize: number;
+  /** Saved by a version with the narrow drawer: its card size is one picked there (see readLibraryPrefs). */
+  libraryNarrow: true;
   /** The colour picker's recent colours (see EditorState.recentColors). */
   recentColors: string[];
   /** The 効果線 window is open, and the kind the effect tool places (see EditorState.effectsOpen). */
@@ -205,6 +210,12 @@ export interface LibraryFile {
 export interface KonaiApi {
   /** Resolves to null when nothing was opened. */
   openFile(): Promise<OpenedFile | null>;
+  /** 最近使ったファイル, the newest first (the files themselves are not looked at). */
+  recentList(): Promise<RecentShown[]>;
+  /** One of them is chosen: may it be opened here? See RecentLook. */
+  recentLook(file: string): Promise<RecentLook>;
+  /** One of them, read: as openFile's. */
+  recentOpen(file: string): Promise<OpenedFile | null>;
   /** Pick pictures. Resolves to null when nothing was picked. */
   openImages(): Promise<PickedImages | null>;
   /**
@@ -274,8 +285,8 @@ export interface KonaiApi {
   savePrefs(prefs: SavedPrefs): Promise<void>;
   /** Raise the page's own copy, cut or paste event, as the keyboard would. */
   editCommand(name: EditCommand): void;
-  /** `action` is the name of a menu item (new, open, save, ...). */
-  onMenu(callback: (action: string) => void): void;
+  /** `action` is the name of a menu item (new, open, save, ...); `file`: the one chosen in 最近使ったファイル ('recent'). */
+  onMenu(callback: (action: string, file?: string) => void): void;
   /** The window's title; `file`: the file of the drawing open (null: none) — what another start of konai-draw is answered from; `dirty`: it has unsaved changes (the menu's 保存済みの中身に戻す can be pressed for a file's drawing that has). */
   setTitle(text: string, file?: string | null, dirty?: boolean): void;
   /**

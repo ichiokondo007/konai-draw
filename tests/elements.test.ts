@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createElement, sizeFromDrag, isTooSmall, bounds, placeText, addPoint, measureText, refitTexts, DEFAULT_STYLE } from '../src/core/elements.ts';
+import { createElement, sizeFromDrag, squareFromDrag, isTooSmall, bounds, placeText, addPoint, measureText, refitTexts, DEFAULT_STYLE } from '../src/core/elements.ts';
 import type { StylePatch } from '../src/core/types.ts';
 
 test('createElement applies default style', () => {
@@ -15,6 +15,16 @@ test('sizeFromDrag normalizes reverse drag', () => {
   const el = sizeFromDrag(createElement('ellipse', 0, 0), 100, 100, 40, 70);
   assert.deepEqual([el.x, el.y, el.width, el.height], [40, 70, 60, 30]);
 });
+test('squareFromDrag is as wide as high whichever way it is dragged, from where the drag began', () => {
+  const box = (x1: number, y1: number) => { const { type, x, y, width, height } = squareFromDrag(createElement('ellipse', 100, 100), 100, 100, x1, y1); return [type, x, y, width, height]; };
+  assert.deepEqual(box(160, 130), ['ellipse', 100, 100, 60, 60]);
+  assert.deepEqual(box(70, 160), ['ellipse', 40, 100, 60, 60]);
+  assert.deepEqual(box(40, 70), ['ellipse', 40, 40, 60, 60]);
+  assert.deepEqual(box(130, 40), ['ellipse', 100, 40, 60, 60]);
+  assert.deepEqual(box(160, 100), ['ellipse', 100, 100, 60, 60]);
+  assert.ok(isTooSmall(squareFromDrag(createElement('ellipse', 100, 100), 100, 100, 100, 100)));
+});
+
 test('sizeFromDrag keeps direction for arrows', () => {
   const el = sizeFromDrag(createElement('arrow', 0, 0), 100, 100, 40, 70);
   assert.deepEqual(el.points, [[0, 0], [-60, -30]]); assert.deepEqual([el.x, el.y], [100, 100]);

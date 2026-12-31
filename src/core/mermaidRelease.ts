@@ -6,7 +6,7 @@
 // See docs/superpowers/specs/2026-12-31-mermaid-rebuild-design.md §7.
 import { ARROWHEAD_SIZES, arrowheadPoints } from './arrowheads.ts';
 import { isLinear, updateBoundArrows } from './bindings.ts';
-import { DEFAULT_STYLE, drawnPoints } from './elements.ts';
+import { DEFAULT_STYLE, canDropStroke, drawnPoints } from './elements.ts';
 import type { MeasureFn, Rng } from './elements.ts';
 import { DEFAULT_FONT } from './fonts.ts';
 import { MAX_GROUP_DEPTH } from './groups.ts';
@@ -14,14 +14,15 @@ import { move } from './hit.ts';
 import type { KindRecord } from './kindBase.ts';
 import { DEFAULT_LINE_LABEL_SIZE, LINE_LABEL_GAP, canHoldLabels, labelBoxes, labelColor } from './labels.ts';
 import { renderMermaid } from './mermaidEngine.ts';
-import { RELEASE_NOTES, unreadable } from './mermaidNotes.ts';
-import { mermaidSet, USUAL_SIZE } from './mermaidElement.ts';
-import { paintMermaid, partRole } from './mermaidPaint.ts';
-import type { Painted } from './mermaidPaint.ts';
+import { RELEASE_NOTES, unlooked, unreadable } from './mermaidNotes.ts';
+import { lineWords, mermaidSet, USUAL_SIZE } from './mermaidElement.ts';
+import { inkForBoth, paintMermaid, releasedFill, releasedWidth, writtenItself } from './mermaidPaint.ts';
+import type { Painted, PaintedShape, PaintedText } from './mermaidPaint.ts';
 import { faultOf, partsOrWhy } from './mermaidParts.ts';
-import type { MermaidPart, MermaidParts } from './mermaidParts.ts';
+import type { MermaidPart, MermaidParts, MermaidThing } from './mermaidParts.ts';
 import { mermaidShapes } from './mermaidShapes.ts';
-import { runsOver, takeApart } from './mermaidTakeApart.ts';
+import { ONE_COLOUR, STYLED_WORDS, runsOver, styledWords, takeApart } from './mermaidTakeApart.ts';
+import { wordsInFont, wordsSized } from './mermaidReleaseSize.ts';
 import { outerBounds, unionOuterBounds } from './rotate.ts';
 import type { Box, DrawElement, ElementStyle, FlowDirection, MermaidElement } from './types.ts';
 
@@ -44,8 +45,8 @@ export interface ReleaseContext {
   paper: string;
   measure: MeasureFn;
   rng: Rng;
-  /** One operation done on an empty drawing, in this style (ops.ts); why not, when it is refused. */
-  draw: (op: Fields, style: ElementStyle) => { elements: DrawElement[]; kinds?: KindRecord[]; direction?: FlowDirection } | string;
+  /** One operation done on an empty drawing, in this style and font (ops.ts); why not, when it is refused. */
+  draw: (op: Fields, style: ElementStyle, font: string) => { elements: DrawElement[]; kinds?: KindRecord[]; direction?: FlowDirection } | string;
 }
 
 /** At most this many things of a list are named. */
@@ -155,8 +156,9 @@ function wordsOf(el: DrawElement): string[] {
   return canHoldLabels(el) ? Object.values(el.labels ?? {}) : [];
 }
 const closedUp = (s: string): string => s.replace(/\s+/g, '');
-/** A thing Mermaid drew as a line between two others. */
-const isLine = (p: MermaidPart): boolean => p.type === 'shape' && /\b(edgePaths|mindmap-edges|messages)\b/.test(p.thing?.section ?? '');
+/** Whether a section of the picture holds lines between two others. */
+const isLineSection = (section: string): boolean => /\b(edgePaths|mindmap-edges|messages)\b/.test(section);
+const isLine = (p: MermaidPart): boolean => p.type === 'shape' && isLineSection(p.thing?.section ?? '');
 const linesOf = (parts: MermaidParts): number => new Set(parts.parts.filter(isLine).map((p) => p.thing)).size;
 /**
  * Whether konai's drawing says all that the picture does, and nothing else: the same words on as many things, as many
@@ -192,37 +194,87 @@ function saysAll(op: Fields, parts: MermaidParts, elements: readonly DrawElement
  * the middle between them; the boxes of a flowchart side by side with two lines between the same two (there and
  * back), whose words are to be clear of the other's head.
  */
-function roomFor(op: Fields, measure: MeasureFn): Fields {
+function roomFor(op: Fields, measure: MeasureFn, font: string, size: number | undefined): Fields {
+  // (Small words of lines are nearly as big as those of the boxes, by whose size the drawing is then made smaller.)
+  const more = size === undefined ? 1 : Math.max(1, lineWords(size) / DEFAULT_LINE_LABEL_SIZE / (size / madeFor(op)));
   if (op.op === 'diagram' && (op.layout === 'LR' || op.layout === 'RL')) {
     const edges = listOf(op.edges), pair = (e: Fields): string => JSON.stringify([String(e.from), String(e.to)].sort());
     const beside = edges.filter((e) => edges.some((o) => o !== e && pair(o) === pair(e)));
-    const wide = Math.max(0, ...beside.flatMap((e) => String(e.label ?? '').split('\n').map((l) => measure(l, DEFAULT_LINE_LABEL_SIZE, DEFAULT_FONT))));
-    return wide ? { ranksep: Math.ceil(wide + 2 * (ARROWHEAD_SIZES.medium + 2 * LINE_LABEL_GAP)) } : {};
+    const wide = Math.max(0, ...beside.flatMap((e) => String(e.label ?? '').split('\n').map((l) => measure(l, DEFAULT_LINE_LABEL_SIZE, font))));
+    return wide ? { ranksep: Math.ceil((wide + 2 * (ARROWHEAD_SIZES.medium + 2 * LINE_LABEL_GAP)) * more) } : {};
   }
-  const widest = Math.max(0, ...listOf(op.relations).flatMap((r) => String(r.label ?? '').split('\n').map((l) => measure(`${l}（1 : 多）`, DEFAULT_LINE_LABEL_SIZE, DEFAULT_FONT))));
-  return widest ? { ranksep: Math.max(120, Math.ceil(widest + 2 * LINE_LABEL_GAP) * 2) } : {};
+  const widest = Math.max(0, ...listOf(op.relations).flatMap((r) => String(r.label ?? '').split('\n').map((l) => measure(`${l}（1 : 多）`, DEFAULT_LINE_LABEL_SIZE, font))));
+  return widest ? { ranksep: Math.max(120, Math.ceil((widest + 2 * LINE_LABEL_GAP) * more) * 2) } : {};
 }
 const holds = (a: Box, b: Box): boolean => a.x <= b.x && a.y <= b.y && a.x + a.width >= b.x + b.width && a.y + a.height >= b.y + b.height;
 
-/** Whether the look of the diagram is one konai's own drawing of its text can be given: the usual one, in any ink, and of the text's own colours only those of its boxes. */
-function plainLook(el: MermaidElement, parts: MermaidParts): boolean {
-  if (el.look || el.labelSize !== undefined || el.labelFont !== undefined || el.backgroundColor !== 'transparent') return false;
-  if (el.strokeWidth !== DEFAULT_STYLE.strokeWidth || el.roughness !== DEFAULT_STYLE.roughness || el.fillStyle !== 'solid') return false;
-  return parts.parts.every((p) => (p.type === 'text' ? p.said === null && p.size === USUAL_SIZE : !p.strokeWidth.said && (partRole(p) === 'box' || !(p.stroke?.said || p.fill?.said))));
-}
-/** Whether the words of the boxes are in the colours they are seen in among `elements` too, and the boxes the text colours in theirs. `keyOf`: a box's key there by its name. */
-function sameColours(painted: readonly Painted[], elements: readonly DrawElement[], keyOf: (id: string) => unknown): boolean {
-  const said = new Map<unknown, Painted[]>();
-  for (const q of painted) if (partRole(q.part) === 'box' && q.part.thing) said.set(q.part.thing, [...(said.get(q.part.thing) ?? []), q]);
-  return [...said.values()].every((list) => {
-    const box = list.find((q) => q.type === 'shape' && q.fill !== null);
-    if (box?.type !== 'shape') return true;
-    const key = keyOf(plainId(/^[nsp]:(.+)$/s.exec(box.part.thing?.mark ?? '')?.[1] ?? '')), made = elements.find((e) => e.key === key);
-    const written = list.some((q) => q.type === 'shape' && (q.part.fill?.said || q.part.stroke?.said));
-    if (!made) return !written;
-    return list.every((q) => q.type !== 'text' || q.color === labelColor(made))
-      && (!written || (made.strokeColor === (box.stroke ?? 'transparent') && made.backgroundColor === (box.paper ? 'transparent' : box.fill) && (box.paper || made.fillStyle === box.fillStyle)));
-  });
+/** Whether the words of the diagram are all of the one size it has, none of a size its text writes: konai's own drawing can have them so. */
+const plainWords = (el: MermaidElement, parts: MermaidParts): boolean => parts.parts.every((p) => p.type !== 'text' || (p.size === (el.labelSize ?? USUAL_SIZE) && (el.labelSize === undefined || !p.sizeSaid)));
+/** The size that each operation makes its boxes for. */
+const madeFor = (op: Fields): number => (op.op === 'er' || op.op === 'mindmap' ? 16 : 20);
+/**
+ * konai's own drawing of the text (`elements`) in the look the diagram is seen in (`painted`, at 1:1): every box, frame,
+ * lifeline and line in the colours, fill, width and dashes of its thing, its words in its line's colour (inkForBoth;
+ * `notes`: said when that changes one). Null when that cannot be: a thing the text itself writes several colours for, or
+ * words in another, no line at all, a thing or an element that has no other.
+ */
+function dressed(op: Fields, painted: readonly Painted[], elements: readonly DrawElement[], roughness: MermaidElement['roughness'], names: Names, notes: Set<string>): DrawElement[] | null {
+  const things = new Map<MermaidThing, { shapes: PaintedShape[]; words: PaintedText[]; text: string }>(), labels = new Map<string, PaintedText[]>();
+  for (const q of painted) {
+    const thing = q.part.thing;
+    if (!thing) return null;
+    // (A lifeline goes on under its actor's second box, which konai does not draw.)
+    if (/\bactor-bottom\b/.test(q.part.role)) continue;
+    if (/\bedgeLabels\b/.test(thing.section)) { if (q.type === 'text') labels.set(thing.id, [...(labels.get(thing.id) ?? []), q]); continue; }
+    const t = things.get(thing) ?? { shapes: [], words: [], text: '' };
+    things.set(thing, t);
+    if (q.type === 'shape') t.shapes.push(q); else { t.words.push(q); t.text += closedUp(q.part.text); }
+  }
+  const keyed = new Map(elements.flatMap((e) => (e.key === undefined ? [] : [[e.key, e] as const]))), looks = new Map<DrawElement, Partial<ElementStyle>>();
+  const line = (q: PaintedShape, ink = q.stroke ?? 'transparent'): Partial<ElementStyle> => ({ strokeColor: ink, strokeStyle: q.dash, roughness, ...(q.stroke ? { strokeWidth: releasedWidth(q) } : {}) });
+  /** The colour of a thing with its words; null: there is none for both. */
+  const inkOf = (q: PaintedShape, words: readonly PaintedText[], on?: readonly string[]): string | null => {
+    const ink = inkForBoth(q, words, on);
+    if (ink !== null && (ink !== (q.stroke ?? 'transparent') || words.some((w) => w.color !== labelColor({ strokeColor: ink })))) notes.add(ONE_COLOUR);
+    return ink;
+  };
+
+  // The boxes; a mind map's by their place in the text (they may share a name).
+  const nodes: Fields[] = [], walk = (v: unknown): void => { if (isFields(v)) { nodes.push(v); listOf(v.children).forEach(walk); } };
+  walk(op.root);
+  const boxes = new Map<string, DrawElement>();
+  for (const [thing, { shapes, words, text }] of things) {
+    if (isLineSection(thing.section)) continue;
+    const node = op.op === 'mindmap' ? nodes.shift() : undefined;
+    if (op.op === 'mindmap' && closedUp(String(node?.label ?? '')) !== text) return null;
+    const key = names.of(node ? node.key : plainId(/^[nsp]:(.+)$/s.exec(thing.mark ?? '')?.[1] ?? '')), made = keyed.get(String(key));
+    const outline = shapes.filter((q) => !/\bactor-line\b/.test(q.part.role)), main = outline.find((q) => q.fill !== null) ?? outline[0];
+    if (!main || !made || (main.stroke === null && !canDropStroke(made.type))) return null;
+    // (A line or a fill of its that is only mended, to be seen where it is, goes with the rest.)
+    if (outline.some((q) => (q.stroke !== null && ((q.stroke !== main.stroke && writtenItself(q.part.stroke)) || q.dash !== main.dash || (q.width !== main.width && !/\bdivider\b/.test(q.part.role)))) || (q.fill !== null && q.fill !== main.fill && writtenItself(q.part.fill)))) return null;
+    // (A person's name is under it in the picture, on it in konai's.)
+    const ink = inkOf(main, words, outline.some((q) => /\bactor-man\b/.test(q.part.role)) && !main.paper && main.ground ? [main.ground] : undefined);
+    if (ink === null) return null;
+    const backgroundColor = releasedFill(main);
+    looks.set(made, { ...line(main, ink), backgroundColor, ...(main.paper && backgroundColor === 'transparent' ? {} : { fillStyle: main.fillStyle, ...(main.fillDensity === undefined ? {} : { fillDensity: main.fillDensity }), ...(main.fillAngle === undefined ? {} : { fillAngle: main.fillAngle }) }) });
+    boxes.set(thing.id, made);
+    const life = shapes.find((q) => /\bactor-line\b/.test(q.part.role)), led = keyed.get(`${String(key)}.life`);
+    if (life?.stroke && led) looks.set(led, line(life));
+  }
+  // The lines: a sequence's in their order, a mind map's by the box they go to, the others by name.
+  const arrows = elements.filter((e) => e.type === 'arrow');
+  for (const [thing, { shapes, words }] of things) {
+    if (!isLineSection(thing.section)) continue;
+    const child = boxes.get(thing.id.replace(/^edge:/, ''))?.id;
+    const made = op.op === 'sequence' ? arrows.shift() : op.op === 'mindmap' ? elements.find((e) => isLinear(e) && child !== undefined && e.endBinding?.elementId === child) : keyed.get(names.after((thing.mark ?? '').replace(/^e:/, '')));
+    const way = shapes.find((q) => !/\b(marker|arrowhead)\b/.test(q.part.role));
+    if (!way?.stroke || !made || !isLinear(made)) return null;
+    if (shapes.some((q) => (q.stroke !== null && q.stroke !== way.stroke && writtenItself(q.part.stroke)) || (q !== way && q.fill !== null && !q.paper && q.fill !== way.stroke && writtenItself(q.part.fill)))) return null;
+    const ink = inkOf(way, [...words, ...(labels.get(thing.id) ?? [])]);
+    if (ink === null) return null;
+    looks.set(made, line(way, ink));
+  }
+  return elements.every((e) => looks.has(e)) ? elements.map((e) => ({ ...e, ...looks.get(e) }) as DrawElement) : null;
 }
 
 /** The words of the picture that are in none of the shapes: said, not dropped in silence. */
@@ -256,7 +308,6 @@ function released(el: MermaidElement, ctx: ReleaseContext): Released | string {
   const parts = partsOrWhy(drawn);
   if (!parts.ok) return unreadable(parts);
   if (!parts.parts.length) return 'the text says nothing to draw';
-  const painted = paintMermaid(parts.parts, el, ctx.paper, Math.min(el.width / parts.width, el.height / parts.height));
   const keys = new Set(ctx.others.flatMap((e) => (e.key === undefined ? [] : [e.key])));
   const outer = el.groupIds ?? [];
   const inPlace = (made: DrawElement): DrawElement => ({
@@ -265,19 +316,26 @@ function released(el: MermaidElement, ctx: ReleaseContext): Released | string {
   });
 
   const read = drawn.kind === 'state' || drawn.kind === 'class' ? null : mermaidShapes(el.code);
-  if (read?.ok && plainLook(el, parts) && sameThings(read.op, parts)) {
+  if (read?.ok && plainWords(el, parts) && sameThings(read.op, parts)) {
     const names = new Names(keys);
-    const done = ctx.draw({ ...renamed(read.op, names, ctx.kinds, keys), ...roomFor(read.op, ctx.measure) }, { ...DEFAULT_STYLE, strokeColor: el.strokeColor });
-    if (typeof done !== 'string' && done.elements.length && saysAll(read.op, parts, done.elements, ctx.measure) && sameColours(painted, done.elements, names.of)) {
-      const from = unionOuterBounds(done.elements), to = outerBounds(el);
-      const moved = from ? done.elements.map((e) => move(e, to.x - from.x, to.y - from.y)) : done.elements;
+    const font = el.labelFont ?? DEFAULT_FONT, done = ctx.draw({ ...renamed(read.op, names, ctx.kinds, keys), ...roomFor(read.op, ctx.measure, font, el.labelSize) }, { ...DEFAULT_STYLE, strokeColor: el.strokeColor }, font);
+    // (One that says no size — of before — has konai's own sizes now.)
+    const shapes = typeof done === 'string' ? [] : el.labelSize === undefined ? wordsInFont(done.elements, font) : wordsSized(wordsInFont(done.elements, font), el.labelSize, madeFor(read.op), ctx.measure);
+    let made: DrawElement[] | null = null;
+    const changed = new Set<string>();
+    if (shapes.length && saysAll(read.op, parts, shapes, ctx.measure)) made = dressed(read.op, paintMermaid(parts.parts, el, ctx.paper), shapes, el.roughness, names, changed);
+    if (made && typeof done !== 'string') {
+      const from = unionOuterBounds(made), to = outerBounds(el);
+      const moved = from ? made.map((e) => move(e, to.x - from.x, to.y - from.y)) : made;
       const elements = moved.map(inPlace);
-      const notes = [...read.notes.map((n) => n.replace(/^mermaid: /, '')), ...names.notes(read.names ?? [...idsOf(parts)].map((id) => [id, plainId(id)] as const))];
+      if (parts.parts.some((p) => p.type === 'text' && styledWords(p))) changed.add(STYLED_WORDS);
+      const notes = [...unlooked(read.notes), ...[...changed].map((n) => `${RELEASE_NOTES.looks}${n}`), ...names.notes(read.names ?? [...idsOf(parts)].map((id) => [id, plainId(id)] as const))];
       const kind = done.kinds?.at(-1);
       return { elements: updateBoundArrows(elements), notes, ...(kind ? { kind } : {}), ...(done.direction ? { direction: done.direction } : {}) };
     }
   }
 
+  const painted = paintMermaid(parts.parts, el, ctx.paper, Math.min(el.width / parts.width, el.height / parts.height));
   const apart = takeApart({ width: parts.width, height: parts.height, painted }, el, { paper: ctx.paper, measure: ctx.measure, rng: ctx.rng });
   const names = new Names(keys);
   names.give(apart.elements.flatMap((e) => (e.key === undefined || /[>#]|\.(life|end)$/.test(e.key) ? [] : [e.key])));
