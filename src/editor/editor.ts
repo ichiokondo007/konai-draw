@@ -543,6 +543,8 @@ export interface Editor {
   keepDropped(): void;
   /** The person chose not to save (dropWork), and the drawing has not changed since. */
   droppedStill(): boolean;
+  /** Nothing would be lost if the window went now: there is nothing unsaved, or the app has it — pictures too —, or the person gave it up. */
+  workSafe(): boolean;
   /**
    * The bar that tells of changes that were not saved (noticeBar.ts) — it stays until it is closed, or what it
    * speaks of is over. `untilChanged`: it goes once something is drawn or the drawing is saved. `actions`: its
@@ -552,8 +554,8 @@ export interface Editor {
   hideNotice(): void;
   /** The bar looks whether what it speaks of is over (called with every change of the drawing's name or state). */
   watchNotice(): void;
-  /** Whether the window may be closed: a file's drawing with unsaved changes is asked about (save, do not save, stay). */
-  mayClose(waiting?: () => void): Promise<boolean>;
+  /** Whether the window may be closed: a file's drawing with unsaved changes, and any drawing the app could not keep, is asked about (save, do not save, stay). `atEnd`: the system ends the session — only what could not be kept is. */
+  mayClose(waiting?: () => void, atEnd?: boolean): Promise<boolean>;
   /** The window said it may close, and stays after all (another window's person cancelled 終了). */
   closeKept(): void;
   /** 保存済みの中身に戻す: the drawing of a file goes back to what the file holds, after the person said so. */
@@ -1064,6 +1066,8 @@ export function createEditor(): Editor {
   let workTouched = false, workFrom = 0;
   /** `state.edits` when the work was last written (-1: not yet): a write after nothing but the view moved leaves the time of the last change as it is. */
   let workWritten = -1;
+  /** That write went without a picture of the drawing's (it could not be written, or came meanwhile): the drawing is not wholly kept. */
+  let workLacks = false;
   /** `state.edits` when the work was given up (-1: it was not): nothing is written while the drawing is as it was then (see dropWork). */
   let droppedAt = -1;
   /** Counts the works given up (dropWork): a write that was under way then is of a work that is no more, and goes no further. */
@@ -1128,6 +1132,7 @@ export function createEditor(): Editor {
     workTouched = false;
     workFrom = state.edits;
     workWritten = -1;
+    workLacks = false;
     droppedAt = -1;
     autosavedImages.clear();
     if (next.work) {
@@ -1187,21 +1192,27 @@ export function createEditor(): Editor {
       }
     }
     const id = workId;
-    const files = images.files();
+    const files = images.files(), sent = new Set<string>();
     for (const el of state.elements) {
-      if (el.type !== 'image' || autosavedImages.has(el.fileId) || !files[el.fileId]) continue;
-      autosavedImages.add(el.fileId);
-      await api.workImage(id, el.fileId, files[el.fileId]);
+      if (el.type !== 'image' || autosavedImages.has(el.fileId) || sent.has(el.fileId) || !files[el.fileId]) continue;
+      sent.add(el.fileId);
+      const put = await api.workImage(id, el.fileId, files[el.fileId]);
       if (no !== workNo) return false;
       // (Given up meanwhile. Should the drawing be kept after all, that is another work, with all its pictures.)
       if (given !== drops) return true;
+      // (One that could not be written is handed over again with the next write.)
+      if (put) autosavedImages.add(el.fileId);
     }
     // With its file, and whether it is saved there: the drawing comes back with its file (core/reopen.ts).
     // (The text is taken and handed over in one go: it is this work's drawing, as it is now.)
-    const edits = state.edits;
+    const edits = state.edits, all = images.files();
+    const lacks = state.elements.some((el) => el.type === 'image' && !autosavedImages.has(el.fileId) && !!all[el.fileId]);
     const written = await api.workWrite(id, serialize(state.elements, appStateNow()), saidNow());
     if (no !== workNo) return false;
-    if (written && given === drops) workWritten = edits;
+    if (written && given === drops) {
+      workWritten = edits;
+      workLacks = lacks;
+    }
     return true;
   }
 
@@ -1220,12 +1231,12 @@ export function createEditor(): Editor {
     clearTimeout(autosaveTimer);
     await writeAutosave();
     if (no !== workNo) return 'replaced';
-    return workId !== null && workWritten >= edits ? 'kept' : 'lost';
+    return workId !== null && workWritten >= edits && !workLacks ? 'kept' : 'lost';
   }
 
   /**
    * The person chose not to save (asked as the window closes: app.ts `mayClose`): the work — the file's changes
-   * that are not saved — is taken away, as when another drawing takes the place of one given up (leaveWork), and
+   * that are not saved, or a draft that could not be kept as it is — is taken away, as when another drawing takes the place of one given up (leaveWork), and
    * the closing window's last write does not make it again. Should the window stay after all and something more
    * be drawn, that is kept as ever: a work of its own.
    */
@@ -1233,6 +1244,8 @@ export function createEditor(): Editor {
     if (!api) return;
     clearTimeout(autosaveTimer);
     const left = workId;
+    // (Should the window stay after all, a draft goes on under the name it has.)
+    if (!state.filePath) nameToBear = workName;
     droppedAt = state.edits;
     drops++;
     workId = null;
@@ -1302,8 +1315,10 @@ export function createEditor(): Editor {
     updateTitle();
   }
 
-  /** The open drawing is in its work as it is now: the last write of it was done. */
-  const workUpToDate = (): boolean => workId !== null && workWritten === state.edits;
+  /** The open drawing is in its work as it is now: the last write of it was done, with all its pictures. */
+  const workUpToDate = (): boolean => workId !== null && workWritten === state.edits && !workLacks;
+  const droppedStill = (): boolean => droppedAt !== -1 && droppedAt === state.edits;
+  const workSafe = (): boolean => droppedStill() || !(state.filePath ? state.dirty : workKept()) || workUpToDate();
 
   const sceneText = () => serialize(state.elements, appStateNow(), images.files());
 
@@ -1498,7 +1513,7 @@ export function createEditor(): Editor {
     pickWork: notInstalled('pickWork'),
     closeWorks: () => undefined,
     worksShown: () => false,
-    ask, asking: () => questions > 0, dropWork, keepDropped, droppedStill: () => droppedAt !== -1 && droppedAt === state.edits,
+    ask, asking: () => questions > 0, dropWork, keepDropped, droppedStill, workSafe,
     showNotice: () => undefined, hideNotice: () => undefined, watchNotice: () => undefined,
     mayClose: notInstalled('mayClose'), closeKept: notInstalled('closeKept'), revertToSaved: notInstalled('revertToSaved'),
     openFile: notInstalled('openFile'), openAsked: notInstalled('openAsked'),

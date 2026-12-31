@@ -127,8 +127,8 @@ export interface Works {
    * Resolves to the works found saved.
    */
   settleSaved(saved: (file: string, revision: string) => Promise<boolean>): Promise<string[]>;
-  /** One picture of work `id`, written once. */
-  image(id: string, fileId: string, entry: { mimeType: string; dataURL: string }): Promise<void>;
+  /** One picture of work `id`, written once. False when it is not there after this (it could not be written, or the work is no more). */
+  image(id: string, fileId: string, entry: { mimeType: string; dataURL: string }): Promise<boolean>;
   /** The drawing of work `id` with its pictures put back, and its meta when that speaks of this drawing (null: not believed, or none). Null: no such work. Pictures the drawing no longer uses are taken away. */
   read(id: string): Promise<{ text: string; meta: WorkMeta | null } | null>;
   /**
@@ -550,21 +550,23 @@ export function createWorks(userData: string, how: WorksHow = {}): Works {
     },
 
     image(id, fileId, entry) {
-      if (!isWorkId(id)) return Promise.resolve();
+      if (!isWorkId(id)) return Promise.resolve(false);
       return turns.take(id, async () => {
-        if (gone.has(id)) return;
+        if (gone.has(id)) return false;
         const file = path.join(dirOf(id), IMAGES, imageName(fileId));
         try {
           await fs.access(file);
-          return;
+          return true;
         } catch {
           // Not written yet.
         }
         try {
           await fs.mkdir(path.dirname(file), { recursive: true });
           await put(file, JSON.stringify({ mimeType: entry.mimeType, dataURL: entry.dataURL }));
+          return true;
         } catch {
-          // Best effort, like the drawing's.
+          // Best effort, like the drawing's — and told, like the drawing's.
+          return false;
         }
       });
     },

@@ -55,9 +55,9 @@ const path = require('node:path');
 const step = process.env.KONAI_STEP, profile = process.env.KONAI_PROFILE, work = process.env.KONAI_REOPEN_WORK;
 if (!step || !profile || !work) throw new Error('KONAI_STEP, KONAI_PROFILE and KONAI_REOPEN_WORK are required');
 app.setPath('userData', profile);
-const stub = { nextSave: null, nextOpen: null, saveAsked: 0, asked: 0 };
-// "Unsaved changes": cancelled, and counted.
-dialog.showMessageBox = async () => { stub.asked++; return { response: 2 }; };
+const stub = { nextSave: null, nextOpen: null, saveAsked: 0, asked: 0, answer: 2 };
+// "Unsaved changes": answered with `answer` (2: cancelled), and counted.
+dialog.showMessageBox = async () => { stub.asked++; return { response: stub.answer }; };
 dialog.showOpenDialog = async () => stub.nextOpen ?? { canceled: true, filePaths: [] };
 dialog.showSaveDialog = async () => { stub.saveAsked++; return stub.nextSave ?? { canceled: true }; };
 dialog.showErrorBox = () => undefined;
@@ -367,14 +367,17 @@ app.whenReady().then(async () => {
   check('the page reported no errors or warnings', unexpected.length === 0, unexpected.join(' | '));
   if (unexpected.length) console.log(`PROBLEMS ${unexpected.join(' | ')}`);
   // The end. A person closing the window: nothing is unsaved in a file here, so nobody is asked — the page writes
-  // what it keeps by itself, then the window goes and the app quits. The system ending the app: nobody is asked
+  // what it keeps by itself, then the window goes and the app quits. (held, broken: what was drawn is kept nowhere —
+  // asked about, and given up.) The system ending the app: nobody is asked
   // though a file's drawing has unsaved changes; the page writes, the app is gone, the changes are kept.
-  const asked = stub.asked;
+  const asked = stub.asked, unkept = step === 'held' || step === 'broken';
+  if (unkept) stub.answer = 1;
   const atEnd = () => {
     // held: the closing wrote nothing either.
     if ((step === 'held' || step === 'broken') && !nothingWritten()) { console.log('FAIL closing the window before the start is over writes no autosave'); failures.push('held'); }
     else if (step === 'held' || step === 'broken') console.log('ok   closing the window before the start is over writes no autosave');
     if (ending === 'system') check('the system ends the app with unsaved changes of a file: nobody is asked, and the changes are kept by the app (not written to the file)', stub.asked === asked && noted()?.dirty === true, JSON.stringify([stub.asked - asked, noted()]));
+    else if (unkept) check('closing the window asked about the drawing that is kept nowhere, once', stub.asked === asked + 1, String(stub.asked - asked));
     else check('closing the window asked nothing (nothing of a file was unsaved)', stub.asked === asked, String(stub.asked - asked));
     console.log(`END ${failures.length} failed`);
     app.exit(failures.length ? 1 : 0);

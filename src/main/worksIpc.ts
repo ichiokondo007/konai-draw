@@ -213,10 +213,10 @@ export function registerWorksIpc(host: WorksHost): WorksIpc {
     });
   });
 
-  ipcMain.handle('work-image', async (e, id: unknown, fileId: unknown, entry: unknown): Promise<void> => {
-    if (!isWorkId(id) || holders.get(id) !== e.sender.id) return;
-    if (typeof fileId !== 'string' || !fileId || !isRecord(entry) || typeof entry.mimeType !== 'string' || typeof entry.dataURL !== 'string') return;
-    await works().image(id, fileId, { mimeType: entry.mimeType, dataURL: entry.dataURL });
+  ipcMain.handle('work-image', async (e, id: unknown, fileId: unknown, entry: unknown): Promise<boolean> => {
+    if (!isWorkId(id) || holders.get(id) !== e.sender.id) return false;
+    if (typeof fileId !== 'string' || !fileId || !isRecord(entry) || typeof entry.mimeType !== 'string' || typeof entry.dataURL !== 'string') return false;
+    return works().image(id, fileId, { mimeType: entry.mimeType, dataURL: entry.dataURL });
   });
 
   ipcMain.handle('works-list', listed);

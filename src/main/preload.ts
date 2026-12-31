@@ -52,12 +52,12 @@ const api: KonaiApi = {
   confirmMermaid: (what) => ipcRenderer.invoke('confirm-mermaid', what),
   revertFile: (file) => ipcRenderer.invoke('revert-file', file),
   /** The window is to be closed: the page says at once that it heard, then whether it may be (what it throws counts as yes: never a window that cannot be closed). */
-  onCloseAsked: (callback) => ipcRenderer.on('close-asked', async (_e, n: number) => {
+  onCloseAsked: (callback) => ipcRenderer.on('close-asked', async (_e, n: number, atEnd: boolean) => {
     // (Heard late — the window is closing unasked by now: nothing is asked.)
     if (!(await ipcRenderer.invoke('close-heard', n).catch(() => false))) return;
     let may = true;
     try {
-      may = await callback(() => ipcRenderer.send('close-waiting', n));
+      may = await callback(() => ipcRenderer.send('close-waiting', n), atEnd);
     } finally {
       ipcRenderer.send('close-answer', n, may);
     }
@@ -65,10 +65,11 @@ const api: KonaiApi = {
   onCloseKept: (callback) => ipcRenderer.on('close-kept', () => callback()),
   /** Register the function that saves everything before the window closes. */
   onFlush: (callback) => ipcRenderer.on('flush', async () => {
+    let safe: boolean | null = null;
     try {
-      await callback();
+      safe = await callback((now) => ipcRenderer.send('flushing', now));
     } finally {
-      ipcRenderer.send('flushed');
+      ipcRenderer.send('flushed', safe);
     }
   }),
   // The asset library: paths relative to the root the user chose; the main process checks every one.
