@@ -287,6 +287,12 @@ module.exports = async function mermaidElement(ctx) {
     await js(`document.getElementById('canvas').focus()`);
     await key('z', ['control']);
     check('mermaid words: … and back', JSON.stringify(await els()) === JSON.stringify(was));
+    // Set by operations: the characters of the font are asked for (the words are drawn in it once they came).
+    const klee = () => js(`document.fonts.check('20px "Klee One"', '注文保存在庫')`), before = await klee();
+    await js(`window.__konaiDebug.applyOps([{ op: 'update', id: 'plan', set: { labelFont: 'klee-one' } }]); 0`);
+    await soon('mermaid words: a font set by an operation is fetched for the words', `document.fonts.check('20px "Klee One"', '注文保存在庫')`);
+    check('mermaid words: … it was not there before', !before);
+    await undo(1);
     await select('sized');
     check('mermaid words: a text that says its size and a colour: the panel says that both stay', (await panel()).endsWith('|文に書いた色と大きさはそのままです'), await panel());
     await shot('words-said.png');
