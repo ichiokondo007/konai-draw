@@ -128,8 +128,12 @@ test('a line with its head drawn in the same stroke is an arrow to the head’s 
   // Out to one side and straight across to the other; drawn upward.
   const across = sketchedLine(byHand([[100, 220], [100, 40], [82, 66], [118, 66]], false));
   assert.ok(across?.arrow && Math.hypot(across.to[0] - 100, across.to[1] - 40) < 5);
-  // One side only (a tick), a head pointing forward, a head as long as the line: none.
-  assert.equal(sketchedLine(byHand([[20, 100], [220, 100], [195, 80]], false)), null, 'one side');
+  // To one side only (issue #74).
+  const one = sketchedLine(byHand([[20, 100], [220, 100], [195, 80]], false));
+  assert.ok(one?.arrow && Math.hypot(one.to[0] - 220, one.to[1] - 100) < 5 && Math.hypot(one.from[0] - 20, one.from[1] - 100) < 4);
+  // With Shift the stroke is only its corners.
+  assert.ok(sketchedLine([[20, 100], [220, 100], [195, 80]])?.arrow);
+  // A head pointing forward, a head as long as the line: none.
   assert.equal(sketchedLine(byHand([[20, 100], [220, 100], [245, 80], [220, 100], [245, 120]], false)), null, 'forward');
   assert.equal(sketchedLine(byHand([[20, 100], [120, 100], [40, 60], [120, 100], [40, 140]], false)), null, 'too long');
   // A head gone over again and again (seven corners) is a scribble; over once more (six) it is a head.

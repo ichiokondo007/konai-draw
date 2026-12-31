@@ -728,12 +728,24 @@ export function installPointer(editor: Editor): void {
           }
           if (end.kind === 'open') {
             // Straight: a line, or an arrow when its head was drawn with it. Anything else: nothing, and the toast says how.
-            const line = sketchedLine(stroke);
+            const line = sketchedLine(stroke, 1 / state.view.zoom);
             if (!line) { editor.toast(NOT_CLOSED); break; }
             const made = sizeFromDrag(createElement(line.arrow ? 'arrow' : 'line', line.from[0], line.from[1], state.currentStyle), line.from[0], line.from[1], line.to[0], line.to[1]);
-            editor.setElements([...state.elements, made]);
-            // A line keeps the tool, so its head can be drawn next.
-            if (line.arrow) handBack(made.id);
+            if (!line.arrow || !isLinear(made)) {
+              // A line keeps the tool, so its head can be drawn next.
+              editor.setElements([...state.elements, made]);
+              editor.commit();
+              break;
+            }
+            // As a triangle: the pen line as drawn first, then the arrow, a step of its own (undo gives the line as drawn).
+            const { x, y, width, height, points } = done.el;
+            const hand: DrawElement = { ...createElement('freedraw', x, y, state.currentStyle), id: made.id, width, height, points };
+            const { arrowheadSize } = state.currentLineStyle;
+            const arrow: DrawElement = { ...made, endArrowhead: 'triangle', ...(arrowheadSize === 'medium' ? {} : { arrowheadSize }) };
+            editor.setElements([...state.elements, hand]);
+            handBack(arrow.id);
+            editor.commit();
+            editor.setElements(state.elements.map((el) => (el.id === arrow.id ? arrow : el)));
             editor.commit();
             break;
           }
