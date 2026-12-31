@@ -50,6 +50,19 @@ export function installShapePicker(editor: Editor): void {
     return shapes.every((s) => s === shapes[0]) ? shapes[0] : 'mixed';
   };
 
+  // A triangle's direction, under the shapes (shown by the panel while triangles are chosen).
+  $('triangle-direction-row').addEventListener('click', (e) => {
+    const button = e.target instanceof Element ? e.target.closest('button') : null;
+    const direction = button instanceof HTMLButtonElement ? button.dataset.direction : undefined;
+    if (!direction || editor.action) return;
+    if (editor.editing) editor.finishEditing();
+    const r = editor.applyOps([...state.selectedIds].map((id) => ({ op: 'update', id, set: { direction } })));
+    if (!r.ok) editor.toast('向きを変えられませんでした');
+    editor.updateUi();
+    editor.requestDraw();
+    canvas.focus();
+  });
+
   row.addEventListener('click', (e) => {
     const button = e.target instanceof Element ? e.target.closest('button') : null;
     const name = button instanceof HTMLButtonElement ? button.dataset.shapeName : undefined;

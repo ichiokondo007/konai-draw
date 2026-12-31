@@ -20,7 +20,7 @@ import { FREESHAPE_FORMS } from './freeshapeForm.ts';
 import { readGroupIds } from './groups.ts';
 import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import { isEffectKind } from './effects.ts';
-import { isBoxShape } from './shapes.ts';
+import { isBoxShape, triangleDirection } from './shapes.ts';
 import { readTable } from './table.ts';
 import { readMermaid } from './mermaidElement.ts';
 import { isThemeId } from './theme.ts';
@@ -291,7 +291,9 @@ function cleanElementBody(raw: unknown): DrawElement | null {
   }
   // A rectangle, diamond or ellipse. Fills on any other type are dropped. A rectangle may be drawn as another
   // shape (one of shapes.ts's); an unknown one, or one on an ellipse or diamond, is dropped: a plain shape.
-  return { ...el, type, ...fillsField(raw), ...readLabelFields(raw), ...(type === 'rectangle' && isBoxShape(raw.shape) ? { shape: raw.shape } : {}), ...readPorts(raw) };
+  return { ...el, type, ...fillsField(raw), ...readLabelFields(raw), ...(type === 'rectangle' && isBoxShape(raw.shape) ? { shape: raw.shape } : {}),
+    // A triangle's direction when it is not up; on anything else, or unknown, it is dropped.
+    ...(type === 'rectangle' && raw.shape === 'triangle' && triangleDirection(raw.direction) && raw.direction !== 'up' ? { direction: triangleDirection(raw.direction) } : {}), ...readPorts(raw) };
 }
 
 export function parse(text: string): ParseResult {

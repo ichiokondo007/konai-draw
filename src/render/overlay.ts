@@ -80,7 +80,7 @@ export function drawBindTarget(ctx: CanvasRenderingContext2D, view: View, el: Dr
     ctx.ellipse(cx, cy, w / 2, h / 2, 0, 0, 2 * Math.PI);
   } else if (el.type === 'rectangle' && el.shape) {
     // A rectangle drawn as another shape: its own outline.
-    shapeOutline(el.shape, { x, y, width: w, height: h }).forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+    shapeOutline(el.shape, { x, y, width: w, height: h }, el.direction).forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
     ctx.closePath();
   } else if (el.type === 'diamond') {
     ctx.moveTo(cx, y);

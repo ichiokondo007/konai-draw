@@ -1260,6 +1260,34 @@
       },
       "labelSize": 20,
       "labelFont": "konai-font"
+    },
+    {
+      "id": "triangle-1",
+      "type": "rectangle",
+      "x": 560,
+      "y": 680,
+      "width": 140,
+      "height": 120,
+      "angle": 0,
+      "seed": 127,
+      "strokeColor": "#e03131",
+      "backgroundColor": "#ffc9c9",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "rounded": false,
+      "opacity": 100,
+      "fills": [],
+      "labels": {
+        "center": "D30V30F5\n12V→5V",
+        "topRight": "VOUT",
+        "bottomLeft": "GND"
+      },
+      "labelSize": 20,
+      "labelFont": "konai-font",
+      "shape": "triangle",
+      "direction": "down"
     }
   ],
   "appState": {

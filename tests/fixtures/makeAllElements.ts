@@ -16,7 +16,7 @@ import { createEffect } from '../../src/core/effects.ts';
 import { createTable, updateCells } from '../../src/core/table.ts';
 import { createHighlight } from '../../src/core/highlight.ts';
 import { createMermaidElement } from '../../src/core/mermaidElement.ts';
-import type { AppState, BoxShape, CurveHandle, FillDensity, Port, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, MermaidElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import type { AppState, BoxShape, BraceDirection, CurveHandle, FillDensity, Port, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, MermaidElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -31,7 +31,7 @@ export const SAMPLE_FILES: Files = { [FILE_ID]: { mimeType: 'image/png', dataURL
  * Every field of an element type, optional ones included, except `groupIds` and `key`: most elements are in no
  * group, have no key and are no special shape, and a file leaves the fields out then. They are filled on some elements (see the entries).
  */
-type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape' | 'ports' | 'cornerRadius' | 'fillDensity' | 'fillAngle' | 'handles'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape; ports?: Port[]; cornerRadius?: number; fillDensity?: FillDensity; fillAngle?: number; handles?: (CurveHandle | null)[] }, 'groupIds' | 'key' | 'shape' | 'ports' | 'cornerRadius' | 'fillDensity' | 'fillAngle' | 'handles'>;
+type Full<T> = Required<Omit<T, 'groupIds' | 'key' | 'shape' | 'direction' | 'ports' | 'cornerRadius' | 'fillDensity' | 'fillAngle' | 'handles'>> & Pick<T & { groupIds?: string[]; key?: string; shape?: BoxShape; direction?: BraceDirection; ports?: Port[]; cornerRadius?: number; fillDensity?: FillDensity; fillAngle?: number; handles?: (CurveHandle | null)[] }, 'groupIds' | 'key' | 'shape' | 'direction' | 'ports' | 'cornerRadius' | 'fillDensity' | 'fillAngle' | 'handles'>;
 
 /**
  * One element of each kind with every field filled, optional ones included. Each entry is typed as
@@ -88,6 +88,8 @@ export interface FullElements {
   curve: Full<LinearElement>;
   /** An outline that is a curve: smooth points and one corner, filled, with texts (it keeps no hand points: its points are its own). */
   freeshapeCurve: Omit<Full<FreeshapeElement>, 'handPoints'>;
+  /** A rectangle drawn as a triangle, its point facing down. */
+  triangle: Full<ShapeElement>;
 }
 
 /** createElement draws ids and seeds from this; every element then gets a fixed id and seed anyway. */
@@ -267,6 +269,12 @@ export function fullElements(): FullElements {
       id: 'freeshape-3', seed: 126, width: 200, height: 120, points: [[0, 0], [100, -20], [200, 0], [180, 90], [20, 90]], form: 'curve', roundCorners: false,
       handles: [[-10, 30, 20, -30], [-30, 0, 30, 0], [-20, -30, 10, 30], null, [30, 10, -20, -30]], fills: [],
       ...SHAPE_LABELS,
+    },
+    triangle: {
+      ...createElement('rectangle', 560, 680, { strokeColor: '#e03131', backgroundColor: '#ffc9c9', fillStyle: 'solid', strokeWidth: 2, strokeStyle: 'solid', roughness: 1, rounded: false, opacity: 100 }, noRandom),
+      id: 'triangle-1', seed: 127, width: 140, height: 120, fills: [],
+      ...SHAPE_LABELS,
+      shape: 'triangle', direction: 'down',
     },
   };
 }

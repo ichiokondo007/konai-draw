@@ -137,7 +137,7 @@ flowchart LR
 | UI | `src/editor/library.ts` | `out/app.js` に含む | 素材ライブラリのドロワー（フォルダ変更・更新・パンくず・検索・タグ・大きさ・件数・カード・遅延読み込みのサムネイル）、クリック・ドラッグでの配置、「説明とタグを編集…」、`Ctrl+L` と「素材」ボタン、開いている間のツールバーの寄せ |
 | UI | `src/editor/colorPicker.ts` | `out/app.js` に含む | 色の画面（今の色のボタンから開く。15色・濃淡・16進コード・最近使った色）とスポイト（画面の飾り無しで描き直した色を拾う）。色の適用は `editor.applyStyle`（`panel.ts` が登録）を通す |
 | UI | `src/editor/fill.ts` | `out/app.js` に含む | 塗りつぶしツールのクリック（`editor.fillClick`）。既存の塗りの上なら塗り直し・Shift で消す。そうでなければ見えている範囲を飾り・既存の塗り・図形の背景なしで自前のキャンバスに描き、塗り広げ・輪郭・持ち主の選び方（`core/fill.ts`）で持ち主に塗りを足す。トースト、undo 1手、鍵 |
-| UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・楕円・ブロック矢印・自由図形）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
+| UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・楕円・三角形・ブロック矢印・自由図形・括弧）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
 | UI | `src/contextMenu.ts` | `out/app.js` に含む | 右クリックメニュー（「…」メニュー・図形の一覧も同じ部品。項目には絵を付けられる） |
 | UI | `src/imageStore.ts` | `out/app.js` に含む | 画像要素のデータと、描くためにデコードした `<img>` |
 | UI | `src/mermaidStore.ts` | `out/app.js` に含む | Mermaid 図要素を描ける形（線と文字の一覧）にして、文と `seed` が同じ間だけ覚える。Mermaid の読み込み中は `loading`、終わると描き直しを頼む。DOM なし。5.34 参照 |
@@ -197,6 +197,7 @@ flowchart LR
 | コア | `src/core/route.ts` | `out/app.js` に含む | 直線・矢印のルート（直交・曲線の点を両端から作る `routePoints`、丸い角と曲線の SVG パス `linePath`、曲がる位置の操作点 `bendHandle`・`bendAt`、直線に戻す `withRoute`、次のルートの検査 `readLineStyle`） |
 | コア | `src/core/arrowheads.ts` | `out/app.js` に含む | 矢じりの種類（`arrow`＝＜・`triangle`＝▲）と大きさ（`ARROWHEAD_SIZES` 15・30・45）の検査、線の上の矢じりの長さ `arrowheadLength` |
 | コア | `src/core/brace.ts` | `out/app.js` に含む | 括弧（作成 `createBrace`、向きの検査 `readBraceStyle`、箱いっぱいの形 `bracePath`（rough.js 用の SVG パス）と `braceOutline`（クリック・消しゴム用の折れ線）） |
+| コア | `src/core/sketch.ts` | `out/app.js` に含む | 自由図形ツールの線の読み取り（三角形 `sketchedTriangle`・`triangleFrom`、線と 1 筆の矢印 `sketchedLine`、線の端の矢じり `headedLine`・`withHead`）。迷う形は何にもしない |
 | コア | `src/core/freeshapeForm.ts` | `out/app.js` に含む | 自由図形の形（直線 `straighten`・直交 `orthogonalize`・楕円 `fitEllipse`・作り直し `reform`、丸い角と楕円の輪郭 `freeshapePath`、次の形の検査 `readFreeshapeStyle`、知らせ `formToast`） |
 | コア | `src/core/bezier.ts` | `out/app.js` に含む | 点と腕で決まる曲線（腕の検査 `readHandles`、区間の 4 点 `stretch`、折れ線にした道筋 `flattenCurve`、SVG パス `curvePath`、なめらかな腕 `smoothHandles`、区間を割る `splitStretch`、点を外す `withoutPoint`、腕を動かす `withHandleMoved`、大きさ・回転 `scaledHandles`・`turnedHandles`、パスから読む `curveFromPath`） |
 | コア | `src/core/curveShape.ts` | `out/app.js` に含む | 曲線の輪郭を持つ自由図形（図形をその場で変える `toFreeCurve`、囲む雲 `cloudAround`、点と腕の操作 `outlineDots`・`insertOutlinePoint`・`moveOutlinePoint`・`removeOutlinePoint`・`outlineHandleDots`・`moveOutlineHandle`・`toggleOutlinePoint`） |
@@ -447,6 +448,7 @@ sequenceDiagram
 - 当たり判定：背景があれば点の多角形の内側（`insidePolygon`、偶奇規則）、無ければ輪郭（最後の点から最初の点への辺も）の近く。消しゴム（`eraserHits`）は背景があっても輪郭の近くだけ。
 - 接続線・塗り：`isBindable`（箱で `gauge`・面積を計算。短い辺 160 以下は内側どこでも、大きいものは縁の近く）と `canHoldFills`（`chooseOwner` は回転後の箱で選ぶ）に入る。中にある図形とは無関係で、一緒には動かない。
 - パネル：四角と同じ項目から「角」を除き、「形」を足す（`STYLE_SECTIONS.freeshape`）。形以外の次のスタイルは `currentStyle`、形と角（`roundCorners`）は `currentFreeshapeStyle`（設定に保存）。「角」の行は形が直線・直交のときだけ出す。
+- 読み取り（`src/core/sketch.ts`、離したとき）：閉じた線が 3 辺の三角形（1 辺が水平か垂直から 15° 以内、頂点が底辺の中ほどの上）なら三角形の図形（`shape: 'triangle'`、向きは `direction`）にする（形が楕円・曲線のときはしない。undo で描いたままの形）。閉じない線がまっすぐなら線、先に矢じりを続けて描いていれば矢印。線の端（16px 以内）に描いた「く」の字は、その線を矢印にする。ほかは今までどおり。
 - Shift：描いている間、`stepFreeshape`（`freeshape.ts`）が Shift の押された点（アンカー、`draw` 操作の `anchor`）から今の点までをまっすぐな辺にする（アンカーより後の点を捨てて今の点を置く）。離すとその辺が決まり、続きは手描き。
 - 重なり順：描いた自由図形は `placeEnclosure` で、回転後の箱が自分の箱に収まる要素のうちいちばん下のものの直下に入る（背景で中のアイコンを隠さない）。何も囲まなければ一番上。
 - 形（`src/core/freeshapeForm.ts`）：要素は `form`（`hand`・`straight`・`orthogonal`）と、`hand` 以外のとき手描きの元の点 `handPoints` を持ち、`points` は見えている形。`reform(el, form)` が元の点から作り直す。直線は閉じた輪郭の RDP（`simplifyClosed`、許容値は対角線の 3.5%・3〜15、始点を過ぎた描き終わりは先に切る）。直交はその角で辺を分け、斜めの辺だけを半分の許容値で細かく見直し、許容値の 1.5 倍より短いかけらと、両隣の辺が 1.5 倍以上長い斜めの辺（丸い角）は辺にせず、±20° 以内の辺を水平・垂直の続きにまとめ、各辺の位置を元の点（両端 15% を除く）の平均で決めて交点を頂点にする。4辺未満・長さ 0 の辺・自己交差・面積の大きな変化は失敗で、直交の失敗は直線に、直線の失敗は手描きに戻る（`formToast` の知らせ）。楕円（`fitEllipse`）は線の長さで重みづけした重心と分散の主軸、主軸の座標系での `p·u² + q·v² = 1` の最小二乗で当てはめ、正規化した半径の誤差が平均 0.06・最大 0.2 を超えれば失敗（形は変えない）。短軸÷長軸 0.9 以上は真円、水平・垂直から 10° 以内は傾きなしにして 64 点にする。直線・直交は `roundCorners` で角を丸める（四角と同じく隣の辺の短いほうの 25%、最大 32）。楕円・丸い角は `freeshapePath` の SVG パスを rough.js の `path` で描く。`rounded` は自由図形では使わない（既存の図形の多くが `true` を持つため）。回転した図形は箱の中心が動く分だけ戻し、見た目の位置を保つ。パネル・スタイルの貼り付け（`applyStyleTo`）・離したとき（次の形が手描き以外）に効く。`fitToBox` は `handPoints` も同じに伸ばす。描画は手描き以外なら rough.js の `polygon`（角を保つ）。
@@ -902,7 +904,7 @@ sequenceDiagram
 
 ### 5.21 箱の形
 
-設計：`docs/superpowers/specs/2026-12-15-more-shapes-design.md`。LLM が役割を形で伝えられるように、四角・楕円・ひし形に 8 つ足した（`cylinder`・`cloud`・`person`・`document`・`hexagon`・`parallelogram`・`trapezoid`・`pill`）。
+設計：`docs/superpowers/specs/2026-12-15-more-shapes-design.md`。LLM が役割を形で伝えられるように、四角・楕円・ひし形に 8 つ足した（`cylinder`・`cloud`・`person`・`document`・`hexagon`・`parallelogram`・`trapezoid`・`pill`）。後から `triangle`（三角形。向きは要素の `direction`、上向きは書かない）を足した。
 
 - **データ**：足した 8 つは、四角（`type: 'rectangle'`）の任意の項目 `shape`。ファイルの版は 2 のまま。知らない値・四角以外の `shape` は読むときに捨てる。この項目を知らない古いアプリでは四角として見える（位置・ラベル・線・`key` はそのまま）。楕円・ひし形は今までどおり別の種類。
 - **定義は `core/shapes.ts` だけ**：形を足す・直すのはこのファイルだけで済む。一覧 `SHAPE_CATALOG`（表示の順）、`shapeParts(形, 箱)`（描く道筋。SVG のパス）、`shapeOutline`（輪郭の多角形。中心が内側にあり、中心からの半直線と 1 回だけ交わる）、`shapeTextBox`（中央のラベルの範囲）。

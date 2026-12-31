@@ -1443,7 +1443,7 @@ module.exports = async (ctx) => {
     await key('v');
     await clickAt(...await centre('#shape-menu-button'));
     const items = await js(`[...document.querySelectorAll('#shape-menu [data-item]')].map((b) => [b.dataset.item, !!b.querySelector('svg'), b.textContent])`);
-    check('the ▾ opens the list of the six shapes and 表, each with its picture', await listOpen() && items.map((i) => i[0]).join() === 'rectangle,diamond,ellipse,blockArrow,freeshape,brace,table' && items.every((i) => i[1]) && items[3][2].includes('ブロック矢印') && items[4][2].includes('自由図形') && items[5][2].includes('括弧') && items[6][2].includes('表'), JSON.stringify(items));
+    check('the ▾ opens the list of the seven shapes and 表, each with its picture', await listOpen() && items.map((i) => i[0]).join() === 'rectangle,diamond,ellipse,triangle,blockArrow,freeshape,brace,table' && items.every((i) => i[1]) && items[3][2].includes('三角形') && items[4][2].includes('ブロック矢印') && items[5][2].includes('自由図形') && items[6][2].includes('括弧') && items[7][2].includes('表'), JSON.stringify(items));
     check('the list opens below the shapes button', await js(`(() => { const m = document.getElementById('shape-menu').getBoundingClientRect(), b = document.getElementById('shape-button').getBoundingClientRect(); return m.top >= b.bottom && m.left <= b.right; })()`));
     await click('#shape-menu [data-item=blockArrow]'); await sleep(300);
     check('picking the block arrow makes it the tool and the button\'s shape, and saves it', !(await listOpen()) && JSON.stringify(await S()) === '{"tool":"blockArrow","lastShape":"blockArrow"}' && await icon() === 'blockArrow' && (await prefsFile()).lastShape === 'blockArrow');
@@ -2830,6 +2830,52 @@ module.exports = async (ctx) => {
       check('freeshape: the fill moves with it', f5.y === f4.y - 40 && JSON.stringify(f5.fills) === fillsBefore && blueish(at(m, 600, 430)) && blueish(at(m, 440, 300)) && !blueish(at(m, 600, 495)), JSON.stringify([at(m, 600, 430), at(m, 600, 495)]));
     }
 
+    // ---- the triangle, and what a freeshape stroke is taken for (issue #46) ----
+    {
+      await fresh();
+      // The triangle from the shapes list: a rectangle drawn as one; its direction under the shapes.
+      await click('#shape-menu-button'); await sleep(200);
+      await click('#shape-menu [data-item=triangle]'); await sleep(300);
+      await drag([[700, 200], [760, 250], [840, 320]]);
+      const T0 = (await els()).at(-1);
+      const rowShown = await js(`!document.getElementById('triangle-direction-row').hidden && !document.querySelector('#style-panel [data-section=shape]').hidden`);
+      await click('#triangle-direction-row [data-direction=down]');
+      const T1 = (await els()).at(-1);
+      const pressedWay = await js(`[...document.querySelectorAll('#triangle-direction-row [aria-pressed=true]')].map((b) => b.dataset.direction).join()`);
+      const triRows = await js(`[...document.querySelectorAll('#style-panel section')].filter((s) => !s.hidden).map((s) => s.dataset.section).join()`);
+      check('triangle: its panel has no 角 (its corners are always sharp)', triRows.split(',').includes('roughness') && triRows.split(',').includes('shape') && !triRows.split(',').includes('rounded'), triRows);
+      check('triangle: picked from the shapes list and dragged, a rectangle drawn as a triangle; 向き under 形 turns its point down', T0.type === 'rectangle' && T0.shape === 'triangle' && T0.width === 140 && T0.height === 120 && T0.direction === undefined && rowShown && T1.direction === 'down' && pressedWay === 'down' && (await S()).tool === 'selection', JSON.stringify([T0.type, T0.shape, T0.width, T0.height, rowShown, T1.direction, pressedWay]));
+
+      // A hand triangle with the freeshape tool: a triangle facing as drawn; undo gives the shape as drawn.
+      await fresh();
+      await pickFreeshape(); await clearToast();
+      await drag(trace([[500, 200], [660, 204], [582, 330], [503, 206]]));
+      const made = (await els()).at(-1);
+      await key('z', ['control']); await sleep(200);
+      const undone = (await els()).at(-1);
+      check('freeshape: three straight sides are a triangle facing as drawn (undo: the shape as drawn)', (await els()).length === 1 && made.type === 'rectangle' && made.shape === 'triangle' && made.direction === 'down' && Math.abs(made.width - 160) < 12 && Math.abs(made.height - 128) < 12 && undone.type === 'freeshape' && undone.id === made.id && await toastText() === '', JSON.stringify([made.type, made.shape, made.direction, made.width, made.height, undone.type]));
+
+      // A straight open stroke: a line, and the tool stays; a ＜ on its end makes it an arrow.
+      await fresh();
+      await pickFreeshape(); await clearToast();
+      await drag(trace([[300, 500], [520, 503]]));
+      const L = (await els()).at(-1);
+      const kept = (await S()).tool;
+      await drag(trace([[496, 482], [521, 503], [497, 522]], 4));
+      const A = (await els()).at(-1);
+      check('freeshape: a straight open stroke is a line (the tool stays); a ＜ drawn on its end makes it an arrow', (await els()).length === 1 && L.type === 'line' && L.endArrowhead === null && kept === 'freeshape' && A.id === L.id && A.type === 'arrow' && A.endArrowhead === 'arrow' && (await S()).tool === 'selection' && await toastText() === '', JSON.stringify([L.type, kept, A.type, A.endArrowhead, (await S()).tool, await toastText()]));
+      // A ＜ on the end that has its head already: nothing is made or changed, and nothing is said.
+      await pickFreeshape(); await clearToast();
+      await drag(trace([[496, 482], [521, 503], [497, 522]], 4));
+      const A2 = (await els()).at(-1);
+      check('freeshape: a ＜ drawn on an end that has its head makes nothing and says nothing', (await els()).length === 1 && JSON.stringify(A2) === JSON.stringify(A) && await toastText() === '', JSON.stringify([(await els()).length, await toastText()]));
+      // A line and its head in one stroke: an arrow to the head's point.
+      await pickFreeshape(); await clearToast();
+      await drag(trace([[300, 620], [520, 620], [496, 600], [520, 620], [496, 640]], 4));
+      const B = (await els()).at(-1);
+      check('freeshape: a line with its head drawn in the same stroke is an arrow', (await els()).length === 2 && B.type === 'arrow' && B.endArrowhead === 'arrow' && Math.abs(B.x - 300) < 3 && Math.abs(B.points[1][0] - 220) < 6 && Math.abs(B.points[1][1]) < 6, JSON.stringify([B.type, B.x, B.points]));
+    }
+
     // At 200%, closing is measured on screen: 14 screen pixels closes, 30 does not.
     await fresh();
     await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 2, scrollX: 0, scrollY: 0 }; })()`);
@@ -3036,14 +3082,14 @@ module.exports = async (ctx) => {
       const B = await get(H.id);
       check('freeshape: 手描き brings the hand line back', B.form === 'hand' && JSON.stringify(B.points) === JSON.stringify(H.points) && B.handPoints === undefined, JSON.stringify([B.form, B.points.length]));
       await key('Escape');
-      // A triangle asked to be 直交 becomes 直線 and says so.
+      // A right triangle (it stays a freeshape: see core/sketch.ts) asked to be 直交 becomes 直線 and says so.
       await pickFreeshape();
       await clearToast();
-      await drag(trace([[700, 420], [800, 220], [900, 420], [712, 420]]));
+      await drag(trace([[700, 420], [700, 220], [900, 420], [712, 420]]));
       const Tr = (await els()).at(-1);
       await formBtn('orthogonal'); await sleep(200);
       const Tr2 = await get(Tr.id);
-      check('freeshape: a triangle asked to be 直交 becomes 直線, with a toast', Tr2.form === 'straight' && Tr2.points.length === 3 && await toastText() === '直交に整えられないため、直線にしました', JSON.stringify([Tr2.form, Tr2.points.length, await toastText()]));
+      check('freeshape: a right triangle asked to be 直交 becomes 直線, with a toast', Tr2.form === 'straight' && Tr2.points.length === 3 && await toastText() === '直交に整えられないため、直線にしました', JSON.stringify([Tr2.form, Tr2.points.length, await toastText()]));
       await key('Escape');
       await clearToast();
       // With 直交 as the next style, a new one is made level and upright when let go.
@@ -3981,7 +4027,7 @@ module.exports = async (ctx) => {
     const forRect = await rowShown();
     const names = await js(`[...document.querySelectorAll('#shape-row [data-shape-name]')].map((b) => b.dataset.shapeName)`);
     const labelled = await js(`[...document.querySelectorAll('#shape-row [data-shape-name]')].every((b) => b.getAttribute('aria-label') && b.querySelector('svg path'))`);
-    check('shapes: the 形 row shows for a rectangle with the eleven shapes of the catalogue, each with its name and picture', forRect && names.join() === 'rectangle,ellipse,diamond,cylinder,cloud,person,document,hexagon,parallelogram,trapezoid,pill' && labelled && (await pressedShapes()).join() === 'rectangle', JSON.stringify([forRect, names, await pressedShapes()]));
+    check('shapes: the 形 row shows for a rectangle with the twelve shapes of the catalogue, each with its name and picture', forRect && names.join() === 'rectangle,ellipse,diamond,cylinder,cloud,person,document,hexagon,parallelogram,trapezoid,pill,triangle' && labelled && (await pressedShapes()).join() === 'rectangle', JSON.stringify([forRect, names, await pressedShapes()]));
     await pick(['e']); const forEllipse = (await rowShown()) && (await pressedShapes()).join() === 'ellipse';
     await pick(['cylinder']); const forCylinder = (await rowShown()) && (await pressedShapes()).join() === 'cylinder';
     await pick(['t']); const forText = await rowShown();

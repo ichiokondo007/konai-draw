@@ -8,6 +8,7 @@ import { PALETTE, PALETTE_MODES, paletteColor, paletteStyle } from '../core/pale
 import type { PaletteMode } from '../core/palette.ts';
 import type { ElementType } from '../core/types.ts';
 import { $ } from './editor.ts';
+import { elementTypeOf } from '../core/tools.ts';
 import type { Editor } from './editor.ts';
 
 /** What each way is called, and what it does, for its button and tooltip. */
@@ -72,7 +73,7 @@ export function installPalette(editor: Editor): void {
     const sel = editor.selected();
     if (sel.length) return sel.map((el) => el.type);
     const tool = state.tool;
-    return tool === 'selection' || tool === 'hand' || tool === 'eraser' || tool === 'fill' ? ['rectangle'] : [tool];
+    return tool === 'selection' || tool === 'hand' || tool === 'eraser' || tool === 'fill' ? ['rectangle'] : [elementTypeOf(tool)];
     // (The fill tool is handled before this is asked; see pick.)
   }
 

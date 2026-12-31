@@ -151,7 +151,7 @@ function shapeDrawables(rc: RoughCanvas, el: Built, o: Options, outlineOnly: boo
   switch (el.type) {
     case 'rectangle':
       // Drawn as another shape (see core/shapes.ts): its parts as paths; a part that closes nothing takes no background.
-      if (el.shape) return shapeParts(el.shape, { x, y, width: w, height: h }).filter((part) => part.fill || !fillOnly).map((part) => g.path(part.d, part.fill ? o : { ...o, fill: undefined }));
+      if (el.shape) return shapeParts(el.shape, { x, y, width: w, height: h }, el.direction).filter((part) => part.fill || !fillOnly).map((part) => g.path(part.d, part.fill ? o : { ...o, fill: undefined }));
       return [cornerRadiusOf(el) > 0 ? g.path(roundedRectPath(x, y, w, h, cornerRadiusOf(el)), o) : g.rectangle(x, y, w, h, o)];
     case 'diamond':
       return [g.polygon([[x + w / 2, y], [x + w, y + h / 2], [x + w / 2, y + h], [x, y + h / 2]], o)];
