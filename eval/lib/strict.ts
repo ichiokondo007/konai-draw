@@ -12,24 +12,40 @@ import type { Box, DrawElement, LinearElement, MermaidElement } from '../../src/
 import { tableMeasure } from '../../src/mcp/measure.ts';
 
 export const norm = (s: string): string => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
-/** A text without its quotes, brackets and what stands in parentheses. */
-const bare = (s: string): string => norm(s).replace(/\([^()]*\)/g, '').replace(/[「」『』"'“”[\]]/g, '');
-const ASCII = /^[\x21-\x7e]*$/;
+/** A text without its quotes and square brackets. */
+const bare = (s: string): string => norm(s).replace(/[「」『』"'“”[\]]/g, '');
+/** One of these words, as a pattern (the longest first); of none, one that nothing fits. */
+const oneOf = (words: readonly string[]): string => { const all = words.map(bare).filter(Boolean).sort((a, b) => b.length - a.length); return all.length ? `(?:${all.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})` : '(?!)'; };
+/** What may part two words said side by side. */
+const APART = '[/・:,、|-]?';
 
 /**
- * Whether these texts are this name, and not one that has it in it (未承認 is not 承認). `exact`: to the letter (a name
- * that was to stay). Else it may be followed by something in parentheses or a model name, and with `more` a line of
- * its own may stand under it.
+ * What stands with a name that is not to: every line and everything in parentheses that is neither the name nor of
+ * `beside` (what the case lets stand there: a model name, a reading); [] for the very name. A name that only has it in
+ * it (未承認 is not 承認) is all that. `exact`: to the letter (a name that was to stay). `tail`: what a name may end in.
  */
-export function isNamed(texts: readonly string[], wordings: readonly string[], exact = false, more = false): boolean {
-  if (exact) { const all = norm(texts.join('')); return wordings.some((w) => norm(w) === all); }
-  const all = bare(texts.join('\n')), lines = texts.flatMap((t) => t.split('\n')).map(bare);
-  return wordings.map(bare).some((w) => all === w || (all.startsWith(w) && /^[a-z][\x21-\x7e]*$/.test(all.slice(w.length)))
-    || (lines.includes(w) && (more || lines.every((t) => t === w || ASCII.test(t)))));
+export function besideName(texts: readonly string[], wordings: readonly string[], beside: readonly string[] = [], exact = false, tail = ''): string[] {
+  const all = texts.join('\n').normalize('NFKC').trim();
+  if (wordings.some((w) => norm(w) === norm(all))) return [];
+  if (exact) return [all];
+  const name = `${oneOf(wordings)}${tail}`, more = oneOf(beside), out: string[] = [];
+  const isMore = new RegExp(`^${more}(?:${APART}${more})*$`), isAll = new RegExp(`^(?:${more}${APART})*${name}(?:${APART}${more})*$`);
+  let rest = all;
+  for (let m = /\(([^()]*)\)/.exec(rest); m; m = /\(([^()]*)\)/.exec(rest)) {
+    if (bare(m[1]) && !isMore.test(bare(m[1]))) out.push(m[1].trim());
+    rest = rest.slice(0, m.index) + rest.slice(m.index + m[0].length);
+  }
+  if (!isAll.test(bare(rest))) {
+    const lines = rest.split('\n').map((t) => t.trim()).filter(Boolean), odd = lines.filter((t) => !isAll.test(bare(t)) && !isMore.test(bare(t)));
+    out.push(...(odd.length ? odd : [lines.join(' ')]));
+  }
+  return out;
 }
+/** Whether these texts are this name, with nothing beside it but what may stand there. */
+export const isNamed = (texts: readonly string[], wordings: readonly string[], beside: readonly string[] = [], exact = false): boolean => !besideName(texts, wordings, beside, exact).length;
 /** The same for the words on a line: a trigger may be put as a verb (提出する, 提出された). */
-export const isTrigger = (text: string, wordings: readonly string[], exact = false): boolean =>
-  isNamed([text], wordings, exact) || (!exact && wordings.some((w) => { const t = bare(text), b = bare(w); return t.startsWith(b) && /^(する|される|した|された|すると|されると|完了|済み?)$/.test(t.slice(b.length)); }));
+export const besideTrigger = (text: string, wordings: readonly string[], beside: readonly string[] = [], exact = false): string[] =>
+  besideName([text], wordings, beside, exact, '(?:する|される|した|された|すると|されると|完了|済み?)?');
 
 /** A pin is named by one of its wordings: the very word, or (a wording of two letters or more) a text that has it in it (GND2, GPIO4/SDA) — but GP1 is not in GP10. */
 export function isPin(said: string, wording: string): boolean {
