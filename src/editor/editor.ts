@@ -422,10 +422,12 @@ export interface Editor {
   /** The drawing as it is now is what a new drawing starts as (the settings' theme and template are in): nobody has drawn in it yet. */
   workFresh(): void;
   /**
-   * The open drawing — a draft — is in its work as it is now: written, and the write taken. False when it could
-   * not be (nothing is kept by itself in this run, the disk is full): it is then not safe to let it go unasked.
+   * The open drawing — a draft — is written to its work. 'kept': it is there as it was when this was called (what
+   * was drawn since is the caller's to look for); 'lost': it could not be written (nothing is kept by itself in
+   * this run, the disk is full) — it is then not safe to let it go unasked; 'replaced': another drawing came into
+   * the window meanwhile (the one before was kept as that one came).
    */
-  keepWork(): Promise<boolean>;
+  keepWork(): Promise<'kept' | 'lost' | 'replaced'>;
   /** The open drawing is a draft somebody drew in, with something in it: one that is kept when another takes its place. */
   workKept(): boolean;
   /** The work of the drawing that is open; null: none yet (it gets one with its first write). */
@@ -1190,18 +1192,13 @@ export function createEditor(): Editor {
     return inTurn(async () => { for (let tries = 0; tries < 5 && !(await writeWorkOnce()); tries++); });
   }
 
-  async function keepWork(): Promise<boolean> {
-    if (!api || !autosaveStarted) return false;
-    const no = workNo;
-    // (What is drawn while it is written is written too: true is said only of the drawing as it is then.)
-    for (let tries = 0; tries < 5; tries++) {
-      const edits = state.edits;
-      clearTimeout(autosaveTimer);
-      await writeAutosave();
-      if (no !== workNo || workId === null || workWritten < edits) return false;
-      if (workWritten === state.edits) return true;
-    }
-    return false;
+  async function keepWork(): Promise<'kept' | 'lost' | 'replaced'> {
+    if (!api || !autosaveStarted) return 'lost';
+    const no = workNo, edits = state.edits;
+    clearTimeout(autosaveTimer);
+    await writeAutosave();
+    if (no !== workNo) return 'replaced';
+    return workId !== null && workWritten >= edits ? 'kept' : 'lost';
   }
 
   /**

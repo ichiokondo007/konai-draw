@@ -43,8 +43,11 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
   // note, read before the change is handed to the page), and the folder of the templates.
   const realRead = fsp.readFile, realDir = fsp.readdir;
   let holdingWho = false, holdingTemplates = false;
+  /** The file whose reading is held, when one is. */
+  let holdingRead = null;
   const heldReads = [];
   fsp.readFile = async (file, ...rest) => {
+    if (holdingRead !== null && folder(String(file)) === folder(holdingRead)) await new Promise((go) => heldReads.push(go));
     if (holdingWho && String(file) === path.join(profile, 'live-agent.json')) await new Promise((go) => heldReads.push(go));
     return realRead.call(fsp, file, ...rest);
   };
@@ -62,7 +65,7 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
     if (onWorkWrite && path.basename(String(file)) === 'drawing.konai.tmp') await onWorkWrite();
     return realOpen.call(fsp, file, ...rest);
   };
-  const readsGo = () => { holdingWho = holdingTemplates = holdingWorks = false; for (const go of heldReads.splice(0)) go(); };
+  const readsGo = () => { holdingWho = holdingTemplates = holdingWorks = false; holdingRead = null; for (const go of heldReads.splice(0)) go(); };
   // The windows that tell of a failed save, counted.
   let boxes = 0;
   Object.defineProperty(stub, 'lastErrorBox', { configurable: true, get: () => null, set: (v) => { if (v) boxes++; } });
@@ -439,6 +442,29 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
         check('saving: a new drawing begun while the one before is being written is one draft, not two', got.length === 1 && got[0][2], JSON.stringify(got));
         onWorkWrite = null;
       }
+      // The drawing that was in a picture comes while the one before is still being written by itself: its draft bears the picture's name.
+      {
+        await drawingAt('carrier.konai', 'CARRIED');
+        stub.nextSave = { canceled: false, filePath: at('photo.png') };
+        menu('exportPng');
+        await waitFor('the picture is written', () => fs.existsSync(at('photo.png')), 15000);
+        stub.nextSave = null;
+        let go = null;
+        onWorkWrite = () => (go ? Promise.resolve() : new Promise((resolve) => { go = resolve; }));
+        await box('B');
+        await waitFor('the drawing before is being written by itself', () => go !== null);
+        stub.msgResponse = 1;
+        stub.nextOpen = { canceled: false, filePaths: [at('photo.png')] };
+        menu('open');
+        await until('the drawing in the picture is open', `window.__konaiDebug.state.filePath === null && window.__konaiDebug.state.elements.length === 1`);
+        go();
+        const those = () => js(`(async () => { const out = []; for (const w of await window.konai.worksList()) if (w.file === null && ((await window.konai.workPeek(w.id)) ?? '').includes('CARRIED')) out.push(w.name); return out; })()`);
+        await waitFor('the draft is written', async () => (await those()).length > 0);
+        await sleep(1500);
+        check('saving: a drawing from a picture, opened while the one before is being written, is one draft under the picture\'s name', (await those()).join() === 'photo' && await js(`window.__konaiDebug.workName()`) === 'photo', JSON.stringify([await those(), await js(`window.__konaiDebug.workName()`)]));
+        onWorkWrite = null;
+        stub.nextOpen = null;
+      }
       // In a drawing saved to a file, with a change not saved: asked about, as anything unsaved in a file is. The
       // question is answered with `answer` (0 save, 1 do not save, 2 cancel).
       const drawnWhileOpening = async (name, answer) => {
@@ -517,6 +543,179 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
       }
       stub.nextSave = null;
       stub.msgResponse = 2;
+    });
+
+    // ---- what is typed or begun while another drawing is waited for ----
+    // Every wait on the way to another drawing (its file, its work, a template, a write) is held here, and something
+    // is drawn, typed or begun meanwhile: none of it goes without a word.
+    await part('typed or begun while another drawing is waited for', async () => {
+      const words = () => js(`window.__konaiDebug.state.elements.map((e) => e.type === 'text' ? e.text : e.labels?.center).filter(Boolean).sort().join()`);
+      const typing = () => js(`!document.getElementById('text-editor').hidden`);
+      /** A text is being typed on the paper (not ended: that is the app's to do). */
+      const type = async (text) => {
+        await js(`(() => { const s = window.__konaiDebug.state; s.view = { zoom: 1, scrollX: 0, scrollY: 0 }; document.getElementById('canvas').focus(); })()`);
+        // (By its button: the keys wait while a question of the app's is not over.)
+        await js(`document.querySelector('[data-tool="text"]').click()`);
+        await until('the text tool is on', `window.__konaiDebug.state.tool === 'text'`);
+        for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: 760, y: 560, button: 'left', clickCount: 1 });
+        await waitFor('a text is being typed', typing);
+        await js(`document.getElementById('text-editor').value = ${JSON.stringify(text)}`);
+      };
+      const mermaidOpen = () => js(`!document.getElementById('mermaid-editor').hidden`);
+      /** The Mermaid editor is opened, and a diagram half written in it. */
+      const writeMermaid = async () => {
+        await js(`document.getElementById('more-button').click()`);
+        await until('the … menu', `!!document.querySelector('#more-menu [data-item="mermaidNew"]')`);
+        await js(`document.querySelector('#more-menu [data-item="mermaidNew"]').click()`);
+        await waitFor('the Mermaid editor is open', mermaidOpen);
+        await js(`(() => { const t = document.getElementById('mermaid-editor-text'); t.focus(); t.setRangeText('flowchart LR\\n  HALF', 0, t.value.length, 'end'); t.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' })); })()`);
+      };
+      const mermaidText = () => js(`document.getElementById('mermaid-editor-text').value`);
+      /** The Mermaid editor closed, what was written in it given up. */
+      const leaveMermaid = async () => {
+        stub.msgResponse = 1; // 捨てる
+        await js(`document.getElementById('mermaid-editor-close').click()`);
+        await waitFor('the Mermaid editor is closed', async () => !(await mermaidOpen()));
+        stub.msgResponse = 2;
+      };
+      const crypt = (text) => crypto.createHash('sha256').update(text).digest('hex').slice(0, 12);
+      const ids = [...'ABCDEFGH'];
+      /** `name` (a file with the box A) has changes of a time before that were not saved, KEPT — as an app that died leaves them. `changed`: the file was changed since. */
+      const withKept = async (name, changed = false) => {
+        await drawingAt(name, 'A');
+        await drawingAt('front.konai', 'Front');
+        const text = fs.readFileSync(at(name), 'utf8'), drawing = text.replace('"A"', '"KEPT"');
+        const id = `01MB${ids.shift().repeat(22)}`, folder = path.join(profile, 'works', id);
+        fs.mkdirSync(folder, { recursive: true });
+        fs.writeFileSync(path.join(folder, 'meta.json'), JSON.stringify({ version: 1, id, name: '', createdAt: Date.now(), updatedAt: Date.now(), file: { path: at(name), real: fs.realpathSync.native(at(name)), revision: changed ? '0123456789ab' : crypt(text) }, dirty: true, touched: true, elements: 1, drawing: crypt(drawing), origin: null }));
+        fs.writeFileSync(path.join(folder, 'drawing.konai'), drawing);
+        return { id, held: path.join(folder, 'drawing.konai') };
+      };
+      const toast = () => js(`document.getElementById('toast').textContent`);
+      const reading = () => waitFor('the reading is held', () => heldReads.length > 0);
+      const settle = () => sleep(1000); // (Where something must not happen: the drawing must not go.)
+
+      // The file's kept changes are looked for, then read: a text is typed meanwhile.
+      // (The work is read twice: among all the works, then by itself — the first reading is let go of.)
+      const opening = async (name, held) => {
+        stub.nextOpen = { canceled: false, filePaths: [at(name)] };
+        holdingRead = held;
+        menu('open');
+        await reading();
+        heldReads.shift()();
+        await reading();
+      };
+      {
+        const { held } = await withKept('k1.konai');
+        const before = stub.asked;
+        await opening('k1.konai', held);
+        await type('TYPED');
+        readsGo();
+        await settle();
+        check('saving: a text typed while a file\'s kept changes are read is not lost: the file is not opened, and that is said', await words() === 'Front,TYPED' && await D('s.filePath') === at('front.konai') && await D('s.dirty') === true && stub.asked === before && (await toast()).includes('ファイルを開くのをやめました'), JSON.stringify([await words(), await D('s.filePath'), await toast()]));
+        // The same with the Mermaid editor.
+        const k2 = await withKept('k2.konai');
+        await opening('k2.konai', k2.held);
+        await writeMermaid();
+        readsGo();
+        await settle();
+        check('saving: a diagram written in the Mermaid editor while a file\'s kept changes are read is not lost', await mermaidOpen() && (await mermaidText()).includes('HALF') && await words() === 'Front' && await D('s.filePath') === at('front.konai') && (await toast()).includes('ファイルを開くのをやめました'), JSON.stringify([await mermaidOpen(), await words(), await D('s.filePath'), await toast()]));
+        await leaveMermaid();
+      }
+      // The file was changed meanwhile: its kept changes become a draft — told though the file is not opened in the
+      // end —, and その下書きを開く waits for its work in the same way.
+      {
+        const { held } = await withKept('k6.konai', true);
+        stub.nextOpen = { canceled: false, filePaths: [at('k6.konai')] };
+        const before = stub.asked;
+        let go = null;
+        const opens = fsp.open; // (The setting aside is held as it writes the work's meta.)
+        fsp.open = async (file, ...rest) => { if (!go && String(file) === path.join(path.dirname(held), 'meta.json.tmp')) await new Promise((ok) => { go = ok; }); return opens.call(fsp, file, ...rest); };
+        try {
+          menu('open');
+          await waitFor('the kept changes are being made a draft', () => go !== null);
+          await box('LATE');
+        } finally {
+          fsp.open = opens;
+        }
+        go();
+        await waitFor('the question about what was drawn meanwhile', () => stub.asked > before);
+        await until('the bar about the draft', `!document.getElementById('notice-bar').hidden && document.getElementById('notice-words').textContent.includes('k6（保存されなかった変更）')`);
+        check('saving: kept changes that became a draft are told of, though the question is cancelled and the file not opened', stub.asked - before === 1 && await words() === 'Front,LATE' && await D('s.filePath') === at('front.konai') && await js(`!!document.querySelector('#notice-actions [data-notice="open-draft"]')`), JSON.stringify([stub.asked - before, await words(), await D('s.filePath')]));
+        menu('save');
+        await idle();
+        stub.nextOpen = null;
+        for (const [what, begin, kept] of [['a text typed', () => type('TYPED2'), async () => await words() === 'Front,LATE,TYPED2'], ['a diagram written in the Mermaid editor', writeMermaid, async () => await mermaidOpen() && (await mermaidText()).includes('HALF')]]) {
+          holdingRead = held;
+          await js(`document.querySelector('#notice-actions [data-notice="open-draft"]').click()`);
+          await reading();
+          await begin();
+          readsGo();
+          await settle();
+          check(`saving: ${what} while その下書きを開く reads the draft is not lost`, await kept() && await D('s.filePath') === at('front.konai') && (await toast()).includes('開くのをやめました'), JSON.stringify([await words(), await mermaidOpen(), await D('s.filePath'), await toast()]));
+          if (await mermaidOpen()) await leaveMermaid();
+          menu('save');
+          await idle();
+        }
+      }
+      // 保存済みの中身に戻す: "yes", and the file takes a while to be read. (The Mermaid editor does not open until that is over.)
+      for (const [what, begin, kept] of [
+        ['drawn', () => box('AFTER'), async () => await words() === 'A,AFTER,GIVEN-UP'],
+        ['typed', () => type('AFTER'), async () => await words() === 'A,AFTER,GIVEN-UP'],
+      ]) {
+        await drawingAt('back.konai', 'A');
+        await box('GIVEN-UP');
+        stub.msgResponse = 0;
+        holdingRead = at('back.konai');
+        const before = stub.asked;
+        menu('revert');
+        await waitFor('the question before going back', () => stub.asked > before);
+        await reading();
+        await begin();
+        readsGo();
+        await settle();
+        stub.msgResponse = 2;
+        check(`saving: what is ${what} after "go back to what is saved", while the file is read, is not lost: the drawing stays, and that is said`, await kept() && await D('s.dirty') === true && (await toast()).includes('戻すのをやめました'), JSON.stringify([await words(), await D('s.dirty'), await toast()]));
+      }
+      // 新規, while the draft before is written: a text typed, a diagram begun.
+      for (const [what, begin, kept] of [
+        ['a text typed', () => type('TYPED3'), async () => (await js(`(async () => { for (const w of await window.konai.worksList()) if (((await window.konai.workPeek(w.id)) ?? '').includes('TYPED3')) return true; return false; })()`))],
+        ['a diagram written in the Mermaid editor', writeMermaid, async () => await words() === 'DRAFT' && await mermaidOpen() && (await mermaidText()).includes('HALF')],
+      ]) {
+        await drawingAt('front.konai', 'Front');
+        menu('new');
+        await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
+        await box('DRAFT');
+        let go = null;
+        onWorkWrite = () => (go ? Promise.resolve() : new Promise((ok) => { go = ok; }));
+        menu('new');
+        await waitFor('the draft is being written', () => go !== null);
+        await begin();
+        go();
+        await settle();
+        onWorkWrite = null;
+        check(`saving: ${what} while 新規 waits for the draft to be written is not lost`, await kept(), JSON.stringify([await words(), await mermaidOpen(), await toast()]));
+        if (await mermaidOpen()) await leaveMermaid();
+      }
+      // 新規 twice, quickly: the draft is kept, and nothing is asked (it was not lost: another drawing had come).
+      {
+        await drawingAt('front.konai', 'Front');
+        menu('new');
+        await until('a new drawing', `window.__konaiDebug.state.elements.length === 0 && window.__konaiDebug.state.filePath === null`);
+        await box('TWICE');
+        const before = stub.asked, done = await js(`window.__konaiDebug.menuDone()`);
+        let writes = 0, go = null;
+        onWorkWrite = () => (++writes === 1 ? new Promise((ok) => { go = ok; }) : sleep(200));
+        menu('new');
+        menu('new');
+        await waitFor('the draft is being written', () => go !== null);
+        go();
+        await until('both are done', `window.__konaiDebug.menuDone() >= ${done + 2} && window.__konaiDebug.state.elements.length === 0`);
+        onWorkWrite = null;
+        const those = () => js(`(async () => { const out = []; for (const w of await window.konai.worksList()) if (((await window.konai.workPeek(w.id)) ?? '').includes('TWICE')) out.push(w.open); return out; })()`);
+        await waitFor('the draft is let go of', async () => (await those()).join() === 'false');
+        check('saving: 新規 twice in a row over a draft asks nothing, and the draft is kept once', stub.asked === before && (await those()).join() === 'false' && await shown() === '', JSON.stringify([stub.asked - before, await those(), await shown()]));
+      }
     });
 
     // ---- the file changed outside while the app writes ----
@@ -620,7 +819,28 @@ module.exports = async function saving({ stub, sleep, check, wc, js, key, fs, pa
         await box('MINE');
         readsGo();
         await sleep(600);
+        const templateTyped = async () => {
+          await js(`document.getElementById('canvas').focus()`);
+          await key('t');
+          await until('the text tool is on', `window.__konaiDebug.state.tool === 'text'`);
+          for (const type of ['mouseMove', 'mouseDown', 'mouseUp']) wc.sendInputEvent({ type, x: 760, y: 560, button: 'left', clickCount: 1 });
+          await until('a text is being typed', `!document.getElementById('text-editor').hidden`);
+          await js(`document.getElementById('text-editor').value = 'TYPED4'`);
+        };
         check('saving: what is drawn before the default template has come stays, unsaved, and the template is left out', await shown() === 'MINE' && await D('s.dirty') === true && (await title()).startsWith('● '), JSON.stringify([await shown(), await D('s.dirty')]));
+        // A text being typed then is somebody's too: the next 新規 keeps it as a draft.
+        holdingTemplates = true;
+        menu('new');
+        await waitFor('the templates are being read', () => heldReads.length > 0);
+        await templateTyped();
+        readsGo();
+        await sleep(600);
+        const left = await js(`window.__konaiDebug.state.elements.length`);
+        menu('new');
+        await until('a new drawing from the template', `window.__konaiDebug.state.filePath === null && window.__konaiDebug.state.elements.length > 0 && window.__konaiDebug.state.elements.every((e) => e.type !== 'text')`);
+        const typed = () => js(`(async () => { const out = []; for (const w of await window.konai.worksList()) if (((await window.konai.workPeek(w.id)) ?? '').includes('TYPED4')) out.push(w.elements); return out; })()`);
+        await waitFor('the text typed is in a draft', async () => (await typed()).length > 0);
+        check('saving: a text being typed as the default template comes stays, the template is left out, and 新規 keeps it as a draft', left === 0 && (await typed()).join() === '1', JSON.stringify([left, await typed()]));
       } finally {
         if (before === null) fs.rmSync(settings, { force: true });
         else fs.writeFileSync(settings, before);

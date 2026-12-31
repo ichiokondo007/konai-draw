@@ -33,7 +33,7 @@ import type { History } from './core/history.ts';
 import type { KindRecord } from './core/kinds.ts';
 import type { Box, DrawElement, ElementStyle, Point } from './core/types.ts';
 import { forgetBlurScratch } from './render.ts';
-import { createEditor } from './editor/editor.ts';
+import { createEditor, heldBy } from './editor/editor.ts';
 import type { Editor, EditorState } from './editor/editor.ts';
 import { installText } from './editor/text.ts';
 import { installTopRow } from './editor/topRow.ts';
@@ -252,7 +252,9 @@ async function start() {
   if (startFailed) editor.toast(importFailed ? IMPORT_FAILED : START_FAILED, true);
   // A new drawing as 新規 makes it (the settings' theme and template): nobody's yet, and not kept as a draft until somebody draws in it.
   // (Not over what somebody drew while the start waited: that drawing is the one the window begins with.)
-  const drawnEarly = state.elements.length > 0;
+  // (Nor over what is being drawn or typed just then.)
+  const inHand = (): boolean => !!editor.action || !!editor.editing || heldBy() !== null;
+  const drawnEarly = state.elements.length > 0 || inHand();
   if (api && !startFailed && begin === 'fresh' && !drawnEarly) await editor.freshDrawing().catch(() => undefined);
   started = true;
   // The list of drafts, to choose from: over the empty drawing, which a choice replaces.
@@ -266,7 +268,7 @@ async function start() {
     const nothingCame = first;
     first = false;
     void editor.openAsked(file).catch(() => undefined).then(() => {
-      if (!nothingCame || state.filePath !== null || state.elements.length > 0 || state.edits !== blank || editor.worksShown()) return;
+      if (!nothingCame || state.filePath !== null || state.elements.length > 0 || state.edits !== blank || inHand() || editor.worksShown()) return;
       return toChoose ? editor.chooseWork(true) : editor.freshDrawing();
     }).catch(() => undefined);
   });
