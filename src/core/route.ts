@@ -330,13 +330,24 @@ export function lineOutline(el: LinearElement): Point[] {
 }
 
 /**
+ * The line with its label at its middle again: where it was put (`labelAt`: of a released Mermaid diagram) was right
+ * for the way the line ran then. For whatever gives a line another way or other ends; a box that moves with it does not.
+ */
+export function labelInMiddle(el: LinearElement): LinearElement {
+  if (el.labelAt === undefined) return el;
+  const { labelAt: _at, ...rest } = el;
+  return rest;
+}
+
+/**
  * The line given another route: made straight, only its two ends are kept (an elbow's turns would otherwise
  * stay as a bent straight line); an elbow or a curve is laid out from its ends when the elements next change.
  * Between a straight line with waypoints and a curve the points stay: the curve runs smoothly through the
  * waypoints (shaped), and a shaped curve made straight keeps its points as waypoints.
  */
-export function withRoute(el: LinearElement, route: LineRoute): LinearElement {
-  if (route === el.route) return el;
+export function withRoute(line: LinearElement, route: LineRoute): LinearElement {
+  if (route === line.route) return line;
+  const el = labelInMiddle(line);
   const { handles: _handles, ...bare } = el;
   const sized = (line: LinearElement): LinearElement => { const b = bounds(line); return { ...line, width: b.width, height: b.height }; };
   if (isShaped(el)) {
@@ -349,8 +360,9 @@ export function withRoute(el: LinearElement, route: LineRoute): LinearElement {
   return { ...el, route, points: [first, last], width: Math.abs(last[0] - first[0]), height: Math.abs(last[1] - first[1]) };
 }
 
-/** A shaped curve made automatic again: its two ends alone, laid out from them when the elements next change. */
-export function unshaped(el: LinearElement): LinearElement {
+/** A shaped curve made automatic again: its two ends alone, laid out from them when the elements next change. Any line's label at its middle. */
+export function unshaped(line: LinearElement): LinearElement {
+  const el = labelInMiddle(line);
   if (!isShaped(el)) return el;
   const { handles: _handles, ...bare } = el;
   const first = el.points[0], last = el.points[el.points.length - 1];

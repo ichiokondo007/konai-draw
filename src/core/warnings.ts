@@ -476,7 +476,8 @@ export function notesFor(els: readonly DrawElement[], changed: ReadonlySet<DrawE
       if (divides || (end === 'start' ? line.startBinding : line.endBinding)) return;
       const how = `{"op":"reconnect","id":"${line.key ?? line.id}","${end === 'start' ? 'from' : 'to'}":`;
       const at = bindableAt(els, drawn[i], BIND_TOLERANCE);
-      if (at && !tied.has(at.id)) {
+      // (In one group with it — a line from a box back to itself — it goes along as it is.)
+      if (at && !tied.has(at.id) && !line.groupIds?.some((g) => at.groupIds?.includes(g))) {
         out.push(`loose end: ${nameOf(line)} ${end === 'start' ? 'starts' : 'ends'} on ${nameOf(at)} but is not tied to it — ${how}"${at.key ?? at.id}"} ties it (a line made with connect is tied from the start)`);
         return;
       }

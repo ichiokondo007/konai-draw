@@ -94,7 +94,7 @@ file: in the working folder (made if missing). Give things a key (a lasting name
 Whole drawings, one operation each (not box by box), no coordinates:
 {op:"diagram", layout?:"TB"|"LR"|"keep", theme?, nodes:[{key, label?, shape?, icon?, style?}], edges:[{from, to, label?, style?:"dashed", kind?:"line"}], groups?:[{key, label?, members:[keys]}]}: a later one changes what it names and lays all out again; layout:"keep" moves nothing, new boxes go under what they join (for a drawing a person arranged)
  shape: ${SHAPE_CATALOG.map((s) => SHAPE_FOR[s.name] ?? s.name).join(', ')}; icon (list_icons): in a rectangle only
-{op:"mermaid", text, key?}: one element from flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram, classDiagram; to change it give all its text (describe) with its key
+{op:"mermaid", text, key?}: one element from flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram, classDiagram; to change it give all its text (describe) and key; into boxes: {key, release:true}
 ${KIND_NAMES.map((k) => KIND_FORMS[k]).join('\n')}
  other parts: heading, text, input, select, checkbox, button, link, image. To change a kind give it whole again.
 

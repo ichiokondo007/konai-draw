@@ -159,12 +159,13 @@ flowchart LR
 | コア | `src/core/diagram.ts` | `out/app.js`・`out/mcp.cjs` に含む | `diagram` 操作（箱・線・囲み枠を `key` で宣言する）。内容を検査し、今の図と比べて、ふつうの操作（`create`・`update`・`label`・`connect`・`reconnect`・`group`・`layout` など）を窓口に 1 つずつ渡す。`keep` の置き場所（`freePlace`）。DOM なし。5.20 参照 |
 | コア | `src/core/idTags.ts` | `out/app.js`・`out/mcp.cjs` に含む | 名札（MCP の `render` の `showIds`）。要素ごとの名札の文字（`tagTexts`：`key`、無ければ重複しない長さの ID の先頭）、出力画像のピクセルでの置き場所（`placeTags`）、対応表（`tagTable`）。描くのは `src/render.ts` の `drawIdTags`。DOM なし |
 | コア | `src/core/shapes.ts` | `out/app.js`・`out/mcp.cjs` に含む | 箱の形の定義（1 か所）。一覧（`SHAPE_CATALOG`：名前・日本語の表示名・図での意味・既定の大きさ）、形ごとの描く道筋（`shapeParts`）・輪郭の多角形（`shapeOutline`）・文字の範囲（`shapeTextBox`）、エージェント向けの説明文（`SHAPE_HELP`）。描画・線のつなぎ先・当たり判定・ラベル・スタイルパネルの「形」の行・MCP の説明がここを読む。DOM なし。5.21 参照 |
-| コア | `src/core/mermaid.ts` | `out/app.js` に含む（`out/mcp.cjs` は文の長さの上限だけ） | Mermaid の `flowchart` / `graph` の文を読んで、`diagram` 操作が受け取る形（`nodes`・`edges`・`groups`・`layout`）にする `parseMermaid`。読むだけで、描かない・並べない・要素を知らない。対応しない書き方は注意（`notes`）、読めない文は行の番号つきで断る。依存なし（自前の読み取り）。DOM なし。5.22 参照 |
+| コア | `src/core/mermaid.ts` | `out/app.js`・`out/mcp.cjs` に含む | Mermaid の `flowchart` / `graph` の文を読んで、`diagram` 操作が受け取る形（`nodes`・`edges`・`groups`・`layout`）にする `parseMermaid`。読むだけで、描かない・並べない・要素を知らない。対応しない書き方は注意（`notes`）、読めない文は行の番号つきで断る。依存なし（自前の読み取り）。DOM なし。5.22 参照 |
 | コア | `src/core/mermaidElement.ts`・`mermaidEngine.ts`・`mermaidPackages.ts`・`mermaidParts.ts`・`cssColor.ts` | `out/app.js`・`out/mcp.cjs` に含む（Mermaid 本体は MCP では別ファイル `out/mermaid.cjs`。`mermaidElement.ts` は `out/main.cjs` にも） | Mermaid 図要素。要素の作成と読み込み、文 → 本体の SVG（Mermaid を使う唯一のファイル）、SVG → 線と文字の一覧、CSS の色の読み取り。DOM なし。5.34 参照 |
 | コア | `src/core/navigation.ts` | `out/app.js` に含む | 表示（カメラ）の計算。図全体の範囲 `sceneBounds`（描いた範囲・塗り・ラベル・矢じり。PNG の書き出しと共用）、全体表示の `fitView`、隠れているかの `boxInSight`、足したものを最小の動きで見せる `revealView`、今見えている範囲 `viewBox`、ミニマップの変換（`mapTransform`・`toMap`・`fromMap`・`mapBox`・`frameOnMap`）、クリック・ドラッグ後の表示（`centredView`・`draggedView`）、簡易な形 `mapShapes`。どれも `View` を受け取り `View` を返すだけで、DOM なし。5.23 参照 |
 | UI | `src/editor/navigator.ts` | `out/app.js` に含む | 「全体を表示」のボタンと Shift+1、右下のミニマップ（開閉、Canvas 2D の描画、クリック移動、枠のドラッグ）。計算は `core/navigation.ts` を呼ぶだけ |
-| UI | `src/editor/mermaidImport.ts` | `out/app.js` に含む | 「Mermaid を取り込む」の窓：文を貼る箱と「取り込む」だけ。`mermaidShapes` で操作にし、窓口に 1 回渡して結果（断った理由・読み飛ばした件数）を出す |
-| コア | `src/core/mermaidShapes.ts` | `out/app.js` に含む | Mermaid の文 → 普通の図形にする操作（`diagram` か図の型）と注意。「Mermaid を取り込む」の窓が使う（解除でも使う）。5.22 参照 |
+| コア | `src/core/mermaidRelease.ts`・`mermaidTakeApart.ts`・`svgPath.ts` | `out/app.js`・`out/mcp.cjs` に含む | Mermaid 図の解除。`releaseMermaid`（要素 → 図形・記録・注意）、見えたままの分解 `takeApart`、SVG の道筋 → 点の列 `pathStrokes`。DOM なし。5.34 参照 |
+| UI | `src/editor/mermaidRelease.ts` | `out/app.js` に含む | 「解除して図形にする…」：確認 1 回、窓口に 1 回渡す、知らせ |
+| コア | `src/core/mermaidShapes.ts` | `out/app.js`・`out/mcp.cjs` に含む | Mermaid の文 → 普通の図形にする操作（`diagram` か図の型）と注意。解除が使う。5.22 参照 |
 | コア | `src/core/mermaidNotes.ts` | `out/app.js`・`out/mcp.cjs` に含む | 描けない Mermaid の文と、描かなかった色を AI に伝える言葉（断り・警告）。渡された文から囲みの行を除く `mermaidCode`（読み込みと描画の両方が使う） |
 | UI | `src/editor/mermaidEditor.ts` | `out/app.js` に含む | Mermaid のエディタ（文とプレビューの窓）。5.34 参照 |
 | コア | `src/core/mermaidSamples.ts`・`textHistory.ts` | `out/app.js` に含む | エディタの見本の文と種類の名前。文の欄の元に戻す／やり直し。DOM なし |
@@ -463,7 +464,7 @@ sequenceDiagram
 
 ### 5.6.2.1 図形の中の文字と線のラベル
 
-- データ：文字を持てる要素（`canHoldLabels`：四角・ひし形・楕円・自由図形・ブロック矢印・画像）は `labels`（位置ごとの文字）・`labelSize`・`labelFont`、直線・矢印は `label`・`labelSide`・`labelSize`・`labelFont`。要素の項目なので、移動・大きさ変更・回転・複製・貼り付け・undo・保存は何もしなくてもついてくる（AI から「中央にこれ、右上に VOUT」と1回で作れる形。フェーズ2の MCP 向け）。
+- データ：文字を持てる要素（`canHoldLabels`：四角・ひし形・楕円・自由図形・ブロック矢印・画像）は `labels`（位置ごとの文字）・`labelSize`・`labelFont`、直線・矢印は `label`・`labelSide`・`labelAt`（線の上の場所。始めからの割合。無ければ真ん中。解除した Mermaid 図の線が持つ。経路・端・並べ方を変えると、文字を消すと外れる）・`labelSize`・`labelFont`。要素の項目なので、移動・大きさ変更・回転・複製・貼り付け・undo・保存は何もしなくてもついてくる（AI から「中央にこれ、右上に VOUT」と1回で作れる形。フェーズ2の MCP 向け）。
 - 描画（`render.ts`）：図形の文字は `drawElement` の回転の中で、持ち主と塗りのあと（`drawShapeLabels`）。線のラベルは回転の外で、線の真ん中に水平に（`drawLineLabel`。線上なら背景色で線を切る）。塗りつぶしの探す絵には描かない。フォントは `loadTextFonts` がラベルの文字も読み込む（canvas は自分では文字の分のフォントを求めない）。
 - 編集（`text.ts`）：`EditTarget.label`（位置または `'line'`）。入力欄はラベルの描かれる所に重ね（`layoutLabelEditor`、図形と一緒に回す）、文字そのものは透明でキャレットと選択だけ見せ、打つたびに `withLabel` で要素を描き直す（記録しない）。確定で変わっていれば undo 1手。ダブルクリック（`pointer.ts`、背景なしの図形でも箱の中なら `labelHolderAt`）と Enter（`keyboard.ts`）で `labelTarget`（`editor.ts`）を開く。
 - 選ぶ（`core/pick.ts` の `pickAt`。選択ツールの押す・ダブルクリック・右クリックが使う。消しゴムと範囲選択は `hit.ts` のまま）：上の要素から順に `hitTest`、または**図形の文字の上**（`shapeLabelLayout` の行ごとに、その行の文字の幅だけ。中央の文字の置き場は箱の幅いっぱいなので、置き場ではなく文字そのもの。回した図形は戻した座標で見る）。背景なしの箱は縁と文字で選べ、文字のない内側は後ろの要素に届く。
@@ -919,18 +920,16 @@ sequenceDiagram
 - **画面**：スタイルパネルの「形」の行（`shapePicker.ts`）。選択が箱の形だけのときに出て、今の形が押された状態になる。ボタン・表示名・アイコンは一覧から作るので、`index.html` には空の行しか無い（画面を作り直すときは、この行を置き換えるだけでよい）。ツールバーには足していない。
 - **MCP の説明**：形の一覧と意味は `SHAPE_HELP`（一覧から作った文）を差し込む。
 
-### 5.22 Mermaid の取り込み
+### 5.22 Mermaid の文 → 普通の図形
 
-設計：`docs/superpowers/specs/2026-12-16-import-mermaid-design.md`。Mermaid の文を、普通の箱と線にする入口（作り直しの段階 1 で、解除に置き換える）。
+設計：`docs/superpowers/specs/2026-12-16-import-mermaid-design.md`。Mermaid の文を、普通の箱と線にする変換。Mermaid 図の解除（5.34）が使う。
 
-- **流れ**：「Mermaid を取り込む…」の窓 → `core/mermaidShapes.ts` の `mermaidShapes(text)` → `diagram` 操作（`core/mermaid.ts` の `parseMermaid` が文を `{ nodes, edges, groups, layout }` にする）か図の型の操作（`mermaidKinds.ts`）→ 窓口。`mermaid` 操作（5.34）は通らない。文は 20000 文字まで。向きは文の向き（`TD` は `TB`）。
-- **名前**：Mermaid の ID が箱の `key`、サブグラフの ID（題名だけなら空白を `_` にした題名）が囲み枠の `key`、線は `from>to`（同じ 2 つの間の 2 本目からは `from>to#2`）。だから 2 回目の取り込みは `diagram` の 2 回目と同じで、違うところだけ直り、何も消えない。同じ文の 2 回目は何も変わらない（undo も増えない）。
+- **流れ**：解除（`core/mermaidRelease.ts`）→ `core/mermaidShapes.ts` の `mermaidShapes(text)` → `diagram` 操作（`core/mermaid.ts` の `parseMermaid` が文を `{ nodes, edges, groups, layout }` にする）か図の型の操作（`mermaidKinds.ts`）→ 空の図で実行し、できた図形を置く。文は 20000 文字まで。向きは文の向き（`TD` は `TB`）。
+- **名前**：Mermaid の ID が箱の `key`、サブグラフの ID（題名だけなら空白を `_` にした題名）が囲み枠の `key`、線は `from>to`（同じ 2 つの間の 2 本目からは `from>to#2`）。だから解除の後も `diagram` で `key` を指定して直せる。
 - **形と線**：`[ ]` 四角、`( )` 角丸の四角、`([ ])` `pill`、`[( )]` `cylinder`、`(( ))`・`((( )))` `ellipse`、`{ }` `diamond`、`{{ }}` `hexagon`、`[/ /]`・`[\ \]` `parallelogram`、`[/ \]`・`[\ /]` `trapezoid`、`@{ shape: … }` は名前から（`doc`・`cloud` など）。`---` は `kind: 'line'`、点線は `strokeStyle: 'dashed'`、太線は `strokeWidth: 4`、`<-->` は両端に矢じり。文字は `<br>` を改行に、ほかのタグ・アイコン名（`fa:…`）は捨てる。
 - **サブグラフ**：囲み枠（`groups`）。箱は、それを書いたサブグラフのうち最初に `end` で閉じたものに入る（Mermaid と同じ。外で先に書いてあっても、中で書けば中）。サブグラフの ID への線は枠への線。中が空のサブグラフは、題名の付いたふつうの箱。
 - **色**：`style`・`classDef`（`default` も）・`class`・`:::` の `fill`（`backgroundColor` と `fillStyle: 'solid'`）と `stroke`（`strokeColor`）だけ。`#rgb`・`#rrggbb`・`rgb()`・基本の色名を `#rrggbb` にする。
-- **読み飛ばす・断る**：`click`・`linkStyle`・`accTitle`・`accDescr`・サブグラフの中の `direction`・`~~~`・線の端の丸と × ・箱から自分自身への線・ほかの `style` の項目・対応する形の無い形は読み飛ばし、`notes` に `mermaid: line N: …` と入れる（窓は件数を出す）。対応しない種類の図と読めない行は `line N: …` で全体を断り、何も作らない。
-- **画面**：「…」メニューの「Mermaid を取り込む…」と小さな窓（`mermaidImport.ts`）。窓は文を操作にして渡すだけ（図にキーの付いた要素がまだ無いときだけ、見えている範囲の左上を `x`・`y` に付ける。2 回目以降は付けず、図は今の場所のまま）。1 回の取り込みは undo 1 回。画面を作り直すときは、この窓を置き換えるだけでよい。
-- **MCP**：サーバーの説明に、ID が `key` になること、直した文を渡すと差分だけ直ること、消すのは `delete`、対応しない書き方は注意に出て flowchart 以外は断られることを書いている。
+- **読み飛ばす・断る**：`click`・`linkStyle`・`accTitle`・`accDescr`・サブグラフの中の `direction`・`~~~`・線の端の丸と × ・箱から自分自身への線・ほかの `style` の項目・対応する形の無い形は読み飛ばし、`notes` に `mermaid: line N: …` と入れる（画面は件数を出す）。対応しない種類の図と読めない行は `line N: …` で全体を断り、何も作らない。
 
 ### 5.23 キャンバスのナビゲーション（全体表示・ミニマップ）
 
@@ -1001,7 +1000,7 @@ sequenceDiagram
 - マインドマップ：木。枝は左右（`sides`）に広がり、枝の色はテーマの `colors`。葉は線の無い箱。
 - 受け取る書き方の幅（`participants`、名前だけの登場者、`entities`、`key: "pk"`、`1:N` など）は、評価で LLM が実際に書いた形から足した。
 - 手がかり：箱と線を 1 つずつ描いた図が型で描けそうなとき、`kindFor` が `kind: …` を 1 行返す（図が型を持っていないときだけ）。
-- 「型から作る…」の窓（`editor/kindWindow.ts`）は、`core/kindText.ts` で行の文を型の操作に直して窓口に渡すだけ。Mermaid の `sequenceDiagram`・`erDiagram`・`mindmap` は、「Mermaid を取り込む」の窓では `core/mermaidKinds.ts` が型の操作に直す。
+- 「型から作る…」の窓（`editor/kindWindow.ts`）は、`core/kindText.ts` で行の文を型の操作に直して窓口に渡すだけ。Mermaid の `sequenceDiagram`・`erDiagram`・`mindmap` は、解除のとき `core/mermaidKinds.ts` が型の操作に直す。
 - 型の中身（`state.kinds`）は undo の履歴に入らない（要素は戻る）。戻したあとに型を渡し直すと、覚えている中身と図が違うことがあるが、`key` で今の要素を見るので、足りないものは作り直される。
 
 ### 5.26.1 見本の型（`fishbone`・`json`・`wireframe`・`manual`）と ER の概要（2026-12-22 追加）
@@ -1182,6 +1181,7 @@ sequenceDiagram
   - 書いた文を捨てる前の問いは `confirm-mermaid`（メインのダイアログ）。開いたときの文・空・見本のままなら尋ねない。
   - ×：先に書きかけを尋ね（`leaveMermaidEditor`）、続けて保存の問い。窓が残ることになればエディタを元の文で出し直す（`resumeMermaidEditor`）。
   - システムの終了：尋ねず、書いた文を図に入れて（描けない文も）、下書き・控えに残す（`keepMermaidText`）。
+- **解除**（`{ op: 'mermaid', key, release: true }`。画面も同じ操作を 1 回渡す）：`releaseMermaid` が、フローチャート・シーケンス図・ER 図・マインドマップは 5.22 の変換で描き直し、ステート図・クラス図と、変換が断る文・箱が Mermaid と違う文・できた図の文字か線が絵と合わない文（`saysAll`）は `takeApart` が部品（`mermaidParts` の `thing`・`role`）から見えたまま組み立てる。決まりは設計書の 7 章。
 - 見本：`tests/fixtures/mermaid-six.konai`（6 種。`node tests/fixtures/makeMermaidSix.ts` で作り直す）。
 
 ## 6. セキュリティ
@@ -1210,7 +1210,7 @@ sequenceDiagram
 | 起動の確認（アプリは 1 つ、図を指定した起動） | 実際のアプリを、図を指定して・指定しないで何度も起動する | `npm run open-check`：ビルドしてから、使い捨てのプロファイルとフォルダでヘッドレス起動する（`scripts/open-check.mjs`。アプリは `scripts/open/main.cjs`、頼みごとはファイルで渡す）。`--konai-about` の JSON（アプリが動いていないとき・動いているとき）、図を指定した起動でその図が開く、同じ図をもう一度：渡して終わり、ウィンドウが前に出て、未保存の変更はそのまま・尋ねない、アプリが開いている間の `--konai-render`（PNG。アプリはそのまま）、別の図：未保存の変更を尋ね、キャンセルならそのまま、「保存する」なら保存してから同じウィンドウで開く、空白と日本語の入った名前を相対パスで、無いファイル、無題の図を閉じた後に図を指定して起動する（尋ねずにその図が開く。前の図は下書きの一覧に残り、次の図なしの起動の一覧から選ぶと戻る）、同時に起動した 2 つ（1 つがアプリ、もう 1 つは渡して終わる）、戸口を開けるのが遅い 1 つ目（検査の側で 4 秒遅らせる。2 つ目は待って渡し、アプリにならない）、戸口を開けない相手（0.9.5 以前のつもり。30 秒を待たずに、開かずに終了コード 1。標準エラーの文と、窓の文も見る。相手はそのまま）、その相手を強制終了した後（アプリになり、渡した図が尋ねずに開く。落ちたアプリの図は下書きの一覧に残る）、戸口はあるが応えない相手（30 秒で、開かずに終了コード 1。標準エラーの文と窓の文も見る）、その相手を、次の起動が待っている最中に強制終了する（待っていた側がアプリになる）、ウィンドウができる前のアプリ（検査の側で用意を止めておく。図を 2 つ渡して、どちらも渡して終わり、ウィンドウができてから順に開く）、`--konai-render` の後に一時フォルダに何も残らないこと、未保存のまま閉じた図を同じ図の指定で起動し直す（変更入りで開き、そう知らせる。図なしで起動すれば一覧に出て、選ぶと変更入りで開く。外で変わっていたら今のファイルを開き、変更は一覧に残って、選ぶと無題で開く）。**下書きの一覧が出ている間**：図なしの 2 回目の起動（前に出るだけ。一覧はそのまま）、無いファイルを渡す（知らせるだけ。一覧はそのまま）、図を渡す（開いて一覧が閉じる）、未保存の変更があるファイルの上で一覧を出しているときに図を渡す（尋ねる。キャンセルなら図も一覧もそのまま、「保存しない」なら開いて一覧が閉じ、捨てた変更は一覧に出ない）。**アプリは 1 つ**：アプリが動いている間の、図を指定しない起動（終了コード 0 で終わり、アプリにならない。動いているウィンドウは、最小化を戻して前に出る。未保存の図はそのまま、何も尋ねない、ウィンドウも戸口も 1 つ）、図を指定しないで同時に起動した 3 つ（アプリは 1 つ、残りの 2 つは終了コード 0）、戸口を開けるのが遅い 1 つ目と図を指定しない 2 つ目（待って終わる）、戸口を開けない相手・応えない相手・0.9.6 のように答える相手（検査の側で、戸口の答えを 0.9.6 の形にする）への図を指定しない起動（どれもアプリにならず、終了コード 1、窓と標準エラーの文も見る。0.9.6 の相手には 30 秒待たない）。**引数**：`file:` の URL（空白と日本語を `%` で書いたもの。Windows では `file:///C:/…`）、ファイルを指さない URL（`smb://…`：終了コード 1、窓の文、動いているアプリには何も起きない）、図を 2 つ・3 つ渡す（1 つ目が開く。開いている図が 1 つ目なら、そのまま。どちらも「ほかの n 個の図は開いていません」の窓）、誰も動いていない所へ図を 2 つ渡す。全部で約 145 項目。時間に頼る所は無い：待つのは「相手の戸口が開くまで」「起動が終わるまで」で、決まった秒数の後に結果を見るのは、何も起きないことを確かめる所だけ。検査用のアプリ（`scripts/open/main.cjs`）は、終わりもせずウィンドウも出ない起動を 2 分で打ち切り、終了コード 3 で終わる（アプリ自身の失敗の 1 と取り違えない）。CI（`ci.yml`）でも 3 つの OS で動かす。戸口そのもの（`main/door.ts`）、印の 3 通りの答え、引数と URL の読み方は `npm test` の中（`tests/door.test.ts`・`tests/instance.test.ts`・`tests/startArgs.test.ts`・`tests/startFile.test.ts`） **段階 2-3 から**：未保存の変更を残す所はシステムの終了で終える。控えのあるファイルの帯、外で変わっていたファイル（開くのは今のファイル、控えは下書き、帯）、閉じるときの問いが出ている間の `konai-draw`（前に出る）・2 回目の ×（何も起きない）・`konai-draw b.konai`（受け取らず、待たせる。キャンセルなら渡し、「保存しない」ならその起動がアプリになる）。人が閉じたのに終わらないアプリは、失敗として数える。 |
 | 自動保存の置き場所と下書きの一覧の確認 | 実際のアプリを約 50 段、起動し直す | `npm run works-check`：ビルドしてから、使い捨ての設定フォルダでヘッドレス起動を繰り返す（`scripts/works-check.mjs`、1 回の起動が `scripts/works/main.cjs` の 1 段。設定フォルダの中は、検査の側が `scripts/noted.cjs` で読む）。**何も自動では戻らない**ので、「起動の一覧に出る → カードを選ぶと開く」で確かめる。0.9.6 までの自動保存を置いてから起動する：無題の図と画像が一覧に出て、選ぶと今までどおり開く・2 回目の起動で取り込み直さない・古い版が描いた自動保存に置き換えると、そのカードが増え、前の下書きも残り、**どちらも選べる**、ファイルの図（保存済み・外で変わっただけ：何も出ず新しい図。未保存あり、外で変わって未保存あり、無くなった、空にして未保存：一覧に出て、選ぶと決まりどおり開く）。どの段でも、古い自動保存の 3 つ（中身と日時）が変わらない。取り込めない所では起動の失敗になり、その回の無題の図は残せないので、新規の前に尋ねる。書き留めが別の図の話をしている作業は、無題で開き、保存は保存先を尋ね、元のファイルは変わらない。起動のときの片付け。描いて強制終了 → 次の起動の一覧に出る。ページから、ID でない名前と持っていない作業に、書く・読む・のぞく・手放す・捨てるができず、人にも尋ねない。**下書きの切り替え**：下書きの上の新規は尋ねず、前の下書きが一覧に残る。名前は 無題 1・2・3、捨てた番号は次に使う。**一覧**：起動の一覧（新しい順）、Esc（起動では新しい図、メニューからなら今の図）、選ぶ、開いている図の印と捨てられないこと、捨てるの問い（キャンセルで残る、捨てるで一覧とフォルダから消える）、全部捨てたあと・何も無い起動では一覧が出ない。**途中で落ちる**：未保存の変更を「保存しない」で捨てた直後（次の図の作業を作る呼び出しの瞬間）に落とす → 捨てた変更が次の起動に出ない。下書きの上の新規の途中（新しい図の作業を作る呼び出しの瞬間）に落とす → 下書きが丸ごと残る。**残す・残さない**：起動の途中で描いた図は残る、既定のテンプレートのままの図は残さず、手を入れたら残る、PNG に入っていた図は変えなくても残る。**多い・重い・読めない**：100 個の下書きで、絵を作るのは見えているカードだけ（読んだ数を数える）、読めない図のカード（絵なし。選ぶと知らせて一覧は残る）、画像 30MB の図（のぞくのは 12MB まで。選べば全部の画像つきで開く）、応えないファイル（パイプ。Windows 以外）の控え（一覧は待たない。選ぶと数秒で無題で開く）、書き留めも無く読めない図は一覧に出さず消さない。時間に頼る所は無い（落とすのは呼び出しの瞬間、数えるのは呼び出しの数）。単体の決まり（ID の形、書く順、書きかけ、片付け、名前の決め方、一覧に出す物、のぞく、ファイルの控えを探す、取り込み）は `tests/works.test.ts` **段階 2-3 から**：閉じるときの問い（キャンセル・保存の失敗・保存する・保存しない、問いの間のキーとメニュー、2 回目の ×、「つながっています」の図）、システムの終了（尋ねない、控えが残る、ファイルに書かない）、帯と「保存済みの中身に戻す」（確認の取り消し、読めないファイル、メニューの押せる・押せない）、外で変わっていたファイル、同じファイルの控え 2 つ、別名保存、Windows のパスの大文字・小文字、保存の書き込みの最中の ×（待つ・2 秒を過ぎたら尋ねる）、保存の直後・保存の途中の強制終了（保存の印）、ほかのウィンドウの下書きへの小さな絵、名前のダブルクリック・Tab と Enter・見えない文字だけの名前。 |
 | AI チャットの確認 | 実際のアプリの中のチャット | `npm run chat-check`：ビルドしてから、使い捨てのプロファイルとフォルダでヘッドレス起動し、にせの Claude Code（`tests/fixtures/fake-claude.mjs`）に頼む。開閉と設定、無題の図、変換中の Enter、返事、作業フォルダ、図の変更が画面に出ること、確認のカードの両方の答え、止める、途中で死ぬ、新しい会話、別のフォルダ、Claude Code が無いときの案内、終了後にエージェントが残らないこと。`-- --real` は、このパソコンの Claude Code に 1 回頼む。CI（`ci.yml`）でも 3 つの OS で動かす（にせの Claude Code だけ。外の AI は呼ばない） |
-| MCP の確認 | `out/mcp.cjs` と `electron . --mcp` | `npm run mcp-check`：stdio で `initialize`・`tools/list`・`apply_ops`・`describe`・`layout`（座標 0 で作った箱を並べて注意が出ない）・`diagram`（1 回で作る、2 回目で足す、`describe` に `key`）・`mermaid`（1 つの図になる、文の置き換え、断り方、描けない図の警告）・作業フォルダの外を断る・`render`（PNG）を確かめる |
+| MCP の確認 | `out/mcp.cjs` と `electron . --mcp` | `npm run mcp-check`：stdio で `initialize`・`tools/list`・`apply_ops`・`describe`・`layout`（座標 0 で作った箱を並べて注意が出ない）・`diagram`（1 回で作る、2 回目で足す、`describe` に `key`）・`mermaid`（1 つの図になる、文の置き換え、断り方、描けない図の警告、解除して `diagram` で直し `undo` で戻る）・作業フォルダの外を断る・`render`（PNG）を確かめる |
 | 評価セット（層 1） | `eval/cases/` の 16 題材のお手本の操作列 | `tests/evalCases.test.ts`（`npm test` の中）。お手本を MCP の道具に流し、数えた値が `expected.json` と同じかを見る。図の描き方が変わるとここで分かる。7.1 参照 |
 | 評価セット（層 2） | LLM が MCP で描いた図 | `npm run eval:run`・`eval:score`・`eval:report`。人が節目で回す（費用がかかる）。7.1 参照 |
 | パッケージ確認 | `npm run dist` でできた `dist/linux-unpacked` | `scripts/check-package.mjs` がビルドしてから、パッケージの中身（`out/main.cjs`・`out/app.js` があり、`.ts` のソースや `tests/` が入っていないことなど）と、ヘッドレスで起動してフォントが読めることを確かめる |

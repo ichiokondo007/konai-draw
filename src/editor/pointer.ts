@@ -21,7 +21,7 @@ import { blockArrowFromDrag, blockArrowIsClick, createBlockArrow, dragBlockArrow
 import type { BlockArrowHandle } from '../core/blockArrow.ts';
 import { createBrace } from '../core/brace.ts';
 import { createEffect, effectFromDrag, effectIsClick, placedEffect } from '../core/effects.ts';
-import { bendAt, bendHandle, isShaped } from '../core/route.ts';
+import { bendAt, bendHandle, isShaped, labelInMiddle } from '../core/route.ts';
 import { finishFreeshape, placeEnclosure, stepFreeshape } from '../core/freeshape.ts';
 import { headedLine, sketchedLine, triangleFrom, withHead } from '../core/sketch.ts';
 import { stepPen } from '../core/pen.ts';
@@ -584,7 +584,7 @@ export function installPointer(editor: Editor): void {
       case 'bend': {
         // The elbow's middle section follows the pointer across; its ends stay.
         action.moved = true;
-        const bent = { ...action.original, bend: bendAt(action.original, [x, y]) };
+        const bent = { ...labelInMiddle(action.original), bend: bendAt(action.original, [x, y]) };
         editor.setElements(action.originals.map((el) => (el.id === action.id ? bent : el)));
         break;
       }

@@ -98,7 +98,6 @@ export function installKindWindow(editor: Editor): void {
     const r = editor.applyOps([{ ...read.op, ...(record ? { key: record.key } : {}), ...(first ? { x, y } : {}) }]);
     if (!r.ok) return say(`作れませんでした: ${plainReason(r.error)}`);
     close();
-    // (As a flowchart taken in: see mermaidImport.ts.)
     if (first) editor.fitToScene(true);
     else editor.reveal([...r.ids, ...Object.values(r.refs)]);
     editor.toast(record ? `${KIND_TEXTS[kind].label}を作り直しました` : `${KIND_TEXTS[kind].label}を作りました`);

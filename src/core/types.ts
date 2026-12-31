@@ -225,6 +225,8 @@ export interface LinearElement extends ElementBase {
   label?: string;
   /** Beside the line (above a level stretch, right of an upright one), or on it, cutting it. */
   labelSide?: 'beside' | 'on';
+  /** Where along the line the label is: a share of its length from the start (0..1); at its middle when missing. */
+  labelAt?: number;
   /** The label's size; 14 when missing. */
   labelSize?: number;
   /** The label's font (a FontId); konai-font when missing. */

@@ -93,14 +93,15 @@ interface MermaidElement extends ElementBase {
 - エラー：`mermaid: line 3, column 11: 理由`（本体の `message` の 1 行目から）で断り、何も置かない（apply_ops は今も全部か無しか）。対応外の種類は `mermaid: gantt is not drawn yet (flowchart, sequenceDiagram, erDiagram, mindmap, stateDiagram, classDiagram are)`。
 - 描けない図（ファイルの中の文が読めない）：`describe`・`apply_ops`・`render`・`export` の `warnings` に `mermaid not drawn: <key>: line 2, column 5: 理由 — 直し方`。`render` は画像の隣に `{"warnings": […]}` を添える（あるときだけ）。
 - 取り出す：`describe` の要素に `{type:"mermaid", key, x, y, width, height, kind, text}`。`describe` の `mermaid: true` は無くす。
-- 解除：`{op:"mermaid", key, release:true}`（7 章、11 章の 4）。PR 5 までは `release is not available yet` と断る。
+- 解除：`{op:"mermaid", key, release:true}`（7 章、11 章の 4）。
 - `diagram`・図の型（`sequence`・`er`・`mindmap` ほか）の操作はそのまま残す。
 - 説明文：今の Mermaid の 7 行を同じ行数以内で書き直す。`describe` の引数が 1 つ減る。検査で前より長くないことを見る。`mermaid` 操作から `theme` を外すので、`src/mcp/guide.ts` の文（theme の説明）も直す。
 
 ## 7. 解除
 
 - 画面：右クリック「解除して図形にする…」→ 確認 1 回 → 元に戻す 1 手（Ctrl+Z で Mermaid 図に戻る）。MCP：確認なし、`undo` で戻る。
-- 解除後、Mermaid の id を `key` にする（線は `from>to`）。図の中にもう同じ `key` があるときは `id-2` のように番号を付け、警告に出す。
+- 解除後、Mermaid の id を `key` にする（線は `from>to`。マインドマップの枝は、id が無ければ文字の先頭 30 字）。図の中にもう同じ `key` があるときは `id-2` のように番号を付ける。`key` に使えない文字は `_` にし、64 字で切る。変えたものは警告に出す。続けて `diagram`・`update` で直せる。
+- 描けない文・知らない種類は、理由を出して断り、何も変えない。
 
 | 種類 | 分解の方法 | 線のつながり |
 |---|---|---|
@@ -108,13 +109,19 @@ interface MermaidElement extends ElementBase {
 | シーケンス図・ER 図・マインドマップ | 今の変換（`core/mermaidKinds.ts` → 図の型） | 型のとおり（ER は行に付く） |
 | ステート図・クラス図 | 本体の SVG の印（`n:id`・`e:a>b`・`s:id`）から：箱 → 四角・楕円・自由図形、中の文字 → ラベル（クラスの欄は文字と仕切り線を箱とグループに）、線 → 通り道の点を持つ矢印、線の文字 → 線のラベル、入れ子の状態 → 枠 | 両端を `e:a>b` の箱に結ぶ。クラス図の白抜き三角・ひし形の矢じりは konai の三角になる（警告に出す） |
 
-- 今の変換を使う 4 種は、並び方が konai の並べ方に変わり、倍率と回転は引き継がない。今の変換が読まない書き方は、今と同じく警告に出る。今の変換が断る書き方のときは、ステート図・クラス図と同じ方法（形・線・文字に分解）に落とす。
+- 解除は、見えていた文字と線を失わないことを、konai の並べ方に直すことより優先する（PM）。4 種は、今の変換でできた図が絵と同じ文字・同じ本数の線を持ち、文字が隠れないときだけ、今の変換を使う。それ以外（変換が断る文、自分への線、シーケンス図の枠・ノート・番号・活性の帯・題、ER 図の UK・説明、マインドマップのアイコンなど）は、ステート図・クラス図と同じ方法（形・線・文字に分解）にする。分解すると、図の型（`sequence` など）としては直せない。
+- 今の変換を使うときは、並び方が konai の並べ方に変わり（大きくなり、隣の物に重なることがある）、左上の位置だけを保つ。倍率と回転は引き継がない。
 - ステート図・クラス図は見えていた位置・倍率・回転のまま分解する。
+- 分解した線の文字：見えていた所に置く。線の途中の場所は、線の新しい項目 `labelAt`（始めからの割合 0〜1。無ければ今までどおり真ん中。古い版では真ん中に出る）で持つ。自分への線の文字は、箱とグループの文字にする。
+- 多重度（クラス図の `1`・`0..*`、ER 図の線の端の印）：端のそばの文字にし、その端の箱とグループにする（端は箱に結んであるので、一緒に動く）。
+- 図の外から結んでいた線：消さず、端を今の位置に残して結びを外す。線の名前を警告に出す（枠へ結び直すと、4 種では並びが変わって線が動くため）。
+- 重なり順は Mermaid 図のあった所。図が入っていたグループは、できた図形の全部に付ける。透明度は写す。線と文字の色は図の線の色（塗りの上で読めないときは黒か白）。できた図形の全体は 1 つのグループにしない（画面では選んだ状態になり、収まらなければ全体が見えるように表示を動かす）。
+- 落ちた物（読み飛ばした書き方・文字・見た目・外からの線・変えた `key`）は、画面では何が落ちたかの 1 行の知らせ、MCP では `warnings` の `mermaid: released: …`。
 
 ## 8. 旧機能の廃止
 
 - 無くす：「Mermaid で編集」の欄、「文にない要素」、「Mermaid を取り込む…」の窓、`describe {mermaid:true}`、文と図を合わせるコード（`mermaidSync`・`mermaidPatch`・`mermaidFlow`・`mermaidKindText`・`mermaidPane`・`mermaidImport`）とその検査。
-- 残す：`core/mermaid.ts`・`core/mermaidKinds.ts`。呼ぶ所は `core/mermaidShapes.ts` の `mermaidShapes(text)` 1 つ（「Mermaid を取り込む…」の窓と解除で使う）。
+- 残す：`core/mermaid.ts`・`core/mermaidKinds.ts`。呼ぶ所は `core/mermaidShapes.ts` の `mermaidShapes(text)` 1 つ（解除で使う）。
 - 今までに置いた図：普通の図形のまま。何も変換しない（図の型の記録 `kinds` もそのまま）。
 
 ## 9. LLM 評価（作り直し前後）
@@ -155,7 +162,6 @@ interface MermaidElement extends ElementBase {
 | 起動 | 180 ms | 224 ms | 186 ms |
 
 - 画面は差が見えないので 1 ファイルのままにする。MCP は 1 ファイルだと毎回遅くなるので、`out/mermaid.cjs` に分けた。
-- 「Mermaid を取り込む…」の窓は PR 5 まで残す（Mermaid から普通の図形を作る道を main から無くさない）。PR 4 で、窓は `mermaid` 操作ではなく今の変換を直接呼ぶように変える。
 - PR 4 と PR 5 の間は版を出さない（MCP に分解の道が無い間）。
 
 ## 11. 決まったこと（2026-12-31）

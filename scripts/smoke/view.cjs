@@ -1,6 +1,6 @@
 // Smoke step: a diagram that was just made or opened can be seen — under no toolbar, behind no panel at the right
 // (the AI chat) — and a view is moved only for what is hidden, never for a margin.
-// Taken in from Mermaid, made from a template, opened from a file written elsewhere (the MCP server's: no view of
+// Made from a kind, made from a template, opened from a file written elsewhere (the MCP server's: no view of
 // its own); and what a person is looking at stays where it is when something is added to a drawing that holds things.
 // Every wait is for a condition (see `until`), none for a time.
 module.exports = async function view({ fs, path, profile, stub, sleep, check, wc, js, click, els, view }) {
@@ -53,14 +53,16 @@ module.exports = async function view({ fs, path, profile, stub, sleep, check, wc
     await until('the … menu opens', `!!document.querySelector('#more-menu [data-item="${item}"]')?.offsetParent`);
     await click(`#more-menu [data-item="${item}"]`);
   };
-  const FLOW = 'flowchart LR\n  user([利用者]) --> web[Web]\n  web --> api[API]\n  api --> db[(DB)]';
-  const WIDE = `flowchart LR\n${Array.from({ length: 9 }, (_, i) => `  n${i}[Step ${i}] --> n${i + 1}[Step ${i + 1}]`).join('\n')}`;
-  const importMermaid = async (text, n) => {
-    await more('mermaid');
-    await until('the Mermaid window opens', `!document.getElementById('mermaid-import').hidden`);
-    await js(`(() => { const t = document.getElementById('mermaid-import-text'); t.focus(); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-    await click('#mermaid-import-run');
-    await until('the flowchart is taken in', `document.getElementById('mermaid-import').hidden && ${count} >= ${n}`);
+  const FLOW = '利用者 -> Web: 開く\nWeb -> API: 頼む\nAPI -> DB: 探す';
+  const WIDE = Array.from({ length: 9 }, (_, i) => `n${i} -> n${i + 1}: Step ${i + 1}`).join('\n');
+  /** A sequence diagram made (or made again) in the 型から作る window; `n`: how many elements there are then. */
+  const makeKind = async (text, n) => {
+    await more('kinds');
+    await until('the kinds window opens', `!document.getElementById('kind-window').hidden`);
+    await click('#kind-tabs [data-kind=sequence]');
+    await js(`(() => { const t = document.getElementById('kind-text'); t.focus(); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    await click('#kind-run');
+    await until('the diagram is made', `document.getElementById('kind-window').hidden && ${count} === ${n}`);
   };
   const placeTemplate = async (had) => {
     await more('templates');
@@ -75,30 +77,30 @@ module.exports = async function view({ fs, path, profile, stub, sleep, check, wc
   await js(`(() => { if (!document.getElementById('chat').hidden) document.getElementById('chat-close').click(); if (!document.getElementById('library').hidden) document.getElementById('library-button').click(); })()`);
   await until('no panel is open at the right', `![...document.querySelectorAll('#chat, #library')].some((p) => !p.hidden && p.getBoundingClientRect().width > 0)`);
 
-  // ---- Mermaid taken into an empty drawing: put 80 px from the corner, it can be seen — the view stays ----
+  // ---- A kind made into an empty drawing: put 80 px from the corner, it can be seen — the view stays ----
   await fresh();
-  await importMermaid(FLOW, 7);
+  await makeKind(FLOW, 11);
   let s = await sight();
-  await shot('view-mermaid.png');
-  check('view: a flowchart taken in from Mermaid can be seen, under the toolbar, and the view stays as it was', s.hidden === '' && same(await view(), START), `${JSON.stringify(await view())}; ${told(s)}`);
+  await shot('view-kind.png');
+  check('view: a diagram made from a kind can be seen, under the toolbar, and the view stays as it was', s.hidden === '' && same(await view(), START), `${JSON.stringify(await view())}; ${told(s)}`);
 
   // ---- Added to a drawing that holds things: what the person looks at stays; what was added is shown ----
   {
     // In sight already: nothing moves.
     await js(`window.__konaiDebug.applyOps([{ op: 'create', element: { type: 'rectangle', key: 'far', x: 6000, y: 5000, width: 100, height: 60 } }])`);
-    await until('the far shape is made', `${count} === 8`);
+    await until('the far shape is made', `${count} === 12`);
     await setView({ zoom: 1, scrollX: 20, scrollY: 30 });
     const before = await view();
-    await importMermaid(`${FLOW}\n  api --> log[Log]`, 10);
+    await makeKind(`${FLOW}\nAPI -> Log: 書く`, 15);
     const after = await view();
-    check('view: a flowchart taken in again, in sight, leaves the view where it is (a far shape is not gone to)', same(before, after), `${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+    check('view: a diagram made again, in sight, leaves the view where it is (a far shape is not gone to)', same(before, after), `${JSON.stringify(before)} → ${JSON.stringify(after)}`);
     // Out of sight: the least move that shows it, at the zoom there is.
     await setView({ zoom: 1, scrollX: 20, scrollY: -30 });
     const moved = await view();
-    await importMermaid(`${FLOW}\n  api --> log[Log]\n  log --> bin[Bin]`, 12);
+    await makeKind(`${FLOW}\nAPI -> Log: 書く\nLog -> API: 済み`, 16);
     const shown = await view();
-    s = await sight(['user', 'web', 'api', 'db', 'log', 'bin']);
-    check('view: taken in again where the toolbar hides it, it is shown by the least move: the same zoom, down only, no further than needed', s.hidden === '' && shown.zoom === moved.zoom
+    s = await sight(['利用者', 'Web', 'API', 'DB', 'Log']);
+    check('view: made again where the toolbar hides it, it is shown by the least move: the same zoom, down only, no further than needed', s.hidden === '' && shown.zoom === moved.zoom
       && shown.scrollX === moved.scrollX && shown.scrollY > moved.scrollY && shown.scrollY - moved.scrollY < 100, `${JSON.stringify(moved)} → ${JSON.stringify(shown)}; ${told(s)}`);
   }
 
@@ -156,20 +158,20 @@ module.exports = async function view({ fs, path, profile, stub, sleep, check, wc
     check('view: a file saved with a view of its own opens on that view', same(await view(), kept), JSON.stringify(await view()));
   }
 
-  // ---- With the AI chat's panel open: a wide flowchart is not behind it ----
+  // ---- With the AI chat's panel open: a wide diagram is not behind it ----
   await fresh();
   await click('#chat-button');
   await until('the chat panel opens', `!document.getElementById('chat').hidden && document.getElementById('chat').getBoundingClientRect().left < window.innerWidth - 100`);
-  await importMermaid(WIDE, 19);
+  await makeKind(WIDE, 29);
   s = await sight();
   await shot('view-chat.png');
-  check('view: with the AI chat open, a wide flowchart taken in can be seen: under the toolbar, left of the panel', s.hidden === '' && s.zoom <= 1 && s.zoom >= 0.1, told(s));
+  check('view: with the AI chat open, a wide diagram that is made can be seen: under the toolbar, left of the panel', s.hidden === '' && s.zoom <= 1 && s.zoom >= 0.1, told(s));
   // A template added to it goes to the middle of what is left of the panel: the view stays. (It is wider than the
   // room between the style panel and the chat: under the style panel it may lie.)
   {
     await setView({ zoom: 1, scrollX: 0, scrollY: -1000 });
     const before = await view();
-    await placeTemplate(19);
+    await placeTemplate(29);
     s = await sight('selected');
     await shot('view-chat-template.png');
     check('view: with the AI chat open, a template added to a drawing is not behind the panel, and the view stays', s.hidden === '' && same(await view(), before), `${JSON.stringify(before)} → ${JSON.stringify(await view())}; ${told(s)}`);
