@@ -354,12 +354,17 @@ export class ThumbnailCache {
   }
 }
 
-/** The drawer's width in CSS pixels; it lies over the right edge of the canvas. */
-export const LIBRARY_DRAWER_WIDTH = 340;
-/** The cards' size range (the size slider) and the size before the user picks one. */
-export const MIN_CARD_SIZE = 70;
-export const MAX_CARD_SIZE = 200;
-export const DEFAULT_CARD_SIZE = 96;
+/** The chat drawer's width in CSS pixels (chat.ts): in the library's place when it is open. */
+export const CHAT_DRAWER_WIDTH = 340;
+/** The library drawer's width in CSS pixels; it lies over the right edge of the canvas. */
+export const LIBRARY_DRAWER_WIDTH = 170;
+/**
+ * The cards' size range (the size slider) and the size before the user picks one. The largest still leaves two
+ * cards side by side in the drawer (its scroll bar shown); a larger size kept from a wider drawer comes down to it.
+ */
+export const MIN_CARD_SIZE = 46;
+export const MAX_CARD_SIZE = 70;
+export const DEFAULT_CARD_SIZE = 70;
 
 /** A card size from the preferences or the slider: rounded and kept in range; anything that is not a finite number gives the default. */
 export function clampCardSize(value: unknown): number {
@@ -400,9 +405,14 @@ export function parentFolder(path: string): string {
   return crumbs[Math.max(0, crumbs.length - 2)].path;
 }
 
-/** The part of the window the canvas shows: all of it, or the part left of the open drawer. */
-export function canvasArea(window: { width: number; height: number }, drawerOpen: boolean): { width: number; height: number } {
-  return { width: Math.max(0, window.width - (drawerOpen ? LIBRARY_DRAWER_WIDTH : 0)), height: window.height };
+/** The width the open drawer takes from the right of the window: the library's, the chat's, or 0 with neither open. */
+export function drawerWidth(open: { libraryOpen: boolean; chatOpen: boolean }): number {
+  return open.libraryOpen ? LIBRARY_DRAWER_WIDTH : open.chatOpen ? CHAT_DRAWER_WIDTH : 0;
+}
+
+/** The part of the window the canvas shows: all of it, or the part left of the open drawer (`drawer`: the width it takes, 0 when none is open). */
+export function canvasArea(window: { width: number; height: number }, drawer: number): { width: number; height: number } {
+  return { width: Math.max(0, window.width - drawer), height: window.height };
 }
 
 /** The last name of a folder path, with '/' or '\' between names. */

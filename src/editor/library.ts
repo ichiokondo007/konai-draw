@@ -6,7 +6,7 @@
 // onto the canvas is placed where it is let go. The main process does the file work (src/main/library.ts) and checks
 // every path; the page only ever names paths relative to the root.
 import {
-  LIBRARY_DRAWER_WIDTH, THUMBNAIL_CACHE_BUDGET, ThumbnailCache, clampCardSize, libraryCrumbs, folderName, libraryTip,
+  drawerWidth, THUMBNAIL_CACHE_BUDGET, ThumbnailCache, clampCardSize, libraryCrumbs, folderName, libraryTip,
   libraryErrorText, parseTagText, ALL_LIBRARIES,
 } from '../core/library.ts';
 import type { LibraryImage } from '../core/library.ts';
@@ -117,11 +117,10 @@ export function installLibrary(editor: Editor): void {
     drawer.hidden = !open;
     button.setAttribute('aria-pressed', String(open));
     // The room is taken by whichever drawer is open: this one or the chat's.
-    const any = open || state.chatOpen;
-    const width = any ? `${LIBRARY_DRAWER_WIDTH}px` : '0px';
-    root.style.setProperty('--drawer-width', width);
+    const width = drawerWidth(state);
+    root.style.setProperty('--drawer-width', `${width}px`);
     // Too narrow for the bars beside the drawer: they stay centred over the window and the drawer starts below them.
-    const below = any && topbar.offsetWidth > window.innerWidth - LIBRARY_DRAWER_WIDTH - 2 * BAR_GAP;
+    const below = width > 0 && topbar.offsetWidth > window.innerWidth - width - 2 * BAR_GAP;
     topbar.style.left = below ? '50%' : '';
     drawer.style.top = chatDrawer.style.top = below ? `${Math.ceil(topbar.getBoundingClientRect().bottom) + 8}px` : '';
     // The name left of the bars and the zoom's buttons right of them take the room the bars and the drawer leave (topRow.ts).
@@ -307,6 +306,7 @@ export function installLibrary(editor: Editor): void {
       b.type = 'button';
       b.dataset.path = crumb.path;
       b.textContent = crumb.name || (rootPath === null ? '' : currentLib()?.name ?? folderName(rootPath));
+      b.dataset.tip = b.textContent;
       if (i === crumbs.length - 1) b.setAttribute('aria-current', 'page');
       b.addEventListener('click', () => openFolder(crumb.path));
       parts.push(b);
@@ -333,6 +333,8 @@ export function installLibrary(editor: Editor): void {
       b.type = 'button';
       b.dataset.tag = t;
       b.textContent = t;
+      // A long one is cut short with ….
+      b.dataset.tip = t;
       b.setAttribute('aria-pressed', String(t === tag));
       b.addEventListener('click', () => {
         tag = tag === t ? null : t;

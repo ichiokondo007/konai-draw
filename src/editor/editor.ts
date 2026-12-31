@@ -61,7 +61,7 @@ import { DEFAULT_SHAPE, isShapeTool } from '../core/tools.ts';
 import type { ShapeTool, Tool } from '../core/tools.ts';
 import { serialize, DEFAULT_APP_STATE } from '../core/scene.ts';
 import { toScene } from '../core/view.ts';
-import { canvasArea, DEFAULT_CARD_SIZE } from '../core/library.ts';
+import { canvasArea, DEFAULT_CARD_SIZE, drawerWidth } from '../core/library.ts';
 import { drawScene, fontFor } from '../render.ts';
 import { createFillBitmaps } from '../render/fillBitmaps.ts';
 import type { PencilBitmaps } from '../render/shared.ts';
@@ -898,7 +898,7 @@ export function createEditor(): Editor {
     const r = canvas.getBoundingClientRect();
     return toScene(state.view, e.clientX - r.left, e.clientY - r.top);
   };
-  const visibleSize = (): Size => canvasArea({ width: window.innerWidth, height: window.innerHeight }, state.libraryOpen || state.chatOpen);
+  const visibleSize = (): Size => canvasArea({ width: window.innerWidth, height: window.innerHeight }, drawerWidth(state));
   const screenCenter = (): Point => {
     const { width, height } = visibleSize();
     return [width / 2, height / 2];

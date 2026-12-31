@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   LIBRARY_META_FILE, parseLibraryMeta, emptyLibraryMeta, itemMeta, updateLibraryItem, serializeLibraryMeta,
   normalizeRelPath, isPlainFileName, joinRelPath, libraryMime, cleanItemInput, filterLibraryImages, collectTags, parseTagText,
-  LIBRARY_DRAWER_WIDTH, MIN_CARD_SIZE, MAX_CARD_SIZE, DEFAULT_CARD_SIZE, clampCardSize, readLibraryPrefs, libraryCrumbs, parentFolder,
+  LIBRARY_DRAWER_WIDTH, CHAT_DRAWER_WIDTH, drawerWidth, MIN_CARD_SIZE, MAX_CARD_SIZE, DEFAULT_CARD_SIZE, clampCardSize, readLibraryPrefs, libraryCrumbs, parentFolder,
   canvasArea, folderName, libraryTip, libraryErrorText, ThumbnailCache, THUMBNAIL_CACHE_BUDGET, mapWithLimit,
 } from '../src/core/library.ts';
 import type { LibraryImage, LibraryMime } from '../src/core/library.ts';
@@ -184,24 +184,26 @@ test('collectTags lists each tag once, sorted', () => {
 
 // ---- the drawer's pure helpers ----
 
-test('the drawer is 340px wide and cards are 70–200px', () => {
-  assert.equal(LIBRARY_DRAWER_WIDTH, 340);
-  assert.deepEqual([MIN_CARD_SIZE, MAX_CARD_SIZE], [70, 200]);
+test('the library drawer is 170px wide, the chat 340px, and cards are 46–70px', () => {
+  assert.deepEqual([LIBRARY_DRAWER_WIDTH, CHAT_DRAWER_WIDTH], [170, 340]);
+  assert.deepEqual([MIN_CARD_SIZE, MAX_CARD_SIZE], [46, 70]);
   assert.ok(DEFAULT_CARD_SIZE >= MIN_CARD_SIZE && DEFAULT_CARD_SIZE <= MAX_CARD_SIZE);
 });
 
 test('clampCardSize keeps the size in range and falls back for junk', () => {
-  assert.equal(clampCardSize(120), 120);
-  assert.equal(clampCardSize(10), 70);
-  assert.equal(clampCardSize(999), 200);
-  assert.equal(clampCardSize(101.6), 102);
+  assert.equal(clampCardSize(60), 60);
+  assert.equal(clampCardSize(10), 46);
+  assert.equal(clampCardSize(999), 70);
+  assert.equal(clampCardSize(51.6), 52);
   for (const junk of [undefined, null, '120', NaN, Infinity, {}]) assert.equal(clampCardSize(junk), DEFAULT_CARD_SIZE);
 });
 
 test('readLibraryPrefs reads the open state and card size, ignoring wrong types', () => {
-  assert.deepEqual(readLibraryPrefs({ libraryOpen: true, libraryCardSize: 150 }), { libraryOpen: true, libraryCardSize: 150 });
+  assert.deepEqual(readLibraryPrefs({ libraryOpen: true, libraryCardSize: 60 }), { libraryOpen: true, libraryCardSize: 60 });
+  // A size kept from the wider drawer of before comes down to one that leaves two cards side by side.
+  for (const kept of [96, 150, 200]) assert.equal(readLibraryPrefs({ libraryCardSize: kept }).libraryCardSize, 70);
   assert.deepEqual(readLibraryPrefs({}), { libraryOpen: false, libraryCardSize: DEFAULT_CARD_SIZE });
-  assert.deepEqual(readLibraryPrefs({ libraryOpen: 'yes', libraryCardSize: 5 }), { libraryOpen: false, libraryCardSize: 70 });
+  assert.deepEqual(readLibraryPrefs({ libraryOpen: 'yes', libraryCardSize: 5 }), { libraryOpen: false, libraryCardSize: 46 });
 });
 
 test('libraryCrumbs: the root first, then each folder down to `path`; never above the root', () => {
@@ -218,10 +220,16 @@ test('parentFolder goes one folder up and stops at the root', () => {
   assert.equal(parentFolder('..'), '');
 });
 
+test('drawerWidth: the library takes its own width, the chat its own', () => {
+  assert.equal(drawerWidth({ libraryOpen: false, chatOpen: false }), 0);
+  assert.equal(drawerWidth({ libraryOpen: true, chatOpen: false }), 170);
+  assert.equal(drawerWidth({ libraryOpen: false, chatOpen: true }), 340);
+});
+
 test('canvasArea is the window left of the open drawer', () => {
-  assert.deepEqual(canvasArea({ width: 1280, height: 800 }, false), { width: 1280, height: 800 });
-  assert.deepEqual(canvasArea({ width: 1280, height: 800 }, true), { width: 940, height: 800 });
-  assert.deepEqual(canvasArea({ width: 300, height: 800 }, true), { width: 0, height: 800 });
+  assert.deepEqual(canvasArea({ width: 1280, height: 800 }, 0), { width: 1280, height: 800 });
+  assert.deepEqual(canvasArea({ width: 1280, height: 800 }, 340), { width: 940, height: 800 });
+  assert.deepEqual(canvasArea({ width: 300, height: 800 }, 340), { width: 0, height: 800 });
 });
 
 test('folderName is the last name of a path, either separator', () => {
