@@ -854,7 +854,8 @@ app.whenReady().then(async () => {
       await open(F);
       await draw('mine', 640);
       check('a file is opened and changed; the change is kept by the app, not saved', await keptWith('mine') && onDisk(F) === 'one', onDisk(F));
-      gate.saveLate = 8000;
+      // (Longer than the step: the save is never over.)
+      gate.saveLate = 60000;
       wc.send('menu', 'save');
       await waitFor(() => gate.savesHeld === 1, 10000);
       const at = Date.now();
