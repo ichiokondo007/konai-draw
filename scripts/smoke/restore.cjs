@@ -2903,7 +2903,7 @@ module.exports = async (ctx) => {
       const kept = (await S()).tool;
       await drag(trace([[496, 482], [521, 503], [497, 522]], 4));
       const A = (await els()).at(-1);
-      check('freeshape: a straight open stroke is a line (the tool stays); a ＜ drawn on its end makes it an arrow', (await els()).length === 1 && L.type === 'line' && L.endArrowhead === null && kept === 'freeshape' && A.id === L.id && A.type === 'arrow' && A.endArrowhead === 'arrow' && (await S()).tool === 'selection' && await toastText() === '', JSON.stringify([L.type, kept, A.type, A.endArrowhead, (await S()).tool, await toastText()]));
+      check('freeshape: a straight open stroke is a line (the tool stays); a ＜ drawn on its end makes it an arrow', (await els()).length === 1 && L.type === 'line' && L.endArrowhead === null && kept === 'freeshape' && A.id === L.id && A.type === 'arrow' && A.endArrowhead === 'triangle' && (await S()).tool === 'selection' && await toastText() === '', JSON.stringify([L.type, kept, A.type, A.endArrowhead, (await S()).tool, await toastText()]));
       // A ＜ on the end that has its head already: nothing is made or changed, and nothing is said.
       await pickFreeshape(); await clearToast();
       await drag(trace([[496, 482], [521, 503], [497, 522]], 4));
@@ -2913,7 +2913,17 @@ module.exports = async (ctx) => {
       await pickFreeshape(); await clearToast();
       await drag(trace([[300, 620], [520, 620], [496, 600], [520, 620], [496, 640]], 4));
       const B = (await els()).at(-1);
-      check('freeshape: a line with its head drawn in the same stroke is an arrow', (await els()).length === 2 && B.type === 'arrow' && B.endArrowhead === 'arrow' && Math.abs(B.x - 300) < 3 && Math.abs(B.points[1][0] - 220) < 6 && Math.abs(B.points[1][1]) < 6, JSON.stringify([B.type, B.x, B.points]));
+      check('freeshape: a line with its head drawn in the same stroke is an arrow', (await els()).length === 2 && B.type === 'arrow' && B.endArrowhead === 'triangle' && Math.abs(B.x - 300) < 3 && Math.abs(B.points[1][0] - 220) < 6 && Math.abs(B.points[1][1]) < 6, JSON.stringify([B.type, B.x, B.points]));
+      // Its head to one side only (issue #74): a filled arrow, one undo from the line as drawn, two from nothing.
+      await fresh();
+      await pickFreeshape(); await clearToast();
+      await drag(trace([[415, 339], [500, 345], [600, 358], [695, 366], [635, 411]], 6));
+      const C = (await els()).at(-1), toolThen = (await S()).tool;
+      await key('z', ['control']); await sleep(200);
+      const D = (await els()).at(-1), nD = (await els()).length;
+      await key('z', ['control']); await sleep(200);
+      const nE = (await els()).length;
+      check('freeshape: a line with its head to one side (ㄱ) is an arrow with a filled head; undo gives the line as drawn', C.type === 'arrow' && C.endArrowhead === 'triangle' && Math.abs(C.x - 415) < 4 && Math.abs(C.x + C.points[1][0] - 695) < 6 && Math.abs(C.y + C.points[1][1] - 366) < 6 && toolThen === 'selection' && nD === 1 && D.type === 'freedraw' && D.id === C.id && D.points.length > 20 && nE === 0 && await toastText() === '', JSON.stringify([C.type, C.endArrowhead, C.x, C.y, C.points, toolThen, nD, D?.type, nE, await toastText()]));
     }
 
     // At 200%, closing is measured on screen: 14 screen pixels closes, 30 does not.

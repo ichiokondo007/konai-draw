@@ -90,6 +90,17 @@ const MAX_BARB = 0.5;
 /** A head's stroke leans back along the shaft and away from it by at least this share of its length. */
 const BARB_LEAN = 0.2;
 
+/** A shaft with its head in the same stroke may bow by this share of its length (4 px at least). */
+const SHAFT_BOW = 0.1;
+/** The head begins where the stroke turns back: this much nearer its start again (screen px, and share of the way). */
+const TURN_BACK = 4, TURN_BACK_SHARE = 0.02;
+/** A head read there has strokes at least this long (screen px, and share of the shaft), alone or in twos: less is the pen's flick. */
+const ONE_LEAST = 10, ONE_LEAST_SHARE = 0.05, TWO_LEAST = 8, TWO_LEAST_SHARE = 0.04;
+/** A head of one stroke: at most this share of the shaft (a く or a レ has more), leaning off it by these degrees (an L leans more). */
+const ONE_BARB = 0.45, ONE_FROM = 15, ONE_TO = 65;
+/** It bends by at most this share of its length (3 px at least), and turns off the shaft within this share of it by an angle of at most so many degrees (a し turns slowly). */
+const ONE_BEND = 0.15, ONE_BEND_MIN = 3, ONE_NEAR = 0.45, ONE_CORNER = 85;
+
 /** The stroke's corners (Ramer–Douglas–Peucker), its two ends included. */
 function turns(points: readonly Point[], eps: number): Point[] {
   const n = points.length;
@@ -115,17 +126,64 @@ function isHead(tips: readonly Point[], tip: Point, back: Point, least: number):
   return left && right;
 }
 
+const lengthOf = (points: readonly Point[]): number => points.reduce((sum, p, i) => (i ? sum + dist(points[i - 1], p) : 0), 0);
+
+/** The point `way` along the points from their start (their last when they are shorter). */
+function pointAlong(points: readonly Point[], way: number): Point {
+  let left = way;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i], d = dist(a, b);
+    if (d > 0 && d >= left) return [a[0] + ((b[0] - a[0]) * left) / d, a[1] + ((b[1] - a[1]) * left) / d];
+    left -= d;
+  }
+  return points[points.length - 1];
+}
+
+/** Whether the stroke `barb` (from the end of `shaft`) alone is a head: ㄱ, short, straight, leaning back, with a corner. */
+function isOneBarb(barb: readonly Point[], shaft: readonly Point[], least: number): boolean {
+  const from = shaft[0], tip = barb[0], end = barb[barb.length - 1], long = dist(tip, end);
+  if (long < least || long > dist(from, tip) * ONE_BARB || lengthOf(barb) > long * STRAIGHT_SLACK) return false;
+  if (barb.some((p) => distToSegment(p, tip, end) > Math.max(ONE_BEND_MIN, long * ONE_BEND))) return false;
+  const lean = cornerAt(from, tip, end);
+  if (lean < ONE_FROM || lean > ONE_TO) return false;
+  const near = long * ONE_NEAR;
+  return cornerAt(pointAlong([...shaft].reverse(), near), tip, pointAlong(barb, near)) <= ONE_CORNER;
+}
+
+/**
+ * Where the arrow drawn in one stroke points, or null when it is none: the stroke runs nearly straight away from
+ * its start, turns back, and what follows is a head (out to one side alone; or to both).
+ */
+function headedTip(points: readonly Point[], px: number): Point | null {
+  const from = points[0];
+  const most = Math.max(...points.map((p) => dist(from, p)));
+  const back = Math.max(TURN_BACK * px, most * TURN_BACK_SHARE);
+  // The farthest point before the stroke first turns back (it may pass the tip again on its way to the other side).
+  let at = 0;
+  for (let i = 1; i < points.length && dist(from, points[i]) > dist(from, points[at]) - back; i++) if (dist(from, points[i]) > dist(from, points[at])) at = i;
+  const shaft = points.slice(0, at + 1), head = points.slice(at), tip = points[at], long = dist(from, tip);
+  if (at === 0 || head.length < 2 || lengthOf(shaft) > long * STRAIGHT_SLACK) return null;
+  if (shaft.some((p) => distToSegment(p, from, tip) > Math.max(STRAY_MIN, long * SHAFT_BOW))) return null;
+  if (isOneBarb(head, shaft, Math.max(ONE_LEAST * px, long * ONE_LEAST_SHARE))) return tip;
+  const least = Math.max(TWO_LEAST * px, long * TWO_LEAST_SHARE);
+  const e = pointsExtent(head);
+  const eps = Math.min(HEAD_BEND_MAX, Math.max(HEAD_BEND_MIN / 2, Math.hypot(e.maxX - e.minX, e.maxY - e.minY) * HEAD_BEND));
+  const found = turns(head, eps);
+  if (found.length > 5) return null;
+  return isHead(found.slice(1).filter((p) => dist(p, tip) > least), tip, from, least) ? tip : null;
+}
+
 /**
  * The line an open stroke is: from its start to its end when it runs straight; with `arrow`, from its start to
- * the corner where a head was drawn in the same stroke (out to one side, back, out to the other; or out to one
- * side and across). Null for anything else.
+ * the corner where a head was drawn in the same stroke (out to one side alone; out to one side, back, out to the
+ * other; or out to one side and across). Null for anything else. `px`: a screen pixel in the points' units.
  */
-export function sketchedLine(points: readonly Point[]): { from: Point; to: Point; arrow: boolean } | null {
+export function sketchedLine(points: readonly Point[], px = 1): { from: Point; to: Point; arrow: boolean } | null {
   if (points.length < 2) return null;
   const from = points[0], last = points[points.length - 1];
-  const way = dist(from, last);
-  let drawn = 0;
-  for (let i = 1; i < points.length; i++) drawn += dist(points[i - 1], points[i]);
+  const tip = headedTip(points, px);
+  if (tip) return { from, to: tip, arrow: true };
+  const way = dist(from, last), drawn = lengthOf(points);
   // Straight: no point far from the way between its ends, and no doubling back.
   const stray = Math.min(STRAY_MAX, Math.max(STRAY_MIN, way * STRAY));
   if (way > 0 && drawn <= way * STRAIGHT_SLACK && points.every((p) => distToSegment(p, from, last) <= stray)) return { from, to: last, arrow: false };
@@ -184,7 +242,7 @@ export function headedLine(elements: readonly DrawElement[], points: readonly Po
   return there;
 }
 
-/** The line with a head at that end: an arrow. */
+/** The line with a filled head at that end, as on an arrow drawn in one stroke: an arrow. */
 export function withHead(el: LinearElement, end: 'start' | 'end'): LinearElement {
-  return { ...el, type: 'arrow', ...(end === 'end' ? { endArrowhead: 'arrow' } : { startArrowhead: 'arrow' }) };
+  return { ...el, type: 'arrow', ...(end === 'end' ? { endArrowhead: 'triangle' } : { startArrowhead: 'triangle' }) };
 }
