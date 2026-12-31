@@ -78,6 +78,8 @@ module.exports = async (ctx) => {
   // The library drawer was left open: it is open again, then Ctrl+L closes it (saved) for the checks that follow.
   check('the library drawer is open again after a restart', await js(`!document.getElementById('library').hidden && window.__konaiDebug.state.libraryOpen === true && document.getElementById('library-button').getAttribute('aria-pressed') === 'true'`));
   check('a card size of 96px picked in this version is still 96px after a restart', await js(`window.__konaiDebug.state.libraryCardSize === 96 && document.getElementById('library-size').value === '96'`));
+  // Two abreast again, so that the cards the checks after press are in sight.
+  await js(`(() => { const r = document.getElementById('library-size'); r.value = '70'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   await key('l', ['control']); await sleep(300);
   check('Ctrl+L closes the drawer and saves it', await js(`document.getElementById('library').hidden && window.__konaiDebug.state.libraryOpen === false`) && (await prefsFile()).libraryOpen === false);
   // The hand tool: a left drag moves the view like Space+drag and never touches the elements.
