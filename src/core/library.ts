@@ -366,6 +366,8 @@ export const LIBRARY_DRAWER_WIDTH = 170;
 export const MIN_CARD_SIZE = 46;
 export const MAX_CARD_SIZE = 148;
 export const DEFAULT_CARD_SIZE = 70;
+/** The size before the user picked one, in the versions with the drawer of 340px. */
+const OLD_DEFAULT_CARD_SIZE = 96;
 
 /** A card size from the preferences or the slider: rounded and kept in range; anything that is not a finite number gives the default. */
 export function clampCardSize(value: unknown): number {
@@ -379,9 +381,15 @@ export interface LibraryPrefs {
   libraryCardSize: number;
 }
 
-/** The drawer's saved state from whatever the preferences file held. */
+/**
+ * The drawer's saved state from whatever the preferences file held. The versions with the drawer of 340px saved
+ * their first size for everyone: that size in preferences without `libraryNarrow` (which every save writes since)
+ * is taken as not picked. With it, it was picked here and stays.
+ */
 export function readLibraryPrefs(prefs: Readonly<Record<string, unknown>>): LibraryPrefs {
-  return { libraryOpen: own(prefs, 'libraryOpen') === true, libraryCardSize: clampCardSize(own(prefs, 'libraryCardSize')) };
+  const kept = own(prefs, 'libraryCardSize');
+  const unpicked = kept === OLD_DEFAULT_CARD_SIZE && own(prefs, 'libraryNarrow') !== true;
+  return { libraryOpen: own(prefs, 'libraryOpen') === true, libraryCardSize: unpicked ? DEFAULT_CARD_SIZE : clampCardSize(kept) };
 }
 
 /** One step of the path shown over the cards: '' (name and path) is the root. */

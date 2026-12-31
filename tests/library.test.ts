@@ -200,7 +200,10 @@ test('clampCardSize keeps the size in range and falls back for junk', () => {
 test('readLibraryPrefs reads the open state and card size, ignoring wrong types', () => {
   assert.deepEqual(readLibraryPrefs({ libraryOpen: true, libraryCardSize: 60 }), { libraryOpen: true, libraryCardSize: 60 });
   // A size kept from the wider drawer of before stays, or comes down to the largest that fits.
-  assert.deepEqual([96, 150, 200].map((kept) => readLibraryPrefs({ libraryCardSize: kept }).libraryCardSize), [96, 148, 148]);
+  assert.deepEqual([94, 98, 150, 200].map((kept) => readLibraryPrefs({ libraryCardSize: kept }).libraryCardSize), [94, 98, 148, 148]);
+  // 96 was the first size there, saved for everyone: not picked. Saved since, it was picked, and stays.
+  assert.equal(readLibraryPrefs({ libraryCardSize: 96 }).libraryCardSize, DEFAULT_CARD_SIZE);
+  assert.equal(readLibraryPrefs({ libraryCardSize: 96, libraryNarrow: true }).libraryCardSize, 96);
   assert.deepEqual(readLibraryPrefs({}), { libraryOpen: false, libraryCardSize: DEFAULT_CARD_SIZE });
   assert.deepEqual(readLibraryPrefs({ libraryOpen: 'yes', libraryCardSize: 5 }), { libraryOpen: false, libraryCardSize: 46 });
 });

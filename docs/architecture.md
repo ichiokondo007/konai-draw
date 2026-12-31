@@ -308,7 +308,7 @@ flowchart TD
 | `currentBlockArrowStyle` | 次に描くブロック矢印の向き（`double`）。色や線は `currentStyle` を使う。設定に保存する（読むときは `readBlockArrowStyle` で検査） |
 | `libraryOpen` | 素材ライブラリのドロワーが開いているか。設定に保存する（読むときは `readLibraryPrefs` で検査） |
 | `chatOpen` | AI チャットのドロワーが開いているか（素材ライブラリと同時には開かない）。設定に保存する（読むときは `readChatPrefs` で検査） |
-| `libraryCardSize` | ドロワーのカードの大きさ（70〜200px）。設定に保存する（`clampCardSize` で範囲に収める） |
+| `libraryCardSize` | ドロワーのカードの大きさ（46〜148px）。設定に保存する（`clampCardSize` で範囲に収める）。`libraryNarrow` の無い設定（幅 340px の版）の 96px は、選ばれていない初めの値とみなし 70px にする |
 | `recentColors` | 色の画面の最近使った色（新しい順、5つまで、15色以外）。設定に保存する（読むときは `readRecentColors` で検査し、壊れた値・重複・15色は捨てる） |
 | `lastShape` | 図形ボタンに出す・押すと選ぶ図形（直前に選んだ図形）。`setTool` で図形を選ぶたびに変わり、設定に保存する（読むときは `readLastShape` で検査、だめなら四角） |
 | `filePath` | 開いているファイルのパス |

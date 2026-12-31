@@ -77,6 +77,7 @@ module.exports = async (ctx) => {
   check('the next note colour (a custom one) is remembered after a restart', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`) === '#5c940d' && (await prefsFile()).currentNoteStyle?.backgroundColor === '#5c940d', await js(`window.__konaiDebug.state.currentNoteStyle.backgroundColor`));
   // The library drawer was left open: it is open again, then Ctrl+L closes it (saved) for the checks that follow.
   check('the library drawer is open again after a restart', await js(`!document.getElementById('library').hidden && window.__konaiDebug.state.libraryOpen === true && document.getElementById('library-button').getAttribute('aria-pressed') === 'true'`));
+  check('a card size of 96px picked in this version is still 96px after a restart', await js(`window.__konaiDebug.state.libraryCardSize === 96 && document.getElementById('library-size').value === '96'`));
   await key('l', ['control']); await sleep(300);
   check('Ctrl+L closes the drawer and saves it', await js(`document.getElementById('library').hidden && window.__konaiDebug.state.libraryOpen === false`) && (await prefsFile()).libraryOpen === false);
   // The hand tool: a left drag moves the view like Space+drag and never touches the elements.

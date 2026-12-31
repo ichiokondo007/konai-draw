@@ -86,6 +86,8 @@ export interface SavedPrefs {
   paletteMode: PaletteMode;
   /** The drawer's card size (see EditorState.libraryCardSize). */
   libraryCardSize: number;
+  /** Saved by a version with the narrow drawer: its card size is one picked there (see readLibraryPrefs). */
+  libraryNarrow: true;
   /** The colour picker's recent colours (see EditorState.recentColors). */
   recentColors: string[];
   /** The 効果線 window is open, and the kind the effect tool places (see EditorState.effectsOpen). */

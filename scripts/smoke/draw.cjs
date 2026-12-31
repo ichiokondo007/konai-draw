@@ -207,6 +207,9 @@ module.exports = async (ctx) => {
   const drawerBox = await js(`(() => { const d = document.getElementById('library'), r = d.getBoundingClientRect(); return { hidden: d.hidden, left: r.left, right: r.right, width: r.width, pressed: document.getElementById('library-button').getAttribute('aria-pressed') }; })()`);
   check('Ctrl+L opens the library drawer, 170px wide at the right', !drawerBox.hidden && drawerBox.width === 170 && drawerBox.right === 1280 && drawerBox.pressed === 'true' && await js(`window.__konaiDebug.state.libraryOpen`) === true, JSON.stringify(drawerBox));
   check('the open drawer is saved in the preferences', (await prefsWritten()).libraryOpen === true);
+  // 96px, the first size of the versions before, picked here: the restore step finds it as picked.
+  await js(`(() => { const r = document.getElementById('library-size'); r.value = '96'; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+  check('a card size of 96px is saved as picked', await prefsWritten().then((p) => p.libraryCardSize === 96 && p.libraryNarrow === true));
   const shown = await js(`[...document.querySelectorAll('#library button, #library input')].filter((b) => b.getClientRects().length).map((b) => b.id)`);
   check('with no folder chosen the drawer offers only 「フォルダを変更…」', shown.join() === 'library-choose' && (await js(`document.getElementById('library-choose').textContent`)) === 'フォルダを変更…', JSON.stringify(shown));
   check('the drawer does not dim the canvas', await js(`(() => { const d = document.getElementById('library').getBoundingClientRect(); const e = document.elementFromPoint(d.left - 20, 400); return e && e.id === 'canvas'; })()`));

@@ -1550,7 +1550,7 @@ export function createEditor(): Editor {
     currentLineStyle: state.currentLineStyle,
     currentFillStyle: state.currentFillStyle, toolLocked: state.toolLocked,
     live: state.livePrefs,
-    lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize,
+    lastShape: state.lastShape, libraryOpen: state.libraryOpen, libraryCardSize: state.libraryCardSize, libraryNarrow: true,
     paletteOpen: state.paletteOpen, paletteMode: state.paletteMode,
     recentColors: state.recentColors,
     effectsOpen: state.effectsOpen, currentEffectKind: state.currentEffectKind, windowPositions: state.windowPositions,
