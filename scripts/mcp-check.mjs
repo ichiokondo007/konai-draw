@@ -3,7 +3,7 @@
 import { fileURLToPath } from 'node:url';
 import { realpathSync } from 'node:fs';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { inflateSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -286,6 +286,13 @@ async function run(label, cmd, args, { full = true } = {}) {
     const png = img ? Buffer.from(img.data, 'base64') : null;
     check(`${label}: render returns a PNG`, !!png && png.length > 1000 && png.subarray(1, 4).toString() === 'PNG', JSON.stringify(rendered).slice(0, 300));
     if (png && process.env.KONAI_SHOT) writeFileSync(process.env.KONAI_SHOT, png);
+    // The Mermaid elements (one of each kind): the app started for the picture reads Mermaid before it draws them.
+    copyFileSync(join(ROOT, 'tests', 'fixtures', 'mermaid-six.konai'), join(work, 'mermaid-six.konai'));
+    const six = await s.call('export', { file: 'mermaid-six.konai', path: 'mermaid-six.svg' }, 60000);
+    const sixSvg = existsSync(join(work, 'mermaid-six.svg')) ? readFileSync(join(work, 'mermaid-six.svg'), 'utf8') : '';
+    const sixPng = (await s.call('render', { file: 'mermaid-six.konai' }, 60000))?.content?.find((c) => c.type === 'image');
+    check(`${label}: a file of Mermaid elements is exported and rendered with all six drawn`, !six?.isError && ['Web', '翌日に発送', 'CUSTOMER', '聞き取り', '待機', '+count() : int'].every((w) => sixSvg.includes(`>${w}<`))
+      && !sixSvg.includes('Mermaid 図を描けません') && !!sixPng && Buffer.from(sixPng.data, 'base64').length > 20000, JSON.stringify([six, sixSvg.length, sixPng?.data.length]).slice(0, 300));
     // With showIds: the picture with a tag at every element, and the table of what to write for each tag.
     const plainParts = rendered?.content?.length;
     const tagged = await s.call('render', { file: 'diagram.konai', showIds: true }, 60000);

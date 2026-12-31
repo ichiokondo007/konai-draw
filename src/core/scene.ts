@@ -22,6 +22,7 @@ import { isArrowhead, isArrowheadSize } from './arrowheads.ts';
 import { isEffectKind } from './effects.ts';
 import { isBoxShape } from './shapes.ts';
 import { readTable } from './table.ts';
+import { readMermaid } from './mermaidElement.ts';
 import { isThemeId } from './theme.ts';
 import { readKinds } from './kinds.ts';
 import { hasCorners, hasFill, readCornerRadius, readFillAngle, readFillDensity } from './look.ts';
@@ -271,6 +272,10 @@ function cleanElementBody(raw: unknown): DrawElement | null {
   if (type === 'table') {
     // Mended where it can be; without cells it is left out.
     return readTable(raw, { ...el, type });
+  }
+  if (type === 'mermaid') {
+    // Its text is kept whatever it says; without one it is left out.
+    return readMermaid(raw, { ...el, type });
   }
   if (type === 'brace') {
     // An unknown direction faces left.

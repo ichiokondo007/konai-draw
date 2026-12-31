@@ -43,7 +43,7 @@ test('one tag for every kind of element', () => {
   assert.deepEqual(tags.map((t) => t.id).sort(), read.elements.map((el) => el.id).sort());
   assert.equal(new Set(tags.map((t) => t.text)).size, tags.length, 'no two elements share a tag text');
   assert.ok(tags.some((t) => t.text === 'sample-key'));
-  assert.equal(new Set(read.elements.map((el) => el.type)).size, 16, 'the sample has every kind');
+  assert.equal(new Set(read.elements.map((el) => el.type)).size, 17, 'the sample has every kind');
 });
 
 test("a box's tag sits above its top-left corner; a line's beside its middle; the size does not follow the scale", () => {

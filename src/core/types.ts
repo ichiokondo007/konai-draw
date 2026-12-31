@@ -14,9 +14,10 @@ export type LinearType = 'line' | 'arrow';
 export type Arrowhead = 'arrow' | 'triangle';
 /** An arrowhead's size (see ARROWHEAD_SIZES). */
 export type ArrowheadSize = 'small' | 'medium' | 'large';
-export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur' | 'effect' | 'table';
+export type ElementType = ShapeType | 'blockArrow' | 'brace' | 'freeshape' | LinearType | 'freedraw' | 'highlight' | 'text' | 'image' | 'note' | 'blur' | 'effect' | 'table' | 'mermaid';
 
 import type { KindRecord } from './kinds.ts';
+import type { MermaidKind } from './mermaidElement.ts';
 
 export type FillStyle = 'hachure' | 'cross-hatch' | 'solid' | 'pencil';
 /** How close a hatched or pencil fill's lines lie: 1 (light) to 5 (dense). */
@@ -371,7 +372,22 @@ export interface TableElement extends ElementBase {
   labelFont?: string;
 }
 
-export type DrawElement = ShapeElement | BlockArrowElement | BraceElement | FreeshapeElement | LinearElement | FreedrawElement | HighlightElement | TextElement | ImageElement | NoteElement | BlurElement | EffectElement | TableElement;
+/**
+ * A Mermaid diagram, kept as its text and drawn from it each time (see mermaidEngine.ts, mermaidParts.ts): what is
+ * drawn is not in the file. The colour and line fields are carried but not used.
+ */
+export interface MermaidElement extends ElementBase {
+  type: 'mermaid';
+  /** Its text, as written: kept even when it cannot be drawn. */
+  code: string;
+  /** What the text's first line says it is; left out when that is none of the kinds drawn. */
+  kind?: MermaidKind;
+  /** Its size drawn at 1:1: width / naturalWidth is how much it is enlarged. */
+  naturalWidth: number;
+  naturalHeight: number;
+}
+
+export type DrawElement = ShapeElement | BlockArrowElement | BraceElement | FreeshapeElement | LinearElement | FreedrawElement | HighlightElement | TextElement | ImageElement | NoteElement | BlurElement | EffectElement | TableElement | MermaidElement;
 /** Elements drawn from a list of points. */
 export type PointsElement = LinearElement | FreedrawElement | FreeshapeElement | HighlightElement;
 

@@ -22,6 +22,8 @@ import type { PencilBitmaps } from './render/shared.ts';
 import { cornerRadiusOf, fillLayers, hasFill } from './core/look.ts';
 import { drawCellRange, drawTable, drawTableTabs } from './render/table.ts';
 import type { CellRange } from './core/table.ts';
+import { drawMermaid } from './render/mermaid.ts';
+import type { MermaidSource } from './mermaidStore.ts';
 import { drawBlur, drawBlurOutlines, forgetBlurScratch } from './render/blur.ts';
 import { drawLineLabel, drawNote, drawPorts, drawShapeLabels, drawText, fontFor } from './render/text.ts';
 import { isBindable, jointDots } from './core/bindings.ts';
@@ -69,6 +71,8 @@ export interface SceneOptions {
   /** Show every blur's outline (the blur tool is picked); a selected blur's outline is shown anyway. */
   blurOutlines?: boolean;
   images?: ImageSource;
+  /** What the Mermaid diagrams are drawn from; without it, their frames only. */
+  mermaids?: MermaidSource;
   /**
    * The picture the fill tool searches: no fills, the rectangles, diamonds, ellipses, block arrows and freeshapes
    * without their backgrounds (outlines only), so a hatched shape fills whole, and every outline and pen stroke
@@ -425,11 +429,12 @@ function drawImage(ctx: CanvasRenderingContext2D, el: ImageElement, images: Imag
  * `images` resolves an image element's fileId: { get(fileId) → HTMLImageElement | 'loading' | 'missing' }.
  * `hideText`: a note is drawn without its text (it is being typed). `plain`: as for the fill tool's picture
  * (no fills, shapes without their backgrounds, outlines solid; see SceneOptions.plain). `bitmaps`: where pencil
- * fills are kept as bitmaps (see SceneOptions.fillBitmaps); without it every line is drawn.
+ * fills are kept as bitmaps (see SceneOptions.fillBitmaps); without it every line is drawn. `mermaids`: what the
+ * Mermaid diagrams are drawn from.
  */
 export function drawElement(
   ctx: CanvasRenderingContext2D, rc: RoughCanvas, el: DrawElement, images?: ImageSource, hideText = false, plain = false, background = '#ffffff',
-  bitmaps?: PencilBitmaps,
+  bitmaps?: PencilBitmaps, mermaids?: MermaidSource,
 ) {
   ctx.save();
   // A blur is never see-through: the original would show through it.
@@ -457,6 +462,8 @@ export function drawElement(
     drawBlur(ctx, el);
   } else if (el.type === 'table') {
     drawTable(ctx, rc, el, plain, null, bitmaps);
+  } else if (el.type === 'mermaid') {
+    drawMermaid(ctx, rc, el, mermaids, background);
   } else {
     const store = plain ? plainCache : cache;
     let drawables = store.get(el);
@@ -511,7 +518,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, rc: RoughCanvas, elemen
   const scale = view.zoom * dpr;
   ctx.setTransform(scale, 0, 0, scale, view.scrollX * scale, view.scrollY * scale);
   for (const el of elements) {
-    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images, el.id === opts.bareId, opts.plain ?? false, opts.background ?? '#ffffff', opts.fillBitmaps);
+    if (el.id !== opts.skipId) drawElement(ctx, rc, el, opts.images, el.id === opts.bareId, opts.plain ?? false, opts.background ?? '#ffffff', opts.fillBitmaps, opts.mermaids);
   }
   if (!opts.plain) drawJoints(ctx, elements, opts.skipId ?? null);
 

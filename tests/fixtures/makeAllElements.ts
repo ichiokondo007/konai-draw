@@ -15,7 +15,8 @@ import { createBrace } from '../../src/core/brace.ts';
 import { createEffect } from '../../src/core/effects.ts';
 import { createTable, updateCells } from '../../src/core/table.ts';
 import { createHighlight } from '../../src/core/highlight.ts';
-import type { AppState, BoxShape, CurveHandle, FillDensity, Port, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
+import { createMermaidElement } from '../../src/core/mermaidElement.ts';
+import type { AppState, BoxShape, CurveHandle, FillDensity, Port, BlockArrowElement, BlurElement, BraceElement, EffectElement, TableElement, Files, FreedrawElement, FreeshapeElement, HighlightElement, ImageElement, LinearElement, MermaidElement, NoteElement, ShapeElement, TextElement } from '../../src/core/types.ts';
 
 export const SAMPLE_PATH = fileURLToPath(new URL('./all-elements.konai', import.meta.url));
 
@@ -81,6 +82,8 @@ export interface FullElements {
   effect: Full<EffectElement>;
   /** A header row in colour, a cell on two lines, round corners, another font. */
   table: Full<TableElement>;
+  /** Enlarged by half, turned a little. (All six kinds: mermaid-six.konai.) */
+  mermaid: Full<MermaidElement>;
   /** A curve shaped by its points and handles: a smooth point between a corner end and an end with one handle. */
   curve: Full<LinearElement>;
   /** An outline that is a curve: smooth points and one corner, filled, with texts (it keeps no hand points: its points are its own). */
@@ -247,6 +250,10 @@ export function fullElements(): FullElements {
           (t, size) => t.length * size * 0.55, 'klee-one', noRandom),
         { r0: 0, c0: 0, r1: 0, c1: 2 }, { fill: '#a5d8ff' }, (t, size) => t.length * size * 0.55),
       id: 'table-1', seed: 124, labelSize: 16, labelFont: 'klee-one', headerColumn: true, headerTextColor: '#1864ab', rowMinHeights: [0, 0, 70],
+    },
+    mermaid: {
+      ...createMermaidElement('flowchart LR\n  web[Web] --> db[(注文)]', { kind: 'flowchart', width: 300, height: 90 }, 560, 820, noRandom),
+      id: 'mermaid-1', seed: 128, width: 450, height: 135, angle: 0.1, opacity: 90, kind: 'flowchart',
     },
     curve: {
       ...createElement('arrow', 40, 700, { strokeColor: '#e8590c', strokeWidth: 2, strokeStyle: 'solid', roughness: 1 }, noRandom),

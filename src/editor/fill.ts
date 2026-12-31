@@ -59,7 +59,7 @@ export function installFill(editor: Editor): void {
     const w = Math.max(1, Math.round(width * scale)), h = Math.max(1, Math.round(height * scale));
     probe.width = w;
     probe.height = h;
-    drawScene(probeCtx, probeRc, state.elements, view, { background: state.background, dpr: scale, images: editor.images, plain: true });
+    drawScene(probeCtx, probeRc, state.elements, view, { background: state.background, dpr: scale, images: editor.images, mermaids: editor.mermaids, plain: true });
     const pixels = probeCtx.getImageData(0, 0, w, h).data;
     const seed: Point = [Math.floor((e.clientX - r.left) * scale), Math.floor((e.clientY - r.top) * scale)];
     const region = floodRegion(pixels, w, h, seed, state.currentFillStyle.tolerance, FILL_DILATE * scale);

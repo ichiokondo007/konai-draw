@@ -7,11 +7,10 @@
 import type { Mermaid, MermaidError } from '@mermaid-js/mermaid-base';
 import { LINE_HEIGHT } from './elements.ts';
 import { DEFAULT_FONT } from './fonts.ts';
+import { MAX_MERMAID_TEXT } from './mermaid.ts';
+import { MERMAID_KINDS } from './mermaidElement.ts';
+import type { MermaidKind } from './mermaidElement.ts';
 import { tableMeasure } from './textWidth.ts';
-
-/** The kinds of diagram that are drawn. */
-export const MERMAID_KINDS = ['flowchart', 'sequence', 'er', 'mindmap', 'state', 'class'] as const;
-export type MermaidKind = (typeof MERMAID_KINDS)[number];
 
 /** Mermaid's names for a diagram's type → the kind. */
 const KIND_OF: Readonly<Record<string, MermaidKind>> = {
@@ -83,11 +82,12 @@ export const mermaidLoaded = (): boolean => loaded !== null;
 export async function loadMermaid(texts: readonly string[] = []): Promise<void> {
   loading ??= load().catch((e: unknown) => { loading = null; throw e; });
   const mermaid = loaded = await loading;
-  await Promise.all(texts.map((text) => mermaid.prepare(text).catch(() => undefined)));
+  await Promise.all(texts.filter((text) => text.length <= MAX_MERMAID_TEXT).map((text) => mermaid.prepare(text).catch(() => undefined)));
 }
 
 /** The text drawn, or why it is not. Synchronous: `await loadMermaid([text])` comes first. */
 export function renderMermaid(text: string): MermaidResult {
+  if (text.length > MAX_MERMAID_TEXT) return { ok: false, code: 'other', reason: `the text is at most ${MAX_MERMAID_TEXT} characters` };
   if (!loaded) return { ok: false, code: 'not-loaded', reason: 'Mermaid is not loaded yet' };
   try {
     const drawn = loaded.renderSync(text);

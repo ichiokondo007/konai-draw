@@ -16,7 +16,7 @@ const LANES = [
   'draw,restore:2',
   'draw,restore:3',
   'draw,restore:4',
-  'curves,mermaid,view,usability,saving',
+  'curves,mermaid,mermaidElement,view,usability,saving',
 ];
 
 // The page loads out/app.js, so build it first: a stale bundle must not pass the smoke test.

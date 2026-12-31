@@ -1,5 +1,5 @@
 // Typing texts and notes: the text box over the canvas, and loading fonts / re-measuring text boxes and notes.
-import { LINE_HEIGHT, bounds, createElement, measureText, refitTexts } from '../core/elements.ts';
+import { DEFAULT_FONT_SIZE, LINE_HEIGHT, bounds, createElement, measureText, refitTexts } from '../core/elements.ts';
 import { DEFAULT_FONT, cssFont } from '../core/fonts.ts';
 import { DEFAULT_LABEL_SIZE, canHoldLabels, labelArea, labelColor, labelOf, lineLabelLayout, shapeLabelLayout, withLabel } from '../core/labels.ts';
 import type { LabelSlot } from '../core/labels.ts';
@@ -11,6 +11,7 @@ import { fontFor } from '../render.ts';
 import { TABLE_PAD_X, cellBox, cellFont, cellLines, forgetCellLines, insertRow, refitTables, tableFont, tableFontSize, tableLineHeight, updateCells } from '../core/table.ts';
 import type { CellRef } from '../core/table.ts';
 import type { DrawElement, NoteElement, TableElement, TextElement } from '../core/types.ts';
+import type { MermaidStore } from '../mermaidStore.ts';
 import type { Editor, EditTarget } from './editor.ts';
 import { $, tableWindowOpen } from './editor.ts';
 
@@ -29,7 +30,7 @@ export function installText(editor: Editor): void {
   // ---------- fonts ----------
 
   /** Wait until the font pieces these texts and notes need have loaded (fonts arrive per range of characters). */
-  async function loadTextFonts(elements: readonly DrawElement[]) {
+  async function loadTextFonts(elements: readonly DrawElement[], mermaids: MermaidStore = editor.mermaids) {
     const loads: Promise<unknown>[] = [];
     for (const el of elements) {
       if (el.type === 'text' || el.type === 'note') loads.push(document.fonts.load(cssFont(el.fontSize, el.fontFamily), el.text || ' '));
@@ -37,6 +38,14 @@ export function installText(editor: Editor): void {
       if (el.type === 'table') {
         const all = el.cells.flatMap((r) => r.map((c) => c.text)).join('');
         if (all) loads.push(document.fonts.load(cssFont(tableFontSize(el), tableFont(el)), all));
+      }
+      // A Mermaid diagram's words, known once it is made (of a bold word, too, the one weight there is).
+      if (el.type === 'mermaid') {
+        loads.push(mermaids.whenLoaded([el]).then(() => {
+          const drawn = mermaids.get(el);
+          const words = drawn !== 'loading' && drawn.ok ? drawn.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') : '';
+          return words ? document.fonts.load(cssFont(DEFAULT_FONT_SIZE, DEFAULT_FONT), words) : undefined;
+        }));
       }
       // A shape's texts and a line's label: the canvas does not ask for a font's characters itself.
       const labelText = canHoldLabels(el) ? Object.values(el.labels ?? {}).join('') : el.type === 'line' || el.type === 'arrow' ? el.label ?? '' : '';
