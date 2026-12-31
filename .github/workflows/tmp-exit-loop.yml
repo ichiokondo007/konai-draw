@@ -1,0 +1,26 @@
+name: tmp-exit-loop
+on:
+  push:
+    branches: [fix/windows-flaky-checks]
+permissions:
+  contents: read
+jobs:
+  loop:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with: { ref: 5c0b85696194578d0b44e26ea89e43aab596260d, path: before }
+      - uses: actions/setup-node@v7
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - shell: bash
+        run: |
+          npm run build
+          (cd before && cp -r ../node_modules . && npm run build)
+          node .github/tmp/exit-loop.mjs 400 before=before after=.
