@@ -1,10 +1,10 @@
-// Arrowheads: their kinds (open ＜, filled ▲) and sizes, and how long one is drawn on a line. Pure, no DOM.
+// Arrowheads: their kinds (open ＜, filled ▲, dot ●) and sizes, and how long one is drawn on a line. Pure, no DOM.
 import { drawnPoints } from './elements.ts';
 import type { Arrowhead, ArrowheadSize, LinearElement, Point } from './types.ts';
 
 /** How long an arrowhead is for each size (px), before a short line makes it smaller. */
 export const ARROWHEAD_SIZES: Readonly<Record<ArrowheadSize, number>> = Object.freeze({ small: 15, medium: 30, large: 45 });
-const KINDS: readonly Arrowhead[] = ['arrow', 'triangle'];
+const KINDS: readonly Arrowhead[] = ['arrow', 'triangle', 'dot'];
 const SIZES: readonly ArrowheadSize[] = ['small', 'medium', 'large'];
 
 export const isArrowhead = (v: unknown): v is Arrowhead => KINDS.some((k) => k === v);
@@ -39,8 +39,35 @@ export function arrowheadPoints(el: LinearElement, end: 'start' | 'end'): [Point
   return [[el.x + tx, el.y + ty], back(angle + Math.PI - spread), back(angle + Math.PI + spread)];
 }
 
-/** The corners of the line's arrowheads (scene coordinates), for the box round what is drawn. */
+/** A dot's radius for each px of its line's arrowhead length: it looks as big as the ▲ of that size. */
+const DOT_SHARE = 0.3;
+/** A dot is never thinner than its line: its radius is at least this many times the line's width. */
+const DOT_LEAST = 1.5;
+
+/** How big a dot is on this line, its own outline included. */
+export function dotRadius(el: LinearElement): number {
+  const length = arrowheadLength(el);
+  return Math.min(Math.max(length * DOT_SHARE, el.strokeWidth * DOT_LEAST), length / 2);
+}
+
+/** The dots at the line's ends (scene coordinates, unturned): each reaches back along its line from the end, touching it. */
+export function lineDots(el: LinearElement): { end: 'start' | 'end'; center: Point; radius: number }[] {
+  const ends: readonly ('start' | 'end')[] = ['start', 'end'];
+  return ends.flatMap((end) => {
+    const head = (end === 'start' ? el.startArrowhead : el.endArrowhead) === 'dot' ? arrowheadPoints(el, end) : null;
+    if (!head) return [];
+    const [tip, a, b] = head, radius = dotRadius(el);
+    const dx = (a[0] + b[0]) / 2 - tip[0], dy = (a[1] + b[1]) / 2 - tip[1], long = Math.hypot(dx, dy) || 1;
+    return [{ end, center: [tip[0] + (dx / long) * radius, tip[1] + (dy / long) * radius] satisfies Point, radius }];
+  });
+}
+
+/** The corners of the line's arrowheads, a dot's four outermost points (scene coordinates), for the box round what is drawn. */
 export function arrowheadCorners(el: LinearElement): Point[] {
   const ends: readonly ('start' | 'end')[] = ['start', 'end'];
-  return ends.flatMap((end) => ((end === 'start' ? el.startArrowhead : el.endArrowhead) ? arrowheadPoints(el, end) ?? [] : []));
+  const dots = lineDots(el).flatMap(({ center: [x, y], radius: r }): Point[] => [[x - r, y], [x + r, y], [x, y - r], [x, y + r]]);
+  return [...ends.flatMap((end) => {
+    const kind = end === 'start' ? el.startArrowhead : el.endArrowhead;
+    return kind && kind !== 'dot' ? arrowheadPoints(el, end) ?? [] : [];
+  }), ...dots];
 }

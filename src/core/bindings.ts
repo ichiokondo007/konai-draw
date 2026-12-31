@@ -2,9 +2,10 @@
 // Only the line or arrow knows what it is bound to (`startBinding` / `endBinding`); what it is bound to carries
 // nothing (but a shape's connection points, see ports.ts).
 import { hasTip, smoothHandle, splitStretch, stretch, cubicAt, stretchCount, turnedHandles, withHandleMoved, withoutPoint } from './bezier.ts';
-import { bounds } from './elements.ts';
+import { arrowheadLength, dotRadius } from './arrowheads.ts';
+import { bounds, drawnPoints } from './elements.ts';
 import { cornerRadiusOf } from './look.ts';
-import { distToPolyline } from './hit.ts';
+import { distToPolyline, insidePolygon } from './hit.ts';
 import { centerOf, normalizeAngle, outerBounds, rotatePoint } from './rotate.ts';
 import { canHoldPorts, portPlace, portPlaces } from './ports.ts';
 import { SIDES, STUB, facingSides, isLaidOut, isShaped, labelInMiddle, lineOutline, outward, routePoints, shaped, wayOf } from './route.ts';
@@ -797,8 +798,58 @@ function follow(line: LinearElement, targets: ReadonlyMap<string, BindableElemen
   return through(pts);
 }
 
+/** How far the point is outside the shape's outline (inside: below 0), the shape's angle taken into account. */
+function outside(target: BindableElement, p: Point): number {
+  const [x, y] = unturn(target, p);
+  const b = bounds(target), cx = b.x + b.width / 2, cy = b.y + b.height / 2;
+  const outline = outlineOf(target)
+    ?? (target.type === 'diamond' ? [[cx, b.y], [b.x + b.width, cy], [cx, b.y + b.height], [b.x, cy]] satisfies Point[]
+      : target.type === 'ellipse' ? Array.from({ length: 72 }, (_, i): Point => [cx + Math.cos((i * Math.PI) / 36) * b.width / 2, cy + Math.sin((i * Math.PI) / 36) * b.height / 2])
+        : [[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]] satisfies Point[]);
+  const d = distToPolyline(x, y, outline, true);
+  return insidePolygon(x, y, outline) ? -d : d;
+}
+
 /**
- * Every bound end put back on its shape's outline (`gap` outside it). Ends bound to a missing shape, and
+ * The line with each dotted end (●) slid along its last section until the dot touches its shape's outline: a dot
+ * is wide, so at the usual gap it would stand off a side met square on and lie under one met aslant. An end
+ * inside its shape (an anchor), or whose line runs on into the shape, stays.
+ */
+function dotsSeated(el: LinearElement, targets: ReadonlyMap<string, BindableElement>, gap: number): LinearElement {
+  const slides = ENDS.map((end): Point | null => {
+    const b = end === 'start' ? el.startBinding : el.endBinding, target = b ? targets.get(b.elementId) : undefined;
+    if (!target || (end === 'start' ? el.startArrowhead : el.endArrowhead) !== 'dot') return null;
+    const angle = normalizeAngle(el.angle), c = centerOf(el);
+    const way = drawnPoints(el).map(([x, y]): Point => (angle ? rotatePoint([el.x + x, el.y + y], c, angle) : [el.x + x, el.y + y]));
+    if (end === 'end') way.reverse();
+    const tip = way[0], next = way.find((p) => Math.hypot(p[0] - tip[0], p[1] - tip[1]) > TINY);
+    if (!next || outside(target, tip) < -1) return null;
+    const long = Math.hypot(next[0] - tip[0], next[1] - tip[1]), ux = (next[0] - tip[0]) / long, uy = (next[1] - tip[1]) / long;
+    const r = dotRadius(el);
+    // (Clear of the outline's own line, half of which lies outside.)
+    const edge = target.strokeColor === 'transparent' ? 0 : target.strokeWidth / 2;
+    const clear = (s: number): number => outside(target, [tip[0] + ux * (s + r), tip[1] + uy * (s + r)]) - r - edge;
+    // From past the outline to as far back as the last section has room for (a shaped curve's steps are short: its whole length counts).
+    let lo = -3 * gap, hi = Math.min(3 * r, (el.handles ? arrowheadLength(el) : long) / 2);
+    if (clear(lo) >= 0 || clear(hi) + r + edge <= 0) return null;
+    if (clear(hi) > 0) for (let i = 0; i < 40; i++) { const mid = (lo + hi) / 2; if (clear(mid) >= 0) hi = mid; else lo = mid; }
+    return [ux * hi, uy * hi];
+  });
+  if (!slides.some((s) => s && Math.hypot(...s) > SAME)) return el;
+  const pts = screenPoints(el);
+  ENDS.forEach((end, i) => {
+    const s = slides[i], k = end === 'start' ? 0 : pts.length - 1;
+    if (s) pts[k] = [pts[k][0] + s[0], pts[k][1] + s[1]];
+  });
+  return el.handles ? throughCurve(el, pts) : throughPoints(el, pts);
+}
+
+/** Whether the two are the same line drawn through the same points. */
+const drawnAlike = (a: LinearElement, b: LinearElement): boolean => normalizeAngle(a.angle) === normalizeAngle(b.angle) && a.points.length === b.points.length
+  && a.points.every((p, i) => !moved([a.x + p[0], a.y + p[1]], [b.x + b.points[i][0], b.y + b.points[i][1]]));
+
+/**
+ * Every bound end put back on its shape's outline (`gap` outside it; a dot touching it, see dotsSeated). Ends bound to a missing shape, and
  * ends whose aim is inside their own shape, stay where they are; middle points never move. Elbows and curves
  * are worked out again from their ends, bound or not (see route.ts). An end on a port sits on the port.
  * Elements that do not change are returned as the same objects.
@@ -824,7 +875,8 @@ export function updateBoundArrows(elements: readonly DrawElement[], gap: number 
       const l = id === el.id ? undefined : lines.get(id);
       return l ? laid(l) : undefined;
     };
-    const out = follow(el, targets, gap, places.get(el.id), lineOf);
+    const led = follow(el, targets, gap, places.get(el.id), lineOf), seated = dotsSeated(led, targets, gap);
+    const out = seated !== led && drawnAlike(seated, el) ? el : seated;
     under.delete(el.id);
     done.set(el.id, out);
     return out;

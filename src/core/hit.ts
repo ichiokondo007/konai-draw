@@ -1,6 +1,7 @@
 // Hit testing, move and resize. Pure functions, no DOM.
 import { shapeOutline } from './shapes.ts';
 import { scaledHandles } from './bezier.ts';
+import { lineDots } from './arrowheads.ts';
 import { bounds, drawnPoints, hasPoints } from './elements.ts';
 import { rotatePoint, centerOf, outerBounds, normalizeAngle, framePadding, frameBox } from './rotate.ts';
 import { blockArrowPoints } from './blockArrow.ts';
@@ -90,6 +91,8 @@ export function hitTest(el: DrawElement, px: number, py: number, tolerance = 6, 
   const b = bounds(el);
   // A pen stroke is hit inside its fills too (they may reach outside its box), so a filled loop is picked where it is coloured.
   if ((opts.insideFills ?? true) && insideOwnFills(el, x, y)) return true;
+  // A dot at a line's end reaches beyond the line's box.
+  if ((el.type === 'line' || el.type === 'arrow') && lineDots(el).some((d) => Math.hypot(x - d.center[0], y - d.center[1]) <= d.radius + tolerance)) return true;
   // A highlight's band reaches half its width beyond its points.
   const reach = tolerance + (el.type === 'highlight' ? el.strokeWidth / 2 : 0);
   if (x < b.x - reach || x > b.x + b.width + reach || y < b.y - reach || y > b.y + b.height + reach) {
@@ -203,14 +206,15 @@ export function eraserPath(from: Point, to: Point, tolerance: number): Point[] {
  * the element's box. Asked first, of every element, so that only the few near the stroke are tried at each step
  * of `eraserPath` (tried all, a move across a large drawing of pen strokes took a second). Never false for an
  * element `eraserHits` would take at a point of the way: what it takes lies within the element's own box (that
- * of its curve, for a shaped line) widened by the tolerance and half its line's width — hitTest looks no
- * further, whatever is drawn beyond (an arrowhead, a label) — and the stroke is turned into the element's own
+ * of its curve, for a shaped line) widened by the tolerance and half its line's width, or its dots' size — hitTest
+ * looks no further, whatever else is drawn beyond (another arrowhead, a label) — and the stroke is turned into the element's own
  * frame, as each point is, so a turned element is as near as it looks.
  */
 export function eraserNear(el: DrawElement, from: Point, to: Point, tolerance: number): boolean {
   const [ax, ay] = unturn(el, from[0], from[1]), [bx, by] = unturn(el, to[0], to[1]);
   const b = bounds(el);
-  const reach = tolerance + (el.strokeWidth || 0) / 2;
+  const dots = el.type === 'line' || el.type === 'arrow' ? lineDots(el).map((d) => 2 * d.radius) : [];
+  const reach = tolerance + Math.max((el.strokeWidth || 0) / 2, ...dots);
   // (Written as what is clear of the box: a number that is no number leaves the element to be tried.)
   return !(Math.max(ax, bx) < b.x - reach || Math.min(ax, bx) > b.x + b.width + reach || Math.max(ay, by) < b.y - reach || Math.min(ay, by) > b.y + b.height + reach);
 }
