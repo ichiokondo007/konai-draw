@@ -170,7 +170,8 @@ test('what is not kept is said', () => {
   assert.match(said('flowchart LR\n a --> b\n click a "https://x"'), /released: line 3: click is left out/);
   assert.match(said('sequenceDiagram\n A->>B: x\n B--x A: y'), /left out: lines with no head or a cross/);
   const er = said('erDiagram\n A |o..|{ B : x\n A {\n int id PK\n }');
-  for (const w of ['dashes', 'may be none']) assert.match(er, new RegExp(w));
+  assert.match(er, /may be none/);
+  assert.doesNotMatch(er, /dashes/);
   assert.match(said('mindmap\n  root((Plan))\n    a'), /shapes of the nodes are not kept/);
   assert.match(said('classDiagram\n A <|-- B\n class A {\n  +x()$\n  +y()*\n }'), /static members; the slant of abstract members; the open triangles and the diamonds/);
   for (const c of [SIX.flowchart, SIX.sequence, SIX.er, SIX.state]) assert.deepEqual(release(c.text).warnings, []);

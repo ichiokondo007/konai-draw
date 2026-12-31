@@ -39,6 +39,7 @@ import { renderMermaid } from './mermaidEngine.ts';
 import { MERMAID_HEADS, RELEASED, RELEASE_NOTES, mendedWords, mermaidCode, unreadable } from './mermaidNotes.ts';
 import { paintMermaid } from './mermaidPaint.ts';
 import { faultOf, partsOrWhy } from './mermaidParts.ts';
+import { newMermaid, pickedMermaid, shownMermaid } from './mermaidLook.ts';
 import { releaseMermaid } from './mermaidRelease.ts';
 import { PALETTE, PALETTE_MODES, paletteStyle } from './palette.ts';
 import type { LabelSlot } from './labels.ts';
@@ -667,6 +668,8 @@ function update(el: DrawElement, given: unknown, measure: MeasureFn, theme: Them
       out = withOutline(out, outlineFrom(v));
     } else if (k === 'labelFont' && (canHoldLabels(out) || isLinear(out) || out.type === 'table')) {
       out = { ...out, labelFont: fontIn(v, 'labelFont') };
+    } else if (out.type === 'mermaid' && (k === 'fillDensity' || k === 'fillAngle' || k === 'fillStyle')) {
+      out = pickedMermaid(out, { [k]: k === 'fillStyle' ? fillStyleFrom(v) : v === null ? null : k === 'fillDensity' ? densityFrom(v) : angleFrom(v) });
     } else if ((k === 'fillDensity' || k === 'fillAngle') && hasFill(out.type)) {
       // A fill's density and direction: a value, or null for what they always were.
       const { [k]: _was, ...rest } = out;
@@ -1444,7 +1447,7 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             break;
           }
           const extra = Object.keys(op).find((k) => !MERMAID_FIELDS.includes(k));
-          if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid (${MERMAID_FIELDS.slice(1).join(', ')}); the direction is said in the text; what the text writes no colour for takes update's strokeColor`);
+          if (extra !== undefined) throw new OpError(`mermaid: ${extra}: not a field of mermaid (${MERMAID_FIELDS.slice(1).join(', ')}); the direction is said in the text; what the text writes no colour for takes update's style`);
           if (typeof op.text !== 'string' || !op.text.trim()) throw new OpError(`mermaid: text must be the diagram as a Mermaid text (${MERMAID_HEADS})`);
           if (op.text.length > MAX_MERMAID_TEXT) throw new OpError(`mermaid: the text is at most ${MAX_MERMAID_TEXT} characters`);
           const code = mermaidCode(op.text);
@@ -1467,9 +1470,8 @@ export function applyOps(elements: readonly DrawElement[], ops: unknown, ctx: Op
             const key = op.key === undefined ? undefined : newKey(op.key, null);
             const beside = besidePlace(unionOuterBounds(els), { x: 0, y: 0, width: drawn.width, height: drawn.height });
             const fresh = createMermaidElement(kept, drawn, x ?? beside.dx, y ?? beside.dy, ctx.rng);
-            // Its lines and words in the theme's text colour, or one that is seen on the paper.
-            const ink = inkOn(paper ?? ctx.background ?? '#ffffff', roleStyle(theme, 'text').strokeColor ?? fresh.strokeColor);
-            el = { ...fresh, strokeColor: ink, ...(key === undefined ? {} : { key }) };
+            // In the theme's look, its lines and words in colours that are seen on the paper.
+            el = { ...newMermaid(fresh, theme, (c) => inkOn(paper ?? ctx.background ?? '#ffffff', c)), ...(key === undefined ? {} : { key }) };
             els = [...els, el];
             ids.push(el.id);
             made();
@@ -1871,11 +1873,13 @@ const round = (v: number) => Math.round(v * 10) / 10;
 export function describeScene(elements: readonly DrawElement[], revision: number): { revision: number; elements: SceneElement[] } {
   return {
     revision,
-    elements: elements.map((el): SceneElement => {
+    elements: elements.map((given): SceneElement => {
+      // (Of a Mermaid diagram, the look of its boxes.)
+      const el = given.type === 'mermaid' ? shownMermaid(given) : given;
       const out: SceneElement = { id: el.id, type: shapeOf(el) ?? el.type, x: round(el.x), y: round(el.y), width: round(el.width), height: round(el.height), strokeColor: el.strokeColor, backgroundColor: el.backgroundColor };
       if (el.cornerRadius !== undefined) out.cornerRadius = el.cornerRadius;
       // How it is filled, when not solid (hatched, cross-hatched, pencil), with what is written of its lines.
-      if (hasFill(el.type) && el.backgroundColor !== 'transparent' && el.fillStyle !== 'solid') {
+      if ((hasFill(el.type) || el.type === 'mermaid') && el.backgroundColor !== 'transparent' && el.fillStyle !== 'solid') {
         out.fillStyle = el.fillStyle;
         if (el.fillDensity !== undefined) out.fillDensity = el.fillDensity;
         if (el.fillAngle !== undefined) out.fillAngle = el.fillAngle;

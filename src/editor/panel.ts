@@ -8,6 +8,7 @@ import type { LabeledElement } from '../core/labels.ts';
 import { createContextMenu } from '../contextMenu.ts';
 import { keepTurnedCorner } from '../core/rotate.ts';
 import { applyStyleTo } from '../core/clipboard.ts';
+import { mermaidWrites, shownMermaid } from '../core/mermaidLook.ts';
 import { NOTE_COLORS, fitNote, readNoteStyle } from '../core/wrap.ts';
 import { readBlurStyle } from '../core/blur.ts';
 import { readBlockArrowStyle } from '../core/blockArrow.ts';
@@ -119,6 +120,17 @@ const PATCH_ORDER: readonly ('backgroundColor' | 'fillStyle' | 'strokeColor')[] 
 export function installPanel(editor: Editor): void {
   const { state, panel, history, canvas } = editor;
 
+  /** An element with the look the panel shows of it: a Mermaid diagram's boxes', of a theme too. */
+  const shownLook = (el: DrawElement): DrawElement => (el.type === 'mermaid' ? shownMermaid(el) : el);
+  /** What the texts of the selected Mermaid diagrams write themselves (as far as they are drawn). */
+  function written(): { colour: boolean; fill: boolean } {
+    const all = editor.selected().flatMap((el) => {
+      const drawn = el.type === 'mermaid' ? editor.mermaids.get(el) : null;
+      return drawn && drawn !== 'loading' && drawn.ok ? [mermaidWrites(drawn)] : [];
+    });
+    return { colour: all.some((w) => w.colour), fill: all.some((w) => w.fill) };
+  }
+
   /** The element types the style panel is for, and the style it shows. */
   function styleContext(): { types: ElementType[]; style: StylePatch } | null {
     const sel = editor.selected();
@@ -132,7 +144,7 @@ export function installPanel(editor: Editor): void {
       const tableHeader = table.header ? (table.headerColumn ? 'both' : 'row') : table.headerColumn ? 'column' : 'none';
       return { types: ['table'], style: { ...table, backgroundColor: background, cellAlign: f.align, cellBold: f.bold, cellItalic: f.italic, tableHeader } };
     }
-    if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: sel[0] };
+    if (sel.length) return { types: [...new Set(sel.map((el) => el.type))], style: shownLook(sel[0]) };
     const tool = state.tool;
     if (tool === 'note') return { types: ['note'], style: state.currentNoteStyle };
     if (tool === 'blur') return { types: ['blur'], style: state.currentBlurStyle };
@@ -261,7 +273,11 @@ export function installPanel(editor: Editor): void {
       if (!fillable) { visible.delete('backgroundColor'); visible.delete('fillStyle'); }
     }
     // The fill pattern only matters when there is a background colour.
-    if (context.style.backgroundColor === 'transparent') visible.delete('fillStyle');
+    // (A Mermaid diagram's frames may have one of the theme, and what its text fills is filled the way picked.)
+    const writes = written();
+    const filledFrames = editor.selected().some((el) => el.type === 'mermaid' && (el.look?.frame?.backgroundColor ?? 'transparent') !== 'transparent');
+    if (context.style.backgroundColor === 'transparent' && !writes.fill && !filledFrames) visible.delete('fillStyle');
+    $('mermaid-hint').hidden = !writes.colour;
     // A label's size, place and font: for a selection with text in it, and while a shape's or line's text is typed.
     const typed = typedIn();
     const labelled = [...editor.selected(), ...(typed && !state.selectedIds.has(typed.id) ? [typed] : [])].filter(takesLabelStyle);
@@ -454,14 +470,14 @@ export function installPanel(editor: Editor): void {
   const DENSITY_NAMES = ['うすい', 'ややうすい', 'ふつう', 'ややこい', 'こい'];
   const field = (obj: object, key: string): unknown => Object.entries(obj).find(([k]) => k === key)?.[1];
   /** The selected things that are filled in a way one can pick. */
-  const filled = () => editor.selected().filter((el) => hasFill(el.type));
+  const filled = () => editor.selected().filter((el) => hasFill(el.type) || el.type === 'mermaid');
   /** A fill's density (or, later, its direction) on the selection and the next shape. */
   function applyFillLines(patch: { fillDensity?: FillDensity; fillAngle?: number }, record: boolean) {
     state.currentStyle = { ...state.currentStyle, ...patch };
     editor.savePrefs();
     const ids = new Set(filled().map((el) => el.id));
     if (ids.size) {
-      const next = state.elements.map((el) => (ids.has(el.id) && Object.entries(patch).some(([k, v]) => field(el, k) !== v) ? { ...el, ...patch } : el));
+      const next = state.elements.map((el) => (!ids.has(el.id) ? el : el.type === 'mermaid' ? applyStyleTo(el, patch) : Object.entries(patch).some(([k, v]) => field(el, k) !== v) ? { ...el, ...patch } : el));
       if (next.some((el, i) => el !== state.elements[i])) editor.setElements(next);
       if (record) editor.commit();
       else editor.requestDraw();
@@ -470,7 +486,7 @@ export function installPanel(editor: Editor): void {
   }
   /** The density row as the selection (else the next style) has it: shown for fills that are made of lines. */
   function showFillLines() {
-    const first: Pick<ElementStyle, 'fillStyle' | 'fillDensity' | 'fillAngle'> = filled()[0] ?? state.currentStyle;
+    const first: Pick<ElementStyle, 'fillStyle' | 'fillDensity' | 'fillAngle'> = filled().map(shownLook)[0] ?? state.currentStyle;
     fillLines.hidden = first.fillStyle === 'solid';
     const density = first.fillDensity ?? (first.fillStyle === 'pencil' ? 3 : 2);
     if (document.activeElement !== densitySlider) densitySlider.value = String(density);
@@ -568,7 +584,7 @@ export function installPanel(editor: Editor): void {
     else state.currentStyle = { ...state.currentStyle, [prop]: value };
     editor.savePrefs();
     if (state.selectedIds.size) {
-      // Notes, blurs and highlights take only the fields they have (a note's fill is always solid, a blur is never
+      // Notes, blurs, highlights and Mermaid diagrams take only the fields they have (a note's fill is always solid, a blur is never
       // see-through, a highlight's width is one of its three; see applyStyleTo); a blur's way and strength go to
       // blurs only, a direction to block arrows only.
       const styled = (el: DrawElement): DrawElement => {
@@ -576,7 +592,7 @@ export function installPanel(editor: Editor): void {
         if (prop === 'route' && value === 'curve' && (el.type === 'line' || el.type === 'arrow') && isShaped(el)) return unshaped(el);
         // A table's rows follow a new text size.
         if (el.type === 'table' && labelProp) return fitTable(applyStyleTo(el, patch), editor.measure);
-        if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || direction || formProp || penProp || braceProp || lineProp || labelProp) return applyStyleTo(el, patch);
+        if (el.type === 'note' || el.type === 'blur' || el.type === 'highlight' || el.type === 'mermaid' || direction || formProp || penProp || braceProp || lineProp || labelProp) return applyStyleTo(el, patch);
         if (prop === 'strokeColor' && value === 'transparent' && !canDropStroke(el.type)) return el;
         return blurProp ? el : { ...el, [prop]: value };
       };
