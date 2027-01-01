@@ -135,7 +135,7 @@ flowchart LR
 | UI | `src/editor/floating.ts` | `out/app.js` に含む | 浮いた窓を帯のドラッグで動かす・ダブルクリックで元へ・ウィンドウの大きさが変わったら収め直す。位置は `windowPositions` に保存 |
 | UI | `src/editor/palette.ts` | `out/app.js` に含む | カラーパレット（スタイルパネルの右隣の Infographic Pastel、付け方の行、8 行 × 5 マス、開閉ボタン）。マスを押すと `paletteStyle` の結果を `editor.applyStyles` で付ける |
 | UI | `src/editor/library.ts` | `out/app.js` に含む | 素材ライブラリのドロワー（フォルダ変更・更新・パンくず・検索・タグ・大きさ・件数・カード・遅延読み込みのサムネイル）、クリック・ドラッグでの配置、「説明とタグを編集…」、`Ctrl+L` と「素材」ボタン、開いている間のツールバーの寄せ |
-| UI | `src/editor/scratchpad.ts` | `out/app.js` に含む | スクラッチパッド（素材ライブラリのドロワーのいちばん上）。選んだ要素をキャンバスからドラッグして離すと登録（`pointer.ts` の移動の終わりで `scratchpadAim`・`keepInScratchpad`。要素は元の場所に戻す）、カードのクリックで見えている範囲の真ん中に置く（貼り付けと同じ写し。1 つの取り消しの段）、右クリックで消す、見出しで畳む |
+| UI | `src/editor/scratchpad.ts` | `out/app.js` に含む | スクラッチパッド（素材ライブラリのドロワーのいちばん上）。選んだ要素をキャンバスからドラッグして離すと登録（`pointer.ts` の移動の終わりで `scratchpadAim`・`keepInScratchpad`。要素は元の場所に戻す）、カードのクリックで見えている範囲の真ん中に置く（貼り付けと同じ写し。1 つの取り消しの段）、右クリックで消す、見出しで畳む。ページが持つのは一覧（id と小さい絵）だけで、中身は置くときに読む。絵の無い物は 1 つずつ絵を作って横に保存する |
 | UI | `src/editor/colorPicker.ts` | `out/app.js` に含む | 色の画面（今の色のボタンから開く。15色・濃淡・16進コード・最近使った色）とスポイト（画面の飾り無しで描き直した色を拾う）。色の適用は `editor.applyStyle`（`panel.ts` が登録）を通す |
 | UI | `src/editor/fill.ts` | `out/app.js` に含む | 塗りつぶしツールのクリック（`editor.fillClick`）。既存の塗りの上なら塗り直し・Shift で消す。そうでなければ見えている範囲を飾り・既存の塗り・図形の背景なしで自前のキャンバスに描き、塗り広げ・輪郭・持ち主の選び方（`core/fill.ts`）で持ち主に塗りを足す。トースト、undo 1手、鍵 |
 | UI | `src/editor/shapeMenu.ts` | `out/app.js` に含む | 図形ボタンの一覧（四角・ひし形・正円・楕円・三角形・ブロック矢印・自由図形・括弧）。▾・ボタンの右クリック・長押しで開く（メニューの部品は `src/contextMenu.ts`） |
@@ -155,7 +155,7 @@ flowchart LR
 | UI | `src/editor/settingsWindow.ts` | `out/app.js` に含む | 設定の画面 |
 | コア | `src/core/settings.ts`・`theme.ts`・`settingsExchange.ts` | `out/app.js`・`out/main.cjs`・`out/mcp.cjs` に含む | 設定ファイルの形と検査・重ね合わせ、テーマ、設定の書き出し・読み込み |
 | Main | `src/main/libraryWalk.ts` | `out/main.cjs`・`out/mcp.cjs` に含む | 素材ライブラリのフォルダの読み取り（一覧・全体の走査・保存されたルート）。Electron を使わない |
-| Main | `src/main/scratchpadFiles.ts` | `out/main.cjs` に含む | スクラッチパッドのファイルの読み書き（`userData/scratchpad/` に 1 つずつ。一覧・追加・削除）。読めないファイルは飛ばす。Electron を使わない。IPC（`scratchpad-load`・`scratchpad-add`・`scratchpad-delete`）は `main.ts` |
+| Main | `src/main/scratchpadFiles.ts` | `out/main.cjs` に含む | スクラッチパッドのファイルの読み書き（`userData/scratchpad/` に 1 つずつ。一覧・中身の読み取り・追加・小さい絵の保存・削除）。一覧は id と小さい絵だけで、中身は読まない。大きさはバイト数で見る。Electron を使わない。IPC（`scratchpad-load`・`scratchpad-read`・`scratchpad-add`・`scratchpad-thumb`・`scratchpad-delete`）は `main.ts` |
 | コア | `src/core/layout.ts` | `out/app.js` に含む | 整列・均等配置・固定間隔の計算（対象＝選択の単位、図形につながった線は除く。外接矩形で移動量を返す）と、間隔の設定の読み込み。DOM なし。5.16 参照 |
 | コア | `src/core/autoLayout.ts` | `out/app.js`・`out/mcp.cjs` に含む | 自動レイアウト（Dagre を使う唯一のファイル）。箱の木（囲み枠は内側から）を作る `layoutTree`、段に並べて線の辺・よけ道を決める `autoLayout`、囲み枠の余白（`FRAME_PADDING`・`titleRoom`）。DOM・乱数なし。5.19 参照 |
 | コア | `src/core/diagram.ts` | `out/app.js`・`out/mcp.cjs` に含む | `diagram` 操作（箱・線・囲み枠を `key` で宣言する）。内容を検査し、今の図と比べて、ふつうの操作（`create`・`update`・`label`・`connect`・`reconnect`・`group`・`layout` など）を窓口に 1 つずつ渡す。`keep` の置き場所（`freePlace`）。DOM なし。5.20 参照 |
@@ -211,6 +211,7 @@ flowchart LR
 | コア | `src/core/cursors.ts` | `out/app.js` に含む | ツールごとのキャンバスのカーソル |
 | コア | `src/core/library.ts` | `out/app.js`・`out/main.cjs` に含む | 素材ライブラリの純粋ロジック（`konai-library.json` の検査・項目の更新・書き出し、相対パスの検査、絞り込み、タグの一覧）と、ドロワーの補助（幅、カードの大きさ、設定の検査 `readLibraryPrefs`、パンくず、見えている範囲 `canvasArea`、ツールチップ、エラーの文言）。何も import しない（メインプロセスも DOM なしで使う） |
 | コア | `src/core/scratchpad.ts` | `out/app.js`・`out/main.cjs` に含む | スクラッチパッドの純粋ロジック：登録する物の文（選んだ要素と使っている画像だけの `.konai`）、読み取り、置くときの写し（新しい id、線のつなぎ直し、グループ）、ファイル名になる id、設定の検査 `readScratchpadPrefs`、エラーの文言 |
+| コア | `src/core/scratchpadList.ts` | `out/app.js` に含む | スクラッチパッドの一覧（id と小さい絵のカード）。読み直し・登録・削除を頼んだ順に 1 つずつ行うので、読み込みの途中で登録や削除をしても一覧が欠けない |
 | コア | `src/core/tooltip.ts` | `out/app.js` に含む | ページ内ツールチップの置き場所 |
 | コア | `src/core/topRow.ts` | `out/app.js` に含む | 画面の上の列：図の名前 `docName`（ファイル名か「無題」、未保存の印 ●、ツールチップの文。ウィンドウのタイトルもこれから作る）、名前と倍率のボタンの置き場所 `topRowLayout`（5.32） |
 | コア | `src/core/color.ts` | `out/app.js` に含む | 色の画面の純粋ロジック（15色 `PALETTE`、16進コードの検査と正規化 `normalizeHex`、HSL との変換、濃淡 `shades`、最近使った色の更新 `addRecent` と設定の検査 `readRecentColors`） |
@@ -366,7 +367,7 @@ version 1（`files` なし）もそのまま読めます。後から足した項
 | 素材ライブラリのルート | `userData/library.json` | 1 つ目のライブラリのフォルダ（複数のライブラリになる前の形。古い版が読めるように書き続ける。`settings.json` にライブラリが無いときは、これが 1 つ目のライブラリ `main` になる）。メインプロセスだけが書く |
 | サムネイルのキャッシュ | `userData/library-thumbnails/` | PNG・JPEG を長辺 256px に縮めたもの。元のパス・更新日時・大きさで見分け、変われば作り直す |
 | 素材のメタデータ | 素材の各フォルダの `konai-library.json` | 保存の直前に読み直し、その画像の項目だけを書き換えて、一時ファイル → rename。知らない項目は残す。壊れた JSON・シンボリックリンクには書かない |
-| スクラッチパッド | `userData/scratchpad/<id>.konai` | 登録した物を 1 つずつ（ふつうの図のファイル。id は作った時刻が先頭で、名前の順が登録の順）。一時ファイル → rename。200 個まで、1 つ 20MB まで。読めないファイルは飛ばす。メインプロセスだけが書く |
+| スクラッチパッド | `userData/scratchpad/<id>.konai`・`<id>.png` | 登録した物を 1 つずつ（ふつうの図のファイル。id は作った時刻が先頭で、名前の順が登録の順）と、一覧に出す小さい絵（PNG、256KB まで。無ければページが作って保存する）。一時ファイル → rename。200 個まで、1 つ 20MB（バイト数）まで。物にならないファイル（空・大きすぎ）は一覧に出さず、図として読めない物は置くときに一覧から外す。メインプロセスだけが書く |
 
 ## 5. 主な処理の流れ
 
@@ -529,7 +530,7 @@ sequenceDiagram
 | `tell-unopened` | Renderer → Main | invoke | 一緒に渡された図のうち、開かなかった数を、窓で人に知らせる（5.31。1〜999 の整数だけ） |
 | `asked-is-open` / `open-asked` | Renderer → Main | invoke | 頼まれた図が、開いている図と同じファイルか／頼まれた図を読む（`open-file` と同じ形を返す。頼まれたパスだけ） |
 | `library-choose-root` / `library-root` | Renderer → Main | invoke | 素材のルートをフォルダ選択のダイアログで選ぶ（`userData/library.json` に保存）／今のルートを返す |
-| `scratchpad-load` / `scratchpad-add` / `scratchpad-delete` | Renderer → Main | invoke | スクラッチパッドの一覧（id と文）を返す／登録する（文を渡し、id が返る）／id の物を消す。ページはパスを渡さない |
+| `scratchpad-load` / `scratchpad-read` / `scratchpad-add` / `scratchpad-thumb` / `scratchpad-delete` | Renderer → Main | invoke | スクラッチパッドの一覧（id と小さい絵。中身は入らない）を返す／id の物の文を返す（置くとき）／登録する（文と小さい絵を渡し、id が返る）／絵の無い物の小さい絵を保存する／id の物を消す。ページはパスを渡さない |
 | `library-list` | Renderer → Main | invoke | ルートからの相対パスのフォルダの、サブフォルダと画像（メタデータ付き、名前順） |
 | `library-search` | Renderer → Main | invoke | ルート全体（深さ 6・画像 5000 件まで、シンボリックリンクはたどらない）で、名前・説明・タグとタグで絞った画像と、ルート全体のタグ |
 | `library-thumbnail` / `library-read` | Renderer → Main | invoke | サムネイルの data URL／画像のバイト列（20MB まで） |

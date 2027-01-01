@@ -1,16 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createElement, createImageElement, sizeFromDrag } from '../src/core/elements.ts';
 import { unionOuterBounds } from '../src/core/rotate.ts';
 import type { DrawElement } from '../src/core/types.ts';
 import {
-  MAX_SCRATCHPAD_ITEMS, SCRATCHPAD_DIR, isScratchpadId, readScratchpadItem, readScratchpadPrefs, scratchpadCopies, scratchpadErrorText,
+  MAX_SCRATCHPAD_BYTES, MAX_SCRATCHPAD_ITEMS, MAX_SCRATCHPAD_THUMB_BYTES, SCRATCHPAD_DIR, isScratchpadId, readScratchpadItem, readScratchpadPrefs, scratchpadCopies, scratchpadErrorText,
   scratchpadId, scratchpadText,
 } from '../src/core/scratchpad.ts';
-import { addScratchpad, deleteScratchpad, loadScratchpad } from '../src/main/scratchpadFiles.ts';
+import { addScratchpad, deleteScratchpad, listScratchpad, readScratchpad, setScratchpadThumb } from '../src/main/scratchpadFiles.ts';
 
 const box = (x: number, y: number, more: Partial<DrawElement> = {}): DrawElement => ({ ...sizeFromDrag(createElement('rectangle', x, y), x, y, x + 100, y + 60), ...more } as DrawElement);
 /** An arrow from `from` to `to`, tied to both. */
@@ -100,67 +100,121 @@ const folder = (): { dir: string; done: () => void } => {
   return { dir: join(root, SCRATCHPAD_DIR), done: () => rmSync(root, { recursive: true, force: true }) };
 };
 const textOf = (x: number): string => scratchpadText([box(x, 0)], [box(x, 0)], {})!;
+/** A small picture as the page gives it: a PNG's data URL (its first bytes are a PNG's). */
+const thumbOf = (more = 0): string => `data:image/png;base64,${Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(more, 7)]).toString('base64')}`;
+/** The x of the item's first element, read as it is when it is placed. */
+const xOf = async (dir: string, id: string): Promise<number | null> => {
+  const r = await readScratchpad(dir, id);
+  return r.ok ? readScratchpadItem(r.text, id)!.elements[0].x : null;
+};
 
-test('items kept are read again in the order they were made (the folder is made when the first is kept)', async () => {
+test('items kept are listed again in the order they were made, with their pictures (the folder is made when the first is kept)', async () => {
   const { dir, done } = folder();
   try {
-    assert.deepEqual(await loadScratchpad(dir), []);
-    const first = await addScratchpad(dir, textOf(1), 1000), second = await addScratchpad(dir, textOf(2), 2000), third = await addScratchpad(dir, textOf(3), 2000);
+    assert.deepEqual(await listScratchpad(dir), []);
+    const first = await addScratchpad(dir, textOf(1), thumbOf(1), 1000), second = await addScratchpad(dir, textOf(2), null, 2000), third = await addScratchpad(dir, textOf(3), thumbOf(3), 2000);
     assert.ok(first.ok && second.ok && third.ok);
     assert.notEqual(second.id, third.id);
-    // As the app started again reads them.
-    const read = await loadScratchpad(dir);
-    assert.deepEqual(read.map((f) => f.id).slice(0, 1), [first.id]);
-    assert.deepEqual(read.map((f) => f.id).sort(), [first.id, second.id, third.id].sort());
-    assert.deepEqual(read.map((f) => readScratchpadItem(f.text, f.id)!.elements[0].x).sort(), [1, 2, 3]);
+    // As the app started again lists them: ids and pictures, no contents.
+    const listed = await listScratchpad(dir);
+    assert.equal(listed[0].id, first.id);
+    assert.deepEqual(listed.map((c) => c.id).sort(), [first.id, second.id, third.id].sort());
+    assert.deepEqual(listed.find((c) => c.id === first.id), { id: first.id, thumb: thumbOf(1) });
+    assert.deepEqual(listed.find((c) => c.id === second.id), { id: second.id, thumb: null });
+    assert.deepEqual(Object.keys(listed[0]).sort(), ['id', 'thumb']);
+    // Each is read when it is placed.
+    assert.deepEqual([await xOf(dir, first.id), await xOf(dir, second.id), await xOf(dir, third.id)], [1, 2, 3]);
     // No temporary file is left.
-    assert.ok(readdirSync(dir).every((n) => n.endsWith('.konai')));
+    assert.ok(readdirSync(dir).every((n) => n.endsWith('.konai') || n.endsWith('.png')));
   } finally {
     done();
   }
 });
 
-test('a file that is broken, empty, foreign or oddly named is passed over, and the others stand', async () => {
+test('the list reads no item\'s contents: it is as long for large items as for small ones', async () => {
   const { dir, done } = folder();
   try {
-    const good = await addScratchpad(dir, textOf(7), 5000);
+    const kept = await addScratchpad(dir, textOf(1), thumbOf());
+    assert.ok(kept.ok);
+    // The item's file made unreadable as a drawing: the list does not look inside, and still has it.
+    writeFileSync(join(dir, `${kept.id}.konai`), 'x'.repeat(1000));
+    assert.deepEqual(await listScratchpad(dir), [{ id: kept.id, thumb: thumbOf() }]);
+    assert.deepEqual(await readScratchpad(dir, kept.id), { ok: false, error: 'unreadable' });
+  } finally {
+    done();
+  }
+});
+
+test('a file that is empty, too large, foreign or oddly named is passed over; one that is no drawing is not read; the others stand', async () => {
+  const { dir, done } = folder();
+  try {
+    const good = await addScratchpad(dir, textOf(7), thumbOf(), 5000);
     assert.ok(good.ok);
-    writeFileSync(join(dir, `${scratchpadId(1)}.konai`), '{ broken');
+    const broken = scratchpadId(1), noItems = scratchpadId(3), bytes = scratchpadId(4);
+    writeFileSync(join(dir, `${broken}.konai`), '{ broken');
     writeFileSync(join(dir, `${scratchpadId(2)}.konai`), '');
-    writeFileSync(join(dir, `${scratchpadId(3)}.konai`), '{"type":"konai-draw","elements":[]}');
-    writeFileSync(join(dir, `${scratchpadId(4)}.konai`), Buffer.from([0xff, 0xfe, 0x00, 0x80]));
+    writeFileSync(join(dir, `${noItems}.konai`), '{"type":"konai-draw","elements":[]}');
+    writeFileSync(join(dir, `${bytes}.konai`), Buffer.from([0xff, 0xfe, 0x00, 0x80]));
     writeFileSync(join(dir, 'Not An Id.konai'), textOf(1));
     writeFileSync(join(dir, 'notes.txt'), textOf(1));
     mkdirSync(join(dir, `${scratchpadId(6)}.konai`));
-    assert.deepEqual((await loadScratchpad(dir)).map((f) => f.id), [good.id]);
+    // A picture that is none is not given to the page.
+    writeFileSync(join(dir, `${broken}.png`), 'not a picture');
+    const listed = await listScratchpad(dir);
+    assert.deepEqual(listed.map((c) => c.id).sort(), [good.id, broken, noItems, bytes].sort());
+    assert.ok(listed.filter((c) => c.id !== good.id).every((c) => c.thumb === null));
+    // What is no drawing is not read (the page takes its card off the list).
+    for (const id of [broken, noItems, bytes, scratchpadId(9)]) assert.deepEqual(await readScratchpad(dir, id), { ok: false, error: 'unreadable' });
+    for (const bad of ['../x', `${good.id}.konai`, '', 3]) assert.deepEqual(await readScratchpad(dir, bad), { ok: false, error: 'invalid' });
+    assert.equal(await xOf(dir, good.id), 7);
   } finally {
     done();
   }
 });
 
-test('a folder that is a file, or is not there, reads as no items and stops nothing', async () => {
+test('a folder that is a file, or is not there, lists no items and stops nothing', async () => {
   const { dir, done } = folder();
   try {
     writeFileSync(dir, 'not a folder');
-    assert.deepEqual(await loadScratchpad(dir), []);
+    assert.deepEqual(await listScratchpad(dir), []);
     const res = await addScratchpad(dir, textOf(1));
     assert.equal(res.ok, false);
+    assert.deepEqual(await readScratchpad(dir, scratchpadId(1)), { ok: false, error: 'unreadable' });
   } finally {
     done();
   }
 });
 
-test('what is no drawing is not kept; an item is taken away by its id alone', async () => {
+test('what is no drawing is not kept; an item is taken away by its id alone, with its picture', async () => {
   const { dir, done } = folder();
   try {
     for (const bad of ['', '{', '{"type":"konai-draw","elements":[]}', 42, null]) assert.equal((await addScratchpad(dir, bad)).ok, false, String(bad));
-    const kept = await addScratchpad(dir, textOf(1));
+    const kept = await addScratchpad(dir, textOf(1), thumbOf());
     assert.ok(kept.ok);
+    assert.ok(existsSync(join(dir, `${kept.id}.png`)));
     for (const bad of ['../x', `${kept.id}.konai`, '', 3]) assert.deepEqual(await deleteScratchpad(dir, bad), { ok: false, error: 'invalid' });
-    assert.equal((await loadScratchpad(dir)).length, 1);
+    assert.equal((await listScratchpad(dir)).length, 1);
     assert.deepEqual(await deleteScratchpad(dir, kept.id), { ok: true });
     assert.deepEqual(await deleteScratchpad(dir, kept.id), { ok: true });
-    assert.deepEqual(await loadScratchpad(dir), []);
+    assert.deepEqual(await listScratchpad(dir), []);
+    assert.deepEqual(readdirSync(dir), []);
+  } finally {
+    done();
+  }
+});
+
+test('a picture is kept for an item that is there, when it is a small PNG', async () => {
+  const { dir, done } = folder();
+  try {
+    const kept = await addScratchpad(dir, textOf(1), 'data:text/html;base64,AAAA');
+    assert.ok(kept.ok);
+    assert.deepEqual(await listScratchpad(dir), [{ id: kept.id, thumb: null }]);
+    for (const bad of [null, 3, '', 'data:image/png;base64,AAAA', 'data:image/jpeg;base64,AAAA', thumbOf(MAX_SCRATCHPAD_THUMB_BYTES)]) assert.deepEqual(await setScratchpadThumb(dir, kept.id, bad), { ok: false, error: 'invalid' }, String(bad).slice(0, 40));
+    assert.deepEqual(await setScratchpadThumb(dir, '../x', thumbOf()), { ok: false, error: 'invalid' });
+    assert.deepEqual(await setScratchpadThumb(dir, scratchpadId(1), thumbOf()), { ok: false, error: 'unreadable' });
+    assert.deepEqual(await setScratchpadThumb(dir, kept.id, thumbOf(5)), { ok: true });
+    assert.deepEqual(await listScratchpad(dir), [{ id: kept.id, thumb: thumbOf(5) }]);
+    assert.equal(readdirSync(dir).length, 2);
   } finally {
     done();
   }
@@ -172,6 +226,26 @@ test('no more than the most items are kept', async () => {
     mkdirSync(dir, { recursive: true });
     for (let i = 0; i < MAX_SCRATCHPAD_ITEMS; i++) writeFileSync(join(dir, `${scratchpadId(i)}.konai`), '{}');
     assert.deepEqual(await addScratchpad(dir, textOf(1)), { ok: false, error: 'full' });
+  } finally {
+    done();
+  }
+});
+
+test('an item is measured in bytes when it is kept, as when it is listed: what is kept is listed again', async () => {
+  const { dir, done } = folder();
+  try {
+    // Fewer letters than the most bytes, more bytes than the most: Japanese is three bytes a letter.
+    const words = 'あ'.repeat(Math.ceil(MAX_SCRATCHPAD_BYTES / 3) + 10);
+    const big = scratchpadText([{ ...createElement('text', 0, 0), text: words } as DrawElement], [], {})!;
+    assert.ok(big.length < MAX_SCRATCHPAD_BYTES && Buffer.byteLength(big) > MAX_SCRATCHPAD_BYTES);
+    assert.deepEqual(await addScratchpad(dir, big), { ok: false, error: 'too-large' });
+    assert.deepEqual(await listScratchpad(dir), []);
+    // One of Japanese words within the most bytes is kept, and listed.
+    const fits = scratchpadText([{ ...createElement('text', 0, 0), text: 'あ'.repeat(1000) } as DrawElement], [], {})!;
+    const kept = await addScratchpad(dir, fits);
+    assert.ok(kept.ok);
+    assert.deepEqual((await listScratchpad(dir)).map((c) => c.id), [kept.id]);
+    assert.ok((await readScratchpad(dir, kept.id)).ok);
   } finally {
     done();
   }

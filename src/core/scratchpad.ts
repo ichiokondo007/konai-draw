@@ -18,6 +18,8 @@ export const SCRATCHPAD_EXTENSION = 'konai';
 export const MAX_SCRATCHPAD_ITEMS = 200;
 /** An item's file larger than this is passed over, and refused when it is to be kept. */
 export const MAX_SCRATCHPAD_BYTES = 20 * 1024 * 1024;
+/** An item's small picture (a PNG) is no larger than this. */
+export const MAX_SCRATCHPAD_THUMB_BYTES = 256 * 1024;
 
 /** An item read: its id (its file's name without the extension), its elements and the pictures they use. */
 export interface ScratchpadItem { id: string; elements: DrawElement[]; files: Files }
@@ -74,5 +76,6 @@ export function scratchpadErrorText(error: string): string {
   if (error === 'full') return `スクラッチパッドがいっぱいです（${MAX_SCRATCHPAD_ITEMS} 個まで）。使わない物を右クリックで消してください`;
   if (error === 'too-large') return '大きすぎて、スクラッチパッドに登録できません';
   if (error === 'empty') return '登録する物がありません';
+  if (error === 'unreadable') return 'この登録物は読めませんでした（一覧から外しました）';
   return `スクラッチパッドに登録できませんでした: ${error}`;
 }

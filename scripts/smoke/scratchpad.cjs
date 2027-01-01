@@ -1,7 +1,9 @@
 // The scratchpad (src/editor/scratchpad.ts), in the library drawer: the selection dragged onto it is kept as an
 // item (a file of the app's data folder) and stays in the drawing where it was; an item clicked is put into the
 // drawing, selected, and Ctrl+Z takes it out again; it is there in another drawing and after the drawer is read
-// again; a broken file beside it stops nothing; the right-click menu takes it away. Used by the usability step.
+// again; a broken file beside it stops nothing; the right-click menu takes it away. The page holds the items'
+// small pictures alone (kept beside the items, made for one that has none): an item's contents are read when it
+// is placed. Used by the usability step.
 // Every wait is for a condition.
 module.exports = async ({ check, js, key, drag, click, fs, path, profile, wc, until }) => {
   const dir = path.join(profile, 'scratchpad');
@@ -10,6 +12,9 @@ module.exports = async ({ check, js, key, drag, click, fs, path, profile, wc, un
   const count = `window.__konaiDebug.state.elements.length`;
   const cards = `document.querySelectorAll('#scratchpad-grid .pad-card').length`;
   const idle = `!window.__konaiDebug.action()`;
+  const pictures = () => (fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.png')) : []);
+  /** The list is read, and every card that can have a picture has it. */
+  const settled = `document.getElementById('scratchpad-grid').getAttribute('aria-busy') === 'false'`;
   const fresh = async () => {
     wc.send('menu', 'new');
     await until('a new drawing is empty', `${count} === 0 && window.__konaiDebug.state.filePath === null`);
@@ -43,6 +48,7 @@ module.exports = async ({ check, js, key, drag, click, fs, path, profile, wc, un
   check('scratchpad: the selection dragged onto it is kept as one item, in a file of the app\'s data folder', filesKept().length === 1 && await js(`document.getElementById('scratchpad-hint').hidden && !document.getElementById('scratchpad').classList.contains('pad-aimed')`), JSON.stringify(filesKept()));
   check('scratchpad: what was dragged stays in the drawing where it was', JSON.stringify(after) === JSON.stringify(before), JSON.stringify(after));
   await until('the item has its picture', `!!document.querySelector('#scratchpad-grid .pad-card img')?.src`);
+  check('scratchpad: the item\'s small picture is kept beside it', pictures().length === 1 && pictures()[0] === filesKept()[0].replace(/\.konai$/, '.png'), JSON.stringify(pictures()));
 
   // A drag that ends on the canvas is a move, as ever.
   await drag([[390, 335], [410, 360], [430, 385]]);
@@ -66,9 +72,12 @@ module.exports = async ({ check, js, key, drag, click, fs, path, profile, wc, un
   // In another drawing, and read again with a broken file beside it.
   await fresh();
   fs.writeFileSync(path.join(dir, '0000000001-broken.konai'), '{ not a drawing');
+  // (Its picture is taken away too: as an item put into the folder by hand, it gets one made.)
+  fs.rmSync(path.join(dir, pictures()[0]));
   await open(false);
   await open(true);
-  await until('the item is listed again', `${cards} === 1`);
+  await until('the list is read again: the item alone, with a picture', `${settled} && ${cards} === 1 && !!document.querySelector('#scratchpad-grid .pad-card img')?.src`);
+  check('scratchpad: an item without a picture gets one made, kept beside it; the broken file gets none', pictures().length === 1 && pictures()[0] === filesKept().find((n) => !n.includes('broken')).replace(/\.konai$/, '.png'), JSON.stringify(pictures()));
   await click('#scratchpad-grid .pad-card');
   await until('the item is placed in the new drawing', `${count} === 3`);
   check('scratchpad: the item is there in another drawing, read again from its file; a broken file beside it is passed over', (await shapes()).every((el) => el.selected));
@@ -83,7 +92,18 @@ module.exports = async ({ check, js, key, drag, click, fs, path, profile, wc, un
   await js(`(() => { const c = document.querySelector('#scratchpad-grid .pad-card'), r = c.getBoundingClientRect(); c.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 5, clientY: r.top + 5 })); })()`);
   await click('#scratchpad-menu [data-item="removeScratch"]');
   await until('the item is gone', `${cards} === 0`);
-  check('scratchpad: the right-click menu takes the item away, with its file', filesKept().length === 1 && filesKept()[0] === '0000000001-broken.konai' && await js(`!document.getElementById('scratchpad-hint').hidden`), JSON.stringify(filesKept()));
+  check('scratchpad: the right-click menu takes the item away, with its file and its picture', filesKept().length === 1 && filesKept()[0] === '0000000001-broken.konai' && pictures().length === 0 && await js(`!document.getElementById('scratchpad-hint').hidden`), JSON.stringify(filesKept()));
+
+  // An item whose file has gone since the list was read: a click says so and takes its card away, and nothing is placed.
+  await fresh();
+  await js(`(() => { const d = window.__konaiDebug; d.applyOps([{ op: 'create', element: { type: 'rectangle', x: 400, y: 300, width: 120, height: 70, labels: { center: '箱' } } }]); d.select(d.state.elements.map((el) => el.id)); })()`);
+  await drag([[460, 335], [500, 300], [pad[0] - 40, pad[1]], pad]);
+  await until('the drag is over', idle);
+  await until('the item is kept', `${cards} === 1 && ${settled}`);
+  for (const n of filesKept().filter((f) => !f.includes('broken'))) fs.rmSync(path.join(dir, n));
+  await click('#scratchpad-grid .pad-card');
+  await until('the card is gone', `${cards} === 0`);
+  check('scratchpad: an item whose file has gone places nothing, and its card is taken away', await js(`${count} === 1`));
 
   fs.rmSync(dir, { recursive: true, force: true });
   await open(false);
