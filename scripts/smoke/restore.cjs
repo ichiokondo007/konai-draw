@@ -5607,7 +5607,45 @@ module.exports = async (ctx) => {
     await setValue('#settings-icon-folders', 'awz');
     await click('#settings-ai-save'); await sleep(600);
     check('AI: with none of them there, it says that the AI has no icon left', (await said()).includes('：awz（') && (await said()).includes('0 個'), await said());
+    const reds = () => js(`[...document.querySelectorAll('#settings-message .st-bad')].map((s) => s.textContent).join()`);
+    check('AI: what is not found is in red, not that it is saved', (await reds()).startsWith('アイコンの範囲に') && !(await js(`document.getElementById('settings-message').classList.contains('st-bad')`)), await reds());
     await shot('7-icon-folders.png');
+    await setValue('#settings-icon-folders', ['x'.repeat(300), 'n2', 'n3', 'n4', 'n5'].join('\n'));
+    await click('#settings-ai-save'); await sleep(600);
+    check('AI: of many that are not there the first three are named, and the message stays in the window', (await said()).includes('…、n2、n3、ほか 2 個（') && !(await said()).includes('n4')
+      && await js(`document.getElementById('settings-message').getBoundingClientRect().bottom <= innerHeight`), await said());
+    await shot('7-icon-folders-many.png');
+    // A library's folder that does not answer: saved, said and gone on all the same; its answer, late, is not said of another time.
+    {
+      const fsp = require('node:fs/promises'), stat = fsp.stat;
+      let answer = () => undefined;
+      const answered = new Promise((r) => { answer = r; });
+      let held = 0;
+      fsp.stat = async (p, ...more) => { if (path.resolve(String(p)) === path.resolve(libB)) { held++; await answered; } return stat(p, ...more); };
+      try {
+        await setValue('#settings-icon-folders', 'awz');
+        await click('#settings-ai-save'); await sleep(600);
+        check('a library that does not answer: 保存 says that it is saved', held === 1 && (await said()).includes('保存しました') && !(await said()).includes('見つからない'), `${held} ${await said()}`);
+        await setValue('#settings-icon-folders', 'awz\nawy');
+        stub.msgResponse = 0;
+        await tab('fonts'); await sleep(500);
+        stub.msgResponse = 1;
+        check('a library that does not answer: 保存する of the question saves and goes on', await there('#settings-pane [data-font]') && (await said()).includes('保存しました') && settingsNow().mcp.iconFolders.join() === 'awz,awy' && !(await js(`document.getElementById('settings').inert`)), await said());
+        await key('Escape'); await sleep(300);
+        check('a library that does not answer: Esc closes 設定', await js(`document.getElementById('settings').hidden`));
+        await openSettings();
+        check('a library that does not answer is asked once, not again and again', held === 1, String(held));
+      } finally {
+        answer();
+        fsp.stat = stat;
+      }
+      await sleep(600);
+      check('the late answer is not said in 設定 opened again on another pane', await there('#settings-pane [data-font]') && await said() === '', await said());
+      await tab('ai'); await sleep(300);
+      check('AI: once it answers, what is not there is said again', (await said()).includes('：awz、awy（'), await said());
+      await setValue('#settings-icon-folders', 'awz');
+      await click('#settings-ai-save'); await sleep(600);
+    }
     await tab('fonts'); await tab('ai');
     check('AI: it is said again as the pane is opened', (await said()).includes('：awz（'), await said());
     await click('#settings-close'); await sleep(300);

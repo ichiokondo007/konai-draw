@@ -107,7 +107,10 @@ export function installSettingsWindow(editor: Editor): void {
   let incoming: { name: string; raw: Record<string, unknown>; plan: ImportPlan } | null = null;
   let libraries: LibraryInfo[] = [];
 
+  /** Counts what was said: an answer that comes late (addMissing) is added only to what it is about. */
+  let saidNo = 0;
   const say = (words: string, bad = false) => {
+    saidNo++;
     message.textContent = words;
     message.hidden = words === '';
     message.classList.toggle('st-bad', bad);
@@ -139,6 +142,8 @@ export function installSettingsWindow(editor: Editor): void {
   }
 
   const direction = (id: FlowDirection | null) => DIRECTIONS.find((d) => d.id === id)?.label ?? 'なし';
+  /** Names in one line that stays short: the first three (a long one cut), and how many more. */
+  const someNames = (names: readonly string[]) => names.slice(0, 3).map((n) => (n.length > 40 ? `${n.slice(0, 39)}…` : n)).join('、') + (names.length > 3 ? `、ほか ${names.length - 3} 個` : '');
   /** The items of `items` the folder's settings go over, said in one line with what is in force; '' for none. */
   function inForce(items: readonly LayeredItem[]): string {
     const { defaults: d, mcp } = state.settingsLayer;
@@ -148,17 +153,23 @@ export function installSettingsWindow(editor: Editor): void {
       template: () => `テンプレート「${state.templates.find((t) => t.id === d.template)?.name ?? d.template ?? 'なし'}」`,
       fonts: () => 'フォントの並び',
       renderMaxSide: () => `画像の長辺 ${mcp.renderMaxSide} px`,
-      iconFolders: () => `アイコンの範囲 ${mcp.iconFolders.join('、')}`,
+      iconFolders: () => `アイコンの範囲 ${someNames(mcp.iconFolders)}`,
     };
     const over = overruled(state.settings, state.settingsLayer, items);
     return over.length ? `この図ではフォルダの設定が効いています：${over.map((i) => words[i]()).join('、')}` : '';
   }
-  /** The lines of the AI's icon folders that name nothing there is, said; '' for none. */
-  async function missingFolders(): Promise<string> {
-    const lines = state.settings.mcp.iconFolders;
+  /**
+   * The lines of the AI's icon folders that name nothing there is, added to what is said now. Nothing waits for it: a
+   * library's folder may not answer (a network drive that is gone). Once something else is said, or the window is
+   * closed, the answer is out of date, and not said.
+   */
+  async function addMissing(): Promise<void> {
+    const lines = state.settings.mcp.iconFolders, about = saidNo;
     const missing = api && lines.length ? await api.libraryMissingFolders(lines).catch(() => []) : [];
-    if (!missing.length) return '';
-    return `アイコンの範囲に、見つからない名前があります：${missing.join('、')}${missing.length === lines.length ? '（このままでは、AI が使える素材は 0 個です）' : ''}`;
+    if (!missing.length || about !== saidNo || root.hidden) return;
+    const words = `アイコンの範囲に、見つからない名前があります：${someNames(missing)}${missing.length === lines.length ? '（このままでは、AI が使える素材は 0 個です）' : ''}`;
+    message.append(message.hidden ? '' : '。', h('span', { class: 'st-bad', text: words }));
+    message.hidden = false;
   }
 
   /**
@@ -175,9 +186,9 @@ export function installSettingsWindow(editor: Editor): void {
     } else state.settings = readSettings(next);
     written();
     await loadSettings();
-    const missing = about.includes('iconFolders') ? await missingFolders() : '';
-    warned = [inForce(about), missing].filter(Boolean).join('。');
-    say([done, warned].filter(Boolean).join('。'), missing !== '');
+    warned = inForce(about);
+    say([done, warned].filter(Boolean).join('。'));
+    if (about.includes('iconFolders')) void addMissing();
     render();
     editor.updateUi();
     return true;
@@ -266,13 +277,7 @@ export function installSettingsWindow(editor: Editor): void {
     editing = ai = null;
     if (left === 'gone') say('');
     render();
-    if (left === 'gone') await sayMissing();
-  }
-  /** The AI（MCP） pane is there anew: icon folders that are not there are said. */
-  async function sayMissing() {
-    if (tab !== 'ai') return;
-    const missing = await missingFolders();
-    if (missing && tab === 'ai' && !root.hidden && message.hidden) say(missing, true);
+    if (left === 'gone' && tab === 'ai') void addMissing();
   }
 
   async function open() {
@@ -290,12 +295,13 @@ export function installSettingsWindow(editor: Editor): void {
     render();
     editor.updateUi();
     tabsEl.querySelector<HTMLElement>('[aria-selected="true"]')?.focus();
-    await sayMissing();
+    if (tab === 'ai') void addMissing();
   }
 
   function close() {
     if (root.hidden) return;
     editing = ai = null;
+    saidNo++;
     root.hidden = true;
     backdrop.hidden = true;
     window.removeEventListener('keydown', outsideKey, true);

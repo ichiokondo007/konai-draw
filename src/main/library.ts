@@ -280,12 +280,16 @@ export function registerLibraryIpc(deps: Deps): LibraryHost {
     return info(await libraries());
   });
 
+  let lookedUp: Promise<unknown> = Promise.resolve();
   // Of the lines written for the icons an agent may take, those that name nothing: neither among the user's own
   // libraries nor with those of the open drawing's folder before them (the settings are for both).
   ipcMain.handle('library-missing-folders', async (_e, lines: unknown): Promise<string[]> => {
     if (!Array.isArray(lines)) return [];
     const asked = lines.filter((l): l is string => typeof l === 'string');
-    return missingIconFolders(await libraries(), await missingIconFolders(await userLibraries(), asked));
+    // One at a time: a folder that does not answer holds a thread of the few that read files, and each asking would hold another.
+    const look = lookedUp.then(async () => missingIconFolders(await libraries(), await missingIconFolders(await userLibraries(), asked)));
+    lookedUp = look.catch(() => undefined);
+    return look;
   });
 
   ipcMain.handle('library-list', async (_e, rel: unknown, lib: unknown): Promise<LibraryListing | LibraryFailure> => {

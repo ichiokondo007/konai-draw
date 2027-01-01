@@ -758,7 +758,7 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 #settings-pane input[type="color"] { width: 32px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 #settings-pane input[type="color"][hidden] { display: none; }
 #settings-message { margin: 0; padding: 8px 14px; border-top: 1px solid var(--line); font-size: 13px; color: var(--accent); overflow-wrap: anywhere; }
-#settings-message.st-bad { color: #b42318; }
+#settings-message.st-bad, #settings-message .st-bad { color: #b42318; }
 .st-help { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .st-over { color: #7a5200; }
 .st-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
