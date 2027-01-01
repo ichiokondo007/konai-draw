@@ -573,4 +573,7 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     await fresh();
     await named('無題');
   }
+
+  // ---- The scratchpad (scratchpad.cjs) ----
+  await require('./scratchpad.cjs')({ check, js, key, drag, click, fs, path, profile, wc, until });
 };

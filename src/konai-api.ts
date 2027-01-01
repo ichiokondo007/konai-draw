@@ -103,6 +103,8 @@ export interface SavedPrefs {
   minimapOpen: boolean;
   /** The chat drawer is open (see EditorState.chatOpen). */
   chatOpen: boolean;
+  /** The scratchpad's list is shown in the library drawer (see EditorState.scratchpadOpen). */
+  scratchpadOpen: boolean;
 }
 
 /**
@@ -396,6 +398,11 @@ export interface KonaiApi {
   templatesImport(): Promise<{ ok: true; added: string[] } | TemplateFailure | null>;
   /** Write the user's templates named into a folder the user picks, as that folder's own (konai-draw.templates/). */
   templatesExportFolder(ids: string[]): Promise<{ ok: true; path: string; count: number } | TemplateFailure | null>;
+  /** The scratchpad (core/scratchpad.ts): the items kept, in the order they were made (what cannot be read is left out). */
+  scratchpadLoad(): Promise<ScratchpadFile[]>;
+  /** Keep an item: `text` is a drawing's text holding its elements. Its new id comes back. */
+  scratchpadAdd(text: string): Promise<{ ok: true; id: string } | ScratchpadFailure>;
+  scratchpadDelete(id: string): Promise<{ ok: true } | ScratchpadFailure>;
   /** The chat (main/chat.ts): whether the person's Claude Code is on this computer. */
   chatStatus(): Promise<{ claude: boolean }>;
   /** A request about the drawing in `drawing` (a path the user opened or saved). What the agent says comes through onChatEvent. */
@@ -416,6 +423,10 @@ export interface TemplateFile { id: string; source: TemplateSource; text: string
 /** The template files there are: the folder's of the open drawing first, then the user's; and that folder, when there is one. */
 export interface TemplatesLoaded { files: TemplateFile[]; projectDir: string | null }
 export interface TemplateFailure { ok: false; error: string }
+/** An item of the scratchpad as the main process read it: its id (the file's name) and its text. */
+export interface ScratchpadFile { id: string; text: string }
+/** `error`: 'full' (no room for one more), 'too-large', 'empty', or what the disk said. */
+export interface ScratchpadFailure { ok: false; error: string }
 
 /** The open drawing's file as it now is, when that is not what the app last saw of it (main/liveWatch.ts). `gone`: the file is no longer there. */
 export interface LiveChange { file: string; text: string; revision: string; gone: boolean; /** Who wrote it: an agent through the MCP server (it notes what it writes), or something else. */ by?: 'agent' | 'other' }

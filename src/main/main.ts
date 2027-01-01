@@ -12,6 +12,8 @@ import type { DiscardChoice, OpenedFile, PickedImage, PickedImages, RecentLook, 
 import { registerLibraryIpc } from './library.ts';
 import { registerSettingsIpc } from './settings.ts';
 import { registerTemplatesIpc } from './templates.ts';
+import { addScratchpad, deleteScratchpad, loadScratchpad } from './scratchpadFiles.ts';
+import { SCRATCHPAD_DIR } from '../core/scratchpad.ts';
 import { registerChatIpc } from './chat.ts';
 import { tidyChatFiles } from './chatPaths.ts';
 import { pngSize } from '../core/pngMeta.ts';
@@ -1423,6 +1425,10 @@ ipcMain.on('edit-command', (e, name: unknown) => {
 const libraryHost = registerLibraryIpc({ userFile, showOpenDialog });
 registerSettingsIpc({ userFile, showOpenDialog, showSaveDialog, folderSettingsAre: libraryHost.folderSettingsAre });
 registerTemplatesIpc({ userFile, showOpenDialog });
+// The scratchpad (core/scratchpad.ts): things kept to be put into any drawing, one file each in the app's data folder.
+ipcMain.handle('scratchpad-load', () => loadScratchpad(userFile(SCRATCHPAD_DIR)));
+ipcMain.handle('scratchpad-add', (_e, text: unknown) => addScratchpad(userFile(SCRATCHPAD_DIR), text));
+ipcMain.handle('scratchpad-delete', (_e, id: unknown) => deleteScratchpad(userFile(SCRATCHPAD_DIR), id));
 // The chat: the person's own Claude Code, given this app's MCP server (out/mcp.cjs beside this script) and the
 // folder of the open drawing. The app's folder is one above out/ when it runs from the repository.
 const chat = registerChatIpc({
