@@ -550,7 +550,7 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     win.setContentSize(wasW, wasH);
     await until('the zoom\'s buttons are back in the row', `!document.getElementById('zoom-bar').classList.contains('low') && !document.getElementById('doc-name').hidden`);
     // A drawer beside the bars ends the row: the zoom's buttons are not under it.
-    win.setContentSize(1440, wasH); await until('the page is 1440 wide', `window.innerWidth === 1440`);
+    win.setContentSize(1440, wasH); await until('the page is 1440 wide', `window.innerWidth === 1440`); await js('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
     await click('#library-button');
     await until('the library is open', `!document.getElementById('library').hidden`);
     await sleep(150);
@@ -559,7 +559,7 @@ module.exports = async function usability({ stub, sleep, check, wc, js, key, dra
     check('top row: with the library open the zoom\'s buttons are not under the drawer (bottom left), and the name is not over the bars', r.zoom.right <= drawerLeft && r.low && !over(r.nameBox, r.bars), `${drawerLeft} ${JSON.stringify(r)}`);
     await click('#library-button');
     await until('the library is closed', `document.getElementById('library').hidden`);
-    win.setContentSize(wasW, wasH); await until('the page is as wide as before', `window.innerWidth === ${wasW}`);
+    win.setContentSize(wasW, wasH); await until('the page is as wide as before', `window.innerWidth === ${wasW}`); await js('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
     await until('the zoom\'s buttons are back in the row', `!document.getElementById('zoom-bar').classList.contains('low')`);
     // On a dark paper the name is written light.
     await js(`(() => { const s = window.__konaiDebug.state; window.__paperWas = s.background; s.background = '#1e1e1e'; })()`);

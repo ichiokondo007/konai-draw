@@ -172,13 +172,15 @@ module.exports = async function view({ win, fs, path, profile, stub, sleep, chec
   {
     const [wasW, wasH] = win.getContentSize();
     win.setContentSize(1500, wasH); await until('the window is wider', `window.innerWidth === 1500`);
+    // (The page is told of its new size a frame after it has it, and closes an open menu then.)
+    await js('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
     await setView({ zoom: 1, scrollX: 0, scrollY: -1000 });
     const before = await view();
     await placeTemplate(29);
     s = await sight('selected');
     await shot('view-chat-template.png');
     check('view: with the AI chat open, a template added to a drawing is not behind the panel, and the view stays', s.hidden === '' && same(await view(), before), `${JSON.stringify(before)} → ${JSON.stringify(await view())}; ${told(s)}`);
-    win.setContentSize(wasW, wasH); await until('the window is as wide as before', `window.innerWidth === ${wasW}`);
+    win.setContentSize(wasW, wasH); await until('the window is as wide as before', `window.innerWidth === ${wasW}`); await js('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(true))))');
   }
   await click('#chat-close');
   await until('the chat panel closes', `document.getElementById('chat').hidden`);
