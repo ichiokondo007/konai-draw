@@ -56,7 +56,7 @@ app.whenReady().then(async () => {
   const idle = (ms = 10000) => until(`document.getElementById('chat-stop').hidden && !document.getElementById('chat-send').hidden && !document.querySelector('#chat-log .chat-wait')`, ms);
   const rows = (selector) => js(`[...document.querySelectorAll('#chat-log ${selector}')].map((n) => n.textContent)`);
   const last = async (selector) => (await rows(selector)).at(-1) ?? '';
-  const box = (id) => js(`(() => { const n = document.getElementById(${JSON.stringify(id)}), r = n.getBoundingClientRect(); return { hidden: n.hidden, left: r.left, right: r.right, width: r.width }; })()`);
+  const box = (id) => js(`(() => { const n = document.getElementById(${JSON.stringify(id)}), r = n.getBoundingClientRect(); return { hidden: n.hidden, left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width }; })()`);
   const drawing = path.join(work, 'repo', 'docs', 'a.konai');
   const starts = () => (fs.existsSync(process.env.FAKE_CLAUDE_LOG) ? fs.readFileSync(process.env.FAKE_CLAUDE_LOG, 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : []);
 
@@ -77,14 +77,14 @@ app.whenReady().then(async () => {
   // The drawer is open in the page at once; the preferences are written by the main process a moment after.
   await until(() => prefs().chatOpen === true);
   b = await box('chat');
-  check('Ctrl+J opens the chat drawer, 340px wide at the right, and the request box has the keys', !b.hidden && b.width === 340 && b.right === 1280 && await S('s.chatOpen') === true && await js(`document.activeElement.id === 'chat-input' && document.getElementById('chat-button').getAttribute('aria-pressed') === 'true'`), JSON.stringify(b));
+  check('Ctrl+J opens the chat drawer, 510px wide at the right, and the request box has the keys', !b.hidden && b.width === 510 && b.right === 1280 && await S('s.chatOpen') === true && await js(`document.activeElement.id === 'chat-input' && document.getElementById('chat-button').getAttribute('aria-pressed') === 'true'`), JSON.stringify(b));
   check('the open drawer is saved in the preferences', prefs().chatOpen === true);
-  check('the top bars are centred over the canvas left of the drawer', Math.abs(await js(`(() => { const r = document.getElementById('topbar').getBoundingClientRect(); return (r.left + r.right) / 2; })()`) - 470) <= 1);
+  check('the top bars stay in the middle of the window, the drawer under them', Math.abs(await js(`(() => { const r = document.getElementById('topbar').getBoundingClientRect(); return (r.left + r.right) / 2; })()`) - 640) <= 1 && b.top >= (await box('topbar')).bottom);
   check('nothing said yet: what may be asked is offered', (await rows('.chat-intro button')).length === 3);
   await js(`document.getElementById('library-button').click()`); await until(() => prefs().chatOpen === false && prefs().libraryOpen === true);
   check('opening the library closes the chat (one drawer at a time)', (await box('chat')).hidden && !(await box('library')).hidden && await S('s.chatOpen === false && s.libraryOpen === true') && prefs().chatOpen === false && prefs().libraryOpen === true);
   await js(`document.getElementById('chat-button').click()`); await until(() => prefs().chatOpen === true && prefs().libraryOpen === false);
-  check('opening the chat closes the library', !(await box('chat')).hidden && (await box('library')).hidden && await S('s.chatOpen === true && s.libraryOpen === false') && prefs().libraryOpen === false && await js(`getComputedStyle(document.documentElement).getPropertyValue('--drawer-width').trim()`) === '340px');
+  check('opening the chat closes the library', !(await box('chat')).hidden && (await box('library')).hidden && await S('s.chatOpen === true && s.libraryOpen === false') && prefs().libraryOpen === false && await js(`getComputedStyle(document.documentElement).getPropertyValue('--drawer-width').trim()`) === '510px');
   await key('j', ['control']); await until(() => prefs().chatOpen === false);
   check('Ctrl+J from the request box closes the drawer; the bars go back to the middle', (await box('chat')).hidden && prefs().chatOpen === false && await js(`getComputedStyle(document.documentElement).getPropertyValue('--drawer-width').trim()`) === '0px');
   await key('j', ['control']); await until(`!document.getElementById('chat').hidden`);
@@ -135,13 +135,21 @@ app.whenReady().then(async () => {
   check('it was given konai-draw\'s MCP server alone, in that folder, and the drawing\'s name from there', starts().length === 1 && mcp.args[1] === '--workdir' && fs.realpathSync(mcp.args[2]) === fs.realpathSync(path.join(work, 'repo')) && mcp.env.KONAI_USER_DATA === profile && fs.existsSync(mcp.args[0]) && fs.readFileSync(first[first.indexOf('--append-system-prompt-file') + 1], 'utf8').includes('"docs/a.konai"') && first.includes('--strict-mcp-config'), JSON.stringify(mcp));
 
   // ---- the agent draws: the change shows on the canvas ----
+  // (The view moved on, so that the new box comes to lie behind the drawer.)
+  await js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: 420, scrollY: 0 }; })()`);
   await ask('draw docs/a.konai');
   check('what the agent draws in the file appears on the canvas', await until(`window.__konaiDebug.state.elements.length === ${before + 1}`) && await idle());
   check('its tool is told in a few words, and marked done', JSON.stringify(await js(`[...document.querySelectorAll('#chat-log .chat-tool')].map((n) => [n.textContent, n.className])`)) === '[["図を編集しています","chat-tool done"]]');
   await until(`!document.getElementById('live-indicator').hidden`);
   b = await box('live-indicator');
   const bars = await box('topbar');
-  check('the mark of the file\'s tie is left of the drawer and under the top bars, over neither', !b.hidden && b.right <= 1280 - 340 - 8 && await js(`document.getElementById('live-indicator').getBoundingClientRect().top >= document.getElementById('topbar').getBoundingClientRect().bottom`), JSON.stringify([b, bars]));
+  check('the mark of the file\'s tie is left of the drawer and under the top bars, over neither', !b.hidden && b.right <= 1280 - 510 - 8 && await js(`document.getElementById('live-indicator').getBoundingClientRect().top >= document.getElementById('topbar').getBoundingClientRect().bottom`), JSON.stringify([b, bars]));
+  await until(`!document.getElementById('live-pointer').hidden`);
+  const way = await box('live-pointer');
+  check('a change behind the drawer counts as out of sight: a pointer beside the drawer shows the way', !way.hidden && way.left >= 0 && way.right <= (await box('chat')).left, JSON.stringify(way));
+  await js(`(() => { window.__konaiDebug.state.view = { zoom: 1, scrollX: 0, scrollY: 0 }; })()`);
+  const notice = await box('live-notice');
+  check('what was changed in the file is told beside the drawer, not over its request box', !notice.hidden && notice.left >= 0 && notice.right <= (await box('chat')).left, JSON.stringify(notice));
   check('the canvas is not held: the person may draw while the chat is open', await js(`(() => { const e = document.elementFromPoint(400, 400); return e && e.id === 'canvas'; })()`));
 
   // ---- a question of permission ----

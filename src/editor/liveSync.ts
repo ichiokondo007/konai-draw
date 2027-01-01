@@ -146,25 +146,26 @@ export function installLiveSync(editor: Editor): void {
     if (!stay) noticeTimer = window.setTimeout(hideNotice, 4000);
   }
 
+  // (In sight: on the canvas beside an open drawer, not behind it — visibleSize.)
   /** Whether any of `box` is in sight. */
   function inSight(box: Box, view: View = state.view): boolean {
     const [x0, y0] = toScreen(view, box.x, box.y), [x1, y1] = toScreen(view, box.x + box.width, box.y + box.height);
-    return x1 > 0 && y1 > 0 && x0 < editor.canvas.clientWidth && y0 < editor.canvas.clientHeight;
+    return x1 > 0 && y1 > 0 && x0 < editor.visibleSize().width && y0 < editor.visibleSize().height;
   }
   /** Whether all of `box` is in sight. */
   function allInSight(box: Box, view: View = state.view): boolean {
     const [x0, y0] = toScreen(view, box.x, box.y), [x1, y1] = toScreen(view, box.x + box.width, box.y + box.height);
-    return x0 >= 0 && y0 >= 0 && x1 <= editor.canvas.clientWidth && y1 <= editor.canvas.clientHeight;
+    return x0 >= 0 && y0 >= 0 && x1 <= editor.visibleSize().width && y1 <= editor.visibleSize().height;
   }
   /** The view with `box` in its middle, at the zoom there is (zoomed out only when it would not fit). */
   function viewOn(box: Box): View {
-    const w = editor.canvas.clientWidth, h = editor.canvas.clientHeight;
+    const { width: w, height: h } = editor.visibleSize();
     const zoom = Math.min(state.view.zoom, Math.max(0.1, Math.min((w - 160) / Math.max(1, box.width), (h - 200) / Math.max(1, box.height))));
     return { zoom, scrollX: w / 2 / zoom - (box.x + box.width / 2), scrollY: h / 2 / zoom - (box.y + box.height / 2) };
   }
   /** A pointer at the edge of the view toward `box` (what changed out of sight). */
   function pointTo(box: Box) {
-    const w = editor.canvas.clientWidth, h = editor.canvas.clientHeight;
+    const { width: w, height: h } = editor.visibleSize();
     const [cx, cy] = toScreen(state.view, box.x + box.width / 2, box.y + box.height / 2);
     const x = Math.min(w - 150, Math.max(12, cx - 70)), y = Math.min(h - 48, Math.max(64, cy - 16));
     pointer.style.left = `${x}px`;
@@ -239,7 +240,7 @@ export function installLiveSync(editor: Editor): void {
     } else {
       shownWhole = null;
       if (live.follow === 'pinned' && box) {
-        const w = editor.canvas.clientWidth, h = editor.canvas.clientHeight;
+        const { width: w, height: h } = editor.visibleSize();
         // Not right after the person touched the app (they are looking at something); not when it is all in sight.
         const quiet = performance.now() - live.touched < FOLLOW_QUIET_MS;
         if (wasEmpty) { if (editor.fitToScene(false)) to = state.view; }
