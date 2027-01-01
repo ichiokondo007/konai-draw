@@ -6,7 +6,7 @@
 // onto the canvas is placed where it is let go. The main process does the file work (src/main/library.ts) and checks
 // every path; the page only ever names paths relative to the root.
 import {
-  drawerWidth, THUMBNAIL_CACHE_BUDGET, ThumbnailCache, clampCardSize, libraryCrumbs, folderName, libraryTip,
+  drawerWidth, MAP_ROOM, THUMBNAIL_CACHE_BUDGET, ThumbnailCache, clampCardSize, libraryCrumbs, folderName, libraryTip,
   libraryErrorText, parseTagText, ALL_LIBRARIES,
 } from '../core/library.ts';
 import type { LibraryImage } from '../core/library.ts';
@@ -117,8 +117,10 @@ export function installLibrary(editor: Editor): void {
     drawer.hidden = !open;
     button.setAttribute('aria-pressed', String(open));
     // The room is taken by whichever drawer is open: this one or the chat's.
-    const width = drawerWidth(state);
+    // (Its width is the drawers' own too: style.css.)
+    const width = drawerWidth(state, window.innerWidth);
     root.style.setProperty('--drawer-width', `${width}px`);
+    root.classList.toggle('no-map-room', width > 0 && window.innerWidth - width < MAP_ROOM);
     // Too narrow for the bars beside the drawer: they stay centred over the window and the drawer starts below them.
     const below = width > 0 && topbar.offsetWidth > window.innerWidth - width - 2 * BAR_GAP;
     topbar.style.left = below ? '50%' : '';

@@ -1,6 +1,6 @@
 # konai-draw アーキテクチャ設計書
 
-- 対象バージョン：0.9.11
+- 対象バージョン：0.9.12
 - 作成日：2026-11-27（機能を足すたびに更新。数字は 2026-12-29 に数え直し）
 - 対象ブランチ：`main`
 
@@ -308,7 +308,7 @@ flowchart TD
 | `currentBlockArrowStyle` | 次に描くブロック矢印の向き（`double`）。色や線は `currentStyle` を使う。設定に保存する（読むときは `readBlockArrowStyle` で検査） |
 | `libraryOpen` | 素材ライブラリのドロワーが開いているか。設定に保存する（読むときは `readLibraryPrefs` で検査） |
 | `chatOpen` | AI チャットのドロワーが開いているか（素材ライブラリと同時には開かない）。設定に保存する（読むときは `readChatPrefs` で検査） |
-| `libraryCardSize` | ドロワーのカードの大きさ（46〜148px）。設定に保存する（`clampCardSize` で範囲に収める）。`libraryNarrow` の無い設定（幅 340px の版）の 96px は、選ばれていない初めの値とみなし 70px にする |
+| `libraryCardSize` | ドロワーのカードの大きさ（70〜200px）。設定に保存する（`clampCardSize` で範囲に収める） |
 | `recentColors` | 色の画面の最近使った色（新しい順、5つまで、15色以外）。設定に保存する（読むときは `readRecentColors` で検査し、壊れた値・重複・15色は捨てる） |
 | `lastShape` | 図形ボタンに出す・押すと選ぶ図形（直前に選んだ図形）。`setTool` で図形を選ぶたびに変わり、設定に保存する（読むときは `readLastShape` で検査、だめなら四角） |
 | `filePath` | 開いているファイルのパス |
@@ -544,7 +544,7 @@ sequenceDiagram
 
 ### 5.8 素材ライブラリ
 
-- **ドロワー**：`#library`（幅 170px、`LIBRARY_DRAWER_WIDTH`。AI チャットは 340px、`CHAT_DRAWER_WIDTH`）はキャンバスの右端に重ねる。キャンバスはウィンドウ全体のままで暗くしない。開閉は `state.libraryOpen`（「素材」ボタン・`Ctrl+L`。文字の入力中・入力欄では効かない）で、変えるたびに設定に保存し、起動時に `app.ts` が `readLibraryPrefs` で戻して `editor.showLibrary()` を呼ぶ。開くたびにルートと今のフォルダを読み直す。
+- **ドロワー**：`#library`（右のドロワーの幅は AI チャットと共通で 510px：`DRAWER_WIDTH`。狭い窓ではキャンバスを 300px 残して縮む：`DRAWER_LEAVES`。CSS は `--drawer-width` を使う。同時に開くのは 1 つ）はキャンバスの右端に重ねる。キャンバスはウィンドウ全体のままで暗くしない。ドロワーの左が 520px（`MAP_ROOM`）に足りないときはミニマップとそのボタンを出さない（`.no-map-room`）。開閉は `state.libraryOpen`（「素材」ボタン・`Ctrl+L`。文字の入力中・入力欄では効かない）で、変えるたびに設定に保存し、起動時に `app.ts` が `readLibraryPrefs` で戻して `editor.showLibrary()` を呼ぶ。開くたびにルートと今のフォルダを読み直す。
 - **見えている範囲**：開いている間は CSS の `--drawer-width` をその幅（`drawerWidth`）にし、`#topbar`・トースト・ヒントをドロワーの左の範囲の真ん中に寄せる（左上の図の名前と倍率のボタンは、残った幅に合わせて置き直す：5.32）。`editor.visibleSize()`／`editor.screenCenter()`（`canvasArea`）がその範囲で、クリックで置く画像・マウスがキャンバスに無いときの貼り付け・「画像を挿入」・ズームボタンの中心に使う。ウィンドウが狭くてツールバーがドロワーの左に入らないときは、ツールバーをウィンドウの真ん中のままにし、ドロワーをツールバーの下から始める（重ならない）。
 - **一覧**：検索欄が空でタグも無ければ `libraryList(今のフォルダ)`、文字かタグがあれば `librarySearch(文字, タグ)`（ルート全体、カードにフォルダを出す）。後から来た古い答えは捨てる（`request` の番号）。タグの一覧はルート全体の `librarySearch('')` の `tags`。パンくずは `libraryCrumbs`（ルートより上は作らない）。
 - **サムネイル**：画像のカードを `IntersectionObserver`（ドロワーの中、余白 200px）で見張り、見えたものから4つずつ `libraryThumbnail` を頼む。ページ側でも 400 件まで覚える（「更新」・フォルダ変更で捨てる）。

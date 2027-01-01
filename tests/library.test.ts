@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   LIBRARY_META_FILE, parseLibraryMeta, emptyLibraryMeta, itemMeta, updateLibraryItem, serializeLibraryMeta,
   normalizeRelPath, isPlainFileName, joinRelPath, libraryMime, cleanItemInput, filterLibraryImages, collectTags, parseTagText,
-  LIBRARY_DRAWER_WIDTH, CHAT_DRAWER_WIDTH, drawerWidth, MIN_CARD_SIZE, MAX_CARD_SIZE, DEFAULT_CARD_SIZE, clampCardSize, readLibraryPrefs, libraryCrumbs, parentFolder,
+  DRAWER_WIDTH, drawerWidth, MIN_CARD_SIZE, MAX_CARD_SIZE, DEFAULT_CARD_SIZE, clampCardSize, readLibraryPrefs, libraryCrumbs, parentFolder,
   canvasArea, folderName, libraryTip, libraryErrorText, ThumbnailCache, THUMBNAIL_CACHE_BUDGET, mapWithLimit,
 } from '../src/core/library.ts';
 import type { LibraryImage, LibraryMime } from '../src/core/library.ts';
@@ -184,28 +184,25 @@ test('collectTags lists each tag once, sorted', () => {
 
 // ---- the drawer's pure helpers ----
 
-test('the library drawer is 170px wide, the chat 340px, and cards are 46–148px, 70px at first', () => {
-  assert.deepEqual([LIBRARY_DRAWER_WIDTH, CHAT_DRAWER_WIDTH], [170, 340]);
-  assert.deepEqual([MIN_CARD_SIZE, MAX_CARD_SIZE, DEFAULT_CARD_SIZE], [46, 148, 70]);
+test('the drawers are 510px wide and cards are 70–200px, 96px at first', () => {
+  assert.equal(DRAWER_WIDTH, 510);
+  assert.deepEqual([MIN_CARD_SIZE, MAX_CARD_SIZE, DEFAULT_CARD_SIZE], [70, 200, 96]);
 });
 
 test('clampCardSize keeps the size in range and falls back for junk', () => {
-  assert.equal(clampCardSize(60), 60);
-  assert.equal(clampCardSize(10), 46);
-  assert.equal(clampCardSize(999), 148);
-  assert.equal(clampCardSize(51.6), 52);
+  assert.equal(clampCardSize(120), 120);
+  assert.equal(clampCardSize(10), 70);
+  assert.equal(clampCardSize(999), 200);
+  assert.equal(clampCardSize(101.6), 102);
   for (const junk of [undefined, null, '120', NaN, Infinity, {}]) assert.equal(clampCardSize(junk), DEFAULT_CARD_SIZE);
 });
 
 test('readLibraryPrefs reads the open state and card size, ignoring wrong types', () => {
-  assert.deepEqual(readLibraryPrefs({ libraryOpen: true, libraryCardSize: 60 }), { libraryOpen: true, libraryCardSize: 60 });
-  // A size kept from the wider drawer of before stays, or comes down to the largest that fits.
-  assert.deepEqual([94, 98, 150, 200].map((kept) => readLibraryPrefs({ libraryCardSize: kept }).libraryCardSize), [94, 98, 148, 148]);
-  // 96 was the first size there, saved for everyone: not picked. Saved since, it was picked, and stays.
-  assert.equal(readLibraryPrefs({ libraryCardSize: 96 }).libraryCardSize, DEFAULT_CARD_SIZE);
-  assert.equal(readLibraryPrefs({ libraryCardSize: 96, libraryNarrow: true }).libraryCardSize, 96);
+  assert.deepEqual(readLibraryPrefs({ libraryOpen: true, libraryCardSize: 150 }), { libraryOpen: true, libraryCardSize: 150 });
+  // Sizes a build with a narrow drawer (46–148px) kept: brought into the range.
+  assert.deepEqual([46, 70, 96, 148].map((kept) => readLibraryPrefs({ libraryCardSize: kept, libraryNarrow: true }).libraryCardSize), [70, 70, 96, 148]);
   assert.deepEqual(readLibraryPrefs({}), { libraryOpen: false, libraryCardSize: DEFAULT_CARD_SIZE });
-  assert.deepEqual(readLibraryPrefs({ libraryOpen: 'yes', libraryCardSize: 5 }), { libraryOpen: false, libraryCardSize: 46 });
+  assert.deepEqual(readLibraryPrefs({ libraryOpen: 'yes', libraryCardSize: 5 }), { libraryOpen: false, libraryCardSize: 70 });
 });
 
 test('libraryCrumbs: the root first, then each folder down to `path`; never above the root', () => {
@@ -222,10 +219,11 @@ test('parentFolder goes one folder up and stops at the root', () => {
   assert.equal(parentFolder('..'), '');
 });
 
-test('drawerWidth: the library takes its own width, the chat its own', () => {
-  assert.equal(drawerWidth({ libraryOpen: false, chatOpen: false }), 0);
-  assert.equal(drawerWidth({ libraryOpen: true, chatOpen: false }), 170);
-  assert.equal(drawerWidth({ libraryOpen: false, chatOpen: true }), 340);
+test('drawerWidth: one width for the library and the chat; a small window keeps 300px of canvas', () => {
+  for (const open of [{ libraryOpen: true, chatOpen: false }, { libraryOpen: false, chatOpen: true }]) {
+    assert.deepEqual([1920, 1280, 900, 810, 809, 640, 200].map((w) => drawerWidth(open, w)), [510, 510, 510, 510, 509, 340, 0]);
+  }
+  assert.equal(drawerWidth({ libraryOpen: false, chatOpen: false }, 1280), 0);
 });
 
 test('canvasArea is the window left of the open drawer', () => {
