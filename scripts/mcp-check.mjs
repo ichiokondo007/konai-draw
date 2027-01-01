@@ -573,12 +573,12 @@ await run('electron --mcp', electron, [ROOT, '--mcp']);
 // As Codex and Claude Desktop start it: with a few variables only, so with no display (Linux). Render starts the app again.
 if (process.platform === 'linux') {
   const work = mkdtempSync(join(tmpdir(), 'konai-mcp-check-'));
-  const s = session('/usr/bin/env', ['-u', 'DISPLAY', '-u', 'WAYLAND_DISPLAY', electron, ROOT, '--mcp'], work, { KONAI_USER_DATA: join(work, '.userdata') });
+  const s = session('/usr/bin/env', ['-i', `HOME=${work}`, `PATH=${process.env.PATH}`, `KONAI_USER_DATA=${join(work, '.userdata')}`, electron, ROOT, '--mcp'], work, {});
   try {
     const init = await s.request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'mcp-check', version: '1' } }, 20000);
     s.notify('notifications/initialized', {});
-    await s.call('apply_ops', { file: 'd.konai', ops: [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0 } }] }, 20000);
-    const shot = await s.call('render', { file: 'd.konai' });
+    if (init.result) await s.call('apply_ops', { file: 'd.konai', ops: [{ op: 'create', element: { type: 'rectangle', x: 0, y: 0 } }] }, 20000);
+    const shot = init.result ? await s.call('render', { file: 'd.konai' }) : null;
     check('electron --mcp with no display: it answers, and renders', init.result?.serverInfo?.name === 'konai-draw' && shot?.content?.[0]?.type === 'image', JSON.stringify([init.error ?? '', shot ?? '']).slice(0, 300) + s.stderr().slice(0, 300));
   } finally {
     await s.close();

@@ -4,7 +4,8 @@
 // With --appimage (Linux) the file people download is checked in place of linux-unpacked: dist/*.AppImage is
 // unpacked into a scratch folder, its contents are checked and started, and the MCP server is the AppImage itself.
 import { spawn, spawnSync } from 'node:child_process';
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cp } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -322,8 +323,10 @@ const ended = (child) => new Promise((done) => {
   mkdirSync(home);
   let program;
   if (WINDOWS) {
-    cpSync(UNPACKED, join(home, 'konai-draw'), { recursive: true });
+    // (Not cpSync: Node.js 22's writes a name that is not ASCII wrongly on Windows.)
+    await cp(UNPACKED, join(home, 'konai-draw'), { recursive: true });
     program = join(home, 'konai-draw', 'konai-draw.exe');
+    if (!existsSync(program)) check('the program is copied to that place', false, readdirSync(top).join(' | '));
   } else {
     program = join(home, 'konai-draw-app');
     symlinkSync(realpathSync(BINARY), program);
